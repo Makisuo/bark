@@ -2,27 +2,25 @@
  * What the control server runs inside a page, in an isolated world of its own (`pages.ts`): the page's
  * scripts cannot see it or tamper with it, but it shares the page's DOM.
  *
- * It builds the snapshot an agent reads and gives elements their refs. A ref is `e` and a number that
- * is never used twice in a tab: the shell passes in where numbering is (`base`) and each document numbers
+ * It builds the tree of a snapshot and gives elements their refs. A ref is `e` and a number that is
+ * never used twice in a tab: the shell passes in where numbering is (`base`) and each document numbers
  * on from there. A ref names one element of one document, so after a navigation every earlier ref fails
  * as stale instead of silently naming another element.
+ *
+ * The script runs in one frame at a time: the main frame and, separately, every frame it cannot reach
+ * into because it is cross-origin (`pages.ts` finds those through the DevTools protocol). Such a frame is
+ * a node with a `frame` token in the tree; the shell snapshots that frame and puts its nodes there, and
+ * asks this script where the frame is (`throughFrame`) to turn a point in the frame into one in its
+ * parent's viewport. Printing the tree, once the frames are in place, is `snapshot.ts`.
  *
  * `runPage` is turned into source with `toString()` and evaluated in the page, so it must not use
  * anything from outside its own body.
  */
 
+import type { SnapshotNode } from "./snapshot.ts"
+
 export type PageRequest =
-	| {
-			readonly op: "snapshot"
-			readonly base: number
-			readonly interactive: boolean
-			readonly compact: boolean
-			readonly depth: number
-			readonly ref: string | null
-			readonly urls: boolean
-			readonly find: string | null
-			readonly maxChars: number
-	  }
+	| { readonly op: "snapshot"; readonly base: number; readonly ref: string | null; readonly urls: boolean }
 	| { readonly op: "locate"; readonly ref: string }
 	| { readonly op: "focus"; readonly ref: string }
 	| { readonly op: "selectOptions"; readonly ref: string; readonly values: ReadonlyArray<string> }
@@ -35,8 +33,18 @@ export type PageRequest =
 			readonly textGone: string | null
 			readonly ref: string | null
 	  }
-	| { readonly op: "mark"; readonly ref: string; readonly token: string }
-	| { readonly op: "unmark"; readonly token: string }
+	| { readonly op: "fileInput"; readonly ref: string }
+	| {
+			readonly op: "throughFrame"
+			readonly token: string
+			readonly x: number
+			readonly y: number
+			readonly hit: boolean
+	  }
+
+/** An expression the shell evaluates in the same world for an element itself, as a protocol object. */
+export const lookupExpression = (table: "byRef" | "frames", key: string) =>
+	`globalThis.__bark?.${table}.get(${JSON.stringify(key)})?.deref()`
 
 export const runPage = (request: PageRequest) => {
 	type Failure = {
@@ -48,13 +56,12 @@ export const runPage = (request: PageRequest) => {
 		next: number
 		readonly byRef: Map<string, WeakRef<Element>>
 		readonly refs: WeakMap<Element, string>
+		/** The frames this document cannot reach into, by the token their node in the tree carries. */
+		nextFrame: number
+		readonly frames: Map<string, WeakRef<Element>>
+		readonly frameTokens: WeakMap<Element, string>
 	}
-	interface Node {
-		readonly line: string
-		readonly named: boolean
-		readonly structural: boolean
-		children: Array<Node>
-	}
+	type Node = SnapshotNode
 
 	/** The isolated world's global, where this document's refs live between calls. */
 	const holder: { __bark?: State; readonly document: Document } = globalThis
@@ -62,6 +69,9 @@ export const runPage = (request: PageRequest) => {
 		next: request.op === "snapshot" ? request.base : 1,
 		byRef: new Map(),
 		refs: new WeakMap(),
+		nextFrame: 1,
+		frames: new Map(),
+		frameTokens: new WeakMap(),
 	})
 	if (request.op === "snapshot" && request.base > state.next) state.next = request.base
 
@@ -75,6 +85,15 @@ export const runPage = (request: PageRequest) => {
 	const resolve = (ref: string): Element | null => {
 		const element = state.byRef.get(ref)?.deref()
 		return element !== undefined && element.isConnected ? element : null
+	}
+
+	const frameTokenOf = (element: Element): string => {
+		const known = state.frameTokens.get(element)
+		if (known !== undefined) return known
+		const token = `f${state.nextFrame++}`
+		state.frameTokens.set(element, token)
+		state.frames.set(token, new WeakRef(element))
+		return token
 	}
 
 	const refOf = (element: Element): string => {
@@ -338,16 +357,21 @@ export const runPage = (request: PageRequest) => {
 		return null
 	}
 
+	/** The document of a frame this script can reach into: one of the same origin. */
+	const frameDocument = (frame: HTMLIFrameElement): Document | null => {
+		try {
+			return frame.contentDocument
+		} catch {
+			return null
+		}
+	}
+
 	const childrenOf = (node: Element | ShadowRoot | Document): Array<globalThis.Node> => {
 		if (isElement(node) && node.shadowRoot !== null) return [...node.shadowRoot.childNodes]
 		if (isSlot(node)) return node.assignedNodes({ flatten: true })
 		if (isFrame(node)) {
-			try {
-				const inner = node.contentDocument
-				return inner?.body === null || inner === null ? [] : [inner.body]
-			} catch {
-				return []
-			}
+			const body = frameDocument(node)?.body
+			return body === null || body === undefined ? [] : [body]
 		}
 		return [...node.childNodes]
 	}
@@ -358,7 +382,15 @@ export const runPage = (request: PageRequest) => {
 				const text = squash(node.textContent ?? "", 160)
 				return text === ""
 					? []
-					: [{ line: `text: ${quote(text)}`, named: true, structural: false, children: [] }]
+					: [
+							{
+								line: `text: ${quote(text)}`,
+								named: true,
+								structural: false,
+								frame: null,
+								children: [],
+							},
+						]
 			}
 			if (!isElement(node)) return []
 			if (["script", "style", "noscript", "template", "head", "meta", "link"].includes(node.localName))
@@ -368,14 +400,13 @@ export const runPage = (request: PageRequest) => {
 			const role = roleOf(node)
 			const inner = () => childrenOf(node).flatMap(walk)
 			if (role === null || role === "generic" || role === "paragraph") return inner()
-			if (role === "iframe") {
-				const kids = inner()
+			if (role === "iframe" && isFrame(node)) {
 				const title = node.getAttribute("title") ?? node.getAttribute("src") ?? ""
-				const line =
-					kids.length === 0
-						? `iframe ${quote(squash(title, 80))} (cross-origin: not inlined)`
-						: `iframe ${quote(squash(title, 80))}`
-				return [{ line, named: true, structural: true, children: kids }]
+				const line = `iframe ${quote(squash(title, 80))}`
+				// A cross-origin frame is a document this script cannot see: the shell fills it in.
+				if (frameDocument(node) === null)
+					return [{ line, named: true, structural: true, frame: frameTokenOf(node), children: [] }]
+				return [{ line, named: true, structural: true, frame: null, children: inner() }]
 			}
 			const name = nameOf(node, role)
 			const interactive = INTERACTIVE.has(role)
@@ -393,6 +424,7 @@ export const runPage = (request: PageRequest) => {
 						line: `option ${quote(squash(option.label, 80))}${option.selected ? " [selected]" : ""}`,
 						named: true,
 						structural: false,
+						frame: null,
 						children: [],
 					}))
 				: NAMED_BY_CONTENT.has(role) ||
@@ -402,67 +434,42 @@ export const runPage = (request: PageRequest) => {
 					? []
 					: inner()
 			if (options.urls && role === "link" && isAnchor(node))
-				children.unshift({ line: `/url: ${node.href}`, named: true, structural: false, children: [] })
-			return [{ line, named: name !== "", structural: STRUCTURAL.has(role), children }]
+				children.unshift({
+					line: `/url: ${node.href}`,
+					named: true,
+					structural: false,
+					frame: null,
+					children: [],
+				})
+			return [{ line, named: name !== "", structural: STRUCTURAL.has(role), frame: null, children }]
 		}
 		return isDocument(root) ? walk(root.body ?? root.documentElement) : walk(root)
 	}
 
-	/** Lifts nameless structure out of the way: its children take its place. */
-	const compactNodes = (nodes: Array<Node>): Array<Node> =>
-		nodes.flatMap((node) => {
-			const children = compactNodes(node.children)
-			if (node.structural && !node.named) return children
-			return [{ ...node, children }]
-		})
-
-	const pruneEmpty = (nodes: Array<Node>): Array<Node> =>
-		nodes.flatMap((node) => {
-			const children = pruneEmpty(node.children)
-			if (node.structural && children.length === 0 && !node.line.startsWith("iframe")) return []
-			return [{ ...node, children }]
-		})
-
-	const print = (nodes: Array<Node>, maxDepth: number) => {
-		const lines: Array<string> = []
-		const visit = (node: Node, depth: number) => {
-			lines.push(
-				`${"  ".repeat(depth)}- ${node.line}${node.children.length > 0 && depth + 1 >= maxDepth ? " …" : ""}`,
-			)
-			if (depth + 1 < maxDepth) for (const child of node.children) visit(child, depth + 1)
+	/** Where a frame's document starts, from the frame element's own box: inside its border and padding. */
+	const contentInset = (frame: Element) => {
+		const style = getComputedStyle(frame)
+		return {
+			x: frame.clientLeft + (Number.parseFloat(style.paddingLeft) || 0),
+			y: frame.clientTop + (Number.parseFloat(style.paddingTop) || 0),
 		}
-		for (const node of nodes) visit(node, 0)
-		return lines
 	}
 
-	const flatInteractive = (nodes: Array<Node>): Array<string> =>
-		nodes.flatMap((node) => [
-			...(node.line.includes("[ref=") ? [`- ${node.line}`] : []),
-			...flatInteractive(node.children),
-		])
-
-	const limit = (lines: Array<string>, maxChars: number) => {
-		const kept: Array<string> = []
-		let size = 0
-		for (const line of lines) {
-			if (size + line.length + 1 > maxChars) return { text: kept.join("\n"), truncated: true }
-			kept.push(line)
-			size += line.length + 1
-		}
-		return { text: kept.join("\n"), truncated: false }
-	}
-
-	/** The element's box in the top window's viewport, through any same-origin frames it is in. */
+	/**
+	 * The element's box in this frame's viewport, through any same-origin frames it is in. In the main
+	 * frame that is the top window's viewport; for a cross-origin frame the shell adds where it is.
+	 */
 	const boxOf = (element: Element) => {
 		const rect = element.getBoundingClientRect()
 		let x = rect.left
 		let y = rect.top
 		let view = element.ownerDocument.defaultView
-		while (view !== null && view !== window.top && view.frameElement !== null) {
+		while (view !== null && view !== window && view.frameElement !== null) {
 			const frame = view.frameElement
 			const frameRect = frame.getBoundingClientRect()
-			x += frameRect.left + frame.clientLeft
-			y += frameRect.top + frame.clientTop
+			const inset = contentInset(frame)
+			x += frameRect.left + inset.x
+			y += frameRect.top + inset.y
 			view = frame.ownerDocument.defaultView
 		}
 		return { x, y, width: rect.width, height: rect.height }
@@ -497,28 +504,43 @@ export const runPage = (request: PageRequest) => {
 			if (element === null) return stale(request.ref)
 			root = element
 		}
-		let nodes = pruneEmpty(build({ urls: request.urls }, root))
-		if (request.compact) nodes = compactNodes(nodes)
-		const lines =
-			request.find !== null
-				? (() => {
-						const pattern = /^\/(.+)\/([a-z]*)$/.exec(request.find)
-						const matches =
-							pattern === null
-								? (line: string) =>
-										line.toLowerCase().includes((request.find ?? "").toLowerCase())
-								: (line: string) => new RegExp(pattern[1] ?? "", pattern[2]).test(line)
-						return print(nodes, Infinity)
-							.map((line) => line.trim())
-							.filter(matches)
-					})()
-				: request.interactive
-					? flatInteractive(nodes)
-					: print(nodes, request.depth)
-		const { text, truncated } = limit(lines, request.maxChars)
-		return { ok: true, snapshot: text, truncated, next: state.next }
+		// The refs given now are `from` to `next`: the shell keeps them with this frame.
+		const from = state.next
+		return { ok: true, nodes: build({ urls: request.urls }, root), from, next: state.next }
 	}
 
+	if (request.op === "throughFrame") {
+		const frame = state.frames.get(request.token)?.deref()
+		if (frame === undefined || !frame.isConnected)
+			return {
+				ok: false,
+				reason: "StaleRef",
+				message: "The frame this ref is in has gone from the page: take a new snapshot",
+			} satisfies Failure
+		if (!inViewport(frame))
+			frame.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })
+		const rect = frame.getBoundingClientRect()
+		const inset = contentInset(frame)
+		if (request.hit) {
+			// The point has to land on the frame here too: not off screen, nor under something of this page.
+			const hit = frame.ownerDocument.elementFromPoint(
+				rect.left + inset.x + request.x,
+				rect.top + inset.y + request.y,
+			)
+			if (hit === null) return notActionable(`${describe(frame)} is scrolled out of view`)
+			if (hit !== frame) return notActionable(`${describe(frame)} is covered by ${describe(hit)}`)
+		}
+		const box = boxOf(frame)
+		return {
+			ok: true,
+			x: box.x + inset.x + request.x,
+			y: box.y + inset.y + request.y,
+			scrollX: window.scrollX,
+			scrollY: window.scrollY,
+		}
+	}
+
+	// Text is read in this frame only: the main frame, for `text` and `wait --text` on the whole page.
 	if (request.op === "text") {
 		const element = request.ref === null ? document.body : resolve(request.ref)
 		if (element === null) return stale(request.ref ?? "")
@@ -541,18 +563,12 @@ export const runPage = (request: PageRequest) => {
 		return { ok: true, done: true }
 	}
 
-	if (request.op === "unmark") {
-		document.querySelector(`[data-bark-upload="${request.token}"]`)?.removeAttribute("data-bark-upload")
-		return { ok: true }
-	}
-
 	const element = resolve(request.ref)
 	if (element === null) return stale(request.ref)
 
-	if (request.op === "mark") {
+	if (request.op === "fileInput") {
 		if (!isInput(element) || element.type !== "file")
 			return notActionable(`${describe(element)} is not a file input`)
-		element.setAttribute("data-bark-upload", request.token)
 		return { ok: true }
 	}
 
@@ -563,14 +579,7 @@ export const runPage = (request: PageRequest) => {
 
 	if (request.op === "rect") {
 		element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })
-		const box = boxOf(element)
-		return {
-			ok: true,
-			x: box.x + window.scrollX,
-			y: box.y + window.scrollY,
-			width: box.width,
-			height: box.height,
-		}
+		return { ok: true, ...boxOf(element), scrollX: window.scrollX, scrollY: window.scrollY }
 	}
 
 	if (request.op === "selectOptions") {

@@ -107,6 +107,8 @@ from this workspace and waits for its socket (`--window background` by default, 
   from before a navigation fails with `StaleRef` instead of naming another element.
 - **Pages are read and acted on** from an isolated world and the tab's own DevTools protocol client, so no
   debugging port is opened. A tab an agent acts on keeps rendering in the background.
+- **Frames**: a snapshot shows what is in every iframe, cross-origin and out-of-process ones too, indented
+  under it, with refs that work like any other. `text` and `wait --text` read the main frame only.
 - **Asking first**: running JavaScript (`eval`), uploading files, typing into password or card fields,
   clearing a site's data and installing or removing extensions ask the user in a dialog (Deny, Allow
   Once, Allow Until Stopped; unanswered, it is refused after a minute). `javascript:` and `file:` URLs are

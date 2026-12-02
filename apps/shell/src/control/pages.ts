@@ -3,16 +3,22 @@
  * wait). Reading and finding elements runs `page-script.ts` in an isolated world, out of the page's
  * reach. Input and screenshots go through the tab's own DevTools protocol client (`webContents.debugger`),
  * so they work on a tab in the background and need no open debugging port.
+ *
+ * A page is more than one document when it has frames. The script reaches into frames of its own origin
+ * by itself; every other frame gets the script too, in an isolated world of its own, through the protocol:
+ * a frame in another process (an out-of-process iframe) through the session the client auto-attaches to
+ * it, a cross-origin frame in the same process through its parent's session. Each ref is kept with the
+ * frame it was given in, so whatever is done with it runs in that frame.
  */
 import { ControlError, type ControlErrorReason, normalizeRef, type PageStatus } from "@bark/control"
 import type { TabId } from "@bark/protocol"
 import { Effect, Schedule, Schema } from "effect"
-import { randomUUID } from "node:crypto"
 import { parseChord } from "./keys.ts"
-import { type PageRequest, runPage } from "./page-script.ts"
+import { lookupExpression, type PageRequest, runPage } from "./page-script.ts"
+import { renderSnapshot, SnapshotNode } from "./snapshot.ts"
 
-/** The isolated world the page script runs in; any id other than the main world's (0) and Electron's. */
-const WORLD = 4242
+/** The isolated world the page script runs in, made by name in each frame. */
+const WORLD = "bark"
 const PAGE_SCRIPT = runPage.toString()
 const SNAPSHOT_MAX_CHARS = 40_000
 const TEXT_MAX_CHARS = 40_000
@@ -30,8 +36,8 @@ const PageFailure = Schema.Struct({
 const Ok = Schema.Struct({ ok: Schema.Literal(true) })
 const SnapshotResult = Schema.Struct({
 	ok: Schema.Literal(true),
-	snapshot: Schema.String,
-	truncated: Schema.Boolean,
+	nodes: Schema.Array(SnapshotNode),
+	from: Schema.Int,
 	next: Schema.Int,
 })
 const TextResult = Schema.Struct({ ok: Schema.Literal(true), text: Schema.String, truncated: Schema.Boolean })
@@ -48,6 +54,15 @@ const Box = Schema.Struct({
 	y: Schema.Finite,
 	width: Schema.Finite,
 	height: Schema.Finite,
+	scrollX: Schema.Finite,
+	scrollY: Schema.Finite,
+})
+const ThroughFrame = Schema.Struct({
+	ok: Schema.Literal(true),
+	x: Schema.Finite,
+	y: Schema.Finite,
+	scrollX: Schema.Finite,
+	scrollY: Schema.Finite,
 })
 const Checked = Schema.Struct({ ok: Schema.Literal(true), done: Schema.Boolean })
 const Screenshot = Schema.Struct({ data: Schema.String })
@@ -55,9 +70,27 @@ const LayoutMetrics = Schema.Struct({
 	cssContentSize: Schema.Struct({ width: Schema.Finite, height: Schema.Finite }),
 	cssVisualViewport: Schema.Struct({ clientWidth: Schema.Finite, clientHeight: Schema.Finite }),
 })
-const DocumentRoot = Schema.Struct({ root: Schema.Struct({ nodeId: Schema.Int }) })
-const NodeResult = Schema.Struct({ nodeId: Schema.Int })
 const DialogOpening = Schema.Struct({ type: Schema.String, message: Schema.String })
+const FrameTree = Schema.Struct({ frameTree: Schema.Struct({ frame: Schema.Struct({ id: Schema.String }) }) })
+const World = Schema.Struct({ executionContextId: Schema.Int })
+const Evaluated = Schema.Struct({
+	result: Schema.Struct({
+		objectId: Schema.optional(Schema.String),
+		value: Schema.optional(Schema.Unknown),
+	}),
+	exceptionDetails: Schema.optional(
+		Schema.Struct({
+			text: Schema.String,
+			exception: Schema.optional(Schema.Struct({ description: Schema.optional(Schema.String) })),
+		}),
+	),
+})
+const Described = Schema.Struct({ node: Schema.Struct({ frameId: Schema.optional(Schema.String) }) })
+const AttachedToTarget = Schema.Struct({
+	sessionId: Schema.String,
+	targetInfo: Schema.Struct({ targetId: Schema.String, type: Schema.String }),
+})
+const DetachedFromTarget = Schema.Struct({ sessionId: Schema.String })
 
 /** A DevTools protocol command's parameters, as JSON. */
 type ProtocolValue =
@@ -72,13 +105,40 @@ interface ProtocolParams {
 	readonly [field: string]: ProtocolValue
 }
 
+/**
+ * Attaches the client to each out-of-process frame as it appears, in the background, and nothing else
+ * (no workers). Sent in a frame's own session too, for the frames inside it.
+ */
+const AUTO_ATTACH: ProtocolParams = {
+	autoAttach: true,
+	waitForDebuggerOnStart: false,
+	flatten: true,
+	filter: [{ type: "iframe", exclude: false }],
+}
+
+/**
+ * A frame the page script runs in: the main frame, which has no parent, or a frame its parent's script
+ * cannot reach into, which that script knows by `token` (it is where the frame's iframe element is).
+ */
+interface Frame {
+	/** The protocol's frame id, which an out-of-process frame's target shares and keeps across processes. */
+	readonly id: string
+	readonly parent: { readonly frame: Frame; readonly token: string } | null
+}
+
 /** What the shell knows about one tab an agent works in. */
 interface TabControl {
-	/** The next ref number: refs are never reused in a tab, even across its documents. */
+	/** The next ref number: refs are never reused in a tab, even across its documents and frames. */
 	nextRef: number
+	/** Which frame each ref was given in. A ref not here was never given, or was before a navigation. */
+	readonly refs: Map<string, Frame>
+	/** The session of each out-of-process frame, by frame id; any other frame shares its parent's. */
+	readonly sessions: Map<string, string>
+	main: Frame | null
 	/** Bumped on every main-frame navigation, to tell whether an action navigated. */
 	navigations: number
-	dialog: string | null
+	/** The open JavaScript dialog, and the session of the frame that opened it (none: the main frame). */
+	dialog: { readonly text: string; readonly session: string | undefined } | null
 	debugging: boolean
 }
 
@@ -151,6 +211,36 @@ export interface Pages {
 	readonly forget: (id: TabId) => void
 }
 
+/** BOUNDARY: a DevTools protocol command, in a frame's session or the tab's own; the caller decodes it. */
+const send = (
+	client: Electron.Debugger,
+	method: string,
+	params: ProtocolParams,
+	session: string | undefined,
+) =>
+	Effect.tryPromise({
+		try: (): Promise<unknown> =>
+			session === undefined
+				? client.sendCommand(method, params)
+				: client.sendCommand(method, params, session),
+		catch: (error) => fail("PageError", `${method} failed: ${String(error)}`),
+	})
+
+const decode = <S extends Schema.Top>(schema: S, raw: unknown, what: string) =>
+	Schema.decodeUnknownEffect(schema)(raw).pipe(
+		Effect.mapError(() => fail("PageError", `Unexpected answer from ${what}`)),
+	) as Effect.Effect<S["Type"], ControlError, never>
+
+const sessionOf = (control: TabControl, frame: Frame): string | undefined =>
+	control.sessions.get(frame.id) ??
+	(frame.parent === null ? undefined : sessionOf(control, frame.parent.frame))
+
+const staleRef = (ref: string) =>
+	fail(
+		"StaleRef",
+		`Ref ${ref} is not on this page (it is from an earlier snapshot or another page): take a new snapshot`,
+	)
+
 export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | undefined): Pages => {
 	const controls = new Map<TabId, TabControl>()
 
@@ -165,29 +255,61 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 	const controlOf = (id: TabId, tab: Electron.WebContents): TabControl => {
 		const known = controls.get(id)
 		if (known !== undefined) return known
-		const control: TabControl = { nextRef: 1, navigations: 0, dialog: null, debugging: false }
+		const control: TabControl = {
+			nextRef: 1,
+			refs: new Map(),
+			sessions: new Map(),
+			main: null,
+			navigations: 0,
+			dialog: null,
+			debugging: false,
+		}
 		controls.set(id, control)
 		tab.on("did-navigate", () => {
 			control.navigations++
+			// Every document of the page is new: what refs named is gone, and they fail as stale.
+			control.refs.clear()
 		})
 		tab.once("destroyed", () => controls.delete(id))
 		tab.debugger.on("detach", () => {
 			control.debugging = false
 			control.dialog = null
+			control.sessions.clear()
 		})
 		// BOUNDARY: the protocol's event parameters arrive untyped and are decoded here.
-		tab.debugger.on("message", (_event, method, params: unknown) => {
+		tab.debugger.on("message", (_event, method, params: unknown, sessionId) => {
+			const session = sessionId === "" ? undefined : sessionId
+			if (method === "Target.attachedToTarget") {
+				const attached = Schema.decodeUnknownOption(AttachedToTarget)(params)
+				if (attached._tag === "Some" && attached.value.targetInfo.type === "iframe") {
+					const frameSession = attached.value.sessionId
+					control.sessions.set(attached.value.targetInfo.targetId, frameSession)
+					// Frames inside it, and its dialogs; a frame that is already gone again does not matter.
+					Effect.runFork(
+						send(tab.debugger, "Target.setAutoAttach", AUTO_ATTACH, frameSession).pipe(
+							Effect.andThen(send(tab.debugger, "Page.enable", {}, frameSession)),
+							Effect.ignore,
+						),
+					)
+				}
+			}
+			if (method === "Target.detachedFromTarget") {
+				const detached = Schema.decodeUnknownOption(DetachedFromTarget)(params)
+				if (detached._tag === "Some")
+					for (const [frame, each] of control.sessions)
+						if (each === detached.value.sessionId) control.sessions.delete(frame)
+			}
 			if (method === "Page.javascriptDialogOpening") {
 				const opening = Schema.decodeUnknownOption(DialogOpening)(params)
 				if (opening._tag === "Some")
-					control.dialog = `${opening.value.type}: ${opening.value.message}`
+					control.dialog = { text: `${opening.value.type}: ${opening.value.message}`, session }
 			}
 			if (method === "Page.javascriptDialogClosed") control.dialog = null
 		})
 		return control
 	}
 
-	/** Attaches the tab's DevTools protocol client once, and keeps track of its JavaScript dialogs. */
+	/** Attaches the tab's DevTools protocol client once, and keeps track of its frames and dialogs. */
 	const debuggerOf = (id: TabId, tab: Electron.WebContents) =>
 		Effect.gen(function* () {
 			const control = controlOf(id, tab)
@@ -197,57 +319,201 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 				catch: (error) => fail("NotAvailable", `Cannot attach to the tab: ${String(error)}`),
 			})
 			control.debugging = true
-			yield* send(tab.debugger, "Page.enable", {})
+			yield* send(tab.debugger, "Page.enable", {}, undefined)
 			// A tab in the background is not focused; pages that wait for focus still act as if it were.
-			yield* send(tab.debugger, "Emulation.setFocusEmulationEnabled", { enabled: true })
+			yield* send(tab.debugger, "Emulation.setFocusEmulationEnabled", { enabled: true }, undefined)
+			yield* send(tab.debugger, "Target.setAutoAttach", AUTO_ATTACH, undefined)
 			return tab.debugger
 		})
 
-	/** BOUNDARY: a DevTools protocol command; its result is decoded by the caller. */
-	const send = (client: Electron.Debugger, method: string, params: ProtocolParams) =>
-		Effect.tryPromise({
-			try: (): Promise<unknown> => client.sendCommand(method, params),
-			catch: (error) => fail("PageError", `${method} failed: ${String(error)}`),
-		})
-
+	/** A command in the tab's own session: the main frame's. */
 	const cdp = <S extends Schema.Top>(id: TabId, method: string, params: ProtocolParams, schema: S) =>
 		Effect.gen(function* () {
 			const tab = yield* contents(id)
 			const client = yield* debuggerOf(id, tab)
-			const raw = yield* send(client, method, params)
+			const raw = yield* send(client, method, params, undefined)
 			return yield* decode(schema, raw, method)
 		})
 
-	const decode = <S extends Schema.Top>(schema: S, raw: unknown, what: string) =>
-		Schema.decodeUnknownEffect(schema)(raw).pipe(
-			Effect.mapError(() => fail("PageError", `Unexpected answer from ${what}`)),
-		) as Effect.Effect<S["Type"], ControlError, never>
+	/** A command in the session that reaches `frame`. */
+	const inFrame = (id: TabId, frame: Frame, method: string, params: ProtocolParams) =>
+		Effect.gen(function* () {
+			const tab = yield* contents(id)
+			const client = yield* debuggerOf(id, tab)
+			return yield* send(client, method, params, sessionOf(controlOf(id, tab), frame))
+		})
 
-	/** Runs the page script; a failure it reports (a stale ref, an element it cannot use) becomes the error. */
-	const script = <S extends Schema.Top>(id: TabId, request: PageRequest, schema: S) =>
+	const release = (id: TabId, frame: Frame, objectId: string) =>
+		inFrame(id, frame, "Runtime.releaseObject", { objectId }).pipe(Effect.ignore)
+
+	const mainFrame = (id: TabId) =>
+		Effect.gen(function* () {
+			const tab = yield* contents(id)
+			const control = controlOf(id, tab)
+			if (control.main !== null) return control.main
+			// The main frame's id stays the same for the tab's life, whatever it navigates to.
+			const tree = yield* cdp(id, "Page.getFrameTree", {}, FrameTree)
+			const main: Frame = { id: tree.frameTree.frame.id, parent: null }
+			control.main = main
+			return main
+		})
+
+	/**
+	 * Evaluates an expression in the frame's isolated world, made again whenever the frame has a new
+	 * document. Gives the protocol's remote object: its value, or an object id when not `byValue`.
+	 */
+	const evaluateIn = (id: TabId, frame: Frame, expression: string, byValue: boolean) =>
 		Effect.gen(function* () {
 			const tab = yield* contents(id)
 			const control = controlOf(id, tab)
 			if (control.dialog !== null)
 				return yield* fail(
 					"DialogOpen",
-					`A dialog is open (${control.dialog}): answer it with dialog first`,
+					`A dialog is open (${control.dialog.text}): answer it with dialog first`,
 				)
-			const raw = yield* Effect.tryPromise({
-				try: (): Promise<unknown> =>
-					tab.executeJavaScriptInIsolatedWorld(WORLD, [
-						{ code: `(${PAGE_SCRIPT})(${JSON.stringify(request)})` },
-					]),
-				catch: (error) => fail("PageError", `The page did not answer: ${String(error)}`),
+			const created = yield* inFrame(id, frame, "Page.createIsolatedWorld", {
+				frameId: frame.id,
+				worldName: WORLD,
 			}).pipe(
-				Effect.timeoutOrElse({
-					duration: DEFAULT_TIMEOUT_MS,
-					orElse: () => Effect.fail(fail("Timeout", "The page did not answer in time")),
-				}),
+				Effect.flatMap((raw) => decode(World, raw, "Page.createIsolatedWorld")),
+				Effect.mapError((error) =>
+					frame.parent === null
+						? error
+						: fail(
+								"StaleRef",
+								"The frame this ref is in has gone from the page: take a new snapshot",
+							),
+				),
 			)
-			const failure = Schema.decodeUnknownOption(PageFailure)(raw)
+			const raw = yield* inFrame(id, frame, "Runtime.evaluate", {
+				expression,
+				contextId: created.executionContextId,
+				returnByValue: byValue,
+			})
+			const evaluated = yield* decode(Evaluated, raw, "the page")
+			if (evaluated.exceptionDetails !== undefined)
+				return yield* fail(
+					"PageError",
+					`The page script failed: ${evaluated.exceptionDetails.exception?.description ?? evaluated.exceptionDetails.text}`,
+				)
+			return evaluated.result
+		}).pipe(
+			// A navigation between making the world and evaluating in it takes the world along: again.
+			Effect.retry({
+				times: 2,
+				while: (error) =>
+					error.reason === "PageError" && error.message.includes("Cannot find context"),
+			}),
+			Effect.timeoutOrElse({
+				duration: DEFAULT_TIMEOUT_MS,
+				orElse: () => Effect.fail(fail("Timeout", "The page did not answer in time")),
+			}),
+		)
+
+	/** Runs the page script; a failure it reports (a stale ref, an element it cannot use) becomes the error. */
+	const script = <S extends Schema.Top>(id: TabId, frame: Frame, request: PageRequest, schema: S) =>
+		Effect.gen(function* () {
+			const result = yield* evaluateIn(id, frame, `(${PAGE_SCRIPT})(${JSON.stringify(request)})`, true)
+			const failure = Schema.decodeUnknownOption(PageFailure)(result.value)
 			if (failure._tag === "Some") return yield* fail(failure.value.reason, failure.value.message)
-			return yield* decode(schema, raw, "the page")
+			return yield* decode(schema, result.value, "the page")
+		})
+
+	/** The frame a ref was given in. */
+	const frameOf = (id: TabId, ref: string) =>
+		Effect.gen(function* () {
+			const tab = yield* contents(id)
+			const frame = controlOf(id, tab).refs.get(ref)
+			return frame === undefined ? yield* staleRef(ref) : frame
+		})
+
+	/** Runs the page script in the frame the ref is in. */
+	const onRef = <S extends Schema.Top>(id: TabId, ref: string, request: PageRequest, schema: S) =>
+		frameOf(id, ref).pipe(Effect.flatMap((frame) => script(id, frame, request, schema)))
+
+	/** The frame behind an iframe its parent's script could not reach into. */
+	const childFrame = (id: TabId, parent: Frame, token: string) =>
+		Effect.gen(function* () {
+			const element = yield* evaluateIn(id, parent, lookupExpression("frames", token), false)
+			const objectId = element.objectId
+			if (objectId === undefined) return yield* fail("PageError", "The frame has gone from the page")
+			const described = yield* inFrame(id, parent, "DOM.describeNode", { objectId }).pipe(
+				Effect.flatMap((raw) => decode(Described, raw, "DOM.describeNode")),
+				Effect.ensuring(release(id, parent, objectId)),
+			)
+			const frameId = described.node.frameId
+			if (frameId === undefined) return yield* fail("PageError", "The iframe has no document yet")
+			const frame: Frame = { id: frameId, parent: { frame: parent, token } }
+			return frame
+		})
+
+	/**
+	 * Snapshots a frame and, in place, each frame in it the script could not reach into, numbering refs
+	 * on across all of them.
+	 */
+	const snapshotFrame = (
+		id: TabId,
+		control: TabControl,
+		frame: Frame,
+		ref: string | null,
+		urls: boolean,
+	): Effect.Effect<ReadonlyArray<SnapshotNode>, ControlError> =>
+		Effect.gen(function* () {
+			const result = yield* script(
+				id,
+				frame,
+				{ op: "snapshot", base: control.nextRef, ref, urls },
+				SnapshotResult,
+			)
+			for (let number = result.from; number < result.next; number++)
+				control.refs.set(`e${number}`, frame)
+			control.nextRef = Math.max(control.nextRef, result.next)
+			const fill = (node: SnapshotNode): Effect.Effect<SnapshotNode, ControlError> =>
+				node.frame === null
+					? Effect.forEach(node.children, fill).pipe(
+							Effect.map((children) => ({ ...node, children })),
+						)
+					: childFrame(id, frame, node.frame).pipe(
+							Effect.flatMap((child) => snapshotFrame(id, control, child, null, urls)),
+							Effect.map((children) => ({ ...node, children })),
+							// A frame still loading, or gone since the parent was read: said, and the rest goes on.
+							Effect.orElseSucceed(() => ({ ...node, line: `${node.line} (not loaded)` })),
+						)
+			return yield* Effect.forEach(result.nodes, fill)
+		})
+
+	/**
+	 * Takes a point in a frame's viewport up to the top window's, adding where each frame is in its
+	 * parent; with `hit`, each parent must also have the frame at that point, not covered or off screen.
+	 * The scroll is the top window's, once there.
+	 */
+	const toTop = (
+		id: TabId,
+		frame: Frame,
+		start: { readonly x: number; readonly y: number; readonly scrollX: number; readonly scrollY: number },
+		hit: boolean,
+	) =>
+		Effect.gen(function* () {
+			let at = start
+			for (let each = frame; each.parent !== null; each = each.parent.frame) {
+				const through = yield* script(
+					id,
+					each.parent.frame,
+					{ op: "throughFrame", token: each.parent.token, x: at.x, y: at.y, hit },
+					ThroughFrame,
+				)
+				at = { x: through.x, y: through.y, scrollX: through.scrollX, scrollY: through.scrollY }
+			}
+			return at
+		})
+
+	/** Where to click the element, in the top window's viewport. */
+	const locate = (id: TabId, ref: string) =>
+		Effect.gen(function* () {
+			const frame = yield* frameOf(id, ref)
+			const point = yield* script(id, frame, { op: "locate", ref }, Point)
+			const top = yield* toTop(id, frame, { x: point.x, y: point.y, scrollX: 0, scrollY: 0 }, true)
+			return { x: top.x, y: top.y }
 		})
 
 	/** Retries while the element is there but not yet usable, as a person would wait for it. */
@@ -280,8 +546,9 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 		})
 
 	/**
-	 * Sends input to the page. Chromium answers input only once the page has handled it, and a page that
-	 * opened a dialog has not, so the input counts as delivered once a dialog shows.
+	 * Sends input to the page. It goes to the tab, which hands it to the frame under the pointer or with
+	 * focus, out-of-process ones included. Chromium answers input only once the page has handled it, and a
+	 * page that opened a dialog has not, so the input counts as delivered once a dialog shows.
 	 */
 	const input = (id: TabId, method: string, params: ProtocolParams) =>
 		Effect.raceFirst(cdp(id, method, params, Schema.Unknown).pipe(Effect.asVoid), dialogOpened(id))
@@ -307,46 +574,46 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 					title: tab.getTitle(),
 					loading: tab.isLoading(),
 					navigated: control.navigations !== before,
-					dialog: control.dialog,
+					dialog: control.dialog?.text ?? null,
 				}
 			}),
 		snapshot: (id, options) =>
 			Effect.gen(function* () {
 				const tab = yield* contents(id)
 				const control = controlOf(id, tab)
-				const result = yield* script(
-					id,
-					{
-						op: "snapshot",
-						base: control.nextRef,
-						interactive: options.interactive,
-						compact: options.compact,
-						// JSON has no Infinity: no depth limit is a depth no page reaches.
-						depth: Number.isFinite(options.depth) ? options.depth : 10_000,
-						ref: options.ref === null ? null : normalizeRef(options.ref),
-						urls: options.urls,
-						find: options.find,
-						maxChars: SNAPSHOT_MAX_CHARS,
-					},
-					SnapshotResult,
-				)
-				control.nextRef = Math.max(control.nextRef, result.next)
-				return { snapshot: result.snapshot, truncated: result.truncated }
+				const ref = options.ref === null ? null : normalizeRef(options.ref)
+				const frame = ref === null ? yield* mainFrame(id) : yield* frameOf(id, ref)
+				const tree = yield* snapshotFrame(id, control, frame, ref, options.urls)
+				return renderSnapshot(tree, {
+					interactive: options.interactive,
+					compact: options.compact,
+					depth: options.depth,
+					find: options.find,
+					maxChars: SNAPSHOT_MAX_CHARS,
+				})
 			}),
 		text: (id, ref) =>
-			script(
-				id,
-				{ op: "text", ref: ref === null ? null : normalizeRef(ref), maxChars: TEXT_MAX_CHARS },
-				TextResult,
-			),
+			Effect.gen(function* () {
+				const request: PageRequest = {
+					op: "text",
+					ref: ref === null ? null : normalizeRef(ref),
+					maxChars: TEXT_MAX_CHARS,
+				}
+				// The whole page's text is the main frame's: frames of other origins are not read.
+				const frame = request.ref === null ? yield* mainFrame(id) : yield* frameOf(id, request.ref)
+				return yield* script(id, frame, request, TextResult)
+			}),
 		screenshot: (id, fullPage, ref) =>
 			Effect.gen(function* () {
 				let clip: ProtocolParams | undefined
 				if (ref !== null) {
-					const box = yield* script(id, { op: "rect", ref: normalizeRef(ref) }, Box)
+					const normalized = normalizeRef(ref)
+					const frame = yield* frameOf(id, normalized)
+					const box = yield* script(id, frame, { op: "rect", ref: normalized }, Box)
+					const top = yield* toTop(id, frame, box, false)
 					clip = {
-						x: box.x,
-						y: box.y,
+						x: top.x + top.scrollX,
+						y: top.y + top.scrollY,
 						width: Math.max(1, box.width),
 						height: Math.max(1, box.height),
 						scale: 1,
@@ -368,9 +635,7 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 			}),
 		click: (id, ref, button, count) =>
 			Effect.gen(function* () {
-				const point = yield* whenActionable(
-					script(id, { op: "locate", ref: normalizeRef(ref) }, Point),
-				)
+				const point = yield* whenActionable(locate(id, normalizeRef(ref)))
 				yield* mouse(id, "mouseMoved", point.x, point.y, {})
 				for (let click = 1; click <= count; click++) {
 					yield* mouse(id, "mousePressed", point.x, point.y, { button, clickCount: click })
@@ -380,15 +645,14 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 			}),
 		hover: (id, ref) =>
 			Effect.gen(function* () {
-				const point = yield* whenActionable(
-					script(id, { op: "locate", ref: normalizeRef(ref) }, Point),
-				)
+				const point = yield* whenActionable(locate(id, normalizeRef(ref)))
 				yield* mouse(id, "mouseMoved", point.x, point.y, {})
 			}),
+		// Focus is set in the field's own frame; typing then goes to the tab, which hands it to that frame.
 		focus: (id, ref) =>
-			whenActionable(script(id, { op: "focus", ref: normalizeRef(ref) }, Focused)).pipe(
-				Effect.map((focused) => focused.sensitive),
-			),
+			whenActionable(
+				onRef(id, normalizeRef(ref), { op: "focus", ref: normalizeRef(ref) }, Focused),
+			).pipe(Effect.map((focused) => focused.sensitive)),
 		insertText: (id, text) =>
 			text === ""
 				? cdp(
@@ -430,12 +694,14 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 					yield* input(id, "Input.dispatchKeyEvent", { ...common, type: "keyUp" })
 			}),
 		selectOptions: (id, ref, values) =>
-			whenActionable(script(id, { op: "selectOptions", ref: normalizeRef(ref), values }, Ok)).pipe(
-				Effect.asVoid,
-			),
+			whenActionable(
+				onRef(id, normalizeRef(ref), { op: "selectOptions", ref: normalizeRef(ref), values }, Ok),
+			).pipe(Effect.asVoid),
 		scroll: (id, ref, dx, dy) =>
 			ref !== null
-				? script(id, { op: "scrollInto", ref: normalizeRef(ref) }, Ok).pipe(Effect.asVoid)
+				? onRef(id, normalizeRef(ref), { op: "scrollInto", ref: normalizeRef(ref) }, Ok).pipe(
+						Effect.asVoid,
+					)
 				: Effect.gen(function* () {
 						const metrics = yield* cdp(id, "Page.getLayoutMetrics", {}, LayoutMetrics)
 						const { clientWidth, clientHeight } = metrics.cssVisualViewport
@@ -446,38 +712,49 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 					}),
 		upload: (id, ref, files) =>
 			Effect.gen(function* () {
-				const token = randomUUID()
-				yield* script(id, { op: "mark", ref: normalizeRef(ref), token }, Ok)
-				const document = yield* cdp(id, "DOM.getDocument", { depth: 0 }, DocumentRoot)
-				const node = yield* cdp(
-					id,
-					"DOM.querySelector",
-					{ nodeId: document.root.nodeId, selector: `[data-bark-upload="${token}"]` },
-					NodeResult,
+				const normalized = normalizeRef(ref)
+				const frame = yield* frameOf(id, normalized)
+				yield* script(id, frame, { op: "fileInput", ref: normalized }, Ok)
+				const input = yield* evaluateIn(id, frame, lookupExpression("byRef", normalized), false)
+				const objectId = input.objectId
+				if (objectId === undefined) return yield* staleRef(normalized)
+				yield* inFrame(id, frame, "DOM.setFileInputFiles", { files, objectId }).pipe(
+					Effect.ensuring(release(id, frame, objectId)),
 				)
-				yield* cdp(id, "DOM.setFileInputFiles", { files, nodeId: node.nodeId }, Schema.Unknown)
-				yield* script(id, { op: "unmark", token }, Ok)
 			}),
 		wait: (id, until, timeoutMs) =>
 			Effect.gen(function* () {
 				const started = Date.now()
-				const request: PageRequest = {
+				const ref = until.ref === null ? null : normalizeRef(until.ref)
+				// Text is looked for in the main frame only, like `text`; a ref is checked in its own frame.
+				const textCheck: PageRequest = {
 					op: "check",
 					text: until.text,
 					textGone: until.textGone,
-					ref: until.ref === null ? null : normalizeRef(until.ref),
+					ref: null,
 				}
+				const check = Effect.gen(function* () {
+					const page = yield* script(id, yield* mainFrame(id), textCheck, Checked)
+					if (!page.done || ref === null) return page.done
+					const element = yield* onRef(
+						id,
+						ref,
+						{ op: "check", text: null, textGone: null, ref },
+						Checked,
+					)
+					return element.done
+				}).pipe(
+					// A ref that is gone is "not yet" while waiting: the element may still appear.
+					Effect.catchIf(
+						(error) => error.reason === "StaleRef" || error.reason === "PageError",
+						() => Effect.succeed(false),
+					),
+				)
 				while (Date.now() - started < timeoutMs) {
 					const tab = yield* contents(id)
 					const loaded = !until.load || !tab.isLoading()
-					// A ref that is gone is "not yet" while waiting: the element may still appear.
-					const check = yield* script(id, request, Checked).pipe(
-						Effect.catchIf(
-							(error) => error.reason === "StaleRef" || error.reason === "PageError",
-							() => Effect.succeed({ ok: true as const, done: false }),
-						),
-					)
-					if (loaded && check.done) return
+					const done = yield* check
+					if (loaded && done) return
 					yield* Effect.sleep(100)
 				}
 				return yield* fail("Timeout", `Still waiting after ${timeoutMs}ms`)
@@ -495,12 +772,14 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 			Effect.gen(function* () {
 				const tab = yield* contents(id)
 				const control = controlOf(id, tab)
-				if (control.dialog === null) return yield* fail("NoDialog", "No dialog is open")
-				yield* cdp(
-					id,
+				const dialog = control.dialog
+				if (dialog === null) return yield* fail("NoDialog", "No dialog is open")
+				const client = yield* debuggerOf(id, tab)
+				yield* send(
+					client,
 					"Page.handleJavaScriptDialog",
 					text === null ? { accept } : { accept, promptText: text },
-					Schema.Unknown,
+					dialog.session,
 				)
 				control.dialog = null
 			}),
