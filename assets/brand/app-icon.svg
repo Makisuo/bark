@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Bark">
+	<defs>
+		<path id="body" d="M383.4 100H640.6C722.2 100 763 100 806.9 113.9C854.9 131.3 892.7 169.1 910.1 217.1C924 261 924 301.8 924 383.4V640.6C924 722.2 924 763 910.1 806.9C892.7 854.9 854.9 892.7 806.9 910.1C763 924 722.2 924 640.6 924H383.4C301.8 924 261 924 217.1 910.1C169.1 892.7 131.3 854.9 113.9 806.9C100 763 100 722.2 100 640.6V383.4C100 301.8 100 261 113.9 217.1C131.3 169.1 169.1 131.3 217.1 113.9C261 100 301.8 100 383.4 100Z"/>
+		<clipPath id="clip"><use href="#body"/></clipPath>
+		<linearGradient id="fill" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+			<stop offset="0" stop-color="#DD7443"/>
+			<stop offset="1" stop-color="#A9431F"/>
+		</linearGradient>
+		<radialGradient id="glow" cx="512" cy="100" r="620" gradientUnits="userSpaceOnUse">
+			<stop offset="0" stop-color="#FFE2B8" stop-opacity="0.38"/>
+			<stop offset="1" stop-color="#FFE2B8" stop-opacity="0"/>
+		</radialGradient>
+		<linearGradient id="rim" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+			<stop offset="0" stop-color="#FFF4E3" stop-opacity="0.55"/>
+			<stop offset="0.35" stop-color="#FFF4E3" stop-opacity="0"/>
+			<stop offset="0.7" stop-color="#5A1E0A" stop-opacity="0"/>
+			<stop offset="1" stop-color="#5A1E0A" stop-opacity="0.45"/>
+		</linearGradient>
+		<filter id="drop" x="0" y="0" width="1024" height="1024" filterUnits="userSpaceOnUse">
+			<feGaussianBlur stdDeviation="14"/>
+		</filter>
+		<filter id="soft" x="-8" y="-8" width="80" height="80" filterUnits="userSpaceOnUse">
+			<feGaussianBlur stdDeviation="1.1"/>
+		</filter>
+		<path id="b" d="M12 10.5a4.5 4.5 0 0 1 9 0V17.93A2 2 0 0 0 23.82 19.75A20 20 0 1 1 12 38ZM33.5 28a11.5 11.5 0 1 0 0 23a11.5 11.5 0 0 0 0-23Z"/>
+	</defs>
+
+	<!-- Drop shadow under the body -->
+	<use href="#body" transform="translate(0 12)" fill="#3A1407" fill-opacity="0.32" filter="url(#drop)"/>
+
+	<!-- Body -->
+	<use href="#body" fill="url(#fill)"/>
+	<g clip-path="url(#clip)">
+		<!-- Growth rings spreading out from the pith -->
+		<g fill="none" stroke="#FFF4E3" stroke-opacity="0.07" stroke-width="10">
+			<circle cx="541" cy="573" r="262"/>
+			<circle cx="533" cy="565" r="360"/>
+			<circle cx="525" cy="557" r="462"/>
+			<circle cx="517" cy="549" r="568"/>
+		</g>
+		<rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+		<!-- Inner rim: light from above, shade below -->
+		<use href="#body" fill="none" stroke="url(#rim)" stroke-width="10"/>
+	</g>
+
+	<!-- Mark: 64-unit grid scaled 9x, nudged up for optical centring -->
+	<g transform="translate(224 214) scale(9)">
+		<g transform="translate(0 1.1)" filter="url(#soft)" fill="#5A1E0A" fill-opacity="0.3">
+			<use href="#b" fill-rule="evenodd"/>
+		</g>
+		<use href="#b" fill="#FFF4E3" fill-rule="evenodd"/>
+		<circle cx="34.5" cy="40.5" r="4.5" fill="#F9B954"/>
+	</g>
+</svg>
