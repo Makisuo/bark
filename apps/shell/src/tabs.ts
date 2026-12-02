@@ -47,3 +47,21 @@ export const moveTab = <T extends Placed>(
 	const after = rest.findIndex((tab) => RANK[tab.zone] > RANK[zone])
 	return after === -1 ? [...rest, moved] : [...rest.slice(0, after), moved, ...rest.slice(after)]
 }
+
+/**
+ * Takes `id` out of the order. When it was the active tab, the tab now at its place becomes active, or the
+ * one before it when it was last; with no tab left, none is. Closing a tab that is not there changes
+ * nothing, so a close that arrives twice (the page's own `window.close()`, then the extensions hearing of
+ * it) is harmless.
+ */
+export const withoutTab = <T extends Placed>(
+	order: ReadonlyArray<T>,
+	activeTabId: TabId | null,
+	id: TabId,
+): { readonly order: Array<T>; readonly activeTabId: TabId | null } => {
+	const index = order.findIndex((placed) => placed.id === id)
+	if (index === -1) return { order: [...order], activeTabId }
+	const rest = order.filter((placed) => placed.id !== id)
+	if (activeTabId !== id) return { order: rest, activeTabId }
+	return { order: rest, activeTabId: rest[Math.min(index, rest.length - 1)]?.id ?? null }
+}

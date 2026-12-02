@@ -89,7 +89,7 @@ import {
 	type ProfileMeta,
 	readProfiles,
 } from "./profiles.ts"
-import { moveTab, type Placed } from "./tabs.ts"
+import { moveTab, type Placed, withoutTab } from "./tabs.ts"
 import {
 	activeTheme,
 	addThemes,
@@ -225,13 +225,18 @@ const sitePermissionsFile = (profile: Profile) => join(profile.dir, "site-permis
 interface OpenTab {
 	readonly profile: Profile
 	readonly view: WebContentsView
+	/**
+	 * The view's WebContents. Kept apart because `view.webContents` reads as undefined once it is
+	 * destroyed, while this still answers `id` and `isDestroyed()`.
+	 */
+	readonly contents: Electron.WebContents
 	/** What the tab was opened with: its URL until the first navigation commits. */
 	readonly requested: string
 	favicon: string | null
 }
 
 const urlOf = (open: OpenTab) => {
-	const url = open.view.webContents.getURL()
+	const url = open.contents.getURL()
 	return url === "" ? open.requested : url
 }
 
@@ -296,6 +301,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let arcScan = 0
 		/** Whether an import is running: the sheet can close meanwhile, and opening it shows its progress. */
 		let arcImporting = false
+		/**
+		 * Set once the window starts to close. Its views go with it, and each tab's `destroyed` follows the
+		 * window's own: closing those tabs one by one would touch the destroyed window, and saving after
+		 * each would forget the Favorites and Pinned tabs that are to be restored next time.
+		 */
+		let windowClosing = false
+		const tearingDown = () => windowClosing || window.isDestroyed()
 
 		const tabIdOf = (contents: Electron.WebContents) => TabId.make(String(contents.id))
 
@@ -396,6 +408,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			writeText(savedLayoutFile(), encodeSavedLayout({ sidebarWidth, sidebarVisible }))
 
 		const publish = () => {
+			if (tearingDown()) return
 			const encoded = encodeState(state())
 			for (const { webContents } of [ui, overlayView]) {
 				if (!webContents.isDestroyed()) webContents.send(Channel.state, encoded)
@@ -450,6 +463,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const from = tabLeft
 			const start = performance.now()
 			animation = setInterval(() => {
+				if (tearingDown()) return stopAnimation()
 				const progress = Math.min(1, (performance.now() - start) / SIDEBAR_ANIMATION_MS)
 				tabLeft = from + (target - from) * sidebarEasing(progress)
 				// Only the tab moves: the UI's and the overlay's views keep their bounds.
@@ -544,7 +558,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Lowers the overlay's view under the UI's once its exit is over; the page gets the pointer back. */
 		const finishOverlayExit = () => {
-			if (overlay !== null || overlayExit === undefined) return
+			if (overlay !== null || overlayExit === undefined || tearingDown()) return
 			clearTimeout(overlayExit)
 			overlayExit = undefined
 			stackOverlay()
@@ -664,22 +678,33 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				? closeOverlay()
 				: openOverlay(Overlay.cases.SiteControls.make({ anchor }))
 
+		/**
+		 * Closes the tab, from the sidebar or the menu, or once its WebContents is already gone: the page
+		 * called `window.close()`, and both its own `destroyed` and the extensions' `removeTab` say so.
+		 * Only the first call for a tab does anything, and nothing is closed twice. While the window
+		 * closes, its tabs go with it and stay as they were saved.
+		 */
 		const close = (id: TabId) => {
+			if (tearingDown()) return
 			const open = tabs.get(id)
 			if (open === undefined) return
-			const owner = open.profile
-			const index = owner.order.findIndex((placed) => placed.id === id)
-			owner.order = owner.order.filter((placed) => placed.id !== id)
+			// Out of the map first: the extensions' `removeTab` below calls back into this.
 			tabs.delete(id)
+			const owner = open.profile
+			const wasActive = owner.activeTabId === id
+			const after = withoutTab(owner.order, owner.activeTabId, id)
+			owner.order = after.order
 			window.contentView.removeChildView(open.view)
-			owner.extensions.removeTab(open.view.webContents)
-			open.view.webContents.close()
-			if (owner.activeTabId === id) {
+			// A destroyed tab the extensions already dropped in their own `destroyed`, and they refuse one.
+			if (!open.contents.isDestroyed()) {
+				owner.extensions.removeTab(open.contents)
+				open.contents.close()
+			}
+			if (wasActive) {
 				owner.activeTabId = null
-				const neighbour = owner.order[Math.min(index, owner.order.length - 1)]
 				// Another profile's tab closing picks its next tab without putting that profile on screen.
-				if (neighbour !== undefined && owner === profile) select(neighbour.id)
-				else if (neighbour !== undefined) owner.activeTabId = neighbour.id
+				if (after.activeTabId !== null && owner === profile) select(after.activeTabId)
+				else if (after.activeTabId !== null) owner.activeTabId = after.activeTabId
 				// With no tab left there is no site to control.
 				else if (owner === profile && overlay?._tag === "SiteControls") closeOverlay()
 			}
@@ -819,7 +844,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			Menu.buildFromTemplate([
 				item("Clear Cookies and Site Data", origin !== null, () => {
 					if (origin === null) return
-					void profile.session.clearStorageData({ origin }).then(() => contents.reload())
+					void profile.session.clearStorageData({ origin }).then(() => {
+						// The tab may have closed while its data was cleared.
+						if (!contents.isDestroyed()) contents.reload()
+					})
 				}),
 				item(
 					"Reset Permissions for This Site",
@@ -895,7 +923,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			view.setBorderRadius(10)
 			const contents = view.webContents
 			const id = tabIdOf(contents)
-			const open: OpenTab = { profile: owner, view, requested: url, favicon: null }
+			const open: OpenTab = { profile: owner, view, contents, requested: url, favicon: null }
 			tabs.set(id, open)
 			owner.order = moveTab(
 				[...owner.order, { id, zone }],
@@ -925,9 +953,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				return { action: "deny" }
 			})
 			contents.on("context-menu", (_event, params) => contextMenu(contents, params))
-			contents.on("destroyed", () => {
-				if (tabs.has(id)) close(id)
-			})
+			contents.on("destroyed", () => close(id))
 
 			void contents.loadURL(url)
 			if (activate || (owner.activeTabId === null && owner === profile)) select(id)
@@ -1018,8 +1044,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					selection,
 					new Set([...tabs.values()].filter((open) => open.profile === target).map(urlOf)),
 				)
-				for (const url of plan.favorites) openTab(target, url, false, "Favorite")
-				for (const url of plan.pinned) openTab(target, url, false, "Pinned")
+				// The window closing, or the profile deleted, while the cookies and extensions came over
+				// leaves nowhere to open the tabs.
+				if (!tearingDown() && profiles.includes(target)) {
+					for (const url of plan.favorites) openTab(target, url, false, "Favorite")
+					for (const url of plan.pinned) openTab(target, url, false, "Pinned")
+				}
 				arcImport = ArcImport.cases.Done.make({
 					favorites: plan.favorites.length,
 					pinned: plan.pinned.length,
@@ -1250,7 +1280,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					cancelId: 1,
 				})
 				.then(({ response }) => {
-					if (response !== 0 || !profiles.includes(target)) return
+					if (response !== 0 || !profiles.includes(target) || tearingDown()) return
 					if (overlay?._tag === "EditProfile" && overlay.id === target.id) closeOverlay()
 					if (target === profile) {
 						const at = profiles.indexOf(target)
@@ -1357,6 +1387,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		if (process.platform === "darwin") window.setWindowButtonVisibility(sidebarVisible)
 		window.on("resize", layout)
+		window.on("close", () => {
+			windowClosing = true
+			stopAnimation()
+			clearTimeout(overlayExit)
+		})
 		window.on("closed", () => app.quit())
 		layout()
 		if (UI_URL !== undefined) {

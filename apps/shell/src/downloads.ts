@@ -101,6 +101,8 @@ export const createDownloads = (options: DownloadsOptions) => {
 
 	/** The Dock icon's progress bar: the share of every download still arriving that has arrived. */
 	const showProgress = () => {
+		// Quitting cancels what is still arriving, and that is heard after the window is gone.
+		if (options.window.isDestroyed()) return
 		const active = downloads.filter((each) => items.has(each.id))
 		const total = active.reduce((sum, each) => sum + each.totalBytes, 0)
 		const received = active.reduce((sum, each) => sum + each.receivedBytes, 0)
