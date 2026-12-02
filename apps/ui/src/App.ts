@@ -15,7 +15,7 @@ import {
 	TabId,
 	TabZone,
 } from "@bark/protocol"
-import { Component, Mount, Subscription, UiSchema } from "@effect/ui"
+import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Layer, Queue, Schema, Stream } from "effect"
 import { Favicon, Icon, Mark } from "./Icon.ts"
@@ -32,6 +32,9 @@ type DropSlot = typeof DropSlot.Type
 const AppMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
 	ClickedAddress: {},
+	ClickedCopyLink: {},
+	CompletedWaitAfterCopy: {},
+	ClickedSiteControls: { x: Schema.Finite, y: Schema.Finite },
 	ClickedTab: { id: TabId },
 	ClickedCloseTab: { id: TabId },
 	MiddleClickedTab: { id: TabId },
@@ -93,6 +96,20 @@ const TrackSidebarEdge = Mount.makeStream("TrackSidebarEdge", { args: {} }, (nod
 	),
 )
 
+/** How long the copy button shows its check after copying, as Arc's does. */
+class WaitAfterCopy extends Command.Service<WaitAfterCopy>()("address/WaitAfterCopy", {
+	args: {},
+	success: AppMessage,
+	// A second copy restarts the wait, so the check stays for the whole time after the last one.
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() =>
+			Effect.sleep("1500 millis").pipe(Effect.as(AppMessage.CompletedWaitAfterCopy())),
+		),
+	)
+}
+
 const BrowserActionList = Html.customElement({ tag: "browser-action-list", properties: {} })
 
 const AppModel = Schema.Struct({
@@ -103,6 +120,8 @@ const AppModel = Schema.Struct({
 	dropSlot: Schema.NullOr(DropSlot),
 	/** The sidebar's width when its edge was pressed, while the edge is dragged. */
 	resizeFrom: Schema.NullOr(Schema.Int),
+	/** Whether the address bar's copy button shows that it just copied. */
+	copiedLink: Schema.Boolean,
 })
 type AppModel = typeof AppModel.Type
 
@@ -268,18 +287,42 @@ const Sidebar = (h: H, model: AppModel) => {
 							tab === undefined,
 						),
 					),
-				h.button
+				// The address bar, as Arc's: the site, then the pinned extensions, then, on hover, copy link and
+				// the site controls. The site opens the palette on this tab.
+				h.div
 					.class(
 						"address",
 						browser?.palette === "CurrentTab" && "editing",
 						tab?.loading === true && "loading",
 					)
-					.attr("aria-label", "Search or enter URL")
-					.on("click", AppMessage.ClickedAddress())
 					.children(
-						address === ""
-							? h.span.class("address-placeholder").children("Search or Enter URL…")
-							: h.span.class("address-text").children(address),
+						h.button
+							.class("address-site")
+							.attr("aria-label", "Search or enter URL")
+							.on("click", AppMessage.ClickedAddress())
+							.children(
+								address === ""
+									? h.span.class("address-placeholder").children("Search or Enter URL…")
+									: h.span.class("address-text").children(address),
+							),
+						browser !== null &&
+							BrowserActionList(h).class("extensions").attrs({
+								partition: browser.partition,
+								alignment: "bottom right",
+							}),
+						tab !== undefined &&
+							h.div.class("address-actions").children(
+								h.button
+									.class("address-button", model.copiedLink && "copied")
+									.attrs({ "aria-label": "Copy Link", title: "Copy Link" })
+									.on("click", AppMessage.ClickedCopyLink())
+									.children(Icon(h, model.copiedLink ? "check" : "link")),
+								h.button
+									.class("address-button")
+									.attrs({ "aria-label": "Site Controls", title: "Site Controls" })
+									.on("click", ({ x, y }) => AppMessage.ClickedSiteControls({ x, y }))
+									.children(Icon(h, "sliders")),
+							),
 					),
 				(favorites.length > 0 || dragging) &&
 					DropZone(
@@ -338,17 +381,15 @@ const Sidebar = (h: H, model: AppModel) => {
 							),
 					),
 				),
-				h.footer.class("bottom-bar").children(
-					browser !== null &&
-						BrowserActionList(h).class("extensions").attrs({
-							partition: browser.partition,
-							alignment: "top left",
-						}),
-					h.div
-						.class("spaces")
-						.children(h.span.class("space active").attr("title", "Bark").children(Mark(h))),
-					IconButton(h, "plus", "New Tab", AppMessage.ClickedNewTab()),
-				),
+				h.footer
+					.class("bottom-bar")
+					.children(
+						h.div.class("bottom-spacer"),
+						h.div
+							.class("spaces")
+							.children(h.span.class("space active").attr("title", "Bark").children(Mark(h))),
+						IconButton(h, "plus", "New Tab", AppMessage.ClickedNewTab()),
+					),
 			)
 	)
 }
@@ -361,12 +402,18 @@ const AppNoDeps = AppDef.make({
 		dragging: null,
 		dropSlot: null,
 		resizeFrom: null,
+		copiedLink: false,
 	}),
 	update: {
 		ChangedBrowserState: ($, { state }) =>
 			$.model.browser !== null && arrangementOf($.model.browser) !== arrangementOf(state)
 				? $.evolve({ browser: state }).viewTransition(["tabs"])
 				: $.evolve({ browser: state }),
+		ClickedCopyLink: ($) =>
+			$.evolve({ copiedLink: true }).run(runAction("CopyUrl")).run(WaitAfterCopy.make({})),
+		CompletedWaitAfterCopy: ($) => $.evolve({ copiedLink: false }),
+		ClickedSiteControls: ($, { x, y }) =>
+			$.run(send(ShellCommand.cases.ShowSiteMenu.make({ x: Math.round(x), y: Math.round(y) }))),
 		ClickedAddress: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "CurrentTab" }))),
 		ClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.SelectTab.make({ id }))),
 		ClickedCloseTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
@@ -439,5 +486,9 @@ const AppNoDeps = AppDef.make({
 })
 
 export const App = AppNoDeps.pipe(
-	Component.provide(Layer.provideMerge(SendShellCommand.layer, ShellBridge.layer)),
+	Component.provide(
+		Layer.mergeAll(WaitAfterCopy.layer, SendShellCommand.layer).pipe(
+			Layer.provideMerge(ShellBridge.layer),
+		),
+	),
 )

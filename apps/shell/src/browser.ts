@@ -369,6 +369,42 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			menu.popup()
 		}
 
+		/**
+		 * The site controls in the address bar, as Arc's: whether the connection is secure, zoom, sound,
+		 * and clearing what the site stored.
+		 */
+		const siteMenu = (x: number, y: number) => {
+			const contents = active()
+			if (contents === undefined) return
+			const url = contents.getURL()
+			const origin = URL.canParse(url) ? new URL(url).origin : "null"
+			const zoom = Math.round(contents.getZoomFactor() * 100)
+			const setZoom = (factor: number) => contents.setZoomFactor(Math.min(5, Math.max(0.25, factor)))
+			Menu.buildFromTemplate([
+				{
+					label: url.startsWith("https://") ? "Connection is secure" : "Connection is not secure",
+					enabled: false,
+				},
+				{ type: "separator" },
+				{ label: `Zoom: ${zoom}%`, enabled: false },
+				{ label: "Zoom In", click: () => setZoom(contents.getZoomFactor() + 0.1) },
+				{ label: "Zoom Out", click: () => setZoom(contents.getZoomFactor() - 0.1) },
+				{ label: "Actual Size", enabled: zoom !== 100, click: () => setZoom(1) },
+				{ type: "separator" },
+				{
+					label: contents.isAudioMuted() ? "Unmute Site" : "Mute Site",
+					click: () => contents.setAudioMuted(!contents.isAudioMuted()),
+				},
+				{
+					label: "Clear Cookies and Site Data",
+					enabled: origin !== "null",
+					click: () => void tabSession.clearStorageData({ origin }).then(() => contents.reload()),
+				},
+				{ type: "separator" },
+				{ label: "Developer Tools", click: () => contents.openDevTools() },
+			]).popup({ window, x, y })
+		}
+
 		/** The tab's own menu, from a right click in the sidebar: where it lives, and the usual actions. */
 		const tabMenu = (id: TabId) => {
 			const placed = placeOf(id)
@@ -463,6 +499,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ResizeSidebar: ({ width }) => resize(width),
 				EndSidebarResize: endResize,
 				ShowTabMenu: ({ id }) => tabMenu(id),
+				ShowSiteMenu: ({ x, y }) => siteMenu(x, y),
 			})
 
 		const extensions = new ElectronChromeExtensions({

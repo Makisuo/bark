@@ -75,6 +75,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	EndSidebarResize: {},
 	/** Opens the tab's native context menu at the pointer. */
 	ShowTabMenu: { id: TabId },
+	/** Opens the active tab's site controls (security, zoom, sound, site data) at `x`, `y` in the window. */
+	ShowSiteMenu: { x: Schema.Int, y: Schema.Int },
 })
 export type ShellCommand = typeof ShellCommand.Type
 

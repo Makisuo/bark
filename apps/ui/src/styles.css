@@ -179,21 +179,91 @@ ul {
 }
 
 /* The address: the site's host. Clicking it opens the command palette on the whole URL. */
+/*
+ * The address bar, as Arc's: a soft pill with the site on the left and its controls on the right. The
+ * pinned extensions always show; copy link and the site controls fade in while the pointer is over it.
+ */
 .address {
 	position: relative;
 	display: flex;
 	align-items: center;
+	gap: 2px;
 	width: 100%;
-	height: 36px;
+	height: 38px;
 	flex-shrink: 0;
 	margin-bottom: 10px;
-	padding: 0 12px;
-	border-radius: 10px;
+	padding: 0 5px 0 0;
+	border-radius: 11px;
 	background: var(--field);
-	text-align: left;
 	transition:
 		background-color 150ms,
 		box-shadow 150ms;
+}
+
+.address-site {
+	display: flex;
+	align-items: center;
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	padding: 0 4px 0 12px;
+	text-align: left;
+}
+
+.address .extensions {
+	display: flex;
+	flex-shrink: 0;
+	min-width: 0;
+}
+
+.address-actions {
+	display: flex;
+	gap: 2px;
+	flex-shrink: 0;
+	opacity: 0;
+	transition: opacity 150ms;
+}
+
+.address:hover .address-actions,
+.address:focus-within .address-actions,
+.address-actions:has(.copied) {
+	opacity: 1;
+}
+
+.address-button {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 8px;
+	color: var(--text-muted);
+	transition:
+		background-color 120ms,
+		color 120ms;
+}
+
+.address-button:hover {
+	background: var(--hover);
+	color: var(--text);
+}
+
+.address-button:active {
+	background: var(--pressed);
+}
+
+.address-button.copied {
+	color: var(--accent);
+}
+
+.address-button.copied .icon {
+	animation: pop 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes pop {
+	from {
+		transform: scale(0.6);
+		opacity: 0;
+	}
 }
 
 .address-text,
@@ -209,6 +279,10 @@ ul {
 
 .address:hover {
 	background: var(--pressed);
+}
+
+.address:hover .address-button:hover {
+	background: var(--hover);
 }
 
 /* While the palette is open on this tab's address. */
@@ -541,10 +615,8 @@ ul {
 	gap: 4px;
 }
 
-.extensions {
-	display: flex;
+.bottom-spacer {
 	flex: 1;
-	min-width: 0;
 }
 
 .spaces {
@@ -885,4 +957,12 @@ html[data-view="palette"] body {
 :root:active-view-transition-type(tabs)::view-transition-old(root),
 :root:active-view-transition-type(tabs)::view-transition-new(root) {
 	animation: none;
+}
+
+.icon-sliders {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.75 5h6.5M12.25 5h1M2.75 11h1M6.75 11h6.5M10.75 3.25v3.5M5.25 9.25v3.5'/%3E%3C/svg%3E");
+}
+
+.icon-check {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
 }
