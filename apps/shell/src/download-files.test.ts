@@ -1,0 +1,52 @@
+import { DownloadId } from "@bark/protocol"
+import { describe, expect, it } from "vitest"
+import { freeName, MAX_DOWNLOADS, restoredDownloads, type SavedDownload } from "./download-files.ts"
+
+describe("freeName", () => {
+	it("keeps a name nobody has", () => {
+		expect(freeName("report.pdf", () => false)).toBe("report.pdf")
+	})
+
+	it("numbers a taken name before its extension, as the Finder does", () => {
+		const taken = new Set(["report.pdf", "report (1).pdf"])
+		expect(freeName("report.pdf", (name) => taken.has(name))).toBe("report (2).pdf")
+	})
+
+	it("numbers a name with no extension, or only a dot file's", () => {
+		expect(freeName("README", (name) => name === "README")).toBe("README (1)")
+		expect(freeName(".env", (name) => name === ".env")).toBe(".env (1)")
+	})
+})
+
+const saved = (id: string, state: SavedDownload["state"], startedAt: number): SavedDownload => ({
+	id: DownloadId.make(id),
+	name: `${id}.zip`,
+	url: `https://example.com/${id}.zip`,
+	state,
+	receivedBytes: 10,
+	totalBytes: 10,
+	startedAt,
+	path: `/Downloads/${id}.zip`,
+})
+
+describe("restoredDownloads", () => {
+	it("marks a download the quit cut off as interrupted", () => {
+		const [restored] = restoredDownloads([saved("a", "Progressing", 1)], () => true)
+		expect(restored?.state).toBe("Interrupted")
+	})
+
+	it("forgets a finished download whose file is gone, and keeps the rest newest first", () => {
+		const restored = restoredDownloads(
+			[saved("old", "Completed", 1), saved("gone", "Completed", 2), saved("new", "Cancelled", 3)],
+			(path) => !path.includes("gone"),
+		)
+		expect(restored.map(({ id }) => id)).toEqual(["new", "old"])
+	})
+
+	it(`keeps only the newest ${MAX_DOWNLOADS}`, () => {
+		const many = Array.from({ length: MAX_DOWNLOADS + 5 }, (_, at) => saved(`d${at}`, "Completed", at))
+		const restored = restoredDownloads(many, () => true)
+		expect(restored).toHaveLength(MAX_DOWNLOADS)
+		expect(restored[0]?.id).toBe(`d${MAX_DOWNLOADS + 4}`)
+	})
+})

@@ -50,6 +50,7 @@ const browser: BrowserState = {
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
 	appearance: "Light",
+	downloads: [],
 }
 
 const label = (item: PaletteItem) =>

@@ -27,6 +27,7 @@ export const ActionId = Schema.Literals([
 	"ResetSidebarWidth",
 	"EditTheme",
 	"ImportArcThemes",
+	"ShowDownloads",
 	"ToggleFullScreen",
 	"OpenDevTools",
 	"OpenUiDevTools",
@@ -63,6 +64,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "ResetSidebarWidth", title: "Reset Sidebar Width", shortcut: null },
 	{ id: "EditTheme", title: "Edit Theme…", shortcut: null },
 	{ id: "ImportArcThemes", title: "Import Themes from Arc…", shortcut: null },
+	{ id: "ShowDownloads", title: "Downloads", shortcut: "⇧⌘J" },
 	{ id: "ToggleFullScreen", title: "Toggle Full Screen", shortcut: "⌃⌘F" },
 	{ id: "OpenDevTools", title: "Developer Tools", shortcut: "⌥⌘I" },
 	{ id: "OpenUiDevTools", title: "Browser UI Developer Tools", shortcut: "⌥⇧⌘I" },
@@ -92,6 +94,7 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			"EditTheme",
 			"ImportArcThemes",
 			"ImportFromArc",
+			"ShowDownloads",
 			() => true,
 		),
 		Match.whenOr(

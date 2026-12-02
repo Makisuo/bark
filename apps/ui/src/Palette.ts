@@ -93,6 +93,7 @@ const GLYPHS = {
 	NewProfile: "plus",
 	NextProfile: "forward",
 	PreviousProfile: "back",
+	ShowDownloads: "downloads",
 	ToggleFullScreen: "expand",
 	OpenDevTools: "code",
 	OpenUiDevTools: "code",

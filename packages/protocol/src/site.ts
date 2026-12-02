@@ -24,8 +24,12 @@ export type PaletteMode = typeof PaletteMode.Type
 /**
  * What floats over the page, in the one transparent view the shell keeps for it: the command palette,
  * the site controls with their arrow pointing at `anchor`, the button that opened them, the theme
- * editor by the sidebar's foot, a profile's icon picker, over its icon in the bottom bar at `anchor`, or the sheet that
- * imports from Arc (`BrowserState.arcImport` says how far it is).
+ * editor by the sidebar's foot, a profile's icon picker, over its icon in the bottom bar at `anchor`, the sheet that
+ * imports from Arc (`BrowserState.arcImport` says how far it is), or the downloads above the sidebar's foot.
+ *
+ * The downloads open two ways, as Arc's bucket does: hovering its button peeks at the latest few
+ * (`expanded: false`), which go again when the pointer leaves, and a click shows them all, large. `anchor`
+ * is the button, or `null` when they were opened from the menu.
  */
 export const Overlay = Schema.TaggedUnion({
 	Palette: { mode: PaletteMode },
@@ -33,6 +37,7 @@ export const Overlay = Schema.TaggedUnion({
 	ThemeEditor: {},
 	ProfileIcon: { id: ProfileId, anchor: Rect },
 	ArcImport: {},
+	Downloads: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
 })
 export type Overlay = typeof Overlay.Type
 

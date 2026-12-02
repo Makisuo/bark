@@ -11,6 +11,8 @@ import {
 	type ActionId,
 	BrowserState,
 	clampSidebarWidth,
+	downloadProgress,
+	isActive,
 	paletteModeOf,
 	type Profile,
 	ProfileId,
@@ -66,6 +68,11 @@ const AppMessage = UiSchema.TaggedEnum({
 	DraggedTabOver: { slot: DropSlot },
 	DroppedTab: { id: TabId, slot: DropSlot },
 	ClickedSpace: {},
+	EnteredBucket: {},
+	LeftBucket: {},
+	CompletedHoverIntent: {},
+	ClickedBucket: {},
+	CompletedMeasureBucket: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
 })
 type AppMessage = typeof AppMessage.Type
 
@@ -286,6 +293,8 @@ const AppModel = Schema.Struct({
 	resizeFrom: Schema.NullOr(Schema.Int),
 	/** Whether the address bar's copy button shows that it just copied. */
 	copiedLink: Schema.Boolean,
+	/** Whether the pointer is on the bucket, which peeks at the downloads once it has rested there. */
+	hoveringBucket: Schema.Boolean,
 })
 type AppModel = typeof AppModel.Type
 
@@ -523,6 +532,27 @@ const ProfileButton = (h: H, profile: Profile, active: boolean, editing: boolean
 		})
 		.children(ProfileIconView(h, profile.icon))
 
+/** The downloads' bucket at the sidebar's foot, where the downloads peek out from. */
+const BucketButton = Html.ref("App.bucket", "button")
+
+/** The bucket: an inbox, with a ring round it filling up while something downloads. */
+const Bucket = (h: H, browser: BrowserState | null) => {
+	const active = browser?.downloads.filter(isActive) ?? []
+	const total = active.reduce((sum, each) => sum + each.totalBytes, 0)
+	const received = active.reduce((sum, each) => sum + each.receivedBytes, 0)
+	const known = total > 0 && active.every((each) => downloadProgress(each) !== null)
+	const open = browser?.overlay?._tag === "Downloads"
+	return h.button
+		.ref(BucketButton)
+		.class("bucket", active.length > 0 && "busy", !known && "indeterminate", open && "open")
+		.attrs({ "aria-label": "Downloads", title: "Downloads" })
+		.style({ "--progress": `${(known ? received / total : 0.25) * 360}deg` })
+		.on("mouseenter", AppMessage.EnteredBucket())
+		.on("mouseleave", AppMessage.LeftBucket())
+		.on("click", AppMessage.ClickedBucket())
+		.children(Icon(h, "downloads"))
+}
+
 const Sidebar = (h: H, model: AppModel) => {
 	const browser = model.browser
 	const tab = activeTab(browser)
@@ -618,7 +648,7 @@ const Sidebar = (h: H, model: AppModel) => {
 							),
 					),
 				h.footer.class("bottom-bar").children(
-					h.div.class("bottom-spacer"),
+					h.div.class("bottom-start").children(Bucket(h, browser)),
 					h.nav
 						.class("spaces")
 						.attr("aria-label", "Profiles")
@@ -638,6 +668,32 @@ const Sidebar = (h: H, model: AppModel) => {
 	)
 }
 
+/**
+ * How long the pointer rests on the bucket before the downloads peek out, so passing over it on the way to
+ * somewhere else shows nothing.
+ */
+class WaitForHoverIntent extends Command.Service<WaitForHoverIntent>()("bucket/WaitForHoverIntent", {
+	args: {},
+	success: AppMessage,
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() => Effect.sleep("140 millis").pipe(Effect.as(AppMessage.CompletedHoverIntent()))),
+	)
+}
+
+/** Where the bucket is, for the downloads' card and its stand-in in the overlay's view. */
+const measureBucket = (expanded: boolean) =>
+	HtmlCommand.measure(BucketButton, (rect) =>
+		AppMessage.CompletedMeasureBucket({
+			anchor: Option.match(rect, {
+				onNone: () => null,
+				onSome: ({ x, y, width, height }) => ({ x, y, width, height }),
+			}),
+			expanded,
+		}),
+	)
+
 const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
 
 const AppNoDeps = AppDef.make({
@@ -647,6 +703,7 @@ const AppNoDeps = AppDef.make({
 		dropSlot: null,
 		resizeFrom: null,
 		copiedLink: false,
+		hoveringBucket: false,
 	}),
 	update: {
 		// A new profile on screen slides in with its pane instead.
@@ -714,6 +771,15 @@ const AppNoDeps = AppDef.make({
 				: $.evolve({ dropSlot: slot }),
 		DroppedTab: droppedTab,
 		ClickedSpace: ($) => $.run(runAction("EditTheme")),
+		EnteredBucket: ($) => $.evolve({ hoveringBucket: true }).run(WaitForHoverIntent.make({})),
+		LeftBucket: ($) => $.evolve({ hoveringBucket: false }),
+		CompletedHoverIntent: ($) =>
+			$.model.hoveringBucket && $.model.browser?.overlay === null
+				? $.run(measureBucket(false))
+				: $.model,
+		ClickedBucket: ($) => $.evolve({ hoveringBucket: false }).run(measureBucket(true)),
+		CompletedMeasureBucket: ($, { anchor, expanded }) =>
+			$.run(send(ShellCommand.cases.OpenDownloads.make({ anchor, expanded }))),
 	},
 	subscriptions: () => [
 		Subscription.make(
@@ -756,7 +822,7 @@ const AppNoDeps = AppDef.make({
 
 export const App = AppNoDeps.pipe(
 	Component.provide(
-		Layer.mergeAll(WaitAfterCopy.layer, SendShellCommand.layer).pipe(
+		Layer.mergeAll(WaitAfterCopy.layer, WaitForHoverIntent.layer, SendShellCommand.layer).pipe(
 			Layer.provideMerge(ShellBridge.layer),
 		),
 	),
