@@ -50,6 +50,7 @@ export type Glyph =
 	| "puzzle"
 	| "downloads"
 	| "folder"
+	| "agent"
 	| "play"
 
 export const Icon = <M>(h: Html.H<M>, glyph: Glyph) =>

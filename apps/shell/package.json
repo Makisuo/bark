@@ -13,7 +13,9 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
+		"@bark/control": "workspace:*",
 		"@bark/protocol": "workspace:*",
+		"@effect/platform-node": "catalog:effect",
 		"effect": "catalog:effect",
 		"electron-chrome-extensions": "4.10.0",
 		"electron-chrome-web-store": "0.13.0"

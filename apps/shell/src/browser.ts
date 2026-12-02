@@ -18,6 +18,10 @@ import {
 	type ArcImportStep,
 	type ArcSelection,
 	type ActionId,
+	type AgentState,
+	type GroupColor,
+	GroupId,
+	type TabGroup,
 	type BrowserState,
 	Channel,
 	Overlay,
@@ -157,6 +161,19 @@ const encodePinnedExtensions = Schema.encodeSync(PinnedExtensionsJson)
 
 /** The profiles and which is active; each profile's own files are in its directory (`profiles.ts`). */
 const savedProfilesFile = () => join(app.getPath("userData"), "profiles.json")
+
+/** Whether agents may drive the browser over its control socket. On unless turned off. */
+const AgentJson = Schema.fromJsonString(Schema.Struct({ enabled: Schema.Boolean }))
+const decodeAgent = Schema.decodeUnknownOption(AgentJson)
+const encodeAgent = Schema.encodeSync(AgentJson)
+const agentFile = () => join(app.getPath("userData"), "agent.json")
+
+/**
+ * How the window shows: `background` opens it behind the current app without focus, `hidden` never
+ * shows it. Both are for agents launched with `bark launch`; pages in a hidden window report themselves
+ * hidden, so `background` is the default there.
+ */
+const WINDOW_MODE = process.env.BARK_WINDOW
 
 /** The user's own and imported themes, and which one the window shows (`themes.ts`). */
 const SavedThemesJson = Schema.fromJsonString(SavedThemes)
@@ -392,6 +409,27 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		let windowClosing = false
 		const tearingDown = () => windowClosing || window.isDestroyed()
+		const savedAgent = decodeAgent(readText(agentFile()))
+		let agent: AgentState = {
+			enabled:
+				process.env.BARK_CONTROL === "0"
+					? false
+					: savedAgent._tag === "Some"
+						? savedAgent.value.enabled
+						: true,
+			clients: 0,
+			driving: [],
+		}
+		/** Who wants to hear about every change: the control server, for `watch` and agent control. */
+		const listeners = new Set<() => void>()
+		const stopListeners = new Set<() => void>()
+		/**
+		 * Asked before a download a driven tab starts; the control server sets it so the user decides.
+		 * Without it, every download goes ahead.
+		 */
+		let admitDownload: ((contents: Electron.WebContents) => Promise<boolean>) | null = null
+		/** The tab groups, each with its tabs in the sidebar's order. A tab is in one group at most. */
+		let groups: Array<TabGroup> = []
 
 		const tabIdOf = (contents: Electron.WebContents) => tabOfContents.get(contents.id)
 
@@ -464,6 +502,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				arcImport?._tag === "Ready"
 					? ArcImport.cases.Ready.make({ library: shownLibrary(arcImport.library) })
 					: arcImport,
+			groups: groupsShown(),
+			agent,
 		})
 
 		/** Arc's library with its icons served by the shell, as the tabs' are. */
@@ -529,6 +569,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const { webContents } of [ui, overlayView]) {
 				if (!webContents.isDestroyed()) webContents.send(Channel.state, encoded)
 			}
+			for (const listener of listeners) listener()
 			// A title or icon changing is saved too, so a tab that comes back asleep shows them.
 			saveTimer ??= setTimeout(save, TABS_SAVE_DELAY_MS)
 		}
@@ -541,6 +582,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 		}
 
+		/** The groups as the sidebar shows them: with the tabs still open, in its order, none empty. */
+		const groupsShown = (): Array<TabGroup> =>
+			groups.flatMap((group) => {
+				const owner = tabs.get(group.tabs[0] ?? TabId.make(""))?.profile
+				const ordered =
+					owner === undefined
+						? []
+						: owner.order.flatMap(({ id }) =>
+								group.tabs.includes(id) && tabs.has(id) ? [id] : [],
+							)
+				return ordered.length === 0 ? [] : [{ ...group, tabs: ordered }]
+			})
+
+		const groupOf = (tab: TabId) => groups.find((group) => group.tabs.includes(tab))
+
 		const placeOf = (id: TabId) => tabs.get(id)?.profile.order.find((placed) => placed.id === id)
 		const withZone = (placed: Placed, zone: TabZone): Placed => ({ ...placed, zone })
 
@@ -548,6 +604,63 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const owner = tabs.get(id)?.profile
 			if (owner === undefined) return
 			owner.order = moveTab(owner.order, id, zone, index, withZone)
+			publish()
+		}
+
+		/**
+		 * Puts tabs in the group, out of any other, and moves them together in Today: after the group's
+		 * last tab, or to the top of Today for a new group. Tabs of another profile than the group's stay
+		 * out.
+		 */
+		const addToGroup = (id: GroupId, add: ReadonlyArray<TabId>) => {
+			const group = groups.find((each) => each.id === id)
+			if (group === undefined) return
+			const owner = tabs.get(group.tabs[0] ?? add[0] ?? TabId.make(""))?.profile
+			if (owner === undefined) return
+			const joining = add.filter((tab) => tabs.get(tab)?.profile === owner && !group.tabs.includes(tab))
+			groups = groups.map((each) =>
+				each.id === id
+					? { ...each, tabs: [...each.tabs, ...joining] }
+					: { ...each, tabs: each.tabs.filter((tab) => !joining.includes(tab)) },
+			)
+			const today = () => owner.order.filter((placed) => placed.zone === "Today")
+			const together = [...group.tabs]
+			for (const tab of joining) {
+				// `moveTab` counts the index among the zone's other tabs.
+				const others = today().filter((placed) => placed.id !== tab)
+				const last = others.filter((placed) => together.includes(placed.id)).at(-1)
+				const index = last === undefined ? 0 : others.findIndex((placed) => placed.id === last.id) + 1
+				owner.order = moveTab(owner.order, tab, "Today", index, withZone)
+				together.push(tab)
+			}
+			publish()
+		}
+
+		const createGroup = (name: string, color: GroupColor, add: ReadonlyArray<TabId>): GroupId => {
+			const id = GroupId.make(randomUUID())
+			groups = [...groups, { id, name, color, collapsed: false, tabs: [] }]
+			addToGroup(id, add)
+			publish()
+			return id
+		}
+
+		const ungroup = (remove: ReadonlyArray<TabId>) => {
+			groups = groups.map((each) => ({
+				...each,
+				tabs: each.tabs.filter((tab) => !remove.includes(tab)),
+			}))
+			publish()
+		}
+
+		const toggleGroupCollapsed = (id: GroupId) => {
+			groups = groups.map((each) => (each.id === id ? { ...each, collapsed: !each.collapsed } : each))
+			publish()
+		}
+
+		const closeGroup = (id: GroupId) => {
+			const group = groups.find((each) => each.id === id)
+			groups = groups.filter((each) => each.id !== id)
+			for (const tab of group?.tabs ?? []) close(tab)
 			publish()
 		}
 
@@ -564,7 +677,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				: window.contentView.addChildView(overlayView, 0)
 
 		const placeActiveTab = (width: number, height: number) => {
-			shownTab()?.view?.setBounds(tabBounds(width, height, tabLeft))
+			const bounds = tabBounds(width, height, tabLeft)
+			shownTab()?.view?.setBounds(bounds)
+			// Tabs agents drive render under it, in the same place, so they draw at the size they show at.
+			for (const id of agent.driving) tabs.get(id)?.view?.setBounds(bounds)
 		}
 
 		const layout = () => {
@@ -646,12 +762,69 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const hide = (shown: OpenTab | undefined, next?: OpenTab) => {
 			if (shown === undefined || shown === next) return
 			shown.lastShown = performance.now()
-			if (shown.view !== null) window.contentView.removeChildView(shown.view)
+			// A tab an agent drives stays in the window, under the one shown, so it keeps rendering.
+			if (shown.view !== null && !isDriven(shown.id)) window.contentView.removeChildView(shown.view)
 		}
 
 		const active = () => {
 			const shown = shownTab()
 			return shown === undefined ? undefined : live(shown)
+		}
+
+		const isDriven = (id: TabId) => agent.driving.includes(id)
+
+		/** Which page opened each tab or popup window, for a download in it to count as its opener's. */
+		const openers = new Map<TabId, TabId>()
+
+		/** Whether an agent drives the page, or a page that opened it (a link to a new tab, a popup). */
+		/** Which tab opened each popup window (an OAuth sign-in, a payment sheet), by its page. */
+		const windowOpeners = new Map<number, TabId>()
+
+		const drivenOrOpenedByDriven = (contents: Electron.WebContents) => {
+			let at: TabId | undefined = tabIdOf(contents) ?? windowOpeners.get(contents.id)
+			for (let hops = 0; at !== undefined && hops < 10; hops++) {
+				if (isDriven(at)) return true
+				at = openers.get(at)
+			}
+			return false
+		}
+
+		/**
+		 * A tab an agent drives keeps rendering while it is in the background, so it can be screenshotted
+		 * and clicked without being switched to: its view stays in the window, just over the UI's view and
+		 * under the tab on screen, and Chromium does not throttle it.
+		 */
+		const keepRendering = (id: TabId, rendering: boolean) => {
+			const open = tabs.get(id)
+			if (open === undefined) return
+			const view = open.view ?? (rendering ? wake(open) : null)
+			if (view === null) return
+			view.webContents.setBackgroundThrottling(!rendering)
+			if (open === shownTab()) return
+			if (rendering) {
+				window.contentView.addChildView(view, window.contentView.children.indexOf(ui) + 1)
+				layout()
+			} else window.contentView.removeChildView(view)
+		}
+
+		/** The control server tells the browser who is connected and which tabs they act on. */
+		const setAgent = (next: Pick<AgentState, "clients" | "driving">) => {
+			const before = new Set(agent.driving)
+			const after = new Set(next.driving.filter((id) => tabs.has(id)))
+			agent = { ...agent, clients: next.clients, driving: [...after] }
+			for (const id of before) if (!after.has(id)) keepRendering(id, false)
+			for (const id of after) if (!before.has(id)) keepRendering(id, true)
+			publish()
+		}
+
+		const toggleAgentControl = () => {
+			agent = { ...agent, enabled: !agent.enabled }
+			writeText(agentFile(), encodeAgent({ enabled: agent.enabled }))
+			publish()
+		}
+
+		const stopAgents = () => {
+			for (const listener of stopListeners) listener()
 		}
 
 		/**
@@ -718,7 +891,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const showWindow = () => {
 			if (shown) return
 			shown = true
-			window.show()
+			if (WINDOW_MODE === "hidden") return
+			if (WINDOW_MODE === "background") window.showInactive()
+			else window.show()
 		}
 
 		/** The intro's cover is up: a window that waited for it shows, and a key pressed now skips it. */
@@ -843,6 +1018,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const wasActive = owner.activeTabId === id
 			const after = withoutTab(owner.order, owner.activeTabId, id)
 			owner.order = after.order
+			if (isDriven(id)) agent = { ...agent, driving: agent.driving.filter((each) => each !== id) }
+			openers.delete(id)
 			closePage(open)
 			if (wasActive) {
 				owner.activeTabId = null
@@ -902,30 +1079,61 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			menu.popup()
 		}
 
-		const savePermissions = (next: ReadonlyArray<Decision>) => {
-			profile.decisions = next
-			writeText(sitePermissionsFile(profile), encodeDecisions(next))
+		const savePermissions = (next: ReadonlyArray<Decision>, owner = profile) => {
+			owner.decisions = next
+			writeText(sitePermissionsFile(owner), encodeDecisions(next))
 			publish()
 		}
 
-		const setSitePermission = (permission: SitePermission, setting: PermissionSetting) => {
-			const contents = active()
-			const origin = contents === undefined ? null : originOf(contents.getURL())
-			if (origin !== null) savePermissions(withSetting(profile.decisions, origin, permission, setting))
+		/** The tab's page for an agent, woken first if the tab sleeps: an agent's tab is one in use. */
+		const contentsOf = (id: TabId) => {
+			const open = tabs.get(id)
+			if (open === undefined) return undefined
+			return live(open) ?? wake(open).webContents
+		}
+		/** The profile a tab's page belongs to: its permissions and data are that profile's. */
+		const ownerOf = (contents: Electron.WebContents) => {
+			const id = tabIdOf(contents)
+			return (id === undefined ? undefined : tabs.get(id)?.profile) ?? profile
 		}
 
-		const zoomSite = (direction: ZoomDirection) => {
-			const contents = active()
+		const setSitePermission = (
+			permission: SitePermission,
+			setting: PermissionSetting,
+			contents = active(),
+		) => {
+			const origin = contents === undefined ? null : originOf(contents.getURL())
+			if (contents === undefined || origin === null) return
+			const owner = ownerOf(contents)
+			savePermissions(withSetting(owner.decisions, origin, permission, setting), owner)
+		}
+
+		const zoomSite = (direction: ZoomDirection, contents = active()) => {
 			if (contents === undefined) return
 			contents.setZoomFactor(zoomed(Math.round(contents.getZoomFactor() * 100), direction) / 100)
 			publish()
 		}
 
+		const setSiteMuted = (contents: Electron.WebContents, muted: boolean) => {
+			contents.setAudioMuted(muted)
+			publish()
+		}
+
 		const toggleSiteMuted = () => {
 			const contents = active()
-			if (contents === undefined) return
-			contents.setAudioMuted(!contents.isAudioMuted())
-			publish()
+			if (contents !== undefined) setSiteMuted(contents, !contents.isAudioMuted())
+		}
+
+		/** Clears the site's cookies and storage in its profile, then reloads it as a fresh visitor. */
+		const clearSiteData = (contents: Electron.WebContents) => {
+			const origin = originOf(contents.getURL())
+			if (origin === null) return Promise.resolve()
+			return ownerOf(contents)
+				.session.clearStorageData({ origin })
+				.then(() => {
+					// The tab may have closed while its data was cleared.
+					if (!contents.isDestroyed()) contents.reload()
+				})
 		}
 
 		/** The macOS share sheet for the page's URL, where the button that asked for it was. */
@@ -956,14 +1164,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			})
 		}
 
-		const toggleExtensionPinned = (id: string) => {
+		const setExtensionPinned = (id: string, pin: boolean) => {
 			const { pinned } = profile
-			profile.pinned = new Set(
-				pinned.has(id) ? [...pinned].filter((each) => each !== id) : [...pinned, id],
-			)
+			profile.pinned = new Set(pin ? [...pinned, id] : [...pinned].filter((each) => each !== id))
 			writeText(pinnedExtensionsFile(profile), encodePinnedExtensions({ pinned: [...profile.pinned] }))
 			publish()
 		}
+
+		const toggleExtensionPinned = (id: string) => setExtensionPinned(id, !profile.pinned.has(id))
 
 		/**
 		 * The rest of the site controls, from the popover's "…": what is too rare or too final for a row.
@@ -988,11 +1196,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			})
 			Menu.buildFromTemplate([
 				item("Clear Cookies and Site Data", origin !== null, () => {
-					if (origin === null) return
-					void profile.session.clearStorageData({ origin }).then(() => {
-						// The tab may have closed while its data was cleared.
-						if (!contents.isDestroyed()) contents.reload()
-					})
+					void clearSiteData(contents)
 				}),
 				item(
 					"Reset Permissions for This Site",
@@ -1148,9 +1352,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// A popup with window features (OAuth sign-in, a payment sheet) stays a real window, so
 				// `window.opener` keeps working; links that open a tab become one.
 				if (disposition === "new-window") return { action: "allow" }
-				openTab(owner, target, disposition !== "background-tab", "Today")
+				const opened = openTab(owner, target, disposition !== "background-tab", "Today")
+				openers.set(opened.id, open.id)
 				return { action: "deny" }
 			})
+			contents.on("did-create-window", (popup) => windowOpeners.set(popup.webContents.id, open.id))
 			contents.on("context-menu", (_event, params) => contextMenu(contents, params))
 			contents.on("destroyed", () => {
 				if (open.contents === contents) close(open.id)
@@ -1199,7 +1405,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const open of tabs.values()) {
 				const contents = live(open)
 				if (contents === undefined) continue
-				const busy = contents.isCurrentlyAudible() || contents.isDevToolsOpened()
+				const busy = contents.isCurrentlyAudible() || contents.isDevToolsOpened() || isDriven(open.id)
 				if (sleepy({ current: current.has(open.id), busy, lastShown: open.lastShown }, now))
 					sleep(open)
 			}
@@ -1380,6 +1586,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					closeOverlay()
 					downloads.openFolder()
 				},
+				StopAgents: stopAgents,
+				ToggleGroupCollapsed: ({ id }) => toggleGroupCollapsed(id),
+				CloseGroup: ({ id }) => closeGroup(id),
 			})
 
 		/** Every profile's downloads go to the one Downloads folder and the one bucket. */
@@ -1389,6 +1598,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			onChange: publish,
 			// Opening or showing a file takes the user to another app; the bucket has done its job.
 			beforeMenuAction: closeOverlay,
+			admit: (contents) =>
+				admitDownload === null ||
+				// BOUNDARY: Electron types it as always there, but a download the session starts has none.
+				(contents as Electron.WebContents | null) === null ||
+				!drivenOrOpenedByDriven(contents)
+					? Promise.resolve(true)
+					: admitDownload(contents),
 		})
 
 		/**
@@ -1751,13 +1967,56 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								: ui.webContents.openDevTools({ mode: "detach" }),
 						),
 						Match.when("ImportFromArc", openArcImport),
+						Match.when("ToggleAgentControl", toggleAgentControl),
 						Match.when("PlayIntro", () => openOverlay(Overlay.cases.Intro.make({}))),
 						Match.exhaustive,
 					),
 			)
 		}
 
-		return { runAction }
+		return {
+			runAction,
+			run,
+			state,
+			window,
+			/** The UI's page, where the extensions' toolbar buttons are clicked (`control/popups.ts`). */
+			uiContents: ui.webContents,
+			contentsOf,
+			activeTabId: () => profile.activeTabId,
+			/** Opens a tab in the profile on screen and gives its id; `run(OpenTab)` cannot. */
+			openTab: (url: string, activate: boolean, zone: TabZone) =>
+				openTab(profile, url, activate, zone).id,
+			select,
+			close,
+			move,
+			setSitePermission,
+			zoomSite,
+			setSiteMuted,
+			clearSiteData,
+			setExtensionPinned,
+			installExtension: (id: string) => installExtension(id, { session: profile.session }),
+			uninstallExtension: (id: string) => profile.session.extensions.removeExtension(id),
+			/** Whether a download from this page may go ahead; see `admitDownload`. */
+			onDownload: (gate: (contents: Electron.WebContents) => Promise<boolean>) => {
+				admitDownload = gate
+			},
+			setAgent,
+			createGroup,
+			addToGroup,
+			ungroup,
+			closeGroup,
+			groupOf,
+			/** Calls `listener` after every change to the state; gives back how to stop. */
+			onChange: (listener: () => void) => {
+				listeners.add(listener)
+				return () => listeners.delete(listener)
+			},
+			/** Calls `listener` when the user presses Stop on the agents. */
+			onStopAgents: (listener: () => void) => {
+				stopListeners.add(listener)
+				return () => stopListeners.delete(listener)
+			},
+		}
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)

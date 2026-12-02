@@ -77,6 +77,11 @@ export interface DownloadsOptions {
 	readonly onChange: () => void
 	/** Called before a menu item acts, which then has the window to itself. */
 	readonly beforeMenuAction: () => void
+	/**
+	 * Whether a download the page started may go ahead. It waits, paused, for the answer, and is
+	 * cancelled on a no: a tab an agent drives asks the user first.
+	 */
+	readonly admit: (contents: Electron.WebContents) => Promise<boolean>
 }
 
 export const createDownloads = (options: DownloadsOptions) => {
@@ -137,7 +142,7 @@ export const createDownloads = (options: DownloadsOptions) => {
 
 	/** Takes the downloads of a profile's session into the bucket. */
 	const track = (profileSession: Session) =>
-		profileSession.on("will-download", (_event, item) => {
+		profileSession.on("will-download", (_event, item, contents) => {
 			const folder = app.getPath("downloads")
 			const arriving = new Set(downloads.filter((each) => items.has(each.id)).map((each) => each.path))
 			const name = freeName(item.getFilename(), (candidate) => {
@@ -169,6 +174,11 @@ export const createDownloads = (options: DownloadsOptions) => {
 				}))
 				changed(before !== state)
 			})
+			item.pause()
+			void options.admit(contents).then(
+				(allowed) => (allowed ? item.resume() : item.cancel()),
+				() => item.cancel(),
+			)
 			item.once("done", (_done, state) => {
 				items.delete(id)
 				update(id, (each) => ({

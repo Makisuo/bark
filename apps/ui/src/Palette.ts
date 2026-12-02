@@ -99,6 +99,7 @@ const GLYPHS = {
 	OpenDevTools: "code",
 	OpenUiDevTools: "code",
 	ImportFromArc: "import",
+	ToggleAgentControl: "agent",
 } satisfies Record<ActionId, Glyph>
 
 const isOpen = (model: PaletteModel) => model.browser !== null && paletteModeOf(model.browser) !== null

@@ -23,7 +23,9 @@ import {
 	Rect,
 	SIDEBAR_WIDTH,
 	ShellCommand,
+	GroupId,
 	type Tab,
+	type TabGroup,
 	TabId,
 	TabZone,
 } from "@bark/protocol"
@@ -78,6 +80,9 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedBack: {},
 	ClickedForward: {},
 	ClickedReload: {},
+	ClickedStopAgents: {},
+	ClickedGroupHeader: { id: GroupId },
+	ClickedCloseGroup: { id: GroupId },
 	StartedDraggingTab: { id: TabId },
 	EndedDraggingTab: {},
 	DraggedTabOver: { slot: DropSlot },
@@ -490,6 +495,8 @@ const dropClass = (slot: DropSlot | null, zone: TabZone, index: number, last: bo
 interface Pane {
 	readonly activeTabId: TabId | null
 	readonly dropSlot: DropSlot | null
+	/** The tabs agents are acting on, which are marked. */
+	readonly driving: ReadonlyArray<TabId>
 	readonly named: (id: TabId) => boolean
 }
 
@@ -500,6 +507,7 @@ const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) 
 			.class(
 				"favorite",
 				tab.id === pane.activeTabId && "active",
+				drivenOf(pane, tab) && "driven",
 				tab.loading && "loading",
 				dropClass(pane.dropSlot, "Favorite", index, index === count - 1),
 			),
@@ -515,6 +523,9 @@ const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) 
 			.children(Favicon(h, tab)),
 	)
 
+/** Whether an agent is acting on the tab, which the sidebar marks so the user can see it. */
+const drivenOf = (pane: Pane, tab: Tab) => pane.driving.includes(tab.id)
+
 const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 	DraggableTab(
 		h.li
@@ -522,6 +533,7 @@ const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 			.class(
 				"tab",
 				tab.id === pane.activeTabId && "active",
+				drivenOf(pane, tab) && "driven",
 				tab.loading && "loading",
 				dropClass(pane.dropSlot, tab.zone, index, index === count - 1),
 			),
@@ -534,13 +546,62 @@ const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 			.class("tab-select")
 			.attr("title", tab.url)
 			.on("click", AppMessage.ClickedTab({ id: tab.id }))
-			.children(Favicon(h, tab), h.span.class("tab-title").children(titleOf(tab))),
+			.children(
+				Favicon(h, tab),
+				h.span.class("tab-title").children(titleOf(tab)),
+				drivenOf(pane, tab) &&
+					h.span
+						.class("tab-agent")
+						.attr("title", "An agent is acting on this tab")
+						.children(Icon(h, "agent")),
+			),
 		h.button
 			.class("tab-close")
 			.attr("aria-label", `Close ${titleOf(tab)}`)
 			.on("click", AppMessage.ClickedCloseTab({ id: tab.id }))
 			.children(Icon(h, "close")),
 	)
+
+/**
+ * The Today tabs, with each group's tabs drawn together under its header: where its first tab is, the
+ * group's coloured name, and its tabs unless it is collapsed.
+ */
+const TodayRows = (h: H, today: ReadonlyArray<Tab>, groups: ReadonlyArray<TabGroup>, pane: Pane) => {
+	const drawn = new Set<GroupId>()
+	return today.flatMap((tab, index) => {
+		const group = groups.find((each) => each.tabs.includes(tab.id))
+		if (group === undefined) return [TabRow(h, tab, index, today.length, pane)]
+		if (drawn.has(group.id)) return []
+		drawn.add(group.id)
+		const members = today.flatMap((each, at) => (group.tabs.includes(each.id) ? [{ each, at }] : []))
+		return [
+			h.li
+				.class("tab-group", `group-${group.color.toLowerCase()}`, group.collapsed && "collapsed")
+				.children(
+					h.div.class("tab-group-header").children(
+						h.button
+							.class("tab-group-toggle")
+							.attrs({ "aria-expanded": String(!group.collapsed), title: group.name })
+							.on("click", AppMessage.ClickedGroupHeader({ id: group.id }))
+							.children(
+								h.span.class("tab-group-dot"),
+								h.span.class("tab-group-name").children(group.name),
+								h.span.class("tab-group-count").children(String(members.length)),
+							),
+						h.button
+							.class("tab-close")
+							.attr("aria-label", `Close the tabs in ${group.name}`)
+							.on("click", AppMessage.ClickedCloseGroup({ id: group.id }))
+							.children(Icon(h, "close")),
+					),
+					!group.collapsed &&
+						h.ul
+							.class("tabs tab-group-tabs")
+							.children(members.map(({ each, at }) => TabRow(h, each, at, today.length, pane))),
+				),
+		]
+	})
+}
 
 const IconButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
 	h.button.class("icon-button").attr("aria-label", label).on("click", message).children(Icon(h, glyph))
@@ -562,6 +623,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		activeTabId: profile.activeTabId,
 		dropSlot: active ? model.dropSlot : null,
 		named: (id) => active && !offScreen.has(id),
+		driving: model.browser?.agent.driving ?? [],
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
 	return h.div
@@ -631,9 +693,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 					.on("click", AppMessage.ClickedNewTab())
 					.children(h.span.class("new-tab-icon").children(Icon(h, "plus")), "New Tab"),
 				DropZone(h.div.class("today-zone"), "Today", today.length).children(
-					h.ul
-						.class("tabs")
-						.children(today.map((each, index) => TabRow(h, each, index, today.length, pane))),
+					h.ul.class("tabs").children(TodayRows(h, today, model.browser?.groups ?? [], pane)),
 				),
 			),
 		)
@@ -780,6 +840,7 @@ const Sidebar = (h: H, model: AppModel) => {
 								),
 							),
 					),
+				AgentBar(h, model),
 				h.footer.class("bottom-bar").children(
 					h.div.class("bottom-start").children(Bucket(h, browser)),
 					h.nav
@@ -859,6 +920,26 @@ const Backdrops = (h: H, browser: BrowserState | null) =>
 				: browser.profiles.map((profile) => BackdropLayer(h, profileBackdrop(browser, profile))),
 		)
 
+/**
+ * Shows while an agent is connected or still has tabs it acts on, with Stop: that disconnects every
+ * agent and lets go of their tabs, and agent control stays on for the next one.
+ */
+const AgentBar = (h: H, model: AppModel) => {
+	const agent = model.browser?.agent
+	if (agent === undefined || (agent.clients === 0 && agent.driving.length === 0)) return null
+	const tabs = agent.driving.length === 1 ? "1 tab" : `${agent.driving.length} tabs`
+	return h.div
+		.class("agent-bar")
+		.attr("role", "status")
+		.children(
+			Icon(h, "agent"),
+			h.span
+				.class("agent-label")
+				.children(agent.clients > 0 ? `Agent connected · ${tabs}` : `Agent used ${tabs}`),
+			h.button.class("agent-stop").on("click", AppMessage.ClickedStopAgents()).children("Stop"),
+		)
+}
+
 const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
 
 const AppNoDeps = AppDef.make({
@@ -931,6 +1012,9 @@ const AppNoDeps = AppDef.make({
 		ClickedBack: ($) => $.run(runAction("GoBack")),
 		ClickedForward: ($) => $.run(runAction("GoForward")),
 		ClickedReload: ($) => $.run(runAction("Reload")),
+		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
+		ClickedGroupHeader: ($, { id }) => $.run(send(ShellCommand.cases.ToggleGroupCollapsed.make({ id }))),
+		ClickedCloseGroup: ($, { id }) => $.run(send(ShellCommand.cases.CloseGroup.make({ id }))),
 		StartedDraggingTab: ($, { id }) => $.evolve({ dragging: id }),
 		EndedDraggingTab: ($) => $.evolve({ dragging: null, dropSlot: null }),
 		DraggedTabOver: ($, { slot }) =>
