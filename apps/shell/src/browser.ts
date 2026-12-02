@@ -82,7 +82,7 @@ import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
 import { importPlan } from "./arc.ts"
-import { importArcCookies, readArcLibrary } from "./arc-import.ts"
+import { Arc } from "./arc-import.ts"
 import { createDownloads } from "./downloads.ts"
 import { GitHub } from "./github.ts"
 import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS } from "./live-folders.ts"
@@ -287,6 +287,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		yield* Effect.promise(() => app.whenReady())
 		const github = yield* GitHub
 		const storage = yield* Storage
+		const arc = yield* Arc
 		/** Runs what Electron's callbacks start, which are not Effects, with the layer's services. */
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 		/** Writes the file in the background; one that cannot be written is logged (`storage.ts`). */
@@ -1403,7 +1404,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 			const installed = new Set(profile.session.extensions.getAllExtensions().map(({ id }) => id))
 			runFork(
-				readArcLibrary(installed).pipe(
+				arc.readLibrary(installed).pipe(
 					Effect.map((found) => {
 						if (scan !== arcScan || arcImporting || overlay?._tag !== "ArcImport") return
 						arcImport = found
@@ -1442,12 +1443,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				let cookies = 0
 				if (withCookies) {
 					progress("Cookies")
-					cookies = yield* importArcCookies((details) => target.session.cookies.set(details)).pipe(
-						Effect.catchTag("ArcImportProblem", ({ message }) => {
-							problems.push(message)
-							return Effect.succeed(0)
-						}),
-					)
+					cookies = yield* arc
+						.importCookies((details) => target.session.cookies.set(details))
+						.pipe(
+							Effect.catchTag("ArcImportProblem", ({ message }) => {
+								problems.push(message)
+								return Effect.succeed(0)
+							}),
+						)
 					finished += 1
 				}
 				let extensions = 0
