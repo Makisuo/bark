@@ -56,6 +56,16 @@ export const Profile = Schema.Struct({
 	activeTabId: Schema.NullOr(TabId),
 })
 export type Profile = typeof Profile.Type
+/**
+ * Agents driving the browser through its control socket (`@bark/control`): whether the socket is open,
+ * how many are connected, and the tabs they have acted on, which the sidebar marks.
+ */
+export const AgentState = Schema.Struct({
+	enabled: Schema.Boolean,
+	clients: Schema.Int,
+	driving: Schema.Array(TabId),
+})
+export type AgentState = typeof AgentState.Type
 
 export const BrowserState = Schema.Struct({
 	/** Every profile, in the order they sit side by side in the sidebar. */
@@ -85,6 +95,7 @@ export const BrowserState = Schema.Struct({
 	arcImport: Schema.NullOr(ArcImport),
 	/** What was downloaded, newest first: the bucket at the sidebar's foot. */
 	downloads: Schema.Array(Download),
+	agent: AgentState,
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -171,6 +182,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** Opens the download's native context menu at the pointer. */
 	ShowDownloadMenu: { id: DownloadId },
 	OpenDownloadsFolder: {},
+	/** Disconnects every agent driving the browser; agent control stays on for the next one. */
+	StopAgents: {},
 })
 export type ShellCommand = typeof ShellCommand.Type
 

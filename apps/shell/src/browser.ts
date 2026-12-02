@@ -13,6 +13,7 @@ import {
 	type ArcImportStep,
 	type ArcSelection,
 	type ActionId,
+	type AgentState,
 	type BrowserState,
 	Channel,
 	Overlay,
@@ -143,6 +144,19 @@ const encodePinnedExtensions = Schema.encodeSync(PinnedExtensionsJson)
 
 /** The profiles and which is active; each profile's own files are in its directory (`profiles.ts`). */
 const savedProfilesFile = () => join(app.getPath("userData"), "profiles.json")
+
+/** Whether agents may drive the browser over its control socket. On unless turned off. */
+const AgentJson = Schema.fromJsonString(Schema.Struct({ enabled: Schema.Boolean }))
+const decodeAgent = Schema.decodeUnknownOption(AgentJson)
+const encodeAgent = Schema.encodeSync(AgentJson)
+const agentFile = () => join(app.getPath("userData"), "agent.json")
+
+/**
+ * How the window shows: `background` opens it behind the current app without focus, `hidden` never
+ * shows it. Both are for agents launched with `bark launch`; pages in a hidden window report themselves
+ * hidden, so `background` is the default there.
+ */
+const WINDOW_MODE = process.env.BARK_WINDOW
 
 /** The user's own and imported themes, and which one the window shows (`themes.ts`). */
 const SavedThemesJson = Schema.fromJsonString(SavedThemes)
@@ -308,6 +322,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		let windowClosing = false
 		const tearingDown = () => windowClosing || window.isDestroyed()
+		const savedAgent = decodeAgent(readText(agentFile()))
+		let agent: AgentState = {
+			enabled:
+				process.env.BARK_CONTROL === "0"
+					? false
+					: savedAgent._tag === "Some"
+						? savedAgent.value.enabled
+						: true,
+			clients: 0,
+			driving: [],
+		}
+		/** Who wants to hear about every change: the control server, for `watch` and agent control. */
+		const listeners = new Set<() => void>()
+		const stopListeners = new Set<() => void>()
+		/**
+		 * Asked before a download a driven tab starts; the control server sets it so the user decides.
+		 * Without it, every download goes ahead.
+		 */
+		let admitDownload: ((contents: Electron.WebContents) => Promise<boolean>) | null = null
 
 		const tabIdOf = (contents: Electron.WebContents) => TabId.make(String(contents.id))
 
@@ -372,6 +405,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			themeId: activeTheme(themes).id,
 			appearance: appearance(),
 			arcImport,
+			agent,
 		})
 
 		/**
@@ -414,6 +448,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (!webContents.isDestroyed()) webContents.send(Channel.state, encoded)
 			}
 			save()
+			for (const listener of listeners) listener()
 		}
 
 		const placeOf = (id: TabId) => tabs.get(id)?.profile.order.find((placed) => placed.id === id)
@@ -439,7 +474,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				: window.contentView.addChildView(overlayView, 0)
 
 		const placeActiveTab = (width: number, height: number) => {
-			shownTab()?.view.setBounds(tabBounds(width, height, tabLeft))
+			const bounds = tabBounds(width, height, tabLeft)
+			shownTab()?.view.setBounds(bounds)
+			// Tabs agents drive render under it, in the same place, so they draw at the size they show at.
+			for (const id of agent.driving) tabs.get(id)?.view.setBounds(bounds)
 		}
 
 		const layout = () => {
@@ -503,7 +541,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const next = tabs.get(id)
 			if (next === undefined) return
 			const previous = shownTab()
-			if (previous !== undefined && previous !== next) window.contentView.removeChildView(previous.view)
+			if (previous !== undefined && previous !== next && !isDriven(tabIdOf(previous.view.webContents)))
+				window.contentView.removeChildView(previous.view)
 			if (profile !== next.profile) showProfile(next.profile)
 			profile.activeTabId = id
 			window.contentView.addChildView(next.view)
@@ -517,6 +556,44 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		const active = () => shownTab()?.view.webContents
+
+		const isDriven = (id: TabId) => agent.driving.includes(id)
+
+		/**
+		 * A tab an agent drives keeps rendering while it is in the background, so it can be screenshotted
+		 * and clicked without being switched to: its view stays in the window, just over the UI's view and
+		 * under the tab on screen, and Chromium does not throttle it.
+		 */
+		const keepRendering = (id: TabId, rendering: boolean) => {
+			const open = tabs.get(id)
+			if (open === undefined) return
+			open.view.webContents.setBackgroundThrottling(!rendering)
+			if (open === shownTab()) return
+			if (rendering) {
+				window.contentView.addChildView(open.view, window.contentView.children.indexOf(ui) + 1)
+				layout()
+			} else window.contentView.removeChildView(open.view)
+		}
+
+		/** The control server tells the browser who is connected and which tabs they act on. */
+		const setAgent = (next: Pick<AgentState, "clients" | "driving">) => {
+			const before = new Set(agent.driving)
+			const after = new Set(next.driving.filter((id) => tabs.has(id)))
+			agent = { ...agent, clients: next.clients, driving: [...after] }
+			for (const id of before) if (!after.has(id)) keepRendering(id, false)
+			for (const id of after) if (!before.has(id)) keepRendering(id, true)
+			publish()
+		}
+
+		const toggleAgentControl = () => {
+			agent = { ...agent, enabled: !agent.enabled }
+			writeText(agentFile(), encodeAgent({ enabled: agent.enabled }))
+			publish()
+		}
+
+		const stopAgents = () => {
+			for (const listener of stopListeners) listener()
+		}
 
 		/**
 		 * Puts the profile on screen with the tab it last showed. Its tabs kept running while it was away,
@@ -694,6 +771,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const wasActive = owner.activeTabId === id
 			const after = withoutTab(owner.order, owner.activeTabId, id)
 			owner.order = after.order
+			if (isDriven(id)) agent = { ...agent, driving: agent.driving.filter((each) => each !== id) }
 			window.contentView.removeChildView(open.view)
 			// A destroyed tab the extensions already dropped in their own `destroyed`, and they refuse one.
 			if (!open.contents.isDestroyed()) {
@@ -757,30 +835,53 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			menu.popup()
 		}
 
-		const savePermissions = (next: ReadonlyArray<Decision>) => {
-			profile.decisions = next
-			writeText(sitePermissionsFile(profile), encodeDecisions(next))
+		const savePermissions = (next: ReadonlyArray<Decision>, owner = profile) => {
+			owner.decisions = next
+			writeText(sitePermissionsFile(owner), encodeDecisions(next))
 			publish()
 		}
 
-		const setSitePermission = (permission: SitePermission, setting: PermissionSetting) => {
-			const contents = active()
+		const contentsOf = (id: TabId) => tabs.get(id)?.view.webContents
+		/** The profile a tab's page belongs to: its permissions and data are that profile's. */
+		const ownerOf = (contents: Electron.WebContents) => tabs.get(tabIdOf(contents))?.profile ?? profile
+
+		const setSitePermission = (
+			permission: SitePermission,
+			setting: PermissionSetting,
+			contents = active(),
+		) => {
 			const origin = contents === undefined ? null : originOf(contents.getURL())
-			if (origin !== null) savePermissions(withSetting(profile.decisions, origin, permission, setting))
+			if (contents === undefined || origin === null) return
+			const owner = ownerOf(contents)
+			savePermissions(withSetting(owner.decisions, origin, permission, setting), owner)
 		}
 
-		const zoomSite = (direction: ZoomDirection) => {
-			const contents = active()
+		const zoomSite = (direction: ZoomDirection, contents = active()) => {
 			if (contents === undefined) return
 			contents.setZoomFactor(zoomed(Math.round(contents.getZoomFactor() * 100), direction) / 100)
 			publish()
 		}
 
+		const setSiteMuted = (contents: Electron.WebContents, muted: boolean) => {
+			contents.setAudioMuted(muted)
+			publish()
+		}
+
 		const toggleSiteMuted = () => {
 			const contents = active()
-			if (contents === undefined) return
-			contents.setAudioMuted(!contents.isAudioMuted())
-			publish()
+			if (contents !== undefined) setSiteMuted(contents, !contents.isAudioMuted())
+		}
+
+		/** Clears the site's cookies and storage in its profile, then reloads it as a fresh visitor. */
+		const clearSiteData = (contents: Electron.WebContents) => {
+			const origin = originOf(contents.getURL())
+			if (origin === null) return Promise.resolve()
+			return ownerOf(contents)
+				.session.clearStorageData({ origin })
+				.then(() => {
+					// The tab may have closed while its data was cleared.
+					if (!contents.isDestroyed()) contents.reload()
+				})
 		}
 
 		/** The macOS share sheet for the page's URL, where the button that asked for it was. */
@@ -811,14 +912,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			})
 		}
 
-		const toggleExtensionPinned = (id: string) => {
+		const setExtensionPinned = (id: string, pin: boolean) => {
 			const { pinned } = profile
-			profile.pinned = new Set(
-				pinned.has(id) ? [...pinned].filter((each) => each !== id) : [...pinned, id],
-			)
+			profile.pinned = new Set(pin ? [...pinned, id] : [...pinned].filter((each) => each !== id))
 			writeText(pinnedExtensionsFile(profile), encodePinnedExtensions({ pinned: [...profile.pinned] }))
 			publish()
 		}
+
+		const toggleExtensionPinned = (id: string) => setExtensionPinned(id, !profile.pinned.has(id))
 
 		/**
 		 * The rest of the site controls, from the popover's "…": what is too rare or too final for a row.
@@ -843,11 +944,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			})
 			Menu.buildFromTemplate([
 				item("Clear Cookies and Site Data", origin !== null, () => {
-					if (origin === null) return
-					void profile.session.clearStorageData({ origin }).then(() => {
-						// The tab may have closed while its data was cleared.
-						if (!contents.isDestroyed()) contents.reload()
-					})
+					void clearSiteData(contents)
 				}),
 				item(
 					"Reset Permissions for This Site",
@@ -1136,6 +1233,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					closeOverlay()
 					downloads.openFolder()
 				},
+				StopAgents: stopAgents,
 			})
 
 		/** Every profile's downloads go to the one Downloads folder and the one bucket. */
@@ -1145,6 +1243,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			onChange: publish,
 			// Opening or showing a file takes the user to another app; the bucket has done its job.
 			beforeMenuAction: closeOverlay,
+			admit: (contents) =>
+				admitDownload === null || !isDriven(tabIdOf(contents))
+					? Promise.resolve(true)
+					: admitDownload(contents),
 		})
 
 		/**
@@ -1401,7 +1503,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			void ui.webContents.loadFile(UI_FILE)
 			void overlayView.webContents.loadFile(UI_FILE, { query: OVERLAY_QUERY })
 		}
-		ui.webContents.once("did-finish-load", () => window.show())
+		ui.webContents.once("did-finish-load", () => {
+			if (WINDOW_MODE === "hidden") return
+			if (WINDOW_MODE === "background") window.showInactive()
+			else window.show()
+		})
 
 		for (const each of profiles) {
 			const saved = readSavedTabs(each.dir)
@@ -1490,12 +1596,50 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						? tab?.openDevTools()
 						: ui.webContents.openDevTools({ mode: "detach" }),
 				),
-				Match.when("ImportFromArc", openArcImport),
+				// One branch for the two, as a pipe takes twenty steps at most.
+				Match.whenOr("ImportFromArc", "ToggleAgentControl", (action) =>
+					action === "ImportFromArc" ? openArcImport() : toggleAgentControl(),
+				),
 				Match.exhaustive,
 			)
 		}
 
-		return { runAction }
+		return {
+			runAction,
+			run,
+			state,
+			window,
+			contentsOf,
+			activeTabId: () => profile.activeTabId,
+			/** Opens a tab in the profile on screen and gives its id; `run(OpenTab)` cannot. */
+			openTab: (url: string, activate: boolean, zone: TabZone) =>
+				tabIdOf(openTab(profile, url, activate, zone).webContents),
+			select,
+			close,
+			move,
+			setSitePermission,
+			zoomSite,
+			setSiteMuted,
+			clearSiteData,
+			setExtensionPinned,
+			installExtension: (id: string) => installExtension(id, { session: profile.session }),
+			uninstallExtension: (id: string) => profile.session.extensions.removeExtension(id),
+			/** Whether a download from this page may go ahead; see `admitDownload`. */
+			onDownload: (gate: (contents: Electron.WebContents) => Promise<boolean>) => {
+				admitDownload = gate
+			},
+			setAgent,
+			/** Calls `listener` after every change to the state; gives back how to stop. */
+			onChange: (listener: () => void) => {
+				listeners.add(listener)
+				return () => listeners.delete(listener)
+			},
+			/** Calls `listener` when the user presses Stop on the agents. */
+			onStopAgents: (listener: () => void) => {
+				stopListeners.add(listener)
+				return () => stopListeners.delete(listener)
+			},
+		}
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)

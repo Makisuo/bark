@@ -1,0 +1,500 @@
+#!/usr/bin/env bun
+/**
+ * `bark`: drives a running Bark from the command line, and `bark mcp` serves the same requests to MCP
+ * agents. Every request in `ControlRpcs` has a command here; `COMMAND_FOR` is keyed by request so a new
+ * request does not compile without one.
+ *
+ *     bark open example.com        bark snapshot -i       bark click @e12
+ *     bark fill @e3 "hello" --submit                      bark screenshot -o page.png
+ */
+import { type ControlTag, type PageStatus, type Snapshot, ToolGroup } from "@bark/control"
+import { ActionId, PermissionSetting, SitePermission, TabId, TabZone, ZoomDirection } from "@bark/protocol"
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { Console, Effect, FileSystem, Layer, Logger, Option, Schema, Stream } from "effect"
+import { Argument, Command, Flag } from "effect/cli"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { type BarkClient, resolveProfile, withBark } from "./client.ts"
+import { launch } from "./launch.ts"
+import { mcpLayer } from "./mcp.ts"
+
+const VERSION = "0.1.0"
+
+const bark = Command.make("bark").pipe(
+	Command.withSharedFlags({
+		profile: Flag.String("profile").pipe(
+			Flag.withDescription(
+				"Profile directory of the Bark to drive (default: BARK_PROFILE_DIR, then Bark's own)",
+			),
+			Flag.optional,
+		),
+		tab: Flag.String("tab").pipe(
+			Flag.withAlias("t"),
+			Flag.withDescription("Tab id to act on (default: the active tab)"),
+			Flag.withSchema(TabId),
+			Flag.optional,
+		),
+		json: Flag.Boolean("json").pipe(Flag.withDescription("Print JSON"), Flag.withDefault(false)),
+	}),
+	Command.withDescription("Drive the Bark browser: tabs, pages and everything in its menus"),
+)
+
+/** The `tab` field of a request, from `--tab`. */
+const tabOf = (tab: Option.Option<TabId>) => ({ tab: Option.getOrUndefined(tab) })
+
+/** Runs `use` against the Bark the shared flags point at. */
+const run = <A, E, R>(
+	use: (client: BarkClient, tab: { readonly tab: TabId | undefined }) => Effect.Effect<A, E, R>,
+) =>
+	Effect.gen(function* () {
+		const root = yield* bark
+		return yield* withBark(resolveProfile(root.profile), (client) => use(client, tabOf(root.tab)))
+	})
+
+const print = (value: unknown, text: () => string) =>
+	Effect.gen(function* () {
+		const root = yield* bark
+		yield* Console.log(root.json ? JSON.stringify(value, null, 2) : text())
+	})
+
+const printStatus = (status: PageStatus) =>
+	print(status, () =>
+		[
+			`${status.title === "" ? "(untitled)" : status.title} — ${status.url}`,
+			`tab ${status.tab}${status.loading ? " · loading" : ""}${status.navigated ? " · navigated" : ""}`,
+			...(status.dialog === null ? [] : [`dialog open: ${status.dialog} (bark dialog accept|dismiss)`]),
+		].join("\n"),
+	)
+
+const printSnapshot = (snapshot: Snapshot) =>
+	print(snapshot, () =>
+		[
+			`${snapshot.title} — ${snapshot.url} (tab ${snapshot.tab})`,
+			snapshot.snapshot,
+			...(snapshot.truncated ? ["(truncated: narrow it with --ref, --depth or bark find)"] : []),
+		].join("\n"),
+	)
+
+const output = Flag.String("output").pipe(
+	Flag.withAlias("o"),
+	Flag.withDescription("Write to this file and print its path"),
+	Flag.optional,
+)
+const timeout = Flag.Int("timeout").pipe(Flag.withDescription("Milliseconds to wait"), Flag.optional)
+const ref = Argument.String("ref").pipe(Argument.withDescription("Element ref from a snapshot, e.g. @e12"))
+
+const optional = <A>(option: Option.Option<A>) => Option.getOrUndefined(option)
+
+/** One command per request: the CLI half of the contract `COMMANDS` is for MCP. */
+const COMMAND_FOR = {
+	state: Command.make("state", {}, () =>
+		run((client) => client.state({})).pipe(
+			Effect.flatMap((state) =>
+				print(state, () =>
+					[
+						`${state.tabs.length} tabs, agent control ${state.agent.enabled ? "on" : "off"}, ${state.agent.clients} connected`,
+						...state.tabs.map(
+							(tab) =>
+								`${tab.id === state.activeTabId ? "*" : " "} ${tab.id.padEnd(5)} ${tab.zone.padEnd(8)} ${tab.title || "(untitled)"} — ${tab.url}`,
+						),
+					].join("\n"),
+				),
+			),
+		),
+	).pipe(Command.withAlias("tabs"), Command.withDescription("List the tabs (* is the active one)")),
+
+	watch: Command.make("watch", {}, () =>
+		run((client) =>
+			client.watch({}).pipe(
+				Stream.runForEach((state) =>
+					Console.log(
+						JSON.stringify({
+							activeTabId: state.activeTabId,
+							tabs: state.tabs.map(({ id, url, title, loading }) => ({
+								id,
+								url,
+								title,
+								loading,
+							})),
+							agent: state.agent,
+						}),
+					),
+				),
+			),
+		),
+	).pipe(Command.withDescription("Print the browser's state as JSON on every change")),
+
+	tab_open: Command.make(
+		"open",
+		{
+			url: Argument.String("url").pipe(Argument.withDescription("URL, host or search text")),
+			background: Flag.Boolean("background").pipe(
+				Flag.withAlias("b"),
+				Flag.withDescription("Open without switching to it"),
+				Flag.withDefault(false),
+			),
+			zone: Flag.Literals("zone", TabZone.literals).pipe(Flag.optional),
+		},
+		({ url, background, zone }) =>
+			run((client) => client.tab_open({ url, background, zone: optional(zone) })).pipe(
+				Effect.flatMap(printStatus),
+			),
+	).pipe(Command.withDescription("Open a tab and wait for it to load")),
+
+	tab_select: Command.make(
+		"switch",
+		{ id: Argument.String("tab").pipe(Argument.withSchema(TabId)) },
+		({ id }) => run((client) => client.tab_select({ tab: id })).pipe(Effect.flatMap(printStatus)),
+	).pipe(Command.withDescription("Switch to a tab")),
+
+	tab_close: Command.make("close", {}, () => run((client, tab) => client.tab_close(tab))).pipe(
+		Command.withDescription("Close the tab"),
+	),
+
+	tab_navigate: Command.make("goto", { url: Argument.String("url"), timeout }, ({ url, timeout: ms }) =>
+		run((client, tab) => client.tab_navigate({ ...tab, url, timeout: optional(ms) })).pipe(
+			Effect.flatMap(printStatus),
+		),
+	).pipe(Command.withAlias("navigate"), Command.withDescription("Load a URL in the tab")),
+
+	tab_history: Command.make(
+		"history",
+		{
+			go: Argument.Literals("go", ["back", "forward", "reload", "reload-ignoring-cache"]),
+			timeout,
+		},
+		({ go, timeout: ms }) =>
+			run((client, tab) => client.tab_history({ ...tab, go, timeout: optional(ms) })).pipe(
+				Effect.flatMap(printStatus),
+			),
+	).pipe(Command.withDescription("back, forward, reload or reload-ignoring-cache")),
+
+	tab_move: Command.make(
+		"move",
+		{ zone: Argument.Literals("zone", TabZone.literals), index: Flag.Int("index").pipe(Flag.optional) },
+		({ zone, index }) => run((client, tab) => client.tab_move({ ...tab, zone, index: optional(index) })),
+	).pipe(Command.withDescription("Move the tab to Favorite, Pinned or Today")),
+
+	action_list: Command.make("actions", {}, () =>
+		run((client) => client.action_list({})).pipe(
+			Effect.flatMap((actions) =>
+				print(actions, () =>
+					actions
+						.map(
+							(action) =>
+								`${action.available ? " " : "-"} ${action.id.padEnd(20)} ${action.title}${action.shortcut === null ? "" : `  ${action.shortcut}`}`,
+						)
+						.join("\n"),
+				),
+			),
+		),
+	).pipe(Command.withDescription("The browser's actions ('-' cannot run now)")),
+
+	action_run: Command.make("action", { id: Argument.Literals("id", ActionId.literals) }, ({ id }) =>
+		run((client) => client.action_run({ id })),
+	).pipe(Command.withDescription("Run a browser action, as its menu item would")),
+
+	site_permission: Command.make(
+		"permission",
+		{
+			permission: Argument.Literals("permission", SitePermission.literals),
+			setting: Argument.Literals("setting", PermissionSetting.literals),
+		},
+		({ permission, setting }) =>
+			run((client, tab) => client.site_permission({ ...tab, permission, setting })),
+	).pipe(Command.withDescription("Set the site's Camera, Microphone, Location or Notifications")),
+
+	site_mute: Command.make(
+		"mute",
+		{ off: Flag.Boolean("off").pipe(Flag.withDescription("Unmute instead"), Flag.withDefault(false)) },
+		({ off }) => run((client, tab) => client.site_mute({ ...tab, muted: !off })),
+	).pipe(Command.withDescription("Mute the tab (--off to unmute)")),
+
+	site_zoom: Command.make(
+		"zoom",
+		{ direction: Argument.Literals("direction", ZoomDirection.literals) },
+		({ direction }) => run((client, tab) => client.site_zoom({ ...tab, direction })),
+	).pipe(Command.withDescription("Zoom In, Out or Reset")),
+
+	site_clear_data: Command.make("clear-site-data", {}, () =>
+		run((client, tab) => client.site_clear_data(tab)),
+	).pipe(Command.withDescription("Clear the site's cookies and storage (asks the user)")),
+
+	extension_install: Command.make("install-extension", { id: Argument.String("id") }, ({ id }) =>
+		run((client) => client.extension_install({ id })),
+	).pipe(Command.withDescription("Install from the Chrome Web Store (asks the user)")),
+
+	extension_uninstall: Command.make("uninstall-extension", { id: Argument.String("id") }, ({ id }) =>
+		run((client) => client.extension_uninstall({ id })),
+	).pipe(Command.withDescription("Uninstall an extension (asks the user)")),
+
+	extension_pin: Command.make(
+		"pin-extension",
+		{ id: Argument.String("id"), off: Flag.Boolean("off").pipe(Flag.withDefault(false)) },
+		({ id, off }) => run((client) => client.extension_pin({ id, pinned: !off })),
+	).pipe(Command.withDescription("Show the extension's button in the address bar (--off to hide)")),
+
+	downloads: Command.make("downloads", {}, () =>
+		run((client) => client.downloads({})).pipe(
+			Effect.flatMap((downloads) =>
+				print(
+					downloads,
+					() =>
+						downloads
+							.map((each) => `${each.id} ${each.state.padEnd(11)} ${each.path}`)
+							.join("\n") || "No downloads",
+				),
+			),
+		),
+	).pipe(Command.withDescription("Downloads since Bark started")),
+
+	snapshot: Command.make(
+		"snapshot",
+		{
+			interactive: Flag.Boolean("interactive").pipe(
+				Flag.withAlias("i"),
+				Flag.withDescription("Only what can be acted on, as a flat list"),
+				Flag.withDefault(false),
+			),
+			compact: Flag.Boolean("compact").pipe(
+				Flag.withAlias("c"),
+				Flag.withDescription("Drop unnamed structure"),
+				Flag.withDefault(false),
+			),
+			depth: Flag.Int("depth").pipe(Flag.withAlias("d"), Flag.optional),
+			ref: Flag.String("ref").pipe(Flag.withDescription("Only this element's subtree"), Flag.optional),
+			urls: Flag.Boolean("urls").pipe(
+				Flag.withAlias("u"),
+				Flag.withDescription("Show link targets"),
+				Flag.withDefault(false),
+			),
+			output,
+		},
+		({ interactive, compact, depth, ref: subtree, urls, output: file }) =>
+			Effect.gen(function* () {
+				const snapshot = yield* run((client, tab) =>
+					client.snapshot({
+						...tab,
+						interactive,
+						compact,
+						urls,
+						depth: optional(depth),
+						ref: optional(subtree),
+					}),
+				)
+				if (Option.isNone(file)) return yield* printSnapshot(snapshot)
+				const fs = yield* FileSystem.FileSystem
+				yield* fs.writeFileString(file.value, snapshot.snapshot)
+				yield* Console.log(resolve(file.value))
+			}),
+	).pipe(Command.withDescription("The page's elements, with refs to act on")),
+
+	find: Command.make("find", { text: Argument.String("text") }, ({ text }) =>
+		run((client, tab) => client.find({ ...tab, text })).pipe(Effect.flatMap(printSnapshot)),
+	).pipe(Command.withDescription("Snapshot lines matching text or a /regex/")),
+
+	text: Command.make("text", { ref: Argument.String("ref").pipe(Argument.optional) }, ({ ref: element }) =>
+		run((client, tab) => client.text({ ...tab, ref: optional(element) })).pipe(
+			Effect.flatMap((page) => print(page, () => page.text)),
+		),
+	).pipe(Command.withDescription("The page's visible text, or an element's")),
+
+	screenshot: Command.make(
+		"screenshot",
+		{
+			output,
+			full: Flag.Boolean("full").pipe(
+				Flag.withDescription("The whole page, not just the viewport"),
+				Flag.withDefault(false),
+			),
+			ref: Flag.String("ref").pipe(Flag.withDescription("Only this element"), Flag.optional),
+		},
+		({ output: file, full, ref: element }) =>
+			Effect.gen(function* () {
+				const png = yield* run((client, tab) =>
+					client.screenshot({ ...tab, fullPage: full, ref: optional(element) }),
+				)
+				const path = Option.getOrElse(file, () => join(tmpdir(), `bark-screenshot-${Date.now()}.png`))
+				const fs = yield* FileSystem.FileSystem
+				yield* fs.writeFile(path, png)
+				yield* Console.log(resolve(path))
+			}),
+	).pipe(Command.withDescription("Save a PNG of the tab, even in the background")),
+
+	click: Command.make(
+		"click",
+		{
+			ref,
+			right: Flag.Boolean("right").pipe(Flag.withDefault(false)),
+			double: Flag.Boolean("double").pipe(Flag.withDefault(false)),
+		},
+		({ ref: element, right, double }) =>
+			run((client, tab) =>
+				client.click({ ...tab, ref: element, button: right ? "right" : "left", double }),
+			).pipe(Effect.flatMap(printStatus)),
+	).pipe(Command.withDescription("Click an element")),
+
+	hover: Command.make("hover", { ref }, ({ ref: element }) =>
+		run((client, tab) => client.hover({ ...tab, ref: element })).pipe(Effect.flatMap(printStatus)),
+	).pipe(Command.withDescription("Move the pointer over an element")),
+
+	fill: Command.make(
+		"fill",
+		{
+			ref,
+			text: Argument.String("text"),
+			submit: Flag.Boolean("submit").pipe(
+				Flag.withDescription("Press Enter after"),
+				Flag.withDefault(false),
+			),
+		},
+		({ ref: element, text, submit }) =>
+			run((client, tab) => client.fill({ ...tab, ref: element, text, submit })).pipe(
+				Effect.flatMap(printStatus),
+			),
+	).pipe(Command.withDescription("Replace a field's text")),
+
+	type: Command.make("type", { text: Argument.String("text") }, ({ text }) =>
+		run((client, tab) => client.type({ ...tab, text })).pipe(Effect.flatMap(printStatus)),
+	).pipe(Command.withDescription("Type into whatever has focus")),
+
+	press: Command.make("press", { key: Argument.String("key") }, ({ key }) =>
+		run((client, tab) => client.press({ ...tab, key })).pipe(Effect.flatMap(printStatus)),
+	).pipe(Command.withDescription("Press a key or chord: Enter, Escape, Meta+a")),
+
+	select: Command.make(
+		"select",
+		{ ref, values: Argument.String("value").pipe(Argument.variadic({ min: 1 })) },
+		({ ref: element, values }) =>
+			run((client, tab) => client.select({ ...tab, ref: element, values })).pipe(
+				Effect.flatMap(printStatus),
+			),
+	).pipe(Command.withDescription("Choose options in a select, by value or label")),
+
+	scroll: Command.make(
+		"scroll",
+		{
+			ref: Argument.String("ref").pipe(Argument.optional),
+			dx: Flag.Int("dx").pipe(Flag.optional),
+			dy: Flag.Int("dy").pipe(Flag.withDescription("Pixels; positive scrolls down"), Flag.optional),
+		},
+		({ ref: element, dx, dy }) =>
+			run((client, tab) =>
+				client.scroll({
+					...tab,
+					ref: optional(element),
+					dx: optional(dx),
+					dy: optional(Option.orElse(dy, () => Option.some(600))),
+				}),
+			).pipe(Effect.flatMap(printStatus)),
+	).pipe(Command.withDescription("Scroll an element into view, or the page (600px down by default)")),
+
+	upload: Command.make(
+		"upload",
+		{ ref, files: Argument.String("file").pipe(Argument.variadic({ min: 1 })) },
+		({ ref: element, files }) =>
+			run((client, tab) =>
+				client.upload({ ...tab, ref: element, files: files.map((file) => resolve(file)) }),
+			).pipe(Effect.flatMap(printStatus)),
+	).pipe(Command.withDescription("Set a file input's files (asks the user)")),
+
+	wait: Command.make(
+		"wait",
+		{
+			text: Flag.String("text").pipe(Flag.optional),
+			gone: Flag.String("gone").pipe(Flag.withDescription("Until this text is gone"), Flag.optional),
+			ref: Flag.String("ref").pipe(Flag.optional),
+			load: Flag.Boolean("load").pipe(Flag.withDefault(false)),
+			ms: Flag.Int("ms").pipe(Flag.optional),
+			timeout,
+		},
+		({ text, gone, ref: element, load, ms, timeout: limit }) =>
+			run((client, tab) =>
+				client.wait({
+					...tab,
+					text: optional(text),
+					textGone: optional(gone),
+					ref: optional(element),
+					load,
+					ms: optional(ms),
+					timeout: optional(limit),
+				}),
+			).pipe(Effect.flatMap(printStatus)),
+	).pipe(Command.withDescription("Wait for text, an element, the load, or a time")),
+
+	eval: Command.make("eval", { expression: Argument.String("expression") }, ({ expression }) =>
+		run((client, tab) => client.eval({ ...tab, expression })).pipe(
+			Effect.flatMap((json) => Console.log(json)),
+		),
+	).pipe(Command.withDescription("Run JavaScript in the page (asks the user)")),
+
+	dialog: Command.make(
+		"dialog",
+		{
+			answer: Argument.Literals("answer", ["accept", "dismiss"]),
+			text: Flag.String("text").pipe(Flag.optional),
+		},
+		({ answer, text }) =>
+			run((client, tab) =>
+				client.dialog({ ...tab, accept: answer === "accept", text: optional(text) }),
+			).pipe(Effect.flatMap(printStatus)),
+	).pipe(Command.withDescription("Accept or dismiss an alert, confirm or prompt")),
+} satisfies { readonly [Tag in ControlTag]: unknown }
+
+const mcp = Command.make(
+	"mcp",
+	{
+		caps: Flag.String("caps").pipe(
+			Flag.withDescription("Tool groups besides core, comma separated: manage, eval, or all"),
+			Flag.withDefault(""),
+		),
+	},
+	({ caps }) =>
+		Effect.gen(function* () {
+			const root = yield* bark
+			const asked = caps.split(",").map((each) => each.trim())
+			const groups = new Set<ToolGroup>(
+				asked.includes("all")
+					? ToolGroup.literals.filter((group) => group !== "stream")
+					: [
+							"core",
+							...asked.flatMap((each) =>
+								Schema.is(ToolGroup)(each) && each !== "stream" ? [each] : [],
+							),
+						],
+			)
+			return yield* Layer.launch(mcpLayer(resolveProfile(root.profile), groups)).pipe(
+				Effect.orDie,
+				// stdout carries the protocol, so logs go to stderr.
+				Effect.provide(Logger.layer([Logger.withConsoleError(Logger.formatSimple)])),
+			)
+		}),
+).pipe(Command.withDescription("Serve these commands as MCP tools on stdio"))
+
+const launchCommand = Command.make(
+	"launch",
+	{
+		window: Flag.Literals("window", ["background", "hidden", "normal"]).pipe(
+			Flag.withDescription("background: behind other apps, no focus (default); hidden: never shown"),
+			Flag.withDefault("background"),
+		),
+	},
+	({ window }) =>
+		Effect.gen(function* () {
+			const root = yield* bark
+			yield* Console.log(yield* launch(root.profile, resolveProfile(root.profile), window))
+		}),
+).pipe(Command.withDescription("Start Bark from this workspace and wait for its control socket"))
+
+const cli = bark.pipe(Command.withSubcommands([...Object.values(COMMAND_FOR), mcp, launchCommand]))
+
+Command.run(cli, { version: VERSION }).pipe(
+	Effect.catchTag("ControlError", (error) =>
+		Console.error(`${error.reason}: ${error.message}`).pipe(
+			Effect.andThen(Effect.sync(() => (process.exitCode = 1))),
+		),
+	),
+	Effect.provide(NodeServices.layer),
+	NodeRuntime.runMain,
+)

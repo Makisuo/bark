@@ -1,0 +1,633 @@
+/**
+ * What the control server runs inside a page, in an isolated world of its own (`pages.ts`): the page's
+ * scripts cannot see it or tamper with it, but it shares the page's DOM.
+ *
+ * It builds the snapshot an agent reads and gives elements their refs. A ref is `e` and a number that
+ * is never used twice in a tab: the shell passes in where numbering is (`base`) and each document numbers
+ * on from there. A ref names one element of one document, so after a navigation every earlier ref fails
+ * as stale instead of silently naming another element.
+ *
+ * `runPage` is turned into source with `toString()` and evaluated in the page, so it must not use
+ * anything from outside its own body.
+ */
+
+export type PageRequest =
+	| {
+			readonly op: "snapshot"
+			readonly base: number
+			readonly interactive: boolean
+			readonly compact: boolean
+			readonly depth: number
+			readonly ref: string | null
+			readonly urls: boolean
+			readonly find: string | null
+			readonly maxChars: number
+	  }
+	| { readonly op: "locate"; readonly ref: string }
+	| { readonly op: "focus"; readonly ref: string }
+	| { readonly op: "selectOptions"; readonly ref: string; readonly values: ReadonlyArray<string> }
+	| { readonly op: "scrollInto"; readonly ref: string }
+	| { readonly op: "text"; readonly ref: string | null; readonly maxChars: number }
+	| { readonly op: "rect"; readonly ref: string }
+	| {
+			readonly op: "check"
+			readonly text: string | null
+			readonly textGone: string | null
+			readonly ref: string | null
+	  }
+	| { readonly op: "mark"; readonly ref: string; readonly token: string }
+	| { readonly op: "unmark"; readonly token: string }
+
+export const runPage = (request: PageRequest) => {
+	type Failure = {
+		readonly ok: false
+		readonly reason: "StaleRef" | "NotActionable"
+		readonly message: string
+	}
+	interface State {
+		next: number
+		readonly byRef: Map<string, WeakRef<Element>>
+		readonly refs: WeakMap<Element, string>
+	}
+	interface Node {
+		readonly line: string
+		readonly named: boolean
+		readonly structural: boolean
+		children: Array<Node>
+	}
+
+	/** The isolated world's global, where this document's refs live between calls. */
+	const holder: { __bark?: State; readonly document: Document } = globalThis
+	const state: State = (holder.__bark ??= {
+		next: request.op === "snapshot" ? request.base : 1,
+		byRef: new Map(),
+		refs: new WeakMap(),
+	})
+	if (request.op === "snapshot" && request.base > state.next) state.next = request.base
+
+	const stale = (ref: string): Failure => ({
+		ok: false,
+		reason: "StaleRef",
+		message: `Ref ${ref} is not on this page (it is from an earlier snapshot or another page): take a new snapshot`,
+	})
+	const notActionable = (message: string): Failure => ({ ok: false, reason: "NotActionable", message })
+
+	const resolve = (ref: string): Element | null => {
+		const element = state.byRef.get(ref)?.deref()
+		return element !== undefined && element.isConnected ? element : null
+	}
+
+	const refOf = (element: Element): string => {
+		const known = state.refs.get(element)
+		if (known !== undefined) return known
+		const ref = `e${state.next++}`
+		state.refs.set(element, ref)
+		state.byRef.set(ref, new WeakRef(element))
+		return ref
+	}
+
+	// Elements are told apart by tag, not `instanceof`: an element in a frame is an instance of that
+	// frame's `HTMLInputElement`, not this window's.
+	const isElement = (node: globalThis.Node): node is Element => node.nodeType === 1
+	const isTag = (node: globalThis.Node, tag: string) => isElement(node) && node.localName === tag
+	const isInput = (node: globalThis.Node): node is HTMLInputElement => isTag(node, "input")
+	const isTextArea = (node: globalThis.Node): node is HTMLTextAreaElement => isTag(node, "textarea")
+	const isSelect = (node: globalThis.Node): node is HTMLSelectElement => isTag(node, "select")
+	const isOption = (node: globalThis.Node): node is HTMLOptionElement => isTag(node, "option")
+	const isImage = (node: globalThis.Node): node is HTMLImageElement => isTag(node, "img")
+	const isAnchor = (node: globalThis.Node): node is HTMLAnchorElement => isTag(node, "a")
+	const isSlot = (node: globalThis.Node): node is HTMLSlotElement => isTag(node, "slot")
+	const isFrame = (node: globalThis.Node): node is HTMLIFrameElement => isTag(node, "iframe")
+	const isDocument = (node: globalThis.Node): node is Document => node.nodeType === 9
+
+	const squash = (text: string, max: number) => {
+		const flat = text.replace(/\s+/g, " ").trim()
+		return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
+	}
+	const quote = (text: string) => JSON.stringify(text)
+
+	const INTERACTIVE = new Set([
+		"link",
+		"button",
+		"textbox",
+		"searchbox",
+		"checkbox",
+		"radio",
+		"combobox",
+		"listbox",
+		"option",
+		"slider",
+		"spinbutton",
+		"switch",
+		"tab",
+		"menuitem",
+		"menuitemcheckbox",
+		"menuitemradio",
+		"treeitem",
+		"clickable",
+	])
+	/** Roles named by their content: their children are not listed under them. */
+	const NAMED_BY_CONTENT = new Set([
+		"link",
+		"button",
+		"heading",
+		"option",
+		"tab",
+		"menuitem",
+		"menuitemcheckbox",
+		"menuitemradio",
+		"treeitem",
+		"switch",
+		"clickable",
+		"cell",
+		"columnheader",
+		"img",
+	])
+	const STRUCTURAL = new Set([
+		"list",
+		"listitem",
+		"table",
+		"row",
+		"group",
+		"form",
+		"navigation",
+		"main",
+		"banner",
+		"contentinfo",
+		"complementary",
+		"region",
+		"dialog",
+		"alertdialog",
+		"menu",
+		"menubar",
+		"tablist",
+		"tabpanel",
+		"tree",
+		"grid",
+		"article",
+		"search",
+		"toolbar",
+	])
+
+	const implicitRole = (element: Element): string | null => {
+		const tag = element.localName
+		if (tag === "a" || tag === "area") return element.hasAttribute("href") ? "link" : null
+		if (tag === "button" || tag === "summary") return "button"
+		if (tag === "input") {
+			const type = (element.getAttribute("type") ?? "text").toLowerCase()
+			if (type === "hidden") return null
+			if (type === "checkbox") return "checkbox"
+			if (type === "radio") return "radio"
+			if (type === "range") return "slider"
+			if (type === "number") return "spinbutton"
+			if (type === "search") return "searchbox"
+			if (["button", "submit", "reset", "image"].includes(type)) return "button"
+			if (type === "file") return "button"
+			return "textbox"
+		}
+		if (tag === "textarea") return "textbox"
+		if (tag === "select") return element.hasAttribute("multiple") ? "listbox" : "combobox"
+		if (tag === "option") return "option"
+		if (/^h[1-6]$/.test(tag)) return "heading"
+		if (tag === "img") return element.getAttribute("alt") === "" ? null : "img"
+		if (tag === "nav") return "navigation"
+		if (tag === "main") return "main"
+		if (tag === "header")
+			return element.closest("article, section, main, aside, nav") === null ? "banner" : null
+		if (tag === "footer")
+			return element.closest("article, section, main, aside, nav") === null ? "contentinfo" : null
+		if (tag === "aside") return "complementary"
+		if (tag === "form") return "form"
+		if (tag === "search") return "search"
+		if (tag === "ul" || tag === "ol" || tag === "menu") return "list"
+		if (tag === "li") return "listitem"
+		if (tag === "table") return "table"
+		if (tag === "tr") return "row"
+		if (tag === "td") return "cell"
+		if (tag === "th") return "columnheader"
+		if (tag === "dialog") return "dialog"
+		if (tag === "fieldset") return "group"
+		if (tag === "article") return "article"
+		if (tag === "iframe") return "iframe"
+		if (
+			element.getAttribute("contenteditable") === "true" ||
+			element.getAttribute("contenteditable") === ""
+		)
+			return "textbox"
+		return null
+	}
+
+	const pointerOf = (element: Element) => getComputedStyle(element).cursor === "pointer"
+
+	const roleOf = (element: Element): string | null => {
+		const explicit = element.getAttribute("role")?.split(" ")[0]
+		if (explicit !== undefined && explicit !== "" && explicit !== "presentation" && explicit !== "none")
+			return explicit
+		const implicit = implicitRole(element)
+		if (implicit !== null) return implicit
+		// Something a page made clickable without saying so: a click handler, a tab stop, or a pointer
+		// cursor that its parent does not have.
+		const tabIndex = element.getAttribute("tabindex")
+		if (element.hasAttribute("onclick") || (tabIndex !== null && Number(tabIndex) >= 0))
+			return "clickable"
+		const parent = element.parentElement
+		if (pointerOf(element) && (parent === null || !pointerOf(parent))) return "clickable"
+		return null
+	}
+
+	const textOf = (element: Element) =>
+		squash((element as HTMLElement).innerText ?? element.textContent ?? "", 100)
+
+	const labelledBy = (element: Element) => {
+		const ids = element.getAttribute("aria-labelledby")
+		if (ids === null) return ""
+		return squash(
+			ids
+				.split(/\s+/)
+				.map((id) => element.ownerDocument.getElementById(id)?.textContent ?? "")
+				.join(" "),
+			100,
+		)
+	}
+
+	const nameOf = (element: Element, role: string): string => {
+		const byIds = labelledBy(element)
+		if (byIds !== "") return byIds
+		const label = element.getAttribute("aria-label")
+		if (label !== null && label.trim() !== "") return squash(label, 100)
+		if (isInput(element) || isTextArea(element) || isSelect(element)) {
+			const labels = [...(element.labels ?? [])].map((each) => each.textContent ?? "").join(" ")
+			if (labels.trim() !== "") return squash(labels, 100)
+			if (isInput(element) && ["button", "submit", "reset"].includes(element.type))
+				return squash(
+					element.value ||
+						(element.type === "submit" ? "Submit" : element.type === "reset" ? "Reset" : ""),
+					100,
+				)
+			const placeholder = element.getAttribute("placeholder")
+			if (placeholder !== null && placeholder.trim() !== "") return squash(placeholder, 100)
+		}
+		if (isImage(element)) return squash(element.alt, 100)
+		if (NAMED_BY_CONTENT.has(role)) {
+			const text = textOf(element)
+			if (text !== "") return text
+			const inner = element.querySelector("img[alt], svg title, [aria-label]")
+			if (inner !== null) {
+				const innerName =
+					inner.getAttribute("alt") ?? inner.getAttribute("aria-label") ?? inner.textContent ?? ""
+				if (innerName.trim() !== "") return squash(innerName, 100)
+			}
+		}
+		const title = element.getAttribute("title")
+		return title === null ? "" : squash(title, 100)
+	}
+
+	/** For a control with no name: what else might say what it is, such as its icon's class. */
+	const hintOf = (element: Element): string => {
+		const parts: Array<string> = []
+		const testId = element.getAttribute("data-testid") ?? element.getAttribute("data-test")
+		if (testId !== null) parts.push(`testid:${testId}`)
+		const name = element.getAttribute("name")
+		if (name !== null) parts.push(`name:${name}`)
+		const icon = [element, ...element.querySelectorAll("svg, i, span, use")]
+			.flatMap((each) => [...each.classList, each.getAttribute("href") ?? ""])
+			.find((each) => /icon|ico-|fa-|material/i.test(each))
+		if (icon !== undefined) parts.push(`icon:${icon}`)
+		if (parts.length === 0 && element.id !== "") parts.push(`id:${element.id}`)
+		return parts.slice(0, 2).join("; ")
+	}
+
+	const visible = (element: Element) =>
+		element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) ||
+		getComputedStyle(element).display === "contents"
+
+	const statesOf = (element: Element, role: string): Array<string> => {
+		const states: Array<string> = []
+		const aria = (name: string) => element.getAttribute(`aria-${name}`)
+		const checked =
+			isInput(element) && (role === "checkbox" || role === "radio")
+				? element.checked
+				: aria("checked") === "true"
+		if (checked) states.push("checked")
+		if ((element as HTMLButtonElement).disabled === true || aria("disabled") === "true")
+			states.push("disabled")
+		const expanded = aria("expanded")
+		if (expanded !== null) states.push(expanded === "true" ? "expanded" : "collapsed")
+		if ((isOption(element) && element.selected) || aria("selected") === "true") states.push("selected")
+		if (role === "heading") {
+			const level = aria("level") ?? element.localName.slice(1)
+			states.push(`level=${level}`)
+		}
+		if ((element as HTMLInputElement).required === true || aria("required") === "true")
+			states.push("required")
+		return states
+	}
+
+	const valueOf = (element: Element, role: string): string | null => {
+		if (isInput(element)) {
+			if (["checkbox", "radio", "button", "submit", "reset", "image", "file"].includes(element.type))
+				return null
+			if (element.value === "") return null
+			return element.type === "password" ? "••••" : squash(element.value, 80)
+		}
+		if (isTextArea(element)) return element.value === "" ? null : squash(element.value, 80)
+		if (isSelect(element))
+			return squash([...element.selectedOptions].map((each) => each.label).join(", "), 80)
+		if (role === "textbox" && (element as HTMLElement).isContentEditable)
+			return squash(textOf(element), 80) || null
+		return null
+	}
+
+	const childrenOf = (node: Element | ShadowRoot | Document): Array<globalThis.Node> => {
+		if (isElement(node) && node.shadowRoot !== null) return [...node.shadowRoot.childNodes]
+		if (isSlot(node)) return node.assignedNodes({ flatten: true })
+		if (isFrame(node)) {
+			try {
+				const inner = node.contentDocument
+				return inner?.body === null || inner === null ? [] : [inner.body]
+			} catch {
+				return []
+			}
+		}
+		return [...node.childNodes]
+	}
+
+	const build = (options: { readonly urls: boolean }, root: Element | Document): Array<Node> => {
+		const walk = (node: globalThis.Node): Array<Node> => {
+			if (node.nodeType === 3) {
+				const text = squash(node.textContent ?? "", 160)
+				return text === ""
+					? []
+					: [{ line: `text: ${quote(text)}`, named: true, structural: false, children: [] }]
+			}
+			if (!isElement(node)) return []
+			if (["script", "style", "noscript", "template", "head", "meta", "link"].includes(node.localName))
+				return []
+			if (node.getAttribute("aria-hidden") === "true") return []
+			if (!visible(node)) return []
+			const role = roleOf(node)
+			const inner = () => childrenOf(node).flatMap(walk)
+			if (role === null || role === "generic" || role === "paragraph") return inner()
+			if (role === "iframe") {
+				const kids = inner()
+				const title = node.getAttribute("title") ?? node.getAttribute("src") ?? ""
+				const line =
+					kids.length === 0
+						? `iframe ${quote(squash(title, 80))} (cross-origin: not inlined)`
+						: `iframe ${quote(squash(title, 80))}`
+				return [{ line, named: true, structural: true, children: kids }]
+			}
+			const name = nameOf(node, role)
+			const interactive = INTERACTIVE.has(role)
+			let line = name === "" ? role : `${role} ${quote(name)}`
+			if (interactive) line += ` [ref=${refOf(node)}]`
+			for (const each of statesOf(node, role)) line += ` [${each}]`
+			if (interactive && name === "") {
+				const hint = hintOf(node)
+				if (hint !== "") line += ` [hint=${quote(hint)}]`
+			}
+			const value = valueOf(node, role)
+			if (value !== null) line += `: ${quote(value)}`
+			const children: Array<Node> = isSelect(node)
+				? [...node.options].map((option) => ({
+						line: `option ${quote(squash(option.label, 80))}${option.selected ? " [selected]" : ""}`,
+						named: true,
+						structural: false,
+						children: [],
+					}))
+				: NAMED_BY_CONTENT.has(role) ||
+					  role === "textbox" ||
+					  role === "combobox" ||
+					  role === "listbox"
+					? []
+					: inner()
+			if (options.urls && role === "link" && isAnchor(node))
+				children.unshift({ line: `/url: ${node.href}`, named: true, structural: false, children: [] })
+			return [{ line, named: name !== "", structural: STRUCTURAL.has(role), children }]
+		}
+		return isDocument(root) ? walk(root.body ?? root.documentElement) : walk(root)
+	}
+
+	/** Lifts nameless structure out of the way: its children take its place. */
+	const compactNodes = (nodes: Array<Node>): Array<Node> =>
+		nodes.flatMap((node) => {
+			const children = compactNodes(node.children)
+			if (node.structural && !node.named) return children
+			return [{ ...node, children }]
+		})
+
+	const pruneEmpty = (nodes: Array<Node>): Array<Node> =>
+		nodes.flatMap((node) => {
+			const children = pruneEmpty(node.children)
+			if (node.structural && children.length === 0 && !node.line.startsWith("iframe")) return []
+			return [{ ...node, children }]
+		})
+
+	const print = (nodes: Array<Node>, maxDepth: number) => {
+		const lines: Array<string> = []
+		const visit = (node: Node, depth: number) => {
+			lines.push(
+				`${"  ".repeat(depth)}- ${node.line}${node.children.length > 0 && depth + 1 >= maxDepth ? " …" : ""}`,
+			)
+			if (depth + 1 < maxDepth) for (const child of node.children) visit(child, depth + 1)
+		}
+		for (const node of nodes) visit(node, 0)
+		return lines
+	}
+
+	const flatInteractive = (nodes: Array<Node>): Array<string> =>
+		nodes.flatMap((node) => [
+			...(node.line.includes("[ref=") ? [`- ${node.line}`] : []),
+			...flatInteractive(node.children),
+		])
+
+	const limit = (lines: Array<string>, maxChars: number) => {
+		const kept: Array<string> = []
+		let size = 0
+		for (const line of lines) {
+			if (size + line.length + 1 > maxChars) return { text: kept.join("\n"), truncated: true }
+			kept.push(line)
+			size += line.length + 1
+		}
+		return { text: kept.join("\n"), truncated: false }
+	}
+
+	/** The element's box in the top window's viewport, through any same-origin frames it is in. */
+	const boxOf = (element: Element) => {
+		const rect = element.getBoundingClientRect()
+		let x = rect.left
+		let y = rect.top
+		let view = element.ownerDocument.defaultView
+		while (view !== null && view !== window.top && view.frameElement !== null) {
+			const frame = view.frameElement
+			const frameRect = frame.getBoundingClientRect()
+			x += frameRect.left + frame.clientLeft
+			y += frameRect.top + frame.clientTop
+			view = frame.ownerDocument.defaultView
+		}
+		return { x, y, width: rect.width, height: rect.height }
+	}
+
+	const describe = (element: Element) => {
+		const role = roleOf(element) ?? element.localName
+		const name = nameOf(element, role)
+		return name === "" ? `<${element.localName}>` : `${role} ${quote(name)}`
+	}
+
+	const inViewport = (element: Element) => {
+		const rect = element.getBoundingClientRect()
+		const view = element.ownerDocument.defaultView ?? window
+		return (
+			rect.top >= 0 &&
+			rect.left >= 0 &&
+			rect.bottom <= view.innerHeight &&
+			rect.right <= view.innerWidth
+		)
+	}
+
+	const sensitive = (element: Element) =>
+		isInput(element) &&
+		(element.type === "password" ||
+			/^cc-|card|cvc|cvv|security-code/i.test(`${element.autocomplete} ${element.name} ${element.id}`))
+
+	if (request.op === "snapshot") {
+		let root: Element | Document = document
+		if (request.ref !== null) {
+			const element = resolve(request.ref)
+			if (element === null) return stale(request.ref)
+			root = element
+		}
+		let nodes = pruneEmpty(build({ urls: request.urls }, root))
+		if (request.compact) nodes = compactNodes(nodes)
+		const lines =
+			request.find !== null
+				? (() => {
+						const pattern = /^\/(.+)\/([a-z]*)$/.exec(request.find)
+						const matches =
+							pattern === null
+								? (line: string) =>
+										line.toLowerCase().includes((request.find ?? "").toLowerCase())
+								: (line: string) => new RegExp(pattern[1] ?? "", pattern[2]).test(line)
+						return print(nodes, Infinity)
+							.map((line) => line.trim())
+							.filter(matches)
+					})()
+				: request.interactive
+					? flatInteractive(nodes)
+					: print(nodes, request.depth)
+		const { text, truncated } = limit(lines, request.maxChars)
+		return { ok: true, snapshot: text, truncated, next: state.next }
+	}
+
+	if (request.op === "text") {
+		const element = request.ref === null ? document.body : resolve(request.ref)
+		if (element === null) return stale(request.ref ?? "")
+		const text = (element as HTMLElement).innerText ?? element.textContent ?? ""
+		return {
+			ok: true,
+			text: text.length > request.maxChars ? text.slice(0, request.maxChars) : text,
+			truncated: text.length > request.maxChars,
+		}
+	}
+
+	if (request.op === "check") {
+		const body = document.body?.innerText ?? ""
+		if (request.text !== null && !body.includes(request.text)) return { ok: true, done: false }
+		if (request.textGone !== null && body.includes(request.textGone)) return { ok: true, done: false }
+		if (request.ref !== null) {
+			const element = resolve(request.ref)
+			if (element === null || !visible(element)) return { ok: true, done: false }
+		}
+		return { ok: true, done: true }
+	}
+
+	if (request.op === "unmark") {
+		document.querySelector(`[data-bark-upload="${request.token}"]`)?.removeAttribute("data-bark-upload")
+		return { ok: true }
+	}
+
+	const element = resolve(request.ref)
+	if (element === null) return stale(request.ref)
+
+	if (request.op === "mark") {
+		if (!isInput(element) || element.type !== "file")
+			return notActionable(`${describe(element)} is not a file input`)
+		element.setAttribute("data-bark-upload", request.token)
+		return { ok: true }
+	}
+
+	if (request.op === "scrollInto") {
+		element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })
+		return { ok: true }
+	}
+
+	if (request.op === "rect") {
+		element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })
+		const box = boxOf(element)
+		return {
+			ok: true,
+			x: box.x + window.scrollX,
+			y: box.y + window.scrollY,
+			width: box.width,
+			height: box.height,
+		}
+	}
+
+	if (request.op === "selectOptions") {
+		if (!isSelect(element)) return notActionable(`${describe(element)} is not a select`)
+		const wanted = new Set(request.values)
+		const found = [...element.options].filter(
+			(option) => wanted.has(option.value) || wanted.has(option.label),
+		)
+		if (found.length === 0)
+			return notActionable(`No option of ${describe(element)} matches ${request.values.join(", ")}`)
+		for (const option of element.options) option.selected = found.includes(option)
+		element.dispatchEvent(new Event("input", { bubbles: true }))
+		element.dispatchEvent(new Event("change", { bubbles: true }))
+		return { ok: true }
+	}
+
+	if ((element as HTMLButtonElement).disabled === true || element.getAttribute("aria-disabled") === "true")
+		return notActionable(`${describe(element)} is disabled`)
+
+	if (request.op === "focus") {
+		if (!inViewport(element))
+			element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })
+		const target = element as HTMLElement
+		target.focus()
+		if (isInput(element) || isTextArea(element)) element.select()
+		else if (target.isContentEditable) {
+			const range = document.createRange()
+			range.selectNodeContents(target)
+			const selection = window.getSelection()
+			selection?.removeAllRanges()
+			selection?.addRange(range)
+		} else return notActionable(`${describe(element)} cannot be typed into`)
+		return { ok: true, sensitive: sensitive(element) }
+	}
+
+	// locate: where to click it, once it is in view, visible and not covered.
+	if (!inViewport(element))
+		element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })
+	if (!visible(element)) return notActionable(`${describe(element)} is hidden`)
+	const box = boxOf(element)
+	if (box.width === 0 || box.height === 0) return notActionable(`${describe(element)} has no size`)
+	const local = element.getBoundingClientRect()
+	const hit = element.ownerDocument.elementFromPoint(
+		local.left + local.width / 2,
+		local.top + local.height / 2,
+	)
+	let reached = false
+	for (
+		let each: globalThis.Node | null = hit;
+		each !== null;
+		each = each.parentNode ?? (each as ShadowRoot).host ?? null
+	) {
+		if (each === element) {
+			reached = true
+			break
+		}
+	}
+	if (hit !== null && !reached) return notActionable(`${describe(element)} is covered by ${describe(hit)}`)
+	return { ok: true, x: box.x + box.width / 2, y: box.y + box.height / 2, sensitive: sensitive(element) }
+}

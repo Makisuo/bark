@@ -12,6 +12,9 @@ A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on El
   draws the sidebar and gets the browser's state from the shell over IPC.
 - `packages/protocol` is what the two say to each other: `BrowserState`, `ShellCommand`, `UiRequest`,
   as Schemas both sides decode with.
+- `packages/control` is the agent control API (`ControlRpcs`, an Effect `RpcGroup`) and where a running
+  Bark's socket is found.
+- `apps/cli` is `bark`, the command line and MCP server for agents.
 - `assets/brand` holds the Bark mark and app icon (see its README for the palette).
 
 ## The sidebar
@@ -79,6 +82,40 @@ anything in Arc. Then it brings over what is ticked, in this order:
 
 The import keeps running if the sheet is closed; opening it again shows its progress.
 
+## Agents: the `bark` CLI and MCP server
+
+Agents can do anything in Bark that a person can, in any tab, including tabs in the background. Bark
+serves `ControlRpcs` (`packages/control`) on a Unix socket only its user can open, and writes where to
+`control.json` in the profile. Agent control is on by default; **Allow or Stop Agent Control** in the View
+menu or the palette turns it off and closes the socket (`agent.json` keeps the choice, `BARK_CONTROL=0`
+forces it off).
+
+```sh
+bun apps/cli/src/main.ts open example.com       # or build it: cd apps/cli && bun run build → dist/bark
+bark snapshot -i                                # - button "Sign in" [ref=e12]
+bark click @e12
+bark fill @e3 "hello" --submit
+bark screenshot --tab 7 -o page.png             # a background tab, without switching to it
+bark mcp                                        # MCP on stdio: claude mcp add bark -- bark mcp
+```
+
+`bark --help` lists every command; each request in `ControlRpcs` has one, and `bark mcp` offers the same
+requests as tools (`--caps manage,eval` or `all` for more than the core ones). `bark launch` starts Bark
+from this workspace and waits for its socket (`--window background` by default, or `hidden`).
+
+- **Refs** come from a snapshot and name one element of one page. They are never reused in a tab, so a ref
+  from before a navigation fails with `StaleRef` instead of naming another element.
+- **Pages are read and acted on** from an isolated world and the tab's own DevTools protocol client, so no
+  debugging port is opened. A tab an agent acts on keeps rendering in the background.
+- **Asking first**: running JavaScript (`eval`), uploading files, typing into password or card fields,
+  clearing a site's data and installing or removing extensions ask the user in a dialog (Deny, Allow
+  Once, Allow Until Stopped; unanswered, it is refused after a minute). `javascript:` and `file:` URLs are
+  refused.
+- **Seeing it**: the sidebar shows while an agent is connected or still has tabs, marks those tabs, and
+  has Stop, which disconnects every agent. Every request is logged to `agent-log.ndjson` in the profile.
+- **JavaScript dialogs** (`alert`, `confirm`, `prompt`) a click opens are reported in its status and
+  answered with `bark dialog accept|dismiss`.
+
 ## Running it
 
 ```sh
@@ -92,6 +129,8 @@ Environment variables for development:
 - `BARK_PROFILE_DIR`: use this directory as the profile (cookies, extensions) instead of the real one.
 - `BARK_EXTENSIONS`: Chrome Web Store ids to install at startup if missing, comma separated.
 - `BARK_UI_URL`: load the UI from a dev server instead of `apps/ui/dist`.
+- `BARK_WINDOW`: `background` shows the window without focus, `hidden` never shows it (for `bark launch`).
+- `BARK_CONTROL=0`: turn agent control off.
 
 Pass `--remote-debugging-port=9333` to drive the UI, the tabs and extension workers over the DevTools
 protocol.

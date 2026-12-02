@@ -77,6 +77,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedBack: {},
 	ClickedForward: {},
 	ClickedReload: {},
+	ClickedStopAgents: {},
 	StartedDraggingTab: { id: TabId },
 	EndedDraggingTab: {},
 	DraggedTabOver: { slot: DropSlot },
@@ -407,6 +408,8 @@ const dropClass = (slot: DropSlot | null, zone: TabZone, index: number, last: bo
 interface Pane {
 	readonly activeTabId: TabId | null
 	readonly dropSlot: DropSlot | null
+	/** The tabs agents are acting on, which are marked. */
+	readonly driving: ReadonlyArray<TabId>
 }
 
 const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
@@ -414,6 +417,7 @@ const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) 
 		h.li.class(
 			"favorite",
 			tab.id === pane.activeTabId && "active",
+			drivenOf(pane, tab) && "driven",
 			tab.loading && "loading",
 			dropClass(pane.dropSlot, "Favorite", index, index === count - 1),
 		),
@@ -428,12 +432,16 @@ const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) 
 			.children(Favicon(h, tab)),
 	)
 
+/** Whether an agent is acting on the tab, which the sidebar marks so the user can see it. */
+const drivenOf = (pane: Pane, tab: Tab) => pane.driving.includes(tab.id)
+
 const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 	DraggableTab(
 		h.li.class(
 			"tab",
 			tab.id === pane.activeTabId && "active",
 			tab.loading && "loading",
+			drivenOf(pane, tab) && "driven",
 			dropClass(pane.dropSlot, tab.zone, index, index === count - 1),
 		),
 		tab,
@@ -444,7 +452,15 @@ const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 			.class("tab-select")
 			.attr("title", tab.url)
 			.on("click", AppMessage.ClickedTab({ id: tab.id }))
-			.children(Favicon(h, tab), h.span.class("tab-title").children(titleOf(tab))),
+			.children(
+				Favicon(h, tab),
+				h.span.class("tab-title").children(titleOf(tab)),
+				drivenOf(pane, tab) &&
+					h.span
+						.class("tab-agent")
+						.attr("title", "An agent is acting on this tab")
+						.children(Icon(h, "agent")),
+			),
 		h.button
 			.class("tab-close")
 			.attr("aria-label", `Close ${titleOf(tab)}`)
@@ -465,7 +481,11 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	const pinned = inPane("Pinned")
 	const today = inPane("Today")
 	const dragging = active && model.dragging !== null
-	const pane: Pane = { activeTabId: profile.activeTabId, dropSlot: active ? model.dropSlot : null }
+	const pane: Pane = {
+		activeTabId: profile.activeTabId,
+		dropSlot: active ? model.dropSlot : null,
+		driving: model.browser?.agent.driving ?? [],
+	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
 	return h.div
 		.class("profile-pane", active && "active")
@@ -677,6 +697,7 @@ const Sidebar = (h: H, model: AppModel) => {
 								),
 							),
 					),
+				AgentBar(h, model),
 				h.footer.class("bottom-bar").children(
 					h.div.class("bottom-start").children(Bucket(h, browser)),
 					h.nav
@@ -756,6 +777,26 @@ const Backdrops = (h: H, browser: BrowserState | null) =>
 				: browser.profiles.map((profile) => BackdropLayer(h, profileBackdrop(browser, profile))),
 		)
 
+/**
+ * Shows while an agent is connected or still has tabs it acts on, with Stop: that disconnects every
+ * agent and lets go of their tabs, and agent control stays on for the next one.
+ */
+const AgentBar = (h: H, model: AppModel) => {
+	const agent = model.browser?.agent
+	if (agent === undefined || (agent.clients === 0 && agent.driving.length === 0)) return null
+	const tabs = agent.driving.length === 1 ? "1 tab" : `${agent.driving.length} tabs`
+	return h.div
+		.class("agent-bar")
+		.attr("role", "status")
+		.children(
+			Icon(h, "agent"),
+			h.span
+				.class("agent-label")
+				.children(agent.clients > 0 ? `Agent connected · ${tabs}` : `Agent used ${tabs}`),
+			h.button.class("agent-stop").on("click", AppMessage.ClickedStopAgents()).children("Stop"),
+		)
+}
+
 const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
 
 const AppNoDeps = AppDef.make({
@@ -827,6 +868,7 @@ const AppNoDeps = AppDef.make({
 		ClickedBack: ($) => $.run(runAction("GoBack")),
 		ClickedForward: ($) => $.run(runAction("GoForward")),
 		ClickedReload: ($) => $.run(runAction("Reload")),
+		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
 		StartedDraggingTab: ($, { id }) => $.evolve({ dragging: id }),
 		EndedDraggingTab: ($) => $.evolve({ dragging: null, dropSlot: null }),
 		DraggedTabOver: ($, { slot }) =>

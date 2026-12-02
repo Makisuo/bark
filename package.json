@@ -8,7 +8,8 @@
 		],
 		"catalogs": {
 			"effect": {
-				"effect": "4.1.5"
+				"effect": "4.1.5",
+				"@effect/platform-node": "4.1.5"
 			},
 			"tooling": {
 				"typescript": "^7.0.2"

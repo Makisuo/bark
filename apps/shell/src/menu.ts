@@ -33,6 +33,7 @@ const ACCELERATORS = {
 	OpenDevTools: "Alt+CmdOrCtrl+I",
 	OpenUiDevTools: "Alt+Shift+CmdOrCtrl+I",
 	ImportFromArc: undefined,
+	ToggleAgentControl: undefined,
 } satisfies Record<ActionId, string | undefined>
 
 const separator: MenuItemConstructorOptions = { type: "separator" }
@@ -81,6 +82,7 @@ export const installMenu = Effect.gen(function* () {
 				separator,
 				item("OpenDevTools"),
 				item("OpenUiDevTools"),
+				item("ToggleAgentControl"),
 				separator,
 				item("ToggleFullScreen"),
 			],

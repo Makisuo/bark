@@ -47,6 +47,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	themeId: DEFAULT_THEME_ID,
 	appearance: "Light",
 	downloads: [],
+	agent: { enabled: true, clients: 0, driving: [] },
 	...overrides,
 })
 
@@ -66,6 +67,7 @@ describe("actionAvailable", () => {
 				"ImportArcThemes",
 				"NewProfile",
 				"ShowDownloads",
+				"ToggleAgentControl",
 			].toSorted(),
 		)
 	})
@@ -101,5 +103,12 @@ describe("actionTitle", () => {
 		expect(actionTitle(actionOf("TogglePin"), today)).toBe("Pin Tab")
 		expect(actionTitle(actionOf("ToggleFavorite"), favorite)).toBe("Remove from Favorites")
 		expect(actionTitle(actionOf("ToggleFavorite"), today)).toBe("Add to Favorites")
+	})
+
+	it("names agent control for what it would do", () => {
+		const on = browser([], {})
+		const off = browser([], { agent: { enabled: false, clients: 0, driving: [] } })
+		expect(actionTitle(actionOf("ToggleAgentControl"), on)).toBe("Turn Off Agent Control")
+		expect(actionTitle(actionOf("ToggleAgentControl"), off)).toBe("Turn On Agent Control")
 	})
 })

@@ -32,6 +32,7 @@ export const ActionId = Schema.Literals([
 	"OpenDevTools",
 	"OpenUiDevTools",
 	"ImportFromArc",
+	"ToggleAgentControl",
 ])
 export type ActionId = typeof ActionId.Type
 
@@ -69,6 +70,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "OpenDevTools", title: "Developer Tools", shortcut: "⌥⌘I" },
 	{ id: "OpenUiDevTools", title: "Browser UI Developer Tools", shortcut: "⌥⇧⌘I" },
 	{ id: "ImportFromArc", title: "Import from Arc…", shortcut: null },
+	{ id: "ToggleAgentControl", title: "Allow or Stop Agent Control", shortcut: null },
 ]
 
 export const actionOf = (id: ActionId): Action => {
@@ -95,6 +97,7 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			"ImportArcThemes",
 			"ImportFromArc",
 			"ShowDownloads",
+			"ToggleAgentControl",
 			() => true,
 		),
 		Match.whenOr(
@@ -124,5 +127,7 @@ export const actionTitle = (action: Action, state: BrowserState): string => {
 	if (action.id === "TogglePin") return zone === "Pinned" ? "Unpin Tab" : "Pin Tab"
 	if (action.id === "ToggleFavorite")
 		return zone === "Favorite" ? "Remove from Favorites" : "Add to Favorites"
+	if (action.id === "ToggleAgentControl")
+		return state.agent.enabled ? "Turn Off Agent Control" : "Turn On Agent Control"
 	return action.title
 }
