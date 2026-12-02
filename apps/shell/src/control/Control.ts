@@ -161,13 +161,14 @@ export const serveControl = Effect.gen(function* () {
 		publishAgents()
 	}
 
-	const expire = setInterval(() => {
+	/** Lets go of the tabs no agent has acted on for `DRIVEN_IDLE_MS`, looked at every minute. */
+	const releaseIdle = Effect.sync(() => {
 		const now = Date.now()
 		const idle = [...driven].filter(([, last]) => now - last > DRIVEN_IDLE_MS)
 		for (const [tab] of idle) release(tab)
 		if (idle.length > 0) publishAgents()
-	}, 60_000)
-	yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(expire)))
+	})
+	yield* Effect.sleep("1 minute").pipe(Effect.andThen(releaseIdle), Effect.forever, Effect.forkScoped)
 
 	const log = (client: number, request: string, tab: TabId | null) =>
 		appendFile(

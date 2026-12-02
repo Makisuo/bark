@@ -119,6 +119,7 @@ import {
 	selectTheme,
 	setActiveThemeMode,
 } from "./themes.ts"
+import { makeTimer } from "./timers.ts"
 import { chromeUserAgent } from "./user-agent.ts"
 
 const START_URL = "https://www.google.com"
@@ -413,13 +414,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		if (introduces) writeText(seenIntroFile(), encodeSeenIntro({ played: true }))
 		let overlay: Overlay | null = introduces ? Overlay.cases.Intro.make({}) : null
 		/** Set from an overlay's close until its view is off the page: the UI is animating it away. */
-		let overlayExit: ReturnType<typeof setTimeout> | undefined
+		let overlayExiting = false
+		/** Takes a closed overlay's view off the page when the UI has not said its exit is over in time. */
+		const overlayDeadline = yield* makeTimer
+		/** Shows a window still waiting for the intro's cover (`INTRO_START_DEADLINE_MS`). */
+		const introDeadline = yield* makeTimer
 		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
 		let tabLeft = sidebarVisible ? sidebarWidth : CONTENT_INSET
 		let animation: ReturnType<typeof setInterval> | undefined
 		/** Every theme, and in `themeId` the active profile's: the one the window shows. */
 		let themes = readSavedThemes()
-		let themesTimer: ReturnType<typeof setTimeout> | undefined
+		const themesSave = yield* makeTimer
 		const appearance = (): Scheme => (nativeTheme.shouldUseDarkColors ? "Dark" : "Light")
 		const savedProfiles = readProfiles(readText(savedProfilesFile()), themes.themeId)
 		const profiles: Array<Profile> = []
@@ -555,12 +560,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		let restoring = true
 
-		let saveTimer: ReturnType<typeof setTimeout> | undefined
+		const tabsSave = yield* makeTimer
 
 		/** Writes each profile's Favorites and Pinned tabs when they changed since the last write. */
 		const save = (write: (file: string, text: string) => void = writeText) => {
-			clearTimeout(saveTimer)
-			saveTimer = undefined
+			tabsSave.cancel()
 			// Once the window closes its pages are going: what they were was saved as it started to close.
 			if (restoring || tearingDown()) return
 			for (const each of profiles) {
@@ -577,6 +581,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}
 		}
 
+		const saveTabs = Effect.sync(() => save())
+
 		const saveProfiles = () =>
 			writeText(
 				savedProfilesFile(),
@@ -589,11 +595,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const saveLayout = () =>
 			writeText(savedLayoutFile(), encodeSavedLayout({ sidebarWidth, sidebarVisible }))
 
-		let publishTimer: ReturnType<typeof setTimeout> | undefined
+		const publishing = yield* makeTimer
 		let publishedAt = 0
 
 		const sendState = () => {
-			publishTimer = undefined
 			if (tearingDown()) return
 			publishedAt = performance.now()
 			const encoded = encodeState(state())
@@ -603,16 +608,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}
 			for (const listener of listeners) listener()
 			// A title or icon changing is saved too, so a tab that comes back asleep shows them.
-			saveTimer ??= setTimeout(save, TABS_SAVE_DELAY_MS)
+			tabsSave.startIfIdle(TABS_SAVE_DELAY_MS, saveTabs)
 		}
+		const publishState = Effect.sync(sendState)
 
 		/** Sends the state to the UI once whatever else is changing now has changed too. */
-		const publish = () => {
-			publishTimer ??= setTimeout(
-				sendState,
+		const publish = () =>
+			publishing.startIfIdle(
 				Math.max(0, PUBLISH_INTERVAL_MS - (performance.now() - publishedAt)),
+				publishState,
 			)
-		}
 
 		/** The groups as the sidebar shows them: with the tabs still open, in its order, none empty. */
 		const groupsShown = (): Array<TabGroup> =>
@@ -700,7 +705,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const shownTab = () => (profile.activeTabId === null ? undefined : tabs.get(profile.activeTabId))
 
 		/** Whether the overlay's view is over the page: while one is open, and while it animates away. */
-		const overlayShown = () => overlay !== null || overlayExit !== undefined
+		const overlayShown = () => overlay !== null || overlayExiting
 
 		/** Over everything while shown; otherwise at the bottom, under the UI's view, still drawing. */
 		const stackOverlay = () =>
@@ -887,8 +892,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const openOverlay = (next: Overlay, focus = true) => {
 			// Opened while the last one animates away: the view stays, and the UI turns the exit around.
-			clearTimeout(overlayExit)
-			overlayExit = undefined
+			overlayDeadline.cancel()
+			overlayExiting = false
 			overlay = next
 			stackOverlay()
 			layout()
@@ -898,9 +903,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Lowers the overlay's view under the UI's once its exit is over; the page gets the pointer back. */
 		const finishOverlayExit = () => {
-			if (overlay !== null || overlayExit === undefined || tearingDown()) return
-			clearTimeout(overlayExit)
-			overlayExit = undefined
+			if (overlay !== null || !overlayExiting || tearingDown()) return
+			overlayDeadline.cancel()
+			overlayExiting = false
 			stackOverlay()
 			if (!arcImporting) arcImport = null
 		}
@@ -913,7 +918,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (overlay === null) return
 			const deadline = overlay._tag === "Intro" ? INTRO_EXIT_DEADLINE_MS : OVERLAY_EXIT_DEADLINE_MS
 			overlay = null
-			overlayExit = setTimeout(finishOverlayExit, deadline)
+			overlayExiting = true
+			overlayDeadline.restart(deadline, Effect.sync(finishOverlayExit))
 			const focused = active() ?? ui.webContents
 			focused.focus()
 			publish()
@@ -945,10 +951,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlay?._tag === "ThemeEditor" ? closeOverlay() : openOverlay(Overlay.cases.ThemeEditor.make({}))
 
 		const saveThemes = () => {
-			clearTimeout(themesTimer)
-			themesTimer = setTimeout(
-				() => writeText(savedThemesFile(), encodeSavedThemes(themes)),
+			themesSave.restart(
 				THEME_SAVE_DELAY_MS,
+				Effect.sync(() => writeText(savedThemesFile(), encodeSavedThemes(themes))),
 			)
 		}
 
@@ -1536,7 +1541,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					Effect.sync(() => {
 						arcImporting = false
 						// The sheet was closed while the import ran: there is nothing left to show.
-						if (overlay?._tag !== "ArcImport" && overlayExit === undefined) arcImport = null
+						if (overlay?._tag !== "ArcImport" && !overlayExiting) arcImport = null
 						publish()
 					}),
 				),
@@ -2074,7 +2079,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			save(writeFileSync)
 			windowClosing = true
 			stopAnimation()
-			clearTimeout(overlayExit)
+			overlayDeadline.cancel()
 		})
 		window.on("closed", () => app.quit())
 		layout()
@@ -2088,7 +2093,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 		// The intro's cover hides the browser from the window's first frame, so the window waits for it.
 		ui.webContents.once("did-finish-load", () =>
-			overlay?._tag === "Intro" ? setTimeout(showWindow, INTRO_START_DEADLINE_MS) : showWindow(),
+			overlay?._tag === "Intro"
+				? introDeadline.restart(INTRO_START_DEADLINE_MS, Effect.sync(showWindow))
+				: showWindow(),
 		)
 
 		for (const each of profiles) {
@@ -2098,7 +2105,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 		restoring = false
 
-		setInterval(sleepIdleTabs, SLEEP_CHECK_MS)
+		yield* Effect.sleep(SLEEP_CHECK_MS).pipe(
+			Effect.andThen(Effect.sync(sleepIdleTabs)),
+			Effect.forever,
+			Effect.forkScoped,
+		)
 		// Read at once, then again every few minutes, for as long as the browser runs.
 		yield* fetchLiveFolders.pipe(Effect.repeat(Schedule.spaced(LIVE_FOLDER_REFRESH)), Effect.forkScoped)
 		// Back from another app, the folders catch up on what changed meanwhile.
