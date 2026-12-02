@@ -1,0 +1,20 @@
+{
+	"name": "@bark/ui",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "vite --port 5199 --strictPort",
+		"build": "vite build",
+		"typecheck": "effect-tsgo tsrs --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@bark/protocol": "workspace:*",
+		"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec",
+		"effect": "catalog:effect"
+	},
+	"devDependencies": {
+		"vite": "8.3.8",
+		"vitest": "^5.1.1"
+	}
+}

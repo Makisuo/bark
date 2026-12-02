@@ -1,0 +1,49 @@
+# Bark
+
+A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on Electron with its UI in
+[Effect UI](https://github.com/Effect-TS/ui).
+
+## Layout
+
+- `apps/shell` is Electron's main process. It owns the window, the tabs (one `WebContentsView` each),
+  the persistent session, Chrome extensions (`electron-chrome-extensions`) and the Chrome Web Store
+  (`electron-chrome-web-store`), and the app menu, whose accelerators are the keyboard shortcuts.
+- `apps/ui` is the browser's own UI: an Effect UI page in a full-window view under the active tab. It
+  draws the sidebar and gets the browser's state from the shell over IPC.
+- `packages/protocol` is what the two say to each other: `BrowserState`, `ShellCommand`, `UiRequest`,
+  as Schemas both sides decode with.
+
+## Running it
+
+```sh
+bun install
+cd apps/ui && bunx vite build          # or `bun run dev` in apps/ui, then BARK_UI_URL=http://localhost:5199
+cd ../shell && bun run build && bunx electron .
+```
+
+Environment variables for development:
+
+- `BARK_PROFILE_DIR`: use this directory as the profile (cookies, extensions) instead of the real one.
+- `BARK_EXTENSIONS`: Chrome Web Store ids to install at startup if missing, comma separated.
+- `BARK_UI_URL`: load the UI from a dev server instead of `apps/ui/dist`.
+
+Pass `--remote-debugging-port=9333` to drive the UI, the tabs and extension workers over the DevTools
+protocol.
+
+## Checks
+
+`bun run typecheck` (Effect's patched tsrs, with Effect diagnostics), `bun run lint` (oxlint with
+anti-slop and test-slop, from Hazel and Maple), `bun run format`, `bun run test:once`, `bun run knip`.
+
+## Extension support (baseline, Electron 45.5)
+
+| Extension          | Worker    | Result                                              |
+| ------------------ | --------- | --------------------------------------------------- |
+| Dark Reader        | classic   | Works: installs, worker runs, button in the sidebar |
+| Bitwarden          | classic   | Works: installs, worker runs, button in the sidebar |
+| uBlock Origin Lite | ES module | Installs, worker fails: `chrome.commands` undefined |
+| 1Password          | ES module | Installs, worker fails: `chrome.windows` undefined  |
+
+Extensions whose MV3 service worker is an ES module (`"type": "module"`) fail at their first top-level
+use of an API that `electron-chrome-extensions` adds (it injects them from a worker preload). The same
+APIs are present in classic workers, and restarting a failed worker fails again.

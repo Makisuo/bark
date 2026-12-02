@@ -1,0 +1,48 @@
+{
+	"name": "bark",
+	"private": true,
+	"workspaces": {
+		"packages": [
+			"apps/*",
+			"packages/*"
+		],
+		"catalogs": {
+			"effect": {
+				"effect": "4.1.5"
+			},
+			"tooling": {
+				"typescript": "^7.0.2"
+			}
+		}
+	},
+	"scripts": {
+		"dev": "turbo dev",
+		"build": "turbo build typecheck",
+		"typecheck": "turbo typecheck",
+		"format": "oxfmt",
+		"format:check": "oxfmt --check",
+		"lint": "oxlint --disable-nested-config --quiet",
+		"test": "vitest",
+		"test:once": "vitest run",
+		"knip": "knip"
+	},
+	"devDependencies": {
+		"@effect/tsgo": "0.73.2",
+		"@oxlint/plugins": "1.94.0",
+		"@types/node": "^24.19.2",
+		"knip": "^6.48.0",
+		"oxfmt": "^0.79.0",
+		"oxlint": "1.94.0",
+		"tsrs": "7.1.0-beta.tsrs3",
+		"turbo": "^2.11.13",
+		"typescript": "catalog:tooling",
+		"vitest": "^5.1.1"
+	},
+	"engines": {
+		"bun": ">=1.2.14"
+	},
+	"packageManager": "bun@1.4.3",
+	"trustedDependencies": [
+		"electron"
+	]
+}

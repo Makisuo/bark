@@ -1,0 +1,65 @@
+{
+	"$schema": "./node_modules/oxlint/configuration_schema.json",
+	// anti-slop is vendored from Maple's copy (see its UPSTREAM.md), by way of Hazel; test-slop is Maple's too.
+	"jsPlugins": ["./scripts/oxlint-plugins/anti-slop/index.ts", "./scripts/oxlint-plugins/test-slop.mjs"],
+	"options": {
+		"reportUnusedDisableDirectives": "deny"
+	},
+	"rules": {
+		"anti-slop/no-chained-type-assertions": "error",
+		"anti-slop/no-conditional-empty-object-spread": "error",
+		"anti-slop/no-known-value-widening": "error",
+		"anti-slop/no-module-mocking": ["error", { "allowWithTestSeamComment": true }],
+		"anti-slop/no-object-parameters": "error",
+		"anti-slop/no-reflect-apply": "error",
+		"anti-slop/no-reflect-get": "error",
+		"anti-slop/no-runtime-typeof": [
+			"error",
+			{ "allowInTypeGuards": true, "allowInBoundaryFunctions": true, "checkUnknownOnly": true }
+		],
+		"anti-slop/no-shape-in-symbol-names": "error",
+		"anti-slop/no-unknown-parameters": [
+			"error",
+			{ "allowInBoundaryFunctions": true, "allowWithBoundaryComment": true }
+		],
+		"anti-slop/no-unknown-returns": ["error", { "allowWithBoundaryComment": true }],
+		"anti-slop/no-unknown-type-aliases": "error",
+		"anti-slop/no-unsafe-dictionary-type": "error",
+		"anti-slop/no-widen-then-assert": "error",
+		"anti-slop/require-safety-comment-for-type-assertion": [
+			"error",
+			{ "check": "unsafe", "allowFileSafetyComment": true }
+		],
+		"typescript/no-explicit-any": "warn",
+		"typescript/no-non-null-assertion": "error",
+		"no-alert": "error",
+		"oxc/approx-constant": "warn",
+		"no-plusplus": "off",
+		"require-yield": "off"
+	},
+	"overrides": [
+		{
+			// A test asserts on a fixture it just built, so `!` there documents the fixture
+			// rather than hiding an unchecked value.
+			"files": ["**/*.test.ts", "**/test/**"],
+			"rules": {
+				"typescript/no-non-null-assertion": "off"
+			}
+		},
+		{
+			// Test cases that cannot catch a bug: assertion-free, existence-only, constant pins,
+			// class pins, source greps and exact name lists. Rationale per rule in
+			// scripts/oxlint-plugins/test-slop.mjs.
+			"files": ["**/*.test.ts"],
+			"rules": {
+				"test-slop/no-classname-assertions": "error",
+				"test-slop/no-constant-pin": "error",
+				"test-slop/no-exact-name-list": "error",
+				"test-slop/no-source-text-assertions": "error",
+				"test-slop/no-sql-text-pin": "error",
+				"test-slop/no-weak-only-assertions": "error"
+			}
+		}
+	],
+	"ignorePatterns": ["**/dist/**", "**/out/**", "**/node_modules/**"]
+}

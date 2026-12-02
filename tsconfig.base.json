@@ -1,0 +1,31 @@
+{
+	// Shared by every package tsconfig. `typecheck` runs `effect-tsgo tsrs`, the Effect-patched tsrs (the Rust
+	// port of the TypeScript 7 compiler), which reads this plugin entry and reports Effect diagnostics as
+	// ordinary compiler errors (see @effect/tsgo).
+	// Effect diagnostics at error or warning severity fail `typecheck`; suggestions only print.
+	"compilerOptions": {
+		"target": "ES2023",
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"allowImportingTsExtensions": true,
+		"verbatimModuleSyntax": true,
+		"noEmit": true,
+		"skipLibCheck": true,
+		"strict": true,
+		"noUncheckedIndexedAccess": true,
+		"plugins": [
+			{
+				"name": "@effect/language-service",
+				// The unstable Effect 4 modules the app is built on, by choice. Any other unstable API is
+				// still a warning: add it here deliberately.
+				"allowedUnstableApis": [
+					"@effect/platform-browser",
+					"@effect/platform-node",
+					"@effect/vitest"
+				],
+				// Effect UI marks its whole surface experimental; the UI is built on it by choice.
+				"allowedExperimentalApis": ["@effect/ui"]
+			}
+		]
+	}
+}

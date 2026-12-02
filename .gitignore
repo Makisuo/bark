@@ -1,0 +1,13 @@
+node_modules
+.DS_Store
+dist
+out
+*.local
+.turbo
+.idea
+.env
+.claude
+opensrc/
+coverage/
+# The shell's dev profile (cookies, extensions) when run with BARK_PROFILE_DIR inside the repo
+.profile/

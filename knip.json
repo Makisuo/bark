@@ -1,0 +1,26 @@
+{
+	"$schema": "https://unpkg.com/knip@6/schema.json",
+	"workspaces": {
+		".": {
+			"entry": ["scripts/oxlint-plugins/*.mjs"],
+			// Vendored from Maple; kept as close to its copy as it is.
+			"ignore": ["scripts/oxlint-plugins/anti-slop/**"],
+			// `tsrs` is never run directly: `effect-tsgo tsrs` reads its installed version to pick the
+			// Effect-patched build it runs. `@effect/language-service` is the plugin id `effect-tsgo` implements.
+			"ignoreDependencies": ["@effect/language-service", "tsrs"]
+		},
+		"apps/shell": {
+			"entry": ["src/main.ts", "src/preload.ts"]
+		}
+	},
+	"rules": {
+		"files": "error",
+		"dependencies": "error",
+		"devDependencies": "error",
+		"unlisted": "error",
+		"binaries": "error",
+		"unresolved": "error",
+		"exports": "warn",
+		"types": "warn"
+	}
+}
