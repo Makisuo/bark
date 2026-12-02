@@ -8,6 +8,7 @@
  *     bark fill @e3 "hello" --submit                      bark screenshot -o page.png
  */
 import {
+	ControlError,
 	type ControlTag,
 	ImageFormat,
 	nothingFound,
@@ -30,6 +31,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Console, Effect, FileSystem, Layer, Logger, Option, Result, Stream } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
+import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { type BarkClient, resolveProfile, withBark } from "./client.ts"
@@ -66,7 +68,49 @@ const run = <A, E, R>(
 ) =>
 	Effect.gen(function* () {
 		const root = yield* bark
-		return yield* withBark(resolveProfile(root.profile), (client) => use(client, tabOf(root.tab)))
+		const profile = resolveProfile(root.profile)
+		const remembered = Option.isNone(root.tab) ? readLastTab(profile) : undefined
+		if (remembered === undefined)
+			return yield* withBark(profile, (client) => use(client, tabOf(root.tab)))
+		// The tab last acted on, unless it has closed since: then the active tab, as with no memory.
+		return yield* withBark(profile, (client) => use(client, { tab: remembered })).pipe(
+			Effect.catch((error) =>
+				error instanceof ControlError && error.reason === "NoSuchTab"
+					? Effect.sync(() => forgetLastTab(profile)).pipe(
+							Effect.andThen(withBark(profile, (client) => use(client, { tab: undefined }))),
+						)
+					: Effect.fail(error),
+			),
+		)
+	})
+
+/**
+ * The tab the CLI last opened or acted on in a profile. Each command is its own connection, so
+ * `bark open --background` then `bark snapshot` reads the opened page only because this is kept.
+ */
+const lastTabFile = (profile: string) => join(profile, "cli-last-tab")
+
+const readLastTab = (profile: string): TabId | undefined => {
+	try {
+		const text = readFileSync(lastTabFile(profile), "utf8").trim()
+		return text === "" ? undefined : TabId.make(text)
+	} catch {
+		return undefined
+	}
+}
+
+const forgetLastTab = (profile: string) => rmSync(lastTabFile(profile), { force: true })
+
+const rememberTab = (tab: TabId) =>
+	Effect.gen(function* () {
+		const root = yield* bark
+		yield* Effect.sync(() => {
+			try {
+				writeFileSync(lastTabFile(resolveProfile(root.profile)), tab)
+			} catch {
+				// Only a convenience: without it, commands act on the active tab.
+			}
+		})
 	})
 
 const print = (value: unknown, text: () => string) =>
@@ -78,7 +122,9 @@ const print = (value: unknown, text: () => string) =>
 /** What a command that returns nothing prints, so a script or agent sees it worked. */
 const printOk = print(null, () => "ok")
 
-const printStatus = (status: PageStatus) =>
+const printStatus = (status: PageStatus) => rememberTab(status.tab).pipe(Effect.andThen(printOnly(status)))
+
+const printOnly = (status: PageStatus) =>
 	print(status, () =>
 		[
 			`${status.title === "" ? "(untitled)" : status.title} — ${status.url}`,
@@ -88,6 +134,9 @@ const printStatus = (status: PageStatus) =>
 	)
 
 const printSnapshot = (snapshot: Snapshot) =>
+	rememberTab(snapshot.tab).pipe(Effect.andThen(printSnapshotOnly(snapshot)))
+
+const printSnapshotOnly = (snapshot: Snapshot) =>
 	print(snapshot, () =>
 		[
 			`${snapshot.title} — ${snapshot.url} (tab ${snapshot.tab})`,
