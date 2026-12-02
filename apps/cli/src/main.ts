@@ -7,7 +7,7 @@
  *     bark open example.com        bark snapshot -i       bark click @e12
  *     bark fill @e3 "hello" --submit                      bark screenshot -o page.png
  */
-import { type ControlTag, type PageStatus, type Snapshot, ToolGroup } from "@bark/control"
+import { type ControlTag, type PageStatus, type Snapshot } from "@bark/control"
 import {
 	ActionId,
 	GroupColor,
@@ -20,13 +20,13 @@ import {
 } from "@bark/protocol"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { Console, Effect, FileSystem, Layer, Logger, Option, Schema, Stream } from "effect"
+import { Console, Effect, FileSystem, Layer, Logger, Option, Result, Stream } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { type BarkClient, resolveProfile, withBark } from "./client.ts"
 import { launch } from "./launch.ts"
-import { mcpLayer } from "./mcp.ts"
+import { mcpLayer, parseCaps } from "./mcp.ts"
 
 const VERSION = "0.1.0"
 
@@ -67,6 +67,9 @@ const print = (value: unknown, text: () => string) =>
 		yield* Console.log(root.json ? JSON.stringify(value, null, 2) : text())
 	})
 
+/** What a command that returns nothing prints, so a script or agent sees it worked. */
+const printOk = print(null, () => "ok")
+
 const printStatus = (status: PageStatus) =>
 	print(status, () =>
 		[
@@ -100,18 +103,24 @@ const COMMAND_FOR = {
 	state: Command.make("state", {}, () =>
 		run((client) => client.state({})).pipe(
 			Effect.flatMap((state) =>
-				print(state, () =>
-					[
+				print(state, () => {
+					const groupOf = new Map(
+						state.groups.flatMap((group) => group.tabs.map((id) => [id, group] as const)),
+					)
+					return [
 						`${state.tabs.length} tabs, agent control ${state.agent.enabled ? "on" : "off"}, ${state.agent.clients} connected`,
-						...state.tabs.map(
-							(tab) =>
-								`${tab.id === state.activeTabId ? "*" : " "} ${tab.id.padEnd(5)} ${tab.zone.padEnd(8)} ${tab.title || "(untitled)"} — ${tab.url}`,
-						),
-					].join("\n"),
-				),
+						...state.tabs.map((tab) => {
+							const group = groupOf.get(tab.id)
+							return `${tab.id === state.activeTabId ? "*" : " "} ${tab.id.padEnd(5)} ${tab.zone.padEnd(8)} ${tab.title || "(untitled)"} — ${tab.url}${group === undefined ? "" : `  [${group.name} ${group.id}]`}`
+						}),
+					].join("\n")
+				}),
 			),
 		),
-	).pipe(Command.withAlias("tabs"), Command.withDescription("List the tabs (* is the active one)")),
+	).pipe(
+		Command.withAlias("tabs"),
+		Command.withDescription("List the tabs (* is the active one, [name id] its group)"),
+	),
 
 	watch: Command.make("watch", {}, () =>
 		run((client) =>
@@ -162,9 +171,14 @@ const COMMAND_FOR = {
 		({ id }) => run((client) => client.tab_select({ tab: id })).pipe(Effect.flatMap(printStatus)),
 	).pipe(Command.withDescription("Switch to a tab")),
 
-	tab_close: Command.make("close", {}, () => run((client, tab) => client.tab_close(tab))).pipe(
-		Command.withDescription("Close the tab"),
-	),
+	tab_close: Command.make(
+		"close",
+		{ id: Argument.String("tab").pipe(Argument.withSchema(TabId), Argument.optional) },
+		({ id }) =>
+			run((client, tab) => client.tab_close({ tab: Option.getOrElse(id, () => tab.tab) })).pipe(
+				Effect.andThen(printOk),
+			),
+	).pipe(Command.withDescription("Close a tab (default: --tab, else the active one)")),
 
 	tab_navigate: Command.make("goto", { url: Argument.String("url"), timeout }, ({ url, timeout: ms }) =>
 		run((client, tab) => client.tab_navigate({ ...tab, url, timeout: optional(ms) })).pipe(
@@ -175,14 +189,16 @@ const COMMAND_FOR = {
 	tab_history: Command.make(
 		"history",
 		{
-			go: Argument.Literals("go", ["back", "forward", "reload", "reload-ignoring-cache"]),
+			go: Argument.Literals("go", ["back", "forward", "reload", "reload-ignoring-cache"]).pipe(
+				Argument.withDescription("back, forward, reload or reload-ignoring-cache"),
+			),
 			timeout,
 		},
 		({ go, timeout: ms }) =>
 			run((client, tab) => client.tab_history({ ...tab, go, timeout: optional(ms) })).pipe(
 				Effect.flatMap(printStatus),
 			),
-	).pipe(Command.withDescription("back, forward, reload or reload-ignoring-cache")),
+	).pipe(Command.withDescription("Go back, forward, reload or reload-ignoring-cache")),
 
 	tab_move: Command.make(
 		"move",
@@ -199,11 +215,11 @@ const COMMAND_FOR = {
 		},
 		({ name, color, tabs }) =>
 			run((client) => client.group_create({ name, color: optional(color), tabs })).pipe(
-				Effect.flatMap((group) =>
-					print(group, () => `${group.id} ${group.name} (${group.tabs.length} tabs)`),
-				),
+				Effect.flatMap((group) => print(group, () => group.id)),
 			),
-	).pipe(Command.withDescription("Make a named, coloured group of tabs; prints its id")),
+	).pipe(
+		Command.withDescription("Make a named, coloured group of tabs; prints its id (--json for all of it)"),
+	),
 
 	group_add: Command.make(
 		"group-add",
@@ -223,7 +239,7 @@ const COMMAND_FOR = {
 	group_close: Command.make(
 		"group-close",
 		{ group: Argument.String("group").pipe(Argument.withSchema(GroupId)) },
-		({ group }) => run((client) => client.group_close({ group })),
+		({ group }) => run((client) => client.group_close({ group })).pipe(Effect.andThen(printOk)),
 	).pipe(Command.withDescription("Close a group and every tab in it")),
 
 	action_list: Command.make("actions", {}, () =>
@@ -534,18 +550,13 @@ const mcp = Command.make(
 	({ caps }) =>
 		Effect.gen(function* () {
 			const root = yield* bark
-			const asked = caps.split(",").map((each) => each.trim())
-			const groups = new Set<ToolGroup>(
-				asked.includes("all")
-					? ToolGroup.literals.filter((group) => group !== "stream")
-					: [
-							"core",
-							...asked.flatMap((each) =>
-								Schema.is(ToolGroup)(each) && each !== "stream" ? [each] : [],
-							),
-						],
-			)
-			return yield* Layer.launch(mcpLayer(resolveProfile(root.profile), groups)).pipe(
+			const groups = parseCaps(caps)
+			if (Result.isFailure(groups)) {
+				yield* Console.error(groups.failure)
+				process.exitCode = 1
+				return
+			}
+			return yield* Layer.launch(mcpLayer(resolveProfile(root.profile), groups.success)).pipe(
 				Effect.orDie,
 				// stdout carries the protocol, so logs go to stderr.
 				Effect.provide(Logger.layer([Logger.withConsoleError(Logger.formatSimple)])),
