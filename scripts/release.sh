@@ -2,8 +2,9 @@
 # Usage: scripts/release.sh <version> [--dry-run]      e.g. scripts/release.sh 0.1.2
 #
 # Builds Bark, packs it into a signed Bark.app and the intro-styled installer, notarizes and staples the
-# disk image with `asc`, then bumps the version on main, tags it and publishes a GitHub release with the
-# DMG. Needs: a Developer ID Application identity in the keychain, `asc` signed in with an App Store
+# disk image with `asc`, then bumps the version on main, tags it, and publishes the DMG as a release on
+# the public releases repo (BARK_RELEASES_REPO, Makisuo/bark-releases by default). This repo is private,
+# so its commits stay out of the notes: put what changed, as Markdown, in BARK_RELEASE_NOTES_FILE. Needs: a Developer ID Application identity in the keychain, `asc` signed in with an App Store
 # Connect API key, `gh` signed in, Google Chrome (for the installer's background) and npm.
 # --dry-run stops once the signed DMG is in release/, before notarizing, committing or publishing.
 set -euo pipefail
@@ -12,6 +13,8 @@ VERSION=${1:?usage: scripts/release.sh <version>}
 [[ $VERSION =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || { echo "version must look like 1.2.3" >&2; exit 1; }
 TAG=v$VERSION
 DRY_RUN=${2:-}
+RELEASES_REPO=${BARK_RELEASES_REPO:-Makisuo/bark-releases}
+NOTES_FILE=${BARK_RELEASE_NOTES_FILE:-}
 ROOT=${0:A:h:h}
 cd $ROOT
 
@@ -26,6 +29,8 @@ IDENTITY=${BARK_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed 
 [[ -n $IDENTITY ]] || { echo "no Developer ID Application identity in the keychain" >&2; exit 1; }
 asc auth status >/dev/null || { echo "asc is not signed in (asc auth login)" >&2; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "gh is not signed in" >&2; exit 1; }
+gh release view $TAG -R $RELEASES_REPO >/dev/null 2>&1 && { echo "$RELEASES_REPO already has $TAG" >&2; exit 1; }
+[[ -z $NOTES_FILE || -f $NOTES_FILE ]] || { echo "no notes file at $NOTES_FILE" >&2; exit 1; }
 
 WORK=$(mktemp -d)
 trap 'rm -rf $WORK' EXIT
@@ -102,14 +107,12 @@ spctl -a -t open --context context:primary-signature -v $DMG
 
 # --- Publish -------------------------------------------------------------------------------------
 step "Publishing $TAG"
-PREVIOUS=$(git describe --tags --abbrev=0 2>/dev/null || true)
-NOTES=$(git log --format='- %s' ${PREVIOUS:+$PREVIOUS..}HEAD)
+NOTES="Bark $VERSION. Apple Silicon Macs only (arm64), macOS 13+. Signed and notarized: open the DMG and drag Bark to Applications."
+[[ -n $NOTES_FILE ]] && NOTES+=$'\n\n'$(<$NOTES_FILE)
 git add apps/shell/package.json
 git commit -q -m "Release $VERSION"
 git push -q origin HEAD:main
 git tag -a $TAG -m "Bark $VERSION"
 git push -q origin $TAG
-gh release create $TAG $DMG --title "Bark $VERSION" --notes "**Download:** \`${DMG:t}\` (Apple silicon), signed and notarized.
-
-${NOTES}"
-step "Released $TAG"
+gh release create $TAG $DMG -R $RELEASES_REPO --target main --title "Bark $VERSION" --notes "$NOTES"
+step "Released $TAG: https://github.com/$RELEASES_REPO/releases/tag/$TAG"

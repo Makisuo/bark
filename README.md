@@ -211,8 +211,11 @@ protocol.
 
 `bun run release 0.1.2` builds Bark, signs it with the keychain's Developer ID Application identity, packs
 the installer, notarizes and staples it with `asc` (signed in with an App Store Connect API key), then
-commits the version, tags `v0.1.2` and publishes a GitHub release with the DMG. Run it from a clean
-checkout of `main`; the DMG is also kept in `release/`.
+commits the version and tags `v0.1.2` here, and publishes the DMG as a release on the public
+[bark-releases](https://github.com/Makisuo/bark-releases) repo. Run it from a clean checkout of `main`;
+the DMG is also kept in `release/`. This repo is private, so its commits stay out of the release notes:
+write what changed in a Markdown file and pass it as `BARK_RELEASE_NOTES_FILE=notes.md`. `--dry-run` stops
+at the signed DMG.
 
 ### The installer
 
