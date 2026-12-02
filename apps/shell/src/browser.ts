@@ -1075,6 +1075,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				ShowProfileMenu: ({ id, x, y }) => profileMenu(id, x, y),
 				SetProfileIcon: ({ id, icon }) => setProfileIcon(id, icon),
+				RenameProfile: ({ id, name }) => renameProfile(id, name),
+				EditProfile: ({ id, x, y }) => editProfile(id, x, y),
 				ShowNewMenu: newMenu,
 				ShowTabMenu: ({ id }) => tabMenu(id),
 				ShowSiteMenu: ({ x, y }) => siteMenu(x, y),
@@ -1249,7 +1251,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				})
 				.then(({ response }) => {
 					if (response !== 0 || !profiles.includes(target)) return
-					if (overlay?._tag === "ProfileIcon" && overlay.id === target.id) closeOverlay()
+					if (overlay?._tag === "EditProfile" && overlay.id === target.id) closeOverlay()
 					if (target === profile) {
 						const at = profiles.indexOf(target)
 						const neighbour = profiles[at - 1] ?? profiles[at + 1]
@@ -1267,9 +1269,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				})
 		}
 
-		/** Opens the profile's icon picker over its icon at `x`, `y` in the bottom bar. */
-		const openProfileIcon = (id: ProfileId, x: number, y: number) =>
-			openOverlay(Overlay.cases.ProfileIcon.make({ id, anchor: { x, y, width: 0, height: 0 } }))
+		/** Opens the profile's name and icon editor over its icon at `x`, `y` in the bottom bar. */
+		const editProfile = (id: ProfileId, x: number, y: number) =>
+			openOverlay(Overlay.cases.EditProfile.make({ id, anchor: { x, y, width: 0, height: 0 } }))
+
+		/** The longest name a profile can have: past it the bottom bar's tooltips and menus get unwieldy. */
+		const MAX_NAME = 40
+
+		const renameProfile = (id: ProfileId, name: string) => {
+			const target = profileOf(id)
+			const trimmed = name.trim().slice(0, MAX_NAME)
+			if (target === undefined || trimmed === "" || trimmed === target.name) return
+			target.name = trimmed
+			saveProfiles()
+			publish()
+		}
 
 		const setProfileIcon = (id: ProfileId, icon: ProfileIcon) => {
 			const target = profileOf(id)
@@ -1286,7 +1300,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			Menu.buildFromTemplate([
 				{ label: target.name, enabled: false },
 				{ type: "separator" },
-				{ label: "Change Icon…", click: () => openProfileIcon(id, x, y) },
+				{ label: "Edit Name and Icon…", click: () => editProfile(id, x, y) },
 				{ type: "separator" },
 				{
 					label: "Edit Theme…",
