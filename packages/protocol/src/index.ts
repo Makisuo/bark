@@ -27,6 +27,7 @@ export const Tab = Schema.Struct({
 	url: Schema.String,
 	title: Schema.String,
 	zone: TabZone,
+	/** Its icon's URL: the site's own, or a `bark-icon:` URL the shell serves an inline icon at. */
 	favicon: Schema.NullOr(Schema.String),
 	loading: Schema.Boolean,
 	canGoBack: Schema.Boolean,
@@ -50,7 +51,11 @@ export const Profile = Schema.Struct({
 	/** The theme the window shows while it is the active profile, one of `BrowserState.themes`. */
 	themeId: ThemeId,
 	icon: ProfileIcon,
-	/** Its tabs in the sidebar's order: Favorites, then Pinned, then Today. */
+	/**
+	 * Its tabs in the sidebar's order: Favorites, then Pinned, then Today, for the profiles beside the
+	 * active one, which a swipe brings into view. Empty for the rest, and for the active one, whose tabs
+	 * are `BrowserState.tabs`.
+	 */
 	tabs: Schema.Array(Tab),
 	/** The tab it shows when it is the active profile again. */
 	activeTabId: Schema.NullOr(TabId),

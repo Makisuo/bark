@@ -21,6 +21,12 @@ in the profile; Today tabs below it open newest first and go with Clear. Drag ta
 right-click one for its menu. Drag the sidebar's edge to resize it (double-click for the default width).
 Shortcuts: ⌘S slides the sidebar away, ⌘D pins or unpins the tab, ⇧⌘C copies its URL.
 
+As in Arc, a tab only has a page while it is needed. Favorites and Pinned tabs come back asleep at launch
+(and arrive asleep from an import), as their URL, title and icon, and load when first selected. A tab left
+unseen for an hour goes back to sleep, keeping its history, unless it is playing sound, has developer tools
+open, or is what a profile shows. The shell sends the UI the browser's state at most once a frame, and
+serves inline (`data:`) icons at short `bark-icon:` URLs instead of sending them every time.
+
 ## Profiles
 
 Each profile has its own session (cookies, history, extensions, site permissions), its own Favorites,

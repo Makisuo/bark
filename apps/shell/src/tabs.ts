@@ -2,7 +2,8 @@
  * The sidebar's order of tabs: one list, grouped by zone, Favorites first, then Pinned, then Today. These
  * are pure so the shell's bookkeeping can be tested without Electron.
  */
-import type { TabId, TabZone } from "@bark/protocol"
+import { type TabId, TabZone } from "@bark/protocol"
+import { Schema } from "effect"
 
 export interface Placed {
 	readonly id: TabId
@@ -65,3 +66,37 @@ export const withoutTab = <T extends Placed>(
 	if (activeTabId !== id) return { order: rest, activeTabId }
 	return { order: rest, activeTabId: rest[Math.min(index, rest.length - 1)]?.id ?? null }
 }
+
+/**
+ * The Favorites and Pinned tabs, saved to `sidebar.json` so they come back on the next launch, as Arc's
+ * do. They come back asleep, so each keeps the title and icon the sidebar shows until it is visited. A
+ * file from before they were kept has neither.
+ */
+export const SavedTabs = Schema.Array(
+	Schema.Struct({
+		url: Schema.String,
+		zone: TabZone,
+		title: Schema.optionalKey(Schema.String),
+		favicon: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	}),
+)
+export type SavedTabs = typeof SavedTabs.Type
+
+/**
+ * How long a tab can go unseen before it is put to sleep: its page is closed, and it wakes, back where it
+ * was with its history, when it is selected again.
+ */
+export const SLEEP_AFTER_MS = 60 * 60 * 1000
+
+/** What decides whether a tab with a page can be put to sleep. */
+export interface Wakefulness {
+	/** Whether it is a profile's active tab: the one on screen, or the one a profile shows when swiped to. */
+	readonly current: boolean
+	/** Whether it plays sound, or has developer tools open: closing its page would cut either off. */
+	readonly busy: boolean
+	/** When it was last on screen, or opened when it never was, in ms. */
+	readonly lastShown: number
+}
+
+export const sleepy = ({ current, busy, lastShown }: Wakefulness, now: number) =>
+	!current && !busy && now - lastShown >= SLEEP_AFTER_MS

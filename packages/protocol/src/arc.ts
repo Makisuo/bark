@@ -12,7 +12,10 @@ export const ArcItem = Schema.Struct({
 	id: Schema.String,
 	url: Schema.String,
 	title: Schema.String,
-	/** Its icon from Arc's favicon cache as a `data:image/png` URL, or `null` when Arc has none. */
+	/**
+	 * Its icon from Arc's favicon cache as a `data:image/png` URL, or `null` when Arc has none. The UI
+	 * gets a `bark-icon:` URL the shell serves it at instead.
+	 */
 	favicon: Schema.NullOr(Schema.String),
 	/** The folder path it sits in, outermost first (`["Work", "Docs"]`), empty at the top level. */
 	folders: Schema.Array(Schema.String),
@@ -36,7 +39,7 @@ export const ArcExtension = Schema.Struct({
 	/** Its Web Store id. */
 	id: Schema.String,
 	name: Schema.String,
-	/** Its icon from Arc's copy of it as a `data:` URL, or `null`. */
+	/** Its icon from Arc's copy of it as a `data:` URL (a `bark-icon:` URL in the UI), or `null`. */
 	icon: Schema.NullOr(Schema.String),
 	/** Whether Bark already has it, so importing it again would do nothing. */
 	installed: Schema.Boolean,
