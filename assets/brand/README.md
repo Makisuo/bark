@@ -13,5 +13,6 @@ the counter and pith set slightly off-centre the way real growth rings are. One 
 - `mark.svg`: single path, `currentColor`. Use in the UI (sidebar header, favicon, anywhere it gets tinted).
 - `mark-color.svg`: cedar and amber on a light or transparent background. Use in docs and marketing.
 - `app-icon.svg`: 1024 macOS icon (824 squircle, shadow included). Source for the `.icns` export.
+- `app-icon.png`: `app-icon.svg` rendered at 1024 (`rsvg-convert -w 1024`); the shell sets it as the Dock icon.
 
 All three are hand-written on a 64-unit grid; keep at least 8 units of clear space around the mark.
