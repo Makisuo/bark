@@ -671,7 +671,11 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 									),
 								),
 				),
-			h.div.class("tab-scroll").children(
+			h.div
+				.class("tab-scroll")
+				// The list's rows glide inside its group, which clips them to the list (`styles.css`).
+				.style({ viewTransitionName: active ? "tab-list" : "none" })
+				.children(
 				(pinned.length > 0 || dragging) &&
 					DropZone(
 						h.div.class("pinned-zone", pinned.length === 0 && "empty"),

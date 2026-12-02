@@ -1286,6 +1286,27 @@ html[data-view="overlay"] body {
 	animation: none;
 }
 
+/*
+ * The list's rows nest in the list's own group, which clips them: unnested, a closed or moved Pinned tab
+ * draws every row near the list over the whole window while they glide. The list's own picture (the
+ * zones behind the rows) swaps at once instead of cross-fading.
+ */
+.tab-scroll :is(.tab, .divider, .new-tab) {
+	view-transition-group: nearest;
+}
+
+::view-transition-group-children(tab-list) {
+	overflow: clip;
+}
+
+:root:active-view-transition-type(tabs)::view-transition-old(tab-list) {
+	display: none;
+}
+
+:root:active-view-transition-type(tabs)::view-transition-new(tab-list) {
+	animation: none;
+}
+
 .icon-sliders {
 	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.75 5h6.5M12.25 5h1M2.75 11h1M6.75 11h6.5M10.75 3.25v3.5M5.25 9.25v3.5'/%3E%3C/svg%3E");
 }
