@@ -1,0 +1,98 @@
+import { LiveFolderId, SIDEBAR_WIDTH } from "@bark/protocol"
+import { Option } from "effect"
+import { describe, expect, it } from "vitest"
+import {
+	savedAgent,
+	savedIntro,
+	savedLayout,
+	savedLiveFolders,
+	savedPinnedExtensions,
+	savedTabs,
+} from "./saved.ts"
+
+describe("savedLayout", () => {
+	it("reads a missing file, or one that is not a layout, as the sidebar showing at its default width", () => {
+		const first = { sidebarWidth: SIDEBAR_WIDTH, sidebarVisible: true }
+		expect(savedLayout.read(undefined)).toEqual(first)
+		expect(savedLayout.read("{")).toEqual(first)
+		expect(savedLayout.read('{"sidebarWidth":"wide"}')).toEqual(first)
+	})
+
+	it("reads back what it wrote", () => {
+		const layout = { sidebarWidth: SIDEBAR_WIDTH + 20, sidebarVisible: false }
+		expect(savedLayout.read(savedLayout.write(layout))).toEqual(layout)
+	})
+
+	it("brings a width that is out of range back into it", () => {
+		const { sidebarWidth } = savedLayout.read(
+			savedLayout.write({ sidebarWidth: 5, sidebarVisible: true }),
+		)
+		expect(sidebarWidth).toBeGreaterThan(5)
+	})
+})
+
+describe("savedIntro", () => {
+	it("has not played for a profile with no file, and has once it is written", () => {
+		expect(savedIntro.read(undefined)).toBe(false)
+		expect(savedIntro.read(savedIntro.write({ played: true }))).toBe(true)
+	})
+})
+
+describe("savedAgent", () => {
+	it("is on unless it was turned off", () => {
+		expect(savedAgent.read(undefined)).toBe(true)
+		expect(savedAgent.read("not json")).toBe(true)
+		expect(savedAgent.read(savedAgent.write({ enabled: false }))).toBe(false)
+	})
+})
+
+describe("savedTabs", () => {
+	it("reads a missing file as no tabs, and tabs back as they were written", () => {
+		const tabs = [
+			{ url: "https://effect.website/", zone: "Pinned" as const, title: "Effect", favicon: null },
+		]
+		expect(savedTabs.read(undefined)).toEqual([])
+		expect(savedTabs.read(savedTabs.write(tabs))).toEqual(tabs)
+	})
+})
+
+describe("savedLiveFolders", () => {
+	it("saves which folders there are, not what is in them: read back, each waits for its first read", () => {
+		const folder = {
+			id: LiveFolderId.make("folder-1"),
+			source: "GitHubPullRequests" as const,
+			name: "Pull Requests",
+			collapsed: true,
+			status: "Ready" as const,
+			error: null,
+			items: [
+				{
+					url: "https://github.com/a/b/pull/1",
+					title: "PR 1",
+					repository: "a/b",
+					number: 1,
+					role: "Author" as const,
+					draft: false,
+				},
+			],
+		}
+		expect(savedLiveFolders.read(savedLiveFolders.write([folder]))).toEqual([
+			{ ...folder, status: "Loading", items: [] },
+		])
+		expect(savedLiveFolders.read(undefined)).toEqual([])
+	})
+})
+
+describe("savedPinnedExtensions", () => {
+	it("tells a profile that never saved its pins from one that pinned none", () => {
+		expect(Option.isNone(savedPinnedExtensions.read(undefined))).toBe(true)
+		expect(savedPinnedExtensions.read(savedPinnedExtensions.write(new Set()))).toEqual(
+			Option.some(new Set()),
+		)
+	})
+
+	it("reads back the pinned ids", () => {
+		const pinned = new Set(["aaaa", "bbbb"])
+		expect(savedPinnedExtensions.read(savedPinnedExtensions.write(pinned))).toEqual(Option.some(pinned))
+	})
+})

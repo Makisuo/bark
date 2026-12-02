@@ -5,6 +5,7 @@ import { Browser } from "./browser.ts"
 import { serveControl } from "./control/Control.ts"
 import { GitHub } from "./github.ts"
 import { installMenu } from "./menu.ts"
+import { Storage } from "./storage.ts"
 
 app.setName("Bark")
 
@@ -56,7 +57,7 @@ app.on("before-quit", () => {
 
 const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscard(serveControl)).pipe(
 	Layer.provide(Browser.layer),
-	Layer.provide(GitHub.layer),
+	Layer.provide(Layer.mergeAll(GitHub.layer, Storage.layer)),
 )
 
 Layer.launch(Main).pipe(

@@ -78,14 +78,14 @@ import {
 import { ElectronChromeExtensions } from "electron-chrome-extensions"
 import { installChromeWebStore, installExtension } from "electron-chrome-web-store"
 import { randomUUID } from "node:crypto"
-import { mkdirSync, readFileSync, rm, writeFile, writeFileSync } from "node:fs"
+import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
 import { importPlan } from "./arc.ts"
 import { importArcCookies, readArcLibrary } from "./arc-import.ts"
 import { createDownloads } from "./downloads.ts"
 import { GitHub } from "./github.ts"
-import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS, SavedLiveFolders } from "./live-folders.ts"
+import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS } from "./live-folders.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
 import { sidebarEasing, tabBounds } from "./layout.ts"
 import {
@@ -106,16 +106,25 @@ import {
 	type ProfileMeta,
 	readProfiles,
 } from "./profiles.ts"
-import { moveTab, type Placed, SavedTabs, sleepy, withoutTab } from "./tabs.ts"
+import {
+	savedAgent,
+	savedIntro,
+	savedLayout,
+	savedLiveFolders,
+	savedPinnedExtensions,
+	savedTabs,
+	savedThemes,
+} from "./saved.ts"
+import { Storage } from "./storage.ts"
+import { moveTab, type Placed, sleepy, withoutTab } from "./tabs.ts"
 import {
 	activeTheme,
 	addThemes,
 	allThemes,
 	deleteTheme,
 	editActiveTheme,
-	NO_SAVED_THEMES,
 	normalize,
-	SavedThemes,
+	type SavedThemes,
 	selectTheme,
 	setActiveThemeMode,
 } from "./themes.ts"
@@ -150,39 +159,8 @@ const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) =>
 const encodeState = Schema.encodeSync(BrowserStateSchema)
 const decodeCommand = Schema.decodeUnknownOption(ShellCommand)
 
-const SavedTabsJson = Schema.fromJsonString(SavedTabs)
-const decodeSavedTabs = Schema.decodeUnknownOption(SavedTabsJson)
-const encodeSavedTabs = Schema.encodeSync(SavedTabsJson)
-
-const SavedLiveFoldersJson = Schema.fromJsonString(SavedLiveFolders)
-const decodeSavedLiveFolders = Schema.decodeUnknownOption(SavedLiveFoldersJson)
-const encodeSavedLiveFolders = Schema.encodeSync(SavedLiveFoldersJson)
-const liveFoldersFile = (dir: string) => join(dir, "live-folders.json")
-
 /** Where the GitHub CLI says how to sign in, for a Pull Requests folder with no sign-in to read with. */
 const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
-
-/** The sidebar's width and whether it shows, kept across launches. */
-const SavedLayoutJson = Schema.fromJsonString(
-	Schema.Struct({ sidebarWidth: Schema.Int, sidebarVisible: Schema.Boolean }),
-)
-const decodeSavedLayout = Schema.decodeUnknownOption(SavedLayoutJson)
-const encodeSavedLayout = Schema.encodeSync(SavedLayoutJson)
-const savedLayoutFile = () => join(app.getPath("userData"), "layout.json")
-
-/** The extensions whose buttons show in the address bar, by id. */
-const PinnedExtensionsJson = Schema.fromJsonString(Schema.Struct({ pinned: Schema.Array(Schema.String) }))
-const decodePinnedExtensions = Schema.decodeUnknownOption(PinnedExtensionsJson)
-const encodePinnedExtensions = Schema.encodeSync(PinnedExtensionsJson)
-
-/** The profiles and which is active; each profile's own files are in its directory (`profiles.ts`). */
-const savedProfilesFile = () => join(app.getPath("userData"), "profiles.json")
-
-/** Whether agents may drive the browser over its control socket. On unless turned off. */
-const AgentJson = Schema.fromJsonString(Schema.Struct({ enabled: Schema.Boolean }))
-const decodeAgent = Schema.decodeUnknownOption(AgentJson)
-const encodeAgent = Schema.encodeSync(AgentJson)
-const agentFile = () => join(app.getPath("userData"), "agent.json")
 
 /**
  * How the window shows: `background` opens it behind the current app without focus, `hidden` never
@@ -191,11 +169,6 @@ const agentFile = () => join(app.getPath("userData"), "agent.json")
  */
 const WINDOW_MODE = process.env.BARK_WINDOW
 
-/** The user's own and imported themes, and which one the window shows (`themes.ts`). */
-const SavedThemesJson = Schema.fromJsonString(SavedThemes)
-const decodeSavedThemes = Schema.decodeUnknownOption(SavedThemesJson)
-const encodeSavedThemes = Schema.encodeSync(SavedThemesJson)
-const savedThemesFile = () => join(app.getPath("userData"), "themes.json")
 /** Where Arc keeps its spaces, and with them their themes. */
 const arcSidebarFile = () => join(app.getPath("appData"), "Arc", "StorableSidebar.json")
 /** Dragging on the theme editor edits the theme many times a second; it is written once it rests. */
@@ -209,59 +182,6 @@ const PUBLISH_INTERVAL_MS = 16
 const TABS_SAVE_DELAY_MS = 1000
 /** How often the tabs are checked for any that have gone unseen long enough to sleep. */
 const SLEEP_CHECK_MS = 60 * 1000
-
-/** Whether the profile has seen the intro, which plays the first time it launches. */
-const SeenIntroJson = Schema.fromJsonString(Schema.Struct({ played: Schema.Boolean }))
-const decodeSeenIntro = Schema.decodeUnknownOption(SeenIntroJson)
-const encodeSeenIntro = Schema.encodeSync(SeenIntroJson)
-const seenIntroFile = () => join(app.getPath("userData"), "intro.json")
-
-/** BOUNDARY: the file is whatever is on disk; a missing one reads as `undefined`. */
-const readText = (file: string): string | undefined => {
-	try {
-		return readFileSync(file, "utf8")
-	} catch {
-		return undefined
-	}
-}
-
-const readSavedThemes = (): SavedThemes => {
-	const decoded = decodeSavedThemes(readText(savedThemesFile()))
-	return decoded._tag === "Some" ? normalize(decoded.value) : NO_SAVED_THEMES
-}
-
-const readSavedTabs = (dir: string): SavedTabs => {
-	const decoded = decodeSavedTabs(readText(join(dir, "sidebar.json")))
-	return decoded._tag === "Some" ? decoded.value : []
-}
-
-/** A profile's live folders, which wait for their first read. */
-const readLiveFolders = (dir: string) => {
-	const decoded = decodeSavedLiveFolders(readText(liveFoldersFile(dir)))
-	return (decoded._tag === "Some" ? decoded.value : []).map((saved) => ({
-		...saved,
-		status: "Loading" as const,
-		error: null,
-		items: [],
-	}))
-}
-
-const readSeenIntro = () => {
-	const decoded = decodeSeenIntro(readText(seenIntroFile()))
-	return decoded._tag === "Some" && decoded.value.played
-}
-
-const readSavedLayout = () => {
-	const decoded = decodeSavedLayout(readText(savedLayoutFile()))
-	return decoded._tag === "Some"
-		? { ...decoded.value, sidebarWidth: clampSidebarWidth(decoded.value.sidebarWidth) }
-		: { sidebarWidth: SIDEBAR_WIDTH, sidebarVisible: true }
-}
-
-const writeText = (file: string, text: string | Buffer) =>
-	writeFile(file, text, (error) => {
-		if (error !== null) console.warn(`Could not write ${file}`, error)
-	})
 
 /**
  * A profile while the browser runs: its session with its extensions, its tabs in the sidebar's order,
@@ -298,9 +218,18 @@ interface Profile {
 const extensionsPathOf = ({ id, dir }: Pick<Profile, "id" | "dir">) =>
 	id === DEFAULT_PROFILE_ID ? undefined : join(dir, "Extensions")
 
-const pinnedExtensionsFile = (profile: Profile) => join(profile.dir, "extensions.json")
+const pinnedExtensionsFile = (profile: Profile) => join(profile.dir, savedPinnedExtensions.name)
+const liveFoldersFile = (profile: Profile) => join(profile.dir, savedLiveFolders.name)
 /** What each site was allowed or refused in the site controls (`permissions.ts`). */
 const sitePermissionsFile = (profile: Profile) => join(profile.dir, "site-permissions.json")
+
+/** What a profile saved of its own, read before it starts. */
+interface SavedProfile {
+	readonly liveFolders: Profile["liveFolders"]
+	/** None for a profile from before extensions could be pinned. */
+	readonly pinned: Option.Option<ReadonlySet<string>>
+	readonly decisions: ReadonlyArray<Decision>
+}
 
 /** Where a sleeping tab was in its history, so it wakes with Back and Forward as they were. */
 interface History {
@@ -357,6 +286,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 	make: Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
 		const github = yield* GitHub
+		const storage = yield* Storage
+		/** Runs what Electron's callbacks start, which are not Effects, with the layer's services. */
+		const runFork = Effect.runForkWith(yield* Effect.context<never>())
+		/** Writes the file in the background; one that cannot be written is logged (`storage.ts`). */
+		const write = (file: string, text: string) => void runFork(storage.write(file, text))
+		const userData = app.getPath("userData")
+		const layoutFile = join(userData, savedLayout.name)
+		const introFile = join(userData, savedIntro.name)
+		const themesFile = join(userData, savedThemes.name)
+		const agentFile = join(userData, savedAgent.name)
+		/** The profiles and which is active; each profile's own files are in its directory (`profiles.ts`). */
+		const profilesFile = join(userData, "profiles.json")
 
 		const window = new BaseWindow({
 			width: 1440,
@@ -403,15 +344,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return source === undefined ? new Response(null, { status: 404 }) : fetch(source)
 		})
 		const iconUrl = (src: string | null) => (src === null ? null : icons.url(src))
-		const savedLayout = readSavedLayout()
-		let sidebarVisible = savedLayout.sidebarVisible
-		let sidebarWidth = savedLayout.sidebarWidth
+		const restoredLayout = savedLayout.read(yield* storage.read(layoutFile))
+		let sidebarVisible = restoredLayout.sidebarVisible
+		let sidebarWidth = restoredLayout.sidebarWidth
 		/**
 		 * A profile's first launch opens on the intro, over everything from the window's first frame. It
 		 * is marked seen as it starts, so one that goes wrong is not what every launch after it opens on.
 		 */
-		const introduces = !readSeenIntro()
-		if (introduces) writeText(seenIntroFile(), encodeSeenIntro({ played: true }))
+		const introduces = !savedIntro.read(yield* storage.read(introFile))
+		if (introduces) write(introFile, savedIntro.write({ played: true }))
 		let overlay: Overlay | null = introduces ? Overlay.cases.Intro.make({}) : null
 		/** Set from an overlay's close until its view is off the page: the UI is animating it away. */
 		let overlayExiting = false
@@ -423,10 +364,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let tabLeft = sidebarVisible ? sidebarWidth : CONTENT_INSET
 		let animation: ReturnType<typeof setInterval> | undefined
 		/** Every theme, and in `themeId` the active profile's: the one the window shows. */
-		let themes = readSavedThemes()
+		let themes = savedThemes.read(yield* storage.read(themesFile))
 		const themesSave = yield* makeTimer
 		const appearance = (): Scheme => (nativeTheme.shouldUseDarkColors ? "Dark" : "Light")
-		const savedProfiles = readProfiles(readText(savedProfilesFile()), themes.themeId)
+		const savedProfiles = readProfiles(yield* storage.read(profilesFile), themes.themeId)
 		const profiles: Array<Profile> = []
 		/** The profile on screen. Set once the profiles are made below, before anything reads it. */
 		let profile!: Profile
@@ -443,14 +384,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		let windowClosing = false
 		const tearingDown = () => windowClosing || window.isDestroyed()
-		const savedAgent = decodeAgent(readText(agentFile()))
 		let agent: AgentState = {
 			enabled:
-				process.env.BARK_CONTROL === "0"
-					? false
-					: savedAgent._tag === "Some"
-						? savedAgent.value.enabled
-						: true,
+				process.env.BARK_CONTROL === "0" ? false : savedAgent.read(yield* storage.read(agentFile)),
 			clients: 0,
 			driving: [],
 		}
@@ -562,8 +498,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const tabsSave = yield* makeTimer
 
-		/** Writes each profile's Favorites and Pinned tabs when they changed since the last write. */
-		const save = (write: (file: string, text: string) => void = writeText) => {
+		/**
+		 * Writes each profile's Favorites and Pinned tabs when they changed since the last write. `flush`
+		 * is how: in the background, or at once for the last write before the window or the browser goes.
+		 */
+		const save = (flush: (file: string, text: string) => void = write) => {
 			tabsSave.cancel()
 			// Once the window closes its pages are going: what they were was saved as it started to close.
 			if (restoring || tearingDown()) return
@@ -574,26 +513,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						? []
 						: [{ url: urlOf(open), zone, title: titleOf(open), favicon: open.favicon }]
 				})
-				const snapshot = encodeSavedTabs(kept)
+				const snapshot = savedTabs.write(kept)
 				if (snapshot === each.savedSnapshot) continue
 				each.savedSnapshot = snapshot
-				write(join(each.dir, "sidebar.json"), snapshot)
+				flush(join(each.dir, savedTabs.name), snapshot)
 			}
 		}
 
 		const saveTabs = Effect.sync(() => save())
 
 		const saveProfiles = () =>
-			writeText(
-				savedProfilesFile(),
+			write(
+				profilesFile,
 				encodeSavedProfiles({
 					profiles: profiles.map(({ id, name, themeId, icon }) => ({ id, name, themeId, icon })),
 					active: profile.id,
 				}),
 			)
 
-		const saveLayout = () =>
-			writeText(savedLayoutFile(), encodeSavedLayout({ sidebarWidth, sidebarVisible }))
+		const saveLayout = () => write(layoutFile, savedLayout.write({ sidebarWidth, sidebarVisible }))
 
 		const publishing = yield* makeTimer
 		let publishedAt = 0
@@ -856,7 +794,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const toggleAgentControl = () => {
 			agent = { ...agent, enabled: !agent.enabled }
-			writeText(agentFile(), encodeAgent({ enabled: agent.enabled }))
+			write(agentFile, savedAgent.write({ enabled: agent.enabled }))
 			publish()
 		}
 
@@ -953,7 +891,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const saveThemes = () => {
 			themesSave.restart(
 				THEME_SAVE_DELAY_MS,
-				Effect.sync(() => writeText(savedThemesFile(), encodeSavedThemes(themes))),
+				Effect.suspend(() => storage.write(themesFile, savedThemes.write(themes))),
 			)
 		}
 
@@ -983,41 +921,49 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const newThemeId = (): ThemeId => ThemeIdSchema.make(`custom-${Date.now().toString(36)}`)
 
 		const notify = (message: string, detail: string) =>
-			void dialog.showMessageBox(window, { type: "info", message, detail })
+			Effect.promise(() => dialog.showMessageBox(window, { type: "info", message, detail }))
+
+		/** Arc's themes in the file, or none when it is missing or is not Arc's sidebar. */
+		const arcThemesIn = (file: string) =>
+			storage
+				.read(file)
+				.pipe(Effect.map((text) => (text === undefined ? Option.none() : arcThemes(text))))
+
+		/** The `StorableSidebar.json` the user picks, copied from a Mac that has Arc; none when they cancel. */
+		const pickArcSidebar = Effect.promise(() =>
+			dialog.showOpenDialog(window, {
+				title: "Import Themes from Arc",
+				message:
+					"Arc isn't installed here. Choose Arc's StorableSidebar.json, from ~/Library/Application Support/Arc on a Mac that has it.",
+				buttonLabel: "Import",
+				properties: ["openFile"],
+				filters: [{ name: "Arc sidebar", extensions: ["json"] }],
+			}),
+		).pipe(Effect.map((picked) => (picked.canceled ? undefined : picked.filePaths[0])))
 
 		/**
 		 * Imports the themes of Arc's spaces from Arc's own files on this Mac. Without Arc here, the user can
 		 * pick a `StorableSidebar.json` copied from another Mac. Importing again replaces those themes.
 		 */
-		const importArcThemes = async () => {
-			const local = readText(arcSidebarFile())
-			let found = local === undefined ? Option.none() : arcThemes(local)
+		const importArcThemes = Effect.gen(function* () {
+			let found = yield* arcThemesIn(arcSidebarFile())
 			if (Option.isNone(found)) {
-				const picked = await dialog.showOpenDialog(window, {
-					title: "Import Themes from Arc",
-					message:
-						"Arc isn't installed here. Choose Arc's StorableSidebar.json, from ~/Library/Application Support/Arc on a Mac that has it.",
-					buttonLabel: "Import",
-					properties: ["openFile"],
-					filters: [{ name: "Arc sidebar", extensions: ["json"] }],
-				})
-				const file = picked.filePaths[0]
-				if (picked.canceled || file === undefined) return
-				const text = readText(file)
-				found = text === undefined ? Option.none() : arcThemes(text)
+				const file = yield* pickArcSidebar
+				if (file === undefined) return
+				found = yield* arcThemesIn(file)
 				if (Option.isNone(found)) {
-					return notify(
+					return yield* notify(
 						"That isn't Arc's sidebar file",
 						"Choose StorableSidebar.json from ~/Library/Application Support/Arc.",
 					)
 				}
 			}
 			if (found.value.length === 0) {
-				return notify("No themes to import", "None of your Arc spaces has a theme.")
+				return yield* notify("No themes to import", "None of your Arc spaces has a theme.")
 			}
 			if (overlay?._tag !== "ThemeEditor") openOverlay(Overlay.cases.ThemeEditor.make({}))
 			changeThemes(addThemes(themes, found.value))
-		}
+		}).pipe(Effect.asVoid, Effect.withSpan("Browser.importArcThemes"))
 
 		/**
 		 * Peeks at the downloads, or shows them all. A peek opens only over nothing else, so hovering the
@@ -1118,7 +1064,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const savePermissions = (next: ReadonlyArray<Decision>, owner = profile) => {
 			owner.decisions = next
-			writeText(sitePermissionsFile(owner), encodeDecisions(next))
+			write(sitePermissionsFile(owner), encodeDecisions(next))
 			publish()
 		}
 
@@ -1194,17 +1140,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				])
 				const taken = new Date().toLocaleString("sv-SE").replaceAll(":", ".").replace(" ", " at ")
 				const file = join(app.getPath("downloads"), `Bark Screenshot ${taken}.png`)
-				writeFile(file, image.toPNG(), (error) => {
-					if (error === null) downloads.addFile(file)
-					else console.warn(`Could not write ${file}`, error)
-				})
+				runFork(
+					storage.write(file, image.toPNG()).pipe(
+						Effect.map((written) => {
+							if (written) downloads.addFile(file)
+						}),
+					),
+				)
 			})
 		}
 
 		const setExtensionPinned = (id: string, pin: boolean) => {
 			const { pinned } = profile
 			profile.pinned = new Set(pin ? [...pinned, id] : [...pinned].filter((each) => each !== id))
-			writeText(pinnedExtensionsFile(profile), encodePinnedExtensions({ pinned: [...profile.pinned] }))
+			write(pinnedExtensionsFile(profile), savedPinnedExtensions.write(profile.pinned))
 			publish()
 		}
 
@@ -1643,17 +1592,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		const saveLiveFolders = (owner: Profile) =>
-			writeText(
-				liveFoldersFile(owner.dir),
-				encodeSavedLiveFolders(
-					owner.liveFolders.map(({ id, source, name, collapsed }) => ({
-						id,
-						source,
-						name,
-						collapsed,
-					})),
-				),
-			)
+			write(liveFoldersFile(owner), savedLiveFolders.write(owner.liveFolders))
 
 		/** Changes the folder; a change to what is saved of it (its name, whether it is collapsed) is saved. */
 		const changeLiveFolder = (
@@ -1726,7 +1665,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Reads the folders now, from a menu, a click or the window coming back. */
 		const refreshLiveFolders = () => {
-			Effect.runForkWith(services)(fetchLiveFolders)
+			runFork(fetchLiveFolders)
 		}
 
 		const addLiveFolder = (owner: Profile, source: LiveFolderSource) => {
@@ -1772,7 +1711,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * how to sign in with the GitHub CLI.
 		 */
 		const connectLiveFolders = () => {
-			Effect.runForkWith(services)(
+			runFork(
 				github.lookAgain.pipe(
 					Effect.flatMap((signedIn) =>
 						Effect.sync(() => {
@@ -1832,16 +1771,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/**
 		 * Starts a profile: its session with the Chrome user agent, its extensions host and the Chrome Web
-		 * Store, its site permissions, and what it saved. Its tabs are opened by the caller, and `ready`
+		 * Store, its site permissions, and what it `saved`. Its tabs are opened by the caller, and `ready`
 		 * installs the Web Store and loads its extensions.
 		 */
-		const makeProfile = ({ id, name, themeId, icon }: ProfileMeta) => {
-			const dir = profileDir(app.getPath("userData"), id)
-			mkdirSync(dir, { recursive: true })
+		const makeProfile = ({ id, name, themeId, icon }: ProfileMeta, saved: SavedProfile) => {
+			const dir = profileDir(userData, id)
 			const partition = profilePartition(id)
 			const profileSession = session.fromPartition(partition)
 			profileSession.setUserAgent(chromeUserAgent(profileSession.getUserAgent()))
-			const savedPinned = decodePinnedExtensions(readText(join(dir, "extensions.json")))
 			const owner: Profile = {
 				id,
 				name,
@@ -1880,9 +1817,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}),
 				order: [],
 				activeTabId: null,
-				liveFolders: readLiveFolders(dir),
-				pinned: new Set(savedPinned._tag === "Some" ? savedPinned.value.pinned : []),
-				decisions: decodeDecisions(readText(join(dir, "site-permissions.json"))),
+				liveFolders: saved.liveFolders,
+				pinned: Option.getOrElse(saved.pinned, (): ReadonlySet<string> => new Set()),
+				decisions: saved.decisions,
 				savedSnapshot: "",
 				adding: null,
 			}
@@ -1924,13 +1861,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					)
 				}
 				// A profile from before extensions could be pinned keeps them all in the address bar.
-				if (savedPinned._tag === "None") {
+				if (Option.isNone(saved.pinned)) {
 					owner.pinned = new Set(
 						profileSession.extensions.getAllExtensions().map((each) => each.id),
 					)
-					writeText(
-						join(dir, "extensions.json"),
-						encodePinnedExtensions({ pinned: [...owner.pinned] }),
+					yield* storage.write(
+						pinnedExtensionsFile(owner),
+						savedPinnedExtensions.write(owner.pinned),
 					)
 				}
 			})
@@ -1938,18 +1875,42 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return { owner, ready }
 		}
 
-		/** A new profile, after the others, in the next theme: on screen at once, with the palette open. */
-		const newProfile = () => {
-			const { owner, ready } = makeProfile({
-				id: ProfileId.make(randomUUID().slice(0, 8)),
-				name: nextProfileName(profiles.map((each) => each.name)),
-				themeId: nextProfileTheme(profiles.map((each) => each.themeId)),
-				icon: nextProfileIcon(profiles.map((each) => each.icon)),
+		/** Makes the profile's directory, reads what it saved there, and starts it. */
+		const startProfile = Effect.fn("Browser.startProfile")(function* (meta: ProfileMeta) {
+			const dir = profileDir(userData, meta.id)
+			yield* storage.makeDirectory(dir)
+			return makeProfile(meta, {
+				liveFolders: savedLiveFolders.read(yield* storage.read(join(dir, savedLiveFolders.name))),
+				pinned: savedPinnedExtensions.read(
+					yield* storage.read(join(dir, savedPinnedExtensions.name)),
+				),
+				decisions: decodeDecisions(yield* storage.read(join(dir, "site-permissions.json"))),
 			})
-			Effect.runForkWith(services)(ready)
-			selectProfile(owner)
-			openPalette("NewTab")
-		}
+		})
+		/** One profile is made at a time, so the next one's name, theme and icon follow from it. */
+		const profileStarts = yield* Semaphore.make(1)
+
+		/** A new profile, after the others, in the next theme: on screen at once, with the palette open. */
+		const newProfile = () =>
+			void runFork(
+				Effect.suspend(() =>
+					startProfile({
+						id: ProfileId.make(randomUUID().slice(0, 8)),
+						name: nextProfileName(profiles.map((each) => each.name)),
+						themeId: nextProfileTheme(profiles.map((each) => each.themeId)),
+						icon: nextProfileIcon(profiles.map((each) => each.icon)),
+					}),
+				).pipe(
+					Effect.map(({ owner, ready }) => {
+						runFork(ready)
+						// The window may have started to close while the profile's files were read.
+						if (tearingDown()) return
+						selectProfile(owner)
+						openPalette("NewTab")
+					}),
+					profileStarts.withPermit,
+				),
+			)
 
 		/**
 		 * Deletes the profile after asking: its tabs close, and its cookies, history and extensions are
@@ -1978,11 +1939,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					profiles.splice(profiles.indexOf(target), 1)
 					saveProfiles()
 					publish()
-					void target.session.clearStorageData().then(() =>
-						rm(target.dir, { recursive: true, force: true }, (error) => {
-							if (error !== null) console.warn(`Could not delete ${target.dir}`, error)
-						}),
-					)
+					void target.session
+						.clearStorageData()
+						.then(() => runFork(storage.removeDirectory(target.dir)))
 				})
 		}
 
@@ -2044,8 +2003,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		// An adaptive theme follows the system's light and dark mode.
 		nativeTheme.on("updated", publish)
 
-		const services = yield* Effect.context<never>()
-		const started = savedProfiles.profiles.map(makeProfile)
+		const started = yield* Effect.forEach(savedProfiles.profiles, startProfile)
 		const first = profileOf(savedProfiles.active) ?? started[0]?.owner
 		if (first === undefined) return yield* Effect.die("readProfiles always gives at least one profile")
 		profile = first
@@ -2099,9 +2057,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		)
 
 		for (const each of profiles) {
-			const saved = readSavedTabs(each.dir)
+			const saved = savedTabs.read(yield* storage.read(join(each.dir, savedTabs.name)))
 			for (const tab of saved) addSleepingTab(each, tab.zone, tab)
-			each.savedSnapshot = encodeSavedTabs(saved)
+			each.savedSnapshot = savedTabs.write(saved)
 		}
 		restoring = false
 
@@ -2146,7 +2104,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (opening && !sidebarVisible) toggleSidebar()
 			Match.value(id).pipe(
 				Match.when("EditTheme", toggleThemeEditor),
-				Match.when("ImportArcThemes", () => void importArcThemes()),
+				Match.when("ImportArcThemes", () => void runFork(importArcThemes)),
 				Match.when("ShowDownloads", () => openDownloads(null, true)),
 				Match.exhaustive,
 			)

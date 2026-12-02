@@ -1,0 +1,105 @@
+/**
+ * What the browser saves besides its profiles, permissions and downloads, each as the JSON file it is kept
+ * in: the file's name, what its text reads as (a missing file, or one that is not what this writes, reads
+ * as the value a first launch has) and the text to write. Pure, so it is tested without Electron;
+ * `storage.ts` does the reading and writing.
+ */
+import { clampSidebarWidth, type LiveFolder, SIDEBAR_WIDTH } from "@bark/protocol"
+import { Option, Schema } from "effect"
+import { SavedLiveFolders } from "./live-folders.ts"
+import { SavedTabs } from "./tabs.ts"
+import { NO_SAVED_THEMES, normalize, SavedThemes } from "./themes.ts"
+
+const LayoutJson = Schema.fromJsonString(
+	Schema.Struct({ sidebarWidth: Schema.Int, sidebarVisible: Schema.Boolean }),
+)
+const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
+
+/** The sidebar's width and whether it shows, kept across launches. */
+export const savedLayout = {
+	name: "layout.json",
+	read: (text: string | undefined) =>
+		Option.match(decodeLayout(text), {
+			onNone: () => ({ sidebarWidth: SIDEBAR_WIDTH, sidebarVisible: true }),
+			onSome: (layout) => ({ ...layout, sidebarWidth: clampSidebarWidth(layout.sidebarWidth) }),
+		}),
+	write: Schema.encodeSync(LayoutJson),
+}
+
+const SeenIntroJson = Schema.fromJsonString(Schema.Struct({ played: Schema.Boolean }))
+const decodeSeenIntro = Schema.decodeUnknownOption(SeenIntroJson)
+
+/** Whether the profile has seen the intro, which plays the first time it launches. */
+export const savedIntro = {
+	name: "intro.json",
+	read: (text: string | undefined) =>
+		Option.match(decodeSeenIntro(text), { onNone: () => false, onSome: ({ played }) => played }),
+	write: Schema.encodeSync(SeenIntroJson),
+}
+
+const AgentJson = Schema.fromJsonString(Schema.Struct({ enabled: Schema.Boolean }))
+const decodeAgent = Schema.decodeUnknownOption(AgentJson)
+
+/** Whether agents may drive the browser over its control socket. On unless turned off. */
+export const savedAgent = {
+	name: "agent.json",
+	read: (text: string | undefined) =>
+		Option.match(decodeAgent(text), { onNone: () => true, onSome: ({ enabled }) => enabled }),
+	write: Schema.encodeSync(AgentJson),
+}
+
+const ThemesJson = Schema.fromJsonString(SavedThemes)
+const decodeThemes = Schema.decodeUnknownOption(ThemesJson)
+
+/** The user's own and imported themes, and which one the window shows (`themes.ts`). */
+export const savedThemes = {
+	name: "themes.json",
+	read: (text: string | undefined): SavedThemes =>
+		Option.match(decodeThemes(text), { onNone: () => NO_SAVED_THEMES, onSome: normalize }),
+	write: Schema.encodeSync(ThemesJson),
+}
+
+const TabsJson = Schema.fromJsonString(SavedTabs)
+const decodeTabs = Schema.decodeUnknownOption(TabsJson)
+
+/** A profile's Favorites and Pinned tabs, in the sidebar's order. */
+export const savedTabs = {
+	name: "sidebar.json",
+	read: (text: string | undefined): SavedTabs => Option.getOrElse(decodeTabs(text), () => []),
+	write: Schema.encodeSync(TabsJson),
+}
+
+const LiveFoldersJson = Schema.fromJsonString(SavedLiveFolders)
+const decodeLiveFolders = Schema.decodeUnknownOption(LiveFoldersJson)
+const encodeLiveFolders = Schema.encodeSync(LiveFoldersJson)
+
+/** A profile's live folders. Their items are not saved: read back, each waits for its first read. */
+export const savedLiveFolders = {
+	name: "live-folders.json",
+	read: (text: string | undefined): Array<Omit<LiveFolder, "profile">> =>
+		Option.getOrElse(decodeLiveFolders(text), () => []).map((saved) => ({
+			...saved,
+			status: "Loading",
+			error: null,
+			items: [],
+		})),
+	write: (folders: ReadonlyArray<Omit<LiveFolder, "profile">>) =>
+		encodeLiveFolders(
+			folders.map(({ id, source, name, collapsed }) => ({ id, source, name, collapsed })),
+		),
+}
+
+const PinnedExtensionsJson = Schema.fromJsonString(Schema.Struct({ pinned: Schema.Array(Schema.String) }))
+const decodePinnedExtensions = Schema.decodeUnknownOption(PinnedExtensionsJson)
+const encodePinnedExtensions = Schema.encodeSync(PinnedExtensionsJson)
+
+/**
+ * The extensions whose buttons show in a profile's address bar, by id. A profile that never saved them
+ * reads as none: it is from before extensions could be pinned, and keeps them all there.
+ */
+export const savedPinnedExtensions = {
+	name: "extensions.json",
+	read: (text: string | undefined): Option.Option<ReadonlySet<string>> =>
+		Option.map(decodePinnedExtensions(text), ({ pinned }) => new Set(pinned)),
+	write: (pinned: ReadonlySet<string>) => encodePinnedExtensions({ pinned: [...pinned] }),
+}
