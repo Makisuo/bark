@@ -6,6 +6,10 @@
  *
  * Closed, it fades before it goes, as the site controls do (`SiteControls.ts`): it keeps drawing what it
  * last showed, with `leaving` on its layer, and then tells the shell the overlay's view can go.
+ *
+ * It never leaves the page. Closed, it stays drawn, transparent and inert, on the suggestions it opens
+ * on, so opening only turns on `open` and the compositor animates layers that are already rasterized.
+ * Inserted on open instead, its first frame had to lay out and paint the whole panel, and missed.
  */
 import { type ActionId, BrowserState, paletteModeOf, ShellCommand } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
@@ -51,6 +55,7 @@ type H = Component.Helper<typeof PaletteDef>
 
 const QueryInput = Html.ref("Palette.query", "input")
 const ResultRow = Html.ref("Palette.result", "li")
+const FirstSection = Html.ref("Palette.firstSection", "section")
 const silent = () => Component.noop
 
 /** How long the exit takes: `.palette-layer.leaving` in `styles.css` is done a frame before this is. */
@@ -90,13 +95,36 @@ const GLYPHS = {
 	OpenUiDevTools: "code",
 } satisfies Record<ActionId, Glyph>
 
-/** The state the palette draws: the browser's while it is open, and the one it closed on while it fades. */
+const isOpen = (model: PaletteModel) => model.browser !== null && paletteModeOf(model.browser) !== null
+
+/**
+ * The state the palette draws: the browser's while it is open or closed, and the one it closed on while
+ * it fades.
+ */
 const shownOf = (model: PaletteModel): BrowserState | null =>
-	model.browser !== null && paletteModeOf(model.browser) !== null ? model.browser : model.leaving
+	isOpen(model) ? model.browser : (model.leaving ?? model.browser)
+
+/**
+ * Its exit is over: the shell can take the view away, and the palette is drawn closed again (`EXITED`),
+ * scrolled to the top of the suggestions it next opens on.
+ */
+const EXITED = { leaving: null, query: "", highlighted: 0, pointer: null } satisfies Partial<PaletteModel>
+const scrollToTop = HtmlCommand.scrollIntoView(FirstSection, silent, { block: "start" })
+
+/**
+ * The sections for the state and query last asked about. A hover or an arrow key renders the palette
+ * again on the same state and query, which need not match every tab and action again.
+ */
+const sectionsCache = new WeakMap<BrowserState, { query: string; sections: Array<PaletteSection> }>()
 
 const sectionsOf = (model: PaletteModel): Array<PaletteSection> => {
 	const shown = shownOf(model)
-	return shown === null ? [] : paletteSections(shown, model.query)
+	if (shown === null) return []
+	const cached = sectionsCache.get(shown)
+	if (cached?.query === model.query) return cached.sections
+	const sections = paletteSections(shown, model.query)
+	sectionsCache.set(shown, { query: model.query, sections })
+	return sections
 }
 
 const itemsOf = (model: PaletteModel) => sectionsOf(model).flatMap((section) => section.items)
@@ -208,8 +236,8 @@ const Results = (h: H, model: PaletteModel, browser: BrowserState) => {
 		.class("palette-results")
 		.attrs({ id: "palette-results", role: "listbox", "aria-label": "Results" })
 		.children(
-			sections.map((section) =>
-				h.section.children(
+			sections.map((section, at) =>
+				(at === 0 ? h.section.ref(FirstSection) : h.section).children(
 					h.h2.class("palette-heading").children(section.title),
 					h.ul.attr("role", "group").children(
 						section.items.map((item) => {
@@ -249,12 +277,12 @@ const PaletteNoDeps = PaletteDef.make({
 			return command === undefined ? $.model : $.run(command)
 		},
 		PressedOutside: ($) => {
-			if ($.model.browser !== null && paletteModeOf($.model.browser) !== null) return $.run(close)
+			if (isOpen($.model)) return $.run(close)
 			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
-			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
+			return $.model.leaving === null ? $.model : $.evolve(EXITED).run(finishExit).run(scrollToTop)
 		},
 		CompletedWaitForExit: ($) =>
-			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),
+			$.model.leaving === null ? $.model : $.evolve(EXITED).run(finishExit).run(scrollToTop),
 	},
 	subscriptions: () => [
 		Subscription.make(
@@ -266,47 +294,48 @@ const PaletteNoDeps = PaletteDef.make({
 	],
 	view: (h, model) => {
 		const browser = shownOf(model)
+		const open = isOpen(model)
 		return h.div
-			.class("palette-layer", browser !== null && browser === model.leaving && "leaving")
+			.class("palette-layer", open ? "open" : model.leaving !== null && "leaving")
 			.style(themeStyle(shownTheme(browser).backdrop))
 			.children(
-				browser !== null &&
-					paletteModeOf(browser) !== null && [
-						h.div.class("palette-backdrop").on("pointerdown", PaletteMessage.PressedOutside()),
-						h.div
-							.class("palette")
-							.attrs({ role: "dialog", "aria-label": "Command Bar" })
-							.children(
-								h.label.class("palette-field").children(
-									Icon(h, "search"),
-									h.input
-										.ref(QueryInput)
-										.attrs({
-											type: "text",
-											role: "combobox",
-											"aria-label": "Search or enter URL",
-											"aria-autocomplete": "list",
-											"aria-expanded": "true",
-											"aria-controls": "palette-results",
-											"aria-activedescendant": `palette-result-${model.highlighted}`,
-											placeholder: "Search or Enter URL…",
-											spellcheck: "false",
-											autocomplete: "off",
-										})
-										.value(model.query)
-										.on("input", ({ value }) => PaletteMessage.UpdatedQuery({ value }))
-										.on(
-											"keydown",
-											({ key, composing }) =>
-												HANDLED_KEYS.has(key) && !composing
-													? PaletteMessage.PressedKey({ key })
-													: undefined,
-											{ preventDefault: true },
-										),
-								),
-								Results(h, model, browser),
+				browser !== null && [
+					h.div.class("palette-backdrop").on("pointerdown", PaletteMessage.PressedOutside()),
+					h.div
+						.class("palette")
+						.attrs({ role: "dialog", "aria-label": "Command Bar" })
+						.attr("inert", open ? undefined : "")
+						.children(
+							h.label.class("palette-field").children(
+								Icon(h, "search"),
+								h.input
+									.ref(QueryInput)
+									.attrs({
+										type: "text",
+										role: "combobox",
+										"aria-label": "Search or enter URL",
+										"aria-autocomplete": "list",
+										"aria-expanded": "true",
+										"aria-controls": "palette-results",
+										"aria-activedescendant": `palette-result-${model.highlighted}`,
+										placeholder: "Search or Enter URL…",
+										spellcheck: "false",
+										autocomplete: "off",
+									})
+									.value(model.query)
+									.on("input", ({ value }) => PaletteMessage.UpdatedQuery({ value }))
+									.on(
+										"keydown",
+										({ key, composing }) =>
+											HANDLED_KEYS.has(key) && !composing
+												? PaletteMessage.PressedKey({ key })
+												: undefined,
+										{ preventDefault: true },
+									),
 							),
-					],
+							Results(h, model, browser),
+						),
+				],
 			)
 	},
 })

@@ -202,11 +202,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * The command palette and the site controls float over the page, which the UI's view cannot: it
 		 * sits under the tab, and raised above it its background would cover the page. So they share a
 		 * transparent view of their own, loaded once and laid over everything only while one is open.
+		 *
+		 * It never leaves the window: closed, it waits at the bottom of the window's views, under the UI's,
+		 * and is raised when one opens (`stackOverlay`). A view taken off the window is hidden, and
+		 * Chromium drops its surface and tiles; laying it back over the page rebuilt them while the
+		 * palette's entrance missed its first frames. Kept, it is still drawn when it is raised.
 		 */
 		const overlayView = new WebContentsView({
 			webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true },
 		})
 		overlayView.setBackgroundColor("#00000000")
+		window.contentView.addChildView(overlayView, 0)
 
 		const tabs = new Map<TabId, OpenTab>()
 		/** Every tab's place, in the sidebar's order. */
@@ -316,12 +322,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
+		/** Whether the overlay's view is over the page: while one is open, and while it animates away. */
+		const overlayShown = () => overlay !== null || overlayExit !== undefined
+
+		/** Over everything while shown; otherwise at the bottom, under the UI's view, still drawing. */
+		const stackOverlay = () =>
+			overlayShown()
+				? window.contentView.addChildView(overlayView)
+				: window.contentView.addChildView(overlayView, 0)
+
+		const placeActiveTab = (width: number, height: number) => {
+			const active = activeTabId === null ? undefined : tabs.get(activeTabId)
+			active?.view.setBounds(tabBounds(width, height, tabLeft))
+		}
+
 		const layout = () => {
 			const { width, height } = window.getContentBounds()
 			ui.setBounds({ x: 0, y: 0, width, height })
 			overlayView.setBounds({ x: 0, y: 0, width, height })
-			const active = activeTabId === null ? undefined : tabs.get(activeTabId)
-			active?.view.setBounds(tabBounds(width, height, tabLeft))
+			placeActiveTab(width, height)
 		}
 
 		const stopAnimation = () => {
@@ -340,7 +359,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			animation = setInterval(() => {
 				const progress = Math.min(1, (performance.now() - start) / SIDEBAR_ANIMATION_MS)
 				tabLeft = from + (target - from) * sidebarEasing(progress)
-				layout()
+				// Only the tab moves: the UI's and the overlay's views keep their bounds.
+				const { width, height } = window.getContentBounds()
+				placeActiveTab(width, height)
 				if (progress === 1) stopAnimation()
 			}, 1000 / 120)
 		}
@@ -377,12 +398,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (previous !== undefined && previous !== next) window.contentView.removeChildView(previous.view)
 			activeTabId = id
 			window.contentView.addChildView(next.view)
+			// A tab selected under the overlay (a link an extension opened, or the palette's pick while the
+			// palette fades) stays under it.
+			stackOverlay()
 			layout()
 			extensions.selectTab(next.view.webContents)
 			if (overlay === null) next.view.webContents.focus()
-			// A tab selected under the overlay (a link an extension opened, or the palette's pick while the
-			// palette fades) stays under it.
-			if (overlay !== null || overlayExit !== undefined) window.contentView.addChildView(overlayView)
 			publish()
 		}
 
@@ -394,18 +415,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			clearTimeout(overlayExit)
 			overlayExit = undefined
 			overlay = next
-			window.contentView.addChildView(overlayView)
+			stackOverlay()
 			layout()
 			overlayView.webContents.focus()
 			publish()
 		}
 
-		/** Takes the overlay's view off the page once its exit is over; the page gets the pointer back. */
+		/** Lowers the overlay's view under the UI's once its exit is over; the page gets the pointer back. */
 		const finishOverlayExit = () => {
 			if (overlay !== null || overlayExit === undefined) return
 			clearTimeout(overlayExit)
 			overlayExit = undefined
-			window.contentView.removeChildView(overlayView)
+			stackOverlay()
 		}
 
 		/**

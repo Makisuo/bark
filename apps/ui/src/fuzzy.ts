@@ -30,16 +30,20 @@ export const fuzzyScore = (query: string, text: string): number | null => {
 	const needle = Array.from(query.toLowerCase().replaceAll(/\s+/g, ""))
 	if (needle.length === 0) return 0
 	const characters = Array.from(text)
+	// Worked out once per text, not once per character of the query: the palette scores every tab and
+	// action on each keystroke.
+	const lower = characters.map((character) => character.toLowerCase())
+	const own = characters.map((_, j) => MATCHED + (startsWord(characters, j) ? WORD_START : 0))
 	let best: Array<number> = []
 	for (const [i, wanted] of needle.entries()) {
 		const next = characters.map(() => -Infinity)
 		/** The best score of the previous character at any place that leaves a gap before `j`. */
 		let apart = -Infinity
-		for (const [j, character] of characters.entries()) {
+		for (let j = 0; j < characters.length; j++) {
 			if (j >= 2) apart = Math.max(apart, best[j - 2] ?? -Infinity)
-			if (character.toLowerCase() !== wanted) continue
-			const own = MATCHED + (startsWord(characters, j) ? WORD_START : 0)
-			next[j] = i === 0 ? own : own + Math.max(apart, (best[j - 1] ?? -Infinity) + CONSECUTIVE)
+			if (lower[j] !== wanted) continue
+			const matched = own[j] ?? MATCHED
+			next[j] = i === 0 ? matched : matched + Math.max(apart, (best[j - 1] ?? -Infinity) + CONSECUTIVE)
 		}
 		best = next
 	}

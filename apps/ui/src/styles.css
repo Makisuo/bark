@@ -751,30 +751,46 @@ html[data-view="overlay"] body {
 	background: transparent;
 }
 
+/*
+ * Closed, the palette is still drawn, transparent and out of the pointer's way, so that its layers stay
+ * rasterized: `will-change` keeps the compositor painting them at opacity 0, and opening only animates
+ * them. A press on the backdrop while it is leaving still lands, and ends the exit there.
+ */
+.palette-layer:not(.open) {
+	pointer-events: none;
+}
+
+.palette-layer.leaving .palette-backdrop {
+	pointer-events: auto;
+}
+
 .palette-backdrop {
 	position: fixed;
 	inset: 0;
 	background: var(--palette-dim);
+	opacity: 0;
+	will-change: opacity;
 	transition: opacity 180ms ease-out;
 }
 
 .palette {
 	position: fixed;
 	top: 18vh;
-	left: 50%;
+	/* Centred with margins, not `translate`: the build folds a `translate` beside `transform` away. */
+	inset-inline: 0;
 	display: flex;
 	flex-direction: column;
 	width: min(640px, calc(100vw - 48px));
 	max-height: min(520px, calc(82vh - 24px));
-	translate: -50% 0;
+	margin-inline: auto;
 	border-radius: 14px;
 	background: var(--palette);
 	box-shadow: var(--palette-shadow);
 	overflow: hidden;
 	transform-origin: 50% 0;
-	transition:
-		transform 200ms var(--ease-out),
-		opacity 140ms ease-out;
+	opacity: 0;
+	transform: scale(0.96);
+	will-change: transform, opacity;
 }
 
 /*
@@ -783,15 +799,16 @@ html[data-view="overlay"] body {
  * turns around from wherever it got to. `leaving` is on the layer for the exit, whose length
  * `WaitForExit` in `Palette.ts` and `SiteControls.ts` waits out before the shell takes the view away.
  */
-@starting-style {
-	.palette-backdrop {
-		opacity: 0;
-	}
+.palette-layer.open .palette-backdrop {
+	opacity: 1;
+}
 
-	.palette {
-		opacity: 0;
-		transform: scale(0.96);
-	}
+.palette-layer.open .palette {
+	opacity: 1;
+	transform: none;
+	transition:
+		transform 200ms var(--ease-out),
+		opacity 140ms ease-out;
 }
 
 /* A quick fade in place: the palette is closed by picking from it, and what was picked is what to watch. */
@@ -801,8 +818,11 @@ html[data-view="overlay"] body {
 	transition: opacity 110ms ease-out;
 }
 
+.palette-layer.leaving .palette {
+	transform: none;
+}
+
 /* A press on an overlay that is leaving goes through to its backdrop, which ends the exit there. */
-.palette-layer.leaving .palette,
 .site-layer.leaving .site-popover {
 	pointer-events: none;
 }
@@ -1599,7 +1619,15 @@ button.site-row:active:not(:disabled) .site-row-icon {
 
 /* With motion reduced, the overlays only fade: nothing grows, slides or pops. */
 @media (prefers-reduced-motion: reduce) {
-	.palette,
+	.palette-layer .palette,
+	.palette-layer.open .palette {
+		transform: none;
+	}
+
+	.palette-layer.open .palette {
+		transition: opacity 140ms ease-out;
+	}
+
 	.site-popover,
 	.site-layer.leaving .site-popover {
 		transform: none;
