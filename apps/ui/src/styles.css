@@ -4299,44 +4299,17 @@ button.arc-card:disabled:active {
 }
 
 /*
- * The grain, over the paper and its colour and under the mark, which stays clean. It is a tile of noise on
- * a layer larger than the window, which jumps to a new place twenty times a second, as the grain of film
- * is new in every frame.
+ * The grain, over the paper and its colour and under the mark, which stays clean: a tile of noise that
+ * keeps still, as the grain of paper does. The colour moving under it is what brings it to life; grain
+ * that itself changed a few times a second made everything on it look as if it moved at that rate.
  */
 .intro-grain {
 	position: absolute;
-	inset: -128px;
+	inset: 0;
 	background: var(--intro-noise) 0 0 / 256px 256px;
 	mix-blend-mode: hard-light;
 	opacity: 0.5;
 	pointer-events: none;
-	animation: intro-grain 300ms steps(1) infinite;
-}
-
-@keyframes intro-grain {
-	0% {
-		transform: translate(0, 0);
-	}
-
-	17% {
-		transform: translate(-37px, 61px);
-	}
-
-	33% {
-		transform: translate(84px, -29px);
-	}
-
-	50% {
-		transform: translate(-71px, -93px);
-	}
-
-	67% {
-		transform: translate(52px, 108px);
-	}
-
-	83% {
-		transform: translate(-113px, 17px);
-	}
 }
 
 /* Placed by the middle of its bowl, which is at 32, 37 of the mark's 64 units, and grown from there. */
@@ -4432,6 +4405,8 @@ button.arc-card:disabled:active {
 	line-height: 1;
 	letter-spacing: -0.01em;
 	text-align: center;
+	/* On its own layer from the start, so that its blur starting does not cost the frame it starts on. */
+	will-change: transform, opacity, filter;
 	animation: intro-name 700ms var(--ease-out) var(--beat-wordmark) both;
 }
 
@@ -4503,7 +4478,6 @@ button.arc-card:disabled:active {
 		display: none;
 	}
 
-	.intro-grain,
 	.intro-field {
 		animation: none;
 	}

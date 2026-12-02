@@ -127,8 +127,8 @@ const PRELOAD = join(import.meta.dirname, "preload.cjs")
  */
 const OVERLAY_EXIT_DEADLINE_MS = 500
 /**
- * The intro's opening is longer than the other overlays' exits (`INTRO_BEATS` in the UI's `chime.ts`), so
- * its view may stay that much longer before it goes unasked.
+ * The intro's opening is longer than the other overlays' exits (`INTRO_BEATS` in the UI's
+ * `introBeats.ts`), so its view may stay that much longer before it goes unasked.
  */
 const INTRO_EXIT_DEADLINE_MS = 1500
 /**

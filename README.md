@@ -172,9 +172,10 @@ or dark as the window is. A click or any key skips it, and **Help > Replay Intro
 command palette) shows it again. It is drawn in the overlay view (`Intro.ts`), and `intro.json` in the
 profile directory records that it has played.
 
-The sound is not a file. `chime.ts` works it out as samples: a soft mallet note on each beat of the
-animation, a pad that swells to the opening, and a small reverb. The beats (`INTRO_BEATS`) are defined once
-there, and the animation's CSS takes its timing from them.
+The sound is `apps/ui/public/intro.mp3`: ["Startup sound computer"](https://freesound.org/people/xkeril/sounds/827123/)
+by xkeril, from Freesound, which its author put in the public domain (CC0). The animation is timed to its
+notes: the beats (`INTRO_BEATS` in `introBeats.ts`) are defined once, and the animation's CSS takes its
+timing from them.
 
 ## Running it
 

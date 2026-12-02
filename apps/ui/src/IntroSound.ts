@@ -1,65 +1,65 @@
 /**
- * Plays the intro's sound (`chime.ts`) through the page's audio, in time with the animation it belongs
- * to (`Intro.ts`), and lets it go quietly when the intro is skipped.
+ * Plays the intro's sound in time with the animation it belongs to (`Intro.ts`), and lets it go quietly
+ * when the intro is skipped.
+ *
+ * The sound is `public/intro.mp3`: "Startup sound computer" by xkeril, from
+ * https://freesound.org/people/xkeril/sounds/827123/, which its author put in the public domain (CC0).
  */
 import { Command, Component } from "@effect/ui"
 import { Context, Effect, Layer } from "effect"
-import { CHIME_RATE, renderChime } from "./chime.ts"
 
-interface Playing {
-	readonly context: AudioContext
-	readonly volume: GainNode
-	readonly source: AudioBufferSourceNode
-}
+/** The file's name, next to `index.html`. */
+const SOUND_FILE = "intro.mp3"
 
 /** How long a skipped intro's sound takes to fade: quick, and without the tick a cut would make. */
-const FADE_SECONDS = 0.3
+const FADE_MS = 300
 
 export class IntroSound extends Context.Service<IntroSound>()("bark/IntroSound", {
 	make: Effect.sync(() => {
-		let playing: Playing | undefined
+		// Made with the page and told to load, so it is ready to sound the moment it is asked to.
+		const audio = new Audio(SOUND_FILE)
+		audio.preload = "auto"
+		let fading: number | undefined
 
-		const fade = () => {
-			if (playing === undefined) return
-			const { context, volume, source } = playing
-			playing = undefined
-			volume.gain.setTargetAtTime(0, context.currentTime, FADE_SECONDS / 5)
-			source.stop(context.currentTime + FADE_SECONDS)
+		const settle = () => {
+			if (fading !== undefined) cancelAnimationFrame(fading)
+			fading = undefined
 		}
 
 		return {
-			/**
-			 * Starts the sound for an animation that began when this was asked. Working the samples out takes
-			 * a moment, which the sound makes up by starting that far in: it opens on silence, so nothing of
-			 * it is lost, and its notes land on the animation's beats.
-			 */
+			/** Starts the sound from its beginning. */
 			play: Effect.sync(() => {
+				settle()
+				audio.volume = 1
+				audio.currentTime = 0
+			}).pipe(
+				// It may be refused, or the file missing: the intro is then silent, and no worse for it.
+				Effect.andThen(Effect.tryPromise(() => audio.play())),
+				Effect.ignore,
+			),
+			fade: Effect.sync(() => {
+				settle()
 				const began = performance.now()
-				fade()
-				const { left, right } = renderChime()
-				const context = new AudioContext()
-				const buffer = context.createBuffer(2, left.length, CHIME_RATE)
-				buffer.copyToChannel(left, 0)
-				buffer.copyToChannel(right, 1)
-				const source = context.createBufferSource()
-				const volume = context.createGain()
-				source.buffer = buffer
-				source.connect(volume).connect(context.destination)
-				source.addEventListener("ended", () => {
-					if (playing?.context === context) playing = undefined
-					void context.close()
-				})
-				playing = { context, volume, source }
-				source.start(0, (performance.now() - began) / 1000)
+				const quieten = (now: number) => {
+					const left = 1 - (now - began) / FADE_MS
+					if (left <= 0) {
+						fading = undefined
+						audio.pause()
+						return
+					}
+					// Squared, as loudness is heard: the fade sounds even from start to end.
+					audio.volume = left * left
+					fading = requestAnimationFrame(quieten)
+				}
+				fading = requestAnimationFrame(quieten)
 			}),
-			fade: Effect.sync(fade),
 		}
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)
 }
 
-export class PlayChime extends Command.Service<PlayChime>()("intro/PlayChime", {
+export class PlayIntroSound extends Command.Service<PlayIntroSound>()("intro/PlayIntroSound", {
 	args: {},
 	success: Component.Noop,
 }) {
@@ -71,7 +71,7 @@ export class PlayChime extends Command.Service<PlayChime>()("intro/PlayChime", {
 	)
 }
 
-export class FadeChime extends Command.Service<FadeChime>()("intro/FadeChime", {
+export class FadeIntroSound extends Command.Service<FadeIntroSound>()("intro/FadeIntroSound", {
 	args: {},
 	success: Component.Noop,
 }) {
