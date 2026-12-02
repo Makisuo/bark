@@ -713,8 +713,8 @@ const NewButton = (h: H, open: boolean) =>
 		.children(Icon(h, "plus"))
 
 /**
- * One profile's tabs: Favorites, Pinned, the divider, New Tab and Today. Only the active profile's pane
- * takes the pointer and drops; its neighbours are drawn so a swipe shows them coming in.
+ * One profile's tabs: Favorites, the profile's name, Pinned, the divider, New Tab and Today. Only the
+ * active profile's pane takes the pointer and drops; its neighbours are drawn so a swipe shows them coming in.
  */
 const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) => {
 	// The active profile's tabs are the state's own.
@@ -741,17 +741,6 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		.attr("aria-label", profile.name)
 		.prop("inert", !active)
 		.children(
-			h.button
-				.class("profile-header")
-				.attrs({ title: `Rename ${profile.name} or Change Its Icon`, "aria-haspopup": "dialog" })
-				.on("click", ({ x, y }) => AppMessage.ClickedProfileName({ id: profile.id, x, y }))
-				.on("contextmenu", ({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }), {
-					preventDefault: true,
-				})
-				.children(
-					ProfileIconView(h, profile.icon),
-					h.span.class("profile-header-name").children(profile.name),
-				),
 			(favorites.length > 0 || dragging) &&
 				DropZone(
 					h.div.class("favorites-zone", favorites.length === 0 && "empty"),
@@ -767,6 +756,17 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 										FavoriteTile(h, each, index, favorites.length, pane),
 									),
 								),
+				),
+			h.button
+				.class("profile-header")
+				.attrs({ title: `Rename ${profile.name} or Change Its Icon`, "aria-haspopup": "dialog" })
+				.on("click", ({ x, y }) => AppMessage.ClickedProfileName({ id: profile.id, x, y }))
+				.on("contextmenu", ({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }), {
+					preventDefault: true,
+				})
+				.children(
+					ProfileIconView(h, profile.icon),
+					h.span.class("profile-header-name").children(profile.name),
 				),
 			h.div
 				.class("tab-scroll")

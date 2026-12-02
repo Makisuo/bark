@@ -455,16 +455,31 @@ ul {
 	background: var(--field);
 	transition:
 		background-color 120ms,
-		box-shadow 120ms;
+		box-shadow 120ms,
+		scale 120ms ease-out;
 }
 
 .favorite-select:hover {
 	background: var(--pressed);
 }
 
+.favorite-select:active {
+	scale: 0.96;
+}
+
+/*
+ * The open Favorite reads as Arc's does: a near-opaque card with a ring in the theme's accent, so it
+ * stands apart from its neighbours and from the open tab in the list below.
+ */
 .favorite.active .favorite-select {
-	background: var(--card);
-	box-shadow: var(--card-shadow);
+	background: light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 26%));
+	box-shadow:
+		0 0 0 2px
+			light-dark(
+				color-mix(in srgb, var(--accent) 80%, white),
+				color-mix(in srgb, var(--accent) 55%, white)
+			),
+		0 2px 8px rgb(0 0 0 / 18%);
 }
 
 .favorite .favicon {
@@ -2408,21 +2423,22 @@ button.site-row:active:not(:disabled) .site-row-icon {
 }
 
 /*
- * A profile's name, at the top of its pane as Arc's space names are: it says whose tabs a swipe is
- * bringing in. Clicking it opens its name and icon editor; right-clicking, the profile's menu.
+ * A profile's name, under its Favorites and over its tabs as Arc's space names are: it says whose tabs
+ * a swipe is bringing in. Clicking it opens its name and icon editor; right-clicking, the profile's menu.
  */
 .profile-header {
 	display: flex;
 	align-items: center;
-	gap: 7px;
-	height: 26px;
+	gap: 9px;
+	height: 32px;
 	flex-shrink: 0;
-	margin: 0 0 6px;
+	margin: 2px 0 4px;
 	padding: 0 8px;
-	border-radius: 7px;
-	color: var(--text-muted);
-	font-size: 12px;
-	font-weight: 600;
+	border-radius: 8px;
+	color: color-mix(in srgb, var(--text) 72%, transparent);
+	font-size: 14px;
+	font-weight: 650;
+	letter-spacing: -0.01em;
 	text-align: left;
 	transition:
 		background-color 120ms,
@@ -2435,13 +2451,13 @@ button.site-row:active:not(:disabled) .site-row-icon {
 }
 
 .profile-header .profile-glyph {
-	width: 13px;
-	height: 13px;
+	width: 16px;
+	height: 16px;
 	color: var(--accent);
 }
 
 .profile-header .profile-emoji {
-	font-size: 12px;
+	font-size: 15px;
 }
 
 .profile-header-name {
