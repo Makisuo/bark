@@ -23,6 +23,8 @@ const ACCELERATORS = {
 	ClearToday: undefined,
 	ToggleSidebar: "CmdOrCtrl+S",
 	ResetSidebarWidth: undefined,
+	EditTheme: undefined,
+	ImportArcThemes: undefined,
 	ToggleFullScreen: "Ctrl+Cmd+F",
 	OpenDevTools: "Alt+CmdOrCtrl+I",
 	OpenUiDevTools: "Alt+Shift+CmdOrCtrl+I",
@@ -60,6 +62,9 @@ export const installMenu = Effect.gen(function* () {
 			submenu: [
 				item("ToggleSidebar"),
 				item("ResetSidebarWidth"),
+				separator,
+				item("EditTheme"),
+				item("ImportArcThemes"),
 				separator,
 				item("Reload"),
 				item("GoBack"),

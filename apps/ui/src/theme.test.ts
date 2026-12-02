@@ -1,0 +1,82 @@
+import type { Backdrop } from "@bark/protocol"
+import { describe, expect, it } from "vitest"
+import {
+	averageColor,
+	backdropFill,
+	colorAtPad,
+	nearestHandle,
+	nextColor,
+	padPointOf,
+	themeStyle,
+} from "./theme.ts"
+
+const backdrop = (overrides: Partial<Backdrop>): Backdrop => ({
+	colors: ["#26456b"],
+	intensity: 1,
+	grain: 0,
+	scheme: "Dark",
+	...overrides,
+})
+
+describe("backdropFill", () => {
+	it("fills flat with one colour, solid at full intensity", () => {
+		expect(backdropFill(backdrop({}))).toBe("linear-gradient(#26456b, #26456b)")
+	})
+
+	it("lets the glass through as intensity drops", () => {
+		expect(backdropFill(backdrop({ intensity: 0 }))).toContain("rgb(38 69 107 / 45.0%)")
+	})
+
+	it("runs two colours top to bottom and blends three from the corners", () => {
+		expect(backdropFill(backdrop({ colors: ["#ff0000", "#0000ff"] }))).toBe(
+			"linear-gradient(170deg, #ff0000, #0000ff)",
+		)
+		const three = backdropFill(backdrop({ colors: ["#ff0000", "#00ff00", "#0000ff"] }))
+		expect(three).toMatch(
+			/^radial-gradient\(.*#ff0000.*radial-gradient\(.*#0000ff.*linear-gradient\(#00ff00/,
+		)
+	})
+})
+
+describe("themeStyle", () => {
+	it("draws light text on a dark backdrop and dark text on a light one", () => {
+		const dark = themeStyle(backdrop({}))
+		const light = themeStyle(backdrop({ colors: ["#f8e2cf"], scheme: "Light" }))
+		expect(dark.colorScheme).toBe("dark")
+		expect(light.colorScheme).toBe("light")
+		expect(dark["--text"]).toMatch(/ 95\.0%\)$/)
+		expect(light["--text"]).toMatch(/ 12\.0%\)$/)
+	})
+
+	it("shows Arc's grain plainly at full strength, and none at zero", () => {
+		expect(themeStyle(backdrop({ grain: 1 }))["--grain"]).toBe("0.550")
+		expect(themeStyle(backdrop({ grain: 0 }))["--grain"]).toBe("0.000")
+	})
+})
+
+describe("colour helpers", () => {
+	it("averages colours and steps round the wheel", () => {
+		expect(averageColor(["#000000", "#ffffff"])).toBe("#808080")
+		expect(nextColor("#ff0000")).toBe("#ffaa00")
+	})
+})
+
+describe("the colour pad", () => {
+	it("puts red at the top edge, grey in the middle and cyan at the bottom", () => {
+		expect(padPointOf("#ff0000")).toEqual({ x: 0.5, y: 0 })
+		expect(padPointOf("#808080")).toEqual({ x: 0.5, y: 0.5 })
+		const cyan = padPointOf("#00ffff")
+		expect(cyan.x).toBeCloseTo(0.5)
+		expect(cyan.y).toBeCloseTo(1)
+	})
+
+	it("gives back the colour a point shows, at the lightness asked for", () => {
+		expect(colorAtPad(padPointOf("#ff0000"), 0.5)).toBe("#ff0000")
+		expect(colorAtPad({ x: 0.5, y: 0.5 }, 0.2)).toBe("#333333")
+	})
+
+	it("moves the handle nearest the press", () => {
+		expect(nearestHandle(["#ff0000", "#00ffff"], { x: 0.5, y: 0.9 })).toBe(1)
+		expect(nearestHandle(["#ff0000", "#00ffff"], { x: 0.4, y: 0.1 })).toBe(0)
+	})
+})

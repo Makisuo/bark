@@ -5,7 +5,9 @@
  */
 import { Schema } from "effect"
 import { ActionId } from "./actions.ts"
+import { ThemeMode } from "./color.ts"
 import { Overlay, PaletteMode, PermissionSetting, Rect, Site, SitePermission, ZoomDirection } from "./site.ts"
+import { Backdrop, Scheme, Theme, ThemeId } from "./theme.ts"
 
 export const TabId = Schema.String.pipe(Schema.brand("TabId"))
 export type TabId = typeof TabId.Type
@@ -52,6 +54,12 @@ export const BrowserState = Schema.Struct({
 	site: Schema.NullOr(Site),
 	/** The `Electron.Session` partition tabs and extensions live in, for `<browser-action-list>`. */
 	partition: Schema.String,
+	/** Every theme to choose from: the presets, then the user's own and those imported from Arc. */
+	themes: Schema.Array(Theme),
+	/** The theme the window shows, one of `themes`. */
+	themeId: ThemeId,
+	/** The system's appearance, which picks an `Adaptive` theme's backdrop. */
+	appearance: Scheme,
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -97,11 +105,46 @@ export const ShellCommand = Schema.TaggedUnion({
 	ShowTabMenu: { id: TabId },
 	/** Opens the rest of the active tab's site controls (site data, actual size) as a menu at `x`, `y`. */
 	ShowSiteMenu: { x: Schema.Int, y: Schema.Int },
+	SelectTheme: { id: ThemeId },
+	/**
+	 * Replaces the backdrop the active theme shows in the current appearance. A preset is never changed:
+	 * the shell saves an edited copy and makes it the active theme, so the next edit goes to the copy.
+	 */
+	EditTheme: { backdrop: Backdrop },
+	/** Makes the active theme always light, always dark, or follow the system (`Auto`). */
+	SetThemeMode: { mode: ThemeMode },
+	DeleteTheme: { id: ThemeId },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
 export { ACTIONS, type Action, actionAvailable, ActionId, actionOf, actionTitle } from "./actions.ts"
 export { Channel } from "./channels.ts"
+export {
+	backdropFor,
+	type Hsl,
+	hexOf,
+	hexOfHsl,
+	hslOfHex,
+	modeOf,
+	rgbOf,
+	ThemeMode,
+	withMode,
+} from "./color.ts"
+export {
+	Backdrop,
+	backdropOf,
+	DEFAULT_THEME,
+	DEFAULT_THEME_ID,
+	MAX_THEME_COLORS,
+	PRESET_THEMES,
+	Scheme,
+	Theme,
+	ThemeColor,
+	ThemeId,
+	ThemeLook,
+	ThemeOrigin,
+	withBackdrop,
+} from "./theme.ts"
 export {
 	isSecure,
 	nextPermissionSetting,

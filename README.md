@@ -41,6 +41,16 @@ Both overlays animate in and out. Closing one gives the page the keyboard at onc
 stays over the page while the UI plays the exit (about 150ms); the UI then sends `FinishedOverlayExit` and
 the shell takes the view away. An overlay opened again during its exit turns around where it is.
 
+## Themes
+
+As in Arc, a theme is one to three colours (more blend as a gradient), an intensity (how much of the
+desktop shows through), film grain, and Light, Dark or Auto, which follows the system. Click the Bark mark
+at the sidebar's foot, or run Edit Theme…, for the editor, a popover over the page in the overlay view: drag the handles on the colour pad, add or drop
+colours with `+` and `−`, and pick a theme below. Edits to a preset save a copy. **Import from Arc** reads
+`~/Library/Application Support/Arc/StorableSidebar.json` and adds each Arc space's theme, named after the
+space; without Arc on the Mac, pick that file copied from another one. Themes are saved to `themes.json` in
+the profile.
+
 ## Running it
 
 ```sh

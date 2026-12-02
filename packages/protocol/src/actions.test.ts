@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { ACTIONS, actionAvailable, actionOf, actionTitle } from "./actions.ts"
-import { type BrowserState, type Tab, TabId } from "./index.ts"
+import { type BrowserState, DEFAULT_THEME_ID, PRESET_THEMES, type Tab, TabId } from "./index.ts"
 import { SIDEBAR_WIDTH } from "./sidebar.ts"
 
 const tab = (id: string, overrides: Partial<Tab>): Tab => ({
@@ -24,6 +24,9 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	overlay: null,
 	site: null,
 	partition: "persist:test",
+	themes: PRESET_THEMES,
+	themeId: DEFAULT_THEME_ID,
+	appearance: "Light",
 	...overrides,
 })
 
@@ -32,7 +35,15 @@ describe("actionAvailable", () => {
 		const state = browser([], {})
 		const available = ACTIONS.filter((action) => actionAvailable(action.id, state)).map(({ id }) => id)
 		expect(available.toSorted()).toEqual(
-			["NewTab", "OpenLocation", "OpenUiDevTools", "ToggleFullScreen", "ToggleSidebar"].toSorted(),
+			[
+				"NewTab",
+				"OpenLocation",
+				"OpenUiDevTools",
+				"ToggleFullScreen",
+				"ToggleSidebar",
+				"EditTheme",
+				"ImportArcThemes",
+			].toSorted(),
 		)
 	})
 

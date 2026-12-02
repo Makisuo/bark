@@ -1,4 +1,4 @@
-import { type BrowserState, type Tab, TabId } from "@bark/protocol"
+import { type BrowserState, DEFAULT_THEME_ID, PRESET_THEMES, type Tab, TabId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
 import { type PaletteItem, paletteSections } from "./results.ts"
 
@@ -28,6 +28,9 @@ const browser: BrowserState = {
 	overlay: { _tag: "Palette", mode: "NewTab" },
 	site: null,
 	partition: "persist:test",
+	themes: PRESET_THEMES,
+	themeId: DEFAULT_THEME_ID,
+	appearance: "Light",
 }
 
 const label = (item: PaletteItem) =>

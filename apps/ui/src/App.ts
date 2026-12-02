@@ -25,6 +25,7 @@ import { Favicon, Icon, Mark } from "./Icon.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
+import { shownTheme, themeStyle } from "./theme.ts"
 
 /** The drag type a tab carries while it is dragged around the sidebar. */
 const TAB_DRAG = "application/x-bark-tab"
@@ -57,6 +58,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	EndedDraggingTab: {},
 	DraggedTabOver: { slot: DropSlot },
 	DroppedTab: { id: TabId, slot: DropSlot },
+	ClickedSpace: {},
 })
 type AppMessage = typeof AppMessage.Type
 
@@ -425,15 +427,17 @@ const Sidebar = (h: H, model: AppModel) => {
 							),
 					),
 				),
-				h.footer
-					.class("bottom-bar")
-					.children(
-						h.div.class("bottom-spacer"),
-						h.div
-							.class("spaces")
-							.children(h.span.class("space active").attr("title", "Bark").children(Mark(h))),
-						IconButton(h, "plus", "New Tab", AppMessage.ClickedNewTab()),
+				h.footer.class("bottom-bar").children(
+					h.div.class("bottom-spacer"),
+					h.div.class("spaces").children(
+						h.button
+							.class("space active", browser?.overlay?._tag === "ThemeEditor" && "editing")
+							.attrs({ title: "Edit Theme", "aria-label": "Edit Theme" })
+							.on("click", AppMessage.ClickedSpace())
+							.children(Mark(h)),
 					),
+					IconButton(h, "plus", "New Tab", AppMessage.ClickedNewTab()),
+				),
 			)
 	)
 }
@@ -505,6 +509,7 @@ const AppNoDeps = AppDef.make({
 				? $.model
 				: $.evolve({ dropSlot: slot }),
 		DroppedTab: droppedTab,
+		ClickedSpace: ($) => $.run(runAction("EditTheme")),
 	},
 	subscriptions: () => [
 		Subscription.make(
@@ -521,8 +526,12 @@ const AppNoDeps = AppDef.make({
 				model.browser?.sidebarVisible === false && "sidebar-hidden",
 				model.resizeFrom !== null && "resizing",
 			)
-			.style({ "--sidebar-width": `${model.browser?.sidebarWidth ?? SIDEBAR_WIDTH}px` })
+			.style({
+				...themeStyle(shownTheme(model.browser).backdrop),
+				"--sidebar-width": `${model.browser?.sidebarWidth ?? SIDEBAR_WIDTH}px`,
+			})
 			.children(
+				h.div.class("backdrop").attr("aria-hidden", "true"),
 				Sidebar(h, model),
 				h.div
 					.class("sidebar-edge")

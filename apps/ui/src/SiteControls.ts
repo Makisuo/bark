@@ -31,6 +31,7 @@ import { type Glyph, Icon } from "./Icon.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab } from "./tabs.ts"
+import { shownTheme, themeStyle } from "./theme.ts"
 
 const WEB_STORE_URL = "https://chromewebstore.google.com"
 
@@ -365,6 +366,7 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 		return h.div
 			.class("site-layer", leaving && "leaving")
 			.style({
+				...themeStyle(shownTheme(browser).backdrop),
 				"--anchor-x": `${anchor.x + anchor.width / 2}px`,
 				"--anchor-bottom": `${anchor.y + anchor.height}px`,
 			})

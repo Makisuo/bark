@@ -28,17 +28,22 @@ import {
 	clampSidebarWidth,
 	SIDEBAR_ANIMATION_MS,
 	SIDEBAR_WIDTH,
+	type Scheme,
+	type ThemeId,
+	ThemeId as ThemeIdSchema,
 } from "@bark/protocol"
-import { Context, Effect, Layer, Match, Schema } from "effect"
+import { Context, Effect, Layer, Match, Option, Schema } from "effect"
 import {
 	app,
 	BaseWindow,
 	clipboard,
 	ClipboardItem,
+	dialog,
 	ipcMain,
 	Menu,
 	MenuItem,
 	type MenuItemConstructorOptions,
+	nativeTheme,
 	session,
 	ShareMenu,
 	WebContentsView,
@@ -47,6 +52,7 @@ import { ElectronChromeExtensions } from "electron-chrome-extensions"
 import { installChromeWebStore, installExtension } from "electron-chrome-web-store"
 import { readFileSync, writeFile } from "node:fs"
 import { join } from "node:path"
+import { arcThemes } from "./arc-themes.ts"
 import { sidebarEasing, tabBounds } from "./layout.ts"
 import {
 	decodeDecisions,
@@ -59,6 +65,18 @@ import {
 	withSetting,
 } from "./permissions.ts"
 import { moveTab, type Placed } from "./tabs.ts"
+import {
+	activeTheme,
+	addThemes,
+	allThemes,
+	deleteTheme,
+	editActiveTheme,
+	NO_SAVED_THEMES,
+	normalize,
+	SavedThemes,
+	selectTheme,
+	setActiveThemeMode,
+} from "./themes.ts"
 import { chromeUserAgent } from "./user-agent.ts"
 
 const PARTITION = "persist:bark"
@@ -104,6 +122,16 @@ const pinnedExtensionsFile = () => join(app.getPath("userData"), "extensions.jso
 /** What each site was allowed or refused in the site controls (`permissions.ts`). */
 const sitePermissionsFile = () => join(app.getPath("userData"), "site-permissions.json")
 
+/** The user's own and imported themes, and which one the window shows (`themes.ts`). */
+const SavedThemesJson = Schema.fromJsonString(SavedThemes)
+const decodeSavedThemes = Schema.decodeUnknownOption(SavedThemesJson)
+const encodeSavedThemes = Schema.encodeSync(SavedThemesJson)
+const savedThemesFile = () => join(app.getPath("userData"), "themes.json")
+/** Where Arc keeps its spaces, and with them their themes. */
+const arcSidebarFile = () => join(app.getPath("appData"), "Arc", "StorableSidebar.json")
+/** Dragging on the theme editor edits the theme many times a second; it is written once it rests. */
+const THEME_SAVE_DELAY_MS = 300
+
 /** BOUNDARY: the file is whatever is on disk; a missing one reads as `undefined`. */
 const readText = (file: string): string | undefined => {
 	try {
@@ -111,6 +139,11 @@ const readText = (file: string): string | undefined => {
 	} catch {
 		return undefined
 	}
+}
+
+const readSavedThemes = (): SavedThemes => {
+	const decoded = decodeSavedThemes(readText(savedThemesFile()))
+	return decoded._tag === "Some" ? normalize(decoded.value) : NO_SAVED_THEMES
 }
 
 const readSavedTabs = (): typeof SavedTabs.Type => {
@@ -229,6 +262,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return open === undefined ? null : siteOf(open.view.webContents)
 		}
 
+		let themes = readSavedThemes()
+		let themesTimer: ReturnType<typeof setTimeout> | undefined
+		const appearance = (): Scheme => (nativeTheme.shouldUseDarkColors ? "Dark" : "Light")
+
 		const state = (): BrowserState => ({
 			tabs: order.flatMap((placed) => {
 				const open = tabs.get(placed.id)
@@ -243,6 +280,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				.getAllExtensions()
 				.map(({ id, name, version }) => ({ id, name, version, pinned: pinned.has(id) })),
 			partition: PARTITION,
+			themes: allThemes(themes),
+			themeId: activeTheme(themes).id,
+			appearance: appearance(),
 		})
 
 		/** Writes the Favorites and Pinned tabs when they changed since the last write. */
@@ -386,6 +426,64 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlay?._tag === "Palette" && overlay.mode === mode
 				? closeOverlay()
 				: openOverlay(Overlay.cases.Palette.make({ mode }))
+
+		/** Opens the theme editor by the sidebar's foot, or closes it when it is open. */
+		const toggleThemeEditor = () =>
+			overlay?._tag === "ThemeEditor" ? closeOverlay() : openOverlay(Overlay.cases.ThemeEditor.make({}))
+
+		const saveThemes = () => {
+			clearTimeout(themesTimer)
+			themesTimer = setTimeout(
+				() => writeText(savedThemesFile(), encodeSavedThemes(themes)),
+				THEME_SAVE_DELAY_MS,
+			)
+		}
+
+		const changeThemes = (next: SavedThemes) => {
+			themes = next
+			saveThemes()
+			publish()
+		}
+
+		/** An edited preset is saved as a copy under a new id. */
+		const newThemeId = (): ThemeId => ThemeIdSchema.make(`custom-${Date.now().toString(36)}`)
+
+		const notify = (message: string, detail: string) =>
+			void dialog.showMessageBox(window, { type: "info", message, detail })
+
+		/**
+		 * Imports the themes of Arc's spaces from Arc's own files on this Mac. Without Arc here, the user can
+		 * pick a `StorableSidebar.json` copied from another Mac. Importing again replaces those themes.
+		 */
+		const importArcThemes = async () => {
+			const local = readText(arcSidebarFile())
+			let found = local === undefined ? Option.none() : arcThemes(local)
+			if (Option.isNone(found)) {
+				const picked = await dialog.showOpenDialog(window, {
+					title: "Import Themes from Arc",
+					message:
+						"Arc isn't installed here. Choose Arc's StorableSidebar.json, from ~/Library/Application Support/Arc on a Mac that has it.",
+					buttonLabel: "Import",
+					properties: ["openFile"],
+					filters: [{ name: "Arc sidebar", extensions: ["json"] }],
+				})
+				const file = picked.filePaths[0]
+				if (picked.canceled || file === undefined) return
+				const text = readText(file)
+				found = text === undefined ? Option.none() : arcThemes(text)
+				if (Option.isNone(found)) {
+					return notify(
+						"That isn't Arc's sidebar file",
+						"Choose StorableSidebar.json from ~/Library/Application Support/Arc.",
+					)
+				}
+			}
+			if (found.value.length === 0) {
+				return notify("No themes to import", "None of your Arc spaces has a theme.")
+			}
+			if (overlay?._tag !== "ThemeEditor") openOverlay(Overlay.cases.ThemeEditor.make({}))
+			changeThemes(addThemes(themes, found.value))
+		}
 
 		/** Opens the site controls under their button, when there is a site to control. */
 		const openSiteControls = (anchor: Rect) =>
@@ -658,6 +756,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				EndSidebarResize: endResize,
 				ShowTabMenu: ({ id }) => tabMenu(id),
 				ShowSiteMenu: ({ x, y }) => siteMenu(x, y),
+				SelectTheme: ({ id }) => changeThemes(selectTheme(themes, id)),
+				EditTheme: ({ backdrop }) =>
+					changeThemes(editActiveTheme(themes, appearance(), backdrop, newThemeId())),
+				SetThemeMode: ({ mode }) =>
+					changeThemes(setActiveThemeMode(themes, appearance(), mode, newThemeId())),
+				DeleteTheme: ({ id }) => changeThemes(deleteTheme(themes, id)),
 			})
 
 		const extensions = new ElectronChromeExtensions({
@@ -682,6 +786,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		ElectronChromeExtensions.handleCRXProtocol(session.defaultSession)
 		tabSession.extensions.on("extension-loaded", publish)
 		tabSession.extensions.on("extension-unloaded", publish)
+		// An adaptive theme follows the system's light and dark mode.
+		nativeTheme.on("updated", publish)
 
 		/**
 		 * The site controls decide these four per site. Everything is granted unless the site was blocked,
@@ -762,6 +868,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (placed !== undefined) move(placed.id, placed.zone === zone ? "Today" : zone, Infinity)
 		}
 
+		/** The theme editor sits by the sidebar, so either brings the sidebar back if it is hidden. */
+		const runThemeAction = (id: "EditTheme" | "ImportArcThemes") => {
+			const opening = id === "ImportArcThemes" || overlay?._tag !== "ThemeEditor"
+			if (opening && !sidebarVisible) toggleSidebar()
+			Match.value(id).pipe(
+				Match.when("EditTheme", toggleThemeEditor),
+				Match.when("ImportArcThemes", () => void importArcThemes()),
+				Match.exhaustive,
+			)
+		}
+
 		/** Runs one of the browser's actions, from the app menu, the sidebar or the palette. */
 		const runAction = (id: ActionId): void => {
 			if (!actionAvailable(id, state())) return
@@ -798,6 +915,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					resize(SIDEBAR_WIDTH)
 					saveLayout()
 				}),
+				Match.whenOr("EditTheme", "ImportArcThemes", runThemeAction),
 				Match.when("ToggleFullScreen", () => window.setFullScreen(!window.isFullScreen())),
 				Match.when("OpenDevTools", () => tab?.openDevTools()),
 				Match.when("OpenUiDevTools", () => ui.webContents.openDevTools({ mode: "detach" })),

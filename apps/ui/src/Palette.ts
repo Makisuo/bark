@@ -16,6 +16,7 @@ import { PaletteItem, type PaletteSection, paletteSections } from "./results.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
+import { shownTheme, themeStyle } from "./theme.ts"
 
 const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite })
 
@@ -82,6 +83,8 @@ const GLYPHS = {
 	ClearToday: "clear",
 	ToggleSidebar: "sidebar",
 	ResetSidebarWidth: "sidebar",
+	EditTheme: "brush",
+	ImportArcThemes: "import",
 	ToggleFullScreen: "expand",
 	OpenDevTools: "code",
 	OpenUiDevTools: "code",
@@ -265,6 +268,7 @@ const PaletteNoDeps = PaletteDef.make({
 		const browser = shownOf(model)
 		return h.div
 			.class("palette-layer", browser !== null && browser === model.leaving && "leaving")
+			.style(themeStyle(shownTheme(browser).backdrop))
 			.children(
 				browser !== null &&
 					paletteModeOf(browser) !== null && [

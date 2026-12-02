@@ -39,6 +39,13 @@ export type Glyph =
 	| "lock"
 	| "unlocked"
 	| "more"
+	| "brush"
+	| "import"
+	| "sun"
+	| "moon"
+	| "auto"
+	| "drop"
+	| "grain"
 
 export const Icon = <M>(h: Html.H<M>, glyph: Glyph) =>
 	h.span.class("icon", `icon-${glyph}`).attr("aria-hidden", "true")

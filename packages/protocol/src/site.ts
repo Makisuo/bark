@@ -21,12 +21,14 @@ export const PaletteMode = Schema.Literals(["NewTab", "CurrentTab"])
 export type PaletteMode = typeof PaletteMode.Type
 
 /**
- * What floats over the page, in the one transparent view the shell keeps for it: the command palette, or
- * the site controls with their arrow pointing at `anchor`, the button that opened them.
+ * What floats over the page, in the one transparent view the shell keeps for it: the command palette,
+ * the site controls with their arrow pointing at `anchor`, the button that opened them, or the theme
+ * editor by the sidebar's foot.
  */
 export const Overlay = Schema.TaggedUnion({
 	Palette: { mode: PaletteMode },
 	SiteControls: { anchor: Rect },
+	ThemeEditor: {},
 })
 export type Overlay = typeof Overlay.Type
 
