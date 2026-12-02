@@ -35,6 +35,7 @@ const ACCELERATORS = {
 	OpenUiDevTools: "Alt+Shift+CmdOrCtrl+I",
 	ImportFromArc: undefined,
 	ToggleAgentControl: undefined,
+	NewPullRequestsFolder: undefined,
 } satisfies Record<ActionId, string | undefined>
 
 const separator: MenuItemConstructorOptions = { type: "separator" }
@@ -96,6 +97,8 @@ export const installMenu = Effect.gen(function* () {
 				separator,
 				item("TogglePin"),
 				item("ToggleFavorite"),
+				separator,
+				item("NewPullRequestsFolder"),
 				separator,
 				item("ClearToday"),
 			],

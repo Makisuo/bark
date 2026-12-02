@@ -4,7 +4,9 @@ import {
 	type BrowserState,
 	DEFAULT_PROFILE_ID,
 	DEFAULT_THEME_ID,
+	LiveFolderId,
 	PRESET_THEMES,
+	ProfileId,
 	type Tab,
 	TabId,
 } from "./index.ts"
@@ -48,6 +50,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	appearance: "Light",
 	downloads: [],
 	groups: [],
+	liveFolders: [],
 	agent: { enabled: true, clients: 0, driving: [] },
 	...overrides,
 })
@@ -70,8 +73,26 @@ describe("actionAvailable", () => {
 				"ShowDownloads",
 				"ToggleAgentControl",
 				"PlayIntro",
+				"NewPullRequestsFolder",
 			].toSorted(),
 		)
+	})
+
+	it("offers a Pull Requests folder only to a profile that has none", () => {
+		const folder = {
+			id: LiveFolderId.make("f"),
+			profile: DEFAULT_PROFILE_ID,
+			source: "GitHubPullRequests" as const,
+			name: "Pull Requests",
+			collapsed: false,
+			status: "Loading" as const,
+			error: null,
+			items: [],
+		}
+		expect(actionAvailable("NewPullRequestsFolder", browser([], {}))).toBe(true)
+		expect(actionAvailable("NewPullRequestsFolder", browser([], { liveFolders: [folder] }))).toBe(false)
+		const elsewhere = { ...folder, profile: ProfileId.make("work") }
+		expect(actionAvailable("NewPullRequestsFolder", browser([], { liveFolders: [elsewhere] }))).toBe(true)
 	})
 
 	it("offers Back and Forward only when the active tab has history that way", () => {

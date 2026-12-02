@@ -4660,6 +4660,169 @@ button.arc-card:disabled:active {
 }
 
 /*
+ * Live folders (`App.ts`), as Arc's: a folder above the Pinned tabs that fills itself, here with GitHub's
+ * pull requests. The header reads as a row of its own, with the folder's glyph in the accent and at its
+ * right the key while it needs a sign-in.
+ */
+.live-folders {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin-bottom: 2px;
+}
+
+.live-folder-header {
+	display: flex;
+	align-items: center;
+	height: 36px;
+	padding-right: 6px;
+	border-radius: 9px;
+	transition: background-color 120ms;
+}
+
+.live-folder-header:hover {
+	background: var(--hover);
+}
+
+.live-folder-toggle {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	padding: 0 4px 0 8px;
+	border-radius: 9px;
+	font-weight: 600;
+	text-align: left;
+}
+
+.live-folder-toggle:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+.live-folder-toggle > .icon-folder {
+	width: 18px;
+	height: 18px;
+	flex-shrink: 0;
+	color: var(--accent);
+}
+
+.live-folder-name {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.live-folder-count {
+	margin-right: 4px;
+	color: var(--text-muted);
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.live-folder-key {
+	display: grid;
+	place-items: center;
+	width: 26px;
+	height: 26px;
+	flex-shrink: 0;
+	border-radius: 7px;
+	color: var(--text-muted);
+	transition:
+		background-color 120ms,
+		color 120ms;
+}
+
+.live-folder-key:hover {
+	background: var(--hover);
+	color: var(--text);
+}
+
+.live-folder-key:active {
+	background: var(--pressed);
+}
+
+.live-folder-key .icon {
+	width: 18px;
+	height: 18px;
+}
+
+.live-folder-spinner {
+	width: 12px;
+	height: 12px;
+	margin-right: 6px;
+	border: 1.5px solid color-mix(in srgb, var(--text-muted) 40%, transparent);
+	border-top-color: var(--text-muted);
+	border-radius: 50%;
+	animation: live-folder-spin 800ms linear infinite;
+}
+
+@keyframes live-folder-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.live-folder-spinner {
+		animation-duration: 2400ms;
+	}
+}
+
+.live-folder-failed {
+	display: grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+	margin-right: 4px;
+	border-radius: 50%;
+	background: color-mix(in srgb, #ef4444 18%, transparent);
+	color: light-dark(#b91c1c, #fca5a5);
+	font-size: 11px;
+	font-weight: 700;
+}
+
+/* Its items sit in a step, under the folder's name. */
+.live-folder-items {
+	padding-left: 12px;
+}
+
+.live-folder-item-glyph {
+	display: grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+	flex-shrink: 0;
+	color: light-dark(#1a7f37, #3fb950);
+}
+
+/* A review asked of you is in the accent; your own are GitHub's open green. */
+.live-folder-item.review .live-folder-item-glyph {
+	color: var(--accent);
+}
+
+.live-folder-item.draft .live-folder-item-glyph {
+	color: var(--text-muted);
+}
+
+.live-folder-item.draft .tab-title {
+	color: var(--text-muted);
+}
+
+.live-folder-empty {
+	padding: 6px 10px 8px;
+	color: var(--text-muted);
+	font-size: 12px;
+	list-style: none;
+}
+
+.icon-pull-request {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 1.75a1.75 1.75 0 1 1 0 3.5a1.75 1.75 0 0 1 0-3.5ZM4 10.75a1.75 1.75 0 1 1 0 3.5a1.75 1.75 0 0 1 0-3.5ZM12 10.75a1.75 1.75 0 1 1 0 3.5a1.75 1.75 0 0 1 0-3.5ZM4 5.25v5.5M12 10.75v-4.5a2 2 0 0 0-2-2H7.25M8.75 2.5 7 4.25 8.75 6'/%3E%3C/svg%3E");
+}
+
+/*
  * The bottom bar's plus (`App.ts`): while its menu is open it turns a quarter of the way round, into a
  * cross, and sits on a pressed square, as Arc's does. The turn springs a little past and settles.
  */

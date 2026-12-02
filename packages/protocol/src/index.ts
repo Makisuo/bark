@@ -9,6 +9,7 @@ import { ThemeMode } from "./color.ts"
 import { ProfileIcon, ProfileId } from "./profile.ts"
 import { ArcImport, ArcSelection } from "./arc.ts"
 import { Download, DownloadId } from "./downloads.ts"
+import { LiveFolder, LiveFolderId } from "./live-folders.ts"
 import { Overlay, PaletteMode, PermissionSetting, Rect, Site, SitePermission, ZoomDirection } from "./site.ts"
 import { Backdrop, Scheme, Theme, ThemeId } from "./theme.ts"
 
@@ -132,6 +133,8 @@ export const BrowserState = Schema.Struct({
 	downloads: Schema.Array(Download),
 	/** Every tab group of every profile; a group only has tabs of one profile. */
 	groups: Schema.Array(TabGroup),
+	/** Every profile's live folders (`live-folders.ts`), drawn above its Pinned tabs. */
+	liveFolders: Schema.Array(LiveFolder),
 	agent: AgentState,
 })
 export type BrowserState = typeof BrowserState.Type
@@ -233,6 +236,14 @@ export const ShellCommand = Schema.TaggedUnion({
 	ToggleGroupCollapsed: { id: GroupId },
 	/** Closes every tab in the group, and with them the group. */
 	CloseGroup: { id: GroupId },
+	/** Shows only the live folder's header, or its items again. */
+	ToggleLiveFolderCollapsed: { id: LiveFolderId },
+	/** Opens one of the live folder's items: the tab already on it, or a new one. */
+	OpenLiveFolderItem: { id: LiveFolderId, url: Schema.String },
+	/** The folder's key: looks for a GitHub sign-in again, and says how to sign in when there is none. */
+	ConnectLiveFolder: { id: LiveFolderId },
+	/** Opens the live folder's native menu (refresh, remove) at the pointer. */
+	ShowLiveFolderMenu: { id: LiveFolderId },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
@@ -248,6 +259,16 @@ export {
 	ArcSpace,
 } from "./arc.ts"
 export { Channel } from "./channels.ts"
+export {
+	isItemTab,
+	LiveFolder,
+	LiveFolderId,
+	LiveFolderItem,
+	liveFolderName,
+	LiveFolderSource,
+	LiveFolderStatus,
+	PullRequestRole,
+} from "./live-folders.ts"
 export {
 	Download,
 	DownloadId,

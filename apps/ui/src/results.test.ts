@@ -52,6 +52,7 @@ const browser: BrowserState = {
 	appearance: "Light",
 	downloads: [],
 	groups: [],
+	liveFolders: [],
 	agent: { enabled: true, clients: 0, driving: [] },
 }
 

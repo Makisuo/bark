@@ -50,6 +50,7 @@ export type Glyph =
 	| "puzzle"
 	| "downloads"
 	| "folder"
+	| "pull-request"
 	| "agent"
 	| "play"
 	| "space"

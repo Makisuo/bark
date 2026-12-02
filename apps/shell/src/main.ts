@@ -3,6 +3,7 @@ import { app, nativeImage } from "electron"
 import { join } from "node:path"
 import { Browser } from "./browser.ts"
 import { serveControl } from "./control/Control.ts"
+import { GitHub } from "./github.ts"
 import { installMenu } from "./menu.ts"
 
 app.setName("Bark")
@@ -55,6 +56,7 @@ app.on("before-quit", () => {
 
 const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscard(serveControl)).pipe(
 	Layer.provide(Browser.layer),
+	Layer.provide(GitHub.layer),
 )
 
 Layer.launch(Main).pipe(

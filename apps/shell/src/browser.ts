@@ -21,6 +21,11 @@ import {
 	type AgentState,
 	type GroupColor,
 	GroupId,
+	isItemTab,
+	type LiveFolder,
+	LiveFolderId,
+	liveFolderName,
+	type LiveFolderSource,
 	type TabGroup,
 	type BrowserState,
 	Channel,
@@ -54,7 +59,7 @@ import {
 	type ThemeId,
 	ThemeId as ThemeIdSchema,
 } from "@bark/protocol"
-import { Context, Effect, Layer, Match, Option, Schema } from "effect"
+import { Context, Effect, Layer, Match, Option, Schedule, Schema, Semaphore } from "effect"
 import {
 	app,
 	BaseWindow,
@@ -79,6 +84,8 @@ import { arcThemes } from "./arc-themes.ts"
 import { importPlan } from "./arc.ts"
 import { importArcCookies, readArcLibrary } from "./arc-import.ts"
 import { createDownloads } from "./downloads.ts"
+import { GitHub } from "./github.ts"
+import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS, SavedLiveFolders } from "./live-folders.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
 import { sidebarEasing, tabBounds } from "./layout.ts"
 import {
@@ -145,6 +152,14 @@ const decodeCommand = Schema.decodeUnknownOption(ShellCommand)
 const SavedTabsJson = Schema.fromJsonString(SavedTabs)
 const decodeSavedTabs = Schema.decodeUnknownOption(SavedTabsJson)
 const encodeSavedTabs = Schema.encodeSync(SavedTabsJson)
+
+const SavedLiveFoldersJson = Schema.fromJsonString(SavedLiveFolders)
+const decodeSavedLiveFolders = Schema.decodeUnknownOption(SavedLiveFoldersJson)
+const encodeSavedLiveFolders = Schema.encodeSync(SavedLiveFoldersJson)
+const liveFoldersFile = (dir: string) => join(dir, "live-folders.json")
+
+/** Where the GitHub CLI says how to sign in, for a Pull Requests folder with no sign-in to read with. */
+const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
 
 /** The sidebar's width and whether it shows, kept across launches. */
 const SavedLayoutJson = Schema.fromJsonString(
@@ -219,6 +234,17 @@ const readSavedTabs = (dir: string): SavedTabs => {
 	return decoded._tag === "Some" ? decoded.value : []
 }
 
+/** A profile's live folders, which wait for their first read. */
+const readLiveFolders = (dir: string) => {
+	const decoded = decodeSavedLiveFolders(readText(liveFoldersFile(dir)))
+	return (decoded._tag === "Some" ? decoded.value : []).map((saved) => ({
+		...saved,
+		status: "Loading" as const,
+		error: null,
+		items: [],
+	}))
+}
+
 const readSeenIntro = () => {
 	const decoded = decodeSeenIntro(readText(seenIntroFile()))
 	return decoded._tag === "Some" && decoded.value.played
@@ -258,6 +284,8 @@ interface Profile {
 	decisions: ReadonlyArray<Decision>
 	/** The Favorites and Pinned tabs as last written, so an unchanged sidebar is not written again. */
 	savedSnapshot: string
+	/** Its live folders, above its Pinned tabs, in the sidebar's order. */
+	liveFolders: Array<Omit<LiveFolder, "profile">>
 	/**
 	 * The tab `extensions.addTab` is registering. The library activates every tab it is given and calls
 	 * back `selectTab`, which would select background tabs; `openTab` decides that instead.
@@ -327,6 +355,7 @@ interface SleepingTab {
 export class Browser extends Context.Service<Browser>()("bark/Browser", {
 	make: Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
+		const github = yield* GitHub
 
 		const window = new BaseWindow({
 			width: 1440,
@@ -503,6 +532,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					? ArcImport.cases.Ready.make({ library: shownLibrary(arcImport.library) })
 					: arcImport,
 			groups: groupsShown(),
+			liveFolders: profiles.flatMap((each) =>
+				each.liveFolders.map((folder) => ({ ...folder, profile: each.id })),
+			),
 			agent,
 		})
 
@@ -1589,7 +1621,193 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				StopAgents: stopAgents,
 				ToggleGroupCollapsed: ({ id }) => toggleGroupCollapsed(id),
 				CloseGroup: ({ id }) => closeGroup(id),
+				ToggleLiveFolderCollapsed: ({ id }) =>
+					changeLiveFolder(id, (folder) => ({ ...folder, collapsed: !folder.collapsed })),
+				OpenLiveFolderItem: ({ id, url }) => openLiveFolderItem(id, url),
+				ConnectLiveFolder: () => connectLiveFolders(),
+				ShowLiveFolderMenu: ({ id }) => liveFolderMenu(id),
 			})
+
+		/** The profile a live folder is in, and the folder. */
+		const liveFolderOf = (id: LiveFolderId) => {
+			for (const owner of profiles) {
+				const folder = owner.liveFolders.find((each) => each.id === id)
+				if (folder !== undefined) return { owner, folder }
+			}
+			return undefined
+		}
+
+		const saveLiveFolders = (owner: Profile) =>
+			writeText(
+				liveFoldersFile(owner.dir),
+				encodeSavedLiveFolders(
+					owner.liveFolders.map(({ id, source, name, collapsed }) => ({
+						id,
+						source,
+						name,
+						collapsed,
+					})),
+				),
+			)
+
+		/** Changes the folder; a change to what is saved of it (its name, whether it is collapsed) is saved. */
+		const changeLiveFolder = (
+			id: LiveFolderId,
+			change: (folder: Omit<LiveFolder, "profile">) => Omit<LiveFolder, "profile">,
+		) => {
+			const found = liveFolderOf(id)
+			if (found === undefined) return
+			found.owner.liveFolders = found.owner.liveFolders.map((each) =>
+				each.id === id ? change(each) : each,
+			)
+			saveLiveFolders(found.owner)
+			publish()
+		}
+
+		/** One read at a time: one asked for while another runs is dropped, as that one brings the news. */
+		const liveFolderReads = yield* Semaphore.make(1)
+		/** When the folders were last read, so coming back to the window reads them only when stale. */
+		let liveFoldersReadAt = 0
+
+		const settleLiveFolders = (
+			change: (folder: Omit<LiveFolder, "profile">) => Omit<LiveFolder, "profile">,
+		) => {
+			liveFoldersReadAt = performance.now()
+			for (const owner of profiles) {
+				owner.liveFolders = owner.liveFolders.map((each) =>
+					each.source === "GitHubPullRequests" ? change(each) : each,
+				)
+			}
+			publish()
+		}
+
+		/** Reads every Pull Requests folder's items again: one read serves every profile's. Never fails. */
+		const fetchLiveFolders = Effect.suspend(() =>
+			profiles.some((each) => each.liveFolders.length > 0)
+				? github.pullRequests.pipe(
+						Effect.match({
+							onSuccess: (items) =>
+								settleLiveFolders((folder) => ({
+									...folder,
+									status: "Ready",
+									error: null,
+									items,
+								})),
+							onFailure: (error) =>
+								Match.valueTags(error, {
+									GitHubSignedOut: () =>
+										settleLiveFolders((folder) => ({
+											...folder,
+											status: "SignedOut",
+											error: null,
+											items: [],
+										})),
+									// The last items stay: a dropped connection is no reason to empty the folder.
+									GitHubUnavailable: ({ message }) =>
+										settleLiveFolders((folder) => ({
+											...folder,
+											status: "Failed",
+											error: message,
+										})),
+								}),
+						}),
+					)
+				: Effect.void,
+		).pipe(
+			Semaphore.withPermitsIfAvailable(liveFolderReads, 1),
+			Effect.asVoid,
+			Effect.withSpan("Browser.fetchLiveFolders"),
+		)
+
+		/** Reads the folders now, from a menu, a click or the window coming back. */
+		const refreshLiveFolders = () => {
+			Effect.runForkWith(services)(fetchLiveFolders)
+		}
+
+		const addLiveFolder = (owner: Profile, source: LiveFolderSource) => {
+			owner.liveFolders = [
+				...owner.liveFolders,
+				{
+					id: LiveFolderId.make(randomUUID()),
+					source,
+					name: liveFolderName(source),
+					collapsed: false,
+					status: "Loading",
+					error: null,
+					items: [],
+				},
+			]
+			saveLiveFolders(owner)
+			publish()
+			refreshLiveFolders()
+		}
+
+		const removeLiveFolder = (id: LiveFolderId) => {
+			const found = liveFolderOf(id)
+			if (found === undefined) return
+			found.owner.liveFolders = found.owner.liveFolders.filter((each) => each.id !== id)
+			saveLiveFolders(found.owner)
+			publish()
+		}
+
+		/** Selects the folder's profile's tab already on the item, or opens one on it. */
+		const openLiveFolderItem = (id: LiveFolderId, url: string) => {
+			const found = liveFolderOf(id)
+			if (found === undefined) return
+			const existing = found.owner.order.find(({ id: tab }) => {
+				const open = tabs.get(tab)
+				return open !== undefined && isItemTab(url, urlOf(open))
+			})
+			if (existing !== undefined) select(existing.id)
+			else openTab(found.owner, url, true, "Today")
+		}
+
+		/**
+		 * The folder's key: looks for a GitHub sign-in again and reads the folders with it. With none, says
+		 * how to sign in with the GitHub CLI.
+		 */
+		const connectLiveFolders = () => {
+			Effect.runForkWith(services)(
+				github.lookAgain.pipe(
+					Effect.flatMap((signedIn) =>
+						Effect.sync(() => {
+							if (signedIn) {
+								refreshLiveFolders()
+								return
+							}
+							void dialog
+								.showMessageBox(window, {
+									type: "info",
+									message: "Sign in to GitHub",
+									detail: "Bark reads your pull requests with the GitHub CLI's sign-in. Run “gh auth login” in Terminal (or set GITHUB_TOKEN), then click the key again.",
+									buttons: ["OK", "How to Sign In"],
+									defaultId: 0,
+									cancelId: 0,
+								})
+								.then(({ response }) => {
+									if (response === 1) openTab(profile, GH_LOGIN_HELP, true, "Today")
+								})
+						}),
+					),
+				),
+			)
+		}
+
+		const liveFolderMenu = (id: LiveFolderId) => {
+			const found = liveFolderOf(id)
+			if (found === undefined) return
+			Menu.buildFromTemplate([
+				{ label: found.folder.name, enabled: false },
+				{ type: "separator" },
+				{ label: "Refresh", click: refreshLiveFolders },
+				{
+					label: "Open Pull Requests on GitHub",
+					click: () => openTab(found.owner, "https://github.com/pulls", true, "Today"),
+				},
+				{ type: "separator" },
+				{ label: "Remove Folder", click: () => removeLiveFolder(id) },
+			]).popup({ window })
+		}
 
 		/** Every profile's downloads go to the one Downloads folder and the one bucket. */
 		const downloads = createDownloads({
@@ -1657,6 +1875,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}),
 				order: [],
 				activeTabId: null,
+				liveFolders: readLiveFolders(dir),
 				pinned: new Set(savedPinned._tag === "Some" ? savedPinned.value.pinned : []),
 				decisions: decodeDecisions(readText(join(dir, "site-permissions.json"))),
 				savedSnapshot: "",
@@ -1880,6 +2099,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		restoring = false
 
 		setInterval(sleepIdleTabs, SLEEP_CHECK_MS)
+		// Read at once, then again every few minutes, for as long as the browser runs.
+		yield* fetchLiveFolders.pipe(Effect.repeat(Schedule.spaced(LIVE_FOLDER_REFRESH)), Effect.forkScoped)
+		// Back from another app, the folders catch up on what changed meanwhile.
+		window.on("focus", () => {
+			if (performance.now() - liveFoldersReadAt > LIVE_FOLDER_STALE_MS) refreshLiveFolders()
+		})
 		// A change saved on a delay is written before the browser quits.
 		app.on("before-quit", () => save(writeFileSync))
 		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
@@ -1968,6 +2193,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						),
 						Match.when("ImportFromArc", openArcImport),
 						Match.when("ToggleAgentControl", toggleAgentControl),
+						Match.when("NewPullRequestsFolder", () =>
+							addLiveFolder(profile, "GitHubPullRequests"),
+						),
 						Match.when("PlayIntro", () => openOverlay(Overlay.cases.Intro.make({}))),
 						Match.exhaustive,
 					),

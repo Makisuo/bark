@@ -30,6 +30,17 @@ unseen for an hour goes back to sleep, keeping its history, unless it is playing
 open, or is what a profile shows. The shell sends the UI the browser's state at most once a frame, and
 serves inline (`data:`) icons at short `bark-icon:` URLs instead of sending them every time.
 
+## Live folders
+
+As in Arc, a live folder sits above the Pinned tabs and fills itself. **New Pull Requests Folder** (the
+plus menu, the Tab menu or the palette) adds one listing your open pull requests on GitHub: review
+requests first (their glyph in the accent), then your own (green; drafts dimmed). Click one to open it,
+or go to the tab already on it; click the header to collapse it, right-click for Refresh and Remove.
+It is read at launch, every three minutes, and when the window comes back after a minute away.
+It signs in as the GitHub CLI does: `GH_TOKEN` or `GITHUB_TOKEN`, else `gh auth token`. Without one
+the folder shows a key, which looks again and otherwise says to run `gh auth login`. The folders are
+kept per profile in `live-folders.json`; their items are not saved.
+
 ## Profiles
 
 Each profile has its own session (cookies, history, extensions, site permissions), its own Favorites,

@@ -23,6 +23,8 @@
 					"effect/Stdio",
 					"effect/ai",
 					"effect/cli",
+					"effect/http",
+					"effect/process",
 					"effect/rpc",
 					"effect/socket",
 					"@effect/platform-browser",

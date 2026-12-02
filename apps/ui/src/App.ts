@@ -24,6 +24,9 @@ import {
 	SIDEBAR_WIDTH,
 	ShellCommand,
 	GroupId,
+	isItemTab,
+	type LiveFolder,
+	LiveFolderId,
 	type Tab,
 	type TabGroup,
 	TabId,
@@ -84,6 +87,10 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedStopAgents: {},
 	ClickedGroupHeader: { id: GroupId },
 	ClickedCloseGroup: { id: GroupId },
+	ClickedLiveFolderHeader: { id: LiveFolderId },
+	ClickedLiveFolderItem: { id: LiveFolderId, url: Schema.String },
+	ClickedLiveFolderKey: { id: LiveFolderId },
+	RightClickedLiveFolder: { id: LiveFolderId },
 	StartedDraggingTab: { id: TabId },
 	EndedDraggingTab: {},
 	DraggedTabOver: { slot: DropSlot },
@@ -605,6 +612,94 @@ const TodayRows = (h: H, today: ReadonlyArray<Tab>, groups: ReadonlyArray<TabGro
 	})
 }
 
+/** What a live folder shows at the right of its header: its key, that it is reading, or how many it has. */
+const LiveFolderStatusView = (h: H, folder: LiveFolder) =>
+	Match.value(folder.status).pipe(
+		Match.when("SignedOut", () =>
+			h.button
+				.class("live-folder-key")
+				.attrs({ "aria-label": "Sign in to GitHub", title: "Sign in to GitHub" })
+				.on("click", AppMessage.ClickedLiveFolderKey({ id: folder.id }))
+				.children(Icon(h, "key")),
+		),
+		Match.when("Loading", () => h.span.class("live-folder-spinner").attr("aria-label", "Loading")),
+		Match.when("Failed", () =>
+			h.span
+				.class("live-folder-failed")
+				.attrs({
+					title: folder.error ?? "Could not reach GitHub",
+					"aria-label": "Could not reach GitHub",
+				})
+				.children("!"),
+		),
+		Match.when("Ready", () => h.span.class("live-folder-count").children(String(folder.items.length))),
+		Match.exhaustive,
+	)
+
+/** The line a live folder shows in place of items it has none of. */
+const liveFolderEmpty = (folder: LiveFolder): string | null =>
+	Match.value(folder.status).pipe(
+		Match.when("SignedOut", () => "Click the key to sign in to GitHub"),
+		Match.when("Ready", () => (folder.items.length === 0 ? "No open pull requests" : null)),
+		Match.whenOr("Loading", "Failed", () => null),
+		Match.exhaustive,
+	)
+
+/**
+ * A live folder, as Arc's: a folder above the Pinned tabs that fills itself. Its header collapses it,
+ * right-clicked it has its menu (refresh, remove), and each item opens its tab, or the one already on it.
+ */
+const LiveFolderView = (h: H, folder: LiveFolder, activeUrl: string | null) => {
+	const empty = liveFolderEmpty(folder)
+	return h.div
+		.key(folder.id)
+		.class("live-folder", folder.collapsed && "collapsed")
+		.on("contextmenu", AppMessage.RightClickedLiveFolder({ id: folder.id }), { preventDefault: true })
+		.children(
+			h.div.class("live-folder-header").children(
+				h.button
+					.class("live-folder-toggle")
+					.attrs({ "aria-expanded": String(!folder.collapsed), title: folder.name })
+					.on("click", AppMessage.ClickedLiveFolderHeader({ id: folder.id }))
+					.children(Icon(h, "folder"), h.span.class("live-folder-name").children(folder.name)),
+				LiveFolderStatusView(h, folder),
+			),
+			!folder.collapsed &&
+				h.ul.class("tabs live-folder-items").children(
+					folder.items.map((item) =>
+						h.li
+							.key(item.url)
+							.class(
+								"tab",
+								"live-folder-item",
+								item.role === "Reviewer" && "review",
+								activeUrl !== null && isItemTab(item.url, activeUrl) && "active",
+								item.draft && "draft",
+							)
+							.children(
+								h.button
+									.class("tab-select")
+									.attr(
+										"title",
+										`${item.repository} #${item.number}${item.draft ? " (draft)" : ""}${item.role === "Reviewer" ? " · review requested" : ""}`,
+									)
+									.on(
+										"click",
+										AppMessage.ClickedLiveFolderItem({ id: folder.id, url: item.url }),
+									)
+									.children(
+										h.span
+											.class("live-folder-item-glyph")
+											.children(Icon(h, "pull-request")),
+										h.span.class("tab-title").children(item.title),
+									),
+							),
+					),
+					empty !== null && h.li.class("live-folder-empty").children(empty),
+				),
+		)
+}
+
 const IconButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
 	h.button.class("icon-button").attr("aria-label", label).on("click", message).children(Icon(h, glyph))
 
@@ -628,6 +723,8 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	const favorites = inPane("Favorite")
 	const pinned = inPane("Pinned")
 	const today = inPane("Today")
+	const folders = (model.browser?.liveFolders ?? []).filter((each) => each.profile === profile.id)
+	const activeUrl = tabs.find((tab) => tab.id === profile.activeTabId)?.url ?? null
 	const dragging = active && model.dragging !== null
 	const offScreen = new Set(model.offScreen)
 	const pane: Pane = {
@@ -638,7 +735,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
 	// The line parts Pinned from Today, so with nothing pinned it goes; the row stays while Clear has work.
-	const parted = pinned.length > 0 || dragging
+	const parted = pinned.length > 0 || folders.length > 0 || dragging
 	return h.div
 		.class("profile-pane", active && "active")
 		.attr("aria-label", profile.name)
@@ -676,44 +773,48 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 				// The list's rows glide inside its group, which clips them to the list (`styles.css`).
 				.style({ viewTransitionName: active ? "tab-list" : "none" })
 				.children(
-				(pinned.length > 0 || dragging) &&
-					DropZone(
-						h.div.class("pinned-zone", pinned.length === 0 && "empty"),
-						"Pinned",
-						pinned.length,
-					).children(
-						pinned.length === 0
-							? h.span.class("zone-hint").children("Drop here to pin")
-							: h.ul
-									.class("tabs")
-									.children(
-										pinned.map((each, index) =>
-											TabRow(h, each, index, pinned.length, pane),
+					folders.length > 0 &&
+						h.div
+							.class("live-folders")
+							.children(folders.map((folder) => LiveFolderView(h, folder, activeUrl))),
+					(pinned.length > 0 || dragging) &&
+						DropZone(
+							h.div.class("pinned-zone", pinned.length === 0 && "empty"),
+							"Pinned",
+							pinned.length,
+						).children(
+							pinned.length === 0
+								? h.span.class("zone-hint").children("Drop here to pin")
+								: h.ul
+										.class("tabs")
+										.children(
+											pinned.map((each, index) =>
+												TabRow(h, each, index, pinned.length, pane),
+											),
 										),
-									),
-					),
-				(parted || today.length > 0) &&
-					h.div
-						.class("divider")
-						// Named only in the active pane: a view transition needs each name once.
-						.style({ viewTransitionName: active ? "divider" : "none" })
-						.children(
-							parted && h.hr,
-							today.length > 0 &&
-								h.button
-									.class("clear")
-									.on("click", AppMessage.ClickedClearToday())
-									.children(Icon(h, "clear"), "Clear"),
 						),
-				h.button
-					.class("new-tab", palette === "NewTab" && "opening")
-					.style({ viewTransitionName: active ? "new-tab" : "none" })
-					.on("click", AppMessage.ClickedNewTab())
-					.children(Icon(h, "plus"), "New Tab"),
-				DropZone(h.div.class("today-zone"), "Today", today.length).children(
-					h.ul.class("tabs").children(TodayRows(h, today, model.browser?.groups ?? [], pane)),
+					(parted || today.length > 0) &&
+						h.div
+							.class("divider")
+							// Named only in the active pane: a view transition needs each name once.
+							.style({ viewTransitionName: active ? "divider" : "none" })
+							.children(
+								parted && h.hr,
+								today.length > 0 &&
+									h.button
+										.class("clear")
+										.on("click", AppMessage.ClickedClearToday())
+										.children(Icon(h, "clear"), "Clear"),
+							),
+					h.button
+						.class("new-tab", palette === "NewTab" && "opening")
+						.style({ viewTransitionName: active ? "new-tab" : "none" })
+						.on("click", AppMessage.ClickedNewTab())
+						.children(Icon(h, "plus"), "New Tab"),
+					DropZone(h.div.class("today-zone"), "Today", today.length).children(
+						h.ul.class("tabs").children(TodayRows(h, today, model.browser?.groups ?? [], pane)),
+					),
 				),
-			),
 		)
 }
 
@@ -1044,6 +1145,13 @@ const AppNoDeps = AppDef.make({
 		ClickedForward: ($) => $.run(runAction("GoForward")),
 		ClickedReload: ($) => $.run(runAction("Reload")),
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
+		ClickedLiveFolderHeader: ($, { id }) =>
+			$.run(send(ShellCommand.cases.ToggleLiveFolderCollapsed.make({ id }))),
+		ClickedLiveFolderItem: ($, { id, url }) =>
+			$.run(send(ShellCommand.cases.OpenLiveFolderItem.make({ id, url }))),
+		ClickedLiveFolderKey: ($, { id }) => $.run(send(ShellCommand.cases.ConnectLiveFolder.make({ id }))),
+		RightClickedLiveFolder: ($, { id }) =>
+			$.run(send(ShellCommand.cases.ShowLiveFolderMenu.make({ id }))),
 		ClickedGroupHeader: ($, { id }) => $.run(send(ShellCommand.cases.ToggleGroupCollapsed.make({ id }))),
 		ClickedCloseGroup: ($, { id }) => $.run(send(ShellCommand.cases.CloseGroup.make({ id }))),
 		StartedDraggingTab: ($, { id }) => $.evolve({ dragging: id }),

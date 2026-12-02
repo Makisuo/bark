@@ -34,6 +34,7 @@ export const ActionId = Schema.Literals([
 	"OpenUiDevTools",
 	"ImportFromArc",
 	"ToggleAgentControl",
+	"NewPullRequestsFolder",
 ])
 export type ActionId = typeof ActionId.Type
 
@@ -73,6 +74,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "OpenUiDevTools", title: "Browser UI Developer Tools", shortcut: "⌥⇧⌘I" },
 	{ id: "ImportFromArc", title: "Import from Arc…", shortcut: null },
 	{ id: "ToggleAgentControl", title: "Allow or Stop Agent Control", shortcut: null },
+	{ id: "NewPullRequestsFolder", title: "New Pull Requests Folder", shortcut: null },
 ]
 
 export const actionOf = (id: ActionId): Action => {
@@ -120,6 +122,15 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 		Match.when("PreviousProfile", () => state.profiles.at(0)?.id !== state.activeProfileId),
 		Match.when("ClearToday", () => state.tabs.some((each) => each.zone === "Today")),
 		Match.when("ResetSidebarWidth", () => state.sidebarVisible && state.sidebarWidth !== SIDEBAR_WIDTH),
+		// One per profile: a second would show the same pull requests.
+		Match.when(
+			"NewPullRequestsFolder",
+			() =>
+				!state.liveFolders.some(
+					(folder) =>
+						folder.profile === state.activeProfileId && folder.source === "GitHubPullRequests",
+				),
+		),
 		Match.exhaustive,
 	)
 }
