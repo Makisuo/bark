@@ -637,6 +637,19 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const isDriven = (id: TabId) => agent.driving.includes(id)
 
+		/** Which page opened each tab or popup window, for a download in it to count as its opener's. */
+		const openers = new Map<TabId, TabId>()
+
+		/** Whether an agent drives the page, or a page that opened it (a link to a new tab, a popup). */
+		const drivenOrOpenedByDriven = (id: TabId) => {
+			let at: TabId | undefined = id
+			for (let hops = 0; at !== undefined && hops < 10; hops++) {
+				if (isDriven(at)) return true
+				at = openers.get(at)
+			}
+			return false
+		}
+
 		/**
 		 * A tab an agent drives keeps rendering while it is in the background, so it can be screenshotted
 		 * and clicked without being switched to: its view stays in the window, just over the UI's view and
@@ -850,6 +863,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const after = withoutTab(owner.order, owner.activeTabId, id)
 			owner.order = after.order
 			if (isDriven(id)) agent = { ...agent, driving: agent.driving.filter((each) => each !== id) }
+			openers.delete(id)
 			window.contentView.removeChildView(open.view)
 			// A destroyed tab the extensions already dropped in their own `destroyed`, and they refuse one.
 			if (!open.contents.isDestroyed()) {
@@ -1124,9 +1138,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// A popup with window features (OAuth sign-in, a payment sheet) stays a real window, so
 				// `window.opener` keeps working; links that open a tab become one.
 				if (disposition === "new-window") return { action: "allow" }
-				openTab(owner, target, disposition !== "background-tab", "Today")
+				const opened = openTab(owner, target, disposition !== "background-tab", "Today")
+				openers.set(tabIdOf(opened.webContents), id)
 				return { action: "deny" }
 			})
+			contents.on("did-create-window", (popup) => openers.set(tabIdOf(popup.webContents), id))
 			contents.on("context-menu", (_event, params) => contextMenu(contents, params))
 			contents.on("destroyed", () => close(id))
 
@@ -1324,7 +1340,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Opening or showing a file takes the user to another app; the bucket has done its job.
 			beforeMenuAction: closeOverlay,
 			admit: (contents) =>
-				admitDownload === null || !isDriven(tabIdOf(contents))
+				admitDownload === null ||
+				// BOUNDARY: Electron types it as always there, but a download the session starts has none.
+				(contents as Electron.WebContents | null) === null ||
+				!drivenOrOpenedByDriven(tabIdOf(contents))
 					? Promise.resolve(true)
 					: admitDownload(contents),
 		})

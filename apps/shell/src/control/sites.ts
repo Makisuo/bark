@@ -78,16 +78,38 @@ const matches = (host: string, pattern: string) => {
 	return host === wanted || host.endsWith(`.${wanted}`)
 }
 
+/**
+ * The host a URL is for, as the lists match it: lower case, without the trailing dot DNS allows
+ * (`chase.com.` is `chase.com`), and looking through `view-source:` to the page it shows.
+ */
+export const hostOf = (url: string): string => {
+	const inner = url.replace(/^(view-source:)+/i, "")
+	try {
+		return new URL(inner).hostname.toLowerCase().replace(/\.+$/, "")
+	} catch {
+		return ""
+	}
+}
+
 /** The host an agent must ask about before acting on `url`, or `null` when it may go ahead. */
 export const sensitiveHost = (url: string, sites: AgentSites): string | null => {
-	let host: string
-	try {
-		host = new URL(url).hostname.toLowerCase()
-	} catch {
-		return null
-	}
+	const host = hostOf(url)
 	if (host === "") return null
 	if ((sites.allow ?? []).some((pattern) => matches(host, pattern))) return null
 	const listed = [...DEFAULT_SENSITIVE, ...(sites.ask ?? [])].some((pattern) => matches(host, pattern))
 	return listed || LOOKS_LIKE_A_BANK.test(`${host}.`) ? host : null
 }
+
+/** Password managers' extensions, by Chrome Web Store id: their popups show and fill saved passwords. */
+const PASSWORD_MANAGERS: ReadonlySet<string> = new Set([
+	"nngceckbapebfimnlniiiahkandclblb", // Bitwarden
+	"aeblfdkhhhdcdjpifhhbdiojplfjncoa", // 1Password
+	"hdokiejnpimakedhajhdlcegeplioahd", // LastPass
+	"fdjamakpfbbddfjaooikfcpapjohcfmg", // Dashlane
+	"ghmbeldphafepmbegfdlkpapadhbakde", // Proton Pass
+	"bfogiafebfohielmmehodmfbbebbbpei", // Keeper
+	"pnlccmojcmeohlpggmfnbbiapkmbliob", // RoboForm
+	"fooolghllnmhmmndgjiamiiodkpenpbb", // NordPass
+])
+
+export const isPasswordManager = (extensionId: string) => PASSWORD_MANAGERS.has(extensionId)

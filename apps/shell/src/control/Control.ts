@@ -19,25 +19,16 @@ import {
 import { ControlError, ControlRpcs, PROTOCOL_VERSION } from "@bark/control"
 import { DiscoveryJson, discoveryFile, socketPath, socketPid } from "@bark/control/paths"
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer"
-import { Cause, Effect, FiberHandle, Layer, Option, Queue, Schema, Stream } from "effect"
+import { Cause, Effect, FiberHandle, Layer, Option, Queue, Schema, Semaphore, Stream } from "effect"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { SocketServer } from "effect/socket"
 import { app, dialog } from "electron"
-import {
-	appendFile,
-	chmodSync,
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs"
+import { appendFile, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
 import { makePages } from "./pages.ts"
 import { makePopups } from "./popups.ts"
-import { readAgentSites, sensitiveHost } from "./sites.ts"
+import { hostOf, isPasswordManager, readAgentSites, sensitiveHost } from "./sites.ts"
 
 /** Whether a process is running: signal 0 only checks. */
 const alive = (pid: number) => {
@@ -78,12 +69,15 @@ const removeOwnDiscovery = (file: string) => {
 /** How long a question to the user waits before it counts as a no. */
 const ASK_TIMEOUT_MS = 60_000
 const DEFAULT_TIMEOUT_MS = 10_000
+/** How long `eval` may run: a promise that never settles must not hold the request forever. */
+const EVAL_TIMEOUT_MS = 30_000
 
 /** How long a tab stays driven after an agent last acted on it. */
 const DRIVEN_IDLE_MS = 10 * 60_000
 
 /** What asks the user first. "Allow Until Stopped" covers the rest of it until Stop or agent control is off. */
 type Sensitive =
+	| "permissions"
 	| "eval"
 	| "upload"
 	| "sensitive-field"
@@ -199,6 +193,8 @@ export const serveControl = Effect.gen(function* () {
 	const ask = (client: number, kind: Sensitive, message: string, detail: string) =>
 		Effect.gen(function* () {
 			if (allowed.has(kind)) return
+			// A hidden window's dialog would be a sheet nobody sees: show the window, without taking focus.
+			if (!browser.window.isVisible()) browser.window.showInactive()
 			const response = yield* Effect.callback<number>((resume) => {
 				const controller = new AbortController()
 				const timer = setTimeout(() => controller.abort(), ASK_TIMEOUT_MS)
@@ -268,12 +264,21 @@ export const serveControl = Effect.gen(function* () {
 					)
 		})
 
+	const activeUrl = () => {
+		const id = browser.activeTabId()
+		return id === null ? "" : (browser.contentsOf(id)?.getURL() ?? "")
+	}
+
 	/** Agents may open the web, never local files or scripts by URL; sensitive sites ask first. */
 	const allowedUrl = (client: number, input: string) =>
 		Effect.gen(function* () {
 			const url = resolveInput(input)
-			if (/^(javascript|file):/i.test(url))
-				return yield* fail("Denied", "javascript: and file: URLs cannot be opened by an agent")
+			// Only the web: no files, scripts, `view-source:` or other browser and extension pages.
+			if (!/^https?:\/\//i.test(url) && url !== "about:blank")
+				return yield* fail(
+					"Denied",
+					`Agents may open http, https and about:blank URLs only, not ${url.slice(0, 60)}`,
+				)
 			yield* guardSite(client, url)
 			return url
 		})
@@ -308,7 +313,10 @@ export const serveControl = Effect.gen(function* () {
 							return yield* fail("NotAvailable", `No group ${group}`)
 						const tab = browser.openTab("about:blank", background !== true, zone ?? "Today")
 						if (group !== undefined) browser.addToGroup(group, [tab])
-						yield* enter(client.id, "tab_open", tab)
+						// A tab that could not be made the agent's is not left behind empty.
+						yield* enter(client.id, "tab_open", tab).pipe(
+							Effect.tapError(() => Effect.sync(() => browser.close(tab))),
+						)
 						return yield* load(tab, resolved, DEFAULT_TIMEOUT_MS)
 					}),
 				tab_select: ({ tab }, { client }) =>
@@ -388,6 +396,8 @@ export const serveControl = Effect.gen(function* () {
 					),
 				action_run: ({ id }, { client }) =>
 					enterBrowser(client.id, "action_run").pipe(
+						// Most actions act on the active tab, so its site is asked about as a tab request's is.
+						Effect.andThen(Effect.suspend(() => guardSite(client.id, activeUrl()))),
 						Effect.andThen(
 							actionAvailable(id, browser.state())
 								? Effect.sync(() => browser.run(ShellCommand.cases.RunAction.make({ id })))
@@ -398,7 +408,15 @@ export const serveControl = Effect.gen(function* () {
 				site_permission: ({ tab, permission, setting }, { client }) =>
 					Effect.gen(function* () {
 						const id = yield* enter(client.id, "site_permission", tab)
-						browser.setSitePermission(permission, setting, yield* tabContents(id))
+						const contents = yield* tabContents(id)
+						if (setting === "Allow")
+							yield* ask(
+								client.id,
+								"permissions",
+								`Allow this site to use the ${permission.toLowerCase()}?`,
+								`For ${hostOf(contents.getURL())}`,
+							)
+						browser.setSitePermission(permission, setting, contents)
 					}),
 				site_mute: ({ tab, muted }, { client }) =>
 					Effect.gen(function* () {
@@ -418,7 +436,7 @@ export const serveControl = Effect.gen(function* () {
 							client.id,
 							"clear-data",
 							"Clear this site's cookies and data?",
-							`It signs you out of ${new URL(contents.getURL()).host}.`,
+							`It signs you out of ${hostOf(contents.getURL())}.`,
 						)
 						yield* Effect.promise(() => browser.clearSiteData(contents))
 					}),
@@ -452,6 +470,13 @@ export const serveControl = Effect.gen(function* () {
 				extension_popup: ({ id }, { client }) =>
 					Effect.gen(function* () {
 						yield* enterBrowser(client.id, "extension_popup")
+						if (isPasswordManager(id))
+							yield* ask(
+								client.id,
+								`site:extension:${id}`,
+								"Let an agent open your password manager?",
+								"Its popup shows and fills your saved passwords.",
+							)
 						const popup = yield* popups.open(id)
 						yield* drive(popup.tab)
 						return popup
@@ -609,7 +634,18 @@ export const serveControl = Effect.gen(function* () {
 							"Run JavaScript in this page?",
 							`On ${(yield* tabContents(id)).getURL()}:\n\n${expression.slice(0, 500)}`,
 						)
-						return yield* pages.evaluate(id, expression)
+						return yield* pages.evaluate(id, expression).pipe(
+							Effect.timeoutOrElse({
+								duration: EVAL_TIMEOUT_MS,
+								orElse: () =>
+									Effect.fail(
+										fail(
+											"Timeout",
+											`The script did not finish in ${EVAL_TIMEOUT_MS / 1000}s`,
+										),
+									),
+							}),
+						)
 					}),
 				dialog: ({ tab, accept, text }, { client }) =>
 					Effect.gen(function* () {
@@ -684,6 +720,8 @@ export const serveControl = Effect.gen(function* () {
 		)
 	})
 	const stop = FiberHandle.clear(server)
+	/** Starting and stopping one at a time: quick toggles must not interleave them. */
+	const lifecycle = yield* Semaphore.make(1)
 
 	const services = yield* Effect.context<never>()
 	const runFork = Effect.runForkWith(services)
@@ -702,35 +740,19 @@ export const serveControl = Effect.gen(function* () {
 		const next = browser.state().agent.enabled
 		if (next === enabled) return
 		enabled = next
-		runFork(next ? start : stop)
+		runFork(lifecycle.withPermit(next ? start : stop))
 	})
-	/**
-	 * While control is on, the socket must be there for agents to find. Should anything remove it from
-	 * under the server, the server starts again on a fresh one.
-	 */
-	let restarting = false
-	const watchdog = setInterval(() => {
-		if (!enabled || restarting || existsSync(socket)) return
-		restarting = true
-		runFork(
-			Effect.logWarning(`Agent control socket ${socket} is gone: starting again`).pipe(
-				Effect.andThen(stop),
-				Effect.andThen(start),
-				Effect.ensuring(Effect.sync(() => (restarting = false))),
-			),
-		)
-	}, 2_000)
-	yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(watchdog)))
-
 	// Stop drops every connection; control stays on for the next agent.
 	browser.onStopAgents(() =>
 		runFork(
-			Effect.andThen(
-				stop,
-				Effect.suspend(() => {
-					releaseAll()
-					return enabled ? start : Effect.void
-				}),
+			lifecycle.withPermit(
+				Effect.andThen(
+					stop,
+					Effect.suspend(() => {
+						releaseAll()
+						return enabled ? start : Effect.void
+					}),
+				),
 			),
 		),
 	)

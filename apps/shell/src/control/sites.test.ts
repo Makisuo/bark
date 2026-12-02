@@ -29,6 +29,12 @@ describe("sensitiveHost", () => {
 		expect(sensitiveHost("https://corp.example/", sites)).toBeNull()
 	})
 
+	it("sees through a trailing dot and view-source:", () => {
+		expect(sensitiveHost("https://chase.com./", {})).toBe("chase.com")
+		expect(sensitiveHost("https://www.chase.com../login", {})).toBe("www.chase.com")
+		expect(sensitiveHost("view-source:https://chase.com/", {})).toBe("chase.com")
+	})
+
 	it("lets the user allow a site from the list", () => {
 		expect(sensitiveHost("https://www.paypal.com/", { allow: ["paypal.com"] })).toBeNull()
 	})
