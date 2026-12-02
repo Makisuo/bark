@@ -21,7 +21,7 @@ import {
 } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Clock, Effect, Layer, Schema, Stream } from "effect"
 import { detailOf, kindOf } from "./download-text.ts"
 import { type Glyph, Icon } from "./Icon.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
@@ -299,7 +299,12 @@ const DownloadsNoDeps = DownloadsDef.make({
 		Subscription.make(
 			"browserState",
 			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.states)).pipe(
-				Stream.map((state) => DownloadsMessage.ChangedBrowserState({ state, now: Date.now() })),
+				// The time comes from Effect's clock, so a test can say when "3 days ago" is counted from.
+				Stream.mapEffect((state) =>
+					Effect.map(Clock.currentTimeMillis, (now) =>
+						DownloadsMessage.ChangedBrowserState({ state, now }),
+					),
+				),
 			),
 		),
 		openOf(model.browser) !== null &&
