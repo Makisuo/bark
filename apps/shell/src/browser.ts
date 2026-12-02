@@ -69,6 +69,7 @@ import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
 import { importPlan } from "./arc.ts"
 import { importArcCookies, readArcLibrary } from "./arc-import.ts"
+import { createDownloads } from "./downloads.ts"
 import { sidebarEasing, tabBounds } from "./layout.ts"
 import {
 	type Decision,
@@ -365,6 +366,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			extensions: profile.session.extensions
 				.getAllExtensions()
 				.map(({ id, name, version }) => ({ id, name, version, pinned: profile.pinned.has(id) })),
+			downloads: downloads.list(),
 			partition: profile.partition,
 			themes: allThemes(themes),
 			themeId: activeTheme(themes).id,
@@ -539,15 +541,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (next !== undefined) selectProfile(next)
 		}
 
-		/** Lays the overlay's view over the window and gives it the keyboard. */
-		const openOverlay = (next: Overlay) => {
+		/**
+		 * Lays the overlay's view over the window and gives it the keyboard, unless it is only peeking (the
+		 * downloads on hover), when the page keeps it.
+		 */
+		const openOverlay = (next: Overlay, focus = true) => {
 			// Opened while the last one animates away: the view stays, and the UI turns the exit around.
 			clearTimeout(overlayExit)
 			overlayExit = undefined
 			overlay = next
 			stackOverlay()
 			layout()
-			overlayView.webContents.focus()
+			if (focus) overlayView.webContents.focus()
 			publish()
 		}
 
@@ -651,6 +656,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}
 			if (overlay?._tag !== "ThemeEditor") openOverlay(Overlay.cases.ThemeEditor.make({}))
 			changeThemes(addThemes(themes, found.value))
+		}
+
+		/**
+		 * Peeks at the downloads, or shows them all. A peek opens only over nothing else, so hovering the
+		 * bucket never takes the place of the palette or a popover; showing them all again closes them.
+		 */
+		const openDownloads = (anchor: Rect | null, expanded: boolean) => {
+			const open = overlay?._tag === "Downloads" ? overlay : null
+			if (!expanded) {
+				if (overlay === null) openOverlay(Overlay.cases.Downloads.make({ anchor, expanded }), false)
+				return
+			}
+			if (open?.expanded === true) return closeOverlay()
+			openOverlay(Overlay.cases.Downloads.make({ anchor: anchor ?? open?.anchor ?? null, expanded }))
 		}
 
 		/** Opens the site controls under their button, when there is a site to control. */
@@ -784,7 +803,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					}),
 				])
 				const taken = new Date().toLocaleString("sv-SE").replaceAll(":", ".").replace(" ", " at ")
-				writeText(join(app.getPath("downloads"), `Bark Screenshot ${taken}.png`), image.toPNG())
+				const file = join(app.getPath("downloads"), `Bark Screenshot ${taken}.png`)
+				writeFile(file, image.toPNG(), (error) => {
+					if (error === null) downloads.addFile(file)
+					else console.warn(`Could not write ${file}`, error)
+				})
 			})
 		}
 
@@ -1082,6 +1105,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				ShowProfileMenu: ({ id, x, y }) => profileMenu(id, x, y),
 				SetProfileIcon: ({ id, icon }) => setProfileIcon(id, icon),
+				RenameProfile: ({ id, name }) => renameProfile(id, name),
+				EditProfile: ({ id, x, y }) => editProfile(id, x, y),
 				ShowNewMenu: newMenu,
 				ShowTabMenu: ({ id }) => tabMenu(id),
 				ShowSiteMenu: ({ x, y }) => siteMenu(x, y),
@@ -1098,7 +1123,29 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				OpenArcImport: openArcImport,
 				ImportFromArc: ({ selection }) => importFromArc(selection),
+				OpenDownloads: ({ anchor, expanded }) => openDownloads(anchor, expanded),
+				OpenDownload: ({ id }) => {
+					closeOverlay()
+					downloads.open(id)
+				},
+				RevealDownload: ({ id }) => downloads.reveal(id),
+				CancelDownload: ({ id }) => downloads.cancel(id),
+				DragDownload: ({ id }) => downloads.startDrag(id, overlayView.webContents),
+				ShowDownloadMenu: ({ id }) => downloads.menu(id),
+				OpenDownloadsFolder: () => {
+					closeOverlay()
+					downloads.openFolder()
+				},
 			})
+
+		/** Every profile's downloads go to the one Downloads folder and the one bucket. */
+		const downloads = createDownloads({
+			uiSession: session.defaultSession,
+			window,
+			onChange: publish,
+			// Opening or showing a file takes the user to another app; the bucket has done its job.
+			beforeMenuAction: closeOverlay,
+		})
 
 		/**
 		 * Starts a profile: its session with the Chrome user agent, its extensions host and the Chrome Web
@@ -1152,6 +1199,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				savedSnapshot: "",
 				adding: null,
 			}
+			downloads.track(profileSession)
 			profileSession.extensions.on("extension-loaded", publish)
 			profileSession.extensions.on("extension-unloaded", publish)
 
@@ -1233,7 +1281,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				})
 				.then(({ response }) => {
 					if (response !== 0 || !profiles.includes(target) || tearingDown()) return
-					if (overlay?._tag === "ProfileIcon" && overlay.id === target.id) closeOverlay()
+					if (overlay?._tag === "EditProfile" && overlay.id === target.id) closeOverlay()
 					if (target === profile) {
 						const at = profiles.indexOf(target)
 						const neighbour = profiles[at - 1] ?? profiles[at + 1]
@@ -1251,9 +1299,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				})
 		}
 
-		/** Opens the profile's icon picker over its icon at `x`, `y` in the bottom bar. */
-		const openProfileIcon = (id: ProfileId, x: number, y: number) =>
-			openOverlay(Overlay.cases.ProfileIcon.make({ id, anchor: { x, y, width: 0, height: 0 } }))
+		/** Opens the profile's name and icon editor over its icon at `x`, `y` in the bottom bar. */
+		const editProfile = (id: ProfileId, x: number, y: number) =>
+			openOverlay(Overlay.cases.EditProfile.make({ id, anchor: { x, y, width: 0, height: 0 } }))
+
+		/** The longest name a profile can have: past it the bottom bar's tooltips and menus get unwieldy. */
+		const MAX_NAME = 40
+
+		const renameProfile = (id: ProfileId, name: string) => {
+			const target = profileOf(id)
+			const trimmed = name.trim().slice(0, MAX_NAME)
+			if (target === undefined || trimmed === "" || trimmed === target.name) return
+			target.name = trimmed
+			saveProfiles()
+			publish()
+		}
 
 		const setProfileIcon = (id: ProfileId, icon: ProfileIcon) => {
 			const target = profileOf(id)
@@ -1270,13 +1330,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			Menu.buildFromTemplate([
 				{ label: target.name, enabled: false },
 				{ type: "separator" },
-				{ label: "Change Icon…", click: () => openProfileIcon(id, x, y) },
+				{ label: "Edit Name and Icon…", click: () => editProfile(id, x, y) },
 				{ type: "separator" },
 				{
 					label: "Edit Theme…",
 					click: () => {
 						selectProfile(target)
-						if (overlay?._tag !== "ThemeEditor") runThemeAction("EditTheme")
+						if (overlay?._tag !== "ThemeEditor") runFootAction("EditTheme")
 					},
 				},
 				{ type: "separator" },
@@ -1365,13 +1425,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (placed !== undefined) move(placed.id, placed.zone === zone ? "Today" : zone, Infinity)
 		}
 
-		/** The theme editor sits by the sidebar, so either brings the sidebar back if it is hidden. */
-		const runThemeAction = (id: "EditTheme" | "ImportArcThemes") => {
-			const opening = id === "ImportArcThemes" || overlay?._tag !== "ThemeEditor"
+		/**
+		 * The theme editor and the downloads open from the sidebar's foot, so each brings the sidebar back if
+		 * it is hidden.
+		 */
+		const runFootAction = (id: "EditTheme" | "ImportArcThemes" | "ShowDownloads") => {
+			const opening =
+				id === "ImportArcThemes" ||
+				(id === "EditTheme" && overlay?._tag !== "ThemeEditor") ||
+				(id === "ShowDownloads" && !(overlay?._tag === "Downloads" && overlay.expanded))
 			if (opening && !sidebarVisible) toggleSidebar()
 			Match.value(id).pipe(
 				Match.when("EditTheme", toggleThemeEditor),
 				Match.when("ImportArcThemes", () => void importArcThemes()),
+				Match.when("ShowDownloads", () => openDownloads(null, true)),
 				Match.exhaustive,
 			)
 		}
@@ -1416,7 +1483,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					resize(SIDEBAR_WIDTH)
 					saveLayout()
 				}),
-				Match.whenOr("EditTheme", "ImportArcThemes", runThemeAction),
+				Match.whenOr("EditTheme", "ImportArcThemes", "ShowDownloads", runFootAction),
 				Match.when("ToggleFullScreen", () => window.setFullScreen(!window.isFullScreen())),
 				Match.whenOr("OpenDevTools", "OpenUiDevTools", (tools) =>
 					tools === "OpenDevTools"

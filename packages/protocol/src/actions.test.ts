@@ -46,6 +46,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
 	appearance: "Light",
+	downloads: [],
 	...overrides,
 })
 
@@ -64,6 +65,7 @@ describe("actionAvailable", () => {
 				"EditTheme",
 				"ImportArcThemes",
 				"NewProfile",
+				"ShowDownloads",
 			].toSorted(),
 		)
 	})

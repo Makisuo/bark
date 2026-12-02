@@ -8,6 +8,7 @@ import { ActionId } from "./actions.ts"
 import { ThemeMode } from "./color.ts"
 import { ProfileIcon, ProfileId } from "./profile.ts"
 import { ArcImport, ArcSelection } from "./arc.ts"
+import { Download, DownloadId } from "./downloads.ts"
 import { Overlay, PaletteMode, PermissionSetting, Rect, Site, SitePermission, ZoomDirection } from "./site.ts"
 import { Backdrop, Scheme, Theme, ThemeId } from "./theme.ts"
 
@@ -82,6 +83,8 @@ export const BrowserState = Schema.Struct({
 	appearance: Scheme,
 	/** How far the import from Arc is while its sheet is open, or `null` while it is not. */
 	arcImport: Schema.NullOr(ArcImport),
+	/** What was downloaded, newest first: the bucket at the sidebar's foot. */
+	downloads: Schema.Array(Download),
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -128,7 +131,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	SelectProfile: { id: ProfileId },
 	/** Opens the profile's native menu (icon, colour, delete) at `x`, `y`, where it was right-clicked. */
 	ShowProfileMenu: { id: ProfileId, x: Schema.Int, y: Schema.Int },
-	/** Gives the profile `icon`; the icon picker stays open to try another. */
+	/** Opens the profile's name and icon editor by `x`, `y`: its icon, or its name at the top of its pane. */
+	EditProfile: { id: ProfileId, x: Schema.Int, y: Schema.Int },
+	/** Renames the profile; a name that is only spaces leaves it as it was. */
+	RenameProfile: { id: ProfileId, name: Schema.String },
+	/** Gives the profile `icon`; the profile editor stays open to try another. */
 	SetProfileIcon: { id: ProfileId, icon: ProfileIcon },
 	/** Opens the bottom bar's plus menu (new tab, new profile) at the pointer. */
 	ShowNewMenu: {},
@@ -149,6 +156,21 @@ export const ShellCommand = Schema.TaggedUnion({
 	OpenArcImport: {},
 	/** Brings what the user chose over from Arc: the sheet then shows `ArcImport.Done`. */
 	ImportFromArc: { selection: ArcSelection },
+	/**
+	 * Peeks at the downloads (`expanded: false`) or shows them all. Asked to show them all while they
+	 * already are, it closes them. A peek never takes the keyboard from the page.
+	 */
+	OpenDownloads: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
+	/** Opens the downloaded file in its app, and closes the downloads. */
+	OpenDownload: { id: DownloadId },
+	/** Shows the downloaded file in the Finder. */
+	RevealDownload: { id: DownloadId },
+	CancelDownload: { id: DownloadId },
+	/** Starts dragging the downloaded file out of the window, to the Finder or another app. */
+	DragDownload: { id: DownloadId },
+	/** Opens the download's native context menu at the pointer. */
+	ShowDownloadMenu: { id: DownloadId },
+	OpenDownloadsFolder: {},
 })
 export type ShellCommand = typeof ShellCommand.Type
 
@@ -164,6 +186,15 @@ export {
 	ArcSpace,
 } from "./arc.ts"
 export { Channel } from "./channels.ts"
+export {
+	Download,
+	DownloadId,
+	downloadProgress,
+	DownloadState,
+	isActive,
+	THUMBNAIL_SCHEME,
+	thumbnailUrl,
+} from "./downloads.ts"
 export {
 	backdropFor,
 	type Hsl,

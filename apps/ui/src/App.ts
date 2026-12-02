@@ -9,8 +9,13 @@
  */
 import {
 	type ActionId,
+	type Backdrop,
+	backdropOf,
+	DEFAULT_THEME,
 	BrowserState,
 	clampSidebarWidth,
+	downloadProgress,
+	isActive,
 	paletteModeOf,
 	type Profile,
 	ProfileId,
@@ -23,10 +28,20 @@ import {
 } from "@bark/protocol"
 import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
-import { Effect, Layer, Option, Queue, Schema, Stream } from "effect"
+import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import { Favicon, Icon, Mark, ProfileIconView } from "./Icon.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
+import {
+	IDLE,
+	quiet,
+	shownOffset,
+	type SwipeContext,
+	type SwipeOutcome,
+	type SwipeState,
+	SWIPE_QUIET_MS,
+	wheel,
+} from "./swipe.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
 
@@ -51,6 +66,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedNew: {},
 	ClickedProfile: { id: ProfileId },
 	RightClickedProfile: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
+	ClickedProfileName: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
 	SwipedToProfile: { id: ProfileId },
 	ClickedClearToday: {},
 	ClickedToggleSidebar: {},
@@ -66,6 +82,11 @@ const AppMessage = UiSchema.TaggedEnum({
 	DraggedTabOver: { slot: DropSlot },
 	DroppedTab: { id: TabId, slot: DropSlot },
 	ClickedSpace: {},
+	EnteredBucket: {},
+	LeftBucket: {},
+	CompletedHoverIntent: {},
+	ClickedBucket: {},
+	CompletedMeasureBucket: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
 })
 type AppMessage = typeof AppMessage.Type
 
@@ -109,27 +130,16 @@ const TrackSidebarEdge = Mount.makeStream("TrackSidebarEdge", { args: {} }, (nod
 	),
 )
 
-/** How far past the first or last profile the panes give, as a share of the sidebar's width. */
-const SWIPE_RUBBER_BAND = 0.18
-/** The share of the sidebar's width a released swipe must have travelled to go to the next profile. */
-const SWIPE_COMMIT = 0.28
-/** A release faster than this, in pixels per millisecond, goes to the next profile however short it was. */
-const SWIPE_FLING = 0.6
-/** The wheel going quiet this long ends the gesture: the fingers, and their momentum, are done. */
-const SWIPE_QUIET_MS = 90
-
-/** Past either end the panes follow the fingers less and less, as a scroll view's rubber band does. */
-const rubberBand = (offset: number, width: number) => {
-	const limit = width * SWIPE_RUBBER_BAND
-	return (Math.sign(offset) * limit * Math.abs(offset)) / (Math.abs(offset) + limit)
-}
+/** How long the panes, and the window's theme, take to settle: `.profile-track`'s transition. */
+const SETTLE_MS = 460
+const SETTLE_EASE = "cubic-bezier(0.22, 1, 0.36, 1)"
 
 /**
- * Swipes between profiles with two fingers on the trackpad, as Arc does between spaces. The panes follow
- * the fingers (and their momentum) while the gesture lasts; let go past `SWIPE_COMMIT`, or with a flick,
- * and they settle on the next profile, which the shell is told to bring on screen; otherwise they spring
- * back. A gesture that starts more vertical than horizontal is left to scroll the tabs. The mount owns
- * the track's `transform`, so a change of profile from elsewhere (a dot, the keyboard) slides it too.
+ * Swipes between profiles with two fingers on the trackpad, as Arc does between spaces (`swipe.ts`
+ * decides; this draws). The panes follow the fingers, and so does the window: the next profile's theme
+ * fades in over the current one as its pane comes in. When the swipe lands on a profile the shell is told
+ * to bring it on screen. The mount owns the track's `transform` and the theme layers' opacity, so a change
+ * of profile from elsewhere (an icon, the keyboard) slides and fades them too.
  */
 const SwipeProfiles = Mount.makeStream(
 	"SwipeProfiles",
@@ -140,93 +150,109 @@ const SwipeProfiles = Mount.makeStream(
 				const track = node.querySelector<HTMLElement>(".profile-track")
 				if (track === null) return
 				let { ids, index } = initial
-				let tracking = false
-				let offset = 0
-				let velocity = 0
-				let lastAt = 0
-				let quiet: ReturnType<typeof setTimeout> | undefined
-				/** After a swipe lands, the rest of its momentum is swallowed until the wheel goes quiet. */
-				let settling = false
+				let state: SwipeState = IDLE
+				let quietTimer: ReturnType<typeof setTimeout> | undefined
+				let fadeTimer: ReturnType<typeof setTimeout> | undefined
+				/** The neighbour whose theme shows over the current one while the fingers drag. */
+				let showing: number | null = null
+				const context = (): SwipeContext => ({ index, count: ids.length, width: node.clientWidth })
 
-				const place = (animate: boolean) => {
-					const width = node.clientWidth
-					const atEdge = (offset > 0 && index === 0) || (offset < 0 && index === ids.length - 1)
-					const shown = atEdge
-						? rubberBand(offset, width)
-						: Math.max(-width, Math.min(width, offset))
-					track.style.transition = animate ? "" : "none"
+				/** The profiles' theme layers behind the window, in the profiles' order. */
+				const layers = () => [
+					...(node.closest(".app")?.querySelectorAll<HTMLElement>(".backdrop-layer") ?? []),
+				]
+
+				/**
+				 * Shows profile `base`'s theme, with `over`'s on top of it at `opacity`. Animated, the top
+				 * layer fades on the panes' curve.
+				 */
+				const paint = (base: number, over: number | null, opacity: number, animate: boolean) => {
+					clearTimeout(fadeTimer)
+					layers().forEach((layer, i) => {
+						const top = i === over
+						layer.style.transition =
+							top && animate ? `opacity ${SETTLE_MS}ms ${SETTLE_EASE}` : "none"
+						layer.style.zIndex = top ? "1" : "0"
+						layer.style.opacity = top ? String(opacity) : i === base ? "1" : "0"
+					})
+				}
+
+				/** Settles on `next` from `from`: its theme fades in over the old one, which then goes. */
+				const settleOn = (next: number, from: number) => {
+					track.style.transition = ""
+					track.style.transform = `translateX(${-next * 100}%)`
+					if (next === from) return
+					paint(from, next, 1, true)
+					fadeTimer = setTimeout(() => paint(next, null, 0, false), SETTLE_MS)
+				}
+
+				const follow = (offset: number) => {
+					const shown = shownOffset(offset, context())
+					track.style.transition = "none"
 					track.style.transform = `translateX(calc(${-index * 100}% + ${shown}px))`
-				}
-
-				const goTo = (next: number) => {
-					const id = ids[next]
-					if (id === undefined) return
-					index = next
-					Queue.offerUnsafe(queue, AppMessage.SwipedToProfile({ id }))
-				}
-
-				const release = () => {
-					tracking = false
-					const width = node.clientWidth
-					const far = Math.abs(offset) > width * SWIPE_COMMIT
-					const flung =
-						Math.abs(velocity) > SWIPE_FLING && Math.sign(velocity) === Math.sign(offset)
-					if (far || flung) goTo(index + (offset < 0 ? 1 : -1))
-					offset = 0
-					velocity = 0
-					place(true)
-				}
-
-				const wheel = (event: WheelEvent) => {
-					if (settling) {
-						if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) event.preventDefault()
-						clearTimeout(quiet)
-						quiet = setTimeout(() => (settling = false), SWIPE_QUIET_MS)
-						return
-					}
-					if (!tracking) {
-						if (Math.abs(event.deltaX) <= Math.abs(event.deltaY) || ids.length < 2) return
-						tracking = true
-						lastAt = event.timeStamp
-					}
-					event.preventDefault()
-					// A trackpad reports about every 8ms; events closer than that are not a faster swipe.
-					const elapsed = Math.max(8, event.timeStamp - lastAt)
-					lastAt = event.timeStamp
-					offset -= event.deltaX
-					velocity = velocity * 0.6 + (-event.deltaX / elapsed) * 0.4
-					clearTimeout(quiet)
-					// Dragged a whole pane over: it lands now, and the rest of the gesture is swallowed.
 					const neighbour = index + (offset < 0 ? 1 : -1)
-					if (Math.abs(offset) >= node.clientWidth && ids[neighbour] !== undefined) {
-						goTo(neighbour)
-						tracking = false
-						offset = 0
-						velocity = 0
-						settling = true
-						place(true)
-						quiet = setTimeout(() => (settling = false), SWIPE_QUIET_MS)
-						return
-					}
-					place(false)
-					quiet = setTimeout(release, SWIPE_QUIET_MS)
+					const progress = Math.min(1, Math.abs(shown) / Math.max(1, node.clientWidth))
+					showing = ids[neighbour] === undefined ? null : neighbour
+					paint(index, showing, progress, false)
 				}
 
-				place(false)
+				const apply = (outcome: SwipeOutcome) =>
+					Match.valueTags(outcome, {
+						Ignore: () => undefined,
+						Swallow: () => undefined,
+						Follow: ({ offset }) => follow(offset),
+						Land: ({ index: next }) => {
+							const from = index
+							const id = ids[next]
+							if (next !== from && id !== undefined) {
+								index = next
+								Queue.offerUnsafe(queue, AppMessage.SwipedToProfile({ id }))
+							}
+							// Springing back, the neighbour's theme fades back out with its pane.
+							if (next === from) paint(from, showing, 0, true)
+							showing = null
+							settleOn(index, from)
+						},
+					})
+
+				const step = (next: { state: SwipeState; outcome: SwipeOutcome }) => {
+					state = next.state
+					apply(next.outcome)
+				}
+
+				const onWheel = (event: WheelEvent) => {
+					const next = wheel(
+						state,
+						{ dx: event.deltaX, dy: event.deltaY, at: event.timeStamp },
+						context(),
+					)
+					if (next.outcome._tag === "Ignore") return
+					event.preventDefault()
+					step(next)
+					clearTimeout(quietTimer)
+					quietTimer = setTimeout(() => step(quiet(state, context())), SWIPE_QUIET_MS)
+				}
+
+				track.style.transform = `translateX(${-index * 100}%)`
+				paint(index, null, 0, false)
 				yield* Effect.acquireRelease(
-					Effect.sync(() => node.addEventListener("wheel", wheel, { passive: false })),
+					Effect.sync(() => node.addEventListener("wheel", onWheel, { passive: false })),
 					() =>
 						Effect.sync(() => {
-							clearTimeout(quiet)
-							node.removeEventListener("wheel", wheel)
+							clearTimeout(quietTimer)
+							clearTimeout(fadeTimer)
+							node.removeEventListener("wheel", onWheel)
 						}),
 				)
 				yield* Stream.runForEach(changes, (next) =>
 					Effect.sync(() => {
-						const moved = next.index !== index
+						const from = index
 						ids = next.ids
 						index = next.index
-						if (moved && !tracking) place(true)
+						if (state._tag === "Tracking") return
+						if (index !== from) settleOn(index, from)
+						// A profile added or taken away: its layers are new, and need their opacity.
+						else paint(index, null, 0, false)
 					}),
 				).pipe(Effect.forkScoped)
 			}),
@@ -286,6 +312,8 @@ const AppModel = Schema.Struct({
 	resizeFrom: Schema.NullOr(Schema.Int),
 	/** Whether the address bar's copy button shows that it just copied. */
 	copiedLink: Schema.Boolean,
+	/** Whether the pointer is on the bucket, which peeks at the downloads once it has rested there. */
+	hoveringBucket: Schema.Boolean,
 })
 type AppModel = typeof AppModel.Type
 
@@ -444,6 +472,17 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		.attr("aria-label", profile.name)
 		.prop("inert", !active)
 		.children(
+			h.button
+				.class("profile-header")
+				.attrs({ title: `Rename ${profile.name} or Change Its Icon`, "aria-haspopup": "dialog" })
+				.on("click", ({ x, y }) => AppMessage.ClickedProfileName({ id: profile.id, x, y }))
+				.on("contextmenu", ({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }), {
+					preventDefault: true,
+				})
+				.children(
+					ProfileIconView(h, profile.icon),
+					h.span.class("profile-header-name").children(profile.name),
+				),
 			(favorites.length > 0 || dragging) &&
 				DropZone(
 					h.div.class("favorites-zone", favorites.length === 0 && "empty"),
@@ -522,6 +561,27 @@ const ProfileButton = (h: H, profile: Profile, active: boolean, editing: boolean
 			preventDefault: true,
 		})
 		.children(ProfileIconView(h, profile.icon))
+
+/** The downloads' bucket at the sidebar's foot, where the downloads peek out from. */
+const BucketButton = Html.ref("App.bucket", "button")
+
+/** The bucket: an inbox, with a ring round it filling up while something downloads. */
+const Bucket = (h: H, browser: BrowserState | null) => {
+	const active = browser?.downloads.filter(isActive) ?? []
+	const total = active.reduce((sum, each) => sum + each.totalBytes, 0)
+	const received = active.reduce((sum, each) => sum + each.receivedBytes, 0)
+	const known = total > 0 && active.every((each) => downloadProgress(each) !== null)
+	const open = browser?.overlay?._tag === "Downloads"
+	return h.button
+		.ref(BucketButton)
+		.class("bucket", active.length > 0 && "busy", !known && "indeterminate", open && "open")
+		.attrs({ "aria-label": "Downloads", title: "Downloads" })
+		.style({ "--progress": `${(known ? received / total : 0.25) * 360}deg` })
+		.on("mouseenter", AppMessage.EnteredBucket())
+		.on("mouseleave", AppMessage.LeftBucket())
+		.on("click", AppMessage.ClickedBucket())
+		.children(Icon(h, "downloads"))
+}
 
 const Sidebar = (h: H, model: AppModel) => {
 	const browser = model.browser
@@ -618,7 +678,7 @@ const Sidebar = (h: H, model: AppModel) => {
 							),
 					),
 				h.footer.class("bottom-bar").children(
-					h.div.class("bottom-spacer"),
+					h.div.class("bottom-start").children(Bucket(h, browser)),
 					h.nav
 						.class("spaces")
 						.attr("aria-label", "Profiles")
@@ -638,6 +698,64 @@ const Sidebar = (h: H, model: AppModel) => {
 	)
 }
 
+/**
+ * How long the pointer rests on the bucket before the downloads peek out, so passing over it on the way to
+ * somewhere else shows nothing.
+ */
+class WaitForHoverIntent extends Command.Service<WaitForHoverIntent>()("bucket/WaitForHoverIntent", {
+	args: {},
+	success: AppMessage,
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() => Effect.sleep("140 millis").pipe(Effect.as(AppMessage.CompletedHoverIntent()))),
+	)
+}
+
+/** Where the bucket is, for the downloads' card and its stand-in in the overlay's view. */
+const measureBucket = (expanded: boolean) =>
+	HtmlCommand.measure(BucketButton, (rect) =>
+		AppMessage.CompletedMeasureBucket({
+			anchor: Option.match(rect, {
+				onNone: () => null,
+				onSome: ({ x, y, width, height }) => ({ x, y, width, height }),
+			}),
+			expanded,
+		}),
+	)
+
+/** A profile's theme as the window shows it in the system's current appearance. */
+const profileBackdrop = (browser: BrowserState, profile: Profile) =>
+	backdropOf(
+		browser.themes.find((theme) => theme.id === profile.themeId) ?? DEFAULT_THEME,
+		browser.appearance,
+	)
+
+const BackdropLayer = (h: H, backdrop: Backdrop) => {
+	const style = themeStyle(backdrop)
+	return h.div
+		.class("backdrop-layer")
+		.children(
+			h.div
+				.class("backdrop")
+				.style({ "--backdrop": style["--backdrop"] ?? "", "--grain": style["--grain"] ?? "0" }),
+		)
+}
+
+/**
+ * The window's colour: a layer for each profile's theme, stacked, of which `SwipeProfiles` shows the
+ * active profile's, and fades the next one's in over it as a swipe brings it in.
+ */
+const Backdrops = (h: H, browser: BrowserState | null) =>
+	h.div
+		.class("backdrops")
+		.attr("aria-hidden", "true")
+		.children(
+			browser === null
+				? BackdropLayer(h, shownTheme(browser).backdrop)
+				: browser.profiles.map((profile) => BackdropLayer(h, profileBackdrop(browser, profile))),
+		)
+
 const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
 
 const AppNoDeps = AppDef.make({
@@ -647,6 +765,7 @@ const AppNoDeps = AppDef.make({
 		dropSlot: null,
 		resizeFrom: null,
 		copiedLink: false,
+		hoveringBucket: false,
 	}),
 	update: {
 		// A new profile on screen slides in with its pane instead.
@@ -681,6 +800,8 @@ const AppNoDeps = AppDef.make({
 		ClickedNewTab: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "NewTab" }))),
 		ClickedNew: ($) => $.run(send(ShellCommand.cases.ShowNewMenu.make({}))),
 		ClickedProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
+		ClickedProfileName: ($, { id, x, y }) =>
+			$.run(send(ShellCommand.cases.EditProfile.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		RightClickedProfile: ($, { id, x, y }) =>
 			$.run(send(ShellCommand.cases.ShowProfileMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		SwipedToProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
@@ -714,6 +835,15 @@ const AppNoDeps = AppDef.make({
 				: $.evolve({ dropSlot: slot }),
 		DroppedTab: droppedTab,
 		ClickedSpace: ($) => $.run(runAction("EditTheme")),
+		EnteredBucket: ($) => $.evolve({ hoveringBucket: true }).run(WaitForHoverIntent.make({})),
+		LeftBucket: ($) => $.evolve({ hoveringBucket: false }),
+		CompletedHoverIntent: ($) =>
+			$.model.hoveringBucket && $.model.browser?.overlay === null
+				? $.run(measureBucket(false))
+				: $.model,
+		ClickedBucket: ($) => $.evolve({ hoveringBucket: false }).run(measureBucket(true)),
+		CompletedMeasureBucket: ($, { anchor, expanded }) =>
+			$.run(send(ShellCommand.cases.OpenDownloads.make({ anchor, expanded }))),
 	},
 	subscriptions: () => [
 		Subscription.make(
@@ -735,7 +865,7 @@ const AppNoDeps = AppDef.make({
 				"--sidebar-width": `${model.browser?.sidebarWidth ?? SIDEBAR_WIDTH}px`,
 			})
 			.children(
-				h.div.class("backdrop").attr("aria-hidden", "true"),
+				Backdrops(h, model.browser),
 				Sidebar(h, model),
 				h.div
 					.class("sidebar-edge")
@@ -756,7 +886,7 @@ const AppNoDeps = AppDef.make({
 
 export const App = AppNoDeps.pipe(
 	Component.provide(
-		Layer.mergeAll(WaitAfterCopy.layer, SendShellCommand.layer).pipe(
+		Layer.mergeAll(WaitAfterCopy.layer, WaitForHoverIntent.layer, SendShellCommand.layer).pipe(
 			Layer.provideMerge(ShellBridge.layer),
 		),
 	),
