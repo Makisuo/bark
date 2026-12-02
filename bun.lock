@@ -19,6 +19,7 @@
     },
     "apps/shell": {
       "name": "@bark/shell",
+      "version": "0.1.0",
       "dependencies": {
         "@bark/protocol": "workspace:*",
         "effect": "catalog:effect",
