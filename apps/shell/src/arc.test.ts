@@ -110,9 +110,13 @@ describe("importPlan", () => {
 			{ favorites: true, spaceIds: ["work"], cookies: false, extensionIds: [] },
 			new Set(["https://draft.example"]),
 		)
-		expect(plan).toEqual({
-			favorites: ["https://mail.example"],
-			pinned: ["https://spec.example"],
+		expect({
+			favorites: plan.favorites.map(({ url, title }) => ({ url, title })),
+			pinned: plan.pinned.map(({ url, title }) => ({ url, title })),
+			skipped: plan.skipped,
+		}).toEqual({
+			favorites: [{ url: "https://mail.example", title: "Saved fav" }],
+			pinned: [{ url: "https://spec.example", title: "The spec" }],
 			skipped: 2,
 		})
 	})

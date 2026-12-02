@@ -24,6 +24,12 @@ in the profile; Today tabs below it open newest first and go with Clear. Drag ta
 right-click one for its menu. Drag the sidebar's edge to resize it (double-click for the default width).
 Shortcuts: ⌘S slides the sidebar away, ⌘D pins or unpins the tab, ⇧⌘C copies its URL.
 
+As in Arc, a tab only has a page while it is needed. Favorites and Pinned tabs come back asleep at launch
+(and arrive asleep from an import), as their URL, title and icon, and load when first selected. A tab left
+unseen for an hour goes back to sleep, keeping its history, unless it is playing sound, has developer tools
+open, or is what a profile shows. The shell sends the UI the browser's state at most once a frame, and
+serves inline (`data:`) icons at short `bark-icon:` URLs instead of sending them every time.
+
 ## Profiles
 
 Each profile has its own session (cookies, history, extensions, site permissions), its own Favorites,
@@ -151,11 +157,24 @@ or `hidden`).
   has Stop, which disconnects every agent. Every request is logged to `agent-log.ndjson` in the profile.
 - **Extension popups**: `bark popup <extension id>` opens an extension's toolbar popup over the active
   tab, as clicking its button does, and gives the popup an id that every page command takes as `--tab`
-  (`bark --tab 6 snapshot -i`). `bark popups` lists the open ones, including those the user opened, and
-  `bark close-popup 6` closes one. A popup an agent works in stays open when it loses focus, until the
+  (`bark --tab p6 snapshot -i`). `bark popups` lists the open ones, including those the user opened, and
+  `bark close-popup p6` closes one. A popup an agent works in stays open when it loses focus, until the
   agent closes it, leaves it alone for ten minutes or the user presses Stop.
 - **JavaScript dialogs** (`alert`, `confirm`, `prompt`) a click opens are reported in its status and
   answered with `bark dialog accept|dismiss`.
+
+## The intro
+
+As Arc did, Bark opens with an animation and a sound the first time it launches: on grainy paper the mark
+is put together in ink (a dot, its counter, its stem), colour floods in behind it, and then the window opens
+through the mark's counter onto the browser, the cover crumbling away in grain. Its paper and ink are light
+or dark as the window is. A click or any key skips it, and **Help > Replay Intro** (or Replay Intro in the
+command palette) shows it again. It is drawn in the overlay view (`Intro.ts`), and `intro.json` in the
+profile directory records that it has played.
+
+The sound is not a file. `chime.ts` works it out as samples: a soft mallet note on each beat of the
+animation, a pad that swells to the opening, and a small reverb. The beats (`INTRO_BEATS`) are defined once
+there, and the animation's CSS takes its timing from them.
 
 ## Running it
 

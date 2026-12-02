@@ -3,12 +3,17 @@
  * (right of the sidebar) and, while one is open, the overlay's view over both: the command palette or the
  * site controls. Each profile has a persistent session of its own, where its tabs live and Chrome
  * extensions and the Chrome Web Store are installed, and its own tabs, which stay open while another
- * profile is on screen. The UI's two views get the whole `BrowserState` on every change and send back
- * `ShellCommand`s.
+ * profile is on screen. The UI's two views get the whole `BrowserState`, at most once a frame, and send
+ * back `ShellCommand`s.
+ *
+ * A tab has a page (a `WebContentsView`) only once it is needed, as in Arc: the saved Favorites and Pinned
+ * tabs come back asleep, as their URL, title and icon, and each wakes when it is first selected. A tab
+ * left unseen for an hour goes back to sleep, keeping its history.
  */
 import {
 	actionAvailable,
 	ArcImport,
+	type ArcItem,
 	type ArcLibrary,
 	type ArcImportStep,
 	type ArcSelection,
@@ -68,12 +73,13 @@ import {
 import { ElectronChromeExtensions } from "electron-chrome-extensions"
 import { installChromeWebStore, installExtension } from "electron-chrome-web-store"
 import { randomUUID } from "node:crypto"
-import { mkdirSync, readFileSync, rm, writeFile } from "node:fs"
+import { mkdirSync, readFileSync, rm, writeFile, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
 import { importPlan } from "./arc.ts"
 import { importArcCookies, readArcLibrary } from "./arc-import.ts"
 import { createDownloads } from "./downloads.ts"
+import { ICON_SCHEME, makeIcons } from "./favicons.ts"
 import { sidebarEasing, tabBounds } from "./layout.ts"
 import {
 	type Decision,
@@ -93,7 +99,7 @@ import {
 	type ProfileMeta,
 	readProfiles,
 } from "./profiles.ts"
-import { moveTab, type Placed, withoutTab } from "./tabs.ts"
+import { moveTab, type Placed, SavedTabs, sleepy, withoutTab } from "./tabs.ts"
 import {
 	activeTheme,
 	addThemes,
@@ -120,14 +126,22 @@ const PRELOAD = join(import.meta.dirname, "preload.cjs")
  * cannot keep the page from being clicked.
  */
 const OVERLAY_EXIT_DEADLINE_MS = 500
+/**
+ * The intro's opening is longer than the other overlays' exits (`INTRO_BEATS` in the UI's `chime.ts`), so
+ * its view may stay that much longer before it goes unasked.
+ */
+const INTRO_EXIT_DEADLINE_MS = 1500
+/**
+ * At launch the window waits for the intro's cover to be drawn before it shows. A UI that never says so
+ * (`StartedIntro`) must not leave the browser without a window: past this it shows anyway.
+ */
+const INTRO_START_DEADLINE_MS = 2000
 /** Chrome Web Store ids to install at startup if missing, comma separated: a dev and test convenience. */
 const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) => id !== "")
 
 const encodeState = Schema.encodeSync(BrowserStateSchema)
 const decodeCommand = Schema.decodeUnknownOption(ShellCommand)
 
-/** The Favorites and Pinned tabs, saved so they come back on the next launch, as Arc's do. */
-const SavedTabs = Schema.Array(Schema.Struct({ url: Schema.String, zone: TabZone }))
 const SavedTabsJson = Schema.fromJsonString(SavedTabs)
 const decodeSavedTabs = Schema.decodeUnknownOption(SavedTabsJson)
 const encodeSavedTabs = Schema.encodeSync(SavedTabsJson)
@@ -170,6 +184,21 @@ const savedThemesFile = () => join(app.getPath("userData"), "themes.json")
 const arcSidebarFile = () => join(app.getPath("appData"), "Arc", "StorableSidebar.json")
 /** Dragging on the theme editor edits the theme many times a second; it is written once it rests. */
 const THEME_SAVE_DELAY_MS = 300
+/**
+ * The UI is sent the state at most once in this long. A burst of changes (pages loading at launch, an
+ * import adding a hundred tabs) goes as one state, and a lone change still goes at once.
+ */
+const PUBLISH_INTERVAL_MS = 16
+/** The Favorites and Pinned tabs are written this long after the sidebar last changed. */
+const TABS_SAVE_DELAY_MS = 1000
+/** How often the tabs are checked for any that have gone unseen long enough to sleep. */
+const SLEEP_CHECK_MS = 60 * 1000
+
+/** Whether the profile has seen the intro, which plays the first time it launches. */
+const SeenIntroJson = Schema.fromJsonString(Schema.Struct({ played: Schema.Boolean }))
+const decodeSeenIntro = Schema.decodeUnknownOption(SeenIntroJson)
+const encodeSeenIntro = Schema.encodeSync(SeenIntroJson)
+const seenIntroFile = () => join(app.getPath("userData"), "intro.json")
 
 /** BOUNDARY: the file is whatever is on disk; a missing one reads as `undefined`. */
 const readText = (file: string): string | undefined => {
@@ -185,9 +214,14 @@ const readSavedThemes = (): SavedThemes => {
 	return decoded._tag === "Some" ? normalize(decoded.value) : NO_SAVED_THEMES
 }
 
-const readSavedTabs = (dir: string): typeof SavedTabs.Type => {
+const readSavedTabs = (dir: string): SavedTabs => {
 	const decoded = decodeSavedTabs(readText(join(dir, "sidebar.json")))
 	return decoded._tag === "Some" ? decoded.value : []
+}
+
+const readSeenIntro = () => {
+	const decoded = decodeSeenIntro(readText(seenIntroFile()))
+	return decoded._tag === "Some" && decoded.value.played
 }
 
 const readSavedLayout = () => {
@@ -239,22 +273,55 @@ const pinnedExtensionsFile = (profile: Profile) => join(profile.dir, "extensions
 /** What each site was allowed or refused in the site controls (`permissions.ts`). */
 const sitePermissionsFile = (profile: Profile) => join(profile.dir, "site-permissions.json")
 
+/** Where a sleeping tab was in its history, so it wakes with Back and Forward as they were. */
+interface History {
+	readonly entries: Array<Electron.NavigationEntry>
+	readonly index: number
+}
+
 interface OpenTab {
+	readonly id: TabId
 	readonly profile: Profile
-	readonly view: WebContentsView
+	/** Its page, or `null` while it sleeps. */
+	view: WebContentsView | null
 	/**
-	 * The view's WebContents. Kept apart because `view.webContents` reads as undefined once it is
-	 * destroyed, while this still answers `id` and `isDestroyed()`.
+	 * Its page's WebContents, `null` while it sleeps. Kept apart because `view.webContents` reads as
+	 * undefined once it is destroyed, while this still answers `id` and `isDestroyed()`.
 	 */
-	readonly contents: Electron.WebContents
-	/** What the tab was opened with: its URL until the first navigation commits. */
-	readonly requested: string
+	contents: Electron.WebContents | null
+	/**
+	 * The URL and title it sleeps with. Awake, `url` is what it was opened with until the first
+	 * navigation commits.
+	 */
+	url: string
+	title: string
 	favicon: string | null
+	/** Its history when it was put to sleep, or `null` for a tab that has not had a page yet. */
+	history: History | null
+	/** When it was last on screen (or opened, until it is), for putting it to sleep. */
+	lastShown: number
 }
 
 const urlOf = (open: OpenTab) => {
-	const url = open.contents.getURL()
-	return url === "" ? open.requested : url
+	const url = live(open)?.getURL() ?? ""
+	return url === "" ? open.url : url
+}
+
+/** The tab's page while it has one that is not destroyed. */
+const live = (open: OpenTab) =>
+	open.contents === null || open.contents.isDestroyed() ? undefined : open.contents
+
+/** Until a woken tab's page commits, its title is still the one it slept with. */
+const titleOf = (open: OpenTab) => {
+	const contents = live(open)
+	return contents === undefined || contents.getURL() === "" ? open.title : contents.getTitle()
+}
+
+/** A tab as it sleeps: saved, imported, or opened and not loaded yet. */
+interface SleepingTab {
+	readonly url: string
+	readonly title?: string | undefined
+	readonly favicon?: string | null | undefined
 }
 
 export class Browser extends Context.Service<Browser>()("bark/Browser", {
@@ -295,10 +362,27 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Every profile's tabs. */
 		const tabs = new Map<TabId, OpenTab>()
+		/** The tab each page is, by its `WebContents` id. */
+		const tabOfContents = new Map<number, TabId>()
+		let lastTabId = 0
+		/** The icons that are `data:` URLs, which the UI loads from the shell instead (`favicons.ts`). */
+		const icons = makeIcons()
+		// The UI's views are in the default session.
+		session.defaultSession.protocol.handle(ICON_SCHEME, (request) => {
+			const source = icons.source(request.url)
+			return source === undefined ? new Response(null, { status: 404 }) : fetch(source)
+		})
+		const iconUrl = (src: string | null) => (src === null ? null : icons.url(src))
 		const savedLayout = readSavedLayout()
 		let sidebarVisible = savedLayout.sidebarVisible
 		let sidebarWidth = savedLayout.sidebarWidth
-		let overlay: Overlay | null = null
+		/**
+		 * A profile's first launch opens on the intro, over everything from the window's first frame. It
+		 * is marked seen as it starts, so one that goes wrong is not what every launch after it opens on.
+		 */
+		const introduces = !readSeenIntro()
+		if (introduces) writeText(seenIntroFile(), encodeSeenIntro({ played: true }))
+		let overlay: Overlay | null = introduces ? Overlay.cases.Intro.make({}) : null
 		/** Set from an overlay's close until its view is off the page: the UI is animating it away. */
 		let overlayExit: ReturnType<typeof setTimeout> | undefined
 		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
@@ -347,19 +431,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** The tab groups, each with its tabs in the sidebar's order. A tab is in one group at most. */
 		let groups: Array<TabGroup> = []
 
-		const tabIdOf = (contents: Electron.WebContents) => TabId.make(String(contents.id))
+		const tabIdOf = (contents: Electron.WebContents) => tabOfContents.get(contents.id)
 
 		const tabOf = ({ id, zone }: Placed, open: OpenTab): Tab => {
-			const contents = open.view.webContents
+			const contents = live(open)
+			const history = contents?.navigationHistory
 			return {
 				id,
 				url: urlOf(open),
-				title: contents.getTitle(),
+				title: titleOf(open),
 				zone,
-				favicon: open.favicon,
-				loading: contents.isLoading(),
-				canGoBack: contents.navigationHistory.canGoBack(),
-				canGoForward: contents.navigationHistory.canGoForward(),
+				favicon: iconUrl(open.favicon),
+				loading: contents?.isLoading() ?? false,
+				canGoBack: history?.canGoBack() ?? (open.history !== null && open.history.index > 0),
+				canGoForward:
+					history?.canGoForward() ??
+					(open.history !== null && open.history.index < open.history.entries.length - 1),
 			}
 		}
 
@@ -390,8 +477,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				name: each.name,
 				themeId: each.themeId,
 				icon: each.icon,
-				// Only the profiles next to the active one can be swiped into view; the rest skip the work.
-				tabs: Math.abs(index - profiles.indexOf(profile)) <= 1 ? tabsOf(each) : [],
+				// Only the profiles next to the active one can be swiped into view; the rest skip the work. The
+				// active one's tabs are `tabs`.
+				tabs:
+					each !== profile && Math.abs(index - profiles.indexOf(profile)) <= 1 ? tabsOf(each) : [],
 				activeTabId: each.activeTabId,
 			})),
 			activeProfileId: profile.id,
@@ -409,10 +498,24 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			themes: allThemes(themes),
 			themeId: activeTheme(themes).id,
 			appearance: appearance(),
-			arcImport,
+			arcImport:
+				arcImport?._tag === "Ready"
+					? ArcImport.cases.Ready.make({ library: shownLibrary(arcImport.library) })
+					: arcImport,
 			groups: groupsShown(),
 			agent,
 		})
+
+		/** Arc's library with its icons served by the shell, as the tabs' are. */
+		const shownLibrary = (library: ArcLibrary): ArcLibrary => {
+			const item = (each: ArcItem): ArcItem => ({ ...each, favicon: iconUrl(each.favicon) })
+			return {
+				...library,
+				favorites: library.favorites.map(item),
+				spaces: library.spaces.map((space) => ({ ...space, pinned: space.pinned.map(item) })),
+				extensions: library.extensions.map((each) => ({ ...each, icon: iconUrl(each.icon) })),
+			}
+		}
 
 		/**
 		 * Set while the saved tabs are opened at launch. Until every profile's are open, a write would
@@ -420,18 +523,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		let restoring = true
 
+		let saveTimer: ReturnType<typeof setTimeout> | undefined
+
 		/** Writes each profile's Favorites and Pinned tabs when they changed since the last write. */
-		const save = () => {
-			if (restoring) return
+		const save = (write: (file: string, text: string) => void = writeText) => {
+			clearTimeout(saveTimer)
+			saveTimer = undefined
+			// Once the window closes its pages are going: what they were was saved as it started to close.
+			if (restoring || tearingDown()) return
 			for (const each of profiles) {
 				const kept = each.order.flatMap(({ id, zone }) => {
 					const open = tabs.get(id)
-					return zone === "Today" || open === undefined ? [] : [{ url: urlOf(open), zone }]
+					return zone === "Today" || open === undefined
+						? []
+						: [{ url: urlOf(open), zone, title: titleOf(open), favicon: open.favicon }]
 				})
 				const snapshot = encodeSavedTabs(kept)
 				if (snapshot === each.savedSnapshot) continue
 				each.savedSnapshot = snapshot
-				writeText(join(each.dir, "sidebar.json"), snapshot)
+				write(join(each.dir, "sidebar.json"), snapshot)
 			}
 		}
 
@@ -447,14 +557,29 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const saveLayout = () =>
 			writeText(savedLayoutFile(), encodeSavedLayout({ sidebarWidth, sidebarVisible }))
 
-		const publish = () => {
+		let publishTimer: ReturnType<typeof setTimeout> | undefined
+		let publishedAt = 0
+
+		const sendState = () => {
+			publishTimer = undefined
 			if (tearingDown()) return
+			publishedAt = performance.now()
 			const encoded = encodeState(state())
+
 			for (const { webContents } of [ui, overlayView]) {
 				if (!webContents.isDestroyed()) webContents.send(Channel.state, encoded)
 			}
-			save()
 			for (const listener of listeners) listener()
+			// A title or icon changing is saved too, so a tab that comes back asleep shows them.
+			saveTimer ??= setTimeout(save, TABS_SAVE_DELAY_MS)
+		}
+
+		/** Sends the state to the UI once whatever else is changing now has changed too. */
+		const publish = () => {
+			publishTimer ??= setTimeout(
+				sendState,
+				Math.max(0, PUBLISH_INTERVAL_MS - (performance.now() - publishedAt)),
+			)
 		}
 
 		/** The groups as the sidebar shows them: with the tabs still open, in its order, none empty. */
@@ -553,9 +678,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const placeActiveTab = (width: number, height: number) => {
 			const bounds = tabBounds(width, height, tabLeft)
-			shownTab()?.view.setBounds(bounds)
+			shownTab()?.view?.setBounds(bounds)
 			// Tabs agents drive render under it, in the same place, so they draw at the size they show at.
-			for (const id of agent.driving) tabs.get(id)?.view.setBounds(bounds)
+			for (const id of agent.driving) tabs.get(id)?.view?.setBounds(bounds)
 		}
 
 		const layout = () => {
@@ -618,22 +743,33 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const select = (id: TabId) => {
 			const next = tabs.get(id)
 			if (next === undefined) return
-			const previous = shownTab()
-			if (previous !== undefined && previous !== next && !isDriven(tabIdOf(previous.view.webContents)))
-				window.contentView.removeChildView(previous.view)
+			hide(shownTab(), next)
 			if (profile !== next.profile) showProfile(next.profile)
 			profile.activeTabId = id
-			window.contentView.addChildView(next.view)
+			const view = next.view ?? wake(next)
+			next.lastShown = performance.now()
+			window.contentView.addChildView(view)
 			// A tab selected under the overlay (a link an extension opened, or the palette's pick while the
 			// palette fades) stays under it.
 			stackOverlay()
 			layout()
-			profile.extensions.selectTab(next.view.webContents)
-			if (overlay === null) next.view.webContents.focus()
+			profile.extensions.selectTab(view.webContents)
+			if (overlay === null) view.webContents.focus()
 			publish()
 		}
 
-		const active = () => shownTab()?.view.webContents
+		/** Takes the tab on screen off it, unless it is `next`; it was last seen now. */
+		const hide = (shown: OpenTab | undefined, next?: OpenTab) => {
+			if (shown === undefined || shown === next) return
+			shown.lastShown = performance.now()
+			// A tab an agent drives stays in the window, under the one shown, so it keeps rendering.
+			if (shown.view !== null && !isDriven(shown.id)) window.contentView.removeChildView(shown.view)
+		}
+
+		const active = () => {
+			const shown = shownTab()
+			return shown === undefined ? undefined : live(shown)
+		}
 
 		const isDriven = (id: TabId) => agent.driving.includes(id)
 
@@ -641,8 +777,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const openers = new Map<TabId, TabId>()
 
 		/** Whether an agent drives the page, or a page that opened it (a link to a new tab, a popup). */
-		const drivenOrOpenedByDriven = (id: TabId) => {
-			let at: TabId | undefined = id
+		/** Which tab opened each popup window (an OAuth sign-in, a payment sheet), by its page. */
+		const windowOpeners = new Map<number, TabId>()
+
+		const drivenOrOpenedByDriven = (contents: Electron.WebContents) => {
+			let at: TabId | undefined = tabIdOf(contents) ?? windowOpeners.get(contents.id)
 			for (let hops = 0; at !== undefined && hops < 10; hops++) {
 				if (isDriven(at)) return true
 				at = openers.get(at)
@@ -658,12 +797,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const keepRendering = (id: TabId, rendering: boolean) => {
 			const open = tabs.get(id)
 			if (open === undefined) return
-			open.view.webContents.setBackgroundThrottling(!rendering)
+			const view = open.view ?? (rendering ? wake(open) : null)
+			if (view === null) return
+			view.webContents.setBackgroundThrottling(!rendering)
 			if (open === shownTab()) return
 			if (rendering) {
-				window.contentView.addChildView(open.view, window.contentView.children.indexOf(ui) + 1)
+				window.contentView.addChildView(view, window.contentView.children.indexOf(ui) + 1)
 				layout()
-			} else window.contentView.removeChildView(open.view)
+			} else window.contentView.removeChildView(view)
 		}
 
 		/** The control server tells the browser who is connected and which tabs they act on. */
@@ -692,8 +833,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const selectProfile = (next: Profile) => {
 			if (next === profile) return
-			const previous = shownTab()
-			if (previous !== undefined) window.contentView.removeChildView(previous.view)
+			hide(shownTab())
 			showProfile(next)
 			if (profile.activeTabId !== null) return select(profile.activeTabId)
 			if (overlay?._tag === "SiteControls") closeOverlay()
@@ -739,11 +879,27 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const closeOverlay = () => {
 			if (overlay === null) return
+			const deadline = overlay._tag === "Intro" ? INTRO_EXIT_DEADLINE_MS : OVERLAY_EXIT_DEADLINE_MS
 			overlay = null
-			overlayExit = setTimeout(finishOverlayExit, OVERLAY_EXIT_DEADLINE_MS)
+			overlayExit = setTimeout(finishOverlayExit, deadline)
 			const focused = active() ?? ui.webContents
 			focused.focus()
 			publish()
+		}
+
+		let shown = false
+		const showWindow = () => {
+			if (shown) return
+			shown = true
+			if (WINDOW_MODE === "hidden") return
+			if (WINDOW_MODE === "background") window.showInactive()
+			else window.show()
+		}
+
+		/** The intro's cover is up: a window that waited for it shows, and a key pressed now skips it. */
+		const startedIntro = () => {
+			showWindow()
+			if (overlay?._tag === "Intro") overlayView.webContents.focus()
 		}
 
 		/** Opens the palette; the same shortcut again closes it. */
@@ -864,12 +1020,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			owner.order = after.order
 			if (isDriven(id)) agent = { ...agent, driving: agent.driving.filter((each) => each !== id) }
 			openers.delete(id)
-			window.contentView.removeChildView(open.view)
-			// A destroyed tab the extensions already dropped in their own `destroyed`, and they refuse one.
-			if (!open.contents.isDestroyed()) {
-				owner.extensions.removeTab(open.contents)
-				open.contents.close()
-			}
+			closePage(open)
 			if (wasActive) {
 				owner.activeTabId = null
 				// Another profile's tab closing picks its next tab without putting that profile on screen.
@@ -882,7 +1033,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		const contextMenu = (contents: Electron.WebContents, params: Electron.ContextMenuParams) => {
-			const owner = tabs.get(tabIdOf(contents))?.profile ?? profile
+			const contentsTab = tabIdOf(contents)
+			const owner = (contentsTab === undefined ? undefined : tabs.get(contentsTab)?.profile) ?? profile
 			const items: Array<MenuItemConstructorOptions> = []
 			if (params.linkURL !== "") {
 				items.push(
@@ -933,9 +1085,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		const contentsOf = (id: TabId) => tabs.get(id)?.view.webContents
+		/** The tab's page for an agent, woken first if the tab sleeps: an agent's tab is one in use. */
+		const contentsOf = (id: TabId) => {
+			const open = tabs.get(id)
+			if (open === undefined) return undefined
+			return live(open) ?? wake(open).webContents
+		}
 		/** The profile a tab's page belongs to: its permissions and data are that profile's. */
-		const ownerOf = (contents: Electron.WebContents) => tabs.get(tabIdOf(contents))?.profile ?? profile
+		const ownerOf = (contents: Electron.WebContents) => {
+			const id = tabIdOf(contents)
+			return (id === undefined ? undefined : tabs.get(id)?.profile) ?? profile
+		}
 
 		const setSitePermission = (
 			permission: SitePermission,
@@ -1074,7 +1234,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								submenu: others.map((other) => ({
 									label: other.name,
 									click: () => {
-										openTab(other, open.view.webContents.getURL(), true, "Today")
+										openTab(other, urlOf(open), true, "Today")
 										close(id)
 									},
 								})),
@@ -1090,10 +1250,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					click: () => toggle("Pinned"),
 				},
 				{ type: "separator" },
-				{ label: "Copy Link", click: () => clipboard.writeText(open.view.webContents.getURL()) },
+				{ label: "Copy Link", click: () => clipboard.writeText(urlOf(open)) },
 				{
 					label: "Duplicate",
-					click: () => openTab(open.profile, open.view.webContents.getURL(), true, "Today"),
+					click: () => openTab(open.profile, urlOf(open), true, "Today"),
 				},
 				...moveTo,
 				{ type: "separator" },
@@ -1102,17 +1262,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * Opens a tab of `owner`'s in `zone`: a new Today tab goes to the top of Today, as in Arc, and a
-		 * restored Favorite or Pinned tab to the end of its zone. Activated, it brings its profile on screen.
+		 * Puts a new tab of `owner`'s in `zone`, asleep: a new Today tab at the top of Today, as in Arc, and
+		 * a restored or imported Favorite or Pinned tab at the end of its zone.
 		 */
-		const openTab = (owner: Profile, url: string, activate: boolean, zone: TabZone): WebContentsView => {
-			const view = new WebContentsView({
-				webPreferences: { session: owner.session, sandbox: true, contextIsolation: true },
-			})
-			view.setBorderRadius(10)
-			const contents = view.webContents
-			const id = tabIdOf(contents)
-			const open: OpenTab = { profile: owner, view, contents, requested: url, favicon: null }
+		const addTab = (owner: Profile, zone: TabZone, page: SleepingTab): OpenTab => {
+			lastTabId += 1
+			const id = TabId.make(String(lastTabId))
+			const open: OpenTab = {
+				id,
+				profile: owner,
+				view: null,
+				contents: null,
+				url: page.url,
+				title: page.title ?? "",
+				favicon: page.favicon ?? null,
+				history: null,
+				lastShown: performance.now(),
+			}
 			tabs.set(id, open)
 			owner.order = moveTab(
 				[...owner.order, { id, zone }],
@@ -1121,9 +1287,57 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				zone === "Today" ? 0 : Infinity,
 				withZone,
 			)
-			owner.adding = id
+			return open
+		}
+
+		/**
+		 * Opens a tab of `owner`'s in `zone` and loads its page. Activated, it brings its profile on screen;
+		 * so does a first tab of the profile on screen.
+		 */
+		const openTab = (owner: Profile, url: string, activate: boolean, zone: TabZone): OpenTab => {
+			const open = addTab(owner, zone, { url })
+			if (activate || (owner.activeTabId === null && owner === profile)) select(open.id)
+			else {
+				// Another profile's first tab is the one it shows when it comes on screen.
+				owner.activeTabId ??= open.id
+				wake(open)
+				publish()
+			}
+			return open
+		}
+
+		/**
+		 * Adds a saved or imported Favorite or Pinned tab asleep, with the title and icon it came with, until
+		 * it is selected. The first tab of a profile with none is the one it shows, and wakes if it is on screen.
+		 */
+		const addSleepingTab = (owner: Profile, zone: TabZone, page: SleepingTab) => {
+			const open = addTab(owner, zone, page)
+			if (owner.activeTabId === null && owner === profile) select(open.id)
+			else {
+				owner.activeTabId ??= open.id
+				publish()
+			}
+		}
+
+		/** Gives the tab its page and loads it: where it was, with its history, when it slept before. */
+		const wake = (open: OpenTab): WebContentsView => {
+			const owner = open.profile
+			const view = new WebContentsView({
+				webPreferences: { session: owner.session, sandbox: true, contextIsolation: true },
+			})
+			view.setBorderRadius(10)
+			const contents = view.webContents
+			open.view = view
+			open.contents = contents
+			tabOfContents.set(contents.id, open.id)
+			owner.adding = open.id
 			owner.extensions.addTab(contents, window)
 			owner.adding = null
+			// Tell the extensions which tab is still active, since `addTab` told them otherwise.
+			const current = owner.activeTabId === null ? undefined : tabs.get(owner.activeTabId)?.view
+			if (current !== undefined && current !== null && current !== view) {
+				owner.extensions.selectTab(current.webContents)
+			}
 
 			contents.on("did-start-loading", publish)
 			contents.on("did-stop-loading", publish)
@@ -1139,26 +1353,62 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// `window.opener` keeps working; links that open a tab become one.
 				if (disposition === "new-window") return { action: "allow" }
 				const opened = openTab(owner, target, disposition !== "background-tab", "Today")
-				openers.set(tabIdOf(opened.webContents), id)
+				openers.set(opened.id, open.id)
 				return { action: "deny" }
 			})
-			contents.on("did-create-window", (popup) => openers.set(tabIdOf(popup.webContents), id))
+			contents.on("did-create-window", (popup) => windowOpeners.set(popup.webContents.id, open.id))
 			contents.on("context-menu", (_event, params) => contextMenu(contents, params))
-			contents.on("destroyed", () => close(id))
+			contents.on("destroyed", () => {
+				if (open.contents === contents) close(open.id)
+			})
 
-			void contents.loadURL(url)
-			if (activate || (owner.activeTabId === null && owner === profile)) select(id)
-			// Another profile's first tab is the one it shows when it comes on screen.
-			else if (owner.activeTabId === null) {
-				owner.activeTabId = id
-				publish()
-			} else {
-				// Tell the extensions which tab is still active, since `addTab` told them otherwise.
-				const current = tabs.get(owner.activeTabId)
-				if (current !== undefined) owner.extensions.selectTab(current.view.webContents)
-				publish()
-			}
+			const { history } = open
+			open.history = null
+			if (history === null) void contents.loadURL(open.url)
+			else void contents.navigationHistory.restore(history)
 			return view
+		}
+
+		/** Closes the tab's page, if it has one, and forgets it; the tab itself is the caller's. */
+		const closePage = (open: OpenTab) => {
+			const { view, contents } = open
+			if (view === null || contents === null) return
+			open.view = null
+			open.contents = null
+			tabOfContents.delete(contents.id)
+			window.contentView.removeChildView(view)
+			// A destroyed page the extensions already dropped in their own `destroyed`, and they refuse one.
+			if (!contents.isDestroyed()) {
+				open.profile.extensions.removeTab(contents)
+				contents.close()
+			}
+		}
+
+		/** Puts the tab to sleep: its page closes, and it keeps its place, URL, title, icon and history. */
+		const sleep = (open: OpenTab) => {
+			const contents = live(open)
+			if (contents === undefined) return
+			const entries = contents.navigationHistory.getAllEntries()
+			open.url = urlOf(open)
+			open.title = titleOf(open)
+			open.history =
+				entries.length === 0 ? null : { entries, index: contents.navigationHistory.getActiveIndex() }
+			closePage(open)
+			publish()
+		}
+
+		/** Puts to sleep the tabs left unseen for an hour, but not one a profile shows or one in use. */
+		const sleepIdleTabs = () => {
+			if (tearingDown()) return
+			const now = performance.now()
+			const current = new Set(profiles.map((each) => each.activeTabId))
+			for (const open of tabs.values()) {
+				const contents = live(open)
+				if (contents === undefined) continue
+				const busy = contents.isCurrentlyAudible() || contents.isDevToolsOpened() || isDriven(open.id)
+				if (sleepy({ current: current.has(open.id), busy, lastShown: open.lastShown }, now))
+					sleep(open)
+			}
 		}
 
 		/** Opens the sheet that imports from Arc and reads Arc into it, or shows the import that is running. */
@@ -1236,10 +1486,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					new Set([...tabs.values()].filter((open) => open.profile === target).map(urlOf)),
 				)
 				// The window closing, or the profile deleted, while the cookies and extensions came over
-				// leaves nowhere to open the tabs.
+				// leaves nowhere to add the tabs.
 				if (!tearingDown() && profiles.includes(target)) {
-					for (const url of plan.favorites) openTab(target, url, false, "Favorite")
-					for (const url of plan.pinned) openTab(target, url, false, "Pinned")
+					for (const item of plan.favorites) addSleepingTab(target, "Favorite", item)
+					for (const item of plan.pinned) addSleepingTab(target, "Pinned", item)
 				}
 				arcImport = ArcImport.cases.Done.make({
 					favorites: plan.favorites.length,
@@ -1272,8 +1522,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				NavigateTab: ({ id, input }) => {
 					const open = tabs.get(id)
 					if (open === undefined) return
-					void open.view.webContents.loadURL(resolveInput(input))
-					open.view.webContents.focus()
+					const url = resolveInput(input)
+					if (open.view === null) {
+						// A sleeping tab wakes on the new page rather than where it was.
+						open.url = url
+						open.history = null
+						wake(open).webContents.focus()
+					} else {
+						void open.view.webContents.loadURL(url)
+						open.view.webContents.focus()
+					}
 				},
 				MoveTab: ({ id, zone, index }) => move(id, zone, index),
 				RunAction: ({ id }) => runAction(id),
@@ -1281,6 +1539,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				OpenSiteControls: ({ anchor }) => openSiteControls(anchor),
 				CloseOverlay: closeOverlay,
 				FinishedOverlayExit: finishOverlayExit,
+				StartedIntro: startedIntro,
 				ShareSite: ({ x, y }) => shareSite(x, y),
 				CaptureSite: captureSite,
 				SetSitePermission: ({ permission, setting }) => setSitePermission(permission, setting),
@@ -1343,7 +1602,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				admitDownload === null ||
 				// BOUNDARY: Electron types it as always there, but a download the session starts has none.
 				(contents as Electron.WebContents | null) === null ||
-				!drivenOrOpenedByDriven(tabIdOf(contents))
+				!drivenOrOpenedByDriven(contents)
 					? Promise.resolve(true)
 					: admitDownload(contents),
 		})
@@ -1371,21 +1630,24 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				extensions: new ElectronChromeExtensions({
 					session: profileSession,
 					createTab: (details) => {
-						const view = openTab(
+						const open = openTab(
 							owner,
 							details.url ?? "about:blank",
 							details.active !== false,
 							"Today",
 						)
-						return Promise.resolve([view.webContents, window])
+						return Promise.resolve([(open.view ?? wake(open)).webContents, window])
 					},
 					// The library also calls this back when told which of a background profile's tabs is active;
 					// an extension selects a tab only in the profile on screen, so that never switches profiles.
 					selectTab: (contents) => {
 						const tabId = tabIdOf(contents)
-						if (tabId !== owner.adding && owner === profile) select(tabId)
+						if (tabId !== undefined && tabId !== owner.adding && owner === profile) select(tabId)
 					},
-					removeTab: (contents) => close(tabIdOf(contents)),
+					removeTab: (contents) => {
+						const tabId = tabIdOf(contents)
+						if (tabId !== undefined) close(tabId)
+					},
 					// One window for now: an extension's new window opens as a tab in it.
 					createWindow: (details) => {
 						const urls = details.url === undefined ? [] : [details.url].flat()
@@ -1589,12 +1851,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		if (process.platform === "darwin") window.setWindowButtonVisibility(sidebarVisible)
 		window.on("resize", layout)
 		window.on("close", () => {
+			// Saved while the pages still answer, before closing makes them unreadable.
+			save(writeFileSync)
 			windowClosing = true
 			stopAnimation()
 			clearTimeout(overlayExit)
 		})
 		window.on("closed", () => app.quit())
 		layout()
+		stackOverlay()
 		if (UI_URL !== undefined) {
 			void ui.webContents.loadURL(UI_URL)
 			void overlayView.webContents.loadURL(`${UI_URL}?${new URLSearchParams(OVERLAY_QUERY).toString()}`)
@@ -1602,18 +1867,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			void ui.webContents.loadFile(UI_FILE)
 			void overlayView.webContents.loadFile(UI_FILE, { query: OVERLAY_QUERY })
 		}
-		ui.webContents.once("did-finish-load", () => {
-			if (WINDOW_MODE === "hidden") return
-			if (WINDOW_MODE === "background") window.showInactive()
-			else window.show()
-		})
+		// The intro's cover hides the browser from the window's first frame, so the window waits for it.
+		ui.webContents.once("did-finish-load", () =>
+			overlay?._tag === "Intro" ? setTimeout(showWindow, INTRO_START_DEADLINE_MS) : showWindow(),
+		)
 
 		for (const each of profiles) {
 			const saved = readSavedTabs(each.dir)
-			for (const { url, zone } of saved) openTab(each, url, false, zone)
+			for (const tab of saved) addSleepingTab(each, tab.zone, tab)
 			each.savedSnapshot = encodeSavedTabs(saved)
 		}
 		restoring = false
+
+		setInterval(sleepIdleTabs, SLEEP_CHECK_MS)
+		// A change saved on a delay is written before the browser quits.
+		app.on("before-quit", () => save(writeFileSync))
 		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
 
 		const cycle = (step: number) => {
@@ -1683,23 +1951,26 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Match.whenOr("NextProfile", "PreviousProfile", (step) =>
 					stepProfile(step === "NextProfile" ? 1 : -1),
 				),
-				Match.when("ToggleSidebar", toggleSidebar),
-				Match.when("ResetSidebarWidth", () => {
-					resize(SIDEBAR_WIDTH)
-					saveLayout()
-				}),
-				Match.whenOr("EditTheme", "ImportArcThemes", "ShowDownloads", runFootAction),
-				Match.when("ToggleFullScreen", () => window.setFullScreen(!window.isFullScreen())),
-				Match.whenOr("OpenDevTools", "OpenUiDevTools", (tools) =>
-					tools === "OpenDevTools"
-						? tab?.openDevTools()
-						: ui.webContents.openDevTools({ mode: "detach" }),
-				),
-				// One branch for the two, as a pipe takes twenty steps at most.
-				Match.whenOr("ImportFromArc", "ToggleAgentControl", (action) =>
-					action === "ImportFromArc" ? openArcImport() : toggleAgentControl(),
-				),
-				Match.exhaustive,
+				// A pipe takes twenty steps, and there are more actions than that: the window's own follow.
+				(matcher) =>
+					matcher.pipe(
+						Match.when("ToggleSidebar", toggleSidebar),
+						Match.when("ResetSidebarWidth", () => {
+							resize(SIDEBAR_WIDTH)
+							saveLayout()
+						}),
+						Match.whenOr("EditTheme", "ImportArcThemes", "ShowDownloads", runFootAction),
+						Match.when("ToggleFullScreen", () => window.setFullScreen(!window.isFullScreen())),
+						Match.whenOr("OpenDevTools", "OpenUiDevTools", (tools) =>
+							tools === "OpenDevTools"
+								? tab?.openDevTools()
+								: ui.webContents.openDevTools({ mode: "detach" }),
+						),
+						Match.when("ImportFromArc", openArcImport),
+						Match.when("ToggleAgentControl", toggleAgentControl),
+						Match.when("PlayIntro", () => openOverlay(Overlay.cases.Intro.make({}))),
+						Match.exhaustive,
+					),
 			)
 		}
 
@@ -1714,7 +1985,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			activeTabId: () => profile.activeTabId,
 			/** Opens a tab in the profile on screen and gives its id; `run(OpenTab)` cannot. */
 			openTab: (url: string, activate: boolean, zone: TabZone) =>
-				tabIdOf(openTab(profile, url, activate, zone).webContents),
+				openTab(profile, url, activate, zone).id,
 			select,
 			close,
 			move,

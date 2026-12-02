@@ -66,7 +66,8 @@ export const makePopups = (browser: Browser["Service"]): Popups => {
 			if (created._tag === "None") return
 			const { extensionId, browserWindow } = created.value
 			if (browserWindow.isDestroyed()) return
-			const id = TabId.make(String(browserWindow.webContents.id))
+			// `p` and its page's id: tab ids are plain numbers, and the two must never be confused.
+			const id = TabId.make(`p${browserWindow.webContents.id}`)
 			popups.set(id, {
 				extension: extensionId,
 				window: browserWindow,

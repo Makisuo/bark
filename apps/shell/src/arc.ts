@@ -207,27 +207,28 @@ const dedupe = (items: ReadonlyArray<ArcItem>): ReadonlyArray<ArcItem> => {
 
 /**
  * The tabs to open for what the user chose, Favorites first: each URL once, none already in Bark
- * (`existing`), with how many were skipped for being there.
+ * (`existing`), with how many were skipped for being there. They keep Arc's titles and icons, which the
+ * sidebar shows until each is first visited.
  */
 export const importPlan = (
 	library: ArcSidebar,
 	selection: ArcSelection,
 	existing: ReadonlySet<string>,
 ): {
-	readonly favorites: ReadonlyArray<string>
-	readonly pinned: ReadonlyArray<string>
+	readonly favorites: ReadonlyArray<ArcItem>
+	readonly pinned: ReadonlyArray<ArcItem>
 	readonly skipped: number
 } => {
 	const taken = new Set(existing)
 	let skipped = 0
 	const take = (items: ReadonlyArray<ArcItem>) =>
-		items.flatMap(({ url }) => {
-			if (taken.has(url)) {
+		items.flatMap((item) => {
+			if (taken.has(item.url)) {
 				skipped += 1
 				return []
 			}
-			taken.add(url)
-			return [url]
+			taken.add(item.url)
+			return [item]
 		})
 	const favorites = selection.favorites ? take(library.favorites) : []
 	const chosen = new Set(selection.spaceIds)

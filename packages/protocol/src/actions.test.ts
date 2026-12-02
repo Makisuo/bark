@@ -69,6 +69,7 @@ describe("actionAvailable", () => {
 				"NewProfile",
 				"ShowDownloads",
 				"ToggleAgentControl",
+				"PlayIntro",
 			].toSorted(),
 		)
 	})

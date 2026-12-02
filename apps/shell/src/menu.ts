@@ -29,6 +29,7 @@ const ACCELERATORS = {
 	EditTheme: undefined,
 	ImportArcThemes: undefined,
 	ShowDownloads: "CmdOrCtrl+Shift+J",
+	PlayIntro: undefined,
 	ToggleFullScreen: "Ctrl+Cmd+F",
 	OpenDevTools: "Alt+CmdOrCtrl+I",
 	OpenUiDevTools: "Alt+Shift+CmdOrCtrl+I",
@@ -104,6 +105,7 @@ export const installMenu = Effect.gen(function* () {
 			submenu: [item("NextProfile"), item("PreviousProfile"), separator, item("NewProfile")],
 		},
 		{ role: "windowMenu" },
+		{ role: "help", submenu: [item("PlayIntro")] },
 	])
 	Menu.setApplicationMenu(menu)
 })

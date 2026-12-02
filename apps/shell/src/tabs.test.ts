@@ -1,6 +1,7 @@
 import { TabId, type TabZone } from "@bark/protocol"
+import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { moveTab, type Placed, sidebarOrder, withoutTab } from "./tabs.ts"
+import { moveTab, type Placed, SavedTabs, SLEEP_AFTER_MS, sidebarOrder, sleepy, withoutTab } from "./tabs.ts"
 
 const tab = (id: string, zone: TabZone): Placed => ({ id: TabId.make(id), zone })
 const withZone = (placed: Placed, zone: TabZone): Placed => ({ ...placed, zone })
@@ -77,5 +78,37 @@ describe("withoutTab", () => {
 		const twice = withoutTab(once.order, once.activeTabId, TabId.make("b"))
 		expect(twice.order).toEqual(once.order)
 		expect(twice.activeTabId).toBe("c")
+	})
+})
+
+describe("SavedTabs", () => {
+	const decode = Schema.decodeUnknownSync(Schema.fromJsonString(SavedTabs))
+
+	it("reads a sidebar.json from before titles and icons were kept", () => {
+		expect(decode(`[{"url":"https://a.example","zone":"Pinned"}]`)).toEqual([
+			{ url: "https://a.example", zone: "Pinned" },
+		])
+	})
+
+	it("keeps a sleeping tab's title and icon", () => {
+		const saved = `[{"url":"https://a.example","zone":"Favorite","title":"A","favicon":null}]`
+		expect(decode(saved)).toEqual([
+			{ url: "https://a.example", zone: "Favorite", title: "A", favicon: null },
+		])
+	})
+})
+
+describe("sleepy", () => {
+	const now = SLEEP_AFTER_MS * 10
+	const idle = { current: false, busy: false, lastShown: now - SLEEP_AFTER_MS }
+
+	it("puts a tab unseen for long enough to sleep", () => {
+		expect(sleepy(idle, now)).toBe(true)
+	})
+
+	it("keeps a tab seen lately, a profile's active tab, and one playing sound", () => {
+		expect(sleepy({ ...idle, lastShown: now - SLEEP_AFTER_MS + 1 }, now)).toBe(false)
+		expect(sleepy({ ...idle, current: true }, now)).toBe(false)
+		expect(sleepy({ ...idle, busy: true }, now)).toBe(false)
 	})
 })

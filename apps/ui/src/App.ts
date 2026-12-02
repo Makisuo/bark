@@ -16,6 +16,7 @@ import {
 	clampSidebarWidth,
 	downloadProgress,
 	isActive,
+	DEFAULT_PROFILE_ID,
 	paletteModeOf,
 	type Profile,
 	ProfileId,
@@ -92,6 +93,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	CompletedHoverIntent: {},
 	ClickedBucket: {},
 	CompletedMeasureBucket: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
+	ScrolledTabs: { offScreen: Schema.Array(TabId) },
 })
 type AppMessage = typeof AppMessage.Type
 
@@ -264,6 +266,75 @@ const SwipeProfiles = Mount.makeStream(
 		),
 )
 
+/** How far past the visible part of the tab list a tab still counts as on screen, in list heights. */
+const OFF_SCREEN_MARGIN = 0.5
+
+/**
+ * Reports which of the active pane's listed tabs are out of view by more than `OFF_SCREEN_MARGIN`: those
+ * don't glide when the arrangement changes. A view transition captures every named element and restyles
+ * each one's pseudo-elements every frame, which with a few hundred Pinned tabs drops frames for tabs no
+ * one can see move. Scrolling reports again only once the list has scrolled past what the last report
+ * covered, and a change of tabs or profile always reports.
+ */
+const TrackOffScreenTabs = Mount.makeStream(
+	"TrackOffScreenTabs",
+	{ args: { arrangement: Schema.String, profile: ProfileId } },
+	(node: HTMLDivElement, _initial, changes) =>
+		Stream.callback<AppMessage>((queue) =>
+			Effect.gen(function* () {
+				/** The stretch of the list, in its scrolled pixels, that the last report covered. */
+				let covered = { top: 0, bottom: -1 }
+				let reported = ""
+				const report = (always: boolean) => {
+					const list = node.querySelector<HTMLElement>(".profile-pane.active .tab-scroll")
+					if (list === null) return
+					const top = list.scrollTop
+					const bottom = top + list.clientHeight
+					if (!always && top >= covered.top && bottom <= covered.bottom) return
+					const margin = list.clientHeight * OFF_SCREEN_MARGIN
+					covered = { top: top - margin, bottom: bottom + margin }
+					const origin = list.getBoundingClientRect().top - top
+					const offScreen = [...list.querySelectorAll<HTMLElement>("[data-tab]")].flatMap((row) => {
+						const box = row.getBoundingClientRect()
+						const at = box.top - origin
+						const id = row.dataset.tab
+						return id !== undefined && (at + box.height < covered.top || at > covered.bottom)
+							? [TabId.make(id)]
+							: []
+					})
+					const key = offScreen.join(" ")
+					if (key === reported) return
+					reported = key
+					Queue.offerUnsafe(queue, AppMessage.ScrolledTabs({ offScreen }))
+				}
+				let frame = 0
+				const later = (always: boolean) => {
+					cancelAnimationFrame(frame)
+					frame = requestAnimationFrame(() => report(always))
+				}
+				const scrolled = () => later(false)
+				const resized = new ResizeObserver(() => later(true))
+				yield* Effect.acquireRelease(
+					Effect.sync(() => {
+						// Scrolling doesn't bubble; captured here, it is heard from every pane's list.
+						node.addEventListener("scroll", scrolled, { capture: true, passive: true })
+						resized.observe(node)
+					}),
+					() =>
+						Effect.sync(() => {
+							cancelAnimationFrame(frame)
+							node.removeEventListener("scroll", scrolled, { capture: true })
+							resized.disconnect()
+						}),
+				)
+				later(true)
+				yield* Stream.runForEach(changes, () => Effect.sync(() => later(true))).pipe(
+					Effect.forkScoped,
+				)
+			}),
+		),
+)
+
 /** How long the copy button shows its check after copying, as Arc's does. */
 class WaitAfterCopy extends Command.Service<WaitAfterCopy>()("address/WaitAfterCopy", {
 	args: {},
@@ -319,6 +390,11 @@ const AppModel = Schema.Struct({
 	copiedLink: Schema.Boolean,
 	/** Whether the pointer is on the bucket, which peeks at the downloads once it has rested there. */
 	hoveringBucket: Schema.Boolean,
+	/**
+	 * The active pane's listed tabs well out of view, which don't glide when the arrangement changes
+	 * (`TrackOffScreenTabs`). Favorites and tabs not measured yet do.
+	 */
+	offScreen: Schema.Array(TabId),
 })
 type AppModel = typeof AppModel.Type
 
@@ -348,12 +424,16 @@ const droppedTab = AppDef.update("DroppedTab", ($, { id, slot }) => {
 	return cleared.run(send(ShellCommand.cases.MoveTab.make({ id, zone: slot.zone, index })))
 })
 
-/** The drag source and drop target every tab is: dropping on its first half lands before it. */
+/**
+ * The drag source and drop target every tab is: dropping on its first half lands before it. Named, it
+ * glides from its old place to its new one when the arrangement changes.
+ */
 const DraggableTab = <B extends ReturnType<H["li"]["class"]>>(
 	builder: B,
 	tab: Tab,
 	index: number,
 	axis: "x" | "y",
+	named: boolean,
 ) =>
 	builder
 		.draggable({ [TAB_DRAG]: tab.id }, { effectAllowed: "move" })
@@ -376,8 +456,8 @@ const DraggableTab = <B extends ReturnType<H["li"]["class"]>>(
 			button === 1 ? AppMessage.MiddleClickedTab({ id: tab.id }) : undefined,
 		)
 		.on("contextmenu", AppMessage.RightClickedTab({ id: tab.id }), { preventDefault: true })
-		// Named, a tab glides from its old place to its new one when the arrangement changes.
-		.style({ viewTransitionName: `tab-${tab.id}` })
+		.attr("data-tab", tab.id)
+		.style({ viewTransitionName: named ? `tab-${tab.id}` : "none" })
 
 interface Box {
 	readonly x: number
@@ -408,26 +488,33 @@ const dropClass = (slot: DropSlot | null, zone: TabZone, index: number, last: bo
 			? "drop-before"
 			: last && slot.index === index + 1 && "drop-after"
 
-/** What a profile's pane draws its tabs with: its own active tab, and the drop line in the active pane. */
+/**
+ * What a profile's pane draws its tabs with: its own active tab, and in the active pane the drop line
+ * and which tabs glide when the arrangement changes.
+ */
 interface Pane {
 	readonly activeTabId: TabId | null
 	readonly dropSlot: DropSlot | null
 	/** The tabs agents are acting on, which are marked. */
 	readonly driving: ReadonlyArray<TabId>
+	readonly named: (id: TabId) => boolean
 }
 
 const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 	DraggableTab(
-		h.li.class(
-			"favorite",
-			tab.id === pane.activeTabId && "active",
-			drivenOf(pane, tab) && "driven",
-			tab.loading && "loading",
-			dropClass(pane.dropSlot, "Favorite", index, index === count - 1),
-		),
+		h.li
+			.key(tab.id)
+			.class(
+				"favorite",
+				tab.id === pane.activeTabId && "active",
+				drivenOf(pane, tab) && "driven",
+				tab.loading && "loading",
+				dropClass(pane.dropSlot, "Favorite", index, index === count - 1),
+			),
 		tab,
 		index,
 		"x",
+		pane.named(tab.id),
 	).children(
 		h.button
 			.class("favorite-select")
@@ -441,16 +528,19 @@ const drivenOf = (pane: Pane, tab: Tab) => pane.driving.includes(tab.id)
 
 const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 	DraggableTab(
-		h.li.class(
-			"tab",
-			tab.id === pane.activeTabId && "active",
-			tab.loading && "loading",
-			drivenOf(pane, tab) && "driven",
-			dropClass(pane.dropSlot, tab.zone, index, index === count - 1),
-		),
+		h.li
+			.key(tab.id)
+			.class(
+				"tab",
+				tab.id === pane.activeTabId && "active",
+				drivenOf(pane, tab) && "driven",
+				tab.loading && "loading",
+				dropClass(pane.dropSlot, tab.zone, index, index === count - 1),
+			),
 		tab,
 		index,
 		"y",
+		pane.named(tab.id),
 	).children(
 		h.button
 			.class("tab-select")
@@ -521,14 +611,18 @@ const IconButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, mess
  * takes the pointer and drops; its neighbours are drawn so a swipe shows them coming in.
  */
 const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) => {
-	const inPane = (zone: TabZone) => profile.tabs.filter((tab) => tab.zone === zone)
+	// The active profile's tabs are the state's own.
+	const tabs = active && model.browser !== null ? model.browser.tabs : profile.tabs
+	const inPane = (zone: TabZone) => tabs.filter((tab) => tab.zone === zone)
 	const favorites = inPane("Favorite")
 	const pinned = inPane("Pinned")
 	const today = inPane("Today")
 	const dragging = active && model.dragging !== null
+	const offScreen = new Set(model.offScreen)
 	const pane: Pane = {
 		activeTabId: profile.activeTabId,
 		dropSlot: active ? model.dropSlot : null,
+		named: (id) => active && !offScreen.has(id),
 		driving: model.browser?.agent.driving ?? [],
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
@@ -734,6 +828,12 @@ const Sidebar = (h: H, model: AppModel) => {
 					.children(
 						h.div
 							.class("profile-track")
+							.onMount(
+								TrackOffScreenTabs({
+									arrangement: browser === null ? "" : arrangementOf(browser),
+									profile: browser?.activeProfileId ?? DEFAULT_PROFILE_ID,
+								}),
+							)
 							.children(
 								profiles.map((each, index) =>
 									ProfilePane(h, model, each, index === activeIndex),
@@ -850,6 +950,7 @@ const AppNoDeps = AppDef.make({
 		resizeFrom: null,
 		copiedLink: false,
 		hoveringBucket: false,
+		offScreen: [],
 	}),
 	update: {
 		// A new profile on screen slides in with its pane instead.
@@ -931,6 +1032,7 @@ const AppNoDeps = AppDef.make({
 		ClickedBucket: ($) => $.evolve({ hoveringBucket: false }).run(measureBucket(true)),
 		CompletedMeasureBucket: ($, { anchor, expanded }) =>
 			$.run(send(ShellCommand.cases.OpenDownloads.make({ anchor, expanded }))),
+		ScrolledTabs: ($, { offScreen }) => $.evolve({ offScreen }),
 	},
 	subscriptions: () => [
 		Subscription.make(
