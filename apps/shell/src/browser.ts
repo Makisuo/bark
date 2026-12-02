@@ -11,13 +11,19 @@ import {
 	ShellCommand,
 	type Tab,
 	TabId,
+	TabZone,
 	BrowserState as BrowserStateSchema,
+	CONTENT_INSET,
+	clampSidebarWidth,
+	SIDEBAR_ANIMATION_MS,
+	SIDEBAR_WIDTH,
 	type UiRequest,
 } from "@bark/protocol"
 import { Context, Effect, Layer, Schema } from "effect"
 import {
 	app,
 	BaseWindow,
+	clipboard,
 	ipcMain,
 	Menu,
 	MenuItem,
@@ -27,8 +33,10 @@ import {
 } from "electron"
 import { ElectronChromeExtensions } from "electron-chrome-extensions"
 import { installChromeWebStore, installExtension } from "electron-chrome-web-store"
+import { readFileSync, writeFile } from "node:fs"
 import { join } from "node:path"
-import { tabBounds } from "./layout.ts"
+import { sidebarEasing, tabBounds } from "./layout.ts"
+import { moveTab, type Placed } from "./tabs.ts"
 import { chromeUserAgent } from "./user-agent.ts"
 
 const PARTITION = "persist:bark"
@@ -42,9 +50,57 @@ const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) =>
 const encodeState = Schema.encodeSync(BrowserStateSchema)
 const decodeCommand = Schema.decodeUnknownOption(ShellCommand)
 
+/** The Favorites and Pinned tabs, saved so they come back on the next launch, as Arc's do. */
+const SavedTabs = Schema.Array(Schema.Struct({ url: Schema.String, zone: TabZone }))
+const SavedTabsJson = Schema.fromJsonString(SavedTabs)
+const decodeSavedTabs = Schema.decodeUnknownOption(SavedTabsJson)
+const encodeSavedTabs = Schema.encodeSync(SavedTabsJson)
+const savedTabsFile = () => join(app.getPath("userData"), "sidebar.json")
+
+/** The sidebar's width and whether it shows, kept across launches. */
+const SavedLayoutJson = Schema.fromJsonString(
+	Schema.Struct({ sidebarWidth: Schema.Int, sidebarVisible: Schema.Boolean }),
+)
+const decodeSavedLayout = Schema.decodeUnknownOption(SavedLayoutJson)
+const encodeSavedLayout = Schema.encodeSync(SavedLayoutJson)
+const savedLayoutFile = () => join(app.getPath("userData"), "layout.json")
+
+/** BOUNDARY: the file is whatever is on disk; a missing one reads as `undefined`. */
+const readText = (file: string): string | undefined => {
+	try {
+		return readFileSync(file, "utf8")
+	} catch {
+		return undefined
+	}
+}
+
+const readSavedTabs = (): typeof SavedTabs.Type => {
+	const decoded = decodeSavedTabs(readText(savedTabsFile()))
+	return decoded._tag === "Some" ? decoded.value : []
+}
+
+const readSavedLayout = () => {
+	const decoded = decodeSavedLayout(readText(savedLayoutFile()))
+	return decoded._tag === "Some"
+		? { ...decoded.value, sidebarWidth: clampSidebarWidth(decoded.value.sidebarWidth) }
+		: { sidebarWidth: SIDEBAR_WIDTH, sidebarVisible: true }
+}
+
+const writeText = (file: string, text: string) =>
+	writeFile(file, text, (error) => {
+		if (error !== null) console.warn(`Could not write ${file}`, error)
+	})
+
 interface OpenTab {
 	readonly view: WebContentsView
+	/** What the tab was opened with: its URL until the first navigation commits. */
+	readonly requested: string
 	favicon: string | null
+}
+
+const urlOf = (open: OpenTab) => {
+	const url = open.view.webContents.getURL()
+	return url === "" ? open.requested : url
 }
 
 export class Browser extends Context.Service<Browser>()("bark/Browser", {
@@ -72,17 +128,31 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		window.contentView.addChildView(ui)
 
 		const tabs = new Map<TabId, OpenTab>()
-		const order: Array<TabId> = []
+		/** Every tab's place, in the sidebar's order. */
+		let order: Array<Placed> = []
 		let activeTabId: TabId | null = null
+		const savedLayout = readSavedLayout()
+		let sidebarVisible = savedLayout.sidebarVisible
+		let sidebarWidth = savedLayout.sidebarWidth
+		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
+		let tabLeft = sidebarVisible ? sidebarWidth : CONTENT_INSET
+		let animation: ReturnType<typeof setInterval> | undefined
+		/**
+		 * The tab `extensions.addTab` is registering. The library activates every tab it is given and calls
+		 * back `selectTab`, which would select background tabs; `openTab` decides that instead.
+		 */
+		let adding: TabId | null = null
+		let savedSnapshot = ""
 
 		const tabIdOf = (contents: Electron.WebContents) => TabId.make(String(contents.id))
 
-		const tabOf = (id: TabId, open: OpenTab): Tab => {
+		const tabOf = ({ id, zone }: Placed, open: OpenTab): Tab => {
 			const contents = open.view.webContents
 			return {
 				id,
-				url: contents.getURL(),
+				url: urlOf(open),
 				title: contents.getTitle(),
+				zone,
 				favicon: open.favicon,
 				loading: contents.isLoading(),
 				canGoBack: contents.navigationHistory.canGoBack(),
@@ -91,19 +161,45 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		const state = (): BrowserState => ({
-			tabs: order.flatMap((id) => {
-				const open = tabs.get(id)
-				return open === undefined ? [] : [tabOf(id, open)]
+			tabs: order.flatMap((placed) => {
+				const open = tabs.get(placed.id)
+				return open === undefined ? [] : [tabOf(placed, open)]
 			}),
 			activeTabId,
+			sidebarVisible,
+			sidebarWidth,
 			extensions: tabSession.extensions
 				.getAllExtensions()
 				.map(({ id, name, version }) => ({ id, name, version })),
 			partition: PARTITION,
 		})
 
+		/** Writes the Favorites and Pinned tabs when they changed since the last write. */
+		const save = () => {
+			const kept = order.flatMap(({ id, zone }) => {
+				const open = tabs.get(id)
+				return zone === "Today" || open === undefined ? [] : [{ url: urlOf(open), zone }]
+			})
+			const snapshot = encodeSavedTabs(kept)
+			if (snapshot === savedSnapshot) return
+			savedSnapshot = snapshot
+			writeText(savedTabsFile(), snapshot)
+		}
+
+		const saveLayout = () =>
+			writeText(savedLayoutFile(), encodeSavedLayout({ sidebarWidth, sidebarVisible }))
+
 		const publish = () => {
 			if (!ui.webContents.isDestroyed()) ui.webContents.send(Channel.state, encodeState(state()))
+			save()
+		}
+
+		const placeOf = (id: TabId) => order.find((placed) => placed.id === id)
+		const withZone = (placed: Placed, zone: TabZone): Placed => ({ ...placed, zone })
+
+		const move = (id: TabId, zone: TabZone, index: number) => {
+			order = moveTab(order, id, zone, index, withZone)
+			publish()
 		}
 
 		const askUi = (request: UiRequest) => {
@@ -115,8 +211,54 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const { width, height } = window.getContentBounds()
 			ui.setBounds({ x: 0, y: 0, width, height })
 			const active = activeTabId === null ? undefined : tabs.get(activeTabId)
-			active?.view.setBounds(tabBounds(width, height))
+			active?.view.setBounds(tabBounds(width, height, tabLeft))
 		}
+
+		const stopAnimation = () => {
+			if (animation !== undefined) clearInterval(animation)
+			animation = undefined
+		}
+
+		/**
+		 * Slides the tab's left edge to `target` on the curve the UI's CSS slides the sidebar on, from
+		 * wherever it is, so a second Cmd+S mid-way turns it around smoothly.
+		 */
+		const animateTabLeft = (target: number) => {
+			stopAnimation()
+			const from = tabLeft
+			const start = performance.now()
+			animation = setInterval(() => {
+				const progress = Math.min(1, (performance.now() - start) / SIDEBAR_ANIMATION_MS)
+				tabLeft = from + (target - from) * sidebarEasing(progress)
+				layout()
+				if (progress === 1) stopAnimation()
+			}, 1000 / 120)
+		}
+
+		const toggleSidebar = () => {
+			sidebarVisible = !sidebarVisible
+			// With the sidebar gone the traffic lights would sit over the page, so Arc hides them too.
+			if (process.platform === "darwin") window.setWindowButtonVisibility(sidebarVisible)
+			publish()
+			animateTabLeft(sidebarVisible ? sidebarWidth : CONTENT_INSET)
+			saveLayout()
+		}
+
+		/**
+		 * A drag of the sidebar's edge stops a show or hide in progress. The page stays where it is in the
+		 * window's views: macOS sends the whole drag to the view it started in, the UI's, even over the page.
+		 */
+		const beginResize = () => stopAnimation()
+
+		const resize = (width: number) => {
+			if (!sidebarVisible) return
+			sidebarWidth = clampSidebarWidth(width)
+			tabLeft = sidebarWidth
+			layout()
+			publish()
+		}
+
+		const endResize = () => saveLayout()
 
 		const select = (id: TabId) => {
 			const next = tabs.get(id)
@@ -134,8 +276,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const close = (id: TabId) => {
 			const open = tabs.get(id)
 			if (open === undefined) return
-			const index = order.indexOf(id)
-			order.splice(index, 1)
+			const index = order.findIndex((placed) => placed.id === id)
+			order = order.filter((placed) => placed.id !== id)
 			tabs.delete(id)
 			window.contentView.removeChildView(open.view)
 			extensions.removeTab(open.view.webContents)
@@ -143,7 +285,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (activeTabId === id) {
 				activeTabId = null
 				const neighbour = order[Math.min(index, order.length - 1)]
-				if (neighbour !== undefined) select(neighbour)
+				if (neighbour !== undefined) select(neighbour.id)
 			}
 			publish()
 		}
@@ -152,7 +294,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const items: Array<MenuItemConstructorOptions> = []
 			if (params.linkURL !== "") {
 				items.push(
-					{ label: "Open Link in New Tab", click: () => openTab(params.linkURL, false) },
+					{ label: "Open Link in New Tab", click: () => openTab(params.linkURL, false, "Today") },
 					{ type: "separator" },
 				)
 			}
@@ -190,18 +332,46 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			menu.popup()
 		}
 
-		const openTab = (url: string, activate: boolean): WebContentsView => {
+		/** The tab's own menu, from a right click in the sidebar: where it lives, and the usual actions. */
+		const tabMenu = (id: TabId) => {
+			const placed = placeOf(id)
+			const open = tabs.get(id)
+			if (placed === undefined || open === undefined) return
+			const toggle = (zone: TabZone) => move(id, placed.zone === zone ? "Today" : zone, Infinity)
+			Menu.buildFromTemplate([
+				{
+					label: placed.zone === "Favorite" ? "Remove from Favorites" : "Add to Favorites",
+					click: () => toggle("Favorite"),
+				},
+				{
+					label: placed.zone === "Pinned" ? "Unpin Tab" : "Pin Tab",
+					click: () => toggle("Pinned"),
+				},
+				{ type: "separator" },
+				{ label: "Copy Link", click: () => clipboard.writeText(open.view.webContents.getURL()) },
+				{ label: "Duplicate", click: () => openTab(open.view.webContents.getURL(), true, "Today") },
+				{ type: "separator" },
+				{ label: "Close Tab", click: () => close(id) },
+			]).popup({ window })
+		}
+
+		/**
+		 * Opens a tab in `zone`: a new Today tab goes to the top of Today, as in Arc, and a restored
+		 * Favorite or Pinned tab to the end of its zone.
+		 */
+		const openTab = (url: string, activate: boolean, zone: TabZone): WebContentsView => {
 			const view = new WebContentsView({
 				webPreferences: { session: tabSession, sandbox: true, contextIsolation: true },
 			})
 			view.setBorderRadius(10)
 			const contents = view.webContents
 			const id = tabIdOf(contents)
-			const open: OpenTab = { view, favicon: null }
+			const open: OpenTab = { view, requested: url, favicon: null }
 			tabs.set(id, open)
-			const after = activeTabId === null ? -1 : order.indexOf(activeTabId)
-			order.splice(after + 1, 0, id)
+			order = moveTab([...order, { id, zone }], id, zone, zone === "Today" ? 0 : Infinity, withZone)
+			adding = id
 			extensions.addTab(contents, window)
+			adding = null
 
 			contents.on("did-start-loading", publish)
 			contents.on("did-stop-loading", publish)
@@ -216,7 +386,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// A popup with window features (OAuth sign-in, a payment sheet) stays a real window, so
 				// `window.opener` keeps working; links that open a tab become one.
 				if (disposition === "new-window") return { action: "allow" }
-				openTab(target, disposition !== "background-tab")
+				openTab(target, disposition !== "background-tab", "Today")
 				return { action: "deny" }
 			})
 			contents.on("context-menu", (_event, params) => contextMenu(contents, params))
@@ -226,14 +396,19 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 			void contents.loadURL(url)
 			if (activate || activeTabId === null) select(id)
-			else publish()
+			else {
+				// Tell the extensions which tab is still active, since `addTab` told them otherwise.
+				const current = activeTabId === null ? undefined : tabs.get(activeTabId)
+				if (current !== undefined) extensions.selectTab(current.view.webContents)
+				publish()
+			}
 			return view
 		}
 
 		const run = (command: ShellCommand) =>
 			ShellCommand.match(command, {
 				OpenTab: ({ input }) => {
-					openTab(resolveInput(input), true)
+					openTab(resolveInput(input), true, "Today")
 				},
 				SelectTab: ({ id }) => select(id),
 				CloseTab: ({ id }) => close(id),
@@ -246,20 +421,32 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				GoBack: ({ id }) => tabs.get(id)?.view.webContents.navigationHistory.goBack(),
 				GoForward: ({ id }) => tabs.get(id)?.view.webContents.navigationHistory.goForward(),
 				Reload: ({ id }) => tabs.get(id)?.view.webContents.reload(),
+				MoveTab: ({ id, zone, index }) => move(id, zone, index),
+				ClearToday: () => {
+					for (const { id } of order.filter((placed) => placed.zone === "Today")) close(id)
+				},
+				ToggleSidebar: toggleSidebar,
+				BeginSidebarResize: beginResize,
+				ResizeSidebar: ({ width }) => resize(width),
+				EndSidebarResize: endResize,
+				ShowTabMenu: ({ id }) => tabMenu(id),
 			})
 
 		const extensions = new ElectronChromeExtensions({
 			session: tabSession,
 			createTab: (details) => {
-				const view = openTab(details.url ?? "about:blank", details.active !== false)
+				const view = openTab(details.url ?? "about:blank", details.active !== false, "Today")
 				return Promise.resolve([view.webContents, window])
 			},
-			selectTab: (contents) => select(tabIdOf(contents)),
+			selectTab: (contents) => {
+				const id = tabIdOf(contents)
+				if (id !== adding) select(id)
+			},
 			removeTab: (contents) => close(tabIdOf(contents)),
 			// One window for now: an extension's new window opens as a tab in it.
 			createWindow: (details) => {
 				const urls = details.url === undefined ? [] : [details.url].flat()
-				for (const url of urls) openTab(url, true)
+				for (const url of urls) openTab(url, true, "Today")
 				return Promise.resolve(window)
 			},
 		})
@@ -285,6 +472,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (command._tag === "Some") run(command.value)
 		})
 
+		if (process.platform === "darwin") window.setWindowButtonVisibility(sidebarVisible)
 		window.on("resize", layout)
 		window.on("closed", () => app.quit())
 		layout()
@@ -292,13 +480,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		else void ui.webContents.loadFile(UI_FILE)
 		ui.webContents.once("did-finish-load", () => window.show())
 
-		openTab(START_URL, true)
+		const saved = readSavedTabs()
+		for (const { url, zone } of saved) openTab(url, false, zone)
+		savedSnapshot = encodeSavedTabs(saved)
+		if (saved.length === 0) openTab(START_URL, true, "Today")
 
 		const active = () => (activeTabId === null ? undefined : tabs.get(activeTabId)?.view.webContents)
 		const cycle = (step: number) => {
 			if (activeTabId === null || order.length === 0) return
-			const next = order[(order.indexOf(activeTabId) + step + order.length) % order.length]
-			if (next !== undefined) select(next)
+			const at = order.findIndex((placed) => placed.id === activeTabId)
+			const next = order[(at + step + order.length) % order.length]
+			if (next !== undefined) select(next.id)
 		}
 
 		return {
@@ -308,6 +500,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (activeTabId !== null) close(activeTabId)
 			},
 			nextTab: () => cycle(1),
+			toggleSidebar,
+			/** Cmd+D: pins a Today tab, and sends a Pinned or Favorite one back to Today. */
+			togglePinActive: () => {
+				const placed = activeTabId === null ? undefined : placeOf(activeTabId)
+				if (placed !== undefined)
+					move(placed.id, placed.zone === "Today" ? "Pinned" : "Today", Infinity)
+			},
+			copyActiveUrl: () => {
+				const url = active()?.getURL()
+				if (url !== undefined) clipboard.writeText(url)
+			},
 			previousTab: () => cycle(-1),
 			openUiDevTools: () => ui.webContents.openDevTools({ mode: "detach" }),
 		}

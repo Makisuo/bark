@@ -12,6 +12,14 @@ A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on El
   draws the sidebar and gets the browser's state from the shell over IPC.
 - `packages/protocol` is what the two say to each other: `BrowserState`, `ShellCommand`, `UiRequest`,
   as Schemas both sides decode with.
+- `assets/brand` holds the Bark mark and app icon (see its README for the palette).
+
+## The sidebar
+
+As in Arc: Favorites (an icon grid) and Pinned tabs sit above the divider and are saved to `sidebar.json`
+in the profile; Today tabs below it open newest first and go with Clear. Drag tabs between the three, or
+right-click one for its menu. Shortcuts: ⌘S toggles the sidebar, ⌘D pins or unpins the tab, ⇧⌘C copies
+its URL.
 
 ## Running it
 

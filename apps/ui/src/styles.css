@@ -1,19 +1,28 @@
 /*
- * Baseline styles only: enough to use the browser while the shell is proven out. The design system
- * replaces all of this.
+ * The sidebar, after Arc's: the space's colour fills the window and frames the active tab, the sidebar's
+ * rows sit on it as soft white shapes, and the selected tab is a solid card. The colours come from the
+ * Bark mark (`assets/brand/README.md`): cedar, amber and sapwood. Placeholder until the design system.
  */
 :root {
 	color-scheme: light dark;
-	--text: light-dark(#1d1d1f, #f2f2f3);
-	--text-muted: light-dark(#6e6e73, #98989d);
-	--hover: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 8%));
-	--selected: light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 14%));
-	--field: light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 7%));
-	--accent: #6938ef;
+	--cedar: #c2542d;
+	--amber: #f2a541;
+	--space-top: light-dark(#f8e2cf, #3b2318);
+	--space-bottom: light-dark(#eec2a2, #26150f);
+	--text: light-dark(#2c1a11, #f8ece2);
+	--text-muted: light-dark(rgb(44 26 17 / 55%), rgb(248 236 226 / 55%));
+	--line: light-dark(rgb(44 26 17 / 10%), rgb(255 255 255 / 10%));
+	--hover: light-dark(rgb(255 255 255 / 32%), rgb(255 255 255 / 7%));
+	--pressed: light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 11%));
+	--card: light-dark(#fff, rgb(255 255 255 / 15%));
+	--card-shadow: light-dark(0 1px 2px rgb(66 30 12 / 10%), 0 0 0 0.5px rgb(66 30 12 / 6%));
+	--field: light-dark(rgb(255 255 255 / 38%), rgb(255 255 255 / 8%));
+	--accent: light-dark(var(--cedar), #e9895f);
 	font:
-		13px/1.35 system-ui,
+		500 13px/1.3 system-ui,
 		sans-serif;
 	color: var(--text);
+	-webkit-font-smoothing: antialiased;
 }
 
 * {
@@ -25,16 +34,47 @@ body,
 #app {
 	margin: 0;
 	height: 100%;
-	/* The window's vibrancy shows through. */
-	background: transparent;
 	overflow: hidden;
+	user-select: none;
+	cursor: default;
+}
+
+body {
+	background: linear-gradient(180deg, var(--space-top), var(--space-bottom));
 }
 
 button,
 input {
+	margin: 0;
 	font: inherit;
 	color: inherit;
 	-webkit-app-region: no-drag;
+}
+
+button {
+	border: 0;
+	background: transparent;
+	padding: 0;
+}
+
+ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* Glyphs: a mask over a block of the current colour (see `Icon.ts`). */
+.icon,
+.mark {
+	display: inline-block;
+	flex-shrink: 0;
+	background: currentColor;
+	mask: var(--glyph) center / contain no-repeat;
+}
+
+.icon {
+	width: 16px;
+	height: 16px;
 }
 
 .app {
@@ -42,85 +82,223 @@ input {
 	height: 100%;
 }
 
+/*
+ * Shown and hidden with Cmd+S, it slides on the curve and for the time the shell moves the tab on
+ * (`SIDEBAR_ANIMATION_MS` and `sidebarEasing`), so the two move as one.
+ */
 .sidebar {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	width: 260px;
-	padding: 0 10px 10px;
+	width: var(--sidebar-width);
+	flex-shrink: 0;
+	padding: 0 8px 6px;
+	-webkit-app-region: drag;
+	transition:
+		transform 260ms cubic-bezier(0.32, 0.72, 0, 1),
+		opacity 260ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
+.app.sidebar-hidden .sidebar {
+	transform: translateX(calc(-100% - 8px));
+	opacity: 0;
+}
+
+/* The sidebar's right edge: drag it to resize, double-click it for the default width. */
+.sidebar-edge {
+	position: fixed;
+	top: 0;
+	bottom: 0;
+	left: calc(var(--sidebar-width) - 6px);
+	width: 6px;
+	cursor: col-resize;
+	-webkit-app-region: no-drag;
+}
+
+.app.sidebar-hidden .sidebar-edge {
+	display: none;
+}
+
+.app.resizing,
+.app.resizing * {
+	cursor: col-resize;
+}
+
+.sidebar > *,
+.tab-scroll > * {
+	-webkit-app-region: no-drag;
+}
+
+/* The top row: room for the traffic lights, the sidebar toggle, then navigation. */
 .titlebar {
 	display: flex;
-	justify-content: flex-end;
 	align-items: center;
+	gap: 2px;
 	height: 44px;
 	flex-shrink: 0;
+	padding-top: 2px;
 	-webkit-app-region: drag;
 }
 
-.nav {
-	display: flex;
-	gap: 2px;
+.traffic-lights {
+	width: 68px;
 }
 
-.nav button,
-.tab-close {
-	width: 26px;
-	height: 26px;
-	border: 0;
-	border-radius: 6px;
-	background: transparent;
-	font-size: 16px;
-	line-height: 1;
+.spacer {
+	flex: 1;
+}
+
+.icon-button {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 7px;
 	color: var(--text-muted);
+	transition:
+		background-color 120ms,
+		color 120ms;
 }
 
-.nav button:hover:not(:disabled),
-.tab-close:hover {
+.icon-button:hover:not(:disabled) {
 	background: var(--hover);
 	color: var(--text);
 }
 
-.nav button:disabled {
+.icon-button:active:not(:disabled) {
+	background: var(--pressed);
+}
+
+.icon-button:disabled {
 	opacity: 0.35;
+}
+
+/* The address: the site's host at rest, the whole URL while editing. */
+.address {
+	position: relative;
+	margin-bottom: 10px;
 }
 
 .address input {
 	width: 100%;
-	height: 34px;
-	padding: 0 10px;
-	border: 1px solid transparent;
-	border-radius: 8px;
+	height: 36px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 10px;
 	background: var(--field);
 	outline: none;
 	text-overflow: ellipsis;
+	transition:
+		background-color 150ms,
+		box-shadow 150ms;
 }
 
-.address input:focus {
-	border-color: var(--accent);
-	background: var(--selected);
+.address input::placeholder {
+	color: var(--text-muted);
 }
 
-.extensions {
+.address input:hover {
+	background: var(--pressed);
+}
+
+.address.editing input {
+	background: var(--card);
+	box-shadow:
+		var(--card-shadow),
+		0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+	user-select: text;
+}
+
+/* A thin bar along the field's bottom edge while the page loads. */
+.address.loading::after {
+	content: "";
+	position: absolute;
+	left: 10px;
+	right: 10px;
+	bottom: 0;
+	height: 2px;
+	border-radius: 1px;
+	background: linear-gradient(90deg, transparent, var(--accent), transparent);
+	background-size: 50% 100%;
+	background-repeat: no-repeat;
+	animation: loading 1.1s ease-in-out infinite;
+}
+
+@keyframes loading {
+	from {
+		background-position: -100% 0;
+	}
+	to {
+		background-position: 200% 0;
+	}
+}
+
+/* Favorites: a grid of icon tiles. */
+.favorites-zone {
+	margin-bottom: 10px;
+}
+
+.favorites {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+	gap: 8px;
+}
+
+.favorite {
+	position: relative;
+}
+
+.favorite-select {
+	display: grid;
+	place-items: center;
+	width: 100%;
+	height: 48px;
+	border-radius: 12px;
+	background: var(--field);
+	transition:
+		background-color 120ms,
+		box-shadow 120ms;
+}
+
+.favorite-select:hover {
+	background: var(--pressed);
+}
+
+.favorite.active .favorite-select {
+	background: var(--card);
+	box-shadow: var(--card-shadow);
+}
+
+.favorite .favicon {
+	width: 20px;
+	height: 20px;
+	border-radius: 5px;
+}
+
+/* The tab list: Pinned, the divider, New Tab, then Today. It scrolls; the rest of the sidebar doesn't. */
+.tab-scroll {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
 	min-height: 0;
+	margin: 0 -8px;
+	padding: 0 8px 8px;
+	overflow-y: auto;
+	scrollbar-width: none;
 }
 
 .tabs {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-	overflow-y: auto;
-	flex: 1;
 }
 
 .tab {
+	position: relative;
 	display: flex;
 	align-items: center;
-	border-radius: 8px;
+	height: 36px;
+	border-radius: 9px;
+	transition: background-color 120ms;
 }
 
 .tab:hover {
@@ -128,75 +306,267 @@ input {
 }
 
 .tab.active {
-	background: var(--selected);
-	box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+	background: var(--card);
+	box-shadow: var(--card-shadow);
 }
 
 .tab-select {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: 10px;
 	min-width: 0;
 	flex: 1;
-	height: 34px;
-	padding: 0 10px;
-	border: 0;
-	background: transparent;
+	height: 100%;
+	padding: 0 4px 0 10px;
 	text-align: left;
+}
+
+.tab-title {
+	overflow: hidden;
+	white-space: nowrap;
+	mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent);
 }
 
 .favicon {
 	width: 16px;
 	height: 16px;
 	flex-shrink: 0;
-	border-radius: 3px;
+	border-radius: 4px;
+	object-fit: contain;
 }
 
 .favicon.placeholder {
-	background: var(--field);
+	display: grid;
+	place-items: center;
+	background: color-mix(in srgb, var(--accent) 22%, transparent);
+	color: var(--accent);
+	font-size: 10px;
+	font-weight: 700;
 }
 
-.tab.loading .favicon {
-	opacity: 0.4;
+.loading .favicon {
+	animation: pulse 1s ease-in-out infinite alternate;
 }
 
-.tab-title {
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
+@keyframes pulse {
+	to {
+		opacity: 0.35;
+	}
 }
 
 .tab-close {
-	margin-right: 4px;
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	margin-right: 6px;
+	flex-shrink: 0;
+	border-radius: 6px;
+	color: var(--text-muted);
 	opacity: 0;
+	transition: opacity 100ms;
 }
 
-.tab:hover .tab-close,
-.tab.active .tab-close {
+.tab-close .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.tab:hover .tab-close {
 	opacity: 1;
 }
 
-.new-tab {
-	height: 34px;
-	padding: 0 10px;
-	border: 0;
-	border-radius: 8px;
-	background: transparent;
-	color: var(--text-muted);
-	text-align: left;
-}
-
-.new-tab:hover {
+.tab-close:hover {
 	background: var(--hover);
 	color: var(--text);
 }
 
-.status {
-	color: var(--text-muted);
-	font-size: 11px;
-	padding: 0 4px;
+.tab.active .tab-close:hover {
+	background: light-dark(rgb(44 26 17 / 7%), rgb(255 255 255 / 10%));
 }
 
+/* The divider between Pinned and Today, with Clear appearing on hover. */
+.divider {
+	position: relative;
+	display: flex;
+	align-items: center;
+	height: 28px;
+	margin: 2px 6px;
+}
+
+.divider hr {
+	flex: 1;
+	margin: 0;
+	border: 0;
+	border-top: 1px solid var(--line);
+}
+
+/* Over the line's end, on the sidebar's colour, so the line runs the full width at rest. */
+.clear {
+	position: absolute;
+	right: -4px;
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	padding: 2px 6px;
+	border-radius: 5px;
+	background: var(--space-top);
+	color: var(--text-muted);
+	font-size: 11px;
+	opacity: 0;
+	transition: opacity 120ms;
+}
+
+.clear .icon {
+	width: 12px;
+	height: 12px;
+}
+
+.tab-scroll:hover .clear {
+	opacity: 1;
+}
+
+.clear:hover {
+	background: linear-gradient(var(--pressed), var(--pressed)), var(--space-top);
+	color: var(--text);
+}
+
+.new-tab {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 36px;
+	padding: 0 10px;
+	margin-bottom: 2px;
+	border-radius: 9px;
+	color: var(--text-muted);
+	text-align: left;
+	transition: background-color 120ms;
+}
+
+.new-tab:hover,
+.new-tab.opening {
+	background: var(--hover);
+	color: var(--text);
+}
+
+.new-tab-icon {
+	display: grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+}
+
+.today-zone {
+	flex: 1;
+	min-height: 36px;
+}
+
+/* Dragging: empty zones open up as targets, and a line shows where the tab lands. */
+.sidebar.dragging .tab:hover:not(.active) {
+	background: transparent;
+}
+
+.pinned-zone.empty,
+.favorites-zone.empty {
+	display: grid;
+	place-items: center;
+	height: 48px;
+	border: 1.5px dashed var(--line);
+	border-radius: 12px;
+	color: var(--text-muted);
+	font-size: 11px;
+}
+
+.pinned-zone.empty {
+	height: 36px;
+	border-radius: 9px;
+}
+
+.drop-before::before,
+.drop-after::after {
+	content: "";
+	position: absolute;
+	left: 6px;
+	right: 6px;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--accent);
+	pointer-events: none;
+}
+
+.tab.drop-before::before {
+	top: -2px;
+}
+
+.tab.drop-after::after {
+	bottom: -2px;
+}
+
+.favorite.drop-before::before,
+.favorite.drop-after::after {
+	top: 6px;
+	bottom: 6px;
+	left: auto;
+	right: auto;
+	width: 2px;
+	height: auto;
+}
+
+.favorite.drop-before::before {
+	left: -5px;
+}
+
+.favorite.drop-after::after {
+	right: -5px;
+}
+
+/* The bottom bar: extensions, the space, and a new tab. */
+.bottom-bar {
+	display: flex;
+	align-items: center;
+	height: 36px;
+	flex-shrink: 0;
+	gap: 4px;
+}
+
+.extensions {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+}
+
+.spaces {
+	display: flex;
+	gap: 6px;
+	flex: 1;
+	justify-content: center;
+}
+
+.space {
+	display: grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 6px;
+	color: var(--text-muted);
+}
+
+.space .mark {
+	width: 14px;
+	height: 14px;
+}
+
+.space.active {
+	color: var(--accent);
+}
+
+.bottom-bar .icon-button {
+	flex: 0 0 28px;
+	margin-left: auto;
+}
+
+/* Behind the active tab, seen only with no tabs open. */
 .content {
 	flex: 1;
 	display: grid;
@@ -204,5 +574,50 @@ input {
 }
 
 .empty {
+	display: grid;
+	justify-items: center;
+	gap: 14px;
 	color: var(--text-muted);
+}
+
+.empty .mark {
+	width: 56px;
+	height: 56px;
+	color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.empty p {
+	margin: 0;
+}
+
+.icon-sidebar {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.75h8A2.25 2.25 0 0 1 14.25 5v6A2.25 2.25 0 0 1 12 13.25H4A2.25 2.25 0 0 1 1.75 11V5A2.25 2.25 0 0 1 4 2.75ZM6.25 2.75v10.5'/%3E%3C/svg%3E");
+}
+
+.icon-back {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 3.5 5.5 8l4.5 4.5'/%3E%3C/svg%3E");
+}
+
+.icon-forward {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5'/%3E%3C/svg%3E");
+}
+
+.icon-reload {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 8a5 5 0 1 1-1.5-3.6M11.8 1.6v3h-3'/%3E%3C/svg%3E");
+}
+
+.icon-plus {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3.25v9.5M3.25 8h9.5'/%3E%3C/svg%3E");
+}
+
+.icon-close {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.75 4.75l6.5 6.5M11.25 4.75l-6.5 6.5'/%3E%3C/svg%3E");
+}
+
+.icon-clear {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.75v9M4.5 8.5 8 12l3.5-3.5'/%3E%3C/svg%3E");
+}
+
+.mark {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill-rule='evenodd' d='M12 10.5a4.5 4.5 0 0 1 9 0V17.93A2 2 0 0 0 23.82 19.75A20 20 0 1 1 12 38ZM33.5 28a11.5 11.5 0 1 0 0 23a11.5 11.5 0 0 0 0-23ZM34.5 36a4.5 4.5 0 1 0 0 9a4.5 4.5 0 0 0 0-9Z'/%3E%3C/svg%3E");
 }

@@ -25,12 +25,15 @@ export const installMenu = Effect.gen(function* () {
 				},
 				{ type: "separator" },
 				{ label: "Close Tab", accelerator: "CmdOrCtrl+W", click: browser.closeActive },
+				{ label: "Copy URL", accelerator: "CmdOrCtrl+Shift+C", click: browser.copyActiveUrl },
 			],
 		},
 		{ role: "editMenu" },
 		{
 			label: "View",
 			submenu: [
+				{ label: "Toggle Sidebar", accelerator: "CmdOrCtrl+S", click: browser.toggleSidebar },
+				{ type: "separator" },
 				{ label: "Reload", accelerator: "CmdOrCtrl+R", click: () => browser.active()?.reload() },
 				{
 					label: "Back",
@@ -62,6 +65,8 @@ export const installMenu = Effect.gen(function* () {
 			submenu: [
 				{ label: "Next Tab", accelerator: "Ctrl+Tab", click: browser.nextTab },
 				{ label: "Previous Tab", accelerator: "Ctrl+Shift+Tab", click: browser.previousTab },
+				{ type: "separator" },
+				{ label: "Pin / Unpin Tab", accelerator: "CmdOrCtrl+D", click: browser.togglePinActive },
 			],
 		},
 		{ role: "windowMenu" },
