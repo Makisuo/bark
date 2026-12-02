@@ -31,6 +31,10 @@ const decodeTab = Schema.decodeUnknownOption(
 	}),
 )
 
+const decodeList = Schema.decodeUnknownOption(
+	Schema.Struct({ automaticLiveFolderData: Schema.optionalKey(Schema.Unknown) }),
+)
+
 const Space = Schema.Struct({
 	id: Schema.String,
 	title: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -165,7 +169,9 @@ export const parseArcSidebar = (
 					},
 				]
 			}
-			if ("list" in child.data) {
+			const list = decodeList(child.data["list"])
+			// A live folder (GitHub pull requests, issues) is filled by Arc from a feed, not saved by the user.
+			if (Option.isSome(list) && list.value.automaticLiveFolderData === undefined) {
 				const name = child.title ?? "Folder"
 				return tabsUnder(child.id, [...folders, name], seen)
 			}

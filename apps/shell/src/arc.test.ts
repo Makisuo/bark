@@ -9,6 +9,10 @@ const list = (id: string, title: string, childrenIds: ReadonlyArray<string>) => 
 	id,
 	{ id, title, childrenIds, data: { list: {} } },
 ]
+const liveFolder = (id: string, title: string, childrenIds: ReadonlyArray<string>) => [
+	id,
+	{ id, title, childrenIds, data: { list: { automaticLiveFolderData: { dataSource: { github: {} } } } } },
+]
 const container = (id: string, childrenIds: ReadonlyArray<string>) => [
 	id,
 	{ id, title: null, childrenIds, data: { itemContainer: {} } },
@@ -42,7 +46,9 @@ const file = JSON.stringify({
 				items: [
 					...container("top", ["fav"]),
 					...tab("fav", "https://mail.example"),
-					...container("work-pinned", ["docs", "note", "loose"]),
+					...container("work-pinned", ["docs", "note", "loose", "prs"]),
+					...liveFolder("prs", "My PRs", ["pr"]),
+					...tab("pr", "https://github.com/acme/app/pull/1"),
 					...list("docs", "Docs", ["spec", "inner"]),
 					...tab("spec", "https://spec.example", "The spec"),
 					...list("inner", "Drafts", ["draft"]),
@@ -71,7 +77,7 @@ describe("parseArcSidebar", () => {
 		])
 	})
 
-	it("flattens folders into a path, keeps renamed titles and drops pages that are not on the web", () => {
+	it("flattens folders into a path, keeps renamed titles, and drops live folders and pages not on the web", () => {
 		const work = library?.spaces[0]
 		expect(work?.pinned.map(({ url, title, folders }) => ({ url, title, folders }))).toEqual([
 			{ url: "https://spec.example", title: "The spec", folders: ["Docs"] },
