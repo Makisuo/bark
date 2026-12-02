@@ -207,6 +207,13 @@ Environment variables for development:
 Pass `--remote-debugging-port=9333` to drive the UI, the tabs and extension workers over the DevTools
 protocol.
 
+### Releasing
+
+`bun run release 0.1.2` builds Bark, signs it with the keychain's Developer ID Application identity, packs
+the installer, notarizes and staples it with `asc` (signed in with an App Store Connect API key), then
+commits the version, tags `v0.1.2` and publishes a GitHub release with the DMG. Run it from a clean
+checkout of `main`; the DMG is also kept in `release/`.
+
 ### The installer
 
 `apps/shell/scripts/dmg/make-dmg.sh <Bark.app> <out.dmg>` packs a built and signed Bark.app into a disk

@@ -25,7 +25,8 @@
 		"lint": "oxlint --disable-nested-config --quiet",
 		"test": "vitest",
 		"test:once": "vitest run",
-		"knip": "knip"
+		"knip": "knip",
+		"release": "scripts/release.sh"
 	},
 	"devDependencies": {
 		"@effect/tsgo": "0.73.2",

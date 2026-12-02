@@ -1,0 +1,115 @@
+#!/bin/zsh
+# Usage: scripts/release.sh <version> [--dry-run]      e.g. scripts/release.sh 0.1.2
+#
+# Builds Bark, packs it into a signed Bark.app and the intro-styled installer, notarizes and staples the
+# disk image with `asc`, then bumps the version on main, tags it and publishes a GitHub release with the
+# DMG. Needs: a Developer ID Application identity in the keychain, `asc` signed in with an App Store
+# Connect API key, `gh` signed in, Google Chrome (for the installer's background) and npm.
+# --dry-run stops once the signed DMG is in release/, before notarizing, committing or publishing.
+set -euo pipefail
+
+VERSION=${1:?usage: scripts/release.sh <version>}
+[[ $VERSION =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || { echo "version must look like 1.2.3" >&2; exit 1; }
+TAG=v$VERSION
+DRY_RUN=${2:-}
+ROOT=${0:A:h:h}
+cd $ROOT
+
+step() { print -P "%F{yellow}==>%f $1" }
+
+# --- Preflight -------------------------------------------------------------------------------------
+[[ -z $(git status --porcelain) ]] || { echo "working tree is not clean" >&2; exit 1; }
+git fetch -q origin
+[[ $(git rev-parse HEAD) == $(git rev-parse origin/main) ]] || { echo "HEAD is not origin/main" >&2; exit 1; }
+git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && { echo "$TAG already exists" >&2; exit 1; }
+IDENTITY=${BARK_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -1)}
+[[ -n $IDENTITY ]] || { echo "no Developer ID Application identity in the keychain" >&2; exit 1; }
+asc auth status >/dev/null || { echo "asc is not signed in (asc auth login)" >&2; exit 1; }
+gh auth status >/dev/null 2>&1 || { echo "gh is not signed in" >&2; exit 1; }
+
+WORK=$(mktemp -d)
+trap 'rm -rf $WORK' EXIT
+ARCH=arm64
+DMG=$ROOT/release/Bark-$VERSION-$ARCH.dmg
+mkdir -p $ROOT/release
+
+# --- Build -----------------------------------------------------------------------------------------
+step "Building $VERSION"
+sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" apps/shell/package.json
+bun install --frozen-lockfile >/dev/null
+(cd apps/ui && bunx vite build >/dev/null)
+(cd apps/shell && bun run build >/dev/null)
+
+# --- Stage the app: the shell's bundles, its two runtime libraries, and the UI as a resource -------
+step "Staging the app"
+mkdir -p $WORK/app/dist $WORK/ui
+cp apps/shell/dist/{main.js,preload.cjs,code-preload.cjs} $WORK/app/dist/
+cp -R apps/ui/dist $WORK/ui/dist
+bun -e "
+const shell = await Bun.file('apps/shell/package.json').json()
+const keep = ['electron-chrome-extensions', 'electron-chrome-web-store']
+await Bun.write('$WORK/app/package.json', JSON.stringify({
+	name: 'bark', productName: 'Bark', version: '$VERSION', type: 'module', main: 'dist/main.js',
+	dependencies: Object.fromEntries(keep.map((name) => [name, shell.dependencies[name]])),
+}, null, 2))
+console.log(shell.devDependencies.electron)
+" > $WORK/electron-version
+(cd $WORK/app && npm install --omit=dev --no-audit --no-fund --silent)
+
+# --- Icon --------------------------------------------------------------------------------------------
+mkdir -p $WORK/Bark.iconset
+for size in 16 32 128 256 512; do
+	sips -z $size $size assets/brand/app-icon.png --out $WORK/Bark.iconset/icon_${size}x${size}.png >/dev/null
+	sips -z $((size * 2)) $((size * 2)) assets/brand/app-icon.png --out $WORK/Bark.iconset/icon_${size}x${size}@2x.png >/dev/null
+done
+iconutil -c icns $WORK/Bark.iconset -o $WORK/Bark.icns
+
+# --- Package and sign ----------------------------------------------------------------------------
+step "Packaging and signing Bark.app"
+bunx @electron/packager@18.4.4 $WORK/app Bark \
+	--platform=darwin --arch=$ARCH --electron-version=$(cat $WORK/electron-version) \
+	--out=$WORK/out --overwrite --no-prune \
+	--icon=$WORK/Bark.icns --extra-resource=$WORK/ui \
+	--app-bundle-id=dev.bark.browser --app-version=$VERSION \
+	--app-category-type=public.app-category.productivity \
+	--osx-sign.identity="$IDENTITY" >/dev/null
+APP=$WORK/out/Bark-darwin-$ARCH/Bark.app
+codesign --verify --deep --strict $APP
+
+# --- Installer, notarized ------------------------------------------------------------------------
+step "Making the installer"
+apps/shell/scripts/dmg/make-dmg.sh $APP $DMG >/dev/null
+codesign -s "$IDENTITY" --timestamp $DMG
+if [[ $DRY_RUN == --dry-run ]]; then
+	git checkout apps/shell/package.json
+	step "Dry run: $DMG is signed, not notarized or published"
+	exit 0
+fi
+
+step "Notarizing (this takes a few minutes)"
+RESULT=$(asc notarization submit --file $DMG --wait --poll-interval 20s --timeout 1h --output json)
+STATUS=$(print -r -- $RESULT | bun -e "const r = await Bun.stdin.json(); console.log(r.status ?? r.data?.attributes?.status ?? '')")
+if [[ $STATUS != Accepted ]]; then
+	print -r -- $RESULT >&2
+	echo "notarization did not succeed: $STATUS" >&2
+	git checkout apps/shell/package.json
+	exit 1
+fi
+# `asc notarization staple` staples fine but then fails its own check because stapling changed the file.
+xcrun stapler staple -q $DMG
+xcrun stapler validate -q $DMG
+spctl -a -t open --context context:primary-signature -v $DMG
+
+# --- Publish -------------------------------------------------------------------------------------
+step "Publishing $TAG"
+PREVIOUS=$(git describe --tags --abbrev=0 2>/dev/null || true)
+NOTES=$(git log --format='- %s' ${PREVIOUS:+$PREVIOUS..}HEAD)
+git add apps/shell/package.json
+git commit -q -m "Release $VERSION"
+git push -q origin HEAD:main
+git tag -a $TAG -m "Bark $VERSION"
+git push -q origin $TAG
+gh release create $TAG $DMG --title "Bark $VERSION" --notes "**Download:** \`${DMG:t}\` (Apple silicon), signed and notarized.
+
+${NOTES}"
+step "Released $TAG"
