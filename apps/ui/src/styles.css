@@ -226,19 +226,23 @@ ul {
 	-webkit-app-region: no-drag;
 }
 
-/* The top row: room for the traffic lights, the sidebar toggle, then navigation. */
+/*
+ * The top row: room for the traffic lights, the sidebar toggle, then navigation. The shell puts the
+ * lights' 14px buttons at y 18 (`trafficLightPosition`), so their centre is 25px down: the 6px padding
+ * centres the row's buttons on the same line.
+ */
 .titlebar {
 	display: flex;
 	align-items: center;
 	gap: 2px;
 	height: 44px;
 	flex-shrink: 0;
-	padding-top: 2px;
+	padding-top: 6px;
 	-webkit-app-region: drag;
 }
 
 .traffic-lights {
-	width: 68px;
+	width: 70px;
 }
 
 .spacer {
