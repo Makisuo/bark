@@ -79,6 +79,19 @@ anything in Arc. Then it brings over what is ticked, in this order:
 
 The import keeps running if the sheet is closed; opening it again shows its progress.
 
+## The intro
+
+As Arc did, Bark opens with an animation and a sound the first time it launches: on grainy paper the mark
+is put together in ink (a dot, its counter, its stem), colour floods in behind it, and then the window opens
+through the mark's counter onto the browser, the cover crumbling away in grain. Its paper and ink are light
+or dark as the window is. A click or any key skips it, and **Help > Replay Intro** (or Replay Intro in the
+command palette) shows it again. It is drawn in the overlay view (`Intro.ts`), and `intro.json` in the
+profile directory records that it has played.
+
+The sound is not a file. `chime.ts` works it out as samples: a soft mallet note on each beat of the
+animation, a pad that swells to the opening, and a small reverb. The beats (`INTRO_BEATS`) are defined once
+there, and the animation's CSS takes its timing from them.
+
 ## Running it
 
 ```sh

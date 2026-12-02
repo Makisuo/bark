@@ -116,6 +116,16 @@ const PRELOAD = join(import.meta.dirname, "preload.cjs")
  * cannot keep the page from being clicked.
  */
 const OVERLAY_EXIT_DEADLINE_MS = 500
+/**
+ * The intro's opening is longer than the other overlays' exits (`INTRO_BEATS` in the UI's `chime.ts`), so
+ * its view may stay that much longer before it goes unasked.
+ */
+const INTRO_EXIT_DEADLINE_MS = 1500
+/**
+ * At launch the window waits for the intro's cover to be drawn before it shows. A UI that never says so
+ * (`StartedIntro`) must not leave the browser without a window: past this it shows anyway.
+ */
+const INTRO_START_DEADLINE_MS = 2000
 /** Chrome Web Store ids to install at startup if missing, comma separated: a dev and test convenience. */
 const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) => id !== "")
 
@@ -154,6 +164,12 @@ const arcSidebarFile = () => join(app.getPath("appData"), "Arc", "StorableSideba
 /** Dragging on the theme editor edits the theme many times a second; it is written once it rests. */
 const THEME_SAVE_DELAY_MS = 300
 
+/** Whether the profile has seen the intro, which plays the first time it launches. */
+const SeenIntroJson = Schema.fromJsonString(Schema.Struct({ played: Schema.Boolean }))
+const decodeSeenIntro = Schema.decodeUnknownOption(SeenIntroJson)
+const encodeSeenIntro = Schema.encodeSync(SeenIntroJson)
+const seenIntroFile = () => join(app.getPath("userData"), "intro.json")
+
 /** BOUNDARY: the file is whatever is on disk; a missing one reads as `undefined`. */
 const readText = (file: string): string | undefined => {
 	try {
@@ -171,6 +187,11 @@ const readSavedThemes = (): SavedThemes => {
 const readSavedTabs = (dir: string): typeof SavedTabs.Type => {
 	const decoded = decodeSavedTabs(readText(join(dir, "sidebar.json")))
 	return decoded._tag === "Some" ? decoded.value : []
+}
+
+const readSeenIntro = () => {
+	const decoded = decodeSeenIntro(readText(seenIntroFile()))
+	return decoded._tag === "Some" && decoded.value.played
 }
 
 const readSavedLayout = () => {
@@ -281,7 +302,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const savedLayout = readSavedLayout()
 		let sidebarVisible = savedLayout.sidebarVisible
 		let sidebarWidth = savedLayout.sidebarWidth
-		let overlay: Overlay | null = null
+		/**
+		 * A profile's first launch opens on the intro, over everything from the window's first frame. It
+		 * is marked seen as it starts, so one that goes wrong is not what every launch after it opens on.
+		 */
+		const introduces = !readSeenIntro()
+		if (introduces) writeText(seenIntroFile(), encodeSeenIntro({ played: true }))
+		let overlay: Overlay | null = introduces ? Overlay.cases.Intro.make({}) : null
 		/** Set from an overlay's close until its view is off the page: the UI is animating it away. */
 		let overlayExit: ReturnType<typeof setTimeout> | undefined
 		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
@@ -571,11 +598,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const closeOverlay = () => {
 			if (overlay === null) return
+			const deadline = overlay._tag === "Intro" ? INTRO_EXIT_DEADLINE_MS : OVERLAY_EXIT_DEADLINE_MS
 			overlay = null
-			overlayExit = setTimeout(finishOverlayExit, OVERLAY_EXIT_DEADLINE_MS)
+			overlayExit = setTimeout(finishOverlayExit, deadline)
 			const focused = active() ?? ui.webContents
 			focused.focus()
 			publish()
+		}
+
+		let shown = false
+		const showWindow = () => {
+			if (shown) return
+			shown = true
+			window.show()
+		}
+
+		/** The intro's cover is up: a window that waited for it shows, and a key pressed now skips it. */
+		const startedIntro = () => {
+			showWindow()
+			if (overlay?._tag === "Intro") overlayView.webContents.focus()
 		}
 
 		/** Opens the palette; the same shortcut again closes it. */
@@ -1090,6 +1131,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				OpenSiteControls: ({ anchor }) => openSiteControls(anchor),
 				CloseOverlay: closeOverlay,
 				FinishedOverlayExit: finishOverlayExit,
+				StartedIntro: startedIntro,
 				ShareSite: ({ x, y }) => shareSite(x, y),
 				CaptureSite: captureSite,
 				SetSitePermission: ({ permission, setting }) => setSitePermission(permission, setting),
@@ -1394,6 +1436,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		})
 		window.on("closed", () => app.quit())
 		layout()
+		stackOverlay()
 		if (UI_URL !== undefined) {
 			void ui.webContents.loadURL(UI_URL)
 			void overlayView.webContents.loadURL(`${UI_URL}?${new URLSearchParams(OVERLAY_QUERY).toString()}`)
@@ -1401,7 +1444,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			void ui.webContents.loadFile(UI_FILE)
 			void overlayView.webContents.loadFile(UI_FILE, { query: OVERLAY_QUERY })
 		}
-		ui.webContents.once("did-finish-load", () => window.show())
+		// The intro's cover hides the browser from the window's first frame, so the window waits for it.
+		ui.webContents.once("did-finish-load", () =>
+			overlay?._tag === "Intro" ? setTimeout(showWindow, INTRO_START_DEADLINE_MS) : showWindow(),
+		)
 
 		for (const each of profiles) {
 			const saved = readSavedTabs(each.dir)
@@ -1478,20 +1524,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Match.whenOr("NextProfile", "PreviousProfile", (step) =>
 					stepProfile(step === "NextProfile" ? 1 : -1),
 				),
-				Match.when("ToggleSidebar", toggleSidebar),
-				Match.when("ResetSidebarWidth", () => {
-					resize(SIDEBAR_WIDTH)
-					saveLayout()
-				}),
-				Match.whenOr("EditTheme", "ImportArcThemes", "ShowDownloads", runFootAction),
-				Match.when("ToggleFullScreen", () => window.setFullScreen(!window.isFullScreen())),
-				Match.whenOr("OpenDevTools", "OpenUiDevTools", (tools) =>
-					tools === "OpenDevTools"
-						? tab?.openDevTools()
-						: ui.webContents.openDevTools({ mode: "detach" }),
-				),
-				Match.when("ImportFromArc", openArcImport),
-				Match.exhaustive,
+				// A pipe takes twenty steps, and there are more actions than that: the window's own follow.
+				(matcher) =>
+					matcher.pipe(
+						Match.when("ToggleSidebar", toggleSidebar),
+						Match.when("ResetSidebarWidth", () => {
+							resize(SIDEBAR_WIDTH)
+							saveLayout()
+						}),
+						Match.whenOr("EditTheme", "ImportArcThemes", "ShowDownloads", runFootAction),
+						Match.when("ToggleFullScreen", () => window.setFullScreen(!window.isFullScreen())),
+						Match.whenOr("OpenDevTools", "OpenUiDevTools", (tools) =>
+							tools === "OpenDevTools"
+								? tab?.openDevTools()
+								: ui.webContents.openDevTools({ mode: "detach" }),
+						),
+						Match.when("ImportFromArc", openArcImport),
+						Match.when("PlayIntro", () => openOverlay(Overlay.cases.Intro.make({}))),
+						Match.exhaustive,
+					),
 			)
 		}
 

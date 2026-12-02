@@ -50,6 +50,7 @@ export type Glyph =
 	| "puzzle"
 	| "downloads"
 	| "folder"
+	| "play"
 
 export const Icon = <M>(h: Html.H<M>, glyph: Glyph) =>
 	h.span.class("icon", `icon-${glyph}`).attr("aria-hidden", "true")

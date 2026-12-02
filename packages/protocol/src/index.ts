@@ -112,6 +112,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	 * off the page. Until then the view stays over the page, showing the exit.
 	 */
 	FinishedOverlayExit: {},
+	/**
+	 * The intro's cover is drawn and its animation has begun. At launch the window waits for this to
+	 * show, so the browser is not seen before the cover is over it.
+	 */
+	StartedIntro: {},
 	/** Opens the macOS share sheet for the active tab's URL at `x`, `y` in the window. */
 	ShareSite: { x: Schema.Int, y: Schema.Int },
 	/** Copies a picture of the active tab to the clipboard and saves it to Downloads. */

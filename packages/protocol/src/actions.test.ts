@@ -66,6 +66,7 @@ describe("actionAvailable", () => {
 				"ImportArcThemes",
 				"NewProfile",
 				"ShowDownloads",
+				"PlayIntro",
 			].toSorted(),
 		)
 	})

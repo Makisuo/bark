@@ -1856,6 +1856,10 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 1.9c2.4 2.8 4 4.9 4 7.1a4 4 0 0 1-8 0c0-2.2 1.6-4.3 4-7.1Z'/%3E%3C/svg%3E");
 }
 
+.icon-play {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.25 3.5v9l7-4.5Z'/%3E%3C/svg%3E");
+}
+
 .icon-grain {
 	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='black'%3E%3Ccircle cx='3' cy='3' r='1.2'/%3E%3Ccircle cx='8' cy='3' r='1.2'/%3E%3Ccircle cx='13' cy='3' r='1.2'/%3E%3Ccircle cx='5.5' cy='8' r='1.2'/%3E%3Ccircle cx='10.5' cy='8' r='1.2'/%3E%3Ccircle cx='3' cy='13' r='1.2'/%3E%3Ccircle cx='8' cy='13' r='1.2'/%3E%3Ccircle cx='13' cy='13' r='1.2'/%3E%3C/svg%3E");
 }
@@ -4074,5 +4078,369 @@ button.arc-card:disabled:active {
 
 	.dl-tile:hover .dl-thumb img {
 		transform: none;
+	}
+}
+
+/*
+ * The intro (`Intro.ts`): a cover of grainy paper over the whole window, on which the mark is put together
+ * in ink, colour floods in behind it, and through which the window then opens. The middle of the mark's
+ * bowl sits at the window's exact centre, so the opening grows out of the mark's own counter.
+ *
+ * `Intro.ts` sets when each beat starts (`--beat-dot`, `--beat-counter`, `--beat-stem`, `--beat-bloom`,
+ * `--beat-wordmark`) and how long the window takes to open (`--intro-opening`).
+ *
+ * The mark is drawn on the 64-unit grid of `assets/brand/mark.svg`: its bowl is a circle of 17 units about
+ * 32, 37, its counter one of 7.5 about the same point, and its stem runs from x 15 to 25 up to y 10.
+ */
+@property --intro-hole {
+	syntax: "<length>";
+	inherits: true;
+	initial-value: 0px;
+}
+
+@property --intro-counter {
+	syntax: "<number>";
+	inherits: true;
+	initial-value: 0;
+}
+
+.intro {
+	--intro-mark: 144px;
+	--intro-paper: light-dark(#f6eee4, #161413);
+	--intro-ink: light-dark(#1c1c1e, #fbf7f2);
+	/* Film grain: grey noise about mid-grey, which a hard-light blend turns into dark and light specks. */
+	--intro-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.25' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='2.2 0 0 0 -0.6 2.2 0 0 0 -0.6 2.2 0 0 0 -0.6 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	/*
+	 * The same noise as three masks of hard specks, covering about a quarter, a half and three quarters
+	 * of the tile. Each holds the one before, so the opening's edge thins out evenly across them.
+	 */
+	--intro-specks-1: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 40 0 0 0 -22.4'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	--intro-specks-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 40 0 0 0 -20.0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	--intro-specks-3: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.55' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 40 0 0 0 -17.6'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	overflow: hidden;
+	color-scheme: light;
+	color: var(--intro-ink);
+	background: var(--intro-paper);
+}
+
+/* Its paper and ink follow the window it opens onto, which the theme may make dark on a light system. */
+.intro.dark {
+	color-scheme: dark;
+}
+
+/* Asked for with the browser showing, the cover fades in over it; at launch it is simply there. */
+.intro.replay {
+	animation: intro-fade 180ms ease-out both;
+}
+
+@keyframes intro-fade {
+	from {
+		opacity: 0;
+	}
+}
+
+/*
+ * The colour: four soft fields, one from each corner, that flood out from behind the mark on their beat
+ * and then drift. They leave the paper pale in the middle, where the mark is.
+ */
+.intro-wash {
+	position: absolute;
+	inset: 0;
+	animation: intro-bloom 1700ms var(--ease-out) var(--beat-bloom) both;
+}
+
+@keyframes intro-bloom {
+	from {
+		opacity: 0;
+		transform: scale(0.35);
+	}
+}
+
+.intro-field {
+	position: absolute;
+	width: 130vmax;
+	height: 130vmax;
+	margin: -65vmax;
+	border-radius: 50%;
+	background: radial-gradient(
+		closest-side,
+		var(--field) 0%,
+		color-mix(in oklab, var(--field) 62%, transparent) 42%,
+		transparent 100%
+	);
+	animation: intro-drift 6s ease-in-out infinite alternate;
+}
+
+.field-1 {
+	--field: light-dark(#ffab73, #e2601c);
+	--drift: 7vmax 5vmax;
+	top: 0;
+	left: 0;
+}
+
+.field-2 {
+	--field: light-dark(#f98aa4, #d2387a);
+	--drift: -6vmax 8vmax;
+	top: 0;
+	left: 100%;
+	animation-duration: 7s;
+}
+
+.field-3 {
+	--field: light-dark(#ffd071, #dba31c);
+	--drift: -8vmax -5vmax;
+	top: 100%;
+	left: 100%;
+	animation-duration: 5.5s;
+}
+
+.field-4 {
+	--field: light-dark(#b3a1ff, #5a44e6);
+	--drift: 6vmax -7vmax;
+	top: 100%;
+	left: 0;
+	animation-duration: 6.5s;
+}
+
+@keyframes intro-drift {
+	to {
+		translate: var(--drift);
+		scale: 1.12;
+	}
+}
+
+/*
+ * The grain, over the paper and its colour and under the mark, which stays clean. It is a tile of noise on
+ * a layer larger than the window, which jumps to a new place twenty times a second, as the grain of film
+ * is new in every frame.
+ */
+.intro-grain {
+	position: absolute;
+	inset: -128px;
+	background: var(--intro-noise) 0 0 / 256px 256px;
+	mix-blend-mode: hard-light;
+	opacity: 0.5;
+	pointer-events: none;
+	animation: intro-grain 300ms steps(1) infinite;
+}
+
+@keyframes intro-grain {
+	0% {
+		transform: translate(0, 0);
+	}
+
+	17% {
+		transform: translate(-37px, 61px);
+	}
+
+	33% {
+		transform: translate(84px, -29px);
+	}
+
+	50% {
+		transform: translate(-71px, -93px);
+	}
+
+	67% {
+		transform: translate(52px, 108px);
+	}
+
+	83% {
+		transform: translate(-113px, 17px);
+	}
+}
+
+/* Placed by the middle of its bowl, which is at 32, 37 of the mark's 64 units, and grown from there. */
+.intro-mark {
+	position: absolute;
+	top: calc(50% - var(--intro-mark) * 0.578125);
+	left: calc(50% - var(--intro-mark) * 0.5);
+	width: var(--intro-mark);
+	height: var(--intro-mark);
+	transform-origin: 50% 57.8125%;
+}
+
+.intro-build,
+.intro-bowl,
+.intro-stem,
+.intro-whole {
+	position: absolute;
+	inset: 0;
+}
+
+/*
+ * The mark in pieces, for as long as it is being put together: a disc that pops up from a dot, the
+ * counter that opens in it, and the stem that rises out of it. Once they make the whole mark, the mark
+ * itself takes their place (`.intro-whole`), with the curve where stem meets bowl that they lack.
+ */
+.intro-build {
+	animation:
+		intro-counter 460ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--beat-counter) both,
+		intro-hide 1ms linear calc(var(--beat-stem) + 460ms) both;
+}
+
+@keyframes intro-counter {
+	to {
+		--intro-counter: 1;
+	}
+}
+
+@keyframes intro-hide {
+	to {
+		visibility: hidden;
+	}
+}
+
+.intro-bowl,
+.intro-stem {
+	background: currentColor;
+	mask-image: radial-gradient(
+		circle at 50% 57.8125%,
+		transparent calc(var(--intro-mark) * 0.1171875 * var(--intro-counter) - 1px),
+		#000 calc(var(--intro-mark) * 0.1171875 * var(--intro-counter))
+	);
+}
+
+.intro-bowl {
+	clip-path: circle(26.5625% at 50% 57.8125%);
+	transform-origin: 50% 57.8125%;
+	animation: intro-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--beat-dot) both;
+}
+
+@keyframes intro-pop {
+	from {
+		transform: scale(0);
+	}
+}
+
+/* A rounded bar let out from the bowl's middle upwards, a little past its height and back. */
+.intro-stem {
+	--cap: calc(var(--intro-mark) * 0.078125);
+	clip-path: inset(15.625% 60.9375% 42.1875% 23.4375% round var(--cap) var(--cap) 0 0);
+	animation: intro-rise 420ms cubic-bezier(0.34, 1.45, 0.64, 1) var(--beat-stem) both;
+}
+
+@keyframes intro-rise {
+	from {
+		clip-path: inset(57.8125% 60.9375% 42.1875% 23.4375% round var(--cap) var(--cap) 0 0);
+	}
+}
+
+.intro-whole {
+	background: currentColor;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill-rule='evenodd' d='M15 15a5 5 0 0 1 10 0V17.4A3 3 0 0 0 28.6 20.34A17 17 0 1 1 15 37ZM32 29.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 0 0 0-15Z'/%3E%3C/svg%3E")
+		center / contain no-repeat;
+	animation: intro-fade 140ms linear calc(var(--beat-stem) + 300ms) both;
+}
+
+.intro-name {
+	position: absolute;
+	top: calc(50% + var(--intro-mark) * 0.265625 + 26px);
+	right: 0;
+	left: 0;
+	font-size: 28px;
+	font-weight: 600;
+	line-height: 1;
+	letter-spacing: -0.01em;
+	text-align: center;
+	animation: intro-name 700ms var(--ease-out) var(--beat-wordmark) both;
+}
+
+@keyframes intro-name {
+	from {
+		opacity: 0;
+		filter: blur(6px);
+		transform: translateY(10px);
+	}
+}
+
+/*
+ * The opening: the mark's counter widens until it has taken the whole window. Its edge is not a line but
+ * grain: three rings of specks around the hole, each denser than the one inside it, so the cover crumbles
+ * away into the browser. Read from the last layer up, each ring keeps its specks only beyond its radius
+ * and adds them to everything further out.
+ */
+.intro.opening {
+	--edge: 20px;
+	--ring-1: transparent var(--intro-hole), #000 calc(var(--intro-hole) + 1px);
+	--ring-2:
+		transparent calc(var(--intro-hole) + var(--edge)), #000 calc(var(--intro-hole) + var(--edge) + 1px);
+	--ring-3:
+		transparent calc(var(--intro-hole) + var(--edge) * 2),
+		#000 calc(var(--intro-hole) + var(--edge) * 2 + 1px);
+	--ring-4:
+		transparent calc(var(--intro-hole) + var(--edge) * 3),
+		#000 calc(var(--intro-hole) + var(--edge) * 3 + 1px);
+	mask-image:
+		radial-gradient(circle at 50% 50%, var(--ring-1)), var(--intro-specks-1),
+		radial-gradient(circle at 50% 50%, var(--ring-2)), var(--intro-specks-2),
+		radial-gradient(circle at 50% 50%, var(--ring-3)), var(--intro-specks-3),
+		radial-gradient(circle at 50% 50%, var(--ring-4));
+	mask-size:
+		100% 100%,
+		256px 256px,
+		100% 100%,
+		256px 256px,
+		100% 100%,
+		256px 256px,
+		100% 100%;
+	mask-composite: intersect, add, intersect, add, intersect, add;
+	animation: intro-open var(--intro-opening) cubic-bezier(0.7, 0, 0.25, 1) both;
+}
+
+@keyframes intro-open {
+	from {
+		--intro-hole: calc(var(--intro-mark) * 0.1171875);
+	}
+
+	to {
+		--intro-hole: 76vmax;
+	}
+}
+
+.intro.opening .intro-mark {
+	animation: intro-lean var(--intro-opening) cubic-bezier(0.3, 0, 0.6, 1) both;
+}
+
+@keyframes intro-lean {
+	to {
+		transform: scale(1.22);
+	}
+}
+
+/* With motion reduced, the mark and its name fade in whole on still grain, and the cover fades away. */
+@media (prefers-reduced-motion: reduce) {
+	.intro-build {
+		display: none;
+	}
+
+	.intro-grain,
+	.intro-field {
+		animation: none;
+	}
+
+	.intro-wash,
+	.intro-whole,
+	.intro-name {
+		animation: intro-fade 400ms ease-out var(--beat-dot) both;
+	}
+
+	/* Its own keyframes: under the name the cover faded in by, a replayed cover would not fade again. */
+	.intro.opening {
+		mask-image: none;
+		animation: intro-leave 300ms ease-in both;
+	}
+
+	@keyframes intro-leave {
+		to {
+			opacity: 0;
+		}
+	}
+
+	.intro.opening .intro-mark {
+		animation: none;
 	}
 }
