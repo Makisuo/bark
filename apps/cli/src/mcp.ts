@@ -23,6 +23,7 @@ import { type BrowserState, TabId } from "@bark/protocol"
 import { Effect, Exit, FileSystem, Layer, Predicate, Result, Schema, Scope, type Stdio } from "effect"
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
 import type { Rpc } from "effect/rpc"
+import { apiReference } from "@bark/control/reference"
 import { type BarkClient, discover, makeClient, protocolLayer, type RequestPayload } from "./client.ts"
 
 const VERSION = "0.1.0"
@@ -254,6 +255,28 @@ const CONTENT = {
 	upload: status,
 	wait: status,
 	eval: (result) => text(untrusted(result)),
+	screenshot_devices: (shots) =>
+		shots.flatMap((shot) => [
+			{
+				type: "text",
+				text: `${shot.device}: ${shot.width}×${shot.height} ${shot.format}, ${shot.ms} ms${shot.cut ? ", cut at maxHeight" : ""}`,
+			} as const,
+			{ type: "image", data: shot.image, mimeType: `image/${shot.format}` } as const,
+		]),
+	run_code: (result) => [
+		{
+			type: "text",
+			text: [
+				`Returned (${result.ms} ms):`,
+				untrusted(result.value),
+				...(result.logs.length === 0 ? [] : ["Logged:", untrusted(result.logs.join("\n"))]),
+			].join("\n"),
+		} as const,
+		...result.images.flatMap((image) => [
+			{ type: "text", text: image.label } as const,
+			{ type: "image", data: image.image, mimeType: `image/${image.format}` } as const,
+		]),
+	],
 	dialog: status,
 } satisfies { readonly [Tag in McpTag]: (success: SuccessOf<Tag>) => Content }
 
@@ -268,22 +291,33 @@ const EFFECT_HINTS = {
 const asToolError = (error: ControlError) =>
 	new ControlError({ reason: error.reason, message: `${error.reason}: ${error.message}` })
 
+/** In code mode the agent gets only these: one script does what many tool calls would. */
+const CODE_MODE_TOOLS: ReadonlySet<ControlTag> = new Set(["run_code", "screenshot_devices"])
+
 export const mcpLayer = (
 	profile: string,
 	caps: ReadonlySet<ToolGroup>,
+	codeMode: boolean,
 ): Layer.Layer<never, unknown, FileSystem.FileSystem | Stdio.Stdio> =>
 	Layer.unwrap(
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
 			const send = sessionTab(connection(profile))
 			const rpcs = [...ControlRpcs.requests.values()].flatMap((rpc) =>
-				rpc._tag !== "watch" && caps.has(COMMANDS[rpc._tag].group) ? [{ rpc, tag: rpc._tag }] : [],
+				rpc._tag !== "watch" &&
+				(codeMode ? CODE_MODE_TOOLS.has(rpc._tag) : caps.has(COMMANDS[rpc._tag].group))
+					? [{ rpc, tag: rpc._tag }]
+					: [],
 			)
 			const tools: ReadonlyArray<Tool.Any> = rpcs.map(({ rpc, tag }) => {
 				const command = COMMANDS[tag]
 				const hints = EFFECT_HINTS[command.effect]
 				return Tool.make(tag, {
-					description: command.description,
+					// The script's API, spelled out where the agent reads what the tool takes.
+					description:
+						tag === "run_code"
+							? `${command.description}\n\n${apiReference()}`
+							: command.description,
 					// MCP wants an object schema; a request without fields gets the one meant for that.
 					parameters:
 						Object.keys(rpc.payloadSchema.fields).length === 0

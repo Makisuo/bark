@@ -19,6 +19,7 @@ import {
 } from "@bark/protocol"
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
+import { DeviceShot, ImageFormat } from "./devices.ts"
 
 /** Bumped when a request changes shape, so an old CLI says so instead of failing oddly. */
 export const PROTOCOL_VERSION = 1
@@ -37,6 +38,7 @@ export const ControlErrorReason = Schema.Literals([
 	"DialogOpen",
 	"PageError",
 	"NotAvailable",
+	"Invalid",
 ])
 export type ControlErrorReason = typeof ControlErrorReason.Type
 
@@ -64,6 +66,20 @@ const optional = <S extends Schema.Top>(schema: S, description: string) =>
 	Schema.optionalKey(schema.annotate({ description }))
 const described = <S extends Schema.Top>(schema: S, description: string) => schema.annotate({ description })
 const extensionId = described(Schema.String, "The extension's id, from the Chrome Web Store")
+
+/**
+ * What a `run_code` script gave back: its return value as JSON, with pictures (screenshots, device
+ * shots) taken out of it into `images` and left as `"[image N]"`, and what it logged.
+ */
+export const CodeResult = Schema.Struct({
+	value: Schema.String,
+	images: Schema.Array(
+		Schema.Struct({ label: Schema.String, format: ImageFormat, image: Schema.Uint8ArrayFromBase64 }),
+	),
+	logs: Schema.Array(Schema.String),
+	ms: Schema.Int,
+})
+export type CodeResult = typeof CodeResult.Type
 
 /** Where a tab is after a request that may have changed it. */
 export const PageStatus = Schema.Struct({
@@ -283,6 +299,50 @@ export const ControlRpcs = RpcGroup.make(
 		timeout,
 	}),
 	make("eval", { tab, expression: described(Schema.String, "JavaScript run in the page") }, Schema.String),
+	make(
+		"screenshot_devices",
+		{
+			url: optional(Schema.String, "The page to picture; default the tab's page, in the tab's session"),
+			tab,
+			devices: optional(
+				Schema.Array(Schema.String),
+				"Presets: mobile, mobile-small, mobile-landscape, tablet, tablet-landscape, laptop, desktop, desktop-wide (also iphone, ipad, macbook). Default mobile, tablet, laptop, desktop",
+			),
+			sizes: optional(
+				Schema.Array(
+					Schema.Struct({
+						name: optional(Schema.String, "Label for the picture"),
+						width: described(Schema.Int, "Viewport width in CSS pixels"),
+						height: described(Schema.Int, "Viewport height in CSS pixels"),
+						mobile: optional(Schema.Boolean, "Mobile layout, touch and a phone's user agent"),
+					}),
+				),
+				"Your own viewports, besides the devices",
+			),
+			fullPage: optional(Schema.Boolean, "The whole page, up to maxHeight, not just the viewport"),
+			format: optional(ImageFormat, "Default jpeg: the smallest and fastest"),
+			quality: optional(Schema.Int, "0-100 for jpeg and webp, default 80"),
+			scale: optional(
+				Schema.Finite,
+				"Image pixels per CSS pixel, default 1 (small, fast); 0 uses each device's own pixel ratio",
+			),
+			maxHeight: optional(Schema.Int, "Tallest full-page picture in CSS pixels, default 6000"),
+			wait: optional(Schema.Int, "Milliseconds to let the page settle after it loads, default 300"),
+			timeout,
+		},
+		Schema.Array(DeviceShot),
+	),
+	make(
+		"run_code",
+		{
+			code: described(
+				Schema.String,
+				"JavaScript (async function body): call bark.<request>(payload), await results, return a value; console.log is captured",
+			),
+			timeout: optional(Schema.Int, "Milliseconds the script may run, default 60000"),
+		},
+		CodeResult,
+	),
 	status("dialog", {
 		tab,
 		accept: described(Schema.Boolean, "true accepts (OK), false dismisses (Cancel)"),
@@ -290,6 +350,7 @@ export const ControlRpcs = RpcGroup.make(
 	}),
 )
 export type ControlRpcs = RpcGroup.Rpcs<typeof ControlRpcs>
+export { DEFAULT_DEVICES, Device, DEVICES, DeviceShot, ImageFormat, presetOf } from "./devices.ts"
 export type ControlTag = ControlRpcs["_tag"]
 
 /**
@@ -575,6 +636,22 @@ export const COMMANDS = {
 		group: "core",
 		title: "Wait",
 		description: "Wait for text, an element, the page to load, or a time",
+	},
+	screenshot_devices: {
+		...read,
+		...page,
+		group: "core",
+		title: "Screenshots on devices",
+		description:
+			"Picture a page on several devices at once (mobile, tablet, laptop, desktop, or your own sizes), rendered side by side; fast JPEGs by default",
+	},
+	run_code: {
+		...write,
+		...page,
+		group: "core",
+		title: "Run code against Bark",
+		description:
+			"Run a JavaScript script that drives Bark through `bark.<request>(payload)`, for many steps in one call (open and group tabs, loop over pages, picture them). Runs sandboxed in Bark; sensitive steps still ask the user",
 	},
 	eval: {
 		...write,

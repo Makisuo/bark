@@ -16,16 +16,29 @@ import {
 	type TabId,
 	ShellCommand,
 } from "@bark/protocol"
-import { ControlError, ControlRpcs, PROTOCOL_VERSION } from "@bark/control"
+import {
+	ControlError,
+	ControlRpcs,
+	type ControlTag,
+	DEFAULT_DEVICES,
+	type Device,
+	DEVICES,
+	presetOf,
+	PROTOCOL_VERSION,
+} from "@bark/control"
+import { NOT_IN_CODE } from "@bark/control/reference"
 import { DiscoveryJson, discoveryFile, socketPath, socketPid } from "@bark/control/paths"
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer"
 import { Cause, Effect, FiberHandle, Layer, Option, Queue, Schema, Semaphore, Stream } from "effect"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { SocketServer } from "effect/socket"
-import { app, dialog } from "electron"
+import { app, dialog, session } from "electron"
 import { appendFile, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
+import { type CallAnswer, runCode } from "./code.ts"
+import { captureDevices } from "./devices.ts"
+import { pictureOut } from "./pictures.ts"
 import { makePages } from "./pages.ts"
 import { makePopups } from "./popups.ts"
 import { hostOf, isPasswordManager, readAgentSites, sensitiveHost } from "./sites.ts"
@@ -69,6 +82,15 @@ const removeOwnDiscovery = (file: string) => {
 /** How long a question to the user waits before it counts as a no. */
 const ASK_TIMEOUT_MS = 60_000
 const DEFAULT_TIMEOUT_MS = 10_000
+/** How long a `run_code` script may run unless it says otherwise. */
+const CODE_TIMEOUT_MS = 60_000
+/** The requests a script may make: all but a stream that never ends and starting another script. */
+const CODE_TAGS: ReadonlyArray<string> = [...ControlRpcs.requests.keys()].filter(
+	(tag) => !NOT_IN_CODE.has(tag as ControlTag),
+)
+
+/** What every request's handler is given besides its payload; a script's calls reuse its own. */
+type HandlerOptions = Parameters<Parameters<typeof ControlRpcs.of>[0]["run_code"]>[1]
 /** How long `eval` may run: a promise that never settles must not hold the request forever. */
 const EVAL_TIMEOUT_MS = 30_000
 
@@ -283,378 +305,459 @@ export const serveControl = Effect.gen(function* () {
 			return url
 		})
 
-	const Handlers = ControlRpcs.toLayer(
-		Effect.succeed(
-			ControlRpcs.of({
-				state: (_, { client }) => enterBrowser(client.id, "state").pipe(Effect.map(browser.state)),
-				watch: (_, { client }) =>
-					Stream.unwrap(
-						enterBrowser(client.id, "watch").pipe(
-							Effect.as(
-								Stream.callback<BrowserState>((queue) =>
-									Effect.acquireRelease(
-										Effect.sync(() => {
-											Queue.offerUnsafe(queue, browser.state())
-											return browser.onChange(() =>
-												Queue.offerUnsafe(queue, browser.state()),
-											)
-										}),
-										(unsubscribe) => Effect.sync(unsubscribe),
-									),
-								),
+	const handlers = ControlRpcs.of({
+		state: (_, { client }) => enterBrowser(client.id, "state").pipe(Effect.map(browser.state)),
+		watch: (_, { client }) =>
+			Stream.unwrap(
+				enterBrowser(client.id, "watch").pipe(
+					Effect.as(
+						Stream.callback<BrowserState>((queue) =>
+							Effect.acquireRelease(
+								Effect.sync(() => {
+									Queue.offerUnsafe(queue, browser.state())
+									return browser.onChange(() => Queue.offerUnsafe(queue, browser.state()))
+								}),
+								(unsubscribe) => Effect.sync(unsubscribe),
 							),
 						),
 					),
-				tab_open: ({ url, background, zone, group }, { client }) =>
-					Effect.gen(function* () {
-						yield* enterBrowser(client.id, "tab_open")
-						const resolved = yield* allowedUrl(client.id, url)
-						if (group !== undefined && !browser.state().groups.some((each) => each.id === group))
-							return yield* fail("NotAvailable", `No group ${group}`)
-						const tab = browser.openTab("about:blank", background !== true, zone ?? "Today")
-						if (group !== undefined) browser.addToGroup(group, [tab])
-						// A tab that could not be made the agent's is not left behind empty.
-						yield* enter(client.id, "tab_open", tab).pipe(
-							Effect.tapError(() => Effect.sync(() => browser.close(tab))),
-						)
-						return yield* load(tab, resolved, DEFAULT_TIMEOUT_MS)
-					}),
-				tab_select: ({ tab }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "tab_select", tab)
-						browser.select(id)
-						return yield* pages.status(id, pages.navigations(id))
-					}),
-				tab_close: ({ tab }, { client }) =>
-					enter(client.id, "tab_close", tab).pipe(
-						Effect.map((id) => {
-							if (popups.contentsOf(id) === undefined) return browser.close(id)
-							release(id)
-							publishAgents()
-						}),
-					),
-				tab_navigate: ({ tab, url, timeout }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "tab_navigate", tab)
-						const resolved = yield* allowedUrl(client.id, url)
-						return yield* load(id, resolved, timeout ?? DEFAULT_TIMEOUT_MS)
-					}),
-				tab_history: ({ tab, go, timeout }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "tab_history", tab)
-						const contents = yield* tabContents(id)
-						return yield* act(
-							id,
-							timeout ?? DEFAULT_TIMEOUT_MS,
-							Effect.sync(() => {
-								if (go === "back") contents.navigationHistory.goBack()
-								else if (go === "forward") contents.navigationHistory.goForward()
-								else if (go === "reload") contents.reload()
-								else contents.reloadIgnoringCache()
-							}),
-						)
-					}),
-				tab_move: ({ tab, zone, index }, { client }) =>
-					enter(client.id, "tab_move", tab).pipe(
-						Effect.map((id) => browser.move(id, zone, index ?? Number.POSITIVE_INFINITY)),
-					),
-
-				group_create: ({ name, color, tabs }, { client }) =>
-					Effect.gen(function* () {
-						yield* enterBrowser(client.id, "group_create")
-						const id = browser.createGroup(name, color ?? "Purple", tabs ?? [])
-						return (
-							browser.state().groups.find((each) => each.id === id) ?? {
-								id,
-								name,
-								color: color ?? "Purple",
-								collapsed: false,
-								tabs: [],
-							}
-						)
-					}),
-				group_add: ({ group, tabs }, { client }) =>
-					enterBrowser(client.id, "group_add").pipe(
-						Effect.map(() => browser.addToGroup(group, tabs)),
-					),
-				group_ungroup: ({ tabs }, { client }) =>
-					enterBrowser(client.id, "group_ungroup").pipe(Effect.map(() => browser.ungroup(tabs))),
-				group_close: ({ group }, { client }) =>
-					enterBrowser(client.id, "group_close").pipe(Effect.map(() => browser.closeGroup(group))),
-
-				action_list: (_, { client }) =>
-					enterBrowser(client.id, "action_list").pipe(
-						Effect.map(() => {
-							const state = browser.state()
-							return ACTIONS.map((action) => ({
-								id: action.id,
-								title: action.title,
-								shortcut: action.shortcut,
-								available: actionAvailable(action.id, state),
-							}))
-						}),
-					),
-				action_run: ({ id }, { client }) =>
-					enterBrowser(client.id, "action_run").pipe(
-						// Most actions act on the active tab, so its site is asked about as a tab request's is.
-						Effect.andThen(Effect.suspend(() => guardSite(client.id, activeUrl()))),
-						Effect.andThen(
-							actionAvailable(id, browser.state())
-								? Effect.sync(() => browser.run(ShellCommand.cases.RunAction.make({ id })))
-								: Effect.fail(fail("NotAvailable", `${id} cannot run now`)),
-						),
-					),
-
-				site_permission: ({ tab, permission, setting }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "site_permission", tab)
-						const contents = yield* tabContents(id)
-						if (setting === "Allow")
-							yield* ask(
-								client.id,
-								"permissions",
-								`Allow this site to use the ${permission.toLowerCase()}?`,
-								`For ${hostOf(contents.getURL())}`,
-							)
-						browser.setSitePermission(permission, setting, contents)
-					}),
-				site_mute: ({ tab, muted }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "site_mute", tab)
-						browser.setSiteMuted(yield* tabContents(id), muted)
-					}),
-				site_zoom: ({ tab, direction }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "site_zoom", tab)
-						browser.zoomSite(direction, yield* tabContents(id))
-					}),
-				site_clear_data: ({ tab }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "site_clear_data", tab)
-						const contents = yield* tabContents(id)
-						yield* ask(
-							client.id,
-							"clear-data",
-							"Clear this site's cookies and data?",
-							`It signs you out of ${hostOf(contents.getURL())}.`,
-						)
-						yield* Effect.promise(() => browser.clearSiteData(contents))
-					}),
-
-				extension_install: ({ id }, { client }) =>
-					Effect.gen(function* () {
-						yield* enterBrowser(client.id, "extension_install")
-						yield* ask(
-							client.id,
-							"extensions",
-							"Install an extension?",
-							`Chrome Web Store id ${id}`,
-						)
-						yield* Effect.tryPromise({
-							try: () => browser.installExtension(id),
-							catch: (error) => fail("PageError", `Could not install ${id}: ${String(error)}`),
-						})
-					}),
-				extension_uninstall: ({ id }, { client }) =>
-					Effect.gen(function* () {
-						yield* enterBrowser(client.id, "extension_uninstall")
-						const name = browser.state().extensions.find((each) => each.id === id)?.name
-						if (name === undefined) return yield* fail("NotAvailable", `No extension ${id}`)
-						yield* ask(client.id, "extensions", `Remove ${name}?`, `Extension ${id}`)
-						browser.uninstallExtension(id)
-					}),
-				extension_pin: ({ id, pinned }, { client }) =>
-					enterBrowser(client.id, "extension_pin").pipe(
-						Effect.map(() => browser.setExtensionPinned(id, pinned)),
-					),
-				extension_popup: ({ id }, { client }) =>
-					Effect.gen(function* () {
-						yield* enterBrowser(client.id, "extension_popup")
-						if (isPasswordManager(id))
-							yield* ask(
-								client.id,
-								`site:extension:${id}`,
-								"Let an agent open your password manager?",
-								"Its popup shows and fills your saved passwords.",
-							)
-						const popup = yield* popups.open(id)
-						yield* drive(popup.tab)
-						return popup
-					}),
-				extension_popups: (_, { client }) =>
-					enterBrowser(client.id, "extension_popups").pipe(Effect.map(popups.list)),
-				extension_popup_close: ({ tab }, { client }) =>
-					Effect.gen(function* () {
-						yield* enterBrowser(client.id, "extension_popup_close")
-						if (popups.contentsOf(tab) === undefined)
-							return yield* fail("NoSuchTab", `No extension popup ${tab}`)
-						release(tab)
-						publishAgents()
-					}),
-
-				downloads: (_, { client }) =>
-					enterBrowser(client.id, "downloads").pipe(
-						Effect.map(() =>
-							browser.state().downloads.map((download) => ({
-								...download,
-								path: join(app.getPath("downloads"), download.name),
-							})),
-						),
-					),
-
-				snapshot: ({ tab, interactive, compact, depth, ref, urls }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "snapshot", tab)
-						const result = yield* pages.snapshot(id, {
-							interactive: interactive ?? false,
-							compact: compact ?? false,
-							depth: depth ?? Number.POSITIVE_INFINITY,
-							ref: ref ?? null,
-							urls: urls ?? false,
-							find: null,
-						})
-						const contents = yield* tabContents(id)
-						return { tab: id, url: contents.getURL(), title: contents.getTitle(), ...result }
-					}),
-				find: ({ tab, text }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "find", tab)
-						const result = yield* pages.snapshot(id, {
-							interactive: false,
-							compact: false,
-							depth: Number.POSITIVE_INFINITY,
-							ref: null,
-							urls: false,
-							find: text,
-						})
-						const contents = yield* tabContents(id)
-						return { tab: id, url: contents.getURL(), title: contents.getTitle(), ...result }
-					}),
-				text: ({ tab, ref }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "text", tab)
-						const result = yield* pages.text(id, ref ?? null)
-						const contents = yield* tabContents(id)
-						return { tab: id, url: contents.getURL(), ...result }
-					}),
-				screenshot: ({ tab, fullPage, ref }, { client }) =>
-					enter(client.id, "screenshot", tab).pipe(
-						Effect.flatMap((id) => pages.screenshot(id, fullPage ?? false, ref ?? null)),
-					),
-
-				click: ({ tab, ref, button, double }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "click", tab)
-						return yield* act(
-							id,
-							DEFAULT_TIMEOUT_MS,
-							pages.click(id, ref, button ?? "left", double === true ? 2 : 1),
-						)
-					}),
-				hover: ({ tab, ref }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "hover", tab)
-						return yield* act(id, DEFAULT_TIMEOUT_MS, pages.hover(id, ref))
-					}),
-				fill: ({ tab, ref, text, submit }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "fill", tab)
-						return yield* act(
-							id,
-							DEFAULT_TIMEOUT_MS,
-							Effect.gen(function* () {
-								const sensitive = yield* pages.focus(id, ref)
-								if (sensitive)
-									yield* ask(
-										client.id,
-										"sensitive-field",
-										"Type into a password or card field?",
-										`On ${(yield* tabContents(id)).getURL()}`,
-									)
-								yield* pages.insertText(id, text)
-								if (submit === true) yield* pages.press(id, "Enter")
-							}),
-						)
-					}),
-				type: ({ tab, text }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "type", tab)
-						return yield* act(id, DEFAULT_TIMEOUT_MS, pages.insertText(id, text))
-					}),
-				press: ({ tab, key }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "press", tab)
-						return yield* act(id, DEFAULT_TIMEOUT_MS, pages.press(id, key))
-					}),
-				select: ({ tab, ref, values }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "select", tab)
-						return yield* act(id, DEFAULT_TIMEOUT_MS, pages.selectOptions(id, ref, values))
-					}),
-				scroll: ({ tab, ref, dx, dy }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "scroll", tab)
-						return yield* act(id, 0, pages.scroll(id, ref ?? null, dx ?? 0, dy ?? 0))
-					}),
-				upload: ({ tab, ref, files }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "upload", tab)
-						yield* ask(client.id, "upload", "Upload files to this page?", files.join("\n"))
-						return yield* act(id, DEFAULT_TIMEOUT_MS, pages.upload(id, ref, files))
-					}),
-				wait: ({ tab, text, textGone, ref, load: untilLoaded, ms, timeout }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "wait", tab)
-						const before = pages.navigations(id)
-						if (ms !== undefined) yield* Effect.sleep(ms)
-						if (
-							text !== undefined ||
-							textGone !== undefined ||
-							ref !== undefined ||
-							untilLoaded === true
-						)
-							yield* pages.wait(
-								id,
-								{
-									text: text ?? null,
-									textGone: textGone ?? null,
-									ref: ref ?? null,
-									load: untilLoaded === true,
-								},
-								timeout ?? DEFAULT_TIMEOUT_MS,
-							)
-						return yield* pages.status(id, before)
-					}),
-				eval: ({ tab, expression }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "eval", tab)
-						yield* ask(
-							client.id,
-							"eval",
-							"Run JavaScript in this page?",
-							`On ${(yield* tabContents(id)).getURL()}:\n\n${expression.slice(0, 500)}`,
-						)
-						return yield* pages.evaluate(id, expression).pipe(
-							Effect.timeoutOrElse({
-								duration: EVAL_TIMEOUT_MS,
-								orElse: () =>
-									Effect.fail(
-										fail(
-											"Timeout",
-											`The script did not finish in ${EVAL_TIMEOUT_MS / 1000}s`,
-										),
-									),
-							}),
-						)
-					}),
-				dialog: ({ tab, accept, text }, { client }) =>
-					Effect.gen(function* () {
-						const id = yield* enter(client.id, "dialog", tab)
-						return yield* act(id, DEFAULT_TIMEOUT_MS, pages.dialog(id, accept, text ?? null))
-					}),
+				),
+			),
+		tab_open: ({ url, background, zone, group }, { client }) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "tab_open")
+				const resolved = yield* allowedUrl(client.id, url)
+				if (group !== undefined && !browser.state().groups.some((each) => each.id === group))
+					return yield* fail("NotAvailable", `No group ${group}`)
+				const tab = browser.openTab("about:blank", background !== true, zone ?? "Today")
+				if (group !== undefined) browser.addToGroup(group, [tab])
+				// A tab that could not be made the agent's is not left behind empty.
+				yield* enter(client.id, "tab_open", tab).pipe(
+					Effect.tapError(() => Effect.sync(() => browser.close(tab))),
+				)
+				return yield* load(tab, resolved, DEFAULT_TIMEOUT_MS)
 			}),
-		),
-	)
+		tab_select: ({ tab }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "tab_select", tab)
+				browser.select(id)
+				return yield* pages.status(id, pages.navigations(id))
+			}),
+		tab_close: ({ tab }, { client }) =>
+			enter(client.id, "tab_close", tab).pipe(
+				Effect.map((id) => {
+					if (popups.contentsOf(id) === undefined) return browser.close(id)
+					release(id)
+					publishAgents()
+				}),
+			),
+		tab_navigate: ({ tab, url, timeout }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "tab_navigate", tab)
+				const resolved = yield* allowedUrl(client.id, url)
+				return yield* load(id, resolved, timeout ?? DEFAULT_TIMEOUT_MS)
+			}),
+		tab_history: ({ tab, go, timeout }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "tab_history", tab)
+				const contents = yield* tabContents(id)
+				return yield* act(
+					id,
+					timeout ?? DEFAULT_TIMEOUT_MS,
+					Effect.sync(() => {
+						if (go === "back") contents.navigationHistory.goBack()
+						else if (go === "forward") contents.navigationHistory.goForward()
+						else if (go === "reload") contents.reload()
+						else contents.reloadIgnoringCache()
+					}),
+				)
+			}),
+		tab_move: ({ tab, zone, index }, { client }) =>
+			enter(client.id, "tab_move", tab).pipe(
+				Effect.map((id) => browser.move(id, zone, index ?? Number.POSITIVE_INFINITY)),
+			),
+
+		group_create: ({ name, color, tabs }, { client }) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "group_create")
+				const id = browser.createGroup(name, color ?? "Purple", tabs ?? [])
+				return (
+					browser.state().groups.find((each) => each.id === id) ?? {
+						id,
+						name,
+						color: color ?? "Purple",
+						collapsed: false,
+						tabs: [],
+					}
+				)
+			}),
+		group_add: ({ group, tabs }, { client }) =>
+			enterBrowser(client.id, "group_add").pipe(Effect.map(() => browser.addToGroup(group, tabs))),
+		group_ungroup: ({ tabs }, { client }) =>
+			enterBrowser(client.id, "group_ungroup").pipe(Effect.map(() => browser.ungroup(tabs))),
+		group_close: ({ group }, { client }) =>
+			enterBrowser(client.id, "group_close").pipe(Effect.map(() => browser.closeGroup(group))),
+
+		action_list: (_, { client }) =>
+			enterBrowser(client.id, "action_list").pipe(
+				Effect.map(() => {
+					const state = browser.state()
+					return ACTIONS.map((action) => ({
+						id: action.id,
+						title: action.title,
+						shortcut: action.shortcut,
+						available: actionAvailable(action.id, state),
+					}))
+				}),
+			),
+		action_run: ({ id }, { client }) =>
+			enterBrowser(client.id, "action_run").pipe(
+				// Most actions act on the active tab, so its site is asked about as a tab request's is.
+				Effect.andThen(Effect.suspend(() => guardSite(client.id, activeUrl()))),
+				Effect.andThen(
+					actionAvailable(id, browser.state())
+						? Effect.sync(() => browser.run(ShellCommand.cases.RunAction.make({ id })))
+						: Effect.fail(fail("NotAvailable", `${id} cannot run now`)),
+				),
+			),
+
+		site_permission: ({ tab, permission, setting }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "site_permission", tab)
+				const contents = yield* tabContents(id)
+				if (setting === "Allow")
+					yield* ask(
+						client.id,
+						"permissions",
+						`Allow this site to use the ${permission.toLowerCase()}?`,
+						`For ${hostOf(contents.getURL())}`,
+					)
+				browser.setSitePermission(permission, setting, contents)
+			}),
+		site_mute: ({ tab, muted }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "site_mute", tab)
+				browser.setSiteMuted(yield* tabContents(id), muted)
+			}),
+		site_zoom: ({ tab, direction }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "site_zoom", tab)
+				browser.zoomSite(direction, yield* tabContents(id))
+			}),
+		site_clear_data: ({ tab }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "site_clear_data", tab)
+				const contents = yield* tabContents(id)
+				yield* ask(
+					client.id,
+					"clear-data",
+					"Clear this site's cookies and data?",
+					`It signs you out of ${hostOf(contents.getURL())}.`,
+				)
+				yield* Effect.promise(() => browser.clearSiteData(contents))
+			}),
+
+		extension_install: ({ id }, { client }) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "extension_install")
+				yield* ask(client.id, "extensions", "Install an extension?", `Chrome Web Store id ${id}`)
+				yield* Effect.tryPromise({
+					try: () => browser.installExtension(id),
+					catch: (error) => fail("PageError", `Could not install ${id}: ${String(error)}`),
+				})
+			}),
+		extension_uninstall: ({ id }, { client }) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "extension_uninstall")
+				const name = browser.state().extensions.find((each) => each.id === id)?.name
+				if (name === undefined) return yield* fail("NotAvailable", `No extension ${id}`)
+				yield* ask(client.id, "extensions", `Remove ${name}?`, `Extension ${id}`)
+				browser.uninstallExtension(id)
+			}),
+		extension_pin: ({ id, pinned }, { client }) =>
+			enterBrowser(client.id, "extension_pin").pipe(
+				Effect.map(() => browser.setExtensionPinned(id, pinned)),
+			),
+		extension_popup: ({ id }, { client }) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "extension_popup")
+				if (isPasswordManager(id))
+					yield* ask(
+						client.id,
+						`site:extension:${id}`,
+						"Let an agent open your password manager?",
+						"Its popup shows and fills your saved passwords.",
+					)
+				const popup = yield* popups.open(id)
+				yield* drive(popup.tab)
+				return popup
+			}),
+		extension_popups: (_, { client }) =>
+			enterBrowser(client.id, "extension_popups").pipe(Effect.map(popups.list)),
+		extension_popup_close: ({ tab }, { client }) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "extension_popup_close")
+				if (popups.contentsOf(tab) === undefined)
+					return yield* fail("NoSuchTab", `No extension popup ${tab}`)
+				release(tab)
+				publishAgents()
+			}),
+
+		downloads: (_, { client }) =>
+			enterBrowser(client.id, "downloads").pipe(
+				Effect.map(() =>
+					browser.state().downloads.map((download) => ({
+						...download,
+						path: join(app.getPath("downloads"), download.name),
+					})),
+				),
+			),
+
+		snapshot: ({ tab, interactive, compact, depth, ref, urls }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "snapshot", tab)
+				const result = yield* pages.snapshot(id, {
+					interactive: interactive ?? false,
+					compact: compact ?? false,
+					depth: depth ?? Number.POSITIVE_INFINITY,
+					ref: ref ?? null,
+					urls: urls ?? false,
+					find: null,
+				})
+				const contents = yield* tabContents(id)
+				return { tab: id, url: contents.getURL(), title: contents.getTitle(), ...result }
+			}),
+		find: ({ tab, text }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "find", tab)
+				const result = yield* pages.snapshot(id, {
+					interactive: false,
+					compact: false,
+					depth: Number.POSITIVE_INFINITY,
+					ref: null,
+					urls: false,
+					find: text,
+				})
+				const contents = yield* tabContents(id)
+				return { tab: id, url: contents.getURL(), title: contents.getTitle(), ...result }
+			}),
+		text: ({ tab, ref }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "text", tab)
+				const result = yield* pages.text(id, ref ?? null)
+				const contents = yield* tabContents(id)
+				return { tab: id, url: contents.getURL(), ...result }
+			}),
+		screenshot: ({ tab, fullPage, ref }, { client }) =>
+			enter(client.id, "screenshot", tab).pipe(
+				Effect.flatMap((id) => pages.screenshot(id, fullPage ?? false, ref ?? null)),
+			),
+
+		click: ({ tab, ref, button, double }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "click", tab)
+				return yield* act(
+					id,
+					DEFAULT_TIMEOUT_MS,
+					pages.click(id, ref, button ?? "left", double === true ? 2 : 1),
+				)
+			}),
+		hover: ({ tab, ref }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "hover", tab)
+				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.hover(id, ref))
+			}),
+		fill: ({ tab, ref, text, submit }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "fill", tab)
+				return yield* act(
+					id,
+					DEFAULT_TIMEOUT_MS,
+					Effect.gen(function* () {
+						const sensitive = yield* pages.focus(id, ref)
+						if (sensitive)
+							yield* ask(
+								client.id,
+								"sensitive-field",
+								"Type into a password or card field?",
+								`On ${(yield* tabContents(id)).getURL()}`,
+							)
+						yield* pages.insertText(id, text)
+						if (submit === true) yield* pages.press(id, "Enter")
+					}),
+				)
+			}),
+		type: ({ tab, text }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "type", tab)
+				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.insertText(id, text))
+			}),
+		press: ({ tab, key }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "press", tab)
+				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.press(id, key))
+			}),
+		select: ({ tab, ref, values }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "select", tab)
+				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.selectOptions(id, ref, values))
+			}),
+		scroll: ({ tab, ref, dx, dy }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "scroll", tab)
+				return yield* act(id, 0, pages.scroll(id, ref ?? null, dx ?? 0, dy ?? 0))
+			}),
+		upload: ({ tab, ref, files }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "upload", tab)
+				yield* ask(client.id, "upload", "Upload files to this page?", files.join("\n"))
+				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.upload(id, ref, files))
+			}),
+		wait: ({ tab, text, textGone, ref, load: untilLoaded, ms, timeout }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "wait", tab)
+				const before = pages.navigations(id)
+				if (ms !== undefined) yield* Effect.sleep(ms)
+				if (text !== undefined || textGone !== undefined || ref !== undefined || untilLoaded === true)
+					yield* pages.wait(
+						id,
+						{
+							text: text ?? null,
+							textGone: textGone ?? null,
+							ref: ref ?? null,
+							load: untilLoaded === true,
+						},
+						timeout ?? DEFAULT_TIMEOUT_MS,
+					)
+				return yield* pages.status(id, before)
+			}),
+		eval: ({ tab, expression }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "eval", tab)
+				yield* ask(
+					client.id,
+					"eval",
+					"Run JavaScript in this page?",
+					`On ${(yield* tabContents(id)).getURL()}:\n\n${expression.slice(0, 500)}`,
+				)
+				return yield* pages.evaluate(id, expression).pipe(
+					Effect.timeoutOrElse({
+						duration: EVAL_TIMEOUT_MS,
+						orElse: () =>
+							Effect.fail(
+								fail("Timeout", `The script did not finish in ${EVAL_TIMEOUT_MS / 1000}s`),
+							),
+					}),
+				)
+			}),
+		dialog: ({ tab, accept, text }, { client }) =>
+			Effect.gen(function* () {
+				const id = yield* enter(client.id, "dialog", tab)
+				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.dialog(id, accept, text ?? null))
+			}),
+		screenshot_devices: (
+			{ url, tab, devices, sizes, fullPage, format, quality, scale, maxHeight, wait, timeout },
+			{ client },
+		) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "screenshot_devices")
+				// The tab's page in the tab's session, or the URL in the session of the tab given or on
+				// screen: the pictures show what the user, signed in, would see.
+				const contents =
+					url === undefined || tab !== undefined
+						? yield* tabContents(yield* enter(client.id, "screenshot_devices", tab))
+						: undefined
+				const target =
+					url === undefined ? (contents?.getURL() ?? "") : yield* allowedUrl(client.id, url)
+				const named = devices ?? (sizes === undefined ? DEFAULT_DEVICES : [])
+				const chosen: Array<Device> = []
+				for (const name of named) {
+					const preset = presetOf(name)
+					if (preset === undefined)
+						return yield* fail(
+							"Invalid",
+							`No device ${name}: use ${Object.keys(DEVICES).join(", ")}, or sizes`,
+						)
+					chosen.push(preset)
+				}
+				for (const size of sizes ?? []) {
+					if (size.width < 100 || size.height < 100 || size.width > 4000 || size.height > 4000)
+						return yield* fail(
+							"Invalid",
+							`A size is 100 to 4000 pixels a side, not ${size.width}×${size.height}`,
+						)
+					chosen.push({
+						name: size.name ?? `${size.width}x${size.height}`,
+						width: size.width,
+						height: size.height,
+						pixelRatio: 1,
+						mobile: size.mobile ?? false,
+					})
+				}
+				return yield* captureDevices({
+					url: target,
+					session: contents?.session ?? session.fromPartition(browser.state().partition),
+					devices: chosen,
+					fullPage: fullPage ?? false,
+					format: format ?? "jpeg",
+					quality: Math.min(100, Math.max(1, quality ?? 80)),
+					scale: scale === 0 ? null : (scale ?? 1),
+					maxHeight: maxHeight ?? 6_000,
+					settleMs: wait ?? 300,
+					timeoutMs: timeout ?? DEFAULT_TIMEOUT_MS,
+				})
+			}),
+		run_code: ({ code, timeout }, options) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(options.client.id, "run_code")
+				const result = yield* runCode({
+					code,
+					timeoutMs: timeout ?? CODE_TIMEOUT_MS,
+					tags: CODE_TAGS,
+					// Each call is a request of this client's, as if it had sent it over the socket.
+					call: (tag, payload) =>
+						Effect.runPromiseWith(services)(callFromCode(tag, payload, options)),
+				})
+				return pictureOut(result.value, result.logs, result.ms)
+			}),
+	})
+
+	const Handlers = ControlRpcs.toLayer(Effect.succeed(handlers))
+
+	/**
+	 * Runs one request a script made, decoding what it passed with the request's own schema. A failure is
+	 * an answer too: the script gets it as an error to catch.
+	 * BOUNDARY: `payload` is whatever the script passed.
+	 */
+	const callFromCode = (
+		tag: string,
+		payload: unknown,
+		options: HandlerOptions,
+	): Effect.Effect<CallAnswer> => {
+		const rpc = ControlRpcs.requests.get(tag)
+		if (rpc === undefined || !CODE_TAGS.includes(tag))
+			return Effect.succeed({ ok: false, reason: "Invalid", message: `bark has no ${tag}` })
+		return Schema.decodeUnknownEffect(rpc.payloadSchema)(payload ?? {}).pipe(
+			Effect.mapError((error) => fail("Invalid", `bark.${tag}: ${error.message}`)),
+			Effect.flatMap((decoded) =>
+				// SAFETY: the tag names this handler and `decoded` was decoded with its own payload schema.
+				(
+					handlers[tag as keyof typeof handlers] as (
+						payload: unknown,
+						options: HandlerOptions,
+					) => Effect.Effect<unknown, ControlError>
+				)(decoded, options),
+			),
+			Effect.map((value): CallAnswer => ({ ok: true, value })),
+			Effect.catch((error) =>
+				Effect.succeed<CallAnswer>(
+					error instanceof ControlError
+						? { ok: false, reason: error.reason, message: error.message }
+						: { ok: false, reason: "PageError", message: String(error) },
+				),
+			),
+		)
+	}
 
 	/** Says where the socket is, once it listens; owner-only, like the directory it is in. */
 	const Discovery = Layer.effectDiscard(
