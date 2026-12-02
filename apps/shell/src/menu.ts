@@ -31,6 +31,7 @@ const ACCELERATORS = {
 	ToggleFullScreen: "Ctrl+Cmd+F",
 	OpenDevTools: "Alt+CmdOrCtrl+I",
 	OpenUiDevTools: "Alt+Shift+CmdOrCtrl+I",
+	ImportFromArc: undefined,
 } satisfies Record<ActionId, string | undefined>
 
 const separator: MenuItemConstructorOptions = { type: "separator" }
@@ -57,6 +58,8 @@ export const installMenu = Effect.gen(function* () {
 				item("CloseTab"),
 				item("DuplicateTab"),
 				item("CopyUrl"),
+				separator,
+				item("ImportFromArc"),
 			],
 		},
 		{ role: "editMenu" },

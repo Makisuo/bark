@@ -30,6 +30,7 @@ export const ActionId = Schema.Literals([
 	"ToggleFullScreen",
 	"OpenDevTools",
 	"OpenUiDevTools",
+	"ImportFromArc",
 ])
 export type ActionId = typeof ActionId.Type
 
@@ -65,6 +66,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "ToggleFullScreen", title: "Toggle Full Screen", shortcut: "⌃⌘F" },
 	{ id: "OpenDevTools", title: "Developer Tools", shortcut: "⌥⌘I" },
 	{ id: "OpenUiDevTools", title: "Browser UI Developer Tools", shortcut: "⌥⇧⌘I" },
+	{ id: "ImportFromArc", title: "Import from Arc…", shortcut: null },
 ]
 
 export const actionOf = (id: ActionId): Action => {
@@ -89,6 +91,7 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			"OpenUiDevTools",
 			"EditTheme",
 			"ImportArcThemes",
+			"ImportFromArc",
 			() => true,
 		),
 		Match.whenOr(

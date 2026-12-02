@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest"
+import { importPlan, parseArcSidebar } from "./arc.ts"
+
+const tab = (id: string, url: string, title: string | null = null) => [
+	id,
+	{ id, title, childrenIds: [], data: { tab: { savedURL: url, savedTitle: `Saved ${id}` } } },
+]
+const list = (id: string, title: string, childrenIds: ReadonlyArray<string>) => [
+	id,
+	{ id, title, childrenIds, data: { list: {} } },
+]
+const container = (id: string, childrenIds: ReadonlyArray<string>) => [
+	id,
+	{ id, title: null, childrenIds, data: { itemContainer: {} } },
+]
+
+const red = { red: 1, green: 0, blue: 0, alpha: 1, colorSpace: "sRGB" }
+const blue = { red: 0, green: 0, blue: 1, alpha: 1, colorSpace: "sRGB" }
+
+const file = JSON.stringify({
+	sidebar: {
+		containers: [
+			{ global: {} },
+			{
+				topAppsContainerIDs: [{ default: true }, "top"],
+				spaces: [
+					"work",
+					{
+						id: "work",
+						title: "Work",
+						containerIDs: ["unpinned", "work-today", "pinned", "work-pinned"],
+						customInfo: {
+							iconType: { emoji_v2: "🛠️" },
+							windowTheme: {
+								background: { single: { _0: { style: { baseColors: [red, blue] } } } },
+							},
+						},
+					},
+					"home",
+					{ id: "home", containerIDs: ["pinned", "home-pinned"] },
+				],
+				items: [
+					...container("top", ["fav"]),
+					...tab("fav", "https://mail.example"),
+					...container("work-pinned", ["docs", "note", "loose"]),
+					...list("docs", "Docs", ["spec", "inner"]),
+					...tab("spec", "https://spec.example", "The spec"),
+					...list("inner", "Drafts", ["draft"]),
+					...tab("draft", "https://draft.example"),
+					...tab("note", "arc://note/1"),
+					...tab("loose", "https://mail.example"),
+					...container("home-pinned", []),
+				],
+			},
+		],
+	},
+})
+
+const library = parseArcSidebar(file, (id) => (id === "fav" ? "data:image/png;base64,AA==" : null))
+
+describe("parseArcSidebar", () => {
+	it("reads the Favorites with their cached icons", () => {
+		expect(library?.favorites).toEqual([
+			{
+				id: "fav",
+				url: "https://mail.example",
+				title: "Saved fav",
+				favicon: "data:image/png;base64,AA==",
+				folders: [],
+			},
+		])
+	})
+
+	it("flattens folders into a path, keeps renamed titles and drops pages that are not on the web", () => {
+		const work = library?.spaces[0]
+		expect(work?.pinned.map(({ url, title, folders }) => ({ url, title, folders }))).toEqual([
+			{ url: "https://spec.example", title: "The spec", folders: ["Docs"] },
+			{ url: "https://draft.example", title: "Saved draft", folders: ["Docs", "Drafts"] },
+			{ url: "https://mail.example", title: "Saved loose", folders: [] },
+		])
+	})
+
+	it("reads a space's name, emoji and gradient, and names an unnamed one", () => {
+		expect(library?.spaces.map(({ title, icon, colors }) => ({ title, icon, colors }))).toEqual([
+			{ title: "Work", icon: "🛠️", colors: ["#ff0000", "#0000ff"] },
+			{ title: "Space", icon: null, colors: [] },
+		])
+	})
+
+	it.each([
+		["text that is not JSON", "{"],
+		["JSON with no sidebar", JSON.stringify({ version: 1 })],
+		["a sidebar with no spaces", JSON.stringify({ sidebar: { containers: [{ global: {} }] } })],
+	])("reads %s as no library", (_name, text) => {
+		expect(parseArcSidebar(text, () => null)).toBeNull()
+	})
+})
+
+describe("importPlan", () => {
+	it("opens each URL once, skipping what Bark has and the spaces not chosen", () => {
+		if (library === null) throw new Error("the fixture did not parse")
+		const plan = importPlan(
+			library,
+			{ favorites: true, spaceIds: ["work"], cookies: false, extensionIds: [] },
+			new Set(["https://draft.example"]),
+		)
+		expect(plan).toEqual({
+			favorites: ["https://mail.example"],
+			pinned: ["https://spec.example"],
+			skipped: 2,
+		})
+	})
+
+	it("brings nothing when nothing is chosen", () => {
+		if (library === null) throw new Error("the fixture did not parse")
+		expect(
+			importPlan(
+				library,
+				{ favorites: false, spaceIds: [], cookies: false, extensionIds: [] },
+				new Set(),
+			),
+		).toEqual({
+			favorites: [],
+			pinned: [],
+			skipped: 0,
+		})
+	})
+})

@@ -40,6 +40,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	sidebarVisible: true,
 	sidebarWidth: SIDEBAR_WIDTH,
 	overlay: null,
+	arcImport: null,
 	site: null,
 	partition: "persist:test",
 	themes: PRESET_THEMES,
@@ -54,6 +55,7 @@ describe("actionAvailable", () => {
 		const available = ACTIONS.filter((action) => actionAvailable(action.id, state)).map(({ id }) => id)
 		expect(available.toSorted()).toEqual(
 			[
+				"ImportFromArc",
 				"NewTab",
 				"OpenLocation",
 				"OpenUiDevTools",

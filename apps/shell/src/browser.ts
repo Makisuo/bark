@@ -8,6 +8,10 @@
  */
 import {
 	actionAvailable,
+	ArcImport,
+	type ArcLibrary,
+	type ArcImportStep,
+	type ArcSelection,
 	type ActionId,
 	type BrowserState,
 	Channel,
@@ -63,6 +67,8 @@ import { randomUUID } from "node:crypto"
 import { mkdirSync, readFileSync, rm, writeFile } from "node:fs"
 import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
+import { importPlan } from "./arc.ts"
+import { importArcCookies, readArcLibrary } from "./arc-import.ts"
 import { sidebarEasing, tabBounds } from "./layout.ts"
 import {
 	type Decision,
@@ -207,6 +213,10 @@ interface Profile {
 	adding: TabId | null
 }
 
+/** Where a profile's extensions live; the default profile keeps them where they were before profiles. */
+const extensionsPathOf = ({ id, dir }: Pick<Profile, "id" | "dir">) =>
+	id === DEFAULT_PROFILE_ID ? undefined : join(dir, "Extensions")
+
 const pinnedExtensionsFile = (profile: Profile) => join(profile.dir, "extensions.json")
 /** What each site was allowed or refused in the site controls (`permissions.ts`). */
 const sitePermissionsFile = (profile: Profile) => join(profile.dir, "site-permissions.json")
@@ -279,6 +289,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const profiles: Array<Profile> = []
 		/** The profile on screen. Set once the profiles are made below, before anything reads it. */
 		let profile!: Profile
+		/** How far the import from Arc is while its sheet is open or animating away. */
+		let arcImport: ArcImport | null = null
+		/** Bumped on every open of the sheet, so a slow read for an earlier one is dropped. */
+		let arcScan = 0
+		/** Whether an import is running: the sheet can close meanwhile, and opening it shows its progress. */
+		let arcImporting = false
 
 		const tabIdOf = (contents: Electron.WebContents) => TabId.make(String(contents.id))
 
@@ -341,6 +357,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			themes: allThemes(themes),
 			themeId: activeTheme(themes).id,
 			appearance: appearance(),
+			arcImport,
 		})
 
 		/**
@@ -526,6 +543,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			clearTimeout(overlayExit)
 			overlayExit = undefined
 			stackOverlay()
+			if (!arcImporting) arcImport = null
 		}
 
 		/**
@@ -903,6 +921,103 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return view
 		}
 
+		/** Opens the sheet that imports from Arc and reads Arc into it, or shows the import that is running. */
+		const openArcImport = () => {
+			openOverlay(Overlay.cases.ArcImport.make({}))
+			if (arcImporting) return
+			const scan = ++arcScan
+			arcImport = ArcImport.cases.Scanning.make({})
+			publish()
+			const installed = new Set(profile.session.extensions.getAllExtensions().map(({ id }) => id))
+			void Effect.runPromise(readArcLibrary(installed)).then((found) => {
+				if (scan !== arcScan || arcImporting || overlay?._tag !== "ArcImport") return
+				arcImport = found
+				publish()
+			})
+		}
+
+		/**
+		 * Brings over what the user chose from Arc, in this order: the cookies, so the tabs open signed in;
+		 * the extensions, from the Web Store; then Arc's Favorites as Favorites and the spaces' pinned tabs
+		 * as Pinned, in the background, skipping what Bark already has. Each part that fails is a problem
+		 * the sheet lists; the rest still comes over.
+		 */
+		const importFromArc = (selection: ArcSelection) => {
+			if (arcImport?._tag !== "Ready" || arcImporting) return
+			const library: ArcLibrary = arcImport.library
+			// Everything goes to the profile on screen now, even if another is switched to meanwhile.
+			const target = profile
+			const withCookies = selection.cookies && library.cookies !== null
+			const extensionsToInstall = library.extensions.filter(
+				({ id }) =>
+					selection.extensionIds.includes(id) &&
+					target.session.extensions.getExtension(id) === null,
+			)
+			const total = (withCookies ? 1 : 0) + extensionsToInstall.length + 1
+			let finished = 0
+			const progress = (step: ArcImportStep) => {
+				arcImport = ArcImport.cases.Importing.make({ step, finished, total })
+				publish()
+			}
+			arcImporting = true
+			const program = Effect.gen(function* () {
+				const problems: Array<string> = []
+				let cookies = 0
+				if (withCookies) {
+					progress("Cookies")
+					cookies = yield* importArcCookies((details) => target.session.cookies.set(details)).pipe(
+						Effect.catchTag("ArcImportProblem", ({ message }) => {
+							problems.push(message)
+							return Effect.succeed(0)
+						}),
+					)
+					finished += 1
+				}
+				let extensions = 0
+				for (const { id, name } of extensionsToInstall) {
+					progress("Extensions")
+					const installed = yield* Effect.tryPromise(() =>
+						installExtension(id, {
+							session: target.session,
+							extensionsPath: extensionsPathOf(target),
+						}),
+					).pipe(
+						Effect.as(true),
+						Effect.orElseSucceed(() => false),
+					)
+					if (installed) extensions += 1
+					else problems.push(`${name} couldn't be installed from the Chrome Web Store.`)
+					finished += 1
+				}
+				progress("Tabs")
+				const plan = importPlan(
+					library,
+					selection,
+					new Set([...tabs.values()].filter((open) => open.profile === target).map(urlOf)),
+				)
+				for (const url of plan.favorites) openTab(target, url, false, "Favorite")
+				for (const url of plan.pinned) openTab(target, url, false, "Pinned")
+				arcImport = ArcImport.cases.Done.make({
+					favorites: plan.favorites.length,
+					pinned: plan.pinned.length,
+					skipped: plan.skipped,
+					cookies,
+					extensions,
+					problems,
+				})
+			}).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						arcImporting = false
+						// The sheet was closed while the import ran: there is nothing left to show.
+						if (overlay?._tag !== "ArcImport" && overlayExit === undefined) arcImport = null
+						publish()
+					}),
+				),
+			)
+			Effect.runFork(program)
+		}
+
 		const run = (command: ShellCommand) =>
 			ShellCommand.match(command, {
 				OpenTab: ({ input }) => {
@@ -951,6 +1066,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					saveProfiles()
 					changeThemes(deleteTheme(themes, id))
 				},
+				OpenArcImport: openArcImport,
+				ImportFromArc: ({ selection }) => importFromArc(selection),
 			})
 
 		/**
@@ -1026,8 +1143,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					),
 			)
 
-			// The default profile keeps its extensions where they were before profiles.
-			const extensionsPath = id === DEFAULT_PROFILE_ID ? undefined : join(dir, "Extensions")
+			const extensionsPath = extensionsPathOf({ id, dir })
 			const ready = Effect.gen(function* () {
 				yield* Effect.promise(() =>
 					installChromeWebStore({ session: profileSession, extensionsPath }),
@@ -1267,8 +1383,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}),
 				Match.whenOr("EditTheme", "ImportArcThemes", runThemeAction),
 				Match.when("ToggleFullScreen", () => window.setFullScreen(!window.isFullScreen())),
-				Match.when("OpenDevTools", () => tab?.openDevTools()),
-				Match.when("OpenUiDevTools", () => ui.webContents.openDevTools({ mode: "detach" })),
+				Match.whenOr("OpenDevTools", "OpenUiDevTools", (tools) =>
+					tools === "OpenDevTools"
+						? tab?.openDevTools()
+						: ui.webContents.openDevTools({ mode: "detach" }),
+				),
+				Match.when("ImportFromArc", openArcImport),
 				Match.exhaustive,
 			)
 		}

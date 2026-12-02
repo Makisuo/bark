@@ -96,6 +96,7 @@ const GLYPHS = {
 	ToggleFullScreen: "expand",
 	OpenDevTools: "code",
 	OpenUiDevTools: "code",
+	ImportFromArc: "import",
 } satisfies Record<ActionId, Glyph>
 
 const isOpen = (model: PaletteModel) => model.browser !== null && paletteModeOf(model.browser) !== null

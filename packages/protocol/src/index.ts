@@ -7,6 +7,7 @@ import { Schema } from "effect"
 import { ActionId } from "./actions.ts"
 import { ThemeMode } from "./color.ts"
 import { ProfileIcon, ProfileId } from "./profile.ts"
+import { ArcImport, ArcSelection } from "./arc.ts"
 import { Overlay, PaletteMode, PermissionSetting, Rect, Site, SitePermission, ZoomDirection } from "./site.ts"
 import { Backdrop, Scheme, Theme, ThemeId } from "./theme.ts"
 
@@ -79,6 +80,8 @@ export const BrowserState = Schema.Struct({
 	themeId: ThemeId,
 	/** The system's appearance, which picks an `Adaptive` theme's backdrop. */
 	appearance: Scheme,
+	/** How far the import from Arc is while its sheet is open, or `null` while it is not. */
+	arcImport: Schema.NullOr(ArcImport),
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -142,10 +145,24 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** Makes the active theme always light, always dark, or follow the system (`Auto`). */
 	SetThemeMode: { mode: ThemeMode },
 	DeleteTheme: { id: ThemeId },
+	/** Opens the sheet that imports from Arc, which starts reading Arc's sidebar. */
+	OpenArcImport: {},
+	/** Brings what the user chose over from Arc: the sheet then shows `ArcImport.Done`. */
+	ImportFromArc: { selection: ArcSelection },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
 export { ACTIONS, type Action, actionAvailable, ActionId, actionOf, actionTitle } from "./actions.ts"
+export {
+	ArcCookies,
+	ArcExtension,
+	ArcImport,
+	ArcImportStep,
+	ArcItem,
+	ArcLibrary,
+	ArcSelection,
+	ArcSpace,
+} from "./arc.ts"
 export { Channel } from "./channels.ts"
 export {
 	backdropFor,

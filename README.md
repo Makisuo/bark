@@ -63,6 +63,20 @@ colours with `+` and `−`, and pick a theme below. Edits to a preset save a cop
 space; without Arc on the Mac, pick that file copied from another one. Themes are saved to `themes.json` in
 the profile.
 
+## Importing from Arc
+
+File → Import from Arc… (or the palette) opens a sheet over the page, in the same overlay view. It reads
+Arc's sidebar (`StorableSidebar.json`) and its Chromium profile (`User Data/Default`) without changing
+anything in Arc. Then it brings over what is ticked, in this order:
+
+- Cookies first, so the tabs open signed in. Arc encrypts them as Chrome does on macOS; the key comes from
+  the "Arc Safe Storage" Keychain item, which macOS asks before giving out. Partitioned cookies are skipped.
+- Extensions Arc installed from the Chrome Web Store, installed again from there.
+- Arc's Favorites as Favorites and each chosen space's pinned tabs, folders flattened, as Pinned in the
+  profile on screen. URLs it already has are skipped.
+
+The import keeps running if the sheet is closed; opening it again shows its progress.
+
 ## Running it
 
 ```sh

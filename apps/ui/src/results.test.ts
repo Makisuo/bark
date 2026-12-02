@@ -45,6 +45,7 @@ const browser: BrowserState = {
 	sidebarWidth: 260,
 	overlay: { _tag: "Palette", mode: "NewTab" },
 	site: null,
+	arcImport: null,
 	partition: "persist:test",
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
