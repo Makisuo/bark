@@ -34,6 +34,10 @@ export type PageRequest =
 			readonly ref: string | null
 	  }
 	| { readonly op: "fileInput"; readonly ref: string }
+	| { readonly op: "setValue"; readonly ref: string; readonly value: string }
+	| { readonly op: "readValue"; readonly ref: string }
+	| { readonly op: "field"; readonly ref: string }
+	| { readonly op: "focused" }
 	| {
 			readonly op: "throughFrame"
 			readonly token: string
@@ -49,7 +53,7 @@ export const lookupExpression = (table: "byRef" | "frames", key: string) =>
 export const runPage = (request: PageRequest) => {
 	type Failure = {
 		readonly ok: false
-		readonly reason: "StaleRef" | "NotActionable"
+		readonly reason: "StaleRef" | "NotActionable" | "Invalid"
 		readonly message: string
 	}
 	interface State {
@@ -81,6 +85,8 @@ export const runPage = (request: PageRequest) => {
 		message: `Ref ${ref} is not on this page (it is from an earlier snapshot or another page): take a new snapshot`,
 	})
 	const notActionable = (message: string): Failure => ({ ok: false, reason: "NotActionable", message })
+	/** What will never work with this element, however long one waits: not retried. */
+	const invalid = (message: string): Failure => ({ ok: false, reason: "Invalid", message })
 
 	const resolve = (ref: string): Element | null => {
 		const element = state.byRef.get(ref)?.deref()
@@ -162,6 +168,38 @@ export const runPage = (request: PageRequest) => {
 		"columnheader",
 		"img",
 	])
+	/** Named by content, but only a box around what is in it: when that holds controls, it is just walked. */
+	const CONTAINERS = new Set(["cell", "columnheader"])
+	/** Elements a person can act on, to tell whether something named by its content holds any. */
+	const CONTROLS =
+		"a[href], button, input:not([type=hidden]), select, textarea, summary, iframe, [contenteditable], [tabindex], [onclick], " +
+		"[role=link], [role=button], [role=checkbox], [role=radio], [role=tab], [role=menuitem], [role=switch], [role=textbox], [role=combobox], [role=option]"
+	/** Input types whose role already says what they are. */
+	const PLAIN_INPUT_TYPES = new Set([
+		"text",
+		"search",
+		"checkbox",
+		"radio",
+		"button",
+		"submit",
+		"reset",
+		"image",
+		"file",
+		"number",
+		"range",
+	])
+	/** Input types that cannot be typed into: their value is set as the page's own picker would. */
+	const SET_INPUT_TYPES = new Set([
+		"time",
+		"date",
+		"datetime-local",
+		"month",
+		"week",
+		"number",
+		"range",
+		"color",
+	])
+
 	const STRUCTURAL = new Set([
 		"list",
 		"listitem",
@@ -239,8 +277,15 @@ export const runPage = (request: PageRequest) => {
 	const pointerOf = (element: Element) => getComputedStyle(element).cursor === "pointer"
 
 	const roleOf = (element: Element): string | null => {
-		const explicit = element.getAttribute("role")?.split(" ")[0]
-		if (explicit !== undefined && explicit !== "" && explicit !== "presentation" && explicit !== "none")
+		// A role goes into the snapshot line as it is, so only a plain word counts: anything else the page
+		// wrote there could pose as more lines.
+		const explicit = element.getAttribute("role")?.trim().split(/\s+/)[0]?.toLowerCase()
+		if (
+			explicit !== undefined &&
+			/^[a-z]+$/.test(explicit) &&
+			explicit !== "presentation" &&
+			explicit !== "none"
+		)
 			return explicit
 		const implicit = implicitRole(element)
 		if (implicit !== null) return implicit
@@ -313,7 +358,7 @@ export const runPage = (request: PageRequest) => {
 			.find((each) => /icon|ico-|fa-|material/i.test(each))
 		if (icon !== undefined) parts.push(`icon:${icon}`)
 		if (parts.length === 0 && element.id !== "") parts.push(`id:${element.id}`)
-		return parts.slice(0, 2).join("; ")
+		return squash(parts.slice(0, 2).join("; "), 120)
 	}
 
 	const visible = (element: Element) =>
@@ -335,8 +380,10 @@ export const runPage = (request: PageRequest) => {
 		if ((isOption(element) && element.selected) || aria("selected") === "true") states.push("selected")
 		if (role === "heading") {
 			const level = aria("level") ?? element.localName.slice(1)
-			states.push(`level=${level}`)
+			if (/^\d{1,2}$/.test(level)) states.push(`level=${level}`)
 		}
+		// What kind of field it is, when its role does not say: a time, a date, an email.
+		if (isInput(element) && !PLAIN_INPUT_TYPES.has(element.type)) states.push(`type=${element.type}`)
 		if ((element as HTMLInputElement).required === true || aria("required") === "true")
 			states.push("required")
 		return states
@@ -408,7 +455,11 @@ export const runPage = (request: PageRequest) => {
 					return [{ line, named: true, structural: true, frame: frameTokenOf(node), children: [] }]
 				return [{ line, named: true, structural: true, frame: null, children: inner() }]
 			}
-			const name = nameOf(node, role)
+			// Something named by its content that holds controls, such as a table cell with links in it (a
+			// layout table) or a heading that is a link, is walked so those get refs. A cell's text is in its
+			// children then; a heading keeps its name, which says what the section is.
+			const holdsControls = NAMED_BY_CONTENT.has(role) && node.querySelector(CONTROLS) !== null
+			const name = holdsControls && CONTAINERS.has(role) ? "" : nameOf(node, role)
 			const interactive = INTERACTIVE.has(role)
 			let line = name === "" ? role : `${role} ${quote(name)}`
 			if (interactive) line += ` [ref=${refOf(node)}]`
@@ -427,7 +478,7 @@ export const runPage = (request: PageRequest) => {
 						frame: null,
 						children: [],
 					}))
-				: NAMED_BY_CONTENT.has(role) ||
+				: (NAMED_BY_CONTENT.has(role) && !holdsControls) ||
 					  role === "textbox" ||
 					  role === "combobox" ||
 					  role === "listbox"
@@ -435,13 +486,21 @@ export const runPage = (request: PageRequest) => {
 					: inner()
 			if (options.urls && role === "link" && isAnchor(node))
 				children.unshift({
-					line: `/url: ${node.href}`,
+					line: `/url: ${quote(squash(node.href, 120))}`,
 					named: true,
 					structural: false,
 					frame: null,
 					children: [],
 				})
-			return [{ line, named: name !== "", structural: STRUCTURAL.has(role), frame: null, children }]
+			return [
+				{
+					line,
+					named: name !== "",
+					structural: STRUCTURAL.has(role) || (holdsControls && CONTAINERS.has(role)),
+					frame: null,
+					children,
+				},
+			]
 		}
 		return isDocument(root) ? walk(root.body ?? root.documentElement) : walk(root)
 	}
@@ -492,10 +551,29 @@ export const runPage = (request: PageRequest) => {
 		)
 	}
 
-	const sensitive = (element: Element) =>
-		isInput(element) &&
-		(element.type === "password" ||
-			/^cc-|card|cvc|cvv|security-code/i.test(`${element.autocomplete} ${element.name} ${element.id}`))
+	/** Whether the element says it holds a password or card details, by its autocomplete, name or id. */
+	const markedSensitive = (element: Element) =>
+		/(^|\s)cc-|card|cvc|cvv|security-code|password/i.test(
+			["autocomplete", "name", "id"].map((each) => element.getAttribute(each) ?? "").join(" "),
+		)
+	/** A password or card field, or text that can be edited inside one marked as such. */
+	const sensitive = (element: Element): boolean => {
+		if (isInput(element)) return element.type === "password" || markedSensitive(element)
+		if (!(element as HTMLElement).isContentEditable) return false
+		for (let each: Element | null = element; each !== null; each = each.parentElement)
+			if (markedSensitive(each)) return true
+		return false
+	}
+
+	/** How a field takes text: typed into, or set as a whole as its picker would (a time, a date). */
+	const fillMode = (element: Element) =>
+		isInput(element) && SET_INPUT_TYPES.has(element.type) ? "set" : "type"
+
+	/** What a field holds now, to tell whether a fill took. */
+	const currentValue = (element: Element) =>
+		isInput(element) || isTextArea(element) || isSelect(element)
+			? element.value
+			: ((element as HTMLElement).innerText ?? element.textContent ?? "")
 
 	if (request.op === "snapshot") {
 		let root: Element | Document = document
@@ -552,10 +630,13 @@ export const runPage = (request: PageRequest) => {
 		}
 	}
 
+	// Text is matched as `find` matches it: ignoring case.
 	if (request.op === "check") {
-		const body = document.body?.innerText ?? ""
-		if (request.text !== null && !body.includes(request.text)) return { ok: true, done: false }
-		if (request.textGone !== null && body.includes(request.textGone)) return { ok: true, done: false }
+		const body = (document.body?.innerText ?? "").toLowerCase()
+		if (request.text !== null && !body.includes(request.text.toLowerCase()))
+			return { ok: true, done: false }
+		if (request.textGone !== null && body.includes(request.textGone.toLowerCase()))
+			return { ok: true, done: false }
 		if (request.ref !== null) {
 			const element = resolve(request.ref)
 			if (element === null || !visible(element)) return { ok: true, done: false }
@@ -563,12 +644,47 @@ export const runPage = (request: PageRequest) => {
 		return { ok: true, done: true }
 	}
 
+	// What has focus, through frames of this origin and shadow roots: whether typing now would go into a
+	// password or card field. A frame this script cannot reach into is the shell's to look in, by token.
+	if (request.op === "focused") {
+		let active: Element | null = document.activeElement
+		while (active !== null) {
+			const inner: Element | null | undefined = active.shadowRoot?.activeElement
+			if (inner !== null && inner !== undefined) active = inner
+			else if (!isFrame(active)) break
+			else {
+				const inside = frameDocument(active)
+				if (inside === null) return { ok: true, sensitive: false, frame: frameTokenOf(active) }
+				active = inside.activeElement
+			}
+		}
+		return { ok: true, sensitive: active !== null && sensitive(active), frame: null }
+	}
+
 	const element = resolve(request.ref)
 	if (element === null) return stale(request.ref)
 
+	if (request.op === "readValue") return { ok: true, value: currentValue(element) }
+
+	// What a form field is, for filling many at once: how it takes a value, and whether it is ticked.
+	if (request.op === "field") {
+		const kind =
+			isInput(element) && (element.type === "checkbox" || element.type === "radio")
+				? element.type
+				: isSelect(element)
+					? "select"
+					: fillMode(element)
+		return {
+			ok: true,
+			kind,
+			checked: isInput(element) && element.checked,
+			sensitive: sensitive(element),
+		}
+	}
+
 	if (request.op === "fileInput") {
 		if (!isInput(element) || element.type !== "file")
-			return notActionable(`${describe(element)} is not a file input`)
+			return invalid(`${describe(element)} is not a file input`)
 		return { ok: true }
 	}
 
@@ -583,13 +699,20 @@ export const runPage = (request: PageRequest) => {
 	}
 
 	if (request.op === "selectOptions") {
-		if (!isSelect(element)) return notActionable(`${describe(element)} is not a select`)
+		if (!isSelect(element)) return invalid(`${describe(element)} is not a select`)
 		const wanted = new Set(request.values)
 		const found = [...element.options].filter(
 			(option) => wanted.has(option.value) || wanted.has(option.label),
 		)
 		if (found.length === 0)
-			return notActionable(`No option of ${describe(element)} matches ${request.values.join(", ")}`)
+			return invalid(
+				`No option of ${describe(element)} matches ${request.values.join(", ")}: its options are ${[
+					...element.options,
+				]
+					.slice(0, 20)
+					.map((option) => quote(option.label))
+					.join(", ")}`,
+			)
 		for (const option of element.options) option.selected = found.includes(option)
 		element.dispatchEvent(new Event("input", { bubbles: true }))
 		element.dispatchEvent(new Event("change", { bubbles: true }))
@@ -599,11 +722,31 @@ export const runPage = (request: PageRequest) => {
 	if ((element as HTMLButtonElement).disabled === true || element.getAttribute("aria-disabled") === "true")
 		return notActionable(`${describe(element)} is disabled`)
 
+	// Sets the value of a field that cannot be typed into, through the setter the element's own prototype
+	// has, then tells the page as its picker would. Frameworks that track the value see it change.
+	if (request.op === "setValue") {
+		if (!isInput(element) || fillMode(element) !== "set")
+			return invalid(`${describe(element)} takes typed text, not a set value`)
+		element.focus()
+		const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")?.set
+		if (setter === undefined) element.value = request.value
+		else setter.call(element, request.value)
+		element.dispatchEvent(new Event("input", { bubbles: true }))
+		element.dispatchEvent(new Event("change", { bubbles: true }))
+		return { ok: true, value: element.value }
+	}
+
 	if (request.op === "focus") {
 		if (!inViewport(element))
 			element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })
 		const target = element as HTMLElement
+		if (
+			isInput(element) &&
+			["checkbox", "radio", "button", "submit", "reset", "image", "file"].includes(element.type)
+		)
+			return invalid(`${describe(element)} cannot be typed into: click or select it instead`)
 		target.focus()
+		if (fillMode(element) === "set") return { ok: true, sensitive: sensitive(element), mode: "set" }
 		if (isInput(element) || isTextArea(element)) element.select()
 		else if (target.isContentEditable) {
 			const range = document.createRange()
@@ -611,8 +754,8 @@ export const runPage = (request: PageRequest) => {
 			const selection = window.getSelection()
 			selection?.removeAllRanges()
 			selection?.addRange(range)
-		} else return notActionable(`${describe(element)} cannot be typed into`)
-		return { ok: true, sensitive: sensitive(element) }
+		} else return invalid(`${describe(element)} cannot be typed into`)
+		return { ok: true, sensitive: sensitive(element), mode: "type" }
 	}
 
 	// locate: where to click it, once it is in view, visible and not covered.

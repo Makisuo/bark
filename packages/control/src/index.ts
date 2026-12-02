@@ -26,6 +26,8 @@ export const PROTOCOL_VERSION = 1
 /**
  * Why a request failed. `StaleRef` means the element ref is from a page that is gone or was never issued:
  * take a new snapshot. `NotActionable` means the element is there but hidden, disabled or covered.
+ * `InvalidRef` means the ref is not written like one (`e12`). `Invalid` means the request cannot work as
+ * asked, however long one waits: a select with no such option, a value a field does not take, a bad regex.
  */
 export const ControlErrorReason = Schema.Literals([
 	"NoSuchTab",
@@ -37,6 +39,8 @@ export const ControlErrorReason = Schema.Literals([
 	"DialogOpen",
 	"PageError",
 	"NotAvailable",
+	"InvalidRef",
+	"Invalid",
 ])
 export type ControlErrorReason = typeof ControlErrorReason.Type
 
@@ -228,6 +232,18 @@ export const ControlRpcs = RpcGroup.make(
 		text: Schema.String,
 		submit: Schema.optional(Schema.Boolean).annotate({ description: "Press Enter after" }),
 	}),
+	status("fill_form", {
+		tab,
+		fields: Schema.Array(
+			Schema.Struct({
+				ref,
+				value: Schema.String.annotate({
+					description:
+						'Text for a field, "true" or "false" for a checkbox or radio, an option for a select',
+				}),
+			}),
+		),
+	}),
 	status("type", {
 		tab,
 		text: Schema.String.annotate({ description: "Typed into whatever has focus" }),
@@ -327,6 +343,10 @@ export const COMMANDS = {
 	click: { group: "core", description: "Click an element by ref" },
 	hover: { group: "core", description: "Move the pointer over an element" },
 	fill: { group: "core", description: "Replace a field's text" },
+	fill_form: {
+		group: "core",
+		description: "Fill many fields at once: text, checkboxes and radios (true or false), selects",
+	},
 	type: { group: "core", description: "Type text into whatever has focus" },
 	press: { group: "core", description: "Press a key or chord" },
 	select: { group: "core", description: "Choose options in a select" },
@@ -336,6 +356,9 @@ export const COMMANDS = {
 	eval: { group: "eval", description: "Run JavaScript in the page and get its result as JSON" },
 	dialog: { group: "core", description: "Accept or dismiss an alert, confirm or prompt" },
 } satisfies { readonly [Tag in ControlTag]: Command }
+
+/** What `find` answers when no line matches, so a client can tell. */
+export const nothingFound = (find: string) => `(nothing matches ${JSON.stringify(find)})`
 
 /** `@e12` and `e12` are the same ref. */
 export const normalizeRef = (input: string): string => input.trim().replace(/^@/, "")

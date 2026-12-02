@@ -268,6 +268,29 @@ export const serveControl = Effect.gen(function* () {
 					)
 		})
 
+	/** Asks first when the ref is inside a frame of a sensitive site, such as a payment form's iframe. */
+	const guardRef = (client: number, tab: TabId, ref: string) =>
+		pages
+			.frameUrlsOf(tab, ref)
+			.pipe(
+				Effect.flatMap((urls) =>
+					Effect.forEach(urls, (url) => guardSite(client, url), { discard: true }),
+				),
+			)
+
+	/** Asks before typing goes into a password or card field. */
+	const askSensitive = (client: number, tab: TabId, sensitive: boolean) =>
+		sensitive
+			? Effect.gen(function* () {
+					yield* ask(
+						client,
+						"sensitive-field",
+						"Type into a password or card field?",
+						`On ${(yield* tabContents(tab)).getURL()}`,
+					)
+				})
+			: Effect.void
+
 	/** Agents may open the web, never local files or scripts by URL; sensitive sites ask first. */
 	const allowedUrl = (client: number, input: string) =>
 		Effect.gen(function* () {
@@ -520,6 +543,7 @@ export const serveControl = Effect.gen(function* () {
 				click: ({ tab, ref, button, double }, { client }) =>
 					Effect.gen(function* () {
 						const id = yield* enter(client.id, "click", tab)
+						yield* guardRef(client.id, id, ref)
 						return yield* act(
 							id,
 							DEFAULT_TIMEOUT_MS,
@@ -529,51 +553,65 @@ export const serveControl = Effect.gen(function* () {
 				hover: ({ tab, ref }, { client }) =>
 					Effect.gen(function* () {
 						const id = yield* enter(client.id, "hover", tab)
+						yield* guardRef(client.id, id, ref)
 						return yield* act(id, DEFAULT_TIMEOUT_MS, pages.hover(id, ref))
 					}),
 				fill: ({ tab, ref, text, submit }, { client }) =>
 					Effect.gen(function* () {
 						const id = yield* enter(client.id, "fill", tab)
+						yield* guardRef(client.id, id, ref)
 						return yield* act(
 							id,
 							DEFAULT_TIMEOUT_MS,
 							Effect.gen(function* () {
-								const sensitive = yield* pages.focus(id, ref)
-								if (sensitive)
-									yield* ask(
-										client.id,
-										"sensitive-field",
-										"Type into a password or card field?",
-										`On ${(yield* tabContents(id)).getURL()}`,
-									)
-								yield* pages.insertText(id, text)
+								yield* pages.fill(id, ref, text, (sensitive) =>
+									askSensitive(client.id, id, sensitive),
+								)
 								if (submit === true) yield* pages.press(id, "Enter")
 							}),
+						)
+					}),
+				fill_form: ({ tab, fields }, { client }) =>
+					Effect.gen(function* () {
+						const id = yield* enter(client.id, "fill_form", tab)
+						return yield* act(
+							id,
+							DEFAULT_TIMEOUT_MS,
+							pages.fillForm(id, fields, (ref, sensitive) =>
+								guardRef(client.id, id, ref).pipe(
+									Effect.andThen(askSensitive(client.id, id, sensitive)),
+								),
+							),
 						)
 					}),
 				type: ({ tab, text }, { client }) =>
 					Effect.gen(function* () {
 						const id = yield* enter(client.id, "type", tab)
+						yield* askSensitive(client.id, id, yield* pages.focusedSensitive(id))
 						return yield* act(id, DEFAULT_TIMEOUT_MS, pages.insertText(id, text))
 					}),
 				press: ({ tab, key }, { client }) =>
 					Effect.gen(function* () {
 						const id = yield* enter(client.id, "press", tab)
+						yield* askSensitive(client.id, id, yield* pages.focusedSensitive(id))
 						return yield* act(id, DEFAULT_TIMEOUT_MS, pages.press(id, key))
 					}),
 				select: ({ tab, ref, values }, { client }) =>
 					Effect.gen(function* () {
 						const id = yield* enter(client.id, "select", tab)
+						yield* guardRef(client.id, id, ref)
 						return yield* act(id, DEFAULT_TIMEOUT_MS, pages.selectOptions(id, ref, values))
 					}),
 				scroll: ({ tab, ref, dx, dy }, { client }) =>
 					Effect.gen(function* () {
 						const id = yield* enter(client.id, "scroll", tab)
+						if (ref !== undefined) yield* guardRef(client.id, id, ref)
 						return yield* act(id, 0, pages.scroll(id, ref ?? null, dx ?? 0, dy ?? 0))
 					}),
 				upload: ({ tab, ref, files }, { client }) =>
 					Effect.gen(function* () {
 						const id = yield* enter(client.id, "upload", tab)
+						yield* guardRef(client.id, id, ref)
 						yield* ask(client.id, "upload", "Upload files to this page?", files.join("\n"))
 						return yield* act(id, DEFAULT_TIMEOUT_MS, pages.upload(id, ref, files))
 					}),
