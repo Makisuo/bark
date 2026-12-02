@@ -86,6 +86,12 @@ import { Arc } from "./arc-import.ts"
 import { makeDownloads } from "./downloads.ts"
 import { GitHub } from "./github.ts"
 import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS } from "./live-folders.ts"
+import {
+	autoPictureInPicture,
+	exitPageFullScreen,
+	exitPictureInPicture,
+	togglePictureInPicture,
+} from "./media.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
 import { sidebarEasing, tabBounds } from "./layout.ts"
 import {
@@ -364,6 +370,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
 		let tabLeft = sidebarVisible ? sidebarWidth : CONTENT_INSET
 		let animation: ReturnType<typeof setInterval> | undefined
+		/** The tab whose page is in its own full screen (a video's full screen button), filling the window. */
+		let fullScreenTab: TabId | null = null
+		/** Whether the window went full screen for that page, rather than already being so. */
+		let fullScreenForPage = false
+		/** The tabs whose video went into Picture in Picture on its own as they were left. */
+		const autoPictured = new Set<TabId>()
 		/** Every theme, and in `themeId` the active profile's: the one the window shows. */
 		let themes = savedThemes.read(yield* storage.read(themesFile))
 		const themesSave = yield* makeTimer
@@ -654,9 +666,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const placeActiveTab = (width: number, height: number) => {
 			const bounds = tabBounds(width, height, tabLeft)
-			shownTab()?.view?.setBounds(bounds)
+			const shown = shownTab()
 			// Tabs agents drive render under it, in the same place, so they draw at the size they show at.
 			for (const id of agent.driving) tabs.get(id)?.view?.setBounds(bounds)
+			// A page in its own full screen (a video's full screen button) fills the window, sidebar and all.
+			shown?.view?.setBounds(shown.id === fullScreenTab ? { x: 0, y: 0, width, height } : bounds)
 		}
 
 		const layout = () => {
@@ -724,6 +738,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			profile.activeTabId = id
 			const view = next.view ?? wake(next)
 			next.lastShown = performance.now()
+			// Back on the tab, the video Picture in Picture took away when it was left comes back to it.
+			if (autoPictured.delete(id)) void runFork(exitPictureInPicture(view.webContents))
 			window.contentView.addChildView(view)
 			// A tab selected under the overlay (a link an extension opened, or the palette's pick while the
 			// palette fades) stays under it.
@@ -738,6 +754,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const hide = (shown: OpenTab | undefined, next?: OpenTab) => {
 			if (shown === undefined || shown === next) return
 			shown.lastShown = performance.now()
+			const contents = live(shown)
+			if (contents !== undefined) {
+				// Its full screen ends with it, and the video it was playing floats on, as in Arc.
+				if (shown.id === fullScreenTab) void runFork(exitPageFullScreen(contents))
+				const id = shown.id
+				void runFork(
+					autoPictureInPicture(contents).pipe(
+						Effect.tap((result) =>
+							Effect.sync(() => {
+								if (result === "Entered") autoPictured.add(id)
+							}),
+						),
+					),
+				)
+			}
 			// A tab an agent drives stays in the window, under the one shown, so it keeps rendering.
 			if (shown.view !== null && !isDriven(shown.id)) window.contentView.removeChildView(shown.view)
 		}
@@ -1303,6 +1334,33 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}
 		}
 
+		/**
+		 * The page asked for full screen. Electron makes the window full screen, but a tab's view keeps its
+		 * place beside the sidebar, so the page is laid over the whole window, square, above the UI's view.
+		 */
+		const enterPageFullScreen = (open: OpenTab, view: WebContentsView) => {
+			if (tearingDown() || profile.activeTabId !== open.id) return
+			fullScreenTab = open.id
+			view.setBorderRadius(0)
+			window.contentView.addChildView(view)
+			stackOverlay()
+			if (!window.isFullScreen()) {
+				fullScreenForPage = true
+				window.setFullScreen(true)
+			}
+			layout()
+		}
+
+		const leavePageFullScreen = (id: TabId) => {
+			if (fullScreenTab !== id) return
+			fullScreenTab = null
+			if (tearingDown()) return
+			tabs.get(id)?.view?.setBorderRadius(10)
+			if (fullScreenForPage && window.isFullScreen()) window.setFullScreen(false)
+			fullScreenForPage = false
+			layout()
+		}
+
 		/** Gives the tab its page and loads it: where it was, with its history, when it slept before. */
 		const wake = (open: OpenTab): WebContentsView => {
 			const owner = open.profile
@@ -1342,6 +1400,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			})
 			contents.on("did-create-window", (popup) => windowOpeners.set(popup.webContents.id, open.id))
 			contents.on("context-menu", (_event, params) => contextMenu(contents, params))
+			contents.on("enter-html-full-screen", () => enterPageFullScreen(open, view))
+			contents.on("leave-html-full-screen", () => leavePageFullScreen(open.id))
 			contents.on("destroyed", () => {
 				if (open.contents === contents) close(open.id)
 			})
@@ -1360,6 +1420,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			open.view = null
 			open.contents = null
 			tabOfContents.delete(contents.id)
+			leavePageFullScreen(open.id)
+			autoPictured.delete(open.id)
 			window.contentView.removeChildView(view)
 			// A destroyed page the extensions already dropped in their own `destroyed`, and they refuse one.
 			if (!contents.isDestroyed()) {
@@ -2022,6 +2084,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		if (process.platform === "darwin") window.setWindowButtonVisibility(sidebarVisible)
 		window.on("resize", layout)
+		// Out of the window's full screen (the green button, ⌃⌘F), a page is out of its own full screen too.
+		window.on("leave-full-screen", () => {
+			const page = fullScreenTab === null ? undefined : tabs.get(fullScreenTab)
+			const contents = page === undefined ? undefined : live(page)
+			fullScreenForPage = false
+			if (contents !== undefined) void runFork(exitPageFullScreen(contents))
+			if (page !== undefined) leavePageFullScreen(page.id)
+		})
 		window.on("close", () => {
 			// Saved while the pages still answer, before closing makes them unreadable.
 			save(writeFileSync)
@@ -2145,6 +2215,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						}),
 						Match.whenOr("EditTheme", "ImportArcThemes", "ShowDownloads", runFootAction),
 						Match.when("ToggleFullScreen", () => window.setFullScreen(!window.isFullScreen())),
+						Match.when("PictureInPicture", () => {
+							const id = profile.activeTabId
+							if (tab === undefined || id === null) return
+							autoPictured.delete(id)
+							void runFork(togglePictureInPicture(tab))
+						}),
 						Match.whenOr("OpenDevTools", "OpenUiDevTools", (tools) =>
 							tools === "OpenDevTools"
 								? tab?.openDevTools()

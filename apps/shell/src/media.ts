@@ -1,0 +1,74 @@
+/**
+ * Picture in Picture for a tab's video, as Arc does it: from the menu for the tab on screen, and on its
+ * own when a tab playing a video is left for another. Chromium draws the floating player; the shell only
+ * asks the page for it, in every frame, so a video embedded from another site (a YouTube player in an
+ * article) is found too. Each script runs as if the user had clicked, which Picture in Picture requires.
+ */
+import { Effect } from "effect"
+
+/** The page's largest video: a playing one before a paused one, and only one Picture in Picture allows. */
+const LARGEST_VIDEO = `
+	const area = (video) => video.clientWidth * video.clientHeight
+	const videos = [...document.querySelectorAll("video")].filter(
+		(video) => video.readyState > 0 && !video.disablePictureInPicture,
+	)
+	const playing = videos.filter((video) => !video.paused && !video.ended)
+	const pick = (list) => list.toSorted((a, b) => area(b) - area(a))[0]
+`
+
+/** Leaves Picture in Picture when the frame is in it, or puts its largest video in it. */
+const TOGGLE = `(() => {
+	if (document.pictureInPictureElement) return document.exitPictureInPicture().then(() => "Exited", () => "None")
+	${LARGEST_VIDEO}
+	const video = pick(playing) ?? pick(videos)
+	if (video === undefined) return "None"
+	return video.requestPictureInPicture().then(() => "Entered", () => "None")
+})()`
+
+/**
+ * Puts a video playing with sound in Picture in Picture, one big enough to be what is being watched: a
+ * muted clip looping in a page's header is not.
+ */
+const AUTO = `(() => {
+	if (document.pictureInPictureElement) return "None"
+	${LARGEST_VIDEO}
+	const video = pick(playing.filter((each) => !each.muted && each.clientWidth >= 200 && each.clientHeight >= 120))
+	if (video === undefined) return "None"
+	return video.requestPictureInPicture().then(() => "Entered", () => "None")
+})()`
+
+const EXIT = `(() => {
+	if (!document.pictureInPictureElement) return "None"
+	return document.exitPictureInPicture().then(() => "Exited", () => "None")
+})()`
+
+/** Leaves the page's own full screen, as Escape does. */
+const EXIT_FULL_SCREEN = `(() => {
+	if (!document.fullscreenElement) return "None"
+	return document.exitFullscreen().then(() => "Exited", () => "None")
+})()`
+
+/** Runs the script in each frame until one does something; a frame that refuses or is gone does nothing. */
+const inFrames = (contents: Electron.WebContents, script: string) =>
+	Effect.gen(function* () {
+		if (contents.isDestroyed()) return "None" as const
+		for (const frame of contents.mainFrame.framesInSubtree) {
+			// BOUNDARY: what the page's script gave back; only the two outcomes it names count.
+			const result: unknown = yield* Effect.tryPromise(() =>
+				frame.executeJavaScript(script, true),
+			).pipe(Effect.orElseSucceed(() => "None"))
+			if (result === "Entered") return "Entered" as const
+			if (result === "Exited") return "Exited" as const
+		}
+		return "None" as const
+	})
+
+export const togglePictureInPicture = (contents: Electron.WebContents) => inFrames(contents, TOGGLE)
+
+/** Picture in Picture for a tab being left, when it is playing a video with sound. */
+export const autoPictureInPicture = (contents: Electron.WebContents) =>
+	contents.isCurrentlyAudible() ? inFrames(contents, AUTO) : Effect.succeed("None" as const)
+
+export const exitPictureInPicture = (contents: Electron.WebContents) => inFrames(contents, EXIT)
+
+export const exitPageFullScreen = (contents: Electron.WebContents) => inFrames(contents, EXIT_FULL_SCREEN)

@@ -6,7 +6,8 @@
 
 const MATCHED = 1
 const WORD_START = 8
-const CONSECUTIVE = 5
+/** Above a word start: `pin` is `Pin Tab` before it is `Picture in Picture`. */
+const CONSECUTIVE = 9
 /** What a match must score for each character of the query: scattered letters inside words don't. */
 const MIN_PER_CHARACTER = 3
 

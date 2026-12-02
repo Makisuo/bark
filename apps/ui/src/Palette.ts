@@ -96,6 +96,7 @@ const GLYPHS = {
 	ShowDownloads: "downloads",
 	PlayIntro: "play",
 	ToggleFullScreen: "expand",
+	PictureInPicture: "pip",
 	OpenDevTools: "code",
 	OpenUiDevTools: "code",
 	ImportFromArc: "import",

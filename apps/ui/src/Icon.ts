@@ -23,6 +23,7 @@ export type Glyph =
 	| "duplicate"
 	| "code"
 	| "expand"
+	| "pip"
 	| "switch"
 	| "sliders"
 	| "check"
