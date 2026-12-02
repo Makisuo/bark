@@ -626,6 +626,8 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		driving: model.browser?.agent.driving ?? [],
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
+	// The line parts Pinned from Today, so with nothing pinned it goes; the row stays while Clear has work.
+	const parted = pinned.length > 0 || dragging
 	return h.div
 		.class("profile-pane", active && "active")
 		.attr("aria-label", profile.name)
@@ -675,23 +677,24 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 										),
 									),
 					),
-				h.div
-					.class("divider")
-					// Named only in the active pane: a view transition needs each name once.
-					.style({ viewTransitionName: active ? "divider" : "none" })
-					.children(
-						h.hr,
-						today.length > 0 &&
-							h.button
-								.class("clear")
-								.on("click", AppMessage.ClickedClearToday())
-								.children(Icon(h, "clear"), "Clear"),
-					),
+				(parted || today.length > 0) &&
+					h.div
+						.class("divider")
+						// Named only in the active pane: a view transition needs each name once.
+						.style({ viewTransitionName: active ? "divider" : "none" })
+						.children(
+							parted && h.hr,
+							today.length > 0 &&
+								h.button
+									.class("clear")
+									.on("click", AppMessage.ClickedClearToday())
+									.children(Icon(h, "clear"), "Clear"),
+						),
 				h.button
 					.class("new-tab", palette === "NewTab" && "opening")
 					.style({ viewTransitionName: active ? "new-tab" : "none" })
 					.on("click", AppMessage.ClickedNewTab())
-					.children(h.span.class("new-tab-icon").children(Icon(h, "plus")), "New Tab"),
+					.children(Icon(h, "plus"), "New Tab"),
 				DropZone(h.div.class("today-zone"), "Today", today.length).children(
 					h.ul.class("tabs").children(TodayRows(h, today, model.browser?.groups ?? [], pane)),
 				),

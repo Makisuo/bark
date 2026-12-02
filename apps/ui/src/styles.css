@@ -485,6 +485,11 @@ ul {
 	scrollbar-width: none;
 }
 
+/* Rows keep their height and the list scrolls; shrunk, New Tab and the divider squash into a capsule. */
+.tab-scroll > * {
+	flex-shrink: 0;
+}
+
 .tabs {
 	display: flex;
 	flex-direction: column;
@@ -504,6 +509,11 @@ ul {
 	background: var(--hover);
 }
 
+/* Pressed on the row itself, not its close button. */
+.tab:not(.active):has(.tab-select:active) {
+	background: var(--pressed);
+}
+
 .tab.active {
 	background: var(--card);
 	box-shadow: var(--card-shadow);
@@ -517,6 +527,7 @@ ul {
 	flex: 1;
 	height: 100%;
 	padding: 0 4px 0 10px;
+	border-radius: 9px;
 	text-align: left;
 }
 
@@ -571,7 +582,8 @@ ul {
 	height: 14px;
 }
 
-.tab:hover .tab-close {
+.tab:hover .tab-close,
+.tab:focus-within .tab-close {
 	opacity: 1;
 }
 
@@ -584,32 +596,52 @@ ul {
 	background: light-dark(rgb(44 26 17 / 7%), rgb(255 255 255 / 10%));
 }
 
-/* The divider between Pinned and Today, with Clear appearing on hover. */
+/*
+ * The divider between Pinned and Today, with Clear appearing on hover. An odd height puts the line on a
+ * whole pixel, and it starts where the rows' icons do.
+ */
 .divider {
 	position: relative;
 	display: flex;
 	align-items: center;
-	height: 28px;
-	margin: 2px 6px;
+	height: 21px;
+	margin: 2px 10px;
 }
 
+@property --clear-room {
+	syntax: "<length>";
+	inherits: true;
+	initial-value: 0px;
+}
+
+/* The line fades out under Clear rather than Clear covering it, which no solid colour does on a gradient. */
 .divider hr {
 	flex: 1;
 	margin: 0;
 	border: 0;
 	border-top: 1px solid var(--line);
+	mask-image: linear-gradient(
+		90deg,
+		#000 calc(100% - var(--clear-room) * 1.4),
+		transparent calc(100% - var(--clear-room))
+	);
+	transition: --clear-room 120ms;
 }
 
-/* Over the line's end, on the sidebar's colour, so the line runs the full width at rest. */
+.tab-scroll:hover .divider:has(.clear) hr,
+.divider:has(.clear:focus-visible) hr {
+	--clear-room: 48px;
+}
+
+/* At the line's end, shown on hover; the line fades out under it (above). */
 .clear {
 	position: absolute;
-	right: -4px;
+	right: -8px;
 	display: flex;
 	align-items: center;
 	gap: 3px;
 	padding: 2px 6px;
 	border-radius: 5px;
-	background: var(--backdrop-solid);
 	color: var(--text-muted);
 	font-size: 11px;
 	opacity: 0;
@@ -621,12 +653,26 @@ ul {
 	height: 12px;
 }
 
-.tab-scroll:hover .clear {
+/* With nothing pinned there is no line, so the row folds away and Clear sits at New Tab's end. */
+.divider:not(:has(hr)) {
+	height: 0;
+	margin-block: 0;
+}
+
+.divider:not(:has(hr)) .clear {
+	top: 18px;
+	right: -2px;
+	z-index: 1;
+	translate: 0 -50%;
+}
+
+.tab-scroll:hover .clear,
+.clear:focus-visible {
 	opacity: 1;
 }
 
 .clear:hover {
-	background: linear-gradient(var(--pressed), var(--pressed)), var(--backdrop-solid);
+	background: var(--pressed);
 	color: var(--text);
 }
 
@@ -640,7 +686,9 @@ ul {
 	border-radius: 9px;
 	color: var(--text-muted);
 	text-align: left;
-	transition: background-color 120ms;
+	transition:
+		background-color 120ms,
+		color 120ms;
 }
 
 .new-tab:hover,
@@ -649,16 +697,31 @@ ul {
 	color: var(--text);
 }
 
-.new-tab-icon {
-	display: grid;
-	place-items: center;
-	width: 16px;
-	height: 16px;
+.new-tab:active {
+	background: var(--pressed);
 }
 
+/* A lighter, longer plus than the shared one, to sit with the favicons and the titles' strokes. */
+.new-tab .icon-plus {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.45' stroke-linecap='round'%3E%3Cpath d='M8 2.75v10.5M2.75 8h10.5'/%3E%3C/svg%3E");
+}
+
+/* Today's tabs, and below them the empty space a tab can be dropped on. As tall as its tabs, at least. */
 .today-zone {
-	flex: 1;
+	flex: 1 0 auto;
 	min-height: 36px;
+}
+
+/* Keyboard focus on the sidebar's rows, drawn inside so the scroller doesn't clip it. */
+.new-tab:focus-visible,
+.tab-select:focus-visible,
+.tab-close:focus-visible,
+.clear:focus-visible,
+.favorite-select:focus-visible,
+.tab-group-toggle:focus-visible,
+.profile-header:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: -2px;
 }
 
 /* Dragging: empty zones open up as targets, and a line shows where the tab lands. */
@@ -4511,6 +4574,11 @@ button.arc-card:disabled:active {
 	margin: 2px 0;
 	border-radius: 10px;
 	box-shadow: inset 2px 0 0 var(--group);
+}
+
+/* Right under New Tab, a group keeps the rows' 2px step. */
+.tabs > .tab-group:first-child {
+	margin-top: 0;
 }
 
 .group-gray {
