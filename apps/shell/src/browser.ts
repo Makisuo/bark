@@ -1,8 +1,9 @@
 /**
  * The browser: one window holding the UI's view (full size, under everything), the active tab's view
  * (right of the sidebar) and, while one is open, the overlay's view over both: the command palette or the
- * site controls. Tabs live in one persistent session, where Chrome extensions and the Chrome Web Store
- * are installed. The UI's two views get the whole `BrowserState` on every change and send back
+ * site controls. Each profile has a persistent session of its own, where its tabs live and Chrome
+ * extensions and the Chrome Web Store are installed, and its own tabs, which stay open while another
+ * profile is on screen. The UI's two views get the whole `BrowserState` on every change and send back
  * `ShellCommand`s.
  */
 import {
@@ -12,7 +13,13 @@ import {
 	Channel,
 	Overlay,
 	type PaletteMode,
+	nextProfileIcon,
+	nextProfileName,
+	nextProfileTheme,
 	type PermissionSetting,
+	type ProfileIcon,
+	ProfileId,
+	profileStep,
 	type Rect,
 	resolveInput,
 	type Site,
@@ -26,6 +33,8 @@ import {
 	BrowserState as BrowserStateSchema,
 	CONTENT_INSET,
 	clampSidebarWidth,
+	DEFAULT_PROFILE_ID,
+	DEFAULT_THEME_ID,
 	SIDEBAR_ANIMATION_MS,
 	SIDEBAR_WIDTH,
 	type Scheme,
@@ -50,11 +59,13 @@ import {
 } from "electron"
 import { ElectronChromeExtensions } from "electron-chrome-extensions"
 import { installChromeWebStore, installExtension } from "electron-chrome-web-store"
-import { readFileSync, writeFile } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { mkdirSync, readFileSync, rm, writeFile } from "node:fs"
 import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
 import { sidebarEasing, tabBounds } from "./layout.ts"
 import {
+	type Decision,
 	decodeDecisions,
 	encodeDecisions,
 	originOf,
@@ -64,6 +75,13 @@ import {
 	withoutOrigin,
 	withSetting,
 } from "./permissions.ts"
+import {
+	encodeSavedProfiles,
+	profileDir,
+	profilePartition,
+	type ProfileMeta,
+	readProfiles,
+} from "./profiles.ts"
 import { moveTab, type Placed } from "./tabs.ts"
 import {
 	activeTheme,
@@ -79,7 +97,6 @@ import {
 } from "./themes.ts"
 import { chromeUserAgent } from "./user-agent.ts"
 
-const PARTITION = "persist:bark"
 const START_URL = "https://www.google.com"
 const UI_URL = process.env.BARK_UI_URL
 const UI_FILE = join(import.meta.dirname, "../../ui/dist/index.html")
@@ -103,7 +120,6 @@ const SavedTabs = Schema.Array(Schema.Struct({ url: Schema.String, zone: TabZone
 const SavedTabsJson = Schema.fromJsonString(SavedTabs)
 const decodeSavedTabs = Schema.decodeUnknownOption(SavedTabsJson)
 const encodeSavedTabs = Schema.encodeSync(SavedTabsJson)
-const savedTabsFile = () => join(app.getPath("userData"), "sidebar.json")
 
 /** The sidebar's width and whether it shows, kept across launches. */
 const SavedLayoutJson = Schema.fromJsonString(
@@ -117,10 +133,9 @@ const savedLayoutFile = () => join(app.getPath("userData"), "layout.json")
 const PinnedExtensionsJson = Schema.fromJsonString(Schema.Struct({ pinned: Schema.Array(Schema.String) }))
 const decodePinnedExtensions = Schema.decodeUnknownOption(PinnedExtensionsJson)
 const encodePinnedExtensions = Schema.encodeSync(PinnedExtensionsJson)
-const pinnedExtensionsFile = () => join(app.getPath("userData"), "extensions.json")
 
-/** What each site was allowed or refused in the site controls (`permissions.ts`). */
-const sitePermissionsFile = () => join(app.getPath("userData"), "site-permissions.json")
+/** The profiles and which is active; each profile's own files are in its directory (`profiles.ts`). */
+const savedProfilesFile = () => join(app.getPath("userData"), "profiles.json")
 
 /** The user's own and imported themes, and which one the window shows (`themes.ts`). */
 const SavedThemesJson = Schema.fromJsonString(SavedThemes)
@@ -146,8 +161,8 @@ const readSavedThemes = (): SavedThemes => {
 	return decoded._tag === "Some" ? normalize(decoded.value) : NO_SAVED_THEMES
 }
 
-const readSavedTabs = (): typeof SavedTabs.Type => {
-	const decoded = decodeSavedTabs(readText(savedTabsFile()))
+const readSavedTabs = (dir: string): typeof SavedTabs.Type => {
+	const decoded = decodeSavedTabs(readText(join(dir, "sidebar.json")))
 	return decoded._tag === "Some" ? decoded.value : []
 }
 
@@ -163,7 +178,41 @@ const writeText = (file: string, text: string | Buffer) =>
 		if (error !== null) console.warn(`Could not write ${file}`, error)
 	})
 
+/**
+ * A profile while the browser runs: its session with its extensions, its tabs in the sidebar's order,
+ * and what it remembers of its own (the tab it shows, pinned extensions, site permissions).
+ */
+interface Profile {
+	readonly id: ProfileId
+	name: string
+	/** Its theme, which fills the window while it is the active profile. */
+	themeId: ThemeId
+	icon: ProfileIcon
+	/** Where its files are: `sidebar.json`, `extensions.json`, `site-permissions.json`, `Extensions/`. */
+	readonly dir: string
+	readonly partition: string
+	readonly session: Electron.Session
+	readonly extensions: ElectronChromeExtensions
+	/** Its tabs' places, in the sidebar's order. */
+	order: Array<Placed>
+	activeTabId: TabId | null
+	pinned: ReadonlySet<string>
+	decisions: ReadonlyArray<Decision>
+	/** The Favorites and Pinned tabs as last written, so an unchanged sidebar is not written again. */
+	savedSnapshot: string
+	/**
+	 * The tab `extensions.addTab` is registering. The library activates every tab it is given and calls
+	 * back `selectTab`, which would select background tabs; `openTab` decides that instead.
+	 */
+	adding: TabId | null
+}
+
+const pinnedExtensionsFile = (profile: Profile) => join(profile.dir, "extensions.json")
+/** What each site was allowed or refused in the site controls (`permissions.ts`). */
+const sitePermissionsFile = (profile: Profile) => join(profile.dir, "site-permissions.json")
+
 interface OpenTab {
+	readonly profile: Profile
 	readonly view: WebContentsView
 	/** What the tab was opened with: its URL until the first navigation commits. */
 	readonly requested: string
@@ -178,9 +227,6 @@ const urlOf = (open: OpenTab) => {
 export class Browser extends Context.Service<Browser>()("bark/Browser", {
 	make: Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
-
-		const tabSession = session.fromPartition(PARTITION)
-		tabSession.setUserAgent(chromeUserAgent(tabSession.getUserAgent()))
 
 		const window = new BaseWindow({
 			width: 1440,
@@ -214,28 +260,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		overlayView.setBackgroundColor("#00000000")
 		window.contentView.addChildView(overlayView, 0)
 
+		/** Every profile's tabs. */
 		const tabs = new Map<TabId, OpenTab>()
-		/** Every tab's place, in the sidebar's order. */
-		let order: Array<Placed> = []
-		let activeTabId: TabId | null = null
 		const savedLayout = readSavedLayout()
 		let sidebarVisible = savedLayout.sidebarVisible
 		let sidebarWidth = savedLayout.sidebarWidth
 		let overlay: Overlay | null = null
 		/** Set from an overlay's close until its view is off the page: the UI is animating it away. */
 		let overlayExit: ReturnType<typeof setTimeout> | undefined
-		let decisions = decodeDecisions(readText(sitePermissionsFile()))
-		const savedPinned = decodePinnedExtensions(readText(pinnedExtensionsFile()))
-		let pinned: ReadonlySet<string> = new Set(savedPinned._tag === "Some" ? savedPinned.value.pinned : [])
 		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
 		let tabLeft = sidebarVisible ? sidebarWidth : CONTENT_INSET
 		let animation: ReturnType<typeof setInterval> | undefined
-		/**
-		 * The tab `extensions.addTab` is registering. The library activates every tab it is given and calls
-		 * back `selectTab`, which would select background tabs; `openTab` decides that instead.
-		 */
-		let adding: TabId | null = null
-		let savedSnapshot = ""
+		/** Every theme, and in `themeId` the active profile's: the one the window shows. */
+		let themes = readSavedThemes()
+		let themesTimer: ReturnType<typeof setTimeout> | undefined
+		const appearance = (): Scheme => (nativeTheme.shouldUseDarkColors ? "Dark" : "Light")
+		const savedProfiles = readProfiles(readText(savedProfilesFile()), themes.themeId)
+		const profiles: Array<Profile> = []
+		/** The profile on screen. Set once the profiles are made below, before anything reads it. */
+		let profile!: Profile
 
 		const tabIdOf = (contents: Electron.WebContents) => TabId.make(String(contents.id))
 
@@ -257,51 +300,78 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const origin = originOf(contents.getURL())
 			return {
 				origin,
-				permissions: permissionsFor(decisions, origin),
+				permissions: permissionsFor(profile.decisions, origin),
 				muted: contents.isAudioMuted(),
 				zoom: Math.round(contents.getZoomFactor() * 100),
 			}
 		}
 
 		const activeSite = (): Site | null => {
-			const open = activeTabId === null ? undefined : tabs.get(activeTabId)
-			return open === undefined ? null : siteOf(open.view.webContents)
+			const contents = active()
+			return contents === undefined ? null : siteOf(contents)
 		}
 
-		let themes = readSavedThemes()
-		let themesTimer: ReturnType<typeof setTimeout> | undefined
-		const appearance = (): Scheme => (nativeTheme.shouldUseDarkColors ? "Dark" : "Light")
-
-		const state = (): BrowserState => ({
-			tabs: order.flatMap((placed) => {
+		const tabsOf = (owner: Profile) =>
+			owner.order.flatMap((placed) => {
 				const open = tabs.get(placed.id)
 				return open === undefined ? [] : [tabOf(placed, open)]
-			}),
-			activeTabId,
+			})
+
+		const state = (): BrowserState => ({
+			profiles: profiles.map((each, index) => ({
+				id: each.id,
+				name: each.name,
+				themeId: each.themeId,
+				icon: each.icon,
+				// Only the profiles next to the active one can be swiped into view; the rest skip the work.
+				tabs: Math.abs(index - profiles.indexOf(profile)) <= 1 ? tabsOf(each) : [],
+				activeTabId: each.activeTabId,
+			})),
+			activeProfileId: profile.id,
+			tabs: tabsOf(profile),
+			activeTabId: profile.activeTabId,
 			sidebarVisible,
 			sidebarWidth,
 			overlay,
 			site: activeSite(),
-			extensions: tabSession.extensions
+			extensions: profile.session.extensions
 				.getAllExtensions()
-				.map(({ id, name, version }) => ({ id, name, version, pinned: pinned.has(id) })),
-			partition: PARTITION,
+				.map(({ id, name, version }) => ({ id, name, version, pinned: profile.pinned.has(id) })),
+			partition: profile.partition,
 			themes: allThemes(themes),
 			themeId: activeTheme(themes).id,
 			appearance: appearance(),
 		})
 
-		/** Writes the Favorites and Pinned tabs when they changed since the last write. */
+		/**
+		 * Set while the saved tabs are opened at launch. Until every profile's are open, a write would
+		 * save a profile not restored yet as empty, before it is read.
+		 */
+		let restoring = true
+
+		/** Writes each profile's Favorites and Pinned tabs when they changed since the last write. */
 		const save = () => {
-			const kept = order.flatMap(({ id, zone }) => {
-				const open = tabs.get(id)
-				return zone === "Today" || open === undefined ? [] : [{ url: urlOf(open), zone }]
-			})
-			const snapshot = encodeSavedTabs(kept)
-			if (snapshot === savedSnapshot) return
-			savedSnapshot = snapshot
-			writeText(savedTabsFile(), snapshot)
+			if (restoring) return
+			for (const each of profiles) {
+				const kept = each.order.flatMap(({ id, zone }) => {
+					const open = tabs.get(id)
+					return zone === "Today" || open === undefined ? [] : [{ url: urlOf(open), zone }]
+				})
+				const snapshot = encodeSavedTabs(kept)
+				if (snapshot === each.savedSnapshot) continue
+				each.savedSnapshot = snapshot
+				writeText(join(each.dir, "sidebar.json"), snapshot)
+			}
 		}
+
+		const saveProfiles = () =>
+			writeText(
+				savedProfilesFile(),
+				encodeSavedProfiles({
+					profiles: profiles.map(({ id, name, themeId, icon }) => ({ id, name, themeId, icon })),
+					active: profile.id,
+				}),
+			)
 
 		const saveLayout = () =>
 			writeText(savedLayoutFile(), encodeSavedLayout({ sidebarWidth, sidebarVisible }))
@@ -314,13 +384,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			save()
 		}
 
-		const placeOf = (id: TabId) => order.find((placed) => placed.id === id)
+		const placeOf = (id: TabId) => tabs.get(id)?.profile.order.find((placed) => placed.id === id)
 		const withZone = (placed: Placed, zone: TabZone): Placed => ({ ...placed, zone })
 
 		const move = (id: TabId, zone: TabZone, index: number) => {
-			order = moveTab(order, id, zone, index, withZone)
+			const owner = tabs.get(id)?.profile
+			if (owner === undefined) return
+			owner.order = moveTab(owner.order, id, zone, index, withZone)
 			publish()
 		}
+
+		/** The tab on screen, which is the active profile's active tab. */
+		const shownTab = () => (profile.activeTabId === null ? undefined : tabs.get(profile.activeTabId))
 
 		/** Whether the overlay's view is over the page: while one is open, and while it animates away. */
 		const overlayShown = () => overlay !== null || overlayExit !== undefined
@@ -332,8 +407,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				: window.contentView.addChildView(overlayView, 0)
 
 		const placeActiveTab = (width: number, height: number) => {
-			const active = activeTabId === null ? undefined : tabs.get(activeTabId)
-			active?.view.setBounds(tabBounds(width, height, tabLeft))
+			shownTab()?.view.setBounds(tabBounds(width, height, tabLeft))
 		}
 
 		const layout = () => {
@@ -391,23 +465,48 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const endResize = () => saveLayout()
 
+		/** Selects the tab, switching to its profile first when it is another's. */
 		const select = (id: TabId) => {
 			const next = tabs.get(id)
 			if (next === undefined) return
-			const previous = activeTabId === null ? undefined : tabs.get(activeTabId)
+			const previous = shownTab()
 			if (previous !== undefined && previous !== next) window.contentView.removeChildView(previous.view)
-			activeTabId = id
+			if (profile !== next.profile) showProfile(next.profile)
+			profile.activeTabId = id
 			window.contentView.addChildView(next.view)
 			// A tab selected under the overlay (a link an extension opened, or the palette's pick while the
 			// palette fades) stays under it.
 			stackOverlay()
 			layout()
-			extensions.selectTab(next.view.webContents)
+			profile.extensions.selectTab(next.view.webContents)
 			if (overlay === null) next.view.webContents.focus()
 			publish()
 		}
 
-		const active = () => (activeTabId === null ? undefined : tabs.get(activeTabId)?.view.webContents)
+		const active = () => shownTab()?.view.webContents
+
+		/**
+		 * Puts the profile on screen with the tab it last showed. Its tabs kept running while it was away,
+		 * as Arc's spaces do. With no tab, the window shows the empty state, and the site controls close.
+		 */
+		const selectProfile = (next: Profile) => {
+			if (next === profile) return
+			const previous = shownTab()
+			if (previous !== undefined) window.contentView.removeChildView(previous.view)
+			showProfile(next)
+			if (profile.activeTabId !== null) return select(profile.activeTabId)
+			if (overlay?._tag === "SiteControls") closeOverlay()
+			ui.webContents.focus()
+			publish()
+		}
+
+		const profileOf = (id: ProfileId) => profiles.find((each) => each.id === id)
+
+		const stepProfile = (step: number) => {
+			const index = profileStep(profiles.indexOf(profile), profiles.length, step)
+			const next = index === null ? undefined : profiles[index]
+			if (next !== undefined) selectProfile(next)
+		}
 
 		/** Lays the overlay's view over the window and gives it the keyboard. */
 		const openOverlay = (next: Overlay) => {
@@ -460,10 +559,26 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 		}
 
+		/**
+		 * The themes changed. What the window shows is the active profile's theme, so a preset's edited
+		 * copy, or the default after its theme was deleted, is the profile's theme from now on.
+		 */
 		const changeThemes = (next: SavedThemes) => {
 			themes = next
 			saveThemes()
+			if (profile.themeId !== themes.themeId) {
+				profile.themeId = themes.themeId
+				saveProfiles()
+			}
 			publish()
+		}
+
+		/** Puts `next` on screen as the active profile, in its own theme. */
+		const showProfile = (next: Profile) => {
+			profile = next
+			themes = normalize({ ...themes, themeId: next.themeId })
+			saveThemes()
+			saveProfiles()
 		}
 
 		/** An edited preset is saved as a copy under a new id. */
@@ -515,27 +630,34 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const close = (id: TabId) => {
 			const open = tabs.get(id)
 			if (open === undefined) return
-			const index = order.findIndex((placed) => placed.id === id)
-			order = order.filter((placed) => placed.id !== id)
+			const owner = open.profile
+			const index = owner.order.findIndex((placed) => placed.id === id)
+			owner.order = owner.order.filter((placed) => placed.id !== id)
 			tabs.delete(id)
 			window.contentView.removeChildView(open.view)
-			extensions.removeTab(open.view.webContents)
+			owner.extensions.removeTab(open.view.webContents)
 			open.view.webContents.close()
-			if (activeTabId === id) {
-				activeTabId = null
-				const neighbour = order[Math.min(index, order.length - 1)]
-				if (neighbour !== undefined) select(neighbour.id)
+			if (owner.activeTabId === id) {
+				owner.activeTabId = null
+				const neighbour = owner.order[Math.min(index, owner.order.length - 1)]
+				// Another profile's tab closing picks its next tab without putting that profile on screen.
+				if (neighbour !== undefined && owner === profile) select(neighbour.id)
+				else if (neighbour !== undefined) owner.activeTabId = neighbour.id
 				// With no tab left there is no site to control.
-				else if (overlay?._tag === "SiteControls") closeOverlay()
+				else if (owner === profile && overlay?._tag === "SiteControls") closeOverlay()
 			}
 			publish()
 		}
 
 		const contextMenu = (contents: Electron.WebContents, params: Electron.ContextMenuParams) => {
+			const owner = tabs.get(tabIdOf(contents))?.profile ?? profile
 			const items: Array<MenuItemConstructorOptions> = []
 			if (params.linkURL !== "") {
 				items.push(
-					{ label: "Open Link in New Tab", click: () => openTab(params.linkURL, false, "Today") },
+					{
+						label: "Open Link in New Tab",
+						click: () => openTab(owner, params.linkURL, false, "Today"),
+					},
 					{ type: "separator" },
 				)
 			}
@@ -557,7 +679,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				{ label: "Reload", click: () => contents.reload() },
 			)
-			const fromExtensions = extensions.getContextMenuItems(contents, params)
+			const fromExtensions = owner.extensions.getContextMenuItems(contents, params)
 			const menu = Menu.buildFromTemplate(items)
 			if (fromExtensions.length > 0) {
 				menu.append(new MenuItem({ type: "separator" }))
@@ -573,16 +695,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			menu.popup()
 		}
 
-		const savePermissions = (next: typeof decisions) => {
-			decisions = next
-			writeText(sitePermissionsFile(), encodeDecisions(decisions))
+		const savePermissions = (next: ReadonlyArray<Decision>) => {
+			profile.decisions = next
+			writeText(sitePermissionsFile(profile), encodeDecisions(next))
 			publish()
 		}
 
 		const setSitePermission = (permission: SitePermission, setting: PermissionSetting) => {
 			const contents = active()
 			const origin = contents === undefined ? null : originOf(contents.getURL())
-			if (origin !== null) savePermissions(withSetting(decisions, origin, permission, setting))
+			if (origin !== null) savePermissions(withSetting(profile.decisions, origin, permission, setting))
 		}
 
 		const zoomSite = (direction: ZoomDirection) => {
@@ -624,8 +746,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		const toggleExtensionPinned = (id: string) => {
-			pinned = new Set(pinned.has(id) ? [...pinned].filter((each) => each !== id) : [...pinned, id])
-			writeText(pinnedExtensionsFile(), encodePinnedExtensions({ pinned: [...pinned] }))
+			const { pinned } = profile
+			profile.pinned = new Set(
+				pinned.has(id) ? [...pinned].filter((each) => each !== id) : [...pinned, id],
+			)
+			writeText(pinnedExtensionsFile(profile), encodePinnedExtensions({ pinned: [...profile.pinned] }))
 			publish()
 		}
 
@@ -653,13 +778,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			Menu.buildFromTemplate([
 				item("Clear Cookies and Site Data", origin !== null, () => {
 					if (origin === null) return
-					void tabSession.clearStorageData({ origin }).then(() => contents.reload())
+					void profile.session.clearStorageData({ origin }).then(() => contents.reload())
 				}),
 				item(
 					"Reset Permissions for This Site",
-					decisions.some((each) => each.origin === origin),
+					profile.decisions.some((each) => each.origin === origin),
 					() => {
-						if (origin !== null) savePermissions(withoutOrigin(decisions, origin))
+						if (origin !== null) savePermissions(withoutOrigin(profile.decisions, origin))
 					},
 				),
 				{ type: "separator" },
@@ -669,7 +794,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				item("Reload Without Cache", true, () => contents.reloadIgnoringCache()),
 				{ type: "separator" },
 				item("View Page Source", origin !== null, () => {
-					openTab(`view-source:${url}`, true, "Today")
+					openTab(profile, `view-source:${url}`, true, "Today")
 				}),
 			]).popup({ window, x, y })
 		}
@@ -680,6 +805,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const open = tabs.get(id)
 			if (placed === undefined || open === undefined) return
 			const toggle = (zone: TabZone) => move(id, placed.zone === zone ? "Today" : zone, Infinity)
+			// A tab cannot change sessions, so moving it opens its page in the other profile and closes it here.
+			const others = profiles.filter((each) => each !== open.profile)
+			const moveTo: Array<MenuItemConstructorOptions> =
+				others.length === 0
+					? []
+					: [
+							{
+								label: "Move to Profile",
+								submenu: others.map((other) => ({
+									label: other.name,
+									click: () => {
+										openTab(other, open.view.webContents.getURL(), true, "Today")
+										close(id)
+									},
+								})),
+							},
+						]
 			Menu.buildFromTemplate([
 				{
 					label: placed.zone === "Favorite" ? "Remove from Favorites" : "Add to Favorites",
@@ -691,29 +833,39 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				{ type: "separator" },
 				{ label: "Copy Link", click: () => clipboard.writeText(open.view.webContents.getURL()) },
-				{ label: "Duplicate", click: () => openTab(open.view.webContents.getURL(), true, "Today") },
+				{
+					label: "Duplicate",
+					click: () => openTab(open.profile, open.view.webContents.getURL(), true, "Today"),
+				},
+				...moveTo,
 				{ type: "separator" },
 				{ label: "Close Tab", click: () => close(id) },
 			]).popup({ window })
 		}
 
 		/**
-		 * Opens a tab in `zone`: a new Today tab goes to the top of Today, as in Arc, and a restored
-		 * Favorite or Pinned tab to the end of its zone.
+		 * Opens a tab of `owner`'s in `zone`: a new Today tab goes to the top of Today, as in Arc, and a
+		 * restored Favorite or Pinned tab to the end of its zone. Activated, it brings its profile on screen.
 		 */
-		const openTab = (url: string, activate: boolean, zone: TabZone): WebContentsView => {
+		const openTab = (owner: Profile, url: string, activate: boolean, zone: TabZone): WebContentsView => {
 			const view = new WebContentsView({
-				webPreferences: { session: tabSession, sandbox: true, contextIsolation: true },
+				webPreferences: { session: owner.session, sandbox: true, contextIsolation: true },
 			})
 			view.setBorderRadius(10)
 			const contents = view.webContents
 			const id = tabIdOf(contents)
-			const open: OpenTab = { view, requested: url, favicon: null }
+			const open: OpenTab = { profile: owner, view, requested: url, favicon: null }
 			tabs.set(id, open)
-			order = moveTab([...order, { id, zone }], id, zone, zone === "Today" ? 0 : Infinity, withZone)
-			adding = id
-			extensions.addTab(contents, window)
-			adding = null
+			owner.order = moveTab(
+				[...owner.order, { id, zone }],
+				id,
+				zone,
+				zone === "Today" ? 0 : Infinity,
+				withZone,
+			)
+			owner.adding = id
+			owner.extensions.addTab(contents, window)
+			owner.adding = null
 
 			contents.on("did-start-loading", publish)
 			contents.on("did-stop-loading", publish)
@@ -728,7 +880,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// A popup with window features (OAuth sign-in, a payment sheet) stays a real window, so
 				// `window.opener` keeps working; links that open a tab become one.
 				if (disposition === "new-window") return { action: "allow" }
-				openTab(target, disposition !== "background-tab", "Today")
+				openTab(owner, target, disposition !== "background-tab", "Today")
 				return { action: "deny" }
 			})
 			contents.on("context-menu", (_event, params) => contextMenu(contents, params))
@@ -737,11 +889,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			})
 
 			void contents.loadURL(url)
-			if (activate || activeTabId === null) select(id)
-			else {
+			if (activate || (owner.activeTabId === null && owner === profile)) select(id)
+			// Another profile's first tab is the one it shows when it comes on screen.
+			else if (owner.activeTabId === null) {
+				owner.activeTabId = id
+				publish()
+			} else {
 				// Tell the extensions which tab is still active, since `addTab` told them otherwise.
-				const current = activeTabId === null ? undefined : tabs.get(activeTabId)
-				if (current !== undefined) extensions.selectTab(current.view.webContents)
+				const current = tabs.get(owner.activeTabId)
+				if (current !== undefined) owner.extensions.selectTab(current.view.webContents)
 				publish()
 			}
 			return view
@@ -750,7 +906,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const run = (command: ShellCommand) =>
 			ShellCommand.match(command, {
 				OpenTab: ({ input }) => {
-					openTab(resolveInput(input), true, "Today")
+					openTab(profile, resolveInput(input), true, "Today")
 				},
 				SelectTab: ({ id }) => select(id),
 				CloseTab: ({ id }) => close(id),
@@ -775,6 +931,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				BeginSidebarResize: beginResize,
 				ResizeSidebar: ({ width }) => resize(width),
 				EndSidebarResize: endResize,
+				SelectProfile: ({ id }) => {
+					const next = profileOf(id)
+					if (next !== undefined) selectProfile(next)
+				},
+				ShowProfileMenu: ({ id, x, y }) => profileMenu(id, x, y),
+				SetProfileIcon: ({ id, icon }) => setProfileIcon(id, icon),
+				ShowNewMenu: newMenu,
 				ShowTabMenu: ({ id }) => tabMenu(id),
 				ShowSiteMenu: ({ x, y }) => siteMenu(x, y),
 				SelectTheme: ({ id }) => changeThemes(selectTheme(themes, id)),
@@ -782,64 +945,222 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					changeThemes(editActiveTheme(themes, appearance(), backdrop, newThemeId())),
 				SetThemeMode: ({ mode }) =>
 					changeThemes(setActiveThemeMode(themes, appearance(), mode, newThemeId())),
-				DeleteTheme: ({ id }) => changeThemes(deleteTheme(themes, id)),
+				DeleteTheme: ({ id }) => {
+					// The other profiles in the deleted theme go back to the default one, as the active one does.
+					for (const each of profiles) if (each.themeId === id) each.themeId = DEFAULT_THEME_ID
+					saveProfiles()
+					changeThemes(deleteTheme(themes, id))
+				},
 			})
 
-		const extensions = new ElectronChromeExtensions({
-			session: tabSession,
-			createTab: (details) => {
-				const view = openTab(details.url ?? "about:blank", details.active !== false, "Today")
-				return Promise.resolve([view.webContents, window])
-			},
-			selectTab: (contents) => {
-				const id = tabIdOf(contents)
-				if (id !== adding) select(id)
-			},
-			removeTab: (contents) => close(tabIdOf(contents)),
-			// One window for now: an extension's new window opens as a tab in it.
-			createWindow: (details) => {
-				const urls = details.url === undefined ? [] : [details.url].flat()
-				for (const url of urls) openTab(url, true, "Today")
-				return Promise.resolve(window)
-			},
-		})
+		/**
+		 * Starts a profile: its session with the Chrome user agent, its extensions host and the Chrome Web
+		 * Store, its site permissions, and what it saved. Its tabs are opened by the caller, and `ready`
+		 * installs the Web Store and loads its extensions.
+		 */
+		const makeProfile = ({ id, name, themeId, icon }: ProfileMeta) => {
+			const dir = profileDir(app.getPath("userData"), id)
+			mkdirSync(dir, { recursive: true })
+			const partition = profilePartition(id)
+			const profileSession = session.fromPartition(partition)
+			profileSession.setUserAgent(chromeUserAgent(profileSession.getUserAgent()))
+			const savedPinned = decodePinnedExtensions(readText(join(dir, "extensions.json")))
+			const owner: Profile = {
+				id,
+				name,
+				themeId,
+				icon,
+				dir,
+				partition,
+				session: profileSession,
+				extensions: new ElectronChromeExtensions({
+					session: profileSession,
+					createTab: (details) => {
+						const view = openTab(
+							owner,
+							details.url ?? "about:blank",
+							details.active !== false,
+							"Today",
+						)
+						return Promise.resolve([view.webContents, window])
+					},
+					// The library also calls this back when told which of a background profile's tabs is active;
+					// an extension selects a tab only in the profile on screen, so that never switches profiles.
+					selectTab: (contents) => {
+						const tabId = tabIdOf(contents)
+						if (tabId !== owner.adding && owner === profile) select(tabId)
+					},
+					removeTab: (contents) => close(tabIdOf(contents)),
+					// One window for now: an extension's new window opens as a tab in it.
+					createWindow: (details) => {
+						const urls = details.url === undefined ? [] : [details.url].flat()
+						for (const url of urls) openTab(owner, url, true, "Today")
+						return Promise.resolve(window)
+					},
+				}),
+				order: [],
+				activeTabId: null,
+				pinned: new Set(savedPinned._tag === "Some" ? savedPinned.value.pinned : []),
+				decisions: decodeDecisions(readText(join(dir, "site-permissions.json"))),
+				savedSnapshot: "",
+				adding: null,
+			}
+			profileSession.extensions.on("extension-loaded", publish)
+			profileSession.extensions.on("extension-unloaded", publish)
+
+			/**
+			 * The site controls decide these four per site. Everything is granted unless the site was
+			 * blocked, which is what Electron does with no handler: there is no prompt to ask with yet.
+			 */
+			profileSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+				const mediaTypes = "mediaTypes" in details ? (details.mediaTypes ?? []) : []
+				const asked = permissionsAsked(permission, mediaTypes)
+				callback(permits(owner.decisions, originOf(details.requestingUrl), asked))
+			})
+			profileSession.setPermissionCheckHandler(
+				(_contents, permission, requestingOrigin, { mediaType }) =>
+					permits(
+						owner.decisions,
+						originOf(requestingOrigin),
+						permissionsAsked(permission, mediaType === undefined ? [] : [mediaType]),
+					),
+			)
+
+			// The default profile keeps its extensions where they were before profiles.
+			const extensionsPath = id === DEFAULT_PROFILE_ID ? undefined : join(dir, "Extensions")
+			const ready = Effect.gen(function* () {
+				yield* Effect.promise(() =>
+					installChromeWebStore({ session: profileSession, extensionsPath }),
+				)
+				for (const extensionId of PREINSTALL) {
+					if (profileSession.extensions.getExtension(extensionId) !== null) continue
+					yield* Effect.tryPromise(() =>
+						installExtension(extensionId, { session: profileSession, extensionsPath }),
+					).pipe(
+						Effect.catch((error) =>
+							Effect.logWarning(`Could not install extension ${extensionId}`, error),
+						),
+					)
+				}
+				// A profile from before extensions could be pinned keeps them all in the address bar.
+				if (savedPinned._tag === "None") {
+					owner.pinned = new Set(
+						profileSession.extensions.getAllExtensions().map((each) => each.id),
+					)
+					writeText(
+						join(dir, "extensions.json"),
+						encodePinnedExtensions({ pinned: [...owner.pinned] }),
+					)
+				}
+			})
+			profiles.push(owner)
+			return { owner, ready }
+		}
+
+		/** A new profile, after the others, in the next theme: on screen at once, with the palette open. */
+		const newProfile = () => {
+			const { owner, ready } = makeProfile({
+				id: ProfileId.make(randomUUID().slice(0, 8)),
+				name: nextProfileName(profiles.map((each) => each.name)),
+				themeId: nextProfileTheme(profiles.map((each) => each.themeId)),
+				icon: nextProfileIcon(profiles.map((each) => each.icon)),
+			})
+			Effect.runForkWith(services)(ready)
+			selectProfile(owner)
+			openPalette("NewTab")
+		}
+
+		/**
+		 * Deletes the profile after asking: its tabs close, and its cookies, history and extensions are
+		 * gone from disk. The default profile, whose files are the browser's own, stays.
+		 */
+		const deleteProfile = (target: Profile) => {
+			if (target.id === DEFAULT_PROFILE_ID || profiles.length === 1) return
+			void dialog
+				.showMessageBox(window, {
+					type: "warning",
+					message: `Delete “${target.name}”?`,
+					detail: "Its tabs close, and its cookies, history and extensions are deleted. This cannot be undone.",
+					buttons: ["Delete Profile", "Cancel"],
+					defaultId: 1,
+					cancelId: 1,
+				})
+				.then(({ response }) => {
+					if (response !== 0 || !profiles.includes(target)) return
+					if (overlay?._tag === "ProfileIcon" && overlay.id === target.id) closeOverlay()
+					if (target === profile) {
+						const at = profiles.indexOf(target)
+						const neighbour = profiles[at - 1] ?? profiles[at + 1]
+						if (neighbour !== undefined) selectProfile(neighbour)
+					}
+					for (const { id } of target.order) close(id)
+					profiles.splice(profiles.indexOf(target), 1)
+					saveProfiles()
+					publish()
+					void target.session.clearStorageData().then(() =>
+						rm(target.dir, { recursive: true, force: true }, (error) => {
+							if (error !== null) console.warn(`Could not delete ${target.dir}`, error)
+						}),
+					)
+				})
+		}
+
+		/** Opens the profile's icon picker over its icon at `x`, `y` in the bottom bar. */
+		const openProfileIcon = (id: ProfileId, x: number, y: number) =>
+			openOverlay(Overlay.cases.ProfileIcon.make({ id, anchor: { x, y, width: 0, height: 0 } }))
+
+		const setProfileIcon = (id: ProfileId, icon: ProfileIcon) => {
+			const target = profileOf(id)
+			if (target === undefined) return
+			target.icon = icon
+			saveProfiles()
+			publish()
+		}
+
+		/** A profile's own menu, from a right click on its icon: its icon and theme, and deleting it. */
+		const profileMenu = (id: ProfileId, x: number, y: number) => {
+			const target = profileOf(id)
+			if (target === undefined) return
+			Menu.buildFromTemplate([
+				{ label: target.name, enabled: false },
+				{ type: "separator" },
+				{ label: "Change Icon…", click: () => openProfileIcon(id, x, y) },
+				{ type: "separator" },
+				{
+					label: "Edit Theme…",
+					click: () => {
+						selectProfile(target)
+						if (overlay?._tag !== "ThemeEditor") runThemeAction("EditTheme")
+					},
+				},
+				{ type: "separator" },
+				{
+					label: "Delete Profile…",
+					enabled: target.id !== DEFAULT_PROFILE_ID && profiles.length > 1,
+					click: () => deleteProfile(target),
+				},
+			]).popup({ window })
+		}
+
+		/** The bottom bar's plus: a tab in this profile, or a new profile. */
+		const newMenu = () =>
+			Menu.buildFromTemplate([
+				{ label: "New Tab", click: () => openPalette("NewTab") },
+				{ label: "New Profile", click: newProfile },
+			]).popup({ window })
+
 		// The UI shows the extensions' buttons; their icons load over `crx://` in the UI's own session.
 		ElectronChromeExtensions.handleCRXProtocol(session.defaultSession)
-		tabSession.extensions.on("extension-loaded", publish)
-		tabSession.extensions.on("extension-unloaded", publish)
 		// An adaptive theme follows the system's light and dark mode.
 		nativeTheme.on("updated", publish)
 
-		/**
-		 * The site controls decide these four per site. Everything is granted unless the site was blocked,
-		 * which is what Electron does with no handler: there is no prompt to ask the user with yet.
-		 */
-		tabSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
-			const mediaTypes = "mediaTypes" in details ? (details.mediaTypes ?? []) : []
-			const asked = permissionsAsked(permission, mediaTypes)
-			callback(permits(decisions, originOf(details.requestingUrl), asked))
-		})
-		tabSession.setPermissionCheckHandler((_contents, permission, requestingOrigin, { mediaType }) =>
-			permits(
-				decisions,
-				originOf(requestingOrigin),
-				permissionsAsked(permission, mediaType === undefined ? [] : [mediaType]),
-			),
-		)
-
-		yield* Effect.promise(() => installChromeWebStore({ session: tabSession }))
-		for (const id of PREINSTALL) {
-			if (tabSession.extensions.getExtension(id) !== null) continue
-			yield* Effect.tryPromise(() => installExtension(id, { session: tabSession })).pipe(
-				Effect.catch((error) => Effect.logWarning(`Could not install extension ${id}`, error)),
-			)
-		}
-
-		// A profile from before extensions could be pinned keeps them all in the address bar, as they were.
-		if (savedPinned._tag === "None") {
-			pinned = new Set(tabSession.extensions.getAllExtensions().map(({ id }) => id))
-			writeText(pinnedExtensionsFile(), encodePinnedExtensions({ pinned: [...pinned] }))
-		}
+		const services = yield* Effect.context<never>()
+		const started = savedProfiles.profiles.map(makeProfile)
+		const first = profileOf(savedProfiles.active) ?? started[0]?.owner
+		if (first === undefined) return yield* Effect.die("readProfiles always gives at least one profile")
+		profile = first
+		themes = normalize({ ...themes, themeId: first.themeId })
+		for (const { ready } of started) yield* ready
 
 		const fromUi = (sender: Electron.WebContents) =>
 			sender === ui.webContents || sender === overlayView.webContents
@@ -871,12 +1192,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 		ui.webContents.once("did-finish-load", () => window.show())
 
-		const saved = readSavedTabs()
-		for (const { url, zone } of saved) openTab(url, false, zone)
-		savedSnapshot = encodeSavedTabs(saved)
-		if (saved.length === 0) openTab(START_URL, true, "Today")
+		for (const each of profiles) {
+			const saved = readSavedTabs(each.dir)
+			for (const { url, zone } of saved) openTab(each, url, false, zone)
+			each.savedSnapshot = encodeSavedTabs(saved)
+		}
+		restoring = false
+		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
 
 		const cycle = (step: number) => {
+			const { order, activeTabId } = profile
 			if (activeTabId === null || order.length === 0) return
 			const at = order.findIndex((placed) => placed.id === activeTabId)
 			const next = order[(at + step + order.length) % order.length]
@@ -885,7 +1210,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Sends the active tab to `zone`, or back to Today when it is already there. */
 		const toggleActiveZone = (zone: TabZone) => {
-			const placed = activeTabId === null ? undefined : placeOf(activeTabId)
+			const placed = profile.activeTabId === null ? undefined : placeOf(profile.activeTabId)
 			if (placed !== undefined) move(placed.id, placed.zone === zone ? "Today" : zone, Infinity)
 		}
 
@@ -911,26 +1236,30 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Match.when("NewTab", () => openPalette("NewTab")),
 				Match.when("OpenLocation", () => openPalette("CurrentTab")),
 				Match.when("CloseTab", () => {
-					if (activeTabId !== null) close(activeTabId)
+					if (profile.activeTabId !== null) close(profile.activeTabId)
 				}),
 				Match.when("DuplicateTab", () => {
-					if (tab !== undefined) openTab(tab.getURL(), true, "Today")
+					if (tab !== undefined) openTab(profile, tab.getURL(), true, "Today")
 				}),
 				Match.when("CopyUrl", () => {
 					if (tab !== undefined) clipboard.writeText(tab.getURL())
 				}),
 				Match.when("Reload", () => tab?.reload()),
-				Match.when("GoBack", () => tab?.navigationHistory.goBack()),
-				Match.when("GoForward", () => tab?.navigationHistory.goForward()),
-				Match.when("NextTab", () => cycle(1)),
-				Match.when("PreviousTab", () => cycle(-1)),
+				Match.whenOr("GoBack", "GoForward", (way) =>
+					way === "GoBack" ? tab?.navigationHistory.goBack() : tab?.navigationHistory.goForward(),
+				),
+				Match.whenOr("NextTab", "PreviousTab", (step) => cycle(step === "NextTab" ? 1 : -1)),
 				// Cmd+D: pins a Today tab, and sends a Pinned one back to Today.
 				Match.when("TogglePin", () => toggleActiveZone("Pinned")),
 				Match.when("ToggleFavorite", () => toggleActiveZone("Favorite")),
 				Match.when("ClearToday", () => {
-					for (const { id: today } of order.filter((placed) => placed.zone === "Today"))
+					for (const { id: today } of profile.order.filter((placed) => placed.zone === "Today"))
 						close(today)
 				}),
+				Match.when("NewProfile", newProfile),
+				Match.whenOr("NextProfile", "PreviousProfile", (step) =>
+					stepProfile(step === "NextProfile" ? 1 : -1),
+				),
 				Match.when("ToggleSidebar", toggleSidebar),
 				Match.when("ResetSidebarWidth", () => {
 					resize(SIDEBAR_WIDTH)

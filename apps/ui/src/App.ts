@@ -2,15 +2,18 @@
  * The browser's own UI: an Arc-style sidebar. From the top: the window controls with the sidebar toggle
  * and navigation, the address with the pinned extensions and the site controls' button (`SiteControls.ts`
  * draws their popover), the Favorites grid, the Pinned tabs, a divider that clears Today, a
- * New Tab row, the Today tabs, and the bottom bar with the extensions and the space. The address and New
- * Tab open the command palette (`Palette.ts`) rather than taking text here. The active tab is not drawn
- * here: the shell lays its view over the space right of the sidebar.
+ * New Tab row, the Today tabs, and the bottom bar with the profiles. Each profile's tabs are a pane of
+ * their own, side by side, and a two-finger swipe slides between them as Arc's spaces do
+ * (`SwipeProfiles`). The address and New Tab open the command palette (`Palette.ts`) rather than taking
+ * text here. The active tab is not drawn here: the shell lays its view over the space right of the sidebar.
  */
 import {
 	type ActionId,
 	BrowserState,
 	clampSidebarWidth,
 	paletteModeOf,
+	type Profile,
+	ProfileId,
 	Rect,
 	SIDEBAR_WIDTH,
 	ShellCommand,
@@ -21,7 +24,7 @@ import {
 import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Option, Queue, Schema, Stream } from "effect"
-import { Favicon, Icon, Mark } from "./Icon.ts"
+import { Favicon, Icon, Mark, ProfileIconView } from "./Icon.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
@@ -45,6 +48,10 @@ const AppMessage = UiSchema.TaggedEnum({
 	MiddleClickedTab: { id: TabId },
 	RightClickedTab: { id: TabId },
 	ClickedNewTab: {},
+	ClickedNew: {},
+	ClickedProfile: { id: ProfileId },
+	RightClickedProfile: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
+	SwipedToProfile: { id: ProfileId },
 	ClickedClearToday: {},
 	ClickedToggleSidebar: {},
 	PressedSidebarEdge: {},
@@ -100,6 +107,130 @@ const TrackSidebarEdge = Mount.makeStream("TrackSidebarEdge", { args: {} }, (nod
 			(remove) => Effect.sync(remove),
 		),
 	),
+)
+
+/** How far past the first or last profile the panes give, as a share of the sidebar's width. */
+const SWIPE_RUBBER_BAND = 0.18
+/** The share of the sidebar's width a released swipe must have travelled to go to the next profile. */
+const SWIPE_COMMIT = 0.28
+/** A release faster than this, in pixels per millisecond, goes to the next profile however short it was. */
+const SWIPE_FLING = 0.6
+/** The wheel going quiet this long ends the gesture: the fingers, and their momentum, are done. */
+const SWIPE_QUIET_MS = 90
+
+/** Past either end the panes follow the fingers less and less, as a scroll view's rubber band does. */
+const rubberBand = (offset: number, width: number) => {
+	const limit = width * SWIPE_RUBBER_BAND
+	return (Math.sign(offset) * limit * Math.abs(offset)) / (Math.abs(offset) + limit)
+}
+
+/**
+ * Swipes between profiles with two fingers on the trackpad, as Arc does between spaces. The panes follow
+ * the fingers (and their momentum) while the gesture lasts; let go past `SWIPE_COMMIT`, or with a flick,
+ * and they settle on the next profile, which the shell is told to bring on screen; otherwise they spring
+ * back. A gesture that starts more vertical than horizontal is left to scroll the tabs. The mount owns
+ * the track's `transform`, so a change of profile from elsewhere (a dot, the keyboard) slides it too.
+ */
+const SwipeProfiles = Mount.makeStream(
+	"SwipeProfiles",
+	{ args: { ids: Schema.Array(ProfileId), index: Schema.Int } },
+	(node: HTMLDivElement, initial, changes) =>
+		Stream.callback<AppMessage>((queue) =>
+			Effect.gen(function* () {
+				const track = node.querySelector<HTMLElement>(".profile-track")
+				if (track === null) return
+				let { ids, index } = initial
+				let tracking = false
+				let offset = 0
+				let velocity = 0
+				let lastAt = 0
+				let quiet: ReturnType<typeof setTimeout> | undefined
+				/** After a swipe lands, the rest of its momentum is swallowed until the wheel goes quiet. */
+				let settling = false
+
+				const place = (animate: boolean) => {
+					const width = node.clientWidth
+					const atEdge = (offset > 0 && index === 0) || (offset < 0 && index === ids.length - 1)
+					const shown = atEdge
+						? rubberBand(offset, width)
+						: Math.max(-width, Math.min(width, offset))
+					track.style.transition = animate ? "" : "none"
+					track.style.transform = `translateX(calc(${-index * 100}% + ${shown}px))`
+				}
+
+				const goTo = (next: number) => {
+					const id = ids[next]
+					if (id === undefined) return
+					index = next
+					Queue.offerUnsafe(queue, AppMessage.SwipedToProfile({ id }))
+				}
+
+				const release = () => {
+					tracking = false
+					const width = node.clientWidth
+					const far = Math.abs(offset) > width * SWIPE_COMMIT
+					const flung =
+						Math.abs(velocity) > SWIPE_FLING && Math.sign(velocity) === Math.sign(offset)
+					if (far || flung) goTo(index + (offset < 0 ? 1 : -1))
+					offset = 0
+					velocity = 0
+					place(true)
+				}
+
+				const wheel = (event: WheelEvent) => {
+					if (settling) {
+						if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) event.preventDefault()
+						clearTimeout(quiet)
+						quiet = setTimeout(() => (settling = false), SWIPE_QUIET_MS)
+						return
+					}
+					if (!tracking) {
+						if (Math.abs(event.deltaX) <= Math.abs(event.deltaY) || ids.length < 2) return
+						tracking = true
+						lastAt = event.timeStamp
+					}
+					event.preventDefault()
+					// A trackpad reports about every 8ms; events closer than that are not a faster swipe.
+					const elapsed = Math.max(8, event.timeStamp - lastAt)
+					lastAt = event.timeStamp
+					offset -= event.deltaX
+					velocity = velocity * 0.6 + (-event.deltaX / elapsed) * 0.4
+					clearTimeout(quiet)
+					// Dragged a whole pane over: it lands now, and the rest of the gesture is swallowed.
+					const neighbour = index + (offset < 0 ? 1 : -1)
+					if (Math.abs(offset) >= node.clientWidth && ids[neighbour] !== undefined) {
+						goTo(neighbour)
+						tracking = false
+						offset = 0
+						velocity = 0
+						settling = true
+						place(true)
+						quiet = setTimeout(() => (settling = false), SWIPE_QUIET_MS)
+						return
+					}
+					place(false)
+					quiet = setTimeout(release, SWIPE_QUIET_MS)
+				}
+
+				place(false)
+				yield* Effect.acquireRelease(
+					Effect.sync(() => node.addEventListener("wheel", wheel, { passive: false })),
+					() =>
+						Effect.sync(() => {
+							clearTimeout(quiet)
+							node.removeEventListener("wheel", wheel)
+						}),
+				)
+				yield* Stream.runForEach(changes, (next) =>
+					Effect.sync(() => {
+						const moved = next.index !== index
+						ids = next.ids
+						index = next.index
+						if (moved && !tracking) place(true)
+					}),
+				).pipe(Effect.forkScoped)
+			}),
+		),
 )
 
 /** How long the copy button shows its check after copying, as Arc's does. */
@@ -244,13 +375,19 @@ const dropClass = (slot: DropSlot | null, zone: TabZone, index: number, last: bo
 			? "drop-before"
 			: last && slot.index === index + 1 && "drop-after"
 
-const FavoriteTile = (h: H, tab: Tab, index: number, count: number, model: AppModel) =>
+/** What a profile's pane draws its tabs with: its own active tab, and the drop line in the active pane. */
+interface Pane {
+	readonly activeTabId: TabId | null
+	readonly dropSlot: DropSlot | null
+}
+
+const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 	DraggableTab(
 		h.li.class(
 			"favorite",
-			tab.id === model.browser?.activeTabId && "active",
+			tab.id === pane.activeTabId && "active",
 			tab.loading && "loading",
-			dropClass(model.dropSlot, "Favorite", index, index === count - 1),
+			dropClass(pane.dropSlot, "Favorite", index, index === count - 1),
 		),
 		tab,
 		index,
@@ -263,13 +400,13 @@ const FavoriteTile = (h: H, tab: Tab, index: number, count: number, model: AppMo
 			.children(Favicon(h, tab)),
 	)
 
-const TabRow = (h: H, tab: Tab, index: number, count: number, model: AppModel) =>
+const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 	DraggableTab(
 		h.li.class(
 			"tab",
-			tab.id === model.browser?.activeTabId && "active",
+			tab.id === pane.activeTabId && "active",
 			tab.loading && "loading",
-			dropClass(model.dropSlot, tab.zone, index, index === count - 1),
+			dropClass(pane.dropSlot, tab.zone, index, index === count - 1),
 		),
 		tab,
 		index,
@@ -290,12 +427,110 @@ const TabRow = (h: H, tab: Tab, index: number, count: number, model: AppModel) =
 const IconButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
 	h.button.class("icon-button").attr("aria-label", label).on("click", message).children(Icon(h, glyph))
 
+/**
+ * One profile's tabs: Favorites, Pinned, the divider, New Tab and Today. Only the active profile's pane
+ * takes the pointer and drops; its neighbours are drawn so a swipe shows them coming in.
+ */
+const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) => {
+	const inPane = (zone: TabZone) => profile.tabs.filter((tab) => tab.zone === zone)
+	const favorites = inPane("Favorite")
+	const pinned = inPane("Pinned")
+	const today = inPane("Today")
+	const dragging = active && model.dragging !== null
+	const pane: Pane = { activeTabId: profile.activeTabId, dropSlot: active ? model.dropSlot : null }
+	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
+	return h.div
+		.class("profile-pane", active && "active")
+		.attr("aria-label", profile.name)
+		.prop("inert", !active)
+		.children(
+			(favorites.length > 0 || dragging) &&
+				DropZone(
+					h.div.class("favorites-zone", favorites.length === 0 && "empty"),
+					"Favorite",
+					favorites.length,
+				).children(
+					favorites.length === 0
+						? h.span.class("zone-hint").children("Drop here to add to Favorites")
+						: h.ul
+								.class("favorites")
+								.children(
+									favorites.map((each, index) =>
+										FavoriteTile(h, each, index, favorites.length, pane),
+									),
+								),
+				),
+			h.div.class("tab-scroll").children(
+				(pinned.length > 0 || dragging) &&
+					DropZone(
+						h.div.class("pinned-zone", pinned.length === 0 && "empty"),
+						"Pinned",
+						pinned.length,
+					).children(
+						pinned.length === 0
+							? h.span.class("zone-hint").children("Drop here to pin")
+							: h.ul
+									.class("tabs")
+									.children(
+										pinned.map((each, index) =>
+											TabRow(h, each, index, pinned.length, pane),
+										),
+									),
+					),
+				h.div
+					.class("divider")
+					// Named only in the active pane: a view transition needs each name once.
+					.style({ viewTransitionName: active ? "divider" : "none" })
+					.children(
+						h.hr,
+						today.length > 0 &&
+							h.button
+								.class("clear")
+								.on("click", AppMessage.ClickedClearToday())
+								.children(Icon(h, "clear"), "Clear"),
+					),
+				h.button
+					.class("new-tab", palette === "NewTab" && "opening")
+					.style({ viewTransitionName: active ? "new-tab" : "none" })
+					.on("click", AppMessage.ClickedNewTab())
+					.children(h.span.class("new-tab-icon").children(Icon(h, "plus")), "New Tab"),
+				DropZone(h.div.class("today-zone"), "Today", today.length).children(
+					h.ul
+						.class("tabs")
+						.children(today.map((each, index) => TabRow(h, each, index, today.length, pane))),
+				),
+			),
+		)
+}
+
+/**
+ * A profile's icon in the bottom bar, as Arc's spaces: the active one in its colour, the rest dimmed.
+ * Click another profile's icon to go to it, and the active one's to edit its theme; right-click any for
+ * its menu (Change Icon, Edit Theme, Delete).
+ */
+const ProfileButton = (h: H, profile: Profile, active: boolean, editing: boolean) =>
+	h.button
+		.class("space", active && "active", active && editing && "editing")
+		.attrs({
+			title: active ? `${profile.name}: Edit Theme` : profile.name,
+			"aria-label": profile.name,
+			"aria-current": active ? "true" : "false",
+		})
+		// The active profile's icon opens its theme, as clicking the space does in Arc.
+		.on("click", active ? AppMessage.ClickedSpace() : AppMessage.ClickedProfile({ id: profile.id }))
+		.on("contextmenu", ({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }), {
+			preventDefault: true,
+		})
+		.children(ProfileIconView(h, profile.icon))
+
 const Sidebar = (h: H, model: AppModel) => {
 	const browser = model.browser
 	const tab = activeTab(browser)
-	const favorites = inZone(browser, "Favorite")
-	const pinned = inZone(browser, "Pinned")
-	const today = inZone(browser, "Today")
+	const profiles = browser?.profiles ?? []
+	const activeIndex = Math.max(
+		0,
+		profiles.findIndex((each) => each.id === browser?.activeProfileId),
+	)
 	const dragging = model.dragging !== null
 	const address = displayAddress(tab?.url ?? "")
 	const palette = browser === null ? null : paletteModeOf(browser)
@@ -370,73 +605,34 @@ const Sidebar = (h: H, model: AppModel) => {
 									.children(Icon(h, "sliders")),
 							),
 					),
-				(favorites.length > 0 || dragging) &&
-					DropZone(
-						h.div.class("favorites-zone", favorites.length === 0 && "empty"),
-						"Favorite",
-						favorites.length,
-					).children(
-						favorites.length === 0
-							? h.span.class("zone-hint").children("Drop here to add to Favorites")
-							: h.ul
-									.class("favorites")
-									.children(
-										favorites.map((each, index) =>
-											FavoriteTile(h, each, index, favorites.length, model),
-										),
-									),
-					),
-				h.div.class("tab-scroll").children(
-					(pinned.length > 0 || dragging) &&
-						DropZone(
-							h.div.class("pinned-zone", pinned.length === 0 && "empty"),
-							"Pinned",
-							pinned.length,
-						).children(
-							pinned.length === 0
-								? h.span.class("zone-hint").children("Drop here to pin")
-								: h.ul
-										.class("tabs")
-										.children(
-											pinned.map((each, index) =>
-												TabRow(h, each, index, pinned.length, model),
-											),
-										),
-						),
-					h.div
-						.class("divider")
-						.style({ viewTransitionName: "divider" })
-						.children(
-							h.hr,
-							today.length > 0 &&
-								h.button
-									.class("clear")
-									.on("click", AppMessage.ClickedClearToday())
-									.children(Icon(h, "clear"), "Clear"),
-						),
-					h.button
-						.class("new-tab", palette === "NewTab" && "opening")
-						.style({ viewTransitionName: "new-tab" })
-						.on("click", AppMessage.ClickedNewTab())
-						.children(h.span.class("new-tab-icon").children(Icon(h, "plus")), "New Tab"),
-					DropZone(h.div.class("today-zone"), "Today", today.length).children(
-						h.ul
-							.class("tabs")
+				h.div
+					.class("profile-viewport", dragging && "dragging")
+					.onMount(SwipeProfiles({ ids: profiles.map(({ id }) => id), index: activeIndex }))
+					.children(
+						h.div
+							.class("profile-track")
 							.children(
-								today.map((each, index) => TabRow(h, each, index, today.length, model)),
+								profiles.map((each, index) =>
+									ProfilePane(h, model, each, index === activeIndex),
+								),
 							),
 					),
-				),
 				h.footer.class("bottom-bar").children(
 					h.div.class("bottom-spacer"),
-					h.div.class("spaces").children(
-						h.button
-							.class("space active", browser?.overlay?._tag === "ThemeEditor" && "editing")
-							.attrs({ title: "Edit Theme", "aria-label": "Edit Theme" })
-							.on("click", AppMessage.ClickedSpace())
-							.children(Mark(h)),
-					),
-					IconButton(h, "plus", "New Tab", AppMessage.ClickedNewTab()),
+					h.nav
+						.class("spaces")
+						.attr("aria-label", "Profiles")
+						.children(
+							profiles.map((each, index) =>
+								ProfileButton(
+									h,
+									each,
+									index === activeIndex,
+									browser?.overlay?._tag === "ThemeEditor",
+								),
+							),
+						),
+					IconButton(h, "plus", "New Tab or Profile", AppMessage.ClickedNew()),
 				),
 			)
 	)
@@ -453,8 +649,11 @@ const AppNoDeps = AppDef.make({
 		copiedLink: false,
 	}),
 	update: {
+		// A new profile on screen slides in with its pane instead.
 		ChangedBrowserState: ($, { state }) =>
-			$.model.browser !== null && arrangementOf($.model.browser) !== arrangementOf(state)
+			$.model.browser !== null &&
+			$.model.browser.activeProfileId === state.activeProfileId &&
+			arrangementOf($.model.browser) !== arrangementOf(state)
 				? $.evolve({ browser: state }).viewTransition(["tabs"])
 				: $.evolve({ browser: state }),
 		ClickedCopyLink: ($) =>
@@ -480,6 +679,11 @@ const AppNoDeps = AppDef.make({
 		MiddleClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
 		RightClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.ShowTabMenu.make({ id }))),
 		ClickedNewTab: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "NewTab" }))),
+		ClickedNew: ($) => $.run(send(ShellCommand.cases.ShowNewMenu.make({}))),
+		ClickedProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
+		RightClickedProfile: ($, { id, x, y }) =>
+			$.run(send(ShellCommand.cases.ShowProfileMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
+		SwipedToProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
 		ClickedClearToday: ($) => $.run(runAction("ClearToday")),
 		ClickedToggleSidebar: ($) => $.run(runAction("ToggleSidebar")),
 		PressedSidebarEdge: ($) =>

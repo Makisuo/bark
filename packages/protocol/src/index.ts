@@ -6,6 +6,7 @@
 import { Schema } from "effect"
 import { ActionId } from "./actions.ts"
 import { ThemeMode } from "./color.ts"
+import { ProfileIcon, ProfileId } from "./profile.ts"
 import { Overlay, PaletteMode, PermissionSetting, Rect, Site, SitePermission, ZoomDirection } from "./site.ts"
 import { Backdrop, Scheme, Theme, ThemeId } from "./theme.ts"
 
@@ -40,7 +41,25 @@ export const Extension = Schema.Struct({
 })
 export type Extension = typeof Extension.Type
 
+/** A profile as the sidebar draws it: its pane of tabs, swiped to, and its dot in the bottom bar. */
+export const Profile = Schema.Struct({
+	id: ProfileId,
+	name: Schema.String,
+	/** The theme the window shows while it is the active profile, one of `BrowserState.themes`. */
+	themeId: ThemeId,
+	icon: ProfileIcon,
+	/** Its tabs in the sidebar's order: Favorites, then Pinned, then Today. */
+	tabs: Schema.Array(Tab),
+	/** The tab it shows when it is the active profile again. */
+	activeTabId: Schema.NullOr(TabId),
+})
+export type Profile = typeof Profile.Type
+
 export const BrowserState = Schema.Struct({
+	/** Every profile, in the order they sit side by side in the sidebar. */
+	profiles: Schema.Array(Profile),
+	/** The profile on screen; `tabs`, `activeTabId`, `extensions` and `site` are all its. */
+	activeProfileId: ProfileId,
 	tabs: Schema.Array(Tab),
 	activeTabId: Schema.NullOr(TabId),
 	extensions: Schema.Array(Extension),
@@ -52,11 +71,11 @@ export const BrowserState = Schema.Struct({
 	overlay: Schema.NullOr(Overlay),
 	/** The active tab's site, for the site controls, or `null` when no tab is open. */
 	site: Schema.NullOr(Site),
-	/** The `Electron.Session` partition tabs and extensions live in, for `<browser-action-list>`. */
+	/** The active profile's `Electron.Session` partition, for `<browser-action-list>`. */
 	partition: Schema.String,
 	/** Every theme to choose from: the presets, then the user's own and those imported from Arc. */
 	themes: Schema.Array(Theme),
-	/** The theme the window shows, one of `themes`. */
+	/** The theme the window shows: the active profile's, one of `themes`. */
 	themeId: ThemeId,
 	/** The system's appearance, which picks an `Adaptive` theme's backdrop. */
 	appearance: Scheme,
@@ -69,6 +88,7 @@ export const paletteModeOf = (state: BrowserState): PaletteMode | null =>
 
 export const ShellCommand = Schema.TaggedUnion({
 	OpenTab: { input: Schema.String },
+	/** Selects the tab, and its profile when that is not the active one. */
 	SelectTab: { id: TabId },
 	CloseTab: { id: TabId },
 	NavigateTab: { id: TabId, input: Schema.String },
@@ -101,6 +121,14 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** The sidebar's edge moved to `width`; the shell clamps it. */
 	ResizeSidebar: { width: Schema.Int },
 	EndSidebarResize: {},
+	/** Makes the profile the active one: the sidebar swiped or its dot was clicked. */
+	SelectProfile: { id: ProfileId },
+	/** Opens the profile's native menu (icon, colour, delete) at `x`, `y`, where it was right-clicked. */
+	ShowProfileMenu: { id: ProfileId, x: Schema.Int, y: Schema.Int },
+	/** Gives the profile `icon`; the icon picker stays open to try another. */
+	SetProfileIcon: { id: ProfileId, icon: ProfileIcon },
+	/** Opens the bottom bar's plus menu (new tab, new profile) at the pointer. */
+	ShowNewMenu: {},
 	/** Opens the tab's native context menu at the pointer. */
 	ShowTabMenu: { id: TabId },
 	/** Opens the rest of the active tab's site controls (site data, actual size) as a menu at `x`, `y`. */
@@ -145,6 +173,18 @@ export {
 	ThemeOrigin,
 	withBackdrop,
 } from "./theme.ts"
+export {
+	DEFAULT_PROFILE_ID,
+	nextProfileIcon,
+	nextProfileName,
+	nextProfileTheme,
+	PROFILE_EMOJI,
+	PROFILE_GLYPHS,
+	ProfileGlyph,
+	ProfileIcon,
+	ProfileId,
+	profileStep,
+} from "./profile.ts"
 export {
 	isSecure,
 	nextPermissionSetting,

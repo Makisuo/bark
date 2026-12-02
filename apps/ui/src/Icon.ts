@@ -3,7 +3,7 @@
  * each glyph is a span that `styles.css` paints with a CSS mask in `currentColor` (`.icon-<glyph>`,
  * `.mark`).
  */
-import type { Tab } from "@bark/protocol"
+import type { ProfileIcon, Tab } from "@bark/protocol"
 import type { Html } from "@effect/ui/html"
 import { titleOf } from "./tabs.ts"
 
@@ -49,6 +49,12 @@ export type Glyph =
 
 export const Icon = <M>(h: Html.H<M>, glyph: Glyph) =>
 	h.span.class("icon", `icon-${glyph}`).attr("aria-hidden", "true")
+
+/** A profile's icon: a drawn glyph in the current colour (`.glyph-<name>`), or an emoji. */
+export const ProfileIconView = <M>(h: Html.H<M>, icon: ProfileIcon) =>
+	icon._tag === "Glyph"
+		? h.span.class("icon", "profile-glyph", `glyph-${icon.name}`).attr("aria-hidden", "true")
+		: h.span.class("profile-emoji").attr("aria-hidden", "true").children(icon.emoji)
 
 export const Mark = <M>(h: Html.H<M>) => h.span.class("mark").attr("aria-hidden", "true")
 

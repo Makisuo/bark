@@ -21,6 +21,18 @@ in the profile; Today tabs below it open newest first and go with Clear. Drag ta
 right-click one for its menu. Drag the sidebar's edge to resize it (double-click for the default width).
 Shortcuts: ⌘S slides the sidebar away, ⌘D pins or unpins the tab, ⇧⌘C copies its URL.
 
+## Profiles
+
+Each profile has its own session (cookies, history, extensions, site permissions), its own Favorites,
+Pinned and Today tabs, an icon, and its own theme, which fills the window while it is on screen. Its tabs
+keep running while another profile is showing. Swipe two fingers sideways over the sidebar to slide
+between profiles, as in Arc: the panes follow the fingers and settle on the next profile, or spring back.
+⌥⌘← and ⌥⌘→ switch too, as do the icons in the bottom bar. Click the active profile's icon to edit its
+theme; right-click any icon to change it (a drawn glyph or an emoji), edit its theme or delete the profile.
+The plus next to them makes a new profile, in the next preset theme no profile has. The list is
+`profiles.json`; the default profile keeps its files where they always were, and every other one lives in
+`profiles/<id>/` with a partition of its own. Themes are shared by every profile (`themes.json`).
+
 ## The command palette
 
 ⌘T (new tab) and ⌘L (this tab), or a click on the sidebar's address or New Tab, open the palette: a URL or

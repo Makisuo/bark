@@ -3,6 +3,7 @@
  * active tab's site, and the overlay (that popover or the command palette) the shell lays over the page.
  */
 import { Schema } from "effect"
+import { ProfileId } from "./profile.ts"
 
 /** A box in the window, in CSS pixels. */
 export const Rect = Schema.Struct({
@@ -22,13 +23,14 @@ export type PaletteMode = typeof PaletteMode.Type
 
 /**
  * What floats over the page, in the one transparent view the shell keeps for it: the command palette,
- * the site controls with their arrow pointing at `anchor`, the button that opened them, or the theme
- * editor by the sidebar's foot.
+ * the site controls with their arrow pointing at `anchor`, the button that opened them, the theme
+ * editor by the sidebar's foot, or a profile's icon picker, over its icon in the bottom bar at `anchor`.
  */
 export const Overlay = Schema.TaggedUnion({
 	Palette: { mode: PaletteMode },
 	SiteControls: { anchor: Rect },
 	ThemeEditor: {},
+	ProfileIcon: { id: ProfileId, anchor: Rect },
 })
 export type Overlay = typeof Overlay.Type
 

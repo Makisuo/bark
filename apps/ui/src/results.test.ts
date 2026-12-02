@@ -1,4 +1,11 @@
-import { type BrowserState, DEFAULT_THEME_ID, PRESET_THEMES, type Tab, TabId } from "@bark/protocol"
+import {
+	type BrowserState,
+	DEFAULT_PROFILE_ID,
+	DEFAULT_THEME_ID,
+	PRESET_THEMES,
+	type Tab,
+	TabId,
+} from "@bark/protocol"
 import { describe, expect, it } from "vitest"
 import { type PaletteItem, paletteSections } from "./results.ts"
 
@@ -20,6 +27,17 @@ const tabs = [
 ]
 
 const browser: BrowserState = {
+	profiles: [
+		{
+			id: DEFAULT_PROFILE_ID,
+			name: "Personal",
+			themeId: DEFAULT_THEME_ID,
+			icon: { _tag: "Glyph", name: "home" },
+			tabs,
+			activeTabId: TabId.make("1"),
+		},
+	],
+	activeProfileId: DEFAULT_PROFILE_ID,
 	tabs,
 	activeTabId: TabId.make("1"),
 	extensions: [],

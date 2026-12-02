@@ -21,6 +21,9 @@ const ACCELERATORS = {
 	TogglePin: "CmdOrCtrl+D",
 	ToggleFavorite: undefined,
 	ClearToday: undefined,
+	NewProfile: undefined,
+	NextProfile: "Alt+CmdOrCtrl+Right",
+	PreviousProfile: "Alt+CmdOrCtrl+Left",
 	ToggleSidebar: "CmdOrCtrl+S",
 	ResetSidebarWidth: undefined,
 	EditTheme: undefined,
@@ -87,6 +90,10 @@ export const installMenu = Effect.gen(function* () {
 				separator,
 				item("ClearToday"),
 			],
+		},
+		{
+			label: "Profile",
+			submenu: [item("NextProfile"), item("PreviousProfile"), separator, item("NewProfile")],
 		},
 		{ role: "windowMenu" },
 	])
