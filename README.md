@@ -207,6 +207,13 @@ Environment variables for development:
 Pass `--remote-debugging-port=9333` to drive the UI, the tabs and extension workers over the DevTools
 protocol.
 
+### The installer
+
+`apps/shell/scripts/dmg/make-dmg.sh <Bark.app> <out.dmg>` packs a built and signed Bark.app into a disk
+image dressed like the intro: grainy paper with its colour in the corners and an ink arrow from Bark to
+Applications. The background is `background.html` next to it, rendered at 1x and 2x with Google Chrome. It
+uses the intro's light paper, since Finder draws the icons' names in black over a background image.
+
 ## Checks
 
 `bun run typecheck` (Effect's patched tsrs, with Effect diagnostics), `bun run lint` (oxlint with
