@@ -478,7 +478,7 @@ export const serveControl = Effect.gen(function* () {
 					"Clear this site's cookies and data?",
 					`It signs you out of ${hostOf(contents.getURL())}.`,
 				)
-				yield* Effect.promise(() => browser.clearSiteData(contents))
+				yield* browser.clearSiteData(contents)
 			}),
 
 		extension_install: ({ id }, { client }) =>

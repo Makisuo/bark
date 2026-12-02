@@ -1108,16 +1108,19 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/** Clears the site's cookies and storage in its profile, then reloads it as a fresh visitor. */
-		const clearSiteData = (contents: Electron.WebContents) => {
-			const origin = originOf(contents.getURL())
-			if (origin === null) return Promise.resolve()
-			return ownerOf(contents)
-				.session.clearStorageData({ origin })
-				.then(() => {
-					// The tab may have closed while its data was cleared.
-					if (!contents.isDestroyed()) contents.reload()
-				})
-		}
+		const clearSiteData = (contents: Electron.WebContents) =>
+			Effect.suspend(() => {
+				const origin = originOf(contents.getURL())
+				if (origin === null) return Effect.void
+				return Effect.promise(() => ownerOf(contents).session.clearStorageData({ origin })).pipe(
+					Effect.andThen(
+						Effect.sync(() => {
+							// The tab may have closed while its data was cleared.
+							if (!contents.isDestroyed()) contents.reload()
+						}),
+					),
+				)
+			})
 
 		/** The macOS share sheet for the page's URL, where the button that asked for it was. */
 		const shareSite = (x: number, y: number) => {
@@ -1128,27 +1131,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/** A picture of the page as it shows now: on the clipboard, and as a PNG in Downloads. */
-		const captureSite = () => {
+		const captureSite = Effect.gen(function* () {
 			const contents = active()
 			if (contents === undefined) return
-			void contents.capturePage().then((image) => {
-				if (image.isEmpty()) return
-				void clipboard.write([
-					new ClipboardItem({
-						"image/png": new Blob([new Uint8Array(image.toPNG())], { type: "image/png" }),
-					}),
-				])
-				const taken = new Date().toLocaleString("sv-SE").replaceAll(":", ".").replace(" ", " at ")
-				const file = join(app.getPath("downloads"), `Bark Screenshot ${taken}.png`)
-				runFork(
-					storage.write(file, image.toPNG()).pipe(
-						Effect.map((written) => {
-							if (written) downloads.addFile(file)
-						}),
-					),
-				)
+			const image = yield* Effect.promise(() => contents.capturePage())
+			if (image.isEmpty()) return
+			const png = image.toPNG()
+			const copy = new ClipboardItem({
+				"image/png": new Blob([new Uint8Array(png)], { type: "image/png" }),
 			})
-		}
+			// A clipboard that refuses the picture does not keep it from Downloads.
+			yield* Effect.ignore(Effect.tryPromise(() => clipboard.write([copy])))
+			const taken = new Date().toLocaleString("sv-SE").replaceAll(":", ".").replace(" ", " at ")
+			const file = join(app.getPath("downloads"), `Bark Screenshot ${taken}.png`)
+			if (yield* storage.write(file, png)) downloads.addFile(file)
+		}).pipe(Effect.withSpan("Browser.captureSite"))
 
 		const setExtensionPinned = (id: string, pin: boolean) => {
 			const { pinned } = profile
@@ -1182,7 +1179,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			})
 			Menu.buildFromTemplate([
 				item("Clear Cookies and Site Data", origin !== null, () => {
-					void clearSiteData(contents)
+					runFork(clearSiteData(contents))
 				}),
 				item(
 					"Reset Permissions for This Site",
@@ -1405,11 +1402,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			arcImport = ArcImport.cases.Scanning.make({})
 			publish()
 			const installed = new Set(profile.session.extensions.getAllExtensions().map(({ id }) => id))
-			void Effect.runPromise(readArcLibrary(installed)).then((found) => {
-				if (scan !== arcScan || arcImporting || overlay?._tag !== "ArcImport") return
-				arcImport = found
-				publish()
-			})
+			runFork(
+				readArcLibrary(installed).pipe(
+					Effect.map((found) => {
+						if (scan !== arcScan || arcImporting || overlay?._tag !== "ArcImport") return
+						arcImport = found
+						publish()
+					}),
+				),
+			)
 		}
 
 		/**
@@ -1495,7 +1496,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					}),
 				),
 			)
-			Effect.runFork(program)
+			runFork(program)
 		}
 
 		const run = (command: ShellCommand) =>
@@ -1527,7 +1528,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				FinishedOverlayExit: finishOverlayExit,
 				StartedIntro: startedIntro,
 				ShareSite: ({ x, y }) => shareSite(x, y),
-				CaptureSite: captureSite,
+				CaptureSite: () => void runFork(captureSite),
 				SetSitePermission: ({ permission, setting }) => setSitePermission(permission, setting),
 				ToggleSiteMuted: toggleSiteMuted,
 				ZoomSite: ({ direction }) => zoomSite(direction),
@@ -1578,7 +1579,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ToggleLiveFolderCollapsed: ({ id }) =>
 					changeLiveFolder(id, (folder) => ({ ...folder, collapsed: !folder.collapsed })),
 				OpenLiveFolderItem: ({ id, url }) => openLiveFolderItem(id, url),
-				ConnectLiveFolder: () => connectLiveFolders(),
+				ConnectLiveFolder: () => void runFork(connectLiveFolders),
 				ShowLiveFolderMenu: ({ id }) => liveFolderMenu(id),
 			})
 
@@ -1710,32 +1711,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * The folder's key: looks for a GitHub sign-in again and reads the folders with it. With none, says
 		 * how to sign in with the GitHub CLI.
 		 */
-		const connectLiveFolders = () => {
-			runFork(
-				github.lookAgain.pipe(
-					Effect.flatMap((signedIn) =>
-						Effect.sync(() => {
-							if (signedIn) {
-								refreshLiveFolders()
-								return
-							}
-							void dialog
-								.showMessageBox(window, {
-									type: "info",
-									message: "Sign in to GitHub",
-									detail: "Bark reads your pull requests with the GitHub CLI's sign-in. Run “gh auth login” in Terminal (or set GITHUB_TOKEN), then click the key again.",
-									buttons: ["OK", "How to Sign In"],
-									defaultId: 0,
-									cancelId: 0,
-								})
-								.then(({ response }) => {
-									if (response === 1) openTab(profile, GH_LOGIN_HELP, true, "Today")
-								})
-						}),
-					),
-				),
+		const connectLiveFolders = Effect.gen(function* () {
+			if (yield* github.lookAgain) return yield* fetchLiveFolders
+			const { response } = yield* Effect.promise(() =>
+				dialog.showMessageBox(window, {
+					type: "info",
+					message: "Sign in to GitHub",
+					detail: "Bark reads your pull requests with the GitHub CLI's sign-in. Run “gh auth login” in Terminal (or set GITHUB_TOKEN), then click the key again.",
+					buttons: ["OK", "How to Sign In"],
+					defaultId: 0,
+					cancelId: 0,
+				}),
 			)
-		}
+			if (response === 1 && !tearingDown()) openTab(profile, GH_LOGIN_HELP, true, "Today")
+		}).pipe(Effect.withSpan("Browser.connectLiveFolders"))
 
 		const liveFolderMenu = (id: LiveFolderId) => {
 			const found = liveFolderOf(id)
@@ -1916,34 +1905,32 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Deletes the profile after asking: its tabs close, and its cookies, history and extensions are
 		 * gone from disk. The default profile, whose files are the browser's own, stays.
 		 */
-		const deleteProfile = (target: Profile) => {
+		const deleteProfile = Effect.fn("Browser.deleteProfile")(function* (target: Profile) {
 			if (target.id === DEFAULT_PROFILE_ID || profiles.length === 1) return
-			void dialog
-				.showMessageBox(window, {
+			const { response } = yield* Effect.promise(() =>
+				dialog.showMessageBox(window, {
 					type: "warning",
 					message: `Delete “${target.name}”?`,
 					detail: "Its tabs close, and its cookies, history and extensions are deleted. This cannot be undone.",
 					buttons: ["Delete Profile", "Cancel"],
 					defaultId: 1,
 					cancelId: 1,
-				})
-				.then(({ response }) => {
-					if (response !== 0 || !profiles.includes(target) || tearingDown()) return
-					if (overlay?._tag === "EditProfile" && overlay.id === target.id) closeOverlay()
-					if (target === profile) {
-						const at = profiles.indexOf(target)
-						const neighbour = profiles[at - 1] ?? profiles[at + 1]
-						if (neighbour !== undefined) selectProfile(neighbour)
-					}
-					for (const { id } of target.order) close(id)
-					profiles.splice(profiles.indexOf(target), 1)
-					saveProfiles()
-					publish()
-					void target.session
-						.clearStorageData()
-						.then(() => runFork(storage.removeDirectory(target.dir)))
-				})
-		}
+				}),
+			)
+			if (response !== 0 || !profiles.includes(target) || tearingDown()) return
+			if (overlay?._tag === "EditProfile" && overlay.id === target.id) closeOverlay()
+			if (target === profile) {
+				const at = profiles.indexOf(target)
+				const neighbour = profiles[at - 1] ?? profiles[at + 1]
+				if (neighbour !== undefined) selectProfile(neighbour)
+			}
+			for (const { id } of target.order) close(id)
+			profiles.splice(profiles.indexOf(target), 1)
+			saveProfiles()
+			publish()
+			yield* Effect.promise(() => target.session.clearStorageData())
+			yield* storage.removeDirectory(target.dir)
+		})
 
 		/** Opens the profile's name and icon editor over its icon at `x`, `y` in the bottom bar. */
 		const editProfile = (id: ProfileId, x: number, y: number) =>
@@ -1989,7 +1976,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				{
 					label: "Delete Profile…",
 					enabled: target.id !== DEFAULT_PROFILE_ID && profiles.length > 1,
-					click: () => deleteProfile(target),
+					click: () => void runFork(deleteProfile(target)),
 				},
 			]).popup({ window })
 		}
