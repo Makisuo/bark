@@ -143,6 +143,10 @@ export type BrowserState = typeof BrowserState.Type
 export const paletteModeOf = (state: BrowserState): PaletteMode | null =>
 	state.overlay?._tag === "Palette" ? state.overlay.mode : null
 
+/** The trackpad's haptic patterns, as macOS names them: a snap into place, a step, or a plain tap. */
+export const HapticPattern = Schema.Literals(["Alignment", "LevelChange", "Generic"])
+export type HapticPattern = typeof HapticPattern.Type
+
 export const ShellCommand = Schema.TaggedUnion({
 	OpenTab: { input: Schema.String },
 	/** Selects the tab, and its profile when that is not the active one. */
@@ -208,6 +212,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	 * the shell saves an edited copy and makes it the active theme, so the next edit goes to the copy.
 	 */
 	EditTheme: { backdrop: Backdrop },
+	/** Taps the trackpad, as the theme editor's dials do at each step they turn past. */
+	PlayHaptic: { pattern: HapticPattern },
 	/** Makes the active theme always light, always dark, or follow the system (`Auto`). */
 	SetThemeMode: { mode: ThemeMode },
 	DeleteTheme: { id: ThemeId },
@@ -281,12 +287,15 @@ export {
 export {
 	backdropFor,
 	type Hsl,
+	lightnessFor,
+	SCHEME_LIGHTNESS,
 	hexOf,
 	hexOfHsl,
 	hslOfHex,
 	modeOf,
 	rgbOf,
 	ThemeMode,
+	withEditedBackdrop,
 	withMode,
 } from "./color.ts"
 export {
@@ -302,7 +311,6 @@ export {
 	ThemeId,
 	ThemeLook,
 	ThemeOrigin,
-	withBackdrop,
 } from "./theme.ts"
 export {
 	DEFAULT_PROFILE_ID,

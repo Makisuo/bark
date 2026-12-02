@@ -1,7 +1,7 @@
 /**
  * Themes, after Arc's space themes: the window's colour behind the sidebar and around the active tab. A
- * theme is one to three colours (one fills the window, more blend as a gradient), how strongly they cover
- * the desktop showing through the window, film grain, and whether the sidebar draws light or dark on
+ * theme is one to three colours (one fills the window, more blend as a gradient), how strongly they show
+ * against a plain neutral, film grain, and whether the sidebar draws light or dark on
  * them. Like Arc's, a theme is `Fixed` (the same in light and dark mode) or `Adaptive` (one look for each).
  * Arc's own themes import into this shape (`apps/shell/src/arc-themes.ts`).
  */
@@ -24,7 +24,10 @@ export const MAX_THEME_COLORS = 3
 
 export const Backdrop = Schema.Struct({
 	colors: Schema.Array(ThemeColor).check(Schema.isBetweenLength(1, MAX_THEME_COLORS)),
-	/** How much the colours cover the desktop behind the window, from 0 (mostly glass) to 1 (solid). */
+	/**
+	 * How much of its colours the theme shows, as Arc's `intensityFactor`: from 0, the scheme's plain
+	 * near-white or near-black, to 1, the colours as picked. The window is solid either way.
+	 */
 	intensity: Fraction,
 	/** Film grain over the colours, from 0 (none) to 1. */
 	grain: Fraction,
@@ -63,18 +66,6 @@ export const backdropOf = (theme: Theme, appearance: Scheme): Backdrop =>
 				Match.exhaustive,
 			),
 	})
-
-/** The theme with the backdrop it shows in `appearance` replaced: what editing it in the theme panel does. */
-export const withBackdrop = (theme: Theme, appearance: Scheme, backdrop: Backdrop): Theme => ({
-	...theme,
-	look: ThemeLook.match(theme.look, {
-		Fixed: () => ThemeLook.cases.Fixed.make({ backdrop }),
-		Adaptive: ({ light, dark }) =>
-			appearance === "Light"
-				? ThemeLook.cases.Adaptive.make({ light: backdrop, dark })
-				: ThemeLook.cases.Adaptive.make({ light, dark: backdrop }),
-	}),
-})
 
 const preset = (id: string, name: string, look: ThemeLook): Theme => ({
 	id: ThemeId.make(id),
@@ -135,5 +126,88 @@ export const PRESET_THEMES: ReadonlyArray<Theme> = [
 		"graphite",
 		"Graphite",
 		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#2b2b2e"], "Dark", 0.8) }),
+	),
+	preset(
+		"rose",
+		"Rose",
+		ThemeLook.cases.Adaptive.make({
+			light: backdrop(["#fbdfe6", "#f2bfcd"], "Light"),
+			dark: backdrop(["#3d1a25", "#251017"], "Dark"),
+		}),
+	),
+	preset(
+		"mint",
+		"Mint",
+		ThemeLook.cases.Adaptive.make({
+			light: backdrop(["#dbf4ea", "#b4e4d2"], "Light"),
+			dark: backdrop(["#12352b", "#0b211b"], "Dark"),
+		}),
+	),
+	preset(
+		"ocean",
+		"Ocean",
+		ThemeLook.cases.Adaptive.make({
+			light: backdrop(["#d4eef7", "#aad5ee", "#cadcfa"], "Light"),
+			dark: backdrop(["#0f2e3c", "#0c1f33", "#152342"], "Dark"),
+		}),
+	),
+	preset(
+		"sunset",
+		"Sunset",
+		ThemeLook.cases.Adaptive.make({
+			light: backdrop(["#fde3c9", "#f8c6cb", "#e9cff2"], "Light", 1, 0.2),
+			dark: backdrop(["#47261c", "#3c1d33", "#251838"], "Dark", 1, 0.2),
+		}),
+	),
+	preset(
+		"lemon",
+		"Lemon",
+		ThemeLook.cases.Adaptive.make({
+			light: backdrop(["#fbf4cc", "#f2e3a2"], "Light"),
+			dark: backdrop(["#37321a", "#221f10"], "Dark"),
+		}),
+	),
+	preset(
+		"berry",
+		"Berry",
+		ThemeLook.cases.Adaptive.make({
+			light: backdrop(["#f2d8ef", "#dcc6f3"], "Light"),
+			dark: backdrop(["#3b1939", "#241533"], "Dark"),
+		}),
+	),
+	preset(
+		"sand",
+		"Sand",
+		ThemeLook.cases.Adaptive.make({
+			light: backdrop(["#f2e8d8", "#e2d2b6"], "Light", 1, 0.35),
+			dark: backdrop(["#302a22", "#1d1a15"], "Dark", 1, 0.35),
+		}),
+	),
+	preset(
+		"candy",
+		"Candy",
+		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#d8e7fc", "#f7d7eb", "#fbe9d4"], "Light") }),
+	),
+	preset(
+		"paper",
+		"Paper",
+		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#f4f1eb", "#ebe6dc"], "Light", 1, 0.45) }),
+	),
+	preset(
+		"midnight",
+		"Midnight",
+		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#161c32", "#0b0f1d"], "Dark") }),
+	),
+	preset(
+		"aurora",
+		"Aurora",
+		ThemeLook.cases.Fixed.make({
+			backdrop: backdrop(["#113b3a", "#1d2a57", "#3a1f4f"], "Dark", 1, 0.25),
+		}),
+	),
+	preset(
+		"ember",
+		"Ember",
+		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#4b1e12", "#2b0f15"], "Dark", 1, 0.3) }),
 	),
 ]

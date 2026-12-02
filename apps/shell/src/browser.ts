@@ -85,6 +85,7 @@ import { importPlan } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
 import { makeDownloads } from "./downloads.ts"
 import { GitHub } from "./github.ts"
+import { Haptics } from "./haptics.ts"
 import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS } from "./live-folders.ts"
 import {
 	autoPictureInPicture,
@@ -294,6 +295,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const github = yield* GitHub
 		const storage = yield* Storage
 		const arc = yield* Arc
+		const haptics = yield* Haptics
 		/** Runs what Electron's callbacks start, which are not Effects, with the layer's services. */
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 		/** Writes the file in the background; one that cannot be written is logged (`storage.ts`). */
@@ -1613,8 +1615,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ShowTabMenu: ({ id }) => tabMenu(id),
 				ShowSiteMenu: ({ x, y }) => siteMenu(x, y),
 				SelectTheme: ({ id }) => changeThemes(selectTheme(themes, id)),
-				EditTheme: ({ backdrop }) =>
-					changeThemes(editActiveTheme(themes, appearance(), backdrop, newThemeId())),
+				EditTheme: ({ backdrop }) => changeThemes(editActiveTheme(themes, backdrop, newThemeId())),
+				PlayHaptic: ({ pattern }) => haptics.play(pattern),
 				SetThemeMode: ({ mode }) =>
 					changeThemes(setActiveThemeMode(themes, appearance(), mode, newThemeId())),
 				DeleteTheme: ({ id }) => {

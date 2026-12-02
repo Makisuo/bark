@@ -9,7 +9,10 @@ import {
 	backdropOf,
 	type BrowserState,
 	DEFAULT_THEME,
+	type HapticPattern,
 	type Hsl,
+	lightnessFor,
+	type Scheme,
 	hexOf,
 	hexOfHsl,
 	hslOfHex,
@@ -37,21 +40,30 @@ export const nextColor = (color: ThemeColor): ThemeColor => {
 	return hexOfHsl({ ...hsl, h: (hsl.h + 40) % 360, s: Math.max(hsl.s, 0.4) })
 }
 
-/** The fill's opacity over the window's glass: a theme at full intensity hides the desktop entirely. */
-const fillOpacity = (intensity: number) => 0.45 + 0.55 * intensity
+/** What a theme's colours fade into as its intensity drops: near white when light, near black when dark. */
+const NEUTRAL = { Light: "#f4f4f3", Dark: "#1c1c1e" } as const
 
-const withAlpha = (hex: ThemeColor, alpha: number) => {
-	const { r, g, b } = rgbOf(hex)
-	return alpha >= 1 ? hex : `rgb(${r} ${g} ${b} / ${(alpha * 100).toFixed(1)}%)`
+/**
+ * The colours as the window shows them, as Arc's are: blended with the scheme's neutral by the
+ * intensity, from the neutral alone at none to the colours as picked at full.
+ */
+export const blendedColors = ({ colors, intensity, scheme }: Backdrop): ReadonlyArray<ThemeColor> => {
+	const amount = clamp(intensity, 0, 1)
+	const neutral = rgbOf(NEUTRAL[scheme])
+	return colors.map((color) => {
+		const rgb = rgbOf(color)
+		const mix = (pick: (value: typeof rgb) => number) =>
+			pick(neutral) + (pick(rgb) - pick(neutral)) * amount
+		return hexOf({ r: mix((c) => c.r), g: mix((c) => c.g), b: mix((c) => c.b) })
+	})
 }
 
 /**
- * The window's fill: one colour is flat, two run top to bottom, and three blend from the corners into
- * the middle one, as Arc's gradients do.
+ * The window's fill, solid, in the blended colours: one colour is flat, two run top to bottom, and three
+ * blend from the corners into the middle one, as Arc's gradients do.
  */
-export const backdropFill = ({ colors, intensity }: Backdrop): string => {
-	const alpha = fillOpacity(intensity)
-	const [first, second, third] = colors.map((color) => withAlpha(color, alpha))
+export const backdropFill = (backdrop: Backdrop): string => {
+	const [first, second, third] = blendedColors(backdrop)
 	if (second === undefined) return `linear-gradient(${first}, ${first})`
 	if (third === undefined) return `linear-gradient(170deg, ${first}, ${second})`
 	return [
@@ -77,8 +89,9 @@ export const grainOpacity = (grain: number) => grain * 0.55
 
 /** The CSS custom properties, and `color-scheme`, a backdrop sets on the page. */
 export const themeStyle = (backdrop: Backdrop): Record<string, string> => {
-	const base = hslOfHex(averageColor(backdrop.colors))
-	const lively = liveliest(backdrop.colors)
+	const colors = blendedColors(backdrop)
+	const base = hslOfHex(averageColor(colors))
+	const lively = liveliest(colors)
 	const light = backdrop.scheme === "Light"
 	const tint = Math.min(base.s, 0.35)
 	const text: Hsl = light ? { h: base.h, s: tint, l: 0.12 } : { h: base.h, s: Math.min(tint, 0.3), l: 0.95 }
@@ -94,7 +107,7 @@ export const themeStyle = (backdrop: Backdrop): Record<string, string> => {
 	return {
 		colorScheme: light ? "light" : "dark",
 		"--backdrop": backdropFill(backdrop),
-		"--backdrop-solid": averageColor(backdrop.colors),
+		"--backdrop-solid": averageColor(colors),
 		"--grain": grainOpacity(backdrop.grain).toFixed(3),
 		"--text": css(text),
 		"--text-muted": css(text, 0.55),
@@ -147,3 +160,88 @@ export const nearestHandle = (colors: ReadonlyArray<ThemeColor>, point: PadPoint
 			index: 0,
 			distance: Infinity,
 		}).index
+
+/** The steps the wave and the dial tap at: the dial's ticks, 5% apart. */
+const HAPTIC_STEPS = 20
+
+/**
+ * The tap a slide from `from` to `to` makes: a firm one at either end, a step between, and none while it
+ * stays within a step.
+ */
+export const hapticOf = (from: number, to: number): HapticPattern | null => {
+	const step = (value: number) => Math.round(clamp(value, 0, 1) * HAPTIC_STEPS)
+	if (step(from) === step(to)) return null
+	return step(to) === 0 || step(to) === HAPTIC_STEPS ? "Alignment" : "LevelChange"
+}
+
+/** The intensity wave's tile: one period, 36 by 22, its crests this far from the middle at full. */
+const WAVE_HEIGHT = 8.5
+
+/**
+ * The intensity wave's tile as a CSS mask image: a period of a sine whose height follows the intensity,
+ * from a straight line at none to `WAVE_HEIGHT` at full.
+ */
+export const waveMask = (intensity: number): string => {
+	const a = WAVE_HEIGHT * clamp(intensity, 0, 1)
+	const n = (value: number) => Number(value.toFixed(2))
+	// Four quarter periods, each a cubic close to a sine's, from the middle up, down through it and back.
+	const path = `M0 11C3 ${n(11 - a * 0.59)} 6 ${n(11 - a)} 9 ${n(11 - a)}S15 ${n(11 - a * 0.59)} 18 11s6 ${n(a)} 9 ${n(a)} 6 ${n(-a * 0.41)} 9 ${n(-a)}`
+	const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 22' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'><path d='${path}'/></svg>`
+	return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
+}
+
+/**
+ * The colours with colour `index` moved to `point` on the pad. The first colour leads: the others turn
+ * round the wheel and move in or out with it, so they keep the same harmony with it. Any colour keeps its
+ * lightness, brought into `scheme`'s range, so a light theme stays pale and a dark one deep.
+ */
+export const movedColors = (
+	colors: ReadonlyArray<ThemeColor>,
+	index: number,
+	point: PadPoint,
+	scheme: Scheme,
+): ReadonlyArray<ThemeColor> => {
+	const moved = colors.map((color, at) =>
+		at === index ? colorAtPad(point, lightnessFor(hslOfHex(color).l, scheme)) : color,
+	)
+	const from = colors[index]
+	const to = moved[index]
+	if (index !== 0 || from === undefined || to === undefined) return moved
+	const before = hslOfHex(from)
+	const after = hslOfHex(to)
+	// A grey leader has no hue to turn from, so the others keep theirs.
+	const turn = before.s < 0.02 ? 0 : after.h - before.h
+	return moved.map((color, at) => {
+		if (at === 0) return color
+		const hsl = hslOfHex(color)
+		return hexOfHsl({
+			h: (hsl.h + turn + 360) % 360,
+			s: clamp(hsl.s + after.s - before.s, 0, 1),
+			l: lightnessFor(hsl.l, scheme),
+		})
+	})
+}
+
+/** What a roll of the dice gives the shuffle: each a fraction from 0 to 1. */
+export interface Roll {
+	readonly hue: number
+	readonly spread: number
+	readonly saturation: number
+}
+
+/** Each colour's lightness in a shuffled theme, by scheme: one middle, one deeper, one lighter. */
+const SHUFFLE_LIGHTNESS = { Light: [0.86, 0.79, 0.91], Dark: [0.23, 0.17, 0.26] } as const
+
+/**
+ * `count` colours that go together, from a roll: neighbours on the wheel, up to 50° apart, as soft as a
+ * theme suits, and as light or deep as `scheme` wants.
+ */
+export const shuffledColors = (count: number, scheme: Scheme, roll: Roll): ReadonlyArray<ThemeColor> => {
+	const hue = roll.hue * 360
+	const spread = 15 + roll.spread * 35
+	const saturation = scheme === "Light" ? 0.45 + roll.saturation * 0.45 : 0.4 + roll.saturation * 0.4
+	const offsets = [0, spread, -spread]
+	return SHUFFLE_LIGHTNESS[scheme]
+		.slice(0, clamp(count, 1, 3))
+		.map((l, index) => hexOfHsl({ h: (hue + (offsets[index] ?? 0) + 360) % 360, s: saturation, l }))
+}

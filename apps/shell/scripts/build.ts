@@ -42,4 +42,15 @@ for (const build of builds) {
 	}
 }
 
+/**
+ * The haptics helper (`native/haptics.swift`, run by `src/haptics.ts`), next to `main.js`. Without Swift's
+ * compiler the browser builds anyway, and only the trackpad stays still.
+ */
+if (process.platform === "darwin") {
+	const swift = Bun.spawnSync(["swiftc", "-O", "native/haptics.swift", "-o", "dist/haptics"], {
+		stderr: "inherit",
+	})
+	if (swift.exitCode !== 0) console.warn("Could not build the haptics helper: the trackpad will stay still")
+}
+
 export {}

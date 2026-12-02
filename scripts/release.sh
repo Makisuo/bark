@@ -48,7 +48,7 @@ bun install --frozen-lockfile >/dev/null
 # --- Stage the app: the shell's bundles, its two runtime libraries, and the UI as a resource -------
 step "Staging the app"
 mkdir -p $WORK/app/dist $WORK/ui
-cp apps/shell/dist/{main.js,preload.cjs,code-preload.cjs} $WORK/app/dist/
+cp apps/shell/dist/{main.js,preload.cjs,code-preload.cjs,haptics} $WORK/app/dist/
 cp -R apps/ui/dist $WORK/ui/dist
 bun -e "
 const shell = await Bun.file('apps/shell/package.json').json()

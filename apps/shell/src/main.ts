@@ -6,6 +6,7 @@ import { Arc } from "./arc-import.ts"
 import { Browser } from "./browser.ts"
 import { serveControl } from "./control/Control.ts"
 import { GitHub } from "./github.ts"
+import { Haptics } from "./haptics.ts"
 import { installMenu } from "./menu.ts"
 import { Storage } from "./storage.ts"
 
@@ -59,7 +60,7 @@ app.on("before-quit", () => {
 
 const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscard(serveControl)).pipe(
 	Layer.provide(Browser.layer),
-	Layer.provide(Layer.mergeAll(Arc.layer, GitHub.layer, Storage.layer, NodeServices.layer)),
+	Layer.provide(Layer.mergeAll(Arc.layer, GitHub.layer, Haptics.layer, Storage.layer, NodeServices.layer)),
 )
 
 Layer.launch(Main).pipe(

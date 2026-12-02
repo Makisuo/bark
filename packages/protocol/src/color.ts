@@ -80,20 +80,55 @@ export const hslOfHex = (hex: ThemeColor): Hsl => hslOf(rgbOf(hex))
 export const hexOfHsl = (hsl: Hsl): ThemeColor => hexOf(rgbOfHsl(hsl))
 
 /** Light themes keep their colours pale, dark ones deep, so text reads on them either way. */
-const LIGHTNESS = { Light: [0.72, 0.93], Dark: [0.1, 0.26] } as const
+export const SCHEME_LIGHTNESS = { Light: [0.72, 0.93], Dark: [0.1, 0.26] } as const
 
-/** The backdrop made for `scheme`: its colours' lightness brought into that mode's range. */
+/** A lightness brought into `scheme`'s range. */
+export const lightnessFor = (l: number, scheme: Scheme) => {
+	const [min, max] = SCHEME_LIGHTNESS[scheme]
+	return clamp(l, min, max)
+}
+
+/**
+ * The backdrop made for `scheme`, keeping its colours' hues. Made for its own scheme, colours out of
+ * range are brought into it; made for the other, each lands as far through the new range as it was
+ * through the old, so a pale theme's lightest colour becomes its dark version's lightest.
+ */
 export const backdropFor = (backdrop: Backdrop, scheme: Scheme): Backdrop => {
-	const [min, max] = LIGHTNESS[scheme]
+	const [min, max] = SCHEME_LIGHTNESS[scheme]
+	const [fromMin, fromMax] = SCHEME_LIGHTNESS[backdrop.scheme]
 	return {
 		...backdrop,
 		scheme,
 		colors: backdrop.colors.map((color) => {
 			const hsl = hslOfHex(color)
-			return hsl.l >= min && hsl.l <= max ? color : hexOfHsl({ ...hsl, l: clamp(hsl.l, min, max) })
+			if (hsl.l >= min && hsl.l <= max) return color
+			const l =
+				scheme === backdrop.scheme
+					? clamp(hsl.l, min, max)
+					: min + clamp((hsl.l - fromMin) / (fromMax - fromMin), 0, 1) * (max - min)
+			return hexOfHsl({ ...hsl, l })
 		}),
 	}
 }
+
+const otherScheme = (scheme: Scheme): Scheme => (scheme === "Light" ? "Dark" : "Light")
+
+/**
+ * The theme with the backdrop it shows now replaced: what editing it in the theme editor does. An `Auto` theme's other version follows the edit, made for its own scheme, so the light and dark
+ * versions stay one theme.
+ */
+export const withEditedBackdrop = (theme: Theme, backdrop: Backdrop): Theme => ({
+	...theme,
+	look: ThemeLook.match(theme.look, {
+		Fixed: () => ThemeLook.cases.Fixed.make({ backdrop }),
+		Adaptive: () => {
+			const other = backdropFor(backdrop, otherScheme(backdrop.scheme))
+			return backdrop.scheme === "Light"
+				? ThemeLook.cases.Adaptive.make({ light: backdrop, dark: other })
+				: ThemeLook.cases.Adaptive.make({ light: other, dark: backdrop })
+		},
+	}),
+})
 
 /**
  * Arc's three buttons under a theme's colours: always light, always dark, or `Auto`, which follows the

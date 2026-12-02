@@ -1,5 +1,6 @@
 import {
 	type Backdrop,
+	backdropFor,
 	DEFAULT_THEME_ID,
 	PRESET_THEMES,
 	type Theme,
@@ -30,7 +31,7 @@ const arcTheme = (id: string, name: string): Theme => ({
 describe("editActiveTheme", () => {
 	it("saves an edited preset as a copy and shows the copy", () => {
 		const copyId = ThemeId.make("custom-1")
-		const edited = editActiveTheme(NO_SAVED_THEMES, "Dark", backdrop, copyId)
+		const edited = editActiveTheme(NO_SAVED_THEMES, backdrop, copyId)
 		expect(edited.themeId).toBe(copyId)
 		expect(activeTheme(edited)).toMatchObject({ id: copyId, name: "Bark Custom", origin: "Custom" })
 		const look = activeTheme(edited).look
@@ -43,9 +44,15 @@ describe("editActiveTheme", () => {
 	it("changes one of the user's own themes in place", () => {
 		const saved = selectTheme(addThemes(NO_SAVED_THEMES, [arcTheme("arc-a", "A")]), ThemeId.make("arc-a"))
 		const changed = { ...backdrop, grain: 0.9 }
-		const edited = editActiveTheme(saved, "Light", changed, ThemeId.make("unused"))
+		const edited = editActiveTheme(saved, changed, ThemeId.make("unused"))
 		expect(edited.themes).toHaveLength(1)
 		expect(activeTheme(edited).look).toEqual(ThemeLook.cases.Fixed.make({ backdrop: changed }))
+	})
+
+	it("carries an Auto theme's edit over to its other version", () => {
+		const edited = editActiveTheme(NO_SAVED_THEMES, backdrop, ThemeId.make("custom-1"))
+		const look = activeTheme(edited).look
+		expect(look._tag === "Adaptive" && look.light).toEqual(backdropFor(backdrop, "Light"))
 	})
 })
 

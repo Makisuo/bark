@@ -13,7 +13,7 @@ import {
 	Theme,
 	ThemeId,
 	type ThemeMode,
-	withBackdrop,
+	withEditedBackdrop,
 	withMode,
 } from "@bark/protocol"
 import { Schema } from "effect"
@@ -56,13 +56,12 @@ const changeActiveTheme = (
 	return { ...saved, themes: saved.themes.map((each) => (each.id === theme.id ? change(each) : each)) }
 }
 
-/** Gives the active theme `backdrop` in `appearance`, as `changeActiveTheme` does. */
-export const editActiveTheme = (
-	saved: SavedThemes,
-	appearance: Scheme,
-	backdrop: Backdrop,
-	newId: ThemeId,
-): SavedThemes => changeActiveTheme(saved, (theme) => withBackdrop(theme, appearance, backdrop), newId)
+/**
+ * Gives the active theme `backdrop` where it shows now, as `changeActiveTheme` does; an `Auto` theme's
+ * other version follows (`withEditedBackdrop`).
+ */
+export const editActiveTheme = (saved: SavedThemes, backdrop: Backdrop, newId: ThemeId): SavedThemes =>
+	changeActiveTheme(saved, (theme) => withEditedBackdrop(theme, backdrop), newId)
 
 /** Makes the active theme light, dark or follow the system, from the backdrop it shows now. */
 export const setActiveThemeMode = (

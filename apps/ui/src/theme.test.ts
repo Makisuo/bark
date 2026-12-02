@@ -1,12 +1,15 @@
-import type { Backdrop } from "@bark/protocol"
+import { type Backdrop, hslOfHex } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
 import {
 	averageColor,
 	backdropFill,
 	colorAtPad,
+	hapticOf,
+	movedColors,
 	nearestHandle,
 	nextColor,
 	padPointOf,
+	shuffledColors,
 	themeStyle,
 } from "./theme.ts"
 
@@ -23,8 +26,11 @@ describe("backdropFill", () => {
 		expect(backdropFill(backdrop({}))).toBe("linear-gradient(#26456b, #26456b)")
 	})
 
-	it("lets the glass through as intensity drops", () => {
-		expect(backdropFill(backdrop({ intensity: 0 }))).toContain("rgb(38 69 107 / 45.0%)")
+	it("fades the colours into the scheme's neutral as intensity drops", () => {
+		expect(backdropFill(backdrop({ intensity: 0 }))).toBe("linear-gradient(#1c1c1e, #1c1c1e)")
+		expect(backdropFill(backdrop({ intensity: 0, scheme: "Light" }))).toBe(
+			"linear-gradient(#f4f4f3, #f4f4f3)",
+		)
 	})
 
 	it("runs two colours top to bottom and blends three from the corners", () => {
@@ -78,5 +84,50 @@ describe("the colour pad", () => {
 	it("moves the handle nearest the press", () => {
 		expect(nearestHandle(["#ff0000", "#00ffff"], { x: 0.5, y: 0.9 })).toBe(1)
 		expect(nearestHandle(["#ff0000", "#00ffff"], { x: 0.4, y: 0.1 })).toBe(0)
+	})
+})
+
+describe("hapticOf", () => {
+	it("stays still within a step", () => {
+		expect(hapticOf(0.5, 0.52)).toBeNull()
+	})
+
+	it("taps a step when a slide passes one", () => {
+		expect(hapticOf(0.5, 0.56)).toBe("LevelChange")
+	})
+
+	it("taps firmly at either end", () => {
+		expect(hapticOf(0.1, 0)).toBe("Alignment")
+		expect(hapticOf(0.9, 1)).toBe("Alignment")
+	})
+})
+
+describe("movedColors", () => {
+	const colors = ["#e0b8b8", "#b8e0b8"] as const
+
+	it("takes the others round the wheel with the first", () => {
+		const [first, second] = colors.map(hslOfHex)
+		const moved = movedColors(colors, 0, padPointOf("#b8b8e0"), "Light").map(hslOfHex)
+		const turn = (moved[0]?.h ?? 0) - (first?.h ?? 0)
+		expect(moved[1]?.h).toBeCloseTo(((second?.h ?? 0) + turn + 360) % 360, 0)
+	})
+
+	it("moves any other colour alone", () => {
+		const moved = movedColors(colors, 1, padPointOf("#b8b8e0"), "Light")
+		expect(moved[0]).toBe(colors[0])
+	})
+
+	it("keeps a dark theme's colours deep", () => {
+		const moved = movedColors(["#f0f0f0"], 0, { x: 1, y: 0.5 }, "Dark")
+		expect(hslOfHex(moved[0] ?? "#000000").l).toBeLessThanOrEqual(0.27)
+	})
+})
+
+describe("shuffledColors", () => {
+	it("makes pale colours for a light theme and deep ones for a dark one", () => {
+		const roll = { hue: 0.3, spread: 0.5, saturation: 0.5 }
+		for (const color of shuffledColors(3, "Light", roll)) expect(hslOfHex(color).l).toBeGreaterThan(0.7)
+		for (const color of shuffledColors(3, "Dark", roll)) expect(hslOfHex(color).l).toBeLessThan(0.27)
+		expect(shuffledColors(2, "Light", roll)).toHaveLength(2)
 	})
 })
