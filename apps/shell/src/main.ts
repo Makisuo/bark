@@ -33,6 +33,26 @@ if (process.env.BARK_PROFILE_DIR !== undefined) app.setPath("userData", process.
 // One browser per profile: a second launch would fight the first over its storage.
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
+/**
+ * Asked to stop (`kill`, Ctrl+C), quit as the menu's Quit does. A quit that has not finished in a few
+ * seconds exits anyway: a half-quit Bark would keep its profile while another one starts in it.
+ */
+const QUIT_DEADLINE_MS = 5_000
+let quitting = false
+const quit = () => {
+	if (quitting) return
+	quitting = true
+	setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
+	app.quit()
+}
+for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, quit)
+app.on("before-quit", () => {
+	if (!quitting) {
+		quitting = true
+		setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
+	}
+})
+
 const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscard(serveControl)).pipe(
 	Layer.provide(Browser.layer),
 )

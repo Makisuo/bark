@@ -8,7 +8,16 @@
  *     bark fill @e3 "hello" --submit                      bark screenshot -o page.png
  */
 import { type ControlTag, type PageStatus, type Snapshot, ToolGroup } from "@bark/control"
-import { ActionId, PermissionSetting, SitePermission, TabId, TabZone, ZoomDirection } from "@bark/protocol"
+import {
+	ActionId,
+	GroupColor,
+	GroupId,
+	PermissionSetting,
+	SitePermission,
+	TabId,
+	TabZone,
+	ZoomDirection,
+} from "@bark/protocol"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Console, Effect, FileSystem, Layer, Logger, Option, Schema, Stream } from "effect"
@@ -135,11 +144,16 @@ const COMMAND_FOR = {
 				Flag.withDefault(false),
 			),
 			zone: Flag.Literals("zone", TabZone.literals).pipe(Flag.optional),
-		},
-		({ url, background, zone }) =>
-			run((client) => client.tab_open({ url, background, zone: optional(zone) })).pipe(
-				Effect.flatMap(printStatus),
+			group: Flag.String("group").pipe(
+				Flag.withDescription("Put the tab in this group (an id from group-create)"),
+				Flag.withSchema(GroupId),
+				Flag.optional,
 			),
+		},
+		({ url, background, zone, group }) =>
+			run((client) =>
+				client.tab_open({ url, background, zone: optional(zone), group: optional(group) }),
+			).pipe(Effect.flatMap(printStatus)),
 	).pipe(Command.withDescription("Open a tab and wait for it to load")),
 
 	tab_select: Command.make(
@@ -175,6 +189,42 @@ const COMMAND_FOR = {
 		{ zone: Argument.Literals("zone", TabZone.literals), index: Flag.Int("index").pipe(Flag.optional) },
 		({ zone, index }) => run((client, tab) => client.tab_move({ ...tab, zone, index: optional(index) })),
 	).pipe(Command.withDescription("Move the tab to Favorite, Pinned or Today")),
+
+	group_create: Command.make(
+		"group-create",
+		{
+			name: Argument.String("name"),
+			color: Flag.Literals("color", GroupColor.literals).pipe(Flag.optional),
+			tabs: Argument.String("tab").pipe(Argument.withSchema(TabId), Argument.variadic()),
+		},
+		({ name, color, tabs }) =>
+			run((client) => client.group_create({ name, color: optional(color), tabs })).pipe(
+				Effect.flatMap((group) =>
+					print(group, () => `${group.id} ${group.name} (${group.tabs.length} tabs)`),
+				),
+			),
+	).pipe(Command.withDescription("Make a named, coloured group of tabs; prints its id")),
+
+	group_add: Command.make(
+		"group-add",
+		{
+			group: Argument.String("group").pipe(Argument.withSchema(GroupId)),
+			tabs: Argument.String("tab").pipe(Argument.withSchema(TabId), Argument.variadic({ min: 1 })),
+		},
+		({ group, tabs }) => run((client) => client.group_add({ group, tabs })),
+	).pipe(Command.withDescription("Put tabs in a group")),
+
+	group_ungroup: Command.make(
+		"ungroup",
+		{ tabs: Argument.String("tab").pipe(Argument.withSchema(TabId), Argument.variadic({ min: 1 })) },
+		({ tabs }) => run((client) => client.group_ungroup({ tabs })),
+	).pipe(Command.withDescription("Take tabs out of their group")),
+
+	group_close: Command.make(
+		"group-close",
+		{ group: Argument.String("group").pipe(Argument.withSchema(GroupId)) },
+		({ group }) => run((client) => client.group_close({ group })),
+	).pipe(Command.withDescription("Close a group and every tab in it")),
 
 	action_list: Command.make("actions", {}, () =>
 		run((client) => client.action_list({})).pipe(
@@ -479,13 +529,19 @@ const launchCommand = Command.make(
 			Flag.withDescription("background: behind other apps, no focus (default); hidden: never shown"),
 			Flag.withDefault("background"),
 		),
+		app: Flag.String("app").pipe(
+			Flag.withDescription(
+				"The Bark app to start (default: BARK_APP, this workspace, /Applications/Bark.app)",
+			),
+			Flag.optional,
+		),
 	},
-	({ window }) =>
+	({ window, app }) =>
 		Effect.gen(function* () {
 			const root = yield* bark
-			yield* Console.log(yield* launch(root.profile, resolveProfile(root.profile), window))
+			yield* Console.log(yield* launch(root.profile, resolveProfile(root.profile), window, app))
 		}),
-).pipe(Command.withDescription("Start Bark from this workspace and wait for its control socket"))
+).pipe(Command.withDescription("Start Bark and wait for its control socket"))
 
 const cli = bark.pipe(Command.withSubcommands([...Object.values(COMMAND_FOR), mcp, launchCommand]))
 

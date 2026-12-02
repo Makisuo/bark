@@ -22,7 +22,9 @@ import {
 	Rect,
 	SIDEBAR_WIDTH,
 	ShellCommand,
+	GroupId,
 	type Tab,
+	type TabGroup,
 	TabId,
 	TabZone,
 } from "@bark/protocol"
@@ -78,6 +80,8 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedForward: {},
 	ClickedReload: {},
 	ClickedStopAgents: {},
+	ClickedGroupHeader: { id: GroupId },
+	ClickedCloseGroup: { id: GroupId },
 	StartedDraggingTab: { id: TabId },
 	EndedDraggingTab: {},
 	DraggedTabOver: { slot: DropSlot },
@@ -468,6 +472,47 @@ const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 			.children(Icon(h, "close")),
 	)
 
+/**
+ * The Today tabs, with each group's tabs drawn together under its header: where its first tab is, the
+ * group's coloured name, and its tabs unless it is collapsed.
+ */
+const TodayRows = (h: H, today: ReadonlyArray<Tab>, groups: ReadonlyArray<TabGroup>, pane: Pane) => {
+	const drawn = new Set<GroupId>()
+	return today.flatMap((tab, index) => {
+		const group = groups.find((each) => each.tabs.includes(tab.id))
+		if (group === undefined) return [TabRow(h, tab, index, today.length, pane)]
+		if (drawn.has(group.id)) return []
+		drawn.add(group.id)
+		const members = today.flatMap((each, at) => (group.tabs.includes(each.id) ? [{ each, at }] : []))
+		return [
+			h.li
+				.class("tab-group", `group-${group.color.toLowerCase()}`, group.collapsed && "collapsed")
+				.children(
+					h.div.class("tab-group-header").children(
+						h.button
+							.class("tab-group-toggle")
+							.attrs({ "aria-expanded": String(!group.collapsed), title: group.name })
+							.on("click", AppMessage.ClickedGroupHeader({ id: group.id }))
+							.children(
+								h.span.class("tab-group-dot"),
+								h.span.class("tab-group-name").children(group.name),
+								h.span.class("tab-group-count").children(String(members.length)),
+							),
+						h.button
+							.class("tab-close")
+							.attr("aria-label", `Close the tabs in ${group.name}`)
+							.on("click", AppMessage.ClickedCloseGroup({ id: group.id }))
+							.children(Icon(h, "close")),
+					),
+					!group.collapsed &&
+						h.ul
+							.class("tabs tab-group-tabs")
+							.children(members.map(({ each, at }) => TabRow(h, each, at, today.length, pane))),
+				),
+		]
+	})
+}
+
 const IconButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
 	h.button.class("icon-button").attr("aria-label", label).on("click", message).children(Icon(h, glyph))
 
@@ -554,9 +599,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 					.on("click", AppMessage.ClickedNewTab())
 					.children(h.span.class("new-tab-icon").children(Icon(h, "plus")), "New Tab"),
 				DropZone(h.div.class("today-zone"), "Today", today.length).children(
-					h.ul
-						.class("tabs")
-						.children(today.map((each, index) => TabRow(h, each, index, today.length, pane))),
+					h.ul.class("tabs").children(TodayRows(h, today, model.browser?.groups ?? [], pane)),
 				),
 			),
 		)
@@ -869,6 +912,8 @@ const AppNoDeps = AppDef.make({
 		ClickedForward: ($) => $.run(runAction("GoForward")),
 		ClickedReload: ($) => $.run(runAction("Reload")),
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
+		ClickedGroupHeader: ($, { id }) => $.run(send(ShellCommand.cases.ToggleGroupCollapsed.make({ id }))),
+		ClickedCloseGroup: ($, { id }) => $.run(send(ShellCommand.cases.CloseGroup.make({ id }))),
 		StartedDraggingTab: ($, { id }) => $.evolve({ dragging: id }),
 		EndedDraggingTab: ($) => $.evolve({ dragging: null, dropSlot: null }),
 		DraggedTabOver: ($, { slot }) =>

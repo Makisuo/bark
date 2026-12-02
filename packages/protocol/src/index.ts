@@ -56,6 +56,36 @@ export const Profile = Schema.Struct({
 	activeTabId: Schema.NullOr(TabId),
 })
 export type Profile = typeof Profile.Type
+export const GroupId = Schema.String.pipe(Schema.brand("GroupId"))
+export type GroupId = typeof GroupId.Type
+
+export const GroupColor = Schema.Literals([
+	"Gray",
+	"Blue",
+	"Purple",
+	"Pink",
+	"Red",
+	"Orange",
+	"Yellow",
+	"Green",
+	"Cyan",
+])
+export type GroupColor = typeof GroupColor.Type
+
+/**
+ * Today tabs kept together under a name and a colour, as an agent groups the tabs of one task. The
+ * sidebar draws its tabs as one block, collapsed to its header when `collapsed`.
+ */
+export const TabGroup = Schema.Struct({
+	id: GroupId,
+	name: Schema.String,
+	color: GroupColor,
+	collapsed: Schema.Boolean,
+	/** Its tabs, in the sidebar's order. */
+	tabs: Schema.Array(TabId),
+})
+export type TabGroup = typeof TabGroup.Type
+
 /**
  * Agents driving the browser through its control socket (`@bark/control`): whether the socket is open,
  * how many are connected, and the tabs they have acted on, which the sidebar marks.
@@ -95,6 +125,8 @@ export const BrowserState = Schema.Struct({
 	arcImport: Schema.NullOr(ArcImport),
 	/** What was downloaded, newest first: the bucket at the sidebar's foot. */
 	downloads: Schema.Array(Download),
+	/** Every tab group of every profile; a group only has tabs of one profile. */
+	groups: Schema.Array(TabGroup),
 	agent: AgentState,
 })
 export type BrowserState = typeof BrowserState.Type
@@ -184,6 +216,10 @@ export const ShellCommand = Schema.TaggedUnion({
 	OpenDownloadsFolder: {},
 	/** Disconnects every agent driving the browser; agent control stays on for the next one. */
 	StopAgents: {},
+	/** Shows only the group's header, or its tabs again. */
+	ToggleGroupCollapsed: { id: GroupId },
+	/** Closes every tab in the group, and with them the group. */
+	CloseGroup: { id: GroupId },
 })
 export type ShellCommand = typeof ShellCommand.Type
 

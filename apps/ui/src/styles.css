@@ -3919,58 +3919,6 @@ button.arc-card:disabled:active {
 }
 
 .dl-show-all .icon {
-
-.icon-agent {
-	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2c.5 3.2 2.8 5.5 6 6-3.2.5-5.5 2.8-6 6-.5-3.2-2.8-5.5-6-6 3.2-.5 5.5-2.8 6-6Z'/%3E%3C/svg%3E");
-}
-
-/* An agent at work: a bar above the bottom bar with Stop, and a mark on each tab it acts on. */
-.agent-bar {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	height: 32px;
-	margin: 4px 0;
-	padding: 0 6px 0 10px;
-	border-radius: 9px;
-	flex-shrink: 0;
-	background: light-dark(rgb(124 58 237 / 10%), rgb(167 139 250 / 16%));
-	color: light-dark(#5b21b6, #ddd6fe);
-	font-size: 12px;
-}
-
-.agent-bar .icon {
-	width: 14px;
-	height: 14px;
-}
-
-.agent-label {
-	flex: 1;
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-}
-
-.agent-stop {
-	height: 22px;
-	padding: 0 10px;
-	border-radius: 6px;
-	background: light-dark(rgb(124 58 237 / 16%), rgb(167 139 250 / 22%));
-	color: inherit;
-	font-weight: 600;
-}
-
-.agent-stop:hover {
-	background: light-dark(rgb(124 58 237 / 24%), rgb(167 139 250 / 32%));
-}
-
-.tab-agent {
-	display: grid;
-	margin-left: auto;
-	color: light-dark(#7c3aed, #a78bfa);
-}
-
-.tab-agent .icon {
 	width: 12px;
 	height: 12px;
 }
@@ -4127,7 +4075,153 @@ button.arc-card:disabled:active {
 	.dl-tile:hover .dl-thumb img {
 		transform: none;
 	}
+}
+
+.icon-agent {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2c.5 3.2 2.8 5.5 6 6-3.2.5-5.5 2.8-6 6-.5-3.2-2.8-5.5-6-6 3.2-.5 5.5-2.8 6-6Z'/%3E%3C/svg%3E");
+}
+
+/* An agent at work: a bar above the bottom bar with Stop, and a mark on each tab it acts on. */
+.agent-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 32px;
+	margin: 4px 0;
+	padding: 0 6px 0 10px;
+	border-radius: 9px;
+	flex-shrink: 0;
+	background: light-dark(rgb(124 58 237 / 10%), rgb(167 139 250 / 16%));
+	color: light-dark(#5b21b6, #ddd6fe);
+	font-size: 12px;
+}
+
+.agent-bar .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.agent-label {
+	flex: 1;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.agent-stop {
+	height: 22px;
+	padding: 0 10px;
+	border-radius: 6px;
+	background: light-dark(rgb(124 58 237 / 16%), rgb(167 139 250 / 22%));
+	color: inherit;
+	font-weight: 600;
+}
+
+.agent-stop:hover {
+	background: light-dark(rgb(124 58 237 / 24%), rgb(167 139 250 / 32%));
+}
+
+.tab-agent {
+	display: grid;
+	margin-left: auto;
+	color: light-dark(#7c3aed, #a78bfa);
+}
+
+.tab-agent .icon {
+	width: 12px;
+	height: 12px;
+}
 
 .favorite.driven {
 	box-shadow: inset 0 0 0 1.5px light-dark(#7c3aed, #a78bfa);
+}
+
+/* A tab group (most often an agent's): its tabs together in Today under a coloured name. */
+.tab-group {
+	--group: #8a8a8a;
+	list-style: none;
+	margin: 2px 0;
+	border-radius: 10px;
+	box-shadow: inset 2px 0 0 var(--group);
+}
+
+.group-gray {
+	--group: #8a8a8a;
+}
+.group-blue {
+	--group: #3b82f6;
+}
+.group-purple {
+	--group: #8b5cf6;
+}
+.group-pink {
+	--group: #ec4899;
+}
+.group-red {
+	--group: #ef4444;
+}
+.group-orange {
+	--group: #f97316;
+}
+.group-yellow {
+	--group: #eab308;
+}
+.group-green {
+	--group: #22c55e;
+}
+.group-cyan {
+	--group: #06b6d4;
+}
+
+.tab-group-header {
+	display: flex;
+	align-items: center;
+	height: 28px;
+	padding-right: 4px;
+}
+
+.tab-group-toggle {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	padding: 0 10px;
+	color: var(--text-muted);
+	font-size: 12px;
+	font-weight: 600;
+	text-align: left;
+}
+
+.tab-group-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	flex-shrink: 0;
+	background: var(--group);
+}
+
+.tab-group-name {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.tab-group-count {
+	margin-left: auto;
+	font-weight: 500;
+	opacity: 0.7;
+}
+
+.tab-group-header .tab-close {
+	opacity: 0;
+}
+
+.tab-group-header:hover .tab-close {
+	opacity: 1;
+}
+
+.tab-group-tabs {
+	padding-left: 6px;
 }

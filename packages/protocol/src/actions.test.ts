@@ -47,6 +47,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	themeId: DEFAULT_THEME_ID,
 	appearance: "Light",
 	downloads: [],
+	groups: [],
 	agent: { enabled: true, clients: 0, driving: [] },
 	...overrides,
 })

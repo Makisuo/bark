@@ -14,6 +14,9 @@ import {
 	type ArcSelection,
 	type ActionId,
 	type AgentState,
+	type GroupColor,
+	GroupId,
+	type TabGroup,
 	type BrowserState,
 	Channel,
 	Overlay,
@@ -341,6 +344,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Without it, every download goes ahead.
 		 */
 		let admitDownload: ((contents: Electron.WebContents) => Promise<boolean>) | null = null
+		/** The tab groups, each with its tabs in the sidebar's order. A tab is in one group at most. */
+		let groups: Array<TabGroup> = []
 
 		const tabIdOf = (contents: Electron.WebContents) => TabId.make(String(contents.id))
 
@@ -405,6 +410,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			themeId: activeTheme(themes).id,
 			appearance: appearance(),
 			arcImport,
+			groups: groupsShown(),
 			agent,
 		})
 
@@ -451,6 +457,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const listener of listeners) listener()
 		}
 
+		/** The groups as the sidebar shows them: with the tabs still open, in its order, none empty. */
+		const groupsShown = (): Array<TabGroup> =>
+			groups.flatMap((group) => {
+				const owner = tabs.get(group.tabs[0] ?? TabId.make(""))?.profile
+				const ordered =
+					owner === undefined
+						? []
+						: owner.order.flatMap(({ id }) =>
+								group.tabs.includes(id) && tabs.has(id) ? [id] : [],
+							)
+				return ordered.length === 0 ? [] : [{ ...group, tabs: ordered }]
+			})
+
+		const groupOf = (tab: TabId) => groups.find((group) => group.tabs.includes(tab))
+
 		const placeOf = (id: TabId) => tabs.get(id)?.profile.order.find((placed) => placed.id === id)
 		const withZone = (placed: Placed, zone: TabZone): Placed => ({ ...placed, zone })
 
@@ -458,6 +479,63 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const owner = tabs.get(id)?.profile
 			if (owner === undefined) return
 			owner.order = moveTab(owner.order, id, zone, index, withZone)
+			publish()
+		}
+
+		/**
+		 * Puts tabs in the group, out of any other, and moves them together in Today: after the group's
+		 * last tab, or to the top of Today for a new group. Tabs of another profile than the group's stay
+		 * out.
+		 */
+		const addToGroup = (id: GroupId, add: ReadonlyArray<TabId>) => {
+			const group = groups.find((each) => each.id === id)
+			if (group === undefined) return
+			const owner = tabs.get(group.tabs[0] ?? add[0] ?? TabId.make(""))?.profile
+			if (owner === undefined) return
+			const joining = add.filter((tab) => tabs.get(tab)?.profile === owner && !group.tabs.includes(tab))
+			groups = groups.map((each) =>
+				each.id === id
+					? { ...each, tabs: [...each.tabs, ...joining] }
+					: { ...each, tabs: each.tabs.filter((tab) => !joining.includes(tab)) },
+			)
+			const today = () => owner.order.filter((placed) => placed.zone === "Today")
+			const together = [...group.tabs]
+			for (const tab of joining) {
+				// `moveTab` counts the index among the zone's other tabs.
+				const others = today().filter((placed) => placed.id !== tab)
+				const last = others.filter((placed) => together.includes(placed.id)).at(-1)
+				const index = last === undefined ? 0 : others.findIndex((placed) => placed.id === last.id) + 1
+				owner.order = moveTab(owner.order, tab, "Today", index, withZone)
+				together.push(tab)
+			}
+			publish()
+		}
+
+		const createGroup = (name: string, color: GroupColor, add: ReadonlyArray<TabId>): GroupId => {
+			const id = GroupId.make(randomUUID())
+			groups = [...groups, { id, name, color, collapsed: false, tabs: [] }]
+			addToGroup(id, add)
+			publish()
+			return id
+		}
+
+		const ungroup = (remove: ReadonlyArray<TabId>) => {
+			groups = groups.map((each) => ({
+				...each,
+				tabs: each.tabs.filter((tab) => !remove.includes(tab)),
+			}))
+			publish()
+		}
+
+		const toggleGroupCollapsed = (id: GroupId) => {
+			groups = groups.map((each) => (each.id === id ? { ...each, collapsed: !each.collapsed } : each))
+			publish()
+		}
+
+		const closeGroup = (id: GroupId) => {
+			const group = groups.find((each) => each.id === id)
+			groups = groups.filter((each) => each.id !== id)
+			for (const tab of group?.tabs ?? []) close(tab)
 			publish()
 		}
 
@@ -1234,6 +1312,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					downloads.openFolder()
 				},
 				StopAgents: stopAgents,
+				ToggleGroupCollapsed: ({ id }) => toggleGroupCollapsed(id),
+				CloseGroup: ({ id }) => closeGroup(id),
 			})
 
 		/** Every profile's downloads go to the one Downloads folder and the one bucket. */
@@ -1629,6 +1709,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				admitDownload = gate
 			},
 			setAgent,
+			createGroup,
+			addToGroup,
+			ungroup,
+			closeGroup,
+			groupOf,
 			/** Calls `listener` after every change to the state; gives back how to stop. */
 			onChange: (listener: () => void) => {
 				listeners.add(listener)

@@ -17,16 +17,45 @@ import {
 	ShellCommand,
 } from "@bark/protocol"
 import { ControlError, ControlRpcs, PROTOCOL_VERSION } from "@bark/control"
-import { DiscoveryJson, discoveryFile, socketPath } from "@bark/control/paths"
+import { DiscoveryJson, discoveryFile, socketPath, socketPid } from "@bark/control/paths"
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer"
 import { Cause, Effect, FiberHandle, Layer, Option, Queue, Schema, Stream } from "effect"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { SocketServer } from "effect/socket"
 import { app, dialog } from "electron"
-import { appendFile, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+	appendFile,
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs"
 import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
 import { makePages } from "./pages.ts"
+import { readAgentSites, sensitiveHost } from "./sites.ts"
+
+/** Whether a process is running: signal 0 only checks. */
+const alive = (pid: number) => {
+	try {
+		process.kill(pid, 0)
+		return true
+	} catch {
+		return false
+	}
+}
+
+/** BOUNDARY: the file is whatever is on disk; a missing one reads as `undefined`. */
+const readTextOrUndefined = (file: string): string | undefined => {
+	try {
+		return readFileSync(file, "utf8")
+	} catch {
+		return undefined
+	}
+}
 
 const encodeDiscovery = Schema.encodeSync(DiscoveryJson)
 const decodeDiscovery = Schema.decodeUnknownOption(DiscoveryJson)
@@ -53,7 +82,17 @@ const DEFAULT_TIMEOUT_MS = 10_000
 const DRIVEN_IDLE_MS = 10 * 60_000
 
 /** What asks the user first. "Allow Until Stopped" covers the rest of it until Stop or agent control is off. */
-type Sensitive = "eval" | "upload" | "sensitive-field" | "clear-data" | "extensions" | "download"
+type Sensitive =
+	| "eval"
+	| "upload"
+	| "sensitive-field"
+	| "clear-data"
+	| "extensions"
+	| "download"
+	| `site:${string}`
+
+/** Requests about a tab that do nothing on its page, so a sensitive site need not be asked about. */
+const OUTSIDE_THE_PAGE: ReadonlySet<string> = new Set(["tab_select", "tab_close", "tab_move"])
 
 const fail = (reason: ControlError["reason"], message: string) => new ControlError({ reason, message })
 
@@ -62,8 +101,9 @@ export const serveControl = Effect.gen(function* () {
 	const browser = yield* Browser
 	const pages = makePages(browser.contentsOf)
 	const profile = app.getPath("userData")
-	const socket = socketPath(profile)
+	const socket = socketPath(profile, process.pid)
 	const logFile = join(profile, "agent-log.ndjson")
+	const sitesFile = join(profile, "agent-sites.json")
 
 	/**
 	 * The connected agents, by the RPC server's client id, and the tabs agents act on with when they last
@@ -123,7 +163,9 @@ export const serveControl = Effect.gen(function* () {
 			const tab = requested ?? browser.activeTabId()
 			log(client, request, tab)
 			if (tab === null) return yield* fail("NoSuchTab", "No tab is open")
-			if (browser.contentsOf(tab) === undefined) return yield* fail("NoSuchTab", `No tab ${tab}`)
+			const contents = browser.contentsOf(tab)
+			if (contents === undefined) return yield* fail("NoSuchTab", `No tab ${tab}`)
+			if (!OUTSIDE_THE_PAGE.has(request)) yield* guardSite(client, contents.getURL())
 			const known = driven.has(tab)
 			driven.set(tab, Date.now())
 			if (!known) {
@@ -198,13 +240,29 @@ export const serveControl = Effect.gen(function* () {
 				: Effect.succeed(contents)
 		})
 
-	/** Agents may open the web, never local files or scripts by URL. */
-	const allowedUrl = (input: string) => {
-		const url = resolveInput(input)
-		return /^(javascript|file):/i.test(url)
-			? Effect.fail(fail("Denied", "javascript: and file: URLs cannot be opened by an agent"))
-			: Effect.succeed(url)
-	}
+	/** Asks the user first when the page is on a site where agents always ask (`sites.ts`). */
+	const guardSite = (client: number, url: string) =>
+		Effect.suspend(() => {
+			const host = sensitiveHost(url, readAgentSites(readTextOrUndefined(sitesFile)))
+			return host === null
+				? Effect.void
+				: ask(
+						client,
+						`site:${host}`,
+						`Let an agent use ${host}?`,
+						`${host} is a site where agents ask first: banking, payments, passwords or account security. The list is in agent-sites.json in the profile.`,
+					)
+		})
+
+	/** Agents may open the web, never local files or scripts by URL; sensitive sites ask first. */
+	const allowedUrl = (client: number, input: string) =>
+		Effect.gen(function* () {
+			const url = resolveInput(input)
+			if (/^(javascript|file):/i.test(url))
+				return yield* fail("Denied", "javascript: and file: URLs cannot be opened by an agent")
+			yield* guardSite(client, url)
+			return url
+		})
 
 	const Handlers = ControlRpcs.toLayer(
 		Effect.succeed(
@@ -228,11 +286,14 @@ export const serveControl = Effect.gen(function* () {
 							),
 						),
 					),
-				tab_open: ({ url, background, zone }, { client }) =>
+				tab_open: ({ url, background, zone, group }, { client }) =>
 					Effect.gen(function* () {
 						yield* enterBrowser(client.id, "tab_open")
-						const resolved = yield* allowedUrl(url)
+						const resolved = yield* allowedUrl(client.id, url)
+						if (group !== undefined && !browser.state().groups.some((each) => each.id === group))
+							return yield* fail("NotAvailable", `No group ${group}`)
 						const tab = browser.openTab("about:blank", background !== true, zone ?? "Today")
+						if (group !== undefined) browser.addToGroup(group, [tab])
 						yield* enter(client.id, "tab_open", tab)
 						return yield* load(tab, resolved, DEFAULT_TIMEOUT_MS)
 					}),
@@ -247,7 +308,7 @@ export const serveControl = Effect.gen(function* () {
 				tab_navigate: ({ tab, url, timeout }, { client }) =>
 					Effect.gen(function* () {
 						const id = yield* enter(client.id, "tab_navigate", tab)
-						const resolved = yield* allowedUrl(url)
+						const resolved = yield* allowedUrl(client.id, url)
 						return yield* load(id, resolved, timeout ?? DEFAULT_TIMEOUT_MS)
 					}),
 				tab_history: ({ tab, go, timeout }, { client }) =>
@@ -269,6 +330,29 @@ export const serveControl = Effect.gen(function* () {
 					enter(client.id, "tab_move", tab).pipe(
 						Effect.map((id) => browser.move(id, zone, index ?? Number.POSITIVE_INFINITY)),
 					),
+
+				group_create: ({ name, color, tabs }, { client }) =>
+					Effect.gen(function* () {
+						yield* enterBrowser(client.id, "group_create")
+						const id = browser.createGroup(name, color ?? "Purple", tabs ?? [])
+						return (
+							browser.state().groups.find((each) => each.id === id) ?? {
+								id,
+								name,
+								color: color ?? "Purple",
+								collapsed: false,
+								tabs: [],
+							}
+						)
+					}),
+				group_add: ({ group, tabs }, { client }) =>
+					enterBrowser(client.id, "group_add").pipe(
+						Effect.map(() => browser.addToGroup(group, tabs)),
+					),
+				group_ungroup: ({ tabs }, { client }) =>
+					enterBrowser(client.id, "group_ungroup").pipe(Effect.map(() => browser.ungroup(tabs))),
+				group_close: ({ group }, { client }) =>
+					enterBrowser(client.id, "group_close").pipe(Effect.map(() => browser.closeGroup(group))),
 
 				action_list: (_, { client }) =>
 					enterBrowser(client.id, "action_list").pipe(
@@ -531,6 +615,12 @@ export const serveControl = Effect.gen(function* () {
 			mkdirSync(dirname(socket), { recursive: true, mode: 0o700 })
 			chmodSync(dirname(socket), 0o700)
 			rmSync(socket, { force: true })
+			// Sockets of Bark processes that are gone, which a crash leaves behind.
+			for (const file of readdirSync(dirname(socket))) {
+				const pid = socketPid(file)
+				if (pid !== null && pid !== process.pid && !alive(pid))
+					rmSync(join(dirname(socket), file), { force: true })
+			}
 		}).pipe(
 			Effect.as(true),
 			Effect.catch((error) =>

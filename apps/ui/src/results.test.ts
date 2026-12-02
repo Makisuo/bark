@@ -51,6 +51,7 @@ const browser: BrowserState = {
 	themeId: DEFAULT_THEME_ID,
 	appearance: "Light",
 	downloads: [],
+	groups: [],
 	agent: { enabled: true, clients: 0, driving: [] },
 }
 

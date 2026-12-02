@@ -27,17 +27,34 @@ export const defaultProfileDir = (platform: NodeJS.Platform = process.platform, 
 export const discoveryFile = (profileDir: string) => join(profileDir, "control.json")
 
 /**
- * The socket sits alone in a directory only its owner can enter. macOS refuses a Unix socket path over
+ * The directory the socket is in, which only its owner can enter. macOS refuses a Unix socket path over
  * 104 bytes, which a profile deep in a temp directory can reach: such a profile's socket directory goes
  * in the temp directory instead, named by a hash of the profile's path.
  */
 const MAX_SOCKET_PATH = 100
 
-export const socketPath = (profileDir: string, platform: NodeJS.Platform = process.platform): string => {
-	const hash = createHash("sha256").update(profileDir).digest("hex").slice(0, 16)
-	if (platform === "win32") return `\\\\.\\pipe\\bark-${hash}`
-	const inProfile = join(profileDir, "Control", "bark.sock")
-	return Buffer.byteLength(inProfile) <= MAX_SOCKET_PATH
+export const socketDir = (profileDir: string): string => {
+	const inProfile = join(profileDir, "Control")
+	return Buffer.byteLength(join(inProfile, "bark-4194304.sock")) <= MAX_SOCKET_PATH
 		? inProfile
-		: join(tmpdir(), `bark-${hash}`, "bark.sock")
+		: join(tmpdir(), `bark-${createHash("sha256").update(profileDir).digest("hex").slice(0, 16)}`)
+}
+
+/**
+ * The socket of the Bark process `pid`. Each process has its own: a Bark still shutting down removes
+ * only its own socket, never that of the one started after it in the same profile.
+ */
+export const socketPath = (
+	profileDir: string,
+	pid: number,
+	platform: NodeJS.Platform = process.platform,
+): string =>
+	platform === "win32"
+		? `\\\\.\\pipe\\bark-${createHash("sha256").update(profileDir).digest("hex").slice(0, 16)}-${pid}`
+		: join(socketDir(profileDir), `bark-${pid}.sock`)
+
+/** The pid a socket in `socketDir` belongs to, or `null` for any other file. */
+export const socketPid = (file: string): number | null => {
+	const match = /^bark-(\d+)\.sock$/.exec(file)
+	return match === null ? null : Number(match[1])
 }
