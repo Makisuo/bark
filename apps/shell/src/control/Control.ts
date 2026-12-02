@@ -869,11 +869,9 @@ export const serveControl = Effect.gen(function* () {
 	const runFork = Effect.runForkWith(services)
 	// A download a driven tab starts asks first: the agent may have clicked something it did not mean to.
 	browser.onDownload((contents) =>
-		Effect.runPromiseWith(services)(
-			ask(0, "download", "Let an agent download a file?", `From ${contents.getURL()}`).pipe(
-				Effect.as(true),
-				Effect.catch(() => Effect.succeed(false)),
-			),
+		ask(0, "download", "Let an agent download a file?", `From ${contents.getURL()}`).pipe(
+			Effect.as(true),
+			Effect.orElseSucceed(() => false),
 		),
 	)
 	let enabled = browser.state().agent.enabled

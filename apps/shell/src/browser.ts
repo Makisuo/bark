@@ -83,7 +83,7 @@ import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
 import { importPlan } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
-import { createDownloads } from "./downloads.ts"
+import { makeDownloads } from "./downloads.ts"
 import { GitHub } from "./github.ts"
 import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS } from "./live-folders.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
@@ -398,7 +398,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Asked before a download a driven tab starts; the control server sets it so the user decides.
 		 * Without it, every download goes ahead.
 		 */
-		let admitDownload: ((contents: Electron.WebContents) => Promise<boolean>) | null = null
+		let admitDownload: ((contents: Electron.WebContents) => Effect.Effect<boolean>) | null = null
 		/** The tab groups, each with its tabs in the sidebar's order. A tab is in one group at most. */
 		let groups: Array<TabGroup> = []
 
@@ -1746,7 +1746,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/** Every profile's downloads go to the one Downloads folder and the one bucket. */
-		const downloads = createDownloads({
+		const downloads = yield* makeDownloads({
 			uiSession: session.defaultSession,
 			window,
 			onChange: publish,
@@ -1757,7 +1757,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// BOUNDARY: Electron types it as always there, but a download the session starts has none.
 				(contents as Electron.WebContents | null) === null ||
 				!drivenOrOpenedByDriven(contents)
-					? Promise.resolve(true)
+					? Effect.succeed(true)
 					: admitDownload(contents),
 		})
 
@@ -2184,7 +2184,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			installExtension: (id: string) => installExtension(id, { session: profile.session }),
 			uninstallExtension: (id: string) => profile.session.extensions.removeExtension(id),
 			/** Whether a download from this page may go ahead; see `admitDownload`. */
-			onDownload: (gate: (contents: Electron.WebContents) => Promise<boolean>) => {
+			onDownload: (gate: (contents: Electron.WebContents) => Effect.Effect<boolean>) => {
 				admitDownload = gate
 			},
 			setAgent,

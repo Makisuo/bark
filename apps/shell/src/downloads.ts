@@ -5,7 +5,7 @@
  * has none.
  */
 import { type Download, type DownloadId, THUMBNAIL_SCHEME } from "@bark/protocol"
-import { Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import {
 	app,
 	type BaseWindow,
@@ -17,14 +17,15 @@ import {
 	type Session,
 	shell,
 } from "electron"
-import { existsSync, readFileSync, writeFile } from "node:fs"
+import { existsSync } from "node:fs"
 import { basename, join } from "node:path"
 import { freeName, MAX_DOWNLOADS, newDownloadId, restoredDownloads, SavedDownload } from "./download-files.ts"
+import { Storage } from "./storage.ts"
+import { makeTimer } from "./timers.ts"
 
 const SavedDownloadsJson = Schema.fromJsonString(Schema.Array(SavedDownload))
 const decodeSavedDownloads = Schema.decodeUnknownOption(SavedDownloadsJson)
 const encodeSavedDownloads = Schema.encodeSync(SavedDownloadsJson)
-const savedDownloadsFile = () => join(app.getPath("userData"), "downloads.json")
 
 /** Progress arrives many times a second; the UI hears of it at most this often. */
 const PROGRESS_INTERVAL_MS = 100
@@ -35,15 +36,6 @@ const THUMBNAIL_MAX = 1024
 /** What a drag out of the window carries under the pointer when the file has no picture yet. */
 const DRAG_ICON_SIZE = 64
 const APP_ICON = join(import.meta.dirname, "../../../assets/brand/app-icon.png")
-
-/** BOUNDARY: the file is whatever is on disk; a missing one reads as `undefined`. */
-const readText = (file: string): string | undefined => {
-	try {
-		return readFileSync(file, "utf8")
-	} catch {
-		return undefined
-	}
-}
 
 const stateOf = (item: DownloadItem, done: "completed" | "cancelled" | "interrupted" | null) =>
 	done === "completed"
@@ -59,15 +51,12 @@ const stateOf = (item: DownloadItem, done: "completed" | "cancelled" | "interrup
 const publicOf = ({ path: _path, ...download }: SavedDownload): Download => download
 
 /** The Quick Look thumbnail of the file, or its icon in the Finder when Quick Look has none. */
-const pictureOf = async (path: string, size: number): Promise<NativeImage> => {
-	try {
-		const thumbnail = await nativeImage.createThumbnailFromPath(path, { width: size, height: size })
-		if (!thumbnail.isEmpty()) return thumbnail
-	} catch {
+const pictureOf = (path: string, size: number): Effect.Effect<NativeImage> =>
+	Effect.tryPromise(() => nativeImage.createThumbnailFromPath(path, { width: size, height: size })).pipe(
+		Effect.filterOrFail((thumbnail) => !thumbnail.isEmpty()),
 		// Not every file has a thumbnail; its icon stands in.
-	}
-	return app.getFileIcon(path, { size: "large" })
-}
+		Effect.catch(() => Effect.promise(() => app.getFileIcon(path, { size: "large" }))),
+	)
 
 export interface DownloadsOptions {
 	/** The session the UI's views load in, which gets the thumbnails' scheme. */
@@ -81,28 +70,35 @@ export interface DownloadsOptions {
 	 * Whether a download the page started may go ahead. It waits, paused, for the answer, and is
 	 * cancelled on a no: a tab an agent drives asks the user first.
 	 */
-	readonly admit: (contents: Electron.WebContents) => Promise<boolean>
+	readonly admit: (contents: Electron.WebContents) => Effect.Effect<boolean>
 }
 
-export const createDownloads = (options: DownloadsOptions) => {
-	const decoded = decodeSavedDownloads(readText(savedDownloadsFile()))
-	let downloads: Array<SavedDownload> =
-		decoded._tag === "Some" ? restoredDownloads(decoded.value, existsSync) : []
+/**
+ * The bucket. Whether a file is there is asked with `existsSync`, not through `FileSystem`: Electron
+ * wants a download's path set before `will-download` returns, and a menu built before it pops up.
+ */
+export const makeDownloads = Effect.fn("Downloads.make")(function* (options: DownloadsOptions) {
+	const storage = yield* Storage
+	const context = yield* Effect.context<never>()
+	const runFork = Effect.runForkWith(context)
+	const savedFile = join(app.getPath("userData"), "downloads.json")
+	let downloads: Array<SavedDownload> = Option.match(decodeSavedDownloads(yield* storage.read(savedFile)), {
+		onNone: () => [],
+		onSome: (saved) => restoredDownloads(saved, existsSync),
+	})
 	/** The downloads still arriving, which can be cancelled. */
 	const items = new Map<DownloadId, DownloadItem>()
 	/** Pictures already made, by id and size; a drag out takes the smallest one there is. */
 	const pictures = new Map<string, NativeImage>()
-	let progressTimer: ReturnType<typeof setTimeout> | undefined
-	let saveTimer: ReturnType<typeof setTimeout> | undefined
+	const progress = yield* makeTimer
+	const saving = yield* makeTimer
+	const heard = Effect.sync(options.onChange)
 
-	const save = () => {
-		clearTimeout(saveTimer)
-		saveTimer = setTimeout(() => {
-			writeFile(savedDownloadsFile(), encodeSavedDownloads(downloads), (error) => {
-				if (error !== null) console.warn("Could not save the downloads", error)
-			})
-		}, SAVE_DELAY_MS)
-	}
+	const save = () =>
+		saving.restart(
+			SAVE_DELAY_MS,
+			Effect.suspend(() => storage.write(savedFile, encodeSavedDownloads(downloads))),
+		)
 
 	/** The Dock icon's progress bar: the share of every download still arriving that has arrived. */
 	const showProgress = () => {
@@ -118,15 +114,9 @@ export const createDownloads = (options: DownloadsOptions) => {
 		save()
 		showProgress()
 		if (immediately) {
-			clearTimeout(progressTimer)
-			progressTimer = undefined
+			progress.cancel()
 			options.onChange()
-		} else if (progressTimer === undefined) {
-			progressTimer = setTimeout(() => {
-				progressTimer = undefined
-				options.onChange()
-			}, PROGRESS_INTERVAL_MS)
-		}
+		} else progress.startIfIdle(PROGRESS_INTERVAL_MS, heard)
 	}
 
 	const update = (id: DownloadId, change: (download: SavedDownload) => SavedDownload) => {
@@ -175,9 +165,12 @@ export const createDownloads = (options: DownloadsOptions) => {
 				changed(before !== state)
 			})
 			item.pause()
-			void options.admit(contents).then(
-				(allowed) => (allowed ? item.resume() : item.cancel()),
-				() => item.cancel(),
+			runFork(
+				options.admit(contents).pipe(
+					// An answer that never comes is a no.
+					Effect.catchCause(() => Effect.succeed(false)),
+					Effect.map((allowed) => (allowed ? item.resume() : item.cancel())),
+				),
 			)
 			item.once("done", (_done, state) => {
 				items.delete(id)
@@ -193,7 +186,7 @@ export const createDownloads = (options: DownloadsOptions) => {
 			})
 		})
 
-	options.uiSession.protocol.handle(THUMBNAIL_SCHEME, async (request) => {
+	const thumbnail = Effect.fn("Downloads.thumbnail")(function* (request: Request) {
 		const url = new URL(request.url)
 		const id = decodeURIComponent(url.pathname.slice(1))
 		const download = downloads.find((each) => each.id === id)
@@ -203,13 +196,16 @@ export const createDownloads = (options: DownloadsOptions) => {
 		const asked = Number(url.searchParams.get("size"))
 		const size = Math.min(THUMBNAIL_MAX, Math.max(THUMBNAIL_MIN, Number.isFinite(asked) ? asked : 128))
 		const key = `${id}:${size}`
-		const picture = pictures.get(key) ?? (await pictureOf(download.path, size))
+		const picture = pictures.get(key) ?? (yield* pictureOf(download.path, size))
 		if (picture.isEmpty()) return new Response(null, { status: 404 })
 		pictures.set(key, picture)
 		return new Response(new Uint8Array(picture.toPNG()), {
 			headers: { "content-type": "image/png", "cache-control": "max-age=3600" },
 		})
 	})
+	options.uiSession.protocol.handle(THUMBNAIL_SCHEME, (request) =>
+		Effect.runPromiseWith(context)(thumbnail(request)),
+	)
 
 	const dragIcon = (id: DownloadId): NativeImage => {
 		const made = [...pictures].filter(([key]) => key.startsWith(`${id}:`)).map(([, picture]) => picture)
@@ -291,14 +287,16 @@ export const createDownloads = (options: DownloadsOptions) => {
 					label: "Move to Trash",
 					enabled: done,
 					click: () =>
-						void shell
-							.trashItem(download.path)
-							.then(() => remove(id))
-							.catch((error: unknown) =>
-								console.warn(`Could not trash ${download.path}`, error),
+						void runFork(
+							Effect.tryPromise(() => shell.trashItem(download.path)).pipe(
+								Effect.andThen(Effect.sync(() => remove(id))),
+								Effect.catch((error) =>
+									Effect.logWarning(`Could not trash ${download.path}`, error),
+								),
 							),
+						),
 				},
 			]).popup({ window: options.window })
 		},
 	}
-}
+})
