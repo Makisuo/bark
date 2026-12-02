@@ -100,8 +100,19 @@ bark mcp                                        # MCP on stdio: claude mcp add b
 ```
 
 `bark --help` lists every command; each request in `ControlRpcs` has one, and `bark mcp` offers the same
-requests as tools (`--caps manage,eval` or `all` for more than the core ones). `bark launch` starts Bark
-from this workspace and waits for its socket (`--window background` by default, or `hidden`).
+requests as tools (`--caps manage,eval` or `all` for more than the core ones; an unknown name is an error).
+`bark launch` starts Bark from this workspace and waits for its socket (`--window background` by default,
+or `hidden`).
+
+- **MCP tools** answer in short text, not JSON with a schema: a page's status is one line
+  (`"Title" — url (tab 4) · navigated`), a request that returns nothing says `ok`, `state` lists only the
+  tabs, their groups and who is connected, and a failure reads `StaleRef: …`. Each tool carries MCP's
+  read-only, destructive, idempotent and open-world hints, from `COMMANDS`; closing tabs or groups,
+  clearing site data and uninstalling extensions are the destructive ones.
+- **Your own tabs**: an agent should open its tabs with `tab_open` (`background: true`) and pass their ids.
+  A tool called without a tab acts on the tab that MCP session last opened or acted on, not on whatever
+  the user is looking at; once that tab is gone, a read falls back to the active tab and anything else
+  fails. The CLI acts on `--tab`, else the active tab.
 
 - **Refs** come from a snapshot and name one element of one page. They are never reused in a tab, so a ref
   from before a navigation fails with `StaleRef` instead of naming another element.

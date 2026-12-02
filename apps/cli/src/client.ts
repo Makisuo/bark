@@ -6,7 +6,7 @@ import { ControlError, ControlRpcs, PROTOCOL_VERSION } from "@bark/control"
 import { defaultProfileDir, DiscoveryJson, discoveryFile } from "@bark/control/paths"
 import * as NodeSocket from "@effect/platform-node/NodeSocket"
 import { Effect, FileSystem, Layer, Option, Schema } from "effect"
-import { RpcClient, type RpcClientError, RpcSerialization } from "effect/rpc"
+import { type Rpc, RpcClient, type RpcClientError, RpcSerialization } from "effect/rpc"
 
 export type BarkClient = RpcClient.FromGroup<typeof ControlRpcs, RpcClientError.RpcClientError>
 
@@ -45,11 +45,45 @@ export const protocolLayer = (path: string) =>
 		Layer.provide(RpcSerialization.layerNdjson),
 	)
 
+/**
+ * The payload without its keys whose value is `undefined`. A request's optional fields are optional keys,
+ * which encode only when absent, while callers pass `undefined` for a flag that was not given.
+ */
+export const withoutUndefined = <Payload extends object>(payload: Payload): Payload =>
+	// SAFETY: every key dropped is optional, as only optional keys may hold `undefined`, so what is left
+	// still has `Payload`'s shape.
+	Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== undefined)) as Payload
+
+/** Any request's payload, as a caller builds it. */
+export type RequestPayload = Rpc.PayloadConstructor<ControlRpcs>
+/** The options every client method takes after its payload. */
+type CallOptions = Parameters<BarkClient["state"]>[1]
+/** Calls one request, as the client's own method for it would. */
+type Call = (payload: RequestPayload, options?: CallOptions) => ReturnType<BarkClient[keyof BarkClient]>
+
+/** `client` with every request's payload passed through `withoutUndefined` first. */
+const lenient = (client: BarkClient): BarkClient => {
+	// SAFETY: each method takes its own request's payload; the wrapper passes the same payload on, less
+	// its undefined keys, so it takes and returns exactly what the method does.
+	const methods = client as unknown as Readonly<Record<string, Call>>
+	const wrapped = Object.fromEntries(
+		Object.entries(methods).map(([tag, method]) => [
+			tag,
+			(payload: RequestPayload, options?: CallOptions) => method(withoutUndefined(payload), options),
+		]),
+	)
+	// SAFETY: `wrapped` has a method for every tag of the group, with the signature of the one it wraps.
+	return wrapped as unknown as BarkClient
+}
+
+/** A client of the group over the current protocol, which drops undefined payload keys. */
+export const makeClient = RpcClient.make(ControlRpcs).pipe(Effect.map(lenient))
+
 /** Connects to the Bark running in `profile` for the length of `use`. */
 export const withBark = <A, E, R>(profile: string, use: (client: BarkClient) => Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
 		const socket = yield* discover(profile)
 		return yield* Effect.scoped(
-			RpcClient.make(ControlRpcs).pipe(Effect.flatMap(use), Effect.provide(protocolLayer(socket))),
+			makeClient.pipe(Effect.flatMap(use), Effect.provide(protocolLayer(socket))),
 		)
 	})

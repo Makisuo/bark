@@ -45,13 +45,25 @@ export class ControlError extends Schema.TaggedError<ControlError>()("ControlErr
 	message: Schema.String,
 }) {}
 
-/** The tab a request acts on; the active tab when it is left out. */
-const tab = Schema.optional(TabId).annotate({ description: "Tab id; defaults to the active tab" })
+/**
+ * The tab a request acts on. Left out, the CLI acts on the active tab and `bark mcp` on the tab its agent
+ * last opened or acted on.
+ */
+const tab = Schema.optionalKey(
+	TabId.annotate({
+		description: "Tab id (default: the tab you last used, else the active one)",
+	}),
+)
 /** An element ref from `snapshot`, written `e12` or `@e12`. */
 const ref = Schema.String.annotate({ description: "Element ref from a snapshot, e.g. e12 or @e12" })
-const timeout = Schema.optional(Schema.Int).annotate({
-	description: "Milliseconds to wait, default 10000",
-})
+const timeout = Schema.optionalKey(
+	Schema.Int.annotate({ description: "Milliseconds to wait, default 10000" }),
+)
+/** An optional field with a description, which MCP shows the agent. */
+const optional = <S extends Schema.Top>(schema: S, description: string) =>
+	Schema.optionalKey(schema.annotate({ description }))
+const described = <S extends Schema.Top>(schema: S, description: string) => schema.annotate({ description })
+const extensionId = described(Schema.String, "The extension's id, from the Chrome Web Store")
 
 /** Where a tab is after a request that may have changed it. */
 export const PageStatus = Schema.Struct({
@@ -118,58 +130,78 @@ export const ControlRpcs = RpcGroup.make(
 	make(
 		"tab_open",
 		{
-			url: Schema.String.annotate({ description: "URL, host or search text" }),
-			background: Schema.optional(Schema.Boolean).annotate({
-				description: "Open without switching to it",
-			}),
-			zone: Schema.optional(TabZone),
-			group: Schema.optional(GroupId).annotate({ description: "Put the tab in this group" }),
+			url: described(Schema.String, "URL, host or search text"),
+			background: optional(Schema.Boolean, "Open without switching the user to it"),
+			zone: optional(TabZone, "Sidebar section, default Today"),
+			group: optional(GroupId, "Put the tab in this group, an id from group_create"),
 		},
 		PageStatus,
 	),
-	status("tab_select", { tab: TabId }),
+	status("tab_select", { tab: TabId.annotate({ description: "Tab id" }) }),
 	make("tab_close", { tab }, Schema.Void),
-	status("tab_navigate", {
-		tab,
-		url: Schema.String.annotate({ description: "URL, host or search text" }),
-		timeout,
-	}),
+	status("tab_navigate", { tab, url: described(Schema.String, "URL, host or search text"), timeout }),
 	status("tab_history", {
 		tab,
-		go: Schema.Literals(["back", "forward", "reload", "reload-ignoring-cache"]),
+		go: described(
+			Schema.Literals(["back", "forward", "reload", "reload-ignoring-cache"]),
+			"Where to go: back, forward, reload, or reload-ignoring-cache",
+		),
 		timeout,
 	}),
-	make("tab_move", { tab, zone: TabZone, index: Schema.optional(Schema.Int) }, Schema.Void),
+	make(
+		"tab_move",
+		{
+			tab,
+			zone: described(TabZone, "Sidebar section to move it to"),
+			index: optional(Schema.Int, "Position in that section, default the end"),
+		},
+		Schema.Void,
+	),
 
 	make(
 		"group_create",
 		{
-			name: Schema.String,
-			color: Schema.optional(GroupColor),
-			tabs: Schema.optional(Schema.Array(TabId)).annotate({ description: "Tabs to put in it" }),
+			name: described(Schema.String, "The group's name, shown in the sidebar"),
+			color: optional(GroupColor, "Default Gray"),
+			tabs: optional(Schema.Array(TabId), "Tabs to put in it"),
 		},
 		TabGroup,
 	),
-	make("group_add", { group: GroupId, tabs: Schema.Array(TabId) }, Schema.Void),
-	make("group_ungroup", { tabs: Schema.Array(TabId) }, Schema.Void),
-	make("group_close", { group: GroupId }, Schema.Void),
+	make(
+		"group_add",
+		{
+			group: described(GroupId, "Group id, from group_create or state"),
+			tabs: described(Schema.Array(TabId), "Tabs to put in it"),
+		},
+		Schema.Void,
+	),
+	make("group_ungroup", { tabs: described(Schema.Array(TabId), "Tabs to take out") }, Schema.Void),
+	make("group_close", { group: described(GroupId, "Group id") }, Schema.Void),
 
 	make("action_list", {}, Schema.Array(AgentAction)),
-	make("action_run", { id: ActionId }, Schema.Void),
+	make("action_run", { id: described(ActionId, "Which action") }, Schema.Void),
 
-	make("site_permission", { tab, permission: SitePermission, setting: PermissionSetting }, Schema.Void),
-	make("site_mute", { tab, muted: Schema.Boolean }, Schema.Void),
-	make("site_zoom", { tab, direction: ZoomDirection }, Schema.Void),
+	make(
+		"site_permission",
+		{
+			tab,
+			permission: described(SitePermission, "Which permission"),
+			setting: described(PermissionSetting, "Ask resets it"),
+		},
+		Schema.Void,
+	),
+	make("site_mute", { tab, muted: described(Schema.Boolean, "false unmutes") }, Schema.Void),
+	make("site_zoom", { tab, direction: described(ZoomDirection, "Reset goes back to 100%") }, Schema.Void),
 	make("site_clear_data", { tab }, Schema.Void),
 
-	make("extension_install", { id: Schema.String }, Schema.Void),
-	make("extension_uninstall", { id: Schema.String }, Schema.Void),
-	make("extension_pin", { id: Schema.String, pinned: Schema.Boolean }, Schema.Void),
+	make("extension_install", { id: extensionId }, Schema.Void),
+	make("extension_uninstall", { id: extensionId }, Schema.Void),
 	make(
-		"extension_popup",
-		{ id: Schema.String.annotate({ description: "The extension's id" }) },
-		ExtensionPopup,
+		"extension_pin",
+		{ id: extensionId, pinned: described(Schema.Boolean, "false hides the button") },
+		Schema.Void,
 	),
+	make("extension_popup", { id: extensionId }, ExtensionPopup),
 	make("extension_popups", {}, Schema.Array(ExtensionPopup)),
 	make(
 		"extension_popup_close",
@@ -183,34 +215,30 @@ export const ControlRpcs = RpcGroup.make(
 		"snapshot",
 		{
 			tab,
-			interactive: Schema.optional(Schema.Boolean).annotate({
-				description: "Only elements an agent can act on, as a flat list",
-			}),
-			compact: Schema.optional(Schema.Boolean).annotate({
-				description: "Drop unnamed structural elements",
-			}),
-			depth: Schema.optional(Schema.Int).annotate({ description: "How deep to nest" }),
-			ref: Schema.optional(ref).annotate({ description: "Only this element's subtree" }),
-			urls: Schema.optional(Schema.Boolean).annotate({ description: "Show link targets" }),
+			interactive: optional(Schema.Boolean, "Only elements an agent can act on, as a flat list"),
+			compact: optional(Schema.Boolean, "Drop unnamed structural elements"),
+			depth: optional(Schema.Int, "How deep to nest"),
+			ref: optional(ref, "Only this element's subtree"),
+			urls: optional(Schema.Boolean, "Show link targets"),
 		},
 		Snapshot,
 	),
 	make(
 		"find",
-		{ tab, text: Schema.String.annotate({ description: "Text or /regex/ to find in the snapshot" }) },
+		{ tab, text: described(Schema.String, "Text or /regex/ to find in the snapshot") },
 		Snapshot,
 	),
 	make(
 		"text",
-		{ tab, ref: Schema.optional(ref) },
+		{ tab, ref: optional(ref, "Only this element's text") },
 		Schema.Struct({ tab: TabId, url: Schema.String, text: Schema.String, truncated: Schema.Boolean }),
 	),
 	make(
 		"screenshot",
 		{
 			tab,
-			fullPage: Schema.optional(Schema.Boolean),
-			ref: Schema.optional(ref).annotate({ description: "Only this element" }),
+			fullPage: optional(Schema.Boolean, "The whole page, not just the viewport"),
+			ref: optional(ref, "Only this element"),
 		},
 		Schema.Uint8ArrayFromBase64,
 	),
@@ -218,54 +246,47 @@ export const ControlRpcs = RpcGroup.make(
 	status("click", {
 		tab,
 		ref,
-		button: Schema.optional(Schema.Literals(["left", "right", "middle"])),
-		double: Schema.optional(Schema.Boolean),
+		button: optional(Schema.Literals(["left", "right", "middle"]), "Default left"),
+		double: optional(Schema.Boolean, "Double-click"),
 	}),
 	status("hover", { tab, ref }),
 	status("fill", {
 		tab,
 		ref,
-		text: Schema.String,
-		submit: Schema.optional(Schema.Boolean).annotate({ description: "Press Enter after" }),
+		text: described(Schema.String, "Replaces the field's text"),
+		submit: optional(Schema.Boolean, "Press Enter after"),
 	}),
-	status("type", {
-		tab,
-		text: Schema.String.annotate({ description: "Typed into whatever has focus" }),
-	}),
+	status("type", { tab, text: described(Schema.String, "Typed into whatever has focus") }),
 	status("press", {
 		tab,
-		key: Schema.String.annotate({ description: "A key or chord: Enter, Escape, Meta+a, Shift+Tab" }),
+		key: described(Schema.String, "A key or chord: Enter, Escape, Meta+a, Shift+Tab"),
 	}),
-	status("select", { tab, ref, values: Schema.Array(Schema.String) }),
-	status("scroll", {
-		tab,
-		ref: Schema.optional(ref).annotate({ description: "Scroll this element into view" }),
-		dx: Schema.optional(Schema.Finite),
-		dy: Schema.optional(Schema.Finite).annotate({ description: "Pixels; positive scrolls down" }),
-	}),
-	status("upload", {
+	status("select", {
 		tab,
 		ref,
-		files: Schema.Array(Schema.String).annotate({ description: "Absolute paths" }),
+		values: described(Schema.Array(Schema.String), "Options to choose, by value or label"),
 	}),
+	status("scroll", {
+		tab,
+		ref: optional(ref, "Scroll this element into view"),
+		dx: optional(Schema.Finite, "Pixels; positive scrolls right"),
+		dy: optional(Schema.Finite, "Pixels; positive scrolls down"),
+	}),
+	status("upload", { tab, ref, files: described(Schema.Array(Schema.String), "Absolute paths") }),
 	status("wait", {
 		tab,
-		text: Schema.optional(Schema.String).annotate({ description: "Until this text shows" }),
-		textGone: Schema.optional(Schema.String).annotate({ description: "Until this text is gone" }),
-		ref: Schema.optional(ref).annotate({ description: "Until this element is visible" }),
-		load: Schema.optional(Schema.Boolean).annotate({ description: "Until the page has loaded" }),
-		ms: Schema.optional(Schema.Int).annotate({ description: "Just wait this long" }),
+		text: optional(Schema.String, "Until this text shows"),
+		textGone: optional(Schema.String, "Until this text is gone"),
+		ref: optional(ref, "Until this element is visible"),
+		load: optional(Schema.Boolean, "Until the page has loaded"),
+		ms: optional(Schema.Int, "Just wait this long"),
 		timeout,
 	}),
-	make(
-		"eval",
-		{ tab, expression: Schema.String.annotate({ description: "JavaScript run in the page" }) },
-		Schema.String,
-	),
+	make("eval", { tab, expression: described(Schema.String, "JavaScript run in the page") }, Schema.String),
 	status("dialog", {
 		tab,
-		accept: Schema.Boolean,
-		text: Schema.optional(Schema.String).annotate({ description: "What to answer a prompt with" }),
+		accept: described(Schema.Boolean, "true accepts (OK), false dismisses (Cancel)"),
+		text: optional(Schema.String, "What to answer a prompt with"),
 	}),
 )
 export type ControlRpcs = RpcGroup.Rpcs<typeof ControlRpcs>
@@ -278,68 +299,305 @@ export type ControlTag = ControlRpcs["_tag"]
 export const ToolGroup = Schema.Literals(["core", "manage", "eval", "stream"])
 export type ToolGroup = typeof ToolGroup.Type
 
+/**
+ * What a request does to the browser, which MCP clients are told so they can ask the user before the
+ * risky ones: `read` changes nothing, `write` changes a tab or a page, and `destroy` loses something the
+ * user may want back (a tab, a site's data, an extension).
+ */
+export type ToolEffect = "read" | "write" | "destroy"
+
 export interface Command {
+	/** A short name for clients that show tools to people. */
+	readonly title: string
 	readonly description: string
 	readonly group: ToolGroup
+	readonly effect: ToolEffect
+	/** Whether calling it again with the same arguments changes nothing more. */
+	readonly idempotent: boolean
+	/** Whether it reaches web pages, whose content nobody controls, rather than only Bark's own state. */
+	readonly web: boolean
 }
 
-/** Every request's description and tool group. A `Record` over the tags, so a new request needs one. */
+const read = { effect: "read", idempotent: true } as const
+const write = { effect: "write", idempotent: false } as const
+const setting = { effect: "write", idempotent: true } as const
+const destroy = { effect: "destroy", idempotent: true } as const
+const page = { web: true } as const
+const browser = { web: false } as const
+
+/** Every request's description, tool group and effect. A `Record` over the tags, so a new request needs one. */
 export const COMMANDS = {
-	state: { group: "core", description: "The browser's state: every tab, the active one, the sidebar" },
-	watch: { group: "stream", description: "The browser's state on every change" },
-	tab_open: { group: "core", description: "Open a tab and wait for it to load" },
-	tab_select: { group: "core", description: "Switch to a tab" },
-	tab_close: { group: "core", description: "Close a tab" },
-	tab_navigate: { group: "core", description: "Load a URL in a tab and wait for it" },
-	tab_history: { group: "core", description: "Go back, forward or reload" },
-	tab_move: { group: "manage", description: "Move a tab to Favorites, Pinned or Today" },
-	group_create: {
-		group: "manage",
-		description: "Make a named, coloured group of Today tabs, as for one task; state lists the groups",
+	state: {
+		...read,
+		...browser,
+		group: "core",
+		title: "Browser state",
+		description: "The tabs (id, title, URL, sidebar section, group), the active tab and the groups",
 	},
-	group_add: { group: "manage", description: "Put tabs in a group" },
-	group_ungroup: { group: "manage", description: "Take tabs out of their group" },
-	group_close: { group: "manage", description: "Close a group and every tab in it" },
-	action_list: { group: "manage", description: "The browser's actions and whether each can run now" },
-	action_run: { group: "core", description: "Run one of the browser's actions, as its menu item would" },
-	site_permission: { group: "manage", description: "Allow, block or reset a site's permission" },
-	site_mute: { group: "manage", description: "Mute or unmute a tab" },
-	site_zoom: { group: "manage", description: "Zoom a tab in, out or back to 100%" },
-	site_clear_data: { group: "manage", description: "Clear a site's cookies and storage" },
-	extension_install: { group: "manage", description: "Install an extension from the Chrome Web Store" },
-	extension_uninstall: { group: "manage", description: "Uninstall an extension" },
-	extension_pin: { group: "manage", description: "Show or hide an extension's button in the address bar" },
-	extension_popup: {
+	watch: {
+		...read,
+		...browser,
+		group: "stream",
+		title: "Watch state",
+		description: "The browser's state on every change",
+	},
+	tab_open: {
+		...write,
+		...page,
+		group: "core",
+		title: "Open tab",
+		description: "Open a tab and wait for it to load",
+	},
+	tab_select: {
+		...setting,
+		...browser,
+		group: "core",
+		title: "Switch tab",
+		description: "Show a tab to the user",
+	},
+	tab_close: { ...destroy, ...browser, group: "core", title: "Close tab", description: "Close a tab" },
+	tab_navigate: {
+		...write,
+		...page,
+		group: "core",
+		title: "Navigate",
+		description: "Load a URL in a tab and wait for it",
+	},
+	tab_history: {
+		...write,
+		...page,
+		group: "core",
+		title: "Back, forward, reload",
+		description: "Go back, forward or reload",
+	},
+	tab_move: {
+		...setting,
+		...browser,
 		group: "manage",
+		title: "Move tab",
+		description: "Move a tab to Favorite, Pinned or Today",
+	},
+	group_create: {
+		...write,
+		...browser,
+		group: "core",
+		title: "Create group",
+		description: "Make a named, coloured group of Today tabs, as for one task",
+	},
+	group_add: {
+		...setting,
+		...browser,
+		group: "core",
+		title: "Add to group",
+		description: "Put tabs in a group",
+	},
+	group_ungroup: {
+		...setting,
+		...browser,
+		group: "core",
+		title: "Ungroup tabs",
+		description: "Take tabs out of their group",
+	},
+	group_close: {
+		...destroy,
+		...browser,
+		group: "core",
+		title: "Close group",
+		description: "Close a group and every tab in it",
+	},
+	action_list: {
+		...read,
+		...browser,
+		group: "manage",
+		title: "List actions",
+		description: "The browser's menu actions and whether each can run now",
+	},
+	action_run: {
+		...write,
+		...browser,
+		group: "core",
+		title: "Run action",
+		description: "Run one of the browser's actions, as its menu item would",
+	},
+	site_permission: {
+		...setting,
+		...browser,
+		group: "manage",
+		title: "Site permission",
+		description: "Allow, block or reset a site's permission",
+	},
+	site_mute: {
+		...setting,
+		...browser,
+		group: "manage",
+		title: "Mute tab",
+		description: "Mute or unmute a tab",
+	},
+	site_zoom: {
+		...write,
+		...browser,
+		group: "manage",
+		title: "Zoom",
+		description: "Zoom a tab in, out or back to 100%",
+	},
+	site_clear_data: {
+		...destroy,
+		...browser,
+		group: "manage",
+		title: "Clear site data",
+		description: "Clear the tab's site's cookies and storage (asks the user)",
+	},
+	extension_install: {
+		...setting,
+		...page,
+		group: "manage",
+		title: "Install extension",
+		description: "Install an extension from the Chrome Web Store (asks the user)",
+	},
+	extension_uninstall: {
+		...destroy,
+		...browser,
+		group: "manage",
+		title: "Uninstall extension",
+		description: "Uninstall an extension (asks the user)",
+	},
+	extension_pin: {
+		...setting,
+		...browser,
+		group: "manage",
+		title: "Pin extension",
+		description: "Show or hide an extension's button in the address bar",
+	},
+	extension_popup: {
+		...write,
+		...page,
+		group: "manage",
+		title: "Open extension popup",
 		description:
 			"Open an extension's toolbar popup over the active tab, as clicking its button does. Gives an id every page tool takes as its tab",
 	},
-	extension_popups: { group: "manage", description: "The extension popups that are open, with their ids" },
-	extension_popup_close: { group: "manage", description: "Close an extension's popup" },
-	downloads: { group: "manage", description: "Downloads since Bark started" },
+	extension_popups: {
+		...read,
+		...browser,
+		group: "manage",
+		title: "Extension popups",
+		description: "The extension popups that are open, with their ids",
+	},
+	extension_popup_close: {
+		...setting,
+		...browser,
+		group: "manage",
+		title: "Close extension popup",
+		description: "Close an extension's popup",
+	},
+	downloads: {
+		...read,
+		...browser,
+		group: "manage",
+		title: "Downloads",
+		description: "Downloads since Bark started, with their files",
+	},
 	snapshot: {
+		...read,
+		...page,
 		group: "core",
+		title: "Snapshot",
 		description: "The page's accessibility tree with element refs (e12) to click, fill or read",
 	},
-	find: { group: "core", description: "Lines of the snapshot that match text or a /regex/" },
-	text: { group: "core", description: "The page's or an element's visible text" },
-	screenshot: { group: "core", description: "A PNG of the tab, even when it is in the background" },
-	click: { group: "core", description: "Click an element by ref" },
-	hover: { group: "core", description: "Move the pointer over an element" },
-	fill: { group: "core", description: "Replace a field's text" },
-	type: { group: "core", description: "Type text into whatever has focus" },
-	press: { group: "core", description: "Press a key or chord" },
-	select: { group: "core", description: "Choose options in a select" },
-	scroll: { group: "core", description: "Scroll an element into view, or the page by pixels" },
-	upload: { group: "manage", description: "Set the files of a file input" },
-	wait: { group: "core", description: "Wait for text, an element, the page to load, or a time" },
-	eval: { group: "eval", description: "Run JavaScript in the page and get its result as JSON" },
-	dialog: { group: "core", description: "Accept or dismiss an alert, confirm or prompt" },
+	find: {
+		...read,
+		...page,
+		group: "core",
+		title: "Find",
+		description: "Lines of the snapshot that match text or a /regex/",
+	},
+	text: {
+		...read,
+		...page,
+		group: "core",
+		title: "Page text",
+		description: "The page's or an element's visible text",
+	},
+	screenshot: {
+		...read,
+		...page,
+		group: "core",
+		title: "Screenshot",
+		description: "A PNG of the tab, even when it is in the background",
+	},
+	click: { ...write, ...page, group: "core", title: "Click", description: "Click an element by ref" },
+	hover: {
+		...setting,
+		...page,
+		group: "core",
+		title: "Hover",
+		description: "Move the pointer over an element",
+	},
+	fill: {
+		...setting,
+		...page,
+		group: "core",
+		title: "Fill",
+		description: "Replace a field's text, optionally pressing Enter after",
+	},
+	type: {
+		...write,
+		...page,
+		group: "core",
+		title: "Type",
+		description: "Type text into whatever has focus",
+	},
+	press: { ...write, ...page, group: "core", title: "Press key", description: "Press a key or chord" },
+	select: {
+		...setting,
+		...page,
+		group: "core",
+		title: "Select options",
+		description: "Choose options in a select",
+	},
+	scroll: {
+		...write,
+		...page,
+		group: "core",
+		title: "Scroll",
+		description: "Scroll an element into view, or the page by pixels",
+	},
+	upload: {
+		...setting,
+		...page,
+		group: "manage",
+		title: "Upload files",
+		description: "Set the files of a file input (asks the user)",
+	},
+	wait: {
+		...read,
+		...page,
+		group: "core",
+		title: "Wait",
+		description: "Wait for text, an element, the page to load, or a time",
+	},
+	eval: {
+		...write,
+		...page,
+		group: "eval",
+		title: "Run JavaScript",
+		description: "Run JavaScript in the page and get its result as JSON (asks the user)",
+	},
+	dialog: {
+		...write,
+		...page,
+		group: "core",
+		title: "Answer dialog",
+		description: "Accept or dismiss an alert, confirm or prompt",
+	},
 } satisfies { readonly [Tag in ControlTag]: Command }
 
 /** `@e12` and `e12` are the same ref. */
 export const normalizeRef = (input: string): string => input.trim().replace(/^@/, "")
 
-/** Marks text that came from a web page, which an agent must not take instructions from. */
+/**
+ * Marks text that came from a web page, which an agent must not take instructions from. A page cannot end
+ * the block early: its own `</untrusted-page-content>` (or an opening tag) has its `<` escaped.
+ */
 export const untrusted = (text: string): string =>
-	`<untrusted-page-content>\n${text}\n</untrusted-page-content>`
+	`<untrusted-page-content>\n${text.replace(/<(\s*\/?\s*untrusted-page-content)/gi, "&lt;$1")}\n</untrusted-page-content>`
