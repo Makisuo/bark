@@ -67,6 +67,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	RightClickedTab: { id: TabId },
 	ClickedNewTab: {},
 	ClickedNew: {},
+	CompletedMeasureNew: { anchor: Schema.NullOr(Rect) },
 	ClickedProfile: { id: ProfileId },
 	RightClickedProfile: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
 	ClickedProfileName: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
@@ -377,6 +378,7 @@ const HideExtensions = Mount.make(
 
 /** The sliders button, which the site controls' arrow points at. */
 const SiteControlsButton = Html.ref("App.siteControls", "button")
+const NewMenuButton = Html.ref("App.newMenu", "button")
 
 const AppModel = Schema.Struct({
 	browser: Schema.NullOr(BrowserState),
@@ -605,6 +607,15 @@ const TodayRows = (h: H, today: ReadonlyArray<Tab>, groups: ReadonlyArray<TabGro
 
 const IconButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
 	h.button.class("icon-button").attr("aria-label", label).on("click", message).children(Icon(h, glyph))
+
+/** The bottom bar's plus, which turns into a cross while its menu (`NewMenu.ts`) is open. */
+const NewButton = (h: H, open: boolean) =>
+	h.button
+		.ref(NewMenuButton)
+		.class("icon-button", "new-button", open && "open")
+		.attrs({ "aria-label": "New", "aria-haspopup": "menu", "aria-expanded": String(open) })
+		.on("click", AppMessage.ClickedNew())
+		.children(Icon(h, "plus"))
 
 /**
  * One profile's tabs: Favorites, Pinned, the divider, New Tab and Today. Only the active profile's pane
@@ -859,7 +870,7 @@ const Sidebar = (h: H, model: AppModel) => {
 								),
 							),
 						),
-					IconButton(h, "plus", "New Tab or Profile", AppMessage.ClickedNew()),
+					NewButton(h, browser?.overlay?._tag === "NewMenu"),
 				),
 			)
 	)
@@ -986,7 +997,20 @@ const AppNoDeps = AppDef.make({
 		MiddleClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
 		RightClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.ShowTabMenu.make({ id }))),
 		ClickedNewTab: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "NewTab" }))),
-		ClickedNew: ($) => $.run(send(ShellCommand.cases.ShowNewMenu.make({}))),
+		// The menu stands over the plus, so the shell is told where the plus is.
+		ClickedNew: ($) =>
+			$.run(
+				HtmlCommand.measure(NewMenuButton, (rect) =>
+					AppMessage.CompletedMeasureNew({
+						anchor: Option.match(rect, {
+							onNone: () => null,
+							onSome: ({ x, y, width, height }) => ({ x, y, width, height }),
+						}),
+					}),
+				),
+			),
+		CompletedMeasureNew: ($, { anchor }) =>
+			anchor === null ? $.model : $.run(send(ShellCommand.cases.ShowNewMenu.make({ anchor }))),
 		ClickedProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
 		ClickedProfileName: ($, { id, x, y }) =>
 			$.run(send(ShellCommand.cases.EditProfile.make({ id, x: Math.round(x), y: Math.round(y) }))),

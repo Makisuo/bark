@@ -4661,3 +4661,164 @@ button.arc-card:disabled:active {
 .tab-group-tabs {
 	padding-left: 6px;
 }
+
+/*
+ * The bottom bar's plus (`App.ts`): while its menu is open it turns a quarter of the way round, into a
+ * cross, and sits on a pressed square, as Arc's does. The turn springs a little past and settles.
+ */
+.new-button .icon {
+	transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.new-button.open {
+	background: var(--pressed);
+	color: var(--text);
+}
+
+.new-button.open .icon {
+	transform: rotate(135deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.new-button .icon {
+		transition: none;
+	}
+}
+
+/*
+ * The plus menu (`NewMenu.ts`), after Arc's: a dark card in the theme's hue, in the overlay's view, its
+ * arrow pointing down at the plus. `--anchor-x` is the plus's middle and `--anchor-top` its top edge.
+ * It grows up out of the plus and shrinks back into it.
+ */
+.new-menu-layer {
+	--new-menu-width: 248px;
+	--new-menu-arrow: 8px;
+	--new-menu-left: clamp(
+		8px,
+		calc(var(--anchor-x) + 22px - var(--new-menu-width)),
+		calc(100vw - var(--new-menu-width) - 8px)
+	);
+	--new-menu-surface: color-mix(in oklab, var(--accent) 16%, #120707);
+	--new-menu-hover: color-mix(in oklab, var(--accent) 38%, rgb(255 255 255 / 10%));
+}
+
+.new-menu {
+	position: fixed;
+	left: var(--new-menu-left);
+	bottom: calc(100vh - var(--anchor-top) + var(--new-menu-arrow) + 4px);
+	display: flex;
+	flex-direction: column;
+	width: var(--new-menu-width);
+	padding: 6px;
+	border-radius: 14px;
+	color: #fbf3ee;
+	color-scheme: dark;
+	background: var(--new-menu-surface);
+	box-shadow:
+		inset 0 0 0 0.5px rgb(255 255 255 / 10%),
+		0 0 0 0.5px rgb(0 0 0 / 50%),
+		0 10px 30px rgb(0 0 0 / 35%),
+		0 2px 6px rgb(0 0 0 / 25%);
+	transform-origin: calc(var(--anchor-x) - var(--new-menu-left)) calc(100% + var(--new-menu-arrow));
+	transition:
+		transform 260ms var(--ease-out),
+		opacity 160ms ease-out;
+}
+
+/* The arrow, a square turned on its corner under the card, over the plus. */
+.new-menu::after {
+	content: "";
+	position: absolute;
+	left: calc(var(--anchor-x) - var(--new-menu-left) - 6px);
+	bottom: -5px;
+	width: 12px;
+	height: 12px;
+	border-radius: 0 0 3px 0;
+	background: var(--new-menu-surface);
+	transform: rotate(45deg);
+}
+
+@starting-style {
+	.new-menu {
+		opacity: 0;
+		transform: scale(0.85);
+	}
+}
+
+.new-menu-layer.leaving .new-menu {
+	opacity: 0;
+	transform: scale(0.9);
+	transition:
+		transform 140ms var(--ease-out),
+		opacity 140ms ease-out;
+}
+
+.new-menu-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 38px;
+	padding: 0 10px;
+	border-radius: 9px;
+	font-weight: 600;
+	text-align: left;
+	color: inherit;
+	transition: background-color 80ms;
+}
+
+.new-menu-row .icon {
+	width: 18px;
+	height: 18px;
+}
+
+.new-menu-row.highlighted:not(:disabled) {
+	background: var(--new-menu-hover);
+}
+
+.new-menu-row:active:not(:disabled) {
+	background: color-mix(in oklab, var(--new-menu-hover) 80%, white);
+}
+
+.new-menu-row:disabled {
+	opacity: 0.4;
+}
+
+.new-menu-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.new-menu-shortcut {
+	display: flex;
+	gap: 3px;
+	font: inherit;
+	font-weight: 500;
+	color: rgb(251 243 238 / 45%);
+}
+
+.new-menu-rule {
+	height: 1px;
+	margin: 5px 10px;
+	border: 0;
+	background: rgb(255 255 255 / 12%);
+}
+
+/* A profile is a space: two cards, the front one with a plus. */
+.icon-space {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.25 4.25V3.5a1.25 1.25 0 0 1 1.25-1.25h6.25a1.25 1.25 0 0 1 1.25 1.25v6.25a1.25 1.25 0 0 1-1.25 1.25H11'/%3E%3Crect x='2.25' y='4.75' width='8.75' height='9' rx='1.5'/%3E%3Cpath d='M6.625 7.25v4M4.625 9.25h4'/%3E%3C/svg%3E");
+}
+
+/* A tab: a plus in a rounded square. */
+.icon-new-tab {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.25' y='2.25' width='11.5' height='11.5' rx='2.25'/%3E%3Cpath d='M8 5.25v5.5M5.25 8h5.5'/%3E%3C/svg%3E");
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.new-menu,
+	.new-menu-layer.leaving .new-menu {
+		transform: none;
+	}
+}

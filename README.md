@@ -40,7 +40,7 @@ its pane, and the swipe lands as the fingers lift, on the next profile or back w
 (`apps/ui/src/swipe.ts` decides which, from how far it went and how fast). ⌥⌘← and ⌥⌘→ switch too, as do
 the icons in the bottom bar. Click a profile's name at the top of its pane to rename it or change its icon,
 and the active profile's icon to edit its theme; right-click either for the profile's menu (name and icon,
-theme, delete). The plus by the icons makes a new profile, in the next preset theme no profile has. The
+theme, delete). The plus by the icons turns into a cross and opens a menu above it, as in Arc's: New Profile (in the next preset theme no profile has), Edit Theme…, Import from Arc… and New Tab; the arrow keys and Enter work in it, and the plus, Escape or a press outside closes it. The
 list is `profiles.json`; the default profile keeps its files where they always were, and every other one
 lives in `profiles/<id>/` with a partition of its own. Themes are shared by every profile (`themes.json`).
 

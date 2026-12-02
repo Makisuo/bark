@@ -190,8 +190,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	RenameProfile: { id: ProfileId, name: Schema.String },
 	/** Gives the profile `icon`; the profile editor stays open to try another. */
 	SetProfileIcon: { id: ProfileId, icon: ProfileIcon },
-	/** Opens the bottom bar's plus menu (new tab, new profile) at the pointer. */
-	ShowNewMenu: {},
+	/**
+	 * Opens the bottom bar's plus menu (new tab, new profile, theme, import) above the plus at `anchor`,
+	 * or closes it when it is open. An action run from it closes it.
+	 */
+	ShowNewMenu: { anchor: Rect },
 	/** Opens the tab's native context menu at the pointer. */
 	ShowTabMenu: { id: TabId },
 	/** Opens the rest of the active tab's site controls (site data, actual size) as a menu at `x`, `y`. */

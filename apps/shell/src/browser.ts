@@ -1557,7 +1557,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				SetProfileIcon: ({ id, icon }) => setProfileIcon(id, icon),
 				RenameProfile: ({ id, name }) => renameProfile(id, name),
 				EditProfile: ({ id, x, y }) => editProfile(id, x, y),
-				ShowNewMenu: newMenu,
+				ShowNewMenu: ({ anchor }) => toggleNewMenu(anchor),
 				ShowTabMenu: ({ id }) => tabMenu(id),
 				ShowSiteMenu: ({ x, y }) => siteMenu(x, y),
 				SelectTheme: ({ id }) => changeThemes(selectTheme(themes, id)),
@@ -1811,12 +1811,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			]).popup({ window })
 		}
 
-		/** The bottom bar's plus: a tab in this profile, or a new profile. */
-		const newMenu = () =>
-			Menu.buildFromTemplate([
-				{ label: "New Tab", click: () => openPalette("NewTab") },
-				{ label: "New Profile", click: newProfile },
-			]).popup({ window })
+		/** The bottom bar's plus menu, drawn in the overlay's view above the plus; the plus again closes it. */
+		const toggleNewMenu = (anchor: Rect) =>
+			overlay?._tag === "NewMenu" ? closeOverlay() : openOverlay(Overlay.cases.NewMenu.make({ anchor }))
 
 		// The UI shows the extensions' buttons; their icons load over `crx://` in the UI's own session.
 		ElectronChromeExtensions.handleCRXProtocol(session.defaultSession)
@@ -1843,7 +1840,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Whatever the palette asks for is its last word: it closes, and the page has the keyboard again.
 			// The site controls stay open while their rows are toggled, and say when to close.
 			// The site controls saying they are gone, while the palette opened over them, is not the palette's.
-			const fromPalette = event.sender === overlayView.webContents && overlay?._tag === "Palette"
+			// So is what the plus menu asks for: a row was chosen, and what it opens takes the menu's place.
+			const fromPalette =
+				event.sender === overlayView.webContents &&
+				(overlay?._tag === "Palette" || overlay?._tag === "NewMenu")
 			if (fromPalette && command.value._tag !== "FinishedOverlayExit") closeOverlay()
 			run(command.value)
 		})

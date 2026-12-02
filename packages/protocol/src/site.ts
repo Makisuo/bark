@@ -36,6 +36,8 @@ export const Overlay = Schema.TaggedUnion({
 	SiteControls: { anchor: Rect },
 	ThemeEditor: {},
 	EditProfile: { id: ProfileId, anchor: Rect },
+	/** The bottom bar's plus menu (new tab, new profile, theme, import), above the plus at `anchor`. */
+	NewMenu: { anchor: Rect },
 	ArcImport: {},
 	Downloads: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
 	Intro: {},
