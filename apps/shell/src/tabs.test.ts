@@ -1,6 +1,6 @@
 import { TabId, type TabZone } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { moveTab, type Placed, sidebarOrder } from "./tabs.ts"
+import { moveTab, type Placed, sidebarOrder, withoutTab } from "./tabs.ts"
 
 const tab = (id: string, zone: TabZone): Placed => ({ id: TabId.make(id), zone })
 const withZone = (placed: Placed, zone: TabZone): Placed => ({ ...placed, zone })
@@ -46,5 +46,36 @@ describe("moveTab", () => {
 			"T:a",
 			"T:b",
 		])
+	})
+})
+
+describe("withoutTab", () => {
+	const order = [tab("a", "Today"), tab("b", "Today"), tab("c", "Today")]
+
+	it("makes the tab at the closed one's place active", () => {
+		const after = withoutTab(order, TabId.make("b"), TabId.make("b"))
+		expect(ids(after.order)).toEqual(["T:a", "T:c"])
+		expect(after.activeTabId).toBe("c")
+	})
+
+	it("falls back to the tab before when the last one closes", () => {
+		expect(withoutTab(order, TabId.make("c"), TabId.make("c")).activeTabId).toBe("b")
+	})
+
+	it("keeps the active tab when another closes", () => {
+		expect(withoutTab(order, TabId.make("a"), TabId.make("c")).activeTabId).toBe("a")
+	})
+
+	it("leaves no active tab when the only one closes", () => {
+		const after = withoutTab([tab("a", "Today")], TabId.make("a"), TabId.make("a"))
+		expect(after.order).toEqual([])
+		expect(after.activeTabId).toBeNull()
+	})
+
+	it("changes nothing when the tab is already gone, so closing twice is harmless", () => {
+		const once = withoutTab(order, TabId.make("b"), TabId.make("b"))
+		const twice = withoutTab(once.order, once.activeTabId, TabId.make("b"))
+		expect(twice.order).toEqual(once.order)
+		expect(twice.activeTabId).toBe("c")
 	})
 })
