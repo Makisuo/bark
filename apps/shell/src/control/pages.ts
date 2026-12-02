@@ -12,10 +12,10 @@
  */
 import { ControlError, type ControlErrorReason, normalizeRef, type PageStatus } from "@bark/control"
 import type { TabId } from "@bark/protocol"
-import { Effect, Schedule, Schema } from "effect"
+import { Effect, Match, Schedule, Schema, Semaphore } from "effect"
 import { parseChord } from "./keys.ts"
 import { lookupExpression, type PageRequest, runPage } from "./page-script.ts"
-import { renderSnapshot, SnapshotNode } from "./snapshot.ts"
+import { findPattern, renderSnapshot, SnapshotNode } from "./snapshot.ts"
 
 /** The isolated world the page script runs in, made by name in each frame. */
 const WORLD = "bark"
@@ -30,7 +30,7 @@ const fail = (reason: ControlErrorReason, message: string) => new ControlError({
 
 const PageFailure = Schema.Struct({
 	ok: Schema.Literal(false),
-	reason: Schema.Literals(["StaleRef", "NotActionable"]),
+	reason: Schema.Literals(["StaleRef", "NotActionable", "Invalid"]),
 	message: Schema.String,
 })
 const Ok = Schema.Struct({ ok: Schema.Literal(true) })
@@ -47,7 +47,23 @@ const Point = Schema.Struct({
 	y: Schema.Finite,
 	sensitive: Schema.Boolean,
 })
-const Focused = Schema.Struct({ ok: Schema.Literal(true), sensitive: Schema.Boolean })
+const Focused = Schema.Struct({
+	ok: Schema.Literal(true),
+	sensitive: Schema.Boolean,
+	mode: Schema.Literals(["type", "set"]),
+})
+const Value = Schema.Struct({ ok: Schema.Literal(true), value: Schema.String })
+const Field = Schema.Struct({
+	ok: Schema.Literal(true),
+	kind: Schema.Literals(["checkbox", "radio", "select", "set", "type"]),
+	checked: Schema.Boolean,
+	sensitive: Schema.Boolean,
+})
+const FocusedElement = Schema.Struct({
+	ok: Schema.Literal(true),
+	sensitive: Schema.Boolean,
+	frame: Schema.NullOr(Schema.String),
+})
 const Box = Schema.Struct({
 	ok: Schema.Literal(true),
 	x: Schema.Finite,
@@ -140,6 +156,11 @@ interface TabControl {
 	/** The open JavaScript dialog, and the session of the frame that opened it (none: the main frame). */
 	dialog: { readonly text: string; readonly session: string | undefined } | null
 	debugging: boolean
+	/**
+	 * Held while the page script gives refs or a screenshot is taken: two snapshots at once would number
+	 * refs from the same start in different frames, and screenshots at once come out the wrong size.
+	 */
+	readonly lock: Semaphore.Semaphore
 }
 
 export interface Pages {
@@ -176,8 +197,27 @@ export interface Pages {
 		count: number,
 	) => Effect.Effect<void, ControlError>
 	readonly hover: (id: TabId, ref: string) => Effect.Effect<void, ControlError>
-	/** Focuses and selects a field's text; gives whether it is sensitive, so the caller can ask first. */
-	readonly focus: (id: TabId, ref: string) => Effect.Effect<boolean, ControlError>
+	/**
+	 * Replaces a field's value: typed, or set as its picker would for a time, a date and the like. Runs
+	 * `before` once the field has focus, with whether it is a password or card field, so the caller can
+	 * ask first. Fails as `Invalid` when the value did not stay in the field; gives what it holds.
+	 */
+	readonly fill: (
+		id: TabId,
+		ref: string,
+		text: string,
+		before: (sensitive: boolean) => Effect.Effect<void, ControlError>,
+	) => Effect.Effect<string, ControlError>
+	/** Fills many fields; `before` runs for each, as for `fill`. */
+	readonly fillForm: (
+		id: TabId,
+		fields: ReadonlyArray<{ readonly ref: string; readonly value: string }>,
+		before: (ref: string, sensitive: boolean) => Effect.Effect<void, ControlError>,
+	) => Effect.Effect<void, ControlError>
+	/** Whether what has focus, in whichever frame, is a password or card field: typing would go there. */
+	readonly focusedSensitive: (id: TabId) => Effect.Effect<boolean, ControlError>
+	/** The URLs of the frames a ref is inside, innermost first; none for a ref in the main frame. */
+	readonly frameUrlsOf: (id: TabId, ref: string) => Effect.Effect<ReadonlyArray<string>, ControlError>
 	readonly insertText: (id: TabId, text: string) => Effect.Effect<void, ControlError>
 	readonly press: (id: TabId, chord: string) => Effect.Effect<void, ControlError>
 	readonly selectOptions: (
@@ -235,6 +275,20 @@ const sessionOf = (control: TabControl, frame: Frame): string | undefined =>
 	control.sessions.get(frame.id) ??
 	(frame.parent === null ? undefined : sessionOf(control, frame.parent.frame))
 
+/** A ref as an agent wrote it (`@e12` or `e12`); anything else is not one at all. */
+const parseRef = (input: string) =>
+	Effect.suspend(() => {
+		const ref = normalizeRef(input)
+		return /^e\d+$/.test(ref)
+			? Effect.succeed(ref)
+			: Effect.fail(
+					fail(
+						"InvalidRef",
+						`${JSON.stringify(input)} is not a ref: refs look like e12, from a snapshot`,
+					),
+				)
+	})
+
 const staleRef = (ref: string) =>
 	fail(
 		"StaleRef",
@@ -263,6 +317,7 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 			navigations: 0,
 			dialog: null,
 			debugging: false,
+			lock: Semaphore.makeUnsafe(1),
 		}
 		controls.set(id, control)
 		tab.on("did-navigate", () => {
@@ -556,6 +611,135 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 	const mouse = (id: TabId, type: string, x: number, y: number, extra: ProtocolParams) =>
 		input(id, "Input.dispatchMouseEvent", { type, x, y, ...extra })
 
+	/** The tab's lock (`TabControl.lock`) held around `effect`. */
+	const locked = <A>(id: TabId, effect: Effect.Effect<A, ControlError>) =>
+		contents(id).pipe(Effect.flatMap((tab) => controlOf(id, tab).lock.withPermit(effect)))
+
+	const click = (id: TabId, ref: string, button: "left" | "right" | "middle", count: number) =>
+		Effect.gen(function* () {
+			const point = yield* whenActionable(locate(id, yield* parseRef(ref)))
+			yield* mouse(id, "mouseMoved", point.x, point.y, {})
+			for (let each = 1; each <= count; each++) {
+				yield* mouse(id, "mousePressed", point.x, point.y, { button, clickCount: each })
+				yield* mouse(id, "mouseReleased", point.x, point.y, { button, clickCount: each })
+				if (controls.get(id)?.dialog != null) return
+			}
+		})
+
+	const insertText = (id: TabId, text: string) =>
+		text === ""
+			? cdp(
+					id,
+					"Input.dispatchKeyEvent",
+					{ type: "rawKeyDown", key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 },
+					Schema.Unknown,
+				).pipe(
+					Effect.andThen(
+						cdp(
+							id,
+							"Input.dispatchKeyEvent",
+							{ type: "keyUp", key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 },
+							Schema.Unknown,
+						),
+					),
+					Effect.asVoid,
+				)
+			: cdp(id, "Input.insertText", { text }, Schema.Unknown).pipe(Effect.asVoid)
+
+	const selectOptions = (id: TabId, ref: string, values: ReadonlyArray<string>) =>
+		Effect.gen(function* () {
+			const normalized = yield* parseRef(ref)
+			yield* whenActionable(onRef(id, normalized, { op: "selectOptions", ref: normalized, values }, Ok))
+		})
+
+	const fill = (
+		id: TabId,
+		ref: string,
+		text: string,
+		before: (sensitive: boolean) => Effect.Effect<void, ControlError>,
+	) =>
+		Effect.gen(function* () {
+			const normalized = yield* parseRef(ref)
+			// Focus is set in the field's own frame; typing then goes to the tab, which hands it to that frame.
+			const focused = yield* whenActionable(
+				onRef(id, normalized, { op: "focus", ref: normalized }, Focused),
+			)
+			yield* before(focused.sensitive)
+			if (focused.mode === "set") {
+				const set = yield* onRef(
+					id,
+					normalized,
+					{ op: "setValue", ref: normalized, value: text },
+					Value,
+				)
+				// The browser leaves a value it does not take empty, or makes it the nearest it does take.
+				if (set.value.toLowerCase() !== text.toLowerCase())
+					return yield* fail(
+						"Invalid",
+						`${normalized} did not take ${JSON.stringify(text)}: it holds ${JSON.stringify(set.value)}${set.value === "" ? " (write times as 14:30, dates as 2024-05-31, months as 2024-05, weeks as 2024-W22, colors as #rrggbb)" : ""}`,
+					)
+				return set.value
+			}
+			yield* insertText(id, text)
+			const now = yield* onRef(id, normalized, { op: "readValue", ref: normalized }, Value)
+			// A page may format what was typed, as a phone number field does; nothing at all did not take.
+			if ((text === "") !== (now.value === ""))
+				return yield* fail(
+					"Invalid",
+					`${normalized} did not keep ${JSON.stringify(text)}: it holds ${JSON.stringify(now.value)}`,
+				)
+			return now.value
+		})
+
+	/** What has focus in the frame, or in the frame it is in, down to the field itself. */
+	const focusedIn = (id: TabId, frame: Frame): Effect.Effect<boolean, ControlError> =>
+		script(id, frame, { op: "focused" }, FocusedElement).pipe(
+			Effect.flatMap((focused) =>
+				focused.frame === null
+					? Effect.succeed(focused.sensitive)
+					: childFrame(id, frame, focused.frame).pipe(
+							Effect.flatMap((child) => focusedIn(id, child)),
+							// A frame that cannot be looked in might hold anything: as if it were sensitive.
+							Effect.orElseSucceed(() => true),
+						),
+			),
+		)
+
+	/** One field of `fill_form`: ticked or not, an option, or text. */
+	const fillField = (
+		id: TabId,
+		field: { readonly ref: string; readonly value: string },
+		before: (ref: string, sensitive: boolean) => Effect.Effect<void, ControlError>,
+	) =>
+		Effect.gen(function* () {
+			const ref = yield* parseRef(field.ref)
+			const found = yield* onRef(id, ref, { op: "field", ref }, Field)
+			yield* before(ref, found.sensitive)
+			const tick = (kind: "checkbox" | "radio") =>
+				Effect.gen(function* () {
+					if (field.value !== "true" && field.value !== "false")
+						return yield* fail("Invalid", `${ref} is a ${kind}: its value is "true" or "false"`)
+					const wanted = field.value === "true"
+					if (found.checked === wanted) return
+					if (kind === "radio" && !wanted)
+						return yield* fail("Invalid", `${ref} is a radio: choose another one to clear it`)
+					yield* click(id, ref, "left", 1)
+					const after = yield* onRef(id, ref, { op: "field", ref }, Field)
+					if (after.checked !== wanted)
+						return yield* fail(
+							"Invalid",
+							`${ref} is still ${after.checked ? "checked" : "unchecked"}`,
+						)
+				})
+			yield* Match.value(found.kind).pipe(
+				Match.when("checkbox", () => tick("checkbox")),
+				Match.when("radio", () => tick("radio")),
+				Match.when("select", () => selectOptions(id, ref, [field.value])),
+				Match.whenOr("set", "type", () => fill(id, ref, field.value, () => Effect.void)),
+				Match.exhaustive,
+			)
+		})
+
 	return {
 		attach: (id) =>
 			contents(id).pipe(
@@ -581,9 +765,12 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 			Effect.gen(function* () {
 				const tab = yield* contents(id)
 				const control = controlOf(id, tab)
-				const ref = options.ref === null ? null : normalizeRef(options.ref)
+				const pattern = options.find === null ? null : findPattern(options.find)
+				if (pattern !== null && !(pattern instanceof RegExp))
+					return yield* fail("Invalid", pattern.problem)
+				const ref = options.ref === null ? null : yield* parseRef(options.ref)
 				const frame = ref === null ? yield* mainFrame(id) : yield* frameOf(id, ref)
-				const tree = yield* snapshotFrame(id, control, frame, ref, options.urls)
+				const tree = yield* locked(id, snapshotFrame(id, control, frame, ref, options.urls))
 				return renderSnapshot(tree, {
 					interactive: options.interactive,
 					compact: options.compact,
@@ -596,7 +783,7 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 			Effect.gen(function* () {
 				const request: PageRequest = {
 					op: "text",
-					ref: ref === null ? null : normalizeRef(ref),
+					ref: ref === null ? null : yield* parseRef(ref),
 					maxChars: TEXT_MAX_CHARS,
 				}
 				// The whole page's text is the main frame's: frames of other origins are not read.
@@ -607,7 +794,7 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 			Effect.gen(function* () {
 				let clip: ProtocolParams | undefined
 				if (ref !== null) {
-					const normalized = normalizeRef(ref)
+					const normalized = yield* parseRef(ref)
 					const frame = yield* frameOf(id, normalized)
 					const box = yield* script(id, frame, { op: "rect", ref: normalized }, Box)
 					const top = yield* toTop(id, frame, box, false)
@@ -632,46 +819,31 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 					Screenshot,
 				)
 				return new Uint8Array(Buffer.from(shot.data, "base64"))
-			}),
-		click: (id, ref, button, count) =>
-			Effect.gen(function* () {
-				const point = yield* whenActionable(locate(id, normalizeRef(ref)))
-				yield* mouse(id, "mouseMoved", point.x, point.y, {})
-				for (let click = 1; click <= count; click++) {
-					yield* mouse(id, "mousePressed", point.x, point.y, { button, clickCount: click })
-					yield* mouse(id, "mouseReleased", point.x, point.y, { button, clickCount: click })
-					if (controls.get(id)?.dialog != null) return
-				}
-			}),
+			}).pipe((shooting) => locked(id, shooting)),
+		click,
 		hover: (id, ref) =>
 			Effect.gen(function* () {
-				const point = yield* whenActionable(locate(id, normalizeRef(ref)))
+				const point = yield* whenActionable(locate(id, yield* parseRef(ref)))
 				yield* mouse(id, "mouseMoved", point.x, point.y, {})
 			}),
-		// Focus is set in the field's own frame; typing then goes to the tab, which hands it to that frame.
-		focus: (id, ref) =>
-			whenActionable(
-				onRef(id, normalizeRef(ref), { op: "focus", ref: normalizeRef(ref) }, Focused),
-			).pipe(Effect.map((focused) => focused.sensitive)),
-		insertText: (id, text) =>
-			text === ""
-				? cdp(
-						id,
-						"Input.dispatchKeyEvent",
-						{ type: "rawKeyDown", key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 },
-						Schema.Unknown,
-					).pipe(
-						Effect.andThen(
-							cdp(
-								id,
-								"Input.dispatchKeyEvent",
-								{ type: "keyUp", key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 },
-								Schema.Unknown,
-							),
-						),
-						Effect.asVoid,
-					)
-				: cdp(id, "Input.insertText", { text }, Schema.Unknown).pipe(Effect.asVoid),
+		fill,
+		fillForm: (id, fields, before) =>
+			Effect.forEach(fields, (field) => fillField(id, field, before), { discard: true }),
+		focusedSensitive: (id) => mainFrame(id).pipe(Effect.flatMap((main) => focusedIn(id, main))),
+		frameUrlsOf: (id, ref) =>
+			Effect.gen(function* () {
+				const urls: Array<string> = []
+				for (
+					let frame = yield* frameOf(id, yield* parseRef(ref));
+					frame.parent !== null;
+					frame = frame.parent.frame
+				) {
+					const location = yield* evaluateIn(id, frame, "location.href", true)
+					urls.push(yield* decode(Schema.String, location.value, "the frame"))
+				}
+				return urls
+			}),
+		insertText,
 		press: (id, chord) =>
 			Effect.gen(function* () {
 				const key = yield* Effect.try({
@@ -693,13 +865,13 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 				if (controls.get(id)?.dialog == null)
 					yield* input(id, "Input.dispatchKeyEvent", { ...common, type: "keyUp" })
 			}),
-		selectOptions: (id, ref, values) =>
-			whenActionable(
-				onRef(id, normalizeRef(ref), { op: "selectOptions", ref: normalizeRef(ref), values }, Ok),
-			).pipe(Effect.asVoid),
+		selectOptions: (id, ref, values) => selectOptions(id, ref, values),
 		scroll: (id, ref, dx, dy) =>
 			ref !== null
-				? onRef(id, normalizeRef(ref), { op: "scrollInto", ref: normalizeRef(ref) }, Ok).pipe(
+				? parseRef(ref).pipe(
+						Effect.flatMap((normalized) =>
+							onRef(id, normalized, { op: "scrollInto", ref: normalized }, Ok),
+						),
 						Effect.asVoid,
 					)
 				: Effect.gen(function* () {
@@ -712,7 +884,7 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 					}),
 		upload: (id, ref, files) =>
 			Effect.gen(function* () {
-				const normalized = normalizeRef(ref)
+				const normalized = yield* parseRef(ref)
 				const frame = yield* frameOf(id, normalized)
 				yield* script(id, frame, { op: "fileInput", ref: normalized }, Ok)
 				const input = yield* evaluateIn(id, frame, lookupExpression("byRef", normalized), false)
@@ -725,7 +897,7 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 		wait: (id, until, timeoutMs) =>
 			Effect.gen(function* () {
 				const started = Date.now()
-				const ref = until.ref === null ? null : normalizeRef(until.ref)
+				const ref = until.ref === null ? null : yield* parseRef(until.ref)
 				// Text is looked for in the main frame only, like `text`; a ref is checked in its own frame.
 				const textCheck: PageRequest = {
 					op: "check",
@@ -757,7 +929,16 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 					if (loaded && done) return
 					yield* Effect.sleep(100)
 				}
-				return yield* fail("Timeout", `Still waiting after ${timeoutMs}ms`)
+				const awaited = [
+					...(until.text === null ? [] : [`the text ${JSON.stringify(until.text)} to show`]),
+					...(until.textGone === null ? [] : [`the text ${JSON.stringify(until.textGone)} to go`]),
+					...(ref === null ? [] : [`${ref} to be visible`]),
+					...(until.load ? ["the page to load"] : []),
+				]
+				return yield* fail(
+					"Timeout",
+					`Still waiting after ${timeoutMs}ms for ${awaited.join(" and ")}`,
+				)
 			}),
 		evaluate: (id, expression) =>
 			Effect.gen(function* () {

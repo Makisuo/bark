@@ -27,6 +27,8 @@ export const PROTOCOL_VERSION = 1
 /**
  * Why a request failed. `StaleRef` means the element ref is from a page that is gone or was never issued:
  * take a new snapshot. `NotActionable` means the element is there but hidden, disabled or covered.
+ * `InvalidRef` means the ref is not written like one (`e12`). `Invalid` means the request cannot work as
+ * asked, however long one waits: a select with no such option, a value a field does not take, a bad regex.
  */
 export const ControlErrorReason = Schema.Literals([
 	"NoSuchTab",
@@ -38,6 +40,7 @@ export const ControlErrorReason = Schema.Literals([
 	"DialogOpen",
 	"PageError",
 	"NotAvailable",
+	"InvalidRef",
 	"Invalid",
 ])
 export type ControlErrorReason = typeof ControlErrorReason.Type
@@ -271,6 +274,21 @@ export const ControlRpcs = RpcGroup.make(
 		ref,
 		text: described(Schema.String, "Replaces the field's text"),
 		submit: optional(Schema.Boolean, "Press Enter after"),
+	}),
+	status("fill_form", {
+		tab,
+		fields: described(
+			Schema.Array(
+				Schema.Struct({
+					ref,
+					value: described(
+						Schema.String,
+						'Text for a field, "true" or "false" for a checkbox or radio, an option for a select',
+					),
+				}),
+			),
+			"The fields to fill, each by ref",
+		),
 	}),
 	status("type", { tab, text: described(Schema.String, "Typed into whatever has focus") }),
 	status("press", {
@@ -601,6 +619,13 @@ export const COMMANDS = {
 		title: "Fill",
 		description: "Replace a field's text, optionally pressing Enter after",
 	},
+	fill_form: {
+		...setting,
+		...page,
+		group: "core",
+		title: "Fill form",
+		description: "Fill many fields at once: text, checkboxes and radios (true or false), selects",
+	},
 	type: {
 		...write,
 		...page,
@@ -668,6 +693,9 @@ export const COMMANDS = {
 		description: "Accept or dismiss an alert, confirm or prompt",
 	},
 } satisfies { readonly [Tag in ControlTag]: Command }
+
+/** What `find` answers when no line matches, so a client can tell. */
+export const nothingFound = (find: string) => `(nothing matches ${JSON.stringify(find)})`
 
 /** `@e12` and `e12` are the same ref. */
 export const normalizeRef = (input: string): string => input.trim().replace(/^@/, "")

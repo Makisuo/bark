@@ -3,6 +3,7 @@
  * (`page-script.ts`); `pages.ts` puts the trees of cross-origin frames in place under their iframe, and
  * only then is the whole printed here, so finding, the interactive list and depth work across frames.
  */
+import { nothingFound } from "@bark/control"
 import { Schema } from "effect"
 
 export interface SnapshotNode {
@@ -46,11 +47,17 @@ const pruneEmpty = (nodes: ReadonlyArray<SnapshotNode>): Array<SnapshotNode> =>
 		return [{ ...node, children }]
 	})
 
+/**
+ * A node's line as one line. The page script quotes everything a page wrote, but a line break that got
+ * in anyway would let a page add lines of its own, such as a button with a ref that is not there.
+ */
+const oneLine = (line: string) => line.replace(/[\r\n\u2028\u2029]+/g, " ")
+
 const print = (nodes: ReadonlyArray<SnapshotNode>, maxDepth: number) => {
 	const lines: Array<string> = []
 	const visit = (node: SnapshotNode, depth: number) => {
 		lines.push(
-			`${"  ".repeat(depth)}- ${node.line}${node.children.length > 0 && depth + 1 >= maxDepth ? " …" : ""}`,
+			`${"  ".repeat(depth)}- ${oneLine(node.line)}${node.children.length > 0 && depth + 1 >= maxDepth ? " …" : ""}`,
 		)
 		if (depth + 1 < maxDepth) for (const child of node.children) visit(child, depth + 1)
 	}
@@ -60,21 +67,39 @@ const print = (nodes: ReadonlyArray<SnapshotNode>, maxDepth: number) => {
 
 const flatInteractive = (nodes: ReadonlyArray<SnapshotNode>): Array<string> =>
 	nodes.flatMap((node) => [
-		...(node.line.includes("[ref=") ? [`- ${node.line}`] : []),
+		...(node.line.includes("[ref=") ? [`- ${oneLine(node.line)}`] : []),
 		...flatInteractive(node.children),
 	])
 
-/** Lines matching `find`: text to look for, or a `/regex/flags`. */
-const found = (nodes: ReadonlyArray<SnapshotNode>, find: string) => {
+/** `find` as a `/regex/flags`: the regex, `null` for plain text, or what is wrong with it. */
+export const findPattern = (find: string): RegExp | null | { readonly problem: string } => {
 	const pattern = /^\/(.+)\/([a-z]*)$/.exec(find)
+	if (pattern === null) return null
+	try {
+		return new RegExp(pattern[1] ?? "", pattern[2])
+	} catch (error) {
+		return {
+			problem: `${find} is not a valid regex: ${error instanceof Error ? error.message : String(error)}`,
+		}
+	}
+}
+
+/** Lines matching `find`: text to look for, or a `/regex/flags`; a regex that is not valid matches nothing. */
+const found = (nodes: ReadonlyArray<SnapshotNode>, find: string) => {
+	const pattern = findPattern(find)
 	const matches =
 		pattern === null
 			? (line: string) => line.toLowerCase().includes(find.toLowerCase())
-			: (line: string) => new RegExp(pattern[1] ?? "", pattern[2]).test(line)
+			: pattern instanceof RegExp
+				? (line: string) => pattern.test(line)
+				: () => false
 	return print(nodes, Number.POSITIVE_INFINITY)
 		.map((line) => line.trim())
 		.filter(matches)
 }
+
+/** What an interactive snapshot says when there is nothing to act on, rather than nothing at all. */
+export const NOTHING_INTERACTIVE = "(no interactive elements: try a full snapshot or text)"
 
 const limit = (lines: ReadonlyArray<string>, maxChars: number) => {
 	const kept: Array<string> = []
@@ -96,5 +121,8 @@ export const renderSnapshot = (tree: ReadonlyArray<SnapshotNode>, options: Rende
 			: options.interactive
 				? flatInteractive(nodes)
 				: print(nodes, options.depth)
+	if (lines.length === 0 && options.find !== null)
+		return { snapshot: nothingFound(options.find), truncated: false }
+	if (lines.length === 0 && options.interactive) return { snapshot: NOTHING_INTERACTIVE, truncated: false }
 	return limit(lines, options.maxChars)
 }

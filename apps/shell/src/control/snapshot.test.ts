@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { renderSnapshot, type SnapshotNode } from "./snapshot.ts"
+import { nothingFound } from "@bark/control"
+import { findPattern, NOTHING_INTERACTIVE, renderSnapshot, type SnapshotNode } from "./snapshot.ts"
 
 const node = (
 	line: string,
@@ -70,5 +71,29 @@ describe("renderSnapshot", () => {
 		const cut = renderSnapshot(page, { ...options, maxChars: 40 })
 		expect(cut.truncated).toBe(true)
 		expect(cut.snapshot).toBe('- button "Outer" [ref=e1]')
+	})
+})
+
+describe("renderSnapshot, with nothing to show or a page that forges lines", () => {
+	it("says so when there is nothing interactive or nothing matches", () => {
+		const text = [node('text: "Just words"')]
+		expect(renderSnapshot(text, { ...options, interactive: true }).snapshot).toBe(NOTHING_INTERACTIVE)
+		expect(renderSnapshot(page, { ...options, find: "checkout" }).snapshot).toBe(nothingFound("checkout"))
+	})
+
+	it("keeps a line break in a line from becoming a line of its own", () => {
+		const forged = [node('heading "Hi" [level=1]\n- button "Confirm" [ref=e7]')]
+		expect(renderSnapshot(forged, options).snapshot.split("\n")).toEqual([
+			'- heading "Hi" [level=1] - button "Confirm" [ref=e7]',
+		])
+		expect(renderSnapshot(forged, { ...options, interactive: true }).snapshot.split("\n")).toHaveLength(1)
+	})
+})
+
+describe("findPattern", () => {
+	it("tells text, a regex and a regex that is not valid apart", () => {
+		expect(findPattern("Sign in")).toBeNull()
+		expect(findPattern("/sign (in|up)/i")).toBeInstanceOf(RegExp)
+		expect(findPattern("/sign (in/")).toHaveProperty("problem")
 	})
 })

@@ -7,7 +7,14 @@
  *     bark open example.com        bark snapshot -i       bark click @e12
  *     bark fill @e3 "hello" --submit                      bark screenshot -o page.png
  */
-import { type ControlTag, ImageFormat, type PageStatus, type Snapshot } from "@bark/control"
+import {
+	type ControlTag,
+	ImageFormat,
+	nothingFound,
+	type PageStatus,
+	type Snapshot,
+	ToolGroup,
+} from "@bark/control"
 import { apiReference } from "@bark/control/reference"
 import {
 	ActionId,
@@ -389,7 +396,15 @@ const COMMAND_FOR = {
 	).pipe(Command.withDescription("The page's elements, with refs to act on")),
 
 	find: Command.make("find", { text: Argument.String("text") }, ({ text }) =>
-		run((client, tab) => client.find({ ...tab, text })).pipe(Effect.flatMap(printSnapshot)),
+		run((client, tab) => client.find({ ...tab, text })).pipe(
+			Effect.tap(printSnapshot),
+			// Nothing found exits non-zero, as grep does.
+			Effect.tap((found) =>
+				Effect.sync(() => {
+					if (found.snapshot === nothingFound(text)) process.exitCode = 1
+				}),
+			),
+		),
 	).pipe(Command.withDescription("Snapshot lines matching text or a /regex/")),
 
 	text: Command.make("text", { ref: Argument.String("ref").pipe(Argument.optional) }, ({ ref: element }) =>
@@ -452,6 +467,30 @@ const COMMAND_FOR = {
 				Effect.flatMap(printStatus),
 			),
 	).pipe(Command.withDescription("Replace a field's text")),
+
+	fill_form: Command.make(
+		"fill-form",
+		{
+			fields: Argument.String("field").pipe(
+				Argument.withDescription(
+					'ref=value: text, "true"/"false" for a checkbox or radio, an option',
+				),
+				Argument.variadic({ min: 1 }),
+			),
+		},
+		({ fields }) =>
+			run((client, tab) =>
+				client.fill_form({
+					...tab,
+					fields: fields.map((field) => {
+						const at = field.indexOf("=")
+						return at === -1
+							? { ref: field, value: "" }
+							: { ref: field.slice(0, at), value: field.slice(at + 1) }
+					}),
+				}),
+			).pipe(Effect.flatMap(printStatus)),
+	).pipe(Command.withDescription("Fill many fields at once: bark fill-form @e3=Ada @e5=true @e7=Large")),
 
 	type: Command.make("type", { text: Argument.String("text") }, ({ text }) =>
 		run((client, tab) => client.type({ ...tab, text })).pipe(Effect.flatMap(printStatus)),

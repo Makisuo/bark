@@ -248,6 +248,7 @@ const CONTENT = {
 	click: status,
 	hover: status,
 	fill: status,
+	fill_form: status,
 	type: status,
 	press: status,
 	select: status,
