@@ -71,8 +71,13 @@ export const ShellCommand = Schema.TaggedUnion({
 	OpenPalette: { mode: PaletteMode },
 	/** Opens the site controls under the button at `anchor`, or closes them when they are open. */
 	OpenSiteControls: { anchor: Rect },
-	/** Takes the palette or the site controls off the page. */
+	/** Closes the palette or the site controls. The page has the keyboard again while they animate away. */
 	CloseOverlay: {},
+	/**
+	 * The overlay's view has finished animating the closed overlay away, so the shell can take the view
+	 * off the page. Until then the view stays over the page, showing the exit.
+	 */
+	FinishedOverlayExit: {},
 	/** Opens the macOS share sheet for the active tab's URL at `x`, `y` in the window. */
 	ShareSite: { x: Schema.Int, y: Schema.Int },
 	/** Copies a picture of the active tab to the clipboard and saves it to Downloads. */

@@ -24,15 +24,31 @@
 		0 0 0 0.5px light-dark(rgb(66 30 12 / 14%), rgb(255 255 255 / 14%)), 0 4px 12px rgb(40 18 8 / 10%),
 		0 24px 64px rgb(40 18 8 / 28%);
 	--key: light-dark(rgb(44 26 17 / 7%), rgb(255 255 255 / 10%));
-	--site-surface: light-dark(rgb(253 243 234 / 96%), rgb(58 33 24 / 96%));
-	--site-edge: light-dark(rgb(66 30 12 / 22%), rgb(255 226 208 / 30%));
-	--site-button: light-dark(#fff, rgb(22 10 6 / 46%));
-	--site-button-edge: light-dark(rgb(66 30 12 / 12%), rgb(255 255 255 / 9%));
-	--site-tile: light-dark(rgb(92 44 20 / 8%), rgb(255 255 255 / 8%));
-	--site-tile-hover: light-dark(rgb(92 44 20 / 14%), rgb(255 255 255 / 14%));
+	--ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+	--site-surface-top: light-dark(rgb(255 249 243 / 97%), rgb(66 38 28 / 97%));
+	--site-surface-bottom: light-dark(rgb(251 238 227 / 97%), rgb(47 26 19 / 97%));
+	--site-edge: light-dark(rgb(66 30 12 / 20%), rgb(0 0 0 / 50%));
+	--site-rim: light-dark(rgb(255 255 255 / 85%), rgb(255 226 208 / 20%));
+	--site-arrow-line: light-dark(rgb(66 30 12 / 20%), rgb(255 226 208 / 24%));
+	--site-shadow:
+		0 1px 2px light-dark(rgb(40 18 8 / 8%), rgb(0 0 0 / 28%)),
+		0 8px 22px light-dark(rgb(40 18 8 / 13%), rgb(0 0 0 / 32%)),
+		0 28px 64px light-dark(rgb(40 18 8 / 22%), rgb(0 0 0 / 46%));
+	--site-button: light-dark(#fffdfb, rgb(24 11 7 / 58%));
+	--site-button-hover: light-dark(#fff, rgb(40 21 14 / 62%));
+	--site-button-edge: light-dark(rgb(66 30 12 / 15%), rgb(0 0 0 / 55%));
+	--site-button-sheen: light-dark(#fff, rgb(255 236 224 / 11%));
+	--site-button-shadow: light-dark(rgb(66 30 12 / 10%), rgb(0 0 0 / 32%));
+	--site-tile: light-dark(rgb(92 44 20 / 7%), rgb(255 236 224 / 8%));
+	--site-tile-hover: light-dark(rgb(92 44 20 / 12%), rgb(255 236 224 / 13%));
+	--site-well: light-dark(rgb(92 44 20 / 11%), rgb(255 236 224 / 12%));
+	--site-well-hover: light-dark(rgb(92 44 20 / 17%), rgb(255 236 224 / 19%));
 	--site-on: light-dark(#4a2a1b, #fbeadc);
 	--site-on-glyph: light-dark(#fff6ee, #4a2a1b);
 	--site-blocked: light-dark(#b3261e, #ff9c8f);
+	--site-tip: light-dark(#3a2116, #fbeadc);
+	--site-tip-text: light-dark(#fff6ee, #3a2116);
+	--focus: light-dark(rgb(194 84 45 / 75%), rgb(242 165 65 / 85%));
 	font:
 		500 13px/1.3 system-ui,
 		sans-serif;
@@ -703,7 +719,7 @@ html[data-view="overlay"] body {
 	position: fixed;
 	inset: 0;
 	background: var(--palette-dim);
-	animation: palette-dim 150ms ease-out;
+	transition: opacity 180ms ease-out;
 }
 
 .palette {
@@ -720,27 +736,39 @@ html[data-view="overlay"] body {
 	box-shadow: var(--palette-shadow);
 	overflow: hidden;
 	transform-origin: 50% 0;
-	animation: palette-in 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
+	transition:
+		transform 200ms var(--ease-out),
+		opacity 140ms ease-out;
 }
 
-@keyframes palette-dim {
-	from {
-		opacity: 0;
-	}
-}
-
-@keyframes palette-in {
-	from {
-		opacity: 0;
-		transform: scale(0.97) translateY(-6px);
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.palette,
+/*
+ * The overlays' motion. Each opens from where it hangs (the palette from its top, the site controls from
+ * the tip of their arrow) and is transitioned, not keyframed, so one opened again while it is leaving
+ * turns around from wherever it got to. `leaving` is on the layer for the exit, whose length
+ * `WaitForExit` in `Palette.ts` and `SiteControls.ts` waits out before the shell takes the view away.
+ */
+@starting-style {
 	.palette-backdrop {
-		animation: none;
+		opacity: 0;
 	}
+
+	.palette {
+		opacity: 0;
+		transform: scale(0.96);
+	}
+}
+
+/* A quick fade in place: the palette is closed by picking from it, and what was picked is what to watch. */
+.palette-layer.leaving .palette-backdrop,
+.palette-layer.leaving .palette {
+	opacity: 0;
+	transition: opacity 110ms ease-out;
+}
+
+/* A press on an overlay that is leaving goes through to its backdrop, which ends the exit there. */
+.palette-layer.leaving .palette,
+.site-layer.leaving .site-popover {
+	pointer-events: none;
 }
 
 .palette-field {
@@ -1036,16 +1064,23 @@ html[data-view="overlay"] body {
 /*
  * The site controls (`SiteControls.ts`), after Arc's: a panel in the overlay's view, hung from the address
  * bar's sliders button by its arrow. `--anchor-x` and `--anchor-bottom` are where that button is in the
- * window. The page under the overlay's view cannot be blurred from here, so the panel is nearly solid.
+ * window. The page under the overlay's view cannot be blurred from here, so the panel is nearly solid and
+ * gets its depth from a gradient, a light rim inside its hairline and three shadows.
+ *
+ * Everything in it sits on a 4px grid: 14px of padding, four 63px columns 8px apart, 40px tiles and icon
+ * circles, 52px rows, 32px for the footer's chip and the round buttons.
  */
 .site-layer {
-	--site-width: 340px;
+	--site-width: 304px;
+	--site-arrow-height: 14px;
 	--site-left: clamp(
 		8px,
 		calc(var(--anchor-x) - var(--site-width) / 2),
 		calc(100vw - var(--site-width) - 8px)
 	);
-	--site-top: calc(var(--anchor-bottom) + 12px);
+	--site-top: calc(var(--anchor-bottom) + var(--site-arrow-height) + 3px);
+	/* Where the arrow points, in the panel's own box. */
+	--site-arrow-x: calc(var(--anchor-x) - var(--site-left));
 }
 
 .site-backdrop {
@@ -1062,40 +1097,111 @@ html[data-view="overlay"] body {
 	width: var(--site-width);
 	max-height: calc(100vh - var(--site-top) - 12px);
 	padding: 14px 14px 12px;
-	border-radius: 16px;
-	background: var(--site-surface);
-	/* Drop shadows rather than a box shadow, so the edge and the shadow follow the arrow too. */
-	filter: drop-shadow(0 0 0.5px var(--site-edge)) drop-shadow(0 0 0.5px var(--site-edge))
-		drop-shadow(0 2px 5px rgb(40 18 8 / 12%)) drop-shadow(0 14px 28px rgb(40 18 8 / 26%));
-	transform-origin: calc(var(--anchor-x) - var(--site-left)) -8px;
-	animation: site-in 160ms cubic-bezier(0.2, 0.9, 0.3, 1);
+	border-radius: 18px;
+	background: linear-gradient(180deg, var(--site-surface-top), var(--site-surface-bottom));
+	box-shadow:
+		inset 0 0 0 0.5px var(--site-rim),
+		0 0 0 0.5px var(--site-edge),
+		var(--site-shadow);
+	/* It grows out of the button and shrinks back into it: the arrow's tip stays where it is. */
+	transform-origin: var(--site-arrow-x) calc(var(--site-arrow-height) * -1);
+	transition:
+		transform 220ms var(--ease-out),
+		opacity 160ms ease-out;
 }
 
-@keyframes site-in {
-	from {
-		opacity: 0;
-		transform: scale(0.94);
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
+@starting-style {
 	.site-popover {
-		animation: none;
+		opacity: 0;
+		transform: scale(0.92);
 	}
 }
 
+.site-layer.leaving .site-popover {
+	opacity: 0;
+	transform: scale(0.95);
+	transition:
+		transform 140ms var(--ease-out),
+		opacity 140ms ease-out;
+}
+
+/* The panel's parts come in just behind it, top to bottom, so it reads as unfolding from the arrow. */
+.site-actions,
+.site-scroll > section,
+.site-footer {
+	transition:
+		opacity 200ms ease-out,
+		translate 280ms var(--ease-out);
+}
+
+.site-scroll > section:nth-child(1) {
+	transition-delay: 25ms;
+}
+
+.site-scroll > section:nth-child(2) {
+	transition-delay: 50ms;
+}
+
+.site-footer {
+	transition-delay: 75ms;
+}
+
+@starting-style {
+	.site-actions,
+	.site-scroll > section,
+	.site-footer {
+		opacity: 0;
+		translate: 0 -6px;
+	}
+}
+
+/*
+ * The arrow is the panel's own outline carried up to a rounded point: one layer is the panel's fill, the
+ * other its hairline, each masked to the notch, and they overlap the panel's top edge by a pixel so the
+ * two hairlines run into each other.
+ */
 .site-arrow {
 	position: absolute;
-	top: -9px;
-	left: calc(var(--anchor-x) - var(--site-left) - 13px);
-	width: 26px;
-	height: 10px;
-	background: var(--site-surface);
-	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 10'%3E%3Cpath d='M0 10c4.5 0 7-3.6 9.2-6.6C10.6 1.5 11.6.5 13 .5s2.4 1 3.8 2.9C19 6.4 21.5 10 26 10Z'/%3E%3C/svg%3E")
+	top: calc(var(--site-arrow-height) * -1);
+	left: calc(var(--site-arrow-x) - 18px);
+	width: 36px;
+	height: calc(var(--site-arrow-height) + 1px);
+	pointer-events: none;
+}
+
+.site-arrow::before,
+.site-arrow::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+}
+
+.site-arrow::before {
+	background: var(--site-surface-top);
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 15'%3E%3Cpath d='M0 13.75C5 13.75 8 11.6 10.6 8.7L15 3.6C16.7 1.7 19.3 1.7 21 3.6L25.4 8.7C28 11.6 31 13.75 36 13.75V15H0Z'/%3E%3C/svg%3E")
 		center / 100% 100% no-repeat;
 }
 
+.site-arrow::after {
+	background: var(--site-arrow-line);
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 15' fill='none' stroke='black' stroke-width='.5'%3E%3Cpath d='M0 13.75C5 13.75 8 11.6 10.6 8.7L15 3.6C16.7 1.7 19.3 1.7 21 3.6L25.4 8.7C28 11.6 31 13.75 36 13.75'/%3E%3C/svg%3E")
+		center / 100% 100% no-repeat;
+}
+
+.site-popover :focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+
+/* Rows touch, so a row's ring is drawn inside it. */
+.site-popover .site-row:focus-visible {
+	outline-offset: -2px;
+}
+
+/* The top row: raised keys, each lit along its top edge and sat on a short shadow. */
 .site-actions {
+	position: relative;
+	z-index: 1;
 	display: grid;
 	grid-template-columns: repeat(4, 1fr);
 	gap: 8px;
@@ -1103,18 +1209,22 @@ html[data-view="overlay"] body {
 }
 
 .site-action {
+	position: relative;
 	display: grid;
 	place-items: center;
 	height: 40px;
-	border-radius: 10px;
+	border-radius: 11px;
 	background: var(--site-button);
 	box-shadow:
+		inset 0 1px 0 var(--site-button-sheen),
 		0 0 0 0.5px var(--site-button-edge),
-		0 1px 2px rgb(40 18 8 / 10%);
+		0 1px 1px var(--site-button-shadow),
+		0 2px 5px var(--site-button-shadow);
 	transition:
-		background-color 120ms,
-		color 120ms,
-		scale 120ms;
+		background-color 140ms ease,
+		box-shadow 140ms ease,
+		color 140ms ease,
+		scale 140ms var(--ease-out);
 }
 
 .site-action .icon {
@@ -1123,40 +1233,98 @@ html[data-view="overlay"] body {
 }
 
 .site-action:hover {
-	background: color-mix(in srgb, var(--site-button) 82%, var(--text));
+	background: var(--site-button-hover);
 }
 
-.site-action:active,
-.site-tile:active {
+/* Pressed, a key goes down onto its shadow. */
+.site-action:active {
 	scale: 0.96;
+	box-shadow:
+		inset 0 1px 0 var(--site-button-sheen),
+		0 0 0 0.5px var(--site-button-edge),
+		0 0 0 var(--site-button-shadow),
+		0 1px 1px var(--site-button-shadow);
 }
 
 .site-action.done {
 	color: var(--accent);
 }
 
+/* The check pops in as the address bar's does (`pop`), and the glyph it stood in for fades back. */
 .site-action.done .icon {
-	animation: pop 220ms cubic-bezier(0.32, 0.72, 0, 1);
+	animation: pop 220ms var(--ease-out);
+}
+
+.site-action:not(.done) .icon {
+	animation: site-glyph-back 180ms ease-out;
+}
+
+@keyframes site-glyph-back {
+	from {
+		opacity: 0;
+		filter: blur(2px);
+	}
+}
+
+/*
+ * A button's label, under it: after a moment over the button or with the keyboard on it, and at once
+ * when the button has something to say ("Copied").
+ */
+.site-action::after {
+	content: attr(data-tip);
+	position: absolute;
+	top: calc(100% + 7px);
+	left: 50%;
+	padding: 4px 8px;
+	border-radius: 7px;
+	background: var(--site-tip);
+	box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+	color: var(--site-tip-text);
+	font-size: 12px;
+	font-weight: 550;
+	white-space: nowrap;
+	pointer-events: none;
+	opacity: 0;
+	translate: -50% -2px;
+	transition:
+		opacity 120ms ease-out,
+		translate 120ms ease-out;
+}
+
+.site-action:hover::after,
+.site-action:focus-visible::after {
+	opacity: 1;
+	translate: -50% 0;
+	transition-delay: 450ms;
+}
+
+.site-action.done::after {
+	opacity: 1;
+	translate: -50% 0;
+	transition-delay: 0s;
 }
 
 .site-scroll {
 	min-height: 0;
 	margin: 0 -14px;
-	padding: 0 14px 10px;
+	padding: 0 14px 12px;
 	overflow-y: auto;
+	scrollbar-width: none;
 }
 
 .site-heading {
-	margin: 16px 0 8px;
+	margin: 18px 0 8px;
 	font-size: 15px;
 	font-weight: 700;
-	letter-spacing: -0.01em;
+	line-height: 20px;
+	letter-spacing: -0.015em;
 }
 
 .site-extensions {
 	display: grid;
 	grid-template-columns: repeat(4, 1fr);
 	gap: 8px;
+	margin-bottom: 2px;
 }
 
 .site-extension {
@@ -1168,18 +1336,23 @@ html[data-view="overlay"] body {
 	display: grid;
 	place-items: center;
 	height: 40px;
-	border-radius: 10px;
+	border-radius: 11px;
 	background: var(--site-tile);
 	color: var(--text-muted);
 	transition:
-		background-color 120ms,
-		color 120ms,
-		scale 120ms;
+		background-color 140ms ease,
+		color 140ms ease,
+		scale 140ms var(--ease-out);
 }
 
-.site-tile:hover {
+.site-tile:hover,
+.site-extension:hover .site-tile {
 	background: var(--site-tile-hover);
 	color: var(--text);
+}
+
+.site-tile:active {
+	scale: 0.95;
 }
 
 .site-tile img {
@@ -1187,9 +1360,17 @@ html[data-view="overlay"] body {
 	height: 20px;
 	object-fit: contain;
 	pointer-events: none;
+	transition: scale 180ms var(--ease-out);
 }
 
-/* The pin on a tile's corner: solid while the extension is in the address bar, and offered on hover. */
+.site-tile:hover img {
+	scale: 1.08;
+}
+
+/*
+ * The pin, a badge on the tile's corner as in Arc: solid while the extension is in the address bar, and
+ * offered faintly while the pointer is over the tile of one that is not.
+ */
 .site-pin {
 	position: absolute;
 	right: -5px;
@@ -1201,11 +1382,14 @@ html[data-view="overlay"] body {
 	border-radius: 50%;
 	background: var(--site-on);
 	color: var(--site-on-glyph);
-	box-shadow: 0 0 0 2px var(--site-surface);
+	box-shadow:
+		0 0 0 1.5px var(--site-surface-top),
+		0 1px 3px rgb(0 0 0 / 22%);
 	opacity: 0;
+	scale: 0.7;
 	transition:
-		opacity 120ms,
-		scale 120ms;
+		opacity 140ms ease-out,
+		scale 200ms var(--ease-out);
 }
 
 .site-pin .icon {
@@ -1214,33 +1398,37 @@ html[data-view="overlay"] body {
 	rotate: 35deg;
 }
 
-.site-pin.pinned,
+.site-extension:hover .site-pin,
 .site-pin:focus-visible {
+	opacity: 0.5;
+	scale: 1;
+}
+
+.site-extension .site-pin:hover {
+	opacity: 0.85;
+}
+
+.site-extension .site-pin.pinned {
 	opacity: 1;
+	scale: 1;
 }
 
-.site-extension:hover .site-pin:not(.pinned) {
-	opacity: 0.45;
+.site-extension .site-pin:active {
+	scale: 0.88;
 }
 
-.site-extension .site-pin:not(.pinned):hover {
-	opacity: 0.8;
-}
-
-.site-pin:active {
-	scale: 0.9;
-}
-
+/* A setting: a circle that is filled while the setting is on, its name, and what it is set to. */
 .site-row {
 	display: flex;
 	align-items: center;
 	gap: 12px;
 	width: calc(100% + 12px);
+	height: 52px;
 	margin: 0 -6px;
-	padding: 5px 6px;
-	border-radius: 12px;
+	padding: 0 6px;
+	border-radius: 14px;
 	text-align: left;
-	transition: background-color 120ms;
+	transition: background-color 140ms ease;
 }
 
 button.site-row:hover:not(:disabled) {
@@ -1254,20 +1442,25 @@ button.site-row:disabled {
 .site-row-icon {
 	display: grid;
 	place-items: center;
-	width: 36px;
-	height: 36px;
+	width: 40px;
+	height: 40px;
 	flex-shrink: 0;
 	border-radius: 50%;
-	background: var(--site-tile-hover);
+	background: var(--site-well);
 	color: var(--text-muted);
 	transition:
-		background-color 150ms,
-		color 150ms;
+		background-color 180ms ease,
+		color 180ms ease,
+		scale 160ms var(--ease-out);
 }
 
 .site-row-icon .icon {
 	width: 18px;
 	height: 18px;
+}
+
+button.site-row:active:not(:disabled) .site-row-icon {
+	scale: 0.92;
 }
 
 .site-row.on .site-row-icon {
@@ -1285,21 +1478,25 @@ button.site-row:disabled {
 	flex-direction: column;
 	flex: 1;
 	min-width: 0;
-	gap: 1px;
 }
 
 .site-row-title {
-	font-size: 14px;
+	font-size: 15px;
 	font-weight: 650;
+	line-height: 19px;
+	letter-spacing: -0.01em;
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
 
 .site-row-state {
-	font-size: 12.5px;
+	font-size: 13px;
+	font-weight: 450;
+	line-height: 17px;
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
+	transition: color 180ms ease;
 }
 
 .site-row.blocked .site-row-state {
@@ -1314,22 +1511,23 @@ button.site-row:disabled {
 .site-round {
 	display: grid;
 	place-items: center;
-	width: 30px;
-	height: 30px;
+	width: 32px;
+	height: 32px;
 	flex-shrink: 0;
 	border-radius: 50%;
-	background: var(--site-tile);
+	background: var(--site-well);
 	transition:
-		background-color 120ms,
-		scale 120ms;
+		background-color 140ms ease,
+		opacity 140ms ease,
+		scale 140ms var(--ease-out);
 }
 
 .site-round:hover:not(:disabled) {
-	background: var(--site-tile-hover);
+	background: var(--site-well-hover);
 }
 
 .site-round:active:not(:disabled) {
-	scale: 0.92;
+	scale: 0.9;
 }
 
 .site-round:disabled {
@@ -1349,15 +1547,45 @@ button.site-row:disabled {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	height: 30px;
-	padding: 0 11px 0 8px;
-	border-radius: 9px;
+	height: 32px;
+	padding: 0 12px 0 9px;
+	border-radius: 10px;
 	background: var(--site-tile);
-	font-size: 13.5px;
+	font-size: 14px;
 	font-weight: 650;
+	letter-spacing: -0.01em;
 }
 
 .site-secure.insecure {
 	background: color-mix(in srgb, var(--site-blocked) 14%, transparent);
 	color: var(--site-blocked);
+}
+
+/* With motion reduced, the overlays only fade: nothing grows, slides or pops. */
+@media (prefers-reduced-motion: reduce) {
+	.palette,
+	.site-popover,
+	.site-layer.leaving .site-popover {
+		transform: none;
+		transition:
+			transform 0s,
+			opacity 140ms ease-out;
+	}
+
+	.site-actions,
+	.site-scroll > section,
+	.site-footer {
+		translate: none;
+		transition: none;
+	}
+
+	.site-popover *,
+	.site-popover *::after {
+		scale: none !important;
+		animation: none !important;
+	}
+
+	.site-action::after {
+		translate: -50% 0;
+	}
 }

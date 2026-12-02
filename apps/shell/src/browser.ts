@@ -68,6 +68,12 @@ const UI_FILE = join(import.meta.dirname, "../../ui/dist/index.html")
 /** The UI's build draws the overlays instead of the sidebar when it is loaded with this. */
 const OVERLAY_QUERY = { view: "overlay" }
 const PRELOAD = join(import.meta.dirname, "preload.cjs")
+/**
+ * How long a closed overlay's view may stay over the page waiting for the UI to say its exit is over
+ * (`FinishedOverlayExit`, some 150ms in). Past it the view goes anyway, so a UI that never answers
+ * cannot keep the page from being clicked.
+ */
+const OVERLAY_EXIT_DEADLINE_MS = 500
 /** Chrome Web Store ids to install at startup if missing, comma separated: a dev and test convenience. */
 const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) => id !== "")
 
@@ -177,6 +183,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let sidebarVisible = savedLayout.sidebarVisible
 		let sidebarWidth = savedLayout.sidebarWidth
 		let overlay: Overlay | null = null
+		/** Set from an overlay's close until its view is off the page: the UI is animating it away. */
+		let overlayExit: ReturnType<typeof setTimeout> | undefined
 		let decisions = decodeDecisions(readText(sitePermissionsFile()))
 		const savedPinned = decodePinnedExtensions(readText(pinnedExtensionsFile()))
 		let pinned: ReadonlySet<string> = new Set(savedPinned._tag === "Some" ? savedPinned.value.pinned : [])
@@ -332,8 +340,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			layout()
 			extensions.selectTab(next.view.webContents)
 			if (overlay === null) next.view.webContents.focus()
-			// A tab selected under the open overlay (a link an extension opened) stays under it.
-			else window.contentView.addChildView(overlayView)
+			// A tab selected under the overlay (a link an extension opened, or the palette's pick while the
+			// palette fades) stays under it.
+			if (overlay !== null || overlayExit !== undefined) window.contentView.addChildView(overlayView)
 			publish()
 		}
 
@@ -341,6 +350,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Lays the overlay's view over the window and gives it the keyboard. */
 		const openOverlay = (next: Overlay) => {
+			// Opened while the last one animates away: the view stays, and the UI turns the exit around.
+			clearTimeout(overlayExit)
+			overlayExit = undefined
 			overlay = next
 			window.contentView.addChildView(overlayView)
 			layout()
@@ -348,10 +360,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
+		/** Takes the overlay's view off the page once its exit is over; the page gets the pointer back. */
+		const finishOverlayExit = () => {
+			if (overlay !== null || overlayExit === undefined) return
+			clearTimeout(overlayExit)
+			overlayExit = undefined
+			window.contentView.removeChildView(overlayView)
+		}
+
+		/**
+		 * Closes the overlay. The page has the keyboard at once, and the overlay's view stays over it
+		 * until the UI has animated the overlay away and says so, or the deadline passes.
+		 */
 		const closeOverlay = () => {
 			if (overlay === null) return
 			overlay = null
-			window.contentView.removeChildView(overlayView)
+			overlayExit = setTimeout(finishOverlayExit, OVERLAY_EXIT_DEADLINE_MS)
 			const focused = active() ?? ui.webContents
 			focused.focus()
 			publish()
@@ -622,6 +646,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				OpenPalette: ({ mode }) => openPalette(mode),
 				OpenSiteControls: ({ anchor }) => openSiteControls(anchor),
 				CloseOverlay: closeOverlay,
+				FinishedOverlayExit: finishOverlayExit,
 				ShareSite: ({ x, y }) => shareSite(x, y),
 				CaptureSite: captureSite,
 				SetSitePermission: ({ permission, setting }) => setSitePermission(permission, setting),
@@ -700,7 +725,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (command._tag === "None") return
 			// Whatever the palette asks for is its last word: it closes, and the page has the keyboard again.
 			// The site controls stay open while their rows are toggled, and say when to close.
-			if (event.sender === overlayView.webContents && overlay?._tag === "Palette") closeOverlay()
+			// The site controls saying they are gone, while the palette opened over them, is not the palette's.
+			const fromPalette = event.sender === overlayView.webContents && overlay?._tag === "Palette"
+			if (fromPalette && command.value._tag !== "FinishedOverlayExit") closeOverlay()
 			run(command.value)
 		})
 

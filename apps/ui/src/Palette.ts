@@ -3,11 +3,14 @@
  * to an open tab, or runs any of the browser's actions. The shell lays this page over the window in a
  * transparent view while `BrowserState.overlay` is `Palette` (`apps/shell/src/browser.ts`), so all it
  * draws is a dim backdrop and the panel. Whatever it sends the shell closes it.
+ *
+ * Closed, it fades before it goes, as the site controls do (`SiteControls.ts`): it keeps drawing what it
+ * last showed, with `leaving` on its layer, and then tells the shell the overlay's view can go.
  */
 import { type ActionId, BrowserState, paletteModeOf, ShellCommand } from "@bark/protocol"
-import { Component, Subscription, UiSchema } from "@effect/ui"
+import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
-import { Layer, Schema, Stream } from "effect"
+import { Effect, Layer, Schema, Stream } from "effect"
 import { Favicon, type Glyph, Icon } from "./Icon.ts"
 import { PaletteItem, type PaletteSection, paletteSections } from "./results.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
@@ -22,11 +25,14 @@ const PaletteMessage = UiSchema.TaggedEnum({
 	PressedKey: { key: Schema.String },
 	HoveredResult: { index: Schema.Int, at: Point },
 	ClickedResult: { index: Schema.Int },
-	ClickedBackdrop: {},
+	PressedOutside: {},
+	CompletedWaitForExit: {},
 })
 
 const PaletteModel = Schema.Struct({
 	browser: Schema.NullOr(BrowserState),
+	/** What the palette was open on when it closed, which it keeps showing while it fades. */
+	leaving: Schema.NullOr(BrowserState),
 	query: Schema.String,
 	/** The highlighted result, counted through the sections; Enter runs it. */
 	highlighted: Schema.Int,
@@ -45,6 +51,20 @@ type H = Component.Helper<typeof PaletteDef>
 const QueryInput = Html.ref("Palette.query", "input")
 const ResultRow = Html.ref("Palette.result", "li")
 const silent = () => Component.noop
+
+/** How long the exit takes: `.palette-layer.leaving` in `styles.css` is done a frame before this is. */
+class WaitForExit extends Command.Service<WaitForExit>()("palette/WaitForExit", {
+	args: {},
+	success: PaletteMessage,
+	// Closed, opened and closed again within one exit, only the last close's wait ends it.
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() =>
+			Effect.sleep("120 millis").pipe(Effect.as(PaletteMessage.CompletedWaitForExit())),
+		),
+	)
+}
 
 const GLYPHS = {
 	NewTab: "plus",
@@ -67,8 +87,14 @@ const GLYPHS = {
 	OpenUiDevTools: "code",
 } satisfies Record<ActionId, Glyph>
 
-const sectionsOf = (model: PaletteModel): Array<PaletteSection> =>
-	model.browser === null ? [] : paletteSections(model.browser, model.query)
+/** The state the palette draws: the browser's while it is open, and the one it closed on while it fades. */
+const shownOf = (model: PaletteModel): BrowserState | null =>
+	model.browser !== null && paletteModeOf(model.browser) !== null ? model.browser : model.leaving
+
+const sectionsOf = (model: PaletteModel): Array<PaletteSection> => {
+	const shown = shownOf(model)
+	return shown === null ? [] : paletteSections(shown, model.query)
+}
 
 const itemsOf = (model: PaletteModel) => sectionsOf(model).flatMap((section) => section.items)
 
@@ -88,14 +114,22 @@ const commandFor = (item: PaletteItem, browser: BrowserState): ShellCommand => {
 }
 
 const close = send(ShellCommand.cases.CloseOverlay.make({}))
+const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 const changedBrowserState = PaletteDef.update("ChangedBrowserState", ($, { state }) => {
 	const before = $.model.browser === null ? null : paletteModeOf($.model.browser)
 	const mode = paletteModeOf(state)
-	if (mode === null || mode === before) return $.evolve({ browser: state })
+	if (mode === null) {
+		return before === null
+			? $.evolve({ browser: state })
+			: $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
+	}
+	if (mode === before) return $.evolve({ browser: state })
 	// Opened, or switched between Cmd+T and Cmd+L: start over, with the active tab's URL selected for Cmd+L.
+	// Opened again mid-fade, the fade turns around from wherever it got to.
 	return $.evolve({
 		browser: state,
+		leaving: null,
 		query: mode === "CurrentTab" ? (activeTab(state)?.url ?? "") : "",
 		highlighted: 0,
 		pointer: null,
@@ -198,7 +232,7 @@ const Results = (h: H, model: PaletteModel, browser: BrowserState) => {
 }
 
 const PaletteNoDeps = PaletteDef.make({
-	init: () => ({ browser: null, query: "", highlighted: 0, pointer: null }),
+	init: () => ({ browser: null, leaving: null, query: "", highlighted: 0, pointer: null }),
 	update: {
 		ChangedBrowserState: changedBrowserState,
 		UpdatedQuery: ($, { value }) => $.evolve({ query: value, highlighted: 0 }),
@@ -211,7 +245,13 @@ const PaletteNoDeps = PaletteDef.make({
 			const command = pick($.model, index)
 			return command === undefined ? $.model : $.run(command)
 		},
-		ClickedBackdrop: ($) => $.run(close),
+		PressedOutside: ($) => {
+			if ($.model.browser !== null && paletteModeOf($.model.browser) !== null) return $.run(close)
+			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
+			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
+		},
+		CompletedWaitForExit: ($) =>
+			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),
 	},
 	subscriptions: () => [
 		Subscription.make(
@@ -222,49 +262,53 @@ const PaletteNoDeps = PaletteDef.make({
 		),
 	],
 	view: (h, model) => {
-		const browser = model.browser
-		return h.div.class("palette-layer").children(
-			browser !== null &&
-				paletteModeOf(browser) !== null && [
-					h.div.class("palette-backdrop").on("click", PaletteMessage.ClickedBackdrop()),
-					h.div
-						.class("palette")
-						.attrs({ role: "dialog", "aria-label": "Command Bar" })
-						.children(
-							h.label.class("palette-field").children(
-								Icon(h, "search"),
-								h.input
-									.ref(QueryInput)
-									.attrs({
-										type: "text",
-										role: "combobox",
-										"aria-label": "Search or enter URL",
-										"aria-autocomplete": "list",
-										"aria-expanded": "true",
-										"aria-controls": "palette-results",
-										"aria-activedescendant": `palette-result-${model.highlighted}`,
-										placeholder: "Search or Enter URL…",
-										spellcheck: "false",
-										autocomplete: "off",
-									})
-									.value(model.query)
-									.on("input", ({ value }) => PaletteMessage.UpdatedQuery({ value }))
-									.on(
-										"keydown",
-										({ key, composing }) =>
-											HANDLED_KEYS.has(key) && !composing
-												? PaletteMessage.PressedKey({ key })
-												: undefined,
-										{ preventDefault: true },
-									),
+		const browser = shownOf(model)
+		return h.div
+			.class("palette-layer", browser !== null && browser === model.leaving && "leaving")
+			.children(
+				browser !== null &&
+					paletteModeOf(browser) !== null && [
+						h.div.class("palette-backdrop").on("pointerdown", PaletteMessage.PressedOutside()),
+						h.div
+							.class("palette")
+							.attrs({ role: "dialog", "aria-label": "Command Bar" })
+							.children(
+								h.label.class("palette-field").children(
+									Icon(h, "search"),
+									h.input
+										.ref(QueryInput)
+										.attrs({
+											type: "text",
+											role: "combobox",
+											"aria-label": "Search or enter URL",
+											"aria-autocomplete": "list",
+											"aria-expanded": "true",
+											"aria-controls": "palette-results",
+											"aria-activedescendant": `palette-result-${model.highlighted}`,
+											placeholder: "Search or Enter URL…",
+											spellcheck: "false",
+											autocomplete: "off",
+										})
+										.value(model.query)
+										.on("input", ({ value }) => PaletteMessage.UpdatedQuery({ value }))
+										.on(
+											"keydown",
+											({ key, composing }) =>
+												HANDLED_KEYS.has(key) && !composing
+													? PaletteMessage.PressedKey({ key })
+													: undefined,
+											{ preventDefault: true },
+										),
+								),
+								Results(h, model, browser),
 							),
-							Results(h, model, browser),
-						),
-				],
-		)
+					],
+			)
 	},
 })
 
 export const Palette = PaletteNoDeps.pipe(
-	Component.provide(Layer.provideMerge(SendShellCommand.layer, ShellBridge.layer)),
+	Component.provide(
+		Layer.mergeAll(WaitForExit.layer, SendShellCommand.layer).pipe(Layer.provideMerge(ShellBridge.layer)),
+	),
 )

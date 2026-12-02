@@ -4,6 +4,10 @@
  * allowed, and whether the connection is secure. It is drawn in the overlay's view, over the page
  * (`apps/shell/src/browser.ts`), while `BrowserState.overlay` is `SiteControls`; a press outside it or
  * Escape closes it. The shell keeps everything it shows, so each row only says what was clicked.
+ *
+ * Closed, it shrinks back into its button before it goes: it keeps drawing what it last showed, with
+ * `leaving` on its layer, for as long as `styles.css` takes to animate that, and then tells the shell,
+ * which only then takes the overlay's view off the page (`FinishedOverlayExit`).
  */
 import {
 	BrowserState,
@@ -35,7 +39,8 @@ const Feedback = Schema.Literals(["CopiedLink", "TookScreenshot"])
 
 const SiteControlsMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
-	ClickedBackdrop: {},
+	PressedOutside: {},
+	CompletedWaitForExit: {},
 	PressedEscape: {},
 	ClickedShare: { x: Schema.Finite, y: Schema.Finite },
 	ClickedCopyLink: {},
@@ -55,6 +60,8 @@ type SiteControlsMessage = typeof SiteControlsMessage.Type
 
 const SiteControlsModel = Schema.Struct({
 	browser: Schema.NullOr(BrowserState),
+	/** What the site controls showed when they closed, which they keep showing while they animate away. */
+	leaving: Schema.NullOr(BrowserState),
 	feedback: Schema.NullOr(Feedback),
 })
 type SiteControlsModel = typeof SiteControlsModel.Type
@@ -77,6 +84,22 @@ class WaitAfterFeedback extends Command.Service<WaitAfterFeedback>()("site/WaitA
 	static readonly layer = this.toLayer(
 		Effect.succeed(() =>
 			Effect.sleep("1500 millis").pipe(Effect.as(SiteControlsMessage.CompletedWaitAfterFeedback())),
+		),
+	)
+}
+
+/**
+ * How long the exit takes: `.site-layer.leaving` in `styles.css` is done a frame before this is.
+ */
+class WaitForExit extends Command.Service<WaitForExit>()("site/WaitForExit", {
+	args: {},
+	success: SiteControlsMessage,
+	// Closed, opened and closed again within one exit, only the last close's wait ends it.
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() =>
+			Effect.sleep("150 millis").pipe(Effect.as(SiteControlsMessage.CompletedWaitForExit())),
 		),
 	)
 }
@@ -117,15 +140,17 @@ const anchorOf = (browser: BrowserState | null): Rect | null =>
 	browser?.overlay?._tag === "SiteControls" ? browser.overlay.anchor : null
 
 const close = send(ShellCommand.cases.CloseOverlay.make({}))
+const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 /** The extension's toolbar icon, which `electron-chrome-extensions` serves over `crx://`. */
 const extensionIcon = (extension: Extension, partition: string) =>
 	`crx://extension-icon/${extension.id}/32/2?${new URLSearchParams({ tabId: "-1", partition }).toString()}`
 
+/** A button of the top row. Its label is its tooltip, which `styles.css` draws from `data-tip`. */
 const ActionButton = (h: H, glyph: Glyph, label: string, done: boolean) =>
 	h.button
 		.class("site-action", done && "done")
-		.attrs({ "aria-label": label, title: label })
+		.attrs({ "aria-label": label, "data-tip": label })
 		.children(Icon(h, glyph))
 
 const Actions = (h: H, model: SiteControlsModel) => {
@@ -257,14 +282,25 @@ const Footer = (h: H, tab: Tab) => {
 }
 
 const SiteControlsNoDeps = SiteControlsDef.make({
-	init: () => ({ browser: null, feedback: null }),
+	init: () => ({ browser: null, leaving: null, feedback: null }),
 	update: {
-		ChangedBrowserState: ($, { state }) =>
-			// Opened again, it starts without the last visit's check.
-			anchorOf(state) === null
-				? $.evolve({ browser: state, feedback: null })
-				: $.evolve({ browser: state }),
-		ClickedBackdrop: ($) => $.run(close),
+		ChangedBrowserState: ($, { state }) => {
+			// Open, or opened again mid-exit, which turns the exit around from wherever it got to.
+			if (anchorOf(state) !== null) return $.evolve({ browser: state, leaving: null })
+			return anchorOf($.model.browser) === null
+				? $.evolve({ browser: state })
+				: $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
+		},
+		PressedOutside: ($) => {
+			if (anchorOf($.model.browser) !== null) return $.run(close)
+			// A press while it animates away is meant for the page: the exit ends now, so the next one lands.
+			return $.model.leaving === null
+				? $.model
+				: $.evolve({ leaving: null, feedback: null }).run(finishExit)
+		},
+		CompletedWaitForExit: ($) =>
+			// Opened again, it would start without the last visit's check.
+			$.model.leaving === null ? $.model : $.evolve({ leaving: null, feedback: null }).run(finishExit),
 		PressedEscape: ($) => $.run(close),
 		ClickedShare: ($, { x, y }) =>
 			$.run(send(ShellCommand.cases.ShareSite.make({ x: Math.round(x), y: Math.round(y) }))),
@@ -321,18 +357,19 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 			),
 	],
 	view: (h, model) => {
-		const browser = model.browser
+		const leaving = anchorOf(model.browser) === null
+		const browser = leaving ? model.leaving : model.browser
 		const anchor = anchorOf(browser)
 		const tab = activeTab(browser)
 		if (browser === null || anchor === null) return h.div.class("site-layer")
 		return h.div
-			.class("site-layer")
+			.class("site-layer", leaving && "leaving")
 			.style({
 				"--anchor-x": `${anchor.x + anchor.width / 2}px`,
 				"--anchor-bottom": `${anchor.y + anchor.height}px`,
 			})
 			.children(
-				h.div.class("site-backdrop").on("click", SiteControlsMessage.ClickedBackdrop()),
+				h.div.class("site-backdrop").on("pointerdown", SiteControlsMessage.PressedOutside()),
 				browser.site !== null &&
 					tab !== undefined &&
 					h.div
@@ -352,8 +389,11 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 
 export const SiteControls = SiteControlsNoDeps.pipe(
 	Component.provide(
-		Layer.mergeAll(WaitAfterFeedback.layer, ActivateExtension.layer, SendShellCommand.layer).pipe(
-			Layer.provideMerge(ShellBridge.layer),
-		),
+		Layer.mergeAll(
+			WaitAfterFeedback.layer,
+			WaitForExit.layer,
+			ActivateExtension.layer,
+			SendShellCommand.layer,
+		).pipe(Layer.provideMerge(ShellBridge.layer)),
 	),
 )

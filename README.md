@@ -37,6 +37,10 @@ profile); and the site's camera, microphone, location and notifications (Ask, Al
 origin, in `site-permissions.json`), sound and zoom. There is no permission prompt yet, so Ask grants as
 Allowed does and only Blocked refuses.
 
+Both overlays animate in and out. Closing one gives the page the keyboard at once, and the overlay's view
+stays over the page while the UI plays the exit (about 150ms); the UI then sends `FinishedOverlayExit` and
+the shell takes the view away. An overlay opened again during its exit turns around where it is.
+
 ## Running it
 
 ```sh
