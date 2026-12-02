@@ -110,6 +110,12 @@ const AppDef = Html.component({ name: "App", model: AppModel, message: AppMessag
 
 type H = Component.Helper<typeof AppDef>
 
+/**
+ * Which tabs there are, in what order and where: a change to it (pinning, a drop, a close) animates; a new
+ * title or a page loading doesn't, so those commit at once.
+ */
+const arrangementOf = (browser: BrowserState) => browser.tabs.map((tab) => `${tab.zone}:${tab.id}`).join(" ")
+
 const inZone = (browser: BrowserState | null, zone: TabZone) =>
 	browser === null ? [] : browser.tabs.filter((tab) => tab.zone === zone)
 
@@ -154,6 +160,8 @@ const DraggableTab = <B extends ReturnType<H["li"]["class"]>>(
 			button === 1 ? AppMessage.MiddleClickedTab({ id: tab.id }) : undefined,
 		)
 		.on("contextmenu", AppMessage.RightClickedTab({ id: tab.id }), { preventDefault: true })
+		// Named, a tab glides from its old place to its new one when the arrangement changes.
+		.style({ viewTransitionName: `tab-${tab.id}` })
 
 interface Box {
 	readonly x: number
@@ -308,6 +316,7 @@ const Sidebar = (h: H, model: AppModel) => {
 						),
 					h.div
 						.class("divider")
+						.style({ viewTransitionName: "divider" })
 						.children(
 							h.hr,
 							today.length > 0 &&
@@ -318,6 +327,7 @@ const Sidebar = (h: H, model: AppModel) => {
 						),
 					h.button
 						.class("new-tab", browser?.palette === "NewTab" && "opening")
+						.style({ viewTransitionName: "new-tab" })
 						.on("click", AppMessage.ClickedNewTab())
 						.children(h.span.class("new-tab-icon").children(Icon(h, "plus")), "New Tab"),
 					DropZone(h.div.class("today-zone"), "Today", today.length).children(
@@ -353,7 +363,10 @@ const AppNoDeps = AppDef.make({
 		resizeFrom: null,
 	}),
 	update: {
-		ChangedBrowserState: ($, { state }) => $.evolve({ browser: state }),
+		ChangedBrowserState: ($, { state }) =>
+			$.model.browser !== null && arrangementOf($.model.browser) !== arrangementOf(state)
+				? $.evolve({ browser: state }).viewTransition(["tabs"])
+				: $.evolve({ browser: state }),
 		ClickedAddress: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "CurrentTab" }))),
 		ClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.SelectTab.make({ id }))),
 		ClickedCloseTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
