@@ -12,9 +12,33 @@ interface BarkPreload {
 	readonly onState: (listener: (state: unknown) => void) => () => void
 }
 
+/** How an extension's toolbar button is clicked: where its popup opens, and for which tab. */
+interface ExtensionActivation {
+	readonly eventType: "click"
+	readonly extensionId: string
+	/** `-1` is the active tab. */
+	readonly tabId: number
+	readonly alignment: string
+	readonly anchorRect: {
+		readonly x: number
+		readonly y: number
+		readonly width: number
+		readonly height: number
+	}
+}
+
+/**
+ * What `electron-chrome-extensions` exposes as `window.browserAction` from the same preload, for its
+ * `<browser-action-list>`: `activate` is the click on one of that list's buttons.
+ */
+interface BrowserActionPreload {
+	readonly activate: (partition: string, details: ExtensionActivation) => void
+}
+
 declare global {
 	interface Window {
 		readonly bark?: BarkPreload
+		readonly browserAction?: BrowserActionPreload
 	}
 }
 
@@ -51,11 +75,15 @@ export class ShellBridge extends Context.Service<ShellBridge>()("bark/ShellBridg
 			return {
 				states: Stream.never,
 				send: (_command: ShellCommand) => Effect.void,
+				activateExtension: (_partition: string, _details: ExtensionActivation) => Effect.void,
 			}
 		}
 		return {
 			states: fromChannel(preload.onState, decodeState, preload.ready),
 			send: (command: ShellCommand) => Effect.sync(() => preload.send(encodeCommand(command))),
+			/** Clicks an extension's toolbar button, as `<browser-action-list>` does for its own. */
+			activateExtension: (partition: string, details: ExtensionActivation) =>
+				Effect.sync(() => window.browserAction?.activate(partition, details)),
 		}
 	}),
 }) {

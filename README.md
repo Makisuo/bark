@@ -28,6 +28,15 @@ search, the open tabs, and every browser action, fuzzy-matched. It is a transpar
 the window, loaded from the UI's build with `?view=palette`. The actions are defined once in
 `packages/protocol/src/actions.ts`, which the app menu and the palette both use.
 
+## The site controls
+
+The sliders button in the address bar opens a popover over the page, in the same overlay view as the
+palette: share, copy link, screenshot (to the clipboard and Downloads) and developer tools; the extensions,
+each with a pin that decides whether its button also shows in the address bar (`extensions.json` in the
+profile); and the site's camera, microphone, location and notifications (Ask, Allowed or Blocked per
+origin, in `site-permissions.json`), sound and zoom. There is no permission prompt yet, so Ask grants as
+Allowed does and only Blocked refuses.
+
 ## Running it
 
 ```sh

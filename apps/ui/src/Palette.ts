@@ -1,10 +1,10 @@
 /**
  * The command palette, after Arc's command bar: one field that goes to an address or searches, switches
  * to an open tab, or runs any of the browser's actions. The shell lays this page over the window in a
- * transparent view of its own while `BrowserState.palette` is set (`apps/shell/src/browser.ts`), so all it
+ * transparent view while `BrowserState.overlay` is `Palette` (`apps/shell/src/browser.ts`), so all it
  * draws is a dim backdrop and the panel. Whatever it sends the shell closes it.
  */
-import { type ActionId, BrowserState, ShellCommand } from "@bark/protocol"
+import { type ActionId, BrowserState, paletteModeOf, ShellCommand } from "@bark/protocol"
 import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Layer, Schema, Stream } from "effect"
@@ -76,7 +76,7 @@ const itemsOf = (model: PaletteModel) => sectionsOf(model).flatMap((section) => 
 const commandFor = (item: PaletteItem, browser: BrowserState): ShellCommand => {
 	const tab = activeTab(browser)
 	const open = (input: string) =>
-		browser.palette === "CurrentTab" && tab !== undefined
+		paletteModeOf(browser) === "CurrentTab" && tab !== undefined
 			? ShellCommand.cases.NavigateTab.make({ id: tab.id, input })
 			: ShellCommand.cases.OpenTab.make({ input })
 	return PaletteItem.$match(item, {
@@ -87,15 +87,16 @@ const commandFor = (item: PaletteItem, browser: BrowserState): ShellCommand => {
 	})
 }
 
-const close = send(ShellCommand.cases.ClosePalette.make({}))
+const close = send(ShellCommand.cases.CloseOverlay.make({}))
 
 const changedBrowserState = PaletteDef.update("ChangedBrowserState", ($, { state }) => {
-	const before = $.model.browser?.palette ?? null
-	if (state.palette === null || state.palette === before) return $.evolve({ browser: state })
+	const before = $.model.browser === null ? null : paletteModeOf($.model.browser)
+	const mode = paletteModeOf(state)
+	if (mode === null || mode === before) return $.evolve({ browser: state })
 	// Opened, or switched between Cmd+T and Cmd+L: start over, with the active tab's URL selected for Cmd+L.
 	return $.evolve({
 		browser: state,
-		query: state.palette === "CurrentTab" ? (activeTab(state)?.url ?? "") : "",
+		query: mode === "CurrentTab" ? (activeTab(state)?.url ?? "") : "",
 		highlighted: 0,
 		pointer: null,
 	})
@@ -134,7 +135,7 @@ const Shortcut = (h: H, shortcut: string) =>
 		.children(Array.from(shortcut).map((key) => h.kbd.children(key)))
 
 const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
-	const destination = browser.palette === "CurrentTab" ? "Open" : "Open in New Tab"
+	const destination = paletteModeOf(browser) === "CurrentTab" ? "Open" : "Open in New Tab"
 	return PaletteItem.$match(item, {
 		Go: ({ input, url }) => [
 			Icon(h, "globe"),
@@ -224,7 +225,7 @@ const PaletteNoDeps = PaletteDef.make({
 		const browser = model.browser
 		return h.div.class("palette-layer").children(
 			browser !== null &&
-				browser.palette !== null && [
+				paletteModeOf(browser) !== null && [
 					h.div.class("palette-backdrop").on("click", PaletteMessage.ClickedBackdrop()),
 					h.div
 						.class("palette")

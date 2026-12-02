@@ -25,7 +25,8 @@ const browser: BrowserState = {
 	extensions: [],
 	sidebarVisible: true,
 	sidebarWidth: 260,
-	palette: "NewTab",
+	overlay: { _tag: "Palette", mode: "NewTab" },
+	site: null,
 	partition: "persist:test",
 }
 

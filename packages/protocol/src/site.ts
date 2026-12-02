@@ -1,0 +1,80 @@
+/**
+ * The site controls: what the popover on the address bar's sliders button shows and changes for the
+ * active tab's site, and the overlay (that popover or the command palette) the shell lays over the page.
+ */
+import { Schema } from "effect"
+
+/** A box in the window, in CSS pixels. */
+export const Rect = Schema.Struct({
+	x: Schema.Finite,
+	y: Schema.Finite,
+	width: Schema.Finite,
+	height: Schema.Finite,
+})
+export type Rect = typeof Rect.Type
+
+/**
+ * What Enter does with the text typed in the command palette: `NewTab` (Cmd+T) opens it in a new tab,
+ * `CurrentTab` (Cmd+L) starts from the active tab's URL and navigates that tab.
+ */
+export const PaletteMode = Schema.Literals(["NewTab", "CurrentTab"])
+export type PaletteMode = typeof PaletteMode.Type
+
+/**
+ * What floats over the page, in the one transparent view the shell keeps for it: the command palette, or
+ * the site controls with their arrow pointing at `anchor`, the button that opened them.
+ */
+export const Overlay = Schema.TaggedUnion({
+	Palette: { mode: PaletteMode },
+	SiteControls: { anchor: Rect },
+})
+export type Overlay = typeof Overlay.Type
+
+/** What a site may be allowed or refused; the shell maps Chromium's permissions onto these. */
+export const SitePermission = Schema.Literals(["Camera", "Microphone", "Location", "Notifications"])
+export type SitePermission = typeof SitePermission.Type
+
+export const SITE_PERMISSIONS: ReadonlyArray<SitePermission> = SitePermission.literals
+
+/** `Ask` is a site nobody decided about, which gets the browser's default. */
+export const PermissionSetting = Schema.Literals(["Ask", "Allow", "Block"])
+export type PermissionSetting = typeof PermissionSetting.Type
+
+/** The setting a click on a permission's row moves it to: Ask, Allow, Block, and round again. */
+export const nextPermissionSetting = (setting: PermissionSetting): PermissionSetting =>
+	setting === "Ask" ? "Allow" : setting === "Allow" ? "Block" : "Ask"
+
+export const SitePermissions = Schema.Struct({
+	Camera: PermissionSetting,
+	Microphone: PermissionSetting,
+	Location: PermissionSetting,
+	Notifications: PermissionSetting,
+})
+export type SitePermissions = typeof SitePermissions.Type
+
+/** The active tab's site, as the site controls show it. */
+export const Site = Schema.Struct({
+	/** The origin permissions are kept for, or `null` for a page that has none (`about:blank`, a file). */
+	origin: Schema.NullOr(Schema.String),
+	permissions: SitePermissions,
+	muted: Schema.Boolean,
+	/** The page's zoom in percent. */
+	zoom: Schema.Int,
+})
+export type Site = typeof Site.Type
+
+export const ZoomDirection = Schema.Literals(["In", "Out", "Reset"])
+export type ZoomDirection = typeof ZoomDirection.Type
+
+const ZOOM_STEP = 10
+export const ZOOM_MIN = 30
+export const ZOOM_MAX = 300
+
+/** The zoom, in percent, one step from `zoom` in `direction`, kept within what the page can take. */
+export const zoomed = (zoom: number, direction: ZoomDirection): number =>
+	direction === "Reset"
+		? 100
+		: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom + (direction === "In" ? ZOOM_STEP : -ZOOM_STEP)))
+
+/** Whether the page came over an encrypted connection, which is all the footer's chip says. */
+export const isSecure = (url: string) => url.startsWith("https://")

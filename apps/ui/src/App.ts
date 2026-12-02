@@ -1,6 +1,7 @@
 /**
  * The browser's own UI: an Arc-style sidebar. From the top: the window controls with the sidebar toggle
- * and navigation, the address, the Favorites grid, the Pinned tabs, a divider that clears Today, a
+ * and navigation, the address with the pinned extensions and the site controls' button (`SiteControls.ts`
+ * draws their popover), the Favorites grid, the Pinned tabs, a divider that clears Today, a
  * New Tab row, the Today tabs, and the bottom bar with the extensions and the space. The address and New
  * Tab open the command palette (`Palette.ts`) rather than taking text here. The active tab is not drawn
  * here: the shell lays its view over the space right of the sidebar.
@@ -9,6 +10,8 @@ import {
 	type ActionId,
 	BrowserState,
 	clampSidebarWidth,
+	paletteModeOf,
+	Rect,
 	SIDEBAR_WIDTH,
 	ShellCommand,
 	type Tab,
@@ -16,8 +19,8 @@ import {
 	TabZone,
 } from "@bark/protocol"
 import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { Effect, Layer, Queue, Schema, Stream } from "effect"
+import { Html, HtmlCommand } from "@effect/ui/html"
+import { Effect, Layer, Option, Queue, Schema, Stream } from "effect"
 import { Favicon, Icon, Mark } from "./Icon.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
@@ -34,7 +37,8 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedAddress: {},
 	ClickedCopyLink: {},
 	CompletedWaitAfterCopy: {},
-	ClickedSiteControls: { x: Schema.Finite, y: Schema.Finite },
+	ClickedSiteControls: {},
+	CompletedMeasureSiteControls: { anchor: Schema.NullOr(Rect) },
 	ClickedTab: { id: TabId },
 	ClickedCloseTab: { id: TabId },
 	MiddleClickedTab: { id: TabId },
@@ -111,6 +115,33 @@ class WaitAfterCopy extends Command.Service<WaitAfterCopy>()("address/WaitAfterC
 }
 
 const BrowserActionList = Html.customElement({ tag: "browser-action-list", properties: {} })
+
+/**
+ * Leaves only the pinned extensions' buttons showing in `<browser-action-list>`. The list draws a button
+ * for every extension and has no say in which, but its shadow root is open and each button's id is its
+ * extension's, so a style of ours in there hides the rest. The buttons stay the library's own, with their
+ * badges, per-tab icons and context menus.
+ */
+const HideExtensions = Mount.make(
+	"HideExtensions",
+	{ args: { ids: Schema.Array(Schema.String) } },
+	(node: HTMLElement, _args, changes) =>
+		Effect.gen(function* () {
+			const style = document.createElement("style")
+			node.shadowRoot?.append(style)
+			yield* Stream.runForEach(changes, ({ ids }) =>
+				Effect.sync(() => {
+					style.textContent = ids
+						.map((id) => `[id="${CSS.escape(id)}"] { display: none }`)
+						.join("\n")
+				}),
+			)
+			return Component.noop
+		}),
+)
+
+/** The sliders button, which the site controls' arrow points at. */
+const SiteControlsButton = Html.ref("App.siteControls", "button")
 
 const AppModel = Schema.Struct({
 	browser: Schema.NullOr(BrowserState),
@@ -265,6 +296,8 @@ const Sidebar = (h: H, model: AppModel) => {
 	const today = inZone(browser, "Today")
 	const dragging = model.dragging !== null
 	const address = displayAddress(tab?.url ?? "")
+	const palette = browser === null ? null : paletteModeOf(browser)
+	const controlling = browser?.overlay?._tag === "SiteControls"
 	return (
 		h.aside
 			.class("sidebar", dragging && "dragging")
@@ -292,7 +325,7 @@ const Sidebar = (h: H, model: AppModel) => {
 				h.div
 					.class(
 						"address",
-						browser?.palette === "CurrentTab" && "editing",
+						palette === "CurrentTab" && "editing",
 						tab?.loading === true && "loading",
 					)
 					.children(
@@ -306,21 +339,32 @@ const Sidebar = (h: H, model: AppModel) => {
 									: h.span.class("address-text").children(address),
 							),
 						browser !== null &&
-							BrowserActionList(h).class("extensions").attrs({
-								partition: browser.partition,
-								alignment: "bottom right",
-							}),
+							BrowserActionList(h)
+								.class("extensions")
+								.attrs({ partition: browser.partition, alignment: "bottom right" })
+								.onMount(
+									HideExtensions({
+										ids: browser.extensions
+											.filter((each) => !each.pinned)
+											.map(({ id }) => id),
+									}),
+								),
 						tab !== undefined &&
-							h.div.class("address-actions").children(
+							h.div.class("address-actions", controlling && "open").children(
 								h.button
 									.class("address-button", model.copiedLink && "copied")
 									.attrs({ "aria-label": "Copy Link", title: "Copy Link" })
 									.on("click", AppMessage.ClickedCopyLink())
 									.children(Icon(h, model.copiedLink ? "check" : "link")),
 								h.button
-									.class("address-button")
-									.attrs({ "aria-label": "Site Controls", title: "Site Controls" })
-									.on("click", ({ x, y }) => AppMessage.ClickedSiteControls({ x, y }))
+									.ref(SiteControlsButton)
+									.class("address-button", controlling && "active")
+									.attrs({
+										"aria-label": "Site Controls",
+										"aria-expanded": String(controlling),
+										title: "Site Controls",
+									})
+									.on("click", AppMessage.ClickedSiteControls())
 									.children(Icon(h, "sliders")),
 							),
 					),
@@ -369,7 +413,7 @@ const Sidebar = (h: H, model: AppModel) => {
 									.children(Icon(h, "clear"), "Clear"),
 						),
 					h.button
-						.class("new-tab", browser?.palette === "NewTab" && "opening")
+						.class("new-tab", palette === "NewTab" && "opening")
 						.style({ viewTransitionName: "new-tab" })
 						.on("click", AppMessage.ClickedNewTab())
 						.children(h.span.class("new-tab-icon").children(Icon(h, "plus")), "New Tab"),
@@ -412,8 +456,20 @@ const AppNoDeps = AppDef.make({
 		ClickedCopyLink: ($) =>
 			$.evolve({ copiedLink: true }).run(runAction("CopyUrl")).run(WaitAfterCopy.make({})),
 		CompletedWaitAfterCopy: ($) => $.evolve({ copiedLink: false }),
-		ClickedSiteControls: ($, { x, y }) =>
-			$.run(send(ShellCommand.cases.ShowSiteMenu.make({ x: Math.round(x), y: Math.round(y) }))),
+		// The popover's arrow points at the button, so the shell is told where the button is.
+		ClickedSiteControls: ($) =>
+			$.run(
+				HtmlCommand.measure(SiteControlsButton, (rect) =>
+					AppMessage.CompletedMeasureSiteControls({
+						anchor: Option.match(rect, {
+							onNone: () => null,
+							onSome: ({ x, y, width, height }) => ({ x, y, width, height }),
+						}),
+					}),
+				),
+			),
+		CompletedMeasureSiteControls: ($, { anchor }) =>
+			anchor === null ? $.model : $.run(send(ShellCommand.cases.OpenSiteControls.make({ anchor }))),
 		ClickedAddress: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "CurrentTab" }))),
 		ClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.SelectTab.make({ id }))),
 		ClickedCloseTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),

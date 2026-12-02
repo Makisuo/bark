@@ -5,6 +5,7 @@
  */
 import { Schema } from "effect"
 import { ActionId } from "./actions.ts"
+import { Overlay, PaletteMode, PermissionSetting, Rect, Site, SitePermission, ZoomDirection } from "./site.ts"
 
 export const TabId = Schema.String.pipe(Schema.brand("TabId"))
 export type TabId = typeof TabId.Type
@@ -32,15 +33,10 @@ export const Extension = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
 	version: Schema.String,
+	/** Whether its button also shows in the address bar; every extension is in the site controls. */
+	pinned: Schema.Boolean,
 })
 export type Extension = typeof Extension.Type
-
-/**
- * What Enter does with the text typed in the command palette: `NewTab` (Cmd+T) opens it in a new tab,
- * `CurrentTab` (Cmd+L) starts from the active tab's URL and navigates that tab.
- */
-export const PaletteMode = Schema.Literals(["NewTab", "CurrentTab"])
-export type PaletteMode = typeof PaletteMode.Type
 
 export const BrowserState = Schema.Struct({
 	tabs: Schema.Array(Tab),
@@ -50,12 +46,18 @@ export const BrowserState = Schema.Struct({
 	sidebarVisible: Schema.Boolean,
 	/** The sidebar's width in CSS pixels, between `SIDEBAR_MIN_WIDTH` and `SIDEBAR_MAX_WIDTH`. */
 	sidebarWidth: Schema.Int,
-	/** How the command palette is open, over the page, or `null` while it is closed. */
-	palette: Schema.NullOr(PaletteMode),
+	/** What floats over the page: the command palette or the site controls, or `null` for neither. */
+	overlay: Schema.NullOr(Overlay),
+	/** The active tab's site, for the site controls, or `null` when no tab is open. */
+	site: Schema.NullOr(Site),
 	/** The `Electron.Session` partition tabs and extensions live in, for `<browser-action-list>`. */
 	partition: Schema.String,
 })
 export type BrowserState = typeof BrowserState.Type
+
+/** How the command palette is open, or `null` while it is not. */
+export const paletteModeOf = (state: BrowserState): PaletteMode | null =>
+	state.overlay?._tag === "Palette" ? state.overlay.mode : null
 
 export const ShellCommand = Schema.TaggedUnion({
 	OpenTab: { input: Schema.String },
@@ -67,7 +69,20 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** Runs one of the browser's actions (`actions.ts`), on the active tab when it needs one. */
 	RunAction: { id: ActionId },
 	OpenPalette: { mode: PaletteMode },
-	ClosePalette: {},
+	/** Opens the site controls under the button at `anchor`, or closes them when they are open. */
+	OpenSiteControls: { anchor: Rect },
+	/** Takes the palette or the site controls off the page. */
+	CloseOverlay: {},
+	/** Opens the macOS share sheet for the active tab's URL at `x`, `y` in the window. */
+	ShareSite: { x: Schema.Int, y: Schema.Int },
+	/** Copies a picture of the active tab to the clipboard and saves it to Downloads. */
+	CaptureSite: {},
+	/** Allows, blocks or forgets `permission` for the active tab's origin. */
+	SetSitePermission: { permission: SitePermission, setting: PermissionSetting },
+	ToggleSiteMuted: {},
+	ZoomSite: { direction: ZoomDirection },
+	/** Shows the extension's button in the address bar, or takes it out. */
+	ToggleExtensionPinned: { id: Schema.String },
 	/** The user pressed the sidebar's edge; `EndSidebarResize` follows when they let go. */
 	BeginSidebarResize: {},
 	/** The sidebar's edge moved to `width`; the shell clamps it. */
@@ -75,13 +90,29 @@ export const ShellCommand = Schema.TaggedUnion({
 	EndSidebarResize: {},
 	/** Opens the tab's native context menu at the pointer. */
 	ShowTabMenu: { id: TabId },
-	/** Opens the active tab's site controls (security, zoom, sound, site data) at `x`, `y` in the window. */
+	/** Opens the rest of the active tab's site controls (site data, actual size) as a menu at `x`, `y`. */
 	ShowSiteMenu: { x: Schema.Int, y: Schema.Int },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
 export { ACTIONS, type Action, actionAvailable, ActionId, actionOf, actionTitle } from "./actions.ts"
 export { Channel } from "./channels.ts"
+export {
+	isSecure,
+	nextPermissionSetting,
+	Overlay,
+	PaletteMode,
+	PermissionSetting,
+	Rect,
+	Site,
+	SITE_PERMISSIONS,
+	SitePermission,
+	SitePermissions,
+	ZOOM_MAX,
+	ZOOM_MIN,
+	ZoomDirection,
+	zoomed,
+} from "./site.ts"
 export {
 	clampSidebarWidth,
 	CONTENT_INSET,

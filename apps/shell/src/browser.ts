@@ -1,16 +1,24 @@
 /**
  * The browser: one window holding the UI's view (full size, under everything), the active tab's view
- * (right of the sidebar) and, while it is open, the command palette's view over both. Tabs live in one
- * persistent session, where Chrome extensions and the Chrome Web Store are installed. The UI's two views
- * get the whole `BrowserState` on every change and send back `ShellCommand`s.
+ * (right of the sidebar) and, while one is open, the overlay's view over both: the command palette or the
+ * site controls. Tabs live in one persistent session, where Chrome extensions and the Chrome Web Store
+ * are installed. The UI's two views get the whole `BrowserState` on every change and send back
+ * `ShellCommand`s.
  */
 import {
 	actionAvailable,
 	type ActionId,
 	type BrowserState,
 	Channel,
+	Overlay,
 	type PaletteMode,
+	type PermissionSetting,
+	type Rect,
 	resolveInput,
+	type Site,
+	type SitePermission,
+	type ZoomDirection,
+	zoomed,
 	ShellCommand,
 	type Tab,
 	TabId,
@@ -26,11 +34,13 @@ import {
 	app,
 	BaseWindow,
 	clipboard,
+	ClipboardItem,
 	ipcMain,
 	Menu,
 	MenuItem,
 	type MenuItemConstructorOptions,
 	session,
+	ShareMenu,
 	WebContentsView,
 } from "electron"
 import { ElectronChromeExtensions } from "electron-chrome-extensions"
@@ -38,6 +48,16 @@ import { installChromeWebStore, installExtension } from "electron-chrome-web-sto
 import { readFileSync, writeFile } from "node:fs"
 import { join } from "node:path"
 import { sidebarEasing, tabBounds } from "./layout.ts"
+import {
+	decodeDecisions,
+	encodeDecisions,
+	originOf,
+	permissionsAsked,
+	permissionsFor,
+	permits,
+	withoutOrigin,
+	withSetting,
+} from "./permissions.ts"
 import { moveTab, type Placed } from "./tabs.ts"
 import { chromeUserAgent } from "./user-agent.ts"
 
@@ -45,8 +65,8 @@ const PARTITION = "persist:bark"
 const START_URL = "https://www.google.com"
 const UI_URL = process.env.BARK_UI_URL
 const UI_FILE = join(import.meta.dirname, "../../ui/dist/index.html")
-/** The UI's build draws the command palette instead of the sidebar when it is loaded with this. */
-const PALETTE_QUERY = { view: "palette" }
+/** The UI's build draws the overlays instead of the sidebar when it is loaded with this. */
+const OVERLAY_QUERY = { view: "overlay" }
 const PRELOAD = join(import.meta.dirname, "preload.cjs")
 /** Chrome Web Store ids to install at startup if missing, comma separated: a dev and test convenience. */
 const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) => id !== "")
@@ -69,6 +89,15 @@ const decodeSavedLayout = Schema.decodeUnknownOption(SavedLayoutJson)
 const encodeSavedLayout = Schema.encodeSync(SavedLayoutJson)
 const savedLayoutFile = () => join(app.getPath("userData"), "layout.json")
 
+/** The extensions whose buttons show in the address bar, by id. */
+const PinnedExtensionsJson = Schema.fromJsonString(Schema.Struct({ pinned: Schema.Array(Schema.String) }))
+const decodePinnedExtensions = Schema.decodeUnknownOption(PinnedExtensionsJson)
+const encodePinnedExtensions = Schema.encodeSync(PinnedExtensionsJson)
+const pinnedExtensionsFile = () => join(app.getPath("userData"), "extensions.json")
+
+/** What each site was allowed or refused in the site controls (`permissions.ts`). */
+const sitePermissionsFile = () => join(app.getPath("userData"), "site-permissions.json")
+
 /** BOUNDARY: the file is whatever is on disk; a missing one reads as `undefined`. */
 const readText = (file: string): string | undefined => {
 	try {
@@ -90,7 +119,7 @@ const readSavedLayout = () => {
 		: { sidebarWidth: SIDEBAR_WIDTH, sidebarVisible: true }
 }
 
-const writeText = (file: string, text: string) =>
+const writeText = (file: string, text: string | Buffer) =>
 	writeFile(file, text, (error) => {
 		if (error !== null) console.warn(`Could not write ${file}`, error)
 	})
@@ -131,14 +160,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		ui.setBackgroundColor("#00000000")
 		window.contentView.addChildView(ui)
 		/**
-		 * The command palette floats over the page, which the UI's view cannot: it sits under the tab, and
-		 * raised above it its background would cover the page. So the palette is a transparent view of its
-		 * own, loaded once and laid over everything only while it is open.
+		 * The command palette and the site controls float over the page, which the UI's view cannot: it
+		 * sits under the tab, and raised above it its background would cover the page. So they share a
+		 * transparent view of their own, loaded once and laid over everything only while one is open.
 		 */
-		const palette = new WebContentsView({
+		const overlayView = new WebContentsView({
 			webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true },
 		})
-		palette.setBackgroundColor("#00000000")
+		overlayView.setBackgroundColor("#00000000")
 
 		const tabs = new Map<TabId, OpenTab>()
 		/** Every tab's place, in the sidebar's order. */
@@ -147,7 +176,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const savedLayout = readSavedLayout()
 		let sidebarVisible = savedLayout.sidebarVisible
 		let sidebarWidth = savedLayout.sidebarWidth
-		let paletteMode: PaletteMode | null = null
+		let overlay: Overlay | null = null
+		let decisions = decodeDecisions(readText(sitePermissionsFile()))
+		const savedPinned = decodePinnedExtensions(readText(pinnedExtensionsFile()))
+		let pinned: ReadonlySet<string> = new Set(savedPinned._tag === "Some" ? savedPinned.value.pinned : [])
 		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
 		let tabLeft = sidebarVisible ? sidebarWidth : CONTENT_INSET
 		let animation: ReturnType<typeof setInterval> | undefined
@@ -174,6 +206,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}
 		}
 
+		const siteOf = (contents: Electron.WebContents): Site => {
+			const origin = originOf(contents.getURL())
+			return {
+				origin,
+				permissions: permissionsFor(decisions, origin),
+				muted: contents.isAudioMuted(),
+				zoom: Math.round(contents.getZoomFactor() * 100),
+			}
+		}
+
+		const activeSite = (): Site | null => {
+			const open = activeTabId === null ? undefined : tabs.get(activeTabId)
+			return open === undefined ? null : siteOf(open.view.webContents)
+		}
+
 		const state = (): BrowserState => ({
 			tabs: order.flatMap((placed) => {
 				const open = tabs.get(placed.id)
@@ -182,10 +229,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			activeTabId,
 			sidebarVisible,
 			sidebarWidth,
-			palette: paletteMode,
+			overlay,
+			site: activeSite(),
 			extensions: tabSession.extensions
 				.getAllExtensions()
-				.map(({ id, name, version }) => ({ id, name, version })),
+				.map(({ id, name, version }) => ({ id, name, version, pinned: pinned.has(id) })),
 			partition: PARTITION,
 		})
 
@@ -206,7 +254,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const publish = () => {
 			const encoded = encodeState(state())
-			for (const { webContents } of [ui, palette]) {
+			for (const { webContents } of [ui, overlayView]) {
 				if (!webContents.isDestroyed()) webContents.send(Channel.state, encoded)
 			}
 			save()
@@ -223,7 +271,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const layout = () => {
 			const { width, height } = window.getContentBounds()
 			ui.setBounds({ x: 0, y: 0, width, height })
-			palette.setBounds({ x: 0, y: 0, width, height })
+			overlayView.setBounds({ x: 0, y: 0, width, height })
 			const active = activeTabId === null ? undefined : tabs.get(activeTabId)
 			active?.view.setBounds(tabBounds(width, height, tabLeft))
 		}
@@ -283,32 +331,43 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			window.contentView.addChildView(next.view)
 			layout()
 			extensions.selectTab(next.view.webContents)
-			if (paletteMode === null) next.view.webContents.focus()
-			// A tab selected under the open palette (a link an extension opened) stays under it.
-			else window.contentView.addChildView(palette)
+			if (overlay === null) next.view.webContents.focus()
+			// A tab selected under the open overlay (a link an extension opened) stays under it.
+			else window.contentView.addChildView(overlayView)
 			publish()
 		}
 
 		const active = () => (activeTabId === null ? undefined : tabs.get(activeTabId)?.view.webContents)
 
-		/** Lays the palette over the window and gives it the keyboard; the same shortcut again closes it. */
-		const openPalette = (mode: PaletteMode) => {
-			if (paletteMode === mode) return closePalette()
-			paletteMode = mode
-			window.contentView.addChildView(palette)
+		/** Lays the overlay's view over the window and gives it the keyboard. */
+		const openOverlay = (next: Overlay) => {
+			overlay = next
+			window.contentView.addChildView(overlayView)
 			layout()
-			palette.webContents.focus()
+			overlayView.webContents.focus()
 			publish()
 		}
 
-		const closePalette = () => {
-			if (paletteMode === null) return
-			paletteMode = null
-			window.contentView.removeChildView(palette)
+		const closeOverlay = () => {
+			if (overlay === null) return
+			overlay = null
+			window.contentView.removeChildView(overlayView)
 			const focused = active() ?? ui.webContents
 			focused.focus()
 			publish()
 		}
+
+		/** Opens the palette; the same shortcut again closes it. */
+		const openPalette = (mode: PaletteMode) =>
+			overlay?._tag === "Palette" && overlay.mode === mode
+				? closeOverlay()
+				: openOverlay(Overlay.cases.Palette.make({ mode }))
+
+		/** Opens the site controls under their button, when there is a site to control. */
+		const openSiteControls = (anchor: Rect) =>
+			overlay?._tag === "SiteControls" || active() === undefined
+				? closeOverlay()
+				: openOverlay(Overlay.cases.SiteControls.make({ anchor }))
 
 		const close = (id: TabId) => {
 			const open = tabs.get(id)
@@ -323,6 +382,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				activeTabId = null
 				const neighbour = order[Math.min(index, order.length - 1)]
 				if (neighbour !== undefined) select(neighbour.id)
+				// With no tab left there is no site to control.
+				else if (overlay?._tag === "SiteControls") closeOverlay()
 			}
 			publish()
 		}
@@ -369,39 +430,104 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			menu.popup()
 		}
 
+		const savePermissions = (next: typeof decisions) => {
+			decisions = next
+			writeText(sitePermissionsFile(), encodeDecisions(decisions))
+			publish()
+		}
+
+		const setSitePermission = (permission: SitePermission, setting: PermissionSetting) => {
+			const contents = active()
+			const origin = contents === undefined ? null : originOf(contents.getURL())
+			if (origin !== null) savePermissions(withSetting(decisions, origin, permission, setting))
+		}
+
+		const zoomSite = (direction: ZoomDirection) => {
+			const contents = active()
+			if (contents === undefined) return
+			contents.setZoomFactor(zoomed(Math.round(contents.getZoomFactor() * 100), direction) / 100)
+			publish()
+		}
+
+		const toggleSiteMuted = () => {
+			const contents = active()
+			if (contents === undefined) return
+			contents.setAudioMuted(!contents.isAudioMuted())
+			publish()
+		}
+
+		/** The macOS share sheet for the page's URL, where the button that asked for it was. */
+		const shareSite = (x: number, y: number) => {
+			const contents = active()
+			if (contents === undefined) return
+			closeOverlay()
+			new ShareMenu({ urls: [contents.getURL()] }).popup({ window, x, y })
+		}
+
+		/** A picture of the page as it shows now: on the clipboard, and as a PNG in Downloads. */
+		const captureSite = () => {
+			const contents = active()
+			if (contents === undefined) return
+			void contents.capturePage().then((image) => {
+				if (image.isEmpty()) return
+				void clipboard.write([
+					new ClipboardItem({
+						"image/png": new Blob([new Uint8Array(image.toPNG())], { type: "image/png" }),
+					}),
+				])
+				const taken = new Date().toLocaleString("sv-SE").replaceAll(":", ".").replace(" ", " at ")
+				writeText(join(app.getPath("downloads"), `Bark Screenshot ${taken}.png`), image.toPNG())
+			})
+		}
+
+		const toggleExtensionPinned = (id: string) => {
+			pinned = new Set(pinned.has(id) ? [...pinned].filter((each) => each !== id) : [...pinned, id])
+			writeText(pinnedExtensionsFile(), encodePinnedExtensions({ pinned: [...pinned] }))
+			publish()
+		}
+
 		/**
-		 * The site controls in the address bar, as Arc's: whether the connection is secure, zoom, sound,
-		 * and clearing what the site stored.
+		 * The rest of the site controls, from the popover's "…": what is too rare or too final for a row.
+		 * Picking one closes the popover, since most of them reload the page under it.
 		 */
 		const siteMenu = (x: number, y: number) => {
 			const contents = active()
 			if (contents === undefined) return
 			const url = contents.getURL()
-			const origin = URL.canParse(url) ? new URL(url).origin : "null"
-			const zoom = Math.round(contents.getZoomFactor() * 100)
-			const setZoom = (factor: number) => contents.setZoomFactor(Math.min(5, Math.max(0.25, factor)))
+			const origin = originOf(url)
+			const item = (
+				label: string,
+				enabled: boolean,
+				click: () => void,
+			): MenuItemConstructorOptions => ({
+				label,
+				enabled,
+				click: () => {
+					closeOverlay()
+					click()
+				},
+			})
 			Menu.buildFromTemplate([
-				{
-					label: url.startsWith("https://") ? "Connection is secure" : "Connection is not secure",
-					enabled: false,
-				},
+				item("Clear Cookies and Site Data", origin !== null, () => {
+					if (origin === null) return
+					void tabSession.clearStorageData({ origin }).then(() => contents.reload())
+				}),
+				item(
+					"Reset Permissions for This Site",
+					decisions.some((each) => each.origin === origin),
+					() => {
+						if (origin !== null) savePermissions(withoutOrigin(decisions, origin))
+					},
+				),
 				{ type: "separator" },
-				{ label: `Zoom: ${zoom}%`, enabled: false },
-				{ label: "Zoom In", click: () => setZoom(contents.getZoomFactor() + 0.1) },
-				{ label: "Zoom Out", click: () => setZoom(contents.getZoomFactor() - 0.1) },
-				{ label: "Actual Size", enabled: zoom !== 100, click: () => setZoom(1) },
+				item("Actual Size", Math.round(contents.getZoomFactor() * 100) !== 100, () =>
+					zoomSite("Reset"),
+				),
+				item("Reload Without Cache", true, () => contents.reloadIgnoringCache()),
 				{ type: "separator" },
-				{
-					label: contents.isAudioMuted() ? "Unmute Site" : "Mute Site",
-					click: () => contents.setAudioMuted(!contents.isAudioMuted()),
-				},
-				{
-					label: "Clear Cookies and Site Data",
-					enabled: origin !== "null",
-					click: () => void tabSession.clearStorageData({ origin }).then(() => contents.reload()),
-				},
-				{ type: "separator" },
-				{ label: "Developer Tools", click: () => contents.openDevTools() },
+				item("View Page Source", origin !== null, () => {
+					openTab(`view-source:${url}`, true, "Today")
+				}),
 			]).popup({ window, x, y })
 		}
 
@@ -494,7 +620,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				MoveTab: ({ id, zone, index }) => move(id, zone, index),
 				RunAction: ({ id }) => runAction(id),
 				OpenPalette: ({ mode }) => openPalette(mode),
-				ClosePalette: closePalette,
+				OpenSiteControls: ({ anchor }) => openSiteControls(anchor),
+				CloseOverlay: closeOverlay,
+				ShareSite: ({ x, y }) => shareSite(x, y),
+				CaptureSite: captureSite,
+				SetSitePermission: ({ permission, setting }) => setSitePermission(permission, setting),
+				ToggleSiteMuted: toggleSiteMuted,
+				ZoomSite: ({ direction }) => zoomSite(direction),
+				ToggleExtensionPinned: ({ id }) => toggleExtensionPinned(id),
 				BeginSidebarResize: beginResize,
 				ResizeSidebar: ({ width }) => resize(width),
 				EndSidebarResize: endResize,
@@ -525,6 +658,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		tabSession.extensions.on("extension-loaded", publish)
 		tabSession.extensions.on("extension-unloaded", publish)
 
+		/**
+		 * The site controls decide these four per site. Everything is granted unless the site was blocked,
+		 * which is what Electron does with no handler: there is no prompt to ask the user with yet.
+		 */
+		tabSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+			const mediaTypes = "mediaTypes" in details ? (details.mediaTypes ?? []) : []
+			const asked = permissionsAsked(permission, mediaTypes)
+			callback(permits(decisions, originOf(details.requestingUrl), asked))
+		})
+		tabSession.setPermissionCheckHandler((_contents, permission, requestingOrigin, { mediaType }) =>
+			permits(
+				decisions,
+				originOf(requestingOrigin),
+				permissionsAsked(permission, mediaType === undefined ? [] : [mediaType]),
+			),
+		)
+
 		yield* Effect.promise(() => installChromeWebStore({ session: tabSession }))
 		for (const id of PREINSTALL) {
 			if (tabSession.extensions.getExtension(id) !== null) continue
@@ -533,8 +683,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 		}
 
+		// A profile from before extensions could be pinned keeps them all in the address bar, as they were.
+		if (savedPinned._tag === "None") {
+			pinned = new Set(tabSession.extensions.getAllExtensions().map(({ id }) => id))
+			writeText(pinnedExtensionsFile(), encodePinnedExtensions({ pinned: [...pinned] }))
+		}
+
 		const fromUi = (sender: Electron.WebContents) =>
-			sender === ui.webContents || sender === palette.webContents
+			sender === ui.webContents || sender === overlayView.webContents
 		ipcMain.on(Channel.ready, (event) => {
 			if (fromUi(event.sender)) publish()
 		})
@@ -543,7 +699,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const command = decodeCommand(raw)
 			if (command._tag === "None") return
 			// Whatever the palette asks for is its last word: it closes, and the page has the keyboard again.
-			if (event.sender === palette.webContents) closePalette()
+			// The site controls stay open while their rows are toggled, and say when to close.
+			if (event.sender === overlayView.webContents && overlay?._tag === "Palette") closeOverlay()
 			run(command.value)
 		})
 
@@ -553,10 +710,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		layout()
 		if (UI_URL !== undefined) {
 			void ui.webContents.loadURL(UI_URL)
-			void palette.webContents.loadURL(`${UI_URL}?${new URLSearchParams(PALETTE_QUERY).toString()}`)
+			void overlayView.webContents.loadURL(`${UI_URL}?${new URLSearchParams(OVERLAY_QUERY).toString()}`)
 		} else {
 			void ui.webContents.loadFile(UI_FILE)
-			void palette.webContents.loadFile(UI_FILE, { query: PALETTE_QUERY })
+			void overlayView.webContents.loadFile(UI_FILE, { query: OVERLAY_QUERY })
 		}
 		ui.webContents.once("did-finish-load", () => window.show())
 
@@ -581,8 +738,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Runs one of the browser's actions, from the app menu, the sidebar or the palette. */
 		const runAction = (id: ActionId): void => {
 			if (!actionAvailable(id, state())) return
-			// Any action but the two that open the palette ends it, as picking the action in it would.
-			if (id !== "NewTab" && id !== "OpenLocation") closePalette()
+			// Any action but the two that open the palette ends it, as picking the action in it would. The
+			// site controls stay, showing what the action did to the site.
+			if (id !== "NewTab" && id !== "OpenLocation" && overlay?._tag === "Palette") closeOverlay()
 			const tab = active()
 			Match.value(id).pipe(
 				Match.when("NewTab", () => openPalette("NewTab")),

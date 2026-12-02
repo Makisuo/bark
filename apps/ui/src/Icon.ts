@@ -26,6 +26,19 @@ export type Glyph =
 	| "switch"
 	| "sliders"
 	| "check"
+	| "share"
+	| "camera"
+	| "video"
+	| "microphone"
+	| "location"
+	| "bell"
+	| "sound"
+	| "muted"
+	| "zoom"
+	| "minus"
+	| "lock"
+	| "unlocked"
+	| "more"
 
 export const Icon = <M>(h: Html.H<M>, glyph: Glyph) =>
 	h.span.class("icon", `icon-${glyph}`).attr("aria-hidden", "true")

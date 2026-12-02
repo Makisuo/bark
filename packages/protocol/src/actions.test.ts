@@ -21,7 +21,8 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	extensions: [],
 	sidebarVisible: true,
 	sidebarWidth: SIDEBAR_WIDTH,
-	palette: null,
+	overlay: null,
+	site: null,
 	partition: "persist:test",
 	...overrides,
 })
