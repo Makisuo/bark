@@ -295,7 +295,11 @@ const staleRef = (ref: string) =>
 		`Ref ${ref} is not on this page (it is from an earlier snapshot or another page): take a new snapshot`,
 	)
 
-export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | undefined): Pages => {
+export const makePages = (
+	contentsOf: (id: TabId) => Electron.WebContents | undefined,
+	/** Runs what the debugger's events start, with the control server's services. */
+	runFork: (effect: Effect.Effect<void>) => unknown,
+): Pages => {
 	const controls = new Map<TabId, TabControl>()
 
 	const contents = (id: TabId) =>
@@ -340,7 +344,7 @@ export const makePages = (contentsOf: (id: TabId) => Electron.WebContents | unde
 					const frameSession = attached.value.sessionId
 					control.sessions.set(attached.value.targetInfo.targetId, frameSession)
 					// Frames inside it, and its dialogs; a frame that is already gone again does not matter.
-					Effect.runFork(
+					runFork(
 						send(tab.debugger, "Target.setAutoAttach", AUTO_ATTACH, frameSession).pipe(
 							Effect.andThen(send(tab.debugger, "Page.enable", {}, frameSession)),
 							Effect.ignore,

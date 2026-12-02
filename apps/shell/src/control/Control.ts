@@ -127,7 +127,7 @@ export const serveControl = Effect.gen(function* () {
 	const popups = makePopups(browser)
 	/** A tab's page, or an extension popup's: page requests take either id as their `tab`. */
 	const contentsOf = (id: TabId) => browser.contentsOf(id) ?? popups.contentsOf(id)
-	const pages = makePages(contentsOf)
+	const pages = makePages(contentsOf, runFork)
 	const profile = app.getPath("userData")
 	const socket = socketPath(profile, process.pid)
 	const logFile = join(profile, "agent-log.ndjson")
