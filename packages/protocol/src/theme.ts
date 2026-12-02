@@ -90,7 +90,7 @@ const backdrop = (colors: ReadonlyArray<ThemeColor>, scheme: Scheme, intensity =
 	scheme,
 })
 
-/** Bark's own: the cedar and amber of the mark (`assets/brand/README.md`). */
+/** Bark's own warm cedar backdrop. */
 export const DEFAULT_THEME = preset(
 	"bark",
 	"Bark",
