@@ -29,11 +29,22 @@ import {
 import { NOT_IN_CODE } from "@bark/control/reference"
 import { DiscoveryJson, discoveryFile, socketPath, socketPid } from "@bark/control/paths"
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer"
-import { Cause, Effect, FiberHandle, Layer, Option, Queue, Schema, Semaphore, Stream } from "effect"
+import {
+	Cause,
+	Effect,
+	FiberHandle,
+	FileSystem,
+	Layer,
+	Option,
+	Queue,
+	Schema,
+	Semaphore,
+	Stream,
+} from "effect"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { SocketServer } from "effect/socket"
 import { app, dialog, session } from "electron"
-import { appendFile, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { readFileSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
 import { type CallAnswer, runCode } from "./code.ts"
@@ -42,6 +53,7 @@ import { pictureOut } from "./pictures.ts"
 import { makePages } from "./pages.ts"
 import { makePopups } from "./popups.ts"
 import { hostOf, isPasswordManager, readAgentSites, sensitiveHost } from "./sites.ts"
+import { Storage } from "../storage.ts"
 
 /** Whether a process is running: signal 0 only checks. */
 const alive = (pid: number) => {
@@ -53,21 +65,13 @@ const alive = (pid: number) => {
 	}
 }
 
-/** BOUNDARY: the file is whatever is on disk; a missing one reads as `undefined`. */
-const readTextOrUndefined = (file: string): string | undefined => {
-	try {
-		return readFileSync(file, "utf8")
-	} catch {
-		return undefined
-	}
-}
-
 const encodeDiscovery = Schema.encodeSync(DiscoveryJson)
 const decodeDiscovery = Schema.decodeUnknownOption(DiscoveryJson)
 
 /**
  * Removes `control.json` only while it names this process: a Bark still shutting down must not remove
- * the file of the one that replaced it.
+ * the file of the one that replaced it. Synchronous, as it also runs while the app quits, when nothing
+ * asynchronous would finish.
  */
 const removeOwnDiscovery = (file: string) => {
 	let text: string | undefined
@@ -116,6 +120,10 @@ const fail = (reason: ControlError["reason"], message: string) => new ControlErr
 /** Serves agent control for as long as the browser runs, while it is turned on. */
 export const serveControl = Effect.gen(function* () {
 	const browser = yield* Browser
+	const storage = yield* Storage
+	const fs = yield* FileSystem.FileSystem
+	const services = yield* Effect.context<never>()
+	const runFork = Effect.runForkWith(services)
 	const popups = makePopups(browser)
 	/** A tab's page, or an extension popup's: page requests take either id as their `tab`. */
 	const contentsOf = (id: TabId) => browser.contentsOf(id) ?? popups.contentsOf(id)
@@ -170,13 +178,10 @@ export const serveControl = Effect.gen(function* () {
 	})
 	yield* Effect.sleep("1 minute").pipe(Effect.andThen(releaseIdle), Effect.forever, Effect.forkScoped)
 
+	/** Written in the background, in order: a request does not wait for its line in the log. */
 	const log = (client: number, request: string, tab: TabId | null) =>
-		appendFile(
-			logFile,
-			`${JSON.stringify({ time: new Date().toISOString(), client, request, tab })}\n`,
-			(error) => {
-				if (error !== null) console.warn("Could not write the agent log", error)
-			},
+		void runFork(
+			storage.append(logFile, JSON.stringify({ time: new Date().toISOString(), client, request, tab })),
 		)
 
 	/** Records the request, and the tab as one the agent drives; gives the tab, the active one by default. */
@@ -218,26 +223,22 @@ export const serveControl = Effect.gen(function* () {
 			if (allowed.has(kind)) return
 			// A hidden window's dialog would be a sheet nobody sees: show the window, without taking focus.
 			if (!browser.window.isVisible()) browser.window.showInactive()
-			const response = yield* Effect.callback<number>((resume) => {
-				const controller = new AbortController()
-				const timer = setTimeout(() => controller.abort(), ASK_TIMEOUT_MS)
-				void dialog
-					.showMessageBox(browser.window, {
-						type: "question",
-						message,
-						detail: `${detail}\n\nAn agent connected over Bark's control socket is asking. Unanswered, this is refused in a minute.`,
-						buttons: ["Deny", "Allow Once", "Allow Until Stopped"],
-						defaultId: 0,
-						cancelId: 0,
-						signal: controller.signal,
-					})
-					.then(
-						({ response: answer }) => resume(Effect.succeed(answer)),
-						() => resume(Effect.succeed(0)),
-					)
-					.finally(() => clearTimeout(timer))
-				return Effect.sync(() => controller.abort())
-			})
+			// The dialog closes when its signal aborts: when this is interrupted, or the minute is up.
+			const response = yield* Effect.tryPromise((signal) =>
+				dialog.showMessageBox(browser.window, {
+					type: "question",
+					message,
+					detail: `${detail}\n\nAn agent connected over Bark's control socket is asking. Unanswered, this is refused in a minute.`,
+					buttons: ["Deny", "Allow Once", "Allow Until Stopped"],
+					defaultId: 0,
+					cancelId: 0,
+					signal,
+				}),
+			).pipe(
+				Effect.map(({ response: answer }) => answer),
+				Effect.timeoutOrElse({ duration: ASK_TIMEOUT_MS, orElse: () => Effect.succeed(0) }),
+				Effect.orElseSucceed(() => 0),
+			)
 			if (response === 0) return yield* fail("Denied", `The user did not allow this: ${message}`)
 			if (response === 2) allowed = new Set([...allowed, kind])
 		})
@@ -274,18 +275,16 @@ export const serveControl = Effect.gen(function* () {
 		})
 
 	/** Asks the user first when the page is on a site where agents always ask (`sites.ts`). */
-	const guardSite = (client: number, url: string) =>
-		Effect.suspend(() => {
-			const host = sensitiveHost(url, readAgentSites(readTextOrUndefined(sitesFile)))
-			return host === null
-				? Effect.void
-				: ask(
-						client,
-						`site:${host}`,
-						`Let an agent use ${host}?`,
-						`${host} is a site where agents ask first: banking, payments, passwords or account security. The list is in agent-sites.json in the profile.`,
-					)
-		})
+	const guardSite = Effect.fnUntraced(function* (client: number, url: string) {
+		const host = sensitiveHost(url, readAgentSites(yield* storage.read(sitesFile)))
+		if (host === null) return
+		yield* ask(
+			client,
+			`site:${host}`,
+			`Let an agent use ${host}?`,
+			`${host} is a site where agents ask first: banking, payments, passwords or account security. The list is in agent-sites.json in the profile.`,
+		)
+	})
 
 	/** Asks first when the ref is inside a frame of a sensitive site, such as a payment form's iframe. */
 	const guardRef = (client: number, tab: TabId, ref: string) =>
@@ -802,15 +801,13 @@ export const serveControl = Effect.gen(function* () {
 	const Discovery = Layer.effectDiscard(
 		Effect.gen(function* () {
 			yield* SocketServer.SocketServer
-			chmodSync(socket, 0o600)
+			yield* fs.chmod(socket, 0o600)
 			const file = discoveryFile(profile)
 			yield* Effect.acquireRelease(
-				Effect.sync(() =>
-					writeFileSync(
-						file,
-						encodeDiscovery({ socket, pid: process.pid, protocolVersion: PROTOCOL_VERSION }),
-						{ mode: 0o600 },
-					),
+				fs.writeFileString(
+					file,
+					encodeDiscovery({ socket, pid: process.pid, protocolVersion: PROTOCOL_VERSION }),
+					{ mode: 0o600 },
 				),
 				() => Effect.sync(() => removeOwnDiscovery(file)),
 			)
@@ -826,15 +823,16 @@ export const serveControl = Effect.gen(function* () {
 
 	const server = yield* FiberHandle.make<never, unknown>()
 	const start = Effect.gen(function* () {
-		const prepared = yield* Effect.try(() => {
-			mkdirSync(dirname(socket), { recursive: true, mode: 0o700 })
-			chmodSync(dirname(socket), 0o700)
-			rmSync(socket, { force: true })
+		const directory = dirname(socket)
+		const prepared = yield* Effect.gen(function* () {
+			yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
+			yield* fs.chmod(directory, 0o700)
+			yield* fs.remove(socket, { force: true })
 			// Sockets of Bark processes that are gone, which a crash leaves behind.
-			for (const file of readdirSync(dirname(socket))) {
+			for (const file of yield* fs.readDirectory(directory)) {
 				const pid = socketPid(file)
 				if (pid !== null && pid !== process.pid && !alive(pid))
-					rmSync(join(dirname(socket), file), { force: true })
+					yield* fs.remove(join(directory, file), { force: true })
 			}
 		}).pipe(
 			Effect.as(true),
@@ -865,8 +863,6 @@ export const serveControl = Effect.gen(function* () {
 	/** Starting and stopping one at a time: quick toggles must not interleave them. */
 	const lifecycle = yield* Semaphore.make(1)
 
-	const services = yield* Effect.context<never>()
-	const runFork = Effect.runForkWith(services)
 	// A download a driven tab starts asks first: the agent may have clicked something it did not mean to.
 	browser.onDownload((contents) =>
 		ask(0, "download", "Let an agent download a file?", `From ${contents.getURL()}`).pipe(

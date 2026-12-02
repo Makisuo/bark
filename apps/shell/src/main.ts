@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect, Layer } from "effect"
 import { app, nativeImage } from "electron"
 import { join } from "node:path"
@@ -58,7 +59,7 @@ app.on("before-quit", () => {
 
 const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscard(serveControl)).pipe(
 	Layer.provide(Browser.layer),
-	Layer.provide(Layer.mergeAll(Arc.layer, GitHub.layer, Storage.layer)),
+	Layer.provide(Layer.mergeAll(Arc.layer, GitHub.layer, Storage.layer, NodeServices.layer)),
 )
 
 Layer.launch(Main).pipe(
