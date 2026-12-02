@@ -1,12 +1,37 @@
 /**
- * The sidebar's glyphs and the Bark mark. Effect UI's HTML vocabulary has no SVG elements, so each is a
- * span that `styles.css` paints with a CSS mask in `currentColor` (`.icon-<glyph>`, `.mark`).
+ * The UI's glyphs, the Bark mark and a tab's favicon. Effect UI's HTML vocabulary has no SVG elements, so
+ * each glyph is a span that `styles.css` paints with a CSS mask in `currentColor` (`.icon-<glyph>`,
+ * `.mark`).
  */
+import type { Tab } from "@bark/protocol"
 import type { Html } from "@effect/ui/html"
+import { titleOf } from "./tabs.ts"
 
-export type Glyph = "sidebar" | "back" | "forward" | "reload" | "plus" | "close" | "clear"
+export type Glyph =
+	| "sidebar"
+	| "back"
+	| "forward"
+	| "reload"
+	| "plus"
+	| "close"
+	| "clear"
+	| "search"
+	| "globe"
+	| "pin"
+	| "star"
+	| "link"
+	| "duplicate"
+	| "code"
+	| "expand"
+	| "switch"
 
 export const Icon = <M>(h: Html.H<M>, glyph: Glyph) =>
 	h.span.class("icon", `icon-${glyph}`).attr("aria-hidden", "true")
 
 export const Mark = <M>(h: Html.H<M>) => h.span.class("mark").attr("aria-hidden", "true")
+
+/** The tab's favicon, or its title's first letter on a tile while it has none. */
+export const Favicon = <M>(h: Html.H<M>, tab: Tab) =>
+	tab.favicon === null
+		? h.span.class("favicon placeholder").children(titleOf(tab).slice(0, 1).toUpperCase())
+		: h.img.class("favicon").attrs({ src: tab.favicon, alt: "" })

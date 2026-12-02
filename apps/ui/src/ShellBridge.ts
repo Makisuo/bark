@@ -1,4 +1,4 @@
-import { BrowserState, ShellCommand, UiRequest } from "@bark/protocol"
+import { BrowserState, ShellCommand } from "@bark/protocol"
 import { Context, Effect, Layer, Option, Queue, Schema, Stream } from "effect"
 
 /**
@@ -10,7 +10,6 @@ interface BarkPreload {
 	readonly ready: () => void
 	readonly send: (command: typeof ShellCommand.Encoded) => void
 	readonly onState: (listener: (state: unknown) => void) => () => void
-	readonly onUiRequest: (listener: (request: unknown) => void) => () => void
 }
 
 declare global {
@@ -20,7 +19,6 @@ declare global {
 }
 
 const decodeState = Schema.decodeUnknownOption(BrowserState)
-const decodeRequest = Schema.decodeUnknownOption(UiRequest)
 const encodeCommand = Schema.encodeSync(ShellCommand)
 
 const fromChannel = <A>(
@@ -43,8 +41,7 @@ const fromChannel = <A>(
 	)
 
 /**
- * The shell, as the UI sees it: the browser's state as it changes, the shell's requests (from the app
- * menu's shortcuts), and a way to send it commands. Outside the shell (the page opened in a plain
+ * The shell, as the UI sees it: the browser's state as it changes, and a way to send it commands. Outside the shell (the page opened in a plain
  * browser) nothing arrives and commands go nowhere.
  */
 export class ShellBridge extends Context.Service<ShellBridge>()("bark/ShellBridge", {
@@ -53,13 +50,11 @@ export class ShellBridge extends Context.Service<ShellBridge>()("bark/ShellBridg
 		if (preload === undefined) {
 			return {
 				states: Stream.never,
-				requests: Stream.never,
 				send: (_command: ShellCommand) => Effect.void,
 			}
 		}
 		return {
 			states: fromChannel(preload.onState, decodeState, preload.ready),
-			requests: fromChannel(preload.onUiRequest, decodeRequest, () => {}),
 			send: (command: ShellCommand) => Effect.sync(() => preload.send(encodeCommand(command))),
 		}
 	}),

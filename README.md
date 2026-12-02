@@ -18,8 +18,15 @@ A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on El
 
 As in Arc: Favorites (an icon grid) and Pinned tabs sit above the divider and are saved to `sidebar.json`
 in the profile; Today tabs below it open newest first and go with Clear. Drag tabs between the three, or
-right-click one for its menu. Shortcuts: ⌘S toggles the sidebar, ⌘D pins or unpins the tab, ⇧⌘C copies
-its URL.
+right-click one for its menu. Drag the sidebar's edge to resize it (double-click for the default width).
+Shortcuts: ⌘S slides the sidebar away, ⌘D pins or unpins the tab, ⇧⌘C copies its URL.
+
+## The command palette
+
+⌘T (new tab) and ⌘L (this tab), or a click on the sidebar's address or New Tab, open the palette: a URL or
+search, the open tabs, and every browser action, fuzzy-matched. It is a transparent view of its own over
+the window, loaded from the UI's build with `?view=palette`. The actions are defined once in
+`packages/protocol/src/actions.ts`, which the app menu and the palette both use.
 
 ## Running it
 

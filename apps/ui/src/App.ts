@@ -1,10 +1,12 @@
 /**
  * The browser's own UI: an Arc-style sidebar. From the top: the window controls with the sidebar toggle
- * and navigation, the address field, the Favorites grid, the Pinned tabs, a divider that clears Today, a
- * New Tab row, the Today tabs, and the bottom bar with the extensions and the space. The active tab is not
- * drawn here: the shell lays its view over the space right of the sidebar.
+ * and navigation, the address, the Favorites grid, the Pinned tabs, a divider that clears Today, a
+ * New Tab row, the Today tabs, and the bottom bar with the extensions and the space. The address and New
+ * Tab open the command palette (`Palette.ts`) rather than taking text here. The active tab is not drawn
+ * here: the shell lays its view over the space right of the sidebar.
  */
 import {
+	type ActionId,
 	BrowserState,
 	clampSidebarWidth,
 	SIDEBAR_WIDTH,
@@ -12,13 +14,14 @@ import {
 	type Tab,
 	TabId,
 	TabZone,
-	UiRequest,
 } from "@bark/protocol"
-import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
+import { Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Effect, Layer, Match, Queue, Schema, Stream } from "effect"
-import { Icon, Mark } from "./Icon.ts"
+import { Effect, Layer, Queue, Schema, Stream } from "effect"
+import { Favicon, Icon, Mark } from "./Icon.ts"
+import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
+import { activeTab, displayAddress, titleOf } from "./tabs.ts"
 
 /** The drag type a tab carries while it is dragged around the sidebar. */
 const TAB_DRAG = "application/x-bark-tab"
@@ -28,12 +31,7 @@ type DropSlot = typeof DropSlot.Type
 
 const AppMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
-	ReceivedUiRequest: { request: UiRequest },
-	FocusedAddress: {},
-	BlurredAddress: {},
-	UpdatedAddress: { value: Schema.String },
-	SubmittedAddress: {},
-	PressedEscapeInAddress: {},
+	ClickedAddress: {},
 	ClickedTab: { id: TabId },
 	ClickedCloseTab: { id: TabId },
 	MiddleClickedTab: { id: TabId },
@@ -54,47 +52,6 @@ const AppMessage = UiSchema.TaggedEnum({
 	DroppedTab: { id: TabId, slot: DropSlot },
 })
 type AppMessage = typeof AppMessage.Type
-
-class SendShellCommand extends Command.Service<SendShellCommand>()("shell/SendShellCommand", {
-	args: { command: ShellCommand },
-	success: Component.Noop,
-}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const bridge = yield* ShellBridge
-			return ({ command }) => bridge.send(command).pipe(Effect.as(Component.noop))
-		}),
-	)
-}
-
-/** Selects the whole address when the field takes focus, as Arc does, so typing replaces it. */
-const selectOnFocus = (node: HTMLInputElement) =>
-	Stream.callback<never>(() =>
-		Effect.acquireRelease(
-			Effect.sync(() => {
-				const select = () => requestAnimationFrame(() => node.select())
-				node.addEventListener("focus", select)
-				return select
-			}),
-			(select) => Effect.sync(() => node.removeEventListener("focus", select)),
-		),
-	)
-
-/**
- * Focuses the address field whenever the shell asks for it (Cmd+L, Cmd+T), and reports the request.
- * Focus from a click selects the address too.
- */
-const FollowUiRequests = Mount.makeStream("FollowUiRequests", { args: {} }, (node: HTMLInputElement) =>
-	Stream.unwrap(ShellBridge.useSync((bridge) => bridge.requests)).pipe(
-		Stream.tap(() =>
-			Effect.sync(() => {
-				node.focus()
-				node.select()
-			}),
-		),
-		Stream.merge(selectOnFocus(node)),
-	),
-)
 
 /**
  * Follows a drag of the sidebar's edge: the press, how far the pointer has moved since, and the release.
@@ -140,10 +97,6 @@ const BrowserActionList = Html.customElement({ tag: "browser-action-list", prope
 
 const AppModel = Schema.Struct({
 	browser: Schema.NullOr(BrowserState),
-	address: Schema.String,
-	editingAddress: Schema.Boolean,
-	/** Whether the address field opens a new tab (Cmd+T) rather than navigating the active one. */
-	openingTab: Schema.Boolean,
 	/** The tab being dragged around the sidebar, which shows the empty zones it could land in. */
 	dragging: Schema.NullOr(TabId),
 	/** Where the dragged tab would land, drawn as a line between tabs. */
@@ -157,39 +110,8 @@ const AppDef = Html.component({ name: "App", model: AppModel, message: AppMessag
 
 type H = Component.Helper<typeof AppDef>
 
-const activeTab = (browser: BrowserState | null): Tab | undefined =>
-	browser === null ? undefined : browser.tabs.find((tab) => tab.id === browser.activeTabId)
-
 const inZone = (browser: BrowserState | null, zone: TabZone) =>
 	browser === null ? [] : browser.tabs.filter((tab) => tab.zone === zone)
-
-/** What the address field shows at rest: the site's host, as Arc does, or the URL when it has none. */
-const displayAddress = (url: string) => {
-	if (!URL.canParse(url)) return url
-	const parsed = new URL(url)
-	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return url === "about:blank" ? "" : url
-	return parsed.host.replace(/^www\./, "")
-}
-
-const titleOf = (tab: Tab) => (tab.title === "" ? displayAddress(tab.url) || "New Tab" : tab.title)
-
-const send = (command: ShellCommand) => SendShellCommand.make({ command })
-
-/** The command for the active tab, if there is one. */
-const forActiveTab = (browser: BrowserState | null, command: (id: TabId) => ShellCommand) => {
-	const tab = activeTab(browser)
-	return tab === undefined ? undefined : send(command(tab.id))
-}
-
-const submittedAddress = AppDef.update("SubmittedAddress", ($) => {
-	const input = $.model.address
-	const tab = activeTab($.model.browser)
-	const command =
-		$.model.openingTab || tab === undefined
-			? ShellCommand.cases.OpenTab.make({ input })
-			: ShellCommand.cases.NavigateTab.make({ id: tab.id, input })
-	return $.evolve({ editingAddress: false, openingTab: false }).run(send(command))
-})
 
 /**
  * A dropped tab lands before the tab at `slot.index` in its zone. The shell counts that index among the
@@ -255,11 +177,6 @@ const DropZone = <B extends ReturnType<H["div"]["class"]>>(builder: B, zone: Tab
 				: AppMessage.DroppedTab({ id: TabId.make(dragged), slot: { zone, index: count } })
 		})
 
-const Favicon = (h: H, tab: Tab) =>
-	tab.favicon === null
-		? h.span.class("favicon placeholder").children(titleOf(tab).slice(0, 1).toUpperCase())
-		: h.img.class("favicon").attrs({ src: tab.favicon, alt: "" })
-
 const dropClass = (slot: DropSlot | null, zone: TabZone, index: number, last: boolean) =>
 	slot === null || slot.zone !== zone
 		? false
@@ -320,6 +237,7 @@ const Sidebar = (h: H, model: AppModel) => {
 	const pinned = inZone(browser, "Pinned")
 	const today = inZone(browser, "Today")
 	const dragging = model.dragging !== null
+	const address = displayAddress(tab?.url ?? "")
 	return (
 		h.aside
 			.class("sidebar", dragging && "dragging")
@@ -342,34 +260,18 @@ const Sidebar = (h: H, model: AppModel) => {
 							tab === undefined,
 						),
 					),
-				h.form
-					.class("address", model.editingAddress && "editing", tab?.loading === true && "loading")
-					.on("submit", AppMessage.SubmittedAddress())
+				h.button
+					.class(
+						"address",
+						browser?.palette === "CurrentTab" && "editing",
+						tab?.loading === true && "loading",
+					)
+					.attr("aria-label", "Search or enter URL")
+					.on("click", AppMessage.ClickedAddress())
 					.children(
-						h.input
-							.attrs({
-								type: "text",
-								"aria-label": "Address",
-								placeholder: "Search or Enter URL…",
-								spellcheck: "false",
-							})
-							.value(model.editingAddress ? model.address : displayAddress(tab?.url ?? ""))
-							.onMount(
-								FollowUiRequests().pipe(
-									Mount.map((request) => AppMessage.ReceivedUiRequest({ request })),
-								),
-							)
-							.on("focus", AppMessage.FocusedAddress())
-							.on("blur", AppMessage.BlurredAddress())
-							.on("input", ({ value }) => AppMessage.UpdatedAddress({ value }))
-							.on(
-								"keydown",
-								({ key }) =>
-									key === "Escape" ? AppMessage.PressedEscapeInAddress() : undefined,
-								{
-									preventDefault: true,
-								},
-							),
+						address === ""
+							? h.span.class("address-placeholder").children("Search or Enter URL…")
+							: h.span.class("address-text").children(address),
 					),
 				(favorites.length > 0 || dragging) &&
 					DropZone(
@@ -415,7 +317,7 @@ const Sidebar = (h: H, model: AppModel) => {
 									.children(Icon(h, "clear"), "Clear"),
 						),
 					h.button
-						.class("new-tab", model.openingTab && "opening")
+						.class("new-tab", browser?.palette === "NewTab" && "opening")
 						.on("click", AppMessage.ClickedNewTab())
 						.children(h.span.class("new-tab-icon").children(Icon(h, "plus")), "New Tab"),
 					DropZone(h.div.class("today-zone"), "Today", today.length).children(
@@ -441,52 +343,25 @@ const Sidebar = (h: H, model: AppModel) => {
 	)
 }
 
-const withActiveTab = (
-	$: { readonly model: AppModel },
-	command: (id: TabId) => ShellCommand,
-): ReturnType<typeof send> | undefined => forActiveTab($.model.browser, command)
+const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
 
 const AppNoDeps = AppDef.make({
 	init: () => ({
 		browser: null,
-		address: "",
-		editingAddress: false,
-		openingTab: false,
 		dragging: null,
 		dropSlot: null,
 		resizeFrom: null,
 	}),
 	update: {
 		ChangedBrowserState: ($, { state }) => $.evolve({ browser: state }),
-		ReceivedUiRequest: ($, { request }) =>
-			Match.value(request).pipe(
-				Match.when("FocusAddress", () =>
-					$.evolve({
-						editingAddress: true,
-						openingTab: false,
-						address: activeTab($.model.browser)?.url ?? "",
-					}),
-				),
-				Match.when("OpenNewTabPrompt", () =>
-					$.evolve({ editingAddress: true, openingTab: true, address: "" }),
-				),
-				Match.exhaustive,
-			),
-		FocusedAddress: ($) =>
-			$.model.editingAddress
-				? $.model
-				: $.evolve({ editingAddress: true, address: activeTab($.model.browser)?.url ?? "" }),
-		BlurredAddress: ($) => $.evolve({ editingAddress: false, openingTab: false }),
-		UpdatedAddress: ($, { value }) => $.evolve({ address: value }),
-		SubmittedAddress: submittedAddress,
-		PressedEscapeInAddress: ($) => $.evolve({ editingAddress: false, openingTab: false }),
+		ClickedAddress: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "CurrentTab" }))),
 		ClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.SelectTab.make({ id }))),
 		ClickedCloseTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
 		MiddleClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
 		RightClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.ShowTabMenu.make({ id }))),
-		ClickedNewTab: ($) => $.evolve({ editingAddress: true, openingTab: true, address: "" }),
-		ClickedClearToday: ($) => $.run(send(ShellCommand.cases.ClearToday.make({}))),
-		ClickedToggleSidebar: ($) => $.run(send(ShellCommand.cases.ToggleSidebar.make({}))),
+		ClickedNewTab: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "NewTab" }))),
+		ClickedClearToday: ($) => $.run(runAction("ClearToday")),
+		ClickedToggleSidebar: ($) => $.run(runAction("ToggleSidebar")),
 		PressedSidebarEdge: ($) =>
 			$.model.browser === null
 				? $.model
@@ -503,22 +378,10 @@ const AppNoDeps = AppDef.make({
 		},
 		ReleasedSidebarEdge: ($) =>
 			$.evolve({ resizeFrom: null }).run(send(ShellCommand.cases.EndSidebarResize.make({}))),
-		DoubleClickedSidebarEdge: ($) =>
-			$.run(send(ShellCommand.cases.ResizeSidebar.make({ width: SIDEBAR_WIDTH }))).run(
-				send(ShellCommand.cases.EndSidebarResize.make({})),
-			),
-		ClickedBack: ($) => {
-			const command = withActiveTab($, (id) => ShellCommand.cases.GoBack.make({ id }))
-			return command === undefined ? $.model : $.run(command)
-		},
-		ClickedForward: ($) => {
-			const command = withActiveTab($, (id) => ShellCommand.cases.GoForward.make({ id }))
-			return command === undefined ? $.model : $.run(command)
-		},
-		ClickedReload: ($) => {
-			const command = withActiveTab($, (id) => ShellCommand.cases.Reload.make({ id }))
-			return command === undefined ? $.model : $.run(command)
-		},
+		DoubleClickedSidebarEdge: ($) => $.run(runAction("ResetSidebarWidth")),
+		ClickedBack: ($) => $.run(runAction("GoBack")),
+		ClickedForward: ($) => $.run(runAction("GoForward")),
+		ClickedReload: ($) => $.run(runAction("Reload")),
 		StartedDraggingTab: ($, { id }) => $.evolve({ dragging: id }),
 		EndedDraggingTab: ($) => $.evolve({ dragging: null, dropSlot: null }),
 		DraggedTabOver: ($, { slot }) =>

@@ -1,72 +1,86 @@
+import { type ActionId, actionOf } from "@bark/protocol"
 import { Effect } from "effect"
-import { Menu } from "electron"
+import { Menu, type MenuItemConstructorOptions } from "electron"
 import { Browser } from "./browser.ts"
 
 /**
+ * The browser's keyboard shortcuts, as Electron accelerators. The actions themselves, with their names
+ * and how each shortcut is written for the user, are `ACTIONS` in `@bark/protocol`.
+ */
+const ACCELERATORS = {
+	NewTab: "CmdOrCtrl+T",
+	OpenLocation: "CmdOrCtrl+L",
+	CloseTab: "CmdOrCtrl+W",
+	DuplicateTab: undefined,
+	CopyUrl: "CmdOrCtrl+Shift+C",
+	Reload: "CmdOrCtrl+R",
+	GoBack: "CmdOrCtrl+[",
+	GoForward: "CmdOrCtrl+]",
+	NextTab: "Ctrl+Tab",
+	PreviousTab: "Ctrl+Shift+Tab",
+	TogglePin: "CmdOrCtrl+D",
+	ToggleFavorite: undefined,
+	ClearToday: undefined,
+	ToggleSidebar: "CmdOrCtrl+S",
+	ResetSidebarWidth: undefined,
+	ToggleFullScreen: "Ctrl+Cmd+F",
+	OpenDevTools: "Alt+CmdOrCtrl+I",
+	OpenUiDevTools: "Alt+Shift+CmdOrCtrl+I",
+} satisfies Record<ActionId, string | undefined>
+
+const separator: MenuItemConstructorOptions = { type: "separator" }
+
+/**
  * The app menu. Its accelerators are the browser's keyboard shortcuts, and they work wherever focus is:
- * in the UI or in a tab.
+ * in the UI, in a tab or in the command palette.
  */
 export const installMenu = Effect.gen(function* () {
 	const browser = yield* Browser
+	const item = (id: ActionId): MenuItemConstructorOptions => ({
+		label: actionOf(id).title,
+		accelerator: ACCELERATORS[id],
+		click: () => browser.runAction(id),
+	})
 	const menu = Menu.buildFromTemplate([
 		{ role: "appMenu" },
 		{
 			label: "File",
 			submenu: [
-				{
-					label: "New Tab",
-					accelerator: "CmdOrCtrl+T",
-					click: () => browser.askUi("OpenNewTabPrompt"),
-				},
-				{
-					label: "Open Location…",
-					accelerator: "CmdOrCtrl+L",
-					click: () => browser.askUi("FocusAddress"),
-				},
-				{ type: "separator" },
-				{ label: "Close Tab", accelerator: "CmdOrCtrl+W", click: browser.closeActive },
-				{ label: "Copy URL", accelerator: "CmdOrCtrl+Shift+C", click: browser.copyActiveUrl },
+				item("NewTab"),
+				item("OpenLocation"),
+				separator,
+				item("CloseTab"),
+				item("DuplicateTab"),
+				item("CopyUrl"),
 			],
 		},
 		{ role: "editMenu" },
 		{
 			label: "View",
 			submenu: [
-				{ label: "Toggle Sidebar", accelerator: "CmdOrCtrl+S", click: browser.toggleSidebar },
-				{ type: "separator" },
-				{ label: "Reload", accelerator: "CmdOrCtrl+R", click: () => browser.active()?.reload() },
-				{
-					label: "Back",
-					accelerator: "CmdOrCtrl+[",
-					click: () => browser.active()?.navigationHistory.goBack(),
-				},
-				{
-					label: "Forward",
-					accelerator: "CmdOrCtrl+]",
-					click: () => browser.active()?.navigationHistory.goForward(),
-				},
-				{ type: "separator" },
-				{
-					label: "Developer Tools",
-					accelerator: "Alt+CmdOrCtrl+I",
-					click: () => browser.active()?.openDevTools(),
-				},
-				{
-					label: "Browser UI Developer Tools",
-					accelerator: "Alt+Shift+CmdOrCtrl+I",
-					click: browser.openUiDevTools,
-				},
-				{ type: "separator" },
-				{ role: "togglefullscreen" },
+				item("ToggleSidebar"),
+				item("ResetSidebarWidth"),
+				separator,
+				item("Reload"),
+				item("GoBack"),
+				item("GoForward"),
+				separator,
+				item("OpenDevTools"),
+				item("OpenUiDevTools"),
+				separator,
+				item("ToggleFullScreen"),
 			],
 		},
 		{
 			label: "Tab",
 			submenu: [
-				{ label: "Next Tab", accelerator: "Ctrl+Tab", click: browser.nextTab },
-				{ label: "Previous Tab", accelerator: "Ctrl+Shift+Tab", click: browser.previousTab },
-				{ type: "separator" },
-				{ label: "Pin / Unpin Tab", accelerator: "CmdOrCtrl+D", click: browser.togglePinActive },
+				item("NextTab"),
+				item("PreviousTab"),
+				separator,
+				item("TogglePin"),
+				item("ToggleFavorite"),
+				separator,
+				item("ClearToday"),
 			],
 		},
 		{ role: "windowMenu" },

@@ -1,5 +1,5 @@
 /*
- * The sidebar, after Arc's: the space's colour fills the window and frames the active tab, the sidebar's
+ * The sidebar and the command palette, after Arc's: the space's colour fills the window and frames the active tab, the sidebar's
  * rows sit on it as soft white shapes, and the selected tab is a solid card. The colours come from the
  * Bark mark (`assets/brand/README.md`): cedar, amber and sapwood. Placeholder until the design system.
  */
@@ -18,6 +18,12 @@
 	--card-shadow: light-dark(0 1px 2px rgb(66 30 12 / 10%), 0 0 0 0.5px rgb(66 30 12 / 6%));
 	--field: light-dark(rgb(255 255 255 / 38%), rgb(255 255 255 / 8%));
 	--accent: light-dark(var(--cedar), #e9895f);
+	--palette: light-dark(#fffaf6, #2f1e16);
+	--palette-dim: light-dark(rgb(44 26 17 / 14%), rgb(0 0 0 / 34%));
+	--palette-shadow:
+		0 0 0 0.5px light-dark(rgb(66 30 12 / 14%), rgb(255 255 255 / 14%)), 0 4px 12px rgb(40 18 8 / 10%),
+		0 24px 64px rgb(40 18 8 / 28%);
+	--key: light-dark(rgb(44 26 17 / 7%), rgb(255 255 255 / 10%));
 	font:
 		500 13px/1.3 system-ui,
 		sans-serif;
@@ -172,40 +178,45 @@ ul {
 	opacity: 0.35;
 }
 
-/* The address: the site's host at rest, the whole URL while editing. */
+/* The address: the site's host. Clicking it opens the command palette on the whole URL. */
 .address {
 	position: relative;
-	margin-bottom: 10px;
-}
-
-.address input {
+	display: flex;
+	align-items: center;
 	width: 100%;
 	height: 36px;
+	flex-shrink: 0;
+	margin-bottom: 10px;
 	padding: 0 12px;
-	border: 0;
 	border-radius: 10px;
 	background: var(--field);
-	outline: none;
-	text-overflow: ellipsis;
+	text-align: left;
 	transition:
 		background-color 150ms,
 		box-shadow 150ms;
 }
 
-.address input::placeholder {
+.address-text,
+.address-placeholder {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.address-placeholder {
 	color: var(--text-muted);
 }
 
-.address input:hover {
+.address:hover {
 	background: var(--pressed);
 }
 
-.address.editing input {
+/* While the palette is open on this tab's address. */
+.address.editing {
 	background: var(--card);
 	box-shadow:
 		var(--card-shadow),
 		0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
-	user-select: text;
 }
 
 /* A thin bar along the field's bottom edge while the page loads. */
@@ -590,6 +601,210 @@ ul {
 	margin: 0;
 }
 
+/*
+ * The command palette (`Palette.ts`), after Arc's command bar. It is this build loaded again in a
+ * transparent view the shell lays over the window, so the page paints nothing but the dim and the panel.
+ */
+html[data-view="palette"] body {
+	background: transparent;
+}
+
+.palette-layer {
+	height: 100%;
+}
+
+.palette-backdrop {
+	position: fixed;
+	inset: 0;
+	background: var(--palette-dim);
+	animation: palette-dim 150ms ease-out;
+}
+
+.palette {
+	position: fixed;
+	top: 18vh;
+	left: 50%;
+	display: flex;
+	flex-direction: column;
+	width: min(640px, calc(100vw - 48px));
+	max-height: min(520px, calc(82vh - 24px));
+	translate: -50% 0;
+	border-radius: 14px;
+	background: var(--palette);
+	box-shadow: var(--palette-shadow);
+	overflow: hidden;
+	transform-origin: 50% 0;
+	animation: palette-in 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes palette-dim {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes palette-in {
+	from {
+		opacity: 0;
+		transform: scale(0.97) translateY(-6px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.palette,
+	.palette-backdrop {
+		animation: none;
+	}
+}
+
+.palette-field {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 52px;
+	flex-shrink: 0;
+	padding: 0 16px;
+	color: var(--text-muted);
+}
+
+.palette-field .icon {
+	width: 18px;
+	height: 18px;
+}
+
+.palette-field input {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	outline: none;
+	color: var(--text);
+	font-size: 17px;
+	font-weight: 400;
+	letter-spacing: -0.01em;
+	user-select: text;
+	cursor: text;
+	caret-color: var(--accent);
+}
+
+.palette-field input::placeholder {
+	color: var(--text-muted);
+}
+
+.palette-field input::selection {
+	background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.palette-results {
+	min-height: 0;
+	padding: 2px 8px 8px;
+	border-top: 1px solid var(--line);
+	overflow-y: auto;
+	scrollbar-width: none;
+	scroll-padding: 8px;
+}
+
+.palette-results:empty {
+	display: none;
+}
+
+.palette-heading {
+	margin: 0;
+	padding: 10px 10px 4px;
+	color: var(--text-muted);
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+.palette-row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 40px;
+	padding: 0 10px;
+	border-radius: 9px;
+	font-size: 14px;
+}
+
+.palette-row > .icon {
+	color: var(--text-muted);
+}
+
+.palette-row > .favicon,
+.palette-row > .icon {
+	width: 18px;
+	height: 18px;
+}
+
+.palette-title {
+	flex-shrink: 0;
+	max-width: 62%;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.palette-detail {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: var(--text-muted);
+	font-size: 13px;
+	font-weight: 400;
+}
+
+.palette-hint {
+	flex-shrink: 0;
+	color: var(--text-muted);
+	font-size: 12px;
+}
+
+.palette-keys {
+	display: flex;
+	flex-shrink: 0;
+	gap: 3px;
+}
+
+.palette-keys kbd {
+	display: grid;
+	place-items: center;
+	min-width: 22px;
+	height: 22px;
+	padding: 0 5px;
+	border-radius: 6px;
+	background: var(--key);
+	color: var(--text-muted);
+	font: inherit;
+	font-size: 12px;
+}
+
+/* The highlighted result is a solid cedar row, as Arc fills its own with the space's colour. */
+.palette-row.highlighted {
+	background: var(--cedar);
+	color: #fff;
+}
+
+.palette-row.highlighted > .icon,
+.palette-row.highlighted .palette-detail,
+.palette-row.highlighted .palette-hint {
+	color: rgb(255 255 255 / 78%);
+}
+
+.palette-row.highlighted kbd {
+	background: rgb(255 255 255 / 20%);
+	color: #fff;
+}
+
+.palette-row.highlighted .favicon.placeholder {
+	background: rgb(255 255 255 / 24%);
+	color: #fff;
+}
+
 .icon-sidebar {
 	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.75h8A2.25 2.25 0 0 1 14.25 5v6A2.25 2.25 0 0 1 12 13.25H4A2.25 2.25 0 0 1 1.75 11V5A2.25 2.25 0 0 1 4 2.75ZM6.25 2.75v10.5'/%3E%3C/svg%3E");
 }
@@ -616,6 +831,42 @@ ul {
 
 .icon-clear {
 	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.75v9M4.5 8.5 8 12l3.5-3.5'/%3E%3C/svg%3E");
+}
+
+.icon-search {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 2.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 0 1 0-8.5ZM10.1 10.1l3.15 3.15'/%3E%3C/svg%3E");
+}
+
+.icon-globe {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 1.75a6.25 6.25 0 1 1 0 12.5a6.25 6.25 0 0 1 0-12.5ZM1.75 8h12.5M8 1.75C6.2 3.5 5.5 5.6 5.5 8s.7 4.5 2.5 6.25C9.8 12.5 10.5 10.4 10.5 8S9.8 3.5 8 1.75Z'/%3E%3C/svg%3E");
+}
+
+.icon-pin {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.75 2.25h4.5l-.6 4 2.1 2.5h-7.5l2.1-2.5ZM8 8.75v5'/%3E%3C/svg%3E");
+}
+
+.icon-star {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.1l1.76 3.57 3.94.57-2.85 2.78.67 3.93L8 11.1l-3.52 1.85.67-3.93L2.3 6.24l3.94-.57Z'/%3E%3C/svg%3E");
+}
+
+.icon-link {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.9 9.1a2.8 2.8 0 0 0 3.96 0l2-2A2.8 2.8 0 0 0 8.9 3.14l-.8.8M9.1 6.9a2.8 2.8 0 0 0-3.96 0l-2 2A2.8 2.8 0 0 0 7.1 12.86l.8-.8'/%3E%3C/svg%3E");
+}
+
+.icon-duplicate {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.75 5.75h5a1.5 1.5 0 0 1 1.5 1.5v4.5a1.5 1.5 0 0 1-1.5 1.5h-5a1.5 1.5 0 0 1-1.5-1.5v-4.5a1.5 1.5 0 0 1 1.5-1.5ZM2.75 9.75v-5.5a1.5 1.5 0 0 1 1.5-1.5h6'/%3E%3C/svg%3E");
+}
+
+.icon-code {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5'/%3E%3C/svg%3E");
+}
+
+.icon-expand {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 2.75h3.75V6.5M6.5 13.25H2.75V9.5M13.25 2.75 9.25 6.75M2.75 13.25l4-4'/%3E%3C/svg%3E");
+}
+
+.icon-switch {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.75 5.25h10.5M10.75 2.75l2.5 2.5-2.5 2.5M13.25 10.75H2.75M5.25 8.25l-2.5 2.5 2.5 2.5'/%3E%3C/svg%3E");
 }
 
 .mark {

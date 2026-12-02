@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest"
+import { ACTIONS, actionAvailable, actionOf, actionTitle } from "./actions.ts"
+import { type BrowserState, type Tab, TabId } from "./index.ts"
+import { SIDEBAR_WIDTH } from "./sidebar.ts"
+
+const tab = (id: string, overrides: Partial<Tab>): Tab => ({
+	id: TabId.make(id),
+	url: `https://${id}.example`,
+	title: id,
+	zone: "Today",
+	favicon: null,
+	loading: false,
+	canGoBack: false,
+	canGoForward: false,
+	...overrides,
+})
+
+const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): BrowserState => ({
+	tabs,
+	activeTabId: tabs[0]?.id ?? null,
+	extensions: [],
+	sidebarVisible: true,
+	sidebarWidth: SIDEBAR_WIDTH,
+	palette: null,
+	partition: "persist:test",
+	...overrides,
+})
+
+describe("actionAvailable", () => {
+	it("leaves only the actions that need no tab when none is open", () => {
+		const state = browser([], {})
+		const available = ACTIONS.filter((action) => actionAvailable(action.id, state)).map(({ id }) => id)
+		expect(available.toSorted()).toEqual(
+			["NewTab", "OpenLocation", "OpenUiDevTools", "ToggleFullScreen", "ToggleSidebar"].toSorted(),
+		)
+	})
+
+	it("offers Back and Forward only when the active tab has history that way", () => {
+		const state = browser([tab("a", { canGoBack: true })], {})
+		expect(actionAvailable("GoBack", state)).toBe(true)
+		expect(actionAvailable("GoForward", state)).toBe(false)
+	})
+
+	it("offers Clear Today only while a Today tab is open", () => {
+		expect(actionAvailable("ClearToday", browser([tab("a", { zone: "Pinned" })], {}))).toBe(false)
+		expect(actionAvailable("ClearToday", browser([tab("a", {})], {}))).toBe(true)
+	})
+
+	it("offers Reset Sidebar Width only once the sidebar was resized", () => {
+		expect(actionAvailable("ResetSidebarWidth", browser([], {}))).toBe(false)
+		expect(actionAvailable("ResetSidebarWidth", browser([], { sidebarWidth: 320 }))).toBe(true)
+	})
+
+	it("cycles tabs only when there is another tab to go to", () => {
+		expect(actionAvailable("NextTab", browser([tab("a", {})], {}))).toBe(false)
+		expect(actionAvailable("NextTab", browser([tab("a", {}), tab("b", {})], {}))).toBe(true)
+	})
+})
+
+describe("actionTitle", () => {
+	it("names the pin and favorite actions for where the active tab is", () => {
+		const pinned = browser([tab("a", { zone: "Pinned" })], {})
+		const today = browser([tab("a", {})], {})
+		const favorite = browser([tab("a", { zone: "Favorite" })], {})
+		expect(actionTitle(actionOf("TogglePin"), pinned)).toBe("Unpin Tab")
+		expect(actionTitle(actionOf("TogglePin"), today)).toBe("Pin Tab")
+		expect(actionTitle(actionOf("ToggleFavorite"), favorite)).toBe("Remove from Favorites")
+		expect(actionTitle(actionOf("ToggleFavorite"), today)).toBe("Add to Favorites")
+	})
+})

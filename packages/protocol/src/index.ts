@@ -1,9 +1,10 @@
 /**
  * What the shell (Electron's main process) and the browser UI (an Effect UI page in its own view) say to
- * each other. The shell owns the tabs and sends the whole `BrowserState` on every change; the UI sends
- * `ShellCommand`s back. Both sides decode what they receive with these Schemas.
+ * each other. The shell owns the tabs and sends the whole `BrowserState` on every change, to the sidebar's
+ * view and the command palette's; they send `ShellCommand`s back. Both sides decode what they receive with these Schemas.
  */
 import { Schema } from "effect"
+import { ActionId } from "./actions.ts"
 
 export const TabId = Schema.String.pipe(Schema.brand("TabId"))
 export type TabId = typeof TabId.Type
@@ -34,6 +35,13 @@ export const Extension = Schema.Struct({
 })
 export type Extension = typeof Extension.Type
 
+/**
+ * What Enter does with the text typed in the command palette: `NewTab` (Cmd+T) opens it in a new tab,
+ * `CurrentTab` (Cmd+L) starts from the active tab's URL and navigates that tab.
+ */
+export const PaletteMode = Schema.Literals(["NewTab", "CurrentTab"])
+export type PaletteMode = typeof PaletteMode.Type
+
 export const BrowserState = Schema.Struct({
 	tabs: Schema.Array(Tab),
 	activeTabId: Schema.NullOr(TabId),
@@ -42,6 +50,8 @@ export const BrowserState = Schema.Struct({
 	sidebarVisible: Schema.Boolean,
 	/** The sidebar's width in CSS pixels, between `SIDEBAR_MIN_WIDTH` and `SIDEBAR_MAX_WIDTH`. */
 	sidebarWidth: Schema.Int,
+	/** How the command palette is open, over the page, or `null` while it is closed. */
+	palette: Schema.NullOr(PaletteMode),
 	/** The `Electron.Session` partition tabs and extensions live in, for `<browser-action-list>`. */
 	partition: Schema.String,
 })
@@ -52,14 +62,12 @@ export const ShellCommand = Schema.TaggedUnion({
 	SelectTab: { id: TabId },
 	CloseTab: { id: TabId },
 	NavigateTab: { id: TabId, input: Schema.String },
-	GoBack: { id: TabId },
-	GoForward: { id: TabId },
-	Reload: { id: TabId },
 	/** Puts the tab in `zone` before the tab now at `index` in it, or at its end. */
 	MoveTab: { id: TabId, zone: TabZone, index: Schema.Int },
-	/** Closes every `Today` tab. */
-	ClearToday: {},
-	ToggleSidebar: {},
+	/** Runs one of the browser's actions (`actions.ts`), on the active tab when it needs one. */
+	RunAction: { id: ActionId },
+	OpenPalette: { mode: PaletteMode },
+	ClosePalette: {},
 	/** The user pressed the sidebar's edge; `EndSidebarResize` follows when they let go. */
 	BeginSidebarResize: {},
 	/** The sidebar's edge moved to `width`; the shell clamps it. */
@@ -70,24 +78,16 @@ export const ShellCommand = Schema.TaggedUnion({
 })
 export type ShellCommand = typeof ShellCommand.Type
 
-/** Something the shell's menu asks the UI to do, such as Cmd+L focusing the address field. */
-export const UiRequest = Schema.Literals(["FocusAddress", "OpenNewTabPrompt"])
-export type UiRequest = typeof UiRequest.Type
-
+export { ACTIONS, type Action, actionAvailable, ActionId, actionOf, actionTitle } from "./actions.ts"
 export { Channel } from "./channels.ts"
-
-/** The sidebar's width in CSS pixels until the user resizes it: the active tab sits to its right. */
-export const SIDEBAR_WIDTH = 260
-export const SIDEBAR_MIN_WIDTH = 200
-export const SIDEBAR_MAX_WIDTH = 440
-
-export const clampSidebarWidth = (width: number) =>
-	Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, width)))
-
-/** How long showing or hiding the sidebar takes; the UI's CSS and the shell's tab animation share it. */
-export const SIDEBAR_ANIMATION_MS = 260
-/** The gap around the active tab, so the window's background frames it. */
-export const CONTENT_INSET = 8
+export {
+	clampSidebarWidth,
+	CONTENT_INSET,
+	SIDEBAR_ANIMATION_MS,
+	SIDEBAR_MAX_WIDTH,
+	SIDEBAR_MIN_WIDTH,
+	SIDEBAR_WIDTH,
+} from "./sidebar.ts"
 
 /** `https://…`, `chrome-extension://…`, or a scheme with no authority (`about:`, `data:`, `mailto:`). */
 const SCHEME = /^([a-z][a-z0-9+.-]*:\/\/|(about|data|mailto|javascript|blob|view-source):)/i
@@ -105,5 +105,9 @@ export const resolveInput = (input: string): string => {
 		const local = /^(localhost|\d{1,3}(\.\d{1,3}){3})/i.test(text)
 		return `${local ? "http" : "https"}://${text}`
 	}
-	return `https://www.google.com/search?q=${encodeURIComponent(text)}`
+	return searchUrl(text)
 }
+
+/** Where `resolveInput` sends text that is not an address. */
+export const searchUrl = (text: string) =>
+	`https://www.google.com/search?q=${encodeURIComponent(text.trim())}`

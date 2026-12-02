@@ -1,0 +1,107 @@
+/**
+ * Every action the browser has, defined once: the app menu (`apps/shell/src/menu.ts`) builds its items
+ * from these and the command palette lists them, so the two cannot drift. The shell runs one by its id.
+ */
+import { Match, Schema } from "effect"
+import type { BrowserState, Tab } from "./index.ts"
+import { SIDEBAR_WIDTH } from "./sidebar.ts"
+
+export const ActionId = Schema.Literals([
+	"NewTab",
+	"OpenLocation",
+	"CloseTab",
+	"DuplicateTab",
+	"CopyUrl",
+	"Reload",
+	"GoBack",
+	"GoForward",
+	"NextTab",
+	"PreviousTab",
+	"TogglePin",
+	"ToggleFavorite",
+	"ClearToday",
+	"ToggleSidebar",
+	"ResetSidebarWidth",
+	"ToggleFullScreen",
+	"OpenDevTools",
+	"OpenUiDevTools",
+])
+export type ActionId = typeof ActionId.Type
+
+export interface Action {
+	readonly id: ActionId
+	/** Its name in the app menu, and in the palette unless `actionTitle` knows a more exact one. */
+	readonly title: string
+	/** Its shortcut as macOS writes it, one key per character (`⇧⌘C`), or `null` when it has none. */
+	readonly shortcut: string | null
+}
+
+export const ACTIONS: ReadonlyArray<Action> = [
+	{ id: "NewTab", title: "New Tab", shortcut: "⌘T" },
+	{ id: "OpenLocation", title: "Open Location…", shortcut: "⌘L" },
+	{ id: "CloseTab", title: "Close Tab", shortcut: "⌘W" },
+	{ id: "DuplicateTab", title: "Duplicate Tab", shortcut: null },
+	{ id: "CopyUrl", title: "Copy URL", shortcut: "⇧⌘C" },
+	{ id: "Reload", title: "Reload", shortcut: "⌘R" },
+	{ id: "GoBack", title: "Back", shortcut: "⌘[" },
+	{ id: "GoForward", title: "Forward", shortcut: "⌘]" },
+	{ id: "NextTab", title: "Next Tab", shortcut: "⌃⇥" },
+	{ id: "PreviousTab", title: "Previous Tab", shortcut: "⌃⇧⇥" },
+	{ id: "TogglePin", title: "Pin or Unpin Tab", shortcut: "⌘D" },
+	{ id: "ToggleFavorite", title: "Add to or Remove from Favorites", shortcut: null },
+	{ id: "ClearToday", title: "Clear Today", shortcut: null },
+	{ id: "ToggleSidebar", title: "Toggle Sidebar", shortcut: "⌘S" },
+	{ id: "ResetSidebarWidth", title: "Reset Sidebar Width", shortcut: null },
+	{ id: "ToggleFullScreen", title: "Toggle Full Screen", shortcut: "⌃⌘F" },
+	{ id: "OpenDevTools", title: "Developer Tools", shortcut: "⌥⌘I" },
+	{ id: "OpenUiDevTools", title: "Browser UI Developer Tools", shortcut: "⌥⇧⌘I" },
+]
+
+export const actionOf = (id: ActionId): Action => {
+	const action = ACTIONS.find((each) => each.id === id)
+	if (action === undefined) throw new Error(`No action is defined for ${id}`)
+	return action
+}
+
+const activeTabOf = (state: BrowserState): Tab | undefined =>
+	state.tabs.find((tab) => tab.id === state.activeTabId)
+
+/** Whether the action can do anything now: most need an active tab, some more than that. */
+export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
+	const tab = activeTabOf(state)
+	return Match.value(id).pipe(
+		Match.whenOr(
+			"NewTab",
+			"OpenLocation",
+			"ToggleSidebar",
+			"ToggleFullScreen",
+			"OpenUiDevTools",
+			() => true,
+		),
+		Match.whenOr(
+			"CloseTab",
+			"DuplicateTab",
+			"CopyUrl",
+			"Reload",
+			"TogglePin",
+			"ToggleFavorite",
+			"OpenDevTools",
+			() => tab !== undefined,
+		),
+		Match.when("GoBack", () => tab?.canGoBack === true),
+		Match.when("GoForward", () => tab?.canGoForward === true),
+		Match.whenOr("NextTab", "PreviousTab", () => tab !== undefined && state.tabs.length > 1),
+		Match.when("ClearToday", () => state.tabs.some((each) => each.zone === "Today")),
+		Match.when("ResetSidebarWidth", () => state.sidebarVisible && state.sidebarWidth !== SIDEBAR_WIDTH),
+		Match.exhaustive,
+	)
+}
+
+/** The action's name for the tab it would act on: `Unpin Tab` rather than `Pin or Unpin Tab`. */
+export const actionTitle = (action: Action, state: BrowserState): string => {
+	const zone = activeTabOf(state)?.zone
+	if (action.id === "TogglePin") return zone === "Pinned" ? "Unpin Tab" : "Pin Tab"
+	if (action.id === "ToggleFavorite")
+		return zone === "Favorite" ? "Remove from Favorites" : "Add to Favorites"
+	return action.title
+}

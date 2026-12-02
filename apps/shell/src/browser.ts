@@ -1,12 +1,15 @@
 /**
- * The browser: one window holding the UI's view (full size, under everything) and the active tab's view
- * (right of the sidebar). Tabs live in one persistent session, where Chrome extensions and the Chrome
- * Web Store are installed. The UI gets the whole `BrowserState` on every change and sends back
- * `ShellCommand`s.
+ * The browser: one window holding the UI's view (full size, under everything), the active tab's view
+ * (right of the sidebar) and, while it is open, the command palette's view over both. Tabs live in one
+ * persistent session, where Chrome extensions and the Chrome Web Store are installed. The UI's two views
+ * get the whole `BrowserState` on every change and send back `ShellCommand`s.
  */
 import {
+	actionAvailable,
+	type ActionId,
 	type BrowserState,
 	Channel,
+	type PaletteMode,
 	resolveInput,
 	ShellCommand,
 	type Tab,
@@ -17,9 +20,8 @@ import {
 	clampSidebarWidth,
 	SIDEBAR_ANIMATION_MS,
 	SIDEBAR_WIDTH,
-	type UiRequest,
 } from "@bark/protocol"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Match, Schema } from "effect"
 import {
 	app,
 	BaseWindow,
@@ -43,6 +45,8 @@ const PARTITION = "persist:bark"
 const START_URL = "https://www.google.com"
 const UI_URL = process.env.BARK_UI_URL
 const UI_FILE = join(import.meta.dirname, "../../ui/dist/index.html")
+/** The UI's build draws the command palette instead of the sidebar when it is loaded with this. */
+const PALETTE_QUERY = { view: "palette" }
 const PRELOAD = join(import.meta.dirname, "preload.cjs")
 /** Chrome Web Store ids to install at startup if missing, comma separated: a dev and test convenience. */
 const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) => id !== "")
@@ -126,6 +130,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		})
 		ui.setBackgroundColor("#00000000")
 		window.contentView.addChildView(ui)
+		/**
+		 * The command palette floats over the page, which the UI's view cannot: it sits under the tab, and
+		 * raised above it its background would cover the page. So the palette is a transparent view of its
+		 * own, loaded once and laid over everything only while it is open.
+		 */
+		const palette = new WebContentsView({
+			webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true },
+		})
+		palette.setBackgroundColor("#00000000")
 
 		const tabs = new Map<TabId, OpenTab>()
 		/** Every tab's place, in the sidebar's order. */
@@ -134,6 +147,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const savedLayout = readSavedLayout()
 		let sidebarVisible = savedLayout.sidebarVisible
 		let sidebarWidth = savedLayout.sidebarWidth
+		let paletteMode: PaletteMode | null = null
 		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
 		let tabLeft = sidebarVisible ? sidebarWidth : CONTENT_INSET
 		let animation: ReturnType<typeof setInterval> | undefined
@@ -168,6 +182,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			activeTabId,
 			sidebarVisible,
 			sidebarWidth,
+			palette: paletteMode,
 			extensions: tabSession.extensions
 				.getAllExtensions()
 				.map(({ id, name, version }) => ({ id, name, version })),
@@ -190,7 +205,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			writeText(savedLayoutFile(), encodeSavedLayout({ sidebarWidth, sidebarVisible }))
 
 		const publish = () => {
-			if (!ui.webContents.isDestroyed()) ui.webContents.send(Channel.state, encodeState(state()))
+			const encoded = encodeState(state())
+			for (const { webContents } of [ui, palette]) {
+				if (!webContents.isDestroyed()) webContents.send(Channel.state, encoded)
+			}
 			save()
 		}
 
@@ -202,14 +220,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		const askUi = (request: UiRequest) => {
-			ui.webContents.focus()
-			ui.webContents.send(Channel.uiRequest, request)
-		}
-
 		const layout = () => {
 			const { width, height } = window.getContentBounds()
 			ui.setBounds({ x: 0, y: 0, width, height })
+			palette.setBounds({ x: 0, y: 0, width, height })
 			const active = activeTabId === null ? undefined : tabs.get(activeTabId)
 			active?.view.setBounds(tabBounds(width, height, tabLeft))
 		}
@@ -269,7 +283,30 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			window.contentView.addChildView(next.view)
 			layout()
 			extensions.selectTab(next.view.webContents)
-			next.view.webContents.focus()
+			if (paletteMode === null) next.view.webContents.focus()
+			// A tab selected under the open palette (a link an extension opened) stays under it.
+			else window.contentView.addChildView(palette)
+			publish()
+		}
+
+		const active = () => (activeTabId === null ? undefined : tabs.get(activeTabId)?.view.webContents)
+
+		/** Lays the palette over the window and gives it the keyboard; the same shortcut again closes it. */
+		const openPalette = (mode: PaletteMode) => {
+			if (paletteMode === mode) return closePalette()
+			paletteMode = mode
+			window.contentView.addChildView(palette)
+			layout()
+			palette.webContents.focus()
+			publish()
+		}
+
+		const closePalette = () => {
+			if (paletteMode === null) return
+			paletteMode = null
+			window.contentView.removeChildView(palette)
+			const focused = active() ?? ui.webContents
+			focused.focus()
 			publish()
 		}
 
@@ -418,14 +455,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					void open.view.webContents.loadURL(resolveInput(input))
 					open.view.webContents.focus()
 				},
-				GoBack: ({ id }) => tabs.get(id)?.view.webContents.navigationHistory.goBack(),
-				GoForward: ({ id }) => tabs.get(id)?.view.webContents.navigationHistory.goForward(),
-				Reload: ({ id }) => tabs.get(id)?.view.webContents.reload(),
 				MoveTab: ({ id, zone, index }) => move(id, zone, index),
-				ClearToday: () => {
-					for (const { id } of order.filter((placed) => placed.zone === "Today")) close(id)
-				},
-				ToggleSidebar: toggleSidebar,
+				RunAction: ({ id }) => runAction(id),
+				OpenPalette: ({ mode }) => openPalette(mode),
+				ClosePalette: closePalette,
 				BeginSidebarResize: beginResize,
 				ResizeSidebar: ({ width }) => resize(width),
 				EndSidebarResize: endResize,
@@ -463,21 +496,31 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 		}
 
+		const fromUi = (sender: Electron.WebContents) =>
+			sender === ui.webContents || sender === palette.webContents
 		ipcMain.on(Channel.ready, (event) => {
-			if (event.sender === ui.webContents) publish()
+			if (fromUi(event.sender)) publish()
 		})
 		ipcMain.on(Channel.command, (event, raw: unknown) => {
-			if (event.sender !== ui.webContents) return
+			if (!fromUi(event.sender)) return
 			const command = decodeCommand(raw)
-			if (command._tag === "Some") run(command.value)
+			if (command._tag === "None") return
+			// Whatever the palette asks for is its last word: it closes, and the page has the keyboard again.
+			if (event.sender === palette.webContents) closePalette()
+			run(command.value)
 		})
 
 		if (process.platform === "darwin") window.setWindowButtonVisibility(sidebarVisible)
 		window.on("resize", layout)
 		window.on("closed", () => app.quit())
 		layout()
-		if (UI_URL !== undefined) void ui.webContents.loadURL(UI_URL)
-		else void ui.webContents.loadFile(UI_FILE)
+		if (UI_URL !== undefined) {
+			void ui.webContents.loadURL(UI_URL)
+			void palette.webContents.loadURL(`${UI_URL}?${new URLSearchParams(PALETTE_QUERY).toString()}`)
+		} else {
+			void ui.webContents.loadFile(UI_FILE)
+			void palette.webContents.loadFile(UI_FILE, { query: PALETTE_QUERY })
+		}
 		ui.webContents.once("did-finish-load", () => window.show())
 
 		const saved = readSavedTabs()
@@ -485,7 +528,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		savedSnapshot = encodeSavedTabs(saved)
 		if (saved.length === 0) openTab(START_URL, true, "Today")
 
-		const active = () => (activeTabId === null ? undefined : tabs.get(activeTabId)?.view.webContents)
 		const cycle = (step: number) => {
 			if (activeTabId === null || order.length === 0) return
 			const at = order.findIndex((placed) => placed.id === activeTabId)
@@ -493,27 +535,55 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (next !== undefined) select(next.id)
 		}
 
-		return {
-			askUi,
-			active,
-			closeActive: () => {
-				if (activeTabId !== null) close(activeTabId)
-			},
-			nextTab: () => cycle(1),
-			toggleSidebar,
-			/** Cmd+D: pins a Today tab, and sends a Pinned or Favorite one back to Today. */
-			togglePinActive: () => {
-				const placed = activeTabId === null ? undefined : placeOf(activeTabId)
-				if (placed !== undefined)
-					move(placed.id, placed.zone === "Today" ? "Pinned" : "Today", Infinity)
-			},
-			copyActiveUrl: () => {
-				const url = active()?.getURL()
-				if (url !== undefined) clipboard.writeText(url)
-			},
-			previousTab: () => cycle(-1),
-			openUiDevTools: () => ui.webContents.openDevTools({ mode: "detach" }),
+		/** Sends the active tab to `zone`, or back to Today when it is already there. */
+		const toggleActiveZone = (zone: TabZone) => {
+			const placed = activeTabId === null ? undefined : placeOf(activeTabId)
+			if (placed !== undefined) move(placed.id, placed.zone === zone ? "Today" : zone, Infinity)
 		}
+
+		/** Runs one of the browser's actions, from the app menu, the sidebar or the palette. */
+		const runAction = (id: ActionId): void => {
+			if (!actionAvailable(id, state())) return
+			// Any action but the two that open the palette ends it, as picking the action in it would.
+			if (id !== "NewTab" && id !== "OpenLocation") closePalette()
+			const tab = active()
+			Match.value(id).pipe(
+				Match.when("NewTab", () => openPalette("NewTab")),
+				Match.when("OpenLocation", () => openPalette("CurrentTab")),
+				Match.when("CloseTab", () => {
+					if (activeTabId !== null) close(activeTabId)
+				}),
+				Match.when("DuplicateTab", () => {
+					if (tab !== undefined) openTab(tab.getURL(), true, "Today")
+				}),
+				Match.when("CopyUrl", () => {
+					if (tab !== undefined) clipboard.writeText(tab.getURL())
+				}),
+				Match.when("Reload", () => tab?.reload()),
+				Match.when("GoBack", () => tab?.navigationHistory.goBack()),
+				Match.when("GoForward", () => tab?.navigationHistory.goForward()),
+				Match.when("NextTab", () => cycle(1)),
+				Match.when("PreviousTab", () => cycle(-1)),
+				// Cmd+D: pins a Today tab, and sends a Pinned one back to Today.
+				Match.when("TogglePin", () => toggleActiveZone("Pinned")),
+				Match.when("ToggleFavorite", () => toggleActiveZone("Favorite")),
+				Match.when("ClearToday", () => {
+					for (const { id: today } of order.filter((placed) => placed.zone === "Today"))
+						close(today)
+				}),
+				Match.when("ToggleSidebar", toggleSidebar),
+				Match.when("ResetSidebarWidth", () => {
+					resize(SIDEBAR_WIDTH)
+					saveLayout()
+				}),
+				Match.when("ToggleFullScreen", () => window.setFullScreen(!window.isFullScreen())),
+				Match.when("OpenDevTools", () => tab?.openDevTools()),
+				Match.when("OpenUiDevTools", () => ui.webContents.openDevTools({ mode: "detach" })),
+				Match.exhaustive,
+			)
+		}
+
+		return { runAction }
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)

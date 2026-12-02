@@ -2,6 +2,5 @@
 export const Channel = {
 	state: "bark:state",
 	command: "bark:command",
-	uiRequest: "bark:ui-request",
 	ready: "bark:ready",
 } as const
