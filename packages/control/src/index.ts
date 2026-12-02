@@ -84,6 +84,20 @@ export const AgentAction = Schema.Struct({
 	available: Schema.Boolean,
 })
 
+/**
+ * An extension's toolbar popup that is open. Its `tab` is an id like a tab's, and every page request
+ * takes it as `tab`, so an agent reads and acts on the popup as it does on a page.
+ */
+export const ExtensionPopup = Schema.Struct({
+	tab: TabId,
+	/** The extension's id. */
+	extension: Schema.String,
+	name: Schema.String,
+	url: Schema.String,
+	title: Schema.String,
+})
+export type ExtensionPopup = typeof ExtensionPopup.Type
+
 /** A download as the downloads bucket has it, with where its file is. */
 export const AgentDownload = Schema.Struct({ ...Download.fields, path: Schema.String })
 export type AgentDownload = typeof AgentDownload.Type
@@ -151,6 +165,17 @@ export const ControlRpcs = RpcGroup.make(
 	make("extension_install", { id: Schema.String }, Schema.Void),
 	make("extension_uninstall", { id: Schema.String }, Schema.Void),
 	make("extension_pin", { id: Schema.String, pinned: Schema.Boolean }, Schema.Void),
+	make(
+		"extension_popup",
+		{ id: Schema.String.annotate({ description: "The extension's id" }) },
+		ExtensionPopup,
+	),
+	make("extension_popups", {}, Schema.Array(ExtensionPopup)),
+	make(
+		"extension_popup_close",
+		{ tab: TabId.annotate({ description: "The popup's id, from extension_popup" }) },
+		Schema.Void,
+	),
 
 	make("downloads", {}, Schema.Array(AgentDownload)),
 
@@ -284,6 +309,13 @@ export const COMMANDS = {
 	extension_install: { group: "manage", description: "Install an extension from the Chrome Web Store" },
 	extension_uninstall: { group: "manage", description: "Uninstall an extension" },
 	extension_pin: { group: "manage", description: "Show or hide an extension's button in the address bar" },
+	extension_popup: {
+		group: "manage",
+		description:
+			"Open an extension's toolbar popup over the active tab, as clicking its button does. Gives an id every page tool takes as its tab",
+	},
+	extension_popups: { group: "manage", description: "The extension popups that are open, with their ids" },
+	extension_popup_close: { group: "manage", description: "Close an extension's popup" },
 	downloads: { group: "manage", description: "Downloads since Bark started" },
 	snapshot: {
 		group: "core",

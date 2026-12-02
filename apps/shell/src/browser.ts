@@ -1689,6 +1689,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			run,
 			state,
 			window,
+			/** The UI's page, where the extensions' toolbar buttons are clicked (`control/popups.ts`). */
+			uiContents: ui.webContents,
 			contentsOf,
 			activeTabId: () => profile.activeTabId,
 			/** Opens a tab in the profile on screen and gives its id; `run(OpenTab)` cannot. */

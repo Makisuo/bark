@@ -113,6 +113,11 @@ from this workspace and waits for its socket (`--window background` by default, 
   refused.
 - **Seeing it**: the sidebar shows while an agent is connected or still has tabs, marks those tabs, and
   has Stop, which disconnects every agent. Every request is logged to `agent-log.ndjson` in the profile.
+- **Extension popups**: `bark popup <extension id>` opens an extension's toolbar popup over the active
+  tab, as clicking its button does, and gives the popup an id that every page command takes as `--tab`
+  (`bark --tab 6 snapshot -i`). `bark popups` lists the open ones, including those the user opened, and
+  `bark close-popup 6` closes one. A popup an agent works in stays open when it loses focus, until the
+  agent closes it, leaves it alone for ten minutes or the user presses Stop.
 - **JavaScript dialogs** (`alert`, `confirm`, `prompt`) a click opens are reported in its status and
   answered with `bark dialog accept|dismiss`.
 

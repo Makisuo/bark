@@ -36,6 +36,7 @@ import {
 import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
 import { makePages } from "./pages.ts"
+import { makePopups } from "./popups.ts"
 import { readAgentSites, sensitiveHost } from "./sites.ts"
 
 /** Whether a process is running: signal 0 only checks. */
@@ -99,7 +100,10 @@ const fail = (reason: ControlError["reason"], message: string) => new ControlErr
 /** Serves agent control for as long as the browser runs, while it is turned on. */
 export const serveControl = Effect.gen(function* () {
 	const browser = yield* Browser
-	const pages = makePages(browser.contentsOf)
+	const popups = makePopups(browser)
+	/** A tab's page, or an extension popup's: page requests take either id as their `tab`. */
+	const contentsOf = (id: TabId) => browser.contentsOf(id) ?? popups.contentsOf(id)
+	const pages = makePages(contentsOf)
 	const profile = app.getPath("userData")
 	const socket = socketPath(profile, process.pid)
 	const logFile = join(profile, "agent-log.ndjson")
@@ -128,9 +132,11 @@ export const serveControl = Effect.gen(function* () {
 			publishAgents()
 		})
 
+	/** Lets go of a tab; a popup the agent held open closes, as it would have when it lost focus. */
 	const release = (tab: TabId) => {
 		driven.delete(tab)
 		pages.forget(tab)
+		popups.close(tab)
 	}
 
 	const releaseAll = () => {
@@ -163,9 +169,17 @@ export const serveControl = Effect.gen(function* () {
 			const tab = requested ?? browser.activeTabId()
 			log(client, request, tab)
 			if (tab === null) return yield* fail("NoSuchTab", "No tab is open")
-			const contents = browser.contentsOf(tab)
+			const contents = contentsOf(tab)
 			if (contents === undefined) return yield* fail("NoSuchTab", `No tab ${tab}`)
 			if (!OUTSIDE_THE_PAGE.has(request)) yield* guardSite(client, contents.getURL())
+			return yield* drive(tab)
+		})
+
+	/** Marks the tab, or popup, as one the agent drives, and follows its page from now on. */
+	const drive = (tab: TabId) =>
+		Effect.gen(function* () {
+			if (contentsOf(tab) === undefined) return yield* fail("NoSuchTab", `No tab ${tab}`)
+			popups.hold(tab)
 			const known = driven.has(tab)
 			driven.set(tab, Date.now())
 			if (!known) {
@@ -224,7 +238,7 @@ export const serveControl = Effect.gen(function* () {
 			tab,
 			timeoutMs,
 			Effect.gen(function* () {
-				const contents = browser.contentsOf(tab)
+				const contents = contentsOf(tab)
 				if (contents === undefined) return yield* fail("NoSuchTab", `No tab ${tab}`)
 				yield* Effect.promise(() => contents.loadURL(url).catch(() => undefined)).pipe(
 					Effect.timeoutOrElse({ duration: timeoutMs, orElse: () => Effect.void }),
@@ -234,7 +248,7 @@ export const serveControl = Effect.gen(function* () {
 
 	const tabContents = (tab: TabId) =>
 		Effect.suspend(() => {
-			const contents = browser.contentsOf(tab)
+			const contents = contentsOf(tab)
 			return contents === undefined
 				? Effect.fail(fail("NoSuchTab", `No tab ${tab}`))
 				: Effect.succeed(contents)
@@ -304,7 +318,13 @@ export const serveControl = Effect.gen(function* () {
 						return yield* pages.status(id, pages.navigations(id))
 					}),
 				tab_close: ({ tab }, { client }) =>
-					enter(client.id, "tab_close", tab).pipe(Effect.map((id) => browser.close(id))),
+					enter(client.id, "tab_close", tab).pipe(
+						Effect.map((id) => {
+							if (popups.contentsOf(id) === undefined) return browser.close(id)
+							release(id)
+							publishAgents()
+						}),
+					),
 				tab_navigate: ({ tab, url, timeout }, { client }) =>
 					Effect.gen(function* () {
 						const id = yield* enter(client.id, "tab_navigate", tab)
@@ -429,6 +449,23 @@ export const serveControl = Effect.gen(function* () {
 					enterBrowser(client.id, "extension_pin").pipe(
 						Effect.map(() => browser.setExtensionPinned(id, pinned)),
 					),
+				extension_popup: ({ id }, { client }) =>
+					Effect.gen(function* () {
+						yield* enterBrowser(client.id, "extension_popup")
+						const popup = yield* popups.open(id)
+						yield* drive(popup.tab)
+						return popup
+					}),
+				extension_popups: (_, { client }) =>
+					enterBrowser(client.id, "extension_popups").pipe(Effect.map(popups.list)),
+				extension_popup_close: ({ tab }, { client }) =>
+					Effect.gen(function* () {
+						yield* enterBrowser(client.id, "extension_popup_close")
+						if (popups.contentsOf(tab) === undefined)
+							return yield* fail("NoSuchTab", `No extension popup ${tab}`)
+						release(tab)
+						publishAgents()
+					}),
 
 				downloads: (_, { client }) =>
 					enterBrowser(client.id, "downloads").pipe(

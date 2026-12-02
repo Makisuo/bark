@@ -285,6 +285,37 @@ const COMMAND_FOR = {
 		({ id, off }) => run((client) => client.extension_pin({ id, pinned: !off })),
 	).pipe(Command.withDescription("Show the extension's button in the address bar (--off to hide)")),
 
+	extension_popup: Command.make("popup", { id: Argument.String("id") }, ({ id }) =>
+		run((client) => client.extension_popup({ id })).pipe(
+			Effect.flatMap((popup) =>
+				print(
+					popup,
+					() =>
+						`${popup.name} — ${popup.url}\npopup ${popup.tab}: pass --tab ${popup.tab} to snapshot, click and the rest`,
+				),
+			),
+		),
+	).pipe(Command.withDescription("Open an extension's toolbar popup, as clicking its button does")),
+
+	extension_popups: Command.make("popups", {}, () =>
+		run((client) => client.extension_popups({})).pipe(
+			Effect.flatMap((popups) =>
+				print(
+					popups,
+					() =>
+						popups.map((each) => `${each.tab.padEnd(5)} ${each.name} — ${each.url}`).join("\n") ||
+						"No extension popups are open",
+				),
+			),
+		),
+	).pipe(Command.withDescription("The extension popups that are open, with their ids")),
+
+	extension_popup_close: Command.make(
+		"close-popup",
+		{ id: Argument.String("popup").pipe(Argument.withSchema(TabId)) },
+		({ id }) => run((client) => client.extension_popup_close({ tab: id })),
+	).pipe(Command.withDescription("Close an extension's popup")),
+
 	downloads: Command.make("downloads", {}, () =>
 		run((client) => client.downloads({})).pipe(
 			Effect.flatMap((downloads) =>
