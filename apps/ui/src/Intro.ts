@@ -1,11 +1,11 @@
 /**
- * The intro, after the one Arc opened with: the first time the browser launches, Bark's mark is put
- * together in ink on grainy paper, a piece on each note of the sound (`IntroSound.ts`), colour floods in
- * behind it, and then the window opens through the mark's counter onto the browser. The shell lays this
+ * The intro, after the one Arc opened with: the first time the browser launches, Bark's dog is put
+ * together in ink on grainy paper, a step on each note of the sound (`IntroSound.ts`), colour floods in
+ * behind it, and then the window opens through the dog's eye onto the browser. The shell lays this
  * over everything while `BrowserState.overlay` is `Intro` (`apps/shell/src/browser.ts`); Replay Intro
  * shows it again.
  *
- * The build is CSS animations that start when the mark's pieces are drawn, on the beats this hands
+ * The build is CSS animations that start when the dog is drawn, on the beats this hands
  * `styles.css`, so the only clocks kept here are when the build is over and when the opening is. At launch
  * the bare cover is drawn first and the build waits for the window to be up and drawing smoothly, so its
  * first beats are not lost to the window appearing. A press or a key skips to the opening. Like the other
@@ -34,8 +34,8 @@ const IntroMessage = UiSchema.TaggedEnum({
 
 /**
  * `Starting` until the shell first says whether the intro plays. At launch `Covering` while the window
- * comes up with only the cover on it. `Building` while the mark grows, `Built` once it has and the shell
- * was asked to close the overlay, and `Opening` while the window opens through it, whether the build
+ * comes up with only the cover on it. `Building` while the dog is put together, `Built` once it is and the
+ * shell was asked to close the overlay, and `Opening` while the window opens through it, whether the build
  * finished or was cut short.
  */
 const IntroPhase = Schema.Literals(["Starting", "Idle", "Covering", "Building", "Built", "Opening"])
@@ -174,8 +174,8 @@ const changedBrowserState = IntroDef.update("ChangedBrowserState", ($, { state }
 /** The beats, as the delays and lengths `styles.css` animates by. */
 const BEAT_STYLE = {
 	"--beat-dot": `${INTRO_BEATS.dot}s`,
-	"--beat-counter": `${INTRO_BEATS.counter}s`,
-	"--beat-stem": `${INTRO_BEATS.stem}s`,
+	"--beat-eye": `${INTRO_BEATS.eye}s`,
+	"--beat-ear": `${INTRO_BEATS.ear}s`,
 	"--beat-bloom": `${INTRO_BEATS.bloom}s`,
 	"--beat-wordmark": `${INTRO_BEATS.wordmark}s`,
 	"--intro-opening": `${INTRO_BEATS.revealLength}s`,
@@ -240,9 +240,8 @@ const IntroNoDeps = IntroDef.make({
 								.class("intro-mark")
 								.children(
 									h.span
-										.class("intro-build")
-										.children(h.span.class("intro-bowl"), h.span.class("intro-stem")),
-									h.span.class("intro-whole"),
+										.class("intro-dog")
+										.children(h.span.class("intro-body"), h.span.class("intro-whole")),
 								),
 						built && h.span.class("intro-name").children("Bark"),
 					),

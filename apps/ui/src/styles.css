@@ -1733,8 +1733,9 @@ html[data-view="overlay"] body {
 	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.75 5.25h10.5M10.75 2.75l2.5 2.5-2.5 2.5M13.25 10.75H2.75M5.25 8.25l-2.5 2.5 2.5 2.5'/%3E%3C/svg%3E");
 }
 
+/* Bark's mark: the sitting dog in its small cut, without the gap round its ear, which fills in below 32px. */
 .mark {
-	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill-rule='evenodd' d='M15 15a5 5 0 0 1 10 0V17.4A3 3 0 0 0 28.6 20.34A17 17 0 1 1 15 37ZM32 29.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 0 0 0-15Z'/%3E%3C/svg%3E");
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill-rule='evenodd' d='M6.10 20.77L6.30 21.60L6.31 21.98L6.02 23.60L6.01 24.26L6.08 24.92L6.26 25.63L6.56 26.33L6.94 26.95L7.37 27.48L7.84 27.93L8.34 28.29L8.83 28.57L9.43 28.82L10.06 29.00L14.30 29.88L14.75 30.03L15.19 30.31L15.56 30.68L15.84 31.12L16.00 31.59L16.05 32.07L16.04 44.48L15.98 45.01L15.87 45.36L15.68 45.72L15.45 46.02L15.16 46.29L14.65 46.58L13.87 46.83L13.40 47.04L12.91 47.36L12.47 47.76L12.12 48.21L11.83 48.72L11.65 49.20L11.52 49.79L11.50 50.34L11.55 50.85L11.69 51.42L11.91 51.93L12.19 52.38L12.55 52.80L12.94 53.14L13.41 53.44L14.21 53.76L15.04 53.88L20.60 53.88L21.62 53.79L22.87 53.88L36.44 53.87L37.33 53.81L38.57 53.63L39.72 53.34L41.04 52.86L41.34 52.82L41.57 52.86L41.79 52.95L42.38 53.46L42.90 53.79L43.36 54.00L43.84 54.14L44.44 54.23L45.21 54.24L47.14 54.10L48.43 53.87L50.14 53.35L51.36 52.82L52.74 52.02L53.75 51.24L54.60 50.43L55.65 49.14L56.33 48.06L56.85 46.99L57.41 45.44L57.71 44.14L57.94 42.49L57.99 40.54L57.86 38.67L57.69 37.61L57.56 37.22L57.34 36.79L56.90 36.23L56.42 35.84L55.79 35.52L55.10 35.35L54.39 35.34L53.70 35.49L53.08 35.78L52.52 36.22L52.25 36.54L51.98 36.95L51.81 37.33L51.67 37.80L51.61 38.42L51.68 40.28L51.59 41.48L51.37 42.58L50.98 43.71L50.43 44.66L50.14 45.03L49.74 45.41L49.44 45.53L49.14 45.55L48.83 45.45L48.59 45.27L48.40 44.97L48.34 44.62L48.62 43.25L48.73 42.36L48.79 41.13L48.73 39.93L48.45 38.22L48.13 37.08L47.81 36.24L47.08 34.77L46.18 33.42L45.33 32.42L44.13 31.29L42.80 30.34L41.34 29.56L39.79 28.97L38.43 28.63L38.52 27.93L38.52 27.22L37.88 18.14L37.75 17.26L37.60 16.75L37.32 16.09L36.76 15.18L36.02 14.40L35.60 14.07L34.99 13.70L34.17 13.35L33.13 13.11L32.24 13.07L31.27 13.19L30.62 12.56L30.07 12.09L28.85 11.26L27.56 10.61L26.62 10.27L25.93 10.07L24.53 9.83L23.39 9.76L21.97 9.84L20.57 10.11L19.27 10.54L18.24 11.01L17.07 11.72L16.17 12.42L15.41 13.16L14.70 13.97L13.91 15.15L13.09 16.72L12.78 17.08L12.36 17.39L11.77 17.63L11.11 17.69L10.64 17.62L9.64 17.29L9.20 17.23L8.79 17.24L8.37 17.31L7.95 17.44L7.23 17.85L6.88 18.16L6.58 18.53L6.34 18.95L6.18 19.36L6.08 19.81L6.05 20.29ZM22.88 17.95L22.73 18.48L22.48 18.98L22.14 19.41L21.72 19.77L21.24 20.04L20.71 20.22L20.16 20.28L19.61 20.24L19.08 20.10L18.59 19.85L18.15 19.51L17.79 19.09L17.52 18.61L17.35 18.08L17.28 17.53L17.32 16.98L17.47 16.45L17.72 15.96L18.06 15.52L18.47 15.16L18.96 14.89L19.48 14.71L20.03 14.65L20.58 14.69L21.11 14.83L21.61 15.08L22.04 15.42L22.40 15.84L22.68 16.32L22.85 16.85L22.92 17.40Z'/%3E%3C/svg%3E");
 }
 
 /*
@@ -5222,15 +5223,15 @@ button.arc-card:disabled:active {
 }
 
 /*
- * The intro (`Intro.ts`): a cover of grainy paper over the whole window, on which the mark is put together
- * in ink, colour floods in behind it, and through which the window then opens. The middle of the mark's
- * bowl sits at the window's exact centre, so the opening grows out of the mark's own counter.
+ * The intro (`Intro.ts`): a cover of grainy paper over the whole window, on which the dog is put together
+ * in ink, colour floods in behind it, and through which the window then opens. The opening grows out of
+ * the dog's eye.
  *
- * `Intro.ts` sets when each beat starts (`--beat-dot`, `--beat-counter`, `--beat-stem`, `--beat-bloom`,
+ * `Intro.ts` sets when each beat starts (`--beat-dot`, `--beat-eye`, `--beat-ear`, `--beat-bloom`,
  * `--beat-wordmark`) and how long the window takes to open (`--intro-opening`).
  *
- * The mark is drawn on the 64-unit grid of `assets/brand/mark.svg`: its bowl is a circle of 17 units about
- * 32, 37, its counter one of 7.5 about the same point, and its stem runs from x 15 to 25 up to y 10.
+ * The mark is drawn on the 64-unit grid of `assets/brand/`: the dog fills x 6 to 58 and y 9.7 to 54.4
+ * about the grid's centre, and in its full cut its eye is a circle of 2.21 units about 20.29, 17.45.
  */
 @property --intro-hole {
 	syntax: "<length>";
@@ -5238,7 +5239,7 @@ button.arc-card:disabled:active {
 	initial-value: 0px;
 }
 
-@property --intro-counter {
+@property --intro-eye {
 	syntax: "<number>";
 	inherits: true;
 	initial-value: 0;
@@ -5246,6 +5247,9 @@ button.arc-card:disabled:active {
 
 .intro {
 	--intro-mark: 144px;
+	/* Where the dog's eye is, from the window's centre, which the opening grows out of. */
+	--intro-eye-at: calc(50% - var(--intro-mark) * 0.182969) calc(50% - var(--intro-mark) * 0.227344);
+	--intro-eye-r: calc(var(--intro-mark) * 0.034531);
 	--intro-paper: light-dark(#f6eee4, #161413);
 	--intro-ink: light-dark(#1c1c1e, #fbf7f2);
 	/* Film grain: grey noise about mid-grey, which a hard-light blend turns into dark and light specks. */
@@ -5366,61 +5370,64 @@ button.arc-card:disabled:active {
 	pointer-events: none;
 }
 
-/* Placed by the middle of its bowl, which is at 32, 37 of the mark's 64 units, and grown from there. */
+/* Centred on the window, as the dog is on its grid, and leaning in from its eye as the window opens. */
 .intro-mark {
 	position: absolute;
-	top: calc(50% - var(--intro-mark) * 0.578125);
+	top: calc(50% - var(--intro-mark) * 0.5);
 	left: calc(50% - var(--intro-mark) * 0.5);
 	width: var(--intro-mark);
 	height: var(--intro-mark);
-	transform-origin: 50% 57.8125%;
+	transform-origin: 31.7031% 27.2656%;
 }
 
-.intro-build,
-.intro-bowl,
-.intro-stem,
+.intro-dog,
+.intro-body,
 .intro-whole {
 	position: absolute;
 	inset: 0;
+	background: currentColor;
 }
 
 /*
- * The mark in pieces, for as long as it is being put together: a disc that pops up from a dot, the
- * counter that opens in it, and the stem that rises out of it. Once they make the whole mark, the mark
- * itself takes their place (`.intro-whole`), with the curve where stem meets bowl that they lack.
+ * The dog while it is put together: its outline, in the small cut, pops up from a dot in its middle and
+ * its eye opens. On the third beat it crouches and hops, and as it crouches the dog in its full cut comes
+ * in over the outline (`.intro-whole`), which then fades from under it, drawing in its ear and hind leg.
  */
-.intro-build {
+.intro-dog {
+	background: none;
+	transform-origin: 50% 85%;
+	animation: intro-hop 560ms cubic-bezier(0.3, 0, 0.3, 1) var(--beat-ear) both;
+}
+
+@keyframes intro-hop {
+	22% {
+		transform: scale(1.07, 0.9);
+	}
+
+	55% {
+		transform: translateY(-9%) scale(0.96, 1.05);
+	}
+
+	80% {
+		transform: scale(1.03, 0.97);
+	}
+}
+
+.intro-body {
+	mask:
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill-rule='evenodd' d='M6.10 20.77L6.30 21.60L6.31 21.98L6.02 23.60L6.01 24.26L6.08 24.92L6.26 25.63L6.56 26.33L6.94 26.95L7.37 27.48L7.84 27.93L8.34 28.29L8.83 28.57L9.43 28.82L10.06 29.00L14.30 29.88L14.75 30.03L15.19 30.31L15.56 30.68L15.84 31.12L16.00 31.59L16.05 32.07L16.04 44.48L15.98 45.01L15.87 45.36L15.68 45.72L15.45 46.02L15.16 46.29L14.65 46.58L13.87 46.83L13.40 47.04L12.91 47.36L12.47 47.76L12.12 48.21L11.83 48.72L11.65 49.20L11.52 49.79L11.50 50.34L11.55 50.85L11.69 51.42L11.91 51.93L12.19 52.38L12.55 52.80L12.94 53.14L13.41 53.44L14.21 53.76L15.04 53.88L20.60 53.88L21.62 53.79L22.87 53.88L36.44 53.87L37.33 53.81L38.57 53.63L39.72 53.34L41.04 52.86L41.34 52.82L41.57 52.86L41.79 52.95L42.38 53.46L42.90 53.79L43.36 54.00L43.84 54.14L44.44 54.23L45.21 54.24L47.14 54.10L48.43 53.87L50.14 53.35L51.36 52.82L52.74 52.02L53.75 51.24L54.60 50.43L55.65 49.14L56.33 48.06L56.85 46.99L57.41 45.44L57.71 44.14L57.94 42.49L57.99 40.54L57.86 38.67L57.69 37.61L57.56 37.22L57.34 36.79L56.90 36.23L56.42 35.84L55.79 35.52L55.10 35.35L54.39 35.34L53.70 35.49L53.08 35.78L52.52 36.22L52.25 36.54L51.98 36.95L51.81 37.33L51.67 37.80L51.61 38.42L51.68 40.28L51.59 41.48L51.37 42.58L50.98 43.71L50.43 44.66L50.14 45.03L49.74 45.41L49.44 45.53L49.14 45.55L48.83 45.45L48.59 45.27L48.40 44.97L48.34 44.62L48.62 43.25L48.73 42.36L48.79 41.13L48.73 39.93L48.45 38.22L48.13 37.08L47.81 36.24L47.08 34.77L46.18 33.42L45.33 32.42L44.13 31.29L42.80 30.34L41.34 29.56L39.79 28.97L38.43 28.63L38.52 27.93L38.52 27.22L37.88 18.14L37.75 17.26L37.60 16.75L37.32 16.09L36.76 15.18L36.02 14.40L35.60 14.07L34.99 13.70L34.17 13.35L33.13 13.11L32.24 13.07L31.27 13.19L30.62 12.56L30.07 12.09L28.85 11.26L27.56 10.61L26.62 10.27L25.93 10.07L24.53 9.83L23.39 9.76L21.97 9.84L20.57 10.11L19.27 10.54L18.24 11.01L17.07 11.72L16.17 12.42L15.41 13.16L14.70 13.97L13.91 15.15L13.09 16.72L12.78 17.08L12.36 17.39L11.77 17.63L11.11 17.69L10.64 17.62L9.64 17.29L9.20 17.23L8.79 17.24L8.37 17.31L7.95 17.44L7.23 17.85L6.88 18.16L6.58 18.53L6.34 18.95L6.18 19.36L6.08 19.81L6.05 20.29Z'/%3E%3C/svg%3E")
+			center / contain no-repeat,
+		radial-gradient(
+			circle at 31.7031% 27.2656%,
+			transparent calc(var(--intro-eye-r) * var(--intro-eye) - 0.5px),
+			#000 calc(var(--intro-eye-r) * var(--intro-eye) + 0.5px)
+		);
+	mask-composite: intersect;
+	transform-origin: 50% 60%;
 	animation:
-		intro-counter 460ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--beat-counter) both,
-		intro-hide 1ms linear calc(var(--beat-stem) + 460ms) both;
-}
-
-@keyframes intro-counter {
-	to {
-		--intro-counter: 1;
-	}
-}
-
-@keyframes intro-hide {
-	to {
-		visibility: hidden;
-	}
-}
-
-.intro-bowl,
-.intro-stem {
-	background: currentColor;
-	mask-image: radial-gradient(
-		circle at 50% 57.8125%,
-		transparent calc(var(--intro-mark) * 0.1171875 * var(--intro-counter) - 1px),
-		#000 calc(var(--intro-mark) * 0.1171875 * var(--intro-counter))
-	);
-}
-
-.intro-bowl {
-	clip-path: circle(26.5625% at 50% 57.8125%);
-	transform-origin: 50% 57.8125%;
-	animation: intro-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--beat-dot) both;
+		intro-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--beat-dot) both,
+		intro-blink 460ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--beat-eye) both,
+		intro-out 120ms linear calc(var(--beat-ear) + 190ms) both;
 }
 
 @keyframes intro-pop {
@@ -5429,29 +5436,28 @@ button.arc-card:disabled:active {
 	}
 }
 
-/* A rounded bar let out from the bowl's middle upwards, a little past its height and back. */
-.intro-stem {
-	--cap: calc(var(--intro-mark) * 0.078125);
-	clip-path: inset(15.625% 60.9375% 42.1875% 23.4375% round var(--cap) var(--cap) 0 0);
-	animation: intro-rise 420ms cubic-bezier(0.34, 1.45, 0.64, 1) var(--beat-stem) both;
+@keyframes intro-blink {
+	to {
+		--intro-eye: 1;
+	}
 }
 
-@keyframes intro-rise {
-	from {
-		clip-path: inset(57.8125% 60.9375% 42.1875% 23.4375% round var(--cap) var(--cap) 0 0);
+/* Once the full cut is in over it, so the gaps round the ear and hind leg come in softly. */
+@keyframes intro-out {
+	to {
+		opacity: 0;
 	}
 }
 
 .intro-whole {
-	background: currentColor;
-	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill-rule='evenodd' d='M15 15a5 5 0 0 1 10 0V17.4A3 3 0 0 0 28.6 20.34A17 17 0 1 1 15 37ZM32 29.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 0 0 0-15Z'/%3E%3C/svg%3E")
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill-rule='evenodd' d='M6.11 20.84L6.31 21.72L6.31 22.13L6.07 23.22L6.00 23.89L6.01 24.41L6.08 25.01L6.27 25.73L6.57 26.44L6.95 27.07L7.39 27.60L7.87 28.06L8.37 28.43L8.87 28.71L9.48 28.96L10.11 29.14L14.41 30.03L14.87 30.19L15.32 30.47L15.70 30.85L15.97 31.30L16.14 31.77L16.19 32.25L16.18 44.83L16.12 45.37L16.00 45.73L15.81 46.10L15.56 46.41L15.29 46.67L14.77 46.97L13.98 47.21L13.50 47.43L13.00 47.76L12.56 48.16L12.20 48.61L11.91 49.13L11.70 49.70L11.60 50.22L11.57 50.77L11.62 51.30L11.77 51.87L12.00 52.39L12.27 52.84L12.64 53.27L13.09 53.66L13.53 53.93L14.32 54.24L15.15 54.36L20.80 54.36L21.84 54.27L23.10 54.36L30.84 54.36L30.73 52.79L30.75 51.69L30.85 50.64L31.03 49.63L31.28 48.66L31.62 47.71L32.02 46.85L32.71 45.69L33.26 44.97L33.89 44.27L34.85 43.43L35.61 42.90L36.73 42.30L37.59 41.95L38.82 41.60L39.70 41.45L41.13 41.36L41.39 41.41L41.63 41.52L41.89 41.77L42.06 42.12L42.08 42.52L41.97 42.86L41.71 43.17L41.36 43.35L39.98 43.46L39.27 43.58L38.25 43.87L37.28 44.29L36.39 44.82L35.83 45.25L35.06 45.98L34.60 46.53L34.00 47.46L33.65 48.13L33.23 49.24L33.01 50.04L32.81 51.33L32.76 52.26L32.77 53.22L32.87 54.36L36.86 54.36L38.18 54.25L39.02 54.11L40.18 53.82L41.04 53.52L42.04 53.10L42.30 53.05L42.54 53.07L42.77 53.15L43.39 53.62L43.95 53.92L44.38 54.07L44.91 54.16L45.86 54.17L47.07 54.09L48.31 53.91L49.41 53.65L50.56 53.27L51.62 52.80L52.62 52.24L53.54 51.59L54.44 50.80L55.19 49.99L55.86 49.11L56.44 48.14L57.13 46.63L57.61 45.01L57.91 43.26L58.00 41.48L57.91 39.61L57.67 38.00L57.52 37.62L57.27 37.22L56.95 36.88L56.58 36.61L56.21 36.44L55.77 36.32L55.30 36.29L54.90 36.34L54.45 36.47L54.05 36.69L53.73 36.94L53.42 37.30L53.16 37.77L53.01 38.30L52.98 38.76L53.04 40.13L52.97 41.48L52.77 42.69L52.35 44.02L51.78 45.11L51.06 45.99L50.49 46.48L50.03 46.79L49.71 46.91L49.37 46.92L49.09 46.82L48.85 46.63L48.68 46.38L48.61 46.09L48.63 45.79L48.95 44.77L49.20 43.57L49.32 42.69L49.38 41.49L49.35 40.58L49.21 39.36L49.04 38.49L48.70 37.32L48.39 36.48L47.87 35.40L46.95 33.91L46.20 32.97L45.59 32.32L44.69 31.49L43.98 30.95L42.96 30.29L42.15 29.86L41.03 29.37L40.05 29.05L39.68 30.25L39.19 31.23L38.54 32.12L37.76 32.89L36.85 33.53L35.86 34.00L34.81 34.31L33.72 34.45L33.02 34.44L32.14 34.33L31.29 34.10L30.51 33.78L29.75 33.35L29.18 32.93L28.57 32.36L28.00 31.68L27.53 30.94L27.23 30.31L26.95 29.47L26.78 28.65L26.09 18.99L26.07 18.31L26.19 17.26L26.43 16.37L26.84 15.39L27.43 14.46L28.04 13.77L28.84 13.08L29.62 12.59L30.59 12.16L29.76 11.54L28.84 10.98L27.59 10.40L26.50 10.03L25.14 9.75L24.00 9.65L22.61 9.68L21.48 9.83L20.13 10.18L19.05 10.60L18.09 11.08L17.18 11.66L16.32 12.33L15.57 13.04L14.86 13.86L14.24 14.74L13.83 15.43L13.17 16.72L12.87 17.06L12.51 17.33L11.89 17.60L11.22 17.68L10.70 17.61L9.62 17.26L9.20 17.21L8.75 17.23L8.31 17.31L7.87 17.47L7.49 17.67L7.12 17.93L6.81 18.24L6.51 18.64L6.29 19.06L6.14 19.52L6.07 19.95L6.06 20.42ZM22.46 17.90L22.33 18.31L22.12 18.70L21.84 19.03L21.50 19.30L21.12 19.50L20.70 19.62L20.27 19.66L19.84 19.62L19.43 19.49L19.05 19.28L18.71 19.00L18.44 18.66L18.24 18.28L18.12 17.86L18.08 17.43L18.12 17.00L18.25 16.58L18.46 16.20L18.74 15.87L19.08 15.60L19.46 15.40L19.88 15.28L20.31 15.24L20.74 15.28L21.16 15.41L21.54 15.62L21.87 15.90L22.14 16.24L22.34 16.62L22.47 17.04L22.50 17.47ZM37.08 17.80L36.90 17.11L36.62 16.46L36.23 15.87L35.75 15.35L35.20 14.91L34.57 14.57L33.91 14.33L33.21 14.21L32.50 14.20L31.80 14.31L31.13 14.52L30.50 14.85L29.93 15.28L29.44 15.79L29.04 16.37L28.74 17.01L28.52 17.83L28.47 18.68L29.12 28.01L29.20 28.59L29.51 29.53L29.78 30.03L30.11 30.49L30.50 30.90L30.94 31.26L31.42 31.55L31.94 31.78L32.76 32.00L33.61 32.05L34.45 31.94L35.25 31.66L35.99 31.23L36.62 30.67L37.14 29.99L37.51 29.23L37.73 28.41L37.78 27.56Z'/%3E%3C/svg%3E")
 		center / contain no-repeat;
-	animation: intro-fade 140ms linear calc(var(--beat-stem) + 300ms) both;
+	animation: intro-fade 100ms linear calc(var(--beat-ear) + 90ms) both;
 }
 
 .intro-name {
 	position: absolute;
-	top: calc(50% + var(--intro-mark) * 0.265625 + 26px);
+	top: calc(50% + var(--intro-mark) * 0.35 + 26px);
 	right: 0;
 	left: 0;
 	font-size: 28px;
@@ -5473,7 +5479,7 @@ button.arc-card:disabled:active {
 }
 
 /*
- * The opening: the mark's counter widens until it has taken the whole window. Its edge is not a line but
+ * The opening: the dog's eye widens until it has taken the whole window. Its edge is not a line but
  * grain: three rings of specks around the hole, each denser than the one inside it, so the cover crumbles
  * away into the browser. Read from the last layer up, each ring keeps its specks only beyond its radius
  * and adds them to everything further out.
@@ -5490,10 +5496,10 @@ button.arc-card:disabled:active {
 		transparent calc(var(--intro-hole) + var(--edge) * 3),
 		#000 calc(var(--intro-hole) + var(--edge) * 3 + 1px);
 	mask-image:
-		radial-gradient(circle at 50% 50%, var(--ring-1)), var(--intro-specks-1),
-		radial-gradient(circle at 50% 50%, var(--ring-2)), var(--intro-specks-2),
-		radial-gradient(circle at 50% 50%, var(--ring-3)), var(--intro-specks-3),
-		radial-gradient(circle at 50% 50%, var(--ring-4));
+		radial-gradient(circle at var(--intro-eye-at), var(--ring-1)), var(--intro-specks-1),
+		radial-gradient(circle at var(--intro-eye-at), var(--ring-2)), var(--intro-specks-2),
+		radial-gradient(circle at var(--intro-eye-at), var(--ring-3)), var(--intro-specks-3),
+		radial-gradient(circle at var(--intro-eye-at), var(--ring-4));
 	mask-size:
 		100% 100%,
 		256px 256px,
@@ -5508,11 +5514,11 @@ button.arc-card:disabled:active {
 
 @keyframes intro-open {
 	from {
-		--intro-hole: calc(var(--intro-mark) * 0.1171875);
+		--intro-hole: var(--intro-eye-r);
 	}
 
 	to {
-		--intro-hole: 76vmax;
+		--intro-hole: 80vmax;
 	}
 }
 
@@ -5528,8 +5534,12 @@ button.arc-card:disabled:active {
 
 /* With motion reduced, the mark and its name fade in whole on still grain, and the cover fades away. */
 @media (prefers-reduced-motion: reduce) {
-	.intro-build {
+	.intro-body {
 		display: none;
+	}
+
+	.intro-dog {
+		animation: none;
 	}
 
 	.intro-field {
