@@ -2313,6 +2313,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					{ type: "separator" },
 				)
 			}
+			if (params.mediaType === "image" && params.hasImageContents) {
+				items.push(
+					{ label: "Copy Image", click: () => contents.copyImageAt(params.x, params.y) },
+					{ label: "Copy Image Address", click: () => clipboard.writeText(params.srcURL) },
+					{ type: "separator" },
+				)
+			}
 			if (params.isEditable) {
 				items.push({ role: "cut" }, { role: "copy" }, { role: "paste" }, { type: "separator" })
 			} else if (params.selectionText !== "") {
