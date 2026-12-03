@@ -2515,6 +2515,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 		}
 
+		/**
+		 * The media player's close button: pauses what the tab plays and forgets it was heard, so the player
+		 * goes until the page makes sound again.
+		 */
+		const dismissMedia = (id: TabId) => {
+			const open = tabs.get(id)
+			if (open === undefined) return
+			controlMedia(id, "Pause")
+			open.heardAt = null
+			publish()
+		}
+
 		/** Runs a boost's script in a frame; a frame that went or refuses it (a PDF, an error page) is skipped. */
 		const runInFrame = (frame: Electron.WebFrameMain, code: string) =>
 			frame.isDestroyed() ? Promise.resolve() : frame.executeJavaScript(code).then(() => undefined)
@@ -3787,6 +3799,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ToggleSiteMuted: toggleSiteMuted,
 				ToggleTabMuted: ({ id }) => toggleTabMuted(id),
 				ControlMedia: ({ id, action }) => controlMedia(id, action),
+				DismissMedia: ({ id }) => dismissMedia(id),
 				ZoomSite: ({ direction }) => zoomSite(direction),
 				CreateBoost: createBoost,
 				ChangeBoost: ({ id, change }) => changeBoost(id, change, profile),

@@ -102,6 +102,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedMediaPrevious: { id: TabId },
 	ClickedMediaNext: { id: TabId },
 	ClickedMediaSound: { id: TabId },
+	ClickedMediaClose: { id: TabId },
 	MiddleClickedTab: { id: TabId },
 	RightClickedTab: { id: TabId },
 	ClickedNewTab: {},
@@ -1503,7 +1504,8 @@ const MediaButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, mes
 
 /**
  * The media player at the sidebar's foot, as Arc's: what a tab off screen is playing, with its artwork,
- * title and site, and its controls. Clicking the artwork or the title goes to the tab.
+ * title and site, and its controls. Clicking the artwork or the title goes to the tab; the close button,
+ * shown on hover, pauses it and hides the player.
  */
 const MediaPlayer = (h: H, media: NowPlaying) => {
 	const id = media.tabId
@@ -1512,6 +1514,11 @@ const MediaPlayer = (h: H, media: NowPlaying) => {
 		.class("media-player", media.playing && "playing")
 		.attrs({ role: "group", "aria-label": "Now Playing" })
 		.children(
+			h.button
+				.class("media-close")
+				.attrs({ "aria-label": "Close Player", title: "Close Player" })
+				.on("click", AppMessage.ClickedMediaClose({ id }))
+				.children(Icon(h, "close")),
 			h.button
 				.class("media-open")
 				.attr("title", `Go to ${media.title}`)
@@ -1932,6 +1939,7 @@ const AppNoDeps = AppDef.make({
 		ClickedMediaPrevious: ($, { id }) => $.run(controlMedia(id, "PreviousTrack")),
 		ClickedMediaNext: ($, { id }) => $.run(controlMedia(id, "NextTrack")),
 		ClickedMediaSound: ($, { id }) => $.run(send(ShellCommand.cases.ToggleTabMuted.make({ id }))),
+		ClickedMediaClose: ($, { id }) => $.run(send(ShellCommand.cases.DismissMedia.make({ id }))),
 		MiddleClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
 		RightClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.ShowTabMenu.make({ id }))),
 		ClickedNewTab: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "NewTab" }))),

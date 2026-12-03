@@ -312,6 +312,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	ToggleTabMuted: { id: TabId },
 	/** One of the media player's buttons, for the tab it shows. */
 	ControlMedia: { id: TabId, action: MediaAction },
+	/** The media player's close button: pauses the tab's media and hides the player until it plays again. */
+	DismissMedia: { id: TabId },
 	ZoomSite: { direction: ZoomDirection },
 	/** Makes a boost for the active tab's site, which changes nothing until it is edited. */
 	CreateBoost: {},

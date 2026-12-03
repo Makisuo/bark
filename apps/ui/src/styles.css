@@ -5519,6 +5519,7 @@ button.arc-card:disabled:active {
  * site, then the controls. Paused, the artwork dims.
  */
 .media-player {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
@@ -5611,7 +5612,46 @@ button.arc-card:disabled:active {
 	height: 15px;
 }
 
+/* The close button: in the card's corner, shown while the pointer is over the card or it has focus. */
+.media-close {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	z-index: 1;
+	display: grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	background: var(--card);
+	box-shadow: var(--card-shadow);
+	color: var(--text-muted);
+	opacity: 0;
+	transition: opacity 120ms;
+}
+
+.media-player:hover .media-close,
+.media-close:focus-visible {
+	opacity: 1;
+}
+
+.media-close:hover {
+	color: var(--text);
+}
+
+.media-close .icon {
+	width: 11px;
+	height: 11px;
+}
+
+@media (hover: none) {
+	.media-close {
+		opacity: 1;
+	}
+}
+
 .media-open:focus-visible,
+.media-close:focus-visible,
 .media-button:focus-visible,
 .tab-sound:focus-visible {
 	outline: 2px solid var(--focus);
