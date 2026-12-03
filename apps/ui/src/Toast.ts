@@ -94,7 +94,16 @@ const ToastNoDeps = ToastDef.make({
 						h.div
 							.key(String(toast.id))
 							.class("toast-pill")
-							.children(Icon(h, glyph), h.span.class("toast-text").children(text)),
+							.children(
+								// The kind's glyph, with a check that pops onto its corner once the pill lands.
+								h.span
+									.class("toast-glyph")
+									.children(
+										Icon(h, glyph),
+										h.span.class("toast-check").children(Icon(h, "check")),
+									),
+								h.span.class("toast-text").children(text),
+							),
 					),
 			)
 	},
