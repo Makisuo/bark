@@ -87,23 +87,32 @@ const liveliest = (colors: ReadonlyArray<ThemeColor>): Hsl =>
  */
 export const grainOpacity = (grain: number) => grain * 0.55
 
-/** The CSS custom properties, and `color-scheme`, a backdrop sets on the page. */
-export const themeStyle = (backdrop: Backdrop): Record<string, string> => {
+/**
+ * The backdrop's accent (`--accent`): grey themes keep a neutral one, coloured ones take their liveliest
+ * colour, made readable on the sidebar.
+ */
+export const accentOf = (backdrop: Backdrop): Hsl => {
 	const colors = blendedColors(backdrop)
 	const base = hslOfHex(averageColor(colors))
 	const lively = liveliest(colors)
 	const light = backdrop.scheme === "Light"
+	return lively.s < 0.08
+		? { h: base.h, s: lively.s, l: light ? 0.3 : 0.8 }
+		: {
+				h: lively.h,
+				s: Math.max(lively.s, 0.5),
+				l: light ? clamp(lively.l, 0.36, 0.5) : clamp(lively.l, 0.62, 0.74),
+			}
+}
+
+/** The CSS custom properties, and `color-scheme`, a backdrop sets on the page. */
+export const themeStyle = (backdrop: Backdrop): Record<string, string> => {
+	const colors = blendedColors(backdrop)
+	const base = hslOfHex(averageColor(colors))
+	const light = backdrop.scheme === "Light"
 	const tint = Math.min(base.s, 0.35)
 	const text: Hsl = light ? { h: base.h, s: tint, l: 0.12 } : { h: base.h, s: Math.min(tint, 0.3), l: 0.95 }
-	// Grey themes keep a neutral accent; coloured ones take their liveliest colour, made readable.
-	const accent: Hsl =
-		lively.s < 0.08
-			? { h: base.h, s: lively.s, l: light ? 0.3 : 0.8 }
-			: {
-					h: lively.h,
-					s: Math.max(lively.s, 0.5),
-					l: light ? clamp(lively.l, 0.36, 0.5) : clamp(lively.l, 0.62, 0.74),
-				}
+	const accent = accentOf(backdrop)
 	return {
 		colorScheme: light ? "light" : "dark",
 		"--backdrop": backdropFill(backdrop),

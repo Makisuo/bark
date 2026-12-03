@@ -20,6 +20,7 @@ import {
 	downloadProgress,
 	FOLDER_NAME_MAX,
 	FolderId,
+	hexOfHsl,
 	isActive,
 	DEFAULT_PROFILE_ID,
 	dragDivider,
@@ -53,6 +54,7 @@ import {
 import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
+import { AgentOrb, type OrbLook } from "./AgentOrb.ts"
 import { Favicon, type Glyph, Icon, Mark, ProfileIconView } from "./Icon.ts"
 import { Spark } from "./Spark.ts"
 import { makeRowCache } from "./row-cache.ts"
@@ -82,7 +84,7 @@ import {
 } from "./swipe.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
 import { TAB_DRAG } from "./SplitDrop.ts"
-import { shownTheme, themeStyle, tintStyle } from "./theme.ts"
+import { accentOf, shownTheme, themeStyle, tintStyle } from "./theme.ts"
 
 /** The drag type a Pinned folder carries while it is dragged. */
 const FOLDER_DRAG = "application/x-bark-folder"
@@ -839,6 +841,8 @@ interface Pane {
 	readonly folderName: string | null
 	/** The tabs agents are acting on, which are marked. */
 	readonly driving: ReadonlyArray<TabId>
+	/** How the mark on those tabs is coloured. */
+	readonly orb: OrbLook
 	/** Whether the tab or folder of this id glides when the arrangement changes. */
 	readonly named: (id: string) => boolean
 	/** Every split, each drawn as one row where its first tab is. */
@@ -853,7 +857,7 @@ interface Pane {
  */
 const rowDeps = (tab: Tab, pane: Pane, drop: string | false) => [
 	tab.id === pane.activeTabId,
-	drivenOf(pane, tab),
+	drivenOf(pane, tab) && `${pane.orb.color}|${pane.orb.light}`,
 	pane.named(tab.id),
 	drop,
 ]
@@ -896,6 +900,12 @@ const FavoriteTileOf = (h: H, tab: Tab, index: number, pane: Pane, drop: string 
 
 /** Whether an agent is acting on the tab, which the sidebar marks so the user can see it. */
 const drivenOf = (pane: Pane, tab: Tab) => pane.driving.includes(tab.id)
+
+/** How the agent orb is coloured: the window theme's accent, drawn for its light or dark sidebar. */
+const orbLookOf = (browser: BrowserState | null): OrbLook => {
+	const { backdrop } = shownTheme(browser)
+	return { color: hexOfHsl(accentOf(backdrop)), light: backdrop.scheme === "Light" }
+}
 
 /** A Today tab's row: dropping on its top half lands before it. */
 const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) => {
@@ -947,7 +957,7 @@ const TabRowOf = (h: H, tab: Tab, pane: Pane, drop: string | false, slotAt: (box
 					h.span
 						.class("tab-agent")
 						.attr("title", "An agent is acting on this tab")
-						.children(Icon(h, "agent")),
+						.children(AgentOrb(h, pane.orb)),
 			),
 		TabSound(h, tab),
 		h.button
@@ -1413,6 +1423,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		folderName: model.folderName,
 		named: (id) => active && !offScreen.has(id),
 		driving: model.browser?.agent.driving ?? [],
+		orb: orbLookOf(model.browser),
 		splits: model.browser?.splits ?? [],
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
@@ -1829,7 +1840,7 @@ const AgentBar = (h: H, model: AppModel) => {
 		.class("agent-bar")
 		.attr("role", "status")
 		.children(
-			Icon(h, "agent"),
+			AgentOrb(h, orbLookOf(model.browser)),
 			h.span
 				.class("agent-label")
 				.children(agent.clients > 0 ? `Agent connected · ${tabs}` : `Agent used ${tabs}`),

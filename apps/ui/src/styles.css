@@ -5573,24 +5573,44 @@ button.arc-card:disabled:active {
 	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2c.5 3.2 2.8 5.5 6 6-3.2.5-5.5 2.8-6 6-.5-3.2-2.8-5.5-6-6 3.2-.5 5.5-2.8 6-6Z'/%3E%3C/svg%3E");
 }
 
-/* An agent at work: a bar above the bottom bar with Stop, and a mark on each tab it acts on. */
+/* An agent at work: a bar above the bottom bar with Stop, and an orb on each tab it acts on, all in the
+   theme's accent. */
 .agent-bar {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	height: 32px;
 	margin: 4px 0;
-	padding: 0 6px 0 10px;
+	padding: 0 6px 0 8px;
 	border-radius: 9px;
 	flex-shrink: 0;
-	background: light-dark(rgb(124 58 237 / 10%), rgb(167 139 250 / 16%));
-	color: light-dark(#5b21b6, #ddd6fe);
+	background: color-mix(in srgb, var(--accent) 14%, transparent);
+	color: var(--text);
 	font-size: 12px;
 }
 
-.agent-bar .icon {
-	width: 14px;
-	height: 14px;
+.agent-bar .agent-orb {
+	width: 18px;
+	height: 18px;
+}
+
+/* The orb (`AgentOrb.ts`): the box the layout sees, and a canvas twice its size centred on it, so the
+   glow spills past the box. */
+.agent-orb {
+	position: relative;
+	display: block;
+	flex-shrink: 0;
+	width: 16px;
+	height: 16px;
+}
+
+.agent-orb-canvas {
+	position: absolute;
+	top: -50%;
+	left: -50%;
+	width: 200%;
+	height: 200%;
+	pointer-events: none;
 }
 
 .agent-label {
@@ -5604,13 +5624,13 @@ button.arc-card:disabled:active {
 	height: 22px;
 	padding: 0 10px;
 	border-radius: 6px;
-	background: light-dark(rgb(124 58 237 / 16%), rgb(167 139 250 / 22%));
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
 	color: inherit;
 	font-weight: 600;
 }
 
 .agent-stop:hover {
-	background: light-dark(rgb(124 58 237 / 24%), rgb(167 139 250 / 32%));
+	background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 /* Bark's update at the sidebar's foot: a quiet line while a check the user asked for runs, and Restart to
@@ -5702,12 +5722,6 @@ button.arc-card:disabled:active {
 .tab-agent {
 	display: grid;
 	margin-left: auto;
-	color: light-dark(#7c3aed, #a78bfa);
-}
-
-.tab-agent .icon {
-	width: 12px;
-	height: 12px;
 }
 
 /* The speaker on a row whose page makes sound; a click mutes it. Muted, it stays to unmute. */
@@ -5889,7 +5903,7 @@ button.arc-card:disabled:active {
 }
 
 .favorite.driven {
-	box-shadow: inset 0 0 0 1.5px light-dark(#7c3aed, #a78bfa);
+	box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
 /* A tab group (most often an agent's): its tabs together in Today under a coloured name. */
