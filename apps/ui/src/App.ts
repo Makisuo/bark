@@ -723,13 +723,15 @@ const endRename = (model: AppModel) => {
 /**
  * The drag source and drop target every tab is: `slotAt` says where a drop on it lands, from where the
  * pointer is in its box. A Pinned tab also takes folders. Named, it glides from its old place to its new
- * one when the arrangement changes.
+ * one when the arrangement changes. `style` is the row's own inline style: a builder's `.style` replaces
+ * the one before it, so the row's goes in here with the transition's name rather than ahead of it.
  */
 const DraggableTab = <B extends ReturnType<H["li"]["class"]>>(
 	builder: B,
 	tab: Tab,
 	slotAt: (box: Box) => DropSlot,
 	named: boolean,
+	style: Readonly<Record<string, string>> = {},
 ) =>
 	TabDragSource(builder, tab)
 		.dropTarget({
@@ -739,7 +741,7 @@ const DraggableTab = <B extends ReturnType<H["li"]["class"]>>(
 		.on("dragover", (box) => AppMessage.DraggedOver({ slot: slotAt(box) }))
 		.on("drop", (box) => droppedOn(box.data, slotAt(box)))
 		.attr("data-tab", tab.id)
-		.style({ viewTransitionName: named ? `tab-${tab.id}` : "none" })
+		.style({ ...style, viewTransitionName: named ? `tab-${tab.id}` : "none" })
 
 /**
  * What a tab is to the pointer: dragged around the sidebar (or onto the page's edges, into Split View),
@@ -875,11 +877,11 @@ const FavoriteTileOf = (h: H, tab: Tab, index: number, pane: Pane, drop: string 
 				tab.loading && "loading",
 				tab.tint !== null && "tinted",
 				drop,
-			)
-			.style(tab.tint === null ? {} : tintStyle(tab.tint)),
+			),
 		tab,
 		(box) => DropSlot.cases.Zone.make({ zone: "Favorite", index: slotIndex(box, index, "x") }),
 		pane.named(tab.id),
+		tab.tint === null ? {} : tintStyle(tab.tint),
 	).children(
 		h.button
 			.class("favorite-select")
