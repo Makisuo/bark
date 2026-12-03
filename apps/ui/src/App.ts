@@ -31,6 +31,7 @@ import {
 	SPLIT_GAP,
 	SplitId,
 	splitOf,
+	clearedToday,
 	type Profile,
 	ProfileId,
 	Rect,
@@ -1488,7 +1489,8 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 							.style({ viewTransitionName: active ? "divider" : "none" })
 							.children(
 								parted && h.hr,
-								today.length > 0 &&
+								clearedToday(today, model.browser?.splits ?? [], profile.activeTabId).length >
+									0 &&
 									h.button
 										.class("clear")
 										.on("click", AppMessage.ClickedClearToday())

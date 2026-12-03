@@ -522,6 +522,7 @@ export {
 export { describeVisit, History, HistoryEntry, isRemembered, MAX_HISTORY, recordVisit } from "./history.ts"
 export { FOLDER_NAME_MAX, FolderId, NEW_FOLDER_NAME, PinnedFolder } from "./folders.ts"
 export {
+	clearedToday,
 	dragDivider,
 	evenSizes,
 	MAX_SPLIT_TABS,

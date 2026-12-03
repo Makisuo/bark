@@ -5,7 +5,7 @@
 import { Match, Schema } from "effect"
 import type { BrowserState, Tab } from "./index.ts"
 import { SIDEBAR_WIDTH } from "./sidebar.ts"
-import { MAX_SPLIT_TABS } from "./split.ts"
+import { clearedToday, MAX_SPLIT_TABS } from "./split.ts"
 
 export const ActionId = Schema.Literals([
 	"NewTab",
@@ -199,7 +199,7 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 		Match.whenOr("NextTab", "PreviousTab", () => tab !== undefined && state.tabs.length > 1),
 		Match.when("NextProfile", () => state.profiles.at(-1)?.id !== state.activeProfileId),
 		Match.when("PreviousProfile", () => state.profiles.at(0)?.id !== state.activeProfileId),
-		Match.when("ClearToday", () => state.tabs.some((each) => each.zone === "Today")),
+		Match.when("ClearToday", () => clearedToday(state.tabs, state.splits, state.activeTabId).length > 0),
 		Match.when("MakeDefaultBrowser", () => !state.defaultBrowser),
 		// A check the user started already says how it goes at the sidebar's foot; a quiet one running is
 		// joined, and from then on says how it goes too. With an update ready, checking shows the sidebar,

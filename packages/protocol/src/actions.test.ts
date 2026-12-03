@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { ACTIONS, actionAvailable, actionOf, actionTitle } from "./actions.ts"
 import {
 	type BrowserState,
+	clearedToday,
 	DEFAULT_PROFILE_ID,
 	evenSizes,
 	SplitId,
@@ -167,9 +168,19 @@ describe("actionAvailable", () => {
 		)
 	})
 
-	it("offers Clear Today only while a Today tab is open", () => {
+	it("offers Clear Today only while a Today tab besides the one in front is open", () => {
 		expect(actionAvailable("ClearToday", browser([tab("a", { zone: "Pinned" })], {}))).toBe(false)
-		expect(actionAvailable("ClearToday", browser([tab("a", {})], {}))).toBe(true)
+		expect(actionAvailable("ClearToday", browser([tab("a", {})], {}))).toBe(false)
+		expect(actionAvailable("ClearToday", browser([tab("a", {})], { activeTabId: null }))).toBe(true)
+		expect(actionAvailable("ClearToday", browser([tab("a", {}), tab("b", {})], {}))).toBe(true)
+	})
+
+	it("keeps the tab in front and the rest of its split when clearing Today", () => {
+		const tabs = [tab("a", {}), tab("b", {}), tab("c", {}), tab("d", { zone: "Pinned" })]
+		const split = { id: SplitId.make("s"), tabs: [TabId.make("a"), TabId.make("b")], sizes: [0.5, 0.5] }
+		expect(clearedToday(tabs, [], TabId.make("a")).map((each) => each.id)).toEqual(["b", "c"])
+		expect(clearedToday(tabs, [split], TabId.make("a")).map((each) => each.id)).toEqual(["c"])
+		expect(clearedToday(tabs, [], TabId.make("d")).map((each) => each.id)).toEqual(["a", "b", "c"])
 	})
 
 	it("offers Reset Sidebar Width only once the sidebar was resized", () => {

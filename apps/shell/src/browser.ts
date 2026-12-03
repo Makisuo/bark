@@ -88,6 +88,7 @@ import {
 	TabZone,
 	BrowserState as BrowserStateSchema,
 	CONTENT_INSET,
+	clearedToday,
 	clampSidebarWidth,
 	DEFAULT_PROFILE_ID,
 	DEFAULT_THEME_ID,
@@ -4983,11 +4984,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// Cmd+D: pins a Today tab, and sends a Pinned one back to Today.
 				Match.when("TogglePin", () => toggleActiveZone("Pinned")),
 				Match.when("ToggleFavorite", () => toggleActiveZone("Favorite")),
-				// Cleared, the Today tabs go to the Archive, where they can be found again.
+				// Cleared, the Today tabs go to the Archive, where they can be found again. As in Arc, the tab in
+				// front stays, and with it the rest of its split.
 				Match.when("ClearToday", () =>
 					archive(
 						profile,
-						profile.order.flatMap((placed) => (placed.zone === "Today" ? [placed.id] : [])),
+						clearedToday(profile.order, profile.splits, profile.activeTabId).map(
+							(placed) => placed.id,
+						),
 						"Cleared",
 					),
 				),

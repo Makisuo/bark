@@ -5,6 +5,7 @@
  * the UI lay the panes out the same way and both are tested without a window.
  */
 import { Schema } from "effect"
+import type { Split, TabId, TabZone } from "./index.ts"
 import { CONTENT_INSET } from "./sidebar.ts"
 
 export const SplitId = Schema.String.pipe(Schema.brand("SplitId"))
@@ -87,4 +88,19 @@ export const paneSpans = (
 		const end = index === sizes.length - 1 ? room : Math.round(before * room)
 		return { x: x + start + gap * index, width: Math.max(0, end - start) }
 	})
+}
+
+/**
+ * The Today tabs Clear Today sweeps away. As in Arc, the tab in front stays, and with it the rest of its
+ * split, so clearing never takes the page being read.
+ */
+export const clearedToday = <T extends { readonly id: TabId; readonly zone: TabZone }>(
+	tabs: ReadonlyArray<T>,
+	splits: ReadonlyArray<Split>,
+	activeTabId: TabId | null,
+): ReadonlyArray<T> => {
+	const front = activeTabId === null ? [] : [activeTabId]
+	const kept =
+		splits.find((split) => activeTabId !== null && split.tabs.includes(activeTabId))?.tabs ?? front
+	return tabs.filter((tab) => tab.zone === "Today" && !kept.includes(tab.id))
 }
