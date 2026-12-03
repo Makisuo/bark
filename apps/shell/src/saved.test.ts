@@ -55,6 +55,14 @@ describe("savedTabs", () => {
 		expect(savedTabs.read(undefined)).toEqual([])
 		expect(savedTabs.read(savedTabs.write(tabs))).toEqual(tabs)
 	})
+
+	it("reads folders back with the tabs in them", () => {
+		const entries = [
+			{ kind: "Folder" as const, id: "work", name: "Work", collapsed: true },
+			{ url: "https://effect.website/", zone: "Pinned" as const, title: "Effect", folder: "work" },
+		]
+		expect(savedTabs.read(savedTabs.write(entries))).toEqual(entries)
+	})
 })
 
 describe("savedLiveFolders", () => {

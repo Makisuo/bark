@@ -1,10 +1,18 @@
 /**
  * Importing from Arc: what the shell finds in Arc's sidebar (`StorableSidebar.json`) and profile and shows
- * in the import sheet, and how far the import has come. Bark has no spaces or folders yet, so an import
- * puts Arc's Favorites in Favorites and the chosen spaces' pinned tabs, folders flattened, in Pinned. Its
+ * in the import sheet, and how far the import has come. Bark has no spaces yet, so an import puts Arc's
+ * Favorites in Favorites and the chosen spaces' pinned tabs in Pinned, in their folders as in Arc. Its
  * cookies come over first, so the tabs open signed in, and its Web Store extensions are installed again.
  */
 import { Schema } from "effect"
+
+/** A folder in Arc's sidebar, which a pinned tab sits in. */
+export const ArcFolder = Schema.Struct({
+	/** Arc's id for it, so two folders of one name stay two. */
+	id: Schema.String,
+	name: Schema.String,
+})
+export type ArcFolder = typeof ArcFolder.Type
 
 /** A tab saved in Arc's sidebar: a Favorite, or a pinned tab in a space, perhaps inside a folder. */
 export const ArcItem = Schema.Struct({
@@ -17,8 +25,8 @@ export const ArcItem = Schema.Struct({
 	 * gets a `bark-icon:` URL the shell serves it at instead.
 	 */
 	favicon: Schema.NullOr(Schema.String),
-	/** The folder path it sits in, outermost first (`["Work", "Docs"]`), empty at the top level. */
-	folders: Schema.Array(Schema.String),
+	/** The folders it sits in, outermost first (Work, then Docs), empty at the top level. */
+	folders: Schema.Array(ArcFolder),
 })
 export type ArcItem = typeof ArcItem.Type
 

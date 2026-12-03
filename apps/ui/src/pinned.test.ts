@@ -1,0 +1,102 @@
+import { DEFAULT_PROFILE_ID, FolderId, type PinnedFolder, type Tab, TabId } from "@bark/protocol"
+import { describe, expect, it } from "vitest"
+import {
+	Dragged,
+	DropSlot,
+	pinnedIndex,
+	type PinnedRow,
+	pinnedTree,
+	shownTabs,
+	slotOnFolder,
+	slotOnPinnedTab,
+} from "./pinned.ts"
+
+const tab = (id: string, folder: string | null = null): Tab => ({
+	id: TabId.make(id),
+	url: `https://${id}.example`,
+	title: id,
+	zone: "Pinned",
+	folder: folder === null ? null : FolderId.make(folder),
+	favicon: null,
+	loading: false,
+	canGoBack: false,
+	canGoForward: false,
+	audible: false,
+	muted: false,
+})
+
+const folder = (id: string, parent: string | null, at: number, collapsed = false): PinnedFolder => ({
+	id: FolderId.make(id),
+	profile: DEFAULT_PROFILE_ID,
+	name: id,
+	collapsed,
+	parent: parent === null ? null : FolderId.make(parent),
+	at,
+})
+
+const outline = (rows: ReadonlyArray<PinnedRow>): Array<unknown> =>
+	rows.map((row) => (row._tag === "Tab" ? row.tab.id : { [row.folder.name]: outline(row.children) }))
+
+// The shell's order: Work holds a, then Docs (holding b), then c; d is at the top after it.
+const tabs = [tab("a", "Work"), tab("b", "Docs"), tab("c", "Work"), tab("d")]
+const folders = [folder("Work", null, 0), folder("Docs", "Work", 1)]
+
+describe("pinnedTree", () => {
+	it("puts the folders among the tabs at their places", () => {
+		expect(outline(pinnedTree(tabs, folders))).toEqual([{ Work: ["a", { Docs: ["b"] }, "c"] }, "d"])
+	})
+
+	it("draws an empty folder, and a tab of a folder it does not know at the top", () => {
+		expect(outline(pinnedTree([tab("a", "Gone"), tab("b")], [folder("Empty", null, 1)]))).toEqual([
+			"a",
+			{ Empty: [] },
+			"b",
+		])
+	})
+
+	it("leaves out what collapsed folders hold from the tabs shown", () => {
+		const rows = pinnedTree(tabs, [folder("Work", null, 0), folder("Docs", "Work", 1, true)])
+		expect(shownTabs(rows).map(({ id }) => id)).toEqual(["a", "c", "d"])
+	})
+})
+
+describe("dropping", () => {
+	const rows = pinnedTree(tabs, folders)
+	const dragging = Dragged.cases.Tab.make({ id: TabId.make("d") })
+
+	it("folds a tab dropped on the middle of another into a folder, and lands before or after at the edges", () => {
+		const target = tab("a", "Work")
+		const work = FolderId.make("Work")
+		expect(slotOnPinnedTab(target, work, 0, 0.1, dragging)).toEqual(
+			DropSlot.cases.Pinned.make({ folder: work, index: 0 }),
+		)
+		expect(slotOnPinnedTab(target, work, 0, 0.5, dragging)).toEqual(
+			DropSlot.cases.Onto.make({ tab: target.id }),
+		)
+		expect(slotOnPinnedTab(target, work, 0, 0.9, dragging)).toEqual(
+			DropSlot.cases.Pinned.make({ folder: work, index: 1 }),
+		)
+	})
+
+	it("never folds a folder onto a tab", () => {
+		const moving = Dragged.cases.Folder.make({ id: FolderId.make("Docs") })
+		expect(slotOnPinnedTab(tab("d"), null, 1, 0.5, moving)._tag).toBe("Pinned")
+	})
+
+	it("goes into a folder from below the top of its header", () => {
+		expect(slotOnFolder(folders[1]!, 1, 0.8)).toEqual(
+			DropSlot.cases.Into.make({ folder: FolderId.make("Docs") }),
+		)
+		expect(slotOnFolder(folders[1]!, 1, 0.1)).toEqual(
+			DropSlot.cases.Pinned.make({ folder: FolderId.make("Work"), index: 1 }),
+		)
+	})
+
+	it("counts the place without the moved row, and gives nothing for a drop where it already is", () => {
+		const work = FolderId.make("Work")
+		expect(pinnedIndex(rows, work, 3, "a")).toBe(2)
+		expect(pinnedIndex(rows, work, 0, "a")).toBeNull()
+		expect(pinnedIndex(rows, work, 1, "a")).toBeNull()
+		expect(pinnedIndex(rows, work, 0, "d")).toBe(0)
+	})
+})

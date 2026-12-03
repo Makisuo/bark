@@ -12,6 +12,7 @@ import { ArcImport, ArcSelection } from "./arc.ts"
 import { BoostChange, BoostId } from "./boost.ts"
 import { Download, DownloadId } from "./downloads.ts"
 import { LittleArc, LittleArcId, LittleArcNavigation, Peek } from "./links.ts"
+import { FolderId, PinnedFolder } from "./folders.ts"
 import { LiveFolder, LiveFolderId } from "./live-folders.ts"
 import { MediaAction } from "./media.ts"
 import { Overlay, PaletteMode, PermissionSetting, Rect, Site, SitePermission, ZoomDirection } from "./site.ts"
@@ -32,6 +33,8 @@ export const Tab = Schema.Struct({
 	url: Schema.String,
 	title: Schema.String,
 	zone: TabZone,
+	/** The Pinned folder it is in, or `null` at the top of Pinned and outside it (`folders.ts`). */
+	folder: Schema.NullOr(FolderId),
 	/** Its icon's URL: the site's own, or a `bark-icon:` URL the shell serves an inline icon at. */
 	favicon: Schema.NullOr(Schema.String),
 	loading: Schema.Boolean,
@@ -167,6 +170,10 @@ export const BrowserState = Schema.Struct({
 	archive: Archive,
 	/** How many of the active profile's closed tabs ⇧⌘T can bring back (`ReopenClosedTab`). */
 	closedTabs: Schema.Int,
+	/** Every profile's Pinned folders, each before what it holds (`folders.ts`). */
+	folders: Schema.Array(PinnedFolder),
+	/** The folder whose name the sidebar is editing: a new one, or one chosen to rename. */
+	renamingFolder: Schema.NullOr(FolderId),
 	agent: AgentState,
 	/** The sidebar's media player, or `null` while no tab off screen has media playing or paused. */
 	nowPlaying: Schema.NullOr(NowPlaying),
@@ -195,6 +202,24 @@ export const ShellCommand = Schema.TaggedUnion({
 	NavigateTab: { id: TabId, input: Schema.String },
 	/** Puts the tab in `zone` before the tab now at `index` in it, or at its end. */
 	MoveTab: { id: TabId, zone: TabZone, index: Schema.Int },
+	/**
+	 * Pins the tab, or moves it within Pinned, into `folder` (the top for `null`) before the child now at
+	 * `index` there, tabs and folders counted together and the tab itself not counted.
+	 */
+	MovePinnedTab: { id: TabId, folder: Schema.NullOr(FolderId), index: Schema.Int },
+	/** Moves the folder, with what it holds, as `MovePinnedTab` moves a tab. Never into itself. */
+	MoveFolder: { id: FolderId, parent: Schema.NullOr(FolderId), index: Schema.Int },
+	/**
+	 * Makes a folder where the Pinned tab `at` is, holding it and then `add`, as dropping one tab on
+	 * another does in Arc. The sidebar then edits its name.
+	 */
+	CreateFolder: { at: TabId, add: TabId },
+	/** Shows only the folder's header, or what it holds again. */
+	ToggleFolderCollapsed: { id: FolderId },
+	/** Names the folder and stops editing its name; a name that is only spaces leaves it as it was. */
+	RenameFolder: { id: FolderId, name: Schema.String },
+	/** Opens the folder's native menu (rename, new folder in it, remove) at the pointer. */
+	ShowFolderMenu: { id: FolderId },
 	/** Runs one of the browser's actions (`actions.ts`), on the active tab when it needs one. */
 	RunAction: { id: ActionId },
 	OpenPalette: { mode: PaletteMode },
@@ -344,6 +369,7 @@ export {
 export {
 	ArcCookies,
 	ArcExtension,
+	ArcFolder,
 	ArcImport,
 	ArcImportStep,
 	ArcItem,
@@ -378,6 +404,7 @@ export {
 	PEEK_HEADER_HEIGHT,
 } from "./links.ts"
 export { describeVisit, History, HistoryEntry, isRemembered, MAX_HISTORY, recordVisit } from "./history.ts"
+export { FolderId, NEW_FOLDER_NAME, PinnedFolder } from "./folders.ts"
 export {
 	isItemTab,
 	LiveFolder,

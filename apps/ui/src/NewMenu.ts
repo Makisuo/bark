@@ -1,6 +1,6 @@
 /**
  * The bottom bar's plus menu, after Arc's: a dark card above the plus, which turns into a cross while it
- * is open, with what can be made new (a profile, a Pull Requests live folder, a tab) and the theme. It is drawn in the overlay's view
+ * is open, with what can be made new (a profile, a folder, a Pull Requests live folder, a tab) and the theme. It is drawn in the overlay's view
  * while `BrowserState.overlay` is `NewMenu`; a row runs its action, and the shell closes the menu as it
  * does (`apps/shell/src/browser.ts`). A press outside it, the plus again or Escape closes it. The arrow
  * keys move through its rows and Enter runs the highlighted one.
@@ -29,6 +29,7 @@ import { shownTheme, themeStyle } from "./theme.ts"
 const GROUPS: ReadonlyArray<ReadonlyArray<{ readonly id: ActionId; readonly glyph: Glyph }>> = [
 	[
 		{ id: "NewProfile", glyph: "space" },
+		{ id: "NewFolder", glyph: "folder" },
 		{ id: "NewPullRequestsFolder", glyph: "pull-request" },
 	],
 	[

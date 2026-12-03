@@ -167,11 +167,9 @@ const importLabelOf = (selection: ArcSelection, library: ArcLibrary) => {
 
 /** The folders a space's pinned tabs sit in, nested ones included. */
 const folderCountOf = (space: ArcSpace) => {
-	const paths = new Set<string>()
-	for (const item of space.pinned) {
-		item.folders.forEach((_, depth) => paths.add(item.folders.slice(0, depth + 1).join("\n")))
-	}
-	return paths.size
+	const ids = new Set<string>()
+	for (const item of space.pinned) for (const folder of item.folders) ids.add(folder.id)
+	return ids.size
 }
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i

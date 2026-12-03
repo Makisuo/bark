@@ -43,6 +43,7 @@ const ACCELERATORS = {
 	FindNext: "CmdOrCtrl+G",
 	FindPrevious: "Shift+CmdOrCtrl+G",
 	MakeDefaultBrowser: undefined,
+	NewFolder: "Alt+CmdOrCtrl+N",
 } satisfies Record<ActionId, string | undefined>
 
 const separator: MenuItemConstructorOptions = { type: "separator" }
@@ -126,6 +127,7 @@ export const installMenu = Effect.gen(function* () {
 				item("TogglePin"),
 				item("ToggleFavorite"),
 				separator,
+				item("NewFolder"),
 				item("NewPullRequestsFolder"),
 				separator,
 				item("ClearToday"),

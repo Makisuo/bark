@@ -42,6 +42,7 @@ export const ActionId = Schema.Literals([
 	"FindNext",
 	"FindPrevious",
 	"MakeDefaultBrowser",
+	"NewFolder",
 ])
 export type ActionId = typeof ActionId.Type
 
@@ -89,6 +90,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "FindNext", title: "Find Next", shortcut: "⌘G" },
 	{ id: "FindPrevious", title: "Find Previous", shortcut: "⇧⌘G" },
 	{ id: "MakeDefaultBrowser", title: "Make Bark the Default Browser", shortcut: null },
+	{ id: "NewFolder", title: "New Folder", shortcut: "⌥⌘N" },
 ]
 
 export const actionOf = (id: ActionId): Action => {
@@ -118,6 +120,7 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			"ShowArchive",
 			"ToggleAgentControl",
 			"PlayIntro",
+			"NewFolder",
 			() => true,
 		),
 		Match.whenOr(

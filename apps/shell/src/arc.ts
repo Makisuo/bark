@@ -1,12 +1,12 @@
 /**
  * Reads Arc's sidebar (`~/Library/Application Support/Arc/StorableSidebar.json`) into an `ArcLibrary`:
- * its Favorites (the "top apps" container) and each space's pinned tabs, folders flattened into a path.
+ * its Favorites (the "top apps" container) and each space's pinned tabs, each with the folders it is in.
  * Pure but for the favicon lookup it is handed, so it is tested without Arc or Electron.
  *
  * Arc's file is a CloudKit-shaped dump: `items` and `spaces` alternate an id string with the record, and a
  * space's `containerIDs` alternate a kind (`"pinned"`, `"unpinned"`) with that container's item id.
  */
-import type { ArcItem, ArcLibrary, ArcSelection, ArcSpace } from "@bark/protocol"
+import type { ArcFolder, ArcItem, ArcLibrary, ArcSelection, ArcSpace } from "@bark/protocol"
 
 /** What Arc's sidebar file holds; the profile adds the cookies and extensions (`arc-import.ts`). */
 export type ArcSidebar = Pick<ArcLibrary, "favorites" | "spaces">
@@ -147,7 +147,7 @@ export const parseArcSidebar = (
 	}
 
 	/** The tabs under `id`, depth first in Arc's order, with the folders they sit in. */
-	const tabsUnder = (id: string, folders: ReadonlyArray<string>, seen: Set<string>): Array<ArcItem> => {
+	const tabsUnder = (id: string, folders: ReadonlyArray<ArcFolder>, seen: Set<string>): Array<ArcItem> => {
 		const record = records.get(id)
 		if (record === undefined || seen.has(id)) return []
 		seen.add(id)
@@ -173,7 +173,7 @@ export const parseArcSidebar = (
 			// A live folder (GitHub pull requests, issues) is filled by Arc from a feed, not saved by the user.
 			if (Option.isSome(list) && list.value.automaticLiveFolderData === undefined) {
 				const name = child.title ?? "Folder"
-				return tabsUnder(child.id, [...folders, name], seen)
+				return tabsUnder(child.id, [...folders, { id: child.id, name }], seen)
 			}
 			return []
 		})

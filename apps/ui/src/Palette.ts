@@ -111,6 +111,7 @@ const GLYPHS = {
 	FindNext: "chevron-down",
 	FindPrevious: "chevron-up",
 	MakeDefaultBrowser: "globe",
+	NewFolder: "folder",
 } satisfies Record<ActionId, Glyph>
 
 const isOpen = (model: PaletteModel) => model.browser !== null && paletteModeOf(model.browser) !== null

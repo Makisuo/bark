@@ -16,6 +16,7 @@ import {
 	BrowserState,
 	clampSidebarWidth,
 	downloadProgress,
+	FolderId,
 	isActive,
 	DEFAULT_PROFILE_ID,
 	paletteModeOf,
@@ -30,6 +31,7 @@ import {
 	LiveFolderId,
 	type MediaAction,
 	type NowPlaying,
+	type PinnedFolder,
 	type Tab,
 	type TabGroup,
 	TabId,
@@ -39,6 +41,16 @@ import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import { Favicon, Icon, Mark, ProfileIconView } from "./Icon.ts"
+import {
+	Dragged,
+	DropSlot,
+	pinnedIndex,
+	type PinnedRow,
+	pinnedTree,
+	sameSlot,
+	slotOnFolder,
+	slotOnPinnedTab,
+} from "./pinned.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import {
@@ -56,9 +68,8 @@ import { shownTheme, themeStyle } from "./theme.ts"
 
 /** The drag type a tab carries while it is dragged around the sidebar. */
 const TAB_DRAG = "application/x-bark-tab"
-
-const DropSlot = Schema.Struct({ zone: TabZone, index: Schema.Int })
-type DropSlot = typeof DropSlot.Type
+/** The drag type a Pinned folder carries while it is dragged. */
+const FOLDER_DRAG = "application/x-bark-folder"
 
 const AppMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
@@ -102,9 +113,17 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedLiveFolderKey: { id: LiveFolderId },
 	RightClickedLiveFolder: { id: LiveFolderId },
 	StartedDraggingTab: { id: TabId },
-	EndedDraggingTab: {},
-	DraggedTabOver: { slot: DropSlot },
-	DroppedTab: { id: TabId, slot: DropSlot },
+	StartedDraggingFolder: { id: FolderId },
+	EndedDragging: {},
+	DraggedOver: { slot: DropSlot },
+	Dropped: { item: Dragged, slot: DropSlot },
+	ClickedFolderHeader: { id: FolderId },
+	RightClickedFolder: { id: FolderId },
+	DoubleClickedFolderName: { id: FolderId },
+	TypedFolderName: { value: Schema.String },
+	PressedEnterInFolderName: {},
+	PressedEscapeInFolderName: {},
+	BlurredFolderName: {},
 	ClickedSpace: {},
 	EnteredBucket: {},
 	LeftBucket: {},
@@ -430,10 +449,13 @@ const HideExtensions = Mount.make(
 const SiteControlsButton = Html.ref("App.siteControls", "button")
 const NewMenuButton = Html.ref("App.newMenu", "button")
 
+/** The Pinned folder's name being typed, which the sidebar edits in place of the name. */
+const FolderNameInput = Html.ref("App.folderName", "input")
+
 const AppModel = Schema.Struct({
 	browser: Schema.NullOr(BrowserState),
-	/** The tab being dragged around the sidebar, which shows the empty zones it could land in. */
-	dragging: Schema.NullOr(TabId),
+	/** The tab or folder being dragged around the sidebar, which shows the empty zones it could land in. */
+	dragging: Schema.NullOr(Dragged),
 	/** Where the dragged tab would land, drawn as a line between tabs. */
 	dropSlot: Schema.NullOr(DropSlot),
 	/** The sidebar's width when its edge was pressed, while the edge is dragged. */
@@ -447,6 +469,15 @@ const AppModel = Schema.Struct({
 	 * (`TrackOffScreenTabs`). Favorites and tabs not measured yet do.
 	 */
 	offScreen: Schema.Array(TabId),
+	/** The folder whose name is being edited here: `BrowserState.renamingFolder` until it is done. */
+	renaming: Schema.NullOr(FolderId),
+	/** The name typed so far, or `null` while it is the folder's own. */
+	folderName: Schema.NullOr(Schema.String),
+	/**
+	 * The folder whose new name was just sent: until the shell stops naming it in `renamingFolder`, it is
+	 * not edited again.
+	 */
+	renamed: Schema.NullOr(FolderId),
 })
 type AppModel = typeof AppModel.Type
 
@@ -458,52 +489,98 @@ type H = Component.Helper<typeof AppDef>
  * Which tabs there are, in what order and where: a change to it (pinning, a drop, a close) animates; a new
  * title or a page loading doesn't, so those commit at once.
  */
-const arrangementOf = (browser: BrowserState) => browser.tabs.map((tab) => `${tab.zone}:${tab.id}`).join(" ")
+const arrangementOf = (browser: BrowserState) =>
+	[
+		...browser.tabs.map((tab) => `${tab.zone}:${tab.folder ?? ""}:${tab.id}`),
+		...browser.folders.map(
+			(folder) => `${folder.id}:${folder.parent ?? ""}:${folder.at}:${folder.collapsed ? "-" : "+"}`,
+		),
+	].join(" ")
 
 const inZone = (browser: BrowserState | null, zone: TabZone) =>
 	browser === null ? [] : browser.tabs.filter((tab) => tab.zone === zone)
 
-/**
- * A dropped tab lands before the tab at `slot.index` in its zone. The shell counts that index among the
- * zone's other tabs, so a tab moved down its own zone lands one earlier.
- */
-const droppedTab = AppDef.update("DroppedTab", ($, { id, slot }) => {
-	const cleared = $.evolve({ dragging: null, dropSlot: null })
-	const zone = inZone($.model.browser, slot.zone)
-	const from = zone.findIndex((tab) => tab.id === id)
-	const index = from !== -1 && from < slot.index ? slot.index - 1 : slot.index
-	if (from === index && from !== -1) return cleared
-	return cleared.run(send(ShellCommand.cases.MoveTab.make({ id, zone: slot.zone, index })))
-})
+/** The Pinned tree of the profile on screen. */
+const activePinned = (browser: BrowserState | null): ReadonlyArray<PinnedRow> =>
+	browser === null
+		? []
+		: pinnedTree(
+				inZone(browser, "Pinned"),
+				browser.folders.filter((folder) => folder.profile === browser.activeProfileId),
+			)
 
 /**
- * The drag source and drop target every tab is: dropping on its first half lands before it. Named, it
- * glides from its old place to its new one when the arrangement changes.
+ * A dropped tab lands before the tab at `slot.index` in its zone or folder. The shell counts that index
+ * among the other children there, so one moved down its own zone or folder lands one earlier. In Pinned
+ * a tab dropped on a tab makes a folder of the two, and one dropped on a folder's header goes in first.
+ */
+const dropped = AppDef.update("Dropped", ($, { item, slot }) => {
+	const cleared = $.evolve({ dragging: null, dropSlot: null })
+	const moveTo = (folder: FolderId | null, index: number) =>
+		item._tag === "Tab"
+			? send(ShellCommand.cases.MovePinnedTab.make({ id: item.id, folder, index }))
+			: send(ShellCommand.cases.MoveFolder.make({ id: item.id, parent: folder, index }))
+	return Match.valueTags(slot, {
+		Zone: ({ zone, index }) => {
+			if (item._tag === "Folder") return cleared
+			const tabs = inZone($.model.browser, zone)
+			const from = tabs.findIndex((tab) => tab.id === item.id)
+			const at = from !== -1 && from < index ? index - 1 : index
+			if (from === at && from !== -1) return cleared
+			return cleared.run(send(ShellCommand.cases.MoveTab.make({ id: item.id, zone, index: at })))
+		},
+		Pinned: ({ folder, index }) => {
+			const at = pinnedIndex(activePinned($.model.browser), folder, index, item.id)
+			return at === null ? cleared : cleared.run(moveTo(folder, at))
+		},
+		Onto: ({ tab }) =>
+			item._tag === "Tab" && item.id !== tab
+				? cleared.run(send(ShellCommand.cases.CreateFolder.make({ at: tab, add: item.id })))
+				: cleared,
+		Into: ({ folder }) => (item.id === folder ? cleared : cleared.run(moveTo(folder, 0))),
+	})
+})
+
+/** What a drop of the sidebar's own drag on `slot` says: the tab or folder it carries, landing there. */
+const droppedOn = (data: Readonly<Record<string, string>>, slot: DropSlot) => {
+	const tab = data[TAB_DRAG]
+	const folder = data[FOLDER_DRAG]
+	if (tab !== undefined)
+		return AppMessage.Dropped({ item: Dragged.cases.Tab.make({ id: TabId.make(tab) }), slot })
+	if (folder !== undefined)
+		return AppMessage.Dropped({ item: Dragged.cases.Folder.make({ id: FolderId.make(folder) }), slot })
+	return undefined
+}
+
+/** The folder name to send when its editing ends: what was typed, or its name as it was. */
+const endRename = (model: AppModel) => {
+	const id = model.renaming
+	if (id === null) return null
+	const folder = model.browser?.folders.find((each) => each.id === id)
+	return send(ShellCommand.cases.RenameFolder.make({ id, name: model.folderName ?? folder?.name ?? "" }))
+}
+
+/**
+ * The drag source and drop target every tab is: `slotAt` says where a drop on it lands, from where the
+ * pointer is in its box. A Pinned tab also takes folders. Named, it glides from its old place to its new
+ * one when the arrangement changes.
  */
 const DraggableTab = <B extends ReturnType<H["li"]["class"]>>(
 	builder: B,
 	tab: Tab,
-	index: number,
-	axis: "x" | "y",
+	slotAt: (box: Box) => DropSlot,
 	named: boolean,
 ) =>
 	builder
 		.draggable({ [TAB_DRAG]: tab.id }, { effectAllowed: "move" })
 		.on("dragstart", AppMessage.StartedDraggingTab({ id: tab.id }))
-		.on("dragend", AppMessage.EndedDraggingTab())
-		.dropTarget({ accepts: [TAB_DRAG], dropEffect: "move" })
-		.on("dragover", (box) =>
-			AppMessage.DraggedTabOver({ slot: { zone: tab.zone, index: slotIndex(box, index, axis) } }),
-		)
-		.on("drop", (box) => {
-			const dragged = box.data[TAB_DRAG]
-			return dragged === undefined
-				? undefined
-				: AppMessage.DroppedTab({
-						id: TabId.make(dragged),
-						slot: { zone: tab.zone, index: slotIndex(box, index, axis) },
-					})
+		.on("dragend", AppMessage.EndedDragging())
+		.dropTarget({
+			accepts: tab.zone === "Pinned" ? [TAB_DRAG, FOLDER_DRAG] : [TAB_DRAG],
+			dropEffect: "move",
 		})
+		.on("dragover", (box) => AppMessage.DraggedOver({ slot: slotAt(box) }))
+		.on("drop", (box) => droppedOn(box.data, slotAt(box)))
 		.on("mouseup", ({ button }) =>
 			button === 1 ? AppMessage.MiddleClickedTab({ id: tab.id }) : undefined,
 		)
@@ -521,24 +598,52 @@ interface Box {
 const slotIndex = (box: Box, index: number, axis: "x" | "y") =>
 	(axis === "x" ? box.x < box.width / 2 : box.y < box.height / 2) ? index : index + 1
 
-/** A zone's own box takes drops past its last tab, and into it when it is empty. */
-const DropZone = <B extends ReturnType<H["div"]["class"]>>(builder: B, zone: TabZone, count: number) =>
-	builder
-		.dropTarget({ accepts: [TAB_DRAG], dropEffect: "move" })
-		.on("dragover", () => AppMessage.DraggedTabOver({ slot: { zone, index: count } }))
-		.on("drop", ({ data }) => {
-			const dragged = data[TAB_DRAG]
-			return dragged === undefined
-				? undefined
-				: AppMessage.DroppedTab({ id: TabId.make(dragged), slot: { zone, index: count } })
-		})
+/** How far down its box the pointer is, from 0 at the top to 1 at the bottom. */
+const fractionOf = (box: Box) => (box.height <= 0 ? 0.5 : box.y / box.height)
 
-const dropClass = (slot: DropSlot | null, zone: TabZone, index: number, last: boolean) =>
-	slot === null || slot.zone !== zone
+/**
+ * A zone's own box takes drops past its last tab or row, and into it when it is empty. Pinned's takes
+ * folders too.
+ */
+const DropZone = <B extends ReturnType<H["div"]["class"]>>(builder: B, slot: DropSlot) =>
+	builder
+		.dropTarget({
+			accepts: slot._tag === "Zone" ? [TAB_DRAG] : [TAB_DRAG, FOLDER_DRAG],
+			dropEffect: "move",
+		})
+		.on("dragover", () => AppMessage.DraggedOver({ slot }))
+		.on("drop", ({ data }) => droppedOn(data, slot))
+
+const dropClass = (slot: DropSlot | null, zone: "Favorite" | "Today", index: number, last: boolean) =>
+	slot?._tag !== "Zone" || slot.zone !== zone
 		? false
 		: slot.index === index
 			? "drop-before"
 			: last && slot.index === index + 1 && "drop-after"
+
+/** The line before or after a Pinned row, or the ring on a tab a drop would fold into a folder with. */
+const pinnedDropClass = (
+	slot: DropSlot | null,
+	folder: FolderId | null,
+	index: number,
+	last: boolean,
+	id: string,
+): string | false =>
+	slot === null
+		? false
+		: Match.valueTags(slot, {
+				Pinned: (at): string | false =>
+					at.folder !== folder
+						? false
+						: at.index === index
+							? "drop-before"
+							: last && at.index === index + 1
+								? "drop-after"
+								: false,
+				Onto: ({ tab }): string | false => (tab === id ? "drop-onto" : false),
+				Into: (): false => false,
+				Zone: (): false => false,
+			})
 
 /**
  * What a profile's pane draws its tabs with: its own active tab, and in the active pane the drop line
@@ -547,9 +652,15 @@ const dropClass = (slot: DropSlot | null, zone: TabZone, index: number, last: bo
 interface Pane {
 	readonly activeTabId: TabId | null
 	readonly dropSlot: DropSlot | null
+	/** What is being dragged in the active pane. */
+	readonly dragging: Dragged | null
+	/** The folder whose name is being edited, in the active pane, and the name typed so far. */
+	readonly renaming: FolderId | null
+	readonly folderName: string | null
 	/** The tabs agents are acting on, which are marked. */
 	readonly driving: ReadonlyArray<TabId>
-	readonly named: (id: TabId) => boolean
+	/** Whether the tab or folder of this id glides when the arrangement changes. */
+	readonly named: (id: string) => boolean
 }
 
 const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
@@ -564,8 +675,7 @@ const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) 
 				dropClass(pane.dropSlot, "Favorite", index, index === count - 1),
 			),
 		tab,
-		index,
-		"x",
+		(box) => DropSlot.cases.Zone.make({ zone: "Favorite", index: slotIndex(box, index, "x") }),
 		pane.named(tab.id),
 	).children(
 		h.button
@@ -578,7 +688,26 @@ const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) 
 /** Whether an agent is acting on the tab, which the sidebar marks so the user can see it. */
 const drivenOf = (pane: Pane, tab: Tab) => pane.driving.includes(tab.id)
 
+/** A Today tab's row: dropping on its top half lands before it. */
 const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
+	TabRowOf(h, tab, pane, dropClass(pane.dropSlot, "Today", index, index === count - 1), (box) =>
+		DropSlot.cases.Zone.make({ zone: "Today", index: slotIndex(box, index, "y") }),
+	)
+
+/**
+ * A Pinned tab's row, the child at `index` of `folder`: its top and bottom quarters drop before and after
+ * it, its middle onto it, which folds the two tabs into a folder.
+ */
+const PinnedTabRow = (h: H, tab: Tab, folder: FolderId | null, index: number, count: number, pane: Pane) =>
+	TabRowOf(
+		h,
+		tab,
+		pane,
+		pinnedDropClass(pane.dropSlot, folder, index, index === count - 1, tab.id),
+		(box) => slotOnPinnedTab(tab, folder, index, fractionOf(box), pane.dragging),
+	)
+
+const TabRowOf = (h: H, tab: Tab, pane: Pane, drop: string | false, slotAt: (box: Box) => DropSlot) =>
 	DraggableTab(
 		h.li
 			.key(tab.id)
@@ -587,11 +716,10 @@ const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 				tab.id === pane.activeTabId && "active",
 				drivenOf(pane, tab) && "driven",
 				tab.loading && "loading",
-				dropClass(pane.dropSlot, tab.zone, index, index === count - 1),
+				drop,
 			),
 		tab,
-		index,
-		"y",
+		slotAt,
 		pane.named(tab.id),
 	).children(
 		h.button
@@ -666,6 +794,112 @@ const TodayRows = (h: H, today: ReadonlyArray<Tab>, groups: ReadonlyArray<TabGro
 				),
 		]
 	})
+}
+
+/** A row of the sidebar's lists. */
+type Row = ReturnType<H["li"]["class"]>
+
+/** The rows of a Pinned folder's children, or of the top of Pinned for `folder` `null`. */
+const PinnedRows = (h: H, rows: ReadonlyArray<PinnedRow>, folder: FolderId | null, pane: Pane): Array<Row> =>
+	rows.map((row, index): Row =>
+		row._tag === "Tab"
+			? PinnedTabRow(h, row.tab, folder, index, rows.length, pane)
+			: FolderView(h, row.folder, row.children, index, rows.length, pane),
+	)
+
+/**
+ * The folder's header row: a button with its glyph and name that collapses or expands it (double-click
+ * renames it), or, while it is being named, the glyph and the field the name is typed into.
+ */
+const FolderHeading = (h: H, folder: PinnedFolder, pane: Pane) => {
+	const glyph = Icon(h, folder.collapsed ? "folder" : "folder-open")
+	if (pane.renaming !== folder.id)
+		return [
+			h.button
+				.class("pinned-folder-toggle")
+				.attrs({ "aria-expanded": String(!folder.collapsed), title: folder.name })
+				.on("click", AppMessage.ClickedFolderHeader({ id: folder.id }))
+				.on("dblclick", AppMessage.DoubleClickedFolderName({ id: folder.id }))
+				.children(glyph, h.span.class("pinned-folder-name").children(folder.name)),
+		]
+	return [
+		h.span.class("pinned-folder-glyph").children(glyph),
+		h.input
+			.ref(FolderNameInput)
+			.class("pinned-folder-input")
+			.attrs({
+				type: "text",
+				"aria-label": "Folder Name",
+				placeholder: "Folder Name",
+				spellcheck: "false",
+				autocomplete: "off",
+				maxlength: "60",
+			})
+			.value(pane.folderName ?? folder.name)
+			.on("input", ({ value }) => AppMessage.TypedFolderName({ value }))
+			.on("keydown", ({ key, composing }) =>
+				composing
+					? undefined
+					: key === "Enter"
+						? AppMessage.PressedEnterInFolderName()
+						: key === "Escape"
+							? AppMessage.PressedEscapeInFolderName()
+							: undefined,
+			)
+			.on("blur", AppMessage.BlurredFolderName()),
+	]
+}
+
+/**
+ * A folder in Pinned, as Arc's: its header (click to collapse or expand, double-click the name to rename,
+ * right-click for its menu) and, open, what it holds, a step in. The header is dragged to move the folder;
+ * a drop on its top third lands before it, below that into it. Empty and open, it says so, and takes drops.
+ */
+function FolderView(
+	h: H,
+	folder: PinnedFolder,
+	children: ReadonlyArray<PinnedRow>,
+	index: number,
+	count: number,
+	pane: Pane,
+): Row {
+	const into = pane.dropSlot?._tag === "Into" && pane.dropSlot.folder === folder.id
+	const slotAt = (box: Box) => slotOnFolder(folder, index, fractionOf(box))
+	return h.li
+		.key(`folder:${folder.id}`)
+		.class(
+			"pinned-folder",
+			folder.collapsed && "collapsed",
+			pinnedDropClass(pane.dropSlot, folder.parent, index, index === count - 1, folder.id),
+		)
+		.children(
+			h.div
+				.class("pinned-folder-header", into && "drop-into")
+				.draggable({ [FOLDER_DRAG]: folder.id }, { effectAllowed: "move" })
+				.on("dragstart", AppMessage.StartedDraggingFolder({ id: folder.id }))
+				.on("dragend", AppMessage.EndedDragging())
+				.dropTarget({ accepts: [TAB_DRAG, FOLDER_DRAG], dropEffect: "move" })
+				.on("dragover", (box) => AppMessage.DraggedOver({ slot: slotAt(box) }))
+				.on("drop", (box) => droppedOn(box.data, slotAt(box)))
+				.on("contextmenu", AppMessage.RightClickedFolder({ id: folder.id }), { preventDefault: true })
+				.style({ viewTransitionName: pane.named(folder.id) ? `folder-${folder.id}` : "none" })
+				.children(FolderHeading(h, folder, pane)),
+			!folder.collapsed &&
+				h.ul
+					.class("tabs pinned-folder-children")
+					.children(
+						children.length === 0
+							? h.li
+									.class("pinned-folder-empty-row")
+									.children(
+										DropZone(
+											h.div.class("pinned-folder-empty"),
+											DropSlot.cases.Into.make({ folder: folder.id }),
+										).children("Empty"),
+									)
+							: PinnedRows(h, children, folder.id, pane),
+					),
+		)
 }
 
 /** What a live folder shows at the right of its header: its key, that it is reading, or how many it has. */
@@ -780,18 +1014,25 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	const pinned = inPane("Pinned")
 	const today = inPane("Today")
 	const folders = (model.browser?.liveFolders ?? []).filter((each) => each.profile === profile.id)
+	const pinnedRows = pinnedTree(
+		pinned,
+		(model.browser?.folders ?? []).filter((each) => each.profile === profile.id),
+	)
 	const activeUrl = tabs.find((tab) => tab.id === profile.activeTabId)?.url ?? null
 	const dragging = active && model.dragging !== null
-	const offScreen = new Set(model.offScreen)
+	const offScreen = new Set<string>(model.offScreen)
 	const pane: Pane = {
 		activeTabId: profile.activeTabId,
 		dropSlot: active ? model.dropSlot : null,
+		dragging: active ? model.dragging : null,
+		renaming: active ? model.renaming : null,
+		folderName: model.folderName,
 		named: (id) => active && !offScreen.has(id),
 		driving: model.browser?.agent.driving ?? [],
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
 	// The line parts Pinned from Today, so with nothing pinned it goes; the row stays while Clear has work.
-	const parted = pinned.length > 0 || folders.length > 0 || dragging
+	const parted = pinnedRows.length > 0 || folders.length > 0 || dragging
 	return h.div
 		.class("profile-pane", active && "active")
 		.attr("aria-label", profile.name)
@@ -800,8 +1041,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 			(favorites.length > 0 || dragging) &&
 				DropZone(
 					h.div.class("favorites-zone", favorites.length === 0 && "empty"),
-					"Favorite",
-					favorites.length,
+					DropSlot.cases.Zone.make({ zone: "Favorite", index: favorites.length }),
 				).children(
 					favorites.length === 0
 						? h.span.class("zone-hint").children("Drop here to add to Favorites")
@@ -833,21 +1073,14 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 						h.div
 							.class("live-folders")
 							.children(folders.map((folder) => LiveFolderView(h, folder, activeUrl))),
-					(pinned.length > 0 || dragging) &&
+					(pinnedRows.length > 0 || dragging) &&
 						DropZone(
-							h.div.class("pinned-zone", pinned.length === 0 && "empty"),
-							"Pinned",
-							pinned.length,
+							h.div.class("pinned-zone", pinnedRows.length === 0 && "empty"),
+							DropSlot.cases.Pinned.make({ folder: null, index: pinnedRows.length }),
 						).children(
-							pinned.length === 0
+							pinnedRows.length === 0
 								? h.span.class("zone-hint").children("Drop here to pin")
-								: h.ul
-										.class("tabs")
-										.children(
-											pinned.map((each, index) =>
-												TabRow(h, each, index, pinned.length, pane),
-											),
-										),
+								: h.ul.class("tabs").children(PinnedRows(h, pinnedRows, null, pane)),
 						),
 					(parted || today.length > 0) &&
 						h.div
@@ -867,7 +1100,10 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 						.style({ viewTransitionName: active ? "new-tab" : "none" })
 						.on("click", AppMessage.ClickedNewTab())
 						.children(Icon(h, "plus"), "New Tab"),
-					DropZone(h.div.class("today-zone"), "Today", today.length).children(
+					DropZone(
+						h.div.class("today-zone"),
+						DropSlot.cases.Zone.make({ zone: "Today", index: today.length }),
+					).children(
 						h.ul.class("tabs").children(TodayRows(h, today, model.browser?.groups ?? [], pane)),
 					),
 				),
@@ -1182,6 +1418,7 @@ const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id 
 
 const controlMedia = (id: TabId, action: MediaAction) =>
 	send(ShellCommand.cases.ControlMedia.make({ id, action }))
+const silent = () => Component.noop
 
 const AppNoDeps = AppDef.make({
 	init: () => ({
@@ -1192,15 +1429,31 @@ const AppNoDeps = AppDef.make({
 		copiedLink: false,
 		hoveringBucket: false,
 		offScreen: [],
+		renaming: null,
+		folderName: null,
+		renamed: null,
 	}),
 	update: {
 		// A new profile on screen slides in with its pane instead.
-		ChangedBrowserState: ($, { state }) =>
-			$.model.browser !== null &&
-			$.model.browser.activeProfileId === state.activeProfileId &&
-			arrangementOf($.model.browser) !== arrangementOf(state)
-				? $.evolve({ browser: state }).viewTransition(["tabs"])
-				: $.evolve({ browser: state }),
+		ChangedBrowserState: ($, { state }) => {
+			const changed =
+				$.model.browser !== null &&
+				$.model.browser.activeProfileId === state.activeProfileId &&
+				arrangementOf($.model.browser) !== arrangementOf(state)
+					? $.evolve({ browser: state }).viewTransition(["tabs"])
+					: $.evolve({ browser: state })
+			const next = state.renamingFolder
+			if (next === null)
+				return $.model.renaming === null && $.model.renamed === null
+					? changed
+					: changed.evolve({ renaming: null, folderName: null, renamed: null })
+			if (next === $.model.renaming || next === $.model.renamed) return changed
+			// A new folder, or one chosen to rename: its name is selected, to type over.
+			return changed
+				.evolve({ renaming: next, folderName: null, renamed: null })
+				.run(HtmlCommand.focus(FolderNameInput, silent))
+				.run(HtmlCommand.select(FolderNameInput, silent))
+		},
 		ClickedCopyLink: ($) =>
 			$.evolve({ copiedLink: true }).run(runAction("CopyUrl")).run(WaitAfterCopy.make({})),
 		CompletedWaitAfterCopy: ($) => $.evolve({ copiedLink: false }),
@@ -1283,13 +1536,42 @@ const AppNoDeps = AppDef.make({
 			$.run(send(ShellCommand.cases.ShowLiveFolderMenu.make({ id }))),
 		ClickedGroupHeader: ($, { id }) => $.run(send(ShellCommand.cases.ToggleGroupCollapsed.make({ id }))),
 		ClickedCloseGroup: ($, { id }) => $.run(send(ShellCommand.cases.CloseGroup.make({ id }))),
-		StartedDraggingTab: ($, { id }) => $.evolve({ dragging: id }),
-		EndedDraggingTab: ($) => $.evolve({ dragging: null, dropSlot: null }),
-		DraggedTabOver: ($, { slot }) =>
-			$.model.dropSlot?.zone === slot.zone && $.model.dropSlot.index === slot.index
+		StartedDraggingTab: ($, { id }) => $.evolve({ dragging: Dragged.cases.Tab.make({ id }) }),
+		StartedDraggingFolder: ($, { id }) => $.evolve({ dragging: Dragged.cases.Folder.make({ id }) }),
+		EndedDragging: ($) => $.evolve({ dragging: null, dropSlot: null }),
+		DraggedOver: ($, { slot }) =>
+			sameSlot($.model.dropSlot, slot) ? $.model : $.evolve({ dropSlot: slot }),
+		Dropped: dropped,
+		ClickedFolderHeader: ($, { id }) =>
+			$.run(send(ShellCommand.cases.ToggleFolderCollapsed.make({ id }))),
+		RightClickedFolder: ($, { id }) => $.run(send(ShellCommand.cases.ShowFolderMenu.make({ id }))),
+		DoubleClickedFolderName: ($, { id }) =>
+			$.evolve({ renaming: id, folderName: null, renamed: null })
+				.run(HtmlCommand.focus(FolderNameInput, silent))
+				.run(HtmlCommand.select(FolderNameInput, silent)),
+		TypedFolderName: ($, { value }) => $.evolve({ folderName: value }),
+		PressedEnterInFolderName: ($) => {
+			const rename = endRename($.model)
+			return rename === null
 				? $.model
-				: $.evolve({ dropSlot: slot }),
-		DroppedTab: droppedTab,
+				: $.evolve({ renaming: null, folderName: null, renamed: $.model.renaming }).run(rename)
+		},
+		// Escape keeps the name it had.
+		PressedEscapeInFolderName: ($) => {
+			const id = $.model.renaming
+			const folder = $.model.browser?.folders.find((each) => each.id === id)
+			return id === null
+				? $.model
+				: $.evolve({ renaming: null, folderName: null, renamed: id }).run(
+						send(ShellCommand.cases.RenameFolder.make({ id, name: folder?.name ?? "" })),
+					)
+		},
+		BlurredFolderName: ($) => {
+			const rename = endRename($.model)
+			return rename === null
+				? $.model
+				: $.evolve({ renaming: null, folderName: null, renamed: $.model.renaming }).run(rename)
+		},
 		ClickedSpace: ($) => $.run(runAction("EditTheme")),
 		EnteredBucket: ($) => $.evolve({ hoveringBucket: true }).run(WaitForHoverIntent.make({})),
 		LeftBucket: ($) => $.evolve({ hoveringBucket: false }),

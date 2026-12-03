@@ -30,9 +30,11 @@ import {
 	type ArcSelection,
 	type ActionId,
 	type AgentState,
+	FolderId,
 	type GroupColor,
 	GroupId,
 	isItemTab,
+	NEW_FOLDER_NAME,
 	type LiveFolder,
 	LiveFolderId,
 	liveFolderName,
@@ -164,7 +166,35 @@ import {
 	savedThemes,
 } from "./saved.ts"
 import { Storage } from "./storage.ts"
-import { moveTab, type Placed, placeInZone, sleepy, withClosed, withoutTab } from "./tabs.ts"
+import {
+	describe as describePinned,
+	dissolveFolder,
+	findFolder,
+	folderNode,
+	foldersOf,
+	insertNode,
+	mapFolder,
+	moveNode,
+	parentOf,
+	type PinnedTree,
+	placeInPath,
+	removeNode,
+	savedOfTree,
+	settle,
+	tabNode,
+	tabsOf as pinnedTabsOf,
+	treeOfSaved,
+} from "./pinned.ts"
+import {
+	isSavedTab,
+	moveTab,
+	type Placed,
+	placeInZone,
+	type SavedTab,
+	sleepy,
+	withClosed,
+	withoutTab,
+} from "./tabs.ts"
 import {
 	activeTheme,
 	addThemes,
@@ -271,6 +301,8 @@ interface Profile {
 	readonly extensions: ElectronChromeExtensions
 	/** Its tabs' places, in the sidebar's order. */
 	order: Array<Placed>
+	/** Its Pinned tabs and folders (`pinned.ts`); the order's Pinned stretch is its tabs, depth first. */
+	pinnedTree: PinnedTree
 	activeTabId: TabId | null
 	pinned: ReadonlySet<string>
 	decisions: ReadonlyArray<Decision>
@@ -576,10 +608,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let lastLittleArcId = 0
 		/** Asked of the system at launch, after Make Default Browser and whenever the window comes back. */
 		let defaultBrowser = app.isDefaultProtocolClient("https")
+		/** The Pinned folder whose name the sidebar is editing. */
+		let renamingFolder: FolderId | null = null
 
 		const tabIdOf = (contents: Electron.WebContents) => tabOfContents.get(contents.id)
 
-		const tabOf = ({ id, zone }: Placed, open: OpenTab): Tab => {
+		const tabOf = ({ id, zone }: Placed, open: OpenTab, folder: FolderId | null): Tab => {
 			const contents = live(open)
 			const history = contents?.navigationHistory
 			return {
@@ -587,6 +621,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				url: urlOf(open),
 				title: titleOf(open),
 				zone,
+				folder,
 				favicon: iconUrl(open.favicon),
 				loading: contents?.isLoading() ?? false,
 				canGoBack: history?.canGoBack() ?? (open.history !== null && open.history.index > 0),
@@ -644,11 +679,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return contents === undefined ? null : siteOf(contents)
 		}
 
-		const tabsOf = (owner: Profile) =>
-			owner.order.flatMap((placed) => {
+		const tabsOf = (owner: Profile) => {
+			const { folderOf } = describePinned(owner.pinnedTree, owner.id)
+			return owner.order.flatMap((placed) => {
 				const open = tabs.get(placed.id)
-				return open === undefined ? [] : [tabOf(placed, open)]
+				return open === undefined ? [] : [tabOf(placed, open, folderOf.get(placed.id) ?? null)]
 			})
+		}
 
 		const state = (): BrowserState => ({
 			profiles: profiles.map((each, index) => ({
@@ -687,6 +724,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			),
 			archive: archiveShown(),
 			closedTabs: profile.closed.length,
+			folders: profiles.flatMap((each) => describePinned(each.pinnedTree, each.id).folders),
+			renamingFolder,
 			agent,
 			nowPlaying: nowPlaying(),
 			peek: peekShown(),
@@ -764,12 +803,28 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Once the window closes its pages are going: what they were was saved as it started to close.
 			if (restoring || tearingDown()) return
 			for (const each of profiles) {
-				const kept = each.order.flatMap(({ id, zone }) => {
+				const keep = (
+					id: TabId,
+					zone: TabZone,
+					folder: FolderId | undefined,
+				): SavedTab | undefined => {
 					const open = tabs.get(id)
-					return zone === "Today" || open === undefined
-						? []
-						: [{ url: urlOf(open), zone, title: titleOf(open), favicon: open.favicon }]
-				})
+					if (open === undefined) return undefined
+					const saved: SavedTab = {
+						url: urlOf(open),
+						zone,
+						title: titleOf(open),
+						favicon: open.favicon,
+					}
+					return folder === undefined ? saved : { ...saved, folder }
+				}
+				const kept = [
+					...each.order.flatMap(({ id, zone }) => {
+						const saved = zone === "Favorite" ? keep(id, zone, undefined) : undefined
+						return saved === undefined ? [] : [saved]
+					}),
+					...savedOfTree(each.pinnedTree, (id, folder) => keep(id, "Pinned", folder)),
+				]
 				const snapshot = savedTabs.write(kept)
 				if (snapshot === each.savedSnapshot) continue
 				each.savedSnapshot = snapshot
@@ -842,14 +897,171 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const placeOf = (id: TabId) => tabs.get(id)?.profile.order.find((placed) => placed.id === id)
 		const withZone = (placed: Placed, zone: TabZone): Placed => ({ ...placed, zone })
 
+		/** Brings the profile's Pinned tree and its order into step after either changed (`pinned.ts`). */
+		const settlePinned = (owner: Profile) => {
+			const settled = settle(owner.pinnedTree, owner.order)
+			owner.pinnedTree = settled.tree
+			owner.order = settled.order
+		}
+
+		/**
+		 * Moves the tab to `zone` before the tab at `index` there. Within Pinned it lands beside the tab
+		 * before it, in that tab's folder.
+		 */
 		const move = (id: TabId, zone: TabZone, index: number) => {
 			const open = tabs.get(id)
 			const owner = open?.profile
 			if (open === undefined || owner === undefined) return
 			// A Favorite or Pinned tab put in Today starts its time there now, not when it was last seen.
 			if (zone === "Today" && placeOf(id)?.zone !== "Today") open.lastShown = Date.now()
+			// Out of the tree first, so `settle` places it again where the order now has it.
+			if (zone === "Pinned") owner.pinnedTree = removeNode(owner.pinnedTree, id).tree
 			owner.order = moveTab(owner.order, id, zone, index, withZone)
+			settlePinned(owner)
 			publish()
+		}
+
+		/** The profile a Pinned folder is in. */
+		const folderOwner = (id: FolderId) =>
+			profiles.find((each) => findFolder(each.pinnedTree, id) !== undefined)
+
+		/** Changes the profile's Pinned tree, and the order with it. */
+		const changePinned = (owner: Profile, change: (tree: PinnedTree) => PinnedTree) => {
+			owner.pinnedTree = change(owner.pinnedTree)
+			settlePinned(owner)
+			publish()
+		}
+
+		/**
+		 * Pins the tab into `folder` (the top for `null`) before the child at `index` there, counted without
+		 * the tab itself; a tab already Pinned moves there. A folder of another profile leaves it be.
+		 */
+		const movePinnedTab = (id: TabId, folder: FolderId | null, index: number) => {
+			const owner = tabs.get(id)?.profile
+			if (owner === undefined) return
+			if (folder !== null && findFolder(owner.pinnedTree, folder) === undefined) return
+			owner.order = owner.order.map((placed) =>
+				placed.id === id ? withZone(placed, "Pinned") : placed,
+			)
+			changePinned(owner, (tree) => insertNode(removeNode(tree, id).tree, folder, index, tabNode(id)))
+		}
+
+		const moveFolder = (id: FolderId, parent: FolderId | null, index: number) => {
+			const owner = folderOwner(id)
+			if (owner === undefined) return
+			changePinned(owner, (tree) => moveNode(tree, id, parent, index))
+		}
+
+		/** Starts editing the folder's name in the sidebar, which takes the keyboard for it. */
+		const renameFolderLater = (id: FolderId | null) => {
+			renamingFolder = id
+			if (id !== null) ui.webContents.focus()
+			publish()
+		}
+
+		/**
+		 * Makes an empty folder in `parent` (the top for `null`) before the child at `index`, holding
+		 * `tabs` (Pinned there, in order), and edits its name.
+		 */
+		const createFolder = (
+			owner: Profile,
+			parent: FolderId | null,
+			index: number,
+			add: ReadonlyArray<TabId>,
+		): FolderId => {
+			const id = FolderId.make(randomUUID())
+			const mine = add.filter((tab) => tabs.get(tab)?.profile === owner)
+			owner.order = owner.order.map((placed) =>
+				mine.includes(placed.id) ? withZone(placed, "Pinned") : placed,
+			)
+			changePinned(owner, (tree) => {
+				const rest = mine.reduce((each, tab) => removeNode(each, tab).tree, tree)
+				return insertNode(rest, parent, index, folderNode(id, NEW_FOLDER_NAME, mine.map(tabNode)))
+			})
+			renameFolderLater(id)
+			return id
+		}
+
+		/** Folds the Pinned tab `at` and `add` into a new folder where `at` is, as a drop of one on the other does. */
+		const createFolderAt = (at: TabId, add: TabId) => {
+			const owner = tabs.get(at)?.profile
+			if (owner === undefined || at === add || tabs.get(add)?.profile !== owner) return
+			if (placeOf(at)?.zone !== "Pinned") return
+			const tree = removeNode(owner.pinnedTree, add).tree
+			const parent = parentOf(tree, at) ?? null
+			const siblings = parent === null ? tree : (findFolder(tree, parent)?.children ?? [])
+			owner.pinnedTree = tree
+			createFolder(
+				owner,
+				parent,
+				siblings.findIndex((node) => node.id === at),
+				[at, add],
+			)
+		}
+
+		/** A new empty folder at the top of the profile on screen's Pinned tabs. */
+		const newFolder = () => createFolder(profile, null, 0, [])
+
+		const renameFolder = (id: FolderId, name: string) => {
+			if (renamingFolder === id) renamingFolder = null
+			const owner = folderOwner(id)
+			const trimmed = name.trim()
+			if (owner === undefined || trimmed === "") return publish()
+			changePinned(owner, (tree) => mapFolder(tree, id, (folder) => ({ ...folder, name: trimmed })))
+		}
+
+		const toggleFolderCollapsed = (id: FolderId) => {
+			const owner = folderOwner(id)
+			if (owner === undefined) return
+			changePinned(owner, (tree) =>
+				mapFolder(tree, id, (folder) => ({ ...folder, collapsed: !folder.collapsed })),
+			)
+		}
+
+		/** Takes the folder away; what it held stays Pinned where it was, or is closed with it. */
+		const removeFolder = (id: FolderId, closeTabs: boolean) => {
+			const owner = folderOwner(id)
+			const folder = owner === undefined ? undefined : findFolder(owner.pinnedTree, id)
+			if (owner === undefined || folder === undefined) return
+			if (renamingFolder === id) renamingFolder = null
+			changePinned(owner, (tree) => (closeTabs ? removeNode(tree, id).tree : dissolveFolder(tree, id)))
+			if (closeTabs) for (const tab of pinnedTabsOf(folder.children)) close(tab)
+		}
+
+		/** A folder's name with the folders it is in, for menus: `Work › Docs`. */
+		const folderPath = (tree: PinnedTree, id: FolderId): string => {
+			const folder = findFolder(tree, id)
+			const parent = parentOf(tree, id) ?? null
+			const name = folder?.name ?? ""
+			return parent === null ? name : `${folderPath(tree, parent)} › ${name}`
+		}
+
+		const folderMenu = (id: FolderId) => {
+			const owner = folderOwner(id)
+			const folder = owner === undefined ? undefined : findFolder(owner.pinnedTree, id)
+			if (owner === undefined || folder === undefined) return
+			const count = pinnedTabsOf(folder.children).length
+			Menu.buildFromTemplate([
+				{ label: "Rename Folder…", click: () => renameFolderLater(id) },
+				{
+					label: folder.collapsed ? "Expand Folder" : "Collapse Folder",
+					click: () => toggleFolderCollapsed(id),
+				},
+				{
+					label: "New Folder Inside",
+					click: () => {
+						if (folder.collapsed) toggleFolderCollapsed(id)
+						createFolder(owner, id, 0, [])
+					},
+				},
+				{ type: "separator" },
+				{ label: "Remove Folder, Keep Tabs", click: () => removeFolder(id, false) },
+				{
+					label: count === 1 ? "Delete Folder and Its Tab" : `Delete Folder and Its ${count} Tabs`,
+					enabled: count > 0,
+					click: () => removeFolder(id, true),
+				},
+			]).popup({ window })
 		}
 
 		/**
@@ -1413,6 +1625,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const wasActive = owner.activeTabId === id
 			const after = withoutTab(owner.order, owner.activeTabId, id)
 			owner.order = after.order
+			settlePinned(owner)
 			if (isDriven(id)) agent = { ...agent, driving: agent.driving.filter((each) => each !== id) }
 			openers.delete(id)
 			closePage(open)
@@ -1839,6 +2052,51 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								})),
 							},
 						]
+			const tree = open.profile.pinnedTree
+			const inFolder = placed.zone === "Pinned" ? (parentOf(tree, id) ?? null) : null
+			const folderItems: Array<MenuItemConstructorOptions> = [
+				{
+					label: "Add to New Folder",
+					click: () => {
+						// A Pinned tab's new folder takes its place; any other's goes at the top of Pinned.
+						const parent = placed.zone === "Pinned" ? (parentOf(tree, id) ?? null) : null
+						const siblings = parent === null ? tree : (findFolder(tree, parent)?.children ?? [])
+						const at = siblings.findIndex((node) => node.id === id)
+						createFolder(open.profile, parent, Math.max(0, at), [id])
+					},
+				},
+				...(foldersOf(tree).length === 0
+					? []
+					: [
+							{
+								label: "Move to Folder",
+								submenu: foldersOf(tree).map((folder): MenuItemConstructorOptions => ({
+									label: folderPath(tree, folder.id),
+									type: "checkbox",
+									checked: folder.id === inFolder,
+									click: () => movePinnedTab(id, folder.id, Infinity),
+								})),
+							},
+						]),
+				...(inFolder === null
+					? []
+					: [
+							{
+								label: "Remove from Folder",
+								click: () => {
+									// It goes just after the outermost folder it was in, at the top of Pinned.
+									let outer: FolderId = inFolder
+									for (
+										let up = parentOf(tree, outer);
+										up !== null && up !== undefined;
+										up = parentOf(tree, up)
+									)
+										outer = up
+									movePinnedTab(id, null, tree.findIndex((node) => node.id === outer) + 1)
+								},
+							},
+						]),
+			]
 			Menu.buildFromTemplate([
 				{
 					label: placed.zone === "Favorite" ? "Remove from Favorites" : "Add to Favorites",
@@ -1848,6 +2106,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					label: placed.zone === "Pinned" ? "Unpin Tab" : "Pin Tab",
 					click: () => toggle("Pinned"),
 				},
+				...folderItems,
 				{ type: "separator" },
 				{ label: "Copy Link", click: () => clipboard.writeText(urlOf(open)) },
 				{
@@ -1936,7 +2195,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (closed === undefined) return
 			const open = addTab(profile, closed.zone, closed)
 			open.history = closed.history
+			// A Pinned tab goes back beside the tab that was before it, in that tab's folder.
+			profile.pinnedTree = removeNode(profile.pinnedTree, open.id).tree
 			profile.order = moveTab(profile.order, open.id, closed.zone, closed.index, withZone)
+			settlePinned(profile)
 			select(open.id)
 		}
 
@@ -1970,6 +2232,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				zone === "Today" ? 0 : Infinity,
 				withZone,
 			)
+			if (zone === "Pinned") settlePinned(owner)
 			return open
 		}
 
@@ -1993,13 +2256,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Adds a saved or imported Favorite or Pinned tab asleep, with the title and icon it came with, until
 		 * it is selected. The first tab of a profile with none is the one it shows, and wakes if it is on screen.
 		 */
-		const addSleepingTab = (owner: Profile, zone: TabZone, page: SleepingTab) => {
+		const addSleepingTab = (owner: Profile, zone: TabZone, page: SleepingTab): TabId => {
 			const open = addTab(owner, zone, page)
 			if (owner.activeTabId === null && owner === profile) select(open.id)
 			else {
 				owner.activeTabId ??= open.id
 				publish()
 			}
+			return open.id
 		}
 
 		/**
@@ -2592,7 +2856,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// leaves nowhere to add the tabs.
 				if (!tearingDown() && profiles.includes(target)) {
 					for (const item of plan.favorites) addSleepingTab(target, "Favorite", item)
-					for (const item of plan.pinned) addSleepingTab(target, "Pinned", item)
+					// Arc's folders come over as folders, each made when its first tab comes.
+					const made = new Map<string, FolderId>()
+					for (const item of plan.pinned) {
+						const tab = addSleepingTab(target, "Pinned", item)
+						target.pinnedTree = placeInPath(target.pinnedTree, tab, item.folders, made, () =>
+							FolderId.make(randomUUID()),
+						)
+					}
+					settlePinned(target)
 				}
 				arcImport = ArcImport.cases.Done.make({
 					favorites: plan.favorites.length,
@@ -2638,6 +2910,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				MoveTab: ({ id, zone, index }) => move(id, zone, index),
 				RunAction: ({ id }) => runUserAction(id),
+				MovePinnedTab: ({ id, folder, index }) => movePinnedTab(id, folder, index),
+				MoveFolder: ({ id, parent, index }) => moveFolder(id, parent, index),
+				CreateFolder: ({ at, add }) => createFolderAt(at, add),
+				ToggleFolderCollapsed: ({ id }) => toggleFolderCollapsed(id),
+				RenameFolder: ({ id, name }) => renameFolder(id, name),
+				ShowFolderMenu: ({ id }) => folderMenu(id),
 				OpenPalette: ({ mode }) => openPalette(mode),
 				OpenSiteControls: ({ anchor }) => openSiteControls(anchor),
 				FindInPage: ({ text, forward }) => findInPage(text, forward),
@@ -2941,6 +3219,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					},
 				}),
 				order: [],
+				pinnedTree: [],
 				activeTabId: null,
 				liveFolders: saved.liveFolders,
 				closed: [],
@@ -3211,7 +3490,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		for (const each of profiles) {
 			const saved = savedTabs.read(yield* storage.read(join(each.dir, savedTabs.name)))
-			for (const tab of saved) addSleepingTab(each, tab.zone, tab)
+			const entries = saved.map((entry) =>
+				isSavedTab(entry)
+					? {
+							kind: "Tab" as const,
+							tab: addSleepingTab(each, entry.zone, entry),
+							zone: entry.zone,
+							folder: entry.folder,
+						}
+					: entry,
+			)
+			each.pinnedTree = treeOfSaved(entries)
+			settlePinned(each)
 			each.savedSnapshot = savedTabs.write(saved)
 		}
 		restoring = false
@@ -3360,6 +3650,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Match.when("NewPullRequestsFolder", () =>
 							addLiveFolder(profile, "GitHubPullRequests"),
 						),
+						Match.when("NewFolder", newFolder),
 						Match.when("PlayIntro", () => openOverlay(Overlay.cases.Intro.make({}))),
 						Match.when("FindInPage", openFind),
 						Match.whenOr("FindNext", "FindPrevious", (way) => findAgain(way === "FindNext")),

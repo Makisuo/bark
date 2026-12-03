@@ -4,6 +4,7 @@
  */
 import { type TabId, TabZone } from "@bark/protocol"
 import { Schema } from "effect"
+import { SavedFolder } from "./pinned.ts"
 
 export interface Placed {
 	readonly id: TabId
@@ -68,19 +69,28 @@ export const withoutTab = <T extends Placed>(
 }
 
 /**
- * The Favorites and Pinned tabs, saved to `sidebar.json` so they come back on the next launch, as Arc's
- * do. They come back asleep, so each keeps the title and icon the sidebar shows until it is visited. A
- * file from before they were kept has neither.
+ * A Favorite or Pinned tab, saved to `sidebar.json` so it comes back on the next launch, as Arc's do. It
+ * comes back asleep, so it keeps the title and icon the sidebar shows until it is visited; a file from
+ * before they were kept has neither. A Pinned tab in a folder names the folder (`pinned.ts`).
  */
-export const SavedTabs = Schema.Array(
-	Schema.Struct({
-		url: Schema.String,
-		zone: TabZone,
-		title: Schema.optionalKey(Schema.String),
-		favicon: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	}),
-)
+export const SavedTab = Schema.Struct({
+	url: Schema.String,
+	zone: TabZone,
+	title: Schema.optionalKey(Schema.String),
+	favicon: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	folder: Schema.optionalKey(Schema.String),
+})
+export type SavedTab = typeof SavedTab.Type
+
+/**
+ * The Favorites, then the Pinned tabs and folders, in the sidebar's order: each folder before what it
+ * holds. A file from before folders is a list of tabs alone.
+ */
+export const SavedTabs = Schema.Array(Schema.Union([SavedTab, SavedFolder]))
 export type SavedTabs = typeof SavedTabs.Type
+
+/** Whether the saved entry is a tab rather than a folder. */
+export const isSavedTab = (entry: SavedTabs[number]): entry is SavedTab => !("kind" in entry)
 
 /**
  * How long a tab can go unseen before it is put to sleep: its page is closed, and it wakes, back where it

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
+import { FolderId, TabId } from "@bark/protocol"
 import { importPlan, parseArcSidebar } from "./arc.ts"
+import { type PinnedTree, placeInPath } from "./pinned.ts"
 
 const tab = (id: string, url: string, title: string | null = null) => [
 	id,
@@ -77,11 +79,18 @@ describe("parseArcSidebar", () => {
 		])
 	})
 
-	it("flattens folders into a path, keeps renamed titles, and drops live folders and pages not on the web", () => {
+	it("gives each tab the folders it is in, keeps renamed titles, and drops live folders and pages not on the web", () => {
 		const work = library?.spaces[0]
 		expect(work?.pinned.map(({ url, title, folders }) => ({ url, title, folders }))).toEqual([
-			{ url: "https://spec.example", title: "The spec", folders: ["Docs"] },
-			{ url: "https://draft.example", title: "Saved draft", folders: ["Docs", "Drafts"] },
+			{ url: "https://spec.example", title: "The spec", folders: [{ id: "docs", name: "Docs" }] },
+			{
+				url: "https://draft.example",
+				title: "Saved draft",
+				folders: [
+					{ id: "docs", name: "Docs" },
+					{ id: "inner", name: "Drafts" },
+				],
+			},
 			{ url: "https://mail.example", title: "Saved loose", folders: [] },
 		])
 	})
@@ -134,5 +143,27 @@ describe("importPlan", () => {
 			pinned: [],
 			skipped: 0,
 		})
+	})
+})
+
+describe("importing Arc's folders", () => {
+	it("rebuilds the chosen space's folders around the tabs that come over", () => {
+		if (library === null) throw new Error("the fixture did not parse")
+		const plan = importPlan(
+			library,
+			{ favorites: false, spaceIds: ["work"], cookies: false, extensionIds: [] },
+			new Set(),
+		)
+		const made = new Map<string, FolderId>()
+		const tree = plan.pinned.reduce<PinnedTree>(
+			(each, item, index) =>
+				placeInPath(each, TabId.make(String(index)), item.folders, made, () =>
+					FolderId.make(`folder-${made.size}`),
+				),
+			[],
+		)
+		const outline = (nodes: PinnedTree): Array<unknown> =>
+			nodes.map((node) => (node._tag === "Tab" ? node.id : { [node.name]: outline(node.children) }))
+		expect(outline(tree)).toEqual([{ Docs: ["0", { Drafts: ["1"] }] }, "2"])
 	})
 })

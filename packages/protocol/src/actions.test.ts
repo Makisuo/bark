@@ -17,6 +17,7 @@ const tab = (id: string, overrides: Partial<Tab>): Tab => ({
 	url: `https://${id}.example`,
 	title: id,
 	zone: "Today",
+	folder: null,
 	favicon: null,
 	loading: false,
 	canGoBack: false,
@@ -55,6 +56,8 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	liveFolders: [],
 	archive: { after: "12Hours", tabs: [] },
 	closedTabs: 0,
+	folders: [],
+	renamingFolder: null,
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: null,
 	peek: null,
@@ -83,6 +86,7 @@ describe("actionAvailable", () => {
 				"ToggleAgentControl",
 				"PlayIntro",
 				"NewPullRequestsFolder",
+				"NewFolder",
 			].toSorted(),
 		)
 	})

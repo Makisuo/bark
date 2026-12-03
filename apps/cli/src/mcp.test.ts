@@ -33,6 +33,7 @@ describe("slimState", () => {
 		url: `https://example.com/${id}`,
 		title,
 		zone: "Today" as const,
+		folder: null,
 		favicon: null,
 		loading: false,
 		canGoBack: false,
