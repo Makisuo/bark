@@ -88,6 +88,7 @@ describe("actionAvailable", () => {
 				"ShowDownloads",
 				"ShowArchive",
 				"ToggleAgentControl",
+				"InstallCommandLineTool",
 				"PlayIntro",
 				"NewPullRequestsFolder",
 				"NewFolder",

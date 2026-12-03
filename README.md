@@ -294,8 +294,15 @@ serves `ControlRpcs` (`packages/control`) on a Unix socket only its user can ope
 menu or the palette turns it off and closes the socket (`agent.json` keeps the choice, `BARK_CONTROL=0`
 forces it off).
 
+**Getting `bark`.** Bark carries it, in `Bark.app/Contents/Resources/bark`. **Install Command Line Tool…**
+(the View menu or the palette) links it to `/usr/local/bin/bark`, asking for an administrator's password
+when that folder is not yours to write, and offers to copy the command that gives Claude Code Bark's tools:
+`claude mcp add bark -- bark mcp`. Bark must be in Applications first, not run from its disk image. In this
+workspace, run it from source (`bun apps/cli/src/main.ts`) or build it (`bun run build` in `apps/cli`, to
+`dist/bark`). It has Bark's version, from `apps/shell/package.json`.
+
 ```sh
-bun apps/cli/src/main.ts open example.com       # or build it: cd apps/cli && bun run build → dist/bark
+bark open example.com
 bark snapshot -i                                # - button "Sign in" [ref=e12]
 bark click @e12
 bark fill @e3 "hello" --submit
@@ -309,8 +316,9 @@ bark mcp --code                                 # code mode: only run_code and s
 
 `bark --help` lists every command; each request in `ControlRpcs` has one, and `bark mcp` offers the same
 requests as tools (`--caps manage,eval` or `all` for more than the core ones; an unknown name is an error).
-`bark launch` starts Bark from this workspace and waits for its socket (`--window background` by default,
-or `hidden`).
+`bark launch` starts Bark and waits for its socket (`--window background` by default, or `hidden`): the
+app `--app` or `BARK_APP` names, else the app that `bark` came with, else this workspace's build, else
+`/Applications/Bark.app`.
 
 - **MCP tools** answer in short text, not JSON with a schema: a page's status is one line
   (`"Title" — url (tab 4) · navigated`), a request that returns nothing says `ok`, `state` lists only the
@@ -402,7 +410,9 @@ protocol.
 the installer, notarizes and staples it with `asc` (signed in with an App Store Connect API key), then
 commits the version and tags `v0.1.2` here, and publishes the DMG as a release on the public
 [bark-releases](https://github.com/Makisuo/bark-releases) repo. Run it from a clean checkout of `main`;
-the DMG is also kept in `release/`. This repo is private, so its commits stay out of the release notes:
+the DMG is also kept in `release/`. The app carries the `bark` command line tool, signed on its own with
+the JIT entitlements its Bun runtime needs (`apps/cli/entitlements.plist`) and skipped by the app's
+signing, which would sign it again without them. This repo is private, so its commits stay out of the release notes:
 write what changed in a Markdown file and pass it as `BARK_RELEASE_NOTES_FILE=notes.md`. `--dry-run` stops
 at the signed DMG.
 

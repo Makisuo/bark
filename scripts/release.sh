@@ -1,9 +1,9 @@
 #!/bin/zsh
 # Usage: scripts/release.sh <version> [--dry-run]      e.g. scripts/release.sh 0.1.2
 #
-# Builds Bark, packs it into a signed Bark.app and the intro-styled installer, notarizes and staples the
-# disk image with `asc`, then bumps the version on main, tags it, and publishes the DMG as a release on
-# the public releases repo (BARK_RELEASES_REPO, Makisuo/bark-releases by default). This repo is private,
+# Builds Bark and its `bark` command line tool (also the MCP server), packs them into a signed Bark.app
+# and the intro-styled installer, notarizes and staples the disk image with `asc`, then bumps the version
+# on main, tags it, and publishes the DMG as a release on the public releases repo (BARK_RELEASES_REPO, Makisuo/bark-releases by default). This repo is private,
 # so its commits stay out of the notes: put what changed, as Markdown, in BARK_RELEASE_NOTES_FILE. Needs: a Developer ID Application identity in the keychain, `asc` signed in with an App Store
 # Connect API key, `gh` signed in, Google Chrome (for the installer's background) and npm.
 # --dry-run stops once the signed DMG is in release/, before notarizing, committing or publishing.
@@ -44,6 +44,7 @@ sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" apps/shell/pack
 bun install --frozen-lockfile >/dev/null
 (cd apps/ui && bunx vite build >/dev/null)
 (cd apps/shell && bun run build >/dev/null)
+(cd apps/cli && bun run build >/dev/null)
 
 # --- Stage the app: the shell's bundles, its two runtime libraries, and the UI as a resource -------
 step "Staging the app"
@@ -61,6 +62,12 @@ console.log(shell.devDependencies.electron)
 " > $WORK/electron-version
 (cd $WORK/app && npm install --omit=dev --no-audit --no-fund --silent)
 
+# --- The command line tool: signed on its own, with the JIT its Bun runtime needs, and left alone by the
+# app's signing (`--osx-sign.ignore` below), which would sign it again without those entitlements. --------
+mkdir -p $WORK/cli
+cp apps/cli/dist/bark $WORK/cli/bark
+codesign --force --options runtime --timestamp --entitlements apps/cli/entitlements.plist -s "$IDENTITY" $WORK/cli/bark
+
 # --- Icon --------------------------------------------------------------------------------------------
 mkdir -p $WORK/Bark.iconset
 for size in 16 32 128 256 512; do
@@ -74,14 +81,15 @@ step "Packaging and signing Bark.app"
 bunx @electron/packager@18.4.4 $WORK/app Bark \
 	--platform=darwin --arch=$ARCH --electron-version=$(cat $WORK/electron-version) \
 	--out=$WORK/out --overwrite --no-prune \
-	--icon=$WORK/Bark.icns --extra-resource=$WORK/ui \
+	--icon=$WORK/Bark.icns --extra-resource=$WORK/ui --extra-resource=$WORK/cli/bark \
 	--app-bundle-id=dev.bark.browser --app-version=$VERSION \
 	--app-category-type=public.app-category.productivity \
 	--protocol=http --protocol-name="Web site URL" \
 	--protocol=https --protocol-name="Secure web site URL" \
-	--osx-sign.identity="$IDENTITY" >/dev/null
+	--osx-sign.identity="$IDENTITY" --osx-sign.ignore='Contents/Resources/bark$' >/dev/null
 APP=$WORK/out/Bark-darwin-$ARCH/Bark.app
 codesign --verify --deep --strict $APP
+$APP/Contents/Resources/bark --version | grep -qx "bark v$VERSION" || { echo "the bundled bark does not run" >&2; exit 1; }
 
 # --- Installer, notarized ------------------------------------------------------------------------
 step "Making the installer"

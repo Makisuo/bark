@@ -6,6 +6,7 @@ import { Arc } from "./arc-import.ts"
 import { ArchiveStore } from "./archive.ts"
 import { Browser } from "./browser.ts"
 import { serveControl } from "./control/Control.ts"
+import { CommandLineTool } from "./cli-install.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
 import { IncomingLinks, listenForLinks } from "./links.ts"
@@ -69,6 +70,7 @@ const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscar
 	Layer.provide(
 		Layer.mergeAll(
 			Arc.layer,
+			CommandLineTool.layer,
 			GitHub.layer,
 			Haptics.layer,
 			IncomingLinks.layer(links),

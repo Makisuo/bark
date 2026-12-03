@@ -106,6 +106,7 @@ const GLYPHS = {
 	OpenUiDevTools: "code",
 	ImportFromArc: "import",
 	ToggleAgentControl: "agent",
+	InstallCommandLineTool: "code",
 	NewPullRequestsFolder: "pull-request",
 	FindInPage: "search",
 	FindNext: "chevron-down",

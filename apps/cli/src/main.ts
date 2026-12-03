@@ -40,8 +40,7 @@ import { join, resolve } from "node:path"
 import { type BarkClient, resolveProfile, withBark } from "./client.ts"
 import { launch } from "./launch.ts"
 import { mcpLayer, parseCaps } from "./mcp.ts"
-
-const VERSION = "0.1.0"
+import { VERSION } from "./version.ts"
 
 const bark = Command.make("bark").pipe(
 	Command.withSharedFlags({

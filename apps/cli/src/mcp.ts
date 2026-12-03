@@ -25,8 +25,7 @@ import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
 import type { Rpc } from "effect/rpc"
 import { apiReference } from "@bark/control/reference"
 import { type BarkClient, discover, makeClient, protocolLayer, type RequestPayload } from "./client.ts"
-
-const VERSION = "0.1.0"
+import { VERSION } from "./version.ts"
 
 const INSTRUCTIONS = `Drives Bark, the browser the user is running, through its control socket.
 Open your own tabs with tab_open (background: true) and pass their tab ids; don't navigate the user's tabs.

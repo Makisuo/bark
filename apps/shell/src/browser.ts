@@ -118,6 +118,7 @@ import { randomUUID } from "node:crypto"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
+import { CLI_LINK, CommandLineTool, MCP_ADD_COMMAND } from "./cli-install.ts"
 import {
 	applyCssScript,
 	boostCss,
@@ -488,6 +489,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 	make: Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
 		const github = yield* GitHub
+		const commandLineTool = yield* CommandLineTool
 		const storage = yield* Storage
 		const arc = yield* Arc
 		const archiveStore = yield* ArchiveStore
@@ -2017,6 +2019,45 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const notify = (message: string, detail: string) =>
 			Effect.promise(() => dialog.showMessageBox(window, { type: "info", message, detail }))
+
+		/**
+		 * Links the `bark` this app carries into `/usr/local/bin`, then says how to give it to an agent, with
+		 * a button that copies the MCP command. A Bark run from this workspace has none to link.
+		 */
+		const installCommandLineTool = () =>
+			void runFork(
+				Effect.gen(function* () {
+					if (!app.isPackaged)
+						return yield* notify(
+							"The bark command comes with the installed app",
+							"In this workspace, run it with “bun apps/cli/src/main.ts” or build it with “bun run build” in apps/cli.",
+						)
+					yield* commandLineTool.install(join(process.resourcesPath, "bark"))
+					const { response } = yield* Effect.promise(() =>
+						dialog.showMessageBox(window, {
+							type: "info",
+							message: "The bark command line tool is installed",
+							detail: `It is at ${CLI_LINK}. “bark --help” lists what it does. To give Claude Code Bark's tools, run:\n\n${MCP_ADD_COMMAND}`,
+							buttons: ["Copy MCP Command", "Done"],
+							defaultId: 0,
+							cancelId: 1,
+						}),
+					)
+					if (response === 0) clipboard.writeText(MCP_ADD_COMMAND)
+				}).pipe(
+					Effect.catchTags({
+						CliInstallCancelled: () => Effect.void,
+						CliInstallFailed: ({ message }) =>
+							Effect.promise(() =>
+								dialog.showMessageBox(window, {
+									type: "warning",
+									message: "The bark command line tool was not installed",
+									detail: message,
+								}),
+							),
+					}),
+				),
+			)
 
 		/** Arc's themes in the file, or none when it is missing or is not Arc's sidebar. */
 		const arcThemesIn = (file: string) =>
@@ -4226,6 +4267,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						),
 						Match.when("ImportFromArc", openArcImport),
 						Match.when("ToggleAgentControl", toggleAgentControl),
+						Match.when("InstallCommandLineTool", installCommandLineTool),
 						Match.when("NewPullRequestsFolder", () =>
 							addLiveFolder(profile, "GitHubPullRequests"),
 						),

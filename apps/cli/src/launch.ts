@@ -1,12 +1,12 @@
 /**
- * `bark launch`: starts Bark from this workspace (there is no packaged app yet) and waits until its
- * control socket is up.
+ * `bark launch`: starts Bark and waits until its control socket is up. The `bark` an installed Bark carries
+ * (`Bark.app/Contents/Resources/bark`) starts that app; one run from this workspace starts its build.
  */
 import { ControlError } from "@bark/control"
 import { discoveryFile } from "@bark/control/paths"
 import { Effect, FileSystem, Option } from "effect"
 import { spawn } from "node:child_process"
-import { existsSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { createRequire } from "node:module"
 import { basename, join } from "node:path"
 import { discover, withBark } from "./client.ts"
@@ -38,6 +38,23 @@ const fromApp = (app: string): Starter | null => {
 	return existsSync(program) ? { program, args: [] } : null
 }
 
+/**
+ * The app bundle `executable` is inside, when it is the `bark` a packaged Bark carries in
+ * `Contents/Resources`, or `null`.
+ */
+export const bundleOf = (executable: string): string | null =>
+	/^(.+\.app)\/Contents\/Resources\/bark$/.exec(executable)?.[1] ?? null
+
+/** The Bark this `bark` came with: `/usr/local/bin/bark` is a link to it, so the link is followed. */
+const fromOwnBundle = (): Starter | null => {
+	try {
+		const app = bundleOf(realpathSync(process.execPath))
+		return app === null ? null : fromApp(app)
+	} catch {
+		return null
+	}
+}
+
 /** Bark built in this workspace, run with the workspace's Electron. */
 const fromWorkspace = (): Starter | null => {
 	if (!existsSync(join(SHELL_DIR, "dist/main.js"))) return null
@@ -51,13 +68,13 @@ const fromWorkspace = (): Starter | null => {
 }
 
 /**
- * Where Bark is: the app `--app` or `BARK_APP` names, else this workspace's build, else the app in
- * /Applications.
+ * Where Bark is: the app `--app` or `BARK_APP` names, else the app this `bark` came with, else this
+ * workspace's build, else the app in /Applications.
  */
 const findBark = (app: Option.Option<string>): Starter | null => {
 	const named = Option.getOrUndefined(app) ?? process.env.BARK_APP
 	if (named !== undefined) return fromApp(named)
-	return fromWorkspace() ?? fromApp("/Applications/Bark.app")
+	return fromOwnBundle() ?? fromWorkspace() ?? fromApp("/Applications/Bark.app")
 }
 
 export const launch = (
