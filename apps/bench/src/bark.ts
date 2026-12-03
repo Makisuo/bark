@@ -79,6 +79,8 @@ export interface Bark {
 		{
 			readonly result: A
 			readonly frames: ReadonlyArray<number>
+			/** How many states the shell sent the UI, and how big the last one is as JSON, in bytes. */
+			readonly states: { readonly sent: number; readonly bytes: number }
 			readonly stalls: ReadonlyArray<number>
 			readonly trace: string
 		},
@@ -87,6 +89,8 @@ export interface Bark {
 	>
 	/** The process the UI's view renders in, to find its frames in a trace. */
 	readonly uiPid: number
+	/** When Bark was started, on the bench's clock (`performance.now()`). */
+	readonly startedAt: number
 	/**
 	 * Runs `run` under the CPU profilers of the UI's renderer and the main process, and gives back their
 	 * profiles as `.cpuprofile` JSON, which Chrome's DevTools and speedscope open.
@@ -101,6 +105,8 @@ export interface Bark {
 }
 
 const Numbers = Schema.Array(Schema.Finite)
+/** BOUNDARY: what the UI's probe gives back when it stops recording. */
+const Stopped = Schema.Struct({ frames: Numbers, states: Schema.Finite, bytes: Schema.Finite })
 const Point = Schema.NullOr(Schema.Tuple([Schema.Finite, Schema.Finite]))
 const encodeCommand = Schema.encodeSync(ShellCommand)
 const decodeState = Schema.decodeUnknownEffect(BrowserState)
@@ -269,6 +275,7 @@ export const launch = Effect.fn("Bark.launch")(function* (profiles: ReadonlyArra
 
 	// BOUNDARY: `electron`'s main export is the path to its binary.
 	const electron = String(createRequire(join(SHELL_DIR, "package.json"))("electron"))
+	const startedAt = performance.now()
 	const child = yield* spawner.spawn(
 		ChildProcess.make(
 			electron,
@@ -578,9 +585,9 @@ export const launch = Effect.fn("Bark.launch")(function* (profiles: ReadonlyArra
 			yield* evaluate(ui, "window.__bench.start()", Schema.Unknown)
 			yield* evaluate(main, "globalThis.__bench.start()", Schema.Unknown)
 			const { result, trace: traced } = yield* trace(run, detailed)
-			const frames = yield* evaluate(ui, "window.__bench.stop()", Numbers)
+			const { frames, states, bytes } = yield* evaluate(ui, "window.__bench.stop()", Stopped)
 			const stalls = yield* evaluate(main, "globalThis.__bench.stop()", Numbers)
-			return { result, frames, stalls, trace: traced }
+			return { result, frames, states: { sent: states, bytes }, stalls, trace: traced }
 		})
 
 	const processes = spawner.string(ChildProcess.make("ps", ["-A", "-o", "pid=,ppid=,rss=,command="])).pipe(
@@ -603,6 +610,7 @@ export const launch = Effect.fn("Bark.launch")(function* (profiles: ReadonlyArra
 		record,
 		profile,
 		uiPid,
+		startedAt,
 		idleFrames: evaluate(ui, "window.__bench.refresh()", Numbers).pipe(
 			Effect.filterOrFail(
 				(times) => times.length > 60,

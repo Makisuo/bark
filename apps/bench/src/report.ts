@@ -25,6 +25,7 @@ export const SavedRun = Schema.Struct({
 			description: Schema.String,
 			refreshMs: Schema.Finite,
 			processes: Schema.Struct({ renderers: Schema.Finite, memoryMb: Schema.Finite }),
+			notes: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 			phases: Schema.Array(
 				Schema.Struct({
 					name: Schema.String,
@@ -48,6 +49,8 @@ export const SavedRun = Schema.Struct({
 						blocked: Schema.Finite,
 					}),
 					latencies: Schema.Record(Schema.String, Latency),
+					// Optional: runs saved before these were measured still compare.
+					states: Schema.optionalKey(Schema.Struct({ sent: Schema.Finite, kb: Schema.Finite })),
 				}),
 			),
 		}),
@@ -92,6 +95,8 @@ export const formatScenario = (result: ScenarioResult, baseline?: SavedRun["resu
 		"main p99",
 		"stalls",
 		"stall max",
+		"states",
+		"state KB",
 		"latency p50 / p95 / max",
 	]
 	const rows = result.phases.map((phase) => {
@@ -111,6 +116,8 @@ export const formatScenario = (result: ScenarioResult, baseline?: SavedRun["resu
 			versus(phase.frames.p99, old?.frames.p99),
 			versus(phase.stalls.overBudget, old?.stalls.overBudget, count),
 			versus(phase.stalls.max, old?.stalls.max),
+			versus(phase.states.sent, old?.states?.sent, count),
+			versus(phase.states.kb, old?.states?.kb, count),
 			latencies,
 		]
 	})
@@ -119,8 +126,12 @@ export const formatScenario = (result: ScenarioResult, baseline?: SavedRun["resu
 	return [
 		`${result.name}: ${result.description}`,
 		"  dropped: frames Chromium dropped; late: drawn without the UI's change, which shows a frame later;",
-		"  main missed / p99: frames the UI's main thread missed, and its frame time; stalls: main process busy > 8.3 ms",
+		"  main missed / p99: frames the UI's main thread missed, and its frame time; stalls: main process busy > 8.3 ms;",
+		"  states: states the shell sent the UI; state KB: the last one's size as JSON",
 		`  ${result.processes.renderers} renderers, ${result.processes.memoryMb} MB; the UI drew a frame every ${ms(result.refreshMs)} ms at rest${refresh}`,
+		...Object.entries(result.notes).map(
+			([key, value]) => `  ${key}: ${versus(value, baseline?.notes?.[key], (v) => v.toFixed(0))} ms`,
+		),
 		...pad([header, ...rows]).map((line) => `  ${line}`),
 	].join("\n")
 }

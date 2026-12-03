@@ -31,11 +31,17 @@ export const UI_PROBE = `(() => {
 		state: null,
 		start() {
 			frames.length = 0
+			states = 0
 			recording = true
 		},
+		/**
+		 * The frames, how many states the shell sent meanwhile, and how big the last one is as JSON: what
+		 * each change costs the shell to encode and send and the UI to decode. Measured once, at the end,
+		 * so the measuring costs no frame.
+		 */
 		stop() {
 			recording = false
-			return frames.slice()
+			return { frames: frames.slice(), states, bytes: JSON.stringify(bench.state ?? null).length }
 		},
 		when(selector, token, timeout) {
 			const done = () => requestAnimationFrame(() => globalThis.${UI_BINDING}(token))
@@ -75,7 +81,11 @@ export const UI_PROBE = `(() => {
 			})
 		},
 	}
-	window.bark.onState((state) => (bench.state = state))
+	let states = 0
+	window.bark.onState((state) => {
+		bench.state = state
+		if (recording) states++
+	})
 	// The shell sends the state as it changes; asked, it sends it now, for a probe that came in after.
 	window.bark.ready()
 	window.__bench = bench

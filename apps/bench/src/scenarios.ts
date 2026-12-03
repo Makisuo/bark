@@ -31,6 +31,8 @@ export interface PhaseResult {
 	readonly stalls: StallStats
 	/** How long each kind of step took to show, in ms. */
 	readonly latencies: Readonly<Record<string, LatencyStats>>
+	/** How many states the shell sent the UI, and the size of the last one as JSON, in KB. */
+	readonly states: { readonly sent: number; readonly kb: number }
 }
 
 export interface ScenarioResult {
@@ -40,13 +42,20 @@ export interface ScenarioResult {
 	readonly refreshMs: number
 	readonly phases: ReadonlyArray<PhaseResult>
 	readonly processes: { readonly renderers: number; readonly memoryMb: number }
+	/** What the scenario measured once rather than per phase, such as how long launching took, in ms. */
+	readonly notes: Readonly<Record<string, number>>
 }
 
 export interface Scenario {
 	readonly name: string
 	readonly description: string
 	readonly profiles: (site: TestSite["Service"]) => ReadonlyArray<SeedProfile>
-	readonly run: (bark: Bark, site: TestSite["Service"], measure: Measure) => Effect.Effect<void, Failure>
+	readonly run: (
+		bark: Bark,
+		site: TestSite["Service"],
+		measure: Measure,
+		note: (name: string, ms: number) => Effect.Effect<void>,
+	) => Effect.Effect<void, Failure>
 }
 
 type Failure = BenchError | CdpError
@@ -161,27 +170,38 @@ const tabSwitching: Scenario = {
 		}),
 }
 
-const PINNED = 150
-const FAVORITES = 10
-const OPEN = 40
-
-const manyTabs: Scenario = {
-	name: "many-tabs",
-	description: `${FAVORITES} Favorites and ${PINNED} Pinned tabs asleep, ${OPEN} Today tabs open`,
+/**
+ * A profile as a heavy user's is: Favorites and Pinned tabs that came back asleep, and Today tabs opened
+ * while it runs. Measures how long the sidebar takes to come up with the saved tabs, opening the Today
+ * tabs, sitting idle, clicking between open tabs, waking sleeping ones and scrolling the sidebar.
+ */
+const lotsOfTabs = (name: string, favorites: number, pinned: number, open: number): Scenario => ({
+	name,
+	description: `${favorites} Favorites and ${pinned} Pinned tabs asleep, ${open} Today tabs open (${favorites + pinned + open} in all)`,
 	profiles: (site) => [
 		{
 			name: "Personal",
-			favorites: range(FAVORITES, 1000).map(site.url),
-			pinned: range(PINNED, 2000).map(site.url),
+			favorites: range(favorites, 10_000).map(site.url),
+			pinned: range(pinned, 20_000).map(site.url),
 		},
 	],
-	run: (bark, site, measure) =>
+	run: (bark, site, measure, note) =>
 		Effect.gen(function* () {
-			yield* bark.until("the saved tabs", (state) => state.tabs.length >= FAVORITES + PINNED)
+			const saved = yield* bark.until(
+				"the saved tabs",
+				(state) => state.tabs.length >= favorites + pinned,
+			)
+			// The last saved row is the last the sidebar draws. It is seen at the frame after it is drawn or at
+			// the next look at the state (every 50 ms), whichever is later.
+			const last = saved.tabs.at(-1)
+			if (last !== undefined) {
+				const drawn = yield* yield* bark.painted(row(last.id))
+				if (drawn !== null) yield* note("sidebar drawn after launch", drawn - bark.startedAt)
+			}
 			yield* closeStrays(bark, "localhost")
-			const urls = range(OPEN).map(site.url)
+			const urls = range(open).map(site.url)
 			yield* measure(
-				`open ${OPEN} tabs, one every 100 ms`,
+				`open ${open} tabs, one every 100 ms`,
 				openToday(bark, urls, 100).pipe(Effect.as({})),
 			)
 			yield* Effect.sleep("2 seconds")
@@ -191,14 +211,15 @@ const manyTabs: Scenario = {
 			const today = tabsIn(state, "Today")
 			yield* measure("click between open tabs", clickThrough(bark, walk(today, 30, 7), 150))
 
-			// A sleeping tab wakes when it is selected: its page is made and loads.
-			const pinned = tabsIn(state, "Pinned")
+			// A sleeping tab wakes when it is selected: its page is made and loads. The walk spreads over the
+			// whole of Pinned, so it reaches rows far down the list.
+			const sleeping = tabsIn(state, "Pinned")
 			yield* measure(
 				"wake sleeping Pinned tabs",
 				Effect.gen(function* () {
 					const selected: Array<number | null> = []
 					const painted: Array<number | null> = []
-					for (const tab of walk(pinned, 15, 9)) {
+					for (const tab of walk(sleeping, 15, Math.max(9, Math.floor(sleeping.length / 15)))) {
 						const drawn = yield* bark.painted(selectedRow(tab.id))
 						const paint = yield* bark.shown(tab.url, "paint")
 						const start = performance.now()
@@ -224,7 +245,11 @@ const manyTabs: Scenario = {
 				}),
 			)
 		}),
-}
+})
+
+const manyTabs = lotsOfTabs("many-tabs", 10, 150, 40)
+/** An Arc import's worth: a thousand tabs, nearly all of them asleep, as they come back at launch. */
+const thousandTabs = lotsOfTabs("thousand-tabs", 20, 930, 50)
 
 const PROFILES = 4
 const PROFILE_PINNED = 30
@@ -339,7 +364,7 @@ const profileSwitching: Scenario = {
 		}),
 }
 
-export const SCENARIOS: ReadonlyArray<Scenario> = [tabSwitching, manyTabs, profileSwitching]
+export const SCENARIOS: ReadonlyArray<Scenario> = [tabSwitching, manyTabs, thousandTabs, profileSwitching]
 
 /**
  * Starts Bark for the scenario, runs it, and puts together what it measured. With `profiles`, each phase
@@ -379,7 +404,7 @@ export const runScenario = (scenario: Scenario, profiles?: string, traces?: stri
 									}),
 									Effect.map(({ result }) => result),
 								)
-					const { result, frames, stalls, trace } = yield* bark.record(
+					const { result, frames, states, stalls, trace } = yield* bark.record(
 						profiled,
 						traces !== undefined,
 					)
@@ -395,6 +420,7 @@ export const runScenario = (scenario: Scenario, profiles?: string, traces?: stri
 					phases.push({
 						name,
 						compositor,
+						states: { sent: states.sent, kb: Math.round(states.bytes / 1024) },
 						frames: frameStats(frames, refreshMs),
 						stalls: stallStats(stalls),
 						latencies: Object.fromEntries(
@@ -402,7 +428,9 @@ export const runScenario = (scenario: Scenario, profiles?: string, traces?: stri
 						),
 					})
 				})
-			yield* scenario.run(bark, site, measure)
+			const notes: Record<string, number> = {}
+			const note = (key: string, ms: number) => Effect.sync(() => void (notes[key] = ms))
+			yield* scenario.run(bark, site, measure, note)
 			const processes = yield* bark.processes
 			const result: ScenarioResult = {
 				name: scenario.name,
@@ -410,6 +438,7 @@ export const runScenario = (scenario: Scenario, profiles?: string, traces?: stri
 				refreshMs,
 				phases,
 				processes,
+				notes,
 			}
 			return result
 		}),
