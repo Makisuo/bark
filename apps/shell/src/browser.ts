@@ -634,6 +634,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let fullScreenForPage = false
 		/** The tabs whose video went into Picture in Picture on its own as they were left. */
 		const autoPictured = new Set<TabId>()
+		/** Whether Bark was left (another app, minimized, hidden) and its window has not had the focus since. */
+		let appLeft = false
 		/** Every theme, and in `themeId` the active profile's: the one the window shows. */
 		let themes = savedThemes.read(yield* storage.read(themesFile))
 		const themesSave = yield* makeTimer
@@ -1717,6 +1719,48 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
+		/**
+		 * Floats the tab's video playing with sound in Picture in Picture, to come back when it is seen again.
+		 * The page answers a moment later: when the tab is back in sight by then (a quick ⌘-Tab there and
+		 * back, a tab left and selected again), the video comes straight back rather than floating over it.
+		 */
+		const floatVideo = (id: TabId, contents: Electron.WebContents) =>
+			void runFork(
+				autoPictureInPicture(contents).pipe(
+					Effect.flatMap((result) => {
+						if (result !== "Entered") return Effect.void
+						if (!appLeft && isShown(id) && !tearingDown())
+							return Effect.asVoid(exitPictureInPicture(contents))
+						autoPictured.add(id)
+						return Effect.void
+					}),
+				),
+			)
+
+		/**
+		 * Bark left for another app, minimized or hidden: the video playing in a tab on screen floats on, as
+		 * it does when the tab is left for another.
+		 */
+		const floatShownVideos = () => {
+			if (tearingDown()) return
+			appLeft = true
+			for (const each of shownTabs()) {
+				const contents = live(each)
+				if (contents !== undefined) floatVideo(each.id, contents)
+			}
+		}
+
+		/** Back in the window, the videos that floated as Bark was left come back to their tabs on screen. */
+		const landShownVideos = () => {
+			if (tearingDown()) return
+			appLeft = false
+			for (const each of shownTabs()) {
+				const contents = live(each)
+				if (contents !== undefined && autoPictured.delete(each.id))
+					void runFork(exitPictureInPicture(contents))
+			}
+		}
+
 		/** Takes the tab off the screen; it was last seen now. */
 		const hide = (shown: OpenTab) => {
 			shown.lastShown = Date.now()
@@ -1724,16 +1768,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (contents !== undefined) {
 				// Its full screen ends with it, and the video it was playing floats on, as in Arc.
 				if (shown.id === fullScreenTab) void runFork(exitPageFullScreen(contents))
-				const id = shown.id
-				void runFork(
-					autoPictureInPicture(contents).pipe(
-						Effect.tap((result) =>
-							Effect.sync(() => {
-								if (result === "Entered") autoPictured.add(id)
-							}),
-						),
-					),
-				)
+				floatVideo(shown.id, contents)
 			}
 			// A tab an agent drives stays in the window, under the one shown, so it keeps rendering.
 			if (shown.view !== null && !isDriven(shown.id)) window.contentView.removeChildView(shown.view)
@@ -4321,6 +4356,19 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlayDeadline.cancel()
 		})
 		window.on("closed", () => app.quit())
+		// Leaving Bark floats the video on screen, as leaving its tab does. On macOS that is the app no
+		// longer being the active one, so a Little Arc, a detached DevTools or the floating player itself
+		// taking the focus does not count; elsewhere, the focus going to no window of Bark's.
+		if (process.platform === "darwin") app.on("did-resign-active", floatShownVideos)
+		else
+			window.on("blur", () =>
+				setImmediate(() => {
+					if (BaseWindow.getFocusedWindow() === null) floatShownVideos()
+				}),
+			)
+		window.on("minimize", floatShownVideos)
+		window.on("hide", floatShownVideos)
+		window.on("focus", landShownVideos)
 		layout()
 		stackOverlay()
 		void loadUi(ui.webContents)

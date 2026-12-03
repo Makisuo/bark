@@ -237,7 +237,8 @@ the artwork or the title to go to the tab. It shows the tab heard most recently,
 one that was paused, and stays for a paused tab until the tab loads another page, sleeps or closes. A tab
 row whose page is making sound shows a speaker; click it to mute the tab (a muted tab keeps a crossed-out
 speaker to unmute it). A tab left while it plays a video with sound floats the video in Picture in
-Picture, and takes it back on return.
+Picture, and takes it back on return. So does Bark itself: switching to another app, minimizing or hiding
+the window floats the video on screen, and coming back to the window takes it back.
 
 The title, artist and artwork come from the page's Media Session when it sets one, and otherwise the
 player shows the tab's title and icon. A preload each tab's page runs, in its top frame (`apps/shell/src/media-preload.ts`),
