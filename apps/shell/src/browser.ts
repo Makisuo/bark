@@ -53,6 +53,9 @@ import {
 	Channel,
 	Overlay,
 	type PaletteMode,
+	type PermissionPrompt,
+	type PromptAnswer,
+	type PromptId,
 	nextProfileIcon,
 	nextProfileName,
 	nextProfileTheme,
@@ -145,10 +148,13 @@ import {
 	originOf,
 	permissionsAsked,
 	permissionsFor,
-	permits,
+	undecided,
+	verdictFor,
+	withAnswer,
 	withoutOrigin,
 	withSetting,
 } from "./permissions.ts"
+import { makePrompts } from "./prompts.ts"
 import {
 	encodeSavedProfiles,
 	profileDir,
@@ -675,6 +681,30 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}
 		}
 
+		/** The permission requests waiting for an answer, every profile's, and what pages were allowed once. */
+		const prompts = makePrompts()
+
+		/** What the page in the tab was allowed once, for `verdictFor` and `undecided`. */
+		const grantedOnceIn =
+			(tab: TabId | undefined, origin: string | null) =>
+			(permission: SitePermission): boolean =>
+				tab !== undefined && origin !== null && prompts.grantedOnce(tab, origin, permission)
+
+		/** What the shown tab's first request still asks, for the prompt; `null` when it waits for nothing. */
+		const promptShown = (): PermissionPrompt | null => {
+			const shown = shownTab()
+			const request = shown === undefined ? undefined : prompts.first(shown.id)
+			if (request === undefined) return null
+			const { id, origin, embedder, tab } = request
+			const permissions = undecided(
+				profile.decisions,
+				origin,
+				request.permissions,
+				grantedOnceIn(tab, origin),
+			)
+			return { id, origin, embedder, permissions }
+		}
+
 		const activeSite = (): Site | null => {
 			const contents = active()
 			return contents === undefined ? null : siteOf(contents)
@@ -707,6 +737,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			sidebarWidth,
 			overlay,
 			site: activeSite(),
+			prompt: promptShown(),
 			extensions: profile.session.extensions
 				.getAllExtensions()
 				.map(({ id, name, version }) => ({ id, name, version, pinned: profile.pinned.has(id) })),
@@ -1243,6 +1274,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			layout()
 			profile.extensions.selectTab(view.webContents)
 			if (overlay === null) view.webContents.focus()
+			// A request the tab made in the background is asked now that it shows.
+			syncPrompt()
 			publish()
 		}
 
@@ -1343,6 +1376,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (profile.activeTabId !== null) return select(profile.activeTabId)
 			if (overlay?._tag === "SiteControls" || overlay?._tag === "Find") closeOverlay()
 			ui.webContents.focus()
+			syncPrompt()
 			publish()
 		}
 
@@ -1402,7 +1436,88 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlayDeadline.restart(deadline, Effect.sync(finishOverlayExit))
 			const focused = active() ?? ui.webContents
 			focused.focus()
+			// The palette or a popover opened over a prompt; closed, it gives the prompt back.
+			syncPrompt()
 			publish()
+		}
+
+		/**
+		 * Opens the prompt while the shown tab has a request waiting and nothing else is over the page, and
+		 * closes it once the tab waits for nothing. Another overlay opened over the prompt takes its place
+		 * and leaves the request waiting, which `closeOverlay` brings back.
+		 */
+		const syncPrompt = () => {
+			if (tearingDown()) return
+			const shown = shownTab()
+			const waiting = shown !== undefined && prompts.first(shown.id) !== undefined
+			if (waiting && overlay === null) openOverlay(Overlay.cases.PermissionPrompt.make({}))
+			else if (!waiting && overlay?._tag === "PermissionPrompt") closeOverlay()
+			else publish()
+		}
+
+		/**
+		 * Answers every waiting request that no longer needs anyone: an answer remembered for its origin, a
+		 * page allowed once, or the site controls deciding it while it waited.
+		 */
+		const settlePrompts = () => {
+			prompts.settle((request) => {
+				const owner = tabs.get(request.tab)?.profile
+				if (owner === undefined) return false
+				const verdict = verdictFor(
+					owner.decisions,
+					request.origin,
+					request.permissions,
+					grantedOnceIn(request.tab, request.origin),
+				)
+				return verdict === "Ask" ? undefined : verdict === "Allow"
+			})
+			syncPrompt()
+		}
+
+		/**
+		 * The person answered the prompt. Allow and Block are remembered for the origin, which settles this
+		 * request and any other waiting on the same; Allow Once grants this page; Dismiss refuses this request.
+		 */
+		const answerPrompt = (id: PromptId, answer: PromptAnswer) => {
+			const request = prompts.get(id)
+			const owner = request === undefined ? undefined : tabs.get(request.tab)?.profile
+			if (request === undefined || owner === undefined) return
+			const { tab, origin } = request
+			const asking = undecided(owner.decisions, origin, request.permissions, grantedOnceIn(tab, origin))
+			Match.value(answer).pipe(
+				Match.whenOr("Allow", "Block", (setting) =>
+					savePermissions(withAnswer(owner.decisions, origin, asking, setting), owner),
+				),
+				Match.when("AllowOnce", () => prompts.grantOnce(tab, origin, asking)),
+				Match.when("Dismiss", () => prompts.refuse(id)),
+				Match.exhaustive,
+			)
+			settlePrompts()
+		}
+
+		/**
+		 * A site, or a frame in it, asked for permissions. Blocked or allowed, it has its answer at once;
+		 * otherwise it waits for the prompt in its tab, shown when the tab is. Only a tab can show a prompt
+		 * and only an origin can be remembered, so a page that is neither (a popup window, a `file:` page) is
+		 * refused what is still Ask.
+		 */
+		const requestPermission = (
+			owner: Profile,
+			contents: Electron.WebContents,
+			details: Electron.PermissionRequest,
+			permissions: ReadonlyArray<SitePermission>,
+			respond: (granted: boolean) => void,
+		) => {
+			const tab = tabIdOf(contents)
+			const origin = originOf(details.requestingUrl)
+			const verdict = verdictFor(owner.decisions, origin, permissions, grantedOnceIn(tab, origin))
+			if (verdict !== "Ask" || tab === undefined || origin === null || tearingDown()) {
+				return respond(verdict === "Allow")
+			}
+			const page = originOf(contents.getURL())
+			const embedder = !details.isMainFrame && page !== origin ? page : null
+			prompts.add({ tab, origin, embedder, permissions }, respond)
+			syncPrompt()
 		}
 
 		let shown = false
@@ -1650,6 +1765,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				else if (owner === profile && (overlay?._tag === "SiteControls" || overlay?._tag === "Find"))
 					closeOverlay()
 			}
+			syncPrompt()
 			publish()
 		}
 
@@ -1711,6 +1827,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const savePermissions = (next: ReadonlyArray<Decision>, owner = profile) => {
 			owner.decisions = next
 			write(sitePermissionsFile(owner), encodeDecisions(next))
+			// A request waiting on what was just decided has its answer.
+			settlePrompts()
 			publish()
 		}
 
@@ -2370,6 +2488,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Until the page names itself, a visit keeps the title and icon its URL had.
 			contents.on("did-navigate", (_event, url) => {
 				remember(open, url, "", false)
+				// A new document: the last one's requests and its Allow Once go with it.
+				prompts.forget(open.id)
+				syncPrompt()
 				// Its matches were the page it left; the find bar closes with them.
 				if (finding?.tab === open.id) closeOverlay()
 				// A new document starts with no media of its own: the old one's report goes, and the player with it.
@@ -2671,6 +2792,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			open.heardAt = null
 			open.media = null
 			tabOfContents.delete(contents.id)
+			// Its page is gone, and with it what the page asked for and was allowed once.
+			prompts.forget(open.id)
 			leavePageFullScreen(open.id)
 			autoPictured.delete(open.id)
 			window.contentView.removeChildView(view)
@@ -2692,7 +2815,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		/** Puts to sleep the tabs left unseen for an hour, but not one a profile shows or one in use. */
+		/** Puts to sleep the tabs left unseen for an hour, but not one a profile shows, one in use or one asking. */
 		const sleepIdleTabs = () => {
 			if (tearingDown()) return
 			const now = Date.now()
@@ -2700,7 +2823,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const open of tabs.values()) {
 				const contents = live(open)
 				if (contents === undefined) continue
-				const busy = contents.isCurrentlyAudible() || contents.isDevToolsOpened() || isDriven(open.id)
+				// A tab waiting for its prompt keeps its page, or sleeping would refuse the request unasked.
+				const busy =
+					contents.isCurrentlyAudible() ||
+					contents.isDevToolsOpened() ||
+					isDriven(open.id) ||
+					prompts.first(open.id) !== undefined
 				if (sleepy({ current: current.has(open.id), busy, lastShown: open.lastShown }, now))
 					sleep(open)
 			}
@@ -2940,6 +3068,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ShareSite: ({ x, y }) => shareSite(x, y),
 				CaptureSite: () => void runFork(captureSite),
 				SetSitePermission: ({ permission, setting }) => setSitePermission(permission, setting),
+				AnswerPermissionPrompt: ({ id, answer }) => answerPrompt(id, answer),
 				ToggleSiteMuted: toggleSiteMuted,
 				ToggleTabMuted: ({ id }) => toggleTabMuted(id),
 				ControlMedia: ({ id, action }) => controlMedia(id, action),
@@ -3251,21 +3380,30 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			profileSession.extensions.on("extension-unloaded", publish)
 
 			/**
-			 * The site controls decide these four per site. Everything is granted unless the site was
-			 * blocked, which is what Electron does with no handler: there is no prompt to ask with yet.
+			 * The site controls decide these four per site, and a request for one still at Ask waits for the
+			 * prompt (`requestPermission`). What they do not cover is granted, as Electron does with no handler.
 			 */
-			profileSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+			profileSession.setPermissionRequestHandler((contents, permission, callback, details) => {
 				const mediaTypes = "mediaTypes" in details ? (details.mediaTypes ?? []) : []
-				const asked = permissionsAsked(permission, mediaTypes)
-				callback(permits(owner.decisions, originOf(details.requestingUrl), asked))
+				requestPermission(
+					owner,
+					contents,
+					details,
+					permissionsAsked(permission, mediaTypes),
+					callback,
+				)
 			})
+			/**
+			 * A check only reads a permission, and Electron can answer it only yes or no, not "would ask": so
+			 * a permission still at Ask reads as not granted until the site requests it and is allowed.
+			 */
 			profileSession.setPermissionCheckHandler(
-				(_contents, permission, requestingOrigin, { mediaType }) =>
-					permits(
-						owner.decisions,
-						originOf(requestingOrigin),
-						permissionsAsked(permission, mediaType === undefined ? [] : [mediaType]),
-					),
+				(contents, permission, requestingOrigin, { mediaType }) => {
+					const origin = originOf(requestingOrigin)
+					const tab = contents === null ? undefined : tabIdOf(contents)
+					const asked = permissionsAsked(permission, mediaType === undefined ? [] : [mediaType])
+					return verdictFor(owner.decisions, origin, asked, grantedOnceIn(tab, origin)) === "Allow"
+				},
 			)
 
 			const extensionsPath = extensionsPathOf({ id, dir })

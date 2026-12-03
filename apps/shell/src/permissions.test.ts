@@ -6,7 +6,9 @@ import {
 	originOf,
 	permissionsAsked,
 	permissionsFor,
-	permits,
+	undecided,
+	verdictFor,
+	withAnswer,
 	withoutOrigin,
 	withSetting,
 } from "./permissions.ts"
@@ -99,20 +101,50 @@ describe("permissionsAsked", () => {
 	})
 })
 
-describe("permits", () => {
+describe("verdictFor", () => {
 	it("refuses a call that needs the blocked camera, even with the microphone allowed", () => {
 		const decisions = withSetting(blocked, SITE, "Microphone", "Allow")
-		expect(permits(decisions, SITE, permissionsAsked("media", ["audio", "video"]))).toBe(false)
-		expect(permits(decisions, SITE, permissionsAsked("media", ["audio"]))).toBe(true)
+		expect(verdictFor(decisions, SITE, permissionsAsked("media", ["audio", "video"]))).toBe("Block")
+		expect(verdictFor(decisions, SITE, permissionsAsked("media", ["audio"]))).toBe("Allow")
 	})
 
-	it("grants what nobody decided about, and what the site controls do not cover", () => {
-		expect(permits(blocked, SITE, ["Location"])).toBe(true)
-		expect(permits(blocked, SITE, permissionsAsked("fullscreen", []))).toBe(true)
+	it("asks about what nobody decided, and grants what the site controls do not cover", () => {
+		expect(verdictFor(blocked, SITE, ["Location"])).toBe("Ask")
+		expect(verdictFor(blocked, SITE, permissionsAsked("fullscreen", []))).toBe("Allow")
+	})
+
+	it("asks while one permission of a call is undecided", () => {
+		const decisions = withSetting([], SITE, "Camera", "Allow")
+		expect(verdictFor(decisions, SITE, ["Camera", "Microphone"])).toBe("Ask")
+	})
+
+	it("grants what the page was allowed once", () => {
+		expect(verdictFor([], SITE, ["Location"], (permission) => permission === "Location")).toBe("Allow")
 	})
 
 	it("does not apply one site's block to another, or to a page without an origin", () => {
-		expect(permits(blocked, "https://other.example", ["Camera"])).toBe(true)
-		expect(permits(blocked, null, ["Camera"])).toBe(true)
+		expect(verdictFor(blocked, "https://other.example", ["Camera"])).toBe("Ask")
+		expect(verdictFor(blocked, null, ["Camera"])).toBe("Ask")
+	})
+})
+
+describe("undecided", () => {
+	it("leaves out what was allowed, blocked or granted once", () => {
+		const decisions = withSetting(blocked, SITE, "Microphone", "Allow")
+		const asked = ["Camera", "Microphone", "Location", "Notifications"] as const
+		expect(undecided(decisions, SITE, asked, (permission) => permission === "Location")).toEqual([
+			"Notifications",
+		])
+	})
+})
+
+describe("withAnswer", () => {
+	it("remembers the answer for every permission the prompt asked about", () => {
+		const answered = withAnswer(blocked, "https://other.example", ["Camera", "Microphone"], "Allow")
+		expect(permissionsFor(answered, "https://other.example")).toMatchObject({
+			Camera: "Allow",
+			Microphone: "Allow",
+		})
+		expect(permissionsFor(answered, SITE).Camera).toBe("Block")
 	})
 })

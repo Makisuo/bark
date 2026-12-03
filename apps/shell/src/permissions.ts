@@ -1,7 +1,7 @@
 /**
  * What each site was allowed or refused in the site controls, as it is saved in the profile and asked on
  * every permission request. Pure, so it is tested without Electron; `browser.ts` reads and writes the
- * file and hands Chromium's requests to `permits`.
+ * file, hands Chromium's requests to `verdictFor`, and prompts for those it says to `Ask` about.
  */
 import {
 	type PermissionSetting,
@@ -85,12 +85,44 @@ export const permissionsAsked = (
 	)
 }
 
-/**
- * Whether `origin` gets what it asked for: yes unless one of the permissions is blocked for it. `Ask`
- * grants, as the browser did before sites could be decided about, so only `Block` changes anything yet.
- */
-export const permits = (
+/** What a request gets without asking anyone: refused, granted, or held for the person to answer. */
+export type Verdict = "Allow" | "Block" | "Ask"
+
+/** Whether this page was granted `permission` once (Allow Once), which counts as allowed until it goes. */
+export type GrantedOnce = (permission: SitePermission) => boolean
+
+const notGranted: GrantedOnce = () => false
+
+/** The permissions `origin` asked for that nobody decided about, and the page was not granted once. */
+export const undecided = (
 	decisions: ReadonlyArray<Decision>,
 	origin: string | null,
 	asked: ReadonlyArray<SitePermission>,
-): boolean => asked.every((permission) => settingFor(decisions, origin, permission) !== "Block")
+	grantedOnce: GrantedOnce = notGranted,
+): ReadonlyArray<SitePermission> =>
+	asked.filter(
+		(permission) => settingFor(decisions, origin, permission) === "Ask" && !grantedOnce(permission),
+	)
+
+/**
+ * What `origin` gets for what it asked: refused if one of the permissions is blocked, granted once every
+ * one is allowed (a permission the site controls do not cover asks for nothing), and otherwise asked.
+ */
+export const verdictFor = (
+	decisions: ReadonlyArray<Decision>,
+	origin: string | null,
+	asked: ReadonlyArray<SitePermission>,
+	grantedOnce: GrantedOnce = notGranted,
+): Verdict => {
+	if (asked.some((permission) => settingFor(decisions, origin, permission) === "Block")) return "Block"
+	return undecided(decisions, origin, asked, grantedOnce).length === 0 ? "Allow" : "Ask"
+}
+
+/** The decisions with every one of `permissions` set to `setting` for `origin`: a prompt's answer. */
+export const withAnswer = (
+	decisions: ReadonlyArray<Decision>,
+	origin: string,
+	permissions: ReadonlyArray<SitePermission>,
+	setting: "Allow" | "Block",
+): ReadonlyArray<Decision> =>
+	permissions.reduce((next, permission) => withSetting(next, origin, permission, setting), decisions)

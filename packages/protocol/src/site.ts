@@ -58,6 +58,8 @@ export const Overlay = Schema.TaggedUnion({
 	Intro: {},
 	/** A page floating over the tab a link opened it from (`BrowserState.peek`). */
 	Peek: {},
+	/** A site's permission request, under the address bar; `BrowserState.prompt` says what it asks. */
+	PermissionPrompt: {},
 })
 export type Overlay = typeof Overlay.Type
 
@@ -74,6 +76,51 @@ export type PermissionSetting = typeof PermissionSetting.Type
 /** The setting a click on a permission's row moves it to: Ask, Allow, Block, and round again. */
 export const nextPermissionSetting = (setting: PermissionSetting): PermissionSetting =>
 	setting === "Ask" ? "Allow" : setting === "Allow" ? "Block" : "Ask"
+
+export const PromptId = Schema.String.pipe(Schema.brand("PromptId"))
+export type PromptId = typeof PromptId.Type
+
+/**
+ * A request the shell holds until the person answers it: the active tab's site, or a frame in it, asks
+ * for permissions that are still `Ask` for it.
+ */
+export const PermissionPrompt = Schema.Struct({
+	id: PromptId,
+	/** Who asks: the page's origin, or the frame's when a frame asks. */
+	origin: Schema.String,
+	/** The page's origin when a frame of another origin asks, which the prompt names too. */
+	embedder: Schema.NullOr(Schema.String),
+	permissions: Schema.Array(SitePermission),
+})
+export type PermissionPrompt = typeof PermissionPrompt.Type
+
+/**
+ * How the person answered a prompt. `Allow` and `Block` are remembered for the origin, `AllowOnce` grants
+ * this page until it navigates or closes, and `Dismiss` (Escape, a press outside) refuses this request only.
+ */
+export const PromptAnswer = Schema.Literals(["Allow", "AllowOnce", "Block", "Dismiss"])
+export type PromptAnswer = typeof PromptAnswer.Type
+
+const PERMISSION_WISHES = {
+	Camera: "use your camera",
+	Microphone: "use your microphone",
+	Location: "know your location",
+	Notifications: "show notifications",
+} satisfies Record<SitePermission, string>
+
+/** What the site asks, as the prompt says it: "use your camera and use your microphone" reads as one. */
+export const promptWish = (permissions: ReadonlyArray<SitePermission>): string => {
+	const media = permissions.includes("Camera") && permissions.includes("Microphone")
+	const wishes = [
+		...(media ? ["use your camera and microphone"] : []),
+		...permissions
+			.filter((each) => !media || (each !== "Camera" && each !== "Microphone"))
+			.map((each) => PERMISSION_WISHES[each]),
+	]
+	return wishes.length <= 1
+		? (wishes[0] ?? "")
+		: `${wishes.slice(0, -1).join(", ")} and ${wishes.at(-1) ?? ""}`
+}
 
 export const SitePermissions = Schema.Struct({
 	Camera: PermissionSetting,

@@ -249,7 +249,8 @@ const Extensions = (h: H, browser: BrowserState) =>
 		),
 	)
 
-const PERMISSION_GLYPHS = {
+/** Each permission's glyph, here and in the permission prompt. */
+export const PERMISSION_GLYPHS = {
 	Camera: "video",
 	Microphone: "microphone",
 	Location: "location",

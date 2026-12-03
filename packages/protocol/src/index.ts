@@ -15,7 +15,18 @@ import { LittleArc, LittleArcId, LittleArcNavigation, Peek } from "./links.ts"
 import { FolderId, PinnedFolder } from "./folders.ts"
 import { LiveFolder, LiveFolderId } from "./live-folders.ts"
 import { MediaAction } from "./media.ts"
-import { Overlay, PaletteMode, PermissionSetting, Rect, Site, SitePermission, ZoomDirection } from "./site.ts"
+import {
+	Overlay,
+	PaletteMode,
+	PermissionPrompt,
+	PermissionSetting,
+	PromptAnswer,
+	PromptId,
+	Rect,
+	Site,
+	SitePermission,
+	ZoomDirection,
+} from "./site.ts"
 import { Backdrop, Scheme, Theme, ThemeId } from "./theme.ts"
 
 export const TabId = Schema.String.pipe(Schema.brand("TabId"))
@@ -150,6 +161,11 @@ export const BrowserState = Schema.Struct({
 	overlay: Schema.NullOr(Overlay),
 	/** The active tab's site, for the site controls, or `null` when no tab is open. */
 	site: Schema.NullOr(Site),
+	/**
+	 * The active tab's first permission request waiting for an answer, or `null`. The shell opens the
+	 * `PermissionPrompt` overlay for it when nothing else is over the page.
+	 */
+	prompt: Schema.NullOr(PermissionPrompt),
 	/** The active profile's `Electron.Session` partition, for `<browser-action-list>`. */
 	partition: Schema.String,
 	/** Every theme to choose from: the presets, then the user's own and those imported from Arc. */
@@ -251,6 +267,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	CaptureSite: {},
 	/** Allows, blocks or forgets `permission` for the active tab's origin. */
 	SetSitePermission: { permission: SitePermission, setting: PermissionSetting },
+	/** Answers the permission prompt `id`; the shell drops an answer to a request that is gone. */
+	AnswerPermissionPrompt: { id: PromptId, answer: PromptAnswer },
 	ToggleSiteMuted: {},
 	/** Mutes the tab, or lets it be heard again: its row's speaker, and the media player's. */
 	ToggleTabMuted: { id: TabId },
@@ -471,7 +489,11 @@ export {
 	nextPermissionSetting,
 	Overlay,
 	PaletteMode,
+	PermissionPrompt,
 	PermissionSetting,
+	PromptAnswer,
+	PromptId,
+	promptWish,
 	Rect,
 	Site,
 	SITE_PERMISSIONS,

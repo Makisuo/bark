@@ -1527,6 +1527,82 @@ html[data-view="overlay"] body {
 	outline-offset: -2px;
 }
 
+/*
+ * The permission prompt (`PermissionPrompt.ts`) is the site controls' popover, hung from the start of the
+ * address instead of the sliders: a glyph per permission, who asks, and three answers, Allow the loudest.
+ */
+.prompt-layer {
+	--site-width: 320px;
+}
+
+/* With the sidebar hidden there is no address bar to point at: it sits at the page's top left. */
+.prompt-layer.detached .site-arrow {
+	display: none;
+}
+
+.prompt-popover {
+	padding: 16px;
+}
+
+.prompt-glyphs {
+	display: flex;
+	gap: 6px;
+	margin-bottom: 12px;
+}
+
+.prompt-text {
+	font-size: 14px;
+	line-height: 20px;
+	overflow-wrap: anywhere;
+}
+
+.prompt-text strong {
+	font-weight: 700;
+}
+
+.prompt-frame {
+	margin-top: 4px;
+	color: var(--text-muted);
+	font-size: 12px;
+	line-height: 16px;
+	overflow-wrap: anywhere;
+}
+
+.prompt-buttons {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 8px;
+	margin-top: 16px;
+}
+
+.prompt-button {
+	height: 32px;
+	border-radius: 10px;
+	background: var(--site-button);
+	box-shadow:
+		inset 0 1px 0 var(--site-button-sheen),
+		0 0 0 0.5px var(--site-button-edge),
+		0 1px 2px var(--site-button-shadow);
+	font-size: 13px;
+	font-weight: 600;
+	transition:
+		background-color 140ms ease,
+		scale 140ms var(--ease-out);
+}
+
+.prompt-button:hover {
+	background: var(--site-button-hover);
+}
+
+.prompt-button:active {
+	scale: 0.97;
+}
+
+.prompt-button.primary {
+	background: var(--site-on);
+	color: var(--site-on-glyph);
+}
+
 /* The top row: raised keys, each lit along its top edge and sat on a short shadow. */
 .site-actions {
 	position: relative;

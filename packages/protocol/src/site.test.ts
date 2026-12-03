@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
 	isSecure,
+	promptWish,
 	nextPermissionSetting,
 	type PermissionSetting,
 	ZOOM_MAX,
@@ -47,5 +48,19 @@ describe("isSecure", () => {
 		["chrome-extension://abc/popup.html", false],
 	])("says whether %s is secure: %s", (url, secure) => {
 		expect(isSecure(url)).toBe(secure)
+	})
+})
+
+describe("promptWish", () => {
+	it.each([
+		[["Location"], "know your location"],
+		[["Camera", "Microphone"], "use your camera and microphone"],
+		[["Microphone", "Camera", "Notifications"], "use your camera and microphone and show notifications"],
+		[
+			["Location", "Notifications", "Camera"],
+			"know your location, show notifications and use your camera",
+		],
+	] as const)("says %j as “%s”", (permissions, wish) => {
+		expect(promptWish(permissions)).toBe(wish)
 	})
 })
