@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { adminLinkArgs, CLI_LINK, linkPlan, unlinkableReason } from "./cli-install.ts"
+import { adminLinkArgs, adminOutcome, CLI_LINK, linkPlan, unlinkableReason } from "./cli-install.ts"
 
 const BUNDLED = "/Applications/Bark.app/Contents/Resources/bark"
 
@@ -33,6 +33,12 @@ describe("linkPlan", () => {
 		).toBe("Link")
 	})
 
+	it("does not replace a link to some other tool called bark", () => {
+		expect(linkPlan({ kind: "Linked", target: "/opt/homebrew/Cellar/bark/1.0/bin/bark" }, BUNDLED)).toBe(
+			"Refuse",
+		)
+	})
+
 	it("does not overwrite a file it did not make", () => {
 		expect(linkPlan({ kind: "Other" }, BUNDLED)).toBe("Refuse")
 	})
@@ -46,5 +52,28 @@ describe("adminLinkArgs", () => {
 		expect(args.slice(0, -1).join(" ")).not.toContain("rm -rf")
 		expect(args.join(" ")).toContain(`quoted form of (item 1 of argv)`)
 		expect(args.join(" ")).toContain(CLI_LINK)
+	})
+})
+
+describe("adminOutcome", () => {
+	it("is linked only when the link points at the binary afterwards", () => {
+		expect(adminOutcome("", { kind: "Linked", target: BUNDLED }, BUNDLED)).toBe("Linked")
+		expect(adminOutcome("", { kind: "Missing" }, BUNDLED)).toEqual({
+			failed: "macOS did not make the link.",
+		})
+	})
+
+	it("reads a cancelled password prompt as cancelled, not installed", () => {
+		expect(
+			adminOutcome("0:44: execution error: User canceled. (-128)\n", { kind: "Missing" }, BUNDLED),
+		).toBe("Cancelled")
+	})
+
+	it("passes on what failed", () => {
+		expect(
+			adminOutcome("ln: /usr/local/bin/bark: Read-only file system\n", { kind: "Missing" }, BUNDLED),
+		).toEqual({
+			failed: "ln: /usr/local/bin/bark: Read-only file system",
+		})
 	})
 })

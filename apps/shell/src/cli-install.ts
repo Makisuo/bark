@@ -40,13 +40,36 @@ export type LinkState =
 	| { readonly kind: "Linked"; readonly target: string }
 	| { readonly kind: "Other" }
 
+/** Whether `path` is the command an app carries, as Bark carries `bark`. */
+const isBundledCli = (path: string) => /\.app\/Contents\/Resources\/bark$/.test(path)
+
+/**
+ * Whether the administrator's `osascript` made the link, from what it printed and what is at the link
+ * afterwards. Its exit status is not read, so the link itself is the answer; AppleScript's error -128 is
+ * the user cancelling the password prompt.
+ */
+export const adminOutcome = (
+	output: string,
+	after: LinkState,
+	binary: string,
+): "Linked" | "Cancelled" | { readonly failed: string } => {
+	if (after.kind === "Linked" && after.target === binary) return "Linked"
+	if (output.includes("(-128)")) return "Cancelled"
+	return { failed: output.trim() === "" ? "macOS did not make the link." : output.trim() }
+}
+
 /** What to do about the link, given what is there and the binary it should point to. */
 export const linkPlan = (state: LinkState, binary: string): "Done" | "Link" | "Refuse" =>
 	Match.value(state).pipe(
 		Match.when({ kind: "Missing" }, () => "Link" as const),
-		// A link from an older place, such as a copy of Bark since deleted, is replaced.
+		// A link to another Bark's command, such as a copy of Bark since deleted, is replaced; a link to
+		// some other tool called bark is not.
 		Match.when({ kind: "Linked" }, ({ target }) =>
-			target === binary ? ("Done" as const) : ("Link" as const),
+			target === binary
+				? ("Done" as const)
+				: isBundledCli(target)
+					? ("Link" as const)
+					: ("Refuse" as const),
 		),
 		Match.when({ kind: "Other" }, () => "Refuse" as const),
 		Match.exhaustive,
@@ -90,18 +113,19 @@ export class CommandLineTool extends Context.Service<CommandLineTool>()("bark/Co
 
 		/** Links it as an administrator, after macOS asks for the password. */
 		const linkAsAdmin = (binary: string) =>
-			spawner
-				.string(ChildProcess.make("osascript", [...adminLinkArgs(binary)], { stderr: "pipe" }))
-				.pipe(
-					Effect.mapError((error) =>
-						// AppleScript's -128 is "User canceled".
-						String(error).includes("-128")
-							? new CliInstallCancelled()
-							: new CliInstallFailed({
-									message: `macOS did not make the link: ${String(error)}`,
-								}),
-					),
-				)
+			Effect.gen(function* () {
+				const output = yield* spawner
+					.string(ChildProcess.make("osascript", [...adminLinkArgs(binary)]), {
+						includeStderr: true,
+					})
+					.pipe(Effect.catch((error) => Effect.succeed(String(error))))
+				const outcome = adminOutcome(output, yield* linkState, binary)
+				if (outcome === "Cancelled") return yield* new CliInstallCancelled()
+				if (outcome !== "Linked")
+					return yield* new CliInstallFailed({
+						message: `macOS did not make the link: ${outcome.failed}`,
+					})
+			})
 
 		/** Links `binary` (the bundled `bark`) at `CLI_LINK`. */
 		const install = Effect.fn("CommandLineTool.install")(function* (binary: string) {

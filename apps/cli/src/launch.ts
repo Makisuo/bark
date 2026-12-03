@@ -31,11 +31,13 @@ interface Starter {
 	readonly args: ReadonlyArray<string>
 }
 
-/** Bark in an app bundle: its executable is the one in `Contents/MacOS`, named after the app. */
+/** Bark in an app bundle: its executable is the one in `Contents/MacOS`, named after the app or Bark. */
 const fromApp = (app: string): Starter | null => {
-	const name = basename(app, ".app")
-	const program = join(app, "Contents", "MacOS", name)
-	return existsSync(program) ? { program, args: [] } : null
+	// A renamed copy (`Bark 2.app`) keeps the executable it was built with.
+	const program = [basename(app, ".app"), "Bark"]
+		.map((name) => join(app, "Contents", "MacOS", name))
+		.find((path) => existsSync(path))
+	return program === undefined ? null : { program, args: [] }
 }
 
 /**
