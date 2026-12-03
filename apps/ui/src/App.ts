@@ -148,6 +148,26 @@ const TrackSidebarEdge = Mount.makeStream("TrackSidebarEdge", { args: {} }, (nod
 /** How long the panes, and the window's theme, take to settle: `.profile-track`'s transition. */
 const SETTLE_MS = 460
 const SETTLE_EASE = "cubic-bezier(0.22, 1, 0.36, 1)"
+/** `SETTLE_EASE`'s slope where it starts: how much faster than its average it begins. */
+const SETTLE_EASE_START = 1 / 0.22
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
+/** The shortest a released swipe takes to settle, however fast the flick. */
+const SETTLE_MIN_MS = 200
+
+/**
+ * How long panes released at `velocity` (px/ms) take to travel `distance` px on `SETTLE_EASE`, so they
+ * leave the fingers at the speed the fingers went instead of jumping to the curve's own.
+ */
+const settleDuration = (distance: number, velocity: number) => {
+	if (distance < 1 || Math.sign(velocity) !== Math.sign(distance) || Math.abs(velocity) < 0.05)
+		return SETTLE_MS
+	return Math.round(
+		Math.min(
+			SETTLE_MS,
+			Math.max(SETTLE_MIN_MS, (SETTLE_EASE_START * Math.abs(distance)) / Math.abs(velocity)),
+		),
+	)
+}
 
 /**
  * Swipes between profiles with two fingers on the trackpad, as Arc does between spaces (`swipe.ts`
@@ -170,6 +190,8 @@ const SwipeProfiles = Mount.makeStream(
 				let fadeTimer: ReturnType<typeof setTimeout> | undefined
 				/** The neighbour whose theme shows over the current one while the fingers drag. */
 				let showing: number | null = null
+				/** Where the fingers have the panes, in pixels off the active pane. */
+				let shown = 0
 				const context = (): SwipeContext => ({ index, count: ids.length, width: node.clientWidth })
 
 				/** The profiles' theme layers behind the window, in the profiles' order. */
@@ -181,34 +203,40 @@ const SwipeProfiles = Mount.makeStream(
 				 * Shows profile `base`'s theme, with `over`'s on top of it at `opacity`. Animated, the top
 				 * layer fades on the panes' curve.
 				 */
-				const paint = (base: number, over: number | null, opacity: number, animate: boolean) => {
+				const paint = (base: number, over: number | null, opacity: number, duration: number) => {
 					clearTimeout(fadeTimer)
 					layers().forEach((layer, i) => {
 						const top = i === over
 						layer.style.transition =
-							top && animate ? `opacity ${SETTLE_MS}ms ${SETTLE_EASE}` : "none"
+							top && duration > 0 ? `opacity ${duration}ms ${SETTLE_EASE}` : "none"
 						layer.style.zIndex = top ? "1" : "0"
 						layer.style.opacity = top ? String(opacity) : i === base ? "1" : "0"
 					})
 				}
 
-				/** Settles on `next` from `from`: its theme fades in over the old one, which then goes. */
-				const settleOn = (next: number, from: number) => {
-					track.style.transition = ""
+				/**
+				 * Settles on `next` from `from`, the panes `offset` px off `from`'s and moving at `velocity`:
+				 * the next profile's theme fades in over the old one, on the panes' time, and the old one goes.
+				 */
+				const settleOn = (next: number, from: number, offset = 0, velocity = 0) => {
+					const distance = (from - next) * node.clientWidth - offset
+					const duration = reducedMotion.matches ? 0 : settleDuration(distance, velocity)
+					track.style.transition = `transform ${duration}ms ${SETTLE_EASE}`
 					track.style.transform = `translateX(${-next * 100}%)`
-					if (next === from) return
-					paint(from, next, 1, true)
-					fadeTimer = setTimeout(() => paint(next, null, 0, false), SETTLE_MS)
+					if (next === from) return duration
+					paint(from, next, 1, duration)
+					fadeTimer = setTimeout(() => paint(next, null, 0, 0), duration)
+					return duration
 				}
 
 				const follow = (offset: number) => {
-					const shown = shownOffset(offset, context())
+					shown = shownOffset(offset, context())
 					track.style.transition = "none"
 					track.style.transform = `translateX(calc(${-index * 100}% + ${shown}px))`
 					const neighbour = index + (offset < 0 ? 1 : -1)
 					const progress = Math.min(1, Math.abs(shown) / Math.max(1, node.clientWidth))
 					showing = ids[neighbour] === undefined ? null : neighbour
-					paint(index, showing, progress, false)
+					paint(index, showing, progress, 0)
 				}
 
 				const apply = (outcome: SwipeOutcome) =>
@@ -216,17 +244,20 @@ const SwipeProfiles = Mount.makeStream(
 						Ignore: () => undefined,
 						Swallow: () => undefined,
 						Follow: ({ offset }) => follow(offset),
-						Land: ({ index: next }) => {
+						Land: ({ index: next, velocity }) => {
 							const from = index
 							const id = ids[next]
 							if (next !== from && id !== undefined) {
 								index = next
 								Queue.offerUnsafe(queue, AppMessage.SwipedToProfile({ id }))
 							}
-							// Springing back, the neighbour's theme fades back out with its pane.
-							if (next === from) paint(from, showing, 0, true)
+							const offset = shown
+							const over = showing
+							shown = 0
 							showing = null
-							settleOn(index, from)
+							const duration = settleOn(index, from, offset, velocity)
+							// Springing back, the neighbour's theme fades back out with its pane.
+							if (index === from) paint(from, over, 0, duration)
 						},
 					})
 
@@ -249,7 +280,7 @@ const SwipeProfiles = Mount.makeStream(
 				}
 
 				track.style.transform = `translateX(${-index * 100}%)`
-				paint(index, null, 0, false)
+				paint(index, null, 0, 0)
 				yield* Effect.acquireRelease(
 					Effect.sync(() => node.addEventListener("wheel", onWheel, { passive: false })),
 					() =>
@@ -262,12 +293,14 @@ const SwipeProfiles = Mount.makeStream(
 				yield* Stream.runForEach(changes, (next) =>
 					Effect.sync(() => {
 						const from = index
+						const added = next.ids.join() !== ids.join()
 						ids = next.ids
 						index = next.index
 						if (state._tag === "Tracking") return
 						if (index !== from) settleOn(index, from)
-						// A profile added or taken away: its layers are new, and need their opacity.
-						else paint(index, null, 0, false)
+						// A profile added or taken away: its layers are new, and need their opacity. Only
+						// then: the shell confirming the profile a swipe landed on must not cut its fade short.
+						else if (added) paint(index, null, 0, 0)
 					}),
 				).pipe(Effect.forkScoped)
 			}),

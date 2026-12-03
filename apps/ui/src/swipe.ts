@@ -53,8 +53,11 @@ export type SwipeOutcome =
 	| { readonly _tag: "Swallow" }
 	/** The panes follow the fingers to `offset`. */
 	| { readonly _tag: "Follow"; readonly offset: number }
-	/** The swipe ends on profile `index`: the one it started on when it springs back. */
-	| { readonly _tag: "Land"; readonly index: number }
+	/**
+	 * The swipe ends on profile `index`: the one it started on when it springs back. `velocity` is the
+	 * fingers' at the lift, in pixels per millisecond, so the panes carry on at the speed they were going.
+	 */
+	| { readonly _tag: "Land"; readonly index: number; readonly velocity: number }
 
 export interface SwipeStep {
 	readonly state: SwipeState
@@ -93,9 +96,9 @@ export const shownOffset = (offset: number, { index, count, width }: SwipeContex
 	return (Math.sign(offset) * limit * Math.abs(offset)) / (Math.abs(offset) + limit)
 }
 
-const land = (index: number): SwipeStep => ({
+const land = (index: number, velocity: number): SwipeStep => ({
 	state: { _tag: "Settling" },
-	outcome: { _tag: "Land", index },
+	outcome: { _tag: "Land", index, velocity },
 })
 
 /** One wheel event. */
@@ -133,8 +136,8 @@ export const wheel = (state: SwipeState, sample: WheelSample, context: SwipeCont
 			// Dragged a whole pane over: it lands now.
 			const neighbour = context.index + directionOf(offset)
 			if (Math.abs(offset) >= context.width && neighbour >= 0 && neighbour < context.count)
-				return land(neighbour)
-			if (shrinking >= SWIPE_LIFT_RUN) return land(landingIndex(offset, velocity, context))
+				return land(neighbour, velocity)
+			if (shrinking >= SWIPE_LIFT_RUN) return land(landingIndex(offset, velocity, context), velocity)
 			return {
 				state: {
 					_tag: "Tracking",
@@ -156,5 +159,8 @@ export const wheel = (state: SwipeState, sample: WheelSample, context: SwipeCont
  */
 export const quiet = (state: SwipeState, context: SwipeContext): SwipeStep =>
 	state._tag === "Tracking"
-		? { state: IDLE, outcome: { _tag: "Land", index: landingIndex(state.offset, 0, context) } }
+		? {
+				state: IDLE,
+				outcome: { _tag: "Land", index: landingIndex(state.offset, 0, context), velocity: 0 },
+			}
 		: { state: IDLE, outcome: { _tag: "Swallow" } }
