@@ -119,12 +119,13 @@ export const AgentAction = Schema.Struct({
 	available: Schema.Boolean,
 })
 
+/** The site a boost request is about. */
+const boostSite = described(Schema.String, "The site's host (example.com) or a URL on it")
+
 /**
  * An extension's toolbar popup that is open. Its `tab` is an id like a tab's, and every page request
  * takes it as `tab`, so an agent reads and acts on the popup as it does on a page.
  */
-/** The site a boost request is about. */
-const boostSite = described(Schema.String, "The site's host (example.com) or a URL on it")
 
 export const ExtensionPopup = Schema.Struct({
 	tab: TabId,

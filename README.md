@@ -172,7 +172,8 @@ edits it:
 - **Font**, **Colours** (Original, Dark, Grey, Sepia) and **Tint** (a colour washed over the page) are
   chips that apply at once. Dark inverts the page and turns pictures and video back.
 - **Zap** closes the popover and lets you click elements on the page to hide them for good, one after
-  another, until Escape. Each one is saved as a CSS selector, and the first zap on a site makes its boost.
+  another, until Escape or the page navigates. Each one is saved as a CSS selector, and turns the boost on
+  (the first zap on a site makes one).
   The round button by Zap shows the zapped elements again.
 - **Code** opens the boost's CSS and JavaScript in the popover. The JavaScript runs in the page's own
   world, once per document, in every frame of the site (a cross-site iframe gets its own site's boost), as
@@ -185,8 +186,12 @@ The CSS goes on as a constructed style sheet (`adoptedStyleSheets`), which a sit
 Policy does not block, when a frame commits its document and again when the document is ready. Edits
 restyle every open page of the site at once. `apps/shell/src/boosts.ts` makes the CSS and the scripts.
 The JavaScript only runs from boosts you wrote or allowed: agents can list boosts (`boost_list`), and
-making, changing or deleting one (`boost_save`, `boost_delete`) asks you first, with the JavaScript shown
-in the question.
+making, changing or deleting one (`boost_save`, `boost_delete`) asks you first, showing all of its CSS and
+JavaScript (an agent's may be 3000 characters each). New JavaScript is asked about every time, even
+after Allow Until Stopped. A boost cannot be for a bare top-level domain (`com`) or a shared suffix
+(`co.uk`, `github.io`), which would cover every site under it. Ports and schemes are not told apart: a
+`localhost` boost is on every local server. `@import` in a boost's CSS is ignored, and shadow roots are
+not styled. Zap picks in the page's top frame only.
 
 ## Themes
 
@@ -271,7 +276,9 @@ or `hidden`).
 - **Asking first**: running JavaScript (`eval`), uploading files, typing into password or card fields
   (however the typing gets there), clearing a site's data, granting a site a permission, downloads a
   driven tab starts, installing or removing extensions, making, changing or deleting a boost and opening
-  a password manager's popup ask the user in a dialog (Deny, Allow Once, Allow Until Stopped; unanswered, it is refused after a minute).
+  a password manager's popup ask the user in a dialog (Deny, Allow Once, Allow Until Stopped; unanswered,
+  it is refused after a minute). A boost whose JavaScript changes asks every time, without Allow Until
+  Stopped, and a boost for a sensitive site asks about the site too.
   Agents open only http, https and about:blank.
 - **Sensitive sites**: banks, payments, password managers and account security pages ask first before an
   agent goes there or acts there, in a frame too. The list is in `apps/shell/src/control/sites.ts`;

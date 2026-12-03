@@ -18,7 +18,9 @@ import {
 	type ArchiveReason,
 	ArcImport,
 	type Boost,
+	type BoostChange,
 	boostFor,
+	changedBoost,
 	boostHostOf,
 	BoostId,
 	emptyBoost,
@@ -1568,18 +1570,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/** Runs a boost's script in a frame; a frame that went or refuses it (a PDF, an error page) is skipped. */
-		const runInFrame = (frame: Electron.WebFrameMain, code: string) => {
-			if (!frame.isDestroyed()) frame.executeJavaScript(code).catch(() => undefined)
-		}
+		const runInFrame = (frame: Electron.WebFrameMain, code: string) =>
+			frame.isDestroyed() ? Promise.resolve() : frame.executeJavaScript(code).then(() => undefined)
 
 		/** Puts the boost's CSS on a frame's page; with `ready`, its document is ready and its JS runs too. */
 		const applyBoost = (owner: Profile, frame: Electron.WebFrameMain, ready: boolean) => {
 			if (frame.isDestroyed()) return
 			const boost = boostFor(owner.boosts, frame.url)
-			runInFrame(frame, applyCssScript(boostCss(boost)))
-			if (ready && boost !== undefined && boost.enabled && boost.js.trim() !== "") {
-				runInFrame(frame, runJsScript(boost.js))
-			}
+			runInFrame(frame, applyCssScript(boostCss(boost))).catch(() => undefined)
+			const js = jsOf(boost)
+			if (!ready || js === "") return
+			// JS that does not parse fails the whole script before it can say so: the page's console hears it.
+			runInFrame(frame, runJsScript(js)).catch((error: unknown) =>
+				runInFrame(frame, `console.error(${JSON.stringify(`Bark boost: ${String(error)}`)})`).catch(
+					() => undefined,
+				),
+			)
 		}
 
 		/**
@@ -1592,77 +1598,63 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			frame.once("dom-ready", () => applyBoost(owner, frame, true))
 		}
 
-		/**
-		 * Puts the boosts' CSS as they are now on every open page of `hosts` in the profile, in every frame.
-		 * JS that already ran stays run: it changes on the next load.
-		 */
-		const restyleSites = (owner: Profile, hosts: ReadonlyArray<string>) => {
-			const touched = (url: string) => {
-				const host = boostHostOf(url)
-				return host !== null && hosts.some((site) => host === site || host.endsWith(`.${site}`))
-			}
-			for (const open of tabs.values()) {
-				const contents = open.profile === owner ? live(open) : undefined
-				if (contents === undefined) continue
-				for (const frame of contents.mainFrame.framesInSubtree) {
-					if (touched(frame.url))
-						runInFrame(frame, applyCssScript(boostCss(boostFor(owner.boosts, frame.url))))
-				}
-			}
-		}
-
 		/** The JS a boost runs, which is none while it is off. */
 		const jsOf = (boost: Boost | undefined) => (boost?.enabled === true ? boost.js.trim() : "")
 
 		/**
-		 * Saves the profile's boosts and restyles the sites whose boost changed. When the JS that runs on
-		 * the site on screen changed, its page reloads, as JS already run cannot be taken back.
+		 * Saves the profile's boosts and puts their CSS as it is now on every frame of its open pages whose
+		 * boost changed. A page with a frame whose JS changed reloads when it is on screen, as JS already run
+		 * cannot be taken back; the others run the new JS on their next load.
 		 */
-		const changeBoosts = (
-			owner: Profile,
-			next: ReadonlyArray<Boost>,
-			before: Boost | undefined,
-			after: Boost | undefined,
-		) => {
+		const changeBoosts = (owner: Profile, next: ReadonlyArray<Boost>) => {
+			const before = owner.boosts
 			owner.boosts = next
 			write(boostsFile(owner), savedBoosts.write(next))
-			restyleSites(
-				owner,
-				[before?.host, after?.host].filter((host) => host !== undefined),
-			)
-			const contents = active()
-			if (
-				contents !== undefined &&
-				ownerOf(contents) === owner &&
-				jsOf(before) !== jsOf(after) &&
-				[before, after].some(
-					(boost) => boost !== undefined && boostFor([boost], contents.getURL()) !== undefined,
-				)
-			) {
-				contents.reload()
+			const shown = active()
+			for (const open of tabs.values()) {
+				const contents = open.profile === owner ? live(open) : undefined
+				if (contents === undefined) continue
+				let reload = false
+				for (const frame of contents.mainFrame.framesInSubtree) {
+					const was = boostFor(before, frame.url)
+					const is = boostFor(next, frame.url)
+					if (boostCss(was) !== boostCss(is)) {
+						runInFrame(frame, applyCssScript(boostCss(is))).catch(() => undefined)
+					}
+					if (jsOf(was) !== jsOf(is)) reload = true
+				}
+				if (reload && contents === shown) contents.reload()
 			}
 			publish()
 		}
 
 		/** Replaces the boost with its id, or adds it. */
-		const saveBoost = (boost: Boost, owner: Profile) => {
-			const before = owner.boosts.find((each) => each.id === boost.id)
-			changeBoosts(owner, withBoost(owner.boosts, boost), before, boost)
+		const saveBoost = (boost: Boost, owner: Profile) =>
+			changeBoosts(owner, withBoost(owner.boosts, boost))
+
+		/** Makes the change to the boost as the profile has it now. */
+		const changeBoost = (id: BoostId, change: BoostChange, owner: Profile) => {
+			const boost = owner.boosts.find((each) => each.id === id)
+			if (boost !== undefined) saveBoost(changedBoost(boost, change), owner)
 		}
 
 		const deleteBoost = (id: BoostId, owner: Profile) => {
-			const before = owner.boosts.find((each) => each.id === id)
-			if (before !== undefined) changeBoosts(owner, withoutBoost(owner.boosts, id), before, undefined)
+			if (owner.boosts.some((each) => each.id === id))
+				changeBoosts(owner, withoutBoost(owner.boosts, id))
 		}
 
-		const newBoostId = () => BoostId.make(randomUUID().slice(0, 8))
+		/** The profile's boost for exactly `host`, or a new one for it that is not saved yet. */
+		const boostForHost = (host: string, owner: Profile) =>
+			owner.boosts.find((each) => each.host === host) ??
+			emptyBoost(BoostId.make(randomUUID().slice(0, 8)), host)
 
-		/** The boost the active page's site has, or a new one for it; none for a page without a site. */
+		/** The boost the page's site has, or a new one for it; none for a page without a site. */
 		const boostOfPage = (contents: Electron.WebContents) => {
 			const url = contents.getURL()
 			const host = boostHostOf(url)
 			if (host === null) return undefined
-			return boostFor(ownerOf(contents).boosts, url) ?? emptyBoost(newBoostId(), host)
+			const owner = ownerOf(contents)
+			return boostFor(owner.boosts, url) ?? boostForHost(host, owner)
 		}
 
 		/** Makes a boost for the active tab's site, unless the site already has one. */
@@ -1677,8 +1669,33 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const zapping = new Set<number>()
 
 		/**
+		 * Waits until the page leaves the document the picker is on, or goes: a script whose document is
+		 * gone never answers, so the pick is raced against this.
+		 */
+		const leaves = (contents: Electron.WebContents) =>
+			Effect.callback<Option.Option<string>>((resume) => {
+				const left = () => resume(Effect.succeed(Option.none()))
+				// A link to a part of the page, or a single-page app changing its URL, keeps the document.
+				const navigated = ({
+					isMainFrame,
+					isSameDocument,
+				}: Electron.WebContentsDidStartNavigationEventParams) => {
+					if (isMainFrame && !isSameDocument) left()
+				}
+				contents.on("did-start-navigation", navigated)
+				contents.once("destroyed", left)
+				contents.once("render-process-gone", left)
+				return Effect.sync(() => {
+					contents.off("did-start-navigation", navigated)
+					contents.off("destroyed", left)
+					contents.off("render-process-gone", left)
+				})
+			})
+
+		/**
 		 * Arc's Zap: the site controls close, and each element the user clicks on the active tab hides and
-		 * is saved to the site's boost, one after another, until Escape or the page goes.
+		 * is saved to the site's boost, which is turned on to show it, one after another, until Escape or
+		 * the page navigates or goes.
 		 */
 		const zapElements = Effect.gen(function* () {
 			const contents = active()
@@ -1689,17 +1706,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			zapping.add(contents.id)
 			yield* Effect.gen(function* () {
 				while (!contents.isDestroyed()) {
-					// BOUNDARY: what the picker resolved with, a selector or `null`; a reload rejects it.
-					const picked = yield* Effect.tryPromise(() =>
+					// BOUNDARY: what the picker resolved with, a selector or `null` once the user is done.
+					const pick = Effect.tryPromise(() =>
 						contents.executeJavaScriptInIsolatedWorld(ZAP_WORLD, [{ code: PICK_SCRIPT }]),
 					).pipe(
 						Effect.map(decodePicked),
 						Effect.orElseSucceed(() => Option.none<string>()),
 					)
+					const picked = yield* Effect.raceFirst(pick, leaves(contents))
 					if (Option.isNone(picked) || picked.value === "" || contents.isDestroyed()) return
 					const boost = boostOfPage(contents)
 					if (boost === undefined) return
-					saveBoost(withZap(boost, picked.value), ownerOf(contents))
+					saveBoost({ ...withZap(boost, picked.value), enabled: true }, ownerOf(contents))
 				}
 			}).pipe(Effect.ensuring(Effect.sync(() => zapping.delete(contents.id))))
 		}).pipe(Effect.withSpan("Browser.zapElements"))
@@ -2634,7 +2652,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ControlMedia: ({ id, action }) => controlMedia(id, action),
 				ZoomSite: ({ direction }) => zoomSite(direction),
 				CreateBoost: createBoost,
-				SaveBoost: ({ boost }) => saveBoost(boost, profile),
+				ChangeBoost: ({ id, change }) => changeBoost(id, change, profile),
 				DeleteBoost: ({ id }) => deleteBoost(id, profile),
 				ZapElements: () => void runFork(zapElements),
 				ToggleExtensionPinned: ({ id }) => toggleExtensionPinned(id),
@@ -3387,6 +3405,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			/** The boosts of the profile on screen. */
 			boosts: () => profile.boosts,
 			saveBoost: (boost: Boost) => saveBoost(boost, profile),
+			/** The boost for exactly `host` in the profile on screen, or a new, unsaved one. */
+			boostForHost: (host: string) => boostForHost(host, profile),
 			deleteBoost: (id: BoostId) => deleteBoost(id, profile),
 			clearSiteData,
 			setExtensionPinned,

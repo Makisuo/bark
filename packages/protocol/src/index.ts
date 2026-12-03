@@ -9,7 +9,7 @@ import { Archive, ArchiveAfter, ArchivedTabId } from "./archive.ts"
 import { ThemeMode } from "./color.ts"
 import { ProfileIcon, ProfileId } from "./profile.ts"
 import { ArcImport, ArcSelection } from "./arc.ts"
-import { Boost, BoostId } from "./boost.ts"
+import { BoostChange, BoostId } from "./boost.ts"
 import { Download, DownloadId } from "./downloads.ts"
 import { LittleArc, LittleArcId, LittleArcNavigation, Peek } from "./links.ts"
 import { LiveFolder, LiveFolderId } from "./live-folders.ts"
@@ -232,8 +232,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	ZoomSite: { direction: ZoomDirection },
 	/** Makes a boost for the active tab's site, which changes nothing until it is edited. */
 	CreateBoost: {},
-	/** Replaces the boost with `boost.id` with `boost`; the pages of its site change at once. */
-	SaveBoost: { boost: Boost },
+	/**
+	 * Changes the fields `change` gives of the boost, on the boost as the shell has it now, so a change
+	 * made meanwhile elsewhere is kept. The pages of its site change at once.
+	 */
+	ChangeBoost: { id: BoostId, change: BoostChange },
 	DeleteBoost: { id: BoostId },
 	/**
 	 * Closes the site controls and lets the user pick elements on the active tab to hide for good, one
@@ -353,6 +356,8 @@ export {
 	BOOST_FONTS,
 	BOOST_TINTS,
 	Boost,
+	BoostChange,
+	changedBoost,
 	BoostColors,
 	boostFor,
 	BoostFont,
@@ -360,6 +365,7 @@ export {
 	BoostId,
 	BoostTint,
 	emptyBoost,
+	isBoostableHost,
 } from "./boost.ts"
 export { Channel } from "./channels.ts"
 export { MediaAction, MediaReport } from "./media.ts"

@@ -17,6 +17,9 @@ const boost = (change: Partial<Boost> = {}): Boost => ({
 	...change,
 })
 
+/** The boost as the file has it. */
+const savedFields = (each: Boost) => ({ ...each, zaps: [...each.zaps] })
+
 describe("savedBoosts", () => {
 	it("reads back what was saved", () => {
 		const saved = [boost({ css: "body { color: red }", zaps: [".ad"], font: "Serif", tint: "Sky" })]
@@ -26,9 +29,14 @@ describe("savedBoosts", () => {
 	it.each([
 		["a missing file", undefined],
 		["text that is not JSON", "{"],
-		["a font Bark does not have", JSON.stringify({ boosts: [{ ...boost(), font: "Comic" }] })],
 	])("reads %s as no boosts", (_, text) => {
 		expect(savedBoosts.read(text)).toEqual([])
+	})
+
+	it("keeps the boosts it can read when one entry is not a boost", () => {
+		const good = boost({ css: "p {}" })
+		const text = JSON.stringify({ boosts: [{ ...boost(), id: "b0", font: "Comic" }, savedFields(good)] })
+		expect(savedBoosts.read(text)).toEqual([good])
 	})
 })
 

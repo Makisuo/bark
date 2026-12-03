@@ -5,7 +5,8 @@
  *
  * Agents may do anything the user can, in any tab. A few things still ask the user first, in a dialog
  * on the window: running JavaScript, uploading files, typing into password or card fields, clearing a
- * site's data, installing or removing extensions, and making, changing or deleting a boost. Every request is logged to `agent-log.ndjson`, and
+ * site's data, installing or removing extensions, and making, changing or deleting a boost. A boost
+ * whose JavaScript changes is asked about every time. Every request is logged to `agent-log.ndjson`, and
  * the sidebar shows while an agent is connected, with a Stop button.
  */
 import {
@@ -13,9 +14,9 @@ import {
 	actionAvailable,
 	type Boost,
 	boostHostOf,
-	BoostId,
 	type BrowserState,
-	emptyBoost,
+	changedBoost,
+	isBoostableHost,
 	resolveInput,
 	type TabId,
 	ShellCommand,
@@ -48,7 +49,6 @@ import {
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { SocketServer } from "effect/socket"
 import { app, dialog, session } from "electron"
-import { randomUUID } from "node:crypto"
 import { readFileSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
@@ -126,25 +126,30 @@ const fail = (reason: ControlError["reason"], message: string) => new ControlErr
 /** The site a boost request names, as a host (`example.com`) or a URL on it. */
 const boostSiteOf = (site: string) => boostHostOf(site.includes("://") ? site : `https://${site}`)
 
-/** How much of a boost's JavaScript the question shows; the rest is said to be there. */
-const JS_SHOWN = 800
+/**
+ * The most of a boost's CSS and of its JavaScript an agent may save: the question shows all of each, and
+ * a dialog cannot show more than this and still be read.
+ */
+const CODE_SHOWN = 3000
 
-/** What an agent's boost would do, for the question asked before it is saved. */
+/** What an agent's boost would do, all of it, for the question asked before it is saved. */
 const boostDetail = (boost: Boost) => {
 	const js = boost.js.trim()
+	const css = boost.css.trim()
 	const lines = [
 		`For ${boost.host} and its subdomains${boost.enabled ? "" : ", turned off"}.`,
 		boost.font === "Original" ? "" : `Font: ${boost.font}.`,
 		boost.colors === "Original" ? "" : `Colours: ${boost.colors}.`,
 		boost.tint === "None" ? "" : `Tint: ${boost.tint}.`,
 		boost.zaps.length === 0 ? "" : `Hides: ${boost.zaps.join(", ")}`,
-		boost.css.trim() === "" ? "" : `CSS: ${boost.css.trim().split("\n").length} lines.`,
-		js === ""
-			? ""
-			: `JavaScript it runs on every page of the site:\n${js.slice(0, JS_SHOWN)}${js.length > JS_SHOWN ? `\n… and ${js.length - JS_SHOWN} more characters` : ""}`,
+		css === "" ? "" : `CSS:\n${css}`,
+		js === "" ? "" : `JavaScript it runs in every page of the site:\n${js}`,
 	]
-	return lines.filter((line) => line !== "").join("\n")
+	return lines.filter((line) => line !== "").join("\n\n")
 }
+
+/** The JS a boost runs, which is none while it is off. */
+const jsOf = (boost: Boost | undefined) => (boost?.enabled === true ? boost.js.trim() : "")
 
 /** Serves agent control for as long as the browser runs, while it is turned on. */
 export const serveControl = Effect.gen(function* () {
@@ -247,9 +252,13 @@ export const serveControl = Effect.gen(function* () {
 			log(client, request, null)
 		})
 
-	const ask = (client: number, kind: Sensitive, message: string, detail: string) =>
+	/**
+	 * Asks the user. With `untilStopped` false there is no Allow Until Stopped, and an earlier one does not
+	 * answer for it: each time is asked about.
+	 */
+	const ask = (client: number, kind: Sensitive, message: string, detail: string, untilStopped = true) =>
 		Effect.gen(function* () {
-			if (allowed.has(kind)) return
+			if (untilStopped && allowed.has(kind)) return
 			// A hidden window's dialog would be a sheet nobody sees: show the window, without taking focus.
 			if (!browser.window.isVisible()) browser.window.showInactive()
 			// The dialog closes when its signal aborts: when this is interrupted, or the minute is up.
@@ -258,7 +267,9 @@ export const serveControl = Effect.gen(function* () {
 					type: "question",
 					message,
 					detail: `${detail}\n\nAn agent connected over Bark's control socket is asking. Unanswered, this is refused in a minute.`,
-					buttons: ["Deny", "Allow Once", "Allow Until Stopped"],
+					buttons: untilStopped
+						? ["Deny", "Allow Once", "Allow Until Stopped"]
+						: ["Deny", "Allow Once"],
 					defaultId: 0,
 					cancelId: 0,
 					signal,
@@ -269,7 +280,7 @@ export const serveControl = Effect.gen(function* () {
 				Effect.orElseSucceed(() => 0),
 			)
 			if (response === 0) return yield* fail("Denied", `The user did not allow this: ${message}`)
-			if (response === 2) allowed = new Set([...allowed, kind])
+			if (response === 2 && untilStopped) allowed = new Set([...allowed, kind])
 		})
 
 	/** Runs an action on the page and reports where the tab ended up. */
@@ -576,28 +587,30 @@ export const serveControl = Effect.gen(function* () {
 			Effect.gen(function* () {
 				yield* enterBrowser(client.id, "boost_save")
 				const host = boostSiteOf(site)
-				if (host === null) return yield* fail("Invalid", `${site} is not a site that can be boosted`)
-				const existing = browser.boosts().find((each) => each.host === host)
-				const base = existing ?? emptyBoost(BoostId.make(randomUUID().slice(0, 8)), host)
-				// A field left out keeps what the boost has.
-				const boost: Boost = {
-					...base,
-					enabled: fields.enabled ?? base.enabled,
-					css: fields.css ?? base.css,
-					js: fields.js ?? base.js,
-					zaps: fields.zaps ?? base.zaps,
-					font: fields.font ?? base.font,
-					colors: fields.colors ?? base.colors,
-					tint: fields.tint ?? base.tint,
-				}
+				if (host === null || !isBoostableHost(host))
+					return yield* fail("Invalid", `${site} is not a site that can be boosted`)
+				if (
+					(fields.js !== undefined && fields.js.length > CODE_SHOWN) ||
+					(fields.css !== undefined && fields.css.length > CODE_SHOWN)
+				)
+					return yield* fail(
+						"Invalid",
+						`A boost's CSS and JavaScript may be ${CODE_SHOWN} characters each`,
+					)
+				yield* guardSite(client.id, `https://${host}/`)
+				const proposed = changedBoost(browser.boostForHost(host), fields)
+				const existing = browser.boosts().some((each) => each.id === proposed.id)
+				// New JavaScript is asked about every time: an earlier Allow Until Stopped covers the rest.
 				yield* ask(
 					client.id,
 					"boosts",
-					existing === undefined
-						? `Let an agent boost ${host}?`
-						: `Let an agent change your boost for ${host}?`,
-					boostDetail(boost),
+					existing ? `Let an agent change your boost for ${host}?` : `Let an agent boost ${host}?`,
+					boostDetail(proposed),
+					jsOf(proposed) === "" ||
+						jsOf(proposed) === jsOf(browser.boosts().find((each) => each.host === host)),
 				)
+				// The change goes on the boost as it is now, which the user may have changed while asked.
+				const boost = changedBoost(browser.boostForHost(host), fields)
 				browser.saveBoost(boost)
 				return boost
 			}),
@@ -607,6 +620,7 @@ export const serveControl = Effect.gen(function* () {
 				const host = boostSiteOf(site)
 				const boost = browser.boosts().find((each) => each.host === host)
 				if (boost === undefined) return yield* fail("NotAvailable", `No boost for ${site}`)
+				yield* guardSite(client.id, `https://${boost.host}/`)
 				yield* ask(client.id, "boosts", `Delete your boost for ${boost.host}?`, boostDetail(boost))
 				browser.deleteBoost(boost.id)
 			}),

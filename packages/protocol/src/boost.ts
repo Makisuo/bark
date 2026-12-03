@@ -59,6 +59,49 @@ export const boostHostOf = (url: string): string | null => {
 	return hostname.startsWith("www.") ? hostname.slice(4) : hostname
 }
 
+/**
+ * Suffixes under which anyone can register a name, so a boost for one would cover every site under it.
+ * Not the whole public suffix list: the common two-part ones, besides any single label.
+ */
+const SHARED_SUFFIXES = new Set([
+	"co.uk",
+	"org.uk",
+	"ac.uk",
+	"gov.uk",
+	"com.au",
+	"net.au",
+	"org.au",
+	"co.jp",
+	"ne.jp",
+	"co.nz",
+	"com.br",
+	"com.cn",
+	"com.mx",
+	"co.in",
+	"co.za",
+	"com.tr",
+	"com.sg",
+	"github.io",
+	"gitlab.io",
+	"pages.dev",
+	"vercel.app",
+	"netlify.app",
+	"herokuapp.com",
+	"appspot.com",
+	"web.app",
+	"blogspot.com",
+])
+
+/**
+ * Whether a boost may be for `host`: a name under a domain, `localhost` or an IP address, never a bare
+ * top-level domain (`com`) or a shared suffix (`co.uk`), which would cover every site under it.
+ */
+export const isBoostableHost = (host: string): boolean =>
+	host === "localhost" ||
+	/^\[[0-9a-f:.]+\]$/i.test(host) ||
+	/^\d{1,3}(\.\d{1,3}){3}$/.test(host) ||
+	(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host) && !SHARED_SUFFIXES.has(host))
+
 /** Whether `host` is the boost's site or one of its subdomains. */
 const coversHost = (site: string, host: string) => host === site || host.endsWith(`.${site}`)
 
@@ -73,6 +116,30 @@ export const boostFor = (boosts: ReadonlyArray<Boost>, url: string): Boost | und
 		.filter((boost) => coversHost(boost.host, host))
 		.toSorted((a, b) => b.host.length - a.host.length)[0]
 }
+
+/** What a change to a boost sets; a field left out keeps what the boost has. */
+export const BoostChange = Schema.Struct({
+	enabled: Schema.optionalKey(Schema.Boolean),
+	css: Schema.optionalKey(Schema.String),
+	js: Schema.optionalKey(Schema.String),
+	zaps: Schema.optionalKey(Schema.Array(Schema.String)),
+	font: Schema.optionalKey(BoostFont),
+	colors: Schema.optionalKey(BoostColors),
+	tint: Schema.optionalKey(BoostTint),
+})
+export type BoostChange = typeof BoostChange.Type
+
+/** The boost with `change` made to it. */
+export const changedBoost = (boost: Boost, change: BoostChange): Boost => ({
+	...boost,
+	enabled: change.enabled ?? boost.enabled,
+	css: change.css ?? boost.css,
+	js: change.js ?? boost.js,
+	zaps: change.zaps ?? boost.zaps,
+	font: change.font ?? boost.font,
+	colors: change.colors ?? boost.colors,
+	tint: change.tint ?? boost.tint,
+})
 
 /** A boost that changes nothing yet, for `host`. */
 export const emptyBoost = (id: BoostId, host: string): Boost => ({

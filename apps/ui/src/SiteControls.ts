@@ -3,8 +3,9 @@
  * to the page (share, copy its link, take its picture, inspect it), the extensions, what the site is
  * allowed, and whether the connection is secure. Its Boost section changes the site for the user, as
  * Arc's Boosts do: a switch turns the site's boost off and on, chips pick its font, colours and tint, Zap
- * picks elements on the page to hide, and Code opens the boost's CSS and JavaScript in the popover. It is drawn in the overlay's view, over the page
- * (`apps/shell/src/browser.ts`), while `BrowserState.overlay` is `SiteControls`; a press outside it or
+ * picks elements on the page to hide, and Code opens the boost's CSS and JavaScript in the popover.
+ *
+ * It is drawn in the overlay's view, over the page (`apps/shell/src/browser.ts`), while `BrowserState.overlay` is `SiteControls`; a press outside it or
  * Escape closes it. The shell keeps everything it shows, so each row only says what was clicked.
  *
  * Closed, it shrinks back into its button before it goes: it keeps drawing what it last showed, with
@@ -16,6 +17,7 @@ import {
 	BOOST_FONTS,
 	BOOST_TINTS,
 	type Boost,
+	type BoostChange,
 	BoostColors,
 	BoostFont,
 	BoostId,
@@ -92,7 +94,16 @@ const SiteControlsModel = Schema.Struct({
 	 * the popover closes, so a press outside does not lose the edit: opened again on that boost's site, it
 	 * shows the code where it was.
 	 */
-	code: Schema.NullOr(Schema.Struct({ id: BoostId, css: Schema.String, js: Schema.String })),
+	code: Schema.NullOr(
+		Schema.Struct({
+			id: BoostId,
+			css: Schema.String,
+			js: Schema.String,
+			/** The CSS and JavaScript as they were when the edit began: only what changed from them is saved. */
+			fromCss: Schema.String,
+			fromJs: Schema.String,
+		}),
+	),
 })
 type SiteControlsModel = typeof SiteControlsModel.Type
 
@@ -456,11 +467,13 @@ const BoostSection = (h: H, site: Site) => {
 interface Code {
 	readonly css: string
 	readonly js: string
+	readonly fromCss: string
+	readonly fromJs: string
 }
 
 /** The boost's CSS and JavaScript, in place of the rest of the popover while they are open. */
 const CodeEditor = (h: H, boost: Boost, code: Code) => {
-	const changed = code.css !== boost.css || code.js !== boost.js
+	const changed = code.css !== code.fromCss || code.js !== code.fromJs
 	return h.div.class("boost-code").children(
 		h.div
 			.class("boost-code-header")
@@ -517,10 +530,13 @@ const openCode = (model: SiteControlsModel, site: Site | null) => {
 		: { boost, code: model.code }
 }
 
-/** The command that saves the site's boost with `change`, or `null` when the site has none. */
-const saveBoost = (model: SiteControlsModel, change: Partial<Boost>) => {
+/**
+ * The command that makes `change` to the site's boost, or `null` when the site has none. Only the change
+ * is sent, so the shell makes it on the boost as it is then.
+ */
+const saveBoost = (model: SiteControlsModel, change: BoostChange) => {
 	const boost = model.browser?.site?.boost ?? null
-	return boost === null ? null : send(ShellCommand.cases.SaveBoost.make({ boost: { ...boost, ...change } }))
+	return boost === null ? null : send(ShellCommand.cases.ChangeBoost.make({ id: boost.id, change }))
 }
 
 const Footer = (h: H, tab: Tab) => {
@@ -628,7 +644,15 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 			// An edit left open for this boost comes back as it was.
 			return $.model.code?.id === boost.id
 				? $.model
-				: $.evolve({ code: { id: boost.id, css: boost.css, js: boost.js } })
+				: $.evolve({
+						code: {
+							id: boost.id,
+							css: boost.css,
+							js: boost.js,
+							fromCss: boost.css,
+							fromJs: boost.js,
+						},
+					})
 		},
 		UpdatedBoostCss: ($, { value }) =>
 			$.model.code === null ? $.model : $.evolve({ code: { ...$.model.code, css: value } }),
@@ -637,12 +661,12 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 		ClickedSaveCode: ($) => {
 			const open = openCode($.model, $.model.browser?.site ?? null)
 			if (open === null) return $.model
+			const { css, js, fromCss, fromJs } = open.code
+			// Only what was edited: CSS or JavaScript changed meanwhile elsewhere is kept.
+			const cssChange: BoostChange = css === fromCss ? {} : { css }
+			const change: BoostChange = js === fromJs ? cssChange : { ...cssChange, js }
 			return $.evolve({ code: null }).run(
-				send(
-					ShellCommand.cases.SaveBoost.make({
-						boost: { ...open.boost, css: open.code.css, js: open.code.js },
-					}),
-				),
+				send(ShellCommand.cases.ChangeBoost.make({ id: open.boost.id, change })),
 			)
 		},
 		ClickedCloseCode: ($) => $.evolve({ code: null }),

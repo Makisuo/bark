@@ -11,15 +11,20 @@
 import { Boost, type BoostColors, type BoostFont, type BoostId, type BoostTint } from "@bark/protocol"
 import { Match, Option, Schema } from "effect"
 
-const BoostsJson = Schema.fromJsonString(Schema.Struct({ boosts: Schema.Array(Boost) }))
-const decodeBoosts = Schema.decodeUnknownOption(BoostsJson)
-const encodeBoosts = Schema.encodeSync(BoostsJson)
+/** BOUNDARY: each entry is read on its own, so one this cannot read does not lose the others. */
+const FileJson = Schema.fromJsonString(Schema.Struct({ boosts: Schema.Array(Schema.Unknown) }))
+const decodeFile = Schema.decodeUnknownOption(FileJson)
+const decodeBoost = Schema.decodeUnknownOption(Boost)
+const encodeBoosts = Schema.encodeSync(Schema.fromJsonString(Schema.Struct({ boosts: Schema.Array(Boost) })))
 
-/** A profile's boosts, in the order they were made. */
+/** A profile's boosts, in the order they were made. An entry that is not a boost is left out. */
 export const savedBoosts = {
 	name: "boosts.json",
 	read: (text: string | undefined): ReadonlyArray<Boost> =>
-		Option.match(decodeBoosts(text), { onNone: () => [], onSome: ({ boosts }) => boosts }),
+		Option.match(decodeFile(text), {
+			onNone: () => [],
+			onSome: ({ boosts }) => boosts.flatMap((entry) => Option.toArray(decodeBoost(entry))),
+		}),
 	write: (boosts: ReadonlyArray<Boost>) => encodeBoosts({ boosts }),
 }
 
@@ -177,7 +182,7 @@ export const PICK_SCRIPT = `new Promise((resolve) => {
 				const byId = "#" + CSS.escape(node.id)
 				if (document.querySelectorAll(byId).length === 1) return [byId, ...parts].join(" > ")
 			}
-			const tag = node.localName
+			const tag = CSS.escape(node.localName)
 			const parent = node.parentElement
 			const same = parent === null ? [] : [...parent.children].filter((each) => each.localName === tag)
 			parts.unshift(same.length > 1 ? tag + ":nth-of-type(" + (same.indexOf(node) + 1) + ")" : tag)
@@ -195,13 +200,15 @@ export const PICK_SCRIPT = `new Promise((resolve) => {
 		resolve(selector)
 	}
 	const onKey = (event) => {
-		if (event.key !== "Escape") return
+		if (event.key !== "Escape" || !event.isTrusted) return
 		event.preventDefault()
 		event.stopImmediatePropagation()
 		finish(null)
 	}
 	addEventListener("keydown", onKey, true)
-	cover.addEventListener("pointermove", ({ clientX, clientY }) => {
+	// The page shares the picker's document and could send it events of its own: only the user's count.
+	cover.addEventListener("pointermove", ({ isTrusted, clientX, clientY }) => {
+		if (!isTrusted) return
 		current = target(clientX, clientY)
 		if (current === undefined) return void (outline.style.display = "none")
 		const box = current.getBoundingClientRect()
@@ -216,7 +223,9 @@ export const PICK_SCRIPT = `new Promise((resolve) => {
 	cover.addEventListener("pointerdown", (event) => {
 		event.preventDefault()
 		event.stopPropagation()
-		const picked = current ?? target(event.clientX, event.clientY)
+		if (!event.isTrusted) return
+		// Where the pointer is now: the page may have scrolled under it since it last moved.
+		const picked = target(event.clientX, event.clientY)
 		if (picked === undefined) return
 		const selector = selectorOf(picked)
 		picked.style.setProperty("display", "none", "important")

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { type Boost, boostFor, boostHostOf, BoostId, emptyBoost } from "./boost.ts"
+import {
+	type Boost,
+	boostFor,
+	boostHostOf,
+	BoostId,
+	changedBoost,
+	emptyBoost,
+	isBoostableHost,
+} from "./boost.ts"
 
 const boostOf = (host: string): Boost => emptyBoost(BoostId.make(host), host)
 
@@ -39,5 +47,28 @@ describe("boostFor", () => {
 
 	it("has nothing for a page without a site", () => {
 		expect(boostFor(boosts, "about:blank")).toBeUndefined()
+	})
+})
+
+describe("isBoostableHost", () => {
+	it.each([["example.com"], ["mail.example.co.uk"], ["localhost"], ["127.0.0.1"], ["[::1]"]])(
+		"lets %s be boosted",
+		(host) => {
+			expect(isBoostableHost(host)).toBe(true)
+		},
+	)
+
+	it.each([["com"], ["co.uk"], ["github.io"], ["intranet"], ["exa mple.com"]])(
+		"keeps %s from covering every site under it",
+		(host) => {
+			expect(isBoostableHost(host)).toBe(false)
+		},
+	)
+})
+
+describe("changedBoost", () => {
+	it("sets what the change gives and keeps the rest", () => {
+		const before = { ...boostOf("example.com"), css: "p {}", js: "run()" }
+		expect(changedBoost(before, { js: "", tint: "Sky" })).toEqual({ ...before, js: "", tint: "Sky" })
 	})
 })
