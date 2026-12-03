@@ -54,6 +54,7 @@ import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import { Favicon, type Glyph, Icon, Mark, ProfileIconView } from "./Icon.ts"
+import { Spark } from "./Spark.ts"
 import { makeRowCache } from "./row-cache.ts"
 import {
 	Dragged,
@@ -1675,7 +1676,10 @@ const Sidebar = (h: H, model: AppModel) => {
 									.class("address-button", model.copiedLink && "copied")
 									.attrs({ "aria-label": "Copy Link", title: "Copy Link" })
 									.on("click", AppMessage.ClickedCopyLink())
-									.children(Icon(h, model.copiedLink ? "check" : "link")),
+									.children(
+										Icon(h, model.copiedLink ? "check" : "link"),
+										model.copiedLink && Spark(h),
+									),
 								h.button
 									.ref(SiteControlsButton)
 									.class("address-button", controlling && "active")

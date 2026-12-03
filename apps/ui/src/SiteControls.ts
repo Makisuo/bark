@@ -40,6 +40,7 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Schema, Stream } from "effect"
 import { type Glyph, Icon } from "./Icon.ts"
+import { Spark } from "./Spark.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab } from "./tabs.ts"
@@ -192,7 +193,7 @@ const ActionButton = (h: H, glyph: Glyph, label: string, done: boolean) =>
 	h.button
 		.class("site-action", done && "done")
 		.attrs({ "aria-label": label, "data-tip": label })
-		.children(Icon(h, glyph))
+		.children(Icon(h, glyph), done && Spark(h))
 
 const Actions = (h: H, model: SiteControlsModel) => {
 	const copied = model.feedback === "CopiedLink"

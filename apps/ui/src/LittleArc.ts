@@ -20,6 +20,7 @@ import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Layer, Schema, Stream } from "effect"
 import { Icon } from "./Icon.ts"
+import { Spark } from "./Spark.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { displayAddress } from "./tabs.ts"
@@ -117,7 +118,10 @@ const Toolbar = (h: H, page: LittleArcPage, said: Toast | null) =>
 				.class("icon-button")
 				.attrs({ title: "Copy Link", "aria-label": "Copy Link" })
 				.on("click", LittleArcMessage.ClickedCopyLink())
-				.children(Icon(h, page.toast?.kind === "CopiedUrl" ? "check" : "link")),
+				.children(
+					Icon(h, page.toast?.kind === "CopiedUrl" ? "check" : "link"),
+					page.toast?.kind === "CopiedUrl" && Spark(h),
+				),
 			h.button
 				.class("little-arc-open")
 				.attrs({ title: "Move this page into Bark's window as a tab", "aria-keyshortcuts": "Meta+O" })

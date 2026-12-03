@@ -7194,6 +7194,80 @@ button.arc-card:disabled:active {
 		check-draw 260ms var(--ease-out) 60ms both;
 }
 
+/*
+ * A quick action's spark (`Spark.ts`), as React Bits' Click Spark: eight short lines in the button's colour
+ * fly out of its centre and shrink away as the check pops in.
+ */
+.icon-button:has(> .spark),
+.address-button:has(> .spark) {
+	position: relative;
+}
+
+.address-actions:has(.spark) {
+	overflow: visible;
+}
+
+.spark {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	--spark-from: 10px;
+	--spark-to: 19px;
+}
+
+.site-action > .spark {
+	--spark-from: 14px;
+	--spark-to: 24px;
+}
+
+.spark-ray {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 2px;
+	height: 6px;
+	margin: -3px 0 0 -1px;
+	border-radius: 1px;
+	background: currentColor;
+	rotate: calc(var(--i) * 45deg);
+	animation: spark-ray 420ms var(--ease-out) both;
+}
+
+.spark-ray:nth-child(1) {
+	--i: 0;
+}
+.spark-ray:nth-child(2) {
+	--i: 1;
+}
+.spark-ray:nth-child(3) {
+	--i: 2;
+}
+.spark-ray:nth-child(4) {
+	--i: 3;
+}
+.spark-ray:nth-child(5) {
+	--i: 4;
+}
+.spark-ray:nth-child(6) {
+	--i: 5;
+}
+.spark-ray:nth-child(7) {
+	--i: 6;
+}
+.spark-ray:nth-child(8) {
+	--i: 7;
+}
+
+@keyframes spark-ray {
+	from {
+		transform: translateY(calc(var(--spark-from) * -1)) scaleY(1);
+	}
+
+	to {
+		transform: translateY(calc(var(--spark-to) * -1)) scaleY(0);
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.little-arc-toast {
 		animation: toast-fade-in 140ms ease-out both;
@@ -7201,6 +7275,10 @@ button.arc-card:disabled:active {
 
 	.little-arc-site:not(.saying) .little-arc-toast {
 		transform: none;
+	}
+
+	.spark {
+		display: none;
 	}
 }
 
