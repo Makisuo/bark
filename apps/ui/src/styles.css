@@ -2034,6 +2034,34 @@ html[data-view="overlay"] body {
 		scale 140ms var(--ease-out);
 }
 
+/* The sign-in prompt (`SignIn.ts`) answers with two buttons, under its username and password. */
+.prompt-buttons.two {
+	grid-template-columns: repeat(2, 1fr);
+}
+
+.sign-in-fields {
+	display: grid;
+	gap: 8px;
+	margin-top: 14px;
+}
+
+.sign-in-field {
+	height: 32px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 10px;
+	outline: none;
+	background: var(--site-well);
+	color: var(--text);
+	font: inherit;
+	font-size: 13px;
+	transition: box-shadow 120ms;
+}
+
+.sign-in-field:focus {
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
 /* Not armed yet (`WaitBeforeArming`): the answers fade in as they start to take clicks. */
 .prompt-button:disabled {
 	opacity: 0.55;

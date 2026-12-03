@@ -58,6 +58,7 @@ const browser: BrowserState = {
 	overlay: { _tag: "Palette", mode: "NewTab" },
 	site: null,
 	prompt: null,
+	signIn: null,
 	arcImport: null,
 	partition: "persist:test",
 	themes: PRESET_THEMES,

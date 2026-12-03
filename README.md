@@ -210,6 +210,15 @@ crashes or navigates away is refused. A page that is not a tab (a popup window) 
 Electron can only answer a site's permission _check_ yes or no, so until it is allowed a permission at Ask
 reads as not granted (`Notification.permission` is `"denied"`), and a site has to request it to be asked.
 
+A server or proxy that asks to sign in (HTTP authentication) gets the same card, with a username and a
+password, before any permission prompt and with the keyboard: Enter signs in, Escape or a press outside
+cancels. A tab in the background is asked when it is shown, and one that closes, sleeps or crashes cancels.
+Sharing the screen uses macOS's own picker (macOS 15 and later), and otherwise a menu of the screens and
+windows; WebHID, WebUSB, Web Serial and Web Bluetooth offer the devices found in a menu, and dismissing it
+connects none. A page whose certificate is not trusted asks whether to go back or visit anyway, and a
+certificate visited anyway is trusted for its host until Bark quits; a site that asks for a client
+certificate gets the one chosen, or none.
+
 Both overlays animate in and out. Closing one gives the page the keyboard at once, and the overlay's view
 stays over the page while the UI plays the exit (about 150ms); the UI then sends `FinishedOverlayExit` and
 the shell takes the view away. An overlay opened again during its exit turns around where it is.

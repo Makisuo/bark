@@ -16,6 +16,7 @@ import { FolderId, PinnedFolder } from "./folders.ts"
 import { LiveFolder, LiveFolderId } from "./live-folders.ts"
 import { MediaAction } from "./media.ts"
 import {
+	Credentials,
 	Overlay,
 	PaletteMode,
 	PermissionPrompt,
@@ -23,6 +24,8 @@ import {
 	PromptAnswer,
 	PromptId,
 	Rect,
+	SignInId,
+	SignInPrompt,
 	Site,
 	SitePermission,
 	ZoomDirection,
@@ -192,6 +195,11 @@ export const BrowserState = Schema.Struct({
 	 * `PermissionPrompt` overlay for it when nothing else is over the page.
 	 */
 	prompt: Schema.NullOr(PermissionPrompt),
+	/**
+	 * The shown tab's first request to sign in waiting for an answer, or `null`. The shell opens the
+	 * `SignIn` overlay for it, before any permission prompt: the page shows nothing until it is answered.
+	 */
+	signIn: Schema.NullOr(SignInPrompt),
 	/** The active profile's `Electron.Session` partition, for `<browser-action-list>`. */
 	partition: Schema.String,
 	/** Every theme to choose from: the presets, then the user's own and those imported from Arc. */
@@ -319,6 +327,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	SetSitePermission: { permission: SitePermission, setting: PermissionSetting },
 	/** Answers the permission prompt `id`; the shell drops an answer to a request that is gone. */
 	AnswerPermissionPrompt: { id: PromptId, answer: PromptAnswer },
+	/** Answers the sign-in request `id` with what was typed, or cancels it with `null`. */
+	AnswerSignIn: { id: SignInId, credentials: Schema.NullOr(Credentials) },
 	ToggleSiteMuted: {},
 	/** Mutes the tab, or lets it be heard again: its row's speaker, and the media player's. */
 	ToggleTabMuted: { id: TabId },
@@ -570,6 +580,7 @@ export {
 	profileStep,
 } from "./profile.ts"
 export {
+	Credentials,
 	isSecure,
 	nextPermissionSetting,
 	Overlay,
@@ -580,6 +591,8 @@ export {
 	PromptId,
 	promptWish,
 	Rect,
+	SignInId,
+	SignInPrompt,
 	Site,
 	SITE_PERMISSIONS,
 	SitePermission,

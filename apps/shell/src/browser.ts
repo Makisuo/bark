@@ -56,6 +56,7 @@ import {
 	type PermissionPrompt,
 	type PromptAnswer,
 	type PromptId,
+	type SignInPrompt,
 	nextProfileIcon,
 	nextProfileName,
 	nextProfileTheme,
@@ -104,6 +105,7 @@ import {
 	BaseWindow,
 	clipboard,
 	ClipboardItem,
+	desktopCapturer,
 	dialog,
 	ipcMain,
 	Menu,
@@ -112,6 +114,8 @@ import {
 	nativeTheme,
 	session,
 	ShareMenu,
+	type BluetoothDevice,
+	type Streams,
 	WebContentsView,
 	webFrameMain,
 } from "electron"
@@ -177,6 +181,7 @@ import {
 	withSetting,
 } from "./permissions.ts"
 import { makePrompts } from "./prompts.ts"
+import { makeSignIns } from "./sign-ins.ts"
 import {
 	encodeSavedProfiles,
 	profileDir,
@@ -259,6 +264,14 @@ const EXTENSION_PRELOAD = join(import.meta.dirname, "extension-preload.cjs")
  * cannot keep the page from being clicked.
  */
 const OVERLAY_EXIT_DEADLINE_MS = 500
+/** How long a Web Bluetooth scan runs before the devices it found are offered. */
+const BLUETOOTH_SCAN_MS = 2_000
+
+/** A titled group of a chooser's menu: the screens, the windows, a page's devices. */
+interface ChooserSection {
+	readonly title: string
+	readonly choices: ReadonlyArray<{ readonly id: string; readonly label: string }>
+}
 /** How long a toast shows, and how long its exit (`.toast-layer.leaving`) has before its view goes. */
 const TOAST_MS = 2000
 const TOAST_EXIT_MS = 200
@@ -773,12 +786,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** The permission requests waiting for an answer, every profile's, and what pages were allowed once. */
 		const prompts = makePrompts()
+		const signIns = makeSignIns()
 
 		/** What the page in the tab was allowed once, for `verdictFor` and `undecided`. */
 		const grantedOnceIn =
 			(tab: TabId | undefined, origin: string | null) =>
 			(permission: SitePermission): boolean =>
 				tab !== undefined && origin !== null && prompts.grantedOnce(tab, origin, permission)
+
+		/** The shown tab's first request to sign in, for its prompt; `null` when it waits for none. */
+		const signInShown = (): SignInPrompt | null => {
+			const shown = shownTab()
+			const request = shown === undefined ? undefined : signIns.first(shown.id)
+			if (request === undefined) return null
+			const { id, host, realm, proxy } = request
+			return { id, host, realm, proxy }
+		}
 
 		/** What the shown tab's first request still asks, for the prompt; `null` when it waits for nothing. */
 		const promptShown = (): PermissionPrompt | null => {
@@ -828,6 +851,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlay,
 			site: activeSite(),
 			prompt: promptShown(),
+			signIn: signInShown(),
 			extensions: profile.session.extensions
 				.getAllExtensions()
 				.map(({ id, name, version }) => ({ id, name, version, pinned: profile.pinned.has(id) })),
@@ -1959,9 +1983,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const syncPrompt = () => {
 			if (tearingDown()) return
 			const shown = shownTab()
+			const signing = shown !== undefined && signIns.first(shown.id) !== undefined
 			const waiting = shown !== undefined && prompts.first(shown.id) !== undefined
+			// A page waiting to sign in shows nothing until it has, so its prompt goes before a permission
+			// prompt, and takes the keyboard to be typed in.
+			if (signing && (overlay === null || overlay._tag === "PermissionPrompt"))
+				openOverlay(Overlay.cases.SignIn.make({}))
+			else if (!signing && overlay?._tag === "SignIn") closeOverlay()
 			// The page keeps the keyboard: a prompt that appears mid-typing must not take the keystrokes.
-			if (waiting && overlay === null) openOverlay(Overlay.cases.PermissionPrompt.make({}), false)
+			else if (waiting && overlay === null) openOverlay(Overlay.cases.PermissionPrompt.make({}), false)
 			else if (!waiting && overlay?._tag === "PermissionPrompt") closeOverlay()
 			else publish()
 		}
@@ -2428,6 +2458,110 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}),
 			)
 			menu.popup()
+		}
+
+		/**
+		 * Asks which one to use with a menu at the pointer, as Chrome's choosers ask for a screen or a device:
+		 * resolves to the chosen one's id, or `null` when the menu is dismissed. A section with nothing to
+		 * choose says so, rather than the request failing unseen.
+		 */
+		const choose = (sections: ReadonlyArray<ChooserSection>): Promise<string | null> =>
+			new Promise((resolve) => {
+				let settled = false
+				const answer = (id: string | null) => {
+					if (settled) return
+					settled = true
+					resolve(id)
+				}
+				const template = sections.flatMap(
+					({ title, choices }, index): ReadonlyArray<MenuItemConstructorOptions> => [
+						...(index === 0 ? [] : [{ type: "separator" as const }]),
+						{ label: title, enabled: false },
+						...(choices.length === 0
+							? [{ label: "None Found", enabled: false }]
+							: choices.map(({ id, label }) => ({
+									label: label === "" ? "Untitled" : label,
+									click: () => answer(id),
+								}))),
+					],
+				)
+				// The menu closes before its item's click arrives, so a dismissal is only known a moment later.
+				Menu.buildFromTemplate([...template]).popup({
+					window,
+					callback: () => setTimeout(() => answer(null), 100),
+				})
+			})
+
+		/** Who asks to connect a device, as a chooser names them: the frame's host, or "This page". */
+		const askerOf = (url: string | undefined) =>
+			url !== undefined && URL.canParse(url) && new URL(url).host !== ""
+				? new URL(url).host
+				: "This page"
+
+		/**
+		 * What a page shares when it asks to share the screen and the system has no picker of its own: a
+		 * screen or a window chosen from a menu, or nothing when the menu is dismissed. System audio comes
+		 * along where Chromium can capture it (Windows); elsewhere the page gets the picture alone.
+		 */
+		const pickDisplayMedia = async (audioRequested: boolean): Promise<Streams | null> => {
+			const sources = await desktopCapturer.getSources({
+				types: ["screen", "window"],
+				thumbnailSize: { width: 0, height: 0 },
+			})
+			const asChoice = ({ id, name }: { id: string; name: string }) => ({ id, label: name })
+			const screens = sources.filter((source) => source.id.startsWith("screen:"))
+			const windows = sources.filter((source) => !source.id.startsWith("screen:"))
+			const chosen = await choose([
+				{ title: "Share Your Screen", choices: screens.map(asChoice) },
+				...(windows.length === 0
+					? []
+					: [{ title: "Share a Window", choices: windows.map(asChoice) }]),
+			])
+			const video = sources.find((source) => source.id === chosen)
+			if (video === undefined) return null
+			return audioRequested && process.platform === "win32" ? { video, audio: "loopback" } : { video }
+		}
+
+		/**
+		 * A page's Web Bluetooth request. Chromium reports the devices it finds as it scans, over and over,
+		 * and Electron cancels a request nobody handles (or takes the first device, for one that is handled
+		 * without choosing). So the scan runs a moment, then the devices found are offered in a menu, and the
+		 * answer goes to the latest callback, the one Chromium waits on.
+		 */
+		const chooseBluetoothDevices = (contents: Electron.WebContents) => {
+			let phase: "Idle" | "Scanning" | "Choosing" = "Idle"
+			let found: ReadonlyArray<BluetoothDevice> = []
+			let respond: (deviceId: string) => void = () => undefined
+			contents.on("select-bluetooth-device", (event, devices, callback) => {
+				event.preventDefault()
+				found = devices
+				respond = callback
+				if (phase !== "Idle") return
+				phase = "Scanning"
+				setTimeout(() => {
+					if (contents.isDestroyed()) return
+					phase = "Choosing"
+					const asker = askerOf(contents.getURL())
+					choose([
+						{
+							title: `${asker} wants to pair with a Bluetooth device`,
+							choices: found.map(({ deviceId, deviceName }) => ({
+								id: deviceId,
+								label: deviceName,
+							})),
+						},
+					]).then(
+						(id) => {
+							phase = "Idle"
+							respond(id ?? "")
+						},
+						() => {
+							phase = "Idle"
+							respond("")
+						},
+					)
+				}, BLUETOOTH_SCAN_MS)
+			})
 		}
 
 		const savePermissions = (next: ReadonlyArray<Decision>, owner = profile) => {
@@ -3169,8 +3303,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// A crashed page asks nothing any more; reloading it starts afresh.
 			contents.on("render-process-gone", () => {
 				prompts.forget(open.id)
+				signIns.forget(open.id)
 				syncPrompt()
 			})
+			// Electron cancels a request to sign in that nobody answers; held, it is asked when the tab shows.
+			contents.on("login", (event, details, authInfo, callback) => {
+				event.preventDefault()
+				const host = authInfo.isProxy
+					? `${authInfo.host}:${authInfo.port}`
+					: URL.canParse(details.url)
+						? new URL(details.url).host
+						: authInfo.host
+				signIns.add({ tab: open.id, host, realm: authInfo.realm, proxy: authInfo.isProxy }, callback)
+				syncPrompt()
+			})
+			chooseBluetoothDevices(contents)
 			contents.on("page-favicon-updated", (_event, favicons) => {
 				open.favicon = favicons[0] ?? null
 				describePage(owner, { url: contents.getURL(), title: "", favicon: open.favicon })
@@ -3520,6 +3667,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			tabOfContents.delete(contents.id)
 			// Its page is gone, and with it what the page asked for and was allowed once.
 			prompts.forget(open.id)
+			signIns.forget(open.id)
 			leavePageFullScreen(open.id)
 			autoPictured.delete(open.id)
 			window.contentView.removeChildView(view)
@@ -3797,6 +3945,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				CaptureSite: () => void runFork(captureSite),
 				SetSitePermission: ({ permission, setting }) => setSitePermission(permission, setting),
 				AnswerPermissionPrompt: ({ id, answer }) => answerPrompt(id, answer),
+				AnswerSignIn: ({ id, credentials }) => {
+					signIns.answer(id, credentials)
+					syncPrompt()
+				},
 				ToggleSiteMuted: toggleSiteMuted,
 				ToggleTabMuted: ({ id }) => toggleTabMuted(id),
 				ControlMedia: ({ id, action }) => controlMedia(id, action),
@@ -4150,6 +4302,62 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					return verdictFor(owner.decisions, origin, asked, grantedOnceIn(tab, origin)) === "Allow"
 				},
 			)
+			/**
+			 * Screen sharing (`getDisplayMedia`). Electron refuses it without a handler, so a site like Meet
+			 * says the screen cannot be shared. On macOS 15 and later the system's own picker chooses what is
+			 * shared and this handler is not called; elsewhere it offers the screens and windows in a menu.
+			 */
+			profileSession.setDisplayMediaRequestHandler(
+				(request, callback) => {
+					pickDisplayMedia(request.audioRequested).then(callback, () => callback(null))
+				},
+				{ useSystemPicker: true },
+			)
+			/**
+			 * WebHID, WebUSB and Web Serial ask which device to connect to; Electron refuses the request when
+			 * nobody answers. The devices are offered in a menu, and dismissing it connects none.
+			 */
+			profileSession.on("select-hid-device", (event, { deviceList, frame }, callback) => {
+				event.preventDefault()
+				choose([
+					{
+						title: `${askerOf(frame?.url)} wants to connect to a device`,
+						choices: deviceList.map(({ deviceId, name }) => ({ id: deviceId, label: name })),
+					},
+				]).then(callback, () => callback(null))
+			})
+			profileSession.on("select-usb-device", (event, { deviceList, frame }, callback) => {
+				event.preventDefault()
+				choose([
+					{
+						title: `${askerOf(frame?.url)} wants to connect to a USB device`,
+						choices: deviceList.map((device) => ({
+							id: device.deviceId,
+							label: [device.manufacturerName, device.productName]
+								.filter((part) => part !== undefined && part !== "")
+								.join(" "),
+						})),
+					},
+				]).then(
+					(id) => callback(id ?? undefined),
+					() => callback(),
+				)
+			})
+			profileSession.on("select-serial-port", (event, portList, contents, callback) => {
+				event.preventDefault()
+				choose([
+					{
+						title: `${askerOf(contents.getURL())} wants to connect to a serial port`,
+						choices: portList.map(({ portId, portName, displayName }) => ({
+							id: portId,
+							label: displayName ?? portName,
+						})),
+					},
+				]).then(
+					(id) => callback(id ?? ""),
+					() => callback(""),
+				)
+			})
 
 			const extensionsPath = extensionsPathOf({ id, dir })
 			const ready = Effect.gen(function* () {
@@ -4381,6 +4589,75 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlayDeadline.cancel()
 		})
 		window.on("closed", () => app.quit())
+		/**
+		 * A page's own certificate that Chromium does not trust (expired, self-signed, for another name).
+		 * Electron refuses it silently, leaving the tab blank; Chrome warns and lets the person go on. Here
+		 * the person is asked, and a certificate trusted anyway stays trusted for its host until Bark quits.
+		 * A frame's or a script's bad certificate is still refused without asking, as Chrome does.
+		 */
+		const trustedAnyway = new Set<string>()
+		const askingTrust = new Map<string, Array<(trusted: boolean) => void>>()
+		app.on("certificate-error", (event, _contents, url, error, certificate, callback, isMainFrame) => {
+			const host = URL.canParse(url) ? new URL(url).host : url
+			const key = JSON.stringify([host, certificate.fingerprint])
+			if (trustedAnyway.has(key)) {
+				event.preventDefault()
+				callback(true)
+				return
+			}
+			if (!isMainFrame) return
+			event.preventDefault()
+			const waiting = askingTrust.get(key)
+			if (waiting !== undefined) {
+				waiting.push(callback)
+				return
+			}
+			askingTrust.set(key, [callback])
+			const settle = (trusted: boolean) => {
+				if (trusted) trustedAnyway.add(key)
+				for (const respond of askingTrust.get(key) ?? []) respond(trusted)
+				askingTrust.delete(key)
+			}
+			dialog
+				.showMessageBox(window, {
+					type: "warning",
+					message: `Your connection to ${host} is not private`,
+					detail: `Its certificate is not trusted (${error}). Someone could be trying to read what you send it, such as passwords or card numbers.`,
+					buttons: ["Go Back", "Visit Anyway"],
+					defaultId: 0,
+					cancelId: 0,
+				})
+				.then(
+					({ response }) => settle(response === 1),
+					() => settle(false),
+				)
+		})
+		/**
+		 * A site asks for a certificate to identify the person. Electron would send the first one it finds
+		 * without asking; here the person picks one, or sends none.
+		 */
+		app.on("select-client-certificate", (event, _contents, url, certificates, callback) => {
+			event.preventDefault()
+			const host = URL.canParse(url) ? new URL(url).host : url
+			dialog
+				.showMessageBox(window, {
+					type: "question",
+					message: `${host} asks for a certificate to identify you`,
+					detail: "Choose the certificate to send, or send none.",
+					buttons: [
+						...certificates.map(
+							({ subjectName, issuerName }) => `${subjectName} (${issuerName})`,
+						),
+						"Send None",
+					],
+					defaultId: 0,
+					cancelId: certificates.length,
+				})
+				.then(
+					({ response }) => callback(certificates[response]),
+					() => callback(),
+				)
+		})
 		// Leaving Bark floats the video on screen, as leaving its tab does. On macOS that is the app no
 		// longer being the active one, so a Little Arc, a detached DevTools or the floating player itself
 		// taking the focus does not count; elsewhere, the focus going to no window of Bark's.

@@ -2,7 +2,7 @@
  * What the overlay's view shows: the shell lays this page over the window, transparent, while
  * `BrowserState.overlay` is set (`apps/shell/src/browser.ts`): the palette, the site controls, the theme
  * editor, a profile's name and icon editor, the plus menu, the Arc import sheet, the Archive, the keyboard shortcuts, the downloads,
- * the find bar, the intro, Peek's frame, a site's permission prompt, or the page's edges taking a dragged
+ * the find bar, the intro, Peek's frame, a site's permission prompt or its request to sign in, or the page's edges taking a dragged
  * tab into Split View, and a toast at the page's foot. Each draws itself only while it is the one that is open, so the page under them
  * shows through everywhere else.
  */
@@ -19,6 +19,7 @@ import { Peek } from "./Peek.ts"
 import { PermissionPrompt } from "./PermissionPrompt.ts"
 import { ProfileEditor } from "./ProfileEditor.ts"
 import { Shortcuts } from "./Shortcuts.ts"
+import { SignIn } from "./SignIn.ts"
 import { SiteControls } from "./SiteControls.ts"
 import { SplitDrop } from "./SplitDrop.ts"
 import { ThemeEditor } from "./ThemeEditor.ts"
@@ -48,6 +49,7 @@ export const Overlay = Html.component({
 				Intro(h, {}),
 				Peek(h, {}),
 				PermissionPrompt(h, {}),
+				SignIn(h, {}),
 				SplitDrop(h, {}),
 				Toast(h, {}),
 			),

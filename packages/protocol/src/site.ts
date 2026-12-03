@@ -64,6 +64,8 @@ export const Overlay = Schema.TaggedUnion({
 	Peek: {},
 	/** A site's permission request, under the address bar; `BrowserState.prompt` says what it asks. */
 	PermissionPrompt: {},
+	/** A site's or a proxy's request to sign in, under the address bar; `BrowserState.signIn` says who asks. */
+	SignIn: {},
 	/**
 	 * A tab is being dragged from the sidebar, and the page's edges take it into Split View. Unlike the
 	 * others it covers only the page, not the sidebar where the drag may still land, and it never has the
@@ -110,6 +112,27 @@ export type PermissionPrompt = typeof PermissionPrompt.Type
  */
 export const PromptAnswer = Schema.Literals(["Allow", "AllowOnce", "Block", "Dismiss"])
 export type PromptAnswer = typeof PromptAnswer.Type
+
+export const SignInId = Schema.String.pipe(Schema.brand("SignInId"))
+export type SignInId = typeof SignInId.Type
+
+/**
+ * A server, or the proxy on the way to it, asks the shown tab to sign in (HTTP authentication). The page
+ * loads nothing until the request is answered, so the shell holds it, as Chrome's sign-in dialog does.
+ */
+export const SignInPrompt = Schema.Struct({
+	id: SignInId,
+	/** The host asking, with its port when it is not the scheme's own. */
+	host: Schema.String,
+	/** What the server calls the place being signed in to, as it sent it; often empty. */
+	realm: Schema.String,
+	/** Whether a proxy asks rather than the site. */
+	proxy: Schema.Boolean,
+})
+export type SignInPrompt = typeof SignInPrompt.Type
+
+export const Credentials = Schema.Struct({ username: Schema.String, password: Schema.String })
+export type Credentials = typeof Credentials.Type
 
 const PERMISSION_WISHES = {
 	Camera: "use your camera",
