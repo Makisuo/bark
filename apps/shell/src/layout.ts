@@ -21,6 +21,31 @@ export const tabBounds = (width: number, height: number, left: number): Bounds =
 	}
 }
 
+/** The find bar's size in CSS pixels, as `.find-bar` in the UI's `styles.css` draws it. */
+const FIND_BAR_WIDTH = 340
+const FIND_BAR_HEIGHT = 44
+/** The clear room around the bar in its view, for its shadow: `.find-bar`'s `inset`. */
+const FIND_SHADOW_ROOM = 16
+/** How far the bar sits in from the tab's top and right edges. */
+const FIND_BAR_INSET = 12
+
+/**
+ * Where the overlay's view goes while it shows the find bar: just around the bar, at the top right of the
+ * tab at `tab`, so the rest of the page keeps the pointer. Its shadow room hangs over the tab's edge, onto the
+ * UI's view, where the view is transparent. In a tab too narrow for it the bar keeps its size
+ * and lines up with the tab's left edge.
+ */
+export const findBounds = (tab: Bounds): Bounds => {
+	const width = FIND_BAR_WIDTH + FIND_SHADOW_ROOM * 2
+	const right = tab.x + tab.width - FIND_BAR_INSET + FIND_SHADOW_ROOM
+	return {
+		x: Math.round(Math.max(tab.x - FIND_SHADOW_ROOM, right - width)),
+		y: Math.round(tab.y + FIND_BAR_INSET - FIND_SHADOW_ROOM),
+		width,
+		height: FIND_BAR_HEIGHT + FIND_SHADOW_ROOM * 2,
+	}
+}
+
 /**
  * CSS's `cubic-bezier(x1, y1, x2, y2)` as a function of time in [0, 1], so the shell can move the tab on
  * the same curve as the sidebar's CSS transition. Solves for the curve's parameter by Newton's method,

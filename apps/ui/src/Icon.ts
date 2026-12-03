@@ -49,6 +49,8 @@ export type Glyph =
 	| "shuffle"
 	| "chevron-left"
 	| "chevron-right"
+	| "chevron-up"
+	| "chevron-down"
 	| "drop"
 	| "grain"
 	| "key"

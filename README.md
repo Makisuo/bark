@@ -92,6 +92,20 @@ Both overlays animate in and out. Closing one gives the page the keyboard at onc
 stays over the page while the UI plays the exit (about 150ms); the UI then sends `FinishedOverlayExit` and
 the shell takes the view away. An overlay opened again during its exit turns around where it is.
 
+## Find in page
+
+⌘F (Edit → Find, or Find… in the palette) opens a find bar over the active tab's top right corner, as in
+Arc. It highlights what is typed as you type and says where you are among the matches ("3 of 12").
+Enter and ⇧Enter, its arrows, or ⌘G and ⇧⌘G from anywhere step to the next or previous match, wrapping
+around. Escape or its cross closes it: the highlights go, and the match it was on stays selected. ⌘F again
+while it is open puts the keyboard back in its field. The field keeps its text, so the next ⌘F searches
+for it again. The bar closes when another tab is shown or the page navigates away.
+
+It is Chromium's own find (`webContents.findInPage`, with the counts from `found-in-page`), drawn in the
+overlay view (`FindBar.ts`). Unlike the other overlays it is not modal: while it is open the shell shrinks
+the overlay's view to the bar and its shadow (`findBounds` in `apps/shell/src/layout.ts`), so the page
+keeps taking clicks and scrolls around it. The view covers the window again once the bar's exit is over.
+
 ## Themes
 
 As in Arc, a theme is one to three colours (more blend as a gradient), an intensity (how much of the

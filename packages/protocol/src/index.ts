@@ -163,6 +163,12 @@ export const ShellCommand = Schema.TaggedUnion({
 	OpenPalette: { mode: PaletteMode },
 	/** Opens the site controls under the button at `anchor`, or closes them when they are open. */
 	OpenSiteControls: { anchor: Rect },
+	/**
+	 * Searches the active tab for `text` while the find bar is open, and selects the match after the
+	 * selected one (`forward`) or before it. The same text again steps to the next match; new text starts
+	 * a new search. Empty text clears the highlights.
+	 */
+	FindInPage: { text: Schema.String, forward: Schema.Boolean },
 	/** Closes the palette or the site controls. The page has the keyboard again while they animate away. */
 	CloseOverlay: {},
 	/**

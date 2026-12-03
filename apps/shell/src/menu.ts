@@ -38,6 +38,9 @@ const ACCELERATORS = {
 	ImportFromArc: undefined,
 	ToggleAgentControl: undefined,
 	NewPullRequestsFolder: undefined,
+	FindInPage: "CmdOrCtrl+F",
+	FindNext: "CmdOrCtrl+G",
+	FindPrevious: "Shift+CmdOrCtrl+G",
 } satisfies Record<ActionId, string | undefined>
 
 const separator: MenuItemConstructorOptions = { type: "separator" }
@@ -68,7 +71,25 @@ export const installMenu = Effect.gen(function* () {
 				item("ImportFromArc"),
 			],
 		},
-		{ role: "editMenu" },
+		// The standard Edit menu, written out to hold Find as macOS apps do.
+		{
+			label: "Edit",
+			submenu: [
+				{ role: "undo" },
+				{ role: "redo" },
+				separator,
+				{ role: "cut" },
+				{ role: "copy" },
+				{ role: "paste" },
+				{ role: "pasteAndMatchStyle" },
+				{ role: "delete" },
+				{ role: "selectAll" },
+				separator,
+				{ label: "Find", submenu: [item("FindInPage"), item("FindNext"), item("FindPrevious")] },
+				separator,
+				{ label: "Speech", submenu: [{ role: "startSpeaking" }, { role: "stopSpeaking" }] },
+			],
+		},
 		{
 			label: "View",
 			submenu: [

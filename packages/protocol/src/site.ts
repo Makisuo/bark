@@ -25,7 +25,9 @@ export type PaletteMode = typeof PaletteMode.Type
  * What floats over the page, in the one transparent view the shell keeps for it: the command palette,
  * the site controls with their arrow pointing at `anchor`, the button that opened them, the theme
  * editor by the sidebar's foot, a profile's name and icon editor, by its icon or name at `anchor`, the sheet that
- * imports from Arc (`BrowserState.arcImport` says how far it is), the Archive, the downloads above the sidebar's foot, or the intro, which covers the whole window while it plays.
+ * imports from Arc (`BrowserState.arcImport` says how far it is), the Archive, the downloads above the
+ * sidebar's foot, the find bar at the active tab's top right, or the intro, which covers the whole window
+ * while it plays.
  *
  * The downloads open two ways, as Arc's bucket does: hovering its button peeks at the latest few
  * (`expanded: false`), which go again when the pointer leaves, and a click shows them all, large. `anchor`
@@ -42,6 +44,14 @@ export const Overlay = Schema.TaggedUnion({
 	Downloads: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
 	/** The profile's Archive (`archive.ts`): its archived and cleared tabs, to search and restore. */
 	Archive: {},
+	/**
+	 * The find bar (⌘F), over the active tab's top right corner. Unlike the others it is not modal: the
+	 * shell shrinks the overlay's view to the bar alone, so the page keeps the pointer everywhere else.
+	 * `request` goes up with every ⌘F, which puts the keyboard back in its field with the text selected.
+	 * `matches` is how many the page has of what was last searched for, and `active` which of them is
+	 * selected, from 1 (0 while there are none, or before Chromium has picked one).
+	 */
+	Find: { request: Schema.Int, matches: Schema.Int, active: Schema.Int },
 	Intro: {},
 })
 export type Overlay = typeof Overlay.Type

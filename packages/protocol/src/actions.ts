@@ -37,6 +37,9 @@ export const ActionId = Schema.Literals([
 	"ImportFromArc",
 	"ToggleAgentControl",
 	"NewPullRequestsFolder",
+	"FindInPage",
+	"FindNext",
+	"FindPrevious",
 ])
 export type ActionId = typeof ActionId.Type
 
@@ -79,6 +82,9 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "ImportFromArc", title: "Import from Arc…", shortcut: null },
 	{ id: "ToggleAgentControl", title: "Allow or Stop Agent Control", shortcut: null },
 	{ id: "NewPullRequestsFolder", title: "New Pull Requests Folder", shortcut: null },
+	{ id: "FindInPage", title: "Find…", shortcut: "⌘F" },
+	{ id: "FindNext", title: "Find Next", shortcut: "⌘G" },
+	{ id: "FindPrevious", title: "Find Previous", shortcut: "⇧⌘G" },
 ]
 
 export const actionOf = (id: ActionId): Action => {
@@ -119,6 +125,9 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			"ToggleFavorite",
 			"PictureInPicture",
 			"OpenDevTools",
+			"FindInPage",
+			"FindNext",
+			"FindPrevious",
 			() => tab !== undefined,
 		),
 		Match.when("GoBack", () => tab?.canGoBack === true),

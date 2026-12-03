@@ -103,6 +103,9 @@ const GLYPHS = {
 	ImportFromArc: "import",
 	ToggleAgentControl: "agent",
 	NewPullRequestsFolder: "pull-request",
+	FindInPage: "search",
+	FindNext: "chevron-down",
+	FindPrevious: "chevron-up",
 } satisfies Record<ActionId, Glyph>
 
 const isOpen = (model: PaletteModel) => model.browser !== null && paletteModeOf(model.browser) !== null
