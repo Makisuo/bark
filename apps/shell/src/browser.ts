@@ -249,6 +249,7 @@ const OVERLAY_QUERY = { view: "overlay" }
 const PRELOAD = join(import.meta.dirname, "preload.cjs")
 /** Every tab's page runs it, to tell the sidebar's media player what it plays (`media-preload.ts`). */
 const MEDIA_PRELOAD = join(import.meta.dirname, "media-preload.cjs")
+const EXTENSION_PRELOAD = join(import.meta.dirname, "extension-preload.cjs")
 /**
  * How long a closed overlay's view may stay over the page waiting for the UI to say its exit is over
  * (`FinishedOverlayExit`, some 150ms in). Past it the view goes anyway, so a UI that never answers
@@ -3970,6 +3971,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const profileSession = session.fromPartition(partition)
 			profileSession.setUserAgent(chromeUserAgent(profileSession.getUserAgent()))
 			profileSession.registerPreloadScript({ type: "frame", filePath: MEDIA_PRELOAD })
+			profileSession.registerPreloadScript({ type: "frame", filePath: EXTENSION_PRELOAD })
+			profileSession.registerPreloadScript({ type: "service-worker", filePath: EXTENSION_PRELOAD })
 			const owner: Profile = {
 				id,
 				name,

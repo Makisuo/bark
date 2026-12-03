@@ -1,6 +1,6 @@
 /**
- * Bundles the main process (ESM) and the three preloads (CommonJS, since they run sandboxed: the UI's, the
- * page agents' code runs in, and the tabs', for their media) into `dist/`.
+ * Bundles the main process (ESM) and the four preloads (CommonJS, since they run sandboxed: the UI's, the
+ * page agents' code runs in, the tabs', for their media, and the extensions') into `dist/`.
  * The extension libraries stay external: they find their own preload scripts in `node_modules`.
  */
 const external: Array<string> = ["electron", "electron-chrome-extensions", "electron-chrome-web-store"]
@@ -41,6 +41,15 @@ const builds = await Promise.all([
 		// Every tab's page runs it, sandboxed.
 		external: ["electron"],
 		naming: "media-preload.cjs",
+	}),
+	Bun.build({
+		entrypoints: ["src/extension-preload.ts"],
+		outdir: "dist",
+		target: "node",
+		format: "cjs",
+		// Extensions' pages and service workers run it, sandboxed.
+		external: ["electron"],
+		naming: "extension-preload.cjs",
 	}),
 ])
 
