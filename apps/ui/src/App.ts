@@ -1528,24 +1528,35 @@ const ProfileButton = (h: H, profile: Profile, active: boolean, editing: boolean
 		})
 		.children(ProfileIconView(h, profile.icon))
 
-const MediaButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
+const MediaButton = (
+	h: H,
+	glyph: Parameters<typeof Icon>[1],
+	label: string,
+	message: AppMessage,
+	primary = false,
+) =>
 	h.button
-		.class("media-button")
+		.class("media-button", primary && "primary")
 		.attrs({ "aria-label": label, title: label })
 		.on("click", message)
 		.children(Icon(h, glyph))
 
+/** Three bars that bounce on the artwork's corner while the tab plays. */
+const MediaBars = (h: H) => h.span.class("media-bars").attr("aria-hidden", "true").children(h.i, h.i, h.i)
+
 /**
- * The media player at the sidebar's foot, as Arc's: what a tab off screen is playing, with its artwork,
- * title and site, and its controls. Clicking the artwork or the title goes to the tab; the close button,
- * shown on hover, pauses it and hides the player.
+ * One media player, as Arc's: what a tab off screen is playing, with its artwork, title and site, and its
+ * controls. Clicking the artwork or the title goes to the tab; the close button, shown on hover, pauses it
+ * and hides the player. `depth` is its place in the stack, 0 in front.
  */
-const MediaPlayer = (h: H, media: NowPlaying) => {
+const MediaPlayer = (h: H, media: NowPlaying, depth: number) => {
 	const id = media.tabId
 	const byline = media.artist === "" ? media.site : `${media.artist} · ${media.site}`
 	return h.div
-		.class("media-player", media.playing && "playing")
-		.attrs({ role: "group", "aria-label": "Now Playing" })
+		.key(media.tabId)
+		.class("media-player", media.playing && "playing", depth > 0 && "behind")
+		.style({ "--depth": String(depth) })
+		.attrs({ role: "group", "aria-label": media.title })
 		.children(
 			h.button
 				.class("media-close")
@@ -1563,7 +1574,7 @@ const MediaPlayer = (h: H, media: NowPlaying) => {
 							backgroundImage:
 								media.artwork === null ? "none" : `url(${JSON.stringify(media.artwork)})`,
 						})
-						.children(media.artwork === null && Icon(h, "sound")),
+						.children(media.artwork === null && Icon(h, "sound"), media.playing && MediaBars(h)),
 					h.span
 						.class("media-text")
 						.children(
@@ -1581,8 +1592,8 @@ const MediaPlayer = (h: H, media: NowPlaying) => {
 						AppMessage.ClickedMediaPrevious({ id }),
 					).disabled(!media.canPrevious),
 					media.playing
-						? MediaButton(h, "pause", "Pause", AppMessage.ClickedMediaPause({ id }))
-						: MediaButton(h, "play", "Play", AppMessage.ClickedMediaPlay({ id })),
+						? MediaButton(h, "pause", "Pause", AppMessage.ClickedMediaPause({ id }), true)
+						: MediaButton(h, "play", "Play", AppMessage.ClickedMediaPlay({ id }), true),
 					MediaButton(h, "next", "Next Track", AppMessage.ClickedMediaNext({ id })).disabled(
 						!media.canNext,
 					),
@@ -1595,6 +1606,21 @@ const MediaPlayer = (h: H, media: NowPlaying) => {
 				),
 		)
 }
+
+/**
+ * The media players at the sidebar's foot: one card per tab off screen with media, the front one on top
+ * and the rest peeking out above it. Pointed at or focused, the stack fans out over the tabs so each can
+ * be played, paused or gone to.
+ */
+const MediaStack = (h: H, players: ReadonlyArray<NowPlaying>) =>
+	h.div
+		.class("media-stack", players.length > 1 && "stacked")
+		.style({ "--count": String(players.length) })
+		.attrs({
+			role: "group",
+			"aria-label": players.length > 1 ? `Now Playing, ${players.length} tabs` : "Now Playing",
+		})
+		.children(players.map((media, depth) => MediaPlayer(h, media, depth)))
 
 /** The downloads' bucket at the sidebar's foot, where the downloads peek out from. */
 const BucketButton = Html.ref("App.bucket", "button")
@@ -1723,7 +1749,7 @@ const Sidebar = (h: H, model: AppModel) => {
 					),
 				AgentBar(h, model),
 				browser != null && UpdateBar(h, browser.update),
-				browser?.nowPlaying != null && MediaPlayer(h, browser.nowPlaying),
+				browser != null && browser.nowPlaying.length > 0 && MediaStack(h, browser.nowPlaying),
 				h.footer.class("bottom-bar").children(
 					h.div.class("bottom-start").children(Bucket(h, browser)),
 					h.nav

@@ -147,7 +147,7 @@ import {
 	playMedia,
 	togglePictureInPicture,
 } from "./media.ts"
-import { nowPlayingOf, playingTab } from "./now-playing.ts"
+import { nowPlayingOf, playingTabs } from "./now-playing.ts"
 import { tintOfIcon } from "./favicon-tint.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
 import {
@@ -730,9 +730,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return null
 		}
 
-		/** The sidebar's media player: the tab off screen that is playing, or was until it was paused. */
-		const nowPlaying = (): NowPlaying | null => {
-			const playing = playingTab(
+		/** The sidebar's media players: the tabs off screen that are playing, or were until paused. */
+		const nowPlaying = (): ReadonlyArray<NowPlaying> => {
+			const playing = playingTabs(
 				[...tabs.values()].flatMap((open) => {
 					const contents = live(open)
 					return contents === undefined
@@ -755,7 +755,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Only an artwork on the web: a `blob:` URL loads nowhere else, and a `data:` one would stay in the
 			// icons' cache for good, however many a page sets.
 			const artwork = (src: string) => (/^https?:\/\//i.test(src) && src.length <= 4096 ? src : null)
-			return playing === undefined ? null : nowPlayingOf(playing, artwork)
+			return playing.map((tab) => nowPlayingOf(tab, artwork))
 		}
 
 		const siteOf = (contents: Electron.WebContents): Site => {

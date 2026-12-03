@@ -1,6 +1,6 @@
 import { type MediaReport, TabId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { type MediaTab, nowPlayingOf, playingTab, siteOf } from "./now-playing.ts"
+import { type MediaTab, MAX_PLAYERS, nowPlayingOf, playingTabs, siteOf } from "./now-playing.ts"
 
 const tab = (id: string, heardAt: number | null, audible: boolean): MediaTab => ({
 	id: TabId.make(id),
@@ -25,30 +25,37 @@ const report: MediaReport = {
 	canNext: true,
 }
 
-describe("playingTab", () => {
+describe("playingTabs", () => {
 	it("skips the tab on screen and tabs that never made sound", () => {
 		const tabs = [tab("a", 5, true), tab("b", null, false)]
-		expect(playingTab(tabs, [TabId.make("a")])).toBeUndefined()
+		expect(playingTabs(tabs, [TabId.make("a")])).toEqual([])
 	})
 
 	it("skips every pane of a split on screen", () => {
 		const tabs = [tab("left", 5, true), tab("right", 6, true), tab("away", 2, false)]
-		expect(playingTab(tabs, [TabId.make("left"), TabId.make("right")])?.id).toBe("away")
+		expect(playingTabs(tabs, [TabId.make("left"), TabId.make("right")])[0]?.id).toBe("away")
 	})
 
 	it("prefers a tab making sound now over a paused one heard later", () => {
 		const tabs = [tab("paused", 9, false), tab("playing", 2, true)]
-		expect(playingTab(tabs, [])?.id).toBe("playing")
+		expect(playingTabs(tabs, [])[0]?.id).toBe("playing")
 	})
 
 	it("counts a tab whose page says it plays as playing through a quiet passage", () => {
 		const quiet = { ...tab("quiet", 1, false), media: { ...report, playing: true } }
-		expect(playingTab([tab("beep", 9, false), quiet], [])?.id).toBe("quiet")
+		expect(playingTabs([tab("beep", 9, false), quiet], [])[0]?.id).toBe("quiet")
 	})
 
 	it("takes the latest heard among tabs alike", () => {
 		const tabs = [tab("old", 1, false), tab("new", 7, false), tab("mid", 4, false)]
-		expect(playingTab(tabs, [])?.id).toBe("new")
+		expect(playingTabs(tabs, [])[0]?.id).toBe("new")
+	})
+
+	it("stacks every tab heard, playing first, then latest, up to the cap", () => {
+		const tabs = [tab("old", 1, false), tab("loud", 2, true), tab("new", 7, false), tab("mid", 4, false)]
+		expect(playingTabs(tabs, []).map((each) => each.id)).toEqual(["loud", "new", "mid", "old"])
+		const many = Array.from({ length: MAX_PLAYERS + 2 }, (_, index) => tab(`t${index}`, index, false))
+		expect(playingTabs(many, [])).toHaveLength(MAX_PLAYERS)
 	})
 })
 

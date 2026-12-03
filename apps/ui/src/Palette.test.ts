@@ -72,7 +72,7 @@ const browser: BrowserState = {
 	renamingFolder: null,
 	splits: [],
 	agent: { enabled: true, clients: 0, driving: [] },
-	nowPlaying: null,
+	nowPlaying: [],
 	peek: null,
 	littleArcs: [],
 	defaultBrowser: true,

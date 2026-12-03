@@ -1,6 +1,6 @@
 /**
- * Which tab the sidebar's media player shows, and what it shows of it, as in Arc: of the tabs off screen
- * whose page has made sound, one making sound now before one that was paused, and the latest heard first.
+ * Which tabs the sidebar's media players show, and what each shows, as in Arc: of the tabs off screen whose
+ * page has made sound, those making sound now before those that were paused, and the latest heard first.
  * Pure, so it is tested without Electron; `browser.ts` gives it the tabs.
  */
 import type { MediaReport, NowPlaying, TabId } from "@bark/protocol"
@@ -22,26 +22,21 @@ export interface MediaTab {
 /** Whether the tab is playing: making sound, or its page says so through a quiet passage. */
 const playingNow = (tab: MediaTab) => tab.audible || tab.media?.playing === true
 
+/** How many players the sidebar stacks at most; past this the least recent are left out. */
+export const MAX_PLAYERS = 4
+
 /**
- * The tab the player shows: not one of the `shown` tabs (the page on screen, or each pane of its split),
- * heard since it loaded, playing before paused, latest first.
+ * The tabs the player stacks, front first: not one of the `shown` tabs (the page on screen, or each pane of
+ * its split), heard since it loaded, playing before paused, latest first, at most `MAX_PLAYERS`.
  */
-export const playingTab = <T extends MediaTab>(
+export const playingTabs = <T extends MediaTab>(
 	tabs: Iterable<T>,
 	shown: ReadonlyArray<TabId>,
-): T | undefined => {
-	let best: T | undefined
-	for (const tab of tabs) {
-		if (shown.includes(tab.id) || tab.heardAt === null) continue
-		if (
-			best === undefined ||
-			(playingNow(tab) && !playingNow(best)) ||
-			(playingNow(tab) === playingNow(best) && tab.heardAt > (best.heardAt ?? -Infinity))
-		)
-			best = tab
-	}
-	return best
-}
+): ReadonlyArray<T> =>
+	[...tabs]
+		.filter((tab) => !shown.includes(tab.id) && tab.heardAt !== null)
+		.sort((a, b) => Number(playingNow(b)) - Number(playingNow(a)) || (b.heardAt ?? 0) - (a.heardAt ?? 0))
+		.slice(0, MAX_PLAYERS)
 
 /** What a page names its media is shown on one line: past this it is cut. */
 const MAX_TEXT = 300

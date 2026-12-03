@@ -5759,20 +5759,142 @@ button.arc-card:disabled:active {
 }
 
 /*
- * The media player at the sidebar's foot (`App.ts`), as Arc's: a card with the artwork, the title and the
- * site, then the controls. Paused, the artwork dims.
+ * The media players at the sidebar's foot (`App.ts`), as Arc's: a card with the artwork, the title and the
+ * site, then the controls. Several stack, the front one on top and up to two peeking out above it, smaller
+ * and quieter; pointed at or focused, they fan out upwards over the tabs, each a whole card again. Paused,
+ * a card's artwork dims; playing, bars bounce on its corner.
  */
-.media-player {
+.media-stack {
+	--media-card: 88px;
+	--media-peek: 8px;
+	--media-gap: 6px;
+	/*
+	 * Fanning out: a critically damped spring, sampled. It eases off the mark, as a real one would, and
+	 * settles without passing it, since a stack that springs past reads as jumpy at this size.
+	 */
+	--media-spring: linear(
+		0,
+		0.04,
+		0.13,
+		0.241,
+		0.355,
+		0.463,
+		0.559,
+		0.642,
+		0.713,
+		0.771,
+		0.819,
+		0.857,
+		0.888,
+		0.913,
+		0.932,
+		0.948,
+		0.96,
+		0.969,
+		0.976,
+		0.982,
+		0.986,
+		0.989,
+		0.992,
+		0.994,
+		1
+	);
 	position: relative;
+	z-index: 2;
+	height: calc(var(--media-card) + min(var(--count) - 1, 2) * var(--media-peek));
+	margin: 4px 0;
+	flex-shrink: 0;
+	-webkit-app-region: no-drag;
+}
+
+/* Fanned out, the pointer stays over the stack in the gaps between the cards. */
+.media-stack.stacked:is(:hover, :focus-within)::before {
+	content: "";
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	height: calc(var(--count) * (var(--media-card) + var(--media-gap)));
+}
+
+.media-player {
+	--fan: 0;
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: calc(10 - var(--depth));
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	margin: 4px 0;
+	height: var(--media-card);
 	padding: 8px;
-	flex-shrink: 0;
 	border-radius: 12px;
-	background: var(--card);
+	/* Opaque, so the cards behind do not show through the one in front. */
+	background: linear-gradient(var(--card), var(--card)), var(--backdrop-solid);
 	box-shadow: var(--card-shadow);
+	transform-origin: 50% 0;
+	translate: 0 calc(var(--depth) * -1 * var(--media-peek));
+	scale: calc(1 - var(--depth) * 0.06);
+	/* Folding back is quicker than fanning out: once the pointer has gone, it is not waited on. */
+	transition:
+		translate 240ms var(--ease-out),
+		scale 240ms var(--ease-out),
+		opacity 200ms,
+		box-shadow 200ms;
+	animation: media-in 360ms var(--media-spring) backwards;
+}
+
+/* Past the two that peek, the rest wait out of sight until the stack fans out. */
+.media-stack:not(:hover, :focus-within) .media-player.behind {
+	pointer-events: none;
+	/* Each card further back fades a little more towards the sidebar. */
+	background:
+		linear-gradient(
+			color-mix(in srgb, var(--card) calc(100% - var(--depth) * 28%), transparent),
+			color-mix(in srgb, var(--card) calc(100% - var(--depth) * 28%), transparent)
+		),
+		var(--backdrop-solid);
+}
+
+.media-stack:not(:hover, :focus-within) .media-player:nth-child(n + 4) {
+	opacity: 0;
+}
+
+/* Behind, a card shows only its edge: what is on it comes back as it fans out. */
+.media-player > * {
+	transition: opacity 180ms;
+}
+
+.media-stack:not(:hover, :focus-within) .media-player.behind > * {
+	opacity: 0;
+}
+
+.media-stack.stacked:is(:hover, :focus-within) .media-player {
+	translate: 0 calc(var(--depth) * -1 * (var(--media-card) + var(--media-gap)));
+	scale: 1;
+	box-shadow:
+		var(--card-shadow),
+		0 6px 18px light-dark(rgb(66 30 12 / 12%), rgb(0 0 0 / 30%));
+	transition:
+		translate 440ms var(--media-spring),
+		scale 440ms var(--media-spring),
+		opacity 200ms,
+		box-shadow 200ms;
+	/* Each card fans out a beat after the one below it, and folds back in the other order. */
+	transition-delay: calc(var(--depth) * 16ms);
+}
+
+.media-stack.stacked:not(:hover, :focus-within) .media-player {
+	transition-delay: calc((var(--count) - 1 - var(--depth)) * 12ms + 80ms);
+}
+
+@keyframes media-in {
+	from {
+		opacity: 0;
+		translate: 0 8px;
+		scale: 0.96;
+	}
 }
 
 .media-open {
@@ -5786,19 +5908,67 @@ button.arc-card:disabled:active {
 }
 
 .media-artwork {
+	position: relative;
 	display: grid;
 	place-items: center;
-	width: 36px;
-	height: 36px;
+	width: 38px;
+	height: 38px;
 	flex-shrink: 0;
-	border-radius: 7px;
+	border-radius: 8px;
 	background: color-mix(in srgb, var(--accent) 18%, transparent) center / cover no-repeat;
+	box-shadow: inset 0 0 0 0.5px light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
 	color: var(--accent);
-	transition: opacity 160ms;
+	transition:
+		opacity 160ms,
+		filter 160ms;
 }
 
 .media-player:not(.playing) .media-artwork {
 	opacity: 0.6;
+	filter: saturate(0.6);
+}
+
+/* Three bars bouncing out of step in the artwork's corner while it plays. */
+.media-bars {
+	position: absolute;
+	right: -3px;
+	bottom: -3px;
+	display: flex;
+	align-items: flex-end;
+	gap: 1.5px;
+	height: 14px;
+	padding: 3px 3.5px;
+	border-radius: 5px;
+	background: var(--accent);
+	box-shadow: 0 0 0 1.5px light-dark(#fff, var(--backdrop-solid));
+}
+
+.media-bars i {
+	width: 2px;
+	height: 100%;
+	border-radius: 1px;
+	background: #fff;
+	transform-origin: bottom;
+	animation: media-bar 1300ms ease-in-out infinite alternate;
+}
+
+.media-bars i:nth-child(2) {
+	animation-duration: 1000ms;
+	animation-delay: -400ms;
+}
+
+.media-bars i:nth-child(3) {
+	animation-duration: 1600ms;
+	animation-delay: -700ms;
+}
+
+@keyframes media-bar {
+	from {
+		scale: 1 0.45;
+	}
+	to {
+		scale: 1 0.95;
+	}
 }
 
 .media-text {
@@ -5827,10 +5997,13 @@ button.arc-card:disabled:active {
 
 .media-open:hover .media-title {
 	text-decoration: underline;
+	text-underline-offset: 2px;
+	text-decoration-color: var(--text-muted);
 }
 
 .media-controls {
 	display: flex;
+	align-items: center;
 	justify-content: space-around;
 }
 
@@ -5838,13 +6011,22 @@ button.arc-card:disabled:active {
 	display: grid;
 	place-items: center;
 	width: 30px;
-	height: 26px;
-	border-radius: 7px;
-	color: var(--text);
+	height: 28px;
+	border-radius: 8px;
+	color: var(--text-muted);
+	transition:
+		background-color 120ms,
+		color 120ms,
+		scale 160ms var(--ease-out);
 }
 
 .media-button:hover:not(:disabled) {
 	background: var(--hover);
+	color: var(--text);
+}
+
+.media-button:active:not(:disabled) {
+	scale: 0.9;
 }
 
 .media-button:disabled {
@@ -5854,6 +6036,25 @@ button.arc-card:disabled:active {
 .media-button .icon {
 	width: 15px;
 	height: 15px;
+}
+
+/* Play and pause: the one to reach for, a filled round button. */
+.media-button.primary {
+	width: 28px;
+	border-radius: 50%;
+	background: var(--text);
+	color: light-dark(#fff, #1b120d);
+}
+
+.media-button.primary:hover {
+	background: var(--text);
+	color: light-dark(#fff, #1b120d);
+	scale: 1.06;
+}
+
+.media-button.primary .icon {
+	width: 13px;
+	height: 13px;
 }
 
 /* The close button: in the card's corner, shown while the pointer is over the card or it has focus. */
@@ -5867,16 +6068,20 @@ button.arc-card:disabled:active {
 	width: 20px;
 	height: 20px;
 	border-radius: 50%;
-	background: var(--card);
+	background: linear-gradient(var(--card), var(--card)), var(--backdrop-solid);
 	box-shadow: var(--card-shadow);
 	color: var(--text-muted);
 	opacity: 0;
-	transition: opacity 120ms;
+	scale: 0.8;
+	transition:
+		opacity 120ms,
+		scale 160ms var(--ease-out);
 }
 
 .media-player:hover .media-close,
 .media-close:focus-visible {
 	opacity: 1;
+	scale: 1;
 }
 
 .media-close:hover {
@@ -5891,6 +6096,23 @@ button.arc-card:disabled:active {
 @media (hover: none) {
 	.media-close {
 		opacity: 1;
+		scale: 1;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.media-player,
+	.media-player > *,
+	.media-button,
+	.media-close {
+		transition-duration: 0ms;
+		transition-delay: 0ms;
+		animation: none;
+	}
+
+	.media-bars i {
+		animation: none;
+		scale: 1 0.6;
 	}
 }
 

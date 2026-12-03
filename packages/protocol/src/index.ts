@@ -222,8 +222,11 @@ export const BrowserState = Schema.Struct({
 	 */
 	splits: Schema.Array(Split),
 	agent: AgentState,
-	/** The sidebar's media player, or `null` while no tab off screen has media playing or paused. */
-	nowPlaying: Schema.NullOr(NowPlaying),
+	/**
+	 * The sidebar's media players, front first: each tab off screen with media playing or paused, stacked
+	 * when there are several. Empty while there are none.
+	 */
+	nowPlaying: Schema.Array(NowPlaying),
 	/** The page in Peek while `overlay` is `Peek`, or `null`. */
 	peek: Schema.NullOr(Peek),
 	/** The open Little Arc windows, each with a toolbar that draws its own from this. */
