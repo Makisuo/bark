@@ -1422,9 +1422,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * page in Peek floats over it, inside the card the overlay draws.
 		 */
 		const stackOverlay = () => {
-			if (overlayShown()) window.contentView.addChildView(overlayView)
-			else window.contentView.addChildView(overlayView, 0)
-			if (peek !== null) window.contentView.addChildView(peek.view)
+			if (overlayShown()) stack(overlayView)
+			else stack(overlayView, 0)
+			if (peek !== null) stack(peek.view)
+		}
+
+		/**
+		 * Puts the view at `index` among the window's views, or on top of them. One already there is left
+		 * alone: adding a view again moves it in the native view tree, which costs the main thread a few
+		 * milliseconds on every tab switch even when nothing moves.
+		 */
+		const stack = (view: Electron.View, index?: number) => {
+			const children = window.contentView.children
+			const at = children.indexOf(view)
+			if (at !== -1 && at === (index ?? children.length - 1)) return
+			window.contentView.addChildView(view, index)
 		}
 
 		/** The panes of the split on screen in the page's place `bounds`, or the page alone. */
@@ -1569,11 +1581,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				each.lastShown = Date.now()
 				// Back on the tab, the video Picture in Picture took away when it was left comes back to it.
 				if (autoPictured.delete(each.id)) void runFork(exitPictureInPicture(view.webContents))
-				window.contentView.addChildView(view)
+				stack(view)
 			}
 			// A pane in its own full screen stays over the panes beside it.
 			const full = fullScreenTab === null ? undefined : tabs.get(fullScreenTab)
-			if (full?.view != null && after.includes(full)) window.contentView.addChildView(full.view)
+			if (full?.view != null && after.includes(full)) stack(full.view)
 			// A tab selected under the overlay (a link an extension opened, or the palette's pick while the
 			// palette fades) stays under it.
 			stackOverlay()

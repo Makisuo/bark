@@ -518,6 +518,15 @@ ul {
 	transition: background-color 120ms;
 }
 
+/*
+ * A row out of view is not laid out or painted, so a thousand Pinned tabs cost what the few on screen do.
+ * Not a row with a drop line, which hangs outside it and would be clipped, nor a split's taller row.
+ */
+.tab:not(.drop-before, .drop-after, .split-row) {
+	content-visibility: auto;
+	contain-intrinsic-size: auto 36px;
+}
+
 .tab:hover {
 	background: var(--hover);
 }

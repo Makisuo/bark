@@ -1,0 +1,61 @@
+import { type Tab, TabId } from "@bark/protocol"
+import { describe, expect, it } from "vitest"
+import { makeRowCache, sameTab } from "./row-cache.ts"
+import { displayAddress } from "./tabs.ts"
+
+const tab = (overrides: Partial<Tab> = {}): Tab => ({
+	id: TabId.make("a"),
+	url: "https://a.example/",
+	title: "A",
+	zone: "Pinned",
+	folder: null,
+	favicon: null,
+	loading: false,
+	canGoBack: false,
+	canGoForward: false,
+	audible: false,
+	muted: false,
+	...overrides,
+})
+
+describe("sameTab", () => {
+	it("holds for a tab sent again unchanged, as a new object", () => {
+		expect(sameTab(tab(), tab())).toBe(true)
+	})
+
+	it("fails when anything the row shows changed", () => {
+		expect(sameTab(tab(), tab({ title: "B" }))).toBe(false)
+		expect(sameTab(tab(), tab({ loading: true }))).toBe(false)
+		expect(sameTab(tab(), tab({ favicon: "bark-icon:1" }))).toBe(false)
+	})
+})
+
+describe("makeRowCache", () => {
+	it("gives back the row drawn last time while its tab and deps hold", () => {
+		const rows = makeRowCache<{ readonly title: string }>()
+		const first = rows("a", tab(), [true, 3], () => ({ title: "A" }))
+		const again = rows("a", tab(), [true, 3], () => ({ title: "drawn again" }))
+		expect(again).toBe(first)
+	})
+
+	it("draws the row again when its tab or a dep changed", () => {
+		const rows = makeRowCache<string>()
+		rows("a", tab(), [true, 3], () => "first")
+		expect(rows("a", tab({ title: "B" }), [true, 3], () => "retitled")).toBe("retitled")
+		expect(rows("a", tab({ title: "B" }), [false, 3], () => "deselected")).toBe("deselected")
+		expect(rows("a", tab({ title: "B" }), [false, 4], () => "moved")).toBe("moved")
+	})
+})
+
+describe("displayAddress", () => {
+	it("shows a web page's host without www, asked once or again", () => {
+		expect(displayAddress("https://www.example.com/path")).toBe("example.com")
+		expect(displayAddress("https://www.example.com/path")).toBe("example.com")
+	})
+
+	it("shows other addresses whole, and a blank page as nothing", () => {
+		expect(displayAddress("chrome://extensions")).toBe("chrome://extensions")
+		expect(displayAddress("about:blank")).toBe("")
+		expect(displayAddress("not a url")).toBe("not a url")
+	})
+})

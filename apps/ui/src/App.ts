@@ -53,6 +53,7 @@ import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import { Favicon, type Glyph, Icon, Mark, ProfileIconView } from "./Icon.ts"
+import { makeRowCache } from "./row-cache.ts"
 import {
 	Dragged,
 	DropSlot,
@@ -106,7 +107,6 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedNewTab: {},
 	ClickedNew: {},
 	CompletedMeasureNew: { anchor: Schema.NullOr(Rect) },
-	ClickedProfile: { id: ProfileId },
 	RightClickedProfile: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
 	ClickedProfileName: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
 	SwipedToProfile: { id: ProfileId },
@@ -145,7 +145,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	CompletedHoverIntent: {},
 	ClickedBucket: {},
 	CompletedMeasureBucket: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
-	ScrolledTabs: { offScreen: Schema.Array(TabId) },
+	ScrolledTabs: { offScreen: Schema.Array(Schema.String) },
 	PressedSplitDivider: { id: SplitId, index: Schema.Int },
 	DraggedSplitDivider: { dx: Schema.Finite, room: Schema.Finite },
 	ReleasedSplitDivider: {},
@@ -418,6 +418,18 @@ const SwipeProfiles = Mount.makeStream(
 /** How far past the visible part of the tab list a tab still counts as on screen, in list heights. */
 const OFF_SCREEN_MARGIN = 0.5
 
+/** The first of `count` indices where `past` holds, given that once it holds it holds for every later one. */
+const firstIndex = (count: number, past: (index: number) => boolean) => {
+	let low = 0
+	let high = count
+	while (low < high) {
+		const middle = (low + high) >>> 1
+		if (past(middle)) high = middle
+		else low = middle + 1
+	}
+	return low
+}
+
 /**
  * Reports which of the active pane's listed tabs are out of view by more than `OFF_SCREEN_MARGIN`: those
  * don't glide when the arrangement changes. A view transition captures every named element and restyles
@@ -443,14 +455,21 @@ const TrackOffScreenTabs = Mount.makeStream(
 					const margin = list.clientHeight * OFF_SCREEN_MARGIN
 					covered = { top: top - margin, bottom: bottom + margin }
 					const origin = list.getBoundingClientRect().top - top
-					const offScreen = [...list.querySelectorAll<HTMLElement>("[data-tab]")].flatMap((row) => {
-						const box = row.getBoundingClientRect()
-						const at = box.top - origin
-						const id = row.dataset.tab
-						return id !== undefined && (at + box.height < covered.top || at > covered.bottom)
-							? [TabId.make(id)]
-							: []
+					const rows = [...list.querySelectorAll<HTMLElement>("[data-tab]")]
+					// The rows go down the list in order, so the ones in view are a run of them, found by halving
+					// rather than measuring a thousand rows; those before and after it are out of view.
+					const above = firstIndex(rows.length, (index) => {
+						const box = rows[index]?.getBoundingClientRect()
+						return box !== undefined && box.top - origin + box.height >= covered.top
 					})
+					const below = firstIndex(rows.length, (index) => {
+						const box = rows[index]?.getBoundingClientRect()
+						return box !== undefined && box.top - origin > covered.bottom
+					})
+					const offScreen = [
+						...rows.slice(0, above),
+						...rows.slice(Math.max(above, below)),
+					].flatMap((row) => (row.dataset.tab === undefined ? [] : [row.dataset.tab]))
 					const key = offScreen.join(" ")
 					if (key === reported) return
 					reported = key
@@ -482,6 +501,35 @@ const TrackOffScreenTabs = Mount.makeStream(
 				)
 			}),
 		),
+)
+
+/**
+ * Sends the shell what a click in the sidebar selects, a tab or a profile, in the click's own task. The
+ * buttons name it in `data-select-tab` or `data-select-profile`, and send nothing else for it (`ClickedTab`
+ * only draws the tab selected ahead of the shell). A Command would start in a later task, which Chromium runs
+ * only after the frame it draws for the click, so the page would come a frame later.
+ */
+const SelectAtOnce = Mount.makeStream("SelectAtOnce", { args: {} }, (node: HTMLElement) =>
+	Stream.callback<AppMessage, never, ShellBridge>(() =>
+		Effect.gen(function* () {
+			const bridge = yield* ShellBridge
+			const clicked = (event: MouseEvent) => {
+				if (event.button !== 0 || !(event.target instanceof Element)) return
+				const button = event.target.closest<HTMLElement>("[data-select-tab], [data-select-profile]")
+				const { selectTab, selectProfile } = button?.dataset ?? {}
+				if (selectTab !== undefined)
+					bridge.sendNow(ShellCommand.cases.SelectTab.make({ id: TabId.make(selectTab) }))
+				else if (selectProfile !== undefined)
+					bridge.sendNow(
+						ShellCommand.cases.SelectProfile.make({ id: ProfileId.make(selectProfile) }),
+					)
+			}
+			yield* Effect.acquireRelease(
+				Effect.sync(() => node.addEventListener("click", clicked, { capture: true })),
+				() => Effect.sync(() => node.removeEventListener("click", clicked, { capture: true })),
+			)
+		}),
+	),
 )
 
 /** How long the copy button shows its check after copying, as Arc's does. */
@@ -565,7 +613,7 @@ const AppModel = Schema.Struct({
 	 * The active pane's listed tabs well out of view, which don't glide when the arrangement changes
 	 * (`TrackOffScreenTabs`). Favorites and tabs not measured yet do.
 	 */
-	offScreen: Schema.Array(TabId),
+	offScreen: Schema.Array(Schema.String),
 	/**
 	 * The tab just clicked, drawn selected at once rather than a round trip to the shell later, until the
 	 * shell's state selects it too (or it is gone).
@@ -791,7 +839,31 @@ interface Pane {
 	readonly splits: ReadonlyArray<Split>
 }
 
-const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
+/**
+ * What a row draws from beyond its tab, in the order its cache compares them: whether it is the active
+ * tab, marked as driven, named for the glide, and the drop line on it. Not `h`, which is new every
+ * render: a row is elements alone, whose builders do not keep it, so one drawn with an earlier `h` is
+ * still good.
+ */
+const rowDeps = (tab: Tab, pane: Pane, drop: string | false) => [
+	tab.id === pane.activeTabId,
+	drivenOf(pane, tab),
+	pane.named(tab.id),
+	drop,
+]
+
+const keptFavorites = makeRowCache<Row>()
+const keptToday = makeRowCache<Row>()
+const keptPinned = makeRowCache<Row>()
+
+const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) => {
+	const drop = dropClass(pane.dropSlot, "Favorite", index, index === count - 1)
+	return keptFavorites(tab.id, tab, [...rowDeps(tab, pane, drop), index], () =>
+		FavoriteTileOf(h, tab, index, pane, drop),
+	)
+}
+
+const FavoriteTileOf = (h: H, tab: Tab, index: number, pane: Pane, drop: string | false) =>
 	DraggableTab(
 		h.li
 			.key(tab.id)
@@ -800,7 +872,7 @@ const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) 
 				tab.id === pane.activeTabId && "active",
 				drivenOf(pane, tab) && "driven",
 				tab.loading && "loading",
-				dropClass(pane.dropSlot, "Favorite", index, index === count - 1),
+				drop,
 			),
 		tab,
 		(box) => DropSlot.cases.Zone.make({ zone: "Favorite", index: slotIndex(box, index, "x") }),
@@ -809,6 +881,7 @@ const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) 
 		h.button
 			.class("favorite-select")
 			.attrs({ title: titleOf(tab), "aria-label": titleOf(tab) })
+			.attr("data-select-tab", tab.id)
 			.on("click", AppMessage.ClickedTab({ id: tab.id }))
 			.children(Favicon(h, tab)),
 	)
@@ -817,23 +890,27 @@ const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) 
 const drivenOf = (pane: Pane, tab: Tab) => pane.driving.includes(tab.id)
 
 /** A Today tab's row: dropping on its top half lands before it. */
-const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
-	TabRowOf(h, tab, pane, dropClass(pane.dropSlot, "Today", index, index === count - 1), (box) =>
-		DropSlot.cases.Zone.make({ zone: "Today", index: slotIndex(box, index, "y") }),
+const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) => {
+	const drop = dropClass(pane.dropSlot, "Today", index, index === count - 1)
+	return keptToday(tab.id, tab, [...rowDeps(tab, pane, drop), index], () =>
+		TabRowOf(h, tab, pane, drop, (box) =>
+			DropSlot.cases.Zone.make({ zone: "Today", index: slotIndex(box, index, "y") }),
+		),
 	)
+}
 
 /**
  * A Pinned tab's row, the child at `index` of `folder`: its top and bottom quarters drop before and after
  * it, its middle onto it, which folds the two tabs into a folder.
  */
-const PinnedTabRow = (h: H, tab: Tab, folder: FolderId | null, index: number, count: number, pane: Pane) =>
-	TabRowOf(
-		h,
-		tab,
-		pane,
-		pinnedDropClass(pane.dropSlot, folder, index, index === count - 1, tab.id),
-		(box) => slotOnPinnedTab(tab, folder, index, fractionOf(box), pane.dragging),
+const PinnedTabRow = (h: H, tab: Tab, folder: FolderId | null, index: number, count: number, pane: Pane) => {
+	const drop = pinnedDropClass(pane.dropSlot, folder, index, index === count - 1, tab.id)
+	return keptPinned(tab.id, tab, [...rowDeps(tab, pane, drop), folder, index, pane.dragging], () =>
+		TabRowOf(h, tab, pane, drop, (box) =>
+			slotOnPinnedTab(tab, folder, index, fractionOf(box), pane.dragging),
+		),
 	)
+}
 
 const TabRowOf = (h: H, tab: Tab, pane: Pane, drop: string | false, slotAt: (box: Box) => DropSlot) =>
 	DraggableTab(
@@ -853,6 +930,7 @@ const TabRowOf = (h: H, tab: Tab, pane: Pane, drop: string | false, slotAt: (box
 		h.button
 			.class("tab-select")
 			.attr("title", tab.url)
+			.attr("data-select-tab", tab.id)
 			.on("click", AppMessage.ClickedTab({ id: tab.id }))
 			.children(
 				Favicon(h, tab),
@@ -903,6 +981,7 @@ const SplitPart = (h: H, tab: Tab, pane: Pane) =>
 		h.button
 			.class("tab-select")
 			.attrs({ title: tab.url, "aria-label": titleOf(tab) })
+			.attr("data-select-tab", tab.id)
 			.on("click", AppMessage.ClickedTab({ id: tab.id }))
 			.children(Favicon(h, tab), h.span.class("tab-title").children(titleOf(tab))),
 		h.button
@@ -1405,7 +1484,9 @@ const ProfileButton = (h: H, profile: Profile, active: boolean, editing: boolean
 			"aria-current": active ? "true" : "false",
 		})
 		// The active profile's icon opens its theme, as clicking the space does in Arc.
-		.on("click", active ? AppMessage.ClickedSpace() : AppMessage.ClickedProfile({ id: profile.id }))
+		// Another profile's icon is `SelectAtOnce`'s to send.
+		.attr("data-select-profile", active ? undefined : profile.id)
+		.on("click", () => (active ? AppMessage.ClickedSpace() : undefined))
 		.on("contextmenu", ({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }), {
 			preventDefault: true,
 		})
@@ -1509,6 +1590,7 @@ const Sidebar = (h: H, model: AppModel) => {
 	return (
 		h.aside
 			.class("sidebar", dragging && "dragging")
+			.onMount(SelectAtOnce({}))
 			// Hidden, it slides away but stays in the page, out of reach of the pointer and the keyboard.
 			.prop("inert", browser?.sidebarVisible === false)
 			.children(
@@ -1824,15 +1906,15 @@ const AppNoDeps = AppDef.make({
 		CompletedMeasureSiteControls: ($, { anchor }) =>
 			anchor === null ? $.model : $.run(send(ShellCommand.cases.OpenSiteControls.make({ anchor }))),
 		ClickedAddress: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "CurrentTab" }))),
+		// `SelectAtOnce` has sent the shell `SelectTab` already, from the click's own task.
 		ClickedTab: ($, { id }) => {
-			const command = send(ShellCommand.cases.SelectTab.make({ id }))
 			const browser = $.model.browser
-			if (browser === null || !selectsAhead(browser, id)) return $.run(command)
+			if (browser === null || !selectsAhead(browser, id)) return $.model
 			// A click before the shell got to the last one is still ahead of the tab the shell has selected.
 			const from = $.model.selecting?.from ?? browser.activeTabId
-			return $.evolve({ browser: withActive(browser, id), selecting: { id, from } })
-				.run(command)
-				.run(ExpireSelecting.make({}))
+			return $.evolve({ browser: withActive(browser, id), selecting: { id, from } }).run(
+				ExpireSelecting.make({}),
+			)
 		},
 		// The shell never said: what it last said stands (it went A and back before sending anything).
 		ExpiredSelecting: ($) => {
@@ -1865,7 +1947,6 @@ const AppNoDeps = AppDef.make({
 			),
 		CompletedMeasureNew: ($, { anchor }) =>
 			anchor === null ? $.model : $.run(send(ShellCommand.cases.ShowNewMenu.make({ anchor }))),
-		ClickedProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
 		ClickedProfileName: ($, { id, x, y }) =>
 			$.run(send(ShellCommand.cases.EditProfile.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		RightClickedProfile: ($, { id, x, y }) =>

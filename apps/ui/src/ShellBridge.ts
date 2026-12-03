@@ -79,6 +79,7 @@ export class ShellBridge extends Context.Service<ShellBridge>()("bark/ShellBridg
 				states: Stream.never,
 				histories: Stream.never,
 				send: (_command: ShellCommand) => Effect.void,
+				sendNow: (_command: ShellCommand) => undefined,
 				activateExtension: (_partition: string, _details: ExtensionActivation) => Effect.void,
 			}
 		}
@@ -87,6 +88,12 @@ export class ShellBridge extends Context.Service<ShellBridge>()("bark/ShellBridg
 			// The shell sends it while the palette is open, so it needs no asking.
 			histories: fromChannel(preload.onHistory, decodeHistory, () => undefined),
 			send: (command: ShellCommand) => Effect.sync(() => preload.send(encodeCommand(command))),
+			/**
+			 * Sends the command now, from inside a DOM event's own task. A Command's fiber starts in a later
+			 * task, and after a click Chromium draws a frame before it runs any, so `send` reaches the shell a
+			 * frame late; this is for the one command that has to be there first, selecting a clicked tab.
+			 */
+			sendNow: (command: ShellCommand) => preload.send(encodeCommand(command)),
 			/** Clicks an extension's toolbar button, as `<browser-action-list>` does for its own. */
 			activateExtension: (partition: string, details: ExtensionActivation) =>
 				Effect.sync(() => window.browserAction?.activate(partition, details)),
