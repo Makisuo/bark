@@ -67,6 +67,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	peek: null,
 	littleArcs: [],
 	defaultBrowser: true,
+	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	...overrides,
 })
 
@@ -92,6 +93,7 @@ describe("actionAvailable", () => {
 				"PlayIntro",
 				"NewPullRequestsFolder",
 				"NewFolder",
+				"CheckForUpdates",
 			].toSorted(),
 		)
 	})
@@ -116,6 +118,21 @@ describe("actionAvailable", () => {
 	it("offers to make Bark the default browser only while it is not", () => {
 		expect(actionAvailable("MakeDefaultBrowser", browser([], {}))).toBe(false)
 		expect(actionAvailable("MakeDefaultBrowser", browser([], { defaultBrowser: false }))).toBe(true)
+	})
+
+	it("offers Restart to Update once an update is downloaded, and no second check while one runs", () => {
+		const status = (tag: "Checking" | "Downloading" | "UpToDate") => ({
+			update: { version: "1.0.0", status: { _tag: tag }, manual: true },
+		})
+		const ready = {
+			update: { version: "1.0.0", status: { _tag: "Ready" as const, version: "1.1.0" }, manual: false },
+		}
+		expect(actionAvailable("RestartToUpdate", browser([], {}))).toBe(false)
+		expect(actionAvailable("RestartToUpdate", browser([], ready))).toBe(true)
+		expect(actionAvailable("CheckForUpdates", browser([], ready))).toBe(true)
+		expect(actionAvailable("CheckForUpdates", browser([], status("Checking")))).toBe(false)
+		expect(actionAvailable("CheckForUpdates", browser([], status("Downloading")))).toBe(false)
+		expect(actionAvailable("CheckForUpdates", browser([], status("UpToDate")))).toBe(true)
 	})
 
 	it("offers Back and Forward only when the active tab has history that way", () => {

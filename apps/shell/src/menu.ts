@@ -48,6 +48,8 @@ const ACCELERATORS = {
 	// ⌃⇧= types "+", which is the key macOS matches the menu's shortcut on.
 	SplitView: "Ctrl+Plus",
 	SeparateSplit: undefined,
+	CheckForUpdates: undefined,
+	RestartToUpdate: undefined,
 } satisfies Record<ActionId, string | undefined>
 
 const separator: MenuItemConstructorOptions = { type: "separator" }
@@ -64,7 +66,22 @@ export const installMenu = Effect.gen(function* () {
 		click: () => browser.runUserAction(id),
 	})
 	const menu = Menu.buildFromTemplate([
-		{ role: "appMenu" },
+		// The standard app menu, written out to hold Check for Updates… under About, as macOS apps do.
+		{
+			role: "appMenu",
+			submenu: [
+				{ role: "about" },
+				item("CheckForUpdates"),
+				separator,
+				{ role: "services" },
+				separator,
+				{ role: "hide" },
+				{ role: "hideOthers" },
+				{ role: "unhide" },
+				separator,
+				{ role: "quit" },
+			],
+		},
 		{
 			label: "File",
 			submenu: [

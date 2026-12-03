@@ -31,6 +31,7 @@ import { Backdrop, Scheme, Theme, ThemeId } from "./theme.ts"
 
 import { SplitId, SplitSide } from "./split.ts"
 import { TabId } from "./tab-id.ts"
+import { UpdateState } from "./updates.ts"
 
 export { TabId }
 
@@ -223,6 +224,8 @@ export const BrowserState = Schema.Struct({
 	littleArcs: Schema.Array(LittleArc),
 	/** Whether Bark is the system's default browser, which Make Default Browser offers to change. */
 	defaultBrowser: Schema.Boolean,
+	/** Bark's version and how its update is going (`updates.ts`). */
+	update: UpdateState,
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -454,6 +457,7 @@ export {
 	isBoostableHost,
 } from "./boost.ts"
 export { Channel } from "./channels.ts"
+export { UpdateState, UpdateStatus, updateShown } from "./updates.ts"
 export { MediaAction, MediaReport } from "./media.ts"
 export {
 	LITTLE_ARC_TOOLBAR_HEIGHT,

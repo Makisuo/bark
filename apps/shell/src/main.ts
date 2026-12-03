@@ -12,6 +12,7 @@ import { Haptics } from "./haptics.ts"
 import { IncomingLinks, listenForLinks } from "./links.ts"
 import { installMenu } from "./menu.ts"
 import { Storage } from "./storage.ts"
+import { Updater } from "./updater.ts"
 
 app.setName("Bark")
 
@@ -75,6 +76,7 @@ const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscar
 			Haptics.layer,
 			IncomingLinks.layer(links),
 			Storage.layer,
+			Updater.layer,
 			NodeServices.layer,
 		),
 	),

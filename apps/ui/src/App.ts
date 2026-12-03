@@ -46,11 +46,13 @@ import {
 	type TabGroup,
 	TabId,
 	TabZone,
+	type UpdateState,
+	updateShown,
 } from "@bark/protocol"
 import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
-import { Favicon, Icon, Mark, ProfileIconView } from "./Icon.ts"
+import { Favicon, type Glyph, Icon, Mark, ProfileIconView } from "./Icon.ts"
 import {
 	Dragged,
 	DropSlot,
@@ -116,6 +118,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedForward: {},
 	ClickedReload: {},
 	ClickedStopAgents: {},
+	ClickedRestartToUpdate: {},
 	ClickedGroupHeader: { id: GroupId },
 	ClickedCloseGroup: { id: GroupId },
 	ClickedLiveFolderHeader: { id: LiveFolderId },
@@ -1571,6 +1574,7 @@ const Sidebar = (h: H, model: AppModel) => {
 							),
 					),
 				AgentBar(h, model),
+				browser != null && UpdateBar(h, browser.update),
 				browser?.nowPlaying != null && MediaPlayer(h, browser.nowPlaying),
 				h.footer.class("bottom-bar").children(
 					h.div.class("bottom-start").children(Bucket(h, browser)),
@@ -1696,6 +1700,39 @@ const AgentBar = (h: H, model: AppModel) => {
 		)
 }
 
+/**
+ * Bark's update, as Arc shows it at the sidebar's foot: Restart to Update once one is downloaded, and how
+ * a check the user asked for goes. A quiet check shows nothing until its update is ready.
+ */
+const UpdateBar = (h: H, update: UpdateState) => {
+	const shown = updateShown(update)
+	if (shown === null) return null
+	const line = (glyph: Glyph | null, text: string, look: "busy" | "done" | "failed") =>
+		h.div
+			.class("update-bar", look)
+			.attrs({ role: "status", title: text })
+			.children(glyph !== null && Icon(h, glyph), h.span.class("update-label").children(text))
+	return Match.value(shown).pipe(
+		Match.tagsExhaustive({
+			Idle: () => null,
+			Checking: () => line("reload", "Checking for updates…", "busy"),
+			Downloading: () => line("downloads", "Downloading the update…", "busy"),
+			UpToDate: () => line("check", `Bark ${update.version} is up to date`, "done"),
+			Failed: ({ message }) => line(null, message, "failed"),
+			Ready: ({ version }) =>
+				h.button
+					.class("update-bar", "ready")
+					.attr("title", `Restart Bark to update to ${version}`)
+					.on("click", AppMessage.ClickedRestartToUpdate())
+					.children(
+						Icon(h, "sparkle"),
+						h.span.class("update-label").children("Restart to Update"),
+						h.span.class("update-version").children(version),
+					),
+		}),
+	)
+}
+
 const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
 
 const controlMedia = (id: TabId, action: MediaAction) =>
@@ -1817,6 +1854,7 @@ const AppNoDeps = AppDef.make({
 		ClickedForward: ($) => $.run(runAction("GoForward")),
 		ClickedReload: ($) => $.run(runAction("Reload")),
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
+		ClickedRestartToUpdate: ($) => $.run(runAction("RestartToUpdate")),
 		ClickedLiveFolderHeader: ($, { id }) =>
 			$.run(send(ShellCommand.cases.ToggleLiveFolderCollapsed.make({ id }))),
 		ClickedLiveFolderItem: ($, { id, url }) =>
