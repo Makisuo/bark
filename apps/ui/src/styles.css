@@ -1224,7 +1224,42 @@ html[data-view="overlay"] body {
 	height: 18px;
 }
 
+.palette-input {
+	position: relative;
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+}
+
+/*
+ * The inline completion, drawn under the field: the typed text, unseen, holds the place of the field's
+ * own, and the rest follows it as a selection would. Same font and size as the field, so they line up.
+ */
+.palette-completion {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	overflow: hidden;
+	white-space: pre;
+	pointer-events: none;
+	color: var(--text);
+	font-size: 17px;
+	font-weight: 400;
+	letter-spacing: -0.01em;
+}
+
+.palette-typed {
+	color: transparent;
+}
+
+.palette-rest {
+	background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
 .palette-field input {
+	position: relative;
 	flex: 1;
 	min-width: 0;
 	height: 100%;

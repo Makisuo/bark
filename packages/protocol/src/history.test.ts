@@ -17,6 +17,13 @@ describe("recordVisit", () => {
 		])
 	})
 
+	it("counts visits, but not a page rewriting its address in place", () => {
+		const once = recordVisit([], page("https://a.example/"), 1)
+		const twice = recordVisit(once, page("https://a.example/"), 2)
+		const rewritten = recordVisit(twice, page("https://a.example/#t=5"), 3, "https://a.example/")
+		expect([once, twice, rewritten].map((history) => history[0]?.visits)).toEqual([1, 2, 2])
+	})
+
 	it("keeps the title and icon a page had until it says otherwise", () => {
 		const first = recordVisit([], page("https://a.example/", "A", "https://a.example/icon.png"), 1)
 		expect(recordVisit(first, page("https://a.example/"), 2)[0]).toMatchObject({

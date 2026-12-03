@@ -157,6 +157,11 @@ search, the open tabs, pages you visited before, and every browser action, fuzzy
 transparent view of its own over the window, loaded from the UI's build with `?view=palette`. The actions
 are defined once in `packages/protocol/src/actions.ts`, which the app menu and the palette both use.
 
+As in Chrome and Arc, an address being typed completes inline to the site visited most that starts with
+it (or, once a `/` is typed, the page), counting each page's visits in the history and the open tabs:
+Enter goes there, Tab or → at the end takes the completion to keep typing, and deleting turns it off until
+the next character. The completion is the first result, with what was typed alone below it.
+
 ## History and closed tabs
 
 Each profile keeps its browsing history in `history.json`: every web page (`http:` and `https:`) it

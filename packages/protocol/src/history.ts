@@ -13,6 +13,11 @@ export const HistoryEntry = Schema.Struct({
 	favicon: Schema.NullOr(Schema.String),
 	/** When it was last visited, in ms since the epoch. */
 	lastVisit: Schema.Finite,
+	/**
+	 * How many times it was visited, which ranks the palette's inline completion. Absent from a history
+	 * written before it was counted, where each page counts once.
+	 */
+	visits: Schema.optionalKey(Schema.Int),
 })
 export type HistoryEntry = typeof HistoryEntry.Type
 
@@ -46,6 +51,8 @@ export const recordVisit = (
 		title: page.title === "" ? (before?.title ?? "") : page.title,
 		favicon: page.favicon ?? before?.favicon ?? null,
 		lastVisit: at,
+		// A page rewriting its address in place is the same visit, not another one.
+		visits: (before?.visits ?? 1) + (before === undefined || replacing === before.url ? 0 : 1),
 	}
 	return [entry, ...history.filter((each) => each.url !== page.url && each.url !== replacing)].slice(
 		0,

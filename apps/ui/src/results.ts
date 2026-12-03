@@ -74,6 +74,59 @@ const best = (...scores: ReadonlyArray<number | null>) => {
 /** An address as the palette matches it: without its scheme and `www.`. */
 const bareUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, "")
 
+/**
+ * What the typed text completes to inline, as in Chrome and Arc: the address it starts that was visited
+ * most, as `text` (the typed text, as typed, and the rest) and the `url` it goes to. Text without a `/`
+ * completes to a site, whose visits are those of all its pages; text with one, to a page. Between equals
+ * the one visited last wins. Text with a space, or that names its scheme, completes to nothing.
+ */
+export interface Completion {
+	readonly text: string
+	readonly url: string
+}
+
+export const inlineCompletion = (
+	history: History,
+	tabs: ReadonlyArray<{ readonly url: string }>,
+	query: string,
+): Completion | null => {
+	if (query === "" || /\s/.test(query) || /^[a-z][a-z0-9+.-]*:\/\//i.test(query)) return null
+	const typed = query.toLowerCase().replace(/^www\./, "")
+	const site = !typed.includes("/")
+	const candidates = new Map<string, { url: string; visits: number; lastVisit: number }>()
+	const consider = (url: string, visits: number, lastVisit: number) => {
+		const match = /^(https?:\/\/)(?:www\.)?([^/?#]+)(.*)$/i.exec(url)
+		if (match === null) return
+		const [, scheme = "", host = "", rest = ""] = match
+		// A site completes to its front page; a page, to itself, without a lone trailing slash.
+		const bare = site ? host.toLowerCase() : `${host.toLowerCase()}${rest === "/" ? "" : rest}`
+		const lower = bare.toLowerCase()
+		if (!lower.startsWith(typed) || lower === typed) return
+		const before = candidates.get(bare)
+		candidates.set(bare, {
+			url: site ? `${scheme}${host}/` : url,
+			visits: (before?.visits ?? 0) + visits,
+			lastVisit: Math.max(before?.lastVisit ?? 0, lastVisit),
+		})
+	}
+	for (const entry of history) consider(entry.url, entry.visits ?? 1, entry.lastVisit)
+	// An open tab counts as a visit, the history aside: it may be on a page the history has not kept.
+	for (const tab of tabs) consider(tab.url, 1, 0)
+	let chosen: { bare: string; url: string; visits: number; lastVisit: number } | null = null
+	for (const [bare, candidate] of candidates) {
+		if (
+			chosen === null ||
+			candidate.visits > chosen.visits ||
+			(candidate.visits === chosen.visits && candidate.lastVisit > chosen.lastVisit)
+		) {
+			chosen = { bare, ...candidate }
+		}
+	}
+	if (chosen === null) return null
+	// What was typed past `www.` is kept as typed; only the rest is added.
+	return { text: query + chosen.bare.slice(typed.length), url: chosen.url }
+}
+
 const section = (title: string, items: ReadonlyArray<PaletteItem>): Array<PaletteSection> =>
 	items.length === 0 ? [] : [{ title, items }]
 
@@ -92,6 +145,7 @@ export const paletteSections = (
 	browser: BrowserState,
 	history: History,
 	query: string,
+	completion: Completion | null = null,
 ): Array<PaletteSection> => {
 	const text = query.trim()
 	// Opening beside the page (⌃⇧=), the tabs are those that can join it, and actions have no place.
@@ -144,10 +198,16 @@ export const paletteSections = (
 	const matched = rank(actions, ({ action, title }) =>
 		best(fuzzyScore(text, title), fuzzyScore(text, action.title)),
 	)
+	const typed =
+		url === searchUrl(text) ? PaletteItem.Search({ input: text }) : PaletteItem.Go({ input: text, url })
 	return [
-		url === searchUrl(text)
-			? { title: "Search", items: [PaletteItem.Search({ input: text })] }
-			: { title: "Go to", items: [PaletteItem.Go({ input: text, url })] },
+		// The completion goes first, as Enter takes it; what was typed alone, below it.
+		completion === null
+			? { title: typed._tag === "Search" ? "Search" : "Go to", items: [typed] }
+			: {
+					title: "Go to",
+					items: [PaletteItem.Go({ input: completion.text, url: completion.url }), typed],
+				},
 		...section(
 			"Open Tabs",
 			tabs.slice(0, MAX_TABS).map((tab) => PaletteItem.SwitchTab({ tab })),

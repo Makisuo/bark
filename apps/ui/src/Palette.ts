@@ -16,7 +16,13 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { Favicon, type Glyph, Icon } from "./Icon.ts"
-import { PaletteItem, type PaletteSection, paletteSections } from "./results.ts"
+import {
+	type Completion,
+	inlineCompletion,
+	PaletteItem,
+	type PaletteSection,
+	paletteSections,
+} from "./results.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
@@ -27,7 +33,8 @@ const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite })
 const PaletteMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
 	ChangedHistory: { history: History },
-	UpdatedQuery: { value: Schema.String },
+	UpdatedQuery: { value: Schema.String, inputType: Schema.String },
+	AcceptedCompletion: {},
 	PressedKey: { key: Schema.String },
 	HoveredResult: { index: Schema.Int, at: Point },
 	ClickedResult: { index: Schema.Int },
@@ -42,6 +49,11 @@ const PaletteModel = Schema.Struct({
 	/** The profile's history, which the shell sends while the palette is open. */
 	history: History,
 	query: Schema.String,
+	/**
+	 * Whether the query may complete inline: after typing, not after deleting, as in Chrome, so a
+	 * completion can be backed out of.
+	 */
+	completing: Schema.Boolean,
 	/** The highlighted result, counted through the sections; Enter runs it. */
 	highlighted: Schema.Int,
 	/**
@@ -141,7 +153,13 @@ const shownOf = (model: PaletteModel): BrowserState | null =>
  * Its exit is over: the shell can take the view away, and the palette is drawn closed again (`EXITED`),
  * scrolled to the top of the suggestions it next opens on.
  */
-const EXITED = { leaving: null, query: "", highlighted: 0, pointer: null } satisfies Partial<PaletteModel>
+const EXITED = {
+	leaving: null,
+	query: "",
+	completing: false,
+	highlighted: 0,
+	pointer: null,
+} satisfies Partial<PaletteModel>
 const scrollToTop = HtmlCommand.scrollIntoView(FirstSection, silent, { block: "start" })
 
 /**
@@ -150,18 +168,44 @@ const scrollToTop = HtmlCommand.scrollIntoView(FirstSection, silent, { block: "s
  */
 const sectionsCache = new WeakMap<
 	BrowserState,
-	{ query: string; history: History; sections: Array<PaletteSection> }
+	{
+		query: string
+		completing: boolean
+		history: History
+		completion: Completion | null
+		sections: Array<PaletteSection>
+	}
 >()
 
-const sectionsOf = (model: PaletteModel): Array<PaletteSection> => {
+const resultsOf = (model: PaletteModel) => {
 	const shown = shownOf(model)
-	if (shown === null) return []
+	if (shown === null) return { completion: null, sections: [] }
 	const cached = sectionsCache.get(shown)
-	if (cached?.query === model.query && cached.history === model.history) return cached.sections
-	const sections = paletteSections(shown, model.history, model.query)
-	sectionsCache.set(shown, { query: model.query, history: model.history, sections })
-	return sections
+	if (
+		cached?.query === model.query &&
+		cached.completing === model.completing &&
+		cached.history === model.history
+	) {
+		return cached
+	}
+	// Opening beside the page, the typed text opens there too, so it completes just the same.
+	const completion = model.completing ? inlineCompletion(model.history, shown.tabs, model.query) : null
+	const sections = paletteSections(shown, model.history, model.query, completion)
+	const results = {
+		query: model.query,
+		completing: model.completing,
+		history: model.history,
+		completion,
+		sections,
+	}
+	sectionsCache.set(shown, results)
+	return results
 }
+
+const sectionsOf = (model: PaletteModel): Array<PaletteSection> => resultsOf(model).sections
+
+/** What the query completes to inline, shown after it and taken by Enter, Tab or → at its end. */
+const completionOf = (model: PaletteModel): Completion | null => resultsOf(model).completion
 
 const itemsOf = (model: PaletteModel) => sectionsOf(model).flatMap((section) => section.items)
 
@@ -220,6 +264,7 @@ const changedBrowserState = PaletteDef.update("ChangedBrowserState", ($, { state
 		browser: state,
 		leaving: null,
 		query: mode === "CurrentTab" ? (activeTab(state)?.url ?? "") : "",
+		completing: false,
 		highlighted: 0,
 		pointer: null,
 	})
@@ -339,11 +384,26 @@ const Results = (h: H, model: PaletteModel, browser: BrowserState) => {
 }
 
 const PaletteNoDeps = PaletteDef.make({
-	init: () => ({ browser: null, leaving: null, history: [], query: "", highlighted: 0, pointer: null }),
+	init: () => ({
+		browser: null,
+		leaving: null,
+		history: [],
+		query: "",
+		completing: false,
+		highlighted: 0,
+		pointer: null,
+	}),
 	update: {
 		ChangedBrowserState: changedBrowserState,
 		ChangedHistory: ($, { history }) => $.evolve({ history }),
-		UpdatedQuery: ($, { value }) => $.evolve({ query: value, highlighted: 0 }),
+		UpdatedQuery: ($, { value, inputType }) =>
+			$.evolve({ query: value, completing: !inputType.startsWith("delete"), highlighted: 0 }),
+		AcceptedCompletion: ($) => {
+			const completion = completionOf($.model)
+			return completion === null
+				? $.model
+				: $.evolve({ query: completion.text, completing: false, highlighted: 0 })
+		},
 		PressedKey: pressedKey,
 		HoveredResult: ($, { index, at }) =>
 			$.model.pointer?.x === at.x && $.model.pointer.y === at.y
@@ -378,6 +438,7 @@ const PaletteNoDeps = PaletteDef.make({
 	view: (h, model) => {
 		const browser = shownOf(model)
 		const open = isOpen(model)
+		const completion = open ? completionOf(model) : null
 		return h.div
 			.class("palette-layer", open ? "open" : model.leaving !== null && "leaving")
 			.style(themeStyle(shownTheme(browser).backdrop))
@@ -391,30 +452,55 @@ const PaletteNoDeps = PaletteDef.make({
 						.children(
 							h.label.class("palette-field").children(
 								Icon(h, "search"),
-								h.input
-									.ref(QueryInput)
-									.attrs({
-										type: "text",
-										role: "combobox",
-										"aria-label": "Search or enter URL",
-										"aria-autocomplete": "list",
-										"aria-expanded": "true",
-										"aria-controls": "palette-results",
-										"aria-activedescendant": `palette-result-${model.highlighted}`,
-										placeholder: "Search or Enter URL…",
-										spellcheck: "false",
-										autocomplete: "off",
-									})
-									.value(model.query)
-									.on("input", ({ value }) => PaletteMessage.UpdatedQuery({ value }))
-									.on(
-										"keydown",
-										({ key, composing }) =>
-											HANDLED_KEYS.has(key) && !composing
-												? PaletteMessage.PressedKey({ key })
-												: undefined,
-										{ preventDefault: true },
-									),
+								h.span.class("palette-input").children(
+									completion !== null &&
+										h.span
+											.class("palette-completion")
+											.attr("aria-hidden", "true")
+											.children(
+												h.span.class("palette-typed").children(model.query),
+												h.span
+													.class("palette-rest")
+													.children(completion.text.slice(model.query.length)),
+											),
+									h.input
+										.ref(QueryInput)
+										.attrs({
+											type: "text",
+											role: "combobox",
+											"aria-label": "Search or enter URL",
+											"aria-autocomplete": "list",
+											"aria-expanded": "true",
+											"aria-controls": "palette-results",
+											"aria-activedescendant": `palette-result-${model.highlighted}`,
+											placeholder: "Search or Enter URL…",
+											spellcheck: "false",
+											autocomplete: "off",
+										})
+										.value(model.query)
+										.on("input", ({ value, inputType }) =>
+											PaletteMessage.UpdatedQuery({ value, inputType }),
+										)
+										.on(
+											"keydown",
+											({ key, composing, selectionStart, selectionEnd }) => {
+												if (composing) return undefined
+												const atEnd =
+													selectionStart === model.query.length &&
+													selectionEnd === model.query.length
+												if (
+													completion !== null &&
+													(key === "Tab" || (key === "ArrowRight" && atEnd))
+												) {
+													return PaletteMessage.AcceptedCompletion()
+												}
+												return HANDLED_KEYS.has(key)
+													? PaletteMessage.PressedKey({ key })
+													: undefined
+											},
+											{ preventDefault: true },
+										),
+								),
 							),
 							Results(h, model, browser),
 						),

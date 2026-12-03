@@ -1,5 +1,6 @@
 import {
 	type ArchivedTab,
+	type HistoryEntry,
 	ArchivedTabId,
 	type BrowserState,
 	DEFAULT_PROFILE_ID,
@@ -10,7 +11,7 @@ import {
 	TabId,
 } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { archiveMatches, PaletteItem, paletteSections } from "./results.ts"
+import { archiveMatches, inlineCompletion, PaletteItem, paletteSections } from "./results.ts"
 
 const tab = (id: string, title: string, url: string): Tab => ({
 	id: TabId.make(id),
@@ -213,5 +214,64 @@ describe("archiveMatches", () => {
 	it("matches by title, or by address for a tab without one", () => {
 		expect(archiveMatches(tabs, "effect").map((tab) => tab.id)).toEqual(["a"])
 		expect(archiveMatches(tabs, "ycomb").map((tab) => tab.id)).toEqual(["b"])
+	})
+})
+
+describe("inlineCompletion", () => {
+	const visit = (url: string, visits: number, lastVisit = 0): HistoryEntry => ({
+		url,
+		title: "",
+		favicon: null,
+		lastVisit,
+		visits,
+	})
+	const history = [
+		visit("https://dash.cloudflare.com/login", 3, 5),
+		visit("https://dash.cloudflare.com/abc/workers", 4, 4),
+		visit("https://www.dashlane.com/", 5, 3),
+		visit("https://github.com/Effect-TS/ui/pulls", 2, 2),
+		visit("https://github.com/Effect-TS/effect", 1, 6),
+	]
+
+	it("completes to the site visited most, counting all its pages", () => {
+		expect(inlineCompletion(history, [], "dash")).toEqual({
+			text: "dash.cloudflare.com",
+			url: "https://dash.cloudflare.com/",
+		})
+		expect(inlineCompletion(history, [], "dash.")?.text).toBe("dash.cloudflare.com")
+		expect(inlineCompletion(history, [], "dashl")?.text).toBe("dashlane.com")
+	})
+
+	it("keeps what was typed, `www.` and capitals included", () => {
+		expect(inlineCompletion(history, [], "www.dashl")?.text).toBe("www.dashlane.com")
+		expect(inlineCompletion(history, [], "DASH.c")?.text).toBe("DASH.cloudflare.com")
+	})
+
+	it("completes to a page once a path is typed, the one visited most", () => {
+		expect(inlineCompletion(history, [], "github.com/E")).toEqual({
+			text: "github.com/Effect-TS/ui/pulls",
+			url: "https://github.com/Effect-TS/ui/pulls",
+		})
+	})
+
+	it("counts open tabs as visits", () => {
+		expect(inlineCompletion([], tabs, "news")?.text).toBe("news.ycombinator.com")
+	})
+
+	it("completes nothing that is already whole, has a space, or names a scheme", () => {
+		expect(inlineCompletion(history, [], "dashlane.com")).toBeNull()
+		expect(inlineCompletion(history, [], "dash board")).toBeNull()
+		expect(inlineCompletion(history, [], "https://dash")).toBeNull()
+		expect(inlineCompletion(history, [], "")).toBeNull()
+		expect(inlineCompletion(history, [], "zzz")).toBeNull()
+	})
+
+	it("is offered first, above what was typed", () => {
+		const completion = inlineCompletion(history, [], "dash.")
+		const [first] = paletteSections(browser, history, "dash.", completion)
+		expect(first?.items).toMatchObject([
+			{ _tag: "Go", input: "dash.cloudflare.com", url: "https://dash.cloudflare.com/" },
+			{ _tag: "Search", input: "dash." },
+		])
 	})
 })
