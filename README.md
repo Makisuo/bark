@@ -20,7 +20,7 @@ A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on El
 ## The sidebar
 
 As in Arc: Favorites (an icon grid) and Pinned tabs sit above the divider and are saved to `sidebar.json`
-in the profile; Today tabs below it open newest first and go with Clear. Drag tabs between the three, or
+in the profile; Today tabs below it open newest first, and go to the Archive when cleared or left unseen. Drag tabs between the three, or
 right-click one for its menu. Drag the sidebar's edge to resize it (double-click for the default width).
 Shortcuts: ⌘S slides the sidebar away, ⌘D pins or unpins the tab, ⇧⌘C copies its URL.
 
@@ -29,6 +29,21 @@ As in Arc, a tab only has a page while it is needed. Favorites and Pinned tabs c
 unseen for an hour goes back to sleep, keeping its history, unless it is playing sound, has developer tools
 open, or is what a profile shows. The shell sends the UI the browser's state at most once a frame, and
 serves inline (`data:`) icons at short `bark-icon:` URLs instead of sending them every time.
+
+## The Archive
+
+As in Arc, Today tabs are not kept forever. A Today tab left unseen for 12 hours goes to the profile's
+Archive, asleep or not, unless it is playing sound, has developer tools open, is driven by an agent, or is
+what a profile shows. Clear Today sends its tabs there too. How long a tab may go unseen is chosen per
+profile, in the Archive itself: 12 hours (Arc's default), 24 hours, 7 days or 30 days. The time counts
+while the Mac sleeps, and the tabs are checked once a minute. Favorites and Pinned tabs are never archived.
+
+**Archive** (the Tab menu or the palette) opens it over the page, newest first: type to search titles and
+addresses, click a tab or press Enter to open it again as a Today tab (which takes it out of the Archive),
+and use the cross to forget one. The palette lists the archived tabs that match what is typed under
+Archive, leaving out any whose address is open again. Each profile keeps its own in `archive.json`, with
+the tab's URL, title, icon and when it was archived, up to 500 tabs (the oldest go first, and an address
+archived again moves to the top rather than being kept twice). Blank pages are let go, not archived.
 
 ## Live folders
 

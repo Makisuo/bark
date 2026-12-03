@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { app, nativeImage } from "electron"
 import { join } from "node:path"
 import { Arc } from "./arc-import.ts"
+import { ArchiveStore } from "./archive.ts"
 import { Browser } from "./browser.ts"
 import { serveControl } from "./control/Control.ts"
 import { GitHub } from "./github.ts"
@@ -60,6 +61,7 @@ app.on("before-quit", () => {
 
 const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscard(serveControl)).pipe(
 	Layer.provide(Browser.layer),
+	Layer.provide(ArchiveStore.layer),
 	Layer.provide(Layer.mergeAll(Arc.layer, GitHub.layer, Haptics.layer, Storage.layer, NodeServices.layer)),
 )
 

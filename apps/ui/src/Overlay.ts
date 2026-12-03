@@ -1,12 +1,13 @@
 /**
  * What the overlay's view shows: the shell lays this page over the window, transparent, while
  * `BrowserState.overlay` is set (`apps/shell/src/browser.ts`): the palette, the site controls, the theme
- * editor, a profile's name and icon editor, the plus menu, the Arc import sheet, the downloads or the intro. Each draws itself only while it
+ * editor, a profile's name and icon editor, the plus menu, the Arc import sheet, the Archive, the downloads or the intro. Each draws itself only while it
  * is the one that is open, so the page under them shows through everywhere else.
  */
 import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { ArcImport } from "./ArcImport.ts"
+import { Archive } from "./Archive.ts"
 import { Downloads } from "./Downloads.ts"
 import { Intro } from "./Intro.ts"
 import { NewMenu } from "./NewMenu.ts"
@@ -32,6 +33,7 @@ export const Overlay = Html.component({
 				ProfileEditor(h, {}),
 				NewMenu(h, {}),
 				ArcImport(h, {}),
+				Archive(h, {}),
 				Downloads(h, {}),
 				Intro(h, {}),
 			),

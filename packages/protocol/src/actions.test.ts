@@ -51,6 +51,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	downloads: [],
 	groups: [],
 	liveFolders: [],
+	archive: { after: "12Hours", tabs: [] },
 	agent: { enabled: true, clients: 0, driving: [] },
 	...overrides,
 })
@@ -71,6 +72,7 @@ describe("actionAvailable", () => {
 				"ImportArcThemes",
 				"NewProfile",
 				"ShowDownloads",
+				"ShowArchive",
 				"ToggleAgentControl",
 				"PlayIntro",
 				"NewPullRequestsFolder",

@@ -1,6 +1,6 @@
 /**
  * What the command palette lists for a query, as sections in the order it shows them: where the typed
- * text goes, the open tabs it matches, and the browser's actions it matches. With nothing typed, or only
+ * text goes, the open tabs it matches, the archived tabs it matches, and the browser's actions it matches. With nothing typed, or only
  * the active tab's own address, it suggests the other open tabs and a few actions. Pure, so it is tested without a browser.
  */
 import {
@@ -9,6 +9,7 @@ import {
 	actionAvailable,
 	type ActionId,
 	actionTitle,
+	type ArchivedTab,
 	type BrowserState,
 	resolveInput,
 	searchUrl,
@@ -24,6 +25,8 @@ export type PaletteItem = Data.TaggedEnum<{
 	/** The typed text is not an address, so it is searched for. */
 	Search: { readonly input: string }
 	SwitchTab: { readonly tab: Tab }
+	/** A tab in the profile's Archive, opened again as a Today tab. */
+	RestoreTab: { readonly tab: ArchivedTab }
 	RunAction: { readonly action: Action; readonly title: string }
 }>
 export const PaletteItem = Data.taggedEnum<PaletteItem>()
@@ -34,6 +37,7 @@ export interface PaletteSection {
 }
 
 const MAX_TABS = 6
+const MAX_ARCHIVED = 4
 const MAX_ACTIONS = 8
 /** The actions offered before anything is typed, where they apply. */
 const SUGGESTED: ReadonlyArray<ActionId> = [
@@ -60,8 +64,22 @@ const best = (...scores: ReadonlyArray<number | null>) => {
 	return matched.length === 0 ? null : Math.max(...matched)
 }
 
+/** An address as the palette matches it: without its scheme and `www.`. */
+const bareUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, "")
+
 const section = (title: string, items: ReadonlyArray<PaletteItem>): Array<PaletteSection> =>
 	items.length === 0 ? [] : [{ title, items }]
+
+/**
+ * The archived tabs that match the query, by title or address, best first; with nothing typed, all of
+ * them, newest first. The Archive lists these, and the palette the first few.
+ */
+export const archiveMatches = (tabs: ReadonlyArray<ArchivedTab>, query: string): Array<ArchivedTab> => {
+	const text = query.trim()
+	return text === ""
+		? [...tabs]
+		: rank(tabs, (tab) => best(fuzzyScore(text, titleOf(tab)), fuzzyScore(text, bareUrl(tab.url))))
+}
 
 export const paletteSections = (browser: BrowserState, query: string): Array<PaletteSection> => {
 	const text = query.trim()
@@ -87,7 +105,13 @@ export const paletteSections = (browser: BrowserState, query: string): Array<Pal
 	}
 	const url = resolveInput(text)
 	const tabs = rank(others, (tab) =>
-		best(fuzzyScore(text, titleOf(tab)), fuzzyScore(text, tab.url.replace(/^https?:\/\/(www\.)?/, ""))),
+		best(fuzzyScore(text, titleOf(tab)), fuzzyScore(text, bareUrl(tab.url))),
+	)
+	// A tab that is open again need not be offered from the Archive too.
+	const openUrls = new Set(browser.tabs.map((tab) => tab.url))
+	const archived = archiveMatches(
+		browser.archive.tabs.filter((tab) => !openUrls.has(tab.url)),
+		text,
 	)
 	const matched = rank(actions, ({ action, title }) =>
 		best(fuzzyScore(text, title), fuzzyScore(text, action.title)),
@@ -99,6 +123,10 @@ export const paletteSections = (browser: BrowserState, query: string): Array<Pal
 		...section(
 			"Open Tabs",
 			tabs.slice(0, MAX_TABS).map((tab) => PaletteItem.SwitchTab({ tab })),
+		),
+		...section(
+			"Archive",
+			archived.slice(0, MAX_ARCHIVED).map((tab) => PaletteItem.RestoreTab({ tab })),
 		),
 		...section("Commands", matched.slice(0, MAX_ACTIONS)),
 	]

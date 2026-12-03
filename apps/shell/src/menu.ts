@@ -21,6 +21,7 @@ const ACCELERATORS = {
 	TogglePin: "CmdOrCtrl+D",
 	ToggleFavorite: undefined,
 	ClearToday: undefined,
+	ShowArchive: undefined,
 	NewProfile: undefined,
 	NextProfile: "Alt+CmdOrCtrl+Right",
 	PreviousProfile: "Alt+CmdOrCtrl+Left",
@@ -103,6 +104,7 @@ export const installMenu = Effect.gen(function* () {
 				item("NewPullRequestsFolder"),
 				separator,
 				item("ClearToday"),
+				item("ShowArchive"),
 			],
 		},
 		{

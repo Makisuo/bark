@@ -1,4 +1,6 @@
 import {
+	type ArchivedTab,
+	ArchivedTabId,
 	type BrowserState,
 	DEFAULT_PROFILE_ID,
 	DEFAULT_THEME_ID,
@@ -7,7 +9,7 @@ import {
 	TabId,
 } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { type PaletteItem, paletteSections } from "./results.ts"
+import { archiveMatches, PaletteItem, paletteSections } from "./results.ts"
 
 const tab = (id: string, title: string, url: string): Tab => ({
 	id: TabId.make(id),
@@ -53,14 +55,30 @@ const browser: BrowserState = {
 	downloads: [],
 	groups: [],
 	liveFolders: [],
+	archive: { after: "12Hours", tabs: [] },
 	agent: { enabled: true, clients: 0, driving: [] },
 }
 
-const label = (item: PaletteItem) =>
-	item._tag === "SwitchTab" ? item.tab.title : item._tag === "RunAction" ? item.title : item.input
+const archived = (id: string, title: string, url: string): ArchivedTab => ({
+	id: ArchivedTabId.make(id),
+	url,
+	title,
+	favicon: null,
+	archivedAt: 0,
+	reason: "Archived",
+})
 
-const labels = (query: string, title: string) =>
-	paletteSections(browser, query)
+const label = (item: PaletteItem) =>
+	PaletteItem.$match(item, {
+		Go: ({ input }) => input,
+		Search: ({ input }) => input,
+		SwitchTab: ({ tab }) => tab.title,
+		RestoreTab: ({ tab }) => tab.title,
+		RunAction: ({ title }) => title,
+	})
+
+const labels = (query: string, title: string, state: BrowserState = browser) =>
+	paletteSections(state, query)
 		.filter((section) => section.title === title)
 		.flatMap((section) => section.items.map(label))
 
@@ -103,5 +121,47 @@ describe("paletteSections", () => {
 		const withHistory = { ...browser, tabs: tabs.map((each) => ({ ...each, canGoBack: true })) }
 		const titles = paletteSections(withHistory, "back").flatMap((section) => section.items.map(label))
 		expect(titles).toContain("Back")
+	})
+})
+
+describe("archived tabs in the palette", () => {
+	const withArchive: BrowserState = {
+		...browser,
+		archive: {
+			after: "12Hours",
+			tabs: [
+				archived("a", "Effect Docs", "https://effect.website/docs"),
+				archived("b", "Arc Browser", "https://arc.net/"),
+			],
+		},
+	}
+
+	it("lists the archived tabs that match, under their own heading", () => {
+		expect(labels("docs", "Archive", withArchive)).toEqual(["Effect Docs"])
+		expect(labels("effect.website", "Archive", withArchive)).toEqual(["Effect Docs"])
+	})
+
+	it("leaves out an archived tab whose address is open again", () => {
+		expect(labels("arc", "Archive", withArchive)).toEqual([])
+	})
+
+	it("offers none before anything is typed", () => {
+		expect(paletteSections(withArchive, "").map((section) => section.title)).not.toContain("Archive")
+	})
+})
+
+describe("archiveMatches", () => {
+	const tabs = [
+		archived("a", "Effect Docs", "https://effect.website/docs"),
+		archived("b", "", "https://news.ycombinator.com/"),
+	]
+
+	it("lists every tab, as it is ordered, with nothing typed", () => {
+		expect(archiveMatches(tabs, "  ").map((tab) => tab.id)).toEqual(["a", "b"])
+	})
+
+	it("matches by title, or by address for a tab without one", () => {
+		expect(archiveMatches(tabs, "effect").map((tab) => tab.id)).toEqual(["a"])
+		expect(archiveMatches(tabs, "ycomb").map((tab) => tab.id)).toEqual(["b"])
 	})
 })

@@ -8,10 +8,14 @@
  *
  * A tab has a page (a `WebContentsView`) only once it is needed, as in Arc: the saved Favorites and Pinned
  * tabs come back asleep, as their URL, title and icon, and each wakes when it is first selected. A tab
- * left unseen for an hour goes back to sleep, keeping its history.
+ * left unseen for an hour goes back to sleep, keeping its history, and a Today tab left unseen for longer
+ * (12 hours by default, per profile) goes to the profile's Archive (`archive.ts`).
  */
 import {
 	actionAvailable,
+	type ArchiveAfter,
+	type ArchivedTabId,
+	type ArchiveReason,
 	ArcImport,
 	type ArcItem,
 	type ArcLibrary,
@@ -83,6 +87,7 @@ import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
 import { importPlan } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
+import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { makeDownloads } from "./downloads.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
@@ -263,7 +268,10 @@ interface OpenTab {
 	favicon: string | null
 	/** Its history when it was put to sleep, or `null` for a tab that has not had a page yet. */
 	history: History | null
-	/** When it was last on screen (or opened, until it is), for putting it to sleep. */
+	/**
+	 * When it was last on screen (or opened, until it is), in ms since the epoch, for putting it to sleep
+	 * and archiving it. Wall-clock time, so the hours the Mac sleeps count towards both.
+	 */
 	lastShown: number
 }
 
@@ -295,6 +303,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const github = yield* GitHub
 		const storage = yield* Storage
 		const arc = yield* Arc
+		const archiveStore = yield* ArchiveStore
 		const haptics = yield* Haptics
 		/** Runs what Electron's callbacks start, which are not Effects, with the layer's services. */
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
@@ -491,8 +500,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			liveFolders: profiles.flatMap((each) =>
 				each.liveFolders.map((folder) => ({ ...folder, profile: each.id })),
 			),
+			archive: archiveShown(),
 			agent,
 		})
+
+		/**
+		 * The active profile's Archive, with its icons served by the shell as the tabs' are. Its tabs go only
+		 * to the two overlays that show them, the Archive and the palette, and not on every other change.
+		 */
+		const archiveShown = () => {
+			const { after, tabs: archived } = archiveStore.of(profile.id)
+			const showing = overlay?._tag === "Archive" || overlay?._tag === "Palette"
+			return {
+				after,
+				tabs: showing ? archived.map((tab) => ({ ...tab, favicon: iconUrl(tab.favicon) })) : [],
+			}
+		}
 
 		/** Arc's library with its icons served by the shell, as the tabs' are. */
 		const shownLibrary = (library: ArcLibrary): ArcLibrary => {
@@ -739,7 +762,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (profile !== next.profile) showProfile(next.profile)
 			profile.activeTabId = id
 			const view = next.view ?? wake(next)
-			next.lastShown = performance.now()
+			next.lastShown = Date.now()
 			// Back on the tab, the video Picture in Picture took away when it was left comes back to it.
 			if (autoPictured.delete(id)) void runFork(exitPictureInPicture(view.webContents))
 			window.contentView.addChildView(view)
@@ -755,7 +778,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Takes the tab on screen off it, unless it is `next`; it was last seen now. */
 		const hide = (shown: OpenTab | undefined, next?: OpenTab) => {
 			if (shown === undefined || shown === next) return
-			shown.lastShown = performance.now()
+			shown.lastShown = Date.now()
 			const contents = live(shown)
 			if (contents !== undefined) {
 				// Its full screen ends with it, and the video it was playing floats on, as in Arc.
@@ -1294,7 +1317,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				title: page.title ?? "",
 				favicon: page.favicon ?? null,
 				history: null,
-				lastShown: performance.now(),
+				lastShown: Date.now(),
 			}
 			tabs.set(id, open)
 			owner.order = moveTab(
@@ -1448,7 +1471,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Puts to sleep the tabs left unseen for an hour, but not one a profile shows or one in use. */
 		const sleepIdleTabs = () => {
 			if (tearingDown()) return
-			const now = performance.now()
+			const now = Date.now()
 			const current = new Set(profiles.map((each) => each.activeTabId))
 			for (const open of tabs.values()) {
 				const contents = live(open)
@@ -1458,6 +1481,75 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					sleep(open)
 			}
 		}
+
+		/** What the Archive keeps of a tab: where it was, and the title and icon it showed. */
+		const archivingOf = (open: OpenTab): ArchivingTab => ({
+			url: urlOf(open),
+			title: titleOf(open),
+			favicon: open.favicon,
+		})
+
+		/** Puts the tabs in their profile's Archive and closes them. */
+		const archive = (owner: Profile, ids: ReadonlyArray<TabId>, reason: ArchiveReason) => {
+			const leaving = ids.flatMap((id) => {
+				const open = tabs.get(id)
+				return open === undefined ? [] : [archivingOf(open)]
+			})
+			for (const id of ids) close(id)
+			void runFork(archiveStore.add(owner.id, leaving, reason).pipe(Effect.andThen(publishState)))
+		}
+
+		/**
+		 * Archives each profile's Today tabs left unseen longer than it keeps them, asleep or not, sparing
+		 * those the sleep timer spares: one a profile shows, one playing sound, with developer tools open or
+		 * driven by an agent.
+		 */
+		const archiveIdleTabs = () => {
+			if (tearingDown()) return
+			const now = Date.now()
+			for (const owner of profiles) {
+				const { after } = archiveStore.of(owner.id)
+				const idle = owner.order.flatMap(({ id, zone }) => {
+					const open = tabs.get(id)
+					if (open === undefined) return []
+					const contents = live(open)
+					const busy =
+						contents !== undefined &&
+						(contents.isCurrentlyAudible() || contents.isDevToolsOpened() || isDriven(id))
+					const current = profiles.some((each) => each.activeTabId === id)
+					return archivable({ zone, current, busy, lastShown: open.lastShown }, after, now)
+						? [id]
+						: []
+				})
+				if (idle.length > 0) archive(owner, idle, "Archived")
+			}
+		}
+
+		/** Opens the Archive over the page, or closes it when it is open. */
+		const toggleArchive = () =>
+			overlay?._tag === "Archive" ? closeOverlay() : openOverlay(Overlay.cases.Archive.make({}))
+
+		/** Opens the archived tab again as a Today tab of the active profile, and takes it out of the Archive. */
+		const restoreArchived = (id: ArchivedTabId) => {
+			const owner = profile
+			if (overlay?._tag === "Archive") closeOverlay()
+			void runFork(
+				archiveStore.take(owner.id, id).pipe(
+					Effect.map(
+						Option.match({
+							onNone: publish,
+							onSome: ({ url, title, favicon }) => {
+								if (tearingDown() || !profiles.includes(owner)) return
+								select(addTab(owner, "Today", { url, title, favicon }).id)
+							},
+						}),
+					),
+				),
+			)
+		}
+
+		const setArchiveAfter = (after: ArchiveAfter) =>
+			void runFork(archiveStore.setAfter(profile.id, after).pipe(Effect.andThen(publishState)))
 
 		/** Opens the sheet that imports from Arc and reads Arc into it, or shows the import that is running. */
 		const openArcImport = () => {
@@ -1648,6 +1740,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				OpenLiveFolderItem: ({ id, url }) => openLiveFolderItem(id, url),
 				ConnectLiveFolder: () => void runFork(connectLiveFolders),
 				ShowLiveFolderMenu: ({ id }) => liveFolderMenu(id),
+				RestoreArchivedTab: ({ id }) => restoreArchived(id),
+				ForgetArchivedTab: ({ id }) =>
+					void runFork(archiveStore.forget(profile.id, id).pipe(Effect.andThen(publishState))),
+				SetArchiveAfter: ({ after }) => setArchiveAfter(after),
 			})
 
 		/** The profile a live folder is in, and the folder. */
@@ -1935,6 +2031,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const startProfile = Effect.fn("Browser.startProfile")(function* (meta: ProfileMeta) {
 			const dir = profileDir(userData, meta.id)
 			yield* storage.makeDirectory(dir)
+			yield* archiveStore.open(meta.id, dir)
 			return makeProfile(meta, {
 				liveFolders: savedLiveFolders.read(yield* storage.read(join(dir, savedLiveFolders.name))),
 				pinned: savedPinnedExtensions.read(
@@ -1993,6 +2090,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}
 			for (const { id } of target.order) close(id)
 			profiles.splice(profiles.indexOf(target), 1)
+			archiveStore.close(target.id)
 			saveProfiles()
 			publish()
 			yield* Effect.promise(() => target.session.clearStorageData())
@@ -2130,6 +2228,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			Effect.forever,
 			Effect.forkScoped,
 		)
+		yield* Effect.sleep(ARCHIVE_CHECK_MS).pipe(
+			Effect.andThen(Effect.sync(archiveIdleTabs)),
+			Effect.forever,
+			Effect.forkScoped,
+		)
 		// Read at once, then again every few minutes, for as long as the browser runs.
 		yield* fetchLiveFolders.pipe(Effect.repeat(Schedule.spaced(LIVE_FOLDER_REFRESH)), Effect.forkScoped)
 		// Back from another app, the folders catch up on what changed meanwhile.
@@ -2199,10 +2302,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// Cmd+D: pins a Today tab, and sends a Pinned one back to Today.
 				Match.when("TogglePin", () => toggleActiveZone("Pinned")),
 				Match.when("ToggleFavorite", () => toggleActiveZone("Favorite")),
-				Match.when("ClearToday", () => {
-					for (const { id: today } of profile.order.filter((placed) => placed.zone === "Today"))
-						close(today)
-				}),
+				// Cleared, the Today tabs go to the Archive, where they can be found again.
+				Match.when("ClearToday", () =>
+					archive(
+						profile,
+						profile.order.flatMap((placed) => (placed.zone === "Today" ? [placed.id] : [])),
+						"Cleared",
+					),
+				),
+				Match.when("ShowArchive", toggleArchive),
 				Match.when("NewProfile", newProfile),
 				Match.whenOr("NextProfile", "PreviousProfile", (step) =>
 					stepProfile(step === "NextProfile" ? 1 : -1),

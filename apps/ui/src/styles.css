@@ -5212,3 +5212,104 @@ button.arc-card:disabled:active {
 		transform: none;
 	}
 }
+
+/* An archive box: a lid over a box with a slot for a handle. */
+.icon-archive {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='1.75' y='2.75' width='12.5' height='3' rx='1'/%3E%3Cpath d='M3 5.75v6a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5v-6M6.5 8.5h3'/%3E%3C/svg%3E");
+}
+
+/*
+ * The Archive (`Archive.ts`): the palette's panel and motion (`.palette-layer`), with a row of choices for
+ * how long Today tabs may go unseen under the field, and a list of archived tabs that can be forgotten.
+ */
+.archive-layer:not(.open):not(.leaving) {
+	display: none;
+}
+
+.palette.archive {
+	max-height: min(600px, calc(82vh - 24px));
+}
+
+.archive-after {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 16px;
+	border-top: 1px solid var(--line);
+	color: var(--text-muted);
+	font-size: 12px;
+}
+
+.archive-after-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.archive-after-choices {
+	display: flex;
+	flex-shrink: 0;
+	gap: 2px;
+	padding: 2px;
+	border-radius: 8px;
+	background: var(--key);
+}
+
+.archive-after-choice {
+	height: 24px;
+	padding: 0 9px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-muted);
+	font: inherit;
+	font-size: 12px;
+}
+
+.archive-after-choice.selected {
+	background: var(--cedar);
+	color: #fff;
+}
+
+.archive-empty {
+	padding: 28px 24px 32px;
+	border-top: 1px solid var(--line);
+	color: var(--text-muted);
+	font-size: 13px;
+	text-align: center;
+}
+
+.archive-rows {
+	margin: 0;
+	list-style: none;
+}
+
+.archive-forget {
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	opacity: 0;
+}
+
+.archive-forget .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.archive-row.highlighted .archive-forget {
+	opacity: 0.78;
+}
+
+.archive-row.highlighted .archive-forget:hover {
+	background: rgb(255 255 255 / 20%);
+	opacity: 1;
+}

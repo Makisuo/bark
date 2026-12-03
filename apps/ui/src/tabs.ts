@@ -12,4 +12,5 @@ export const displayAddress = (url: string) => {
 	return parsed.host.replace(/^www\./, "")
 }
 
-export const titleOf = (tab: Tab) => (tab.title === "" ? displayAddress(tab.url) || "New Tab" : tab.title)
+export const titleOf = (tab: Pick<Tab, "title" | "url">) =>
+	tab.title === "" ? displayAddress(tab.url) || "New Tab" : tab.title

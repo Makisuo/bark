@@ -86,6 +86,7 @@ const GLYPHS = {
 	TogglePin: "pin",
 	ToggleFavorite: "star",
 	ClearToday: "clear",
+	ShowArchive: "archive",
 	ToggleSidebar: "sidebar",
 	ResetSidebarWidth: "sidebar",
 	EditTheme: "brush",
@@ -149,6 +150,7 @@ const commandFor = (item: PaletteItem, browser: BrowserState): ShellCommand => {
 		Go: ({ input }) => open(input),
 		Search: ({ input }) => open(input),
 		SwitchTab: ({ tab: target }) => ShellCommand.cases.SelectTab.make({ id: target.id }),
+		RestoreTab: ({ tab: archived }) => ShellCommand.cases.RestoreArchivedTab.make({ id: archived.id }),
 		RunAction: ({ action }) => ShellCommand.cases.RunAction.make({ id: action.id }),
 	})
 }
@@ -228,6 +230,12 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 			h.span.class("palette-title").children(titleOf(tab)),
 			h.span.class("palette-detail").children(displayAddress(tab.url)),
 			h.span.class("palette-hint").children("Switch to Tab"),
+		],
+		RestoreTab: ({ tab }) => [
+			Favicon(h, tab),
+			h.span.class("palette-title").children(titleOf(tab)),
+			h.span.class("palette-detail").children(displayAddress(tab.url)),
+			h.span.class("palette-hint").children("Restore from Archive"),
 		],
 		RunAction: ({ action, title }) => [
 			Icon(h, GLYPHS[action.id]),

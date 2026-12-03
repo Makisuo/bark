@@ -5,6 +5,7 @@
  */
 import { Schema } from "effect"
 import { ActionId } from "./actions.ts"
+import { Archive, ArchiveAfter, ArchivedTabId } from "./archive.ts"
 import { ThemeMode } from "./color.ts"
 import { ProfileIcon, ProfileId } from "./profile.ts"
 import { ArcImport, ArcSelection } from "./arc.ts"
@@ -135,6 +136,8 @@ export const BrowserState = Schema.Struct({
 	groups: Schema.Array(TabGroup),
 	/** Every profile's live folders (`live-folders.ts`), drawn above its Pinned tabs. */
 	liveFolders: Schema.Array(LiveFolder),
+	/** The active profile's Archive (`archive.ts`). */
+	archive: Archive,
 	agent: AgentState,
 })
 export type BrowserState = typeof BrowserState.Type
@@ -250,10 +253,27 @@ export const ShellCommand = Schema.TaggedUnion({
 	ConnectLiveFolder: { id: LiveFolderId },
 	/** Opens the live folder's native menu (refresh, remove) at the pointer. */
 	ShowLiveFolderMenu: { id: LiveFolderId },
+	/** Opens the archived tab again as a Today tab, selected, and takes it out of the Archive. */
+	RestoreArchivedTab: { id: ArchivedTabId },
+	/** Takes the tab out of the Archive for good. */
+	ForgetArchivedTab: { id: ArchivedTabId },
+	/** Sets how long the active profile's Today tabs may go unseen before they are archived. */
+	SetArchiveAfter: { after: ArchiveAfter },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
 export { ACTIONS, type Action, actionAvailable, ActionId, actionOf, actionTitle } from "./actions.ts"
+export {
+	Archive,
+	ARCHIVE_AFTER,
+	ArchiveAfter,
+	archiveAfterLabel,
+	archiveAfterMs,
+	ArchivedTab,
+	ArchivedTabId,
+	ArchiveReason,
+	DEFAULT_ARCHIVE_AFTER,
+} from "./archive.ts"
 export {
 	ArcCookies,
 	ArcExtension,
