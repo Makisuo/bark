@@ -12,11 +12,21 @@ import { contextBridge } from "electron"
 
 /**
  * Runs in the extension's world. Electron sends it there as its source, so it refers to nothing outside
- * itself. A getter, so `browser` is whatever `chrome` is, whichever preload runs first.
+ * itself. A getter, so `browser` is whatever `chrome` is, whichever preload runs first; and a setter,
+ * since 1Password's pages assign `globalThis.browser` in strict code, where assigning to a getter alone
+ * throws and the page stays blank. What an extension assigns is what it reads back from then on.
  */
 const aliasBrowser = () => {
 	Object.defineProperty(globalThis, "browser", {
 		get: () => (globalThis as typeof globalThis & { readonly chrome: object }).chrome,
+		set: (value: unknown) => {
+			Object.defineProperty(globalThis, "browser", {
+				value,
+				writable: true,
+				configurable: true,
+				enumerable: true,
+			})
+		},
 		configurable: true,
 		enumerable: true,
 	})
