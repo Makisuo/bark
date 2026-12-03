@@ -71,6 +71,12 @@ describe("savedArchive", () => {
 		expect(savedArchive.read('{"tabs":"nope"}')).toEqual({ after: "12Hours", tabs: [] })
 	})
 
+	it("drops an entry it cannot read and keeps the rest", () => {
+		const good = entry("a", "https://a.example")
+		const text = JSON.stringify({ after: "Forever", tabs: [{ ...good, reason: "Later" }, good] })
+		expect(savedArchive.read(text)).toEqual({ after: "12Hours", tabs: [good] })
+	})
+
 	it("reads back what it wrote", () => {
 		const archive = { after: "7Days", tabs: [entry("a", "https://a.example")] } as const
 		expect(savedArchive.read(savedArchive.write(archive))).toEqual(archive)

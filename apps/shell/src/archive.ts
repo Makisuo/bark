@@ -76,7 +76,16 @@ export const iconWorthKeeping = (favicon: string | null) =>
 
 const SavedArchive = Schema.Struct({ after: ArchiveAfter, tabs: Schema.Array(ArchivedTab) })
 const ArchiveJson = Schema.fromJsonString(SavedArchive)
-const decodeArchive = Schema.decodeUnknownOption(ArchiveJson)
+/**
+ * The file read entry by entry: one this build cannot read (written by a later one, say) is dropped
+ * rather than taking the rest of the Archive with it, and a setting it cannot read is the default.
+ */
+const LooseArchiveJson = Schema.fromJsonString(
+	Schema.Struct({ after: Schema.optionalKey(Schema.Unknown), tabs: Schema.Array(Schema.Unknown) }),
+)
+const decodeLooseArchive = Schema.decodeUnknownOption(LooseArchiveJson)
+const decodeAfter = Schema.decodeUnknownOption(ArchiveAfter)
+const decodeTab = Schema.decodeUnknownOption(ArchivedTab)
 
 const NO_ARCHIVE: Archive = { after: DEFAULT_ARCHIVE_AFTER, tabs: [] }
 
@@ -84,9 +93,12 @@ const NO_ARCHIVE: Archive = { after: DEFAULT_ARCHIVE_AFTER, tabs: [] }
 export const savedArchive = {
 	name: "archive.json",
 	read: (text: string | undefined): Archive =>
-		Option.match(decodeArchive(text), {
+		Option.match(decodeLooseArchive(text), {
 			onNone: () => NO_ARCHIVE,
-			onSome: ({ after, tabs }) => ({ after, tabs: tabs.slice(0, ARCHIVE_LIMIT) }),
+			onSome: ({ after, tabs }) => ({
+				after: Option.getOrElse(decodeAfter(after), () => DEFAULT_ARCHIVE_AFTER),
+				tabs: tabs.flatMap((tab) => Option.toArray(decodeTab(tab))).slice(0, ARCHIVE_LIMIT),
+			}),
 		}),
 	write: Schema.encodeSync(ArchiveJson),
 }
@@ -122,23 +134,26 @@ export class ArchiveStore extends Context.Service<ArchiveStore>()("bark/ArchiveS
 			/** The profile's Archive as it is now. */
 			of: (profile: ProfileId): Archive => archives.get(profile)?.archive ?? NO_ARCHIVE,
 			/** Puts the tabs at the top of the profile's Archive; blank pages are not kept. */
-			add: (profile: ProfileId, tabs: ReadonlyArray<ArchivingTab>, reason: ArchiveReason) =>
-				Effect.gen(function* () {
-					const kept = tabs.filter(worthKeeping)
-					if (kept.length === 0) return
-					const archivedAt = yield* Clock.currentTimeMillis
-					const added = kept.map((tab): ArchivedTab => ({
-						...tab,
-						favicon: iconWorthKeeping(tab.favicon),
-						id: ArchivedTabId.make(randomUUID()),
-						archivedAt,
-						reason,
-					}))
-					yield* change(profile, (archive) => ({
-						...archive,
-						tabs: withArchived(archive.tabs, added),
-					}))
-				}).pipe(Effect.withSpan("ArchiveStore.add")),
+			add: Effect.fn("ArchiveStore.add")(function* (
+				profile: ProfileId,
+				tabs: ReadonlyArray<ArchivingTab>,
+				reason: ArchiveReason,
+			) {
+				const kept = tabs.filter(worthKeeping)
+				if (kept.length === 0) return
+				const archivedAt = yield* Clock.currentTimeMillis
+				const added = kept.map((tab): ArchivedTab => ({
+					...tab,
+					favicon: iconWorthKeeping(tab.favicon),
+					id: ArchivedTabId.make(randomUUID()),
+					archivedAt,
+					reason,
+				}))
+				yield* change(profile, (archive) => ({
+					...archive,
+					tabs: withArchived(archive.tabs, added),
+				}))
+			}),
 			/** Takes the tab out of the Archive to be restored, if it is there. */
 			take: (profile: ProfileId, id: ArchivedTabId) =>
 				Effect.suspend(() => {

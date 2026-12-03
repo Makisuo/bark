@@ -16,7 +16,7 @@ import {
 	ShellCommand,
 } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Clock, Effect, Layer, Schema, Stream } from "effect"
 import { ago } from "./download-text.ts"
 import { Favicon, Icon } from "./Icon.ts"
@@ -26,11 +26,13 @@ import { ShellBridge } from "./ShellBridge.ts"
 import { displayAddress, titleOf } from "./tabs.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
 
+const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite })
+
 const ArchiveMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState, now: Schema.Finite },
 	UpdatedQuery: { value: Schema.String },
 	PressedKey: { key: Schema.String },
-	HoveredRow: { index: Schema.Int },
+	HoveredRow: { index: Schema.Int, at: Point },
 	ClickedRow: { id: ArchivedTabId },
 	ClickedForget: { id: ArchivedTabId },
 	ClickedAfter: { after: ArchiveAfter },
@@ -47,6 +49,11 @@ const ArchiveModel = Schema.Struct({
 	highlighted: Schema.Int,
 	/** The time of the last state, which "3 hours ago" counts from. */
 	now: Schema.Finite,
+	/**
+	 * Where the pointer was when it last highlighted a row. Rows that scroll or change under a still
+	 * pointer report a hover at the same place, which must not take the highlight from the keys.
+	 */
+	pointer: Schema.NullOr(Point),
 })
 type ArchiveModel = typeof ArchiveModel.Type
 
@@ -83,6 +90,12 @@ const shownOf = (model: ArchiveModel) => (isOpen(model.browser) ? model.browser 
 const rowsOf = (model: ArchiveModel): ReadonlyArray<ArchivedTab> =>
 	archiveMatches(shownOf(model)?.archive.tabs ?? [], model.query)
 
+/**
+ * A press on one of its buttons leaves the keyboard in the search field, so the arrows, Enter and Escape
+ * keep working after a click on a choice or a row's cross.
+ */
+const keepFocus = () => undefined
+
 const HANDLED_KEYS = new Set(["ArrowDown", "ArrowUp", "Enter", "Escape"])
 
 const ArchiveRow = (h: H, tab: ArchivedTab, at: number, model: ArchiveModel) =>
@@ -90,7 +103,7 @@ const ArchiveRow = (h: H, tab: ArchivedTab, at: number, model: ArchiveModel) =>
 		.ref(Row.at(String(at)))
 		.class("palette-row", "archive-row", at === model.highlighted && "highlighted")
 		.attrs({ id: `archive-row-${at}`, role: "option", "aria-selected": String(at === model.highlighted) })
-		.on("mouseenter", ArchiveMessage.HoveredRow({ index: at }))
+		.on("mouseenter", ({ x, y }) => ArchiveMessage.HoveredRow({ index: at, at: { x, y } }))
 		.on("click", ArchiveMessage.ClickedRow({ id: tab.id }))
 		.children(
 			Favicon(h, tab),
@@ -108,7 +121,8 @@ const ArchiveRow = (h: H, tab: ArchivedTab, at: number, model: ArchiveModel) =>
 				),
 			h.button
 				.class("archive-forget")
-				.attrs({ "aria-label": "Remove from Archive", title: "Remove from Archive" })
+				.attrs({ "aria-label": "Remove from Archive", title: "Remove from Archive", tabindex: "-1" })
+				.on("mousedown", keepFocus, { preventDefault: "always" })
 				.on("click", ArchiveMessage.ClickedForget({ id: tab.id }))
 				.children(Icon(h, "close")),
 		)
@@ -125,6 +139,7 @@ const AfterPicker = (h: H, browser: BrowserState) =>
 					h.button
 						.class("archive-after-choice", after === browser.archive.after && "selected")
 						.attrs({ role: "radio", "aria-checked": String(after === browser.archive.after) })
+						.on("mousedown", keepFocus, { preventDefault: "always" })
 						.on("click", ArchiveMessage.ClickedAfter({ after }))
 						.children(archiveAfterLabel(after)),
 				),
@@ -132,16 +147,29 @@ const AfterPicker = (h: H, browser: BrowserState) =>
 	)
 
 const ArchiveNoDeps = ArchiveDef.make({
-	init: () => ({ browser: null, leaving: null, query: "", highlighted: 0, now: 0 }),
+	init: () => ({ browser: null, leaving: null, query: "", highlighted: 0, now: 0, pointer: null }),
 	update: {
 		ChangedBrowserState: ($, { state, now }) => {
 			const wasOpen = isOpen($.model.browser)
 			if (isOpen(state)) {
-				if (wasOpen) return $.evolve({ browser: state, now })
+				if (wasOpen) {
+					// A row forgotten under the highlight leaves it on the row that took its place.
+					const count = archiveMatches(state.archive.tabs, $.model.query).length
+					return $.evolve({
+						browser: state,
+						now,
+						highlighted: Math.max(0, Math.min($.model.highlighted, count - 1)),
+					})
+				}
 				// Opened, or again mid-fade: it starts over on the newest, with the field ready to type in.
-				return $.evolve({ browser: state, leaving: null, query: "", highlighted: 0, now }).run(
-					HtmlCommand.focus(QueryInput, silent),
-				)
+				return $.evolve({
+					browser: state,
+					leaving: null,
+					query: "",
+					highlighted: 0,
+					now,
+					pointer: null,
+				}).run(HtmlCommand.focus(QueryInput, silent))
 			}
 			return wasOpen
 				? $.evolve({ browser: state, leaving: $.model.browser, now }).run(WaitForExit.make({}))
@@ -163,8 +191,10 @@ const ArchiveNoDeps = ArchiveDef.make({
 			const tab = rows[$.model.highlighted]
 			return tab === undefined ? $.model : $.run(restore(tab.id))
 		},
-		HoveredRow: ($, { index }) =>
-			index === $.model.highlighted ? $.model : $.evolve({ highlighted: index }),
+		HoveredRow: ($, { index, at }) =>
+			$.model.pointer?.x === at.x && $.model.pointer.y === at.y
+				? $.model
+				: $.evolve({ highlighted: index, pointer: at }),
 		ClickedRow: ($, { id }) => $.run(restore(id)),
 		ClickedForget: ($, { id }) => $.run(send(ShellCommand.cases.ForgetArchivedTab.make({ id }))),
 		ClickedAfter: ($, { after }) => $.run(send(ShellCommand.cases.SetArchiveAfter.make({ after }))),
@@ -176,7 +206,12 @@ const ArchiveNoDeps = ArchiveDef.make({
 		CompletedWaitForExit: ($) =>
 			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),
 	},
-	subscriptions: () => [
+	subscriptions: ({ model }) => [
+		// Escape closes it wherever the keyboard is, as the other overlays do.
+		isOpen(model.browser) &&
+			HtmlSubscription.onDocument("keydown", ({ key }) =>
+				key === "Escape" ? ArchiveMessage.PressedKey({ key }) : undefined,
+			),
 		Subscription.make(
 			"browserState",
 			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.states)).pipe(

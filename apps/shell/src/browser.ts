@@ -614,8 +614,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const withZone = (placed: Placed, zone: TabZone): Placed => ({ ...placed, zone })
 
 		const move = (id: TabId, zone: TabZone, index: number) => {
-			const owner = tabs.get(id)?.profile
-			if (owner === undefined) return
+			const open = tabs.get(id)
+			const owner = open?.profile
+			if (open === undefined || owner === undefined) return
+			// A Favorite or Pinned tab put in Today starts its time there now, not when it was last seen.
+			if (zone === "Today" && placeOf(id)?.zone !== "Today") open.lastShown = Date.now()
 			owner.order = moveTab(owner.order, id, zone, index, withZone)
 			publish()
 		}
@@ -1533,6 +1536,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const restoreArchived = (id: ArchivedTabId) => {
 			const owner = profile
 			if (overlay?._tag === "Archive") closeOverlay()
+			// Taken out of the Archive only when it can be opened: the window may be closing.
+			if (tearingDown()) return
 			void runFork(
 				archiveStore.take(owner.id, id).pipe(
 					Effect.map(
