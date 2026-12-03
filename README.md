@@ -219,6 +219,12 @@ connects none. A page whose certificate is not trusted asks whether to go back o
 certificate visited anyway is trusted for its host until Bark quits; a site that asks for a client
 certificate gets the one chosen, or none.
 
+A page that could not load (offline, a name that does not resolve, a refused connection) or whose renderer
+crashed is blank in Electron; Bark takes it off the screen and draws why in its place, in a split's pane
+too, with Try Again or Reload. Closing a tab lets its page ask "Leave this site?" first (a page that does not
+answer within a second closes anyway), and leaving or reloading a page asks the same. Right-clicking a
+misspelled word offers Chromium's guesses and Learn Spelling.
+
 Both overlays animate in and out. Closing one gives the page the keyboard at once, and the overlay's view
 stays over the page while the UI plays the exit (about 150ms); the UI then sends `FinishedOverlayExit` and
 the shell takes the view away. An overlay opened again during its exit turns around where it is.

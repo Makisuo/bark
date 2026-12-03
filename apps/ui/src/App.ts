@@ -45,6 +45,7 @@ import {
 	type PinnedFolder,
 	type Tab,
 	type TabGroup,
+	type PageProblem,
 	TabId,
 	TabZone,
 	type UpdateState,
@@ -57,6 +58,7 @@ import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import { AgentOrb, type OrbLook } from "./AgentOrb.ts"
 import { Favicon, type Glyph, Icon, Mark, ProfileIconView } from "./Icon.ts"
 import { Spark } from "./Spark.ts"
+import { problemText } from "./page-problem.ts"
 import { makeRowCache } from "./row-cache.ts"
 import {
 	Dragged,
@@ -156,6 +158,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	DraggedSplitDivider: { dx: Schema.Finite, room: Schema.Finite },
 	ReleasedSplitDivider: {},
 	DoubleClickedSplitDivider: { id: SplitId },
+	ClickedReloadTab: { id: TabId },
 })
 type AppMessage = typeof AppMessage.Type
 
@@ -1798,27 +1801,58 @@ const measureBucket = (expanded: boolean) =>
 	)
 
 /**
- * What shows between a split's panes, which the shell lays over this, each where `paneSpans` puts it: a
- * divider in each gap that drags to resize the panes beside it (double-click to even them out), and a
- * ring round the focused pane, in the gap round it.
+ * Bark's own page in a tab's place when its page could not load or crashed (`Tab.problem`): the shell
+ * takes the blank page off the screen, so this shows through, with the way to load it again.
  */
-const SplitPanes = (h: H, browser: BrowserState) => {
+const PageProblemView = (h: H, tab: Tab, problem: PageProblem) => {
+	const text = problemText(problem)
+	return h.div
+		.class("page-problem")
+		.attr("role", "alert")
+		.children(
+			h.h2.class("page-problem-title").children(text.title),
+			h.p.class("page-problem-detail").children(text.detail),
+			text.code !== null && h.p.class("page-problem-code").children(text.code),
+			h.button
+				.class("page-problem-button")
+				.on("click", AppMessage.ClickedReloadTab({ id: tab.id }))
+				.children(text.action),
+		)
+}
+
+/**
+ * The page's place, laid out as the shell lays the tabs over it (`paneSpans`): the active tab, or its
+ * split's panes side by side. Between a split's panes, a divider in each gap that drags to resize the
+ * panes beside it (double-click to even them out), and a ring round the focused pane, in the gap round
+ * it. A pane whose page could not load or crashed shows why.
+ */
+const PagePanes = (h: H, browser: BrowserState) => {
 	const split = splitOf(browser.splits, browser.activeTabId)
-	if (split === undefined) return null
+	const shown = split?.tabs ?? (browser.activeTabId === null ? [] : [browser.activeTabId])
+	if (shown.length === 0) return null
 	return h.div.class("split-panes").children(
-		split.tabs.flatMap((tab, index) => [
-			index > 0 &&
+		shown.flatMap((id, index) => {
+			const problem = browser.tabs.find((tab) => tab.id === id)
+			return [
+				split !== undefined &&
+					index > 0 &&
+					h.div
+						.key(`divider-${index}`)
+						.class("split-divider")
+						.attr("aria-hidden", "true")
+						.on("dblclick", AppMessage.DoubleClickedSplitDivider({ id: split.id }))
+						.onMount(TrackSplitDivider({ id: split.id, index: index - 1 })),
 				h.div
-					.key(`divider-${index}`)
-					.class("split-divider")
-					.attr("aria-hidden", "true")
-					.on("dblclick", AppMessage.DoubleClickedSplitDivider({ id: split.id }))
-					.onMount(TrackSplitDivider({ id: split.id, index: index - 1 })),
-			h.div
-				.key(tab)
-				.class("split-pane", tab === browser.activeTabId && "focused")
-				.style({ flexGrow: String(split.sizes[index] ?? 0) }),
-		]),
+					.key(id)
+					.class("split-pane", split !== undefined && id === browser.activeTabId && "focused")
+					.style({ flexGrow: String(split?.sizes[index] ?? 1) })
+					.children(
+						problem !== undefined &&
+							problem.problem !== null &&
+							PageProblemView(h, problem, problem.problem),
+					),
+			]
+		}),
 	)
 }
 
@@ -2078,6 +2112,7 @@ const AppNoDeps = AppDef.make({
 			return $.run(send(ShellCommand.cases.ResizeSplit.make({ id: resizing.id, sizes })))
 		},
 		ReleasedSplitDivider: ($) => $.evolve({ splitResize: null }),
+		ClickedReloadTab: ($, { id }) => $.run(send(ShellCommand.cases.ReloadTab.make({ id }))),
 		DoubleClickedSplitDivider: ($, { id }) => {
 			const split = $.model.browser?.splits.find((each) => each.id === id)
 			return split === undefined
@@ -2162,7 +2197,7 @@ const AppNoDeps = AppDef.make({
 				h.main
 					.class("content")
 					.children(
-						model.browser !== null && SplitPanes(h, model.browser),
+						model.browser !== null && PagePanes(h, model.browser),
 						model.browser !== null &&
 							model.browser.tabs.length === 0 &&
 							h.div

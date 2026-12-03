@@ -41,6 +41,7 @@ describe("slimState", () => {
 		canGoForward: false,
 		audible: false,
 		muted: false,
+		problem: null,
 	})
 	const state: Pick<BrowserState, "tabs" | "activeTabId" | "groups" | "agent"> = {
 		tabs: [tab("1", "One"), tab("2", "Two")],

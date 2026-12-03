@@ -26,6 +26,7 @@ const tab = (id: string, title: string, url: string): Tab => ({
 	canGoForward: false,
 	audible: false,
 	muted: false,
+	problem: null,
 })
 
 const tabs = [

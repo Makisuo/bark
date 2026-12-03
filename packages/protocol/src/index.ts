@@ -46,6 +46,16 @@ export { TabId }
 export const TabZone = Schema.Literals(["Favorite", "Pinned", "Today"])
 export type TabZone = typeof TabZone.Type
 
+/**
+ * Why a tab shows Bark's own page in its place: its page could not load (Chromium's net error, such as
+ * -105 for a name that does not resolve), or its renderer went. The UI draws it, with a way to reload.
+ */
+export const PageProblem = Schema.TaggedUnion({
+	LoadFailed: { code: Schema.Int, description: Schema.String },
+	Crashed: {},
+})
+export type PageProblem = typeof PageProblem.Type
+
 export const Tab = Schema.Struct({
 	id: TabId,
 	url: Schema.String,
@@ -66,6 +76,8 @@ export const Tab = Schema.Struct({
 	/** Whether its page is making sound now, muted or not: the sidebar shows a speaker on its row. */
 	audible: Schema.Boolean,
 	muted: Schema.Boolean,
+	/** What went wrong with its page, which the UI shows in the page's place; `null` while all is well. */
+	problem: Schema.NullOr(PageProblem),
 })
 export type Tab = typeof Tab.Type
 
@@ -273,6 +285,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** Selects the tab, and its profile when that is not the active one. */
 	SelectTab: { id: TabId },
 	CloseTab: { id: TabId },
+	/** Loads the tab's page again: Try Again on a page that could not load, or Reload on one that crashed. */
+	ReloadTab: { id: TabId },
 	NavigateTab: { id: TabId, input: Schema.String },
 	/** Puts the tab in `zone` before the tab now at `index` in it, or at its end. */
 	MoveTab: { id: TabId, zone: TabZone, index: Schema.Int },

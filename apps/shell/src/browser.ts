@@ -54,6 +54,7 @@ import {
 	Overlay,
 	type PaletteMode,
 	type PermissionPrompt,
+	PageProblem,
 	type PromptAnswer,
 	type PromptId,
 	type SignInPrompt,
@@ -264,6 +265,12 @@ const EXTENSION_PRELOAD = join(import.meta.dirname, "extension-preload.cjs")
  * cannot keep the page from being clicked.
  */
 const OVERLAY_EXIT_DEADLINE_MS = 500
+/** How long a closing page's `beforeunload` may take before the tab closes anyway. */
+const UNLOAD_DEADLINE_MS = 1_000
+
+/** Chromium's net error for a load that was stopped, or that became a download. */
+const ERR_ABORTED = -3
+
 /** How long a Web Bluetooth scan runs before the devices it found are offered. */
 const BLUETOOTH_SCAN_MS = 2_000
 
@@ -466,6 +473,8 @@ interface OpenTab {
 	heardAt: number | null
 	/** What its page last said of its media (`media-preload.ts`), or `null` when it has said nothing. */
 	media: MediaReport | null
+	/** Why its page could not load or went, which the UI draws in its place; `null` while all is well. */
+	problem: PageProblem | null
 }
 
 const urlOf = (open: OpenTab) => {
@@ -718,6 +727,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					(open.history !== null && open.history.index < open.history.entries.length - 1),
 				audible: contents?.isCurrentlyAudible() ?? false,
 				muted: contents?.isAudioMuted() ?? false,
+				problem: open.problem,
 			}
 		}
 
@@ -1598,7 +1608,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			shown.forEach((id, index) => {
 				// A page in its own full screen (a video's full screen button) fills the window, sidebar and all.
 				const box = id === fullScreenTab ? { x: 0, y: 0, width, height } : (panes[index] ?? bounds)
-				tabs.get(id)?.view?.setBounds(box)
+				const open = tabs.get(id)
+				open?.view?.setBounds(box)
+				// A page that could not load or crashed is blank: it steps aside for the UI's page saying why.
+				open?.view?.setVisible(open.problem === null)
 			})
 			if (peek !== null) {
 				peek.view.setBounds(peekBounds(bounds).page)
@@ -2351,10 +2364,55 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Only the first call for a tab does anything, and nothing is closed twice. While the window
 		 * closes, its tabs go with it and stay as they were saved.
 		 */
+		/** Tabs closing once their page has run its `beforeunload`, each with the deadline that closes it anyway. */
+		const unloading = new Map<TabId, ReturnType<typeof setTimeout>>()
+
+		/**
+		 * Closes the tab as a person closing it does: its page may first ask to stay ("Leave site?"), so the
+		 * close goes through Chromium, which destroys the page once it may go, and its `destroyed` closes the
+		 * tab. A sleeping tab has no page to ask; a page that has not answered in a moment is closed anyway,
+		 * as Chrome closes a page that hangs.
+		 */
+		const closeAsking = (id: TabId) => {
+			const open = tabs.get(id)
+			if (open === undefined || unloading.has(id)) return
+			const contents = live(open)
+			if (contents === undefined) return close(id)
+			unloading.set(
+				id,
+				setTimeout(() => {
+					unloading.delete(id)
+					close(id)
+				}, UNLOAD_DEADLINE_MS),
+			)
+			contents.close({ waitForBeforeUnload: true })
+		}
+
+		/** Asks whether to leave a page whose `beforeunload` wants to stay; `true` to leave. */
+		const askToLeave = () =>
+			dialog.showMessageBoxSync(window, {
+				type: "question",
+				message: "Leave this site?",
+				detail: "Changes you made may not be saved.",
+				buttons: ["Leave", "Stay"],
+				defaultId: 0,
+				cancelId: 1,
+			}) === 0
+
+		/** Sets what is wrong with the tab's page, and lays the tabs out again so the UI's page shows for it. */
+		const setProblem = (open: OpenTab, problem: PageProblem | null) => {
+			if (open.problem === null && problem === null) return
+			open.problem = problem
+			layout()
+			publish()
+		}
+
 		const close = (id: TabId, reopenable = !actingForAgent) => {
 			if (tearingDown()) return
 			const open = tabs.get(id)
 			if (open === undefined) return
+			clearTimeout(unloading.get(id))
+			unloading.delete(id)
 			// Out of the map first: the extensions' `removeTab` below calls back into this.
 			tabs.delete(id)
 			const owner = open.profile
@@ -2423,6 +2481,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				items.push(
 					{ label: "Copy Image", click: () => contents.copyImageAt(params.x, params.y) },
 					{ label: "Copy Image Address", click: () => clipboard.writeText(params.srcURL) },
+					{ type: "separator" },
+				)
+			}
+			// A misspelled word where it can be changed: Chromium's guesses for it, and the dictionary.
+			if (params.isEditable && params.misspelledWord !== "") {
+				const guesses = params.dictionarySuggestions.slice(0, 5)
+				items.push(
+					...(guesses.length === 0
+						? [{ label: "No Guesses Found", enabled: false }]
+						: guesses.map((guess) => ({
+								label: guess,
+								click: () => contents.replaceMisspelling(guess),
+							}))),
+					{
+						label: "Learn Spelling",
+						click: () => contents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
+					},
 					{ type: "separator" },
 				)
 			}
@@ -3017,7 +3092,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				...moveTo,
 				...(splitItems.length === 0 ? [] : [{ type: "separator" as const }, ...splitItems]),
 				{ type: "separator" },
-				{ label: "Close Tab", click: () => close(id) },
+				{ label: "Close Tab", click: () => closeAsking(id) },
 			]).popup({ window })
 		}
 
@@ -3131,6 +3206,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				lastShown: Date.now(),
 				heardAt: null,
 				media: null,
+				problem: null,
 			}
 			tabs.set(id, open)
 			owner.order = moveTab([...owner.order, { id, zone }], id, zone, index, withZone)
@@ -3301,10 +3377,32 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 			)
 			// A crashed page asks nothing any more; reloading it starts afresh.
-			contents.on("render-process-gone", () => {
+			contents.on("render-process-gone", (_event, { reason }) => {
 				prompts.forget(open.id)
 				signIns.forget(open.id)
 				syncPrompt()
+				// Electron leaves a crashed page blank; the UI says so, with Reload, in its place.
+				if (reason !== "clean-exit" && !contents.isDestroyed())
+					setProblem(open, PageProblem.cases.Crashed.make({}))
+			})
+			contents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
+				// ERR_ABORTED: the load was stopped, or became a download, and there is nothing to say.
+				if (isMainFrame && code !== ERR_ABORTED)
+					setProblem(open, PageProblem.cases.LoadFailed.make({ code, description }))
+			})
+			// A new document, Try Again's among them, starts with nothing wrong until it fails in turn.
+			contents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+				if (isMainFrame && !isSameDocument) setProblem(open, null)
+			})
+			// A page's "Leave site?" (`beforeunload`): Electron cancels the leaving unless it is let go.
+			contents.on("will-prevent-unload", (event) => {
+				if (askToLeave()) {
+					event.preventDefault()
+					return
+				}
+				// Stay: a close waiting on the page is called off.
+				clearTimeout(unloading.get(open.id))
+				unloading.delete(open.id)
 			})
 			// Electron cancels a request to sign in that nobody answers; held, it is asked when the tab shows.
 			contents.on("login", (event, details, authInfo, callback) => {
@@ -3667,6 +3765,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			tabOfContents.delete(contents.id)
 			// Its page is gone, and with it what the page asked for and was allowed once.
 			prompts.forget(open.id)
+			open.problem = null
 			signIns.forget(open.id)
 			leavePageFullScreen(open.id)
 			autoPictured.delete(open.id)
@@ -3909,7 +4008,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					openTab(profile, resolveInput(input), true, "Today")
 				},
 				SelectTab: ({ id }) => select(id),
-				CloseTab: ({ id }) => close(id),
+				CloseTab: ({ id }) => closeAsking(id),
+				ReloadTab: ({ id }) => {
+					const open = tabs.get(id)
+					const contents = open === undefined ? undefined : live(open)
+					contents?.reload()
+				},
 				NavigateTab: ({ id, input }) => {
 					const open = tabs.get(id)
 					if (open === undefined) return
@@ -4342,6 +4446,26 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					(id) => callback(id ?? undefined),
 					() => callback(),
 				)
+			})
+			/**
+			 * Pairing a Bluetooth device on Windows and Linux (macOS pairs on its own): Electron fails it
+			 * without a handler. A device that wants a PIN typed in is not paired; Bark has nowhere to type it.
+			 */
+			profileSession.setBluetoothPairingHandler(({ pairingKind, pin }, callback) => {
+				if (pairingKind === "providePin") return callback({ confirmed: false })
+				dialog
+					.showMessageBox(window, {
+						type: "question",
+						message: "Pair with this Bluetooth device?",
+						detail: pairingKind === "confirmPin" ? `Check that it shows the PIN ${pin}.` : "",
+						buttons: ["Pair", "Cancel"],
+						defaultId: 0,
+						cancelId: 1,
+					})
+					.then(
+						({ response }) => callback({ confirmed: response === 0 }),
+						() => callback({ confirmed: false }),
+					)
 			})
 			profileSession.on("select-serial-port", (event, portList, contents, callback) => {
 				event.preventDefault()
@@ -4833,7 +4957,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Match.when("NewTab", () => openPalette("NewTab")),
 				Match.when("OpenLocation", () => openPalette("CurrentTab")),
 				Match.when("CloseTab", () => {
-					if (profile.activeTabId !== null) close(profile.activeTabId)
+					if (profile.activeTabId !== null) closeAsking(profile.activeTabId)
 				}),
 				Match.when("ReopenClosedTab", reopenClosedTab),
 				Match.when("OpenInTab", openPeekInTab),

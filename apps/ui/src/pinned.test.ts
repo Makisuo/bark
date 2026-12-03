@@ -25,6 +25,7 @@ const tab = (id: string, folder: string | null = null): Tab => ({
 	canGoForward: false,
 	audible: false,
 	muted: false,
+	problem: null,
 })
 
 const folder = (id: string, parent: string | null, at: number, collapsed = false): PinnedFolder => ({

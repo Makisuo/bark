@@ -1327,6 +1327,63 @@ ul {
 	min-width: 0;
 }
 
+/*
+ * Bark's page in a tab's place when its page could not load or crashed (`PageProblemView` in `App.ts`).
+ * The shell takes the blank page away, so this fills the page's place, rounded as the page is.
+ */
+.page-problem {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-content: center;
+	justify-items: center;
+	gap: 8px;
+	padding: 24px;
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--text) 5%, transparent);
+	text-align: center;
+	pointer-events: auto;
+}
+
+.page-problem-title {
+	font-size: 18px;
+	font-weight: 700;
+	line-height: 24px;
+	text-wrap: balance;
+}
+
+.page-problem-detail {
+	max-width: 36ch;
+	color: var(--text-muted);
+	font-size: 13px;
+	line-height: 18px;
+	text-wrap: pretty;
+}
+
+.page-problem-code {
+	color: var(--text-muted);
+	font-family: ui-monospace, monospace;
+	font-size: 11px;
+	line-height: 16px;
+	overflow-wrap: anywhere;
+}
+
+.page-problem-button {
+	height: 32px;
+	margin-top: 8px;
+	padding: 0 16px;
+	border-radius: 10px;
+	background: var(--accent);
+	color: white;
+	font-size: 13px;
+	font-weight: 600;
+	transition: scale 140ms var(--ease-out);
+}
+
+.page-problem-button:active {
+	scale: 0.97;
+}
+
 /* Round the focused page, in the gap that frames it, so the page the address bar is about is plain to see. */
 .split-pane.focused::before {
 	content: "";
