@@ -5,6 +5,7 @@
 import { Schema } from "effect"
 import { Boost } from "./boost.ts"
 import { ProfileId } from "./profile.ts"
+import { TabId } from "./tab-id.ts"
 
 /** A box in the window, in CSS pixels. */
 export const Rect = Schema.Struct({
@@ -17,9 +18,10 @@ export type Rect = typeof Rect.Type
 
 /**
  * What Enter does with the text typed in the command palette: `NewTab` (Cmd+T) opens it in a new tab,
- * `CurrentTab` (Cmd+L) starts from the active tab's URL and navigates that tab.
+ * `CurrentTab` (Cmd+L) starts from the active tab's URL and navigates that tab, and `Split` (Ctrl+Shift+=)
+ * opens it in a new tab in Split View beside the active one, or puts the open tab picked there.
  */
-export const PaletteMode = Schema.Literals(["NewTab", "CurrentTab"])
+export const PaletteMode = Schema.Literals(["NewTab", "CurrentTab", "Split"])
 export type PaletteMode = typeof PaletteMode.Type
 
 /**
@@ -60,6 +62,12 @@ export const Overlay = Schema.TaggedUnion({
 	Peek: {},
 	/** A site's permission request, under the address bar; `BrowserState.prompt` says what it asks. */
 	PermissionPrompt: {},
+	/**
+	 * A tab is being dragged from the sidebar, and the page's edges take it into Split View. Unlike the
+	 * others it covers only the page, not the sidebar where the drag may still land, and it never has the
+	 * keyboard. It goes at once when the drag ends.
+	 */
+	SplitDrop: { tab: TabId },
 })
 export type Overlay = typeof Overlay.Type
 

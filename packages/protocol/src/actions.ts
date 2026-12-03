@@ -5,6 +5,7 @@
 import { Match, Schema } from "effect"
 import type { BrowserState, Tab } from "./index.ts"
 import { SIDEBAR_WIDTH } from "./sidebar.ts"
+import { MAX_SPLIT_TABS } from "./split.ts"
 
 export const ActionId = Schema.Literals([
 	"NewTab",
@@ -43,6 +44,8 @@ export const ActionId = Schema.Literals([
 	"FindPrevious",
 	"MakeDefaultBrowser",
 	"NewFolder",
+	"SplitView",
+	"SeparateSplit",
 ])
 export type ActionId = typeof ActionId.Type
 
@@ -91,6 +94,8 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "FindPrevious", title: "Find Previous", shortcut: "⇧⌘G" },
 	{ id: "MakeDefaultBrowser", title: "Make Bark the Default Browser", shortcut: null },
 	{ id: "NewFolder", title: "New Folder", shortcut: "⌥⌘N" },
+	{ id: "SplitView", title: "Split View with New Tab", shortcut: "⌃⇧=" },
+	{ id: "SeparateSplit", title: "Separate Split View", shortcut: null },
 ]
 
 export const actionOf = (id: ActionId): Action => {
@@ -101,6 +106,10 @@ export const actionOf = (id: ActionId): Action => {
 
 const activeTabOf = (state: BrowserState): Tab | undefined =>
 	state.tabs.find((tab) => tab.id === state.activeTabId)
+
+/** The tabs of the split the tab is in, or none. */
+const splitTabsOf = (state: BrowserState, tab: Tab) =>
+	state.splits.find((split) => split.tabs.includes(tab.id))?.tabs ?? []
 
 /** Whether the action can do anything now: most need an active tab, some more than that. */
 export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
@@ -138,6 +147,15 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			() => tab !== undefined,
 		),
 		Match.when("ReopenClosedTab", () => state.closedTabs > 0),
+		// Favorites stay out of splits: their grid has no row to draw one in.
+		Match.when(
+			"SplitView",
+			() =>
+				tab !== undefined &&
+				tab.zone !== "Favorite" &&
+				splitTabsOf(state, tab).length < MAX_SPLIT_TABS,
+		),
+		Match.when("SeparateSplit", () => tab !== undefined && splitTabsOf(state, tab).length > 1),
 		Match.when("GoBack", () => tab?.canGoBack === true),
 		Match.when("GoForward", () => tab?.canGoForward === true),
 		Match.whenOr("NextTab", "PreviousTab", () => tab !== undefined && state.tabs.length > 1),

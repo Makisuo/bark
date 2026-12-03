@@ -7,6 +7,8 @@
  * their own, side by side, and a two-finger swipe slides between them as Arc's spaces do
  * (`SwipeProfiles`). The address and New Tab open the command palette (`Palette.ts`) rather than taking
  * text here. The active tab is not drawn here: the shell lays its view over the space right of the sidebar.
+ * A split's panes are the shell's too; drawn here are only what shows between them, the dividers that
+ * resize them and the ring round the focused one (`SplitPanes`), and its one row in the sidebar.
  */
 import {
 	type ActionId,
@@ -20,7 +22,14 @@ import {
 	FolderId,
 	isActive,
 	DEFAULT_PROFILE_ID,
+	dragDivider,
+	evenSizes,
+	MIN_PANE_WIDTH,
 	paletteModeOf,
+	type Split,
+	SPLIT_GAP,
+	SplitId,
+	splitOf,
 	type Profile,
 	ProfileId,
 	Rect,
@@ -66,10 +75,9 @@ import {
 	wheel,
 } from "./swipe.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
+import { TAB_DRAG } from "./SplitDrop.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
 
-/** The drag type a tab carries while it is dragged around the sidebar. */
-const TAB_DRAG = "application/x-bark-tab"
 /** The drag type a Pinned folder carries while it is dragged. */
 const FOLDER_DRAG = "application/x-bark-folder"
 
@@ -133,6 +141,10 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedBucket: {},
 	CompletedMeasureBucket: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
 	ScrolledTabs: { offScreen: Schema.Array(TabId) },
+	PressedSplitDivider: { id: SplitId, index: Schema.Int },
+	DraggedSplitDivider: { dx: Schema.Finite, room: Schema.Finite },
+	ReleasedSplitDivider: {},
+	DoubleClickedSplitDivider: { id: SplitId },
 })
 type AppMessage = typeof AppMessage.Type
 
@@ -174,6 +186,66 @@ const TrackSidebarEdge = Mount.makeStream("TrackSidebarEdge", { args: {} }, (nod
 			(remove) => Effect.sync(remove),
 		),
 	),
+)
+
+/**
+ * Follows a drag of a split's divider, as `TrackSidebarEdge` does the sidebar's edge, with the room the
+ * panes share (the split's width less its gaps), which the move is a share of.
+ */
+const TrackSplitDivider = Mount.makeStream(
+	"TrackSplitDivider",
+	{ args: { id: SplitId, index: Schema.Int } },
+	(node: HTMLDivElement, initial, changes) =>
+		Stream.callback<AppMessage>((queue) =>
+			Effect.gen(function* () {
+				let current = initial
+				let startX: number | null = null
+				const room = () => {
+					const panes = node.parentElement
+					if (panes === null) return 1
+					const gaps = panes.querySelectorAll(".split-divider").length
+					return Math.max(1, panes.clientWidth - gaps * SPLIT_GAP)
+				}
+				const down = (event: PointerEvent) => {
+					if (event.button !== 0) return
+					node.setPointerCapture(event.pointerId)
+					startX = event.clientX
+					Queue.offerUnsafe(queue, AppMessage.PressedSplitDivider(current))
+				}
+				const move = (event: PointerEvent) => {
+					if (startX === null) return
+					Queue.offerUnsafe(
+						queue,
+						AppMessage.DraggedSplitDivider({ dx: event.clientX - startX, room: room() }),
+					)
+				}
+				const up = () => {
+					if (startX === null) return
+					startX = null
+					Queue.offerUnsafe(queue, AppMessage.ReleasedSplitDivider())
+				}
+				yield* Effect.acquireRelease(
+					Effect.sync(() => {
+						node.addEventListener("pointerdown", down)
+						node.addEventListener("pointermove", move)
+						node.addEventListener("pointerup", up)
+						node.addEventListener("lostpointercapture", up)
+					}),
+					() =>
+						Effect.sync(() => {
+							node.removeEventListener("pointerdown", down)
+							node.removeEventListener("pointermove", move)
+							node.removeEventListener("pointerup", up)
+							node.removeEventListener("lostpointercapture", up)
+						}),
+				)
+				yield* Stream.runForEach(changes, (next) =>
+					Effect.sync(() => {
+						current = next
+					}),
+				).pipe(Effect.forkScoped)
+			}),
+		),
 )
 
 /** How long the panes, and the window's theme, take to settle: `.profile-track`'s transition. */
@@ -462,6 +534,10 @@ const AppModel = Schema.Struct({
 	dropSlot: Schema.NullOr(DropSlot),
 	/** The sidebar's width when its edge was pressed, while the edge is dragged. */
 	resizeFrom: Schema.NullOr(Schema.Int),
+	/** The split whose divider right of pane `index` is being dragged, and its shares when it was pressed. */
+	splitResize: Schema.NullOr(
+		Schema.Struct({ id: SplitId, index: Schema.Int, from: Schema.Array(Schema.Finite) }),
+	),
 	/** Whether the address bar's copy button shows that it just copied. */
 	copiedLink: Schema.Boolean,
 	/** Whether the pointer is on the bucket, which peeks at the downloads once it has rested there. */
@@ -526,8 +602,12 @@ const dropped = AppDef.update("Dropped", ($, { item, slot }) => {
 		Zone: ({ zone, index }) => {
 			if (item._tag === "Folder") return cleared
 			const tabs = inZone($.model.browser, zone)
-			const from = tabs.findIndex((tab) => tab.id === item.id)
-			const at = from !== -1 && from < index ? index - 1 : index
+			// A tab in a split takes the split along, except into Favorites, where it goes alone. The shell
+			// counts the index among the zone's tabs that are not moving.
+			const split = zone === "Favorite" ? undefined : splitOf($.model.browser?.splits ?? [], item.id)
+			const moving: ReadonlyArray<TabId> = split?.tabs ?? [item.id]
+			const from = tabs.findIndex((tab) => moving.includes(tab.id))
+			const at = tabs.slice(0, index).filter((tab) => !moving.includes(tab.id)).length
 			if (from === at && from !== -1) return cleared
 			return cleared.run(send(ShellCommand.cases.MoveTab.make({ id: item.id, zone, index: at })))
 		},
@@ -573,22 +653,29 @@ const DraggableTab = <B extends ReturnType<H["li"]["class"]>>(
 	slotAt: (box: Box) => DropSlot,
 	named: boolean,
 ) =>
-	builder
-		.draggable({ [TAB_DRAG]: tab.id }, { effectAllowed: "move" })
-		.on("dragstart", AppMessage.StartedDraggingTab({ id: tab.id }))
-		.on("dragend", AppMessage.EndedDragging())
+	TabDragSource(builder, tab)
 		.dropTarget({
 			accepts: tab.zone === "Pinned" ? [TAB_DRAG, FOLDER_DRAG] : [TAB_DRAG],
 			dropEffect: "move",
 		})
 		.on("dragover", (box) => AppMessage.DraggedOver({ slot: slotAt(box) }))
 		.on("drop", (box) => droppedOn(box.data, slotAt(box)))
+		.attr("data-tab", tab.id)
+		.style({ viewTransitionName: named ? `tab-${tab.id}` : "none" })
+
+/**
+ * What a tab is to the pointer: dragged around the sidebar (or onto the page's edges, into Split View),
+ * closed with the middle button, and its menu on a right click.
+ */
+const TabDragSource = <B extends ReturnType<H["li"]["class"]>>(builder: B, tab: Tab) =>
+	builder
+		.draggable({ [TAB_DRAG]: tab.id }, { effectAllowed: "move" })
+		.on("dragstart", AppMessage.StartedDraggingTab({ id: tab.id }))
+		.on("dragend", AppMessage.EndedDragging())
 		.on("mouseup", ({ button }) =>
 			button === 1 ? AppMessage.MiddleClickedTab({ id: tab.id }) : undefined,
 		)
 		.on("contextmenu", AppMessage.RightClickedTab({ id: tab.id }), { preventDefault: true })
-		.attr("data-tab", tab.id)
-		.style({ viewTransitionName: named ? `tab-${tab.id}` : "none" })
 
 interface Box {
 	readonly x: number
@@ -597,8 +684,9 @@ interface Box {
 	readonly height: number
 }
 
-const slotIndex = (box: Box, index: number, axis: "x" | "y") =>
-	(axis === "x" ? box.x < box.width / 2 : box.y < box.height / 2) ? index : index + 1
+/** Where a drop on a row of `span` tabs from `index` lands: before them, or after them. */
+const slotIndex = (box: Box, index: number, axis: "x" | "y", span = 1) =>
+	(axis === "x" ? box.x < box.width / 2 : box.y < box.height / 2) ? index : index + span
 
 /** How far down its box the pointer is, from 0 at the top to 1 at the bottom. */
 const fractionOf = (box: Box) => (box.height <= 0 ? 0.5 : box.y / box.height)
@@ -616,12 +704,18 @@ const DropZone = <B extends ReturnType<H["div"]["class"]>>(builder: B, slot: Dro
 		.on("dragover", () => AppMessage.DraggedOver({ slot }))
 		.on("drop", ({ data }) => droppedOn(data, slot))
 
-const dropClass = (slot: DropSlot | null, zone: "Favorite" | "Today", index: number, last: boolean) =>
+const dropClass = (
+	slot: DropSlot | null,
+	zone: "Favorite" | "Today",
+	index: number,
+	last: boolean,
+	span = 1,
+) =>
 	slot?._tag !== "Zone" || slot.zone !== zone
 		? false
 		: slot.index === index
 			? "drop-before"
-			: last && slot.index === index + 1 && "drop-after"
+			: last && slot.index === index + span && "drop-after"
 
 /** The line before or after a Pinned row, or the ring on a tab a drop would fold into a folder with. */
 const pinnedDropClass = (
@@ -630,6 +724,7 @@ const pinnedDropClass = (
 	index: number,
 	last: boolean,
 	id: string,
+	span = 1,
 ): string | false =>
 	slot === null
 		? false
@@ -639,7 +734,7 @@ const pinnedDropClass = (
 						? false
 						: at.index === index
 							? "drop-before"
-							: last && at.index === index + 1
+							: last && at.index === index + span
 								? "drop-after"
 								: false,
 				Onto: ({ tab }): string | false => (tab === id ? "drop-onto" : false),
@@ -663,6 +758,8 @@ interface Pane {
 	readonly driving: ReadonlyArray<TabId>
 	/** Whether the tab or folder of this id glides when the arrangement changes. */
 	readonly named: (id: string) => boolean
+	/** Every split, each drawn as one row where its first tab is. */
+	readonly splits: ReadonlyArray<Split>
 }
 
 const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
@@ -758,14 +855,107 @@ const TabSound = (h: H, tab: Tab) =>
 		.children(Icon(h, tab.muted ? "muted" : "sound"))
 
 /**
+ * One tab of a split's row, as Arc draws a split: its icon and title, side by side with the split's
+ * others, the focused one lifted. Each is its own drag source: dropped in the sidebar it takes the split
+ * along, and dropped on Favorites or on the page's edge it leaves the split.
+ */
+const SplitPart = (h: H, tab: Tab, pane: Pane) =>
+	TabDragSource(
+		h.li
+			.key(tab.id)
+			.class(
+				"split-part",
+				tab.id === pane.activeTabId && "focused",
+				drivenOf(pane, tab) && "driven",
+				tab.loading && "loading",
+			),
+		tab,
+	).children(
+		h.button
+			.class("tab-select")
+			.attrs({ title: tab.url, "aria-label": titleOf(tab) })
+			.on("click", AppMessage.ClickedTab({ id: tab.id }))
+			.children(Favicon(h, tab), h.span.class("tab-title").children(titleOf(tab))),
+		h.button
+			.class("tab-close")
+			.attr("aria-label", `Close ${titleOf(tab)}`)
+			.on("click", AppMessage.ClickedCloseTab({ id: tab.id }))
+			.children(Icon(h, "close")),
+	)
+
+/**
+ * A split's tabs as one row, in Today or Pinned, which takes drops before or after the whole split:
+ * `slotAt` says where, and `drop` is the line that shows it.
+ */
+const SplitRow = (
+	h: H,
+	first: Tab,
+	members: ReadonlyArray<Tab>,
+	pane: Pane,
+	drop: string | false,
+	slotAt: (box: Box) => DropSlot,
+) =>
+	h.li
+		.key(`split-${first.id}`)
+		.class("tab", "split-row", members.some((tab) => tab.id === pane.activeTabId) && "active", drop)
+		.dropTarget({
+			accepts: first.zone === "Pinned" ? [TAB_DRAG, FOLDER_DRAG] : [TAB_DRAG],
+			dropEffect: "move",
+		})
+		.on("dragover", (box) => AppMessage.DraggedOver({ slot: slotAt(box) }))
+		.on("drop", (box) => droppedOn(box.data, slotAt(box)))
+		.attrs({ "data-tab": first.id, "aria-label": "Split View" })
+		.style({ viewTransitionName: pane.named(first.id) ? `tab-${first.id}` : "none" })
+		.children(h.ul.class("split-parts").children(members.map((tab) => SplitPart(h, tab, pane))))
+
+/** The split's tabs among `listed`, in the split's order, when every one of them is there. */
+const splitAmong = (pane: Pane, tab: Tab, listed: ReadonlyArray<Tab>) => {
+	const split = splitOf(pane.splits, tab.id)
+	if (split === undefined) return undefined
+	const members = split.tabs.flatMap((id) => listed.find((each) => each.id === id) ?? [])
+	const first = members[0]
+	return first === undefined || members.length < split.tabs.length ? undefined : { split, first, members }
+}
+
+/**
+ * The row for the Today tab at `index` of `listed`: its own, or its split's, drawn where the split's first
+ * tab is. The split's other tabs draw nothing; `drawn` remembers which splits are drawn.
+ */
+const rowOf = (
+	h: H,
+	tab: Tab,
+	index: number,
+	listed: ReadonlyArray<Tab>,
+	pane: Pane,
+	drawn: Set<SplitId>,
+) => {
+	const found = splitAmong(pane, tab, listed)
+	if (found === undefined) return [TabRow(h, tab, index, listed.length, pane)]
+	if (drawn.has(found.split.id)) return []
+	drawn.add(found.split.id)
+	const span = found.members.length
+	return [
+		SplitRow(
+			h,
+			found.first,
+			found.members,
+			pane,
+			dropClass(pane.dropSlot, "Today", index, index + span === listed.length, span),
+			(box) => DropSlot.cases.Zone.make({ zone: "Today", index: slotIndex(box, index, "y", span) }),
+		),
+	]
+}
+
+/**
  * The Today tabs, with each group's tabs drawn together under its header: where its first tab is, the
  * group's coloured name, and its tabs unless it is collapsed.
  */
 const TodayRows = (h: H, today: ReadonlyArray<Tab>, groups: ReadonlyArray<TabGroup>, pane: Pane) => {
 	const drawn = new Set<GroupId>()
+	const splitsDrawn = new Set<SplitId>()
 	return today.flatMap((tab, index) => {
 		const group = groups.find((each) => each.tabs.includes(tab.id))
-		if (group === undefined) return [TabRow(h, tab, index, today.length, pane)]
+		if (group === undefined) return rowOf(h, tab, index, today, pane, splitsDrawn)
 		if (drawn.has(group.id)) return []
 		drawn.add(group.id)
 		const members = today.flatMap((each, at) => (group.tabs.includes(each.id) ? [{ each, at }] : []))
@@ -792,7 +982,11 @@ const TodayRows = (h: H, today: ReadonlyArray<Tab>, groups: ReadonlyArray<TabGro
 					!group.collapsed &&
 						h.ul
 							.class("tabs tab-group-tabs")
-							.children(members.map(({ each, at }) => TabRow(h, each, at, today.length, pane))),
+							.children(
+								members.flatMap(({ each, at }) =>
+									rowOf(h, each, at, today, pane, splitsDrawn),
+								),
+							),
 				),
 		]
 	})
@@ -802,12 +996,45 @@ const TodayRows = (h: H, today: ReadonlyArray<Tab>, groups: ReadonlyArray<TabGro
 type Row = ReturnType<H["li"]["class"]>
 
 /** The rows of a Pinned folder's children, or of the top of Pinned for `folder` `null`. */
-const PinnedRows = (h: H, rows: ReadonlyArray<PinnedRow>, folder: FolderId | null, pane: Pane): Array<Row> =>
-	rows.map((row, index): Row =>
-		row._tag === "Tab"
-			? PinnedTabRow(h, row.tab, folder, index, rows.length, pane)
-			: FolderView(h, row.folder, row.children, index, rows.length, pane),
-	)
+const PinnedRows = (
+	h: H,
+	rows: ReadonlyArray<PinnedRow>,
+	folder: FolderId | null,
+	pane: Pane,
+): Array<Row> => {
+	const listed = rows.flatMap((row) => (row._tag === "Tab" ? [row.tab] : []))
+	// A split is one row, where its first tab is.
+	const drawn = new Set<SplitId>()
+	return rows.flatMap((row, index): Array<Row> => {
+		if (row._tag === "Folder") return [FolderView(h, row.folder, row.children, index, rows.length, pane)]
+		const found = splitAmong(pane, row.tab, listed)
+		if (found === undefined) return [PinnedTabRow(h, row.tab, folder, index, rows.length, pane)]
+		if (drawn.has(found.split.id)) return []
+		drawn.add(found.split.id)
+		const span = found.members.length
+		return [
+			SplitRow(
+				h,
+				found.first,
+				found.members,
+				pane,
+				pinnedDropClass(
+					pane.dropSlot,
+					folder,
+					index,
+					index + span === rows.length,
+					found.first.id,
+					span,
+				),
+				(box) =>
+					DropSlot.cases.Pinned.make({
+						folder,
+						index: box.y < box.height / 2 ? index : index + span,
+					}),
+			),
+		]
+	})
+}
 
 /**
  * The folder's header row: a button with its glyph and name that collapses or expands it (double-click
@@ -1043,6 +1270,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		folderName: model.folderName,
 		named: (id) => active && !offScreen.has(id),
 		driving: model.browser?.agent.driving ?? [],
+		splits: model.browser?.splits ?? [],
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
 	// The line parts Pinned from Today, so with nothing pinned it goes; the row stays while Clear has work.
@@ -1376,6 +1604,31 @@ const measureBucket = (expanded: boolean) =>
 		}),
 	)
 
+/**
+ * What shows between a split's panes, which the shell lays over this, each where `paneSpans` puts it: a
+ * divider in each gap that drags to resize the panes beside it (double-click to even them out), and a
+ * ring round the focused pane, in the gap round it.
+ */
+const SplitPanes = (h: H, browser: BrowserState) => {
+	const split = splitOf(browser.splits, browser.activeTabId)
+	if (split === undefined) return null
+	return h.div.class("split-panes").children(
+		split.tabs.flatMap((tab, index) => [
+			index > 0 &&
+				h.div
+					.key(`divider-${index}`)
+					.class("split-divider")
+					.attr("aria-hidden", "true")
+					.on("dblclick", AppMessage.DoubleClickedSplitDivider({ id: split.id }))
+					.onMount(TrackSplitDivider({ id: split.id, index: index - 1 })),
+			h.div
+				.key(tab)
+				.class("split-pane", tab === browser.activeTabId && "focused")
+				.style({ flexGrow: String(split.sizes[index] ?? 0) }),
+		]),
+	)
+}
+
 /** A profile's theme as the window shows it in the system's current appearance. */
 const profileBackdrop = (browser: BrowserState, profile: Profile) =>
 	backdropOf(
@@ -1440,6 +1693,7 @@ const AppNoDeps = AppDef.make({
 		dragging: null,
 		dropSlot: null,
 		resizeFrom: null,
+		splitResize: null,
 		copiedLink: false,
 		hoveringBucket: false,
 		offScreen: [],
@@ -1450,12 +1704,19 @@ const AppNoDeps = AppDef.make({
 	update: {
 		// A new profile on screen slides in with its pane instead.
 		ChangedBrowserState: ($, { state }) => {
+			// A drop on the page's edge can take the dragged row away before its `dragend` comes, which then
+			// never does: the drag is over once the edges stop taking it.
+			const dropped =
+				$.model.browser?.overlay?._tag === "SplitDrop" && state.overlay?._tag !== "SplitDrop"
+			const evolved = dropped
+				? $.evolve({ browser: state, dragging: null, dropSlot: null })
+				: $.evolve({ browser: state })
 			const changed =
 				$.model.browser !== null &&
 				$.model.browser.activeProfileId === state.activeProfileId &&
 				arrangementOf($.model.browser) !== arrangementOf(state)
-					? $.evolve({ browser: state }).viewTransition(["tabs"])
-					: $.evolve({ browser: state })
+					? evolved.viewTransition(["tabs"])
+					: evolved
 			const next = state.renamingFolder
 			if (next === null)
 				return $.model.renaming === null && $.model.renamed === null
@@ -1550,9 +1811,35 @@ const AppNoDeps = AppDef.make({
 			$.run(send(ShellCommand.cases.ShowLiveFolderMenu.make({ id }))),
 		ClickedGroupHeader: ($, { id }) => $.run(send(ShellCommand.cases.ToggleGroupCollapsed.make({ id }))),
 		ClickedCloseGroup: ($, { id }) => $.run(send(ShellCommand.cases.CloseGroup.make({ id }))),
-		StartedDraggingTab: ($, { id }) => $.evolve({ dragging: Dragged.cases.Tab.make({ id }) }),
+		// While a tab is dragged, the page's edges take it too, into Split View (`SplitDrop.ts`).
+		StartedDraggingTab: ($, { id }) =>
+			$.evolve({ dragging: Dragged.cases.Tab.make({ id }) }).run(
+				send(ShellCommand.cases.BeganTabDrag.make({ id })),
+			),
 		StartedDraggingFolder: ($, { id }) => $.evolve({ dragging: Dragged.cases.Folder.make({ id }) }),
-		EndedDragging: ($) => $.evolve({ dragging: null, dropSlot: null }),
+		EndedDragging: ($) =>
+			$.evolve({ dragging: null, dropSlot: null }).run(send(ShellCommand.cases.EndedTabDrag.make({}))),
+		PressedSplitDivider: ($, { id, index }) => {
+			const split = $.model.browser?.splits.find((each) => each.id === id)
+			return split === undefined ? $.model : $.evolve({ splitResize: { id, index, from: split.sizes } })
+		},
+		DraggedSplitDivider: ($, { dx, room }) => {
+			const resizing = $.model.splitResize
+			if (resizing === null) return $.model
+			const sizes = dragDivider(resizing.from, resizing.index, dx / room, MIN_PANE_WIDTH / room)
+			return $.run(send(ShellCommand.cases.ResizeSplit.make({ id: resizing.id, sizes })))
+		},
+		ReleasedSplitDivider: ($) => $.evolve({ splitResize: null }),
+		DoubleClickedSplitDivider: ($, { id }) => {
+			const split = $.model.browser?.splits.find((each) => each.id === id)
+			return split === undefined
+				? $.model
+				: $.run(
+						send(
+							ShellCommand.cases.ResizeSplit.make({ id, sizes: evenSizes(split.tabs.length) }),
+						),
+					)
+		},
 		DraggedOver: ($, { slot }) =>
 			sameSlot($.model.dropSlot, slot) ? $.model : $.evolve({ dropSlot: slot }),
 		Dropped: dropped,
@@ -1610,6 +1897,7 @@ const AppNoDeps = AppDef.make({
 				"app",
 				model.browser?.sidebarVisible === false && "sidebar-hidden",
 				model.resizeFrom !== null && "resizing",
+				model.splitResize !== null && "resizing-split",
 			)
 			.style({
 				...themeStyle(shownTheme(model.browser).backdrop),
@@ -1626,6 +1914,7 @@ const AppNoDeps = AppDef.make({
 				h.main
 					.class("content")
 					.children(
+						model.browser !== null && SplitPanes(h, model.browser),
 						model.browser !== null &&
 							model.browser.tabs.length === 0 &&
 							h.div

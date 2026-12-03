@@ -22,11 +22,17 @@ export interface MediaTab {
 /** Whether the tab is playing: making sound, or its page says so through a quiet passage. */
 const playingNow = (tab: MediaTab) => tab.audible || tab.media?.playing === true
 
-/** The tab the player shows: not `shown`, heard since it loaded, playing before paused, latest first. */
-export const playingTab = <T extends MediaTab>(tabs: Iterable<T>, shown: TabId | null): T | undefined => {
+/**
+ * The tab the player shows: not one of the `shown` tabs (the page on screen, or each pane of its split),
+ * heard since it loaded, playing before paused, latest first.
+ */
+export const playingTab = <T extends MediaTab>(
+	tabs: Iterable<T>,
+	shown: ReadonlyArray<TabId>,
+): T | undefined => {
 	let best: T | undefined
 	for (const tab of tabs) {
-		if (tab.id === shown || tab.heardAt === null) continue
+		if (shown.includes(tab.id) || tab.heardAt === null) continue
 		if (
 			best === undefined ||
 			(playingNow(tab) && !playingNow(best)) ||

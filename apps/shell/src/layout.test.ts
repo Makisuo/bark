@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { PEEK_HEADER_HEIGHT } from "@bark/protocol"
-import { cubicBezier, findBounds, littleArcPageBounds, peekBounds, tabBounds } from "./layout.ts"
+import { cubicBezier, findBounds, littleArcPageBounds, peekBounds, splitBounds, tabBounds } from "./layout.ts"
 
 describe("cubicBezier", () => {
 	it("is the identity for the linear curve", () => {
@@ -59,5 +59,15 @@ describe("peekBounds", () => {
 describe("littleArcPageBounds", () => {
 	it("puts the page under the toolbar, inset from the other edges", () => {
 		expect(littleArcPageBounds(960, 700, 40)).toEqual({ x: 8, y: 40, width: 944, height: 652 })
+	})
+})
+
+describe("splitBounds", () => {
+	it("lays the panes side by side across the page, a gap between each", () => {
+		const area = tabBounds(1000, 600, 260)
+		expect(splitBounds(area, [0.5, 0.5])).toEqual([
+			{ x: 260, y: 8, width: 362, height: 584 },
+			{ x: 630, y: 8, width: 362, height: 584 },
+		])
 	})
 })

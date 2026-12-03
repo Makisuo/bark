@@ -14,7 +14,7 @@
 import { type ActionId, BrowserState, History, paletteModeOf, ShellCommand } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { Favicon, type Glyph, Icon } from "./Icon.ts"
 import { PaletteItem, type PaletteSection, paletteSections } from "./results.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
@@ -112,6 +112,8 @@ const GLYPHS = {
 	FindPrevious: "chevron-up",
 	MakeDefaultBrowser: "globe",
 	NewFolder: "folder",
+	SplitView: "split",
+	SeparateSplit: "split",
 } satisfies Record<ActionId, Glyph>
 
 const isOpen = (model: PaletteModel) => model.browser !== null && paletteModeOf(model.browser) !== null
@@ -151,17 +153,37 @@ const sectionsOf = (model: PaletteModel): Array<PaletteSection> => {
 
 const itemsOf = (model: PaletteModel) => sectionsOf(model).flatMap((section) => section.items)
 
-/** What picking the item asks the shell for: typed text opens a tab or navigates the active one. */
+/**
+ * What picking the item asks the shell for: typed text opens a tab or navigates the active one, and in
+ * Split View (⌃⇧=) both it and a picked tab go beside the active tab.
+ */
 const commandFor = (item: PaletteItem, browser: BrowserState): ShellCommand => {
 	const tab = activeTab(browser)
+	const mode = paletteModeOf(browser)
 	const open = (input: string) =>
-		paletteModeOf(browser) === "CurrentTab" && tab !== undefined
-			? ShellCommand.cases.NavigateTab.make({ id: tab.id, input })
-			: ShellCommand.cases.OpenTab.make({ input })
+		Match.value(mode).pipe(
+			Match.when("Split", () => ShellCommand.cases.SplitWithNewTab.make({ input })),
+			Match.when("CurrentTab", () =>
+				tab === undefined
+					? ShellCommand.cases.OpenTab.make({ input })
+					: ShellCommand.cases.NavigateTab.make({ id: tab.id, input }),
+			),
+			Match.whenOr("NewTab", null, () => ShellCommand.cases.OpenTab.make({ input })),
+			Match.exhaustive,
+		)
 	return PaletteItem.$match(item, {
 		Go: ({ input }) => open(input),
 		Search: ({ input }) => open(input),
-		SwitchTab: ({ tab: target }) => ShellCommand.cases.SelectTab.make({ id: target.id }),
+		SwitchTab: ({ tab: target }) =>
+			Match.value(mode).pipe(
+				Match.when("Split", () =>
+					ShellCommand.cases.SplitWithTab.make({ id: target.id, side: "Right" }),
+				),
+				Match.whenOr("NewTab", "CurrentTab", null, () =>
+					ShellCommand.cases.SelectTab.make({ id: target.id }),
+				),
+				Match.exhaustive,
+			),
 		RestoreTab: ({ tab: archived }) => ShellCommand.cases.RestoreArchivedTab.make({ id: archived.id }),
 		OpenHistory: ({ entry }) => open(entry.url),
 		RunAction: ({ action }) => ShellCommand.cases.RunAction.make({ id: action.id }),
@@ -224,7 +246,13 @@ const Shortcut = (h: H, shortcut: string) =>
 		.children(Array.from(shortcut).map((key) => h.kbd.children(key)))
 
 const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
-	const destination = paletteModeOf(browser) === "CurrentTab" ? "Open" : "Open in New Tab"
+	const mode = paletteModeOf(browser)
+	const destination = Match.value(mode).pipe(
+		Match.when("CurrentTab", () => "Open"),
+		Match.when("Split", () => "Open in Split View"),
+		Match.whenOr("NewTab", null, () => "Open in New Tab"),
+		Match.exhaustive,
+	)
 	return PaletteItem.$match(item, {
 		Go: ({ input, url }) => [
 			Icon(h, "globe"),
@@ -242,7 +270,7 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 			Favicon(h, tab),
 			h.span.class("palette-title").children(titleOf(tab)),
 			h.span.class("palette-detail").children(displayAddress(tab.url)),
-			h.span.class("palette-hint").children("Switch to Tab"),
+			h.span.class("palette-hint").children(mode === "Split" ? "Add to Split View" : "Switch to Tab"),
 		],
 		RestoreTab: ({ tab }) => [
 			Favicon(h, tab),

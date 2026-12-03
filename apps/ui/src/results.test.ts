@@ -5,6 +5,7 @@ import {
 	DEFAULT_PROFILE_ID,
 	DEFAULT_THEME_ID,
 	PRESET_THEMES,
+	SplitId,
 	type Tab,
 	TabId,
 } from "@bark/protocol"
@@ -63,6 +64,7 @@ const browser: BrowserState = {
 	closedTabs: 0,
 	folders: [],
 	renamingFolder: null,
+	splits: [],
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: null,
 	peek: null,
@@ -128,6 +130,19 @@ describe("paletteSections", () => {
 	it("matches actions by name, with the name that fits the active tab", () => {
 		expect(labels("pin", "Commands")[0]).toBe("Pin Tab")
 		expect(labels("copy", "Commands")[0]).toBe("Copy URL")
+	})
+
+	it("offers only the tabs that can join the split when opening beside the page", () => {
+		const splitting: BrowserState = {
+			...browser,
+			tabs: [...tabs, { ...tab("4", "Favorite", "https://example.com/"), zone: "Favorite" }],
+			overlay: { _tag: "Palette", mode: "Split" },
+			splits: [{ id: SplitId.make("s"), tabs: [TabId.make("1"), TabId.make("2")], sizes: [0.5, 0.5] }],
+		}
+		const sections = paletteSections(splitting, [], "")
+		expect(sections.map((section) => section.title)).toEqual(["Open Tabs"])
+		expect(sections.flatMap((section) => section.items.map(label))).toEqual(["Arc Browser"])
+		expect(paletteSections(splitting, [], "copy").map((section) => section.title)).toEqual(["Search"])
 	})
 
 	it("leaves out actions that cannot run now", () => {

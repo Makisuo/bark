@@ -29,8 +29,10 @@ import {
 } from "./site.ts"
 import { Backdrop, Scheme, Theme, ThemeId } from "./theme.ts"
 
-export const TabId = Schema.String.pipe(Schema.brand("TabId"))
-export type TabId = typeof TabId.Type
+import { SplitId, SplitSide } from "./split.ts"
+import { TabId } from "./tab-id.ts"
+
+export { TabId }
 
 /**
  * Where a tab sits in the sidebar, as in Arc: `Favorite`s are the icon grid at the top, `Pinned` tabs
@@ -135,6 +137,23 @@ export const TabGroup = Schema.Struct({
 export type TabGroup = typeof TabGroup.Type
 
 /**
+ * Tabs shown side by side in Split View (`split.ts`), left to right, with each one's share of the width
+ * the panes have between them (the page's less the gaps), adding up to 1. Its tabs are one profile's, in
+ * one zone (Pinned or Today, never Favorites), next to each other in the sidebar, which draws them as one
+ * row where the first of them is.
+ */
+export const Split = Schema.Struct({
+	id: SplitId,
+	tabs: Schema.Array(TabId),
+	sizes: Schema.Array(Schema.Finite),
+})
+export type Split = typeof Split.Type
+
+/** The split the tab is in, if it is in one. */
+export const splitOf = (splits: ReadonlyArray<Split>, tab: TabId | null): Split | undefined =>
+	tab === null ? undefined : splits.find((split) => split.tabs.includes(tab))
+
+/**
  * Agents driving the browser through its control socket (`@bark/control`): whether the socket is open,
  * how many are connected, and the tabs they have acted on, which the sidebar marks.
  */
@@ -190,6 +209,11 @@ export const BrowserState = Schema.Struct({
 	folders: Schema.Array(PinnedFolder),
 	/** The folder whose name the sidebar is editing: a new one, or one chosen to rename. */
 	renamingFolder: Schema.NullOr(FolderId),
+	/**
+	 * Every profile's splits. The active tab's split, if it is in one, is what the page shows, and the
+	 * active tab is its focused pane.
+	 */
+	splits: Schema.Array(Split),
 	agent: AgentState,
 	/** The sidebar's media player, or `null` while no tab off screen has media playing or paused. */
 	nowPlaying: Schema.NullOr(NowPlaying),
@@ -371,6 +395,22 @@ export const ShellCommand = Schema.TaggedUnion({
 	CopyLittleArcUrl: { id: LittleArcId },
 	/** Moves a Little Arc's page into the main window as a Today tab, selected, and closes the Little Arc. */
 	OpenLittleArcInWindow: { id: LittleArcId },
+	/**
+	 * A tab started being dragged in the sidebar: while it is, the page takes it at its edges to show it
+	 * in Split View beside what is there (`Overlay.SplitDrop`).
+	 */
+	BeganTabDrag: { id: TabId },
+	/** The drag ended, dropped or not; the page's edges stop taking it. */
+	EndedTabDrag: {},
+	/**
+	 * Shows the tab in Split View with the active tab, at the page's `side`: joining the active tab's split,
+	 * or making one with it. The tab leaves any split it was in, and is focused.
+	 */
+	SplitWithTab: { id: TabId, side: SplitSide },
+	/** Opens the typed address or search in a new tab at the right of the active tab's split, or a new split. */
+	SplitWithNewTab: { input: Schema.String },
+	/** Gives the split's panes these shares of its width; the shell scales them to add up to 1. */
+	ResizeSplit: { id: SplitId, sizes: Schema.Array(Schema.Finite) },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
@@ -425,6 +465,19 @@ export {
 } from "./links.ts"
 export { describeVisit, History, HistoryEntry, isRemembered, MAX_HISTORY, recordVisit } from "./history.ts"
 export { FOLDER_NAME_MAX, FolderId, NEW_FOLDER_NAME, PinnedFolder } from "./folders.ts"
+export {
+	dragDivider,
+	evenSizes,
+	MAX_SPLIT_TABS,
+	MIN_PANE_WIDTH,
+	normalSizes,
+	paneSpans,
+	type Span,
+	SPLIT_GAP,
+	SplitId,
+	SplitSide,
+	withoutPane,
+} from "./split.ts"
 export {
 	isItemTab,
 	LiveFolder,

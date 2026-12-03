@@ -44,6 +44,9 @@ const ACCELERATORS = {
 	FindPrevious: "Shift+CmdOrCtrl+G",
 	MakeDefaultBrowser: undefined,
 	NewFolder: "Alt+CmdOrCtrl+N",
+	// ⌃⇧= types "+", which is the key macOS matches the menu's shortcut on.
+	SplitView: "Ctrl+Plus",
+	SeparateSplit: undefined,
 } satisfies Record<ActionId, string | undefined>
 
 const separator: MenuItemConstructorOptions = { type: "separator" }
@@ -128,6 +131,9 @@ export const installMenu = Effect.gen(function* () {
 				item("ToggleFavorite"),
 				separator,
 				item("NewFolder"),
+				item("SplitView"),
+				item("SeparateSplit"),
+				separator,
 				item("NewPullRequestsFolder"),
 				separator,
 				item("ClearToday"),

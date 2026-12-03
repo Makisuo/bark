@@ -2,8 +2,10 @@ import { TabId, type TabZone } from "@bark/protocol"
 import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import {
+	gatherTabs,
 	MAX_CLOSED_TABS,
 	moveTab,
+	moveTabs,
 	type Placed,
 	placeInZone,
 	SavedTabs,
@@ -23,6 +25,57 @@ const start = [tab("a", "Today"), tab("f", "Favorite"), tab("b", "Today"), tab("
 describe("sidebarOrder", () => {
 	it("groups by zone and keeps the order within each", () => {
 		expect(ids(sidebarOrder(start))).toEqual(["F:f", "P:p", "T:a", "T:b"])
+	})
+})
+
+describe("moveTabs", () => {
+	const order = [
+		tab("p", "Pinned"),
+		tab("a", "Today"),
+		tab("b", "Today"),
+		tab("c", "Today"),
+		tab("d", "Today"),
+	]
+	const split = [TabId.make("b"), TabId.make("c")]
+
+	it("moves a split down its zone as one, counting the place among the tabs not moving", () => {
+		expect(ids(moveTabs(order, split, "Today", 2, withZone))).toEqual(["P:p", "T:a", "T:d", "T:b", "T:c"])
+	})
+
+	it("pins a split together at the end of Pinned", () => {
+		expect(ids(moveTabs(order, split, "Pinned", 9, withZone))).toEqual([
+			"P:p",
+			"P:b",
+			"P:c",
+			"T:a",
+			"T:d",
+		])
+	})
+})
+
+describe("gatherTabs", () => {
+	it("brings a split's tabs next to each other where its first one is, in the split's order", () => {
+		const order = [tab("a", "Today"), tab("b", "Today"), tab("c", "Today"), tab("p", "Pinned")]
+		const gathered = gatherTabs(
+			order,
+			[TabId.make("c"), TabId.make("a")],
+			"Today",
+			TabId.make("a"),
+			withZone,
+		)
+		expect(ids(gathered)).toEqual(["P:p", "T:c", "T:a", "T:b"])
+	})
+
+	it("brings a tab from another zone into the split's", () => {
+		const order = [tab("p", "Pinned"), tab("a", "Today"), tab("b", "Today")]
+		const gathered = gatherTabs(
+			order,
+			[TabId.make("b"), TabId.make("p")],
+			"Today",
+			TabId.make("b"),
+			withZone,
+		)
+		expect(ids(gathered)).toEqual(["T:a", "T:b", "T:p"])
 	})
 })
 

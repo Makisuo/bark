@@ -1,4 +1,4 @@
-import { CONTENT_INSET, PEEK_HEADER_HEIGHT } from "@bark/protocol"
+import { CONTENT_INSET, PEEK_HEADER_HEIGHT, paneSpans, SPLIT_GAP } from "@bark/protocol"
 
 export interface Bounds {
 	readonly x: number
@@ -82,6 +82,18 @@ export const littleArcPageBounds = (width: number, height: number, toolbar: numb
 	width: Math.max(0, width - CONTENT_INSET * 2),
 	height: Math.max(0, height - toolbar - CONTENT_INSET),
 })
+
+/**
+ * Where each pane of a split sits in the page's `area`, left to right, by its share of the width: the
+ * same boxes the UI draws the dividers and the focused pane's ring between (`.split-panes`).
+ */
+export const splitBounds = (area: Bounds, sizes: ReadonlyArray<number>): Array<Bounds> =>
+	paneSpans(area.x, area.width, sizes, SPLIT_GAP).map(({ x, width }) => ({
+		x,
+		y: area.y,
+		width,
+		height: area.height,
+	}))
 
 /**
  * CSS's `cubic-bezier(x1, y1, x2, y2)` as a function of time in [0, 1], so the shell can move the tab on

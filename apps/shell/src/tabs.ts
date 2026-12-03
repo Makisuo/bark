@@ -30,24 +30,58 @@ export const moveTab = <T extends Placed>(
 	zone: TabZone,
 	index: number,
 	withZone: (tab: T, zone: TabZone) => T,
+): Array<T> => moveTabs(tabs, [id], zone, index, withZone)
+
+/**
+ * Moves the tabs `ids`, in that order and next to each other, into `zone`: before the tab now at `index`
+ * among that zone's tabs that are not moving, or to the zone's end when `index` is past it. A split moves
+ * this way, as one. Unknown ids are left out.
+ */
+export const moveTabs = <T extends Placed>(
+	tabs: ReadonlyArray<T>,
+	ids: ReadonlyArray<TabId>,
+	zone: TabZone,
+	index: number,
+	withZone: (tab: T, zone: TabZone) => T,
 ): Array<T> => {
-	const moving = tabs.find((tab) => tab.id === id)
-	if (moving === undefined) return sidebarOrder(tabs)
-	const rest = sidebarOrder(tabs.filter((tab) => tab.id !== id))
+	const moved = ids.flatMap((id) => {
+		const tab = tabs.find((each) => each.id === id)
+		return tab === undefined ? [] : [withZone(tab, zone)]
+	})
+	if (moved.length === 0) return sidebarOrder(tabs)
+	const rest = sidebarOrder(tabs.filter((tab) => !ids.includes(tab.id)))
 	const inZone = rest.filter((tab) => tab.zone === zone)
 	const before = inZone[Math.max(0, index)]
-	const moved = withZone(moving, zone)
 	if (before !== undefined) {
 		const at = rest.indexOf(before)
-		return [...rest.slice(0, at), moved, ...rest.slice(at)]
+		return [...rest.slice(0, at), ...moved, ...rest.slice(at)]
 	}
 	const last = inZone.at(-1)
 	if (last !== undefined) {
 		const at = rest.indexOf(last) + 1
-		return [...rest.slice(0, at), moved, ...rest.slice(at)]
+		return [...rest.slice(0, at), ...moved, ...rest.slice(at)]
 	}
 	const after = rest.findIndex((tab) => RANK[tab.zone] > RANK[zone])
-	return after === -1 ? [...rest, moved] : [...rest.slice(0, after), moved, ...rest.slice(after)]
+	return after === -1 ? [...rest, ...moved] : [...rest.slice(0, after), ...moved, ...rest.slice(after)]
+}
+
+/**
+ * Gathers `ids` next to each other in `zone`, in that order, where the tab `at` is now: the tabs of a split
+ * the sidebar draws as one row.
+ */
+export const gatherTabs = <T extends Placed>(
+	tabs: ReadonlyArray<T>,
+	ids: ReadonlyArray<TabId>,
+	zone: TabZone,
+	at: TabId,
+	withZone: (tab: T, zone: TabZone) => T,
+): Array<T> => {
+	const ordered = sidebarOrder(tabs)
+	const anchor = ordered.findIndex((tab) => tab.id === at)
+	const index = ordered
+		.slice(0, Math.max(0, anchor))
+		.filter((tab) => tab.zone === zone && !ids.includes(tab.id)).length
+	return moveTabs(ordered, ids, zone, index, withZone)
 }
 
 /**
@@ -71,7 +105,8 @@ export const withoutTab = <T extends Placed>(
 /**
  * A Favorite or Pinned tab, saved to `sidebar.json` so it comes back on the next launch, as Arc's do. It
  * comes back asleep, so it keeps the title and icon the sidebar shows until it is visited; a file from
- * before they were kept has neither. A Pinned tab in a folder names the folder (`pinned.ts`).
+ * before they were kept has neither. A Pinned tab in a folder names the folder (`pinned.ts`), and one in a
+ * split names the split, with its share of the width, so the split comes back as one.
  */
 export const SavedTab = Schema.Struct({
 	url: Schema.String,
@@ -79,6 +114,7 @@ export const SavedTab = Schema.Struct({
 	title: Schema.optionalKey(Schema.String),
 	favicon: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	folder: Schema.optionalKey(Schema.String),
+	split: Schema.optionalKey(Schema.Struct({ id: Schema.String, size: Schema.Finite })),
 })
 export type SavedTab = typeof SavedTab.Type
 

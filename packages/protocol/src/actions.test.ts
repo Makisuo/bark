@@ -3,6 +3,8 @@ import { ACTIONS, actionAvailable, actionOf, actionTitle } from "./actions.ts"
 import {
 	type BrowserState,
 	DEFAULT_PROFILE_ID,
+	evenSizes,
+	SplitId,
 	DEFAULT_THEME_ID,
 	LiveFolderId,
 	PRESET_THEMES,
@@ -59,6 +61,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	closedTabs: 0,
 	folders: [],
 	renamingFolder: null,
+	splits: [],
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: null,
 	peek: null,
@@ -133,6 +136,32 @@ describe("actionAvailable", () => {
 	it("offers Reset Sidebar Width only once the sidebar was resized", () => {
 		expect(actionAvailable("ResetSidebarWidth", browser([], {}))).toBe(false)
 		expect(actionAvailable("ResetSidebarWidth", browser([], { sidebarWidth: 320 }))).toBe(true)
+	})
+
+	it("splits the active tab until its split holds four, and never a Favorite", () => {
+		const ids = ["a", "b", "c", "d"].map((id) => TabId.make(id))
+		const tabs = ids.map((id) => tab(id, {}))
+		const split = (members: ReadonlyArray<TabId>) => ({
+			id: SplitId.make("s"),
+			tabs: members,
+			sizes: evenSizes(members.length),
+		})
+		expect(actionAvailable("SplitView", browser(tabs, {}))).toBe(true)
+		expect(actionAvailable("SplitView", browser(tabs, { splits: [split(ids.slice(0, 3))] }))).toBe(true)
+		expect(actionAvailable("SplitView", browser(tabs, { splits: [split(ids)] }))).toBe(false)
+		expect(actionAvailable("SplitView", browser([tab("a", { zone: "Favorite" })], {}))).toBe(false)
+	})
+
+	it("separates only a split the active tab is in", () => {
+		const tabs = [tab("a", {}), tab("b", {}), tab("c", {})]
+		const split = { id: SplitId.make("s"), tabs: [TabId.make("b"), TabId.make("c")], sizes: [0.5, 0.5] }
+		expect(actionAvailable("SeparateSplit", browser(tabs, { splits: [split] }))).toBe(false)
+		expect(
+			actionAvailable(
+				"SeparateSplit",
+				browser(tabs, { splits: [split], activeTabId: TabId.make("c") }),
+			),
+		).toBe(true)
 	})
 
 	it("cycles tabs only when there is another tab to go to", () => {

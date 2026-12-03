@@ -28,22 +28,27 @@ const report: MediaReport = {
 describe("playingTab", () => {
 	it("skips the tab on screen and tabs that never made sound", () => {
 		const tabs = [tab("a", 5, true), tab("b", null, false)]
-		expect(playingTab(tabs, TabId.make("a"))).toBeUndefined()
+		expect(playingTab(tabs, [TabId.make("a")])).toBeUndefined()
+	})
+
+	it("skips every pane of a split on screen", () => {
+		const tabs = [tab("left", 5, true), tab("right", 6, true), tab("away", 2, false)]
+		expect(playingTab(tabs, [TabId.make("left"), TabId.make("right")])?.id).toBe("away")
 	})
 
 	it("prefers a tab making sound now over a paused one heard later", () => {
 		const tabs = [tab("paused", 9, false), tab("playing", 2, true)]
-		expect(playingTab(tabs, null)?.id).toBe("playing")
+		expect(playingTab(tabs, [])?.id).toBe("playing")
 	})
 
 	it("counts a tab whose page says it plays as playing through a quiet passage", () => {
 		const quiet = { ...tab("quiet", 1, false), media: { ...report, playing: true } }
-		expect(playingTab([tab("beep", 9, false), quiet], null)?.id).toBe("quiet")
+		expect(playingTab([tab("beep", 9, false), quiet], [])?.id).toBe("quiet")
 	})
 
 	it("takes the latest heard among tabs alike", () => {
 		const tabs = [tab("old", 1, false), tab("new", 7, false), tab("mid", 4, false)]
-		expect(playingTab(tabs, null)?.id).toBe("new")
+		expect(playingTab(tabs, [])?.id).toBe("new")
 	})
 })
 

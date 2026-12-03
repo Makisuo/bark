@@ -13,8 +13,10 @@ import {
 	type ArchivedTab,
 	type BrowserState,
 	type History,
+	paletteModeOf,
 	resolveInput,
 	searchUrl,
+	splitOf,
 	type Tab,
 } from "@bark/protocol"
 import { Data } from "effect"
@@ -92,10 +94,17 @@ export const paletteSections = (
 	query: string,
 ): Array<PaletteSection> => {
 	const text = query.trim()
-	const others = browser.tabs.filter((tab) => tab.id !== browser.activeTabId)
-	const actions = ACTIONS.filter((action) => actionAvailable(action.id, browser)).map((action) =>
-		PaletteItem.RunAction({ action, title: actionTitle(action, browser) }),
+	// Opening beside the page (⌃⇧=), the tabs are those that can join it, and actions have no place.
+	const splitting = paletteModeOf(browser) === "Split"
+	const onScreen = splitOf(browser.splits, browser.activeTabId)?.tabs ?? [browser.activeTabId]
+	const others = browser.tabs.filter((tab) =>
+		splitting ? tab.zone !== "Favorite" && !onScreen.includes(tab.id) : tab.id !== browser.activeTabId,
 	)
+	const actions = splitting
+		? []
+		: ACTIONS.filter((action) => actionAvailable(action.id, browser)).map((action) =>
+				PaletteItem.RunAction({ action, title: actionTitle(action, browser) }),
+			)
 	const suggestions = [
 		...section(
 			"Open Tabs",
@@ -118,10 +127,13 @@ export const paletteSections = (
 	)
 	// A tab that is open again need not be offered from the Archive too.
 	const openUrls = new Set(browser.tabs.map((tab) => tab.url))
-	const archived = archiveMatches(
-		browser.archive.tabs.filter((tab) => !openUrls.has(tab.url)),
-		text,
-	)
+	// An archived tab comes back as a tab of its own, not beside the page.
+	const archived = splitting
+		? []
+		: archiveMatches(
+				browser.archive.tabs.filter((tab) => !openUrls.has(tab.url)),
+				text,
+			)
 	// Nor from the history, which also has every page an open or archived tab is on.
 	const shown = new Set([...openUrls, ...browser.archive.tabs.map((tab) => tab.url)])
 	const visited = rank(

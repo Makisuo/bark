@@ -727,6 +727,58 @@ ul {
 	min-height: 36px;
 }
 
+/*
+ * A split is one row, as in Arc: its tabs side by side, a hairline between each. The row is a card while
+ * the split is on screen, and in it the focused tab reads at full strength, the others muted.
+ */
+.split-parts {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.split-part {
+	position: relative;
+	display: flex;
+	flex: 1 1 0;
+	align-items: center;
+	min-width: 0;
+}
+
+.split-part + .split-part::before {
+	content: "";
+	position: absolute;
+	top: 10px;
+	bottom: 10px;
+	left: 0;
+	width: 1px;
+	background: var(--line);
+}
+
+.split-part .tab-select {
+	gap: 8px;
+	padding: 0 2px 0 10px;
+}
+
+.split-row.active .split-part:not(.focused) .tab-select {
+	color: var(--text-muted);
+}
+
+.split-part .tab-close {
+	width: 20px;
+	height: 20px;
+	margin-right: 4px;
+}
+
+/* Each tab's close shows on its own part, not across the whole row. */
+.split-row.tab .split-part:not(:hover, :focus-within) .tab-close {
+	opacity: 0;
+}
+
 /* Keyboard focus on the sidebar's rows, drawn inside so the scroller doesn't clip it. */
 .new-tab:focus-visible,
 .tab-select:focus-visible,
@@ -964,6 +1016,79 @@ ul {
 
 .bottom-bar .icon-button {
 	justify-self: end;
+}
+
+/*
+ * Split View's panes (`SplitPanes`). The shell lays each page over its box, so what shows here is the gap
+ * between them, with the divider that drags to resize them, and the ring round the focused page. The
+ * boxes are the page's place as the shell lays it out (`tabBounds`, `paneSpans`), and slide with it as the
+ * sidebar comes and goes.
+ */
+.split-panes {
+	position: fixed;
+	top: 8px;
+	right: 8px;
+	bottom: 8px;
+	left: var(--sidebar-width);
+	display: flex;
+	pointer-events: none;
+	transition: left 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.app.sidebar-hidden .split-panes {
+	left: 8px;
+}
+
+.app.resizing .split-panes {
+	transition: none;
+}
+
+.split-pane {
+	position: relative;
+	flex: 0 1 0;
+	min-width: 0;
+}
+
+/* Round the focused page, in the gap that frames it, so the page the address bar is about is plain to see. */
+.split-pane.focused::before {
+	content: "";
+	position: absolute;
+	inset: -3px;
+	border-radius: 13px;
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.split-divider {
+	position: relative;
+	flex: 0 0 8px;
+	cursor: col-resize;
+	pointer-events: auto;
+	-webkit-app-region: no-drag;
+}
+
+/* A grip in the middle of the gap, shown while the pointer is on it or drags it. */
+.split-divider::after {
+	content: "";
+	position: absolute;
+	top: 50%;
+	left: 3px;
+	width: 2px;
+	height: 36px;
+	border-radius: 1px;
+	background: var(--text-muted);
+	opacity: 0;
+	translate: 0 -50%;
+	transition: opacity 120ms;
+}
+
+.split-divider:hover::after,
+.app.resizing-split .split-divider::after {
+	opacity: 1;
+}
+
+.app.resizing-split,
+.app.resizing-split * {
+	cursor: col-resize;
 }
 
 /* Behind the active tab, seen only with no tabs open. */
@@ -1285,6 +1410,10 @@ html[data-view="overlay"] body {
 
 .icon-expand {
 	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 2.75h3.75V6.5M6.5 13.25H2.75V9.5M13.25 2.75 9.25 6.75M2.75 13.25l4-4'/%3E%3C/svg%3E");
+}
+
+.icon-split {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='1.75' y='2.75' width='12.5' height='10.5' rx='1.75'/%3E%3Cpath d='M8 2.75v10.5'/%3E%3C/svg%3E");
 }
 
 .icon-switch {
@@ -6276,4 +6405,83 @@ button.arc-card:disabled:active {
 
 .little-arc-open {
 	margin-left: 4px;
+}
+
+/*
+ * The page's edges while a tab is dragged from the sidebar (`SplitDrop.ts`), in the overlay's view laid over
+ * the page alone. Over an edge, the pane the tab would take lights up in the accent.
+ */
+.split-drop {
+	position: fixed;
+	inset: 0;
+	pointer-events: none;
+}
+
+.split-drop.open {
+	pointer-events: auto;
+}
+
+.split-drop-edge {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: max(120px, 30%);
+}
+
+.split-drop-edge.left {
+	left: 0;
+}
+
+.split-drop-edge.right {
+	right: 0;
+}
+
+.split-drop-preview {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: calc(100% / var(--panes));
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--accent) 22%, transparent);
+	box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+	pointer-events: none;
+	animation: split-drop-in 140ms var(--ease-out);
+}
+
+.split-drop-preview.left {
+	left: 0;
+}
+
+.split-drop-preview.right {
+	right: 0;
+}
+
+@keyframes split-drop-in {
+	from {
+		opacity: 0;
+	}
+}
+
+.split-drop-full {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	margin: 0;
+	padding: 8px 14px;
+	border-radius: 999px;
+	background: var(--palette);
+	box-shadow: var(--palette-shadow);
+	color: var(--text);
+	translate: -50% -50%;
+	pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.split-panes {
+		transition: none;
+	}
+
+	.split-drop-preview {
+		animation: none;
+	}
 }
