@@ -15,6 +15,7 @@ export const ActionId = Schema.Literals([
 	"DuplicateTab",
 	"CopyUrl",
 	"CopyMarkdownUrl",
+	"OpenInTab",
 	"Reload",
 	"ReloadWithoutCache",
 	"GoBack",
@@ -77,6 +78,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "DuplicateTab", title: "Duplicate Tab", shortcut: null },
 	{ id: "CopyUrl", title: "Copy URL", shortcut: "⇧⌘C" },
 	{ id: "CopyMarkdownUrl", title: "Copy URL as Markdown", shortcut: "⌥⇧⌘C" },
+	{ id: "OpenInTab", title: "Open in Tab", shortcut: "⌘O" },
 	{ id: "Reload", title: "Reload", shortcut: "⌘R" },
 	{ id: "ReloadWithoutCache", title: "Reload Without Cache", shortcut: "⇧⌘R" },
 	{ id: "GoBack", title: "Back", shortcut: "⌘[" },
@@ -181,6 +183,8 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			() => tab !== undefined,
 		),
 		Match.when("ReopenClosedTab", () => state.closedTabs > 0),
+		// Peek's page, kept as a tab; a Little Arc's moves into the main window before this is asked.
+		Match.when("OpenInTab", () => state.overlay?._tag === "Peek"),
 		// Favorites stay out of splits: their grid has no row to draw one in.
 		Match.when(
 			"SplitView",

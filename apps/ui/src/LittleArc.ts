@@ -2,8 +2,10 @@
  * A Little Arc's toolbar, after Arc's: a link another app opened in Bark comes up in a small window of
  * its own, and this is drawn across that window, under its page, in the profile's theme. Its toolbar has
  * Back, Forward and Reload, the page's title and site, Copy Link, and Open in Bark, which moves the page
- * into the main window as a Today tab. The shell loads the UI's build with `?view=little&id=…` for it
- * (`apps/shell/src/browser.ts`), and it reads its window's page from `BrowserState.littleArcs`.
+ * into the main window as a Today tab. What a shortcut or Copy Link just did shows in place of the title
+ * for a moment, as the main window's toast does, and the two fade across each other. The shell loads the
+ * UI's build with `?view=little&id=…` for it (`apps/shell/src/browser.ts`), and it reads its window's page
+ * from `BrowserState.littleArcs`.
  */
 import {
 	BrowserState,
@@ -12,6 +14,7 @@ import {
 	LittleArcId,
 	type LittleArcNavigation,
 	ShellCommand,
+	Toast,
 } from "@bark/protocol"
 import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
@@ -21,6 +24,7 @@ import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { displayAddress } from "./tabs.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
+import { wordsOf } from "./Toast.ts"
 
 const LittleArcProps = Schema.Struct({ id: LittleArcId })
 
@@ -33,7 +37,11 @@ const LittleArcMessage = UiSchema.TaggedEnum({
 	ClickedOpenInBark: {},
 })
 
-const LittleArcModel = Schema.Struct({ browser: Schema.NullOr(BrowserState) })
+const LittleArcModel = Schema.Struct({
+	browser: Schema.NullOr(BrowserState),
+	/** The last thing its toolbar said, which it keeps showing while that fades back to the title. */
+	said: Schema.NullOr(Toast),
+})
 
 const LittleArcDef = Html.component({
 	name: "LittleArc",
@@ -52,7 +60,36 @@ const Favicon = (h: H, page: LittleArcPage) =>
 		? h.span.class("favicon placeholder").children((page.title || displayAddress(page.url)).slice(0, 1))
 		: h.img.class("favicon").attrs({ src: page.favicon, alt: "" })
 
-const Toolbar = (h: H, page: LittleArcPage) =>
+const Said = (h: H, toast: Toast) => {
+	const { glyph, text } = wordsOf(toast.kind)
+	// Keyed by the toast, so the same words again rise again.
+	return h.div
+		.key(String(toast.id))
+		.class("little-arc-toast")
+		.children(Icon(h, glyph), h.span.class("toast-text").children(text))
+}
+
+/**
+ * The page's title and site, and over them what the toolbar says. The two share the place and fade across
+ * each other (`.little-arc-site.saying` in `styles.css`); the one out of sight is hidden from readers too.
+ */
+const Site = (h: H, page: LittleArcPage, said: Toast | null) =>
+	h.div.class("little-arc-site", page.toast !== null && "saying").children(
+		h.div
+			.class("little-arc-page")
+			.children(
+				Favicon(h, page),
+				h.span.class("little-arc-title").children(page.title || displayAddress(page.url)),
+				page.title !== "" && h.span.class("little-arc-address").children(displayAddress(page.url)),
+			),
+		// Always there, so a screen reader hears the words arrive in it.
+		h.div
+			.class("little-arc-said")
+			.attrs({ role: "status", "aria-live": "polite" })
+			.children(said !== null && Said(h, said)),
+	)
+
+const Toolbar = (h: H, page: LittleArcPage, said: Toast | null) =>
 	h.div
 		.class("little-arc-toolbar")
 		.style({ height: `${LITTLE_ARC_TOOLBAR_HEIGHT}px` })
@@ -75,30 +112,33 @@ const Toolbar = (h: H, page: LittleArcPage) =>
 				.attrs({ title: "Reload", "aria-label": "Reload" })
 				.on("click", LittleArcMessage.ClickedReload())
 				.children(Icon(h, "reload")),
-			h.div
-				.class("little-arc-site")
-				.children(
-					Favicon(h, page),
-					h.span.class("little-arc-title").children(page.title || displayAddress(page.url)),
-					page.title !== "" &&
-						h.span.class("little-arc-address").children(displayAddress(page.url)),
-				),
+			Site(h, page, said),
 			h.button
 				.class("icon-button")
 				.attrs({ title: "Copy Link", "aria-label": "Copy Link" })
 				.on("click", LittleArcMessage.ClickedCopyLink())
-				.children(Icon(h, "link")),
+				.children(Icon(h, page.toast?.kind === "CopiedUrl" ? "check" : "link")),
 			h.button
 				.class("little-arc-open")
-				.attr("title", "Move this page into Bark's window as a tab")
+				.attrs({ title: "Move this page into Bark's window as a tab", "aria-keyshortcuts": "Meta+O" })
 				.on("click", LittleArcMessage.ClickedOpenInBark())
-				.children("Open in Bark"),
+				.children(
+					h.span.children("Open in Bark"),
+					// Its shortcut, as Arc shows its own; making the window big does the same.
+					h.span
+						.class("little-arc-keys")
+						.attr("aria-hidden", "true")
+						.children(h.kbd.children("⌘"), h.kbd.children("O")),
+				),
 		)
 
 export const LittleArc = LittleArcDef.make({
-	init: () => ({ browser: null }),
+	init: () => ({ browser: null, said: null }),
 	update: {
-		ChangedBrowserState: ($, { state }) => $.evolve({ browser: state }),
+		ChangedBrowserState: ($, { state }) => {
+			const toast = state.littleArcs.find((each) => each.id === $.props.id)?.toast ?? null
+			return $.evolve({ browser: state, said: toast ?? $.model.said })
+		},
 		ClickedBack: ($) => $.run(navigate($.props.id, "Back")),
 		ClickedForward: ($) => $.run(navigate($.props.id, "Forward")),
 		ClickedReload: ($) => $.run(navigate($.props.id, "Reload")),
@@ -124,6 +164,6 @@ export const LittleArc = LittleArcDef.make({
 		return h.div
 			.class("little-arc")
 			.style(themeStyle(shownTheme(themed).backdrop))
-			.children(h.div.class("backdrop"), page !== undefined && Toolbar(h, page))
+			.children(h.div.class("backdrop"), page !== undefined && Toolbar(h, page, model.said))
 	},
 }).pipe(Component.provide(SendShellCommand.layer.pipe(Layer.provideMerge(ShellBridge.layer))))

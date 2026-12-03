@@ -40,7 +40,8 @@ class WaitForExit extends Command.Service<WaitForExit>()("toast/WaitForExit", {
 	)
 }
 
-const wordsOf = (kind: ToastKind): { readonly glyph: Glyph; readonly text: string } =>
+/** What a toast says, and its glyph; a Little Arc's toolbar says the same (`LittleArc.ts`). */
+export const wordsOf = (kind: ToastKind): { readonly glyph: Glyph; readonly text: string } =>
 	Match.value(kind).pipe(
 		Match.when("CopiedUrl", () => ({ glyph: "link" as const, text: "Copied URL" })),
 		Match.when("CopiedMarkdownUrl", () => ({ glyph: "link" as const, text: "Copied URL as Markdown" })),

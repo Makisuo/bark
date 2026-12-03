@@ -6,6 +6,7 @@
 import { Schema } from "effect"
 import { ProfileId } from "./profile.ts"
 import { Rect } from "./site.ts"
+import { Toast } from "./toast.ts"
 
 /**
  * The page in Peek. `frame` is its card in the window, header and page together: the shell lays the
@@ -36,6 +37,8 @@ export const LittleArc = Schema.Struct({
 	loading: Schema.Boolean,
 	canGoBack: Schema.Boolean,
 	canGoForward: Schema.Boolean,
+	/** What a shortcut or button just did there, said in its toolbar for a moment, or `null`. */
+	toast: Schema.NullOr(Toast),
 })
 export type LittleArc = typeof LittleArc.Type
 

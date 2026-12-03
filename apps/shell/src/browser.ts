@@ -97,7 +97,7 @@ import {
 	type ToastKind,
 	ThemeId as ThemeIdSchema,
 } from "@bark/protocol"
-import { Context, Effect, Layer, Match, Option, Schedule, Schema, Semaphore } from "effect"
+import { Context, Effect, type Fiber, Layer, Match, Option, Schedule, Schema, Semaphore } from "effect"
 import {
 	app,
 	BaseWindow,
@@ -484,6 +484,10 @@ interface LittleArcWindow {
 	readonly toolbar: WebContentsView
 	readonly view: WebContentsView
 	favicon: string | null
+	/** What its toolbar says for a moment, as the main window's toast does. */
+	toast: Toast | null
+	/** The wait that takes the toast away again, dropped by a later toast and with the window. */
+	toastWait: Fiber.Fiber<void> | undefined
 }
 
 /** A closed tab as ⇧⌘T brings it back: asleep, where it was in the sidebar, with Back and Forward. */
@@ -858,6 +862,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				loading: alive && contents.isLoading(),
 				canGoBack: alive && contents.navigationHistory.canGoBack(),
 				canGoForward: alive && contents.navigationHistory.canGoForward(),
+				toast: little.toast,
 			}
 		}
 
@@ -3186,6 +3191,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				minWidth: 420,
 				minHeight: 320,
 				center: true,
+				// The green button zooms rather than going full screen: made big, it becomes a tab (below).
+				fullscreenable: false,
 				titleBarStyle: "hiddenInset",
 				trafficLightPosition: { x: 14, y: 13 },
 				vibrancy: "sidebar",
@@ -3201,17 +3208,36 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			view.setBorderRadius(8)
 			littleWindow.contentView.addChildView(toolbar)
 			littleWindow.contentView.addChildView(view)
-			const little: LittleArcWindow = { id, owner, window: littleWindow, toolbar, view, favicon: null }
+			const little: LittleArcWindow = {
+				id,
+				owner,
+				window: littleWindow,
+				toolbar,
+				view,
+				favicon: null,
+				toast: null,
+				toastWait: undefined,
+			}
 			littleArcs.set(id, little)
 			const current = () => littleArcs.get(id) === little
 			const place = () => {
 				const { width, height } = littleWindow.getContentBounds()
 				toolbar.setBounds({ x: 0, y: 0, width, height })
-				view.setBounds(littleArcPageBounds(width, height, LITTLE_ARC_TOOLBAR_HEIGHT))
+				// Moved into the main window, the page is laid out there: the window may still be zooming.
+				if (current()) view.setBounds(littleArcPageBounds(width, height, LITTLE_ARC_TOOLBAR_HEIGHT))
 			}
 			place()
 			littleWindow.on("resize", place)
+			// As in Arc, a Little Arc made big (the green button, or a double-click on its title bar) is
+			// wanted as a tab: its page moves into the main window. macOS says so from inside the resize, so
+			// the window is closed once that has returned.
+			littleWindow.on("maximize", () => {
+				setImmediate(() => {
+					if (current() && !tearingDown()) openLittleArcInWindow(id)
+				})
+			})
 			littleWindow.on("closed", () => {
+				little.toastWait?.interruptUnsafe()
 				// Moved into the main window, the page lives on as a tab; only the toolbar goes.
 				if (current()) {
 					littleArcs.delete(id)
@@ -3272,6 +3298,38 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			select(open.id)
 			window.show()
 			window.focus()
+		}
+
+		/** Says what was done in a Little Arc, in its toolbar, for as long as the main window's toast shows. */
+		const showLittleArcToast = (little: LittleArcWindow, kind: ToastKind) => {
+			lastToastId += 1
+			little.toast = { id: lastToastId, kind }
+			publish()
+			// A later toast keeps its own time.
+			little.toastWait?.interruptUnsafe()
+			little.toastWait = runFork(
+				Effect.sleep(TOAST_MS).pipe(
+					Effect.andThen(
+						Effect.sync(() => {
+							little.toastWait = undefined
+							little.toast = null
+							publish()
+						}),
+					),
+				),
+			)
+		}
+
+		/** Copies a Little Arc's address, and says so. */
+		const copyLittleArcUrl = (little: LittleArcWindow, kind: "CopiedUrl" | "CopiedMarkdownUrl") => {
+			const contents = little.view.webContents
+			if (contents.isDestroyed()) return
+			clipboard.writeText(
+				kind === "CopiedUrl"
+					? contents.getURL()
+					: markdownLink(contents.getTitle(), contents.getURL()),
+			)
+			showLittleArcToast(little, kind)
 		}
 
 		const navigateLittleArc = (id: LittleArcId, navigation: LittleArcNavigation) => {
@@ -3681,9 +3739,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				OpenPeekInTab: openPeekInTab,
 				NavigateLittleArc: ({ id, navigation }) => navigateLittleArc(id, navigation),
 				CopyLittleArcUrl: ({ id }) => {
-					const contents = littleArcs.get(id)?.view.webContents
-					if (contents !== undefined && !contents.isDestroyed())
-						clipboard.writeText(contents.getURL())
+					const little = littleArcs.get(id)
+					if (little !== undefined) copyLittleArcUrl(little, "CopiedUrl")
 				},
 				OpenLittleArcInWindow: ({ id }) => openLittleArcInWindow(id),
 				BeganTabDrag: ({ id }) => beginTabDrag(id),
@@ -4293,6 +4350,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const runUserAction = (id: ActionId): void => {
 			const little = focusedLittleArc()
 			if (little !== undefined) {
+				// ⌘O, as in Arc: the page moves into the main window as a tab.
+				if (id === "OpenInTab") return openLittleArcInWindow(little.id)
+				if (id === "CopyUrl") return copyLittleArcUrl(little, "CopiedUrl")
+				if (id === "CopyMarkdownUrl") return copyLittleArcUrl(little, "CopiedMarkdownUrl")
 				if (isPageAction(id))
 					return runPageAction(little.view.webContents, id, () => little.window.close())
 				window.show()
@@ -4318,6 +4379,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					if (profile.activeTabId !== null) close(profile.activeTabId)
 				}),
 				Match.when("ReopenClosedTab", reopenClosedTab),
+				Match.when("OpenInTab", openPeekInTab),
 				Match.when("DuplicateTab", () => {
 					if (tab !== undefined) openTab(profile, tab.getURL(), true, "Today")
 				}),

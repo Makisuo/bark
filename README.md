@@ -121,14 +121,15 @@ kept per profile in `live-folders.json`; their items are not saved.
 
 As in Arc, a link from a Favorite or Pinned tab that opens a new tab on another site opens in **Peek**
 instead: the page floats in a card over the tab, under a dim. Escape, a press outside the card or ⌘W closes
-it; **Open in Tab** keeps the page, history and all, as a Today tab. Links within the same site (subdomains
-count: `mail.google.com` and `docs.google.com` are one site), ⌘-clicks, popups and tabs an agent drives open
-as they always did. The page is a view of its own over the overlay view, which draws the card's frame.
+it; **Open in Tab** (⌘O) keeps the page, history and all, as a Today tab. Links within the same site
+(subdomains count: `mail.google.com` and `docs.google.com` are one site), ⌘-clicks, popups and tabs an agent
+drives open as they always did. The page is a view of its own over the overlay view, which draws the card's frame.
 
 Links from other apps open in **Little Arc**: a small window of its own, in the profile on screen, with
 Back, Forward, Reload, the page's title, Copy Link and **Open in Bark**, which moves the page into the
-main window as a Today tab. ⌘W, ⌘R, ⌘[ and ⇧⌘C act on its page; any other shortcut brings the main window
-forward. Links arrive from macOS (`open-url`, while Bark is the default browser), from the command line
+main window as a Today tab; so do ⌘O and making the window big (its green button, or a double-click on its
+title bar). ⌘W, ⌘R, ⌘[ and ⇧⌘C act on its page, and a copied link (⇧⌘C, ⌥⇧⌘C or Copy Link) is said in the
+toolbar for a moment, in place of the title; any other shortcut brings the main window forward. Links arrive from macOS (`open-url`, while Bark is the default browser), from the command line
 (`bunx electron . https://example.com`) and from a second launch, which hands them to the running Bark. The
 link that launches Bark is caught before the app is ready (`apps/shell/src/links.ts`).
 

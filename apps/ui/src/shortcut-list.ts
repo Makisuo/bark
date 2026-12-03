@@ -43,6 +43,7 @@ export const SHORTCUT_SECTIONS: ReadonlyArray<ShortcutSection> = [
 			action("CopyUrl"),
 			action("CopyMarkdownUrl"),
 			action("TakeScreenshot"),
+			action("OpenInTab"),
 			action("Reload"),
 			action("ReloadWithoutCache"),
 			action("GoBack"),

@@ -95,6 +95,7 @@ const GLYPHS = {
 	DuplicateTab: "duplicate",
 	CopyUrl: "link",
 	CopyMarkdownUrl: "link",
+	OpenInTab: "expand",
 	Reload: "reload",
 	ReloadWithoutCache: "reload",
 	GoBack: "back",

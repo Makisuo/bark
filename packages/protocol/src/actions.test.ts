@@ -156,6 +156,13 @@ describe("actionAvailable", () => {
 		expect(actionAvailable("ReopenClosedTab", browser([], { closedTabs: 1 }))).toBe(true)
 	})
 
+	it("offers Open in Tab only while Peek is open", () => {
+		expect(actionAvailable("OpenInTab", browser([tab("a", {})], {}))).toBe(false)
+		expect(actionAvailable("OpenInTab", browser([tab("a", {})], { overlay: { _tag: "Peek" } }))).toBe(
+			true,
+		)
+	})
+
 	it("offers Clear Today only while a Today tab is open", () => {
 		expect(actionAvailable("ClearToday", browser([tab("a", { zone: "Pinned" })], {}))).toBe(false)
 		expect(actionAvailable("ClearToday", browser([tab("a", {})], {}))).toBe(true)
