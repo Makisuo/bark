@@ -98,11 +98,16 @@ export const slotOnPinnedTab = (
 	return DropSlot.cases.Onto.make({ tab: tab.id })
 }
 
-/** Where a drag over a folder's header lands: its top third is before the folder, the rest into it. */
+/**
+ * Where a drag over a folder's header lands: its top third is before the folder, the rest into it. A
+ * collapsed folder's bottom third is after it, since nothing of it shows below.
+ */
 export const slotOnFolder = (folder: PinnedFolder, index: number, fraction: number): DropSlot =>
 	fraction < 1 / 3
 		? DropSlot.cases.Pinned.make({ folder: folder.parent, index })
-		: DropSlot.cases.Into.make({ folder: folder.id })
+		: folder.collapsed && fraction > 2 / 3
+			? DropSlot.cases.Pinned.make({ folder: folder.parent, index: index + 1 })
+			: DropSlot.cases.Into.make({ folder: folder.id })
 
 export const sameSlot = (a: DropSlot | null, b: DropSlot | null): boolean =>
 	a === null || b === null ? a === b : JSON.stringify(a) === JSON.stringify(b)
@@ -137,4 +142,27 @@ export const pinnedIndex = (
 	const from = (childrenOf(rows, folder) ?? []).findIndex((row) => rowId(row) === moving)
 	const at = from !== -1 && from < index ? index - 1 : index
 	return from === at ? null : at
+}
+
+/**
+ * The active tab when it is somewhere in `rows`, with the folder it is in and its place there: a
+ * collapsed folder still shows it, as Arc's do.
+ */
+export const activeWithin = (
+	rows: ReadonlyArray<PinnedRow>,
+	active: TabId | null,
+	folder: FolderId | null = null,
+):
+	| { readonly tab: Tab; readonly folder: FolderId | null; readonly index: number; readonly count: number }
+	| undefined => {
+	if (active === null) return undefined
+	for (const [index, row] of rows.entries()) {
+		if (row._tag === "Tab") {
+			if (row.tab.id === active) return { tab: row.tab, folder, index, count: rows.length }
+			continue
+		}
+		const found = activeWithin(row.children, active, row.folder.id)
+		if (found !== undefined) return found
+	}
+	return undefined
 }

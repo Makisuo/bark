@@ -1,6 +1,7 @@
 import { DEFAULT_PROFILE_ID, FolderId, type PinnedFolder, type Tab, TabId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
 import {
+	activeWithin,
 	Dragged,
 	DropSlot,
 	pinnedIndex,
@@ -98,5 +99,23 @@ describe("dropping", () => {
 		expect(pinnedIndex(rows, work, 0, "a")).toBeNull()
 		expect(pinnedIndex(rows, work, 1, "a")).toBeNull()
 		expect(pinnedIndex(rows, work, 0, "d")).toBe(0)
+	})
+})
+
+describe("activeWithin", () => {
+	it("finds the active tab inside nested folders, with its folder and place", () => {
+		const found = activeWithin(pinnedTree(tabs, folders), TabId.make("b"))
+		expect(found && { id: found.tab.id, folder: found.folder, index: found.index }).toEqual({
+			id: "b",
+			folder: "Docs",
+			index: 0,
+		})
+		expect(activeWithin(pinnedTree(tabs, folders), null)).toBeUndefined()
+	})
+
+	it("puts a drop on the bottom of a collapsed folder after it", () => {
+		expect(slotOnFolder(folder("Work", null, 0, true), 0, 0.9)).toEqual(
+			DropSlot.cases.Pinned.make({ folder: null, index: 1 }),
+		)
 	})
 })

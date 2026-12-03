@@ -56,7 +56,7 @@ another, which folds the two into a folder where the second one was. A new folde
 type over: Enter keeps it, Escape keeps the old one. Double-click a folder, or right-click it and choose
 Rename Folder…, to rename it later.
 
-Click a folder's row to collapse or expand it. Drag tabs into a folder by dropping them on its row (they go
+Click a folder's row to collapse or expand it; a collapsed folder still shows its tab that is open, as Arc's does. Drag tabs into a folder by dropping them on its row (they go
 first) or between the tabs in it, and out by dropping them anywhere else; drag a folder's row to move it
 with all it holds, into another folder too. A tab's menu also has **Move to Folder** and **Remove from
 Folder**. A folder's menu has Rename, Collapse or Expand, New Folder Inside, **Remove Folder, Keep Tabs**

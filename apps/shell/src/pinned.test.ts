@@ -150,3 +150,14 @@ describe("removeNode", () => {
 		expect(outline(rest)).toEqual([{ Work: ["a", "c"] }, "d"])
 	})
 })
+
+describe("settle beside a collapsed folder", () => {
+	it("puts a tab pinned after one hidden in a collapsed folder after that folder", () => {
+		const collapsed: PinnedTree = [
+			folderNode(f("work"), "Work", [tabNode(t("a"))], true),
+			tabNode(t("d")),
+		]
+		const order = [placed("a", "Pinned"), placed("x", "Pinned"), placed("d", "Pinned")]
+		expect(outline(settle(collapsed, order).tree)).toEqual([{ Work: ["a"] }, "x", "d"])
+	})
+})

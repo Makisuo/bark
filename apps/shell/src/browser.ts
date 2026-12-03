@@ -34,6 +34,7 @@ import {
 	type GroupColor,
 	GroupId,
 	isItemTab,
+	FOLDER_NAME_MAX,
 	NEW_FOLDER_NAME,
 	type LiveFolder,
 	LiveFolderId,
@@ -914,9 +915,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (open === undefined || owner === undefined) return
 			// A Favorite or Pinned tab put in Today starts its time there now, not when it was last seen.
 			if (zone === "Today" && placeOf(id)?.zone !== "Today") open.lastShown = Date.now()
-			// Out of the tree first, so `settle` places it again where the order now has it.
-			if (zone === "Pinned") owner.pinnedTree = removeNode(owner.pinnedTree, id).tree
-			owner.order = moveTab(owner.order, id, zone, index, withZone)
+			const pinnedIds = (order: ReadonlyArray<Placed>) =>
+				order.flatMap((placed) => (placed.zone === "Pinned" ? [placed.id] : [])).join(" ")
+			const next = moveTab(owner.order, id, zone, index, withZone)
+			// A Pinned tab moved somewhere else in Pinned leaves the tree, so `settle` places it again
+			// where the order now has it; one that stays where it was keeps its folder.
+			if (zone === "Pinned" && pinnedIds(next) !== pinnedIds(owner.order))
+				owner.pinnedTree = removeNode(owner.pinnedTree, id).tree
+			owner.order = next
 			settlePinned(owner)
 			publish()
 		}
@@ -1005,7 +1011,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const renameFolder = (id: FolderId, name: string) => {
 			if (renamingFolder === id) renamingFolder = null
 			const owner = folderOwner(id)
-			const trimmed = name.trim()
+			const trimmed = name.trim().slice(0, FOLDER_NAME_MAX)
 			if (owner === undefined || trimmed === "") return publish()
 			changePinned(owner, (tree) => mapFolder(tree, id, (folder) => ({ ...folder, name: trimmed })))
 		}
@@ -1023,9 +1029,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const owner = folderOwner(id)
 			const folder = owner === undefined ? undefined : findFolder(owner.pinnedTree, id)
 			if (owner === undefined || folder === undefined) return
-			if (renamingFolder === id) renamingFolder = null
-			changePinned(owner, (tree) => (closeTabs ? removeNode(tree, id).tree : dissolveFolder(tree, id)))
+			// Closed first, so they never show outside the folder on the way.
 			if (closeTabs) for (const tab of pinnedTabsOf(folder.children)) close(tab)
+			changePinned(owner, (tree) => (closeTabs ? removeNode(tree, id).tree : dissolveFolder(tree, id)))
+			// The folder being named may have been this one or inside it.
+			if (renamingFolder !== null && folderOwner(renamingFolder) === undefined) renamingFolder = null
 		}
 
 		/** A folder's name with the folders it is in, for menus: `Work › Docs`. */
@@ -1090,6 +1098,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				owner.order = moveTab(owner.order, tab, "Today", index, withZone)
 				together.push(tab)
 			}
+			// A Pinned tab that joined left Pinned, and so its folder.
+			settlePinned(owner)
 			publish()
 		}
 
@@ -2074,7 +2084,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 									label: folderPath(tree, folder.id),
 									type: "checkbox",
 									checked: folder.id === inFolder,
-									click: () => movePinnedTab(id, folder.id, Infinity),
+									click: () => {
+										if (folder.id !== inFolder) movePinnedTab(id, folder.id, Infinity)
+									},
 								})),
 							},
 						]),
@@ -2916,6 +2928,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ToggleFolderCollapsed: ({ id }) => toggleFolderCollapsed(id),
 				RenameFolder: ({ id, name }) => renameFolder(id, name),
 				ShowFolderMenu: ({ id }) => folderMenu(id),
+				EditFolderName: ({ id }) => {
+					if (folderOwner(id) !== undefined) renameFolderLater(id)
+				},
 				OpenPalette: ({ mode }) => openPalette(mode),
 				OpenSiteControls: ({ anchor }) => openSiteControls(anchor),
 				FindInPage: ({ text, forward }) => findInPage(text, forward),

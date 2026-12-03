@@ -16,6 +16,7 @@ import {
 	BrowserState,
 	clampSidebarWidth,
 	downloadProgress,
+	FOLDER_NAME_MAX,
 	FolderId,
 	isActive,
 	DEFAULT_PROFILE_ID,
@@ -48,6 +49,7 @@ import {
 	type PinnedRow,
 	pinnedTree,
 	sameSlot,
+	activeWithin,
 	slotOnFolder,
 	slotOnPinnedTab,
 } from "./pinned.ts"
@@ -833,7 +835,7 @@ const FolderHeading = (h: H, folder: PinnedFolder, pane: Pane) => {
 				placeholder: "Folder Name",
 				spellcheck: "false",
 				autocomplete: "off",
-				maxlength: "60",
+				maxlength: String(FOLDER_NAME_MAX),
 			})
 			.value(pane.folderName ?? folder.name)
 			.on("input", ({ value }) => AppMessage.TypedFolderName({ value }))
@@ -884,6 +886,7 @@ function FolderView(
 				.on("contextmenu", AppMessage.RightClickedFolder({ id: folder.id }), { preventDefault: true })
 				.style({ viewTransitionName: pane.named(folder.id) ? `folder-${folder.id}` : "none" })
 				.children(FolderHeading(h, folder, pane)),
+			folder.collapsed && CollapsedActiveTab(h, children, pane),
 			!folder.collapsed &&
 				h.ul
 					.class("tabs pinned-folder-children")
@@ -900,6 +903,17 @@ function FolderView(
 							: PinnedRows(h, children, folder.id, pane),
 					),
 		)
+}
+
+/** A collapsed folder's active tab, which it still shows under its header, as Arc's does. */
+const CollapsedActiveTab = (h: H, children: ReadonlyArray<PinnedRow>, pane: Pane) => {
+	const active = activeWithin(children, pane.activeTabId)
+	return (
+		active !== undefined &&
+		h.ul
+			.class("tabs pinned-folder-children")
+			.children(PinnedTabRow(h, active.tab, active.folder, active.index, active.count, pane))
+	)
 }
 
 /** What a live folder shows at the right of its header: its key, that it is reading, or how many it has. */
@@ -1545,10 +1559,8 @@ const AppNoDeps = AppDef.make({
 		ClickedFolderHeader: ($, { id }) =>
 			$.run(send(ShellCommand.cases.ToggleFolderCollapsed.make({ id }))),
 		RightClickedFolder: ($, { id }) => $.run(send(ShellCommand.cases.ShowFolderMenu.make({ id }))),
-		DoubleClickedFolderName: ($, { id }) =>
-			$.evolve({ renaming: id, folderName: null, renamed: null })
-				.run(HtmlCommand.focus(FolderNameInput, silent))
-				.run(HtmlCommand.select(FolderNameInput, silent)),
+		// The shell starts the edit, as it does from the menu, so the next state keeps it going.
+		DoubleClickedFolderName: ($, { id }) => $.run(send(ShellCommand.cases.EditFolderName.make({ id }))),
 		TypedFolderName: ($, { value }) => $.evolve({ folderName: value }),
 		PressedEnterInFolderName: ($) => {
 			const rename = endRename($.model)

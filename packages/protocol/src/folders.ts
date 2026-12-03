@@ -13,6 +13,9 @@ export type FolderId = typeof FolderId.Type
 /** The name a folder gets when it is made, before the user names it. */
 export const NEW_FOLDER_NAME = "New Folder"
 
+/** The longest name a folder takes; the shell cuts a longer one there. */
+export const FOLDER_NAME_MAX = 60
+
 export const PinnedFolder = Schema.Struct({
 	id: FolderId,
 	profile: ProfileId,

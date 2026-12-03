@@ -177,9 +177,14 @@ export const settle = <T extends Placed>(
 			next = insertNode(next, null, before === undefined ? 0 : next.length, tabNode(id))
 			return
 		}
-		const parent = parentOf(next, before.id) ?? null
+		// Beside the tab before it, unless that is hidden in a collapsed folder: then after the
+		// outermost collapsed one, so the tab stays in sight.
+		let anchor: string = before.id
+		for (let up = parentOf(next, anchor) ?? null; up !== null; up = parentOf(next, up) ?? null)
+			if (findFolder(next, up)?.collapsed === true) anchor = up
+		const parent = parentOf(next, anchor) ?? null
 		const siblings = childrenOf(next, parent) ?? []
-		next = insertNode(next, parent, siblings.findIndex((node) => node.id === before.id) + 1, tabNode(id))
+		next = insertNode(next, parent, siblings.findIndex((node) => node.id === anchor) + 1, tabNode(id))
 	})
 	const byId = new Map(pinned.map((placed) => [placed.id, placed]))
 	const sorted = tabsOf(next).flatMap((id) => {

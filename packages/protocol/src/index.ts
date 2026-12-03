@@ -220,6 +220,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	RenameFolder: { id: FolderId, name: Schema.String },
 	/** Opens the folder's native menu (rename, new folder in it, remove) at the pointer. */
 	ShowFolderMenu: { id: FolderId },
+	/** Starts editing the folder's name in the sidebar, as Rename Folder… in its menu does. */
+	EditFolderName: { id: FolderId },
 	/** Runs one of the browser's actions (`actions.ts`), on the active tab when it needs one. */
 	RunAction: { id: ActionId },
 	OpenPalette: { mode: PaletteMode },
@@ -404,7 +406,7 @@ export {
 	PEEK_HEADER_HEIGHT,
 } from "./links.ts"
 export { describeVisit, History, HistoryEntry, isRemembered, MAX_HISTORY, recordVisit } from "./history.ts"
-export { FolderId, NEW_FOLDER_NAME, PinnedFolder } from "./folders.ts"
+export { FOLDER_NAME_MAX, FolderId, NEW_FOLDER_NAME, PinnedFolder } from "./folders.ts"
 export {
 	isItemTab,
 	LiveFolder,
