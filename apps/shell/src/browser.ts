@@ -30,6 +30,9 @@ import {
 	LiveFolderId,
 	liveFolderName,
 	type LiveFolderSource,
+	type MediaAction,
+	MediaReport,
+	type NowPlaying,
 	type TabGroup,
 	type BrowserState,
 	Channel,
@@ -96,8 +99,11 @@ import {
 	autoPictureInPicture,
 	exitPageFullScreen,
 	exitPictureInPicture,
+	pauseMedia,
+	playMedia,
 	togglePictureInPicture,
 } from "./media.ts"
+import { nowPlayingOf, playingTab } from "./now-playing.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
 import { findBounds, sidebarEasing, tabBounds } from "./layout.ts"
 import {
@@ -149,6 +155,8 @@ const UI_FILE = join(import.meta.dirname, "../../ui/dist/index.html")
 /** The UI's build draws the overlays instead of the sidebar when it is loaded with this. */
 const OVERLAY_QUERY = { view: "overlay" }
 const PRELOAD = join(import.meta.dirname, "preload.cjs")
+/** Every tab's page runs it, to tell the sidebar's media player what it plays (`media-preload.ts`). */
+const MEDIA_PRELOAD = join(import.meta.dirname, "media-preload.cjs")
 /**
  * How long a closed overlay's view may stay over the page waiting for the UI to say its exit is over
  * (`FinishedOverlayExit`, some 150ms in). Past it the view goes anyway, so a UI that never answers
@@ -170,6 +178,7 @@ const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) =>
 
 const encodeState = Schema.encodeSync(BrowserStateSchema)
 const decodeCommand = Schema.decodeUnknownOption(ShellCommand)
+const decodeMediaReport = Schema.decodeUnknownOption(MediaReport)
 
 /** Where the GitHub CLI says how to sign in, for a Pull Requests folder with no sign-in to read with. */
 const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
@@ -273,6 +282,13 @@ interface OpenTab {
 	 * and archiving it. Wall-clock time, so the hours the Mac sleeps count towards both.
 	 */
 	lastShown: number
+	/**
+	 * When its page last made sound, or `null` when it has not since it loaded: such a tab is one the
+	 * sidebar's media player can show (`now-playing.ts`).
+	 */
+	heardAt: number | null
+	/** What its page last said of its media (`media-preload.ts`), or `null` when it has said nothing. */
+	media: MediaReport | null
 }
 
 const urlOf = (open: OpenTab) => {
@@ -454,7 +470,36 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				canGoForward:
 					history?.canGoForward() ??
 					(open.history !== null && open.history.index < open.history.entries.length - 1),
+				audible: contents?.isCurrentlyAudible() ?? false,
+				muted: contents?.isAudioMuted() ?? false,
 			}
+		}
+
+		/** The sidebar's media player: the tab off screen that is playing, or was until it was paused. */
+		const nowPlaying = (): NowPlaying | null => {
+			const playing = playingTab(
+				[...tabs.values()].flatMap((open) => {
+					const contents = live(open)
+					return contents === undefined
+						? []
+						: [
+								{
+									id: open.id,
+									title: titleOf(open),
+									url: urlOf(open),
+									favicon: iconUrl(open.favicon),
+									audible: contents.isCurrentlyAudible(),
+									muted: contents.isAudioMuted(),
+									heardAt: open.heardAt,
+									media: open.media,
+								},
+							]
+				}),
+				profile.activeTabId,
+			)
+			// A `blob:` URL is the page's own, and loads nowhere else.
+			const artwork = (src: string) => (src.startsWith("blob:") ? null : iconUrl(src))
+			return playing === undefined ? null : nowPlayingOf(playing, artwork)
 		}
 
 		const siteOf = (contents: Electron.WebContents): Site => {
@@ -515,6 +560,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			),
 			archive: archiveShown(),
 			agent,
+			nowPlaying: nowPlaying(),
 		})
 
 		/**
@@ -1278,6 +1324,37 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (contents !== undefined) setSiteMuted(contents, !contents.isAudioMuted())
 		}
 
+		const toggleTabMuted = (id: TabId) => {
+			const open = tabs.get(id)
+			const contents = open === undefined ? undefined : live(open)
+			if (contents !== undefined) setSiteMuted(contents, !contents.isAudioMuted())
+		}
+
+		/**
+		 * One of the media player's buttons. A page that reported its media gets it in its preload, which runs
+		 * the handler the page gave its Media Session, or plays and pauses its media elements. Media playing in
+		 * a frame of another site reports nothing, so its play and pause go to the elements in every frame.
+		 */
+		const controlMedia = (id: TabId, action: MediaAction) => {
+			const open = tabs.get(id)
+			const contents = open === undefined ? undefined : live(open)
+			if (open === undefined || contents === undefined) return
+			const media = open.media
+			const handled = Match.value(action).pipe(
+				Match.whenOr("Play", "Pause", () => media !== null),
+				Match.when("PreviousTrack", () => media?.canPrevious === true),
+				Match.when("NextTrack", () => media?.canNext === true),
+				Match.exhaustive,
+			)
+			if (handled) return contents.send(Channel.mediaAction, action)
+			Match.value(action).pipe(
+				Match.when("Play", () => void runFork(playMedia(contents))),
+				Match.when("Pause", () => void runFork(pauseMedia(contents))),
+				Match.whenOr("PreviousTrack", "NextTrack", () => undefined),
+				Match.exhaustive,
+			)
+		}
+
 		/** Clears the site's cookies and storage in its profile, then reloads it as a fresh visitor. */
 		const clearSiteData = (contents: Electron.WebContents) =>
 			Effect.suspend(() => {
@@ -1432,6 +1509,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				favicon: page.favicon ?? null,
 				history: null,
 				lastShown: Date.now(),
+				heardAt: null,
+				media: null,
 			}
 			tabs.set(id, open)
 			owner.order = moveTab(
@@ -1523,13 +1602,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			contents.on("did-start-loading", publish)
 			contents.on("did-stop-loading", publish)
 			contents.on("page-title-updated", publish)
+			// A new document starts with no media of its own: the old one's report goes, and the player with it.
 			contents.on("did-navigate", () => {
 				// Its matches were the page it left; the find bar closes with them.
 				if (finding?.tab === open.id) closeOverlay()
+				open.media = null
+				open.heardAt = contents.isCurrentlyAudible() ? performance.now() : null
 				publish()
 			})
 			contents.on("found-in-page", (_event, result) => foundInPage(open.id, result))
 			contents.on("did-navigate-in-page", publish)
+			contents.on("audio-state-changed", ({ audible }) => {
+				if (audible) open.heardAt = performance.now()
+				publish()
+			})
 			contents.on("page-favicon-updated", (_event, favicons) => {
 				open.favicon = favicons[0] ?? null
 				publish()
@@ -1563,6 +1649,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (view === null || contents === null) return
 			open.view = null
 			open.contents = null
+			open.heardAt = null
+			open.media = null
 			tabOfContents.delete(contents.id)
 			leavePageFullScreen(open.id)
 			autoPictured.delete(open.id)
@@ -1812,6 +1900,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				CaptureSite: () => void runFork(captureSite),
 				SetSitePermission: ({ permission, setting }) => setSitePermission(permission, setting),
 				ToggleSiteMuted: toggleSiteMuted,
+				ToggleTabMuted: ({ id }) => toggleTabMuted(id),
+				ControlMedia: ({ id, action }) => controlMedia(id, action),
 				ZoomSite: ({ direction }) => zoomSite(direction),
 				ToggleExtensionPinned: ({ id }) => toggleExtensionPinned(id),
 				BeginSidebarResize: beginResize,
@@ -2053,6 +2143,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const partition = profilePartition(id)
 			const profileSession = session.fromPartition(partition)
 			profileSession.setUserAgent(chromeUserAgent(profileSession.getUserAgent()))
+			profileSession.registerPreloadScript({ type: "frame", filePath: MEDIA_PRELOAD })
 			const owner: Profile = {
 				id,
 				name,
@@ -2302,6 +2393,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				(overlay?._tag === "Palette" || overlay?._tag === "NewMenu")
 			if (fromPalette && command.value._tag !== "FinishedOverlayExit") closeOverlay()
 			run(command.value)
+		})
+		// BOUNDARY: a page's own report of its media, from its main frame's preload, decoded before use.
+		ipcMain.on(Channel.media, (event, raw: unknown) => {
+			const id = tabIdOf(event.sender)
+			const open = id === undefined ? undefined : tabs.get(id)
+			if (open === undefined || event.senderFrame !== event.sender.mainFrame) return
+			const report = decodeMediaReport(raw)
+			if (report._tag === "None") return
+			open.media = report.value
+			publish()
 		})
 
 		if (process.platform === "darwin") window.setWindowButtonVisibility(sidebarVisible)

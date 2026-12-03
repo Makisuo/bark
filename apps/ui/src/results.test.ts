@@ -20,6 +20,8 @@ const tab = (id: string, title: string, url: string): Tab => ({
 	loading: false,
 	canGoBack: false,
 	canGoForward: false,
+	audible: false,
+	muted: false,
 })
 
 const tabs = [
@@ -57,6 +59,7 @@ const browser: BrowserState = {
 	liveFolders: [],
 	archive: { after: "12Hours", tabs: [] },
 	agent: { enabled: true, clients: 0, driving: [] },
+	nowPlaying: null,
 }
 
 const archived = (id: string, title: string, url: string): ArchivedTab => ({

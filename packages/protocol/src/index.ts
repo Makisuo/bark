@@ -11,6 +11,7 @@ import { ProfileIcon, ProfileId } from "./profile.ts"
 import { ArcImport, ArcSelection } from "./arc.ts"
 import { Download, DownloadId } from "./downloads.ts"
 import { LiveFolder, LiveFolderId } from "./live-folders.ts"
+import { MediaAction } from "./media.ts"
 import { Overlay, PaletteMode, PermissionSetting, Rect, Site, SitePermission, ZoomDirection } from "./site.ts"
 import { Backdrop, Scheme, Theme, ThemeId } from "./theme.ts"
 
@@ -34,8 +35,32 @@ export const Tab = Schema.Struct({
 	loading: Schema.Boolean,
 	canGoBack: Schema.Boolean,
 	canGoForward: Schema.Boolean,
+	/** Whether its page is making sound now, muted or not: the sidebar shows a speaker on its row. */
+	audible: Schema.Boolean,
+	muted: Schema.Boolean,
 })
 export type Tab = typeof Tab.Type
+
+/**
+ * What the player at the sidebar's foot shows, as in Arc: the media of a tab other than the one on
+ * screen that is playing, or was until it was paused (`media.ts`).
+ */
+export const NowPlaying = Schema.Struct({
+	tabId: TabId,
+	/** The Media Session's title, or the tab's title when the page sets none. */
+	title: Schema.String,
+	/** The Media Session's artist, or `""`. */
+	artist: Schema.String,
+	/** The page's host, as the player names the site. */
+	site: Schema.String,
+	/** The Media Session's artwork, else the tab's icon, else `null`. */
+	artwork: Schema.NullOr(Schema.String),
+	playing: Schema.Boolean,
+	muted: Schema.Boolean,
+	canPrevious: Schema.Boolean,
+	canNext: Schema.Boolean,
+})
+export type NowPlaying = typeof NowPlaying.Type
 
 export const Extension = Schema.Struct({
 	id: Schema.String,
@@ -139,6 +164,8 @@ export const BrowserState = Schema.Struct({
 	/** The active profile's Archive (`archive.ts`). */
 	archive: Archive,
 	agent: AgentState,
+	/** The sidebar's media player, or `null` while no tab off screen has media playing or paused. */
+	nowPlaying: Schema.NullOr(NowPlaying),
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -188,6 +215,10 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** Allows, blocks or forgets `permission` for the active tab's origin. */
 	SetSitePermission: { permission: SitePermission, setting: PermissionSetting },
 	ToggleSiteMuted: {},
+	/** Mutes the tab, or lets it be heard again: its row's speaker, and the media player's. */
+	ToggleTabMuted: { id: TabId },
+	/** One of the media player's buttons, for the tab it shows. */
+	ControlMedia: { id: TabId, action: MediaAction },
 	ZoomSite: { direction: ZoomDirection },
 	/** Shows the extension's button in the address bar, or takes it out. */
 	ToggleExtensionPinned: { id: Schema.String },
@@ -291,6 +322,7 @@ export {
 	ArcSpace,
 } from "./arc.ts"
 export { Channel } from "./channels.ts"
+export { MediaAction, MediaReport } from "./media.ts"
 export {
 	isItemTab,
 	LiveFolder,

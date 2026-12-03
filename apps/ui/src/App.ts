@@ -2,7 +2,8 @@
  * The browser's own UI: an Arc-style sidebar. From the top: the window controls with the sidebar toggle
  * and navigation, the address with the pinned extensions and the site controls' button (`SiteControls.ts`
  * draws their popover), the Favorites grid, the Pinned tabs, a divider that clears Today, a
- * New Tab row, the Today tabs, and the bottom bar with the profiles. Each profile's tabs are a pane of
+ * New Tab row, the Today tabs, the media player while a tab off screen plays, and the bottom bar with the
+ * profiles. Each profile's tabs are a pane of
  * their own, side by side, and a two-finger swipe slides between them as Arc's spaces do
  * (`SwipeProfiles`). The address and New Tab open the command palette (`Palette.ts`) rather than taking
  * text here. The active tab is not drawn here: the shell lays its view over the space right of the sidebar.
@@ -27,6 +28,8 @@ import {
 	isItemTab,
 	type LiveFolder,
 	LiveFolderId,
+	type MediaAction,
+	type NowPlaying,
 	type Tab,
 	type TabGroup,
 	TabId,
@@ -66,6 +69,13 @@ const AppMessage = UiSchema.TaggedEnum({
 	CompletedMeasureSiteControls: { anchor: Schema.NullOr(Rect) },
 	ClickedTab: { id: TabId },
 	ClickedCloseTab: { id: TabId },
+	ClickedTabSound: { id: TabId },
+	ClickedMediaPlayer: { id: TabId },
+	ClickedMediaPlay: { id: TabId },
+	ClickedMediaPause: { id: TabId },
+	ClickedMediaPrevious: { id: TabId },
+	ClickedMediaNext: { id: TabId },
+	ClickedMediaSound: { id: TabId },
 	MiddleClickedTab: { id: TabId },
 	RightClickedTab: { id: TabId },
 	ClickedNewTab: {},
@@ -597,12 +607,25 @@ const TabRow = (h: H, tab: Tab, index: number, count: number, pane: Pane) =>
 						.attr("title", "An agent is acting on this tab")
 						.children(Icon(h, "agent")),
 			),
+		TabSound(h, tab),
 		h.button
 			.class("tab-close")
 			.attr("aria-label", `Close ${titleOf(tab)}`)
 			.on("click", AppMessage.ClickedCloseTab({ id: tab.id }))
 			.children(Icon(h, "close")),
 	)
+
+/** The speaker on a row whose page is making sound, or is muted: a click mutes it, or lets it be heard. */
+const TabSound = (h: H, tab: Tab) =>
+	(tab.audible || tab.muted) &&
+	h.button
+		.class("tab-sound", tab.muted && "muted")
+		.attrs({
+			"aria-label": tab.muted ? `Unmute ${titleOf(tab)}` : `Mute ${titleOf(tab)}`,
+			title: tab.muted ? "Unmute Tab" : "Mute Tab",
+		})
+		.on("click", AppMessage.ClickedTabSound({ id: tab.id }))
+		.children(Icon(h, tab.muted ? "muted" : "sound"))
 
 /**
  * The Today tabs, with each group's tabs drawn together under its header: where its first tab is, the
@@ -871,6 +894,68 @@ const ProfileButton = (h: H, profile: Profile, active: boolean, editing: boolean
 		})
 		.children(ProfileIconView(h, profile.icon))
 
+const MediaButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
+	h.button
+		.class("media-button")
+		.attrs({ "aria-label": label, title: label })
+		.on("click", message)
+		.children(Icon(h, glyph))
+
+/**
+ * The media player at the sidebar's foot, as Arc's: what a tab off screen is playing, with its artwork,
+ * title and site, and its controls. Clicking the artwork or the title goes to the tab.
+ */
+const MediaPlayer = (h: H, media: NowPlaying) => {
+	const id = media.tabId
+	const byline = media.artist === "" ? media.site : `${media.artist} · ${media.site}`
+	return h.div
+		.class("media-player", media.playing && "playing")
+		.attrs({ role: "group", "aria-label": "Now Playing" })
+		.children(
+			h.button
+				.class("media-open")
+				.attr("title", `Go to ${media.title}`)
+				.on("click", AppMessage.ClickedMediaPlayer({ id }))
+				.children(
+					h.span
+						.class("media-artwork")
+						.style({
+							backgroundImage:
+								media.artwork === null ? "none" : `url(${JSON.stringify(media.artwork)})`,
+						})
+						.children(media.artwork === null && Icon(h, "sound")),
+					h.span
+						.class("media-text")
+						.children(
+							h.span.class("media-title").children(media.title),
+							h.span.class("media-byline").children(byline),
+						),
+				),
+			h.div
+				.class("media-controls")
+				.children(
+					MediaButton(
+						h,
+						"previous",
+						"Previous Track",
+						AppMessage.ClickedMediaPrevious({ id }),
+					).disabled(!media.canPrevious),
+					media.playing
+						? MediaButton(h, "pause", "Pause", AppMessage.ClickedMediaPause({ id }))
+						: MediaButton(h, "play", "Play", AppMessage.ClickedMediaPlay({ id })),
+					MediaButton(h, "next", "Next Track", AppMessage.ClickedMediaNext({ id })).disabled(
+						!media.canNext,
+					),
+					MediaButton(
+						h,
+						media.muted ? "muted" : "sound",
+						media.muted ? "Unmute" : "Mute",
+						AppMessage.ClickedMediaSound({ id }),
+					),
+				),
+		)
+}
+
 /** The downloads' bucket at the sidebar's foot, where the downloads peek out from. */
 const BucketButton = Html.ref("App.bucket", "button")
 
@@ -993,6 +1078,7 @@ const Sidebar = (h: H, model: AppModel) => {
 							),
 					),
 				AgentBar(h, model),
+				browser?.nowPlaying != null && MediaPlayer(h, browser.nowPlaying),
 				h.footer.class("bottom-bar").children(
 					h.div.class("bottom-start").children(Bucket(h, browser)),
 					h.nav
@@ -1094,6 +1180,9 @@ const AgentBar = (h: H, model: AppModel) => {
 
 const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
 
+const controlMedia = (id: TabId, action: MediaAction) =>
+	send(ShellCommand.cases.ControlMedia.make({ id, action }))
+
 const AppNoDeps = AppDef.make({
 	init: () => ({
 		browser: null,
@@ -1132,6 +1221,13 @@ const AppNoDeps = AppDef.make({
 		ClickedAddress: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "CurrentTab" }))),
 		ClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.SelectTab.make({ id }))),
 		ClickedCloseTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
+		ClickedTabSound: ($, { id }) => $.run(send(ShellCommand.cases.ToggleTabMuted.make({ id }))),
+		ClickedMediaPlayer: ($, { id }) => $.run(send(ShellCommand.cases.SelectTab.make({ id }))),
+		ClickedMediaPlay: ($, { id }) => $.run(controlMedia(id, "Play")),
+		ClickedMediaPause: ($, { id }) => $.run(controlMedia(id, "Pause")),
+		ClickedMediaPrevious: ($, { id }) => $.run(controlMedia(id, "PreviousTrack")),
+		ClickedMediaNext: ($, { id }) => $.run(controlMedia(id, "NextTrack")),
+		ClickedMediaSound: ($, { id }) => $.run(send(ShellCommand.cases.ToggleTabMuted.make({ id }))),
 		MiddleClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
 		RightClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.ShowTabMenu.make({ id }))),
 		ClickedNewTab: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "NewTab" }))),

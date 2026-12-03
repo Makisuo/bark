@@ -21,6 +21,8 @@ const tab = (id: string, overrides: Partial<Tab>): Tab => ({
 	loading: false,
 	canGoBack: false,
 	canGoForward: false,
+	audible: false,
+	muted: false,
 	...overrides,
 })
 
@@ -53,6 +55,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	liveFolders: [],
 	archive: { after: "12Hours", tabs: [] },
 	agent: { enabled: true, clients: 0, driving: [] },
+	nowPlaying: null,
 	...overrides,
 })
 
