@@ -90,6 +90,7 @@ describe("withoutOrigin", () => {
 describe("permissionsAsked", () => {
 	it.each([
 		["geolocation", [], ["Location"]],
+		["geolocation-approximate", [], ["Location"]],
 		["notifications", [], ["Notifications"]],
 		["media", ["video"], ["Camera"]],
 		["media", ["audio"], ["Microphone"]],

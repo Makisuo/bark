@@ -1587,14 +1587,20 @@ html[data-view="overlay"] body {
 	font-weight: 600;
 	transition:
 		background-color 140ms ease,
+		opacity 160ms ease-out,
 		scale 140ms var(--ease-out);
 }
 
-.prompt-button:hover {
+/* Not armed yet (`WaitBeforeArming`): the answers fade in as they start to take clicks. */
+.prompt-button:disabled {
+	opacity: 0.55;
+}
+
+.prompt-button:hover:not(:disabled) {
 	background: var(--site-button-hover);
 }
 
-.prompt-button:active {
+.prompt-button:active:not(:disabled) {
 	scale: 0.97;
 }
 

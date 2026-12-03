@@ -148,10 +148,12 @@ origin, in `site-permissions.json`), sound and zoom.
 When a site asks for one of those that is still Ask, Bark holds the request and asks, as Arc does: a card
 hangs from the address bar (at the page's top left while the sidebar is hidden) with Block, Allow Once and
 Allow. Allow and Block are saved for the origin in `site-permissions.json`; Allow Once lasts until the page
-navigates or closes; Escape or a press outside refuses just that request. A frame asks for its own origin,
-and the card names the page it is in. A tab's requests are asked one after another, a request from a tab in
-the background waits until the tab is shown, and a request whose tab closes, sleeps or navigates away is
-refused. A page that is not a tab (a popup window) or has no origin (`file:`) is refused what is still Ask.
+navigates or closes; Escape or a press outside refuses just that request. The page keeps the keyboard, and
+the answers take a click only half a second after a request appears, so a click meant for something else
+cannot answer it. A frame asks for its own origin, and the card names the page it is in; a frame that has
+left the page by the time it is answered is refused. A tab's requests are asked one after another, a
+request from a tab in the background waits until the tab is shown, and a request whose tab closes, sleeps,
+crashes or navigates away is refused. A page that is not a tab (a popup window) or has no origin (`file:`) is refused what is still Ask.
 Electron can only answer a site's permission _check_ yes or no, so until it is allowed a permission at Ask
 reads as not granted (`Notification.permission` is `"denied"`), and a site has to request it to be asked.
 

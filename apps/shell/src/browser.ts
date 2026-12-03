@@ -1450,7 +1450,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (tearingDown()) return
 			const shown = shownTab()
 			const waiting = shown !== undefined && prompts.first(shown.id) !== undefined
-			if (waiting && overlay === null) openOverlay(Overlay.cases.PermissionPrompt.make({}))
+			// The page keeps the keyboard: a prompt that appears mid-typing must not take the keystrokes.
+			if (waiting && overlay === null) openOverlay(Overlay.cases.PermissionPrompt.make({}), false)
 			else if (!waiting && overlay?._tag === "PermissionPrompt") closeOverlay()
 			else publish()
 		}
@@ -1463,14 +1464,38 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			prompts.settle((request) => {
 				const owner = tabs.get(request.tab)?.profile
 				if (owner === undefined) return false
-				const verdict = verdictFor(
-					owner.decisions,
-					request.origin,
-					request.permissions,
-					grantedOnceIn(request.tab, request.origin),
+				return Match.value(
+					verdictFor(
+						owner.decisions,
+						request.origin,
+						request.permissions,
+						grantedOnceIn(request.tab, request.origin),
+					),
+				).pipe(
+					Match.when("Allow", () => true),
+					Match.when("Block", () => false),
+					Match.when("Ask", () => undefined),
+					Match.exhaustive,
 				)
-				return verdict === "Ask" ? undefined : verdict === "Allow"
 			})
+			syncPrompt()
+		}
+
+		/** Whether the tab's page, or a frame still in it, is on `origin`: who asked is still there to answer. */
+		const onPage = (tab: TabId, origin: string) => {
+			const open = tabs.get(tab)
+			const contents = open === undefined ? undefined : live(open)
+			return (
+				contents !== undefined &&
+				contents.mainFrame.framesInSubtree.some((frame) => originOf(frame.url) === origin)
+			)
+		}
+
+		/** Refuses the tab's requests from frames that have left the page (removed, or gone elsewhere). */
+		const dropLeftFrames = (tab: TabId) => {
+			prompts.settle((request) =>
+				request.tab === tab && !onPage(tab, request.origin) ? false : undefined,
+			)
 			syncPrompt()
 		}
 
@@ -1483,6 +1508,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const owner = request === undefined ? undefined : tabs.get(request.tab)?.profile
 			if (request === undefined || owner === undefined) return
 			const { tab, origin } = request
+			// A frame that left the page meanwhile is not given anything, least of all for good.
+			if (!onPage(tab, origin)) return dropLeftFrames(tab)
 			const asking = undecided(owner.decisions, origin, request.permissions, grantedOnceIn(tab, origin))
 			Match.value(answer).pipe(
 				Match.whenOr("Allow", "Block", (setting) =>
@@ -1511,9 +1538,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const tab = tabIdOf(contents)
 			const origin = originOf(details.requestingUrl)
 			const verdict = verdictFor(owner.decisions, origin, permissions, grantedOnceIn(tab, origin))
-			if (verdict !== "Ask" || tab === undefined || origin === null || tearingDown()) {
-				return respond(verdict === "Allow")
-			}
+			const immediate = Match.value(verdict).pipe(
+				Match.when("Allow", () => true),
+				Match.when("Block", () => false),
+				// Without a tab to prompt in, or an origin to remember, there is nobody to ask.
+				Match.when("Ask", () =>
+					tab === undefined || origin === null || tearingDown() ? false : undefined,
+				),
+				Match.exhaustive,
+			)
+			if (immediate !== undefined || tab === undefined || origin === null)
+				return respond(immediate === true)
 			const page = originOf(contents.getURL())
 			const embedder = !details.isMainFrame && page !== origin ? page : null
 			prompts.add({ tab, origin, embedder, permissions }, respond)
@@ -2509,9 +2544,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (audible) open.heardAt = performance.now()
 				publish()
 			})
-			contents.on("did-frame-navigate", (_event, url, _code, _text, _main, processId, routingId) => {
+			contents.on("did-frame-navigate", (_event, url, _code, _text, isMainFrame, processId, routingId) => {
 				const frame = webFrameMain.fromId(processId, routingId)
 				if (frame !== undefined && boostFor(owner.boosts, url) !== undefined) boostFrame(owner, frame)
+				// A frame that asked and then went elsewhere no longer waits for an answer.
+				if (!isMainFrame) dropLeftFrames(open.id)
+			})
+			// A crashed page asks nothing any more; reloading it starts afresh.
+			contents.on("render-process-gone", () => {
+				prompts.forget(open.id)
+				syncPrompt()
 			})
 			contents.on("page-favicon-updated", (_event, favicons) => {
 				open.favicon = favicons[0] ?? null
@@ -2815,7 +2857,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		/** Puts to sleep the tabs left unseen for an hour, but not one a profile shows, one in use or one asking. */
+		/**
+		 * Puts to sleep the tabs left unseen for an hour, but not one a profile shows or one in use. A tab
+		 * still waiting on a prompt sleeps too, which refuses the request nobody came to answer.
+		 */
 		const sleepIdleTabs = () => {
 			if (tearingDown()) return
 			const now = Date.now()
@@ -2823,12 +2868,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const open of tabs.values()) {
 				const contents = live(open)
 				if (contents === undefined) continue
-				// A tab waiting for its prompt keeps its page, or sleeping would refuse the request unasked.
-				const busy =
-					contents.isCurrentlyAudible() ||
-					contents.isDevToolsOpened() ||
-					isDriven(open.id) ||
-					prompts.first(open.id) !== undefined
+				const busy = contents.isCurrentlyAudible() || contents.isDevToolsOpened() || isDriven(open.id)
 				if (sleepy({ current: current.has(open.id), busy, lastShown: open.lastShown }, now))
 					sleep(open)
 			}

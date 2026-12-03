@@ -75,7 +75,7 @@ export const permissionsAsked = (
 	permission: string,
 	mediaTypes: ReadonlyArray<string>,
 ): ReadonlyArray<SitePermission> => {
-	if (permission === "geolocation") return ["Location"]
+	if (permission === "geolocation" || permission === "geolocation-approximate") return ["Location"]
 	if (permission === "notifications") return ["Notifications"]
 	if (permission !== "media") return []
 	return SITE_PERMISSIONS.filter(

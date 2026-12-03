@@ -13,6 +13,7 @@ import {
 	CONTENT_INSET,
 	type PermissionPrompt as Prompt,
 	type PromptAnswer,
+	PromptId,
 	promptWish,
 	ShellCommand,
 } from "@bark/protocol"
@@ -33,12 +34,18 @@ const PermissionPromptMessage = UiSchema.TaggedEnum({
 	ClickedAllowOnce: {},
 	ClickedBlock: {},
 	CompletedWaitForExit: {},
+	CompletedWaitBeforeArming: { id: PromptId },
 })
 
 const PermissionPromptModel = Schema.Struct({
 	browser: Schema.NullOr(BrowserState),
 	/** What the prompt showed when it closed, which it keeps showing while it animates away. */
 	leaving: Schema.NullOr(BrowserState),
+	/**
+	 * The request whose answers can be clicked. A new request is not armed for a moment, so a click meant
+	 * for the last one, or one a page lured to where the card appears, cannot answer it.
+	 */
+	armed: Schema.NullOr(PromptId),
 })
 type PermissionPromptModel = typeof PermissionPromptModel.Type
 
@@ -63,12 +70,31 @@ class WaitForExit extends Command.Service<WaitForExit>()("prompt/WaitForExit", {
 	)
 }
 
+/** How long a request's answers wait before they take a click, as Chrome's prompts do. */
+class WaitBeforeArming extends Command.Service<WaitBeforeArming>()("prompt/WaitBeforeArming", {
+	args: { id: PromptId },
+	success: PermissionPromptMessage,
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(({ id }) =>
+			Effect.sleep("500 millis").pipe(
+				Effect.as(PermissionPromptMessage.CompletedWaitBeforeArming({ id })),
+			),
+		),
+	)
+}
+
 /** The request the prompt asks about while it is open. */
 const promptOf = (browser: BrowserState | null): Prompt | null =>
 	browser?.overlay?._tag === "PermissionPrompt" ? browser.prompt : null
 
-/** An origin as the prompt names it: its host, with the port when it has one. */
-const originHost = (origin: string): string => (URL.canParse(origin) ? new URL(origin).host : origin)
+/**
+ * An origin as the prompt names it: its host, with the port when it has one. Only https goes without its
+ * scheme, since `http://x` and `https://x` are remembered apart.
+ */
+const originHost = (origin: string): string =>
+	URL.canParse(origin) && new URL(origin).protocol === "https:" ? new URL(origin).host : origin
 
 const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
@@ -80,7 +106,7 @@ const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 const ADDRESS_ANCHOR = { x: 40, bottom: 82 }
 const DETACHED_ANCHOR = { x: CONTENT_INSET + 40, bottom: -5 }
 
-const Card = (h: H, prompt: Prompt) =>
+const Card = (h: H, prompt: Prompt, armed: boolean) =>
 	h.div
 		.class("prompt-card")
 		.children(
@@ -104,32 +130,45 @@ const Card = (h: H, prompt: Prompt) =>
 				.children(
 					h.button
 						.class("prompt-button")
+						.disabled(!armed)
 						.on("click", PermissionPromptMessage.ClickedBlock())
 						.children("Block"),
 					h.button
 						.class("prompt-button")
+						.disabled(!armed)
 						.on("click", PermissionPromptMessage.ClickedAllowOnce())
 						.children("Allow Once"),
 					h.button
 						.class("prompt-button", "primary")
+						.disabled(!armed)
 						.on("click", PermissionPromptMessage.ClickedAllow())
 						.children("Allow"),
 				),
 		)
 
-/** Sends the answer to the request on screen; with none (it closed meanwhile) there is nothing to say. */
+/**
+ * Sends the answer to the request on screen; with none (it closed meanwhile) there is nothing to say. Only
+ * Dismiss, which grants nothing, is taken before the request is armed.
+ */
 const answer = (model: PermissionPromptModel, reply: PromptAnswer) => {
 	const prompt = promptOf(model.browser)
-	return prompt === null
+	return prompt === null || (reply !== "Dismiss" && model.armed !== prompt.id)
 		? null
 		: send(ShellCommand.cases.AnswerPermissionPrompt.make({ id: prompt.id, answer: reply }))
 }
 
 const PermissionPromptNoDeps = PermissionPromptDef.make({
-	init: () => ({ browser: null, leaving: null }),
+	init: () => ({ browser: null, leaving: null, armed: null }),
 	update: {
 		ChangedBrowserState: ($, { state }) => {
-			if (promptOf(state) !== null) return $.evolve({ browser: state, leaving: null })
+			const prompt = promptOf(state)
+			if (prompt !== null) {
+				const opened = $.evolve({ browser: state, leaving: null })
+				// A request newly on screen, opened or swapped in for the last, waits before it takes a click.
+				return prompt.id === promptOf($.model.browser)?.id
+					? opened
+					: opened.evolve({ armed: null }).run(WaitBeforeArming.make({ id: prompt.id }))
+			}
 			return promptOf($.model.browser) === null
 				? $.evolve({ browser: state })
 				: $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
@@ -156,6 +195,8 @@ const PermissionPromptNoDeps = PermissionPromptDef.make({
 			const block = answer($.model, "Block")
 			return block === null ? $.model : $.run(block)
 		},
+		CompletedWaitBeforeArming: ($, { id }) =>
+			promptOf($.model.browser)?.id === id ? $.evolve({ armed: id }) : $.model,
 		CompletedWaitForExit: ($) =>
 			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),
 	},
@@ -189,13 +230,18 @@ const PermissionPromptNoDeps = PermissionPromptDef.make({
 				h.div
 					.class("site-popover", "prompt-popover")
 					.attrs({ role: "alertdialog", "aria-label": "Permission Request" })
-					.children(h.span.class("site-arrow").attr("aria-hidden", "true"), Card(h, prompt)),
+					.children(
+						h.span.class("site-arrow").attr("aria-hidden", "true"),
+						Card(h, prompt, model.armed === prompt.id),
+					),
 			)
 	},
 })
 
 export const PermissionPrompt = PermissionPromptNoDeps.pipe(
 	Component.provide(
-		Layer.mergeAll(WaitForExit.layer, SendShellCommand.layer).pipe(Layer.provideMerge(ShellBridge.layer)),
+		Layer.mergeAll(WaitForExit.layer, WaitBeforeArming.layer, SendShellCommand.layer).pipe(
+			Layer.provideMerge(ShellBridge.layer),
+		),
 	),
 )
