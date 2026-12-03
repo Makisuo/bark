@@ -5470,6 +5470,7 @@ button.arc-card:disabled:active {
 .archive-row.highlighted .archive-forget:hover {
 	background: rgb(255 255 255 / 20%);
 	opacity: 1;
+}
 
 /*
  * The find bar (`FindBar.ts`), after Arc's: a pill over the active tab's top right corner. The shell lays
