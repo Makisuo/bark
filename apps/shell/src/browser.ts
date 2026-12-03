@@ -92,6 +92,7 @@ import {
 	SIDEBAR_ANIMATION_MS,
 	SIDEBAR_WIDTH,
 	type Scheme,
+	type ThemeColor,
 	type ThemeId,
 	type Toast,
 	type ToastKind,
@@ -147,6 +148,7 @@ import {
 	togglePictureInPicture,
 } from "./media.ts"
 import { nowPlayingOf, playingTab } from "./now-playing.ts"
+import { tintOfIcon } from "./favicon-tint.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
 import {
 	type Bounds,
@@ -578,6 +580,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return source === undefined ? new Response(null, { status: 404 }) : fetch(source)
 		})
 		const iconUrl = (src: string | null) => (src === null ? null : icons.url(src))
+		/** By icon, its main colour (`favicon-tint.ts`), or `undefined` while it is still being worked out. */
+		const tints = new Map<string, ThemeColor | null | undefined>()
 		const restoredLayout = savedLayout.read(yield* storage.read(layoutFile))
 		let sidebarVisible = restoredLayout.sidebarVisible
 		let sidebarWidth = restoredLayout.sidebarWidth
@@ -685,6 +689,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				zone,
 				folder,
 				favicon: iconUrl(open.favicon),
+				tint: zone === "Favorite" ? tintOf(open) : null,
 				loading: contents?.isLoading() ?? false,
 				canGoBack: history?.canGoBack() ?? (open.history !== null && open.history.index > 0),
 				canGoForward:
@@ -693,6 +698,28 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				audible: contents?.isCurrentlyAudible() ?? false,
 				muted: contents?.isAudioMuted() ?? false,
 			}
+		}
+
+		/**
+		 * The main colour of a tab's icon, which its Favorite tile's ring is drawn in: known, or `null` until
+		 * it is, when the state is published again with it.
+		 */
+		const tintOf = (open: OpenTab): ThemeColor | null => {
+			const src = open.favicon
+			if (src === null) return null
+			if (tints.has(src)) return tints.get(src) ?? null
+			tints.set(src, undefined)
+			void runFork(
+				Effect.promise(() => tintOfIcon(open.profile.session, src)).pipe(
+					Effect.tap((tint) =>
+						Effect.sync(() => {
+							tints.set(src, tint)
+							if (tint !== null) publish()
+						}),
+					),
+				),
+			)
+			return null
 		}
 
 		/** The sidebar's media player: the tab off screen that is playing, or was until it was paused. */

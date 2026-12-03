@@ -80,7 +80,7 @@ import {
 } from "./swipe.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
 import { TAB_DRAG } from "./SplitDrop.ts"
-import { shownTheme, themeStyle } from "./theme.ts"
+import { shownTheme, themeStyle, tintStyle } from "./theme.ts"
 
 /** The drag type a Pinned folder carries while it is dragged. */
 const FOLDER_DRAG = "application/x-bark-folder"
@@ -872,8 +872,10 @@ const FavoriteTileOf = (h: H, tab: Tab, index: number, pane: Pane, drop: string 
 				tab.id === pane.activeTabId && "active",
 				drivenOf(pane, tab) && "driven",
 				tab.loading && "loading",
+				tab.tint !== null && "tinted",
 				drop,
-			),
+			)
+			.style(tab.tint === null ? {} : tintStyle(tab.tint)),
 		tab,
 		(box) => DropSlot.cases.Zone.make({ zone: "Favorite", index: slotIndex(box, index, "x") }),
 		pane.named(tab.id),

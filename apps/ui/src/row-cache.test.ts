@@ -1,4 +1,4 @@
-import { type Tab, TabId } from "@bark/protocol"
+import { hexOf, type Tab, TabId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
 import { makeRowCache, sameTab } from "./row-cache.ts"
 import { displayAddress } from "./tabs.ts"
@@ -10,6 +10,7 @@ const tab = (overrides: Partial<Tab> = {}): Tab => ({
 	zone: "Pinned",
 	folder: null,
 	favicon: null,
+	tint: null,
 	loading: false,
 	canGoBack: false,
 	canGoForward: false,
@@ -27,6 +28,7 @@ describe("sameTab", () => {
 		expect(sameTab(tab(), tab({ title: "B" }))).toBe(false)
 		expect(sameTab(tab(), tab({ loading: true }))).toBe(false)
 		expect(sameTab(tab(), tab({ favicon: "bark-icon:1" }))).toBe(false)
+		expect(sameTab(tab(), tab({ tint: hexOf({ r: 29, g: 155, b: 240 }) }))).toBe(false)
 	})
 })
 

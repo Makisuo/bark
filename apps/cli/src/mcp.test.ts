@@ -35,6 +35,7 @@ describe("slimState", () => {
 		zone: "Today" as const,
 		folder: null,
 		favicon: null,
+		tint: null,
 		loading: false,
 		canGoBack: false,
 		canGoForward: false,

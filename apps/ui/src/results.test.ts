@@ -20,6 +20,7 @@ const tab = (id: string, title: string, url: string): Tab => ({
 	zone: "Today",
 	folder: null,
 	favicon: null,
+	tint: null,
 	loading: false,
 	canGoBack: false,
 	canGoForward: false,

@@ -15,6 +15,7 @@ export const sameTab = (a: Tab, b: Tab) =>
 		a.zone === b.zone &&
 		a.folder === b.folder &&
 		a.favicon === b.favicon &&
+		a.tint === b.tint &&
 		a.loading === b.loading &&
 		a.canGoBack === b.canGoBack &&
 		a.canGoForward === b.canGoForward &&

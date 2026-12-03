@@ -19,6 +19,7 @@ const tab = (id: string, overrides: Partial<Tab>): Tab => ({
 	zone: "Today",
 	folder: null,
 	favicon: null,
+	tint: null,
 	loading: false,
 	canGoBack: false,
 	canGoForward: false,

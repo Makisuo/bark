@@ -1,4 +1,4 @@
-import { type Backdrop, hslOfHex } from "@bark/protocol"
+import { type Backdrop, hexOf, hslOfHex } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
 import {
 	averageColor,
@@ -11,6 +11,7 @@ import {
 	padPointOf,
 	shuffledColors,
 	themeStyle,
+	tintStyle,
 } from "./theme.ts"
 
 const backdrop = (overrides: Partial<Backdrop>): Backdrop => ({
@@ -129,5 +130,20 @@ describe("shuffledColors", () => {
 		for (const color of shuffledColors(3, "Light", roll)) expect(hslOfHex(color).l).toBeGreaterThan(0.7)
 		for (const color of shuffledColors(3, "Dark", roll)) expect(hslOfHex(color).l).toBeLessThan(0.27)
 		expect(shuffledColors(2, "Light", roll)).toHaveLength(2)
+	})
+})
+
+describe("tintStyle", () => {
+	it("keeps a vivid icon's hue, lighter on a dark sidebar than on a light one", () => {
+		const style = tintStyle(hexOf({ r: 29, g: 155, b: 240 }))
+		expect(style["--tint-light"]).toMatch(/^hsl\(204/)
+		expect(style["--tint-dark"]).toMatch(/^hsl\(204/)
+		expect(style["--tint-dark"]).not.toBe(style["--tint-light"])
+	})
+
+	it("rings a black icon near white on a dark sidebar and near black on a light one", () => {
+		const style = tintStyle(hexOf({ r: 0, g: 0, b: 0 }))
+		expect(style["--tint-dark"]).toBe("hsl(0.0 0.0% 90.0%)")
+		expect(style["--tint-light"]).toBe("hsl(0.0 0.0% 16.0%)")
 	})
 })

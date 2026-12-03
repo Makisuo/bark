@@ -19,6 +19,7 @@ const tab = (id: string, folder: string | null = null): Tab => ({
 	zone: "Pinned",
 	folder: folder === null ? null : FolderId.make(folder),
 	favicon: null,
+	tint: null,
 	loading: false,
 	canGoBack: false,
 	canGoForward: false,

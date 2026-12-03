@@ -27,7 +27,7 @@ import {
 	SitePermission,
 	ZoomDirection,
 } from "./site.ts"
-import { Backdrop, Scheme, Theme, ThemeId } from "./theme.ts"
+import { Backdrop, Scheme, Theme, ThemeColor, ThemeId } from "./theme.ts"
 
 import { SplitId, SplitSide } from "./split.ts"
 import { TabId } from "./tab-id.ts"
@@ -52,6 +52,11 @@ export const Tab = Schema.Struct({
 	folder: Schema.NullOr(FolderId),
 	/** Its icon's URL: the site's own, or a `bark-icon:` URL the shell serves an inline icon at. */
 	favicon: Schema.NullOr(Schema.String),
+	/**
+	 * A Favorite's icon's main colour, which its tile's ring is drawn in; `null` for other tabs, and until
+	 * the shell has read the icon.
+	 */
+	tint: Schema.NullOr(ThemeColor),
 	loading: Schema.Boolean,
 	canGoBack: Schema.Boolean,
 	canGoForward: Schema.Boolean,
