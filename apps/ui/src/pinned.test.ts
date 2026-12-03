@@ -95,10 +95,18 @@ describe("dropping", () => {
 
 	it("counts the place without the moved row, and gives nothing for a drop where it already is", () => {
 		const work = FolderId.make("Work")
-		expect(pinnedIndex(rows, work, 3, "a")).toBe(2)
-		expect(pinnedIndex(rows, work, 0, "a")).toBeNull()
-		expect(pinnedIndex(rows, work, 1, "a")).toBeNull()
-		expect(pinnedIndex(rows, work, 0, "d")).toBe(0)
+		expect(pinnedIndex(rows, work, 3, ["a"])).toBe(2)
+		expect(pinnedIndex(rows, work, 0, ["a"])).toBeNull()
+		expect(pinnedIndex(rows, work, 1, ["a"])).toBeNull()
+		expect(pinnedIndex(rows, work, 0, ["d"])).toBe(0)
+	})
+
+	it("counts the place without every tab of a split, which moves as one", () => {
+		// Pinned is A B X Y, with A and B a split.
+		const flat = pinnedTree([tab("A"), tab("B"), tab("X"), tab("Y")], [])
+		expect(pinnedIndex(flat, null, 3, ["A", "B"])).toBe(1)
+		expect(pinnedIndex(flat, null, 2, ["A", "B"])).toBeNull()
+		expect(pinnedIndex(flat, null, 0, ["A", "B"])).toBeNull()
 	})
 })
 

@@ -131,16 +131,18 @@ const rowId = (row: PinnedRow): string => (row._tag === "Tab" ? row.tab.id : row
 
 /**
  * The index the shell is sent for a drop at `slot` in `folder`: it counts the parent's children without
- * the moved one, so one moved down its own folder lands one earlier. `null` when it would not move.
+ * the moving ones (a tab, a folder, or a split's tabs, which move as one), so they moved down their own
+ * folder land as many earlier. `null` when they would not move.
  */
 export const pinnedIndex = (
 	rows: ReadonlyArray<PinnedRow>,
 	folder: FolderId | null,
 	index: number,
-	moving: string,
+	moving: ReadonlyArray<string>,
 ): number | null => {
-	const from = (childrenOf(rows, folder) ?? []).findIndex((row) => rowId(row) === moving)
-	const at = from !== -1 && from < index ? index - 1 : index
+	const children = childrenOf(rows, folder) ?? []
+	const from = children.findIndex((row) => moving.includes(rowId(row)))
+	const at = children.slice(0, index).filter((row) => !moving.includes(rowId(row))).length
 	return from === at ? null : at
 }
 

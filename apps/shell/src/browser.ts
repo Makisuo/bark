@@ -981,16 +981,53 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (first === undefined || at.includes(-1)) continue
 				const zones = new Set(split.tabs.map((id) => placeOf(id)?.zone))
 				const together = at.every((place, index) => place === (at[0] ?? 0) + index)
-				const folders = new Set(split.tabs.map((id) => parentOf(owner.pinnedTree, id) ?? null))
-				if (zones.size === 1 && together && (first.zone !== "Pinned" || folders.size === 1)) continue
+				if (
+					zones.size === 1 &&
+					together &&
+					(first.zone !== "Pinned" || siblingsInTree(owner, split.tabs))
+				)
+					continue
 				owner.order = gatherTabs(owner.order, split.tabs, first.zone, first.id, withZone)
-				if (first.zone !== "Pinned") continue
-				// Out of the tree, `settle` puts each beside the tab before it in the order: one row, one folder.
-				for (const id of split.tabs) owner.pinnedTree = removeNode(owner.pinnedTree, id).tree
-				const settled = settle(owner.pinnedTree, owner.order)
-				owner.pinnedTree = settled.tree
-				owner.order = settled.order
+				if (first.zone === "Pinned") placeSplitInTree(owner, split.tabs, first.id)
 			}
+		}
+
+		/** Whether the tabs sit next to each other, in this order, among one folder's children (or the top's). */
+		const siblingsInTree = (owner: Profile, ids: ReadonlyArray<TabId>) => {
+			const parent = parentOf(owner.pinnedTree, ids[0] ?? "")
+			if (parent === undefined) return false
+			const siblings =
+				parent === null ? owner.pinnedTree : (findFolder(owner.pinnedTree, parent)?.children ?? [])
+			const at = siblings.findIndex((node) => node.id === ids[0])
+			return ids.every((id, index) => siblings[at + index]?.id === id)
+		}
+
+		/**
+		 * Puts a Pinned split's tabs in the tree as one, in the split's order, where `lead` is: its place in
+		 * the tree, or, when it is not in it yet, the place `settle` gives a lone tab there. Placing them one
+		 * by one, `settle` could part them across a folder's edge. The order then follows the tree.
+		 */
+		const placeSplitInTree = (owner: Profile, members: ReadonlyArray<TabId>, lead: TabId) => {
+			const rest = members.filter((id) => id !== lead)
+			let tree = rest.reduce((next, id) => removeNode(next, id).tree, owner.pinnedTree)
+			tree = settle(
+				tree,
+				owner.order.filter((placed) => !rest.includes(placed.id)),
+			).tree
+			const parent = parentOf(tree, lead) ?? null
+			const siblings = parent === null ? tree : (findFolder(tree, parent)?.children ?? [])
+			const at = Math.max(
+				0,
+				siblings.findIndex((node) => node.id === lead),
+			)
+			tree = removeNode(tree, lead).tree
+			tree = members.reduce(
+				(next, id, index) => insertNode(next, parent, at + index, tabNode(id)),
+				tree,
+			)
+			const settled = settle(tree, owner.order)
+			owner.pinnedTree = settled.tree
+			owner.order = settled.order
 		}
 
 		/**
@@ -1012,9 +1049,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const next = moveTabs(owner.order, together, zone, index, withZone)
 			// A Pinned tab moved somewhere else in Pinned leaves the tree, so `settle` places it again
 			// where the order now has it; one that stays where it was keeps its folder.
-			if (zone === "Pinned" && pinnedIds(next) !== pinnedIds(owner.order))
+			const replaced = zone === "Pinned" && pinnedIds(next) !== pinnedIds(owner.order)
+			if (replaced)
 				for (const each of together) owner.pinnedTree = removeNode(owner.pinnedTree, each).tree
 			owner.order = next
+			// A split goes where one tab would, as one.
+			const lead = together[0]
+			if (replaced && together.length > 1 && lead !== undefined) placeSplitInTree(owner, together, lead)
 			settlePinned(owner)
 			if (owner === profile) showTabs(before)
 			publish()
@@ -1115,6 +1156,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					? [...profile.splits, split]
 					: profile.splits.map((each) => (each === current ? split : each))
 			profile.order = gatherTabs(profile.order, next, zone, first, withZone)
+			if (zone === "Pinned") placeSplitInTree(profile, next, first)
+			settlePinned(profile)
 			select(id)
 		}
 
@@ -2072,6 +2115,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				neighbours[Math.min(split?.tabs.indexOf(id) ?? 0, neighbours.length - 1)] ?? after.activeTabId
 			if (isDriven(id)) agent = { ...agent, driving: agent.driving.filter((each) => each !== id) }
 			openers.delete(id)
+			// A dragged tab that closes takes the page's drop targets with it: its `dragend` may never come.
+			if (overlay?._tag === "SplitDrop" && overlay.tab === id) endTabDrag()
 			closePage(open)
 			// Peek goes with the tab it floats over.
 			if (peek?.opener === id && overlay?._tag === "Peek") closeOverlay()
@@ -3238,7 +3283,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					const busy =
 						contents !== undefined &&
 						(contents.isCurrentlyAudible() || contents.isDevToolsOpened() || isDriven(id))
-					const current = profiles.some((each) => each.activeTabId === id)
+					// Every pane of a split a profile shows is in sight, not only the focused one.
+					const current = profiles.some((each) => shownIdsOf(each).includes(id))
 					return archivable({ zone, current, busy, lastShown: open.lastShown }, after, now)
 						? [id]
 						: []

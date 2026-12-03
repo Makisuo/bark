@@ -135,7 +135,8 @@ export const paletteSections = (
 				text,
 			)
 	// Nor from the history, which also has every page an open or archived tab is on.
-	const shown = new Set([...openUrls, ...browser.archive.tabs.map((tab) => tab.url)])
+	// Opening beside the page, the Archive is left out, so the history offers those pages instead.
+	const shown = new Set([...openUrls, ...(splitting ? [] : browser.archive.tabs.map((tab) => tab.url))])
 	const visited = rank(
 		history.filter((entry) => !shown.has(entry.url)),
 		(entry) => best(fuzzyScore(text, entry.title), fuzzyScore(text, bareUrl(entry.url))),

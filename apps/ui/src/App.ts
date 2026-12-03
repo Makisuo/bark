@@ -612,7 +612,12 @@ const dropped = AppDef.update("Dropped", ($, { item, slot }) => {
 			return cleared.run(send(ShellCommand.cases.MoveTab.make({ id: item.id, zone, index: at })))
 		},
 		Pinned: ({ folder, index }) => {
-			const at = pinnedIndex(activePinned($.model.browser), folder, index, item.id)
+			// A split's tab moves the split, as one.
+			const moving =
+				item._tag === "Tab"
+					? (splitOf($.model.browser?.splits ?? [], item.id)?.tabs ?? [item.id])
+					: [item.id]
+			const at = pinnedIndex(activePinned($.model.browser), folder, index, moving)
 			return at === null ? cleared : cleared.run(moveTo(folder, at))
 		},
 		Onto: ({ tab }) =>
@@ -1135,13 +1140,23 @@ function FolderView(
 /** A collapsed folder's active tab, which it still shows under its header, as Arc's does. */
 const CollapsedActiveTab = (h: H, children: ReadonlyArray<PinnedRow>, pane: Pane) => {
 	const active = activeWithin(children, pane.activeTabId)
-	return (
-		active !== undefined &&
-		h.ul
-			.class("tabs pinned-folder-children")
-			.children(PinnedTabRow(h, active.tab, active.folder, active.index, active.count, pane))
-	)
+	if (active === undefined) return false
+	// The active tab's split shows whole, as its row does when the folder is open.
+	const found = splitAmong(pane, active.tab, tabsIn(children))
+	return h.ul
+		.class("tabs pinned-folder-children")
+		.children(
+			found === undefined
+				? PinnedTabRow(h, active.tab, active.folder, active.index, active.count, pane)
+				: SplitRow(h, found.first, found.members, pane, false, () =>
+						DropSlot.cases.Pinned.make({ folder: active.folder, index: active.index }),
+					),
+		)
 }
+
+/** Every tab in the rows, in folders too. */
+const tabsIn = (rows: ReadonlyArray<PinnedRow>): Array<Tab> =>
+	rows.flatMap((row) => (row._tag === "Tab" ? [row.tab] : tabsIn(row.children)))
 
 /** What a live folder shows at the right of its header: its key, that it is reading, or how many it has. */
 const LiveFolderStatusView = (h: H, folder: LiveFolder) =>
