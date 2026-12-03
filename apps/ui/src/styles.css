@@ -510,10 +510,65 @@ ul {
 		color-mix(in srgb, var(--ring) 16%, rgb(255 255 255 / 20%))
 	);
 	box-shadow:
-		0 0 0 2px var(--ring),
 		0 0 0 5px color-mix(in srgb, var(--ring) 18%, transparent),
 		0 4px 12px -2px color-mix(in srgb, var(--ring) 35%, rgb(0 0 0 / 25%)),
 		inset 0 1px 0 light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 14%));
+}
+
+@property --sheen {
+	syntax: "<angle>";
+	inherits: false;
+	initial-value: 0deg;
+}
+
+/*
+ * Its ring is polished metal in its colour: a sweep of the hue from deep to bright, with two glints that
+ * travel slowly round it, cut to a 2px band by a mask so the card shows through the middle.
+ */
+.favorite-select {
+	position: relative;
+}
+
+.favorite.active .favorite-select::before {
+	content: "";
+	position: absolute;
+	inset: -2px;
+	padding: 2px;
+	border-radius: 14px;
+	pointer-events: none;
+	background: conic-gradient(
+		from var(--sheen),
+		color-mix(in srgb, var(--ring) 70%, black),
+		var(--ring) 12%,
+		color-mix(in srgb, var(--ring) 25%, white) 22%,
+		white 25%,
+		color-mix(in srgb, var(--ring) 25%, white) 28%,
+		var(--ring) 38%,
+		color-mix(in srgb, var(--ring) 55%, black) 50%,
+		var(--ring) 62%,
+		color-mix(in srgb, var(--ring) 40%, white) 72%,
+		color-mix(in srgb, var(--ring) 85%, white) 75%,
+		color-mix(in srgb, var(--ring) 40%, white) 78%,
+		var(--ring) 88%,
+		color-mix(in srgb, var(--ring) 70%, black)
+	);
+	mask:
+		linear-gradient(#000 0 0) content-box exclude,
+		linear-gradient(#000 0 0);
+	animation: favorite-sheen 6s linear infinite;
+}
+
+@keyframes favorite-sheen {
+	to {
+		--sheen: 360deg;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.favorite.active .favorite-select::before {
+		animation: none;
+		--sheen: 315deg;
+	}
 }
 
 .favorite .favicon {
