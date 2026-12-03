@@ -377,6 +377,22 @@ by xkeril, from Freesound, which its author put in the public domain (CC0). The 
 notes: the beats (`INTRO_BEATS` in `introBeats.ts`) are defined once, and the animation's CSS takes its
 timing from them.
 
+## Updates
+
+As in Arc, Bark updates itself without asking. Half a minute after launch and every four hours it looks
+for a newer release, quietly, and downloads it; then **Restart to Update**, with the new version, waits at
+the sidebar's foot. Click it to relaunch into the update, or leave it: the update installs when Bark quits.
+**Check for Updates…** (the Bark menu or the palette) looks at once and says at the sidebar's foot how it
+went: checking, downloading, up to date (with the version running), or what went wrong. A quiet check that
+fails says nothing and tries again later.
+
+It is Electron's `autoUpdater` (Squirrel.Mac, `apps/shell/src/updater.ts`) reading a static feed, so there is
+no server: each release on [bark-releases](https://github.com/Makisuo/bark-releases) carries
+`RELEASES.json` in Squirrel's JSON format and the app zipped, and Bark reads the latest release's
+(`releases/latest/download/RELEASES.json`). Squirrel installs a zip only if its code signature matches the
+running app's. Only a packaged Bark updates, and only from where it can replace itself: run from the disk
+image (or where macOS runs a downloaded app it has not moved), it says to move Bark to Applications.
+
 ## Running it
 
 ```sh
@@ -392,6 +408,8 @@ Environment variables for development:
 - `BARK_UI_URL`: load the UI from a dev server instead of `apps/ui/dist`.
 - `BARK_WINDOW`: `background` shows the window without focus, `hidden` never shows it (for `bark launch`).
 - `BARK_CONTROL=0`: turn agent control off.
+- `BARK_UPDATE_URL`: read updates from this feed instead of the latest release's (a packaged Bark only).
+- `BARK_UPDATES=0`: turn updates off.
 
 Pass `--remote-debugging-port=9333` to drive the UI, the tabs and extension workers over the DevTools
 protocol.
@@ -401,10 +419,18 @@ protocol.
 `bun run release 0.1.2` builds Bark, signs it with the keychain's Developer ID Application identity, packs
 the installer, notarizes and staples it with `asc` (signed in with an App Store Connect API key), then
 commits the version and tags `v0.1.2` here, and publishes the DMG as a release on the public
-[bark-releases](https://github.com/Makisuo/bark-releases) repo. Run it from a clean checkout of `main`;
+[bark-releases](https://github.com/Makisuo/bark-releases) repo, with what updates need: the app itself,
+notarized, stapled and zipped (`Bark-0.1.2-arm64.zip`), and `RELEASES.json` naming it
+(`apps/shell/scripts/update-feed.ts`). It refuses a version that is not newer than the one the latest
+release's feed offers, since every Bark reads that feed. Run it from a clean checkout of `main`;
 the DMG is also kept in `release/`. This repo is private, so its commits stay out of the release notes:
 write what changed in a Markdown file and pass it as `BARK_RELEASE_NOTES_FILE=notes.md`. `--dry-run` stops
-at the signed DMG.
+at the signed DMG, with the zip (of the signed app, not notarized) and the feed beside it in `release/`.
+
+To try an update, package two versions as the release does, zip the newer one with
+`ditto -c -k --sequesterRsrc --keepParent`, write a feed naming the zip at a local URL, serve both
+(`python3 -m http.server`), and open the older Bark from outside a disk image with
+`BARK_UPDATE_URL=http://localhost:8000/RELEASES.json`.
 
 ### The installer
 

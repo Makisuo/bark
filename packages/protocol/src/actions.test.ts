@@ -128,7 +128,7 @@ describe("actionAvailable", () => {
 		}
 		expect(actionAvailable("RestartToUpdate", browser([], {}))).toBe(false)
 		expect(actionAvailable("RestartToUpdate", browser([], ready))).toBe(true)
-		expect(actionAvailable("CheckForUpdates", browser([], ready))).toBe(false)
+		expect(actionAvailable("CheckForUpdates", browser([], ready))).toBe(true)
 		expect(actionAvailable("CheckForUpdates", browser([], status("Checking")))).toBe(false)
 		expect(actionAvailable("CheckForUpdates", browser([], status("Downloading")))).toBe(false)
 		expect(actionAvailable("CheckForUpdates", browser([], status("UpToDate")))).toBe(true)

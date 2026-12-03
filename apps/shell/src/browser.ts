@@ -4240,7 +4240,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Match.when("FindInPage", openFind),
 						Match.whenOr("FindNext", "FindPrevious", (way) => findAgain(way === "FindNext")),
 						Match.when("MakeDefaultBrowser", makeDefaultBrowser),
-						// The sidebar's foot says how the check goes, so it shows if it was hidden.
+						// The sidebar's foot says how the check goes, or has Restart to Update, so it shows.
 						Match.when("CheckForUpdates", () => {
 							if (!sidebarVisible) toggleSidebar()
 							updater.check()
