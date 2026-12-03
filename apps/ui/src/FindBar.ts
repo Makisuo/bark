@@ -81,13 +81,14 @@ const changedBrowserState = FindBarDef.update("ChangedBrowserState", ($, { state
 		if (before === null) return $.evolve({ browser: state })
 		return $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
 	}
-	// Opened, or ⌘F again while open: the field has the keyboard with its text selected. Opened, it runs
-	// the last search again; opened again mid-fade, the fade turns around from wherever it got to.
+	// Opened, or ⌘F again while open: the field has the keyboard with its text selected. Until the page
+	// has answered a search, it runs the one in its field again (a close and an open can arrive as one
+	// state, so a new `request` may be a new bar). Opened again mid-fade, the fade turns around.
 	if (before === null || after.request !== before.request) {
 		const focused = $.evolve({ browser: state, leaving: null })
 			.run(HtmlCommand.focus(FindInput, silent))
 			.run(HtmlCommand.select(FindInput, silent))
-		return before === null && $.model.query !== "" ? focused.run(find($.model.query, true)) : focused
+		return !after.searched && $.model.query !== "" ? focused.run(find($.model.query, true)) : focused
 	}
 	return $.evolve({ browser: state })
 })
@@ -126,7 +127,7 @@ const Bar = (h: H, model: FindBarModel, found: Find) => {
 			h.span
 				.class("find-count")
 				.attr("aria-live", "polite")
-				.children(findCount(model.query, found.matches, found.active)),
+				.children(findCount(model.query, found.searched, found.matches, found.active)),
 			StepButton(h, "chevron-up", "Previous Match", searched).on(
 				"click",
 				FindBarMessage.ClickedPrevious(),
@@ -143,6 +144,9 @@ const Bar = (h: H, model: FindBarModel, found: Find) => {
 /** Steps to the next match of what is typed, or the one before; with nothing typed there is none. */
 const step = (query: string, forward: boolean) => (query === "" ? undefined : find(query, forward))
 
+/** A click on an arrow hands the keyboard back to the field, so Enter and ⇧Enter step again. */
+const refocus = HtmlCommand.focus(FindInput, silent)
+
 const FindBarNoDeps = FindBarDef.make({
 	init: () => ({ browser: null, leaving: null, query: "" }),
 	update: {
@@ -155,11 +159,11 @@ const FindBarNoDeps = FindBarDef.make({
 		PressedEscape: ($) => $.run(close),
 		ClickedPrevious: ($) => {
 			const command = step($.model.query, false)
-			return command === undefined ? $.model : $.run(command)
+			return command === undefined ? $.run(refocus) : $.run(command).run(refocus)
 		},
 		ClickedNext: ($) => {
 			const command = step($.model.query, true)
-			return command === undefined ? $.model : $.run(command)
+			return command === undefined ? $.run(refocus) : $.run(command).run(refocus)
 		},
 		ClickedClose: ($) => $.run(close),
 		CompletedWaitForExit: ($) =>

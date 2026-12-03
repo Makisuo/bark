@@ -48,10 +48,12 @@ export const Overlay = Schema.TaggedUnion({
 	 * The find bar (⌘F), over the active tab's top right corner. Unlike the others it is not modal: the
 	 * shell shrinks the overlay's view to the bar alone, so the page keeps the pointer everywhere else.
 	 * `request` goes up with every ⌘F, which puts the keyboard back in its field with the text selected.
-	 * `matches` is how many the page has of what was last searched for, and `active` which of them is
-	 * selected, from 1 (0 while there are none, or before Chromium has picked one).
+	 * `searched` is whether the page has answered a search since the bar opened: until it has, the bar
+	 * runs what is in its field again and shows no count. `matches` is how many the page has of what was
+	 * last searched for, and `active` which of them is selected, from 1 (0 while there are none, or
+	 * before Chromium has picked one).
 	 */
-	Find: { request: Schema.Int, matches: Schema.Int, active: Schema.Int },
+	Find: { request: Schema.Int, searched: Schema.Boolean, matches: Schema.Int, active: Schema.Int },
 	Intro: {},
 })
 export type Overlay = typeof Overlay.Type

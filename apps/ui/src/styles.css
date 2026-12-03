@@ -5324,12 +5324,18 @@ button.arc-card:disabled:active {
 /*
  * The find bar (`FindBar.ts`), after Arc's: a pill over the active tab's top right corner. The shell lays
  * the overlay's view just around it (`findBounds` in `apps/shell/src/layout.ts`: the bar is 340 by 44,
- * with 16px of room on every side for its shadow), so the bar fills the view less that room. It wears
- * the site controls' surface, since it floats over the page as they do.
+ * with 16px of room on every side for its shadow), so the bar sits 16px into the view. Its size is
+ * fixed rather than taken from the view, which covers the whole window again the moment another overlay
+ * takes the bar's place, before the bar has heard. It wears the site controls' surface, since it floats
+ * over the page as they do.
  */
 .find-bar {
 	position: fixed;
-	inset: 16px;
+	top: 16px;
+	left: 16px;
+	width: 340px;
+	height: 44px;
+	box-sizing: border-box;
 	display: flex;
 	align-items: center;
 	gap: 2px;

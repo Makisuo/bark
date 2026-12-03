@@ -99,7 +99,8 @@ Arc. It highlights what is typed as you type and says where you are among the ma
 Enter and ⇧Enter, its arrows, or ⌘G and ⇧⌘G from anywhere step to the next or previous match, wrapping
 around. Escape or its cross closes it: the highlights go, and the match it was on stays selected. ⌘F again
 while it is open puts the keyboard back in its field. The field keeps its text, so the next ⌘F searches
-for it again. The bar closes when another tab is shown or the page navigates away.
+for it again. The bar closes when another tab is shown or the page navigates away. Hovering the
+downloads button does not peek while the bar is open, since the peek would take the bar's place.
 
 It is Chromium's own find (`webContents.findInPage`, with the counts from `found-in-page`), drawn in the
 overlay view (`FindBar.ts`). Unlike the other overlays it is not modal: while it is open the shell shrinks

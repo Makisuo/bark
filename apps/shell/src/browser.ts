@@ -972,6 +972,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				? closeOverlay()
 				: openOverlay(Overlay.cases.Palette.make({ mode }))
 
+		/** The find bar's fields, without its tag, to make a changed copy of it. */
+		const overlayFind = ({ request, searched, matches, active }: Overlay & { _tag: "Find" }) => ({
+			request,
+			searched,
+			matches,
+			active,
+		})
+
 		/** The page of a tab that has one: asleep, or closed since, it has none. */
 		const pageOf = (id: TabId) => {
 			const open = tabs.get(id)
@@ -987,15 +995,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (id === null) return
 			findRequests += 1
 			if (overlay?._tag === "Find") {
-				overlay = Overlay.cases.Find.make({
-					request: findRequests,
-					matches: overlay.matches,
-					active: overlay.active,
-				})
+				overlay = Overlay.cases.Find.make({ ...overlayFind(overlay), request: findRequests })
 				overlayView.webContents.focus()
 				return publish()
 			}
-			openOverlay(Overlay.cases.Find.make({ request: findRequests, matches: 0, active: 0 }))
+			openOverlay(
+				Overlay.cases.Find.make({ request: findRequests, searched: false, matches: 0, active: 0 }),
+			)
 			finding = { tab: id, text: "", requestId: -1 }
 		}
 
@@ -1010,7 +1016,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (text === "") {
 				contents.stopFindInPage("clearSelection")
 				finding = { tab: finding.tab, text: "", requestId: -1 }
-				overlay = Overlay.cases.Find.make({ request: overlay.request, matches: 0, active: 0 })
+				overlay = Overlay.cases.Find.make({
+					request: overlay.request,
+					searched: false,
+					matches: 0,
+					active: 0,
+				})
 				return publish()
 			}
 			const requestId = contents.findInPage(text, { forward, findNext: text !== finding.text })
@@ -1029,6 +1040,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				return
 			overlay = Overlay.cases.Find.make({
 				request: overlay.request,
+				searched: true,
 				matches: result.matches,
 				active: result.activeMatchOrdinal,
 			})
