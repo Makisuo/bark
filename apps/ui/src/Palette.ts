@@ -74,7 +74,7 @@ const FirstSection = Html.ref("Palette.firstSection", "section")
 const silent = () => Component.noop
 
 /** How long the exit takes: `.palette-layer.leaving` in `styles.css` is done a frame before this is. */
-class WaitForExit extends Command.Service<WaitForExit>()("palette/WaitForExit", {
+export class WaitForExit extends Command.Service<WaitForExit>()("palette/WaitForExit", {
 	args: {},
 	success: PaletteMessage,
 	// Closed, opened and closed again within one exit, only the last close's wait ends it.
@@ -384,7 +384,8 @@ const Results = (h: H, model: PaletteModel, browser: BrowserState) => {
 		)
 }
 
-const PaletteNoDeps = PaletteDef.make({
+/** The palette without its services, which a test provides. */
+export const PaletteNoDeps = PaletteDef.make({
 	init: () => ({
 		browser: null,
 		leaving: null,
@@ -464,7 +465,11 @@ const PaletteNoDeps = PaletteDef.make({
 													.class("palette-rest")
 													.children(completion.text.slice(model.query.length)),
 											),
+									// Keyed: unkeyed siblings are matched by position, so the completion
+									// appearing before it would take its place and a new, unfocused input
+									// would be made mid-typing.
 									h.input
+										.key("query")
 										.ref(QueryInput)
 										.attrs({
 											type: "text",

@@ -19,6 +19,7 @@
 				// The unstable Effect 4 modules the app is built on, by choice. Any other unstable API is
 				// still a warning: add it here deliberately.
 				"allowedUnstableApis": [
+					"effect/Arbitrary",
 					"effect/FileSystem",
 					"effect/Stdio",
 					"effect/ai",
