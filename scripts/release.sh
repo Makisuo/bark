@@ -33,13 +33,6 @@ gh auth status >/dev/null 2>&1 || { echo "gh is not signed in" >&2; exit 1; }
 gh release view $TAG -R $RELEASES_REPO >/dev/null 2>&1 && { echo "$RELEASES_REPO already has $TAG" >&2; exit 1; }
 [[ -z $NOTES_FILE || -f $NOTES_FILE ]] || { echo "no notes file at $NOTES_FILE" >&2; exit 1; }
 
-# --- Updates: preflight ----------------------------------------------------------------------------
-# Every Bark reads the latest release's feed (apps/shell/src/updater.ts), so a release must be newer than
-# the version it offers now.
-bun apps/shell/scripts/update-feed.ts check $VERSION \
-	https://github.com/$RELEASES_REPO/releases/latest/download/RELEASES.json
-# --- end Updates -----------------------------------------------------------------------------------
-
 WORK=$(mktemp -d)
 trap 'rm -rf $WORK' EXIT
 ARCH=arm64
@@ -50,6 +43,15 @@ mkdir -p $ROOT/release
 step "Building $VERSION"
 sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" apps/shell/package.json
 bun install --frozen-lockfile >/dev/null
+
+# --- Updates: preflight ----------------------------------------------------------------------------
+# Every Bark reads the latest release's feed (apps/shell/src/updater.ts), so a release must be newer than
+# the version it offers now.
+bun apps/shell/scripts/update-feed.ts check $VERSION \
+	https://github.com/$RELEASES_REPO/releases/latest/download/RELEASES.json ||
+	{ git checkout apps/shell/package.json; exit 1 }
+# --- end Updates -----------------------------------------------------------------------------------
+
 (cd apps/ui && bunx vite build >/dev/null)
 (cd apps/shell && bun run build >/dev/null)
 (cd apps/cli && bun run build >/dev/null)

@@ -128,7 +128,7 @@ describe("releasesFeed", () => {
 		const current = feed.releases.find((release) => release.version === feed.currentRelease)
 		expect(current?.updateTo).toEqual({
 			version: "0.1.3",
-			pub_date: "2026-12-03T10:00:00.000Z",
+			pub_date: "2026-12-03T10:00:00Z",
 			notes: "Faster tabs",
 			name: "0.1.3",
 			url,

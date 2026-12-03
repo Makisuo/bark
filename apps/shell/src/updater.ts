@@ -69,25 +69,41 @@ export class Updater extends Context.Service<Updater>()("bark/Updater", {
 			apply({ _tag: "Failed", message: failureMessage(error.message) })
 		}
 
-		/** Points Squirrel at the feed. An app it cannot read the signature of refuses it. */
+		/**
+		 * Points Squirrel at the feed. An app it cannot read the signature of refuses it, which Electron
+		 * reports as an `error` event during `setFeedURL` rather than by throwing, so that is listened for
+		 * first.
+		 */
 		const listen = (url: string) =>
-			Effect.try(() => autoUpdater.setFeedURL({ url, serverType: "json" })).pipe(
+			Effect.acquireRelease(
+				Effect.sync(() => {
+					autoUpdater.on("update-available", onAvailable)
+					autoUpdater.on("update-not-available", onNotAvailable)
+					autoUpdater.on("update-downloaded", onDownloaded)
+				}),
+				() =>
+					Effect.sync(() => {
+						autoUpdater.off("update-available", onAvailable)
+						autoUpdater.off("update-not-available", onNotAvailable)
+						autoUpdater.off("update-downloaded", onDownloaded)
+						autoUpdater.off("error", onError)
+					}),
+			).pipe(
 				Effect.andThen(
-					Effect.acquireRelease(
-						Effect.sync(() => {
-							autoUpdater.on("update-available", onAvailable)
-							autoUpdater.on("update-not-available", onNotAvailable)
-							autoUpdater.on("update-downloaded", onDownloaded)
-							autoUpdater.on("error", onError)
-						}),
-						() =>
-							Effect.sync(() => {
-								autoUpdater.off("update-available", onAvailable)
-								autoUpdater.off("update-not-available", onNotAvailable)
-								autoUpdater.off("update-downloaded", onDownloaded)
-								autoUpdater.off("error", onError)
-							}),
-					),
+					Effect.try(() => {
+						let refused: string | undefined
+						const onRefused = (error: Error) => {
+							refused = error.message
+						}
+						autoUpdater.on("error", onRefused)
+						try {
+							autoUpdater.setFeedURL({ url, serverType: "json" })
+						} finally {
+							autoUpdater.off("error", onRefused)
+						}
+						if (refused !== undefined) throw new Error(refused)
+						autoUpdater.on("error", onError)
+					}),
 				),
 				Effect.as(true),
 				Effect.catchCause((cause) =>

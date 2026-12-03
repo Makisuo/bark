@@ -126,7 +126,8 @@ export const releasesFeed = (version: string, zipUrl: string, publishedAt: Date,
 				version: version,
 				updateTo: {
 					version: version,
-					pub_date: publishedAt.toISOString(),
+					// Squirrel's date formats have no fractional seconds.
+					pub_date: publishedAt.toISOString().replace(/\.\d{3}Z$/, "Z"),
 					notes: notes,
 					// Squirrel reports this as the update's name, which the sidebar shows as its version.
 					name: version,

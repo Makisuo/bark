@@ -170,11 +170,16 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 		Match.when("PreviousProfile", () => state.profiles.at(0)?.id !== state.activeProfileId),
 		Match.when("ClearToday", () => state.tabs.some((each) => each.zone === "Today")),
 		Match.when("MakeDefaultBrowser", () => !state.defaultBrowser),
-		// A check already running says how it goes at the sidebar's foot. With an update ready, checking shows
-		// the sidebar, where Restart to Update is.
+		// A check the user started already says how it goes at the sidebar's foot; a quiet one running is
+		// joined, and from then on says how it goes too. With an update ready, checking shows the sidebar,
+		// where Restart to Update is.
 		Match.when(
 			"CheckForUpdates",
-			() => state.update.status._tag !== "Checking" && state.update.status._tag !== "Downloading",
+			() =>
+				!(
+					state.update.manual &&
+					(state.update.status._tag === "Checking" || state.update.status._tag === "Downloading")
+				),
 		),
 		Match.when("RestartToUpdate", () => state.update.status._tag === "Ready"),
 		Match.when("ResetSidebarWidth", () => state.sidebarVisible && state.sidebarWidth !== SIDEBAR_WIDTH),

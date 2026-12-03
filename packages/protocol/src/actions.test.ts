@@ -120,7 +120,7 @@ describe("actionAvailable", () => {
 		expect(actionAvailable("MakeDefaultBrowser", browser([], { defaultBrowser: false }))).toBe(true)
 	})
 
-	it("offers Restart to Update once an update is downloaded, and no second check while one runs", () => {
+	it("offers Restart to Update once an update is downloaded, and no second check while the user's runs", () => {
 		const status = (tag: "Checking" | "Downloading" | "UpToDate") => ({
 			update: { version: "1.0.0", status: { _tag: tag }, manual: true },
 		})
@@ -133,6 +133,14 @@ describe("actionAvailable", () => {
 		expect(actionAvailable("CheckForUpdates", browser([], status("Checking")))).toBe(false)
 		expect(actionAvailable("CheckForUpdates", browser([], status("Downloading")))).toBe(false)
 		expect(actionAvailable("CheckForUpdates", browser([], status("UpToDate")))).toBe(true)
+	})
+
+	it("lets the user join a quiet check that is running", () => {
+		const quiet = (tag: "Checking" | "Downloading") => ({
+			update: { version: "1.0.0", status: { _tag: tag }, manual: false },
+		})
+		expect(actionAvailable("CheckForUpdates", browser([], quiet("Checking")))).toBe(true)
+		expect(actionAvailable("CheckForUpdates", browser([], quiet("Downloading")))).toBe(true)
 	})
 
 	it("offers Back and Forward only when the active tab has history that way", () => {

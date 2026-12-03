@@ -32,7 +32,8 @@ if (command === "write") {
 	if (response.status === 404) process.exit(0)
 	if (!response.ok) fail(`could not read the published feed (${response.status})`)
 	// BOUNDARY: the published feed, as `write` wrote it; only `currentRelease` matters.
-	const published = Schema.decodeUnknownOption(PublishedFeed)(await response.json())
+	const body: unknown = await response.json().catch(() => fail("the published feed is not JSON"))
+	const published = Schema.decodeUnknownOption(PublishedFeed)(body)
 	const current = Option.match(published, { onNone: () => "", onSome: (feed) => feed.currentRelease })
 	if (compareVersions(version, current) <= 0)
 		fail(`${version} is not newer than ${current}, the version Bark's update feed offers now`)
