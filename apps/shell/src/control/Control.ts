@@ -5,13 +5,17 @@
  *
  * Agents may do anything the user can, in any tab. A few things still ask the user first, in a dialog
  * on the window: running JavaScript, uploading files, typing into password or card fields, clearing a
- * site's data and installing or removing extensions. Every request is logged to `agent-log.ndjson`, and
+ * site's data, installing or removing extensions, and making, changing or deleting a boost. Every request is logged to `agent-log.ndjson`, and
  * the sidebar shows while an agent is connected, with a Stop button.
  */
 import {
 	ACTIONS,
 	actionAvailable,
+	type Boost,
+	boostHostOf,
+	BoostId,
 	type BrowserState,
+	emptyBoost,
 	resolveInput,
 	type TabId,
 	ShellCommand,
@@ -44,6 +48,7 @@ import {
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { SocketServer } from "effect/socket"
 import { app, dialog, session } from "electron"
+import { randomUUID } from "node:crypto"
 import { readFileSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
@@ -110,12 +115,36 @@ type Sensitive =
 	| "clear-data"
 	| "extensions"
 	| "download"
+	| "boosts"
 	| `site:${string}`
 
 /** Requests about a tab that do nothing on its page, so a sensitive site need not be asked about. */
 const OUTSIDE_THE_PAGE: ReadonlySet<string> = new Set(["tab_select", "tab_close", "tab_move"])
 
 const fail = (reason: ControlError["reason"], message: string) => new ControlError({ reason, message })
+
+/** The site a boost request names, as a host (`example.com`) or a URL on it. */
+const boostSiteOf = (site: string) => boostHostOf(site.includes("://") ? site : `https://${site}`)
+
+/** How much of a boost's JavaScript the question shows; the rest is said to be there. */
+const JS_SHOWN = 800
+
+/** What an agent's boost would do, for the question asked before it is saved. */
+const boostDetail = (boost: Boost) => {
+	const js = boost.js.trim()
+	const lines = [
+		`For ${boost.host} and its subdomains${boost.enabled ? "" : ", turned off"}.`,
+		boost.font === "Original" ? "" : `Font: ${boost.font}.`,
+		boost.colors === "Original" ? "" : `Colours: ${boost.colors}.`,
+		boost.tint === "None" ? "" : `Tint: ${boost.tint}.`,
+		boost.zaps.length === 0 ? "" : `Hides: ${boost.zaps.join(", ")}`,
+		boost.css.trim() === "" ? "" : `CSS: ${boost.css.trim().split("\n").length} lines.`,
+		js === ""
+			? ""
+			: `JavaScript it runs on every page of the site:\n${js.slice(0, JS_SHOWN)}${js.length > JS_SHOWN ? `\n… and ${js.length - JS_SHOWN} more characters` : ""}`,
+	]
+	return lines.filter((line) => line !== "").join("\n")
+}
 
 /** Serves agent control for as long as the browser runs, while it is turned on. */
 export const serveControl = Effect.gen(function* () {
@@ -541,6 +570,46 @@ export const serveControl = Effect.gen(function* () {
 					})),
 				),
 			),
+
+		boost_list: (_, { client }) => enterBrowser(client.id, "boost_list").pipe(Effect.map(browser.boosts)),
+		boost_save: ({ site, ...fields }, { client }) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "boost_save")
+				const host = boostSiteOf(site)
+				if (host === null) return yield* fail("Invalid", `${site} is not a site that can be boosted`)
+				const existing = browser.boosts().find((each) => each.host === host)
+				const base = existing ?? emptyBoost(BoostId.make(randomUUID().slice(0, 8)), host)
+				// A field left out keeps what the boost has.
+				const boost: Boost = {
+					...base,
+					enabled: fields.enabled ?? base.enabled,
+					css: fields.css ?? base.css,
+					js: fields.js ?? base.js,
+					zaps: fields.zaps ?? base.zaps,
+					font: fields.font ?? base.font,
+					colors: fields.colors ?? base.colors,
+					tint: fields.tint ?? base.tint,
+				}
+				yield* ask(
+					client.id,
+					"boosts",
+					existing === undefined
+						? `Let an agent boost ${host}?`
+						: `Let an agent change your boost for ${host}?`,
+					boostDetail(boost),
+				)
+				browser.saveBoost(boost)
+				return boost
+			}),
+		boost_delete: ({ site }, { client }) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "boost_delete")
+				const host = boostSiteOf(site)
+				const boost = browser.boosts().find((each) => each.host === host)
+				if (boost === undefined) return yield* fail("NotAvailable", `No boost for ${site}`)
+				yield* ask(client.id, "boosts", `Delete your boost for ${boost.host}?`, boostDetail(boost))
+				browser.deleteBoost(boost.id)
+			}),
 
 		snapshot: ({ tab, interactive, compact, depth, ref, urls }, { client }) =>
 			Effect.gen(function* () {

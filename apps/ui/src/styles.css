@@ -1890,6 +1890,286 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	color: var(--site-blocked);
 }
 
+/*
+ * The site controls' Boost section: a switch by its heading, chips for the font, colours and tint, and
+ * the boost's CSS and JavaScript, which take the popover's place while they are open.
+ */
+.boost-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.boost-switch {
+	position: relative;
+	width: 36px;
+	height: 22px;
+	margin-top: 10px;
+	border-radius: 11px;
+	background: var(--site-well);
+	transition: background-color 160ms ease;
+}
+
+.boost-switch::after {
+	content: "";
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--site-surface-top);
+	box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
+	transition: translate 180ms var(--ease-out);
+}
+
+.boost-switch.on {
+	background: var(--site-on);
+}
+
+.boost-switch.on::after {
+	translate: 14px 0;
+	background: var(--site-on-glyph);
+}
+
+.boost-settings {
+	display: grid;
+	gap: 10px;
+	margin-bottom: 6px;
+	transition: opacity 160ms ease;
+}
+
+.boost-settings.off {
+	opacity: 0.5;
+}
+
+.boost-setting {
+	display: grid;
+	gap: 5px;
+}
+
+.boost-setting-label {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-muted);
+}
+
+.boost-chips {
+	display: flex;
+	gap: 6px;
+}
+
+.boost-chip {
+	display: grid;
+	flex: 1;
+	place-items: center;
+	min-width: 0;
+	height: 32px;
+	border-radius: 10px;
+	background: var(--site-tile);
+	transition:
+		background-color 140ms ease,
+		color 140ms ease,
+		scale 140ms var(--ease-out);
+}
+
+.boost-chip:hover {
+	background: var(--site-well);
+}
+
+.boost-chip:active {
+	scale: 0.94;
+}
+
+.boost-chip.chosen {
+	background: var(--site-on);
+	color: var(--site-on-glyph);
+}
+
+.boost-font {
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.font-sans {
+	font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+}
+
+.font-serif {
+	font-family: "New York", "Iowan Old Style", Georgia, serif;
+}
+
+.font-mono {
+	font-family: "SF Mono", ui-monospace, Menlo, monospace;
+	font-size: 13px;
+}
+
+.font-rounded {
+	font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+}
+
+.font-original {
+	font-style: italic;
+	font-weight: 500;
+}
+
+.boost-colors {
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.boost-swatch {
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
+}
+
+/* No tint: an empty ring with a stroke through it. */
+.tint-none {
+	background: linear-gradient(
+		135deg,
+		transparent calc(50% - 1px),
+		currentColor calc(50% - 1px) calc(50% + 1px),
+		transparent calc(50% + 1px)
+	);
+	box-shadow: inset 0 0 0 1.5px currentColor;
+	opacity: 0.6;
+}
+
+/* The tints as `apps/shell/src/boosts.ts` washes them over the page. */
+.tint-rose {
+	background: #ffc2cf;
+}
+
+.tint-amber {
+	background: #ffd99a;
+}
+
+.tint-lime {
+	background: #d4f5a3;
+}
+
+.tint-sky {
+	background: #b8dcff;
+}
+
+.tint-violet {
+	background: #d8c8ff;
+}
+
+/* A row holding a button that does what the row says, and a round button beside it. */
+.boost-row-button {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 12px;
+	min-width: 0;
+	height: 100%;
+	text-align: left;
+}
+
+.boost-row-button:active .site-row-icon {
+	scale: 0.92;
+}
+
+.boost-code {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-height: 0;
+}
+
+.boost-code-header {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.boost-code-title {
+	font-size: 15px;
+	font-weight: 700;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.boost-code-label {
+	display: grid;
+	gap: 5px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-muted);
+}
+
+.boost-code-field {
+	height: 132px;
+	padding: 8px 10px;
+	border: none;
+	border-radius: 10px;
+	background: var(--site-tile);
+	color: var(--text);
+	font:
+		12px/1.45 "SF Mono",
+		ui-monospace,
+		Menlo,
+		monospace;
+	resize: vertical;
+	tab-size: 2;
+	-webkit-app-region: no-drag;
+}
+
+.boost-code-field:focus {
+	outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+	outline-offset: 0;
+}
+
+.boost-code-note {
+	margin: 0;
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--text-muted);
+}
+
+.boost-code-buttons {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.boost-text-button {
+	height: 32px;
+	padding: 0 14px;
+	border-radius: 10px;
+	font-size: 13px;
+	font-weight: 650;
+	background: var(--site-tile);
+	transition:
+		background-color 140ms ease,
+		opacity 140ms ease;
+}
+
+.boost-text-button:hover:not(:disabled) {
+	background: var(--site-well);
+}
+
+.boost-text-button.primary {
+	background: var(--site-on);
+	color: var(--site-on-glyph);
+}
+
+.boost-text-button.primary:disabled {
+	opacity: 0.4;
+}
+
+.boost-text-button.danger {
+	color: var(--site-blocked);
+}
+
+.icon-zap {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 1.75 3.25 9.25H8l-1 5 5.75-7.5H8l1-5Z'/%3E%3C/svg%3E");
+}
+
 /* With motion reduced, the overlays only fade: nothing grows, slides or pops. */
 @media (prefers-reduced-motion: reduce) {
 	.profile-track {

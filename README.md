@@ -162,6 +162,32 @@ page's own, so they are dimmed without one. Artwork shows only from `http(s)` UR
 of another site (a YouTube player embedded in an article) reports nothing, so the player shows the tab,
 and plays and pauses the media in every frame.
 
+## Boosts
+
+As in Arc, a boost is what you change about a site for yourself. Each profile keeps its own in
+`boosts.json`. A boost is for one site, a host without `www.`, and covers its subdomains; where two
+match, the closer one wins. The site controls' **Boost** section makes one (Boost example.com) and
+edits it:
+
+- **Font**, **Colours** (Original, Dark, Grey, Sepia) and **Tint** (a colour washed over the page) are
+  chips that apply at once. Dark inverts the page and turns pictures and video back.
+- **Zap** closes the popover and lets you click elements on the page to hide them for good, one after
+  another, until Escape. Each one is saved as a CSS selector, and the first zap on a site makes its boost.
+  The round button by Zap shows the zapped elements again.
+- **Code** opens the boost's CSS and JavaScript in the popover. The JavaScript runs in the page's own
+  world, once per document, in every frame of the site (a cross-site iframe gets its own site's boost), as
+  an async function whose errors go to the page's console. Saving a change to the JavaScript reloads the
+  page on screen, since JavaScript that already ran cannot be taken back. **Delete Boost** is there too.
+- The switch by the heading turns the boost off without deleting it: nothing of it applies until it is
+  turned back on, and picking a chip turns it on again.
+
+The CSS goes on as a constructed style sheet (`adoptedStyleSheets`), which a site's Content Security
+Policy does not block, when a frame commits its document and again when the document is ready. Edits
+restyle every open page of the site at once. `apps/shell/src/boosts.ts` makes the CSS and the scripts.
+The JavaScript only runs from boosts you wrote or allowed: agents can list boosts (`boost_list`), and
+making, changing or deleting one (`boost_save`, `boost_delete`) asks you first, with the JavaScript shown
+in the question.
+
 ## Themes
 
 As in Arc, a theme is one to three colours (more blend as a gradient), an intensity (how much of the
@@ -244,8 +270,8 @@ or `hidden`).
   under it, with refs that work like any other. `text` and `wait --text` read the main frame only.
 - **Asking first**: running JavaScript (`eval`), uploading files, typing into password or card fields
   (however the typing gets there), clearing a site's data, granting a site a permission, downloads a
-  driven tab starts, installing or removing extensions and opening a password manager's popup ask the
-  user in a dialog (Deny, Allow Once, Allow Until Stopped; unanswered, it is refused after a minute).
+  driven tab starts, installing or removing extensions, making, changing or deleting a boost and opening
+  a password manager's popup ask the user in a dialog (Deny, Allow Once, Allow Until Stopped; unanswered, it is refused after a minute).
   Agents open only http, https and about:blank.
 - **Sensitive sites**: banks, payments, password managers and account security pages ask first before an
   agent goes there or acts there, in a frame too. The list is in `apps/shell/src/control/sites.ts`;

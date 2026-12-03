@@ -238,6 +238,9 @@ const CONTENT = {
 	extension_popups: json,
 	extension_popup_close: ok,
 	downloads: json,
+	boost_list: json,
+	boost_save: json,
+	boost_delete: ok,
 	snapshot: (snapshot) => text(snapshotText(snapshot)),
 	find: (snapshot) => text(snapshotText(snapshot)),
 	text: (page) =>

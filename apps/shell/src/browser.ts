@@ -17,6 +17,11 @@ import {
 	type ArchivedTabId,
 	type ArchiveReason,
 	ArcImport,
+	type Boost,
+	boostFor,
+	boostHostOf,
+	BoostId,
+	emptyBoost,
 	type ArcItem,
 	type ArcLibrary,
 	type ArcImportStep,
@@ -90,6 +95,7 @@ import {
 	session,
 	ShareMenu,
 	WebContentsView,
+	webFrameMain,
 } from "electron"
 import { ElectronChromeExtensions } from "electron-chrome-extensions"
 import { installChromeWebStore, installExtension } from "electron-chrome-web-store"
@@ -97,6 +103,16 @@ import { randomUUID } from "node:crypto"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
+import {
+	applyCssScript,
+	boostCss,
+	PICK_SCRIPT,
+	runJsScript,
+	savedBoosts,
+	withBoost,
+	withoutBoost,
+	withZap,
+} from "./boosts.ts"
 import { importPlan } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
 import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
@@ -204,6 +220,8 @@ const encodeState = Schema.encodeSync(BrowserStateSchema)
 const encodeHistory = Schema.encodeSync(HistorySchema)
 const decodeCommand = Schema.decodeUnknownOption(ShellCommand)
 const decodeMediaReport = Schema.decodeUnknownOption(MediaReport)
+/** What Zap's picker gives back: the zapped element's selector, or `null` when the user is done. */
+const decodePicked = Schema.decodeUnknownOption(Schema.String)
 
 /** Where the GitHub CLI says how to sign in, for a Pull Requests folder with no sign-in to read with. */
 const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
@@ -241,7 +259,10 @@ interface Profile {
 	/** Its theme, which fills the window while it is the active profile. */
 	themeId: ThemeId
 	icon: ProfileIcon
-	/** Where its files are: `sidebar.json`, `extensions.json`, `site-permissions.json`, `Extensions/`. */
+	/**
+	 * Where its files are: `sidebar.json`, `extensions.json`, `site-permissions.json`, `boosts.json`,
+	 * `Extensions/`.
+	 */
 	readonly dir: string
 	readonly partition: string
 	readonly session: Electron.Session
@@ -251,6 +272,8 @@ interface Profile {
 	activeTabId: TabId | null
 	pinned: ReadonlySet<string>
 	decisions: ReadonlyArray<Decision>
+	/** What the user changed about sites for themselves (`boosts.ts`). */
+	boosts: ReadonlyArray<Boost>
 	/** The Favorites and Pinned tabs as last written, so an unchanged sidebar is not written again. */
 	savedSnapshot: string
 	/** Its live folders, above its Pinned tabs, in the sidebar's order. */
@@ -276,6 +299,12 @@ const pinnedExtensionsFile = (profile: Profile) => join(profile.dir, savedPinned
 const liveFoldersFile = (profile: Profile) => join(profile.dir, savedLiveFolders.name)
 /** What each site was allowed or refused in the site controls (`permissions.ts`). */
 const sitePermissionsFile = (profile: Profile) => join(profile.dir, "site-permissions.json")
+const boostsFile = (profile: Profile) => join(profile.dir, savedBoosts.name)
+/**
+ * The isolated world Zap's picker runs in, apart from the page's own scripts (world 0) and from Electron's
+ * preload world (999). Agents read pages in a world of their own, made over DevTools (`control/pages.ts`).
+ */
+const ZAP_WORLD = 1042
 
 /** What a profile saved of its own, read before it starts. */
 interface SavedProfile {
@@ -284,6 +313,7 @@ interface SavedProfile {
 	readonly pinned: Option.Option<ReadonlySet<string>>
 	readonly decisions: ReadonlyArray<Decision>
 	readonly history: ReadonlyArray<HistoryEntry>
+	readonly boosts: ReadonlyArray<Boost>
 }
 
 /** Where a sleeping tab was in its history, so it wakes with Back and Forward as they were. */
@@ -595,12 +625,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		const siteOf = (contents: Electron.WebContents): Site => {
-			const origin = originOf(contents.getURL())
+			const url = contents.getURL()
+			const origin = originOf(url)
 			return {
 				origin,
 				permissions: permissionsFor(profile.decisions, origin),
 				muted: contents.isAudioMuted(),
 				zoom: Math.round(contents.getZoomFactor() * 100),
+				boostHost: boostHostOf(url),
+				boost: boostFor(ownerOf(contents).boosts, url) ?? null,
 			}
 		}
 
@@ -1534,6 +1567,143 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 		}
 
+		/** Runs a boost's script in a frame; a frame that went or refuses it (a PDF, an error page) is skipped. */
+		const runInFrame = (frame: Electron.WebFrameMain, code: string) => {
+			if (!frame.isDestroyed()) frame.executeJavaScript(code).catch(() => undefined)
+		}
+
+		/** Puts the boost's CSS on a frame's page; with `ready`, its document is ready and its JS runs too. */
+		const applyBoost = (owner: Profile, frame: Electron.WebFrameMain, ready: boolean) => {
+			if (frame.isDestroyed()) return
+			const boost = boostFor(owner.boosts, frame.url)
+			runInFrame(frame, applyCssScript(boostCss(boost)))
+			if (ready && boost !== undefined && boost.enabled && boost.js.trim() !== "") {
+				runInFrame(frame, runJsScript(boost.js))
+			}
+		}
+
+		/**
+		 * A frame of a boosted site has a new document: its CSS goes on now, so the page does not show
+		 * without it first, and again with its JS once the document is ready, in case the page replaced the
+		 * sheets meanwhile.
+		 */
+		const boostFrame = (owner: Profile, frame: Electron.WebFrameMain) => {
+			applyBoost(owner, frame, false)
+			frame.once("dom-ready", () => applyBoost(owner, frame, true))
+		}
+
+		/**
+		 * Puts the boosts' CSS as they are now on every open page of `hosts` in the profile, in every frame.
+		 * JS that already ran stays run: it changes on the next load.
+		 */
+		const restyleSites = (owner: Profile, hosts: ReadonlyArray<string>) => {
+			const touched = (url: string) => {
+				const host = boostHostOf(url)
+				return host !== null && hosts.some((site) => host === site || host.endsWith(`.${site}`))
+			}
+			for (const open of tabs.values()) {
+				const contents = open.profile === owner ? live(open) : undefined
+				if (contents === undefined) continue
+				for (const frame of contents.mainFrame.framesInSubtree) {
+					if (touched(frame.url))
+						runInFrame(frame, applyCssScript(boostCss(boostFor(owner.boosts, frame.url))))
+				}
+			}
+		}
+
+		/** The JS a boost runs, which is none while it is off. */
+		const jsOf = (boost: Boost | undefined) => (boost?.enabled === true ? boost.js.trim() : "")
+
+		/**
+		 * Saves the profile's boosts and restyles the sites whose boost changed. When the JS that runs on
+		 * the site on screen changed, its page reloads, as JS already run cannot be taken back.
+		 */
+		const changeBoosts = (
+			owner: Profile,
+			next: ReadonlyArray<Boost>,
+			before: Boost | undefined,
+			after: Boost | undefined,
+		) => {
+			owner.boosts = next
+			write(boostsFile(owner), savedBoosts.write(next))
+			restyleSites(
+				owner,
+				[before?.host, after?.host].filter((host) => host !== undefined),
+			)
+			const contents = active()
+			if (
+				contents !== undefined &&
+				ownerOf(contents) === owner &&
+				jsOf(before) !== jsOf(after) &&
+				[before, after].some(
+					(boost) => boost !== undefined && boostFor([boost], contents.getURL()) !== undefined,
+				)
+			) {
+				contents.reload()
+			}
+			publish()
+		}
+
+		/** Replaces the boost with its id, or adds it. */
+		const saveBoost = (boost: Boost, owner: Profile) => {
+			const before = owner.boosts.find((each) => each.id === boost.id)
+			changeBoosts(owner, withBoost(owner.boosts, boost), before, boost)
+		}
+
+		const deleteBoost = (id: BoostId, owner: Profile) => {
+			const before = owner.boosts.find((each) => each.id === id)
+			if (before !== undefined) changeBoosts(owner, withoutBoost(owner.boosts, id), before, undefined)
+		}
+
+		const newBoostId = () => BoostId.make(randomUUID().slice(0, 8))
+
+		/** The boost the active page's site has, or a new one for it; none for a page without a site. */
+		const boostOfPage = (contents: Electron.WebContents) => {
+			const url = contents.getURL()
+			const host = boostHostOf(url)
+			if (host === null) return undefined
+			return boostFor(ownerOf(contents).boosts, url) ?? emptyBoost(newBoostId(), host)
+		}
+
+		/** Makes a boost for the active tab's site, unless the site already has one. */
+		const createBoost = () => {
+			const contents = active()
+			if (contents === undefined) return
+			const boost = boostOfPage(contents)
+			if (boost !== undefined) saveBoost(boost, ownerOf(contents))
+		}
+
+		/** The pages Zap is picking on, so asking again while it picks does not start a second picker. */
+		const zapping = new Set<number>()
+
+		/**
+		 * Arc's Zap: the site controls close, and each element the user clicks on the active tab hides and
+		 * is saved to the site's boost, one after another, until Escape or the page goes.
+		 */
+		const zapElements = Effect.gen(function* () {
+			const contents = active()
+			if (contents === undefined || boostHostOf(contents.getURL()) === null || zapping.has(contents.id))
+				return
+			closeOverlay()
+			contents.focus()
+			zapping.add(contents.id)
+			yield* Effect.gen(function* () {
+				while (!contents.isDestroyed()) {
+					// BOUNDARY: what the picker resolved with, a selector or `null`; a reload rejects it.
+					const picked = yield* Effect.tryPromise(() =>
+						contents.executeJavaScriptInIsolatedWorld(ZAP_WORLD, [{ code: PICK_SCRIPT }]),
+					).pipe(
+						Effect.map(decodePicked),
+						Effect.orElseSucceed(() => Option.none<string>()),
+					)
+					if (Option.isNone(picked) || picked.value === "" || contents.isDestroyed()) return
+					const boost = boostOfPage(contents)
+					if (boost === undefined) return
+					saveBoost(withZap(boost, picked.value), ownerOf(contents))
+				}
+			}).pipe(Effect.ensuring(Effect.sync(() => zapping.delete(contents.id))))
+		}).pipe(Effect.withSpan("Browser.zapElements"))
+
 		/** Clears the site's cookies and storage in its profile, then reloads it as a fresh visitor. */
 		const clearSiteData = (contents: Electron.WebContents) =>
 			Effect.suspend(() => {
@@ -1923,6 +2093,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			contents.on("audio-state-changed", ({ audible }) => {
 				if (audible) open.heardAt = performance.now()
 				publish()
+			})
+			contents.on("did-frame-navigate", (_event, url, _code, _text, _main, processId, routingId) => {
+				const frame = webFrameMain.fromId(processId, routingId)
+				if (frame !== undefined && boostFor(owner.boosts, url) !== undefined) boostFrame(owner, frame)
 			})
 			contents.on("page-favicon-updated", (_event, favicons) => {
 				open.favicon = favicons[0] ?? null
@@ -2459,6 +2633,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ToggleTabMuted: ({ id }) => toggleTabMuted(id),
 				ControlMedia: ({ id, action }) => controlMedia(id, action),
 				ZoomSite: ({ direction }) => zoomSite(direction),
+				CreateBoost: createBoost,
+				SaveBoost: ({ boost }) => saveBoost(boost, profile),
+				DeleteBoost: ({ id }) => deleteBoost(id, profile),
+				ZapElements: () => void runFork(zapElements),
 				ToggleExtensionPinned: ({ id }) => toggleExtensionPinned(id),
 				BeginSidebarResize: beginResize,
 				ResizeSidebar: ({ width }) => resize(width),
@@ -2752,6 +2930,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				historyChanged: false,
 				pinned: Option.getOrElse(saved.pinned, (): ReadonlySet<string> => new Set()),
 				decisions: saved.decisions,
+				boosts: saved.boosts,
 				savedSnapshot: "",
 				adding: null,
 			}
@@ -2819,6 +2998,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				),
 				decisions: decodeDecisions(yield* storage.read(join(dir, "site-permissions.json"))),
 				history: savedHistory.read(yield* storage.read(join(dir, savedHistory.name))),
+				boosts: savedBoosts.read(yield* storage.read(join(dir, savedBoosts.name))),
 			})
 		})
 		/** One profile is made at a time, so the next one's name, theme and icon follow from it. */
@@ -3204,6 +3384,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			setSitePermission,
 			zoomSite,
 			setSiteMuted,
+			/** The boosts of the profile on screen. */
+			boosts: () => profile.boosts,
+			saveBoost: (boost: Boost) => saveBoost(boost, profile),
+			deleteBoost: (id: BoostId) => deleteBoost(id, profile),
 			clearSiteData,
 			setExtensionPinned,
 			installExtension: (id: string) => installExtension(id, { session: profile.session }),

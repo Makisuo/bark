@@ -1,7 +1,9 @@
 /**
  * The site controls, after Arc's: a popover under the address bar's sliders button with what can be done
  * to the page (share, copy its link, take its picture, inspect it), the extensions, what the site is
- * allowed, and whether the connection is secure. It is drawn in the overlay's view, over the page
+ * allowed, and whether the connection is secure. Its Boost section changes the site for the user, as
+ * Arc's Boosts do: a switch turns the site's boost off and on, chips pick its font, colours and tint, Zap
+ * picks elements on the page to hide, and Code opens the boost's CSS and JavaScript in the popover. It is drawn in the overlay's view, over the page
  * (`apps/shell/src/browser.ts`), while `BrowserState.overlay` is `SiteControls`; a press outside it or
  * Escape closes it. The shell keeps everything it shows, so each row only says what was clicked.
  *
@@ -10,6 +12,14 @@
  * which only then takes the overlay's view off the page (`FinishedOverlayExit`).
  */
 import {
+	BOOST_COLORS,
+	BOOST_FONTS,
+	BOOST_TINTS,
+	type Boost,
+	BoostColors,
+	BoostFont,
+	BoostId,
+	BoostTint,
 	BrowserState,
 	type Extension,
 	isSecure,
@@ -56,6 +66,19 @@ const SiteControlsMessage = UiSchema.TaggedEnum({
 	ClickedZoomOut: {},
 	ClickedZoomIn: {},
 	ClickedMore: { x: Schema.Finite, y: Schema.Finite },
+	ClickedCreateBoost: {},
+	ClickedBoostSwitch: {},
+	ClickedBoostFont: { font: BoostFont },
+	ClickedBoostColors: { colors: BoostColors },
+	ClickedBoostTint: { tint: BoostTint },
+	ClickedZap: {},
+	ClickedRestoreZapped: {},
+	ClickedEditCode: {},
+	UpdatedBoostCss: { value: Schema.String },
+	UpdatedBoostJs: { value: Schema.String },
+	ClickedSaveCode: {},
+	ClickedCloseCode: {},
+	ClickedDeleteBoost: {},
 })
 type SiteControlsMessage = typeof SiteControlsMessage.Type
 
@@ -64,6 +87,12 @@ const SiteControlsModel = Schema.Struct({
 	/** What the site controls showed when they closed, which they keep showing while they animate away. */
 	leaving: Schema.NullOr(BrowserState),
 	feedback: Schema.NullOr(Feedback),
+	/**
+	 * The boost whose CSS and JavaScript are open in the popover, as edited and not saved yet. Kept when
+	 * the popover closes, so a press outside does not lose the edit: opened again on that boost's site, it
+	 * shows the code where it was.
+	 */
+	code: Schema.NullOr(Schema.Struct({ id: BoostId, css: Schema.String, js: Schema.String })),
 })
 type SiteControlsModel = typeof SiteControlsModel.Type
 
@@ -268,6 +297,232 @@ const Settings = (h: H, site: Site) =>
 		),
 	)
 
+const FONT_LABELS = {
+	Original: "Site's Own",
+	Sans: "Sans Serif",
+	Serif: "Serif",
+	Mono: "Monospace",
+	Rounded: "Rounded",
+} satisfies Record<BoostFont, string>
+
+const COLORS_LABELS = {
+	Original: "Original",
+	Dark: "Dark",
+	Grayscale: "Grey",
+	Sepia: "Sepia",
+} satisfies Record<BoostColors, string>
+
+/** A choice among a few, drawn as one chip: what it is called, and the class and text of what it shows. */
+interface Chip {
+	readonly name: string
+	readonly look: ReadonlyArray<string>
+	readonly text: string
+}
+
+/** A row of chips, one per choice, the boost's own one pressed. */
+const Chips = <A extends string>(
+	h: H,
+	label: string,
+	choices: ReadonlyArray<A>,
+	chosen: A,
+	chip: (choice: A) => Chip,
+	message: (choice: A) => SiteControlsMessage,
+) =>
+	h.div.class("boost-setting").children(
+		h.span.class("boost-setting-label").children(label),
+		h.div
+			.class("boost-chips")
+			.attrs({ role: "group", "aria-label": label })
+			.children(
+				choices.map((choice) => {
+					const { name, look, text } = chip(choice)
+					return h.button
+						.class("boost-chip", choice === chosen && "chosen")
+						.attrs({ "aria-label": name, "aria-pressed": String(choice === chosen), title: name })
+						.on("click", message(choice))
+						.children(h.span.class(...look).children(text))
+				}),
+			),
+	)
+
+/** A boost whose switch is off still shows its settings, dimmed, so it can be turned back on as it was. */
+const BoostSettings = (h: H, boost: Boost) =>
+	h.div.class("boost-settings", !boost.enabled && "off").children(
+		Chips(
+			h,
+			"Font",
+			BOOST_FONTS,
+			boost.font,
+			(font) => ({
+				name: FONT_LABELS[font],
+				look: ["boost-font", `font-${font.toLowerCase()}`],
+				text: "Aa",
+			}),
+			(font) => SiteControlsMessage.ClickedBoostFont({ font }),
+		),
+		Chips(
+			h,
+			"Colours",
+			BOOST_COLORS,
+			boost.colors,
+			(colors) => ({
+				name: COLORS_LABELS[colors],
+				look: ["boost-colors", `colors-${colors.toLowerCase()}`],
+				text: COLORS_LABELS[colors],
+			}),
+			(colors) => SiteControlsMessage.ClickedBoostColors({ colors }),
+		),
+		Chips(
+			h,
+			"Tint",
+			BOOST_TINTS,
+			boost.tint,
+			(tint) => ({
+				name: tint === "None" ? "No Tint" : tint,
+				look: ["boost-swatch", `tint-${tint.toLowerCase()}`],
+				text: "",
+			}),
+			(tint) => SiteControlsMessage.ClickedBoostTint({ tint }),
+		),
+	)
+
+const ZapRow = (h: H, boost: Boost | null) => {
+	const zapped = boost?.zaps.length ?? 0
+	return h.div.class("site-row", zapped > 0 && "on").children(
+		h.button
+			.class("boost-row-button")
+			.on("click", SiteControlsMessage.ClickedZap())
+			.children(
+				RowContent(
+					h,
+					"zap",
+					"Zap",
+					zapped === 0 ? "Click things on the page to hide them" : `${zapped} hidden`,
+				),
+			),
+		zapped > 0 &&
+			h.button
+				.class("site-round")
+				.attrs({ "aria-label": "Show Zapped Elements Again", title: "Show Again" })
+				.on("click", SiteControlsMessage.ClickedRestoreZapped())
+				.children(Icon(h, "reload")),
+	)
+}
+
+const codeState = (boost: Boost) => {
+	const css = boost.css.trim() !== ""
+	const js = boost.js.trim() !== ""
+	if (css && js) return "CSS and JavaScript"
+	if (css) return "CSS"
+	if (js) return "JavaScript"
+	return "Add CSS or JavaScript"
+}
+
+const BoostSection = (h: H, site: Site) => {
+	const { boost, boostHost } = site
+	if (boostHost === null) return false
+	if (boost === null)
+		return h.section.children(
+			h.h2.class("site-heading").children("Boost"),
+			h.button
+				.class("site-row")
+				.on("click", SiteControlsMessage.ClickedCreateBoost())
+				.children(RowContent(h, "sparkle", `Boost ${boostHost}`, "Change how it looks, for you")),
+			ZapRow(h, null),
+		)
+	return h.section.children(
+		h.div.class("boost-heading").children(
+			h.h2.class("site-heading").children("Boost"),
+			h.button
+				.class("boost-switch", boost.enabled && "on")
+				.attrs({
+					role: "switch",
+					"aria-checked": String(boost.enabled),
+					"aria-label": `Boost ${boost.host}`,
+					title: boost.enabled ? "Turn Off" : "Turn On",
+				})
+				.on("click", SiteControlsMessage.ClickedBoostSwitch()),
+		),
+		BoostSettings(h, boost),
+		ZapRow(h, boost),
+		h.button
+			.class("site-row", (boost.css.trim() !== "" || boost.js.trim() !== "") && "on")
+			.on("click", SiteControlsMessage.ClickedEditCode())
+			.children(RowContent(h, "code", "Code", codeState(boost))),
+	)
+}
+
+/** What is edited of a boost's code in the popover. */
+interface Code {
+	readonly css: string
+	readonly js: string
+}
+
+/** The boost's CSS and JavaScript, in place of the rest of the popover while they are open. */
+const CodeEditor = (h: H, boost: Boost, code: Code) => {
+	const changed = code.css !== boost.css || code.js !== boost.js
+	return h.div.class("boost-code").children(
+		h.div
+			.class("boost-code-header")
+			.children(
+				h.button
+					.class("site-round")
+					.attrs({ "aria-label": "Back", title: "Back" })
+					.on("click", SiteControlsMessage.ClickedCloseCode())
+					.children(Icon(h, "chevron-left")),
+				h.span.class("boost-code-title").children(boost.host),
+			),
+		h.label.class("boost-code-label").children(
+			"CSS",
+			h.textarea
+				.class("boost-code-field")
+				.attrs({ spellcheck: "false", autocomplete: "off", placeholder: "body { … }" })
+				.value(code.css)
+				.on("input", ({ value }) => SiteControlsMessage.UpdatedBoostCss({ value })),
+		),
+		h.label.class("boost-code-label").children(
+			"JavaScript",
+			h.textarea
+				.class("boost-code-field")
+				.attrs({ spellcheck: "false", autocomplete: "off", placeholder: "document.title = …" })
+				.value(code.js)
+				.on("input", ({ value }) => SiteControlsMessage.UpdatedBoostJs({ value })),
+		),
+		h.p
+			.class("boost-code-note")
+			.children(
+				"The JavaScript runs in the site's own pages as they load, in every frame of the site. Saving a change to it reloads the page.",
+			),
+		h.div
+			.class("boost-code-buttons")
+			.children(
+				h.button
+					.class("boost-text-button", "danger")
+					.on("click", SiteControlsMessage.ClickedDeleteBoost())
+					.children("Delete Boost"),
+				h.button
+					.class("boost-text-button", "primary")
+					.disabled(!changed)
+					.on("click", SiteControlsMessage.ClickedSaveCode())
+					.children("Save"),
+			),
+	)
+}
+
+/** The site's boost and the code open for it, when what is open is that boost's. */
+const openCode = (model: SiteControlsModel, site: Site | null) => {
+	const boost = site?.boost ?? null
+	return model.code === null || boost === null || model.code.id !== boost.id
+		? null
+		: { boost, code: model.code }
+}
+
+/** The command that saves the site's boost with `change`, or `null` when the site has none. */
+const saveBoost = (model: SiteControlsModel, change: Partial<Boost>) => {
+	const boost = model.browser?.site?.boost ?? null
+	return boost === null ? null : send(ShellCommand.cases.SaveBoost.make({ boost: { ...boost, ...change } }))
+}
+
 const Footer = (h: H, tab: Tab) => {
 	const secure = isSecure(tab.url)
 	return h.footer.class("site-footer").children(
@@ -283,7 +538,7 @@ const Footer = (h: H, tab: Tab) => {
 }
 
 const SiteControlsNoDeps = SiteControlsDef.make({
-	init: () => ({ browser: null, leaving: null, feedback: null }),
+	init: () => ({ browser: null, leaving: null, feedback: null, code: null }),
 	update: {
 		ChangedBrowserState: ($, { state }) => {
 			// Open, or opened again mid-exit, which turns the exit around from wherever it got to.
@@ -344,6 +599,59 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 		ClickedZoomIn: ($) => $.run(send(ShellCommand.cases.ZoomSite.make({ direction: "In" }))),
 		ClickedMore: ($, { x, y }) =>
 			$.run(send(ShellCommand.cases.ShowSiteMenu.make({ x: Math.round(x), y: Math.round(y) }))),
+		ClickedCreateBoost: ($) => $.run(send(ShellCommand.cases.CreateBoost.make({}))),
+		ClickedBoostSwitch: ($) => {
+			const save = saveBoost($.model, { enabled: !($.model.browser?.site?.boost?.enabled ?? false) })
+			return save === null ? $.model : $.run(save)
+		},
+		// Picking a setting on a boost that is off turns it on, as that is what picking it asks to see.
+		ClickedBoostFont: ($, { font }) => {
+			const save = saveBoost($.model, { font, enabled: true })
+			return save === null ? $.model : $.run(save)
+		},
+		ClickedBoostColors: ($, { colors }) => {
+			const save = saveBoost($.model, { colors, enabled: true })
+			return save === null ? $.model : $.run(save)
+		},
+		ClickedBoostTint: ($, { tint }) => {
+			const save = saveBoost($.model, { tint, enabled: true })
+			return save === null ? $.model : $.run(save)
+		},
+		ClickedZap: ($) => $.run(send(ShellCommand.cases.ZapElements.make({}))),
+		ClickedRestoreZapped: ($) => {
+			const save = saveBoost($.model, { zaps: [] })
+			return save === null ? $.model : $.run(save)
+		},
+		ClickedEditCode: ($) => {
+			const boost = $.model.browser?.site?.boost ?? null
+			if (boost === null) return $.model
+			// An edit left open for this boost comes back as it was.
+			return $.model.code?.id === boost.id
+				? $.model
+				: $.evolve({ code: { id: boost.id, css: boost.css, js: boost.js } })
+		},
+		UpdatedBoostCss: ($, { value }) =>
+			$.model.code === null ? $.model : $.evolve({ code: { ...$.model.code, css: value } }),
+		UpdatedBoostJs: ($, { value }) =>
+			$.model.code === null ? $.model : $.evolve({ code: { ...$.model.code, js: value } }),
+		ClickedSaveCode: ($) => {
+			const open = openCode($.model, $.model.browser?.site ?? null)
+			if (open === null) return $.model
+			return $.evolve({ code: null }).run(
+				send(
+					ShellCommand.cases.SaveBoost.make({
+						boost: { ...open.boost, css: open.code.css, js: open.code.js },
+					}),
+				),
+			)
+		},
+		ClickedCloseCode: ($) => $.evolve({ code: null }),
+		ClickedDeleteBoost: ($) => {
+			const boost = $.model.browser?.site?.boost ?? null
+			return boost === null
+				? $.model
+				: $.evolve({ code: null }).run(send(ShellCommand.cases.DeleteBoost.make({ id: boost.id })))
+		},
 	},
 	subscriptions: ({ model }) => [
 		Subscription.make(
@@ -363,6 +671,7 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 		const anchor = anchorOf(browser)
 		const tab = activeTab(browser)
 		if (browser === null || anchor === null) return h.div.class("site-layer")
+		const open = openCode(model, browser.site)
 		return h.div
 			.class("site-layer", leaving && "leaving")
 			.style({
@@ -379,11 +688,19 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 						.attrs({ role: "dialog", "aria-label": "Site Controls" })
 						.children(
 							h.span.class("site-arrow").attr("aria-hidden", "true"),
-							Actions(h, model),
-							h.div
-								.class("site-scroll")
-								.children(Extensions(h, browser), Settings(h, browser.site)),
-							Footer(h, tab),
+							open === null
+								? [
+										Actions(h, model),
+										h.div
+											.class("site-scroll")
+											.children(
+												BoostSection(h, browser.site),
+												Extensions(h, browser),
+												Settings(h, browser.site),
+											),
+										Footer(h, tab),
+									]
+								: CodeEditor(h, open.boost, open.code),
 						),
 			)
 	},

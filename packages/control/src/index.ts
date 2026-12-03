@@ -6,6 +6,10 @@
  */
 import {
 	ActionId,
+	Boost,
+	BoostColors,
+	BoostFont,
+	BoostTint,
 	BrowserState,
 	Download,
 	GroupColor,
@@ -119,6 +123,9 @@ export const AgentAction = Schema.Struct({
  * An extension's toolbar popup that is open. Its `tab` is an id like a tab's, and every page request
  * takes it as `tab`, so an agent reads and acts on the popup as it does on a page.
  */
+/** The site a boost request is about. */
+const boostSite = described(Schema.String, "The site's host (example.com) or a URL on it")
+
 export const ExtensionPopup = Schema.Struct({
 	tab: TabId,
 	/** The extension's id. */
@@ -229,6 +236,29 @@ export const ControlRpcs = RpcGroup.make(
 	),
 
 	make("downloads", {}, Schema.Array(AgentDownload)),
+
+	make("boost_list", {}, Schema.Array(Boost)),
+	make(
+		"boost_save",
+		{
+			site: boostSite,
+			enabled: optional(Schema.Boolean, "false keeps the boost but turns it off"),
+			css: optional(Schema.String, "CSS for the site's pages, replacing the boost's"),
+			js: optional(
+				Schema.String,
+				"JavaScript run in the page's own world in every frame of the site as it loads, replacing the boost's",
+			),
+			zaps: optional(
+				Schema.Array(Schema.String),
+				"CSS selectors of elements to hide, replacing the boost's",
+			),
+			font: optional(BoostFont, "The page's font, Original for the site's own"),
+			colors: optional(BoostColors, "Original, Dark, Grayscale or Sepia"),
+			tint: optional(BoostTint, "A colour washed over the page, None for none"),
+		},
+		Boost,
+	),
+	make("boost_delete", { site: boostSite }, Schema.Void),
 
 	make(
 		"snapshot",
@@ -575,6 +605,28 @@ export const COMMANDS = {
 		group: "manage",
 		title: "Downloads",
 		description: "Downloads since Bark started, with their files",
+	},
+	boost_list: {
+		...read,
+		...browser,
+		group: "manage",
+		title: "List boosts",
+		description: "The user's boosts: per-site CSS, JavaScript, zapped elements, font, colours and tint",
+	},
+	boost_save: {
+		...setting,
+		...browser,
+		group: "manage",
+		title: "Save boost",
+		description:
+			"Make or change the boost for a site; the fields given replace the boost's (asks the user, showing its JavaScript)",
+	},
+	boost_delete: {
+		...destroy,
+		...browser,
+		group: "manage",
+		title: "Delete boost",
+		description: "Delete a site's boost (asks the user)",
 	},
 	snapshot: {
 		...read,

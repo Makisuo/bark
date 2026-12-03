@@ -3,6 +3,7 @@
  * active tab's site, and the overlay (that popover or the command palette) the shell lays over the page.
  */
 import { Schema } from "effect"
+import { Boost } from "./boost.ts"
 import { ProfileId } from "./profile.ts"
 
 /** A box in the window, in CSS pixels. */
@@ -90,6 +91,10 @@ export const Site = Schema.Struct({
 	muted: Schema.Boolean,
 	/** The page's zoom in percent. */
 	zoom: Schema.Int,
+	/** The site a new boost would be for (`boostHostOf`), or `null` for a page that cannot be boosted. */
+	boostHost: Schema.NullOr(Schema.String),
+	/** The boost the page has, on or off, or `null` for none. */
+	boost: Schema.NullOr(Boost),
 })
 export type Site = typeof Site.Type
 
