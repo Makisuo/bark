@@ -1,7 +1,18 @@
 import { TabId, type TabZone } from "@bark/protocol"
 import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { moveTab, type Placed, SavedTabs, SLEEP_AFTER_MS, sidebarOrder, sleepy, withoutTab } from "./tabs.ts"
+import {
+	MAX_CLOSED_TABS,
+	moveTab,
+	type Placed,
+	placeInZone,
+	SavedTabs,
+	SLEEP_AFTER_MS,
+	sidebarOrder,
+	sleepy,
+	withClosed,
+	withoutTab,
+} from "./tabs.ts"
 
 const tab = (id: string, zone: TabZone): Placed => ({ id: TabId.make(id), zone })
 const withZone = (placed: Placed, zone: TabZone): Placed => ({ ...placed, zone })
@@ -110,5 +121,36 @@ describe("sleepy", () => {
 		expect(sleepy({ ...idle, lastShown: now - SLEEP_AFTER_MS + 1 }, now)).toBe(false)
 		expect(sleepy({ ...idle, current: true }, now)).toBe(false)
 		expect(sleepy({ ...idle, busy: true }, now)).toBe(false)
+	})
+})
+
+describe("placeInZone", () => {
+	it("finds the tab's zone and its place among that zone's tabs", () => {
+		expect(placeInZone(start, TabId.make("b"))).toEqual({ zone: "Today", index: 1 })
+		expect(placeInZone(start, TabId.make("p"))).toEqual({ zone: "Pinned", index: 0 })
+		expect(placeInZone(start, TabId.make("x"))).toBeUndefined()
+	})
+
+	it("is where moveTab puts the tab back once it was taken out", () => {
+		const place = placeInZone(start, TabId.make("a"))
+		const without = withoutTab(start, null, TabId.make("a")).order
+		const back = moveTab(
+			[...without, tab("a", "Today")],
+			TabId.make("a"),
+			"Today",
+			place?.index ?? 0,
+			withZone,
+		)
+		expect(ids(back)).toEqual(ids(sidebarOrder(start)))
+	})
+})
+
+describe("withClosed", () => {
+	it("puts the closed tab on top and forgets the oldest past the limit", () => {
+		let stack: Array<number> = []
+		for (let closed = 0; closed <= MAX_CLOSED_TABS; closed++) stack = withClosed(stack, closed)
+		expect(stack).toHaveLength(MAX_CLOSED_TABS)
+		expect(stack.at(0)).toBe(1)
+		expect(stack.at(-1)).toBe(MAX_CLOSED_TABS)
 	})
 })

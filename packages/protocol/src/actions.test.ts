@@ -54,6 +54,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	groups: [],
 	liveFolders: [],
 	archive: { after: "12Hours", tabs: [] },
+	closedTabs: 0,
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: null,
 	peek: null,
@@ -112,6 +113,11 @@ describe("actionAvailable", () => {
 		const state = browser([tab("a", { canGoBack: true })], {})
 		expect(actionAvailable("GoBack", state)).toBe(true)
 		expect(actionAvailable("GoForward", state)).toBe(false)
+	})
+
+	it("offers Reopen Closed Tab only while the profile has a closed tab to bring back", () => {
+		expect(actionAvailable("ReopenClosedTab", browser([], {}))).toBe(false)
+		expect(actionAvailable("ReopenClosedTab", browser([], { closedTabs: 1 }))).toBe(true)
 	})
 
 	it("offers Clear Today only while a Today tab is open", () => {

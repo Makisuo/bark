@@ -23,4 +23,5 @@ contextBridge.exposeInMainWorld("bark", {
 	ready: () => ipcRenderer.send(Channel.ready),
 	send: (command: unknown) => ipcRenderer.send(Channel.command, command),
 	onState: (listener: (state: unknown) => void) => listen(Channel.state, listener),
+	onHistory: (listener: (history: unknown) => void) => listen(Channel.history, listener),
 })

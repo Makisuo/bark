@@ -1,4 +1,4 @@
-import { BrowserState, ShellCommand } from "@bark/protocol"
+import { BrowserState, History, ShellCommand } from "@bark/protocol"
 import { Context, Effect, Layer, Option, Queue, Schema, Stream } from "effect"
 
 /**
@@ -10,6 +10,7 @@ interface BarkPreload {
 	readonly ready: () => void
 	readonly send: (command: typeof ShellCommand.Encoded) => void
 	readonly onState: (listener: (state: unknown) => void) => () => void
+	readonly onHistory: (listener: (history: unknown) => void) => () => void
 }
 
 /** How an extension's toolbar button is clicked: where its popup opens, and for which tab. */
@@ -43,6 +44,7 @@ declare global {
 }
 
 const decodeState = Schema.decodeUnknownOption(BrowserState)
+const decodeHistory = Schema.decodeUnknownOption(History)
 const encodeCommand = Schema.encodeSync(ShellCommand)
 
 const fromChannel = <A>(
@@ -65,7 +67,8 @@ const fromChannel = <A>(
 	)
 
 /**
- * The shell, as the UI sees it: the browser's state as it changes, and a way to send it commands. Outside the shell (the page opened in a plain
+ * The shell, as the UI sees it: the browser's state as it changes, the profile's history for the command
+ * palette, and a way to send it commands. Outside the shell (the page opened in a plain
  * browser) nothing arrives and commands go nowhere.
  */
 export class ShellBridge extends Context.Service<ShellBridge>()("bark/ShellBridge", {
@@ -74,12 +77,15 @@ export class ShellBridge extends Context.Service<ShellBridge>()("bark/ShellBridg
 		if (preload === undefined) {
 			return {
 				states: Stream.never,
+				histories: Stream.never,
 				send: (_command: ShellCommand) => Effect.void,
 				activateExtension: (_partition: string, _details: ExtensionActivation) => Effect.void,
 			}
 		}
 		return {
 			states: fromChannel(preload.onState, decodeState, preload.ready),
+			// The shell sends it while the palette is open, so it needs no asking.
+			histories: fromChannel(preload.onHistory, decodeHistory, () => undefined),
 			send: (command: ShellCommand) => Effect.sync(() => preload.send(encodeCommand(command))),
 			/** Clicks an extension's toolbar button, as `<browser-action-list>` does for its own. */
 			activateExtension: (partition: string, details: ExtensionActivation) =>

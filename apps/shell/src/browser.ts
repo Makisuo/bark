@@ -56,6 +56,10 @@ import {
 	type SitePermission,
 	type ZoomDirection,
 	zoomed,
+	describeVisit,
+	History as HistorySchema,
+	type HistoryEntry,
+	recordVisit,
 	ShellCommand,
 	type Tab,
 	TabId,
@@ -133,6 +137,7 @@ import {
 } from "./profiles.ts"
 import {
 	savedAgent,
+	savedHistory,
 	savedIntro,
 	savedLayout,
 	savedLiveFolders,
@@ -141,7 +146,7 @@ import {
 	savedThemes,
 } from "./saved.ts"
 import { Storage } from "./storage.ts"
-import { moveTab, type Placed, sleepy, withoutTab } from "./tabs.ts"
+import { moveTab, type Placed, placeInZone, sleepy, withClosed, withoutTab } from "./tabs.ts"
 import {
 	activeTheme,
 	addThemes,
@@ -196,6 +201,7 @@ const isPageAction = Schema.is(PageAction)
 const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) => id !== "")
 
 const encodeState = Schema.encodeSync(BrowserStateSchema)
+const encodeHistory = Schema.encodeSync(HistorySchema)
 const decodeCommand = Schema.decodeUnknownOption(ShellCommand)
 const decodeMediaReport = Schema.decodeUnknownOption(MediaReport)
 
@@ -222,6 +228,8 @@ const PUBLISH_INTERVAL_MS = 16
 const TABS_SAVE_DELAY_MS = 1000
 /** How often the tabs are checked for any that have gone unseen long enough to sleep. */
 const SLEEP_CHECK_MS = 60 * 1000
+/** The browsing history is written this long after it last changed. */
+const HISTORY_SAVE_DELAY_MS = 2000
 
 /**
  * A profile while the browser runs: its session with its extensions, its tabs in the sidebar's order,
@@ -247,6 +255,12 @@ interface Profile {
 	savedSnapshot: string
 	/** Its live folders, above its Pinned tabs, in the sidebar's order. */
 	liveFolders: Array<Omit<LiveFolder, "profile">>
+	/** The tabs it closed, the last on top, which ⇧⌘T brings back. Kept while the browser runs. */
+	closed: Array<ClosedTab>
+	/** The pages it visited, newest first, saved to `history.json`. */
+	history: ReadonlyArray<HistoryEntry>
+	/** Whether `history` changed since it was last written. */
+	historyChanged: boolean
 	/**
 	 * The tab `extensions.addTab` is registering. The library activates every tab it is given and calls
 	 * back `selectTab`, which would select background tabs; `openTab` decides that instead.
@@ -269,6 +283,7 @@ interface SavedProfile {
 	/** None for a profile from before extensions could be pinned. */
 	readonly pinned: Option.Option<ReadonlySet<string>>
 	readonly decisions: ReadonlyArray<Decision>
+	readonly history: ReadonlyArray<HistoryEntry>
 }
 
 /** Where a sleeping tab was in its history, so it wakes with Back and Forward as they were. */
@@ -296,6 +311,16 @@ interface OpenTab {
 	favicon: string | null
 	/** Its history when it was put to sleep, or `null` for a tab that has not had a page yet. */
 	history: History | null
+	/**
+	 * Its history as of its page's last navigation. A page that closed itself is gone before it can be
+	 * asked, and ⇧⌘T brings it back from this.
+	 */
+	committed: History | null
+	/**
+	 * The URL its page last added to the profile's history, which the page rewriting its address in place
+	 * (`history.replaceState`) replaces.
+	 */
+	visited: string | null
 	/**
 	 * When it was last on screen (or opened, until it is), in ms since the epoch, for putting it to sleep
 	 * and archiving it. Wall-clock time, so the hours the Mac sleeps count towards both.
@@ -347,6 +372,26 @@ interface LittleArcWindow {
 	readonly toolbar: WebContentsView
 	readonly view: WebContentsView
 	favicon: string | null
+}
+
+/** A closed tab as ⇧⌘T brings it back: asleep, where it was in the sidebar, with Back and Forward. */
+interface ClosedTab extends SleepingTab {
+	readonly zone: TabZone
+	/** Its place among its zone's tabs. */
+	readonly index: number
+	readonly history: History | null
+}
+
+/**
+ * The tab's history as it is now: its page's, or the one it sleeps with. A page gone, or not committed
+ * yet (it has only Chromium's empty first entry), has the one it last committed.
+ */
+const historyOf = (open: OpenTab): History | null => {
+	const contents = live(open)
+	if (contents === undefined) return open.history ?? open.committed
+	if (contents.getURL() === "") return open.committed
+	const entries = contents.navigationHistory.getAllEntries()
+	return entries.length === 0 ? null : { entries, index: contents.navigationHistory.getActiveIndex() }
 }
 
 export class Browser extends Context.Service<Browser>()("bark/Browser", {
@@ -488,6 +533,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Without it, every download goes ahead.
 		 */
 		let admitDownload: ((contents: Electron.WebContents) => Effect.Effect<boolean>) | null = null
+		/** Set while the browser does what an agent asked (`forAgent`). */
+		let actingForAgent = false
 		/** The tab groups, each with its tabs in the sidebar's order. A tab is in one group at most. */
 		let groups: Array<TabGroup> = []
 		/** The page in Peek while the overlay is `Peek`. */
@@ -604,6 +651,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				each.liveFolders.map((folder) => ({ ...folder, profile: each.id })),
 			),
 			archive: archiveShown(),
+			closedTabs: profile.closed.length,
 			agent,
 			nowPlaying: nowPlaying(),
 			peek: peekShown(),
@@ -709,12 +757,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const publishing = yield* makeTimer
 		let publishedAt = 0
+		/** The history the palette's view has, by identity: each change makes a new one. */
+		let sentHistory: ReadonlyArray<HistoryEntry> | null = null
 
 		const sendState = () => {
 			if (tearingDown()) return
 			publishedAt = performance.now()
 			const encoded = encodeState(state())
 
+			// The palette searches the history, which goes to its view alone, before the state that opens it, and
+			// again only once it changed.
+			if (overlay?._tag === "Palette" && sentHistory !== profile.history) {
+				sentHistory = profile.history
+				if (!overlayView.webContents.isDestroyed())
+					overlayView.webContents.send(Channel.history, encodeHistory(profile.history))
+			}
 			const toolbars = [...littleArcs.values()].map((little) => little.toolbar)
 			for (const { webContents } of [ui, overlayView, ...toolbars]) {
 				if (!webContents.isDestroyed()) webContents.send(Channel.state, encoded)
@@ -1301,13 +1358,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Only the first call for a tab does anything, and nothing is closed twice. While the window
 		 * closes, its tabs go with it and stay as they were saved.
 		 */
-		const close = (id: TabId) => {
+		const close = (id: TabId, reopenable = !actingForAgent) => {
 			if (tearingDown()) return
 			const open = tabs.get(id)
 			if (open === undefined) return
 			// Out of the map first: the extensions' `removeTab` below calls back into this.
 			tabs.delete(id)
 			const owner = open.profile
+			const place = placeInZone(owner.order, id)
+			if (reopenable && place !== undefined) {
+				owner.closed = withClosed(owner.closed, {
+					...place,
+					url: urlOf(open),
+					title: titleOf(open),
+					favicon: open.favicon,
+					history: historyOf(open),
+				})
+			}
 			const wasActive = owner.activeTabId === id
 			const after = withoutTab(owner.order, owner.activeTabId, id)
 			owner.order = after.order
@@ -1578,7 +1645,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 									label: other.name,
 									click: () => {
 										openTab(other, urlOf(open), true, "Today")
-										close(id)
+										// Moved, not closed: ⇧⌘T would bring it back twice.
+										close(id, false)
 									},
 								})),
 							},
@@ -1604,6 +1672,86 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			]).popup({ window })
 		}
 
+		const historySave = yield* makeTimer
+
+		/**
+		 * Writes each profile's history that changed since it was last written. `flush` is how, as for the
+		 * tabs (`save`).
+		 */
+		const saveHistory = (flush: (file: string, text: string) => void = write) => {
+			historySave.cancel()
+			for (const each of profiles) {
+				if (!each.historyChanged) continue
+				each.historyChanged = false
+				flush(join(each.dir, savedHistory.name), savedHistory.write(each.history))
+			}
+		}
+
+		const changeHistory = (owner: Profile, history: ReadonlyArray<HistoryEntry>) => {
+			if (history === owner.history) return
+			owner.history = history
+			owner.historyChanged = true
+			// At most one write per delay: a page rewriting its URL all the time must not put it off forever.
+			historySave.startIfIdle(
+				HISTORY_SAVE_DELAY_MS,
+				Effect.sync(() => saveHistory()),
+			)
+		}
+
+		/**
+		 * The tab's page went to `url` now, named `title` ("" until it names itself). A page that rewrote its
+		 * address in place, as a map or a video's time does, takes the place of the visit before it.
+		 */
+		const remember = (open: OpenTab, url: string, title: string, inPage: boolean) => {
+			const previous = open.visited
+			const before = open.committed
+			open.visited = url
+			open.url = url
+			open.committed = historyOf(open)
+			// A rewrite in place keeps Back and Forward as they were; a new page within it (`pushState`, a
+			// fragment) adds an entry, and going Back or Forward moves along them.
+			const rewritten =
+				inPage &&
+				before !== null &&
+				open.committed !== null &&
+				before.index === open.committed.index &&
+				before.entries.length === open.committed.entries.length
+			const replacing = rewritten && previous !== null ? previous : undefined
+			changeHistory(
+				open.profile,
+				recordVisit(open.profile.history, { url, title, favicon: null }, Date.now(), replacing),
+			)
+		}
+
+		/**
+		 * The page named itself, or showed its icon. An inline (`data:`) icon is left out: the history is
+		 * written whole on every change, and those can be large.
+		 */
+		const describePage = (
+			owner: Profile,
+			page: { readonly url: string; readonly title: string; readonly favicon: string | null },
+		) =>
+			changeHistory(
+				owner,
+				describeVisit(owner.history, {
+					...page,
+					favicon: page.favicon?.startsWith("data:") === true ? null : page.favicon,
+				}),
+			)
+
+		/**
+		 * ⇧⌘T: brings back the profile's last closed tab, asleep where it was in its zone, and selects it,
+		 * which wakes it with its Back and Forward as they were.
+		 */
+		const reopenClosedTab = () => {
+			const closed = profile.closed.pop()
+			if (closed === undefined) return
+			const open = addTab(profile, closed.zone, closed)
+			open.history = closed.history
+			profile.order = moveTab(profile.order, open.id, closed.zone, closed.index, withZone)
+			select(open.id)
+		}
+
 		/**
 		 * Puts a new tab of `owner`'s in `zone`, asleep: a new Today tab at the top of Today, as in Arc, and
 		 * a restored or imported Favorite or Pinned tab at the end of its zone.
@@ -1620,6 +1768,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				title: page.title ?? "",
 				favicon: page.favicon ?? null,
 				history: null,
+				committed: null,
+				visited: null,
 				lastShown: Date.now(),
 				heardAt: null,
 				media: null,
@@ -1699,6 +1849,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			attach(open, view)
 			const { history } = open
 			open.history = null
+			// Until its page commits, the history it wakes with is the one it closes with.
+			if (history !== null) open.committed = history
 			if (history === null) void view.webContents.loadURL(open.url)
 			else void view.webContents.navigationHistory.restore(history)
 			return view
@@ -1740,25 +1892,41 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				owner.extensions.selectTab(current.webContents)
 			}
 
+			// A page from Peek or a Little Arc was visited before it was a tab's.
+			if (contents.getURL() !== "") remember(open, contents.getURL(), contents.getTitle(), false)
+
 			contents.on("did-start-loading", publish)
 			contents.on("did-stop-loading", publish)
-			contents.on("page-title-updated", publish)
-			// A new document starts with no media of its own: the old one's report goes, and the player with it.
-			contents.on("did-navigate", () => {
+			contents.on("page-title-updated", (_event, title, explicitSet) => {
+				open.title = title
+				// A title Chromium made up from the address is not the page's name.
+				if (explicitSet) describePage(owner, { url: contents.getURL(), title, favicon: null })
+				publish()
+			})
+			// Until the page names itself, a visit keeps the title and icon its URL had.
+			contents.on("did-navigate", (_event, url) => {
+				remember(open, url, "", false)
 				// Its matches were the page it left; the find bar closes with them.
 				if (finding?.tab === open.id) closeOverlay()
+				// A new document starts with no media of its own: the old one's report goes, and the player with it.
 				open.media = null
 				open.heardAt = contents.isCurrentlyAudible() ? performance.now() : null
 				publish()
 			})
 			contents.on("found-in-page", (_event, result) => foundInPage(open.id, result))
-			contents.on("did-navigate-in-page", publish)
+			// Within the page, the document's title is already what it is; Electron gives the URL for none.
+			contents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+				const title = contents.getTitle()
+				if (isMainFrame) remember(open, url, title === url ? "" : title, true)
+				publish()
+			})
 			contents.on("audio-state-changed", ({ audible }) => {
 				if (audible) open.heardAt = performance.now()
 				publish()
 			})
 			contents.on("page-favicon-updated", (_event, favicons) => {
 				open.favicon = favicons[0] ?? null
+				describePage(owner, { url: contents.getURL(), title: "", favicon: open.favicon })
 				publish()
 			})
 			contents.setWindowOpenHandler(({ url: target, disposition }) => {
@@ -2049,11 +2217,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const sleep = (open: OpenTab) => {
 			const contents = live(open)
 			if (contents === undefined) return
-			const entries = contents.navigationHistory.getAllEntries()
 			open.url = urlOf(open)
 			open.title = titleOf(open)
-			open.history =
-				entries.length === 0 ? null : { entries, index: contents.navigationHistory.getActiveIndex() }
+			open.history = historyOf(open)
 			closePage(open)
 			publish()
 		}
@@ -2085,7 +2251,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const open = tabs.get(id)
 				return open === undefined ? [] : [archivingOf(open)]
 			})
-			for (const id of ids) close(id)
+			// Tabs the browser archived on its own were not closed by the user, so ⇧⌘T leaves them be; cleared
+			// ones it brings back, as it does any other closed tab.
+			const reopenable = Match.value(reason).pipe(
+				Match.when("Archived", () => false),
+				Match.when("Cleared", () => !actingForAgent),
+				Match.exhaustive,
+			)
+			for (const id of ids) close(id, reopenable)
 			void runFork(archiveStore.add(owner.id, leaving, reason).pipe(Effect.andThen(publishState)))
 		}
 
@@ -2574,6 +2747,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				order: [],
 				activeTabId: null,
 				liveFolders: saved.liveFolders,
+				closed: [],
+				history: saved.history,
+				historyChanged: false,
 				pinned: Option.getOrElse(saved.pinned, (): ReadonlySet<string> => new Set()),
 				decisions: saved.decisions,
 				savedSnapshot: "",
@@ -2642,6 +2818,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					yield* storage.read(join(dir, savedPinnedExtensions.name)),
 				),
 				decisions: decodeDecisions(yield* storage.read(join(dir, "site-permissions.json"))),
+				history: savedHistory.read(yield* storage.read(join(dir, savedHistory.name))),
 			})
 		})
 		/** One profile is made at a time, so the next one's name, theme and icon follow from it. */
@@ -2774,7 +2951,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			sender === overlayView.webContents ||
 			[...littleArcs.values()].some((little) => little.toolbar.webContents === sender)
 		ipcMain.on(Channel.ready, (event) => {
-			if (fromUi(event.sender)) publish()
+			if (!fromUi(event.sender)) return
+			// A view that loaded again has nothing yet.
+			if (event.sender === overlayView.webContents) sentHistory = null
+			publish()
 		})
 		ipcMain.on(Channel.command, (event, raw: unknown) => {
 			if (!fromUi(event.sender)) return
@@ -2814,6 +2994,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		window.on("close", () => {
 			// Saved while the pages still answer, before closing makes them unreadable.
 			save(writeFileSync)
+			saveHistory(writeFileSync)
 			windowClosing = true
 			stopAnimation()
 			overlayDeadline.cancel()
@@ -2856,7 +3037,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			refreshDefaultBrowser()
 		})
 		// A change saved on a delay is written before the browser quits.
-		app.on("before-quit", () => save(writeFileSync))
+		app.on("before-quit", () => {
+			save(writeFileSync)
+			saveHistory(writeFileSync)
+		})
 		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
 		// Links from other apps, the one that launched Bark first, each in a Little Arc of its own.
 		incomingLinks.take(openLittleArc)
@@ -2924,6 +3108,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Match.when("CloseTab", () => {
 					if (profile.activeTabId !== null) close(profile.activeTabId)
 				}),
+				Match.when("ReopenClosedTab", reopenClosedTab),
 				Match.when("DuplicateTab", () => {
 					if (tab !== undefined) openTab(profile, tab.getURL(), true, "Today")
 				}),
@@ -3001,7 +3186,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			openTab: (url: string, activate: boolean, zone: TabZone) =>
 				openTab(profile, url, activate, zone).id,
 			select,
-			close,
+			/** An agent's close: its tabs stay out of the ones ⇧⌘T brings back. */
+			close: (id: TabId) => close(id, false),
+			/**
+			 * Does what an agent asked for. The tabs it closes, one by one, by group or with an action, stay
+			 * out of the ones ⇧⌘T brings back, which are the user's.
+			 */
+			forAgent: <A>(act: () => A): A => {
+				actingForAgent = true
+				try {
+					return act()
+				} finally {
+					actingForAgent = false
+				}
+			},
 			move,
 			setSitePermission,
 			zoomSite,

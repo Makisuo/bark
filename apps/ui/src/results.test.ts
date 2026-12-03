@@ -58,6 +58,7 @@ const browser: BrowserState = {
 	groups: [],
 	liveFolders: [],
 	archive: { after: "12Hours", tabs: [] },
+	closedTabs: 0,
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: null,
 	peek: null,
@@ -80,34 +81,37 @@ const label = (item: PaletteItem) =>
 		Search: ({ input }) => input,
 		SwitchTab: ({ tab }) => tab.title,
 		RestoreTab: ({ tab }) => tab.title,
+		OpenHistory: ({ entry }) => entry.title,
 		RunAction: ({ title }) => title,
 	})
 
 const labels = (query: string, title: string, state: BrowserState = browser) =>
-	paletteSections(state, query)
+	paletteSections(state, [], query)
 		.filter((section) => section.title === title)
 		.flatMap((section) => section.items.map(label))
 
 describe("paletteSections", () => {
 	it("suggests the other open tabs and some actions before anything is typed", () => {
-		const sections = paletteSections(browser, "")
+		const sections = paletteSections(browser, [], "")
 		expect(sections.map((section) => section.title)).toEqual(["Open Tabs", "Suggestions"])
 		expect(labels("", "Open Tabs")).toEqual(["Hacker News", "Arc Browser"])
 		expect(labels("", "Suggestions")).toContain("Copy URL")
 	})
 
 	it("keeps the suggestions under the active tab's own address", () => {
-		const titles = paletteSections(browser, "https://github.com/Effect-TS/ui").map((each) => each.title)
+		const titles = paletteSections(browser, [], "https://github.com/Effect-TS/ui").map(
+			(each) => each.title,
+		)
 		expect(titles).toEqual(["Go to", "Open Tabs", "Suggestions"])
 	})
 
 	it("puts where the typed text goes first: an address as it resolves", () => {
-		const first = paletteSections(browser, " example.com ")[0]?.items[0]
+		const first = paletteSections(browser, [], " example.com ")[0]?.items[0]
 		expect(first).toMatchObject({ _tag: "Go", input: "example.com", url: "https://example.com" })
 	})
 
 	it("searches for text that is not an address", () => {
-		const first = paletteSections(browser, "effect ui docs")[0]?.items[0]
+		const first = paletteSections(browser, [], "effect ui docs")[0]?.items[0]
 		expect(first).toMatchObject({ _tag: "Search", input: "effect ui docs" })
 	})
 
@@ -125,8 +129,27 @@ describe("paletteSections", () => {
 	it("leaves out actions that cannot run now", () => {
 		expect(labels("back", "Commands")).not.toContain("Back")
 		const withHistory = { ...browser, tabs: tabs.map((each) => ({ ...each, canGoBack: true })) }
-		const titles = paletteSections(withHistory, "back").flatMap((section) => section.items.map(label))
+		const titles = paletteSections(withHistory, [], "back").flatMap((section) => section.items.map(label))
 		expect(titles).toContain("Back")
+	})
+
+	it("finds pages the profile visited before under the open tabs, but not those a tab is on", () => {
+		const visit = (url: string, title: string) => ({ url, title, favicon: null, lastVisit: 0 })
+		const withHistory = [
+			visit("https://arc.net/max", "Arc Max"),
+			visit("https://arc.net/", "Arc Browser"),
+			visit("https://effect.website/docs", "Effect Documentation"),
+		]
+		const titled = (query: string, title: string) =>
+			paletteSections(browser, withHistory, query)
+				.filter((section) => section.title === title)
+				.flatMap((section) => section.items.map(label))
+		const titles = paletteSections(browser, withHistory, "arc").map((section) => section.title)
+		expect(titles.indexOf("Open Tabs")).toBeLessThan(titles.indexOf("History"))
+		expect(titled("arc", "Open Tabs")).toContain("Arc Browser")
+		expect(titled("arc", "History")).toEqual(["Arc Max"])
+		expect(titled("docs", "History")).toEqual(["Effect Documentation"])
+		expect(titled("", "History")).toEqual([])
 	})
 })
 
@@ -152,7 +175,7 @@ describe("archived tabs in the palette", () => {
 	})
 
 	it("offers none before anything is typed", () => {
-		expect(paletteSections(withArchive, "").map((section) => section.title)).not.toContain("Archive")
+		expect(paletteSections(withArchive, [], "").map((section) => section.title)).not.toContain("Archive")
 	})
 })
 

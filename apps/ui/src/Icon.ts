@@ -66,6 +66,7 @@ export type Glyph =
 	| "space"
 	| "new-tab"
 	| "archive"
+	| "reopen"
 
 export const Icon = <M>(h: Html.H<M>, glyph: Glyph) =>
 	h.span.class("icon", `icon-${glyph}`).attr("aria-hidden", "true")
@@ -78,7 +79,7 @@ export const ProfileIconView = <M>(h: Html.H<M>, icon: ProfileIcon) =>
 
 export const Mark = <M>(h: Html.H<M>) => h.span.class("mark").attr("aria-hidden", "true")
 
-/** The tab's favicon, or its title's first letter on a tile while it has none. */
+/** The tab's or visited page's favicon, or its title's first letter on a tile while it has none. */
 export const Favicon = <M>(h: Html.H<M>, tab: Pick<Tab | ArchivedTab, "title" | "url" | "favicon">) =>
 	tab.favicon === null
 		? h.span.class("favicon placeholder").children(titleOf(tab).slice(0, 1).toUpperCase())

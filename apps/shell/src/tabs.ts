@@ -100,3 +100,21 @@ export interface Wakefulness {
 
 export const sleepy = ({ current, busy, lastShown }: Wakefulness, now: number) =>
 	!current && !busy && now - lastShown >= SLEEP_AFTER_MS
+
+/** How many closed tabs a profile can bring back with ⇧⌘T; the oldest are forgotten. */
+export const MAX_CLOSED_TABS = 25
+
+/** Where the tab sits: its zone, and its place among that zone's tabs, as `moveTab` counts it. */
+export const placeInZone = (
+	order: ReadonlyArray<Placed>,
+	id: TabId,
+): { readonly zone: TabZone; readonly index: number } | undefined => {
+	const placed = order.find((each) => each.id === id)
+	if (placed === undefined) return undefined
+	const inZone = sidebarOrder(order).filter((each) => each.zone === placed.zone)
+	return { zone: placed.zone, index: inZone.indexOf(placed) }
+}
+
+/** The closed tabs with `closed` on top, the one ⇧⌘T brings back next. */
+export const withClosed = <T>(stack: ReadonlyArray<T>, closed: T): Array<T> =>
+	[...stack, closed].slice(-MAX_CLOSED_TABS)

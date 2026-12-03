@@ -7,4 +7,6 @@ export const Channel = {
 	media: "bark:media",
 	/** The shell asking a tab's page to play, pause or skip (`MediaAction`). */
 	mediaAction: "bark:media-action",
+	/** The active profile's browsing history, to the command palette's view while it is open. */
+	history: "bark:history",
 } as const

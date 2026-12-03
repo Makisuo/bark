@@ -3,6 +3,7 @@ import { Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	savedAgent,
+	savedHistory,
 	savedIntro,
 	savedLayout,
 	savedLiveFolders,
@@ -94,5 +95,22 @@ describe("savedPinnedExtensions", () => {
 	it("reads back the pinned ids", () => {
 		const pinned = new Set(["aaaa", "bbbb"])
 		expect(savedPinnedExtensions.read(savedPinnedExtensions.write(pinned))).toEqual(Option.some(pinned))
+	})
+})
+
+describe("savedHistory", () => {
+	it("reads back what it wrote", () => {
+		const history = [{ url: "https://a.example/", title: "A", favicon: null, lastVisit: 1 }]
+		expect(savedHistory.read(savedHistory.write(history))).toEqual(history)
+	})
+
+	it("drops only the entries it cannot read", () => {
+		const text = '[{"url":"https://a.example/","title":"A","favicon":null,"lastVisit":1},{"url":3}]'
+		expect(savedHistory.read(text).map((entry) => entry.url)).toEqual(["https://a.example/"])
+	})
+
+	it("reads a missing or broken file as no history", () => {
+		expect(savedHistory.read(undefined)).toEqual([])
+		expect(savedHistory.read("{")).toEqual([])
 	})
 })

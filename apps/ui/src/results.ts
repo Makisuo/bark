@@ -1,6 +1,7 @@
 /**
  * What the command palette lists for a query, as sections in the order it shows them: where the typed
- * text goes, the open tabs it matches, the archived tabs it matches, and the browser's actions it matches. With nothing typed, or only
+ * text goes, the open tabs it matches, the archived tabs it matches, the pages in the profile's history it
+ * matches that are neither open nor archived, and the browser's actions it matches. With nothing typed, or only
  * the active tab's own address, it suggests the other open tabs and a few actions. Pure, so it is tested without a browser.
  */
 import {
@@ -11,6 +12,7 @@ import {
 	actionTitle,
 	type ArchivedTab,
 	type BrowserState,
+	type History,
 	resolveInput,
 	searchUrl,
 	type Tab,
@@ -27,6 +29,8 @@ export type PaletteItem = Data.TaggedEnum<{
 	SwitchTab: { readonly tab: Tab }
 	/** A tab in the profile's Archive, opened again as a Today tab. */
 	RestoreTab: { readonly tab: ArchivedTab }
+	/** A page the profile visited before. */
+	OpenHistory: { readonly entry: History[number] }
 	RunAction: { readonly action: Action; readonly title: string }
 }>
 export const PaletteItem = Data.taggedEnum<PaletteItem>()
@@ -38,6 +42,7 @@ export interface PaletteSection {
 
 const MAX_TABS = 6
 const MAX_ARCHIVED = 4
+const MAX_HISTORY = 6
 const MAX_ACTIONS = 8
 /** The actions offered before anything is typed, where they apply. */
 const SUGGESTED: ReadonlyArray<ActionId> = [
@@ -81,7 +86,11 @@ export const archiveMatches = (tabs: ReadonlyArray<ArchivedTab>, query: string):
 		: rank(tabs, (tab) => best(fuzzyScore(text, titleOf(tab)), fuzzyScore(text, bareUrl(tab.url))))
 }
 
-export const paletteSections = (browser: BrowserState, query: string): Array<PaletteSection> => {
+export const paletteSections = (
+	browser: BrowserState,
+	history: History,
+	query: string,
+): Array<PaletteSection> => {
 	const text = query.trim()
 	const others = browser.tabs.filter((tab) => tab.id !== browser.activeTabId)
 	const actions = ACTIONS.filter((action) => actionAvailable(action.id, browser)).map((action) =>
@@ -113,6 +122,12 @@ export const paletteSections = (browser: BrowserState, query: string): Array<Pal
 		browser.archive.tabs.filter((tab) => !openUrls.has(tab.url)),
 		text,
 	)
+	// Nor from the history, which also has every page an open or archived tab is on.
+	const shown = new Set([...openUrls, ...browser.archive.tabs.map((tab) => tab.url)])
+	const visited = rank(
+		history.filter((entry) => !shown.has(entry.url)),
+		(entry) => best(fuzzyScore(text, entry.title), fuzzyScore(text, bareUrl(entry.url))),
+	)
 	const matched = rank(actions, ({ action, title }) =>
 		best(fuzzyScore(text, title), fuzzyScore(text, action.title)),
 	)
@@ -127,6 +142,10 @@ export const paletteSections = (browser: BrowserState, query: string): Array<Pal
 		...section(
 			"Archive",
 			archived.slice(0, MAX_ARCHIVED).map((tab) => PaletteItem.RestoreTab({ tab })),
+		),
+		...section(
+			"History",
+			visited.slice(0, MAX_HISTORY).map((entry) => PaletteItem.OpenHistory({ entry })),
 		),
 		...section("Commands", matched.slice(0, MAX_ACTIONS)),
 	]

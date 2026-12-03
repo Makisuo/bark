@@ -11,7 +11,7 @@
  * on, so opening only turns on `open` and the compositor animates layers that are already rasterized.
  * Inserted on open instead, its first frame had to lay out and paint the whole panel, and missed.
  */
-import { type ActionId, BrowserState, paletteModeOf, ShellCommand } from "@bark/protocol"
+import { type ActionId, BrowserState, History, paletteModeOf, ShellCommand } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Schema, Stream } from "effect"
@@ -26,6 +26,7 @@ const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite })
 
 const PaletteMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
+	ChangedHistory: { history: History },
 	UpdatedQuery: { value: Schema.String },
 	PressedKey: { key: Schema.String },
 	HoveredResult: { index: Schema.Int, at: Point },
@@ -38,6 +39,8 @@ const PaletteModel = Schema.Struct({
 	browser: Schema.NullOr(BrowserState),
 	/** What the palette was open on when it closed, which it keeps showing while it fades. */
 	leaving: Schema.NullOr(BrowserState),
+	/** The profile's history, which the shell sends while the palette is open. */
+	history: History,
 	query: Schema.String,
 	/** The highlighted result, counted through the sections; Enter runs it. */
 	highlighted: Schema.Int,
@@ -76,6 +79,7 @@ const GLYPHS = {
 	NewTab: "plus",
 	OpenLocation: "search",
 	CloseTab: "close",
+	ReopenClosedTab: "reopen",
 	DuplicateTab: "duplicate",
 	CopyUrl: "link",
 	Reload: "reload",
@@ -129,15 +133,18 @@ const scrollToTop = HtmlCommand.scrollIntoView(FirstSection, silent, { block: "s
  * The sections for the state and query last asked about. A hover or an arrow key renders the palette
  * again on the same state and query, which need not match every tab and action again.
  */
-const sectionsCache = new WeakMap<BrowserState, { query: string; sections: Array<PaletteSection> }>()
+const sectionsCache = new WeakMap<
+	BrowserState,
+	{ query: string; history: History; sections: Array<PaletteSection> }
+>()
 
 const sectionsOf = (model: PaletteModel): Array<PaletteSection> => {
 	const shown = shownOf(model)
 	if (shown === null) return []
 	const cached = sectionsCache.get(shown)
-	if (cached?.query === model.query) return cached.sections
-	const sections = paletteSections(shown, model.query)
-	sectionsCache.set(shown, { query: model.query, sections })
+	if (cached?.query === model.query && cached.history === model.history) return cached.sections
+	const sections = paletteSections(shown, model.history, model.query)
+	sectionsCache.set(shown, { query: model.query, history: model.history, sections })
 	return sections
 }
 
@@ -155,6 +162,7 @@ const commandFor = (item: PaletteItem, browser: BrowserState): ShellCommand => {
 		Search: ({ input }) => open(input),
 		SwitchTab: ({ tab: target }) => ShellCommand.cases.SelectTab.make({ id: target.id }),
 		RestoreTab: ({ tab: archived }) => ShellCommand.cases.RestoreArchivedTab.make({ id: archived.id }),
+		OpenHistory: ({ entry }) => open(entry.url),
 		RunAction: ({ action }) => ShellCommand.cases.RunAction.make({ id: action.id }),
 	})
 }
@@ -241,6 +249,12 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 			h.span.class("palette-detail").children(displayAddress(tab.url)),
 			h.span.class("palette-hint").children("Restore from Archive"),
 		],
+		OpenHistory: ({ entry }) => [
+			Favicon(h, entry),
+			h.span.class("palette-title").children(titleOf(entry)),
+			h.span.class("palette-detail").children(displayAddress(entry.url)),
+			h.span.class("palette-hint").children(destination),
+		],
 		RunAction: ({ action, title }) => [
 			Icon(h, GLYPHS[action.id]),
 			h.span.class("palette-title").children(title),
@@ -284,9 +298,10 @@ const Results = (h: H, model: PaletteModel, browser: BrowserState) => {
 }
 
 const PaletteNoDeps = PaletteDef.make({
-	init: () => ({ browser: null, leaving: null, query: "", highlighted: 0, pointer: null }),
+	init: () => ({ browser: null, leaving: null, history: [], query: "", highlighted: 0, pointer: null }),
 	update: {
 		ChangedBrowserState: changedBrowserState,
+		ChangedHistory: ($, { history }) => $.evolve({ history }),
 		UpdatedQuery: ($, { value }) => $.evolve({ query: value, highlighted: 0 }),
 		PressedKey: pressedKey,
 		HoveredResult: ($, { index, at }) =>
@@ -310,6 +325,12 @@ const PaletteNoDeps = PaletteDef.make({
 			"browserState",
 			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.states)).pipe(
 				Stream.map((state) => PaletteMessage.ChangedBrowserState({ state })),
+			),
+		),
+		Subscription.make(
+			"history",
+			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.histories)).pipe(
+				Stream.map((history) => PaletteMessage.ChangedHistory({ history })),
 			),
 		),
 	],

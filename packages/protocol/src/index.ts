@@ -164,6 +164,8 @@ export const BrowserState = Schema.Struct({
 	liveFolders: Schema.Array(LiveFolder),
 	/** The active profile's Archive (`archive.ts`). */
 	archive: Archive,
+	/** How many of the active profile's closed tabs ⇧⌘T can bring back (`ReopenClosedTab`). */
+	closedTabs: Schema.Int,
 	agent: AgentState,
 	/** The sidebar's media player, or `null` while no tab off screen has media playing or paused. */
 	nowPlaying: Schema.NullOr(NowPlaying),
@@ -345,6 +347,7 @@ export {
 	Peek,
 	PEEK_HEADER_HEIGHT,
 } from "./links.ts"
+export { describeVisit, History, HistoryEntry, isRemembered, MAX_HISTORY, recordVisit } from "./history.ts"
 export {
 	isItemTab,
 	LiveFolder,

@@ -419,7 +419,9 @@ export const serveControl = Effect.gen(function* () {
 		group_ungroup: ({ tabs }, { client }) =>
 			enterBrowser(client.id, "group_ungroup").pipe(Effect.map(() => browser.ungroup(tabs))),
 		group_close: ({ group }, { client }) =>
-			enterBrowser(client.id, "group_close").pipe(Effect.map(() => browser.closeGroup(group))),
+			enterBrowser(client.id, "group_close").pipe(
+				Effect.map(() => browser.forAgent(() => browser.closeGroup(group))),
+			),
 
 		action_list: (_, { client }) =>
 			enterBrowser(client.id, "action_list").pipe(
@@ -439,7 +441,11 @@ export const serveControl = Effect.gen(function* () {
 				Effect.andThen(Effect.suspend(() => guardSite(client.id, activeUrl()))),
 				Effect.andThen(
 					actionAvailable(id, browser.state())
-						? Effect.sync(() => browser.run(ShellCommand.cases.RunAction.make({ id })))
+						? Effect.sync(() =>
+								browser.forAgent(() =>
+									browser.run(ShellCommand.cases.RunAction.make({ id })),
+								),
+							)
 						: Effect.fail(fail("NotAvailable", `${id} cannot run now`)),
 				),
 			),

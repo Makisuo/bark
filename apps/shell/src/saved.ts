@@ -4,7 +4,7 @@
  * as the value a first launch has) and the text to write. Pure, so it is tested without Electron;
  * `storage.ts` does the reading and writing.
  */
-import { clampSidebarWidth, type LiveFolder, SIDEBAR_WIDTH } from "@bark/protocol"
+import { clampSidebarWidth, HistoryEntry, type LiveFolder, SIDEBAR_WIDTH } from "@bark/protocol"
 import { Option, Schema } from "effect"
 import { SavedLiveFolders } from "./live-folders.ts"
 import { SavedTabs } from "./tabs.ts"
@@ -102,4 +102,19 @@ export const savedPinnedExtensions = {
 	read: (text: string | undefined): Option.Option<ReadonlySet<string>> =>
 		Option.map(decodePinnedExtensions(text), ({ pinned }) => new Set(pinned)),
 	write: (pinned: ReadonlySet<string>) => encodePinnedExtensions({ pinned: [...pinned] }),
+}
+
+const HistoryJson = Schema.fromJsonString(Schema.Array(HistoryEntry))
+/** Each entry on its own, so one that is not what this writes costs that entry, not the whole history. */
+const decodeEntries = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Unknown)))
+const decodeEntry = Schema.decodeUnknownOption(HistoryEntry)
+
+/** A profile's browsing history, newest first (`@bark/protocol`'s `history.ts`). */
+export const savedHistory = {
+	name: "history.json",
+	read: (text: string | undefined): ReadonlyArray<HistoryEntry> =>
+		Option.getOrElse(decodeEntries(text), () => []).flatMap((each) =>
+			Option.match(decodeEntry(each), { onNone: () => [], onSome: (entry) => [entry] }),
+		),
+	write: Schema.encodeSync(HistoryJson),
 }

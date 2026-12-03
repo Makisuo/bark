@@ -1,0 +1,71 @@
+/**
+ * A profile's browsing history: every page it visited, once each, newest first, as the command palette
+ * searches it. The shell sends it to the palette's view on a channel of its own (`Channel.history`),
+ * only while the palette is open, rather than in `BrowserState`, which goes everywhere on every change,
+ * agents included. Pure, so the shell's bookkeeping is tested without Electron.
+ */
+import { Schema } from "effect"
+
+export const HistoryEntry = Schema.Struct({
+	url: Schema.String,
+	title: Schema.String,
+	/** Its icon's URL as the shell last saw it. Inline (`data:`) icons are not kept: the file would swell. */
+	favicon: Schema.NullOr(Schema.String),
+	/** When it was last visited, in ms since the epoch. */
+	lastVisit: Schema.Finite,
+})
+export type HistoryEntry = typeof HistoryEntry.Type
+
+/** What is sent to the palette, newest first. */
+export const History = Schema.Array(HistoryEntry)
+export type History = typeof History.Type
+
+/** How many pages a profile remembers; the oldest go first. */
+export const MAX_HISTORY = 1000
+
+/** Only web pages are remembered: not `about:`, `data:`, extension pages or the browser's own. */
+export const isRemembered = (url: string) => /^https?:\/\//i.test(url)
+
+/**
+ * The history with `url` visited at `at`: moved to the front, keeping the title and icon it had until the
+ * page says otherwise, and the oldest dropped past `MAX_HISTORY`. `replacing` is the URL the visit takes
+ * the place of, which is forgotten: the page rewrote its address in place. A URL that is not remembered changes
+ * nothing.
+ */
+export const recordVisit = (
+	history: ReadonlyArray<HistoryEntry>,
+	page: { readonly url: string; readonly title: string; readonly favicon: string | null },
+	at: number,
+	replacing?: string,
+): ReadonlyArray<HistoryEntry> => {
+	if (!isRemembered(page.url)) return history
+	const before =
+		history.find((entry) => entry.url === page.url) ?? history.find((entry) => entry.url === replacing)
+	const entry: HistoryEntry = {
+		url: page.url,
+		title: page.title === "" ? (before?.title ?? "") : page.title,
+		favicon: page.favicon ?? before?.favicon ?? null,
+		lastVisit: at,
+	}
+	return [entry, ...history.filter((each) => each.url !== page.url && each.url !== replacing)].slice(
+		0,
+		MAX_HISTORY,
+	)
+}
+
+/**
+ * The history with the title or icon of the page at `url` as it now is, where it was; a URL not in it
+ * changes nothing. An empty title or no icon leaves the one it had.
+ */
+export const describeVisit = (
+	history: ReadonlyArray<HistoryEntry>,
+	page: { readonly url: string; readonly title: string; readonly favicon: string | null },
+): ReadonlyArray<HistoryEntry> => {
+	const at = history.findIndex((entry) => entry.url === page.url)
+	const before = history[at]
+	if (before === undefined) return history
+	const title = page.title === "" ? before.title : page.title
+	const favicon = page.favicon ?? before.favicon
+	if (title === before.title && favicon === before.favicon) return history
+	return history.with(at, { ...before, title, favicon })
+}
