@@ -32,6 +32,8 @@ export const makePrompts = () => {
 	let held: Array<Held> = []
 	/** Each tab's grants from Allow Once, by origin and permission. */
 	const grants = new Map<TabId, Set<string>>()
+	/** What each tab's page was refused by a dismissed prompt, which it is not asked again until it goes. */
+	const dismissals = new Map<TabId, Set<string>>()
 	let lastId = 0
 
 	/** Takes the request out before answering it, so an answer never reaches Chromium twice. */
@@ -79,6 +81,20 @@ export const makePrompts = () => {
 				if (granted !== undefined) answer(request, granted)
 			}
 		},
+		/**
+		 * Refuses the request, and the page is not asked for those permissions again: a page that asks again
+		 * whenever it is refused would otherwise keep the prompt, and the window under it, from going.
+		 */
+		dismiss: (id: PromptId) => {
+			const request = held.find((each) => each.id === id)
+			if (request === undefined) return
+			const dismissed = dismissals.get(request.tab) ?? new Set()
+			for (const permission of request.permissions) dismissed.add(grantKey(request.origin, permission))
+			dismissals.set(request.tab, dismissed)
+			answer(request, false)
+		},
+		dismissed: (tab: TabId, origin: string, permission: SitePermission) =>
+			dismissals.get(tab)?.has(grantKey(origin, permission)) ?? false,
 		/** Allows the page in `tab` these permissions for `origin` until it navigates or closes. */
 		grantOnce: (tab: TabId, origin: string, permissions: ReadonlyArray<SitePermission>) => {
 			const granted = grants.get(tab) ?? new Set()
@@ -87,10 +103,14 @@ export const makePrompts = () => {
 		},
 		grantedOnce: (tab: TabId, origin: string, permission: SitePermission) =>
 			grants.get(tab)?.has(grantKey(origin, permission)) ?? false,
-		/** The tab's page went (it closed, slept or navigated): its requests are refused and its grants end. */
+		/**
+		 * The tab's page went (it closed, slept or navigated): its requests are refused, and its grants and
+		 * dismissals end.
+		 */
 		forget: (tab: TabId) => {
 			for (const request of held.filter((each) => each.tab === tab)) answer(request, false)
 			grants.delete(tab)
+			dismissals.delete(tab)
 		},
 	}
 }

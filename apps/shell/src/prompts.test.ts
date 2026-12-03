@@ -71,6 +71,18 @@ describe("makePrompts", () => {
 		expect(prompts.grantedOnce(OTHER_TAB, MEET, "Location")).toBe(true)
 	})
 
+	it("refuses a dismissed request and remembers it until the page goes", () => {
+		const prompts = makePrompts()
+		const { answers, respond } = recorder()
+		const { id } = prompts.add(camera, respond)
+		prompts.dismiss(id)
+		expect(answers).toEqual([false])
+		expect(prompts.dismissed(TAB, MEET, "Camera")).toBe(true)
+		expect(prompts.dismissed(TAB, MEET, "Microphone")).toBe(false)
+		prompts.forget(TAB)
+		expect(prompts.dismissed(TAB, MEET, "Camera")).toBe(false)
+	})
+
 	it("grants once only to the origin and permissions it was given", () => {
 		const prompts = makePrompts()
 		prompts.grantOnce(TAB, MEET, ["Camera"])

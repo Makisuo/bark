@@ -1273,7 +1273,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			stackOverlay()
 			layout()
 			profile.extensions.selectTab(view.webContents)
-			if (overlay === null) view.webContents.focus()
+			// The prompt leaves the keyboard to the page; anything else over it keeps it.
+			if (overlay === null || overlay._tag === "PermissionPrompt") view.webContents.focus()
 			// A request the tab made in the background is asked now that it shows.
 			syncPrompt()
 			publish()
@@ -1431,11 +1432,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (overlay._tag === "Find") stopFinding()
 			// Peek's page goes at once; its frame fades in the overlay's view.
 			if (overlay._tag === "Peek") dropPeek()
+			// The prompt never had the keyboard, so it leaves it wherever it is (the page, or the sidebar).
+			const hadKeyboard = overlay._tag !== "PermissionPrompt"
 			overlay = null
 			overlayExiting = true
 			overlayDeadline.restart(deadline, Effect.sync(finishOverlayExit))
-			const focused = active() ?? ui.webContents
-			focused.focus()
+			if (hadKeyboard) (active() ?? ui.webContents).focus()
 			// The palette or a popover opened over a prompt; closed, it gives the prompt back.
 			syncPrompt()
 			publish()
@@ -1516,7 +1518,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					savePermissions(withAnswer(owner.decisions, origin, asking, setting), owner),
 				),
 				Match.when("AllowOnce", () => prompts.grantOnce(tab, origin, asking)),
-				Match.when("Dismiss", () => prompts.refuse(id)),
+				Match.when("Dismiss", () => prompts.dismiss(id)),
 				Match.exhaustive,
 			)
 			settlePrompts()
@@ -1538,12 +1540,19 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const tab = tabIdOf(contents)
 			const origin = originOf(details.requestingUrl)
 			const verdict = verdictFor(owner.decisions, origin, permissions, grantedOnceIn(tab, origin))
+			// Asked again for what this page was refused by a dismissed prompt, it is refused without asking.
+			const dismissed =
+				tab !== undefined &&
+				origin !== null &&
+				undecided(owner.decisions, origin, permissions, grantedOnceIn(tab, origin)).every(
+					(permission) => prompts.dismissed(tab, origin, permission),
+				)
 			const immediate = Match.value(verdict).pipe(
 				Match.when("Allow", () => true),
 				Match.when("Block", () => false),
 				// Without a tab to prompt in, or an origin to remember, there is nobody to ask.
 				Match.when("Ask", () =>
-					tab === undefined || origin === null || tearingDown() ? false : undefined,
+					tab === undefined || origin === null || dismissed || tearingDown() ? false : undefined,
 				),
 				Match.exhaustive,
 			)
@@ -2533,6 +2542,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				open.heardAt = contents.isCurrentlyAudible() ? performance.now() : null
 				publish()
 			})
+			// The page keeps the keyboard while its prompt shows, so Escape there dismisses the prompt.
+			contents.on("before-input-event", (event, input) => {
+				if (input.type !== "keyDown" || input.key !== "Escape") return
+				if (overlay?._tag !== "PermissionPrompt" || shownTab() !== open) return
+				const request = prompts.first(open.id)
+				if (request === undefined) return
+				event.preventDefault()
+				answerPrompt(request.id, "Dismiss")
+			})
 			contents.on("found-in-page", (_event, result) => foundInPage(open.id, result))
 			// Within the page, the document's title is already what it is; Electron gives the URL for none.
 			contents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
@@ -2544,12 +2562,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (audible) open.heardAt = performance.now()
 				publish()
 			})
-			contents.on("did-frame-navigate", (_event, url, _code, _text, isMainFrame, processId, routingId) => {
-				const frame = webFrameMain.fromId(processId, routingId)
-				if (frame !== undefined && boostFor(owner.boosts, url) !== undefined) boostFrame(owner, frame)
-				// A frame that asked and then went elsewhere no longer waits for an answer.
-				if (!isMainFrame) dropLeftFrames(open.id)
-			})
+			contents.on(
+				"did-frame-navigate",
+				(_event, url, _code, _text, isMainFrame, processId, routingId) => {
+					const frame = webFrameMain.fromId(processId, routingId)
+					if (frame !== undefined && boostFor(owner.boosts, url) !== undefined)
+						boostFrame(owner, frame)
+					// A frame that asked and then went elsewhere no longer waits for an answer.
+					if (!isMainFrame) dropLeftFrames(open.id)
+				},
+			)
 			// A crashed page asks nothing any more; reloading it starts afresh.
 			contents.on("render-process-gone", () => {
 				prompts.forget(open.id)

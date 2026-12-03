@@ -32,7 +32,9 @@ export const decodeDecisions = (text: string | undefined): ReadonlyArray<Decisio
 /** The origin a page's permissions are kept under, or `null` for a page without one (`about:blank`). */
 export const originOf = (url: string): string | null => {
 	if (!URL.canParse(url)) return null
-	const { origin } = new URL(url)
+	const { origin, protocol, host } = new URL(url)
+	// The URL standard gives an extension's pages no origin, but each extension is one, as in Chrome.
+	if (protocol === "chrome-extension:" && host !== "") return `${protocol}//${host}`
 	return origin === "null" ? null : origin
 }
 

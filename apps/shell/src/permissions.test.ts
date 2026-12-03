@@ -40,6 +40,10 @@ describe("originOf", () => {
 		expect(originOf("http://localhost:5173/a/b?c#d")).toBe("http://localhost:5173")
 	})
 
+	it("is the extension for an extension's page", () => {
+		expect(originOf("chrome-extension://abcdef/popup.html?x")).toBe("chrome-extension://abcdef")
+	})
+
 	it.each([["about:blank"], ["data:text/html,hi"], [""], ["not a url"]])("has none for %s", (url) => {
 		expect(originOf(url)).toBeNull()
 	})
