@@ -1,4 +1,4 @@
-import { CONTENT_INSET } from "@bark/protocol"
+import { CONTENT_INSET, PEEK_HEADER_HEIGHT } from "@bark/protocol"
 
 export interface Bounds {
 	readonly x: number
@@ -45,6 +45,43 @@ export const findBounds = (tab: Bounds): Bounds => {
 		height: FIND_BAR_HEIGHT + FIND_SHADOW_ROOM * 2,
 	}
 }
+
+/** How far Peek's card stands in from the tab it floats over, at most, on each side. */
+const PEEK_MARGIN = 48
+/** Peek's card is never wider than this: past it, a page reads better as a tab. */
+const PEEK_MAX_WIDTH = 1180
+
+/**
+ * Where Peek floats over the tab at `tab`: its card, centred over the tab and stood in from its edges,
+ * and the page inside it, under the card's header.
+ */
+export const peekBounds = (tab: Bounds): { readonly card: Bounds; readonly page: Bounds } => {
+	const margin = Math.min(PEEK_MARGIN, Math.round(tab.width * 0.06))
+	const width = Math.max(0, Math.min(PEEK_MAX_WIDTH, tab.width - margin * 2))
+	const card = {
+		x: tab.x + Math.round((tab.width - width) / 2),
+		y: tab.y + Math.round(margin / 2),
+		width,
+		height: Math.max(0, tab.height - margin),
+	}
+	return {
+		card,
+		page: {
+			x: card.x,
+			y: card.y + PEEK_HEADER_HEIGHT,
+			width: card.width,
+			height: Math.max(0, card.height - PEEK_HEADER_HEIGHT),
+		},
+	}
+}
+
+/** Where a Little Arc's page sits in its window: under the toolbar, inset from the other edges. */
+export const littleArcPageBounds = (width: number, height: number, toolbar: number): Bounds => ({
+	x: CONTENT_INSET,
+	y: toolbar,
+	width: Math.max(0, width - CONTENT_INSET * 2),
+	height: Math.max(0, height - toolbar - CONTENT_INSET),
+})
 
 /**
  * CSS's `cubic-bezier(x1, y1, x2, y2)` as a function of time in [0, 1], so the shell can move the tab on

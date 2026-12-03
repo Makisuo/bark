@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { cubicBezier, findBounds, tabBounds } from "./layout.ts"
+import { PEEK_HEADER_HEIGHT } from "@bark/protocol"
+import { cubicBezier, findBounds, littleArcPageBounds, peekBounds, tabBounds } from "./layout.ts"
 
 describe("cubicBezier", () => {
 	it("is the identity for the linear curve", () => {
@@ -33,5 +34,30 @@ describe("findBounds", () => {
 
 	it("lines the bar up with the left edge of a tab too narrow for it", () => {
 		expect(findBounds({ x: 260, y: 8, width: 200, height: 584 }).x).toBe(244)
+	})
+})
+
+describe("peekBounds", () => {
+	it("centres the card over the tab, with the page under its header", () => {
+		const { card, page } = peekBounds({ x: 260, y: 8, width: 1000, height: 800 })
+		expect(card).toEqual({ x: 308, y: 32, width: 904, height: 752 })
+		expect(page).toEqual({
+			x: 308,
+			y: 32 + PEEK_HEADER_HEIGHT,
+			width: 904,
+			height: 752 - PEEK_HEADER_HEIGHT,
+		})
+	})
+
+	it("keeps a wide tab's card to a page's width", () => {
+		const { card } = peekBounds({ x: 0, y: 0, width: 2400, height: 1200 })
+		expect(card.width).toBe(1180)
+		expect(card.x).toBe(610)
+	})
+})
+
+describe("littleArcPageBounds", () => {
+	it("puts the page under the toolbar, inset from the other edges", () => {
+		expect(littleArcPageBounds(960, 700, 40)).toEqual({ x: 8, y: 40, width: 944, height: 652 })
 	})
 })

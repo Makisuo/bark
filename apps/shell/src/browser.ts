@@ -33,6 +33,11 @@ import {
 	type MediaAction,
 	MediaReport,
 	type NowPlaying,
+	type LittleArc,
+	LITTLE_ARC_TOOLBAR_HEIGHT,
+	LittleArcId,
+	type LittleArcNavigation,
+	type Peek,
 	type TabGroup,
 	type BrowserState,
 	Channel,
@@ -105,7 +110,9 @@ import {
 } from "./media.ts"
 import { nowPlayingOf, playingTab } from "./now-playing.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
-import { findBounds, sidebarEasing, tabBounds } from "./layout.ts"
+import { findBounds, littleArcPageBounds, peekBounds, sidebarEasing, tabBounds } from "./layout.ts"
+import { sameSite } from "./link-sites.ts"
+import { IncomingLinks } from "./links.ts"
 import {
 	type Decision,
 	decodeDecisions,
@@ -173,6 +180,18 @@ const INTRO_EXIT_DEADLINE_MS = 1500
  * (`StartedIntro`) must not leave the browser without a window: past this it shows anyway.
  */
 const INTRO_START_DEADLINE_MS = 2000
+/** The UI's build draws a Little Arc's toolbar when it is loaded with this and the window's id. */
+const littleArcQuery = (id: LittleArcId) => ({ view: "little", id })
+/** A Little Arc opens small, as Arc's does: a glance at a link, not a second browser. */
+const LITTLE_ARC_WIDTH = 960
+const LITTLE_ARC_HEIGHT = 700
+/**
+ * What a shortcut does to the page the user is looking at when that is not a tab's: a Little Arc's, or
+ * Peek's. Every other action runs on the main window (a Little Arc brings it forward first).
+ */
+const PageAction = Schema.Literals(["CloseTab", "CopyUrl", "Reload", "GoBack", "GoForward", "OpenDevTools"])
+type PageAction = typeof PageAction.Type
+const isPageAction = Schema.is(PageAction)
 /** Chrome Web Store ids to install at startup if missing, comma separated: a dev and test convenience. */
 const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) => id !== "")
 
@@ -313,6 +332,23 @@ interface SleepingTab {
 	readonly favicon?: string | null | undefined
 }
 
+/** The page in Peek, floating over `opener`, the Favorite or Pinned tab whose link opened it. */
+interface PeekPage {
+	readonly owner: Profile
+	readonly view: WebContentsView
+	readonly opener: TabId
+}
+
+/** A Little Arc: a small window of its own, with a toolbar (the UI's build) over a page. */
+interface LittleArcWindow {
+	readonly id: LittleArcId
+	readonly owner: Profile
+	readonly window: BaseWindow
+	readonly toolbar: WebContentsView
+	readonly view: WebContentsView
+	favicon: string | null
+}
+
 export class Browser extends Context.Service<Browser>()("bark/Browser", {
 	make: Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
@@ -321,6 +357,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const arc = yield* Arc
 		const archiveStore = yield* ArchiveStore
 		const haptics = yield* Haptics
+		const incomingLinks = yield* IncomingLinks
 		/** Runs what Electron's callbacks start, which are not Effects, with the layer's services. */
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 		/** Writes the file in the background; one that cannot be written is logged (`storage.ts`). */
@@ -453,6 +490,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let admitDownload: ((contents: Electron.WebContents) => Effect.Effect<boolean>) | null = null
 		/** The tab groups, each with its tabs in the sidebar's order. A tab is in one group at most. */
 		let groups: Array<TabGroup> = []
+		/** The page in Peek while the overlay is `Peek`. */
+		let peek: PeekPage | null = null
+		/** The open Little Arc windows. */
+		const littleArcs = new Map<LittleArcId, LittleArcWindow>()
+		let lastLittleArcId = 0
+		/** Asked of the system at launch, after Make Default Browser and whenever the window comes back. */
+		let defaultBrowser = app.isDefaultProtocolClient("https")
 
 		const tabIdOf = (contents: Electron.WebContents) => tabOfContents.get(contents.id)
 
@@ -562,6 +606,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			archive: archiveShown(),
 			agent,
 			nowPlaying: nowPlaying(),
+			peek: peekShown(),
+			littleArcs: [...littleArcs.values()].map(littleArcOf),
+			defaultBrowser,
 		})
 
 		/**
@@ -574,6 +621,35 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return {
 				after,
 				tabs: showing ? archived.map((tab) => ({ ...tab, favicon: iconUrl(tab.favicon) })) : [],
+			}
+		}
+
+		/** The page in Peek and its card, as the overlay's view draws the card's frame around it. */
+		const peekShown = (): Peek | null => {
+			if (overlay?._tag !== "Peek" || peek === null) return null
+			const contents = peek.view.webContents
+			if (contents.isDestroyed()) return null
+			const { width, height } = window.getContentBounds()
+			return {
+				url: contents.getURL(),
+				title: contents.getTitle(),
+				loading: contents.isLoading(),
+				frame: peekBounds(tabBounds(width, height, tabLeft)).card,
+			}
+		}
+
+		const littleArcOf = (little: LittleArcWindow): LittleArc => {
+			const contents = little.view.webContents
+			const alive = !contents.isDestroyed()
+			return {
+				id: little.id,
+				profile: little.owner.id,
+				url: alive ? contents.getURL() : "",
+				title: alive ? contents.getTitle() : "",
+				favicon: iconUrl(little.favicon),
+				loading: alive && contents.isLoading(),
+				canGoBack: alive && contents.navigationHistory.canGoBack(),
+				canGoForward: alive && contents.navigationHistory.canGoForward(),
 			}
 		}
 
@@ -639,7 +715,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publishedAt = performance.now()
 			const encoded = encodeState(state())
 
-			for (const { webContents } of [ui, overlayView]) {
+			const toolbars = [...littleArcs.values()].map((little) => little.toolbar)
+			for (const { webContents } of [ui, overlayView, ...toolbars]) {
 				if (!webContents.isDestroyed()) webContents.send(Channel.state, encoded)
 			}
 			for (const listener of listeners) listener()
@@ -746,11 +823,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Whether the overlay's view is over the page: while one is open, and while it animates away. */
 		const overlayShown = () => overlay !== null || overlayExiting
 
-		/** Over everything while shown; otherwise at the bottom, under the UI's view, still drawing. */
-		const stackOverlay = () =>
-			overlayShown()
-				? window.contentView.addChildView(overlayView)
-				: window.contentView.addChildView(overlayView, 0)
+		/**
+		 * Over everything while shown; otherwise at the bottom, under the UI's view, still drawing. The
+		 * page in Peek floats over it, inside the card the overlay draws.
+		 */
+		const stackOverlay = () => {
+			if (overlayShown()) window.contentView.addChildView(overlayView)
+			else window.contentView.addChildView(overlayView, 0)
+			if (peek !== null) window.contentView.addChildView(peek.view)
+		}
 
 		const placeActiveTab = (width: number, height: number) => {
 			const bounds = tabBounds(width, height, tabLeft)
@@ -759,6 +840,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const id of agent.driving) tabs.get(id)?.view?.setBounds(bounds)
 			// A page in its own full screen (a video's full screen button) fills the window, sidebar and all.
 			shown?.view?.setBounds(shown.id === fullScreenTab ? { x: 0, y: 0, width, height } : bounds)
+			if (peek !== null) {
+				peek.view.setBounds(peekBounds(bounds).page)
+				// The card the overlay draws around it moves with it.
+				publish()
+			}
 		}
 
 		const layout = () => {
@@ -827,6 +913,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (next === undefined) return
 			// The find bar searches one page, so it closes when another is shown, as Arc's does.
 			if (overlay?._tag === "Find" && finding?.tab !== id) closeOverlay()
+			// Peek floats over the tab it was opened from; going to another tab leaves it.
+			if (overlay?._tag === "Peek") closeOverlay()
 			hide(shownTab(), next)
 			if (profile !== next.profile) showProfile(next.profile)
 			profile.activeTabId = id
@@ -934,6 +1022,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const selectProfile = (next: Profile) => {
 			if (next === profile) return
+			// Peek floats over a tab of the profile on screen, and goes with it.
+			if (overlay?._tag === "Peek") closeOverlay()
 			hide(shownTab())
 			showProfile(next)
 			if (profile.activeTabId !== null) return select(profile.activeTabId)
@@ -960,6 +1050,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlayExiting = false
 			// Another overlay in the find bar's place ends its search.
 			if (overlay?._tag === "Find" && next._tag !== "Find") stopFinding()
+			if (next._tag !== "Peek") dropPeek()
 			overlay = next
 			overlayFits = next._tag === "Find" ? "FindBar" : "Window"
 			stackOverlay()
@@ -990,6 +1081,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (overlay === null) return
 			const deadline = overlay._tag === "Intro" ? INTRO_EXIT_DEADLINE_MS : OVERLAY_EXIT_DEADLINE_MS
 			if (overlay._tag === "Find") stopFinding()
+			// Peek's page goes at once; its frame fades in the overlay's view.
+			if (overlay._tag === "Peek") dropPeek()
 			overlay = null
 			overlayExiting = true
 			overlayDeadline.restart(deadline, Effect.sync(finishOverlayExit))
@@ -1221,6 +1314,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (isDriven(id)) agent = { ...agent, driving: agent.driving.filter((each) => each !== id) }
 			openers.delete(id)
 			closePage(open)
+			// Peek goes with the tab it floats over.
+			if (peek?.opener === id && overlay?._tag === "Peek") closeOverlay()
 			if (wasActive) {
 				owner.activeTabId = null
 				// Another profile's tab closing picks its next tab without putting that profile on screen.
@@ -1233,9 +1328,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		const contextMenu = (contents: Electron.WebContents, params: Electron.ContextMenuParams) => {
+		/** The page's menu; `pageOwner` is the profile of a page that is no tab's (Peek's, a Little Arc's). */
+		const contextMenu = (
+			contents: Electron.WebContents,
+			params: Electron.ContextMenuParams,
+			pageOwner?: Profile,
+		) => {
 			const contentsTab = tabIdOf(contents)
-			const owner = (contentsTab === undefined ? undefined : tabs.get(contentsTab)?.profile) ?? profile
+			const owner =
+				pageOwner ??
+				(contentsTab === undefined ? undefined : tabs.get(contentsTab)?.profile) ??
+				profile
 			const items: Array<MenuItemConstructorOptions> = []
 			if (params.linkURL !== "") {
 				items.push(
@@ -1590,10 +1693,39 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Gives the tab its page and loads it: where it was, with its history, when it slept before. */
 		const wake = (open: OpenTab): WebContentsView => {
-			const owner = open.profile
 			const view = new WebContentsView({
-				webPreferences: { session: owner.session, sandbox: true, contextIsolation: true },
+				webPreferences: { session: open.profile.session, sandbox: true, contextIsolation: true },
 			})
+			attach(open, view)
+			const { history } = open
+			open.history = null
+			if (history === null) void view.webContents.loadURL(open.url)
+			else void view.webContents.navigationHistory.restore(history)
+			return view
+		}
+
+		/**
+		 * Whether a link the tab opens in a new tab floats in Peek instead, as in Arc: a link from a Favorite
+		 * or Pinned tab on screen to another site. A tab an agent drives opens its tabs as tabs.
+		 */
+		const peeks = (open: OpenTab, contents: Electron.WebContents, target: string) => {
+			const zone = placeOf(open.id)?.zone
+			return (
+				(zone === "Favorite" || zone === "Pinned") &&
+				open.profile === profile &&
+				profile.activeTabId === open.id &&
+				overlay === null &&
+				!drivenOrOpenedByDriven(contents) &&
+				!sameSite(contents.getURL(), target)
+			)
+		}
+
+		/**
+		 * Makes `view` the tab's page: the extensions learn of it, and the browser hears what it does. A
+		 * woken tab's page is new; a page from Peek or a Little Arc is already loaded and keeps its history.
+		 */
+		const attach = (open: OpenTab, view: WebContentsView) => {
+			const owner = open.profile
 			view.setBorderRadius(10)
 			const contents = view.webContents
 			open.view = view
@@ -1633,6 +1765,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// A popup with window features (OAuth sign-in, a payment sheet) stays a real window, so
 				// `window.opener` keeps working; links that open a tab become one.
 				if (disposition === "new-window") return { action: "allow" }
+				if (disposition === "foreground-tab" && peeks(open, contents, target)) {
+					openPeek(owner, target, open.id)
+					return { action: "deny" }
+				}
 				const opened = openTab(owner, target, disposition !== "background-tab", "Today")
 				openers.set(opened.id, open.id)
 				return { action: "deny" }
@@ -1644,12 +1780,250 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			contents.on("destroyed", () => {
 				if (open.contents === contents) close(open.id)
 			})
+		}
 
-			const { history } = open
-			open.history = null
-			if (history === null) void contents.loadURL(open.url)
-			else void contents.navigationHistory.restore(history)
+		/** A page of `owner`'s for Peek or a Little Arc, which may become a tab's (`attach`). */
+		const loosePage = (owner: Profile) => {
+			const view = new WebContentsView({
+				webPreferences: { session: owner.session, sandbox: true, contextIsolation: true },
+			})
+			view.setBorderRadius(10)
 			return view
+		}
+
+		/** Closes a page no tab has: Peek's, or a Little Arc's. */
+		const closeLoosePage = (view: WebContentsView) => {
+			if (!view.webContents.isDestroyed()) view.webContents.close()
+		}
+
+		/**
+		 * Floats `url` in Peek over the tab `opener`, a Favorite or Pinned tab, whose link opened it. Escape, a
+		 * press outside it or another overlay closes it; Open in Tab keeps it as a Today tab.
+		 */
+		const openPeek = (owner: Profile, url: string, opener: TabId) => {
+			dropPeek()
+			const view = loosePage(owner)
+			const contents = view.webContents
+			const current = () => peek?.view === view
+			peek = { owner, view, opener }
+			contents.on("did-start-loading", publish)
+			contents.on("did-stop-loading", publish)
+			contents.on("page-title-updated", publish)
+			contents.on("did-navigate", publish)
+			contents.on("did-navigate-in-page", publish)
+			// A link in Peek that opens a tab opens a real one, and that tab takes Peek's place on screen.
+			contents.setWindowOpenHandler(({ url: target, disposition }) => {
+				if (disposition === "new-window") return { action: "allow" }
+				const opened = openTab(owner, target, disposition !== "background-tab", "Today")
+				openers.set(opened.id, opener)
+				return { action: "deny" }
+			})
+			contents.on("did-create-window", (popup) => windowOpeners.set(popup.webContents.id, opener))
+			contents.on("before-input-event", (event, input) => {
+				if (!current() || input.type !== "keyDown" || input.key !== "Escape") return
+				event.preventDefault()
+				closeOverlay()
+			})
+			contents.on("context-menu", (_event, params) => {
+				if (current()) contextMenu(contents, params, owner)
+			})
+			// The page closed itself (`window.close()`) or its renderer went: its view must not stay over the tab.
+			contents.on("destroyed", () => {
+				if (!current()) return
+				peek = null
+				if (!tearingDown()) window.contentView.removeChildView(view)
+				if (overlay?._tag === "Peek") closeOverlay()
+			})
+			openOverlay(Overlay.cases.Peek.make({}), false)
+			contents.focus()
+			void contents.loadURL(url)
+		}
+
+		/** Takes Peek's page away and closes it. */
+		const dropPeek = () => {
+			if (peek === null) return
+			const { view } = peek
+			peek = null
+			if (!tearingDown()) window.contentView.removeChildView(view)
+			closeLoosePage(view)
+		}
+
+		/** Keeps the page in Peek as a Today tab, as it is, history and all, and goes to it. */
+		const openPeekInTab = () => {
+			if (peek === null || peek.view.webContents.isDestroyed()) return
+			const { owner, view, opener } = peek
+			// No longer Peek's: closing the overlay leaves it open.
+			peek = null
+			const contents = view.webContents
+			const open = addTab(owner, "Today", { url: contents.getURL(), title: contents.getTitle() })
+			openers.set(open.id, opener)
+			attach(open, view)
+			closeOverlay()
+			select(open.id)
+		}
+
+		/** Loads the UI's build in `contents`, as the page `query` names, or the sidebar without one. */
+		const loadUi = (contents: Electron.WebContents, query?: Record<string, string>) => {
+			if (UI_URL === undefined) return contents.loadFile(UI_FILE, query === undefined ? {} : { query })
+			return contents.loadURL(
+				query === undefined ? UI_URL : `${UI_URL}?${new URLSearchParams(query).toString()}`,
+			)
+		}
+
+		/** The Little Arc whose window has the keyboard, if one does. */
+		const focusedLittleArc = () => {
+			const focused = BaseWindow.getFocusedWindow()
+			return [...littleArcs.values()].find((little) => little.window === focused)
+		}
+
+		/**
+		 * Opens a link from another app in a Little Arc, as Arc does: a small window of its own, in the
+		 * profile on screen, with a toolbar to go back, copy the link, or move the page into the main window.
+		 */
+		const openLittleArc = (url: string) => {
+			if (tearingDown()) return
+			lastLittleArcId += 1
+			const id = LittleArcId.make(String(lastLittleArcId))
+			const owner = profile
+			const littleWindow = new BaseWindow({
+				width: LITTLE_ARC_WIDTH,
+				height: LITTLE_ARC_HEIGHT,
+				minWidth: 420,
+				minHeight: 320,
+				center: true,
+				titleBarStyle: "hiddenInset",
+				trafficLightPosition: { x: 14, y: 13 },
+				vibrancy: "sidebar",
+				visualEffectState: "followWindow",
+				show: false,
+			})
+			// The toolbar is the whole window, under the page: its colour frames the page as the sidebar's does.
+			const toolbar = new WebContentsView({
+				webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true },
+			})
+			toolbar.setBackgroundColor("#00000000")
+			const view = loosePage(owner)
+			view.setBorderRadius(8)
+			littleWindow.contentView.addChildView(toolbar)
+			littleWindow.contentView.addChildView(view)
+			const little: LittleArcWindow = { id, owner, window: littleWindow, toolbar, view, favicon: null }
+			littleArcs.set(id, little)
+			const current = () => littleArcs.get(id) === little
+			const place = () => {
+				const { width, height } = littleWindow.getContentBounds()
+				toolbar.setBounds({ x: 0, y: 0, width, height })
+				view.setBounds(littleArcPageBounds(width, height, LITTLE_ARC_TOOLBAR_HEIGHT))
+			}
+			place()
+			littleWindow.on("resize", place)
+			littleWindow.on("closed", () => {
+				// Moved into the main window, the page lives on as a tab; only the toolbar goes.
+				if (current()) {
+					littleArcs.delete(id)
+					closeLoosePage(view)
+				}
+				if (!toolbar.webContents.isDestroyed()) toolbar.webContents.close()
+				publish()
+			})
+
+			const contents = view.webContents
+			contents.on("did-start-loading", publish)
+			contents.on("did-stop-loading", publish)
+			contents.on("page-title-updated", publish)
+			contents.on("did-navigate", publish)
+			contents.on("did-navigate-in-page", publish)
+			contents.on("page-favicon-updated", (_event, favicons) => {
+				little.favicon = favicons[0] ?? null
+				publish()
+			})
+			// A link that opens a tab opens it in the main window, as Arc's Little Arc does.
+			contents.setWindowOpenHandler(({ url: target, disposition }) => {
+				if (disposition === "new-window") return { action: "allow" }
+				const activate = disposition !== "background-tab"
+				openTab(owner, target, activate, "Today")
+				if (activate) window.focus()
+				return { action: "deny" }
+			})
+			contents.on("context-menu", (_event, params) => {
+				if (current()) contextMenu(contents, params, owner)
+			})
+			contents.on("destroyed", () => {
+				if (current() && !littleWindow.isDestroyed()) littleWindow.close()
+			})
+
+			void loadUi(toolbar.webContents, littleArcQuery(id))
+			void contents.loadURL(url)
+			// Like the main window, it stays out of sight for agents' `hidden` and `background` launches.
+			if (WINDOW_MODE === "background") littleWindow.showInactive()
+			else if (WINDOW_MODE !== "hidden") littleWindow.show()
+			contents.focus()
+			publish()
+		}
+
+		/** Moves a Little Arc's page into the main window as a Today tab, as it is, and closes the Little Arc. */
+		const openLittleArcInWindow = (id: LittleArcId) => {
+			const little = littleArcs.get(id)
+			if (little === undefined || little.view.webContents.isDestroyed()) return
+			littleArcs.delete(id)
+			little.window.contentView.removeChildView(little.view)
+			const contents = little.view.webContents
+			const open = addTab(little.owner, "Today", {
+				url: contents.getURL(),
+				title: contents.getTitle(),
+				favicon: little.favicon,
+			})
+			attach(open, little.view)
+			little.window.close()
+			select(open.id)
+			window.show()
+			window.focus()
+		}
+
+		const navigateLittleArc = (id: LittleArcId, navigation: LittleArcNavigation) => {
+			const contents = littleArcs.get(id)?.view.webContents
+			if (contents === undefined || contents.isDestroyed()) return
+			Match.value(navigation).pipe(
+				Match.when("Back", () => contents.navigationHistory.goBack()),
+				Match.when("Forward", () => contents.navigationHistory.goForward()),
+				Match.when("Reload", () => contents.reload()),
+				Match.exhaustive,
+			)
+		}
+
+		/** What a shortcut does to a page that is not a tab's; `closePage` is what closing it means there. */
+		const runPageAction = (contents: Electron.WebContents, id: PageAction, closePage: () => void) => {
+			if (contents.isDestroyed()) return
+			const history = contents.navigationHistory
+			Match.value(id).pipe(
+				Match.when("CloseTab", closePage),
+				Match.when("CopyUrl", () => clipboard.writeText(contents.getURL())),
+				Match.when("Reload", () => contents.reload()),
+				Match.when("GoBack", () => {
+					if (history.canGoBack()) history.goBack()
+				}),
+				Match.when("GoForward", () => {
+					if (history.canGoForward()) history.goForward()
+				}),
+				Match.when("OpenDevTools", () => contents.openDevTools()),
+				Match.exhaustive,
+			)
+		}
+
+		/**
+		 * Asks the system to make Bark the default browser, for http and https links. macOS asks the user to
+		 * confirm, so whether it is is asked again when the window has the focus back.
+		 */
+		const makeDefaultBrowser = () => {
+			app.setAsDefaultProtocolClient("http")
+			app.setAsDefaultProtocolClient("https")
+			refreshDefaultBrowser()
+		}
+
+		const refreshDefaultBrowser = () => {
+			const now = app.isDefaultProtocolClient("https")
+			if (now === defaultBrowser) return
+			defaultBrowser = now
+			publish()
 		}
 
 		/** Closes the tab's page, if it has one, and forgets it; the tab itself is the caller's. */
@@ -1898,7 +2272,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					}
 				},
 				MoveTab: ({ id, zone, index }) => move(id, zone, index),
-				RunAction: ({ id }) => runAction(id),
+				RunAction: ({ id }) => runUserAction(id),
 				OpenPalette: ({ mode }) => openPalette(mode),
 				OpenSiteControls: ({ anchor }) => openSiteControls(anchor),
 				FindInPage: ({ text, forward }) => findInPage(text, forward),
@@ -1965,6 +2339,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ForgetArchivedTab: ({ id }) =>
 					void runFork(archiveStore.forget(profile.id, id).pipe(Effect.andThen(publishState))),
 				SetArchiveAfter: ({ after }) => setArchiveAfter(after),
+				OpenPeekInTab: openPeekInTab,
+				NavigateLittleArc: ({ id, navigation }) => navigateLittleArc(id, navigation),
+				CopyLittleArcUrl: ({ id }) => {
+					const contents = littleArcs.get(id)?.view.webContents
+					if (contents !== undefined && !contents.isDestroyed())
+						clipboard.writeText(contents.getURL())
+				},
+				OpenLittleArcInWindow: ({ id }) => openLittleArcInWindow(id),
 			})
 
 		/** The profile a live folder is in, and the folder. */
@@ -2311,6 +2693,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (neighbour !== undefined) selectProfile(neighbour)
 			}
 			for (const { id } of target.order) close(id)
+			// Its Little Arcs and its Peek go too: moved into the window later, they would bring it back.
+			if (peek?.owner === target && overlay?._tag === "Peek") closeOverlay()
+			for (const little of [...littleArcs.values()]) if (little.owner === target) little.window.close()
 			profiles.splice(profiles.indexOf(target), 1)
 			archiveStore.close(target.id)
 			saveProfiles()
@@ -2385,7 +2770,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		for (const { ready } of started) yield* ready
 
 		const fromUi = (sender: Electron.WebContents) =>
-			sender === ui.webContents || sender === overlayView.webContents
+			sender === ui.webContents ||
+			sender === overlayView.webContents ||
+			[...littleArcs.values()].some((little) => little.toolbar.webContents === sender)
 		ipcMain.on(Channel.ready, (event) => {
 			if (fromUi(event.sender)) publish()
 		})
@@ -2434,13 +2821,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		window.on("closed", () => app.quit())
 		layout()
 		stackOverlay()
-		if (UI_URL !== undefined) {
-			void ui.webContents.loadURL(UI_URL)
-			void overlayView.webContents.loadURL(`${UI_URL}?${new URLSearchParams(OVERLAY_QUERY).toString()}`)
-		} else {
-			void ui.webContents.loadFile(UI_FILE)
-			void overlayView.webContents.loadFile(UI_FILE, { query: OVERLAY_QUERY })
-		}
+		void loadUi(ui.webContents)
+		void loadUi(overlayView.webContents, OVERLAY_QUERY)
 		// The intro's cover hides the browser from the window's first frame, so the window waits for it.
 		ui.webContents.once("did-finish-load", () =>
 			overlay?._tag === "Intro"
@@ -2470,10 +2852,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		// Back from another app, the folders catch up on what changed meanwhile.
 		window.on("focus", () => {
 			if (performance.now() - liveFoldersReadAt > LIVE_FOLDER_STALE_MS) refreshLiveFolders()
+			// The user may have changed the default browser in System Settings meanwhile, or confirmed Bark.
+			refreshDefaultBrowser()
 		})
 		// A change saved on a delay is written before the browser quits.
 		app.on("before-quit", () => save(writeFileSync))
 		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
+		// Links from other apps, the one that launched Bark first, each in a Little Arc of its own.
+		incomingLinks.take(openLittleArc)
 
 		const cycle = (step: number) => {
 			const { order, activeTabId } = profile
@@ -2507,7 +2893,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 		}
 
-		/** Runs one of the browser's actions, from the app menu, the sidebar or the palette. */
+		/**
+		 * Runs an action the user asked for, from the app menu, the sidebar or the palette. In a Little Arc a
+		 * page's shortcuts act on its page, and any other brings the main window forward; over Peek they act
+		 * on the page in Peek, and ⌘W closes it. Agents' actions (`runAction`) always go to the main window.
+		 */
+		const runUserAction = (id: ActionId): void => {
+			const little = focusedLittleArc()
+			if (little !== undefined) {
+				if (isPageAction(id))
+					return runPageAction(little.view.webContents, id, () => little.window.close())
+				window.show()
+				window.focus()
+			} else if (overlay?._tag === "Peek" && peek !== null && isPageAction(id)) {
+				return runPageAction(peek.view.webContents, id, closeOverlay)
+			}
+			runAction(id)
+		}
+
+		/** Runs one of the browser's actions on the main window and its active tab. */
 		const runAction = (id: ActionId): void => {
 			if (!actionAvailable(id, state())) return
 			// Any action but the two that open the palette ends it, as picking the action in it would. The
@@ -2576,6 +2980,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Match.when("PlayIntro", () => openOverlay(Overlay.cases.Intro.make({}))),
 						Match.when("FindInPage", openFind),
 						Match.whenOr("FindNext", "FindPrevious", (way) => findAgain(way === "FindNext")),
+						Match.when("MakeDefaultBrowser", makeDefaultBrowser),
 						Match.exhaustive,
 					),
 			)
@@ -2583,6 +2988,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		return {
 			runAction,
+			/** Runs an action from the app menu: on a Little Arc's or Peek's page when that is in front. */
+			runUserAction,
 			run,
 			state,
 			window,

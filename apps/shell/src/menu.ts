@@ -41,6 +41,7 @@ const ACCELERATORS = {
 	FindInPage: "CmdOrCtrl+F",
 	FindNext: "CmdOrCtrl+G",
 	FindPrevious: "Shift+CmdOrCtrl+G",
+	MakeDefaultBrowser: undefined,
 } satisfies Record<ActionId, string | undefined>
 
 const separator: MenuItemConstructorOptions = { type: "separator" }
@@ -54,7 +55,7 @@ export const installMenu = Effect.gen(function* () {
 	const item = (id: ActionId): MenuItemConstructorOptions => ({
 		label: actionOf(id).title,
 		accelerator: ACCELERATORS[id],
-		click: () => browser.runAction(id),
+		click: () => browser.runUserAction(id),
 	})
 	const menu = Menu.buildFromTemplate([
 		{ role: "appMenu" },
@@ -69,6 +70,7 @@ export const installMenu = Effect.gen(function* () {
 				item("CopyUrl"),
 				separator,
 				item("ImportFromArc"),
+				item("MakeDefaultBrowser"),
 			],
 		},
 		// The standard Edit menu, written out to hold Find as macOS apps do.

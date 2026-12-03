@@ -5622,3 +5622,176 @@ button.arc-card:disabled:active {
 		}
 	}
 }
+
+/*
+ * Peek (`Peek.ts`), after Arc's: a card floating over the tab a Favorite's or Pinned tab's link opened it
+ * from, over a dim. The overlay's view draws the dim and the card with its header; the page is a view of
+ * its own the shell lays over the card under the header, so the card's body is never seen. `--peek-x`,
+ * `--peek-y`, `--peek-width` and `--peek-height` are the card in the window. It rises into place, and
+ * on its way out the dim and the header fade while the page is already gone.
+ */
+.peek-scrim {
+	position: fixed;
+	inset: 0;
+	background: var(--palette-dim);
+	transition: opacity 150ms ease-out;
+}
+
+@starting-style {
+	.peek-scrim {
+		opacity: 0;
+	}
+}
+
+.peek-card {
+	position: fixed;
+	left: var(--peek-x);
+	top: var(--peek-y);
+	width: var(--peek-width);
+	height: var(--peek-height);
+	border-radius: 12px;
+	background: var(--palette);
+	box-shadow: var(--palette-shadow);
+	transition:
+		transform 220ms var(--ease-out),
+		opacity 150ms ease-out;
+}
+
+@starting-style {
+	.peek-card {
+		opacity: 0;
+		transform: translateY(12px) scale(0.98);
+	}
+}
+
+.peek-layer.leaving .peek-scrim,
+.peek-layer.leaving .peek-card {
+	opacity: 0;
+	transition: opacity 140ms ease-out;
+}
+
+/* A press on Peek while it leaves lands on its dim, which ends the exit there. */
+.peek-layer.leaving .peek-card {
+	pointer-events: none;
+}
+
+.peek-header {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: var(--peek-header);
+	padding: 0 6px 0 14px;
+}
+
+.peek-heading {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	flex: 1;
+	min-width: 0;
+}
+
+.peek-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 600;
+}
+
+.peek-address {
+	flex-shrink: 0;
+	color: var(--text-muted);
+}
+
+.peek-card.loading .peek-title {
+	opacity: 0.6;
+}
+
+.peek-open,
+.little-arc-open {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 10px;
+	border-radius: 7px;
+	font-weight: 600;
+	background: var(--field);
+	box-shadow: inset 0 0 0 0.5px var(--line);
+	transition: background-color 120ms;
+}
+
+.peek-open:hover,
+.little-arc-open:hover {
+	background: var(--hover);
+}
+
+.peek-open:active,
+.little-arc-open:active {
+	background: var(--pressed);
+}
+
+.peek-open .icon {
+	width: 14px;
+	height: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.peek-card,
+	.peek-scrim {
+		transition: none;
+	}
+}
+
+/*
+ * A Little Arc (`LittleArc.ts`), after Arc's: the theme fills its window as it does the main one's, and
+ * its toolbar runs across the top over the window's own drag area. The shell lays the page under it.
+ */
+.little-arc {
+	position: fixed;
+	inset: 0;
+	color: var(--text);
+}
+
+.little-arc .backdrop {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+}
+
+.little-arc-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 0 8px 0 4px;
+	-webkit-app-region: drag;
+}
+
+.little-arc-site {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 1;
+	min-width: 0;
+	padding: 0 8px;
+}
+
+.little-arc-site .favicon {
+	flex-shrink: 0;
+}
+
+.little-arc-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 600;
+}
+
+.little-arc-address {
+	flex-shrink: 0;
+	color: var(--text-muted);
+}
+
+.little-arc-open {
+	margin-left: 4px;
+}

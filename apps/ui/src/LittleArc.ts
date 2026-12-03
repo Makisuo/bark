@@ -1,0 +1,129 @@
+/**
+ * A Little Arc's toolbar, after Arc's: a link another app opened in Bark comes up in a small window of
+ * its own, and this is drawn across that window, under its page, in the profile's theme. Its toolbar has
+ * Back, Forward and Reload, the page's title and site, Copy Link, and Open in Bark, which moves the page
+ * into the main window as a Today tab. The shell loads the UI's build with `?view=little&id=…` for it
+ * (`apps/shell/src/browser.ts`), and it reads its window's page from `BrowserState.littleArcs`.
+ */
+import {
+	BrowserState,
+	LITTLE_ARC_TOOLBAR_HEIGHT,
+	type LittleArc as LittleArcPage,
+	LittleArcId,
+	type LittleArcNavigation,
+	ShellCommand,
+} from "@bark/protocol"
+import { Component, Subscription, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Layer, Schema, Stream } from "effect"
+import { Icon } from "./Icon.ts"
+import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { ShellBridge } from "./ShellBridge.ts"
+import { displayAddress } from "./tabs.ts"
+import { shownTheme, themeStyle } from "./theme.ts"
+
+const LittleArcProps = Schema.Struct({ id: LittleArcId })
+
+const LittleArcMessage = UiSchema.TaggedEnum({
+	ChangedBrowserState: { state: BrowserState },
+	ClickedBack: {},
+	ClickedForward: {},
+	ClickedReload: {},
+	ClickedCopyLink: {},
+	ClickedOpenInBark: {},
+})
+
+const LittleArcModel = Schema.Struct({ browser: Schema.NullOr(BrowserState) })
+
+const LittleArcDef = Html.component({
+	name: "LittleArc",
+	props: LittleArcProps,
+	model: LittleArcModel,
+	message: LittleArcMessage,
+})
+
+type H = Component.Helper<typeof LittleArcDef>
+
+const navigate = (id: LittleArcId, navigation: LittleArcNavigation) =>
+	send(ShellCommand.cases.NavigateLittleArc.make({ id, navigation }))
+
+const Favicon = (h: H, page: LittleArcPage) =>
+	page.favicon === null
+		? h.span.class("favicon placeholder").children((page.title || displayAddress(page.url)).slice(0, 1))
+		: h.img.class("favicon").attrs({ src: page.favicon, alt: "" })
+
+const Toolbar = (h: H, page: LittleArcPage) =>
+	h.div
+		.class("little-arc-toolbar")
+		.style({ height: `${LITTLE_ARC_TOOLBAR_HEIGHT}px` })
+		.children(
+			h.div.class("traffic-lights"),
+			h.button
+				.class("icon-button")
+				.attrs({ title: "Back", "aria-label": "Back" })
+				.disabled(!page.canGoBack)
+				.on("click", LittleArcMessage.ClickedBack())
+				.children(Icon(h, "back")),
+			h.button
+				.class("icon-button")
+				.attrs({ title: "Forward", "aria-label": "Forward" })
+				.disabled(!page.canGoForward)
+				.on("click", LittleArcMessage.ClickedForward())
+				.children(Icon(h, "forward")),
+			h.button
+				.class("icon-button", page.loading && "loading")
+				.attrs({ title: "Reload", "aria-label": "Reload" })
+				.on("click", LittleArcMessage.ClickedReload())
+				.children(Icon(h, "reload")),
+			h.div
+				.class("little-arc-site")
+				.children(
+					Favicon(h, page),
+					h.span.class("little-arc-title").children(page.title || displayAddress(page.url)),
+					page.title !== "" &&
+						h.span.class("little-arc-address").children(displayAddress(page.url)),
+				),
+			h.button
+				.class("icon-button")
+				.attrs({ title: "Copy Link", "aria-label": "Copy Link" })
+				.on("click", LittleArcMessage.ClickedCopyLink())
+				.children(Icon(h, "link")),
+			h.button
+				.class("little-arc-open")
+				.attr("title", "Move this page into Bark's window as a tab")
+				.on("click", LittleArcMessage.ClickedOpenInBark())
+				.children("Open in Bark"),
+		)
+
+export const LittleArc = LittleArcDef.make({
+	init: () => ({ browser: null }),
+	update: {
+		ChangedBrowserState: ($, { state }) => $.evolve({ browser: state }),
+		ClickedBack: ($) => $.run(navigate($.props.id, "Back")),
+		ClickedForward: ($) => $.run(navigate($.props.id, "Forward")),
+		ClickedReload: ($) => $.run(navigate($.props.id, "Reload")),
+		ClickedCopyLink: ($) => $.run(send(ShellCommand.cases.CopyLittleArcUrl.make({ id: $.props.id }))),
+		ClickedOpenInBark: ($) =>
+			$.run(send(ShellCommand.cases.OpenLittleArcInWindow.make({ id: $.props.id }))),
+	},
+	subscriptions: () => [
+		Subscription.make(
+			"browserState",
+			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.states)).pipe(
+				Stream.map((state) => LittleArcMessage.ChangedBrowserState({ state })),
+			),
+		),
+	],
+	view: (h, model) => {
+		const { browser } = model
+		const page = browser?.littleArcs.find((each) => each.id === h.props.id)
+		// It wears the theme of the profile it opened in, whichever the main window shows.
+		const owner = browser?.profiles.find((each) => each.id === page?.profile)
+		const themed =
+			browser === null || owner === undefined ? browser : { ...browser, themeId: owner.themeId }
+		return h.div
+			.class("little-arc")
+			.style(themeStyle(shownTheme(themed).backdrop))
+			.children(h.div.class("backdrop"), page !== undefined && Toolbar(h, page))
+	},
+}).pipe(Component.provide(SendShellCommand.layer.pipe(Layer.provideMerge(ShellBridge.layer))))

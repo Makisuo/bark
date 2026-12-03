@@ -56,6 +56,9 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	archive: { after: "12Hours", tabs: [] },
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: null,
+	peek: null,
+	littleArcs: [],
+	defaultBrowser: true,
 	...overrides,
 })
 
@@ -98,6 +101,11 @@ describe("actionAvailable", () => {
 		expect(actionAvailable("NewPullRequestsFolder", browser([], { liveFolders: [folder] }))).toBe(false)
 		const elsewhere = { ...folder, profile: ProfileId.make("work") }
 		expect(actionAvailable("NewPullRequestsFolder", browser([], { liveFolders: [elsewhere] }))).toBe(true)
+	})
+
+	it("offers to make Bark the default browser only while it is not", () => {
+		expect(actionAvailable("MakeDefaultBrowser", browser([], {}))).toBe(false)
+		expect(actionAvailable("MakeDefaultBrowser", browser([], { defaultBrowser: false }))).toBe(true)
 	})
 
 	it("offers Back and Forward only when the active tab has history that way", () => {

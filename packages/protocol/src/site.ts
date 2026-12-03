@@ -26,8 +26,8 @@ export type PaletteMode = typeof PaletteMode.Type
  * the site controls with their arrow pointing at `anchor`, the button that opened them, the theme
  * editor by the sidebar's foot, a profile's name and icon editor, by its icon or name at `anchor`, the sheet that
  * imports from Arc (`BrowserState.arcImport` says how far it is), the Archive, the downloads above the
- * sidebar's foot, the find bar at the active tab's top right, or the intro, which covers the whole window
- * while it plays.
+ * sidebar's foot, the find bar at the active tab's top right, the intro, which covers the whole window
+ * while it plays, or Peek's frame around a page.
  *
  * The downloads open two ways, as Arc's bucket does: hovering its button peeks at the latest few
  * (`expanded: false`), which go again when the pointer leaves, and a click shows them all, large. `anchor`
@@ -55,6 +55,8 @@ export const Overlay = Schema.TaggedUnion({
 	 */
 	Find: { request: Schema.Int, searched: Schema.Boolean, matches: Schema.Int, active: Schema.Int },
 	Intro: {},
+	/** A page floating over the tab a link opened it from (`BrowserState.peek`). */
+	Peek: {},
 })
 export type Overlay = typeof Overlay.Type
 

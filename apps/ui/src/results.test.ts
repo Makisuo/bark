@@ -60,6 +60,9 @@ const browser: BrowserState = {
 	archive: { after: "12Hours", tabs: [] },
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: null,
+	peek: null,
+	littleArcs: [],
+	defaultBrowser: true,
 }
 
 const archived = (id: string, title: string, url: string): ArchivedTab => ({

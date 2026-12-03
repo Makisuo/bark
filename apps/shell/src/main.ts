@@ -8,6 +8,7 @@ import { Browser } from "./browser.ts"
 import { serveControl } from "./control/Control.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
+import { IncomingLinks, listenForLinks } from "./links.ts"
 import { installMenu } from "./menu.ts"
 import { Storage } from "./storage.ts"
 
@@ -36,6 +37,9 @@ void app.whenReady().then(() => {
 // A separate profile (cookies, extensions, history) for development and tests.
 if (process.env.BARK_PROFILE_DIR !== undefined) app.setPath("userData", process.env.BARK_PROFILE_DIR)
 
+// Before anything else: the link another app launched Bark to open arrives before the app is ready.
+const links = listenForLinks(process.argv)
+
 // One browser per profile: a second launch would fight the first over its storage.
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
@@ -62,7 +66,16 @@ app.on("before-quit", () => {
 const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscard(serveControl)).pipe(
 	Layer.provide(Browser.layer),
 	Layer.provide(ArchiveStore.layer),
-	Layer.provide(Layer.mergeAll(Arc.layer, GitHub.layer, Haptics.layer, Storage.layer, NodeServices.layer)),
+	Layer.provide(
+		Layer.mergeAll(
+			Arc.layer,
+			GitHub.layer,
+			Haptics.layer,
+			IncomingLinks.layer(links),
+			Storage.layer,
+			NodeServices.layer,
+		),
+	),
 )
 
 Layer.launch(Main).pipe(

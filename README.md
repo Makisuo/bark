@@ -58,6 +58,25 @@ It signs in as the GitHub CLI does: `GH_TOKEN` or `GITHUB_TOKEN`, else `gh auth 
 the folder shows a key, which looks again and otherwise says to run `gh auth login`. The folders are
 kept per profile in `live-folders.json`; their items are not saved.
 
+## Peek and Little Arc
+
+As in Arc, a link from a Favorite or Pinned tab that opens a new tab on another site opens in **Peek**
+instead: the page floats in a card over the tab, under a dim. Escape, a press outside the card or ⌘W closes
+it; **Open in Tab** keeps the page, history and all, as a Today tab. Links within the same site (subdomains
+count: `mail.google.com` and `docs.google.com` are one site), ⌘-clicks, popups and tabs an agent drives open
+as they always did. The page is a view of its own over the overlay view, which draws the card's frame.
+
+Links from other apps open in **Little Arc**: a small window of its own, in the profile on screen, with
+Back, Forward, Reload, the page's title, Copy Link and **Open in Bark**, which moves the page into the
+main window as a Today tab. ⌘W, ⌘R, ⌘[ and ⇧⌘C act on its page; any other shortcut brings the main window
+forward. Links arrive from macOS (`open-url`, while Bark is the default browser), from the command line
+(`bunx electron . https://example.com`) and from a second launch, which hands them to the running Bark. The
+link that launches Bark is caught before the app is ready (`apps/shell/src/links.ts`).
+
+**Make Bark the Default Browser** (File menu or the palette) registers Bark for http and https; macOS asks
+to confirm. The released app declares both schemes in its `Info.plist` (`scripts/release.sh`). Run as
+`electron .`, it registers Electron's own bundle instead, so try it with a built Bark.app.
+
 ## Profiles
 
 Each profile has its own session (cookies, history, extensions, site permissions), its own Favorites,

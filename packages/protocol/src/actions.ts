@@ -40,6 +40,7 @@ export const ActionId = Schema.Literals([
 	"FindInPage",
 	"FindNext",
 	"FindPrevious",
+	"MakeDefaultBrowser",
 ])
 export type ActionId = typeof ActionId.Type
 
@@ -85,6 +86,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "FindInPage", title: "Find…", shortcut: "⌘F" },
 	{ id: "FindNext", title: "Find Next", shortcut: "⌘G" },
 	{ id: "FindPrevious", title: "Find Previous", shortcut: "⇧⌘G" },
+	{ id: "MakeDefaultBrowser", title: "Make Bark the Default Browser", shortcut: null },
 ]
 
 export const actionOf = (id: ActionId): Action => {
@@ -136,6 +138,7 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 		Match.when("NextProfile", () => state.profiles.at(-1)?.id !== state.activeProfileId),
 		Match.when("PreviousProfile", () => state.profiles.at(0)?.id !== state.activeProfileId),
 		Match.when("ClearToday", () => state.tabs.some((each) => each.zone === "Today")),
+		Match.when("MakeDefaultBrowser", () => !state.defaultBrowser),
 		Match.when("ResetSidebarWidth", () => state.sidebarVisible && state.sidebarWidth !== SIDEBAR_WIDTH),
 		// One per profile: a second would show the same pull requests.
 		Match.when(

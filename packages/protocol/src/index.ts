@@ -10,6 +10,7 @@ import { ThemeMode } from "./color.ts"
 import { ProfileIcon, ProfileId } from "./profile.ts"
 import { ArcImport, ArcSelection } from "./arc.ts"
 import { Download, DownloadId } from "./downloads.ts"
+import { LittleArc, LittleArcId, LittleArcNavigation, Peek } from "./links.ts"
 import { LiveFolder, LiveFolderId } from "./live-folders.ts"
 import { MediaAction } from "./media.ts"
 import { Overlay, PaletteMode, PermissionSetting, Rect, Site, SitePermission, ZoomDirection } from "./site.ts"
@@ -166,6 +167,12 @@ export const BrowserState = Schema.Struct({
 	agent: AgentState,
 	/** The sidebar's media player, or `null` while no tab off screen has media playing or paused. */
 	nowPlaying: Schema.NullOr(NowPlaying),
+	/** The page in Peek while `overlay` is `Peek`, or `null`. */
+	peek: Schema.NullOr(Peek),
+	/** The open Little Arc windows, each with a toolbar that draws its own from this. */
+	littleArcs: Schema.Array(LittleArc),
+	/** Whether Bark is the system's default browser, which Make Default Browser offers to change. */
+	defaultBrowser: Schema.Boolean,
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -296,6 +303,13 @@ export const ShellCommand = Schema.TaggedUnion({
 	ForgetArchivedTab: { id: ArchivedTabId },
 	/** Sets how long the active profile's Today tabs may go unseen before they are archived. */
 	SetArchiveAfter: { after: ArchiveAfter },
+	/** Keeps the page in Peek as a Today tab, selected, and closes Peek. */
+	OpenPeekInTab: {},
+	/** Goes back, forward or reloads in a Little Arc window. */
+	NavigateLittleArc: { id: LittleArcId, navigation: LittleArcNavigation },
+	CopyLittleArcUrl: { id: LittleArcId },
+	/** Moves a Little Arc's page into the main window as a Today tab, selected, and closes the Little Arc. */
+	OpenLittleArcInWindow: { id: LittleArcId },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
@@ -323,6 +337,14 @@ export {
 } from "./arc.ts"
 export { Channel } from "./channels.ts"
 export { MediaAction, MediaReport } from "./media.ts"
+export {
+	LITTLE_ARC_TOOLBAR_HEIGHT,
+	LittleArc,
+	LittleArcId,
+	LittleArcNavigation,
+	Peek,
+	PEEK_HEADER_HEIGHT,
+} from "./links.ts"
 export {
 	isItemTab,
 	LiveFolder,

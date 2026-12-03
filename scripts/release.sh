@@ -77,6 +77,8 @@ bunx @electron/packager@18.4.4 $WORK/app Bark \
 	--icon=$WORK/Bark.icns --extra-resource=$WORK/ui \
 	--app-bundle-id=dev.bark.browser --app-version=$VERSION \
 	--app-category-type=public.app-category.productivity \
+	--protocol=http --protocol-name="Web site URL" \
+	--protocol=https --protocol-name="Secure web site URL" \
 	--osx-sign.identity="$IDENTITY" >/dev/null
 APP=$WORK/out/Bark-darwin-$ARCH/Bark.app
 codesign --verify --deep --strict $APP
