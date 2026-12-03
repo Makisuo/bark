@@ -19,20 +19,26 @@ export interface MediaTab {
 	readonly media: MediaReport | null
 }
 
-/** The tab the player shows: not `shown`, heard since it loaded, sounding now before paused, latest first. */
+/** Whether the tab is playing: making sound, or its page says so through a quiet passage. */
+const playingNow = (tab: MediaTab) => tab.audible || tab.media?.playing === true
+
+/** The tab the player shows: not `shown`, heard since it loaded, playing before paused, latest first. */
 export const playingTab = <T extends MediaTab>(tabs: Iterable<T>, shown: TabId | null): T | undefined => {
 	let best: T | undefined
 	for (const tab of tabs) {
 		if (tab.id === shown || tab.heardAt === null) continue
 		if (
 			best === undefined ||
-			(tab.audible && !best.audible) ||
-			(tab.audible === best.audible && tab.heardAt > (best.heardAt ?? -Infinity))
+			(playingNow(tab) && !playingNow(best)) ||
+			(playingNow(tab) === playingNow(best) && tab.heardAt > (best.heardAt ?? -Infinity))
 		)
 			best = tab
 	}
 	return best
 }
+
+/** What a page names its media is shown on one line: past this it is cut. */
+const MAX_TEXT = 300
 
 /** The page's host without `www.`, as the player names the site; the URL itself when it has none. */
 export const siteOf = (url: string) => {
@@ -53,11 +59,11 @@ export const nowPlayingOf = (tab: MediaTab, artwork: (src: string) => string | n
 	const { media } = tab
 	return {
 		tabId: tab.id,
-		title: media === null || media.title === "" ? tab.title : media.title,
-		artist: media?.artist ?? "",
+		title: (media === null || media.title === "" ? tab.title : media.title).slice(0, MAX_TEXT),
+		artist: (media?.artist ?? "").slice(0, MAX_TEXT),
 		site: siteOf(tab.url),
 		artwork: (media?.artwork == null ? null : artwork(media.artwork)) ?? tab.favicon,
-		playing: tab.audible || media?.playing === true,
+		playing: playingNow(tab),
 		muted: tab.muted,
 		canPrevious: media?.canPrevious === true,
 		canNext: media?.canNext === true,

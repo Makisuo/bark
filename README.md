@@ -118,10 +118,11 @@ speaker to unmute it). A tab left while it plays a video with sound floats the v
 Picture, and takes it back on return.
 
 The title, artist and artwork come from the page's Media Session when it sets one, and otherwise the
-player shows the tab's title and icon. A preload every tab's main frame runs (`apps/shell/src/media-preload.ts`)
+player shows the tab's title and icon. A preload each tab's page runs, in its top frame (`apps/shell/src/media-preload.ts`),
 watches the session from inside the page and reports it to the shell (`MediaReport`); the player's buttons
 call the handlers the page gave the session. Without a handler, play and pause act on the page's media
-elements; previous and next need the page's own, so they are dimmed without one. Media playing in a frame
+elements that make sound (a muted clip looping in a header is left alone); previous and next need the
+page's own, so they are dimmed without one. Artwork shows only from `http(s)` URLs. Media playing in a frame
 of another site (a YouTube player embedded in an article) reports nothing, so the player shows the tab,
 and plays and pauses the media in every frame.
 

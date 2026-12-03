@@ -1,9 +1,9 @@
 /**
  * The tabs' preload, for the sidebar's media player: it tells the shell what the page is playing, from
  * its Media Session, and runs the player's buttons through the handlers the page gave the session, or,
- * for play and pause without one, on the media elements it has seen play. It
- * runs sandboxed in each tab's main frame, bundled to one CommonJS file, and imports only `electron` and
- * the channels' names.
+ * for play and pause without one, on the media elements it has seen play. Every page of a profile's
+ * session runs it, sandboxed, bundled to one CommonJS file; a frame inside a page returns at once, and the
+ * shell hears tabs only. It imports only `electron` and the channels' names.
  *
  * The page's session lives in the page's own world, so `watchMedia` runs there, before the page's
  * scripts: it wraps the session's setters to hear the metadata, the playback state and the action
@@ -24,6 +24,8 @@ interface Report {
 	readonly album: string
 	readonly artwork: string | null
 	readonly playing: boolean
+	readonly canPlay: boolean
+	readonly canPause: boolean
 	readonly canPrevious: boolean
 	readonly canNext: boolean
 }
@@ -39,6 +41,8 @@ interface Watcher {
  * from it.
  */
 const watchMedia = (): Watcher | null => {
+	// A frame inside the page reports nothing the shell would use: it hears the main frame only.
+	if (window !== window.top) return null
 	const session = navigator.mediaSession
 	if (session === undefined) return null
 	const handlers = new Map<string, MediaSessionActionHandler>()
@@ -61,19 +65,22 @@ const watchMedia = (): Watcher | null => {
 		return artwork.toSorted((a, b) => area(b) - area(a))[0]?.src ?? null
 	}
 
+	/** Playing and heard: a muted clip looping in a page's header is neither paused nor resumed. */
+	const sounding = (element: HTMLMediaElement) =>
+		!element.paused && !element.ended && !element.muted && element.volume > 0
+
 	const read = (): Report => {
 		const metadata = session.metadata
 		const known = [...elements]
-		const playing =
-			known.length > 0
-				? known.some((element) => !element.paused && !element.ended)
-				: session.playbackState === "playing"
+		const playing = known.length > 0 ? known.some(sounding) : session.playbackState === "playing"
 		return {
 			title: metadata?.title ?? "",
 			artist: metadata?.artist ?? "",
 			album: metadata?.album ?? "",
 			artwork: metadata === null ? null : largest(metadata.artwork),
 			playing,
+			canPlay: handlers.has("play"),
+			canPause: handlers.has("pause"),
 			canPrevious: handlers.has("previoustrack"),
 			canNext: handlers.has("nexttrack"),
 		}
@@ -90,16 +97,26 @@ const watchMedia = (): Watcher | null => {
 		})
 	}
 
+	const EVENTS = ["play", "pause", "ended"]
+	const forget = (element: HTMLMediaElement) => {
+		elements.delete(element)
+		for (const type of EVENTS) element.removeEventListener(type, changed)
+		element.removeEventListener("emptied", emptied)
+	}
+	/** An element whose media is unloaded holds nothing to play again; it comes back if it plays. */
+	function emptied(this: HTMLMediaElement) {
+		forget(this)
+		changed()
+	}
 	/** Keeps the element, last, and lets go of the oldest past a few, so a page's sound effects aren't held. */
 	const heard = (element: HTMLMediaElement) => {
 		if (elements.delete(element)) return void elements.add(element)
 		elements.add(element)
-		for (const type of ["play", "pause", "ended", "emptied"]) element.addEventListener(type, changed)
+		for (const type of EVENTS) element.addEventListener(type, changed)
+		element.addEventListener("emptied", emptied)
 		for (const oldest of elements) {
 			if (elements.size <= 16) break
-			elements.delete(oldest)
-			for (const type of ["play", "pause", "ended", "emptied"])
-				oldest.removeEventListener(type, changed)
+			forget(oldest)
 		}
 	}
 	// Media events don't bubble, but a capturing listener on the document hears those in it.
@@ -114,7 +131,7 @@ const watchMedia = (): Watcher | null => {
 
 	/** Play and pause for a page that gave its session no handler for them: on its media elements. */
 	const pauseElements = () => {
-		paused = [...elements].filter((element) => !element.paused && !element.ended)
+		paused = [...elements].filter(sounding)
 		for (const element of paused) element.pause()
 	}
 	const playElements = () => {
@@ -136,12 +153,14 @@ const watchMedia = (): Watcher | null => {
 		action: MediaSessionAction,
 		handler: MediaSessionActionHandler | null,
 	) {
+		const result = setActionHandler.call(this, action, handler)
 		if (this === session) {
-			if (handler === null) handlers.delete(action)
+			// The API takes `undefined` as `null`, to clear the handler.
+			if (handler == null) handlers.delete(action)
 			else handlers.set(action, handler)
 			changed()
 		}
-		return setActionHandler.call(this, action, handler)
+		return result
 	}
 	for (const name of ["metadata", "playbackState"] as const) {
 		const property = Object.getOwnPropertyDescriptor(prototype, name)
@@ -162,7 +181,11 @@ const watchMedia = (): Watcher | null => {
 		},
 		act: (action) => {
 			const handler = handlers.get(action)
-			if (handler !== undefined) return handler({ action })
+			if (handler !== undefined) {
+				// What the page's handler returns is its own, and may not cross back to this world.
+				void handler({ action })
+				return
+			}
 			if (action === "pause") pauseElements()
 			if (action === "play") playElements()
 		},

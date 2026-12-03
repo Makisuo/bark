@@ -497,8 +497,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}),
 				profile.activeTabId,
 			)
-			// A `blob:` URL is the page's own, and loads nowhere else.
-			const artwork = (src: string) => (src.startsWith("blob:") ? null : iconUrl(src))
+			// Only an artwork on the web: a `blob:` URL loads nowhere else, and a `data:` one would stay in the
+			// icons' cache for good, however many a page sets.
+			const artwork = (src: string) => (/^https?:\/\//i.test(src) && src.length <= 4096 ? src : null)
 			return playing === undefined ? null : nowPlayingOf(playing, artwork)
 		}
 
@@ -1331,9 +1332,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * One of the media player's buttons. A page that reported its media gets it in its preload, which runs
-		 * the handler the page gave its Media Session, or plays and pauses its media elements. Media playing in
-		 * a frame of another site reports nothing, so its play and pause go to the elements in every frame.
+		 * One of the media player's buttons, through the handler the page gave its Media Session for it.
+		 * Without one, play and pause go both to the preload, for media elements it saw play outside the
+		 * document (`new Audio()`), and to the elements in every frame, for media in another site's frame.
 		 */
 		const controlMedia = (id: TabId, action: MediaAction) => {
 			const open = tabs.get(id)
@@ -1341,14 +1342,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (open === undefined || contents === undefined) return
 			const media = open.media
 			const handled = Match.value(action).pipe(
-				Match.whenOr("Play", "Pause", () => media !== null),
+				Match.when("Play", () => media?.canPlay === true),
+				Match.when("Pause", () => media?.canPause === true),
 				Match.when("PreviousTrack", () => media?.canPrevious === true),
 				Match.when("NextTrack", () => media?.canNext === true),
 				Match.exhaustive,
 			)
 			if (handled) return contents.send(Channel.mediaAction, action)
 			Match.value(action).pipe(
-				Match.when("Play", () => void runFork(playMedia(contents))),
+				Match.whenOr("Play", "Pause", () => {
+					if (media !== null) contents.send(Channel.mediaAction, action)
+				}),
+				Match.whenOr("PreviousTrack", "NextTrack", () => undefined),
+				Match.exhaustive,
+			)
+			Match.value(action).pipe(
+				Match.when("Play", () => void runFork(playMedia(contents, media === null))),
 				Match.when("Pause", () => void runFork(pauseMedia(contents))),
 				Match.whenOr("PreviousTrack", "NextTrack", () => undefined),
 				Match.exhaustive,

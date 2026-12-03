@@ -56,23 +56,31 @@ const EXIT_FULL_SCREEN = `(() => {
  * a page that gave its Media Session no handler for it.
  */
 const PAUSE = `(() => {
-	const playing = [...document.querySelectorAll("video, audio")].filter((media) => !media.paused && !media.ended)
+	const playing = [...document.querySelectorAll("video, audio")].filter(
+		(media) => !media.paused && !media.ended && !media.muted && media.volume > 0,
+	)
 	if (playing.length === 0) return "None"
 	window[Symbol.for("bark.paused")] = playing
 	for (const media of playing) media.pause()
 	return "Paused"
 })()`
 
-/** Plays what `PAUSE` paused, or else the frame's largest media that has started and is paused. */
+/** Plays what `PAUSE` paused in the frame. */
 const PLAY = `(() => {
-	const all = [...document.querySelectorAll("video, audio")]
 	const kept = (window[Symbol.for("bark.paused")] ?? []).filter((media) => media.isConnected && media.paused)
-	const area = (media) => media.clientWidth * media.clientHeight
-	const started = all.filter((media) => media.paused && media.currentTime > 0).toSorted((a, b) => area(b) - area(a))
-	const chosen = kept.length > 0 ? kept : started.slice(0, 1)
 	window[Symbol.for("bark.paused")] = []
-	if (chosen.length === 0) return "None"
-	return Promise.all(chosen.map((media) => media.play())).then(() => "Played", () => "None")
+	if (kept.length === 0) return "None"
+	return Promise.all(kept.map((media) => media.play())).then(() => "Played", () => "None")
+})()`
+
+/** The frame's largest media that has started and is paused: a guess, for a play nothing paused before. */
+const PLAY_STARTED = `(() => {
+	const area = (media) => media.clientWidth * media.clientHeight
+	const started = [...document.querySelectorAll("video, audio")]
+		.filter((media) => media.paused && media.currentTime > 0)
+		.toSorted((a, b) => area(b) - area(a))
+	if (started.length === 0) return "None"
+	return started[0].play().then(() => "Played", () => "None")
 })()`
 
 /** Runs the script in each frame until one does something; a frame that refuses or is gone does nothing. */
@@ -80,7 +88,7 @@ const inFrames = (contents: Electron.WebContents, script: string) =>
 	Effect.gen(function* () {
 		if (contents.isDestroyed()) return "None" as const
 		for (const frame of contents.mainFrame.framesInSubtree) {
-			// BOUNDARY: what the page's script gave back; only the two outcomes it names count.
+			// BOUNDARY: what the page's script gave back; only the outcomes the scripts name count.
 			const result: unknown = yield* Effect.tryPromise(() =>
 				frame.executeJavaScript(script, true),
 			).pipe(Effect.orElseSucceed(() => "None"))
@@ -102,8 +110,32 @@ export const exitPictureInPicture = (contents: Electron.WebContents) => inFrames
 
 export const exitPageFullScreen = (contents: Electron.WebContents) => inFrames(contents, EXIT_FULL_SCREEN)
 
-/** The player's pause for a page that does not handle it: its playing media elements, in every frame. */
-export const pauseMedia = (contents: Electron.WebContents) => inFrames(contents, PAUSE)
+/** Runs the script in every frame, and says whether any did something. */
+const inEveryFrame = (contents: Electron.WebContents, script: string) =>
+	Effect.gen(function* () {
+		if (contents.isDestroyed()) return false
+		const results = yield* Effect.forEach(
+			contents.mainFrame.framesInSubtree,
+			(frame) =>
+				// BOUNDARY: what the page's script gave back; only "None" means it did nothing.
+				Effect.tryPromise((): Promise<unknown> => frame.executeJavaScript(script, true)).pipe(
+					Effect.orElseSucceed(() => "None"),
+				),
+			{ concurrency: "unbounded" },
+		)
+		return results.some((result) => result !== "None")
+	})
 
-/** The player's play for a page that does not handle it: what `pauseMedia` paused, in every frame. */
-export const playMedia = (contents: Electron.WebContents) => inFrames(contents, PLAY)
+/** The player's pause for a page that does not handle it: its media elements making sound, in every frame. */
+export const pauseMedia = (contents: Electron.WebContents) => inEveryFrame(contents, PAUSE)
+
+/**
+ * The player's play for a page that does not handle it: what `pauseMedia` paused, in every frame. With
+ * `guess`, when it paused nothing, the largest media that had started, in the first frame that has one.
+ */
+export const playMedia = (contents: Electron.WebContents, guess: boolean) =>
+	inEveryFrame(contents, PLAY).pipe(
+		Effect.flatMap((played) =>
+			played || !guess ? Effect.void : Effect.asVoid(inFrames(contents, PLAY_STARTED)),
+		),
+	)

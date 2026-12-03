@@ -19,6 +19,8 @@ const report: MediaReport = {
 	album: "Record",
 	artwork: "https://cdn.example.com/cover.jpg",
 	playing: false,
+	canPlay: true,
+	canPause: true,
 	canPrevious: false,
 	canNext: true,
 }
@@ -32,6 +34,11 @@ describe("playingTab", () => {
 	it("prefers a tab making sound now over a paused one heard later", () => {
 		const tabs = [tab("paused", 9, false), tab("playing", 2, true)]
 		expect(playingTab(tabs, null)?.id).toBe("playing")
+	})
+
+	it("counts a tab whose page says it plays as playing through a quiet passage", () => {
+		const quiet = { ...tab("quiet", 1, false), media: { ...report, playing: true } }
+		expect(playingTab([tab("beep", 9, false), quiet], null)?.id).toBe("quiet")
 	})
 
 	it("takes the latest heard among tabs alike", () => {

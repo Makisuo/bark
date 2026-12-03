@@ -22,7 +22,12 @@ export const MediaReport = Schema.Struct({
 	/** The largest of the session's artwork, as an absolute URL, or `null` when it gives none. */
 	artwork: Schema.NullOr(Schema.String),
 	playing: Schema.Boolean,
-	/** The page set handlers for these: without one, a page has no track to skip to. */
+	/**
+	 * The page set handlers for these. Without one, play and pause act on media elements, and a page has
+	 * no track to skip to.
+	 */
+	canPlay: Schema.Boolean,
+	canPause: Schema.Boolean,
 	canPrevious: Schema.Boolean,
 	canNext: Schema.Boolean,
 })
