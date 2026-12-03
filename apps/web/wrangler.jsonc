@@ -1,0 +1,18 @@
+{
+	// The landing page on Cloudflare: `dist`, as `bun run build` leaves it, served as static assets with no
+	// Worker code in front. `bun run deploy` builds and publishes it.
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "bark-web",
+	// The account barkbrowser.com is in, so a login that reaches several publishes to this one.
+	"account_id": "189f0e30f67d42ffb26513efbc104cf1",
+	"compatibility_date": "2026-12-03",
+	"assets": {
+		"directory": "./dist",
+		"not_found_handling": "none",
+	},
+	// The domain, and its www, which serves the same page (the page names the bare domain as canonical).
+	"routes": [
+		{ "pattern": "barkbrowser.com", "custom_domain": true },
+		{ "pattern": "www.barkbrowser.com", "custom_domain": true },
+	],
+}

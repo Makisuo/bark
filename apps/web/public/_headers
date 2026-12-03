@@ -1,0 +1,7 @@
+# Vite names what is in /assets by its contents, so it never changes under a name.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The pictures keep their names when they are taken again, so they are checked for after a day.
+/shots/*
+  Cache-Control: public, max-age=86400

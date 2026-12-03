@@ -13,3 +13,5 @@ coverage/
 .profile/
 # Release builds (scripts/release.sh)
 release/
+# Wrangler's working files (apps/web)
+.wrangler/

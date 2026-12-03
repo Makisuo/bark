@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -96 1440 1420" fill="none" stroke-linecap="round">
+	<!--
+		The ribbon behind the hero: the intro's colours (lilac, pink, peach, amber) as one band of light that
+		comes in at the top right, turns behind the headline's right edge and runs out to the left under the
+		window. Each stroke is the same curve, a little off the last, blurred less as it gets narrower and
+		hotter. The page lays film grain over it (`.ribbon` in `styles.css`).
+	-->
+	<defs>
+		<filter id="haze" x="-600" y="-600" width="2640" height="2200" filterUnits="userSpaceOnUse">
+			<feGaussianBlur stdDeviation="90"/>
+		</filter>
+		<filter id="glow" x="-600" y="-600" width="2640" height="2200" filterUnits="userSpaceOnUse">
+			<feGaussianBlur stdDeviation="52"/>
+		</filter>
+		<filter id="soft" x="-600" y="-600" width="2640" height="2200" filterUnits="userSpaceOnUse">
+			<feGaussianBlur stdDeviation="28"/>
+		</filter>
+		<filter id="core" x="-600" y="-600" width="2640" height="2200" filterUnits="userSpaceOnUse">
+			<feGaussianBlur stdDeviation="13"/>
+		</filter>
+	</defs>
+	<path filter="url(#haze)" stroke="#5a32d6" stroke-opacity="0.7" stroke-width="330" d="M1560 -120C1280 60 1560 330 1300 520C1080 680 760 660 470 760C250 836 60 800 -200 900"/>
+	<path filter="url(#glow)" stroke="#b3a1ff" stroke-opacity="0.55" stroke-width="150" d="M1600 -60C1340 110 1600 350 1330 548C1110 706 770 700 480 800C260 876 70 846 -200 950"/>
+	<path filter="url(#glow)" stroke="#f0508c" stroke-opacity="0.9" stroke-width="200" d="M1540 -140C1250 50 1530 320 1280 505C1060 664 750 640 460 742C240 818 50 780 -200 874"/>
+	<path filter="url(#soft)" stroke="#ff8a4c" stroke-width="112" d="M1520 -150C1225 40 1500 310 1262 494C1044 650 742 628 452 730C234 806 46 768 -200 860"/>
+	<path filter="url(#soft)" stroke="#ffab73" stroke-width="64" d="M1280 480C1060 640 745 622 455 724C300 778 160 776 20 800"/>
+	<path filter="url(#core)" stroke="#ffd071" stroke-width="34" d="M1240 512C1040 640 742 628 470 720C330 768 210 774 90 790"/>
+	<path filter="url(#core)" stroke="#fff3da" stroke-width="13" d="M1120 590C960 664 730 654 500 716C400 744 320 760 240 768"/>
+</svg>

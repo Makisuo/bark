@@ -15,6 +15,7 @@ A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on El
 - `packages/control` is the agent control API (`ControlRpcs`, an Effect `RpcGroup`) and where a running
   Bark's socket is found.
 - `apps/cli` is `bark`, the command line and MCP server for agents.
+- `apps/web` is the landing page: one Effect UI page, rendered to HTML when it is built.
 - `assets/brand` holds the Bark mark and app icon (see its README for the palette).
 
 ## The sidebar
@@ -457,6 +458,36 @@ To try an update, package two versions as the release does, zip the newer one wi
 image dressed like the intro: grainy paper with its colour in the corners and an ink arrow from Bark to
 Applications. The background is `background.html` next to it, rendered at 1x and 2x with Google Chrome. It
 uses the intro's light paper, since Finder draws the icons' names in black over a background image.
+
+## The landing page
+
+`apps/web` is Bark's landing page. It opens and closes on a dark stage with one ribbon of light across it,
+in the colours the intro floods in with, under film grain (`src/ribbon.svg`); between the two it is paper
+and ink, light or dark as the system is. It is one Effect UI component (`src/Page.ts`).
+`bun run build` in `apps/web` builds it with Vite and then renders it into `dist/index.html`
+(`scripts/prerender.ts`, with `HtmlServer.renderToHtml`), so the words and the head are in the HTML as it
+arrives, and `src/main.ts` hydrates it. `dist/` is the whole site, with relative paths, for any static
+host. `bun run dev` in `apps/web` serves it at `http://localhost:5198`, mounted in the browser instead.
+
+The browser on the page is the browser, photographed: the window in the hero, in each theme the swatches
+under it offer, and the pieces of it on the cards (an agent's group in the sidebar, the Stop bar, the
+question Bark asks before an agent types into a password field). `bun run shots` in `apps/web` takes the
+pictures again (`scripts/shots`), after `apps/ui` and `apps/shell` are built: it starts this workspace's
+Bark in a profile of its own, on made-up `.example` sites it serves itself, opens a tab as a person does,
+connects as an agent that opens three tabs in a group, and takes the window's picture with macOS's
+`screencapture`, light and dark. The window comes forward for the half minute that takes. It needs a
+screen that draws two pixels a point, `cwebp` (`brew install webp`) and `swift`, and writes WebP to
+`public/shots` and the pieces' sizes to `src/shots.json`, which are committed. Take them again when the
+sidebar's look changes.
+
+Nothing on the page moves unless the reader makes it. The download button goes to the release of the
+version in `apps/shell/package.json` (`src/release.ts`), so the site is built again after a release.
+
+It is served from Cloudflare at [barkbrowser.com](https://barkbrowser.com/), as static assets with no
+Worker code in front (`apps/web/wrangler.jsonc`). `bun run deploy` in `apps/web` builds it and publishes
+it, with Wrangler signed in to the account the domain is in (`wrangler login`, or `CLOUDFLARE_API_TOKEN`
+and `CLOUDFLARE_ACCOUNT_ID`). `public/_headers` sets how long the built files and the pictures are kept,
+and `public/og.jpg` is the hero at 1200 by 630, the picture a link to the page is shared with.
 
 ## Benchmarks
 

@@ -1,0 +1,1314 @@
+/*
+ * Bark's landing page. It opens and closes on a stage: a dark panel with one ribbon of light across it, in
+ * the colours Bark's intro floods in with, under film grain. Between the two the page is paper and ink,
+ * light or dark as the system is. The type is the system's own (San Francisco on a Mac, which is where
+ * Bark runs), so no font loads and nothing shifts.
+ *
+ * The browser in the hero and on the cards is the browser itself, photographed (`scripts/shots`): the
+ * pictures are in `public/shots`, one for light and one for dark, at two image pixels a point.
+ */
+:root {
+	color-scheme: light dark;
+	--paper: light-dark(#f6eee4, #161413);
+	--raised: light-dark(#fcf8f2, #1f1c1a);
+	--ink: light-dark(#1c1c1e, #fbf7f2);
+	--ink-2: light-dark(rgb(28 28 30 / 68%), rgb(251 247 242 / 70%));
+	--ink-3: light-dark(rgb(28 28 30 / 46%), rgb(251 247 242 / 46%));
+	--line: light-dark(rgb(28 28 30 / 11%), rgb(251 247 242 / 13%));
+	--well: light-dark(rgb(28 28 30 / 6%), rgb(251 247 242 / 8%));
+	/* Purple is the agent's colour in the browser's sidebar, and only that here too. */
+	--agent: light-dark(#6d28d9, #b79cff);
+	--agent-wash: light-dark(rgb(124 58 237 / 10%), rgb(167 139 250 / 16%));
+	--agent-wash-strong: light-dark(rgb(124 58 237 / 16%), rgb(167 139 250 / 22%));
+	--font: system-ui, -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+	--display: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+	--mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	--ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+	--noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.25' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='2.2 0 0 0 -0.6 2.2 0 0 0 -0.6 2.2 0 0 0 -0.6 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	font: 400 17px/1.5 var(--font);
+	color: var(--ink);
+	background: var(--paper);
+	-webkit-font-smoothing: antialiased;
+	-webkit-text-size-adjust: 100%;
+	scroll-behavior: smooth;
+	scroll-padding-top: 88px;
+}
+
+/*
+ * `light-dark()` takes colours only, so how strong the cards' grain is, and the wash behind the glass, is
+ * set per scheme here.
+ */
+:root {
+	--grain: 0.11;
+	--wash: 0.42;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--grain: 0.07;
+		--wash: 0.6;
+	}
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+h3,
+p,
+ul,
+pre {
+	margin: 0;
+}
+
+ul {
+	padding: 0;
+	list-style: none;
+}
+
+a {
+	color: inherit;
+	text-decoration: none;
+}
+
+button {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+}
+
+:focus-visible {
+	outline: 2px solid var(--agent);
+	outline-offset: 3px;
+}
+
+code {
+	font-family: var(--mono);
+	font-size: 0.9em;
+}
+
+h1,
+h2,
+h3 {
+	text-wrap: balance;
+}
+
+p {
+	text-wrap: pretty;
+}
+
+.wrap {
+	max-width: 1168px;
+	margin: 0 auto;
+	padding: 0 24px;
+}
+
+/* Glyphs and the mark: a mask over a block of the current colour, as in the browser's UI. */
+.icon,
+.mark {
+	display: inline-block;
+	flex-shrink: 0;
+	background: currentColor;
+	mask: var(--glyph) center / contain no-repeat;
+}
+
+.icon {
+	width: 16px;
+	height: 16px;
+}
+
+.mark {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill-rule='evenodd' d='M15 15a5 5 0 0 1 10 0V17.4A3 3 0 0 0 28.6 20.34A17 17 0 1 1 15 37ZM32 29.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 0 0 0-15Z'/%3E%3C/svg%3E");
+}
+
+/*
+ * The navigation: a pill of dark glass that floats over the page, which scrolls under it. Dark in either
+ * scheme, as it starts on the stage and has to read there and on the paper after it.
+ */
+.nav {
+	position: sticky;
+	top: 12px;
+	z-index: 10;
+	display: flex;
+	justify-content: center;
+	padding: 0 16px;
+}
+
+.nav-bar {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	width: 100%;
+	max-width: 620px;
+	height: 52px;
+	padding: 0 8px 0 16px;
+	border-radius: 26px;
+	background: rgb(22 20 19 / 80%);
+	color: var(--ink);
+	color-scheme: dark;
+	backdrop-filter: blur(22px) saturate(180%);
+	box-shadow:
+		0 0 0 0.5px rgb(255 255 255 / 16%),
+		inset 0 0.5px 0 rgb(255 255 255 / 12%),
+		0 8px 28px -12px rgb(0 0 0 / 50%);
+}
+
+.brand {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-right: auto;
+	font: 700 17px/1 var(--display);
+	letter-spacing: -0.01em;
+}
+
+.brand .mark {
+	width: 22px;
+	height: 22px;
+}
+
+.nav-link {
+	padding: 9px 12px;
+	border-radius: 12px;
+	font-size: 14px;
+	font-weight: 500;
+	color: var(--ink-2);
+	transition:
+		color 120ms,
+		background-color 120ms;
+}
+
+.nav-link:hover {
+	color: var(--ink);
+	background: var(--well);
+}
+
+/* Buttons: the press shows on the way down. */
+.button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	height: 54px;
+	padding: 0 28px;
+	border-radius: 27px;
+	background: var(--ink);
+	color: var(--paper);
+	font-size: 17px;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	white-space: nowrap;
+	transition:
+		scale 120ms ease-out,
+		background-color 120ms;
+}
+
+.button:hover {
+	background: color-mix(in srgb, var(--ink) 86%, var(--paper));
+}
+
+.button:active {
+	scale: 0.97;
+}
+
+.button .icon {
+	width: 18px;
+	height: 18px;
+}
+
+.button.small {
+	height: 36px;
+	margin-left: 8px;
+	padding: 0 16px;
+	border-radius: 18px;
+	font-size: 14px;
+}
+
+/*
+ * A stage: a dark panel, inset from the window's edge, whatever scheme the page is in. `color-scheme`
+ * makes every `light-dark()` colour inside it take its dark value, so the page's own tokens serve.
+ */
+.stage-panel {
+	position: relative;
+	isolation: isolate;
+	margin: 0 8px;
+	overflow: hidden;
+	border-radius: 36px;
+	background: #0b0a0a;
+	color: var(--ink);
+	color-scheme: dark;
+	text-align: center;
+}
+
+/* The ribbon (`ribbon.svg`), and film grain over it: overlay shows on the colour and leaves the dark be. */
+.ribbon {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	/* The stage's own colour is under the ribbon here too, for the grain to blend with. */
+	background: #0b0a0a url("./ribbon.svg") top center / max(100%, 1180px) auto no-repeat;
+	pointer-events: none;
+}
+
+.ribbon::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	opacity: 0.5;
+	background: var(--noise) 0 0 / 128px 128px;
+	mix-blend-mode: overlay;
+}
+
+/*
+ * The hero. The nav floats over the top of its stage: the nav's own 52px of the page's height is taken
+ * back, less the 8px the stage stands in from the window's edge on every side.
+ */
+.hero {
+	margin-top: -44px;
+	padding: clamp(136px, 13vw, 184px) 0 clamp(40px, 5vw, 64px);
+}
+
+.hero h1 {
+	font: 600 clamp(2.75rem, 1.2rem + 6vw, 5.75rem) / 1 var(--display);
+	letter-spacing: -0.04em;
+}
+
+.hero .lead {
+	max-width: 600px;
+	margin: 28px auto 0;
+	font-size: clamp(1.125rem, 1rem + 0.5vw, 1.3125rem);
+	line-height: 1.42;
+	letter-spacing: -0.011em;
+	color: var(--ink-2);
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 12px 24px;
+	margin-top: 36px;
+}
+
+/*
+ * The command that connects an agent, in a bar of glass over the ribbon, beside the download. The prompt
+ * before it is drawn, not text, so selecting the command takes the command alone.
+ */
+.glass {
+	display: inline-flex;
+	align-items: center;
+	gap: 12px;
+	max-width: 100%;
+	height: 54px;
+	padding: 0 7px 0 22px;
+	border-radius: 27px;
+	background: rgb(24 16 22 / 34%);
+	backdrop-filter: blur(22px) saturate(170%);
+	box-shadow:
+		inset 0 0 0 0.5px rgb(255 255 255 / 24%),
+		inset 0 1px 0 rgb(255 255 255 / 16%),
+		0 12px 32px -14px rgb(0 0 0 / 70%);
+}
+
+.glass code {
+	min-width: 0;
+	overflow-x: auto;
+	font-size: 14.5px;
+	font-weight: 500;
+	white-space: nowrap;
+	user-select: all;
+}
+
+.glass code::before {
+	content: "$ ";
+	opacity: 0.45;
+}
+
+.glass .copy {
+	border-radius: 50%;
+	background: rgb(255 255 255 / 12%);
+	box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 20%);
+	color: var(--ink);
+}
+
+.fine {
+	margin-top: 18px;
+	font-size: 13px;
+	letter-spacing: 0.005em;
+	color: var(--ink-2);
+}
+
+/* The window's themes: Bark's own presets (`packages/protocol/src/theme.ts`), light and dark. */
+.theme-bark {
+	--wa: transparent;
+	--wb: light-dark(#f8e2cf, #3b2318);
+	--wc: transparent;
+	--wd: light-dark(#eec2a2, #26150f);
+}
+
+.theme-sky {
+	--wa: transparent;
+	--wb: light-dark(#dcebfb, #1b2a40);
+	--wc: transparent;
+	--wd: light-dark(#b7d0f4, #111a2a);
+}
+
+.theme-moss {
+	--wa: transparent;
+	--wb: light-dark(#e3ecd6, #24301c);
+	--wc: transparent;
+	--wd: light-dark(#c3d6ad, #161e11);
+}
+
+.theme-rose {
+	--wa: transparent;
+	--wb: light-dark(#fbdfe6, #3d1a25);
+	--wc: transparent;
+	--wd: light-dark(#f2bfcd, #251017);
+}
+
+.theme-ocean {
+	--wa: light-dark(#d4eef7, #0f2e3c);
+	--wb: light-dark(#aad5ee, #0c1f33);
+	--wc: light-dark(#cadcfa, #152342);
+	--wd: light-dark(#aad5ee, #0c1f33);
+}
+
+.theme-sunset {
+	--wa: light-dark(#fde3c9, #47261c);
+	--wb: light-dark(#f8c6cb, #3c1d33);
+	--wc: light-dark(#e9cff2, #251838);
+	--wd: light-dark(#f8c6cb, #3c1d33);
+}
+
+/*
+ * The browser's window, photographed. It is shown a point to a point where there is room, and narrow
+ * screens show its left side at a size the sidebar still reads at. The picture leaves the window's shadow
+ * out, so it is drawn here, round the window's own corners, for the dark stage it stands on.
+ */
+.stage {
+	margin-top: clamp(48px, 6vw, 80px);
+}
+
+.win {
+	display: block;
+	width: max(100%, 760px);
+	user-select: none;
+}
+
+.win img {
+	display: block;
+	width: 100%;
+	height: auto;
+	filter: drop-shadow(0 0 0.5px rgb(255 255 255 / 40%)) drop-shadow(0 20px 30px rgb(0 0 0 / 34%))
+		drop-shadow(0 48px 80px rgb(0 0 0 / 40%));
+}
+
+/*
+ * The theme swatches under the window: the one thing in the hero that is touched. Each is filled as the
+ * browser fills a window in that theme: two colours run top to bottom, three blend from the corners into
+ * the middle one.
+ */
+.themes {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 4px 16px;
+	margin-top: 28px;
+	font-size: 14px;
+	color: var(--ink-2);
+}
+
+/* The swatches are in the scheme the pictures are in, the system's, not the stage's. */
+.swatches {
+	display: flex;
+	color-scheme: light dark;
+}
+
+.swatch {
+	position: relative;
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+}
+
+.swatch::before {
+	content: "";
+	position: absolute;
+	inset: 9px;
+	border-radius: 50%;
+	background:
+		radial-gradient(120% 75% at 0% 0%, var(--wa), transparent 78%),
+		radial-gradient(120% 75% at 100% 100%, var(--wc), transparent 78%),
+		linear-gradient(170deg, var(--wb), var(--wd));
+	box-shadow: inset 0 0 0 0.5px light-dark(rgb(40 18 8 / 28%), rgb(255 255 255 / 30%));
+	transition: scale 140ms ease-out;
+}
+
+.swatch::after {
+	content: "";
+	position: absolute;
+	inset: 5px;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1.5px #fbf7f2;
+	opacity: 0;
+	scale: 0.86;
+	transition:
+		opacity 140ms ease-out,
+		scale 140ms ease-out;
+}
+
+.swatch:active::before {
+	scale: 0.9;
+}
+
+.swatch[aria-pressed="true"]::after {
+	opacity: 1;
+	scale: 1;
+}
+
+/* Sections. */
+.section {
+	padding: clamp(80px, 10vw, 128px) 0;
+}
+
+.section-head {
+	max-width: 780px;
+}
+
+.eyebrow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 18px;
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--ink-2);
+}
+
+.eyebrow.agent {
+	color: var(--agent);
+}
+
+.section h2,
+.get h2 {
+	font: 600 clamp(2.125rem, 1.2rem + 3.9vw, 4rem) / 1.02 var(--display);
+	letter-spacing: -0.035em;
+}
+
+.section-head .lead {
+	max-width: 640px;
+	margin-top: 22px;
+	font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem);
+	line-height: 1.45;
+	letter-spacing: -0.008em;
+	color: var(--ink-2);
+}
+
+.lead code {
+	padding: 0.1em 0.38em;
+	border-radius: 6px;
+	background: var(--well);
+	color: var(--ink);
+}
+
+/* The cards. Each tinted one wears a theme's colours under a little grain. */
+.bento {
+	display: grid;
+	grid-template-columns: repeat(12, 1fr);
+	gap: 16px;
+	margin-top: clamp(40px, 5vw, 64px);
+}
+
+.card {
+	position: relative;
+	isolation: isolate;
+	display: flex;
+	flex-direction: column;
+	grid-column: span 4;
+	min-height: 400px;
+	padding: 28px;
+	overflow: hidden;
+	border-radius: 28px;
+	background: var(--tint, var(--raised));
+	box-shadow: inset 0 0 0 0.5px var(--line);
+}
+
+.card.wide {
+	grid-column: span 7;
+}
+
+.card.narrow {
+	grid-column: span 5;
+}
+
+.card.half {
+	grid-column: span 6;
+}
+
+.tinted::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	opacity: calc(var(--grain) * 0.7);
+	background: var(--noise) 0 0 / 128px 128px;
+	mix-blend-mode: hard-light;
+	pointer-events: none;
+}
+
+.tint-lilac {
+	--tint: linear-gradient(170deg, light-dark(#ece2fa, #2c2147), light-dark(#ddd0f6, #1d1632));
+}
+
+.tint-bark {
+	--tint: linear-gradient(170deg, light-dark(#f8e2cf, #3b2318), light-dark(#f1cfb4, #26150f));
+}
+
+.tint-rose {
+	--tint: linear-gradient(170deg, light-dark(#fbdfe6, #3d1a25), light-dark(#f4c9d5, #251017));
+}
+
+.tint-sky {
+	--tint: linear-gradient(170deg, light-dark(#dcebfb, #1b2a40), light-dark(#c3d8f6, #111a2a));
+}
+
+.tint-moss {
+	--tint: linear-gradient(170deg, light-dark(#e3ecd6, #24301c), light-dark(#cfdfbb, #161e11));
+}
+
+.card-art {
+	display: grid;
+	flex: 1;
+	grid-template-columns: minmax(0, 1fr);
+	place-items: center;
+	margin-bottom: 28px;
+}
+
+.card h3 {
+	font-size: 21px;
+	font-weight: 600;
+	line-height: 1.2;
+	letter-spacing: -0.018em;
+}
+
+.card p {
+	margin-top: 8px;
+	font-size: 16px;
+	line-height: 1.45;
+	color: var(--ink-2);
+}
+
+.card p code {
+	color: var(--ink);
+}
+
+/* The terminal: ink in either scheme, with the ribbon's light just reaching its far corners. */
+.card.ink {
+	background:
+		radial-gradient(90% 70% at 100% 0%, rgb(240 80 140 / 16%), transparent 60%),
+		radial-gradient(80% 80% at 100% 100%, rgb(90 50 214 / 26%), transparent 62%), #100e0e;
+	color: #fbf7f2;
+}
+
+.card.ink p {
+	color: rgb(251 247 242 / 66%);
+}
+
+.card.ink p code {
+	color: #fbf7f2;
+}
+
+.term {
+	width: 100%;
+	overflow-x: auto;
+	font: 500 14.5px/2 var(--mono);
+	white-space: pre;
+}
+
+.term code {
+	font-size: inherit;
+}
+
+.term .prompt {
+	color: rgb(251 247 242 / 36%);
+	user-select: none;
+}
+
+.term .out {
+	color: rgb(251 247 242 / 58%);
+}
+
+.term .ref {
+	color: #c4b5fd;
+}
+
+/* The command that connects Claude Code, and its copy button. */
+.connect {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	width: 100%;
+}
+
+.command {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 6px 6px 16px;
+	border-radius: 16px;
+	background: var(--well);
+	box-shadow: inset 0 0 0 0.5px var(--line);
+}
+
+.command code {
+	flex: 1;
+	min-width: 0;
+	overflow-x: auto;
+	font-size: 14px;
+	font-weight: 500;
+	white-space: nowrap;
+	user-select: all;
+}
+
+.copy {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	flex-shrink: 0;
+	border-radius: 11px;
+	background: var(--raised);
+	box-shadow: inset 0 0 0 0.5px var(--line);
+	color: var(--ink-2);
+	transition:
+		scale 120ms ease-out,
+		color 120ms;
+}
+
+.copy:hover {
+	color: var(--ink);
+}
+
+.copy:active {
+	scale: 0.94;
+}
+
+.copy.copied {
+	color: var(--agent);
+}
+
+/* The copy and check glyphs sit on one another and trade places. */
+.copy .icon {
+	grid-area: 1 / 1;
+	transition:
+		opacity 140ms ease-out,
+		scale 140ms ease-out;
+}
+
+.copy .icon-check,
+.copy.copied .icon-duplicate {
+	opacity: 0;
+	scale: 0.6;
+}
+
+.copy.copied .icon-check {
+	opacity: 1;
+	scale: 1;
+}
+
+.copy-said {
+	min-height: 18px;
+	font-size: 13px;
+	color: var(--ink-2);
+}
+
+.tools {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.tools li {
+	padding: 5px 10px;
+	border-radius: 9px;
+	background: var(--agent-wash);
+	color: var(--agent);
+	font: 500 12.5px/1.3 var(--mono);
+}
+
+/*
+ * A piece of the browser, in a card: cut from a picture of the window in the card's own theme, and shown a
+ * point to a point.
+ */
+.piece {
+	max-width: 100%;
+	user-select: none;
+}
+
+.piece img {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	border-radius: 16px;
+	box-shadow:
+		0 0 0 0.5px light-dark(rgb(40 18 8 / 16%), rgb(255 255 255 / 16%)),
+		0 16px 36px -16px rgb(40 18 8 / 38%);
+}
+
+/* The question Bark asks is cut out at its own edge, so it takes that sheet's corners. */
+.piece.ask img {
+	border-radius: 26px;
+}
+
+/* The app's icon: the mark in ink on a white squircle. */
+.app-icon {
+	display: grid;
+	place-items: center;
+	width: 48px;
+	aspect-ratio: 1;
+	border-radius: 23%;
+	background: linear-gradient(#fff, #f2f2f4);
+	box-shadow:
+		0 0 0 0.5px rgb(0 0 0 / 10%),
+		0 4px 10px -3px rgb(0 0 0 / 28%);
+	color: #1c1c1e;
+}
+
+.app-icon .mark {
+	width: 66%;
+	height: 66%;
+}
+
+/* One page on four devices. */
+.devices {
+	display: flex;
+	align-items: flex-end;
+	justify-content: center;
+	gap: clamp(10px, 2.4vw, 22px);
+	width: 100%;
+	user-select: none;
+}
+
+.device {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	font: 500 11.5px/1 var(--mono);
+	color: var(--ink-2);
+}
+
+.device > i {
+	display: grid;
+	grid-template-columns: repeat(var(--cols, 1), 1fr);
+	align-content: start;
+	gap: calc(4px * var(--scale, 1));
+	overflow: hidden;
+	width: calc(var(--w) * var(--scale, 1));
+	height: calc(var(--h) * var(--scale, 1));
+	padding: calc(6px * var(--scale, 1));
+	border-radius: var(--r, 7px);
+	background: light-dark(rgb(255 255 255 / 72%), rgb(255 255 255 / 9%));
+	box-shadow:
+		inset 0 0 0 1.5px var(--ink),
+		0 10px 22px -12px rgb(20 30 60 / 40%);
+}
+
+.device b {
+	height: calc(8px * var(--scale, 1));
+	border-radius: 2.5px;
+	background: var(--ink);
+	opacity: 0.16;
+}
+
+.device b:first-child {
+	grid-column: 1 / -1;
+	height: calc(5px * var(--scale, 1));
+	opacity: 0.5;
+}
+
+.device b:nth-child(2) {
+	grid-column: 1 / -1;
+	height: calc(22px * var(--scale, 1));
+	opacity: 0.24;
+}
+
+.device.phone {
+	--w: 34px;
+	--h: 68px;
+	--r: 8px;
+}
+
+.device.tablet {
+	--w: 62px;
+	--h: 84px;
+	--cols: 2;
+}
+
+.device.laptop {
+	--w: 112px;
+	--h: 72px;
+	--cols: 3;
+}
+
+.device.desktop {
+	--w: 148px;
+	--h: 92px;
+	--cols: 4;
+}
+
+.code {
+	width: 100%;
+	padding: 18px 20px;
+	overflow-x: auto;
+	border-radius: 16px;
+	background: light-dark(rgb(255 255 255 / 52%), rgb(0 0 0 / 26%));
+	box-shadow: inset 0 0 0 0.5px var(--line);
+	font: 500 12.5px/1.8 var(--mono);
+	white-space: pre;
+}
+
+.code code {
+	font-size: inherit;
+}
+
+.code .dim {
+	color: var(--ink-3);
+}
+
+/*
+ * What the browser does: panes of glass over a band of the ribbon's light, softened to a wash, so each
+ * pane takes its colour from where it lies on the band. The wash runs on behind the pane about Arc.
+ */
+.glassworks {
+	position: relative;
+	isolation: isolate;
+	margin-top: clamp(40px, 5vw, 64px);
+}
+
+.glassworks::before {
+	content: "";
+	position: absolute;
+	inset: -90px -70px -50px;
+	z-index: -1;
+	opacity: var(--wash);
+	background: url("./ribbon.svg") center / cover no-repeat;
+	filter: blur(24px);
+	mask-image: radial-gradient(closest-side, #000 62%, transparent);
+	scale: -1 1;
+	pointer-events: none;
+}
+
+.features {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 12px;
+}
+
+.feature,
+.moving {
+	background: light-dark(rgb(255 255 255 / 52%), rgb(255 255 255 / 5%));
+	backdrop-filter: blur(30px) saturate(150%);
+	box-shadow:
+		inset 0 0 0 0.5px light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 13%)),
+		inset 0 1px 0 light-dark(#fff, rgb(255 255 255 / 12%)),
+		0 14px 34px -22px rgb(40 18 8 / 34%);
+}
+
+.feature {
+	padding: 22px 24px 26px;
+	border-radius: 24px;
+}
+
+/* A glyph's own small pane. */
+.chip {
+	display: grid;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	border-radius: 12px;
+	background: light-dark(rgb(255 255 255 / 62%), rgb(255 255 255 / 8%));
+	box-shadow: inset 0 0 0 0.5px light-dark(rgb(40 18 8 / 10%), rgb(255 255 255 / 14%));
+}
+
+.chip .icon {
+	width: 20px;
+	height: 20px;
+}
+
+.feature h3 {
+	margin-top: 18px;
+	font-size: 18px;
+	font-weight: 600;
+	letter-spacing: -0.014em;
+}
+
+.feature p {
+	margin-top: 6px;
+	font-size: 15.5px;
+	line-height: 1.45;
+	color: var(--ink-2);
+}
+
+/*
+ * Coming from Arc: a wider pane, edged with the ribbon's colours, with what the import brings set out as
+ * ticked chips.
+ */
+.moving {
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+	align-items: center;
+	gap: 28px 56px;
+	margin-top: 12px;
+	padding: clamp(28px, 4vw, 48px);
+	border-radius: 28px;
+}
+
+.moving::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	padding: 1px;
+	border-radius: inherit;
+	background: linear-gradient(115deg, #b3a1ff, #f0508c 38%, #ff8a4c 68%, #ffd071);
+	mask:
+		linear-gradient(#000 0 0) content-box exclude,
+		linear-gradient(#000 0 0);
+	opacity: 0.75;
+	pointer-events: none;
+}
+
+.moving h3 {
+	font: 600 clamp(1.75rem, 1.2rem + 2.2vw, 2.75rem) / 1.04 var(--display);
+	letter-spacing: -0.035em;
+}
+
+.moving p {
+	max-width: 440px;
+	margin-top: 14px;
+	font-size: 17px;
+	line-height: 1.45;
+	color: var(--ink-2);
+}
+
+.brings {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.brings li {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	height: 40px;
+	padding: 0 16px 0 9px;
+	border-radius: 20px;
+	background: light-dark(rgb(255 255 255 / 62%), rgb(255 255 255 / 8%));
+	box-shadow: inset 0 0 0 0.5px light-dark(rgb(40 18 8 / 10%), rgb(255 255 255 / 14%));
+	font-size: 15px;
+	font-weight: 500;
+}
+
+/* Each tick is on a dot of the ribbon's colours, a step further along it than the last. */
+.brings li > span {
+	display: grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: linear-gradient(135deg, var(--from), var(--to));
+	color: #fff;
+}
+
+.brings .icon {
+	width: 13px;
+	height: 13px;
+}
+
+.brings li:nth-child(1) {
+	--from: #a48dff;
+	--to: #c77be8;
+}
+
+.brings li:nth-child(2) {
+	--from: #c77be8;
+	--to: #ec5aa6;
+}
+
+.brings li:nth-child(3) {
+	--from: #ec5aa6;
+	--to: #f5647c;
+}
+
+.brings li:nth-child(4) {
+	--from: #f5647c;
+	--to: #ff8a4c;
+}
+
+.brings li:nth-child(5) {
+	--from: #ff8a4c;
+	--to: #ffa95e;
+}
+
+.brings li:nth-child(6) {
+	--from: #ffa95e;
+	--to: #f2b84a;
+}
+
+/* The last word. */
+.get {
+	margin-bottom: 8px;
+	padding: clamp(96px, 12vw, 160px) 0 clamp(88px, 10vw, 136px);
+}
+
+/* The same ribbon, turned round, coming up from below. */
+.get .ribbon {
+	scale: -1 -1;
+}
+
+.get .app-icon {
+	width: 104px;
+	margin: 0 auto 32px;
+	box-shadow:
+		0 0 0 0.5px rgb(0 0 0 / 8%),
+		0 14px 30px -10px rgb(40 18 8 / 40%);
+}
+
+.get .lead {
+	max-width: 520px;
+	margin: 20px auto 0;
+	font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem);
+	line-height: 1.45;
+	color: var(--ink-2);
+}
+
+.footer {
+	padding: 28px 0 40px;
+	border-top: 1px solid var(--line);
+	font-size: 13px;
+	color: var(--ink-2);
+}
+
+.footer .wrap {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 24px;
+}
+
+.footer .brand {
+	color: var(--ink);
+	font-size: 15px;
+}
+
+.footer .brand .mark {
+	width: 18px;
+	height: 18px;
+}
+
+.footer p {
+	flex: 1 1 320px;
+	max-width: 560px;
+}
+
+.footer a:not(.brand) {
+	color: var(--ink);
+	text-decoration: underline;
+	text-decoration-color: var(--ink-3);
+	text-underline-offset: 3px;
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (max-width: 980px) {
+	.card,
+	.card.wide,
+	.card.narrow,
+	.card.half {
+		grid-column: span 6;
+	}
+
+	.card.wide,
+	.card.narrow {
+		grid-column: span 12;
+		min-height: 0;
+	}
+
+	.features {
+		grid-template-columns: repeat(2, 1fr);
+	}
+
+	.moving {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+@media (max-width: 680px) {
+	.card,
+	.card.half {
+		grid-column: span 12;
+		min-height: 0;
+	}
+
+	.card-art {
+		padding: 12px 0;
+	}
+
+	.term {
+		font-size: 12.5px;
+	}
+
+	.devices {
+		--scale: 0.64;
+		gap: 10px;
+	}
+
+	.features {
+		grid-template-columns: 1fr;
+	}
+
+	.nav-link {
+		display: none;
+	}
+
+	/* One column of panes is far taller than the band is, so the band comes round again down its length. */
+	.glassworks::before {
+		inset: -40px -16px;
+		background-size: 240% auto;
+		background-repeat: repeat-y;
+		mask-image: none;
+	}
+
+	/* The words above the window run longer here, so the ribbon comes lower to stay behind the window. */
+	.hero .ribbon {
+		background-position: center 84px;
+	}
+
+	.glass {
+		gap: 10px;
+		padding-left: 18px;
+	}
+
+	.glass code {
+		font-size: 12px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root {
+		scroll-behavior: auto;
+	}
+
+	.swatch::before,
+	.swatch::after,
+	.button,
+	.copy,
+	.copy .icon {
+		transition: none;
+	}
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	.nav-bar {
+		background: #1f1c1a;
+		backdrop-filter: none;
+	}
+
+	.glass {
+		background: #26221f;
+		backdrop-filter: none;
+	}
+
+	.feature,
+	.moving {
+		background: var(--raised);
+		backdrop-filter: none;
+	}
+}
+
+@media (prefers-contrast: more) {
+	:root {
+		--ink-2: var(--ink);
+		--line: var(--ink-3);
+	}
+
+	.nav-bar {
+		background: #1f1c1a;
+		backdrop-filter: none;
+	}
+}
+
+/* The glyphs, as the browser's UI draws them (`apps/ui/src/styles.css`). */
+.icon-agent {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2c.5 3.2 2.8 5.5 6 6-3.2.5-5.5 2.8-6 6-.5-3.2-2.8-5.5-6-6 3.2-.5 5.5-2.8 6-6Z'/%3E%3C/svg%3E");
+}
+
+.icon-folder {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.25 4.75a1.5 1.5 0 0 1 1.5-1.5h2.6l1.5 1.75h4.4a1.5 1.5 0 0 1 1.5 1.5v5.25a1.5 1.5 0 0 1-1.5 1.5h-8.5a1.5 1.5 0 0 1-1.5-1.5Z'/%3E%3C/svg%3E");
+}
+
+.icon-check {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+}
+
+.icon-duplicate {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.75 5.75h5a1.5 1.5 0 0 1 1.5 1.5v4.5a1.5 1.5 0 0 1-1.5 1.5h-5a1.5 1.5 0 0 1-1.5-1.5v-4.5a1.5 1.5 0 0 1 1.5-1.5ZM2.75 9.75v-5.5a1.5 1.5 0 0 1 1.5-1.5h6'/%3E%3C/svg%3E");
+}
+
+.icon-import {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.25v7.5M4.75 6.5 8 9.75l3.25-3.25M2.75 10.75v1A1.5 1.5 0 0 0 4.25 13.25h7.5a1.5 1.5 0 0 0 1.5-1.5v-1'/%3E%3C/svg%3E");
+}
+
+.icon-pin {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.75 2.25h4.5l-.6 4 2.1 2.5h-7.5l2.1-2.5ZM8 8.75v5'/%3E%3C/svg%3E");
+}
+
+.icon-split {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='1.75' y='2.75' width='12.5' height='10.5' rx='1.75'/%3E%3Cpath d='M8 2.75v10.5'/%3E%3C/svg%3E");
+}
+
+.icon-expand {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.5 2.75h3.75V6.5M6.5 13.25H2.75V9.5M13.25 2.75 9.25 6.75M2.75 13.25l4-4'/%3E%3C/svg%3E");
+}
+
+.icon-switch {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.75 5.25h10.5M10.75 2.75l2.5 2.5-2.5 2.5M13.25 10.75H2.75M5.25 8.25l-2.5 2.5 2.5 2.5'/%3E%3C/svg%3E");
+}
+
+.icon-brush {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 1.75a6.25 6.25 0 1 0 0 12.5c.9 0 1.25-.6 1.25-1.2 0-.75-.6-1.05-.6-1.8 0-.7.55-1.25 1.25-1.25h1.6a2.75 2.75 0 0 0 2.75-2.75C14.25 4.2 11.45 1.75 8 1.75ZM4.75 7.25h.01M6.75 4.75h.01M9.75 4.75h.01'/%3E%3C/svg%3E");
+}
+
+.icon-zap {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 1.75 3.25 9.25H8l-1 5 5.75-7.5H8l1-5Z'/%3E%3C/svg%3E");
+}
+
+.icon-search {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 2.75a4.25 4.25 0 1 1 0 8.5a4.25 4.25 0 0 1 0-8.5ZM10.1 10.1l3.15 3.15'/%3E%3C/svg%3E");
+}
+
+.icon-moon {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13.25 9.6A5.5 5.5 0 1 1 6.4 2.75a4.5 4.5 0 0 0 6.85 6.85Z'/%3E%3C/svg%3E");
+}
