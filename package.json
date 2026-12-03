@@ -26,7 +26,8 @@
 		"test": "vitest",
 		"test:once": "vitest run",
 		"knip": "knip",
-		"release": "scripts/release.sh"
+		"release": "scripts/release.sh",
+		"bench": "bun apps/bench/src/main.ts"
 	},
 	"devDependencies": {
 		"@effect/tsgo": "0.73.2",

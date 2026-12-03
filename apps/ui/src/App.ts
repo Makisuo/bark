@@ -64,6 +64,7 @@ import {
 } from "./pinned.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
+import { SELECTING_MS, selectsAhead, stillSelecting, withActive } from "./selection.ts"
 import {
 	IDLE,
 	quiet,
@@ -89,6 +90,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedSiteControls: {},
 	CompletedMeasureSiteControls: { anchor: Schema.NullOr(Rect) },
 	ClickedTab: { id: TabId },
+	ExpiredSelecting: {},
 	ClickedCloseTab: { id: TabId },
 	ClickedTabSound: { id: TabId },
 	ClickedMediaPlayer: { id: TabId },
@@ -493,6 +495,20 @@ class WaitAfterCopy extends Command.Service<WaitAfterCopy>()("address/WaitAfterC
 	)
 }
 
+/** How long a tab clicked ahead of the shell is drawn selected without the shell saying so. */
+class ExpireSelecting extends Command.Service<ExpireSelecting>()("tabs/ExpireSelecting", {
+	args: {},
+	success: AppMessage,
+	// Each click starts the wait again: it is the last one the shell has to answer.
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() =>
+			Effect.sleep(`${SELECTING_MS} millis`).pipe(Effect.as(AppMessage.ExpiredSelecting())),
+		),
+	)
+}
+
 const BrowserActionList = Html.customElement({ tag: "browser-action-list", properties: {} })
 
 /**
@@ -547,6 +563,11 @@ const AppModel = Schema.Struct({
 	 * (`TrackOffScreenTabs`). Favorites and tabs not measured yet do.
 	 */
 	offScreen: Schema.Array(TabId),
+	/**
+	 * The tab just clicked, drawn selected at once rather than a round trip to the shell later, until the
+	 * shell's state selects it too (or it is gone).
+	 */
+	selecting: Schema.NullOr(Schema.Struct({ id: TabId, from: Schema.NullOr(TabId) })),
 	/** The folder whose name is being edited here: `BrowserState.renamingFolder` until it is done. */
 	renaming: Schema.NullOr(FolderId),
 	/** The name typed so far, or `null` while it is the folder's own. */
@@ -1712,20 +1733,24 @@ const AppNoDeps = AppDef.make({
 		copiedLink: false,
 		hoveringBucket: false,
 		offScreen: [],
+		selecting: null,
 		renaming: null,
 		folderName: null,
 		renamed: null,
 	}),
 	update: {
 		// A new profile on screen slides in with its pane instead.
-		ChangedBrowserState: ($, { state }) => {
+		ChangedBrowserState: ($, { state: sent }) => {
+			// A tab clicked a moment ago stays drawn selected while the states sent before the click arrive.
+			const selecting = stillSelecting($.model.selecting, sent)
+			const state = selecting === null ? sent : withActive(sent, selecting.id)
 			// A drop on the page's edge can take the dragged row away before its `dragend` comes, which then
 			// never does: the drag is over once the edges stop taking it.
 			const dropped =
 				$.model.browser?.overlay?._tag === "SplitDrop" && state.overlay?._tag !== "SplitDrop"
 			const evolved = dropped
-				? $.evolve({ browser: state, dragging: null, dropSlot: null })
-				: $.evolve({ browser: state })
+				? $.evolve({ browser: state, selecting, dragging: null, dropSlot: null })
+				: $.evolve({ browser: state, selecting })
 			const changed =
 				$.model.browser !== null &&
 				$.model.browser.activeProfileId === state.activeProfileId &&
@@ -1762,7 +1787,22 @@ const AppNoDeps = AppDef.make({
 		CompletedMeasureSiteControls: ($, { anchor }) =>
 			anchor === null ? $.model : $.run(send(ShellCommand.cases.OpenSiteControls.make({ anchor }))),
 		ClickedAddress: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "CurrentTab" }))),
-		ClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.SelectTab.make({ id }))),
+		ClickedTab: ($, { id }) => {
+			const command = send(ShellCommand.cases.SelectTab.make({ id }))
+			const browser = $.model.browser
+			if (browser === null || !selectsAhead(browser, id)) return $.run(command)
+			// A click before the shell got to the last one is still ahead of the tab the shell has selected.
+			const from = $.model.selecting?.from ?? browser.activeTabId
+			return $.evolve({ browser: withActive(browser, id), selecting: { id, from } })
+				.run(command)
+				.run(ExpireSelecting.make({}))
+		},
+		// The shell never said: what it last said stands (it went A and back before sending anything).
+		ExpiredSelecting: ($) => {
+			const { browser, selecting } = $.model
+			if (browser === null || selecting === null) return $.model
+			return $.evolve({ browser: withActive(browser, selecting.from), selecting: null })
+		},
 		ClickedCloseTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
 		ClickedTabSound: ($, { id }) => $.run(send(ShellCommand.cases.ToggleTabMuted.make({ id }))),
 		ClickedMediaPlayer: ($, { id }) => $.run(send(ShellCommand.cases.SelectTab.make({ id }))),
@@ -1941,8 +1981,11 @@ const AppNoDeps = AppDef.make({
 
 export const App = AppNoDeps.pipe(
 	Component.provide(
-		Layer.mergeAll(WaitAfterCopy.layer, WaitForHoverIntent.layer, SendShellCommand.layer).pipe(
-			Layer.provideMerge(ShellBridge.layer),
-		),
+		Layer.mergeAll(
+			WaitAfterCopy.layer,
+			WaitForHoverIntent.layer,
+			ExpireSelecting.layer,
+			SendShellCommand.layer,
+		).pipe(Layer.provideMerge(ShellBridge.layer)),
 	),
 )
