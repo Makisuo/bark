@@ -1460,12 +1460,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Puts the view at `index` among the window's views, or on top of them. One already there is left
 		 * alone: adding a view again moves it in the native view tree, which costs the main thread a few
 		 * milliseconds on every tab switch even when nothing moves.
+		 *
+		 * On top is `addChildView` with no index at all: Electron reads an `undefined` one as 0, the bottom,
+		 * which put the tab under the UI's view in 0.1.5 (a blank page, its video still playing).
 		 */
 		const stack = (view: Electron.View, index?: number) => {
 			const children = window.contentView.children
 			const at = children.indexOf(view)
 			if (at !== -1 && at === (index ?? children.length - 1)) return
-			window.contentView.addChildView(view, index)
+			if (index === undefined) window.contentView.addChildView(view)
+			else window.contentView.addChildView(view, index)
 		}
 
 		/** The panes of the split on screen in the page's place `bounds`, or the page alone. */
