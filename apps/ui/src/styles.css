@@ -252,6 +252,88 @@ ul {
 	width: 70px;
 }
 
+/*
+ * The window's buttons as the sidebar draws them in full screen, where macOS hides its own: the same 14px
+ * circles 6px apart, the first at x 18 (`trafficLightPosition` less the sidebar's 8px padding).
+ */
+.window-buttons {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding-left: 10px;
+	-webkit-app-region: no-drag;
+}
+
+.window-button {
+	position: relative;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 18%);
+}
+
+.window-button.close {
+	background: #ff5f57;
+}
+
+.window-button.minimize {
+	background: #febc2e;
+}
+
+.window-button.zoom {
+	background: #28c840;
+}
+
+.window-button:disabled {
+	background: light-dark(rgb(0 0 0 / 12%), rgb(255 255 255 / 18%));
+}
+
+/* As the system's: hovering the group shows each button's glyph. */
+.window-button::before,
+.window-button::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	opacity: 0;
+	background: rgb(0 0 0 / 55%);
+}
+
+.window-buttons:hover .window-button:not(:disabled)::before,
+.window-buttons:hover .window-button:not(:disabled)::after {
+	opacity: 1;
+}
+
+.window-button.close::before,
+.window-button.close::after {
+	width: 8px;
+	height: 1.2px;
+	border-radius: 1px;
+	rotate: 45deg;
+}
+
+.window-button.close::after {
+	rotate: -45deg;
+}
+
+/* Two triangles pointing in, as the system's zoom button draws "exit full screen". */
+.window-button.zoom::before,
+.window-button.zoom::after {
+	width: 4px;
+	height: 4px;
+	background: rgb(0 0 0 / 55%);
+}
+
+.window-button.zoom::before {
+	translate: -1.3px -1.3px;
+	clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.window-button.zoom::after {
+	translate: 1.3px 1.3px;
+	clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
 .spacer {
 	flex: 1;
 }

@@ -74,6 +74,7 @@ const browser: BrowserState = {
 	defaultBrowser: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
+	windowButtons: false,
 }
 
 const archived = (id: string, title: string, url: string): ArchivedTab => ({

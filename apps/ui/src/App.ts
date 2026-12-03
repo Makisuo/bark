@@ -48,6 +48,7 @@ import {
 	TabZone,
 	type UpdateState,
 	updateShown,
+	WindowButton,
 } from "@bark/protocol"
 import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
@@ -120,6 +121,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedBack: {},
 	ClickedForward: {},
 	ClickedReload: {},
+	ClickedWindowButton: { button: WindowButton },
 	ClickedStopAgents: {},
 	ClickedRestartToUpdate: {},
 	ClickedGroupHeader: { id: GroupId },
@@ -1357,6 +1359,23 @@ const LiveFolderView = (h: H, folder: LiveFolder, activeUrl: string | null) => {
 const IconButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
 	h.button.class("icon-button").attr("aria-label", label).on("click", message).children(Icon(h, glyph))
 
+/**
+ * The window's close, minimize and zoom, drawn where the system's sit, for full screen: there macOS only
+ * shows its own with the menu bar. Minimize is disabled, as the system's is in full screen.
+ */
+const WindowButtons = (h: H) =>
+	h.div.class("traffic-lights", "window-buttons").children(
+		h.button
+			.class("window-button", "close")
+			.attr("aria-label", "Close")
+			.on("click", AppMessage.ClickedWindowButton({ button: "Close" })),
+		h.button.class("window-button", "minimize").attr("aria-label", "Minimize").disabled(true),
+		h.button
+			.class("window-button", "zoom")
+			.attr("aria-label", "Exit Full Screen")
+			.on("click", AppMessage.ClickedWindowButton({ button: "Zoom" })),
+	)
+
 /** The bottom bar's plus, which turns into a cross while its menu (`NewMenu.ts`) is open. */
 const NewButton = (h: H, open: boolean) =>
 	h.button
@@ -1608,7 +1627,7 @@ const Sidebar = (h: H, model: AppModel) => {
 				h.div
 					.class("titlebar")
 					.children(
-						h.div.class("traffic-lights"),
+						browser?.windowButtons === true ? WindowButtons(h) : h.div.class("traffic-lights"),
 						IconButton(h, "sidebar", "Hide Sidebar", AppMessage.ClickedToggleSidebar()),
 						h.div.class("spacer"),
 						IconButton(h, "back", "Back", AppMessage.ClickedBack()).disabled(
@@ -1986,6 +2005,8 @@ const AppNoDeps = AppDef.make({
 		ClickedBack: ($) => $.run(runAction("GoBack")),
 		ClickedForward: ($) => $.run(runAction("GoForward")),
 		ClickedReload: ($) => $.run(runAction("Reload")),
+		ClickedWindowButton: ($, { button }) =>
+			$.run(send(ShellCommand.cases.PressWindowButton.make({ button }))),
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
 		ClickedRestartToUpdate: ($) => $.run(runAction("RestartToUpdate")),
 		ClickedLiveFolderHeader: ($, { id }) =>

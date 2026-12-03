@@ -78,6 +78,7 @@ const browser: BrowserState = {
 	defaultBrowser: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
+	windowButtons: false,
 }
 
 /** A shell that sends nothing and takes every command: the test sends the palette its state itself. */

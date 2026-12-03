@@ -856,6 +856,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			defaultBrowser,
 			update: updater.state(),
 			toast: overlayFits === "Toast" ? toast : null,
+			windowButtons: process.platform === "darwin" && window.isFullScreen(),
 		})
 
 		/**
@@ -3870,6 +3871,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				SplitWithTab: ({ id, side }) => splitWithTab(id, side),
 				SplitWithNewTab: ({ input }) => splitWithNewTab(input),
 				ResizeSplit: ({ id, sizes }) => resizeSplit(id, sizes),
+				// As the system's buttons do in full screen: minimize cannot, so the sidebar draws it disabled.
+				PressWindowButton: ({ button }) =>
+					Match.value(button).pipe(
+						Match.when("Close", () => window.close()),
+						Match.when("Minimize", () => undefined),
+						Match.when("Zoom", () => window.setFullScreen(false)),
+						Match.exhaustive,
+					),
 			})
 
 		/** The profile a live folder is in, and the folder. */
@@ -4353,7 +4362,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		if (process.platform === "darwin") window.setWindowButtonVisibility(sidebarVisible)
 		window.on("resize", layout)
 		// Out of the window's full screen (the green button, ⌃⌘F), a page is out of its own full screen too.
+		// The sidebar draws the window's buttons only in full screen.
+		window.on("enter-full-screen", publish)
 		window.on("leave-full-screen", () => {
+			publish()
 			const page = fullScreenTab === null ? undefined : tabs.get(fullScreenTab)
 			const contents = page === undefined ? undefined : live(page)
 			fullScreenForPage = false

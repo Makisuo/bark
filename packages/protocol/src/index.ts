@@ -237,12 +237,21 @@ export const BrowserState = Schema.Struct({
 	 * to it (`toastBounds` in the shell), so an overlay that covers the window takes its place.
 	 */
 	toast: Schema.NullOr(Toast),
+	/**
+	 * Whether the sidebar draws the window's buttons itself. In macOS full screen the system's own only
+	 * show with the menu bar, so the sidebar puts close, minimize and zoom where they were (`WindowButton`).
+	 */
+	windowButtons: Schema.Boolean,
 })
 export type BrowserState = typeof BrowserState.Type
 
 /** How the command palette is open, or `null` while it is not. */
 export const paletteModeOf = (state: BrowserState): PaletteMode | null =>
 	state.overlay?._tag === "Palette" ? state.overlay.mode : null
+
+/** The window's buttons the sidebar draws in full screen: close, minimize and zoom, which leaves it. */
+export const WindowButton = Schema.Literals(["Close", "Minimize", "Zoom"])
+export type WindowButton = typeof WindowButton.Type
 
 /** The trackpad's haptic patterns, as macOS names them: a snap into place, a step, or a plain tap. */
 export const HapticPattern = Schema.Literals(["Alignment", "LevelChange", "Generic"])
@@ -427,6 +436,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	SplitWithNewTab: { input: Schema.String },
 	/** Gives the split's panes these shares of its width; the shell scales them to add up to 1. */
 	ResizeSplit: { id: SplitId, sizes: Schema.Array(Schema.Finite) },
+	/** One of the window's buttons the sidebar draws in full screen was pressed. */
+	PressWindowButton: { button: WindowButton },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
