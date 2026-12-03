@@ -6,6 +6,7 @@
 # the public releases repo (BARK_RELEASES_REPO, Makisuo/bark-releases by default). This repo is private,
 # so its commits stay out of the notes: put what changed, as Markdown, in BARK_RELEASE_NOTES_FILE. Needs: a Developer ID Application identity in the keychain, `asc` signed in with an App Store
 # Connect API key, `gh` signed in, Google Chrome (for the installer's background) and npm.
+# Also publishes the app as a zip with RELEASES.json, the feed Bark's in-app updates read.
 # --dry-run stops once the signed DMG is in release/, before notarizing, committing or publishing.
 set -euo pipefail
 
@@ -31,6 +32,13 @@ asc auth status >/dev/null || { echo "asc is not signed in (asc auth login)" >&2
 gh auth status >/dev/null 2>&1 || { echo "gh is not signed in" >&2; exit 1; }
 gh release view $TAG -R $RELEASES_REPO >/dev/null 2>&1 && { echo "$RELEASES_REPO already has $TAG" >&2; exit 1; }
 [[ -z $NOTES_FILE || -f $NOTES_FILE ]] || { echo "no notes file at $NOTES_FILE" >&2; exit 1; }
+
+# --- Updates: preflight ----------------------------------------------------------------------------
+# Every Bark reads the latest release's feed (apps/shell/src/updater.ts), so a release must be newer than
+# the version it offers now.
+bun apps/shell/scripts/update-feed.ts check $VERSION \
+	https://github.com/$RELEASES_REPO/releases/latest/download/RELEASES.json
+# --- end Updates -----------------------------------------------------------------------------------
 
 WORK=$(mktemp -d)
 trap 'rm -rf $WORK' EXIT
@@ -83,6 +91,34 @@ bunx @electron/packager@18.4.4 $WORK/app Bark \
 APP=$WORK/out/Bark-darwin-$ARCH/Bark.app
 codesign --verify --deep --strict $APP
 
+# --- Updates: the notarized app, zipped, and its feed ----------------------------------------------
+# Squirrel.Mac (apps/shell/src/updater.ts) updates from a zip of the app, not the DMG, and the zip must
+# hold a notarized app with its ticket stapled: notarize a zip of the app, staple the app, zip it again.
+# The installer below is then made from the stapled app. A dry run zips the signed app unnotarized.
+UPDATE_ZIP=$ROOT/release/Bark-$VERSION-$ARCH.zip
+UPDATE_FEED=$ROOT/release/RELEASES.json
+if [[ $DRY_RUN != --dry-run ]]; then
+	step "Notarizing the app for updates (this takes a few minutes)"
+	ditto -c -k --sequesterRsrc --keepParent $APP $WORK/Bark-notarize.zip
+	UPDATE_RESULT=$(asc notarization submit --file $WORK/Bark-notarize.zip --wait --poll-interval 20s --timeout 1h --output json)
+	UPDATE_STATUS=$(print -r -- $UPDATE_RESULT | bun -e "const r = await Bun.stdin.json(); console.log(r.status ?? r.data?.attributes?.status ?? '')")
+	if [[ $UPDATE_STATUS != Accepted ]]; then
+		print -r -- $UPDATE_RESULT >&2
+		echo "notarizing the app did not succeed: $UPDATE_STATUS" >&2
+		git checkout apps/shell/package.json
+		exit 1
+	fi
+	xcrun stapler staple -q $APP
+	xcrun stapler validate -q $APP
+	spctl -a -t exec -v $APP
+fi
+step "Zipping the app and writing the update feed"
+rm -f $UPDATE_ZIP
+ditto -c -k --sequesterRsrc --keepParent $APP $UPDATE_ZIP
+bun apps/shell/scripts/update-feed.ts write $VERSION $RELEASES_REPO $UPDATE_FEED "$NOTES_FILE"
+UPDATE_ASSETS=($UPDATE_ZIP $UPDATE_FEED)
+# --- end Updates -----------------------------------------------------------------------------------
+
 # --- Installer, notarized ------------------------------------------------------------------------
 step "Making the installer"
 apps/shell/scripts/dmg/make-dmg.sh $APP $DMG >/dev/null
@@ -116,5 +152,5 @@ git commit -q -m "Release $VERSION"
 git push -q origin HEAD:main
 git tag -a $TAG -m "Bark $VERSION"
 git push -q origin $TAG
-gh release create $TAG $DMG -R $RELEASES_REPO --target main --title "Bark $VERSION" --notes "$NOTES"
+gh release create $TAG $DMG $UPDATE_ASSETS -R $RELEASES_REPO --target main --title "Bark $VERSION" --notes "$NOTES"
 step "Released $TAG: https://github.com/$RELEASES_REPO/releases/tag/$TAG"

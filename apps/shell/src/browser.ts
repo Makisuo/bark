@@ -231,6 +231,7 @@ import {
 	setActiveThemeMode,
 } from "./themes.ts"
 import { makeTimer } from "./timers.ts"
+import { Updater } from "./updater.ts"
 import { chromeUserAgent } from "./user-agent.ts"
 
 const START_URL = "https://www.google.com"
@@ -493,6 +494,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const archiveStore = yield* ArchiveStore
 		const haptics = yield* Haptics
 		const incomingLinks = yield* IncomingLinks
+		const updater = yield* Updater
 		/** Runs what Electron's callbacks start, which are not Effects, with the layer's services. */
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 		/** Writes the file in the background; one that cannot be written is logged (`storage.ts`). */
@@ -783,6 +785,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			peek: peekShown(),
 			littleArcs: [...littleArcs.values()].map(littleArcOf),
 			defaultBrowser,
+			update: updater.state(),
 		})
 
 		/**
@@ -3983,6 +3986,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		ElectronChromeExtensions.handleCRXProtocol(session.defaultSession)
 		// An adaptive theme follows the system's light and dark mode.
 		nativeTheme.on("updated", publish)
+		// The update's progress shows at the sidebar's foot.
+		const stopUpdates = updater.onChange(publish)
+		yield* Effect.addFinalizer(() => Effect.sync(stopUpdates))
 
 		const started = yield* Effect.forEach(savedProfiles.profiles, startProfile)
 		const first = profileOf(savedProfiles.active) ?? started[0]?.owner
@@ -4234,6 +4240,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Match.when("FindInPage", openFind),
 						Match.whenOr("FindNext", "FindPrevious", (way) => findAgain(way === "FindNext")),
 						Match.when("MakeDefaultBrowser", makeDefaultBrowser),
+						// The sidebar's foot says how the check goes, so it shows if it was hidden.
+						Match.when("CheckForUpdates", () => {
+							if (!sidebarVisible) toggleSidebar()
+							updater.check()
+						}),
+						Match.when("RestartToUpdate", updater.restart),
 						// ⌃⇧=: the palette picks what opens beside the page, a new tab or an open one.
 						Match.when("SplitView", () => openPalette("Split")),
 						Match.when("SeparateSplit", () => {

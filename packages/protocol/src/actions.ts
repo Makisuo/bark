@@ -46,6 +46,8 @@ export const ActionId = Schema.Literals([
 	"NewFolder",
 	"SplitView",
 	"SeparateSplit",
+	"CheckForUpdates",
+	"RestartToUpdate",
 ])
 export type ActionId = typeof ActionId.Type
 
@@ -96,6 +98,8 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "NewFolder", title: "New Folder", shortcut: "⌥⌘N" },
 	{ id: "SplitView", title: "Split View with New Tab", shortcut: "⌃⇧=" },
 	{ id: "SeparateSplit", title: "Separate Split View", shortcut: null },
+	{ id: "CheckForUpdates", title: "Check for Updates…", shortcut: null },
+	{ id: "RestartToUpdate", title: "Restart to Update", shortcut: null },
 ]
 
 export const actionOf = (id: ActionId): Action => {
@@ -163,6 +167,12 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 		Match.when("PreviousProfile", () => state.profiles.at(0)?.id !== state.activeProfileId),
 		Match.when("ClearToday", () => state.tabs.some((each) => each.zone === "Today")),
 		Match.when("MakeDefaultBrowser", () => !state.defaultBrowser),
+		// A check already running says how it goes; one that found an update has nothing more to find.
+		Match.when(
+			"CheckForUpdates",
+			() => !["Checking", "Downloading", "Ready"].includes(state.update.status._tag),
+		),
+		Match.when("RestartToUpdate", () => state.update.status._tag === "Ready"),
 		Match.when("ResetSidebarWidth", () => state.sidebarVisible && state.sidebarWidth !== SIDEBAR_WIDTH),
 		// One per profile: a second would show the same pull requests.
 		Match.when(

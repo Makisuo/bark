@@ -10,7 +10,14 @@
 			"ignoreDependencies": ["@effect/language-service", "tsrs"]
 		},
 		"apps/shell": {
-			"entry": ["src/main.ts", "src/preload.ts", "src/code-preload.ts", "src/media-preload.ts"]
+			"entry": [
+				"src/main.ts",
+				"src/preload.ts",
+				"src/code-preload.ts",
+				"src/media-preload.ts",
+				// Run by scripts/release.sh.
+				"scripts/update-feed.ts"
+			]
 		}
 	},
 	"rules": {

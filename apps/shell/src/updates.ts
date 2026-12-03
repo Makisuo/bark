@@ -1,0 +1,142 @@
+/**
+ * The pure part of Bark's updates (`updater.ts` runs them): how the state moves with what Squirrel.Mac
+ * reports, versions, where Bark looks, and the feed `scripts/release.sh` publishes.
+ *
+ * The feed is a static file in Squirrel.Mac's JSON format (`serverType: "json"`), uploaded with each
+ * release to the public releases repo and read from its latest release, so no server of our own is
+ * needed. Squirrel reads `currentRelease`; when it is not the running version and not older, it downloads
+ * the zip that `releases[].updateTo.url` of that version names, checks its code signature against the
+ * running app's, and installs it when Bark quits.
+ */
+import type { UpdateState, UpdateStatus } from "@bark/protocol"
+import { Match } from "effect"
+
+/** Where Bark's releases are published (`scripts/release.sh`). */
+const RELEASES_REPO = "Makisuo/bark-releases"
+/** The feed's name among a release's assets. */
+const FEED_FILE = "RELEASES.json"
+/** The latest release's feed: GitHub redirects `latest/download` to the newest release's asset. */
+export const DEFAULT_FEED_URL = `https://github.com/${RELEASES_REPO}/releases/latest/download/${FEED_FILE}`
+
+/** What Squirrel.Mac (Electron's `autoUpdater`) reports, and the timer that clears a finished message. */
+export type UpdateEvent =
+	| { readonly _tag: "CheckStarted"; readonly manual: boolean }
+	| { readonly _tag: "Available" }
+	| { readonly _tag: "NotAvailable" }
+	| { readonly _tag: "Downloaded"; readonly version: string }
+	| { readonly _tag: "Failed"; readonly message: string }
+	/** A finished check's message (up to date, failed) has been shown long enough. */
+	| { readonly _tag: "Dismissed" }
+
+const busy = (status: UpdateStatus) => status._tag === "Checking" || status._tag === "Downloading"
+
+/**
+ * The state after `event`. A downloaded update stays ready whatever comes after it: it installs on the
+ * next relaunch. A quiet check never shows anything but that; one the user asked for says how it went.
+ */
+export const stepUpdate = (state: UpdateState, event: UpdateEvent): UpdateState => {
+	if (state.status._tag === "Ready") return state
+	return Match.value(event).pipe(
+		Match.tagsExhaustive({
+			// A check started while one runs joins it, and is the user's if either was.
+			CheckStarted: ({ manual }) => ({
+				...state,
+				status: busy(state.status) ? state.status : { _tag: "Checking" as const },
+				manual: manual || (busy(state.status) && state.manual),
+			}),
+			Available: () => ({ ...state, status: { _tag: "Downloading" as const } }),
+			NotAvailable: () => ({
+				...state,
+				status: state.manual ? { _tag: "UpToDate" as const } : { _tag: "Idle" as const },
+			}),
+			Downloaded: ({ version }) => ({ ...state, status: { _tag: "Ready" as const, version } }),
+			Failed: ({ message }) => ({
+				...state,
+				status: state.manual ? { _tag: "Failed" as const, message } : { _tag: "Idle" as const },
+			}),
+			Dismissed: () =>
+				busy(state.status) ? state : { ...state, status: { _tag: "Idle" as const }, manual: false },
+		}),
+	)
+}
+
+const VERSION = /^(\d+)\.(\d+)\.(\d+)$/
+
+/** `1.2.3` as its three numbers, or `undefined` for anything else. */
+const partsOf = (version: string): readonly [number, number, number] | undefined => {
+	const match = VERSION.exec(version.trim().replace(/^v/, ""))
+	return match === null ? undefined : [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+/** Whether `version` is a release version, `1.2.3` (a leading `v` is allowed). */
+const isVersion = (version: string) => partsOf(version) !== undefined
+
+/**
+ * Compares two release versions numerically: negative when `a` is older, positive when newer, `0` when the
+ * same. A version that is not `1.2.3` counts as older than any that is.
+ */
+export const compareVersions = (a: string, b: string): number => {
+	const left = partsOf(a)
+	const right = partsOf(b)
+	if (left === undefined || right === undefined)
+		return (left === undefined ? 0 : 1) - (right === undefined ? 0 : 1)
+	for (const index of [0, 1, 2] as const) {
+		const difference = left[index] - right[index]
+		if (difference !== 0) return difference
+	}
+	return 0
+}
+
+/**
+ * Why this copy of Bark cannot update itself, or `undefined` if it can. Squirrel replaces the app where it
+ * is, which it cannot do in a disk image (`/Volumes/…`) or where macOS runs a downloaded app it has not
+ * moved, from a read-only copy (App Translocation).
+ */
+export const installProblem = (appPath: string): string | undefined =>
+	appPath.startsWith("/Volumes/") || appPath.includes("/AppTranslocation/")
+		? "Updates need Bark in Applications. Drag it there from the disk image and open it again."
+		: undefined
+
+/** The message Squirrel.Mac gives when the app is on a read-only volume. */
+export const isReadOnlyError = (message: string) => /read-only volume/i.test(message)
+
+/**
+ * Where Bark looks for updates: `BARK_UPDATE_URL` when set (a local feed, to try an update), else the
+ * latest release's feed. `BARK_UPDATES=0` turns updates off, as `undefined`.
+ */
+export const feedUrlOf = (env: Readonly<Record<string, string | undefined>>): string | undefined => {
+	if (env.BARK_UPDATES === "0") return undefined
+	const url = env.BARK_UPDATE_URL?.trim()
+	return url === undefined || url === "" ? DEFAULT_FEED_URL : url
+}
+
+/** The release asset Squirrel downloads: the signed, notarized app, zipped with `ditto`. */
+const zipNameOf = (version: string) => `Bark-${version}-arm64.zip`
+
+/**
+ * The feed for a release, in Squirrel.Mac's JSON format: `currentRelease` and the one release it names.
+ * Squirrel downloads the whole app whatever version it runs, so older releases need no entry.
+ */
+export const releasesFeed = (version: string, zipUrl: string, publishedAt: Date, notes: string) => {
+	if (!isVersion(version)) throw new Error(`Not a release version: ${version}`)
+	return {
+		currentRelease: version,
+		releases: [
+			{
+				version: version,
+				updateTo: {
+					version: version,
+					pub_date: publishedAt.toISOString(),
+					notes: notes,
+					// Squirrel reports this as the update's name, which the sidebar shows as its version.
+					name: version,
+					url: zipUrl,
+				},
+			},
+		],
+	}
+}
+
+/** Where a release's zip is on GitHub. */
+export const zipUrlOf = (repo: string, version: string) =>
+	`https://github.com/${repo}/releases/download/v${version}/${zipNameOf(version)}`

@@ -5290,6 +5290,92 @@ button.arc-card:disabled:active {
 	background: light-dark(rgb(124 58 237 / 24%), rgb(167 139 250 / 32%));
 }
 
+/* Bark's update at the sidebar's foot: a quiet line while a check the user asked for runs, and Restart to
+   Update once one is downloaded, as Arc's. */
+.update-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 32px;
+	margin: 4px 0;
+	padding: 0 10px;
+	border-radius: 9px;
+	flex-shrink: 0;
+	color: var(--text-muted);
+	font-size: 12px;
+	text-align: left;
+	animation: update-in 180ms ease-out;
+}
+
+.update-bar .icon {
+	width: 14px;
+	height: 14px;
+	flex-shrink: 0;
+}
+
+.update-bar.busy .icon {
+	animation: dl-spin 1.2s linear infinite;
+}
+
+.update-bar.busy .icon-downloads {
+	animation: pulse 0.8s ease-in-out infinite alternate;
+}
+
+.update-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+/* What went wrong is a sentence to read, not a label: it wraps. */
+.update-bar.failed {
+	padding-block: 7px;
+}
+
+.update-bar.failed .update-label {
+	white-space: normal;
+	line-height: 1.35;
+}
+
+.update-bar.ready {
+	background: var(--card);
+	box-shadow: var(--card-shadow);
+	color: var(--text);
+	font-weight: 600;
+	transition: background-color 120ms;
+}
+
+.update-bar.ready:hover {
+	background: var(--hover);
+}
+
+.update-bar.ready:active {
+	background: var(--pressed);
+}
+
+.update-version {
+	color: var(--text-muted);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+@keyframes update-in {
+	from {
+		opacity: 0;
+		translate: 0 4px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.update-bar,
+	.update-bar.busy .icon {
+		animation: none;
+	}
+}
+
 .tab-agent {
 	display: grid;
 	margin-left: auto;
