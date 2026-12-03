@@ -5,6 +5,7 @@ import {
 	gatherTabs,
 	MAX_CLOSED_TABS,
 	moveTab,
+	MAX_SAVED_HISTORY,
 	moveTabs,
 	type Placed,
 	placeInZone,
@@ -12,6 +13,7 @@ import {
 	SLEEP_AFTER_MS,
 	sidebarOrder,
 	sleepy,
+	trimHistory,
 	withClosed,
 	withoutTab,
 } from "./tabs.ts"
@@ -160,6 +162,24 @@ describe("SavedTabs", () => {
 			{ url: "https://a.example", zone: "Favorite", title: "A", favicon: null },
 		])
 	})
+
+	it("keeps a tab's group, split and Back and Forward", () => {
+		const saved = {
+			url: "https://a.example/2",
+			zone: "Today" as const,
+			group: { id: "g", name: "Research", color: "Blue" as const, collapsed: true },
+			split: { id: "s", size: 0.5 },
+			history: { entries: [{ url: "https://a.example/1", title: "1" }], index: 0 },
+		}
+		expect(decode(JSON.stringify([saved]))).toEqual([saved])
+	})
+
+	it("keeps a Today tab with when it was last seen, and which tab was on screen", () => {
+		const saved = `[{"url":"https://a.example","zone":"Today","lastShown":1700000000000,"active":true}]`
+		expect(decode(saved)).toEqual([
+			{ url: "https://a.example", zone: "Today", lastShown: 1700000000000, active: true },
+		])
+	})
 })
 
 describe("sleepy", () => {
@@ -205,5 +225,27 @@ describe("withClosed", () => {
 		expect(stack).toHaveLength(MAX_CLOSED_TABS)
 		expect(stack.at(0)).toBe(1)
 		expect(stack.at(-1)).toBe(MAX_CLOSED_TABS)
+	})
+})
+
+describe("trimHistory", () => {
+	const page = (n: number) => ({ url: `https://a.example/${n}`, title: `${n}` })
+
+	it("keeps a short history as it is, without the page state Chromium adds", () => {
+		const entries = [{ ...page(0), pageState: "state" }, page(1)]
+		expect(trimHistory({ entries, index: 1 })).toEqual({ entries: [page(0), page(1)], index: 1 })
+	})
+
+	it("keeps the pages either side of the current one, which it still points at", () => {
+		const entries = Array.from({ length: MAX_SAVED_HISTORY * 3 }, (_, n) => page(n))
+		const at = MAX_SAVED_HISTORY + 10
+		const trimmed = trimHistory({ entries, index: at })
+		expect(trimmed?.entries).toHaveLength(MAX_SAVED_HISTORY * 2 + 1)
+		expect(trimmed?.entries[trimmed.index]).toEqual(page(at))
+	})
+
+	it("keeps nothing of a history whose index is outside it", () => {
+		expect(trimHistory({ entries: [page(0)], index: 1 })).toBeUndefined()
+		expect(trimHistory({ entries: [], index: 0 })).toBeUndefined()
 	})
 })

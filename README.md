@@ -21,7 +21,7 @@ A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on El
 ## The sidebar
 
 As in Arc: Favorites (an icon grid) and Pinned tabs sit above the divider and are saved to `sidebar.json`
-in the profile; Today tabs below it open newest first, and go to the Archive when cleared or left unseen. Drag tabs between the three, or
+in the profile; Today tabs below it are saved there too, open newest first, and go to the Archive when cleared or left unseen. Drag tabs between the three, or
 right-click one for its menu. Drag the sidebar's edge to resize it (double-click for the default width).
 Shortcuts: ⌘S slides the sidebar away, ⌘D pins or unpins the tab, ⇧⌘C copies its URL (⌥⇧⌘C as a
 Markdown link) and says so in a toast at the page's foot, ⇧⌘2 copies a screenshot of it, ⌘1 to ⌘8 go to the
@@ -47,9 +47,17 @@ addresses, click a tab or press Enter to open it again as a Today tab (which tak
 and use the cross to forget one. The palette lists the archived tabs that match what is typed under
 Archive, leaving out any whose address is open again. Each profile keeps its own in `archive.json`, with
 the tab's URL, title, icon and when it was archived, up to 500 tabs (the oldest go first, and an address
-archived again moves to the top rather than being kept twice). Blank pages are let go, not archived. Today tabs are not yet kept across launches, so a tab
-only reaches the Archive by going unseen while Bark runs, or by Clear Today; what is open in Today at
-quit is not archived.
+archived again moves to the top rather than being kept twice). Blank pages are let go, not archived. Today tabs are kept across launches and updates in
+`sidebar.json`, asleep like Favorites and Pinned tabs, with when each was last seen, so the time a tab
+has left before the Archive carries over a relaunch.
+
+## Across launches
+
+Quitting, relaunching or updating brings the window back as it was: every tab, Favorite, Pinned and
+Today, in its place, with its groups, splits and folders, and the tab on screen shown again. Each tab
+comes back asleep and wakes where it was, with up to 50 pages of Back and Forward either side (their
+addresses and titles, not form or scroll state). The tabs ⇧⌘T can bring back are kept too, in
+`closed-tabs.json`.
 
 ## Folders
 
@@ -99,8 +107,8 @@ tab's menu) makes them rows of their own again; closing a pane closes that tab o
   grid has no row for one; making a split's tab a Favorite takes it out of the split. A split moves as one
   into a folder or a zone, whichever of its tabs was moved, and a tab an agent adds to a group leaves its
   split. A Pinned split is saved with
-  `sidebar.json` (each tab carries its split's id and its share of the width) and comes back as one; Today
-  splits go with Clear and the end of the session, as Today tabs do.
+  `sidebar.json` (each tab carries its split's id and its share of the width) and comes back as one, as a Today
+  split does; a Today split goes with Clear.
 
 The shell keeps each profile's splits and lays the panes out (`splitBounds` in `apps/shell/src/layout.ts`,
 from `paneSpans` in `packages/protocol/src/split.ts`, which the UI's divider and ring use too). Dropping on

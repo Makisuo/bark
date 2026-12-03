@@ -3,6 +3,7 @@ import { Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	savedAgent,
+	savedClosedTabs,
 	savedHistory,
 	savedIntro,
 	savedLayout,
@@ -62,6 +63,30 @@ describe("savedTabs", () => {
 			{ url: "https://effect.website/", zone: "Pinned" as const, title: "Effect", folder: "work" },
 		]
 		expect(savedTabs.read(savedTabs.write(entries))).toEqual(entries)
+	})
+})
+
+describe("savedClosedTabs", () => {
+	const closed = (n: number) => ({ url: `https://a.example/${n}`, zone: "Today" as const, index: 0 })
+
+	it("reads a missing file as none, and closed tabs back as they were written", () => {
+		const tabs = [
+			{
+				...closed(0),
+				title: "A",
+				favicon: null,
+				history: { entries: [{ url: "https://a.example/0", title: "A" }], index: 0 },
+			},
+		]
+		expect(savedClosedTabs.read(undefined)).toEqual([])
+		expect(savedClosedTabs.read(savedClosedTabs.write(tabs))).toEqual(tabs)
+	})
+
+	it("keeps only the latest that ⇧⌘T can bring back", () => {
+		const tabs = Array.from({ length: 40 }, (_, n) => closed(n))
+		const read = savedClosedTabs.read(savedClosedTabs.write(tabs))
+		expect(read).toHaveLength(25)
+		expect(read.at(-1)).toEqual(closed(39))
 	})
 })
 

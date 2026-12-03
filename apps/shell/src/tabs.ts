@@ -2,7 +2,7 @@
  * The sidebar's order of tabs: one list, grouped by zone, Favorites first, then Pinned, then Today. These
  * are pure so the shell's bookkeeping can be tested without Electron.
  */
-import { type TabId, TabZone } from "@bark/protocol"
+import { GroupColor, type TabId, TabZone } from "@bark/protocol"
 import { Schema } from "effect"
 import { SavedFolder } from "./pinned.ts"
 
@@ -102,11 +102,51 @@ export const withoutTab = <T extends Placed>(
 	return { order: rest, activeTabId: rest[Math.min(index, rest.length - 1)]?.id ?? null }
 }
 
+/** How many pages back, and forward, a saved tab keeps of its history; the rest are let go. */
+export const MAX_SAVED_HISTORY = 50
+
 /**
- * A Favorite or Pinned tab, saved to `sidebar.json` so it comes back on the next launch, as Arc's do. It
- * comes back asleep, so it keeps the title and icon the sidebar shows until it is visited; a file from
- * before they were kept has neither. A Pinned tab in a folder names the folder (`pinned.ts`), and one in a
- * split names the split, with its share of the width, so the split comes back as one.
+ * A tab's Back and Forward, as it is saved: its pages, oldest first, and the one it is on. Each page
+ * keeps its address and title, not its form or scroll state, so the file stays small.
+ */
+export const SavedHistory = Schema.Struct({
+	entries: Schema.Array(Schema.Struct({ url: Schema.String, title: Schema.String })),
+	index: Schema.Int,
+})
+export type SavedHistory = typeof SavedHistory.Type
+
+/**
+ * The pages of `history` kept when it is saved: up to `MAX_SAVED_HISTORY` either side of the one it is
+ * on, with `index` still pointing at it. A history with no pages, or an index outside them, is none.
+ */
+export const trimHistory = (history: SavedHistory): SavedHistory | undefined => {
+	const { entries, index } = history
+	if (index < 0 || index >= entries.length) return undefined
+	const start = Math.max(0, index - MAX_SAVED_HISTORY)
+	const end = Math.min(entries.length, index + MAX_SAVED_HISTORY + 1)
+	return {
+		entries: entries.slice(start, end).map(({ url, title }) => ({ url, title })),
+		index: index - start,
+	}
+}
+
+/** A group a saved Today tab is in: each of its tabs carries it, so the group comes back with them. */
+export const SavedGroup = Schema.Struct({
+	id: Schema.String,
+	name: Schema.String,
+	color: GroupColor,
+	collapsed: Schema.Boolean,
+})
+export type SavedGroup = typeof SavedGroup.Type
+
+/**
+ * A tab, saved to `sidebar.json` so it comes back on the next launch, as Arc's do. It comes back asleep,
+ * so it keeps the title and icon the sidebar shows until it is visited; a file from before they were kept
+ * has neither. It keeps its Back and Forward too (`history`), and wakes where it was in them. A Pinned
+ * tab in a folder names the folder (`pinned.ts`); one in a split, Pinned or Today, names the split with
+ * its share of the width, and a Today tab in a group names the group, so each comes back as one. A Today
+ * tab keeps when it was last on screen, so a relaunch does not reset how long it has to go before the
+ * Archive. The tab a profile showed is marked `active`, and is the one it shows again.
  */
 export const SavedTab = Schema.Struct({
 	url: Schema.String,
@@ -115,12 +155,30 @@ export const SavedTab = Schema.Struct({
 	favicon: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	folder: Schema.optionalKey(Schema.String),
 	split: Schema.optionalKey(Schema.Struct({ id: Schema.String, size: Schema.Finite })),
+	group: Schema.optionalKey(SavedGroup),
+	history: Schema.optionalKey(SavedHistory),
+	lastShown: Schema.optionalKey(Schema.Finite),
+	active: Schema.optionalKey(Schema.Boolean),
 })
 export type SavedTab = typeof SavedTab.Type
 
 /**
- * The Favorites, then the Pinned tabs and folders, in the sidebar's order: each folder before what it
- * holds. A file from before folders is a list of tabs alone.
+ * A closed tab ⇧⌘T can bring back, saved to `closed-tabs.json` so the stack outlasts a relaunch: where
+ * it was (its zone, and its place among that zone's tabs) and its Back and Forward.
+ */
+export const SavedClosedTab = Schema.Struct({
+	url: Schema.String,
+	zone: TabZone,
+	index: Schema.Int,
+	title: Schema.optionalKey(Schema.String),
+	favicon: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	history: Schema.optionalKey(SavedHistory),
+})
+export type SavedClosedTab = typeof SavedClosedTab.Type
+
+/**
+ * The Favorites, then the Pinned tabs and folders, then the Today tabs, in the sidebar's order: each
+ * folder before what it holds. A file from before folders is a list of tabs alone.
  */
 export const SavedTabs = Schema.Array(Schema.Union([SavedTab, SavedFolder]))
 export type SavedTabs = typeof SavedTabs.Type

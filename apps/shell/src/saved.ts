@@ -7,7 +7,7 @@
 import { clampSidebarWidth, HistoryEntry, type LiveFolder, SIDEBAR_WIDTH } from "@bark/protocol"
 import { Option, Schema } from "effect"
 import { SavedLiveFolders } from "./live-folders.ts"
-import { SavedTabs } from "./tabs.ts"
+import { MAX_CLOSED_TABS, SavedClosedTab, SavedTabs } from "./tabs.ts"
 import { NO_SAVED_THEMES, normalize, SavedThemes } from "./themes.ts"
 
 const LayoutJson = Schema.fromJsonString(
@@ -62,11 +62,22 @@ export const savedThemes = {
 const TabsJson = Schema.fromJsonString(SavedTabs)
 const decodeTabs = Schema.decodeUnknownOption(TabsJson)
 
-/** A profile's Favorites and Pinned tabs, in the sidebar's order. */
+/** A profile's tabs, Favorites, Pinned and Today, in the sidebar's order. */
 export const savedTabs = {
 	name: "sidebar.json",
 	read: (text: string | undefined): SavedTabs => Option.getOrElse(decodeTabs(text), () => []),
 	write: Schema.encodeSync(TabsJson),
+}
+
+const ClosedTabsJson = Schema.fromJsonString(Schema.Array(SavedClosedTab))
+const decodeClosedTabs = Schema.decodeUnknownOption(ClosedTabsJson)
+
+/** A profile's closed tabs, the last on top, which ⇧⌘T brings back. */
+export const savedClosedTabs = {
+	name: "closed-tabs.json",
+	read: (text: string | undefined): ReadonlyArray<SavedClosedTab> =>
+		Option.getOrElse(decodeClosedTabs(text), () => []).slice(-MAX_CLOSED_TABS),
+	write: Schema.encodeSync(ClosedTabsJson),
 }
 
 const LiveFoldersJson = Schema.fromJsonString(SavedLiveFolders)

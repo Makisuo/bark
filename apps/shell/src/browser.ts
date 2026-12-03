@@ -191,6 +191,7 @@ import {
 	savedLayout,
 	savedLiveFolders,
 	savedPinnedExtensions,
+	savedClosedTabs,
 	savedTabs,
 	savedThemes,
 } from "./saved.ts"
@@ -221,8 +222,10 @@ import {
 	moveTabs,
 	type Placed,
 	placeInZone,
+	type SavedClosedTab,
 	type SavedTab,
 	sleepy,
+	trimHistory,
 	withClosed,
 	withoutTab,
 } from "./tabs.ts"
@@ -359,9 +362,11 @@ interface Profile {
 	boosts: ReadonlyArray<Boost>
 	/** The Favorites and Pinned tabs as last written, so an unchanged sidebar is not written again. */
 	savedSnapshot: string
+	/** Its closed tabs as last written to `closed-tabs.json`, likewise. */
+	closedSnapshot: string
 	/** Its live folders, above its Pinned tabs, in the sidebar's order. */
 	liveFolders: Array<Omit<LiveFolder, "profile">>
-	/** The tabs it closed, the last on top, which ⇧⌘T brings back. Kept while the browser runs. */
+	/** The tabs it closed, the last on top, which ⇧⌘T brings back. Saved to `closed-tabs.json`. */
 	closed: Array<ClosedTab>
 	/** The pages it visited, newest first, saved to `history.json`. */
 	history: ReadonlyArray<HistoryEntry>
@@ -914,7 +919,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const tabsSave = yield* makeTimer
 
 		/**
-		 * Writes each profile's Favorites and Pinned tabs when they changed since the last write. `flush`
+		 * Writes each profile's tabs when they changed since the last write. `flush`
 		 * is how: in the background, or at once for the last write before the window or the browser goes.
 		 */
 		const save = (flush: (file: string, text: string) => void = write) => {
@@ -929,19 +934,33 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				): SavedTab | undefined => {
 					const open = tabs.get(id)
 					if (open === undefined) return undefined
-					const tab: SavedTab = {
+					let tab: SavedTab = {
 						url: urlOf(open),
 						zone,
 						title: titleOf(open),
 						favicon: open.favicon,
 					}
-					const saved = folder === undefined ? tab : { ...tab, folder }
-					// A Pinned split comes back as one; Favorites are never in one.
+					// The Archive counts how long a Today tab went unseen, across launches too.
+					if (zone === "Today") tab = { ...tab, lastShown: open.lastShown }
+					if (each.activeTabId === id) tab = { ...tab, active: true }
+					if (folder !== undefined) tab = { ...tab, folder }
+					// Back and Forward come back too; a tab on its first page has nothing more to keep.
+					const history = historyOf(open)
+					const trimmed =
+						history === null || history.entries.length < 2 ? undefined : trimHistory(history)
+					if (trimmed !== undefined) tab = { ...tab, history: trimmed }
+					// A split comes back as one; Favorites are never in one.
 					const split = each.splits.find((candidate) => candidate.tabs.includes(id))
 					const size = split?.sizes[split.tabs.indexOf(id)]
-					return zone !== "Pinned" || split === undefined || size === undefined
-						? saved
-						: { ...saved, split: { id: split.id, size } }
+					if (zone !== "Favorite" && split !== undefined && size !== undefined)
+						tab = { ...tab, split: { id: split.id, size } }
+					// So does a group, which holds Today tabs alone.
+					const group = zone === "Today" ? groupOf(id) : undefined
+					if (group !== undefined) {
+						const { name, color, collapsed } = group
+						tab = { ...tab, group: { id: group.id, name, color, collapsed } }
+					}
+					return tab
 				}
 				const kept = [
 					...each.order.flatMap(({ id, zone }) => {
@@ -949,11 +968,31 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						return saved === undefined ? [] : [saved]
 					}),
 					...savedOfTree(each.pinnedTree, (id, folder) => keep(id, "Pinned", folder)),
+					// Today's tabs, newest first, as the sidebar shows them.
+					...each.order.flatMap(({ id, zone }) => {
+						const saved = zone === "Today" ? keep(id, zone, undefined) : undefined
+						return saved === undefined ? [] : [saved]
+					}),
 				]
 				const snapshot = savedTabs.write(kept)
-				if (snapshot === each.savedSnapshot) continue
-				each.savedSnapshot = snapshot
-				flush(join(each.dir, savedTabs.name), snapshot)
+				if (snapshot !== each.savedSnapshot) {
+					each.savedSnapshot = snapshot
+					flush(join(each.dir, savedTabs.name), snapshot)
+				}
+				const closed = savedClosedTabs.write(
+					each.closed.map(({ url, title, favicon, zone, index, history }) => {
+						let tab: SavedClosedTab = { url, zone, index }
+						if (title !== undefined) tab = { ...tab, title }
+						if (favicon !== undefined) tab = { ...tab, favicon }
+						const trimmed = history === null ? undefined : trimHistory(history)
+						if (trimmed !== undefined) tab = { ...tab, history: trimmed }
+						return tab
+					}),
+				)
+				if (closed !== each.closedSnapshot) {
+					each.closedSnapshot = closed
+					flush(join(each.dir, savedClosedTabs.name), closed)
+				}
 			}
 		}
 
@@ -2885,9 +2924,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/**
 		 * Puts a new tab of `owner`'s in `zone`, asleep: a new Today tab at the top of Today, as in Arc, and
-		 * a restored or imported Favorite or Pinned tab at the end of its zone.
+		 * a restored or imported Favorite or Pinned tab at the end of its zone. `index` places it elsewhere:
+		 * tabs restored at launch each go at the end, so they come back in the order they were saved.
 		 */
-		const addTab = (owner: Profile, zone: TabZone, page: SleepingTab): OpenTab => {
+		const addTab = (
+			owner: Profile,
+			zone: TabZone,
+			page: SleepingTab,
+			index = zone === "Today" ? 0 : Infinity,
+		): OpenTab => {
 			lastTabId += 1
 			const id = TabId.make(String(lastTabId))
 			const open: OpenTab = {
@@ -2906,13 +2951,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				media: null,
 			}
 			tabs.set(id, open)
-			owner.order = moveTab(
-				[...owner.order, { id, zone }],
-				id,
-				zone,
-				zone === "Today" ? 0 : Infinity,
-				withZone,
-			)
+			owner.order = moveTab([...owner.order, { id, zone }], id, zone, index, withZone)
 			if (zone === "Pinned") settlePinned(owner)
 			return open
 		}
@@ -4021,6 +4060,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				decisions: saved.decisions,
 				boosts: saved.boosts,
 				savedSnapshot: "",
+				closedSnapshot: "",
 				adding: null,
 			}
 			downloads.track(profileSession)
@@ -4295,11 +4335,32 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		for (const each of profiles) {
 			const saved = savedTabs.read(yield* storage.read(join(each.dir, savedTabs.name)))
 			const splits = new Map<string, { tabs: Array<TabId>; sizes: Array<number> }>()
+			/** The tab the profile showed when it was saved, or else its first: the one it shows again. */
+			let first: TabId | undefined
+			let marked: TabId | undefined
 			const entries = saved.map((entry) => {
 				if (!isSavedTab(entry)) return entry
-				const tab = addSleepingTab(each, entry.zone, entry)
-				// A Pinned split comes back as one, its tabs in the order they were saved.
-				if (entry.split !== undefined && entry.zone === "Pinned") {
+				const open = addTab(each, entry.zone, entry, Infinity)
+				if (entry.lastShown !== undefined) open.lastShown = entry.lastShown
+				// It wakes where it was, with its Back and Forward.
+				if (entry.history !== undefined)
+					open.history = { entries: [...entry.history.entries], index: entry.history.index }
+				const tab = open.id
+				first ??= tab
+				if (entry.active === true) marked ??= tab
+				// A Today tab's group comes back with it, its tabs in the order they were saved.
+				if (entry.group !== undefined && entry.zone === "Today") {
+					const { id, name, color, collapsed } = entry.group
+					const known = groups.find((group) => group.id === id)
+					groups =
+						known === undefined
+							? [...groups, { id: GroupId.make(id), name, color, collapsed, tabs: [tab] }]
+							: groups.map((group) =>
+									group === known ? { ...group, tabs: [...group.tabs, tab] } : group,
+								)
+				}
+				// A split comes back as one, its tabs in the order they were saved. Favorites are never in one.
+				if (entry.split !== undefined && entry.zone !== "Favorite" && entry.group === undefined) {
 					const split = splits.get(entry.split.id) ?? { tabs: [], sizes: [] }
 					split.tabs.push(tab)
 					split.sizes.push(entry.split.size)
@@ -4315,8 +4376,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			each.pinnedTree = treeOfSaved(entries)
 			settlePinned(each)
 			each.savedSnapshot = savedTabs.write(saved)
+			const closed = savedClosedTabs.read(yield* storage.read(join(each.dir, savedClosedTabs.name)))
+			each.closed = closed.map(({ history, ...tab }) => ({
+				...tab,
+				history:
+					history === undefined ? null : { entries: [...history.entries], index: history.index },
+			}))
+			each.closedSnapshot = savedClosedTabs.write(closed)
+			each.activeTabId ??= marked ?? first ?? null
 			// The tab on screen may have come back in a split, whose other panes show with it.
 			if (each === profile && each.activeTabId !== null) select(each.activeTabId)
+			else publish()
 		}
 		restoring = false
 
