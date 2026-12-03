@@ -22,7 +22,10 @@ A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on El
 As in Arc: Favorites (an icon grid) and Pinned tabs sit above the divider and are saved to `sidebar.json`
 in the profile; Today tabs below it open newest first, and go to the Archive when cleared or left unseen. Drag tabs between the three, or
 right-click one for its menu. Drag the sidebar's edge to resize it (double-click for the default width).
-Shortcuts: ⌘S slides the sidebar away, ⌘D pins or unpins the tab, ⇧⌘C copies its URL.
+Shortcuts: ⌘S slides the sidebar away, ⌘D pins or unpins the tab, ⇧⌘C copies its URL (⌥⇧⌘C as a
+Markdown link) and says so in a toast at the page's foot, ⇧⌘2 copies a screenshot of it, ⌘1 to ⌘8 go to the
+tab at that place (⌘9 to the last), and ⌃1 to ⌃9 to the profile at that place. As in Arc and Chrome, ⇧⌘R
+reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s source and ⌘P prints. ⌘/ (or Help ▸ Keyboard Shortcuts) lists them all, searchable.
 
 As in Arc, a tab only has a page while it is needed. Favorites and Pinned tabs come back asleep at launch
 (and arrive asleep from an import), as their URL, title and icon, and load when first selected. A tab left

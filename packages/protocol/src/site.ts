@@ -47,6 +47,8 @@ export const Overlay = Schema.TaggedUnion({
 	Downloads: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
 	/** The profile's Archive (`archive.ts`): its archived and cleared tabs, to search and restore. */
 	Archive: {},
+	/** Every keyboard shortcut, by what it acts on (⌘/), searchable as the Archive is. */
+	Shortcuts: {},
 	/**
 	 * The find bar (⌘F), over the active tab's top right corner. Unlike the others it is not modal: the
 	 * shell shrinks the overlay's view to the bar alone, so the page keeps the pointer everywhere else.

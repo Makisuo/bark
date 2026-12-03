@@ -14,9 +14,18 @@ const ACCELERATORS = {
 	ReopenClosedTab: "CmdOrCtrl+Shift+T",
 	DuplicateTab: undefined,
 	CopyUrl: "CmdOrCtrl+Shift+C",
+	CopyMarkdownUrl: "Alt+Shift+CmdOrCtrl+C",
 	Reload: "CmdOrCtrl+R",
+	ReloadWithoutCache: "CmdOrCtrl+Shift+R",
 	GoBack: "CmdOrCtrl+[",
 	GoForward: "CmdOrCtrl+]",
+	// ⌘= is the key under +, which macOS matches the menu's shortcut on; ⌘+ (with ⇧) is a hidden item in the View menu.
+	ZoomIn: "CmdOrCtrl+=",
+	ZoomOut: "CmdOrCtrl+-",
+	ActualSize: "CmdOrCtrl+0",
+	ViewSource: "Alt+CmdOrCtrl+U",
+	Print: "CmdOrCtrl+P",
+	TakeScreenshot: "CmdOrCtrl+Shift+2",
 	NextTab: "Ctrl+Tab",
 	PreviousTab: "Ctrl+Shift+Tab",
 	TogglePin: "CmdOrCtrl+D",
@@ -32,6 +41,7 @@ const ACCELERATORS = {
 	ImportArcThemes: undefined,
 	ShowDownloads: "CmdOrCtrl+Shift+J",
 	PlayIntro: undefined,
+	ShowShortcuts: "CmdOrCtrl+/",
 	ToggleFullScreen: "Ctrl+Cmd+F",
 	PictureInPicture: "Alt+CmdOrCtrl+P",
 	OpenDevTools: "Alt+CmdOrCtrl+I",
@@ -54,6 +64,12 @@ const ACCELERATORS = {
 
 const separator: MenuItemConstructorOptions = { type: "separator" }
 
+/** As in Arc: ⌘1 to ⌘8 go to the tab at that place in the sidebar, and ⌘9 to the last one. */
+const TAB_SHORTCUTS = 8
+/** And ⌃1 to ⌃9 go to the profile at that place, as Arc's do to its spaces. */
+const PROFILE_SHORTCUTS = 9
+const places = (count: number) => Array.from({ length: count }, (_, index) => index)
+
 /**
  * The app menu. Its accelerators are the browser's keyboard shortcuts, and they work wherever focus is:
  * in the UI, in a tab or in the command palette.
@@ -65,6 +81,19 @@ export const installMenu = Effect.gen(function* () {
 		accelerator: ACCELERATORS[id],
 		click: () => browser.runUserAction(id),
 	})
+	const tabItems: Array<MenuItemConstructorOptions> = [
+		...places(TAB_SHORTCUTS).map((index) => ({
+			label: `Tab ${index + 1}`,
+			accelerator: `CmdOrCtrl+${index + 1}`,
+			click: () => browser.selectTabAt(index),
+		})),
+		{ label: "Last Tab", accelerator: "CmdOrCtrl+9", click: () => browser.selectTabAt(-1) },
+	]
+	const profileItems = places(PROFILE_SHORTCUTS).map((index): MenuItemConstructorOptions => ({
+		label: `Profile ${index + 1}`,
+		accelerator: `Ctrl+${index + 1}`,
+		click: () => browser.selectProfileAt(index),
+	}))
 	const menu = Menu.buildFromTemplate([
 		// The standard app menu, written out to hold Check for Updates… under About, as macOS apps do.
 		{
@@ -92,6 +121,10 @@ export const installMenu = Effect.gen(function* () {
 				item("ReopenClosedTab"),
 				item("DuplicateTab"),
 				item("CopyUrl"),
+				item("CopyMarkdownUrl"),
+				item("TakeScreenshot"),
+				separator,
+				item("Print"),
 				separator,
 				item("ImportFromArc"),
 				item("MakeDefaultBrowser"),
@@ -128,9 +161,22 @@ export const installMenu = Effect.gen(function* () {
 				item("ShowDownloads"),
 				separator,
 				item("Reload"),
+				item("ReloadWithoutCache"),
 				item("GoBack"),
 				item("GoForward"),
 				separator,
+				item("ActualSize"),
+				item("ZoomIn"),
+				// ⌘+ typed with ⇧ zooms in too, as in every browser; the menu shows ⌘= once.
+				{
+					...item("ZoomIn"),
+					accelerator: "CmdOrCtrl+Plus",
+					visible: false,
+					acceleratorWorksWhenHidden: true,
+				},
+				item("ZoomOut"),
+				separator,
+				item("ViewSource"),
 				item("OpenDevTools"),
 				item("OpenUiDevTools"),
 				item("ToggleAgentControl"),
@@ -145,6 +191,7 @@ export const installMenu = Effect.gen(function* () {
 			submenu: [
 				item("NextTab"),
 				item("PreviousTab"),
+				{ label: "Go to Tab", submenu: tabItems },
 				separator,
 				item("TogglePin"),
 				item("ToggleFavorite"),
@@ -161,10 +208,16 @@ export const installMenu = Effect.gen(function* () {
 		},
 		{
 			label: "Profile",
-			submenu: [item("NextProfile"), item("PreviousProfile"), separator, item("NewProfile")],
+			submenu: [
+				item("NextProfile"),
+				item("PreviousProfile"),
+				{ label: "Go to Profile", submenu: profileItems },
+				separator,
+				item("NewProfile"),
+			],
 		},
 		{ role: "windowMenu" },
-		{ role: "help", submenu: [item("PlayIntro")] },
+		{ role: "help", submenu: [item("ShowShortcuts"), separator, item("PlayIntro")] },
 	])
 	Menu.setApplicationMenu(menu)
 })

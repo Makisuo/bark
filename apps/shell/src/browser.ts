@@ -93,6 +93,8 @@ import {
 	SIDEBAR_WIDTH,
 	type Scheme,
 	type ThemeId,
+	type Toast,
+	type ToastKind,
 	ThemeId as ThemeIdSchema,
 } from "@bark/protocol"
 import { Context, Effect, Layer, Match, Option, Schedule, Schema, Semaphore } from "effect"
@@ -154,7 +156,9 @@ import {
 	sidebarEasing,
 	splitBounds,
 	tabBounds,
+	toastBounds,
 } from "./layout.ts"
+import { markdownLink } from "./markdown.ts"
 import { sameSite } from "./link-sites.ts"
 import { IncomingLinks } from "./links.ts"
 import {
@@ -249,6 +253,9 @@ const MEDIA_PRELOAD = join(import.meta.dirname, "media-preload.cjs")
  * cannot keep the page from being clicked.
  */
 const OVERLAY_EXIT_DEADLINE_MS = 500
+/** How long a toast shows, and how long its exit (`.toast-layer.leaving`) has before its view goes. */
+const TOAST_MS = 2000
+const TOAST_EXIT_MS = 200
 /**
  * The intro's opening is longer than the other overlays' exits (`INTRO_BEATS` in the UI's
  * `introBeats.ts`), so its view may stay that much longer before it goes unasked.
@@ -268,7 +275,20 @@ const LITTLE_ARC_HEIGHT = 700
  * What a shortcut does to the page the user is looking at when that is not a tab's: a Little Arc's, or
  * Peek's. Every other action runs on the main window (a Little Arc brings it forward first).
  */
-const PageAction = Schema.Literals(["CloseTab", "CopyUrl", "Reload", "GoBack", "GoForward", "OpenDevTools"])
+const PageAction = Schema.Literals([
+	"CloseTab",
+	"CopyUrl",
+	"CopyMarkdownUrl",
+	"Reload",
+	"ReloadWithoutCache",
+	"GoBack",
+	"GoForward",
+	"ZoomIn",
+	"ZoomOut",
+	"ActualSize",
+	"Print",
+	"OpenDevTools",
+])
 type PageAction = typeof PageAction.Type
 const isPageAction = Schema.is(PageAction)
 /** Chrome Web Store ids to install at startup if missing, comma separated: a dev and test convenience. */
@@ -573,7 +593,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * (`findBounds`), so the page keeps the pointer. It stays fitted to the bar while the bar animates
 		 * away, and covers the window again once that is over.
 		 */
-		let overlayFits: "Window" | "FindBar" = "Window"
+		let overlayFits: "Window" | "FindBar" | "Toast" = "Window"
+		/**
+		 * The toast to show (`Toast`), from when a shortcut asks for it until it has shown long enough. It
+		 * waits while an overlay animates away (Copy URL picked in the palette), and shows once that is over.
+		 */
+		let toast: Toast | null = null
+		let lastToastId = 0
+		/** Hides the toast once it has shown long enough, then lowers its view once its exit is over. */
+		const toastTimer = yield* makeTimer
 		/**
 		 * The find bar's search while it is open: the tab it searches, the text it last searched for (empty
 		 * before the first), and Chromium's id for that request, whose `found-in-page` answers count.
@@ -788,6 +816,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			littleArcs: [...littleArcs.values()].map(littleArcOf),
 			defaultBrowser,
 			update: updater.state(),
+			toast: overlayFits === "Toast" ? toast : null,
 		})
 
 		/**
@@ -1415,7 +1444,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const isShown = (id: TabId) => shownIdsOf(profile).includes(id)
 
 		/** Whether the overlay's view is over the page: while one is open, and while it animates away. */
-		const overlayShown = () => overlay !== null || overlayExiting
+		const overlayShown = () => overlay !== null || overlayExiting || overlayFits === "Toast"
 
 		/**
 		 * Over everything while shown; otherwise at the bottom, under the UI's view, still drawing. The
@@ -1484,9 +1513,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlayView.setBounds(
 				overlayFits === "FindBar"
 					? findBounds(paneOf(page, finding?.tab ?? profile.activeTabId))
-					: overlay?._tag === "SplitDrop"
-						? page
-						: { x: 0, y: 0, width, height },
+					: overlayFits === "Toast"
+						? toastBounds(page)
+						: overlay?._tag === "SplitDrop"
+							? page
+							: { x: 0, y: 0, width, height },
 			)
 			placeTabs(width, height)
 		}
@@ -1731,6 +1762,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (next._tag !== "Peek") dropPeek()
 			overlay = next
 			overlayFits = next._tag === "Find" ? "FindBar" : "Window"
+			// A toast showing gives the view up to the overlay, and goes.
+			toast = null
 			stackOverlay()
 			layout()
 			if (focus) overlayView.webContents.focus()
@@ -1749,6 +1782,40 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				overlayFits = "Window"
 				layout()
 			}
+			// A toast that waited for the overlay shows now.
+			if (toast !== null) fitToast()
+		}
+
+		/**
+		 * Fits the overlay's view around the toast while there is one and nothing else is over the page, and
+		 * lowers it again once there is not. An overlay that opens takes the view, and with it the toast.
+		 */
+		const fitToast = () => {
+			if (tearingDown() || overlay !== null || overlayExiting) return
+			const fits = toast === null ? "Window" : "Toast"
+			if (fits === overlayFits) return publish()
+			overlayFits = fits
+			stackOverlay()
+			layout()
+			publish()
+		}
+
+		/** Says what a shortcut did, in a toast at the bottom of the page (`Toast`). */
+		const showToast = (kind: ToastKind) => {
+			// An open overlay says what it did itself (the site controls' Copy Link turns to Copied).
+			if (overlay !== null) return
+			lastToastId += 1
+			toast = { id: lastToastId, kind }
+			toastTimer.restart(TOAST_MS, Effect.sync(hideToast))
+			fitToast()
+		}
+
+		/** The toast leaves; its view stays fitted around it while it animates away. */
+		const hideToast = () => {
+			toast = null
+			if (overlayFits !== "Toast") return
+			publish()
+			toastTimer.restart(TOAST_EXIT_MS, Effect.sync(fitToast))
 		}
 
 		/**
@@ -2509,9 +2576,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** A picture of the page as it shows now: on the clipboard, and as a PNG in Downloads. */
 		const captureSite = Effect.gen(function* () {
 			const contents = active()
-			if (contents === undefined) return
+			if (contents === undefined) return false
 			const image = yield* Effect.promise(() => contents.capturePage())
-			if (image.isEmpty()) return
+			if (image.isEmpty()) return false
 			const png = image.toPNG()
 			const copy = new ClipboardItem({
 				"image/png": new Blob([new Uint8Array(png)], { type: "image/png" }),
@@ -2521,6 +2588,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const taken = new Date().toLocaleString("sv-SE").replaceAll(":", ".").replace(" ", " at ")
 			const file = join(app.getPath("downloads"), `Bark Screenshot ${taken}.png`)
 			if (yield* storage.write(file, png)) downloads.addFile(file)
+			return true
 		}).pipe(Effect.withSpan("Browser.captureSite"))
 
 		const setExtensionPinned = (id: string, pin: boolean) => {
@@ -3220,13 +3288,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			Match.value(id).pipe(
 				Match.when("CloseTab", closePage),
 				Match.when("CopyUrl", () => clipboard.writeText(contents.getURL())),
+				Match.when("CopyMarkdownUrl", () =>
+					clipboard.writeText(markdownLink(contents.getTitle(), contents.getURL())),
+				),
 				Match.when("Reload", () => contents.reload()),
+				Match.when("ReloadWithoutCache", () => contents.reloadIgnoringCache()),
 				Match.when("GoBack", () => {
 					if (history.canGoBack()) history.goBack()
 				}),
 				Match.when("GoForward", () => {
 					if (history.canGoForward()) history.goForward()
 				}),
+				Match.when("ZoomIn", () => zoomSite("In", contents)),
+				Match.when("ZoomOut", () => zoomSite("Out", contents)),
+				Match.when("ActualSize", () => zoomSite("Reset", contents)),
+				Match.when("Print", () => contents.print()),
 				Match.when("OpenDevTools", () => contents.openDevTools()),
 				Match.exhaustive,
 			)
@@ -3352,6 +3428,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Opens the Archive over the page, or closes it when it is open. */
 		const toggleArchive = () =>
 			overlay?._tag === "Archive" ? closeOverlay() : openOverlay(Overlay.cases.Archive.make({}))
+
+		const toggleShortcuts = () =>
+			overlay?._tag === "Shortcuts" ? closeOverlay() : openOverlay(Overlay.cases.Shortcuts.make({}))
 
 		/** Opens the archived tab again as a Today tab of the active profile, and takes it out of the Archive. */
 		const restoreArchived = (id: ArchivedTabId) => {
@@ -4239,9 +4318,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					if (tab !== undefined) openTab(profile, tab.getURL(), true, "Today")
 				}),
 				Match.when("CopyUrl", () => {
-					if (tab !== undefined) clipboard.writeText(tab.getURL())
+					if (tab === undefined) return
+					clipboard.writeText(tab.getURL())
+					showToast("CopiedUrl")
+				}),
+				Match.when("CopyMarkdownUrl", () => {
+					if (tab === undefined) return
+					clipboard.writeText(markdownLink(tab.getTitle(), tab.getURL()))
+					showToast("CopiedMarkdownUrl")
 				}),
 				Match.when("Reload", () => tab?.reload()),
+				Match.when("ReloadWithoutCache", () => tab?.reloadIgnoringCache()),
 				Match.whenOr("GoBack", "GoForward", (way) =>
 					way === "GoBack" ? tab?.navigationHistory.goBack() : tab?.navigationHistory.goForward(),
 				),
@@ -4307,7 +4394,31 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								profile.activeTabId === null ? undefined : splitWith(profile.activeTabId)
 							if (split !== undefined) separateSplit(profile, split.id)
 						}),
-						Match.exhaustive,
+						// And the page's own and the shortcuts sheet, past the twenty steps of this one.
+						(pageMatcher) =>
+							pageMatcher.pipe(
+								Match.when("ZoomIn", () => zoomSite("In")),
+								Match.when("ZoomOut", () => zoomSite("Out")),
+								Match.when("ActualSize", () => zoomSite("Reset")),
+								Match.when("ViewSource", () => {
+									if (tab !== undefined && originOf(tab.getURL()) !== null)
+										openTab(profile, `view-source:${tab.getURL()}`, true, "Today")
+								}),
+								Match.when("Print", () => tab?.print()),
+								Match.when("ShowShortcuts", toggleShortcuts),
+								Match.when("TakeScreenshot", () => {
+									void runFork(
+										captureSite.pipe(
+											Effect.andThen((taken) =>
+												taken
+													? Effect.sync(() => showToast("CopiedScreenshot"))
+													: Effect.void,
+											),
+										),
+									)
+								}),
+								Match.exhaustive,
+							),
 					),
 			)
 		}
@@ -4327,6 +4438,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			openTab: (url: string, activate: boolean, zone: TabZone) =>
 				openTab(profile, url, activate, zone).id,
 			select,
+			/** Selects the tab at `index` in the sidebar's order, or from its end when negative (⌘1 to ⌘9). */
+			selectTabAt: (index: number) => {
+				const placed = profile.order.at(index)
+				if (placed !== undefined) select(placed.id)
+			},
+			/** Shows the profile at `index` in the sidebar's order (⌃1 to ⌃9). */
+			selectProfileAt: (index: number) => {
+				const next = profiles[index]
+				if (next !== undefined) selectProfile(next)
+			},
 			/** An agent's close: its tabs stay out of the ones ⇧⌘T brings back. */
 			close: (id: TabId) => close(id, false),
 			/**

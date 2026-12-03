@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest"
 import { PEEK_HEADER_HEIGHT } from "@bark/protocol"
-import { cubicBezier, findBounds, littleArcPageBounds, peekBounds, splitBounds, tabBounds } from "./layout.ts"
+import {
+	cubicBezier,
+	findBounds,
+	littleArcPageBounds,
+	peekBounds,
+	splitBounds,
+	tabBounds,
+	toastBounds,
+} from "./layout.ts"
 
 describe("cubicBezier", () => {
 	it("is the identity for the linear curve", () => {
@@ -34,6 +42,17 @@ describe("findBounds", () => {
 
 	it("lines the bar up with the left edge of a tab too narrow for it", () => {
 		expect(findBounds({ x: 260, y: 8, width: 200, height: 584 }).x).toBe(244)
+	})
+})
+
+describe("toastBounds", () => {
+	it("centres the toast 16px up from the tab's bottom, with room for its shadow around it", () => {
+		const tab = { x: 260, y: 8, width: 732, height: 584 }
+		const bounds = toastBounds(tab)
+		// The toast is the view less 16px on every side.
+		expect(bounds.y + 16 + 40).toBe(tab.y + tab.height - 16)
+		expect(bounds.x + bounds.width / 2).toBe(tab.x + tab.width / 2)
+		expect(bounds).toEqual({ x: 470, y: 520, width: 312, height: 72 })
 	})
 })
 

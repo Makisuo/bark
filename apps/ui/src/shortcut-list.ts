@@ -1,0 +1,90 @@
+/**
+ * What the keyboard shortcuts sheet (`Shortcuts.ts`, ⌘/) lists: every action that has a shortcut, by
+ * what it acts on, and the numbered ones the app menu adds (⌘1 to ⌘9, ⌃1 to ⌃9), which are not actions.
+ */
+import { type ActionId, actionOf } from "@bark/protocol"
+
+export interface ShortcutRow {
+	readonly title: string
+	/** The keys, one chip each: `⇧⌘C` is three. */
+	readonly keys: ReadonlyArray<string>
+}
+
+export interface ShortcutSection {
+	readonly title: string
+	readonly rows: ReadonlyArray<ShortcutRow>
+}
+
+const action = (id: ActionId): ShortcutRow => {
+	const { title, shortcut } = actionOf(id)
+	return { title: title.replace(/…$/, ""), keys: Array.from(shortcut ?? "") }
+}
+
+export const SHORTCUT_SECTIONS: ReadonlyArray<ShortcutSection> = [
+	{
+		title: "Tabs",
+		rows: [
+			action("NewTab"),
+			action("OpenLocation"),
+			action("CloseTab"),
+			action("ReopenClosedTab"),
+			action("NextTab"),
+			action("PreviousTab"),
+			{ title: "Go to Tab 1 to 8", keys: ["⌘", "1–8"] },
+			{ title: "Go to Last Tab", keys: ["⌘", "9"] },
+			action("TogglePin"),
+			action("NewFolder"),
+			action("SplitView"),
+		],
+	},
+	{
+		title: "Page",
+		rows: [
+			action("CopyUrl"),
+			action("CopyMarkdownUrl"),
+			action("TakeScreenshot"),
+			action("Reload"),
+			action("ReloadWithoutCache"),
+			action("GoBack"),
+			action("GoForward"),
+			action("FindInPage"),
+			action("FindNext"),
+			action("FindPrevious"),
+			action("ZoomIn"),
+			action("ZoomOut"),
+			action("ActualSize"),
+			action("ViewSource"),
+			action("Print"),
+			action("PictureInPicture"),
+			action("OpenDevTools"),
+		],
+	},
+	{
+		title: "Window",
+		rows: [
+			action("ToggleSidebar"),
+			action("ShowDownloads"),
+			action("ToggleFullScreen"),
+			action("NextProfile"),
+			action("PreviousProfile"),
+			{ title: "Go to Profile 1 to 9", keys: ["⌃", "1–9"] },
+			action("OpenUiDevTools"),
+			action("ShowShortcuts"),
+		],
+	},
+]
+
+/** The sections with only the rows whose name has every word typed, leaving out those left empty. */
+export const shortcutMatches = (query: string): ReadonlyArray<ShortcutSection> => {
+	const words = query
+		.toLowerCase()
+		.split(/\s+/)
+		.filter((word) => word !== "")
+	if (words.length === 0) return SHORTCUT_SECTIONS
+	return SHORTCUT_SECTIONS.flatMap((section) => {
+		const rows = section.rows.filter((row) =>
+			words.every((word) => row.title.toLowerCase().includes(word)),
+		)
+		return rows.length === 0 ? [] : [{ title: section.title, rows }]
+	})
+}

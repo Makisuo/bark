@@ -68,6 +68,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	littleArcs: [],
 	defaultBrowser: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
+	toast: null,
 	...overrides,
 })
 
@@ -91,6 +92,7 @@ describe("actionAvailable", () => {
 				"ToggleAgentControl",
 				"InstallCommandLineTool",
 				"PlayIntro",
+				"ShowShortcuts",
 				"NewPullRequestsFolder",
 				"NewFolder",
 				"CheckForUpdates",

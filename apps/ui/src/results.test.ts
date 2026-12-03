@@ -71,6 +71,7 @@ const browser: BrowserState = {
 	littleArcs: [],
 	defaultBrowser: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
+	toast: null,
 }
 
 const archived = (id: string, title: string, url: string): ArchivedTab => ({

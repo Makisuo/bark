@@ -31,6 +31,7 @@ import { Backdrop, Scheme, Theme, ThemeId } from "./theme.ts"
 
 import { SplitId, SplitSide } from "./split.ts"
 import { TabId } from "./tab-id.ts"
+import { Toast } from "./toast.ts"
 import { UpdateState } from "./updates.ts"
 
 export { TabId }
@@ -226,6 +227,11 @@ export const BrowserState = Schema.Struct({
 	defaultBrowser: Schema.Boolean,
 	/** Bark's version and how its update is going (`updates.ts`). */
 	update: UpdateState,
+	/**
+	 * The toast over the bottom of the page, or `null`. It is only set while the overlay's view is fitted
+	 * to it (`toastBounds` in the shell), so an overlay that covers the window takes its place.
+	 */
+	toast: Schema.NullOr(Toast),
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -457,6 +463,7 @@ export {
 	isBoostableHost,
 } from "./boost.ts"
 export { Channel } from "./channels.ts"
+export { Toast, ToastKind } from "./toast.ts"
 export { UpdateState, UpdateStatus, updateShown } from "./updates.ts"
 export { MediaAction, MediaReport } from "./media.ts"
 export {

@@ -1,0 +1,16 @@
+/**
+ * A toast, after Arc's: a small pill that rises at the bottom of the page for a moment to say what a
+ * shortcut did where nothing else on screen would, such as ⇧⌘C copying the page's URL. The shell says
+ * which one it is and the UI words it.
+ */
+import { Schema } from "effect"
+
+export const ToastKind = Schema.Literals(["CopiedUrl", "CopiedMarkdownUrl", "CopiedScreenshot"])
+export type ToastKind = typeof ToastKind.Type
+
+export const Toast = Schema.Struct({
+	/** Counts up with every toast, so the same kind twice in a row shows again rather than staying. */
+	id: Schema.Int,
+	kind: ToastKind,
+})
+export type Toast = typeof Toast.Type

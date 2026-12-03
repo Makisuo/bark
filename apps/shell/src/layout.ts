@@ -46,6 +46,29 @@ export const findBounds = (tab: Bounds): Bounds => {
 	}
 }
 
+/** A toast's size in CSS pixels, as `.toast` in the UI's `styles.css` draws it at its widest. */
+const TOAST_WIDTH = 280
+const TOAST_HEIGHT = 40
+/** The clear room around the toast in its view, for its shadow and its rise. */
+const TOAST_SHADOW_ROOM = 16
+/** How far the toast sits up from the tab's bottom edge. */
+const TOAST_INSET = 16
+
+/**
+ * Where the overlay's view goes while it shows a toast: just around it, centred at the bottom of the tab
+ * at `tab`, so the rest of the page keeps the pointer.
+ */
+export const toastBounds = (tab: Bounds): Bounds => {
+	const width = TOAST_WIDTH + TOAST_SHADOW_ROOM * 2
+	const height = TOAST_HEIGHT + TOAST_SHADOW_ROOM * 2
+	return {
+		x: Math.round(tab.x + (tab.width - width) / 2),
+		y: Math.round(tab.y + tab.height - TOAST_INSET - TOAST_HEIGHT - TOAST_SHADOW_ROOM),
+		width,
+		height,
+	}
+}
+
 /** How far Peek's card stands in from the tab it floats over, at most, on each side. */
 const PEEK_MARGIN = 48
 /** Peek's card is never wider than this: past it, a page reads better as a tab. */
