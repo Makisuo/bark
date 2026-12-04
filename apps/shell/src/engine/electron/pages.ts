@@ -113,6 +113,7 @@ const eventsOf = (contents: WebContents): Stream.Stream<PageEvent> =>
 			yield* listen(contents, "did-start-loading", () => emit(PageEvent.StartedLoading()))
 			yield* listen(contents, "did-stop-loading", () => emit(PageEvent.StoppedLoading()))
 			yield* listen(contents, "did-finish-load", () => emit(PageEvent.FinishedLoad()))
+			yield* listen(contents, "dom-ready", () => emit(PageEvent.DomReady()))
 			yield* listen(
 				contents,
 				"page-title-updated",
@@ -407,6 +408,19 @@ export const pageOf = (contents: WebContents): Page => {
 				image.isEmpty() ? Option.none() : Option.some(new Uint8Array(image.toPNG())),
 			),
 		),
+		snapshot: (maxWidth) =>
+			Effect.tryPromise({
+				try: () => contents.capturePage(),
+				catch: (cause) => new CaptureFailed({ cause }),
+			}).pipe(
+				Effect.map((image) => {
+					if (image.isEmpty()) return Option.none()
+					const { width } = image.getSize()
+					const fitted =
+						width > maxWidth ? image.resize({ width: maxWidth, quality: "good" }) : image
+					return Option.some(new Uint8Array(fitted.toJPEG(80)))
+				}),
+			),
 		frames: () =>
 			contents.isDestroyed() ? [] : contents.mainFrame.framesInSubtree.map((frame) => frameOf(frame)),
 		run: (code, userGesture = false) =>

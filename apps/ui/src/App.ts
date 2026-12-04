@@ -1823,10 +1823,26 @@ const PageProblemView = (h: H, tab: Tab, problem: PageProblem) => {
 }
 
 /**
+ * What a tab last looked like, in its page's place while its page loads again (`Tab.waking`): the shell
+ * draws the page clear until it paints, so this shows through rather than a blank page. A tab with no
+ * snapshot shows the theme, with the loading line along its top.
+ */
+const PageWakingView = (h: H, tab: Tab) =>
+	h.div
+		.class("page-waking")
+		.attr("aria-hidden", "true")
+		.children(
+			tab.snapshot !== null &&
+				h.img.class("page-waking-snapshot").attrs({ src: tab.snapshot, alt: "", draggable: "false" }),
+			h.div.class("page-waking-line"),
+		)
+
+/**
  * The page's place, laid out as the shell lays the tabs over it (`paneSpans`): the active tab, or its
  * split's panes side by side. Between a split's panes, a divider in each gap that drags to resize the
  * panes beside it (double-click to even them out), and a ring round the focused pane, in the gap round
- * it. A pane whose page could not load or crashed shows why.
+ * it. A pane whose page could not load or crashed shows why, and one whose page is loading again shows
+ * what it last looked like.
  */
 const PagePanes = (h: H, browser: BrowserState) => {
 	const split = splitOf(browser.splits, browser.activeTabId)
@@ -1850,8 +1866,9 @@ const PagePanes = (h: H, browser: BrowserState) => {
 					.style({ flexGrow: String(split?.sizes[index] ?? 1) })
 					.children(
 						problem !== undefined &&
-							problem.problem !== null &&
-							PageProblemView(h, problem, problem.problem),
+							(problem.problem !== null
+								? PageProblemView(h, problem, problem.problem)
+								: problem.waking && PageWakingView(h, problem)),
 					),
 			]
 		}),

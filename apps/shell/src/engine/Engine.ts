@@ -103,6 +103,8 @@ export type PageEvent = Data.TaggedEnum<{
 	StoppedLoading: {}
 	/** The page's document finished loading. */
 	FinishedLoad: {}
+	/** The main frame's document is parsed: the page is about to draw what it has. */
+	DomReady: {}
 	/** `explicit` is false for a title the engine made up from the address. */
 	TitleChanged: { readonly title: string; readonly explicit: boolean }
 	/** The main frame went to a new document at `url`. */
@@ -237,6 +239,11 @@ export interface Page {
 	readonly invalidate: () => void
 	/** A PNG of the page as it shows now, or none when it shows nothing. */
 	readonly capture: Effect.Effect<Option.Option<Uint8Array>, CaptureFailed>
+	/**
+	 * A JPEG of the page as it shows now, at most `maxWidth` pixels wide, or none when it shows nothing:
+	 * what the tab is drawn with while it wakes again (`snapshots.ts`).
+	 */
+	readonly snapshot: (maxWidth: number) => Effect.Effect<Option.Option<Uint8Array>, CaptureFailed>
 	/** The page's frames, the main one first. */
 	readonly frames: () => ReadonlyArray<Frame>
 	/** Runs `code` in the main frame's page world; with `userGesture`, as if the person had clicked. */

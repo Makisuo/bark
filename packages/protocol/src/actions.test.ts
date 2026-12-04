@@ -29,6 +29,8 @@ const tab = (id: string, overrides: Partial<Tab>): Tab => ({
 	audible: false,
 	muted: false,
 	problem: null,
+	waking: false,
+	snapshot: null,
 	...overrides,
 })
 

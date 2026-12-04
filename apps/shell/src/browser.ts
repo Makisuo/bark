@@ -148,6 +148,15 @@ import { nowPlayingOf, playingTabs } from "./now-playing.ts"
 import { tintOfIcon } from "./favicon-tint.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
 import {
+	keepsSnapshot,
+	makeSnapshots,
+	SNAPSHOT_DIR,
+	SNAPSHOT_MAX_WIDTH,
+	SNAPSHOT_SCHEME,
+	snapshotName,
+	unusedSnapshots,
+} from "./snapshots.ts"
+import {
 	type Bounds,
 	findBounds,
 	littleArcPageBounds,
@@ -273,6 +282,23 @@ const OVERLAY_QUERY = { view: "overlay" }
 const OVERLAY_EXIT_DEADLINE_MS = 500
 /** How long a closing page's `beforeunload` may take before the tab closes anyway. */
 const UNLOAD_DEADLINE_MS = 1_000
+
+/**
+ * A woken tab's page is drawn over its snapshot with a clear background, so the snapshot shows until the
+ * page paints its own. It turns opaque (a page that paints no background of its own is white) once the
+ * page has had a moment to draw what it parsed, when it stops loading, or at the latest this long after
+ * its document commits. Until it commits there is nothing of the new page to draw, however slow the
+ * server, so the snapshot stays.
+ */
+const WAKING_DEADLINE_MS = 4_000
+const WAKING_AFTER_DOM_READY_MS = 250
+/** How long a tab left on screen waits after it loads to have its snapshot taken (`snapshots.ts`). */
+const SNAPSHOT_AFTER_LOAD_MS = 1_500
+/** How long a tab taken off the screen stays drawn, under the UI, for its snapshot. */
+const SNAPSHOT_DEADLINE_MS = 1_000
+/** The page's background once it has drawn, as Chromium's own. */
+const PAGE_BACKGROUND = "#ffffff"
+const CLEAR_BACKGROUND = "#00000000"
 
 /** How long a toast shows, and how long its exit (`.toast-layer.leaving`) has before its view goes. */
 const TOAST_MS = 2000
@@ -466,6 +492,11 @@ interface OpenTab {
 	media: MediaReport | null
 	/** Why its page could not load or went, which the UI draws in its place; `null` while all is well. */
 	problem: PageProblem | null
+	/**
+	 * While its page, just woken, has not drawn yet: the snapshot the UI shows in its place meanwhile
+	 * (`snapshots.ts`), or `null` for a tab with none. `null` once the page shows.
+	 */
+	waking: { readonly snapshot: string | null } | null
 }
 
 const urlOf = (open: OpenTab) => {
@@ -595,6 +626,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				: Effect.promise(() => fetch(source))
 		})
 		const iconUrl = (src: string | null) => (src === null ? null : icons.url(src))
+		/** What each tab last looked like, which it shows while it wakes (`snapshots.ts`). */
+		const snapshots = makeSnapshots()
+		engine.serveUi(SNAPSHOT_SCHEME, (request) => {
+			const file = snapshots.file(request.url)
+			return file === undefined
+				? Effect.succeed(new Response(null, { status: 404 }))
+				: storage.readBytes(join(file.dir, SNAPSHOT_DIR, file.name)).pipe(
+						Effect.map((bytes) =>
+							bytes === undefined
+								? new Response(null, { status: 404 })
+								: new Response(new Uint8Array(bytes), {
+										headers: {
+											"content-type": "image/jpeg",
+											"cache-control": "no-store",
+										},
+									}),
+						),
+					)
+		})
 		/** By icon, its main colour (`favicon-tint.ts`), or `undefined` while it is still being worked out. */
 		const tints = new Map<string, ThemeColor | null | undefined>()
 		const restoredLayout = savedLayout.read(yield* storage.read(layoutFile))
@@ -715,6 +765,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				audible: contents?.isAudible() ?? false,
 				muted: contents?.isMuted() ?? false,
 				problem: open.problem,
+				waking: open.waking !== null,
+				snapshot: open.waking?.snapshot ?? null,
 			}
 		}
 
@@ -1790,7 +1842,53 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				floatVideo(shown.id, contents)
 			}
 			// A tab an agent drives stays in the window, under the one shown, so it keeps rendering.
-			if (shown.view !== null && !isDriven(shown.id)) window.removeView(shown.view)
+			if (shown.view === null || isDriven(shown.id)) return
+			const view = shown.view
+			// A view off the window draws nothing, so it waits under the UI's view, still drawn, while what it
+			// shows is kept for when it wakes; then it leaves, unless it was shown again meanwhile.
+			stack(view, 0)
+			void runFork(
+				takeSnapshot(shown).pipe(
+					Effect.timeout(SNAPSHOT_DEADLINE_MS),
+					Effect.ignore,
+					Effect.andThen(
+						Effect.sync(() => {
+							if (shown.view === view && !isShown(shown.id) && !isDriven(shown.id))
+								window.removeView(view)
+						}),
+					),
+				),
+			)
+		}
+
+		/**
+		 * Keeps what the tab's page shows now as its snapshot, which it shows when it next wakes. A page still
+		 * waking shows nothing of its own yet, and one that failed shows Bark's page, so neither is kept.
+		 */
+		const takeSnapshot = (open: OpenTab): Effect.Effect<void> => {
+			const contents = live(open)
+			if (contents === undefined || open.waking !== null || open.problem !== null) return Effect.void
+			const url = contents.url()
+			if (!keepsSnapshot(url)) return Effect.void
+			const dir = open.profile.dir
+			const directory = join(dir, SNAPSHOT_DIR)
+			return contents.snapshot(SNAPSHOT_MAX_WIDTH).pipe(
+				Effect.flatMap(
+					Option.match({
+						onNone: () => Effect.void,
+						onSome: (jpeg) =>
+							storage.makeDirectory(directory).pipe(
+								Effect.andThen(storage.write(join(directory, snapshotName(url)), jpeg)),
+								Effect.andThen((written) =>
+									Effect.sync(() => {
+										if (written) snapshots.taken(dir, url)
+									}),
+								),
+							),
+					}),
+				),
+				Effect.catchTag("CaptureFailed", () => Effect.void),
+			)
 		}
 
 		const active = () => {
@@ -3148,6 +3246,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				heardAt: null,
 				media: null,
 				problem: null,
+				waking: null,
 			}
 			tabs.set(id, open)
 			owner.order = moveTab([...owner.order, { id, zone }], id, zone, index, withZone)
@@ -3216,6 +3315,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const wake = (open: OpenTab): View => {
 			const view = engine.createPageView(open.profile.session)
 			attach(open, view)
+			// Clear until it draws, so what it showed last (or the theme, for a tab with no snapshot) shows
+			// instead of a blank page.
+			view.setBackgroundColor(CLEAR_BACKGROUND)
+			open.waking = { snapshot: snapshots.url(open.profile.dir, open.url) }
 			const { history } = open
 			open.history = null
 			// Until its page commits, the history it wakes with is the one it closes with.
@@ -3223,6 +3326,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (history === null) view.page.load(open.url)
 			else view.page.restore(history)
 			return view
+		}
+
+		/** The woken tab's page has drawn: it covers its snapshot, with a background of its own. */
+		const woke = (open: OpenTab, view: View) => {
+			if (open.view !== view || open.waking === null) return
+			open.waking = null
+			view.setBackgroundColor(PAGE_BACKGROUND)
+			publish()
 		}
 
 		/**
@@ -3306,8 +3417,33 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const handle = (event: PageEvent): Effect.Effect<void> =>
 				PageEvent.$match(event, {
 					StartedLoading: () => Effect.sync(publish),
-					StoppedLoading: () => Effect.sync(publish),
-					FinishedLoad: () => Effect.void,
+					StoppedLoading: () =>
+						Effect.gen(function* () {
+							woke(open, view)
+							publish()
+							// A page on screen that has loaded is kept as it shows, for the next time it wakes.
+							if (isShown(open.id))
+								yield* Effect.forkChild(
+									Effect.sleep(SNAPSHOT_AFTER_LOAD_MS).pipe(
+										Effect.andThen(
+											Effect.suspend(() =>
+												isShown(open.id) &&
+												open.view === view &&
+												!contents.isLoading()
+													? takeSnapshot(open)
+													: Effect.void,
+											),
+										),
+									),
+								)
+						}),
+					FinishedLoad: () => Effect.sync(() => woke(open, view)),
+					DomReady: () =>
+						Effect.forkChild(
+							Effect.sleep(WAKING_AFTER_DOM_READY_MS).pipe(
+								Effect.andThen(Effect.sync(() => woke(open, view))),
+							),
+						).pipe(Effect.asVoid),
 					TitleChanged: ({ title, explicit }) =>
 						Effect.sync(() => {
 							open.title = title
@@ -3317,7 +3453,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						}),
 					// Until the page names itself, a visit keeps the title and icon its URL had.
 					Navigated: ({ url }) =>
-						Effect.sync(() => {
+						Effect.gen(function* () {
+							// A woken page that has committed draws soon; one that never says so shows anyway.
+							if (open.waking !== null)
+								yield* Effect.forkChild(
+									Effect.sleep(WAKING_DEADLINE_MS).pipe(
+										Effect.andThen(Effect.sync(() => woke(open, view))),
+									),
+								)
 							remember(open, url, "", false)
 							// A new document: the last one's requests and its Allow Once go with it.
 							prompts.forget(open.id)
@@ -3352,8 +3495,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					// Nothing to say of a load that was stopped, or became a download.
 					LoadFailed: ({ code, description, mainFrame, aborted }) =>
 						Effect.sync(() => {
-							if (mainFrame && !aborted)
+							if (mainFrame && !aborted) {
+								woke(open, view)
 								setProblem(open, PageProblem.cases.LoadFailed.make({ code, description }))
+							}
 						}),
 					// A crashed page asks nothing any more; reloading it starts afresh.
 					RendererGone: ({ crashed }) =>
@@ -3362,6 +3507,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							signIns.forget(open.id)
 							syncPrompt()
 							// The engine leaves a crashed page blank; the UI says so, with Reload, in its place.
+							woke(open, view)
 							if (crashed && !contents.isDestroyed())
 								setProblem(open, PageProblem.cases.Crashed.make({}))
 						}),
@@ -3726,6 +3872,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			open.watcher = null
 			open.heardAt = null
 			open.media = null
+			open.waking = null
 			// What still waited on the page (a frame's document, to boost it) stops with its events.
 			watcher?.interruptUnsafe()
 			tabOfContents.delete(contents.id)
@@ -4719,6 +4866,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		for (const each of profiles) {
 			const saved = savedTabs.read(yield* storage.read(join(each.dir, savedTabs.name)))
+			// The snapshots its tabs left last time, which they show as they wake; those of tabs gone since go.
+			const snapshotDir = join(each.dir, SNAPSHOT_DIR)
+			const snapshotNames = yield* storage.list(snapshotDir)
+			const unused = unusedSnapshots(
+				snapshotNames,
+				saved.flatMap((entry) => (isSavedTab(entry) ? [entry.url] : [])),
+			)
+			snapshots.found(
+				each.dir,
+				snapshotNames.filter((name) => !unused.includes(name)),
+			)
+			for (const name of unused) void runFork(storage.remove(join(snapshotDir, name)))
 			const splits = new Map<string, { tabs: Array<TabId>; sizes: Array<number> }>()
 			/** The tab the profile showed when it was saved, or else its first: the one it shows again. */
 			let first: TabId | undefined

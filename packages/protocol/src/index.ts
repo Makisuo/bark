@@ -78,6 +78,13 @@ export const Tab = Schema.Struct({
 	muted: Schema.Boolean,
 	/** What went wrong with its page, which the UI shows in the page's place; `null` while all is well. */
 	problem: Schema.NullOr(PageProblem),
+	/**
+	 * Whether its page is loading again (woken from sleep, or after a relaunch) and has not drawn yet: the
+	 * UI shows `snapshot` in its place meanwhile, or the theme for a tab with none.
+	 */
+	waking: Schema.Boolean,
+	/** While it wakes, a `bark-snapshot:` URL of what it last looked like, or `null` for none. */
+	snapshot: Schema.NullOr(Schema.String),
 })
 export type Tab = typeof Tab.Type
 

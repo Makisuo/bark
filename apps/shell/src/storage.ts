@@ -46,7 +46,21 @@ export class Storage extends Context.Service<Storage>()("bark/Storage", {
 				.remove(directory, { recursive: true, force: true })
 				.pipe(Effect.catch((error) => Effect.logWarning(`Could not delete ${directory}`, error)))
 
-		return { read, write, append, makeDirectory, removeDirectory }
+		/** BOUNDARY: the file's bytes, or `undefined` for a missing or unreadable one. */
+		const readBytes = (file: string): Effect.Effect<Uint8Array | undefined> =>
+			fs.readFile(file).pipe(Effect.orElseSucceed(() => undefined))
+
+		/** The names of the files in the directory; one that is not there has none. */
+		const list = (directory: string): Effect.Effect<ReadonlyArray<string>> =>
+			fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+
+		/** Deletes the file; one that is not there is already deleted. */
+		const remove = (file: string): Effect.Effect<void> =>
+			fs
+				.remove(file, { force: true })
+				.pipe(Effect.catch((error) => Effect.logWarning(`Could not delete ${file}`, error)))
+
+		return { read, readBytes, list, write, append, makeDirectory, remove, removeDirectory }
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(NodeServices.layer))
