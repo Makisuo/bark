@@ -115,7 +115,8 @@ export const installMenu = Effect.gen(function* () {
 				{ role: "hideOthers" },
 				{ role: "unhide" },
 				separator,
-				{ role: "quit" },
+				// Not the `quit` role: ⌘Q asks first, as Arc and Dia do (`requestQuit`).
+				{ label: "Quit Bark", accelerator: "CmdOrCtrl+Q", click: () => browser.requestQuit() },
 			],
 		},
 		{

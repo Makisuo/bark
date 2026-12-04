@@ -314,6 +314,8 @@ export const BrowserState = Schema.Struct({
 	windowOpacity: Schema.Finite,
 	/** Whether a backdrop less than solid shows the desktop through it yet. */
 	windowTranslucency: WindowTranslucency,
+	/** Whether ⌘Q asks before Bark quits (Settings ▸ General), as Arc and Dia do. */
+	confirmQuit: Schema.Boolean,
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -525,6 +527,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	SetUsageSharing: { enabled: Schema.Boolean },
 	/** Makes the window's backdrop this solid; the shell clamps it (`clampWindowOpacity`). */
 	SetWindowOpacity: { opacity: Schema.Finite },
+	/** Whether ⌘Q asks before Bark quits. */
+	SetConfirmQuit: { confirm: Schema.Boolean },
 })
 export type ShellCommand = typeof ShellCommand.Type
 

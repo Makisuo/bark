@@ -148,6 +148,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedCancelRemove: {},
 	ClickedStopAgents: {},
 	ClickedUsageSharing: { enabled: Schema.Boolean },
+	ClickedConfirmQuit: { confirm: Schema.Boolean },
 	ChangedWindowOpacity: { opacity: Schema.Finite },
 	PressedEscape: {},
 	PressedOutside: {},
@@ -343,6 +344,21 @@ const General = (h: H, browser: BrowserState) => {
 				"Archive",
 				"Tabs archived or cleared from Today.",
 				ActionButton(h, browser, "ShowArchive", "Open Archive"),
+			),
+		]),
+		Group(h, "Quitting", [
+			Row(
+				h,
+				"Ask before quitting",
+				browser.confirmQuit
+					? "⌘Q asks first, so a slip beside ⌘W does not close everything."
+					: "⌘Q quits at once.",
+				Switch(
+					h,
+					"Ask before quitting",
+					browser.confirmQuit,
+					SettingsMessage.ClickedConfirmQuit({ confirm: !browser.confirmQuit }),
+				),
 			),
 		]),
 		Group(h, "Import", [
@@ -1010,6 +1026,8 @@ const SettingsNoDeps = SettingsDef.make({
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
 		ClickedUsageSharing: ($, { enabled }) =>
 			$.run(send(ShellCommand.cases.SetUsageSharing.make({ enabled }))),
+		ClickedConfirmQuit: ($, { confirm }) =>
+			$.run(send(ShellCommand.cases.SetConfirmQuit.make({ confirm }))),
 		ChangedWindowOpacity: ($, { opacity }) =>
 			$.run(send(ShellCommand.cases.SetWindowOpacity.make({ opacity }))),
 		PressedEscape: ($) => {

@@ -52,6 +52,7 @@ describe("addressAnchor", () => {
 		windowButtons: "System",
 		windowOpacity: 1,
 		windowTranslucency: "Live",
+		confirmQuit: true,
 	} as const
 
 	it("hangs from the top bar's address, after the sidebar and the four buttons", () => {

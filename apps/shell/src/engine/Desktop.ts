@@ -71,6 +71,15 @@ export interface DesktopDefinition {
 	 * goes, and a message that fails gives the cancel button.
 	 */
 	readonly ask: (window: HostWindow, box: MessageBox) => Effect.Effect<number>
+	/**
+	 * `ask`, with a check box under the message labelled `checkbox`: the button pressed, and whether the box
+	 * was ticked.
+	 */
+	readonly askWithCheckbox: (
+		window: HostWindow,
+		box: MessageBox,
+		checkbox: string,
+	) => Effect.Effect<{ readonly button: number; readonly checked: boolean }>
 	/** `ask`, blocking until it is answered, for an engine that needs the answer at once. */
 	readonly askNow: (window: HostWindow, box: MessageBox) => number
 	/** The file the person picks, or none when they cancel. */

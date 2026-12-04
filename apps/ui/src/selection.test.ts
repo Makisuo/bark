@@ -79,6 +79,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	windowButtons: "System",
 	windowOpacity: 1,
 	windowTranslucency: "Live",
+	confirmQuit: true,
 	...overrides,
 })
 

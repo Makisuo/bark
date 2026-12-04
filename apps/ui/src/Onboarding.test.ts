@@ -83,6 +83,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	windowButtons: "System",
 	windowOpacity: 1,
 	windowTranslucency: "Live",
+	confirmQuit: true,
 })
 
 const TestHtmlHost = Layer.succeed(

@@ -25,6 +25,8 @@ const LayoutJson = Schema.fromJsonString(
 		addressBar: Schema.optionalKey(AddressBarPlace),
 		/** Missing from a layout saved before the window could be made see-through: solid. */
 		windowOpacity: Schema.optionalKey(Schema.Finite),
+		/** Missing from a layout saved before ⌘Q asked: it asks. */
+		confirmQuit: Schema.optionalKey(Schema.Boolean),
 	}),
 )
 const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
@@ -36,8 +38,8 @@ const DEFAULT_ADDRESS_BAR: AddressBarPlace = "Sidebar"
 const ADDRESS_BAR_BEFORE_CHOICE: AddressBarPlace = "TopBar"
 
 /**
- * The sidebar's width, whether it shows, where the address bar is, and how solid the window's backdrop
- * is, kept across launches.
+ * The sidebar's width, whether it shows, where the address bar is, how solid the window's backdrop is,
+ * and whether ⌘Q asks before quitting, kept across launches.
  */
 export const savedLayout = {
 	name: "layout.json",
@@ -48,12 +50,14 @@ export const savedLayout = {
 				sidebarVisible: true,
 				addressBar: DEFAULT_ADDRESS_BAR,
 				windowOpacity: 1,
+				confirmQuit: true,
 			}),
 			onSome: (layout) => ({
 				...layout,
 				sidebarWidth: clampSidebarWidth(layout.sidebarWidth),
 				addressBar: layout.addressBar ?? ADDRESS_BAR_BEFORE_CHOICE,
 				windowOpacity: clampWindowOpacity(layout.windowOpacity ?? 1),
+				confirmQuit: layout.confirmQuit ?? true,
 			}),
 		}),
 	write: Schema.encodeSync(LayoutJson),

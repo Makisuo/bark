@@ -109,6 +109,7 @@ const COUNTED = {
 	SetUsageSharing: false,
 	// Sent at each step of the slider as it is dragged.
 	SetWindowOpacity: false,
+	SetConfirmQuit: true,
 } satisfies Record<ShellCommand["_tag"], boolean>
 
 /** The fixed words a command carries that say what was chosen; nothing the user typed or a page's. */

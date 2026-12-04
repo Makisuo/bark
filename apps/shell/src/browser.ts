@@ -619,6 +619,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const restoredLayout = savedLayout.read(yield* storage.read(layoutFile))
 		/** How solid the window's backdrop is (Settings ▸ Appearance); below 1 the desktop shows through. */
 		let windowOpacity = restoredLayout.windowOpacity
+		/** Whether ⌘Q asks before quitting (Settings ▸ General). */
+		let confirmQuit = restoredLayout.confirmQuit
 		const window = engine.createWindow({
 			size: { width: 1440, height: 900 },
 			minimumSize: { width: 720, height: 480 },
@@ -971,6 +973,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			usageSharing: telemetry.enabled(),
 			windowOpacity,
 			windowTranslucency: window.translucency(),
+			confirmQuit,
 			toast: overlayFits === "Toast" ? toast : null,
 			windowButtons:
 				process.platform !== "darwin" ? "Windows" : window.isFullScreen() ? "FullScreen" : "System",
@@ -1128,7 +1131,47 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 
 		const saveLayout = () =>
-			write(layoutFile, savedLayout.write({ sidebarWidth, sidebarVisible, addressBar, windowOpacity }))
+			write(
+				layoutFile,
+				savedLayout.write({ sidebarWidth, sidebarVisible, addressBar, windowOpacity, confirmQuit }),
+			)
+
+		const setConfirmQuit = (confirm: boolean) => {
+			if (confirm === confirmQuit) return
+			confirmQuit = confirm
+			publish()
+			saveLayout()
+		}
+
+		/** Whether the quit question is showing, so a second ⌘Q does not ask again over it. */
+		let askingToQuit = false
+		/**
+		 * ⌘Q: as in Arc and Dia, asks first unless told not to, so a slip of the finger beside ⌘W does not
+		 * close every window. Quitting from the Dock, on logout or for an update does not ask.
+		 */
+		const requestQuit = Effect.gen(function* () {
+			if (!confirmQuit || tearingDown()) return desktop.quit()
+			if (askingToQuit) return
+			askingToQuit = true
+			window.show()
+			const { button, checked } = yield* desktop
+				.askWithCheckbox(
+					window,
+					{
+						kind: "Question",
+						message: "Quit Bark?",
+						detail: "Your tabs will be here when you open it again.",
+						buttons: ["Quit", "Cancel"],
+						defaultButton: 0,
+						cancelButton: 1,
+					},
+					"Don't ask again",
+				)
+				.pipe(Effect.ensuring(Effect.sync(() => (askingToQuit = false))))
+			if (button !== 0) return
+			if (checked) setConfirmQuit(false)
+			desktop.quit()
+		}).pipe(Effect.withSpan("Browser.requestQuit"))
 
 		const publishing = yield* makeTimer
 		let publishedAt = 0
@@ -4455,6 +4498,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					publish()
 					saveLayout()
 				},
+				SetConfirmQuit: ({ confirm }) => setConfirmQuit(confirm),
 			})
 
 		/** The profile a live folder is in, and the folder. */
@@ -5382,6 +5426,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			runAction,
 			/** Runs an action from the app menu: on a Little Arc's or Peek's page when that is in front. */
 			runUserAction,
+			/** ⌘Q from the app menu: asks first unless Settings says not to. */
+			requestQuit: () => void runFork(requestQuit),
 			run,
 			state,
 			window,

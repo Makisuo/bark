@@ -20,6 +20,7 @@ describe("savedLayout", () => {
 			sidebarVisible: true,
 			addressBar: "Sidebar",
 			windowOpacity: 1,
+			confirmQuit: true,
 		}
 		expect(savedLayout.read(undefined)).toEqual(first)
 		expect(savedLayout.read("{")).toEqual(first)
@@ -32,6 +33,7 @@ describe("savedLayout", () => {
 			sidebarVisible: false,
 			addressBar: "Sidebar",
 			windowOpacity: 0.7,
+			confirmQuit: false,
 		} as const
 		expect(savedLayout.read(savedLayout.write(layout))).toEqual(layout)
 	})
@@ -49,6 +51,10 @@ describe("savedLayout", () => {
 
 	it("keeps the window solid for a layout saved before it could be see-through", () => {
 		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').windowOpacity).toBe(1)
+	})
+
+	it("asks before quitting for a layout saved before ⌘Q asked", () => {
+		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').confirmQuit).toBe(true)
 	})
 
 	it("never lets the window be clearer than its least opacity", () => {

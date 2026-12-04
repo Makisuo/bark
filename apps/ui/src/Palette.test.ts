@@ -89,6 +89,7 @@ const browser: BrowserState = {
 	windowButtons: "System",
 	windowOpacity: 1,
 	windowTranslucency: "Live",
+	confirmQuit: true,
 }
 
 /** A shell that sends nothing and takes every command: the test sends the palette its state itself. */

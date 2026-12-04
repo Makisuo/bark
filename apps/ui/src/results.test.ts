@@ -85,6 +85,7 @@ const browser: BrowserState = {
 	windowButtons: "System",
 	windowOpacity: 1,
 	windowTranslucency: "Live",
+	confirmQuit: true,
 }
 
 const archived = (id: string, title: string, url: string): ArchivedTab => ({

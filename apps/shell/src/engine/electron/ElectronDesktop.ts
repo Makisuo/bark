@@ -148,6 +148,20 @@ export const ElectronDesktop = Layer.effect(
 					Effect.map(({ response }) => response),
 					Effect.orElseSucceed(() => box.cancelButton ?? 0),
 				),
+			askWithCheckbox: (window, box, checkbox) =>
+				Effect.tryPromise((signal) =>
+					dialog.showMessageBox(nativeWindow(window), {
+						...boxOf(box),
+						checkboxLabel: checkbox,
+						signal,
+					}),
+				).pipe(
+					Effect.map(({ response, checkboxChecked }) => ({
+						button: response,
+						checked: checkboxChecked,
+					})),
+					Effect.orElseSucceed(() => ({ button: box.cancelButton ?? 0, checked: false })),
+				),
 			askNow: (window, box) => dialog.showMessageBoxSync(nativeWindow(window), boxOf(box)),
 			pickFile: (window, picker) =>
 				Effect.promise(() =>
