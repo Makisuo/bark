@@ -12,6 +12,12 @@
 	--backdrop: linear-gradient(180deg, light-dark(#f8e2cf, #3b2318), light-dark(#eec2a2, #26150f));
 	--backdrop-solid: light-dark(#f3d2b8, #301c13);
 	--grain: 0;
+	/*
+	 * How strong every grain is drawn. The noise is finer than a CSS pixel, so a 2x screen averages each
+	 * speck with its neighbours; a 1x screen (most Linux and Windows desktops) draws every one at full
+	 * contrast, and the same grain there reads twice as harsh.
+	 */
+	--grain-scale: 1;
 	/* Film grain: monochrome noise that an overlay blend turns into light and dark specks. */
 	--noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.4' intercept='-0.7'/%3E%3CfeFuncG type='linear' slope='2.4' intercept='-0.7'/%3E%3CfeFuncB type='linear' slope='2.4' intercept='-0.7'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 	--text: light-dark(#2c1a11, #f8ece2);
@@ -144,6 +150,12 @@
 	-webkit-font-smoothing: antialiased;
 }
 
+@media (resolution < 1.5dppx) {
+	:root {
+		--grain-scale: 0.5;
+	}
+}
+
 * {
 	box-sizing: border-box;
 }
@@ -196,7 +208,7 @@ body {
 
 .backdrop::after {
 	content: "";
-	opacity: var(--grain);
+	opacity: calc(var(--grain) * var(--grain-scale));
 	background: var(--noise) 0 0 / 180px 180px;
 	mix-blend-mode: overlay;
 }
@@ -3399,7 +3411,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	content: "";
 	position: absolute;
 	inset: 0;
-	opacity: var(--grain);
+	opacity: calc(var(--grain) * var(--grain-scale));
 	background: var(--noise) 0 0 / 180px 180px;
 	mix-blend-mode: overlay;
 }
@@ -3699,7 +3711,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	content: "";
 	position: absolute;
 	inset: 0;
-	opacity: var(--swatch-grain, 0);
+	opacity: calc(var(--swatch-grain, 0) * var(--grain-scale));
 	background: var(--noise) 0 0 / 60px 60px;
 	mix-blend-mode: overlay;
 }
@@ -3889,7 +3901,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	content: "";
 	position: absolute;
 	inset: -10px;
-	opacity: var(--knob-grain);
+	opacity: calc(var(--knob-grain) * var(--grain-scale));
 	background: var(--noise) 0 0 / 50px 50px;
 	mix-blend-mode: overlay;
 	transform: rotate(var(--turn));
@@ -5928,7 +5940,7 @@ button.arc-card:disabled:active {
 	inset: 0;
 	background: var(--intro-noise) 0 0 / 256px 256px;
 	mix-blend-mode: hard-light;
-	opacity: 0.5;
+	opacity: calc(0.5 * var(--grain-scale));
 	pointer-events: none;
 }
 
@@ -6749,7 +6761,7 @@ button.arc-card:disabled:active {
 	content: "";
 	position: absolute;
 	inset: 0;
-	opacity: var(--grain);
+	opacity: calc(var(--grain) * var(--grain-scale));
 	background: var(--noise) 0 0 / 180px 180px;
 	mix-blend-mode: overlay;
 	pointer-events: none;
@@ -6877,7 +6889,7 @@ button.arc-card:disabled:active {
 	content: "";
 	position: absolute;
 	inset: 0;
-	opacity: var(--swatch-grain, 0);
+	opacity: calc(var(--swatch-grain, 0) * var(--grain-scale));
 	background: var(--noise) 0 0 / 60px 60px;
 	mix-blend-mode: overlay;
 }
@@ -6996,7 +7008,7 @@ button.arc-card:disabled:active {
 	content: "";
 	position: absolute;
 	inset: 0;
-	opacity: var(--grain);
+	opacity: calc(var(--grain) * var(--grain-scale));
 	background: var(--noise) 0 0 / 180px 180px;
 	mix-blend-mode: overlay;
 }
@@ -9164,7 +9176,7 @@ button.arc-card:disabled:active {
 	content: "";
 	position: absolute;
 	inset: 0;
-	opacity: var(--grain);
+	opacity: calc(var(--grain) * var(--grain-scale));
 	background: var(--noise) 0 0 / 120px 120px;
 	mix-blend-mode: overlay;
 }
@@ -9681,7 +9693,7 @@ button.arc-card:disabled:active {
 	content: "";
 	position: absolute;
 	inset: 0;
-	opacity: var(--swatch-grain, 0);
+	opacity: calc(var(--swatch-grain, 0) * var(--grain-scale));
 	background: var(--noise) 0 0 / 60px 60px;
 	mix-blend-mode: overlay;
 }
