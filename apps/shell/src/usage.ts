@@ -3,6 +3,9 @@
  * and tested. An event names a feature and carries only Bark's own words for what was chosen (a zone, a
  * theme mode, a permission): never a page's address or title, a profile's or folder's name, an
  * extension's id or anything typed.
+ *
+ * The proxy forwards only the events and attributes it knows (`apps/events/src/bark.ts`): a new event or
+ * attribute is named there too, and the Worker deployed, or Maple never sees it.
  */
 import type { ActionId, BrowserState, ShellCommand, TabZone } from "@bark/protocol"
 import { Match, Option, Schema } from "effect"

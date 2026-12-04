@@ -518,7 +518,9 @@ included; a `telemetry.json` that cannot be read counts as off. Run as `electron
 Bark carries no Maple key. It posts to `events.barkbrowser.com`, a Cloudflare Worker (`apps/events`) that
 takes only `POST` to `/v1/events`, `/v1/traces` and `/v1/logs`, caps each body at 1 MB as it reads it,
 limits each address to 120 a minute, keeps no request logs and posts on to Maple's EU ingest with the key
-it keeps as a secret. `bun run deploy` there publishes it, and `bunx wrangler secret put MAPLE_INGEST_KEY`
+it keeps as a secret. It forwards only what reads as Bark's (`apps/events/src/bark.ts`): events Bark sends,
+from an install's random id, with only their own attributes, and spans and logs of the `bark` service. A
+new event or attribute is named there too, or it never reaches Maple. `bun run deploy` there publishes it, and `bunx wrangler secret put MAPLE_INGEST_KEY`
 sets the key. `BARK_EVENTS_URL` points Bark at another one, such as `bun run dev` there.
 
 ## Running it

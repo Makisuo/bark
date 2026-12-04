@@ -8,6 +8,55 @@ const env = (overrides: Partial<Env> = {}): Env => ({
 	...overrides,
 })
 
+const INSTALL = "0b6f1c3e-4a5d-4e2f-9a8b-7c6d5e4f3a2b"
+
+const event = (name: string, attributes: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+	JSON.stringify({
+		name,
+		timestamp: "2026-12-04T10:00:00.000Z",
+		source: "server",
+		service_name: "bark",
+		visitor_id: "",
+		user_id: INSTALL,
+		group_id: "",
+		session_id: "",
+		url: "",
+		page_path: "",
+		attributes,
+		...extra,
+	})
+
+const LAUNCH = `${event("app_launched", { profiles: 2, address_bar: "TopBar", agent_control: true })}\n`
+
+const traces = (service = "bark", spans = 1) =>
+	JSON.stringify({
+		resourceSpans: [
+			{
+				resource: {
+					attributes: [
+						{ key: "service.name", value: { stringValue: service } },
+						{ key: "user.id", value: { stringValue: INSTALL } },
+					],
+				},
+				scopeSpans: [
+					{ spans: Array.from({ length: spans }, () => ({ name: "Browser.startProfile" })) },
+				],
+			},
+		],
+	})
+
+const logs = (service = "bark") =>
+	JSON.stringify({
+		resourceLogs: [
+			{
+				resource: { attributes: [{ key: "service.name", value: { stringValue: service } }] },
+				scopeLogs: [
+					{ logRecords: [{ body: { stringValue: "Could not write <userData>/layout.json" } }] },
+				],
+			},
+		],
+	})
+
 const post = (body: string, path = "/v1/events") =>
 	new Request(`https://events.barkbrowser.com${path}`, {
 		method: "POST",
@@ -30,25 +79,25 @@ describe("handle", () => {
 		const unreachable = async () => {
 			throw new TypeError("network down")
 		}
-		expect((await handle(post("{}"), env(), unreachable)).status).toBe(502)
+		expect((await handle(post(LAUNCH), env(), unreachable)).status).toBe(502)
 	})
 
 	it("forwards a batch to Maple's events with the key it keeps", async () => {
 		const { sent, forward } = recorder()
-		const response = await handle(post('{"name":"app_launched"}\n'), env(), forward)
+		const response = await handle(post(LAUNCH), env(), forward)
 		expect(response.status).toBe(202)
 		expect(sent).toHaveLength(1)
 		expect(sent[0]?.url).toBe("https://ingest.maple.dev/v1/events")
 		const headers = new Headers(sent[0]?.init.headers)
 		expect(headers.get("authorization")).toBe("Bearer maple_sk_secret")
 		expect(headers.get("content-type")).toBe("application/x-ndjson")
-		expect(new TextDecoder().decode(sent[0]?.init.body as Uint8Array)).toBe('{"name":"app_launched"}\n')
+		expect(JSON.parse(String(sent[0]?.init.body))).toEqual(JSON.parse(LAUNCH))
 	})
 
 	it("forwards spans and logs to the same path at Maple", async () => {
 		const { sent, forward } = recorder()
-		expect((await handle(post("{}", "/v1/traces"), env(), forward)).status).toBe(202)
-		expect((await handle(post("{}", "/v1/logs"), env(), forward)).status).toBe(202)
+		expect((await handle(post(traces(), "/v1/traces"), env(), forward)).status).toBe(202)
+		expect((await handle(post(logs(), "/v1/logs"), env(), forward)).status).toBe(202)
 		expect(sent.map(({ url }) => url)).toEqual([
 			"https://ingest.maple.dev/v1/traces",
 			"https://ingest.maple.dev/v1/logs",
@@ -74,8 +123,56 @@ describe("handle", () => {
 	it("turns away an address past its limit, and everything while it has no key", async () => {
 		const { sent, forward } = recorder()
 		const limited = env({ LIMITER: { limit: async () => ({ success: false }) } })
-		expect((await handle(post("{}"), limited, forward)).status).toBe(429)
-		expect((await handle(post("{}"), env({ MAPLE_INGEST_KEY: undefined }), forward)).status).toBe(503)
+		expect((await handle(post(LAUNCH), limited, forward)).status).toBe(429)
+		expect((await handle(post(LAUNCH), env({ MAPLE_INGEST_KEY: undefined }), forward)).status).toBe(503)
+		expect(sent).toHaveLength(0)
+	})
+
+	it("forwards only Bark's events, with only what Bark says in them", async () => {
+		const { sent, forward } = recorder()
+		const batch = [
+			event(
+				"$identify",
+				{},
+				{ set: { version: "0.1.16", platform: "darwin" }, set_once: { first_version: "0.1.14" } },
+			),
+			event("command_used", { command: "OpenPalette", mode: "Search", query: "my secret" }),
+			event("signup", { plan: "pro" }),
+			event("app_launched", { address_bar: "https://bank.example/account" }),
+			event("action_used", { action: "NewTab" }, { user_id: "someone@example.com" }),
+			event("action_used", { action: "NewTab" }, { url: "https://bank.example" }),
+			event("action_used", { action: "NewTab" }, { service_name: "other" }),
+			"not json",
+		].join("\n")
+		expect((await handle(post(batch), env(), forward)).status).toBe(202)
+		const lines = String(sent[0]?.init.body)
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line))
+		expect(lines.map(({ name }) => name)).toEqual(["$identify", "command_used"])
+		expect(lines[1].attributes).toEqual({ command: "OpenPalette", mode: "Search" })
+	})
+
+	it("turns away a batch with nothing of Bark's in it", async () => {
+		const { sent, forward } = recorder()
+		expect((await handle(post("{}"), env(), forward)).status).toBe(400)
+		expect((await handle(post(`${event("signup")}\n`), env(), forward)).status).toBe(400)
+		expect((await handle(post(LAUNCH.repeat(1001)), env(), forward)).status).toBe(400)
+		expect((await handle(post(traces("other"), "/v1/traces"), env(), forward)).status).toBe(400)
+		expect((await handle(post(traces("bark", 5001), "/v1/traces"), env(), forward)).status).toBe(400)
+		expect((await handle(post(logs("other"), "/v1/logs"), env(), forward)).status).toBe(400)
+		expect((await handle(post(traces(), "/v1/logs"), env(), forward)).status).toBe(400)
+		expect(sent).toHaveLength(0)
+	})
+
+	it("turns away a compressed body, which Bark never sends", async () => {
+		const { sent, forward } = recorder()
+		const request = new Request("https://events.barkbrowser.com/v1/events", {
+			method: "POST",
+			body: LAUNCH,
+			headers: { "content-encoding": "gzip" },
+		})
+		expect((await handle(request, env(), forward)).status).toBe(415)
 		expect(sent).toHaveLength(0)
 	})
 })
