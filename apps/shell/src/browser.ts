@@ -4906,6 +4906,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			open.media = report.value
 			publish()
 		})
+		// The Picture in Picture player's back-to-tab button, from any frame of the tab (`media-preload.ts`):
+		// Electron leaves the button to the app, so its tab is selected and Bark comes forward.
+		yield* onMessages(Channel.backToTab, ({ page }) => {
+			const id = tabIdOf(page)
+			if (id === undefined || !tabs.has(id) || tearingDown()) return
+			autoPictured.delete(id)
+			if (profile.activeTabId !== id || !isShown(id)) select(id)
+			window.activate()
+		})
 
 		window.setButtonsVisible(buttonsVisible())
 		// Saved while the pages still answer, before closing makes them unreadable.

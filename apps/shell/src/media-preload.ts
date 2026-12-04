@@ -192,6 +192,48 @@ const watchMedia = (): Watcher | null => {
 	}
 }
 
+/**
+ * Runs in the page's world of every frame, as `watchMedia` does, and calls the listener when a video
+ * leaves Picture in Picture through the player's back-to-tab button. The page hears no difference between
+ * the buttons, so it is told by what they leave behind: closing the player pauses its video, going back
+ * to the tab leaves it playing. A video taken out by a script (the shell's, or the page's own), or
+ * replaced in the player by another, did not go back.
+ */
+const watchBackToTab = (): ((listener: () => void) => void) => {
+	const listeners: Array<() => void> = []
+	/** When a script last asked to leave Picture in Picture; the video leaves a moment later. */
+	let exitAsked = Number.NEGATIVE_INFINITY
+	const exit = Document.prototype.exitPictureInPicture
+	Document.prototype.exitPictureInPicture = function (this: Document) {
+		exitAsked = performance.now()
+		return exit.call(this)
+	}
+	const playing = (video: HTMLVideoElement) => !video.paused && !video.ended
+	document.addEventListener(
+		"leavepictureinpicture",
+		(event) => {
+			const video = event.target
+			if (!(video instanceof HTMLVideoElement) || !playing(video)) return
+			if (performance.now() - exitAsked < 1000) return
+			// The close button's pause reaches the page after it leaves.
+			setTimeout(() => {
+				if (!playing(video) || !video.isConnected || document.pictureInPictureElement !== null) return
+				for (const listener of listeners) listener()
+			}, 250)
+		},
+		true,
+	)
+	return (listener) => {
+		listeners.push(listener)
+	}
+}
+
+// SAFETY: `watchBackToTab` returns a function; Electron proxies it across, and the listener back.
+const listenBackToTab = contextBridge.executeInMainWorld({ func: watchBackToTab }) as (
+	listener: () => void,
+) => void
+listenBackToTab(() => ipcRenderer.send(Channel.backToTab))
+
 /** The shell's names for the player's buttons (`MediaAction`), and the session's. */
 const ACTIONS = new Map<unknown, SessionAction>([
 	["Play", "play"],

@@ -165,6 +165,14 @@ const windowOf = (window: BaseWindow): HostWindow => {
 		show: () => window.show(),
 		showInactive: () => window.showInactive(),
 		focus: () => window.focus(),
+		activate: () => {
+			if (window.isMinimized()) window.restore()
+			window.show()
+			// The player is a non-activating panel (`floating-pip.mm`), so Bark is not the active app when
+			// its button is clicked, and macOS lets a window's own focus pass over it: Bark takes it.
+			if (process.platform === "darwin") app.focus({ steal: true })
+			window.focus()
+		},
 		close: () => window.close(),
 		isDestroyed: () => window.isDestroyed(),
 		isVisible: () => window.isVisible(),
