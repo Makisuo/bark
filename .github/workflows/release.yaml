@@ -1,0 +1,168 @@
+name: Release
+
+# Releases Bark: bumps the version on main and tags it, packs the signed, notarized Mac app
+# (scripts/pack-mac.sh) and the Windows and Linux builds (desktop-builds.yaml), publishes them all as a
+# release on the public releases repo, and deploys barkbrowser.com, whose downloads link to it.
+#
+# Secrets it needs:
+#   MAC_CERTIFICATE_P12, MAC_CERTIFICATE_PASSWORD: the Developer ID Application certificate and its private
+#     key, exported from Keychain Access as .p12 and base64-encoded, and the export's password.
+#   ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID: an App Store Connect API key (the .p8's text), for notarizing.
+#   BARK_RELEASES_TOKEN: a token that can write releases on Makisuo/bark-releases.
+#   CLOUDFLARE_API_TOKEN: a token that can deploy Workers, for barkbrowser.com.
+on:
+    workflow_dispatch:
+        inputs:
+            version:
+                description: The version to release, like 0.1.14
+                required: true
+            notes:
+                description: What changed, as Markdown (the releases repo is public; this repo's commits are not)
+                required: false
+
+concurrency: release
+
+permissions:
+    contents: write
+
+env:
+    VERSION: ${{ inputs.version }}
+    TAG: v${{ inputs.version }}
+    RELEASES_REPO: Makisuo/bark-releases
+
+jobs:
+    prepare:
+        name: Bump and tag
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  ref: main
+            - uses: oven-sh/setup-bun@v1
+              with:
+                  bun-version: latest
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
+            - name: Check the version
+              env:
+                  GH_TOKEN: ${{ secrets.BARK_RELEASES_TOKEN }}
+              run: |
+                  [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must look like 1.2.3"; exit 1; }
+                  git fetch -q --tags
+                  ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || { echo "$TAG already exists"; exit 1; }
+                  ! gh release view $TAG -R $RELEASES_REPO >/dev/null 2>&1 || { echo "$RELEASES_REPO already has $TAG"; exit 1; }
+                  # Every Bark reads the latest release's feed, so a release must be newer than what it offers now.
+                  bun apps/shell/scripts/update-feed.ts check $VERSION \
+                    https://github.com/$RELEASES_REPO/releases/latest/download/RELEASES.json
+            - name: Bump the version and tag it
+              run: |
+                  sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" apps/shell/package.json
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git commit -q -am "Release $VERSION"
+                  git tag -a $TAG -m "Bark $VERSION"
+                  git push -q origin HEAD:main $TAG
+
+    mac:
+        name: macOS arm64
+        needs: prepare
+        runs-on: macos-15
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  ref: v${{ inputs.version }}
+            - uses: oven-sh/setup-bun@v1
+              with:
+                  bun-version: latest
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
+            - name: Load the signing certificate and notary key
+              env:
+                  MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+                  MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+                  ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+              run: |
+                  KEYCHAIN=$RUNNER_TEMP/signing.keychain-db
+                  KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
+                  echo -n "$MAC_CERTIFICATE_P12" | base64 --decode > $RUNNER_TEMP/certificate.p12
+                  security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN
+                  security set-keychain-settings -lut 21600 $KEYCHAIN
+                  security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN
+                  security import $RUNNER_TEMP/certificate.p12 -P "$MAC_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN
+                  security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" $KEYCHAIN >/dev/null
+                  security list-keychains -d user -s $KEYCHAIN $(security list-keychains -d user | tr -d '"')
+                  rm $RUNNER_TEMP/certificate.p12
+                  printf '%s' "$ASC_KEY_P8" > $RUNNER_TEMP/notary.p8
+                  echo "ASC_KEY_PATH=$RUNNER_TEMP/notary.p8" >> $GITHUB_ENV
+            - name: Pack, sign and notarize
+              env:
+                  ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+                  ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+                  BARK_RELEASES_REPO: ${{ env.RELEASES_REPO }}
+                  NOTES: ${{ inputs.notes }}
+              run: |
+                  printf '%s' "$NOTES" > $RUNNER_TEMP/notes.md
+                  BARK_RELEASE_NOTES_FILE=$RUNNER_TEMP/notes.md scripts/pack-mac.sh
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: bark-mac-arm64
+                  path: |
+                      release/Bark-*.dmg
+                      release/Bark-*.zip
+                      release/RELEASES.json
+                  if-no-files-found: error
+            - name: Remove the signing keychain
+              if: always()
+              run: security delete-keychain $RUNNER_TEMP/signing.keychain-db || true
+
+    windows-and-linux:
+        needs: prepare
+        uses: ./.github/workflows/desktop-builds.yaml
+        with:
+            ref: v${{ inputs.version }}
+
+    publish:
+        name: Publish
+        needs: [mac, windows-and-linux]
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/download-artifact@v4
+              with:
+                  pattern: bark-*
+                  path: release
+                  merge-multiple: true
+            - name: Publish the release
+              env:
+                  GH_TOKEN: ${{ secrets.BARK_RELEASES_TOKEN }}
+                  NOTES: ${{ inputs.notes }}
+              run: |
+                  ls -la release
+                  BODY="Bark $VERSION for Mac (Apple Silicon, macOS 13+, signed and notarized), Windows (x64) and Linux (x64 and ARM64). On the Mac, open the DMG and drag Bark to Applications; it updates itself after that. Windows and Linux builds are not signed yet and don't update themselves: get new versions from https://barkbrowser.com."
+                  [[ -z $NOTES ]] || BODY+=$'\n\n'"$NOTES"
+                  gh release create $TAG release/* -R $RELEASES_REPO --target main --title "Bark $VERSION" --notes "$BODY"
+
+    deploy-site:
+        name: Deploy barkbrowser.com
+        needs: publish
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  ref: v${{ inputs.version }}
+            - uses: oven-sh/setup-bun@v1
+              with:
+                  bun-version: latest
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
+            - name: Build and deploy
+              working-directory: apps/web
+              env:
+                  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+              run: bun run deploy

@@ -170,7 +170,7 @@ toolbar for a moment, in place of the title; any other shortcut brings the main 
 link that launches Bark is caught before the app is ready (`apps/shell/src/links.ts`).
 
 **Make Bark the Default Browser** (File menu or the palette) registers Bark for http and https; macOS asks
-to confirm. The released app declares both schemes in its `Info.plist` (`scripts/release.sh`). Run as
+to confirm. The released app declares both schemes in its `Info.plist` (`scripts/pack-mac.sh`). Run as
 `electron .`, it registers Electron's own bundle instead, so try it with a built Bark.app.
 
 ## Profiles
@@ -517,7 +517,16 @@ protocol.
 
 ### Releasing
 
-`bun run release 0.1.2` builds Bark, signs it with the keychain's Developer ID Application identity, packs
+Release from GitHub: run the **Release** workflow (Actions ▸ Release ▸ Run workflow, or
+`gh workflow run release.yaml -f version=0.1.2 -f notes="$(cat notes.md)"`). It commits the version to
+`main` and tags `v0.1.2`, packs the Mac app on a macOS runner (`scripts/pack-mac.sh`) and the Windows and
+Linux builds (`.github/workflows/desktop-builds.yaml`, `apps/shell/scripts/package.ts`), publishes them all
+as one release on [bark-releases](https://github.com/Makisuo/bark-releases), and deploys barkbrowser.com,
+whose downloads link to that release. The secrets it needs are listed at the top of
+`.github/workflows/release.yaml`. If a later job fails, re-run the failed jobs: the version and tag are
+already pushed, and running the whole workflow again for the same version stops at the tag.
+
+From a Mac, `bun run release 0.1.2` releases the Mac app alone. It builds Bark, signs it with the keychain's Developer ID Application identity, packs
 the installer, notarizes and staples it with `asc` (signed in with an App Store Connect API key), then
 commits the version and tags `v0.1.2` here, and publishes the DMG as a release on the public
 [bark-releases](https://github.com/Makisuo/bark-releases) repo, with what updates need: the app itself,

@@ -1,11 +1,15 @@
 name: Desktop builds
 
-# Windows and Linux builds of Bark (macOS is released by scripts/release.sh). Run by hand, or on a
-# release tag; each build is kept as the run's artifact.
+# Windows and Linux builds of Bark, each kept as the run's artifact. The Release workflow runs this for the
+# release's tag; run it by hand to try a build.
 on:
     workflow_dispatch:
-    push:
-        tags: ["v*"]
+    workflow_call:
+        inputs:
+            ref:
+                description: The commit or tag to build
+                type: string
+                required: true
 
 jobs:
     package:
@@ -21,6 +25,8 @@ jobs:
                     - { platform: win, arch: x64, runner: windows-latest }
         steps:
             - uses: actions/checkout@v4
+              with:
+                  ref: ${{ inputs.ref || github.ref }}
             - uses: oven-sh/setup-bun@v1
               with:
                   bun-version: latest
