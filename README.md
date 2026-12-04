@@ -523,8 +523,8 @@ Release from GitHub: run the **Release** workflow (Actions ▸ Release ▸ Run w
 Linux builds (`.github/workflows/desktop-builds.yaml`, `apps/shell/scripts/package.ts`), publishes them all
 as one release on [bark-releases](https://github.com/Makisuo/bark-releases), and deploys barkbrowser.com,
 whose downloads link to that release. The secrets it needs are listed at the top of
-`.github/workflows/release.yaml`. If a later job fails, re-run the failed jobs: the version and tag are
-already pushed, and running the whole workflow again for the same version stops at the tag.
+`.github/workflows/release.yaml`. If a later job fails, fix it and run the workflow again for the same version:
+it finds the tag it pushed and builds that, rather than bumping again.
 
 From a Mac, `bun run release 0.1.2` releases the Mac app alone. It builds Bark, signs it with the keychain's Developer ID Application identity, packs
 the installer, notarizes and staples it with `asc` (signed in with an App Store Connect API key), then

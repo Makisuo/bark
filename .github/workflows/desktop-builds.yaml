@@ -35,6 +35,13 @@ jobs:
                   node-version: 22
             - name: Install dependencies
               run: bun install --frozen-lockfile
+            # electron-builder's own fpm, which packs the .deb, is an x86 binary: on ARM, use one from RubyGems.
+            - name: Install fpm
+              if: matrix.platform == 'linux' && matrix.arch == 'arm64'
+              run: |
+                  sudo apt-get update -qq && sudo apt-get install -y -qq ruby ruby-dev build-essential >/dev/null
+                  sudo gem install fpm --no-document
+                  echo "USE_SYSTEM_FPM=true" >> $GITHUB_ENV
             - name: Package
               run: bun apps/shell/scripts/package.ts ${{ matrix.platform }} ${{ matrix.arch }}
             - uses: actions/upload-artifact@v4

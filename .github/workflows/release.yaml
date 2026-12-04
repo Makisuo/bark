@@ -45,17 +45,25 @@ jobs:
             - name: Install dependencies
               run: bun install --frozen-lockfile
             - name: Check the version
+              id: check
               env:
                   GH_TOKEN: ${{ secrets.BARK_RELEASES_TOKEN }}
               run: |
                   [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must look like 1.2.3"; exit 1; }
-                  git fetch -q --tags
-                  ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || { echo "$TAG already exists"; exit 1; }
                   ! gh release view $TAG -R $RELEASES_REPO >/dev/null 2>&1 || { echo "$RELEASES_REPO already has $TAG"; exit 1; }
+                  git fetch -q --tags
+                  # A run that failed after tagging is run again for the same version: it builds the tag it left.
+                  if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+                    tagged=$(git show "$TAG:apps/shell/package.json" | bun -e "console.log((await Bun.stdin.json()).version)")
+                    [[ $tagged == $VERSION ]] || { echo "$TAG exists but is version $tagged"; exit 1; }
+                    echo "tagged=true" >> $GITHUB_OUTPUT
+                    exit 0
+                  fi
                   # Every Bark reads the latest release's feed, so a release must be newer than what it offers now.
                   bun apps/shell/scripts/update-feed.ts check $VERSION \
                     https://github.com/$RELEASES_REPO/releases/latest/download/RELEASES.json
             - name: Bump the version and tag it
+              if: steps.check.outputs.tagged != 'true'
               run: |
                   sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" apps/shell/package.json
                   git config user.name "github-actions[bot]"
