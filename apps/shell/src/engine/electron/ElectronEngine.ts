@@ -25,6 +25,7 @@ import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "../Desktop.ts"
 import { floatPictureInPicture } from "./floating-pip.ts"
 import {
+	CaptureFailed,
 	type CertificateHandlers,
 	type Download,
 	DownloadEvent,
@@ -195,6 +196,19 @@ const viewFor = (native: WebContentsView): View => {
 		setVisible: (visible) => native.setVisible(visible),
 		setBorderRadius: (radius) => native.setBorderRadius(radius),
 		setBackgroundColor: (color) => native.setBackgroundColor(color),
+		captureTop: (height) =>
+			Effect.suspend(() => {
+				const { width } = native.getBounds()
+				if (width <= 0 || native.webContents.isDestroyed()) return Effect.succeed(Option.none())
+				return Effect.tryPromise({
+					try: () => native.webContents.capturePage({ x: 0, y: 0, width, height }),
+					catch: (cause) => new CaptureFailed({ cause }),
+				}).pipe(
+					Effect.map((image) =>
+						image.isEmpty() ? Option.none() : Option.some(new Uint8Array(image.toBitmap())),
+					),
+				)
+			}),
 	}
 	registerView(view, native)
 	return view

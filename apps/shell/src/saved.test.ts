@@ -14,15 +14,23 @@ import {
 
 describe("savedLayout", () => {
 	it("reads a missing file, or one that is not a layout, as the sidebar showing at its default width", () => {
-		const first = { sidebarWidth: SIDEBAR_WIDTH, sidebarVisible: true }
+		const first = { sidebarWidth: SIDEBAR_WIDTH, sidebarVisible: true, addressBar: "TopBar" }
 		expect(savedLayout.read(undefined)).toEqual(first)
 		expect(savedLayout.read("{")).toEqual(first)
 		expect(savedLayout.read('{"sidebarWidth":"wide"}')).toEqual(first)
 	})
 
 	it("reads back what it wrote", () => {
-		const layout = { sidebarWidth: SIDEBAR_WIDTH + 20, sidebarVisible: false }
+		const layout = {
+			sidebarWidth: SIDEBAR_WIDTH + 20,
+			sidebarVisible: false,
+			addressBar: "Sidebar",
+		} as const
 		expect(savedLayout.read(savedLayout.write(layout))).toEqual(layout)
+	})
+
+	it("puts the address bar on top of the page for a layout saved before there was a choice", () => {
+		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').addressBar).toBe("TopBar")
 	})
 
 	it("brings a width that is out of range back into it", () => {

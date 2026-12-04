@@ -16,6 +16,7 @@ import {
 	type Backdrop,
 	BrowserState,
 	CONTENT_INSET,
+	pageTopOf,
 	type HapticPattern,
 	MAX_THEME_COLORS,
 	modeOf,
@@ -630,6 +631,7 @@ const ThemeEditorNoDeps = ThemeEditorDef.make({
 				...themeStyle(backdrop),
 				"--page-left": `${browser.sidebarVisible ? browser.sidebarWidth : CONTENT_INSET}px`,
 				"--page-inset": `${CONTENT_INSET}px`,
+				"--page-top": `${pageTopOf(browser.addressBar)}px`,
 			})
 			.children(
 				BlankPage(h, backdrop),

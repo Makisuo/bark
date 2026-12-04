@@ -227,6 +227,15 @@ ul {
 }
 
 .app {
+	/* The top bar's colours with no page colour known (`barStyle` in `top-bar.ts` sets a page's). */
+	--bar: light-dark(#fff, #1c1c1e);
+	--bar-text: var(--text);
+	--bar-muted: var(--text-muted);
+	--bar-hover: var(--hover);
+	--bar-pressed: var(--pressed);
+	--bar-scheme: normal;
+	/* Where the page's top edge is: under the top bar, or at the inset with the address in the sidebar (`pageTopOf`). */
+	--page-top: 42px;
 	display: flex;
 	height: 100%;
 	isolation: isolate;
@@ -317,10 +326,13 @@ ul {
 }
 
 /*
- * The top row: room for the traffic lights, the sidebar toggle, then navigation. The shell puts the
- * lights' 14px buttons at y 18 (`trafficLightPosition`), so their centre is 25px down: the 6px padding
- * centres the row's buttons on the same line.
+ * The sidebar's top row: room for the traffic lights. The shell puts the lights' 14px buttons at y 18
+ * (`trafficLightPosition`), so their centre is 25px down, as the top bar's middle is.
  */
+.app.address-in-sidebar {
+	--page-top: 8px;
+}
+
 .titlebar {
 	display: flex;
 	align-items: center;
@@ -328,7 +340,128 @@ ul {
 	height: 44px;
 	flex-shrink: 0;
 	padding-top: 6px;
+	box-sizing: border-box;
 	-webkit-app-region: drag;
+}
+
+/*
+ * The top bar, as Dia's, on top of the page and in the colour along its top edge (`--bar`, from
+ * `barStyle` in `top-bar.ts`), so the bar and the page read as one card, apart from the sidebar. It is
+ * `TOP_BAR_HEIGHT` (34px) tall from the page's 8px inset, where the shell starts the page, and its
+ * middle is on the traffic lights'. It reaches 10px further down, under the page's rounded top corners,
+ * so they show the bar's colour rather than the window's. It slides with the page's left edge as the
+ * sidebar comes and goes, and with the sidebar hidden stands its buttons in past the traffic lights.
+ */
+.top-bar {
+	position: fixed;
+	top: 8px;
+	left: var(--sidebar-width);
+	right: 8px;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	box-sizing: border-box;
+	height: 44px;
+	padding: 0 4px 10px;
+	border-radius: 10px 10px 0 0;
+	background: var(--bar);
+	color: var(--bar-text);
+	color-scheme: var(--bar-scheme);
+	-webkit-app-region: drag;
+	transition:
+		left 260ms cubic-bezier(0.32, 0.72, 0, 1),
+		padding-left 260ms cubic-bezier(0.32, 0.72, 0, 1),
+		background-color 200ms,
+		color 200ms;
+}
+
+.app.sidebar-hidden .top-bar {
+	left: 8px;
+	padding-left: 68px;
+}
+
+.app.sidebar-hidden.full-screen .top-bar {
+	padding-left: 4px;
+}
+
+.app.resizing .top-bar {
+	transition:
+		background-color 200ms,
+		color 200ms;
+}
+
+.top-bar .icon-button {
+	color: var(--bar-muted);
+}
+
+.top-bar .icon-button:hover:not(:disabled) {
+	background: var(--bar-hover);
+	color: var(--bar-text);
+}
+
+.top-bar .icon-button:active:not(:disabled) {
+	background: var(--bar-pressed);
+}
+
+/*
+ * Reload's arrow leans a little the way it turns under the pointer, gives under a press, and turns once
+ * round, quick out of the gate and settling gently, on each click: the click draws the arrow anew
+ * (`reloads` in `App.ts`), which plays the turn again. The first arrow drawn does not turn.
+ */
+.reload-button .icon {
+	transition:
+		transform 300ms cubic-bezier(0.32, 0.72, 0, 1),
+		scale 120ms ease-out;
+}
+
+.reload-button:hover:not(:disabled) .icon {
+	transform: rotate(40deg);
+}
+
+.reload-button:active:not(:disabled) .icon {
+	scale: 0.86;
+}
+
+.reload-button.turned .icon {
+	animation: reload-turn 620ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes reload-turn {
+	from {
+		rotate: -360deg;
+	}
+	to {
+		rotate: 0deg;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.reload-button .icon {
+		transition: none;
+	}
+
+	.reload-button:hover:not(:disabled) .icon {
+		transform: none;
+	}
+
+	.reload-button.turned .icon {
+		animation: none;
+	}
+}
+
+.top-bar-end {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	flex-shrink: 0;
+	-webkit-app-region: no-drag;
+}
+
+.top-bar-end .extensions {
+	display: flex;
+	flex-shrink: 0;
+	min-width: 0;
 }
 
 .traffic-lights {
@@ -446,49 +579,57 @@ ul {
 	opacity: 0.35;
 }
 
-/* The address: the site's host. Clicking it opens the command palette on the whole URL. */
 /*
- * The address bar, as Arc's: a soft pill with the site on the left and its controls on the right. The
- * pinned extensions always show; copy link and the site controls fade in while the pointer is over it.
+ * The address, as Dia's: plain text in the top bar, the site's host and then, muted, the page's title.
+ * It takes the rest of the row, and under the pointer shows as a field across it, with the whole URL
+ * (the path after the host, muted, in place of the title) and its buttons at the right end. Clicking it
+ * opens the command palette on the whole URL.
  */
 .address {
 	position: relative;
 	display: flex;
 	align-items: center;
 	gap: 2px;
-	width: 100%;
-	height: 38px;
-	flex-shrink: 0;
-	/* With the pane's 6px top padding, 10px down to the Favorites. */
-	margin-bottom: 4px;
-	padding: 0 5px 0 0;
-	border-radius: 11px;
-	background: var(--field);
+	flex: 1;
+	min-width: 0;
+	height: 28px;
+	margin-left: 6px;
+	padding-right: 3px;
+	border-radius: 8px;
 	transition:
 		background-color 150ms,
 		box-shadow 150ms;
 }
 
 .address-site {
-	display: flex;
-	align-items: center;
+	display: block;
 	flex: 1;
 	min-width: 0;
 	height: 100%;
-	padding: 0 4px 0 12px;
+	padding: 0 8px;
+	overflow: hidden;
+	line-height: 28px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 	text-align: left;
 }
 
-.address .extensions {
-	display: flex;
-	flex-shrink: 0;
-	min-width: 0;
+.address-path {
+	display: none;
+	color: var(--bar-muted);
+}
+
+.address:is(:hover, :focus-within, .editing) .address-path {
+	display: inline;
+}
+
+.address:is(:hover, :focus-within, .editing) .address-title {
+	display: none;
 }
 
 /*
- * Away from the pointer the controls take no room, so the pinned extensions sit at the right end; on hover
- * they open to their own width, sliding the extensions over as they fade in. The negative margin takes
- * back the bar's gap while they are closed.
+ * Away from the pointer the address's buttons take no room; over it they open to their own width at its
+ * right end as they fade in. The negative margin takes back the gap while they are closed.
  */
 .address-actions {
 	display: flex;
@@ -535,19 +676,19 @@ ul {
 	width: 28px;
 	height: 28px;
 	border-radius: 8px;
-	color: var(--text-muted);
+	color: var(--bar-muted);
 	transition:
 		background-color 120ms,
 		color 120ms;
 }
 
 .address-button:hover {
-	background: var(--hover);
-	color: var(--text);
+	background: var(--bar-hover);
+	color: var(--bar-text);
 }
 
 .address-button:active {
-	background: var(--pressed);
+	background: var(--bar-pressed);
 }
 
 .address-button.copied {
@@ -565,23 +706,13 @@ ul {
 	}
 }
 
-.address-text,
+.address-title,
 .address-placeholder {
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-}
-
-.address-placeholder {
-	color: var(--text-muted);
+	color: var(--bar-muted);
 }
 
 .address:hover {
-	background: var(--pressed);
-}
-
-.address:hover .address-button:hover {
-	background: var(--hover);
+	background: var(--bar-hover);
 }
 
 /* While the palette is open on this tab's address. */
@@ -596,8 +727,8 @@ ul {
 .address.loading::after {
 	content: "";
 	position: absolute;
-	left: 10px;
-	right: 10px;
+	left: 8px;
+	right: 8px;
 	bottom: 0;
 	height: 2px;
 	border-radius: 1px;
@@ -614,6 +745,46 @@ ul {
 	to {
 		background-position: 200% 0;
 	}
+}
+
+/*
+ * The address in the sidebar, as Arc's (`SidebarAddress` in `App.ts`), when it is there rather than in the
+ * top bar: a soft pill across the sidebar with the site on the left and its controls on the right. The
+ * pinned extensions always show; copy link and the site controls fade in while the pointer is over it.
+ */
+.sidebar .address {
+	flex: none;
+	width: 100%;
+	height: 38px;
+	/* With the pane's 6px top padding, 10px down to the Favorites. */
+	margin: 0 0 4px;
+	padding: 0 5px 0 0;
+	border-radius: 11px;
+	background: var(--field);
+}
+
+.sidebar .address-site {
+	padding: 0 4px 0 12px;
+	line-height: 38px;
+}
+
+.sidebar .address .extensions {
+	display: flex;
+	flex-shrink: 0;
+	min-width: 0;
+}
+
+.sidebar .address:hover {
+	background: var(--pressed);
+}
+
+.sidebar .address:hover .address-button:hover {
+	background: var(--hover);
+}
+
+.sidebar .address.loading::after {
+	left: 10px;
+	right: 10px;
 }
 
 /* Favorites: a grid of icon tiles. */
@@ -1304,7 +1475,9 @@ ul {
  */
 .split-panes {
 	position: fixed;
-	top: 8px;
+	/* Over the foot of the top bar, which reaches under the page's corners: a waking page's snapshot shows whole. */
+	z-index: 2;
+	top: var(--page-top);
 	right: 8px;
 	bottom: 8px;
 	left: var(--sidebar-width);
@@ -1466,28 +1639,153 @@ ul {
 	cursor: col-resize;
 }
 
-/* Behind the active tab, seen only with no tabs open. */
+/* Behind the active tab; with none on screen, `.empty-page` shows here. */
 .content {
 	flex: 1;
 	display: grid;
 	place-items: center;
 }
 
-.empty {
+/*
+ * The page's place with no tab on screen (`EmptyPage` in `App.ts`): a blank tab under the top bar, in its
+ * colour, so the bar and it read as one card as they do over a page. It slides with the page's left edge.
+ */
+.empty-page {
+	position: fixed;
+	top: var(--page-top);
+	right: 8px;
+	bottom: 8px;
+	left: var(--sidebar-width);
+	z-index: 1;
+	display: grid;
+	place-items: center;
+	border-radius: 0 0 10px 10px;
+	background: var(--bar);
+	color: var(--bar-text);
+	color-scheme: var(--bar-scheme);
+	transition: left 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.app.sidebar-hidden .empty-page {
+	left: 8px;
+}
+
+/* With no top bar over it, it is a card of its own, rounded all round. */
+.app.address-in-sidebar .empty-page {
+	border-radius: 10px;
+}
+
+.app.resizing .empty-page {
+	transition: none;
+}
+
+.empty-start {
 	display: grid;
 	justify-items: center;
-	gap: 14px;
-	color: var(--text-muted);
+	width: min(420px, 100% - 48px);
+	/* A little above the middle, where the eye lands on an empty page. */
+	margin-bottom: 8vh;
+	animation: empty-in 420ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-.empty .mark {
-	width: 56px;
-	height: 56px;
-	color: color-mix(in srgb, var(--accent) 55%, transparent);
+@keyframes empty-in {
+	from {
+		opacity: 0;
+		translate: 0 6px;
+	}
 }
 
-.empty p {
-	margin: 0;
+.empty-start .mark {
+	width: 44px;
+	height: 44px;
+	margin-bottom: 14px;
+	color: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.empty-title {
+	margin: 0 0 22px;
+	font-size: 15px;
+	font-weight: 500;
+	color: var(--bar-muted);
+}
+
+/* As the address is under the pointer: a field across, which opens the palette as ⌘T does. */
+.empty-search,
+.empty-reopen {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	box-sizing: border-box;
+	padding: 0 10px 0 14px;
+	border-radius: 11px;
+	text-align: left;
+	transition:
+		background-color 150ms,
+		color 150ms,
+		scale 120ms ease-out;
+}
+
+.empty-search {
+	height: 44px;
+	background: var(--bar-hover);
+	color: var(--bar-muted);
+}
+
+.empty-search:hover {
+	background: var(--bar-pressed);
+	color: var(--bar-text);
+}
+
+.empty-search:active,
+.empty-reopen:active {
+	scale: 0.985;
+}
+
+.empty-search-label,
+.empty-reopen-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.empty-reopen {
+	height: 36px;
+	margin-top: 6px;
+	color: var(--bar-muted);
+	font-size: 13px;
+}
+
+.empty-reopen:hover {
+	background: var(--bar-hover);
+	color: var(--bar-text);
+}
+
+.empty-search-keys {
+	display: flex;
+	gap: 3px;
+}
+
+.empty-search-keys kbd {
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	min-width: 20px;
+	height: 20px;
+	padding: 0 4px;
+	border-radius: 5px;
+	background: var(--bar-hover);
+	font: inherit;
+	font-size: 11px;
+	color: var(--bar-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.empty-start {
+		animation: none;
+	}
 }
 
 /*
@@ -2075,7 +2373,7 @@ html[data-view="overlay"] body {
 	--site-width: 320px;
 }
 
-/* With the sidebar hidden there is no address bar to point at: it sits at the page's top left. */
+/* With the address in the hidden sidebar there is nothing to point at: it sits at the page's top left. */
 .prompt-layer.detached .site-arrow {
 	display: none;
 }
@@ -2957,7 +3255,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
  */
 .te-page-blank {
 	position: fixed;
-	top: var(--page-inset);
+	top: var(--page-top);
 	right: var(--page-inset);
 	bottom: var(--page-inset);
 	left: var(--page-left);

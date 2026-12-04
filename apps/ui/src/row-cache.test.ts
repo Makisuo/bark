@@ -11,6 +11,7 @@ const tab = (overrides: Partial<Tab> = {}): Tab => ({
 	folder: null,
 	favicon: null,
 	tint: null,
+	color: null,
 	loading: false,
 	canGoBack: false,
 	canGoForward: false,

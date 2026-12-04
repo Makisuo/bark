@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest"
+import { ThemeColor } from "@bark/protocol"
+import { Schema } from "effect"
+import { addressAnchor, addressPath, barStyle, isLight } from "./top-bar.ts"
+
+const color = Schema.decodeSync(ThemeColor)
+
+describe("isLight", () => {
+	it("reads white and pale colours as light, black and deep ones as dark", () => {
+		expect(isLight(color("#ffffff"))).toBe(true)
+		expect(isLight(color("#f6f8fa"))).toBe(true)
+		expect(isLight(color("#000000"))).toBe(false)
+		expect(isLight(color("#18181b"))).toBe(false)
+	})
+})
+
+describe("barStyle", () => {
+	it("draws the bar in the page's colour, with ink that reads on it", () => {
+		expect(barStyle(color("#18181b"))).toMatchObject({
+			"--bar": "#18181b",
+			"--bar-text": "rgb(255 255 255 / 88%)",
+			"--bar-scheme": "dark",
+		})
+		expect(barStyle(color("#ffffff"))).toMatchObject({
+			"--bar-text": "rgb(0 0 0 / 88%)",
+			"--bar-scheme": "light",
+		})
+	})
+
+	it("leaves the stylesheet's colours for a page with none known", () => {
+		expect(barStyle(null)).toEqual({})
+	})
+})
+
+describe("addressPath", () => {
+	it("is the URL after its host", () => {
+		expect(addressPath("https://github.com/login?client_id=e1b#top")).toBe("/login?client_id=e1b#top")
+	})
+
+	it("is nothing for a front page, and for an address that is not a web page's", () => {
+		expect(addressPath("https://github.com/")).toBe("")
+		expect(addressPath("about:blank")).toBe("")
+		expect(addressPath("not a url")).toBe("")
+	})
+})
+
+describe("addressAnchor", () => {
+	const layout = {
+		addressBar: "TopBar",
+		sidebarVisible: true,
+		sidebarWidth: 260,
+		windowButtons: false,
+	} as const
+
+	it("hangs from the top bar's address, after the sidebar and the four buttons", () => {
+		expect(addressAnchor(layout)).toEqual({ x: 260 + 4 + 126 + 32, bottom: 39, detached: false })
+	})
+
+	it("stands in past the traffic lights with the sidebar hidden", () => {
+		expect(addressAnchor({ ...layout, sidebarVisible: false }).x).toBe(8 + 68 + 126 + 32)
+	})
+
+	it("hangs from the sidebar's address there, and sits detached with the sidebar hidden", () => {
+		expect(addressAnchor({ ...layout, addressBar: "Sidebar" })).toEqual({
+			x: 40,
+			bottom: 82,
+			detached: false,
+		})
+		expect(addressAnchor({ ...layout, addressBar: "Sidebar", sidebarVisible: false }).detached).toBe(true)
+	})
+})

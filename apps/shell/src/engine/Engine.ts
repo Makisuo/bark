@@ -263,6 +263,11 @@ export interface View {
 	readonly setVisible: (visible: boolean) => void
 	readonly setBorderRadius: (radius: number) => void
 	readonly setBackgroundColor: (color: string) => void
+	/**
+	 * The page's top `height` points as it shows now, across its width, as BGRA pixels at the screen's
+	 * scale, or none when it shows nothing: what the top bar takes its colour from (`page-color.ts`).
+	 */
+	readonly captureTop: (height: number) => Effect.Effect<Option.Option<Uint8Array>, CaptureFailed>
 }
 
 export type WindowEvent = Data.TaggedEnum<{

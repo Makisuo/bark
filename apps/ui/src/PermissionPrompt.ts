@@ -10,7 +10,6 @@
  */
 import {
 	BrowserState,
-	CONTENT_INSET,
 	type PermissionPrompt as Prompt,
 	type PromptAnswer,
 	PromptId,
@@ -25,6 +24,7 @@ import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { PERMISSION_GLYPHS } from "./SiteControls.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
+import { addressAnchor } from "./top-bar.ts"
 
 const PermissionPromptMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
@@ -97,14 +97,6 @@ const originHost = (origin: string): string =>
 	URL.canParse(origin) && new URL(origin).protocol === "https:" ? new URL(origin).host : origin
 
 const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
-
-/**
- * Where the card hangs: from the start of the address, where the site's name is (`.address` and
- * `.address-site` under the 44px `.titlebar` in `styles.css`), or at the page's top left while the
- * sidebar is hidden and there is no address bar to hang from.
- */
-const ADDRESS_ANCHOR = { x: 40, bottom: 82 }
-const DETACHED_ANCHOR = { x: CONTENT_INSET + 40, bottom: -5 }
 
 const Card = (h: H, prompt: Prompt, armed: boolean) =>
 	h.div
@@ -217,9 +209,10 @@ const PermissionPromptNoDeps = PermissionPromptDef.make({
 		const browser = leaving ? model.leaving : model.browser
 		const prompt = promptOf(browser)
 		if (browser === null || prompt === null) return h.div.class("site-layer")
-		const anchor = browser.sidebarVisible ? ADDRESS_ANCHOR : DETACHED_ANCHOR
+		// It hangs from the address, where the site's name is.
+		const anchor = addressAnchor(browser)
 		return h.div
-			.class("site-layer", "prompt-layer", leaving && "leaving", !browser.sidebarVisible && "detached")
+			.class("site-layer", "prompt-layer", leaving && "leaving", anchor.detached && "detached")
 			.style({
 				...themeStyle(shownTheme(browser).backdrop),
 				"--anchor-x": `${anchor.x}px`,

@@ -36,6 +36,7 @@ describe("slimState", () => {
 		folder: null,
 		favicon: null,
 		tint: null,
+		color: null,
 		loading: false,
 		canGoBack: false,
 		canGoForward: false,

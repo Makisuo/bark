@@ -1,0 +1,88 @@
+/**
+ * The top bar over the page (`TopBar` in `App.ts`, `.top-bar` in `styles.css`): its colours, from the
+ * page's top edge, and where its address is, for the cards that hang from it.
+ */
+import { type BrowserState, CONTENT_INSET, rgbOf, type ThemeColor, TOP_BAR_HEIGHT } from "@bark/protocol"
+
+/** How far the bar's buttons stand in from its left end: `.top-bar`'s `padding-left`. */
+const BAR_PADDING = 4
+/**
+ * With the sidebar hidden the bar starts at the window's edge, under the traffic lights, and its buttons
+ * stand in past them: `.app.sidebar-hidden .top-bar`'s `padding-left`. In full screen there are none.
+ */
+const BAR_PADDING_UNDER_LIGHTS = 68
+/** The sidebar toggle, Back, Forward and Reload, 28px each and 2px apart, then the address's 6px margin. */
+const BUTTONS_WIDTH = 4 * 28 + 4 * 2 + 6
+/** The address's height, centred in the bar. */
+const ADDRESS_HEIGHT = 28
+/**
+ * Where the address in the sidebar is (`.sidebar .address`): its site's name 40px in, and its foot under
+ * the 44px top row.
+ */
+const SIDEBAR_ADDRESS_ANCHOR = { x: 40, bottom: 82 }
+
+/**
+ * What the address shows after the host while the pointer is over it: the rest of the URL, its path,
+ * query and fragment, or nothing for a site's front page and for an address that is not a web page's.
+ */
+export const addressPath = (url: string) => {
+	const parsed = URL.parse(url)
+	if (parsed === null || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) return ""
+	const rest = `${parsed.pathname}${parsed.search}${parsed.hash}`
+	return rest === "/" ? "" : rest
+}
+
+/** The colour's relative luminance, as WCAG defines it, from 0 for black to 1 for white. */
+const luminanceOf = (color: ThemeColor) => {
+	const { r, g, b } = rgbOf(color)
+	const linear = (channel: number) => {
+		const c = channel / 255
+		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+	}
+	return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+/** Whether text on `color` reads better dark than light: where black contrasts more than white. */
+export const isLight = (color: ThemeColor) => {
+	const l = luminanceOf(color)
+	return (l + 0.05) / 0.05 > 1.05 / (l + 0.05)
+}
+
+/**
+ * The bar's colours on a page whose top edge is `color`: the edge's own, with text and hovers that read
+ * on it. A page with none known keeps the bar's colours from the stylesheet.
+ */
+export const barStyle = (color: ThemeColor | null): Record<string, string> => {
+	if (color === null) return {}
+	const ink = isLight(color) ? "0 0 0" : "255 255 255"
+	return {
+		"--bar": color,
+		"--bar-text": `rgb(${ink} / 88%)`,
+		"--bar-muted": `rgb(${ink} / 50%)`,
+		"--bar-hover": `rgb(${ink} / 8%)`,
+		"--bar-pressed": `rgb(${ink} / 14%)`,
+		"--bar-scheme": isLight(color) ? "light" : "dark",
+	}
+}
+
+/**
+ * Where a card hangs from the address, in the window: a little way along the site's name, and the
+ * address's bottom edge. With the address in the sidebar and the sidebar hidden there is nothing to hang
+ * from, and the card sits detached at the page's top left.
+ */
+export const addressAnchor = (
+	browser: Pick<BrowserState, "addressBar" | "sidebarVisible" | "sidebarWidth" | "windowButtons">,
+): { readonly x: number; readonly bottom: number; readonly detached: boolean } => {
+	if (browser.addressBar === "Sidebar")
+		return browser.sidebarVisible
+			? { ...SIDEBAR_ADDRESS_ANCHOR, detached: false }
+			: { x: CONTENT_INSET + 40, bottom: -5, detached: true }
+	const left = browser.sidebarVisible
+		? browser.sidebarWidth + BAR_PADDING
+		: CONTENT_INSET + (browser.windowButtons ? BAR_PADDING : BAR_PADDING_UNDER_LIGHTS)
+	return {
+		x: left + BUTTONS_WIDTH + 32,
+		bottom: CONTENT_INSET + (TOP_BAR_HEIGHT + ADDRESS_HEIGHT) / 2,
+		detached: false,
+	}
+}

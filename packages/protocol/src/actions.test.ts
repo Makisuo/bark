@@ -23,6 +23,7 @@ const tab = (id: string, overrides: Partial<Tab>): Tab => ({
 	folder: null,
 	favicon: null,
 	tint: null,
+	color: null,
 	loading: false,
 	canGoBack: false,
 	canGoForward: false,
@@ -51,6 +52,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	extensions: [],
 	sidebarVisible: true,
 	sidebarWidth: SIDEBAR_WIDTH,
+	addressBar: "TopBar",
 	overlay: null,
 	arcImport: null,
 	site: null,
@@ -91,6 +93,7 @@ describe("actionAvailable", () => {
 				"OpenUiDevTools",
 				"ToggleFullScreen",
 				"ToggleSidebar",
+				"SwitchAddressBar",
 				"EditTheme",
 				"ImportArcThemes",
 				"NewProfile",
@@ -106,6 +109,12 @@ describe("actionAvailable", () => {
 				"CheckForUpdates",
 			].toSorted(),
 		)
+	})
+
+	it("names the address bar's move by where it is now", () => {
+		const action = actionOf("SwitchAddressBar")
+		expect(actionTitle(action, browser([], {}))).toBe("Move Address Bar to Sidebar")
+		expect(actionTitle(action, browser([], { addressBar: "Sidebar" }))).toBe("Move Address Bar to Top")
 	})
 
 	it("offers a Pull Requests folder only to a profile that has none", () => {

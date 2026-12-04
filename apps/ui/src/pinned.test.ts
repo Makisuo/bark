@@ -20,6 +20,7 @@ const tab = (id: string, folder: string | null = null): Tab => ({
 	folder: folder === null ? null : FolderId.make(folder),
 	favicon: null,
 	tint: null,
+	color: null,
 	loading: false,
 	canGoBack: false,
 	canGoForward: false,

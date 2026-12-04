@@ -92,6 +92,7 @@ import {
 	clampSidebarWidth,
 	DEFAULT_PROFILE_ID,
 	DEFAULT_THEME_ID,
+	pageTopOf,
 	SIDEBAR_ANIMATION_MS,
 	SIDEBAR_WIDTH,
 	type Scheme,
@@ -168,6 +169,7 @@ import {
 	toastBounds,
 } from "./layout.ts"
 import { markdownLink } from "./markdown.ts"
+import { edgeColorOf, PAGE_EDGE_HEIGHT } from "./page-color.ts"
 import { sameSite } from "./link-sites.ts"
 import { IncomingLinks } from "./links.ts"
 import {
@@ -295,6 +297,10 @@ const WAKING_DEADLINE_MS = 4_000
 const WAKING_AFTER_DOM_READY_MS = 250
 /** How long a tab left on screen waits after it loads to have its snapshot taken (`snapshots.ts`). */
 const SNAPSHOT_AFTER_LOAD_MS = 1_500
+/** How long after a page loads or moves within itself its top edge is looked at, so what changed has drawn. */
+const EDGE_SAMPLE_DELAY_MS = 120
+/** How often the top edge of the pages on screen is looked at again, for changes no event tells of. */
+const EDGE_CHECK_MS = 1_000
 /** How long a tab taken off the screen stays drawn, under the UI, for its snapshot. */
 const SNAPSHOT_DEADLINE_MS = 1_000
 /** The page's background once it has drawn, as Chromium's own. */
@@ -503,6 +509,11 @@ interface OpenTab {
 	 * (`snapshots.ts`), or `null` for a tab with none. `null` once the page shows.
 	 */
 	waking: { readonly snapshot: string | null } | null
+	/**
+	 * The colour along its page's top edge as last seen (`page-color.ts`), which the top bar is drawn in;
+	 * `null` until it has been looked at, and for an edge that is no one colour.
+	 */
+	color: ThemeColor | null
 }
 
 const urlOf = (open: OpenTab) => {
@@ -658,6 +669,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const restoredLayout = savedLayout.read(yield* storage.read(layoutFile))
 		let sidebarVisible = restoredLayout.sidebarVisible
 		let sidebarWidth = restoredLayout.sidebarWidth
+		/** Where navigation and the address are: the sidebar's top, or the top bar over the page. */
+		let addressBar = restoredLayout.addressBar
+		/**
+		 * Whether the traffic lights show: with the sidebar, and over the top bar, which leaves them room.
+		 * With neither, Arc hides them, since they would sit over the page.
+		 */
+		const buttonsVisible = () => sidebarVisible || addressBar === "TopBar"
 		/**
 		 * A profile's first launch opens on the intro, over everything from the window's first frame, and
 		 * the intro goes on into the onboarding. It is marked seen as it starts, so one that goes wrong is
@@ -766,6 +784,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				folder,
 				favicon: iconUrl(open.favicon),
 				tint: zone === "Favorite" ? tintOf(open) : null,
+				color: open.color,
 				loading: contents?.isLoading() ?? false,
 				canGoBack: history?.canGoBack() ?? (open.history !== null && open.history.index > 0),
 				canGoForward:
@@ -906,6 +925,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			activeTabId: profile.activeTabId,
 			sidebarVisible,
 			sidebarWidth,
+			addressBar,
 			overlay,
 			site: activeSite(),
 			prompt: promptShown(),
@@ -964,7 +984,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				url: contents.url(),
 				title: contents.title(),
 				loading: contents.isLoading(),
-				frame: peekBounds(tabBounds(width, height, tabLeft)).card,
+				frame: peekBounds(tabBounds(width, height, tabLeft, pageTopOf(addressBar))).card,
 			}
 		}
 
@@ -1092,7 +1112,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}),
 			)
 
-		const saveLayout = () => write(layoutFile, savedLayout.write({ sidebarWidth, sidebarVisible }))
+		const saveLayout = () =>
+			write(layoutFile, savedLayout.write({ sidebarWidth, sidebarVisible, addressBar }))
 
 		const publishing = yield* makeTimer
 		let publishedAt = 0
@@ -1640,7 +1661,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Lays the tabs on screen over the page's place: the active tab, or its split's panes side by side.
 		 */
 		const placeTabs = (width: number, height: number) => {
-			const bounds = tabBounds(width, height, tabLeft)
+			const bounds = tabBounds(width, height, tabLeft, pageTopOf(addressBar))
 			const shown = shownIdsOf(profile)
 			const panes = panesOf(bounds)
 			// Tabs agents drive render under it, in the same place, so they draw at the size they show at. Under
@@ -1667,7 +1688,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			ui.setBounds({ x: 0, y: 0, width, height })
 			// The find bar hangs over the page it searches: in a split, that page's pane. Taking a dragged tab at
 			// the page's edges, the overlay covers only the page: the drag may still land in the sidebar.
-			const page = tabBounds(width, height, tabLeft)
+			const page = tabBounds(width, height, tabLeft, pageTopOf(addressBar))
 			overlayView.setBounds(
 				overlayFits === "FindBar"
 					? findBounds(paneOf(page, finding?.tab ?? profile.activeTabId))
@@ -1704,10 +1725,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}, 1000 / 120)
 		}
 
+		/** Moves navigation and the address between the sidebar's top and the top bar over the page. */
+		const switchAddressBar = () => {
+			addressBar = addressBar === "TopBar" ? "Sidebar" : "TopBar"
+			window.setButtonsVisible(buttonsVisible())
+			layout()
+			publish()
+			saveLayout()
+			// The top bar takes the page's colour: the pages on screen are looked at again at once.
+			if (addressBar === "TopBar")
+				void runFork(Effect.forEach(shownTabs(), sampleEdge, { discard: true }))
+		}
+
 		const toggleSidebar = () => {
 			sidebarVisible = !sidebarVisible
-			// With the sidebar gone the traffic lights would sit over the page, so Arc hides them too.
-			window.setButtonsVisible(sidebarVisible)
+			window.setButtonsVisible(buttonsVisible())
 			publish()
 			animateTabLeft(sidebarVisible ? sidebarWidth : CONTENT_INSET)
 			saveLayout()
@@ -1874,6 +1906,40 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Keeps what the tab's page shows now as its snapshot, which it shows when it next wakes. A page still
 		 * waking shows nothing of its own yet, and one that failed shows Bark's page, so neither is kept.
 		 */
+		/**
+		 * Looks at the colour along the tab's page's top edge, for the top bar over it, and publishes it when
+		 * it changed. A page that shows nothing, or something not its own (waking, or failed), is left as it was.
+		 */
+		const sampleEdge = (open: OpenTab): Effect.Effect<void> => {
+			const view = open.view
+			// Only the top bar is drawn in the page's colour.
+			if (addressBar !== "TopBar" || view === null || open.waking !== null || open.problem !== null)
+				return Effect.void
+			return view.captureTop(PAGE_EDGE_HEIGHT).pipe(
+				Effect.map(Option.map((pixels) => edgeColorOf(pixels, "bgra"))),
+				Effect.flatMap(
+					Option.match({
+						onNone: () => Effect.void,
+						onSome: (color) =>
+							Effect.sync(() => {
+								if (open.view !== view || open.color === color) return
+								open.color = color
+								publish()
+							}),
+					}),
+				),
+				Effect.catchTag("CaptureFailed", () => Effect.void),
+			)
+		}
+
+		/** `sampleEdge` a moment from now, once what changed in the page has drawn. */
+		const sampleEdgeSoon = (open: OpenTab) =>
+			Effect.forkChild(
+				Effect.sleep(EDGE_SAMPLE_DELAY_MS).pipe(
+					Effect.andThen(Effect.suspend(() => sampleEdge(open))),
+				),
+			).pipe(Effect.asVoid)
+
 		const takeSnapshot = (open: OpenTab): Effect.Effect<void> => {
 			const contents = live(open)
 			if (contents === undefined || open.waking !== null || open.problem !== null) return Effect.void
@@ -3256,6 +3322,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				media: null,
 				problem: null,
 				waking: null,
+				color: null,
 			}
 			tabs.set(id, open)
 			owner.order = moveTab([...owner.order, { id, zone }], id, zone, index, withZone)
@@ -3430,6 +3497,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Effect.gen(function* () {
 							woke(open, view)
 							publish()
+							yield* sampleEdgeSoon(open)
 							// A page on screen that has loaded is kept as it shows, for the next time it wakes.
 							if (isShown(open.id))
 								yield* Effect.forkChild(
@@ -3451,6 +3519,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Effect.forkChild(
 							Effect.sleep(WAKING_AFTER_DOM_READY_MS).pipe(
 								Effect.andThen(Effect.sync(() => woke(open, view))),
+								Effect.andThen(Effect.suspend(() => sampleEdge(open))),
 							),
 						).pipe(Effect.asVoid),
 					TitleChanged: ({ title, explicit }) =>
@@ -3484,10 +3553,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						}),
 					// Within the page, the document's title is already what it is; the engine gives the URL for none.
 					NavigatedInPage: ({ url, mainFrame }) =>
-						Effect.sync(() => {
+						Effect.gen(function* () {
 							const title = contents.title()
 							if (mainFrame) remember(open, url, title === url ? "" : title, true)
 							publish()
+							if (mainFrame) yield* sampleEdgeSoon(open)
 						}),
 					// A new document, Try Again's among them, starts with nothing wrong until it fails in turn.
 					StartedNavigation: ({ mainFrame, sameDocument }) =>
@@ -3804,6 +3874,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					window.contentBounds(),
 					LITTLE_ARC_TOOLBAR_HEIGHT,
 					tabLeft,
+					pageTopOf(addressBar),
 					sidebarEasing(progress),
 				)
 				little.window.setContentBounds(bounds)
@@ -4795,7 +4866,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		})
 
-		window.setButtonsVisible(sidebarVisible)
+		window.setButtonsVisible(buttonsVisible())
 		// Saved while the pages still answer, before closing makes them unreadable.
 		window.beforeClose(() => {
 			save(writeFileSync)
@@ -5009,6 +5080,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 		restoring = false
 
+		// A page's edge changes without telling anyone (a header that turns solid on scroll, a theme toggled):
+		// the tabs on screen are looked at again every so often.
+		yield* Effect.sleep(EDGE_CHECK_MS).pipe(
+			Effect.andThen(Effect.suspend(() => Effect.forEach(shownTabs(), sampleEdge, { discard: true }))),
+			Effect.forever,
+			Effect.forkScoped,
+		)
 		yield* Effect.sleep(SLEEP_CHECK_MS).pipe(
 			Effect.andThen(Effect.sync(sleepIdleTabs)),
 			Effect.forever,
@@ -5142,7 +5220,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// A pipe takes twenty steps, and there are more actions than that: the window's own follow.
 				(matcher) =>
 					matcher.pipe(
-						Match.when("ToggleSidebar", toggleSidebar),
+						Match.whenOr("ToggleSidebar", "SwitchAddressBar", (layoutAction) =>
+							layoutAction === "ToggleSidebar" ? toggleSidebar() : switchAddressBar(),
+						),
 						Match.when("ResetSidebarWidth", () => {
 							resize(SIDEBAR_WIDTH)
 							saveLayout()

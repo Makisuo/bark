@@ -28,6 +28,23 @@ Markdown link) and says so in a toast at the page's foot, ⇧⌘2 copies a scree
 tab at that place (⌘9 to the last), and ⌃1 to ⌃9 to the profile at that place. As in Arc and Chrome, ⇧⌘R
 reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s source and ⌘P prints. ⌘/ (or Help ▸ Keyboard Shortcuts) lists them all, searchable.
 
+## The address bar
+
+Navigation and the address sit in one of two places, switched with View ▸ Switch Address Bar Layout (or
+Move Address Bar in the palette) and kept in `layout.json`:
+
+- **On top of the page**, as in Dia (the default): a bar that reads as one card with the page, drawn in the
+  colour along the page's top edge. The shell reads a thin strip of the page's top (`View.captureTop`,
+  `page-color.ts`) after it loads or moves within itself, and once a second for the tabs on screen; with no
+  one colour there, the bar keeps a neutral one. The address shows the site and the page's title, and under
+  the pointer opens into a field across the bar with the whole URL, copy link and the site controls. It
+  stays when the sidebar slides away, standing in past the traffic lights.
+- **At the top of the sidebar**, as in Arc: the window's buttons and navigation in its top row, and the
+  address as a pill under them.
+
+With no tab on screen, the page's place is a blank tab with a field that opens the palette, and Reopen
+Closed Tab when there is one.
+
 As in Arc, a tab only has a page while it is needed. Favorites and Pinned tabs come back asleep at launch
 (and arrive asleep from an import), as their URL, title and icon, and load when first selected. A tab left
 unseen for an hour goes back to sleep, keeping its history, unless it is playing sound, has developer tools
@@ -162,7 +179,7 @@ lives in `profiles/<id>/` with a partition of its own. Themes are shared by ever
 
 ## The command palette
 
-⌘T (new tab) and ⌘L (this tab), or a click on the sidebar's address or New Tab, open the palette: a URL or
+⌘T (new tab) and ⌘L (this tab), or a click on the address or New Tab, open the palette: a URL or
 search, the open tabs, pages you visited before, and every browser action, fuzzy-matched. It is a
 transparent view of its own over the window, loaded from the UI's build with `?view=palette`. The actions
 are defined once in `packages/protocol/src/actions.ts`, which the app menu and the palette both use.
@@ -198,7 +215,7 @@ profile); and the site's camera, microphone, location and notifications (Ask, Al
 origin, in `site-permissions.json`), sound and zoom.
 
 When a site asks for one of those that is still Ask, Bark holds the request and asks, as Arc does: a card
-hangs from the address bar (at the page's top left while the sidebar is hidden) with Block, Allow Once and
+hangs from the address bar (at the page's top left while it is in the hidden sidebar) with Block, Allow Once and
 Allow. Allow and Block are saved for the origin in `site-permissions.json`; Allow Once lasts until the page
 navigates or closes; Escape or a press outside refuses just that request, and the page is not asked for it
 again until it navigates, so a page that asks again whenever it is refused cannot keep the prompt up. The

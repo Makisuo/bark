@@ -9,13 +9,14 @@
  * It leaves as the permission prompt does: it keeps showing what it last showed, with `leaving` on its
  * layer, until `styles.css` has animated it away, then tells the shell.
  */
-import { BrowserState, CONTENT_INSET, ShellCommand, type SignInPrompt, SignInId } from "@bark/protocol"
+import { BrowserState, ShellCommand, type SignInPrompt, SignInId } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Schema, Stream } from "effect"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
+import { addressAnchor } from "./top-bar.ts"
 
 const SignInMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
@@ -65,10 +66,6 @@ const signInOf = (browser: BrowserState | null): SignInPrompt | null =>
 
 const silent = () => Component.noop
 const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
-
-/** Where the card hangs, as the permission prompt's (`PermissionPrompt.ts`). */
-const ADDRESS_ANCHOR = { x: 40, bottom: 82 }
-const DETACHED_ANCHOR = { x: CONTENT_INSET + 40, bottom: -5 }
 
 /** Sends what was typed for the request on screen, or cancels it; with none on screen, nothing. */
 const reply = (model: SignInModel, signIn: boolean) => {
@@ -194,9 +191,10 @@ const SignInNoDeps = SignInDef.make({
 		const browser = leaving ? model.leaving : model.browser
 		const request = signInOf(browser)
 		if (browser === null || request === null) return h.div.class("site-layer")
-		const anchor = browser.sidebarVisible ? ADDRESS_ANCHOR : DETACHED_ANCHOR
+		// It hangs from the address, where the site's name is.
+		const anchor = addressAnchor(browser)
 		return h.div
-			.class("site-layer", "prompt-layer", leaving && "leaving", !browser.sidebarVisible && "detached")
+			.class("site-layer", "prompt-layer", leaving && "leaving", anchor.detached && "detached")
 			.style({
 				...themeStyle(shownTheme(browser).backdrop),
 				"--anchor-x": `${anchor.x}px`,

@@ -37,6 +37,7 @@ export const ActionId = Schema.Literals([
 	"PreviousProfile",
 	"ToggleSidebar",
 	"ResetSidebarWidth",
+	"SwitchAddressBar",
 	"EditTheme",
 	"ImportArcThemes",
 	"ShowDownloads",
@@ -101,6 +102,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "PreviousProfile", title: "Previous Profile", shortcut: "⌥⌘←" },
 	{ id: "ToggleSidebar", title: "Toggle Sidebar", shortcut: "⌘S" },
 	{ id: "ResetSidebarWidth", title: "Reset Sidebar Width", shortcut: null },
+	{ id: "SwitchAddressBar", title: "Switch Address Bar Layout", shortcut: null },
 	{ id: "EditTheme", title: "Edit Theme…", shortcut: null },
 	{ id: "ImportArcThemes", title: "Import Themes from Arc…", shortcut: null },
 	{ id: "ShowDownloads", title: "Downloads", shortcut: "⇧⌘J" },
@@ -148,6 +150,7 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			"OpenLocation",
 			"NewProfile",
 			"ToggleSidebar",
+			"SwitchAddressBar",
 			"ToggleFullScreen",
 			"OpenUiDevTools",
 			"EditTheme",
@@ -236,6 +239,8 @@ export const actionTitle = (action: Action, state: BrowserState): string => {
 	if (action.id === "TogglePin") return zone === "Pinned" ? "Unpin Tab" : "Pin Tab"
 	if (action.id === "ToggleFavorite")
 		return zone === "Favorite" ? "Remove from Favorites" : "Add to Favorites"
+	if (action.id === "SwitchAddressBar")
+		return state.addressBar === "TopBar" ? "Move Address Bar to Sidebar" : "Move Address Bar to Top"
 	if (action.id === "ToggleAgentControl")
 		return state.agent.enabled ? "Turn Off Agent Control" : "Turn On Agent Control"
 	return action.title

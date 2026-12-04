@@ -114,6 +114,7 @@ const GLYPHS = {
 	ShowArchive: "archive",
 	ToggleSidebar: "sidebar",
 	ResetSidebarWidth: "sidebar",
+	SwitchAddressBar: "switch",
 	EditTheme: "brush",
 	ImportArcThemes: "import",
 	NewProfile: "plus",

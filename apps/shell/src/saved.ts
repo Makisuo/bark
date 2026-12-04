@@ -4,24 +4,46 @@
  * as the value a first launch has) and the text to write. Pure, so it is tested without Electron;
  * `storage.ts` does the reading and writing.
  */
-import { clampSidebarWidth, HistoryEntry, type LiveFolder, SIDEBAR_WIDTH } from "@bark/protocol"
+import {
+	AddressBarPlace,
+	clampSidebarWidth,
+	HistoryEntry,
+	type LiveFolder,
+	SIDEBAR_WIDTH,
+} from "@bark/protocol"
 import { Option, Schema } from "effect"
 import { SavedLiveFolders } from "./live-folders.ts"
 import { MAX_CLOSED_TABS, SavedClosedTab, SavedTabs } from "./tabs.ts"
 import { NO_SAVED_THEMES, normalize, SavedThemes } from "./themes.ts"
 
 const LayoutJson = Schema.fromJsonString(
-	Schema.Struct({ sidebarWidth: Schema.Int, sidebarVisible: Schema.Boolean }),
+	Schema.Struct({
+		sidebarWidth: Schema.Int,
+		sidebarVisible: Schema.Boolean,
+		/** Missing from a layout saved before there was a choice. */
+		addressBar: Schema.optionalKey(AddressBarPlace),
+	}),
 )
 const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
 
-/** The sidebar's width and whether it shows, kept across launches. */
+/** Where the address bar is until it is moved: on top of the page, as Dia has it. */
+const DEFAULT_ADDRESS_BAR: AddressBarPlace = "TopBar"
+
+/** The sidebar's width, whether it shows, and where the address bar is, kept across launches. */
 export const savedLayout = {
 	name: "layout.json",
 	read: (text: string | undefined) =>
 		Option.match(decodeLayout(text), {
-			onNone: () => ({ sidebarWidth: SIDEBAR_WIDTH, sidebarVisible: true }),
-			onSome: (layout) => ({ ...layout, sidebarWidth: clampSidebarWidth(layout.sidebarWidth) }),
+			onNone: () => ({
+				sidebarWidth: SIDEBAR_WIDTH,
+				sidebarVisible: true,
+				addressBar: DEFAULT_ADDRESS_BAR,
+			}),
+			onSome: (layout) => ({
+				...layout,
+				sidebarWidth: clampSidebarWidth(layout.sidebarWidth),
+				addressBar: layout.addressBar ?? DEFAULT_ADDRESS_BAR,
+			}),
 		}),
 	write: Schema.encodeSync(LayoutJson),
 }

@@ -13,6 +13,7 @@ import { BoostChange, BoostId } from "./boost.ts"
 import { Download, DownloadId } from "./downloads.ts"
 import { LittleArc, LittleArcId, LittleArcNavigation, Peek } from "./links.ts"
 import { FolderId, PinnedFolder } from "./folders.ts"
+import { AddressBarPlace } from "./sidebar.ts"
 import { LiveFolder, LiveFolderId } from "./live-folders.ts"
 import { MediaAction } from "./media.ts"
 import {
@@ -70,6 +71,11 @@ export const Tab = Schema.Struct({
 	 * the shell has read the icon.
 	 */
 	tint: Schema.NullOr(ThemeColor),
+	/**
+	 * The colour along its page's top edge, which the top bar over the page is drawn in so the two read as
+	 * one; `null` until the shell has looked, and for a page whose edge is no one colour.
+	 */
+	color: Schema.NullOr(ThemeColor),
 	loading: Schema.Boolean,
 	canGoBack: Schema.Boolean,
 	canGoForward: Schema.Boolean,
@@ -205,6 +211,8 @@ export const BrowserState = Schema.Struct({
 	sidebarVisible: Schema.Boolean,
 	/** The sidebar's width in CSS pixels, between `SIDEBAR_MIN_WIDTH` and `SIDEBAR_MAX_WIDTH`. */
 	sidebarWidth: Schema.Int,
+	/** Where navigation and the address are: the sidebar's top, as Arc's, or a bar on the page, as Dia's. */
+	addressBar: AddressBarPlace,
 	/** What floats over the page: the command palette or the site controls, or `null` for neither. */
 	overlay: Schema.NullOr(Overlay),
 	/** The active tab's site, for the site controls, or `null` when no tab is open. */
@@ -627,6 +635,9 @@ export {
 export {
 	clampSidebarWidth,
 	CONTENT_INSET,
+	TOP_BAR_HEIGHT,
+	AddressBarPlace,
+	pageTopOf,
 	SIDEBAR_ANIMATION_MS,
 	SIDEBAR_MAX_WIDTH,
 	SIDEBAR_MIN_WIDTH,

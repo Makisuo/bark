@@ -53,6 +53,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	extensions: [],
 	sidebarVisible: true,
 	sidebarWidth: 260,
+	addressBar: "TopBar",
 	overlay: { _tag: "Intro", onboarding: true },
 	site: null,
 	prompt: null,

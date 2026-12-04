@@ -38,6 +38,7 @@ const ACCELERATORS = {
 	PreviousProfile: "Alt+CmdOrCtrl+Left",
 	ToggleSidebar: "CmdOrCtrl+S",
 	ResetSidebarWidth: undefined,
+	SwitchAddressBar: undefined,
 	EditTheme: undefined,
 	ImportArcThemes: undefined,
 	ShowDownloads: "CmdOrCtrl+Shift+J",
@@ -157,6 +158,7 @@ export const installMenu = Effect.gen(function* () {
 			submenu: [
 				item("ToggleSidebar"),
 				item("ResetSidebarWidth"),
+				item("SwitchAddressBar"),
 				separator,
 				item("EditTheme"),
 				item("ImportArcThemes"),
