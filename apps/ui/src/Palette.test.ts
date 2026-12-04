@@ -57,6 +57,7 @@ const browser: BrowserState = {
 	tabs,
 	activeTabId: TabId.make("1"),
 	extensions: [],
+	extensionInstall: null,
 	sidebarVisible: true,
 	sidebarWidth: 260,
 	addressBar: "TopBar",

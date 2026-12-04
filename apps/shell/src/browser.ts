@@ -51,6 +51,7 @@ import {
 	type TabGroup,
 	type BrowserState,
 	Channel,
+	ExtensionInstall,
 	Overlay,
 	type PaletteMode,
 	type PermissionPrompt,
@@ -768,6 +769,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let lastLittleArcId = 0
 		/** Asked of the system at launch, after Make Default Browser and whenever the window comes back. */
 		let defaultBrowser = desktop.isDefaultBrowser()
+		let extensionInstall: ExtensionInstall | null = null
 		/** The Pinned folder whose name the sidebar is editing. */
 		let renamingFolder: FolderId | null = null
 
@@ -933,6 +935,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			extensions: profile.session.extensions
 				.list()
 				.map(({ id, name, version }) => ({ id, name, version, pinned: profile.pinned.has(id) })),
+			extensionInstall,
 			downloads: downloads.list(),
 			partition: profile.partition,
 			themes: allThemes(themes),
@@ -3043,6 +3046,32 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const toggleExtensionPinned = (id: string) => setExtensionPinned(id, !profile.pinned.has(id))
 
 		/**
+		 * Installs an extension from the Chrome Web Store in the profile on screen, for Settings, which shows
+		 * how it goes from `extensionInstall`. One at a time; an id already installed changes nothing.
+		 */
+		const installExtensionFromSettings = (id: string) => {
+			if (extensionInstall?._tag === "Installing" || profile.session.extensions.has(id)) return
+			extensionInstall = ExtensionInstall.cases.Installing.make({ id })
+			publish()
+			void runFork(
+				profile.session.extensions.install(id).pipe(
+					Effect.match({
+						onSuccess: (): ExtensionInstall | null => null,
+						onFailure: ({ cause }): ExtensionInstall | null =>
+							ExtensionInstall.cases.Failed.make({
+								id,
+								message: cause instanceof Error ? cause.message : String(cause),
+							}),
+					}),
+					Effect.map((next) => {
+						extensionInstall = next
+						if (!tearingDown()) publish()
+					}),
+				),
+			)
+		}
+
+		/**
 		 * The rest of the site controls, from the popover's "…": what is too rare or too final for a row.
 		 * Picking one closes the popover, since most of them reload the page under it.
 		 */
@@ -4103,6 +4132,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const toggleShortcuts = () =>
 			overlay?._tag === "Shortcuts" ? closeOverlay() : openOverlay(Overlay.cases.Shortcuts.make({}))
 
+		/** Opens Settings over the page (⌘,), or closes it when it is open. */
+		const toggleSettings = () =>
+			overlay?._tag === "Settings" ? closeOverlay() : openOverlay(Overlay.cases.Settings.make({}))
+
 		/** Opens the archived tab again as a Today tab of the active profile, and takes it out of the Archive. */
 		const restoreArchived = (id: ArchivedTabId) => {
 			const owner = profile
@@ -4312,6 +4345,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				DeleteBoost: ({ id }) => deleteBoost(id, profile),
 				ZapElements: () => void runFork(zapElements),
 				ToggleExtensionPinned: ({ id }) => toggleExtensionPinned(id),
+				InstallExtension: ({ id }) => installExtensionFromSettings(id),
+				UninstallExtension: ({ id }) => profile.session.extensions.uninstall(id),
 				BeginSidebarResize: beginResize,
 				ResizeSidebar: ({ width }) => resize(width),
 				EndSidebarResize: endResize,
@@ -5276,6 +5311,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								}),
 								Match.when("Print", () => tab?.print()),
 								Match.when("ShowShortcuts", toggleShortcuts),
+								Match.when("ShowSettings", toggleSettings),
 								Match.when("TakeScreenshot", () => {
 									void runFork(
 										captureSite.pipe(

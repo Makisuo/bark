@@ -1,0 +1,1021 @@
+/**
+ * Settings (⌘, or Bark ▸ Settings…): the browser's preferences in one sheet, by section down its side.
+ * Nothing here is a setting of its own: each control sends the command its menu item, the palette or the
+ * sidebar already sends (the address bar's place, the Archive's wait, themes, profiles, extensions' pins,
+ * agent control, updates), so the sheet and those stay one source of truth, `BrowserState`.
+ *
+ * It is drawn in the overlay's view while `BrowserState.overlay` is `Settings`, as a panel like the command
+ * palette's (it borrows its look and motion from `.palette-layer`), and fades away as the palette does.
+ */
+import {
+	ActionId,
+	actionAvailable,
+	ARCHIVE_AFTER,
+	ArchiveAfter,
+	archiveAfterLabel,
+	backdropOf,
+	BrowserState,
+	DEFAULT_PROFILE_ID,
+	type Extension,
+	ExtensionInstall,
+	extensionIdOf,
+	modeOf,
+	type Profile,
+	ProfileId,
+	ShellCommand,
+	type Theme,
+	ThemeId,
+	ThemeMode,
+	type UpdateState,
+	UpdateStatus,
+} from "@bark/protocol"
+import { Command, Component, Subscription, UiSchema, type View } from "@effect/ui"
+import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
+import { Effect, Layer, Match, Schema, Stream } from "effect"
+import { type Glyph, Icon, ProfileIconView } from "./Icon.ts"
+import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { ShellBridge } from "./ShellBridge.ts"
+import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
+
+/** The sheet's sections, in the order they are listed down its side. */
+export const SettingsSection = Schema.Literals([
+	"General",
+	"Appearance",
+	"Profiles",
+	"Extensions",
+	"Agents",
+	"About",
+])
+export type SettingsSection = typeof SettingsSection.Type
+
+/** Each section's glyph, on a tile of its own colour (`.settings-tile.tile-<tint>`), as in System Settings. */
+const SECTIONS: ReadonlyArray<{
+	readonly section: SettingsSection
+	readonly glyph: Glyph
+	readonly tint: string
+	readonly blurb: string
+}> = [
+	{ section: "General", glyph: "gear", tint: "graphite", blurb: "Browser, layout, tabs" },
+	{ section: "Appearance", glyph: "brush", tint: "pink", blurb: "Themes and mode" },
+	{ section: "Profiles", glyph: "space", tint: "orange", blurb: "Spaces of your own" },
+	{ section: "Extensions", glyph: "puzzle", tint: "green", blurb: "Chrome Web Store" },
+	{ section: "Agents", glyph: "agent", tint: "indigo", blurb: "Control and CLI" },
+	{ section: "About", glyph: "sparkle", tint: "cedar", blurb: "Version and help" },
+]
+
+/** Where the Chrome Web Store's extensions begin, which Settings opens in a new tab. */
+const WEB_STORE_URL = "https://chromewebstore.google.com/category/extensions"
+
+/** A few extensions many people want, to install in one click. Their ids are the Web Store's. */
+export const POPULAR_EXTENSIONS: ReadonlyArray<{
+	readonly id: string
+	readonly name: string
+	readonly blurb: string
+	readonly tint: string
+}> = [
+	{
+		id: "ddkjiahejlhfcafbddmgiahcphecmpfh",
+		name: "uBlock Origin Lite",
+		blurb: "Blocks ads and trackers",
+		tint: "red",
+	},
+	{
+		id: "aeblfdkhhhdcdjpifhhbdiojplfjncoa",
+		name: "1Password",
+		blurb: "Passwords and passkeys",
+		tint: "blue",
+	},
+	{
+		id: "nngceckbapebfimnlniiiahkandclblb",
+		name: "Bitwarden",
+		blurb: "Open-source passwords",
+		tint: "indigo",
+	},
+	{
+		id: "eimadpbcbfnmbkopoojfekhnkhdbieeh",
+		name: "Dark Reader",
+		blurb: "Dark mode for every site",
+		tint: "graphite",
+	},
+	{
+		id: "kbfnbcaeplbcioakkpcpgfkobkghlhen",
+		name: "Grammarly",
+		blurb: "Writing help everywhere",
+		tint: "green",
+	},
+	{
+		id: "fmkadmapgofadopljbjfkapdkoienihi",
+		name: "React Developer Tools",
+		blurb: "Inspect React apps",
+		tint: "cyan",
+	},
+]
+
+/** The section a step of the arrow keys lands on from `section`, round at either end. */
+export const steppedSection = (section: SettingsSection, by: number): SettingsSection => {
+	const at = SECTIONS.findIndex((each) => each.section === section)
+	const next = SECTIONS[(at + by + SECTIONS.length) % SECTIONS.length]
+	return next === undefined ? section : next.section
+}
+
+const NameDraft = Schema.Struct({ id: ProfileId, name: Schema.String })
+
+const SettingsMessage = UiSchema.TaggedEnum({
+	ChangedBrowserState: { state: BrowserState },
+	ClickedSection: { section: SettingsSection },
+	PressedSectionKey: { key: Schema.String },
+	ClickedAction: { id: ActionId },
+	ClickedAddressBarTop: {},
+	ClickedAddressBarSidebar: {},
+	ClickedArchiveAfter: { after: ArchiveAfter },
+	ClickedTheme: { id: ThemeId },
+	ClickedDeleteTheme: { id: ThemeId },
+	ClickedThemeMode: { mode: ThemeMode },
+	ClickedProfile: { id: ProfileId },
+	ClickedProfileMore: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
+	UpdatedProfileName: { id: ProfileId, value: Schema.String },
+	PressedProfileNameKey: { key: Schema.String },
+	BlurredProfileName: {},
+	ClickedExtensionPin: { id: Schema.String },
+	UpdatedExtensionInput: { value: Schema.String },
+	PressedExtensionInputEnter: {},
+	ClickedInstallTyped: {},
+	ClickedInstallPopular: { id: Schema.String },
+	ClickedWebStore: {},
+	ClickedRemoveExtension: { id: Schema.String },
+	ClickedConfirmRemove: { id: Schema.String },
+	ClickedCancelRemove: {},
+	ClickedStopAgents: {},
+	PressedEscape: {},
+	PressedOutside: {},
+	CompletedWaitForExit: {},
+})
+
+const SettingsModel = Schema.Struct({
+	browser: Schema.NullOr(BrowserState),
+	/** What the sheet showed when it closed, which it keeps showing while it fades. */
+	leaving: Schema.NullOr(BrowserState),
+	/** The section shown, kept from one opening to the next. */
+	section: SettingsSection,
+	/** A profile's name as it is being typed, saved on Enter or when the field is left. */
+	nameDraft: Schema.NullOr(NameDraft),
+	/** What is typed or pasted in the field that installs an extension by its link or id. */
+	extensionInput: Schema.String,
+	/** The extension whose Remove was clicked once, which asks to be clicked again. */
+	removing: Schema.NullOr(Schema.String),
+})
+type SettingsModel = typeof SettingsModel.Type
+
+const SettingsDef = Html.component({ name: "Settings", model: SettingsModel, message: SettingsMessage })
+
+type H = Component.Helper<typeof SettingsDef>
+type Child = View.Input<typeof SettingsMessage.Type>
+
+const SectionTab = Html.ref("Settings.section", "button")
+const silent = () => Component.noop
+
+/** How long the exit takes: the palette's, whose `.palette-layer.leaving` it borrows. */
+class WaitForExit extends Command.Service<WaitForExit>()("settings/WaitForExit", {
+	args: {},
+	success: SettingsMessage,
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() =>
+			Effect.sleep("120 millis").pipe(Effect.as(SettingsMessage.CompletedWaitForExit())),
+		),
+	)
+}
+
+const isOpen = (browser: BrowserState | null) => browser?.overlay?._tag === "Settings"
+
+const close = send(ShellCommand.cases.CloseOverlay.make({}))
+const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
+const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
+
+/** The state it draws: the browser's while it is open, and the one it closed on while it fades. */
+const shownOf = (model: SettingsModel) => (isOpen(model.browser) ? model.browser : model.leaving)
+
+/** The command that saves the typed name, if one was typed; the shell ignores a blank one. */
+const saveName = (model: SettingsModel) =>
+	model.nameDraft === null
+		? null
+		: send(ShellCommand.cases.RenameProfile.make({ id: model.nameDraft.id, name: model.nameDraft.name }))
+
+const activeProfileOf = (browser: BrowserState): Profile | undefined =>
+	browser.profiles.find((each) => each.id === browser.activeProfileId)
+
+// The parts every section is made of: a titled group of rows, each a label and what it says on the left
+// and its control on the right.
+
+const Group = (h: H, title: string | null, rows: ReadonlyArray<Child>) =>
+	h.section
+		.class("settings-group")
+		.children(
+			title === null ? null : h.h3.class("settings-group-title").children(title),
+			h.div.class("settings-card").children(...rows),
+		)
+
+const Row = (h: H, label: string, detail: string | null, control: Child) =>
+	h.div
+		.class("settings-row")
+		.children(
+			h.div
+				.class("settings-row-text")
+				.children(
+					h.span.class("settings-row-label").children(label),
+					detail === null ? null : h.span.class("settings-row-detail").children(detail),
+				),
+			h.div.class("settings-row-control").children(control),
+		)
+
+const Switch = (h: H, label: string, on: boolean, message: typeof SettingsMessage.Type) =>
+	h.button
+		.class("settings-switch", on && "on")
+		.attrs({ role: "switch", "aria-checked": String(on), "aria-label": label })
+		.on("click", message)
+		.children(h.span.class("settings-switch-knob"))
+
+const Segmented = <A extends string>(
+	h: H,
+	label: string,
+	choices: ReadonlyArray<{ readonly value: A; readonly label: string; readonly glyph?: Glyph }>,
+	selected: A,
+	message: (value: A) => typeof SettingsMessage.Type,
+) =>
+	h.div
+		.class("settings-segmented")
+		.attrs({ role: "radiogroup", "aria-label": label })
+		.children(
+			choices.map((choice) =>
+				h.button
+					.class("settings-segment", choice.value === selected && "selected")
+					.attrs({ role: "radio", "aria-checked": String(choice.value === selected) })
+					.on("click", message(choice.value))
+					.children(choice.glyph === undefined ? null : Icon(h, choice.glyph), choice.label),
+			),
+		)
+
+/** A button that runs one of the browser's actions, dimmed while the action can do nothing. */
+const ActionButton = (h: H, browser: BrowserState, id: ActionId, label: string, primary = false) => {
+	const available = actionAvailable(id, browser)
+	return h.button
+		.class("settings-button", primary && "primary")
+		.attr("disabled", available ? undefined : "")
+		.on("click", SettingsMessage.ClickedAction({ id }))
+		.children(label)
+}
+
+// The sections.
+
+const General = (h: H, browser: BrowserState) => {
+	const profile = activeProfileOf(browser)
+	return [
+		Group(h, null, [
+			Row(
+				h,
+				"Default browser",
+				browser.defaultBrowser
+					? "Bark opens the links you click in other apps."
+					: "Links you click in other apps open in another browser.",
+				browser.defaultBrowser
+					? h.span.class("settings-status").children(Icon(h, "check"), "Bark is your default")
+					: ActionButton(h, browser, "MakeDefaultBrowser", "Make Default", true),
+			),
+		]),
+		Group(h, "Layout", [
+			Row(
+				h,
+				"Address bar",
+				browser.addressBar === "TopBar"
+					? "On top of the page, in the page's own colour."
+					: "At the top of the sidebar, under the window's buttons.",
+				Segmented(
+					h,
+					"Address bar",
+					[
+						{ value: "TopBar", label: "Top" },
+						{ value: "Sidebar", label: "Sidebar" },
+					],
+					browser.addressBar,
+					(place) =>
+						place === "TopBar"
+							? SettingsMessage.ClickedAddressBarTop()
+							: SettingsMessage.ClickedAddressBarSidebar(),
+				),
+			),
+			Row(
+				h,
+				"Show sidebar",
+				"⌘S slides it away, and back.",
+				Switch(
+					h,
+					"Show sidebar",
+					browser.sidebarVisible,
+					SettingsMessage.ClickedAction({ id: "ToggleSidebar" }),
+				),
+			),
+			Row(
+				h,
+				"Sidebar width",
+				`${browser.sidebarWidth} pixels. Drag the sidebar's edge to change it.`,
+				ActionButton(h, browser, "ResetSidebarWidth", "Reset"),
+			),
+		]),
+		Group(h, "Tabs", [
+			Row(
+				h,
+				"Archive Today tabs unseen for",
+				`Kept in the Archive of ${profile?.name ?? "this profile"}, to search and open again.`,
+				Segmented(
+					h,
+					"Archive Today tabs unseen for",
+					ARCHIVE_AFTER.map((after) => ({ value: after, label: archiveAfterLabel(after) })),
+					browser.archive.after,
+					(after) => SettingsMessage.ClickedArchiveAfter({ after }),
+				),
+			),
+			Row(
+				h,
+				"Archive",
+				"Tabs archived or cleared from Today.",
+				ActionButton(h, browser, "ShowArchive", "Open Archive"),
+			),
+		]),
+		Group(h, "Import", [
+			Row(
+				h,
+				"Import from Arc",
+				"Bring over Arc's spaces, tabs, themes, extensions and sign-ins.",
+				ActionButton(h, browser, "ImportFromArc", "Import…"),
+			),
+		]),
+	]
+}
+
+const MODES: ReadonlyArray<{ readonly value: ThemeMode; readonly label: string; readonly glyph: Glyph }> = [
+	{ value: "Auto", label: "Auto", glyph: "auto" },
+	{ value: "Light", label: "Light", glyph: "sun" },
+	{ value: "Dark", label: "Dark", glyph: "moon" },
+]
+
+const ThemeCard = (h: H, theme: Theme, browser: BrowserState) => {
+	const backdrop = backdropOf(theme, browser.appearance)
+	const selected = theme.id === browser.themeId
+	return h.li.class("settings-theme", selected && "selected").children(
+		h.button
+			.class("settings-theme-pick")
+			.attrs({ "aria-pressed": String(selected), title: theme.name })
+			.on("click", SettingsMessage.ClickedTheme({ id: theme.id }))
+			.children(
+				h.span.class("settings-theme-swatch").style({
+					backgroundImage: backdropFill(backdrop),
+					"--swatch-grain": grainOpacity(backdrop.grain).toFixed(3),
+				}),
+				h.span.class("settings-theme-name").children(theme.name),
+			),
+		theme.origin !== "Preset" &&
+			h.button
+				.class("settings-theme-delete")
+				.attrs({ "aria-label": `Delete ${theme.name}`, title: `Delete ${theme.name}` })
+				.on("click", SettingsMessage.ClickedDeleteTheme({ id: theme.id }))
+				.children(Icon(h, "close")),
+	)
+}
+
+const Appearance = (h: H, browser: BrowserState) => {
+	const { theme } = shownTheme(browser)
+	const profile = activeProfileOf(browser)
+	return [
+		Group(h, null, [
+			Row(
+				h,
+				"Mode",
+				"Auto follows the system's light and dark appearance.",
+				Segmented(h, "Mode", MODES, modeOf(theme), (mode) =>
+					SettingsMessage.ClickedThemeMode({ mode }),
+				),
+			),
+			Row(
+				h,
+				"Edit theme",
+				"Pick its colours, how strongly they show, and grain.",
+				ActionButton(h, browser, "EditTheme", "Edit…"),
+			),
+		]),
+		h.section.class("settings-group").children(
+			h.h3.class("settings-group-title").children(`Theme for ${profile?.name ?? "this profile"}`),
+			h.ul
+				.class("settings-themes")
+				.attrs({ role: "list", "aria-label": "Themes" })
+				.children(browser.themes.map((each) => ThemeCard(h, each, browser))),
+			h.div
+				.class("settings-group-foot")
+				.children(ActionButton(h, browser, "ImportArcThemes", "Import Themes from Arc…")),
+		),
+	]
+}
+
+const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: SettingsModel["nameDraft"]) => {
+	const active = profile.id === browser.activeProfileId
+	const theme = browser.themes.find((each) => each.id === profile.themeId)
+	const name = draft !== null && draft.id === profile.id ? draft.name : profile.name
+	const backdrop = theme === undefined ? null : backdropOf(theme, browser.appearance)
+	return h.div.class("settings-row", "settings-profile", active && "active").children(
+		h.span
+			.class("settings-profile-icon")
+			.style(backdrop === null ? {} : { backgroundImage: backdropFill(backdrop) })
+			.children(ProfileIconView(h, profile.icon)),
+		h.div.class("settings-row-text").children(
+			h.input
+				.class("settings-profile-name")
+				.attrs({
+					type: "text",
+					"aria-label": `Name of ${profile.name}`,
+					spellcheck: "false",
+					autocomplete: "off",
+				})
+				.value(name)
+				.on("input", ({ value }) => SettingsMessage.UpdatedProfileName({ id: profile.id, value }))
+				.on("keydown", ({ key, composing }) =>
+					composing || (key !== "Enter" && key !== "Escape")
+						? undefined
+						: SettingsMessage.PressedProfileNameKey({ key }),
+				)
+				.on("blur", SettingsMessage.BlurredProfileName()),
+			h.span
+				.class("settings-row-detail")
+				.children(
+					[theme?.name ?? "", profile.id === DEFAULT_PROFILE_ID ? "Default profile" : ""]
+						.filter((part) => part !== "")
+						.join(" · "),
+				),
+		),
+		h.div.class("settings-row-control").children(
+			active
+				? h.span.class("settings-status").children(Icon(h, "check"), "Showing")
+				: h.button
+						.class("settings-button")
+						.on("click", SettingsMessage.ClickedProfile({ id: profile.id }))
+						.children("Switch To"),
+			h.button
+				.class("settings-icon-button")
+				.attrs({ "aria-label": `More for ${profile.name}`, title: "Icon, colour and delete" })
+				.on("click", ({ x, y }) => SettingsMessage.ClickedProfileMore({ id: profile.id, x, y }))
+				.children(Icon(h, "more")),
+		),
+	)
+}
+
+const Profiles = (h: H, browser: BrowserState, model: SettingsModel) => [
+	h.p
+		.class("settings-intro")
+		.children(
+			"Each profile keeps its own tabs, history, sign-ins and extensions. Swipe the sidebar, or press ⌃1 to ⌃9, to move between them.",
+		),
+	Group(
+		h,
+		null,
+		browser.profiles.map((profile) => ProfileRow(h, profile, browser, model.nameDraft)),
+	),
+	h.div.class("settings-group-foot").children(ActionButton(h, browser, "NewProfile", "New Profile")),
+]
+
+/** A tile with the extension's first letter, while Settings has no icon for it. */
+const LetterTile = (h: H, name: string, tint: string) =>
+	h.span
+		.class("settings-tile", `tile-${tint}`, "settings-letter")
+		.attr("aria-hidden", "true")
+		.children(name.trim().slice(0, 1).toUpperCase())
+
+/** The same tint for an extension every time: a popular one's own, else one picked from its id. */
+const tintOf = (id: string) => {
+	const popular = POPULAR_EXTENSIONS.find((each) => each.id === id)
+	if (popular !== undefined) return popular.tint
+	const tints = ["green", "blue", "pink", "orange", "indigo", "cyan", "red", "cedar"]
+	const sum = [...id].reduce((total, char) => total + char.charCodeAt(0), 0)
+	return tints[sum % tints.length] ?? "green"
+}
+
+const ExtensionRow = (h: H, extension: Extension, removing: string | null) =>
+	h.div.class("settings-row", "settings-extension").children(
+		LetterTile(h, extension.name, tintOf(extension.id)),
+		h.div
+			.class("settings-row-text")
+			.children(
+				h.span.class("settings-row-label").children(extension.name),
+				h.span.class("settings-row-detail").children(`Version ${extension.version}`),
+			),
+		h.div.class("settings-row-control").children(
+			h.span.class("settings-row-detail").children("In address bar"),
+			Switch(
+				h,
+				`Show ${extension.name} in the address bar`,
+				extension.pinned,
+				SettingsMessage.ClickedExtensionPin({ id: extension.id }),
+			),
+			removing === extension.id
+				? h.span.class("settings-confirm").children(
+						h.button
+							.class("settings-button", "danger")
+							.on("click", SettingsMessage.ClickedConfirmRemove({ id: extension.id }))
+							.children("Remove"),
+						h.button
+							.class("settings-button", "quiet")
+							.on("click", SettingsMessage.ClickedCancelRemove())
+							.children("Keep"),
+					)
+				: h.button
+						.class("settings-icon-button")
+						.attrs({
+							"aria-label": `Remove ${extension.name}`,
+							title: `Remove ${extension.name}`,
+						})
+						.on("click", SettingsMessage.ClickedRemoveExtension({ id: extension.id }))
+						.children(Icon(h, "close")),
+		),
+	)
+
+/** What the field under the store's card says about what was typed, or how the install goes. */
+const installNote = (browser: BrowserState, input: string): { text: string; tone: string } | null => {
+	const install = browser.extensionInstall
+	if (install !== null)
+		return ExtensionInstall.match(install, {
+			Installing: () => ({ text: "Installing from the Chrome Web Store…", tone: "busy" }),
+			Failed: ({ message }) => ({ text: `Could not install it: ${message}`, tone: "error" }),
+		})
+	if (input.trim() === "") return null
+	const id = extensionIdOf(input)
+	if (id === null)
+		return { text: "Paste a link to an extension's page in the Chrome Web Store.", tone: "error" }
+	return browser.extensions.some((each) => each.id === id)
+		? { text: "That one is already installed.", tone: "done" }
+		: { text: "Ready to install. Press Return.", tone: "ready" }
+}
+
+const PopularCard = (h: H, browser: BrowserState, pick: (typeof POPULAR_EXTENSIONS)[number]) => {
+	const installed = browser.extensions.some((each) => each.id === pick.id)
+	const installing =
+		browser.extensionInstall?._tag === "Installing" && browser.extensionInstall.id === pick.id
+	return h.li.class("settings-popular").children(
+		LetterTile(h, pick.name, pick.tint),
+		h.div
+			.class("settings-row-text")
+			.children(
+				h.span.class("settings-row-label").children(pick.name),
+				h.span.class("settings-row-detail").children(pick.blurb),
+			),
+		installed
+			? h.span.class("settings-status").children(Icon(h, "check"), "Added")
+			: h.button
+					.class("settings-button", "pill")
+					.attr("disabled", browser.extensionInstall?._tag === "Installing" ? "" : undefined)
+					.attr("aria-label", `Install ${pick.name}`)
+					.on("click", SettingsMessage.ClickedInstallPopular({ id: pick.id }))
+					.children(installing ? "Adding…" : "Get"),
+	)
+}
+
+const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const profile = activeProfileOf(browser)
+	const note = installNote(browser, model.extensionInput)
+	const typedId = extensionIdOf(model.extensionInput)
+	const busy = browser.extensionInstall?._tag === "Installing"
+	return [
+		h.div.class("settings-store").children(
+			h.div
+				.class("settings-store-head")
+				.children(
+					h.span.class("settings-tile", "tile-green", "large").children(Icon(h, "puzzle")),
+					h.div
+						.class("settings-store-text")
+						.children(
+							h.span.class("settings-store-title").children("Add extensions"),
+							h.span
+								.class("settings-store-detail")
+								.children(
+									`Bark runs Chrome extensions. They're added to ${profile?.name ?? "this profile"}.`,
+								),
+						),
+					h.button
+						.class("settings-button", "primary")
+						.on("click", SettingsMessage.ClickedWebStore())
+						.children("Open Chrome Web Store"),
+				),
+			h.label.class("settings-store-field").children(
+				Icon(h, "link"),
+				h.input
+					.attrs({
+						type: "text",
+						"aria-label": "Chrome Web Store link or id",
+						placeholder: "Paste a Chrome Web Store link or extension ID",
+						spellcheck: "false",
+						autocomplete: "off",
+					})
+					.value(model.extensionInput)
+					.on("input", ({ value }) => SettingsMessage.UpdatedExtensionInput({ value }))
+					.on("keydown", ({ key, composing }) =>
+						key === "Enter" && !composing
+							? SettingsMessage.PressedExtensionInputEnter()
+							: undefined,
+					),
+				h.button
+					.class("settings-button", "primary")
+					.attr(
+						"disabled",
+						typedId === null || busy || browser.extensions.some((each) => each.id === typedId)
+							? ""
+							: undefined,
+					)
+					.on("click", SettingsMessage.ClickedInstallTyped())
+					.children(busy ? "Installing…" : "Install"),
+			),
+			note === null
+				? null
+				: h.p
+						.class("settings-store-note", `tone-${note.tone}`)
+						.attr("role", "status")
+						.children(note.text),
+		),
+		h.section.class("settings-group").children(
+			h.h3.class("settings-group-title").children("Popular"),
+			h.ul
+				.class("settings-popular-grid")
+				.attr("aria-label", "Popular extensions")
+				.children(POPULAR_EXTENSIONS.map((pick) => PopularCard(h, browser, pick))),
+		),
+		h.section
+			.class("settings-group")
+			.children(
+				h.h3
+					.class("settings-group-title")
+					.children(
+						browser.extensions.length === 0
+							? "Installed"
+							: `Installed · ${browser.extensions.length}`,
+					),
+				browser.extensions.length === 0
+					? h.div
+							.class("settings-empty")
+							.children("Nothing yet. Extensions you add show here, and in the site controls.")
+					: h.div
+							.class("settings-card")
+							.children(
+								browser.extensions.map((extension) =>
+									ExtensionRow(h, extension, model.removing),
+								),
+							),
+			),
+	]
+}
+
+const Agents = (h: H, browser: BrowserState) => {
+	const { agent } = browser
+	const clients =
+		agent.clients === 0
+			? "No agent is connected."
+			: agent.clients === 1
+				? "1 agent is connected."
+				: `${agent.clients} agents are connected.`
+	return [
+		h.p
+			.class("settings-intro")
+			.children(
+				"Agents drive Bark through a socket on this Mac, with the bark command line tool or its MCP server. Tabs they act on are marked in the sidebar.",
+			),
+		Group(h, null, [
+			Row(
+				h,
+				"Allow agent control",
+				agent.enabled ? clients : "The socket is closed, and agents cannot connect.",
+				Switch(
+					h,
+					"Allow agent control",
+					agent.enabled,
+					SettingsMessage.ClickedAction({ id: "ToggleAgentControl" }),
+				),
+			),
+			agent.clients > 0 &&
+				Row(
+					h,
+					"Connected agents",
+					"Disconnects them all; agent control stays on for the next one.",
+					h.button
+						.class("settings-button", "destructive")
+						.on("click", SettingsMessage.ClickedStopAgents())
+						.children("Disconnect"),
+				),
+		]),
+		Group(h, "Command line", [
+			Row(
+				h,
+				"bark",
+				"Install the bark command, to drive the browser from a terminal or an agent.",
+				ActionButton(h, browser, "InstallCommandLineTool", "Install…"),
+			),
+		]),
+	]
+}
+
+/** What the update line says now. */
+export const updateText = (update: UpdateState): string =>
+	UpdateStatus.match(update.status, {
+		Idle: () => "Bark looks for updates at launch and every few hours.",
+		Checking: () => "Checking for updates…",
+		Downloading: () => "Downloading an update…",
+		UpToDate: () => "Bark is up to date.",
+		Ready: ({ version }) => `Bark ${version} is ready, and installs when Bark restarts.`,
+		Failed: ({ message }) => message,
+	})
+
+const About = (h: H, browser: BrowserState) => [
+	h.div
+		.class("settings-about")
+		.children(
+			h.span.class("settings-about-mark").children(h.span.class("mark").attr("aria-hidden", "true")),
+			h.div
+				.class("settings-about-text")
+				.children(
+					h.span.class("settings-about-name").children("Bark"),
+					h.span.class("settings-row-detail").children(`Version ${browser.update.version}`),
+				),
+		),
+	Group(h, "Updates", [
+		Row(
+			h,
+			"Software update",
+			updateText(browser.update),
+			browser.update.status._tag === "Ready"
+				? ActionButton(h, browser, "RestartToUpdate", "Restart to Update", true)
+				: ActionButton(h, browser, "CheckForUpdates", "Check Now"),
+		),
+	]),
+	Group(h, "Help", [
+		Row(
+			h,
+			"Keyboard shortcuts",
+			"Every shortcut, searchable. ⌘/ anywhere.",
+			ActionButton(h, browser, "ShowShortcuts", "Show"),
+		),
+		Row(
+			h,
+			"Welcome to Bark",
+			"The first launch's steps again.",
+			ActionButton(h, browser, "ShowOnboarding", "Open…"),
+		),
+		Row(h, "Intro", "Bark's opening, with sound.", ActionButton(h, browser, "PlayIntro", "Replay")),
+	]),
+]
+
+const Content = (h: H, browser: BrowserState, model: SettingsModel) =>
+	Match.value(model.section).pipe(
+		Match.when("General", () => General(h, browser)),
+		Match.when("Appearance", () => Appearance(h, browser)),
+		Match.when("Profiles", () => Profiles(h, browser, model)),
+		Match.when("Extensions", () => Extensions(h, browser, model)),
+		Match.when("Agents", () => Agents(h, browser)),
+		Match.when("About", () => About(h, browser)),
+		Match.exhaustive,
+	)
+
+const sectionIndex = (section: SettingsSection) => SECTIONS.findIndex((each) => each.section === section)
+
+/**
+ * The sections down the side, on the theme's own colours: each with its glyph on a coloured tile, and a
+ * card that slides to the chosen one. The profile on screen sits at its foot, a click from its section.
+ */
+const Nav = (h: H, browser: BrowserState, section: SettingsSection) => {
+	const profile = activeProfileOf(browser)
+	const { backdrop } = shownTheme(browser)
+	return h.nav.class("settings-nav").children(
+		h.span
+			.class("settings-nav-backdrop")
+			.attr("aria-hidden", "true")
+			.style({ backgroundImage: backdropFill(backdrop) }),
+		h.div
+			.class("settings-nav-head")
+			.children(
+				h.span.class("settings-nav-mark").children(h.span.class("mark").attr("aria-hidden", "true")),
+				h.div
+					.class("settings-nav-heading")
+					.children(
+						h.h2.class("settings-title").children("Settings"),
+						h.span.class("settings-nav-version").children(`Bark ${browser.update.version}`),
+					),
+			),
+		h.div
+			.class("settings-sections")
+			.attrs({ role: "tablist", "aria-orientation": "vertical", "aria-label": "Settings" })
+			.style({ "--at": String(sectionIndex(section)) })
+			.children(
+				h.span.class("settings-nav-indicator").attr("aria-hidden", "true"),
+				SECTIONS.map((each) =>
+					h.button
+						.ref(SectionTab.at(each.section))
+						.class("settings-section", each.section === section && "selected")
+						.attrs({
+							role: "tab",
+							id: `settings-tab-${each.section}`,
+							"aria-selected": String(each.section === section),
+							"aria-controls": "settings-panel",
+							tabindex: each.section === section ? "0" : "-1",
+						})
+						.on("click", SettingsMessage.ClickedSection({ section: each.section }))
+						.on(
+							"keydown",
+							({ key }) =>
+								key === "ArrowDown" || key === "ArrowUp"
+									? SettingsMessage.PressedSectionKey({ key })
+									: undefined,
+							{ preventDefault: true },
+						)
+						.children(
+							h.span.class("settings-tile", `tile-${each.tint}`).children(Icon(h, each.glyph)),
+							h.span
+								.class("settings-section-text")
+								.children(
+									h.span.class("settings-section-name").children(each.section),
+									h.span.class("settings-section-blurb").children(each.blurb),
+								),
+						),
+				),
+			),
+		profile === undefined
+			? null
+			: h.button
+					.class("settings-nav-profile")
+					.attr("title", "Profiles")
+					.on("click", SettingsMessage.ClickedSection({ section: "Profiles" }))
+					.children(
+						h.span.class("settings-nav-profile-icon").children(ProfileIconView(h, profile.icon)),
+						h.span
+							.class("settings-section-text")
+							.children(
+								h.span.class("settings-section-name").children(profile.name),
+								h.span
+									.class("settings-section-blurb")
+									.children(
+										browser.profiles.length === 1
+											? "Your only profile"
+											: `1 of ${browser.profiles.length} profiles`,
+									),
+							),
+					),
+	)
+}
+
+/** The command that installs what the field holds, when it holds a Web Store id not installed yet. */
+const installTyped = (model: SettingsModel) => {
+	const id = extensionIdOf(model.extensionInput)
+	const browser = model.browser
+	if (id === null || browser === null || browser.extensions.some((each) => each.id === id)) return null
+	return send(ShellCommand.cases.InstallExtension.make({ id }))
+}
+
+const SettingsNoDeps = SettingsDef.make({
+	init: () => ({
+		browser: null,
+		leaving: null,
+		section: "General" as const,
+		nameDraft: null,
+		extensionInput: "",
+		removing: null,
+	}),
+	update: {
+		ChangedBrowserState: ($, { state }) => {
+			const wasOpen = isOpen($.model.browser)
+			if (isOpen(state)) {
+				if (wasOpen) {
+					// What was pasted is cleared once its extension is in.
+					const typed = extensionIdOf($.model.extensionInput)
+					const added = typed !== null && state.extensions.some((each) => each.id === typed)
+					return $.evolve({ browser: state, extensionInput: added ? "" : $.model.extensionInput })
+				}
+				// Opened, or again mid-fade: the keyboard goes to the section it shows.
+				return $.evolve({ browser: state, leaving: null, nameDraft: null }).run(
+					HtmlCommand.focus(SectionTab.at($.model.section), silent),
+				)
+			}
+			if (!wasOpen) return $.evolve({ browser: state })
+			// A name still being typed is kept, as leaving its field would.
+			const save = saveName($.model)
+			const next = $.evolve({ browser: state, leaving: $.model.browser, nameDraft: null }).run(
+				WaitForExit.make({}),
+			)
+			return save === null ? next : next.run(save)
+		},
+		ClickedSection: ($, { section }) => $.evolve({ section }),
+		PressedSectionKey: ($, { key }) => {
+			const section = steppedSection($.model.section, key === "ArrowDown" ? 1 : -1)
+			return $.evolve({ section }).run(HtmlCommand.focus(SectionTab.at(section), silent))
+		},
+		ClickedAction: ($, { id }) => $.run(runAction(id)),
+		ClickedAddressBarTop: ($) =>
+			$.model.browser?.addressBar === "Sidebar" ? $.run(runAction("SwitchAddressBar")) : $.model,
+		ClickedAddressBarSidebar: ($) =>
+			$.model.browser?.addressBar === "TopBar" ? $.run(runAction("SwitchAddressBar")) : $.model,
+		ClickedArchiveAfter: ($, { after }) =>
+			$.run(send(ShellCommand.cases.SetArchiveAfter.make({ after }))),
+		ClickedTheme: ($, { id }) => $.run(send(ShellCommand.cases.SelectTheme.make({ id }))),
+		ClickedDeleteTheme: ($, { id }) => $.run(send(ShellCommand.cases.DeleteTheme.make({ id }))),
+		ClickedThemeMode: ($, { mode }) => $.run(send(ShellCommand.cases.SetThemeMode.make({ mode }))),
+		ClickedProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
+		ClickedProfileMore: ($, { id, x, y }) =>
+			$.run(send(ShellCommand.cases.ShowProfileMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
+		UpdatedProfileName: ($, { id, value }) => {
+			// Typing in another profile's field first keeps what was typed in the last one.
+			const save = $.model.nameDraft !== null && $.model.nameDraft.id !== id ? saveName($.model) : null
+			const next = $.evolve({ nameDraft: { id, name: value } })
+			return save === null ? next : next.run(save)
+		},
+		PressedProfileNameKey: ($, { key }) => {
+			if (key === "Escape") return $.evolve({ nameDraft: null })
+			const save = saveName($.model)
+			return save === null ? $.model : $.evolve({ nameDraft: null }).run(save)
+		},
+		BlurredProfileName: ($) => {
+			const save = saveName($.model)
+			return save === null ? $.model : $.evolve({ nameDraft: null }).run(save)
+		},
+		UpdatedExtensionInput: ($, { value }) => $.evolve({ extensionInput: value }),
+		PressedExtensionInputEnter: ($) => {
+			const install = installTyped($.model)
+			return install === null ? $.model : $.run(install)
+		},
+		ClickedInstallTyped: ($) => {
+			const install = installTyped($.model)
+			return install === null ? $.model : $.run(install)
+		},
+		ClickedInstallPopular: ($, { id }) => $.run(send(ShellCommand.cases.InstallExtension.make({ id }))),
+		ClickedWebStore: ($) =>
+			$.run(send(ShellCommand.cases.OpenTab.make({ input: WEB_STORE_URL }))).run(close),
+		ClickedRemoveExtension: ($, { id }) => $.evolve({ removing: id }),
+		ClickedConfirmRemove: ($, { id }) =>
+			$.evolve({ removing: null }).run(send(ShellCommand.cases.UninstallExtension.make({ id }))),
+		ClickedCancelRemove: ($) => $.evolve({ removing: null }),
+		ClickedExtensionPin: ($, { id }) =>
+			$.run(send(ShellCommand.cases.ToggleExtensionPinned.make({ id }))),
+		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
+		PressedEscape: ($) => {
+			// Escape in a name being typed puts the name back first; a second one closes the sheet.
+			if ($.model.nameDraft !== null) return $.evolve({ nameDraft: null })
+			if ($.model.removing !== null) return $.evolve({ removing: null })
+			return isOpen($.model.browser) ? $.run(close) : $.model
+		},
+		PressedOutside: ($) => {
+			if (isOpen($.model.browser)) return $.run(close)
+			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
+			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
+		},
+		CompletedWaitForExit: ($) =>
+			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),
+	},
+	subscriptions: ({ model }) => [
+		// Escape closes it wherever the keyboard is, as the other overlays do.
+		isOpen(model.browser) &&
+			HtmlSubscription.onDocument("keydown", ({ key }) =>
+				key === "Escape" ? SettingsMessage.PressedEscape() : undefined,
+			),
+		Subscription.make(
+			"browserState",
+			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.states)).pipe(
+				Stream.map((state) => SettingsMessage.ChangedBrowserState({ state })),
+			),
+		),
+	],
+	view: (h, model) => {
+		const browser = shownOf(model)
+		const open = isOpen(model.browser)
+		if (browser === null) return h.div.class("palette-layer", "settings-layer")
+		return h.div
+			.class("palette-layer", "settings-layer", open ? "open" : "leaving")
+			.style(themeStyle(shownTheme(browser).backdrop))
+			.children(
+				h.div.class("palette-backdrop").on("pointerdown", SettingsMessage.PressedOutside()),
+				h.div
+					.class("palette", "settings")
+					.attrs({ role: "dialog", "aria-label": "Settings" })
+					.attr("inert", open ? undefined : "")
+					.children(
+						Nav(h, browser, model.section),
+						h.div
+							.class("settings-panel")
+							.attrs({
+								id: "settings-panel",
+								role: "tabpanel",
+								"aria-labelledby": `settings-tab-${model.section}`,
+							})
+							.children(
+								h.h2.class("settings-panel-title").children(model.section),
+								Content(h, browser, model),
+							),
+					),
+			)
+	},
+})
+
+export const Settings = SettingsNoDeps.pipe(
+	Component.provide(
+		Layer.mergeAll(WaitForExit.layer, SendShellCommand.layer).pipe(Layer.provideMerge(ShellBridge.layer)),
+	),
+)

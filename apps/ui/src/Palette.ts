@@ -124,6 +124,7 @@ const GLYPHS = {
 	PlayIntro: "play",
 	ShowOnboarding: "sparkle",
 	ShowShortcuts: "sliders",
+	ShowSettings: "gear",
 	ToggleFullScreen: "expand",
 	PictureInPicture: "pip",
 	OpenDevTools: "code",

@@ -45,6 +45,7 @@ const ACCELERATORS = {
 	PlayIntro: undefined,
 	ShowOnboarding: undefined,
 	ShowShortcuts: "CmdOrCtrl+/",
+	ShowSettings: "CmdOrCtrl+,",
 	ToggleFullScreen: "Ctrl+Cmd+F",
 	PictureInPicture: "Alt+CmdOrCtrl+P",
 	OpenDevTools: "Alt+CmdOrCtrl+I",
@@ -98,12 +99,15 @@ export const installMenu = Effect.gen(function* () {
 		click: () => browser.selectProfileAt(index),
 	}))
 	const menu = Menu.buildFromTemplate([
-		// The standard app menu, written out to hold Check for Updates… under About, as macOS apps do.
+		// The standard app menu, written out to hold Check for Updates… under About and Settings… under
+		// those, as macOS apps do.
 		{
 			role: "appMenu",
 			submenu: [
 				{ role: "about" },
 				item("CheckForUpdates"),
+				separator,
+				item("ShowSettings"),
 				separator,
 				{ role: "services" },
 				separator,

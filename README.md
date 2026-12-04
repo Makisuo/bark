@@ -28,6 +28,16 @@ Markdown link) and says so in a toast at the page's foot, ⇧⌘2 copies a scree
 tab at that place (⌘9 to the last), and ⌃1 to ⌃9 to the profile at that place. As in Arc and Chrome, ⇧⌘R
 reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s source and ⌘P prints. ⌘/ (or Help ▸ Keyboard Shortcuts) lists them all, searchable.
 
+## Settings
+
+**Settings…** (⌘, or the Bark menu) opens a sheet over the page with its sections down the side: General
+(default browser, where the address bar goes, the sidebar, how long Today tabs wait for the Archive, import
+from Arc), Appearance (light, dark or auto, and the active profile's theme), Profiles (rename, switch, and
+each one's menu for its icon, colour and delete), Extensions (open the Chrome Web Store, paste a store link
+or id to install it, add a popular one in a click, pin or remove what is installed), Agents (agent control, connected agents, the `bark` command) and About (version, updates,
+help). It keeps no settings of its own: each control sends the command its menu item or the sidebar
+already sends (installing is `InstallExtension`, which reports how it goes in `extensionInstall`), so it always shows what `BrowserState` says (`apps/ui/src/Settings.ts`).
+
 ## The address bar
 
 Navigation and the address sit in one of two places, switched with View ▸ Switch Address Bar Layout (or

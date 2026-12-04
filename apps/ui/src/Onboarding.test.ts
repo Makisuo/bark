@@ -51,6 +51,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	tabs: [],
 	activeTabId: null,
 	extensions: [],
+	extensionInstall: null,
 	sidebarVisible: true,
 	sidebarWidth: 260,
 	addressBar: "TopBar",

@@ -124,6 +124,26 @@ export const Extension = Schema.Struct({
 })
 export type Extension = typeof Extension.Type
 
+/**
+ * An extension being installed from Settings, by its Chrome Web Store id: while it downloads, and what
+ * went wrong if it could not be. Once it is in, it is one of `BrowserState.extensions` and this is `null`.
+ */
+export const ExtensionInstall = Schema.TaggedUnion({
+	Installing: { id: Schema.String },
+	Failed: { id: Schema.String, message: Schema.String },
+})
+export type ExtensionInstall = typeof ExtensionInstall.Type
+
+/** A Chrome Web Store id: 32 letters from a to p. */
+const EXTENSION_ID = /(?:^|[/=])([a-p]{32})(?:$|[/?#&])/
+
+/**
+ * The Chrome Web Store id in what was pasted: the id itself, or the address of its page in the store
+ * (`https://chromewebstore.google.com/detail/name/<id>`). `null` when there is none.
+ */
+export const extensionIdOf = (input: string): string | null =>
+	EXTENSION_ID.exec(input.trim().toLowerCase())?.[1] ?? null
+
 /** A profile as the sidebar draws it: its pane of tabs, swiped to, and its dot in the bottom bar. */
 export const Profile = Schema.Struct({
 	id: ProfileId,
@@ -207,6 +227,8 @@ export const BrowserState = Schema.Struct({
 	tabs: Schema.Array(Tab),
 	activeTabId: Schema.NullOr(TabId),
 	extensions: Schema.Array(Extension),
+	/** The extension Settings is installing, or the last one it could not, or `null`. */
+	extensionInstall: Schema.NullOr(ExtensionInstall),
 	/** Whether the sidebar shows; when it is hidden (Cmd+S) the active tab takes the whole window. */
 	sidebarVisible: Schema.Boolean,
 	/** The sidebar's width in CSS pixels, between `SIDEBAR_MIN_WIDTH` and `SIDEBAR_MAX_WIDTH`. */
@@ -381,6 +403,10 @@ export const ShellCommand = Schema.TaggedUnion({
 	ZapElements: {},
 	/** Shows the extension's button in the address bar, or takes it out. */
 	ToggleExtensionPinned: { id: Schema.String },
+	/** Installs the extension with this Chrome Web Store id in the active profile (`extensionInstall`). */
+	InstallExtension: { id: Schema.String },
+	/** Removes the extension from the active profile. */
+	UninstallExtension: { id: Schema.String },
 	/** The user pressed the sidebar's edge; `EndSidebarResize` follows when they let go. */
 	BeginSidebarResize: {},
 	/** The sidebar's edge moved to `width`; the shell clamps it. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { ACTIONS, actionAvailable, actionOf, actionTitle } from "./actions.ts"
 import {
+	extensionIdOf,
 	type BrowserState,
 	clearedToday,
 	DEFAULT_PROFILE_ID,
@@ -50,6 +51,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	tabs,
 	activeTabId: tabs[0]?.id ?? null,
 	extensions: [],
+	extensionInstall: null,
 	sidebarVisible: true,
 	sidebarWidth: SIDEBAR_WIDTH,
 	addressBar: "TopBar",
@@ -104,6 +106,7 @@ describe("actionAvailable", () => {
 				"PlayIntro",
 				"ShowOnboarding",
 				"ShowShortcuts",
+				"ShowSettings",
 				"NewPullRequestsFolder",
 				"NewFolder",
 				"CheckForUpdates",
@@ -248,5 +251,18 @@ describe("actionTitle", () => {
 		const off = browser([], { agent: { enabled: false, clients: 0, driving: [] } })
 		expect(actionTitle(actionOf("ToggleAgentControl"), on)).toBe("Turn Off Agent Control")
 		expect(actionTitle(actionOf("ToggleAgentControl"), off)).toBe("Turn On Agent Control")
+	})
+})
+
+describe("extensionIdOf", () => {
+	const id = "eimadpbcbfnmbkopoojfekhnkhdbieeh"
+	it("finds the id in a Web Store link, or as typed", () => {
+		expect(extensionIdOf(`https://chromewebstore.google.com/detail/dark-reader/${id}?hl=en`)).toBe(id)
+		expect(extensionIdOf(`  ${id.toUpperCase()} `)).toBe(id)
+	})
+
+	it("finds none in anything else", () => {
+		expect(extensionIdOf("dark reader")).toBe(null)
+		expect(extensionIdOf("https://example.com/")).toBe(null)
 	})
 })

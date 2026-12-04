@@ -18,7 +18,7 @@ import {
 	WebContentsView,
 } from "electron"
 import { ElectronChromeExtensions } from "electron-chrome-extensions"
-import { installChromeWebStore, installExtension } from "electron-chrome-web-store"
+import { installChromeWebStore, installExtension, uninstallExtension } from "electron-chrome-web-store"
 import { join } from "node:path"
 import { permissionsAsked } from "../../permissions.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
@@ -360,7 +360,13 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 						),
 					catch: (cause) => new ExtensionInstallFailed({ id, cause }),
 				}).pipe(Effect.asVoid),
-			uninstall: (id) => native.extensions.removeExtension(id),
+			// The store's uninstall deletes the extension's files too, so it does not load again at the next
+			// launch; an extension it did not install (one loaded from elsewhere) is only unloaded.
+			uninstall: (id) =>
+				void uninstallExtension(
+					id,
+					extensionsPath === undefined ? { session: native } : { session: native, extensionsPath },
+				).catch(() => native.extensions.removeExtension(id)),
 			changes: Stream.callback<void>((queue) =>
 				Effect.acquireRelease(
 					Effect.sync(() => {

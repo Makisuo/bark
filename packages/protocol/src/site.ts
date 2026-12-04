@@ -49,6 +49,8 @@ export const Overlay = Schema.TaggedUnion({
 	Archive: {},
 	/** Every keyboard shortcut, by what it acts on (⌘/), searchable as the Archive is. */
 	Shortcuts: {},
+	/** The browser's settings (⌘,): its preferences, profiles, extensions, agents and updates in one sheet. */
+	Settings: {},
 	/**
 	 * The find bar (⌘F), over the active tab's top right corner. Unlike the others it is not modal: the
 	 * shell shrinks the overlay's view to the bar alone, so the page keeps the pointer everywhere else.

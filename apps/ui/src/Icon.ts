@@ -70,6 +70,7 @@ export type Glyph =
 	| "reopen"
 	| "zap"
 	| "split"
+	| "gear"
 
 export const Icon = <M>(h: Html.H<M>, glyph: Glyph) =>
 	h.span.class("icon", `icon-${glyph}`).attr("aria-hidden", "true")
