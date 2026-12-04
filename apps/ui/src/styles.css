@@ -792,9 +792,111 @@ ul {
 	background: var(--hover);
 }
 
+/*
+ * While the page loads, the sidebar's address catches the light instead of the bar: a specular streak
+ * that glides around the pill's rim, a dimmer one opposite it, and a soft bloom inside under each. The
+ * streaks ride the rim at an even pace (`offset-path` on the rounded box) and are masked down to a 1px
+ * ring; the bloom is the same pair, blurred and kept inside the pill. It fades out where it stopped.
+ */
 .sidebar .address.loading::after {
-	left: 10px;
-	right: 10px;
+	content: none;
+}
+
+.address-shine {
+	--shine: light-dark(color-mix(in srgb, var(--accent) 60%, white), white);
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	overflow: hidden;
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity 420ms var(--ease-out);
+}
+
+.address.loading .address-shine {
+	opacity: 1;
+	transition-duration: 180ms;
+}
+
+/* A faint hairline all the way round, so the rim reads before the light reaches it. */
+.address-shine::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--shine) 14%, transparent);
+}
+
+/* The streaks, cut down to a 1.2px ring round the pill. */
+.address-rim {
+	position: absolute;
+	inset: 0;
+	padding: 1.2px;
+	border-radius: inherit;
+	mask:
+		linear-gradient(#000 0 0) content-box exclude,
+		linear-gradient(#000 0 0);
+}
+
+.address-rim > i,
+.address-shine > b {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 72px;
+	height: 72px;
+	border-radius: 50%;
+	offset-path: inset(0 round 11px);
+	offset-rotate: 0deg;
+	offset-anchor: center;
+	animation: shine-orbit 1.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+	animation-play-state: paused;
+}
+
+.address.loading :is(.address-rim > i, .address-shine > b) {
+	animation-play-state: running;
+}
+
+.address-rim > i {
+	background: radial-gradient(
+		closest-side,
+		var(--shine),
+		color-mix(in srgb, var(--shine) 40%, transparent) 45%,
+		transparent
+	);
+}
+
+/* The bloom inside under each streak. */
+.address-shine > b {
+	background: radial-gradient(closest-side, color-mix(in srgb, var(--shine) 22%, transparent), transparent);
+	filter: blur(6px);
+}
+
+/* The back light: half a turn behind, and dimmer, as the shader's. */
+.address-rim > i:last-child,
+.address-shine > b:last-child {
+	animation-delay: -0.9s;
+	opacity: 0.45;
+}
+
+@keyframes shine-orbit {
+	from {
+		offset-distance: 0%;
+	}
+	to {
+		offset-distance: 100%;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.address-rim,
+	.address-shine > b {
+		display: none;
+	}
+
+	.address.loading .address-shine::before {
+		animation: pulse 1s ease-in-out infinite alternate;
+	}
 }
 
 /* Favorites: a grid of icon tiles. */

@@ -1782,6 +1782,11 @@ const SidebarAddress = (h: H, model: AppModel) => {
 				),
 			browser !== null && PinnedExtensions(h, browser),
 			AddressActions(h, model),
+			// The loading light: always there so it can fade out where it stopped, lit while the page loads.
+			h.span
+				.class("address-shine")
+				.attr("aria-hidden", "true")
+				.children(h.span.class("address-rim").children(h.i, h.i), h.b, h.b),
 		)
 }
 
