@@ -2,14 +2,14 @@ name: Release
 
 # Releases Bark: bumps the version on main and tags it, packs the signed, notarized Mac app
 # (scripts/pack-mac.sh) and the Windows and Linux builds (desktop-builds.yaml), publishes them all as a
-# release on the public releases repo, and deploys barkbrowser.com, whose downloads link to it.
+# release on the public releases repo. Deploy barkbrowser.com after it, from a Mac signed in to Wrangler
+# (`bun run deploy` in apps/web): its downloads link to the release.
 #
 # Secrets it needs:
 #   MAC_CERTIFICATE_P12, MAC_CERTIFICATE_PASSWORD: the Developer ID Application certificate and its private
 #     key, exported from Keychain Access as .p12 and base64-encoded, and the export's password.
 #   ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID: an App Store Connect API key (the .p8's text), for notarizing.
 #   BARK_RELEASES_TOKEN: a token that can write releases on Makisuo/bark-releases.
-#   CLOUDFLARE_API_TOKEN: a token that can deploy Workers, for barkbrowser.com.
 on:
     workflow_dispatch:
         inputs:
@@ -154,23 +154,3 @@ jobs:
                   BODY="Bark $VERSION for Mac (Apple Silicon, macOS 13+, signed and notarized), Windows (x64) and Linux (x64 and ARM64). On the Mac, open the DMG and drag Bark to Applications; it updates itself after that. Windows and Linux builds are not signed yet and don't update themselves: get new versions from https://barkbrowser.com."
                   [[ -z $NOTES ]] || BODY+=$'\n\n'"$NOTES"
                   gh release create $TAG release/* -R $RELEASES_REPO --target main --title "Bark $VERSION" --notes "$BODY"
-
-    deploy-site:
-        name: Deploy barkbrowser.com
-        needs: publish
-        runs-on: ubuntu-latest
-        timeout-minutes: 10
-        steps:
-            - uses: actions/checkout@v4
-              with:
-                  ref: v${{ inputs.version }}
-            - uses: oven-sh/setup-bun@v1
-              with:
-                  bun-version: latest
-            - name: Install dependencies
-              run: bun install --frozen-lockfile
-            - name: Build and deploy
-              working-directory: apps/web
-              env:
-                  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-              run: bun run deploy
