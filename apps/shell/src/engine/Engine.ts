@@ -230,6 +230,11 @@ export interface Page {
 	/** Drags the file out of the window, from this page, with `icon` (a PNG) under the pointer. */
 	readonly startDrag: (file: string, icon: Uint8Array | undefined) => void
 
+	/**
+	 * Asks the page to draw its next frame even when nothing in it changed. An offscreen page draws only
+	 * when something does, so a picture that waits for a frame could otherwise wait forever.
+	 */
+	readonly invalidate: () => void
 	/** A PNG of the page as it shows now, or none when it shows nothing. */
 	readonly capture: Effect.Effect<Option.Option<Uint8Array>, CaptureFailed>
 	/** The page's frames, the main one first. */

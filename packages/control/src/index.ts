@@ -375,7 +375,10 @@ export const ControlRpcs = RpcGroup.make(
 				Schema.Finite,
 				"Image pixels per CSS pixel, default 1 (small, fast); 0 uses each device's own pixel ratio",
 			),
-			maxHeight: optional(Schema.Int, "Tallest full-page picture in CSS pixels, default 6000"),
+			maxHeight: optional(
+				Schema.Int,
+				"Tallest full-page picture in CSS pixels, default 6000 (and never over 16384 image pixels)",
+			),
 			wait: optional(Schema.Int, "Milliseconds to let the page settle after it loads, default 300"),
 			timeout,
 		},

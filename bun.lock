@@ -20,6 +20,7 @@
     "apps/bench": {
       "name": "@bark/bench",
       "dependencies": {
+        "@bark/control": "workspace:*",
         "@bark/protocol": "workspace:*",
         "@effect/platform-node": "catalog:effect",
         "effect": "catalog:effect",
@@ -47,7 +48,7 @@
     },
     "apps/shell": {
       "name": "@bark/shell",
-      "version": "0.1.10",
+      "version": "0.1.12",
       "dependencies": {
         "@bark/control": "workspace:*",
         "@bark/protocol": "workspace:*",

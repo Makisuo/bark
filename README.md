@@ -369,7 +369,7 @@ app `--app` or `BARK_APP` names, else the app that `bark` came with, else this w
   `desktop-wide` (also `iphone`, `ipad`, `macbook`), or sizes of your own. Each renders in a hidden
   offscreen window of the tab's session (so signed in) that emulates the device's viewport, pixel ratio,
   touch and user agent before the page loads; they run side by side, about 400 ms for four. JPEG by
-  default at one image pixel per CSS pixel, or PNG or WebP; full pages are cut at `maxHeight`.
+  default at one image pixel per CSS pixel, or PNG or WebP; full pages are cut at `maxHeight`, or at 16384 image pixels, the most Chromium draws in one frame.
 - **Code mode**: `run_code` (`bark run`, `bark mcp --code`) runs an agent's script with
   `bark.<request>(payload)` for every request, so opening, grouping and picturing twenty tabs is one call.
   The script runs in Bark in a hidden sandboxed renderer whose own network is refused; each call is the

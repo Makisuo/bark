@@ -5,9 +5,11 @@
 	"scripts": {
 		"bench": "bun src/main.ts",
 		"typecheck": "effect-tsgo tsrs --noEmit",
-		"test": "vitest run"
+		"test": "vitest run",
+		"bench:shots": "bun src/screenshots.ts"
 	},
 	"dependencies": {
+		"@bark/control": "workspace:*",
 		"@bark/protocol": "workspace:*",
 		"@effect/platform-node": "catalog:effect",
 		"effect": "catalog:effect"

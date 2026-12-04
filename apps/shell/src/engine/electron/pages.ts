@@ -398,6 +398,7 @@ export const pageOf = (contents: WebContents): Page => {
 				}),
 			})
 		}),
+		invalidate: alive(() => contents.invalidate()),
 		capture: Effect.tryPromise({
 			try: () => contents.capturePage(),
 			catch: (cause) => new CaptureFailed({ cause }),

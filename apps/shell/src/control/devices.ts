@@ -11,6 +11,14 @@ import { type DevTools, Engine, type Session } from "../engine/Engine.ts"
 
 /** How many devices render at once: each is a renderer process. */
 const CONCURRENCY = 6
+/** How long one try at a picture may wait for the page's frame, and how many tries it gets. */
+const CAPTURE_TRY_MS = 3_000
+const CAPTURE_TRIES = 3
+/**
+ * The tallest picture Chromium draws in one frame, in device pixels (its largest texture). Past it the
+ * frame is not drawn and the picture waits for it, so a full page is cut there.
+ */
+const MAX_SURFACE_PX = 16_384
 
 const fail = (reason: ControlError["reason"], message: string) => new ControlError({ reason, message })
 
@@ -91,11 +99,14 @@ const shoot = (capture: DeviceCapture, device: Device) =>
 			})
 			if (device.userAgent !== undefined)
 				yield* send(client, "Emulation.setUserAgentOverride", { userAgent: device.userAgent })
-			if (device.mobile)
+			if (device.mobile) {
 				yield* send(client, "Emulation.setTouchEmulationEnabled", {
 					enabled: true,
 					maxTouchPoints: 5,
 				})
+				// Phones and tablets draw no scrollbar over the page; a desktop one down the edge is not theirs.
+				yield* send(client, "Emulation.setScrollbarsHidden", { hidden: true })
+			}
 			// A page that fails to load is still pictured: its error page is what the device would show.
 			yield* page
 				.loadAndWait(capture.url)
@@ -114,19 +125,34 @@ const shoot = (capture: DeviceCapture, device: Device) =>
 					"Page.getLayoutMetrics",
 				)
 				const content = Math.ceil(metrics.cssContentSize.height)
-				height = Math.max(device.height, Math.min(content, capture.maxHeight))
-				cut = content > capture.maxHeight
+				const tallest = Math.min(capture.maxHeight, Math.floor(MAX_SURFACE_PX / scale))
+				height = Math.max(device.height, Math.min(content, tallest))
+				cut = content > tallest
 			}
 			const quality = capture.format === "png" ? undefined : capture.quality
-			const shot = yield* decode(
-				Screenshot,
-				yield* send(client, "Page.captureScreenshot", {
+			// The picture is taken from the page's next frame, and an offscreen page draws only when
+			// something in it changes: one that has settled may never draw again, and the picture waits
+			// for good. Each try asks for a frame first, and one that still gets none asks again.
+			const attempt = Effect.suspend(() => {
+				page.invalidate()
+				return send(client, "Page.captureScreenshot", {
 					format: capture.format,
 					quality,
 					optimizeForSpeed: true,
 					captureBeyondViewport: capture.fullPage,
 					clip: { x: 0, y: 0, width: device.width, height, scale: 1 },
+				})
+			}).pipe(
+				Effect.timeoutOrElse({
+					duration: CAPTURE_TRY_MS,
+					orElse: () => Effect.fail(fail("Timeout", `${device.name} drew no frame to picture`)),
 				}),
+			)
+			const shot = yield* decode(
+				Screenshot,
+				yield* attempt.pipe(
+					Effect.retry({ times: CAPTURE_TRIES - 1, while: (error) => error.reason === "Timeout" }),
+				),
 				"Page.captureScreenshot",
 			)
 			return {
