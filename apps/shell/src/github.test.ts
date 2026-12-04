@@ -1,5 +1,8 @@
+import { ConfigProvider, Effect, Layer, Tracer } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
+import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "vitest"
-import { folderItems, repositoryOf, type SearchResults } from "./github.ts"
+import { folderItems, GitHub, repositoryOf, type SearchResults } from "./github.ts"
 
 const result = (repo: string, number: number, draft = false): SearchResults["items"][number] => ({
 	html_url: `https://github.com/${repo}/pull/${number}`,
@@ -37,6 +40,41 @@ describe("folderItems", () => {
 		expect(items.map((each) => [each.number, each.role])).toEqual([
 			[2, "Reviewer"],
 			[5, "Author"],
+		])
+	})
+})
+
+describe("GitHub's request spans", () => {
+	it("are named by the route and carry it as url.template, as the scrubbed URL no longer shows it", async () => {
+		const spans: Array<Tracer.NativeSpan> = []
+		const tracer = Tracer.make({
+			span: (options) => {
+				const span = new Tracer.NativeSpan(options)
+				spans.push(span)
+				return span
+			},
+		})
+		const http = HttpClient.make((request) =>
+			Effect.succeed(HttpClientResponse.fromWeb(request, new Response(JSON.stringify({ items: [] })))),
+		)
+		const github = Layer.effect(GitHub, GitHub.make).pipe(
+			Layer.provide(Layer.mergeAll(Layer.succeed(HttpClient.HttpClient, http), NodeServices.layer)),
+		)
+		await Effect.runPromise(
+			Effect.flatMap(Effect.service(GitHub), (service) => service.pullRequests).pipe(
+				Effect.provide(
+					Layer.mergeAll(
+						github,
+						ConfigProvider.layer(ConfigProvider.fromUnknown({ GH_TOKEN: "token" })),
+					),
+				),
+				Effect.withTracer(tracer),
+			),
+		)
+		const requests = spans.filter((span) => span.kind === "client")
+		expect(requests.map((span) => [span.name, span.attributes.get("url.template")])).toEqual([
+			["GET /search/issues", "/search/issues"],
+			["GET /search/issues", "/search/issues"],
 		])
 	})
 })

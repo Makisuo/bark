@@ -4,15 +4,18 @@
  * the user's home, a page's address, an email. Every string in an OTLP payload goes through `scrubText`:
  *
  * - Bark's profile folder reads `<userData>` and the app's own files `<app>`, keeping the file in them.
- * - Any other path where a user's things are (a home, a disk, a temporary folder) reads `…` from where it
- *   starts to the closing quote or the line's end, so no user name or file name goes, even one with
- *   spaces, commas or brackets in it.
+ * - Any other path where a user's things are (a home, a disk, a temporary folder) reads `[REDACTED:path]`
+ *   from where it starts to the closing quote or the line's end, so no user name or file name goes, even
+ *   one with spaces, commas or brackets in it.
  * - An address keeps its scheme, and its host only when it is one Bark talks to itself (`KNOWN_HOSTS`);
- *   an IP address reads `<ip>`, a host a connection failed to reach `<host>`, an email `<email>`.
+ *   the rest reads `[REDACTED]`. An IP address reads `[REDACTED:ip]`, a host a connection failed to reach
+ *   `[REDACTED:host]`, an email `[REDACTED:email]`.
  *
  * Attributes that describe the machine, or a request's address piece by piece (`DROPPED_KEYS`), are left
- * out whole. What no pattern can know, words of a page's in an error's message, is why Bark's own code
- * puts no page text in its logs.
+ * out whole, and their keys listed in `maple.redacted.keys`. The markers and that list are Maple's
+ * redaction convention, so the traces show what was hidden instead of reading as if it was never there.
+ * What no pattern can know, words of a page's in an error's message, is why Bark's own code puts no page
+ * text in its logs.
  */
 import { Schema } from "effect"
 
@@ -80,10 +83,18 @@ const FAILED_HOST_PATTERN =
 const BARE_HOST_PATTERN = /(?<=^|[\s'"(=])(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?\/\S*/gi
 const EMAIL_PATTERN = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g
 
+/** Maple's marker for a value that was hidden; `kind` says what it was. */
+const REDACTED = "[REDACTED]"
+const redacted = (kind: string) => `[REDACTED:${kind}]`
+/** The attribute listing the keys left out, which Maple shows as removed. */
+const REDACTED_KEYS = "maple.redacted.keys"
+
 /** The address as far as it can go: its scheme, and its host when it is one of Bark's own. */
-const shortUrl = (_match: string, scheme: string, authority: string) => {
+const shortUrl = (match: string, scheme: string, authority: string) => {
 	const host = authority.split("@").pop()?.split(":")[0]?.toLowerCase() ?? ""
-	return KNOWN_HOSTS.has(host) ? `${scheme}://${host}` : `${scheme}://…`
+	if (!KNOWN_HOSTS.has(host)) return `${scheme}://${REDACTED}`
+	const rest = match.slice(scheme.length + 3 + authority.length)
+	return rest === "" || rest === "/" ? `${scheme}://${host}` : `${scheme}://${host}/${REDACTED}`
 }
 
 /** Makes `scrubText` for this Mac's folders. */
@@ -102,30 +113,48 @@ export const makeScrubText = (places: Places) => {
 
 	return (text: string): string => {
 		let scrubbed = text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH)}…` : text
-		scrubbed = scrubbed.replace(URL_PATTERN, shortUrl).replace(DATA_PATTERN, "data:…")
+		scrubbed = scrubbed.replace(URL_PATTERN, shortUrl).replace(DATA_PATTERN, `data:${REDACTED}`)
 		for (const [pattern, name] of known) scrubbed = scrubbed.replace(pattern, name)
 		if (home !== null) scrubbed = scrubbed.replace(home, "~")
 		return scrubbed
-			.replace(PATH_PATTERN, (path) => (path.startsWith("~") ? "~/…" : "…"))
-			.replace(FAILED_HOST_PATTERN, "$1 <host>")
-			.replace(BARE_HOST_PATTERN, "<host>/…")
-			.replace(IP_PATTERN, "<ip>")
-			.replace(EMAIL_PATTERN, "<email>")
+			.replace(PATH_PATTERN, (path) =>
+				path.startsWith("~") ? `~/${redacted("path")}` : redacted("path"),
+			)
+			.replace(FAILED_HOST_PATTERN, `$1 ${redacted("host")}`)
+			.replace(BARE_HOST_PATTERN, redacted("url"))
+			.replace(IP_PATTERN, redacted("ip"))
+			.replace(EMAIL_PATTERN, redacted("email"))
 	}
 }
 
 /** An OTLP attribute: `{ key, value }`. */
 const isAttribute = Schema.is(Schema.Struct({ key: Schema.String, value: Schema.Unknown }))
-/** Whether the item is an attribute about the machine, left out. */
-const isDropped = (item: unknown) =>
+/** The key of an attribute about the machine, left out; `null` for anything kept. */
+const droppedKey = (item: unknown): string | null =>
 	isAttribute(item) &&
 	(DROPPED_KEYS.has(item.key) || DROPPED_PREFIXES.some((prefix) => item.key.startsWith(prefix)))
+		? item.key
+		: null
 
-/** BOUNDARY: an OTLP JSON payload, of any shape; every string in it scrubbed, machine attributes dropped. */
+/** `maple.redacted.keys` as an OTLP string-array attribute. */
+const redactedKeysAttribute = (keys: ReadonlyArray<string>) => ({
+	key: REDACTED_KEYS,
+	value: { arrayValue: { values: keys.map((key) => ({ stringValue: key })) } },
+})
+
+/**
+ * BOUNDARY: an OTLP JSON payload, of any shape; every string in it scrubbed, machine attributes dropped
+ * and listed in `maple.redacted.keys` beside the attributes they were dropped from.
+ */
 export const scrubPayload = (payload: unknown, scrubText: (text: string) => string): unknown => {
 	if (typeof payload === "string") return scrubText(payload)
-	if (Array.isArray(payload))
-		return payload.filter((item) => !isDropped(item)).map((item) => scrubPayload(item, scrubText))
+	if (Array.isArray(payload)) {
+		const removed = [...new Set(payload.map(droppedKey).filter((key) => key !== null))]
+		const kept = payload
+			.filter((item) => droppedKey(item) === null)
+			.map((item) => scrubPayload(item, scrubText))
+		return removed.length === 0 ? kept : [...kept, redactedKeysAttribute(removed)]
+	}
 	if (typeof payload === "object" && payload !== null)
 		return Object.fromEntries(
 			Object.entries(payload).map(([key, value]) => [key, scrubPayload(value, scrubText)]),
