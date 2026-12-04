@@ -83,7 +83,7 @@ export const installMenu = Effect.gen(function* () {
 	const item = (id: ActionId): MenuItemConstructorOptions => ({
 		label: actionOf(id).title,
 		accelerator: ACCELERATORS[id],
-		click: () => browser.runUserAction(id),
+		click: () => browser.runUserAction(id, "Menu"),
 	})
 	const tabItems: Array<MenuItemConstructorOptions> = [
 		...places(TAB_SHORTCUTS).map((index) => ({

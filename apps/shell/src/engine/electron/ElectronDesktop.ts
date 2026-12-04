@@ -92,10 +92,27 @@ const popup = (items: ReadonlyArray<MenuItem>, window?: HostWindow, x?: number, 
 	menu.popup({ window: nativeWindow(window), x, y })
 }
 
+/** The longest a quit waits for what it was asked to hold for (`holdQuit`). */
+const QUIT_HOLD = "2 seconds"
+
 export const ElectronDesktop = Layer.effect(
 	Desktop,
 	Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
+		/** What the quit waits for (`holdQuit`): the first `will-quit` is held while it runs, then quits again. */
+		const held: Array<Effect.Effect<void>> = []
+		let released = false
+		app.on("will-quit", (event) => {
+			if (released || held.length === 0) return
+			released = true
+			event.preventDefault()
+			void Effect.runPromise(
+				Effect.all(held, { concurrency: "unbounded", discard: true }).pipe(
+					Effect.timeoutOption(QUIT_HOLD),
+					Effect.ensuring(Effect.sync(() => app.quit())),
+				),
+			)
+		})
 		return Desktop.of({
 			popup,
 			choose: (window, sections) =>
@@ -191,6 +208,7 @@ export const ElectronDesktop = Layer.effect(
 			},
 			path: (name) => app.getPath(name),
 			isPackaged: app.isPackaged,
+			version: app.getVersion(),
 			resourcesPath: process.resourcesPath,
 			appearance: () => (nativeTheme.shouldUseDarkColors ? "Dark" : "Light"),
 			prefersReducedMotion: () => systemPreferences.getAnimationSettings().prefersReducedMotion,
@@ -204,6 +222,9 @@ export const ElectronDesktop = Layer.effect(
 			),
 			beforeQuit: (listener) => void app.on("before-quit", listener),
 			willQuit: (listener) => void app.on("will-quit", listener),
+			holdQuit: (work) => {
+				held.push(work)
+			},
 			quit: () => app.quit(),
 			isDefaultBrowser: () => app.isDefaultProtocolClient("https"),
 			makeDefaultBrowser: () => {

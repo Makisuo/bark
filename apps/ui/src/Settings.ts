@@ -146,6 +146,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedConfirmRemove: { id: Schema.String },
 	ClickedCancelRemove: {},
 	ClickedStopAgents: {},
+	ClickedUsageSharing: { enabled: Schema.Boolean },
 	PressedEscape: {},
 	PressedOutside: {},
 	CompletedWaitForExit: {},
@@ -750,6 +751,19 @@ const About = (h: H, browser: BrowserState) => [
 				: ActionButton(h, browser, "CheckForUpdates", "Check Now"),
 		),
 	]),
+	Group(h, "Privacy", [
+		Row(
+			h,
+			"Share anonymous usage",
+			"Which features are used, how many tabs there are and what went wrong, under a random id. Never the pages you visit or anything you type; paths and addresses are taken out of errors.",
+			Switch(
+				h,
+				"Share anonymous usage",
+				browser.usageSharing,
+				SettingsMessage.ClickedUsageSharing({ enabled: !browser.usageSharing }),
+			),
+		),
+	]),
 	Group(h, "Help", [
 		Row(
 			h,
@@ -956,6 +970,8 @@ const SettingsNoDeps = SettingsDef.make({
 		ClickedExtensionPin: ($, { id }) =>
 			$.run(send(ShellCommand.cases.ToggleExtensionPinned.make({ id }))),
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
+		ClickedUsageSharing: ($, { enabled }) =>
+			$.run(send(ShellCommand.cases.SetUsageSharing.make({ enabled }))),
 		PressedEscape: ($) => {
 			// Escape in a name being typed puts the name back first; a second one closes the sheet.
 			if ($.model.nameDraft !== null) return $.evolve({ nameDraft: null })

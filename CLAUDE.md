@@ -2,7 +2,7 @@
 
 See `README.md` for the layout and how to run the browser.
 
-- Bun workspaces and Turborepo. Effect `4.1.5` (pinned in the root `effect` catalog); Effect UI from
+- Bun workspaces and Turborepo. Effect `4.1.6` (pinned in the root `effect` catalog); Effect UI from
   `pkg.pr.new`. Read `node_modules/@effect/ui/AGENTS.md` and its `ai-docs/` before writing UI code.
 - Every `typecheck` runs `effect-tsgo tsrs`: Effect diagnostics at error or warning severity fail it.
   They are configured in `tsconfig.base.json`, which every package tsconfig extends.

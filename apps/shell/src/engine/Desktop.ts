@@ -95,6 +95,8 @@ export interface DesktopDefinition {
 	readonly path: (name: "userData" | "appData" | "downloads") => string
 	/** Whether this is the installed app rather than a run from the workspace. */
 	readonly isPackaged: boolean
+	/** The app's version, from its `package.json`. */
+	readonly version: string
 	/** Where the installed app keeps its resources (the `bark` it links). */
 	readonly resourcesPath: string
 	readonly appearance: () => Scheme
@@ -107,6 +109,11 @@ export interface DesktopDefinition {
 	readonly beforeQuit: (listener: () => void) => void
 	/** Called once the app's windows are closed and it is about to quit. */
 	readonly willQuit: (listener: () => void) => void
+	/**
+	 * Holds the quit, once its windows are closed, until `work` is done or a couple of seconds have passed:
+	 * for what has to be sent before the app goes.
+	 */
+	readonly holdQuit: (work: Effect.Effect<void>) => void
 	readonly quit: () => void
 	readonly isDefaultBrowser: () => boolean
 	/** Asks the system to open http and https links in this app; the system may ask the person. */

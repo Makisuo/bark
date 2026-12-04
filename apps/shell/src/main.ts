@@ -14,6 +14,7 @@ import { Haptics } from "./haptics.ts"
 import { IncomingLinks, listenForLinks } from "./links.ts"
 import { installMenu } from "./menu.ts"
 import { Storage } from "./storage.ts"
+import { Telemetry, TelemetryExport } from "./telemetry.ts"
 import { Updater } from "./updater.ts"
 
 app.setName("Bark")
@@ -77,19 +78,21 @@ const Platform = Layer.mergeAll(ElectronEngine, ElectronDesktop)
 const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscard(serveControl)).pipe(
 	Layer.provide(Browser.layer),
 	Layer.provide(ArchiveStore.layer),
-	Layer.provide(
+	Layer.provideMerge(
 		Layer.mergeAll(
 			Arc.layer,
 			CommandLineTool.layer,
 			GitHub.layer,
 			Haptics.layer,
 			IncomingLinks.layer(links),
-			Storage.layer,
 			Updater.layer,
-			NodeServices.layer,
-			Platform,
 		),
 	),
+	// Under every service that logs or traces, so what they do is exported (`telemetry.ts`).
+	Layer.provide(TelemetryExport),
+	Layer.provideMerge(Telemetry.layer),
+	Layer.provideMerge(Storage.layer),
+	Layer.provideMerge(Layer.mergeAll(NodeServices.layer, Platform)),
 )
 
 Layer.launch(Main).pipe(

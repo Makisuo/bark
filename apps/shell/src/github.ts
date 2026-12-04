@@ -132,7 +132,6 @@ export class GitHub extends Context.Service<GitHub>()("bark/GitHub", {
 
 		const search = Effect.fn("GitHub.search")(
 			function* (signedIn: Redacted.Redacted, query: string) {
-				yield* Effect.annotateCurrentSpan("query", query)
 				const response = yield* http.execute(
 					HttpClientRequest.get("/search/issues").pipe(
 						HttpClientRequest.setUrlParams({

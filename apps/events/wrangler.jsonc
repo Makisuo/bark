@@ -1,0 +1,21 @@
+{
+	// Bark's usage events, spans and logs on their way to Maple (`src/proxy.ts`), so the app carries no ingest key.
+	// `bun run deploy` publishes it; the key is a secret: `bunx wrangler secret put MAPLE_INGEST_KEY`.
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "bark-events",
+	"main": "src/worker.ts",
+	// The account barkbrowser.com is in, as the landing page's (`apps/web/wrangler.jsonc`).
+	"account_id": "189f0e30f67d42ffb26513efbc104cf1",
+	"compatibility_date": "2026-12-03",
+	"workers_dev": false,
+	"routes": [{ "pattern": "events.barkbrowser.com", "custom_domain": true }],
+	"vars": {
+		// Bark's Maple organization is in the EU, and its key works only there.
+		"MAPLE_ENDPOINT": "https://ingest.eu.maple.dev",
+	},
+	// A Bark posts each of events, spans and logs at most every few seconds; an address far past that is
+	// not one.
+	"ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+	// No request logs on Cloudflare: they would keep each Bark's address, which Maple never gets.
+	"observability": { "enabled": false },
+}

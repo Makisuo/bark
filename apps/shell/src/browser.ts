@@ -253,6 +253,8 @@ import {
 } from "./themes.ts"
 import { makeTimer } from "./timers.ts"
 import { Updater } from "./updater.ts"
+import { Telemetry } from "./telemetry.ts"
+import { type ActionSource, actionUsage, commandUsage, launchUsage } from "./usage.ts"
 import type { Credentials } from "@bark/protocol"
 import { Desktop, MenuItem } from "./engine/Desktop.ts"
 import {
@@ -598,6 +600,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const haptics = yield* Haptics
 		const incomingLinks = yield* IncomingLinks
 		const updater = yield* Updater
+		const telemetry = yield* Telemetry
 		/** Runs what the engine's callbacks start, which are not Effects, with the layer's services. */
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 		/** The layer's scope: what listens for as long as the browser runs. */
@@ -960,6 +963,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			littleArcs: [...littleArcs.values()].map(littleArcOf),
 			defaultBrowser,
 			update: updater.state(),
+			usageSharing: telemetry.enabled(),
 			toast: overlayFits === "Toast" ? toast : null,
 			windowButtons: process.platform === "darwin" && window.isFullScreen(),
 		})
@@ -2012,6 +2016,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** The control server tells the browser who is connected and which tabs they act on. */
 		const setAgent = (next: Pick<AgentState, "clients" | "driving">) => {
+			if (next.clients > agent.clients) telemetry.record({ name: "agent_connected", attributes: {} })
 			const before = new Set(agent.driving)
 			const after = new Set(next.driving.filter((id) => tabs.has(id)))
 			agent = { ...agent, clients: next.clients, driving: [...after] }
@@ -4317,7 +4322,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					}
 				},
 				MoveTab: ({ id, zone, index }) => move(id, zone, index),
-				RunAction: ({ id }) => runUserAction(id),
+				RunAction: ({ id }) => runUserAction(id, "Ui"),
 				MovePinnedTab: ({ id, folder, index }) => movePinnedTab(id, folder, index),
 				MoveFolder: ({ id, parent, index }) => moveFolder(id, parent, index),
 				CreateFolder: ({ at, add }) => createFolderAt(at, add),
@@ -4425,6 +4430,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Match.when("Zoom", () => window.setFullScreen(false)),
 						Match.exhaustive,
 					),
+				SetUsageSharing: ({ enabled }) => {
+					telemetry.setEnabled(enabled)
+					publish()
+				},
 			})
 
 		/** The profile a live folder is in, and the folder. */
@@ -4894,6 +4903,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const fromPalette =
 				page === overlayView.page && (overlay?._tag === "Palette" || overlay?._tag === "NewMenu")
 			if (fromPalette && command.value._tag !== "FinishedOverlayExit") closeOverlay()
+			Option.map(commandUsage(command.value), telemetry.record)
 			run(command.value)
 		})
 		// BOUNDARY: a page's own report of its media, from its main frame's preload, decoded before use.
@@ -5197,7 +5207,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * page's shortcuts act on its page, and any other brings the main window forward; over Peek they act
 		 * on the page in Peek, and ⌘W closes it. Agents' actions (`runAction`) always go to the main window.
 		 */
-		const runUserAction = (id: ActionId): void => {
+		const runUserAction = (id: ActionId, from: ActionSource): void => {
+			telemetry.record(actionUsage(id, from))
 			const little = focusedLittleArc()
 			if (little !== undefined) {
 				// ⌘O, as in Arc: the page moves into the main window as a tab.
@@ -5343,6 +5354,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					),
 			)
 		}
+
+		telemetry.record(launchUsage(state()))
 
 		return {
 			runAction,

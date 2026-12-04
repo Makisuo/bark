@@ -1,0 +1,16 @@
+{
+	"name": "@bark/events",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "wrangler dev",
+		"typecheck": "effect-tsgo tsrs --noEmit",
+		"test": "vitest run",
+		"deploy": "wrangler deploy"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "^5.20261202.1",
+		"vitest": "^5.1.1",
+		"wrangler": "^4.170.0"
+	}
+}

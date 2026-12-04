@@ -83,6 +83,7 @@ const browser: BrowserState = {
 	peek: null,
 	littleArcs: [],
 	defaultBrowser: true,
+	usageSharing: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
 	windowButtons: false,

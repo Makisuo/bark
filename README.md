@@ -494,6 +494,33 @@ no server: each release on [bark-releases](https://github.com/Makisuo/bark-relea
 running app's. Only a packaged Bark updates, and only from where it can replace itself: run from the disk
 image (or where macOS runs a downloaded app it has not moved), it says to move Bark to Applications.
 
+## Usage data
+
+A release sends anonymous usage data to [Maple](https://maple.dev) (`apps/shell/src/telemetry.ts`), under a
+random id for the install kept in `telemetry.json`:
+
+- **Usage events.** Which features are used (`action_used` from the menu or the UI, `command_used` for the
+  sidebar's and Settings' controls), how the browser looks at launch (`app_launched`: counts of profiles,
+  tabs by zone, folders and extensions, and where the address bar is), installs and updates, and agents
+  connecting. `usage.ts` decides what is sent, and never sends a page's address or title, a name, an
+  extension's id or anything typed.
+- **Spans and logs.** The shell's own spans (`Browser.startProfile`, `Arc.readLibrary`…) and its warnings
+  and errors, with their stacks, so a failure on someone's Mac can be seen. Every string in them is
+  scrubbed before it leaves (`scrub.ts`): Bark's own folders read `<userData>` and `<app>`, any other path
+  where a user's things are reads `…`, an address keeps only its scheme (and its host when it is one of
+  Bark's own), and IP addresses, failed hosts and emails are replaced. Attributes about the machine
+  (host name, process) and a request's query and headers are left out. Metrics are not sent.
+
+Settings ▸ About ▸ Share anonymous usage turns all of it off at once, what is still waiting to be sent
+included; a `telemetry.json` that cannot be read counts as off. Run as `electron .`, nothing is sent unless
+`BARK_TELEMETRY=1`; `BARK_TELEMETRY=0` never sends.
+
+Bark carries no Maple key. It posts to `events.barkbrowser.com`, a Cloudflare Worker (`apps/events`) that
+takes only `POST` to `/v1/events`, `/v1/traces` and `/v1/logs`, caps each body at 1 MB as it reads it,
+limits each address to 120 a minute, keeps no request logs and posts on to Maple's EU ingest with the key
+it keeps as a secret. `bun run deploy` there publishes it, and `bunx wrangler secret put MAPLE_INGEST_KEY`
+sets the key. `BARK_EVENTS_URL` points Bark at another one, such as `bun run dev` there.
+
 ## Running it
 
 ```sh

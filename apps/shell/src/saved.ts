@@ -70,6 +70,34 @@ export const savedAgent = {
 	write: Schema.encodeSync(AgentJson),
 }
 
+const TelemetryJson = Schema.fromJsonString(
+	Schema.Struct({
+		/** A random id for this install, made on its first launch: who the usage events are about. */
+		installId: Schema.NullOr(Schema.String),
+		/** Whether the user lets Bark share how it is used. On unless turned off in Settings. */
+		enabled: Schema.Boolean,
+		/** The version that last ran, so a launch on a newer one counts as an update. */
+		version: Schema.NullOr(Schema.String),
+	}),
+)
+const decodeTelemetry = Schema.decodeUnknownOption(TelemetryJson)
+export type SavedTelemetry = typeof TelemetryJson.Type
+
+/**
+ * The install's anonymous id and whether usage is shared (`telemetry.ts`). A first launch shares; a file
+ * that is there but cannot be read does not, so a choice to stop is never undone by a damaged file.
+ */
+export const savedTelemetry = {
+	name: "telemetry.json",
+	read: (text: string | undefined): SavedTelemetry =>
+		Option.getOrElse(decodeTelemetry(text), () => ({
+			installId: null,
+			enabled: text === undefined,
+			version: null,
+		})),
+	write: Schema.encodeSync(TelemetryJson),
+}
+
 const ThemesJson = Schema.fromJsonString(SavedThemes)
 const decodeThemes = Schema.decodeUnknownOption(ThemesJson)
 

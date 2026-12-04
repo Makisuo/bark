@@ -292,6 +292,8 @@ export const BrowserState = Schema.Struct({
 	defaultBrowser: Schema.Boolean,
 	/** Bark's version and how its update is going (`updates.ts`). */
 	update: UpdateState,
+	/** Whether the user lets Bark send anonymous usage events (`telemetry.ts` in the shell). */
+	usageSharing: Schema.Boolean,
 	/**
 	 * The toast over the bottom of the page, or `null`. It is only set while the overlay's view is fitted
 	 * to it (`toastBounds` in the shell), so an overlay that covers the window takes its place.
@@ -506,6 +508,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	ResizeSplit: { id: SplitId, sizes: Schema.Array(Schema.Finite) },
 	/** One of the window's buttons the sidebar draws in full screen was pressed. */
 	PressWindowButton: { button: WindowButton },
+	/** Turns anonymous usage events on or off (Settings ▸ About). */
+	SetUsageSharing: { enabled: Schema.Boolean },
 })
 export type ShellCommand = typeof ShellCommand.Type
 

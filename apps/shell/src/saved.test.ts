@@ -10,6 +10,7 @@ import {
 	savedLiveFolders,
 	savedPinnedExtensions,
 	savedTabs,
+	savedTelemetry,
 } from "./saved.ts"
 
 describe("savedLayout", () => {
@@ -53,6 +54,15 @@ describe("savedAgent", () => {
 		expect(savedAgent.read(undefined)).toBe(true)
 		expect(savedAgent.read("not json")).toBe(true)
 		expect(savedAgent.read(savedAgent.write({ enabled: false }))).toBe(false)
+	})
+})
+
+describe("savedTelemetry", () => {
+	it("shares from a first launch, not from a damaged file, and reads back what was written", () => {
+		expect(savedTelemetry.read(undefined)).toEqual({ installId: null, enabled: true, version: null })
+		expect(savedTelemetry.read("{}")).toEqual({ installId: null, enabled: false, version: null })
+		const written = { installId: "id", enabled: false, version: "0.1.13" }
+		expect(savedTelemetry.read(savedTelemetry.write(written))).toEqual(written)
 	})
 })
 
