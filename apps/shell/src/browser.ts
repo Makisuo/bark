@@ -159,6 +159,7 @@ import {
 import {
 	type Bounds,
 	findBounds,
+	littleArcGrowth,
 	littleArcPageBounds,
 	peekBounds,
 	sidebarEasing,
@@ -318,6 +319,11 @@ const littleArcQuery = (id: LittleArcId) => ({ view: "little", id })
 /** A Little Arc opens small, as Arc's does: a glance at a link, not a second browser. */
 const LITTLE_ARC_WIDTH = 960
 const LITTLE_ARC_HEIGHT = 700
+/**
+ * How long a Little Arc takes to grow into the main window on Open in Bark, its page live all the way, so
+ * the page arrives at the size it has as a tab rather than being laid out again once it is there.
+ */
+const LITTLE_ARC_GROW_MS = 300
 /**
  * What a shortcut does to the page the user is looking at when that is not a tab's: a Little Arc's, or
  * Peek's. Every other action runs on the main window (a Little Arc brings it forward first).
@@ -544,6 +550,8 @@ interface LittleArcWindow {
 	toastWait: Fiber.Fiber<void> | undefined
 	/** What hears its page's events while the page is the Little Arc's. */
 	watcher?: Fiber.Fiber<void>
+	/** While it grows into the main window (Open in Bark), what moves it each frame. */
+	growth?: ReturnType<typeof setInterval>
 }
 
 /** A closed tab as ⇧⌘T brings it back: asleep, where it was in the sidebar, with Back and Forward. */
@@ -3679,7 +3687,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const { width, height } = littleWindow.contentSize()
 				toolbar.setBounds({ x: 0, y: 0, width, height })
 				// Moved into the main window, the page is laid out there: the window may still be zooming.
-				if (current()) view.setBounds(littleArcPageBounds(width, height, LITTLE_ARC_TOOLBAR_HEIGHT))
+				// Growing into it, the page is laid out by the growth.
+				if (current() && little.growth === undefined)
+					view.setBounds(littleArcPageBounds(width, height, LITTLE_ARC_TOOLBAR_HEIGHT))
 			}
 			place()
 			littleWindow.onResize(place)
@@ -3699,6 +3709,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 										}),
 									Closed: () => {
 										little.toastWait?.interruptUnsafe()
+										clearInterval(little.growth)
 										// Moved into the main window, the page lives on as a tab; only the toolbar goes.
 										if (current()) {
 											littleArcs.delete(id)
@@ -3761,11 +3772,56 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		/** Moves a Little Arc's page into the main window as a Today tab, as it is, and closes the Little Arc. */
+		/**
+		 * Moves a Little Arc's page into the main window as a Today tab, as it is. As in Arc, the Little Arc
+		 * first grows over the main window, its page into the place the tab takes there, so the page shows
+		 * all the way and is already laid out at its new size when it moves. With nothing to grow into (the
+		 * main window hidden, minimized or in a full screen Space of its own), or Reduce Motion on, it moves
+		 * at once.
+		 */
 		const openLittleArcInWindow = (id: LittleArcId) => {
 			const little = littleArcs.get(id)
-			if (little === undefined || little.view.page.isDestroyed()) return
-			littleArcs.delete(id)
+			if (little === undefined || little.growth !== undefined || little.view.page.isDestroyed()) return
+			if (
+				desktop.prefersReducedMotion() ||
+				!window.isVisible() ||
+				window.isMinimized() ||
+				window.isFullScreen()
+			)
+				return moveLittleArcIntoWindow(little)
+			const from = little.window.contentBounds()
+			const start = performance.now()
+			const growth = setInterval(() => {
+				// Closed meanwhile (`Closed` stops it too), or the browser is going.
+				if (tearingDown() || littleArcs.get(id) !== little || little.view.page.isDestroyed()) {
+					clearInterval(growth)
+					return
+				}
+				const progress = Math.min(1, (performance.now() - start) / LITTLE_ARC_GROW_MS)
+				// The main window is read each frame, and so is the tab's left edge: the sidebar may be sliding.
+				const { window: bounds, page } = littleArcGrowth(
+					from,
+					window.contentBounds(),
+					LITTLE_ARC_TOOLBAR_HEIGHT,
+					tabLeft,
+					sidebarEasing(progress),
+				)
+				little.window.setContentBounds(bounds)
+				little.view.setBounds(page)
+				if (progress < 1) return
+				clearInterval(growth)
+				moveLittleArcIntoWindow(little)
+			}, 1000 / 120)
+			little.growth = growth
+		}
+
+		/**
+		 * Makes a Little Arc's page a Today tab in the main window and closes the Little Arc. The main window
+		 * comes forward with the page on screen before the Little Arc goes, so nothing blank shows between.
+		 */
+		const moveLittleArcIntoWindow = (little: LittleArcWindow) => {
+			if (littleArcs.get(little.id) !== little || little.view.page.isDestroyed()) return
+			littleArcs.delete(little.id)
 			little.watcher?.interruptUnsafe()
 			little.window.removeView(little.view)
 			const contents = little.view.page
@@ -3775,10 +3831,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				favicon: little.favicon,
 			})
 			attach(open, little.view)
-			little.window.close()
 			select(open.id)
 			window.show()
 			window.focus()
+			little.window.close()
 		}
 
 		/** Says what was done in a Little Arc, in its toolbar, for as long as the main window's toast shows. */

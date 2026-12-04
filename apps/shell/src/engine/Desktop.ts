@@ -99,6 +99,8 @@ export interface DesktopDefinition {
 	readonly resourcesPath: string
 	readonly appearance: () => Scheme
 	readonly appearanceChanges: Stream.Stream<void>
+	/** Whether the system asks for less motion (Reduce Motion in macOS's Accessibility settings). */
+	readonly prefersReducedMotion: () => boolean
 	/** The app stopped being the active one (another app, or hidden). */
 	readonly resigned: Stream.Stream<void>
 	/** Called as the app starts to quit, before its windows close. */

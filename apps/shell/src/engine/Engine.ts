@@ -301,6 +301,11 @@ export interface HostWindow {
 	/** The window's views, the bottom one first. */
 	readonly views: () => ReadonlyArray<View>
 	readonly contentSize: () => Size
+	/** Where the window's content is on screen, in points. */
+	readonly contentBounds: () => Rectangle
+	/** Moves and sizes the window so its content is at `bounds` on screen. */
+	readonly setContentBounds: (bounds: Rectangle) => void
+	readonly isMinimized: () => boolean
 	readonly isFullScreen: () => boolean
 	readonly setFullScreen: (fullScreen: boolean) => void
 	readonly setButtonsVisible: (visible: boolean) => void

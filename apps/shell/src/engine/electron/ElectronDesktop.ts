@@ -11,6 +11,7 @@ import {
 	nativeTheme,
 	ShareMenu,
 	shell,
+	systemPreferences,
 } from "electron"
 import {
 	Desktop,
@@ -192,6 +193,7 @@ export const ElectronDesktop = Layer.effect(
 			isPackaged: app.isPackaged,
 			resourcesPath: process.resourcesPath,
 			appearance: () => (nativeTheme.shouldUseDarkColors ? "Dark" : "Light"),
+			prefersReducedMotion: () => systemPreferences.getAnimationSettings().prefersReducedMotion,
 			appearanceChanges: signal(
 				(listener) => nativeTheme.on("updated", listener),
 				(listener) => nativeTheme.off("updated", listener),

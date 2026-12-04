@@ -3,6 +3,7 @@ import { PEEK_HEADER_HEIGHT } from "@bark/protocol"
 import {
 	cubicBezier,
 	findBounds,
+	littleArcGrowth,
 	littleArcPageBounds,
 	peekBounds,
 	splitBounds,
@@ -78,6 +79,28 @@ describe("peekBounds", () => {
 describe("littleArcPageBounds", () => {
 	it("puts the page under the toolbar, inset from the other edges", () => {
 		expect(littleArcPageBounds(960, 700, 40)).toEqual({ x: 8, y: 40, width: 944, height: 652 })
+	})
+})
+
+describe("littleArcGrowth", () => {
+	const from = { x: 400, y: 200, width: 960, height: 700 }
+	const to = { x: 0, y: 40, width: 1400, height: 900 }
+
+	it("starts as the Little Arc is, its page under the toolbar", () => {
+		expect(littleArcGrowth(from, to, 40, 260, 0)).toEqual({
+			window: from,
+			page: littleArcPageBounds(960, 700, 40),
+		})
+	})
+
+	it("ends over the main window, its page where the tab will be", () => {
+		expect(littleArcGrowth(from, to, 40, 260, 1)).toEqual({ window: to, page: tabBounds(1400, 900, 260) })
+	})
+
+	it("is in whole points part way", () => {
+		const { window, page } = littleArcGrowth(from, to, 40, 260, 0.5)
+		expect(window).toEqual({ x: 200, y: 120, width: 1180, height: 800 })
+		expect(page).toEqual({ x: 134, y: 24, width: 1038, height: 768 })
 	})
 })
 

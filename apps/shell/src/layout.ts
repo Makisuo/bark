@@ -106,6 +106,36 @@ export const littleArcPageBounds = (width: number, height: number, toolbar: numb
 	height: Math.max(0, height - toolbar - CONTENT_INSET),
 })
 
+const lerp = (from: number, to: number, t: number) => Math.round(from + (to - from) * t)
+
+const lerpBounds = (from: Bounds, to: Bounds, t: number): Bounds => ({
+	x: lerp(from.x, to.x, t),
+	y: lerp(from.y, to.y, t),
+	width: lerp(from.width, to.width, t),
+	height: lerp(from.height, to.height, t),
+})
+
+/**
+ * A Little Arc part way (`t`, eased, from 0 to 1) through growing into the main window, as Arc's does on
+ * Open in Bark: its content on screen goes from `from` to the main window's, `to`, and its page from its
+ * place under the toolbar to the active tab's place there (left edge at `left`). At 1 the page is the
+ * size and in the place it has as a tab, so moving it into the main window needs no new layout.
+ */
+export const littleArcGrowth = (
+	from: Bounds,
+	to: Bounds,
+	toolbar: number,
+	left: number,
+	t: number,
+): { readonly window: Bounds; readonly page: Bounds } => ({
+	window: lerpBounds(from, to, t),
+	page: lerpBounds(
+		littleArcPageBounds(from.width, from.height, toolbar),
+		tabBounds(to.width, to.height, left),
+		t,
+	),
+})
+
 /**
  * Where each pane of a split sits in the page's `area`, left to right, by its share of the width: the
  * same boxes the UI draws the dividers and the focused pane's ring between (`.split-panes`).

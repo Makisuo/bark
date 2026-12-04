@@ -143,6 +143,9 @@ const windowOf = (window: BaseWindow): HostWindow => {
 			const { width, height } = window.getContentBounds()
 			return { width, height }
 		},
+		contentBounds: () => window.getContentBounds(),
+		setContentBounds: (bounds) => window.setContentBounds(bounds),
+		isMinimized: () => window.isMinimized(),
 		isFullScreen: () => window.isFullScreen(),
 		setFullScreen: (fullScreen) => window.setFullScreen(fullScreen),
 		setButtonsVisible: (visible) => {
