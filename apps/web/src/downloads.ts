@@ -52,7 +52,8 @@ export const downloadsFor = (platform: Platform): Downloads =>
 		Match.when("Windows", () => ({
 			primary: { label: "Installer", href: packed("win", "x64", "exe") },
 			others: [{ label: "Portable .zip", href: packed("win", "x64", "zip") }],
-			install: "Run the installer and open Bark from the Start menu. New versions are published here.",
+			install:
+				"Run the installer and open Bark from the Start menu. It keeps itself up to date after that.",
 			requirements: "Windows 10 or later · 64-bit",
 		})),
 		Match.when("Linux", () => ({
@@ -65,7 +66,7 @@ export const downloadsFor = (platform: Platform): Downloads =>
 				{ label: ".tar.gz ARM64", href: packed("linux", "arm64", "tar.gz") },
 			],
 			install:
-				"Make the AppImage executable and run it, or install the .deb. New versions are published here.",
+				"Make the AppImage executable and run it, or install the .deb. Either keeps itself up to date.",
 			requirements: "64-bit Intel and AMD, or ARM64",
 		})),
 		Match.exhaustive,

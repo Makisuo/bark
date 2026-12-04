@@ -2,7 +2,8 @@ name: Release
 
 # Releases Bark: bumps the version on main and tags it, packs the signed, notarized Mac app
 # (scripts/pack-mac.sh) and the Windows and Linux builds (desktop-builds.yaml), publishes them all as a
-# release on the public releases repo. Deploy barkbrowser.com after it, from a Mac signed in to Wrangler
+# release on the public releases repo, with each platform's update feed (RELEASES.json for the Mac,
+# latest*.yml for Windows and Linux). Deploy barkbrowser.com after it, from a Mac signed in to Wrangler
 # (`bun run deploy` in apps/web): its downloads link to the release.
 #
 # Secrets it needs:
@@ -151,6 +152,6 @@ jobs:
                   NOTES: ${{ inputs.notes }}
               run: |
                   ls -la release
-                  BODY="Bark $VERSION for Mac (Apple Silicon, macOS 13+, signed and notarized), Windows (x64) and Linux (x64 and ARM64). On the Mac, open the DMG and drag Bark to Applications; it updates itself after that. Windows and Linux builds are not signed yet and don't update themselves: get new versions from https://barkbrowser.com."
+                  BODY="Bark $VERSION for Mac (Apple Silicon, macOS 13+, signed and notarized), Windows (x64) and Linux (x64 and ARM64). On the Mac, open the DMG and drag Bark to Applications; it updates itself after that. On Windows, run the installer; on Linux, run the AppImage or install the .deb. Each updates itself after that (the portable zip and the tarball don't). Windows and Linux builds are not signed yet."
                   [[ -z $NOTES ]] || BODY+=$'\n\n'"$NOTES"
                   gh release create $TAG release/* -R $RELEASES_REPO --target main --title "Bark $VERSION" --notes "$BODY"

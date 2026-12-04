@@ -5,9 +5,11 @@
  *
  * Builds the UI, the shell and the `bark` command line tool, stages them as the app, and hands that to
  * electron-builder, which writes to `release/`: an NSIS installer and a zip for Windows, an AppImage, a
- * .deb and a tarball for Linux. Run it on the platform it packs for (CI does, in `desktop-builds.yaml`):
- * electron-builder cannot set a Windows app's icon or version without Windows. Nothing is signed, and these
- * builds do not update themselves (`src/updater.ts`).
+ * .deb and a tarball for Linux, and beside them the update feed electron-updater reads (`latest.yml`,
+ * `latest-linux.yml`, `latest-linux-arm64.yml`), which the release publishes with them. The installed
+ * Windows app, the AppImage and the .deb update themselves from it (`src/updater.ts`); the zip and the
+ * tarball do not. Run it on the platform it packs for (CI does, in `desktop-builds.yaml`): electron-builder
+ * cannot set a Windows app's icon or version without Windows. Nothing is signed.
  */
 import { cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -28,6 +30,7 @@ if (!isPlatform(platform)) fail("usage: package.ts <win|linux> [x64|arm64]")
 if (arch !== "x64" && arch !== "arm64") fail(`cannot pack for ${arch}: use x64 or arm64`)
 
 const ROOT = resolve(import.meta.dirname, "../../..")
+const RELEASES_REPO = process.env.BARK_RELEASES_REPO ?? "Makisuo/bark-releases"
 const SHELL = join(ROOT, "apps/shell")
 
 const run = (cmd: Array<string>, cwd = ROOT) => {
@@ -82,7 +85,7 @@ try {
 				description: "A Chromium browser in the spirit of Arc",
 				author: { name: "Bark" },
 				// The .deb needs one: the public releases, where these builds are downloaded from.
-				homepage: `https://github.com/${process.env.BARK_RELEASES_REPO ?? "Makisuo/bark-releases"}`,
+				homepage: `https://github.com/${RELEASES_REPO}`,
 				type: "module",
 				main: "dist/main.js",
 				dependencies: Object.fromEntries(keep.map((name) => [name, shell.dependencies[name]])),
@@ -111,7 +114,10 @@ try {
 		// The arch written out, as electron-builder names x64 `x86_64` in an AppImage and `amd64` in a .deb:
 		// the landing page links to each file by this name (`apps/web/src/downloads.ts`).
 		artifactName: `Bark-\${version}-\${os}-${arch}.\${ext}`,
-		publish: null,
+		// Where the feed is read from, the latest release (`src/updates.ts`). Nothing is uploaded from here
+		// (`--publish never`): this makes electron-builder write the `latest*.yml` the updater reads, and the
+		// `package-type` that tells a .deb's Bark how it was installed.
+		publish: { provider: "generic", url: `https://github.com/${RELEASES_REPO}/releases/latest/download` },
 		win: { target: ["nsis", "zip"] },
 		nsis: { oneClick: false, allowToChangeInstallationDirectory: true },
 		linux: {

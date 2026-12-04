@@ -53,4 +53,5 @@ jobs:
                       release/Bark-*.AppImage
                       release/Bark-*.deb
                       release/Bark-*.tar.gz
+                      release/latest*.yml
                   if-no-files-found: error

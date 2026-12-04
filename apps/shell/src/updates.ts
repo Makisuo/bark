@@ -1,12 +1,18 @@
 /**
- * The pure part of Bark's updates (`updater.ts` runs them): how the state moves with what Squirrel.Mac
- * reports, versions, where Bark looks, and the feed `scripts/release.sh` publishes.
+ * The pure part of Bark's updates (`updater.ts` runs them): how the state moves with what the updater
+ * reports, versions, where Bark looks, how this copy of Bark can update, and the feed
+ * `scripts/release.sh` publishes.
  *
- * The feed is a static file in Squirrel.Mac's JSON format (`serverType: "json"`), uploaded with each
- * release to the public releases repo and read from its latest release, so no server of our own is
- * needed. Squirrel reads `currentRelease`; when it is not the running version and not older, it downloads
- * the zip that `releases[].updateTo.url` of that version names, checks its code signature against the
- * running app's, and installs it when Bark quits.
+ * Every feed is a static file uploaded with each release to the public releases repo and read from its
+ * latest release, so no server of our own is needed:
+ *
+ * - On the Mac, `RELEASES.json` in Squirrel.Mac's JSON format (`serverType: "json"`). Squirrel reads
+ *   `currentRelease`; when it is not the running version and not older, it downloads the zip that
+ *   `releases[].updateTo.url` of that version names, checks its code signature against the running app's,
+ *   and installs it when Bark quits.
+ * - On Windows and Linux, electron-updater's `latest.yml`, `latest-linux.yml` and
+ *   `latest-linux-arm64.yml`, which electron-builder writes beside the builds (`scripts/package.ts`). It
+ *   downloads the installer, AppImage or .deb they name, checks its SHA-512, and installs it when Bark quits.
  */
 import type { UpdateState, UpdateStatus } from "@bark/protocol"
 import { Match } from "effect"
@@ -18,7 +24,7 @@ const FEED_FILE = "RELEASES.json"
 /** The latest release's feed: GitHub redirects `latest/download` to the newest release's asset. */
 export const DEFAULT_FEED_URL = `https://github.com/${RELEASES_REPO}/releases/latest/download/${FEED_FILE}`
 
-/** What Squirrel.Mac (Electron's `autoUpdater`) reports, and the timer that clears a finished message. */
+/** What the updater (Squirrel.Mac, or electron-updater on Windows and Linux) reports, and the timer that clears a finished message. */
 export type UpdateEvent =
 	| { readonly _tag: "CheckStarted"; readonly manual: boolean }
 	| { readonly _tag: "Available" }
@@ -96,6 +102,60 @@ export const installProblem = (appPath: string): string | undefined =>
 	appPath.startsWith("/Volumes/") || appPath.includes("/AppTranslocation/")
 		? "Updates need Bark in Applications. Drag it there from the disk image and open it again."
 		: undefined
+
+/**
+ * How this copy of Bark updates itself, from where it runs:
+ *
+ * - `Squirrel`: the Mac app, with Electron's own `autoUpdater`.
+ * - `Nsis`: Windows, installed by the installer, which electron-updater runs again, silently, to update.
+ * - `AppImage`: Linux, run as an AppImage (which sets `APPIMAGE`), replaced with the new one.
+ * - `Deb`: Linux, installed from the .deb (electron-builder leaves `resources/package-type` saying so),
+ *   which electron-updater installs with `pkexec`, asking for the password.
+ * - `Cannot`: a copy that has nothing to update with, and what to tell the user.
+ */
+export type UpdateRoute =
+	| { readonly _tag: "Squirrel" }
+	| { readonly _tag: "Nsis" }
+	| { readonly _tag: "AppImage" }
+	| { readonly _tag: "Deb" }
+	| { readonly _tag: "Cannot"; readonly message: string }
+
+/** What `routeOf` needs to know about where Bark runs. */
+export interface Installation {
+	readonly platform: NodeJS.Platform
+	/** Where an AppImage runs from (its `APPIMAGE`), if Bark is one. */
+	readonly appImage: string | undefined
+	/** What `resources/package-type` says, if electron-builder left one. */
+	readonly packageType: string | undefined
+	/** Whether the Windows installer's uninstaller sits beside Bark, so it was installed, not unzipped. */
+	readonly installed: boolean
+}
+
+const DOWNLOAD_INSTEAD = "Download the new version from barkbrowser.com."
+
+/** How this copy of Bark updates itself (`UpdateRoute`). */
+export const routeOf = (where: Installation): UpdateRoute => {
+	if (where.platform === "darwin") return { _tag: "Squirrel" }
+	if (where.platform === "win32")
+		return where.installed
+			? { _tag: "Nsis" }
+			: { _tag: "Cannot", message: `The portable Bark does not update itself. ${DOWNLOAD_INSTEAD}` }
+	if (where.platform === "linux") {
+		if (where.appImage !== undefined && where.appImage !== "") return { _tag: "AppImage" }
+		if (where.packageType === "deb") return { _tag: "Deb" }
+		return {
+			_tag: "Cannot",
+			message: `Bark updates itself as an AppImage or from the .deb, not from the tarball. ${DOWNLOAD_INSTEAD}`,
+		}
+	}
+	return { _tag: "Cannot", message: `Bark does not update itself here. ${DOWNLOAD_INSTEAD}` }
+}
+
+/**
+ * The folder electron-updater reads `latest*.yml` from: the one the feed is in, so `BARK_UPDATE_URL`
+ * names one place for every platform (a local folder serving `RELEASES.json` and the `latest*.yml`).
+ */
+export const feedFolderOf = (feedUrl: string): string => new URL(".", feedUrl).href
 
 /** The message Squirrel.Mac gives when the app is on a read-only volume. */
 export const isReadOnlyError = (message: string) => /read-only volume/i.test(message)

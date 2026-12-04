@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest"
 import {
 	compareVersions,
 	DEFAULT_FEED_URL,
+	feedFolderOf,
 	feedUrlOf,
+	type Installation,
 	installProblem,
 	isReadOnlyError,
 	releasesFeed,
+	routeOf,
 	stepUpdate,
 	type UpdateEvent,
 	zipUrlOf,
@@ -114,6 +117,48 @@ describe("feedUrlOf", () => {
 			"http://localhost:8000/RELEASES.json",
 		)
 		expect(feedUrlOf({ BARK_UPDATES: "0", BARK_UPDATE_URL: "http://localhost:8000/x" })).toBeUndefined()
+	})
+})
+
+describe("feedFolderOf", () => {
+	it("reads electron-updater's feeds from the folder the Mac's is in", () => {
+		expect(feedFolderOf(DEFAULT_FEED_URL)).toBe(
+			"https://github.com/Makisuo/bark-releases/releases/latest/download/",
+		)
+		expect(feedFolderOf("http://localhost:8000/RELEASES.json")).toBe("http://localhost:8000/")
+	})
+})
+
+describe("routeOf", () => {
+	const at = (where: Partial<Installation>): Installation => ({
+		platform: "linux",
+		appImage: undefined,
+		packageType: undefined,
+		installed: false,
+		...where,
+	})
+
+	it("updates the Mac app with Squirrel", () => {
+		expect(routeOf(at({ platform: "darwin" }))._tag).toBe("Squirrel")
+	})
+
+	it("updates Windows only where the installer put Bark", () => {
+		expect(routeOf(at({ platform: "win32", installed: true }))._tag).toBe("Nsis")
+		expect(routeOf(at({ platform: "win32" }))).toEqual({
+			_tag: "Cannot",
+			message: expect.stringMatching(/portable/),
+		})
+	})
+
+	it("updates an AppImage, or Bark installed from the .deb, but not the tarball", () => {
+		expect(routeOf(at({ appImage: "/home/ada/Bark.AppImage" }))._tag).toBe("AppImage")
+		// An AppImage's Bark is updated as one, whatever else it says.
+		expect(routeOf(at({ appImage: "/home/ada/Bark.AppImage", packageType: "deb" }))._tag).toBe("AppImage")
+		expect(routeOf(at({ packageType: "deb" }))._tag).toBe("Deb")
+		expect(routeOf(at({ appImage: "" }))).toEqual({
+			_tag: "Cannot",
+			message: expect.stringMatching(/tarball/),
+		})
 	})
 })
 
