@@ -2,7 +2,7 @@
  * Chromium's pages, by way of Electron's `WebContents`: each is wrapped once as the engine's `Page`, its
  * events as a stream and its handlers kept for the listeners Electron calls synchronously.
  */
-import { Effect, Option, Queue, Stream } from "effect"
+import { Effect, Match, Option, Queue, Stream } from "effect"
 import { nativeImage, type WebContents, webFrameMain, type WebFrameMain } from "electron"
 import { join } from "node:path"
 import {
@@ -56,7 +56,11 @@ const requestOf = (params: Electron.ContextMenuParams): ContextMenuRequest => {
 	return request
 }
 
-const frameOf = (frame: WebFrameMain): Frame => ({
+/**
+ * The engine's frame for `frame`. With `ready`, the frame has a new document whose `dom-ready` was
+ * listened for as it committed, so a document ready before anyone waits is not missed.
+ */
+const frameOf = (frame: WebFrameMain, ready?: Promise<void>): Frame => ({
 	url: () => (frame.isDestroyed() ? "" : frame.url),
 	isDestroyed: () => frame.isDestroyed(),
 	run: (code, userGesture = false) =>
@@ -68,13 +72,16 @@ const frameOf = (frame: WebFrameMain): Frame => ({
 					: frame.executeJavaScript(code, userGesture),
 			catch: (cause) => new ScriptFailed({ cause }),
 		}),
-	domReady: Effect.callback<void>((resume) => {
-		const ready = () => resume(Effect.void)
-		frame.once("dom-ready", ready)
-		return Effect.sync(() => {
-			frame.off("dom-ready", ready)
-		})
-	}),
+	domReady:
+		ready === undefined
+			? Effect.callback<void>((resume) => {
+					const done = () => resume(Effect.void)
+					frame.once("dom-ready", done)
+					return Effect.sync(() => {
+						frame.off("dom-ready", done)
+					})
+				})
+			: Effect.promise(() => ready),
 })
 
 /** Listens on `contents` until the stream's scope closes. */
@@ -149,7 +156,15 @@ const eventsOf = (contents: WebContents): Stream.Stream<PageEvent> =>
 						PageEvent.FrameNavigated({
 							url,
 							mainFrame,
-							frame: frame === undefined ? undefined : frameOf(frame),
+							frame:
+								frame === undefined
+									? undefined
+									: frameOf(
+											frame,
+											new Promise<void>((resolve) =>
+												frame.once("dom-ready", () => resolve()),
+											),
+										),
 						}),
 					)
 				},
@@ -293,6 +308,12 @@ export const pageOf = (contents: WebContents): Page => {
 		if (handlers.beforeUnload?.() === true) event.preventDefault()
 	})
 	const history = contents.navigationHistory
+	/** A command on a destroyed page does nothing, where Electron would throw. */
+	const alive =
+		<Args extends ReadonlyArray<unknown>>(command: (...args: Args) => void) =>
+		(...args: Args) => {
+			if (!contents.isDestroyed()) command(...args)
+		}
 	const page: Page = {
 		id: PageId.make(contents.id),
 		events: eventsOf(contents),
@@ -305,9 +326,9 @@ export const pageOf = (contents: WebContents): Page => {
 		isLoading: () => !contents.isDestroyed() && contents.isLoading(),
 		isAudible: () => !contents.isDestroyed() && contents.isCurrentlyAudible(),
 		isMuted: () => !contents.isDestroyed() && contents.isAudioMuted(),
-		setMuted: (muted) => contents.setAudioMuted(muted),
+		setMuted: alive((muted) => contents.setAudioMuted(muted)),
 		zoom: () => contents.getZoomFactor(),
-		setZoom: (factor) => contents.setZoomFactor(factor),
+		setZoom: alive((factor) => contents.setZoomFactor(factor)),
 		// A load that fails says so in `did-fail-load`, which the page's events carry.
 		load: (url) => void contents.loadURL(url).catch(() => undefined),
 		loadAndWait: (url) => Effect.promise(() => contents.loadURL(url).catch(() => undefined)),
@@ -330,30 +351,39 @@ export const pageOf = (contents: WebContents): Page => {
 		}),
 		canGoBack: () => !contents.isDestroyed() && history.canGoBack(),
 		canGoForward: () => !contents.isDestroyed() && history.canGoForward(),
-		goBack: () => history.goBack(),
-		goForward: () => history.goForward(),
-		reload: () => contents.reload(),
-		reloadIgnoringCache: () => contents.reloadIgnoringCache(),
-		focus: () => contents.focus(),
+		goBack: alive(() => history.goBack()),
+		goForward: alive(() => history.goForward()),
+		reload: alive(() => contents.reload()),
+		reloadIgnoringCache: alive(() => contents.reloadIgnoringCache()),
+		focus: alive(() => contents.focus()),
 		close: (askFirst = false) => {
 			if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: askFirst })
 		},
-		setBackgroundThrottling: (throttled) => contents.setBackgroundThrottling(throttled),
+		setBackgroundThrottling: alive((throttled) => contents.setBackgroundThrottling(throttled)),
 		send: (channel, payload) => {
 			if (!contents.isDestroyed()) contents.send(channel, payload)
 		},
-		find: (text, forward, findNext) => contents.findInPage(text, { forward, findNext }),
-		stopFinding: (selection) =>
-			contents.stopFindInPage(selection === "Keep" ? "keepSelection" : "clearSelection"),
-		print: () => contents.print(),
+		find: (text, forward, findNext) =>
+			contents.isDestroyed() ? -1 : contents.findInPage(text, { forward, findNext }),
+		stopFinding: alive((selection: "Keep" | "Clear") =>
+			contents.stopFindInPage(
+				Match.value(selection).pipe(
+					Match.when("Keep", () => "keepSelection" as const),
+					Match.when("Clear", () => "clearSelection" as const),
+					Match.exhaustive,
+				),
+			),
+		),
+		print: alive(() => contents.print()),
 		isDevToolsOpen: () => !contents.isDestroyed() && contents.isDevToolsOpened(),
-		openDevTools: (detached = false) =>
+		openDevTools: alive((detached = false) =>
 			detached ? contents.openDevTools({ mode: "detach" }) : contents.openDevTools(),
-		inspectElement: (x, y) => contents.inspectElement(x, y),
-		copyImageAt: (x, y) => contents.copyImageAt(x, y),
-		replaceMisspelling: (word) => contents.replaceMisspelling(word),
-		learnSpelling: (word) => void contents.session.addWordToSpellCheckerDictionary(word),
-		startDrag: (file, icon) => {
+		),
+		inspectElement: alive((x, y) => contents.inspectElement(x, y)),
+		copyImageAt: alive((x, y) => contents.copyImageAt(x, y)),
+		replaceMisspelling: alive((word) => contents.replaceMisspelling(word)),
+		learnSpelling: alive((word) => void contents.session.addWordToSpellCheckerDictionary(word)),
+		startDrag: alive((file, icon) => {
 			const picture =
 				icon === undefined
 					? nativeImage.createFromPath(APP_ICON)
@@ -367,7 +397,7 @@ export const pageOf = (contents: WebContents): Page => {
 					height: Math.round(height * scale),
 				}),
 			})
-		},
+		}),
 		capture: Effect.tryPromise({
 			try: () => contents.capturePage(),
 			catch: (cause) => new CaptureFailed({ cause }),
@@ -376,7 +406,8 @@ export const pageOf = (contents: WebContents): Page => {
 				image.isEmpty() ? Option.none() : Option.some(new Uint8Array(image.toPNG())),
 			),
 		),
-		frames: () => (contents.isDestroyed() ? [] : contents.mainFrame.framesInSubtree.map(frameOf)),
+		frames: () =>
+			contents.isDestroyed() ? [] : contents.mainFrame.framesInSubtree.map((frame) => frameOf(frame)),
 		run: (code, userGesture = false) =>
 			Effect.tryPromise({
 				// BOUNDARY: what the script evaluated to.

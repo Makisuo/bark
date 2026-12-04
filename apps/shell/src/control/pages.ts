@@ -13,7 +13,7 @@
 import { ControlError, type ControlErrorReason, normalizeRef, type PageStatus } from "@bark/control"
 import type { TabId } from "@bark/protocol"
 import { Effect, Match, Option, Schedule, Schema, Semaphore, Stream } from "effect"
-import { type DevTools, DevToolsEvent, type Page, PageEvent } from "../engine/Engine.ts"
+import { type DevTools, DevToolsEvent, forEachEvent, type Page, PageEvent } from "../engine/Engine.ts"
 import { parseChord } from "./keys.ts"
 import { lookupExpression, type PageRequest, runPage } from "./page-script.ts"
 import { findPattern, renderSnapshot, SnapshotNode } from "./snapshot.ts"
@@ -324,61 +324,76 @@ export const makePages = (
 		}
 		controls.set(id, control)
 		runFork(
-			Stream.runForEach(tab.events, (event) =>
-				Effect.sync(() => {
-					if (!PageEvent.$is("Navigated")(event)) return
-					control.navigations++
-					// Every document of the page is new: what refs named is gone, and they fail as stale.
-					control.refs.clear()
-				}),
+			forEachEvent(
+				tab.events,
+				(event) =>
+					Effect.sync(() => {
+						if (!PageEvent.$is("Navigated")(event)) return
+						control.navigations++
+						// Every document of the page is new: what refs named is gone, and they fail as stale.
+						control.refs.clear()
+					}),
+				"A driven tab's event",
 			).pipe(Effect.ensuring(Effect.sync(() => controls.delete(id)))),
 		)
 		if (Option.isNone(tab.devTools)) return control
 		const client = tab.devTools.value
 		runFork(
-			Stream.runForEach(client.events, (event) =>
-				Effect.sync(() =>
-					DevToolsEvent.$match(event, {
-						Detached: () => {
-							control.debugging = false
-							control.dialog = null
-							control.sessions.clear()
-						},
-						// BOUNDARY: the protocol's event parameters arrive untyped and are decoded here.
-						Message: ({ method, params, sessionId: session }) => {
-							if (method === "Target.attachedToTarget") {
-								const attached = Schema.decodeUnknownOption(AttachedToTarget)(params)
-								if (attached._tag === "Some" && attached.value.targetInfo.type === "iframe") {
-									const frameSession = attached.value.sessionId
-									control.sessions.set(attached.value.targetInfo.targetId, frameSession)
-									// Frames inside it, and its dialogs; a frame that is already gone again does not
-									// matter.
-									runFork(
-										send(client, "Target.setAutoAttach", AUTO_ATTACH, frameSession).pipe(
-											Effect.andThen(send(client, "Page.enable", {}, frameSession)),
-											Effect.ignore,
-										),
-									)
-								}
-							}
-							if (method === "Target.detachedFromTarget") {
-								const detached = Schema.decodeUnknownOption(DetachedFromTarget)(params)
-								if (detached._tag === "Some")
-									for (const [frame, each] of control.sessions)
-										if (each === detached.value.sessionId) control.sessions.delete(frame)
-							}
-							if (method === "Page.javascriptDialogOpening") {
-								const opening = Schema.decodeUnknownOption(DialogOpening)(params)
-								if (opening._tag === "Some")
-									control.dialog = {
-										text: `${opening.value.type}: ${opening.value.message}`,
-										session,
+			forEachEvent(
+				client.events,
+				(event) =>
+					Effect.sync(() =>
+						DevToolsEvent.$match(event, {
+							Detached: () => {
+								control.debugging = false
+								control.dialog = null
+								control.sessions.clear()
+							},
+							// BOUNDARY: the protocol's event parameters arrive untyped and are decoded here.
+							Message: ({ method, params, sessionId: session }) => {
+								if (method === "Target.attachedToTarget") {
+									const attached = Schema.decodeUnknownOption(AttachedToTarget)(params)
+									if (
+										attached._tag === "Some" &&
+										attached.value.targetInfo.type === "iframe"
+									) {
+										const frameSession = attached.value.sessionId
+										control.sessions.set(attached.value.targetInfo.targetId, frameSession)
+										// Frames inside it, and its dialogs; a frame that is already gone again does not
+										// matter.
+										runFork(
+											send(
+												client,
+												"Target.setAutoAttach",
+												AUTO_ATTACH,
+												frameSession,
+											).pipe(
+												Effect.andThen(send(client, "Page.enable", {}, frameSession)),
+												Effect.ignore,
+											),
+										)
 									}
-							}
-							if (method === "Page.javascriptDialogClosed") control.dialog = null
-						},
-					}),
-				),
+								}
+								if (method === "Target.detachedFromTarget") {
+									const detached = Schema.decodeUnknownOption(DetachedFromTarget)(params)
+									if (detached._tag === "Some")
+										for (const [frame, each] of control.sessions)
+											if (each === detached.value.sessionId)
+												control.sessions.delete(frame)
+								}
+								if (method === "Page.javascriptDialogOpening") {
+									const opening = Schema.decodeUnknownOption(DialogOpening)(params)
+									if (opening._tag === "Some")
+										control.dialog = {
+											text: `${opening.value.type}: ${opening.value.message}`,
+											session,
+										}
+								}
+								if (method === "Page.javascriptDialogClosed") control.dialog = null
+							},
+						}),
+					),
+				"A driven tab's DevTools event",
 			),
 		)
 		return control

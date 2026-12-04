@@ -11,7 +11,12 @@ import { type ExtensionPopup, ControlError, type ControlErrorReason } from "@bar
 import { CONTENT_INSET, TabId } from "@bark/protocol"
 import { Effect, Stream } from "effect"
 import type { Browser } from "../browser.ts"
-import type { ExtensionPopup as EnginePopup, Page, Session } from "../engine/Engine.ts"
+import {
+	type ExtensionPopup as EnginePopup,
+	forEachEvent,
+	type Page,
+	type Session,
+} from "../engine/Engine.ts"
 
 /** How long an extension has to open its popup, and the popup to load. */
 const OPEN_TIMEOUT_MS = 5_000
@@ -53,17 +58,20 @@ export const makePopups = (
 		if (watched.has(session)) return
 		watched.add(session)
 		runFork(
-			Stream.runForEach(session.extensions.popups, (popup) =>
-				Effect.sync(() => {
-					// `p` and its page's id: tab ids are plain numbers, and the two must never be confused.
-					const id = TabId.make(`p${popup.page.id}`)
-					popups.set(id, { popup, session, held: false })
-					runFork(
-						Stream.runDrain(popup.page.events).pipe(
-							Effect.ensuring(Effect.sync(() => popups.delete(id))),
-						),
-					)
-				}),
+			forEachEvent(
+				session.extensions.popups,
+				(popup) =>
+					Effect.sync(() => {
+						// `p` and its page's id: tab ids are plain numbers, and the two must never be confused.
+						const id = TabId.make(`p${popup.page.id}`)
+						popups.set(id, { popup, session, held: false })
+						runFork(
+							Stream.runDrain(popup.page.events).pipe(
+								Effect.ensuring(Effect.sync(() => popups.delete(id))),
+							),
+						)
+					}),
+				"An extension popup",
 			),
 		)
 	}

@@ -18,7 +18,7 @@
  */
 import type { CookieDetails } from "../arc-profile.ts"
 import type { Credentials, SitePermission } from "@bark/protocol"
-import { Context, Data, type Effect, type Option, Schema, type Scope, type Stream } from "effect"
+import { Context, Data, Effect, type Option, Schema, type Scope, Stream } from "effect"
 import type { MenuItem } from "./Desktop.ts"
 
 /** A page's id, which the engine gives it for as long as it lives (also once destroyed). */
@@ -254,7 +254,6 @@ export interface View {
 }
 
 export type WindowEvent = Data.TaggedEnum<{
-	Resized: {}
 	Maximized: {}
 	Focused: {}
 	Blurred: {}
@@ -282,6 +281,8 @@ export interface HostWindow {
 	readonly events: Stream.Stream<WindowEvent>
 	/** Called as the window starts to close, while its pages still answer. */
 	readonly beforeClose: (listener: () => void) => void
+	/** Called as the window's size changes, at once, so its views keep up with a live resize. */
+	readonly onResize: (listener: () => void) => void
 	/** Puts the view at `index` among the window's views, or on top of them. */
 	readonly addView: (view: View, index?: number) => void
 	readonly removeView: (view: View) => void
@@ -450,8 +451,6 @@ interface ConsoleMessage {
  */
 export interface ScriptHost {
 	readonly page: Page
-	/** What the page logs, from when the host is made. */
-	readonly console: Stream.Stream<ConsoleMessage>
 }
 
 export interface SessionOptions {
@@ -504,6 +503,8 @@ export interface EngineDefinition {
 	/** The engine's name and version, for the About panel. */
 	readonly version: string
 	readonly createWindow: (options: WindowOptions) => HostWindow
+	/** Whether any window of the app has the keyboard: a browser's, a popup's, detached DevTools. */
+	readonly hasFocus: () => boolean
 	/** The browser's window that has the keyboard, if one does. */
 	readonly focusedWindow: () => HostWindow | undefined
 	/** A view for the browser's own UI: transparent, with the UI's bridge, in the UI's own session. */
@@ -530,9 +531,24 @@ export interface EngineDefinition {
 	readonly createScriptHost: (
 		// BOUNDARY: what the script passed, and what goes back to it; the control server decodes and encodes.
 		call: (tag: string, payload: unknown) => Promise<unknown>,
+		/** Called at once with each message the page logs, so none is lost as the script ends. */
+		onConsole: (message: ConsoleMessage) => void,
 	) => Effect.Effect<ScriptHost, never, Scope.Scope>
 	/** Answers certificate questions until the scope closes. */
 	readonly handleCertificates: (handlers: CertificateHandlers) => Effect.Effect<void, never, Scope.Scope>
 }
 
 export class Engine extends Context.Service<Engine, EngineDefinition>()("bark/Engine") {}
+
+/**
+ * Handles each of the stream's events in order until it ends. A handler that throws costs that one event,
+ * logged, as an exception in an engine's listener would: the events after it are still handled.
+ */
+export const forEachEvent = <A, E, R>(
+	events: Stream.Stream<A, E, R>,
+	handle: (event: A) => Effect.Effect<void>,
+	what: string,
+) =>
+	Stream.runForEach(events, (event) =>
+		handle(event).pipe(Effect.catchDefect((defect) => Effect.logError(`${what} failed`, defect))),
+	)

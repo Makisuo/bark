@@ -14,6 +14,7 @@ import {
 	type Download as EngineDownload,
 	DownloadEvent,
 	Engine,
+	forEachEvent,
 	type HostWindow,
 	type Page,
 } from "./engine/Engine.ts"
@@ -135,24 +136,27 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 			totalBytes: item.totalBytes(),
 		})
 		runFork(
-			Stream.runForEach(item.events, (event) =>
-				Effect.sync(() =>
-					DownloadEvent.$match(event, {
-						Updated: () => {
-							const state = item.state()
-							const before = find(id)?.state
-							update(id, (each) => ({ ...each, ...progressed(), state }))
-							changed(before !== state)
-						},
-						Done: ({ state }) => {
-							items.delete(id)
-							update(id, (each) => ({ ...each, ...progressed(), state }))
-							// The Downloads stack in the Dock bounces, as it does for Safari's.
-							if (state === "Completed") desktop.downloadFinished(path)
-							changed(true)
-						},
-					}),
-				),
+			forEachEvent(
+				item.events,
+				(event) =>
+					Effect.sync(() =>
+						DownloadEvent.$match(event, {
+							Updated: () => {
+								const state = item.state()
+								const before = find(id)?.state
+								update(id, (each) => ({ ...each, ...progressed(), state }))
+								changed(before !== state)
+							},
+							Done: ({ state }) => {
+								items.delete(id)
+								update(id, (each) => ({ ...each, ...progressed(), state }))
+								// The Downloads stack in the Dock bounces, as it does for Safari's.
+								if (state === "Completed") desktop.downloadFinished(path)
+								changed(true)
+							},
+						}),
+					),
+				"A download's event",
 			),
 		)
 		item.pause()

@@ -36,7 +36,16 @@ const templateOf = (item: MenuItem): MenuItemConstructorOptions =>
 				: { ...marked, icon: nativeImage.createFromBuffer(Buffer.from(icon)) }
 		},
 		Header: ({ label }) => ({ label, enabled: false }),
-		Submenu: ({ label, items }) => ({ label, submenu: items.map(templateOf) }),
+		Submenu: ({ label, items, enabled, icon }) => {
+			const submenu: MenuItemConstructorOptions = {
+				label,
+				enabled: enabled ?? true,
+				submenu: items.map(templateOf),
+			}
+			return icon === undefined
+				? submenu
+				: { ...submenu, icon: nativeImage.createFromBuffer(Buffer.from(icon)) }
+		},
 		Edit: ({ role }) => ({
 			role: Match.value(role).pipe(
 				Match.when("Cut", () => "cut" as const),
@@ -49,7 +58,12 @@ const templateOf = (item: MenuItem): MenuItemConstructorOptions =>
 	})
 
 const boxOf = (box: MessageBox): Electron.MessageBoxOptions => ({
-	type: box.kind === "Info" ? "info" : box.kind === "Warning" ? "warning" : "question",
+	type: Match.value(box.kind).pipe(
+		Match.when("Info", () => "info" as const),
+		Match.when("Warning", () => "warning" as const),
+		Match.when("Question", () => "question" as const),
+		Match.exhaustive,
+	),
 	message: box.message,
 	detail: box.detail ?? "",
 	buttons: [...(box.buttons ?? ["OK"])],

@@ -19,7 +19,13 @@ export type MenuItem = Data.TaggedEnum<{
 	}
 	/** A label that cannot be chosen, naming what follows. */
 	Header: { readonly label: string }
-	Submenu: { readonly label: string; readonly items: ReadonlyArray<MenuItem> }
+	Submenu: {
+		readonly label: string
+		readonly items: ReadonlyArray<MenuItem>
+		readonly enabled?: boolean
+		/** A PNG drawn beside the label. */
+		readonly icon?: Uint8Array
+	}
 	/** The system's own editing items, acting on the focused page's selection. */
 	Edit: { readonly role: "Cut" | "Copy" | "Paste" }
 	Separator: {}

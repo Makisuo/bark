@@ -9,7 +9,7 @@
  * any agent's request is run, asking the user first where one would.
  */
 import { ControlError } from "@bark/control"
-import { Effect, Stream } from "effect"
+import { Effect } from "effect"
 import { Engine } from "../engine/Engine.ts"
 
 /** The most console output a run keeps, so a chatty loop does not flood the agent. */
@@ -60,20 +60,20 @@ export const runCode = (run: CodeRun) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const engine = yield* Engine
-			// A call for a request the script may not make is answered as one bark does not have.
-			const host = yield* engine.createScriptHost((tag, payload) =>
-				run.tags.includes(tag)
-					? run.call(tag, payload)
-					: Promise.resolve<CallAnswer>({
-							ok: false,
-							reason: "Invalid",
-							message: `bark has no ${tag}`,
-						}),
-			)
 			const logs: Array<string> = []
 			let logged = 0
-			yield* Stream.runForEach(host.console, ({ level, message }) =>
-				Effect.sync(() => {
+			const host = yield* engine.createScriptHost(
+				// A call for a request the script may not make is answered as one bark does not have.
+				(tag, payload) =>
+					run.tags.includes(tag)
+						? run.call(tag, payload)
+						: Promise.resolve<CallAnswer>({
+								ok: false,
+								reason: "Invalid",
+								message: `bark has no ${tag}`,
+							}),
+				// Kept as it is logged, so the lines a script logs as it ends are not lost.
+				({ level, message }) => {
 					if (logged > MAX_LOG_CHARS) return
 					// Electron's advice to its developers, not the script's output.
 					if (message.startsWith("Electron Security Warning")) return
@@ -82,8 +82,8 @@ export const runCode = (run: CodeRun) =>
 					logs.push(
 						logged > MAX_LOG_CHARS ? `${line.slice(0, 200)} … (more output was dropped)` : line,
 					)
-				}),
-			).pipe(Effect.forkScoped)
+				},
+			)
 			const started = Date.now()
 			yield* host.page.loadAndWait("about:blank")
 			const value = yield* host.page.run(wrap(run.code, run.tags), true).pipe(

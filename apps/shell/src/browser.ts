@@ -247,6 +247,7 @@ import {
 	type DeviceRequest,
 	type DisplayRequest,
 	Engine,
+	forEachEvent,
 	type PermissionRequest,
 	type Frame,
 	type HostWindow,
@@ -2693,9 +2694,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * sheets meanwhile. Runs in the page's scope, so a page that goes stops waiting for its frames.
 		 */
 		const boostFrame = (owner: Profile, frame: Frame) =>
-			Effect.andThen(
-				applyBoost(owner, frame, false),
-				Effect.andThen(frame.domReady, applyBoost(owner, frame, true)),
+			Effect.all(
+				[
+					applyBoost(owner, frame, false),
+					Effect.andThen(frame.domReady, applyBoost(owner, frame, true)),
+				],
+				{ concurrency: "unbounded", discard: true },
 			)
 
 		/** The JS a boost runs, which is none while it is off. */
@@ -3242,7 +3246,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * handler forks runs as the fiber's child, and stops with it.
 		 */
 		const watch = (contents: Page, handle: (event: PageEvent) => Effect.Effect<void>) =>
-			runFork(Stream.runForEach(contents.events, handle))
+			runFork(forEachEvent(contents.events, handle, "A page's event"))
 
 		/**
 		 * Makes `view` the tab's page: the extensions learn of it, and the browser hears what it does. A
@@ -3531,33 +3535,36 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (current()) view.setBounds(littleArcPageBounds(width, height, LITTLE_ARC_TOOLBAR_HEIGHT))
 			}
 			place()
+			littleWindow.onResize(place)
 			runFork(
-				Stream.runForEach(littleWindow.events, (event) =>
-					Effect.sync(() =>
-						Match.value(event).pipe(
-							Match.tags({
-								Resized: place,
-								// As in Arc, a Little Arc made big (the green button, or a double-click on its title
-								// bar) is wanted as a tab: its page moves into the main window. macOS says so from
-								// inside the resize, so the window is closed once that has returned.
-								Maximized: () =>
-									void setImmediate(() => {
-										if (current() && !tearingDown()) openLittleArcInWindow(id)
-									}),
-								Closed: () => {
-									little.toastWait?.interruptUnsafe()
-									// Moved into the main window, the page lives on as a tab; only the toolbar goes.
-									if (current()) {
-										littleArcs.delete(id)
-										closeLoosePage(view)
-									}
-									toolbar.page.close()
-									publish()
-								},
-							}),
-							Match.orElse(() => undefined),
+				forEachEvent(
+					littleWindow.events,
+					(event) =>
+						Effect.sync(() =>
+							Match.value(event).pipe(
+								Match.tags({
+									// As in Arc, a Little Arc made big (the green button, or a double-click on its title
+									// bar) is wanted as a tab: its page moves into the main window. macOS says so from
+									// inside the resize, so the window is closed once that has returned.
+									Maximized: () =>
+										void setImmediate(() => {
+											if (current() && !tearingDown()) openLittleArcInWindow(id)
+										}),
+									Closed: () => {
+										little.toastWait?.interruptUnsafe()
+										// Moved into the main window, the page lives on as a tab; only the toolbar goes.
+										if (current()) {
+											littleArcs.delete(id)
+											closeLoosePage(view)
+										}
+										toolbar.page.close()
+										publish()
+									},
+								}),
+								Match.orElse(() => undefined),
+							),
 						),
-					),
+					"A Little Arc's window event",
 				),
 			)
 
@@ -4361,7 +4368,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				closedSnapshot: "",
 				adding: null,
 			}
-			runFork(Stream.runForEach(profileSession.extensions.changes, () => Effect.sync(publish)))
+			yield* Stream.runForEach(profileSession.extensions.changes, () => Effect.sync(publish)).pipe(
+				Effect.forkIn(browserScope),
+			)
 
 			const ready = Effect.gen(function* () {
 				yield* profileSession.ready
@@ -4528,9 +4537,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			[...littleArcs.values()].some((little) => little.toolbar.page === sender)
 		/** Handles what pages send on `channel`, for as long as the browser runs. */
 		const onMessages = (channel: string, handle: (message: PageMessage) => void) =>
-			Stream.runForEach(engine.messages(channel), (message) => Effect.sync(() => handle(message))).pipe(
-				Effect.forkScoped,
-			)
+			forEachEvent(
+				engine.messages(channel),
+				(message) => Effect.sync(() => handle(message)),
+				channel,
+			).pipe(Effect.forkScoped)
 		yield* onMessages(Channel.ready, ({ page }) => {
 			if (!fromUi(page)) return
 			// A view that loaded again has nothing yet.
@@ -4573,45 +4584,49 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		})
 		/** Leaving Bark floats the video on screen, as leaving its tab does (`floatShownVideos`). */
 		const leftOnBlur = process.platform !== "darwin"
-		yield* Stream.runForEach(window.events, (event) =>
-			Effect.sync(() =>
-				WindowEvent.$match(event, {
-					Resized: layout,
-					// The sidebar draws the window's buttons only in full screen.
-					EnteredFullScreen: publish,
-					// Out of the window's full screen (the green button, ⌃⌘F), a page is out of its own full
-					// screen too.
-					LeftFullScreen: () => {
-						publish()
-						const page = fullScreenTab === null ? undefined : tabs.get(fullScreenTab)
-						const contents = page === undefined ? undefined : live(page)
-						fullScreenForPage = false
-						if (contents !== undefined) void runFork(exitPageFullScreen(contents))
-						if (page !== undefined) leavePageFullScreen(page.id)
-					},
-					Closed: desktop.quit,
-					// On macOS, leaving is the app no longer being the active one (`resigned` below), so a Little
-					// Arc, a detached DevTools or the floating player itself taking the focus does not count;
-					// elsewhere, the focus going to no window of Bark's.
-					Blurred: () => {
-						if (leftOnBlur)
-							setImmediate(() => {
-								if (engine.focusedWindow() === undefined) floatShownVideos()
-							})
-					},
-					Minimized: floatShownVideos,
-					Hidden: floatShownVideos,
-					Focused: () => {
-						landShownVideos()
-						// Back from another app, the folders catch up on what changed meanwhile.
-						if (performance.now() - liveFoldersReadAt > LIVE_FOLDER_STALE_MS) refreshLiveFolders()
-						// The user may have changed the default browser in System Settings meanwhile, or
-						// confirmed Bark.
-						refreshDefaultBrowser()
-					},
-					Maximized: () => undefined,
-				}),
-			),
+		window.onResize(layout)
+		yield* forEachEvent(
+			window.events,
+			(event) =>
+				Effect.sync(() =>
+					WindowEvent.$match(event, {
+						// The sidebar draws the window's buttons only in full screen.
+						EnteredFullScreen: publish,
+						// Out of the window's full screen (the green button, ⌃⌘F), a page is out of its own full
+						// screen too.
+						LeftFullScreen: () => {
+							publish()
+							const page = fullScreenTab === null ? undefined : tabs.get(fullScreenTab)
+							const contents = page === undefined ? undefined : live(page)
+							fullScreenForPage = false
+							if (contents !== undefined) void runFork(exitPageFullScreen(contents))
+							if (page !== undefined) leavePageFullScreen(page.id)
+						},
+						Closed: desktop.quit,
+						// On macOS, leaving is the app no longer being the active one (`resigned` below), so a Little
+						// Arc, a detached DevTools or the floating player itself taking the focus does not count;
+						// elsewhere, the focus going to no window of Bark's.
+						Blurred: () => {
+							if (leftOnBlur)
+								setImmediate(() => {
+									if (!engine.hasFocus()) floatShownVideos()
+								})
+						},
+						Minimized: floatShownVideos,
+						Hidden: floatShownVideos,
+						Focused: () => {
+							landShownVideos()
+							// Back from another app, the folders catch up on what changed meanwhile.
+							if (performance.now() - liveFoldersReadAt > LIVE_FOLDER_STALE_MS)
+								refreshLiveFolders()
+							// The user may have changed the default browser in System Settings meanwhile, or
+							// confirmed Bark.
+							refreshDefaultBrowser()
+						},
+						Maximized: () => undefined,
+					}),
+				),
+			"The window's event",
 		).pipe(Effect.forkScoped)
 		if (!leftOnBlur)
 			yield* Stream.runForEach(desktop.resigned, () => Effect.sync(floatShownVideos)).pipe(

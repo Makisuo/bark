@@ -4,7 +4,7 @@
  * and the Chrome Web Store (`electron-chrome-web-store`), and the preloads that bridge the UI's pages
  * (`preload.ts`) and tell the browser of a page's media (`media-preload.ts`).
  */
-import { Effect, Layer, Option, Queue, Schema, Stream } from "effect"
+import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import {
 	app,
 	BaseWindow,
@@ -78,16 +78,19 @@ const askerOf = (url: string | undefined) =>
 	url !== undefined && URL.canParse(url) && new URL(url).host !== "" ? new URL(url).host : "This page"
 
 const windowOf = (window: BaseWindow): HostWindow => {
-	const listeners: Array<() => void> = []
+	const closing: Array<() => void> = []
 	window.on("close", () => {
-		for (const listener of listeners) listener()
+		for (const listener of closing) listener()
+	})
+	const resizing: Array<() => void> = []
+	window.on("resize", () => {
+		for (const listener of resizing) listener()
 	})
 	const events = Stream.callback<WindowEvent>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
 				const emit = (event: WindowEvent) => () => void Queue.offerUnsafe(queue, event)
 				const listening: Array<[string, () => void]> = [
-					["resize", emit(WindowEvent.Resized())],
 					["maximize", emit(WindowEvent.Maximized())],
 					["focus", emit(WindowEvent.Focused())],
 					["blur", emit(WindowEvent.Blurred())],
@@ -116,7 +119,8 @@ const windowOf = (window: BaseWindow): HostWindow => {
 	)
 	const host: HostWindow = {
 		events,
-		beforeClose: (listener) => void listeners.push(listener),
+		beforeClose: (listener) => void closing.push(listener),
+		onResize: (listener) => void resizing.push(listener),
 		addView: (view, index) => {
 			const native = nativeView(view)
 			const children = window.contentView.children
@@ -143,8 +147,15 @@ const windowOf = (window: BaseWindow): HostWindow => {
 		setButtonsVisible: (visible) => {
 			if (process.platform === "darwin") window.setWindowButtonVisibility(visible)
 		},
+		// Electron's bar: -1 hides it, more than 1 is indeterminate.
 		setProgress: (progress) =>
-			window.setProgressBar(progress === null ? -1 : progress === "Indeterminate" ? 2 : progress),
+			window.setProgressBar(
+				Match.value(progress).pipe(
+					Match.when(null, () => -1),
+					Match.when("Indeterminate", () => 2),
+					Match.orElse((fraction) => fraction),
+				),
+			),
 		show: () => window.show(),
 		showInactive: () => window.showInactive(),
 		focus: () => window.focus(),
@@ -188,18 +199,27 @@ const viewFor = (native: WebContentsView): View => {
 /** The Electron menu item an extension gave, as the desktop's. */
 const menuItemOf = (item: ElectronMenuItem): MenuItem => {
 	if (item.type === "separator") return MenuItem.Separator()
-	if (item.submenu !== undefined && item.submenu !== null)
-		return MenuItem.Submenu({ label: item.label, items: item.submenu.items.map(menuItemOf) })
+	const icon = item.icon
+	const png =
+		icon === undefined || icon === null || typeof icon === "string" || icon.isEmpty()
+			? undefined
+			: new Uint8Array(icon.toPNG())
+	// An extension with several items has them under one carrying its icon.
+	if (item.submenu !== undefined && item.submenu !== null) {
+		const submenu = {
+			label: item.label,
+			enabled: item.enabled,
+			items: item.submenu.items.map(menuItemOf),
+		}
+		return png === undefined ? MenuItem.Submenu(submenu) : MenuItem.Submenu({ ...submenu, icon: png })
+	}
 	const action = {
 		label: item.label,
 		enabled: item.enabled,
 		// The extensions' items ignore what Electron passes their clicks.
 		run: () => void item.click(),
 	}
-	const icon = item.icon
-	return icon === undefined || icon === null || typeof icon === "string" || icon.isEmpty()
-		? MenuItem.Action(action)
-		: MenuItem.Action({ ...action, icon: new Uint8Array(icon.toPNG()) })
+	return png === undefined ? MenuItem.Action(action) : MenuItem.Action({ ...action, icon: png })
 }
 
 /** The engine's download for Electron's `DownloadItem`. */
@@ -290,7 +310,7 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 					details.url ?? "about:blank",
 					details.active !== false,
 				)
-				const window = windowsOfTabs.get(page) ?? lastWindow
+				const window = windowsOfTabs.get(page) ?? lastWindow ?? BaseWindow.getAllWindows()[0]
 				return window === undefined
 					? Promise.reject(new Error("No window to open the tab in"))
 					: Promise.resolve([nativeContents(page), window])
@@ -300,9 +320,10 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			removeTab: (contents) => handlers.extensions.removeTab(pageOf(contents)),
 			createWindow: (details) => {
 				handlers.extensions.createWindow(details.url === undefined ? [] : [details.url].flat())
-				return lastWindow === undefined
+				const window = lastWindow ?? BaseWindow.getAllWindows()[0]
+				return window === undefined
 					? Promise.reject(new Error("No window to open the tabs in"))
-					: Promise.resolve(lastWindow)
+					: Promise.resolve(window)
 			},
 		})
 		const extensionsPath = options.extensionsPath
@@ -418,8 +439,15 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 		 * the system's own picker chooses what is shared and this is not called.
 		 */
 		native.setDisplayMediaRequestHandler(
-			(request, callback) =>
-				void runFork(
+			(request, reply) => {
+				// Answered once: a reply that throws is not answered again as a refusal.
+				let replied = false
+				const callback = (streams: Electron.Streams | null) => {
+					if (replied) return
+					replied = true
+					reply(streams)
+				}
+				runFork(
 					Effect.gen(function* () {
 						const sources = yield* Effect.promise(() =>
 							desktopCapturer.getSources({
@@ -445,7 +473,8 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 								: { video },
 						)
 					}).pipe(Effect.catchCause(() => Effect.sync(() => callback(null)))),
-				),
+				)
+			},
 			{ useSystemPicker: true },
 		)
 		const chooseDevice = (
@@ -552,14 +581,13 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 	})
 
 /** A page view of the session's, which asks the session's handlers to sign in and pick Bluetooth devices. */
-const createPageView = (session: Session): View => {
+const createPageView = (session: Session, runFork: <A, E>(effect: Effect.Effect<A, E>) => unknown): View => {
 	const { native, handlers } = sessionOf(session)
 	const view = viewFor(
 		new WebContentsView({ webPreferences: { session: native, sandbox: true, contextIsolation: true } }),
 	)
 	const contents = view.page
 	const webContents = nativeView(view).webContents
-	const runFork = Effect.runFork
 	// Electron cancels a request to sign in that nobody answers.
 	webContents.on("login", (event, details, authInfo, callback) => {
 		event.preventDefault()
@@ -754,7 +782,13 @@ const answerScripts = () => {
 const consoleLevel = (level: string) =>
 	level === "debug" || level === "info" || level === "warning" || level === "error" ? level : "info"
 
-const createScriptHost = (call: (tag: string, payload: unknown) => Promise<unknown>) =>
+const createScriptHost = (
+	call: (tag: string, payload: unknown) => Promise<unknown>,
+	onConsole: (message: {
+		readonly level: "debug" | "info" | "warning" | "error"
+		readonly message: string
+	}) => void,
+) =>
 	Effect.acquireRelease(
 		Effect.sync(() => {
 			const window = new BrowserWindow({
@@ -770,6 +804,10 @@ const createScriptHost = (call: (tag: string, payload: unknown) => Promise<unkno
 			})
 			answerScripts()
 			scriptCalls.set(window.webContents.id, call)
+			// Heard at once, before the script's answer, so its last lines are kept.
+			window.webContents.on("console-message", ({ level, message }) =>
+				onConsole({ level: consoleLevel(level), message }),
+			)
 			return window
 		}),
 		(window) =>
@@ -777,25 +815,7 @@ const createScriptHost = (call: (tag: string, payload: unknown) => Promise<unkno
 				scriptCalls.delete(window.webContents.id)
 				window.destroy()
 			}),
-	).pipe(
-		Effect.map((window): ScriptHost => {
-			const contents = window.webContents
-			return {
-				page: pageOf(contents),
-				console: Stream.callback((queue) =>
-					Effect.acquireRelease(
-						Effect.sync(() => {
-							const logged = ({ level, message }: { level: string; message: string }) =>
-								void Queue.offerUnsafe(queue, { level: consoleLevel(level), message })
-							contents.on("console-message", logged)
-							return logged
-						}),
-						(logged) => Effect.sync(() => contents.off("console-message", logged)),
-					),
-				),
-			}
-		}),
-	)
+	).pipe(Effect.map((window): ScriptHost => ({ page: pageOf(window.webContents) })))
 
 export const ElectronEngine = Layer.effect(
 	Engine,
@@ -832,7 +852,8 @@ export const ElectronEngine = Layer.effect(
 							)
 				void loading.catch(() => undefined)
 			},
-			createPageView,
+			createPageView: (session) => createPageView(session, Effect.runForkWith(context)),
+			hasFocus: () => BaseWindow.getFocusedWindow() !== null,
 			createSession,
 			serveUi: (scheme, handler) =>
 				electronSession.defaultSession.protocol.handle(scheme, (request) =>
