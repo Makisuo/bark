@@ -12,6 +12,12 @@
  *
  * Return is the step's main button wherever the keyboard is, as it is in the sheet. A step leaves before
  * the next one shows, and when the last one has, this tells the intro, which opens the window.
+ *
+ * Before any of it shows, the intro has this rehearse (`rehearsing`): every kind of thing the steps draw,
+ * drawn once where it cannot be seen, while the cover is still and nothing can be seen to stutter. The
+ * first time a browser draws a kind of thing, a shadow or a gradient or a face of type, it builds what it
+ * draws it with, and on a Mac that has never run Bark that holds every frame for a tenth of a second or
+ * more. A first launch is that Mac, so unrehearsed each step stuttered as it came in.
  */
 import {
 	type ArcImportStep,
@@ -75,6 +81,14 @@ const OnboardingMessage = UiSchema.TaggedEnum({
 /** The last step is done, or was passed: the window can open. */
 const OnboardingEvents = UiSchema.TaggedEnum({ Finished: {} })
 
+const OnboardingProps = Schema.Struct({
+	/**
+	 * Draws the steps where they cannot be seen, rather than taking them: see the note on rehearsing above.
+	 * The one that rehearses and the one that steps are two instances, so this never changes under either.
+	 */
+	rehearsing: Schema.Boolean,
+})
+
 const OnboardingModel = Schema.Struct({
 	browser: Schema.NullOr(BrowserState),
 	step: OnboardingStep,
@@ -93,6 +107,7 @@ type OnboardingModel = typeof OnboardingModel.Type
 
 const OnboardingDef = Html.component({
 	name: "Onboarding",
+	props: OnboardingProps,
 	model: OnboardingModel,
 	message: OnboardingMessage,
 	events: OnboardingEvents,
@@ -202,7 +217,9 @@ const changedBrowserState = OnboardingDef.update("ChangedBrowserState", ($, { st
 	)
 	// Asked about an Arc that turns out not to be there, or to have nothing: the step goes by itself.
 	if ($.model.step === "Arc" && factsOf(state).arc === "Absent") return $.combine(arrived, leave)
-	return $.model.browser === null ? $.combine(arrived).run(focusStep) : $.combine(arrived)
+	return $.model.browser === null && !$.props.rehearsing
+		? $.combine(arrived).run(focusStep)
+		: $.combine(arrived)
 })
 
 const requestedPrimaryAction = OnboardingDef.update("RequestedPrimaryAction", ($) => {
@@ -239,8 +256,12 @@ const completedWaitForStepExit = OnboardingDef.update("CompletedWaitForStepExit"
 		: $.evolve({ step: next, leaving: false }).run(focusStep)
 })
 
+/** A step's title, which names the step, and the line under it. A rehearsal draws several, and names none. */
 const Heading = (h: H, title: string, detail: string) => [
-	h.h1.class("ob-title").attr("id", "ob-title").children(title),
+	h.h1
+		.class("ob-title")
+		.attrs(h.props.rehearsing ? {} : { id: "ob-title" })
+		.children(title),
 	h.p.class("ob-detail").children(detail),
 ]
 
@@ -548,14 +569,107 @@ const StepView = (h: H, model: OnboardingModel, browser: BrowserState) =>
 		Match.exhaustive,
 	)
 
-/** Where this step is among the launch's steps. */
+/**
+ * Where this step is among the launch's steps: a dot each, and a longer one over this step's. The dots
+ * after it stand further along to make it room, so going on a step only slides things, which the
+ * compositor does alone; a dot that grew would be laid out again on every frame it grew in.
+ */
 const Dots = (h: H, model: OnboardingModel) => {
 	const steps = stepsOf(model.step, factsOf(model.browser))
 	const at = steps.indexOf(model.step)
 	return h.div
 		.class("ob-dots")
 		.attrs({ role: "img", "aria-label": `Step ${at + 1} of ${steps.length}` })
-		.children(steps.map((step, index) => h.span.key(step).class("ob-dot", index === at && "current")))
+		.style({ "--ob-at": String(at) })
+		.children(
+			steps.map((step, index) => h.span.key(step).class("ob-dot", index > at && "after")),
+			h.span.key("here").class("ob-dot-here"),
+		)
+}
+
+/** A favicon to rehearse with: sixteen pixels of one colour. */
+const REHEARSED_FAVICON =
+	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR42mM4UWHznxLMMGrAqAGjBgwXAwDzF3sfL727xAAAAABJRU5ErkJggg=="
+
+const rehearsedItem = (id: string, favicon: string | null): ArcItem => ({
+	id,
+	url: "https://example.com",
+	title: "Example",
+	favicon,
+	folders: [],
+})
+
+/** An Arc with one of everything its step can draw: a tab with a favicon, one without, the rest as counts. */
+const REHEARSED_LIBRARY: ArcLibrary = {
+	favorites: [rehearsedItem("pictured", REHEARSED_FAVICON), rehearsedItem("lettered", null)],
+	spaces: [],
+	cookies: { count: 1, sites: 1 },
+	extensions: [{ id: "extension", name: "Example", icon: null, installed: false }],
+}
+
+const REHEARSED_DONE: ArcDone = {
+	_tag: "Done",
+	favorites: 1,
+	pinned: 1,
+	skipped: 1,
+	cookies: 1,
+	extensions: 1,
+	problems: ["Example"],
+}
+
+/**
+ * One backdrop of each kind the themes have. A kind is how it is drawn: by how many colours it has, which
+ * is how many gradients it is, and by whether it has grain.
+ */
+const backdropKindsOf = (browser: BrowserState): ReadonlyArray<readonly [kind: string, Backdrop]> => [
+	...new Map(
+		browser.themes
+			.map((theme) => backdropOf(theme, browser.appearance))
+			.map(
+				(backdrop) => [`${backdrop.colors.length}-${String(backdrop.grain > 0)}`, backdrop] as const,
+			),
+	),
+]
+
+/**
+ * Everything the steps draw, each in a step of its own laid over the others, at an opacity no screen shows
+ * (`.ob-rehearsal` in `styles.css`). The Arc step is there with everything ticked and with nothing, which
+ * are drawn differently, and the picture of the browser in each kind of theme. With them, what the window
+ * under the cover draws when a theme is picked: its colour fading to each kind's.
+ */
+const Rehearsal = (h: H, model: OnboardingModel, browser: BrowserState) => {
+	const unticked = { ...model, arcTabs: false, arcSignIns: false, arcExtensions: false }
+	const kinds = backdropKindsOf(browser)
+	const steps = [
+		{ name: "scanning", view: ArcScanning(h, model) },
+		{ name: "ticked", view: ArcReady(h, model, REHEARSED_LIBRARY) },
+		{ name: "unticked", view: ArcReady(h, unticked, REHEARSED_LIBRARY) },
+		{ name: "importing", view: ArcImporting(h, model, "Cookies", 1, 2) },
+		{ name: "finished", view: ArcFinished(h, model, REHEARSED_DONE) },
+		{ name: "theme", view: ThemeStep(h, model, browser) },
+		...kinds.map(([kind, backdrop]) => ({ name: `preview-${kind}`, view: [Preview(h, backdrop)] })),
+	]
+	const shown = backdropFill(shownTheme(browser).backdrop)
+	return h.div
+		.class("ob-layer ob-rehearsal")
+		.attrs({ "aria-hidden": "true", inert: "" })
+		.children(
+			steps.map(({ name, view }) =>
+				h.div.key(name).class("ob").children(h.div.class("ob-step").children(view)),
+			),
+			kinds.map(([kind, backdrop]) =>
+				h.span
+					.key(kind)
+					.class("ob-rehearsed-backdrop")
+					.style({
+						"--ob-from": shown,
+						"--ob-to": backdropFill(backdrop),
+						"--grain": grainOpacity(backdrop.grain).toFixed(3),
+					}),
+			),
+			h.span.class("ob-rehearsed-settled"),
+			Dots(h, model),
+		)
 }
 
 export const OnboardingNoDeps = OnboardingDef.make({
@@ -578,14 +692,15 @@ export const OnboardingNoDeps = OnboardingDef.make({
 		ClickedTheme: ($, { id }) => ($.model.leaving ? $.model : $.run(selectTheme(id))),
 		CompletedWaitForStepExit: completedWaitForStepExit,
 	},
-	subscriptions: ({ model }) => [
+	subscriptions: ({ model, props }) => [
 		Subscription.make(
 			"browserState",
 			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.states)).pipe(
 				Stream.map((state) => OnboardingMessage.ChangedBrowserState({ state })),
 			),
 		),
-		!model.finished &&
+		!props.rehearsing &&
+			!model.finished &&
 			HtmlSubscription.onDocument(
 				"keydown",
 				// Cancelled, so the focused button took it and keeps it from pressing that button too.
@@ -600,6 +715,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
 		const { browser } = model
 		// Nothing to show until the shell has said how the browser is, a frame or two after the mark is built.
 		if (browser === null) return h.div.class("ob-layer")
+		if (h.props.rehearsing) return Rehearsal(h, model, browser)
 		return h.div.class("ob-layer").children(
 			h.div
 				.ref(StepBox)

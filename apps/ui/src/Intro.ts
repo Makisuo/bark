@@ -42,8 +42,8 @@ const IntroMessage = UiSchema.TaggedEnum({
 })
 
 /**
- * `Starting` until the shell first says whether the intro plays. At launch `Covering` while the window
- * comes up with only the cover on it. `Building` while the dog is put together, `Built` once it is and the
+ * `Starting` until the shell first says whether the intro plays. `Covering` while only the cover shows:
+ * at launch while the window comes up, and before any onboarding while its steps are rehearsed unseen. `Building` while the dog is put together, `Built` once it is and the
  * shell was asked to close the overlay, and `Opening` while the window opens through it, whether the build
  * finished or was cut short. A first launch goes from `Building` to `Onboarding` instead, for as long as
  * its steps take, and then to `Returning` while the dog comes back to the middle to be opened through.
@@ -76,13 +76,21 @@ const IntroDef = Html.component({ name: "Intro", model: IntroModel, message: Int
 
 /** Frames no further apart than this are a window drawing smoothly, at any refresh rate from 60 Hz up. */
 const STEADY_FRAME_MS = 25
+/** On a slower screen, frames this many times its quickest apart are still that screen drawing smoothly. */
+const STEADY_FRAME_SLACK = 1.5
 /** How many of them in a row it takes to say so. */
 const STEADY_FRAMES = 6
+/** The cover holds as long as its rehearsal runs (`.intro-rehearsal` in `styles.css`) before it looks at its frames. */
+const REHEARSAL = "450 millis"
 
 /**
  * Waits for the window to be showing and drawing smoothly. A page draws no frames while its window is
- * hidden, and uneven ones while it appears, so a run of even frames is a window that is up. It gives up
- * after a second, for a window that never settles.
+ * hidden, and uneven ones while it appears or while something is drawn for the first time (the build and
+ * the onboarding are rehearsed under the cover just then), so a run of even frames is a window that is up
+ * and ready to animate. On a Mac that has run Bark before that is a few frames. On one that has not, the
+ * GPU spends seconds building what it draws with, and holds every frame while it does: the still cover
+ * waits those out, where the dog would be put together in jolts and out of step with its sound. It gives
+ * up after four seconds, for a window that never settles, and starts looking once the rehearsal has run.
  */
 class WaitForWindow extends Command.Service<WaitForWindow>()("intro/WaitForWindow", {
 	args: {},
@@ -92,17 +100,28 @@ class WaitForWindow extends Command.Service<WaitForWindow>()("intro/WaitForWindo
 	static readonly layer = this.toLayer(
 		Effect.succeed(() =>
 			Effect.callback<void>((resume) => {
-				let last = 0
+				let last: number | null = null
 				let steady = 0
+				let quickest = Number.POSITIVE_INFINITY
 				const frame = (now: number) => {
-					steady = now - last <= STEADY_FRAME_MS ? steady + 1 : 0
+					if (last !== null) {
+						const gap = now - last
+						quickest = Math.min(quickest, gap)
+						steady =
+							gap <= Math.max(STEADY_FRAME_MS, quickest * STEADY_FRAME_SLACK) ? steady + 1 : 0
+					}
 					last = now
 					if (steady >= STEADY_FRAMES) resume(Effect.void)
 					else handle = requestAnimationFrame(frame)
 				}
 				let handle = requestAnimationFrame(frame)
 				return Effect.sync(() => cancelAnimationFrame(handle))
-			}).pipe(Effect.timeoutOption("1 second"), Effect.as(IntroMessage.CompletedWaitForWindow())),
+			}).pipe(
+				Effect.timeoutOption("4 seconds"),
+				// Only once the rehearsal has run: the first frames are even before its drawing reaches the GPU.
+				(steady) => Effect.andThen(Effect.sleep(REHEARSAL), steady),
+				Effect.as(IntroMessage.CompletedWaitForWindow()),
+			),
 		),
 	)
 }
@@ -173,11 +192,16 @@ const changedBrowserState = IntroDef.update("ChangedBrowserState", ($, { state }
 	const onboarding = state.overlay?._tag === "Intro" && state.overlay.onboarding
 	const scheme = shownTheme(state).backdrop.scheme
 	// Asked for with the browser showing: the window is up, so it builds at once.
-	const replay = () =>
+	const rebuild = () =>
 		$.evolve({ phase: "Building", replay: true, onboarding, scheme })
 			.run(WaitForBuild.make({}))
 			.run(WaitForFirstBeat.make({}))
 			.run(started)
+	// With steps to follow, the cover fades in first and holds still while they are rehearsed, as at launch.
+	const recover = () =>
+		$.evolve({ phase: "Covering", replay: true, onboarding, scheme })
+			.run(started)
+			.run(WaitForWindow.make({}))
 	return Match.value($.model.phase).pipe(
 		Match.when("Starting", () =>
 			// The shell hears that the cover is drawn, shows the window, and the build waits for it.
@@ -187,7 +211,7 @@ const changedBrowserState = IntroDef.update("ChangedBrowserState", ($, { state }
 						.run(WaitForWindow.make({}))
 				: $.evolve({ phase: "Idle" }),
 		),
-		Match.when("Idle", () => (asked ? replay() : $.model)),
+		Match.when("Idle", () => (!asked ? $.model : onboarding ? recover() : rebuild())),
 		Match.when("Covering", () =>
 			asked ? $.model : $.evolve({ phase: "Opening" }).run(WaitForOpening.make({})),
 		),
@@ -208,7 +232,13 @@ const changedBrowserState = IntroDef.update("ChangedBrowserState", ($, { state }
 			asked ? $.model : $.evolve({ phase: "Opening" }).run(WaitForOpening.make({})),
 		),
 		// Asked for again while it opens: it starts over, and what is left of its sound makes way.
-		Match.when("Opening", () => (asked ? replay().run(FadeIntroSound.make({})) : $.model)),
+		Match.when("Opening", () =>
+			!asked
+				? $.model
+				: onboarding
+					? recover().run(FadeIntroSound.make({}))
+					: rebuild().run(FadeIntroSound.make({})),
+		),
 		Match.exhaustive,
 	)
 })
@@ -272,6 +302,19 @@ const IntroNoDeps = IntroDef.make({
 		// The cover alone while the window comes up; the pieces start to move as they are drawn.
 		const built = model.phase !== "Covering"
 		const stepping = model.phase === "Onboarding" || model.phase === "Returning"
+		const wash = () =>
+			h.span
+				.class("intro-wash")
+				.children(FIELDS.map((field) => h.span.class("intro-field", `field-${field}`)))
+		const mark = () =>
+			h.span
+				.class("intro-mark")
+				.children(
+					h.span
+						.class("intro-dog")
+						.children(h.span.class("intro-body"), h.span.class("intro-whole")),
+				)
+		const name = () => h.span.class("intro-name").children("Bark")
 		return h.div.class("intro-layer").children(
 			model.phase !== "Starting" &&
 				model.phase !== "Idle" &&
@@ -291,24 +334,26 @@ const IntroNoDeps = IntroDef.make({
 					.attrs(stepping ? {} : { role: "img", "aria-label": "Bark" })
 					.on("pointerdown", IntroMessage.RequestedSkip())
 					.children(
-						built &&
+						// While only the still cover shows, the steps draw once unseen, so none stutters later.
+						model.onboarding &&
+							model.phase === "Covering" &&
+							Onboarding(h, { key: "rehearsal", props: { rehearsing: true } }),
+						// And so do the build and the opening, all at once (`.intro-rehearsal` in `styles.css`).
+						model.phase === "Covering" &&
 							h.span
-								.class("intro-wash")
-								.children(
-									FIELDS.map((field) => h.span.class("intro-field", `field-${field}`)),
-								),
+								.class("intro-rehearsal")
+								.attr("aria-hidden", "true")
+								.children(wash(), mark(), name(), h.span.class("intro-rehearsal-opening")),
+						built && wash(),
 						h.span.class("intro-grain"),
-						built &&
-							h.span
-								.class("intro-mark")
-								.children(
-									h.span
-										.class("intro-dog")
-										.children(h.span.class("intro-body"), h.span.class("intro-whole")),
-								),
-						built && h.span.class("intro-name").children("Bark"),
+						built && mark(),
+						built && name(),
 						stepping &&
-							Onboarding(h, { onEmit: { Finished: () => IntroMessage.FinishedOnboarding() } }),
+							Onboarding(h, {
+								key: "steps",
+								props: { rehearsing: false },
+								onEmit: { Finished: () => IntroMessage.FinishedOnboarding() },
+							}),
 					),
 		)
 	},

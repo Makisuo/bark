@@ -5935,7 +5935,8 @@ button.arc-card:disabled:active {
  * away into the browser. Read from the last layer up, each ring keeps its specks only beyond its radius
  * and adds them to everything further out.
  */
-.intro.opening {
+.intro.opening,
+.intro-rehearsal-opening {
 	--edge: 20px;
 	--ring-1: transparent var(--intro-hole), #000 calc(var(--intro-hole) + 1px);
 	--ring-2:
@@ -5963,6 +5964,35 @@ button.arc-card:disabled:active {
 	animation: intro-open var(--intro-opening) cubic-bezier(0.7, 0, 0.25, 1) both;
 }
 
+/*
+ * The rehearsal (`Intro.ts`): while only the still cover shows, the build and the opening run once under
+ * it, all their beats at once, each in a third of a second or less (`WaitForWindow` holds the cover that
+ * long at least) and at an opacity no screen shows. What a Mac draws for the first time it first has to build the
+ * means to draw, which holds every frame while it does, and a first launch is the first time for all of
+ * this: unrehearsed, the dog stuttered on each beat that brought something new.
+ */
+.intro-rehearsal {
+	--beat-dot: 0s;
+	--beat-eye: 0s;
+	--beat-ear: 0s;
+	--beat-bloom: 0s;
+	--beat-wordmark: 0s;
+	position: absolute;
+	inset: 0;
+	opacity: 0.003;
+	pointer-events: none;
+}
+
+.intro-rehearsal * {
+	animation-duration: 250ms;
+}
+
+.intro-rehearsal-opening {
+	position: absolute;
+	inset: 0;
+	background: currentColor;
+}
+
 @keyframes intro-open {
 	from {
 		--intro-hole: var(--intro-eye-r);
@@ -5985,7 +6015,8 @@ button.arc-card:disabled:active {
 
 /* With motion reduced, the mark and its name fade in whole on still grain, and the cover fades away. */
 @media (prefers-reduced-motion: reduce) {
-	.intro-body {
+	.intro-body,
+	.intro-rehearsal {
 		display: none;
 	}
 
@@ -6126,9 +6157,15 @@ button.arc-card:disabled:active {
 	text-align: center;
 }
 
-/* Each thing on a step rises into place a moment after the one above it. */
+/*
+ * Each thing on a step rises into place a moment after the one above it. It moves and fades and nothing
+ * more, so the compositor runs it alone: a blur in it would put all of it back on the main thread, behind
+ * whatever the step's own drawing costs. Each stays on the layer it rose on (`will-change`), where it would
+ * otherwise be drawn a second time, into the step's, on the frame its rise ends.
+ */
 .ob-step > * {
 	flex-shrink: 0;
+	will-change: transform;
 	animation: ob-rise 460ms var(--ease-out) backwards;
 	animation-delay: calc(var(--ob-wait, 0ms) + var(--ob-order, 4) * 50ms);
 }
@@ -6157,7 +6194,6 @@ button.arc-card:disabled:active {
 @keyframes ob-rise {
 	from {
 		opacity: 0;
-		filter: blur(4px);
 		transform: translateY(10px);
 	}
 }
@@ -6197,6 +6233,17 @@ button.arc-card:disabled:active {
 	margin-right: 6px;
 	color: var(--ob-muted);
 	font-size: 12.5px;
+}
+
+/*
+ * What can be pressed or pointed at is on a layer of its own from the start, so a press only moves that
+ * layer. Lifted out for the press alone, it would be drawn again as it was lifted, and the rehearsal, which
+ * presses nothing, would not have drawn it that way before.
+ */
+.ob-button,
+.ob-part,
+.ob-swatch {
+	will-change: transform;
 }
 
 .ob-button {
@@ -6325,6 +6372,7 @@ button.arc-card:disabled:active {
 }
 
 .ob-part-swatch {
+	position: relative;
 	display: grid;
 	place-items: center;
 	flex-shrink: 0;
@@ -6336,11 +6384,29 @@ button.arc-card:disabled:active {
 		inset 0 1px 0 rgb(255 255 255 / 28%),
 		inset 0 0 0 0.5px rgb(0 0 0 / 12%);
 	color: #fff;
-	transition: filter 200ms ease;
 }
 
-.ob-part[aria-pressed="false"] .ob-part-swatch {
-	filter: saturate(0.2);
+/*
+ * Left behind, a part's colour drains: a grey laid over it that fades in. Not a filter, which the GPU
+ * builds a program for the first time one is drawn: on a first launch, with nothing built before, that
+ * held every frame for a third of a second at the first press.
+ */
+.ob-part-swatch::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	background: #8d8a87;
+	opacity: 0;
+	transition: opacity 200ms ease;
+}
+
+.ob-part-swatch > .icon {
+	position: relative;
+}
+
+.ob-part[aria-pressed="false"] .ob-part-swatch::before {
+	opacity: 0.82;
 }
 
 .ob-part-tabs {
@@ -6564,6 +6630,8 @@ button.arc-card:disabled:active {
 		0 2px 4px rgb(0 0 0 / 6%),
 		0 18px 44px rgb(0 0 0 / 20%);
 	overflow: hidden;
+	/* Its grain blends with the window under it and nothing behind that. */
+	isolation: isolate;
 }
 
 .ob-window::after {
@@ -6718,13 +6786,19 @@ button.arc-card:disabled:active {
 	outline-offset: 2px;
 }
 
-/* Where the step is among the launch's steps, at the window's foot. */
+/*
+ * Where the step is among the launch's steps, at the window's foot: a dot a step, and a longer one of ink
+ * lying over this step's (`--ob-at` is which). The longer one is two dots and their gaps longer than a
+ * dot, so the dots after it stand that much further along, and the row keeps that much room at its end.
+ * Nothing in it changes size, so going on a step is all sliding.
+ */
 .ob-dots {
 	position: absolute;
 	bottom: 28px;
 	left: 50%;
 	display: flex;
 	gap: 6px;
+	padding-right: 12px;
 	translate: -50% 0;
 	animation: intro-fade 400ms ease-out 300ms backwards;
 	transition: opacity 160ms ease-out;
@@ -6735,18 +6809,91 @@ button.arc-card:disabled:active {
 	height: 6px;
 	border-radius: 3px;
 	background: color-mix(in oklab, var(--intro-ink) 22%, transparent);
-	transition:
-		width 320ms var(--ease-out),
-		background-color 320ms ease;
+	transition: translate 320ms var(--ease-out);
 }
 
-.ob-dot.current {
+.ob-dot.after {
+	translate: 12px 0;
+}
+
+.ob-dot-here {
+	position: absolute;
+	top: 0;
+	left: 0;
 	width: 18px;
+	height: 6px;
+	border-radius: 3px;
 	background: var(--intro-ink);
+	translate: calc(var(--ob-at) * 12px) 0;
+	transition: translate 320ms var(--ease-out);
 }
 
 .intro.returning .ob-dots {
 	opacity: 0;
+}
+
+/*
+ * The rehearsal (`Rehearsal` in `Onboarding.ts`): the steps drawn while the cover is still, each piece on
+ * its own layer as it is on a step, at an opacity that changes no pixel on the screen but is not none,
+ * which would not be drawn at all.
+ */
+.ob-rehearsal .ob {
+	pointer-events: none;
+}
+
+.ob-rehearsal .ob-step > *,
+.ob-rehearsal .ob-dots {
+	opacity: 0.001;
+	animation: none;
+}
+
+/*
+ * The window's own colour, which fades from one theme's to the next when a theme is picked: under the
+ * cover, but drawn by the same GPU, so the first such fade held the cover's frames too. Here a fade to
+ * each kind of theme is run once in small.
+ */
+.ob-rehearsed-backdrop {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 64px;
+	height: 64px;
+	opacity: 0.001;
+	background: var(--ob-from);
+	/* On a layer of its own, which is drawn in full and then laid on this faintly: drawn into another's at
+	   this opacity, it would be left out as nothing. */
+	will-change: transform;
+	animation: ob-rehearse-backdrop 200ms linear both;
+}
+
+/*
+ * A piece that has finished rising is a layer laid on whole, not faintly, and nothing on the cover is laid
+ * on that way until the welcome's title settles. This is one that is: a few pixels, all but clear.
+ */
+.ob-rehearsed-settled {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 8px;
+	height: 8px;
+	background: linear-gradient(rgb(128 128 128 / 0.4%), transparent);
+	will-change: transform;
+}
+
+/* And its grain, as `.backdrop::after` lays it: no theme has any until one that does is picked. */
+.ob-rehearsed-backdrop::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	opacity: var(--grain);
+	background: var(--noise) 0 0 / 180px 180px;
+	mix-blend-mode: overlay;
+}
+
+@keyframes ob-rehearse-backdrop {
+	to {
+		background: var(--ob-to);
+	}
 }
 
 /* In a short window the picture of the browser gives its room to the swatches, and the dog steps less far. */
@@ -6797,7 +6944,9 @@ button.arc-card:disabled:active {
 @media (prefers-reduced-motion: reduce) {
 	.intro-mark,
 	.ob-tick .icon,
-	.ob-swatch {
+	.ob-swatch,
+	.ob-dot,
+	.ob-dot-here {
 		transition: none;
 	}
 

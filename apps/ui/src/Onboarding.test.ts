@@ -101,19 +101,21 @@ const InstantStepExit = WaitForStepExit.toLayer(
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 
-const mounted = TestHost.mount(OnboardingNoDeps, {})
+const mount = (rehearsing: boolean) => TestHost.mount(OnboardingNoDeps, { rehearsing })
 
 /**
  * Mounts the onboarding on a shell that takes every command and keeps them, and hands `steps` a way to
- * tell it the browser's state, to press a button by its name, and what the shell was sent.
+ * tell it the browser's state, to press a button by its name, and what the shell was sent. `rehearsing`
+ * mounts the one the intro draws under its cover, instead of the one that takes the steps.
  */
 const onboarding = <A>(
 	steps: (stage: {
-		readonly root: Effect.Success<typeof mounted>
+		readonly root: Effect.Success<ReturnType<typeof mount>>
 		readonly says: (state: BrowserState) => Effect.Effect<void, unknown, TestHost.TestHost>
 		readonly press: (name: string | RegExp) => Effect.Effect<void, unknown, TestHost.TestHost>
 		readonly sent: ReadonlyArray<ShellCommand>
 	}) => Effect.Effect<A, unknown, TestHost.TestHost>,
+	rehearsing = false,
 ) => {
 	const sent: Array<ShellCommand> = []
 	const TestShellBridge = Layer.succeed(
@@ -127,7 +129,7 @@ const onboarding = <A>(
 		}),
 	)
 	return Effect.gen(function* () {
-		const root = yield* mounted
+		const root = yield* mount(rehearsing)
 		yield* TestHost.settle
 		return yield* steps({
 			root,
@@ -213,6 +215,21 @@ describe("Onboarding", () => {
 				yield* press("Midnight")
 				expect(sent).toEqual([{ _tag: "SelectTheme", id: "midnight" }])
 			}),
+		))
+
+	it("rehearses what every step draws, and takes none of them", () =>
+		onboarding(
+			({ root, says, sent }) =>
+				Effect.gen(function* () {
+					yield* says(browser({ _tag: "Scanning" }, false))
+					// The Arc step with something to pick from, the import under way and the themes, all at once.
+					expect(root.text()).toContain("Bring Arc with you")
+					expect(root.text()).toContain("Moving you in…")
+					expect(root.text()).toContain("Make it yours")
+					expect(root.model()?.step).toBe("Welcome")
+					expect(sent).toEqual([])
+				}),
+			true,
 		))
 
 	it("asks to be the default browser, and opens once it is or is not to be", () =>

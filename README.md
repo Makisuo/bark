@@ -455,6 +455,14 @@ The shell says the intro has steps after it (`Overlay.Intro.onboarding`) and rea
 built, into the same `BrowserState.arcImport` the sheet shows. `Intro.ts` draws the cover and the dog,
 `Onboarding.ts` the steps, and `onboarding-steps.ts` says which of them a launch has.
 
+Before the dog is built, the cover holds still for a moment and everything after it is rehearsed under
+it: the build, the opening and every step are drawn once at an opacity no screen shows. The first time a
+Mac draws a kind of thing, its GPU first builds what it draws it with, and holds every frame while it
+does; a first launch is the first time for all of it. Rehearsed, that happens while nothing moves, and
+the cover waits for its frames to come evenly again (four seconds at most) before the first beat. What
+moves on a step only slides and fades, and what can be pressed keeps a layer of its own, so the
+compositor runs a step without the page's main thread.
+
 The sound is `apps/ui/public/intro.mp3`: ["Startup sound computer"](https://freesound.org/people/xkeril/sounds/827123/)
 by xkeril, from Freesound, which its author put in the public domain (CC0). The animation is timed to its
 notes: the beats (`INTRO_BEATS` in `introBeats.ts`) are defined once, and the animation's CSS takes its
