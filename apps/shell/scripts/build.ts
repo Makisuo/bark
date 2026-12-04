@@ -69,6 +69,27 @@ if (process.platform === "darwin") {
 		stderr: "inherit",
 	})
 	if (swift.exitCode !== 0) console.warn("Could not build the haptics helper: the trackpad will stay still")
+
+	// The Picture in Picture addon (`native/floating-pip.mm`, loaded by `src/engine/electron/floating-pip.ts`).
+	// It needs no Node headers: Electron provides the Node-API symbols when it loads it.
+	const pip = Bun.spawnSync(
+		[
+			"clang++",
+			"-fobjc-arc",
+			"-O2",
+			"-bundle",
+			"-undefined",
+			"dynamic_lookup",
+			"-framework",
+			"AppKit",
+			"native/floating-pip.mm",
+			"-o",
+			"dist/floating-pip.node",
+		],
+		{ stderr: "inherit" },
+	)
+	if (pip.exitCode !== 0)
+		console.warn("Could not build the Picture in Picture addon: it will stay off full-screen apps")
 }
 
 export {}

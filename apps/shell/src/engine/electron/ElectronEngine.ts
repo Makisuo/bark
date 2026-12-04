@@ -23,6 +23,7 @@ import { join } from "node:path"
 import { permissionsAsked } from "../../permissions.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "../Desktop.ts"
+import { floatPictureInPicture } from "./floating-pip.ts"
 import {
 	type CertificateHandlers,
 	type Download,
@@ -821,6 +822,7 @@ export const ElectronEngine = Layer.effect(
 	Engine,
 	Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
+		yield* floatPictureInPicture
 		const context = yield* Effect.context<never>()
 		// The UI shows the extensions' buttons; their icons load over `crx://` in the UI's own session.
 		ElectronChromeExtensions.handleCRXProtocol(electronSession.defaultSession)
