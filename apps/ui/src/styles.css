@@ -405,7 +405,7 @@ ul {
 	padding-left: 68px;
 }
 
-.app.sidebar-hidden.full-screen .top-bar {
+.app.sidebar-hidden.own-buttons .top-bar {
 	padding-left: 4px;
 }
 
@@ -573,6 +573,83 @@ ul {
 .window-button.zoom::after {
 	translate: 1.3px 1.3px;
 	clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+/*
+ * Off macOS, the window's minimize, maximize and close as the sidebar draws them in its top row: thin
+ * glyphs in the sidebar's ink, close turning red under the pointer, as Windows' own do.
+ */
+.caption-buttons {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding-left: 2px;
+	-webkit-app-region: no-drag;
+}
+
+.top-bar .caption-buttons {
+	padding-left: 0;
+}
+
+.top-bar .caption-button {
+	color: var(--bar-muted);
+}
+
+.top-bar .caption-button:hover {
+	background: var(--bar-hover);
+	color: var(--bar-text);
+}
+
+.caption-button {
+	position: relative;
+	width: 28px;
+	height: 28px;
+	border-radius: 7px;
+	color: light-dark(rgb(0 0 0 / 60%), rgb(255 255 255 / 70%));
+}
+
+.caption-button:hover {
+	background: light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 10%));
+	color: light-dark(rgb(0 0 0 / 88%), rgb(255 255 255 / 92%));
+}
+
+.caption-button.close:hover {
+	background: #c42b1c;
+	color: white;
+}
+
+.caption-button::before,
+.caption-button::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	margin: auto;
+}
+
+.caption-button.minimize::before {
+	width: 10px;
+	height: 1px;
+	background: currentColor;
+}
+
+.caption-button.maximize::before {
+	width: 9px;
+	height: 9px;
+	border: 1px solid currentColor;
+	border-radius: 1.5px;
+	box-sizing: border-box;
+}
+
+.caption-button.close::before,
+.caption-button.close::after {
+	width: 12px;
+	height: 1px;
+	background: currentColor;
+	rotate: 45deg;
+}
+
+.caption-button.close::after {
+	rotate: -45deg;
 }
 
 .spacer {

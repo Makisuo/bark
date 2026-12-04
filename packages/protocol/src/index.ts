@@ -219,6 +219,10 @@ export const AgentState = Schema.Struct({
 })
 export type AgentState = typeof AgentState.Type
 
+/** Who draws the window's buttons (`BrowserState.windowButtons`). */
+export const WindowButtons = Schema.Literals(["System", "FullScreen", "Windows"])
+export type WindowButtons = typeof WindowButtons.Type
+
 export const BrowserState = Schema.Struct({
 	/** Every profile, in the order they sit side by side in the sidebar. */
 	profiles: Schema.Array(Profile),
@@ -300,10 +304,12 @@ export const BrowserState = Schema.Struct({
 	 */
 	toast: Schema.NullOr(Toast),
 	/**
-	 * Whether the sidebar draws the window's buttons itself. In macOS full screen the system's own only
-	 * show with the menu bar, so the sidebar puts close, minimize and zoom where they were (`WindowButton`).
+	 * Who draws the window's buttons. `System`: the system, as macOS's traffic lights. `FullScreen`: in
+	 * macOS full screen the system's own only show with the menu bar, so the sidebar puts close, minimize
+	 * and zoom where they were. `Windows`: off macOS the sidebar's top row draws minimize, maximize and
+	 * close, where the traffic lights would be, rather than the system's over the page's top right.
 	 */
-	windowButtons: Schema.Boolean,
+	windowButtons: WindowButtons,
 	/** How solid the window's backdrop is, from `MIN_WINDOW_OPACITY` to 1 (Settings ▸ Appearance). */
 	windowOpacity: Schema.Finite,
 	/** Whether a backdrop less than solid shows the desktop through it yet. */
@@ -315,7 +321,10 @@ export type BrowserState = typeof BrowserState.Type
 export const paletteModeOf = (state: BrowserState): PaletteMode | null =>
 	state.overlay?._tag === "Palette" ? state.overlay.mode : null
 
-/** The window's buttons the sidebar draws in full screen: close, minimize and zoom, which leaves it. */
+/**
+ * The window's buttons the sidebar draws: close, minimize and zoom, which leaves full screen on macOS and
+ * maximizes or restores the window elsewhere.
+ */
 export const WindowButton = Schema.Literals(["Close", "Minimize", "Zoom"])
 export type WindowButton = typeof WindowButton.Type
 

@@ -1396,6 +1396,26 @@ const WindowButtons = (h: H) =>
 			.on("click", AppMessage.ClickedWindowButton({ button: "Zoom" })),
 	)
 
+/**
+ * Off macOS, the window's minimize, maximize and close, in the sidebar's top row where the traffic lights
+ * would be, rather than the system's over the page's top right.
+ */
+const CaptionButtons = (h: H) =>
+	h.div.class("caption-buttons").children(
+		h.button
+			.class("caption-button", "minimize")
+			.attrs({ title: "Minimize", "aria-label": "Minimize" })
+			.on("click", AppMessage.ClickedWindowButton({ button: "Minimize" })),
+		h.button
+			.class("caption-button", "maximize")
+			.attrs({ title: "Maximize", "aria-label": "Maximize" })
+			.on("click", AppMessage.ClickedWindowButton({ button: "Zoom" })),
+		h.button
+			.class("caption-button", "close")
+			.attrs({ title: "Close", "aria-label": "Close" })
+			.on("click", AppMessage.ClickedWindowButton({ button: "Close" })),
+	)
+
 /** The bottom bar's plus, which turns into a cross while its menu (`NewMenu.ts`) is open. */
 const NewButton = (h: H, open: boolean) =>
 	h.button
@@ -1673,6 +1693,8 @@ const TopBar = (h: H, model: AppModel) => {
 		.class("top-bar")
 		.style(barStyle(tab?.color ?? null))
 		.children(
+			// Off macOS with the sidebar hidden, the window's buttons come with the bar, as the lights stay.
+			browser?.windowButtons === "Windows" && !browser.sidebarVisible && CaptionButtons(h),
 			...NavButtons(h, model),
 			h.div
 				.class("address", palette === "CurrentTab" && "editing", tab?.loading === true && "loading")
@@ -1842,14 +1864,18 @@ const Sidebar = (h: H, model: AppModel) => {
 			// Hidden, it slides away but stays in the page, out of reach of the pointer and the keyboard.
 			.prop("inert", browser?.sidebarVisible === false)
 			.children(
-				// Room for the traffic lights, or the sidebar's own in full screen, where macOS hides them; with
+				// Room for the traffic lights, or the sidebar's own in full screen, where macOS hides them, and
+				// off macOS, where the system's would sit over the page's top right; with
 				// the address in the sidebar, navigation too, and the address under them.
-				h.div
-					.class("titlebar")
-					.children(
-						browser?.windowButtons === true ? WindowButtons(h) : h.div.class("traffic-lights"),
-						addressInSidebar && [h.div.class("spacer"), ...NavButtons(h, model)],
+				h.div.class("titlebar").children(
+					Match.value(browser?.windowButtons ?? "System").pipe(
+						Match.when("System", () => h.div.class("traffic-lights")),
+						Match.when("FullScreen", () => WindowButtons(h)),
+						Match.when("Windows", () => CaptionButtons(h)),
+						Match.exhaustive,
 					),
+					addressInSidebar && [h.div.class("spacer"), ...NavButtons(h, model)],
+				),
 				addressInSidebar && SidebarAddress(h, model),
 				h.div
 					.class("profile-viewport", dragging && "dragging")
@@ -2327,7 +2353,7 @@ const AppNoDeps = AppDef.make({
 			.class(
 				"app",
 				model.browser?.sidebarVisible === false && "sidebar-hidden",
-				model.browser?.windowButtons === true && "full-screen",
+				model.browser !== null && model.browser.windowButtons !== "System" && "own-buttons",
 				model.browser?.addressBar === "Sidebar" && "address-in-sidebar",
 				model.resizeFrom !== null && "resizing",
 				model.splitResize !== null && "resizing-split",

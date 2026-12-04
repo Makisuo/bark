@@ -3,14 +3,21 @@
  * page's top edge, and where its address is, for the cards that hang from it.
  */
 import { type BrowserState, CONTENT_INSET, rgbOf, type ThemeColor, TOP_BAR_HEIGHT } from "@bark/protocol"
+import { Match } from "effect"
 
 /** How far the bar's buttons stand in from its left end: `.top-bar`'s `padding-left`. */
 const BAR_PADDING = 4
 /**
  * With the sidebar hidden the bar starts at the window's edge, under the traffic lights, and its buttons
- * stand in past them: `.app.sidebar-hidden .top-bar`'s `padding-left`. In full screen there are none.
+ * stand in past them: `.app.sidebar-hidden .top-bar`'s `padding-left`. Where the sidebar draws the
+ * buttons (full screen, and off macOS) there are none.
  */
 const BAR_PADDING_UNDER_LIGHTS = 68
+/**
+ * Off macOS with the sidebar hidden, the window's own buttons lead the bar: three 28px, 2px apart, and the
+ * bar's 2px gap after them (`CaptionButtons` in `App.ts`).
+ */
+const CAPTION_BUTTONS_WIDTH = 3 * 28 + 2 * 2 + 2
 /** The sidebar toggle, Back, Forward and Reload, 28px each and 2px apart, then the address's 6px margin. */
 const BUTTONS_WIDTH = 4 * 28 + 4 * 2 + 6
 /** The address's height, centred in the bar. */
@@ -79,7 +86,13 @@ export const addressAnchor = (
 			: { x: CONTENT_INSET + 40, bottom: -5, detached: true }
 	const left = browser.sidebarVisible
 		? browser.sidebarWidth + BAR_PADDING
-		: CONTENT_INSET + (browser.windowButtons ? BAR_PADDING : BAR_PADDING_UNDER_LIGHTS)
+		: CONTENT_INSET +
+			Match.value(browser.windowButtons).pipe(
+				Match.when("System", () => BAR_PADDING_UNDER_LIGHTS),
+				Match.when("FullScreen", () => BAR_PADDING),
+				Match.when("Windows", () => BAR_PADDING + CAPTION_BUTTONS_WIDTH),
+				Match.exhaustive,
+			)
 	return {
 		x: left + BUTTONS_WIDTH + 32,
 		bottom: CONTENT_INSET + (TOP_BAR_HEIGHT + ADDRESS_HEIGHT) / 2,

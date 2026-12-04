@@ -86,7 +86,7 @@ const browser: BrowserState = {
 	usageSharing: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
-	windowButtons: false,
+	windowButtons: "System",
 	windowOpacity: 1,
 	windowTranslucency: "Live",
 }

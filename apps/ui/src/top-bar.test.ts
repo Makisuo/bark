@@ -49,7 +49,7 @@ describe("addressAnchor", () => {
 		addressBar: "TopBar",
 		sidebarVisible: true,
 		sidebarWidth: 260,
-		windowButtons: false,
+		windowButtons: "System",
 		windowOpacity: 1,
 		windowTranslucency: "Live",
 	} as const
@@ -60,6 +60,15 @@ describe("addressAnchor", () => {
 
 	it("stands in past the traffic lights with the sidebar hidden", () => {
 		expect(addressAnchor({ ...layout, sidebarVisible: false }).x).toBe(8 + 68 + 126 + 32)
+	})
+
+	it("stands in past the window's own buttons off macOS with the sidebar hidden", () => {
+		expect(addressAnchor({ ...layout, sidebarVisible: false, windowButtons: "Windows" }).x).toBe(
+			8 + 4 + 90 + 126 + 32,
+		)
+		expect(addressAnchor({ ...layout, sidebarVisible: false, windowButtons: "FullScreen" }).x).toBe(
+			8 + 4 + 126 + 32,
+		)
 	})
 
 	it("hangs from the sidebar's address there, and sits detached with the sidebar hidden", () => {

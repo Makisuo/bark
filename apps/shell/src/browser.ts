@@ -624,6 +624,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			minimumSize: { width: 720, height: 480 },
 			buttons: { x: 18, y: 18 },
 			translucent: windowOpacity < 1,
+			drawsButtons: true,
 		})
 		const ui = engine.createUiView()
 		window.addView(ui)
@@ -971,7 +972,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			windowOpacity,
 			windowTranslucency: window.translucency(),
 			toast: overlayFits === "Toast" ? toast : null,
-			windowButtons: process.platform === "darwin" && window.isFullScreen(),
+			windowButtons:
+				process.platform !== "darwin" ? "Windows" : window.isFullScreen() ? "FullScreen" : "System",
 		})
 
 		/**
@@ -4428,12 +4430,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				SplitWithTab: ({ id, side }) => splitWithTab(id, side),
 				SplitWithNewTab: ({ input }) => splitWithNewTab(input),
 				ResizeSplit: ({ id, sizes }) => resizeSplit(id, sizes),
-				// As the system's buttons do in full screen: minimize cannot, so the sidebar draws it disabled.
+				// As the system's buttons do. In macOS full screen minimize cannot, so the sidebar draws it
+				// disabled, and zoom leaves full screen; elsewhere zoom maximizes or restores the window.
 				PressWindowButton: ({ button }) =>
 					Match.value(button).pipe(
 						Match.when("Close", () => window.close()),
-						Match.when("Minimize", () => undefined),
-						Match.when("Zoom", () => window.setFullScreen(false)),
+						Match.when("Minimize", () => {
+							if (!window.isFullScreen()) window.minimize()
+						}),
+						Match.when("Zoom", () =>
+							window.isFullScreen() ? window.setFullScreen(false) : window.toggleMaximized(),
+						),
 						Match.exhaustive,
 					),
 				SetUsageSharing: ({ enabled }) => {

@@ -174,6 +174,8 @@ const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => 
 			if (windowsBackdrop) window.setBackgroundMaterial(translucent ? "acrylic" : "none")
 		},
 		translucency: () => translucency,
+		minimize: () => window.minimize(),
+		toggleMaximized: () => (window.isMaximized() ? window.unmaximize() : window.maximize()),
 		// Electron's bar: -1 hides it, more than 1 is indeterminate.
 		setProgress: (progress) =>
 			window.setProgressBar(
@@ -203,23 +205,25 @@ const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => 
 }
 
 /**
- * Off macOS there are no traffic lights: the system draws its own minimize, maximize and close over the
- * window's top right, and the menu bar stays out of the way (its accelerators still work).
+ * Off macOS there are no traffic lights. A window that draws its own buttons (`drawsButtons`) has none
+ * from the system; any other gets the system's minimize, maximize and close over its top right. Either
+ * way the menu bar stays out of the way (its accelerators still work).
  */
-const systemButtons: BaseWindowConstructorOptions =
-	process.platform === "darwin"
-		? { titleBarStyle: "hiddenInset" }
-		: {
-				titleBarStyle: "hidden",
-				titleBarOverlay: { color: "#00000000", height: 36 },
-				autoHideMenuBar: true,
-			}
+const systemButtons = (drawsButtons: boolean): BaseWindowConstructorOptions => {
+	if (process.platform === "darwin") return { titleBarStyle: "hiddenInset" }
+	if (drawsButtons) return { titleBarStyle: "hidden", autoHideMenuBar: true }
+	return {
+		titleBarStyle: "hidden",
+		titleBarOverlay: { color: "#00000000", height: 36 },
+		autoHideMenuBar: true,
+	}
+}
 
 const createWindow = (options: WindowOptions) => {
 	const translucent = options.translucent === true
 	const linuxTransparent = process.platform === "linux" && translucent
 	const settings: BaseWindowConstructorOptions = {
-		...systemButtons,
+		...systemButtons(options.drawsButtons ?? false),
 		width: options.size.width,
 		height: options.size.height,
 		minWidth: options.minimumSize.width,

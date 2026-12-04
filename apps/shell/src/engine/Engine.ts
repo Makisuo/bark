@@ -296,6 +296,11 @@ export interface WindowOptions {
 	 * a window see-through as it opens; macOS always can, and Windows 11 turns it on and off (`setTranslucent`).
 	 */
 	readonly translucent?: boolean
+	/**
+	 * Off macOS, whether the window's UI draws its own minimize, maximize and close (`windowButtons` in
+	 * `BrowserState`) rather than the system's over its top right. On macOS the traffic lights stay.
+	 */
+	readonly drawsButtons?: boolean
 }
 
 /** A window of the browser's: a translucent frame the browser lays its views in. It starts hidden. */
@@ -323,6 +328,9 @@ export interface HostWindow {
 	readonly setTranslucent: (translucent: boolean) => void
 	/** Whether the window shows the desktop through its clear parts now, after a restart, or never. */
 	readonly translucency: () => WindowTranslucency
+	readonly minimize: () => void
+	/** Maximizes the window, or restores it when it is maximized. */
+	readonly toggleMaximized: () => void
 	/** The progress under the app's icon, from 0 to 1; `"Indeterminate"`, or `null` for none. */
 	readonly setProgress: (progress: number | "Indeterminate" | null) => void
 	readonly show: () => void
