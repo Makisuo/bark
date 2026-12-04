@@ -9,6 +9,7 @@ import {
 	app,
 	BaseWindow,
 	BrowserWindow,
+	type BaseWindowConstructorOptions,
 	desktopCapturer,
 	type DownloadItem,
 	ipcMain,
@@ -172,16 +173,29 @@ const windowOf = (window: BaseWindow): HostWindow => {
 	return host
 }
 
+/**
+ * Off macOS there are no traffic lights: the system draws its own minimize, maximize and close over the
+ * window's top right, and the menu bar stays out of the way (its accelerators still work).
+ */
+const systemButtons: BaseWindowConstructorOptions =
+	process.platform === "darwin"
+		? { titleBarStyle: "hiddenInset" }
+		: {
+				titleBarStyle: "hidden",
+				titleBarOverlay: { color: "#00000000", height: 36 },
+				autoHideMenuBar: true,
+			}
+
 const createWindow = (options: WindowOptions) =>
 	windowOf(
 		new BaseWindow({
+			...systemButtons,
 			width: options.size.width,
 			height: options.size.height,
 			minWidth: options.minimumSize.width,
 			minHeight: options.minimumSize.height,
 			center: options.center ?? false,
 			fullscreenable: options.fullScreenable ?? true,
-			titleBarStyle: "hiddenInset",
 			trafficLightPosition: options.buttons,
 			vibrancy: "sidebar",
 			visualEffectState: "followWindow",

@@ -2432,6 +2432,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							"The bark command comes with the installed app",
 							"In this workspace, run it with “bun apps/cli/src/main.ts” or build it with “bun run build” in apps/cli.",
 						)
+					// `/usr/local/bin` and the administrator's prompt are macOS's: elsewhere, say where it is.
+					if (process.platform !== "darwin")
+						return yield* notify(
+							"The bark command comes with Bark",
+							`It is at ${join(desktop.resourcesPath, process.platform === "win32" ? "bark.exe" : "bark")}. Add its folder to your PATH, then “bark --help” lists what it does. To give Claude Code Bark's tools, run:\n\n${MCP_ADD_COMMAND}`,
+						)
 					yield* commandLineTool.install(join(desktop.resourcesPath, "bark"))
 					const response = yield* desktop.ask(window, {
 						kind: "Info",

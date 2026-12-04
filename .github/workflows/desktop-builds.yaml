@@ -1,0 +1,43 @@
+name: Desktop builds
+
+# Windows and Linux builds of Bark (macOS is released by scripts/release.sh). Run by hand, or on a
+# release tag; each build is kept as the run's artifact.
+on:
+    workflow_dispatch:
+    push:
+        tags: ["v*"]
+
+jobs:
+    package:
+        name: ${{ matrix.platform }} ${{ matrix.arch }}
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 40
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { platform: linux, arch: x64, runner: ubuntu-latest }
+                    - { platform: linux, arch: arm64, runner: ubuntu-24.04-arm }
+                    - { platform: win, arch: x64, runner: windows-latest }
+        steps:
+            - uses: actions/checkout@v4
+            - uses: oven-sh/setup-bun@v1
+              with:
+                  bun-version: latest
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
+            - name: Package
+              run: bun apps/shell/scripts/package.ts ${{ matrix.platform }} ${{ matrix.arch }}
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: bark-${{ matrix.platform }}-${{ matrix.arch }}
+                  path: |
+                      release/Bark-*.exe
+                      release/Bark-*.zip
+                      release/Bark-*.AppImage
+                      release/Bark-*.deb
+                      release/Bark-*.tar.gz
+                  if-no-files-found: error

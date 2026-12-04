@@ -51,13 +51,17 @@ export class Updater extends Context.Service<Updater>()("bark/Updater", {
 			for (const listener of listeners) listener()
 		}
 
-		const feed = app.isPackaged ? feedUrlOf(process.env) : undefined
+		/** Squirrel.Mac reads the feed; on Windows and Linux a new version is downloaded from the releases. */
+		const updatesHere = process.platform === "darwin"
+		const feed = app.isPackaged && updatesHere ? feedUrlOf(process.env) : undefined
 		/** Why this Bark cannot update, said when the user checks; quiet checks do not run at all. */
 		const cannot =
 			feed === undefined
-				? app.isPackaged
-					? "Updates are turned off (BARK_UPDATES=0)."
-					: "Updates only work in a released Bark, not one run from its source."
+				? !updatesHere
+					? "Bark updates itself only on macOS. Download the new version from its releases."
+					: app.isPackaged
+						? "Updates are turned off (BARK_UPDATES=0)."
+						: "Updates only work in a released Bark, not one run from its source."
 				: installProblem(app.getAppPath())
 
 		const onAvailable = () => apply({ _tag: "Available" })
