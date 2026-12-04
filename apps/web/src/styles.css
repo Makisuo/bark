@@ -137,6 +137,27 @@ p {
 }
 
 /*
+ * The stage and the nav are dark whatever the system's scheme. `color-scheme: dark` alone is not enough:
+ * Safari resolves a `light-dark()` held in a custom property where the property is declared, on `:root`, so
+ * inside them the page's tokens would keep their light values and the ink would vanish into the dark. The
+ * dark values are set again here, where they are used.
+ */
+.stage-panel,
+.nav-bar {
+	--paper: #161413;
+	--raised: #1f1c1a;
+	--ink: #fbf7f2;
+	--ink-2: rgb(251 247 242 / 70%);
+	--ink-3: rgb(251 247 242 / 46%);
+	--line: rgb(251 247 242 / 13%);
+	--well: rgb(251 247 242 / 8%);
+	--agent: #b79cff;
+	--agent-wash: rgb(167 139 250 / 16%);
+	--agent-wash-strong: rgb(167 139 250 / 22%);
+	color-scheme: dark;
+}
+
+/*
  * The navigation: a pill of dark glass that floats over the page, which scrolls under it. Dark in either
  * scheme, as it starts on the stage and has to read there and on the paper after it.
  */
@@ -240,8 +261,8 @@ p {
 }
 
 /*
- * A stage: a dark panel, inset from the window's edge, whatever scheme the page is in. `color-scheme`
- * makes every `light-dark()` colour inside it take its dark value, so the page's own tokens serve.
+ * A stage: a dark panel, inset from the window's edge, whatever scheme the page is in. Its tokens take their
+ * dark values (above), so the page's own tokens serve.
  */
 .stage-panel {
 	position: relative;
