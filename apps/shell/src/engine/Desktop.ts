@@ -1,0 +1,108 @@
+/**
+ * The desktop the browser runs on: its menus, dialogs, clipboard, share sheet and files, and the app's
+ * own place in it (its paths, the system's appearance, being the default browser). Like `Engine`, the
+ * browser reaches it only through this service; `electron/ElectronDesktop.ts` is Electron's.
+ */
+import type { Scheme } from "@bark/protocol"
+import { Context, Data, type Effect, type Option, type Stream } from "effect"
+import type { HostWindow } from "./Engine.ts"
+
+export type MenuItem = Data.TaggedEnum<{
+	Action: {
+		readonly label: string
+		readonly run: () => void
+		readonly enabled?: boolean
+		/** Drawn with a check mark, as a choice among several. */
+		readonly checked?: boolean
+		/** A PNG drawn beside the label. */
+		readonly icon?: Uint8Array
+	}
+	/** A label that cannot be chosen, naming what follows. */
+	Header: { readonly label: string }
+	Submenu: { readonly label: string; readonly items: ReadonlyArray<MenuItem> }
+	/** The system's own editing items, acting on the focused page's selection. */
+	Edit: { readonly role: "Cut" | "Copy" | "Paste" }
+	Separator: {}
+}>
+export const MenuItem = Data.taggedEnum<MenuItem>()
+
+/** A section of a chooser: a header, then its choices, or "None Found". */
+interface ChooserSection {
+	readonly title: string
+	readonly choices: ReadonlyArray<{ readonly id: string; readonly label: string }>
+}
+
+export interface MessageBox {
+	readonly kind: "Info" | "Warning" | "Question"
+	readonly message: string
+	readonly detail?: string
+	/** "OK" alone when none are given. */
+	readonly buttons?: ReadonlyArray<string>
+	readonly defaultButton?: number
+	/** The button Escape presses. */
+	readonly cancelButton?: number
+}
+
+interface FilePicker {
+	readonly title: string
+	readonly message: string
+	readonly button: string
+	readonly filter: { readonly name: string; readonly extensions: ReadonlyArray<string> }
+}
+
+export class DesktopFailed extends Data.TaggedError("DesktopFailed")<{ readonly cause: unknown }> {}
+
+export interface DesktopDefinition {
+	/** Shows the menu at the pointer, or at `x`, `y` in `window`. */
+	readonly popup: (items: ReadonlyArray<MenuItem>, window?: HostWindow, x?: number, y?: number) => void
+	/** Asks which one with a menu at the pointer: the chosen one's id, or none when it is dismissed. */
+	readonly choose: (
+		window: HostWindow,
+		sections: ReadonlyArray<ChooserSection>,
+	) => Effect.Effect<Option.Option<string>>
+	/**
+	 * Shows the message over `window` and gives the index of the button pressed; interrupted, the message
+	 * goes, and a message that fails gives the cancel button.
+	 */
+	readonly ask: (window: HostWindow, box: MessageBox) => Effect.Effect<number>
+	/** `ask`, blocking until it is answered, for an engine that needs the answer at once. */
+	readonly askNow: (window: HostWindow, box: MessageBox) => number
+	/** The file the person picks, or none when they cancel. */
+	readonly pickFile: (window: HostWindow, picker: FilePicker) => Effect.Effect<Option.Option<string>>
+	readonly share: (window: HostWindow, url: string, x: number, y: number) => void
+
+	readonly writeText: (text: string) => void
+	readonly writePng: (png: Uint8Array) => Effect.Effect<void, DesktopFailed>
+
+	readonly openPath: (path: string) => void
+	/** Shows the file in the Finder. */
+	readonly reveal: (path: string) => void
+	readonly trash: (path: string) => Effect.Effect<void, DesktopFailed>
+	/** Bounces the Downloads stack in the Dock, as it does for Safari's. */
+	readonly downloadFinished: (path: string) => void
+	/** A PNG of the file, `size` wide: its Quick Look thumbnail, or its icon when it has none. */
+	readonly thumbnail: (path: string, size: number) => Effect.Effect<Option.Option<Uint8Array>>
+	/** The image (PNG, JPEG, whatever the system decodes) as `size` by `size` BGRA pixels. */
+	readonly pixels: (image: Uint8Array, size: number) => Option.Option<Uint8Array>
+
+	/** The app's directories. */
+	readonly path: (name: "userData" | "appData" | "downloads") => string
+	/** Whether this is the installed app rather than a run from the workspace. */
+	readonly isPackaged: boolean
+	/** Where the installed app keeps its resources (the `bark` it links). */
+	readonly resourcesPath: string
+	readonly appearance: () => Scheme
+	readonly appearanceChanges: Stream.Stream<void>
+	/** The app stopped being the active one (another app, or hidden). */
+	readonly resigned: Stream.Stream<void>
+	/** Called as the app starts to quit, before its windows close. */
+	readonly beforeQuit: (listener: () => void) => void
+	/** Called once the app's windows are closed and it is about to quit. */
+	readonly willQuit: (listener: () => void) => void
+	readonly quit: () => void
+	readonly isDefaultBrowser: () => boolean
+	/** Asks the system to open http and https links in this app; the system may ask the person. */
+	readonly makeDefaultBrowser: () => void
+}
+
+export class Desktop extends Context.Service<Desktop, DesktopDefinition>()("bark/Desktop") {}

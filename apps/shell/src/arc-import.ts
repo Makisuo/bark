@@ -188,7 +188,7 @@ export class Arc extends Context.Service<Arc>()("bark/Arc", {
 
 		/** Copies Arc's cookies into Bark with `setCookie`, and says how many were set. */
 		const importCookies = Effect.fn("Arc.importCookies")(function* (
-			setCookie: (details: CookieDetails) => Promise<void>,
+			setCookie: (details: CookieDetails) => Effect.Effect<void, unknown>,
 		) {
 			const password = yield* safeStoragePassword
 			const key = cookieKey(password)
@@ -209,7 +209,7 @@ export class Arc extends Context.Service<Arc>()("bark/Arc", {
 			const set = yield* Effect.forEach(
 				cookies,
 				(details) =>
-					Effect.tryPromise(() => setCookie(details)).pipe(
+					setCookie(details).pipe(
 						Effect.as(1),
 						Effect.orElseSucceed(() => 0),
 					),

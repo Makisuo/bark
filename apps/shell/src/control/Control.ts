@@ -48,7 +48,8 @@ import {
 } from "effect"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { SocketServer } from "effect/socket"
-import { app, dialog, session } from "electron"
+import { Desktop } from "../engine/Desktop.ts"
+import { Engine } from "../engine/Engine.ts"
 import { readFileSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
@@ -154,15 +155,17 @@ const jsOf = (boost: Boost | undefined) => (boost?.enabled === true ? boost.js.t
 /** Serves agent control for as long as the browser runs, while it is turned on. */
 export const serveControl = Effect.gen(function* () {
 	const browser = yield* Browser
+	const desktop = yield* Desktop
 	const storage = yield* Storage
 	const fs = yield* FileSystem.FileSystem
-	const services = yield* Effect.context<never>()
+	/** The services the server's handlers run with: the engine's pages and windows among them. */
+	const services = yield* Effect.context<Engine>()
 	const runFork = Effect.runForkWith(services)
-	const popups = makePopups(browser)
+	const popups = makePopups(browser, runFork)
 	/** A tab's page, or an extension popup's: page requests take either id as their `tab`. */
 	const contentsOf = (id: TabId) => browser.contentsOf(id) ?? popups.contentsOf(id)
 	const pages = makePages(contentsOf, runFork)
-	const profile = app.getPath("userData")
+	const profile = desktop.path("userData")
 	const socket = socketPath(profile, process.pid)
 	const logFile = join(profile, "agent-log.ndjson")
 	const sitesFile = join(profile, "agent-sites.json")
@@ -227,7 +230,7 @@ export const serveControl = Effect.gen(function* () {
 			if (tab === null) return yield* fail("NoSuchTab", "No tab is open")
 			const contents = contentsOf(tab)
 			if (contents === undefined) return yield* fail("NoSuchTab", `No tab ${tab}`)
-			if (!OUTSIDE_THE_PAGE.has(request)) yield* guardSite(client, contents.getURL())
+			if (!OUTSIDE_THE_PAGE.has(request)) yield* guardSite(client, contents.url())
 			return yield* drive(tab)
 		})
 
@@ -262,23 +265,19 @@ export const serveControl = Effect.gen(function* () {
 			// A hidden window's dialog would be a sheet nobody sees: show the window, without taking focus.
 			if (!browser.window.isVisible()) browser.window.showInactive()
 			// The dialog closes when its signal aborts: when this is interrupted, or the minute is up.
-			const response = yield* Effect.tryPromise((signal) =>
-				dialog.showMessageBox(browser.window, {
-					type: "question",
+			// The dialog closes when this is interrupted, or the minute is up.
+			const response = yield* desktop
+				.ask(browser.window, {
+					kind: "Question",
 					message,
 					detail: `${detail}\n\nAn agent connected over Bark's control socket is asking. Unanswered, this is refused in a minute.`,
 					buttons: untilStopped
 						? ["Deny", "Allow Once", "Allow Until Stopped"]
 						: ["Deny", "Allow Once"],
-					defaultId: 0,
-					cancelId: 0,
-					signal,
-				}),
-			).pipe(
-				Effect.map(({ response: answer }) => answer),
-				Effect.timeoutOrElse({ duration: ASK_TIMEOUT_MS, orElse: () => Effect.succeed(0) }),
-				Effect.orElseSucceed(() => 0),
-			)
+					defaultButton: 0,
+					cancelButton: 0,
+				})
+				.pipe(Effect.timeoutOrElse({ duration: ASK_TIMEOUT_MS, orElse: () => Effect.succeed(0) }))
 			if (response === 0) return yield* fail("Denied", `The user did not allow this: ${message}`)
 			if (response === 2 && untilStopped) allowed = new Set([...allowed, kind])
 		})
@@ -300,9 +299,9 @@ export const serveControl = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const contents = contentsOf(tab)
 				if (contents === undefined) return yield* fail("NoSuchTab", `No tab ${tab}`)
-				yield* Effect.promise(() => contents.loadURL(url).catch(() => undefined)).pipe(
-					Effect.timeoutOrElse({ duration: timeoutMs, orElse: () => Effect.void }),
-				)
+				yield* contents
+					.loadAndWait(url)
+					.pipe(Effect.timeoutOrElse({ duration: timeoutMs, orElse: () => Effect.void }))
 			}),
 		)
 
@@ -344,14 +343,14 @@ export const serveControl = Effect.gen(function* () {
 						client,
 						"sensitive-field",
 						"Type into a password or card field?",
-						`On ${(yield* tabContents(tab)).getURL()}`,
+						`On ${(yield* tabContents(tab)).url()}`,
 					)
 				})
 			: Effect.void
 
 	const activeUrl = () => {
 		const id = browser.activeTabId()
-		return id === null ? "" : (browser.contentsOf(id)?.getURL() ?? "")
+		return id === null ? "" : (browser.contentsOf(id)?.url() ?? "")
 	}
 
 	/** Agents may open the web, never local files or scripts by URL; sensitive sites ask first. */
@@ -428,8 +427,8 @@ export const serveControl = Effect.gen(function* () {
 					id,
 					timeout ?? DEFAULT_TIMEOUT_MS,
 					Effect.sync(() => {
-						if (go === "back") contents.navigationHistory.goBack()
-						else if (go === "forward") contents.navigationHistory.goForward()
+						if (go === "back") contents.goBack()
+						else if (go === "forward") contents.goForward()
 						else if (go === "reload") contents.reload()
 						else contents.reloadIgnoringCache()
 					}),
@@ -499,7 +498,7 @@ export const serveControl = Effect.gen(function* () {
 						client.id,
 						"permissions",
 						`Allow this site to use the ${permission.toLowerCase()}?`,
-						`For ${hostOf(contents.getURL())}`,
+						`For ${hostOf(contents.url())}`,
 					)
 				browser.setSitePermission(permission, setting, contents)
 			}),
@@ -521,7 +520,7 @@ export const serveControl = Effect.gen(function* () {
 					client.id,
 					"clear-data",
 					"Clear this site's cookies and data?",
-					`It signs you out of ${hostOf(contents.getURL())}.`,
+					`It signs you out of ${hostOf(contents.url())}.`,
 				)
 				yield* browser.clearSiteData(contents)
 			}),
@@ -530,10 +529,13 @@ export const serveControl = Effect.gen(function* () {
 			Effect.gen(function* () {
 				yield* enterBrowser(client.id, "extension_install")
 				yield* ask(client.id, "extensions", "Install an extension?", `Chrome Web Store id ${id}`)
-				yield* Effect.tryPromise({
-					try: () => browser.installExtension(id),
-					catch: (error) => fail("PageError", `Could not install ${id}: ${String(error)}`),
-				})
+				yield* browser
+					.installExtension(id)
+					.pipe(
+						Effect.mapError(({ cause }) =>
+							fail("PageError", `Could not install ${id}: ${String(cause)}`),
+						),
+					)
 			}),
 		extension_uninstall: ({ id }, { client }) =>
 			Effect.gen(function* () {
@@ -577,7 +579,7 @@ export const serveControl = Effect.gen(function* () {
 				Effect.map(() =>
 					browser.state().downloads.map((download) => ({
 						...download,
-						path: join(app.getPath("downloads"), download.name),
+						path: join(desktop.path("downloads"), download.name),
 					})),
 				),
 			),
@@ -637,7 +639,7 @@ export const serveControl = Effect.gen(function* () {
 					find: null,
 				})
 				const contents = yield* tabContents(id)
-				return { tab: id, url: contents.getURL(), title: contents.getTitle(), ...result }
+				return { tab: id, url: contents.url(), title: contents.title(), ...result }
 			}),
 		find: ({ tab, text }, { client }) =>
 			Effect.gen(function* () {
@@ -651,14 +653,14 @@ export const serveControl = Effect.gen(function* () {
 					find: text,
 				})
 				const contents = yield* tabContents(id)
-				return { tab: id, url: contents.getURL(), title: contents.getTitle(), ...result }
+				return { tab: id, url: contents.url(), title: contents.title(), ...result }
 			}),
 		text: ({ tab, ref }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "text", tab)
 				const result = yield* pages.text(id, ref ?? null)
 				const contents = yield* tabContents(id)
-				return { tab: id, url: contents.getURL(), ...result }
+				return { tab: id, url: contents.url(), ...result }
 			}),
 		screenshot: ({ tab, fullPage, ref }, { client }) =>
 			enter(client.id, "screenshot", tab).pipe(
@@ -765,7 +767,7 @@ export const serveControl = Effect.gen(function* () {
 					client.id,
 					"eval",
 					"Run JavaScript in this page?",
-					`On ${(yield* tabContents(id)).getURL()}:\n\n${expression.slice(0, 500)}`,
+					`On ${(yield* tabContents(id)).url()}:\n\n${expression.slice(0, 500)}`,
 				)
 				return yield* pages.evaluate(id, expression).pipe(
 					Effect.timeoutOrElse({
@@ -790,12 +792,12 @@ export const serveControl = Effect.gen(function* () {
 				yield* enterBrowser(client.id, "screenshot_devices")
 				// The tab's page in the tab's session, or the URL in the session of the tab given or on
 				// screen: the pictures show what the user, signed in, would see.
-				const contents =
+				const pictured =
 					url === undefined || tab !== undefined
-						? yield* tabContents(yield* enter(client.id, "screenshot_devices", tab))
+						? yield* enter(client.id, "screenshot_devices", tab)
 						: undefined
-				const target =
-					url === undefined ? (contents?.getURL() ?? "") : yield* allowedUrl(client.id, url)
+				const contents = pictured === undefined ? undefined : yield* tabContents(pictured)
+				const target = url === undefined ? (contents?.url() ?? "") : yield* allowedUrl(client.id, url)
 				const named = devices ?? (sizes === undefined ? DEFAULT_DEVICES : [])
 				const chosen: Array<Device> = []
 				for (const name of named) {
@@ -823,7 +825,7 @@ export const serveControl = Effect.gen(function* () {
 				}
 				return yield* captureDevices({
 					url: target,
-					session: contents?.session ?? session.fromPartition(browser.state().partition),
+					session: browser.sessionOf(pictured),
 					devices: chosen,
 					fullPage: fullPage ?? false,
 					format: format ?? "jpeg",
@@ -954,7 +956,7 @@ export const serveControl = Effect.gen(function* () {
 
 	// A download a driven tab starts asks first: the agent may have clicked something it did not mean to.
 	browser.onDownload((contents) =>
-		ask(0, "download", "Let an agent download a file?", `From ${contents.getURL()}`).pipe(
+		ask(0, "download", "Let an agent download a file?", `From ${contents.url()}`).pipe(
 			Effect.as(true),
 			Effect.orElseSucceed(() => false),
 		),
@@ -981,5 +983,5 @@ export const serveControl = Effect.gen(function* () {
 			),
 		),
 	)
-	app.on("will-quit", () => removeOwnDiscovery(discoveryFile(profile)))
+	desktop.willQuit(() => removeOwnDiscovery(discoveryFile(profile)))
 })

@@ -7,6 +7,8 @@ import { ArchiveStore } from "./archive.ts"
 import { Browser } from "./browser.ts"
 import { serveControl } from "./control/Control.ts"
 import { CommandLineTool } from "./cli-install.ts"
+import { ElectronDesktop } from "./engine/electron/ElectronDesktop.ts"
+import { ElectronEngine } from "./engine/electron/ElectronEngine.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
 import { IncomingLinks, listenForLinks } from "./links.ts"
@@ -65,6 +67,13 @@ app.on("before-quit", () => {
 	}
 })
 
+/**
+ * The web engine the browser runs on, and the desktop it runs in: Chromium and macOS, by way of Electron.
+ * The browser and the control server reach them only as `Engine` and `Desktop` (`engine/`), so another
+ * engine is another pair of layers here.
+ */
+const Platform = Layer.mergeAll(ElectronEngine, ElectronDesktop)
+
 const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscard(serveControl)).pipe(
 	Layer.provide(Browser.layer),
 	Layer.provide(ArchiveStore.layer),
@@ -78,6 +87,7 @@ const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscar
 			Storage.layer,
 			Updater.layer,
 			NodeServices.layer,
+			Platform,
 		),
 	),
 )

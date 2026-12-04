@@ -6,7 +6,7 @@
  * Chrome Web Store are installed, and its own tabs, which stay open while another profile is on screen.
  * The UI's two views get the whole `BrowserState`, at most once a frame, and send back `ShellCommand`s.
  *
- * A tab has a page (a `WebContentsView`) only once it is needed, as in Arc: the saved Favorites and Pinned
+ * A tab has a page (a view of the engine's, `engine/Engine.ts`) only once it is needed, as in Arc: the saved Favorites and Pinned
  * tabs come back asleep, as their URL, title and icon, and each wakes when it is first selected. A tab
  * left unseen for an hour goes back to sleep, keeping its history, and a Today tab left unseen for longer
  * (12 hours by default, per profile) goes to the profile's Archive (`archive.ts`).
@@ -101,28 +101,19 @@ import {
 	type ToastKind,
 	ThemeId as ThemeIdSchema,
 } from "@bark/protocol"
-import { Context, Effect, type Fiber, Layer, Match, Option, Schedule, Schema, Semaphore } from "effect"
 import {
-	app,
-	BaseWindow,
-	clipboard,
-	ClipboardItem,
-	desktopCapturer,
-	dialog,
-	ipcMain,
-	Menu,
-	MenuItem,
-	type MenuItemConstructorOptions,
-	nativeTheme,
-	session,
-	ShareMenu,
-	type BluetoothDevice,
-	type Streams,
-	WebContentsView,
-	webFrameMain,
-} from "electron"
-import { ElectronChromeExtensions } from "electron-chrome-extensions"
-import { installChromeWebStore, installExtension } from "electron-chrome-web-store"
+	Context,
+	Effect,
+	type Fiber,
+	Layer,
+	Match,
+	Option,
+	Schedule,
+	Schema,
+	Scope,
+	Semaphore,
+	Stream,
+} from "effect"
 import { randomUUID } from "node:crypto"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -249,17 +240,30 @@ import {
 } from "./themes.ts"
 import { makeTimer } from "./timers.ts"
 import { Updater } from "./updater.ts"
-import { chromeUserAgent } from "./user-agent.ts"
+import type { Credentials } from "@bark/protocol"
+import { Desktop, MenuItem } from "./engine/Desktop.ts"
+import {
+	type ContextMenuRequest,
+	type DeviceRequest,
+	type DisplayRequest,
+	Engine,
+	type PermissionRequest,
+	type Frame,
+	type HostWindow,
+	type Page,
+	type PageHistory,
+	PageEvent,
+	type PageId,
+	type PageMessage,
+	type SignInRequest,
+	type Session,
+	type View,
+	WindowEvent,
+} from "./engine/Engine.ts"
 
 const START_URL = "https://www.google.com"
-const UI_URL = process.env.BARK_UI_URL
-const UI_FILE = join(import.meta.dirname, "../../ui/dist/index.html")
 /** The UI's build draws the overlays instead of the sidebar when it is loaded with this. */
 const OVERLAY_QUERY = { view: "overlay" }
-const PRELOAD = join(import.meta.dirname, "preload.cjs")
-/** Every tab's page runs it, to tell the sidebar's media player what it plays (`media-preload.ts`). */
-const MEDIA_PRELOAD = join(import.meta.dirname, "media-preload.cjs")
-const EXTENSION_PRELOAD = join(import.meta.dirname, "extension-preload.cjs")
 /**
  * How long a closed overlay's view may stay over the page waiting for the UI to say its exit is over
  * (`FinishedOverlayExit`, some 150ms in). Past it the view goes anyway, so a UI that never answers
@@ -269,17 +273,6 @@ const OVERLAY_EXIT_DEADLINE_MS = 500
 /** How long a closing page's `beforeunload` may take before the tab closes anyway. */
 const UNLOAD_DEADLINE_MS = 1_000
 
-/** Chromium's net error for a load that was stopped, or that became a download. */
-const ERR_ABORTED = -3
-
-/** How long a Web Bluetooth scan runs before the devices it found are offered. */
-const BLUETOOTH_SCAN_MS = 2_000
-
-/** A titled group of a chooser's menu: the screens, the windows, a page's devices. */
-interface ChooserSection {
-	readonly title: string
-	readonly choices: ReadonlyArray<{ readonly id: string; readonly label: string }>
-}
 /** How long a toast shows, and how long its exit (`.toast-layer.leaving`) has before its view goes. */
 const TOAST_MS = 2000
 const TOAST_EXIT_MS = 200
@@ -339,7 +332,7 @@ const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
 const WINDOW_MODE = process.env.BARK_WINDOW
 
 /** Where Arc keeps its spaces, and with them their themes. */
-const arcSidebarFile = () => join(app.getPath("appData"), "Arc", "StorableSidebar.json")
+const arcSidebarFile = (appData: string) => join(appData, "Arc", "StorableSidebar.json")
 /** Dragging on the theme editor edits the theme many times a second; it is written once it rests. */
 const THEME_SAVE_DELAY_MS = 300
 /**
@@ -370,8 +363,8 @@ interface Profile {
 	 */
 	readonly dir: string
 	readonly partition: string
-	readonly session: Electron.Session
-	readonly extensions: ElectronChromeExtensions
+	/** Its cookies, storage and extensions, in the engine. */
+	readonly session: Session
 	/** Its tabs' places, in the sidebar's order. */
 	order: Array<Placed>
 	/** Its Pinned tabs and folders (`pinned.ts`); the order's Pinned stretch is its tabs, depth first. */
@@ -396,8 +389,8 @@ interface Profile {
 	/** Its tabs shown side by side in Split View; a tab is in one split at most. */
 	splits: Array<Split>
 	/**
-	 * The tab `extensions.addTab` is registering. The library activates every tab it is given and calls
-	 * back `selectTab`, which would select background tabs; `openTab` decides that instead.
+	 * The tab `extensions.tabAdded` is registering. The extensions activate every tab they are given and
+	 * call back `selectTab`, which would select background tabs; `openTab` decides that instead.
 	 */
 	adding: TabId | null
 }
@@ -428,21 +421,17 @@ interface SavedProfile {
 }
 
 /** Where a sleeping tab was in its history, so it wakes with Back and Forward as they were. */
-interface History {
-	readonly entries: Array<Electron.NavigationEntry>
-	readonly index: number
-}
+type History = PageHistory
 
 interface OpenTab {
 	readonly id: TabId
 	readonly profile: Profile
-	/** Its page, or `null` while it sleeps. */
-	view: WebContentsView | null
-	/**
-	 * Its page's WebContents, `null` while it sleeps. Kept apart because `view.webContents` reads as
-	 * undefined once it is destroyed, while this still answers `id` and `isDestroyed()`.
-	 */
-	contents: Electron.WebContents | null
+	/** Its view, or `null` while it sleeps. */
+	view: View | null
+	/** Its page, `null` while it sleeps. */
+	contents: Page | null
+	/** What hears its page's events (`attach`), interrupted with the page (`closePage`). */
+	watcher: Fiber.Fiber<void> | null
 	/**
 	 * The URL and title it sleeps with. Awake, `url` is what it was opened with until the first
 	 * navigation commits.
@@ -479,7 +468,7 @@ interface OpenTab {
 }
 
 const urlOf = (open: OpenTab) => {
-	const url = live(open)?.getURL() ?? ""
+	const url = live(open)?.url() ?? ""
 	return url === "" ? open.url : url
 }
 
@@ -490,7 +479,7 @@ const live = (open: OpenTab) =>
 /** Until a woken tab's page commits, its title is still the one it slept with. */
 const titleOf = (open: OpenTab) => {
 	const contents = live(open)
-	return contents === undefined || contents.getURL() === "" ? open.title : contents.getTitle()
+	return contents === undefined || contents.url() === "" ? open.title : contents.title()
 }
 
 /** A tab as it sleeps: saved, imported, or opened and not loaded yet. */
@@ -503,22 +492,26 @@ interface SleepingTab {
 /** The page in Peek, floating over `opener`, the Favorite or Pinned tab whose link opened it. */
 interface PeekPage {
 	readonly owner: Profile
-	readonly view: WebContentsView
+	readonly view: View
 	readonly opener: TabId
+	/** What hears its page's events while it is Peek's. */
+	readonly watcher: Fiber.Fiber<void>
 }
 
 /** A Little Arc: a small window of its own, with a toolbar (the UI's build) over a page. */
 interface LittleArcWindow {
 	readonly id: LittleArcId
 	readonly owner: Profile
-	readonly window: BaseWindow
-	readonly toolbar: WebContentsView
-	readonly view: WebContentsView
+	readonly window: HostWindow
+	readonly toolbar: View
+	readonly view: View
 	favicon: string | null
 	/** What its toolbar says for a moment, as the main window's toast does. */
 	toast: Toast | null
 	/** The wait that takes the toast away again, dropped by a later toast and with the window. */
 	toastWait: Fiber.Fiber<void> | undefined
+	/** What hears its page's events while the page is the Little Arc's. */
+	watcher?: Fiber.Fiber<void>
 }
 
 /** A closed tab as ⇧⌘T brings it back: asleep, where it was in the sidebar, with Back and Forward. */
@@ -536,14 +529,15 @@ interface ClosedTab extends SleepingTab {
 const historyOf = (open: OpenTab): History | null => {
 	const contents = live(open)
 	if (contents === undefined) return open.history ?? open.committed
-	if (contents.getURL() === "") return open.committed
-	const entries = contents.navigationHistory.getAllEntries()
-	return entries.length === 0 ? null : { entries, index: contents.navigationHistory.getActiveIndex() }
+	if (contents.url() === "") return open.committed
+	const history = contents.history()
+	return history.entries.length === 0 ? null : history
 }
 
 export class Browser extends Context.Service<Browser>()("bark/Browser", {
 	make: Effect.gen(function* () {
-		yield* Effect.promise(() => app.whenReady())
+		const engine = yield* Engine
+		const desktop = yield* Desktop
 		const github = yield* GitHub
 		const commandLineTool = yield* CommandLineTool
 		const storage = yield* Storage
@@ -552,11 +546,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const haptics = yield* Haptics
 		const incomingLinks = yield* IncomingLinks
 		const updater = yield* Updater
-		/** Runs what Electron's callbacks start, which are not Effects, with the layer's services. */
+		/** Runs what the engine's callbacks start, which are not Effects, with the layer's services. */
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
+		/** The layer's scope: what listens for as long as the browser runs. */
+		const browserScope = yield* Effect.scope
 		/** Writes the file in the background; one that cannot be written is logged (`storage.ts`). */
 		const write = (file: string, text: string) => void runFork(storage.write(file, text))
-		const userData = app.getPath("userData")
+		const userData = desktop.path("userData")
 		const layoutFile = join(userData, savedLayout.name)
 		const introFile = join(userData, savedIntro.name)
 		const themesFile = join(userData, savedThemes.name)
@@ -564,22 +560,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** The profiles and which is active; each profile's own files are in its directory (`profiles.ts`). */
 		const profilesFile = join(userData, "profiles.json")
 
-		const window = new BaseWindow({
-			width: 1440,
-			height: 900,
-			minWidth: 720,
-			minHeight: 480,
-			titleBarStyle: "hiddenInset",
-			trafficLightPosition: { x: 18, y: 18 },
-			vibrancy: "sidebar",
-			visualEffectState: "followWindow",
-			show: false,
+		const window = engine.createWindow({
+			size: { width: 1440, height: 900 },
+			minimumSize: { width: 720, height: 480 },
+			buttons: { x: 18, y: 18 },
 		})
-		const ui = new WebContentsView({
-			webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true },
-		})
-		ui.setBackgroundColor("#00000000")
-		window.contentView.addChildView(ui)
+		const ui = engine.createUiView()
+		window.addView(ui)
 		/**
 		 * The command palette and the site controls float over the page, which the UI's view cannot: it
 		 * sits under the tab, and raised above it its background would cover the page. So they share a
@@ -590,23 +577,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Chromium drops its surface and tiles; laying it back over the page rebuilt them while the
 		 * palette's entrance missed its first frames. Kept, it is still drawn when it is raised.
 		 */
-		const overlayView = new WebContentsView({
-			webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true },
-		})
-		overlayView.setBackgroundColor("#00000000")
-		window.contentView.addChildView(overlayView, 0)
+		const overlayView = engine.createUiView()
+		window.addView(overlayView, 0)
 
 		/** Every profile's tabs. */
 		const tabs = new Map<TabId, OpenTab>()
-		/** The tab each page is, by its `WebContents` id. */
-		const tabOfContents = new Map<number, TabId>()
+		/** The tab each page is, by its id. */
+		const tabOfContents = new Map<PageId, TabId>()
 		let lastTabId = 0
 		/** The icons that are `data:` URLs, which the UI loads from the shell instead (`favicons.ts`). */
 		const icons = makeIcons()
-		// The UI's views are in the default session.
-		session.defaultSession.protocol.handle(ICON_SCHEME, (request) => {
+		engine.serveUi(ICON_SCHEME, (request) => {
 			const source = icons.source(request.url)
-			return source === undefined ? new Response(null, { status: 404 }) : fetch(source)
+			return source === undefined
+				? Effect.succeed(new Response(null, { status: 404 }))
+				: Effect.promise(() => fetch(source))
 		})
 		const iconUrl = (src: string | null) => (src === null ? null : icons.url(src))
 		/** By icon, its main colour (`favicon-tint.ts`), or `undefined` while it is still being worked out. */
@@ -662,7 +647,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Every theme, and in `themeId` the active profile's: the one the window shows. */
 		let themes = savedThemes.read(yield* storage.read(themesFile))
 		const themesSave = yield* makeTimer
-		const appearance = (): Scheme => (nativeTheme.shouldUseDarkColors ? "Dark" : "Light")
+		const appearance = (): Scheme => desktop.appearance()
 		const savedProfiles = readProfiles(yield* storage.read(profilesFile), themes.themeId)
 		const profiles: Array<Profile> = []
 		/** The profile on screen. Set once the profiles are made below, before anything reads it. */
@@ -693,7 +678,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Asked before a download a driven tab starts; the control server sets it so the user decides.
 		 * Without it, every download goes ahead.
 		 */
-		let admitDownload: ((contents: Electron.WebContents) => Effect.Effect<boolean>) | null = null
+		let admitDownload: ((contents: Page) => Effect.Effect<boolean>) | null = null
 		/** Set while the browser does what an agent asked (`forAgent`). */
 		let actingForAgent = false
 		/** The tab groups, each with its tabs in the sidebar's order. A tab is in one group at most. */
@@ -704,15 +689,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const littleArcs = new Map<LittleArcId, LittleArcWindow>()
 		let lastLittleArcId = 0
 		/** Asked of the system at launch, after Make Default Browser and whenever the window comes back. */
-		let defaultBrowser = app.isDefaultProtocolClient("https")
+		let defaultBrowser = desktop.isDefaultBrowser()
 		/** The Pinned folder whose name the sidebar is editing. */
 		let renamingFolder: FolderId | null = null
 
-		const tabIdOf = (contents: Electron.WebContents) => tabOfContents.get(contents.id)
+		const tabIdOf = (contents: Page) => tabOfContents.get(contents.id)
 
 		const tabOf = ({ id, zone }: Placed, open: OpenTab, folder: FolderId | null): Tab => {
 			const contents = live(open)
-			const history = contents?.navigationHistory
+			const history = contents
 			return {
 				id,
 				url: urlOf(open),
@@ -726,8 +711,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				canGoForward:
 					history?.canGoForward() ??
 					(open.history !== null && open.history.index < open.history.entries.length - 1),
-				audible: contents?.isCurrentlyAudible() ?? false,
-				muted: contents?.isAudioMuted() ?? false,
+				audible: contents?.isAudible() ?? false,
+				muted: contents?.isMuted() ?? false,
 				problem: open.problem,
 			}
 		}
@@ -742,7 +727,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (tints.has(src)) return tints.get(src) ?? null
 			tints.set(src, undefined)
 			void runFork(
-				Effect.promise(() => tintOfIcon(open.profile.session, src)).pipe(
+				tintOfIcon(open.profile.session, src, desktop.pixels).pipe(
 					Effect.tap((tint) =>
 						Effect.sync(() => {
 							tints.set(src, tint)
@@ -767,8 +752,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 									title: titleOf(open),
 									url: urlOf(open),
 									favicon: iconUrl(open.favicon),
-									audible: contents.isCurrentlyAudible(),
-									muted: contents.isAudioMuted(),
+									audible: contents.isAudible(),
+									muted: contents.isMuted(),
 									heardAt: open.heardAt,
 									media: open.media,
 								},
@@ -782,14 +767,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return playing.map((tab) => nowPlayingOf(tab, artwork))
 		}
 
-		const siteOf = (contents: Electron.WebContents): Site => {
-			const url = contents.getURL()
+		const siteOf = (contents: Page): Site => {
+			const url = contents.url()
 			const origin = originOf(url)
 			return {
 				origin,
 				permissions: permissionsFor(profile.decisions, origin),
-				muted: contents.isAudioMuted(),
-				zoom: Math.round(contents.getZoomFactor() * 100),
+				muted: contents.isMuted(),
+				zoom: Math.round(contents.zoom() * 100),
 				boostHost: boostHostOf(url),
 				boost: boostFor(ownerOf(contents).boosts, url) ?? null,
 			}
@@ -864,7 +849,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			prompt: promptShown(),
 			signIn: signInShown(),
 			extensions: profile.session.extensions
-				.getAllExtensions()
+				.list()
 				.map(({ id, name, version }) => ({ id, name, version, pinned: profile.pinned.has(id) })),
 			downloads: downloads.list(),
 			partition: profile.partition,
@@ -910,29 +895,29 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** The page in Peek and its card, as the overlay's view draws the card's frame around it. */
 		const peekShown = (): Peek | null => {
 			if (overlay?._tag !== "Peek" || peek === null) return null
-			const contents = peek.view.webContents
+			const contents = peek.view.page
 			if (contents.isDestroyed()) return null
-			const { width, height } = window.getContentBounds()
+			const { width, height } = window.contentSize()
 			return {
-				url: contents.getURL(),
-				title: contents.getTitle(),
+				url: contents.url(),
+				title: contents.title(),
 				loading: contents.isLoading(),
 				frame: peekBounds(tabBounds(width, height, tabLeft)).card,
 			}
 		}
 
 		const littleArcOf = (little: LittleArcWindow): LittleArc => {
-			const contents = little.view.webContents
+			const contents = little.view.page
 			const alive = !contents.isDestroyed()
 			return {
 				id: little.id,
 				profile: little.owner.id,
-				url: alive ? contents.getURL() : "",
-				title: alive ? contents.getTitle() : "",
+				url: alive ? contents.url() : "",
+				title: alive ? contents.title() : "",
 				favicon: iconUrl(little.favicon),
 				loading: alive && contents.isLoading(),
-				canGoBack: alive && contents.navigationHistory.canGoBack(),
-				canGoForward: alive && contents.navigationHistory.canGoForward(),
+				canGoBack: alive && contents.canGoBack(),
+				canGoForward: alive && contents.canGoForward(),
 				toast: little.toast,
 			}
 		}
@@ -1061,13 +1046,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// again only once it changed.
 			if (overlay?._tag === "Palette" && sentHistory !== profile.history) {
 				sentHistory = profile.history
-				if (!overlayView.webContents.isDestroyed())
-					overlayView.webContents.send(Channel.history, encodeHistory(profile.history))
+				overlayView.page.send(Channel.history, encodeHistory(profile.history))
 			}
 			const toolbars = [...littleArcs.values()].map((little) => little.toolbar)
-			for (const { webContents } of [ui, overlayView, ...toolbars]) {
-				if (!webContents.isDestroyed()) webContents.send(Channel.state, encoded)
-			}
+			for (const { page } of [ui, overlayView, ...toolbars]) page.send(Channel.state, encoded)
 			for (const listener of listeners) listener()
 			// A title or icon changing is saved too, so a tab that comes back asleep shows them.
 			tabsSave.startIfIdle(TABS_SAVE_DELAY_MS, saveTabs)
@@ -1246,7 +1228,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Starts editing the folder's name in the sidebar, which takes the keyboard for it. */
 		const renameFolderLater = (id: FolderId | null) => {
 			renamingFolder = id
-			if (id !== null) ui.webContents.focus()
+			if (id !== null) ui.page.focus()
 			publish()
 		}
 
@@ -1448,27 +1430,34 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const folder = owner === undefined ? undefined : findFolder(owner.pinnedTree, id)
 			if (owner === undefined || folder === undefined) return
 			const count = pinnedTabsOf(folder.children).length
-			Menu.buildFromTemplate([
-				{ label: "Rename Folder…", click: () => renameFolderLater(id) },
-				{
-					label: folder.collapsed ? "Expand Folder" : "Collapse Folder",
-					click: () => toggleFolderCollapsed(id),
-				},
-				{
-					label: "New Folder Inside",
-					click: () => {
-						if (folder.collapsed) toggleFolderCollapsed(id)
-						createFolder(owner, id, 0, [])
-					},
-				},
-				{ type: "separator" },
-				{ label: "Remove Folder, Keep Tabs", click: () => removeFolder(id, false) },
-				{
-					label: count === 1 ? "Delete Folder and Its Tab" : `Delete Folder and Its ${count} Tabs`,
-					enabled: count > 0,
-					click: () => removeFolder(id, true),
-				},
-			]).popup({ window })
+			desktop.popup(
+				[
+					MenuItem.Action({ label: "Rename Folder…", run: () => renameFolderLater(id) }),
+					MenuItem.Action({
+						label: folder.collapsed ? "Expand Folder" : "Collapse Folder",
+						run: () => toggleFolderCollapsed(id),
+					}),
+					MenuItem.Action({
+						label: "New Folder Inside",
+						run: () => {
+							if (folder.collapsed) toggleFolderCollapsed(id)
+							createFolder(owner, id, 0, [])
+						},
+					}),
+					MenuItem.Separator(),
+					MenuItem.Action({
+						label: "Remove Folder, Keep Tabs",
+						run: () => removeFolder(id, false),
+					}),
+					MenuItem.Action({
+						label:
+							count === 1 ? "Delete Folder and Its Tab" : `Delete Folder and Its ${count} Tabs`,
+						enabled: count > 0,
+						run: () => removeFolder(id, true),
+					}),
+				],
+				window,
+			)
 		}
 
 		/**
@@ -1567,20 +1556,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * Puts the view at `index` among the window's views, or on top of them. One already there is left
-		 * alone: adding a view again moves it in the native view tree, which costs the main thread a few
-		 * milliseconds on every tab switch even when nothing moves.
-		 *
-		 * On top is `addChildView` with no index at all: Electron reads an `undefined` one as 0, the bottom,
-		 * which put the tab under the UI's view in 0.1.5 (a blank page, its video still playing).
+		 * Puts the view at `index` among the window's views, or on top of them; one already there stays
+		 * where it is (`HostWindow.addView`).
 		 */
-		const stack = (view: Electron.View, index?: number) => {
-			const children = window.contentView.children
-			const at = children.indexOf(view)
-			if (at !== -1 && at === (index ?? children.length - 1)) return
-			if (index === undefined) window.contentView.addChildView(view)
-			else window.contentView.addChildView(view, index)
-		}
+		const stack = (view: View, index?: number) => window.addView(view, index)
 
 		/** The panes of the split on screen in the page's place `bounds`, or the page alone. */
 		const panesOf = (bounds: Bounds) => {
@@ -1622,7 +1601,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		const layout = () => {
-			const { width, height } = window.getContentBounds()
+			const { width, height } = window.contentSize()
 			ui.setBounds({ x: 0, y: 0, width, height })
 			// The find bar hangs over the page it searches: in a split, that page's pane. Taking a dragged tab at
 			// the page's edges, the overlay covers only the page: the drag may still land in the sidebar.
@@ -1657,7 +1636,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const progress = Math.min(1, (performance.now() - start) / SIDEBAR_ANIMATION_MS)
 				tabLeft = from + (target - from) * sidebarEasing(progress)
 				// Only the tab moves: the UI's and the overlay's views keep their bounds.
-				const { width, height } = window.getContentBounds()
+				const { width, height } = window.contentSize()
 				placeTabs(width, height)
 				if (progress === 1) stopAnimation()
 			}, 1000 / 120)
@@ -1666,7 +1645,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const toggleSidebar = () => {
 			sidebarVisible = !sidebarVisible
 			// With the sidebar gone the traffic lights would sit over the page, so Arc hides them too.
-			if (process.platform === "darwin") window.setWindowButtonVisibility(sidebarVisible)
+			window.setButtonsVisible(sidebarVisible)
 			publish()
 			animateTabLeft(sidebarVisible ? sidebarWidth : CONTENT_INSET)
 			saveLayout()
@@ -1708,10 +1687,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			profile.activeTabId = id
 			showTabs(before)
 			const view = next.view ?? wake(next)
-			profile.extensions.selectTab(view.webContents)
+			profile.session.extensions.tabSelected(view.page)
 			// The prompt and the page's drop targets leave the keyboard to the page; anything else over it keeps it.
 			if (overlay === null || overlay._tag === "PermissionPrompt" || overlay._tag === "SplitDrop")
-				view.webContents.focus()
+				view.page.focus()
 			// A request the tab made in the background is asked now that it shows.
 			syncPrompt()
 			publish()
@@ -1728,7 +1707,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const view = each.view ?? wake(each)
 				each.lastShown = Date.now()
 				// Back on the tab, the video Picture in Picture took away when it was left comes back to it.
-				if (autoPictured.delete(each.id)) void runFork(exitPictureInPicture(view.webContents))
+				if (autoPictured.delete(each.id)) void runFork(exitPictureInPicture(view.page))
 				stack(view)
 			}
 			// A pane in its own full screen stays over the panes beside it.
@@ -1752,7 +1731,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (overlay?._tag === "Find" && finding?.tab !== id) closeOverlay()
 			profile.activeTabId = id
 			open.lastShown = Date.now()
-			profile.extensions.selectTab(contents)
+			profile.session.extensions.tabSelected(contents)
 			// A request the pane made while another had the focus is asked now.
 			syncPrompt()
 			publish()
@@ -1763,7 +1742,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * The page answers a moment later: when the tab is back in sight by then (a quick ⌘-Tab there and
 		 * back, a tab left and selected again), the video comes straight back rather than floating over it.
 		 */
-		const floatVideo = (id: TabId, contents: Electron.WebContents) =>
+		const floatVideo = (id: TabId, contents: Page) =>
 			void runFork(
 				autoPictureInPicture(contents).pipe(
 					Effect.flatMap((result) => {
@@ -1810,7 +1789,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				floatVideo(shown.id, contents)
 			}
 			// A tab an agent drives stays in the window, under the one shown, so it keeps rendering.
-			if (shown.view !== null && !isDriven(shown.id)) window.contentView.removeChildView(shown.view)
+			if (shown.view !== null && !isDriven(shown.id)) window.removeView(shown.view)
 		}
 
 		const active = () => {
@@ -1827,7 +1806,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Which tab opened each popup window (an OAuth sign-in, a payment sheet), by its page. */
 		const windowOpeners = new Map<number, TabId>()
 
-		const drivenOrOpenedByDriven = (contents: Electron.WebContents) => {
+		const drivenOrOpenedByDriven = (contents: Page) => {
 			let at: TabId | undefined = tabIdOf(contents) ?? windowOpeners.get(contents.id)
 			for (let hops = 0; at !== undefined && hops < 10; hops++) {
 				if (isDriven(at)) return true
@@ -1846,12 +1825,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (open === undefined) return
 			const view = open.view ?? (rendering ? wake(open) : null)
 			if (view === null) return
-			view.webContents.setBackgroundThrottling(!rendering)
+			view.page.setBackgroundThrottling(!rendering)
 			if (isShown(id)) return
 			if (rendering) {
-				window.contentView.addChildView(view, window.contentView.children.indexOf(ui) + 1)
+				window.addView(view, window.views().indexOf(ui) + 1)
 				layout()
-			} else window.contentView.removeChildView(view)
+			} else window.removeView(view)
 		}
 
 		/** The control server tells the browser who is connected and which tabs they act on. */
@@ -1886,7 +1865,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			showProfile(next)
 			if (profile.activeTabId !== null) return select(profile.activeTabId)
 			if (overlay?._tag === "SiteControls" || overlay?._tag === "Find") closeOverlay()
-			ui.webContents.focus()
+			ui.page.focus()
 			syncPrompt()
 			publish()
 		}
@@ -1916,7 +1895,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			toast = null
 			stackOverlay()
 			layout()
-			if (focus) overlayView.webContents.focus()
+			if (focus) overlayView.page.focus()
 			publish()
 		}
 
@@ -1983,7 +1962,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlay = null
 			overlayExiting = true
 			overlayDeadline.restart(deadline, Effect.sync(finishOverlayExit))
-			if (hadKeyboard) (active() ?? ui.webContents).focus()
+			if (hadKeyboard) (active() ?? ui.page).focus()
 			// The palette or a popover opened over a prompt; closed, it gives the prompt back.
 			syncPrompt()
 			publish()
@@ -2040,8 +2019,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const open = tabs.get(tab)
 			const contents = open === undefined ? undefined : live(open)
 			return (
-				contents !== undefined &&
-				contents.mainFrame.framesInSubtree.some((frame) => originOf(frame.url) === origin)
+				contents !== undefined && contents.frames().some((frame) => originOf(frame.url()) === origin)
 			)
 		}
 
@@ -2082,15 +2060,19 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * and only an origin can be remembered, so a page that is neither (a popup window, a `file:` page) is
 		 * refused what is still Ask.
 		 */
-		const requestPermission = (
+		const requestPermission = (owner: Profile, request: PermissionRequest) =>
+			Effect.callback<boolean>((resume) => {
+				const respond = (granted: boolean) => resume(Effect.succeed(granted))
+				askPermission(owner, request, respond)
+			})
+
+		const askPermission = (
 			owner: Profile,
-			contents: Electron.WebContents,
-			details: Electron.PermissionRequest,
-			permissions: ReadonlyArray<SitePermission>,
+			{ page: contents, requestingUrl, mainFrame, permissions }: PermissionRequest,
 			respond: (granted: boolean) => void,
 		) => {
 			const tab = tabIdOf(contents)
-			const origin = originOf(details.requestingUrl)
+			const origin = originOf(requestingUrl)
 			const verdict = verdictFor(owner.decisions, origin, permissions, grantedOnceIn(tab, origin))
 			// Asked again for what this page was refused by a dismissed prompt, it is refused without asking.
 			const dismissed =
@@ -2110,8 +2092,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 			if (immediate !== undefined || tab === undefined || origin === null)
 				return respond(immediate === true)
-			const page = originOf(contents.getURL())
-			const embedder = !details.isMainFrame && page !== origin ? page : null
+			const page = originOf(contents.url())
+			const embedder = !mainFrame && page !== origin ? page : null
 			prompts.add({ tab, origin, embedder, permissions }, respond)
 			syncPrompt()
 		}
@@ -2128,7 +2110,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** The intro's cover is up: a window that waited for it shows, and a key pressed now skips it. */
 		const startedIntro = () => {
 			showWindow()
-			if (overlay?._tag === "Intro") overlayView.webContents.focus()
+			if (overlay?._tag === "Intro") overlayView.page.focus()
 		}
 
 		/** Opens the palette; the same shortcut again closes it. */
@@ -2161,7 +2143,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			findRequests += 1
 			if (overlay?._tag === "Find") {
 				overlay = Overlay.cases.Find.make({ ...overlayFind(overlay), request: findRequests })
-				overlayView.webContents.focus()
+				overlayView.page.focus()
 				return publish()
 			}
 			openOverlay(
@@ -2179,7 +2161,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const contents = pageOf(finding.tab)
 			if (contents === undefined) return
 			if (text === "") {
-				contents.stopFindInPage("clearSelection")
+				contents.stopFinding("Clear")
 				finding = { tab: finding.tab, text: "", requestId: -1 }
 				overlay = Overlay.cases.Find.make({
 					request: overlay.request,
@@ -2189,7 +2171,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				})
 				return publish()
 			}
-			const requestId = contents.findInPage(text, { forward, findNext: text !== finding.text })
+			const requestId = contents.find(text, forward, text !== finding.text)
 			finding = { tab: finding.tab, text, requestId }
 		}
 
@@ -2200,14 +2182,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				: openFind()
 
 		/** Chromium counted the matches of a search; only the find bar's latest search is shown. */
-		const foundInPage = (id: TabId, result: Electron.Result) => {
+		const foundInPage = (
+			id: TabId,
+			result: { readonly requestId: number; readonly matches: number; readonly active: number },
+		) => {
 			if (overlay?._tag !== "Find" || finding?.tab !== id || result.requestId !== finding.requestId)
 				return
 			overlay = Overlay.cases.Find.make({
 				request: overlay.request,
 				searched: true,
 				matches: result.matches,
-				active: result.activeMatchOrdinal,
+				active: result.active,
 			})
 			publish()
 		}
@@ -2216,7 +2201,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const stopFinding = () => {
 			const contents = finding === null ? undefined : pageOf(finding.tab)
 			finding = null
-			contents?.stopFindInPage("keepSelection")
+			contents?.stopFinding("Keep")
 		}
 
 		/** Opens the theme editor by the sidebar's foot, or closes it when it is open. */
@@ -2256,7 +2241,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const newThemeId = (): ThemeId => ThemeIdSchema.make(`custom-${Date.now().toString(36)}`)
 
 		const notify = (message: string, detail: string) =>
-			Effect.promise(() => dialog.showMessageBox(window, { type: "info", message, detail }))
+			desktop.ask(window, { kind: "Info", message, detail })
 
 		/**
 		 * Links the `bark` this app carries into `/usr/local/bin`, then says how to give it to an agent, with
@@ -2265,34 +2250,30 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const installCommandLineTool = () =>
 			void runFork(
 				Effect.gen(function* () {
-					if (!app.isPackaged)
+					if (!desktop.isPackaged)
 						return yield* notify(
 							"The bark command comes with the installed app",
 							"In this workspace, run it with “bun apps/cli/src/main.ts” or build it with “bun run build” in apps/cli.",
 						)
-					yield* commandLineTool.install(join(process.resourcesPath, "bark"))
-					const { response } = yield* Effect.promise(() =>
-						dialog.showMessageBox(window, {
-							type: "info",
-							message: "The bark command line tool is installed",
-							detail: `It is at ${CLI_LINK}. “bark --help” lists what it does. To give Claude Code Bark's tools, run:\n\n${MCP_ADD_COMMAND}`,
-							buttons: ["Copy MCP Command", "Done"],
-							defaultId: 0,
-							cancelId: 1,
-						}),
-					)
-					if (response === 0) clipboard.writeText(MCP_ADD_COMMAND)
+					yield* commandLineTool.install(join(desktop.resourcesPath, "bark"))
+					const response = yield* desktop.ask(window, {
+						kind: "Info",
+						message: "The bark command line tool is installed",
+						detail: `It is at ${CLI_LINK}. “bark --help” lists what it does. To give Claude Code Bark's tools, run:\n\n${MCP_ADD_COMMAND}`,
+						buttons: ["Copy MCP Command", "Done"],
+						defaultButton: 0,
+						cancelButton: 1,
+					})
+					if (response === 0) desktop.writeText(MCP_ADD_COMMAND)
 				}).pipe(
 					Effect.catchTags({
 						CliInstallCancelled: () => Effect.void,
 						CliInstallFailed: ({ message }) =>
-							Effect.promise(() =>
-								dialog.showMessageBox(window, {
-									type: "warning",
-									message: "The bark command line tool was not installed",
-									detail: message,
-								}),
-							),
+							desktop.ask(window, {
+								kind: "Warning",
+								message: "The bark command line tool was not installed",
+								detail: message,
+							}),
 					}),
 				),
 			)
@@ -2304,23 +2285,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				.pipe(Effect.map((text) => (text === undefined ? Option.none() : arcThemes(text))))
 
 		/** The `StorableSidebar.json` the user picks, copied from a Mac that has Arc; none when they cancel. */
-		const pickArcSidebar = Effect.promise(() =>
-			dialog.showOpenDialog(window, {
+		const pickArcSidebar = desktop
+			.pickFile(window, {
 				title: "Import Themes from Arc",
 				message:
 					"Arc isn't installed here. Choose Arc's StorableSidebar.json, from ~/Library/Application Support/Arc on a Mac that has it.",
-				buttonLabel: "Import",
-				properties: ["openFile"],
-				filters: [{ name: "Arc sidebar", extensions: ["json"] }],
-			}),
-		).pipe(Effect.map((picked) => (picked.canceled ? undefined : picked.filePaths[0])))
+				button: "Import",
+				filter: { name: "Arc sidebar", extensions: ["json"] },
+			})
+			.pipe(Effect.map(Option.getOrUndefined))
 
 		/**
 		 * Imports the themes of Arc's spaces from Arc's own files on this Mac. Without Arc here, the user can
 		 * pick a `StorableSidebar.json` copied from another Mac. Importing again replaces those themes.
 		 */
 		const importArcThemes = Effect.gen(function* () {
-			let found = yield* arcThemesIn(arcSidebarFile())
+			let found = yield* arcThemesIn(arcSidebarFile(desktop.path("appData")))
 			if (Option.isNone(found)) {
 				const file = yield* pickArcSidebar
 				if (file === undefined) return
@@ -2386,18 +2366,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					close(id)
 				}, UNLOAD_DEADLINE_MS),
 			)
-			contents.close({ waitForBeforeUnload: true })
+			contents.close(true)
 		}
 
 		/** Asks whether to leave a page whose `beforeunload` wants to stay; `true` to leave. */
 		const askToLeave = () =>
-			dialog.showMessageBoxSync(window, {
-				type: "question",
+			desktop.askNow(window, {
+				kind: "Question",
 				message: "Leave this site?",
 				detail: "Changes you made may not be saved.",
 				buttons: ["Leave", "Stay"],
-				defaultId: 0,
-				cancelId: 1,
+				defaultButton: 0,
+				cancelButton: 1,
 			}) === 0
 
 		/** Sets what is wrong with the tab's page, and lays the tabs out again so the UI's page shows for it. */
@@ -2458,187 +2438,130 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/** The page's menu; `pageOwner` is the profile of a page that is no tab's (Peek's, a Little Arc's). */
-		const contextMenu = (
-			contents: Electron.WebContents,
-			params: Electron.ContextMenuParams,
-			pageOwner?: Profile,
-		) => {
+		const contextMenu = (contents: Page, params: ContextMenuRequest, pageOwner?: Profile) => {
 			const contentsTab = tabIdOf(contents)
 			const owner =
 				pageOwner ??
 				(contentsTab === undefined ? undefined : tabs.get(contentsTab)?.profile) ??
 				profile
-			const items: Array<MenuItemConstructorOptions> = []
-			if (params.linkURL !== "") {
+			const items: Array<MenuItem> = []
+			if (params.linkUrl !== "") {
 				items.push(
-					{
+					MenuItem.Action({
 						label: "Open Link in New Tab",
-						click: () => openTab(owner, params.linkURL, false, "Today"),
-					},
-					{ type: "separator" },
+						run: () => void openTab(owner, params.linkUrl, false, "Today"),
+					}),
+					MenuItem.Separator(),
 				)
 			}
-			if (params.mediaType === "image" && params.hasImageContents) {
+			if (params.image) {
 				items.push(
-					{ label: "Copy Image", click: () => contents.copyImageAt(params.x, params.y) },
-					{ label: "Copy Image Address", click: () => clipboard.writeText(params.srcURL) },
-					{ type: "separator" },
+					MenuItem.Action({
+						label: "Copy Image",
+						run: () => contents.copyImageAt(params.x, params.y),
+					}),
+					MenuItem.Action({
+						label: "Copy Image Address",
+						run: () => desktop.writeText(params.sourceUrl),
+					}),
+					MenuItem.Separator(),
 				)
 			}
-			// A misspelled word where it can be changed: Chromium's guesses for it, and the dictionary.
-			if (params.isEditable && params.misspelledWord !== "") {
-				const guesses = params.dictionarySuggestions.slice(0, 5)
+			// A misspelled word where it can be changed: the engine's guesses for it, and the dictionary.
+			if (params.editable && params.misspelledWord !== "") {
+				const guesses = params.suggestions.slice(0, 5)
 				items.push(
 					...(guesses.length === 0
-						? [{ label: "No Guesses Found", enabled: false }]
-						: guesses.map((guess) => ({
-								label: guess,
-								click: () => contents.replaceMisspelling(guess),
-							}))),
-					{
+						? [
+								MenuItem.Action({
+									label: "No Guesses Found",
+									enabled: false,
+									run: () => undefined,
+								}),
+							]
+						: guesses.map((guess) =>
+								MenuItem.Action({
+									label: guess,
+									run: () => contents.replaceMisspelling(guess),
+								}),
+							)),
+					MenuItem.Action({
 						label: "Learn Spelling",
-						click: () => contents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
-					},
-					{ type: "separator" },
+						run: () => contents.learnSpelling(params.misspelledWord),
+					}),
+					MenuItem.Separator(),
 				)
 			}
-			if (params.isEditable) {
-				items.push({ role: "cut" }, { role: "copy" }, { role: "paste" }, { type: "separator" })
-			} else if (params.selectionText !== "") {
-				items.push({ role: "copy" }, { type: "separator" })
+			if (params.editable) {
+				items.push(
+					MenuItem.Edit({ role: "Cut" }),
+					MenuItem.Edit({ role: "Copy" }),
+					MenuItem.Edit({ role: "Paste" }),
+					MenuItem.Separator(),
+				)
+			} else if (params.selection !== "") {
+				items.push(MenuItem.Edit({ role: "Copy" }), MenuItem.Separator())
 			}
 			items.push(
-				{
-					label: "Back",
-					enabled: contents.navigationHistory.canGoBack(),
-					click: () => contents.navigationHistory.goBack(),
-				},
-				{
+				MenuItem.Action({ label: "Back", enabled: contents.canGoBack(), run: contents.goBack }),
+				MenuItem.Action({
 					label: "Forward",
-					enabled: contents.navigationHistory.canGoForward(),
-					click: () => contents.navigationHistory.goForward(),
-				},
-				{ label: "Reload", click: () => contents.reload() },
+					enabled: contents.canGoForward(),
+					run: contents.goForward,
+				}),
+				MenuItem.Action({ label: "Reload", run: contents.reload }),
 			)
-			const fromExtensions = owner.extensions.getContextMenuItems(contents, params)
-			const menu = Menu.buildFromTemplate(items)
-			if (fromExtensions.length > 0) {
-				menu.append(new MenuItem({ type: "separator" }))
-				for (const item of fromExtensions) menu.append(item)
-			}
-			menu.append(new MenuItem({ type: "separator" }))
-			menu.append(
-				new MenuItem({
+			const fromExtensions = owner.session.extensions.menuItems(contents, params)
+			if (fromExtensions.length > 0) items.push(MenuItem.Separator(), ...fromExtensions)
+			items.push(
+				MenuItem.Separator(),
+				MenuItem.Action({
 					label: "Inspect Element",
-					click: () => contents.inspectElement(params.x, params.y),
+					run: () => contents.inspectElement(params.x, params.y),
 				}),
 			)
-			menu.popup()
+			desktop.popup(items)
 		}
 
-		/**
-		 * Asks which one to use with a menu at the pointer, as Chrome's choosers ask for a screen or a device:
-		 * resolves to the chosen one's id, or `null` when the menu is dismissed. A section with nothing to
-		 * choose says so, rather than the request failing unseen.
-		 */
-		const choose = (sections: ReadonlyArray<ChooserSection>): Promise<string | null> =>
-			new Promise((resolve) => {
-				let settled = false
-				const answer = (id: string | null) => {
-					if (settled) return
-					settled = true
-					resolve(id)
-				}
-				const template = sections.flatMap(
-					({ title, choices }, index): ReadonlyArray<MenuItemConstructorOptions> => [
-						...(index === 0 ? [] : [{ type: "separator" as const }]),
-						{ label: title, enabled: false },
-						...(choices.length === 0
-							? [{ label: "None Found", enabled: false }]
-							: choices.map(({ id, label }) => ({
-									label: label === "" ? "Untitled" : label,
-									click: () => answer(id),
-								}))),
-					],
-				)
-				// The menu closes before its item's click arrives, so a dismissal is only known a moment later.
-				Menu.buildFromTemplate([...template]).popup({
-					window,
-					callback: () => setTimeout(() => answer(null), 100),
-				})
-			})
-
-		/** Who asks to connect a device, as a chooser names them: the frame's host, or "This page". */
-		const askerOf = (url: string | undefined) =>
-			url !== undefined && URL.canParse(url) && new URL(url).host !== ""
-				? new URL(url).host
-				: "This page"
+		/** A device chooser's request, as a menu at the pointer: the chosen device's id, or none. */
+		const chooseDevice = ({ kind, asker, devices }: DeviceRequest) =>
+			desktop.choose(window, [
+				{
+					title: Match.value(kind).pipe(
+						Match.when("Bluetooth", () => `${asker} wants to pair with a Bluetooth device`),
+						Match.when("Hid", () => `${asker} wants to connect to a device`),
+						Match.when("Usb", () => `${asker} wants to connect to a USB device`),
+						Match.when("Serial", () => `${asker} wants to connect to a serial port`),
+						Match.exhaustive,
+					),
+					choices: devices,
+				},
+			])
 
 		/**
 		 * What a page shares when it asks to share the screen and the system has no picker of its own: a
-		 * screen or a window chosen from a menu, or nothing when the menu is dismissed. System audio comes
-		 * along where Chromium can capture it (Windows); elsewhere the page gets the picture alone.
+		 * screen or a window chosen from a menu, or nothing when the menu is dismissed.
 		 */
-		const pickDisplayMedia = async (audioRequested: boolean): Promise<Streams | null> => {
-			const sources = await desktopCapturer.getSources({
-				types: ["screen", "window"],
-				thumbnailSize: { width: 0, height: 0 },
-			})
-			const asChoice = ({ id, name }: { id: string; name: string }) => ({ id, label: name })
-			const screens = sources.filter((source) => source.id.startsWith("screen:"))
-			const windows = sources.filter((source) => !source.id.startsWith("screen:"))
-			const chosen = await choose([
-				{ title: "Share Your Screen", choices: screens.map(asChoice) },
-				...(windows.length === 0
-					? []
-					: [{ title: "Share a Window", choices: windows.map(asChoice) }]),
+		const chooseDisplay = ({ screens, windows }: DisplayRequest) =>
+			desktop.choose(window, [
+				{ title: "Share Your Screen", choices: screens },
+				...(windows.length === 0 ? [] : [{ title: "Share a Window", choices: windows }]),
 			])
-			const video = sources.find((source) => source.id === chosen)
-			if (video === undefined) return null
-			return audioRequested && process.platform === "win32" ? { video, audio: "loopback" } : { video }
-		}
 
 		/**
-		 * A page's Web Bluetooth request. Chromium reports the devices it finds as it scans, over and over,
-		 * and Electron cancels a request nobody handles (or takes the first device, for one that is handled
-		 * without choosing). So the scan runs a moment, then the devices found are offered in a menu, and the
-		 * answer goes to the latest callback, the one Chromium waits on.
+		 * Pairing a Bluetooth device that shows a PIN, or none, on Windows and Linux (macOS pairs on its own).
 		 */
-		const chooseBluetoothDevices = (contents: Electron.WebContents) => {
-			let phase: "Idle" | "Scanning" | "Choosing" = "Idle"
-			let found: ReadonlyArray<BluetoothDevice> = []
-			let respond: (deviceId: string) => void = () => undefined
-			contents.on("select-bluetooth-device", (event, devices, callback) => {
-				event.preventDefault()
-				found = devices
-				respond = callback
-				if (phase !== "Idle") return
-				phase = "Scanning"
-				setTimeout(() => {
-					if (contents.isDestroyed()) return
-					phase = "Choosing"
-					const asker = askerOf(contents.getURL())
-					choose([
-						{
-							title: `${asker} wants to pair with a Bluetooth device`,
-							choices: found.map(({ deviceId, deviceName }) => ({
-								id: deviceId,
-								label: deviceName,
-							})),
-						},
-					]).then(
-						(id) => {
-							phase = "Idle"
-							respond(id ?? "")
-						},
-						() => {
-							phase = "Idle"
-							respond("")
-						},
-					)
-				}, BLUETOOTH_SCAN_MS)
-			})
-		}
+		const confirmPairing = (pin: string | undefined) =>
+			desktop
+				.ask(window, {
+					kind: "Question",
+					message: "Pair with this Bluetooth device?",
+					detail: pin === undefined ? "" : `Check that it shows the PIN ${pin}.`,
+					buttons: ["Pair", "Cancel"],
+					defaultButton: 0,
+					cancelButton: 1,
+				})
+				.pipe(Effect.map((response) => response === 0))
 
 		const savePermissions = (next: ReadonlyArray<Decision>, owner = profile) => {
 			owner.decisions = next
@@ -2652,10 +2575,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const contentsOf = (id: TabId) => {
 			const open = tabs.get(id)
 			if (open === undefined) return undefined
-			return live(open) ?? wake(open).webContents
+			return live(open) ?? wake(open).page
 		}
 		/** The profile a tab's page belongs to: its permissions and data are that profile's. */
-		const ownerOf = (contents: Electron.WebContents) => {
+		const ownerOf = (contents: Page) => {
 			const id = tabIdOf(contents)
 			return (id === undefined ? undefined : tabs.get(id)?.profile) ?? profile
 		}
@@ -2665,7 +2588,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			setting: PermissionSetting,
 			contents = active(),
 		) => {
-			const origin = contents === undefined ? null : originOf(contents.getURL())
+			const origin = contents === undefined ? null : originOf(contents.url())
 			if (contents === undefined || origin === null) return
 			const owner = ownerOf(contents)
 			savePermissions(withSetting(owner.decisions, origin, permission, setting), owner)
@@ -2673,24 +2596,24 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const zoomSite = (direction: ZoomDirection, contents = active()) => {
 			if (contents === undefined) return
-			contents.setZoomFactor(zoomed(Math.round(contents.getZoomFactor() * 100), direction) / 100)
+			contents.setZoom(zoomed(Math.round(contents.zoom() * 100), direction) / 100)
 			publish()
 		}
 
-		const setSiteMuted = (contents: Electron.WebContents, muted: boolean) => {
-			contents.setAudioMuted(muted)
+		const setSiteMuted = (contents: Page, muted: boolean) => {
+			contents.setMuted(muted)
 			publish()
 		}
 
 		const toggleSiteMuted = () => {
 			const contents = active()
-			if (contents !== undefined) setSiteMuted(contents, !contents.isAudioMuted())
+			if (contents !== undefined) setSiteMuted(contents, !contents.isMuted())
 		}
 
 		const toggleTabMuted = (id: TabId) => {
 			const open = tabs.get(id)
 			const contents = open === undefined ? undefined : live(open)
-			if (contents !== undefined) setSiteMuted(contents, !contents.isAudioMuted())
+			if (contents !== undefined) setSiteMuted(contents, !contents.isMuted())
 		}
 
 		/**
@@ -2739,33 +2662,41 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/** Runs a boost's script in a frame; a frame that went or refuses it (a PDF, an error page) is skipped. */
-		const runInFrame = (frame: Electron.WebFrameMain, code: string) =>
-			frame.isDestroyed() ? Promise.resolve() : frame.executeJavaScript(code).then(() => undefined)
+		const runInFrame = (frame: Frame, code: string) =>
+			frame.isDestroyed() ? Effect.void : Effect.asVoid(frame.run(code))
 
 		/** Puts the boost's CSS on a frame's page; with `ready`, its document is ready and its JS runs too. */
-		const applyBoost = (owner: Profile, frame: Electron.WebFrameMain, ready: boolean) => {
-			if (frame.isDestroyed()) return
-			const boost = boostFor(owner.boosts, frame.url)
-			runInFrame(frame, applyCssScript(boostCss(boost))).catch(() => undefined)
-			const js = jsOf(boost)
-			if (!ready || js === "") return
-			// JS that does not parse fails the whole script before it can say so: the page's console hears it.
-			runInFrame(frame, runJsScript(js)).catch((error: unknown) =>
-				runInFrame(frame, `console.error(${JSON.stringify(`Bark boost: ${String(error)}`)})`).catch(
-					() => undefined,
-				),
-			)
-		}
+		const applyBoost = (owner: Profile, frame: Frame, ready: boolean) =>
+			Effect.suspend(() => {
+				if (frame.isDestroyed()) return Effect.void
+				const boost = boostFor(owner.boosts, frame.url())
+				const css = Effect.ignore(runInFrame(frame, applyCssScript(boostCss(boost))))
+				const js = jsOf(boost)
+				if (!ready || js === "") return css
+				// JS that does not parse fails the whole script before it can say so: the page's console hears it.
+				const run = runInFrame(frame, runJsScript(js)).pipe(
+					Effect.catch(({ cause }) =>
+						Effect.ignore(
+							runInFrame(
+								frame,
+								`console.error(${JSON.stringify(`Bark boost: ${String(cause)}`)})`,
+							),
+						),
+					),
+				)
+				return Effect.andThen(css, run)
+			})
 
 		/**
 		 * A frame of a boosted site has a new document: its CSS goes on now, so the page does not show
 		 * without it first, and again with its JS once the document is ready, in case the page replaced the
-		 * sheets meanwhile.
+		 * sheets meanwhile. Runs in the page's scope, so a page that goes stops waiting for its frames.
 		 */
-		const boostFrame = (owner: Profile, frame: Electron.WebFrameMain) => {
-			applyBoost(owner, frame, false)
-			frame.once("dom-ready", () => applyBoost(owner, frame, true))
-		}
+		const boostFrame = (owner: Profile, frame: Frame) =>
+			Effect.andThen(
+				applyBoost(owner, frame, false),
+				Effect.andThen(frame.domReady, applyBoost(owner, frame, true)),
+			)
 
 		/** The JS a boost runs, which is none while it is off. */
 		const jsOf = (boost: Boost | undefined) => (boost?.enabled === true ? boost.js.trim() : "")
@@ -2784,11 +2715,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const contents = open.profile === owner ? live(open) : undefined
 				if (contents === undefined) continue
 				let reload = false
-				for (const frame of contents.mainFrame.framesInSubtree) {
-					const was = boostFor(before, frame.url)
-					const is = boostFor(next, frame.url)
+				for (const frame of contents.frames()) {
+					const was = boostFor(before, frame.url())
+					const is = boostFor(next, frame.url())
 					if (boostCss(was) !== boostCss(is)) {
-						runInFrame(frame, applyCssScript(boostCss(is))).catch(() => undefined)
+						runFork(Effect.ignore(runInFrame(frame, applyCssScript(boostCss(is)))))
 					}
 					if (jsOf(was) !== jsOf(is)) reload = true
 				}
@@ -2818,8 +2749,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			emptyBoost(BoostId.make(randomUUID().slice(0, 8)), host)
 
 		/** The boost the page's site has, or a new one for it; none for a page without a site. */
-		const boostOfPage = (contents: Electron.WebContents) => {
-			const url = contents.getURL()
+		const boostOfPage = (contents: Page) => {
+			const url = contents.url()
 			const host = boostHostOf(url)
 			if (host === null) return undefined
 			const owner = ownerOf(contents)
@@ -2841,25 +2772,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Waits until the page leaves the document the picker is on, or goes: a script whose document is
 		 * gone never answers, so the pick is raced against this.
 		 */
-		const leaves = (contents: Electron.WebContents) =>
-			Effect.callback<Option.Option<string>>((resume) => {
-				const left = () => resume(Effect.succeed(Option.none()))
-				// A link to a part of the page, or a single-page app changing its URL, keeps the document.
-				const navigated = ({
-					isMainFrame,
-					isSameDocument,
-				}: Electron.WebContentsDidStartNavigationEventParams) => {
-					if (isMainFrame && !isSameDocument) left()
-				}
-				contents.on("did-start-navigation", navigated)
-				contents.once("destroyed", left)
-				contents.once("render-process-gone", left)
-				return Effect.sync(() => {
-					contents.off("did-start-navigation", navigated)
-					contents.off("destroyed", left)
-					contents.off("render-process-gone", left)
-				})
-			})
+		const leaves = (contents: Page) =>
+			contents.events.pipe(
+				Stream.filter(
+					(event) =>
+						// A link to a part of the page, or a single-page app changing its URL, keeps the document.
+						(PageEvent.$is("StartedNavigation")(event) &&
+							event.mainFrame &&
+							!event.sameDocument) ||
+						PageEvent.$is("RendererGone")(event) ||
+						PageEvent.$is("Destroyed")(event),
+				),
+				Stream.runHead,
+				Effect.as(Option.none<string>()),
+			)
 
 		/**
 		 * Arc's Zap: the site controls close, and each element the user clicks on the active tab hides and
@@ -2868,7 +2794,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const zapElements = Effect.gen(function* () {
 			const contents = active()
-			if (contents === undefined || boostHostOf(contents.getURL()) === null || zapping.has(contents.id))
+			if (contents === undefined || boostHostOf(contents.url()) === null || zapping.has(contents.id))
 				return
 			closeOverlay()
 			contents.focus()
@@ -2876,9 +2802,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			yield* Effect.gen(function* () {
 				while (!contents.isDestroyed()) {
 					// BOUNDARY: what the picker resolved with, a selector or `null` once the user is done.
-					const pick = Effect.tryPromise(() =>
-						contents.executeJavaScriptInIsolatedWorld(ZAP_WORLD, [{ code: PICK_SCRIPT }]),
-					).pipe(
+					const pick = contents.runIsolated(ZAP_WORLD, PICK_SCRIPT).pipe(
 						Effect.map(decodePicked),
 						Effect.orElseSucceed(() => Option.none<string>()),
 					)
@@ -2892,18 +2816,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}).pipe(Effect.withSpan("Browser.zapElements"))
 
 		/** Clears the site's cookies and storage in its profile, then reloads it as a fresh visitor. */
-		const clearSiteData = (contents: Electron.WebContents) =>
+		const clearSiteData = (contents: Page) =>
 			Effect.suspend(() => {
-				const origin = originOf(contents.getURL())
+				const origin = originOf(contents.url())
 				if (origin === null) return Effect.void
-				return Effect.promise(() => ownerOf(contents).session.clearStorageData({ origin })).pipe(
-					Effect.andThen(
-						Effect.sync(() => {
-							// The tab may have closed while its data was cleared.
-							if (!contents.isDestroyed()) contents.reload()
-						}),
-					),
-				)
+				return ownerOf(contents)
+					.session.clearData(origin)
+					.pipe(
+						Effect.ignore,
+						Effect.andThen(
+							Effect.sync(() => {
+								// The tab may have closed while its data was cleared.
+								if (!contents.isDestroyed()) contents.reload()
+							}),
+						),
+					)
 			})
 
 		/** The macOS share sheet for the page's URL, where the button that asked for it was. */
@@ -2911,23 +2838,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const contents = active()
 			if (contents === undefined) return
 			closeOverlay()
-			new ShareMenu({ urls: [contents.getURL()] }).popup({ window, x, y })
+			desktop.share(window, contents.url(), x, y)
 		}
 
 		/** A picture of the page as it shows now: on the clipboard, and as a PNG in Downloads. */
 		const captureSite = Effect.gen(function* () {
 			const contents = active()
 			if (contents === undefined) return false
-			const image = yield* Effect.promise(() => contents.capturePage())
-			if (image.isEmpty()) return false
-			const png = image.toPNG()
-			const copy = new ClipboardItem({
-				"image/png": new Blob([new Uint8Array(png)], { type: "image/png" }),
-			})
+			const image = yield* contents.capture.pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()))
+			if (Option.isNone(image)) return false
+			const png = image.value
 			// A clipboard that refuses the picture does not keep it from Downloads.
-			yield* Effect.ignore(Effect.tryPromise(() => clipboard.write([copy])))
+			yield* Effect.ignore(desktop.writePng(png))
 			const taken = new Date().toLocaleString("sv-SE").replaceAll(":", ".").replace(" ", " at ")
-			const file = join(app.getPath("downloads"), `Bark Screenshot ${taken}.png`)
+			const file = join(desktop.path("downloads"), `Bark Screenshot ${taken}.png`)
 			if (yield* storage.write(file, png)) downloads.addFile(file)
 			return true
 		}).pipe(Effect.withSpan("Browser.captureSite"))
@@ -2948,41 +2872,41 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const siteMenu = (x: number, y: number) => {
 			const contents = active()
 			if (contents === undefined) return
-			const url = contents.getURL()
+			const url = contents.url()
 			const origin = originOf(url)
-			const item = (
-				label: string,
-				enabled: boolean,
-				click: () => void,
-			): MenuItemConstructorOptions => ({
-				label,
-				enabled,
-				click: () => {
-					closeOverlay()
-					click()
-				},
-			})
-			Menu.buildFromTemplate([
-				item("Clear Cookies and Site Data", origin !== null, () => {
-					runFork(clearSiteData(contents))
-				}),
-				item(
-					"Reset Permissions for This Site",
-					profile.decisions.some((each) => each.origin === origin),
-					() => {
-						if (origin !== null) savePermissions(withoutOrigin(profile.decisions, origin))
+			const item = (label: string, enabled: boolean, click: () => void) =>
+				MenuItem.Action({
+					label,
+					enabled,
+					run: () => {
+						closeOverlay()
+						click()
 					},
-				),
-				{ type: "separator" },
-				item("Actual Size", Math.round(contents.getZoomFactor() * 100) !== 100, () =>
-					zoomSite("Reset"),
-				),
-				item("Reload Without Cache", true, () => contents.reloadIgnoringCache()),
-				{ type: "separator" },
-				item("View Page Source", origin !== null, () => {
-					openTab(profile, `view-source:${url}`, true, "Today")
-				}),
-			]).popup({ window, x, y })
+				})
+			desktop.popup(
+				[
+					item("Clear Cookies and Site Data", origin !== null, () => {
+						runFork(clearSiteData(contents))
+					}),
+					item(
+						"Reset Permissions for This Site",
+						profile.decisions.some((each) => each.origin === origin),
+						() => {
+							if (origin !== null) savePermissions(withoutOrigin(profile.decisions, origin))
+						},
+					),
+					MenuItem.Separator(),
+					item("Actual Size", Math.round(contents.zoom() * 100) !== 100, () => zoomSite("Reset")),
+					item("Reload Without Cache", true, () => contents.reloadIgnoringCache()),
+					MenuItem.Separator(),
+					item("View Page Source", origin !== null, () => {
+						openTab(profile, `view-source:${url}`, true, "Today")
+					}),
+				],
+				window,
+				x,
+				y,
+			)
 		}
 
 		/** The tab's own menu, from a right click in the sidebar: where it lives, and the usual actions. */
@@ -2993,56 +2917,59 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const toggle = (zone: TabZone) => move(id, placed.zone === zone ? "Today" : zone, Infinity)
 			// A tab cannot change sessions, so moving it opens its page in the other profile and closes it here.
 			const others = profiles.filter((each) => each !== open.profile)
-			const moveTo: Array<MenuItemConstructorOptions> =
+			const moveTo: Array<MenuItem> =
 				others.length === 0
 					? []
 					: [
-							{
+							MenuItem.Submenu({
 								label: "Move to Profile",
-								submenu: others.map((other) => ({
-									label: other.name,
-									click: () => {
-										openTab(other, urlOf(open), true, "Today")
-										// Moved, not closed: ⇧⌘T would bring it back twice.
-										close(id, false)
-									},
-								})),
-							},
+								items: others.map((other) =>
+									MenuItem.Action({
+										label: other.name,
+										run: () => {
+											openTab(other, urlOf(open), true, "Today")
+											// Moved, not closed: ⇧⌘T would bring it back twice.
+											close(id, false)
+										},
+									}),
+								),
+							}),
 						]
 			const tree = open.profile.pinnedTree
 			const inFolder = placed.zone === "Pinned" ? (parentOf(tree, id) ?? null) : null
-			const folderItems: Array<MenuItemConstructorOptions> = [
-				{
+			const folderItems: Array<MenuItem> = [
+				MenuItem.Action({
 					label: "Add to New Folder",
-					click: () => {
+					run: () => {
 						// A Pinned tab's new folder takes its place; any other's goes at the top of Pinned.
 						const parent = placed.zone === "Pinned" ? (parentOf(tree, id) ?? null) : null
 						const siblings = parent === null ? tree : (findFolder(tree, parent)?.children ?? [])
 						const at = siblings.findIndex((node) => node.id === id)
 						createFolder(open.profile, parent, Math.max(0, at), splitWith(id)?.tabs ?? [id])
 					},
-				},
+				}),
 				...(foldersOf(tree).length === 0
 					? []
 					: [
-							{
+							MenuItem.Submenu({
 								label: "Move to Folder",
-								submenu: foldersOf(tree).map((folder): MenuItemConstructorOptions => ({
-									label: folderPath(tree, folder.id),
-									type: "checkbox",
-									checked: folder.id === inFolder,
-									click: () => {
-										if (folder.id !== inFolder) movePinnedTab(id, folder.id, Infinity)
-									},
-								})),
-							},
+								items: foldersOf(tree).map((folder) =>
+									MenuItem.Action({
+										label: folderPath(tree, folder.id),
+										checked: folder.id === inFolder,
+										run: () => {
+											if (folder.id !== inFolder) movePinnedTab(id, folder.id, Infinity)
+										},
+									}),
+								),
+							}),
 						]),
 				...(inFolder === null
 					? []
 					: [
-							{
+							MenuItem.Action({
 								label: "Remove from Folder",
-								click: () => {
+								run: () => {
 									// It goes just after the outermost folder it was in, at the top of Pinned.
 									let outer: FolderId = inFolder
 									for (
@@ -3053,7 +2980,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 										outer = up
 									movePinnedTab(id, null, tree.findIndex((node) => node.id === outer) + 1)
 								},
-							},
+							}),
 						]),
 			]
 			// Split View: beside the page on screen, or apart again. Favorites stay out of splits.
@@ -3066,35 +2993,43 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				!isShown(id) &&
 				placeOf(anchor)?.zone !== "Favorite" &&
 				shownIdsOf(profile).length < MAX_SPLIT_TABS
-			const splitItems: Array<MenuItemConstructorOptions> = [
+			const splitItems: Array<MenuItem> = [
 				...(splittable
-					? [{ label: "Open in Split View", click: () => splitWithTab(id, "Right") }]
+					? [MenuItem.Action({ label: "Open in Split View", run: () => splitWithTab(id, "Right") })]
 					: []),
 				...(split === undefined
 					? []
-					: [{ label: "Separate Split View", click: () => separateSplit(open.profile, split.id) }]),
+					: [
+							MenuItem.Action({
+								label: "Separate Split View",
+								run: () => separateSplit(open.profile, split.id),
+							}),
+						]),
 			]
-			Menu.buildFromTemplate([
-				{
-					label: placed.zone === "Favorite" ? "Remove from Favorites" : "Add to Favorites",
-					click: () => toggle("Favorite"),
-				},
-				{
-					label: placed.zone === "Pinned" ? "Unpin Tab" : "Pin Tab",
-					click: () => toggle("Pinned"),
-				},
-				...folderItems,
-				{ type: "separator" },
-				{ label: "Copy Link", click: () => clipboard.writeText(urlOf(open)) },
-				{
-					label: "Duplicate",
-					click: () => openTab(open.profile, urlOf(open), true, "Today"),
-				},
-				...moveTo,
-				...(splitItems.length === 0 ? [] : [{ type: "separator" as const }, ...splitItems]),
-				{ type: "separator" },
-				{ label: "Close Tab", click: () => closeAsking(id) },
-			]).popup({ window })
+			desktop.popup(
+				[
+					MenuItem.Action({
+						label: placed.zone === "Favorite" ? "Remove from Favorites" : "Add to Favorites",
+						run: () => toggle("Favorite"),
+					}),
+					MenuItem.Action({
+						label: placed.zone === "Pinned" ? "Unpin Tab" : "Pin Tab",
+						run: () => toggle("Pinned"),
+					}),
+					...folderItems,
+					MenuItem.Separator(),
+					MenuItem.Action({ label: "Copy Link", run: () => desktop.writeText(urlOf(open)) }),
+					MenuItem.Action({
+						label: "Duplicate",
+						run: () => void openTab(open.profile, urlOf(open), true, "Today"),
+					}),
+					...moveTo,
+					...(splitItems.length === 0 ? [] : [MenuItem.Separator(), ...splitItems]),
+					MenuItem.Separator(),
+					MenuItem.Action({ label: "Close Tab", run: () => closeAsking(id) }),
+				],
+				window,
+			)
 		}
 
 		const historySave = yield* makeTimer
@@ -3198,6 +3133,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				profile: owner,
 				view: null,
 				contents: null,
+				watcher: null,
 				url: page.url,
 				title: page.title ?? "",
 				favicon: page.favicon ?? null,
@@ -3246,14 +3182,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * The page asked for full screen. Electron makes the window full screen, but a tab's view keeps its
+		 * The page asked for full screen. The engine makes the window full screen, but a tab's view keeps its
 		 * place beside the sidebar, so the page is laid over the whole window, square, above the UI's view.
 		 */
-		const enterPageFullScreen = (open: OpenTab, view: WebContentsView) => {
+		const enterPageFullScreen = (open: OpenTab, view: View) => {
 			if (tearingDown() || !isShown(open.id)) return
 			fullScreenTab = open.id
 			view.setBorderRadius(0)
-			window.contentView.addChildView(view)
+			window.addView(view)
 			stackOverlay()
 			if (!window.isFullScreen()) {
 				fullScreenForPage = true
@@ -3273,17 +3209,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/** Gives the tab its page and loads it: where it was, with its history, when it slept before. */
-		const wake = (open: OpenTab): WebContentsView => {
-			const view = new WebContentsView({
-				webPreferences: { session: open.profile.session, sandbox: true, contextIsolation: true },
-			})
+		const wake = (open: OpenTab): View => {
+			const view = engine.createPageView(open.profile.session)
 			attach(open, view)
 			const { history } = open
 			open.history = null
 			// Until its page commits, the history it wakes with is the one it closes with.
 			if (history !== null) open.committed = history
-			if (history === null) void view.webContents.loadURL(open.url)
-			else void view.webContents.navigationHistory.restore(history)
+			if (history === null) view.page.load(open.url)
+			else view.page.restore(history)
 			return view
 		}
 
@@ -3291,7 +3225,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Whether a link the tab opens in a new tab floats in Peek instead, as in Arc: a link from a Favorite
 		 * or Pinned tab on screen to another site. A tab an agent drives opens its tabs as tabs.
 		 */
-		const peeks = (open: OpenTab, contents: Electron.WebContents, target: string) => {
+		const peeks = (open: OpenTab, contents: Page, target: string) => {
 			const zone = placeOf(open.id)?.zone
 			return (
 				(zone === "Favorite" || zone === "Pinned") &&
@@ -3299,170 +3233,175 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				profile.activeTabId === open.id &&
 				overlay === null &&
 				!drivenOrOpenedByDriven(contents) &&
-				!sameSite(contents.getURL(), target)
+				!sameSite(contents.url(), target)
 			)
 		}
+
+		/**
+		 * Handles the page's events, in order, until it is destroyed or the fiber is interrupted. What a
+		 * handler forks runs as the fiber's child, and stops with it.
+		 */
+		const watch = (contents: Page, handle: (event: PageEvent) => Effect.Effect<void>) =>
+			runFork(Stream.runForEach(contents.events, handle))
 
 		/**
 		 * Makes `view` the tab's page: the extensions learn of it, and the browser hears what it does. A
 		 * woken tab's page is new; a page from Peek or a Little Arc is already loaded and keeps its history.
 		 */
-		const attach = (open: OpenTab, view: WebContentsView) => {
+		const attach = (open: OpenTab, view: View) => {
 			const owner = open.profile
 			view.setBorderRadius(10)
-			const contents = view.webContents
+			const contents = view.page
 			open.view = view
 			open.contents = contents
 			tabOfContents.set(contents.id, open.id)
 			owner.adding = open.id
-			owner.extensions.addTab(contents, window)
+			owner.session.extensions.tabAdded(contents, window)
 			owner.adding = null
-			// Tell the extensions which tab is still active, since `addTab` told them otherwise.
+			// Tell the extensions which tab is still active, since `tabAdded` told them otherwise.
 			const current = owner.activeTabId === null ? undefined : tabs.get(owner.activeTabId)?.view
 			if (current !== undefined && current !== null && current !== view) {
-				owner.extensions.selectTab(current.webContents)
+				owner.session.extensions.tabSelected(current.page)
 			}
 
 			// A page from Peek or a Little Arc was visited before it was a tab's.
-			if (contents.getURL() !== "") remember(open, contents.getURL(), contents.getTitle(), false)
+			if (contents.url() !== "") remember(open, contents.url(), contents.title(), false)
 
-			contents.on("did-start-loading", publish)
-			contents.on("did-stop-loading", publish)
-			contents.on("page-title-updated", (_event, title, explicitSet) => {
-				open.title = title
-				// A title Chromium made up from the address is not the page's name.
-				if (explicitSet) describePage(owner, { url: contents.getURL(), title, favicon: null })
-				publish()
-			})
-			// Until the page names itself, a visit keeps the title and icon its URL had.
-			contents.on("did-navigate", (_event, url) => {
-				remember(open, url, "", false)
-				// A new document: the last one's requests and its Allow Once go with it.
-				prompts.forget(open.id)
-				syncPrompt()
-				// Its matches were the page it left; the find bar closes with them.
-				if (finding?.tab === open.id) closeOverlay()
-				// A new document starts with no media of its own: the old one's report goes, and the player with it.
-				open.media = null
-				open.heardAt = contents.isCurrentlyAudible() ? performance.now() : null
-				publish()
-			})
-			// The page keeps the keyboard while its prompt shows, so Escape there dismisses the prompt.
-			contents.on("before-input-event", (event, input) => {
-				if (input.type !== "keyDown" || input.key !== "Escape") return
-				if (overlay?._tag !== "PermissionPrompt" || shownTab() !== open) return
-				const request = prompts.first(open.id)
-				if (request === undefined) return
-				event.preventDefault()
-				answerPrompt(request.id, "Dismiss")
-			})
-			contents.on("found-in-page", (_event, result) => foundInPage(open.id, result))
-			// Within the page, the document's title is already what it is; Electron gives the URL for none.
-			contents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
-				const title = contents.getTitle()
-				if (isMainFrame) remember(open, url, title === url ? "" : title, true)
-				publish()
-			})
-			contents.on("audio-state-changed", ({ audible }) => {
-				if (audible) open.heardAt = performance.now()
-				publish()
-			})
-			contents.on(
-				"did-frame-navigate",
-				(_event, url, _code, _text, isMainFrame, processId, routingId) => {
-					const frame = webFrameMain.fromId(processId, routingId)
-					if (frame !== undefined && boostFor(owner.boosts, url) !== undefined)
-						boostFrame(owner, frame)
-					// A frame that asked and then went elsewhere no longer waits for an answer.
-					if (!isMainFrame) dropLeftFrames(open.id)
-				},
-			)
-			// A crashed page asks nothing any more; reloading it starts afresh.
-			contents.on("render-process-gone", (_event, { reason }) => {
-				prompts.forget(open.id)
-				signIns.forget(open.id)
-				syncPrompt()
-				// Electron leaves a crashed page blank; the UI says so, with Reload, in its place.
-				if (reason !== "clean-exit" && !contents.isDestroyed())
-					setProblem(open, PageProblem.cases.Crashed.make({}))
-			})
-			contents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
-				// ERR_ABORTED: the load was stopped, or became a download, and there is nothing to say.
-				if (isMainFrame && code !== ERR_ABORTED)
-					setProblem(open, PageProblem.cases.LoadFailed.make({ code, description }))
-			})
-			// A new document, Try Again's among them, starts with nothing wrong until it fails in turn.
-			contents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
-				if (isMainFrame && !isSameDocument) setProblem(open, null)
-			})
-			// A page's "Leave site?" (`beforeunload`): Electron cancels the leaving unless it is let go.
-			contents.on("will-prevent-unload", (event) => {
-				if (askToLeave()) {
-					event.preventDefault()
-					return
-				}
-				// Stay: a close waiting on the page is called off.
-				clearTimeout(unloading.get(open.id))
-				unloading.delete(open.id)
-			})
-			// Electron cancels a request to sign in that nobody answers; held, it is asked when the tab shows.
-			contents.on("login", (event, details, authInfo, callback) => {
-				event.preventDefault()
-				const host = authInfo.isProxy
-					? `${authInfo.host}:${authInfo.port}`
-					: URL.canParse(details.url)
-						? new URL(details.url).host
-						: authInfo.host
-				signIns.add({ tab: open.id, host, realm: authInfo.realm, proxy: authInfo.isProxy }, callback)
-				syncPrompt()
-			})
-			chooseBluetoothDevices(contents)
-			contents.on("page-favicon-updated", (_event, favicons) => {
-				open.favicon = favicons[0] ?? null
-				describePage(owner, { url: contents.getURL(), title: "", favicon: open.favicon })
-				publish()
-			})
-			contents.setWindowOpenHandler(({ url: target, disposition }) => {
+			contents.handle({
 				// A popup with window features (OAuth sign-in, a payment sheet) stays a real window, so
 				// `window.opener` keeps working; links that open a tab become one.
-				if (disposition === "new-window") return { action: "allow" }
-				if (disposition === "foreground-tab" && peeks(open, contents, target)) {
-					openPeek(owner, target, open.id)
-					return { action: "deny" }
-				}
-				const opened = openTab(owner, target, disposition !== "background-tab", "Today")
-				openers.set(opened.id, open.id)
-				return { action: "deny" }
+				openWindow: (target, disposition) => {
+					if (disposition === "NewWindow") return "Allow"
+					if (disposition === "ForegroundTab" && peeks(open, contents, target)) {
+						openPeek(owner, target, open.id)
+						return "Deny"
+					}
+					const opened = openTab(owner, target, disposition !== "BackgroundTab", "Today")
+					openers.set(opened.id, open.id)
+					return "Deny"
+				},
+				// The page keeps the keyboard while its prompt shows, so Escape there dismisses the prompt.
+				keyDown: (key) => {
+					if (key !== "Escape") return false
+					if (overlay?._tag !== "PermissionPrompt" || shownTab() !== open) return false
+					const request = prompts.first(open.id)
+					if (request === undefined) return false
+					answerPrompt(request.id, "Dismiss")
+					return true
+				},
+				// A page's "Leave site?" (`beforeunload`).
+				beforeUnload: () => {
+					if (askToLeave()) return true
+					// Stay: a close waiting on the page is called off.
+					clearTimeout(unloading.get(open.id))
+					unloading.delete(open.id)
+					return false
+				},
 			})
-			contents.on("did-create-window", (popup) => windowOpeners.set(popup.webContents.id, open.id))
-			contents.on("context-menu", (_event, params) => contextMenu(contents, params))
-			// A press in a pane focuses it, and so does the keyboard arriving there another way (Tab, an
-			// extension's `focus()`), which only `focus` hears.
-			// An agent's clicks in a tab it drives come this way too, and must not move the user's focus.
-			contents.on("before-mouse-event", (_event, mouse) => {
-				if (mouse.type === "mouseDown" && !isDriven(open.id)) focusPane(open.id)
-			})
-			contents.on("focus", () => focusPane(open.id))
-			contents.on("enter-html-full-screen", () => enterPageFullScreen(open, view))
-			contents.on("leave-html-full-screen", () => leavePageFullScreen(open.id))
-			contents.on("destroyed", () => {
-				if (open.contents === contents) close(open.id)
-			})
+
+			const handle = (event: PageEvent): Effect.Effect<void> =>
+				PageEvent.$match(event, {
+					StartedLoading: () => Effect.sync(publish),
+					StoppedLoading: () => Effect.sync(publish),
+					FinishedLoad: () => Effect.void,
+					TitleChanged: ({ title, explicit }) =>
+						Effect.sync(() => {
+							open.title = title
+							// A title the engine made up from the address is not the page's name.
+							if (explicit) describePage(owner, { url: contents.url(), title, favicon: null })
+							publish()
+						}),
+					// Until the page names itself, a visit keeps the title and icon its URL had.
+					Navigated: ({ url }) =>
+						Effect.sync(() => {
+							remember(open, url, "", false)
+							// A new document: the last one's requests and its Allow Once go with it.
+							prompts.forget(open.id)
+							syncPrompt()
+							// Its matches were the page it left; the find bar closes with them.
+							if (finding?.tab === open.id) closeOverlay()
+							// A new document starts with no media of its own: the old one's report goes, and the
+							// player with it.
+							open.media = null
+							open.heardAt = contents.isAudible() ? performance.now() : null
+							publish()
+						}),
+					// Within the page, the document's title is already what it is; the engine gives the URL for none.
+					NavigatedInPage: ({ url, mainFrame }) =>
+						Effect.sync(() => {
+							const title = contents.title()
+							if (mainFrame) remember(open, url, title === url ? "" : title, true)
+							publish()
+						}),
+					// A new document, Try Again's among them, starts with nothing wrong until it fails in turn.
+					StartedNavigation: ({ mainFrame, sameDocument }) =>
+						Effect.sync(() => {
+							if (mainFrame && !sameDocument) setProblem(open, null)
+						}),
+					FrameNavigated: ({ url, mainFrame, frame }) =>
+						Effect.gen(function* () {
+							// A frame that asked and then went elsewhere no longer waits for an answer.
+							if (!mainFrame) dropLeftFrames(open.id)
+							if (frame !== undefined && boostFor(owner.boosts, url) !== undefined)
+								yield* Effect.forkChild(boostFrame(owner, frame))
+						}),
+					// Nothing to say of a load that was stopped, or became a download.
+					LoadFailed: ({ code, description, mainFrame, aborted }) =>
+						Effect.sync(() => {
+							if (mainFrame && !aborted)
+								setProblem(open, PageProblem.cases.LoadFailed.make({ code, description }))
+						}),
+					// A crashed page asks nothing any more; reloading it starts afresh.
+					RendererGone: ({ crashed }) =>
+						Effect.sync(() => {
+							prompts.forget(open.id)
+							signIns.forget(open.id)
+							syncPrompt()
+							// The engine leaves a crashed page blank; the UI says so, with Reload, in its place.
+							if (crashed && !contents.isDestroyed())
+								setProblem(open, PageProblem.cases.Crashed.make({}))
+						}),
+					AudioChanged: ({ audible }) =>
+						Effect.sync(() => {
+							if (audible) open.heardAt = performance.now()
+							publish()
+						}),
+					FaviconsChanged: ({ favicons }) =>
+						Effect.sync(() => {
+							open.favicon = favicons[0] ?? null
+							describePage(owner, { url: contents.url(), title: "", favicon: open.favicon })
+							publish()
+						}),
+					FoundInPage: (result) => Effect.sync(() => foundInPage(open.id, result)),
+					ContextMenu: ({ request }) => Effect.sync(() => contextMenu(contents, request)),
+					OpenedWindow: ({ popup }) => Effect.sync(() => windowOpeners.set(popup.id, open.id)),
+					// A press in a pane focuses it, and so does the keyboard arriving there another way (Tab, an
+					// extension's `focus()`), which only `Focused` hears. An agent's clicks in a tab it drives
+					// come this way too, and must not move the user's focus.
+					MouseDown: () =>
+						Effect.sync(() => {
+							if (!isDriven(open.id)) focusPane(open.id)
+						}),
+					Focused: () => Effect.sync(() => focusPane(open.id)),
+					EnteredFullScreen: () => Effect.sync(() => enterPageFullScreen(open, view)),
+					LeftFullScreen: () => Effect.sync(() => leavePageFullScreen(open.id)),
+					Destroyed: () =>
+						Effect.sync(() => {
+							if (open.contents === contents) close(open.id)
+						}),
+				})
+			open.watcher = watch(contents, handle)
 		}
 
 		/** A page of `owner`'s for Peek or a Little Arc, which may become a tab's (`attach`). */
 		const loosePage = (owner: Profile) => {
-			const view = new WebContentsView({
-				webPreferences: { session: owner.session, sandbox: true, contextIsolation: true },
-			})
+			const view = engine.createPageView(owner.session)
 			view.setBorderRadius(10)
 			return view
 		}
 
 		/** Closes a page no tab has: Peek's, or a Little Arc's. */
-		const closeLoosePage = (view: WebContentsView) => {
-			if (!view.webContents.isDestroyed()) view.webContents.close()
-		}
+		const closeLoosePage = (view: View) => view.page.close()
 
 		/**
 		 * Floats `url` in Peek over the tab `opener`, a Favorite or Pinned tab, whose link opened it. Escape, a
@@ -3471,76 +3410,82 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const openPeek = (owner: Profile, url: string, opener: TabId) => {
 			dropPeek()
 			const view = loosePage(owner)
-			const contents = view.webContents
+			const contents = view.page
 			const current = () => peek?.view === view
-			peek = { owner, view, opener }
-			contents.on("did-start-loading", publish)
-			contents.on("did-stop-loading", publish)
-			contents.on("page-title-updated", publish)
-			contents.on("did-navigate", publish)
-			contents.on("did-navigate-in-page", publish)
-			// A link in Peek that opens a tab opens a real one, and that tab takes Peek's place on screen.
-			contents.setWindowOpenHandler(({ url: target, disposition }) => {
-				if (disposition === "new-window") return { action: "allow" }
-				const opened = openTab(owner, target, disposition !== "background-tab", "Today")
-				openers.set(opened.id, opener)
-				return { action: "deny" }
+			contents.handle({
+				// A link in Peek that opens a tab opens a real one, and that tab takes Peek's place on screen.
+				openWindow: (target, disposition) => {
+					if (disposition === "NewWindow") return "Allow"
+					const opened = openTab(owner, target, disposition !== "BackgroundTab", "Today")
+					openers.set(opened.id, opener)
+					return "Deny"
+				},
+				keyDown: (key) => {
+					if (!current() || key !== "Escape") return false
+					closeOverlay()
+					return true
+				},
 			})
-			contents.on("did-create-window", (popup) => windowOpeners.set(popup.webContents.id, opener))
-			contents.on("before-input-event", (event, input) => {
-				if (!current() || input.type !== "keyDown" || input.key !== "Escape") return
-				event.preventDefault()
-				closeOverlay()
-			})
-			contents.on("context-menu", (_event, params) => {
-				if (current()) contextMenu(contents, params, owner)
-			})
-			// The page closed itself (`window.close()`) or its renderer went: its view must not stay over the tab.
-			contents.on("destroyed", () => {
-				if (!current()) return
-				peek = null
-				if (!tearingDown()) window.contentView.removeChildView(view)
-				if (overlay?._tag === "Peek") closeOverlay()
-			})
+			const watcher = watch(contents, (event) =>
+				Effect.sync(() =>
+					Match.value(event).pipe(
+						Match.tags({
+							StartedLoading: publish,
+							StoppedLoading: publish,
+							TitleChanged: publish,
+							Navigated: publish,
+							NavigatedInPage: publish,
+							OpenedWindow: ({ popup }) => void windowOpeners.set(popup.id, opener),
+							ContextMenu: ({ request }) => {
+								if (current()) contextMenu(contents, request, owner)
+							},
+							// The page closed itself (`window.close()`) or its renderer went: its view must not
+							// stay over the tab.
+							Destroyed: () => {
+								if (!current()) return
+								peek = null
+								if (!tearingDown()) window.removeView(view)
+								if (overlay?._tag === "Peek") closeOverlay()
+							},
+						}),
+						Match.orElse(() => undefined),
+					),
+				),
+			)
+			peek = { owner, view, opener, watcher }
 			openOverlay(Overlay.cases.Peek.make({}), false)
 			contents.focus()
-			void contents.loadURL(url)
+			contents.load(url)
 		}
 
 		/** Takes Peek's page away and closes it. */
 		const dropPeek = () => {
 			if (peek === null) return
-			const { view } = peek
+			const { view, watcher } = peek
 			peek = null
-			if (!tearingDown()) window.contentView.removeChildView(view)
+			watcher.interruptUnsafe()
+			if (!tearingDown()) window.removeView(view)
 			closeLoosePage(view)
 		}
 
 		/** Keeps the page in Peek as a Today tab, as it is, history and all, and goes to it. */
 		const openPeekInTab = () => {
-			if (peek === null || peek.view.webContents.isDestroyed()) return
-			const { owner, view, opener } = peek
-			// No longer Peek's: closing the overlay leaves it open.
+			if (peek === null || peek.view.page.isDestroyed()) return
+			const { owner, view, opener, watcher } = peek
+			// No longer Peek's: closing the overlay leaves it open, and the tab hears its page from now on.
 			peek = null
-			const contents = view.webContents
-			const open = addTab(owner, "Today", { url: contents.getURL(), title: contents.getTitle() })
+			watcher.interruptUnsafe()
+			const contents = view.page
+			const open = addTab(owner, "Today", { url: contents.url(), title: contents.title() })
 			openers.set(open.id, opener)
 			attach(open, view)
 			closeOverlay()
 			select(open.id)
 		}
 
-		/** Loads the UI's build in `contents`, as the page `query` names, or the sidebar without one. */
-		const loadUi = (contents: Electron.WebContents, query?: Record<string, string>) => {
-			if (UI_URL === undefined) return contents.loadFile(UI_FILE, query === undefined ? {} : { query })
-			return contents.loadURL(
-				query === undefined ? UI_URL : `${UI_URL}?${new URLSearchParams(query).toString()}`,
-			)
-		}
-
 		/** The Little Arc whose window has the keyboard, if one does. */
 		const focusedLittleArc = () => {
-			const focused = BaseWindow.getFocusedWindow()
+			const focused = engine.focusedWindow()
 			return [...littleArcs.values()].find((little) => little.window === focused)
 		}
 
@@ -3553,29 +3498,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			lastLittleArcId += 1
 			const id = LittleArcId.make(String(lastLittleArcId))
 			const owner = profile
-			const littleWindow = new BaseWindow({
-				width: LITTLE_ARC_WIDTH,
-				height: LITTLE_ARC_HEIGHT,
-				minWidth: 420,
-				minHeight: 320,
+			const littleWindow = engine.createWindow({
+				size: { width: LITTLE_ARC_WIDTH, height: LITTLE_ARC_HEIGHT },
+				minimumSize: { width: 420, height: 320 },
 				center: true,
 				// The green button zooms rather than going full screen: made big, it becomes a tab (below).
-				fullscreenable: false,
-				titleBarStyle: "hiddenInset",
-				trafficLightPosition: { x: 14, y: 13 },
-				vibrancy: "sidebar",
-				visualEffectState: "followWindow",
-				show: false,
+				fullScreenable: false,
+				buttons: { x: 14, y: 13 },
 			})
 			// The toolbar is the whole window, under the page: its colour frames the page as the sidebar's does.
-			const toolbar = new WebContentsView({
-				webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true },
-			})
-			toolbar.setBackgroundColor("#00000000")
+			const toolbar = engine.createUiView()
 			const view = loosePage(owner)
 			view.setBorderRadius(8)
-			littleWindow.contentView.addChildView(toolbar)
-			littleWindow.contentView.addChildView(view)
+			littleWindow.addView(toolbar)
+			littleWindow.addView(view)
 			const little: LittleArcWindow = {
 				id,
 				owner,
@@ -3589,59 +3525,81 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			littleArcs.set(id, little)
 			const current = () => littleArcs.get(id) === little
 			const place = () => {
-				const { width, height } = littleWindow.getContentBounds()
+				const { width, height } = littleWindow.contentSize()
 				toolbar.setBounds({ x: 0, y: 0, width, height })
 				// Moved into the main window, the page is laid out there: the window may still be zooming.
 				if (current()) view.setBounds(littleArcPageBounds(width, height, LITTLE_ARC_TOOLBAR_HEIGHT))
 			}
 			place()
-			littleWindow.on("resize", place)
-			// As in Arc, a Little Arc made big (the green button, or a double-click on its title bar) is
-			// wanted as a tab: its page moves into the main window. macOS says so from inside the resize, so
-			// the window is closed once that has returned.
-			littleWindow.on("maximize", () => {
-				setImmediate(() => {
-					if (current() && !tearingDown()) openLittleArcInWindow(id)
-				})
-			})
-			littleWindow.on("closed", () => {
-				little.toastWait?.interruptUnsafe()
-				// Moved into the main window, the page lives on as a tab; only the toolbar goes.
-				if (current()) {
-					littleArcs.delete(id)
-					closeLoosePage(view)
-				}
-				if (!toolbar.webContents.isDestroyed()) toolbar.webContents.close()
-				publish()
-			})
+			runFork(
+				Stream.runForEach(littleWindow.events, (event) =>
+					Effect.sync(() =>
+						Match.value(event).pipe(
+							Match.tags({
+								Resized: place,
+								// As in Arc, a Little Arc made big (the green button, or a double-click on its title
+								// bar) is wanted as a tab: its page moves into the main window. macOS says so from
+								// inside the resize, so the window is closed once that has returned.
+								Maximized: () =>
+									void setImmediate(() => {
+										if (current() && !tearingDown()) openLittleArcInWindow(id)
+									}),
+								Closed: () => {
+									little.toastWait?.interruptUnsafe()
+									// Moved into the main window, the page lives on as a tab; only the toolbar goes.
+									if (current()) {
+										littleArcs.delete(id)
+										closeLoosePage(view)
+									}
+									toolbar.page.close()
+									publish()
+								},
+							}),
+							Match.orElse(() => undefined),
+						),
+					),
+				),
+			)
 
-			const contents = view.webContents
-			contents.on("did-start-loading", publish)
-			contents.on("did-stop-loading", publish)
-			contents.on("page-title-updated", publish)
-			contents.on("did-navigate", publish)
-			contents.on("did-navigate-in-page", publish)
-			contents.on("page-favicon-updated", (_event, favicons) => {
-				little.favicon = favicons[0] ?? null
-				publish()
-			})
+			const contents = view.page
 			// A link that opens a tab opens it in the main window, as Arc's Little Arc does.
-			contents.setWindowOpenHandler(({ url: target, disposition }) => {
-				if (disposition === "new-window") return { action: "allow" }
-				const activate = disposition !== "background-tab"
-				openTab(owner, target, activate, "Today")
-				if (activate) window.focus()
-				return { action: "deny" }
+			contents.handle({
+				openWindow: (target, disposition) => {
+					if (disposition === "NewWindow") return "Allow"
+					const activate = disposition !== "BackgroundTab"
+					openTab(owner, target, activate, "Today")
+					if (activate) window.focus()
+					return "Deny"
+				},
 			})
-			contents.on("context-menu", (_event, params) => {
-				if (current()) contextMenu(contents, params, owner)
-			})
-			contents.on("destroyed", () => {
-				if (current() && !littleWindow.isDestroyed()) littleWindow.close()
-			})
+			// Moved into the main window, the page is the tab's to hear (`attach`).
+			const watcher = watch(contents, (event) =>
+				Effect.sync(() => {
+					if (!current()) return
+					Match.value(event).pipe(
+						Match.tags({
+							StartedLoading: publish,
+							StoppedLoading: publish,
+							TitleChanged: publish,
+							Navigated: publish,
+							NavigatedInPage: publish,
+							FaviconsChanged: ({ favicons }) => {
+								little.favicon = favicons[0] ?? null
+								publish()
+							},
+							ContextMenu: ({ request }) => contextMenu(contents, request, owner),
+							Destroyed: () => {
+								if (!littleWindow.isDestroyed()) littleWindow.close()
+							},
+						}),
+						Match.orElse(() => undefined),
+					)
+				}),
+			)
+			little.watcher = watcher
 
-			void loadUi(toolbar.webContents, littleArcQuery(id))
-			void contents.loadURL(url)
+			engine.loadUi(toolbar, littleArcQuery(id))
+			contents.load(url)
 			// Like the main window, it stays out of sight for agents' `hidden` and `background` launches.
 			if (WINDOW_MODE === "background") littleWindow.showInactive()
 			else if (WINDOW_MODE !== "hidden") littleWindow.show()
@@ -3652,13 +3610,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Moves a Little Arc's page into the main window as a Today tab, as it is, and closes the Little Arc. */
 		const openLittleArcInWindow = (id: LittleArcId) => {
 			const little = littleArcs.get(id)
-			if (little === undefined || little.view.webContents.isDestroyed()) return
+			if (little === undefined || little.view.page.isDestroyed()) return
 			littleArcs.delete(id)
-			little.window.contentView.removeChildView(little.view)
-			const contents = little.view.webContents
+			little.watcher?.interruptUnsafe()
+			little.window.removeView(little.view)
+			const contents = little.view.page
 			const open = addTab(little.owner, "Today", {
-				url: contents.getURL(),
-				title: contents.getTitle(),
+				url: contents.url(),
+				title: contents.title(),
 				favicon: little.favicon,
 			})
 			attach(open, little.view)
@@ -3690,44 +3649,41 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Copies a Little Arc's address, and says so. */
 		const copyLittleArcUrl = (little: LittleArcWindow, kind: "CopiedUrl" | "CopiedMarkdownUrl") => {
-			const contents = little.view.webContents
+			const contents = little.view.page
 			if (contents.isDestroyed()) return
-			clipboard.writeText(
-				kind === "CopiedUrl"
-					? contents.getURL()
-					: markdownLink(contents.getTitle(), contents.getURL()),
+			desktop.writeText(
+				kind === "CopiedUrl" ? contents.url() : markdownLink(contents.title(), contents.url()),
 			)
 			showLittleArcToast(little, kind)
 		}
 
 		const navigateLittleArc = (id: LittleArcId, navigation: LittleArcNavigation) => {
-			const contents = littleArcs.get(id)?.view.webContents
+			const contents = littleArcs.get(id)?.view.page
 			if (contents === undefined || contents.isDestroyed()) return
 			Match.value(navigation).pipe(
-				Match.when("Back", () => contents.navigationHistory.goBack()),
-				Match.when("Forward", () => contents.navigationHistory.goForward()),
+				Match.when("Back", () => contents.goBack()),
+				Match.when("Forward", () => contents.goForward()),
 				Match.when("Reload", () => contents.reload()),
 				Match.exhaustive,
 			)
 		}
 
 		/** What a shortcut does to a page that is not a tab's; `closePage` is what closing it means there. */
-		const runPageAction = (contents: Electron.WebContents, id: PageAction, closePage: () => void) => {
+		const runPageAction = (contents: Page, id: PageAction, closePage: () => void) => {
 			if (contents.isDestroyed()) return
-			const history = contents.navigationHistory
 			Match.value(id).pipe(
 				Match.when("CloseTab", closePage),
-				Match.when("CopyUrl", () => clipboard.writeText(contents.getURL())),
+				Match.when("CopyUrl", () => desktop.writeText(contents.url())),
 				Match.when("CopyMarkdownUrl", () =>
-					clipboard.writeText(markdownLink(contents.getTitle(), contents.getURL())),
+					desktop.writeText(markdownLink(contents.title(), contents.url())),
 				),
 				Match.when("Reload", () => contents.reload()),
 				Match.when("ReloadWithoutCache", () => contents.reloadIgnoringCache()),
 				Match.when("GoBack", () => {
-					if (history.canGoBack()) history.goBack()
+					if (contents.canGoBack()) contents.goBack()
 				}),
 				Match.when("GoForward", () => {
-					if (history.canGoForward()) history.goForward()
+					if (contents.canGoForward()) contents.goForward()
 				}),
 				Match.when("ZoomIn", () => zoomSite("In", contents)),
 				Match.when("ZoomOut", () => zoomSite("Out", contents)),
@@ -3743,13 +3699,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * confirm, so whether it is is asked again when the window has the focus back.
 		 */
 		const makeDefaultBrowser = () => {
-			app.setAsDefaultProtocolClient("http")
-			app.setAsDefaultProtocolClient("https")
+			desktop.makeDefaultBrowser()
 			refreshDefaultBrowser()
 		}
 
 		const refreshDefaultBrowser = () => {
-			const now = app.isDefaultProtocolClient("https")
+			const now = desktop.isDefaultBrowser()
 			if (now === defaultBrowser) return
 			defaultBrowser = now
 			publish()
@@ -3757,12 +3712,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Closes the tab's page, if it has one, and forgets it; the tab itself is the caller's. */
 		const closePage = (open: OpenTab) => {
-			const { view, contents } = open
+			const { view, contents, watcher } = open
 			if (view === null || contents === null) return
 			open.view = null
 			open.contents = null
+			open.watcher = null
 			open.heardAt = null
 			open.media = null
+			// What still waited on the page (a frame's document, to boost it) stops with its events.
+			watcher?.interruptUnsafe()
 			tabOfContents.delete(contents.id)
 			// Its page is gone, and with it what the page asked for and was allowed once.
 			prompts.forget(open.id)
@@ -3770,10 +3728,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			signIns.forget(open.id)
 			leavePageFullScreen(open.id)
 			autoPictured.delete(open.id)
-			window.contentView.removeChildView(view)
-			// A destroyed page the extensions already dropped in their own `destroyed`, and they refuse one.
+			window.removeView(view)
 			if (!contents.isDestroyed()) {
-				open.profile.extensions.removeTab(contents)
+				open.profile.session.extensions.tabRemoved(contents)
 				contents.close()
 			}
 		}
@@ -3800,7 +3757,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const open of tabs.values()) {
 				const contents = live(open)
 				if (contents === undefined) continue
-				const busy = contents.isCurrentlyAudible() || contents.isDevToolsOpened() || isDriven(open.id)
+				const busy = contents.isAudible() || contents.isDevToolsOpen() || isDriven(open.id)
 				if (sleepy({ current: current.has(open.id), busy, lastShown: open.lastShown }, now))
 					sleep(open)
 			}
@@ -3846,7 +3803,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					const contents = live(open)
 					const busy =
 						contents !== undefined &&
-						(contents.isCurrentlyAudible() || contents.isDevToolsOpened() || isDriven(id))
+						(contents.isAudible() || contents.isDevToolsOpen() || isDriven(id))
 					// Every pane of a split a profile shows is in sight, not only the focused one.
 					const current = profiles.some((each) => shownIdsOf(each).includes(id))
 					return archivable({ zone, current, busy, lastShown: open.lastShown }, after, now)
@@ -3895,7 +3852,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const scan = ++arcScan
 			arcImport = ArcImport.cases.Scanning.make({})
 			publish()
-			const installed = new Set(profile.session.extensions.getAllExtensions().map(({ id }) => id))
+			const installed = new Set(profile.session.extensions.list().map(({ id }) => id))
 			runFork(
 				arc.readLibrary(installed).pipe(
 					Effect.map((found) => {
@@ -3920,9 +3877,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const target = profile
 			const withCookies = selection.cookies && library.cookies !== null
 			const extensionsToInstall = library.extensions.filter(
-				({ id }) =>
-					selection.extensionIds.includes(id) &&
-					target.session.extensions.getExtension(id) === null,
+				({ id }) => selection.extensionIds.includes(id) && !target.session.extensions.has(id),
 			)
 			const total = (withCookies ? 1 : 0) + extensionsToInstall.length + 1
 			let finished = 0
@@ -3936,25 +3891,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				let cookies = 0
 				if (withCookies) {
 					progress("Cookies")
-					cookies = yield* arc
-						.importCookies((details) => target.session.cookies.set(details))
-						.pipe(
-							Effect.catchTag("ArcImportProblem", ({ message }) => {
-								problems.push(message)
-								return Effect.succeed(0)
-							}),
-						)
+					cookies = yield* arc.importCookies(target.session.setCookie).pipe(
+						Effect.catchTag("ArcImportProblem", ({ message }) => {
+							problems.push(message)
+							return Effect.succeed(0)
+						}),
+					)
 					finished += 1
 				}
 				let extensions = 0
 				for (const { id, name } of extensionsToInstall) {
 					progress("Extensions")
-					const installed = yield* Effect.tryPromise(() =>
-						installExtension(id, {
-							session: target.session,
-							extensionsPath: extensionsPathOf(target),
-						}),
-					).pipe(
+					const installed = yield* target.session.extensions.install(id).pipe(
 						Effect.as(true),
 						Effect.orElseSucceed(() => false),
 					)
@@ -4023,10 +3971,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						// A sleeping tab wakes on the new page rather than where it was.
 						open.url = url
 						open.history = null
-						wake(open).webContents.focus()
+						wake(open).page.focus()
 					} else {
-						void open.view.webContents.loadURL(url)
-						open.view.webContents.focus()
+						open.view.page.load(url)
+						open.view.page.focus()
 					}
 				},
 				MoveTab: ({ id, zone, index }) => move(id, zone, index),
@@ -4098,7 +4046,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				RevealDownload: ({ id }) => downloads.reveal(id),
 				CancelDownload: ({ id }) => downloads.cancel(id),
-				DragDownload: ({ id }) => downloads.startDrag(id, overlayView.webContents),
+				DragDownload: ({ id }) => downloads.startDrag(id, overlayView.page),
 				ShowDownloadMenu: ({ id }) => downloads.menu(id),
 				OpenDownloadsFolder: () => {
 					closeOverlay()
@@ -4268,47 +4216,45 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const connectLiveFolders = Effect.gen(function* () {
 			if (yield* github.lookAgain) return yield* fetchLiveFolders
-			const { response } = yield* Effect.promise(() =>
-				dialog.showMessageBox(window, {
-					type: "info",
-					message: "Sign in to GitHub",
-					detail: "Bark reads your pull requests with the GitHub CLI's sign-in. Run “gh auth login” in Terminal (or set GITHUB_TOKEN), then click the key again.",
-					buttons: ["OK", "How to Sign In"],
-					defaultId: 0,
-					cancelId: 0,
-				}),
-			)
+			const response = yield* desktop.ask(window, {
+				kind: "Info",
+				message: "Sign in to GitHub",
+				detail: "Bark reads your pull requests with the GitHub CLI's sign-in. Run “gh auth login” in Terminal (or set GITHUB_TOKEN), then click the key again.",
+				buttons: ["OK", "How to Sign In"],
+				defaultButton: 0,
+				cancelButton: 0,
+			})
 			if (response === 1 && !tearingDown()) openTab(profile, GH_LOGIN_HELP, true, "Today")
 		}).pipe(Effect.withSpan("Browser.connectLiveFolders"))
 
 		const liveFolderMenu = (id: LiveFolderId) => {
 			const found = liveFolderOf(id)
 			if (found === undefined) return
-			Menu.buildFromTemplate([
-				{ label: found.folder.name, enabled: false },
-				{ type: "separator" },
-				{ label: "Refresh", click: refreshLiveFolders },
-				{
-					label: "Open Pull Requests on GitHub",
-					click: () => openTab(found.owner, "https://github.com/pulls", true, "Today"),
-				},
-				{ type: "separator" },
-				{ label: "Remove Folder", click: () => removeLiveFolder(id) },
-			]).popup({ window })
+			desktop.popup(
+				[
+					MenuItem.Header({ label: found.folder.name }),
+					MenuItem.Separator(),
+					MenuItem.Action({ label: "Refresh", run: refreshLiveFolders }),
+					MenuItem.Action({
+						label: "Open Pull Requests on GitHub",
+						run: () => void openTab(found.owner, "https://github.com/pulls", true, "Today"),
+					}),
+					MenuItem.Separator(),
+					MenuItem.Action({ label: "Remove Folder", run: () => removeLiveFolder(id) }),
+				],
+				window,
+			)
 		}
 
 		/** Every profile's downloads go to the one Downloads folder and the one bucket. */
 		const downloads = yield* makeDownloads({
-			uiSession: session.defaultSession,
 			window,
 			onChange: publish,
 			// Opening or showing a file takes the user to another app; the bucket has done its job.
 			beforeMenuAction: closeOverlay,
+			// A download the session started has no page.
 			admit: (contents) =>
-				admitDownload === null ||
-				// BOUNDARY: Electron types it as always there, but a download the session starts has none.
-				(contents as Electron.WebContents | null) === null ||
-				!drivenOrOpenedByDriven(contents)
+				admitDownload === null || contents === undefined || !drivenOrOpenedByDriven(contents)
 					? Effect.succeed(true)
 					: admitDownload(contents),
 		})
@@ -4318,15 +4264,81 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Store, its site permissions, and what it `saved`. Its tabs are opened by the caller, and `ready`
 		 * installs the Web Store and loads its extensions.
 		 */
-		const makeProfile = ({ id, name, themeId, icon }: ProfileMeta, saved: SavedProfile) => {
+		const makeProfile = Effect.fn("Browser.makeProfile")(function* (
+			{ id, name, themeId, icon }: ProfileMeta,
+			saved: SavedProfile,
+		) {
 			const dir = profileDir(userData, id)
 			const partition = profilePartition(id)
-			const profileSession = session.fromPartition(partition)
-			profileSession.setUserAgent(chromeUserAgent(profileSession.getUserAgent()))
-			profileSession.registerPreloadScript({ type: "frame", filePath: MEDIA_PRELOAD })
-			profileSession.registerPreloadScript({ type: "frame", filePath: EXTENSION_PRELOAD })
-			profileSession.registerPreloadScript({ type: "service-worker", filePath: EXTENSION_PRELOAD })
-			const owner: Profile = {
+			/** Set once the session is made: its handlers are called only after. */
+			let owner!: Profile
+			const signIn = ({ page, host, realm, proxy }: SignInRequest) =>
+				Effect.callback<Option.Option<Credentials>>((resume) => {
+					const tab = tabIdOf(page)
+					// Only a tab can show the prompt; any other page's request is cancelled, as nobody answers it.
+					if (tab === undefined) return resume(Effect.succeedNone)
+					signIns.add({ tab, host, realm, proxy }, (username, password) =>
+						resume(
+							Effect.succeed(
+								username === undefined || password === undefined
+									? Option.none()
+									: Option.some({ username, password }),
+							),
+						),
+					)
+					syncPrompt()
+				})
+			const profileSession = yield* engine
+				.createSession(
+					{ partition, extensionsPath: extensionsPathOf({ id, dir }), preinstall: PREINSTALL },
+					{
+						requestPermission: (request) => requestPermission(owner, request),
+						/**
+						 * A check only reads a permission, and can be answered only yes or no, not "would ask": so a
+						 * permission still at Ask reads as not granted until the site requests it and is allowed.
+						 */
+						checkPermission: ({ page, requestingOrigin, permissions }) => {
+							const origin = originOf(requestingOrigin)
+							const tab = page === undefined ? undefined : tabIdOf(page)
+							return (
+								verdictFor(
+									owner.decisions,
+									origin,
+									permissions,
+									grantedOnceIn(tab, origin),
+								) === "Allow"
+							)
+						},
+						chooseDisplay,
+						chooseDevice,
+						confirmPairing,
+						signIn,
+						download: downloads.track,
+						extensions: {
+							createTab: (url, active) => {
+								const open = openTab(owner, url, active, "Today")
+								return (open.view ?? wake(open)).page
+							},
+							// Called back too when told which of a background profile's tabs is active; an extension
+							// selects a tab only in the profile on screen, so that never switches profiles.
+							selectTab: (page) => {
+								const tabId = tabIdOf(page)
+								if (tabId !== undefined && tabId !== owner.adding && owner === profile)
+									select(tabId)
+							},
+							removeTab: (page) => {
+								const tabId = tabIdOf(page)
+								if (tabId !== undefined) close(tabId)
+							},
+							// One window for now: an extension's new window opens as a tab in it.
+							createWindow: (urls) => {
+								for (const url of urls) openTab(owner, url, true, "Today")
+							},
+						},
+					},
+				)
+				.pipe(Scope.provide(browserScope))
+			owner = {
 				id,
 				name,
 				themeId,
@@ -4334,34 +4346,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				dir,
 				partition,
 				session: profileSession,
-				extensions: new ElectronChromeExtensions({
-					session: profileSession,
-					createTab: (details) => {
-						const open = openTab(
-							owner,
-							details.url ?? "about:blank",
-							details.active !== false,
-							"Today",
-						)
-						return Promise.resolve([(open.view ?? wake(open)).webContents, window])
-					},
-					// The library also calls this back when told which of a background profile's tabs is active;
-					// an extension selects a tab only in the profile on screen, so that never switches profiles.
-					selectTab: (contents) => {
-						const tabId = tabIdOf(contents)
-						if (tabId !== undefined && tabId !== owner.adding && owner === profile) select(tabId)
-					},
-					removeTab: (contents) => {
-						const tabId = tabIdOf(contents)
-						if (tabId !== undefined) close(tabId)
-					},
-					// One window for now: an extension's new window opens as a tab in it.
-					createWindow: (details) => {
-						const urls = details.url === undefined ? [] : [details.url].flat()
-						for (const url of urls) openTab(owner, url, true, "Today")
-						return Promise.resolve(window)
-					},
-				}),
 				order: [],
 				pinnedTree: [],
 				activeTabId: null,
@@ -4377,133 +4361,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				closedSnapshot: "",
 				adding: null,
 			}
-			downloads.track(profileSession)
-			profileSession.extensions.on("extension-loaded", publish)
-			profileSession.extensions.on("extension-unloaded", publish)
+			runFork(Stream.runForEach(profileSession.extensions.changes, () => Effect.sync(publish)))
 
-			/**
-			 * The site controls decide these four per site, and a request for one still at Ask waits for the
-			 * prompt (`requestPermission`). What they do not cover is granted, as Electron does with no handler.
-			 */
-			profileSession.setPermissionRequestHandler((contents, permission, callback, details) => {
-				const mediaTypes = "mediaTypes" in details ? (details.mediaTypes ?? []) : []
-				requestPermission(
-					owner,
-					contents,
-					details,
-					permissionsAsked(permission, mediaTypes),
-					callback,
-				)
-			})
-			/**
-			 * A check only reads a permission, and Electron can answer it only yes or no, not "would ask": so
-			 * a permission still at Ask reads as not granted until the site requests it and is allowed.
-			 */
-			profileSession.setPermissionCheckHandler(
-				(contents, permission, requestingOrigin, { mediaType }) => {
-					const origin = originOf(requestingOrigin)
-					const tab = contents === null ? undefined : tabIdOf(contents)
-					const asked = permissionsAsked(permission, mediaType === undefined ? [] : [mediaType])
-					return verdictFor(owner.decisions, origin, asked, grantedOnceIn(tab, origin)) === "Allow"
-				},
-			)
-			/**
-			 * Screen sharing (`getDisplayMedia`). Electron refuses it without a handler, so a site like Meet
-			 * says the screen cannot be shared. On macOS 15 and later the system's own picker chooses what is
-			 * shared and this handler is not called; elsewhere it offers the screens and windows in a menu.
-			 */
-			profileSession.setDisplayMediaRequestHandler(
-				(request, callback) => {
-					pickDisplayMedia(request.audioRequested).then(callback, () => callback(null))
-				},
-				{ useSystemPicker: true },
-			)
-			/**
-			 * WebHID, WebUSB and Web Serial ask which device to connect to; Electron refuses the request when
-			 * nobody answers. The devices are offered in a menu, and dismissing it connects none.
-			 */
-			profileSession.on("select-hid-device", (event, { deviceList, frame }, callback) => {
-				event.preventDefault()
-				choose([
-					{
-						title: `${askerOf(frame?.url)} wants to connect to a device`,
-						choices: deviceList.map(({ deviceId, name }) => ({ id: deviceId, label: name })),
-					},
-				]).then(callback, () => callback(null))
-			})
-			profileSession.on("select-usb-device", (event, { deviceList, frame }, callback) => {
-				event.preventDefault()
-				choose([
-					{
-						title: `${askerOf(frame?.url)} wants to connect to a USB device`,
-						choices: deviceList.map((device) => ({
-							id: device.deviceId,
-							label: [device.manufacturerName, device.productName]
-								.filter((part) => part !== undefined && part !== "")
-								.join(" "),
-						})),
-					},
-				]).then(
-					(id) => callback(id ?? undefined),
-					() => callback(),
-				)
-			})
-			/**
-			 * Pairing a Bluetooth device on Windows and Linux (macOS pairs on its own): Electron fails it
-			 * without a handler. A device that wants a PIN typed in is not paired; Bark has nowhere to type it.
-			 */
-			profileSession.setBluetoothPairingHandler(({ pairingKind, pin }, callback) => {
-				if (pairingKind === "providePin") return callback({ confirmed: false })
-				dialog
-					.showMessageBox(window, {
-						type: "question",
-						message: "Pair with this Bluetooth device?",
-						detail: pairingKind === "confirmPin" ? `Check that it shows the PIN ${pin}.` : "",
-						buttons: ["Pair", "Cancel"],
-						defaultId: 0,
-						cancelId: 1,
-					})
-					.then(
-						({ response }) => callback({ confirmed: response === 0 }),
-						() => callback({ confirmed: false }),
-					)
-			})
-			profileSession.on("select-serial-port", (event, portList, contents, callback) => {
-				event.preventDefault()
-				choose([
-					{
-						title: `${askerOf(contents.getURL())} wants to connect to a serial port`,
-						choices: portList.map(({ portId, portName, displayName }) => ({
-							id: portId,
-							label: displayName ?? portName,
-						})),
-					},
-				]).then(
-					(id) => callback(id ?? ""),
-					() => callback(""),
-				)
-			})
-
-			const extensionsPath = extensionsPathOf({ id, dir })
 			const ready = Effect.gen(function* () {
-				yield* Effect.promise(() =>
-					installChromeWebStore({ session: profileSession, extensionsPath }),
-				)
-				for (const extensionId of PREINSTALL) {
-					if (profileSession.extensions.getExtension(extensionId) !== null) continue
-					yield* Effect.tryPromise(() =>
-						installExtension(extensionId, { session: profileSession, extensionsPath }),
-					).pipe(
-						Effect.catch((error) =>
-							Effect.logWarning(`Could not install extension ${extensionId}`, error),
-						),
-					)
-				}
+				yield* profileSession.ready
 				// A profile from before extensions could be pinned keeps them all in the address bar.
 				if (Option.isNone(saved.pinned)) {
-					owner.pinned = new Set(
-						profileSession.extensions.getAllExtensions().map((each) => each.id),
-					)
+					owner.pinned = new Set(profileSession.extensions.list().map((each) => each.id))
 					yield* storage.write(
 						pinnedExtensionsFile(owner),
 						savedPinnedExtensions.write(owner.pinned),
@@ -4512,14 +4376,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			})
 			profiles.push(owner)
 			return { owner, ready }
-		}
+		})
 
 		/** Makes the profile's directory, reads what it saved there, and starts it. */
 		const startProfile = Effect.fn("Browser.startProfile")(function* (meta: ProfileMeta) {
 			const dir = profileDir(userData, meta.id)
 			yield* storage.makeDirectory(dir)
 			yield* archiveStore.open(meta.id, dir)
-			return makeProfile(meta, {
+			return yield* makeProfile(meta, {
 				liveFolders: savedLiveFolders.read(yield* storage.read(join(dir, savedLiveFolders.name))),
 				pinned: savedPinnedExtensions.read(
 					yield* storage.read(join(dir, savedPinnedExtensions.name)),
@@ -4560,16 +4424,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const deleteProfile = Effect.fn("Browser.deleteProfile")(function* (target: Profile) {
 			if (target.id === DEFAULT_PROFILE_ID || profiles.length === 1) return
-			const { response } = yield* Effect.promise(() =>
-				dialog.showMessageBox(window, {
-					type: "warning",
-					message: `Delete “${target.name}”?`,
-					detail: "Its tabs close, and its cookies, history and extensions are deleted. This cannot be undone.",
-					buttons: ["Delete Profile", "Cancel"],
-					defaultId: 1,
-					cancelId: 1,
-				}),
-			)
+			const response = yield* desktop.ask(window, {
+				kind: "Warning",
+				message: `Delete “${target.name}”?`,
+				detail: "Its tabs close, and its cookies, history and extensions are deleted. This cannot be undone.",
+				buttons: ["Delete Profile", "Cancel"],
+				defaultButton: 1,
+				cancelButton: 1,
+			})
 			if (response !== 0 || !profiles.includes(target) || tearingDown()) return
 			if (overlay?._tag === "EditProfile" && overlay.id === target.id) closeOverlay()
 			if (target === profile) {
@@ -4585,7 +4447,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			archiveStore.close(target.id)
 			saveProfiles()
 			publish()
-			yield* Effect.promise(() => target.session.clearStorageData())
+			yield* Effect.ignore(target.session.clearData())
 			yield* storage.removeDirectory(target.dir)
 		})
 
@@ -4617,35 +4479,38 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const profileMenu = (id: ProfileId, x: number, y: number) => {
 			const target = profileOf(id)
 			if (target === undefined) return
-			Menu.buildFromTemplate([
-				{ label: target.name, enabled: false },
-				{ type: "separator" },
-				{ label: "Edit Name and Icon…", click: () => editProfile(id, x, y) },
-				{ type: "separator" },
-				{
-					label: "Edit Theme…",
-					click: () => {
-						selectProfile(target)
-						if (overlay?._tag !== "ThemeEditor") runFootAction("EditTheme")
-					},
-				},
-				{ type: "separator" },
-				{
-					label: "Delete Profile…",
-					enabled: target.id !== DEFAULT_PROFILE_ID && profiles.length > 1,
-					click: () => void runFork(deleteProfile(target)),
-				},
-			]).popup({ window })
+			desktop.popup(
+				[
+					MenuItem.Header({ label: target.name }),
+					MenuItem.Separator(),
+					MenuItem.Action({ label: "Edit Name and Icon…", run: () => editProfile(id, x, y) }),
+					MenuItem.Separator(),
+					MenuItem.Action({
+						label: "Edit Theme…",
+						run: () => {
+							selectProfile(target)
+							if (overlay?._tag !== "ThemeEditor") runFootAction("EditTheme")
+						},
+					}),
+					MenuItem.Separator(),
+					MenuItem.Action({
+						label: "Delete Profile…",
+						enabled: target.id !== DEFAULT_PROFILE_ID && profiles.length > 1,
+						run: () => void runFork(deleteProfile(target)),
+					}),
+				],
+				window,
+			)
 		}
 
 		/** The bottom bar's plus menu, drawn in the overlay's view above the plus; the plus again closes it. */
 		const toggleNewMenu = (anchor: Rect) =>
 			overlay?._tag === "NewMenu" ? closeOverlay() : openOverlay(Overlay.cases.NewMenu.make({ anchor }))
 
-		// The UI shows the extensions' buttons; their icons load over `crx://` in the UI's own session.
-		ElectronChromeExtensions.handleCRXProtocol(session.defaultSession)
 		// An adaptive theme follows the system's light and dark mode.
-		nativeTheme.on("updated", publish)
+		yield* Stream.runForEach(desktop.appearanceChanges, () => Effect.sync(publish)).pipe(
+			Effect.forkScoped,
+		)
 		// The update's progress shows at the sidebar's foot.
 		const stopUpdates = updater.onChange(publish)
 		yield* Effect.addFinalizer(() => Effect.sync(stopUpdates))
@@ -4657,155 +4522,185 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		themes = normalize({ ...themes, themeId: first.themeId })
 		for (const { ready } of started) yield* ready
 
-		const fromUi = (sender: Electron.WebContents) =>
-			sender === ui.webContents ||
-			sender === overlayView.webContents ||
-			[...littleArcs.values()].some((little) => little.toolbar.webContents === sender)
-		ipcMain.on(Channel.ready, (event) => {
-			if (!fromUi(event.sender)) return
+		const fromUi = (sender: Page) =>
+			sender === ui.page ||
+			sender === overlayView.page ||
+			[...littleArcs.values()].some((little) => little.toolbar.page === sender)
+		/** Handles what pages send on `channel`, for as long as the browser runs. */
+		const onMessages = (channel: string, handle: (message: PageMessage) => void) =>
+			Stream.runForEach(engine.messages(channel), (message) => Effect.sync(() => handle(message))).pipe(
+				Effect.forkScoped,
+			)
+		yield* onMessages(Channel.ready, ({ page }) => {
+			if (!fromUi(page)) return
 			// A view that loaded again has nothing yet.
-			if (event.sender === overlayView.webContents) sentHistory = null
+			if (page === overlayView.page) sentHistory = null
 			publish()
 		})
-		ipcMain.on(Channel.command, (event, raw: unknown) => {
-			if (!fromUi(event.sender)) return
-			const command = decodeCommand(raw)
+		// BOUNDARY: what the UI sent, decoded before use.
+		yield* onMessages(Channel.command, ({ page, payload }) => {
+			if (!fromUi(page)) return
+			const command = decodeCommand(payload)
 			if (command._tag === "None") return
 			// Whatever the palette asks for is its last word: it closes, and the page has the keyboard again.
 			// The site controls stay open while their rows are toggled, and say when to close.
 			// The site controls saying they are gone, while the palette opened over them, is not the palette's.
 			// So is what the plus menu asks for: a row was chosen, and what it opens takes the menu's place.
 			const fromPalette =
-				event.sender === overlayView.webContents &&
-				(overlay?._tag === "Palette" || overlay?._tag === "NewMenu")
+				page === overlayView.page && (overlay?._tag === "Palette" || overlay?._tag === "NewMenu")
 			if (fromPalette && command.value._tag !== "FinishedOverlayExit") closeOverlay()
 			run(command.value)
 		})
 		// BOUNDARY: a page's own report of its media, from its main frame's preload, decoded before use.
-		ipcMain.on(Channel.media, (event, raw: unknown) => {
-			const id = tabIdOf(event.sender)
+		yield* onMessages(Channel.media, ({ page, fromMainFrame, payload }) => {
+			const id = tabIdOf(page)
 			const open = id === undefined ? undefined : tabs.get(id)
-			if (open === undefined || event.senderFrame !== event.sender.mainFrame) return
-			const report = decodeMediaReport(raw)
+			if (open === undefined || !fromMainFrame) return
+			const report = decodeMediaReport(payload)
 			if (report._tag === "None") return
 			open.media = report.value
 			publish()
 		})
 
-		if (process.platform === "darwin") window.setWindowButtonVisibility(sidebarVisible)
-		window.on("resize", layout)
-		// Out of the window's full screen (the green button, ⌃⌘F), a page is out of its own full screen too.
-		// The sidebar draws the window's buttons only in full screen.
-		window.on("enter-full-screen", publish)
-		window.on("leave-full-screen", () => {
-			publish()
-			const page = fullScreenTab === null ? undefined : tabs.get(fullScreenTab)
-			const contents = page === undefined ? undefined : live(page)
-			fullScreenForPage = false
-			if (contents !== undefined) void runFork(exitPageFullScreen(contents))
-			if (page !== undefined) leavePageFullScreen(page.id)
-		})
-		window.on("close", () => {
-			// Saved while the pages still answer, before closing makes them unreadable.
+		window.setButtonsVisible(sidebarVisible)
+		// Saved while the pages still answer, before closing makes them unreadable.
+		window.beforeClose(() => {
 			save(writeFileSync)
 			saveHistory(writeFileSync)
 			windowClosing = true
 			stopAnimation()
 			overlayDeadline.cancel()
 		})
-		window.on("closed", () => app.quit())
+		/** Leaving Bark floats the video on screen, as leaving its tab does (`floatShownVideos`). */
+		const leftOnBlur = process.platform !== "darwin"
+		yield* Stream.runForEach(window.events, (event) =>
+			Effect.sync(() =>
+				WindowEvent.$match(event, {
+					Resized: layout,
+					// The sidebar draws the window's buttons only in full screen.
+					EnteredFullScreen: publish,
+					// Out of the window's full screen (the green button, ⌃⌘F), a page is out of its own full
+					// screen too.
+					LeftFullScreen: () => {
+						publish()
+						const page = fullScreenTab === null ? undefined : tabs.get(fullScreenTab)
+						const contents = page === undefined ? undefined : live(page)
+						fullScreenForPage = false
+						if (contents !== undefined) void runFork(exitPageFullScreen(contents))
+						if (page !== undefined) leavePageFullScreen(page.id)
+					},
+					Closed: desktop.quit,
+					// On macOS, leaving is the app no longer being the active one (`resigned` below), so a Little
+					// Arc, a detached DevTools or the floating player itself taking the focus does not count;
+					// elsewhere, the focus going to no window of Bark's.
+					Blurred: () => {
+						if (leftOnBlur)
+							setImmediate(() => {
+								if (engine.focusedWindow() === undefined) floatShownVideos()
+							})
+					},
+					Minimized: floatShownVideos,
+					Hidden: floatShownVideos,
+					Focused: () => {
+						landShownVideos()
+						// Back from another app, the folders catch up on what changed meanwhile.
+						if (performance.now() - liveFoldersReadAt > LIVE_FOLDER_STALE_MS) refreshLiveFolders()
+						// The user may have changed the default browser in System Settings meanwhile, or
+						// confirmed Bark.
+						refreshDefaultBrowser()
+					},
+					Maximized: () => undefined,
+				}),
+			),
+		).pipe(Effect.forkScoped)
+		if (!leftOnBlur)
+			yield* Stream.runForEach(desktop.resigned, () => Effect.sync(floatShownVideos)).pipe(
+				Effect.forkScoped,
+			)
+
 		/**
-		 * A page's own certificate that Chromium does not trust (expired, self-signed, for another name).
-		 * Electron refuses it silently, leaving the tab blank; Chrome warns and lets the person go on. Here
+		 * A page's own certificate that the engine does not trust (expired, self-signed, for another name).
+		 * The engine refuses it silently, leaving the tab blank; Chrome warns and lets the person go on. Here
 		 * the person is asked, and a certificate trusted anyway stays trusted for its host until Bark quits.
 		 * A frame's or a script's bad certificate is still refused without asking, as Chrome does.
 		 */
 		const trustedAnyway = new Set<string>()
 		const askingTrust = new Map<string, Array<(trusted: boolean) => void>>()
-		app.on("certificate-error", (event, _contents, url, error, certificate, callback, isMainFrame) => {
-			const host = URL.canParse(url) ? new URL(url).host : url
-			const key = JSON.stringify([host, certificate.fingerprint])
-			if (trustedAnyway.has(key)) {
-				event.preventDefault()
-				callback(true)
-				return
-			}
-			if (!isMainFrame) return
-			event.preventDefault()
-			const waiting = askingTrust.get(key)
-			if (waiting !== undefined) {
-				waiting.push(callback)
-				return
-			}
-			askingTrust.set(key, [callback])
-			const settle = (trusted: boolean) => {
-				if (trusted) trustedAnyway.add(key)
-				for (const respond of askingTrust.get(key) ?? []) respond(trusted)
-				askingTrust.delete(key)
-			}
-			dialog
-				.showMessageBox(window, {
-					type: "warning",
-					message: `Your connection to ${host} is not private`,
-					detail: `Its certificate is not trusted (${error}). Someone could be trying to read what you send it, such as passwords or card numbers.`,
-					buttons: ["Go Back", "Visit Anyway"],
-					defaultId: 0,
-					cancelId: 0,
-				})
-				.then(
-					({ response }) => settle(response === 1),
-					() => settle(false),
+		yield* engine.handleCertificates({
+			untrusted: ({ url, error, fingerprint, mainFrame }) => {
+				const host = URL.canParse(url) ? new URL(url).host : url
+				const key = JSON.stringify([host, fingerprint])
+				if (trustedAnyway.has(key)) return Option.some(Effect.succeed(true))
+				if (!mainFrame) return Option.none()
+				return Option.some(
+					Effect.callback<boolean>((resume) => {
+						const respond = (trusted: boolean) => resume(Effect.succeed(trusted))
+						const waiting = askingTrust.get(key)
+						if (waiting !== undefined) return void waiting.push(respond)
+						askingTrust.set(key, [respond])
+						const settle = (trusted: boolean) => {
+							if (trusted) trustedAnyway.add(key)
+							for (const each of askingTrust.get(key) ?? []) each(trusted)
+							askingTrust.delete(key)
+						}
+						runFork(
+							desktop
+								.ask(window, {
+									kind: "Warning",
+									message: `Your connection to ${host} is not private`,
+									detail: `Its certificate is not trusted (${error}). Someone could be trying to read what you send it, such as passwords or card numbers.`,
+									buttons: ["Go Back", "Visit Anyway"],
+									defaultButton: 0,
+									cancelButton: 0,
+								})
+								.pipe(Effect.map((response) => settle(response === 1))),
+						)
+					}),
 				)
-		})
-		/**
-		 * A site asks for a certificate to identify the person. Electron would send the first one it finds
-		 * without asking; here the person picks one, or sends none.
-		 */
-		app.on("select-client-certificate", (event, _contents, url, certificates, callback) => {
-			event.preventDefault()
-			const host = URL.canParse(url) ? new URL(url).host : url
-			dialog
-				.showMessageBox(window, {
-					type: "question",
-					message: `${host} asks for a certificate to identify you`,
-					detail: "Choose the certificate to send, or send none.",
-					buttons: [
-						...certificates.map(
-							({ subjectName, issuerName }) => `${subjectName} (${issuerName})`,
+			},
+			/**
+			 * A site asks for a certificate to identify the person. The engine would send the first one it
+			 * finds without asking; here the person picks one, or sends none.
+			 */
+			chooseClient: (url, certificates) => {
+				const host = URL.canParse(url) ? new URL(url).host : url
+				return desktop
+					.ask(window, {
+						kind: "Question",
+						message: `${host} asks for a certificate to identify you`,
+						detail: "Choose the certificate to send, or send none.",
+						buttons: [
+							...certificates.map(({ subject, issuer }) => `${subject} (${issuer})`),
+							"Send None",
+						],
+						defaultButton: 0,
+						cancelButton: certificates.length,
+					})
+					.pipe(
+						Effect.map((response) =>
+							response < certificates.length ? Option.some(response) : Option.none(),
 						),
-						"Send None",
-					],
-					defaultId: 0,
-					cancelId: certificates.length,
-				})
-				.then(
-					({ response }) => callback(certificates[response]),
-					() => callback(),
-				)
+					)
+			},
 		})
-		// Leaving Bark floats the video on screen, as leaving its tab does. On macOS that is the app no
-		// longer being the active one, so a Little Arc, a detached DevTools or the floating player itself
-		// taking the focus does not count; elsewhere, the focus going to no window of Bark's.
-		if (process.platform === "darwin") app.on("did-resign-active", floatShownVideos)
-		else
-			window.on("blur", () =>
-				setImmediate(() => {
-					if (BaseWindow.getFocusedWindow() === null) floatShownVideos()
-				}),
-			)
-		window.on("minimize", floatShownVideos)
-		window.on("hide", floatShownVideos)
-		window.on("focus", landShownVideos)
 		layout()
 		stackOverlay()
-		void loadUi(ui.webContents)
-		void loadUi(overlayView.webContents, OVERLAY_QUERY)
 		// The intro's cover hides the browser from the window's first frame, so the window waits for it.
-		ui.webContents.once("did-finish-load", () =>
-			overlay?._tag === "Intro"
-				? introDeadline.restart(INTRO_START_DEADLINE_MS, Effect.sync(showWindow))
-				: showWindow(),
+		runFork(
+			ui.page.events.pipe(
+				Stream.filter(PageEvent.$is("FinishedLoad")),
+				Stream.runHead,
+				Effect.andThen(
+					Effect.sync(() =>
+						overlay?._tag === "Intro"
+							? introDeadline.restart(INTRO_START_DEADLINE_MS, Effect.sync(showWindow))
+							: showWindow(),
+					),
+				),
+			),
 		)
+		engine.loadUi(ui)
+		engine.loadUi(overlayView, OVERLAY_QUERY)
 
 		for (const each of profiles) {
 			const saved = savedTabs.read(yield* storage.read(join(each.dir, savedTabs.name)))
@@ -4877,14 +4772,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		)
 		// Read at once, then again every few minutes, for as long as the browser runs.
 		yield* fetchLiveFolders.pipe(Effect.repeat(Schedule.spaced(LIVE_FOLDER_REFRESH)), Effect.forkScoped)
-		// Back from another app, the folders catch up on what changed meanwhile.
-		window.on("focus", () => {
-			if (performance.now() - liveFoldersReadAt > LIVE_FOLDER_STALE_MS) refreshLiveFolders()
-			// The user may have changed the default browser in System Settings meanwhile, or confirmed Bark.
-			refreshDefaultBrowser()
-		})
 		// A change saved on a delay is written before the browser quits.
-		app.on("before-quit", () => {
+		desktop.beforeQuit(() => {
 			save(writeFileSync)
 			saveHistory(writeFileSync)
 		})
@@ -4936,12 +4825,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (id === "OpenInTab") return openLittleArcInWindow(little.id)
 				if (id === "CopyUrl") return copyLittleArcUrl(little, "CopiedUrl")
 				if (id === "CopyMarkdownUrl") return copyLittleArcUrl(little, "CopiedMarkdownUrl")
-				if (isPageAction(id))
-					return runPageAction(little.view.webContents, id, () => little.window.close())
+				if (isPageAction(id)) return runPageAction(little.view.page, id, () => little.window.close())
 				window.show()
 				window.focus()
 			} else if (overlay?._tag === "Peek" && peek !== null && isPageAction(id)) {
-				return runPageAction(peek.view.webContents, id, closeOverlay)
+				return runPageAction(peek.view.page, id, closeOverlay)
 			}
 			runAction(id)
 		}
@@ -4963,22 +4851,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Match.when("ReopenClosedTab", reopenClosedTab),
 				Match.when("OpenInTab", openPeekInTab),
 				Match.when("DuplicateTab", () => {
-					if (tab !== undefined) openTab(profile, tab.getURL(), true, "Today")
+					if (tab !== undefined) openTab(profile, tab.url(), true, "Today")
 				}),
 				Match.when("CopyUrl", () => {
 					if (tab === undefined) return
-					clipboard.writeText(tab.getURL())
+					desktop.writeText(tab.url())
 					showToast("CopiedUrl")
 				}),
 				Match.when("CopyMarkdownUrl", () => {
 					if (tab === undefined) return
-					clipboard.writeText(markdownLink(tab.getTitle(), tab.getURL()))
+					desktop.writeText(markdownLink(tab.title(), tab.url()))
 					showToast("CopiedMarkdownUrl")
 				}),
 				Match.when("Reload", () => tab?.reload()),
 				Match.when("ReloadWithoutCache", () => tab?.reloadIgnoringCache()),
 				Match.whenOr("GoBack", "GoForward", (way) =>
-					way === "GoBack" ? tab?.navigationHistory.goBack() : tab?.navigationHistory.goForward(),
+					way === "GoBack" ? tab?.goBack() : tab?.goForward(),
 				),
 				Match.whenOr("NextTab", "PreviousTab", (step) => cycle(step === "NextTab" ? 1 : -1)),
 				// Cmd+D: pins a Today tab, and sends a Pinned one back to Today.
@@ -5017,9 +4905,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							void runFork(togglePictureInPicture(tab))
 						}),
 						Match.whenOr("OpenDevTools", "OpenUiDevTools", (tools) =>
-							tools === "OpenDevTools"
-								? tab?.openDevTools()
-								: ui.webContents.openDevTools({ mode: "detach" }),
+							tools === "OpenDevTools" ? tab?.openDevTools() : ui.page.openDevTools(true),
 						),
 						Match.when("ImportFromArc", openArcImport),
 						Match.when("ToggleAgentControl", toggleAgentControl),
@@ -5052,8 +4938,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								Match.when("ZoomOut", () => zoomSite("Out")),
 								Match.when("ActualSize", () => zoomSite("Reset")),
 								Match.when("ViewSource", () => {
-									if (tab !== undefined && originOf(tab.getURL()) !== null)
-										openTab(profile, `view-source:${tab.getURL()}`, true, "Today")
+									if (tab !== undefined && originOf(tab.url()) !== null)
+										openTab(profile, `view-source:${tab.url()}`, true, "Today")
 								}),
 								Match.when("Print", () => tab?.print()),
 								Match.when("ShowShortcuts", toggleShortcuts),
@@ -5082,7 +4968,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			state,
 			window,
 			/** The UI's page, where the extensions' toolbar buttons are clicked (`control/popups.ts`). */
-			uiContents: ui.webContents,
+			uiPage: ui.page,
+			/** The session of the profile on screen. */
+			session: () => profile.session,
+			/** The session of the tab's profile, or of the profile on screen. */
+			sessionOf: (id: TabId | undefined) =>
+				(id === undefined ? undefined : tabs.get(id)?.profile.session) ?? profile.session,
 			contentsOf,
 			activeTabId: () => profile.activeTabId,
 			/** Opens a tab in the profile on screen and gives its id; `run(OpenTab)` cannot. */
@@ -5125,10 +5016,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			deleteBoost: (id: BoostId) => deleteBoost(id, profile),
 			clearSiteData,
 			setExtensionPinned,
-			installExtension: (id: string) => installExtension(id, { session: profile.session }),
-			uninstallExtension: (id: string) => profile.session.extensions.removeExtension(id),
+			installExtension: (id: string) => profile.session.extensions.install(id),
+			uninstallExtension: (id: string) => profile.session.extensions.uninstall(id),
 			/** Whether a download from this page may go ahead; see `admitDownload`. */
-			onDownload: (gate: (contents: Electron.WebContents) => Effect.Effect<boolean>) => {
+			onDownload: (gate: (contents: Page) => Effect.Effect<boolean>) => {
 				admitDownload = gate
 			},
 			setAgent,

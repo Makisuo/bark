@@ -1,7 +1,7 @@
 /**
  * What agents do inside a tab's page: read it (snapshot, text, screenshot) and act on it (click, type,
  * wait). Reading and finding elements runs `page-script.ts` in an isolated world, out of the page's
- * reach. Input and screenshots go through the tab's own DevTools protocol client (`webContents.debugger`),
+ * reach. Input and screenshots go through the tab's own DevTools protocol client (`Page.devTools`),
  * so they work on a tab in the background and need no open debugging port.
  *
  * A page is more than one document when it has frames. The script reaches into frames of its own origin
@@ -12,7 +12,8 @@
  */
 import { ControlError, type ControlErrorReason, normalizeRef, type PageStatus } from "@bark/control"
 import type { TabId } from "@bark/protocol"
-import { Effect, Match, Schedule, Schema, Semaphore } from "effect"
+import { Effect, Match, Option, Schedule, Schema, Semaphore, Stream } from "effect"
+import { type DevTools, DevToolsEvent, type Page, PageEvent } from "../engine/Engine.ts"
 import { parseChord } from "./keys.ts"
 import { lookupExpression, type PageRequest, runPage } from "./page-script.ts"
 import { findPattern, renderSnapshot, SnapshotNode } from "./snapshot.ts"
@@ -252,19 +253,10 @@ export interface Pages {
 }
 
 /** BOUNDARY: a DevTools protocol command, in a frame's session or the tab's own; the caller decodes it. */
-const send = (
-	client: Electron.Debugger,
-	method: string,
-	params: ProtocolParams,
-	session: string | undefined,
-) =>
-	Effect.tryPromise({
-		try: (): Promise<unknown> =>
-			session === undefined
-				? client.sendCommand(method, params)
-				: client.sendCommand(method, params, session),
-		catch: (error) => fail("PageError", `${method} failed: ${String(error)}`),
-	})
+const send = (client: DevTools, method: string, params: ProtocolParams, session: string | undefined) =>
+	client
+		.send(method, params, session)
+		.pipe(Effect.mapError(({ message }) => fail("PageError", `${method} failed: ${message}`)))
 
 const decode = <S extends Schema.Top>(schema: S, raw: unknown, what: string) =>
 	Schema.decodeUnknownEffect(schema)(raw).pipe(
@@ -296,7 +288,7 @@ const staleRef = (ref: string) =>
 	)
 
 export const makePages = (
-	contentsOf: (id: TabId) => Electron.WebContents | undefined,
+	contentsOf: (id: TabId) => Page | undefined,
 	/** Runs what the debugger's events start, with the control server's services. */
 	runFork: (effect: Effect.Effect<void>) => unknown,
 ): Pages => {
@@ -310,7 +302,14 @@ export const makePages = (
 				: Effect.succeed(found)
 		})
 
-	const controlOf = (id: TabId, tab: Electron.WebContents): TabControl => {
+	/** The tab's DevTools protocol client; an engine without one cannot be driven. */
+	const devToolsOf = (tab: Page) =>
+		Option.match(tab.devTools, {
+			onNone: () => Effect.fail(fail("NotAvailable", "This engine's pages cannot be driven")),
+			onSome: Effect.succeed,
+		})
+
+	const controlOf = (id: TabId, tab: Page): TabControl => {
 		const known = controls.get(id)
 		if (known !== undefined) return known
 		const control: TabControl = {
@@ -324,65 +323,84 @@ export const makePages = (
 			lock: Semaphore.makeUnsafe(1),
 		}
 		controls.set(id, control)
-		tab.on("did-navigate", () => {
-			control.navigations++
-			// Every document of the page is new: what refs named is gone, and they fail as stale.
-			control.refs.clear()
-		})
-		tab.once("destroyed", () => controls.delete(id))
-		tab.debugger.on("detach", () => {
-			control.debugging = false
-			control.dialog = null
-			control.sessions.clear()
-		})
-		// BOUNDARY: the protocol's event parameters arrive untyped and are decoded here.
-		tab.debugger.on("message", (_event, method, params: unknown, sessionId) => {
-			const session = sessionId === "" ? undefined : sessionId
-			if (method === "Target.attachedToTarget") {
-				const attached = Schema.decodeUnknownOption(AttachedToTarget)(params)
-				if (attached._tag === "Some" && attached.value.targetInfo.type === "iframe") {
-					const frameSession = attached.value.sessionId
-					control.sessions.set(attached.value.targetInfo.targetId, frameSession)
-					// Frames inside it, and its dialogs; a frame that is already gone again does not matter.
-					runFork(
-						send(tab.debugger, "Target.setAutoAttach", AUTO_ATTACH, frameSession).pipe(
-							Effect.andThen(send(tab.debugger, "Page.enable", {}, frameSession)),
-							Effect.ignore,
-						),
-					)
-				}
-			}
-			if (method === "Target.detachedFromTarget") {
-				const detached = Schema.decodeUnknownOption(DetachedFromTarget)(params)
-				if (detached._tag === "Some")
-					for (const [frame, each] of control.sessions)
-						if (each === detached.value.sessionId) control.sessions.delete(frame)
-			}
-			if (method === "Page.javascriptDialogOpening") {
-				const opening = Schema.decodeUnknownOption(DialogOpening)(params)
-				if (opening._tag === "Some")
-					control.dialog = { text: `${opening.value.type}: ${opening.value.message}`, session }
-			}
-			if (method === "Page.javascriptDialogClosed") control.dialog = null
-		})
+		runFork(
+			Stream.runForEach(tab.events, (event) =>
+				Effect.sync(() => {
+					if (!PageEvent.$is("Navigated")(event)) return
+					control.navigations++
+					// Every document of the page is new: what refs named is gone, and they fail as stale.
+					control.refs.clear()
+				}),
+			).pipe(Effect.ensuring(Effect.sync(() => controls.delete(id)))),
+		)
+		if (Option.isNone(tab.devTools)) return control
+		const client = tab.devTools.value
+		runFork(
+			Stream.runForEach(client.events, (event) =>
+				Effect.sync(() =>
+					DevToolsEvent.$match(event, {
+						Detached: () => {
+							control.debugging = false
+							control.dialog = null
+							control.sessions.clear()
+						},
+						// BOUNDARY: the protocol's event parameters arrive untyped and are decoded here.
+						Message: ({ method, params, sessionId: session }) => {
+							if (method === "Target.attachedToTarget") {
+								const attached = Schema.decodeUnknownOption(AttachedToTarget)(params)
+								if (attached._tag === "Some" && attached.value.targetInfo.type === "iframe") {
+									const frameSession = attached.value.sessionId
+									control.sessions.set(attached.value.targetInfo.targetId, frameSession)
+									// Frames inside it, and its dialogs; a frame that is already gone again does not
+									// matter.
+									runFork(
+										send(client, "Target.setAutoAttach", AUTO_ATTACH, frameSession).pipe(
+											Effect.andThen(send(client, "Page.enable", {}, frameSession)),
+											Effect.ignore,
+										),
+									)
+								}
+							}
+							if (method === "Target.detachedFromTarget") {
+								const detached = Schema.decodeUnknownOption(DetachedFromTarget)(params)
+								if (detached._tag === "Some")
+									for (const [frame, each] of control.sessions)
+										if (each === detached.value.sessionId) control.sessions.delete(frame)
+							}
+							if (method === "Page.javascriptDialogOpening") {
+								const opening = Schema.decodeUnknownOption(DialogOpening)(params)
+								if (opening._tag === "Some")
+									control.dialog = {
+										text: `${opening.value.type}: ${opening.value.message}`,
+										session,
+									}
+							}
+							if (method === "Page.javascriptDialogClosed") control.dialog = null
+						},
+					}),
+				),
+			),
+		)
 		return control
 	}
 
 	/** Attaches the tab's DevTools protocol client once, and keeps track of its frames and dialogs. */
-	const debuggerOf = (id: TabId, tab: Electron.WebContents) =>
+	const debuggerOf = (id: TabId, tab: Page) =>
 		Effect.gen(function* () {
 			const control = controlOf(id, tab)
-			if (control.debugging && tab.debugger.isAttached()) return tab.debugger
-			yield* Effect.try({
-				try: () => tab.debugger.attach("1.3"),
-				catch: (error) => fail("NotAvailable", `Cannot attach to the tab: ${String(error)}`),
-			})
+			const client = yield* devToolsOf(tab)
+			if (control.debugging && client.isAttached()) return client
+			yield* client.attach.pipe(
+				Effect.mapError(({ message }) =>
+					fail("NotAvailable", `Cannot attach to the tab: ${message}`),
+				),
+			)
 			control.debugging = true
-			yield* send(tab.debugger, "Page.enable", {}, undefined)
+			yield* send(client, "Page.enable", {}, undefined)
 			// A tab in the background is not focused; pages that wait for focus still act as if it were.
-			yield* send(tab.debugger, "Emulation.setFocusEmulationEnabled", { enabled: true }, undefined)
-			yield* send(tab.debugger, "Target.setAutoAttach", AUTO_ATTACH, undefined)
-			return tab.debugger
+			yield* send(client, "Emulation.setFocusEmulationEnabled", { enabled: true }, undefined)
+			yield* send(client, "Target.setAutoAttach", AUTO_ATTACH, undefined)
+			return client
 		})
 
 	/** A command in the tab's own session: the main frame's. */
@@ -592,7 +610,7 @@ export const makePages = (
 			const started = Date.now()
 			while (Date.now() - started < timeoutMs) {
 				const tab = contentsOf(id)
-				if (tab === undefined || tab.isDestroyed() || !tab.isLoading()) return
+				if (tab === undefined || !tab.isLoading()) return
 				if (controls.get(id)?.dialog != null) return
 				yield* Effect.sleep(100)
 			}
@@ -758,8 +776,8 @@ export const makePages = (
 				const control = controlOf(id, tab)
 				return {
 					tab: id,
-					url: tab.getURL(),
-					title: tab.getTitle(),
+					url: tab.url(),
+					title: tab.title(),
 					loading: tab.isLoading(),
 					navigated: control.navigations !== before,
 					dialog: control.dialog?.text ?? null,
@@ -947,10 +965,9 @@ export const makePages = (
 		evaluate: (id, expression) =>
 			Effect.gen(function* () {
 				const tab = yield* contents(id)
-				const result = yield* Effect.tryPromise({
-					try: (): Promise<unknown> => tab.executeJavaScript(expression, true),
-					catch: (error) => fail("PageError", String(error)),
-				})
+				const result = yield* tab
+					.run(expression, true)
+					.pipe(Effect.mapError(({ cause }) => fail("PageError", String(cause))))
 				return result === undefined ? "undefined" : JSON.stringify(result)
 			}),
 		dialog: (id, accept, text) =>
@@ -971,7 +988,7 @@ export const makePages = (
 		forget: (id) => {
 			const tab = contentsOf(id)
 			// The tab keeps its ref numbering: a ref from before must never name another element later.
-			if (tab !== undefined && !tab.isDestroyed() && tab.debugger.isAttached()) tab.debugger.detach()
+			if (tab !== undefined) Option.map(tab.devTools, (client) => client.detach())
 		},
 	}
 }

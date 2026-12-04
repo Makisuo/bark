@@ -5,21 +5,18 @@
  * has none.
  */
 import { type Download, type DownloadId, THUMBNAIL_SCHEME } from "@bark/protocol"
-import { Effect, Option, Schema } from "effect"
-import {
-	app,
-	type BaseWindow,
-	clipboard,
-	type DownloadItem,
-	Menu,
-	type NativeImage,
-	nativeImage,
-	type Session,
-	shell,
-} from "electron"
+import { Effect, Option, Schema, Stream } from "effect"
 import { existsSync } from "node:fs"
 import { basename, join } from "node:path"
 import { freeName, MAX_DOWNLOADS, newDownloadId, restoredDownloads, SavedDownload } from "./download-files.ts"
+import { Desktop, MenuItem } from "./engine/Desktop.ts"
+import {
+	type Download as EngineDownload,
+	DownloadEvent,
+	Engine,
+	type HostWindow,
+	type Page,
+} from "./engine/Engine.ts"
 import { Storage } from "./storage.ts"
 import { makeTimer } from "./timers.ts"
 
@@ -33,35 +30,12 @@ const PROGRESS_INTERVAL_MS = 100
 const SAVE_DELAY_MS = 500
 const THUMBNAIL_MIN = 16
 const THUMBNAIL_MAX = 1024
-/** What a drag out of the window carries under the pointer when the file has no picture yet. */
-const DRAG_ICON_SIZE = 64
-const APP_ICON = join(import.meta.dirname, "../../../assets/brand/app-icon.png")
-
-const stateOf = (item: DownloadItem, done: "completed" | "cancelled" | "interrupted" | null) =>
-	done === "completed"
-		? "Completed"
-		: done === "cancelled"
-			? "Cancelled"
-			: done === "interrupted" || item.getState() === "interrupted"
-				? "Interrupted"
-				: item.isPaused()
-					? "Paused"
-					: "Progressing"
 
 const publicOf = ({ path: _path, ...download }: SavedDownload): Download => download
 
-/** The Quick Look thumbnail of the file, or its icon in the Finder when Quick Look has none. */
-const pictureOf = (path: string, size: number): Effect.Effect<NativeImage> =>
-	Effect.tryPromise(() => nativeImage.createThumbnailFromPath(path, { width: size, height: size })).pipe(
-		Effect.filterOrFail((thumbnail) => !thumbnail.isEmpty()),
-		// Not every file has a thumbnail; its icon stands in.
-		Effect.catch(() => Effect.promise(() => app.getFileIcon(path, { size: "large" }))),
-	)
-
 export interface DownloadsOptions {
-	/** The session the UI's views load in, which gets the thumbnails' scheme. */
-	readonly uiSession: Session
-	readonly window: BaseWindow
+	/** The window whose app icon shows the downloads' progress, and over which the menu opens. */
+	readonly window: HostWindow
 	/** Called when what `list` returns changed. */
 	readonly onChange: () => void
 	/** Called before a menu item acts, which then has the window to itself. */
@@ -70,26 +44,28 @@ export interface DownloadsOptions {
 	 * Whether a download the page started may go ahead. It waits, paused, for the answer, and is
 	 * cancelled on a no: a tab an agent drives asks the user first.
 	 */
-	readonly admit: (contents: Electron.WebContents) => Effect.Effect<boolean>
+	readonly admit: (page: Page | undefined) => Effect.Effect<boolean>
 }
 
 /**
- * The bucket. Whether a file is there is asked with `existsSync`, not through `FileSystem`: Electron
- * wants a download's path set before `will-download` returns, and a menu built before it pops up.
+ * The bucket. Whether a file is there is asked with `existsSync`, not through `FileSystem`: the engine
+ * wants a download's path set before its handler returns, and a menu built before it pops up.
  */
 export const makeDownloads = Effect.fn("Downloads.make")(function* (options: DownloadsOptions) {
 	const storage = yield* Storage
+	const engine = yield* Engine
+	const desktop = yield* Desktop
 	const context = yield* Effect.context<never>()
 	const runFork = Effect.runForkWith(context)
-	const savedFile = join(app.getPath("userData"), "downloads.json")
+	const savedFile = join(desktop.path("userData"), "downloads.json")
 	let downloads: Array<SavedDownload> = Option.match(decodeSavedDownloads(yield* storage.read(savedFile)), {
 		onNone: () => [],
 		onSome: (saved) => restoredDownloads(saved, existsSync),
 	})
 	/** The downloads still arriving, which can be cancelled. */
-	const items = new Map<DownloadId, DownloadItem>()
-	/** Pictures already made, by id and size; a drag out takes the smallest one there is. */
-	const pictures = new Map<string, NativeImage>()
+	const items = new Map<DownloadId, EngineDownload>()
+	/** Pictures (PNGs) already made, by id and size; a drag out takes the first one there is. */
+	const pictures = new Map<string, Uint8Array>()
 	const progress = yield* makeTimer
 	const saving = yield* makeTimer
 	const heard = Effect.sync(options.onChange)
@@ -107,7 +83,9 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 		const active = downloads.filter((each) => items.has(each.id))
 		const total = active.reduce((sum, each) => sum + each.totalBytes, 0)
 		const received = active.reduce((sum, each) => sum + each.receivedBytes, 0)
-		options.window.setProgressBar(active.length === 0 ? -1 : total > 0 ? received / total : 2)
+		options.window.setProgress(
+			active.length === 0 ? null : total > 0 ? received / total : "Indeterminate",
+		)
 	}
 
 	const changed = (immediately: boolean) => {
@@ -130,61 +108,62 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 
 	const find = (id: DownloadId) => downloads.find((each) => each.id === id)
 
-	/** Takes the downloads of a profile's session into the bucket. */
-	const track = (profileSession: Session) =>
-		profileSession.on("will-download", (_event, item, contents) => {
-			const folder = app.getPath("downloads")
-			const arriving = new Set(downloads.filter((each) => items.has(each.id)).map((each) => each.path))
-			const name = freeName(item.getFilename(), (candidate) => {
-				const path = join(folder, candidate)
-				return existsSync(path) || arriving.has(path)
-			})
-			const path = join(folder, name)
-			item.setSavePath(path)
-			const id = newDownloadId(Date.now())
-			items.set(id, item)
-			add({
-				id,
-				name,
-				url: item.getURL(),
-				state: "Progressing",
-				receivedBytes: item.getReceivedBytes(),
-				totalBytes: item.getTotalBytes(),
-				startedAt: Date.now(),
-				path,
-			})
-			item.on("updated", () => {
-				const state = stateOf(item, null)
-				const before = find(id)?.state
-				update(id, (each) => ({
-					...each,
-					state,
-					receivedBytes: item.getReceivedBytes(),
-					totalBytes: item.getTotalBytes(),
-				}))
-				changed(before !== state)
-			})
-			item.pause()
-			runFork(
-				options.admit(contents).pipe(
-					// An answer that never comes is a no.
-					Effect.catchCause(() => Effect.succeed(false)),
-					Effect.map((allowed) => (allowed ? item.resume() : item.cancel())),
-				),
-			)
-			item.once("done", (_done, state) => {
-				items.delete(id)
-				update(id, (each) => ({
-					...each,
-					state: stateOf(item, state),
-					receivedBytes: item.getReceivedBytes(),
-					totalBytes: item.getTotalBytes(),
-				}))
-				// The Downloads stack in the Dock bounces, as it does for Safari's.
-				if (state === "completed") app.dock?.downloadFinished(path)
-				changed(true)
-			})
+	/** Takes a download a profile's session started into the bucket (`SessionHandlers.download`). */
+	const track = (item: EngineDownload) => {
+		const folder = desktop.path("downloads")
+		const arriving = new Set(downloads.filter((each) => items.has(each.id)).map((each) => each.path))
+		const name = freeName(item.suggestedName, (candidate) => {
+			const path = join(folder, candidate)
+			return existsSync(path) || arriving.has(path)
 		})
+		const path = join(folder, name)
+		item.saveTo(path)
+		const id = newDownloadId(Date.now())
+		items.set(id, item)
+		add({
+			id,
+			name,
+			url: item.url,
+			state: "Progressing",
+			receivedBytes: item.receivedBytes(),
+			totalBytes: item.totalBytes(),
+			startedAt: Date.now(),
+			path,
+		})
+		const progressed = () => ({
+			receivedBytes: item.receivedBytes(),
+			totalBytes: item.totalBytes(),
+		})
+		runFork(
+			Stream.runForEach(item.events, (event) =>
+				Effect.sync(() =>
+					DownloadEvent.$match(event, {
+						Updated: () => {
+							const state = item.state()
+							const before = find(id)?.state
+							update(id, (each) => ({ ...each, ...progressed(), state }))
+							changed(before !== state)
+						},
+						Done: ({ state }) => {
+							items.delete(id)
+							update(id, (each) => ({ ...each, ...progressed(), state }))
+							// The Downloads stack in the Dock bounces, as it does for Safari's.
+							if (state === "Completed") desktop.downloadFinished(path)
+							changed(true)
+						},
+					}),
+				),
+			),
+		)
+		item.pause()
+		runFork(
+			options.admit(item.page).pipe(
+				// An answer that never comes is a no.
+				Effect.catchCause(() => Effect.succeed(false)),
+				Effect.map((allowed) => (allowed ? item.resume() : item.cancel())),
+			),
+		)
+	}
 
 	const thumbnail = Effect.fn("Downloads.thumbnail")(function* (request: Request) {
 		const url = new URL(request.url)
@@ -196,24 +175,19 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 		const asked = Number(url.searchParams.get("size"))
 		const size = Math.min(THUMBNAIL_MAX, Math.max(THUMBNAIL_MIN, Number.isFinite(asked) ? asked : 128))
 		const key = `${id}:${size}`
-		const picture = pictures.get(key) ?? (yield* pictureOf(download.path, size))
-		if (picture.isEmpty()) return new Response(null, { status: 404 })
-		pictures.set(key, picture)
-		return new Response(new Uint8Array(picture.toPNG()), {
+		const known = pictures.get(key)
+		const picture =
+			known === undefined ? yield* desktop.thumbnail(download.path, size) : Option.some(known)
+		if (Option.isNone(picture)) return new Response(null, { status: 404 })
+		pictures.set(key, picture.value)
+		return new Response(new Uint8Array(picture.value), {
 			headers: { "content-type": "image/png", "cache-control": "max-age=3600" },
 		})
 	})
-	options.uiSession.protocol.handle(THUMBNAIL_SCHEME, (request) =>
-		Effect.runPromiseWith(context)(thumbnail(request)),
-	)
+	engine.serveUi(THUMBNAIL_SCHEME, thumbnail)
 
-	const dragIcon = (id: DownloadId): NativeImage => {
-		const made = [...pictures].filter(([key]) => key.startsWith(`${id}:`)).map(([, picture]) => picture)
-		const picture = made[0] ?? nativeImage.createFromPath(APP_ICON)
-		const { width, height } = picture.getSize()
-		const scale = DRAG_ICON_SIZE / Math.max(width, height, 1)
-		return picture.resize({ width: Math.round(width * scale), height: Math.round(height * scale) })
-	}
+	/** A picture of the file already made, or none for the app's icon. */
+	const dragIcon = (id: DownloadId) => [...pictures].find(([key]) => key.startsWith(`${id}:`))?.[1]
 
 	const completed = (id: DownloadId) => {
 		const download = find(id)
@@ -245,20 +219,20 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 			}),
 		open: (id: DownloadId) => {
 			const download = completed(id)
-			if (download !== undefined) void shell.openPath(download.path)
+			if (download !== undefined) desktop.openPath(download.path)
 		},
 		reveal: (id: DownloadId) => {
 			const download = find(id)
 			if (download === undefined) return
-			if (existsSync(download.path)) shell.showItemInFolder(download.path)
-			else void shell.openPath(app.getPath("downloads"))
+			if (existsSync(download.path)) desktop.reveal(download.path)
+			else desktop.openPath(desktop.path("downloads"))
 		},
 		cancel: (id: DownloadId) => items.get(id)?.cancel(),
-		openFolder: () => void shell.openPath(app.getPath("downloads")),
-		/** Drags the file out of the window from `contents`, where the drag began. */
-		startDrag: (id: DownloadId, contents: Electron.WebContents) => {
+		openFolder: () => desktop.openPath(desktop.path("downloads")),
+		/** Drags the file out of the window from `page`, where the drag began. */
+		startDrag: (id: DownloadId, page: Page) => {
 			const download = completed(id)
-			if (download !== undefined) contents.startDrag({ file: download.path, icon: dragIcon(id) })
+			if (download !== undefined) page.startDrag(download.path, dragIcon(id))
 		},
 		menu: (id: DownloadId) => {
 			const download = find(id)
@@ -268,35 +242,41 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 				options.beforeMenuAction()
 				action()
 			}
-			Menu.buildFromTemplate([
-				{
-					label: "Open",
-					enabled: done,
-					click: act(() => void shell.openPath(download.path)),
-				},
-				{ label: "Show in Finder", click: act(() => shell.showItemInFolder(download.path)) },
-				{ type: "separator" },
-				{
-					label: "Copy Download Link",
-					enabled: download.url !== "",
-					click: () => clipboard.writeText(download.url),
-				},
-				{ type: "separator" },
-				{ label: "Remove from List", click: () => remove(id) },
-				{
-					label: "Move to Trash",
-					enabled: done,
-					click: () =>
-						void runFork(
-							Effect.tryPromise(() => shell.trashItem(download.path)).pipe(
-								Effect.andThen(Effect.sync(() => remove(id))),
-								Effect.catch((error) =>
-									Effect.logWarning(`Could not trash ${download.path}`, error),
+			desktop.popup(
+				[
+					MenuItem.Action({
+						label: "Open",
+						enabled: done,
+						run: act(() => desktop.openPath(download.path)),
+					}),
+					MenuItem.Action({
+						label: "Show in Finder",
+						run: act(() => desktop.reveal(download.path)),
+					}),
+					MenuItem.Separator(),
+					MenuItem.Action({
+						label: "Copy Download Link",
+						enabled: download.url !== "",
+						run: () => desktop.writeText(download.url),
+					}),
+					MenuItem.Separator(),
+					MenuItem.Action({ label: "Remove from List", run: () => remove(id) }),
+					MenuItem.Action({
+						label: "Move to Trash",
+						enabled: done,
+						run: () =>
+							void runFork(
+								desktop.trash(download.path).pipe(
+									Effect.andThen(Effect.sync(() => remove(id))),
+									Effect.catch((error) =>
+										Effect.logWarning(`Could not trash ${download.path}`, error),
+									),
 								),
 							),
-						),
-				},
-			]).popup({ window: options.window })
+					}),
+				],
+				options.window,
+			)
 		},
 	}
 })

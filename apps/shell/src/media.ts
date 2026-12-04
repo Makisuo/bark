@@ -8,6 +8,7 @@
  * for it (`media-preload.ts` calls the page's own when it has one).
  */
 import { Effect } from "effect"
+import type { Page } from "./engine/Engine.ts"
 
 /** The page's largest video: a playing one before a paused one, and only one Picture in Picture allows. */
 const LARGEST_VIDEO = `
@@ -84,14 +85,11 @@ const PLAY_STARTED = `(() => {
 })()`
 
 /** Runs the script in each frame until one does something; a frame that refuses or is gone does nothing. */
-const inFrames = (contents: Electron.WebContents, script: string) =>
+const inFrames = (contents: Page, script: string) =>
 	Effect.gen(function* () {
-		if (contents.isDestroyed()) return "None" as const
-		for (const frame of contents.mainFrame.framesInSubtree) {
+		for (const frame of contents.frames()) {
 			// BOUNDARY: what the page's script gave back; only the outcomes the scripts name count.
-			const result: unknown = yield* Effect.tryPromise(() =>
-				frame.executeJavaScript(script, true),
-			).pipe(Effect.orElseSucceed(() => "None"))
+			const result: unknown = yield* frame.run(script, true).pipe(Effect.orElseSucceed(() => "None"))
 			if (result === "Entered") return "Entered" as const
 			if (result === "Exited") return "Exited" as const
 			if (result === "Paused") return "Paused" as const
@@ -100,40 +98,37 @@ const inFrames = (contents: Electron.WebContents, script: string) =>
 		return "None" as const
 	})
 
-export const togglePictureInPicture = (contents: Electron.WebContents) => inFrames(contents, TOGGLE)
+export const togglePictureInPicture = (contents: Page) => inFrames(contents, TOGGLE)
 
 /** Picture in Picture for a tab being left, when it is playing a video with sound. */
-export const autoPictureInPicture = (contents: Electron.WebContents) =>
-	contents.isCurrentlyAudible() ? inFrames(contents, AUTO) : Effect.succeed("None" as const)
+export const autoPictureInPicture = (contents: Page) =>
+	contents.isAudible() ? inFrames(contents, AUTO) : Effect.succeed("None" as const)
 
-export const exitPictureInPicture = (contents: Electron.WebContents) => inFrames(contents, EXIT)
+export const exitPictureInPicture = (contents: Page) => inFrames(contents, EXIT)
 
-export const exitPageFullScreen = (contents: Electron.WebContents) => inFrames(contents, EXIT_FULL_SCREEN)
+export const exitPageFullScreen = (contents: Page) => inFrames(contents, EXIT_FULL_SCREEN)
 
 /** Runs the script in every frame, and says whether any did something. */
-const inEveryFrame = (contents: Electron.WebContents, script: string) =>
+const inEveryFrame = (contents: Page, script: string) =>
 	Effect.gen(function* () {
-		if (contents.isDestroyed()) return false
 		const results = yield* Effect.forEach(
-			contents.mainFrame.framesInSubtree,
+			contents.frames(),
 			(frame) =>
 				// BOUNDARY: what the page's script gave back; only "None" means it did nothing.
-				Effect.tryPromise((): Promise<unknown> => frame.executeJavaScript(script, true)).pipe(
-					Effect.orElseSucceed(() => "None"),
-				),
+				frame.run(script, true).pipe(Effect.orElseSucceed(() => "None")),
 			{ concurrency: "unbounded" },
 		)
 		return results.some((result) => result !== "None")
 	})
 
 /** The player's pause for a page that does not handle it: its media elements making sound, in every frame. */
-export const pauseMedia = (contents: Electron.WebContents) => inEveryFrame(contents, PAUSE)
+export const pauseMedia = (contents: Page) => inEveryFrame(contents, PAUSE)
 
 /**
  * The player's play for a page that does not handle it: what `pauseMedia` paused, in every frame. With
  * `guess`, when it paused nothing, the largest media that had started, in the first frame that has one.
  */
-export const playMedia = (contents: Electron.WebContents, guess: boolean) =>
+export const playMedia = (contents: Page, guess: boolean) =>
 	inEveryFrame(contents, PLAY).pipe(
 		Effect.flatMap((played) =>
 			played || !guess ? Effect.void : Effect.asVoid(inFrames(contents, PLAY_STARTED)),

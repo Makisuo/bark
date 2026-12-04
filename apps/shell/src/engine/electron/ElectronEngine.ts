@@ -1,0 +1,847 @@
+/**
+ * Chromium, by way of Electron, as the browser's `Engine`: `BaseWindow`s, `WebContentsView`s and their
+ * `WebContents` (`pages.ts`), persistent `session`s with Chrome extensions (`electron-chrome-extensions`)
+ * and the Chrome Web Store (`electron-chrome-web-store`), and the preloads that bridge the UI's pages
+ * (`preload.ts`) and tell the browser of a page's media (`media-preload.ts`).
+ */
+import { Effect, Layer, Option, Queue, Schema, Stream } from "effect"
+import {
+	app,
+	BaseWindow,
+	BrowserWindow,
+	desktopCapturer,
+	type DownloadItem,
+	ipcMain,
+	type MenuItem as ElectronMenuItem,
+	session as electronSession,
+	type Session as ElectronSession,
+	WebContentsView,
+} from "electron"
+import { ElectronChromeExtensions } from "electron-chrome-extensions"
+import { installChromeWebStore, installExtension } from "electron-chrome-web-store"
+import { join } from "node:path"
+import { permissionsAsked } from "../../permissions.ts"
+import { chromeUserAgent } from "../../user-agent.ts"
+import { MenuItem } from "../Desktop.ts"
+import {
+	type CertificateHandlers,
+	type Download,
+	DownloadEvent,
+	Engine,
+	ExtensionInstallFailed,
+	type ExtensionPopup,
+	type Extensions,
+	type HostWindow,
+	type ScriptHost,
+	type Page,
+	type PageMessage,
+	type Session,
+	SessionFailed,
+	type SessionHandlers,
+	type SessionOptions,
+	type View,
+	WindowEvent,
+	type WindowOptions,
+} from "../Engine.ts"
+import {
+	hostOf,
+	nativeContents,
+	nativeView,
+	nativeWindow,
+	registerView,
+	registerWindow,
+	viewOf,
+} from "./natives.ts"
+import { nativeMenuParams, pageOf } from "./pages.ts"
+
+const UI_URL = process.env.BARK_UI_URL
+const UI_FILE = join(import.meta.dirname, "../../ui/dist/index.html")
+const PRELOAD = join(import.meta.dirname, "preload.cjs")
+/** Every tab's frames tell the browser what their media is doing (`media-preload.ts`). */
+const MEDIA_PRELOAD = join(import.meta.dirname, "media-preload.cjs")
+const EXTENSION_PRELOAD = join(import.meta.dirname, "extension-preload.cjs")
+/** How long a Web Bluetooth request scans before the devices found are offered. */
+const BLUETOOTH_SCAN_MS = 2_000
+/** The bridge agents' scripts call the browser through (`code-preload.ts`). */
+const CODE_PRELOAD = join(import.meta.dirname, "code-preload.cjs")
+const CODE_CALL = "bark:code-call"
+
+/** What the extensions library's `browser-action-popup-created` event carries that is used. */
+const CreatedPopup = Schema.Struct({
+	extensionId: Schema.String,
+	browserWindow: Schema.instanceOf(BrowserWindow),
+})
+const decodeCreatedPopup = Schema.decodeUnknownOption(CreatedPopup)
+
+/** Who asks to connect a device, as a chooser names them: the frame's host, or "This page". */
+const askerOf = (url: string | undefined) =>
+	url !== undefined && URL.canParse(url) && new URL(url).host !== "" ? new URL(url).host : "This page"
+
+const windowOf = (window: BaseWindow): HostWindow => {
+	const listeners: Array<() => void> = []
+	window.on("close", () => {
+		for (const listener of listeners) listener()
+	})
+	const events = Stream.callback<WindowEvent>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const emit = (event: WindowEvent) => () => void Queue.offerUnsafe(queue, event)
+				const listening: Array<[string, () => void]> = [
+					["resize", emit(WindowEvent.Resized())],
+					["maximize", emit(WindowEvent.Maximized())],
+					["focus", emit(WindowEvent.Focused())],
+					["blur", emit(WindowEvent.Blurred())],
+					["minimize", emit(WindowEvent.Minimized())],
+					["hide", emit(WindowEvent.Hidden())],
+					["enter-full-screen", emit(WindowEvent.EnteredFullScreen())],
+					["leave-full-screen", emit(WindowEvent.LeftFullScreen())],
+					[
+						"closed",
+						() => {
+							Queue.offerUnsafe(queue, WindowEvent.Closed())
+							Queue.endUnsafe(queue)
+						},
+					],
+				]
+				// SAFETY: none of these listeners reads the arguments Electron gives its event.
+				for (const [name, listener] of listening) window.on(name as "closed", listener)
+				return listening
+			}),
+			(listening) =>
+				Effect.sync(() => {
+					// SAFETY: as above.
+					for (const [name, listener] of listening) window.off(name as "closed", listener)
+				}),
+		),
+	)
+	const host: HostWindow = {
+		events,
+		beforeClose: (listener) => void listeners.push(listener),
+		addView: (view, index) => {
+			const native = nativeView(view)
+			const children = window.contentView.children
+			const at = children.indexOf(native)
+			// Adding a view again moves it in the native view tree, which costs the main thread a few
+			// milliseconds even when nothing moves: one already there is left alone.
+			if (at !== -1 && at === (index ?? children.length - 1)) return
+			// On top is `addChildView` with no index at all: Electron reads an `undefined` one as 0, the bottom.
+			if (index === undefined) window.contentView.addChildView(native)
+			else window.contentView.addChildView(native, index)
+		},
+		removeView: (view) => window.contentView.removeChildView(nativeView(view)),
+		views: () =>
+			window.contentView.children.flatMap((child) => {
+				const view = viewOf(child)
+				return view === undefined ? [] : [view]
+			}),
+		contentSize: () => {
+			const { width, height } = window.getContentBounds()
+			return { width, height }
+		},
+		isFullScreen: () => window.isFullScreen(),
+		setFullScreen: (fullScreen) => window.setFullScreen(fullScreen),
+		setButtonsVisible: (visible) => {
+			if (process.platform === "darwin") window.setWindowButtonVisibility(visible)
+		},
+		setProgress: (progress) =>
+			window.setProgressBar(progress === null ? -1 : progress === "Indeterminate" ? 2 : progress),
+		show: () => window.show(),
+		showInactive: () => window.showInactive(),
+		focus: () => window.focus(),
+		close: () => window.close(),
+		isDestroyed: () => window.isDestroyed(),
+		isVisible: () => window.isVisible(),
+	}
+	registerWindow(host, window)
+	return host
+}
+
+const createWindow = (options: WindowOptions) =>
+	windowOf(
+		new BaseWindow({
+			width: options.size.width,
+			height: options.size.height,
+			minWidth: options.minimumSize.width,
+			minHeight: options.minimumSize.height,
+			center: options.center ?? false,
+			fullscreenable: options.fullScreenable ?? true,
+			titleBarStyle: "hiddenInset",
+			trafficLightPosition: options.buttons,
+			vibrancy: "sidebar",
+			visualEffectState: "followWindow",
+			show: false,
+		}),
+	)
+
+const viewFor = (native: WebContentsView): View => {
+	const view: View = {
+		page: pageOf(native.webContents),
+		setBounds: (bounds) => native.setBounds(bounds),
+		setVisible: (visible) => native.setVisible(visible),
+		setBorderRadius: (radius) => native.setBorderRadius(radius),
+		setBackgroundColor: (color) => native.setBackgroundColor(color),
+	}
+	registerView(view, native)
+	return view
+}
+
+/** The Electron menu item an extension gave, as the desktop's. */
+const menuItemOf = (item: ElectronMenuItem): MenuItem => {
+	if (item.type === "separator") return MenuItem.Separator()
+	if (item.submenu !== undefined && item.submenu !== null)
+		return MenuItem.Submenu({ label: item.label, items: item.submenu.items.map(menuItemOf) })
+	const action = {
+		label: item.label,
+		enabled: item.enabled,
+		// The extensions' items ignore what Electron passes their clicks.
+		run: () => void item.click(),
+	}
+	const icon = item.icon
+	return icon === undefined || icon === null || typeof icon === "string" || icon.isEmpty()
+		? MenuItem.Action(action)
+		: MenuItem.Action({ ...action, icon: new Uint8Array(icon.toPNG()) })
+}
+
+/** The engine's download for Electron's `DownloadItem`. */
+const downloadOf = (item: DownloadItem, contents: Electron.WebContents | null): Download => ({
+	page: contents === null ? undefined : pageOf(contents),
+	url: item.getURL(),
+	suggestedName: item.getFilename(),
+	events: Stream.callback<DownloadEvent>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const updated = () => void Queue.offerUnsafe(queue, DownloadEvent.Updated())
+				const done = (_event: Electron.Event, state: "completed" | "cancelled" | "interrupted") => {
+					Queue.offerUnsafe(
+						queue,
+						DownloadEvent.Done({
+							state:
+								state === "completed"
+									? "Completed"
+									: state === "cancelled"
+										? "Cancelled"
+										: "Interrupted",
+						}),
+					)
+					Queue.endUnsafe(queue)
+				}
+				item.on("updated", updated)
+				item.once("done", done)
+				return { updated, done }
+			}),
+			({ updated, done }) =>
+				Effect.sync(() => {
+					item.off("updated", updated)
+					item.off("done", done)
+				}),
+		),
+	),
+	saveTo: (path) => item.setSavePath(path),
+	state: () => {
+		const state = item.getState()
+		return state === "completed"
+			? "Completed"
+			: state === "cancelled"
+				? "Cancelled"
+				: state === "interrupted"
+					? "Interrupted"
+					: item.isPaused()
+						? "Paused"
+						: "Progressing"
+	},
+	receivedBytes: () => item.getReceivedBytes(),
+	totalBytes: () => item.getTotalBytes(),
+	pause: () => item.pause(),
+	resume: () => item.resume(),
+	cancel: () => item.cancel(),
+})
+
+/** Each session's handlers, for the pages made in it (`createPageView`). */
+const sessions = new WeakMap<
+	Session,
+	{ readonly native: ElectronSession; readonly handlers: SessionHandlers }
+>()
+
+/** The session's Electron one: every session here was made by `createSession`. */
+const sessionOf = (session: Session) => {
+	const found = sessions.get(session)
+	if (found === undefined) throw new Error("Not an Electron session")
+	return found
+}
+
+const nativeSession = (session: Session) => sessionOf(session).native
+
+const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
+	Effect.gen(function* () {
+		const runFork = Effect.runForkWith(yield* Effect.context<never>())
+		const native = electronSession.fromPartition(options.partition)
+		native.setUserAgent(chromeUserAgent(native.getUserAgent()))
+		native.registerPreloadScript({ type: "frame", filePath: MEDIA_PRELOAD })
+		native.registerPreloadScript({ type: "frame", filePath: EXTENSION_PRELOAD })
+		native.registerPreloadScript({ type: "service-worker", filePath: EXTENSION_PRELOAD })
+
+		/** The window each tab was added in, which the extensions are told it is in. */
+		const windowsOfTabs = new WeakMap<Page, BaseWindow>()
+		let lastWindow: BaseWindow | undefined
+		const library = new ElectronChromeExtensions({
+			session: native,
+			createTab: (details) => {
+				const page = handlers.extensions.createTab(
+					details.url ?? "about:blank",
+					details.active !== false,
+				)
+				const window = windowsOfTabs.get(page) ?? lastWindow
+				return window === undefined
+					? Promise.reject(new Error("No window to open the tab in"))
+					: Promise.resolve([nativeContents(page), window])
+			},
+			// The library also calls this back when told which of a background profile's tabs is active.
+			selectTab: (contents) => handlers.extensions.selectTab(pageOf(contents)),
+			removeTab: (contents) => handlers.extensions.removeTab(pageOf(contents)),
+			createWindow: (details) => {
+				handlers.extensions.createWindow(details.url === undefined ? [] : [details.url].flat())
+				return lastWindow === undefined
+					? Promise.reject(new Error("No window to open the tabs in"))
+					: Promise.resolve(lastWindow)
+			},
+		})
+		const extensionsPath = options.extensionsPath
+		const extensions: Extensions = {
+			list: () =>
+				native.extensions.getAllExtensions().map(({ id, name, version }) => ({ id, name, version })),
+			has: (id) => native.extensions.getExtension(id) !== null,
+			install: (id) =>
+				Effect.tryPromise({
+					try: () =>
+						installExtension(
+							id,
+							extensionsPath === undefined
+								? { session: native }
+								: { session: native, extensionsPath },
+						),
+					catch: (cause) => new ExtensionInstallFailed({ id, cause }),
+				}).pipe(Effect.asVoid),
+			uninstall: (id) => native.extensions.removeExtension(id),
+			changes: Stream.callback<void>((queue) =>
+				Effect.acquireRelease(
+					Effect.sync(() => {
+						const changed = () => void Queue.offerUnsafe(queue, undefined)
+						native.extensions.on("extension-loaded", changed)
+						native.extensions.on("extension-unloaded", changed)
+						return changed
+					}),
+					(changed) =>
+						Effect.sync(() => {
+							native.extensions.off("extension-loaded", changed)
+							native.extensions.off("extension-unloaded", changed)
+						}),
+				),
+			),
+			tabAdded: (page, host) => {
+				const window = nativeWindow(host)
+				windowsOfTabs.set(page, window)
+				lastWindow = window
+				// SAFETY: the library types the window it is given as a BrowserWindow, and reads only what a
+				// BaseWindow has.
+				library.addTab(nativeContents(page), window as Electron.BrowserWindow)
+			},
+			tabSelected: (page) => library.selectTab(nativeContents(page)),
+			tabRemoved: (page) => {
+				// A destroyed page the extensions already dropped in their own `destroyed`, and they refuse one.
+				const contents = nativeContents(page)
+				if (!contents.isDestroyed()) library.removeTab(contents)
+			},
+			popups: Stream.callback<ExtensionPopup>((queue) =>
+				Effect.acquireRelease(
+					Effect.sync(() => {
+						// BOUNDARY: the library's event hands over its popup untyped; only what is used is decoded.
+						const created = (popup: unknown) => {
+							const decoded = decodeCreatedPopup(popup)
+							if (Option.isNone(decoded)) return
+							const { extensionId, browserWindow } = decoded.value
+							if (browserWindow.isDestroyed()) return
+							Queue.offerUnsafe(queue, {
+								extension: extensionId,
+								page: pageOf(browserWindow.webContents),
+								// The library's only listener here closes the popup; with it gone, the popup stays
+								// when the focus moves elsewhere.
+								hold: () => void browserWindow.removeAllListeners("blur"),
+								close: () => {
+									if (!browserWindow.isDestroyed()) browserWindow.close()
+								},
+								isOpen: () => !browserWindow.isDestroyed(),
+							})
+						}
+						library.on("browser-action-popup-created", created)
+						return created
+					}),
+					(created) => Effect.sync(() => library.off("browser-action-popup-created", created)),
+				),
+			),
+			menuItems: (page, request) => {
+				const params = nativeMenuParams(request)
+				return params === undefined
+					? []
+					: library.getContextMenuItems(nativeContents(page), params).map(menuItemOf)
+			},
+		}
+
+		native.on("will-download", (_event, item, contents) =>
+			// BOUNDARY: Electron types it as always there, but a download the session starts has none.
+			handlers.download(downloadOf(item, (contents as Electron.WebContents | null) ?? null)),
+		)
+		native.setPermissionRequestHandler((contents, permission, callback, details) => {
+			const mediaTypes = "mediaTypes" in details ? (details.mediaTypes ?? []) : []
+			runFork(
+				handlers
+					.requestPermission({
+						page: pageOf(contents),
+						requestingUrl: details.requestingUrl,
+						mainFrame: details.isMainFrame,
+						permissions: permissionsAsked(permission, mediaTypes),
+					})
+					.pipe(
+						Effect.catchCause(() => Effect.succeed(false)),
+						Effect.map(callback),
+					),
+			)
+		})
+		native.setPermissionCheckHandler((contents, permission, requestingOrigin, { mediaType }) =>
+			handlers.checkPermission({
+				page: contents === null ? undefined : pageOf(contents),
+				requestingOrigin,
+				permissions: permissionsAsked(permission, mediaType === undefined ? [] : [mediaType]),
+			}),
+		)
+		/**
+		 * Screen sharing (`getDisplayMedia`), which Electron refuses without a handler. On macOS 15 and later
+		 * the system's own picker chooses what is shared and this is not called.
+		 */
+		native.setDisplayMediaRequestHandler(
+			(request, callback) =>
+				void runFork(
+					Effect.gen(function* () {
+						const sources = yield* Effect.promise(() =>
+							desktopCapturer.getSources({
+								types: ["screen", "window"],
+								thumbnailSize: { width: 0, height: 0 },
+							}),
+						)
+						const asChoice = ({ id, name }: { id: string; name: string }) => ({ id, label: name })
+						const chosen = yield* handlers.chooseDisplay({
+							screens: sources
+								.filter((source) => source.id.startsWith("screen:"))
+								.map(asChoice),
+							windows: sources
+								.filter((source) => !source.id.startsWith("screen:"))
+								.map(asChoice),
+						})
+						const video = sources.find((source) => Option.contains(chosen, source.id))
+						// System audio comes along where Chromium can capture it (Windows).
+						if (video === undefined) return callback(null)
+						callback(
+							request.audioRequested && process.platform === "win32"
+								? { video, audio: "loopback" }
+								: { video },
+						)
+					}).pipe(Effect.catchCause(() => Effect.sync(() => callback(null)))),
+				),
+			{ useSystemPicker: true },
+		)
+		const chooseDevice = (
+			kind: "Hid" | "Usb" | "Serial",
+			url: string | undefined,
+			devices: ReadonlyArray<{ id: string; label: string }>,
+			answer: (id: string | undefined) => void,
+		) =>
+			void runFork(
+				handlers.chooseDevice({ kind, asker: askerOf(url), devices }).pipe(
+					Effect.map((chosen) => answer(Option.getOrUndefined(chosen))),
+					Effect.catchCause(() => Effect.sync(() => answer(undefined))),
+				),
+			)
+		native.on("select-hid-device", (event, { deviceList, frame }, callback) => {
+			event.preventDefault()
+			chooseDevice(
+				"Hid",
+				frame?.url,
+				deviceList.map(({ deviceId, name }) => ({ id: deviceId, label: name })),
+				(id) => callback(id ?? null),
+			)
+		})
+		native.on("select-usb-device", (event, { deviceList, frame }, callback) => {
+			event.preventDefault()
+			chooseDevice(
+				"Usb",
+				frame?.url,
+				deviceList.map((device) => ({
+					id: device.deviceId,
+					label: [device.manufacturerName, device.productName]
+						.filter((part) => part !== undefined && part !== "")
+						.join(" "),
+				})),
+				callback,
+			)
+		})
+		native.on("select-serial-port", (event, portList, contents, callback) => {
+			event.preventDefault()
+			chooseDevice(
+				"Serial",
+				contents.getURL(),
+				portList.map(({ portId, portName, displayName }) => ({
+					id: portId,
+					label: displayName ?? portName,
+				})),
+				(id) => callback(id ?? ""),
+			)
+		})
+		/**
+		 * Pairing a Bluetooth device on Windows and Linux (macOS pairs on its own). A device that wants a PIN
+		 * typed in is not paired: there is nowhere to type it.
+		 */
+		native.setBluetoothPairingHandler(({ pairingKind, pin }, callback) => {
+			if (pairingKind === "providePin") return callback({ confirmed: false })
+			runFork(
+				handlers.confirmPairing(pairingKind === "confirmPin" ? pin : undefined).pipe(
+					Effect.catchCause(() => Effect.succeed(false)),
+					Effect.map((confirmed) => callback({ confirmed })),
+				),
+			)
+		})
+
+		const session: Session = {
+			partition: options.partition,
+			extensions,
+			ready: Effect.gen(function* () {
+				yield* Effect.promise(() =>
+					installChromeWebStore(
+						extensionsPath === undefined
+							? { session: native }
+							: { session: native, extensionsPath },
+					),
+				)
+				for (const id of options.preinstall) {
+					if (extensions.has(id)) continue
+					yield* extensions
+						.install(id)
+						.pipe(
+							Effect.catch((error) =>
+								Effect.logWarning(`Could not install extension ${id}`, error),
+							),
+						)
+				}
+			}),
+			clearData: (origin) =>
+				Effect.tryPromise({
+					try: () => native.clearStorageData(origin === undefined ? undefined : { origin }),
+					catch: (cause) => new SessionFailed({ cause }),
+				}),
+			setCookie: (cookie) =>
+				Effect.tryPromise({
+					try: () => native.cookies.set(cookie),
+					catch: (cause) => new SessionFailed({ cause }),
+				}),
+			fetch: (url) =>
+				Effect.tryPromise({
+					try: () => native.fetch(url),
+					catch: (cause) => new SessionFailed({ cause }),
+				}),
+		}
+		sessions.set(session, { native, handlers })
+		return session
+	})
+
+/** A page view of the session's, which asks the session's handlers to sign in and pick Bluetooth devices. */
+const createPageView = (session: Session): View => {
+	const { native, handlers } = sessionOf(session)
+	const view = viewFor(
+		new WebContentsView({ webPreferences: { session: native, sandbox: true, contextIsolation: true } }),
+	)
+	const contents = view.page
+	const webContents = nativeView(view).webContents
+	const runFork = Effect.runFork
+	// Electron cancels a request to sign in that nobody answers.
+	webContents.on("login", (event, details, authInfo, callback) => {
+		event.preventDefault()
+		const host = authInfo.isProxy
+			? `${authInfo.host}:${authInfo.port}`
+			: URL.canParse(details.url)
+				? new URL(details.url).host
+				: authInfo.host
+		runFork(
+			handlers.signIn({ page: contents, host, realm: authInfo.realm, proxy: authInfo.isProxy }).pipe(
+				Effect.map(
+					Option.match({
+						onNone: () => callback(),
+						onSome: ({ username, password }) => callback(username, password),
+					}),
+				),
+				Effect.catchCause(() => Effect.sync(() => callback())),
+			),
+		)
+	})
+	/**
+	 * A page's Web Bluetooth request. Chromium reports the devices it finds as it scans, over and over,
+	 * and Electron cancels a request nobody handles. So the scan runs a moment, then the devices found are
+	 * offered, and the answer goes to the latest callback, the one Chromium waits on.
+	 */
+	let scanning = false
+	let found: ReadonlyArray<Electron.BluetoothDevice> = []
+	let respond: (deviceId: string) => void = () => undefined
+	webContents.on("select-bluetooth-device", (event, devices, callback) => {
+		event.preventDefault()
+		found = devices
+		respond = callback
+		if (scanning) return
+		scanning = true
+		runFork(
+			Effect.sleep(BLUETOOTH_SCAN_MS).pipe(
+				Effect.andThen(
+					Effect.suspend(() =>
+						webContents.isDestroyed()
+							? Effect.succeed(Option.none<string>())
+							: handlers.chooseDevice({
+									kind: "Bluetooth",
+									asker: askerOf(webContents.getURL()),
+									devices: found.map(({ deviceId, deviceName }) => ({
+										id: deviceId,
+										label: deviceName,
+									})),
+								}),
+					),
+				),
+				Effect.catchCause(() => Effect.succeed(Option.none<string>())),
+				Effect.map((chosen) => {
+					scanning = false
+					respond(Option.getOrElse(chosen, () => ""))
+				}),
+			),
+		)
+	})
+	return view
+}
+
+const messages = (channel: string) =>
+	Stream.callback<PageMessage>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				// BOUNDARY: what the page sent, decoded by whoever listens on the channel.
+				const listener = (event: Electron.IpcMainEvent, payload: unknown) =>
+					void Queue.offerUnsafe(queue, {
+						page: pageOf(event.sender),
+						fromMainFrame: event.senderFrame === event.sender.mainFrame,
+						payload,
+					})
+				ipcMain.on(channel, listener)
+				return listener
+			}),
+			(listener) => Effect.sync(() => ipcMain.off(channel, listener)),
+		),
+	)
+
+const handleCertificates = (handlers: CertificateHandlers) =>
+	Effect.gen(function* () {
+		const runFork = Effect.runForkWith(yield* Effect.context<never>())
+		const untrusted = (
+			event: Electron.Event,
+			_contents: Electron.WebContents,
+			url: string,
+			error: string,
+			certificate: Electron.Certificate,
+			callback: (trusted: boolean) => void,
+			mainFrame: boolean,
+		) => {
+			const asking = handlers.untrusted({ url, error, fingerprint: certificate.fingerprint, mainFrame })
+			if (Option.isNone(asking)) return
+			event.preventDefault()
+			runFork(
+				asking.value.pipe(
+					Effect.catchCause(() => Effect.succeed(false)),
+					Effect.map(callback),
+				),
+			)
+		}
+		const client = (
+			event: Electron.Event,
+			_contents: Electron.WebContents | null,
+			url: string,
+			certificates: Array<Electron.Certificate>,
+			callback: (certificate?: Electron.Certificate) => void,
+		) => {
+			event.preventDefault()
+			runFork(
+				handlers
+					.chooseClient(
+						url,
+						certificates.map(({ subjectName, issuerName }) => ({
+							subject: subjectName,
+							issuer: issuerName,
+						})),
+					)
+					.pipe(
+						Effect.map((index) =>
+							callback(Option.isSome(index) ? certificates[index.value] : undefined),
+						),
+						Effect.catchCause(() => Effect.sync(() => callback())),
+					),
+			)
+		}
+		yield* Effect.acquireRelease(
+			Effect.sync(() => {
+				app.on("certificate-error", untrusted)
+				app.on("select-client-certificate", client)
+			}),
+			() =>
+				Effect.sync(() => {
+					app.off("certificate-error", untrusted)
+					app.off("select-client-certificate", client)
+				}),
+		)
+	})
+
+const createOffscreenPage = (session: Session, size: { width: number; height: number }) =>
+	Effect.acquireRelease(
+		Effect.sync(
+			() =>
+				new BrowserWindow({
+					show: false,
+					width: size.width,
+					height: size.height,
+					webPreferences: {
+						session: nativeSession(session),
+						offscreen: true,
+						sandbox: true,
+						contextIsolation: true,
+						backgroundThrottling: false,
+					},
+				}),
+		),
+		(window) => Effect.sync(() => window.destroy()),
+	).pipe(Effect.map((window) => pageOf(window.webContents)))
+
+/** The in-memory session scripts run in: the page itself is about:blank, and anything it fetches is refused. */
+let scriptSession: ElectronSession | undefined
+const sessionForScripts = () => {
+	if (scriptSession !== undefined) return scriptSession
+	const created = electronSession.fromPartition(`bark-code-${crypto.randomUUID()}`, { cache: false })
+	created.webRequest.onBeforeRequest((details, callback) =>
+		callback({ cancel: !details.url.startsWith("about:") && !details.url.startsWith("devtools:") }),
+	)
+	created.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+	scriptSession = created
+	return created
+}
+
+/** What each script page's calls go to, by its page's id; scripts can run side by side. */
+// BOUNDARY: what the script passed, answered by the control server.
+const scriptCalls = new Map<number, (tag: string, payload: unknown) => Promise<unknown>>()
+let answeringScripts = false
+
+/** One handler for every script page: a call is answered for the page that made it, and no other. */
+const answerScripts = () => {
+	if (answeringScripts) return
+	answeringScripts = true
+	// BOUNDARY: the tag and payload are whatever the script passed.
+	ipcMain.handle(CODE_CALL, (event, tag: unknown, payload: unknown) => {
+		const call = scriptCalls.get(event.sender.id)
+		if (call === undefined) throw new Error("Not a script's page")
+		return typeof tag === "string"
+			? call(tag, payload)
+			: Promise.resolve({ ok: false, reason: "Invalid", message: `bark has no ${String(tag)}` })
+	})
+}
+
+const consoleLevel = (level: string) =>
+	level === "debug" || level === "info" || level === "warning" || level === "error" ? level : "info"
+
+const createScriptHost = (call: (tag: string, payload: unknown) => Promise<unknown>) =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			const window = new BrowserWindow({
+				show: false,
+				webPreferences: {
+					session: sessionForScripts(),
+					preload: CODE_PRELOAD,
+					sandbox: true,
+					contextIsolation: true,
+					nodeIntegration: false,
+					backgroundThrottling: false,
+				},
+			})
+			answerScripts()
+			scriptCalls.set(window.webContents.id, call)
+			return window
+		}),
+		(window) =>
+			Effect.sync(() => {
+				scriptCalls.delete(window.webContents.id)
+				window.destroy()
+			}),
+	).pipe(
+		Effect.map((window): ScriptHost => {
+			const contents = window.webContents
+			return {
+				page: pageOf(contents),
+				console: Stream.callback((queue) =>
+					Effect.acquireRelease(
+						Effect.sync(() => {
+							const logged = ({ level, message }: { level: string; message: string }) =>
+								void Queue.offerUnsafe(queue, { level: consoleLevel(level), message })
+							contents.on("console-message", logged)
+							return logged
+						}),
+						(logged) => Effect.sync(() => contents.off("console-message", logged)),
+					),
+				),
+			}
+		}),
+	)
+
+export const ElectronEngine = Layer.effect(
+	Engine,
+	Effect.gen(function* () {
+		yield* Effect.promise(() => app.whenReady())
+		const context = yield* Effect.context<never>()
+		// The UI shows the extensions' buttons; their icons load over `crx://` in the UI's own session.
+		ElectronChromeExtensions.handleCRXProtocol(electronSession.defaultSession)
+		return Engine.of({
+			version: `Chromium ${process.versions.chrome}`,
+			createWindow,
+			focusedWindow: () => {
+				const focused = BaseWindow.getFocusedWindow()
+				return focused === null ? undefined : hostOf(focused)
+			},
+			createUiView: () => {
+				const view = viewFor(
+					new WebContentsView({
+						webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true },
+					}),
+				)
+				view.setBackgroundColor("#00000000")
+				return view
+			},
+			loadUi: (view, query) => {
+				const contents = nativeView(view).webContents
+				const loading =
+					UI_URL === undefined
+						? contents.loadFile(UI_FILE, query === undefined ? {} : { query: { ...query } })
+						: contents.loadURL(
+								query === undefined
+									? UI_URL
+									: `${UI_URL}?${new URLSearchParams({ ...query }).toString()}`,
+							)
+				void loading.catch(() => undefined)
+			},
+			createPageView,
+			createSession,
+			serveUi: (scheme, handler) =>
+				electronSession.defaultSession.protocol.handle(scheme, (request) =>
+					Effect.runPromiseWith(context)(handler(request)),
+				),
+			messages,
+			createOffscreenPage,
+			createScriptHost,
+			handleCertificates,
+		})
+	}),
+)

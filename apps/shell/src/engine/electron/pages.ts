@@ -1,0 +1,396 @@
+/**
+ * Chromium's pages, by way of Electron's `WebContents`: each is wrapped once as the engine's `Page`, its
+ * events as a stream and its handlers kept for the listeners Electron calls synchronously.
+ */
+import { Effect, Option, Queue, Stream } from "effect"
+import { nativeImage, type WebContents, webFrameMain, type WebFrameMain } from "electron"
+import { join } from "node:path"
+import {
+	CaptureFailed,
+	type ContextMenuRequest,
+	type DevTools,
+	DevToolsEvent,
+	DevToolsFailed,
+	type Frame,
+	type OpenDisposition,
+	type Page,
+	type PageHandlers,
+	PageEvent,
+	PageId,
+	ScriptFailed,
+} from "../Engine.ts"
+import { knownPage, registerPage } from "./natives.ts"
+
+/** ERR_ABORTED: the load was stopped, or became a download. */
+const ERR_ABORTED = -3
+/** What a drag out of the window carries under the pointer when the file has no picture yet. */
+const DRAG_ICON_SIZE = 64
+const APP_ICON = join(import.meta.dirname, "../../../assets/brand/app-icon.png")
+
+/** The Electron menu's parameters behind each request, for the extensions' items (`Extensions.menuItems`). */
+const menuParams = new WeakMap<ContextMenuRequest, Electron.ContextMenuParams>()
+export const nativeMenuParams = (request: ContextMenuRequest) => menuParams.get(request)
+
+const dispositionOf = (disposition: string): OpenDisposition =>
+	disposition === "new-window"
+		? "NewWindow"
+		: disposition === "foreground-tab"
+			? "ForegroundTab"
+			: disposition === "background-tab"
+				? "BackgroundTab"
+				: "Other"
+
+const requestOf = (params: Electron.ContextMenuParams): ContextMenuRequest => {
+	const request: ContextMenuRequest = {
+		x: params.x,
+		y: params.y,
+		linkUrl: params.linkURL,
+		sourceUrl: params.srcURL,
+		image: params.mediaType === "image" && params.hasImageContents,
+		editable: params.isEditable,
+		misspelledWord: params.misspelledWord,
+		suggestions: params.dictionarySuggestions,
+		selection: params.selectionText,
+	}
+	menuParams.set(request, params)
+	return request
+}
+
+const frameOf = (frame: WebFrameMain): Frame => ({
+	url: () => (frame.isDestroyed() ? "" : frame.url),
+	isDestroyed: () => frame.isDestroyed(),
+	run: (code, userGesture = false) =>
+		Effect.tryPromise({
+			// BOUNDARY: what the frame's script evaluated to.
+			try: (): Promise<unknown> =>
+				frame.isDestroyed()
+					? Promise.reject(new Error("The frame is gone"))
+					: frame.executeJavaScript(code, userGesture),
+			catch: (cause) => new ScriptFailed({ cause }),
+		}),
+	domReady: Effect.callback<void>((resume) => {
+		const ready = () => resume(Effect.void)
+		frame.once("dom-ready", ready)
+		return Effect.sync(() => {
+			frame.off("dom-ready", ready)
+		})
+	}),
+})
+
+/** Listens on `contents` until the stream's scope closes. */
+const listen = <Args extends ReadonlyArray<never>>(
+	contents: WebContents,
+	event: string,
+	listener: (...args: Args) => void,
+) =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			// SAFETY: each listener below is written for the arguments Electron gives its event.
+			contents.on(event as "destroyed", listener as () => void)
+		}),
+		() =>
+			Effect.sync(() => {
+				// SAFETY: as above.
+				contents.off(event as "destroyed", listener as () => void)
+			}),
+	)
+
+const eventsOf = (contents: WebContents): Stream.Stream<PageEvent> =>
+	Stream.callback<PageEvent>((queue) =>
+		Effect.gen(function* () {
+			const emit = (event: PageEvent) => void Queue.offerUnsafe(queue, event)
+			if (contents.isDestroyed()) {
+				emit(PageEvent.Destroyed())
+				return yield* Queue.end(queue)
+			}
+			yield* listen(contents, "did-start-loading", () => emit(PageEvent.StartedLoading()))
+			yield* listen(contents, "did-stop-loading", () => emit(PageEvent.StoppedLoading()))
+			yield* listen(contents, "did-finish-load", () => emit(PageEvent.FinishedLoad()))
+			yield* listen(
+				contents,
+				"page-title-updated",
+				(_event: Electron.Event, title: string, explicit: boolean) =>
+					emit(PageEvent.TitleChanged({ title, explicit })),
+			)
+			yield* listen(contents, "did-navigate", (_event: Electron.Event, url: string) =>
+				emit(PageEvent.Navigated({ url })),
+			)
+			yield* listen(
+				contents,
+				"did-navigate-in-page",
+				(_event: Electron.Event, url: string, mainFrame: boolean) =>
+					emit(PageEvent.NavigatedInPage({ url, mainFrame })),
+			)
+			yield* listen(
+				contents,
+				"did-start-navigation",
+				(details: Electron.WebContentsDidStartNavigationEventParams) =>
+					emit(
+						PageEvent.StartedNavigation({
+							mainFrame: details.isMainFrame,
+							sameDocument: details.isSameDocument,
+						}),
+					),
+			)
+			yield* listen(
+				contents,
+				"did-frame-navigate",
+				(
+					_event: Electron.Event,
+					url: string,
+					_code: number,
+					_text: string,
+					mainFrame: boolean,
+					processId: number,
+					routingId: number,
+				) => {
+					const frame = webFrameMain.fromId(processId, routingId)
+					emit(
+						PageEvent.FrameNavigated({
+							url,
+							mainFrame,
+							frame: frame === undefined ? undefined : frameOf(frame),
+						}),
+					)
+				},
+			)
+			yield* listen(
+				contents,
+				"did-fail-load",
+				(
+					_event: Electron.Event,
+					code: number,
+					description: string,
+					_url: string,
+					mainFrame: boolean,
+				) =>
+					emit(
+						PageEvent.LoadFailed({ code, description, mainFrame, aborted: code === ERR_ABORTED }),
+					),
+			)
+			yield* listen(
+				contents,
+				"render-process-gone",
+				(_event: Electron.Event, details: Electron.RenderProcessGoneDetails) =>
+					emit(PageEvent.RendererGone({ crashed: details.reason !== "clean-exit" })),
+			)
+			yield* listen(contents, "audio-state-changed", (event: { readonly audible: boolean }) =>
+				emit(PageEvent.AudioChanged({ audible: event.audible })),
+			)
+			yield* listen(
+				contents,
+				"page-favicon-updated",
+				(_event: Electron.Event, favicons: ReadonlyArray<string>) =>
+					emit(PageEvent.FaviconsChanged({ favicons })),
+			)
+			yield* listen(contents, "found-in-page", (_event: Electron.Event, result: Electron.Result) =>
+				emit(
+					PageEvent.FoundInPage({
+						requestId: result.requestId,
+						matches: result.matches,
+						active: result.activeMatchOrdinal,
+					}),
+				),
+			)
+			yield* listen(
+				contents,
+				"context-menu",
+				(_event: Electron.Event, params: Electron.ContextMenuParams) =>
+					emit(PageEvent.ContextMenu({ request: requestOf(params) })),
+			)
+			yield* listen(contents, "did-create-window", (popup: Electron.BrowserWindow) =>
+				emit(PageEvent.OpenedWindow({ popup: pageOf(popup.webContents) })),
+			)
+			yield* listen(
+				contents,
+				"before-mouse-event",
+				(_event: Electron.Event, mouse: Electron.MouseInputEvent) => {
+					if (mouse.type === "mouseDown") emit(PageEvent.MouseDown())
+				},
+			)
+			yield* listen(contents, "focus", () => emit(PageEvent.Focused()))
+			yield* listen(contents, "enter-html-full-screen", () => emit(PageEvent.EnteredFullScreen()))
+			yield* listen(contents, "leave-html-full-screen", () => emit(PageEvent.LeftFullScreen()))
+			yield* listen(contents, "destroyed", () => {
+				emit(PageEvent.Destroyed())
+				Queue.endUnsafe(queue)
+			})
+		}),
+	)
+
+const devToolsOf = (contents: WebContents): DevTools => {
+	const client = contents.debugger
+	return {
+		isAttached: () => !contents.isDestroyed() && client.isAttached(),
+		attach: Effect.try({
+			try: () => client.attach("1.3"),
+			catch: (error) => new DevToolsFailed({ method: "attach", message: String(error) }),
+		}),
+		detach: () => {
+			if (!contents.isDestroyed() && client.isAttached()) client.detach()
+		},
+		send: (method, params, sessionId) =>
+			Effect.tryPromise({
+				// BOUNDARY: the protocol's answer, decoded by the caller.
+				try: (): Promise<unknown> =>
+					sessionId === undefined
+						? client.sendCommand(method, params)
+						: client.sendCommand(method, params, sessionId),
+				catch: (error) => new DevToolsFailed({ method, message: String(error) }),
+			}),
+		events: Stream.callback<DevToolsEvent>((queue) =>
+			Effect.acquireRelease(
+				Effect.sync(() => {
+					// BOUNDARY: the protocol's event parameters arrive untyped; listeners decode them.
+					const message = (
+						_event: Electron.Event,
+						method: string,
+						params: unknown,
+						sessionId: string,
+					) =>
+						void Queue.offerUnsafe(
+							queue,
+							DevToolsEvent.Message({
+								method,
+								params,
+								sessionId: sessionId === "" ? undefined : sessionId,
+							}),
+						)
+					const detach = () => void Queue.offerUnsafe(queue, DevToolsEvent.Detached())
+					const destroyed = () => Queue.endUnsafe(queue)
+					client.on("message", message)
+					client.on("detach", detach)
+					contents.once("destroyed", destroyed)
+					return { message, detach, destroyed }
+				}),
+				({ message, detach, destroyed }) =>
+					Effect.sync(() => {
+						client.off("message", message)
+						client.off("detach", detach)
+						contents.off("destroyed", destroyed)
+					}),
+			),
+		),
+	}
+}
+
+/** The page for `contents`, made the first time it is asked for. */
+export const pageOf = (contents: WebContents): Page => {
+	const known = knownPage(contents)
+	if (known !== undefined) return known
+	let handlers: PageHandlers = {}
+	contents.setWindowOpenHandler(({ url, disposition }) => ({
+		action:
+			(handlers.openWindow?.(url, dispositionOf(disposition)) ?? "Allow") === "Allow"
+				? "allow"
+				: "deny",
+	}))
+	contents.on("before-input-event", (event, input) => {
+		if (input.type === "keyDown" && handlers.keyDown?.(input.key) === true) event.preventDefault()
+	})
+	// Electron cancels the leaving unless it is let go.
+	contents.on("will-prevent-unload", (event) => {
+		if (handlers.beforeUnload?.() === true) event.preventDefault()
+	})
+	const history = contents.navigationHistory
+	const page: Page = {
+		id: PageId.make(contents.id),
+		events: eventsOf(contents),
+		handle: (next) => {
+			handlers = next
+		},
+		isDestroyed: () => contents.isDestroyed(),
+		url: () => (contents.isDestroyed() ? "" : contents.getURL()),
+		title: () => (contents.isDestroyed() ? "" : contents.getTitle()),
+		isLoading: () => !contents.isDestroyed() && contents.isLoading(),
+		isAudible: () => !contents.isDestroyed() && contents.isCurrentlyAudible(),
+		isMuted: () => !contents.isDestroyed() && contents.isAudioMuted(),
+		setMuted: (muted) => contents.setAudioMuted(muted),
+		zoom: () => contents.getZoomFactor(),
+		setZoom: (factor) => contents.setZoomFactor(factor),
+		// A load that fails says so in `did-fail-load`, which the page's events carry.
+		load: (url) => void contents.loadURL(url).catch(() => undefined),
+		loadAndWait: (url) => Effect.promise(() => contents.loadURL(url).catch(() => undefined)),
+		restore: (saved) =>
+			void history
+				.restore({
+					entries: saved.entries.map(({ url, title, state }) =>
+						state === undefined ? { url, title } : { url, title, pageState: state },
+					),
+					index: saved.index,
+				})
+				.catch(() => undefined),
+		history: () => ({
+			entries: history
+				.getAllEntries()
+				.map(({ url, title, pageState }) =>
+					pageState === undefined ? { url, title } : { url, title, state: pageState },
+				),
+			index: history.getActiveIndex(),
+		}),
+		canGoBack: () => !contents.isDestroyed() && history.canGoBack(),
+		canGoForward: () => !contents.isDestroyed() && history.canGoForward(),
+		goBack: () => history.goBack(),
+		goForward: () => history.goForward(),
+		reload: () => contents.reload(),
+		reloadIgnoringCache: () => contents.reloadIgnoringCache(),
+		focus: () => contents.focus(),
+		close: (askFirst = false) => {
+			if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: askFirst })
+		},
+		setBackgroundThrottling: (throttled) => contents.setBackgroundThrottling(throttled),
+		send: (channel, payload) => {
+			if (!contents.isDestroyed()) contents.send(channel, payload)
+		},
+		find: (text, forward, findNext) => contents.findInPage(text, { forward, findNext }),
+		stopFinding: (selection) =>
+			contents.stopFindInPage(selection === "Keep" ? "keepSelection" : "clearSelection"),
+		print: () => contents.print(),
+		isDevToolsOpen: () => !contents.isDestroyed() && contents.isDevToolsOpened(),
+		openDevTools: (detached = false) =>
+			detached ? contents.openDevTools({ mode: "detach" }) : contents.openDevTools(),
+		inspectElement: (x, y) => contents.inspectElement(x, y),
+		copyImageAt: (x, y) => contents.copyImageAt(x, y),
+		replaceMisspelling: (word) => contents.replaceMisspelling(word),
+		learnSpelling: (word) => void contents.session.addWordToSpellCheckerDictionary(word),
+		startDrag: (file, icon) => {
+			const picture =
+				icon === undefined
+					? nativeImage.createFromPath(APP_ICON)
+					: nativeImage.createFromBuffer(Buffer.from(icon))
+			const { width, height } = picture.getSize()
+			const scale = DRAG_ICON_SIZE / Math.max(width, height, 1)
+			contents.startDrag({
+				file,
+				icon: picture.resize({
+					width: Math.round(width * scale),
+					height: Math.round(height * scale),
+				}),
+			})
+		},
+		capture: Effect.tryPromise({
+			try: () => contents.capturePage(),
+			catch: (cause) => new CaptureFailed({ cause }),
+		}).pipe(
+			Effect.map((image) =>
+				image.isEmpty() ? Option.none() : Option.some(new Uint8Array(image.toPNG())),
+			),
+		),
+		frames: () => (contents.isDestroyed() ? [] : contents.mainFrame.framesInSubtree.map(frameOf)),
+		run: (code, userGesture = false) =>
+			Effect.tryPromise({
+				// BOUNDARY: what the script evaluated to.
+				try: (): Promise<unknown> => contents.executeJavaScript(code, userGesture),
+				catch: (cause) => new ScriptFailed({ cause }),
+			}),
+		runIsolated: (world, code) =>
+			Effect.tryPromise({
+				// BOUNDARY: what the script evaluated to.
+				try: (): Promise<unknown> => contents.executeJavaScriptInIsolatedWorld(world, [{ code }]),
+				catch: (cause) => new ScriptFailed({ cause }),
+			}),
+		devTools: Option.some(devToolsOf(contents)),
+	}
+	registerPage(page, contents)
+	return page
+}

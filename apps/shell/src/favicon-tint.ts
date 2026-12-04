@@ -4,37 +4,49 @@
  * visitors still gives it.
  */
 import type { ThemeColor } from "@bark/protocol"
-import { nativeImage, type NativeImage, type Session } from "electron"
+import { Effect, Option } from "effect"
+import type { Session } from "./engine/Engine.ts"
 import { largestIcoImage, mainColorOf, svgColorOf } from "./favicon-color.ts"
 
 /** Small enough to be quick, big enough that a thin glyph's colour still counts. */
 const SAMPLE = 32
 
-const pixelsOf = (image: NativeImage) =>
-	image.resize({ width: SAMPLE, height: SAMPLE, quality: "good" }).toBitmap()
-
-const colorOfBytes = (bytes: Uint8Array, type: string): ThemeColor | null => {
+const colorOfBytes = (
+	pixelsOf: (image: Uint8Array) => Option.Option<Uint8Array>,
+	bytes: Uint8Array,
+	type: string,
+): ThemeColor | null => {
 	const head = new TextDecoder().decode(bytes.subarray(0, 256)).trimStart()
 	if (type.includes("svg") || head.startsWith("<")) return svgColorOf(new TextDecoder().decode(bytes))
-	const image = nativeImage.createFromBuffer(Buffer.from(bytes))
-	if (!image.isEmpty()) return mainColorOf(pixelsOf(image), "bgra")
-	// Electron decodes PNG and JPEG; an `.ico` on macOS is read here.
+	const pixels = pixelsOf(bytes)
+	if (Option.isSome(pixels)) return mainColorOf(pixels.value, "bgra")
+	// The desktop decodes PNG and JPEG; an `.ico` on macOS is read here.
 	const ico = largestIcoImage(bytes)
 	if (ico === null) return null
 	if (ico._tag === "Pixels") return mainColorOf(ico.rgba, "rgba")
-	const png = nativeImage.createFromBuffer(Buffer.from(ico.bytes))
-	return png.isEmpty() ? null : mainColorOf(pixelsOf(png), "bgra")
+	const png = pixelsOf(ico.bytes)
+	return Option.isSome(png) ? mainColorOf(png.value, "bgra") : null
 }
 
 /** The main colour of the icon at `src` (a web or `data:` URL), or `null` when it cannot be read. */
-export const tintOfIcon = async (session: Session, src: string): Promise<ThemeColor | null> => {
-	try {
-		const response = src.startsWith("data:") ? await fetch(src) : await session.fetch(src)
+export const tintOfIcon = (
+	session: Session,
+	src: string,
+	/** The desktop's decoding of an image to BGRA pixels (`Desktop.pixels`). */
+	pixels: (image: Uint8Array, size: number) => Option.Option<Uint8Array>,
+) =>
+	Effect.gen(function* () {
+		const response = src.startsWith("data:")
+			? yield* Effect.tryPromise(() => fetch(src))
+			: yield* session.fetch(src)
 		if (!response.ok) return null
-		const bytes = new Uint8Array(await response.arrayBuffer())
-		return colorOfBytes(bytes, response.headers.get("content-type") ?? "")
-	} catch {
+		const bytes = new Uint8Array(yield* Effect.tryPromise(() => response.arrayBuffer()))
+		return colorOfBytes(
+			(image) => pixels(image, SAMPLE),
+			bytes,
+			response.headers.get("content-type") ?? "",
+		)
+	}).pipe(
 		// Offline, or an icon gone since: the ring keeps the theme's accent.
-		return null
-	}
-}
+		Effect.orElseSucceed(() => null),
+	)

@@ -9,13 +9,9 @@
  * any agent's request is run, asking the user first where one would.
  */
 import { ControlError } from "@bark/control"
-import { Effect } from "effect"
-import { BrowserWindow, ipcMain, session } from "electron"
-import { randomUUID } from "node:crypto"
-import { join } from "node:path"
+import { Effect, Stream } from "effect"
+import { Engine } from "../engine/Engine.ts"
 
-const PRELOAD = join(import.meta.dirname, "code-preload.cjs")
-const CALL = "bark:code-call"
 /** The most console output a run keeps, so a chatty loop does not flood the agent. */
 const MAX_LOG_CHARS = 20_000
 
@@ -60,99 +56,57 @@ ${code}
 	})()
 })()`
 
-/** The in-memory session runs use: the page itself is about:blank, and anything it fetches is refused. */
-let runnerSession: Electron.Session | undefined
-const sessionForRuns = () => {
-	if (runnerSession !== undefined) return runnerSession
-	const created = session.fromPartition(`bark-code-${randomUUID()}`, { cache: false })
-	created.webRequest.onBeforeRequest((details, callback) =>
-		callback({ cancel: !details.url.startsWith("about:") && !details.url.startsWith("devtools:") }),
-	)
-	created.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-	runnerSession = created
-	return created
-}
-
-/** The runs going on, by their page's WebContents id; scripts can run side by side. */
-const runs = new Map<number, CodeRun>()
-let answering = false
-
-/** One handler for every run: a call is answered for the run whose page made it, and no other page. */
-const answerCalls = () => {
-	if (answering) return
-	answering = true
-	ipcMain.handle(CALL, (event, tag: unknown, payload: unknown) => {
-		const run = runs.get(event.sender.id)
-		if (run === undefined) throw new Error("Not a code run's page")
-		return typeof tag === "string" && run.tags.includes(tag)
-			? run.call(tag, payload)
-			: Promise.resolve<CallAnswer>({
-					ok: false,
-					reason: "Invalid",
-					message: `bark has no ${String(tag)}`,
-				})
-	})
-}
-
 export const runCode = (run: CodeRun) =>
-	Effect.acquireUseRelease(
-		Effect.sync(() => {
-			const window = new BrowserWindow({
-				show: false,
-				webPreferences: {
-					session: sessionForRuns(),
-					preload: PRELOAD,
-					sandbox: true,
-					contextIsolation: true,
-					nodeIntegration: false,
-					backgroundThrottling: false,
-				},
-			})
-			const contents = window.webContents
+	Effect.scoped(
+		Effect.gen(function* () {
+			const engine = yield* Engine
+			// A call for a request the script may not make is answered as one bark does not have.
+			const host = yield* engine.createScriptHost((tag, payload) =>
+				run.tags.includes(tag)
+					? run.call(tag, payload)
+					: Promise.resolve<CallAnswer>({
+							ok: false,
+							reason: "Invalid",
+							message: `bark has no ${tag}`,
+						}),
+			)
 			const logs: Array<string> = []
 			let logged = 0
-			contents.on("console-message", ({ level, message }) => {
-				if (logged > MAX_LOG_CHARS) return
-				// Electron's advice to its developers, not the script's output.
-				if (message.startsWith("Electron Security Warning")) return
-				const line = level === "info" || level === "debug" ? message : `${level}: ${message}`
-				logged += line.length
-				logs.push(logged > MAX_LOG_CHARS ? `${line.slice(0, 200)} … (more output was dropped)` : line)
-			})
-			answerCalls()
-			runs.set(contents.id, run)
-			return { window, contents, logs }
-		}),
-		({ contents, logs }) =>
-			Effect.gen(function* () {
-				const started = Date.now()
-				yield* Effect.promise(() => contents.loadURL("about:blank"))
-				const value = yield* Effect.tryPromise({
-					try: (): Promise<unknown> => contents.executeJavaScript(wrap(run.code, run.tags), true),
-					catch: (error) =>
+			yield* Stream.runForEach(host.console, ({ level, message }) =>
+				Effect.sync(() => {
+					if (logged > MAX_LOG_CHARS) return
+					// Electron's advice to its developers, not the script's output.
+					if (message.startsWith("Electron Security Warning")) return
+					const line = level === "info" || level === "debug" ? message : `${level}: ${message}`
+					logged += line.length
+					logs.push(
+						logged > MAX_LOG_CHARS ? `${line.slice(0, 200)} … (more output was dropped)` : line,
+					)
+				}),
+			).pipe(Effect.forkScoped)
+			const started = Date.now()
+			yield* host.page.loadAndWait("about:blank")
+			const value = yield* host.page.run(wrap(run.code, run.tags), true).pipe(
+				Effect.mapError(
+					({ cause }) =>
 						new ControlError({
 							reason: "PageError",
-							message: `The script threw: ${messageOf(error)}`,
+							message: `The script threw: ${messageOf(cause)}`,
 						}),
-				}).pipe(
-					Effect.timeoutOrElse({
-						duration: run.timeoutMs,
-						orElse: () =>
-							Effect.fail(
-								new ControlError({
-									reason: "Timeout",
-									message: `The script did not finish in ${run.timeoutMs / 1000}s`,
-								}),
-							),
-					}),
-				)
-				return { value, logs, ms: Date.now() - started } satisfies CodeResult
-			}),
-		({ window, contents }) =>
-			Effect.sync(() => {
-				runs.delete(contents.id)
-				window.destroy()
-			}),
+				),
+				Effect.timeoutOrElse({
+					duration: run.timeoutMs,
+					orElse: () =>
+						Effect.fail(
+							new ControlError({
+								reason: "Timeout",
+								message: `The script did not finish in ${run.timeoutMs / 1000}s`,
+							}),
+						),
+				}),
+			)
+			return { value, logs, ms: Date.now() - started } satisfies CodeResult
+		}),
 	)
 
 /** An error's message as the page threw it: Electron prefixes its own words, which say nothing new. */

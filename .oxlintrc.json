@@ -39,6 +39,46 @@
 	},
 	"overrides": [
 		{
+			// The browser reaches Chromium only through the `Engine` and `Desktop` services
+			// (apps/shell/src/engine), so another engine is another pair of layers. Electron stays in
+			// their Electron layers, the sandboxed preloads they load, and the app host around them.
+			"files": ["apps/shell/src/**/*.ts"],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"paths": [
+							{
+								"name": "electron",
+								"message": "Use Engine or Desktop (apps/shell/src/engine)."
+							},
+							{
+								"name": "electron-chrome-extensions",
+								"message": "Use Session.extensions (apps/shell/src/engine)."
+							},
+							{
+								"name": "electron-chrome-web-store",
+								"message": "Use Session.extensions (apps/shell/src/engine)."
+							}
+						]
+					}
+				]
+			}
+		},
+		{
+			"files": [
+				"apps/shell/src/engine/electron/**/*.ts",
+				"apps/shell/src/*preload.ts",
+				"apps/shell/src/main.ts",
+				"apps/shell/src/menu.ts",
+				"apps/shell/src/links.ts",
+				"apps/shell/src/updater.ts"
+			],
+			"rules": {
+				"no-restricted-imports": "off"
+			}
+		},
+		{
 			// A test asserts on a fixture it just built, so `!` there documents the fixture
 			// rather than hiding an unchecked value.
 			"files": ["**/*.test.ts", "**/test/**"],
