@@ -14,11 +14,11 @@ import {
 } from "./saved.ts"
 
 describe("savedLayout", () => {
-	it("reads a missing file, or one that is not a layout, as the sidebar showing at its default width", () => {
+	it("reads a missing file, or one that is not a layout, as the sidebar showing at its default width with the address in it", () => {
 		const first = {
 			sidebarWidth: SIDEBAR_WIDTH,
 			sidebarVisible: true,
-			addressBar: "TopBar",
+			addressBar: "Sidebar",
 			windowOpacity: 1,
 		}
 		expect(savedLayout.read(undefined)).toEqual(first)

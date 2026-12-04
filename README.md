@@ -43,13 +43,13 @@ already sends (installing is `InstallExtension`, which reports how it goes in `e
 Navigation and the address sit in one of two places, switched with View ▸ Switch Address Bar Layout (or
 Move Address Bar in the palette) and kept in `layout.json`:
 
-- **On top of the page**, as in Dia (the default): a bar that reads as one card with the page, drawn in the
+- **On top of the page**, as in Dia: a bar that reads as one card with the page, drawn in the
   colour along the page's top edge. The shell reads a thin strip of the page's top (`View.captureTop`,
   `page-color.ts`) after it loads or moves within itself, and once a second for the tabs on screen; with no
   one colour there, the bar keeps a neutral one. The address shows the site and the page's title, and under
   the pointer opens into a field across the bar with the whole URL, copy link and the site controls. It
   stays when the sidebar slides away, standing in past the traffic lights.
-- **At the top of the sidebar**, as in Arc: the window's buttons and navigation in its top row, and the
+- **At the top of the sidebar**, as in Arc (the default): the window's buttons and navigation in its top row, and the
   address as a pill under them.
 
 With no tab on screen, the page's place is a blank tab with a field that opens the palette, and Reopen

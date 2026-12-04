@@ -29,8 +29,11 @@ const LayoutJson = Schema.fromJsonString(
 )
 const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
 
-/** Where the address bar is until it is moved: on top of the page, as Dia has it. */
-const DEFAULT_ADDRESS_BAR: AddressBarPlace = "TopBar"
+/** Where the address bar is until it is moved: at the top of the sidebar, as Arc has it. */
+const DEFAULT_ADDRESS_BAR: AddressBarPlace = "Sidebar"
+
+/** A layout saved before there was a choice had the address bar on top of the page, and keeps it there. */
+const ADDRESS_BAR_BEFORE_CHOICE: AddressBarPlace = "TopBar"
 
 /**
  * The sidebar's width, whether it shows, where the address bar is, and how solid the window's backdrop
@@ -49,7 +52,7 @@ export const savedLayout = {
 			onSome: (layout) => ({
 				...layout,
 				sidebarWidth: clampSidebarWidth(layout.sidebarWidth),
-				addressBar: layout.addressBar ?? DEFAULT_ADDRESS_BAR,
+				addressBar: layout.addressBar ?? ADDRESS_BAR_BEFORE_CHOICE,
 				windowOpacity: clampWindowOpacity(layout.windowOpacity ?? 1),
 			}),
 		}),
