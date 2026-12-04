@@ -5694,6 +5694,799 @@ button.arc-card:disabled:active {
 	}
 }
 
+/*
+ * ─── The onboarding (`Onboarding.ts`) ───────────────────────────────────────────────────────────────────
+ *
+ * The first launch's steps, on the intro's paper. `Intro.ts` puts `settled` on the cover from the first
+ * step on (the dog is whole, whatever of its build was skipped), `onboarding` while the steps show, and
+ * `returning` while the dog comes back to the middle to be opened through.
+ *
+ * For the steps the dog steps up by `--ob-lift` and shrinks to `--ob-scale`, and the step hangs under it:
+ * a column in the middle of the window, in the paper's ink. Everything on it is ink or a veil of ink, so
+ * it reads on light paper and dark alike; the three things to bring from Arc keep the colours the import
+ * sheet gives them.
+ */
+.intro {
+	--ob-lift: min(196px, 50vh - 64px);
+	--ob-scale: 0.5;
+	--ob-muted: color-mix(in oklab, var(--intro-ink) 64%, transparent);
+	--ob-veil: color-mix(in oklab, var(--intro-ink) 8%, transparent);
+	--ob-veil-strong: color-mix(in oklab, var(--intro-ink) 13%, transparent);
+	--ob-card: light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 9%));
+	--ob-card-edge: light-dark(rgb(28 28 30 / 9%), rgb(255 255 255 / 12%));
+	--ob-rounded: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+}
+
+.intro.settled .intro-body {
+	display: none;
+}
+
+.intro.settled .intro-dog,
+.intro.settled .intro-whole,
+.intro.settled .intro-wash,
+.intro.settled .intro-name {
+	animation: none;
+}
+
+.intro-mark {
+	transition:
+		translate 480ms var(--ease-out),
+		scale 480ms var(--ease-out);
+}
+
+/*
+ * The dog turns about its eye, which the opening leans in from, so shrinking it there would pull it up and
+ * to the left: the first part of each offset puts its middle back where it was, and the rest lifts it.
+ */
+.intro.onboarding .intro-mark {
+	scale: var(--ob-scale);
+	translate: calc(var(--intro-mark) * 0.182969 * (1 - var(--ob-scale)))
+		calc(var(--intro-mark) * 0.227344 * (1 - var(--ob-scale)) - var(--ob-lift));
+}
+
+.intro-name {
+	transition: opacity 240ms ease 200ms;
+}
+
+.intro.onboarding .intro-name {
+	opacity: 0;
+	transition-delay: 0ms;
+}
+
+/* Only the steps take presses: one on the paper around them is the cover's, as during the build. */
+.ob-layer {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.ob {
+	--ob-top: calc(50% - var(--ob-lift) + var(--intro-mark) * var(--ob-scale) / 2 + 22px);
+	position: absolute;
+	top: var(--ob-top);
+	left: 50%;
+	display: flex;
+	flex-direction: column;
+	width: min(480px, calc(100vw - 48px));
+	/* Down to the dots at the window's foot, and no further: a short window scrolls what a step lists. */
+	max-height: calc(100% - var(--ob-top) - 60px);
+	translate: -50% 0;
+	pointer-events: auto;
+	transition:
+		opacity 150ms ease-out,
+		transform 150ms ease-out;
+}
+
+.ob:focus {
+	outline: none;
+}
+
+.ob :focus-visible {
+	outline: 2px solid color-mix(in oklab, var(--intro-ink) 70%, transparent);
+	outline-offset: 2px;
+}
+
+.ob.leaving {
+	opacity: 0;
+	transform: translateY(-8px);
+	pointer-events: none;
+}
+
+.ob-step {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	min-height: 0;
+	text-align: center;
+}
+
+/* Each thing on a step rises into place a moment after the one above it. */
+.ob-step > * {
+	flex-shrink: 0;
+	animation: ob-rise 460ms var(--ease-out) backwards;
+	animation-delay: calc(var(--ob-wait, 0ms) + var(--ob-order, 4) * 50ms);
+}
+
+.ob-step > :nth-child(1) {
+	--ob-order: 0;
+}
+
+.ob-step > :nth-child(2) {
+	--ob-order: 1;
+}
+
+.ob-step > :nth-child(3) {
+	--ob-order: 2;
+}
+
+.ob-step > :nth-child(4) {
+	--ob-order: 3;
+}
+
+/* The welcome waits for the dog to step up out of its way. */
+.ob-welcome {
+	--ob-wait: 220ms;
+}
+
+@keyframes ob-rise {
+	from {
+		opacity: 0;
+		filter: blur(4px);
+		transform: translateY(10px);
+	}
+}
+
+.ob-title {
+	margin: 0;
+	font: 700 30px/1.1 var(--ob-rounded);
+	letter-spacing: -0.02em;
+	text-wrap: balance;
+}
+
+.ob-detail {
+	max-width: 420px;
+	margin: 10px 0 0;
+	color: var(--ob-muted);
+	font-size: 15px;
+	font-weight: 450;
+	line-height: 1.45;
+	text-wrap: pretty;
+}
+
+.ob-detail.ob-skipped {
+	margin-top: 4px;
+	font-size: 13px;
+}
+
+.ob-footer {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	flex-shrink: 0;
+	margin-top: 28px;
+}
+
+.ob-aside {
+	margin-right: 6px;
+	color: var(--ob-muted);
+	font-size: 12.5px;
+}
+
+.ob-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 9px;
+	flex-shrink: 0;
+	height: 40px;
+	padding: 0 16px;
+	border-radius: 12px;
+	background: var(--ob-veil);
+	font-size: 14px;
+	font-weight: 600;
+	white-space: nowrap;
+	transition:
+		transform 140ms ease-out,
+		background-color 140ms ease,
+		opacity 160ms ease;
+}
+
+.ob-button:active {
+	transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.ob-button:hover {
+		background: var(--ob-veil-strong);
+	}
+}
+
+/* The main button is ink on the paper, with the key that presses it. */
+.ob-button.primary {
+	padding: 0 8px 0 18px;
+	background: var(--intro-ink);
+	box-shadow:
+		0 1px 2px rgb(0 0 0 / 14%),
+		0 6px 16px rgb(0 0 0 / 14%);
+	color: var(--intro-paper);
+	font-variant-numeric: tabular-nums;
+	/* It says all it will bring, so in a narrow window it is the one that gives way. */
+	flex-shrink: 1;
+	min-width: 0;
+}
+
+.ob-button.primary > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ob-button.primary kbd {
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+	width: 24px;
+	height: 24px;
+	border-radius: 8px;
+	background: color-mix(in oklab, var(--intro-paper) 18%, transparent);
+	font: inherit;
+	font-size: 12px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.ob-button.primary:hover {
+		background: color-mix(in oklab, var(--intro-ink) 88%, var(--intro-paper));
+	}
+}
+
+.ob-button.primary[aria-disabled="true"] {
+	box-shadow: none;
+	opacity: 0.4;
+}
+
+.ob-button.primary[aria-disabled="true"]:active {
+	transform: none;
+}
+
+/* What to bring from Arc: a row each, pressed while it comes along. */
+.ob-parts {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	/* The one thing on its step that gives way in a short window: it scrolls, and the buttons stay put. */
+	flex-shrink: 1;
+	width: calc(100% + 4px);
+	min-height: 0;
+	margin: 24px -2px 0;
+	/* Room for the rows' hairline and shadow, which the scrolling would clip. */
+	padding: 2px;
+	overflow: hidden auto;
+	scrollbar-width: none;
+}
+
+.ob-part {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-shrink: 0;
+	min-height: 60px;
+	padding: 11px 14px 11px 12px;
+	border-radius: 16px;
+	background: var(--ob-card);
+	box-shadow:
+		0 0 0 0.5px var(--ob-card-edge),
+		0 1px 2px rgb(0 0 0 / 5%);
+	text-align: left;
+	transition:
+		transform 140ms ease-out,
+		opacity 200ms ease;
+}
+
+.ob-part:active {
+	transform: scale(0.985);
+}
+
+/* Inside the row, where the list's scrolling cannot clip it. */
+.ob .ob-part:focus-visible {
+	outline-offset: -2px;
+}
+
+.ob-part[aria-pressed="false"] {
+	opacity: 0.62;
+}
+
+.ob-parts.importing .ob-part {
+	pointer-events: none;
+}
+
+.ob-part-swatch {
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+	width: 36px;
+	height: 36px;
+	border-radius: 11px;
+	background: linear-gradient(150deg, var(--ob-to), var(--ob-from));
+	box-shadow:
+		inset 0 1px 0 rgb(255 255 255 / 28%),
+		inset 0 0 0 0.5px rgb(0 0 0 / 12%);
+	color: #fff;
+	transition: filter 200ms ease;
+}
+
+.ob-part[aria-pressed="false"] .ob-part-swatch {
+	filter: saturate(0.2);
+}
+
+.ob-part-tabs {
+	--ob-from: var(--cedar);
+	--ob-to: var(--amber);
+}
+
+.ob-part-signins {
+	--ob-from: #2f8f7b;
+	--ob-to: #8fd0a2;
+}
+
+.ob-part-extensions {
+	--ob-from: #5867d8;
+	--ob-to: #a48df0;
+}
+
+.ob-part-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.ob-part-title {
+	font-size: 14px;
+	font-weight: 650;
+}
+
+.ob-part-meta {
+	color: var(--ob-muted);
+	font-size: 12.5px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ob-tiles {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	gap: 4px;
+}
+
+/* Favicons are drawn for a light page, so their tiles stay light on dark paper. */
+.ob-tile {
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 7px;
+	background: light-dark(#fff, #f3efea);
+	box-shadow: 0 0 0 0.5px rgb(0 0 0 / 12%);
+	color: #1c1c1e;
+	overflow: hidden;
+}
+
+.ob-tile img {
+	width: 14px;
+	height: 14px;
+}
+
+.ob-tile-letter {
+	font: 700 11px/1 var(--ob-rounded);
+}
+
+.ob-more {
+	margin-left: 2px;
+	color: var(--ob-muted);
+	font-size: 11.5px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.ob-tick {
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: var(--intro-ink);
+	color: var(--intro-paper);
+	transition:
+		background-color 160ms ease,
+		box-shadow 160ms ease;
+}
+
+.ob-tick .icon {
+	width: 13px;
+	height: 13px;
+	transition:
+		transform 220ms cubic-bezier(0.3, 1.5, 0.5, 1),
+		opacity 120ms ease;
+}
+
+.ob-part[aria-pressed="false"] .ob-tick {
+	background: transparent;
+	box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--intro-ink) 30%, transparent);
+}
+
+.ob-part[aria-pressed="false"] .ob-tick .icon {
+	opacity: 0;
+	transform: scale(0.5);
+}
+
+.ob-bone {
+	position: relative;
+	flex-shrink: 0;
+	height: 60px;
+	border-radius: 16px;
+	background: var(--ob-veil);
+	overflow: hidden;
+}
+
+.ob-bone:nth-child(2) {
+	opacity: 0.7;
+}
+
+.ob-bone:nth-child(3) {
+	opacity: 0.4;
+}
+
+.ob-bone::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(100deg, transparent 30%, var(--ob-veil-strong) 50%, transparent 70%);
+	transform: translateX(-100%);
+	animation: arc-shimmer 1.1s linear infinite;
+}
+
+.ob-note {
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	gap: 7px;
+	max-width: 420px;
+	margin: 14px 0 0;
+	color: var(--ob-muted);
+	font-size: 12.5px;
+	line-height: 1.45;
+	text-align: left;
+}
+
+.ob-note .icon {
+	width: 13px;
+	height: 13px;
+	margin-top: 2px;
+}
+
+.ob-note strong {
+	color: var(--intro-ink);
+	font-weight: 600;
+}
+
+.ob-progress {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	width: 100%;
+	margin-top: 28px;
+}
+
+.ob-bar {
+	width: min(320px, 100%);
+	height: 6px;
+	border-radius: 3px;
+	background: var(--ob-veil-strong);
+	overflow: hidden;
+}
+
+.ob-bar-fill {
+	display: block;
+	height: 100%;
+	border-radius: inherit;
+	background: var(--intro-ink);
+	transition: transform 420ms var(--ease-out);
+}
+
+.ob-problems {
+	flex-shrink: 1;
+	width: 100%;
+	min-height: 0;
+	margin: 18px 0 0;
+	overflow: hidden auto;
+	scrollbar-width: none;
+	padding: 12px 16px 12px 32px;
+	border-radius: 14px;
+	background: var(--ob-card);
+	box-shadow: 0 0 0 0.5px var(--ob-card-edge);
+	font-size: 12.5px;
+	line-height: 1.45;
+	list-style: disc;
+	text-align: left;
+}
+
+.ob-problems li + li {
+	margin-top: 4px;
+}
+
+/*
+ * The theme step's picture of the browser: a window in the theme's colour and grain (`themeStyle` sets
+ * the theme's own tokens on it, so everything in it is drawn as the sidebar would draw it), with the
+ * sidebar's field, Favorites and rows down its left and the page it frames on the right.
+ */
+.ob-window {
+	position: relative;
+	display: flex;
+	flex-shrink: 0;
+	width: 272px;
+	height: 156px;
+	margin-top: 26px;
+	padding: 6px;
+	border-radius: 14px;
+	background: var(--backdrop);
+	box-shadow:
+		0 0 0 0.5px rgb(0 0 0 / 20%),
+		0 2px 4px rgb(0 0 0 / 6%),
+		0 18px 44px rgb(0 0 0 / 20%);
+	overflow: hidden;
+}
+
+.ob-window::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	opacity: var(--grain);
+	background: var(--noise) 0 0 / 180px 180px;
+	mix-blend-mode: overlay;
+	pointer-events: none;
+}
+
+.ob-window-side {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	width: 80px;
+	padding: 4px 8px 0 4px;
+}
+
+/* The window's three buttons, as dots of the theme's text. */
+.ob-window-lights {
+	width: 30px;
+	height: 6px;
+	margin-bottom: 4px;
+	background: radial-gradient(
+			circle at 3px 3px,
+			color-mix(in srgb, var(--text) 30%, transparent) 2.6px,
+			transparent 3.1px
+		)
+		0 0 / 10px 6px repeat-x;
+}
+
+.ob-window-field {
+	height: 13px;
+	border-radius: 5px;
+	background: var(--field);
+}
+
+.ob-window-favorites {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 4px;
+	margin-bottom: 3px;
+}
+
+.ob-window-favorites > span {
+	height: 16px;
+	border-radius: 5px;
+	background: var(--hover);
+}
+
+.ob-window-row {
+	height: 11px;
+	border-radius: 4px;
+	background: var(--hover);
+}
+
+.ob-window-row.selected {
+	background: var(--card);
+	box-shadow: var(--card-shadow);
+}
+
+.ob-window-row.short {
+	width: 64%;
+}
+
+.ob-window-page {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 7px;
+	padding: 18px 16px;
+	border-radius: 8px;
+	background: light-dark(#fff, #1d1d1f);
+	box-shadow:
+		0 0 0 0.5px rgb(0 0 0 / 12%),
+		0 1px 3px rgb(0 0 0 / 10%);
+}
+
+.ob-window-page > span {
+	width: 82%;
+	height: 6px;
+	border-radius: 3px;
+	background: light-dark(rgb(0 0 0 / 9%), rgb(255 255 255 / 12%));
+}
+
+.ob-window-page > .wide {
+	width: 48%;
+	height: 9px;
+	margin-bottom: 5px;
+	border-radius: 4px;
+	background: var(--accent);
+	opacity: 0.85;
+}
+
+.ob-window-page > .short {
+	width: 58%;
+}
+
+.ob-theme-name {
+	margin: 14px 0 0;
+	color: var(--ob-muted);
+	font-size: 12.5px;
+	font-weight: 600;
+}
+
+/* Nine to a row, so the eighteen presets make two. */
+.ob-swatches {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 10px;
+	flex-shrink: 0;
+	max-width: 370px;
+	margin-top: 12px;
+}
+
+.ob-swatch {
+	position: relative;
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 0.5px light-dark(rgb(0 0 0 / 16%), rgb(255 255 255 / 22%));
+	overflow: hidden;
+	cursor: pointer;
+	transition: transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+
+.ob-swatch::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	opacity: var(--swatch-grain, 0);
+	background: var(--noise) 0 0 / 60px 60px;
+	mix-blend-mode: overlay;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.ob-swatch:hover {
+		transform: scale(1.1);
+	}
+}
+
+.ob-swatch:active {
+	transform: scale(0.94);
+}
+
+.ob .ob-swatch[aria-pressed="true"] {
+	outline: 2px solid var(--intro-ink);
+	outline-offset: 2px;
+}
+
+/* Where the step is among the launch's steps, at the window's foot. */
+.ob-dots {
+	position: absolute;
+	bottom: 28px;
+	left: 50%;
+	display: flex;
+	gap: 6px;
+	translate: -50% 0;
+	animation: intro-fade 400ms ease-out 300ms backwards;
+	transition: opacity 160ms ease-out;
+}
+
+.ob-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 3px;
+	background: color-mix(in oklab, var(--intro-ink) 22%, transparent);
+	transition:
+		width 320ms var(--ease-out),
+		background-color 320ms ease;
+}
+
+.ob-dot.current {
+	width: 18px;
+	background: var(--intro-ink);
+}
+
+.intro.returning .ob-dots {
+	opacity: 0;
+}
+
+/* In a short window the picture of the browser gives its room to the swatches, and the dog steps less far. */
+@media (max-height: 720px) {
+	.ob-window,
+	.ob-theme-name {
+		display: none;
+	}
+
+	.ob-swatches {
+		margin-top: 24px;
+	}
+
+	.ob-parts {
+		margin-top: 18px;
+	}
+
+	.ob-footer {
+		margin-top: 22px;
+	}
+}
+
+@media (max-height: 560px) {
+	.intro {
+		--ob-scale: 0.36;
+	}
+
+	.ob-title {
+		font-size: 24px;
+	}
+
+	.ob-detail {
+		margin-top: 6px;
+		font-size: 14px;
+	}
+
+	.ob-part {
+		min-height: 52px;
+		padding-block: 7px;
+	}
+
+	.ob-step > .ob-note {
+		display: none;
+	}
+}
+
+/* With motion reduced, the dog is simply higher up, and the steps fade. */
+@media (prefers-reduced-motion: reduce) {
+	.intro-mark,
+	.ob-tick .icon,
+	.ob-swatch {
+		transition: none;
+	}
+
+	.ob,
+	.ob.leaving {
+		transform: none;
+	}
+
+	.ob-step > * {
+		animation: intro-fade 200ms ease-out backwards;
+	}
+
+	.ob-bone::after {
+		animation: none;
+	}
+}
+
 .icon-agent {
 	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2c.5 3.2 2.8 5.5 6 6-3.2.5-5.5 2.8-6 6-.5-3.2-2.8-5.5-6-6 3.2-.5 5.5-2.8 6-6Z'/%3E%3C/svg%3E");
 }

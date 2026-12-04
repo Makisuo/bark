@@ -59,7 +59,12 @@ export const Overlay = Schema.TaggedUnion({
 	 * before Chromium has picked one).
 	 */
 	Find: { request: Schema.Int, searched: Schema.Boolean, matches: Schema.Int, active: Schema.Int },
-	Intro: {},
+	/**
+	 * The intro, which covers the whole window while it plays. With `onboarding` it goes on, once the mark
+	 * is built, into the first launch's few steps (bring Arc over, pick a theme, be the default browser)
+	 * before the window opens; `BrowserState.arcImport` then says what Arc has, as it does for the sheet.
+	 */
+	Intro: { onboarding: Schema.Boolean },
 	/** A page floating over the tab a link opened it from (`BrowserState.peek`). */
 	Peek: {},
 	/** A site's permission request, under the address bar; `BrowserState.prompt` says what it asks. */

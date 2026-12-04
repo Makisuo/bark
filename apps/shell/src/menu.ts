@@ -42,6 +42,7 @@ const ACCELERATORS = {
 	ImportArcThemes: undefined,
 	ShowDownloads: "CmdOrCtrl+Shift+J",
 	PlayIntro: undefined,
+	ShowOnboarding: undefined,
 	ShowShortcuts: "CmdOrCtrl+/",
 	ToggleFullScreen: "Ctrl+Cmd+F",
 	PictureInPicture: "Alt+CmdOrCtrl+P",
@@ -219,7 +220,10 @@ export const installMenu = Effect.gen(function* () {
 			],
 		},
 		{ role: "windowMenu" },
-		{ role: "help", submenu: [item("ShowShortcuts"), separator, item("PlayIntro")] },
+		{
+			role: "help",
+			submenu: [item("ShowShortcuts"), separator, item("ShowOnboarding"), item("PlayIntro")],
+		},
 	])
 	Menu.setApplicationMenu(menu)
 })

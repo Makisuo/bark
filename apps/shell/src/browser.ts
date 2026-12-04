@@ -651,12 +651,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let sidebarVisible = restoredLayout.sidebarVisible
 		let sidebarWidth = restoredLayout.sidebarWidth
 		/**
-		 * A profile's first launch opens on the intro, over everything from the window's first frame. It
-		 * is marked seen as it starts, so one that goes wrong is not what every launch after it opens on.
+		 * A profile's first launch opens on the intro, over everything from the window's first frame, and
+		 * the intro goes on into the onboarding. It is marked seen as it starts, so one that goes wrong is
+		 * not what every launch after it opens on.
 		 */
 		const introduces = !savedIntro.read(yield* storage.read(introFile))
 		if (introduces) write(introFile, savedIntro.write({ played: true }))
-		let overlay: Overlay | null = introduces ? Overlay.cases.Intro.make({}) : null
+		let overlay: Overlay | null = introduces ? Overlay.cases.Intro.make({ onboarding: true }) : null
 		/** Set from an overlay's close until its view is off the page: the UI is animating it away. */
 		let overlayExiting = false
 		/** Takes a closed overlay's view off the page when the UI has not said its exit is over in time. */
@@ -703,7 +704,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const profiles: Array<Profile> = []
 		/** The profile on screen. Set once the profiles are made below, before anything reads it. */
 		let profile!: Profile
-		/** How far the import from Arc is while its sheet is open or animating away. */
+		/** How far the import from Arc is while its sheet or the onboarding is open or animating away. */
 		let arcImport: ArcImport | null = null
 		/** Bumped on every open of the sheet, so a slow read for an earlier one is dropped. */
 		let arcScan = 0
@@ -3999,9 +4000,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const setArchiveAfter = (after: ArchiveAfter) =>
 			void runFork(archiveStore.setAfter(profile.id, after).pipe(Effect.andThen(publishState)))
 
-		/** Opens the sheet that imports from Arc and reads Arc into it, or shows the import that is running. */
-		const openArcImport = () => {
-			openOverlay(Overlay.cases.ArcImport.make({}))
+		/** Whether what is over the page shows the import from Arc: its sheet, or the onboarding's step. */
+		const showsArcImport = () =>
+			overlay?._tag === "ArcImport" || (overlay?._tag === "Intro" && overlay.onboarding)
+
+		/** Reads Arc for whichever of them is open, unless an import is running, whose progress it shows. */
+		const scanArc = () => {
 			if (arcImporting) return
 			const scan = ++arcScan
 			arcImport = ArcImport.cases.Scanning.make({})
@@ -4010,12 +4014,27 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			runFork(
 				arc.readLibrary(installed).pipe(
 					Effect.map((found) => {
-						if (scan !== arcScan || arcImporting || overlay?._tag !== "ArcImport") return
+						if (scan !== arcScan || arcImporting || !showsArcImport()) return
 						arcImport = found
 						publish()
 					}),
 				),
 			)
+		}
+
+		/** Opens the sheet that imports from Arc and reads Arc into it, or shows the import that is running. */
+		const openArcImport = () => {
+			openOverlay(Overlay.cases.ArcImport.make({}))
+			scanArc()
+		}
+
+		/**
+		 * Plays the intro. With `onboarding` it goes on into the first launch's steps, the first of which
+		 * offers what Arc has, so Arc is read while the mark is built.
+		 */
+		const playIntro = (onboarding: boolean) => {
+			openOverlay(Overlay.cases.Intro.make({ onboarding }))
+			if (onboarding) scanArc()
 		}
 
 		/**
@@ -4097,7 +4116,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					Effect.sync(() => {
 						arcImporting = false
 						// The sheet was closed while the import ran: there is nothing left to show.
-						if (overlay?._tag !== "ArcImport" && !overlayExiting) arcImport = null
+						if (!showsArcImport() && !overlayExiting) arcImport = null
 						publish()
 					}),
 				),
@@ -4952,6 +4971,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			saveHistory(writeFileSync)
 		})
 		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
+		// The first launch's onboarding offers what Arc has, so Arc is read while the intro plays.
+		if (introduces) scanArc()
 		// Links from other apps, the one that launched Bark first, each in a Little Arc of its own.
 		incomingLinks.take(openLittleArc)
 
@@ -5088,7 +5109,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							addLiveFolder(profile, "GitHubPullRequests"),
 						),
 						Match.when("NewFolder", newFolder),
-						Match.when("PlayIntro", () => openOverlay(Overlay.cases.Intro.make({}))),
+						Match.whenOr("PlayIntro", "ShowOnboarding", (intro) =>
+							playIntro(intro === "ShowOnboarding"),
+						),
 						Match.when("FindInPage", openFind),
 						Match.whenOr("FindNext", "FindPrevious", (way) => findAgain(way === "FindNext")),
 						Match.when("MakeDefaultBrowser", makeDefaultBrowser),

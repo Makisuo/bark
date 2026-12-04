@@ -24,6 +24,21 @@ import {
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Schema, Stream } from "effect"
+import {
+	type ArcDone,
+	broughtOf,
+	doneTitleOf,
+	importLabelOf,
+	installableOf,
+	isEmpty,
+	isNothing,
+	numeral,
+	plural,
+	selectionOf,
+	signInsOf,
+	skippedLineOf,
+	STEP_LINES,
+} from "./arc-library.ts"
 import { Icon, Mark } from "./Icon.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
@@ -106,64 +121,6 @@ const stageOf = (browser: BrowserState): ArcImportStage =>
 
 const libraryOf = (browser: BrowserState | null): ArcLibrary | null =>
 	browser?.arcImport?._tag === "Ready" ? browser.arcImport.library : null
-
-/** The extensions Bark does not have yet, which are the ones there is a choice about. */
-const installableOf = (library: ArcLibrary) => library.extensions.filter((extension) => !extension.installed)
-
-/** Arc's sign-ins, when it has any Bark could read. */
-const signInsOf = (library: ArcLibrary) =>
-	library.cookies !== null && library.cookies.count > 0 ? library.cookies : null
-
-/**
- * What Import sends: a space with nothing pinned has nothing to bring, ticked or not, nor do cookies Arc
- * does not have or an extension Bark has already.
- */
-const selectionOf = (model: ArcImportModel, library: ArcLibrary): ArcSelection => ({
-	favorites: !model.leftFavorites && library.favorites.length > 0,
-	spaceIds: library.spaces
-		.filter((space) => space.pinned.length > 0 && !model.leftSpaces.includes(space.id))
-		.map((space) => space.id),
-	cookies: !model.leftCookies && signInsOf(library) !== null,
-	extensionIds: installableOf(library)
-		.filter((extension) => !model.leftExtensions.includes(extension.id))
-		.map((extension) => extension.id),
-})
-
-/** Arc is there, with nothing in it that Bark could bring over. */
-const isEmpty = (library: ArcLibrary) =>
-	library.favorites.length === 0 &&
-	library.spaces.every((space) => space.pinned.length === 0) &&
-	signInsOf(library) === null &&
-	installableOf(library).length === 0
-
-const tabCountOf = (selection: ArcSelection, library: ArcLibrary) =>
-	(selection.favorites ? library.favorites.length : 0) +
-	library.spaces
-		.filter((space) => selection.spaceIds.includes(space.id))
-		.reduce((count, space) => count + space.pinned.length, 0)
-
-const isNothing = (selection: ArcSelection, library: ArcLibrary) =>
-	tabCountOf(selection, library) === 0 && !selection.cookies && selection.extensionIds.length === 0
-
-const numeral = (count: number) => count.toLocaleString("en-US")
-
-const plural = (count: number, one: string, many: string) => `${numeral(count)} ${count === 1 ? one : many}`
-
-/** "a", "a & b", "a, b & c": what the cedar button and the summary list. */
-const listOf = (parts: ReadonlyArray<string>, last: string) =>
-	parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")}${last}${parts.at(-1) ?? ""}`
-
-/** What the cedar button says it will do: "Import 54 Tabs, 4 Extensions & Sign-ins". */
-const importLabelOf = (selection: ArcSelection, library: ArcLibrary) => {
-	const tabs = tabCountOf(selection, library)
-	const extensions = selection.extensionIds.length
-	const parts = [
-		tabs > 0 ? plural(tabs, "Tab", "Tabs") : "",
-		extensions > 0 ? plural(extensions, "Extension", "Extensions") : "",
-		selection.cookies ? "Sign-ins" : "",
-	].filter((part) => part !== "")
-	return parts.length === 0 ? "Nothing Picked" : `Import ${listOf(parts, " & ")}`
-}
 
 /** The folders a space's pinned tabs sit in, nested ones included. */
 const folderCountOf = (space: ArcSpace) => {
@@ -518,12 +475,6 @@ const Ready = (h: H, model: ArcImportModel, library: ArcLibrary) => {
 	]
 }
 
-const STEP_LINES = {
-	Cookies: "Bringing your sign-ins over…",
-	Extensions: "Installing extensions from the Chrome Web Store…",
-	Tabs: "Opening your tabs…",
-} satisfies Record<ArcImportStep, string>
-
 /** The import under way: the shell does it, and keeps at it if the sheet is hidden meanwhile. */
 const Importing = (h: H, step: ArcImportStep, finished: number, total: number) => {
 	const fraction = total > 0 ? Math.min(1, Math.max(0, finished / total)) : 0
@@ -618,75 +569,52 @@ const Failed = (h: H, reason: string) => [
 		),
 ]
 
-const Count = (h: H, count: number, one: string, many: string) =>
-	h.span.children(h.strong.children(numeral(count)), ` ${count === 1 ? one : many}`)
-
-type DoneStage = Extract<ArcImportStage, { readonly _tag: "Done" }>
-
-const Done = (h: H, done: DoneStage) => {
-	const { favorites, pinned, skipped, cookies, extensions, problems } = done
-	const parts = [
-		favorites > 0 && Count(h, favorites, "favorite", "favorites"),
-		pinned > 0 && Count(h, pinned, "pinned tab", "pinned tabs"),
-		extensions > 0 && Count(h, extensions, "extension", "extensions"),
-		cookies > 0 && Count(h, cookies, "cookie", "cookies"),
-	].filter((part) => part !== false)
+const Done = (h: H, done: ArcDone) => {
+	const { problems } = done
+	const parts = broughtOf(done).map(({ count, noun }) =>
+		h.span.children(h.strong.children(numeral(count)), ` ${noun}`),
+	)
 	const brought = parts.length > 0
 	const troubled = problems.length > 0
+	const skipped = skippedLineOf(done)
 	return [
-		h.header.class("arc-header").children(
-			Emblem(h, brought),
-			h.h1
-				.class("arc-title")
-				.attr("id", "arc-title")
-				.children(
-					brought
-						? troubled
-							? "You’re mostly moved in"
-							: "You’re moved in"
-						: troubled
-							? "Nothing came over"
-							: "Already here",
-				),
-			h.p
-				.class("arc-detail arc-summary")
-				.children(
-					brought
-						? [
-								"Brought over ",
-								...parts.flatMap((part, index) =>
-									index === 0
-										? [part]
-										: [index === parts.length - 1 ? " and " : ", ", part],
-								),
-								".",
-							]
-						: troubled
-							? "Nothing was added to Bark."
-							: "Everything you picked was already in Bark, so nothing was added.",
-				),
-			skipped > 0 &&
+		h.header
+			.class("arc-header")
+			.children(
+				Emblem(h, brought),
+				h.h1.class("arc-title").attr("id", "arc-title").children(doneTitleOf(done)),
 				h.p
-					.class("arc-skipped")
+					.class("arc-detail arc-summary")
 					.children(
-						skipped === 1
-							? "1 tab was already in Bark and was left as it is."
-							: `${numeral(skipped)} tabs were already in Bark and were left as they are.`,
+						brought
+							? [
+									"Brought over ",
+									...parts.flatMap((part, index) =>
+										index === 0
+											? [part]
+											: [index === parts.length - 1 ? " and " : ", ", part],
+									),
+									".",
+								]
+							: troubled
+								? "Nothing was added to Bark."
+								: "Everything you picked was already in Bark, so nothing was added.",
 					),
-			troubled &&
-				h.div
-					.class("arc-problems")
-					.children(
-						h.h2.children(
-							problems.length === 1
-								? "One thing didn’t make it"
-								: "A few things didn’t make it",
+				skipped !== null && h.p.class("arc-skipped").children(skipped),
+				troubled &&
+					h.div
+						.class("arc-problems")
+						.children(
+							h.h2.children(
+								problems.length === 1
+									? "One thing didn’t make it"
+									: "A few things didn’t make it",
+							),
+							h.ul.children(
+								problems.map((problem, index) => h.li.key(String(index)).children(problem)),
+							),
 						),
-						h.ul.children(
-							problems.map((problem, index) => h.li.key(String(index)).children(problem)),
-						),
-					),
-		),
+			),
 		h.footer
 			.class("arc-footer")
 			.children(

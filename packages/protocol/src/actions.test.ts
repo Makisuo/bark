@@ -99,6 +99,7 @@ describe("actionAvailable", () => {
 				"ToggleAgentControl",
 				"InstallCommandLineTool",
 				"PlayIntro",
+				"ShowOnboarding",
 				"ShowShortcuts",
 				"NewPullRequestsFolder",
 				"NewFolder",

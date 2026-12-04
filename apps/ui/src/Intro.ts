@@ -11,6 +11,11 @@
  * first beats are not lost to the window appearing. A press or a key skips to the opening. Like the other
  * overlays it closes in two steps: the page has the keyboard as the opening starts, and the shell takes
  * the view away when it is told the opening is done.
+ *
+ * On a first launch (`Overlay.Intro.onboarding`) the window does not open once the dog is built: the dog
+ * steps up out of the way and the onboarding (`Onboarding.ts`) takes its few steps on the same paper. When
+ * the last is done the dog comes back to the middle, and then the window opens through its eye. A press
+ * or a key during the build skips to the first step.
  */
 import { BrowserState, Scheme, ShellCommand } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
@@ -18,6 +23,7 @@ import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { INTRO_BEATS } from "./introBeats.ts"
 import { FadeIntroSound, IntroSound, PlayIntroSound } from "./IntroSound.ts"
+import { Onboarding } from "./Onboarding.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { shownTheme } from "./theme.ts"
@@ -29,6 +35,9 @@ const IntroMessage = UiSchema.TaggedEnum({
 	CompletedWaitForWindow: {},
 	CompletedWaitForFirstBeat: {},
 	CompletedWaitForBuild: {},
+	/** The onboarding's last step is done. */
+	FinishedOnboarding: {},
+	CompletedWaitForReturn: {},
 	CompletedWaitForOpening: {},
 })
 
@@ -36,9 +45,19 @@ const IntroMessage = UiSchema.TaggedEnum({
  * `Starting` until the shell first says whether the intro plays. At launch `Covering` while the window
  * comes up with only the cover on it. `Building` while the dog is put together, `Built` once it is and the
  * shell was asked to close the overlay, and `Opening` while the window opens through it, whether the build
- * finished or was cut short.
+ * finished or was cut short. A first launch goes from `Building` to `Onboarding` instead, for as long as
+ * its steps take, and then to `Returning` while the dog comes back to the middle to be opened through.
  */
-const IntroPhase = Schema.Literals(["Starting", "Idle", "Covering", "Building", "Built", "Opening"])
+const IntroPhase = Schema.Literals([
+	"Starting",
+	"Idle",
+	"Covering",
+	"Building",
+	"Built",
+	"Onboarding",
+	"Returning",
+	"Opening",
+])
 
 const IntroModel = Schema.Struct({
 	phase: IntroPhase,
@@ -47,6 +66,8 @@ const IntroModel = Schema.Struct({
 	 * the cover is the first thing the window shows.
 	 */
 	replay: Schema.Boolean,
+	/** Whether this one goes on into the onboarding once the dog is built. */
+	onboarding: Schema.Boolean,
 	/** Whether the window it opens onto is light or dark, which its paper and ink follow. */
 	scheme: Scheme,
 })
@@ -115,6 +136,19 @@ class WaitForBuild extends Command.Service<WaitForBuild>()("intro/WaitForBuild",
 	)
 }
 
+/** A moment longer than the dog takes to come back to the middle (`.intro-mark` in `styles.css`). */
+class WaitForReturn extends Command.Service<WaitForReturn>()("intro/WaitForReturn", {
+	args: {},
+	success: IntroMessage,
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() =>
+			Effect.sleep("520 millis").pipe(Effect.as(IntroMessage.CompletedWaitForReturn())),
+		),
+	)
+}
+
 /** A moment longer than `intro-open` in `styles.css` takes, so its last frame is drawn before the view goes. */
 class WaitForOpening extends Command.Service<WaitForOpening>()("intro/WaitForOpening", {
 	args: {},
@@ -136,10 +170,11 @@ const started = send(ShellCommand.cases.StartedIntro.make({}))
 
 const changedBrowserState = IntroDef.update("ChangedBrowserState", ($, { state }) => {
 	const asked = state.overlay?._tag === "Intro"
+	const onboarding = state.overlay?._tag === "Intro" && state.overlay.onboarding
 	const scheme = shownTheme(state).backdrop.scheme
 	// Asked for with the browser showing: the window is up, so it builds at once.
 	const replay = () =>
-		$.evolve({ phase: "Building", replay: true, scheme })
+		$.evolve({ phase: "Building", replay: true, onboarding, scheme })
 			.run(WaitForBuild.make({}))
 			.run(WaitForFirstBeat.make({}))
 			.run(started)
@@ -147,7 +182,7 @@ const changedBrowserState = IntroDef.update("ChangedBrowserState", ($, { state }
 		Match.when("Starting", () =>
 			// The shell hears that the cover is drawn, shows the window, and the build waits for it.
 			asked
-				? $.evolve({ phase: "Covering", replay: false, scheme })
+				? $.evolve({ phase: "Covering", replay: false, onboarding, scheme })
 						.run(started)
 						.run(WaitForWindow.make({}))
 				: $.evolve({ phase: "Idle" }),
@@ -163,6 +198,13 @@ const changedBrowserState = IntroDef.update("ChangedBrowserState", ($, { state }
 				: $.evolve({ phase: "Opening" }).run(FadeIntroSound.make({})).run(WaitForOpening.make({})),
 		),
 		Match.when("Built", () =>
+			asked ? $.model : $.evolve({ phase: "Opening" }).run(WaitForOpening.make({})),
+		),
+		Match.when("Onboarding", () =>
+			// The paper follows the theme picked on it. Another overlay opened over the steps ends them.
+			asked ? $.evolve({ scheme }) : $.evolve({ phase: "Opening" }).run(WaitForOpening.make({})),
+		),
+		Match.when("Returning", () =>
 			asked ? $.model : $.evolve({ phase: "Opening" }).run(WaitForOpening.make({})),
 		),
 		// Asked for again while it opens: it starts over, and what is left of its sound makes way.
@@ -185,10 +227,15 @@ const BEAT_STYLE = {
 const FIELDS = [1, 2, 3, 4] as const
 
 const IntroNoDeps = IntroDef.make({
-	init: () => ({ phase: "Starting", replay: false, scheme: "Light" }),
+	init: () => ({ phase: "Starting", replay: false, onboarding: false, scheme: "Light" }),
 	update: {
 		ChangedBrowserState: changedBrowserState,
-		RequestedSkip: ($) => ($.model.phase === "Building" ? $.run(close) : $.model),
+		RequestedSkip: ($) =>
+			$.model.phase !== "Building"
+				? $.model
+				: $.model.onboarding
+					? $.evolve({ phase: "Onboarding" })
+					: $.run(close),
 		CompletedWaitForWindow: ($) =>
 			$.model.phase === "Covering"
 				? $.evolve({ phase: "Building" }).run(WaitForBuild.make({})).run(WaitForFirstBeat.make({}))
@@ -197,7 +244,17 @@ const IntroNoDeps = IntroDef.make({
 		CompletedWaitForFirstBeat: ($) =>
 			$.model.phase === "Building" ? $.run(PlayIntroSound.make({})) : $.model,
 		CompletedWaitForBuild: ($) =>
-			$.model.phase === "Building" ? $.evolve({ phase: "Built" }).run(close) : $.model,
+			$.model.phase !== "Building"
+				? $.model
+				: $.model.onboarding
+					? $.evolve({ phase: "Onboarding" })
+					: $.evolve({ phase: "Built" }).run(close),
+		FinishedOnboarding: ($) =>
+			$.model.phase === "Onboarding"
+				? $.evolve({ phase: "Returning" }).run(WaitForReturn.make({}))
+				: $.model,
+		// The shell closes the overlay, and what it says then starts the opening, as after any build.
+		CompletedWaitForReturn: ($) => ($.model.phase === "Returning" ? $.run(close) : $.model),
 		CompletedWaitForOpening: ($) =>
 			$.model.phase === "Opening" ? $.evolve({ phase: "Idle" }).run(finishExit) : $.model,
 	},
@@ -214,6 +271,7 @@ const IntroNoDeps = IntroDef.make({
 	view: (h, model) => {
 		// The cover alone while the window comes up; the pieces start to move as they are drawn.
 		const built = model.phase !== "Covering"
+		const stepping = model.phase === "Onboarding" || model.phase === "Returning"
 		return h.div.class("intro-layer").children(
 			model.phase !== "Starting" &&
 				model.phase !== "Idle" &&
@@ -222,10 +280,15 @@ const IntroNoDeps = IntroDef.make({
 						"intro",
 						model.scheme === "Dark" && "dark",
 						model.replay && "replay",
+						// From the first step on the dog is whole, however much of its build was skipped.
+						model.onboarding && (stepping || model.phase === "Opening") && "settled",
+						model.phase === "Onboarding" && "onboarding",
+						model.phase === "Returning" && "returning",
 						model.phase === "Opening" && "opening",
 					)
 					.style(BEAT_STYLE)
-					.attrs({ role: "img", "aria-label": "Bark" })
+					// A picture of the mark while that is all there is; with steps on it, they speak for it.
+					.attrs(stepping ? {} : { role: "img", "aria-label": "Bark" })
 					.on("pointerdown", IntroMessage.RequestedSkip())
 					.children(
 						built &&
@@ -244,6 +307,8 @@ const IntroNoDeps = IntroDef.make({
 										.children(h.span.class("intro-body"), h.span.class("intro-whole")),
 								),
 						built && h.span.class("intro-name").children("Bark"),
+						stepping &&
+							Onboarding(h, { onEmit: { Finished: () => IntroMessage.FinishedOnboarding() } }),
 					),
 		)
 	},
@@ -255,6 +320,7 @@ export const Intro = IntroNoDeps.pipe(
 			WaitForWindow.layer,
 			WaitForFirstBeat.layer,
 			WaitForBuild.layer,
+			WaitForReturn.layer,
 			WaitForOpening.layer,
 			PlayIntroSound.layer,
 			FadeIntroSound.layer,

@@ -1,0 +1,620 @@
+/**
+ * The onboarding, after Arc's: the few steps a first launch takes between the intro and the browser. A
+ * welcome, what to bring over from Arc, a theme, and being the default browser, each one screen with one
+ * thing to decide, on the intro's own paper (`Intro.ts` draws the cover and the mark, and this the step
+ * under it). Which steps a launch has is `onboarding-steps.ts`'s to say.
+ *
+ * Nothing here is kept: every step acts through the shell as its own place in the browser does (Import
+ * from Arc…, the theme editor, Make Bark the Default Browser), so what was skipped is still there later.
+ * The import is the sheet's (`ArcImport.ts`) in three ticks: the shell reads Arc as the intro starts and
+ * says how far it is in `BrowserState.arcImport`, and an import left running carries on behind the
+ * steps after it, and behind the browser.
+ *
+ * Return is the step's main button wherever the keyboard is, as it is in the sheet. A step leaves before
+ * the next one shows, and when the last one has, this tells the intro, which opens the window.
+ */
+import {
+	type ArcImportStep,
+	type ArcItem,
+	type ArcLibrary,
+	type ArcSelection,
+	ArcImport as ArcImportStage,
+	type Backdrop,
+	backdropOf,
+	BrowserState,
+	ShellCommand,
+	type Theme,
+	ThemeId,
+} from "@bark/protocol"
+import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
+import { Effect, Layer, Match, Schema, Stream } from "effect"
+import {
+	type ArcDone,
+	doneTitleOf,
+	importLabelOf,
+	installableOf,
+	isNothing,
+	plural,
+	selectionOf,
+	signInsOf,
+	skippedLineOf,
+	STEP_LINES,
+} from "./arc-library.ts"
+import { type Glyph, Icon } from "./Icon.ts"
+import {
+	type ArcParts,
+	arcTabsOf,
+	doneLineOf,
+	factsOf,
+	leftOf,
+	nextStepOf,
+	OnboardingStep,
+	stepsOf,
+	tabsLineOf,
+} from "./onboarding-steps.ts"
+import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { ShellBridge } from "./ShellBridge.ts"
+import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
+
+/** One of the three things the Arc step offers. */
+const ArcPart = Schema.Literals(["Tabs", "SignIns", "Extensions"])
+type ArcPart = typeof ArcPart.Type
+
+const OnboardingMessage = UiSchema.TaggedEnum({
+	ChangedBrowserState: { state: BrowserState },
+	/** A click on the step's main button, or Return anywhere on the step. */
+	RequestedPrimaryAction: {},
+	ClickedNotNow: {},
+	PressedEnterOnNotNow: {},
+	ClickedArcPart: { part: ArcPart },
+	ClickedTheme: { id: ThemeId },
+	CompletedWaitForStepExit: {},
+})
+
+/** The last step is done, or was passed: the window can open. */
+const OnboardingEvents = UiSchema.TaggedEnum({ Finished: {} })
+
+const OnboardingModel = Schema.Struct({
+	browser: Schema.NullOr(BrowserState),
+	step: OnboardingStep,
+	/** The step on screen is on its way out, and the next one shows once it has gone. */
+	leaving: Schema.Boolean,
+	/** What of Arc is ticked. Everything is, until it is unticked. */
+	arcTabs: Schema.Boolean,
+	arcSignIns: Schema.Boolean,
+	arcExtensions: Schema.Boolean,
+	/** Import was pressed and the shell has not said it started yet. */
+	importing: Schema.Boolean,
+	/** The last step has left: nothing here acts any more while the intro opens the window. */
+	finished: Schema.Boolean,
+})
+type OnboardingModel = typeof OnboardingModel.Type
+
+const OnboardingDef = Html.component({
+	name: "Onboarding",
+	model: OnboardingModel,
+	message: OnboardingMessage,
+	events: OnboardingEvents,
+})
+
+type H = Component.Helper<typeof OnboardingDef>
+
+/**
+ * The step has the keyboard whenever a new one shows, as a dialog does, rather than one of its buttons:
+ * Return is heard on the document, and Tab goes on to the first thing in it.
+ */
+const StepBox = Html.ref("Onboarding.step", "div")
+const silent = () => Component.noop
+const focusStep = HtmlCommand.focus(StepBox, silent)
+
+/** How long a step takes to leave: `.ob.leaving` in `styles.css` is done a frame before this is. */
+export class WaitForStepExit extends Command.Service<WaitForStepExit>()("onboarding/WaitForStepExit", {
+	args: {},
+	success: OnboardingMessage,
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() =>
+			Effect.sleep("170 millis").pipe(Effect.as(OnboardingMessage.CompletedWaitForStepExit())),
+		),
+	)
+}
+
+const importFromArc = (selection: ArcSelection) => send(ShellCommand.cases.ImportFromArc.make({ selection }))
+const makeDefault = send(ShellCommand.cases.RunAction.make({ id: "MakeDefaultBrowser" }))
+const selectTheme = (id: ThemeId) => send(ShellCommand.cases.SelectTheme.make({ id }))
+
+/** How far the import is. Until the shell says, it is still reading Arc. */
+const stageOf = (model: OnboardingModel): ArcImportStage =>
+	model.browser?.arcImport ?? ArcImportStage.cases.Scanning.make({})
+
+const partsOf = (model: OnboardingModel): ArcParts => ({
+	tabs: model.arcTabs,
+	signIns: model.arcSignIns,
+	extensions: model.arcExtensions,
+})
+
+/** What the step's main button does and says, which Return does too. */
+interface Primary {
+	readonly action: "Advance" | "Import" | "MakeDefault" | "Wait"
+	readonly label: string
+}
+
+/** The last step's button opens the browser rather than going on. */
+const onwardOf = (model: OnboardingModel) =>
+	nextStepOf(model.step, factsOf(model.browser)) === null ? "Start Browsing" : "Continue"
+
+const arcPrimaryOf = (model: OnboardingModel): Primary => {
+	const onward: Primary = { action: "Advance", label: onwardOf(model) }
+	return ArcImportStage.match(stageOf(model), {
+		Scanning: (): Primary => ({ action: "Wait", label: "Looking…" }),
+		Ready: ({ library }): Primary => {
+			const selection = selectionOf(leftOf(partsOf(model), library), library)
+			if (model.importing) return { action: "Wait", label: "Importing…" }
+			return {
+				action: isNothing(selection, library) ? "Wait" : "Import",
+				label: importLabelOf(selection, library),
+			}
+		},
+		// The import goes on behind the steps after this one, so there is no waiting for it here.
+		Importing: () => onward,
+		Done: () => onward,
+		NotFound: () => onward,
+		Failed: () => onward,
+	})
+}
+
+const primaryOf = (model: OnboardingModel): Primary =>
+	Match.value(model.step).pipe(
+		Match.when("Welcome", (): Primary => ({ action: "Advance", label: "Get Started" })),
+		Match.when("Arc", () => arcPrimaryOf(model)),
+		Match.when("Theme", (): Primary => ({ action: "Advance", label: onwardOf(model) })),
+		Match.when("Default", (): Primary =>
+			model.browser?.defaultBrowser === true
+				? { action: "Advance", label: onwardOf(model) }
+				: { action: "MakeDefault", label: "Make Bark the Default" },
+		),
+		Match.exhaustive,
+	)
+
+/** What Import sends now, or `null` when Arc is not ready to be chosen from. */
+const selectionNowOf = (model: OnboardingModel): ArcSelection | null => {
+	const stage = stageOf(model)
+	return stage._tag === "Ready" ? selectionOf(leftOf(partsOf(model), stage.library), stage.library) : null
+}
+
+/** Leaves the step for the next one, or for the browser after the last. */
+const leave = OnboardingDef.update(($) => {
+	if ($.model.leaving || $.model.finished) return $.model
+	return nextStepOf($.model.step, factsOf($.model.browser)) === null
+		? $.evolve({ leaving: true, finished: true }).emit(OnboardingEvents.Finished())
+		: $.evolve({ leaving: true }).run(WaitForStepExit.make({}))
+})
+
+const changedBrowserState = OnboardingDef.update("ChangedBrowserState", ($, { state }) => {
+	const arrived = OnboardingDef.update(($) =>
+		$.evolve({
+			browser: state,
+			// The shell has taken the import up once Arc is no longer waiting to be chosen from.
+			importing: (importing) => importing && state.arcImport?._tag === "Ready",
+		}),
+	)
+	// Asked about an Arc that turns out not to be there, or to have nothing: the step goes by itself.
+	if ($.model.step === "Arc" && factsOf(state).arc === "Absent") return $.combine(arrived, leave)
+	return $.model.browser === null ? $.combine(arrived).run(focusStep) : $.combine(arrived)
+})
+
+const requestedPrimaryAction = OnboardingDef.update("RequestedPrimaryAction", ($) => {
+	if ($.model.leaving || $.model.finished) return $.model
+	const selection = selectionNowOf($.model)
+	return Match.value(primaryOf($.model).action).pipe(
+		Match.when("Advance", () => $.combine(leave)),
+		Match.when("Import", () =>
+			selection === null ? $.model : $.evolve({ importing: true }).run(importFromArc(selection)),
+		),
+		Match.when("MakeDefault", () => $.run(makeDefault)),
+		Match.when("Wait", () => $.model),
+		Match.exhaustive,
+	)
+})
+
+const clickedArcPart = OnboardingDef.update("ClickedArcPart", ($, { part }) => {
+	if ($.model.importing || $.model.leaving) return $.model
+	const flip = (on: boolean) => !on
+	return Match.value(part).pipe(
+		Match.when("Tabs", () => $.evolve({ arcTabs: flip })),
+		Match.when("SignIns", () => $.evolve({ arcSignIns: flip })),
+		Match.when("Extensions", () => $.evolve({ arcExtensions: flip })),
+		Match.exhaustive,
+	)
+})
+
+const completedWaitForStepExit = OnboardingDef.update("CompletedWaitForStepExit", ($) => {
+	if (!$.model.leaving || $.model.finished) return $.model
+	const next = nextStepOf($.model.step, factsOf($.model.browser))
+	// What made it the last step may have happened while it left: Bark became the default browser.
+	return next === null
+		? $.evolve({ finished: true }).emit(OnboardingEvents.Finished())
+		: $.evolve({ step: next, leaving: false }).run(focusStep)
+})
+
+const Heading = (h: H, title: string, detail: string) => [
+	h.h1.class("ob-title").attr("id", "ob-title").children(title),
+	h.p.class("ob-detail").children(detail),
+]
+
+/** The step's main button, with the key that presses it. */
+const PrimaryButton = (h: H, { action, label }: Primary) =>
+	h.button
+		.class("ob-button primary")
+		.attrs({ type: "button", "aria-disabled": String(action === "Wait") })
+		.on("click", OnboardingMessage.RequestedPrimaryAction())
+		.children(h.span.children(label), h.kbd.attr("aria-hidden", "true").children("↵"))
+
+/**
+ * The button that passes the step by. Return is the main button wherever the keyboard is, except on this
+ * one: there it presses the button it is on.
+ */
+const NotNow = (h: H) =>
+	h.button
+		.class("ob-button")
+		.attr("type", "button")
+		.on("click", OnboardingMessage.ClickedNotNow())
+		.on(
+			"keydown",
+			({ key }) => (key === "Enter" ? OnboardingMessage.PressedEnterOnNotNow() : undefined),
+			{
+				preventDefault: true,
+			},
+		)
+		.children("Not Now")
+
+const Welcome = (h: H, model: OnboardingModel) => [
+	...Heading(
+		h,
+		"Welcome to Bark",
+		"Your tabs down the side, your pages front and centre. A few things to set up first, and it only takes a minute.",
+	),
+	h.footer.class("ob-footer").children(PrimaryButton(h, primaryOf(model))),
+]
+
+/** What stands in for a missing favicon: the first letter or digit of the tab's name. */
+const initialOf = (text: string) => /[\p{L}\p{N}]/u.exec(text)?.[0]?.toUpperCase()
+
+const PART_TILES = 5
+
+/** The first few of Arc's tabs as little tiles, and how many more there are. */
+const Tiles = (h: H, items: ReadonlyArray<ArcItem>) => {
+	// The count takes a tile's place, so a row that would end in "+1" shows that tab instead.
+	const shown = items.length > PART_TILES ? items.slice(0, PART_TILES - 1) : items
+	return h.span
+		.class("ob-tiles")
+		.attr("aria-hidden", "true")
+		.children(
+			shown.map((item) =>
+				h.span
+					.key(item.id)
+					.class("ob-tile")
+					.children(
+						item.favicon === null
+							? h.span.class("ob-tile-letter").children(initialOf(item.title) ?? "·")
+							: h.img.attrs({ src: item.favicon, alt: "", draggable: "false" }),
+					),
+			),
+			items.length > shown.length &&
+				h.span.class("ob-more").children(`+${items.length - shown.length}`),
+		)
+}
+
+/** One of the things to bring: what it is, how much of it there is, and its tick. */
+interface PartRow {
+	readonly part: ArcPart
+	readonly glyph: Glyph
+	readonly title: string
+	readonly meta: string
+	readonly on: boolean
+	readonly items: ReadonlyArray<ArcItem>
+}
+
+const Part = (h: H, { part, glyph, title, meta, on, items }: PartRow) =>
+	h.button
+		.key(part)
+		.class("ob-part", `ob-part-${part.toLowerCase()}`)
+		.attrs({ type: "button", "aria-pressed": String(on) })
+		.on("click", OnboardingMessage.ClickedArcPart({ part }))
+		.children(
+			h.span.class("ob-part-swatch").children(Icon(h, glyph)),
+			h.span
+				.class("ob-part-text")
+				.children(
+					h.span.class("ob-part-title").children(title),
+					h.span.class("ob-part-meta").children(meta),
+				),
+			items.length > 0 && Tiles(h, items),
+			h.span.class("ob-tick").children(Icon(h, "check")),
+		)
+
+const partRowsOf = (model: OnboardingModel, library: ArcLibrary): ReadonlyArray<PartRow> => {
+	const tabs = arcTabsOf(library)
+	const signIns = signInsOf(library)
+	const extensions = installableOf(library)
+	const rows: ReadonlyArray<PartRow | false> = [
+		tabs.length > 0 && {
+			part: "Tabs",
+			glyph: "star",
+			title: "Tabs",
+			meta: tabsLineOf(library),
+			on: model.arcTabs,
+			items: tabs,
+		},
+		signIns !== null && {
+			part: "SignIns",
+			glyph: "key",
+			title: "Sign-ins",
+			meta: `Stay signed in to ${plural(signIns.sites, "site", "sites")}`,
+			on: model.arcSignIns,
+			items: [],
+		},
+		extensions.length > 0 && {
+			part: "Extensions",
+			glyph: "puzzle",
+			title: "Extensions",
+			meta: `${plural(extensions.length, "extension", "extensions")} from the Chrome Web Store`,
+			on: model.arcExtensions,
+			items: [],
+		},
+	]
+	return rows.filter((row) => row !== false)
+}
+
+const ArcScanning = (h: H, model: OnboardingModel) => [
+	...Heading(h, "Looking through Arc…", "Finding your Favorites, pinned tabs, sign-ins and extensions."),
+	h.div
+		.class("ob-parts ob-skeleton")
+		.attr("aria-hidden", "true")
+		.children(h.span.class("ob-bone"), h.span.class("ob-bone"), h.span.class("ob-bone")),
+	h.footer.class("ob-footer").children(NotNow(h), PrimaryButton(h, primaryOf(model))),
+]
+
+const ArcReady = (h: H, model: OnboardingModel, library: ArcLibrary) => [
+	...Heading(h, "Bring Arc with you", "Pick what comes along. Arc stays exactly as it is."),
+	h.div
+		.class("ob-parts", model.importing && "importing")
+		.attrs({ role: "group", "aria-label": "What to bring over" })
+		.children(partRowsOf(model, library).map((row) => Part(h, row))),
+	signInsOf(library) !== null &&
+		h.p
+			.class("ob-note")
+			.children(Icon(h, "lock"), "Sign-ins are decrypted on this Mac and never leave it."),
+	h.footer.class("ob-footer").children(NotNow(h), PrimaryButton(h, primaryOf(model))),
+]
+
+/** The import under way. The shell does it, and keeps at it behind the steps after this one. */
+const ArcImporting = (h: H, model: OnboardingModel, step: ArcImportStep, finished: number, total: number) => {
+	const fraction = total > 0 ? Math.min(1, Math.max(0, finished / total)) : 0
+	return [
+		...Heading(h, "Moving you in…", STEP_LINES[step]),
+		h.div.class("ob-progress").children(
+			h.div
+				.class("ob-bar")
+				.attrs({
+					role: "progressbar",
+					"aria-label": "Import progress",
+					"aria-valuemin": "0",
+					"aria-valuemax": String(total),
+					"aria-valuenow": String(finished),
+				})
+				.children(
+					// A sliver from the start, so the bar reads as one before the first step is done.
+					h.span.class("ob-bar-fill").style({
+						transform: `translateX(${(Math.max(fraction, 0.04) - 1) * 100}%)`,
+					}),
+				),
+			step === "Cookies" &&
+				h.p
+					.class("ob-note")
+					.children(
+						Icon(h, "lock"),
+						h.span.children(
+							"macOS may ask to let Bark use ",
+							h.strong.children("“Arc Safe Storage”"),
+							" from your Keychain. It’s fine to allow it: that is the key to Arc’s sign-ins, and they stay on this Mac.",
+						),
+					),
+		),
+		h.footer
+			.class("ob-footer")
+			.children(
+				h.span.class("ob-aside").children("No need to wait: the import keeps going."),
+				PrimaryButton(h, primaryOf(model)),
+			),
+	]
+}
+
+const ArcFinished = (h: H, model: OnboardingModel, done: ArcDone) => {
+	const skipped = skippedLineOf(done)
+	return [
+		...Heading(h, doneTitleOf(done), doneLineOf(done)),
+		skipped !== null && h.p.class("ob-detail ob-skipped").children(skipped),
+		done.problems.length > 0 &&
+			h.ul
+				.class("ob-problems")
+				.children(done.problems.map((problem, index) => h.li.key(String(index)).children(problem))),
+		h.footer.class("ob-footer").children(PrimaryButton(h, primaryOf(model))),
+	]
+}
+
+const Arc = (h: H, model: OnboardingModel) =>
+	ArcImportStage.match(stageOf(model), {
+		Scanning: () => ArcScanning(h, model),
+		Ready: ({ library }) => ArcReady(h, model, library),
+		Importing: ({ step, finished, total }) => ArcImporting(h, model, step, finished, total),
+		Done: (done) => ArcFinished(h, model, done),
+		// Not there after all: the step is leaving, and shows what it was looking for meanwhile.
+		NotFound: () => ArcScanning(h, model),
+		Failed: () => ArcScanning(h, model),
+	})
+
+/** The browser in small, in the theme: its sidebar on the theme's colour, and the page it frames. */
+const Preview = (h: H, backdrop: Backdrop) =>
+	h.div
+		.class("ob-window")
+		.attr("aria-hidden", "true")
+		.style(themeStyle(backdrop))
+		.children(
+			h.span
+				.class("ob-window-side")
+				.children(
+					h.span.class("ob-window-lights"),
+					h.span.class("ob-window-field"),
+					h.span.class("ob-window-favorites").children(h.span, h.span, h.span),
+					h.span.class("ob-window-row"),
+					h.span.class("ob-window-row selected"),
+					h.span.class("ob-window-row short"),
+				),
+			h.span.class("ob-window-page").children(h.span.class("wide"), h.span, h.span.class("short")),
+		)
+
+const Swatch = (h: H, theme: Theme, browser: BrowserState) => {
+	const backdrop = backdropOf(theme, browser.appearance)
+	return h.button
+		.key(theme.id)
+		.class("ob-swatch")
+		.attrs({
+			type: "button",
+			title: theme.name,
+			"aria-label": theme.name,
+			"aria-pressed": String(theme.id === browser.themeId),
+		})
+		.style({
+			backgroundImage: backdropFill(backdrop),
+			"--swatch-grain": grainOpacity(backdrop.grain).toFixed(3),
+		})
+		.on("click", OnboardingMessage.ClickedTheme({ id: theme.id }))
+}
+
+const ThemeStep = (h: H, model: OnboardingModel, browser: BrowserState) => {
+	const { theme, backdrop } = shownTheme(browser)
+	return [
+		...Heading(h, "Make it yours", "The colour around your pages. Change it whenever you like."),
+		Preview(h, backdrop),
+		h.p.class("ob-theme-name").attr("aria-live", "polite").children(theme.name),
+		h.div
+			.class("ob-swatches")
+			.attrs({ role: "group", "aria-label": "Themes" })
+			.children(browser.themes.map((each) => Swatch(h, each, browser))),
+		h.footer.class("ob-footer").children(PrimaryButton(h, primaryOf(model))),
+	]
+}
+
+const Default = (h: H, model: OnboardingModel, browser: BrowserState) =>
+	browser.defaultBrowser
+		? [
+				...Heading(h, "Bark is your default browser", "Links from other apps open here from now on."),
+				h.footer.class("ob-footer").children(PrimaryButton(h, primaryOf(model))),
+			]
+		: [
+				...Heading(
+					h,
+					"Open links in Bark",
+					"Make Bark your default browser, and links from other apps open here, in a little window that stays out of your way.",
+				),
+				h.footer.class("ob-footer").children(NotNow(h), PrimaryButton(h, primaryOf(model))),
+			]
+
+/** What the step shows, and what it is keyed by: a step that shows something new comes in afresh. */
+const StepView = (h: H, model: OnboardingModel, browser: BrowserState) =>
+	Match.value(model.step).pipe(
+		Match.when("Welcome", (step) => h.div.key(step).class("ob-step").children(Welcome(h, model))),
+		Match.when("Arc", (step) =>
+			h.div
+				.key(`${step}-${stageOf(model)._tag}`)
+				.class("ob-step")
+				.children(Arc(h, model)),
+		),
+		Match.when("Theme", (step) =>
+			h.div
+				.key(step)
+				.class("ob-step")
+				.children(ThemeStep(h, model, browser)),
+		),
+		Match.when("Default", (step) =>
+			h.div
+				.key(`${step}-${String(browser.defaultBrowser)}`)
+				.class("ob-step")
+				.children(Default(h, model, browser)),
+		),
+		Match.exhaustive,
+	)
+
+/** Where this step is among the launch's steps. */
+const Dots = (h: H, model: OnboardingModel) => {
+	const steps = stepsOf(model.step, factsOf(model.browser))
+	const at = steps.indexOf(model.step)
+	return h.div
+		.class("ob-dots")
+		.attrs({ role: "img", "aria-label": `Step ${at + 1} of ${steps.length}` })
+		.children(steps.map((step, index) => h.span.key(step).class("ob-dot", index === at && "current")))
+}
+
+export const OnboardingNoDeps = OnboardingDef.make({
+	init: () => ({
+		browser: null,
+		step: "Welcome",
+		leaving: false,
+		arcTabs: true,
+		arcSignIns: true,
+		arcExtensions: true,
+		importing: false,
+		finished: false,
+	}),
+	update: {
+		ChangedBrowserState: changedBrowserState,
+		RequestedPrimaryAction: requestedPrimaryAction,
+		ClickedNotNow: leave,
+		PressedEnterOnNotNow: leave,
+		ClickedArcPart: clickedArcPart,
+		ClickedTheme: ($, { id }) => ($.model.leaving ? $.model : $.run(selectTheme(id))),
+		CompletedWaitForStepExit: completedWaitForStepExit,
+	},
+	subscriptions: ({ model }) => [
+		Subscription.make(
+			"browserState",
+			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.states)).pipe(
+				Stream.map((state) => OnboardingMessage.ChangedBrowserState({ state })),
+			),
+		),
+		!model.finished &&
+			HtmlSubscription.onDocument(
+				"keydown",
+				// Cancelled, so the focused button took it and keeps it from pressing that button too.
+				({ key, defaultPrevented, repeat }) =>
+					key === "Enter" && !defaultPrevented && !repeat
+						? OnboardingMessage.RequestedPrimaryAction()
+						: undefined,
+				{ preventDefault: true },
+			),
+	],
+	view: (h, model) => {
+		const { browser } = model
+		// Nothing to show until the shell has said how the browser is, a frame or two after the mark is built.
+		if (browser === null) return h.div.class("ob-layer")
+		return h.div.class("ob-layer").children(
+			h.div
+				.ref(StepBox)
+				.class("ob", `ob-${model.step.toLowerCase()}`, model.leaving && "leaving")
+				.attrs({ role: "group", "aria-labelledby": "ob-title", tabindex: "-1" })
+				.children(StepView(h, model, browser)),
+			Dots(h, model),
+		)
+	},
+})
+
+export const Onboarding = OnboardingNoDeps.pipe(
+	Component.provide(
+		Layer.mergeAll(WaitForStepExit.layer, SendShellCommand.layer).pipe(
+			Layer.provideMerge(ShellBridge.layer),
+		),
+	),
+)

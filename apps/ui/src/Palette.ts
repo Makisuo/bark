@@ -121,6 +121,7 @@ const GLYPHS = {
 	PreviousProfile: "back",
 	ShowDownloads: "downloads",
 	PlayIntro: "play",
+	ShowOnboarding: "sparkle",
 	ShowShortcuts: "sliders",
 	ToggleFullScreen: "expand",
 	PictureInPicture: "pip",

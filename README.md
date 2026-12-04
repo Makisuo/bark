@@ -414,6 +414,30 @@ or dark as the window is. A click or any key skips it, and **Help > Replay Intro
 command palette) shows it again. It is drawn in the overlay view (`Intro.ts`), and `intro.json` in the
 profile directory records that it has played.
 
+### The onboarding
+
+On that first launch the window does not open straight away. As Arc's did, the intro goes on into a few
+steps on the same paper: the dog steps up out of the way and each step shows under it, one thing to decide
+at a time, with Return for its main button and **Not Now** to pass it by.
+
+- **Bring Arc with you**, on a Mac that has Arc with something in it: its tabs (Favorites and every
+  space's pinned tabs), its sign-ins and its extensions, each to tick or leave. It is the import sheet's
+  import in three ticks, and File → Import from Arc… still has every space and extension to choose from
+  later. The import carries on behind the steps after it, and behind the browser.
+- **Make it yours**: the themes, with the browser drawn in small in the one picked. The paper turns dark
+  under a dark theme, as the window it opens onto will be.
+- **Open links in Bark**, unless Bark is the default browser already: Make Bark the Default Browser,
+  which macOS asks to confirm.
+
+After the last step the dog comes back to the middle, and the window opens through its eye as it does
+after the intro alone. Nothing is asked twice: like the intro, the onboarding is marked seen as it
+starts, and every step is a thing the browser also has a menu item for. **Help > Welcome to Bark…** (or
+the command palette) shows it again; **Replay Intro** plays the intro without it.
+
+The shell says the intro has steps after it (`Overlay.Intro.onboarding`) and reads Arc while the dog is
+built, into the same `BrowserState.arcImport` the sheet shows. `Intro.ts` draws the cover and the dog,
+`Onboarding.ts` the steps, and `onboarding-steps.ts` says which of them a launch has.
+
 The sound is `apps/ui/public/intro.mp3`: ["Startup sound computer"](https://freesound.org/people/xkeril/sounds/827123/)
 by xkeril, from Freesound, which its author put in the public domain (CC0). The animation is timed to its
 notes: the beats (`INTRO_BEATS` in `introBeats.ts`) are defined once, and the animation's CSS takes its
