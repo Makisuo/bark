@@ -89,7 +89,7 @@ import {
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
 import { addressPath, barStyle } from "./top-bar.ts"
 import { TAB_DRAG } from "./SplitDrop.ts"
-import { accentOf, shownTheme, themeStyle, tintStyle } from "./theme.ts"
+import { accentOf, shownTheme, shownWindowOpacity, themeStyle, tintStyle } from "./theme.ts"
 
 /** The drag type a Pinned folder carries while it is dragged. */
 const FOLDER_DRAG = "application/x-bark-folder"
@@ -2012,12 +2012,14 @@ const BackdropLayer = (h: H, backdrop: Backdrop) => {
 
 /**
  * The window's colour: a layer for each profile's theme, stacked, of which `SwipeProfiles` shows the
- * active profile's, and fades the next one's in over it as a swipe brings it in.
+ * active profile's, and fades the next one's in over it as a swipe brings it in. All of them as solid as
+ * the window's opacity, so the desktop shows through where the window can show it.
  */
 const Backdrops = (h: H, browser: BrowserState | null) =>
 	h.div
 		.class("backdrops")
 		.attr("aria-hidden", "true")
+		.style({ "--window-opacity": shownWindowOpacity(browser).toFixed(2) })
 		.children(
 			browser === null
 				? BackdropLayer(h, shownTheme(browser).backdrop)

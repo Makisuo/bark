@@ -1,4 +1,4 @@
-import { LiveFolderId, SIDEBAR_WIDTH } from "@bark/protocol"
+import { LiveFolderId, MIN_WINDOW_OPACITY, SIDEBAR_WIDTH } from "@bark/protocol"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {
@@ -15,7 +15,12 @@ import {
 
 describe("savedLayout", () => {
 	it("reads a missing file, or one that is not a layout, as the sidebar showing at its default width", () => {
-		const first = { sidebarWidth: SIDEBAR_WIDTH, sidebarVisible: true, addressBar: "TopBar" }
+		const first = {
+			sidebarWidth: SIDEBAR_WIDTH,
+			sidebarVisible: true,
+			addressBar: "TopBar",
+			windowOpacity: 1,
+		}
 		expect(savedLayout.read(undefined)).toEqual(first)
 		expect(savedLayout.read("{")).toEqual(first)
 		expect(savedLayout.read('{"sidebarWidth":"wide"}')).toEqual(first)
@@ -26,6 +31,7 @@ describe("savedLayout", () => {
 			sidebarWidth: SIDEBAR_WIDTH + 20,
 			sidebarVisible: false,
 			addressBar: "Sidebar",
+			windowOpacity: 0.7,
 		} as const
 		expect(savedLayout.read(savedLayout.write(layout))).toEqual(layout)
 	})
@@ -39,6 +45,17 @@ describe("savedLayout", () => {
 			savedLayout.write({ sidebarWidth: 5, sidebarVisible: true }),
 		)
 		expect(sidebarWidth).toBeGreaterThan(5)
+	})
+
+	it("keeps the window solid for a layout saved before it could be see-through", () => {
+		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').windowOpacity).toBe(1)
+	})
+
+	it("never lets the window be clearer than its least opacity", () => {
+		const { windowOpacity } = savedLayout.read(
+			savedLayout.write({ sidebarWidth: SIDEBAR_WIDTH, sidebarVisible: true, windowOpacity: 0 }),
+		)
+		expect(windowOpacity).toBe(MIN_WINDOW_OPACITY)
 	})
 })
 

@@ -91,6 +91,7 @@ import {
 	CONTENT_INSET,
 	clearedToday,
 	clampSidebarWidth,
+	clampWindowOpacity,
 	DEFAULT_PROFILE_ID,
 	DEFAULT_THEME_ID,
 	pageTopOf,
@@ -615,10 +616,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** The profiles and which is active; each profile's own files are in its directory (`profiles.ts`). */
 		const profilesFile = join(userData, "profiles.json")
 
+		const restoredLayout = savedLayout.read(yield* storage.read(layoutFile))
+		/** How solid the window's backdrop is (Settings ▸ Appearance); below 1 the desktop shows through. */
+		let windowOpacity = restoredLayout.windowOpacity
 		const window = engine.createWindow({
 			size: { width: 1440, height: 900 },
 			minimumSize: { width: 720, height: 480 },
 			buttons: { x: 18, y: 18 },
+			translucent: windowOpacity < 1,
 		})
 		const ui = engine.createUiView()
 		window.addView(ui)
@@ -670,7 +675,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		})
 		/** By icon, its main colour (`favicon-tint.ts`), or `undefined` while it is still being worked out. */
 		const tints = new Map<string, ThemeColor | null | undefined>()
-		const restoredLayout = savedLayout.read(yield* storage.read(layoutFile))
 		let sidebarVisible = restoredLayout.sidebarVisible
 		let sidebarWidth = restoredLayout.sidebarWidth
 		/** Where navigation and the address are: the sidebar's top, or the top bar over the page. */
@@ -964,6 +968,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			defaultBrowser,
 			update: updater.state(),
 			usageSharing: telemetry.enabled(),
+			windowOpacity,
+			windowTranslucency: window.translucency(),
 			toast: overlayFits === "Toast" ? toast : null,
 			windowButtons: process.platform === "darwin" && window.isFullScreen(),
 		})
@@ -1120,7 +1126,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 
 		const saveLayout = () =>
-			write(layoutFile, savedLayout.write({ sidebarWidth, sidebarVisible, addressBar }))
+			write(layoutFile, savedLayout.write({ sidebarWidth, sidebarVisible, addressBar, windowOpacity }))
 
 		const publishing = yield* makeTimer
 		let publishedAt = 0
@@ -4433,6 +4439,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				SetUsageSharing: ({ enabled }) => {
 					telemetry.setEnabled(enabled)
 					publish()
+				},
+				SetWindowOpacity: ({ opacity }) => {
+					const next = clampWindowOpacity(opacity)
+					if (next === windowOpacity) return
+					windowOpacity = next
+					window.setTranslucent(windowOpacity < 1)
+					publish()
+					saveLayout()
 				},
 			})
 

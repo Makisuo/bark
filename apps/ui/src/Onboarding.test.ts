@@ -81,6 +81,8 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
 	windowButtons: false,
+	windowOpacity: 1,
+	windowTranslucency: "Live",
 })
 
 const TestHtmlHost = Layer.succeed(

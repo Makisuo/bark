@@ -87,6 +87,8 @@ const browser: BrowserState = {
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
 	windowButtons: false,
+	windowOpacity: 1,
+	windowTranslucency: "Live",
 }
 
 /** A shell that sends nothing and takes every command: the test sends the palette its state itself. */

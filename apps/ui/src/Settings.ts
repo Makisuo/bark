@@ -19,6 +19,7 @@ import {
 	type Extension,
 	ExtensionInstall,
 	extensionIdOf,
+	MIN_WINDOW_OPACITY,
 	modeOf,
 	type Profile,
 	ProfileId,
@@ -147,6 +148,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedCancelRemove: {},
 	ClickedStopAgents: {},
 	ClickedUsageSharing: { enabled: Schema.Boolean },
+	ChangedWindowOpacity: { opacity: Schema.Finite },
 	PressedEscape: {},
 	PressedOutside: {},
 	CompletedWaitForExit: {},
@@ -384,6 +386,41 @@ const ThemeCard = (h: H, theme: Theme, browser: BrowserState) => {
 	)
 }
 
+/** What the window opacity's row says: what it does, or why the desktop does not show through yet. */
+const windowOpacityDetail = (browser: BrowserState) =>
+	Match.value(browser.windowTranslucency).pipe(
+		Match.when("Unsupported", () => "Seeing through the window needs Windows 11, version 22H2 or later."),
+		Match.when("AfterRestart", () =>
+			browser.windowOpacity < 1
+				? "Quit and open Bark again to see through the window."
+				: "How much of the desktop shows behind the sidebar. Takes effect when Bark next opens.",
+		),
+		Match.when("Live", () => "How much of the desktop shows behind the sidebar. Pages stay solid."),
+		Match.exhaustive,
+	)
+
+const WindowOpacity = (h: H, browser: BrowserState) => {
+	const percent = Math.round(browser.windowOpacity * 100)
+	const unsupported = browser.windowTranslucency === "Unsupported"
+	return h.div.class("settings-range").children(
+		h.input
+			.attrs({
+				type: "range",
+				min: String(Math.round(MIN_WINDOW_OPACITY * 100)),
+				max: "100",
+				step: "5",
+				"aria-label": "Window opacity",
+				"aria-valuetext": `${percent}%`,
+				disabled: unsupported ? "" : undefined,
+			})
+			.value(String(percent))
+			.on("input", ({ value }) =>
+				SettingsMessage.ChangedWindowOpacity({ opacity: Number(value) / 100 }),
+			),
+		h.span.class("settings-range-value").attr("aria-hidden", "true").children(`${percent}%`),
+	)
+}
+
 const Appearance = (h: H, browser: BrowserState) => {
 	const { theme } = shownTheme(browser)
 	const profile = activeProfileOf(browser)
@@ -397,6 +434,7 @@ const Appearance = (h: H, browser: BrowserState) => {
 					SettingsMessage.ClickedThemeMode({ mode }),
 				),
 			),
+			Row(h, "Window opacity", windowOpacityDetail(browser), WindowOpacity(h, browser)),
 			Row(
 				h,
 				"Edit theme",
@@ -972,6 +1010,8 @@ const SettingsNoDeps = SettingsDef.make({
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
 		ClickedUsageSharing: ($, { enabled }) =>
 			$.run(send(ShellCommand.cases.SetUsageSharing.make({ enabled }))),
+		ChangedWindowOpacity: ($, { opacity }) =>
+			$.run(send(ShellCommand.cases.SetWindowOpacity.make({ opacity }))),
 		PressedEscape: ($) => {
 			// Escape in a name being typed puts the name back first; a second one closes the sheet.
 			if ($.model.nameDraft !== null) return $.evolve({ nameDraft: null })

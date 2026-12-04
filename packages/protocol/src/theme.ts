@@ -211,3 +211,21 @@ export const PRESET_THEMES: ReadonlyArray<Theme> = [
 		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#4b1e12", "#2b0f15"], "Dark", 1, 0.3) }),
 	),
 ]
+
+/**
+ * How solid the window's backdrop is drawn, behind the sidebar and around the page: 1 is solid, and less
+ * lets the desktop show through it. Pages themselves stay solid. Never so clear that the sidebar's text
+ * loses what it sits on.
+ */
+export const MIN_WINDOW_OPACITY = 0.3
+
+export const clampWindowOpacity = (opacity: number) =>
+	Math.round(Math.min(1, Math.max(MIN_WINDOW_OPACITY, opacity)) * 100) / 100
+
+/**
+ * Whether the window can show what is behind it: `Live` now (macOS's blur, Windows 11's acrylic, a Linux
+ * window made transparent at launch), `AfterRestart` on Linux, whose window is only made transparent as it
+ * opens, or `Unsupported` (Windows before 11 22H2, which has no backdrop to draw behind it).
+ */
+export const WindowTranslucency = Schema.Literals(["Live", "AfterRestart", "Unsupported"])
+export type WindowTranslucency = typeof WindowTranslucency.Type

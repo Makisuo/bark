@@ -7,6 +7,7 @@
 import {
 	AddressBarPlace,
 	clampSidebarWidth,
+	clampWindowOpacity,
 	HistoryEntry,
 	type LiveFolder,
 	SIDEBAR_WIDTH,
@@ -22,6 +23,8 @@ const LayoutJson = Schema.fromJsonString(
 		sidebarVisible: Schema.Boolean,
 		/** Missing from a layout saved before there was a choice. */
 		addressBar: Schema.optionalKey(AddressBarPlace),
+		/** Missing from a layout saved before the window could be made see-through: solid. */
+		windowOpacity: Schema.optionalKey(Schema.Finite),
 	}),
 )
 const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
@@ -29,7 +32,10 @@ const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
 /** Where the address bar is until it is moved: on top of the page, as Dia has it. */
 const DEFAULT_ADDRESS_BAR: AddressBarPlace = "TopBar"
 
-/** The sidebar's width, whether it shows, and where the address bar is, kept across launches. */
+/**
+ * The sidebar's width, whether it shows, where the address bar is, and how solid the window's backdrop
+ * is, kept across launches.
+ */
 export const savedLayout = {
 	name: "layout.json",
 	read: (text: string | undefined) =>
@@ -38,11 +44,13 @@ export const savedLayout = {
 				sidebarWidth: SIDEBAR_WIDTH,
 				sidebarVisible: true,
 				addressBar: DEFAULT_ADDRESS_BAR,
+				windowOpacity: 1,
 			}),
 			onSome: (layout) => ({
 				...layout,
 				sidebarWidth: clampSidebarWidth(layout.sidebarWidth),
 				addressBar: layout.addressBar ?? DEFAULT_ADDRESS_BAR,
+				windowOpacity: clampWindowOpacity(layout.windowOpacity ?? 1),
 			}),
 		}),
 	write: Schema.encodeSync(LayoutJson),

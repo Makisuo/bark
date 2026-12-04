@@ -77,6 +77,8 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
 	windowButtons: false,
+	windowOpacity: 1,
+	windowTranslucency: "Live",
 	...overrides,
 })
 

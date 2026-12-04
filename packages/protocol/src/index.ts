@@ -31,7 +31,7 @@ import {
 	SitePermission,
 	ZoomDirection,
 } from "./site.ts"
-import { Backdrop, Scheme, Theme, ThemeColor, ThemeId } from "./theme.ts"
+import { Backdrop, Scheme, Theme, ThemeColor, ThemeId, WindowTranslucency } from "./theme.ts"
 
 import { SplitId, SplitSide } from "./split.ts"
 import { TabId } from "./tab-id.ts"
@@ -304,6 +304,10 @@ export const BrowserState = Schema.Struct({
 	 * show with the menu bar, so the sidebar puts close, minimize and zoom where they were (`WindowButton`).
 	 */
 	windowButtons: Schema.Boolean,
+	/** How solid the window's backdrop is, from `MIN_WINDOW_OPACITY` to 1 (Settings ▸ Appearance). */
+	windowOpacity: Schema.Finite,
+	/** Whether a backdrop less than solid shows the desktop through it yet. */
+	windowTranslucency: WindowTranslucency,
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -510,6 +514,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	PressWindowButton: { button: WindowButton },
 	/** Turns anonymous usage events on or off (Settings ▸ About). */
 	SetUsageSharing: { enabled: Schema.Boolean },
+	/** Makes the window's backdrop this solid; the shell clamps it (`clampWindowOpacity`). */
+	SetWindowOpacity: { opacity: Schema.Finite },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
@@ -616,9 +622,11 @@ export {
 export {
 	Backdrop,
 	backdropOf,
+	clampWindowOpacity,
 	DEFAULT_THEME,
 	DEFAULT_THEME_ID,
 	MAX_THEME_COLORS,
+	MIN_WINDOW_OPACITY,
 	PRESET_THEMES,
 	Scheme,
 	Theme,
@@ -626,6 +634,7 @@ export {
 	ThemeId,
 	ThemeLook,
 	ThemeOrigin,
+	WindowTranslucency,
 } from "./theme.ts"
 export {
 	DEFAULT_PROFILE_ID,

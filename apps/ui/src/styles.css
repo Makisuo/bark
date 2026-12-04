@@ -191,6 +191,9 @@ body {
 	position: fixed;
 	inset: 0;
 	z-index: -1;
+	/* Below 1 the desktop shows through (`shownWindowOpacity` in `theme.ts`); pages stay solid. */
+	opacity: var(--window-opacity, 1);
+	transition: opacity 200ms;
 	pointer-events: none;
 }
 
@@ -9507,6 +9510,30 @@ button.arc-card:disabled:active {
 	align-items: center;
 	gap: 6px;
 	flex-shrink: 0;
+}
+
+/* The window opacity's slider, and what it is set to beside it. */
+.settings-range {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.settings-range input {
+	width: 140px;
+	margin: 0;
+	accent-color: var(--accent);
+}
+
+.settings-range input:disabled {
+	opacity: 0.4;
+}
+
+.settings-range-value {
+	min-width: 3.5ch;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	text-align: right;
 }
 
 .settings-inline {

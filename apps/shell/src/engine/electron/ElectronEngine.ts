@@ -20,11 +20,13 @@ import {
 } from "electron"
 import { ElectronChromeExtensions } from "electron-chrome-extensions"
 import { installChromeWebStore, installExtension, uninstallExtension } from "electron-chrome-web-store"
+import { release } from "node:os"
 import { join } from "node:path"
 import { permissionsAsked } from "../../permissions.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "../Desktop.ts"
 import { floatPictureInPicture } from "./floating-pip.ts"
+import type { WindowTranslucency } from "@bark/protocol"
 import {
 	CaptureFailed,
 	type CertificateHandlers,
@@ -80,7 +82,22 @@ const decodeCreatedPopup = Schema.decodeUnknownOption(CreatedPopup)
 const askerOf = (url: string | undefined) =>
 	url !== undefined && URL.canParse(url) && new URL(url).host !== "" ? new URL(url).host : "This page"
 
-const windowOf = (window: BaseWindow): HostWindow => {
+/** Windows 11 22H2 (build 22621) is the first to draw a system backdrop, acrylic, behind a window. */
+const windowsBackdrop = process.platform === "win32" && Number(release().split(".")[2] ?? "0") >= 22621
+
+/**
+ * Where the window's clear parts can show the desktop: macOS always (its sidebar vibrancy), Windows 11 by
+ * its acrylic backdrop, which comes and goes, and Linux only in a window made transparent as it opened.
+ */
+const translucencyOf = (linuxTransparent: boolean): WindowTranslucency =>
+	Match.value(process.platform).pipe(
+		Match.when("darwin", (): WindowTranslucency => "Live"),
+		Match.when("win32", (): WindowTranslucency => (windowsBackdrop ? "Live" : "Unsupported")),
+		Match.orElse((): WindowTranslucency => (linuxTransparent ? "Live" : "AfterRestart")),
+	)
+
+const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => {
+	const translucency = translucencyOf(linuxTransparent)
 	const closing: Array<() => void> = []
 	window.on("close", () => {
 		for (const listener of closing) listener()
@@ -153,6 +170,10 @@ const windowOf = (window: BaseWindow): HostWindow => {
 		setButtonsVisible: (visible) => {
 			if (process.platform === "darwin") window.setWindowButtonVisibility(visible)
 		},
+		setTranslucent: (translucent) => {
+			if (windowsBackdrop) window.setBackgroundMaterial(translucent ? "acrylic" : "none")
+		},
+		translucency: () => translucency,
 		// Electron's bar: -1 hides it, more than 1 is indeterminate.
 		setProgress: (progress) =>
 			window.setProgressBar(
@@ -194,22 +215,29 @@ const systemButtons: BaseWindowConstructorOptions =
 				autoHideMenuBar: true,
 			}
 
-const createWindow = (options: WindowOptions) =>
-	windowOf(
-		new BaseWindow({
-			...systemButtons,
-			width: options.size.width,
-			height: options.size.height,
-			minWidth: options.minimumSize.width,
-			minHeight: options.minimumSize.height,
-			center: options.center ?? false,
-			fullscreenable: options.fullScreenable ?? true,
-			trafficLightPosition: options.buttons,
-			vibrancy: "sidebar",
-			visualEffectState: "followWindow",
-			show: false,
-		}),
-	)
+const createWindow = (options: WindowOptions) => {
+	const translucent = options.translucent === true
+	const linuxTransparent = process.platform === "linux" && translucent
+	const settings: BaseWindowConstructorOptions = {
+		...systemButtons,
+		width: options.size.width,
+		height: options.size.height,
+		minWidth: options.minimumSize.width,
+		minHeight: options.minimumSize.height,
+		center: options.center ?? false,
+		fullscreenable: options.fullScreenable ?? true,
+		trafficLightPosition: options.buttons,
+		vibrancy: "sidebar",
+		visualEffectState: "followWindow",
+		show: false,
+	}
+	if (linuxTransparent) {
+		settings.transparent = true
+		settings.backgroundColor = "#00000000"
+	}
+	if (windowsBackdrop && translucent) settings.backgroundMaterial = "acrylic"
+	return windowOf(new BaseWindow(settings), linuxTransparent)
+}
 
 const viewFor = (native: WebContentsView): View => {
 	const view: View = {

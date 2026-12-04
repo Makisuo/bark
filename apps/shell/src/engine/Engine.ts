@@ -17,7 +17,7 @@
  *   one the person is asked (a permission, a sign-in, a device).
  */
 import type { CookieDetails } from "../arc-profile.ts"
-import type { Credentials, SitePermission } from "@bark/protocol"
+import type { Credentials, SitePermission, WindowTranslucency } from "@bark/protocol"
 import { Context, Data, Effect, type Option, Schema, type Scope, Stream } from "effect"
 import type { MenuItem } from "./Desktop.ts"
 
@@ -291,6 +291,11 @@ export interface WindowOptions {
 	readonly fullScreenable?: boolean
 	/** Where the window's buttons sit over its translucent sidebar. */
 	readonly buttons: { readonly x: number; readonly y: number }
+	/**
+	 * Whether the window opens able to show the desktop through its views' clear parts. Linux can only make
+	 * a window see-through as it opens; macOS always can, and Windows 11 turns it on and off (`setTranslucent`).
+	 */
+	readonly translucent?: boolean
 }
 
 /** A window of the browser's: a translucent frame the browser lays its views in. It starts hidden. */
@@ -314,6 +319,10 @@ export interface HostWindow {
 	readonly isFullScreen: () => boolean
 	readonly setFullScreen: (fullScreen: boolean) => void
 	readonly setButtonsVisible: (visible: boolean) => void
+	/** Lets the desktop show through the window's clear parts, or not, where that can change while it is open. */
+	readonly setTranslucent: (translucent: boolean) => void
+	/** Whether the window shows the desktop through its clear parts now, after a restart, or never. */
+	readonly translucency: () => WindowTranslucency
 	/** The progress under the app's icon, from 0 to 1; `"Indeterminate"`, or `null` for none. */
 	readonly setProgress: (progress: number | "Indeterminate" | null) => void
 	readonly show: () => void

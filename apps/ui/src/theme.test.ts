@@ -9,6 +9,7 @@ import {
 	nearestHandle,
 	nextColor,
 	padPointOf,
+	shownWindowOpacity,
 	shuffledColors,
 	themeStyle,
 	tintStyle,
@@ -145,5 +146,17 @@ describe("tintStyle", () => {
 		const style = tintStyle(hexOf({ r: 0, g: 0, b: 0 }))
 		expect(style["--tint-dark"]).toBe("hsl(0.0 0.0% 90.0%)")
 		expect(style["--tint-light"]).toBe("hsl(0.0 0.0% 16.0%)")
+	})
+})
+
+describe("shownWindowOpacity", () => {
+	it("draws the backdrop as chosen where the window shows the desktop through it", () => {
+		expect(shownWindowOpacity({ windowOpacity: 0.6, windowTranslucency: "Live" })).toBe(0.6)
+	})
+
+	it("keeps the backdrop solid where the window cannot show through it yet", () => {
+		expect(shownWindowOpacity({ windowOpacity: 0.6, windowTranslucency: "AfterRestart" })).toBe(1)
+		expect(shownWindowOpacity({ windowOpacity: 0.6, windowTranslucency: "Unsupported" })).toBe(1)
+		expect(shownWindowOpacity(null)).toBe(1)
 	})
 })

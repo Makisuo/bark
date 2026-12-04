@@ -133,6 +133,14 @@ export const shownTheme = (browser: BrowserState | null): { theme: Theme; backdr
 	return { theme, backdrop: backdropOf(theme, browser?.appearance ?? "Light") }
 }
 
+/**
+ * How solid the window's backdrop is drawn: the chosen opacity where the window shows the desktop through
+ * it, and solid where it cannot yet, which would show only the window's own plain background.
+ */
+export const shownWindowOpacity = (
+	browser: Pick<BrowserState, "windowOpacity" | "windowTranslucency"> | null,
+): number => (browser?.windowTranslucency === "Live" ? browser.windowOpacity : 1)
+
 /** A point on the colour pad, each axis from 0 at the left or top to 1. */
 export interface PadPoint {
 	readonly x: number
