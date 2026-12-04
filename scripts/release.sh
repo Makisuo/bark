@@ -156,7 +156,7 @@ spctl -a -t open --context context:primary-signature -v $DMG
 
 # --- Publish -------------------------------------------------------------------------------------
 step "Publishing $TAG"
-NOTES="Bark $VERSION. Apple Silicon Macs only (arm64), macOS 13+. Signed and notarized: open the DMG and drag Bark to Applications."
+NOTES="Bark $VERSION. On the Mac: Apple Silicon (arm64), macOS 13+, signed and notarized: open the DMG and drag Bark to Applications. Windows and Linux builds are attached once CI has packed them (apps/shell/scripts/package.ts)."
 [[ -n $NOTES_FILE ]] && NOTES+=$'\n\n'$(<$NOTES_FILE)
 git add apps/shell/package.json
 git commit -q -m "Release $VERSION"
