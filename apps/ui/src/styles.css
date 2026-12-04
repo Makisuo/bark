@@ -977,6 +977,15 @@ ul {
 	position: relative;
 }
 
+/*
+ * The tile keeps round corners: a squircle's halo, spread 5px out, squares off at the corners and shows
+ * as a box behind the ring.
+ */
+.favorite-select,
+.favorite-select::before {
+	corner-shape: round;
+}
+
 .favorite.active .favorite-select::before {
 	content: "";
 	position: absolute;
