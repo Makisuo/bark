@@ -148,6 +148,15 @@
 	box-sizing: border-box;
 }
 
+/*
+ * Every rounded corner is a squircle: the curve eases into the straight edge instead of meeting it at a
+ * kink, as Apple's continuous corners do. Circles and pills (a 50% or 999px radius) stay round, since a
+ * squircle would square them off. Browsers without `corner-shape` keep plain round corners.
+ */
+:where(*, *::before, *::after) {
+	corner-shape: squircle;
+}
+
 html,
 body,
 #app {
@@ -485,6 +494,7 @@ ul {
 	width: 14px;
 	height: 14px;
 	border-radius: 50%;
+	corner-shape: round;
 	box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 18%);
 }
 
@@ -1372,6 +1382,7 @@ ul {
 	content: "";
 	position: absolute;
 	border-radius: 50%;
+	corner-shape: round;
 	background: conic-gradient(
 		var(--accent) var(--progress),
 		color-mix(in srgb, var(--accent) 20%, transparent) 0
@@ -2657,6 +2668,7 @@ html[data-view="overlay"] body {
 	width: 20px;
 	height: 20px;
 	border-radius: 50%;
+	corner-shape: round;
 	background: var(--site-on);
 	color: var(--site-on-glyph);
 	box-shadow:
@@ -2723,6 +2735,7 @@ button.site-row:disabled {
 	height: 40px;
 	flex-shrink: 0;
 	border-radius: 50%;
+	corner-shape: round;
 	background: var(--site-well);
 	color: var(--text-muted);
 	transition:
@@ -2792,6 +2805,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	height: 32px;
 	flex-shrink: 0;
 	border-radius: 50%;
+	corner-shape: round;
 	background: var(--site-well);
 	transition:
 		background-color 140ms ease,
@@ -2866,6 +2880,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	width: 16px;
 	height: 16px;
 	border-radius: 50%;
+	corner-shape: round;
 	background: var(--site-surface-top);
 	box-shadow: 0 1px 2px rgb(0 0 0 / 20%);
 	transition: translate 180ms var(--ease-out);
@@ -2970,6 +2985,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	width: 16px;
 	height: 16px;
 	border-radius: 50%;
+	corner-shape: round;
 	box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
 }
 
@@ -3282,6 +3298,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	width: 28%;
 	aspect-ratio: 1;
 	border-radius: 50%;
+	corner-shape: round;
 	opacity: 0.5;
 	filter: blur(56px);
 	transition: background-color 200ms;
@@ -3424,6 +3441,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	height: 22px;
 	margin: -11px 0 0 -11px;
 	border-radius: 50%;
+	corner-shape: round;
 	box-shadow:
 		0 0 0 3px #fff,
 		0 3px 10px rgb(0 0 0 / 35%);
@@ -3559,6 +3577,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	width: 24px;
 	height: 24px;
 	border-radius: 50%;
+	corner-shape: round;
 	overflow: hidden;
 	box-shadow: inset 0 0 0 0.5px light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 18%));
 	cursor: pointer;
@@ -3607,6 +3626,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	width: 14px;
 	height: 14px;
 	border-radius: 50%;
+	corner-shape: round;
 	background: var(--palette);
 	color: var(--text);
 	box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
@@ -3700,6 +3720,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	width: 60px;
 	height: 60px;
 	border-radius: 50%;
+	corner-shape: round;
 	cursor: grab;
 	touch-action: none;
 	outline: none;
@@ -3717,6 +3738,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	position: absolute;
 	inset: 0;
 	border-radius: 50%;
+	corner-shape: round;
 	background: conic-gradient(
 		from -135deg,
 		var(--text) 0 var(--turn),
@@ -3734,6 +3756,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	inset: 10px;
 	overflow: hidden;
 	border-radius: 50%;
+	corner-shape: round;
 	background: radial-gradient(circle at 35% 30%, #fff, #dcdce0);
 	box-shadow:
 		0 2px 6px rgb(0 0 0 / 18%),
@@ -4579,6 +4602,7 @@ button.arc-card:active {
 	width: 22px;
 	height: 22px;
 	border-radius: 50%;
+	corner-shape: round;
 	box-shadow: inset 0 0 0 1.5px var(--arc-ring);
 	color: var(--arc-ink);
 }
@@ -4588,6 +4612,7 @@ button.arc-card:active {
 	position: absolute;
 	inset: 0;
 	border-radius: 50%;
+	corner-shape: round;
 	background: linear-gradient(145deg, var(--arc-from), var(--arc-to));
 	box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 14%);
 	transition:
@@ -4923,6 +4948,7 @@ button.arc-card:disabled:active {
 	width: 4px;
 	height: 4px;
 	border-radius: 50%;
+	corner-shape: round;
 	background: currentColor;
 	opacity: 0.6;
 }
@@ -5436,6 +5462,7 @@ button.arc-card:disabled:active {
 	width: 26px;
 	height: 26px;
 	border-radius: 50%;
+	corner-shape: round;
 	color: var(--text-muted);
 	opacity: 0;
 	transition:
@@ -5732,6 +5759,7 @@ button.arc-card:disabled:active {
 	height: 130vmax;
 	margin: -65vmax;
 	border-radius: 50%;
+	corner-shape: round;
 	background: radial-gradient(
 		closest-side,
 		var(--field) 0%,
@@ -6395,6 +6423,7 @@ button.arc-card:disabled:active {
 	width: 22px;
 	height: 22px;
 	border-radius: 50%;
+	corner-shape: round;
 	background: var(--intro-ink);
 	color: var(--intro-paper);
 	transition:
@@ -6658,6 +6687,7 @@ button.arc-card:disabled:active {
 	width: 32px;
 	height: 32px;
 	border-radius: 50%;
+	corner-shape: round;
 	box-shadow: inset 0 0 0 0.5px light-dark(rgb(0 0 0 / 16%), rgb(255 255 255 / 22%));
 	overflow: hidden;
 	cursor: pointer;
@@ -7258,6 +7288,7 @@ button.arc-card:disabled:active {
 .media-button.primary {
 	width: 28px;
 	border-radius: 50%;
+	corner-shape: round;
 	background: var(--text);
 	color: light-dark(#fff, #1b120d);
 }
@@ -7284,6 +7315,7 @@ button.arc-card:disabled:active {
 	width: 20px;
 	height: 20px;
 	border-radius: 50%;
+	corner-shape: round;
 	background: linear-gradient(var(--card), var(--card)), var(--backdrop-solid);
 	box-shadow: var(--card-shadow);
 	color: var(--text-muted);
@@ -7425,6 +7457,7 @@ button.arc-card:disabled:active {
 	width: 8px;
 	height: 8px;
 	border-radius: 50%;
+	corner-shape: round;
 	flex-shrink: 0;
 	background: var(--group);
 }
@@ -7666,6 +7699,7 @@ button.arc-card:disabled:active {
 	border: 1.5px solid color-mix(in srgb, var(--text-muted) 40%, transparent);
 	border-top-color: var(--text-muted);
 	border-radius: 50%;
+	corner-shape: round;
 	animation: live-folder-spin 800ms linear infinite;
 }
 
@@ -7688,6 +7722,7 @@ button.arc-card:disabled:active {
 	height: 16px;
 	margin-right: 4px;
 	border-radius: 50%;
+	corner-shape: round;
 	background: color-mix(in srgb, #ef4444 18%, transparent);
 	color: light-dark(#b91c1c, #fca5a5);
 	font-size: 11px;
@@ -8272,6 +8307,7 @@ button.arc-card:disabled:active {
 	width: 11px;
 	height: 11px;
 	border-radius: 50%;
+	corner-shape: round;
 	background: var(--accent);
 	box-shadow: 0 0 0 1.5px var(--site-surface-bottom);
 	color: #fff;
@@ -8796,6 +8832,7 @@ button.arc-card:disabled:active {
 	margin: 0;
 	padding: 8px 14px;
 	border-radius: 999px;
+	corner-shape: round;
 	background: var(--palette);
 	box-shadow: var(--palette-shadow);
 	color: var(--text);

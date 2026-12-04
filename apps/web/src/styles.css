@@ -56,6 +56,15 @@
 	box-sizing: border-box;
 }
 
+/*
+ * Every rounded corner is a squircle: the curve eases into the straight edge instead of meeting it at a
+ * kink, as Apple's continuous corners do. Circles and pills (a 50% or 999px radius) stay round, since a
+ * squircle would square them off. Browsers without `corner-shape` keep plain round corners.
+ */
+:where(*, *::before, *::after) {
+	corner-shape: squircle;
+}
+
 body,
 h1,
 h2,
@@ -363,6 +372,7 @@ p {
 
 .glass .copy {
 	border-radius: 50%;
+	corner-shape: round;
 	background: rgb(255 255 255 / 12%);
 	box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 20%);
 	color: var(--ink);
@@ -468,6 +478,7 @@ p {
 	width: 44px;
 	height: 44px;
 	border-radius: 50%;
+	corner-shape: round;
 }
 
 .swatch::before {
@@ -475,6 +486,7 @@ p {
 	position: absolute;
 	inset: 9px;
 	border-radius: 50%;
+	corner-shape: round;
 	background:
 		radial-gradient(120% 75% at 0% 0%, var(--wa), transparent 78%),
 		radial-gradient(120% 75% at 100% 100%, var(--wc), transparent 78%),
@@ -488,6 +500,7 @@ p {
 	position: absolute;
 	inset: 5px;
 	border-radius: 50%;
+	corner-shape: round;
 	box-shadow: inset 0 0 0 1.5px #fbf7f2;
 	opacity: 0;
 	scale: 0.86;
@@ -1058,6 +1071,7 @@ p {
 	width: 22px;
 	height: 22px;
 	border-radius: 50%;
+	corner-shape: round;
 	background: linear-gradient(135deg, var(--from), var(--to));
 	color: #fff;
 }
