@@ -590,6 +590,11 @@ const Get = PageDef.fragment((h, platform: Platform, detected: Platform | null, 
 								),
 							),
 				h.p.class("fine").children(`${downloads.primary.label} · ${requirementsOf(platform)}`),
+				h.p
+					.class("fine")
+					.children(
+						"Bark is new. It has no Safe Browsing yet, so it does not warn about malware or phishing sites, and no password manager or sync of its own: bring your password manager's extension.",
+					),
 			),
 		)
 })
