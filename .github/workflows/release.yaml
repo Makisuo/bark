@@ -198,7 +198,8 @@ jobs:
               env:
                   GH_TOKEN: ${{ secrets.BARK_RELEASES_TOKEN }}
                   NOTES: ${{ inputs.notes }}
-                  WINDOWS_SIGNED: ${{ secrets.AZURE_CLIENT_SECRET != '' }}
+                  # As apps/shell/scripts/package.ts decides: signed only with every one of them.
+                  WINDOWS_SIGNED: ${{ secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_SIGNING_ENDPOINT != '' && secrets.AZURE_SIGNING_ACCOUNT != '' && secrets.AZURE_SIGNING_CERTIFICATE_PROFILE != '' && secrets.AZURE_SIGNING_PUBLISHER_NAME != '' }}
               run: |
                   ls -la release
                   BODY="Bark $VERSION for Mac (Apple Silicon and Intel, macOS 13+, signed and notarized), Windows (x64) and Linux (x64 and ARM64). On the Mac, open the DMG and drag Bark to Applications; it updates itself after that. On Windows, run the installer; on Linux, run the AppImage or install the .deb. Each updates itself after that (the portable zip and the tarball don't). SHA256SUMS lists every file's SHA-256."
