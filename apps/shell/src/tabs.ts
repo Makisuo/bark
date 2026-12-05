@@ -131,13 +131,12 @@ export const trimHistory = (history: SavedHistory): SavedHistory | undefined => 
 }
 
 /** A group a saved Today tab is in: each of its tabs carries it, so the group comes back with them. */
-export const SavedGroup = Schema.Struct({
+const SavedGroup = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
 	color: GroupColor,
 	collapsed: Schema.Boolean,
 })
-export type SavedGroup = typeof SavedGroup.Type
 
 /**
  * A tab, saved to `sidebar.json` so it comes back on the next launch, as Arc's do. It comes back asleep,
@@ -180,7 +179,8 @@ export type SavedClosedTab = typeof SavedClosedTab.Type
  * The Favorites, then the Pinned tabs and folders, then the Today tabs, in the sidebar's order: each
  * folder before what it holds. A file from before folders is a list of tabs alone.
  */
-export const SavedTabs = Schema.Array(Schema.Union([SavedTab, SavedFolder]))
+export const SavedTabsEntry = Schema.Union([SavedTab, SavedFolder])
+export const SavedTabs = Schema.Array(SavedTabsEntry)
 export type SavedTabs = typeof SavedTabs.Type
 
 /** Whether the saved entry is a tab rather than a folder. */

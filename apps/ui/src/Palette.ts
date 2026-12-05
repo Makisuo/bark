@@ -11,7 +11,15 @@
  * on, so opening only turns on `open` and the compositor animates layers that are already rasterized.
  * Inserted on open instead, its first frame had to lay out and paint the whole panel, and missed.
  */
-import { type ActionId, BrowserState, History, paletteModeOf, ShellCommand } from "@bark/protocol"
+import {
+	type ActionId,
+	BrowserState,
+	History,
+	paletteModeOf,
+	privateOnScreen,
+	searchEngineLabel,
+	ShellCommand,
+} from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
@@ -118,6 +126,8 @@ const GLYPHS = {
 	EditTheme: "brush",
 	ImportArcThemes: "import",
 	NewProfile: "plus",
+	NewPrivateProfile: "private",
+	ClosePrivateProfile: "close",
 	NextProfile: "forward",
 	PreviousProfile: "back",
 	ShowDownloads: "downloads",
@@ -125,11 +135,13 @@ const GLYPHS = {
 	ShowOnboarding: "sparkle",
 	ShowShortcuts: "sliders",
 	ShowSettings: "gear",
+	ClearBrowsingData: "clear",
 	ToggleFullScreen: "expand",
 	PictureInPicture: "pip",
 	OpenDevTools: "code",
 	OpenUiDevTools: "code",
 	ImportFromArc: "import",
+	ImportBookmarks: "import",
 	ToggleAgentControl: "agent",
 	InstallCommandLineTool: "code",
 	NewPullRequestsFolder: "pull-request",
@@ -324,7 +336,7 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 		Search: ({ input }) => [
 			Icon(h, "search"),
 			h.span.class("palette-title").children(input),
-			h.span.class("palette-detail").children("Search Google"),
+			h.span.class("palette-detail").children(`Search ${searchEngineLabel(browser.searchEngine)}`),
 			h.span.class("palette-hint").children(destination),
 		],
 		SwitchTab: ({ tab }) => [
@@ -482,7 +494,10 @@ export const PaletteNoDeps = PaletteDef.make({
 											"aria-expanded": "true",
 											"aria-controls": "palette-results",
 											"aria-activedescendant": `palette-result-${model.highlighted}`,
-											placeholder: "Search or Enter URL…",
+											// The Private profile says so where its pages are opened.
+											placeholder: privateOnScreen(browser)
+												? "Search Privately or Enter URL…"
+												: "Search or Enter URL…",
 											spellcheck: "false",
 											autocomplete: "off",
 										})

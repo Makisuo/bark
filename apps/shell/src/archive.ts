@@ -21,6 +21,7 @@ import {
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
+import { type Readable } from "./recovery.ts"
 import { Storage } from "./storage.ts"
 
 /** How many tabs a profile's Archive keeps; past it the oldest go. */
@@ -100,6 +101,15 @@ export const savedArchive = {
 				tabs: tabs.flatMap((tab) => Option.toArray(decodeTab(tab))).slice(0, ARCHIVE_LIMIT),
 			}),
 		}),
+	readable: (text: string): Readable =>
+		Option.match(decodeLooseArchive(text), {
+			onNone: (): Readable => "Unreadable",
+			onSome: ({ after, tabs }) =>
+				(after === undefined || Option.isSome(decodeAfter(after))) &&
+				tabs.every((tab) => Option.isSome(decodeTab(tab)))
+					? "Whole"
+					: "Partial",
+		}),
 	write: Schema.encodeSync(ArchiveJson),
 }
 
@@ -114,7 +124,7 @@ export class ArchiveStore extends Context.Service<ArchiveStore>()("bark/ArchiveS
 		const archives = new Map<ProfileId, Kept>()
 
 		const save = (kept: Kept) =>
-			storage.write(kept.file, savedArchive.write(kept.archive)).pipe(Effect.asVoid)
+			storage.save(kept.file, savedArchive.write(kept.archive)).pipe(Effect.asVoid)
 
 		/** Changes the profile's Archive and writes it; a profile that was never opened has none to change. */
 		const change = (profile: ProfileId, next: (archive: Archive) => Archive) =>
@@ -129,7 +139,10 @@ export class ArchiveStore extends Context.Service<ArchiveStore>()("bark/ArchiveS
 			/** Reads the profile's Archive from its directory, before anything is archived there. */
 			open: Effect.fn("ArchiveStore.open")(function* (profile: ProfileId, dir: string) {
 				const file = join(dir, savedArchive.name)
-				archives.set(profile, { file, archive: savedArchive.read(yield* storage.read(file)) })
+				archives.set(profile, {
+					file,
+					archive: savedArchive.read(yield* storage.load(file, savedArchive.readable)),
+				})
 			}),
 			/** The profile's Archive as it is now. */
 			of: (profile: ProfileId): Archive => archives.get(profile)?.archive ?? NO_ARCHIVE,

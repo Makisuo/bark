@@ -21,6 +21,7 @@ describe("savedLayout", () => {
 			addressBar: "Sidebar",
 			windowOpacity: 1,
 			confirmQuit: true,
+			searchEngine: { _tag: "Google" },
 		}
 		expect(savedLayout.read(undefined)).toEqual(first)
 		expect(savedLayout.read("{")).toEqual(first)
@@ -34,6 +35,7 @@ describe("savedLayout", () => {
 			addressBar: "Sidebar",
 			windowOpacity: 0.7,
 			confirmQuit: false,
+			searchEngine: { _tag: "Custom", template: "https://example.com/?q=%s" },
 		} as const
 		expect(savedLayout.read(savedLayout.write(layout))).toEqual(layout)
 	})
@@ -51,6 +53,21 @@ describe("savedLayout", () => {
 
 	it("keeps the window solid for a layout saved before it could be see-through", () => {
 		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').windowOpacity).toBe(1)
+	})
+
+	it("searches Google for a layout saved before the engine could be chosen", () => {
+		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').searchEngine).toEqual({
+			_tag: "Google",
+		})
+	})
+
+	it("searches Google rather than with a custom template that cannot search", () => {
+		const text = savedLayout.write({
+			sidebarWidth: 300,
+			sidebarVisible: true,
+			searchEngine: { _tag: "Custom", template: "javascript:alert('%s')" },
+		})
+		expect(savedLayout.read(text).searchEngine).toEqual({ _tag: "Google" })
 	})
 
 	it("asks before quitting for a layout saved before ⌘Q asked", () => {
@@ -73,19 +90,47 @@ describe("savedIntro", () => {
 })
 
 describe("savedAgent", () => {
-	it("is on unless it was turned off", () => {
-		expect(savedAgent.read(undefined)).toBe(true)
-		expect(savedAgent.read("not json")).toBe(true)
+	it("is off until it is turned on, and keeps a choice already made", () => {
+		expect(savedAgent.read(undefined)).toBe(false)
+		expect(savedAgent.read("not json")).toBe(false)
+		expect(savedAgent.read(savedAgent.write({ enabled: true }))).toBe(true)
 		expect(savedAgent.read(savedAgent.write({ enabled: false }))).toBe(false)
 	})
 })
 
 describe("savedTelemetry", () => {
-	it("shares from a first launch, not from a damaged file, and reads back what was written", () => {
-		expect(savedTelemetry.read(undefined)).toEqual({ installId: null, enabled: true, version: null })
-		expect(savedTelemetry.read("{}")).toEqual({ installId: null, enabled: false, version: null })
-		const written = { installId: "id", enabled: false, version: "0.1.13" }
-		expect(savedTelemetry.read(savedTelemetry.write(written))).toEqual(written)
+	it("has not asked on a first launch, and offers sharing", () => {
+		expect(savedTelemetry.read(undefined)).toEqual({
+			installId: null,
+			enabled: true,
+			asked: false,
+			version: null,
+		})
+	})
+
+	it("reads a damaged file as asked and off, so a choice to stop is never undone", () => {
+		expect(savedTelemetry.read("{}")).toEqual({
+			installId: null,
+			enabled: false,
+			asked: true,
+			version: null,
+		})
+	})
+
+	it("keeps the choice of an install saved before there was a question", () => {
+		expect(savedTelemetry.read('{"installId":"id","enabled":true,"version":"0.1.13"}')).toEqual({
+			installId: "id",
+			enabled: true,
+			asked: true,
+			version: "0.1.13",
+		})
+	})
+
+	it("reads back what was written", () => {
+		const unanswered = { installId: "id", enabled: true, asked: false, version: null }
+		expect(savedTelemetry.read(savedTelemetry.write(unanswered))).toEqual(unanswered)
+		const declined = { installId: "id", enabled: false, asked: true, version: "0.1.13" }
+		expect(savedTelemetry.read(savedTelemetry.write(declined))).toEqual(declined)
 	})
 })
 
@@ -104,6 +149,16 @@ describe("savedTabs", () => {
 			{ url: "https://effect.website/", zone: "Pinned" as const, title: "Effect", folder: "work" },
 		]
 		expect(savedTabs.read(savedTabs.write(entries))).toEqual(entries)
+	})
+
+	it("leaves out an entry it cannot read, a later Bark's say, and keeps the rest", () => {
+		const effect = { url: "https://effect.website/", zone: "Pinned" as const }
+		const today = { url: "https://bark.example/", zone: "Today" as const }
+		const text = JSON.stringify([effect, { kind: "Split", id: "s" }, today])
+		expect(savedTabs.read(text)).toEqual([effect, today])
+		expect(savedTabs.readable(text)).toBe("Partial")
+		expect(savedTabs.readable(savedTabs.write([effect, today]))).toBe("Whole")
+		expect(savedTabs.readable("{")).toBe("Unreadable")
 	})
 })
 

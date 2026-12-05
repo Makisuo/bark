@@ -213,6 +213,23 @@ export const PRESET_THEMES: ReadonlyArray<Theme> = [
 ]
 
 /**
+ * The Private profile's theme: near-black in light and dark mode alike, so a private window is never
+ * mistaken for another. It is not a preset: the theme pickers leave it out, and no other profile takes it.
+ */
+export const PRIVATE_THEME: Theme = {
+	id: ThemeId.make("private"),
+	name: "Private",
+	origin: "Preset",
+	look: ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#26222e", "#131118"], "Dark", 1, 0.35) }),
+}
+
+export const PRIVATE_THEME_ID = PRIVATE_THEME.id
+
+/** The themes a profile can be given, in the pickers: all but the Private profile's. */
+export const pickableThemes = (themes: ReadonlyArray<Theme>): ReadonlyArray<Theme> =>
+	themes.filter((theme) => theme.id !== PRIVATE_THEME_ID)
+
+/**
  * How solid the window's backdrop is drawn, behind the sidebar and around the page: 1 is solid, and less
  * lets the desktop show through it. Pages themselves stay solid. Never so clear that the sidebar's text
  * loses what it sits on.

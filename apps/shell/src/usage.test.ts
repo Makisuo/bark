@@ -1,7 +1,7 @@
 import { ShellCommand, TabId } from "@bark/protocol"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { actionUsage, commandUsage } from "./usage.ts"
+import { actionUsage, commandUsage, processGoneUsage } from "./usage.ts"
 
 describe("commandUsage", () => {
 	it("counts a feature being used, with the fixed words it chose", () => {
@@ -31,6 +31,22 @@ describe("actionUsage", () => {
 		expect(actionUsage("TogglePin", "Menu")).toEqual({
 			name: "action_used",
 			attributes: { action: "TogglePin", from: "Menu" },
+		})
+	})
+})
+
+describe("processGoneUsage", () => {
+	it("says which kind of process went and why", () => {
+		expect(processGoneUsage("GPU", "crashed")).toEqual({
+			name: "process_gone",
+			attributes: { process: "GPU", reason: "crashed" },
+		})
+	})
+
+	it("keeps an engine's name to the words an event may carry", () => {
+		expect(processGoneUsage("Pepper Plugin Broker", "launch-failed").attributes).toEqual({
+			process: "Pepper_Plugin_Broker",
+			reason: "launch-failed",
 		})
 	})
 })

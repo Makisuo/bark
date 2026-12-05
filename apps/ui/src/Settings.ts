@@ -15,6 +15,11 @@ import {
 	archiveAfterLabel,
 	backdropOf,
 	BrowserState,
+	BrowsingData,
+	CLEAR_RANGES,
+	ClearRange,
+	clearRangeLabel,
+	DEFAULT_BROWSING_DATA,
 	DEFAULT_PROFILE_ID,
 	type Extension,
 	ExtensionInstall,
@@ -23,31 +28,25 @@ import {
 	modeOf,
 	type Profile,
 	ProfileId,
+	isSearchTemplate,
+	SEARCH_ENGINES,
+	SearchEngine,
+	SettingsSection,
 	ShellCommand,
 	type Theme,
 	ThemeId,
 	ThemeMode,
 	type UpdateState,
 	UpdateStatus,
+	pickableThemes,
 } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema, type View } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
-import { type Glyph, Icon, ProfileIconView } from "./Icon.ts"
+import { type Glyph, Icon, ProfileMark } from "./Icon.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
-
-/** The sheet's sections, in the order they are listed down its side. */
-export const SettingsSection = Schema.Literals([
-	"General",
-	"Appearance",
-	"Profiles",
-	"Extensions",
-	"Agents",
-	"About",
-])
-export type SettingsSection = typeof SettingsSection.Type
 
 /** Each section's glyph, on a tile of its own colour (`.settings-tile.tile-<tint>`), as in System Settings. */
 const SECTIONS: ReadonlyArray<{
@@ -60,6 +59,7 @@ const SECTIONS: ReadonlyArray<{
 	{ section: "Appearance", glyph: "brush", tint: "pink", blurb: "Themes and mode" },
 	{ section: "Profiles", glyph: "space", tint: "orange", blurb: "Spaces of your own" },
 	{ section: "Extensions", glyph: "puzzle", tint: "green", blurb: "Chrome Web Store" },
+	{ section: "Privacy", glyph: "lock", tint: "blue", blurb: "Usage and browsing data" },
 	{ section: "Agents", glyph: "agent", tint: "indigo", blurb: "Control and CLI" },
 	{ section: "About", glyph: "sparkle", tint: "cedar", blurb: "Version and help" },
 ]
@@ -68,7 +68,7 @@ const SECTIONS: ReadonlyArray<{
 const WEB_STORE_URL = "https://chromewebstore.google.com/category/extensions"
 
 /** A few extensions many people want, to install in one click. Their ids are the Web Store's. */
-export const POPULAR_EXTENSIONS: ReadonlyArray<{
+const POPULAR_EXTENSIONS: ReadonlyArray<{
 	readonly id: string
 	readonly name: string
 	readonly blurb: string
@@ -121,6 +121,20 @@ export const steppedSection = (section: SettingsSection, by: number): SettingsSe
 
 const NameDraft = Schema.Struct({ id: ProfileId, name: Schema.String })
 
+/** What of browsing a switch in Settings ▸ Privacy forgets. */
+const ClearKind = Schema.Literals(["history", "cookies", "cache", "downloads"])
+type ClearKind = typeof ClearKind.Type
+
+/** Where clearing is: choosing what to clear, asked to confirm it, or done until the choice changes. */
+const ClearStep = Schema.Literals(["Choosing", "Confirming", "Cleared"])
+
+/** The search engine's choices, the presets and then the user's own. */
+const ENGINE_CHOICES: ReadonlyArray<{ readonly name: SearchEngine["_tag"]; readonly label: string }> = [
+	...SEARCH_ENGINES.map(({ name, label }) => ({ name, label })),
+	{ name: "Custom", label: "Custom…" },
+]
+const isEngineName = Schema.is(Schema.Literals(ENGINE_CHOICES.map(({ name }) => name)))
+
 const SettingsMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
 	ClickedSection: { section: SettingsSection },
@@ -148,7 +162,16 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedCancelRemove: {},
 	ClickedStopAgents: {},
 	ClickedUsageSharing: { enabled: Schema.Boolean },
+	ClickedPrivacyPolicy: {},
 	ClickedConfirmQuit: { confirm: Schema.Boolean },
+	ChangedSearchEngine: { name: Schema.String },
+	UpdatedSearchTemplate: { value: Schema.String },
+	ClickedSaveSearchTemplate: {},
+	ClickedClearRange: { range: ClearRange },
+	ClickedClearKind: { kind: ClearKind },
+	ClickedClear: {},
+	ClickedConfirmClear: {},
+	ClickedCancelClear: {},
 	ChangedWindowOpacity: { opacity: Schema.Finite },
 	PressedEscape: {},
 	PressedOutside: {},
@@ -167,6 +190,11 @@ const SettingsModel = Schema.Struct({
 	extensionInput: Schema.String,
 	/** The extension whose Remove was clicked once, which asks to be clicked again. */
 	removing: Schema.NullOr(Schema.String),
+	/** A custom search's template as it is being typed, saved with Return or Save; `null` while not. */
+	searchDraft: Schema.NullOr(Schema.String),
+	/** What Clear Browsing Data will forget, chosen before it is confirmed. */
+	clearing: BrowsingData,
+	clearStep: ClearStep,
 })
 type SettingsModel = typeof SettingsModel.Type
 
@@ -192,6 +220,10 @@ class WaitForExit extends Command.Service<WaitForExit>()("settings/WaitForExit",
 }
 
 const isOpen = (browser: BrowserState | null) => browser?.overlay?._tag === "Settings"
+
+/** The section the shell opened the sheet on, or `null` for the one it last showed. */
+const askedSection = (browser: BrowserState | null): SettingsSection | null =>
+	browser?.overlay?._tag === "Settings" ? browser.overlay.section : null
 
 const close = send(ShellCommand.cases.CloseOverlay.make({}))
 const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
@@ -272,7 +304,81 @@ const ActionButton = (h: H, browser: BrowserState, id: ActionId, label: string, 
 
 // The sections.
 
-const General = (h: H, browser: BrowserState) => {
+/** The custom template shown: the one being typed, else the one saved, else none yet. */
+const customTemplateOf = (browser: BrowserState, model: SettingsModel) =>
+	model.searchDraft ?? (browser.searchEngine._tag === "Custom" ? browser.searchEngine.template : "")
+
+/** The command that saves the typed template as the search engine, when it can search. */
+const saveTemplate = (model: SettingsModel) =>
+	model.searchDraft === null || !isSearchTemplate(model.searchDraft)
+		? null
+		: send(
+				ShellCommand.cases.SetSearchEngine.make({
+					engine: SearchEngine.cases.Custom.make({ template: model.searchDraft.trim() }),
+				}),
+			)
+
+/** Where the address field and the palette search what is not an address, and a template of one's own. */
+const Search = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const chosen = model.searchDraft === null ? browser.searchEngine._tag : "Custom"
+	const template = customTemplateOf(browser, model)
+	const valid = isSearchTemplate(template)
+	const saved = browser.searchEngine._tag === "Custom" && browser.searchEngine.template === template.trim()
+	return Group(h, "Search", [
+		Row(
+			h,
+			"Search engine",
+			"Where the address bar and the palette search what is not an address.",
+			h.select
+				.class("settings-select")
+				.attr("aria-label", "Search engine")
+				.value(chosen)
+				.on("change", ({ value }) => SettingsMessage.ChangedSearchEngine({ name: value }))
+				.children(
+					ENGINE_CHOICES.map(({ name, label }) =>
+						h.option
+							.attr("value", name)
+							.selected(name === chosen)
+							.children(label),
+					),
+				),
+		),
+		chosen === "Custom" &&
+			h.div.class("settings-row", "settings-search-template").children(
+				h.label.class("settings-store-field").children(
+					Icon(h, "search"),
+					h.input
+						.attrs({
+							type: "text",
+							"aria-label": "Custom search address",
+							placeholder: "https://example.com/search?q=%s",
+							spellcheck: "false",
+							autocomplete: "off",
+						})
+						.value(template)
+						.on("input", ({ value }) => SettingsMessage.UpdatedSearchTemplate({ value }))
+						.on("keydown", ({ key, composing }) =>
+							key === "Enter" && !composing
+								? SettingsMessage.ClickedSaveSearchTemplate()
+								: undefined,
+						),
+					h.button
+						.class("settings-button", "primary")
+						.attr("disabled", !valid || saved ? "" : undefined)
+						.on("click", SettingsMessage.ClickedSaveSearchTemplate())
+						.children(saved ? "Saved" : "Save"),
+				),
+				template.trim() !== "" &&
+					!valid &&
+					h.p
+						.class("settings-store-note", "tone-error")
+						.attr("role", "status")
+						.children("Use an http or https address with %s where the search goes."),
+			),
+	])
+}
+
+const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 	const profile = activeProfileOf(browser)
 	return [
 		Group(h, null, [
@@ -281,7 +387,9 @@ const General = (h: H, browser: BrowserState) => {
 				"Default browser",
 				browser.defaultBrowser
 					? "Bark opens the links you click in other apps."
-					: "Links you click in other apps open in another browser.",
+					: browser.defaultBrowserRoute === "Settings"
+						? "Windows has you choose it: this opens Settings at Bark, where you pick it for web links."
+						: "Links you click in other apps open in another browser.",
 				browser.defaultBrowser
 					? h.span.class("settings-status").children(Icon(h, "check"), "Bark is your default")
 					: ActionButton(h, browser, "MakeDefaultBrowser", "Make Default", true),
@@ -326,6 +434,7 @@ const General = (h: H, browser: BrowserState) => {
 				ActionButton(h, browser, "ResetSidebarWidth", "Reset"),
 			),
 		]),
+		Search(h, browser, model),
 		Group(h, "Tabs", [
 			Row(
 				h,
@@ -362,6 +471,12 @@ const General = (h: H, browser: BrowserState) => {
 			),
 		]),
 		Group(h, "Import", [
+			Row(
+				h,
+				"Import bookmarks and history",
+				"From Chrome, Edge, Brave, Vivaldi or Chromium. Bookmarks become Pinned tabs.",
+				ActionButton(h, browser, "ImportBookmarks", "Import…"),
+			),
 			Row(
 				h,
 				"Import from Arc",
@@ -458,16 +573,24 @@ const Appearance = (h: H, browser: BrowserState) => {
 				ActionButton(h, browser, "EditTheme", "Edit…"),
 			),
 		]),
-		h.section.class("settings-group").children(
-			h.h3.class("settings-group-title").children(`Theme for ${profile?.name ?? "this profile"}`),
-			h.ul
-				.class("settings-themes")
-				.attrs({ role: "list", "aria-label": "Themes" })
-				.children(browser.themes.map((each) => ThemeCard(h, each, browser))),
-			h.div
-				.class("settings-group-foot")
-				.children(ActionButton(h, browser, "ImportArcThemes", "Import Themes from Arc…")),
-		),
+		profile?.private === true
+			? h.p
+					.class("settings-intro")
+					.children(
+						"The Private profile always wears its own dark theme, so it is never mistaken for another.",
+					)
+			: h.section.class("settings-group").children(
+					h.h3
+						.class("settings-group-title")
+						.children(`Theme for ${profile?.name ?? "this profile"}`),
+					h.ul
+						.class("settings-themes")
+						.attrs({ role: "list", "aria-label": "Themes" })
+						.children(pickableThemes(browser.themes).map((each) => ThemeCard(h, each, browser))),
+					h.div
+						.class("settings-group-foot")
+						.children(ActionButton(h, browser, "ImportArcThemes", "Import Themes from Arc…")),
+				),
 	]
 }
 
@@ -480,7 +603,7 @@ const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: Settin
 		h.span
 			.class("settings-profile-icon")
 			.style(backdrop === null ? {} : { backgroundImage: backdropFill(backdrop) })
-			.children(ProfileIconView(h, profile.icon)),
+			.children(ProfileMark(h, profile)),
 		h.div.class("settings-row-text").children(
 			h.input
 				.class("settings-profile-name")
@@ -490,6 +613,8 @@ const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: Settin
 					spellcheck: "false",
 					autocomplete: "off",
 				})
+				// The Private profile is always called Private.
+				.prop("readOnly", profile.private)
 				.value(name)
 				.on("input", ({ value }) => SettingsMessage.UpdatedProfileName({ id: profile.id, value }))
 				.on("keydown", ({ key, composing }) =>
@@ -501,7 +626,10 @@ const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: Settin
 			h.span
 				.class("settings-row-detail")
 				.children(
-					[theme?.name ?? "", profile.id === DEFAULT_PROFILE_ID ? "Default profile" : ""]
+					(profile.private
+						? ["Nothing is kept", "Gone when closed or when Bark quits"]
+						: [theme?.name ?? "", profile.id === DEFAULT_PROFILE_ID ? "Default profile" : ""]
+					)
 						.filter((part) => part !== "")
 						.join(" · "),
 				),
@@ -515,7 +643,10 @@ const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: Settin
 						.children("Switch To"),
 			h.button
 				.class("settings-icon-button")
-				.attrs({ "aria-label": `More for ${profile.name}`, title: "Icon, colour and delete" })
+				.attrs({
+					"aria-label": `More for ${profile.name}`,
+					title: profile.private ? "Close Private Profile" : "Icon, colour and delete",
+				})
 				.on("click", ({ x, y }) => SettingsMessage.ClickedProfileMore({ id: profile.id, x, y }))
 				.children(Icon(h, "more")),
 		),
@@ -724,6 +855,155 @@ const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 	]
 }
 
+/** What each switch under Clear Browsing Data forgets, and what clearing it costs. */
+const CLEAR_KINDS: ReadonlyArray<{
+	readonly kind: ClearKind
+	readonly label: string
+	readonly detail: (range: ClearRange) => string
+}> = [
+	{
+		kind: "history",
+		label: "Browsing history",
+		detail: (range) =>
+			range === "AllTime"
+				? "Pages visited, closed tabs, and each tab's Back and Forward."
+				: "Pages last visited in this time, as the palette finds them.",
+	},
+	{
+		kind: "cookies",
+		label: "Cookies and site data",
+		detail: () => "Signs you out of most sites. Cleared from all time: Chromium keeps no dates for them.",
+	},
+	{
+		kind: "cache",
+		label: "Cached images and files",
+		detail: () => "Sites may load more slowly at first. Cleared from all time.",
+	},
+	{
+		kind: "downloads",
+		label: "Downloads list",
+		detail: () => "What the downloads list shows. The files stay in Downloads.",
+	},
+]
+
+/** Whether anything is chosen to clear. */
+const clearsAnything = (data: BrowsingData) => data.history || data.cookies || data.cache || data.downloads
+
+/** What the confirmation names: the chosen kinds, in words. */
+export const clearSummary = (data: BrowsingData): string => {
+	const kinds = CLEAR_KINDS.filter(({ kind }) => data[kind]).map(({ label }) => label.toLowerCase())
+	const listed =
+		kinds.length <= 1 ? (kinds[0] ?? "") : `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1) ?? ""}`
+	const range =
+		data.range === "AllTime" ? "from all time" : `from the ${clearRangeLabel(data.range).toLowerCase()}`
+	return data.range === "Today" ? `Clear ${listed} from today?` : `Clear ${listed} ${range}?`
+}
+
+/**
+ * Settings ▸ Privacy's Clear Browsing Data: for the active profile, a time range and what to forget, then
+ * Clear, which asks once more before the shell forgets it (`ClearBrowsingData`).
+ */
+const BrowsingDataGroup = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const profile = activeProfileOf(browser)
+	const { clearing } = model
+	const foot =
+		model.clearStep === "Confirming"
+			? h.div
+					.class("settings-group-foot", "settings-clear-foot")
+					.children(
+						h.span
+							.class("settings-row-detail")
+							.attr("role", "status")
+							.children(clearSummary(clearing)),
+						h.span
+							.class("settings-confirm")
+							.children(
+								h.button
+									.class("settings-button", "danger")
+									.on("click", SettingsMessage.ClickedConfirmClear())
+									.children("Clear"),
+								h.button
+									.class("settings-button", "quiet")
+									.on("click", SettingsMessage.ClickedCancelClear())
+									.children("Cancel"),
+							),
+					)
+			: h.div.class("settings-group-foot", "settings-clear-foot").children(
+					model.clearStep === "Cleared" &&
+						h.span
+							.class("settings-status")
+							.attr("role", "status")
+							.children(Icon(h, "check"), "Cleared"),
+					h.button
+						.class("settings-button", "destructive")
+						.attr("disabled", clearsAnything(clearing) ? undefined : "")
+						.on("click", SettingsMessage.ClickedClear())
+						.children("Clear Browsing Data…"),
+				)
+	return h.section.class("settings-group").children(
+		h.h3.class("settings-group-title").children("Clear browsing data"),
+		h.p
+			.class("settings-intro")
+			.children(
+				`What ${profile?.name ?? "this profile"} kept of your browsing. Other profiles keep theirs.`,
+			),
+		h.div.class("settings-card").children(
+			Row(
+				h,
+				"Time range",
+				null,
+				Segmented(
+					h,
+					"Time range",
+					CLEAR_RANGES.map((range) => ({ value: range, label: clearRangeLabel(range) })),
+					clearing.range,
+					(range) => SettingsMessage.ClickedClearRange({ range }),
+				),
+			),
+			...CLEAR_KINDS.map(({ kind, label, detail }) =>
+				Row(
+					h,
+					label,
+					detail(clearing.range),
+					Switch(h, label, clearing[kind], SettingsMessage.ClickedClearKind({ kind })),
+				),
+			),
+		),
+		foot,
+	)
+}
+
+/** Whether usage is shared, and the policy that says what that means. */
+const UsageGroup = (h: H, browser: BrowserState) =>
+	Group(h, "Usage data", [
+		Row(
+			h,
+			"Share anonymous usage",
+			"Which features are used, how many tabs there are and what went wrong, under a random id. Never the pages you visit or anything you type; paths and addresses are taken out of errors.",
+			Switch(
+				h,
+				"Share anonymous usage",
+				browser.usageSharing,
+				SettingsMessage.ClickedUsageSharing({ enabled: !browser.usageSharing }),
+			),
+		),
+		Row(
+			h,
+			"Privacy policy",
+			"Everything Bark sends, where it goes, and what stays on this computer.",
+			h.button
+				.class("settings-button")
+				.attr("type", "button")
+				.on("click", SettingsMessage.ClickedPrivacyPolicy())
+				.children("Read"),
+		),
+	])
+
+const Privacy = (h: H, browser: BrowserState, model: SettingsModel) => [
+	UsageGroup(h, browser),
+	BrowsingDataGroup(h, browser, model),
+]
+
 const Agents = (h: H, browser: BrowserState) => {
 	const { agent } = browser
 	const clients =
@@ -805,19 +1085,6 @@ const About = (h: H, browser: BrowserState) => [
 				: ActionButton(h, browser, "CheckForUpdates", "Check Now"),
 		),
 	]),
-	Group(h, "Privacy", [
-		Row(
-			h,
-			"Share anonymous usage",
-			"Which features are used, how many tabs there are and what went wrong, under a random id. Never the pages you visit or anything you type; paths and addresses are taken out of errors.",
-			Switch(
-				h,
-				"Share anonymous usage",
-				browser.usageSharing,
-				SettingsMessage.ClickedUsageSharing({ enabled: !browser.usageSharing }),
-			),
-		),
-	]),
 	Group(h, "Help", [
 		Row(
 			h,
@@ -837,10 +1104,11 @@ const About = (h: H, browser: BrowserState) => [
 
 const Content = (h: H, browser: BrowserState, model: SettingsModel) =>
 	Match.value(model.section).pipe(
-		Match.when("General", () => General(h, browser)),
+		Match.when("General", () => General(h, browser, model)),
 		Match.when("Appearance", () => Appearance(h, browser)),
 		Match.when("Profiles", () => Profiles(h, browser, model)),
 		Match.when("Extensions", () => Extensions(h, browser, model)),
+		Match.when("Privacy", () => Privacy(h, browser, model)),
 		Match.when("Agents", () => Agents(h, browser)),
 		Match.when("About", () => About(h, browser)),
 		Match.exhaustive,
@@ -915,7 +1183,7 @@ const Nav = (h: H, browser: BrowserState, section: SettingsSection) => {
 					.attr("title", "Profiles")
 					.on("click", SettingsMessage.ClickedSection({ section: "Profiles" }))
 					.children(
-						h.span.class("settings-nav-profile-icon").children(ProfileIconView(h, profile.icon)),
+						h.span.class("settings-nav-profile-icon").children(ProfileMark(h, profile)),
 						h.span
 							.class("settings-section-text")
 							.children(
@@ -948,21 +1216,38 @@ const SettingsNoDeps = SettingsDef.make({
 		nameDraft: null,
 		extensionInput: "",
 		removing: null,
+		searchDraft: null,
+		clearing: DEFAULT_BROWSING_DATA,
+		clearStep: "Choosing" as const,
 	}),
 	update: {
 		ChangedBrowserState: ($, { state }) => {
 			const wasOpen = isOpen($.model.browser)
 			if (isOpen(state)) {
+				const asked = askedSection(state)
 				if (wasOpen) {
 					// What was pasted is cleared once its extension is in.
 					const typed = extensionIdOf($.model.extensionInput)
 					const added = typed !== null && state.extensions.some((each) => each.id === typed)
-					return $.evolve({ browser: state, extensionInput: added ? "" : $.model.extensionInput })
+					// Asked again for a section while open (Clear Browsing Data… from the menu): it goes there.
+					const section =
+						asked !== null && asked !== askedSection($.model.browser) ? asked : $.model.section
+					return $.evolve({
+						browser: state,
+						section,
+						extensionInput: added ? "" : $.model.extensionInput,
+					})
 				}
-				// Opened, or again mid-fade: the keyboard goes to the section it shows.
-				return $.evolve({ browser: state, leaving: null, nameDraft: null }).run(
-					HtmlCommand.focus(SectionTab.at($.model.section), silent),
-				)
+				// Opened, or again mid-fade: on the section asked for, or the last one, which gets the keyboard.
+				const section = asked ?? $.model.section
+				return $.evolve({
+					browser: state,
+					leaving: null,
+					nameDraft: null,
+					section,
+					searchDraft: null,
+					clearStep: "Choosing",
+				}).run(HtmlCommand.focus(SectionTab.at(section), silent))
 			}
 			if (!wasOpen) return $.evolve({ browser: state })
 			// A name still being typed is kept, as leaving its field would.
@@ -1026,14 +1311,47 @@ const SettingsNoDeps = SettingsDef.make({
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
 		ClickedUsageSharing: ($, { enabled }) =>
 			$.run(send(ShellCommand.cases.SetUsageSharing.make({ enabled }))),
+		ClickedPrivacyPolicy: ($) => $.run(send(ShellCommand.cases.ShowPrivacyPolicy.make({}))),
 		ClickedConfirmQuit: ($, { confirm }) =>
 			$.run(send(ShellCommand.cases.SetConfirmQuit.make({ confirm }))),
+		ChangedSearchEngine: ($, { name }) => {
+			const browser = $.model.browser
+			if (browser === null || !isEngineName(name)) return $.model
+			// The user's own takes its template first; a preset is chosen at once.
+			if (name === "Custom") return $.evolve({ searchDraft: customTemplateOf(browser, $.model) })
+			return $.evolve({ searchDraft: null }).run(
+				send(ShellCommand.cases.SetSearchEngine.make({ engine: SearchEngine.make({ _tag: name }) })),
+			)
+		},
+		UpdatedSearchTemplate: ($, { value }) => $.evolve({ searchDraft: value }),
+		ClickedSaveSearchTemplate: ($) => {
+			const save = saveTemplate($.model)
+			return save === null ? $.model : $.evolve({ searchDraft: null }).run(save)
+		},
+		ClickedClearRange: ($, { range }) =>
+			$.evolve({ clearing: { ...$.model.clearing, range }, clearStep: "Choosing" }),
+		ClickedClearKind: ($, { kind }) =>
+			$.evolve({
+				clearing: { ...$.model.clearing, [kind]: !$.model.clearing[kind] },
+				clearStep: "Choosing",
+			}),
+		ClickedClear: ($) =>
+			clearsAnything($.model.clearing) ? $.evolve({ clearStep: "Confirming" }) : $.model,
+		ClickedConfirmClear: ($) =>
+			$.model.clearStep !== "Confirming"
+				? $.model
+				: $.evolve({ clearStep: "Cleared" }).run(
+						send(ShellCommand.cases.ClearBrowsingData.make({ data: $.model.clearing })),
+					),
+		ClickedCancelClear: ($) => $.evolve({ clearStep: "Choosing" }),
 		ChangedWindowOpacity: ($, { opacity }) =>
 			$.run(send(ShellCommand.cases.SetWindowOpacity.make({ opacity }))),
 		PressedEscape: ($) => {
 			// Escape in a name being typed puts the name back first; a second one closes the sheet.
 			if ($.model.nameDraft !== null) return $.evolve({ nameDraft: null })
 			if ($.model.removing !== null) return $.evolve({ removing: null })
+			if ($.model.clearStep === "Confirming") return $.evolve({ clearStep: "Choosing" })
+			if ($.model.searchDraft !== null) return $.evolve({ searchDraft: null })
 			return isOpen($.model.browser) ? $.run(close) : $.model
 		},
 		PressedOutside: ($) => {

@@ -1,5 +1,8 @@
 /** macOS (and the other desktops Electron runs on) as the browser's `Desktop`. */
-import { Effect, Layer, Match, Option, Queue, Stream } from "effect"
+import type { DefaultBrowserRoute } from "@bark/protocol"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { Effect, FileSystem, Layer, Match, Option, Queue, Stream } from "effect"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import {
 	app,
 	clipboard,
@@ -22,6 +25,16 @@ import {
 } from "../Desktop.ts"
 import type { HostWindow } from "../Engine.ts"
 import { nativeWindow } from "./natives.ts"
+import { join } from "node:path"
+import {
+	DEFAULT_APPS_URI,
+	desktopFileOf,
+	isBarkChoice,
+	registryBytesOf,
+	registryFileOf,
+	USER_CHOICE_QUERY,
+} from "../../default-browser.ts"
+import { quitIsAsked } from "./quitting.ts"
 
 /** The menu closes before its item's click arrives, so a dismissal is only known a moment later. */
 const DISMISS_DELAY_MS = 100
@@ -95,10 +108,76 @@ const popup = (items: ReadonlyArray<MenuItem>, window?: HostWindow, x?: number, 
 /** The longest a quit waits for what it was asked to hold for (`holdQuit`). */
 const QUIT_HOLD = "2 seconds"
 
+/** How Bark becomes the default browser on this system (`default-browser.ts`). */
+const defaultBrowserRoute: DefaultBrowserRoute = process.platform === "win32" ? "Settings" : "Direct"
+
 export const ElectronDesktop = Layer.effect(
 	Desktop,
 	Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
+		const fs = yield* FileSystem.FileSystem
+		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+
+		/** Runs a command to its end: what it wrote, and whether it says it succeeded. */
+		const run = (command: string, args: ReadonlyArray<string>) =>
+			Effect.gen(function* () {
+				const child = yield* spawner.spawn(ChildProcess.make(command, args))
+				const [output, exitCode] = yield* Effect.all(
+					[Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode],
+					{ concurrency: "unbounded" },
+				)
+				return { output, ok: Number(exitCode) === 0 }
+			}).pipe(Effect.scoped)
+
+		/**
+		 * Registers Bark as a browser for this user, pointing at the app as it runs now, from a `.reg` file
+		 * written for `reg import`. Run from the workspace, Electron needs the app's folder before the link.
+		 */
+		const registerOnWindows = Effect.gen(function* () {
+			const directory = yield* fs.makeTempDirectoryScoped({ prefix: "bark-default-" })
+			const file = join(directory, "bark.reg")
+			const args = app.isPackaged ? [] : [app.getAppPath()]
+			yield* fs.writeFile(file, registryBytesOf(registryFileOf(process.execPath, args)))
+			yield* run("reg", ["import", file])
+		}).pipe(Effect.scoped, Effect.ignore, Effect.withSpan("Desktop.registerOnWindows"))
+
+		const isDefaultBrowser: Effect.Effect<boolean> = Match.value(process.platform).pipe(
+			Match.when("win32", () =>
+				run("reg", USER_CHOICE_QUERY).pipe(
+					Effect.map(({ output, ok }) => ok && isBarkChoice(output)),
+					Effect.orElseSucceed(() => false),
+				),
+			),
+			Match.orElse(() => Effect.sync(() => app.isDefaultProtocolClient("https"))),
+		)
+
+		const makeDefaultBrowser: Effect.Effect<void> = Match.value(process.platform).pipe(
+			Match.when("win32", () =>
+				registerOnWindows.pipe(
+					Effect.andThen(Effect.promise(() => shell.openExternal(DEFAULT_APPS_URI))),
+					Effect.ignore,
+				),
+			),
+			// The schemes alone leave the desktop's "web browser" as it was, which is what most apps open.
+			Match.when("linux", () =>
+				Effect.sync(() => {
+					app.setAsDefaultProtocolClient("http")
+					app.setAsDefaultProtocolClient("https")
+				}).pipe(
+					Effect.andThen(
+						run("xdg-settings", ["set", "default-web-browser", desktopFileOf(process.env)]),
+					),
+					Effect.ignore,
+				),
+			),
+			Match.orElse(() =>
+				Effect.sync(() => {
+					app.setAsDefaultProtocolClient("http")
+					app.setAsDefaultProtocolClient("https")
+				}),
+			),
+		)
+
 		/** What the quit waits for (`holdQuit`): the first `will-quit` is held while it runs, then quits again. */
 		const held: Array<Effect.Effect<void>> = []
 		let released = false
@@ -112,6 +191,11 @@ export const ElectronDesktop = Layer.effect(
 					Effect.ensuring(Effect.sync(() => app.quit())),
 				),
 			)
+		})
+		const guards: Array<() => boolean> = []
+		// Before every other listener, so a quit the guards stop is heard of by nothing else.
+		app.prependListener("before-quit", (event) => {
+			if (quitIsAsked() && !guards.every((guard) => guard())) event.preventDefault()
 		})
 		return Desktop.of({
 			popup,
@@ -234,17 +318,16 @@ export const ElectronDesktop = Layer.effect(
 				(listener) => app.on("did-resign-active", listener),
 				(listener) => app.off("did-resign-active", listener),
 			),
+			guardQuit: (guard) => void guards.push(guard),
 			beforeQuit: (listener) => void app.on("before-quit", listener),
 			willQuit: (listener) => void app.on("will-quit", listener),
 			holdQuit: (work) => {
 				held.push(work)
 			},
 			quit: () => app.quit(),
-			isDefaultBrowser: () => app.isDefaultProtocolClient("https"),
-			makeDefaultBrowser: () => {
-				app.setAsDefaultProtocolClient("http")
-				app.setAsDefaultProtocolClient("https")
-			},
+			isDefaultBrowser,
+			makeDefaultBrowser,
+			defaultBrowserRoute,
 		})
 	}),
-)
+).pipe(Layer.provide(NodeServices.layer))

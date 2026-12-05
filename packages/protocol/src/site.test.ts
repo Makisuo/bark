@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
-	isSecure,
 	promptWish,
+	securityOf,
 	nextPermissionSetting,
 	type PermissionSetting,
 	ZOOM_MAX,
@@ -39,15 +39,17 @@ describe("zoomed", () => {
 	})
 })
 
-describe("isSecure", () => {
+describe("securityOf", () => {
 	it.each([
-		["https://example.com/", true],
-		["http://example.com/", false],
-		["http://localhost:5173/https://", false],
-		["about:blank", false],
-		["chrome-extension://abc/popup.html", false],
-	])("says whether %s is secure: %s", (url, secure) => {
-		expect(isSecure(url)).toBe(secure)
+		["https://example.com/", false, "Secure"],
+		["https://example.com/", true, "CertificateError"],
+		["http://example.com/", false, "NotSecure"],
+		["http://example.com/", true, "NotSecure"],
+		["http://localhost:5173/https://", false, "NotSecure"],
+		["about:blank", false, "NotSecure"],
+		["chrome-extension://abc/popup.html", false, "NotSecure"],
+	] as const)("says %s with a certificate error %s is %s", (url, certificateError, security) => {
+		expect(securityOf({ url, certificateError })).toBe(security)
 	})
 })
 
@@ -62,5 +64,13 @@ describe("promptWish", () => {
 		],
 	] as const)("says %j as “%s”", (permissions, wish) => {
 		expect(promptWish(permissions)).toBe(wish)
+	})
+
+	it("names the app a link opens in, else the kind of link", () => {
+		expect(promptWish(["Apps"], { scheme: "zoommtg", app: "zoom.us" })).toBe("open zoom.us")
+		expect(promptWish(["Apps"], { scheme: "vscode", app: null })).toBe(
+			"open a vscode: link in another app",
+		)
+		expect(promptWish(["Apps"])).toBe("open a link in another app")
 	})
 })

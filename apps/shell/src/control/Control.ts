@@ -32,10 +32,18 @@ import {
 	PROTOCOL_VERSION,
 } from "@bark/control"
 import { NOT_IN_CODE } from "@bark/control/reference"
-import { DiscoveryJson, discoveryFile, socketPath, socketPid } from "@bark/control/paths"
+import {
+	DiscoveryJson,
+	discoveryFile,
+	socketDirProblem,
+	type SocketDirProblem,
+	socketPath,
+	socketPid,
+} from "@bark/control/paths"
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer"
 import {
 	Cause,
+	Data,
 	Effect,
 	FiberHandle,
 	FileSystem,
@@ -50,7 +58,7 @@ import { RpcSerialization, RpcServer } from "effect/rpc"
 import { SocketServer } from "effect/socket"
 import { Desktop } from "../engine/Desktop.ts"
 import { Engine } from "../engine/Engine.ts"
-import { readFileSync, rmSync } from "node:fs"
+import { lstatSync, readFileSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
 import { type CallAnswer, runCode } from "./code.ts"
@@ -123,6 +131,12 @@ type Sensitive =
 const OUTSIDE_THE_PAGE: ReadonlySet<string> = new Set(["tab_select", "tab_close", "tab_move"])
 
 const fail = (reason: ControlError["reason"], message: string) => new ControlError({ reason, message })
+
+/** The socket's directory is not the user's alone (`socketDirProblem`), so agent control does not start. */
+class SocketDirUnsafe extends Data.TaggedError("SocketDirUnsafe")<{ readonly problem: string }> {}
+
+/** A directory of the user's own that is still open to others, which making it private puts right. */
+const OPEN_TO_OTHERS: SocketDirProblem = "can be entered by other users"
 
 /** The site a boost request names, as a host (`example.com`) or a URL on it. */
 const boostSiteOf = (site: string) => boostHostOf(site.includes("://") ? site : `https://${site}`)
@@ -256,6 +270,24 @@ export const serveControl = Effect.gen(function* () {
 		})
 
 	/**
+	 * Agents do not act in the Private profile: what acts on the profile on screen (opening a tab, an
+	 * action, its extensions and boosts) waits until another profile is on screen. Its tabs are not
+	 * theirs to see (`private.ts`), so a request for one of them finds no such tab.
+	 */
+	const outsidePrivate = Effect.suspend(() =>
+		browser.privateOnScreen()
+			? Effect.fail(fail("NotAvailable", "A Private profile is on screen, which agents cannot use"))
+			: Effect.void,
+	)
+
+	/** Fails for any of the tabs that is the Private profile's, as for a tab that is not there. */
+	const visibleTabs = (tabs: ReadonlyArray<TabId>) =>
+		Effect.suspend(() => {
+			const hidden = tabs.find(browser.isPrivateTab)
+			return hidden === undefined ? Effect.void : Effect.fail(fail("NoSuchTab", `No tab ${hidden}`))
+		})
+
+	/**
 	 * Asks the user. With `untilStopped` false there is no Allow Until Stopped, and an earlier one does not
 	 * answer for it: each time is asked about.
 	 */
@@ -356,7 +388,7 @@ export const serveControl = Effect.gen(function* () {
 	/** Agents may open the web, never local files or scripts by URL; sensitive sites ask first. */
 	const allowedUrl = (client: number, input: string) =>
 		Effect.gen(function* () {
-			const url = resolveInput(input)
+			const url = resolveInput(input, browser.agentState().searchEngine)
 			// Only the web: no files, scripts, `view-source:` or other browser and extension pages.
 			if (!/^https?:\/\//i.test(url) && url !== "about:blank")
 				return yield* fail(
@@ -368,7 +400,7 @@ export const serveControl = Effect.gen(function* () {
 		})
 
 	const handlers = ControlRpcs.of({
-		state: (_, { client }) => enterBrowser(client.id, "state").pipe(Effect.map(browser.state)),
+		state: (_, { client }) => enterBrowser(client.id, "state").pipe(Effect.map(browser.agentState)),
 		watch: (_, { client }) =>
 			Stream.unwrap(
 				enterBrowser(client.id, "watch").pipe(
@@ -376,8 +408,10 @@ export const serveControl = Effect.gen(function* () {
 						Stream.callback<BrowserState>((queue) =>
 							Effect.acquireRelease(
 								Effect.sync(() => {
-									Queue.offerUnsafe(queue, browser.state())
-									return browser.onChange(() => Queue.offerUnsafe(queue, browser.state()))
+									Queue.offerUnsafe(queue, browser.agentState())
+									return browser.onChange(() =>
+										Queue.offerUnsafe(queue, browser.agentState()),
+									)
 								}),
 								(unsubscribe) => Effect.sync(unsubscribe),
 							),
@@ -388,8 +422,9 @@ export const serveControl = Effect.gen(function* () {
 		tab_open: ({ url, background, zone, group }, { client }) =>
 			Effect.gen(function* () {
 				yield* enterBrowser(client.id, "tab_open")
+				yield* outsidePrivate
 				const resolved = yield* allowedUrl(client.id, url)
-				if (group !== undefined && !browser.state().groups.some((each) => each.id === group))
+				if (group !== undefined && !browser.agentState().groups.some((each) => each.id === group))
 					return yield* fail("NotAvailable", `No group ${group}`)
 				const tab = browser.openTab("about:blank", background !== true, zone ?? "Today")
 				if (group !== undefined) browser.addToGroup(group, [tab])
@@ -442,9 +477,10 @@ export const serveControl = Effect.gen(function* () {
 		group_create: ({ name, color, tabs }, { client }) =>
 			Effect.gen(function* () {
 				yield* enterBrowser(client.id, "group_create")
+				yield* visibleTabs(tabs ?? [])
 				const id = browser.createGroup(name, color ?? "Purple", tabs ?? [])
 				return (
-					browser.state().groups.find((each) => each.id === id) ?? {
+					browser.agentState().groups.find((each) => each.id === id) ?? {
 						id,
 						name,
 						color: color ?? "Purple",
@@ -454,18 +490,36 @@ export const serveControl = Effect.gen(function* () {
 				)
 			}),
 		group_add: ({ group, tabs }, { client }) =>
-			enterBrowser(client.id, "group_add").pipe(Effect.map(() => browser.addToGroup(group, tabs))),
+			enterBrowser(client.id, "group_add").pipe(
+				Effect.andThen(visibleTabs(tabs)),
+				Effect.andThen(
+					Effect.suspend(() =>
+						browser.agentState().groups.some((each) => each.id === group)
+							? Effect.sync(() => browser.addToGroup(group, tabs))
+							: Effect.fail(fail("NotAvailable", `No group ${group}`)),
+					),
+				),
+			),
 		group_ungroup: ({ tabs }, { client }) =>
-			enterBrowser(client.id, "group_ungroup").pipe(Effect.map(() => browser.ungroup(tabs))),
+			enterBrowser(client.id, "group_ungroup").pipe(
+				Effect.andThen(visibleTabs(tabs)),
+				Effect.map(() => browser.ungroup(tabs)),
+			),
 		group_close: ({ group }, { client }) =>
 			enterBrowser(client.id, "group_close").pipe(
-				Effect.map(() => browser.forAgent(() => browser.closeGroup(group))),
+				Effect.andThen(
+					Effect.suspend(() =>
+						browser.agentState().groups.some((each) => each.id === group)
+							? Effect.sync(() => browser.forAgent(() => browser.closeGroup(group)))
+							: Effect.fail(fail("NotAvailable", `No group ${group}`)),
+					),
+				),
 			),
 
 		action_list: (_, { client }) =>
 			enterBrowser(client.id, "action_list").pipe(
 				Effect.map(() => {
-					const state = browser.state()
+					const state = browser.agentState()
 					return ACTIONS.map((action) => ({
 						id: action.id,
 						title: action.title,
@@ -476,10 +530,11 @@ export const serveControl = Effect.gen(function* () {
 			),
 		action_run: ({ id }, { client }) =>
 			enterBrowser(client.id, "action_run").pipe(
+				Effect.andThen(outsidePrivate),
 				// Most actions act on the active tab, so its site is asked about as a tab request's is.
 				Effect.andThen(Effect.suspend(() => guardSite(client.id, activeUrl()))),
 				Effect.andThen(
-					actionAvailable(id, browser.state())
+					actionAvailable(id, browser.agentState())
 						? Effect.sync(() =>
 								browser.forAgent(() =>
 									browser.run(ShellCommand.cases.RunAction.make({ id })),
@@ -528,6 +583,7 @@ export const serveControl = Effect.gen(function* () {
 		extension_install: ({ id }, { client }) =>
 			Effect.gen(function* () {
 				yield* enterBrowser(client.id, "extension_install")
+				yield* outsidePrivate
 				yield* ask(client.id, "extensions", "Install an extension?", `Chrome Web Store id ${id}`)
 				yield* browser
 					.installExtension(id)
@@ -540,18 +596,21 @@ export const serveControl = Effect.gen(function* () {
 		extension_uninstall: ({ id }, { client }) =>
 			Effect.gen(function* () {
 				yield* enterBrowser(client.id, "extension_uninstall")
-				const name = browser.state().extensions.find((each) => each.id === id)?.name
+				yield* outsidePrivate
+				const name = browser.agentState().extensions.find((each) => each.id === id)?.name
 				if (name === undefined) return yield* fail("NotAvailable", `No extension ${id}`)
 				yield* ask(client.id, "extensions", `Remove ${name}?`, `Extension ${id}`)
 				browser.uninstallExtension(id)
 			}),
 		extension_pin: ({ id, pinned }, { client }) =>
 			enterBrowser(client.id, "extension_pin").pipe(
+				Effect.andThen(outsidePrivate),
 				Effect.map(() => browser.setExtensionPinned(id, pinned)),
 			),
 		extension_popup: ({ id }, { client }) =>
 			Effect.gen(function* () {
 				yield* enterBrowser(client.id, "extension_popup")
+				yield* outsidePrivate
 				if (isPasswordManager(id))
 					yield* ask(
 						client.id,
@@ -577,17 +636,22 @@ export const serveControl = Effect.gen(function* () {
 		downloads: (_, { client }) =>
 			enterBrowser(client.id, "downloads").pipe(
 				Effect.map(() =>
-					browser.state().downloads.map((download) => ({
+					browser.agentState().downloads.map((download) => ({
 						...download,
 						path: join(desktop.path("downloads"), download.name),
 					})),
 				),
 			),
 
-		boost_list: (_, { client }) => enterBrowser(client.id, "boost_list").pipe(Effect.map(browser.boosts)),
+		boost_list: (_, { client }) =>
+			enterBrowser(client.id, "boost_list").pipe(
+				Effect.andThen(outsidePrivate),
+				Effect.map(browser.boosts),
+			),
 		boost_save: ({ site, ...fields }, { client }) =>
 			Effect.gen(function* () {
 				yield* enterBrowser(client.id, "boost_save")
+				yield* outsidePrivate
 				const host = boostSiteOf(site)
 				if (host === null || !isBoostableHost(host))
 					return yield* fail("Invalid", `${site} is not a site that can be boosted`)
@@ -619,6 +683,7 @@ export const serveControl = Effect.gen(function* () {
 		boost_delete: ({ site }, { client }) =>
 			Effect.gen(function* () {
 				yield* enterBrowser(client.id, "boost_delete")
+				yield* outsidePrivate
 				const host = boostSiteOf(site)
 				const boost = browser.boosts().find((each) => each.host === host)
 				if (boost === undefined) return yield* fail("NotAvailable", `No boost for ${site}`)
@@ -739,7 +804,8 @@ export const serveControl = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "upload", tab)
 				yield* guardRef(client.id, id, ref)
-				yield* ask(client.id, "upload", "Upload files to this page?", files.join("\n"))
+				// Each upload is asked about: an earlier Allow would otherwise hand over any other file too.
+				yield* ask(client.id, "upload", "Upload files to this page?", files.join("\n"), false)
 				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.upload(id, ref, files))
 			}),
 		wait: ({ tab, text, textGone, ref, load: untilLoaded, ms, timeout }, { client }) =>
@@ -763,11 +829,13 @@ export const serveControl = Effect.gen(function* () {
 		eval: ({ tab, expression }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "eval", tab)
+				// Each script is asked about, as a boost's is: the one allowed says nothing of the next.
 				yield* ask(
 					client.id,
 					"eval",
 					"Run JavaScript in this page?",
 					`On ${(yield* tabContents(id)).url()}:\n\n${expression.slice(0, 500)}`,
+					false,
 				)
 				return yield* pages.evaluate(id, expression).pipe(
 					Effect.timeoutOrElse({
@@ -912,12 +980,40 @@ export const serveControl = Effect.gen(function* () {
 		Layer.provide(NodeSocketServer.layer({ path: socket })),
 	)
 
+	/** Why the socket's directory is not the user's alone (`socketDirProblem`), or `null`. POSIX only. */
+	const privateDirProblem = (directory: string) =>
+		Effect.try({
+			try: () => {
+				const stats = lstatSync(directory)
+				return socketDirProblem(
+					{
+						isDirectory: stats.isDirectory(),
+						isSymbolicLink: stats.isSymbolicLink(),
+						uid: stats.uid,
+						mode: stats.mode,
+					},
+					process.getuid?.() ?? stats.uid,
+				)
+			},
+			catch: (cause) => new SocketDirUnsafe({ problem: String(cause) }),
+		})
+
 	const server = yield* FiberHandle.make<never, unknown>()
 	const start = Effect.gen(function* () {
 		const directory = dirname(socket)
 		const prepared = yield* Effect.gen(function* () {
 			yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
+			// A directory that is not the user's own is left alone: it is not made private, nor listened in.
+			if (process.platform !== "win32") {
+				const before = yield* privateDirProblem(directory)
+				if (before !== null && before !== OPEN_TO_OTHERS)
+					return yield* new SocketDirUnsafe({ problem: before })
+			}
 			yield* fs.chmod(directory, 0o700)
+			if (process.platform !== "win32") {
+				const after = yield* privateDirProblem(directory)
+				if (after !== null) return yield* new SocketDirUnsafe({ problem: after })
+			}
 			yield* fs.remove(socket, { force: true })
 			// Sockets of Bark processes that are gone, which a crash leaves behind.
 			for (const file of yield* fs.readDirectory(directory)) {

@@ -54,13 +54,14 @@ const decodeColor = Schema.decodeUnknownOption(Color)
 const decodeSidebar = Schema.decodeUnknownOption(
 	Schema.Struct({ sidebar: Schema.Struct({ containers: Schema.Array(Schema.Unknown) }) }),
 )
-const decodeContainer = Schema.decodeUnknownOption(
-	Schema.Struct({
-		spaces: Schema.Array(Schema.Unknown),
-		items: Schema.Array(Schema.Unknown),
-		topAppsContainerIDs: Schema.optionalKey(Schema.Array(Schema.Unknown)),
-	}),
-)
+const Container = Schema.Struct({
+	spaces: Schema.Array(Schema.Unknown),
+	items: Schema.Array(Schema.Unknown),
+	topAppsContainerIDs: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+})
+type Container = typeof Container.Type
+const decodeContainer = Schema.decodeUnknownOption(Container)
+const sizeOf = (container: Container) => container.items.length + container.spaces.length
 
 const strings = (values: ReadonlyArray<unknown>): ReadonlyArray<string> =>
 	values.filter((value): value is string => typeof value === "string")
@@ -134,11 +135,16 @@ export const parseArcSidebar = (
 	}
 	const sidebar = decodeSidebar(raw)
 	if (Option.isNone(sidebar)) return null
+	// On a Mac the first container is a `global` one and the second holds the library. Arc for Windows can
+	// write another that decodes too, empty, so the library is the one with the most in it.
 	const container = sidebar.value.sidebar.containers
-		.map((each) => decodeContainer(each))
-		.find(Option.isSome)
-	if (container === undefined) return null
-	const { items, spaces, topAppsContainerIDs = [] } = container.value
+		.flatMap((each) => Option.toArray(decodeContainer(each)))
+		.reduce<Container | null>(
+			(best, each) => (best === null || sizeOf(each) > sizeOf(best) ? each : best),
+			null,
+		)
+	if (container === null) return null
+	const { items, spaces, topAppsContainerIDs = [] } = container
 
 	const records = new Map<string, Record>()
 	for (const each of items) {

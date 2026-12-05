@@ -1,6 +1,12 @@
 import { DEFAULT_PROFILE_ID, DEFAULT_THEME_ID, ProfileId, ThemeId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { encodeSavedProfiles, profileDir, profilePartition, readProfiles } from "./profiles.ts"
+import {
+	encodeSavedProfiles,
+	profileDir,
+	profilePartition,
+	readableProfiles,
+	readProfiles,
+} from "./profiles.ts"
 
 const sky = ThemeId.make("sky")
 const work = {
@@ -33,6 +39,28 @@ describe("readProfiles", () => {
 	it("falls back to the first profile when the active one is gone", () => {
 		const saved = encodeSavedProfiles({ profiles: [work], active: DEFAULT_PROFILE_ID })
 		expect(readProfiles(saved, DEFAULT_THEME_ID).active).toBe(work.id)
+	})
+
+	it("leaves out a profile it cannot read and keeps the others", () => {
+		const text = JSON.stringify({
+			profiles: [
+				personal,
+				{ ...work, icon: { _tag: "Sticker", sticker: "dog" } },
+				{ ...work, id: "play" },
+			],
+			active: "play",
+		})
+		expect(readProfiles(text, DEFAULT_THEME_ID)).toEqual({
+			profiles: [personal, { ...work, id: "play" }],
+			active: "play",
+		})
+		expect(readableProfiles(text)).toBe("Partial")
+	})
+
+	it("tells a list read whole from one that cannot be read at all", () => {
+		const whole = encodeSavedProfiles({ profiles: [personal, work], active: work.id })
+		expect(readableProfiles(whole)).toBe("Whole")
+		expect(readableProfiles("not json")).toBe("Unreadable")
 	})
 })
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ACTIONS, actionAvailable, actionOf, actionTitle } from "./actions.ts"
+import { ACTIONS, actionAvailable, actionOf, actionTitle, privateOnScreen } from "./actions.ts"
 import {
 	extensionIdOf,
 	type BrowserState,
@@ -33,6 +33,7 @@ const tab = (id: string, overrides: Partial<Tab>): Tab => ({
 	problem: null,
 	waking: false,
 	snapshot: null,
+	certificateError: false,
 	...overrides,
 })
 
@@ -45,6 +46,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 			icon: { _tag: "Glyph", name: "home" },
 			tabs,
 			activeTabId: tabs[0]?.id ?? null,
+			private: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,
@@ -57,6 +59,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	addressBar: "TopBar",
 	overlay: null,
 	arcImport: null,
+	chromiumImport: null,
 	site: null,
 	prompt: null,
 	signIn: null,
@@ -77,13 +80,16 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	peek: null,
 	littleArcs: [],
 	defaultBrowser: true,
+	defaultBrowserRoute: "Direct",
 	usageSharing: true,
+	usageAsked: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
 	windowButtons: "System",
 	windowOpacity: 1,
 	windowTranslucency: "Live",
 	confirmQuit: true,
+	searchEngine: { _tag: "Google" },
 	...overrides,
 })
 
@@ -94,6 +100,7 @@ describe("actionAvailable", () => {
 		expect(available.toSorted()).toEqual(
 			[
 				"ImportFromArc",
+				"ImportBookmarks",
 				"NewTab",
 				"OpenLocation",
 				"OpenUiDevTools",
@@ -103,6 +110,7 @@ describe("actionAvailable", () => {
 				"EditTheme",
 				"ImportArcThemes",
 				"NewProfile",
+				"NewPrivateProfile",
 				"ShowDownloads",
 				"ShowArchive",
 				"ToggleAgentControl",
@@ -111,11 +119,43 @@ describe("actionAvailable", () => {
 				"ShowOnboarding",
 				"ShowShortcuts",
 				"ShowSettings",
+				"ClearBrowsingData",
 				"NewPullRequestsFolder",
 				"NewFolder",
 				"CheckForUpdates",
 			].toSorted(),
 		)
+	})
+
+	it("offers Close Private Profile only while there is one, and keeps it from what would keep its things", () => {
+		const personal = browser([], {})
+		expect(actionAvailable("NewPrivateProfile", personal)).toBe(true)
+		expect(actionAvailable("ClosePrivateProfile", personal)).toBe(false)
+		const privateId = ProfileId.make("private-1")
+		const privateProfile = {
+			id: privateId,
+			name: "Private",
+			themeId: DEFAULT_THEME_ID,
+			icon: { _tag: "Glyph" as const, name: "moon" as const },
+			tabs: [],
+			activeTabId: null,
+			private: true,
+		}
+		const beside = browser([], { profiles: [...personal.profiles, privateProfile] })
+		expect(privateOnScreen(beside)).toBe(false)
+		expect(actionAvailable("ClosePrivateProfile", beside)).toBe(true)
+		expect(actionAvailable("ShowArchive", beside)).toBe(true)
+		const inPrivate = { ...beside, activeProfileId: privateId }
+		expect(privateOnScreen(inPrivate)).toBe(true)
+		expect(actionAvailable("ClosePrivateProfile", inPrivate)).toBe(true)
+		for (const id of [
+			"EditTheme",
+			"ImportArcThemes",
+			"ImportFromArc",
+			"ShowArchive",
+			"NewPullRequestsFolder",
+		] as const)
+			expect(actionAvailable(id, inPrivate)).toBe(false)
 	})
 
 	it("names the address bar's move by where it is now", () => {

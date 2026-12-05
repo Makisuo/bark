@@ -1,14 +1,18 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { Effect, Layer } from "effect"
-import { app, nativeImage } from "electron"
+import { Cause, Effect, Layer } from "effect"
+import { app, crashReporter, dialog, nativeImage } from "electron"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Arc } from "./arc-import.ts"
+import { Chromium } from "./chromium-import.ts"
 import { ArchiveStore } from "./archive.ts"
 import { Browser } from "./browser.ts"
 import { serveControl } from "./control/Control.ts"
 import { CommandLineTool } from "./cli-install.ts"
 import { ElectronDesktop } from "./engine/electron/ElectronDesktop.ts"
 import { ElectronEngine } from "./engine/electron/ElectronEngine.ts"
+import { makeGate, MAX_STRAYS, STARTUP_LOG, startupFailureMessage } from "./failures.ts"
+import { quitWithoutAsking } from "./engine/electron/quitting.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
 import { IncomingLinks, listenForLinks } from "./links.ts"
@@ -18,6 +22,44 @@ import { Telemetry, TelemetryExport } from "./telemetry.ts"
 import { Updater } from "./updater.ts"
 
 app.setName("Bark")
+
+/**
+ * Logs a failure that escaped everything else (`failures.ts`). Until the browser is up it goes to the
+ * console; then through the browser's logger, which reports it when the user shares usage.
+ */
+let logStray = (what: string, cause: Cause.Cause<never>) => Effect.runSync(Effect.logError(what, cause))
+const strays = makeGate(MAX_STRAYS)
+/** BOUNDARY: whatever was thrown or rejected with. */
+const stray = (what: string, error: unknown) => {
+	if (!strays()) return
+	try {
+		logStray(what, Cause.die(error))
+	} catch {
+		// Logging it failed too: there is nothing left to tell, and throwing here would end the process.
+	}
+}
+process.on("uncaughtException", (error) => stray("Uncaught exception", error))
+process.on("unhandledRejection", (reason) => stray("Unhandled rejection", reason))
+const logStrays = Effect.gen(function* () {
+	const runFork = Effect.runForkWith(yield* Effect.context<never>())
+	logStray = (what, cause) => void runFork(Effect.logError(what, cause))
+})
+
+/**
+ * Bark could not start: says so in a dialog, with where the details were written, and exits, rather than
+ * running on with no window.
+ */
+const failToStart = (details: string) => {
+	let log: string | undefined = join(app.getPath("logs"), STARTUP_LOG)
+	try {
+		mkdirSync(app.getPath("logs"), { recursive: true })
+		writeFileSync(log, `${new Date().toISOString()}\n${details}\n`)
+	} catch {
+		log = undefined
+	}
+	dialog.showErrorBox("Bark could not start", startupFailureMessage(log))
+	app.exit(1)
+}
 
 /**
  * Bark's icon in the Dock and the About panel. Run as `electron .`, the app is Electron's own bundle,
@@ -42,6 +84,10 @@ void app.whenReady().then(() => {
 // A separate profile (cookies, extensions, history) for development and tests.
 if (process.env.BARK_PROFILE_DIR !== undefined) app.setPath("userData", process.env.BARK_PROFILE_DIR)
 
+// A native crash, Bark's own or one of its processes', leaves a minidump in the profile's `Crashpad` folder
+// to look at; nothing is uploaded. That a process went is reported, without the dump (`processGoneUsage`).
+crashReporter.start({ uploadToServer: false })
+
 // Before anything else: the link another app launched Bark to open arrives before the app is ready.
 const links = listenForLinks(process.argv)
 
@@ -49,8 +95,9 @@ const links = listenForLinks(process.argv)
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
 /**
- * Asked to stop (`kill`, Ctrl+C), quit as the menu's Quit does. A quit that has not finished in a few
- * seconds exits anyway: a half-quit Bark would keep its profile while another one starts in it.
+ * Asked to stop (`kill`, Ctrl+C), quit as the menu's Quit does, without asking about downloads in progress:
+ * nobody may be there to answer. A quit that has not finished in a few seconds exits anyway: a half-quit
+ * Bark would keep its profile while another one starts in it.
  */
 const QUIT_DEADLINE_MS = 5_000
 let quitting = false
@@ -58,11 +105,12 @@ const quit = () => {
 	if (quitting) return
 	quitting = true
 	setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
-	app.quit()
+	quitWithoutAsking()
 }
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, quit)
-app.on("before-quit", () => {
-	if (!quitting) {
+// A quit the browser stopped to ask about downloads (`Desktop.guardQuit`) has not started yet.
+app.on("before-quit", (event) => {
+	if (!quitting && !event.defaultPrevented) {
 		quitting = true
 		setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
 	}
@@ -75,12 +123,17 @@ app.on("before-quit", () => {
  */
 const Platform = Layer.mergeAll(ElectronEngine, ElectronDesktop)
 
-const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscard(serveControl)).pipe(
+const Main = Layer.mergeAll(
+	Layer.effectDiscard(installMenu),
+	Layer.effectDiscard(serveControl),
+	Layer.effectDiscard(logStrays),
+).pipe(
 	Layer.provide(Browser.layer),
 	Layer.provide(ArchiveStore.layer),
 	Layer.provideMerge(
 		Layer.mergeAll(
 			Arc.layer,
+			Chromium.layer,
 			CommandLineTool.layer,
 			GitHub.layer,
 			Haptics.layer,
@@ -95,7 +148,14 @@ const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscar
 	Layer.provideMerge(Layer.mergeAll(NodeServices.layer, Platform)),
 )
 
+// Building the layers is starting Bark: a failure there (not a quit, which interrupts) is one to start.
 Layer.launch(Main).pipe(
-	Effect.tapCause((cause) => Effect.logError("Bark stopped", cause)),
+	Effect.tapCause((cause) =>
+		Cause.hasInterruptsOnly(cause)
+			? Effect.void
+			: Effect.logError("Bark could not start", cause).pipe(
+					Effect.andThen(Effect.sync(() => failToStart(Cause.pretty(cause)))),
+				),
+	),
 	Effect.runFork,
 )

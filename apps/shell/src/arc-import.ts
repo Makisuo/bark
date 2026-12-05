@@ -1,6 +1,8 @@
 /**
  * Arc, as the import reads it from disk and from the Keychain: its sidebar (`arc.ts`), its cookies and
- * its Web Store extensions (`arc-profile.ts`). `browser.ts` shows the result and does the importing.
+ * its Web Store extensions (`arc-profile.ts`). `browser.ts` shows the result and does the importing. Arc
+ * keeps its files in one folder on macOS and in its package's folder on Windows (`arcDirectoriesOf`).
+ * Its cookies come over on macOS alone, where the Keychain has their key.
  */
 import { type ArcCookies, ArcImport } from "@bark/protocol"
 import { Context, Data, Effect, FileSystem, Layer, Option, Schema, Stream } from "effect"
@@ -12,6 +14,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { parseArcSidebar } from "./arc.ts"
+import { arcDirectoriesOf, placesFrom } from "./places.ts"
 import {
 	arcExtensions,
 	cookieDetails,
@@ -23,9 +26,9 @@ import {
 	siteOf,
 } from "./arc-profile.ts"
 
-/** Where Arc keeps its sidebar, the icons of what is in it, and its Chromium profile. */
-const ARC_DIR = join(homedir(), "Library", "Application Support", "Arc")
-const PROFILE_DIR = join(ARC_DIR, "User Data", "Default")
+/** Arc's sidebar file in the folder where Arc keeps its sidebar, the icons of what is in it, and its profile. */
+const sidebarFileIn = (arcDir: string) => join(arcDir, "StorableSidebar.json")
+const profileDirIn = (arcDir: string) => join(arcDir, "User Data", "Default")
 
 /**
  * BOUNDARY: a file that may be missing reads as `null`. Read synchronously: the parsers of Arc's sidebar
@@ -41,12 +44,14 @@ const readBytes = (file: string): Buffer | null => {
 }
 
 /** An Arc item's cached icon (named by the MD5 of its id) as a data URL, or `null` when Arc has none. */
-const arcFavicon = (id: string): string | null => {
-	const bytes = readBytes(
-		join(ARC_DIR, "SidebarItemsFaviconCache", createHash("md5").update(id).digest("hex")),
-	)
-	return bytes === null ? null : `data:image/png;base64,${bytes.toString("base64")}`
-}
+const arcFavicon =
+	(arcDir: string) =>
+	(id: string): string | null => {
+		const bytes = readBytes(
+			join(arcDir, "SidebarItemsFaviconCache", createHash("md5").update(id).digest("hex")),
+		)
+		return bytes === null ? null : `data:image/png;base64,${bytes.toString("base64")}`
+	}
 
 /** Arc's sidebar file could not be read: `missing` when Arc is not on this Mac. */
 class ArcUnreadable extends Data.TaggedError("ArcUnreadable")<{
@@ -76,15 +81,44 @@ export class Arc extends Context.Service<Arc>()("bark/Arc", {
 	make: Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+		const places = placesFrom(process.env, homedir())
+
+		/**
+		 * The folder Arc keeps its files in on this computer, the first of the places it may be that has
+		 * its sidebar or its profile, or none when Arc is not here.
+		 */
+		const directory = Effect.gen(function* () {
+			const packages =
+				process.platform === "win32"
+					? yield* fs
+							.readDirectory(join(places.localAppData, "Packages"))
+							.pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+					: []
+			for (const candidate of arcDirectoriesOf(process.platform, places, packages)) {
+				const found = yield* Effect.all([
+					fs.exists(sidebarFileIn(candidate)),
+					fs.exists(join(candidate, "User Data")),
+				]).pipe(Effect.orElseSucceed(() => [false, false]))
+				if (found.some(Boolean)) return Option.some(candidate)
+			}
+			return Option.none<string>()
+		}).pipe(Effect.withSpan("Arc.directory"))
+
+		/** Arc's sidebar file, where the themes of its spaces are, when Arc is here. */
+		const sidebarFile = directory.pipe(Effect.map(Option.map(sidebarFileIn)))
 
 		/**
 		 * Arc's cookies (not partitioned ones, which Bark cannot set) and the database's version, read from
 		 * a copy since Arc keeps the file locked while it runs. The copy goes once it is read.
 		 */
 		const readCookieRows = Effect.gen(function* () {
-			const directory = yield* fs.makeTempDirectoryScoped({ prefix: "bark-arc-" })
-			const copy = join(directory, "Cookies")
-			yield* fs.copyFile(join(PROFILE_DIR, "Cookies"), copy)
+			const arcDir = yield* directory.pipe(
+				Effect.flatMap(Effect.fromOption),
+				Effect.mapError(() => new ArcImportProblem({ message: "Arc isn't on this computer." })),
+			)
+			const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "bark-arc-" })
+			const copy = join(temporary, "Cookies")
+			yield* fs.copyFile(join(profileDirIn(arcDir), "Cookies"), copy)
 			const database = yield* Effect.acquireRelease(
 				Effect.try(() => new DatabaseSync(copy, { readOnly: true })),
 				(opened) => Effect.sync(() => opened.close()),
@@ -101,8 +135,12 @@ export class Arc extends Context.Service<Arc>()("bark/Arc", {
 			})
 		}).pipe(Effect.scoped, Effect.mapError(cookiesProblem), Effect.withSpan("Arc.readCookieRows"))
 
-		/** How many of Arc's cookies are still good, and for how many sites; `null` when there are none. */
-		const countCookies = readCookieRows.pipe(
+		/**
+		 * How many of Arc's cookies are still good, and for how many sites; `null` when there are none, or
+		 * off macOS, where Bark has no way to their key.
+		 */
+		const countCookies: Effect.Effect<ArcCookies | null> = readCookieRows.pipe(
+			Effect.filterOrFail(() => process.platform === "darwin"),
 			Effect.map(({ rows }): ArcCookies | null => {
 				const now = Date.now() / 1000
 				const live = rows.filter((row) => {
@@ -119,32 +157,36 @@ export class Arc extends Context.Service<Arc>()("bark/Arc", {
 			Effect.orElseSucceed(() => null),
 		)
 
-		const readSidebar = fs.readFileString(join(ARC_DIR, "StorableSidebar.json")).pipe(
-			Effect.mapError(
-				(error) =>
-					new ArcUnreadable({
-						missing: error.reason._tag === "NotFound",
-						reason: error.message,
-					}),
-			),
-		)
+		const readSidebar = (arcDir: string) =>
+			fs.readFileString(sidebarFileIn(arcDir)).pipe(
+				Effect.mapError(
+					(error) =>
+						new ArcUnreadable({
+							missing: error.reason._tag === "NotFound",
+							reason: error.message,
+						}),
+				),
+			)
 
 		/** What the import sheet shows once Arc is read: the library, or why there is none. */
 		const readLibrary = Effect.fn("Arc.readLibrary")(
 			function* (installedExtensions: ReadonlySet<string>) {
-				const sidebar = parseArcSidebar(yield* readSidebar, arcFavicon)
+				const arcDir = yield* directory
+				if (Option.isNone(arcDir)) return ArcImport.cases.NotFound.make({})
+				const sidebar = parseArcSidebar(yield* readSidebar(arcDir.value), arcFavicon(arcDir.value))
 				if (sidebar === null)
 					return ArcImport.cases.Failed.make({
 						reason: "Arc's sidebar is in a format Bark doesn't know.",
 					})
 				const cookies = yield* countCookies
-				const preferences = readBytes(join(PROFILE_DIR, "Secure Preferences"))
+				const profileDir = profileDirIn(arcDir.value)
+				const preferences = readBytes(join(profileDir, "Secure Preferences"))
 				const extensions =
 					preferences === null
 						? []
 						: arcExtensions(
 								preferences.toString("utf8"),
-								(path) => readBytes(join(PROFILE_DIR, "Extensions", path)),
+								(path) => readBytes(join(profileDir, "Extensions", path)),
 								installedExtensions,
 							)
 				return ArcImport.cases.Ready.make({ library: { ...sidebar, cookies, extensions } })
@@ -218,7 +260,7 @@ export class Arc extends Context.Service<Arc>()("bark/Arc", {
 			return set.reduce((sum: number, each) => sum + each, 0)
 		})
 
-		return { readLibrary, importCookies }
+		return { directory, sidebarFile, readLibrary, importCookies }
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(NodeServices.layer))

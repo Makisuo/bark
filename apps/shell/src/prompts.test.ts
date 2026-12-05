@@ -12,7 +12,7 @@ const recorder = () => {
 	return { answers, respond: (granted: boolean) => void answers.push(granted) }
 }
 
-const camera = { tab: TAB, origin: MEET, embedder: null, permissions: ["Camera"] } as const
+const camera = { tab: TAB, origin: MEET, embedder: null, permissions: ["Camera"], link: null } as const
 
 describe("makePrompts", () => {
 	it("prompts for a tab's requests one after another, in the order they came", () => {

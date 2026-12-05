@@ -58,7 +58,7 @@ import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import { AgentOrb, type OrbLook } from "./AgentOrb.ts"
-import { Favicon, type Glyph, Icon, Mark, ProfileIconView } from "./Icon.ts"
+import { Favicon, type Glyph, Icon, Mark, ProfileMark } from "./Icon.ts"
 import { Spark } from "./Spark.ts"
 import { problemText } from "./page-problem.ts"
 import { makeRowCache } from "./row-cache.ts"
@@ -1459,7 +1459,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	// The line parts Pinned from Today, so with nothing pinned it goes; the row stays while Clear has work.
 	const parted = pinnedRows.length > 0 || folders.length > 0 || dragging
 	return h.div
-		.class("profile-pane", active && "active")
+		.class("profile-pane", active && "active", profile.private && "private")
 		.attr("aria-label", profile.name)
 		.prop("inert", !active)
 		.children(
@@ -1478,17 +1478,40 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 									),
 								),
 				),
-			h.button
-				.class("profile-header")
-				.attrs({ title: `Rename ${profile.name} or Change Its Icon`, "aria-haspopup": "dialog" })
-				.on("click", ({ x, y }) => AppMessage.ClickedProfileName({ id: profile.id, x, y }))
-				.on("contextmenu", ({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }), {
-					preventDefault: true,
-				})
-				.children(
-					ProfileIconView(h, profile.icon),
-					h.span.class("profile-header-name").children(profile.name),
-				),
+			profile.private
+				? // The Private profile is not renamed: it says what it is, and its menu closes it.
+					h.div
+						.class("profile-header", "private")
+						.attr(
+							"title",
+							"Private: nothing here is kept, and it all goes when you close it or quit",
+						)
+						.on(
+							"contextmenu",
+							({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }),
+							{ preventDefault: true },
+						)
+						.children(
+							ProfileMark(h, profile),
+							h.span.class("profile-header-name").children(profile.name),
+							h.span.class("private-note").children("Nothing is kept"),
+						)
+				: h.button
+						.class("profile-header")
+						.attrs({
+							title: `Rename ${profile.name} or Change Its Icon`,
+							"aria-haspopup": "dialog",
+						})
+						.on("click", ({ x, y }) => AppMessage.ClickedProfileName({ id: profile.id, x, y }))
+						.on(
+							"contextmenu",
+							({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }),
+							{ preventDefault: true },
+						)
+						.children(
+							ProfileMark(h, profile),
+							h.span.class("profile-header-name").children(profile.name),
+						),
 			h.div
 				.class("tab-scroll")
 				// The list's rows glide inside its group, which clips them to the list (`styles.css`).
@@ -1543,20 +1566,21 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
  */
 const ProfileButton = (h: H, profile: Profile, active: boolean, editing: boolean) =>
 	h.button
-		.class("space", active && "active", active && editing && "editing")
+		.class("space", active && "active", active && editing && "editing", profile.private && "private")
 		.attrs({
-			title: active ? `${profile.name}: Edit Theme` : profile.name,
+			// The Private profile always wears its own theme.
+			title: active && !profile.private ? `${profile.name}: Edit Theme` : profile.name,
 			"aria-label": profile.name,
 			"aria-current": active ? "true" : "false",
 		})
 		// The active profile's icon opens its theme, as clicking the space does in Arc.
 		// Another profile's icon is `SelectAtOnce`'s to send.
 		.attr("data-select-profile", active ? undefined : profile.id)
-		.on("click", () => (active ? AppMessage.ClickedSpace() : undefined))
+		.on("click", () => (active && !profile.private ? AppMessage.ClickedSpace() : undefined))
 		.on("contextmenu", ({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }), {
 			preventDefault: true,
 		})
-		.children(ProfileIconView(h, profile.icon))
+		.children(ProfileMark(h, profile))
 
 const MediaButton = (
 	h: H,
@@ -1707,6 +1731,7 @@ const TopBar = (h: H, model: AppModel) => {
 							address === ""
 								? h.span.class("address-placeholder").children("Search or Enter URL…")
 								: [
+										tab?.certificateError === true && NotSecure(h),
 										h.span.class("address-text").children(address),
 										title !== null &&
 											h.span.class("address-title").children(` / ${title}`),
@@ -1718,6 +1743,16 @@ const TopBar = (h: H, model: AppModel) => {
 			h.div.class("top-bar-end").children(browser !== null && PinnedExtensions(h, browser)),
 		)
 }
+
+/**
+ * Before the address, in either place, while the page's host is one whose untrusted certificate the user
+ * chose to visit anyway (Visit Anyway): as Chrome says it, in the site controls' warning colour.
+ */
+const NotSecure = (h: H) =>
+	h.span
+		.class("address-not-secure")
+		.attr("title", "Its certificate is not trusted, and you chose to visit it anyway")
+		.children(Icon(h, "unlocked"), "Not Secure")
 
 /**
  * The sidebar toggle, Back, Forward and Reload, wherever navigation is: in the top bar, or the sidebar's
@@ -1800,7 +1835,10 @@ const SidebarAddress = (h: H, model: AppModel) => {
 				.children(
 					address === ""
 						? h.span.class("address-placeholder").children("Search or Enter URL…")
-						: h.span.class("address-text").children(address),
+						: [
+								tab?.certificateError === true && NotSecure(h),
+								h.span.class("address-text").children(address),
+							],
 				),
 			browser !== null && PinnedExtensions(h, browser),
 			AddressActions(h, model),

@@ -67,6 +67,33 @@ describe("scrubText", () => {
 		)
 	})
 
+	it("hides a host written on its own, without taking a file or an attribute for one", () => {
+		expect(scrubText("getaddrinfo failed for intranet.acme.com")).toBe(
+			"getaddrinfo failed for [REDACTED:host]",
+		)
+		expect(scrubText("could not reach bank.example.co.uk:8443.")).toBe("could not reach [REDACTED:host].")
+		expect(scrubText("opened 'mail.corp' in a tab")).toBe("opened '[REDACTED:host]' in a tab")
+		expect(scrubText("checked barkbrowser.com")).toBe("checked barkbrowser.com")
+		for (const text of [
+			"Could not read sidebar.json",
+			"at main.js:12:4",
+			"compiled foo.ts and README.md",
+			"Bark.app quit",
+			"Browser.startProfile",
+			"service.name",
+			"telemetry.sdk.name",
+			"version 1.2.3",
+			"electron-updater.zip",
+		])
+			expect(scrubText(text)).toBe(text)
+	})
+
+	it("hides an extension's id", () => {
+		expect(scrubText("Could not load cjpalhdlnbpafiamejdnhcphjbkeiagm: gone")).toBe(
+			"Could not load [REDACTED:extension]: gone",
+		)
+	})
+
 	it("hides emails", () => {
 		expect(scrubText("signed in as ada.lovelace+bark@example.co.uk")).toBe(
 			"signed in as [REDACTED:email]",

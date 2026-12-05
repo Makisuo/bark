@@ -1,6 +1,13 @@
 import { DownloadId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { freeName, MAX_DOWNLOADS, restoredDownloads, type SavedDownload } from "./download-files.ts"
+import {
+	freeName,
+	isRisky,
+	keptDownloads,
+	MAX_DOWNLOADS,
+	restoredDownloads,
+	type SavedDownload,
+} from "./download-files.ts"
 
 describe("freeName", () => {
 	it("keeps a name nobody has", () => {
@@ -48,5 +55,33 @@ describe("restoredDownloads", () => {
 		const restored = restoredDownloads(many, () => true)
 		expect(restored).toHaveLength(MAX_DOWNLOADS)
 		expect(restored[0]?.id).toBe(`d${MAX_DOWNLOADS + 4}`)
+	})
+})
+
+describe("isRisky", () => {
+	it("knows the installers, apps and scripts, in any case", () => {
+		for (const name of ["Setup.DMG", "tool.pkg", "run.sh", "x.command", "app.exe", "a.AppImage", "s.ps1"])
+			expect(isRisky(name)).toBe(true)
+	})
+
+	it("leaves documents, pictures and archives alone", () => {
+		for (const name of ["report.pdf", "photo.jpg", "notes.txt", "source.zip", "README", ".sh"])
+			expect(isRisky(name)).toBe(false)
+	})
+
+	it("is not fooled by trailing dots or spaces", () => {
+		expect(isRisky("invoice.exe.")).toBe(true)
+		expect(isRisky("invoice.exe  ")).toBe(true)
+	})
+})
+
+describe("keptDownloads", () => {
+	it("never keeps the Private profile's downloads in downloads.json", () => {
+		const unsaved = new Set([DownloadId.make("private")])
+		const kept = keptDownloads(
+			[saved("private", "Completed", 2), saved("public", "Completed", 1)],
+			unsaved,
+		)
+		expect(kept.map((each) => each.id)).toEqual(["public"])
 	})
 })

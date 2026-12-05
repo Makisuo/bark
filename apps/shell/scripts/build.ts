@@ -63,33 +63,42 @@ for (const build of builds) {
 /**
  * The haptics helper (`native/haptics.swift`, run by `src/haptics.ts`), next to `main.js`. Without Swift's
  * compiler the browser builds anyway, and only the trackpad stays still.
+ *
+ * It and the Picture in Picture addon are built for both Apple Silicon and Intel, as one universal file
+ * each, so the arm64 and the x64 app (`scripts/pack-mac.sh`) take the same `dist/`, and for the oldest
+ * macOS Electron runs on, rather than for the Mac that builds them.
  */
 if (process.platform === "darwin") {
-	const swift = Bun.spawnSync(["swiftc", "-O", "native/haptics.swift", "-o", "dist/haptics"], {
-		stderr: "inherit",
-	})
-	if (swift.exitCode !== 0) console.warn("Could not build the haptics helper: the trackpad will stay still")
+	const MACOS = "12.0"
+	const ARCHS = ["arm64", "x86_64"] as const
+	const ok = (cmd: Array<string>) => Bun.spawnSync(cmd, { stderr: "inherit" }).exitCode === 0
+
+	const slices = ARCHS.map((arch) => ({ arch, out: `dist/haptics-${arch}` }))
+	const swift =
+		slices.every(({ arch, out }) =>
+			ok(["swiftc", "-O", "-target", `${arch}-apple-macos${MACOS}`, "native/haptics.swift", "-o", out]),
+		) && ok(["lipo", "-create", ...slices.map(({ out }) => out), "-output", "dist/haptics"])
+	for (const { out } of slices) Bun.spawnSync(["rm", "-f", out])
+	if (!swift) console.warn("Could not build the haptics helper: the trackpad will stay still")
 
 	// The Picture in Picture addon (`native/floating-pip.mm`, loaded by `src/engine/electron/floating-pip.ts`).
 	// It needs no Node headers: Electron provides the Node-API symbols when it loads it.
-	const pip = Bun.spawnSync(
-		[
-			"clang++",
-			"-fobjc-arc",
-			"-O2",
-			"-bundle",
-			"-undefined",
-			"dynamic_lookup",
-			"-framework",
-			"AppKit",
-			"native/floating-pip.mm",
-			"-o",
-			"dist/floating-pip.node",
-		],
-		{ stderr: "inherit" },
-	)
-	if (pip.exitCode !== 0)
-		console.warn("Could not build the Picture in Picture addon: it will stay off full-screen apps")
+	const pip = ok([
+		"clang++",
+		"-fobjc-arc",
+		"-O2",
+		"-bundle",
+		"-undefined",
+		"dynamic_lookup",
+		...ARCHS.flatMap((arch) => ["-arch", arch]),
+		`-mmacosx-version-min=${MACOS}`,
+		"-framework",
+		"AppKit",
+		"native/floating-pip.mm",
+		"-o",
+		"dist/floating-pip.node",
+	])
+	if (!pip) console.warn("Could not build the Picture in Picture addon: it will stay off full-screen apps")
 }
 
 export {}

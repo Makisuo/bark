@@ -3,7 +3,7 @@
  * own place in it (its paths, the system's appearance, being the default browser). Like `Engine`, the
  * browser reaches it only through this service; `electron/ElectronDesktop.ts` is Electron's.
  */
-import type { Scheme } from "@bark/protocol"
+import type { DefaultBrowserRoute, Scheme } from "@bark/protocol"
 import { Context, Data, type Effect, type Option, type Stream } from "effect"
 import type { HostWindow } from "./Engine.ts"
 
@@ -114,6 +114,11 @@ export interface DesktopDefinition {
 	readonly prefersReducedMotion: () => boolean
 	/** The app stopped being the active one (another app, or hidden). */
 	readonly resigned: Stream.Stream<void>
+	/**
+	 * Asked first as the app starts to quit, however it was asked to (⌘Q, the Dock, logging out): `false`
+	 * stops the quit before anything else hears of it. A quit on a signal does not ask.
+	 */
+	readonly guardQuit: (guard: () => boolean) => void
 	/** Called as the app starts to quit, before its windows close. */
 	readonly beforeQuit: (listener: () => void) => void
 	/** Called once the app's windows are closed and it is about to quit. */
@@ -124,9 +129,16 @@ export interface DesktopDefinition {
 	 */
 	readonly holdQuit: (work: Effect.Effect<void>) => void
 	readonly quit: () => void
-	readonly isDefaultBrowser: () => boolean
-	/** Asks the system to open http and https links in this app; the system may ask the person. */
-	readonly makeDefaultBrowser: () => void
+	/** Whether the system opens http and https links in this app; Windows and Linux are asked by a command. */
+	readonly isDefaultBrowser: Effect.Effect<boolean>
+	/**
+	 * Asks the system to open http and https links in this app. macOS asks the person to confirm, Linux
+	 * switches, and Windows, which lets no app switch itself, has Bark registered as a browser and opens
+	 * Settings ▸ Default apps at its page, where the person picks it.
+	 */
+	readonly makeDefaultBrowser: Effect.Effect<void>
+	/** How `makeDefaultBrowser` goes here, which the UI says before it is pressed. */
+	readonly defaultBrowserRoute: DefaultBrowserRoute
 }
 
 export class Desktop extends Context.Service<Desktop, DesktopDefinition>()("bark/Desktop") {}

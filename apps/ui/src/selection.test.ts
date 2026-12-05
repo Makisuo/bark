@@ -29,6 +29,7 @@ const tab = (id: string, overrides: Partial<Tab>): Tab => ({
 	problem: null,
 	waking: false,
 	snapshot: null,
+	certificateError: false,
 	...overrides,
 })
 
@@ -41,6 +42,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 			icon: { _tag: "Glyph", name: "home" },
 			tabs,
 			activeTabId: tabs[0]?.id ?? null,
+			private: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,
@@ -53,6 +55,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	addressBar: "TopBar",
 	overlay: null,
 	arcImport: null,
+	chromiumImport: null,
 	site: null,
 	prompt: null,
 	signIn: null,
@@ -73,13 +76,16 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	peek: null,
 	littleArcs: [],
 	defaultBrowser: true,
+	defaultBrowserRoute: "Direct",
 	usageSharing: true,
+	usageAsked: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
 	windowButtons: "System",
 	windowOpacity: 1,
 	windowTranslucency: "Live",
 	confirmQuit: true,
+	searchEngine: { _tag: "Google" },
 	...overrides,
 })
 

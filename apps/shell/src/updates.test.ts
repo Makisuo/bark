@@ -111,12 +111,37 @@ describe("installProblem", () => {
 
 describe("feedUrlOf", () => {
 	it("reads the latest release's feed unless told otherwise", () => {
-		expect(feedUrlOf({})).toBe(DEFAULT_FEED_URL)
-		expect(feedUrlOf({ BARK_UPDATE_URL: " " })).toBe(DEFAULT_FEED_URL)
-		expect(feedUrlOf({ BARK_UPDATE_URL: "http://localhost:8000/RELEASES.json" })).toBe(
+		expect(feedUrlOf({}, "arm64")).toBe(DEFAULT_FEED_URL)
+		expect(feedUrlOf({ BARK_UPDATE_URL: " " }, "arm64")).toBe(DEFAULT_FEED_URL)
+		expect(feedUrlOf({ BARK_UPDATE_URL: "http://localhost:8000/RELEASES.json" }, "x64")).toBe(
 			"http://localhost:8000/RELEASES.json",
 		)
-		expect(feedUrlOf({ BARK_UPDATES: "0", BARK_UPDATE_URL: "http://localhost:8000/x" })).toBeUndefined()
+		expect(
+			feedUrlOf({ BARK_UPDATES: "0", BARK_UPDATE_URL: "http://localhost:8000/x" }, "arm64"),
+		).toBeUndefined()
+	})
+
+	it("reads an Intel Mac's own feed, and Apple Silicon's under the name it always had", () => {
+		// The Apple Silicon Barks already installed read this one.
+		expect(feedUrlOf({}, "arm64")).toBe(
+			"https://github.com/Makisuo/bark-releases/releases/latest/download/RELEASES.json",
+		)
+		expect(feedUrlOf({}, "x64")).toBe(
+			"https://github.com/Makisuo/bark-releases/releases/latest/download/RELEASES-x64.json",
+		)
+	})
+
+	it("takes a feed from the environment only when it is on this machine", () => {
+		expect(feedUrlOf({ BARK_UPDATE_URL: "http://127.0.0.1:8000/RELEASES.json" }, "arm64")).toBe(
+			"http://127.0.0.1:8000/RELEASES.json",
+		)
+		expect(feedUrlOf({ BARK_UPDATE_URL: "https://updates.example/RELEASES.json" }, "arm64")).toBe(
+			DEFAULT_FEED_URL,
+		)
+		expect(feedUrlOf({ BARK_UPDATE_URL: "http://localhost.example/RELEASES.json" }, "arm64")).toBe(
+			DEFAULT_FEED_URL,
+		)
+		expect(feedUrlOf({ BARK_UPDATE_URL: "file:///tmp/RELEASES.json" }, "arm64")).toBe(DEFAULT_FEED_URL)
 	})
 })
 
@@ -164,7 +189,7 @@ describe("routeOf", () => {
 
 describe("releasesFeed", () => {
 	it("names the release Squirrel.Mac should update to, with its zip", () => {
-		const url = zipUrlOf("Makisuo/bark-releases", "0.1.3")
+		const url = zipUrlOf("Makisuo/bark-releases", "0.1.3", "arm64")
 		const feed = releasesFeed("0.1.3", url, new Date("2026-12-03T10:00:00Z"), "Faster tabs")
 		expect(url).toBe(
 			"https://github.com/Makisuo/bark-releases/releases/download/v0.1.3/Bark-0.1.3-arm64.zip",
@@ -178,6 +203,12 @@ describe("releasesFeed", () => {
 			name: "0.1.3",
 			url,
 		})
+	})
+
+	it("names the Intel zip in the Intel feed", () => {
+		expect(zipUrlOf("Makisuo/bark-releases", "0.1.3", "x64")).toBe(
+			"https://github.com/Makisuo/bark-releases/releases/download/v0.1.3/Bark-0.1.3-x64.zip",
+		)
 	})
 
 	it("refuses a version Squirrel could not compare", () => {

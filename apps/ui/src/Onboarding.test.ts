@@ -45,6 +45,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 			icon: { _tag: "Glyph", name: "home" },
 			tabs: [],
 			activeTabId: null,
+			private: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,
@@ -60,6 +61,8 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	prompt: null,
 	signIn: null,
 	arcImport,
+	// No Chrome here unless a test says so: the step for it goes by.
+	chromiumImport: { _tag: "Ready", profiles: [] },
 	partition: "persist:test",
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
@@ -77,13 +80,16 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	peek: null,
 	littleArcs: [],
 	defaultBrowser,
+	defaultBrowserRoute: "Direct",
 	usageSharing: true,
+	usageAsked: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
 	windowButtons: "System",
 	windowOpacity: 1,
 	windowTranslucency: "Live",
 	confirmQuit: true,
+	searchEngine: { _tag: "Google" },
 })
 
 const TestHtmlHost = Layer.succeed(
@@ -105,6 +111,10 @@ const InstantStepExit = WaitForStepExit.toLayer(
 )
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
+const usageSwitch = HtmlLocator.role("switch", { name: /^Share anonymous usage/ })
+/** Whether the welcome's switch for sharing usage reads as on: it is the one switch the step has. */
+const switchedOn = (root: { readonly query: (locator: Locator.Locator) => TestHost.TestNode | undefined }) =>
+	root.query(Locator.attr("aria-checked", "true")) !== undefined
 
 const mount = (rehearsing: boolean) => TestHost.mount(OnboardingNoDeps, { rehearsing })
 
@@ -183,6 +193,7 @@ describe("Onboarding", () => {
 				yield* press(/^Sign-ins/)
 				yield* press("Import 2 Tabs & 1 Extension")
 				expect(sent).toEqual([
+					{ _tag: "SetUsageSharing", enabled: true },
 					{
 						_tag: "ImportFromArc",
 						selection: {
@@ -195,6 +206,88 @@ describe("Onboarding", () => {
 				])
 				// The shell takes it up, and the step lets go without waiting for it to finish.
 				yield* says(browser({ _tag: "Importing", step: "Tabs", finished: 1, total: 2 }, true))
+				yield* press("Continue")
+				expect(root.model()?.step).toBe("Theme")
+			}),
+		))
+
+	it("says what is shared, and sends the user's answer only as they go on from the welcome", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				yield* says({
+					...browser({ _tag: "NotFound" }, true),
+					usageAsked: false,
+					usageSharing: false,
+				})
+				expect(root.text()).toContain("Never the pages you visit")
+				// Not asked yet, so the switch offers sharing.
+				expect(switchedOn(root)).toBe(true)
+				Locator.fire(root.get(usageSwitch), "click")
+				yield* TestHost.settle
+				expect(switchedOn(root)).toBe(false)
+				expect(sent).toEqual([])
+				yield* press("Get Started")
+				expect(sent).toEqual([{ _tag: "SetUsageSharing", enabled: false }])
+			}),
+		))
+
+	it("shows the choice made before when the welcome is shown again", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				yield* says({ ...browser({ _tag: "NotFound" }, true), usageSharing: false })
+				expect(switchedOn(root)).toBe(false)
+				yield* press("Get Started")
+				expect(sent).toEqual([{ _tag: "SetUsageSharing", enabled: false }])
+			}),
+		))
+
+	it("opens the privacy policy from the welcome, and stays on it", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				yield* says(browser({ _tag: "NotFound" }, true))
+				yield* press("What Bark shares")
+				expect(sent).toEqual([{ _tag: "ShowPrivacyPolicy" }])
+				expect(root.model()?.step).toBe("Welcome")
+			}),
+		))
+
+	it("brings the picked profile's bookmarks and history over from Chrome and its kind", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				const withChrome = (chromiumImport: BrowserState["chromiumImport"]): BrowserState => ({
+					...browser({ _tag: "NotFound" }, true),
+					chromiumImport,
+				})
+				yield* says(
+					withChrome({
+						_tag: "Ready",
+						profiles: [
+							{
+								id: "chrome",
+								browser: "Chrome",
+								name: "Person 1",
+								bookmarks: 12,
+								history: true,
+							},
+							{ id: "edge", browser: "Edge", name: "Profile 1", bookmarks: 3, history: true },
+						],
+					}),
+				)
+				yield* press("Get Started")
+				expect(root.model()?.step).toBe("Chromium")
+				// The profiles are a choice of one, as radio buttons.
+				Locator.fire(root.get(HtmlLocator.role("radio", { name: /^Edge/ })), "click")
+				yield* TestHost.settle
+				yield* press(/^History/)
+				yield* press("Import 3 Bookmarks")
+				expect(sent).toEqual([
+					{ _tag: "SetUsageSharing", enabled: true },
+					{
+						_tag: "ImportFromChromium",
+						selection: { profileId: "edge", bookmarks: true, history: false },
+					},
+				])
+				yield* says(withChrome({ _tag: "Importing", step: "Bookmarks" }))
 				yield* press("Continue")
 				expect(root.model()?.step).toBe("Theme")
 			}),
@@ -218,7 +311,10 @@ describe("Onboarding", () => {
 				yield* says(browser({ _tag: "NotFound" }, true))
 				yield* press("Get Started")
 				yield* press("Midnight")
-				expect(sent).toEqual([{ _tag: "SelectTheme", id: "midnight" }])
+				expect(sent).toEqual([
+					{ _tag: "SetUsageSharing", enabled: true },
+					{ _tag: "SelectTheme", id: "midnight" },
+				])
 			}),
 		))
 
@@ -237,6 +333,21 @@ describe("Onboarding", () => {
 			true,
 		))
 
+	it("says on Windows that Settings is where Bark is chosen, and opens it there", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				yield* says({ ...browser({ _tag: "NotFound" }, false), defaultBrowserRoute: "Settings" })
+				yield* press("Get Started")
+				yield* press("Continue")
+				expect(root.text()).toContain("Windows asks you to choose it there")
+				yield* press("Choose Bark in Settings")
+				expect(sent).toEqual([
+					{ _tag: "SetUsageSharing", enabled: true },
+					{ _tag: "RunAction", id: "MakeDefaultBrowser" },
+				])
+			}),
+		))
+
 	it("asks to be the default browser, and opens once it is or is not to be", () =>
 		onboarding(({ root, says, press, sent }) =>
 			Effect.gen(function* () {
@@ -245,7 +356,10 @@ describe("Onboarding", () => {
 				yield* press("Continue")
 				expect(root.model()?.step).toBe("Default")
 				yield* press("Make Bark the Default")
-				expect(sent).toEqual([{ _tag: "RunAction", id: "MakeDefaultBrowser" }])
+				expect(sent).toEqual([
+					{ _tag: "SetUsageSharing", enabled: true },
+					{ _tag: "RunAction", id: "MakeDefaultBrowser" },
+				])
 				expect(root.emitted).toEqual([])
 				// macOS asked, and was told yes: the step says so, and is still a step.
 				yield* says(browser({ _tag: "NotFound" }, true))

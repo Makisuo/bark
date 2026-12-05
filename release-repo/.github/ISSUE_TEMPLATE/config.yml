@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+    - name: Report a security vulnerability
+      url: https://github.com/Makisuo/bark-releases/security/advisories/new
+      about: Report it privately, not in a public issue.
+    - name: Bark's website
+      url: https://barkbrowser.com
+      about: What Bark is, and how it handles your data (barkbrowser.com/privacy).

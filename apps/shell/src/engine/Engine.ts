@@ -17,7 +17,7 @@
  *   one the person is asked (a permission, a sign-in, a device).
  */
 import type { CookieDetails } from "../arc-profile.ts"
-import type { Credentials, SitePermission, WindowTranslucency } from "@bark/protocol"
+import type { AppLink, Credentials, SitePermission, WindowTranslucency } from "@bark/protocol"
 import { Context, Data, Effect, type Option, Schema, type Scope, Stream } from "effect"
 import type { MenuItem } from "./Desktop.ts"
 
@@ -123,6 +123,10 @@ export type PageEvent = Data.TaggedEnum<{
 	}
 	/** The page's renderer went; `crashed` is false for one that ended cleanly. */
 	RendererGone: { readonly crashed: boolean }
+	/** The page has stopped answering input: its renderer is busy or stuck. */
+	Unresponsive: {}
+	/** A page that stopped answering answers again. */
+	Responsive: {}
 	AudioChanged: { readonly audible: boolean }
 	FaviconsChanged: { readonly favicons: ReadonlyArray<string> }
 	FoundInPage: { readonly requestId: number; readonly matches: number; readonly active: number }
@@ -204,12 +208,16 @@ export interface Page {
 	/** Loads the history's current entry, with Back and Forward as they were. */
 	readonly restore: (history: PageHistory) => void
 	readonly history: () => PageHistory
+	/** Forgets Back and Forward: the page it shows stays, as the history's only entry. */
+	readonly forgetHistory: () => void
 	readonly canGoBack: () => boolean
 	readonly canGoForward: () => boolean
 	readonly goBack: () => void
 	readonly goForward: () => void
 	readonly reload: () => void
 	readonly reloadIgnoringCache: () => void
+	/** Ends the page's renderer, stuck or not, and loads the page again in a new one. */
+	readonly forceReload: () => void
 
 	readonly focus: () => void
 	/** Closes the page; with `askFirst`, its `beforeunload` is asked first (`PageHandlers.beforeUnload`). */
@@ -306,6 +314,11 @@ export interface WindowOptions {
 /** A window of the browser's: a translucent frame the browser lays its views in. It starts hidden. */
 export interface HostWindow {
 	readonly events: Stream.Stream<WindowEvent>
+	/**
+	 * Asked as the window is closed by itself, not by the app quitting: `false` keeps it open, and the
+	 * `beforeClose` listeners are not called.
+	 */
+	readonly guardClose: (guard: () => boolean) => void
 	/** Called as the window starts to close, while its pages still answer. */
 	readonly beforeClose: (listener: () => void) => void
 	/** Called as the window's size changes, at once, so its views keep up with a live resize. */
@@ -350,6 +363,11 @@ export interface HostWindow {
 export interface PageMessage {
 	readonly page: Page
 	readonly fromMainFrame: boolean
+	/**
+	 * Whether it came from the UI's own document in a UI view's top frame (`createUiView`): only that may
+	 * speak for the UI, not a frame in it or a page it was somehow sent to.
+	 */
+	readonly fromUiDocument: boolean
 	// BOUNDARY: what the page sent, decoded by whoever listens on the channel.
 	readonly payload: unknown
 }
@@ -360,6 +378,8 @@ export interface PermissionRequest {
 	readonly requestingUrl: string
 	readonly mainFrame: boolean
 	readonly permissions: ReadonlyArray<SitePermission>
+	/** The link to open, when the page asks to open one in another app (`Apps`). */
+	readonly link: AppLink | null
 }
 
 interface PermissionCheck {
@@ -447,6 +467,17 @@ interface ExtensionHandlers {
 	readonly removeTab: (page: Page) => void
 	/** Opens the URLs; the browser has one window, so as tabs in it. */
 	readonly createWindow: (urls: ReadonlyArray<string>) => void
+	/** Whether to install an extension, asked before the Web Store's button or Settings installs one. */
+	readonly approveInstall: (request: ExtensionInstallRequest) => Effect.Effect<boolean>
+}
+
+/** An extension about to be installed, which the person is shown first. */
+export interface ExtensionInstallRequest {
+	readonly id: string
+	/** Its name, localized. */
+	readonly name: string
+	/** BOUNDARY: its `manifest.json` as the store or its file gave it, for `installWarnings` to decode. */
+	readonly manifest: unknown
 }
 
 interface ExtensionInfo {
@@ -459,8 +490,14 @@ interface ExtensionInfo {
 export interface Extensions {
 	readonly list: () => ReadonlyArray<ExtensionInfo>
 	readonly has: (id: string) => boolean
-	/** Installs it from the store the engine's extensions come from (the Chrome Web Store). */
-	readonly install: (id: string) => Effect.Effect<void, ExtensionInstallFailed>
+	/**
+	 * Installs it from the store the engine's extensions come from (the Chrome Web Store). With `ask`, it is
+	 * downloaded and the person asked first (`ExtensionHandlers.approveInstall`); `false` when they cancel.
+	 */
+	readonly install: (
+		id: string,
+		options?: { readonly ask: boolean },
+	) => Effect.Effect<boolean, ExtensionInstallFailed>
 	readonly uninstall: (id: string) => void
 	/** An extension was loaded or unloaded. */
 	readonly changes: Stream.Stream<void>
@@ -514,7 +551,16 @@ export interface Session {
 	readonly ready: Effect.Effect<void>
 	/** Clears the origin's cookies and storage, or everything without one. */
 	readonly clearData: (origin?: string) => Effect.Effect<void, SessionFailed>
+	/**
+	 * Clears every site's cookies and storage, as Clear Browsing Data does, but not what the origins in
+	 * `keep` stored: the extensions', whose settings and sign-ins are not browsing data.
+	 */
+	readonly clearSiteData: (keep: ReadonlyArray<string>) => Effect.Effect<void, SessionFailed>
+	/** Empties the HTTP cache. */
+	readonly clearCache: Effect.Effect<void, SessionFailed>
 	readonly setCookie: (cookie: CookieDetails) => Effect.Effect<void, SessionFailed>
+	/** Downloads `url` as a link to it would, with the session's cookies; `download` hears of it. */
+	readonly download: (url: string) => void
 	/** Fetches `url` as the session's pages would, with its cookies. */
 	readonly fetch: (url: string) => Effect.Effect<Response, SessionFailed>
 }
@@ -543,15 +589,29 @@ export interface CertificateHandlers {
 	) => Effect.Effect<Option.Option<number>>
 }
 
+/** One of the engine's processes that went without being asked to: its kind, and why it went. */
+export interface ProcessGone {
+	/** `Renderer`, `GPU`, `Utility`…, as the engine names them. */
+	readonly process: string
+	/** `crashed`, `oom`, `killed`, `launch-failed`…, as the engine names them. */
+	readonly reason: string
+}
+
 export interface EngineDefinition {
 	/** The engine's name and version, for the About panel. */
 	readonly version: string
+	/** The engine's processes that crashed or were killed, a page's renderer among them. */
+	readonly processesGone: Stream.Stream<ProcessGone>
 	readonly createWindow: (options: WindowOptions) => HostWindow
 	/** Whether any window of the app has the keyboard: a browser's, a popup's, detached DevTools. */
 	readonly hasFocus: () => boolean
 	/** The browser's window that has the keyboard, if one does. */
 	readonly focusedWindow: () => HostWindow | undefined
-	/** A view for the browser's own UI: transparent, with the UI's bridge, in the UI's own session. */
+	/**
+	 * A view for the browser's own UI: transparent, with the UI's bridge, in the UI's own session. It stays
+	 * on the UI's document: it cannot be navigated away, opens no windows, and a link dropped on it does
+	 * not load there.
+	 */
 	readonly createUiView: () => View
 	/** Loads the UI's build in the UI's view, as the page `query` names, or the sidebar without one. */
 	readonly loadUi: (view: View, query?: Readonly<Record<string, string>>) => void

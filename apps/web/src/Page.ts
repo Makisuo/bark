@@ -9,10 +9,20 @@
  */
 import { Command, Component, Head, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlHead } from "@effect/ui/html"
-import { Effect, Layer, Match, Schema, Stream } from "effect"
-import { detectPlatform, downloadsFor, glyphOf, Platform, PLATFORMS } from "./downloads.ts"
+import { Effect, Layer, Match, Option, Schema, Stream } from "effect"
+import {
+	detectPlatform,
+	downloadsFor,
+	glyphOf,
+	MacChip,
+	macChipOf,
+	offerLabelFor,
+	Platform,
+	PLATFORMS,
+} from "./downloads.ts"
 import { type Glyph, Icon, Mark } from "./Icon.ts"
-import { RELEASES_URL, SITE_URL, VERSION } from "./release.ts"
+import { ASSET_NAMES, SITE_URL, VERSION } from "./release.ts"
+import { Footer, siteIcons } from "./Site.ts"
 import { AskShot, StopShot, TabsShot, ThemeName, THEMES, windowUrl, WindowShot } from "./Shots.ts"
 
 const DESCRIPTION =
@@ -29,6 +39,7 @@ const PageMessage = UiSchema.TaggedEnum({
 	ClickedTheme: { theme: ThemeName },
 	ClickedPlatform: { platform: Platform },
 	DetectedPlatform: { platform: Schema.NullOr(Platform) },
+	DetectedMacChip: { chip: MacChip },
 	ClickedCopy: {},
 	SucceededCopyText: {},
 	FailedCopyText: {},
@@ -37,7 +48,8 @@ const PageMessage = UiSchema.TaggedEnum({
 
 /**
  * `platform` is the one the downloads are for: the Mac as the page is built, then the visitor's own once
- * the browser says (`detected`), unless they picked one first.
+ * the browser says (`detected`), unless they picked one first. On a Mac, `chip` is which one it has, as
+ * far as the browser lets on (`macChipOf`), looked for once (`chipChecked`).
  */
 const PageModel = Schema.Struct({
 	theme: ThemeName,
@@ -46,6 +58,8 @@ const PageModel = Schema.Struct({
 	detected: Schema.NullOr(Platform),
 	checked: Schema.Boolean,
 	picked: Schema.Boolean,
+	chip: MacChip,
+	chipChecked: Schema.Boolean,
 })
 
 const PageDef = Html.component({ name: "Page", model: PageModel, message: PageMessage })
@@ -90,7 +104,50 @@ const platformHint = (): string | undefined =>
 		? navigator.userAgentData.platform
 		: undefined
 
-const Nav = <M>(h: Html.H<M>, platform: Platform) =>
+/** BOUNDARY: what `getHighEntropyValues` resolves to, read for the one value asked of it. */
+const decodeArchitecture = Schema.decodeUnknownOption(Schema.Struct({ architecture: Schema.String }))
+/** BOUNDARY: what WebGL's `getParameter` answers, which for the renderer is its name. */
+const decodeRenderer = Schema.decodeUnknownOption(Schema.String)
+
+/**
+ * BOUNDARY: `navigator.userAgentData`, which only Chromium has, asked for the chip's architecture (`arm` or
+ * `x86`), which it says only when asked.
+ */
+const askArchitecture = async (userAgentData: unknown): Promise<string | undefined> => {
+	if (typeof userAgentData !== "object" || userAgentData === null) return undefined
+	if (!("getHighEntropyValues" in userAgentData)) return undefined
+	const ask = userAgentData.getHighEntropyValues
+	if (typeof ask !== "function") return undefined
+	const values: unknown = await ask.call(userAgentData, ["architecture"])
+	return Option.getOrUndefined(Option.map(decodeArchitecture(values), (each) => each.architecture))
+}
+
+const architecture: Effect.Effect<string | undefined> = Effect.tryPromise(() =>
+	askArchitecture("userAgentData" in navigator ? navigator.userAgentData : undefined),
+).pipe(
+	Effect.timeout("1 second"),
+	Effect.orElseSucceed(() => undefined),
+)
+
+/** The graphics card WebGL names, which on a Mac with Apple silicon is the chip (`Apple M2`). */
+const renderer = Effect.sync((): string | undefined => {
+	const gl = document.createElement("canvas").getContext("webgl")
+	if (gl === null) return undefined
+	const debug = gl.getExtension("WEBGL_debug_renderer_info")
+	const named = decodeRenderer(
+		gl.getParameter(debug === null ? gl.RENDERER : debug.UNMASKED_RENDERER_WEBGL),
+	)
+	gl.getExtension("WEBGL_lose_context")?.loseContext()
+	return Option.getOrUndefined(named)
+})
+
+/** Which chip this Mac has: Chromium's word for it, else the graphics card's name. */
+const detectMacChip: Effect.Effect<MacChip> = Effect.gen(function* () {
+	const said = yield* architecture
+	return macChipOf({ architecture: said, renderer: said === undefined ? yield* renderer : undefined })
+})
+
+const Nav = <M>(h: Html.H<M>, platform: Platform, chip: MacChip) =>
 	h.header.class("nav").children(
 		h.nav
 			.class("nav-bar")
@@ -101,7 +158,7 @@ const Nav = <M>(h: Html.H<M>, platform: Platform) =>
 				h.a.class("nav-link").attr("href", "#browser").children("Browser"),
 				h.a
 					.class("button", "small")
-					.attr("href", downloadsFor(platform).primary.href)
+					.attr("href", downloadsOf(platform, chip).primary.href)
 					.children("Download"),
 			),
 	)
@@ -109,13 +166,17 @@ const Nav = <M>(h: Html.H<M>, platform: Platform) =>
 /** The ribbon of light across a stage (`ribbon.svg`). */
 const Ribbon = <M>(h: Html.H<M>) => h.div.class("ribbon").attr("aria-hidden", "true")
 
-const DownloadButton = <M>(h: Html.H<M>, platform: Platform) =>
+const downloadsOf = (platform: Platform, chip: MacChip = "Unknown") =>
+	downloadsFor(platform, ASSET_NAMES, chip)
+
+/** The big button: the platform's download, on a Mac the one for its chip. */
+const DownloadButton = <M>(h: Html.H<M>, platform: Platform, chip: MacChip) =>
 	h.a
 		.class("button")
-		.attr("href", downloadsFor(platform).primary.href)
-		.children(Icon(h, glyphOf(platform)), `Download for ${platform}`)
+		.attr("href", downloadsOf(platform, chip).primary.href)
+		.children(Icon(h, glyphOf(platform)), offerLabelFor(platform, chip))
 
-const requirementsOf = (platform: Platform) => `Version ${VERSION} · ${downloadsFor(platform).requirements}`
+const requirementsOf = (platform: Platform) => `Version ${VERSION} · ${downloadsOf(platform).requirements}`
 
 /** The links under the hero's button: the other platforms, which the download section offers. */
 const OtherPlatforms = PageDef.fragment((h, platform: Platform) =>
@@ -133,7 +194,7 @@ const OtherPlatforms = PageDef.fragment((h, platform: Platform) =>
 	),
 )
 
-const Hero = PageDef.fragment((h, theme: ThemeName, copy: CopyState, platform: Platform) =>
+const Hero = PageDef.fragment((h, theme: ThemeName, copy: CopyState, platform: Platform, chip: MacChip) =>
 	h.section
 		.class("stage-panel", "hero")
 		.attr("id", "top")
@@ -147,7 +208,7 @@ const Hero = PageDef.fragment((h, theme: ThemeName, copy: CopyState, platform: P
 						"Bark is an Arc-style browser for Mac, Windows and Linux with agent control built in. Claude and other agents work in tabs of their own, signed in as you, while you carry on in yours.",
 					),
 				h.div.class("actions").children(
-					DownloadButton(h, platform),
+					DownloadButton(h, platform, chip),
 					h.div.class("glass").children(
 						h.code(CONNECT_COMMAND),
 						h.button
@@ -477,8 +538,8 @@ const PlatformPicker = PageDef.fragment((h, platform: Platform, detected: Platfo
 		),
 )
 
-const Get = PageDef.fragment((h, platform: Platform, detected: Platform | null) => {
-	const downloads = downloadsFor(platform)
+const Get = PageDef.fragment((h, platform: Platform, detected: Platform | null, chip: MacChip) => {
+	const downloads = downloadsOf(platform, chip)
 	return h.section
 		.class("stage-panel", "get")
 		.attr("id", "download")
@@ -489,7 +550,7 @@ const Get = PageDef.fragment((h, platform: Platform, detected: Platform | null) 
 				h.h2("Get Bark."),
 				PlatformPicker(h, platform, detected),
 				h.p.class("lead").children(downloads.install),
-				h.div.class("actions").children(DownloadButton(h, platform)),
+				h.div.class("actions").children(DownloadButton(h, platform, chip)),
 				downloads.others.length === 0
 					? null
 					: h.ul
@@ -503,24 +564,14 @@ const Get = PageDef.fragment((h, platform: Platform, detected: Platform | null) 
 								),
 							),
 				h.p.class("fine").children(`${downloads.primary.label} · ${requirementsOf(platform)}`),
+				h.p
+					.class("fine")
+					.children(
+						"Bark is new. It has no Safe Browsing yet, so it does not warn about malware or phishing sites, and no password manager or sync of its own: bring your password manager's extension.",
+					),
 			),
 		)
 })
-
-const Footer = <M>(h: Html.H<M>) =>
-	h.footer
-		.class("footer")
-		.children(
-			h.div
-				.class("wrap")
-				.children(
-					h.a.class("brand").attr("href", "#top").children(Mark(h), "Bark"),
-					h.p(
-						"Arc is a trademark of The Browser Company of New York. Bark is an independent project and is not affiliated with it.",
-					),
-					h.a.attr("href", RELEASES_URL).children("All releases"),
-				),
-		)
 
 const PageNoDeps = PageDef.make({
 	init: () => ({
@@ -530,6 +581,8 @@ const PageNoDeps = PageDef.make({
 		detected: null,
 		checked: false,
 		picked: false,
+		chip: "Unknown" as const,
+		chipChecked: false,
 	}),
 	update: {
 		ClickedTheme: ($, { theme }) => $.evolve({ theme }),
@@ -540,6 +593,7 @@ const PageNoDeps = PageDef.make({
 				checked: true,
 				platform: platform === null || $.model.picked ? $.model.platform : platform,
 			}),
+		DetectedMacChip: ($, { chip }) => $.evolve({ chip, chipChecked: true }),
 		ClickedCopy: ($) => $.run(CopyText.make({ text: CONNECT_COMMAND })),
 		SucceededCopyText: ($) => $.evolve({ copy: "Copied" }).run(WaitBeforeReset.make({})),
 		FailedCopyText: ($) => $.evolve({ copy: "Failed" }).run(WaitBeforeReset.make({})),
@@ -559,7 +613,7 @@ const PageNoDeps = PageDef.make({
 		HtmlHead.meta({ property: "og:image:height", content: "630" }),
 		HtmlHead.meta({ name: "twitter:card", content: "summary_large_image" }),
 		HtmlHead.link({ rel: "canonical", href: SITE_URL }),
-		HtmlHead.link({ rel: "icon", href: "favicon.svg", type: "image/svg+xml" }),
+		...siteIcons(),
 		// The window the hero opens on, asked for before the page's own markup is read.
 		HtmlHead.link({
 			key: "window-light",
@@ -576,7 +630,8 @@ const PageNoDeps = PageDef.make({
 			media: "(prefers-color-scheme: dark)",
 		}),
 	],
-	// Once, in the browser: a Subscription never runs on the server, so the built page offers the Mac.
+	// Once, in the browser: a Subscription never runs on the server, so the built page offers the Mac, for
+	// Apple silicon, until the visitor's computer says otherwise.
 	subscriptions: ({ model }) => [
 		!model.checked &&
 			Subscription.make(
@@ -589,19 +644,25 @@ const PageNoDeps = PageDef.make({
 					),
 				),
 			),
+		model.detected === "Mac" &&
+			!model.chipChecked &&
+			Subscription.make(
+				"detect-mac-chip",
+				Stream.fromEffect(Effect.map(detectMacChip, (chip) => PageMessage.DetectedMacChip({ chip }))),
+			),
 	],
 	view: (h, model) =>
 		h.div
 			.class("site")
 			.children(
-				Nav(h, model.platform),
+				Nav(h, model.platform, model.chip),
 				h.main.children(
-					Hero(h, model.theme, model.copy, model.platform),
+					Hero(h, model.theme, model.copy, model.platform, model.chip),
 					Agents(h, model.copy),
 					Browser(h),
-					Get(h, model.platform, model.detected),
+					Get(h, model.platform, model.detected, model.chip),
 				),
-				Footer(h),
+				Footer(h, "#top"),
 			),
 })
 

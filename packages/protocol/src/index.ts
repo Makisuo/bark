@@ -5,10 +5,12 @@
  */
 import { Schema } from "effect"
 import { ActionId } from "./actions.ts"
+import { SearchEngine } from "./address.ts"
 import { Archive, ArchiveAfter, ArchivedTabId } from "./archive.ts"
 import { ThemeMode } from "./color.ts"
 import { ProfileIcon, ProfileId } from "./profile.ts"
 import { ArcImport, ArcSelection } from "./arc.ts"
+import { ChromiumImport, ChromiumSelection } from "./chromium.ts"
 import { BoostChange, BoostId } from "./boost.ts"
 import { Download, DownloadId } from "./downloads.ts"
 import { LittleArc, LittleArcId, LittleArcNavigation, Peek } from "./links.ts"
@@ -31,6 +33,7 @@ import {
 	SitePermission,
 	ZoomDirection,
 } from "./site.ts"
+import { BrowsingData } from "./browsing-data.ts"
 import { Backdrop, Scheme, Theme, ThemeColor, ThemeId, WindowTranslucency } from "./theme.ts"
 
 import { SplitId, SplitSide } from "./split.ts"
@@ -91,6 +94,11 @@ export const Tab = Schema.Struct({
 	waking: Schema.Boolean,
 	/** While it wakes, a `bark-snapshot:` URL of what it last looked like, or `null` for none. */
 	snapshot: Schema.NullOr(Schema.String),
+	/**
+	 * Whether its page's host sent a certificate that is not trusted and the user chose Visit Anyway, which
+	 * holds for that host until Bark quits: the address bar and the site controls say it is not secure.
+	 */
+	certificateError: Schema.Boolean,
 })
 export type Tab = typeof Tab.Type
 
@@ -125,8 +133,9 @@ export const Extension = Schema.Struct({
 export type Extension = typeof Extension.Type
 
 /**
- * An extension being installed from Settings, by its Chrome Web Store id: while it downloads, and what
- * went wrong if it could not be. Once it is in, it is one of `BrowserState.extensions` and this is `null`.
+ * An extension being installed from Settings, by its Chrome Web Store id: while it downloads and the
+ * person is asked to add it, and what went wrong if it could not be. Once it is in, it is one of
+ * `BrowserState.extensions` and this is `null`; cancelled, it is `null` too.
  */
 export const ExtensionInstall = Schema.TaggedUnion({
 	Installing: { id: Schema.String },
@@ -159,6 +168,11 @@ export const Profile = Schema.Struct({
 	tabs: Schema.Array(Tab),
 	/** The tab it shows when it is the active profile again. */
 	activeTabId: Schema.NullOr(TabId),
+	/**
+	 * Whether it is the Private profile (⇧⌘N): in the Private theme, keeping nothing on disk, and gone with
+	 * everything it held when it is closed or Bark quits.
+	 */
+	private: Schema.Boolean,
 })
 export type Profile = typeof Profile.Type
 export const GroupId = Schema.String.pipe(Schema.brand("GroupId"))
@@ -223,6 +237,14 @@ export type AgentState = typeof AgentState.Type
 export const WindowButtons = Schema.Literals(["System", "FullScreen", "Windows"])
 export type WindowButtons = typeof WindowButtons.Type
 
+/**
+ * How Bark becomes the default browser. `Direct`: it asks and the system switches, macOS after asking the
+ * user to confirm. `Settings`: Windows lets no app make itself the default, so Bark opens Settings ▸
+ * Default apps at its own page, where the user picks it for web links.
+ */
+export const DefaultBrowserRoute = Schema.Literals(["Direct", "Settings"])
+export type DefaultBrowserRoute = typeof DefaultBrowserRoute.Type
+
 export const BrowserState = Schema.Struct({
 	/** Every profile, in the order they sit side by side in the sidebar. */
 	profiles: Schema.Array(Profile),
@@ -263,6 +285,11 @@ export const BrowserState = Schema.Struct({
 	appearance: Scheme,
 	/** How far the import from Arc is while its sheet is open, or `null` while it is not. */
 	arcImport: Schema.NullOr(ArcImport),
+	/**
+	 * How far the import from Chrome and its kind (`chromium.ts`) is while its sheet or the onboarding is
+	 * open, or `null` while neither is.
+	 */
+	chromiumImport: Schema.NullOr(ChromiumImport),
 	/** What was downloaded, newest first: the bucket at the sidebar's foot. */
 	downloads: Schema.Array(Download),
 	/** Every tab group of every profile; a group only has tabs of one profile. */
@@ -294,10 +321,17 @@ export const BrowserState = Schema.Struct({
 	littleArcs: Schema.Array(LittleArc),
 	/** Whether Bark is the system's default browser, which Make Default Browser offers to change. */
 	defaultBrowser: Schema.Boolean,
+	/** How Make Default Browser goes on this system: see `DefaultBrowserRoute`. */
+	defaultBrowserRoute: DefaultBrowserRoute,
 	/** Bark's version and how its update is going (`updates.ts`). */
 	update: UpdateState,
-	/** Whether the user lets Bark send anonymous usage events (`telemetry.ts` in the shell). */
+	/**
+	 * Whether the user lets Bark send anonymous usage events (`telemetry.ts` in the shell). Never before they
+	 * have chosen (`usageAsked`).
+	 */
 	usageSharing: Schema.Boolean,
+	/** Whether the user has chosen whether to share usage, on the onboarding's welcome or in Settings. */
+	usageAsked: Schema.Boolean,
 	/**
 	 * The toast over the bottom of the page, or `null`. It is only set while the overlay's view is fitted
 	 * to it (`toastBounds` in the shell), so an overlay that covers the window takes its place.
@@ -316,6 +350,8 @@ export const BrowserState = Schema.Struct({
 	windowTranslucency: WindowTranslucency,
 	/** Whether ⌘Q asks before Bark quits (Settings ▸ General), as Arc and Dia do. */
 	confirmQuit: Schema.Boolean,
+	/** Where the address field searches what is not an address (Settings ▸ General). */
+	searchEngine: SearchEngine,
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -463,6 +499,10 @@ export const ShellCommand = Schema.TaggedUnion({
 	OpenArcImport: {},
 	/** Brings what the user chose over from Arc: the sheet then shows `ArcImport.Done`. */
 	ImportFromArc: { selection: ArcSelection },
+	/** Opens the sheet that imports from Chrome and its kind, which starts looking for them. */
+	OpenChromiumImport: {},
+	/** Brings the chosen profile's bookmarks and history over: the sheet then shows `ChromiumImport.Done`. */
+	ImportFromChromium: { selection: ChromiumSelection },
 	/**
 	 * Peeks at the downloads (`expanded: false`) or shows them all. Asked to show them all while they
 	 * already are, it closes them. A peek never takes the keyboard from the page.
@@ -473,6 +513,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** Shows the downloaded file in the Finder. */
 	RevealDownload: { id: DownloadId },
 	CancelDownload: { id: DownloadId },
+	/** Downloads a cancelled or interrupted download again, in the profile it came in, in its place. */
+	RetryDownload: { id: DownloadId },
 	/** Starts dragging the downloaded file out of the window, to the Finder or another app. */
 	DragDownload: { id: DownloadId },
 	/** Opens the download's native context menu at the pointer. */
@@ -523,16 +565,55 @@ export const ShellCommand = Schema.TaggedUnion({
 	ResizeSplit: { id: SplitId, sizes: Schema.Array(Schema.Finite) },
 	/** One of the window's buttons the sidebar draws in full screen was pressed. */
 	PressWindowButton: { button: WindowButton },
-	/** Turns anonymous usage events on or off (Settings ▸ About). */
+	/**
+	 * The user's choice to share anonymous usage or not, on the onboarding's welcome or in Settings ▸
+	 * Privacy. Nothing is sent before the first one.
+	 */
 	SetUsageSharing: { enabled: Schema.Boolean },
+	/** Opens the privacy policy (`PRIVACY_URL`) in a Little Arc, over whatever is in front. */
+	ShowPrivacyPolicy: {},
 	/** Makes the window's backdrop this solid; the shell clamps it (`clampWindowOpacity`). */
 	SetWindowOpacity: { opacity: Schema.Finite },
 	/** Whether ⌘Q asks before Bark quits. */
 	SetConfirmQuit: { confirm: Schema.Boolean },
+	/** Searches with `engine` from now on; a `Custom` one that is not a search template is ignored. */
+	SetSearchEngine: { engine: SearchEngine },
+	/**
+	 * Forgets what the active profile kept of browsing, as Settings ▸ Privacy chose it and confirmed: the
+	 * history and downloads list from `range`, and cookies with site data, and the cache, entirely.
+	 */
+	ClearBrowsingData: { data: BrowsingData },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
-export { ACTIONS, type Action, actionAvailable, ActionId, actionOf, actionTitle } from "./actions.ts"
+export {
+	DEFAULT_SEARCH_ENGINE,
+	isSearchTemplate,
+	resolveInput,
+	SEARCH_ENGINES,
+	SearchEngine,
+	type SearchEngineName,
+	searchEngineLabel,
+	searchUrl,
+} from "./address.ts"
+export {
+	BrowsingData,
+	CLEAR_RANGES,
+	ClearRange,
+	clearRangeLabel,
+	clearedSince,
+	DEFAULT_BROWSING_DATA,
+	forgetHistorySince,
+} from "./browsing-data.ts"
+export {
+	ACTIONS,
+	type Action,
+	actionAvailable,
+	ActionId,
+	actionOf,
+	actionTitle,
+	privateOnScreen,
+} from "./actions.ts"
 export {
 	Archive,
 	ARCHIVE_AFTER,
@@ -571,6 +652,14 @@ export {
 	emptyBoost,
 	isBoostableHost,
 } from "./boost.ts"
+export {
+	ChromiumBrowser,
+	ChromiumImport,
+	ChromiumImportStep,
+	ChromiumProfile,
+	ChromiumSelection,
+	importFolderName,
+} from "./chromium.ts"
 export { Channel } from "./channels.ts"
 export { Toast, ToastKind } from "./toast.ts"
 export { UpdateState, UpdateStatus, updateShown } from "./updates.ts"
@@ -583,7 +672,15 @@ export {
 	Peek,
 	PEEK_HEADER_HEIGHT,
 } from "./links.ts"
-export { describeVisit, History, HistoryEntry, isRemembered, MAX_HISTORY, recordVisit } from "./history.ts"
+export {
+	describeVisit,
+	History,
+	HistoryEntry,
+	isRemembered,
+	MAX_HISTORY,
+	mergeHistory,
+	recordVisit,
+} from "./history.ts"
 export { FOLDER_NAME_MAX, FolderId, NEW_FOLDER_NAME, PinnedFolder } from "./folders.ts"
 export {
 	clearedToday,
@@ -610,6 +707,7 @@ export {
 	PullRequestRole,
 } from "./live-folders.ts"
 export {
+	canRetry,
 	Download,
 	DownloadId,
 	downloadProgress,
@@ -640,7 +738,10 @@ export {
 	DEFAULT_THEME_ID,
 	MAX_THEME_COLORS,
 	MIN_WINDOW_OPACITY,
+	pickableThemes,
 	PRESET_THEMES,
+	PRIVATE_THEME,
+	PRIVATE_THEME_ID,
 	Scheme,
 	Theme,
 	ThemeColor,
@@ -662,8 +763,11 @@ export {
 	profileStep,
 } from "./profile.ts"
 export {
+	AppLink,
 	Credentials,
-	isSecure,
+	securityOf,
+	SettingsSection,
+	SiteSecurity,
 	nextPermissionSetting,
 	Overlay,
 	PaletteMode,
@@ -696,25 +800,5 @@ export {
 	SIDEBAR_WIDTH,
 } from "./sidebar.ts"
 
-/** `https://…`, `chrome-extension://…`, or a scheme with no authority (`about:`, `data:`, `mailto:`). */
-const SCHEME = /^([a-z][a-z0-9+.-]*:\/\/|(about|data|mailto|javascript|blob|view-source):)/i
-const HOST_LIKE = /^(localhost|[\w-]+(\.[\w-]+)+|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/.*)?$/i
-
-/**
- * Turns what the user typed in the address field into a URL: a URL as is, a bare host gets `https://`
- * (`http://` for localhost and IP addresses), and anything else is a search.
- */
-export const resolveInput = (input: string): string => {
-	const text = input.trim()
-	if (text === "") return "about:blank"
-	if (SCHEME.test(text) && !text.includes(" ")) return text
-	if (!text.includes(" ") && HOST_LIKE.test(text)) {
-		const local = /^(localhost|\d{1,3}(\.\d{1,3}){3})/i.test(text)
-		return `${local ? "http" : "https"}://${text}`
-	}
-	return searchUrl(text)
-}
-
-/** Where `resolveInput` sends text that is not an address. */
-export const searchUrl = (text: string) =>
-	`https://www.google.com/search?q=${encodeURIComponent(text.trim())}`
+/** What Bark shares and keeps, on its site; the onboarding's welcome and Settings ▸ Privacy link to it. */
+export const PRIVACY_URL = "https://barkbrowser.com/privacy"

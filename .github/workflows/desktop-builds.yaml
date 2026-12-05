@@ -1,7 +1,9 @@
 name: Desktop builds
 
 # Windows and Linux builds of Bark, each kept as the run's artifact. The Release workflow runs this for the
-# release's tag; run it by hand to try a build.
+# release's tag, with its secrets; run it by hand to try a build. Windows builds are signed with Azure
+# Trusted Signing when the AZURE_* secrets listed in release.yaml are set, and unsigned, with a warning on
+# the run, when they are not.
 on:
     workflow_dispatch:
     workflow_call:
@@ -24,13 +26,13 @@ jobs:
                     - { platform: linux, arch: arm64, runner: ubuntu-24.04-arm }
                     - { platform: win, arch: x64, runner: windows-latest }
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
               with:
                   ref: ${{ inputs.ref || github.ref }}
-            - uses: oven-sh/setup-bun@v1
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
-                  bun-version: latest
-            - uses: actions/setup-node@v4
+                  bun-version-file: package.json
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
               with:
                   node-version: 22
             - name: Install dependencies
@@ -43,8 +45,32 @@ jobs:
                   sudo gem install fpm --no-document
                   echo "USE_SYSTEM_FPM=true" >> $GITHUB_ENV
             - name: Package
+              env:
+                  AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+                  AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+                  AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+                  AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+                  AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+                  AZURE_SIGNING_CERTIFICATE_PROFILE: ${{ secrets.AZURE_SIGNING_CERTIFICATE_PROFILE }}
+                  AZURE_SIGNING_PUBLISHER_NAME: ${{ secrets.AZURE_SIGNING_PUBLISHER_NAME }}
               run: bun apps/shell/scripts/package.ts ${{ matrix.platform }} ${{ matrix.arch }}
-            - uses: actions/upload-artifact@v4
+            - name: Check Electron's fuses
+              shell: bash
+              # The packed app's own name on each: Git Bash on Windows would find `bark` as `Bark.exe` too.
+              env:
+                  APP: ${{ matrix.platform == 'win' && 'release/win-unpacked/Bark.exe' || format('release/linux-{0}unpacked/bark', matrix.arch == 'arm64' && 'arm64-' || '') }}
+              run: |
+                  [[ -f $APP ]] || { echo "::error::no packed app at $APP"; ls release; exit 1; }
+                  bun apps/shell/scripts/fuses.ts --check "$APP"
+            # electron-builder's install script copies the profile to /etc/apparmor.d/bark and loads it, so
+            # Chromium's sandbox can make its user namespace on Ubuntu 24.04 and later. Fail if an upgrade drops it.
+            - name: Check the .deb's AppArmor profile
+              if: matrix.platform == 'linux'
+              run: |
+                  deb=$(ls release/Bark-*.deb)
+                  dpkg-deb -c "$deb" | grep -q '/opt/Bark/resources/apparmor-profile$' || { echo "::error::$deb carries no AppArmor profile"; exit 1; }
+                  dpkg-deb --ctrl-tarfile "$deb" | tar -xO ./postinst | grep -q 'apparmor_parser --replace' || { echo "::error::$deb does not load its AppArmor profile"; exit 1; }
+            - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
               with:
                   name: bark-${{ matrix.platform }}-${{ matrix.arch }}
                   path: |

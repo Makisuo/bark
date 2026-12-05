@@ -30,6 +30,7 @@ const tab = (id: string, title: string, url: string): Tab => ({
 	problem: null,
 	waking: false,
 	snapshot: null,
+	certificateError: false,
 })
 
 const tabs = [
@@ -47,6 +48,7 @@ const browser: BrowserState = {
 			icon: { _tag: "Glyph", name: "home" },
 			tabs,
 			activeTabId: TabId.make("1"),
+			private: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,
@@ -62,6 +64,7 @@ const browser: BrowserState = {
 	prompt: null,
 	signIn: null,
 	arcImport: null,
+	chromiumImport: null,
 	partition: "persist:test",
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
@@ -79,13 +82,16 @@ const browser: BrowserState = {
 	peek: null,
 	littleArcs: [],
 	defaultBrowser: true,
+	defaultBrowserRoute: "Direct",
 	usageSharing: true,
+	usageAsked: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
 	windowButtons: "System",
 	windowOpacity: 1,
 	windowTranslucency: "Live",
 	confirmQuit: true,
+	searchEngine: { _tag: "Google" },
 }
 
 const archived = (id: string, title: string, url: string): ArchivedTab => ({
@@ -137,6 +143,15 @@ describe("paletteSections", () => {
 		expect(first).toMatchObject({ _tag: "Search", input: "effect ui docs" })
 	})
 
+	it("searches with the engine chosen, and never runs script typed as an address", () => {
+		const ddg: BrowserState = { ...browser, searchEngine: { _tag: "DuckDuckGo" } }
+		expect(paletteSections(ddg, [], "effect ui docs")[0]?.items[0]).toMatchObject({ _tag: "Search" })
+		expect(paletteSections(ddg, [], "javascript:alert(1)")[0]?.items[0]).toMatchObject({
+			_tag: "Search",
+			input: "javascript:alert(1)",
+		})
+	})
+
 	it("matches open tabs by title and by URL, leaving out the active one", () => {
 		expect(labels("hn", "Open Tabs")).toEqual(["Hacker News"])
 		expect(labels("ycomb", "Open Tabs")).toEqual(["Hacker News"])
@@ -151,7 +166,11 @@ describe("paletteSections", () => {
 	it("finds actions by what they do as well as by name", () => {
 		expect(labels("prefs", "Commands")[0]).toBe("Settings…")
 		expect(labels("inspect", "Commands")[0]).toBe("Developer Tools")
-		expect(labels("bookmark", "Commands")[0]).toBe("Add to Favorites")
+		// The import names bookmarks outright, so it comes first; a Favorite is what Bark calls one.
+		expect(labels("bookmark", "Commands").slice(0, 2)).toEqual([
+			"Import Bookmarks and History…",
+			"Add to Favorites",
+		])
 	})
 
 	it("puts a command the text plainly names above searching for it", () => {

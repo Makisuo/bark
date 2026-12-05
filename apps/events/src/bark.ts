@@ -11,9 +11,9 @@
 import { Option, Schema } from "effect"
 
 /** The most events one batch has: Bark keeps at most this many waiting (`MapleEvents`). */
-export const MAX_EVENTS = 1000
+const MAX_EVENTS = 1000
 /** The most spans or log records one OTLP batch has; Bark sends a few hundred at most. */
-export const MAX_RECORDS = 5000
+const MAX_RECORDS = 5000
 /** The most resources one OTLP batch has; Bark has one. */
 const MAX_RESOURCES = 4
 
@@ -62,6 +62,7 @@ const EVENTS = {
 	],
 	action_used: ["action", "from"],
 	agent_connected: [],
+	process_gone: ["process", "reason"],
 } satisfies Record<string, ReadonlyArray<string>>
 
 /** What every event has; Bark never sends a page, a visitor, a group or a session. */

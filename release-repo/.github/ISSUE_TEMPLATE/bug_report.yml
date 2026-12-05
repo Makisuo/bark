@@ -1,0 +1,63 @@
+name: Bug report
+description: Something in Bark doesn't work as it should
+labels: [bug]
+body:
+    - type: markdown
+      attributes:
+          value: |
+              Thanks for taking the time. Please search the [open issues](https://github.com/Makisuo/bark-releases/issues) first, and don't report a security problem here: [SECURITY.md](https://github.com/Makisuo/bark-releases/blob/main/SECURITY.md) says how to report one privately.
+    - type: textarea
+      id: what
+      attributes:
+          label: What happened
+          description: What went wrong, and what you expected instead.
+      validations:
+          required: true
+    - type: textarea
+      id: steps
+      attributes:
+          label: Steps to reproduce
+          description: What you did, from a fresh start if you can, so we can make it happen too.
+          placeholder: |
+              1. Open a new tab and go to …
+              2. Drag the tab to …
+              3. …
+      validations:
+          required: true
+    - type: input
+      id: version
+      attributes:
+          label: Bark version
+          description: Settings ▸ About shows it.
+          placeholder: "0.1.17"
+      validations:
+          required: true
+    - type: dropdown
+      id: platform
+      attributes:
+          label: Platform
+          options:
+              - macOS, Apple Silicon
+              - macOS, Intel
+              - Windows
+              - Linux, x64 (.deb)
+              - Linux, x64 (AppImage)
+              - Linux, x64 (tarball)
+              - Linux, ARM64 (.deb)
+              - Linux, ARM64 (AppImage)
+              - Linux, ARM64 (tarball)
+      validations:
+          required: true
+    - type: input
+      id: os
+      attributes:
+          label: Operating system version
+          placeholder: macOS 15.2, Windows 11 24H2, Ubuntu 24.04…
+      validations:
+          required: true
+    - type: textarea
+      id: context
+      attributes:
+          label: Anything else
+          description: |
+              Screenshots or a screen recording, the site it happens on, the extensions you have installed if one may be involved, whether you imported from Arc, and any error Bark showed. Leave out anything private.

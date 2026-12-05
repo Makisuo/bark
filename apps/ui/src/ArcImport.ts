@@ -539,8 +539,8 @@ const NotFound = (h: H) => [
 			Emblem(h, false),
 			Heading(
 				h,
-				"Arc isn’t on this Mac",
-				"Bark looked for Arc’s sidebar and didn’t find one. If you use Arc on another Mac, open Bark there to bring it over.",
+				"Arc isn’t on this computer",
+				"Bark looked for Arc’s sidebar and didn’t find one. If you use Arc on another computer, open Bark there to bring it over.",
 			),
 		),
 	h.footer

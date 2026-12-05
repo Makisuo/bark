@@ -1,6 +1,7 @@
 import type { ArcImport, ArcItem, ArcLibrary } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
 import { type ArcDone, importLabelOf, selectionOf } from "./arc-library.ts"
+import { chromiumPresenceOf } from "./chromium-library.ts"
 import {
 	arcPresenceOf,
 	arcTabsOf,
@@ -8,6 +9,7 @@ import {
 	leftOf,
 	nextStepOf,
 	type OnboardingFacts,
+	shareUsageOf,
 	stepsOf,
 	tabsLineOf,
 } from "./onboarding-steps.ts"
@@ -52,8 +54,13 @@ const done = (counts: Partial<ArcDone>): ArcDone => ({
 	...counts,
 })
 
-const facts = (arc: OnboardingFacts["arc"], defaultBrowser: boolean): OnboardingFacts => ({
+const facts = (
+	arc: OnboardingFacts["arc"],
+	defaultBrowser: boolean,
+	chromium: OnboardingFacts["chromium"] = "Absent",
+): OnboardingFacts => ({
 	arc,
+	chromium,
 	defaultBrowser,
 })
 
@@ -150,5 +157,46 @@ describe("doneLineOf", () => {
 			"Everything you picked was already in Bark, so nothing was added.",
 		)
 		expect(doneLineOf(done({ problems: ["The Keychain refused."] }))).toBe("Nothing was added to Bark.")
+	})
+})
+
+describe("shareUsageOf", () => {
+	it("offers sharing to someone who has not been asked", () => {
+		expect(shareUsageOf(null, { usageAsked: false, usageSharing: false })).toBe(true)
+	})
+
+	it("shows the choice made before when the welcome is shown again", () => {
+		expect(shareUsageOf(null, { usageAsked: true, usageSharing: false })).toBe(false)
+		expect(shareUsageOf(null, { usageAsked: true, usageSharing: true })).toBe(true)
+	})
+
+	it("follows the switch once it is pressed", () => {
+		expect(shareUsageOf(false, { usageAsked: false, usageSharing: false })).toBe(false)
+		expect(shareUsageOf(true, { usageAsked: true, usageSharing: false })).toBe(true)
+	})
+})
+
+describe("the step for Chrome and its kind", () => {
+	it("comes after Arc's while the shell is looking, and when there is something to bring", () => {
+		expect(stepsOf("Welcome", facts("Present", false, "Unknown"))).toEqual([
+			"Welcome",
+			"Arc",
+			"Chromium",
+			"Theme",
+			"Default",
+		])
+		expect(nextStepOf("Welcome", facts("Absent", true, "Present"))).toBe("Chromium")
+		expect(nextStepOf("Chromium", facts("Absent", true, "Present"))).toBe("Theme")
+	})
+
+	it("is passed by when there is no such browser, or nothing in it", () => {
+		expect(chromiumPresenceOf({ _tag: "Ready", profiles: [] })).toBe("Absent")
+		expect(
+			chromiumPresenceOf({
+				_tag: "Ready",
+				profiles: [{ id: "c", browser: "Chrome", name: "Person 1", bookmarks: 0, history: false }],
+			}),
+		).toBe("Absent")
+		expect(stepsOf("Welcome", facts("Absent", true, "Absent"))).toEqual(["Welcome", "Theme"])
 	})
 })

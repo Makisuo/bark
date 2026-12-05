@@ -3,7 +3,7 @@
  * each glyph is a span that `styles.css` paints with a CSS mask in `currentColor` (`.icon-<glyph>`,
  * `.mark`).
  */
-import type { ArchivedTab, ProfileIcon, Tab } from "@bark/protocol"
+import type { ArchivedTab, Profile, ProfileIcon, Tab } from "@bark/protocol"
 import type { Html } from "@effect/ui/html"
 import { titleOf } from "./tabs.ts"
 
@@ -71,6 +71,7 @@ export type Glyph =
 	| "zap"
 	| "split"
 	| "gear"
+	| "private"
 
 export const Icon = <M>(h: Html.H<M>, glyph: Glyph) =>
 	h.span.class("icon", `icon-${glyph}`).attr("aria-hidden", "true")
@@ -80,6 +81,12 @@ export const ProfileIconView = <M>(h: Html.H<M>, icon: ProfileIcon) =>
 	icon._tag === "Glyph"
 		? h.span.class("icon", "profile-glyph", `glyph-${icon.name}`).attr("aria-hidden", "true")
 		: h.span.class("profile-emoji").attr("aria-hidden", "true").children(icon.emoji)
+
+/** A profile's mark: its icon, or for the Private profile the Private glyph, whatever its icon is. */
+export const ProfileMark = <M>(h: Html.H<M>, profile: Pick<Profile, "icon" | "private">) =>
+	profile.private
+		? h.span.class("icon", "profile-glyph", "glyph-private").attr("aria-hidden", "true")
+		: ProfileIconView(h, profile.icon)
 
 export const Mark = <M>(h: Html.H<M>) => h.span.class("mark").attr("aria-hidden", "true")
 

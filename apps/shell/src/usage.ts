@@ -79,10 +79,13 @@ const COUNTED = {
 	DeleteTheme: true,
 	OpenArcImport: true,
 	ImportFromArc: true,
+	OpenChromiumImport: true,
+	ImportFromChromium: true,
 	OpenDownloads: true,
 	OpenDownload: true,
 	RevealDownload: true,
 	CancelDownload: true,
+	RetryDownload: true,
 	DragDownload: true,
 	ShowDownloadMenu: false,
 	OpenDownloadsFolder: true,
@@ -107,9 +110,12 @@ const COUNTED = {
 	ResizeSplit: false,
 	PressWindowButton: false,
 	SetUsageSharing: false,
+	ShowPrivacyPolicy: false,
 	// Sent at each step of the slider as it is dragged.
 	SetWindowOpacity: false,
 	SetConfirmQuit: true,
+	SetSearchEngine: true,
+	ClearBrowsingData: true,
 } satisfies Record<ShellCommand["_tag"], boolean>
 
 /** The fixed words a command carries that say what was chosen; nothing the user typed or a page's. */
@@ -123,6 +129,9 @@ const commandDetail = Match.type<ShellCommand>().pipe(
 	Match.tag("SetThemeMode", ({ mode }) => ({ mode })),
 	Match.tag("SetArchiveAfter", ({ after }) => ({ after })),
 	Match.tag("SplitWithTab", ({ side }) => ({ side })),
+	// The engine's name only: a custom one's template is the user's own.
+	Match.tag("SetSearchEngine", ({ engine }) => ({ engine: engine._tag })),
+	Match.tag("ClearBrowsingData", ({ data }) => ({ range: data.range })),
 	Match.orElse(() => ({})),
 )
 
@@ -143,6 +152,19 @@ export type ActionSource = typeof ActionSource.Type
 export const actionUsage = (action: ActionId, from: ActionSource): Usage => ({
 	name: "action_used",
 	attributes: { action, from },
+})
+
+/** A name the engine gives, as one of the words an event carries: letters, digits, `.`, `+`, `-` and `_`. */
+const word = (name: string) => name.replace(/[^\w.+-]+/g, "_").slice(0, 64)
+
+/**
+ * The event for one of Bark's processes going without being asked to (a renderer, the GPU process, a
+ * utility), which shows Bark crashing where nothing else would: which kind of process, and why
+ * (`crashed`, `oom`, `killed`…). Never which page it was showing.
+ */
+export const processGoneUsage = (process: string, reason: string): Usage => ({
+	name: "process_gone",
+	attributes: { process: word(process), reason: word(reason) },
 })
 
 /** What the browser is like as it opens: how much is in it and how it is set up, in counts and words. */

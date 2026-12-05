@@ -38,6 +38,7 @@ const tab = (id: string, title: string, url: string): Tab => ({
 	problem: null,
 	waking: false,
 	snapshot: null,
+	certificateError: false,
 })
 
 const tabs = [tab("1", "Effect UI", "https://github.com/Effect-TS/ui"), tab("2", "Arc", "https://arc.net/")]
@@ -51,6 +52,7 @@ const browser: BrowserState = {
 			icon: { _tag: "Glyph", name: "home" },
 			tabs,
 			activeTabId: TabId.make("1"),
+			private: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,
@@ -66,6 +68,7 @@ const browser: BrowserState = {
 	prompt: null,
 	signIn: null,
 	arcImport: null,
+	chromiumImport: null,
 	partition: "persist:test",
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
@@ -83,13 +86,16 @@ const browser: BrowserState = {
 	peek: null,
 	littleArcs: [],
 	defaultBrowser: true,
+	defaultBrowserRoute: "Direct",
 	usageSharing: true,
+	usageAsked: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
 	windowButtons: "System",
 	windowOpacity: 1,
 	windowTranslucency: "Live",
 	confirmQuit: true,
+	searchEngine: { _tag: "Google" },
 }
 
 /** A shell that sends nothing and takes every command: the test sends the palette its state itself. */

@@ -3,13 +3,13 @@
  * (`Bark.app/Contents/Resources/bark`) starts that app; one run from this workspace starts its build.
  */
 import { ControlError } from "@bark/control"
-import { discoveryFile } from "@bark/control/paths"
+import { AGENT_CHOICE_FILE, agentControlOn, discoveryFile } from "@bark/control/paths"
 import { Effect, FileSystem, Option } from "effect"
 import { spawn } from "node:child_process"
 import { existsSync, realpathSync } from "node:fs"
 import { createRequire } from "node:module"
 import { basename, join } from "node:path"
-import { discover, withBark } from "./client.ts"
+import { discover, TURN_ON_HINT, withBark } from "./client.ts"
 
 const SHELL_DIR = join(import.meta.dirname, "../../shell")
 const STARTUP_TIMEOUT_MS = 30_000
@@ -94,9 +94,15 @@ export const launch = (
 			)
 		const fs = yield* FileSystem.FileSystem
 		yield* fs.remove(discoveryFile(resolved), { force: true }).pipe(Effect.ignore)
+		// With agent control off Bark opens no socket to wait for. It opens in front, where the user can
+		// turn agent control on, whatever window was asked for.
+		const choice = yield* fs
+			.readFileString(join(resolved, AGENT_CHOICE_FILE))
+			.pipe(Effect.orElseSucceed(() => undefined))
+		const controlOn = process.env.BARK_CONTROL === "1" || agentControlOn(choice)
 		const env: NodeJS.ProcessEnv = {
 			...process.env,
-			BARK_WINDOW: windowMode === "normal" ? "" : windowMode,
+			BARK_WINDOW: windowMode === "normal" || !controlOn ? "" : windowMode,
 		}
 		if (Option.isSome(profile)) env.BARK_PROFILE_DIR = profile.value
 		// Node's own spawn, not Effect's: Bark must outlive this command, and a scoped Effect child
@@ -107,6 +113,10 @@ export const launch = (
 			env,
 		})
 		child.unref()
+		if (!controlOn)
+			return yield* unavailable(
+				`Bark started in ${resolved}, but agent control is off. ${TURN_ON_HINT}, then try again.`,
+			)
 		const started = Date.now()
 		while (Date.now() - started < STARTUP_TIMEOUT_MS) {
 			if (
@@ -119,5 +129,7 @@ export const launch = (
 					return `Bark is running in ${resolved} (pid ${child.pid ?? "?"})`
 			yield* Effect.sleep(250)
 		}
-		return yield* unavailable(`Bark did not open its control socket within ${STARTUP_TIMEOUT_MS / 1000}s`)
+		return yield* unavailable(
+			`Bark did not open its control socket within ${STARTUP_TIMEOUT_MS / 1000}s. ${TURN_ON_HINT} if it is off.`,
+		)
 	})

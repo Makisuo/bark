@@ -1,10 +1,14 @@
 name: Release
 
-# Releases Bark: bumps the version on main and tags it, packs the signed, notarized Mac app
-# (scripts/pack-mac.sh) and the Windows and Linux builds (desktop-builds.yaml), publishes them all as a
-# release on the public releases repo, with each platform's update feed (RELEASES.json for the Mac,
-# latest*.yml for Windows and Linux). Deploy barkbrowser.com after it, from a Mac signed in to Wrangler
-# (`bun run deploy` in apps/web): its downloads link to the release.
+# Releases Bark: bumps the version on main and tags it, packs the signed, notarized Mac app for Apple
+# Silicon and Intel (scripts/pack-mac.sh) and the Windows and Linux builds (desktop-builds.yaml), and
+# publishes them all as one release on the public releases repo, with each platform's update feed
+# (RELEASES.json and RELEASES-x64.json for the Mac, latest*.yml for Windows and Linux), a copy of each
+# installer under a name without the version (Bark-mac-arm64.dmg…, which releases/latest/download/ always
+# serves) and SHA256SUMS of every file. It publishes nothing unless every platform's build and feed is
+# there, since every installed Bark reads its feed from the latest release. `scripts/release.sh <version>`
+# starts it. Deploy barkbrowser.com after it, from a Mac signed in to Wrangler (`bun run deploy` in
+# apps/web): its downloads link to the release.
 #
 # Secrets it needs:
 #   MAC_CERTIFICATE_P12, MAC_CERTIFICATE_PASSWORD: the Developer ID Application certificate and its private
@@ -13,6 +17,17 @@ name: Release
 #   EVS_ACCOUNT_NAME, EVS_PASSWD: a castlabs EVS account, which VMP-signs the Mac app so DRM video (Prime
 #     Video, Netflix) plays in it (`uvx --from castlabs-evs evs-account signup` makes one).
 #   BARK_RELEASES_TOKEN: a token that can write releases on Makisuo/bark-releases.
+#
+# Secrets for signing Windows builds with Azure Trusted Signing. Without them the Windows build is
+# released unsigned, with a warning on the run:
+#   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET: a Microsoft Entra app registration (its
+#     directory id, application id and a client secret) holding the "Trusted Signing Certificate Profile
+#     Signer" role on the signing account.
+#   AZURE_SIGNING_ENDPOINT: the signing account's endpoint, like https://eus.codesigning.azure.net/.
+#   AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_CERTIFICATE_PROFILE: the signing account's and the certificate
+#     profile's names.
+#   AZURE_SIGNING_PUBLISHER_NAME: the certificate's subject common name (CN), exactly. It goes into the
+#     installed app's app-update.yml, and from then on electron-updater installs only updates signed by it.
 on:
     workflow_dispatch:
         inputs:
@@ -39,12 +54,12 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
               with:
                   ref: main
-            - uses: oven-sh/setup-bun@v1
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
-                  bun-version: latest
+                  bun-version-file: package.json
             - name: Install dependencies
               run: bun install --frozen-lockfile
             - name: Check the version
@@ -76,18 +91,23 @@ jobs:
                   git push -q origin HEAD:main $TAG
 
     mac:
-        name: macOS arm64
+        name: macOS ${{ matrix.arch }}
         needs: prepare
+        # Both on Apple Silicon: the Intel app is cross-built, from Electron's and Bun's x64 builds and the
+        # universal native helpers (apps/shell/scripts/build.ts).
         runs-on: macos-15
         timeout-minutes: 60
+        strategy:
+            matrix:
+                arch: [arm64, x64]
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
               with:
                   ref: v${{ inputs.version }}
-            - uses: oven-sh/setup-bun@v1
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
-                  bun-version: latest
-            - uses: actions/setup-node@v4
+                  bun-version-file: package.json
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
               with:
                   node-version: 22
             - name: Install dependencies
@@ -122,14 +142,14 @@ jobs:
                   NOTES: ${{ inputs.notes }}
               run: |
                   printf '%s' "$NOTES" > $RUNNER_TEMP/notes.md
-                  BARK_RELEASE_NOTES_FILE=$RUNNER_TEMP/notes.md scripts/pack-mac.sh
-            - uses: actions/upload-artifact@v4
+                  BARK_RELEASE_NOTES_FILE=$RUNNER_TEMP/notes.md scripts/pack-mac.sh --arch ${{ matrix.arch }}
+            - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
               with:
-                  name: bark-mac-arm64
+                  name: bark-mac-${{ matrix.arch }}
                   path: |
                       release/Bark-*.dmg
                       release/Bark-*.zip
-                      release/RELEASES.json
+                      release/RELEASES*.json
                   if-no-files-found: error
             - name: Remove the signing keychain
               if: always()
@@ -138,6 +158,8 @@ jobs:
     windows-and-linux:
         needs: prepare
         uses: ./.github/workflows/desktop-builds.yaml
+        # For the Windows signing secrets.
+        secrets: inherit
         with:
             ref: v${{ inputs.version }}
 
@@ -147,17 +169,46 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 20
         steps:
-            - uses: actions/download-artifact@v4
+            - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
               with:
                   pattern: bark-*
                   path: release
                   merge-multiple: true
+            # Every Bark reads its feed from the latest release, so a release without one of them would leave
+            # that platform's Barks unable to update until the next.
+            - name: Check every platform is there
+              working-directory: release
+              run: |
+                  for file in RELEASES.json RELEASES-x64.json latest.yml latest-linux.yml latest-linux-arm64.yml \
+                    Bark-$VERSION-arm64.{dmg,zip} Bark-$VERSION-x64.{dmg,zip} Bark-$VERSION-win-x64.{exe,zip} \
+                    Bark-$VERSION-linux-{x64,arm64}.{AppImage,deb,tar.gz}; do
+                    [[ -f $file ]] || { echo "::error::$file is missing"; missing=1; }
+                  done
+                  [[ -z ${missing:-} ]]
+            # releases/latest/download/<name> serves the latest release's file of that name, so the installers
+            # under names without the version are links that always reach the newest (the landing page's).
+            - name: Name the installers for the latest release, and sum every file
+              working-directory: release
+              run: |
+                  cp Bark-$VERSION-arm64.dmg Bark-mac-arm64.dmg
+                  cp Bark-$VERSION-x64.dmg Bark-mac-x64.dmg
+                  cp Bark-$VERSION-win-x64.exe Bark-windows-x64.exe
+                  for arch in x64 arm64; do
+                    cp Bark-$VERSION-linux-$arch.AppImage Bark-linux-$arch.AppImage
+                    cp Bark-$VERSION-linux-$arch.deb Bark-linux-$arch.deb
+                  done
+                  sha256sum -- * > $RUNNER_TEMP/SHA256SUMS
+                  mv $RUNNER_TEMP/SHA256SUMS SHA256SUMS
+                  cat SHA256SUMS
             - name: Publish the release
               env:
                   GH_TOKEN: ${{ secrets.BARK_RELEASES_TOKEN }}
                   NOTES: ${{ inputs.notes }}
+                  # As apps/shell/scripts/package.ts decides: signed only with every one of them.
+                  WINDOWS_SIGNED: ${{ secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_SIGNING_ENDPOINT != '' && secrets.AZURE_SIGNING_ACCOUNT != '' && secrets.AZURE_SIGNING_CERTIFICATE_PROFILE != '' && secrets.AZURE_SIGNING_PUBLISHER_NAME != '' }}
               run: |
                   ls -la release
-                  BODY="Bark $VERSION for Mac (Apple Silicon, macOS 13+, signed and notarized), Windows (x64) and Linux (x64 and ARM64). On the Mac, open the DMG and drag Bark to Applications; it updates itself after that. On Windows, run the installer; on Linux, run the AppImage or install the .deb. Each updates itself after that (the portable zip and the tarball don't). Windows and Linux builds are not signed yet."
+                  BODY="Bark $VERSION for Mac (Apple Silicon and Intel, macOS 13+, signed and notarized), Windows (x64) and Linux (x64 and ARM64). On the Mac, open the DMG and drag Bark to Applications; it updates itself after that. On Windows, run the installer; on Linux, run the AppImage or install the .deb. Each updates itself after that (the portable zip and the tarball don't). SHA256SUMS lists every file's SHA-256."
+                  [[ $WINDOWS_SIGNED == true ]] || BODY+=" The Windows build is not signed yet, so SmartScreen may warn before it runs."
                   [[ -z $NOTES ]] || BODY+=$'\n\n'"$NOTES"
                   gh release create $TAG release/* -R $RELEASES_REPO --target main --title "Bark $VERSION" --notes "$BODY"

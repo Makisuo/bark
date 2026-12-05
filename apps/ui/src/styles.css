@@ -2,8 +2,7 @@
  * The sidebar and the command palette, after Arc's: the theme's colour fills the window and frames the
  * active tab, the sidebar's rows sit on it as soft white shapes, and the selected tab is a solid card.
  * The theme (`theme.ts`) sets `color-scheme`, `--backdrop`, `--grain`, `--text`, `--accent` and
- * `--palette` on the page's root; the defaults here are the Bark theme's. Placeholder until the design
- * system.
+ * `--palette` on the page's root; the defaults here are the Bark theme's.
  */
 :root {
 	color-scheme: light dark;
@@ -719,6 +718,31 @@ ul {
 .address-path {
 	display: none;
 	color: var(--bar-muted);
+}
+
+/*
+ * Before the address while its host's untrusted certificate was let in anyway: a small chip in the site
+ * controls' warning colour, as their footer's "Not Secure" is drawn.
+ */
+.address-not-secure {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	height: 18px;
+	margin-right: 6px;
+	padding: 0 6px 0 4px;
+	border-radius: 5px;
+	vertical-align: middle;
+	line-height: 18px;
+	background: color-mix(in srgb, var(--site-blocked) 14%, transparent);
+	color: var(--site-blocked);
+	font-size: 11px;
+	font-weight: 650;
+}
+
+.address-not-secure .icon {
+	width: 12px;
+	height: 12px;
 }
 
 .address:is(:hover, :focus-within, .editing) .address-path {
@@ -4210,6 +4234,30 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	}
 }
 
+/* The Private profile's mark, a hat and glasses, which no other profile can take, and its action's. */
+.icon-private,
+.glyph-private {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24'%3E%3Cpath stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M3 11h18M6 11l1.5-5.2a1 1 0 0 1 1.3-.66L12 6.2l3.2-1.06a1 1 0 0 1 1.3.66L18 11m-8 5.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm9 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm-9 0c1.3-.8 2.7-.8 4 0'/%3E%3C/svg%3E");
+}
+
+/* The Private profile's header says what it is, and is not renamed. */
+.profile-header.private {
+	cursor: default;
+}
+
+.profile-header.private:hover {
+	background: transparent;
+}
+
+.private-note {
+	margin-left: auto;
+	flex-shrink: 0;
+	font-size: 11px;
+	font-weight: 550;
+	letter-spacing: 0;
+	color: color-mix(in srgb, var(--text) 55%, transparent);
+}
+
 /* The profile icons the picker offers (`PROFILE_GLYPHS`), drawn as the other glyphs are. */
 .glyph-home {
 	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='2 2 20 20'%3E%3Cpath stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M3 12.759c0-1.017 0-1.526.119-2.002a4 4 0 0 1 .513-1.19c.265-.414.634-.763 1.374-1.461l2.6-2.456c1.546-1.46 2.32-2.19 3.201-2.466a4 4 0 0 1 2.386 0c.882.275 1.655 1.006 3.201 2.466l2.6 2.456c.74.698 1.11 1.047 1.374 1.46a4 4 0 0 1 .513 1.191c.119.476.119.985.119 2.002v3.574c0 1.085 0 1.628-.12 2.073a3.5 3.5 0 0 1-2.474 2.475c-.445.119-.988.119-2.073.119-.31 0-.465 0-.592-.034a1 1 0 0 1-.707-.707C15 20.132 15 19.977 15 19.667V17c0-.465 0-.697-.03-.891a2.5 2.5 0 0 0-2.079-2.078C12.697 14 12.464 14 12 14s-.697 0-.891.03a2.5 2.5 0 0 0-2.079 2.08C9 16.303 9 16.535 9 17v2.667c0 .31 0 .465-.034.592a1 1 0 0 1-.707.707C8.132 21 7.977 21 7.667 21c-1.085 0-1.628 0-2.073-.12a3.5 3.5 0 0 1-2.475-2.474C3 17.96 3 17.418 3 16.333z'/%3E%3C/svg%3E");
@@ -6627,6 +6675,47 @@ button.arc-card:disabled:active {
 	--ob-to: #a48df0;
 }
 
+/* The welcome's one choice, sharing anonymous usage: a row like the Arc step's, its words in full. */
+.ob-usage {
+	margin-top: 22px;
+}
+
+.ob-part-usage {
+	--ob-from: #4a7fb5;
+	--ob-to: #8cc4e8;
+}
+
+.ob-part-usage .ob-part-meta {
+	white-space: normal;
+	text-wrap: pretty;
+}
+
+/* What Bark shares, opened in a window of its own: a link in the note's words. */
+.ob-link {
+	display: inline;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--intro-ink);
+	font: inherit;
+	font-weight: 600;
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+.ob-part-bookmarks,
+.ob-part-profile {
+	--ob-from: #4285f4;
+	--ob-to: #34a853;
+}
+
+.ob-part-history {
+	--ob-from: #2f8f7b;
+	--ob-to: #8fd0a2;
+}
+
 .ob-part-text {
 	display: flex;
 	flex: 1;
@@ -7140,6 +7229,11 @@ button.arc-card:disabled:active {
 
 	.ob-step > .ob-note {
 		display: none;
+	}
+
+	/* Except what is never shared, which the welcome always says. */
+	.ob-welcome .ob-step > .ob-note {
+		display: flex;
 	}
 }
 
@@ -10075,6 +10169,43 @@ button.arc-card:disabled:active {
 
 .settings-store-note.tone-error {
 	color: light-dark(#c4321f, #ff7a66);
+}
+
+/* General ▸ Search: the engine as a menu, and under it the field for a template of one's own. */
+.settings-select {
+	height: 28px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 8px;
+	background: var(--card);
+	box-shadow: var(--card-shadow);
+	color: var(--text);
+	font: inherit;
+	font-size: 13px;
+}
+
+.settings-select:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 2px var(--accent);
+}
+
+.settings-search-template {
+	display: block;
+}
+
+.settings-search-template .settings-store-field {
+	margin-top: 0;
+}
+
+/* Privacy ▸ Clear browsing data: what it will clear, or Cleared, beside the button that asks. */
+.settings-clear-foot {
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.settings-clear-foot > :last-child {
+	margin-left: auto;
 }
 
 .settings-store-note.tone-ready,

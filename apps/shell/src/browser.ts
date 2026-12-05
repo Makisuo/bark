@@ -28,6 +28,9 @@ import {
 	type ArcLibrary,
 	type ArcImportStep,
 	type ArcSelection,
+	ChromiumImport,
+	type ChromiumImportStep,
+	type ChromiumSelection,
 	type ActionId,
 	type AgentState,
 	FolderId,
@@ -57,6 +60,7 @@ import {
 	type PermissionPrompt,
 	PageProblem,
 	type PromptAnswer,
+	PRIVACY_URL,
 	type PromptId,
 	type SignInPrompt,
 	nextProfileIcon,
@@ -68,6 +72,11 @@ import {
 	profileStep,
 	type Rect,
 	resolveInput,
+	type BrowsingData,
+	clearedSince,
+	forgetHistorySince,
+	isSearchTemplate,
+	type SearchEngine,
 	type Site,
 	type SitePermission,
 	type ZoomDirection,
@@ -75,6 +84,7 @@ import {
 	describeVisit,
 	History as HistorySchema,
 	type HistoryEntry,
+	mergeHistory,
 	recordVisit,
 	evenSizes,
 	MAX_SPLIT_TABS,
@@ -118,7 +128,6 @@ import {
 	Stream,
 } from "effect"
 import { randomUUID } from "node:crypto"
-import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
 import { CLI_LINK, CommandLineTool, MCP_ADD_COMMAND } from "./cli-install.ts"
@@ -134,8 +143,11 @@ import {
 } from "./boosts.ts"
 import { importPlan } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
+import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
+import { Chromium } from "./chromium-import.ts"
 import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { makeDownloads } from "./downloads.ts"
+import { installWarnings } from "./extension-manifest.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
 import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS } from "./live-folders.ts"
@@ -172,14 +184,14 @@ import {
 } from "./layout.ts"
 import { markdownLink } from "./markdown.ts"
 import { edgeColorOf, PAGE_EDGE_HEIGHT } from "./page-color.ts"
-import { sameSite } from "./link-sites.ts"
+import { opensFromPage, sameSite } from "./link-sites.ts"
 import { IncomingLinks } from "./links.ts"
 import {
 	type Decision,
 	decodeDecisions,
+	decisionsReadable,
 	encodeDecisions,
 	originOf,
-	permissionsAsked,
 	permissionsFor,
 	undecided,
 	verdictFor,
@@ -190,10 +202,18 @@ import {
 import { makePrompts } from "./prompts.ts"
 import { makeSignIns } from "./sign-ins.ts"
 import {
+	agentView,
+	privatePartition,
+	privateProfileId,
+	privateProfileMeta,
+	savedProfilesOf,
+} from "./private.ts"
+import {
 	encodeSavedProfiles,
 	profileDir,
 	profilePartition,
 	type ProfileMeta,
+	readableProfiles,
 	readProfiles,
 } from "./profiles.ts"
 import {
@@ -255,7 +275,7 @@ import {
 import { makeTimer } from "./timers.ts"
 import { Updater } from "./updater.ts"
 import { Telemetry } from "./telemetry.ts"
-import { type ActionSource, actionUsage, commandUsage, launchUsage } from "./usage.ts"
+import { type ActionSource, actionUsage, commandUsage, launchUsage, processGoneUsage } from "./usage.ts"
 import type { Credentials } from "@bark/protocol"
 import { Desktop, MenuItem } from "./engine/Desktop.ts"
 import {
@@ -263,6 +283,7 @@ import {
 	type DeviceRequest,
 	type DisplayRequest,
 	Engine,
+	type ExtensionInstallRequest,
 	forEachEvent,
 	type PermissionRequest,
 	type Frame,
@@ -374,8 +395,6 @@ const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
  */
 const WINDOW_MODE = process.env.BARK_WINDOW
 
-/** Where Arc keeps its spaces, and with them their themes. */
-const arcSidebarFile = (appData: string) => join(appData, "Arc", "StorableSidebar.json")
 /** Dragging on the theme editor edits the theme many times a second; it is written once it rests. */
 const THEME_SAVE_DELAY_MS = 300
 /**
@@ -396,6 +415,11 @@ const HISTORY_SAVE_DELAY_MS = 2000
  */
 interface Profile {
 	readonly id: ProfileId
+	/**
+	 * Whether it is the Private profile (`private.ts`): its session is in memory, and nothing of its own
+	 * is written. Its directory is sealed (`Storage.seal`) and never made.
+	 */
+	readonly private: boolean
 	name: string
 	/** Its theme, which fills the window while it is the active profile. */
 	themeId: ThemeId
@@ -597,6 +621,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const commandLineTool = yield* CommandLineTool
 		const storage = yield* Storage
 		const arc = yield* Arc
+		const chromium = yield* Chromium
 		const archiveStore = yield* ArchiveStore
 		const haptics = yield* Haptics
 		const incomingLinks = yield* IncomingLinks
@@ -606,8 +631,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 		/** The layer's scope: what listens for as long as the browser runs. */
 		const browserScope = yield* Effect.scope
-		/** Writes the file in the background; one that cannot be written is logged (`storage.ts`). */
-		const write = (file: string, text: string) => void runFork(storage.write(file, text))
+		/**
+		 * Writes the profile file in the background, keeping the version it replaces; one that cannot be
+		 * written is logged (`storage.ts`).
+		 */
+		const write = (file: string, text: string) => void runFork(storage.save(file, text))
 		const userData = desktop.path("userData")
 		const layoutFile = join(userData, savedLayout.name)
 		const introFile = join(userData, savedIntro.name)
@@ -616,11 +644,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** The profiles and which is active; each profile's own files are in its directory (`profiles.ts`). */
 		const profilesFile = join(userData, "profiles.json")
 
-		const restoredLayout = savedLayout.read(yield* storage.read(layoutFile))
+		const restoredLayout = savedLayout.read(yield* storage.load(layoutFile, savedLayout.readable))
 		/** How solid the window's backdrop is (Settings ▸ Appearance); below 1 the desktop shows through. */
 		let windowOpacity = restoredLayout.windowOpacity
 		/** Whether ⌘Q asks before quitting (Settings ▸ General). */
 		let confirmQuit = restoredLayout.confirmQuit
+		/** Where the address field searches what is not an address (Settings ▸ General). */
+		let searchEngine = restoredLayout.searchEngine
+		/** What the user typed or pasted, as the address it opens or the search it makes. */
+		const resolve = (input: string) => resolveInput(input, searchEngine)
+		/**
+		 * The hosts whose untrusted certificate the user chose to visit anyway, until Bark quits: their pages
+		 * are not secure however they look (`Tab.certificateError`).
+		 */
+		const untrustedHosts = new Set<string>()
+		const certificateErrorOf = (url: string) =>
+			/^https:\/\//i.test(url) && URL.canParse(url) && untrustedHosts.has(new URL(url).host)
 		const window = engine.createWindow({
 			size: { width: 1440, height: 900 },
 			minimumSize: { width: 720, height: 480 },
@@ -692,7 +731,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * the intro goes on into the onboarding. It is marked seen as it starts, so one that goes wrong is
 		 * not what every launch after it opens on.
 		 */
-		const introduces = !savedIntro.read(yield* storage.read(introFile))
+		const introduces = !savedIntro.read(yield* storage.load(introFile, savedIntro.readable))
 		if (introduces) write(introFile, savedIntro.write({ played: true }))
 		let overlay: Overlay | null = introduces ? Overlay.cases.Intro.make({ onboarding: true }) : null
 		/** Set from an overlay's close until its view is off the page: the UI is animating it away. */
@@ -734,19 +773,28 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Whether Bark was left (another app, minimized, hidden) and its window has not had the focus since. */
 		let appLeft = false
 		/** Every theme, and in `themeId` the active profile's: the one the window shows. */
-		let themes = savedThemes.read(yield* storage.read(themesFile))
+		let themes = savedThemes.read(yield* storage.load(themesFile, savedThemes.readable))
 		const themesSave = yield* makeTimer
 		const appearance = (): Scheme => desktop.appearance()
-		const savedProfiles = readProfiles(yield* storage.read(profilesFile), themes.themeId)
+		const savedProfiles = readProfiles(
+			yield* storage.load(profilesFile, readableProfiles),
+			themes.themeId,
+		)
 		const profiles: Array<Profile> = []
 		/** The profile on screen. Set once the profiles are made below, before anything reads it. */
 		let profile!: Profile
+		/** The last profile on screen that was not the Private one, which `publicProfile` falls back to. */
+		let lastPublic: ProfileId = savedProfiles.active
 		/** How far the import from Arc is while its sheet or the onboarding is open or animating away. */
 		let arcImport: ArcImport | null = null
 		/** Bumped on every open of the sheet, so a slow read for an earlier one is dropped. */
 		let arcScan = 0
 		/** Whether an import is running: the sheet can close meanwhile, and opening it shows its progress. */
 		let arcImporting = false
+		/** How far the import from Chrome and its kind is, as `arcImport` is for Arc's. */
+		let chromiumImport: ChromiumImport | null = null
+		let chromiumScan = 0
+		let chromiumImporting = false
 		/**
 		 * Set once the window starts to close. Its views go with it, and each tab's `destroyed` follows the
 		 * window's own: closing those tabs one by one would touch the destroyed window, and saving after
@@ -755,8 +803,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let windowClosing = false
 		const tearingDown = () => windowClosing || window.isDestroyed()
 		let agent: AgentState = {
+			// `BARK_CONTROL` decides for this launch alone, and saves nothing.
 			enabled:
-				process.env.BARK_CONTROL === "0" ? false : savedAgent.read(yield* storage.read(agentFile)),
+				process.env.BARK_CONTROL === "0"
+					? false
+					: process.env.BARK_CONTROL === "1" ||
+						savedAgent.read(yield* storage.load(agentFile, savedAgent.readable)),
 			clients: 0,
 			driving: [],
 		}
@@ -778,7 +830,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const littleArcs = new Map<LittleArcId, LittleArcWindow>()
 		let lastLittleArcId = 0
 		/** Asked of the system at launch, after Make Default Browser and whenever the window comes back. */
-		let defaultBrowser = desktop.isDefaultBrowser()
+		let defaultBrowser = yield* desktop.isDefaultBrowser
 		let extensionInstall: ExtensionInstall | null = null
 		/** The Pinned folder whose name the sidebar is editing. */
 		let renamingFolder: FolderId | null = null
@@ -807,6 +859,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				problem: open.problem,
 				waking: open.waking !== null,
 				snapshot: open.waking?.snapshot ?? null,
+				certificateError: certificateErrorOf(urlOf(open)),
 			}
 		}
 
@@ -897,14 +950,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const shown = shownTab()
 			const request = shown === undefined ? undefined : prompts.first(shown.id)
 			if (request === undefined) return null
-			const { id, origin, embedder, tab } = request
+			const { id, origin, embedder, tab, link } = request
 			const permissions = undecided(
 				profile.decisions,
 				origin,
 				request.permissions,
 				grantedOnceIn(tab, origin),
 			)
-			return { id, origin, embedder, permissions }
+			return { id, origin, embedder, permissions, link }
 		}
 
 		const activeSite = (): Site | null => {
@@ -931,6 +984,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				tabs:
 					each !== profile && Math.abs(index - profiles.indexOf(profile)) <= 1 ? tabsOf(each) : [],
 				activeTabId: each.activeTabId,
+				private: each.private,
 			})),
 			activeProfileId: profile.id,
 			tabs: tabsOf(profile),
@@ -955,6 +1009,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				arcImport?._tag === "Ready"
 					? ArcImport.cases.Ready.make({ library: shownLibrary(arcImport.library) })
 					: arcImport,
+			chromiumImport,
 			groups: groupsShown(),
 			liveFolders: profiles.flatMap((each) =>
 				each.liveFolders.map((folder) => ({ ...folder, profile: each.id })),
@@ -969,11 +1024,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			peek: peekShown(),
 			littleArcs: [...littleArcs.values()].map(littleArcOf),
 			defaultBrowser,
+			defaultBrowserRoute: desktop.defaultBrowserRoute,
 			update: updater.state(),
 			usageSharing: telemetry.enabled(),
+			usageAsked: telemetry.asked(),
 			windowOpacity,
 			windowTranslucency: window.translucency(),
 			confirmQuit,
+			searchEngine,
 			toast: overlayFits === "Toast" ? toast : null,
 			windowButtons:
 				process.platform !== "darwin" ? "Windows" : window.isFullScreen() ? "FullScreen" : "System",
@@ -1049,7 +1107,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			tabsSave.cancel()
 			// Once the window closes its pages are going: what they were was saved as it started to close.
 			if (restoring || tearingDown()) return
-			for (const each of profiles) {
+			// The Private profile's tabs and closed tabs are kept in memory alone.
+			for (const each of profiles.filter((candidate) => !candidate.private)) {
 				const keep = (
 					id: TabId,
 					zone: TabZone,
@@ -1121,19 +1180,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const saveTabs = Effect.sync(() => save())
 
+		/** The Private profile is never in `profiles.json`; while it is on screen, the one before it is active. */
 		const saveProfiles = () =>
-			write(
-				profilesFile,
-				encodeSavedProfiles({
-					profiles: profiles.map(({ id, name, themeId, icon }) => ({ id, name, themeId, icon })),
-					active: profile.id,
-				}),
-			)
+			write(profilesFile, encodeSavedProfiles(savedProfilesOf(profiles, profile.id, lastPublic)))
 
 		const saveLayout = () =>
 			write(
 				layoutFile,
-				savedLayout.write({ sidebarWidth, sidebarVisible, addressBar, windowOpacity, confirmQuit }),
+				savedLayout.write({
+					sidebarWidth,
+					sidebarVisible,
+					addressBar,
+					windowOpacity,
+					confirmQuit,
+					searchEngine,
+				}),
 			)
 
 		const setConfirmQuit = (confirm: boolean) => {
@@ -1143,14 +1204,73 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			saveLayout()
 		}
 
-		/** Whether the quit question is showing, so a second ⌘Q does not ask again over it. */
+		const setSearchEngine = (engine: SearchEngine) => {
+			if (engine._tag === "Custom" && !isSearchTemplate(engine.template)) return
+			const next: SearchEngine =
+				engine._tag === "Custom" ? { _tag: "Custom", template: engine.template.trim() } : engine
+			if (JSON.stringify(next) === JSON.stringify(searchEngine)) return
+			searchEngine = next
+			publish()
+			saveLayout()
+		}
+
+		/** Whether a quit question is showing, so a second ⌘Q does not ask again over it. */
 		let askingToQuit = false
+		/** Whether the user said to quit with downloads still arriving, so the quit goes on without asking. */
+		let quitWithDownloads = false
+		/**
+		 * Whether to quit with downloads still arriving, which quitting cancels, as Chrome asks however the
+		 * quit came (⌘Q, the Dock, closing the window, logging out, Restart to Update), and even when
+		 * Settings says not to ask: `true` to go on.
+		 */
+		const askAboutDownloads = Effect.gen(function* () {
+			const arriving = downloads.arriving()
+			if (arriving === 0 || quitWithDownloads || tearingDown()) return true
+			if (askingToQuit) return false
+			askingToQuit = true
+			window.show()
+			const button = yield* desktop
+				.ask(window, {
+					kind: "Warning",
+					message:
+						arriving === 1
+							? "1 download is in progress. Quit anyway?"
+							: `${arriving} downloads are in progress. Quit anyway?`,
+					detail:
+						arriving === 1
+							? "Quitting cancels it. You can retry it from Downloads."
+							: "Quitting cancels them. You can retry them from Downloads.",
+					buttons: ["Quit", "Cancel"],
+					defaultButton: 1,
+					cancelButton: 1,
+				})
+				.pipe(Effect.ensuring(Effect.sync(() => (askingToQuit = false))))
+			if (button !== 0) return false
+			quitWithDownloads = true
+			return true
+		}).pipe(Effect.withSpan("Browser.askAboutDownloads"))
+
+		/** Does `then` once the user says to quit with downloads arriving, or at once with none. */
+		const afterAskingAboutDownloads = (then: () => void) =>
+			void runFork(Effect.map(askAboutDownloads, (go) => (go ? then() : undefined)))
+
+		/**
+		 * A quit, or the window closing, that would cancel downloads stops to ask first (`askAboutDownloads`),
+		 * then quits again.
+		 */
+		const guardDownloads = () => {
+			if (quitWithDownloads || tearingDown() || downloads.arriving() === 0) return true
+			afterAskingAboutDownloads(desktop.quit)
+			return false
+		}
+
 		/**
 		 * ⌘Q: as in Arc and Dia, asks first unless told not to, so a slip of the finger beside ⌘W does not
-		 * close every window. Quitting from the Dock, on logout or for an update does not ask.
+		 * close every window. Quitting from the Dock, on logout or for an update does not ask, unless downloads
+		 * are in progress (`guardDownloads`), which ⌘Q asks about instead.
 		 */
 		const requestQuit = Effect.gen(function* () {
-			if (!confirmQuit || tearingDown()) return desktop.quit()
+			if (!confirmQuit || tearingDown() || downloads.arriving() > 0) return desktop.quit()
 			if (askingToQuit) return
 			askingToQuit = true
 			window.show()
@@ -1160,7 +1280,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					{
 						kind: "Question",
 						message: "Quit Bark?",
-						detail: "Your tabs will be here when you open it again.",
+						// The Private profile's are not.
+						detail: profiles.some((each) => each.private)
+							? "Your tabs will be here when you open it again, but for the Private profile's, which close for good."
+							: "Your tabs will be here when you open it again.",
 						buttons: ["Quit", "Cancel"],
 						defaultButton: 0,
 						cancelButton: 1,
@@ -1182,6 +1305,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (tearingDown()) return
 			publishedAt = performance.now()
 			const encoded = encodeState(state())
+			// The icons that state shows are kept; past the limits, the others may go (`favicons.ts`).
+			icons.settle()
 
 			// The palette searches the history, which goes to its view alone, before the state that opens it, and
 			// again only once it changed.
@@ -1435,10 +1560,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const full = anchor !== null && (splitWith(anchor)?.tabs.length ?? 1) >= MAX_SPLIT_TABS
 			// With nothing to split, or no room, it is a new tab like any other.
 			if (zone === undefined || zone === "Favorite" || full) {
-				openTab(profile, resolveInput(input), true, "Today")
+				openTab(profile, resolve(input), true, "Today")
 				return
 			}
-			splitWithTab(addTab(profile, zone, { url: resolveInput(input) }).id, "Right")
+			splitWithTab(addTab(profile, zone, { url: resolve(input) }).id, "Right")
 		}
 
 		/** Ends the split: its tabs are rows of their own again, and the focused one stays on screen. */
@@ -2002,7 +2127,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const contents = live(open)
 			if (contents === undefined || open.waking !== null || open.problem !== null) return Effect.void
 			const url = contents.url()
-			if (!keepsSnapshot(url)) return Effect.void
+			// A Private tab leaves no picture of its page behind.
+			if (!keepsSnapshot(url) || open.profile.private) return Effect.void
 			const dir = open.profile.dir
 			const directory = join(dir, SNAPSHOT_DIR)
 			return contents.snapshot(SNAPSHOT_MAX_WIDTH).pipe(
@@ -2139,6 +2265,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlayExiting = false
 			stackOverlay()
 			if (!arcImporting) arcImport = null
+			if (!chromiumImporting) chromiumImport = null
 			// Lowered under the UI's view, it covers the window again, ready for the next overlay.
 			if (overlayFits === "FindBar") {
 				overlayFits = "Window"
@@ -2301,7 +2428,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const askPermission = (
 			owner: Profile,
-			{ page: contents, requestingUrl, mainFrame, permissions }: PermissionRequest,
+			{ page: contents, requestingUrl, mainFrame, permissions, link }: PermissionRequest,
 			respond: (granted: boolean) => void,
 		) => {
 			const tab = tabIdOf(contents)
@@ -2327,7 +2454,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				return respond(immediate === true)
 			const page = originOf(contents.url())
 			const embedder = !mainFrame && page !== origin ? page : null
-			prompts.add({ tab, origin, embedder, permissions }, respond)
+			prompts.add({ tab, origin, embedder, permissions, link }, respond)
 			syncPrompt()
 		}
 
@@ -2444,7 +2571,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const saveThemes = () => {
 			themesSave.restart(
 				THEME_SAVE_DELAY_MS,
-				Effect.suspend(() => storage.write(themesFile, savedThemes.write(themes))),
+				Effect.suspend(() => storage.save(themesFile, savedThemes.write(themes))),
 			)
 		}
 
@@ -2453,6 +2580,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * copy, or the default after its theme was deleted, is the profile's theme from now on.
 		 */
 		const changeThemes = (next: SavedThemes) => {
+			// The Private profile always wears the Private theme.
+			if (profile.private) return
 			themes = next
 			saveThemes()
 			if (profile.themeId !== themes.themeId) {
@@ -2466,9 +2595,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const showProfile = (next: Profile) => {
 			profile = next
 			themes = normalize({ ...themes, themeId: next.themeId })
-			saveThemes()
+			// `themes.json` keeps which theme shows, and the Private profile's is never kept.
+			if (!next.private) {
+				lastPublic = next.id
+				saveThemes()
+			}
 			saveProfiles()
 		}
+
+		/** The profile on screen, or while that is the Private one, the one shown before it. */
+		const publicProfile = (): Profile =>
+			!profile.private
+				? profile
+				: (profiles.find((each) => each.id === lastPublic) ??
+					profiles.find((each) => !each.private) ??
+					profile)
 
 		/** An edited preset is saved as a copy under a new id. */
 		const newThemeId = (): ThemeId => ThemeIdSchema.make(`custom-${Date.now().toString(36)}`)
@@ -2535,11 +2676,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			.pipe(Effect.map(Option.getOrUndefined))
 
 		/**
-		 * Imports the themes of Arc's spaces from Arc's own files on this Mac. Without Arc here, the user can
-		 * pick a `StorableSidebar.json` copied from another Mac. Importing again replaces those themes.
+		 * Imports the themes of Arc's spaces from Arc's own files on this computer. Without Arc here, the user
+		 * can pick a `StorableSidebar.json` copied from another one. Importing again replaces those themes.
 		 */
 		const importArcThemes = Effect.gen(function* () {
-			let found = yield* arcThemesIn(arcSidebarFile(desktop.path("appData")))
+			const installed = yield* arc.sidebarFile
+			let found = Option.isSome(installed) ? yield* arcThemesIn(installed.value) : Option.none()
 			if (Option.isNone(found)) {
 				const file = yield* pickArcSidebar
 				if (file === undefined) return
@@ -2547,7 +2689,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (Option.isNone(found)) {
 					return yield* notify(
 						"That isn't Arc's sidebar file",
-						"Choose StorableSidebar.json from ~/Library/Application Support/Arc.",
+						"Choose Arc's StorableSidebar.json, from the folder Arc keeps its files in.",
 					)
 				}
 			}
@@ -2618,6 +2760,37 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				defaultButton: 0,
 				cancelButton: 1,
 			}) === 0
+
+		/** The "isn't responding" question showing for a tab, by tab, which goes once its page answers again. */
+		const hangQuestions = new Map<TabId, Fiber.Fiber<void>>()
+
+		/**
+		 * A page on screen that stopped answering asks whether to wait or reload it, as Chrome does. Chromium
+		 * only notices a page hang when it is sent input, so a tab in the background is never asked about.
+		 */
+		const askAboutHang = (open: OpenTab, contents: Page) => {
+			if (hangQuestions.has(open.id) || !isShown(open.id) || tearingDown()) return
+			const title = titleOf(open)
+			const question = desktop
+				.ask(window, {
+					kind: "Warning",
+					message: "This page isn't responding",
+					detail: `${title === "" ? "The page" : `“${title}”`} has stopped responding. You can wait for it, or reload it.`,
+					buttons: ["Wait", "Reload"],
+					defaultButton: 0,
+					cancelButton: 0,
+				})
+				.pipe(
+					Effect.map((button) => {
+						if (button === 1 && open.contents === contents) contents.forceReload()
+					}),
+					Effect.ensuring(Effect.sync(() => hangQuestions.delete(open.id))),
+				)
+			hangQuestions.set(open.id, runFork(question))
+		}
+
+		/** Takes the question away: the page answers again, crashed, or is gone. */
+		const stopAskingAboutHang = (id: TabId) => hangQuestions.get(id)?.interruptUnsafe()
 
 		/** Sets what is wrong with the tab's page, and lays the tabs out again so the UI's page shows for it. */
 		const setProblem = (open: OpenTab, problem: PageProblem | null) => {
@@ -2802,9 +2975,31 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				})
 				.pipe(Effect.map((response) => response === 0))
 
+		/**
+		 * Whether to add an extension, asked as Chrome asks: its name, and what it can do in Chrome's words
+		 * (`installWarnings`). The Web Store's button and Settings both ask this before installing.
+		 */
+		const approveExtensionInstall = ({ name, manifest }: ExtensionInstallRequest) => {
+			const warnings = installWarnings(manifest)
+			return desktop
+				.ask(window, {
+					kind: "Question",
+					message: `Add “${name}”?`,
+					detail:
+						warnings.length === 0
+							? ""
+							: `It can:\n${warnings.map((line) => `• ${line}`).join("\n")}`,
+					buttons: ["Add Extension", "Cancel"],
+					defaultButton: 0,
+					cancelButton: 1,
+				})
+				.pipe(Effect.map((response) => response === 0))
+		}
+
 		const savePermissions = (next: ReadonlyArray<Decision>, owner = profile) => {
 			owner.decisions = next
-			write(sitePermissionsFile(owner), encodeDecisions(next))
+			// The Private profile's last only as long as it does.
+			if (!owner.private) write(sitePermissionsFile(owner), encodeDecisions(next))
 			// A request waiting on what was just decided has its answer.
 			settlePrompts()
 			publish()
@@ -2951,7 +3146,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const changeBoosts = (owner: Profile, next: ReadonlyArray<Boost>) => {
 			const before = owner.boosts
 			owner.boosts = next
-			write(boostsFile(owner), savedBoosts.write(next))
+			if (!owner.private) write(boostsFile(owner), savedBoosts.write(next))
 			const shown = active()
 			for (const open of tabs.values()) {
 				const contents = open.profile === owner ? live(open) : undefined
@@ -3094,14 +3289,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			yield* Effect.ignore(desktop.writePng(png))
 			const taken = new Date().toLocaleString("sv-SE").replaceAll(":", ".").replace(" ", " at ")
 			const file = join(desktop.path("downloads"), `Bark Screenshot ${taken}.png`)
-			if (yield* storage.write(file, png)) downloads.addFile(file)
+			if (yield* storage.write(file, png)) downloads.addFile(file, privateTo(profile))
 			return true
 		}).pipe(Effect.withSpan("Browser.captureSite"))
 
 		const setExtensionPinned = (id: string, pin: boolean) => {
 			const { pinned } = profile
 			profile.pinned = new Set(pin ? [...pinned, id] : [...pinned].filter((each) => each !== id))
-			write(pinnedExtensionsFile(profile), savedPinnedExtensions.write(profile.pinned))
+			if (!profile.private)
+				write(pinnedExtensionsFile(profile), savedPinnedExtensions.write(profile.pinned))
 			publish()
 		}
 
@@ -3109,14 +3305,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/**
 		 * Installs an extension from the Chrome Web Store in the profile on screen, for Settings, which shows
-		 * how it goes from `extensionInstall`. One at a time; an id already installed changes nothing.
+		 * how it goes from `extensionInstall`. It asks first, as the store's own button does, and a cancelled
+		 * install leaves nothing to show. One at a time; an id already installed changes nothing.
 		 */
 		const installExtensionFromSettings = (id: string) => {
-			if (extensionInstall?._tag === "Installing" || profile.session.extensions.has(id)) return
+			if (
+				profile.private ||
+				extensionInstall?._tag === "Installing" ||
+				profile.session.extensions.has(id)
+			)
+				return
 			extensionInstall = ExtensionInstall.cases.Installing.make({ id })
 			publish()
 			void runFork(
-				profile.session.extensions.install(id).pipe(
+				profile.session.extensions.install(id, { ask: true }).pipe(
 					Effect.match({
 						onSuccess: (): ExtensionInstall | null => null,
 						onFailure: ({ cause }): ExtensionInstall | null =>
@@ -3184,7 +3386,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (placed === undefined || open === undefined) return
 			const toggle = (zone: TabZone) => move(id, placed.zone === zone ? "Today" : zone, Infinity)
 			// A tab cannot change sessions, so moving it opens its page in the other profile and closes it here.
-			const others = profiles.filter((each) => each !== open.profile)
+			// Nor into or out of the Private profile, whose pages are not to be kept anywhere.
+			const others = open.profile.private
+				? []
+				: profiles.filter((each) => each !== open.profile && !each.private)
 			const moveTo: Array<MenuItem> =
 				others.length === 0
 					? []
@@ -3309,14 +3514,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const saveHistory = (flush: (file: string, text: string) => void = write) => {
 			historySave.cancel()
 			for (const each of profiles) {
-				if (!each.historyChanged) continue
+				if (!each.historyChanged || each.private) continue
 				each.historyChanged = false
 				flush(join(each.dir, savedHistory.name), savedHistory.write(each.history))
 			}
 		}
 
 		const changeHistory = (owner: Profile, history: ReadonlyArray<HistoryEntry>) => {
-			if (history === owner.history) return
+			// The Private profile keeps no history, not even in memory.
+			if (history === owner.history || owner.private) return
 			owner.history = history
 			owner.historyChanged = true
 			// At most one write per delay: a page rewriting its URL all the time must not put it off forever.
@@ -3553,6 +3759,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// A popup with window features (OAuth sign-in, a payment sheet) stays a real window, so
 				// `window.opener` keeps working; links that open a tab become one.
 				openWindow: (target, disposition) => {
+					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
 					if (disposition === "ForegroundTab" && peeks(open, contents, target)) {
 						openPeek(owner, target, open.id)
@@ -3670,9 +3877,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								setProblem(open, PageProblem.cases.LoadFailed.make({ code, description }))
 							}
 						}),
+					Unresponsive: () => Effect.sync(() => askAboutHang(open, contents)),
+					Responsive: () => Effect.sync(() => stopAskingAboutHang(open.id)),
 					// A crashed page asks nothing any more; reloading it starts afresh.
 					RendererGone: ({ crashed }) =>
 						Effect.sync(() => {
+							stopAskingAboutHang(open.id)
 							prompts.forget(open.id)
 							signIns.forget(open.id)
 							syncPrompt()
@@ -3707,6 +3917,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					LeftFullScreen: () => Effect.sync(() => leavePageFullScreen(open.id)),
 					Destroyed: () =>
 						Effect.sync(() => {
+							stopAskingAboutHang(open.id)
 							if (open.contents === contents) close(open.id)
 						}),
 				})
@@ -3735,6 +3946,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			contents.handle({
 				// A link in Peek that opens a tab opens a real one, and that tab takes Peek's place on screen.
 				openWindow: (target, disposition) => {
+					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
 					const opened = openTab(owner, target, disposition !== "BackgroundTab", "Today")
 					openers.set(opened.id, opener)
@@ -3759,8 +3971,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							ContextMenu: ({ request }) => {
 								if (current()) contextMenu(contents, request, owner)
 							},
-							// The page closed itself (`window.close()`) or its renderer went: its view must not
-							// stay over the tab.
+							// A crashed page would leave the card blank: it becomes a tab, which says so in its
+							// place, with Reload, as a tab's crash does.
+							RendererGone: ({ crashed }) => {
+								if (!crashed || !current()) return
+								const open = peekToTab()
+								if (open !== undefined) setProblem(open, PageProblem.cases.Crashed.make({}))
+							},
+							// The page closed itself (`window.close()`): its view must not stay over the tab.
 							Destroyed: () => {
 								if (!current()) return
 								peek = null
@@ -3788,9 +4006,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			closeLoosePage(view)
 		}
 
-		/** Keeps the page in Peek as a Today tab, as it is, history and all, and goes to it. */
-		const openPeekInTab = () => {
-			if (peek === null || peek.view.page.isDestroyed()) return
+		/** Makes the page in Peek a Today tab, as it is, history and all, and goes to it. */
+		const peekToTab = (): OpenTab | undefined => {
+			if (peek === null || peek.view.page.isDestroyed()) return undefined
 			const { owner, view, opener, watcher } = peek
 			// No longer Peek's: closing the overlay leaves it open, and the tab hears its page from now on.
 			peek = null
@@ -3801,7 +4019,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			attach(open, view)
 			closeOverlay()
 			select(open.id)
+			return open
 		}
+
+		/** Open in Tab: keeps the page in Peek as a Today tab. */
+		const openPeekInTab = () => void peekToTab()
 
 		/** The Little Arc whose window has the keyboard, if one does. */
 		const focusedLittleArc = () => {
@@ -3817,7 +4039,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (tearingDown()) return
 			lastLittleArcId += 1
 			const id = LittleArcId.make(String(lastLittleArcId))
-			const owner = profile
+			// A link from another app is not private: it opens in the profile shown before the Private one.
+			const owner = publicProfile()
 			const littleWindow = engine.createWindow({
 				size: { width: LITTLE_ARC_WIDTH, height: LITTLE_ARC_HEIGHT },
 				minimumSize: { width: 420, height: 320 },
@@ -3891,6 +4114,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// A link that opens a tab opens it in the main window, as Arc's Little Arc does.
 			contents.handle({
 				openWindow: (target, disposition) => {
+					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
 					const activate = disposition !== "BackgroundTab"
 					openTab(owner, target, activate, "Today")
@@ -4068,19 +4292,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/**
 		 * Asks the system to make Bark the default browser, for http and https links. macOS asks the user to
-		 * confirm, so whether it is is asked again when the window has the focus back.
+		 * confirm and Windows has them pick Bark in Settings, so whether it is is asked again when the window
+		 * has the focus back.
 		 */
-		const makeDefaultBrowser = () => {
-			desktop.makeDefaultBrowser()
-			refreshDefaultBrowser()
-		}
+		const makeDefaultBrowser = () =>
+			void runFork(desktop.makeDefaultBrowser.pipe(Effect.andThen(Effect.sync(refreshDefaultBrowser))))
 
-		const refreshDefaultBrowser = () => {
-			const now = desktop.isDefaultBrowser()
-			if (now === defaultBrowser) return
-			defaultBrowser = now
-			publish()
-		}
+		const refreshDefaultBrowser = () =>
+			void runFork(
+				desktop.isDefaultBrowser.pipe(
+					Effect.map((now) => {
+						if (now === defaultBrowser) return
+						defaultBrowser = now
+						publish()
+					}),
+				),
+			)
 
 		/** Closes the tab's page, if it has one, and forgets it; the tab itself is the caller's. */
 		const closePage = (open: OpenTab) => {
@@ -4157,7 +4384,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Match.exhaustive,
 			)
 			for (const id of ids) close(id, reopenable)
-			void runFork(archiveStore.add(owner.id, leaving, reason).pipe(Effect.andThen(publishState)))
+			// The Private profile has no Archive: its tabs are let go.
+			if (!owner.private)
+				void runFork(archiveStore.add(owner.id, leaving, reason).pipe(Effect.andThen(publishState)))
 		}
 
 		/**
@@ -4196,7 +4425,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Opens Settings over the page (⌘,), or closes it when it is open. */
 		const toggleSettings = () =>
-			overlay?._tag === "Settings" ? closeOverlay() : openOverlay(Overlay.cases.Settings.make({}))
+			overlay?._tag === "Settings"
+				? closeOverlay()
+				: openOverlay(Overlay.cases.Settings.make({ section: null }))
 
 		/** Opens the archived tab again as a Today tab of the active profile, and takes it out of the Archive. */
 		const restoreArchived = (id: ArchivedTabId) => {
@@ -4250,13 +4481,126 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			scanArc()
 		}
 
+		/** Whether what is over the page shows the import from Chrome and its kind: its sheet, or the onboarding. */
+		const showsChromiumImport = () =>
+			overlay?._tag === "ChromiumImport" || (overlay?._tag === "Intro" && overlay.onboarding)
+
+		/** Looks for Chrome and its kind for whichever of them is open, unless an import is running. */
+		const scanChromium = () => {
+			if (chromiumImporting) return
+			const scan = ++chromiumScan
+			chromiumImport = ChromiumImport.cases.Scanning.make({})
+			publish()
+			runFork(
+				chromium.scan.pipe(
+					Effect.map((found) => {
+						if (scan !== chromiumScan || chromiumImporting || !showsChromiumImport()) return
+						chromiumImport = found
+						publish()
+					}),
+				),
+			)
+		}
+
+		/** Opens the sheet that imports from Chrome and its kind and looks for them, or shows the running import. */
+		const openChromiumImport = () => {
+			openOverlay(Overlay.cases.ChromiumImport.make({}))
+			scanChromium()
+		}
+
 		/**
-		 * Plays the intro. With `onboarding` it goes on into the first launch's steps, the first of which
-		 * offers what Arc has, so Arc is read while the mark is built.
+		 * Plays the intro. With `onboarding` it goes on into the first launch's steps, which offer what Arc
+		 * and Chrome and its kind have, so they are read while the mark is built.
 		 */
 		const playIntro = (onboarding: boolean) => {
 			openOverlay(Overlay.cases.Intro.make({ onboarding }))
-			if (onboarding) scanArc()
+			if (onboarding) {
+				scanArc()
+				scanChromium()
+			}
+		}
+
+		/**
+		 * Brings over what the user chose of a profile of Chrome or its kind: its bookmarks as Pinned tabs,
+		 * asleep, in the browser's folder (`placeBookmarks`), skipping addresses the profile has a tab on,
+		 * then its history, joined to the profile's own. Importing again adds only what is new. Each part
+		 * that fails is a problem the sheet lists; the other still comes over.
+		 */
+		const importFromChromium = (selection: ChromiumSelection) => {
+			if (chromiumImport?._tag !== "Ready" || chromiumImporting) return
+			const source = chromiumImport.profiles.find(({ id }) => id === selection.profileId)
+			if (source === undefined) return
+			// Everything goes to the profile on screen now, even if another is switched to meanwhile.
+			const target = profile
+			const progress = (step: ChromiumImportStep) => {
+				chromiumImport = ChromiumImport.cases.Importing.make({ step })
+				publish()
+			}
+			const present = () => !tearingDown() && profiles.includes(target)
+			chromiumImporting = true
+			const program = Effect.gen(function* () {
+				const problems: Array<string> = []
+				let pinned = 0
+				let skipped = 0
+				let history = 0
+				if (selection.bookmarks && source.bookmarks > 0) {
+					progress("Bookmarks")
+					const bookmarks = yield* chromium.readBookmarks(source.id).pipe(
+						Effect.catchTag("ChromiumImportProblem", ({ message }) => {
+							problems.push(message)
+							return Effect.succeed([])
+						}),
+					)
+					if (present()) {
+						const plan = bookmarksPlan(
+							bookmarks,
+							new Set([...tabs.values()].filter((open) => open.profile === target).map(urlOf)),
+						)
+						const placed = plan.add.map((bookmark) => ({
+							tab: addSleepingTab(target, "Pinned", bookmark),
+							folders: bookmark.folders,
+						}))
+						target.pinnedTree = placeBookmarks(target.pinnedTree, placed, () =>
+							FolderId.make(randomUUID()),
+						)
+						settlePinned(target)
+						pinned = plan.add.length
+						skipped = plan.skipped
+					}
+				}
+				if (selection.history && source.history) {
+					progress("History")
+					const imported = yield* chromium.readHistory(source.id).pipe(
+						Effect.catchTag("ChromiumImportProblem", ({ message }) => {
+							problems.push(message)
+							return Effect.succeed([])
+						}),
+					)
+					if (present()) {
+						const before = new Set(target.history.map(({ url }) => url))
+						changeHistory(target, mergeHistory(target.history, imported))
+						history = target.history.filter(({ url }) => !before.has(url)).length
+					}
+				}
+				chromiumImport = ChromiumImport.cases.Done.make({
+					browser: source.browser,
+					pinned,
+					skipped,
+					history,
+					problems,
+				})
+			}).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						chromiumImporting = false
+						// The sheet was closed while the import ran: there is nothing left to show.
+						if (!showsChromiumImport() && !overlayExiting) chromiumImport = null
+						publish()
+					}),
+				),
+				Effect.withSpan("Browser.importFromChromium"),
+			)
+			runFork(program)
 		}
 
 		/**
@@ -4349,7 +4693,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const run = (command: ShellCommand) =>
 			ShellCommand.match(command, {
 				OpenTab: ({ input }) => {
-					openTab(profile, resolveInput(input), true, "Today")
+					openTab(profile, resolve(input), true, "Today")
 				},
 				SelectTab: ({ id }) => select(id),
 				CloseTab: ({ id }) => closeAsking(id),
@@ -4361,7 +4705,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				NavigateTab: ({ id, input }) => {
 					const open = tabs.get(id)
 					if (open === undefined) return
-					const url = resolveInput(input)
+					const url = resolve(input)
 					if (open.view === null) {
 						// A sleeping tab wakes on the new page rather than where it was.
 						open.url = url
@@ -4436,6 +4780,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				OpenArcImport: openArcImport,
 				ImportFromArc: ({ selection }) => importFromArc(selection),
+				OpenChromiumImport: openChromiumImport,
+				ImportFromChromium: ({ selection }) => importFromChromium(selection),
 				OpenDownloads: ({ anchor, expanded }) => openDownloads(anchor, expanded),
 				OpenDownload: ({ id }) => {
 					closeOverlay()
@@ -4443,6 +4789,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				RevealDownload: ({ id }) => downloads.reveal(id),
 				CancelDownload: ({ id }) => downloads.cancel(id),
+				RetryDownload: ({ id }) => downloads.retry(id),
 				DragDownload: ({ id }) => downloads.startDrag(id, overlayView.page),
 				ShowDownloadMenu: ({ id }) => downloads.menu(id),
 				OpenDownloadsFolder: () => {
@@ -4490,6 +4837,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					telemetry.setEnabled(enabled)
 					publish()
 				},
+				// Its own window, so it shows over the onboarding as well as over the browser.
+				ShowPrivacyPolicy: () => openLittleArc(PRIVACY_URL),
 				SetWindowOpacity: ({ opacity }) => {
 					const next = clampWindowOpacity(opacity)
 					if (next === windowOpacity) return
@@ -4499,6 +4848,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					saveLayout()
 				},
 				SetConfirmQuit: ({ confirm }) => setConfirmQuit(confirm),
+				SetSearchEngine: ({ engine }) => setSearchEngine(engine),
+				ClearBrowsingData: ({ data }) => clearBrowsingData(profile, data),
 			})
 
 		/** The profile a live folder is in, and the folder. */
@@ -4510,8 +4861,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return undefined
 		}
 
-		const saveLiveFolders = (owner: Profile) =>
-			write(liveFoldersFile(owner), savedLiveFolders.write(owner.liveFolders))
+		const saveLiveFolders = (owner: Profile) => {
+			if (!owner.private) write(liveFoldersFile(owner), savedLiveFolders.write(owner.liveFolders))
+		}
 
 		/** Changes the folder; a change to what is saved of it (its name, whether it is collapsed) is saved. */
 		const changeLiveFolder = (
@@ -4668,11 +5020,49 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Opening or showing a file takes the user to another app; the bucket has done its job.
 			beforeMenuAction: closeOverlay,
 			// A download the session started has no page.
-			admit: (contents) =>
+			admission: (contents) =>
 				admitDownload === null || contents === undefined || !drivenOrOpenedByDriven(contents)
-					? Effect.succeed(true)
-					: admitDownload(contents),
+					? Option.none()
+					: Option.some(admitDownload(contents)),
+			sessionOf: (partition) =>
+				profiles.find((each) => each.session.partition === partition)?.session ?? profile.session,
 		})
+
+		/**
+		 * Clear Browsing Data, as Settings ▸ Privacy confirmed it, for `owner`: its history and the downloads
+		 * list from the range, and its cookies, site storage and cache entirely, since Chromium keeps no times
+		 * for them. With All Time its closed tabs and its tabs' Back and Forward go too, for the same reason.
+		 * The extensions' own storage stays: their settings and sign-ins are not browsing data.
+		 */
+		const clearBrowsingData = (owner: Profile, data: BrowsingData) => {
+			const since = clearedSince(data.range, Date.now())
+			if (data.history) {
+				changeHistory(owner, forgetHistorySince(owner.history, since))
+				if (data.range === "AllTime") {
+					owner.closed = []
+					for (const open of tabs.values()) {
+						if (open.profile !== owner) continue
+						live(open)?.forgetHistory()
+						open.history = null
+						open.committed = null
+					}
+					save()
+				}
+			}
+			if (data.downloads) downloads.forgetSince(since)
+			const keep = owner.session.extensions.list().map(({ id }) => `chrome-extension://${id}`)
+			const clearing = [
+				data.cookies ? owner.session.clearSiteData(keep) : Effect.void,
+				data.cache ? owner.session.clearCache : Effect.void,
+			]
+			void runFork(
+				Effect.all(clearing, { concurrency: "unbounded", discard: true }).pipe(
+					Effect.catch((error) => Effect.logWarning("Could not clear browsing data", error)),
+					Effect.withSpan("Browser.clearBrowsingData"),
+				),
+			)
+			publish()
+		}
 
 		/**
 		 * Starts a profile: its session with the Chrome user agent, its extensions host and the Chrome Web
@@ -4682,9 +5072,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const makeProfile = Effect.fn("Browser.makeProfile")(function* (
 			{ id, name, themeId, icon }: ProfileMeta,
 			saved: SavedProfile,
+			isPrivate = false,
 		) {
 			const dir = profileDir(userData, id)
-			const partition = profilePartition(id)
+			const partition = isPrivate ? privatePartition(id) : profilePartition(id)
 			/** Set once the session is made: its handlers are called only after. */
 			let owner!: Profile
 			const signIn = ({ page, host, realm, proxy }: SignInRequest) =>
@@ -4728,7 +5119,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						chooseDevice,
 						confirmPairing,
 						signIn,
-						download: downloads.track,
+						download: (item) => downloads.track(item, partition, isPrivate ? id : null),
 						extensions: {
 							createTab: (url, active) => {
 								const open = openTab(owner, url, active, "Today")
@@ -4749,12 +5140,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							createWindow: (urls) => {
 								for (const url of urls) openTab(owner, url, true, "Today")
 							},
+							approveInstall: approveExtensionInstall,
 						},
 					},
 				)
 				.pipe(Scope.provide(browserScope))
 			owner = {
 				id,
+				private: isPrivate,
 				name,
 				themeId,
 				icon,
@@ -4780,18 +5173,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Effect.forkIn(browserScope),
 			)
 
+			// The Private profile loads no extensions and has no Chrome Web Store: `ready` would load them.
 			const ready = Effect.gen(function* () {
+				if (isPrivate) return
 				yield* profileSession.ready
 				// A profile from before extensions could be pinned keeps them all in the address bar.
 				if (Option.isNone(saved.pinned)) {
 					owner.pinned = new Set(profileSession.extensions.list().map((each) => each.id))
-					yield* storage.write(
+					yield* storage.save(
 						pinnedExtensionsFile(owner),
 						savedPinnedExtensions.write(owner.pinned),
 					)
 				}
 			})
-			profiles.push(owner)
+			// The Private profile stays last, after any profile made while it is open.
+			const privateAt = profiles.findIndex((each) => each.private)
+			if (isPrivate || privateAt === -1) profiles.push(owner)
+			else profiles.splice(privateAt, 0, owner)
 			return { owner, ready }
 		})
 
@@ -4801,15 +5199,36 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			yield* storage.makeDirectory(dir)
 			yield* archiveStore.open(meta.id, dir)
 			return yield* makeProfile(meta, {
-				liveFolders: savedLiveFolders.read(yield* storage.read(join(dir, savedLiveFolders.name))),
-				pinned: savedPinnedExtensions.read(
-					yield* storage.read(join(dir, savedPinnedExtensions.name)),
+				liveFolders: savedLiveFolders.read(
+					yield* storage.load(join(dir, savedLiveFolders.name), savedLiveFolders.readable),
 				),
-				decisions: decodeDecisions(yield* storage.read(join(dir, "site-permissions.json"))),
-				history: savedHistory.read(yield* storage.read(join(dir, savedHistory.name))),
-				boosts: savedBoosts.read(yield* storage.read(join(dir, savedBoosts.name))),
+				pinned: savedPinnedExtensions.read(
+					yield* storage.load(
+						join(dir, savedPinnedExtensions.name),
+						savedPinnedExtensions.readable,
+					),
+				),
+				decisions: decodeDecisions(
+					yield* storage.load(join(dir, "site-permissions.json"), decisionsReadable),
+				),
+				history: savedHistory.read(
+					yield* storage.load(join(dir, savedHistory.name), savedHistory.readable),
+				),
+				boosts: savedBoosts.read(
+					yield* storage.load(join(dir, savedBoosts.name), savedBoosts.readable),
+				),
 			})
 		})
+		/** What the Private profile starts with: nothing. */
+		const NOTHING_SAVED: SavedProfile = {
+			liveFolders: [],
+			pinned: Option.some(new Set()),
+			decisions: [],
+			history: [],
+			boosts: [],
+		}
+		/** How many profiles there are but the Private one. */
+		const publicCount = () => profiles.filter((each) => !each.private).length
 		/** One profile is made at a time, so the next one's name, theme and icon follow from it. */
 		const profileStarts = yield* Semaphore.make(1)
 
@@ -4835,12 +5254,67 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				),
 			)
 
+		/** The Private profile while it is open; there is one at most. */
+		const privateProfile = () => profiles.find((each) => each.private)
+
+		/** The Private profile a page or download of `owner`'s belongs to, or `null` for any other. */
+		const privateTo = (owner: Profile) => (owner.private ? owner.id : null)
+
+		/**
+		 * ⇧⌘N: the Private profile, after the others, on screen with the palette open; the one open already
+		 * when there is one. Its directory is sealed before it starts, so nothing can be written there.
+		 */
+		const newPrivateProfile = () => {
+			const open = privateProfile()
+			if (open !== undefined) return selectProfile(open)
+			void runFork(
+				Effect.suspend(() => {
+					// Another ⇧⌘N may have made it while this waited its turn.
+					const made = privateProfile()
+					if (made !== undefined) return Effect.succeed(made)
+					const meta = privateProfileMeta(privateProfileId(randomUUID().slice(0, 8)))
+					storage.seal(profileDir(userData, meta.id))
+					return makeProfile(meta, NOTHING_SAVED, true).pipe(Effect.map(({ owner }) => owner))
+				}).pipe(
+					Effect.map((owner) => {
+						if (tearingDown()) return
+						selectProfile(owner)
+						openPalette("NewTab")
+					}),
+					profileStarts.withPermit,
+				),
+			)
+		}
+
+		/**
+		 * Closes the Private profile without asking: its tabs, Peek and Little Arcs close, its downloads leave
+		 * the list, and its session's cookies, storage and cache are cleared, though they were only in memory.
+		 * The profile shown before it comes back on screen.
+		 */
+		const closePrivateProfile = Effect.fn("Browser.closePrivateProfile")(function* () {
+			const target = privateProfile()
+			if (target === undefined || tearingDown()) return
+			if (overlay?._tag === "EditProfile" && overlay.id === target.id) closeOverlay()
+			if (target === profile) selectProfile(publicProfile())
+			for (const { id } of target.order) close(id, false)
+			if (peek?.owner === target && overlay?._tag === "Peek") closeOverlay()
+			for (const little of [...littleArcs.values()]) if (little.owner === target) little.window.close()
+			profiles.splice(profiles.indexOf(target), 1)
+			downloads.forgetPrivate(target.id)
+			saveProfiles()
+			publish()
+			yield* Effect.ignore(target.session.clearData())
+			yield* Effect.ignore(target.session.clearCache)
+		})
+
 		/**
 		 * Deletes the profile after asking: its tabs close, and its cookies, history and extensions are
-		 * gone from disk. The default profile, whose files are the browser's own, stays.
+		 * gone from disk. The default profile, whose files are the browser's own, stays, and so does the last
+		 * profile but the Private one.
 		 */
 		const deleteProfile = Effect.fn("Browser.deleteProfile")(function* (target: Profile) {
-			if (target.id === DEFAULT_PROFILE_ID || profiles.length === 1) return
+			if (target.private) return yield* closePrivateProfile()
+			if (target.id === DEFAULT_PROFILE_ID || publicCount() === 1) return
 			const response = yield* desktop.ask(window, {
 				kind: "Warning",
 				message: `Delete “${target.name}”?`,
@@ -4869,8 +5343,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		})
 
 		/** Opens the profile's name and icon editor over its icon at `x`, `y` in the bottom bar. */
-		const editProfile = (id: ProfileId, x: number, y: number) =>
+		const editProfile = (id: ProfileId, x: number, y: number) => {
+			// The Private profile is always called Private, with its own icon.
+			if (profileOf(id)?.private !== false) return
 			openOverlay(Overlay.cases.EditProfile.make({ id, anchor: { x, y, width: 0, height: 0 } }))
+		}
 
 		/** The longest name a profile can have: past it the bottom bar's tooltips and menus get unwieldy. */
 		const MAX_NAME = 40
@@ -4878,7 +5355,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const renameProfile = (id: ProfileId, name: string) => {
 			const target = profileOf(id)
 			const trimmed = name.trim().slice(0, MAX_NAME)
-			if (target === undefined || trimmed === "" || trimmed === target.name) return
+			if (target === undefined || target.private || trimmed === "" || trimmed === target.name) return
 			target.name = trimmed
 			saveProfiles()
 			publish()
@@ -4886,7 +5363,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const setProfileIcon = (id: ProfileId, icon: ProfileIcon) => {
 			const target = profileOf(id)
-			if (target === undefined) return
+			if (target === undefined || target.private) return
 			target.icon = icon
 			saveProfiles()
 			publish()
@@ -4896,6 +5373,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const profileMenu = (id: ProfileId, x: number, y: number) => {
 			const target = profileOf(id)
 			if (target === undefined) return
+			if (target.private)
+				return desktop.popup(
+					[
+						MenuItem.Header({ label: target.name }),
+						MenuItem.Separator(),
+						MenuItem.Action({
+							label: "Close Private Profile",
+							run: () => void runFork(closePrivateProfile()),
+						}),
+					],
+					window,
+				)
 			desktop.popup(
 				[
 					MenuItem.Header({ label: target.name }),
@@ -4912,7 +5401,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					MenuItem.Separator(),
 					MenuItem.Action({
 						label: "Delete Profile…",
-						enabled: target.id !== DEFAULT_PROFILE_ID && profiles.length > 1,
+						enabled: target.id !== DEFAULT_PROFILE_ID && publicCount() > 1,
 						run: () => void runFork(deleteProfile(target)),
 					}),
 				],
@@ -4939,10 +5428,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		themes = normalize({ ...themes, themeId: first.themeId })
 		for (const { ready } of started) yield* ready
 
-		const fromUi = (sender: Page) =>
-			sender === ui.page ||
-			sender === overlayView.page ||
-			[...littleArcs.values()].some((little) => little.toolbar.page === sender)
+		/** Whether a message is the UI's: from one of its views, sent by the UI's own document there. */
+		const fromUi = ({ page: sender, fromUiDocument }: PageMessage) =>
+			fromUiDocument &&
+			(sender === ui.page ||
+				sender === overlayView.page ||
+				[...littleArcs.values()].some((little) => little.toolbar.page === sender))
 		/** Handles what pages send on `channel`, for as long as the browser runs. */
 		const onMessages = (channel: string, handle: (message: PageMessage) => void) =>
 			forEachEvent(
@@ -4950,15 +5441,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				(message) => Effect.sync(() => handle(message)),
 				channel,
 			).pipe(Effect.forkScoped)
-		yield* onMessages(Channel.ready, ({ page }) => {
-			if (!fromUi(page)) return
+		yield* onMessages(Channel.ready, (message) => {
+			const { page } = message
+			if (!fromUi(message)) return
 			// A view that loaded again has nothing yet.
 			if (page === overlayView.page) sentHistory = null
 			publish()
 		})
 		// BOUNDARY: what the UI sent, decoded before use.
-		yield* onMessages(Channel.command, ({ page, payload }) => {
-			if (!fromUi(page)) return
+		yield* onMessages(Channel.command, (message) => {
+			const { page, payload } = message
+			if (!fromUi(message)) return
 			const command = decodeCommand(payload)
 			if (command._tag === "None") return
 			// Whatever the palette asks for is its last word: it closes, and the page has the keyboard again.
@@ -4968,7 +5461,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const fromPalette =
 				page === overlayView.page && (overlay?._tag === "Palette" || overlay?._tag === "NewMenu")
 			if (fromPalette && command.value._tag !== "FinishedOverlayExit") closeOverlay()
-			Option.map(commandUsage(command.value), telemetry.record)
+			// What is done in the Private profile is not counted.
+			if (!profile.private) Option.map(commandUsage(command.value), telemetry.record)
 			run(command.value)
 		})
 		// BOUNDARY: a page's own report of its media, from its main frame's preload, decoded before use.
@@ -4994,8 +5488,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		window.setButtonsVisible(buttonsVisible())
 		// Saved while the pages still answer, before closing makes them unreadable.
 		window.beforeClose(() => {
-			save(writeFileSync)
-			saveHistory(writeFileSync)
+			save(storage.saveNow)
+			saveHistory(storage.saveNow)
 			windowClosing = true
 			stopAnimation()
 			overlayDeadline.cancel()
@@ -5072,7 +5566,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						if (waiting !== undefined) return void waiting.push(respond)
 						askingTrust.set(key, [respond])
 						const settle = (trusted: boolean) => {
-							if (trusted) trustedAnyway.add(key)
+							if (trusted) {
+								trustedAnyway.add(key)
+								untrustedHosts.add(host)
+								publish()
+							}
 							for (const each of askingTrust.get(key) ?? []) each(trusted)
 							askingTrust.delete(key)
 						}
@@ -5136,7 +5634,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		engine.loadUi(overlayView, OVERLAY_QUERY)
 
 		for (const each of profiles) {
-			const saved = savedTabs.read(yield* storage.read(join(each.dir, savedTabs.name)))
+			const saved = savedTabs.read(
+				yield* storage.load(join(each.dir, savedTabs.name), savedTabs.readable),
+			)
 			// The snapshots its tabs left last time, which they show as they wake; those of tabs gone since go.
 			const snapshotDir = join(each.dir, SNAPSHOT_DIR)
 			const snapshotNames = yield* storage.list(snapshotDir)
@@ -5191,7 +5691,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			each.pinnedTree = treeOfSaved(entries)
 			settlePinned(each)
 			each.savedSnapshot = savedTabs.write(saved)
-			const closed = savedClosedTabs.read(yield* storage.read(join(each.dir, savedClosedTabs.name)))
+			const closed = savedClosedTabs.read(
+				yield* storage.load(join(each.dir, savedClosedTabs.name), savedClosedTabs.readable),
+			)
 			each.closed = closed.map(({ history, ...tab }) => ({
 				...tab,
 				history:
@@ -5224,10 +5726,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		)
 		// Read at once, then again every few minutes, for as long as the browser runs.
 		yield* fetchLiveFolders.pipe(Effect.repeat(Schedule.spaced(LIVE_FOLDER_REFRESH)), Effect.forkScoped)
+		desktop.guardQuit(guardDownloads)
+		window.guardClose(guardDownloads)
 		// A change saved on a delay is written before the browser quits.
 		desktop.beforeQuit(() => {
-			save(writeFileSync)
-			saveHistory(writeFileSync)
+			save(storage.saveNow)
+			saveHistory(storage.saveNow)
 		})
 		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
 		// The first launch's onboarding offers what Arc has, so Arc is read while the intro plays.
@@ -5273,7 +5777,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * on the page in Peek, and ⌘W closes it. Agents' actions (`runAction`) always go to the main window.
 		 */
 		const runUserAction = (id: ActionId, from: ActionSource): void => {
-			telemetry.record(actionUsage(id, from))
+			if (!profile.private) telemetry.record(actionUsage(id, from))
 			const little = focusedLittleArc()
 			if (little !== undefined) {
 				// ⌘O, as in Arc: the page moves into the main window as a tab.
@@ -5364,7 +5868,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Match.whenOr("OpenDevTools", "OpenUiDevTools", (tools) =>
 							tools === "OpenDevTools" ? tab?.openDevTools() : ui.page.openDevTools(true),
 						),
-						Match.when("ImportFromArc", openArcImport),
+						Match.whenOr("ImportFromArc", "ImportBookmarks", (from) =>
+							from === "ImportFromArc" ? openArcImport() : openChromiumImport(),
+						),
 						Match.when("ToggleAgentControl", toggleAgentControl),
 						Match.when("InstallCommandLineTool", installCommandLineTool),
 						Match.when("NewPullRequestsFolder", () =>
@@ -5382,7 +5888,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							if (!sidebarVisible) toggleSidebar()
 							updater.check()
 						}),
-						Match.when("RestartToUpdate", updater.restart),
+						// Restarting cancels downloads as quitting does, so it asks about them first.
+						Match.when("RestartToUpdate", () => afterAskingAboutDownloads(updater.restart)),
 						// ⌃⇧=: the palette picks what opens beside the page, a new tab or an open one.
 						Match.when("SplitView", () => openPalette("Split")),
 						Match.when("SeparateSplit", () => {
@@ -5402,7 +5909,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								}),
 								Match.when("Print", () => tab?.print()),
 								Match.when("ShowShortcuts", toggleShortcuts),
+								Match.whenOr("NewPrivateProfile", "ClosePrivateProfile", (change) =>
+									change === "NewPrivateProfile"
+										? newPrivateProfile()
+										: void runFork(closePrivateProfile()),
+								),
 								Match.when("ShowSettings", toggleSettings),
+								Match.when("ClearBrowsingData", () =>
+									openOverlay(Overlay.cases.Settings.make({ section: "Privacy" })),
+								),
 								Match.when("TakeScreenshot", () => {
 									void runFork(
 										captureSite.pipe(
@@ -5421,6 +5936,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		telemetry.record(launchUsage(state()))
+		// What kind of process went and why, and nothing of what it showed.
+		yield* forEachEvent(
+			engine.processesGone,
+			(gone) =>
+				Effect.logWarning(`A ${gone.process} process went: ${gone.reason}`).pipe(
+					Effect.andThen(
+						Effect.sync(() => telemetry.record(processGoneUsage(gone.process, gone.reason))),
+					),
+				),
+			"A process going",
+		).pipe(Effect.forkScoped)
 
 		return {
 			runAction,
@@ -5430,16 +5956,35 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			requestQuit: () => void runFork(requestQuit),
 			run,
 			state,
+			/** The state as agents see it: none of the Private profile (`private.ts`). */
+			agentState: () =>
+				agentView(state(), {
+					tabs: new Set(
+						[...tabs.values()].flatMap((open) => (open.profile.private ? [open.id] : [])),
+					),
+					downloads: downloads.privateIds(),
+				}),
+			/** Whether the Private profile is on screen, where agents do not act. */
+			privateOnScreen: () => profile.private,
+			/** Whether the tab is the Private profile's, which agents cannot see. */
+			isPrivateTab: (id: TabId) => tabs.get(id)?.profile.private === true,
 			window,
 			/** The UI's page, where the extensions' toolbar buttons are clicked (`control/popups.ts`). */
 			uiPage: ui.page,
 			/** The session of the profile on screen. */
 			session: () => profile.session,
-			/** The session of the tab's profile, or of the profile on screen. */
-			sessionOf: (id: TabId | undefined) =>
-				(id === undefined ? undefined : tabs.get(id)?.profile.session) ?? profile.session,
-			contentsOf,
-			activeTabId: () => profile.activeTabId,
+			/**
+			 * The session of the tab's profile, or of the profile on screen, for an agent: never the Private
+			 * profile's, whose cookies are not the agent's to use.
+			 */
+			sessionOf: (id: TabId | undefined) => {
+				const owner = (id === undefined ? undefined : tabs.get(id)?.profile) ?? profile
+				return (owner.private ? publicProfile() : owner).session
+			},
+			/** A tab's page for an agent; the Private profile's tabs have none. */
+			contentsOf: (id: TabId) => (tabs.get(id)?.profile.private === true ? undefined : contentsOf(id)),
+			/** The active tab for an agent: none while the Private profile is on screen. */
+			activeTabId: () => (profile.private ? null : profile.activeTabId),
 			/** Opens a tab in the profile on screen and gives its id; `run(OpenTab)` cannot. */
 			openTab: (url: string, activate: boolean, zone: TabZone) =>
 				openTab(profile, url, activate, zone).id,
@@ -5480,7 +6025,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			deleteBoost: (id: BoostId) => deleteBoost(id, profile),
 			clearSiteData,
 			setExtensionPinned,
-			installExtension: (id: string) => profile.session.extensions.install(id),
+			installExtension: (id: string) => publicProfile().session.extensions.install(id),
 			uninstallExtension: (id: string) => profile.session.extensions.uninstall(id),
 			/** Whether a download from this page may go ahead; see `admitDownload`. */
 			onDownload: (gate: (contents: Page) => Effect.Effect<boolean>) => {

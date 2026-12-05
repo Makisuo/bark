@@ -89,12 +89,14 @@ const KEYWORDS = new Map<ActionId, ReadonlyArray<string>>([
 	["ShowDownloads", ["files"]],
 	["ShowShortcuts", ["hotkeys", "keybindings"]],
 	["ShowSettings", ["preferences", "prefs", "options", "config"]],
+	["ClearBrowsingData", ["delete history", "clear history", "cookies", "cache", "privacy"]],
 	["ToggleFullScreen", ["fullscreen"]],
 	["PictureInPicture", ["pip"]],
 	["OpenDevTools", ["devtools", "inspect", "console"]],
 	["OpenUiDevTools", ["devtools", "inspect"]],
 	["FindInPage", ["search page"]],
 	["MakeDefaultBrowser", ["default"]],
+	["ImportBookmarks", ["chrome", "edge", "brave", "vivaldi", "chromium", "favorites"]],
 	["NewFolder", ["group"]],
 	["SplitView", ["split screen"]],
 	["SeparateSplit", ["unsplit"]],
@@ -251,7 +253,7 @@ export const paletteSections = (
 	if (text === current?.url) {
 		return [{ title: "Go to", items: [PaletteItem.Go({ input: text, url: text })] }, ...suggestions]
 	}
-	const url = resolveInput(text)
+	const url = resolveInput(text, browser.searchEngine)
 	const tabs = ranked(others, (tab) =>
 		best(fuzzyScore(text, titleOf(tab)), fuzzyScore(text, bareUrl(tab.url))),
 	)
@@ -282,7 +284,9 @@ export const paletteSections = (
 		)
 	})
 	const typed =
-		url === searchUrl(text) ? PaletteItem.Search({ input: text }) : PaletteItem.Go({ input: text, url })
+		url === searchUrl(browser.searchEngine, text)
+			? PaletteItem.Search({ input: text })
+			: PaletteItem.Go({ input: text, url })
 	// The completion goes first, as Enter takes it; what was typed alone, below it.
 	const goTo: PaletteSection =
 		completion === null
