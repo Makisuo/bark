@@ -41,6 +41,16 @@ or id to install it, add a popular one in a click, pin or remove what is install
 help). It keeps no settings of its own: each control sends the command its menu item or the sidebar
 already sends (installing is `InstallExtension`, which reports how it goes in `extensionInstall`), so it always shows what `BrowserState` says (`apps/ui/src/Settings.ts`).
 
+Installing an extension asks first, as Chrome does, whether it comes from the Web Store's Add button or
+from Settings: "Add “Dark Reader”?", with what it can do in Chrome's words (read and change your data on
+all websites or on the sites it names, read your browsing history, manage your downloads, …) and Add
+Extension or Cancel. The lines come from its manifest's permissions, host permissions and where its content
+scripts run (`apps/shell/src/extension-manifest.ts`); a permission Chrome installs without a word says
+nothing, and one Bark has no words for is named as it is. Settings downloads the extension before asking
+and deletes it again on Cancel. The store's button asks through `electron-chrome-web-store`'s
+`beforeInstall`. Extensions an agent installs (it asks in its own dialog), Arc's that an import brings
+over and `BARK_EXTENSIONS` are not asked about again.
+
 ## The address bar
 
 Navigation and the address sit in one of two places, switched with View ▸ Switch Address Bar Layout (or
@@ -804,15 +814,28 @@ bun run bench many-tabs --profile profiles/     # CPU profiles of the UI and the
 `bun run typecheck` (Effect's patched tsrs, with Effect diagnostics), `bun run lint` (oxlint with
 anti-slop and test-slop, from Hazel and Maple), `bun run format`, `bun run test:once`, `bun run knip`.
 
-## Extension support (baseline, Electron 45.5)
+## Extension support (Electron 45.5, electron-chrome-extensions 4.10)
 
-| Extension          | Worker    | Result                                              |
-| ------------------ | --------- | --------------------------------------------------- |
-| Dark Reader        | classic   | Works: installs, worker runs, button in the sidebar |
-| Bitwarden          | classic   | Works: installs, worker runs, button in the sidebar |
-| uBlock Origin Lite | ES module | Installs, worker fails: `chrome.commands` undefined |
-| 1Password          | ES module | Installs, worker fails: `chrome.windows` undefined  |
+Tried in a dev Bark on a fresh profile: each one installed, its service worker started with no errors at
+launch, after a relaunch and when woken from idle, its content scripts ran on a page, and its toolbar popup
+opened. The extensions in Settings' one-click list are the first six.
 
-Extensions whose MV3 service worker is an ES module (`"type": "module"`) fail at their first top-level
-use of an API that `electron-chrome-extensions` adds (it injects them from a worker preload). The same
-APIs are present in classic workers, and restarting a failed worker fails again.
+| Extension             | Worker    | Result                                                                       |
+| --------------------- | --------- | ---------------------------------------------------------------------------- |
+| uBlock Origin Lite    | ES module | Works: blocks trackers (static and dynamic rules), popup shows the site      |
+| 1Password             | ES module | Works: worker runs, onboarding opens, content scripts run; sign-in untried   |
+| Bitwarden             | classic   | Works: worker runs, popup opens, content scripts run; sign-in untried        |
+| Dark Reader           | classic   | Works: darkens pages, popup opens                                            |
+| Grammarly             | classic   | Works: worker runs, popup opens, content scripts run                         |
+| React Developer Tools | classic   | Works: worker runs, popup opens, content scripts run; DevTools panel untried |
+| Vimium                | ES module | Works: link hints come up (through its worker), popup opens                  |
+
+uBlock Origin Lite and 1Password used to stop at their first top-level line that read an API
+`electron-chrome-extensions` adds (`browser.commands`, `browser.windows`). That was not their ES module
+workers: both take Chromium's own `browser` namespace when there is one, and the library adds its APIs to
+`chrome` alone. The extensions' preload makes `browser` the same object as `chrome`
+(`apps/shell/src/extension-preload.ts`), which starts them both.
+
+Still missing, for any extension that calls them: `chrome.storage.managed` (Grammarly waits on it and
+carries on), and `contextMenus.update` and `extension.isAllowedFileSchemeAccess`, which log that they are
+not implemented yet.

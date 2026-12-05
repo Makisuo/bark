@@ -147,6 +147,7 @@ import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
 import { Chromium } from "./chromium-import.ts"
 import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { makeDownloads } from "./downloads.ts"
+import { installWarnings } from "./extension-manifest.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
 import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS } from "./live-folders.ts"
@@ -274,6 +275,7 @@ import {
 	type DeviceRequest,
 	type DisplayRequest,
 	Engine,
+	type ExtensionInstallRequest,
 	forEachEvent,
 	type PermissionRequest,
 	type Frame,
@@ -2863,6 +2865,27 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				})
 				.pipe(Effect.map((response) => response === 0))
 
+		/**
+		 * Whether to add an extension, asked as Chrome asks: its name, and what it can do in Chrome's words
+		 * (`installWarnings`). The Web Store's button and Settings both ask this before installing.
+		 */
+		const approveExtensionInstall = ({ name, manifest }: ExtensionInstallRequest) => {
+			const warnings = installWarnings(manifest)
+			return desktop
+				.ask(window, {
+					kind: "Question",
+					message: `Add “${name}”?`,
+					detail:
+						warnings.length === 0
+							? ""
+							: `It can:\n${warnings.map((line) => `• ${line}`).join("\n")}`,
+					buttons: ["Add Extension", "Cancel"],
+					defaultButton: 0,
+					cancelButton: 1,
+				})
+				.pipe(Effect.map((response) => response === 0))
+		}
+
 		const savePermissions = (next: ReadonlyArray<Decision>, owner = profile) => {
 			owner.decisions = next
 			write(sitePermissionsFile(owner), encodeDecisions(next))
@@ -3170,14 +3193,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/**
 		 * Installs an extension from the Chrome Web Store in the profile on screen, for Settings, which shows
-		 * how it goes from `extensionInstall`. One at a time; an id already installed changes nothing.
+		 * how it goes from `extensionInstall`. It asks first, as the store's own button does, and a cancelled
+		 * install leaves nothing to show. One at a time; an id already installed changes nothing.
 		 */
 		const installExtensionFromSettings = (id: string) => {
 			if (extensionInstall?._tag === "Installing" || profile.session.extensions.has(id)) return
 			extensionInstall = ExtensionInstall.cases.Installing.make({ id })
 			publish()
 			void runFork(
-				profile.session.extensions.install(id).pipe(
+				profile.session.extensions.install(id, { ask: true }).pipe(
 					Effect.match({
 						onSuccess: (): ExtensionInstall | null => null,
 						onFailure: ({ cause }): ExtensionInstall | null =>
@@ -4973,6 +4997,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							createWindow: (urls) => {
 								for (const url of urls) openTab(owner, url, true, "Today")
 							},
+							approveInstall: approveExtensionInstall,
 						},
 					},
 				)
