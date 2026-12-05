@@ -3,12 +3,24 @@
  * in `downloads.json`, and shown in the bucket at the sidebar's foot. Pictures of the files are served to
  * the UI over `bark-file://thumbnail/<id>`: the macOS Quick Look thumbnail, or the file's icon when it
  * has none.
+ *
+ * As in Chrome, a finished file is marked as from the internet (`quarantine.ts`), and a kind of file that
+ * runs code (`isRisky`) waits, paused, until the user keeps or discards it, and asks again before Bark
+ * opens it.
  */
 import { type Download, type DownloadId, THUMBNAIL_SCHEME } from "@bark/protocol"
-import { Effect, Option, Schema, Stream } from "effect"
+import { Effect, FileSystem, Option, Schema, Stream } from "effect"
+import { ChildProcessSpawner } from "effect/process"
 import { existsSync } from "node:fs"
 import { basename, join } from "node:path"
-import { freeName, MAX_DOWNLOADS, newDownloadId, restoredDownloads, SavedDownload } from "./download-files.ts"
+import {
+	freeName,
+	isRisky,
+	MAX_DOWNLOADS,
+	newDownloadId,
+	restoredDownloads,
+	SavedDownload,
+} from "./download-files.ts"
 import { Desktop, MenuItem } from "./engine/Desktop.ts"
 import {
 	type Download as EngineDownload,
@@ -18,6 +30,7 @@ import {
 	type HostWindow,
 	type Page,
 } from "./engine/Engine.ts"
+import { markDownloaded } from "./quarantine.ts"
 import { Storage } from "./storage.ts"
 import { makeTimer } from "./timers.ts"
 
@@ -33,6 +46,12 @@ const THUMBNAIL_MIN = 16
 const THUMBNAIL_MAX = 1024
 
 const publicOf = ({ path: _path, ...download }: SavedDownload): Download => download
+
+/** The site a download came from, as the questions about it name it. */
+const siteOf = (url: string) => {
+	const host = URL.parse(url)?.host ?? ""
+	return host === "" ? "a page" : host
+}
 
 export interface DownloadsOptions {
 	/** The window whose app icon shows the downloads' progress, and over which the menu opens. */
@@ -58,6 +77,8 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 	const desktop = yield* Desktop
 	const context = yield* Effect.context<never>()
 	const runFork = Effect.runForkWith(context)
+	/** What marking a finished file takes: a process on macOS, a file on Windows. */
+	const marking = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem>()
 	const savedFile = join(desktop.path("userData"), "downloads.json")
 	let downloads: Array<SavedDownload> = Option.match(decodeSavedDownloads(yield* storage.read(savedFile)), {
 		onNone: () => [],
@@ -109,6 +130,38 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 
 	const find = (id: DownloadId) => downloads.find((each) => each.id === id)
 
+	/** Whether to keep a file that runs code, asked before any of it is kept; Discard is the default. */
+	const askToKeep = (name: string, url: string) =>
+		desktop
+			.ask(options.window, {
+				kind: "Warning",
+				message: `Keep “${name}”?`,
+				detail: `This kind of file can run programs on your computer. Keep it only if you trust ${siteOf(url)}.`,
+				buttons: ["Keep", "Discard"],
+				defaultButton: 1,
+				cancelButton: 1,
+			})
+			.pipe(Effect.map((button) => button === 0))
+
+	/** Opens a finished download in its app, asking first for a file that runs code. */
+	const openFile = Effect.fn("Downloads.open")(function* (download: SavedDownload) {
+		if (isRisky(download.name)) {
+			const button = yield* desktop.ask(options.window, {
+				kind: "Warning",
+				message: `Open “${download.name}”?`,
+				detail:
+					download.url === ""
+						? "This kind of file can run programs on your computer."
+						: `This kind of file can run programs on your computer. It came from ${siteOf(download.url)}.`,
+				buttons: ["Open", "Cancel"],
+				defaultButton: 1,
+				cancelButton: 1,
+			})
+			if (button !== 0) return
+		}
+		desktop.openPath(download.path)
+	})
+
 	/** Takes a download a profile's session started into the bucket (`SessionHandlers.download`). */
 	const track = (item: EngineDownload) => {
 		const folder = desktop.path("downloads")
@@ -119,6 +172,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 		})
 		const path = join(folder, name)
 		item.saveTo(path)
+		const source = { url: item.url, referrer: item.page?.url() }
 		const id = newDownloadId(Date.now())
 		items.set(id, item)
 		add({
@@ -139,29 +193,50 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 			forEachEvent(
 				item.events,
 				(event) =>
-					Effect.sync(() =>
-						DownloadEvent.$match(event, {
-							Updated: () => {
+					DownloadEvent.$match(event, {
+						Updated: () =>
+							Effect.sync(() => {
 								const state = item.state()
 								const before = find(id)?.state
 								update(id, (each) => ({ ...each, ...progressed(), state }))
 								changed(before !== state)
-							},
-							Done: ({ state }) => {
-								items.delete(id)
-								update(id, (each) => ({ ...each, ...progressed(), state }))
-								// The Downloads stack in the Dock bounces, as it does for Safari's.
-								if (state === "Completed") desktop.downloadFinished(path)
-								changed(true)
-							},
-						}),
-					),
+							}),
+						// A finished file is marked before the bucket says it is there to open.
+						Done: ({ state }) =>
+							(state === "Completed"
+								? markDownloaded(path, source).pipe(
+										Effect.provideContext(marking),
+										Effect.catch((error) =>
+											Effect.logWarning(
+												"Could not mark a download as from the internet",
+												error,
+											),
+										),
+									)
+								: Effect.void
+							).pipe(
+								Effect.andThen(
+									Effect.sync(() => {
+										items.delete(id)
+										update(id, (each) => ({ ...each, ...progressed(), state }))
+										// The Downloads stack in the Dock bounces, as it does for Safari's.
+										if (state === "Completed") desktop.downloadFinished(path)
+										changed(true)
+									}),
+								),
+							),
+					}),
 				"A download's event",
 			),
 		)
 		item.pause()
 		runFork(
 			options.admit(item.page).pipe(
+				// A file that runs code is kept only once the user says so.
+				Effect.filterOrElse(
+					(allowed) => !allowed || !isRisky(name),
+					() => askToKeep(name, item.url),
+				),
 				// An answer that never comes is a no.
 				Effect.catchCause(() => Effect.succeed(false)),
 				Effect.map((allowed) => (allowed ? item.resume() : item.cancel())),
@@ -223,7 +298,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 			}),
 		open: (id: DownloadId) => {
 			const download = completed(id)
-			if (download !== undefined) desktop.openPath(download.path)
+			if (download !== undefined) void runFork(openFile(download))
 		},
 		reveal: (id: DownloadId) => {
 			const download = find(id)
@@ -251,7 +326,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 					MenuItem.Action({
 						label: "Open",
 						enabled: done,
-						run: act(() => desktop.openPath(download.path)),
+						run: act(() => void runFork(openFile(download))),
 					}),
 					MenuItem.Action({
 						label: "Show in Finder",
