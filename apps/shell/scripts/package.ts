@@ -41,12 +41,12 @@ const run = (cmd: Array<string>, cwd = ROOT) => {
 
 const shell: {
 	version: string
-	devDependencies: Record<string, string>
 	dependencies: Record<string, string>
 } = await Bun.file(join(SHELL, "package.json")).json()
 const version = shell.version
-const electronVersion = shell.devDependencies["electron"]
-if (electronVersion === undefined) fail("apps/shell has no electron devDependency")
+// castlabs' Electron, installed from its git tag: its version (`45.5.0+wvcus`) names its release.
+const electron: { version: string } = await Bun.file(Bun.resolveSync("electron/package.json", SHELL)).json()
+const electronVersion = electron.version
 
 // --- Build ---------------------------------------------------------------------------------------
 run(["bunx", "vite", "build"], join(ROOT, "apps/ui"))
@@ -101,6 +101,8 @@ try {
 		appId: "dev.bark.browser",
 		productName: "Bark",
 		electronVersion,
+		// castlabs' releases, which carry Widevine; electron-builder appends the version to this.
+		electronDownload: { mirror: "https://github.com/castlabs/electron-releases/releases/download/v" },
 		directories: { app, output: join(ROOT, "release") },
 		npmRebuild: false,
 		asar: true,

@@ -10,6 +10,7 @@ import {
 	BaseWindow,
 	BrowserWindow,
 	type BaseWindowConstructorOptions,
+	components,
 	desktopCapturer,
 	type DownloadItem,
 	ipcMain,
@@ -895,10 +896,25 @@ const createScriptHost = (
 			}),
 	).pipe(Effect.map((window): ScriptHost => ({ page: pageOf(window.webContents) })))
 
+/**
+ * Widevine, which castlabs' Electron (`electron-releases`, the `+wvcus` builds) downloads and updates as a
+ * Chromium component, and which DRM video (Prime Video, Netflix, Disney+) needs to play. A page loaded
+ * before it is ready finds no key system. The first launch downloads it: past the deadline, or offline,
+ * the browser starts without it and it is ready for the pages loaded after.
+ */
+const WIDEVINE_DEADLINE = "10 seconds"
+const widevineReady = Effect.tryPromise(() => components.whenReady()).pipe(
+	Effect.timeout(WIDEVINE_DEADLINE),
+	Effect.tap(() => Effect.logInfo("Widevine is ready", components.status())),
+	Effect.catchCause((cause) => Effect.logWarning("Widevine is not ready", cause)),
+	Effect.withSpan("ElectronEngine.widevineReady"),
+)
+
 export const ElectronEngine = Layer.effect(
 	Engine,
 	Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
+		yield* widevineReady
 		yield* floatPictureInPicture
 		const context = yield* Effect.context<never>()
 		// The UI shows the extensions' buttons; their icons load over `crx://` in the UI's own session.

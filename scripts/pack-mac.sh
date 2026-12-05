@@ -10,6 +10,12 @@
 # Apple's notarytool when ASC_KEY_PATH, ASC_KEY_ID and ASC_ISSUER_ID name an App Store Connect API key (as
 # in CI), and with `asc` otherwise. The feed links to BARK_RELEASES_REPO (Makisuo/bark-releases by default)
 # and carries BARK_RELEASE_NOTES_FILE's Markdown. Needs Google Chrome, for the installer's background.
+#
+# Bark runs on castlabs' Electron, which plays Widevine DRM video. Streaming sites (Prime Video, Netflix)
+# send keys only to an app whose Electron castlabs' EVS has signed for VMP, which must happen before Apple's
+# signing: with EVS_ACCOUNT_NAME and EVS_PASSWD (a castlabs EVS account) set, and `castlabs-evs` installed
+# (pip install castlabs-evs), the app is VMP-signed. Without them it is left unsigned for VMP, and
+# protected video does not play in it; a release (not a --dry-run) refuses that.
 # --dry-run signs everything and notarizes nothing.
 set -euo pipefail
 
@@ -25,6 +31,13 @@ VERSION=$(bun -e "console.log((await Bun.file('apps/shell/package.json').json())
 IDENTITY=${BARK_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -1)}
 [[ -n $IDENTITY ]] || { echo "no Developer ID Application identity in the keychain" >&2; exit 1; }
 [[ -z $NOTES_FILE || -f $NOTES_FILE ]] || { echo "no notes file at $NOTES_FILE" >&2; exit 1; }
+VMP_SIGN=
+if [[ -n ${EVS_ACCOUNT_NAME:-} && -n ${EVS_PASSWD:-} ]]; then
+	VMP_SIGN=1
+elif [[ $DRY_RUN != --dry-run ]]; then
+	echo "set EVS_ACCOUNT_NAME and EVS_PASSWD (castlabs EVS) to VMP-sign the release" >&2
+	exit 1
+fi
 
 # Notarizes a zip or disk image and waits, failing unless Apple accepts it.
 notarize() {
@@ -68,7 +81,7 @@ await Bun.write('$WORK/app/package.json', JSON.stringify({
 	name: 'bark', productName: 'Bark', version: '$VERSION', type: 'module', main: 'dist/main.js',
 	dependencies: Object.fromEntries(keep.map((name) => [name, shell.dependencies[name]])),
 }, null, 2))
-console.log(shell.devDependencies.electron)
+console.log((await Bun.file(Bun.resolveSync('electron/package.json', '$ROOT/apps/shell')).json()).version)
 " > $WORK/electron-version
 (cd $WORK/app && npm install --omit=dev --no-audit --no-fund --silent)
 
@@ -87,17 +100,33 @@ done
 iconutil -c icns $WORK/Bark.iconset -o $WORK/Bark.icns
 
 # --- Package and sign ----------------------------------------------------------------------------
-step "Packaging and signing Bark.app"
+# castlabs' Electron (`45.5.0+wvcus`) is downloaded from their releases, named as Electron's are.
+ELECTRON_VERSION=$(cat $WORK/electron-version)
+step "Packaging Bark.app on Electron $ELECTRON_VERSION"
 bunx @electron/packager@18.4.4 $WORK/app Bark \
-	--platform=darwin --arch=$ARCH --electron-version=$(cat $WORK/electron-version) \
+	--platform=darwin --arch=$ARCH --electron-version=$ELECTRON_VERSION \
+	--download.mirrorOptions.mirror=https://github.com/castlabs/electron-releases/releases/download/ \
 	--out=$WORK/out --overwrite --no-prune \
 	--icon=$WORK/Bark.icns --extra-resource=$WORK/ui --extra-resource=$WORK/cli/bark \
 	--app-bundle-id=dev.bark.browser --app-version=$VERSION \
 	--app-category-type=public.app-category.productivity \
 	--protocol=http --protocol-name="Web site URL" \
-	--protocol=https --protocol-name="Secure web site URL" \
-	--osx-sign.identity="$IDENTITY" --osx-sign.ignore='Contents/Resources/bark$' >/dev/null
+	--protocol=https --protocol-name="Secure web site URL" >/dev/null
 APP=$WORK/out/Bark-darwin-$ARCH/Bark.app
+
+# VMP first: Apple's signing below then seals the signature EVS leaves in Electron's framework.
+if [[ -n $VMP_SIGN ]]; then
+	step "VMP-signing Bark.app with castlabs EVS"
+	python3 -m castlabs_evs.account reauth --account-name "$EVS_ACCOUNT_NAME" --passwd "$EVS_PASSWD" >/dev/null
+	python3 -m castlabs_evs.vmp sign-pkg $WORK/out/Bark-darwin-$ARCH
+	python3 -m castlabs_evs.vmp verify-pkg $WORK/out/Bark-darwin-$ARCH
+else
+	step "Not VMP-signing (no EVS account): protected video will not play in this build"
+fi
+
+step "Signing Bark.app"
+bunx --package @electron/osx-sign@1.3.3 electron-osx-sign $APP \
+	--identity="$IDENTITY" --ignore='Contents/Resources/bark$' --version=${ELECTRON_VERSION%%+*} >/dev/null
 codesign --verify --deep --strict $APP
 $APP/Contents/Resources/bark --version | grep -qx "bark v$VERSION" || { echo "the bundled bark does not run" >&2; exit 1; }
 
