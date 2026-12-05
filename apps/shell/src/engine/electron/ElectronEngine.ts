@@ -23,6 +23,7 @@ import { installChromeWebStore, installExtension, uninstallExtension } from "ele
 import { release } from "node:os"
 import { join } from "node:path"
 import { permissionsAsked } from "../../permissions.ts"
+import { makeIsUiDocument } from "../../ui-document.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "../Desktop.ts"
 import { floatPictureInPicture } from "./floating-pip.ts"
@@ -74,6 +75,28 @@ const BLUETOOTH_SCAN_MS = 2_000
 /** The bridge agents' scripts call the browser through (`code-preload.ts`). */
 const CODE_PRELOAD = join(import.meta.dirname, "code-preload.cjs")
 const CODE_CALL = "bark:code-call"
+
+/** Whether a URL is the UI's own document (`ui-document.ts`). */
+const isUiDocument = makeIsUiDocument(UI_URL, UI_FILE)
+
+/** The UI's views, whose messages may be the UI's (`messages`). */
+const uiViews = new WeakSet<Electron.WebContents>()
+
+/**
+ * Keeps a UI view on the UI's document. Its pages have the bridge that drives the browser, so nothing
+ * may take it elsewhere: not a link or a drop (a renderer's navigation), a redirect, a frame, or a window
+ * it opens, which would get the bridge too. The UI has no links of its own to open.
+ */
+const guardUi = (contents: Electron.WebContents) => {
+	uiViews.add(contents)
+	const stay = (event: { readonly url: string; preventDefault: () => void }) => {
+		if (!isUiDocument(event.url)) event.preventDefault()
+	}
+	contents.on("will-navigate", stay)
+	contents.on("will-frame-navigate", stay)
+	contents.on("will-redirect", stay)
+	contents.setWindowOpenHandler(() => ({ action: "deny" }))
+}
 
 /** What the extensions library's `browser-action-popup-created` event carries that is used. */
 const CreatedPopup = Schema.Struct({
@@ -736,12 +759,18 @@ const messages = (channel: string) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
 				// BOUNDARY: what the page sent, decoded by whoever listens on the channel.
-				const listener = (event: Electron.IpcMainEvent, payload: unknown) =>
-					void Queue.offerUnsafe(queue, {
+				const listener = (event: Electron.IpcMainEvent, payload: unknown) => {
+					const fromMainFrame = event.senderFrame === event.sender.mainFrame
+					Queue.offerUnsafe(queue, {
 						page: pageOf(event.sender),
-						fromMainFrame: event.senderFrame === event.sender.mainFrame,
+						fromMainFrame,
+						fromUiDocument:
+							uiViews.has(event.sender) &&
+							fromMainFrame &&
+							isUiDocument(event.senderFrame?.url ?? ""),
 						payload,
 					})
+				}
 				ipcMain.on(channel, listener)
 				return listener
 			}),
@@ -920,6 +949,8 @@ export const ElectronEngine = Layer.effect(
 						webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true },
 					}),
 				)
+				// After `viewFor`, whose page answers window.open as its handlers say: a UI view opens none.
+				guardUi(nativeView(view).webContents)
 				view.setBackgroundColor("#00000000")
 				return view
 			},

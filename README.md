@@ -9,7 +9,10 @@ A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on El
   the persistent session, Chrome extensions (`electron-chrome-extensions`) and the Chrome Web Store
   (`electron-chrome-web-store`), and the app menu, whose accelerators are the keyboard shortcuts.
 - `apps/ui` is the browser's own UI: an Effect UI page in a full-window view under the active tab. It
-  draws the sidebar and gets the browser's state from the shell over IPC.
+  draws the sidebar and gets the browser's state from the shell over IPC. Its views (the sidebar, the
+  overlay, a Little Arc's toolbar) stay on the UI's own document: they cannot be navigated elsewhere, a
+  link dropped on them does not load there, they open no windows, and the shell takes commands only from
+  that document in their top frame.
 - `packages/protocol` is what the two say to each other: `BrowserState`, `ShellCommand`, `UiRequest`,
   as Schemas both sides decode with.
 - `packages/control` is the agent control API (`ControlRpcs`, an Effect `RpcGroup`) and where a running

@@ -4942,10 +4942,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		themes = normalize({ ...themes, themeId: first.themeId })
 		for (const { ready } of started) yield* ready
 
-		const fromUi = (sender: Page) =>
-			sender === ui.page ||
-			sender === overlayView.page ||
-			[...littleArcs.values()].some((little) => little.toolbar.page === sender)
+		/** Whether a message is the UI's: from one of its views, sent by the UI's own document there. */
+		const fromUi = ({ page: sender, fromUiDocument }: PageMessage) =>
+			fromUiDocument &&
+			(sender === ui.page ||
+				sender === overlayView.page ||
+				[...littleArcs.values()].some((little) => little.toolbar.page === sender))
 		/** Handles what pages send on `channel`, for as long as the browser runs. */
 		const onMessages = (channel: string, handle: (message: PageMessage) => void) =>
 			forEachEvent(
@@ -4953,15 +4955,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				(message) => Effect.sync(() => handle(message)),
 				channel,
 			).pipe(Effect.forkScoped)
-		yield* onMessages(Channel.ready, ({ page }) => {
-			if (!fromUi(page)) return
+		yield* onMessages(Channel.ready, (message) => {
+			const { page } = message
+			if (!fromUi(message)) return
 			// A view that loaded again has nothing yet.
 			if (page === overlayView.page) sentHistory = null
 			publish()
 		})
 		// BOUNDARY: what the UI sent, decoded before use.
-		yield* onMessages(Channel.command, ({ page, payload }) => {
-			if (!fromUi(page)) return
+		yield* onMessages(Channel.command, (message) => {
+			const { page, payload } = message
+			if (!fromUi(message)) return
 			const command = decodeCommand(payload)
 			if (command._tag === "None") return
 			// Whatever the palette asks for is its last word: it closes, and the page has the keyboard again.

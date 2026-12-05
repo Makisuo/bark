@@ -350,6 +350,11 @@ export interface HostWindow {
 export interface PageMessage {
 	readonly page: Page
 	readonly fromMainFrame: boolean
+	/**
+	 * Whether it came from the UI's own document in a UI view's top frame (`createUiView`): only that may
+	 * speak for the UI, not a frame in it or a page it was somehow sent to.
+	 */
+	readonly fromUiDocument: boolean
 	// BOUNDARY: what the page sent, decoded by whoever listens on the channel.
 	readonly payload: unknown
 }
@@ -551,7 +556,11 @@ export interface EngineDefinition {
 	readonly hasFocus: () => boolean
 	/** The browser's window that has the keyboard, if one does. */
 	readonly focusedWindow: () => HostWindow | undefined
-	/** A view for the browser's own UI: transparent, with the UI's bridge, in the UI's own session. */
+	/**
+	 * A view for the browser's own UI: transparent, with the UI's bridge, in the UI's own session. It stays
+	 * on the UI's document: it cannot be navigated away, opens no windows, and a link dropped on it does
+	 * not load there.
+	 */
 	readonly createUiView: () => View
 	/** Loads the UI's build in the UI's view, as the page `query` names, or the sidebar without one. */
 	readonly loadUi: (view: View, query?: Readonly<Record<string, string>>) => void
