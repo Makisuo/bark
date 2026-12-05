@@ -85,6 +85,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	windowOpacity: 1,
 	windowTranslucency: "Live",
 	confirmQuit: true,
+	searchEngine: { _tag: "Google" },
 })
 
 const TestHtmlHost = Layer.succeed(

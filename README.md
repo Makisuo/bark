@@ -34,10 +34,10 @@ reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s 
 ## Settings
 
 **Settings…** (⌘, or the Bark menu) opens a sheet over the page with its sections down the side: General
-(default browser, where the address bar goes, the sidebar, how long Today tabs wait for the Archive, whether ⌘Q
+(default browser, where the address bar goes, the sidebar, the search engine, how long Today tabs wait for the Archive, whether ⌘Q
 asks before quitting, import from Arc), Appearance (light, dark or auto, and the active profile's theme), Profiles (rename, switch, and
 each one's menu for its icon, colour and delete), Extensions (open the Chrome Web Store, paste a store link
-or id to install it, add a popular one in a click, pin or remove what is installed), Agents (agent control, connected agents, the `bark` command) and About (version, updates,
+or id to install it, add a popular one in a click, pin or remove what is installed), Privacy (clear browsing data), Agents (agent control, connected agents, the `bark` command) and About (version, updates,
 help). It keeps no settings of its own: each control sends the command its menu item or the sidebar
 already sends (installing is `InstallExtension`, which reports how it goes in `extensionInstall`), so it always shows what `BrowserState` says (`apps/ui/src/Settings.ts`).
 
@@ -57,6 +57,19 @@ Move Address Bar in the palette) and kept in `layout.json`:
 
 With no tab on screen, the page's place is a blank tab with a field that opens the palette, and Reopen
 Closed Tab when there is one.
+
+What is typed that is not an address is searched for with the engine chosen in Settings ▸ General: Google
+until another is picked, or DuckDuckGo, Bing, Brave Search, Kagi, Ecosia, Perplexity, or an http or https
+address of one's own with `%s` where the search goes. It is kept in `layout.json`, and the palette, the
+address bar and agents' `open` all search with it (`packages/protocol/src/address.ts`). Script typed or
+pasted as an address (`javascript:`, however its letters are broken up by tabs or line breaks) never
+runs: it is searched for as text. Nor is a page drawn from the address itself: a `data:` URL opens only as
+a picture, sound, video, plain text or a PDF, and one holding a page (HTML, XHTML, SVG, XML) is searched
+for, since a pasted one could pass for any site with an address that says nothing of where it came from.
+
+A page whose host's untrusted certificate the user chose to visit anyway says so before the address, in
+either place, as a red **Not Secure**, and the site controls' footer says Not Secure too, for every page of
+that host until Bark quits.
 
 As in Arc, a tab only has a page while it is needed. Favorites and Pinned tabs come back asleep at launch
 (and arrive asleep from an import), as their URL, title and icon, and load when first selected. A tab left
@@ -226,6 +239,13 @@ part of `BrowserState`, which agents read too: the shell sends it on a channel o
 written at most every two seconds, and at once when the browser quits. Inline (`data:`) icons are not
 kept.
 
+**Clear Browsing Data…** (⇧⌘⌫, the Bark menu or the palette) opens Settings ▸ Privacy, which clears the
+active profile's browsing: its history from the last hour, today, the last 7 days or all time; cookies and
+every site's storage, and the cache, which Chromium keeps no dates for and so are cleared whole whatever
+the range (the extensions' own storage stays); and the downloads list from that range, keeping the files.
+With All Time, clearing the history also forgets the closed tabs and each tab's Back and Forward. It asks
+once more, naming what goes, before it clears.
+
 ⇧⌘T (Reopen Closed Tab, in the File menu and the palette) brings back the profile's last closed tab, as in
 Arc: in its zone and at its place there, with Back and Forward as they were, restored as a sleeping tab
 wakes (`navigationHistory.restore`). Each profile remembers its last 25 closed tabs while the browser
@@ -271,7 +291,8 @@ cancels. A tab in the background is asked when it is shown, and one that closes,
 Sharing the screen uses macOS's own picker (macOS 15 and later), and otherwise a menu of the screens and
 windows; WebHID, WebUSB, Web Serial and Web Bluetooth offer the devices found in a menu, and dismissing it
 connects none. A page whose certificate is not trusted asks whether to go back or visit anyway, and a
-certificate visited anyway is trusted for its host until Bark quits; a site that asks for a client
+certificate visited anyway is trusted for its host until Bark quits, which shows as Not Secure (see the
+address bar); a site that asks for a client
 certificate gets the one chosen, or none.
 
 A page that could not load (offline, a name that does not resolve, a refused connection) or whose renderer

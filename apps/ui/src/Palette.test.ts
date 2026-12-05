@@ -38,6 +38,7 @@ const tab = (id: string, title: string, url: string): Tab => ({
 	problem: null,
 	waking: false,
 	snapshot: null,
+	certificateError: false,
 })
 
 const tabs = [tab("1", "Effect UI", "https://github.com/Effect-TS/ui"), tab("2", "Arc", "https://arc.net/")]
@@ -91,6 +92,7 @@ const browser: BrowserState = {
 	windowOpacity: 1,
 	windowTranslucency: "Live",
 	confirmQuit: true,
+	searchEngine: { _tag: "Google" },
 }
 
 /** A shell that sends nothing and takes every command: the test sends the palette its state itself. */

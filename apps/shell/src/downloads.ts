@@ -210,6 +210,11 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 	return {
 		track,
 		list: (): Array<Download> => downloads.map(publicOf),
+		/** Forgets the downloads that started at or after `since` and are over, keeping their files. */
+		forgetSince: (since: number) => {
+			const forgotten = downloads.filter((each) => each.startedAt >= since && !items.has(each.id))
+			for (const { id } of forgotten) remove(id)
+		},
 		/** Puts a file Bark wrote itself into Downloads (a screenshot) in the bucket too. */
 		addFile: (path: string) =>
 			add({

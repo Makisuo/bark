@@ -53,6 +53,7 @@ describe("addressAnchor", () => {
 		windowOpacity: 1,
 		windowTranslucency: "Live",
 		confirmQuit: true,
+		searchEngine: { _tag: "Google" },
 	} as const
 
 	it("hangs from the top bar's address, after the sidebar and the four buttons", () => {

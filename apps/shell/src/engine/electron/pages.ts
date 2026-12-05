@@ -350,6 +350,7 @@ export const pageOf = (contents: WebContents): Page => {
 				),
 			index: history.getActiveIndex(),
 		}),
+		forgetHistory: alive(() => history.clear()),
 		canGoBack: () => !contents.isDestroyed() && history.canGoBack(),
 		canGoForward: () => !contents.isDestroyed() && history.canGoForward(),
 		goBack: alive(() => history.goBack()),

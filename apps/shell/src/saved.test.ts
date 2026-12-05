@@ -21,6 +21,7 @@ describe("savedLayout", () => {
 			addressBar: "Sidebar",
 			windowOpacity: 1,
 			confirmQuit: true,
+			searchEngine: { _tag: "Google" },
 		}
 		expect(savedLayout.read(undefined)).toEqual(first)
 		expect(savedLayout.read("{")).toEqual(first)
@@ -34,6 +35,7 @@ describe("savedLayout", () => {
 			addressBar: "Sidebar",
 			windowOpacity: 0.7,
 			confirmQuit: false,
+			searchEngine: { _tag: "Custom", template: "https://example.com/?q=%s" },
 		} as const
 		expect(savedLayout.read(savedLayout.write(layout))).toEqual(layout)
 	})
@@ -51,6 +53,21 @@ describe("savedLayout", () => {
 
 	it("keeps the window solid for a layout saved before it could be see-through", () => {
 		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').windowOpacity).toBe(1)
+	})
+
+	it("searches Google for a layout saved before the engine could be chosen", () => {
+		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').searchEngine).toEqual({
+			_tag: "Google",
+		})
+	})
+
+	it("searches Google rather than with a custom template that cannot search", () => {
+		const text = savedLayout.write({
+			sidebarWidth: 300,
+			sidebarVisible: true,
+			searchEngine: { _tag: "Custom", template: "javascript:alert('%s')" },
+		})
+		expect(savedLayout.read(text).searchEngine).toEqual({ _tag: "Google" })
 	})
 
 	it("asks before quitting for a layout saved before ⌘Q asked", () => {

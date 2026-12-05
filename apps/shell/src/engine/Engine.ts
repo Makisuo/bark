@@ -204,6 +204,8 @@ export interface Page {
 	/** Loads the history's current entry, with Back and Forward as they were. */
 	readonly restore: (history: PageHistory) => void
 	readonly history: () => PageHistory
+	/** Forgets Back and Forward: the page it shows stays, as the history's only entry. */
+	readonly forgetHistory: () => void
 	readonly canGoBack: () => boolean
 	readonly canGoForward: () => boolean
 	readonly goBack: () => void
@@ -521,6 +523,13 @@ export interface Session {
 	readonly ready: Effect.Effect<void>
 	/** Clears the origin's cookies and storage, or everything without one. */
 	readonly clearData: (origin?: string) => Effect.Effect<void, SessionFailed>
+	/**
+	 * Clears every site's cookies and storage, as Clear Browsing Data does, but not what the origins in
+	 * `keep` stored: the extensions', whose settings and sign-ins are not browsing data.
+	 */
+	readonly clearSiteData: (keep: ReadonlyArray<string>) => Effect.Effect<void, SessionFailed>
+	/** Empties the HTTP cache. */
+	readonly clearCache: Effect.Effect<void, SessionFailed>
 	readonly setCookie: (cookie: CookieDetails) => Effect.Effect<void, SessionFailed>
 	/** Fetches `url` as the session's pages would, with its cookies. */
 	readonly fetch: (url: string) => Effect.Effect<Response, SessionFailed>

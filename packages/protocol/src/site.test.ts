@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
-	isSecure,
 	promptWish,
+	securityOf,
 	nextPermissionSetting,
 	type PermissionSetting,
 	ZOOM_MAX,
@@ -39,15 +39,17 @@ describe("zoomed", () => {
 	})
 })
 
-describe("isSecure", () => {
+describe("securityOf", () => {
 	it.each([
-		["https://example.com/", true],
-		["http://example.com/", false],
-		["http://localhost:5173/https://", false],
-		["about:blank", false],
-		["chrome-extension://abc/popup.html", false],
-	])("says whether %s is secure: %s", (url, secure) => {
-		expect(isSecure(url)).toBe(secure)
+		["https://example.com/", false, "Secure"],
+		["https://example.com/", true, "CertificateError"],
+		["http://example.com/", false, "NotSecure"],
+		["http://example.com/", true, "NotSecure"],
+		["http://localhost:5173/https://", false, "NotSecure"],
+		["about:blank", false, "NotSecure"],
+		["chrome-extension://abc/popup.html", false, "NotSecure"],
+	] as const)("says %s with a certificate error %s is %s", (url, certificateError, security) => {
+		expect(securityOf({ url, certificateError })).toBe(security)
 	})
 })
 

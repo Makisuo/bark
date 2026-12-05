@@ -69,6 +69,11 @@ import {
 	profileStep,
 	type Rect,
 	resolveInput,
+	type BrowsingData,
+	clearedSince,
+	forgetHistorySince,
+	isSearchTemplate,
+	type SearchEngine,
 	type Site,
 	type SitePermission,
 	type ZoomDirection,
@@ -624,6 +629,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let windowOpacity = restoredLayout.windowOpacity
 		/** Whether ⌘Q asks before quitting (Settings ▸ General). */
 		let confirmQuit = restoredLayout.confirmQuit
+		/** Where the address field searches what is not an address (Settings ▸ General). */
+		let searchEngine = restoredLayout.searchEngine
+		/** What the user typed or pasted, as the address it opens or the search it makes. */
+		const resolve = (input: string) => resolveInput(input, searchEngine)
+		/**
+		 * The hosts whose untrusted certificate the user chose to visit anyway, until Bark quits: their pages
+		 * are not secure however they look (`Tab.certificateError`).
+		 */
+		const untrustedHosts = new Set<string>()
+		const certificateErrorOf = (url: string) =>
+			/^https:\/\//i.test(url) && URL.canParse(url) && untrustedHosts.has(new URL(url).host)
 		const window = engine.createWindow({
 			size: { width: 1440, height: 900 },
 			minimumSize: { width: 720, height: 480 },
@@ -817,6 +833,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				problem: open.problem,
 				waking: open.waking !== null,
 				snapshot: open.waking?.snapshot ?? null,
+				certificateError: certificateErrorOf(urlOf(open)),
 			}
 		}
 
@@ -985,6 +1002,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			windowOpacity,
 			windowTranslucency: window.translucency(),
 			confirmQuit,
+			searchEngine,
 			toast: overlayFits === "Toast" ? toast : null,
 			windowButtons:
 				process.platform !== "darwin" ? "Windows" : window.isFullScreen() ? "FullScreen" : "System",
@@ -1144,12 +1162,29 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const saveLayout = () =>
 			write(
 				layoutFile,
-				savedLayout.write({ sidebarWidth, sidebarVisible, addressBar, windowOpacity, confirmQuit }),
+				savedLayout.write({
+					sidebarWidth,
+					sidebarVisible,
+					addressBar,
+					windowOpacity,
+					confirmQuit,
+					searchEngine,
+				}),
 			)
 
 		const setConfirmQuit = (confirm: boolean) => {
 			if (confirm === confirmQuit) return
 			confirmQuit = confirm
+			publish()
+			saveLayout()
+		}
+
+		const setSearchEngine = (engine: SearchEngine) => {
+			if (engine._tag === "Custom" && !isSearchTemplate(engine.template)) return
+			const next: SearchEngine =
+				engine._tag === "Custom" ? { _tag: "Custom", template: engine.template.trim() } : engine
+			if (JSON.stringify(next) === JSON.stringify(searchEngine)) return
+			searchEngine = next
 			publish()
 			saveLayout()
 		}
@@ -1448,10 +1483,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const full = anchor !== null && (splitWith(anchor)?.tabs.length ?? 1) >= MAX_SPLIT_TABS
 			// With nothing to split, or no room, it is a new tab like any other.
 			if (zone === undefined || zone === "Favorite" || full) {
-				openTab(profile, resolveInput(input), true, "Today")
+				openTab(profile, resolve(input), true, "Today")
 				return
 			}
-			splitWithTab(addTab(profile, zone, { url: resolveInput(input) }).id, "Right")
+			splitWithTab(addTab(profile, zone, { url: resolve(input) }).id, "Right")
 		}
 
 		/** Ends the split: its tabs are rows of their own again, and the focused one stays on screen. */
@@ -4212,7 +4247,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Opens Settings over the page (⌘,), or closes it when it is open. */
 		const toggleSettings = () =>
-			overlay?._tag === "Settings" ? closeOverlay() : openOverlay(Overlay.cases.Settings.make({}))
+			overlay?._tag === "Settings"
+				? closeOverlay()
+				: openOverlay(Overlay.cases.Settings.make({ section: null }))
 
 		/** Opens the archived tab again as a Today tab of the active profile, and takes it out of the Archive. */
 		const restoreArchived = (id: ArchivedTabId) => {
@@ -4365,7 +4402,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const run = (command: ShellCommand) =>
 			ShellCommand.match(command, {
 				OpenTab: ({ input }) => {
-					openTab(profile, resolveInput(input), true, "Today")
+					openTab(profile, resolve(input), true, "Today")
 				},
 				SelectTab: ({ id }) => select(id),
 				CloseTab: ({ id }) => closeAsking(id),
@@ -4377,7 +4414,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				NavigateTab: ({ id, input }) => {
 					const open = tabs.get(id)
 					if (open === undefined) return
-					const url = resolveInput(input)
+					const url = resolve(input)
 					if (open.view === null) {
 						// A sleeping tab wakes on the new page rather than where it was.
 						open.url = url
@@ -4517,6 +4554,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					saveLayout()
 				},
 				SetConfirmQuit: ({ confirm }) => setConfirmQuit(confirm),
+				SetSearchEngine: ({ engine }) => setSearchEngine(engine),
+				ClearBrowsingData: ({ data }) => clearBrowsingData(profile, data),
 			})
 
 		/** The profile a live folder is in, and the folder. */
@@ -4691,6 +4730,42 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					? Effect.succeed(true)
 					: admitDownload(contents),
 		})
+
+		/**
+		 * Clear Browsing Data, as Settings ▸ Privacy confirmed it, for `owner`: its history and the downloads
+		 * list from the range, and its cookies, site storage and cache entirely, since Chromium keeps no times
+		 * for them. With All Time its closed tabs and its tabs' Back and Forward go too, for the same reason.
+		 * The extensions' own storage stays: their settings and sign-ins are not browsing data.
+		 */
+		const clearBrowsingData = (owner: Profile, data: BrowsingData) => {
+			const since = clearedSince(data.range, Date.now())
+			if (data.history) {
+				changeHistory(owner, forgetHistorySince(owner.history, since))
+				if (data.range === "AllTime") {
+					owner.closed = []
+					for (const open of tabs.values()) {
+						if (open.profile !== owner) continue
+						live(open)?.forgetHistory()
+						open.history = null
+						open.committed = null
+					}
+					save()
+				}
+			}
+			if (data.downloads) downloads.forgetSince(since)
+			const keep = owner.session.extensions.list().map(({ id }) => `chrome-extension://${id}`)
+			const clearing = [
+				data.cookies ? owner.session.clearSiteData(keep) : Effect.void,
+				data.cache ? owner.session.clearCache : Effect.void,
+			]
+			void runFork(
+				Effect.all(clearing, { concurrency: "unbounded", discard: true }).pipe(
+					Effect.catch((error) => Effect.logWarning("Could not clear browsing data", error)),
+					Effect.withSpan("Browser.clearBrowsingData"),
+				),
+			)
+			publish()
+		}
 
 		/**
 		 * Starts a profile: its session with the Chrome user agent, its extensions host and the Chrome Web
@@ -5103,7 +5178,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						if (waiting !== undefined) return void waiting.push(respond)
 						askingTrust.set(key, [respond])
 						const settle = (trusted: boolean) => {
-							if (trusted) trustedAnyway.add(key)
+							if (trusted) {
+								trustedAnyway.add(key)
+								untrustedHosts.add(host)
+								publish()
+							}
 							for (const each of askingTrust.get(key) ?? []) each(trusted)
 							askingTrust.delete(key)
 						}
@@ -5438,6 +5517,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								Match.when("Print", () => tab?.print()),
 								Match.when("ShowShortcuts", toggleShortcuts),
 								Match.when("ShowSettings", toggleSettings),
+								Match.when("ClearBrowsingData", () =>
+									openOverlay(Overlay.cases.Settings.make({ section: "Privacy" })),
+								),
 								Match.when("TakeScreenshot", () => {
 									void runFork(
 										captureSite.pipe(

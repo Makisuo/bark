@@ -24,7 +24,7 @@ import {
 	BoostTint,
 	BrowserState,
 	type Extension,
-	isSecure,
+	securityOf,
 	nextPermissionSetting,
 	type PermissionSetting,
 	Rect,
@@ -38,7 +38,7 @@ import {
 } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { type Glyph, Icon } from "./Icon.ts"
 import { Spark } from "./Spark.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
@@ -542,12 +542,30 @@ const saveBoost = (model: SiteControlsModel, change: BoostChange) => {
 	return boost === null ? null : send(ShellCommand.cases.ChangeBoost.make({ id: boost.id, change }))
 }
 
+/** The chip's look and words for the page's connection, and what it says under the pointer. */
+const securityChip = (tab: Tab) =>
+	Match.value(securityOf(tab)).pipe(
+		Match.when("Secure", () => ({ secure: true, label: "Secure", title: "Connected over HTTPS" })),
+		Match.when("NotSecure", () => ({
+			secure: false,
+			label: "Not Secure",
+			title: "Not connected over HTTPS",
+		})),
+		Match.when("CertificateError", () => ({
+			secure: false,
+			label: "Not Secure",
+			title: "Its certificate is not trusted, and you chose to visit it anyway",
+		})),
+		Match.exhaustive,
+	)
+
 const Footer = (h: H, tab: Tab) => {
-	const secure = isSecure(tab.url)
+	const { secure, label, title } = securityChip(tab)
 	return h.footer.class("site-footer").children(
 		h.span
 			.class("site-secure", !secure && "insecure")
-			.children(Icon(h, secure ? "lock" : "unlocked"), secure ? "Secure" : "Not Secure"),
+			.attr("title", title)
+			.children(Icon(h, secure ? "lock" : "unlocked"), label),
 		h.button
 			.class("site-round")
 			.attrs({ "aria-label": "More Site Controls", title: "More" })
