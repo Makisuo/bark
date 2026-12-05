@@ -25,6 +25,7 @@ import {
 	ThemeId,
 	ThemeMode,
 	backdropOf,
+	pickableThemes,
 } from "@bark/protocol"
 import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
@@ -326,13 +327,19 @@ const MODES: ReadonlyArray<{ readonly mode: ThemeMode; readonly glyph: Glyph; re
 /** How many places the themes' row has a page: the last place of all is the import. */
 const PAGE_SIZE = 8
 
-const pageCount = (browser: BrowserState) => Math.ceil((browser.themes.length + 1) / PAGE_SIZE)
+const pageCount = (browser: BrowserState) =>
+	Math.ceil((pickableThemes(browser.themes).length + 1) / PAGE_SIZE)
 
 const clampPage = (browser: BrowserState, page: number) => Math.min(pageCount(browser) - 1, Math.max(0, page))
 
 /** The page of the row the selected theme is on, which the editor opens at. */
 const pageOfSelected = (browser: BrowserState) =>
-	Math.max(0, Math.floor(browser.themes.findIndex((each) => each.id === browser.themeId) / PAGE_SIZE))
+	Math.max(
+		0,
+		Math.floor(
+			pickableThemes(browser.themes).findIndex((each) => each.id === browser.themeId) / PAGE_SIZE,
+		),
+	)
 
 const Modes = (h: H, mode: ThemeMode) =>
 	h.div
@@ -456,7 +463,7 @@ const Swatch = (h: H, theme: Theme, browser: BrowserState) => {
 /** The themes, a page at a time between chevrons, with importing Arc's last. */
 const Themes = (h: H, browser: BrowserState, page: number) => {
 	const shown = clampPage(browser, page)
-	const places = [...browser.themes.map((each) => Swatch(h, each, browser)), ImportPlace(h)]
+	const places = [...pickableThemes(browser.themes).map((each) => Swatch(h, each, browser)), ImportPlace(h)]
 	return h.div.class("te-row").children(
 		h.button
 			.class("te-page")
