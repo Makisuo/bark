@@ -102,7 +102,7 @@ Quitting, relaunching or updating brings the window back as it was: every tab, F
 Today, in its place, with its groups, splits and folders, and the tab on screen shown again. Each tab
 comes back asleep and wakes where it was, with up to 50 pages of Back and Forward either side (their
 addresses and titles, not form or scroll state). The tabs ⇧⌘T can bring back are kept too, in
-`closed-tabs.json`.
+`closed-tabs.json`. The Private profile does not come back: nothing of it was kept (see Profiles).
 
 ## Folders
 
@@ -204,6 +204,31 @@ and the active profile's icon to edit its theme; right-click either for the prof
 theme, delete). The plus by the icons turns into a cross and opens a menu above it, as in Arc's: New Profile (in the next preset theme no profile has), Edit Theme…, Import from Arc… and New Tab; the arrow keys and Enter work in it, and the plus, Escape or a press outside closes it. The
 list is `profiles.json`; the default profile keeps its files where they always were, and every other one
 lives in `profiles/<id>/` with a partition of its own. Themes are shared by every profile (`themes.json`).
+
+**New Private Profile** (⇧⌘N, the File menu, the plus menu or the palette) is Bark's private window: a
+profile in the same window, after the others, that keeps nothing. Its session is a partition without
+`persist:`, so Chromium holds its cookies, storage and cache in memory alone, and each Private profile is a
+new, empty one. It loads no extensions and has no Chrome Web Store. It wears the Private theme, near-black
+whatever the system's appearance, with a hat-and-glasses icon, a header that says nothing is kept, and
+"Search Privately" in the palette; it is not renamed, given an icon or another theme. Swiping, ⌥⌘← and ⌥⌘→
+and ⌃1 to ⌃9 reach it like any other profile. ⇧⌘N again goes back to it, as there is one at most. **Close
+Private Profile** (its menu, the Profile menu or the palette) closes its tabs, Peek and Little Arcs, clears
+its session's data though it was only in memory, and puts the profile shown before it back on screen;
+quitting does the same, and the next launch has no Private profile. Closing its last tab leaves it open.
+
+Nothing of it is written (`apps/shell/src/private.ts`). It is never in `profiles.json`, which names the
+profile before it as the active one while it is on screen, nor in `themes.json`. Its tabs and closed tabs
+stay in memory (⇧⌘T works while it is open), and it keeps no history, not even for the palette. Its Today
+tabs are let go rather than archived, and it has no Archive, live folders or theme editor. Its site
+permissions and boosts last as long as it does; its pages leave no snapshot to wake to. Its downloads are
+in the bucket while it is open but never in `downloads.json`, and leave the list when it closes; the files
+stay in Downloads, as Chrome's do. A screenshot taken in it is the same. Its tabs cannot be moved to
+another profile, nor another's to it, and a link from another app opens in the profile before it. Its
+directory, `profiles/private-<id>/`, is sealed in `Storage` before it starts: anything asked to be written,
+appended or made inside it is refused and logged, so a write the browser forgot to skip lands nowhere.
+Agents see it by name alone, with no tabs: while it is on screen they see no active tab, site or overlay,
+and they cannot open a tab, run an action or use extensions or boosts there; its tabs, groups, downloads and
+Little Arcs are left out of `state` and `watch`. What is done in it is not counted in usage data.
 
 Every file in the profile is written whole or not at all (`apps/shell/src/storage.ts`): to a hidden file
 beside it, flushed to disk, then renamed over it, one write at a time, so a crash or a full disk leaves the
@@ -398,7 +423,8 @@ The import keeps running if the sheet is closed; opening it again shows its prog
 
 ## Agents: the `bark` CLI and MCP server
 
-Agents can do anything in Bark that a person can, in any tab, including tabs in the background. Bark
+Agents can do anything in Bark that a person can, in any tab, including tabs in the background, but for
+the Private profile's, which they cannot see (see Profiles). Bark
 serves `ControlRpcs` (`packages/control`) on a Unix socket only its user can open, and writes where to
 `control.json` in the profile. A socket that would be too long for the profile goes in a directory of its
 own under the temp directory, which Bark refuses to listen in unless it is the user's own, not a link, and
