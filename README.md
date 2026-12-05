@@ -34,7 +34,7 @@ reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s 
 (default browser, where the address bar goes, the sidebar, the search engine, how long Today tabs wait for the Archive, whether ⌘Q
 asks before quitting, import from Arc), Appearance (light, dark or auto, and the active profile's theme), Profiles (rename, switch, and
 each one's menu for its icon, colour and delete), Extensions (open the Chrome Web Store, paste a store link
-or id to install it, add a popular one in a click, pin or remove what is installed), Agents (agent control, connected agents, the `bark` command) and About (version, updates,
+or id to install it, add a popular one in a click, pin or remove what is installed), Privacy (clear browsing data), Agents (agent control, connected agents, the `bark` command) and About (version, updates,
 help). It keeps no settings of its own: each control sends the command its menu item or the sidebar
 already sends (installing is `InstallExtension`, which reports how it goes in `extensionInstall`), so it always shows what `BrowserState` says (`apps/ui/src/Settings.ts`).
 
@@ -222,6 +222,13 @@ part of `BrowserState`, which agents read too: the shell sends it on a channel o
 (`Channel.history`) to the palette's view alone, while the palette is open and only when it changed. It is
 written at most every two seconds, and at once when the browser quits. Inline (`data:`) icons are not
 kept.
+
+**Clear Browsing Data…** (⇧⌘⌫, the Bark menu or the palette) opens Settings ▸ Privacy, which clears the
+active profile's browsing: its history from the last hour, today, the last 7 days or all time; cookies and
+every site's storage, and the cache, which Chromium keeps no dates for and so are cleared whole whatever
+the range (the extensions' own storage stays); and the downloads list from that range, keeping the files.
+With All Time, clearing the history also forgets the closed tabs and each tab's Back and Forward. It asks
+once more, naming what goes, before it clears.
 
 ⇧⌘T (Reopen Closed Tab, in the File menu and the palette) brings back the profile's last closed tab, as in
 Arc: in its zone and at its place there, with Back and Forward as they were, restored as a sleeping tab

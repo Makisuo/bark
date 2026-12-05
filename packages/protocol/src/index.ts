@@ -32,6 +32,7 @@ import {
 	SitePermission,
 	ZoomDirection,
 } from "./site.ts"
+import { BrowsingData } from "./browsing-data.ts"
 import { Backdrop, Scheme, Theme, ThemeColor, ThemeId, WindowTranslucency } from "./theme.ts"
 
 import { SplitId, SplitSide } from "./split.ts"
@@ -539,6 +540,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	SetConfirmQuit: { confirm: Schema.Boolean },
 	/** Searches with `engine` from now on; a `Custom` one that is not a search template is ignored. */
 	SetSearchEngine: { engine: SearchEngine },
+	/**
+	 * Forgets what the active profile kept of browsing, as Settings ▸ Privacy chose it and confirmed: the
+	 * history and downloads list from `range`, and cookies with site data, and the cache, entirely.
+	 */
+	ClearBrowsingData: { data: BrowsingData },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
@@ -552,6 +558,15 @@ export {
 	searchEngineLabel,
 	searchUrl,
 } from "./address.ts"
+export {
+	BrowsingData,
+	CLEAR_RANGES,
+	ClearRange,
+	clearRangeLabel,
+	clearedSince,
+	DEFAULT_BROWSING_DATA,
+	forgetHistorySince,
+} from "./browsing-data.ts"
 export { ACTIONS, type Action, actionAvailable, ActionId, actionOf, actionTitle } from "./actions.ts"
 export {
 	Archive,
@@ -684,6 +699,7 @@ export {
 export {
 	Credentials,
 	securityOf,
+	SettingsSection,
 	SiteSecurity,
 	nextPermissionSetting,
 	Overlay,

@@ -68,6 +68,9 @@ import {
 	profileStep,
 	type Rect,
 	resolveInput,
+	type BrowsingData,
+	clearedSince,
+	forgetHistorySince,
 	isSearchTemplate,
 	type SearchEngine,
 	type Site,
@@ -4228,7 +4231,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Opens Settings over the page (⌘,), or closes it when it is open. */
 		const toggleSettings = () =>
-			overlay?._tag === "Settings" ? closeOverlay() : openOverlay(Overlay.cases.Settings.make({}))
+			overlay?._tag === "Settings"
+				? closeOverlay()
+				: openOverlay(Overlay.cases.Settings.make({ section: null }))
 
 		/** Opens the archived tab again as a Today tab of the active profile, and takes it out of the Archive. */
 		const restoreArchived = (id: ArchivedTabId) => {
@@ -4532,6 +4537,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				SetConfirmQuit: ({ confirm }) => setConfirmQuit(confirm),
 				SetSearchEngine: ({ engine }) => setSearchEngine(engine),
+				ClearBrowsingData: ({ data }) => clearBrowsingData(profile, data),
 			})
 
 		/** The profile a live folder is in, and the folder. */
@@ -4706,6 +4712,42 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					? Effect.succeed(true)
 					: admitDownload(contents),
 		})
+
+		/**
+		 * Clear Browsing Data, as Settings ▸ Privacy confirmed it, for `owner`: its history and the downloads
+		 * list from the range, and its cookies, site storage and cache entirely, since Chromium keeps no times
+		 * for them. With All Time its closed tabs and its tabs' Back and Forward go too, for the same reason.
+		 * The extensions' own storage stays: their settings and sign-ins are not browsing data.
+		 */
+		const clearBrowsingData = (owner: Profile, data: BrowsingData) => {
+			const since = clearedSince(data.range, Date.now())
+			if (data.history) {
+				changeHistory(owner, forgetHistorySince(owner.history, since))
+				if (data.range === "AllTime") {
+					owner.closed = []
+					for (const open of tabs.values()) {
+						if (open.profile !== owner) continue
+						live(open)?.forgetHistory()
+						open.history = null
+						open.committed = null
+					}
+					save()
+				}
+			}
+			if (data.downloads) downloads.forgetSince(since)
+			const keep = owner.session.extensions.list().map(({ id }) => `chrome-extension://${id}`)
+			const clearing = [
+				data.cookies ? owner.session.clearSiteData(keep) : Effect.void,
+				data.cache ? owner.session.clearCache : Effect.void,
+			]
+			void runFork(
+				Effect.all(clearing, { concurrency: "unbounded", discard: true }).pipe(
+					Effect.catch((error) => Effect.logWarning("Could not clear browsing data", error)),
+					Effect.withSpan("Browser.clearBrowsingData"),
+				),
+			)
+			publish()
+		}
 
 		/**
 		 * Starts a profile: its session with the Chrome user agent, its extensions host and the Chrome Web
@@ -5440,6 +5482,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								Match.when("Print", () => tab?.print()),
 								Match.when("ShowShortcuts", toggleShortcuts),
 								Match.when("ShowSettings", toggleSettings),
+								Match.when("ClearBrowsingData", () =>
+									openOverlay(Overlay.cases.Settings.make({ section: "Privacy" })),
+								),
 								Match.when("TakeScreenshot", () => {
 									void runFork(
 										captureSite.pipe(

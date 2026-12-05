@@ -10127,6 +10127,17 @@ button.arc-card:disabled:active {
 	margin-top: 0;
 }
 
+/* Privacy ▸ Clear browsing data: what it will clear, or Cleared, beside the button that asks. */
+.settings-clear-foot {
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.settings-clear-foot > :last-child {
+	margin-left: auto;
+}
+
 .settings-store-note.tone-ready,
 .settings-store-note.tone-done {
 	color: light-dark(#17803d, #4fe07a);

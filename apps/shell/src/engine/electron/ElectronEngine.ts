@@ -643,6 +643,30 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 					try: () => native.clearStorageData(origin === undefined ? undefined : { origin }),
 					catch: (cause) => new SessionFailed({ cause }),
 				}),
+			clearSiteData: (keep) =>
+				Effect.tryPromise({
+					try: () => {
+						const options: Electron.ClearDataOptions = {
+							dataTypes: [
+								"backgroundFetch",
+								"cookies",
+								"fileSystems",
+								"indexedDB",
+								"localStorage",
+								"serviceWorkers",
+								"webSQL",
+							],
+						}
+						// With no extensions there is nothing to keep, and no list is passed.
+						if (keep.length > 0) options.excludeOrigins = [...keep]
+						return native.clearData(options)
+					},
+					catch: (cause) => new SessionFailed({ cause }),
+				}),
+			clearCache: Effect.tryPromise({
+				try: () => native.clearCache(),
+				catch: (cause) => new SessionFailed({ cause }),
+			}),
 			setCookie: (cookie) =>
 				Effect.tryPromise({
 					try: () => native.cookies.set(cookie),

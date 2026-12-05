@@ -24,6 +24,18 @@ export type Rect = typeof Rect.Type
 export const PaletteMode = Schema.Literals(["NewTab", "CurrentTab", "Split"])
 export type PaletteMode = typeof PaletteMode.Type
 
+/** Settings' sections, in the order they are listed down its side. */
+export const SettingsSection = Schema.Literals([
+	"General",
+	"Appearance",
+	"Profiles",
+	"Extensions",
+	"Privacy",
+	"Agents",
+	"About",
+])
+export type SettingsSection = typeof SettingsSection.Type
+
 /**
  * What floats over the page, in the one transparent view the shell keeps for it: the command palette,
  * the site controls with their arrow pointing at `anchor`, the button that opened them, the theme
@@ -49,8 +61,11 @@ export const Overlay = Schema.TaggedUnion({
 	Archive: {},
 	/** Every keyboard shortcut, by what it acts on (⌘/), searchable as the Archive is. */
 	Shortcuts: {},
-	/** The browser's settings (⌘,): its preferences, profiles, extensions, agents and updates in one sheet. */
-	Settings: {},
+	/**
+	 * The browser's settings (⌘,): its preferences, profiles, extensions, agents and updates in one sheet,
+	 * opened on `section`, or on the one it last showed for `null`.
+	 */
+	Settings: { section: Schema.NullOr(SettingsSection) },
 	/**
 	 * The find bar (⌘F), over the active tab's top right corner. Unlike the others it is not modal: the
 	 * shell shrinks the overlay's view to the bar alone, so the page keeps the pointer everywhere else.

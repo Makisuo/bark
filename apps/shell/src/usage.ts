@@ -111,6 +111,7 @@ const COUNTED = {
 	SetWindowOpacity: false,
 	SetConfirmQuit: true,
 	SetSearchEngine: true,
+	ClearBrowsingData: true,
 } satisfies Record<ShellCommand["_tag"], boolean>
 
 /** The fixed words a command carries that say what was chosen; nothing the user typed or a page's. */
@@ -126,6 +127,7 @@ const commandDetail = Match.type<ShellCommand>().pipe(
 	Match.tag("SplitWithTab", ({ side }) => ({ side })),
 	// The engine's name only: a custom one's template is the user's own.
 	Match.tag("SetSearchEngine", ({ engine }) => ({ engine: engine._tag })),
+	Match.tag("ClearBrowsingData", ({ data }) => ({ range: data.range })),
 	Match.orElse(() => ({})),
 )
 

@@ -113,6 +113,7 @@ describe("actionAvailable", () => {
 				"ShowOnboarding",
 				"ShowShortcuts",
 				"ShowSettings",
+				"ClearBrowsingData",
 				"NewPullRequestsFolder",
 				"NewFolder",
 				"CheckForUpdates",

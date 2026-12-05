@@ -132,6 +132,7 @@ const GLYPHS = {
 	ShowOnboarding: "sparkle",
 	ShowShortcuts: "sliders",
 	ShowSettings: "gear",
+	ClearBrowsingData: "clear",
 	ToggleFullScreen: "expand",
 	PictureInPicture: "pip",
 	OpenDevTools: "code",

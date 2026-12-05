@@ -15,6 +15,11 @@ import {
 	archiveAfterLabel,
 	backdropOf,
 	BrowserState,
+	BrowsingData,
+	CLEAR_RANGES,
+	ClearRange,
+	clearRangeLabel,
+	DEFAULT_BROWSING_DATA,
 	DEFAULT_PROFILE_ID,
 	type Extension,
 	ExtensionInstall,
@@ -26,6 +31,7 @@ import {
 	isSearchTemplate,
 	SEARCH_ENGINES,
 	SearchEngine,
+	SettingsSection,
 	ShellCommand,
 	type Theme,
 	ThemeId,
@@ -41,17 +47,6 @@ import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
 
-/** The sheet's sections, in the order they are listed down its side. */
-export const SettingsSection = Schema.Literals([
-	"General",
-	"Appearance",
-	"Profiles",
-	"Extensions",
-	"Agents",
-	"About",
-])
-export type SettingsSection = typeof SettingsSection.Type
-
 /** Each section's glyph, on a tile of its own colour (`.settings-tile.tile-<tint>`), as in System Settings. */
 const SECTIONS: ReadonlyArray<{
 	readonly section: SettingsSection
@@ -63,6 +58,7 @@ const SECTIONS: ReadonlyArray<{
 	{ section: "Appearance", glyph: "brush", tint: "pink", blurb: "Themes and mode" },
 	{ section: "Profiles", glyph: "space", tint: "orange", blurb: "Spaces of your own" },
 	{ section: "Extensions", glyph: "puzzle", tint: "green", blurb: "Chrome Web Store" },
+	{ section: "Privacy", glyph: "lock", tint: "blue", blurb: "Browsing data" },
 	{ section: "Agents", glyph: "agent", tint: "indigo", blurb: "Control and CLI" },
 	{ section: "About", glyph: "sparkle", tint: "cedar", blurb: "Version and help" },
 ]
@@ -124,6 +120,13 @@ export const steppedSection = (section: SettingsSection, by: number): SettingsSe
 
 const NameDraft = Schema.Struct({ id: ProfileId, name: Schema.String })
 
+/** What of browsing a switch in Settings ▸ Privacy forgets. */
+const ClearKind = Schema.Literals(["history", "cookies", "cache", "downloads"])
+type ClearKind = typeof ClearKind.Type
+
+/** Where clearing is: choosing what to clear, asked to confirm it, or done until the choice changes. */
+const ClearStep = Schema.Literals(["Choosing", "Confirming", "Cleared"])
+
 /** The search engine's choices, the presets and then the user's own. */
 const ENGINE_CHOICES: ReadonlyArray<{ readonly name: SearchEngine["_tag"]; readonly label: string }> = [
 	...SEARCH_ENGINES.map(({ name, label }) => ({ name, label })),
@@ -162,6 +165,11 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ChangedSearchEngine: { name: Schema.String },
 	UpdatedSearchTemplate: { value: Schema.String },
 	ClickedSaveSearchTemplate: {},
+	ClickedClearRange: { range: ClearRange },
+	ClickedClearKind: { kind: ClearKind },
+	ClickedClear: {},
+	ClickedConfirmClear: {},
+	ClickedCancelClear: {},
 	ChangedWindowOpacity: { opacity: Schema.Finite },
 	PressedEscape: {},
 	PressedOutside: {},
@@ -182,6 +190,9 @@ const SettingsModel = Schema.Struct({
 	removing: Schema.NullOr(Schema.String),
 	/** A custom search's template as it is being typed, saved with Return or Save; `null` while not. */
 	searchDraft: Schema.NullOr(Schema.String),
+	/** What Clear Browsing Data will forget, chosen before it is confirmed. */
+	clearing: BrowsingData,
+	clearStep: ClearStep,
 })
 type SettingsModel = typeof SettingsModel.Type
 
@@ -207,6 +218,10 @@ class WaitForExit extends Command.Service<WaitForExit>()("settings/WaitForExit",
 }
 
 const isOpen = (browser: BrowserState | null) => browser?.overlay?._tag === "Settings"
+
+/** The section the shell opened the sheet on, or `null` for the one it last showed. */
+const askedSection = (browser: BrowserState | null): SettingsSection | null =>
+	browser?.overlay?._tag === "Settings" ? browser.overlay.section : null
 
 const close = send(ShellCommand.cases.CloseOverlay.make({}))
 const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
@@ -814,6 +829,126 @@ const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 	]
 }
 
+/** What each switch under Clear Browsing Data forgets, and what clearing it costs. */
+const CLEAR_KINDS: ReadonlyArray<{
+	readonly kind: ClearKind
+	readonly label: string
+	readonly detail: (range: ClearRange) => string
+}> = [
+	{
+		kind: "history",
+		label: "Browsing history",
+		detail: (range) =>
+			range === "AllTime"
+				? "Pages visited, closed tabs, and each tab's Back and Forward."
+				: "Pages last visited in this time, as the palette finds them.",
+	},
+	{
+		kind: "cookies",
+		label: "Cookies and site data",
+		detail: () => "Signs you out of most sites. Cleared from all time: Chromium keeps no dates for them.",
+	},
+	{
+		kind: "cache",
+		label: "Cached images and files",
+		detail: () => "Sites may load more slowly at first. Cleared from all time.",
+	},
+	{
+		kind: "downloads",
+		label: "Downloads list",
+		detail: () => "What the downloads list shows. The files stay in Downloads.",
+	},
+]
+
+/** Whether anything is chosen to clear. */
+const clearsAnything = (data: BrowsingData) => data.history || data.cookies || data.cache || data.downloads
+
+/** What the confirmation names: the chosen kinds, in words. */
+export const clearSummary = (data: BrowsingData): string => {
+	const kinds = CLEAR_KINDS.filter(({ kind }) => data[kind]).map(({ label }) => label.toLowerCase())
+	const listed =
+		kinds.length <= 1 ? (kinds[0] ?? "") : `${kinds.slice(0, -1).join(", ")} and ${kinds.at(-1) ?? ""}`
+	const range =
+		data.range === "AllTime" ? "from all time" : `from the ${clearRangeLabel(data.range).toLowerCase()}`
+	return data.range === "Today" ? `Clear ${listed} from today?` : `Clear ${listed} ${range}?`
+}
+
+/**
+ * Settings ▸ Privacy's Clear Browsing Data: for the active profile, a time range and what to forget, then
+ * Clear, which asks once more before the shell forgets it (`ClearBrowsingData`).
+ */
+const BrowsingDataGroup = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const profile = activeProfileOf(browser)
+	const { clearing } = model
+	const foot =
+		model.clearStep === "Confirming"
+			? h.div
+					.class("settings-group-foot", "settings-clear-foot")
+					.children(
+						h.span
+							.class("settings-row-detail")
+							.attr("role", "status")
+							.children(clearSummary(clearing)),
+						h.span
+							.class("settings-confirm")
+							.children(
+								h.button
+									.class("settings-button", "danger")
+									.on("click", SettingsMessage.ClickedConfirmClear())
+									.children("Clear"),
+								h.button
+									.class("settings-button", "quiet")
+									.on("click", SettingsMessage.ClickedCancelClear())
+									.children("Cancel"),
+							),
+					)
+			: h.div.class("settings-group-foot", "settings-clear-foot").children(
+					model.clearStep === "Cleared" &&
+						h.span
+							.class("settings-status")
+							.attr("role", "status")
+							.children(Icon(h, "check"), "Cleared"),
+					h.button
+						.class("settings-button", "destructive")
+						.attr("disabled", clearsAnything(clearing) ? undefined : "")
+						.on("click", SettingsMessage.ClickedClear())
+						.children("Clear Browsing Data…"),
+				)
+	return h.section.class("settings-group").children(
+		h.h3.class("settings-group-title").children("Clear browsing data"),
+		h.p
+			.class("settings-intro")
+			.children(
+				`What ${profile?.name ?? "this profile"} kept of your browsing. Other profiles keep theirs.`,
+			),
+		h.div.class("settings-card").children(
+			Row(
+				h,
+				"Time range",
+				null,
+				Segmented(
+					h,
+					"Time range",
+					CLEAR_RANGES.map((range) => ({ value: range, label: clearRangeLabel(range) })),
+					clearing.range,
+					(range) => SettingsMessage.ClickedClearRange({ range }),
+				),
+			),
+			...CLEAR_KINDS.map(({ kind, label, detail }) =>
+				Row(
+					h,
+					label,
+					detail(clearing.range),
+					Switch(h, label, clearing[kind], SettingsMessage.ClickedClearKind({ kind })),
+				),
+			),
+		),
+		foot,
+	)
+}
+
+const Privacy = (h: H, browser: BrowserState, model: SettingsModel) => [BrowsingDataGroup(h, browser, model)]
+
 const Agents = (h: H, browser: BrowserState) => {
 	const { agent } = browser
 	const clients =
@@ -931,6 +1066,7 @@ const Content = (h: H, browser: BrowserState, model: SettingsModel) =>
 		Match.when("Appearance", () => Appearance(h, browser)),
 		Match.when("Profiles", () => Profiles(h, browser, model)),
 		Match.when("Extensions", () => Extensions(h, browser, model)),
+		Match.when("Privacy", () => Privacy(h, browser, model)),
 		Match.when("Agents", () => Agents(h, browser)),
 		Match.when("About", () => About(h, browser)),
 		Match.exhaustive,
@@ -1039,21 +1175,37 @@ const SettingsNoDeps = SettingsDef.make({
 		extensionInput: "",
 		removing: null,
 		searchDraft: null,
+		clearing: DEFAULT_BROWSING_DATA,
+		clearStep: "Choosing" as const,
 	}),
 	update: {
 		ChangedBrowserState: ($, { state }) => {
 			const wasOpen = isOpen($.model.browser)
 			if (isOpen(state)) {
+				const asked = askedSection(state)
 				if (wasOpen) {
 					// What was pasted is cleared once its extension is in.
 					const typed = extensionIdOf($.model.extensionInput)
 					const added = typed !== null && state.extensions.some((each) => each.id === typed)
-					return $.evolve({ browser: state, extensionInput: added ? "" : $.model.extensionInput })
+					// Asked again for a section while open (Clear Browsing Data… from the menu): it goes there.
+					const section =
+						asked !== null && asked !== askedSection($.model.browser) ? asked : $.model.section
+					return $.evolve({
+						browser: state,
+						section,
+						extensionInput: added ? "" : $.model.extensionInput,
+					})
 				}
-				// Opened, or again mid-fade: the keyboard goes to the section it shows.
-				return $.evolve({ browser: state, leaving: null, nameDraft: null }).run(
-					HtmlCommand.focus(SectionTab.at($.model.section), silent),
-				)
+				// Opened, or again mid-fade: on the section asked for, or the last one, which gets the keyboard.
+				const section = asked ?? $.model.section
+				return $.evolve({
+					browser: state,
+					leaving: null,
+					nameDraft: null,
+					section,
+					searchDraft: null,
+					clearStep: "Choosing",
+				}).run(HtmlCommand.focus(SectionTab.at(section), silent))
 			}
 			if (!wasOpen) return $.evolve({ browser: state })
 			// A name still being typed is kept, as leaving its field would.
@@ -1133,12 +1285,29 @@ const SettingsNoDeps = SettingsDef.make({
 			const save = saveTemplate($.model)
 			return save === null ? $.model : $.evolve({ searchDraft: null }).run(save)
 		},
+		ClickedClearRange: ($, { range }) =>
+			$.evolve({ clearing: { ...$.model.clearing, range }, clearStep: "Choosing" }),
+		ClickedClearKind: ($, { kind }) =>
+			$.evolve({
+				clearing: { ...$.model.clearing, [kind]: !$.model.clearing[kind] },
+				clearStep: "Choosing",
+			}),
+		ClickedClear: ($) =>
+			clearsAnything($.model.clearing) ? $.evolve({ clearStep: "Confirming" }) : $.model,
+		ClickedConfirmClear: ($) =>
+			$.model.clearStep !== "Confirming"
+				? $.model
+				: $.evolve({ clearStep: "Cleared" }).run(
+						send(ShellCommand.cases.ClearBrowsingData.make({ data: $.model.clearing })),
+					),
+		ClickedCancelClear: ($) => $.evolve({ clearStep: "Choosing" }),
 		ChangedWindowOpacity: ($, { opacity }) =>
 			$.run(send(ShellCommand.cases.SetWindowOpacity.make({ opacity }))),
 		PressedEscape: ($) => {
 			// Escape in a name being typed puts the name back first; a second one closes the sheet.
 			if ($.model.nameDraft !== null) return $.evolve({ nameDraft: null })
 			if ($.model.removing !== null) return $.evolve({ removing: null })
+			if ($.model.clearStep === "Confirming") return $.evolve({ clearStep: "Choosing" })
 			if ($.model.searchDraft !== null) return $.evolve({ searchDraft: null })
 			return isOpen($.model.browser) ? $.run(close) : $.model
 		},
