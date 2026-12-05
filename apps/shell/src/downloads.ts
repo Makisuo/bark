@@ -3,12 +3,22 @@
  * in `downloads.json`, and shown in the bucket at the sidebar's foot. Pictures of the files are served to
  * the UI over `bark-file://thumbnail/<id>`: the macOS Quick Look thumbnail, or the file's icon when it
  * has none.
+ *
+ * The Private profile's downloads are in the bucket while it is open, but never in `downloads.json`, and
+ * leave the list when it closes; their files stay in Downloads, as Chrome's do.
  */
-import { type Download, type DownloadId, THUMBNAIL_SCHEME } from "@bark/protocol"
+import { type Download, type DownloadId, type ProfileId, THUMBNAIL_SCHEME } from "@bark/protocol"
 import { Effect, Option, Schema, Stream } from "effect"
 import { existsSync } from "node:fs"
 import { basename, join } from "node:path"
-import { freeName, MAX_DOWNLOADS, newDownloadId, restoredDownloads, SavedDownload } from "./download-files.ts"
+import {
+	freeName,
+	keptDownloads,
+	MAX_DOWNLOADS,
+	newDownloadId,
+	restoredDownloads,
+	SavedDownload,
+} from "./download-files.ts"
 import { Desktop, MenuItem } from "./engine/Desktop.ts"
 import {
 	type Download as EngineDownload,
@@ -68,6 +78,8 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 	const items = new Map<DownloadId, EngineDownload>()
 	/** Pictures (PNGs) already made, by id and size; a drag out takes the first one there is. */
 	const pictures = new Map<string, Uint8Array>()
+	/** The downloads the Private profile started, by that profile: listed, and never written. */
+	const unsaved = new Map<DownloadId, ProfileId>()
 	const progress = yield* makeTimer
 	const saving = yield* makeTimer
 	const heard = Effect.sync(options.onChange)
@@ -75,7 +87,9 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 	const save = () =>
 		saving.restart(
 			SAVE_DELAY_MS,
-			Effect.suspend(() => storage.save(savedFile, encodeSavedDownloads(downloads))),
+			Effect.suspend(() =>
+				storage.save(savedFile, encodeSavedDownloads(keptDownloads(downloads, unsaved))),
+			),
 		)
 
 	/** The Dock icon's progress bar: the share of every download still arriving that has arrived. */
@@ -103,15 +117,20 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 		downloads = downloads.map((each) => (each.id === id ? change(each) : each))
 	}
 
-	const add = (download: SavedDownload) => {
+	/** Lists the download; one of the Private profile's (`privateTo`) is never written. */
+	const add = (download: SavedDownload, privateTo: ProfileId | null) => {
+		if (privateTo !== null) unsaved.set(download.id, privateTo)
 		downloads = [download, ...downloads.filter((each) => each.id !== download.id)].slice(0, MAX_DOWNLOADS)
 		changed(true)
 	}
 
 	const find = (id: DownloadId) => downloads.find((each) => each.id === id)
 
-	/** Takes a download a profile's session started into the bucket (`SessionHandlers.download`). */
-	const track = (item: EngineDownload) => {
+	/**
+	 * Takes a download a profile's session started into the bucket (`SessionHandlers.download`); `privateTo`
+	 * is the Private profile it is from, or `null` for any other.
+	 */
+	const track = (item: EngineDownload, privateTo: ProfileId | null) => {
 		const folder = desktop.path("downloads")
 		const arriving = new Set(downloads.filter((each) => items.has(each.id)).map((each) => each.path))
 		const name = freeName(item.suggestedName, (candidate) => {
@@ -122,16 +141,19 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 		item.saveTo(path)
 		const id = newDownloadId(Date.now())
 		items.set(id, item)
-		add({
-			id,
-			name,
-			url: item.url,
-			state: "Progressing",
-			receivedBytes: item.receivedBytes(),
-			totalBytes: item.totalBytes(),
-			startedAt: Date.now(),
-			path,
-		})
+		add(
+			{
+				id,
+				name,
+				url: item.url,
+				state: "Progressing",
+				receivedBytes: item.receivedBytes(),
+				totalBytes: item.totalBytes(),
+				startedAt: Date.now(),
+				path,
+			},
+			privateTo,
+		)
 		const progressed = () => ({
 			receivedBytes: item.receivedBytes(),
 			totalBytes: item.totalBytes(),
@@ -203,6 +225,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 	const remove = (id: DownloadId) => {
 		items.get(id)?.cancel()
 		downloads = downloads.filter((each) => each.id !== id)
+		unsaved.delete(id)
 		for (const key of pictures.keys()) if (key.startsWith(`${id}:`)) pictures.delete(key)
 		changed(true)
 	}
@@ -215,18 +238,30 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 			const forgotten = downloads.filter((each) => each.startedAt >= since && !items.has(each.id))
 			for (const { id } of forgotten) remove(id)
 		},
+		/** The downloads agents are not shown: the Private profile's (`private.ts`). */
+		privateIds: (): ReadonlySet<DownloadId> => new Set(unsaved.keys()),
+		/**
+		 * Lets go of the closed Private profile's downloads: those still arriving are cancelled, and the
+		 * list forgets them all. The files that arrived stay in Downloads.
+		 */
+		forgetPrivate: (profile: ProfileId) => {
+			for (const [id, owner] of [...unsaved]) if (owner === profile) remove(id)
+		},
 		/** Puts a file Bark wrote itself into Downloads (a screenshot) in the bucket too. */
-		addFile: (path: string) =>
-			add({
-				id: newDownloadId(Date.now()),
-				name: basename(path),
-				url: "",
-				state: "Completed",
-				receivedBytes: 0,
-				totalBytes: 0,
-				startedAt: Date.now(),
-				path,
-			}),
+		addFile: (path: string, privateTo: ProfileId | null) =>
+			add(
+				{
+					id: newDownloadId(Date.now()),
+					name: basename(path),
+					url: "",
+					state: "Completed",
+					receivedBytes: 0,
+					totalBytes: 0,
+					startedAt: Date.now(),
+					path,
+				},
+				privateTo,
+			),
 		open: (id: DownloadId) => {
 			const download = completed(id)
 			if (download !== undefined) desktop.openPath(download.path)

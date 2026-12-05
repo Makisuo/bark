@@ -42,6 +42,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 			icon: { _tag: "Glyph", name: "home" },
 			tabs,
 			activeTabId: tabs[0]?.id ?? null,
+			private: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,

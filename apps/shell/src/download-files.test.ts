@@ -1,6 +1,12 @@
 import { DownloadId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { freeName, MAX_DOWNLOADS, restoredDownloads, type SavedDownload } from "./download-files.ts"
+import {
+	freeName,
+	keptDownloads,
+	MAX_DOWNLOADS,
+	restoredDownloads,
+	type SavedDownload,
+} from "./download-files.ts"
 
 describe("freeName", () => {
 	it("keeps a name nobody has", () => {
@@ -48,5 +54,16 @@ describe("restoredDownloads", () => {
 		const restored = restoredDownloads(many, () => true)
 		expect(restored).toHaveLength(MAX_DOWNLOADS)
 		expect(restored[0]?.id).toBe(`d${MAX_DOWNLOADS + 4}`)
+	})
+})
+
+describe("keptDownloads", () => {
+	it("never keeps the Private profile's downloads in downloads.json", () => {
+		const unsaved = new Set([DownloadId.make("private")])
+		const kept = keptDownloads(
+			[saved("private", "Completed", 2), saved("public", "Completed", 1)],
+			unsaved,
+		)
+		expect(kept.map((each) => each.id)).toEqual(["public"])
 	})
 })

@@ -33,6 +33,8 @@ export const ActionId = Schema.Literals([
 	"ClearToday",
 	"ShowArchive",
 	"NewProfile",
+	"NewPrivateProfile",
+	"ClosePrivateProfile",
 	"NextProfile",
 	"PreviousProfile",
 	"ToggleSidebar",
@@ -100,6 +102,8 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "ClearToday", title: "Clear Today", shortcut: null },
 	{ id: "ShowArchive", title: "Archive", shortcut: null },
 	{ id: "NewProfile", title: "New Profile", shortcut: null },
+	{ id: "NewPrivateProfile", title: "New Private Profile", shortcut: "⇧⌘N" },
+	{ id: "ClosePrivateProfile", title: "Close Private Profile", shortcut: null },
 	{ id: "NextProfile", title: "Next Profile", shortcut: "⌥⌘→" },
 	{ id: "PreviousProfile", title: "Previous Profile", shortcut: "⌥⌘←" },
 	{ id: "ToggleSidebar", title: "Toggle Sidebar", shortcut: "⌘S" },
@@ -145,23 +149,25 @@ const activeTabOf = (state: BrowserState): Tab | undefined =>
 const splitTabsOf = (state: BrowserState, tab: Tab) =>
 	state.splits.find((split) => split.tabs.includes(tab.id))?.tabs ?? []
 
+/** Whether the profile on screen is the Private one. */
+export const privateOnScreen = (state: BrowserState): boolean =>
+	state.profiles.some((each) => each.id === state.activeProfileId && each.private)
+
 /** Whether the action can do anything now: most need an active tab, some more than that. */
 export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 	const tab = activeTabOf(state)
+	const inPrivate = privateOnScreen(state)
 	return Match.value(id).pipe(
 		Match.whenOr(
 			"NewTab",
 			"OpenLocation",
 			"NewProfile",
+			"NewPrivateProfile",
 			"ToggleSidebar",
 			"SwitchAddressBar",
 			"ToggleFullScreen",
 			"OpenUiDevTools",
-			"EditTheme",
-			"ImportArcThemes",
-			"ImportFromArc",
 			"ShowDownloads",
-			"ShowArchive",
 			"ToggleAgentControl",
 			"InstallCommandLineTool",
 			"PlayIntro",
@@ -195,6 +201,10 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			() => tab !== undefined,
 		),
 		Match.when("ReopenClosedTab", () => state.closedTabs > 0),
+		Match.when("ClosePrivateProfile", () => state.profiles.some((each) => each.private)),
+		// The Private profile keeps nothing: no Archive, no theme of its own, nothing brought in from Arc,
+		// and no live folder signed in to GitHub.
+		Match.whenOr("EditTheme", "ImportArcThemes", "ImportFromArc", "ShowArchive", () => !inPrivate),
 		// Peek's page, kept as a tab; a Little Arc's moves into the main window before this is asked.
 		Match.when("OpenInTab", () => state.overlay?._tag === "Peek"),
 		// Favorites stay out of splits: their grid has no row to draw one in.
@@ -230,6 +240,7 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 		Match.when(
 			"NewPullRequestsFolder",
 			() =>
+				!inPrivate &&
 				!state.liveFolders.some(
 					(folder) =>
 						folder.profile === state.activeProfileId && folder.source === "GitHubPullRequests",

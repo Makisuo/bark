@@ -29,6 +29,7 @@ import { shownTheme, themeStyle } from "./theme.ts"
 const GROUPS: ReadonlyArray<ReadonlyArray<{ readonly id: ActionId; readonly glyph: Glyph }>> = [
 	[
 		{ id: "NewProfile", glyph: "space" },
+		{ id: "NewPrivateProfile", glyph: "private" },
 		{ id: "NewFolder", glyph: "folder" },
 		{ id: "NewPullRequestsFolder", glyph: "pull-request" },
 	],

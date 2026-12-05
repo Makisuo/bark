@@ -52,6 +52,7 @@ const browser: BrowserState = {
 			icon: { _tag: "Glyph", name: "home" },
 			tabs,
 			activeTabId: TabId.make("1"),
+			private: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,

@@ -16,6 +16,7 @@ import {
 	BrowserState,
 	History,
 	paletteModeOf,
+	privateOnScreen,
 	searchEngineLabel,
 	ShellCommand,
 } from "@bark/protocol"
@@ -125,6 +126,8 @@ const GLYPHS = {
 	EditTheme: "brush",
 	ImportArcThemes: "import",
 	NewProfile: "plus",
+	NewPrivateProfile: "private",
+	ClosePrivateProfile: "close",
 	NextProfile: "forward",
 	PreviousProfile: "back",
 	ShowDownloads: "downloads",
@@ -490,7 +493,10 @@ export const PaletteNoDeps = PaletteDef.make({
 											"aria-expanded": "true",
 											"aria-controls": "palette-results",
 											"aria-activedescendant": `palette-result-${model.highlighted}`,
-											placeholder: "Search or Enter URL…",
+											// The Private profile says so where its pages are opened.
+											placeholder: privateOnScreen(browser)
+												? "Search Privately or Enter URL…"
+												: "Search or Enter URL…",
 											spellcheck: "false",
 											autocomplete: "off",
 										})
