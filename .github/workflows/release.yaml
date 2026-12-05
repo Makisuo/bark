@@ -11,7 +11,7 @@ name: Release
 #     key, exported from Keychain Access as .p12 and base64-encoded, and the export's password.
 #   ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID: an App Store Connect API key (the .p8's text), for notarizing.
 #   EVS_ACCOUNT_NAME, EVS_PASSWD: a castlabs EVS account, which VMP-signs the Mac app so DRM video (Prime
-#     Video, Netflix) plays in it (`python3 -m castlabs_evs.account signup` makes one).
+#     Video, Netflix) plays in it (`uvx --from castlabs-evs evs-account signup` makes one).
 #   BARK_RELEASES_TOKEN: a token that can write releases on Makisuo/bark-releases.
 on:
     workflow_dispatch:
@@ -110,11 +110,8 @@ jobs:
                   rm $RUNNER_TEMP/certificate.p12
                   printf '%s' "$ASC_KEY_P8" > $RUNNER_TEMP/notary.p8
                   echo "ASC_KEY_PATH=$RUNNER_TEMP/notary.p8" >> $GITHUB_ENV
-            - uses: actions/setup-python@v5
-              with:
-                  python-version: "3.12"
-            - name: Install castlabs EVS, which VMP-signs the app
-              run: python3 -m pip install --upgrade castlabs-evs
+            # uv runs castlabs' EVS client, which VMP-signs the app (`scripts/pack-mac.sh`).
+            - uses: astral-sh/setup-uv@v6
             - name: Pack, sign and notarize
               env:
                   EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}

@@ -13,8 +13,8 @@
 #
 # Bark runs on castlabs' Electron, which plays Widevine DRM video. Streaming sites (Prime Video, Netflix)
 # send keys only to an app whose Electron castlabs' EVS has signed for VMP, which must happen before Apple's
-# signing: with EVS_ACCOUNT_NAME and EVS_PASSWD (a castlabs EVS account) set, and `castlabs-evs` installed
-# (pip install castlabs-evs), the app is VMP-signed. Without them it is left unsigned for VMP, and
+# signing: with EVS_ACCOUNT_NAME and EVS_PASSWD (a castlabs EVS account) set, the app is VMP-signed by
+# castlabs' client, which `uvx` runs (https://docs.astral.sh/uv/; castlabs ships it only for Python). Without them it is left unsigned for VMP, and
 # protected video does not play in it; a release (not a --dry-run) refuses that.
 # --dry-run signs everything and notarizes nothing.
 set -euo pipefail
@@ -117,9 +117,10 @@ APP=$WORK/out/Bark-darwin-$ARCH/Bark.app
 # VMP first: Apple's signing below then seals the signature EVS leaves in Electron's framework.
 if [[ -n $VMP_SIGN ]]; then
 	step "VMP-signing Bark.app with castlabs EVS"
-	python3 -m castlabs_evs.account reauth --account-name "$EVS_ACCOUNT_NAME" --passwd "$EVS_PASSWD" >/dev/null
-	python3 -m castlabs_evs.vmp sign-pkg $WORK/out/Bark-darwin-$ARCH
-	python3 -m castlabs_evs.vmp verify-pkg $WORK/out/Bark-darwin-$ARCH
+	evs() { uvx --from castlabs-evs "$@" }
+	evs evs-account reauth --account-name "$EVS_ACCOUNT_NAME" --passwd "$EVS_PASSWD" >/dev/null
+	evs evs-vmp sign-pkg $WORK/out/Bark-darwin-$ARCH
+	evs evs-vmp verify-pkg $WORK/out/Bark-darwin-$ARCH
 else
 	step "Not VMP-signing (no EVS account): protected video will not play in this build"
 fi
