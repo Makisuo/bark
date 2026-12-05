@@ -535,10 +535,11 @@ Environment variables for development:
 
 - `BARK_PROFILE_DIR`: use this directory as the profile (cookies, extensions) instead of the real one.
 - `BARK_EXTENSIONS`: Chrome Web Store ids to install at startup if missing, comma separated.
-- `BARK_UI_URL`: load the UI from a dev server instead of `apps/ui/dist`.
+- `BARK_UI_URL`: load the UI from a dev server instead of `apps/ui/dist` (not in a packaged Bark).
 - `BARK_WINDOW`: `background` shows the window without focus, `hidden` never shows it (for `bark launch`).
 - `BARK_CONTROL=0`: turn agent control off.
-- `BARK_UPDATE_URL`: read updates from this feed instead of the latest release's (a packaged Bark only).
+- `BARK_UPDATE_URL`: read updates from this feed instead of the latest release's (a packaged Bark only, and
+  only a feed on this machine: `localhost`, `127.0.0.1` or `[::1]`).
 - `BARK_UPDATES=0`: turn updates off.
 
 Pass `--remote-debugging-port=9333` to drive the UI, the tabs and extension workers over the DevTools

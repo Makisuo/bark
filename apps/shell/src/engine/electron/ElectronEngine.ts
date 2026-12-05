@@ -59,7 +59,11 @@ import {
 } from "./natives.ts"
 import { nativeMenuParams, pageOf } from "./pages.ts"
 
-const UI_URL = process.env.BARK_UI_URL
+/**
+ * The dev server the UI loads from while it is worked on (`BARK_UI_URL`). A released Bark always loads its
+ * own: the UI's pages can drive the whole browser, so nothing outside the app may say where they come from.
+ */
+const UI_URL = app.isPackaged ? undefined : process.env.BARK_UI_URL
 const UI_FILE = join(import.meta.dirname, "../../ui/dist/index.html")
 const PRELOAD = join(import.meta.dirname, "preload.cjs")
 /** Every tab's frames tell the browser what their media is doing (`media-preload.ts`). */
