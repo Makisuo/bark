@@ -1,0 +1,34 @@
+# Peek and Little Arc
+
+As in Arc, a link from a Favorite or Pinned tab that opens a new tab on another site opens in **Peek**
+instead: the page floats in a card over the tab, under a dim. Escape, a press outside the card or ⌘W closes
+it; **Open in Tab** (⌘O) keeps the page, history and all, as a Today tab. Links within the same site
+(subdomains count: `mail.google.com` and `docs.google.com` are one site), ⌘-clicks, popups and tabs an agent
+drives open as they always did. The page is a view of its own over the overlay view, which draws the card's frame. A page in Peek
+whose renderer crashes would leave the card blank, so it becomes a Today tab instead, which says it
+crashed, with Reload.
+
+Links from other apps open in **Little Arc**: a small window of its own, in the profile on screen, with
+Back, Forward, Reload, the page's title, Copy Link and **Open in Bark**, which moves the page into the
+main window as a Today tab; so do ⌘O and making the window big (its green button, or a double-click on its
+title bar). ⌘W, ⌘R, ⌘[ and ⇧⌘C act on its page, and a copied link (⇧⌘C, ⌥⇧⌘C or Copy Link) is said in the
+toolbar for a moment, in place of the title; any other shortcut brings the main window forward. Links arrive from macOS (`open-url`, while Bark is the default browser), from the command line
+(`bunx electron . https://example.com`) and from a second launch, which hands them to the running Bark. The
+link that launches Bark is caught before the app is ready (`apps/shell/src/links.ts`). Windows hands a link
+over on the command line too, after `--`, so a link can never pass for one of Chromium's switches.
+
+**Make Bark the Default Browser** (File menu or the palette) registers Bark for http and https; macOS asks
+to confirm. The released app declares both schemes in its `Info.plist` (`scripts/pack-mac.sh`). Run as
+`electron .`, it registers Electron's own bundle instead, so try it with a built Bark.app.
+
+Windows lets no app make itself the default browser, so there it goes another way
+(`apps/shell/src/default-browser.ts`). Bark says it is a browser in the registry, for the user alone: a
+`StartMenuInternet` entry with its `Capabilities`, the `BarkURL` ProgID its links open with, and a line in
+`RegisteredApplications`. The installer writes these (`scripts/installer.nsh`) and takes them away again
+when Bark is uninstalled; Bark writes them again before it asks, with `reg import`, so a copy from the zip,
+or one moved since, points at where it is now. Then it opens Settings ▸ Default apps at its own page
+(`ms-settings:defaultapps?registeredAppUser=Bark`), where the user picks it for web links; Settings and the
+onboarding say so before the button is pressed. Whether Bark is the default is read from the user's choice
+for https, again each time the window has the focus back. On Linux it also runs
+`xdg-settings set default-web-browser bark.desktop`, the `.desktop` file the packages install (or the one
+in `CHROME_DESKTOP`), since the desktop's web browser is what most apps open links with.

@@ -1,0 +1,37 @@
+# The address bar
+
+Navigation and the address sit in one of two places, switched with View ▸ Switch Address Bar Layout (or
+Move Address Bar in the palette) and kept in `layout.json`:
+
+- **On top of the page**, as in Dia: a bar that reads as one card with the page, drawn in the
+  colour along the page's top edge. The shell reads a thin strip of the page's top (`View.captureTop`,
+  `page-color.ts`) after it loads or moves within itself, and once a second for the tabs on screen; with no
+  one colour there, the bar keeps a neutral one. The address shows the site and the page's title, and under
+  the pointer opens into a field across the bar with the whole URL, copy link and the site controls. It
+  stays when the sidebar slides away, standing in past the traffic lights.
+- **At the top of the sidebar**, as in Arc (the default): the window's buttons and navigation in its top row, and the
+  address as a pill under them.
+
+With no tab on screen, the page's place is a blank tab with a field that opens the palette, and Reopen
+Closed Tab when there is one.
+
+What is typed that is not an address is searched for with the engine chosen in Settings ▸ General: Google
+until another is picked, or DuckDuckGo, Bing, Brave Search, Kagi, Ecosia, Perplexity, or an http or https
+address of one's own with `%s` where the search goes. It is kept in `layout.json`, and the palette, the
+address bar and agents' `open` all search with it (`packages/protocol/src/address.ts`). Script typed or
+pasted as an address (`javascript:`, however its letters are broken up by tabs or line breaks) never
+runs: it is searched for as text. Nor is a page drawn from the address itself: a `data:` URL opens only as
+a picture, sound, video, plain text or a PDF, and one holding a page (HTML, XHTML, SVG, XML) is searched
+for, since a pasted one could pass for any site with an address that says nothing of where it came from.
+
+A page whose host's untrusted certificate the user chose to visit anyway says so before the address, in
+either place, as a red **Not Secure**, and the site controls' footer says Not Secure too, for every page of
+that host until Bark quits.
+
+As in Arc, a tab only has a page while it is needed. Favorites and Pinned tabs come back asleep at launch
+(and arrive asleep from an import), as their URL, title and icon, and load when first selected. A tab left
+unseen for an hour goes back to sleep, keeping its history, unless it is playing sound, has developer tools
+open, or is what a profile shows. The shell sends the UI the browser's state at most once a frame, and
+serves inline (`data:`) icons at short `bark-icon:` URLs instead of sending them every time. It keeps up to
+a thousand of them (8 MB), letting the least recently shown go first but never one the state last sent
+shows; one seen again comes back at the same URL (`apps/shell/src/favicons.ts`).
