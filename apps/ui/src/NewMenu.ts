@@ -35,6 +35,7 @@ const GROUPS: ReadonlyArray<ReadonlyArray<{ readonly id: ActionId; readonly glyp
 	[
 		{ id: "EditTheme", glyph: "brush" },
 		{ id: "ImportFromArc", glyph: "import" },
+		{ id: "ImportBookmarks", glyph: "import" },
 	],
 	[{ id: "NewTab", glyph: "new-tab" }],
 ]

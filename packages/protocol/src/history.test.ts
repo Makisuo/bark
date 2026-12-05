@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { describeVisit, type HistoryEntry, MAX_HISTORY, recordVisit } from "./history.ts"
+import { describeVisit, type HistoryEntry, MAX_HISTORY, mergeHistory, recordVisit } from "./history.ts"
 
 const page = (url: string, title = "", favicon: string | null = null) => ({ url, title, favicon })
 
@@ -76,5 +76,50 @@ describe("recordVisit in place of another", () => {
 		expect(moved.map((entry) => [entry.url, entry.title])).toEqual([
 			["https://maps.example/map?at=2", "Map"],
 		])
+	})
+})
+
+describe("mergeHistory", () => {
+	const entry = (url: string, lastVisit: number, visits: number, title = ""): HistoryEntry => ({
+		url,
+		title,
+		favicon: null,
+		lastVisit,
+		visits,
+	})
+
+	it("adds what is new in the order of the visits, newest first", () => {
+		const mine = [entry("https://b.example/", 20, 1, "B")]
+		const merged = mergeHistory(mine, [
+			entry("https://c.example/", 30, 4),
+			entry("https://a.example/", 10, 2),
+		])
+		expect(merged.map((each) => each.url)).toEqual([
+			"https://c.example/",
+			"https://b.example/",
+			"https://a.example/",
+		])
+	})
+
+	it("keeps a page's own title, with the later visit and the higher count", () => {
+		const mine = [entry("https://a.example/", 10, 2, "Mine")]
+		const merged = mergeHistory(mine, [entry("https://a.example/", 50, 7, "Theirs")])
+		expect(merged).toEqual([entry("https://a.example/", 50, 7, "Mine")])
+	})
+
+	it("changes nothing when the same history is imported again", () => {
+		const theirs = [entry("https://a.example/", 50, 7, "A"), entry("https://b.example/", 40, 1, "B")]
+		const once = mergeHistory([], theirs)
+		expect(mergeHistory(once, theirs)).toEqual(once)
+	})
+
+	it("leaves out what is not a web page, and keeps no more than it remembers", () => {
+		expect(mergeHistory([], [entry("chrome://settings/", 1, 1)])).toEqual([])
+		const many = Array.from({ length: MAX_HISTORY + 5 }, (_, index) =>
+			entry(`https://${index}.example/`, index, 1),
+		)
+		const merged = mergeHistory([], many)
+		expect(merged).toHaveLength(MAX_HISTORY)
+		expect(merged[0]?.lastVisit).toBe(MAX_HISTORY + 4)
 	})
 })

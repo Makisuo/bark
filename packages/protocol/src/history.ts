@@ -76,3 +76,31 @@ export const describeVisit = (
 	if (title === before.title && favicon === before.favicon) return history
 	return history.with(at, { ...before, title, favicon })
 }
+
+/**
+ * The history with `imported` (another browser's, newest first) joined to it: a page already here keeps
+ * its title and icon and takes the later visit and the higher count of the two, so importing the same
+ * history twice changes nothing the second time. The oldest go past `MAX_HISTORY`.
+ */
+export const mergeHistory = (
+	history: ReadonlyArray<HistoryEntry>,
+	imported: ReadonlyArray<HistoryEntry>,
+): ReadonlyArray<HistoryEntry> => {
+	const byUrl = new Map(history.map((entry) => [entry.url, entry]))
+	for (const entry of imported) {
+		if (!isRemembered(entry.url)) continue
+		const before = byUrl.get(entry.url)
+		byUrl.set(
+			entry.url,
+			before === undefined
+				? entry
+				: {
+						...before,
+						title: before.title === "" ? entry.title : before.title,
+						lastVisit: Math.max(before.lastVisit, entry.lastVisit),
+						visits: Math.max(before.visits ?? 1, entry.visits ?? 1),
+					},
+		)
+	}
+	return [...byUrl.values()].sort((a, b) => b.lastVisit - a.lastVisit).slice(0, MAX_HISTORY)
+}

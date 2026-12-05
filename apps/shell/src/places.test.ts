@@ -1,9 +1,33 @@
 import { describe, expect, it } from "vitest"
-import { arcDirectoriesOf, placesFrom } from "./places.ts"
+import { arcDirectoriesOf, chromiumHomesOf, placesFrom } from "./places.ts"
 
 const mac = placesFrom({}, "/Users/ada")
 const windows = placesFrom({ LOCALAPPDATA: "C:\\Users\\ada\\AppData\\Local" }, "C:\\Users\\ada")
 const linux = placesFrom({}, "/home/ada")
+
+describe("chromiumHomesOf", () => {
+	it("finds each browser where it keeps its profiles on macOS, Windows and Linux", () => {
+		const chromeOf = (platform: NodeJS.Platform, places: typeof mac) =>
+			chromiumHomesOf(platform, places).find((home) => home.browser === "Chrome")?.userData
+		expect(chromeOf("darwin", mac)).toBe("/Users/ada/Library/Application Support/Google/Chrome")
+		expect(chromeOf("win32", windows)).toBe("C:\\Users\\ada\\AppData\\Local\\Google\\Chrome\\User Data")
+		expect(chromeOf("linux", linux)).toBe("/home/ada/.config/google-chrome")
+		expect(chromiumHomesOf("win32", windows).map((home) => home.browser)).toEqual([
+			"Chrome",
+			"Edge",
+			"Brave",
+			"Vivaldi",
+			"Chromium",
+		])
+	})
+
+	it("reads XDG_CONFIG_HOME on Linux", () => {
+		const homes = chromiumHomesOf("linux", placesFrom({ XDG_CONFIG_HOME: "/cfg" }, "/home/ada"))
+		expect(homes.find((home) => home.browser === "Brave")?.userData).toBe(
+			"/cfg/BraveSoftware/Brave-Browser",
+		)
+	})
+})
 
 describe("arcDirectoriesOf", () => {
 	it("is one folder on macOS, and none on Linux", () => {

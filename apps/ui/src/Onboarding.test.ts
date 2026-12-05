@@ -60,6 +60,8 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	prompt: null,
 	signIn: null,
 	arcImport,
+	// No Chrome here unless a test says so: the step for it goes by.
+	chromiumImport: { _tag: "Ready", profiles: [] },
 	partition: "persist:test",
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
@@ -77,6 +79,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	peek: null,
 	littleArcs: [],
 	defaultBrowser,
+	defaultBrowserRoute: "Direct",
 	usageSharing: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,

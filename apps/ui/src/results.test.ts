@@ -62,6 +62,7 @@ const browser: BrowserState = {
 	prompt: null,
 	signIn: null,
 	arcImport: null,
+	chromiumImport: null,
 	partition: "persist:test",
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
@@ -79,6 +80,7 @@ const browser: BrowserState = {
 	peek: null,
 	littleArcs: [],
 	defaultBrowser: true,
+	defaultBrowserRoute: "Direct",
 	usageSharing: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
@@ -151,7 +153,11 @@ describe("paletteSections", () => {
 	it("finds actions by what they do as well as by name", () => {
 		expect(labels("prefs", "Commands")[0]).toBe("Settings…")
 		expect(labels("inspect", "Commands")[0]).toBe("Developer Tools")
-		expect(labels("bookmark", "Commands")[0]).toBe("Add to Favorites")
+		// The import names bookmarks outright, so it comes first; a Favorite is what Bark calls one.
+		expect(labels("bookmark", "Commands").slice(0, 2)).toEqual([
+			"Import Bookmarks and History…",
+			"Add to Favorites",
+		])
 	})
 
 	it("puts a command the text plainly names above searching for it", () => {

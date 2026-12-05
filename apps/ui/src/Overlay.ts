@@ -1,7 +1,7 @@
 /**
  * What the overlay's view shows: the shell lays this page over the window, transparent, while
  * `BrowserState.overlay` is set (`apps/shell/src/browser.ts`): the palette, the site controls, the theme
- * editor, a profile's name and icon editor, the plus menu, the Arc import sheet, the Archive, the keyboard shortcuts, Settings, the downloads,
+ * editor, a profile's name and icon editor, the plus menu, the Arc import sheet and the one for Chrome and its kind, the Archive, the keyboard shortcuts, Settings, the downloads,
  * the find bar, the intro, Peek's frame, a site's permission prompt or its request to sign in, or the page's edges taking a dragged
  * tab into Split View, and a toast at the page's foot. Each draws itself only while it is the one that is open, so the page under them
  * shows through everywhere else.
@@ -10,6 +10,7 @@ import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { ArcImport } from "./ArcImport.ts"
 import { Archive } from "./Archive.ts"
+import { ChromiumImport } from "./ChromiumImport.ts"
 import { Downloads } from "./Downloads.ts"
 import { FindBar } from "./FindBar.ts"
 import { Intro } from "./Intro.ts"
@@ -43,6 +44,7 @@ export const Overlay = Html.component({
 				ProfileEditor(h, {}),
 				NewMenu(h, {}),
 				ArcImport(h, {}),
+				ChromiumImport(h, {}),
 				Archive(h, {}),
 				Shortcuts(h, {}),
 				Settings(h, {}),

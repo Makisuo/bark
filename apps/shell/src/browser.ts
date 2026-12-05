@@ -28,6 +28,9 @@ import {
 	type ArcLibrary,
 	type ArcImportStep,
 	type ArcSelection,
+	ChromiumImport,
+	type ChromiumImportStep,
+	type ChromiumSelection,
 	type ActionId,
 	type AgentState,
 	FolderId,
@@ -75,6 +78,7 @@ import {
 	describeVisit,
 	History as HistorySchema,
 	type HistoryEntry,
+	mergeHistory,
 	recordVisit,
 	evenSizes,
 	MAX_SPLIT_TABS,
@@ -134,6 +138,8 @@ import {
 } from "./boosts.ts"
 import { importPlan } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
+import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
+import { Chromium } from "./chromium-import.ts"
 import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { makeDownloads } from "./downloads.ts"
 import { GitHub } from "./github.ts"
@@ -595,6 +601,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const commandLineTool = yield* CommandLineTool
 		const storage = yield* Storage
 		const arc = yield* Arc
+		const chromium = yield* Chromium
 		const archiveStore = yield* ArchiveStore
 		const haptics = yield* Haptics
 		const incomingLinks = yield* IncomingLinks
@@ -745,6 +752,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let arcScan = 0
 		/** Whether an import is running: the sheet can close meanwhile, and opening it shows its progress. */
 		let arcImporting = false
+		/** How far the import from Chrome and its kind is, as `arcImport` is for Arc's. */
+		let chromiumImport: ChromiumImport | null = null
+		let chromiumScan = 0
+		let chromiumImporting = false
 		/**
 		 * Set once the window starts to close. Its views go with it, and each tab's `destroyed` follows the
 		 * window's own: closing those tabs one by one would touch the destroyed window, and saving after
@@ -953,6 +964,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				arcImport?._tag === "Ready"
 					? ArcImport.cases.Ready.make({ library: shownLibrary(arcImport.library) })
 					: arcImport,
+			chromiumImport,
 			groups: groupsShown(),
 			liveFolders: profiles.flatMap((each) =>
 				each.liveFolders.map((folder) => ({ ...folder, profile: each.id })),
@@ -967,6 +979,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			peek: peekShown(),
 			littleArcs: [...littleArcs.values()].map(littleArcOf),
 			defaultBrowser,
+			defaultBrowserRoute: "Direct",
 			update: updater.state(),
 			usageSharing: telemetry.enabled(),
 			windowOpacity,
@@ -2137,6 +2150,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlayExiting = false
 			stackOverlay()
 			if (!arcImporting) arcImport = null
+			if (!chromiumImporting) chromiumImport = null
 			// Lowered under the UI's view, it covers the window again, ready for the next overlay.
 			if (overlayFits === "FindBar") {
 				overlayFits = "Window"
@@ -4249,13 +4263,126 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			scanArc()
 		}
 
+		/** Whether what is over the page shows the import from Chrome and its kind: its sheet, or the onboarding. */
+		const showsChromiumImport = () =>
+			overlay?._tag === "ChromiumImport" || (overlay?._tag === "Intro" && overlay.onboarding)
+
+		/** Looks for Chrome and its kind for whichever of them is open, unless an import is running. */
+		const scanChromium = () => {
+			if (chromiumImporting) return
+			const scan = ++chromiumScan
+			chromiumImport = ChromiumImport.cases.Scanning.make({})
+			publish()
+			runFork(
+				chromium.scan.pipe(
+					Effect.map((found) => {
+						if (scan !== chromiumScan || chromiumImporting || !showsChromiumImport()) return
+						chromiumImport = found
+						publish()
+					}),
+				),
+			)
+		}
+
+		/** Opens the sheet that imports from Chrome and its kind and looks for them, or shows the running import. */
+		const openChromiumImport = () => {
+			openOverlay(Overlay.cases.ChromiumImport.make({}))
+			scanChromium()
+		}
+
 		/**
-		 * Plays the intro. With `onboarding` it goes on into the first launch's steps, the first of which
-		 * offers what Arc has, so Arc is read while the mark is built.
+		 * Plays the intro. With `onboarding` it goes on into the first launch's steps, which offer what Arc
+		 * and Chrome and its kind have, so they are read while the mark is built.
 		 */
 		const playIntro = (onboarding: boolean) => {
 			openOverlay(Overlay.cases.Intro.make({ onboarding }))
-			if (onboarding) scanArc()
+			if (onboarding) {
+				scanArc()
+				scanChromium()
+			}
+		}
+
+		/**
+		 * Brings over what the user chose of a profile of Chrome or its kind: its bookmarks as Pinned tabs,
+		 * asleep, in the browser's folder (`placeBookmarks`), skipping addresses the profile has a tab on,
+		 * then its history, joined to the profile's own. Importing again adds only what is new. Each part
+		 * that fails is a problem the sheet lists; the other still comes over.
+		 */
+		const importFromChromium = (selection: ChromiumSelection) => {
+			if (chromiumImport?._tag !== "Ready" || chromiumImporting) return
+			const source = chromiumImport.profiles.find(({ id }) => id === selection.profileId)
+			if (source === undefined) return
+			// Everything goes to the profile on screen now, even if another is switched to meanwhile.
+			const target = profile
+			const progress = (step: ChromiumImportStep) => {
+				chromiumImport = ChromiumImport.cases.Importing.make({ step })
+				publish()
+			}
+			const present = () => !tearingDown() && profiles.includes(target)
+			chromiumImporting = true
+			const program = Effect.gen(function* () {
+				const problems: Array<string> = []
+				let pinned = 0
+				let skipped = 0
+				let history = 0
+				if (selection.bookmarks && source.bookmarks > 0) {
+					progress("Bookmarks")
+					const bookmarks = yield* chromium.readBookmarks(source.id).pipe(
+						Effect.catchTag("ChromiumImportProblem", ({ message }) => {
+							problems.push(message)
+							return Effect.succeed([])
+						}),
+					)
+					if (present()) {
+						const plan = bookmarksPlan(
+							bookmarks,
+							new Set([...tabs.values()].filter((open) => open.profile === target).map(urlOf)),
+						)
+						const placed = plan.add.map((bookmark) => ({
+							tab: addSleepingTab(target, "Pinned", bookmark),
+							folders: bookmark.folders,
+						}))
+						target.pinnedTree = placeBookmarks(target.pinnedTree, placed, () =>
+							FolderId.make(randomUUID()),
+						)
+						settlePinned(target)
+						pinned = plan.add.length
+						skipped = plan.skipped
+					}
+				}
+				if (selection.history && source.history) {
+					progress("History")
+					const imported = yield* chromium.readHistory(source.id).pipe(
+						Effect.catchTag("ChromiumImportProblem", ({ message }) => {
+							problems.push(message)
+							return Effect.succeed([])
+						}),
+					)
+					if (present()) {
+						const before = new Set(target.history.map(({ url }) => url))
+						changeHistory(target, mergeHistory(target.history, imported))
+						history = target.history.filter(({ url }) => !before.has(url)).length
+					}
+				}
+				chromiumImport = ChromiumImport.cases.Done.make({
+					browser: source.browser,
+					pinned,
+					skipped,
+					history,
+					problems,
+				})
+			}).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						chromiumImporting = false
+						// The sheet was closed while the import ran: there is nothing left to show.
+						if (!showsChromiumImport() && !overlayExiting) chromiumImport = null
+						publish()
+					}),
+				),
+				Effect.withSpan("Browser.importFromChromium"),
+			)
+			runFork(program)
 		}
 
 		/**
@@ -4435,6 +4562,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				OpenArcImport: openArcImport,
 				ImportFromArc: ({ selection }) => importFromArc(selection),
+				OpenChromiumImport: openChromiumImport,
+				ImportFromChromium: ({ selection }) => importFromChromium(selection),
 				OpenDownloads: ({ anchor, expanded }) => openDownloads(anchor, expanded),
 				OpenDownload: ({ id }) => {
 					closeOverlay()
@@ -5363,7 +5492,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Match.whenOr("OpenDevTools", "OpenUiDevTools", (tools) =>
 							tools === "OpenDevTools" ? tab?.openDevTools() : ui.page.openDevTools(true),
 						),
-						Match.when("ImportFromArc", openArcImport),
+						Match.whenOr("ImportFromArc", "ImportBookmarks", (from) =>
+							from === "ImportFromArc" ? openArcImport() : openChromiumImport(),
+						),
 						Match.when("ToggleAgentControl", toggleAgentControl),
 						Match.when("InstallCommandLineTool", installCommandLineTool),
 						Match.when("NewPullRequestsFolder", () =>

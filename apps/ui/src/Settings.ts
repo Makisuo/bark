@@ -364,6 +364,12 @@ const General = (h: H, browser: BrowserState) => {
 		Group(h, "Import", [
 			Row(
 				h,
+				"Import bookmarks and history",
+				"From Chrome, Edge, Brave, Vivaldi or Chromium. Bookmarks become Pinned tabs.",
+				ActionButton(h, browser, "ImportBookmarks", "Import…"),
+			),
+			Row(
+				h,
 				"Import from Arc",
 				"Bring over Arc's spaces, tabs, themes, extensions and sign-ins.",
 				ActionButton(h, browser, "ImportFromArc", "Import…"),

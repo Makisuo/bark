@@ -1,0 +1,12 @@
+{
+	"browser": { "last_redirect_origin": "" },
+	"profile": {
+		"info_cache": {
+			"Profile 1": { "name": "Work", "avatar_icon": "chrome://theme/IDR_PROFILE_AVATAR_26" },
+			"Default": { "name": "Person 1", "avatar_icon": "chrome://theme/IDR_PROFILE_AVATAR_0" },
+			"Profile 3": { "name": "" },
+			"../Elsewhere": { "name": "Not a profile" }
+		},
+		"last_used": "Default"
+	}
+}

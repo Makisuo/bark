@@ -1,7 +1,8 @@
 /**
- * Where other browsers keep their files on macOS, Windows and Linux: Arc's sidebar and profile. Pure, so
- * it is tested without them.
+ * Where other browsers keep their files on macOS, Windows and Linux: Arc's sidebar and profile, and the
+ * `User Data` of Chrome and the browsers built like it. Pure, so it is tested without them.
  */
+import type { ChromiumBrowser } from "@bark/protocol"
 import { posix, win32 } from "node:path"
 
 /** Where a user's files are, which say where each browser keeps its own. */
@@ -19,6 +20,67 @@ export const placesFrom = (env: NodeJS.ProcessEnv, home: string): Places => ({
 	localAppData: env["LOCALAPPDATA"] ?? win32.join(home, "AppData", "Local"),
 	configHome: env["XDG_CONFIG_HOME"] ?? posix.join(home, ".config"),
 })
+
+/** A browser's `User Data` folder, which holds `Local State` and a folder for each profile. */
+export interface ChromiumHome {
+	readonly browser: ChromiumBrowser
+	readonly userData: string
+}
+
+const home = (browser: ChromiumBrowser, userData: string): ChromiumHome => ({ browser, userData })
+
+/**
+ * Where each browser keeps its profiles on `platform`, whether it is installed or not. Arc is not among
+ * them: where it is depends on the folders there are (`arcDirectoriesOf`).
+ */
+export const chromiumHomesOf = (platform: NodeJS.Platform, places: Places): ReadonlyArray<ChromiumHome> => {
+	if (platform === "darwin") {
+		const support = posix.join(places.home, "Library", "Application Support")
+		return [
+			home("Chrome", posix.join(support, "Google", "Chrome")),
+			home("Edge", posix.join(support, "Microsoft Edge")),
+			home("Brave", posix.join(support, "BraveSoftware", "Brave-Browser")),
+			home("Vivaldi", posix.join(support, "Vivaldi")),
+			home("Chromium", posix.join(support, "Chromium")),
+		]
+	}
+	if (platform === "win32") {
+		const local = places.localAppData
+		return [
+			home("Chrome", win32.join(local, "Google", "Chrome", "User Data")),
+			home("Edge", win32.join(local, "Microsoft", "Edge", "User Data")),
+			home("Brave", win32.join(local, "BraveSoftware", "Brave-Browser", "User Data")),
+			home("Vivaldi", win32.join(local, "Vivaldi", "User Data")),
+			home("Chromium", win32.join(local, "Chromium", "User Data")),
+		]
+	}
+	const config = places.configHome
+	return [
+		home("Chrome", posix.join(config, "google-chrome")),
+		home("Edge", posix.join(config, "microsoft-edge")),
+		home("Brave", posix.join(config, "BraveSoftware", "Brave-Browser")),
+		home("Vivaldi", posix.join(config, "vivaldi")),
+		home("Chromium", posix.join(config, "chromium")),
+		// Installed as a Flatpak or a Snap, each keeps its files in a sandbox of its own.
+		home(
+			"Chrome",
+			posix.join(places.home, ".var", "app", "com.google.Chrome", "config", "google-chrome"),
+		),
+		home(
+			"Brave",
+			posix.join(
+				places.home,
+				".var",
+				"app",
+				"com.brave.Browser",
+				"config",
+				"BraveSoftware",
+				"Brave-Browser",
+			),
+		),
+		home("Chromium", posix.join(places.home, "snap", "chromium", "common", "chromium")),
+	]
+}
 
 /**
  * Where Arc may keep its sidebar (`StorableSidebar.json`) and its Chromium profile (`User Data`), most

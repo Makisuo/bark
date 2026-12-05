@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { app, nativeImage } from "electron"
 import { join } from "node:path"
 import { Arc } from "./arc-import.ts"
+import { Chromium } from "./chromium-import.ts"
 import { ArchiveStore } from "./archive.ts"
 import { Browser } from "./browser.ts"
 import { serveControl } from "./control/Control.ts"
@@ -81,6 +82,7 @@ const Main = Layer.mergeAll(Layer.effectDiscard(installMenu), Layer.effectDiscar
 	Layer.provideMerge(
 		Layer.mergeAll(
 			Arc.layer,
+			Chromium.layer,
 			CommandLineTool.layer,
 			GitHub.layer,
 			Haptics.layer,
