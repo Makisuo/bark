@@ -60,7 +60,7 @@ const EVENTS: ReadonlyArray<readonly [name: string, carries: string]> = [
 const SCRUBBED: ReadonlyArray<string> = [
 	"Bark's profile folder reads <userData>, the app's own folder <app>, and your home folder ~.",
 	"Any other path where your files are (a home, a disk, a temporary folder) is replaced whole, file name included.",
-	"A web address keeps only its scheme (https://), and its host only when it is one Bark talks to itself: GitHub, barkbrowser.com and the Chrome Web Store.",
+	"A web address keeps only its scheme (https://), and its host only when it is one Bark talks to itself: GitHub, barkbrowser.com, and the Chrome Web Store and the Google server extensions download from.",
 	"IP addresses, email addresses and the host a failed connection tried to reach are replaced.",
 	"Attributes about the machine and the process (host name, user name, command line, process id) and a request's path, query, headers and addresses are left out.",
 	"Each piece of text is cut at 8,192 characters.",
