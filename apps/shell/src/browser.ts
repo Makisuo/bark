@@ -4760,10 +4760,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Opening or showing a file takes the user to another app; the bucket has done its job.
 			beforeMenuAction: closeOverlay,
 			// A download the session started has no page.
-			admit: (contents) =>
+			admission: (contents) =>
 				admitDownload === null || contents === undefined || !drivenOrOpenedByDriven(contents)
-					? Effect.succeed(true)
-					: admitDownload(contents),
+					? Option.none()
+					: Option.some(admitDownload(contents)),
 			sessionOf: (partition) =>
 				profiles.find((each) => each.session.partition === partition)?.session ?? profile.session,
 		})

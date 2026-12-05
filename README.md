@@ -284,7 +284,9 @@ the `com.apple.quarantine` attribute on macOS, which Gatekeeper reads, and the `
 on Windows (`apps/shell/src/quarantine.ts`). Electron marks nothing itself. A kind of file that runs code
 (an installer, an app, a script or a shortcut: `.dmg`, `.pkg`, `.sh`, `.command`, `.exe`, `.msi` and the
 like, but not archives) waits, paused, while Bark asks whether to keep it, Discard being the default, and
-Bark asks again before it opens one.
+Bark asks again before it opens one. A download that waits for an answer (this one, or one from a tab an
+agent drives) arrives as `Unconfirmed <id>.crdownload`, as Chrome's does, since a small file can arrive
+whole before anyone answers: kept, it takes its own name; discarded, it is deleted.
 
 A download that was cancelled or cut off (by a dropped connection, or by quitting) has Retry in the
 bucket and in its menu, which downloads it again in the profile it came from and puts it back at the
