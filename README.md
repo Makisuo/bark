@@ -516,7 +516,10 @@ random id for the install kept in `telemetry.json`:
   connecting. `usage.ts` decides what is sent, and never sends a page's address or title, a name, an
   extension's id or anything typed.
 - **Spans and logs.** The shell's own spans (`Browser.startProfile`, `Arc.readLibrary`…) and its warnings
-  and errors, with their stacks, so a failure on someone's Mac can be seen. Every string in them is
+  and errors, with their stacks, so a failure on someone's Mac can be seen. An exception or rejection
+  nothing caught is logged as an error too, the first 20 of a run (`failures.ts`). A failure to start is
+  not sent: Bark says so in a dialog, writes what happened to `startup-error.log` in its logs folder
+  (`~/Library/Logs/Bark` on a Mac) and quits, rather than running on with no window. Every string in them is
   scrubbed before it leaves (`scrub.ts`): Bark's own folders read `<userData>` and `<app>`, any other path
   where a user's things are reads `…`, an address keeps only its scheme (and its host when it is one of
   Bark's own), and IP addresses, failed hosts and emails are replaced. Attributes about the machine
