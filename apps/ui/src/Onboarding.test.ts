@@ -45,6 +45,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 			icon: { _tag: "Glyph", name: "home" },
 			tabs: [],
 			activeTabId: null,
+			private: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,

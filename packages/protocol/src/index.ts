@@ -168,6 +168,11 @@ export const Profile = Schema.Struct({
 	tabs: Schema.Array(Tab),
 	/** The tab it shows when it is the active profile again. */
 	activeTabId: Schema.NullOr(TabId),
+	/**
+	 * Whether it is the Private profile (⇧⌘N): in the Private theme, keeping nothing on disk, and gone with
+	 * everything it held when it is closed or Bark quits.
+	 */
+	private: Schema.Boolean,
 })
 export type Profile = typeof Profile.Type
 export const GroupId = Schema.String.pipe(Schema.brand("GroupId"))
@@ -600,7 +605,15 @@ export {
 	DEFAULT_BROWSING_DATA,
 	forgetHistorySince,
 } from "./browsing-data.ts"
-export { ACTIONS, type Action, actionAvailable, ActionId, actionOf, actionTitle } from "./actions.ts"
+export {
+	ACTIONS,
+	type Action,
+	actionAvailable,
+	ActionId,
+	actionOf,
+	actionTitle,
+	privateOnScreen,
+} from "./actions.ts"
 export {
 	Archive,
 	ARCHIVE_AFTER,
@@ -725,7 +738,10 @@ export {
 	DEFAULT_THEME_ID,
 	MAX_THEME_COLORS,
 	MIN_WINDOW_OPACITY,
+	pickableThemes,
 	PRESET_THEMES,
+	PRIVATE_THEME,
+	PRIVATE_THEME_ID,
 	Scheme,
 	Theme,
 	ThemeColor,

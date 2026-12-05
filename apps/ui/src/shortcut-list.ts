@@ -70,6 +70,7 @@ export const SHORTCUT_SECTIONS: ReadonlyArray<ShortcutSection> = [
 			action("NextProfile"),
 			action("PreviousProfile"),
 			{ title: "Go to Profile 1 to 9", keys: ["⌃", "1–9"] },
+			action("NewPrivateProfile"),
 			action("OpenUiDevTools"),
 			action("ShowShortcuts"),
 			action("ShowSettings"),

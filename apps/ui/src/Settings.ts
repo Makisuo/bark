@@ -38,11 +38,12 @@ import {
 	ThemeMode,
 	type UpdateState,
 	UpdateStatus,
+	pickableThemes,
 } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema, type View } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
-import { type Glyph, Icon, ProfileIconView } from "./Icon.ts"
+import { type Glyph, Icon, ProfileMark } from "./Icon.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
@@ -572,16 +573,24 @@ const Appearance = (h: H, browser: BrowserState) => {
 				ActionButton(h, browser, "EditTheme", "Edit…"),
 			),
 		]),
-		h.section.class("settings-group").children(
-			h.h3.class("settings-group-title").children(`Theme for ${profile?.name ?? "this profile"}`),
-			h.ul
-				.class("settings-themes")
-				.attrs({ role: "list", "aria-label": "Themes" })
-				.children(browser.themes.map((each) => ThemeCard(h, each, browser))),
-			h.div
-				.class("settings-group-foot")
-				.children(ActionButton(h, browser, "ImportArcThemes", "Import Themes from Arc…")),
-		),
+		profile?.private === true
+			? h.p
+					.class("settings-intro")
+					.children(
+						"The Private profile always wears its own dark theme, so it is never mistaken for another.",
+					)
+			: h.section.class("settings-group").children(
+					h.h3
+						.class("settings-group-title")
+						.children(`Theme for ${profile?.name ?? "this profile"}`),
+					h.ul
+						.class("settings-themes")
+						.attrs({ role: "list", "aria-label": "Themes" })
+						.children(pickableThemes(browser.themes).map((each) => ThemeCard(h, each, browser))),
+					h.div
+						.class("settings-group-foot")
+						.children(ActionButton(h, browser, "ImportArcThemes", "Import Themes from Arc…")),
+				),
 	]
 }
 
@@ -594,7 +603,7 @@ const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: Settin
 		h.span
 			.class("settings-profile-icon")
 			.style(backdrop === null ? {} : { backgroundImage: backdropFill(backdrop) })
-			.children(ProfileIconView(h, profile.icon)),
+			.children(ProfileMark(h, profile)),
 		h.div.class("settings-row-text").children(
 			h.input
 				.class("settings-profile-name")
@@ -604,6 +613,8 @@ const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: Settin
 					spellcheck: "false",
 					autocomplete: "off",
 				})
+				// The Private profile is always called Private.
+				.prop("readOnly", profile.private)
 				.value(name)
 				.on("input", ({ value }) => SettingsMessage.UpdatedProfileName({ id: profile.id, value }))
 				.on("keydown", ({ key, composing }) =>
@@ -615,7 +626,10 @@ const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: Settin
 			h.span
 				.class("settings-row-detail")
 				.children(
-					[theme?.name ?? "", profile.id === DEFAULT_PROFILE_ID ? "Default profile" : ""]
+					(profile.private
+						? ["Nothing is kept", "Gone when closed or when Bark quits"]
+						: [theme?.name ?? "", profile.id === DEFAULT_PROFILE_ID ? "Default profile" : ""]
+					)
 						.filter((part) => part !== "")
 						.join(" · "),
 				),
@@ -629,7 +643,10 @@ const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: Settin
 						.children("Switch To"),
 			h.button
 				.class("settings-icon-button")
-				.attrs({ "aria-label": `More for ${profile.name}`, title: "Icon, colour and delete" })
+				.attrs({
+					"aria-label": `More for ${profile.name}`,
+					title: profile.private ? "Close Private Profile" : "Icon, colour and delete",
+				})
 				.on("click", ({ x, y }) => SettingsMessage.ClickedProfileMore({ id: profile.id, x, y }))
 				.children(Icon(h, "more")),
 		),
@@ -1166,7 +1183,7 @@ const Nav = (h: H, browser: BrowserState, section: SettingsSection) => {
 					.attr("title", "Profiles")
 					.on("click", SettingsMessage.ClickedSection({ section: "Profiles" }))
 					.children(
-						h.span.class("settings-nav-profile-icon").children(ProfileIconView(h, profile.icon)),
+						h.span.class("settings-nav-profile-icon").children(ProfileMark(h, profile)),
 						h.span
 							.class("settings-section-text")
 							.children(

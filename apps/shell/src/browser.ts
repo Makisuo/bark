@@ -201,6 +201,13 @@ import {
 import { makePrompts } from "./prompts.ts"
 import { makeSignIns } from "./sign-ins.ts"
 import {
+	agentView,
+	privatePartition,
+	privateProfileId,
+	privateProfileMeta,
+	savedProfilesOf,
+} from "./private.ts"
+import {
 	encodeSavedProfiles,
 	profileDir,
 	profilePartition,
@@ -407,6 +414,11 @@ const HISTORY_SAVE_DELAY_MS = 2000
  */
 interface Profile {
 	readonly id: ProfileId
+	/**
+	 * Whether it is the Private profile (`private.ts`): its session is in memory, and nothing of its own
+	 * is written. Its directory is sealed (`Storage.seal`) and never made.
+	 */
+	readonly private: boolean
 	name: string
 	/** Its theme, which fills the window while it is the active profile. */
 	themeId: ThemeId
@@ -770,6 +782,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const profiles: Array<Profile> = []
 		/** The profile on screen. Set once the profiles are made below, before anything reads it. */
 		let profile!: Profile
+		/** The last profile on screen that was not the Private one, which `publicProfile` falls back to. */
+		let lastPublic: ProfileId = savedProfiles.active
 		/** How far the import from Arc is while its sheet or the onboarding is open or animating away. */
 		let arcImport: ArcImport | null = null
 		/** Bumped on every open of the sheet, so a slow read for an earlier one is dropped. */
@@ -969,6 +983,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				tabs:
 					each !== profile && Math.abs(index - profiles.indexOf(profile)) <= 1 ? tabsOf(each) : [],
 				activeTabId: each.activeTabId,
+				private: each.private,
 			})),
 			activeProfileId: profile.id,
 			tabs: tabsOf(profile),
@@ -1091,7 +1106,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			tabsSave.cancel()
 			// Once the window closes its pages are going: what they were was saved as it started to close.
 			if (restoring || tearingDown()) return
-			for (const each of profiles) {
+			// The Private profile's tabs and closed tabs are kept in memory alone.
+			for (const each of profiles.filter((candidate) => !candidate.private)) {
 				const keep = (
 					id: TabId,
 					zone: TabZone,
@@ -1163,14 +1179,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const saveTabs = Effect.sync(() => save())
 
+		/** The Private profile is never in `profiles.json`; while it is on screen, the one before it is active. */
 		const saveProfiles = () =>
-			write(
-				profilesFile,
-				encodeSavedProfiles({
-					profiles: profiles.map(({ id, name, themeId, icon }) => ({ id, name, themeId, icon })),
-					active: profile.id,
-				}),
-			)
+			write(profilesFile, encodeSavedProfiles(savedProfilesOf(profiles, profile.id, lastPublic)))
 
 		const saveLayout = () =>
 			write(
@@ -1268,7 +1279,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					{
 						kind: "Question",
 						message: "Quit Bark?",
-						detail: "Your tabs will be here when you open it again.",
+						// The Private profile's are not.
+						detail: profiles.some((each) => each.private)
+							? "Your tabs will be here when you open it again, but for the Private profile's, which close for good."
+							: "Your tabs will be here when you open it again.",
 						buttons: ["Quit", "Cancel"],
 						defaultButton: 0,
 						cancelButton: 1,
@@ -2112,7 +2126,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const contents = live(open)
 			if (contents === undefined || open.waking !== null || open.problem !== null) return Effect.void
 			const url = contents.url()
-			if (!keepsSnapshot(url)) return Effect.void
+			// A Private tab leaves no picture of its page behind.
+			if (!keepsSnapshot(url) || open.profile.private) return Effect.void
 			const dir = open.profile.dir
 			const directory = join(dir, SNAPSHOT_DIR)
 			return contents.snapshot(SNAPSHOT_MAX_WIDTH).pipe(
@@ -2564,6 +2579,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * copy, or the default after its theme was deleted, is the profile's theme from now on.
 		 */
 		const changeThemes = (next: SavedThemes) => {
+			// The Private profile always wears the Private theme.
+			if (profile.private) return
 			themes = next
 			saveThemes()
 			if (profile.themeId !== themes.themeId) {
@@ -2577,9 +2594,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const showProfile = (next: Profile) => {
 			profile = next
 			themes = normalize({ ...themes, themeId: next.themeId })
-			saveThemes()
+			// `themes.json` keeps which theme shows, and the Private profile's is never kept.
+			if (!next.private) {
+				lastPublic = next.id
+				saveThemes()
+			}
 			saveProfiles()
 		}
+
+		/** The profile on screen, or while that is the Private one, the one shown before it. */
+		const publicProfile = (): Profile =>
+			!profile.private
+				? profile
+				: (profiles.find((each) => each.id === lastPublic) ??
+					profiles.find((each) => !each.private) ??
+					profile)
 
 		/** An edited preset is saved as a copy under a new id. */
 		const newThemeId = (): ThemeId => ThemeIdSchema.make(`custom-${Date.now().toString(36)}`)
@@ -2968,7 +2997,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const savePermissions = (next: ReadonlyArray<Decision>, owner = profile) => {
 			owner.decisions = next
-			write(sitePermissionsFile(owner), encodeDecisions(next))
+			// The Private profile's last only as long as it does.
+			if (!owner.private) write(sitePermissionsFile(owner), encodeDecisions(next))
 			// A request waiting on what was just decided has its answer.
 			settlePrompts()
 			publish()
@@ -3115,7 +3145,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const changeBoosts = (owner: Profile, next: ReadonlyArray<Boost>) => {
 			const before = owner.boosts
 			owner.boosts = next
-			write(boostsFile(owner), savedBoosts.write(next))
+			if (!owner.private) write(boostsFile(owner), savedBoosts.write(next))
 			const shown = active()
 			for (const open of tabs.values()) {
 				const contents = open.profile === owner ? live(open) : undefined
@@ -3258,14 +3288,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			yield* Effect.ignore(desktop.writePng(png))
 			const taken = new Date().toLocaleString("sv-SE").replaceAll(":", ".").replace(" ", " at ")
 			const file = join(desktop.path("downloads"), `Bark Screenshot ${taken}.png`)
-			if (yield* storage.write(file, png)) downloads.addFile(file)
+			if (yield* storage.write(file, png)) downloads.addFile(file, privateTo(profile))
 			return true
 		}).pipe(Effect.withSpan("Browser.captureSite"))
 
 		const setExtensionPinned = (id: string, pin: boolean) => {
 			const { pinned } = profile
 			profile.pinned = new Set(pin ? [...pinned, id] : [...pinned].filter((each) => each !== id))
-			write(pinnedExtensionsFile(profile), savedPinnedExtensions.write(profile.pinned))
+			if (!profile.private)
+				write(pinnedExtensionsFile(profile), savedPinnedExtensions.write(profile.pinned))
 			publish()
 		}
 
@@ -3277,7 +3308,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * install leaves nothing to show. One at a time; an id already installed changes nothing.
 		 */
 		const installExtensionFromSettings = (id: string) => {
-			if (extensionInstall?._tag === "Installing" || profile.session.extensions.has(id)) return
+			if (
+				profile.private ||
+				extensionInstall?._tag === "Installing" ||
+				profile.session.extensions.has(id)
+			)
+				return
 			extensionInstall = ExtensionInstall.cases.Installing.make({ id })
 			publish()
 			void runFork(
@@ -3349,7 +3385,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (placed === undefined || open === undefined) return
 			const toggle = (zone: TabZone) => move(id, placed.zone === zone ? "Today" : zone, Infinity)
 			// A tab cannot change sessions, so moving it opens its page in the other profile and closes it here.
-			const others = profiles.filter((each) => each !== open.profile)
+			// Nor into or out of the Private profile, whose pages are not to be kept anywhere.
+			const others = open.profile.private
+				? []
+				: profiles.filter((each) => each !== open.profile && !each.private)
 			const moveTo: Array<MenuItem> =
 				others.length === 0
 					? []
@@ -3474,14 +3513,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const saveHistory = (flush: (file: string, text: string) => void = write) => {
 			historySave.cancel()
 			for (const each of profiles) {
-				if (!each.historyChanged) continue
+				if (!each.historyChanged || each.private) continue
 				each.historyChanged = false
 				flush(join(each.dir, savedHistory.name), savedHistory.write(each.history))
 			}
 		}
 
 		const changeHistory = (owner: Profile, history: ReadonlyArray<HistoryEntry>) => {
-			if (history === owner.history) return
+			// The Private profile keeps no history, not even in memory.
+			if (history === owner.history || owner.private) return
 			owner.history = history
 			owner.historyChanged = true
 			// At most one write per delay: a page rewriting its URL all the time must not put it off forever.
@@ -3998,7 +4038,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (tearingDown()) return
 			lastLittleArcId += 1
 			const id = LittleArcId.make(String(lastLittleArcId))
-			const owner = profile
+			// A link from another app is not private: it opens in the profile shown before the Private one.
+			const owner = publicProfile()
 			const littleWindow = engine.createWindow({
 				size: { width: LITTLE_ARC_WIDTH, height: LITTLE_ARC_HEIGHT },
 				minimumSize: { width: 420, height: 320 },
@@ -4342,7 +4383,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Match.exhaustive,
 			)
 			for (const id of ids) close(id, reopenable)
-			void runFork(archiveStore.add(owner.id, leaving, reason).pipe(Effect.andThen(publishState)))
+			// The Private profile has no Archive: its tabs are let go.
+			if (!owner.private)
+				void runFork(archiveStore.add(owner.id, leaving, reason).pipe(Effect.andThen(publishState)))
 		}
 
 		/**
@@ -4817,8 +4860,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return undefined
 		}
 
-		const saveLiveFolders = (owner: Profile) =>
-			write(liveFoldersFile(owner), savedLiveFolders.write(owner.liveFolders))
+		const saveLiveFolders = (owner: Profile) => {
+			if (!owner.private) write(liveFoldersFile(owner), savedLiveFolders.write(owner.liveFolders))
+		}
 
 		/** Changes the folder; a change to what is saved of it (its name, whether it is collapsed) is saved. */
 		const changeLiveFolder = (
@@ -5027,9 +5071,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const makeProfile = Effect.fn("Browser.makeProfile")(function* (
 			{ id, name, themeId, icon }: ProfileMeta,
 			saved: SavedProfile,
+			isPrivate = false,
 		) {
 			const dir = profileDir(userData, id)
-			const partition = profilePartition(id)
+			const partition = isPrivate ? privatePartition(id) : profilePartition(id)
 			/** Set once the session is made: its handlers are called only after. */
 			let owner!: Profile
 			const signIn = ({ page, host, realm, proxy }: SignInRequest) =>
@@ -5073,7 +5118,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						chooseDevice,
 						confirmPairing,
 						signIn,
-						download: (item) => downloads.track(item, partition),
+						download: (item) => downloads.track(item, partition, isPrivate ? id : null),
 						extensions: {
 							createTab: (url, active) => {
 								const open = openTab(owner, url, active, "Today")
@@ -5101,6 +5146,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				.pipe(Scope.provide(browserScope))
 			owner = {
 				id,
+				private: isPrivate,
 				name,
 				themeId,
 				icon,
@@ -5126,7 +5172,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Effect.forkIn(browserScope),
 			)
 
+			// The Private profile loads no extensions and has no Chrome Web Store: `ready` would load them.
 			const ready = Effect.gen(function* () {
+				if (isPrivate) return
 				yield* profileSession.ready
 				// A profile from before extensions could be pinned keeps them all in the address bar.
 				if (Option.isNone(saved.pinned)) {
@@ -5137,7 +5185,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					)
 				}
 			})
-			profiles.push(owner)
+			// The Private profile stays last, after any profile made while it is open.
+			const privateAt = profiles.findIndex((each) => each.private)
+			if (isPrivate || privateAt === -1) profiles.push(owner)
+			else profiles.splice(privateAt, 0, owner)
 			return { owner, ready }
 		})
 
@@ -5165,6 +5216,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				),
 			})
 		})
+		/** What the Private profile starts with: nothing. */
+		const NOTHING_SAVED: SavedProfile = {
+			liveFolders: [],
+			pinned: Option.some(new Set()),
+			decisions: [],
+			history: [],
+			boosts: [],
+		}
+		/** How many profiles there are but the Private one. */
+		const publicCount = () => profiles.filter((each) => !each.private).length
 		/** One profile is made at a time, so the next one's name, theme and icon follow from it. */
 		const profileStarts = yield* Semaphore.make(1)
 
@@ -5190,12 +5251,67 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				),
 			)
 
+		/** The Private profile while it is open; there is one at most. */
+		const privateProfile = () => profiles.find((each) => each.private)
+
+		/** The Private profile a page or download of `owner`'s belongs to, or `null` for any other. */
+		const privateTo = (owner: Profile) => (owner.private ? owner.id : null)
+
+		/**
+		 * ⇧⌘N: the Private profile, after the others, on screen with the palette open; the one open already
+		 * when there is one. Its directory is sealed before it starts, so nothing can be written there.
+		 */
+		const newPrivateProfile = () => {
+			const open = privateProfile()
+			if (open !== undefined) return selectProfile(open)
+			void runFork(
+				Effect.suspend(() => {
+					// Another ⇧⌘N may have made it while this waited its turn.
+					const made = privateProfile()
+					if (made !== undefined) return Effect.succeed(made)
+					const meta = privateProfileMeta(privateProfileId(randomUUID().slice(0, 8)))
+					storage.seal(profileDir(userData, meta.id))
+					return makeProfile(meta, NOTHING_SAVED, true).pipe(Effect.map(({ owner }) => owner))
+				}).pipe(
+					Effect.map((owner) => {
+						if (tearingDown()) return
+						selectProfile(owner)
+						openPalette("NewTab")
+					}),
+					profileStarts.withPermit,
+				),
+			)
+		}
+
+		/**
+		 * Closes the Private profile without asking: its tabs, Peek and Little Arcs close, its downloads leave
+		 * the list, and its session's cookies, storage and cache are cleared, though they were only in memory.
+		 * The profile shown before it comes back on screen.
+		 */
+		const closePrivateProfile = Effect.fn("Browser.closePrivateProfile")(function* () {
+			const target = privateProfile()
+			if (target === undefined || tearingDown()) return
+			if (overlay?._tag === "EditProfile" && overlay.id === target.id) closeOverlay()
+			if (target === profile) selectProfile(publicProfile())
+			for (const { id } of target.order) close(id, false)
+			if (peek?.owner === target && overlay?._tag === "Peek") closeOverlay()
+			for (const little of [...littleArcs.values()]) if (little.owner === target) little.window.close()
+			profiles.splice(profiles.indexOf(target), 1)
+			downloads.forgetPrivate(target.id)
+			saveProfiles()
+			publish()
+			yield* Effect.ignore(target.session.clearData())
+			yield* Effect.ignore(target.session.clearCache)
+		})
+
 		/**
 		 * Deletes the profile after asking: its tabs close, and its cookies, history and extensions are
-		 * gone from disk. The default profile, whose files are the browser's own, stays.
+		 * gone from disk. The default profile, whose files are the browser's own, stays, and so does the last
+		 * profile but the Private one.
 		 */
 		const deleteProfile = Effect.fn("Browser.deleteProfile")(function* (target: Profile) {
-			if (target.id === DEFAULT_PROFILE_ID || profiles.length === 1) return
+			if (target.private) return yield* closePrivateProfile()
+			if (target.id === DEFAULT_PROFILE_ID || publicCount() === 1) return
 			const response = yield* desktop.ask(window, {
 				kind: "Warning",
 				message: `Delete “${target.name}”?`,
@@ -5224,8 +5340,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		})
 
 		/** Opens the profile's name and icon editor over its icon at `x`, `y` in the bottom bar. */
-		const editProfile = (id: ProfileId, x: number, y: number) =>
+		const editProfile = (id: ProfileId, x: number, y: number) => {
+			// The Private profile is always called Private, with its own icon.
+			if (profileOf(id)?.private !== false) return
 			openOverlay(Overlay.cases.EditProfile.make({ id, anchor: { x, y, width: 0, height: 0 } }))
+		}
 
 		/** The longest name a profile can have: past it the bottom bar's tooltips and menus get unwieldy. */
 		const MAX_NAME = 40
@@ -5233,7 +5352,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const renameProfile = (id: ProfileId, name: string) => {
 			const target = profileOf(id)
 			const trimmed = name.trim().slice(0, MAX_NAME)
-			if (target === undefined || trimmed === "" || trimmed === target.name) return
+			if (target === undefined || target.private || trimmed === "" || trimmed === target.name) return
 			target.name = trimmed
 			saveProfiles()
 			publish()
@@ -5241,7 +5360,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const setProfileIcon = (id: ProfileId, icon: ProfileIcon) => {
 			const target = profileOf(id)
-			if (target === undefined) return
+			if (target === undefined || target.private) return
 			target.icon = icon
 			saveProfiles()
 			publish()
@@ -5251,6 +5370,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const profileMenu = (id: ProfileId, x: number, y: number) => {
 			const target = profileOf(id)
 			if (target === undefined) return
+			if (target.private)
+				return desktop.popup(
+					[
+						MenuItem.Header({ label: target.name }),
+						MenuItem.Separator(),
+						MenuItem.Action({
+							label: "Close Private Profile",
+							run: () => void runFork(closePrivateProfile()),
+						}),
+					],
+					window,
+				)
 			desktop.popup(
 				[
 					MenuItem.Header({ label: target.name }),
@@ -5267,7 +5398,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					MenuItem.Separator(),
 					MenuItem.Action({
 						label: "Delete Profile…",
-						enabled: target.id !== DEFAULT_PROFILE_ID && profiles.length > 1,
+						enabled: target.id !== DEFAULT_PROFILE_ID && publicCount() > 1,
 						run: () => void runFork(deleteProfile(target)),
 					}),
 				],
@@ -5327,7 +5458,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const fromPalette =
 				page === overlayView.page && (overlay?._tag === "Palette" || overlay?._tag === "NewMenu")
 			if (fromPalette && command.value._tag !== "FinishedOverlayExit") closeOverlay()
-			Option.map(commandUsage(command.value), telemetry.record)
+			// What is done in the Private profile is not counted.
+			if (!profile.private) Option.map(commandUsage(command.value), telemetry.record)
 			run(command.value)
 		})
 		// BOUNDARY: a page's own report of its media, from its main frame's preload, decoded before use.
@@ -5642,7 +5774,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * on the page in Peek, and ⌘W closes it. Agents' actions (`runAction`) always go to the main window.
 		 */
 		const runUserAction = (id: ActionId, from: ActionSource): void => {
-			telemetry.record(actionUsage(id, from))
+			if (!profile.private) telemetry.record(actionUsage(id, from))
 			const little = focusedLittleArc()
 			if (little !== undefined) {
 				// ⌘O, as in Arc: the page moves into the main window as a tab.
@@ -5774,6 +5906,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								}),
 								Match.when("Print", () => tab?.print()),
 								Match.when("ShowShortcuts", toggleShortcuts),
+								Match.whenOr("NewPrivateProfile", "ClosePrivateProfile", (change) =>
+									change === "NewPrivateProfile"
+										? newPrivateProfile()
+										: void runFork(closePrivateProfile()),
+								),
 								Match.when("ShowSettings", toggleSettings),
 								Match.when("ClearBrowsingData", () =>
 									openOverlay(Overlay.cases.Settings.make({ section: "Privacy" })),
@@ -5816,16 +5953,35 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			requestQuit: () => void runFork(requestQuit),
 			run,
 			state,
+			/** The state as agents see it: none of the Private profile (`private.ts`). */
+			agentState: () =>
+				agentView(state(), {
+					tabs: new Set(
+						[...tabs.values()].flatMap((open) => (open.profile.private ? [open.id] : [])),
+					),
+					downloads: downloads.privateIds(),
+				}),
+			/** Whether the Private profile is on screen, where agents do not act. */
+			privateOnScreen: () => profile.private,
+			/** Whether the tab is the Private profile's, which agents cannot see. */
+			isPrivateTab: (id: TabId) => tabs.get(id)?.profile.private === true,
 			window,
 			/** The UI's page, where the extensions' toolbar buttons are clicked (`control/popups.ts`). */
 			uiPage: ui.page,
 			/** The session of the profile on screen. */
 			session: () => profile.session,
-			/** The session of the tab's profile, or of the profile on screen. */
-			sessionOf: (id: TabId | undefined) =>
-				(id === undefined ? undefined : tabs.get(id)?.profile.session) ?? profile.session,
-			contentsOf,
-			activeTabId: () => profile.activeTabId,
+			/**
+			 * The session of the tab's profile, or of the profile on screen, for an agent: never the Private
+			 * profile's, whose cookies are not the agent's to use.
+			 */
+			sessionOf: (id: TabId | undefined) => {
+				const owner = (id === undefined ? undefined : tabs.get(id)?.profile) ?? profile
+				return (owner.private ? publicProfile() : owner).session
+			},
+			/** A tab's page for an agent; the Private profile's tabs have none. */
+			contentsOf: (id: TabId) => (tabs.get(id)?.profile.private === true ? undefined : contentsOf(id)),
+			/** The active tab for an agent: none while the Private profile is on screen. */
+			activeTabId: () => (profile.private ? null : profile.activeTabId),
 			/** Opens a tab in the profile on screen and gives its id; `run(OpenTab)` cannot. */
 			openTab: (url: string, activate: boolean, zone: TabZone) =>
 				openTab(profile, url, activate, zone).id,
@@ -5866,7 +6022,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			deleteBoost: (id: BoostId) => deleteBoost(id, profile),
 			clearSiteData,
 			setExtensionPinned,
-			installExtension: (id: string) => profile.session.extensions.install(id),
+			installExtension: (id: string) => publicProfile().session.extensions.install(id),
 			uninstallExtension: (id: string) => profile.session.extensions.uninstall(id),
 			/** Whether a download from this page may go ahead; see `admitDownload`. */
 			onDownload: (gate: (contents: Page) => Effect.Effect<boolean>) => {

@@ -9,6 +9,7 @@ import {
 	DEFAULT_THEME,
 	DEFAULT_THEME_ID,
 	PRESET_THEMES,
+	PRIVATE_THEME,
 	type Scheme,
 	Theme,
 	ThemeId,
@@ -23,8 +24,15 @@ export type SavedThemes = typeof SavedThemes.Type
 
 export const NO_SAVED_THEMES: SavedThemes = { themeId: DEFAULT_THEME_ID, themes: [] }
 
-/** Every theme to choose from: the presets, then the user's own in the order they were added. */
-export const allThemes = (saved: SavedThemes): ReadonlyArray<Theme> => [...PRESET_THEMES, ...saved.themes]
+/**
+ * Every theme: the presets, the Private profile's (which the pickers leave out), then the user's own in the
+ * order they were added.
+ */
+export const allThemes = (saved: SavedThemes): ReadonlyArray<Theme> => [
+	...PRESET_THEMES,
+	PRIVATE_THEME,
+	...saved.themes,
+]
 
 /** The theme the window shows: the selected one, or the default when it is gone. */
 export const activeTheme = (saved: SavedThemes): Theme =>

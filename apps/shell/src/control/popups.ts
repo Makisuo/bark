@@ -150,7 +150,7 @@ export const makePopups = (
 			[...popups].filter(([id]) => live(id) !== undefined).map(([id, popup]) => describe(id, popup)),
 		open: (extension) =>
 			Effect.gen(function* () {
-				const state = browser.state()
+				const state = browser.agentState()
 				if (!state.extensions.some((each) => each.id === extension))
 					return yield* fail("NotAvailable", `No extension ${extension}`)
 				if (state.activeTabId === null) return yield* fail("NoSuchTab", "No tab is open")

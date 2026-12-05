@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ACTIONS, actionAvailable, actionOf, actionTitle } from "./actions.ts"
+import { ACTIONS, actionAvailable, actionOf, actionTitle, privateOnScreen } from "./actions.ts"
 import {
 	extensionIdOf,
 	type BrowserState,
@@ -46,6 +46,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 			icon: { _tag: "Glyph", name: "home" },
 			tabs,
 			activeTabId: tabs[0]?.id ?? null,
+			private: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,
@@ -109,6 +110,7 @@ describe("actionAvailable", () => {
 				"EditTheme",
 				"ImportArcThemes",
 				"NewProfile",
+				"NewPrivateProfile",
 				"ShowDownloads",
 				"ShowArchive",
 				"ToggleAgentControl",
@@ -123,6 +125,37 @@ describe("actionAvailable", () => {
 				"CheckForUpdates",
 			].toSorted(),
 		)
+	})
+
+	it("offers Close Private Profile only while there is one, and keeps it from what would keep its things", () => {
+		const personal = browser([], {})
+		expect(actionAvailable("NewPrivateProfile", personal)).toBe(true)
+		expect(actionAvailable("ClosePrivateProfile", personal)).toBe(false)
+		const privateId = ProfileId.make("private-1")
+		const privateProfile = {
+			id: privateId,
+			name: "Private",
+			themeId: DEFAULT_THEME_ID,
+			icon: { _tag: "Glyph" as const, name: "moon" as const },
+			tabs: [],
+			activeTabId: null,
+			private: true,
+		}
+		const beside = browser([], { profiles: [...personal.profiles, privateProfile] })
+		expect(privateOnScreen(beside)).toBe(false)
+		expect(actionAvailable("ClosePrivateProfile", beside)).toBe(true)
+		expect(actionAvailable("ShowArchive", beside)).toBe(true)
+		const inPrivate = { ...beside, activeProfileId: privateId }
+		expect(privateOnScreen(inPrivate)).toBe(true)
+		expect(actionAvailable("ClosePrivateProfile", inPrivate)).toBe(true)
+		for (const id of [
+			"EditTheme",
+			"ImportArcThemes",
+			"ImportFromArc",
+			"ShowArchive",
+			"NewPullRequestsFolder",
+		] as const)
+			expect(actionAvailable(id, inPrivate)).toBe(false)
 	})
 
 	it("names the address bar's move by where it is now", () => {

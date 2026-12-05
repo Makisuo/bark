@@ -103,3 +103,9 @@ let counter = 0
 /** A new download's id: unique within a profile, across launches. */
 export const newDownloadId = (now: number): DownloadId =>
 	DownloadId.make(`${now.toString(36)}-${(counter++).toString(36)}`)
+
+/** What `downloads.json` keeps: every download but the Private profile's (`unsaved`), which are never written. */
+export const keptDownloads = (
+	downloads: ReadonlyArray<SavedDownload>,
+	unsaved: { readonly has: (id: DownloadId) => boolean },
+): Array<SavedDownload> => downloads.filter((each) => !unsaved.has(each.id))
