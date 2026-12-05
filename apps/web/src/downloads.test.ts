@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { detectPlatform, downloadsFor } from "./downloads.ts"
+import { detectPlatform, downloadsFor, macChipOf, offerFor } from "./downloads.ts"
 import { VERSION } from "./release.ts"
 
 const MAC =
@@ -33,13 +33,62 @@ describe("detectPlatform", () => {
 })
 
 describe("downloadsFor", () => {
-	it("names each file as the releases publish it", () => {
+	it("names each file as the releases publish it, in this version's release", () => {
 		const base = `https://github.com/Makisuo/bark-releases/releases/download/v${VERSION}`
-		expect(downloadsFor("Mac").primary.href).toBe(`${base}/Bark-${VERSION}-arm64.dmg`)
-		expect(downloadsFor("Windows").primary.href).toBe(`${base}/Bark-${VERSION}-win-x64.exe`)
-		expect(downloadsFor("Linux").primary.href).toBe(`${base}/Bark-${VERSION}-linux-x64.AppImage`)
-		expect(downloadsFor("Linux").others.map((other) => other.href)).toContain(
+		expect(downloadsFor("Mac", "Versioned").primary.href).toBe(`${base}/Bark-${VERSION}-arm64.dmg`)
+		expect(downloadsFor("Windows", "Versioned").primary.href).toBe(`${base}/Bark-${VERSION}-win-x64.exe`)
+		expect(downloadsFor("Linux", "Versioned").primary.href).toBe(
+			`${base}/Bark-${VERSION}-linux-x64.AppImage`,
+		)
+		expect(downloadsFor("Linux", "Versioned").others.map((other) => other.href)).toContain(
 			`${base}/Bark-${VERSION}-linux-arm64.deb`,
 		)
+	})
+
+	it("links to the latest release by the names without the version, once releases carry them", () => {
+		const latest = "https://github.com/Makisuo/bark-releases/releases/latest/download"
+		expect(downloadsFor("Mac", "Stable").primary.href).toBe(`${latest}/Bark-arm64.dmg`)
+		expect(downloadsFor("Windows", "Stable").others.map((other) => other.href)).toEqual([
+			`${latest}/Bark-win-x64.zip`,
+		])
+		expect(downloadsFor("Linux", "Stable").primary.href).toBe(`${latest}/Bark-linux-x64.AppImage`)
+	})
+})
+
+describe("macChipOf", () => {
+	it("believes Chromium's architecture", () => {
+		expect(macChipOf({ architecture: "arm", renderer: undefined })).toBe("AppleSilicon")
+		expect(macChipOf({ architecture: "x86", renderer: "Apple M1" })).toBe("Intel")
+	})
+
+	it("reads the graphics card WebGL names when there is no architecture", () => {
+		expect(macChipOf({ architecture: undefined, renderer: "Apple M2 Pro" })).toBe("AppleSilicon")
+		expect(macChipOf({ architecture: undefined, renderer: "Intel(R) Iris(TM) Plus Graphics 655" })).toBe(
+			"Intel",
+		)
+		expect(macChipOf({ architecture: undefined, renderer: "AMD Radeon Pro 5500M OpenGL Engine" })).toBe(
+			"Intel",
+		)
+	})
+
+	it("does not guess when the browser hides the card, as Safari does", () => {
+		expect(macChipOf({ architecture: undefined, renderer: "Apple GPU" })).toBe("Unknown")
+		expect(macChipOf({ architecture: "", renderer: undefined })).toBe("Unknown")
+	})
+})
+
+describe("offerFor", () => {
+	it("says which Macs the disk image is for until it knows the chip", () => {
+		expect(offerFor("Mac", "Unknown")).toEqual({ _tag: "Download", label: "Download for Apple silicon" })
+		expect(offerFor("Mac", "AppleSilicon")).toEqual({ _tag: "Download", label: "Download for Mac" })
+	})
+
+	it("offers an Intel Mac no download that cannot run", () => {
+		expect(offerFor("Mac", "Intel")._tag).toBe("Unsupported")
+	})
+
+	it("offers Windows and Linux theirs whatever the chip", () => {
+		expect(offerFor("Windows", "Intel")).toEqual({ _tag: "Download", label: "Download for Windows" })
+		expect(offerFor("Linux", "Unknown")).toEqual({ _tag: "Download", label: "Download for Linux" })
 	})
 })

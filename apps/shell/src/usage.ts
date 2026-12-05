@@ -107,6 +107,7 @@ const COUNTED = {
 	ResizeSplit: false,
 	PressWindowButton: false,
 	SetUsageSharing: false,
+	ShowPrivacyPolicy: false,
 	// Sent at each step of the slider as it is dragged.
 	SetWindowOpacity: false,
 	SetConfirmQuit: true,

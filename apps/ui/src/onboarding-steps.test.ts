@@ -8,6 +8,7 @@ import {
 	leftOf,
 	nextStepOf,
 	type OnboardingFacts,
+	shareUsageOf,
 	stepsOf,
 	tabsLineOf,
 } from "./onboarding-steps.ts"
@@ -150,5 +151,21 @@ describe("doneLineOf", () => {
 			"Everything you picked was already in Bark, so nothing was added.",
 		)
 		expect(doneLineOf(done({ problems: ["The Keychain refused."] }))).toBe("Nothing was added to Bark.")
+	})
+})
+
+describe("shareUsageOf", () => {
+	it("offers sharing to someone who has not been asked", () => {
+		expect(shareUsageOf(null, { usageAsked: false, usageSharing: false })).toBe(true)
+	})
+
+	it("shows the choice made before when the welcome is shown again", () => {
+		expect(shareUsageOf(null, { usageAsked: true, usageSharing: false })).toBe(false)
+		expect(shareUsageOf(null, { usageAsked: true, usageSharing: true })).toBe(true)
+	})
+
+	it("follows the switch once it is pressed", () => {
+		expect(shareUsageOf(false, { usageAsked: false, usageSharing: false })).toBe(false)
+		expect(shareUsageOf(true, { usageAsked: true, usageSharing: false })).toBe(true)
 	})
 })

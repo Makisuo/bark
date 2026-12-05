@@ -148,6 +148,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedCancelRemove: {},
 	ClickedStopAgents: {},
 	ClickedUsageSharing: { enabled: Schema.Boolean },
+	ClickedPrivacyPolicy: {},
 	ClickedConfirmQuit: { confirm: Schema.Boolean },
 	ChangedWindowOpacity: { opacity: Schema.Finite },
 	PressedEscape: {},
@@ -817,6 +818,16 @@ const About = (h: H, browser: BrowserState) => [
 				SettingsMessage.ClickedUsageSharing({ enabled: !browser.usageSharing }),
 			),
 		),
+		Row(
+			h,
+			"Privacy policy",
+			"Everything Bark sends, where it goes, and what stays on this computer.",
+			h.button
+				.class("settings-button")
+				.attr("type", "button")
+				.on("click", SettingsMessage.ClickedPrivacyPolicy())
+				.children("Read"),
+		),
 	]),
 	Group(h, "Help", [
 		Row(
@@ -1026,6 +1037,7 @@ const SettingsNoDeps = SettingsDef.make({
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
 		ClickedUsageSharing: ($, { enabled }) =>
 			$.run(send(ShellCommand.cases.SetUsageSharing.make({ enabled }))),
+		ClickedPrivacyPolicy: ($) => $.run(send(ShellCommand.cases.ShowPrivacyPolicy.make({}))),
 		ClickedConfirmQuit: ($, { confirm }) =>
 			$.run(send(ShellCommand.cases.SetConfirmQuit.make({ confirm }))),
 		ChangedWindowOpacity: ($, { opacity }) =>

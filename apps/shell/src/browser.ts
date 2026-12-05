@@ -57,6 +57,7 @@ import {
 	type PermissionPrompt,
 	PageProblem,
 	type PromptAnswer,
+	PRIVACY_URL,
 	type PromptId,
 	type SignInPrompt,
 	nextProfileIcon,
@@ -980,6 +981,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			defaultBrowser,
 			update: updater.state(),
 			usageSharing: telemetry.enabled(),
+			usageAsked: telemetry.asked(),
 			windowOpacity,
 			windowTranslucency: window.translucency(),
 			confirmQuit,
@@ -4504,6 +4506,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					telemetry.setEnabled(enabled)
 					publish()
 				},
+				// Its own window, so it shows over the onboarding as well as over the browser.
+				ShowPrivacyPolicy: () => openLittleArc(PRIVACY_URL),
 				SetWindowOpacity: ({ opacity }) => {
 					const next = clampWindowOpacity(opacity)
 					if (next === windowOpacity) return

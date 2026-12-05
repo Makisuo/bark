@@ -296,8 +296,13 @@ export const BrowserState = Schema.Struct({
 	defaultBrowser: Schema.Boolean,
 	/** Bark's version and how its update is going (`updates.ts`). */
 	update: UpdateState,
-	/** Whether the user lets Bark send anonymous usage events (`telemetry.ts` in the shell). */
+	/**
+	 * Whether the user lets Bark send anonymous usage events (`telemetry.ts` in the shell). Never before they
+	 * have chosen (`usageAsked`).
+	 */
 	usageSharing: Schema.Boolean,
+	/** Whether the user has chosen whether to share usage, on the onboarding's welcome or in Settings. */
+	usageAsked: Schema.Boolean,
 	/**
 	 * The toast over the bottom of the page, or `null`. It is only set while the overlay's view is fitted
 	 * to it (`toastBounds` in the shell), so an overlay that covers the window takes its place.
@@ -523,8 +528,13 @@ export const ShellCommand = Schema.TaggedUnion({
 	ResizeSplit: { id: SplitId, sizes: Schema.Array(Schema.Finite) },
 	/** One of the window's buttons the sidebar draws in full screen was pressed. */
 	PressWindowButton: { button: WindowButton },
-	/** Turns anonymous usage events on or off (Settings ▸ About). */
+	/**
+	 * The user's choice to share anonymous usage or not, on the onboarding's welcome or in Settings ▸
+	 * Privacy. Nothing is sent before the first one.
+	 */
 	SetUsageSharing: { enabled: Schema.Boolean },
+	/** Opens the privacy policy (`PRIVACY_URL`) in a Little Arc, over whatever is in front. */
+	ShowPrivacyPolicy: {},
 	/** Makes the window's backdrop this solid; the shell clamps it (`clampWindowOpacity`). */
 	SetWindowOpacity: { opacity: Schema.Finite },
 	/** Whether ⌘Q asks before Bark quits. */
@@ -719,3 +729,6 @@ export const resolveInput = (input: string): string => {
 /** Where `resolveInput` sends text that is not an address. */
 export const searchUrl = (text: string) =>
 	`https://www.google.com/search?q=${encodeURIComponent(text.trim())}`
+
+/** What Bark shares and keeps, on its site; the onboarding's welcome and Settings ▸ Privacy link to it. */
+export const PRIVACY_URL = "https://barkbrowser.com/privacy"

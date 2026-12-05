@@ -481,6 +481,10 @@ On that first launch the window does not open straight away. As Arc's did, the i
 steps on the same paper: the dog steps up out of the way and each step shows under it, one thing to decide
 at a time, with Return for its main button and **Not Now** to pass it by.
 
+- **Welcome to Bark**, which also asks whether to share anonymous usage (see Usage data below): it says
+  what is sent and what never is, with a switch, on until it is turned off, and **What Bark shares**, which
+  opens the privacy policy (`barkbrowser.com/privacy`) in a Little Arc over the steps. The switch, as it
+  stands, is the answer once the user goes on from the step; nothing is sent before then.
 - **Bring Arc with you**, on a Mac that has Arc with something in it: its tabs (Favorites and every
   space's pinned tabs), its sign-ins and its extensions, each to tick or leave. It is the import sheet's
   import in three ticks, and File → Import from Arc… still has every space and extension to choose from
@@ -533,10 +537,19 @@ image (or where macOS runs a downloaded app it has not moved), it says to move B
 A release sends anonymous usage data to [Maple](https://maple.dev) (`apps/shell/src/telemetry.ts`), under a
 random id for the install kept in `telemetry.json`:
 
+Nothing is sent until the user has chosen. A first launch asks on the onboarding's welcome, and what Bark
+records until then (what the install runs on, its install or update, the launch, the commands used) is held,
+at most two hundred events, and sent once the user goes on with sharing on, or dropped if they turned it
+off; spans and logs from before then are not sent at all (`consent.ts`). The choice is kept in
+`telemetry.json` as `asked`; a `telemetry.json` from before there was a question has none, and that
+install keeps the choice it had. A first launch closed before it answers stays unasked, sends nothing, and
+is not asked again: Settings ▸ Privacy answers it.
+
 - **Usage events.** Which features are used (`action_used` from the menu or the UI, `command_used` for the
   sidebar's and Settings' controls), how the browser looks at launch (`app_launched`: counts of profiles,
   tabs by zone, folders and extensions, and where the address bar is), installs and updates, and agents
-  connecting. `usage.ts` decides what is sent, and never sends a page's address or title, a name, an
+  connecting. With them, on the install's person in Maple, what it runs on: Bark's, Electron's and
+  Chromium's versions, the platform, the chip's architecture and the system's version. `usage.ts` decides what is sent, and never sends a page's address or title, a name, an
   extension's id or anything typed.
 - **Spans and logs.** The shell's own spans (`Browser.startProfile`, `Arc.readLibrary`…) and its warnings
   and errors, with their stacks, so a failure on someone's Mac can be seen. An exception or rejection
@@ -548,8 +561,9 @@ random id for the install kept in `telemetry.json`:
   Bark's own), and IP addresses, failed hosts and emails are replaced. Attributes about the machine
   (host name, process) and a request's query and headers are left out. Metrics are not sent.
 
-Settings ▸ About ▸ Share anonymous usage turns all of it off at once, what is still waiting to be sent
-included; a `telemetry.json` that cannot be read counts as off. Run as `electron .`, nothing is sent unless
+Settings ▸ Privacy ▸ Share anonymous usage turns all of it off at once, what is still waiting to be sent
+included, and Privacy policy beside it opens the policy; a `telemetry.json` that cannot be read counts as
+asked and off. Run as `electron .`, nothing is sent unless
 `BARK_TELEMETRY=1`; `BARK_TELEMETRY=0` never sends.
 
 Bark carries no Maple key. It posts to `events.barkbrowser.com`, a Cloudflare Worker (`apps/events`) that
@@ -592,6 +606,22 @@ as one release on [bark-releases](https://github.com/Makisuo/bark-releases),. Th
 whose downloads link to that release, with `bun run deploy` in `apps/web` (signed in to Wrangler). The secrets it needs are listed at the top of
 `.github/workflows/release.yaml`. If a later job fails, fix it and run the workflow again for the same version:
 it finds the tag it pushed and builds that, rather than bumping again.
+
+The site can link to the latest release instead, and never need deploying for one, once each release also
+carries its downloads under names without the version: the same file again with `-<version>` taken out
+(`Bark-arm64.dmg`, `Bark-win-x64.exe`, `Bark-win-x64.zip`, `Bark-linux-x64.AppImage`,
+`Bark-linux-arm64.deb`, `Bark-linux-x64.tar.gz`…), which `releases/latest/download/<name>` finds in
+whichever release is newest. The Release workflow's publish step would copy them before `gh release
+create`, leaving out the Mac's update zip, which `RELEASES.json` names by its version:
+
+```sh
+for f in release/Bark-$VERSION-*; do
+	[[ $f == *-arm64.zip || $f == *.yml || $f == *.blockmap ]] || cp "$f" "${f/-$VERSION-/-}"
+done
+```
+
+`scripts/release.sh` would upload `Bark-arm64.dmg` beside the versioned one in the same way. Once releases
+have them, `ASSET_NAMES` in `apps/web/src/release.ts` becomes `Stable`.
 
 From a Mac, `bun run release 0.1.2` releases the Mac app alone. It builds Bark, signs it with the keychain's Developer ID Application identity, packs
 the installer, notarizes and staples it with `asc` (signed in with an App Store Connect API key), then
@@ -640,7 +670,21 @@ screen that draws two pixels a point, `cwebp` (`brew install webp`) and `swift`,
 sidebar's look changes.
 
 Nothing on the page moves unless the reader makes it. The download button goes to the release of the
-version in `apps/shell/package.json` (`src/release.ts`), so the site is built again after a release.
+version in `apps/shell/package.json` (`src/release.ts`), so the site is built again after a release (see
+Releasing for names that would make that unnecessary). The Mac's disk image is for Apple silicon, so the
+button says "Download for Apple silicon" until the visitor's Mac says which chip it has: Chromium names
+its architecture when asked, and other browsers name the graphics card WebGL draws with, which on Apple
+silicon is the chip (`macChipOf` in `src/downloads.ts`). On an Intel Mac the button says "Apple silicon
+only for now", and the download section says why, with the disk image anyway in case the guess is wrong.
+Safari hides the card, so there the label stays honest rather than guessing.
+
+`/privacy` is the privacy policy (`src/Privacy.ts`): what Bark keeps on the computer, what it sends if the
+user lets it and where that goes, written from the shell's `usage.ts`, `telemetry.ts`, `scrub.ts` and
+`consent.ts`, and the events proxy, so it changes when they do. The app's welcome and Settings ▸ Privacy
+open it. It is rendered into `dist/privacy.html` with the styles and without the script, as nothing on it
+is touched; the footer links it, the changelog (the releases) and support (the releases repo's issues).
+`public/` also has `robots.txt`, `sitemap.xml` and the PNG icons for what does not take `favicon.svg`,
+drawn from `assets/brand` by `scripts/icons.sh`.
 
 It is served from Cloudflare at [barkbrowser.com](https://barkbrowser.com/), as static assets with no
 Worker code in front (`apps/web/wrangler.jsonc`). `bun run deploy` in `apps/web` builds it and publishes
