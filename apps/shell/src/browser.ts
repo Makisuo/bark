@@ -172,7 +172,7 @@ import {
 } from "./layout.ts"
 import { markdownLink } from "./markdown.ts"
 import { edgeColorOf, PAGE_EDGE_HEIGHT } from "./page-color.ts"
-import { sameSite } from "./link-sites.ts"
+import { opensFromPage, sameSite } from "./link-sites.ts"
 import { IncomingLinks } from "./links.ts"
 import {
 	type Decision,
@@ -3555,6 +3555,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// A popup with window features (OAuth sign-in, a payment sheet) stays a real window, so
 				// `window.opener` keeps working; links that open a tab become one.
 				openWindow: (target, disposition) => {
+					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
 					if (disposition === "ForegroundTab" && peeks(open, contents, target)) {
 						openPeek(owner, target, open.id)
@@ -3737,6 +3738,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			contents.handle({
 				// A link in Peek that opens a tab opens a real one, and that tab takes Peek's place on screen.
 				openWindow: (target, disposition) => {
+					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
 					const opened = openTab(owner, target, disposition !== "BackgroundTab", "Today")
 					openers.set(opened.id, opener)
@@ -3893,6 +3895,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// A link that opens a tab opens it in the main window, as Arc's Little Arc does.
 			contents.handle({
 				openWindow: (target, disposition) => {
+					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
 					const activate = disposition !== "BackgroundTab"
 					openTab(owner, target, activate, "Today")
