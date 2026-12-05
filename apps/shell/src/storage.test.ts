@@ -126,6 +126,22 @@ describe("Storage.load", () => {
 		expect(names).toEqual(["count.json"])
 	})
 
+	it("deletes the temporary files a write left when Bark stopped before it renamed them", async () => {
+		const [text, names] = await withStorage((storage, directory) =>
+			Effect.gen(function* () {
+				yield* storage.write(join(directory, "count.json"), "12")
+				yield* storage.write(join(directory, ".count.json.1a2b3c4d.tmp"), "1")
+				yield* storage.write(join(directory, ".other.json.1a2b3c4d.tmp"), "2")
+				return [
+					yield* storage.load(join(directory, "count.json"), wholly(decodeNumber)),
+					[...(yield* storage.list(directory))].sort(),
+				] as const
+			}),
+		)
+		expect(text).toBe("12")
+		expect(names).toEqual([".other.json.1a2b3c4d.tmp", "count.json"])
+	})
+
 	it("uses the backup of a file that cannot be read, writes it back, and keeps the damaged one aside", async () => {
 		const [text, restored, aside] = await withStorage((storage, directory) =>
 			Effect.gen(function* () {

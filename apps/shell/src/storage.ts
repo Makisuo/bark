@@ -28,6 +28,10 @@ import { backupOf, isSetAside, type Readable, setAsideOf } from "./recovery.ts"
 /** A name beside `file` to write to before it is renamed over it: hidden, and never the same twice. */
 const tempOf = (file: string) => join(dirname(file), `.${basename(file)}.${randomUUID().slice(0, 8)}.tmp`)
 
+/** Whether `name`, in the same directory, is one of `tempOf(file)`'s names. */
+const isTempOf = (file: string, name: string) =>
+	name.startsWith(`.${basename(file)}.`) && name.endsWith(".tmp")
+
 /** Writes `data` to `path` and has it on disk before returning. */
 const writeDurablySync = (path: string, data: string | Uint8Array) => {
 	const handle = openSync(path, "w")
@@ -158,6 +162,17 @@ export class Storage extends Context.Service<Storage>()("bark/Storage", {
 			})
 
 		/**
+		 * Deletes what writes to `file` left beside it when Bark stopped before renaming them into place. It
+		 * takes the writes' turn, so no write is between its temporary file and its rename meanwhile.
+		 */
+		const sweep = (file: string) =>
+			Effect.gen(function* () {
+				for (const each of yield* list(dirname(file))) {
+					if (isTempOf(file, each)) yield* remove(join(dirname(file), each))
+				}
+			}).pipe(writes.withPermit)
+
+		/**
 		 * BOUNDARY: a profile file's text, judged by `readable` before its owner decodes it. A file read whole
 		 * is its text, and a missing one `undefined`. One read in part is its text too, for the entries that
 		 * can be read, with a copy kept beside it. One that cannot be read is kept beside it, and its `.bak`
@@ -170,6 +185,7 @@ export class Storage extends Context.Service<Storage>()("bark/Storage", {
 		): Effect.Effect<string | undefined> =>
 			Effect.gen(function* () {
 				const name = basename(file)
+				yield* sweep(file)
 				const found = yield* fs.readFileString(file).pipe(
 					Effect.map((text): string | undefined => text),
 					Effect.catchIf(
