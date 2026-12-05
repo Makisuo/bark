@@ -1,0 +1,112 @@
+{
+	"sidebar": {
+		"containers": [
+			{
+				"spaces": [],
+				"items": [],
+				"topAppsContainerIDs": []
+			},
+			{
+				"topAppsContainerIDs": [
+					{
+						"default": true
+					},
+					"top"
+				],
+				"spaces": [
+					"home",
+					{
+						"id": "home",
+						"title": "Home",
+						"containerIDs": ["pinned", "home-pinned", "unpinned", "home-today"],
+						"customInfo": {
+							"windowTheme": {
+								"background": {
+									"single": {
+										"_0": {
+											"style": {
+												"color": {
+													"red": 1,
+													"green": 0,
+													"blue": 0,
+													"alpha": 1,
+													"colorSpace": "sRGB"
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				],
+				"items": [
+					"top",
+					{
+						"id": "top",
+						"title": null,
+						"childrenIds": ["fav"],
+						"data": {
+							"itemContainer": {}
+						}
+					},
+					"fav",
+					{
+						"id": "fav",
+						"title": null,
+						"childrenIds": [],
+						"data": {
+							"tab": {
+								"savedURL": "https://mail.example",
+								"savedTitle": "Saved fav"
+							}
+						}
+					},
+					"home-pinned",
+					{
+						"id": "home-pinned",
+						"title": null,
+						"childrenIds": ["reading", "news"],
+						"data": {
+							"itemContainer": {}
+						}
+					},
+					"reading",
+					{
+						"id": "reading",
+						"title": "Reading",
+						"childrenIds": ["blog"],
+						"data": {
+							"list": {}
+						}
+					},
+					"blog",
+					{
+						"id": "blog",
+						"title": "Blog",
+						"childrenIds": [],
+						"data": {
+							"tab": {
+								"savedURL": "https://blog.example",
+								"savedTitle": "Saved blog"
+							}
+						}
+					},
+					"news",
+					{
+						"id": "news",
+						"title": null,
+						"childrenIds": [],
+						"data": {
+							"tab": {
+								"savedURL": "https://news.example",
+								"savedTitle": "Saved news"
+							}
+						}
+					}
+				]
+			}
+		]
+	},
+	"version": 1
+}

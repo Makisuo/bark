@@ -374,8 +374,6 @@ const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
  */
 const WINDOW_MODE = process.env.BARK_WINDOW
 
-/** Where Arc keeps its spaces, and with them their themes. */
-const arcSidebarFile = (appData: string) => join(appData, "Arc", "StorableSidebar.json")
 /** Dragging on the theme editor edits the theme many times a second; it is written once it rests. */
 const THEME_SAVE_DELAY_MS = 300
 /**
@@ -2535,11 +2533,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			.pipe(Effect.map(Option.getOrUndefined))
 
 		/**
-		 * Imports the themes of Arc's spaces from Arc's own files on this Mac. Without Arc here, the user can
-		 * pick a `StorableSidebar.json` copied from another Mac. Importing again replaces those themes.
+		 * Imports the themes of Arc's spaces from Arc's own files on this computer. Without Arc here, the user
+		 * can pick a `StorableSidebar.json` copied from another one. Importing again replaces those themes.
 		 */
 		const importArcThemes = Effect.gen(function* () {
-			let found = yield* arcThemesIn(arcSidebarFile(desktop.path("appData")))
+			const installed = yield* arc.sidebarFile
+			let found = Option.isSome(installed) ? yield* arcThemesIn(installed.value) : Option.none()
 			if (Option.isNone(found)) {
 				const file = yield* pickArcSidebar
 				if (file === undefined) return
@@ -2547,7 +2546,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (Option.isNone(found)) {
 					return yield* notify(
 						"That isn't Arc's sidebar file",
-						"Choose StorableSidebar.json from ~/Library/Application Support/Arc.",
+						"Choose Arc's StorableSidebar.json, from the folder Arc keeps its files in.",
 					)
 				}
 			}

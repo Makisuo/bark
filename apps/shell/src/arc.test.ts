@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { FolderId, TabId } from "@bark/protocol"
 import { importPlan, parseArcSidebar } from "./arc.ts"
 import { type PinnedTree, placeInPath } from "./pinned.ts"
@@ -165,5 +167,23 @@ describe("importing Arc's folders", () => {
 		const outline = (nodes: PinnedTree): Array<unknown> =>
 			nodes.map((node) => (node._tag === "Tab" ? node.id : { [node.name]: outline(node.children) }))
 		expect(outline(tree)).toEqual([{ Docs: ["0", { Drafts: ["1"] }] }, "2"])
+	})
+})
+
+describe("Arc for Windows' sidebar", () => {
+	it("reads the library from the container that has it, past an empty one", () => {
+		const text = readFileSync(
+			join(import.meta.dirname, "fixtures", "StorableSidebar.windows.json"),
+			"utf8",
+		)
+		const sidebar = parseArcSidebar(text, () => null)
+		expect(sidebar?.favorites.map((item) => item.url)).toEqual(["https://mail.example"])
+		expect(sidebar?.spaces.map((space) => [space.title, space.colors])).toEqual([["Home", ["#ff0000"]]])
+		expect(
+			sidebar?.spaces[0]?.pinned.map((item) => [item.title, item.folders.map((folder) => folder.name)]),
+		).toEqual([
+			["Blog", ["Reading"]],
+			["Saved news", []],
+		])
 	})
 })
