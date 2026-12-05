@@ -59,7 +59,9 @@ As in Arc, a tab only has a page while it is needed. Favorites and Pinned tabs c
 (and arrive asleep from an import), as their URL, title and icon, and load when first selected. A tab left
 unseen for an hour goes back to sleep, keeping its history, unless it is playing sound, has developer tools
 open, or is what a profile shows. The shell sends the UI the browser's state at most once a frame, and
-serves inline (`data:`) icons at short `bark-icon:` URLs instead of sending them every time.
+serves inline (`data:`) icons at short `bark-icon:` URLs instead of sending them every time. It keeps up to
+a thousand of them (8 MB), letting the least recently shown go first but never one the state last sent
+shows; one seen again comes back at the same URL (`apps/shell/src/favicons.ts`).
 
 ## The Archive
 

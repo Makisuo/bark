@@ -1190,6 +1190,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (tearingDown()) return
 			publishedAt = performance.now()
 			const encoded = encodeState(state())
+			// The icons that state shows are kept; past the limits, the others may go (`favicons.ts`).
+			icons.settle()
 
 			// The palette searches the history, which goes to its view alone, before the state that opens it, and
 			// again only once it changed.
