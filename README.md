@@ -38,6 +38,16 @@ or id to install it, add a popular one in a click, pin or remove what is install
 help). It keeps no settings of its own: each control sends the command its menu item or the sidebar
 already sends (installing is `InstallExtension`, which reports how it goes in `extensionInstall`), so it always shows what `BrowserState` says (`apps/ui/src/Settings.ts`).
 
+Installing an extension asks first, as Chrome does, whether it comes from the Web Store's Add button or
+from Settings: "Add “Dark Reader”?", with what it can do in Chrome's words (read and change your data on
+all websites or on the sites it names, read your browsing history, manage your downloads, …) and Add
+Extension or Cancel. The lines come from its manifest's permissions, host permissions and where its content
+scripts run (`apps/shell/src/extension-manifest.ts`); a permission Chrome installs without a word says
+nothing, and one Bark has no words for is named as it is. Settings downloads the extension before asking
+and deletes it again on Cancel. The store's button asks through `electron-chrome-web-store`'s
+`beforeInstall`. Extensions an agent installs (it asks in its own dialog), Arc's that an import brings
+over and `BARK_EXTENSIONS` are not asked about again.
+
 ## The address bar
 
 Navigation and the address sit in one of two places, switched with View ▸ Switch Address Bar Layout (or

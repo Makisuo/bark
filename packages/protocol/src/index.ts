@@ -125,8 +125,9 @@ export const Extension = Schema.Struct({
 export type Extension = typeof Extension.Type
 
 /**
- * An extension being installed from Settings, by its Chrome Web Store id: while it downloads, and what
- * went wrong if it could not be. Once it is in, it is one of `BrowserState.extensions` and this is `null`.
+ * An extension being installed from Settings, by its Chrome Web Store id: while it downloads and the
+ * person is asked to add it, and what went wrong if it could not be. Once it is in, it is one of
+ * `BrowserState.extensions` and this is `null`; cancelled, it is `null` too.
  */
 export const ExtensionInstall = Schema.TaggedUnion({
 	Installing: { id: Schema.String },

@@ -447,6 +447,17 @@ interface ExtensionHandlers {
 	readonly removeTab: (page: Page) => void
 	/** Opens the URLs; the browser has one window, so as tabs in it. */
 	readonly createWindow: (urls: ReadonlyArray<string>) => void
+	/** Whether to install an extension, asked before the Web Store's button or Settings installs one. */
+	readonly approveInstall: (request: ExtensionInstallRequest) => Effect.Effect<boolean>
+}
+
+/** An extension about to be installed, which the person is shown first. */
+export interface ExtensionInstallRequest {
+	readonly id: string
+	/** Its name, localized. */
+	readonly name: string
+	/** BOUNDARY: its `manifest.json` as the store or its file gave it, for `installWarnings` to decode. */
+	readonly manifest: unknown
 }
 
 interface ExtensionInfo {
@@ -459,8 +470,14 @@ interface ExtensionInfo {
 export interface Extensions {
 	readonly list: () => ReadonlyArray<ExtensionInfo>
 	readonly has: (id: string) => boolean
-	/** Installs it from the store the engine's extensions come from (the Chrome Web Store). */
-	readonly install: (id: string) => Effect.Effect<void, ExtensionInstallFailed>
+	/**
+	 * Installs it from the store the engine's extensions come from (the Chrome Web Store). With `ask`, it is
+	 * downloaded and the person asked first (`ExtensionHandlers.approveInstall`); `false` when they cancel.
+	 */
+	readonly install: (
+		id: string,
+		options?: { readonly ask: boolean },
+	) => Effect.Effect<boolean, ExtensionInstallFailed>
 	readonly uninstall: (id: string) => void
 	/** An extension was loaded or unloaded. */
 	readonly changes: Stream.Stream<void>

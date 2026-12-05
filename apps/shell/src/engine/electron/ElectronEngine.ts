@@ -57,7 +57,11 @@ import {
 	registerWindow,
 	viewOf,
 } from "./natives.ts"
+import { installAsking } from "./extension-install.ts"
 import { nativeMenuParams, pageOf } from "./pages.ts"
+
+/** What the Web Store calls before its button installs an extension; the package does not export its type. */
+type BeforeInstall = NonNullable<NonNullable<Parameters<typeof installChromeWebStore>[0]>["beforeInstall"]>
 
 const UI_URL = process.env.BARK_UI_URL
 const UI_FILE = join(import.meta.dirname, "../../ui/dist/index.html")
@@ -403,17 +407,19 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			list: () =>
 				native.extensions.getAllExtensions().map(({ id, name, version }) => ({ id, name, version })),
 			has: (id) => native.extensions.getExtension(id) !== null,
-			install: (id) =>
-				Effect.tryPromise({
-					try: () =>
-						installExtension(
-							id,
-							extensionsPath === undefined
-								? { session: native }
-								: { session: native, extensionsPath },
-						),
-					catch: (cause) => new ExtensionInstallFailed({ id, cause }),
-				}).pipe(Effect.asVoid),
+			install: (id, options) =>
+				options?.ask === true
+					? installAsking(native, id, extensionsPath, handlers.extensions.approveInstall)
+					: Effect.tryPromise({
+							try: () =>
+								installExtension(
+									id,
+									extensionsPath === undefined
+										? { session: native }
+										: { session: native, extensionsPath },
+								),
+							catch: (cause) => new ExtensionInstallFailed({ id, cause }),
+						}).pipe(Effect.as(true)),
 			// The store's uninstall deletes the extension's files too, so it does not load again at the next
 			// launch; an extension it did not install (one loaded from elsewhere) is only unloaded.
 			uninstall: (id) =>
@@ -620,11 +626,19 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			partition: options.partition,
 			extensions,
 			ready: Effect.gen(function* () {
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<never>())
+				// The store's "Add to Chrome" asks first, as Chrome does, with what the extension can do.
+				const beforeInstall: BeforeInstall = ({ id, localizedName, manifest }) =>
+					runPromise(
+						handlers.extensions
+							.approveInstall({ id, name: localizedName, manifest })
+							.pipe(Effect.map((allowed) => ({ action: allowed ? "allow" : "deny" }))),
+					)
 				yield* Effect.promise(() =>
 					installChromeWebStore(
 						extensionsPath === undefined
-							? { session: native }
-							: { session: native, extensionsPath },
+							? { session: native, beforeInstall }
+							: { session: native, extensionsPath, beforeInstall },
 					),
 				)
 				for (const id of options.preinstall) {
