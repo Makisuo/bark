@@ -569,6 +569,22 @@ whose downloads link to that release, with `bun run deploy` in `apps/web` (signe
 `.github/workflows/release.yaml`. If a later job fails, fix it and run the workflow again for the same version:
 it finds the tag it pushed and builds that, rather than bumping again.
 
+The site can link to the latest release instead, and never need deploying for one, once each release also
+carries its downloads under names without the version: the same file again with `-<version>` taken out
+(`Bark-arm64.dmg`, `Bark-win-x64.exe`, `Bark-win-x64.zip`, `Bark-linux-x64.AppImage`,
+`Bark-linux-arm64.deb`, `Bark-linux-x64.tar.gz`…), which `releases/latest/download/<name>` finds in
+whichever release is newest. The Release workflow's publish step would copy them before `gh release
+create`, leaving out the Mac's update zip, which `RELEASES.json` names by its version:
+
+```sh
+for f in release/Bark-$VERSION-*; do
+	[[ $f == *-arm64.zip || $f == *.yml || $f == *.blockmap ]] || cp "$f" "${f/-$VERSION-/-}"
+done
+```
+
+`scripts/release.sh` would upload `Bark-arm64.dmg` beside the versioned one in the same way. Once releases
+have them, `ASSET_NAMES` in `apps/web/src/release.ts` becomes `Stable`.
+
 From a Mac, `bun run release 0.1.2` releases the Mac app alone. It builds Bark, signs it with the keychain's Developer ID Application identity, packs
 the installer, notarizes and staples it with `asc` (signed in with an App Store Connect API key), then
 commits the version and tags `v0.1.2` here, and publishes the DMG as a release on the public
@@ -616,7 +632,13 @@ screen that draws two pixels a point, `cwebp` (`brew install webp`) and `swift`,
 sidebar's look changes.
 
 Nothing on the page moves unless the reader makes it. The download button goes to the release of the
-version in `apps/shell/package.json` (`src/release.ts`), so the site is built again after a release.
+version in `apps/shell/package.json` (`src/release.ts`), so the site is built again after a release (see
+Releasing for names that would make that unnecessary). The Mac's disk image is for Apple silicon, so the
+button says "Download for Apple silicon" until the visitor's Mac says which chip it has: Chromium names
+its architecture when asked, and other browsers name the graphics card WebGL draws with, which on Apple
+silicon is the chip (`macChipOf` in `src/downloads.ts`). On an Intel Mac the button says "Apple silicon
+only for now", and the download section says why, with the disk image anyway in case the guess is wrong.
+Safari hides the card, so there the label stays honest rather than guessing.
 
 `/privacy` is the privacy policy (`src/Privacy.ts`): what Bark keeps on the computer, what it sends if the
 user lets it and where that goes, written from the shell's `usage.ts`, `telemetry.ts`, `scrub.ts` and

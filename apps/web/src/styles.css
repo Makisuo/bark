@@ -1180,6 +1180,29 @@ p {
 	gap: 8px 20px;
 }
 
+/* On an Intel Mac, where the button would be: the same shape, saying there is nothing to download yet. */
+.button.unavailable {
+	background: var(--well);
+	box-shadow: inset 0 0 0 1px var(--line);
+	color: var(--ink-2);
+	cursor: default;
+}
+
+.button.unavailable:hover {
+	background: var(--well);
+}
+
+.button.unavailable:active {
+	scale: none;
+}
+
+.lead.intel a {
+	color: var(--ink);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	text-decoration-color: var(--ink-3);
+}
+
 /* The privacy policy (`Privacy.ts`): one column of prose on the paper, under the nav. */
 .policy {
 	max-width: 760px;
