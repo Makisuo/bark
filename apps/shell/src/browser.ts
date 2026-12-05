@@ -3805,8 +3805,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							ContextMenu: ({ request }) => {
 								if (current()) contextMenu(contents, request, owner)
 							},
-							// The page closed itself (`window.close()`) or its renderer went: its view must not
-							// stay over the tab.
+							// A crashed page would leave the card blank: it becomes a tab, which says so in its
+							// place, with Reload, as a tab's crash does.
+							RendererGone: ({ crashed }) => {
+								if (!crashed || !current()) return
+								const open = peekToTab()
+								if (open !== undefined) setProblem(open, PageProblem.cases.Crashed.make({}))
+							},
+							// The page closed itself (`window.close()`): its view must not stay over the tab.
 							Destroyed: () => {
 								if (!current()) return
 								peek = null
@@ -3834,9 +3840,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			closeLoosePage(view)
 		}
 
-		/** Keeps the page in Peek as a Today tab, as it is, history and all, and goes to it. */
-		const openPeekInTab = () => {
-			if (peek === null || peek.view.page.isDestroyed()) return
+		/** Makes the page in Peek a Today tab, as it is, history and all, and goes to it. */
+		const peekToTab = (): OpenTab | undefined => {
+			if (peek === null || peek.view.page.isDestroyed()) return undefined
 			const { owner, view, opener, watcher } = peek
 			// No longer Peek's: closing the overlay leaves it open, and the tab hears its page from now on.
 			peek = null
@@ -3847,7 +3853,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			attach(open, view)
 			closeOverlay()
 			select(open.id)
+			return open
 		}
+
+		/** Open in Tab: keeps the page in Peek as a Today tab. */
+		const openPeekInTab = () => void peekToTab()
 
 		/** The Little Arc whose window has the keyboard, if one does. */
 		const focusedLittleArc = () => {

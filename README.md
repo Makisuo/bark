@@ -159,7 +159,9 @@ As in Arc, a link from a Favorite or Pinned tab that opens a new tab on another 
 instead: the page floats in a card over the tab, under a dim. Escape, a press outside the card or ⌘W closes
 it; **Open in Tab** (⌘O) keeps the page, history and all, as a Today tab. Links within the same site
 (subdomains count: `mail.google.com` and `docs.google.com` are one site), ⌘-clicks, popups and tabs an agent
-drives open as they always did. The page is a view of its own over the overlay view, which draws the card's frame.
+drives open as they always did. The page is a view of its own over the overlay view, which draws the card's frame. A page in Peek
+whose renderer crashes would leave the card blank, so it becomes a Today tab instead, which says it
+crashed, with Reload.
 
 Links from other apps open in **Little Arc**: a small window of its own, in the profile on screen, with
 Back, Forward, Reload, the page's title, Copy Link and **Open in Bark**, which moves the page into the
