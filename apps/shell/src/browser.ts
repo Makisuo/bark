@@ -118,7 +118,6 @@ import {
 	Stream,
 } from "effect"
 import { randomUUID } from "node:crypto"
-import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { arcThemes } from "./arc-themes.ts"
 import { CLI_LINK, CommandLineTool, MCP_ADD_COMMAND } from "./cli-install.ts"
@@ -194,6 +193,7 @@ import {
 	profileDir,
 	profilePartition,
 	type ProfileMeta,
+	readableProfiles,
 	readProfiles,
 } from "./profiles.ts"
 import {
@@ -606,8 +606,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 		/** The layer's scope: what listens for as long as the browser runs. */
 		const browserScope = yield* Effect.scope
-		/** Writes the file in the background; one that cannot be written is logged (`storage.ts`). */
-		const write = (file: string, text: string) => void runFork(storage.write(file, text))
+		/**
+		 * Writes the profile file in the background, keeping the version it replaces; one that cannot be
+		 * written is logged (`storage.ts`).
+		 */
+		const write = (file: string, text: string) => void runFork(storage.save(file, text))
 		const userData = desktop.path("userData")
 		const layoutFile = join(userData, savedLayout.name)
 		const introFile = join(userData, savedIntro.name)
@@ -616,7 +619,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** The profiles and which is active; each profile's own files are in its directory (`profiles.ts`). */
 		const profilesFile = join(userData, "profiles.json")
 
-		const restoredLayout = savedLayout.read(yield* storage.read(layoutFile))
+		const restoredLayout = savedLayout.read(yield* storage.load(layoutFile, savedLayout.readable))
 		/** How solid the window's backdrop is (Settings ▸ Appearance); below 1 the desktop shows through. */
 		let windowOpacity = restoredLayout.windowOpacity
 		/** Whether ⌘Q asks before quitting (Settings ▸ General). */
@@ -692,7 +695,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * the intro goes on into the onboarding. It is marked seen as it starts, so one that goes wrong is
 		 * not what every launch after it opens on.
 		 */
-		const introduces = !savedIntro.read(yield* storage.read(introFile))
+		const introduces = !savedIntro.read(yield* storage.load(introFile, savedIntro.readable))
 		if (introduces) write(introFile, savedIntro.write({ played: true }))
 		let overlay: Overlay | null = introduces ? Overlay.cases.Intro.make({ onboarding: true }) : null
 		/** Set from an overlay's close until its view is off the page: the UI is animating it away. */
@@ -734,10 +737,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Whether Bark was left (another app, minimized, hidden) and its window has not had the focus since. */
 		let appLeft = false
 		/** Every theme, and in `themeId` the active profile's: the one the window shows. */
-		let themes = savedThemes.read(yield* storage.read(themesFile))
+		let themes = savedThemes.read(yield* storage.load(themesFile, savedThemes.readable))
 		const themesSave = yield* makeTimer
 		const appearance = (): Scheme => desktop.appearance()
-		const savedProfiles = readProfiles(yield* storage.read(profilesFile), themes.themeId)
+		const savedProfiles = readProfiles(
+			yield* storage.load(profilesFile, readableProfiles),
+			themes.themeId,
+		)
 		const profiles: Array<Profile> = []
 		/** The profile on screen. Set once the profiles are made below, before anything reads it. */
 		let profile!: Profile
@@ -756,7 +762,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const tearingDown = () => windowClosing || window.isDestroyed()
 		let agent: AgentState = {
 			enabled:
-				process.env.BARK_CONTROL === "0" ? false : savedAgent.read(yield* storage.read(agentFile)),
+				process.env.BARK_CONTROL === "0"
+					? false
+					: savedAgent.read(yield* storage.load(agentFile, savedAgent.readable)),
 			clients: 0,
 			driving: [],
 		}
@@ -1182,6 +1190,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (tearingDown()) return
 			publishedAt = performance.now()
 			const encoded = encodeState(state())
+			// The icons that state shows are kept; past the limits, the others may go (`favicons.ts`).
+			icons.settle()
 
 			// The palette searches the history, which goes to its view alone, before the state that opens it, and
 			// again only once it changed.
@@ -2444,7 +2454,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const saveThemes = () => {
 			themesSave.restart(
 				THEME_SAVE_DELAY_MS,
-				Effect.suspend(() => storage.write(themesFile, savedThemes.write(themes))),
+				Effect.suspend(() => storage.save(themesFile, savedThemes.write(themes))),
 			)
 		}
 
@@ -4785,7 +4795,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// A profile from before extensions could be pinned keeps them all in the address bar.
 				if (Option.isNone(saved.pinned)) {
 					owner.pinned = new Set(profileSession.extensions.list().map((each) => each.id))
-					yield* storage.write(
+					yield* storage.save(
 						pinnedExtensionsFile(owner),
 						savedPinnedExtensions.write(owner.pinned),
 					)
@@ -4801,13 +4811,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			yield* storage.makeDirectory(dir)
 			yield* archiveStore.open(meta.id, dir)
 			return yield* makeProfile(meta, {
-				liveFolders: savedLiveFolders.read(yield* storage.read(join(dir, savedLiveFolders.name))),
+				liveFolders: savedLiveFolders.read(
+					yield* storage.load(join(dir, savedLiveFolders.name), savedLiveFolders.readable),
+				),
 				pinned: savedPinnedExtensions.read(
-					yield* storage.read(join(dir, savedPinnedExtensions.name)),
+					yield* storage.load(
+						join(dir, savedPinnedExtensions.name),
+						savedPinnedExtensions.readable,
+					),
 				),
 				decisions: decodeDecisions(yield* storage.read(join(dir, "site-permissions.json"))),
-				history: savedHistory.read(yield* storage.read(join(dir, savedHistory.name))),
-				boosts: savedBoosts.read(yield* storage.read(join(dir, savedBoosts.name))),
+				history: savedHistory.read(
+					yield* storage.load(join(dir, savedHistory.name), savedHistory.readable),
+				),
+				boosts: savedBoosts.read(
+					yield* storage.load(join(dir, savedBoosts.name), savedBoosts.readable),
+				),
 			})
 		})
 		/** One profile is made at a time, so the next one's name, theme and icon follow from it. */
@@ -4994,8 +5013,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		window.setButtonsVisible(buttonsVisible())
 		// Saved while the pages still answer, before closing makes them unreadable.
 		window.beforeClose(() => {
-			save(writeFileSync)
-			saveHistory(writeFileSync)
+			save(storage.saveNow)
+			saveHistory(storage.saveNow)
 			windowClosing = true
 			stopAnimation()
 			overlayDeadline.cancel()
@@ -5136,7 +5155,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		engine.loadUi(overlayView, OVERLAY_QUERY)
 
 		for (const each of profiles) {
-			const saved = savedTabs.read(yield* storage.read(join(each.dir, savedTabs.name)))
+			const saved = savedTabs.read(
+				yield* storage.load(join(each.dir, savedTabs.name), savedTabs.readable),
+			)
 			// The snapshots its tabs left last time, which they show as they wake; those of tabs gone since go.
 			const snapshotDir = join(each.dir, SNAPSHOT_DIR)
 			const snapshotNames = yield* storage.list(snapshotDir)
@@ -5191,7 +5212,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			each.pinnedTree = treeOfSaved(entries)
 			settlePinned(each)
 			each.savedSnapshot = savedTabs.write(saved)
-			const closed = savedClosedTabs.read(yield* storage.read(join(each.dir, savedClosedTabs.name)))
+			const closed = savedClosedTabs.read(
+				yield* storage.load(join(each.dir, savedClosedTabs.name), savedClosedTabs.readable),
+			)
 			each.closed = closed.map(({ history, ...tab }) => ({
 				...tab,
 				history:
@@ -5226,8 +5249,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		yield* fetchLiveFolders.pipe(Effect.repeat(Schedule.spaced(LIVE_FOLDER_REFRESH)), Effect.forkScoped)
 		// A change saved on a delay is written before the browser quits.
 		desktop.beforeQuit(() => {
-			save(writeFileSync)
-			saveHistory(writeFileSync)
+			save(storage.saveNow)
+			saveHistory(storage.saveNow)
 		})
 		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
 		// The first launch's onboarding offers what Arc has, so Arc is read while the intro plays.

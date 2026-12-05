@@ -1,8 +1,9 @@
 /**
  * What the browser saves besides its profiles, permissions and downloads, each as the JSON file it is kept
  * in: the file's name, what its text reads as (a missing file, or one that is not what this writes, reads
- * as the value a first launch has) and the text to write. Pure, so it is tested without Electron;
- * `storage.ts` does the reading and writing.
+ * as the value a first launch has), how much of it can be read (`recovery.ts`) and the text to write. A
+ * file that is a list is read entry by entry, so one entry this build cannot read costs that entry alone.
+ * Pure, so it is tested without Electron; `storage.ts` does the reading and writing.
  */
 import {
 	AddressBarPlace,
@@ -13,8 +14,9 @@ import {
 	SIDEBAR_WIDTH,
 } from "@bark/protocol"
 import { Option, Schema } from "effect"
-import { SavedLiveFolders } from "./live-folders.ts"
-import { MAX_CLOSED_TABS, SavedClosedTab, SavedTabs } from "./tabs.ts"
+import { SavedLiveFolder, SavedLiveFolders } from "./live-folders.ts"
+import { listOf, wholly } from "./recovery.ts"
+import { MAX_CLOSED_TABS, SavedClosedTab, SavedTabs, SavedTabsEntry } from "./tabs.ts"
 import { NO_SAVED_THEMES, normalize, SavedThemes } from "./themes.ts"
 
 const LayoutJson = Schema.fromJsonString(
@@ -60,6 +62,7 @@ export const savedLayout = {
 				confirmQuit: layout.confirmQuit ?? true,
 			}),
 		}),
+	readable: wholly(decodeLayout),
 	write: Schema.encodeSync(LayoutJson),
 }
 
@@ -71,6 +74,7 @@ export const savedIntro = {
 	name: "intro.json",
 	read: (text: string | undefined) =>
 		Option.match(decodeSeenIntro(text), { onNone: () => false, onSome: ({ played }) => played }),
+	readable: wholly(decodeSeenIntro),
 	write: Schema.encodeSync(SeenIntroJson),
 }
 
@@ -82,6 +86,7 @@ export const savedAgent = {
 	name: "agent.json",
 	read: (text: string | undefined) =>
 		Option.match(decodeAgent(text), { onNone: () => true, onSome: ({ enabled }) => enabled }),
+	readable: wholly(decodeAgent),
 	write: Schema.encodeSync(AgentJson),
 }
 
@@ -100,7 +105,8 @@ export type SavedTelemetry = typeof TelemetryJson.Type
 
 /**
  * The install's anonymous id and whether usage is shared (`telemetry.ts`). A first launch shares; a file
- * that is there but cannot be read does not, so a choice to stop is never undone by a damaged file.
+ * that is there but cannot be read does not, so a choice to stop is never undone by a damaged file (unless
+ * its backup can be read, which has the choice).
  */
 export const savedTelemetry = {
 	name: "telemetry.json",
@@ -110,6 +116,7 @@ export const savedTelemetry = {
 			enabled: text === undefined,
 			version: null,
 		})),
+	readable: wholly(decodeTelemetry),
 	write: Schema.encodeSync(TelemetryJson),
 }
 
@@ -121,44 +128,48 @@ export const savedThemes = {
 	name: "themes.json",
 	read: (text: string | undefined): SavedThemes =>
 		Option.match(decodeThemes(text), { onNone: () => NO_SAVED_THEMES, onSome: normalize }),
+	readable: wholly(decodeThemes),
 	write: Schema.encodeSync(ThemesJson),
 }
 
-const TabsJson = Schema.fromJsonString(SavedTabs)
-const decodeTabs = Schema.decodeUnknownOption(TabsJson)
+const tabs = listOf(Schema.decodeUnknownOption(SavedTabsEntry))
 
-/** A profile's tabs, Favorites, Pinned and Today, in the sidebar's order. */
+/**
+ * A profile's tabs, Favorites, Pinned and Today, in the sidebar's order. A folder left out leaves its tabs
+ * at the top of Pinned (`treeOfSaved`).
+ */
 export const savedTabs = {
 	name: "sidebar.json",
-	read: (text: string | undefined): SavedTabs => Option.getOrElse(decodeTabs(text), () => []),
-	write: Schema.encodeSync(TabsJson),
+	read: (text: string | undefined): SavedTabs => tabs.read(text),
+	readable: tabs.readable,
+	write: Schema.encodeSync(Schema.fromJsonString(SavedTabs)),
 }
 
-const ClosedTabsJson = Schema.fromJsonString(Schema.Array(SavedClosedTab))
-const decodeClosedTabs = Schema.decodeUnknownOption(ClosedTabsJson)
+const closedTabs = listOf(Schema.decodeUnknownOption(SavedClosedTab))
 
 /** A profile's closed tabs, the last on top, which ⇧⌘T brings back. */
 export const savedClosedTabs = {
 	name: "closed-tabs.json",
 	read: (text: string | undefined): ReadonlyArray<SavedClosedTab> =>
-		Option.getOrElse(decodeClosedTabs(text), () => []).slice(-MAX_CLOSED_TABS),
-	write: Schema.encodeSync(ClosedTabsJson),
+		closedTabs.read(text).slice(-MAX_CLOSED_TABS),
+	readable: closedTabs.readable,
+	write: Schema.encodeSync(Schema.fromJsonString(Schema.Array(SavedClosedTab))),
 }
 
-const LiveFoldersJson = Schema.fromJsonString(SavedLiveFolders)
-const decodeLiveFolders = Schema.decodeUnknownOption(LiveFoldersJson)
-const encodeLiveFolders = Schema.encodeSync(LiveFoldersJson)
+const liveFolders = listOf(Schema.decodeUnknownOption(SavedLiveFolder))
+const encodeLiveFolders = Schema.encodeSync(Schema.fromJsonString(SavedLiveFolders))
 
 /** A profile's live folders. Their items are not saved: read back, each waits for its first read. */
 export const savedLiveFolders = {
 	name: "live-folders.json",
 	read: (text: string | undefined): Array<Omit<LiveFolder, "profile">> =>
-		Option.getOrElse(decodeLiveFolders(text), () => []).map((saved) => ({
+		liveFolders.read(text).map((saved) => ({
 			...saved,
 			status: "Loading",
 			error: null,
 			items: [],
 		})),
+	readable: liveFolders.readable,
 	write: (folders: ReadonlyArray<Omit<LiveFolder, "profile">>) =>
 		encodeLiveFolders(
 			folders.map(({ id, source, name, collapsed }) => ({ id, source, name, collapsed })),
@@ -177,20 +188,16 @@ export const savedPinnedExtensions = {
 	name: "extensions.json",
 	read: (text: string | undefined): Option.Option<ReadonlySet<string>> =>
 		Option.map(decodePinnedExtensions(text), ({ pinned }) => new Set(pinned)),
+	readable: wholly(decodePinnedExtensions),
 	write: (pinned: ReadonlySet<string>) => encodePinnedExtensions({ pinned: [...pinned] }),
 }
 
-const HistoryJson = Schema.fromJsonString(Schema.Array(HistoryEntry))
-/** Each entry on its own, so one that is not what this writes costs that entry, not the whole history. */
-const decodeEntries = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Unknown)))
-const decodeEntry = Schema.decodeUnknownOption(HistoryEntry)
+const history = listOf(Schema.decodeUnknownOption(HistoryEntry))
 
 /** A profile's browsing history, newest first (`@bark/protocol`'s `history.ts`). */
 export const savedHistory = {
 	name: "history.json",
-	read: (text: string | undefined): ReadonlyArray<HistoryEntry> =>
-		Option.getOrElse(decodeEntries(text), () => []).flatMap((each) =>
-			Option.match(decodeEntry(each), { onNone: () => [], onSome: (entry) => [entry] }),
-		),
-	write: Schema.encodeSync(HistoryJson),
+	read: (text: string | undefined): ReadonlyArray<HistoryEntry> => history.read(text),
+	readable: history.readable,
+	write: Schema.encodeSync(Schema.fromJsonString(Schema.Array(HistoryEntry))),
 }

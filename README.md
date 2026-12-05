@@ -59,7 +59,9 @@ As in Arc, a tab only has a page while it is needed. Favorites and Pinned tabs c
 (and arrive asleep from an import), as their URL, title and icon, and load when first selected. A tab left
 unseen for an hour goes back to sleep, keeping its history, unless it is playing sound, has developer tools
 open, or is what a profile shows. The shell sends the UI the browser's state at most once a frame, and
-serves inline (`data:`) icons at short `bark-icon:` URLs instead of sending them every time.
+serves inline (`data:`) icons at short `bark-icon:` URLs instead of sending them every time. It keeps up to
+a thousand of them (8 MB), letting the least recently shown go first but never one the state last sent
+shows; one seen again comes back at the same URL (`apps/shell/src/favicons.ts`).
 
 ## The Archive
 
@@ -186,6 +188,17 @@ and the active profile's icon to edit its theme; right-click either for the prof
 theme, delete). The plus by the icons turns into a cross and opens a menu above it, as in Arc's: New Profile (in the next preset theme no profile has), Edit Theme…, Import from Arc… and New Tab; the arrow keys and Enter work in it, and the plus, Escape or a press outside closes it. The
 list is `profiles.json`; the default profile keeps its files where they always were, and every other one
 lives in `profiles/<id>/` with a partition of its own. Themes are shared by every profile (`themes.json`).
+
+Every file in the profile is written whole or not at all (`apps/shell/src/storage.ts`): to a hidden file
+beside it, flushed to disk, then renamed over it, one write at a time, so a crash or a full disk leaves the
+old file or the new one and an older write never lands after a newer one, not even the one made at once
+as the browser quits. Each write of a JSON file keeps the version it replaces as `<name>.bak`. Reading one
+back, a file Bark cannot read at all is kept beside it as `<name>.corrupt-<time>` and its `.bak` is used
+instead when that can be read; without one, it starts over as on a first launch (but for `telemetry.json`,
+which then counts as off). A file that is a list (the tabs, closed tabs, Archive, history, profiles, live
+folders, boosts and downloads) is read entry by entry: an entry this Bark cannot read, one a later Bark
+wrote say, is left out and the rest are kept, with the file as it was kept beside it once
+(`apps/shell/src/recovery.ts`). Each of these is logged by the file's name alone.
 
 ## The command palette
 
@@ -505,7 +518,10 @@ random id for the install kept in `telemetry.json`:
   connecting. `usage.ts` decides what is sent, and never sends a page's address or title, a name, an
   extension's id or anything typed.
 - **Spans and logs.** The shell's own spans (`Browser.startProfile`, `Arc.readLibrary`…) and its warnings
-  and errors, with their stacks, so a failure on someone's Mac can be seen. Every string in them is
+  and errors, with their stacks, so a failure on someone's Mac can be seen. An exception or rejection
+  nothing caught is logged as an error too, the first 20 of a run (`failures.ts`). A failure to start is
+  not sent: Bark says so in a dialog, writes what happened to `startup-error.log` in its logs folder
+  (`~/Library/Logs/Bark` on a Mac) and quits, rather than running on with no window. Every string in them is
   scrubbed before it leaves (`scrub.ts`): Bark's own folders read `<userData>` and `<app>`, any other path
   where a user's things are reads `…`, an address keeps only its scheme (and its host when it is one of
   Bark's own), and IP addresses, failed hosts and emails are replaced. Attributes about the machine

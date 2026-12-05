@@ -18,12 +18,13 @@ import {
 	type HostWindow,
 	type Page,
 } from "./engine/Engine.ts"
+import { listOf } from "./recovery.ts"
 import { Storage } from "./storage.ts"
 import { makeTimer } from "./timers.ts"
 
-const SavedDownloadsJson = Schema.fromJsonString(Schema.Array(SavedDownload))
-const decodeSavedDownloads = Schema.decodeUnknownOption(SavedDownloadsJson)
-const encodeSavedDownloads = Schema.encodeSync(SavedDownloadsJson)
+/** Read entry by entry, so one download this build cannot read costs that one alone. */
+const savedDownloads = listOf(Schema.decodeUnknownOption(SavedDownload))
+const encodeSavedDownloads = Schema.encodeSync(Schema.fromJsonString(Schema.Array(SavedDownload)))
 
 /** Progress arrives many times a second; the UI hears of it at most this often. */
 const PROGRESS_INTERVAL_MS = 100
@@ -59,10 +60,10 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 	const context = yield* Effect.context<never>()
 	const runFork = Effect.runForkWith(context)
 	const savedFile = join(desktop.path("userData"), "downloads.json")
-	let downloads: Array<SavedDownload> = Option.match(decodeSavedDownloads(yield* storage.read(savedFile)), {
-		onNone: () => [],
-		onSome: (saved) => restoredDownloads(saved, existsSync),
-	})
+	let downloads: Array<SavedDownload> = restoredDownloads(
+		savedDownloads.read(yield* storage.load(savedFile, savedDownloads.readable)),
+		existsSync,
+	)
 	/** The downloads still arriving, which can be cancelled. */
 	const items = new Map<DownloadId, EngineDownload>()
 	/** Pictures (PNGs) already made, by id and size; a drag out takes the first one there is. */
@@ -74,7 +75,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 	const save = () =>
 		saving.restart(
 			SAVE_DELAY_MS,
-			Effect.suspend(() => storage.write(savedFile, encodeSavedDownloads(downloads))),
+			Effect.suspend(() => storage.save(savedFile, encodeSavedDownloads(downloads))),
 		)
 
 	/** The Dock icon's progress bar: the share of every download still arriving that has arrived. */

@@ -105,6 +105,16 @@ describe("savedTabs", () => {
 		]
 		expect(savedTabs.read(savedTabs.write(entries))).toEqual(entries)
 	})
+
+	it("leaves out an entry it cannot read, a later Bark's say, and keeps the rest", () => {
+		const effect = { url: "https://effect.website/", zone: "Pinned" as const }
+		const today = { url: "https://bark.example/", zone: "Today" as const }
+		const text = JSON.stringify([effect, { kind: "Split", id: "s" }, today])
+		expect(savedTabs.read(text)).toEqual([effect, today])
+		expect(savedTabs.readable(text)).toBe("Partial")
+		expect(savedTabs.readable(savedTabs.write([effect, today]))).toBe("Whole")
+		expect(savedTabs.readable("{")).toBe("Unreadable")
+	})
 })
 
 describe("savedClosedTabs", () => {

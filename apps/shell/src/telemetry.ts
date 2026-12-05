@@ -72,7 +72,7 @@ export class Telemetry extends Context.Service<Telemetry>()("bark/Telemetry", {
 		const storage = yield* Storage
 		const desktop = yield* Desktop
 		const file = join(desktop.path("userData"), savedTelemetry.name)
-		const saved = savedTelemetry.read(yield* storage.read(file))
+		const saved = savedTelemetry.read(yield* storage.load(file, savedTelemetry.readable))
 		const installId = saved.installId ?? randomUUID()
 		const version = desktop.version
 		const on = reports(desktop.isPackaged)
@@ -115,7 +115,7 @@ export class Telemetry extends Context.Service<Telemetry>()("bark/Telemetry", {
 		)
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 
-		const save = () => storage.write(file, savedTelemetry.write({ installId, enabled, version }))
+		const save = () => storage.save(file, savedTelemetry.write({ installId, enabled, version }))
 		const send = (usage: Usage) =>
 			sharing()
 				? events.track(usage.name, { userId: installId, attributes: usage.attributes })

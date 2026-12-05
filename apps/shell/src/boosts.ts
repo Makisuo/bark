@@ -10,6 +10,7 @@
  */
 import { Boost, type BoostColors, type BoostFont, type BoostId, type BoostTint } from "@bark/protocol"
 import { Match, Option, Schema } from "effect"
+import { entryWise } from "./recovery.ts"
 
 /** BOUNDARY: each entry is read on its own, so one this cannot read does not lose the others. */
 const FileJson = Schema.fromJsonString(Schema.Struct({ boosts: Schema.Array(Schema.Unknown) }))
@@ -25,6 +26,10 @@ export const savedBoosts = {
 			onNone: () => [],
 			onSome: ({ boosts }) => boosts.flatMap((entry) => Option.toArray(decodeBoost(entry))),
 		}),
+	readable: entryWise(
+		(text) => Option.map(decodeFile(text), ({ boosts }) => boosts),
+		(entry) => Option.isSome(decodeBoost(entry)),
+	),
 	write: (boosts: ReadonlyArray<Boost>) => encodeBoosts({ boosts }),
 }
 
