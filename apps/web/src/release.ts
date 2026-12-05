@@ -30,7 +30,7 @@ export type AssetNames = "Versioned" | "Stable"
  * from the first release the current Release workflow publishes, then `Stable`, which links to whichever
  * release is latest.
  */
-export const ASSET_NAMES: AssetNames = "Versioned"
+export const ASSET_NAMES: AssetNames = "Stable"
 
 /** Where the page lives, which its head names as canonical and the picture shared with a link is under. */
 export const SITE_URL = "https://barkbrowser.com/"
