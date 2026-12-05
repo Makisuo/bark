@@ -56,11 +56,12 @@ jobs:
               run: bun apps/shell/scripts/package.ts ${{ matrix.platform }} ${{ matrix.arch }}
             - name: Check Electron's fuses
               shell: bash
+              # The packed app's own name on each: Git Bash on Windows would find `bark` as `Bark.exe` too.
+              env:
+                  APP: ${{ matrix.platform == 'win' && 'release/win-unpacked/Bark.exe' || format('release/linux-{0}unpacked/bark', matrix.arch == 'arm64' && 'arm64-' || '') }}
               run: |
-                  shopt -s nullglob
-                  apps=(release/*-unpacked/Bark.exe release/*-unpacked/bark)
-                  (( ${#apps[@]} )) || { echo "::error::no packed app to check"; exit 1; }
-                  for app in "${apps[@]}"; do bun apps/shell/scripts/fuses.ts --check "$app"; done
+                  [[ -f $APP ]] || { echo "::error::no packed app at $APP"; ls release; exit 1; }
+                  bun apps/shell/scripts/fuses.ts --check "$APP"
             # electron-builder's install script copies the profile to /etc/apparmor.d/bark and loads it, so
             # Chromium's sandbox can make its user namespace on Ubuntu 24.04 and later. Fail if an upgrade drops it.
             - name: Check the .deb's AppArmor profile
