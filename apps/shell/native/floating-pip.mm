@@ -6,6 +6,11 @@
 // Electron's own `ElectronNSPanel` (a `BrowserWindow` of type `panel`) is one: its style mask reports
 // `NSWindowStyleMaskNonactivatingPanel`, and its Spaces behaviour always includes full-screen ones.
 //
+// It must be one before it first comes on screen: the window server takes a window's kind as it is first
+// ordered in, and a window made a panel after that shows only on a full-screen Space created while it was
+// up, not on one switched to. Chromium gives the player its level before showing it, so that is where it
+// is caught.
+//
 // The player's window is already observed (Key-Value Observing gave it a class of its own), so its class
 // cannot be swapped for a subclass. Its class's methods are wrapped instead, and the wrappers change
 // only windows marked as the player.
@@ -13,7 +18,6 @@
 // A Node-API module with no exports: loading it starts the watch. It declares the one entry point Node
 // looks for instead of including Node's headers, which the build does not have.
 #import <AppKit/AppKit.h>
-#import <objc/message.h>
 #import <objc/runtime.h>
 
 typedef struct napi_env__* napi_env;
@@ -91,21 +95,19 @@ static void Float(NSWindow* window) {
 	WrapOnce(object_getClass(window));
 	objc_setAssociatedObject(window, &kFloatingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	[window setCollectionBehavior:[window collectionBehavior]];
-	// Tells the window server now, for a window already on screen, what a panel's style tells it as it
-	// is first ordered in.
-	SEL prevents = NSSelectorFromString(@"_setPreventsActivation:");
-	if ([window respondsToSelector:prevents]) ((void (*)(id, SEL, BOOL))objc_msgSend)(window, prevents, YES);
 }
 
 extern "C" __attribute__((visibility("default"))) napi_value napi_register_module_v1(napi_env, napi_value exports) {
 	gWrapped = [NSMutableSet set];
-	// A window coming on screen changes its occlusion first, so the player is caught as it appears.
-	[[NSNotificationCenter defaultCenter] addObserverForName:NSWindowDidChangeOcclusionStateNotification
-													 object:nil
-													  queue:[NSOperationQueue mainQueue]
-												 usingBlock:^(NSNotification* note) {
-		NSWindow* window = note.object;
-		if ([window isKindOfClass:[NSWindow class]] && IsPictureInPicture(window)) Float(window);
-	}];
+	// Every one of Chromium's windows takes its level through its base class, before it is shown.
+	Class chromium = NSClassFromString(@"NativeWidgetMacNSWindow");
+	if (chromium == nil) return exports;
+	SEL setLevel = @selector(setLevel:);
+	Wrap(chromium, setLevel, ^id(IMP original) {
+		return ^(NSWindow* self, NSWindowLevel level) {
+			((void (*)(id, SEL, NSWindowLevel))original)(self, setLevel, level);
+			if (IsPictureInPicture(self)) Float(self);
+		};
+	});
 	return exports;
 }

@@ -1,6 +1,6 @@
 /**
  * Keeps Chromium's Picture in Picture player over other apps' full-screen Spaces, which Electron has no
- * API for: a small addon (`native/floating-pip.mm`, built next to `main.js`) watches for the player's
+ * API for: a small addon (`native/floating-pip.mm`, built next to `main.js`) catches the player's
  * window and makes it a panel macOS allows there. Without the addon, or off macOS, the player still
  * floats over ordinary windows, as Chromium has it.
  */

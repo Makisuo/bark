@@ -55,6 +55,14 @@ const dropped = () => new Response("{}", { status: 200, headers: { "content-type
 const asFetch = (post: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) =>
 	Object.assign(post, { preconnect: globalThis.fetch.preconnect }) satisfies typeof globalThis.fetch
 
+/**
+ * `layer` posting with `fetch`, built on its own. `FetchHttpClient.layer` keeps the context it is built in
+ * and layers are shared by reference, so built with the rest it would hand this `fetch` to every other
+ * client in Bark (GitHub's searches got the dropped `{}` and failed to decode).
+ */
+export const ownFetch = <A, E, R>(layer: Layer.Layer<A, E, R>, fetch: typeof globalThis.fetch) =>
+	Layer.fresh(layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))))
+
 /** Whether this Bark reports at all, the user's choice aside. */
 const reports = (isPackaged: boolean) =>
 	process.env.BARK_TELEMETRY !== "0" && (isPackaged || process.env.BARK_TELEMETRY === "1")
@@ -98,8 +106,9 @@ export class Telemetry extends Context.Service<Telemetry>()("bark/Telemetry", {
 
 		const events = Context.get(
 			yield* Layer.build(
-				MapleEvents.layer({ serviceName: "bark", endpoint: EVENTS_URL, ingestKey: PROXY_KEY }).pipe(
-					Layer.provide(Layer.succeed(FetchHttpClient.Fetch, eventsFetch)),
+				ownFetch(
+					MapleEvents.layer({ serviceName: "bark", endpoint: EVENTS_URL, ingestKey: PROXY_KEY }),
+					eventsFetch,
 				),
 			),
 			MapleEvents.MapleEvents,
@@ -180,7 +189,7 @@ export const TelemetryExport = Layer.unwrap(
 			loggerExportInterval: "5 seconds",
 			// Bark records no metrics, and `exportFetch` drops them: this keeps the exporter from waking for them.
 			metricsExportInterval: "1 hour",
-		}).pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, telemetry.exportFetch)))
+		}).pipe((layer) => ownFetch(layer, telemetry.exportFetch))
 		// Spans and logs wait a few seconds to go in a batch: the quit waits for those still waiting.
 		const flushOnQuit = Layer.effectDiscard(
 			Effect.map(OtlpExporter.Flusher, (flusher) => desktop.holdQuit(flusher.flush)),
