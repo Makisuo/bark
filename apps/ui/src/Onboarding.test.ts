@@ -108,7 +108,7 @@ const InstantStepExit = WaitForStepExit.toLayer(
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 const usageSwitch = HtmlLocator.role("switch", { name: /^Share anonymous usage/ })
 /** Whether the welcome's switch for sharing usage reads as on: it is the one switch the step has. */
-const switchedOn = (root: { readonly query: (locator: Locator.Locator) => unknown }) =>
+const switchedOn = (root: { readonly query: (locator: Locator.Locator) => TestHost.TestNode | undefined }) =>
 	root.query(Locator.attr("aria-checked", "true")) !== undefined
 
 const mount = (rehearsing: boolean) => TestHost.mount(OnboardingNoDeps, { rehearsing })
