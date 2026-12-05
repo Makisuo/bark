@@ -633,13 +633,13 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 				)
 				for (const id of options.preinstall) {
 					if (extensions.has(id)) continue
-					yield* extensions
-						.install(id)
-						.pipe(
-							Effect.catch((error) =>
-								Effect.logWarning(`Could not install extension ${id}`, error),
-							),
-						)
+					yield* extensions.install(id).pipe(
+						// Without its id, which the logs never carry (`usage.ts`), and the error's own
+						// that says it again.
+						Effect.catch((error) =>
+							Effect.logWarning("Could not install a preinstalled extension", error.cause),
+						),
+					)
 				}
 			}),
 			clearData: (origin) =>
