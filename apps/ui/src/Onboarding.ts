@@ -1,6 +1,7 @@
 /**
  * The onboarding, after Arc's: the few steps a first launch takes between the intro and the browser. A
- * welcome, what to bring over from Arc, a theme, and being the default browser, each one screen with one
+ * welcome, what to bring over from Arc, then from Chrome and its kind, a theme, and being the default
+ * browser, each one screen with one
  * thing to decide, on the intro's own paper (`Intro.ts` draws the cover and the mark, and this the step
  * under it). Which steps a launch has is `onboarding-steps.ts`'s to say.
  *
@@ -8,7 +9,8 @@
  * from Arc…, the theme editor, Make Bark the Default Browser), so what was skipped is still there later.
  * The import is the sheet's (`ArcImport.ts`) in three ticks: the shell reads Arc as the intro starts and
  * says how far it is in `BrowserState.arcImport`, and an import left running carries on behind the
- * steps after it, and behind the browser.
+ * steps after it, and behind the browser. Chrome's step is its sheet's (`ChromiumImport.ts`) the same way,
+ * with `BrowserState.chromiumImport`.
  *
  * Return is the step's main button wherever the keyboard is, as it is in the sheet. A step leaves before
  * the next one shows, and when the last one has, this tells the intro, which opens the window.
@@ -25,6 +27,10 @@ import {
 	type ArcLibrary,
 	type ArcSelection,
 	ArcImport as ArcImportStage,
+	ChromiumImport as ChromiumImportStage,
+	type ChromiumImportStep,
+	type ChromiumProfile,
+	type ChromiumSelection,
 	type Backdrop,
 	backdropOf,
 	BrowserState,
@@ -47,6 +53,21 @@ import {
 	skippedLineOf,
 	STEP_LINES,
 } from "./arc-library.ts"
+import {
+	CHROMIUM_STEP_LINES,
+	type ChromiumDone,
+	chromiumDoneLineOf,
+	chromiumDoneTitleOf,
+	chromiumImportLabelOf,
+	type ChromiumLeft,
+	chromiumSelectionOf,
+	chromiumSkippedLineOf,
+	choicesOf,
+	contentsOf,
+	isNothingPicked,
+	pickedOf,
+	profileLabelOf,
+} from "./chromium-library.ts"
 import { type Glyph, Icon } from "./Icon.ts"
 import {
 	type ArcParts,
@@ -67,6 +88,10 @@ import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
 const ArcPart = Schema.Literals(["Tabs", "SignIns", "Extensions"])
 type ArcPart = typeof ArcPart.Type
 
+/** One of the two things the step for Chrome and its kind offers. */
+const ChromiumPart = Schema.Literals(["Bookmarks", "History"])
+type ChromiumPart = typeof ChromiumPart.Type
+
 const OnboardingMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
 	/** A click on the step's main button, or Return anywhere on the step. */
@@ -74,6 +99,8 @@ const OnboardingMessage = UiSchema.TaggedEnum({
 	ClickedNotNow: {},
 	PressedEnterOnNotNow: {},
 	ClickedArcPart: { part: ArcPart },
+	ClickedChromiumPart: { part: ChromiumPart },
+	ClickedChromiumProfile: { id: Schema.String },
 	ClickedTheme: { id: ThemeId },
 	CompletedWaitForStepExit: {},
 })
@@ -100,6 +127,13 @@ const OnboardingModel = Schema.Struct({
 	arcExtensions: Schema.Boolean,
 	/** Import was pressed and the shell has not said it started yet. */
 	importing: Schema.Boolean,
+	/** The profile of Chrome or its kind picked, or `null` for the first found. */
+	chromiumPicked: Schema.NullOr(Schema.String),
+	/** What of it is ticked. Everything is, until it is unticked. */
+	chromiumBookmarks: Schema.Boolean,
+	chromiumHistory: Schema.Boolean,
+	/** Its Import was pressed and the shell has not said it started yet. */
+	chromiumImporting: Schema.Boolean,
 	/** The last step has left: nothing here acts any more while the intro opens the window. */
 	finished: Schema.Boolean,
 })
@@ -137,6 +171,8 @@ export class WaitForStepExit extends Command.Service<WaitForStepExit>()("onboard
 }
 
 const importFromArc = (selection: ArcSelection) => send(ShellCommand.cases.ImportFromArc.make({ selection }))
+const importFromChromium = (selection: ChromiumSelection) =>
+	send(ShellCommand.cases.ImportFromChromium.make({ selection }))
 const makeDefault = send(ShellCommand.cases.RunAction.make({ id: "MakeDefaultBrowser" }))
 const selectTheme = (id: ThemeId) => send(ShellCommand.cases.SelectTheme.make({ id }))
 
@@ -150,9 +186,19 @@ const partsOf = (model: OnboardingModel): ArcParts => ({
 	extensions: model.arcExtensions,
 })
 
+/** How far the import from Chrome and its kind is. Until the shell says, it is still looking. */
+const chromiumStageOf = (model: OnboardingModel): ChromiumImportStage =>
+	model.browser?.chromiumImport ?? ChromiumImportStage.cases.Scanning.make({})
+
+const chromiumLeftOf = (model: OnboardingModel): ChromiumLeft => ({
+	picked: model.chromiumPicked,
+	leftBookmarks: !model.chromiumBookmarks,
+	leftHistory: !model.chromiumHistory,
+})
+
 /** What the step's main button does and says, which Return does too. */
 interface Primary {
-	readonly action: "Advance" | "Import" | "MakeDefault" | "Wait"
+	readonly action: "Advance" | "Import" | "ImportChromium" | "MakeDefault" | "Wait"
 	readonly label: string
 }
 
@@ -180,10 +226,30 @@ const arcPrimaryOf = (model: OnboardingModel): Primary => {
 	})
 }
 
+const chromiumPrimaryOf = (model: OnboardingModel): Primary => {
+	const onward: Primary = { action: "Advance", label: onwardOf(model) }
+	return ChromiumImportStage.match(chromiumStageOf(model), {
+		Scanning: (): Primary => ({ action: "Wait", label: "Looking…" }),
+		Ready: ({ profiles }): Primary => {
+			const profile = pickedOf(chromiumLeftOf(model), profiles)
+			if (profile === null) return onward
+			if (model.chromiumImporting) return { action: "Wait", label: "Importing…" }
+			const selection = chromiumSelectionOf(chromiumLeftOf(model), profile)
+			return {
+				action: isNothingPicked(selection) ? "Wait" : "ImportChromium",
+				label: chromiumImportLabelOf(selection, profile),
+			}
+		},
+		Importing: () => onward,
+		Done: () => onward,
+	})
+}
+
 const primaryOf = (model: OnboardingModel): Primary =>
 	Match.value(model.step).pipe(
 		Match.when("Welcome", (): Primary => ({ action: "Advance", label: "Get Started" })),
 		Match.when("Arc", () => arcPrimaryOf(model)),
+		Match.when("Chromium", () => chromiumPrimaryOf(model)),
 		Match.when("Theme", (): Primary => ({ action: "Advance", label: onwardOf(model) })),
 		Match.when("Default", (): Primary =>
 			model.browser?.defaultBrowser === true
@@ -197,6 +263,14 @@ const primaryOf = (model: OnboardingModel): Primary =>
 const selectionNowOf = (model: OnboardingModel): ArcSelection | null => {
 	const stage = stageOf(model)
 	return stage._tag === "Ready" ? selectionOf(leftOf(partsOf(model), stage.library), stage.library) : null
+}
+
+/** What the step for Chrome and its kind sends now, or `null` before the shell has found any. */
+const chromiumSelectionNowOf = (model: OnboardingModel): ChromiumSelection | null => {
+	const stage = chromiumStageOf(model)
+	if (stage._tag !== "Ready") return null
+	const profile = pickedOf(chromiumLeftOf(model), stage.profiles)
+	return profile === null ? null : chromiumSelectionOf(chromiumLeftOf(model), profile)
 }
 
 /** Leaves the step for the next one, or for the browser after the last. */
@@ -213,10 +287,12 @@ const changedBrowserState = OnboardingDef.update("ChangedBrowserState", ($, { st
 			browser: state,
 			// The shell has taken the import up once Arc is no longer waiting to be chosen from.
 			importing: (importing) => importing && state.arcImport?._tag === "Ready",
+			chromiumImporting: (importing) => importing && state.chromiumImport?._tag === "Ready",
 		}),
 	)
 	// Asked about an Arc that turns out not to be there, or to have nothing: the step goes by itself.
 	if ($.model.step === "Arc" && factsOf(state).arc === "Absent") return $.combine(arrived, leave)
+	if ($.model.step === "Chromium" && factsOf(state).chromium === "Absent") return $.combine(arrived, leave)
 	return $.model.browser === null && !$.props.rehearsing
 		? $.combine(arrived).run(focusStep)
 		: $.combine(arrived)
@@ -225,10 +301,16 @@ const changedBrowserState = OnboardingDef.update("ChangedBrowserState", ($, { st
 const requestedPrimaryAction = OnboardingDef.update("RequestedPrimaryAction", ($) => {
 	if ($.model.leaving || $.model.finished) return $.model
 	const selection = selectionNowOf($.model)
+	const chromiumSelection = chromiumSelectionNowOf($.model)
 	return Match.value(primaryOf($.model).action).pipe(
 		Match.when("Advance", () => $.combine(leave)),
 		Match.when("Import", () =>
 			selection === null ? $.model : $.evolve({ importing: true }).run(importFromArc(selection)),
+		),
+		Match.when("ImportChromium", () =>
+			chromiumSelection === null
+				? $.model
+				: $.evolve({ chromiumImporting: true }).run(importFromChromium(chromiumSelection)),
 		),
 		Match.when("MakeDefault", () => $.run(makeDefault)),
 		Match.when("Wait", () => $.model),
@@ -243,6 +325,16 @@ const clickedArcPart = OnboardingDef.update("ClickedArcPart", ($, { part }) => {
 		Match.when("Tabs", () => $.evolve({ arcTabs: flip })),
 		Match.when("SignIns", () => $.evolve({ arcSignIns: flip })),
 		Match.when("Extensions", () => $.evolve({ arcExtensions: flip })),
+		Match.exhaustive,
+	)
+})
+
+const clickedChromiumPart = OnboardingDef.update("ClickedChromiumPart", ($, { part }) => {
+	if ($.model.chromiumImporting || $.model.leaving) return $.model
+	const flip = (on: boolean) => !on
+	return Match.value(part).pipe(
+		Match.when("Bookmarks", () => $.evolve({ chromiumBookmarks: flip })),
+		Match.when("History", () => $.evolve({ chromiumHistory: flip })),
 		Match.exhaustive,
 	)
 })
@@ -477,6 +569,164 @@ const Arc = (h: H, model: OnboardingModel) =>
 		Failed: () => ArcScanning(h, model),
 	})
 
+/** A profile of Chrome or its kind to pick, when there are a few: the browser, and what it has. */
+const ProfileRow = (
+	h: H,
+	profile: ChromiumProfile,
+	profiles: ReadonlyArray<ChromiumProfile>,
+	picked: boolean,
+) =>
+	h.button
+		.key(profile.id)
+		.class("ob-part", "ob-part-profile")
+		.attrs({
+			type: "button",
+			role: "radio",
+			"aria-checked": String(picked),
+			"aria-pressed": String(picked),
+		})
+		.on("click", OnboardingMessage.ClickedChromiumProfile({ id: profile.id }))
+		.children(
+			h.span
+				.class("ob-part-swatch")
+				.attr("aria-hidden", "true")
+				.children(h.span.class("ob-tile-letter").children(profile.browser.slice(0, 1))),
+			h.span
+				.class("ob-part-text")
+				.children(
+					h.span.class("ob-part-title").children(profileLabelOf(profile, profiles)),
+					h.span.class("ob-part-meta").children(contentsOf(profile)),
+				),
+			h.span.class("ob-tick").children(Icon(h, "check")),
+		)
+
+/** One of what a profile brings, and its tick. */
+const ChromiumPartRow = (
+	h: H,
+	options: {
+		readonly part: ChromiumPart
+		readonly glyph: Glyph
+		readonly title: string
+		readonly meta: string
+		readonly on: boolean
+	},
+) =>
+	h.button
+		.key(options.part)
+		.class("ob-part", `ob-part-${options.part.toLowerCase()}`)
+		.attrs({ type: "button", "aria-pressed": String(options.on) })
+		.on("click", OnboardingMessage.ClickedChromiumPart({ part: options.part }))
+		.children(
+			h.span.class("ob-part-swatch").children(Icon(h, options.glyph)),
+			h.span
+				.class("ob-part-text")
+				.children(
+					h.span.class("ob-part-title").children(options.title),
+					h.span.class("ob-part-meta").children(options.meta),
+				),
+			h.span.class("ob-tick").children(Icon(h, "check")),
+		)
+
+const ChromiumScanning = (h: H, model: OnboardingModel) => [
+	...Heading(
+		h,
+		"Looking for Chrome…",
+		"Finding your bookmarks and history in Chrome, Edge, Brave and the like.",
+	),
+	h.div
+		.class("ob-parts ob-skeleton")
+		.attr("aria-hidden", "true")
+		.children(h.span.class("ob-bone"), h.span.class("ob-bone")),
+	h.footer.class("ob-footer").children(NotNow(h), PrimaryButton(h, primaryOf(model))),
+]
+
+const ChromiumReady = (h: H, model: OnboardingModel, profiles: ReadonlyArray<ChromiumProfile>) => {
+	const left = chromiumLeftOf(model)
+	const picked = pickedOf(left, profiles)
+	// Nothing to bring after all: the step is leaving, and shows what it was looking for meanwhile.
+	if (picked === null) return ChromiumScanning(h, model)
+	const selection = chromiumSelectionOf(left, picked)
+	const choices = choicesOf(profiles)
+	return [
+		...Heading(
+			h,
+			"Bring your bookmarks",
+			`From ${profileLabelOf(picked, profiles)}, which stays exactly as it is.`,
+		),
+		choices.length > 1 &&
+			h.div
+				.class("ob-parts")
+				.attrs({ role: "radiogroup", "aria-label": "Browser" })
+				.children(
+					choices.map((profile) => ProfileRow(h, profile, profiles, profile.id === picked.id)),
+				),
+		h.div
+			.class("ob-parts", model.chromiumImporting && "importing")
+			.attrs({ role: "group", "aria-label": "What to bring over" })
+			.children(
+				picked.bookmarks > 0 &&
+					ChromiumPartRow(h, {
+						part: "Bookmarks",
+						glyph: "pin",
+						title: "Bookmarks",
+						meta: `${plural(picked.bookmarks, "bookmark", "bookmarks")}, pinned in one folder`,
+						on: selection.bookmarks,
+					}),
+				picked.history &&
+					ChromiumPartRow(h, {
+						part: "History",
+						glyph: "reopen",
+						title: "History",
+						meta: "So the address bar knows your sites",
+						on: selection.history,
+					}),
+			),
+		h.p.class("ob-note").children(Icon(h, "lock"), "Passwords and sign-ins stay where they are."),
+		h.footer.class("ob-footer").children(NotNow(h), PrimaryButton(h, primaryOf(model))),
+	]
+}
+
+const ChromiumImporting = (h: H, model: OnboardingModel, step: ChromiumImportStep) => [
+	...Heading(h, "Moving you in…", CHROMIUM_STEP_LINES[step]),
+	h.div.class("ob-progress").children(
+		h.div
+			.class("ob-bar")
+			.attrs({ role: "progressbar", "aria-label": "Import progress" })
+			.children(
+				h.span
+					.class("ob-bar-fill")
+					.style({ transform: `translateX(${((step === "Bookmarks" ? 0.35 : 0.8) - 1) * 100}%)` }),
+			),
+	),
+	h.footer
+		.class("ob-footer")
+		.children(
+			h.span.class("ob-aside").children("No need to wait: the import keeps going."),
+			PrimaryButton(h, primaryOf(model)),
+		),
+]
+
+const ChromiumFinished = (h: H, model: OnboardingModel, done: ChromiumDone) => {
+	const skipped = chromiumSkippedLineOf(done)
+	return [
+		...Heading(h, chromiumDoneTitleOf(done), chromiumDoneLineOf(done)),
+		skipped !== null && h.p.class("ob-detail ob-skipped").children(skipped),
+		done.problems.length > 0 &&
+			h.ul
+				.class("ob-problems")
+				.children(done.problems.map((problem, index) => h.li.key(String(index)).children(problem))),
+		h.footer.class("ob-footer").children(PrimaryButton(h, primaryOf(model))),
+	]
+}
+
+const Chromium = (h: H, model: OnboardingModel) =>
+	ChromiumImportStage.match(chromiumStageOf(model), {
+		Scanning: () => ChromiumScanning(h, model),
+		Ready: ({ profiles }) => ChromiumReady(h, model, profiles),
+		Importing: ({ step }) => ChromiumImporting(h, model, step),
+		Done: (done) => ChromiumFinished(h, model, done),
+	})
+
 /** The browser in small, in the theme: its sidebar on the theme's colour, and the page it frames. */
 const Preview = (h: H, backdrop: Backdrop) =>
 	h.div
@@ -554,6 +804,12 @@ const StepView = (h: H, model: OnboardingModel, browser: BrowserState) =>
 				.class("ob-step")
 				.children(Arc(h, model)),
 		),
+		Match.when("Chromium", (step) =>
+			h.div
+				.key(`${step}-${chromiumStageOf(model)._tag}`)
+				.class("ob-step")
+				.children(Chromium(h, model)),
+		),
 		Match.when("Theme", (step) =>
 			h.div
 				.key(step)
@@ -607,6 +863,21 @@ const REHEARSED_LIBRARY: ArcLibrary = {
 	extensions: [{ id: "extension", name: "Example", icon: null, installed: false }],
 }
 
+/** Two profiles, so the step draws its choice of them too, and both of what one brings. */
+const REHEARSED_PROFILES: ReadonlyArray<ChromiumProfile> = [
+	{ id: "chrome", browser: "Chrome", name: "Person 1", bookmarks: 1, history: true },
+	{ id: "edge", browser: "Edge", name: "Profile 1", bookmarks: 0, history: true },
+]
+
+const REHEARSED_CHROMIUM_DONE: ChromiumDone = {
+	_tag: "Done",
+	browser: "Chrome",
+	pinned: 1,
+	skipped: 1,
+	history: 1,
+	problems: ["Example"],
+}
+
 const REHEARSED_DONE: ArcDone = {
 	_tag: "Done",
 	favorites: 1,
@@ -646,6 +917,9 @@ const Rehearsal = (h: H, model: OnboardingModel, browser: BrowserState) => {
 		{ name: "unticked", view: ArcReady(h, unticked, REHEARSED_LIBRARY) },
 		{ name: "importing", view: ArcImporting(h, model, "Cookies", 1, 2) },
 		{ name: "finished", view: ArcFinished(h, model, REHEARSED_DONE) },
+		{ name: "chromium-ready", view: ChromiumReady(h, model, REHEARSED_PROFILES) },
+		{ name: "chromium-importing", view: ChromiumImporting(h, model, "Bookmarks") },
+		{ name: "chromium-finished", view: ChromiumFinished(h, model, REHEARSED_CHROMIUM_DONE) },
 		{ name: "theme", view: ThemeStep(h, model, browser) },
 		...kinds.map(([kind, backdrop]) => ({ name: `preview-${kind}`, view: [Preview(h, backdrop)] })),
 	]
@@ -681,6 +955,10 @@ export const OnboardingNoDeps = OnboardingDef.make({
 		arcSignIns: true,
 		arcExtensions: true,
 		importing: false,
+		chromiumPicked: null,
+		chromiumBookmarks: true,
+		chromiumHistory: true,
+		chromiumImporting: false,
 		finished: false,
 	}),
 	update: {
@@ -689,6 +967,9 @@ export const OnboardingNoDeps = OnboardingDef.make({
 		ClickedNotNow: leave,
 		PressedEnterOnNotNow: leave,
 		ClickedArcPart: clickedArcPart,
+		ClickedChromiumPart: clickedChromiumPart,
+		ClickedChromiumProfile: ($, { id }) =>
+			$.model.chromiumImporting || $.model.leaving ? $.model : $.evolve({ chromiumPicked: id }),
 		ClickedTheme: ($, { id }) => ($.model.leaving ? $.model : $.run(selectTheme(id))),
 		CompletedWaitForStepExit: completedWaitForStepExit,
 	},

@@ -1,6 +1,7 @@
 import type { ArcImport, ArcItem, ArcLibrary } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
 import { type ArcDone, importLabelOf, selectionOf } from "./arc-library.ts"
+import { chromiumPresenceOf } from "./chromium-library.ts"
 import {
 	arcPresenceOf,
 	arcTabsOf,
@@ -52,8 +53,13 @@ const done = (counts: Partial<ArcDone>): ArcDone => ({
 	...counts,
 })
 
-const facts = (arc: OnboardingFacts["arc"], defaultBrowser: boolean): OnboardingFacts => ({
+const facts = (
+	arc: OnboardingFacts["arc"],
+	defaultBrowser: boolean,
+	chromium: OnboardingFacts["chromium"] = "Absent",
+): OnboardingFacts => ({
 	arc,
+	chromium,
 	defaultBrowser,
 })
 
@@ -150,5 +156,30 @@ describe("doneLineOf", () => {
 			"Everything you picked was already in Bark, so nothing was added.",
 		)
 		expect(doneLineOf(done({ problems: ["The Keychain refused."] }))).toBe("Nothing was added to Bark.")
+	})
+})
+
+describe("the step for Chrome and its kind", () => {
+	it("comes after Arc's while the shell is looking, and when there is something to bring", () => {
+		expect(stepsOf("Welcome", facts("Present", false, "Unknown"))).toEqual([
+			"Welcome",
+			"Arc",
+			"Chromium",
+			"Theme",
+			"Default",
+		])
+		expect(nextStepOf("Welcome", facts("Absent", true, "Present"))).toBe("Chromium")
+		expect(nextStepOf("Chromium", facts("Absent", true, "Present"))).toBe("Theme")
+	})
+
+	it("is passed by when there is no such browser, or nothing in it", () => {
+		expect(chromiumPresenceOf({ _tag: "Ready", profiles: [] })).toBe("Absent")
+		expect(
+			chromiumPresenceOf({
+				_tag: "Ready",
+				profiles: [{ id: "c", browser: "Chrome", name: "Person 1", bookmarks: 0, history: false }],
+			}),
+		).toBe("Absent")
+		expect(stepsOf("Welcome", facts("Absent", true, "Absent"))).toEqual(["Welcome", "Theme"])
 	})
 })

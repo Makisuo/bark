@@ -203,6 +203,47 @@ describe("Onboarding", () => {
 			}),
 		))
 
+	it("brings the picked profile's bookmarks and history over from Chrome and its kind", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				const withChrome = (chromiumImport: BrowserState["chromiumImport"]): BrowserState => ({
+					...browser({ _tag: "NotFound" }, true),
+					chromiumImport,
+				})
+				yield* says(
+					withChrome({
+						_tag: "Ready",
+						profiles: [
+							{
+								id: "chrome",
+								browser: "Chrome",
+								name: "Person 1",
+								bookmarks: 12,
+								history: true,
+							},
+							{ id: "edge", browser: "Edge", name: "Profile 1", bookmarks: 3, history: true },
+						],
+					}),
+				)
+				yield* press("Get Started")
+				expect(root.model()?.step).toBe("Chromium")
+				// The profiles are a choice of one, as radio buttons.
+				Locator.fire(root.get(HtmlLocator.role("radio", { name: /^Edge/ })), "click")
+				yield* TestHost.settle
+				yield* press(/^History/)
+				yield* press("Import 3 Bookmarks")
+				expect(sent).toEqual([
+					{
+						_tag: "ImportFromChromium",
+						selection: { profileId: "edge", bookmarks: true, history: false },
+					},
+				])
+				yield* says(withChrome({ _tag: "Importing", step: "Bookmarks" }))
+				yield* press("Continue")
+				expect(root.model()?.step).toBe("Theme")
+			}),
+		))
+
 	it("goes past the Arc step by itself when Arc turns out not to be there", () =>
 		onboarding(({ root, says, press }) =>
 			Effect.gen(function* () {

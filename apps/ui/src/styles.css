@@ -6627,6 +6627,17 @@ button.arc-card:disabled:active {
 	--ob-to: #a48df0;
 }
 
+.ob-part-bookmarks,
+.ob-part-profile {
+	--ob-from: #4285f4;
+	--ob-to: #34a853;
+}
+
+.ob-part-history {
+	--ob-from: #2f8f7b;
+	--ob-to: #8fd0a2;
+}
+
 .ob-part-text {
 	display: flex;
 	flex: 1;
