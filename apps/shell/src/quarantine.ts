@@ -16,7 +16,7 @@ export interface DownloadSource {
 	readonly referrer: string | undefined
 }
 
-export class QuarantineFailed extends Data.TaggedError("QuarantineFailed")<{ readonly path: string }> {}
+class QuarantineFailed extends Data.TaggedError("QuarantineFailed")<{ readonly path: string }> {}
 
 /**
  * The `com.apple.quarantine` attribute's value: flags, the time in hex seconds, the app that downloaded

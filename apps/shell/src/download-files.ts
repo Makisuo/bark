@@ -9,8 +9,16 @@ import { extname } from "node:path"
 /** How many downloads the bucket remembers; older ones fall off the end. */
 export const MAX_DOWNLOADS = 100
 
-/** A download with where its file is, which only the shell knows. */
-export const SavedDownload = Schema.Struct({ ...Download.fields, path: Schema.String })
+/**
+ * A download with where its file is, which only the shell knows, and the partition of the profile's
+ * session it came in, which a retry downloads in again (none for one saved before retries, or a file Bark
+ * wrote itself).
+ */
+export const SavedDownload = Schema.Struct({
+	...Download.fields,
+	path: Schema.String,
+	partition: Schema.optionalKey(Schema.String),
+})
 export type SavedDownload = typeof SavedDownload.Type
 
 /**

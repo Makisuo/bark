@@ -26,6 +26,7 @@ import { permissionsAsked } from "../../permissions.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "../Desktop.ts"
 import { floatPictureInPicture } from "./floating-pip.ts"
+import { quitUnderway } from "./quitting.ts"
 import type { WindowTranslucency } from "@bark/protocol"
 import {
 	CaptureFailed,
@@ -98,8 +99,10 @@ const translucencyOf = (linuxTransparent: boolean): WindowTranslucency =>
 
 const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => {
 	const translucency = translucencyOf(linuxTransparent)
+	const guards: Array<() => boolean> = []
 	const closing: Array<() => void> = []
-	window.on("close", () => {
+	window.on("close", (event) => {
+		if (!quitUnderway() && !guards.every((guard) => guard())) return event.preventDefault()
 		for (const listener of closing) listener()
 	})
 	const resizing: Array<() => void> = []
@@ -139,6 +142,7 @@ const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => 
 	)
 	const host: HostWindow = {
 		events,
+		guardClose: (guard) => void guards.push(guard),
 		beforeClose: (listener) => void closing.push(listener),
 		onResize: (listener) => void resizing.push(listener),
 		addView: (view, index) => {
@@ -648,6 +652,7 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 					try: () => native.cookies.set(cookie),
 					catch: (cause) => new SessionFailed({ cause }),
 				}),
+			download: (url) => native.downloadURL(url),
 			fetch: (url) =>
 				Effect.tryPromise({
 					try: () => native.fetch(url),

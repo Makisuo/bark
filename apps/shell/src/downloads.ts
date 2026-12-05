@@ -8,7 +8,7 @@
  * runs code (`isRisky`) waits, paused, until the user keeps or discards it, and asks again before Bark
  * opens it.
  */
-import { type Download, type DownloadId, THUMBNAIL_SCHEME } from "@bark/protocol"
+import { canRetry, type Download, type DownloadId, THUMBNAIL_SCHEME } from "@bark/protocol"
 import { Effect, FileSystem, Option, Schema, Stream } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { existsSync } from "node:fs"
@@ -29,6 +29,7 @@ import {
 	forEachEvent,
 	type HostWindow,
 	type Page,
+	type Session,
 } from "./engine/Engine.ts"
 import { markDownloaded } from "./quarantine.ts"
 import { Storage } from "./storage.ts"
@@ -45,7 +46,7 @@ const SAVE_DELAY_MS = 500
 const THUMBNAIL_MIN = 16
 const THUMBNAIL_MAX = 1024
 
-const publicOf = ({ path: _path, ...download }: SavedDownload): Download => download
+const publicOf = ({ path: _path, partition: _partition, ...download }: SavedDownload): Download => download
 
 /** The site a download came from, as the questions about it name it. */
 const siteOf = (url: string) => {
@@ -65,6 +66,8 @@ export interface DownloadsOptions {
 	 * cancelled on a no: a tab an agent drives asks the user first.
 	 */
 	readonly admit: (page: Page | undefined) => Effect.Effect<boolean>
+	/** The session a retry downloads in: the one with the partition, or the profile on screen's. */
+	readonly sessionOf: (partition: string | undefined) => Session
 }
 
 /**
@@ -162,8 +165,11 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 		desktop.openPath(download.path)
 	})
 
-	/** Takes a download a profile's session started into the bucket (`SessionHandlers.download`). */
-	const track = (item: EngineDownload) => {
+	/**
+	 * Takes a download a profile's session started into the bucket (`SessionHandlers.download`); `partition`
+	 * is the session's.
+	 */
+	const track = (item: EngineDownload, partition: string) => {
 		const folder = desktop.path("downloads")
 		const arriving = new Set(downloads.filter((each) => items.has(each.id)).map((each) => each.path))
 		const name = freeName(item.suggestedName, (candidate) => {
@@ -184,6 +190,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 			totalBytes: item.totalBytes(),
 			startedAt: Date.now(),
 			path,
+			partition,
 		})
 		const progressed = () => ({
 			receivedBytes: item.receivedBytes(),
@@ -273,6 +280,18 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 		return download?.state === "Completed" && existsSync(download.path) ? download : undefined
 	}
 
+	/**
+	 * Downloads a cancelled or interrupted download again, in the session it came in. The new one takes its
+	 * place at the top of the bucket, and is asked about as any download is.
+	 */
+	const retry = (id: DownloadId) => {
+		const download = find(id)
+		if (download === undefined || !canRetry(download)) return
+		downloads = downloads.filter((each) => each.id !== id)
+		changed(true)
+		options.sessionOf(download.partition).download(download.url)
+	}
+
 	/** Forgets the download, keeping its file. */
 	const remove = (id: DownloadId) => {
 		items.get(id)?.cancel()
@@ -284,6 +303,8 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 	return {
 		track,
 		list: (): Array<Download> => downloads.map(publicOf),
+		/** How many are still arriving, which quitting would cancel. */
+		arriving: () => items.size,
 		/** Puts a file Bark wrote itself into Downloads (a screenshot) in the bucket too. */
 		addFile: (path: string) =>
 			add({
@@ -307,6 +328,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 			else desktop.openPath(desktop.path("downloads"))
 		},
 		cancel: (id: DownloadId) => items.get(id)?.cancel(),
+		retry,
 		openFolder: () => desktop.openPath(desktop.path("downloads")),
 		/** Drags the file out of the window from `page`, where the drag began. */
 		startDrag: (id: DownloadId, page: Page) => {
@@ -332,6 +354,9 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 						label: "Show in Finder",
 						run: act(() => desktop.reveal(download.path)),
 					}),
+					...(canRetry(download)
+						? [MenuItem.Action({ label: "Retry Download", run: () => retry(id) })]
+						: []),
 					MenuItem.Separator(),
 					MenuItem.Action({
 						label: "Copy Download Link",

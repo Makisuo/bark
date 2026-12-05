@@ -48,6 +48,10 @@ export const downloadProgress = (download: Download): number | null =>
 			? Math.min(1, download.receivedBytes / download.totalBytes)
 			: null
 
+/** Whether it ended without its file, and can be downloaded again from where it came. */
+export const canRetry = (download: Download) =>
+	(download.state === "Cancelled" || download.state === "Interrupted") && download.url !== ""
+
 /** Whether it is still arriving (or paused on the way). */
 export const isActive = (download: Download) =>
 	download.state === "Progressing" || download.state === "Paused"

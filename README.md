@@ -282,6 +282,13 @@ on Windows (`apps/shell/src/quarantine.ts`). Electron marks nothing itself. A ki
 like, but not archives) waits, paused, while Bark asks whether to keep it, Discard being the default, and
 Bark asks again before it opens one.
 
+A download that was cancelled or cut off (by a dropped connection, or by quitting) has Retry in the
+bucket and in its menu, which downloads it again in the profile it came from and puts it back at the
+top. Quitting with downloads in progress cancels them, so Bark asks first ("2 downloads are in progress.
+Quit anyway?"), however the quit came: ⌘Q, the Dock, closing the window, logging out or Restart to
+Update, and even when Settings says ⌘Q need not ask. Only a quit on a signal (`kill`, Ctrl+C) does not
+ask.
+
 ## Media
 
 As in Arc, while a tab other than the one on screen plays audio or video, a player sits at the sidebar's

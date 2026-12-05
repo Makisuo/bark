@@ -83,6 +83,7 @@ const COUNTED = {
 	OpenDownload: true,
 	RevealDownload: true,
 	CancelDownload: true,
+	RetryDownload: true,
 	DragDownload: true,
 	ShowDownloadMenu: false,
 	OpenDownloadsFolder: true,

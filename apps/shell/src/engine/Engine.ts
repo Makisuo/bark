@@ -306,6 +306,11 @@ export interface WindowOptions {
 /** A window of the browser's: a translucent frame the browser lays its views in. It starts hidden. */
 export interface HostWindow {
 	readonly events: Stream.Stream<WindowEvent>
+	/**
+	 * Asked as the window is closed by itself, not by the app quitting: `false` keeps it open, and the
+	 * `beforeClose` listeners are not called.
+	 */
+	readonly guardClose: (guard: () => boolean) => void
 	/** Called as the window starts to close, while its pages still answer. */
 	readonly beforeClose: (listener: () => void) => void
 	/** Called as the window's size changes, at once, so its views keep up with a live resize. */
@@ -515,6 +520,8 @@ export interface Session {
 	/** Clears the origin's cookies and storage, or everything without one. */
 	readonly clearData: (origin?: string) => Effect.Effect<void, SessionFailed>
 	readonly setCookie: (cookie: CookieDetails) => Effect.Effect<void, SessionFailed>
+	/** Downloads `url` as a link to it would, with the session's cookies; `download` hears of it. */
+	readonly download: (url: string) => void
 	/** Fetches `url` as the session's pages would, with its cookies. */
 	readonly fetch: (url: string) => Effect.Effect<Response, SessionFailed>
 }

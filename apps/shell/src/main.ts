@@ -9,6 +9,7 @@ import { serveControl } from "./control/Control.ts"
 import { CommandLineTool } from "./cli-install.ts"
 import { ElectronDesktop } from "./engine/electron/ElectronDesktop.ts"
 import { ElectronEngine } from "./engine/electron/ElectronEngine.ts"
+import { quitWithoutAsking } from "./engine/electron/quitting.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
 import { IncomingLinks, listenForLinks } from "./links.ts"
@@ -49,8 +50,9 @@ const links = listenForLinks(process.argv)
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
 /**
- * Asked to stop (`kill`, Ctrl+C), quit as the menu's Quit does. A quit that has not finished in a few
- * seconds exits anyway: a half-quit Bark would keep its profile while another one starts in it.
+ * Asked to stop (`kill`, Ctrl+C), quit as the menu's Quit does, without asking about downloads in progress:
+ * nobody may be there to answer. A quit that has not finished in a few seconds exits anyway: a half-quit
+ * Bark would keep its profile while another one starts in it.
  */
 const QUIT_DEADLINE_MS = 5_000
 let quitting = false
@@ -58,11 +60,12 @@ const quit = () => {
 	if (quitting) return
 	quitting = true
 	setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
-	app.quit()
+	quitWithoutAsking()
 }
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, quit)
-app.on("before-quit", () => {
-	if (!quitting) {
+// A quit the browser stopped to ask about downloads (`Desktop.guardQuit`) has not started yet.
+app.on("before-quit", (event) => {
+	if (!quitting && !event.defaultPrevented) {
 		quitting = true
 		setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
 	}
