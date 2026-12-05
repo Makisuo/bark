@@ -281,7 +281,9 @@ const General = (h: H, browser: BrowserState) => {
 				"Default browser",
 				browser.defaultBrowser
 					? "Bark opens the links you click in other apps."
-					: "Links you click in other apps open in another browser.",
+					: browser.defaultBrowserRoute === "Settings"
+						? "Windows has you choose it: this opens Settings at Bark, where you pick it for web links."
+						: "Links you click in other apps open in another browser.",
 				browser.defaultBrowser
 					? h.span.class("settings-status").children(Icon(h, "check"), "Bark is your default")
 					: ActionButton(h, browser, "MakeDefaultBrowser", "Make Default", true),

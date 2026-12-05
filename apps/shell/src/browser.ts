@@ -787,7 +787,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const littleArcs = new Map<LittleArcId, LittleArcWindow>()
 		let lastLittleArcId = 0
 		/** Asked of the system at launch, after Make Default Browser and whenever the window comes back. */
-		let defaultBrowser = desktop.isDefaultBrowser()
+		let defaultBrowser = yield* desktop.isDefaultBrowser
 		let extensionInstall: ExtensionInstall | null = null
 		/** The Pinned folder whose name the sidebar is editing. */
 		let renamingFolder: FolderId | null = null
@@ -979,7 +979,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			peek: peekShown(),
 			littleArcs: [...littleArcs.values()].map(littleArcOf),
 			defaultBrowser,
-			defaultBrowserRoute: "Direct",
+			defaultBrowserRoute: desktop.defaultBrowserRoute,
 			update: updater.state(),
 			usageSharing: telemetry.enabled(),
 			windowOpacity,
@@ -4081,19 +4081,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/**
 		 * Asks the system to make Bark the default browser, for http and https links. macOS asks the user to
-		 * confirm, so whether it is is asked again when the window has the focus back.
+		 * confirm and Windows has them pick Bark in Settings, so whether it is is asked again when the window
+		 * has the focus back.
 		 */
-		const makeDefaultBrowser = () => {
-			desktop.makeDefaultBrowser()
-			refreshDefaultBrowser()
-		}
+		const makeDefaultBrowser = () =>
+			void runFork(desktop.makeDefaultBrowser.pipe(Effect.andThen(Effect.sync(refreshDefaultBrowser))))
 
-		const refreshDefaultBrowser = () => {
-			const now = desktop.isDefaultBrowser()
-			if (now === defaultBrowser) return
-			defaultBrowser = now
-			publish()
-		}
+		const refreshDefaultBrowser = () =>
+			void runFork(
+				desktop.isDefaultBrowser.pipe(
+					Effect.map((now) => {
+						if (now === defaultBrowser) return
+						defaultBrowser = now
+						publish()
+					}),
+				),
+			)
 
 		/** Closes the tab's page, if it has one, and forgets it; the tab itself is the caller's. */
 		const closePage = (open: OpenTab) => {

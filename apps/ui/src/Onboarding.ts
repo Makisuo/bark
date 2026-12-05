@@ -254,7 +254,13 @@ const primaryOf = (model: OnboardingModel): Primary =>
 		Match.when("Default", (): Primary =>
 			model.browser?.defaultBrowser === true
 				? { action: "Advance", label: onwardOf(model) }
-				: { action: "MakeDefault", label: "Make Bark the Default" },
+				: {
+						action: "MakeDefault",
+						label:
+							model.browser?.defaultBrowserRoute === "Settings"
+								? "Choose Bark in Settings"
+								: "Make Bark the Default",
+					},
 		),
 		Match.exhaustive,
 	)
@@ -791,6 +797,13 @@ const Default = (h: H, model: OnboardingModel, browser: BrowserState) =>
 					"Open links in Bark",
 					"Make Bark your default browser, and links from other apps open here, in a little window that stays out of your way.",
 				),
+				browser.defaultBrowserRoute === "Settings" &&
+					h.p
+						.class("ob-note")
+						.children(
+							Icon(h, "gear"),
+							"Windows asks you to choose it there: Bark opens Settings at its own page, where you pick it for web links.",
+						),
 				h.footer.class("ob-footer").children(NotNow(h), PrimaryButton(h, primaryOf(model))),
 			]
 

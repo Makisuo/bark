@@ -281,6 +281,18 @@ describe("Onboarding", () => {
 			true,
 		))
 
+	it("says on Windows that Settings is where Bark is chosen, and opens it there", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				yield* says({ ...browser({ _tag: "NotFound" }, false), defaultBrowserRoute: "Settings" })
+				yield* press("Get Started")
+				yield* press("Continue")
+				expect(root.text()).toContain("Windows asks you to choose it there")
+				yield* press("Choose Bark in Settings")
+				expect(sent).toEqual([{ _tag: "RunAction", id: "MakeDefaultBrowser" }])
+			}),
+		))
+
 	it("asks to be the default browser, and opens once it is or is not to be", () =>
 		onboarding(({ root, says, press, sent }) =>
 			Effect.gen(function* () {

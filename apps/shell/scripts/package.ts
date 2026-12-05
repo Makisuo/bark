@@ -119,7 +119,12 @@ try {
 		// `package-type` that tells a .deb's Bark how it was installed.
 		publish: { provider: "generic", url: `https://github.com/${RELEASES_REPO}/releases/latest/download` },
 		win: { target: ["nsis", "zip"] },
-		nsis: { oneClick: false, allowToChangeInstallationDirectory: true },
+		nsis: {
+			oneClick: false,
+			allowToChangeInstallationDirectory: true,
+			// Registers Bark as a web browser, so Settings ▸ Default apps can make it the default.
+			include: join(SHELL, "scripts/installer.nsh"),
+		},
 		linux: {
 			target: ["AppImage", "deb", "tar.gz"],
 			category: "Network",
