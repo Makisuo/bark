@@ -550,9 +550,19 @@ export interface CertificateHandlers {
 	) => Effect.Effect<Option.Option<number>>
 }
 
+/** One of the engine's processes that went without being asked to: its kind, and why it went. */
+export interface ProcessGone {
+	/** `Renderer`, `GPU`, `Utility`…, as the engine names them. */
+	readonly process: string
+	/** `crashed`, `oom`, `killed`, `launch-failed`…, as the engine names them. */
+	readonly reason: string
+}
+
 export interface EngineDefinition {
 	/** The engine's name and version, for the About panel. */
 	readonly version: string
+	/** The engine's processes that crashed or were killed, a page's renderer among them. */
+	readonly processesGone: Stream.Stream<ProcessGone>
 	readonly createWindow: (options: WindowOptions) => HostWindow
 	/** Whether any window of the app has the keyboard: a browser's, a popup's, detached DevTools. */
 	readonly hasFocus: () => boolean

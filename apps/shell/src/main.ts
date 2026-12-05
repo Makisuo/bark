@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect, Layer } from "effect"
-import { app, nativeImage } from "electron"
+import { app, crashReporter, nativeImage } from "electron"
 import { join } from "node:path"
 import { Arc } from "./arc-import.ts"
 import { ArchiveStore } from "./archive.ts"
@@ -42,6 +42,10 @@ void app.whenReady().then(() => {
 })
 // A separate profile (cookies, extensions, history) for development and tests.
 if (process.env.BARK_PROFILE_DIR !== undefined) app.setPath("userData", process.env.BARK_PROFILE_DIR)
+
+// A native crash, Bark's own or one of its processes', leaves a minidump in the profile's `Crashpad` folder
+// to look at; nothing is uploaded. That a process went is reported, without the dump (`processGoneUsage`).
+crashReporter.start({ uploadToServer: false })
 
 // Before anything else: the link another app launched Bark to open arrives before the app is ready.
 const links = listenForLinks(process.argv)

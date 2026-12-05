@@ -41,6 +41,7 @@ import {
 	type ScriptHost,
 	type Page,
 	type PageMessage,
+	type ProcessGone,
 	type Session,
 	SessionFailed,
 	type SessionHandlers,
@@ -900,6 +901,37 @@ const createScriptHost = (
 			}),
 	).pipe(Effect.map((window): ScriptHost => ({ page: pageOf(window.webContents) })))
 
+/**
+ * The app's processes that went without being asked to. A renderer is heard of apart from the others
+ * (`child-process-gone` leaves renderers out); one that exited cleanly is not news.
+ */
+const processesGone = Stream.callback<ProcessGone>((queue) =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			const child = (_event: Electron.Event, details: Electron.Details) => {
+				if (details.reason !== "clean-exit")
+					Queue.offerUnsafe(queue, { process: details.type, reason: details.reason })
+			}
+			const renderer = (
+				_event: Electron.Event,
+				_contents: Electron.WebContents,
+				details: Electron.RenderProcessGoneDetails,
+			) => {
+				if (details.reason !== "clean-exit")
+					Queue.offerUnsafe(queue, { process: "Renderer", reason: details.reason })
+			}
+			app.on("child-process-gone", child)
+			app.on("render-process-gone", renderer)
+			return { child, renderer }
+		}),
+		({ child, renderer }) =>
+			Effect.sync(() => {
+				app.off("child-process-gone", child)
+				app.off("render-process-gone", renderer)
+			}),
+	),
+)
+
 export const ElectronEngine = Layer.effect(
 	Engine,
 	Effect.gen(function* () {
@@ -910,6 +942,7 @@ export const ElectronEngine = Layer.effect(
 		ElectronChromeExtensions.handleCRXProtocol(electronSession.defaultSession)
 		return Engine.of({
 			version: `Chromium ${process.versions.chrome}`,
+			processesGone,
 			createWindow,
 			focusedWindow: () => {
 				const focused = BaseWindow.getFocusedWindow()

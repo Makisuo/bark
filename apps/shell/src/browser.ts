@@ -255,7 +255,7 @@ import {
 import { makeTimer } from "./timers.ts"
 import { Updater } from "./updater.ts"
 import { Telemetry } from "./telemetry.ts"
-import { type ActionSource, actionUsage, commandUsage, launchUsage } from "./usage.ts"
+import { type ActionSource, actionUsage, commandUsage, launchUsage, processGoneUsage } from "./usage.ts"
 import type { Credentials } from "@bark/protocol"
 import { Desktop, MenuItem } from "./engine/Desktop.ts"
 import {
@@ -5473,6 +5473,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		telemetry.record(launchUsage(state()))
+		// What kind of process went and why, and nothing of what it showed.
+		yield* forEachEvent(
+			engine.processesGone,
+			(gone) =>
+				Effect.logWarning(`A ${gone.process} process went: ${gone.reason}`).pipe(
+					Effect.andThen(
+						Effect.sync(() => telemetry.record(processGoneUsage(gone.process, gone.reason))),
+					),
+				),
+			"A process going",
+		).pipe(Effect.forkScoped)
 
 		return {
 			runAction,

@@ -519,8 +519,9 @@ random id for the install kept in `telemetry.json`:
 
 - **Usage events.** Which features are used (`action_used` from the menu or the UI, `command_used` for the
   sidebar's and Settings' controls), how the browser looks at launch (`app_launched`: counts of profiles,
-  tabs by zone, folders and extensions, and where the address bar is), installs and updates, and agents
-  connecting. `usage.ts` decides what is sent, and never sends a page's address or title, a name, an
+  tabs by zone, folders and extensions, and where the address bar is), installs and updates, agents
+  connecting, and a process crashing or being killed (`process_gone`: its kind, such as `Renderer` or
+  `GPU`, and why, such as `crashed` or `oom`, never the page it showed). `usage.ts` decides what is sent, and never sends a page's address or title, a name, an
   extension's id or anything typed.
 - **Spans and logs.** The shell's own spans (`Browser.startProfile`, `Arc.readLibrary`…) and its warnings
   and errors, with their stacks, so a failure on someone's Mac can be seen. Every string in them is
@@ -528,6 +529,9 @@ random id for the install kept in `telemetry.json`:
   where a user's things are reads `…`, an address keeps only its scheme (and its host when it is one of
   Bark's own), and IP addresses, failed hosts and emails are replaced. Attributes about the machine
   (host name, process) and a request's query and headers are left out. Metrics are not sent.
+
+A native crash leaves a minidump in the profile's `Crashpad` folder (`crashReporter`, which uploads
+nothing); only the `process_gone` event says one happened.
 
 Settings ▸ About ▸ Share anonymous usage turns all of it off at once, what is still waiting to be sent
 included; a `telemetry.json` that cannot be read counts as off. Run as `electron .`, nothing is sent unless
