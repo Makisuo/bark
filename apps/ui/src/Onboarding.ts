@@ -6,6 +6,8 @@
  *
  * Nothing here is kept: every step acts through the shell as its own place in the browser does (Import
  * from Arc…, the theme editor, Make Bark the Default Browser), so what was skipped is still there later.
+ * The welcome says what Bark shares and lets it be turned off, as Settings ▸ Privacy does: the switch's
+ * state is sent as the user goes on from it, and until then the shell sends nothing (`consent.ts` there).
  * The import is the sheet's (`ArcImport.ts`) in three ticks: the shell reads Arc as the intro starts and
  * says how far it is in `BrowserState.arcImport`, and an import left running carries on behind the
  * steps after it, and behind the browser.
@@ -28,6 +30,7 @@ import {
 	type Backdrop,
 	backdropOf,
 	BrowserState,
+	PRIVACY_URL,
 	ShellCommand,
 	type Theme,
 	ThemeId,
@@ -56,6 +59,7 @@ import {
 	leftOf,
 	nextStepOf,
 	OnboardingStep,
+	shareUsageOf,
 	stepsOf,
 	tabsLineOf,
 } from "./onboarding-steps.ts"
@@ -75,6 +79,10 @@ const OnboardingMessage = UiSchema.TaggedEnum({
 	PressedEnterOnNotNow: {},
 	ClickedArcPart: { part: ArcPart },
 	ClickedTheme: { id: ThemeId },
+	ClickedShareUsage: {},
+	PressedEnterOnShareUsage: {},
+	ClickedPrivacyPolicy: {},
+	PressedEnterOnPrivacyPolicy: {},
 	CompletedWaitForStepExit: {},
 })
 
@@ -98,6 +106,8 @@ const OnboardingModel = Schema.Struct({
 	arcTabs: Schema.Boolean,
 	arcSignIns: Schema.Boolean,
 	arcExtensions: Schema.Boolean,
+	/** The welcome's switch for sharing usage, once pressed; `null` until then (`shareUsageOf`). */
+	shareUsage: Schema.NullOr(Schema.Boolean),
 	/** Import was pressed and the shell has not said it started yet. */
 	importing: Schema.Boolean,
 	/** The last step has left: nothing here acts any more while the intro opens the window. */
@@ -139,10 +149,15 @@ export class WaitForStepExit extends Command.Service<WaitForStepExit>()("onboard
 const importFromArc = (selection: ArcSelection) => send(ShellCommand.cases.ImportFromArc.make({ selection }))
 const makeDefault = send(ShellCommand.cases.RunAction.make({ id: "MakeDefaultBrowser" }))
 const selectTheme = (id: ThemeId) => send(ShellCommand.cases.SelectTheme.make({ id }))
+const setUsageSharing = (enabled: boolean) => send(ShellCommand.cases.SetUsageSharing.make({ enabled }))
+const showPrivacyPolicy = send(ShellCommand.cases.ShowPrivacyPolicy.make({}))
 
 /** How far the import is. Until the shell says, it is still reading Arc. */
 const stageOf = (model: OnboardingModel): ArcImportStage =>
 	model.browser?.arcImport ?? ArcImportStage.cases.Scanning.make({})
+
+const sharesUsage = (model: OnboardingModel) =>
+	model.browser === null ? false : shareUsageOf(model.shareUsage, model.browser)
 
 const partsOf = (model: OnboardingModel): ArcParts => ({
 	tabs: model.arcTabs,
@@ -226,7 +241,12 @@ const requestedPrimaryAction = OnboardingDef.update("RequestedPrimaryAction", ($
 	if ($.model.leaving || $.model.finished) return $.model
 	const selection = selectionNowOf($.model)
 	return Match.value(primaryOf($.model).action).pipe(
-		Match.when("Advance", () => $.combine(leave)),
+		// Going on from the welcome is the user's answer about sharing usage, the switch as it stands.
+		Match.when("Advance", () =>
+			$.model.step === "Welcome" && $.model.browser !== null
+				? $.combine(leave).run(setUsageSharing(sharesUsage($.model)))
+				: $.combine(leave),
+		),
 		Match.when("Import", () =>
 			selection === null ? $.model : $.evolve({ importing: true }).run(importFromArc(selection)),
 		),
@@ -246,6 +266,14 @@ const clickedArcPart = OnboardingDef.update("ClickedArcPart", ($, { part }) => {
 		Match.exhaustive,
 	)
 })
+
+const clickedShareUsage = OnboardingDef.update(($) =>
+	$.model.leaving || $.model.browser === null ? $.model : $.evolve({ shareUsage: !sharesUsage($.model) }),
+)
+
+const clickedPrivacyPolicy = OnboardingDef.update(($) =>
+	$.model.leaving ? $.model : $.run(showPrivacyPolicy),
+)
 
 const completedWaitForStepExit = OnboardingDef.update("CompletedWaitForStepExit", ($) => {
 	if (!$.model.leaving || $.model.finished) return $.model
@@ -291,12 +319,71 @@ const NotNow = (h: H) =>
 		)
 		.children("Not Now")
 
+/** A button the Return key presses itself, rather than going on: see `NotNow`. */
+const enterPresses =
+	(message: typeof OnboardingMessage.Type) =>
+	({ key }: { readonly key: string }) =>
+		key === "Enter" ? message : undefined
+
+/**
+ * Whether to share anonymous usage: what goes and what never does, said plainly, with the switch and the
+ * policy. Nothing is sent until the user goes on from here.
+ */
+const UsageChoice = (h: H, model: OnboardingModel) => {
+	const on = sharesUsage(model)
+	return [
+		h.div.class("ob-parts ob-usage").children(
+			h.button
+				.class("ob-part", "ob-part-usage")
+				.attrs({
+					type: "button",
+					role: "switch",
+					"aria-checked": String(on),
+					"aria-pressed": String(on),
+				})
+				.on("click", OnboardingMessage.ClickedShareUsage())
+				.on("keydown", enterPresses(OnboardingMessage.PressedEnterOnShareUsage()), {
+					preventDefault: true,
+				})
+				.children(
+					h.span.class("ob-part-swatch").children(Icon(h, "sparkle")),
+					h.span
+						.class("ob-part-text")
+						.children(
+							h.span.class("ob-part-title").children("Share anonymous usage"),
+							h.span
+								.class("ob-part-meta")
+								.children(
+									"Which features you use, how many tabs and profiles you have, your system's version and chip, and errors with paths and addresses taken out. Under a random id, with no account.",
+								),
+						),
+					h.span.class("ob-tick").children(Icon(h, "check")),
+				),
+		),
+		h.p.class("ob-note").children(
+			Icon(h, "lock"),
+			h.span.children(
+				"Never the pages you visit, their addresses or titles, or anything you type. Your profiles stay on this computer. Change it any time in Settings ▸ Privacy. ",
+				h.button
+					.class("ob-link")
+					.attrs({ type: "button", title: PRIVACY_URL })
+					.on("click", OnboardingMessage.ClickedPrivacyPolicy())
+					.on("keydown", enterPresses(OnboardingMessage.PressedEnterOnPrivacyPolicy()), {
+						preventDefault: true,
+					})
+					.children("What Bark shares"),
+			),
+		),
+	]
+}
+
 const Welcome = (h: H, model: OnboardingModel) => [
 	...Heading(
 		h,
 		"Welcome to Bark",
 		"Your tabs down the side, your pages front and centre. A few things to set up first, and it only takes a minute.",
 	),
+	...UsageChoice(h, model),
 	h.footer.class("ob-footer").children(PrimaryButton(h, primaryOf(model))),
 ]
 
@@ -641,6 +728,8 @@ const Rehearsal = (h: H, model: OnboardingModel, browser: BrowserState) => {
 	const unticked = { ...model, arcTabs: false, arcSignIns: false, arcExtensions: false }
 	const kinds = backdropKindsOf(browser)
 	const steps = [
+		{ name: "welcome", view: Welcome(h, model) },
+		{ name: "welcome-declined", view: Welcome(h, { ...model, shareUsage: false }) },
 		{ name: "scanning", view: ArcScanning(h, model) },
 		{ name: "ticked", view: ArcReady(h, model, REHEARSED_LIBRARY) },
 		{ name: "unticked", view: ArcReady(h, unticked, REHEARSED_LIBRARY) },
@@ -680,6 +769,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
 		arcTabs: true,
 		arcSignIns: true,
 		arcExtensions: true,
+		shareUsage: null,
 		importing: false,
 		finished: false,
 	}),
@@ -689,6 +779,10 @@ export const OnboardingNoDeps = OnboardingDef.make({
 		ClickedNotNow: leave,
 		PressedEnterOnNotNow: leave,
 		ClickedArcPart: clickedArcPart,
+		ClickedShareUsage: clickedShareUsage,
+		PressedEnterOnShareUsage: clickedShareUsage,
+		ClickedPrivacyPolicy: clickedPrivacyPolicy,
+		PressedEnterOnPrivacyPolicy: clickedPrivacyPolicy,
 		ClickedTheme: ($, { id }) => ($.model.leaving ? $.model : $.run(selectTheme(id))),
 		CompletedWaitForStepExit: completedWaitForStepExit,
 	},

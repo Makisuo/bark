@@ -106,6 +106,10 @@ const InstantStepExit = WaitForStepExit.toLayer(
 )
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
+const usageSwitch = HtmlLocator.role("switch", { name: /^Share anonymous usage/ })
+/** Whether the welcome's switch for sharing usage reads as on: it is the one switch the step has. */
+const switchedOn = (root: { readonly query: (locator: Locator.Locator) => unknown }) =>
+	root.query(Locator.attr("aria-checked", "true")) !== undefined
 
 const mount = (rehearsing: boolean) => TestHost.mount(OnboardingNoDeps, { rehearsing })
 
@@ -184,6 +188,7 @@ describe("Onboarding", () => {
 				yield* press(/^Sign-ins/)
 				yield* press("Import 2 Tabs & 1 Extension")
 				expect(sent).toEqual([
+					{ _tag: "SetUsageSharing", enabled: true },
 					{
 						_tag: "ImportFromArc",
 						selection: {
@@ -198,6 +203,46 @@ describe("Onboarding", () => {
 				yield* says(browser({ _tag: "Importing", step: "Tabs", finished: 1, total: 2 }, true))
 				yield* press("Continue")
 				expect(root.model()?.step).toBe("Theme")
+			}),
+		))
+
+	it("says what is shared, and sends the user's answer only as they go on from the welcome", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				yield* says({
+					...browser({ _tag: "NotFound" }, true),
+					usageAsked: false,
+					usageSharing: false,
+				})
+				expect(root.text()).toContain("Never the pages you visit")
+				// Not asked yet, so the switch offers sharing.
+				expect(switchedOn(root)).toBe(true)
+				Locator.fire(root.get(usageSwitch), "click")
+				yield* TestHost.settle
+				expect(switchedOn(root)).toBe(false)
+				expect(sent).toEqual([])
+				yield* press("Get Started")
+				expect(sent).toEqual([{ _tag: "SetUsageSharing", enabled: false }])
+			}),
+		))
+
+	it("shows the choice made before when the welcome is shown again", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				yield* says({ ...browser({ _tag: "NotFound" }, true), usageSharing: false })
+				expect(switchedOn(root)).toBe(false)
+				yield* press("Get Started")
+				expect(sent).toEqual([{ _tag: "SetUsageSharing", enabled: false }])
+			}),
+		))
+
+	it("opens the privacy policy from the welcome, and stays on it", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				yield* says(browser({ _tag: "NotFound" }, true))
+				yield* press("What Bark shares")
+				expect(sent).toEqual([{ _tag: "ShowPrivacyPolicy" }])
+				expect(root.model()?.step).toBe("Welcome")
 			}),
 		))
 
@@ -219,7 +264,10 @@ describe("Onboarding", () => {
 				yield* says(browser({ _tag: "NotFound" }, true))
 				yield* press("Get Started")
 				yield* press("Midnight")
-				expect(sent).toEqual([{ _tag: "SelectTheme", id: "midnight" }])
+				expect(sent).toEqual([
+					{ _tag: "SetUsageSharing", enabled: true },
+					{ _tag: "SelectTheme", id: "midnight" },
+				])
 			}),
 		))
 
@@ -246,7 +294,10 @@ describe("Onboarding", () => {
 				yield* press("Continue")
 				expect(root.model()?.step).toBe("Default")
 				yield* press("Make Bark the Default")
-				expect(sent).toEqual([{ _tag: "RunAction", id: "MakeDefaultBrowser" }])
+				expect(sent).toEqual([
+					{ _tag: "SetUsageSharing", enabled: true },
+					{ _tag: "RunAction", id: "MakeDefaultBrowser" },
+				])
 				expect(root.emitted).toEqual([])
 				// macOS asked, and was told yes: the step says so, and is still a step.
 				yield* says(browser({ _tag: "NotFound" }, true))

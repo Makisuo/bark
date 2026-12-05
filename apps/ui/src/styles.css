@@ -6627,6 +6627,36 @@ button.arc-card:disabled:active {
 	--ob-to: #a48df0;
 }
 
+/* The welcome's one choice, sharing anonymous usage: a row like the Arc step's, its words in full. */
+.ob-usage {
+	margin-top: 22px;
+}
+
+.ob-part-usage {
+	--ob-from: #4a7fb5;
+	--ob-to: #8cc4e8;
+}
+
+.ob-part-usage .ob-part-meta {
+	white-space: normal;
+	text-wrap: pretty;
+}
+
+/* What Bark shares, opened in a window of its own: a link in the note's words. */
+.ob-link {
+	display: inline;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--intro-ink);
+	font: inherit;
+	font-weight: 600;
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
 .ob-part-text {
 	display: flex;
 	flex: 1;
@@ -7140,6 +7170,11 @@ button.arc-card:disabled:active {
 
 	.ob-step > .ob-note {
 		display: none;
+	}
+
+	/* Except what is never shared, which the welcome always says. */
+	.ob-welcome .ob-step > .ob-note {
+		display: flex;
 	}
 }
 

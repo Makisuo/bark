@@ -447,6 +447,10 @@ On that first launch the window does not open straight away. As Arc's did, the i
 steps on the same paper: the dog steps up out of the way and each step shows under it, one thing to decide
 at a time, with Return for its main button and **Not Now** to pass it by.
 
+- **Welcome to Bark**, which also asks whether to share anonymous usage (see Usage data below): it says
+  what is sent and what never is, with a switch, on until it is turned off, and **What Bark shares**, which
+  opens the privacy policy (`barkbrowser.com/privacy`) in a Little Arc over the steps. The switch, as it
+  stands, is the answer once the user goes on from the step; nothing is sent before then.
 - **Bring Arc with you**, on a Mac that has Arc with something in it: its tabs (Favorites and every
   space's pinned tabs), its sign-ins and its extensions, each to tick or leave. It is the import sheet's
   import in three ticks, and File → Import from Arc… still has every space and extension to choose from
@@ -499,10 +503,19 @@ image (or where macOS runs a downloaded app it has not moved), it says to move B
 A release sends anonymous usage data to [Maple](https://maple.dev) (`apps/shell/src/telemetry.ts`), under a
 random id for the install kept in `telemetry.json`:
 
+Nothing is sent until the user has chosen. A first launch asks on the onboarding's welcome, and what Bark
+records until then (what the install runs on, its install or update, the launch, the commands used) is held,
+at most two hundred events, and sent once the user goes on with sharing on, or dropped if they turned it
+off; spans and logs from before then are not sent at all (`consent.ts`). The choice is kept in
+`telemetry.json` as `asked`; a `telemetry.json` from before there was a question has none, and that
+install keeps the choice it had. A first launch closed before it answers stays unasked, sends nothing, and
+is not asked again: Settings ▸ Privacy answers it.
+
 - **Usage events.** Which features are used (`action_used` from the menu or the UI, `command_used` for the
   sidebar's and Settings' controls), how the browser looks at launch (`app_launched`: counts of profiles,
   tabs by zone, folders and extensions, and where the address bar is), installs and updates, and agents
-  connecting. `usage.ts` decides what is sent, and never sends a page's address or title, a name, an
+  connecting. With them, on the install's person in Maple, what it runs on: Bark's, Electron's and
+  Chromium's versions, the platform, the chip's architecture and the system's version. `usage.ts` decides what is sent, and never sends a page's address or title, a name, an
   extension's id or anything typed.
 - **Spans and logs.** The shell's own spans (`Browser.startProfile`, `Arc.readLibrary`…) and its warnings
   and errors, with their stacks, so a failure on someone's Mac can be seen. Every string in them is
@@ -511,8 +524,9 @@ random id for the install kept in `telemetry.json`:
   Bark's own), and IP addresses, failed hosts and emails are replaced. Attributes about the machine
   (host name, process) and a request's query and headers are left out. Metrics are not sent.
 
-Settings ▸ About ▸ Share anonymous usage turns all of it off at once, what is still waiting to be sent
-included; a `telemetry.json` that cannot be read counts as off. Run as `electron .`, nothing is sent unless
+Settings ▸ Privacy ▸ Share anonymous usage turns all of it off at once, what is still waiting to be sent
+included, and Privacy policy beside it opens the policy; a `telemetry.json` that cannot be read counts as
+asked and off. Run as `electron .`, nothing is sent unless
 `BARK_TELEMETRY=1`; `BARK_TELEMETRY=0` never sends.
 
 Bark carries no Maple key. It posts to `events.barkbrowser.com`, a Cloudflare Worker (`apps/events`) that

@@ -1,7 +1,8 @@
 /**
- * The onboarding's steps (`Onboarding.ts`), as Arc's first launch has them: a welcome, what to bring over
- * from Arc, a theme, and being the default browser. Which of them a launch has depends on the Mac: one
- * without Arc is not asked about it, and a Bark that is the default browser already is not asked to be.
+ * The onboarding's steps (`Onboarding.ts`), as Arc's first launch has them: a welcome, which also asks
+ * whether to share anonymous usage, what to bring over from Arc, a theme, and being the default browser.
+ * Which of them a launch has depends on the Mac: one without Arc is not asked about it, and a Bark that is
+ * the default browser already is not asked to be.
  */
 import { ArcImport, type ArcLibrary, type BrowserState } from "@bark/protocol"
 import { Match, Schema } from "effect"
@@ -49,6 +50,15 @@ export const factsOf = (browser: BrowserState | null): OnboardingFacts => ({
 	arc: arcPresenceOf(browser?.arcImport ?? null),
 	defaultBrowser: browser?.defaultBrowser ?? false,
 })
+
+/**
+ * Whether the welcome's switch for sharing anonymous usage is on: as the user left it there, else the choice
+ * they made before, else on, which is what the welcome offers. Nothing is sent until they go on from it.
+ */
+export const shareUsageOf = (
+	picked: boolean | null,
+	browser: Pick<BrowserState, "usageSharing" | "usageAsked">,
+): boolean => picked ?? (browser.usageAsked ? browser.usageSharing : true)
 
 const applies = (step: OnboardingStep, facts: OnboardingFacts) =>
 	Match.value(step).pipe(
