@@ -3,8 +3,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { wholly } from "./recovery.ts"
-import { savedTabs } from "./saved.ts"
-import { Storage } from "./storage.ts"
+import { savedArchive } from "./archive.ts"
+import { savedBoosts } from "./boosts.ts"
+import { savedClosedTabs, savedHistory, savedLiveFolders, savedPinnedExtensions, savedTabs } from "./saved.ts"
+import { SNAPSHOT_DIR } from "./snapshots.ts"
+import { isInside, Storage } from "./storage.ts"
 
 /** Runs `test` with the storage and a directory of its own, which goes when the test is over. */
 const withStorage = <A>(test: (storage: Storage["Service"], directory: string) => Effect.Effect<A>) =>
@@ -192,5 +195,56 @@ describe("Storage.load", () => {
 		])
 		expect(again).toBe(original)
 		expect(aside).toEqual([original])
+	})
+
+	it("writes nothing inside a sealed directory, whichever way it is asked", async () => {
+		const [profilesMade, written, other] = await withStorage((storage, userData) =>
+			Effect.gen(function* () {
+				const dir = join(userData, "profiles", "private-test")
+				storage.seal(dir)
+				// Every file a profile keeps, as the browser would write it were it not skipped.
+				const files = [
+					savedTabs.name,
+					savedClosedTabs.name,
+					savedHistory.name,
+					savedArchive.name,
+					savedBoosts.name,
+					savedLiveFolders.name,
+					savedPinnedExtensions.name,
+					"site-permissions.json",
+				].map((name) => join(dir, name))
+				yield* storage.makeDirectory(dir)
+				yield* storage.makeDirectory(join(dir, SNAPSHOT_DIR))
+				const results = yield* Effect.forEach(files, (file) =>
+					Effect.all([storage.write(file, "{}"), storage.save(file, "{}")]),
+				)
+				for (const file of files) storage.saveNow(file, "{}")
+				yield* storage.append(join(dir, "agent-log.ndjson"), "{}")
+				yield* storage.write(join(dir, SNAPSHOT_DIR, "page.jpg"), new Uint8Array([1, 2, 3]))
+				// A profile beside it is written as ever.
+				const work = join(userData, "profiles", "work")
+				yield* storage.makeDirectory(work)
+				const otherWritten = yield* storage.save(join(work, savedTabs.name), "[]")
+				return [
+					yield* storage.list(join(userData, "profiles")),
+					results.flat(),
+					[otherWritten, yield* storage.list(work)] as const,
+				] as const
+			}),
+		)
+		// Its directory was never made: the only profile directory is the one beside it.
+		expect(profilesMade).toEqual(["work"])
+		expect(written.every((each) => !each)).toBe(true)
+		expect(other).toEqual([true, [savedTabs.name]])
+	})
+
+	it("knows a path inside a directory from one beside it", () => {
+		const dir = join("/data", "profiles", "private-1")
+		expect(isInside(join(dir, "sidebar.json"), dir)).toBe(true)
+		expect(isInside(join(dir, "snapshots", "a.jpg"), dir)).toBe(true)
+		expect(isInside(dir, dir)).toBe(true)
+		expect(isInside(join("/data", "profiles", "work", "sidebar.json"), dir)).toBe(false)
+		expect(isInside(`${dir}-other/sidebar.json`, dir)).toBe(false)
+		expect(isInside(join("/data", "history.json"), dir)).toBe(false)
 	})
 })

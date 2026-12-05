@@ -8,6 +8,9 @@
  * is renamed over the file in one step, so a crash or a full disk leaves the old file or the new one.
  * A profile file's write (`save`) keeps the version it replaces as `<name>.bak`, and reading one back
  * (`load`) falls back to it when the file cannot be read (`recovery.ts`).
+ *
+ * A directory can be sealed: the Private profile's (`private.ts`), which keeps everything in memory. Nothing
+ * is written, appended or made inside it, whoever asks, so a write the browser forgot to skip lands nowhere.
  */
 import { Context, Data, Effect, FileSystem, Layer, Match, Semaphore } from "effect"
 import * as NodeServices from "@effect/platform-node/NodeServices"
@@ -22,8 +25,14 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, isAbsolute, join, relative } from "node:path"
 import { backupOf, isSetAside, type Readable, setAsideOf } from "./recovery.ts"
+
+/** Whether `path` is `directory` or inside it. */
+export const isInside = (path: string, directory: string) => {
+	const inner = relative(directory, path)
+	return inner === "" || (!inner.startsWith("..") && !isAbsolute(inner))
+}
 
 /** A name beside `file` to write to before it is renamed over it: hidden, and never the same twice. */
 const tempOf = (file: string) => join(dirname(file), `.${basename(file)}.${randomUUID().slice(0, 8)}.tmp`)
@@ -72,6 +81,12 @@ export class Storage extends Context.Service<Storage>()("bark/Storage", {
 		 */
 		let asked = 0
 		const landed = new Map<string, number>()
+		/** The directories nothing is written inside (`seal`). */
+		const sealed = new Set<string>()
+		const isSealed = (path: string) => [...sealed].some((directory) => isInside(path, directory))
+		/** Refuses a write inside a sealed directory, logged by the file's name alone. */
+		const refuse = (path: string) =>
+			Effect.logWarning(`${basename(path)} is not written: it is the Private profile's`)
 
 		/**
 		 * Renames the written `temp` over `file`, keeping the old one as its `.bak` when `backup`; unless a
@@ -89,6 +104,7 @@ export class Storage extends Context.Service<Storage>()("bark/Storage", {
 		const put = (file: string, data: string | Uint8Array, backup: boolean): Effect.Effect<boolean> => {
 			const turn = ++asked
 			return Effect.suspend(() => {
+				if (isSealed(file)) return refuse(file).pipe(Effect.as(false))
 				const temp = tempOf(file)
 				const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data
 				return Effect.scoped(
@@ -126,6 +142,7 @@ export class Storage extends Context.Service<Storage>()("bark/Storage", {
 		 * goes, which cannot wait for its turn.
 		 */
 		const saveNow = (file: string, text: string): void => {
+			if (isSealed(file)) return runSync(refuse(file))
 			const turn = ++asked
 			const temp = tempOf(file)
 			try {
@@ -222,16 +239,34 @@ export class Storage extends Context.Service<Storage>()("bark/Storage", {
 
 		/** Adds a line to the end of the file, which is made when it is not there. */
 		const append = (file: string, line: string): Effect.Effect<void> =>
-			fs.writeFileString(file, `${line}\n`, { flag: "a" }).pipe(
-				writes.withPermit,
-				Effect.catch((error) => Effect.logWarning(`Could not write ${file}`, error)),
+			Effect.suspend(() =>
+				isSealed(file)
+					? refuse(file)
+					: fs.writeFileString(file, `${line}\n`, { flag: "a" }).pipe(
+							writes.withPermit,
+							Effect.catch((error) => Effect.logWarning(`Could not write ${file}`, error)),
+						),
 			)
 
 		/** Makes the directory, and those above it, when they are not there yet. */
 		const makeDirectory = (directory: string): Effect.Effect<void> =>
-			fs
-				.makeDirectory(directory, { recursive: true })
-				.pipe(Effect.catch((error) => Effect.logWarning(`Could not make ${directory}`, error)))
+			Effect.suspend(() =>
+				isSealed(directory)
+					? refuse(directory)
+					: fs
+							.makeDirectory(directory, { recursive: true })
+							.pipe(
+								Effect.catch((error) =>
+									Effect.logWarning(`Could not make ${directory}`, error),
+								),
+							),
+			)
+
+		/**
+		 * Seals the directory: from now on nothing is written, appended or made inside it, for as long as the
+		 * browser runs. The Private profile's directory is sealed before it starts, and never exists.
+		 */
+		const seal = (directory: string): void => void sealed.add(directory)
 
 		/** Deletes the directory and everything in it; one that is not there is already deleted. */
 		const removeDirectory = (directory: string): Effect.Effect<void> =>
@@ -263,6 +298,7 @@ export class Storage extends Context.Service<Storage>()("bark/Storage", {
 			saveNow,
 			append,
 			makeDirectory,
+			seal,
 			remove,
 			removeDirectory,
 		}
