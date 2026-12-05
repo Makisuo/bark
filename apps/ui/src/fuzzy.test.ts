@@ -44,6 +44,10 @@ describe("fuzzyScore", () => {
 		expect(fuzzyScore("vlp", "Developer Tools")).toBeNull()
 	})
 
+	it("ranks a text the query begins above one it matches inside", () => {
+		expect(ranked("set", ["Reset Sidebar Width", "Settings…"])[0]).toBe("Settings…")
+	})
+
 	it("ignores spaces in the query", () => {
 		expect(fuzzyScore("new tab", "New Tab")).toBe(fuzzyScore("newtab", "New Tab"))
 	})
