@@ -187,7 +187,9 @@ As in Arc, a link from a Favorite or Pinned tab that opens a new tab on another 
 instead: the page floats in a card over the tab, under a dim. Escape, a press outside the card or ⌘W closes
 it; **Open in Tab** (⌘O) keeps the page, history and all, as a Today tab. Links within the same site
 (subdomains count: `mail.google.com` and `docs.google.com` are one site), ⌘-clicks, popups and tabs an agent
-drives open as they always did. The page is a view of its own over the overlay view, which draws the card's frame.
+drives open as they always did. The page is a view of its own over the overlay view, which draws the card's frame. A page in Peek
+whose renderer crashes would leave the card blank, so it becomes a Today tab instead, which says it
+crashed, with Reload.
 
 Links from other apps open in **Little Arc**: a small window of its own, in the profile on screen, with
 Back, Forward, Reload, the page's title, Copy Link and **Open in Bark**, which moves the page into the
@@ -320,7 +322,9 @@ certificate gets the one chosen, or none.
 
 A page that could not load (offline, a name that does not resolve, a refused connection) or whose renderer
 crashed is blank in Electron; Bark takes it off the screen and draws why in its place, in a split's pane
-too, with Try Again or Reload. Closing a tab lets its page ask "Leave this site?" first (a page that does not
+too, with Try Again or Reload. A page on screen that stops responding asks, as Chrome does, whether to
+wait for it or reload it (which ends its stuck renderer first), and the question goes by itself if the page
+answers again. Closing a tab lets its page ask "Leave this site?" first (a page that does not
 answer within a second closes anyway), and leaving or reloading a page asks the same. Right-clicking a
 misspelled word offers Chromium's guesses and Learn Spelling.
 
@@ -342,6 +346,26 @@ It is Chromium's own find (`webContents.findInPage`, with the counts from `found
 overlay view (`FindBar.ts`). Unlike the other overlays it is not modal: while it is open the shell shrinks
 the overlay's view to the bar and its shadow (`findBounds` in `apps/shell/src/layout.ts`), so the page
 keeps taking clicks and scrolls around it. The view covers the window again once the bar's exit is over.
+
+## Downloads
+
+As in Arc, a download goes straight to Downloads, with no dialog, and into the bucket at the sidebar's
+foot (`apps/shell/src/downloads.ts`), which remembers the last 100 in `downloads.json`. As in Safari and
+Chrome, a finished file is marked as from the internet, so the system looks at it before it first runs:
+the `com.apple.quarantine` attribute on macOS, which Gatekeeper reads, and the `Zone.Identifier` stream
+on Windows (`apps/shell/src/quarantine.ts`). Electron marks nothing itself. A kind of file that runs code
+(an installer, an app, a script or a shortcut: `.dmg`, `.pkg`, `.sh`, `.command`, `.exe`, `.msi` and the
+like, but not archives) waits, paused, while Bark asks whether to keep it, Discard being the default, and
+Bark asks again before it opens one. A download that waits for an answer (this one, or one from a tab an
+agent drives) arrives as `Unconfirmed <id>.crdownload`, as Chrome's does, since a small file can arrive
+whole before anyone answers: kept, it takes its own name; discarded, it is deleted.
+
+A download that was cancelled or cut off (by a dropped connection, or by quitting) has Retry in the
+bucket and in its menu, which downloads it again in the profile it came from and puts it back at the
+top. Quitting with downloads in progress cancels them, so Bark asks first ("2 downloads are in progress.
+Quit anyway?"), however the quit came: ⌘Q, the Dock, closing the window, logging out or Restart to
+Update, and even when Settings says ⌘Q need not ask. Only a quit on a signal (`kill`, Ctrl+C) does not
+ask.
 
 ## Media
 
@@ -624,8 +648,9 @@ is not asked again: Settings ▸ Privacy answers it.
 
 - **Usage events.** Which features are used (`action_used` from the menu or the UI, `command_used` for the
   sidebar's and Settings' controls), how the browser looks at launch (`app_launched`: counts of profiles,
-  tabs by zone, folders and extensions, and where the address bar is), installs and updates, and agents
-  connecting. With them, on the install's person in Maple, what it runs on: Bark's, Electron's and
+  tabs by zone, folders and extensions, and where the address bar is), installs and updates, agents
+  connecting, and a process crashing or being killed (`process_gone`: its kind, such as `Renderer` or
+  `GPU`, and why, such as `crashed` or `oom`, never the page it showed). With them, on the install's person in Maple, what it runs on: Bark's, Electron's and
   Chromium's versions, the platform, the chip's architecture and the system's version. `usage.ts` decides what is sent, and never sends a page's address or title, a name, an
   extension's id or anything typed.
 - **Spans and logs.** The shell's own spans (`Browser.startProfile`, `Arc.readLibrary`…) and its warnings
@@ -637,6 +662,9 @@ is not asked again: Settings ▸ Privacy answers it.
   where a user's things are reads `…`, an address keeps only its scheme (and its host when it is one of
   Bark's own), and IP addresses, failed hosts and emails are replaced. Attributes about the machine
   (host name, process) and a request's query and headers are left out. Metrics are not sent.
+
+A native crash leaves a minidump in the profile's `Crashpad` folder (`crashReporter`, which uploads
+nothing); only the `process_gone` event says one happened.
 
 Settings ▸ Privacy ▸ Share anonymous usage turns all of it off at once, what is still waiting to be sent
 included, and Privacy policy beside it opens the policy; a `telemetry.json` that cannot be read counts as

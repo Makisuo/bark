@@ -267,7 +267,7 @@ import {
 import { makeTimer } from "./timers.ts"
 import { Updater } from "./updater.ts"
 import { Telemetry } from "./telemetry.ts"
-import { type ActionSource, actionUsage, commandUsage, launchUsage } from "./usage.ts"
+import { type ActionSource, actionUsage, commandUsage, launchUsage, processGoneUsage } from "./usage.ts"
 import type { Credentials } from "@bark/protocol"
 import { Desktop, MenuItem } from "./engine/Desktop.ts"
 import {
@@ -1202,14 +1202,63 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			saveLayout()
 		}
 
-		/** Whether the quit question is showing, so a second ⌘Q does not ask again over it. */
+		/** Whether a quit question is showing, so a second ⌘Q does not ask again over it. */
 		let askingToQuit = false
+		/** Whether the user said to quit with downloads still arriving, so the quit goes on without asking. */
+		let quitWithDownloads = false
+		/**
+		 * Whether to quit with downloads still arriving, which quitting cancels, as Chrome asks however the
+		 * quit came (⌘Q, the Dock, closing the window, logging out, Restart to Update), and even when
+		 * Settings says not to ask: `true` to go on.
+		 */
+		const askAboutDownloads = Effect.gen(function* () {
+			const arriving = downloads.arriving()
+			if (arriving === 0 || quitWithDownloads || tearingDown()) return true
+			if (askingToQuit) return false
+			askingToQuit = true
+			window.show()
+			const button = yield* desktop
+				.ask(window, {
+					kind: "Warning",
+					message:
+						arriving === 1
+							? "1 download is in progress. Quit anyway?"
+							: `${arriving} downloads are in progress. Quit anyway?`,
+					detail:
+						arriving === 1
+							? "Quitting cancels it. You can retry it from Downloads."
+							: "Quitting cancels them. You can retry them from Downloads.",
+					buttons: ["Quit", "Cancel"],
+					defaultButton: 1,
+					cancelButton: 1,
+				})
+				.pipe(Effect.ensuring(Effect.sync(() => (askingToQuit = false))))
+			if (button !== 0) return false
+			quitWithDownloads = true
+			return true
+		}).pipe(Effect.withSpan("Browser.askAboutDownloads"))
+
+		/** Does `then` once the user says to quit with downloads arriving, or at once with none. */
+		const afterAskingAboutDownloads = (then: () => void) =>
+			void runFork(Effect.map(askAboutDownloads, (go) => (go ? then() : undefined)))
+
+		/**
+		 * A quit, or the window closing, that would cancel downloads stops to ask first (`askAboutDownloads`),
+		 * then quits again.
+		 */
+		const guardDownloads = () => {
+			if (quitWithDownloads || tearingDown() || downloads.arriving() === 0) return true
+			afterAskingAboutDownloads(desktop.quit)
+			return false
+		}
+
 		/**
 		 * ⌘Q: as in Arc and Dia, asks first unless told not to, so a slip of the finger beside ⌘W does not
-		 * close every window. Quitting from the Dock, on logout or for an update does not ask.
+		 * close every window. Quitting from the Dock, on logout or for an update does not ask, unless downloads
+		 * are in progress (`guardDownloads`), which ⌘Q asks about instead.
 		 */
 		const requestQuit = Effect.gen(function* () {
-			if (!confirmQuit || tearingDown()) return desktop.quit()
+			if (!confirmQuit || tearingDown() || downloads.arriving() > 0) return desktop.quit()
 			if (askingToQuit) return
 			askingToQuit = true
 			window.show()
@@ -2682,6 +2731,37 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				cancelButton: 1,
 			}) === 0
 
+		/** The "isn't responding" question showing for a tab, by tab, which goes once its page answers again. */
+		const hangQuestions = new Map<TabId, Fiber.Fiber<void>>()
+
+		/**
+		 * A page on screen that stopped answering asks whether to wait or reload it, as Chrome does. Chromium
+		 * only notices a page hang when it is sent input, so a tab in the background is never asked about.
+		 */
+		const askAboutHang = (open: OpenTab, contents: Page) => {
+			if (hangQuestions.has(open.id) || !isShown(open.id) || tearingDown()) return
+			const title = titleOf(open)
+			const question = desktop
+				.ask(window, {
+					kind: "Warning",
+					message: "This page isn't responding",
+					detail: `${title === "" ? "The page" : `“${title}”`} has stopped responding. You can wait for it, or reload it.`,
+					buttons: ["Wait", "Reload"],
+					defaultButton: 0,
+					cancelButton: 0,
+				})
+				.pipe(
+					Effect.map((button) => {
+						if (button === 1 && open.contents === contents) contents.forceReload()
+					}),
+					Effect.ensuring(Effect.sync(() => hangQuestions.delete(open.id))),
+				)
+			hangQuestions.set(open.id, runFork(question))
+		}
+
+		/** Takes the question away: the page answers again, crashed, or is gone. */
+		const stopAskingAboutHang = (id: TabId) => hangQuestions.get(id)?.interruptUnsafe()
+
 		/** Sets what is wrong with the tab's page, and lays the tabs out again so the UI's page shows for it. */
 		const setProblem = (open: OpenTab, problem: PageProblem | null) => {
 			if (open.problem === null && problem === null) return
@@ -3756,9 +3836,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								setProblem(open, PageProblem.cases.LoadFailed.make({ code, description }))
 							}
 						}),
+					Unresponsive: () => Effect.sync(() => askAboutHang(open, contents)),
+					Responsive: () => Effect.sync(() => stopAskingAboutHang(open.id)),
 					// A crashed page asks nothing any more; reloading it starts afresh.
 					RendererGone: ({ crashed }) =>
 						Effect.sync(() => {
+							stopAskingAboutHang(open.id)
 							prompts.forget(open.id)
 							signIns.forget(open.id)
 							syncPrompt()
@@ -3793,6 +3876,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					LeftFullScreen: () => Effect.sync(() => leavePageFullScreen(open.id)),
 					Destroyed: () =>
 						Effect.sync(() => {
+							stopAskingAboutHang(open.id)
 							if (open.contents === contents) close(open.id)
 						}),
 				})
@@ -3846,8 +3930,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							ContextMenu: ({ request }) => {
 								if (current()) contextMenu(contents, request, owner)
 							},
-							// The page closed itself (`window.close()`) or its renderer went: its view must not
-							// stay over the tab.
+							// A crashed page would leave the card blank: it becomes a tab, which says so in its
+							// place, with Reload, as a tab's crash does.
+							RendererGone: ({ crashed }) => {
+								if (!crashed || !current()) return
+								const open = peekToTab()
+								if (open !== undefined) setProblem(open, PageProblem.cases.Crashed.make({}))
+							},
+							// The page closed itself (`window.close()`): its view must not stay over the tab.
 							Destroyed: () => {
 								if (!current()) return
 								peek = null
@@ -3875,9 +3965,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			closeLoosePage(view)
 		}
 
-		/** Keeps the page in Peek as a Today tab, as it is, history and all, and goes to it. */
-		const openPeekInTab = () => {
-			if (peek === null || peek.view.page.isDestroyed()) return
+		/** Makes the page in Peek a Today tab, as it is, history and all, and goes to it. */
+		const peekToTab = (): OpenTab | undefined => {
+			if (peek === null || peek.view.page.isDestroyed()) return undefined
 			const { owner, view, opener, watcher } = peek
 			// No longer Peek's: closing the overlay leaves it open, and the tab hears its page from now on.
 			peek = null
@@ -3888,7 +3978,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			attach(open, view)
 			closeOverlay()
 			select(open.id)
+			return open
 		}
+
+		/** Open in Tab: keeps the page in Peek as a Today tab. */
+		const openPeekInTab = () => void peekToTab()
 
 		/** The Little Arc whose window has the keyboard, if one does. */
 		const focusedLittleArc = () => {
@@ -4651,6 +4745,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				RevealDownload: ({ id }) => downloads.reveal(id),
 				CancelDownload: ({ id }) => downloads.cancel(id),
+				RetryDownload: ({ id }) => downloads.retry(id),
 				DragDownload: ({ id }) => downloads.startDrag(id, overlayView.page),
 				ShowDownloadMenu: ({ id }) => downloads.menu(id),
 				OpenDownloadsFolder: () => {
@@ -4880,10 +4975,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Opening or showing a file takes the user to another app; the bucket has done its job.
 			beforeMenuAction: closeOverlay,
 			// A download the session started has no page.
-			admit: (contents) =>
+			admission: (contents) =>
 				admitDownload === null || contents === undefined || !drivenOrOpenedByDriven(contents)
-					? Effect.succeed(true)
-					: admitDownload(contents),
+					? Option.none()
+					: Option.some(admitDownload(contents)),
+			sessionOf: (partition) =>
+				profiles.find((each) => each.session.partition === partition)?.session ?? profile.session,
 		})
 
 		/**
@@ -4976,7 +5073,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						chooseDevice,
 						confirmPairing,
 						signIn,
-						download: downloads.track,
+						download: (item) => downloads.track(item, partition),
 						extensions: {
 							createTab: (url, active) => {
 								const open = openTab(owner, url, active, "Today")
@@ -5494,6 +5591,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		)
 		// Read at once, then again every few minutes, for as long as the browser runs.
 		yield* fetchLiveFolders.pipe(Effect.repeat(Schedule.spaced(LIVE_FOLDER_REFRESH)), Effect.forkScoped)
+		desktop.guardQuit(guardDownloads)
+		window.guardClose(guardDownloads)
 		// A change saved on a delay is written before the browser quits.
 		desktop.beforeQuit(() => {
 			save(storage.saveNow)
@@ -5654,7 +5753,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							if (!sidebarVisible) toggleSidebar()
 							updater.check()
 						}),
-						Match.when("RestartToUpdate", updater.restart),
+						// Restarting cancels downloads as quitting does, so it asks about them first.
+						Match.when("RestartToUpdate", () => afterAskingAboutDownloads(updater.restart)),
 						// ⌃⇧=: the palette picks what opens beside the page, a new tab or an open one.
 						Match.when("SplitView", () => openPalette("Split")),
 						Match.when("SeparateSplit", () => {
@@ -5696,6 +5796,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		telemetry.record(launchUsage(state()))
+		// What kind of process went and why, and nothing of what it showed.
+		yield* forEachEvent(
+			engine.processesGone,
+			(gone) =>
+				Effect.logWarning(`A ${gone.process} process went: ${gone.reason}`).pipe(
+					Effect.andThen(
+						Effect.sync(() => telemetry.record(processGoneUsage(gone.process, gone.reason))),
+					),
+				),
+			"A process going",
+		).pipe(Effect.forkScoped)
 
 		return {
 			runAction,

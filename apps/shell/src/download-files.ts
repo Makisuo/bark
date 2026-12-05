@@ -9,8 +9,16 @@ import { extname } from "node:path"
 /** How many downloads the bucket remembers; older ones fall off the end. */
 export const MAX_DOWNLOADS = 100
 
-/** A download with where its file is, which only the shell knows. */
-export const SavedDownload = Schema.Struct({ ...Download.fields, path: Schema.String })
+/**
+ * A download with where its file is, which only the shell knows, and the partition of the profile's
+ * session it came in, which a retry downloads in again (none for one saved before retries, or a file Bark
+ * wrote itself).
+ */
+export const SavedDownload = Schema.Struct({
+	...Download.fields,
+	path: Schema.String,
+	partition: Schema.optionalKey(Schema.String),
+})
 export type SavedDownload = typeof SavedDownload.Type
 
 /**
@@ -44,6 +52,52 @@ export const restoredDownloads = (
 		.filter((each) => each.state !== "Completed" || exists(each.path))
 		.toSorted((a, b) => b.startedAt - a.startedAt)
 		.slice(0, MAX_DOWNLOADS)
+
+/**
+ * The kinds of file that run code when opened: installers, apps, scripts and shortcuts, on macOS, Windows
+ * and Linux. A download of one is asked about before it is kept, and again before Bark opens it, as
+ * Chrome asks. Archives are left out: they are common, and macOS passes the quarantine on to what they
+ * hold.
+ */
+const RISKY_EXTENSIONS: ReadonlySet<string> = new Set([
+	".dmg",
+	".pkg",
+	".mpkg",
+	".app",
+	".command",
+	".sh",
+	".zsh",
+	".bash",
+	".scpt",
+	".applescript",
+	".terminal",
+	".workflow",
+	".exe",
+	".msi",
+	".msix",
+	".bat",
+	".cmd",
+	".ps1",
+	".vbs",
+	".js",
+	".jse",
+	".jar",
+	".com",
+	".scr",
+	".lnk",
+	".reg",
+	".deb",
+	".rpm",
+	".appimage",
+	".run",
+])
+
+/**
+ * Whether a file named `name` runs code when opened. Trailing dots and spaces, which Windows drops, do not
+ * hide its kind.
+ */
+export const isRisky = (name: string) =>
+	RISKY_EXTENSIONS.has(extname(name.replace(/[. ]+$/, "")).toLowerCase())
 
 let counter = 0
 /** A new download's id: unique within a profile, across launches. */

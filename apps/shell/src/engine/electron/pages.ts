@@ -190,6 +190,8 @@ const eventsOf = (contents: WebContents): Stream.Stream<PageEvent> =>
 				(_event: Electron.Event, details: Electron.RenderProcessGoneDetails) =>
 					emit(PageEvent.RendererGone({ crashed: details.reason !== "clean-exit" })),
 			)
+			yield* listen(contents, "unresponsive", () => emit(PageEvent.Unresponsive()))
+			yield* listen(contents, "responsive", () => emit(PageEvent.Responsive()))
 			yield* listen(contents, "audio-state-changed", (event: { readonly audible: boolean }) =>
 				emit(PageEvent.AudioChanged({ audible: event.audible })),
 			)
@@ -357,6 +359,14 @@ export const pageOf = (contents: WebContents): Page => {
 		goForward: alive(() => history.goForward()),
 		reload: alive(() => contents.reload()),
 		reloadIgnoringCache: alive(() => contents.reloadIgnoringCache()),
+		// A stuck renderer never runs the reload, so it is ended first, as Chrome's Exit page does. The page
+		// loads again once it has gone: a reload asked for while it goes is dropped.
+		forceReload: alive(() => {
+			contents.once("render-process-gone", () => {
+				if (!contents.isDestroyed()) contents.reload()
+			})
+			contents.forcefullyCrashRenderer()
+		}),
 		focus: alive(() => contents.focus()),
 		close: (askFirst = false) => {
 			if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: askFirst })

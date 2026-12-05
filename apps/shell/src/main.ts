@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Cause, Effect, Layer } from "effect"
-import { app, dialog, nativeImage } from "electron"
+import { app, crashReporter, dialog, nativeImage } from "electron"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Arc } from "./arc-import.ts"
@@ -12,6 +12,7 @@ import { CommandLineTool } from "./cli-install.ts"
 import { ElectronDesktop } from "./engine/electron/ElectronDesktop.ts"
 import { ElectronEngine } from "./engine/electron/ElectronEngine.ts"
 import { makeGate, MAX_STRAYS, STARTUP_LOG, startupFailureMessage } from "./failures.ts"
+import { quitWithoutAsking } from "./engine/electron/quitting.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
 import { IncomingLinks, listenForLinks } from "./links.ts"
@@ -83,6 +84,10 @@ void app.whenReady().then(() => {
 // A separate profile (cookies, extensions, history) for development and tests.
 if (process.env.BARK_PROFILE_DIR !== undefined) app.setPath("userData", process.env.BARK_PROFILE_DIR)
 
+// A native crash, Bark's own or one of its processes', leaves a minidump in the profile's `Crashpad` folder
+// to look at; nothing is uploaded. That a process went is reported, without the dump (`processGoneUsage`).
+crashReporter.start({ uploadToServer: false })
+
 // Before anything else: the link another app launched Bark to open arrives before the app is ready.
 const links = listenForLinks(process.argv)
 
@@ -90,8 +95,9 @@ const links = listenForLinks(process.argv)
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
 /**
- * Asked to stop (`kill`, Ctrl+C), quit as the menu's Quit does. A quit that has not finished in a few
- * seconds exits anyway: a half-quit Bark would keep its profile while another one starts in it.
+ * Asked to stop (`kill`, Ctrl+C), quit as the menu's Quit does, without asking about downloads in progress:
+ * nobody may be there to answer. A quit that has not finished in a few seconds exits anyway: a half-quit
+ * Bark would keep its profile while another one starts in it.
  */
 const QUIT_DEADLINE_MS = 5_000
 let quitting = false
@@ -99,11 +105,12 @@ const quit = () => {
 	if (quitting) return
 	quitting = true
 	setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
-	app.quit()
+	quitWithoutAsking()
 }
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, quit)
-app.on("before-quit", () => {
-	if (!quitting) {
+// A quit the browser stopped to ask about downloads (`Desktop.guardQuit`) has not started yet.
+app.on("before-quit", (event) => {
+	if (!quitting && !event.defaultPrevented) {
 		quitting = true
 		setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
 	}

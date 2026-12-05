@@ -114,6 +114,11 @@ export interface DesktopDefinition {
 	readonly prefersReducedMotion: () => boolean
 	/** The app stopped being the active one (another app, or hidden). */
 	readonly resigned: Stream.Stream<void>
+	/**
+	 * Asked first as the app starts to quit, however it was asked to (⌘Q, the Dock, logging out): `false`
+	 * stops the quit before anything else hears of it. A quit on a signal does not ask.
+	 */
+	readonly guardQuit: (guard: () => boolean) => void
 	/** Called as the app starts to quit, before its windows close. */
 	readonly beforeQuit: (listener: () => void) => void
 	/** Called once the app's windows are closed and it is about to quit. */

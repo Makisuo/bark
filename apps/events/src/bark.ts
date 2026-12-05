@@ -62,6 +62,7 @@ const EVENTS = {
 	],
 	action_used: ["action", "from"],
 	agent_connected: [],
+	process_gone: ["process", "reason"],
 } satisfies Record<string, ReadonlyArray<string>>
 
 /** What every event has; Bark never sends a page, a visitor, a group or a session. */

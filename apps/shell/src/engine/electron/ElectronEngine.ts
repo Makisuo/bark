@@ -27,6 +27,7 @@ import { makeIsUiDocument } from "../../ui-document.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "../Desktop.ts"
 import { floatPictureInPicture } from "./floating-pip.ts"
+import { quitUnderway } from "./quitting.ts"
 import type { WindowTranslucency } from "@bark/protocol"
 import {
 	CaptureFailed,
@@ -41,6 +42,7 @@ import {
 	type ScriptHost,
 	type Page,
 	type PageMessage,
+	type ProcessGone,
 	type Session,
 	SessionFailed,
 	type SessionHandlers,
@@ -129,8 +131,10 @@ const translucencyOf = (linuxTransparent: boolean): WindowTranslucency =>
 
 const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => {
 	const translucency = translucencyOf(linuxTransparent)
+	const guards: Array<() => boolean> = []
 	const closing: Array<() => void> = []
-	window.on("close", () => {
+	window.on("close", (event) => {
+		if (!quitUnderway() && !guards.every((guard) => guard())) return event.preventDefault()
 		for (const listener of closing) listener()
 	})
 	const resizing: Array<() => void> = []
@@ -170,6 +174,7 @@ const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => 
 	)
 	const host: HostWindow = {
 		events,
+		guardClose: (guard) => void guards.push(guard),
 		beforeClose: (listener) => void closing.push(listener),
 		onResize: (listener) => void resizing.push(listener),
 		addView: (view, index) => {
@@ -758,6 +763,7 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 					try: () => native.cookies.set(cookie),
 					catch: (cause) => new SessionFailed({ cause }),
 				}),
+			download: (url) => native.downloadURL(url),
 			fetch: (url) =>
 				Effect.tryPromise({
 					try: () => native.fetch(url),
@@ -1011,6 +1017,37 @@ const createScriptHost = (
 			}),
 	).pipe(Effect.map((window): ScriptHost => ({ page: pageOf(window.webContents) })))
 
+/**
+ * The app's processes that went without being asked to. A renderer is heard of apart from the others
+ * (`child-process-gone` leaves renderers out); one that exited cleanly is not news.
+ */
+const processesGone = Stream.callback<ProcessGone>((queue) =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			const child = (_event: Electron.Event, details: Electron.Details) => {
+				if (details.reason !== "clean-exit")
+					Queue.offerUnsafe(queue, { process: details.type, reason: details.reason })
+			}
+			const renderer = (
+				_event: Electron.Event,
+				_contents: Electron.WebContents,
+				details: Electron.RenderProcessGoneDetails,
+			) => {
+				if (details.reason !== "clean-exit")
+					Queue.offerUnsafe(queue, { process: "Renderer", reason: details.reason })
+			}
+			app.on("child-process-gone", child)
+			app.on("render-process-gone", renderer)
+			return { child, renderer }
+		}),
+		({ child, renderer }) =>
+			Effect.sync(() => {
+				app.off("child-process-gone", child)
+				app.off("render-process-gone", renderer)
+			}),
+	),
+)
+
 export const ElectronEngine = Layer.effect(
 	Engine,
 	Effect.gen(function* () {
@@ -1021,6 +1058,7 @@ export const ElectronEngine = Layer.effect(
 		ElectronChromeExtensions.handleCRXProtocol(electronSession.defaultSession)
 		return Engine.of({
 			version: `Chromium ${process.versions.chrome}`,
+			processesGone,
 			createWindow,
 			focusedWindow: () => {
 				const focused = BaseWindow.getFocusedWindow()

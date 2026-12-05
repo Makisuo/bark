@@ -2,7 +2,8 @@
  * The downloads, after Arc's bucket at the sidebar's foot. Hovering the bucket peeks at the latest few, a
  * card over the sidebar with a picture of each file, that goes again once the pointer has left both. A
  * click on the bucket, or Show All, grows the card into the big view: every download as a large tile.
- * Click a file to open it, drag it out to the Finder or another app, or right-click it for the rest.
+ * Click a file to open it, drag it out to the Finder or another app, or right-click it for the rest. One
+ * that was cancelled or cut off has Retry, which downloads it again.
  *
  * It is drawn in the overlay's view, over the page, while `BrowserState.overlay` is `Downloads`. The
  * overlay's view covers the bucket too, so while the card is up the bucket is drawn here as well
@@ -11,6 +12,7 @@
  */
 import {
 	BrowserState,
+	canRetry,
 	type Download,
 	DownloadId,
 	downloadProgress,
@@ -53,6 +55,7 @@ const DownloadsMessage = UiSchema.TaggedEnum({
 	ClickedDownload: { id: DownloadId },
 	ClickedReveal: { id: DownloadId },
 	ClickedCancel: { id: DownloadId },
+	ClickedRetry: { id: DownloadId },
 	DraggedDownload: { id: DownloadId },
 	RightClickedDownload: { id: DownloadId },
 })
@@ -167,12 +170,14 @@ const DownloadItem = (h: H, download: Download, now: number, kind: "row" | "tile
 						"Cancel Download",
 						DownloadsMessage.ClickedCancel({ id: download.id }),
 					)
-				: RoundButton(
-						h,
-						"search",
-						"Show in Finder",
-						DownloadsMessage.ClickedReveal({ id: download.id }),
-					),
+				: canRetry(download)
+					? RoundButton(h, "reload", "Retry", DownloadsMessage.ClickedRetry({ id: download.id }))
+					: RoundButton(
+							h,
+							"search",
+							"Show in Finder",
+							DownloadsMessage.ClickedReveal({ id: download.id }),
+						),
 		)
 }
 
@@ -292,6 +297,7 @@ const DownloadsNoDeps = DownloadsDef.make({
 		},
 		ClickedReveal: ($, { id }) => $.run(send(ShellCommand.cases.RevealDownload.make({ id }))).run(close),
 		ClickedCancel: ($, { id }) => $.run(send(ShellCommand.cases.CancelDownload.make({ id }))),
+		ClickedRetry: ($, { id }) => $.run(send(ShellCommand.cases.RetryDownload.make({ id }))),
 		DraggedDownload: ($, { id }) => $.run(send(ShellCommand.cases.DragDownload.make({ id }))),
 		RightClickedDownload: ($, { id }) => $.run(send(ShellCommand.cases.ShowDownloadMenu.make({ id }))),
 	},

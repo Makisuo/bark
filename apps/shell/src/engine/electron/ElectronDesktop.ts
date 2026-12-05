@@ -34,6 +34,7 @@ import {
 	registryFileOf,
 	USER_CHOICE_QUERY,
 } from "../../default-browser.ts"
+import { quitIsAsked } from "./quitting.ts"
 
 /** The menu closes before its item's click arrives, so a dismissal is only known a moment later. */
 const DISMISS_DELAY_MS = 100
@@ -191,6 +192,11 @@ export const ElectronDesktop = Layer.effect(
 				),
 			)
 		})
+		const guards: Array<() => boolean> = []
+		// Before every other listener, so a quit the guards stop is heard of by nothing else.
+		app.prependListener("before-quit", (event) => {
+			if (quitIsAsked() && !guards.every((guard) => guard())) event.preventDefault()
+		})
 		return Desktop.of({
 			popup,
 			choose: (window, sections) =>
@@ -312,6 +318,7 @@ export const ElectronDesktop = Layer.effect(
 				(listener) => app.on("did-resign-active", listener),
 				(listener) => app.off("did-resign-active", listener),
 			),
+			guardQuit: (guard) => void guards.push(guard),
 			beforeQuit: (listener) => void app.on("before-quit", listener),
 			willQuit: (listener) => void app.on("will-quit", listener),
 			holdQuit: (work) => {

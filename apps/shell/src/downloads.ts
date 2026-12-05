@@ -3,12 +3,24 @@
  * in `downloads.json`, and shown in the bucket at the sidebar's foot. Pictures of the files are served to
  * the UI over `bark-file://thumbnail/<id>`: the macOS Quick Look thumbnail, or the file's icon when it
  * has none.
+ *
+ * As in Chrome, a finished file is marked as from the internet (`quarantine.ts`), and a kind of file that
+ * runs code (`isRisky`) waits, paused, until the user keeps or discards it, and asks again before Bark
+ * opens it.
  */
-import { type Download, type DownloadId, THUMBNAIL_SCHEME } from "@bark/protocol"
-import { Effect, Option, Schema, Stream } from "effect"
+import { canRetry, type Download, type DownloadId, THUMBNAIL_SCHEME } from "@bark/protocol"
+import { Effect, Fiber, FileSystem, Option, Schema, Stream } from "effect"
+import { ChildProcessSpawner } from "effect/process"
 import { existsSync } from "node:fs"
 import { basename, join } from "node:path"
-import { freeName, MAX_DOWNLOADS, newDownloadId, restoredDownloads, SavedDownload } from "./download-files.ts"
+import {
+	freeName,
+	isRisky,
+	MAX_DOWNLOADS,
+	newDownloadId,
+	restoredDownloads,
+	SavedDownload,
+} from "./download-files.ts"
 import { Desktop, MenuItem } from "./engine/Desktop.ts"
 import {
 	type Download as EngineDownload,
@@ -17,8 +29,10 @@ import {
 	forEachEvent,
 	type HostWindow,
 	type Page,
+	type Session,
 } from "./engine/Engine.ts"
 import { listOf } from "./recovery.ts"
+import { markDownloaded } from "./quarantine.ts"
 import { Storage } from "./storage.ts"
 import { makeTimer } from "./timers.ts"
 
@@ -33,7 +47,19 @@ const SAVE_DELAY_MS = 500
 const THUMBNAIL_MIN = 16
 const THUMBNAIL_MAX = 1024
 
-const publicOf = ({ path: _path, ...download }: SavedDownload): Download => download
+const publicOf = ({ path: _path, partition: _partition, ...download }: SavedDownload): Download => download
+
+/** A finished file's name and where it is, once it has taken its own name. */
+interface KeptFile {
+	readonly name: string
+	readonly path: string
+}
+
+/** The site a download came from, as the questions about it name it. */
+const siteOf = (url: string) => {
+	const host = URL.parse(url)?.host ?? ""
+	return host === "" ? "a page" : host
+}
 
 export interface DownloadsOptions {
 	/** The window whose app icon shows the downloads' progress, and over which the menu opens. */
@@ -43,10 +69,12 @@ export interface DownloadsOptions {
 	/** Called before a menu item acts, which then has the window to itself. */
 	readonly beforeMenuAction: () => void
 	/**
-	 * Whether a download the page started may go ahead. It waits, paused, for the answer, and is
-	 * cancelled on a no: a tab an agent drives asks the user first.
+	 * Whether a download the page started may go ahead, when the user has to be asked: a tab an agent
+	 * drives asks first. None for one that goes ahead without asking.
 	 */
-	readonly admit: (page: Page | undefined) => Effect.Effect<boolean>
+	readonly admission: (page: Page | undefined) => Option.Option<Effect.Effect<boolean>>
+	/** The session a retry downloads in: the one with the partition, or the profile on screen's. */
+	readonly sessionOf: (partition: string | undefined) => Session
 }
 
 /**
@@ -55,10 +83,13 @@ export interface DownloadsOptions {
  */
 export const makeDownloads = Effect.fn("Downloads.make")(function* (options: DownloadsOptions) {
 	const storage = yield* Storage
+	const fs = yield* FileSystem.FileSystem
 	const engine = yield* Engine
 	const desktop = yield* Desktop
 	const context = yield* Effect.context<never>()
 	const runFork = Effect.runForkWith(context)
+	/** What marking a finished file takes: a process on macOS, a file on Windows. */
+	const marking = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem>()
 	const savedFile = join(desktop.path("userData"), "downloads.json")
 	let downloads: Array<SavedDownload> = restoredDownloads(
 		savedDownloads.read(yield* storage.load(savedFile, savedDownloads.readable)),
@@ -110,17 +141,68 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 
 	const find = (id: DownloadId) => downloads.find((each) => each.id === id)
 
-	/** Takes a download a profile's session started into the bucket (`SessionHandlers.download`). */
-	const track = (item: EngineDownload) => {
-		const folder = desktop.path("downloads")
+	/** Whether to keep a file that runs code, asked before any of it is kept; Discard is the default. */
+	const askToKeep = (name: string, url: string) =>
+		desktop
+			.ask(options.window, {
+				kind: "Warning",
+				message: `Keep “${name}”?`,
+				detail: `This kind of file can run programs on your computer. Keep it only if you trust ${siteOf(url)}.`,
+				buttons: ["Keep", "Discard"],
+				defaultButton: 1,
+				cancelButton: 1,
+			})
+			.pipe(Effect.map((button) => button === 0))
+
+	/** Opens a finished download in its app, asking first for a file that runs code. */
+	const openFile = Effect.fn("Downloads.open")(function* (download: SavedDownload) {
+		if (isRisky(download.name)) {
+			const button = yield* desktop.ask(options.window, {
+				kind: "Warning",
+				message: `Open “${download.name}”?`,
+				detail:
+					download.url === ""
+						? "This kind of file can run programs on your computer."
+						: `This kind of file can run programs on your computer. It came from ${siteOf(download.url)}.`,
+				buttons: ["Open", "Cancel"],
+				defaultButton: 1,
+				cancelButton: 1,
+			})
+			if (button !== 0) return
+		}
+		desktop.openPath(download.path)
+	})
+
+	/** Whether `candidate` is taken in `folder`: by a file, or by a download still arriving. */
+	const takenIn = (folder: string) => {
 		const arriving = new Set(downloads.filter((each) => items.has(each.id)).map((each) => each.path))
-		const name = freeName(item.suggestedName, (candidate) => {
+		return (candidate: string) => {
 			const path = join(folder, candidate)
 			return existsSync(path) || arriving.has(path)
-		})
+		}
+	}
+
+	/**
+	 * Takes a download a profile's session started into the bucket (`SessionHandlers.download`); `partition`
+	 * is the session's.
+	 *
+	 * One that has to be answered first (a tab an agent drives asks whether it may download at all, and a
+	 * file that runs code whether to keep it) waits, paused, and arrives as `Unconfirmed <id>.crdownload`,
+	 * as Chrome's does: a small file can arrive whole before anyone answers, and nothing opens it under that
+	 * name. Kept, it takes its own name; discarded, it is deleted.
+	 */
+	const track = (item: EngineDownload, partition: string) => {
+		const folder = desktop.path("downloads")
+		const name = freeName(item.suggestedName, takenIn(folder))
 		const path = join(folder, name)
-		item.saveTo(path)
 		const id = newDownloadId(Date.now())
+		const questions = [
+			...Option.toArray(options.admission(item.page)),
+			...(isRisky(name) ? [askToKeep(name, item.url)] : []),
+		]
+		const arrivingAt = questions.length === 0 ? path : join(folder, `Unconfirmed ${id}.crdownload`)
+		item.saveTo(arrivingAt)
+		const source = { url: item.url, referrer: item.page?.url() }
 		items.set(id, item)
 		add({
 			id,
@@ -131,43 +213,94 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 			totalBytes: item.totalBytes(),
 			startedAt: Date.now(),
 			path,
+			partition,
 		})
 		const progressed = () => ({
 			receivedBytes: item.receivedBytes(),
 			totalBytes: item.totalBytes(),
 		})
+
+		/** Whether to keep it: yes once every question says so. An answer that never comes is a no. */
+		const deciding = runFork(
+			Effect.gen(function* () {
+				for (const question of questions) if (!(yield* question)) return false
+				return true
+			}).pipe(Effect.catchCause(() => Effect.succeed(false))),
+		)
+		const decided = Fiber.join(deciding).pipe(Effect.catchCause(() => Effect.succeed(false)))
+
+		/** The file under its own name, in a place still free, or where it arrived if it cannot be moved. */
+		const keep = Effect.gen(function* () {
+			if (arrivingAt === path) return { name, path }
+			const kept = existsSync(path) ? freeName(name, takenIn(folder)) : name
+			const keptAt = join(folder, kept)
+			return yield* fs.rename(arrivingAt, keptAt).pipe(
+				Effect.as({ name: kept, path: keptAt }),
+				Effect.catch((error) =>
+					Effect.logWarning("Could not give a download its name", error).pipe(
+						Effect.as({ name: basename(arrivingAt), path: arrivingAt }),
+					),
+				),
+			)
+		})
+
+		const ended = (state: "Completed" | "Cancelled" | "Interrupted", kept?: KeptFile) =>
+			Effect.sync(() => {
+				items.delete(id)
+				update(id, (each) => ({ ...each, ...progressed(), ...kept, state }))
+				// The Downloads stack in the Dock bounces, as it does for Safari's.
+				if (kept !== undefined) desktop.downloadFinished(kept.path)
+				changed(true)
+			})
+
+		const done = Effect.fnUntraced(function* (state: "Completed" | "Cancelled" | "Interrupted") {
+			if (state !== "Completed") {
+				// The question about a download that ended goes.
+				deciding.interruptUnsafe()
+				return yield* ended(state)
+			}
+			if (!(yield* decided)) {
+				yield* fs
+					.remove(arrivingAt)
+					.pipe(
+						Effect.catch((error) =>
+							Effect.logWarning("Could not delete a discarded download", error),
+						),
+					)
+				return yield* ended("Cancelled")
+			}
+			const kept = yield* keep
+			// A finished file is marked before the bucket says it is there to open.
+			yield* markDownloaded(kept.path, source).pipe(
+				Effect.provideContext(marking),
+				Effect.catch((error) =>
+					Effect.logWarning("Could not mark a download as from the internet", error),
+				),
+			)
+			yield* ended("Completed", kept)
+		})
+
 		runFork(
 			forEachEvent(
 				item.events,
 				(event) =>
-					Effect.sync(() =>
-						DownloadEvent.$match(event, {
-							Updated: () => {
+					DownloadEvent.$match(event, {
+						Updated: () =>
+							Effect.sync(() => {
 								const state = item.state()
 								const before = find(id)?.state
 								update(id, (each) => ({ ...each, ...progressed(), state }))
 								changed(before !== state)
-							},
-							Done: ({ state }) => {
-								items.delete(id)
-								update(id, (each) => ({ ...each, ...progressed(), state }))
-								// The Downloads stack in the Dock bounces, as it does for Safari's.
-								if (state === "Completed") desktop.downloadFinished(path)
-								changed(true)
-							},
-						}),
-					),
+							}),
+						Done: ({ state }) => done(state),
+					}),
 				"A download's event",
 			),
 		)
-		item.pause()
-		runFork(
-			options.admit(item.page).pipe(
-				// An answer that never comes is a no.
-				Effect.catchCause(() => Effect.succeed(false)),
-				Effect.map((allowed) => (allowed ? item.resume() : item.cancel())),
-			),
-		)
+		if (questions.length > 0) {
+			item.pause()
+			runFork(Effect.map(decided, (kept) => (kept ? item.resume() : item.cancel())))
+		}
 	}
 
 	const thumbnail = Effect.fn("Downloads.thumbnail")(function* (request: Request) {
@@ -199,6 +332,18 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 		return download?.state === "Completed" && existsSync(download.path) ? download : undefined
 	}
 
+	/**
+	 * Downloads a cancelled or interrupted download again, in the session it came in. The new one takes its
+	 * place at the top of the bucket, and is asked about as any download is.
+	 */
+	const retry = (id: DownloadId) => {
+		const download = find(id)
+		if (download === undefined || !canRetry(download)) return
+		downloads = downloads.filter((each) => each.id !== id)
+		changed(true)
+		options.sessionOf(download.partition).download(download.url)
+	}
+
 	/** Forgets the download, keeping its file. */
 	const remove = (id: DownloadId) => {
 		items.get(id)?.cancel()
@@ -215,6 +360,9 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 			const forgotten = downloads.filter((each) => each.startedAt >= since && !items.has(each.id))
 			for (const { id } of forgotten) remove(id)
 		},
+
+		/** How many are still arriving, which quitting would cancel. */
+		arriving: () => items.size,
 		/** Puts a file Bark wrote itself into Downloads (a screenshot) in the bucket too. */
 		addFile: (path: string) =>
 			add({
@@ -229,7 +377,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 			}),
 		open: (id: DownloadId) => {
 			const download = completed(id)
-			if (download !== undefined) desktop.openPath(download.path)
+			if (download !== undefined) void runFork(openFile(download))
 		},
 		reveal: (id: DownloadId) => {
 			const download = find(id)
@@ -238,6 +386,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 			else desktop.openPath(desktop.path("downloads"))
 		},
 		cancel: (id: DownloadId) => items.get(id)?.cancel(),
+		retry,
 		openFolder: () => desktop.openPath(desktop.path("downloads")),
 		/** Drags the file out of the window from `page`, where the drag began. */
 		startDrag: (id: DownloadId, page: Page) => {
@@ -257,12 +406,15 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 					MenuItem.Action({
 						label: "Open",
 						enabled: done,
-						run: act(() => desktop.openPath(download.path)),
+						run: act(() => void runFork(openFile(download))),
 					}),
 					MenuItem.Action({
 						label: "Show in Finder",
 						run: act(() => desktop.reveal(download.path)),
 					}),
+					...(canRetry(download)
+						? [MenuItem.Action({ label: "Retry Download", run: () => retry(id) })]
+						: []),
 					MenuItem.Separator(),
 					MenuItem.Action({
 						label: "Copy Download Link",

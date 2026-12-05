@@ -508,6 +508,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** Shows the downloaded file in the Finder. */
 	RevealDownload: { id: DownloadId },
 	CancelDownload: { id: DownloadId },
+	/** Downloads a cancelled or interrupted download again, in the profile it came in, in its place. */
+	RetryDownload: { id: DownloadId },
 	/** Starts dragging the downloaded file out of the window, to the Finder or another app. */
 	DragDownload: { id: DownloadId },
 	/** Opens the download's native context menu at the pointer. */
@@ -692,6 +694,7 @@ export {
 	PullRequestRole,
 } from "./live-folders.ts"
 export {
+	canRetry,
 	Download,
 	DownloadId,
 	downloadProgress,

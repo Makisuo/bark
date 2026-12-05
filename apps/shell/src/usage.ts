@@ -85,6 +85,7 @@ const COUNTED = {
 	OpenDownload: true,
 	RevealDownload: true,
 	CancelDownload: true,
+	RetryDownload: true,
 	DragDownload: true,
 	ShowDownloadMenu: false,
 	OpenDownloadsFolder: true,
@@ -151,6 +152,19 @@ export type ActionSource = typeof ActionSource.Type
 export const actionUsage = (action: ActionId, from: ActionSource): Usage => ({
 	name: "action_used",
 	attributes: { action, from },
+})
+
+/** A name the engine gives, as one of the words an event carries: letters, digits, `.`, `+`, `-` and `_`. */
+const word = (name: string) => name.replace(/[^\w.+-]+/g, "_").slice(0, 64)
+
+/**
+ * The event for one of Bark's processes going without being asked to (a renderer, the GPU process, a
+ * utility), which shows Bark crashing where nothing else would: which kind of process, and why
+ * (`crashed`, `oom`, `killed`…). Never which page it was showing.
+ */
+export const processGoneUsage = (process: string, reason: string): Usage => ({
+	name: "process_gone",
+	attributes: { process: word(process), reason: word(reason) },
 })
 
 /** What the browser is like as it opens: how much is in it and how it is set up, in counts and words. */

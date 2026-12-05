@@ -123,6 +123,10 @@ export type PageEvent = Data.TaggedEnum<{
 	}
 	/** The page's renderer went; `crashed` is false for one that ended cleanly. */
 	RendererGone: { readonly crashed: boolean }
+	/** The page has stopped answering input: its renderer is busy or stuck. */
+	Unresponsive: {}
+	/** A page that stopped answering answers again. */
+	Responsive: {}
 	AudioChanged: { readonly audible: boolean }
 	FaviconsChanged: { readonly favicons: ReadonlyArray<string> }
 	FoundInPage: { readonly requestId: number; readonly matches: number; readonly active: number }
@@ -212,6 +216,8 @@ export interface Page {
 	readonly goForward: () => void
 	readonly reload: () => void
 	readonly reloadIgnoringCache: () => void
+	/** Ends the page's renderer, stuck or not, and loads the page again in a new one. */
+	readonly forceReload: () => void
 
 	readonly focus: () => void
 	/** Closes the page; with `askFirst`, its `beforeunload` is asked first (`PageHandlers.beforeUnload`). */
@@ -308,6 +314,11 @@ export interface WindowOptions {
 /** A window of the browser's: a translucent frame the browser lays its views in. It starts hidden. */
 export interface HostWindow {
 	readonly events: Stream.Stream<WindowEvent>
+	/**
+	 * Asked as the window is closed by itself, not by the app quitting: `false` keeps it open, and the
+	 * `beforeClose` listeners are not called.
+	 */
+	readonly guardClose: (guard: () => boolean) => void
 	/** Called as the window starts to close, while its pages still answer. */
 	readonly beforeClose: (listener: () => void) => void
 	/** Called as the window's size changes, at once, so its views keep up with a live resize. */
@@ -548,6 +559,8 @@ export interface Session {
 	/** Empties the HTTP cache. */
 	readonly clearCache: Effect.Effect<void, SessionFailed>
 	readonly setCookie: (cookie: CookieDetails) => Effect.Effect<void, SessionFailed>
+	/** Downloads `url` as a link to it would, with the session's cookies; `download` hears of it. */
+	readonly download: (url: string) => void
 	/** Fetches `url` as the session's pages would, with its cookies. */
 	readonly fetch: (url: string) => Effect.Effect<Response, SessionFailed>
 }
@@ -576,9 +589,19 @@ export interface CertificateHandlers {
 	) => Effect.Effect<Option.Option<number>>
 }
 
+/** One of the engine's processes that went without being asked to: its kind, and why it went. */
+export interface ProcessGone {
+	/** `Renderer`, `GPU`, `Utility`…, as the engine names them. */
+	readonly process: string
+	/** `crashed`, `oom`, `killed`, `launch-failed`…, as the engine names them. */
+	readonly reason: string
+}
+
 export interface EngineDefinition {
 	/** The engine's name and version, for the About panel. */
 	readonly version: string
+	/** The engine's processes that crashed or were killed, a page's renderer among them. */
+	readonly processesGone: Stream.Stream<ProcessGone>
 	readonly createWindow: (options: WindowOptions) => HostWindow
 	/** Whether any window of the app has the keyboard: a browser's, a popup's, detached DevTools. */
 	readonly hasFocus: () => boolean
