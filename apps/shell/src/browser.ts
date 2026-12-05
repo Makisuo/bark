@@ -189,6 +189,7 @@ import { IncomingLinks } from "./links.ts"
 import {
 	type Decision,
 	decodeDecisions,
+	decisionsReadable,
 	encodeDecisions,
 	originOf,
 	permissionsFor,
@@ -5207,7 +5208,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						savedPinnedExtensions.readable,
 					),
 				),
-				decisions: decodeDecisions(yield* storage.read(join(dir, "site-permissions.json"))),
+				decisions: decodeDecisions(
+					yield* storage.load(join(dir, "site-permissions.json"), decisionsReadable),
+				),
 				history: savedHistory.read(
 					yield* storage.load(join(dir, savedHistory.name), savedHistory.readable),
 				),

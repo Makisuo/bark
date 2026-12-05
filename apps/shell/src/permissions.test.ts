@@ -36,6 +36,11 @@ describe("decodeDecisions", () => {
 	])("has no decisions for %s", (_name, text) => {
 		expect(decodeDecisions(text)).toEqual([])
 	})
+
+	it("keeps the decisions it can read when one is from a newer Bark", () => {
+		const text = JSON.stringify([...blocked, { origin: SITE, permission: "Usb", setting: "Allow" }])
+		expect(decodeDecisions(text)).toEqual(blocked)
+	})
 })
 
 describe("originOf", () => {

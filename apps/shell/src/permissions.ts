@@ -10,6 +10,7 @@ import {
 	type SitePermissions,
 } from "@bark/protocol"
 import { Data, Schema } from "effect"
+import { listOf } from "./recovery.ts"
 
 /** One decision. A site nobody decided about (`Ask`) has no entry. */
 const Decision = Schema.Struct({
@@ -20,14 +21,17 @@ const Decision = Schema.Struct({
 export type Decision = typeof Decision.Type
 
 const DecisionsJson = Schema.fromJsonString(Schema.Array(Decision))
-const decodeDecisionsJson = Schema.decodeUnknownOption(DecisionsJson)
 export const encodeDecisions = Schema.encodeSync(DecisionsJson)
 
-/** The saved decisions, or none when the file is missing or is not what this writes. */
-export const decodeDecisions = (text: string | undefined): ReadonlyArray<Decision> => {
-	const decoded = decodeDecisionsJson(text)
-	return decoded._tag === "Some" ? decoded.value : []
-}
+/**
+ * The saved decisions, read one by one: a decision this version cannot read (a permission a newer Bark
+ * knows) is left out, not every one. None when the file is missing or is not a list.
+ */
+const savedDecisions = listOf(Schema.decodeUnknownOption(Decision))
+export const decodeDecisions = (text: string | undefined): ReadonlyArray<Decision> =>
+	savedDecisions.read(text)
+/** How much of `site-permissions.json` reads, for `Storage.load`. */
+export const decisionsReadable = savedDecisions.readable
 
 /** The origin a page's permissions are kept under, or `null` for a page without one (`about:blank`). */
 export const originOf = (url: string): string | null => {

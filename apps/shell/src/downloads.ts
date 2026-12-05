@@ -212,7 +212,11 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 		]
 		const arrivingAt = questions.length === 0 ? path : join(folder, `Unconfirmed ${id}.crdownload`)
 		item.saveTo(arrivingAt)
-		const source = { url: item.url, referrer: item.page?.url() }
+		// A Private profile's file is marked as from the internet, but says nothing of where it came from.
+		const source =
+			privateTo === null
+				? { url: item.url, referrer: item.page?.url() }
+				: { url: "", referrer: undefined }
 		items.set(id, item)
 		add(
 			{
