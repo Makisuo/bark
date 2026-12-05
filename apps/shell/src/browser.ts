@@ -2665,6 +2665,37 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				cancelButton: 1,
 			}) === 0
 
+		/** The "isn't responding" question showing for a tab, by tab, which goes once its page answers again. */
+		const hangQuestions = new Map<TabId, Fiber.Fiber<void>>()
+
+		/**
+		 * A page on screen that stopped answering asks whether to wait or reload it, as Chrome does. Chromium
+		 * only notices a page hang when it is sent input, so a tab in the background is never asked about.
+		 */
+		const askAboutHang = (open: OpenTab, contents: Page) => {
+			if (hangQuestions.has(open.id) || !isShown(open.id) || tearingDown()) return
+			const title = titleOf(open)
+			const question = desktop
+				.ask(window, {
+					kind: "Warning",
+					message: "This page isn't responding",
+					detail: `${title === "" ? "The page" : `“${title}”`} has stopped responding. You can wait for it, or reload it.`,
+					buttons: ["Wait", "Reload"],
+					defaultButton: 0,
+					cancelButton: 0,
+				})
+				.pipe(
+					Effect.map((button) => {
+						if (button === 1 && open.contents === contents) contents.forceReload()
+					}),
+					Effect.ensuring(Effect.sync(() => hangQuestions.delete(open.id))),
+				)
+			hangQuestions.set(open.id, runFork(question))
+		}
+
+		/** Takes the question away: the page answers again, crashed, or is gone. */
+		const stopAskingAboutHang = (id: TabId) => hangQuestions.get(id)?.interruptUnsafe()
+
 		/** Sets what is wrong with the tab's page, and lays the tabs out again so the UI's page shows for it. */
 		const setProblem = (open: OpenTab, problem: PageProblem | null) => {
 			if (open.problem === null && problem === null) return
@@ -3716,9 +3747,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								setProblem(open, PageProblem.cases.LoadFailed.make({ code, description }))
 							}
 						}),
+					Unresponsive: () => Effect.sync(() => askAboutHang(open, contents)),
+					Responsive: () => Effect.sync(() => stopAskingAboutHang(open.id)),
 					// A crashed page asks nothing any more; reloading it starts afresh.
 					RendererGone: ({ crashed }) =>
 						Effect.sync(() => {
+							stopAskingAboutHang(open.id)
 							prompts.forget(open.id)
 							signIns.forget(open.id)
 							syncPrompt()
@@ -3753,6 +3787,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					LeftFullScreen: () => Effect.sync(() => leavePageFullScreen(open.id)),
 					Destroyed: () =>
 						Effect.sync(() => {
+							stopAskingAboutHang(open.id)
 							if (open.contents === contents) close(open.id)
 						}),
 				})

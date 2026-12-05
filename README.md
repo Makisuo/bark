@@ -250,7 +250,9 @@ certificate gets the one chosen, or none.
 
 A page that could not load (offline, a name that does not resolve, a refused connection) or whose renderer
 crashed is blank in Electron; Bark takes it off the screen and draws why in its place, in a split's pane
-too, with Try Again or Reload. Closing a tab lets its page ask "Leave this site?" first (a page that does not
+too, with Try Again or Reload. A page on screen that stops responding asks, as Chrome does, whether to
+wait for it or reload it (which ends its stuck renderer first), and the question goes by itself if the page
+answers again. Closing a tab lets its page ask "Leave this site?" first (a page that does not
 answer within a second closes anyway), and leaving or reloading a page asks the same. Right-clicking a
 misspelled word offers Chromium's guesses and Learn Spelling.
 

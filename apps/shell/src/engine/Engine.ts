@@ -123,6 +123,10 @@ export type PageEvent = Data.TaggedEnum<{
 	}
 	/** The page's renderer went; `crashed` is false for one that ended cleanly. */
 	RendererGone: { readonly crashed: boolean }
+	/** The page has stopped answering input: its renderer is busy or stuck. */
+	Unresponsive: {}
+	/** A page that stopped answering answers again. */
+	Responsive: {}
 	AudioChanged: { readonly audible: boolean }
 	FaviconsChanged: { readonly favicons: ReadonlyArray<string> }
 	FoundInPage: { readonly requestId: number; readonly matches: number; readonly active: number }
@@ -210,6 +214,8 @@ export interface Page {
 	readonly goForward: () => void
 	readonly reload: () => void
 	readonly reloadIgnoringCache: () => void
+	/** Ends the page's renderer, stuck or not, and loads the page again in a new one. */
+	readonly forceReload: () => void
 
 	readonly focus: () => void
 	/** Closes the page; with `askFirst`, its `beforeunload` is asked first (`PageHandlers.beforeUnload`). */
