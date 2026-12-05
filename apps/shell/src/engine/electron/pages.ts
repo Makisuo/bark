@@ -358,10 +358,13 @@ export const pageOf = (contents: WebContents): Page => {
 		goForward: alive(() => history.goForward()),
 		reload: alive(() => contents.reload()),
 		reloadIgnoringCache: alive(() => contents.reloadIgnoringCache()),
-		// A stuck renderer never runs the reload, so it is ended first, as Chrome's Exit page does.
+		// A stuck renderer never runs the reload, so it is ended first, as Chrome's Exit page does. The page
+		// loads again once it has gone: a reload asked for while it goes is dropped.
 		forceReload: alive(() => {
+			contents.once("render-process-gone", () => {
+				if (!contents.isDestroyed()) contents.reload()
+			})
 			contents.forcefullyCrashRenderer()
-			contents.reload()
 		}),
 		focus: alive(() => contents.focus()),
 		close: (askFirst = false) => {
