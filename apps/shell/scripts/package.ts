@@ -1,5 +1,5 @@
 /**
- * Packs Bark for Windows or Linux, as `scripts/release.sh` does for macOS:
+ * Packs Bark for Windows or Linux, as `scripts/pack-mac.sh` does for macOS:
  *
  *   bun apps/shell/scripts/package.ts <win|linux> [x64|arm64]
  *
@@ -9,11 +9,22 @@
  * `latest-linux.yml`, `latest-linux-arm64.yml`), which the release publishes with them. The installed
  * Windows app, the AppImage and the .deb update themselves from it (`src/updater.ts`); the zip and the
  * tarball do not. Run it on the platform it packs for (CI does, in `desktop-builds.yaml`): electron-builder
- * cannot set a Windows app's icon or version without Windows. Nothing is signed.
+ * cannot set a Windows app's icon or version without Windows.
+ *
+ * The app is packed into `app.asar` with Electron's fuses flipped as on the Mac (`fuses.ts`). The .deb
+ * carries electron-builder's AppArmor profile (`/etc/apparmor.d/bark`, unconfined but allowed user
+ * namespaces), which its install script loads, so Chromium's sandbox starts on Ubuntu 24.04 and later.
+ *
+ * Windows builds are signed with Azure Trusted Signing when its settings are in the environment (as the
+ * Release workflow passes them; `AZURE_SIGNING` below, and `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and
+ * `AZURE_CLIENT_SECRET`, which Azure's own tools read), and then name their publisher in the update feed's
+ * `app-update.yml`, so electron-updater installs only an update signed by the same publisher. Without
+ * them the build is unsigned, says so loudly, and still packs.
  */
 import { cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { FUSES } from "./fuses.ts"
 
 const PLATFORMS = { win: "windows", linux: "linux" } as const
 type Platform = keyof typeof PLATFORMS
@@ -32,6 +43,31 @@ if (arch !== "x64" && arch !== "arm64") fail(`cannot pack for ${arch}: use x64 o
 const ROOT = resolve(import.meta.dirname, "../../..")
 const RELEASES_REPO = process.env.BARK_RELEASES_REPO ?? "Makisuo/bark-releases"
 const SHELL = join(ROOT, "apps/shell")
+
+/** Azure Trusted Signing's settings, from the environment variable named for each. */
+const AZURE_SIGNING = {
+	publisherName: "AZURE_SIGNING_PUBLISHER_NAME",
+	endpoint: "AZURE_SIGNING_ENDPOINT",
+	codeSigningAccountName: "AZURE_SIGNING_ACCOUNT",
+	certificateProfileName: "AZURE_SIGNING_CERTIFICATE_PROFILE",
+} as const
+const AZURE_CREDENTIALS = ["AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET"] as const
+
+/** How to sign a Windows build, or `undefined`, having said why not, when the environment cannot. */
+const azureSignOptions = () => {
+	const missing = [...Object.values(AZURE_SIGNING), ...AZURE_CREDENTIALS].filter(
+		(name) => (process.env[name] ?? "") === "",
+	)
+	if (missing.length > 0) {
+		const message = `This Windows build is NOT SIGNED: ${missing.join(", ")} not set. SmartScreen will warn whoever runs it, and its updates are not checked for a signature.`
+		// An annotation on the workflow run, where a line of the log would go unseen.
+		console.warn(process.env.GITHUB_ACTIONS === "true" ? `::warning title=Unsigned::${message}` : message)
+		return undefined
+	}
+	return Object.fromEntries(
+		Object.entries(AZURE_SIGNING).map(([option, name]) => [option, process.env[name] ?? ""]),
+	)
+}
 
 const run = (cmd: Array<string>, cwd = ROOT) => {
 	console.log(`$ ${cmd.join(" ")}`)
@@ -66,7 +102,7 @@ try {
 		cli,
 	])
 
-	// --- Stage the app: the shell's bundles and its two runtime libraries, as release.sh does ------
+	// --- Stage the app: the shell's bundles and its two runtime libraries, as pack-mac.sh does -----
 	const app = join(work, "app")
 	await mkdir(join(app, "dist"), { recursive: true })
 	// Every preload the build makes (`*.cjs`): the shell loads each by name, and a missing one fails quietly.
@@ -104,6 +140,7 @@ try {
 		directories: { app, output: join(ROOT, "release") },
 		npmRebuild: false,
 		asar: true,
+		electronFuses: FUSES,
 		// The UI is read from `resources/ui/dist` (`ElectronEngine.ts`), the command from `resources/bark`.
 		extraResources: [
 			{ from: join(ROOT, "apps/ui/dist"), to: "ui/dist" },
@@ -118,7 +155,12 @@ try {
 		// (`--publish never`): this makes electron-builder write the `latest*.yml` the updater reads, and the
 		// `package-type` that tells a .deb's Bark how it was installed.
 		publish: { provider: "generic", url: `https://github.com/${RELEASES_REPO}/releases/latest/download` },
-		win: { target: ["nsis", "zip"] },
+		// With `azureSignOptions`, electron-builder signs the app, the installer and the uninstaller, and
+		// writes `publisherName` to `app-update.yml`, which electron-updater checks each update against.
+		win: {
+			target: ["nsis", "zip"],
+			azureSignOptions: platform === "win" ? azureSignOptions() : undefined,
+		},
 		nsis: {
 			oneClick: false,
 			allowToChangeInstallationDirectory: true,

@@ -40,38 +40,49 @@ interface Downloads {
 }
 
 /**
- * The link to a release's file, named as the packaging names it (`Bark-<version>-<rest>`): in this
- * version's release, or without the version in whichever release is latest.
+ * The link to a release's file, named as the packaging names it (`Bark-<version>-<rest>`) in this
+ * version's release, or by its `stable` name, which the Release workflow gives each installer, in whichever
+ * release is latest. A file with no stable name is always linked in this version's release.
  */
-const assetUrl = (names: AssetNames, rest: string): string =>
+const assetUrl = (names: AssetNames, rest: string, stable?: string): string =>
 	Match.value(names).pipe(
+		Match.when("Stable", () =>
+			stable === undefined
+				? `${RELEASES_URL}/download/v${VERSION}/Bark-${VERSION}-${rest}`
+				: `${RELEASES_URL}/latest/download/${stable}`,
+		),
 		Match.when("Versioned", () => `${RELEASES_URL}/download/v${VERSION}/Bark-${VERSION}-${rest}`),
-		Match.when("Stable", () => `${RELEASES_URL}/latest/download/Bark-${rest}`),
 		Match.exhaustive,
 	)
 
-export const downloadsFor = (platform: Platform, names: AssetNames): Downloads => {
-	const file = (rest: string) => assetUrl(names, rest)
+/** The files for the platform; on a Mac, the disk image for its chip first, and the other one under it. */
+export const downloadsFor = (platform: Platform, names: AssetNames, chip: MacChip = "Unknown"): Downloads => {
+	const file = (rest: string, stable?: string) => assetUrl(names, rest, stable)
+	const appleSilicon = {
+		label: "Disk image for Apple silicon",
+		href: file("arm64.dmg", "Bark-mac-arm64.dmg"),
+	}
+	const intel = { label: "Disk image for Intel", href: file("x64.dmg", "Bark-mac-x64.dmg") }
 	return Match.value(platform).pipe(
 		Match.when("Mac", () => ({
-			primary: { label: "Disk image", href: file("arm64.dmg") },
-			others: [],
+			primary: chip === "Intel" ? intel : appleSilicon,
+			others: [chip === "Intel" ? appleSilicon : intel],
 			install: "Open the disk image, drag Bark to Applications. It keeps itself up to date after that.",
-			requirements: "Apple silicon · macOS 13 or later",
+			requirements: "Apple silicon or Intel · macOS 12 or later",
 		})),
 		Match.when("Windows", () => ({
-			primary: { label: "Installer", href: file("win-x64.exe") },
+			primary: { label: "Installer", href: file("win-x64.exe", "Bark-windows-x64.exe") },
 			others: [{ label: "Portable .zip", href: file("win-x64.zip") }],
 			install:
 				"Run the installer and open Bark from the Start menu. It keeps itself up to date after that.",
 			requirements: "Windows 10 or later · 64-bit",
 		})),
 		Match.when("Linux", () => ({
-			primary: { label: "AppImage", href: file("linux-x64.AppImage") },
+			primary: { label: "AppImage", href: file("linux-x64.AppImage", "Bark-linux-x64.AppImage") },
 			others: [
-				{ label: "AppImage ARM64", href: file("linux-arm64.AppImage") },
-				{ label: ".deb x64", href: file("linux-x64.deb") },
-				{ label: ".deb ARM64", href: file("linux-arm64.deb") },
+				{ label: "AppImage ARM64", href: file("linux-arm64.AppImage", "Bark-linux-arm64.AppImage") },
+				{ label: ".deb x64", href: file("linux-x64.deb", "Bark-linux-x64.deb") },
+				{ label: ".deb ARM64", href: file("linux-arm64.deb", "Bark-linux-arm64.deb") },
 				{ label: ".tar.gz x64", href: file("linux-x64.tar.gz") },
 				{ label: ".tar.gz ARM64", href: file("linux-arm64.tar.gz") },
 			],
@@ -125,33 +136,17 @@ export const macChipOf = ({ architecture, renderer }: ChipClues): MacChip => {
 	return "Unknown"
 }
 
-/**
- * What the download button does for the platform: download, with a label that is honest about which Macs
- * the disk image is for, or, on a Mac with an Intel chip, say that Bark is not for it yet.
- */
-export type Offer =
-	| { readonly _tag: "Download"; readonly label: string }
-	| { readonly _tag: "Unsupported"; readonly label: string }
-
-export const offerFor = (platform: Platform, chip: MacChip): Offer =>
+/** What the download button says for the platform: on a Mac, which chip its disk image is for. */
+export const offerLabelFor = (platform: Platform, chip: MacChip): string =>
 	Match.value(platform).pipe(
 		Match.when("Mac", () =>
 			Match.value(chip).pipe(
-				Match.when("AppleSilicon", (): Offer => ({ _tag: "Download", label: "Download for Mac" })),
-				Match.when("Unknown", (): Offer => ({
-					_tag: "Download",
-					label: "Download for Apple silicon",
-				})),
-				Match.when("Intel", (): Offer => ({
-					_tag: "Unsupported",
-					label: "Apple silicon only for now",
-				})),
+				Match.when("AppleSilicon", () => "Download for Mac"),
+				Match.when("Intel", () => "Download for Intel Mac"),
+				Match.when("Unknown", () => "Download for Apple silicon"),
 				Match.exhaustive,
 			),
 		),
-		Match.whenOr("Windows", "Linux", (each): Offer => ({
-			_tag: "Download",
-			label: `Download for ${each}`,
-		})),
+		Match.whenOr("Windows", "Linux", (each) => `Download for ${each}`),
 		Match.exhaustive,
 	)

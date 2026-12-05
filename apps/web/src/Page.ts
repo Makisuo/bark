@@ -16,7 +16,7 @@ import {
 	glyphOf,
 	MacChip,
 	macChipOf,
-	offerFor,
+	offerLabelFor,
 	Platform,
 	PLATFORMS,
 } from "./downloads.ts"
@@ -158,8 +158,7 @@ const Nav = <M>(h: Html.H<M>, platform: Platform, chip: MacChip) =>
 				h.a.class("nav-link").attr("href", "#browser").children("Browser"),
 				h.a
 					.class("button", "small")
-					// Where there is nothing to download, the section that says why.
-					.attr("href", hrefOf(platform, chip, "#download"))
+					.attr("href", downloadsOf(platform, chip).primary.href)
 					.children("Download"),
 			),
 	)
@@ -167,25 +166,15 @@ const Nav = <M>(h: Html.H<M>, platform: Platform, chip: MacChip) =>
 /** The ribbon of light across a stage (`ribbon.svg`). */
 const Ribbon = <M>(h: Html.H<M>) => h.div.class("ribbon").attr("aria-hidden", "true")
 
-const downloadsOf = (platform: Platform) => downloadsFor(platform, ASSET_NAMES)
+const downloadsOf = (platform: Platform, chip: MacChip = "Unknown") =>
+	downloadsFor(platform, ASSET_NAMES, chip)
 
-/** The platform's download, or `otherwise` where there is none to offer (an Intel Mac). */
-const hrefOf = (platform: Platform, chip: MacChip, otherwise: string) =>
-	offerFor(platform, chip)._tag === "Download" ? downloadsOf(platform).primary.href : otherwise
-
-/** The big button: the platform's download, or on an Intel Mac a button-shaped word that there is none yet. */
-const DownloadButton = <M>(h: Html.H<M>, platform: Platform, chip: MacChip) => {
-	const offer = offerFor(platform, chip)
-	return offer._tag === "Download"
-		? h.a
-				.class("button")
-				.attr("href", downloadsOf(platform).primary.href)
-				.children(Icon(h, glyphOf(platform)), offer.label)
-		: h.span
-				.class("button", "unavailable")
-				.attr("aria-disabled", "true")
-				.children(Icon(h, glyphOf(platform)), offer.label)
-}
+/** The big button: the platform's download, on a Mac the one for its chip. */
+const DownloadButton = <M>(h: Html.H<M>, platform: Platform, chip: MacChip) =>
+	h.a
+		.class("button")
+		.attr("href", downloadsOf(platform, chip).primary.href)
+		.children(Icon(h, glyphOf(platform)), offerLabelFor(platform, chip))
 
 const requirementsOf = (platform: Platform) => `Version ${VERSION} · ${downloadsOf(platform).requirements}`
 
@@ -549,21 +538,8 @@ const PlatformPicker = PageDef.fragment((h, platform: Platform, detected: Platfo
 		),
 )
 
-/**
- * On a Mac with an Intel chip, why there is no download, and the disk image anyway, for a Mac the guess
- * got wrong.
- */
-const IntelNote = <M>(h: Html.H<M>, href: string) =>
-	h.p
-		.class("lead", "intel")
-		.children(
-			"This Mac looks like it has an Intel chip, and Bark is built for Apple silicon only for now. ",
-			h.a.attr("href", href).children("Download for Apple silicon anyway"),
-		)
-
 const Get = PageDef.fragment((h, platform: Platform, detected: Platform | null, chip: MacChip) => {
-	const downloads = downloadsOf(platform)
-	const unsupported = offerFor(platform, chip)._tag === "Unsupported"
+	const downloads = downloadsOf(platform, chip)
 	return h.section
 		.class("stage-panel", "get")
 		.attr("id", "download")
@@ -573,9 +549,7 @@ const Get = PageDef.fragment((h, platform: Platform, detected: Platform | null, 
 				h.span.class("app-icon").children(Mark(h)),
 				h.h2("Get Bark."),
 				PlatformPicker(h, platform, detected),
-				unsupported
-					? IntelNote(h, downloads.primary.href)
-					: h.p.class("lead").children(downloads.install),
+				h.p.class("lead").children(downloads.install),
 				h.div.class("actions").children(DownloadButton(h, platform, chip)),
 				downloads.others.length === 0
 					? null

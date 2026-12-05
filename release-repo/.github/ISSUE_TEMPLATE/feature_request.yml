@@ -1,0 +1,30 @@
+name: Feature request
+description: Something Bark should do, or do differently
+labels: [enhancement]
+body:
+    - type: markdown
+      attributes:
+          value: |
+              Please search the [open issues](https://github.com/Makisuo/bark-releases/issues) first: if someone has asked already, a 👍 on theirs counts.
+    - type: textarea
+      id: problem
+      attributes:
+          label: What you want to do
+          description: What you're trying to do, and what gets in the way today. The problem matters more than a particular solution.
+      validations:
+          required: true
+    - type: textarea
+      id: idea
+      attributes:
+          label: How Bark could help
+          description: What you'd like Bark to do. If Arc, Chrome or another browser does it well, say how.
+    - type: dropdown
+      id: platform
+      attributes:
+          label: Platform
+          description: Where you'd use it, if it matters.
+          multiple: true
+          options:
+              - macOS
+              - Windows
+              - Linux

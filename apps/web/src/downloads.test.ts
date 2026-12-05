@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { detectPlatform, downloadsFor, macChipOf, offerFor } from "./downloads.ts"
+import { detectPlatform, downloadsFor, macChipOf, offerLabelFor } from "./downloads.ts"
 import { VERSION } from "./release.ts"
 
 const MAC =
@@ -45,13 +45,24 @@ describe("downloadsFor", () => {
 		)
 	})
 
-	it("links to the latest release by the names without the version, once releases carry them", () => {
+	it("links to the latest release by the names the Release workflow gives the installers", () => {
 		const latest = "https://github.com/Makisuo/bark-releases/releases/latest/download"
-		expect(downloadsFor("Mac", "Stable").primary.href).toBe(`${latest}/Bark-arm64.dmg`)
-		expect(downloadsFor("Windows", "Stable").others.map((other) => other.href)).toEqual([
-			`${latest}/Bark-win-x64.zip`,
-		])
+		expect(downloadsFor("Mac", "Stable").primary.href).toBe(`${latest}/Bark-mac-arm64.dmg`)
+		expect(downloadsFor("Windows", "Stable").primary.href).toBe(`${latest}/Bark-windows-x64.exe`)
 		expect(downloadsFor("Linux", "Stable").primary.href).toBe(`${latest}/Bark-linux-x64.AppImage`)
+		// The portable zip has no such name, so it stays in this version's release.
+		expect(downloadsFor("Windows", "Stable").others.map((other) => other.href)).toEqual([
+			`https://github.com/Makisuo/bark-releases/releases/download/v${VERSION}/Bark-${VERSION}-win-x64.zip`,
+		])
+	})
+
+	it("offers a Mac the disk image for its chip first, and the other under it", () => {
+		const base = `https://github.com/Makisuo/bark-releases/releases/download/v${VERSION}`
+		expect(downloadsFor("Mac", "Versioned", "Intel").primary.href).toBe(`${base}/Bark-${VERSION}-x64.dmg`)
+		expect(downloadsFor("Mac", "Versioned", "Intel").others[0]?.href).toBe(
+			`${base}/Bark-${VERSION}-arm64.dmg`,
+		)
+		expect(downloadsFor("Mac", "Versioned").others[0]?.href).toBe(`${base}/Bark-${VERSION}-x64.dmg`)
 	})
 })
 
@@ -77,18 +88,15 @@ describe("macChipOf", () => {
 	})
 })
 
-describe("offerFor", () => {
+describe("offerLabelFor", () => {
 	it("says which Macs the disk image is for until it knows the chip", () => {
-		expect(offerFor("Mac", "Unknown")).toEqual({ _tag: "Download", label: "Download for Apple silicon" })
-		expect(offerFor("Mac", "AppleSilicon")).toEqual({ _tag: "Download", label: "Download for Mac" })
-	})
-
-	it("offers an Intel Mac no download that cannot run", () => {
-		expect(offerFor("Mac", "Intel")._tag).toBe("Unsupported")
+		expect(offerLabelFor("Mac", "Unknown")).toBe("Download for Apple silicon")
+		expect(offerLabelFor("Mac", "AppleSilicon")).toBe("Download for Mac")
+		expect(offerLabelFor("Mac", "Intel")).toBe("Download for Intel Mac")
 	})
 
 	it("offers Windows and Linux theirs whatever the chip", () => {
-		expect(offerFor("Windows", "Intel")).toEqual({ _tag: "Download", label: "Download for Windows" })
-		expect(offerFor("Linux", "Unknown")).toEqual({ _tag: "Download", label: "Download for Linux" })
+		expect(offerLabelFor("Windows", "Intel")).toBe("Download for Windows")
+		expect(offerLabelFor("Linux", "Unknown")).toBe("Download for Linux")
 	})
 })
