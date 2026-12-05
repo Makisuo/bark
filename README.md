@@ -55,6 +55,10 @@ Move Address Bar in the palette) and kept in `layout.json`:
 With no tab on screen, the page's place is a blank tab with a field that opens the palette, and Reopen
 Closed Tab when there is one.
 
+A page whose host's untrusted certificate the user chose to visit anyway says so before the address, in
+either place, as a red **Not Secure**, and the site controls' footer says Not Secure too, for every page of
+that host until Bark quits.
+
 As in Arc, a tab only has a page while it is needed. Favorites and Pinned tabs come back asleep at launch
 (and arrive asleep from an import), as their URL, title and icon, and load when first selected. A tab left
 unseen for an hour goes back to sleep, keeping its history, unless it is playing sound, has developer tools
@@ -243,7 +247,8 @@ cancels. A tab in the background is asked when it is shown, and one that closes,
 Sharing the screen uses macOS's own picker (macOS 15 and later), and otherwise a menu of the screens and
 windows; WebHID, WebUSB, Web Serial and Web Bluetooth offer the devices found in a menu, and dismissing it
 connects none. A page whose certificate is not trusted asks whether to go back or visit anyway, and a
-certificate visited anyway is trusted for its host until Bark quits; a site that asks for a client
+certificate visited anyway is trusted for its host until Bark quits, which shows as Not Secure (see the
+address bar); a site that asks for a client
 certificate gets the one chosen, or none.
 
 A page that could not load (offline, a name that does not resolve, a refused connection) or whose renderer

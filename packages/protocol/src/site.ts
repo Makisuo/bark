@@ -198,5 +198,13 @@ export const zoomed = (zoom: number, direction: ZoomDirection): number =>
 		? 100
 		: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom + (direction === "In" ? ZOOM_STEP : -ZOOM_STEP)))
 
-/** Whether the page came over an encrypted connection, which is all the footer's chip says. */
-export const isSecure = (url: string) => url.startsWith("https://")
+/**
+ * What the footer's chip and the address bar say of the page's connection: `Secure` over https with a
+ * certificate the engine trusts, `CertificateError` over https with one the user let in anyway (Visit
+ * Anyway), and `NotSecure` otherwise.
+ */
+export const SiteSecurity = Schema.Literals(["Secure", "NotSecure", "CertificateError"])
+export type SiteSecurity = typeof SiteSecurity.Type
+
+export const securityOf = (tab: { readonly url: string; readonly certificateError: boolean }): SiteSecurity =>
+	!tab.url.startsWith("https://") ? "NotSecure" : tab.certificateError ? "CertificateError" : "Secure"

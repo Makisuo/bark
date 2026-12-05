@@ -1707,6 +1707,7 @@ const TopBar = (h: H, model: AppModel) => {
 							address === ""
 								? h.span.class("address-placeholder").children("Search or Enter URL…")
 								: [
+										tab?.certificateError === true && NotSecure(h),
 										h.span.class("address-text").children(address),
 										title !== null &&
 											h.span.class("address-title").children(` / ${title}`),
@@ -1718,6 +1719,16 @@ const TopBar = (h: H, model: AppModel) => {
 			h.div.class("top-bar-end").children(browser !== null && PinnedExtensions(h, browser)),
 		)
 }
+
+/**
+ * Before the address, in either place, while the page's host is one whose untrusted certificate the user
+ * chose to visit anyway (Visit Anyway): as Chrome says it, in the site controls' warning colour.
+ */
+const NotSecure = (h: H) =>
+	h.span
+		.class("address-not-secure")
+		.attr("title", "Its certificate is not trusted, and you chose to visit it anyway")
+		.children(Icon(h, "unlocked"), "Not Secure")
 
 /**
  * The sidebar toggle, Back, Forward and Reload, wherever navigation is: in the top bar, or the sidebar's
@@ -1800,7 +1811,10 @@ const SidebarAddress = (h: H, model: AppModel) => {
 				.children(
 					address === ""
 						? h.span.class("address-placeholder").children("Search or Enter URL…")
-						: h.span.class("address-text").children(address),
+						: [
+								tab?.certificateError === true && NotSecure(h),
+								h.span.class("address-text").children(address),
+							],
 				),
 			browser !== null && PinnedExtensions(h, browser),
 			AddressActions(h, model),

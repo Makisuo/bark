@@ -30,6 +30,7 @@ const tab = (id: string, title: string, url: string): Tab => ({
 	problem: null,
 	waking: false,
 	snapshot: null,
+	certificateError: false,
 })
 
 const tabs = [

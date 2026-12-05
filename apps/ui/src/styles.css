@@ -720,6 +720,31 @@ ul {
 	color: var(--bar-muted);
 }
 
+/*
+ * Before the address while its host's untrusted certificate was let in anyway: a small chip in the site
+ * controls' warning colour, as their footer's "Not Secure" is drawn.
+ */
+.address-not-secure {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	height: 18px;
+	margin-right: 6px;
+	padding: 0 6px 0 4px;
+	border-radius: 5px;
+	vertical-align: middle;
+	line-height: 18px;
+	background: color-mix(in srgb, var(--site-blocked) 14%, transparent);
+	color: var(--site-blocked);
+	font-size: 11px;
+	font-weight: 650;
+}
+
+.address-not-secure .icon {
+	width: 12px;
+	height: 12px;
+}
+
 .address:is(:hover, :focus-within, .editing) .address-path {
 	display: inline;
 }

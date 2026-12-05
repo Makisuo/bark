@@ -91,6 +91,11 @@ export const Tab = Schema.Struct({
 	waking: Schema.Boolean,
 	/** While it wakes, a `bark-snapshot:` URL of what it last looked like, or `null` for none. */
 	snapshot: Schema.NullOr(Schema.String),
+	/**
+	 * Whether its page's host sent a certificate that is not trusted and the user chose Visit Anyway, which
+	 * holds for that host until Bark quits: the address bar and the site controls say it is not secure.
+	 */
+	certificateError: Schema.Boolean,
 })
 export type Tab = typeof Tab.Type
 
@@ -663,7 +668,8 @@ export {
 } from "./profile.ts"
 export {
 	Credentials,
-	isSecure,
+	securityOf,
+	SiteSecurity,
 	nextPermissionSetting,
 	Overlay,
 	PaletteMode,

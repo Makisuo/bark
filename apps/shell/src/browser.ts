@@ -621,6 +621,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let windowOpacity = restoredLayout.windowOpacity
 		/** Whether ⌘Q asks before quitting (Settings ▸ General). */
 		let confirmQuit = restoredLayout.confirmQuit
+		/**
+		 * The hosts whose untrusted certificate the user chose to visit anyway, until Bark quits: their pages
+		 * are not secure however they look (`Tab.certificateError`).
+		 */
+		const untrustedHosts = new Set<string>()
+		const certificateErrorOf = (url: string) =>
+			/^https:\/\//i.test(url) && URL.canParse(url) && untrustedHosts.has(new URL(url).host)
 		const window = engine.createWindow({
 			size: { width: 1440, height: 900 },
 			minimumSize: { width: 720, height: 480 },
@@ -807,6 +814,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				problem: open.problem,
 				waking: open.waking !== null,
 				snapshot: open.waking?.snapshot ?? null,
+				certificateError: certificateErrorOf(urlOf(open)),
 			}
 		}
 
@@ -5072,7 +5080,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						if (waiting !== undefined) return void waiting.push(respond)
 						askingTrust.set(key, [respond])
 						const settle = (trusted: boolean) => {
-							if (trusted) trustedAnyway.add(key)
+							if (trusted) {
+								trustedAnyway.add(key)
+								untrustedHosts.add(host)
+								publish()
+							}
 							for (const each of askingTrust.get(key) ?? []) each(trusted)
 							askingTrust.delete(key)
 						}
