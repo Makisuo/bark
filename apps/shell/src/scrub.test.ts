@@ -19,49 +19,58 @@ describe("scrubText", () => {
 
 	it("hides the user's name and their files", () => {
 		expect(scrubText("Could not trash /Users/ada/Downloads/Tax return 2026.pdf")).toBe(
-			"Could not trash ~/…",
+			"Could not trash ~/[REDACTED:path]",
 		)
-		expect(scrubText("ENOENT: open '/Users/ada/Documents/diary.txt'")).toBe("ENOENT: open '~/…'")
+		expect(scrubText("ENOENT: open '/Users/ada/Documents/diary.txt'")).toBe(
+			"ENOENT: open '~/[REDACTED:path]'",
+		)
 		expect(scrubText("at /Users/grace/x.js and C:\\Users\\grace\\y.js")).not.toContain("grace")
 	})
 
-	it("keeps a host only when it is Bark's own, and never a path or query", () => {
+	it("keeps a host only when it is Bark's own, and marks the path and query it hides", () => {
 		expect(scrubText("GET https://api.github.com/search/issues?q=secret failed")).toBe(
-			"GET https://api.github.com failed",
+			"GET https://api.github.com/[REDACTED] failed",
 		)
+		expect(scrubText("GET https://api.github.com failed")).toBe("GET https://api.github.com failed")
 		expect(scrubText("could not load https://bank.example/account/42?id=7")).toBe(
-			"could not load https://…",
+			"could not load https://[REDACTED]",
 		)
 		expect(scrubText("file:///Users/ada/notes.md and data:image/png;base64,AAAA")).toBe(
-			"file://… and data:…",
+			"file://[REDACTED] and data:[REDACTED]",
 		)
-		expect(scrubText("https://user:pass@github.com/x")).toBe("https://github.com")
+		expect(scrubText("https://user:pass@github.com/x")).toBe("https://github.com/[REDACTED]")
 	})
 
 	it("hides a whole file name, however it is spelled, and any user's folder", () => {
 		expect(scrubText("Could not trash /Users/ada/Downloads/Smith, John - contract (final).pdf")).toBe(
-			"Could not trash ~/…",
+			"Could not trash ~/[REDACTED:path]",
 		)
-		expect(scrubText("open '/Users/John Smith/Library/x'")).toBe("open '…'")
-		expect(scrubText("at /Users/ada2/y")).toBe("at …")
-		expect(scrubText("copy to /Volumes/Work Disk/Clients/plan.pdf")).toBe("copy to …")
-		expect(scrubText("open '/private/var/folders/xy/T/a.txt'")).toBe("open '…'")
+		expect(scrubText("open '/Users/John Smith/Library/x'")).toBe("open '[REDACTED:path]'")
+		expect(scrubText("at /Users/ada2/y")).toBe("at [REDACTED:path]")
+		expect(scrubText("copy to /Volumes/Work Disk/Clients/plan.pdf")).toBe("copy to [REDACTED:path]")
+		expect(scrubText("open '/private/var/folders/xy/T/a.txt'")).toBe("open '[REDACTED:path]'")
 	})
 
 	it("keeps no part of an address with brackets or quotes in it", () => {
-		expect(scrubText("load https://en.wikipedia.org/wiki/Foo_(bar) failed")).toBe("load https://… failed")
+		expect(scrubText("load https://en.wikipedia.org/wiki/Foo_(bar) failed")).toBe(
+			"load https://[REDACTED] failed",
+		)
 	})
 
 	it("hides IP addresses and the hosts a connection failed to reach", () => {
 		expect(scrubText("getaddrinfo ENOTFOUND intranet.corp.example.com")).toBe(
-			"getaddrinfo ENOTFOUND <host>",
+			"getaddrinfo ENOTFOUND [REDACTED:host]",
 		)
-		expect(scrubText("connect ECONNREFUSED 10.0.0.5:8443")).toBe("connect ECONNREFUSED <host>")
-		expect(scrubText("from 192.168.1.20 to intranet.acme.com/payroll?id=7")).toBe("from <ip> to <host>/…")
+		expect(scrubText("connect ECONNREFUSED 10.0.0.5:8443")).toBe("connect ECONNREFUSED [REDACTED:host]")
+		expect(scrubText("from 192.168.1.20 to intranet.acme.com/payroll?id=7")).toBe(
+			"from [REDACTED:ip] to [REDACTED:url]",
+		)
 	})
 
 	it("hides emails", () => {
-		expect(scrubText("signed in as ada.lovelace+bark@example.co.uk")).toBe("signed in as <email>")
+		expect(scrubText("signed in as ada.lovelace+bark@example.co.uk")).toBe(
+			"signed in as [REDACTED:email]",
+		)
 	})
 
 	it("cuts very long text", () => {
@@ -70,7 +79,7 @@ describe("scrubText", () => {
 })
 
 describe("scrubPayload", () => {
-	it("scrubs every string and leaves out what describes the machine", () => {
+	it("scrubs every string, leaves out what describes the machine, and lists the keys it left out", () => {
 		const payload = {
 			resourceSpans: [
 				{
@@ -92,11 +101,28 @@ describe("scrubPayload", () => {
 		expect(scrubPayload(payload, scrubText)).toEqual({
 			resourceSpans: [
 				{
-					resource: { attributes: [{ key: "service.name", value: { stringValue: "bark" } }] },
+					resource: {
+						attributes: [
+							{ key: "service.name", value: { stringValue: "bark" } },
+							{
+								key: "maple.redacted.keys",
+								value: {
+									arrayValue: {
+										values: [
+											{ stringValue: "host.name" },
+											{ stringValue: "process.command_args" },
+											{ stringValue: "url.query" },
+											{ stringValue: "http.request.header.cookie" },
+										],
+									},
+								},
+							},
+						],
+					},
 					scopeSpans: [{ spans: [{ name: "Browser.startProfile", startTimeUnixNano: "1" }] }],
 				},
 			],
-			message: "Could not write ~/…",
+			message: "Could not write ~/[REDACTED:path]",
 			count: 3,
 		})
 	})

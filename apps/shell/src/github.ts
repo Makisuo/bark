@@ -67,6 +67,9 @@ const PER_PAGE = 50
  */
 const GH_PATHS = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
 
+/** GitHub's issue search; a route with no user data in it, so it can name the request's span. */
+const SEARCH_ROUTE = "/search/issues"
+
 /** How long a request may take, each attempt, before it counts as failed (and is tried again). */
 const REQUEST_TIMEOUT = "15 seconds"
 /** How long a sign-in that worked is trusted before it is looked up again. */
@@ -132,17 +135,26 @@ export class GitHub extends Context.Service<GitHub>()("bark/GitHub", {
 
 		const search = Effect.fn("GitHub.search")(
 			function* (signedIn: Redacted.Redacted, query: string) {
-				const response = yield* http.execute(
-					HttpClientRequest.get("/search/issues").pipe(
-						HttpClientRequest.setUrlParams({
-							q: query,
-							sort: "updated",
-							order: "desc",
-							per_page: PER_PAGE,
-						}),
-						HttpClientRequest.bearerToken(signedIn),
-					),
-				)
+				const response = yield* http
+					.execute(
+						HttpClientRequest.get(SEARCH_ROUTE).pipe(
+							HttpClientRequest.setUrlParams({
+								q: query,
+								sort: "updated",
+								order: "desc",
+								per_page: PER_PAGE,
+							}),
+							HttpClientRequest.bearerToken(signedIn),
+						),
+					)
+					.pipe(
+						// The telemetry scrubber hides the URL's path and query, so the route names the span.
+						Effect.provideService(
+							HttpClient.SpanNameGenerator,
+							(request) => `${request.method} ${SEARCH_ROUTE}`,
+						),
+						Effect.annotateSpans("url.template", SEARCH_ROUTE),
+					)
 				if (response.status === 401) return yield* new GitHubSignedOut()
 				const { body } = yield* HttpClientResponse.filterStatusOk(response).pipe(
 					Effect.flatMap(decodeResults),

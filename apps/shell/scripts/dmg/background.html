@@ -1,20 +1,114 @@
-<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;width:660px;height:400px;overflow:hidden}
-body{position:relative;background:#f6eee4;color:#1c1c1e;font-family:-apple-system,"SF Pro Text",system-ui}
-.f{position:absolute;width:620px;height:620px;margin:-310px;border-radius:50%;
- background:radial-gradient(closest-side,var(--c) 0%,color-mix(in oklab,var(--c) 62%,transparent) 42%,transparent 100%);opacity:.8}
-.f1{--c:#ffab73;top:-20px;left:-40px}.f2{--c:#f98aa4;top:-40px;left:700px}
-.f3{--c:#ffd071;top:440px;left:690px}.f4{--c:#b3a1ff;top:430px;left:-30px}
-.vig{position:absolute;inset:0;background:radial-gradient(ellipse 60% 55% at 50% 48%,#f6eee4 10%,color-mix(in oklab,#f6eee4 55%,transparent) 55%,transparent 100%)}
-.grain{position:absolute;inset:0;mix-blend-mode:hard-light;opacity:.2;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.25' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='2.2 0 0 0 -0.6 2.2 0 0 0 -0.6 2.2 0 0 0 -0.6 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E") 0 0/128px 128px}
-svg.arrow{position:absolute;left:262px;top:166px;width:136px;height:40px;color:#1c1c1e;opacity:.72}
-.cap{position:absolute;left:0;right:0;top:318px;text-align:center;font-size:13px;letter-spacing:.01em;color:#1c1c1e;opacity:.55}
-</style></head><body>
-<div class="f f1"></div><div class="f f2"></div><div class="f f3"></div><div class="f f4"></div>
-<div class="vig"></div><div class="grain"></div>
-<svg class="arrow" viewBox="0 0 136 40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
- <path d="M6 24C30 12 64 10 92 15S120 22 126 22" stroke-dasharray="1 7"/>
- <path d="M114 12L127 22L114 31"/>
-</svg>
-<div class="cap">Drag Bark into Applications</div>
-</body></html>
+<!doctype html>
+<html>
+	<head>
+		<meta charset="utf-8" />
+		<style>
+			html,
+			body {
+				margin: 0;
+				width: 660px;
+				height: 400px;
+				overflow: hidden;
+			}
+			body {
+				position: relative;
+				background: #f6eee4;
+				color: #1c1c1e;
+				font-family: -apple-system, "SF Pro Text", system-ui;
+			}
+			.f {
+				position: absolute;
+				width: 620px;
+				height: 620px;
+				margin: -310px;
+				border-radius: 50%;
+				background: radial-gradient(
+					closest-side,
+					var(--c) 0%,
+					color-mix(in oklab, var(--c) 62%, transparent) 42%,
+					transparent 100%
+				);
+				opacity: 0.8;
+			}
+			.f1 {
+				--c: #ffab73;
+				top: -20px;
+				left: -40px;
+			}
+			.f2 {
+				--c: #f98aa4;
+				top: -40px;
+				left: 700px;
+			}
+			.f3 {
+				--c: #ffd071;
+				top: 440px;
+				left: 690px;
+			}
+			.f4 {
+				--c: #b3a1ff;
+				top: 430px;
+				left: -30px;
+			}
+			.vig {
+				position: absolute;
+				inset: 0;
+				background: radial-gradient(
+					ellipse 60% 55% at 50% 48%,
+					#f6eee4 10%,
+					color-mix(in oklab, #f6eee4 55%, transparent) 55%,
+					transparent 100%
+				);
+			}
+			.grain {
+				position: absolute;
+				inset: 0;
+				mix-blend-mode: hard-light;
+				opacity: 0.2;
+				background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.25' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='2.2 0 0 0 -0.6 2.2 0 0 0 -0.6 2.2 0 0 0 -0.6 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")
+					0 0/128px 128px;
+			}
+			svg.arrow {
+				position: absolute;
+				left: 262px;
+				top: 166px;
+				width: 136px;
+				height: 40px;
+				color: #1c1c1e;
+				opacity: 0.72;
+			}
+			.cap {
+				position: absolute;
+				left: 0;
+				right: 0;
+				top: 318px;
+				text-align: center;
+				font-size: 13px;
+				letter-spacing: 0.01em;
+				color: #1c1c1e;
+				opacity: 0.55;
+			}
+		</style>
+	</head>
+	<body>
+		<div class="f f1"></div>
+		<div class="f f2"></div>
+		<div class="f f3"></div>
+		<div class="f f4"></div>
+		<div class="vig"></div>
+		<div class="grain"></div>
+		<svg
+			class="arrow"
+			viewBox="0 0 136 40"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2.4"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+		>
+			<path d="M6 24C30 12 64 10 92 15S120 22 126 22" stroke-dasharray="1 7" />
+			<path d="M114 12L127 22L114 31" />
+		</svg>
+		<div class="cap">Drag Bark into Applications</div>
+	</body>
+</html>
