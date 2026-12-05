@@ -5,6 +5,7 @@
  */
 import { Schema } from "effect"
 import { ActionId } from "./actions.ts"
+import { SearchEngine } from "./address.ts"
 import { Archive, ArchiveAfter, ArchivedTabId } from "./archive.ts"
 import { ThemeMode } from "./color.ts"
 import { ProfileIcon, ProfileId } from "./profile.ts"
@@ -321,6 +322,8 @@ export const BrowserState = Schema.Struct({
 	windowTranslucency: WindowTranslucency,
 	/** Whether ⌘Q asks before Bark quits (Settings ▸ General), as Arc and Dia do. */
 	confirmQuit: Schema.Boolean,
+	/** Where the address field searches what is not an address (Settings ▸ General). */
+	searchEngine: SearchEngine,
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -534,9 +537,21 @@ export const ShellCommand = Schema.TaggedUnion({
 	SetWindowOpacity: { opacity: Schema.Finite },
 	/** Whether ⌘Q asks before Bark quits. */
 	SetConfirmQuit: { confirm: Schema.Boolean },
+	/** Searches with `engine` from now on; a `Custom` one that is not a search template is ignored. */
+	SetSearchEngine: { engine: SearchEngine },
 })
 export type ShellCommand = typeof ShellCommand.Type
 
+export {
+	DEFAULT_SEARCH_ENGINE,
+	isSearchTemplate,
+	resolveInput,
+	SEARCH_ENGINES,
+	SearchEngine,
+	type SearchEngineName,
+	searchEngineLabel,
+	searchUrl,
+} from "./address.ts"
 export { ACTIONS, type Action, actionAvailable, ActionId, actionOf, actionTitle } from "./actions.ts"
 export {
 	Archive,
@@ -701,26 +716,3 @@ export {
 	SIDEBAR_MIN_WIDTH,
 	SIDEBAR_WIDTH,
 } from "./sidebar.ts"
-
-/** `https://…`, `chrome-extension://…`, or a scheme with no authority (`about:`, `data:`, `mailto:`). */
-const SCHEME = /^([a-z][a-z0-9+.-]*:\/\/|(about|data|mailto|javascript|blob|view-source):)/i
-const HOST_LIKE = /^(localhost|[\w-]+(\.[\w-]+)+|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/.*)?$/i
-
-/**
- * Turns what the user typed in the address field into a URL: a URL as is, a bare host gets `https://`
- * (`http://` for localhost and IP addresses), and anything else is a search.
- */
-export const resolveInput = (input: string): string => {
-	const text = input.trim()
-	if (text === "") return "about:blank"
-	if (SCHEME.test(text) && !text.includes(" ")) return text
-	if (!text.includes(" ") && HOST_LIKE.test(text)) {
-		const local = /^(localhost|\d{1,3}(\.\d{1,3}){3})/i.test(text)
-		return `${local ? "http" : "https"}://${text}`
-	}
-	return searchUrl(text)
-}
-
-/** Where `resolveInput` sends text that is not an address. */
-export const searchUrl = (text: string) =>
-	`https://www.google.com/search?q=${encodeURIComponent(text.trim())}`

@@ -85,6 +85,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	windowOpacity: 1,
 	windowTranslucency: "Live",
 	confirmQuit: true,
+	searchEngine: { _tag: "Google" },
 	...overrides,
 })
 

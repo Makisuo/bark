@@ -10101,6 +10101,32 @@ button.arc-card:disabled:active {
 	color: light-dark(#c4321f, #ff7a66);
 }
 
+/* General ▸ Search: the engine as a menu, and under it the field for a template of one's own. */
+.settings-select {
+	height: 28px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 8px;
+	background: var(--card);
+	box-shadow: var(--card-shadow);
+	color: var(--text);
+	font: inherit;
+	font-size: 13px;
+}
+
+.settings-select:focus-visible {
+	outline: none;
+	box-shadow: 0 0 0 2px var(--accent);
+}
+
+.settings-search-template {
+	display: block;
+}
+
+.settings-search-template .settings-store-field {
+	margin-top: 0;
+}
+
 .settings-store-note.tone-ready,
 .settings-store-note.tone-done {
 	color: light-dark(#17803d, #4fe07a);

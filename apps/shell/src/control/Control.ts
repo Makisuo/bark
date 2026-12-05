@@ -356,7 +356,7 @@ export const serveControl = Effect.gen(function* () {
 	/** Agents may open the web, never local files or scripts by URL; sensitive sites ask first. */
 	const allowedUrl = (client: number, input: string) =>
 		Effect.gen(function* () {
-			const url = resolveInput(input)
+			const url = resolveInput(input, browser.state().searchEngine)
 			// Only the web: no files, scripts, `view-source:` or other browser and extension pages.
 			if (!/^https?:\/\//i.test(url) && url !== "about:blank")
 				return yield* fail(

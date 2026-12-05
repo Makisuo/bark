@@ -87,6 +87,7 @@ const browser: BrowserState = {
 	windowOpacity: 1,
 	windowTranslucency: "Live",
 	confirmQuit: true,
+	searchEngine: { _tag: "Google" },
 }
 
 const archived = (id: string, title: string, url: string): ArchivedTab => ({
@@ -136,6 +137,15 @@ describe("paletteSections", () => {
 	it("searches for text that is not an address", () => {
 		const first = paletteSections(browser, [], "effect ui docs")[0]?.items[0]
 		expect(first).toMatchObject({ _tag: "Search", input: "effect ui docs" })
+	})
+
+	it("searches with the engine chosen, and never runs script typed as an address", () => {
+		const ddg: BrowserState = { ...browser, searchEngine: { _tag: "DuckDuckGo" } }
+		expect(paletteSections(ddg, [], "effect ui docs")[0]?.items[0]).toMatchObject({ _tag: "Search" })
+		expect(paletteSections(ddg, [], "javascript:alert(1)")[0]?.items[0]).toMatchObject({
+			_tag: "Search",
+			input: "javascript:alert(1)",
+		})
 	})
 
 	it("matches open tabs by title and by URL, leaving out the active one", () => {

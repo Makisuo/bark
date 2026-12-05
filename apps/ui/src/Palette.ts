@@ -11,7 +11,14 @@
  * on, so opening only turns on `open` and the compositor animates layers that are already rasterized.
  * Inserted on open instead, its first frame had to lay out and paint the whole panel, and missed.
  */
-import { type ActionId, BrowserState, History, paletteModeOf, ShellCommand } from "@bark/protocol"
+import {
+	type ActionId,
+	BrowserState,
+	History,
+	paletteModeOf,
+	searchEngineLabel,
+	ShellCommand,
+} from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
@@ -324,7 +331,7 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 		Search: ({ input }) => [
 			Icon(h, "search"),
 			h.span.class("palette-title").children(input),
-			h.span.class("palette-detail").children("Search Google"),
+			h.span.class("palette-detail").children(`Search ${searchEngineLabel(browser.searchEngine)}`),
 			h.span.class("palette-hint").children(destination),
 		],
 		SwitchTab: ({ tab }) => [

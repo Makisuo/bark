@@ -31,7 +31,7 @@ reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s 
 ## Settings
 
 **Settings…** (⌘, or the Bark menu) opens a sheet over the page with its sections down the side: General
-(default browser, where the address bar goes, the sidebar, how long Today tabs wait for the Archive, whether ⌘Q
+(default browser, where the address bar goes, the sidebar, the search engine, how long Today tabs wait for the Archive, whether ⌘Q
 asks before quitting, import from Arc), Appearance (light, dark or auto, and the active profile's theme), Profiles (rename, switch, and
 each one's menu for its icon, colour and delete), Extensions (open the Chrome Web Store, paste a store link
 or id to install it, add a popular one in a click, pin or remove what is installed), Agents (agent control, connected agents, the `bark` command) and About (version, updates,
@@ -54,6 +54,15 @@ Move Address Bar in the palette) and kept in `layout.json`:
 
 With no tab on screen, the page's place is a blank tab with a field that opens the palette, and Reopen
 Closed Tab when there is one.
+
+What is typed that is not an address is searched for with the engine chosen in Settings ▸ General: Google
+until another is picked, or DuckDuckGo, Bing, Brave Search, Kagi, Ecosia, Perplexity, or an http or https
+address of one's own with `%s` where the search goes. It is kept in `layout.json`, and the palette, the
+address bar and agents' `open` all search with it (`packages/protocol/src/address.ts`). Script typed or
+pasted as an address (`javascript:`, however its letters are broken up by tabs or line breaks) never
+runs: it is searched for as text. Nor is a page drawn from the address itself: a `data:` URL opens only as
+a picture, sound, video, plain text or a PDF, and one holding a page (HTML, XHTML, SVG, XML) is searched
+for, since a pasted one could pass for any site with an address that says nothing of where it came from.
 
 A page whose host's untrusted certificate the user chose to visit anyway says so before the address, in
 either place, as a red **Not Secure**, and the site controls' footer says Not Secure too, for every page of

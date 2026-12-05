@@ -8,7 +8,10 @@ import {
 	AddressBarPlace,
 	clampSidebarWidth,
 	clampWindowOpacity,
+	DEFAULT_SEARCH_ENGINE,
 	HistoryEntry,
+	isSearchTemplate,
+	SearchEngine,
 	type LiveFolder,
 	SIDEBAR_WIDTH,
 } from "@bark/protocol"
@@ -27,6 +30,8 @@ const LayoutJson = Schema.fromJsonString(
 		windowOpacity: Schema.optionalKey(Schema.Finite),
 		/** Missing from a layout saved before ⌘Q asked: it asks. */
 		confirmQuit: Schema.optionalKey(Schema.Boolean),
+		/** Missing from a layout saved before the search engine could be chosen: Google. */
+		searchEngine: Schema.optionalKey(SearchEngine),
 	}),
 )
 const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
@@ -37,9 +42,15 @@ const DEFAULT_ADDRESS_BAR: AddressBarPlace = "Sidebar"
 /** A layout saved before there was a choice had the address bar on top of the page, and keeps it there. */
 const ADDRESS_BAR_BEFORE_CHOICE: AddressBarPlace = "TopBar"
 
+/** The search engine saved, unless it is a custom one that cannot search: that searches Google. */
+const searchEngineOf = (engine: SearchEngine | undefined): SearchEngine =>
+	engine === undefined || (engine._tag === "Custom" && !isSearchTemplate(engine.template))
+		? DEFAULT_SEARCH_ENGINE
+		: engine
+
 /**
  * The sidebar's width, whether it shows, where the address bar is, how solid the window's backdrop is,
- * and whether ⌘Q asks before quitting, kept across launches.
+ * whether ⌘Q asks before quitting and where the address field searches, kept across launches.
  */
 export const savedLayout = {
 	name: "layout.json",
@@ -51,6 +62,7 @@ export const savedLayout = {
 				addressBar: DEFAULT_ADDRESS_BAR,
 				windowOpacity: 1,
 				confirmQuit: true,
+				searchEngine: DEFAULT_SEARCH_ENGINE,
 			}),
 			onSome: (layout) => ({
 				...layout,
@@ -58,6 +70,7 @@ export const savedLayout = {
 				addressBar: layout.addressBar ?? ADDRESS_BAR_BEFORE_CHOICE,
 				windowOpacity: clampWindowOpacity(layout.windowOpacity ?? 1),
 				confirmQuit: layout.confirmQuit ?? true,
+				searchEngine: searchEngineOf(layout.searchEngine),
 			}),
 		}),
 	write: Schema.encodeSync(LayoutJson),

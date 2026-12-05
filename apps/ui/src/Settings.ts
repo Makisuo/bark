@@ -23,6 +23,9 @@ import {
 	modeOf,
 	type Profile,
 	ProfileId,
+	isSearchTemplate,
+	SEARCH_ENGINES,
+	SearchEngine,
 	ShellCommand,
 	type Theme,
 	ThemeId,
@@ -121,6 +124,13 @@ export const steppedSection = (section: SettingsSection, by: number): SettingsSe
 
 const NameDraft = Schema.Struct({ id: ProfileId, name: Schema.String })
 
+/** The search engine's choices, the presets and then the user's own. */
+const ENGINE_CHOICES: ReadonlyArray<{ readonly name: SearchEngine["_tag"]; readonly label: string }> = [
+	...SEARCH_ENGINES.map(({ name, label }) => ({ name, label })),
+	{ name: "Custom", label: "Custom…" },
+]
+const isEngineName = Schema.is(Schema.Literals(ENGINE_CHOICES.map(({ name }) => name)))
+
 const SettingsMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
 	ClickedSection: { section: SettingsSection },
@@ -149,6 +159,9 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedStopAgents: {},
 	ClickedUsageSharing: { enabled: Schema.Boolean },
 	ClickedConfirmQuit: { confirm: Schema.Boolean },
+	ChangedSearchEngine: { name: Schema.String },
+	UpdatedSearchTemplate: { value: Schema.String },
+	ClickedSaveSearchTemplate: {},
 	ChangedWindowOpacity: { opacity: Schema.Finite },
 	PressedEscape: {},
 	PressedOutside: {},
@@ -167,6 +180,8 @@ const SettingsModel = Schema.Struct({
 	extensionInput: Schema.String,
 	/** The extension whose Remove was clicked once, which asks to be clicked again. */
 	removing: Schema.NullOr(Schema.String),
+	/** A custom search's template as it is being typed, saved with Return or Save; `null` while not. */
+	searchDraft: Schema.NullOr(Schema.String),
 })
 type SettingsModel = typeof SettingsModel.Type
 
@@ -272,7 +287,81 @@ const ActionButton = (h: H, browser: BrowserState, id: ActionId, label: string, 
 
 // The sections.
 
-const General = (h: H, browser: BrowserState) => {
+/** The custom template shown: the one being typed, else the one saved, else none yet. */
+const customTemplateOf = (browser: BrowserState, model: SettingsModel) =>
+	model.searchDraft ?? (browser.searchEngine._tag === "Custom" ? browser.searchEngine.template : "")
+
+/** The command that saves the typed template as the search engine, when it can search. */
+const saveTemplate = (model: SettingsModel) =>
+	model.searchDraft === null || !isSearchTemplate(model.searchDraft)
+		? null
+		: send(
+				ShellCommand.cases.SetSearchEngine.make({
+					engine: SearchEngine.cases.Custom.make({ template: model.searchDraft.trim() }),
+				}),
+			)
+
+/** Where the address field and the palette search what is not an address, and a template of one's own. */
+const Search = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const chosen = model.searchDraft === null ? browser.searchEngine._tag : "Custom"
+	const template = customTemplateOf(browser, model)
+	const valid = isSearchTemplate(template)
+	const saved = browser.searchEngine._tag === "Custom" && browser.searchEngine.template === template.trim()
+	return Group(h, "Search", [
+		Row(
+			h,
+			"Search engine",
+			"Where the address bar and the palette search what is not an address.",
+			h.select
+				.class("settings-select")
+				.attr("aria-label", "Search engine")
+				.value(chosen)
+				.on("change", ({ value }) => SettingsMessage.ChangedSearchEngine({ name: value }))
+				.children(
+					ENGINE_CHOICES.map(({ name, label }) =>
+						h.option
+							.attr("value", name)
+							.selected(name === chosen)
+							.children(label),
+					),
+				),
+		),
+		chosen === "Custom" &&
+			h.div.class("settings-row", "settings-search-template").children(
+				h.label.class("settings-store-field").children(
+					Icon(h, "search"),
+					h.input
+						.attrs({
+							type: "text",
+							"aria-label": "Custom search address",
+							placeholder: "https://example.com/search?q=%s",
+							spellcheck: "false",
+							autocomplete: "off",
+						})
+						.value(template)
+						.on("input", ({ value }) => SettingsMessage.UpdatedSearchTemplate({ value }))
+						.on("keydown", ({ key, composing }) =>
+							key === "Enter" && !composing
+								? SettingsMessage.ClickedSaveSearchTemplate()
+								: undefined,
+						),
+					h.button
+						.class("settings-button", "primary")
+						.attr("disabled", !valid || saved ? "" : undefined)
+						.on("click", SettingsMessage.ClickedSaveSearchTemplate())
+						.children(saved ? "Saved" : "Save"),
+				),
+				template.trim() !== "" &&
+					!valid &&
+					h.p
+						.class("settings-store-note", "tone-error")
+						.attr("role", "status")
+						.children("Use an http or https address with %s where the search goes."),
+			),
+	])
+}
+
+const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 	const profile = activeProfileOf(browser)
 	return [
 		Group(h, null, [
@@ -326,6 +415,7 @@ const General = (h: H, browser: BrowserState) => {
 				ActionButton(h, browser, "ResetSidebarWidth", "Reset"),
 			),
 		]),
+		Search(h, browser, model),
 		Group(h, "Tabs", [
 			Row(
 				h,
@@ -837,7 +927,7 @@ const About = (h: H, browser: BrowserState) => [
 
 const Content = (h: H, browser: BrowserState, model: SettingsModel) =>
 	Match.value(model.section).pipe(
-		Match.when("General", () => General(h, browser)),
+		Match.when("General", () => General(h, browser, model)),
 		Match.when("Appearance", () => Appearance(h, browser)),
 		Match.when("Profiles", () => Profiles(h, browser, model)),
 		Match.when("Extensions", () => Extensions(h, browser, model)),
@@ -948,6 +1038,7 @@ const SettingsNoDeps = SettingsDef.make({
 		nameDraft: null,
 		extensionInput: "",
 		removing: null,
+		searchDraft: null,
 	}),
 	update: {
 		ChangedBrowserState: ($, { state }) => {
@@ -1028,12 +1119,27 @@ const SettingsNoDeps = SettingsDef.make({
 			$.run(send(ShellCommand.cases.SetUsageSharing.make({ enabled }))),
 		ClickedConfirmQuit: ($, { confirm }) =>
 			$.run(send(ShellCommand.cases.SetConfirmQuit.make({ confirm }))),
+		ChangedSearchEngine: ($, { name }) => {
+			const browser = $.model.browser
+			if (browser === null || !isEngineName(name)) return $.model
+			// The user's own takes its template first; a preset is chosen at once.
+			if (name === "Custom") return $.evolve({ searchDraft: customTemplateOf(browser, $.model) })
+			return $.evolve({ searchDraft: null }).run(
+				send(ShellCommand.cases.SetSearchEngine.make({ engine: SearchEngine.make({ _tag: name }) })),
+			)
+		},
+		UpdatedSearchTemplate: ($, { value }) => $.evolve({ searchDraft: value }),
+		ClickedSaveSearchTemplate: ($) => {
+			const save = saveTemplate($.model)
+			return save === null ? $.model : $.evolve({ searchDraft: null }).run(save)
+		},
 		ChangedWindowOpacity: ($, { opacity }) =>
 			$.run(send(ShellCommand.cases.SetWindowOpacity.make({ opacity }))),
 		PressedEscape: ($) => {
 			// Escape in a name being typed puts the name back first; a second one closes the sheet.
 			if ($.model.nameDraft !== null) return $.evolve({ nameDraft: null })
 			if ($.model.removing !== null) return $.evolve({ removing: null })
+			if ($.model.searchDraft !== null) return $.evolve({ searchDraft: null })
 			return isOpen($.model.browser) ? $.run(close) : $.model
 		},
 		PressedOutside: ($) => {

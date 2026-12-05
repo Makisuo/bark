@@ -68,6 +68,8 @@ import {
 	profileStep,
 	type Rect,
 	resolveInput,
+	isSearchTemplate,
+	type SearchEngine,
 	type Site,
 	type SitePermission,
 	type ZoomDirection,
@@ -621,6 +623,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let windowOpacity = restoredLayout.windowOpacity
 		/** Whether ⌘Q asks before quitting (Settings ▸ General). */
 		let confirmQuit = restoredLayout.confirmQuit
+		/** Where the address field searches what is not an address (Settings ▸ General). */
+		let searchEngine = restoredLayout.searchEngine
+		/** What the user typed or pasted, as the address it opens or the search it makes. */
+		const resolve = (input: string) => resolveInput(input, searchEngine)
 		/**
 		 * The hosts whose untrusted certificate the user chose to visit anyway, until Bark quits: their pages
 		 * are not secure however they look (`Tab.certificateError`).
@@ -982,6 +988,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			windowOpacity,
 			windowTranslucency: window.translucency(),
 			confirmQuit,
+			searchEngine,
 			toast: overlayFits === "Toast" ? toast : null,
 			windowButtons:
 				process.platform !== "darwin" ? "Windows" : window.isFullScreen() ? "FullScreen" : "System",
@@ -1141,12 +1148,29 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const saveLayout = () =>
 			write(
 				layoutFile,
-				savedLayout.write({ sidebarWidth, sidebarVisible, addressBar, windowOpacity, confirmQuit }),
+				savedLayout.write({
+					sidebarWidth,
+					sidebarVisible,
+					addressBar,
+					windowOpacity,
+					confirmQuit,
+					searchEngine,
+				}),
 			)
 
 		const setConfirmQuit = (confirm: boolean) => {
 			if (confirm === confirmQuit) return
 			confirmQuit = confirm
+			publish()
+			saveLayout()
+		}
+
+		const setSearchEngine = (engine: SearchEngine) => {
+			if (engine._tag === "Custom" && !isSearchTemplate(engine.template)) return
+			const next: SearchEngine =
+				engine._tag === "Custom" ? { _tag: "Custom", template: engine.template.trim() } : engine
+			if (JSON.stringify(next) === JSON.stringify(searchEngine)) return
+			searchEngine = next
 			publish()
 			saveLayout()
 		}
@@ -1443,10 +1467,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const full = anchor !== null && (splitWith(anchor)?.tabs.length ?? 1) >= MAX_SPLIT_TABS
 			// With nothing to split, or no room, it is a new tab like any other.
 			if (zone === undefined || zone === "Favorite" || full) {
-				openTab(profile, resolveInput(input), true, "Today")
+				openTab(profile, resolve(input), true, "Today")
 				return
 			}
-			splitWithTab(addTab(profile, zone, { url: resolveInput(input) }).id, "Right")
+			splitWithTab(addTab(profile, zone, { url: resolve(input) }).id, "Right")
 		}
 
 		/** Ends the split: its tabs are rows of their own again, and the focused one stays on screen. */
@@ -4357,7 +4381,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const run = (command: ShellCommand) =>
 			ShellCommand.match(command, {
 				OpenTab: ({ input }) => {
-					openTab(profile, resolveInput(input), true, "Today")
+					openTab(profile, resolve(input), true, "Today")
 				},
 				SelectTab: ({ id }) => select(id),
 				CloseTab: ({ id }) => closeAsking(id),
@@ -4369,7 +4393,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				NavigateTab: ({ id, input }) => {
 					const open = tabs.get(id)
 					if (open === undefined) return
-					const url = resolveInput(input)
+					const url = resolve(input)
 					if (open.view === null) {
 						// A sleeping tab wakes on the new page rather than where it was.
 						open.url = url
@@ -4507,6 +4531,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					saveLayout()
 				},
 				SetConfirmQuit: ({ confirm }) => setConfirmQuit(confirm),
+				SetSearchEngine: ({ engine }) => setSearchEngine(engine),
 			})
 
 		/** The profile a live folder is in, and the folder. */

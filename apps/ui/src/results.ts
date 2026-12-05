@@ -251,7 +251,7 @@ export const paletteSections = (
 	if (text === current?.url) {
 		return [{ title: "Go to", items: [PaletteItem.Go({ input: text, url: text })] }, ...suggestions]
 	}
-	const url = resolveInput(text)
+	const url = resolveInput(text, browser.searchEngine)
 	const tabs = ranked(others, (tab) =>
 		best(fuzzyScore(text, titleOf(tab)), fuzzyScore(text, bareUrl(tab.url))),
 	)
@@ -282,7 +282,9 @@ export const paletteSections = (
 		)
 	})
 	const typed =
-		url === searchUrl(text) ? PaletteItem.Search({ input: text }) : PaletteItem.Go({ input: text, url })
+		url === searchUrl(browser.searchEngine, text)
+			? PaletteItem.Search({ input: text })
+			: PaletteItem.Go({ input: text, url })
 	// The completion goes first, as Enter takes it; what was typed alone, below it.
 	const goTo: PaletteSection =
 		completion === null
