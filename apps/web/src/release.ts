@@ -10,3 +10,9 @@ export const RELEASES_URL = "https://github.com/Makisuo/bark-releases/releases"
 
 /** Where the page lives, which its head names as canonical and the picture shared with a link is under. */
 export const SITE_URL = "https://barkbrowser.com/"
+
+/** Where to report a problem or ask a question, in public. */
+export const ISSUES_URL = "https://github.com/Makisuo/bark-releases/issues"
+
+/** The privacy policy, as `@bark/protocol`'s `PRIVACY_URL` names it for the app. */
+export const PRIVACY_PATH = "privacy"

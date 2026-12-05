@@ -618,6 +618,14 @@ sidebar's look changes.
 Nothing on the page moves unless the reader makes it. The download button goes to the release of the
 version in `apps/shell/package.json` (`src/release.ts`), so the site is built again after a release.
 
+`/privacy` is the privacy policy (`src/Privacy.ts`): what Bark keeps on the computer, what it sends if the
+user lets it and where that goes, written from the shell's `usage.ts`, `telemetry.ts`, `scrub.ts` and
+`consent.ts`, and the events proxy, so it changes when they do. The app's welcome and Settings ▸ Privacy
+open it. It is rendered into `dist/privacy.html` with the styles and without the script, as nothing on it
+is touched; the footer links it, the changelog (the releases) and support (the releases repo's issues).
+`public/` also has `robots.txt`, `sitemap.xml` and the PNG icons for what does not take `favicon.svg`,
+drawn from `assets/brand` by `scripts/icons.sh`.
+
 It is served from Cloudflare at [barkbrowser.com](https://barkbrowser.com/), as static assets with no
 Worker code in front (`apps/web/wrangler.jsonc`). `bun run deploy` in `apps/web` builds it and publishes
 it, with Wrangler signed in to the account the domain is in (`wrangler login`, or `CLOUDFLARE_API_TOKEN`

@@ -12,7 +12,8 @@ import { Html, HtmlHead } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { detectPlatform, downloadsFor, glyphOf, Platform, PLATFORMS } from "./downloads.ts"
 import { type Glyph, Icon, Mark } from "./Icon.ts"
-import { RELEASES_URL, SITE_URL, VERSION } from "./release.ts"
+import { SITE_URL, VERSION } from "./release.ts"
+import { Footer, siteIcons } from "./Site.ts"
 import { AskShot, StopShot, TabsShot, ThemeName, THEMES, windowUrl, WindowShot } from "./Shots.ts"
 
 const DESCRIPTION =
@@ -507,21 +508,6 @@ const Get = PageDef.fragment((h, platform: Platform, detected: Platform | null) 
 		)
 })
 
-const Footer = <M>(h: Html.H<M>) =>
-	h.footer
-		.class("footer")
-		.children(
-			h.div
-				.class("wrap")
-				.children(
-					h.a.class("brand").attr("href", "#top").children(Mark(h), "Bark"),
-					h.p(
-						"Arc is a trademark of The Browser Company of New York. Bark is an independent project and is not affiliated with it.",
-					),
-					h.a.attr("href", RELEASES_URL).children("All releases"),
-				),
-		)
-
 const PageNoDeps = PageDef.make({
 	init: () => ({
 		theme: "bark" as const,
@@ -559,7 +545,7 @@ const PageNoDeps = PageDef.make({
 		HtmlHead.meta({ property: "og:image:height", content: "630" }),
 		HtmlHead.meta({ name: "twitter:card", content: "summary_large_image" }),
 		HtmlHead.link({ rel: "canonical", href: SITE_URL }),
-		HtmlHead.link({ rel: "icon", href: "favicon.svg", type: "image/svg+xml" }),
+		...siteIcons(),
 		// The window the hero opens on, asked for before the page's own markup is read.
 		HtmlHead.link({
 			key: "window-light",
@@ -601,7 +587,7 @@ const PageNoDeps = PageDef.make({
 					Browser(h),
 					Get(h, model.platform, model.detected),
 				),
-				Footer(h),
+				Footer(h, "#top"),
 			),
 })
 

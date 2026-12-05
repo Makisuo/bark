@@ -1174,6 +1174,90 @@ p {
 	text-underline-offset: 3px;
 }
 
+.footer-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 20px;
+}
+
+/* The privacy policy (`Privacy.ts`): one column of prose on the paper, under the nav. */
+.policy {
+	max-width: 760px;
+	padding-top: clamp(56px, 8vw, 96px);
+	padding-bottom: clamp(64px, 9vw, 112px);
+}
+
+.policy h1 {
+	font: 600 clamp(2.125rem, 1.4rem + 3vw, 3.5rem) / 1.04 var(--display);
+	letter-spacing: -0.035em;
+}
+
+.policy-head .lead {
+	margin-top: 20px;
+	font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem);
+	line-height: 1.45;
+	color: var(--ink-2);
+}
+
+.policy-section {
+	margin-top: 48px;
+}
+
+.policy-section h2 {
+	font: 600 1.5rem/1.2 var(--display);
+	letter-spacing: -0.02em;
+}
+
+.policy-section p,
+.policy-list,
+.policy-events {
+	margin-top: 14px;
+	color: var(--ink-2);
+}
+
+.policy-section a {
+	color: var(--ink);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	text-decoration-color: var(--ink-3);
+}
+
+.policy code {
+	padding: 0.1em 0.38em;
+	border-radius: 6px;
+	background: var(--well);
+	color: var(--ink);
+	font: 0.88em var(--mono);
+}
+
+.policy-list {
+	display: grid;
+	gap: 8px;
+	padding-left: 1.2em;
+	list-style: disc;
+}
+
+.policy-events {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 12px 20px;
+}
+
+.policy-events dd {
+	margin: 0;
+}
+
+@media (max-width: 680px) {
+	.policy-events {
+		grid-template-columns: 1fr;
+		gap: 4px;
+	}
+
+	.policy-events dd {
+		margin-bottom: 10px;
+	}
+}
+
 .sr-only {
 	position: absolute;
 	width: 1px;
