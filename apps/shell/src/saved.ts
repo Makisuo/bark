@@ -89,28 +89,44 @@ const TelemetryJson = Schema.fromJsonString(
 	Schema.Struct({
 		/** A random id for this install, made on its first launch: who the usage events are about. */
 		installId: Schema.NullOr(Schema.String),
-		/** Whether the user lets Bark share how it is used. On unless turned off in Settings. */
+		/** Whether the user lets Bark share how it is used, as the onboarding's welcome or Settings left it. */
 		enabled: Schema.Boolean,
+		/**
+		 * Whether the user has been asked (`consent.ts`). Missing from a file saved before there was a question:
+		 * that install keeps the choice it had.
+		 */
+		asked: Schema.optionalKey(Schema.Boolean),
 		/** The version that last ran, so a launch on a newer one counts as an update. */
 		version: Schema.NullOr(Schema.String),
 	}),
 )
 const decodeTelemetry = Schema.decodeUnknownOption(TelemetryJson)
-export type SavedTelemetry = typeof TelemetryJson.Type
+
+export interface SavedTelemetry {
+	readonly installId: string | null
+	readonly enabled: boolean
+	readonly asked: boolean
+	readonly version: string | null
+}
 
 /**
- * The install's anonymous id and whether usage is shared (`telemetry.ts`). A first launch shares; a file
- * that is there but cannot be read does not, so a choice to stop is never undone by a damaged file.
+ * The install's anonymous id and whether usage is shared (`telemetry.ts`). A first launch has not been
+ * asked, and sends nothing until it is; the welcome offers sharing. A file that is there but cannot be read
+ * counts as asked and off, so a choice to stop is never undone by a damaged file.
  */
 export const savedTelemetry = {
 	name: "telemetry.json",
 	read: (text: string | undefined): SavedTelemetry =>
-		Option.getOrElse(decodeTelemetry(text), () => ({
-			installId: null,
-			enabled: text === undefined,
-			version: null,
-		})),
-	write: Schema.encodeSync(TelemetryJson),
+		Option.match(decodeTelemetry(text), {
+			onNone: () => ({
+				installId: null,
+				enabled: text === undefined,
+				asked: text !== undefined,
+				version: null,
+			}),
+			onSome: (saved) => ({ ...saved, asked: saved.asked ?? true }),
+		}),
+	write: (saved: SavedTelemetry) => Schema.encodeSync(TelemetryJson)(saved),
 }
 
 const ThemesJson = Schema.fromJsonString(SavedThemes)

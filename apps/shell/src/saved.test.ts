@@ -81,11 +81,38 @@ describe("savedAgent", () => {
 })
 
 describe("savedTelemetry", () => {
-	it("shares from a first launch, not from a damaged file, and reads back what was written", () => {
-		expect(savedTelemetry.read(undefined)).toEqual({ installId: null, enabled: true, version: null })
-		expect(savedTelemetry.read("{}")).toEqual({ installId: null, enabled: false, version: null })
-		const written = { installId: "id", enabled: false, version: "0.1.13" }
-		expect(savedTelemetry.read(savedTelemetry.write(written))).toEqual(written)
+	it("has not asked on a first launch, and offers sharing", () => {
+		expect(savedTelemetry.read(undefined)).toEqual({
+			installId: null,
+			enabled: true,
+			asked: false,
+			version: null,
+		})
+	})
+
+	it("reads a damaged file as asked and off, so a choice to stop is never undone", () => {
+		expect(savedTelemetry.read("{}")).toEqual({
+			installId: null,
+			enabled: false,
+			asked: true,
+			version: null,
+		})
+	})
+
+	it("keeps the choice of an install saved before there was a question", () => {
+		expect(savedTelemetry.read('{"installId":"id","enabled":true,"version":"0.1.13"}')).toEqual({
+			installId: "id",
+			enabled: true,
+			asked: true,
+			version: "0.1.13",
+		})
+	})
+
+	it("reads back what was written", () => {
+		const unanswered = { installId: "id", enabled: true, asked: false, version: null }
+		expect(savedTelemetry.read(savedTelemetry.write(unanswered))).toEqual(unanswered)
+		const declined = { installId: "id", enabled: false, asked: true, version: "0.1.13" }
+		expect(savedTelemetry.read(savedTelemetry.write(declined))).toEqual(declined)
 	})
 })
 

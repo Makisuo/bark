@@ -8,10 +8,14 @@
  * Mac can be seen: every string in them is scrubbed on the way out (`scrub.ts`). Both stop at once when
  * the user turns sharing off, what is still waiting included.
  *
+ * Nothing goes before the user has chosen (`consent.ts`): a first launch asks on the onboarding's welcome,
+ * and the events recorded until then, what the install runs on among them, are held and sent once the user
+ * chooses to share, or dropped. Spans and logs from before then are not sent at all.
+ *
  * Both go to Bark's own proxy (`apps/events`), which adds Maple's ingest key, so no Bark carries it.
  * Only a release reports: run as `electron .` nothing is sent unless `BARK_TELEMETRY=1`, and
  * `BARK_EVENTS_URL` sends elsewhere (a local `wrangler dev`). `BARK_TELEMETRY=0` turns it off anywhere,
- * and the user turns it off in Settings ▸ About, which is kept in `telemetry.json`.
+ * and the user turns it off in Settings ▸ Privacy, which is kept in `telemetry.json`.
  */
 import { Maple, MapleEvents } from "@maple-dev/effect-sdk/server"
 import { Context, Effect, Layer, Option, Schema } from "effect"
@@ -20,6 +24,7 @@ import { OtlpExporter } from "effect/observability"
 import { randomUUID } from "node:crypto"
 import { homedir, release } from "node:os"
 import { join } from "node:path"
+import { makeConsentGate } from "./consent.ts"
 import { Desktop } from "./engine/Desktop.ts"
 import { savedTelemetry } from "./saved.ts"
 import { makeScrubText, scrubPayload } from "./scrub.ts"
@@ -76,8 +81,9 @@ export class Telemetry extends Context.Service<Telemetry>()("bark/Telemetry", {
 		const installId = saved.installId ?? randomUUID()
 		const version = desktop.version
 		const on = reports(desktop.isPackaged)
-		let enabled = saved.enabled
-		const sharing = () => on && enabled
+		/** What is recorded, as Effects that send it, held until the user has chosen. */
+		const gate = makeConsentGate<Effect.Effect<void>>({ asked: saved.asked, enabled: saved.enabled })
+		const sharing = () => on && gate.sharing()
 		const scrubText = makeScrubText({
 			userData: desktop.path("userData"),
 			app: desktop.resourcesPath,
@@ -115,29 +121,40 @@ export class Telemetry extends Context.Service<Telemetry>()("bark/Telemetry", {
 		)
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 
-		const save = () => storage.write(file, savedTelemetry.write({ installId, enabled, version }))
-		const send = (usage: Usage) =>
-			sharing()
-				? events.track(usage.name, { userId: installId, attributes: usage.attributes })
-				: Effect.void
+		/** Saves the choice. The version counts as seen only once the user has chosen, so an install is not lost. */
+		const save = () => {
+			const { asked, enabled } = gate.consent()
+			return storage.write(
+				file,
+				savedTelemetry.write({ installId, enabled, asked, version: asked ? version : saved.version }),
+			)
+		}
+		const track = (usage: Usage) =>
+			events.track(usage.name, { userId: installId, attributes: usage.attributes })
+		/** Sends what the gate lets through, in the order it was recorded. */
+		const sendAll = (sends: ReadonlyArray<Effect.Effect<void>>) =>
+			Effect.forEach(sends, (each) => each, { discard: true })
 
 		yield* save()
-		if (sharing()) {
+		if (on) {
 			// What the install runs on, kept on its person in Maple and replaced at each launch.
-			yield* events.identify(installId, {
-				set: {
-					version,
-					platform: process.platform,
-					arch: process.arch,
-					os_version: release(),
-					electron: process.versions.electron ?? "",
-					chromium: process.versions.chrome ?? "",
-				},
-				setOnce: { first_version: version },
+			const launched = Effect.gen(function* () {
+				yield* events.identify(installId, {
+					set: {
+						version,
+						platform: process.platform,
+						arch: process.arch,
+						os_version: release(),
+						electron: process.versions.electron ?? "",
+						chromium: process.versions.chrome ?? "",
+					},
+					setOnce: { first_version: version },
+				})
+				if (saved.version === null) yield* track({ name: "app_installed", attributes: { version } })
+				else if (saved.version !== version)
+					yield* track({ name: "app_updated", attributes: { from: saved.version, to: version } })
 			})
-			if (saved.version === null) yield* send({ name: "app_installed", attributes: { version } })
-			else if (saved.version !== version)
-				yield* send({ name: "app_updated", attributes: { from: saved.version, to: version } })
+			yield* sendAll(gate.offer(launched))
 		}
 
 		// Events wait a few seconds to go in a batch: the quit waits for those still waiting.
@@ -149,17 +166,26 @@ export class Telemetry extends Context.Service<Telemetry>()("bark/Telemetry", {
 			installId,
 			version,
 			exportFetch,
-			/** Whether the user lets Bark share how it is used. */
-			enabled: () => enabled,
-			/** Turns sharing on or off for good; off, nothing more is sent. */
+			/** Whether the user lets Bark share how it is used: never before they have chosen. */
+			enabled: gate.sharing,
+			/** Whether the user has chosen, on the onboarding's welcome or in Settings. */
+			asked: () => gate.consent().asked,
+			/**
+			 * The user's choice, for good. On, what was held until they chose goes now; off, it is dropped and
+			 * nothing more is sent.
+			 */
 			setEnabled: (next: boolean) => {
-				if (next === enabled) return
-				enabled = next
-				void runFork(save())
+				const { asked, enabled } = gate.consent()
+				if (asked && next === enabled) return
+				const released = gate.decide(next)
+				void runFork(Effect.andThen(save(), sendAll(released)))
 			},
-			/** Sends the event, unless this Bark does not report or the user turned it off. */
+			/**
+			 * Sends the event, unless this Bark does not report or the user turned it off. Before the user has
+			 * chosen it is held.
+			 */
 			record: (usage: Usage) => {
-				void runFork(send(usage))
+				if (on) void runFork(sendAll(gate.offer(track(usage))))
 			},
 		}
 	}),

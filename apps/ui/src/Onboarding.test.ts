@@ -78,6 +78,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	littleArcs: [],
 	defaultBrowser,
 	usageSharing: true,
+	usageAsked: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
 	windowButtons: "System",
