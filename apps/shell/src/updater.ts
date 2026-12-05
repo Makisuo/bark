@@ -222,7 +222,7 @@ export class Updater extends Context.Service<Updater>()("bark/Updater", {
 		}
 
 		const route = app.isPackaged ? routeHere() : undefined
-		const feed = route === undefined ? undefined : feedUrlOf(process.env)
+		const feed = route === undefined ? undefined : feedUrlOf(process.env, process.arch)
 		/** Why this Bark cannot update, said when the user checks; quiet checks do not run at all. */
 		const cannot =
 			route === undefined

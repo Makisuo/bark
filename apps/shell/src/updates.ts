@@ -1,12 +1,12 @@
 /**
  * The pure part of Bark's updates (`updater.ts` runs them): how the state moves with what the updater
- * reports, versions, where Bark looks, how this copy of Bark can update, and the feed
- * `scripts/release.sh` publishes.
+ * reports, versions, where Bark looks, how this copy of Bark can update, and the Mac's feed
+ * `scripts/pack-mac.sh` writes.
  *
  * Every feed is a static file uploaded with each release to the public releases repo and read from its
  * latest release, so no server of our own is needed:
  *
- * - On the Mac, `RELEASES.json` in Squirrel.Mac's JSON format (`serverType: "json"`). Squirrel reads
+ * - On the Mac, `RELEASES.json` (Apple Silicon) or `RELEASES-x64.json` (Intel) in Squirrel.Mac's JSON format (`serverType: "json"`). Squirrel reads
  *   `currentRelease`; when it is not the running version and not older, it downloads the zip that
  *   `releases[].updateTo.url` of that version names, checks its code signature against the running app's,
  *   and installs it when Bark quits.
@@ -17,12 +17,20 @@
 import type { UpdateState, UpdateStatus } from "@bark/protocol"
 import { Match } from "effect"
 
-/** Where Bark's releases are published (`scripts/release.sh`). */
+/** Where Bark's releases are published (`.github/workflows/release.yaml`). */
 const RELEASES_REPO = "Makisuo/bark-releases"
-/** The feed's name among a release's assets. */
-const FEED_FILE = "RELEASES.json"
-/** The latest release's feed: GitHub redirects `latest/download` to the newest release's asset. */
-export const DEFAULT_FEED_URL = `https://github.com/${RELEASES_REPO}/releases/latest/download/${FEED_FILE}`
+/** The latest release's assets: GitHub redirects `latest/download` to the newest release's. */
+const LATEST = `https://github.com/${RELEASES_REPO}/releases/latest/download`
+
+/**
+ * The Mac's feed among a release's assets, one per arch, since Squirrel.Mac downloads the zip the feed
+ * names and the Apple Silicon and Intel apps are two zips. Apple Silicon's keeps the name it always had,
+ * which the Bark already installed reads.
+ */
+const feedFileOf = (arch: string) => (arch === "x64" ? "RELEASES-x64.json" : "RELEASES.json")
+
+/** The latest release's feed, for Apple Silicon (and the folder Windows' and Linux's feeds are read from). */
+export const DEFAULT_FEED_URL = `${LATEST}/${feedFileOf("arm64")}`
 
 /** What the updater (Squirrel.Mac, or electron-updater on Windows and Linux) reports, and the timer that clears a finished message. */
 export type UpdateEvent =
@@ -162,16 +170,20 @@ export const isReadOnlyError = (message: string) => /read-only volume/i.test(mes
 
 /**
  * Where Bark looks for updates: `BARK_UPDATE_URL` when set (a local feed, to try an update), else the
- * latest release's feed. `BARK_UPDATES=0` turns updates off, as `undefined`.
+ * latest release's feed for the arch Bark is built for (`process.arch`: an Intel Bark under Rosetta stays
+ * an Intel Bark). `BARK_UPDATES=0` turns updates off, as `undefined`.
  */
-export const feedUrlOf = (env: Readonly<Record<string, string | undefined>>): string | undefined => {
+export const feedUrlOf = (
+	env: Readonly<Record<string, string | undefined>>,
+	arch: string,
+): string | undefined => {
 	if (env.BARK_UPDATES === "0") return undefined
 	const url = env.BARK_UPDATE_URL?.trim()
-	return url === undefined || url === "" ? DEFAULT_FEED_URL : url
+	return url === undefined || url === "" ? `${LATEST}/${feedFileOf(arch)}` : url
 }
 
 /** The release asset Squirrel downloads: the signed, notarized app, zipped with `ditto`. */
-const zipNameOf = (version: string) => `Bark-${version}-arm64.zip`
+const zipNameOf = (version: string, arch: string) => `Bark-${version}-${arch}.zip`
 
 /**
  * The feed for a release, in Squirrel.Mac's JSON format: `currentRelease` and the one release it names.
@@ -198,6 +210,6 @@ export const releasesFeed = (version: string, zipUrl: string, publishedAt: Date,
 	}
 }
 
-/** Where a release's zip is on GitHub. */
-export const zipUrlOf = (repo: string, version: string) =>
-	`https://github.com/${repo}/releases/download/v${version}/${zipNameOf(version)}`
+/** Where a release's zip for `arch` is on GitHub. */
+export const zipUrlOf = (repo: string, version: string, arch: string) =>
+	`https://github.com/${repo}/releases/download/v${version}/${zipNameOf(version, arch)}`

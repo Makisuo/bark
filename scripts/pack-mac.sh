@@ -1,10 +1,12 @@
 #!/bin/zsh
-# Usage: scripts/pack-mac.sh [--dry-run]
+# Usage: scripts/pack-mac.sh [--arch arm64|x64] [--dry-run]
 #
-# Packs Bark for the Mac at the version in apps/shell/package.json, into release/: the notarized
-# installer (Bark-<version>-arm64.dmg), the zip of the notarized app that in-app updates download
-# (Bark-<version>-arm64.zip) and the feed that offers it (RELEASES.json). scripts/release.sh runs it on a
-# Mac, and the Release workflow (.github/workflows/release.yaml) on a macOS runner.
+# Packs Bark for the Mac at the version in apps/shell/package.json, for Apple Silicon (arm64, the
+# default) or Intel (x64), into release/: the notarized installer (Bark-<version>-<arch>.dmg), the zip of
+# the notarized app that in-app updates download (Bark-<version>-<arch>.zip) and the feed that offers it
+# (RELEASES.json for arm64, RELEASES-x64.json for x64; apps/shell/src/updates.ts). An Apple Silicon Mac
+# packs both. The Release workflow (.github/workflows/release.yaml) runs it on a macOS runner, once per
+# arch; on a Mac, `scripts/release.sh <version> --dry-run` packs without releasing.
 #
 # The app's code is packed into app.asar, and Electron's fuses (apps/shell/scripts/fuses.ts) are flipped
 # before it is signed, so the signed Bark runs only that archive, checked against the hash its signed
@@ -17,7 +19,18 @@
 # --dry-run signs everything and notarizes nothing.
 set -euo pipefail
 
-DRY_RUN=${1:-}
+DRY_RUN=
+ARCH=arm64
+while (( $# )); do
+	case $1 in
+		--dry-run) DRY_RUN=--dry-run ;;
+		--arch) ARCH=${2:-}; shift ;;
+		--arch=*) ARCH=${1#--arch=} ;;
+		*) echo "usage: scripts/pack-mac.sh [--arch arm64|x64] [--dry-run]" >&2; exit 1 ;;
+	esac
+	shift
+done
+[[ $ARCH == arm64 || $ARCH == x64 ]] || { echo "cannot pack for ${ARCH:-nothing}: use arm64 or x64" >&2; exit 1; }
 RELEASES_REPO=${BARK_RELEASES_REPO:-Makisuo/bark-releases}
 NOTES_FILE=${BARK_RELEASE_NOTES_FILE:-}
 ROOT=${0:A:h:h}
@@ -49,15 +62,14 @@ notarize() {
 
 WORK=$(mktemp -d)
 trap 'rm -rf $WORK' EXIT
-ARCH=arm64
 DMG=$ROOT/release/Bark-$VERSION-$ARCH.dmg
 mkdir -p $ROOT/release
 
 # --- Build -----------------------------------------------------------------------------------------
-step "Building $VERSION"
+step "Building $VERSION for $ARCH"
 (cd apps/ui && bunx vite build >/dev/null)
+# The haptics helper and the Picture in Picture addon are built for both arches (apps/shell/scripts/build.ts).
 (cd apps/shell && bun run build >/dev/null)
-(cd apps/cli && bun run build >/dev/null)
 
 # --- Stage the app: the shell's bundles, its two runtime libraries, and the UI as a resource -------
 step "Staging the app"
@@ -79,7 +91,7 @@ console.log(shell.devDependencies.electron)
 # --- The command line tool: signed on its own, with the JIT its Bun runtime needs, and left alone by the
 # app's signing (`--osx-sign.ignore` below), which would sign it again without those entitlements. --------
 mkdir -p $WORK/cli
-cp apps/cli/dist/bark $WORK/cli/bark
+bun build apps/cli/src/main.ts --compile --target=bun-darwin-$ARCH --outfile $WORK/cli/bark >/dev/null
 codesign --force --options runtime --timestamp --entitlements apps/cli/entitlements.plist -s "$IDENTITY" $WORK/cli/bark
 
 # --- Icon --------------------------------------------------------------------------------------------
@@ -118,14 +130,17 @@ bunx --package @electron/osx-sign@1.3.3 electron-osx-sign $APP --identity="$IDEN
 codesign --verify --deep --strict $APP
 # Notarizing needs the hardened runtime on the app.
 [[ $(codesign -dv $APP 2>&1) == *'flags='*'(runtime)'* ]] || { echo "Bark.app is not signed with the hardened runtime" >&2; exit 1; }
-[[ $($APP/Contents/Resources/bark --version) == "bark v$VERSION" ]] || { echo "the bundled bark does not run" >&2; exit 1; }
+# The x64 tool runs here only under Rosetta: check it where it can run.
+if [[ $ARCH == $(uname -m | sed 's/x86_64/x64/') ]] || arch -x86_64 /usr/bin/true 2>/dev/null; then
+	[[ $($APP/Contents/Resources/bark --version) == "bark v$VERSION" ]] || { echo "the bundled bark does not run" >&2; exit 1; }
+fi
 
 # --- Updates: the notarized app, zipped, and its feed ----------------------------------------------
 # Squirrel.Mac (apps/shell/src/updater.ts) updates from a zip of the app, not the DMG, and the zip must
 # hold a notarized app with its ticket stapled: notarize a zip of the app, staple the app, zip it again.
 # The installer below is then made from the stapled app. A dry run zips the signed app unnotarized.
 UPDATE_ZIP=$ROOT/release/Bark-$VERSION-$ARCH.zip
-UPDATE_FEED=$ROOT/release/RELEASES.json
+UPDATE_FEED=$ROOT/release/$([[ $ARCH == arm64 ]] && echo RELEASES.json || echo RELEASES-$ARCH.json)
 if [[ $DRY_RUN != --dry-run ]]; then
 	step "Notarizing the app for updates (this takes a few minutes)"
 	ditto -c -k --sequesterRsrc --keepParent $APP $WORK/Bark-notarize.zip
@@ -137,7 +152,7 @@ fi
 step "Zipping the app and writing the update feed"
 rm -f $UPDATE_ZIP
 ditto -c -k --sequesterRsrc --keepParent $APP $UPDATE_ZIP
-bun apps/shell/scripts/update-feed.ts write $VERSION $RELEASES_REPO $UPDATE_FEED "$NOTES_FILE"
+bun apps/shell/scripts/update-feed.ts write $VERSION $RELEASES_REPO $UPDATE_FEED "$NOTES_FILE" $ARCH
 
 # --- Installer, notarized ------------------------------------------------------------------------
 step "Making the installer"
