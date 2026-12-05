@@ -1,8 +1,8 @@
 /**
  * The onboarding's steps (`Onboarding.ts`), as Arc's first launch has them: a welcome, which also asks
- * whether to share anonymous usage, what to bring over from Arc, a theme, and being the default browser.
- * Which of them a launch has depends on the Mac: one without Arc is not asked about it, and a Bark that is
- * the default browser already is not asked to be.
+ * whether to share anonymous usage, what to bring over from Arc, then from Chrome and its kind, a theme,
+ * and being the default browser. Which of them a launch has depends on the computer: one without Arc or
+ * Chrome is not asked about them, and a Bark that is the default browser already is not asked to be.
  */
 import { ArcImport, type ArcLibrary, type BrowserState } from "@bark/protocol"
 import { Match, Schema } from "effect"
@@ -15,8 +15,9 @@ import {
 	listOf,
 	plural,
 } from "./arc-library.ts"
+import { type ChromiumPresence, chromiumPresenceOf } from "./chromium-library.ts"
 
-export const OnboardingStep = Schema.Literals(["Welcome", "Arc", "Theme", "Default"])
+export const OnboardingStep = Schema.Literals(["Welcome", "Arc", "Chromium", "Theme", "Default"])
 export type OnboardingStep = typeof OnboardingStep.Type
 
 const ORDER: ReadonlyArray<OnboardingStep> = OnboardingStep.literals
@@ -43,11 +44,13 @@ export const arcPresenceOf = (stage: ArcImport | null): ArcPresence =>
 /** What decides which steps there are. */
 export interface OnboardingFacts {
 	readonly arc: ArcPresence
+	readonly chromium: ChromiumPresence
 	readonly defaultBrowser: boolean
 }
 
 export const factsOf = (browser: BrowserState | null): OnboardingFacts => ({
 	arc: arcPresenceOf(browser?.arcImport ?? null),
+	chromium: chromiumPresenceOf(browser?.chromiumImport ?? null),
 	defaultBrowser: browser?.defaultBrowser ?? false,
 })
 
@@ -65,6 +68,7 @@ const applies = (step: OnboardingStep, facts: OnboardingFacts) =>
 		Match.whenOr("Welcome", "Theme", () => true),
 		// Not known yet, it is still a step: it says it is looking, and goes if there is nothing.
 		Match.when("Arc", () => facts.arc !== "Absent"),
+		Match.when("Chromium", () => facts.chromium !== "Absent"),
 		Match.when("Default", () => !facts.defaultBrowser),
 		Match.exhaustive,
 	)

@@ -10,6 +10,7 @@ import { Archive, ArchiveAfter, ArchivedTabId } from "./archive.ts"
 import { ThemeMode } from "./color.ts"
 import { ProfileIcon, ProfileId } from "./profile.ts"
 import { ArcImport, ArcSelection } from "./arc.ts"
+import { ChromiumImport, ChromiumSelection } from "./chromium.ts"
 import { BoostChange, BoostId } from "./boost.ts"
 import { Download, DownloadId } from "./downloads.ts"
 import { LittleArc, LittleArcId, LittleArcNavigation, Peek } from "./links.ts"
@@ -230,6 +231,14 @@ export type AgentState = typeof AgentState.Type
 export const WindowButtons = Schema.Literals(["System", "FullScreen", "Windows"])
 export type WindowButtons = typeof WindowButtons.Type
 
+/**
+ * How Bark becomes the default browser. `Direct`: it asks and the system switches, macOS after asking the
+ * user to confirm. `Settings`: Windows lets no app make itself the default, so Bark opens Settings ▸
+ * Default apps at its own page, where the user picks it for web links.
+ */
+export const DefaultBrowserRoute = Schema.Literals(["Direct", "Settings"])
+export type DefaultBrowserRoute = typeof DefaultBrowserRoute.Type
+
 export const BrowserState = Schema.Struct({
 	/** Every profile, in the order they sit side by side in the sidebar. */
 	profiles: Schema.Array(Profile),
@@ -270,6 +279,11 @@ export const BrowserState = Schema.Struct({
 	appearance: Scheme,
 	/** How far the import from Arc is while its sheet is open, or `null` while it is not. */
 	arcImport: Schema.NullOr(ArcImport),
+	/**
+	 * How far the import from Chrome and its kind (`chromium.ts`) is while its sheet or the onboarding is
+	 * open, or `null` while neither is.
+	 */
+	chromiumImport: Schema.NullOr(ChromiumImport),
 	/** What was downloaded, newest first: the bucket at the sidebar's foot. */
 	downloads: Schema.Array(Download),
 	/** Every tab group of every profile; a group only has tabs of one profile. */
@@ -301,6 +315,8 @@ export const BrowserState = Schema.Struct({
 	littleArcs: Schema.Array(LittleArc),
 	/** Whether Bark is the system's default browser, which Make Default Browser offers to change. */
 	defaultBrowser: Schema.Boolean,
+	/** How Make Default Browser goes on this system: see `DefaultBrowserRoute`. */
+	defaultBrowserRoute: DefaultBrowserRoute,
 	/** Bark's version and how its update is going (`updates.ts`). */
 	update: UpdateState,
 	/**
@@ -477,6 +493,10 @@ export const ShellCommand = Schema.TaggedUnion({
 	OpenArcImport: {},
 	/** Brings what the user chose over from Arc: the sheet then shows `ArcImport.Done`. */
 	ImportFromArc: { selection: ArcSelection },
+	/** Opens the sheet that imports from Chrome and its kind, which starts looking for them. */
+	OpenChromiumImport: {},
+	/** Brings the chosen profile's bookmarks and history over: the sheet then shows `ChromiumImport.Done`. */
+	ImportFromChromium: { selection: ChromiumSelection },
 	/**
 	 * Peeks at the downloads (`expanded: false`) or shows them all. Asked to show them all while they
 	 * already are, it closes them. A peek never takes the keyboard from the page.
@@ -616,6 +636,14 @@ export {
 	emptyBoost,
 	isBoostableHost,
 } from "./boost.ts"
+export {
+	ChromiumBrowser,
+	ChromiumImport,
+	ChromiumImportStep,
+	ChromiumProfile,
+	ChromiumSelection,
+	importFolderName,
+} from "./chromium.ts"
 export { Channel } from "./channels.ts"
 export { Toast, ToastKind } from "./toast.ts"
 export { UpdateState, UpdateStatus, updateShown } from "./updates.ts"
@@ -628,7 +656,15 @@ export {
 	Peek,
 	PEEK_HEADER_HEIGHT,
 } from "./links.ts"
-export { describeVisit, History, HistoryEntry, isRemembered, MAX_HISTORY, recordVisit } from "./history.ts"
+export {
+	describeVisit,
+	History,
+	HistoryEntry,
+	isRemembered,
+	MAX_HISTORY,
+	mergeHistory,
+	recordVisit,
+} from "./history.ts"
 export { FOLDER_NAME_MAX, FolderId, NEW_FOLDER_NAME, PinnedFolder } from "./folders.ts"
 export {
 	clearedToday,

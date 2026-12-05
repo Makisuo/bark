@@ -56,6 +56,8 @@ export const Overlay = Schema.TaggedUnion({
 	/** The bottom bar's plus menu (new tab, new profile, theme, import), above the plus at `anchor`. */
 	NewMenu: { anchor: Rect },
 	ArcImport: {},
+	/** The sheet that imports from Chrome and its kind (`BrowserState.chromiumImport` says how far it is). */
+	ChromiumImport: {},
 	Downloads: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
 	/** The profile's Archive (`archive.ts`): its archived and cleared tabs, to search and restore. */
 	Archive: {},

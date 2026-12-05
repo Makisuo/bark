@@ -79,6 +79,8 @@ const COUNTED = {
 	DeleteTheme: true,
 	OpenArcImport: true,
 	ImportFromArc: true,
+	OpenChromiumImport: true,
+	ImportFromChromium: true,
 	OpenDownloads: true,
 	OpenDownload: true,
 	RevealDownload: true,

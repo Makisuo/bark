@@ -35,7 +35,7 @@ reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s 
 
 **Settings…** (⌘, or the Bark menu) opens a sheet over the page with its sections down the side: General
 (default browser, where the address bar goes, the sidebar, the search engine, how long Today tabs wait for the Archive, whether ⌘Q
-asks before quitting, import from Arc), Appearance (light, dark or auto, and the active profile's theme), Profiles (rename, switch, and
+asks before quitting, import from Arc and from Chrome and its kind), Appearance (light, dark or auto, and the active profile's theme), Profiles (rename, switch, and
 each one's menu for its icon, colour and delete), Extensions (open the Chrome Web Store, paste a store link
 or id to install it, add a popular one in a click, pin or remove what is installed), Privacy (clear browsing data), Agents (agent control, connected agents, the `bark` command) and About (version, updates,
 help). It keeps no settings of its own: each control sends the command its menu item or the sidebar
@@ -185,11 +185,24 @@ main window as a Today tab; so do ⌘O and making the window big (its green butt
 title bar). ⌘W, ⌘R, ⌘[ and ⇧⌘C act on its page, and a copied link (⇧⌘C, ⌥⇧⌘C or Copy Link) is said in the
 toolbar for a moment, in place of the title; any other shortcut brings the main window forward. Links arrive from macOS (`open-url`, while Bark is the default browser), from the command line
 (`bunx electron . https://example.com`) and from a second launch, which hands them to the running Bark. The
-link that launches Bark is caught before the app is ready (`apps/shell/src/links.ts`).
+link that launches Bark is caught before the app is ready (`apps/shell/src/links.ts`). Windows hands a link
+over on the command line too, after `--`, so a link can never pass for one of Chromium's switches.
 
 **Make Bark the Default Browser** (File menu or the palette) registers Bark for http and https; macOS asks
 to confirm. The released app declares both schemes in its `Info.plist` (`scripts/pack-mac.sh`). Run as
 `electron .`, it registers Electron's own bundle instead, so try it with a built Bark.app.
+
+Windows lets no app make itself the default browser, so there it goes another way
+(`apps/shell/src/default-browser.ts`). Bark says it is a browser in the registry, for the user alone: a
+`StartMenuInternet` entry with its `Capabilities`, the `BarkURL` ProgID its links open with, and a line in
+`RegisteredApplications`. The installer writes these (`scripts/installer.nsh`) and takes them away again
+when Bark is uninstalled; Bark writes them again before it asks, with `reg import`, so a copy from the zip,
+or one moved since, points at where it is now. Then it opens Settings ▸ Default apps at its own page
+(`ms-settings:defaultapps?registeredAppUser=Bark`), where the user picks it for web links; Settings and the
+onboarding say so before the button is pressed. Whether Bark is the default is read from the user's choice
+for https, again each time the window has the focus back. On Linux it also runs
+`xdg-settings set default-web-browser bark.desktop`, the `.desktop` file the packages install (or the one
+in `CHROME_DESKTOP`), since the desktop's web browser is what most apps open links with.
 
 ## Profiles
 
@@ -201,7 +214,7 @@ its pane, and the swipe lands as the fingers lift, on the next profile or back w
 (`apps/ui/src/swipe.ts` decides which, from how far it went and how fast). ⌥⌘← and ⌥⌘→ switch too, as do
 the icons in the bottom bar. Click a profile's name at the top of its pane to rename it or change its icon,
 and the active profile's icon to edit its theme; right-click either for the profile's menu (name and icon,
-theme, delete). The plus by the icons turns into a cross and opens a menu above it, as in Arc's: New Profile (in the next preset theme no profile has), Edit Theme…, Import from Arc… and New Tab; the arrow keys and Enter work in it, and the plus, Escape or a press outside closes it. The
+theme, delete). The plus by the icons turns into a cross and opens a menu above it, as in Arc's: New Profile (in the next preset theme no profile has), Edit Theme…, Import from Arc…, Import Bookmarks and History… and New Tab; the arrow keys and Enter work in it, and the plus, Escape or a press outside closes it. The
 list is `profiles.json`; the default profile keeps its files where they always were, and every other one
 lives in `profiles/<id>/` with a partition of its own. Themes are shared by every profile (`themes.json`).
 
@@ -377,24 +390,54 @@ As in Arc, a theme is one to three colours (more blend as a gradient), an intens
 desktop shows through), film grain, and Light, Dark or Auto, which follows the system. Click the Bark mark
 at the sidebar's foot, or run Edit Theme…, for the editor, a popover over the page in the overlay view: drag the handles on the colour pad, add or drop
 colours with `+` and `−`, and pick a theme below. Edits to a preset save a copy. **Import from Arc** reads
-`~/Library/Application Support/Arc/StorableSidebar.json` and adds each Arc space's theme, named after the
-space; without Arc on the Mac, pick that file copied from another one. Themes are saved to `themes.json` in
+Arc's `StorableSidebar.json` (where it is, see below) and adds each Arc space's theme, named after the
+space; without Arc on the computer, pick that file copied from another one. Themes are saved to `themes.json` in
 the profile.
 
 ## Importing from Arc
 
 File → Import from Arc… (or the palette) opens a sheet over the page, in the same overlay view. It reads
 Arc's sidebar (`StorableSidebar.json`) and its Chromium profile (`User Data/Default`) without changing
-anything in Arc. Then it brings over what is ticked, in this order:
+anything in Arc. On a Mac they are in `~/Library/Application Support/Arc`. Arc for Windows is a packaged
+app, so there they are in its package's folder, `%LOCALAPPDATA%\Packages\TheBrowserCompany.Arc_…\LocalCache\Local\Arc`,
+or in `%LOCALAPPDATA%\Arc` for some installs (`arcDirectoriesOf` in `apps/shell/src/places.ts`); its file
+can hold an empty container before the one with the library, which the reading passes over. Then it brings
+over what is ticked, in this order:
 
-- Cookies first, so the tabs open signed in. Arc encrypts them as Chrome does on macOS; the key comes from
-  the "Arc Safe Storage" Keychain item, which macOS asks before giving out. Partitioned cookies are skipped.
+- Cookies first, so the tabs open signed in, on a Mac. Arc encrypts them as Chrome does on macOS; the key
+  comes from the "Arc Safe Storage" Keychain item, which macOS asks before giving out. Partitioned cookies
+  are skipped. On Windows Arc's sign-ins are not offered: their key is not Bark's to read.
 - Extensions Arc installed from the Chrome Web Store, installed again from there.
 - Arc's Favorites as Favorites and each chosen space's pinned tabs as Pinned in the profile on screen, in
   folders as they were in Arc (nested ones too), after what is already pinned. URLs it already has are
   skipped, and a folder none of whose tabs came over is not made. Arc's live folders are left out.
 
 The import keeps running if the sheet is closed; opening it again shows its progress.
+
+## Importing from Chrome
+
+Most people come from Chrome, so File → Import Bookmarks and History… (or the palette, Settings ▸
+General, or the plus menu) opens a sheet like Arc's for Chrome and the browsers built like it: Chrome, Edge,
+Brave, Vivaldi and Chromium, and Arc's own Chromium profile for its history. The shell looks where each
+keeps its profiles on macOS, Windows and Linux (`chromiumHomesOf` in `apps/shell/src/places.ts`, the
+Flatpak and Snap folders on Linux too), lists each profile `Local State` names that has bookmarks or a
+history, and the user picks one, with its bookmarks, its history or both. Nothing in the browser changes.
+
+- **Bookmarks** become Pinned tabs, asleep as Arc's do, in one folder named after the browser ("Imported
+  from Chrome"), collapsed, at the end of Pinned: what is on the bookmarks bar at its top, as the bar shows
+  them, and Other Bookmarks and Mobile Bookmarks as folders in it, with the bookmarks' own folders inside
+  (`placeBookmarks` in `apps/shell/src/chromium.ts`). Favorites are left as they are. Each address comes
+  once, an address the profile has a tab on already is skipped, and a bookmarklet or a `chrome:` page is
+  left out. Their icons come from the browser's `Favicons`.
+- **History** joins the profile's own (`mergeHistory` in `packages/protocol/src/history.ts`), so the
+  palette suggests and completes the sites the user visits from the first day: the 1,000 pages visited
+  last, each with its visit count. A page Bark knows keeps its title, and takes the later visit and the
+  higher count of the two.
+
+Importing again adds only what is new: bookmarks go in the folders an earlier import made, and the history
+merges to the same thing. Chrome keeps `History` and `Favicons` as SQLite databases it locks while it runs,
+so each is copied to a temporary folder and read there with `node:sqlite`, then the copy goes. Passwords,
+cookies and extensions are not brought over.
 
 ## Agents: the `bark` CLI and MCP server
 
@@ -510,18 +553,21 @@ at a time, with Return for its main button and **Not Now** to pass it by.
   space's pinned tabs), its sign-ins and its extensions, each to tick or leave. It is the import sheet's
   import in three ticks, and File → Import from Arc… still has every space and extension to choose from
   later. The import carries on behind the steps after it, and behind the browser.
+- **Bring your bookmarks**, on a computer with Chrome or its kind: the profile to bring, when there are a
+  few, and its bookmarks and history, each to tick or leave, as the sheet has them.
 - **Make it yours**: the themes, with the browser drawn in small in the one picked. The paper turns dark
   under a dark theme, as the window it opens onto will be.
 - **Open links in Bark**, unless Bark is the default browser already: Make Bark the Default Browser,
-  which macOS asks to confirm.
+  which macOS asks to confirm. On Windows it says first that Settings is where Bark is chosen.
 
 After the last step the dog comes back to the middle, and the window opens through its eye as it does
 after the intro alone. Nothing is asked twice: like the intro, the onboarding is marked seen as it
 starts, and every step is a thing the browser also has a menu item for. **Help > Welcome to Bark…** (or
 the command palette) shows it again; **Replay Intro** plays the intro without it.
 
-The shell says the intro has steps after it (`Overlay.Intro.onboarding`) and reads Arc while the dog is
-built, into the same `BrowserState.arcImport` the sheet shows. `Intro.ts` draws the cover and the dog,
+The shell says the intro has steps after it (`Overlay.Intro.onboarding`) and reads Arc and looks for
+Chrome while the dog is built, into the same `BrowserState.arcImport` and `BrowserState.chromiumImport`
+the sheets show. `Intro.ts` draws the cover and the dog,
 `Onboarding.ts` the steps, and `onboarding-steps.ts` says which of them a launch has.
 
 Before the dog is built, the cover holds still for a moment and everything after it is rehearsed under

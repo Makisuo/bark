@@ -60,6 +60,8 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	prompt: null,
 	signIn: null,
 	arcImport,
+	// No Chrome here unless a test says so: the step for it goes by.
+	chromiumImport: { _tag: "Ready", profiles: [] },
 	partition: "persist:test",
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
@@ -77,6 +79,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	peek: null,
 	littleArcs: [],
 	defaultBrowser,
+	defaultBrowserRoute: "Direct",
 	usageSharing: true,
 	usageAsked: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
@@ -247,6 +250,48 @@ describe("Onboarding", () => {
 			}),
 		))
 
+	it("brings the picked profile's bookmarks and history over from Chrome and its kind", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				const withChrome = (chromiumImport: BrowserState["chromiumImport"]): BrowserState => ({
+					...browser({ _tag: "NotFound" }, true),
+					chromiumImport,
+				})
+				yield* says(
+					withChrome({
+						_tag: "Ready",
+						profiles: [
+							{
+								id: "chrome",
+								browser: "Chrome",
+								name: "Person 1",
+								bookmarks: 12,
+								history: true,
+							},
+							{ id: "edge", browser: "Edge", name: "Profile 1", bookmarks: 3, history: true },
+						],
+					}),
+				)
+				yield* press("Get Started")
+				expect(root.model()?.step).toBe("Chromium")
+				// The profiles are a choice of one, as radio buttons.
+				Locator.fire(root.get(HtmlLocator.role("radio", { name: /^Edge/ })), "click")
+				yield* TestHost.settle
+				yield* press(/^History/)
+				yield* press("Import 3 Bookmarks")
+				expect(sent).toEqual([
+					{ _tag: "SetUsageSharing", enabled: true },
+					{
+						_tag: "ImportFromChromium",
+						selection: { profileId: "edge", bookmarks: true, history: false },
+					},
+				])
+				yield* says(withChrome({ _tag: "Importing", step: "Bookmarks" }))
+				yield* press("Continue")
+				expect(root.model()?.step).toBe("Theme")
+			}),
+		))
+
 	it("goes past the Arc step by itself when Arc turns out not to be there", () =>
 		onboarding(({ root, says, press }) =>
 			Effect.gen(function* () {
@@ -285,6 +330,21 @@ describe("Onboarding", () => {
 					expect(sent).toEqual([])
 				}),
 			true,
+		))
+
+	it("says on Windows that Settings is where Bark is chosen, and opens it there", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				yield* says({ ...browser({ _tag: "NotFound" }, false), defaultBrowserRoute: "Settings" })
+				yield* press("Get Started")
+				yield* press("Continue")
+				expect(root.text()).toContain("Windows asks you to choose it there")
+				yield* press("Choose Bark in Settings")
+				expect(sent).toEqual([
+					{ _tag: "SetUsageSharing", enabled: true },
+					{ _tag: "RunAction", id: "MakeDefaultBrowser" },
+				])
+			}),
 		))
 
 	it("asks to be the default browser, and opens once it is or is not to be", () =>

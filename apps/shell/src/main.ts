@@ -4,6 +4,7 @@ import { app, dialog, nativeImage } from "electron"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Arc } from "./arc-import.ts"
+import { Chromium } from "./chromium-import.ts"
 import { ArchiveStore } from "./archive.ts"
 import { Browser } from "./browser.ts"
 import { serveControl } from "./control/Control.ts"
@@ -125,6 +126,7 @@ const Main = Layer.mergeAll(
 	Layer.provideMerge(
 		Layer.mergeAll(
 			Arc.layer,
+			Chromium.layer,
 			CommandLineTool.layer,
 			GitHub.layer,
 			Haptics.layer,

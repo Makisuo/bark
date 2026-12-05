@@ -138,6 +138,7 @@ const GLYPHS = {
 	OpenDevTools: "code",
 	OpenUiDevTools: "code",
 	ImportFromArc: "import",
+	ImportBookmarks: "import",
 	ToggleAgentControl: "agent",
 	InstallCommandLineTool: "code",
 	NewPullRequestsFolder: "pull-request",

@@ -96,6 +96,7 @@ const KEYWORDS = new Map<ActionId, ReadonlyArray<string>>([
 	["OpenUiDevTools", ["devtools", "inspect"]],
 	["FindInPage", ["search page"]],
 	["MakeDefaultBrowser", ["default"]],
+	["ImportBookmarks", ["chrome", "edge", "brave", "vivaldi", "chromium", "favorites"]],
 	["NewFolder", ["group"]],
 	["SplitView", ["split screen"]],
 	["SeparateSplit", ["unsplit"]],

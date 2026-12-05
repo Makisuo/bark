@@ -1,0 +1,88 @@
+{
+	"checksum": "4a5b0b8e1d2f3c4b5a6978e0d1c2b3a4",
+	"roots": {
+		"bookmark_bar": {
+			"children": [
+				{
+					"date_added": "13380000000000000",
+					"guid": "0b1c2d3e-0000-4000-8000-000000000001",
+					"id": "5",
+					"name": "Mail",
+					"type": "url",
+					"url": "https://mail.example.com/"
+				},
+				{
+					"children": [
+						{
+							"guid": "0b1c2d3e-0000-4000-8000-000000000003",
+							"id": "7",
+							"name": "Docs",
+							"type": "url",
+							"url": "https://docs.example.com/"
+						},
+						{
+							"children": [
+								{
+									"guid": "0b1c2d3e-0000-4000-8000-000000000005",
+									"id": "9",
+									"name": "",
+									"type": "url",
+									"url": "https://design.example.com/"
+								}
+							],
+							"guid": "0b1c2d3e-0000-4000-8000-000000000004",
+							"id": "8",
+							"name": "Design",
+							"type": "folder"
+						}
+					],
+					"guid": "0b1c2d3e-0000-4000-8000-000000000002",
+					"id": "6",
+					"name": "Work",
+					"type": "folder"
+				},
+				{
+					"guid": "0b1c2d3e-0000-4000-8000-000000000006",
+					"id": "10",
+					"name": "Dark mode",
+					"type": "url",
+					"url": "javascript:void(document.body.style.filter='invert(1)')"
+				}
+			],
+			"guid": "0bbbbbbb-0000-4000-a000-000000000002",
+			"id": "1",
+			"name": "Bookmarks bar",
+			"type": "folder"
+		},
+		"other": {
+			"children": [
+				{
+					"guid": "0b1c2d3e-0000-4000-8000-000000000007",
+					"id": "11",
+					"name": "Recipes",
+					"type": "url",
+					"url": "https://recipes.example.com/"
+				},
+				{
+					"guid": "0b1c2d3e-0000-4000-8000-000000000008",
+					"id": "12",
+					"name": "Mail again",
+					"type": "url",
+					"url": "https://mail.example.com/"
+				}
+			],
+			"guid": "82b081ec-3dd3-529c-8475-ab6c344590dd",
+			"id": "2",
+			"name": "Other bookmarks",
+			"type": "folder"
+		},
+		"synced": {
+			"children": [],
+			"guid": "4cf2e351-0e85-532b-bb37-df045d8f8d0f",
+			"id": "3",
+			"name": "Mobile bookmarks",
+			"type": "folder"
+		}
+	},
+	"version": 1
+}

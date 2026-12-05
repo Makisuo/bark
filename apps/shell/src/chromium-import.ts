@@ -1,0 +1,181 @@
+/**
+ * Chrome and its kind as the import reads them from disk (`chromium.ts` makes sense of what is read): the
+ * profiles there are, a profile's bookmarks with their icons, and its history. Nothing in the browser is
+ * changed. Its databases are locked while it runs, so each is read from a copy, which goes once it is.
+ * `browser.ts` shows what is found and does the importing.
+ */
+import { ChromiumImport, type ChromiumBrowser, type ChromiumProfile, type HistoryEntry } from "@bark/protocol"
+import { Context, Data, Effect, FileSystem, Layer, Option, Schema } from "effect"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { homedir } from "node:os"
+import { basename, join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
+import { Arc } from "./arc-import.ts"
+import {
+	type Bookmark,
+	FaviconRow,
+	faviconsOf,
+	HistoryRow,
+	historyOf,
+	parseBookmarks,
+	profilesOf,
+} from "./chromium.ts"
+import { type ChromiumHome, chromiumHomesOf, placesFrom } from "./places.ts"
+
+/** Something the import could not bring over, said as the sheet shows it. */
+class ChromiumImportProblem extends Data.TaggedError("ChromiumImportProblem")<{
+	readonly message: string
+}> {}
+
+/** A profile the last scan found, by the id the sheet knows it by. */
+interface FoundProfile {
+	readonly browser: ChromiumBrowser
+	readonly dir: string
+}
+
+/** The pages the history query reads: more than Bark keeps, since some are not web pages. */
+const HISTORY_ROWS = 2000
+
+const HISTORY_QUERY = `
+	SELECT url, title, visit_count, last_visit_time / 1000 AS last_visit
+	FROM urls
+	WHERE hidden = 0 AND last_visit_time > 0
+	ORDER BY last_visit_time DESC
+	LIMIT ${HISTORY_ROWS}`
+
+const FAVICONS_QUERY = `
+	SELECT icon_mapping.page_url AS page_url, favicon_bitmaps.width AS width,
+		favicon_bitmaps.image_data AS image_data
+	FROM icon_mapping JOIN favicon_bitmaps ON favicon_bitmaps.icon_id = icon_mapping.icon_id
+	WHERE icon_mapping.page_url IN (SELECT value FROM json_each(?))`
+
+const decodeHistoryRow = Schema.decodeUnknownOption(HistoryRow)
+const decodeFaviconRow = Schema.decodeUnknownOption(FaviconRow)
+
+/** BOUNDARY: the rows of the browser's `History`, as SQLite gives them. */
+export const historyRowsIn = (database: DatabaseSync): ReadonlyArray<HistoryRow> =>
+	database
+		.prepare(HISTORY_QUERY)
+		.all()
+		.flatMap((row) => Option.toArray(decodeHistoryRow(row)))
+
+/** BOUNDARY: the rows of the browser's `Favicons` for the pages at `urls`, as SQLite gives them. */
+export const faviconRowsIn = (
+	database: DatabaseSync,
+	urls: ReadonlyArray<string>,
+): ReadonlyArray<FaviconRow> =>
+	database
+		.prepare(FAVICONS_QUERY)
+		.all(JSON.stringify(urls))
+		.flatMap((row) => Option.toArray(decodeFaviconRow(row)))
+
+export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
+	make: Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const arc = yield* Arc
+		const places = placesFrom(process.env, homedir())
+		const found = new Map<string, FoundProfile>()
+
+		/** Where each browser keeps its profiles here, Arc's Chromium profile among them when Arc is here. */
+		const homes = Effect.gen(function* () {
+			const arcDir = yield* arc.directory
+			const arcHome: ReadonlyArray<ChromiumHome> = Option.isSome(arcDir)
+				? [{ browser: "Arc", userData: join(arcDir.value, "User Data") }]
+				: []
+			return [...chromiumHomesOf(process.platform, places), ...arcHome]
+		})
+
+		const readText = (file: string) => fs.readFileString(file).pipe(Effect.option)
+		const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false))
+
+		/** Reads the database at `file` from a copy of it, which goes once it is read. */
+		const readDatabase = <A>(file: string, read: (database: DatabaseSync) => A) =>
+			Effect.gen(function* () {
+				const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "bark-import-" })
+				const copy = join(temporary, basename(file))
+				yield* fs.copyFile(file, copy)
+				const database = yield* Effect.acquireRelease(
+					Effect.try(() => new DatabaseSync(copy, { readOnly: true })),
+					(opened) => Effect.sync(() => opened.close()),
+				)
+				return yield* Effect.try(() => read(database))
+			}).pipe(Effect.scoped)
+
+		/**
+		 * Every profile of every such browser here that has bookmarks or a history. What the sheet sends
+		 * back names one of these, and nothing else is read.
+		 */
+		const scan = Effect.gen(function* () {
+			found.clear()
+			const profiles: Array<ChromiumProfile> = []
+			for (const home of yield* homes) {
+				if (!(yield* exists(home.userData))) continue
+				const state = yield* readText(join(home.userData, "Local State"))
+				for (const { dir, name } of profilesOf(Option.getOrNull(state))) {
+					const profileDir = join(home.userData, dir)
+					const text = yield* readText(join(profileDir, "Bookmarks"))
+					const bookmarks = Option.isSome(text)
+						? (parseBookmarks(text.value, home.browser) ?? [])
+						: []
+					const history = yield* exists(join(profileDir, "History"))
+					if (bookmarks.length === 0 && !history) continue
+					const id = `${home.browser}:${profileDir}`
+					found.set(id, { browser: home.browser, dir: profileDir })
+					profiles.push({ id, browser: home.browser, name, bookmarks: bookmarks.length, history })
+				}
+			}
+			return ChromiumImport.cases.Ready.make({ profiles })
+		}).pipe(Effect.withSpan("Chromium.scan"))
+
+		const profileOf = (id: string) =>
+			Effect.fromNullishOr(found.get(id)).pipe(
+				Effect.mapError(
+					() => new ChromiumImportProblem({ message: "That profile isn't there any more." }),
+				),
+			)
+
+		/**
+		 * The profile's bookmarks, each with the icon the browser keeps for its page where it has one. Icons
+		 * that cannot be read leave the bookmarks without them.
+		 */
+		const readBookmarks = Effect.fn("Chromium.readBookmarks")(function* (id: string) {
+			const { browser, dir } = yield* profileOf(id)
+			const problem = new ChromiumImportProblem({ message: `Couldn't read ${browser}'s bookmarks.` })
+			const text = yield* fs.readFileString(join(dir, "Bookmarks")).pipe(Effect.mapError(() => problem))
+			const bookmarks = parseBookmarks(text, browser)
+			if (bookmarks === null) return yield* problem
+			const icons = yield* readDatabase(join(dir, "Favicons"), (database) =>
+				faviconsOf(
+					faviconRowsIn(
+						database,
+						bookmarks.map((bookmark) => bookmark.url),
+					),
+				),
+			).pipe(Effect.orElseSucceed((): ReadonlyMap<string, string> => new Map()))
+			return bookmarks.map((bookmark): Bookmark => ({
+				...bookmark,
+				favicon: icons.get(bookmark.url) ?? null,
+			}))
+		})
+
+		/** The profile's history, newest first, as Bark keeps its own. */
+		const readHistory = Effect.fn("Chromium.readHistory")(function* (id: string) {
+			const { browser, dir } = yield* profileOf(id)
+			return yield* readDatabase(join(dir, "History"), historyRowsIn).pipe(
+				Effect.map((rows): ReadonlyArray<HistoryEntry> => historyOf(rows)),
+				Effect.mapError(
+					() =>
+						new ChromiumImportProblem({
+							message: `Couldn't read ${browser}'s history. Quitting ${browser} and importing again may help.`,
+						}),
+				),
+			)
+		})
+
+		return { scan, readBookmarks, readHistory }
+	}),
+}) {
+	static readonly layer = Layer.effect(this, this.make).pipe(
+		Layer.provide(Layer.mergeAll(NodeServices.layer, Arc.layer)),
+	)
+}

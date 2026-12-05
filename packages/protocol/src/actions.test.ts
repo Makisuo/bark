@@ -58,6 +58,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	addressBar: "TopBar",
 	overlay: null,
 	arcImport: null,
+	chromiumImport: null,
 	site: null,
 	prompt: null,
 	signIn: null,
@@ -78,6 +79,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	peek: null,
 	littleArcs: [],
 	defaultBrowser: true,
+	defaultBrowserRoute: "Direct",
 	usageSharing: true,
 	usageAsked: true,
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
@@ -97,6 +99,7 @@ describe("actionAvailable", () => {
 		expect(available.toSorted()).toEqual(
 			[
 				"ImportFromArc",
+				"ImportBookmarks",
 				"NewTab",
 				"OpenLocation",
 				"OpenUiDevTools",
