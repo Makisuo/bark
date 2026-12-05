@@ -26,7 +26,7 @@ export type AssetNames = "Versioned" | "Stable"
 
 /**
  * Which names the download links use. `Versioned` until the Release workflow uploads each file a second
- * time without its version (`Bark-mac-arm64.dmg`, `Bark-windows-x64.exe`…; see the README's Releasing),
+ * time without its version (`Bark-mac-arm64.dmg`, `Bark-windows-x64.exe`…; see docs/releasing.md),
  * from the first release the current Release workflow publishes, then `Stable`, which links to whichever
  * release is latest.
  */
