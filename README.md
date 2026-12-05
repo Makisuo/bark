@@ -187,6 +187,17 @@ theme, delete). The plus by the icons turns into a cross and opens a menu above 
 list is `profiles.json`; the default profile keeps its files where they always were, and every other one
 lives in `profiles/<id>/` with a partition of its own. Themes are shared by every profile (`themes.json`).
 
+Every file in the profile is written whole or not at all (`apps/shell/src/storage.ts`): to a hidden file
+beside it, flushed to disk, then renamed over it, one write at a time, so a crash or a full disk leaves the
+old file or the new one and an older write never lands after a newer one, not even the one made at once
+as the browser quits. Each write of a JSON file keeps the version it replaces as `<name>.bak`. Reading one
+back, a file Bark cannot read at all is kept beside it as `<name>.corrupt-<time>` and its `.bak` is used
+instead when that can be read; without one, it starts over as on a first launch (but for `telemetry.json`,
+which then counts as off). A file that is a list (the tabs, closed tabs, Archive, history, profiles, live
+folders, boosts and downloads) is read entry by entry: an entry this Bark cannot read, one a later Bark
+wrote say, is left out and the rest are kept, with the file as it was kept beside it once
+(`apps/shell/src/recovery.ts`). Each of these is logged by the file's name alone.
+
 ## The command palette
 
 ⌘T (new tab) and ⌘L (this tab), or a click on the address or New Tab, open the palette: a URL or

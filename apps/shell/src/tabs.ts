@@ -180,7 +180,8 @@ export type SavedClosedTab = typeof SavedClosedTab.Type
  * The Favorites, then the Pinned tabs and folders, then the Today tabs, in the sidebar's order: each
  * folder before what it holds. A file from before folders is a list of tabs alone.
  */
-export const SavedTabs = Schema.Array(Schema.Union([SavedTab, SavedFolder]))
+export const SavedTabsEntry = Schema.Union([SavedTab, SavedFolder])
+export const SavedTabs = Schema.Array(SavedTabsEntry)
 export type SavedTabs = typeof SavedTabs.Type
 
 /** Whether the saved entry is a tab rather than a folder. */

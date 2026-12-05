@@ -6,14 +6,14 @@
 import { LiveFolderId, LiveFolderSource } from "@bark/protocol"
 import { type Duration, Schema } from "effect"
 
-export const SavedLiveFolders = Schema.Array(
-	Schema.Struct({
-		id: LiveFolderId,
-		source: LiveFolderSource,
-		name: Schema.String,
-		collapsed: Schema.Boolean,
-	}),
-)
+/** One live folder as it is saved: which it is and what it reads, not its items. */
+export const SavedLiveFolder = Schema.Struct({
+	id: LiveFolderId,
+	source: LiveFolderSource,
+	name: Schema.String,
+	collapsed: Schema.Boolean,
+})
+export const SavedLiveFolders = Schema.Array(SavedLiveFolder)
 export type SavedLiveFolders = typeof SavedLiveFolders.Type
 
 /** How often the folders are read again while the browser runs. */

@@ -75,6 +75,13 @@ describe("savedArchive", () => {
 		const good = entry("a", "https://a.example")
 		const text = JSON.stringify({ after: "Forever", tabs: [{ ...good, reason: "Later" }, good] })
 		expect(savedArchive.read(text)).toEqual({ after: "12Hours", tabs: [good] })
+		expect(savedArchive.readable(text)).toBe("Partial")
+	})
+
+	it("tells a file read whole from one that cannot be read at all", () => {
+		const whole = savedArchive.write({ after: "7Days", tabs: [entry("a", "https://a.example")] })
+		expect(savedArchive.readable(whole)).toBe("Whole")
+		expect(savedArchive.readable('{"tabs":"nope"}')).toBe("Unreadable")
 	})
 
 	it("reads back what it wrote", () => {
