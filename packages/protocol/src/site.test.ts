@@ -63,4 +63,12 @@ describe("promptWish", () => {
 	] as const)("says %j as “%s”", (permissions, wish) => {
 		expect(promptWish(permissions)).toBe(wish)
 	})
+
+	it("names the app a link opens in, else the kind of link", () => {
+		expect(promptWish(["Apps"], { scheme: "zoommtg", app: "zoom.us" })).toBe("open zoom.us")
+		expect(promptWish(["Apps"], { scheme: "vscode", app: null })).toBe(
+			"open a vscode: link in another app",
+		)
+		expect(promptWish(["Apps"])).toBe("open a link in another app")
+	})
 })

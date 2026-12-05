@@ -17,7 +17,7 @@
  *   one the person is asked (a permission, a sign-in, a device).
  */
 import type { CookieDetails } from "../arc-profile.ts"
-import type { Credentials, SitePermission, WindowTranslucency } from "@bark/protocol"
+import type { AppLink, Credentials, SitePermission, WindowTranslucency } from "@bark/protocol"
 import { Context, Data, Effect, type Option, Schema, type Scope, Stream } from "effect"
 import type { MenuItem } from "./Desktop.ts"
 
@@ -365,6 +365,8 @@ export interface PermissionRequest {
 	readonly requestingUrl: string
 	readonly mainFrame: boolean
 	readonly permissions: ReadonlyArray<SitePermission>
+	/** The link to open, when the page asks to open one in another app (`Apps`). */
+	readonly link: AppLink | null
 }
 
 interface PermissionCheck {

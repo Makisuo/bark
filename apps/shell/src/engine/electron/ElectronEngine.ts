@@ -22,7 +22,7 @@ import { ElectronChromeExtensions } from "electron-chrome-extensions"
 import { installChromeWebStore, installExtension, uninstallExtension } from "electron-chrome-web-store"
 import { release } from "node:os"
 import { join } from "node:path"
-import { permissionsAsked } from "../../permissions.ts"
+import { Asked, appNameOf, appSchemeOf, askedFor } from "../../permissions.ts"
 import { makeIsUiDocument } from "../../ui-document.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "../Desktop.ts"
@@ -516,28 +516,70 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			// BOUNDARY: Electron types it as always there, but a download the session starts has none.
 			handlers.download(downloadOf(item, (contents as Electron.WebContents | null) ?? null)),
 		)
+		/** The manifest permissions of the extension whose page is at `url`, or none for any other page. */
+		const extensionPermissionsOf = (url: string): ReadonlyArray<string> => {
+			if (!URL.canParse(url)) return []
+			const { protocol, host } = new URL(url)
+			if (protocol !== "chrome-extension:") return []
+			const permissions: unknown = native.extensions.getExtension(host)?.manifest.permissions
+			// BOUNDARY: the manifest is the extension's own JSON; only its strings are read.
+			return Array.isArray(permissions)
+				? permissions.filter((each): each is string => typeof each === "string")
+				: []
+		}
 		native.setPermissionRequestHandler((contents, permission, callback, details) => {
-			const mediaTypes = "mediaTypes" in details ? (details.mediaTypes ?? []) : []
-			runFork(
-				handlers
-					.requestPermission({
-						page: pageOf(contents),
-						requestingUrl: details.requestingUrl,
-						mainFrame: details.isMainFrame,
-						permissions: permissionsAsked(permission, mediaTypes),
-					})
-					.pipe(
-						Effect.catchCause(() => Effect.succeed(false)),
-						Effect.map(callback),
+			const externalUrl = "externalURL" in details ? details.externalURL : undefined
+			const asked = askedFor(permission, {
+				mediaTypes: "mediaTypes" in details ? (details.mediaTypes ?? []) : [],
+				externalUrl,
+				extensionPermissions: extensionPermissionsOf(details.requestingUrl),
+			})
+			const scheme = appSchemeOf(externalUrl)
+			Asked.$match(asked, {
+				Granted: () => callback(true),
+				Refused: () => callback(false),
+				Site: ({ permissions }) =>
+					runFork(
+						handlers
+							.requestPermission({
+								page: pageOf(contents),
+								requestingUrl: details.requestingUrl,
+								mainFrame: details.isMainFrame,
+								permissions,
+								link:
+									externalUrl === undefined || scheme === null
+										? null
+										: {
+												scheme,
+												app: appNameOf(
+													app.getApplicationNameForProtocol(externalUrl),
+												),
+											},
+							})
+							.pipe(
+								Effect.catchCause(() => Effect.succeed(false)),
+								Effect.map(callback),
+							),
 					),
-			)
+			})
 		})
 		native.setPermissionCheckHandler((contents, permission, requestingOrigin, { mediaType }) =>
-			handlers.checkPermission({
-				page: contents === null ? undefined : pageOf(contents),
-				requestingOrigin,
-				permissions: permissionsAsked(permission, mediaType === undefined ? [] : [mediaType]),
-			}),
+			Asked.$match(
+				askedFor(permission, {
+					mediaTypes: mediaType === undefined ? [] : [mediaType],
+					extensionPermissions: extensionPermissionsOf(requestingOrigin),
+				}),
+				{
+					Granted: () => true,
+					Refused: () => false,
+					Site: ({ permissions }) =>
+						handlers.checkPermission({
+							page: contents === null ? undefined : pageOf(contents),
+							requestingOrigin,
+							permissions,
+						}),
+				},
+			),
 		)
 		/**
 		 * Screen sharing (`getDisplayMedia`), which Electron refuses without a handler. On macOS 15 and later

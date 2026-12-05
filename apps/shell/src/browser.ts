@@ -179,7 +179,6 @@ import {
 	decodeDecisions,
 	encodeDecisions,
 	originOf,
-	permissionsAsked,
 	permissionsFor,
 	undecided,
 	verdictFor,
@@ -900,14 +899,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const shown = shownTab()
 			const request = shown === undefined ? undefined : prompts.first(shown.id)
 			if (request === undefined) return null
-			const { id, origin, embedder, tab } = request
+			const { id, origin, embedder, tab, link } = request
 			const permissions = undecided(
 				profile.decisions,
 				origin,
 				request.permissions,
 				grantedOnceIn(tab, origin),
 			)
-			return { id, origin, embedder, permissions }
+			return { id, origin, embedder, permissions, link }
 		}
 
 		const activeSite = (): Site | null => {
@@ -2304,7 +2303,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const askPermission = (
 			owner: Profile,
-			{ page: contents, requestingUrl, mainFrame, permissions }: PermissionRequest,
+			{ page: contents, requestingUrl, mainFrame, permissions, link }: PermissionRequest,
 			respond: (granted: boolean) => void,
 		) => {
 			const tab = tabIdOf(contents)
@@ -2330,7 +2329,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				return respond(immediate === true)
 			const page = originOf(contents.url())
 			const embedder = !mainFrame && page !== origin ? page : null
-			prompts.add({ tab, origin, embedder, permissions }, respond)
+			prompts.add({ tab, origin, embedder, permissions, link }, respond)
 			syncPrompt()
 		}
 

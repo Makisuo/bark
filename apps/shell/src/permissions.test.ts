@@ -1,10 +1,13 @@
+import type { SitePermission } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
 import {
+	appNameOf,
+	Asked,
+	askedFor,
 	type Decision,
 	decodeDecisions,
 	encodeDecisions,
 	originOf,
-	permissionsAsked,
 	permissionsFor,
 	undecided,
 	verdictFor,
@@ -56,6 +59,7 @@ describe("permissionsFor", () => {
 			Microphone: "Ask",
 			Location: "Ask",
 			Notifications: "Ask",
+			Apps: "Ask",
 		})
 	})
 
@@ -91,31 +95,96 @@ describe("withoutOrigin", () => {
 	})
 })
 
-describe("permissionsAsked", () => {
+describe("askedFor", () => {
+	const site = (...permissions: ReadonlyArray<SitePermission>) => Asked.Site({ permissions })
+
 	it.each([
-		["geolocation", [], ["Location"]],
-		["geolocation-approximate", [], ["Location"]],
-		["notifications", [], ["Notifications"]],
-		["media", ["video"], ["Camera"]],
-		["media", ["audio"], ["Microphone"]],
-		["media", ["audio", "video"], ["Camera", "Microphone"]],
-		["media", ["unknown"], []],
-		["clipboard-read", [], []],
-	])("maps %s %j to %j", (permission, mediaTypes, asked) => {
-		expect(permissionsAsked(permission, mediaTypes)).toEqual(asked)
+		["geolocation", [], site("Location")],
+		["geolocation-approximate", [], site("Location")],
+		["notifications", [], site("Notifications")],
+		["media", ["video"], site("Camera")],
+		["media", ["audio"], site("Microphone")],
+		["media", ["audio", "video"], site("Camera", "Microphone")],
+		["media", ["unknown"], site()],
+	])("maps %s %j to the site controls' %j", (permission, mediaTypes, asked) => {
+		expect(askedFor(permission, { mediaTypes })).toEqual(asked)
+	})
+
+	it.each([
+		"fullscreen",
+		"pointerLock",
+		"keyboardLock",
+		"clipboard-sanitized-write",
+		"mediaKeySystem",
+		"display-capture",
+		"hid",
+		"fileSystem",
+	])("grants %s, as Chrome does", (permission) => {
+		expect(askedFor(permission)).toEqual(Asked.Granted())
+	})
+
+	it.each([
+		"clipboard-read",
+		"deprecated-sync-clipboard-read",
+		"midi",
+		"midiSysex",
+		"idle-detection",
+		"window-management",
+		"storage-access",
+		"top-level-storage-access",
+		"speaker-selection",
+		"unknown",
+		"something-new",
+	])("refuses %s, which nothing asks about", (permission) => {
+		expect(askedFor(permission)).toEqual(Asked.Refused())
+	})
+
+	it("lets an extension's page read the clipboard when its manifest asks to", () => {
+		expect(askedFor("clipboard-read", { extensionPermissions: ["clipboardRead"] })).toEqual(
+			Asked.Granted(),
+		)
+		expect(askedFor("clipboard-read", { extensionPermissions: ["storage"] })).toEqual(Asked.Refused())
+	})
+
+	it("asks before a link opens in another app, and never opens the dangerous ones", () => {
+		expect(askedFor("openExternal", { externalUrl: "zoommtg://zoom.us/join?confno=1" })).toEqual(
+			site("Apps"),
+		)
+		expect(askedFor("openExternal", { externalUrl: "mailto:ada@example.com" })).toEqual(site("Apps"))
+		for (const externalUrl of [
+			"file:///Applications/Calculator.app",
+			"javascript:alert(1)",
+			"ms-msdt:/id PCWDiagnostic",
+			"search-ms:query=x",
+			"MS-OFFICECMD:x",
+			"https://example.com/",
+			"not a url",
+			undefined,
+		])
+			expect(askedFor("openExternal", { externalUrl })).toEqual(Asked.Refused())
+	})
+})
+
+describe("appNameOf", () => {
+	it("names the app as people know it, or none", () => {
+		expect(appNameOf("zoom.us.app")).toBe("zoom.us")
+		expect(appNameOf("Visual Studio Code.app")).toBe("Visual Studio Code")
+		expect(appNameOf("Code.exe")).toBe("Code")
+		expect(appNameOf("")).toBeNull()
 	})
 })
 
 describe("verdictFor", () => {
 	it("refuses a call that needs the blocked camera, even with the microphone allowed", () => {
 		const decisions = withSetting(blocked, SITE, "Microphone", "Allow")
-		expect(verdictFor(decisions, SITE, permissionsAsked("media", ["audio", "video"]))).toBe("Block")
-		expect(verdictFor(decisions, SITE, permissionsAsked("media", ["audio"]))).toBe("Allow")
+		expect(verdictFor(decisions, SITE, ["Camera", "Microphone"])).toBe("Block")
+		expect(verdictFor(decisions, SITE, ["Microphone"])).toBe("Allow")
 	})
 
-	it("asks about what nobody decided, and grants what the site controls do not cover", () => {
+	it("asks about what nobody decided, opening an app's link too", () => {
 		expect(verdictFor(blocked, SITE, ["Location"])).toBe("Ask")
-		expect(verdictFor(blocked, SITE, permissionsAsked("fullscreen", []))).toBe("Allow")
+		expect(verdictFor(blocked, SITE, ["Apps"])).toBe("Ask")
+		expect(verdictFor(withSetting([], SITE, "Apps", "Block"), SITE, ["Apps"])).toBe("Block")
 	})
 
 	it("asks while one permission of a call is undecided", () => {

@@ -224,8 +224,8 @@ tabs archived for being left unseen are left out; cleared ones are not.
 The sliders button in the address bar opens a popover over the page, in the same overlay view as the
 palette: share, copy link, screenshot (to the clipboard and Downloads) and developer tools; the extensions,
 each with a pin that decides whether its button also shows in the address bar (`extensions.json` in the
-profile); and the site's camera, microphone, location and notifications (Ask, Allowed or Blocked per
-origin, in `site-permissions.json`), sound and zoom.
+profile); and the site's camera, microphone, location, notifications and Apps, opening links in other
+apps on the computer (Ask, Allowed or Blocked per origin, in `site-permissions.json`), sound and zoom.
 
 When a site asks for one of those that is still Ask, Bark holds the request and asks, as Arc does: a card
 hangs from the address bar (at the page's top left while it is in the hidden sidebar) with Block, Allow Once and
@@ -239,6 +239,18 @@ request from a tab in the background waits until the tab is shown, and a request
 crashes or navigates away is refused. A page that is not a tab (a popup window) or has no origin (`file:`) is refused what is still Ask.
 Electron can only answer a site's permission _check_ yes or no, so until it is allowed a permission at Ask
 reads as not granted (`Notification.permission` is `"denied"`), and a site has to request it to be asked.
+
+A site that follows a link for another app (`zoommtg:`, `vscode:`, `mailto:`) asks the same way, and the
+card names the app the system would open it in (or the kind of link, when it names none). Allow and Block
+are kept for the origin, whichever app it opens next. Links that run code, open a file or have been used
+to attack Windows (`file:`, `javascript:`, `ms-msdt:`, `search-ms:` and the like) never open, and a page
+cannot open a tab on a file, a script, a `data:` page or the browser's own pages either. Everything else a
+site can ask Chromium for is refused without a word, as Chrome refuses what it has no prompt for
+(reading the clipboard, MIDI, idle detection, window placement, storage access), except what Chrome
+grants anyway: full screen, locking the pointer or the keyboard, writing to the clipboard, protected
+video, and what a chooser asks about (screen sharing, devices, a file picked to save to). An extension's
+own pages may read the clipboard when its manifest asks to (`clipboardRead`). The lists are in
+`apps/shell/src/permissions.ts`.
 
 A server or proxy that asks to sign in (HTTP authentication) gets the same card, with a username and a
 password, before any permission prompt and with the keyboard: Enter signs in, Escape or a press outside
