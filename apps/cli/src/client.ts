@@ -14,10 +14,13 @@ export type BarkClient = RpcClient.FromGroup<typeof ControlRpcs, RpcClientError.
 export const resolveProfile = (flag: Option.Option<string>): string =>
 	Option.getOrElse(flag, () => process.env.BARK_PROFILE_DIR ?? defaultProfileDir())
 
+/** What to do when no Bark answers: agent control is off until it is turned on, so that comes first. */
+export const TURN_ON_HINT = "Turn on agent control in Bark's Settings ▸ Agents"
+
 const notRunning = (profile: string) =>
 	new ControlError({
 		reason: "NotAvailable",
-		message: `Bark is not running with agent control in ${profile}. Start Bark (agent control is on unless turned off in its menu), or run \`bark launch\`.`,
+		message: `Bark is not running with agent control on in ${profile}. ${TURN_ON_HINT}, or start Bark with \`bark launch\`.`,
 	})
 
 /** Where the running Bark listens, from `control.json`. */
@@ -35,6 +38,12 @@ export const discover = (profile: string) =>
 				reason: "NotAvailable",
 				message: `This bark speaks control protocol ${PROTOCOL_VERSION}, the running Bark ${discovery.protocolVersion}: update one of them`,
 			})
+		// A Bark that crashed, or turned agent control off as it quit, can leave `control.json` behind.
+		if (
+			process.platform !== "win32" &&
+			!(yield* fs.exists(discovery.socket).pipe(Effect.orElseSucceed(() => false)))
+		)
+			return yield* notRunning(profile)
 		return discovery.socket
 	})
 

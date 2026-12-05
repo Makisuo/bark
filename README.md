@@ -351,9 +351,14 @@ The import keeps running if the sheet is closed; opening it again shows its prog
 
 Agents can do anything in Bark that a person can, in any tab, including tabs in the background. Bark
 serves `ControlRpcs` (`packages/control`) on a Unix socket only its user can open, and writes where to
-`control.json` in the profile. Agent control is on by default; **Allow or Stop Agent Control** in the View
-menu or the palette turns it off and closes the socket (`agent.json` keeps the choice, `BARK_CONTROL=0`
-forces it off).
+`control.json` in the profile. A socket that would be too long for the profile goes in a directory of its
+own under the temp directory, which Bark refuses to listen in unless it is the user's own, not a link, and
+private to them. On Windows it is a named pipe whose name ends in a random part, new for each launch, that
+only `control.json` says. Agent control is off until it is turned on in Settings ▸ Agents (or **Allow or
+Stop Agent Control** in the View menu or the palette), which opens the socket; turning it off closes it.
+`agent.json` keeps the choice; `BARK_CONTROL=0` or `=1` turns it off or on for one launch without saving.
+When no Bark answers, `bark` says to turn agent control on; `bark launch` with it off opens Bark in front
+and says the same instead of waiting.
 
 **Getting `bark`.** Bark carries it, in `Bark.app/Contents/Resources/bark`. **Install Command Line Tool…**
 (the View menu or the palette) links it to `/usr/local/bin/bark`, asking for an administrator's password
@@ -415,8 +420,9 @@ app `--app` or `BARK_APP` names, else the app that `bark` came with, else this w
   (however the typing gets there), clearing a site's data, granting a site a permission, downloads a
   driven tab starts, installing or removing extensions, making, changing or deleting a boost and opening
   a password manager's popup ask the user in a dialog (Deny, Allow Once, Allow Until Stopped; unanswered,
-  it is refused after a minute). A boost whose JavaScript changes asks every time, without Allow Until
-  Stopped, and a boost for a sensitive site asks about the site too.
+  it is refused after a minute). JavaScript (`eval`, and a boost whose JavaScript changes) and uploads ask
+  every time, without Allow Until Stopped, since allowing one script or file says nothing of the next, and
+  a boost for a sensitive site asks about the site too.
   Agents open only http, https and about:blank.
 - **Sensitive sites**: banks, payments, password managers and account security pages ask first before an
   agent goes there or acts there, in a frame too. The list is in `apps/shell/src/control/sites.ts`;
@@ -537,7 +543,7 @@ Environment variables for development:
 - `BARK_EXTENSIONS`: Chrome Web Store ids to install at startup if missing, comma separated.
 - `BARK_UI_URL`: load the UI from a dev server instead of `apps/ui/dist` (not in a packaged Bark).
 - `BARK_WINDOW`: `background` shows the window without focus, `hidden` never shows it (for `bark launch`).
-- `BARK_CONTROL=0`: turn agent control off.
+- `BARK_CONTROL=0` or `1`: turn agent control off or on for this launch, whatever Settings says.
 - `BARK_UPDATE_URL`: read updates from this feed instead of the latest release's (a packaged Bark only, and
   only a feed on this machine: `localhost`, `127.0.0.1` or `[::1]`).
 - `BARK_UPDATES=0`: turn updates off.

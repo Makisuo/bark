@@ -755,8 +755,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let windowClosing = false
 		const tearingDown = () => windowClosing || window.isDestroyed()
 		let agent: AgentState = {
+			// `BARK_CONTROL` decides for this launch alone, and saves nothing.
 			enabled:
-				process.env.BARK_CONTROL === "0" ? false : savedAgent.read(yield* storage.read(agentFile)),
+				process.env.BARK_CONTROL === "0"
+					? false
+					: process.env.BARK_CONTROL === "1" || savedAgent.read(yield* storage.read(agentFile)),
 			clients: 0,
 			driving: [],
 		}
