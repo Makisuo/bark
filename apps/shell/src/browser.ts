@@ -1165,7 +1165,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						arriving === 1
 							? "1 download is in progress. Quit anyway?"
 							: `${arriving} downloads are in progress. Quit anyway?`,
-					detail: "Quitting cancels them. You can retry them from Downloads.",
+					detail:
+						arriving === 1
+							? "Quitting cancels it. You can retry it from Downloads."
+							: "Quitting cancels them. You can retry them from Downloads.",
 					buttons: ["Quit", "Cancel"],
 					defaultButton: 1,
 					cancelButton: 1,
