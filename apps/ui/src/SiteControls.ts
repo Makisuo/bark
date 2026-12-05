@@ -256,6 +256,7 @@ export const PERMISSION_GLYPHS = {
 	Microphone: "microphone",
 	Location: "location",
 	Notifications: "bell",
+	Apps: "share",
 } satisfies Record<SitePermission, Glyph>
 
 const SETTING_LABELS = {

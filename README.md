@@ -9,7 +9,10 @@ A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on El
   the persistent session, Chrome extensions (`electron-chrome-extensions`) and the Chrome Web Store
   (`electron-chrome-web-store`), and the app menu, whose accelerators are the keyboard shortcuts.
 - `apps/ui` is the browser's own UI: an Effect UI page in a full-window view under the active tab. It
-  draws the sidebar and gets the browser's state from the shell over IPC.
+  draws the sidebar and gets the browser's state from the shell over IPC. Its views (the sidebar, the
+  overlay, a Little Arc's toolbar) stay on the UI's own document: they cannot be navigated elsewhere, a
+  link dropped on them does not load there, they open no windows, and the shell takes commands only from
+  that document in their top frame.
 - `packages/protocol` is what the two say to each other: `BrowserState`, `ShellCommand`, `UiRequest`,
   as Schemas both sides decode with.
 - `packages/control` is the agent control API (`ControlRpcs`, an Effect `RpcGroup`) and where a running
@@ -234,8 +237,8 @@ tabs archived for being left unseen are left out; cleared ones are not.
 The sliders button in the address bar opens a popover over the page, in the same overlay view as the
 palette: share, copy link, screenshot (to the clipboard and Downloads) and developer tools; the extensions,
 each with a pin that decides whether its button also shows in the address bar (`extensions.json` in the
-profile); and the site's camera, microphone, location and notifications (Ask, Allowed or Blocked per
-origin, in `site-permissions.json`), sound and zoom.
+profile); and the site's camera, microphone, location, notifications and Apps, opening links in other
+apps on the computer (Ask, Allowed or Blocked per origin, in `site-permissions.json`), sound and zoom.
 
 When a site asks for one of those that is still Ask, Bark holds the request and asks, as Arc does: a card
 hangs from the address bar (at the page's top left while it is in the hidden sidebar) with Block, Allow Once and
@@ -249,6 +252,18 @@ request from a tab in the background waits until the tab is shown, and a request
 crashes or navigates away is refused. A page that is not a tab (a popup window) or has no origin (`file:`) is refused what is still Ask.
 Electron can only answer a site's permission _check_ yes or no, so until it is allowed a permission at Ask
 reads as not granted (`Notification.permission` is `"denied"`), and a site has to request it to be asked.
+
+A site that follows a link for another app (`zoommtg:`, `vscode:`, `mailto:`) asks the same way, and the
+card names the app the system would open it in (or the kind of link, when it names none). Allow and Block
+are kept for the origin, whichever app it opens next. Links that run code, open a file or have been used
+to attack Windows (`file:`, `javascript:`, `ms-msdt:`, `search-ms:` and the like) never open, and a page
+cannot open a tab on a file, a script, a `data:` page or the browser's own pages either. Everything else a
+site can ask Chromium for is refused without a word, as Chrome refuses what it has no prompt for
+(reading the clipboard, MIDI, idle detection, window placement, storage access), except what Chrome
+grants anyway: full screen, locking the pointer or the keyboard, writing to the clipboard, protected
+video, and what a chooser asks about (screen sharing, devices, a file picked to save to). An extension's
+own pages may read the clipboard when its manifest asks to (`clipboardRead`). The lists are in
+`apps/shell/src/permissions.ts`.
 
 A server or proxy that asks to sign in (HTTP authentication) gets the same card, with a username and a
 password, before any permission prompt and with the keyboard: Enter signs in, Escape or a press outside
@@ -364,9 +379,14 @@ The import keeps running if the sheet is closed; opening it again shows its prog
 
 Agents can do anything in Bark that a person can, in any tab, including tabs in the background. Bark
 serves `ControlRpcs` (`packages/control`) on a Unix socket only its user can open, and writes where to
-`control.json` in the profile. Agent control is on by default; **Allow or Stop Agent Control** in the View
-menu or the palette turns it off and closes the socket (`agent.json` keeps the choice, `BARK_CONTROL=0`
-forces it off).
+`control.json` in the profile. A socket that would be too long for the profile goes in a directory of its
+own under the temp directory, which Bark refuses to listen in unless it is the user's own, not a link, and
+private to them. On Windows it is a named pipe whose name ends in a random part, new for each launch, that
+only `control.json` says. Agent control is off until it is turned on in Settings ▸ Agents (or **Allow or
+Stop Agent Control** in the View menu or the palette), which opens the socket; turning it off closes it.
+`agent.json` keeps the choice; `BARK_CONTROL=0` or `=1` turns it off or on for one launch without saving.
+When no Bark answers, `bark` says to turn agent control on; `bark launch` with it off opens Bark in front
+and says the same instead of waiting.
 
 **Getting `bark`.** Bark carries it, in `Bark.app/Contents/Resources/bark`. **Install Command Line Tool…**
 (the View menu or the palette) links it to `/usr/local/bin/bark`, asking for an administrator's password
@@ -428,8 +448,9 @@ app `--app` or `BARK_APP` names, else the app that `bark` came with, else this w
   (however the typing gets there), clearing a site's data, granting a site a permission, downloads a
   driven tab starts, installing or removing extensions, making, changing or deleting a boost and opening
   a password manager's popup ask the user in a dialog (Deny, Allow Once, Allow Until Stopped; unanswered,
-  it is refused after a minute). A boost whose JavaScript changes asks every time, without Allow Until
-  Stopped, and a boost for a sensitive site asks about the site too.
+  it is refused after a minute). JavaScript (`eval`, and a boost whose JavaScript changes) and uploads ask
+  every time, without Allow Until Stopped, since allowing one script or file says nothing of the next, and
+  a boost for a sensitive site asks about the site too.
   Agents open only http, https and about:blank.
 - **Sensitive sites**: banks, payments, password managers and account security pages ask first before an
   agent goes there or acts there, in a frame too. The list is in `apps/shell/src/control/sites.ts`;
@@ -551,10 +572,11 @@ Environment variables for development:
 
 - `BARK_PROFILE_DIR`: use this directory as the profile (cookies, extensions) instead of the real one.
 - `BARK_EXTENSIONS`: Chrome Web Store ids to install at startup if missing, comma separated.
-- `BARK_UI_URL`: load the UI from a dev server instead of `apps/ui/dist`.
+- `BARK_UI_URL`: load the UI from a dev server instead of `apps/ui/dist` (not in a packaged Bark).
 - `BARK_WINDOW`: `background` shows the window without focus, `hidden` never shows it (for `bark launch`).
-- `BARK_CONTROL=0`: turn agent control off.
-- `BARK_UPDATE_URL`: read updates from this feed instead of the latest release's (a packaged Bark only).
+- `BARK_CONTROL=0` or `1`: turn agent control off or on for this launch, whatever Settings says.
+- `BARK_UPDATE_URL`: read updates from this feed instead of the latest release's (a packaged Bark only, and
+  only a feed on this machine: `localhost`, `127.0.0.1` or `[::1]`).
 - `BARK_UPDATES=0`: turn updates off.
 
 Pass `--remote-debugging-port=9333` to drive the UI, the tabs and extension workers over the DevTools

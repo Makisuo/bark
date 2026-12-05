@@ -22,7 +22,8 @@ import { ElectronChromeExtensions } from "electron-chrome-extensions"
 import { installChromeWebStore, installExtension, uninstallExtension } from "electron-chrome-web-store"
 import { release } from "node:os"
 import { join } from "node:path"
-import { permissionsAsked } from "../../permissions.ts"
+import { Asked, appNameOf, appSchemeOf, askedFor } from "../../permissions.ts"
+import { makeIsUiDocument } from "../../ui-document.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "../Desktop.ts"
 import { floatPictureInPicture } from "./floating-pip.ts"
@@ -59,7 +60,11 @@ import {
 } from "./natives.ts"
 import { nativeMenuParams, pageOf } from "./pages.ts"
 
-const UI_URL = process.env.BARK_UI_URL
+/**
+ * The dev server the UI loads from while it is worked on (`BARK_UI_URL`). A released Bark always loads its
+ * own: the UI's pages can drive the whole browser, so nothing outside the app may say where they come from.
+ */
+const UI_URL = app.isPackaged ? undefined : process.env.BARK_UI_URL
 const UI_FILE = join(import.meta.dirname, "../../ui/dist/index.html")
 const PRELOAD = join(import.meta.dirname, "preload.cjs")
 /** Every tab's frames tell the browser what their media is doing (`media-preload.ts`). */
@@ -70,6 +75,28 @@ const BLUETOOTH_SCAN_MS = 2_000
 /** The bridge agents' scripts call the browser through (`code-preload.ts`). */
 const CODE_PRELOAD = join(import.meta.dirname, "code-preload.cjs")
 const CODE_CALL = "bark:code-call"
+
+/** Whether a URL is the UI's own document (`ui-document.ts`). */
+const isUiDocument = makeIsUiDocument(UI_URL, UI_FILE)
+
+/** The UI's views, whose messages may be the UI's (`messages`). */
+const uiViews = new WeakSet<Electron.WebContents>()
+
+/**
+ * Keeps a UI view on the UI's document. Its pages have the bridge that drives the browser, so nothing
+ * may take it elsewhere: not a link or a drop (a renderer's navigation), a redirect, a frame, or a window
+ * it opens, which would get the bridge too. The UI has no links of its own to open.
+ */
+const guardUi = (contents: Electron.WebContents) => {
+	uiViews.add(contents)
+	const stay = (event: { readonly url: string; preventDefault: () => void }) => {
+		if (!isUiDocument(event.url)) event.preventDefault()
+	}
+	contents.on("will-navigate", stay)
+	contents.on("will-frame-navigate", stay)
+	contents.on("will-redirect", stay)
+	contents.setWindowOpenHandler(() => ({ action: "deny" }))
+}
 
 /** What the extensions library's `browser-action-popup-created` event carries that is used. */
 const CreatedPopup = Schema.Struct({
@@ -489,28 +516,70 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			// BOUNDARY: Electron types it as always there, but a download the session starts has none.
 			handlers.download(downloadOf(item, (contents as Electron.WebContents | null) ?? null)),
 		)
+		/** The manifest permissions of the extension whose page is at `url`, or none for any other page. */
+		const extensionPermissionsOf = (url: string): ReadonlyArray<string> => {
+			if (!URL.canParse(url)) return []
+			const { protocol, host } = new URL(url)
+			if (protocol !== "chrome-extension:") return []
+			const permissions: unknown = native.extensions.getExtension(host)?.manifest.permissions
+			// BOUNDARY: the manifest is the extension's own JSON; only its strings are read.
+			return Array.isArray(permissions)
+				? permissions.filter((each): each is string => typeof each === "string")
+				: []
+		}
 		native.setPermissionRequestHandler((contents, permission, callback, details) => {
-			const mediaTypes = "mediaTypes" in details ? (details.mediaTypes ?? []) : []
-			runFork(
-				handlers
-					.requestPermission({
-						page: pageOf(contents),
-						requestingUrl: details.requestingUrl,
-						mainFrame: details.isMainFrame,
-						permissions: permissionsAsked(permission, mediaTypes),
-					})
-					.pipe(
-						Effect.catchCause(() => Effect.succeed(false)),
-						Effect.map(callback),
+			const externalUrl = "externalURL" in details ? details.externalURL : undefined
+			const asked = askedFor(permission, {
+				mediaTypes: "mediaTypes" in details ? (details.mediaTypes ?? []) : [],
+				externalUrl,
+				extensionPermissions: extensionPermissionsOf(details.requestingUrl),
+			})
+			const scheme = appSchemeOf(externalUrl)
+			Asked.$match(asked, {
+				Granted: () => callback(true),
+				Refused: () => callback(false),
+				Site: ({ permissions }) =>
+					runFork(
+						handlers
+							.requestPermission({
+								page: pageOf(contents),
+								requestingUrl: details.requestingUrl,
+								mainFrame: details.isMainFrame,
+								permissions,
+								link:
+									externalUrl === undefined || scheme === null
+										? null
+										: {
+												scheme,
+												app: appNameOf(
+													app.getApplicationNameForProtocol(externalUrl),
+												),
+											},
+							})
+							.pipe(
+								Effect.catchCause(() => Effect.succeed(false)),
+								Effect.map(callback),
+							),
 					),
-			)
+			})
 		})
 		native.setPermissionCheckHandler((contents, permission, requestingOrigin, { mediaType }) =>
-			handlers.checkPermission({
-				page: contents === null ? undefined : pageOf(contents),
-				requestingOrigin,
-				permissions: permissionsAsked(permission, mediaType === undefined ? [] : [mediaType]),
-			}),
+			Asked.$match(
+				askedFor(permission, {
+					mediaTypes: mediaType === undefined ? [] : [mediaType],
+					extensionPermissions: extensionPermissionsOf(requestingOrigin),
+				}),
+				{
+					Granted: () => true,
+					Refused: () => false,
+					Site: ({ permissions }) =>
+						handlers.checkPermission({
+							page: contents === null ? undefined : pageOf(contents),
+							requestingOrigin,
+							permissions,
+						}),
+				},
+			),
 		)
 		/**
 		 * Screen sharing (`getDisplayMedia`), which Electron refuses without a handler. On macOS 15 and later
@@ -629,13 +698,13 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 				)
 				for (const id of options.preinstall) {
 					if (extensions.has(id)) continue
-					yield* extensions
-						.install(id)
-						.pipe(
-							Effect.catch((error) =>
-								Effect.logWarning(`Could not install extension ${id}`, error),
-							),
-						)
+					yield* extensions.install(id).pipe(
+						// Without its id, which the logs never carry (`usage.ts`), and the error's own
+						// that says it again.
+						Effect.catch((error) =>
+							Effect.logWarning("Could not install a preinstalled extension", error.cause),
+						),
+					)
 				}
 			}),
 			clearData: (origin) =>
@@ -732,12 +801,18 @@ const messages = (channel: string) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
 				// BOUNDARY: what the page sent, decoded by whoever listens on the channel.
-				const listener = (event: Electron.IpcMainEvent, payload: unknown) =>
-					void Queue.offerUnsafe(queue, {
+				const listener = (event: Electron.IpcMainEvent, payload: unknown) => {
+					const fromMainFrame = event.senderFrame === event.sender.mainFrame
+					Queue.offerUnsafe(queue, {
 						page: pageOf(event.sender),
-						fromMainFrame: event.senderFrame === event.sender.mainFrame,
+						fromMainFrame,
+						fromUiDocument:
+							uiViews.has(event.sender) &&
+							fromMainFrame &&
+							isUiDocument(event.senderFrame?.url ?? ""),
 						payload,
 					})
+				}
 				ipcMain.on(channel, listener)
 				return listener
 			}),
@@ -916,6 +991,8 @@ export const ElectronEngine = Layer.effect(
 						webPreferences: { preload: PRELOAD, sandbox: true, contextIsolation: true },
 					}),
 				)
+				// After `viewFor`, whose page answers window.open as its handlers say: a UI view opens none.
+				guardUi(nativeView(view).webContents)
 				view.setBackgroundColor("#00000000")
 				return view
 			},

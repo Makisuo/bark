@@ -113,7 +113,7 @@ const Card = (h: H, prompt: Prompt, armed: boolean) =>
 				.class("prompt-text")
 				.children(
 					h.strong.children(originHost(prompt.origin)),
-					` wants to ${promptWish(prompt.permissions)}`,
+					` wants to ${promptWish(prompt.permissions, prompt.link)}`,
 				),
 			prompt.embedder !== null &&
 				h.p.class("prompt-frame").children(`In a frame on ${originHost(prompt.embedder)}`),

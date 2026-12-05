@@ -73,9 +73,10 @@ describe("savedIntro", () => {
 })
 
 describe("savedAgent", () => {
-	it("is on unless it was turned off", () => {
-		expect(savedAgent.read(undefined)).toBe(true)
-		expect(savedAgent.read("not json")).toBe(true)
+	it("is off until it is turned on, and keeps a choice already made", () => {
+		expect(savedAgent.read(undefined)).toBe(false)
+		expect(savedAgent.read("not json")).toBe(false)
+		expect(savedAgent.read(savedAgent.write({ enabled: true }))).toBe(true)
 		expect(savedAgent.read(savedAgent.write({ enabled: false }))).toBe(false)
 	})
 })

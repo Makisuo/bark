@@ -13,6 +13,7 @@ import {
 	type LiveFolder,
 	SIDEBAR_WIDTH,
 } from "@bark/protocol"
+import { AGENT_CHOICE_FILE, AgentChoiceJson, agentControlOn } from "@bark/control/paths"
 import { Option, Schema } from "effect"
 import { SavedLiveFolder, SavedLiveFolders } from "./live-folders.ts"
 import { listOf, wholly } from "./recovery.ts"
@@ -78,16 +79,15 @@ export const savedIntro = {
 	write: Schema.encodeSync(SeenIntroJson),
 }
 
-const AgentJson = Schema.fromJsonString(Schema.Struct({ enabled: Schema.Boolean }))
-const decodeAgent = Schema.decodeUnknownOption(AgentJson)
-
-/** Whether agents may drive the browser over its control socket. On unless turned off. */
+/**
+ * Whether agents may drive the browser over its control socket. Off until turned on in Settings ▸ Agents:
+ * the socket lets whatever runs as the user drive every tab, so it is not open on a fresh install.
+ */
 export const savedAgent = {
-	name: "agent.json",
-	read: (text: string | undefined) =>
-		Option.match(decodeAgent(text), { onNone: () => true, onSome: ({ enabled }) => enabled }),
-	readable: wholly(decodeAgent),
-	write: Schema.encodeSync(AgentJson),
+	name: AGENT_CHOICE_FILE,
+	read: agentControlOn,
+	readable: wholly(Schema.decodeUnknownOption(AgentChoiceJson)),
+	write: Schema.encodeSync(AgentChoiceJson),
 }
 
 const TelemetryJson = Schema.fromJsonString(

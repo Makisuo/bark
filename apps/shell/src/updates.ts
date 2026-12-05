@@ -160,14 +160,21 @@ export const feedFolderOf = (feedUrl: string): string => new URL(".", feedUrl).h
 /** The message Squirrel.Mac gives when the app is on a read-only volume. */
 export const isReadOnlyError = (message: string) => /read-only volume/i.test(message)
 
+/** Whether `url` is served from this machine: the only place `BARK_UPDATE_URL` may point a released Bark. */
+const isLoopback = (url: string) =>
+	URL.canParse(url) &&
+	["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname) &&
+	["http:", "https:"].includes(new URL(url).protocol)
+
 /**
  * Where Bark looks for updates: `BARK_UPDATE_URL` when set (a local feed, to try an update), else the
- * latest release's feed. `BARK_UPDATES=0` turns updates off, as `undefined`.
+ * latest release's feed. `BARK_UPDATES=0` turns updates off, as `undefined`. Only a feed on this machine
+ * is taken from the environment: anything that can set it cannot point Bark at someone else's builds.
  */
 export const feedUrlOf = (env: Readonly<Record<string, string | undefined>>): string | undefined => {
 	if (env.BARK_UPDATES === "0") return undefined
 	const url = env.BARK_UPDATE_URL?.trim()
-	return url === undefined || url === "" ? DEFAULT_FEED_URL : url
+	return url === undefined || !isLoopback(url) ? DEFAULT_FEED_URL : url
 }
 
 /** The release asset Squirrel downloads: the signed, notarized app, zipped with `ditto`. */

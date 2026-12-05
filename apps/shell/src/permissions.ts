@@ -9,7 +9,7 @@ import {
 	SitePermission,
 	type SitePermissions,
 } from "@bark/protocol"
-import { Schema } from "effect"
+import { Data, Schema } from "effect"
 
 /** One decision. A site nobody decided about (`Ask`) has no entry. */
 const Decision = Schema.Struct({
@@ -53,6 +53,7 @@ export const permissionsFor = (
 	Microphone: settingFor(decisions, origin, "Microphone"),
 	Location: settingFor(decisions, origin, "Location"),
 	Notifications: settingFor(decisions, origin, "Notifications"),
+	Apps: settingFor(decisions, origin, "Apps"),
 })
 
 /** The decisions with `permission` set to `setting` for `origin`; `Ask` forgets the decision. */
@@ -70,21 +71,125 @@ export const withoutOrigin = (decisions: ReadonlyArray<Decision>, origin: string
 	decisions.filter((each) => each.origin !== origin)
 
 /**
- * Which of the site controls' permissions a Chromium permission stands for. `media` is the camera, the
- * microphone or both, by its media types; a permission the site controls do not cover is none of them.
+ * What a Chromium permission comes to before anyone's decision is read. As in Chrome, what nothing asks
+ * about is refused, not granted: a permission Bark has no prompt for is one no site gets.
  */
-export const permissionsAsked = (
-	permission: string,
-	mediaTypes: ReadonlyArray<string>,
-): ReadonlyArray<SitePermission> => {
-	if (permission === "geolocation" || permission === "geolocation-approximate") return ["Location"]
-	if (permission === "notifications") return ["Notifications"]
-	if (permission !== "media") return []
-	return SITE_PERMISSIONS.filter(
-		(each) =>
-			(each === "Camera" && mediaTypes.includes("video")) ||
-			(each === "Microphone" && mediaTypes.includes("audio")),
-	)
+export type Asked = Data.TaggedEnum<{
+	/** Harmless, or asked about by a chooser of its own: granted without a word, as Chrome does. */
+	Granted: {}
+	/** Refused without a word: Bark does not ask about it. */
+	Refused: {}
+	/** The site controls' permissions it stands for, decided per origin and asked about while at Ask. */
+	Site: { readonly permissions: ReadonlyArray<SitePermission> }
+}>
+export const Asked = Data.taggedEnum<Asked>()
+
+/**
+ * Granted to every site without asking, as Chrome grants them:
+ *
+ * - `fullscreen`, `pointerLock` and `keyboardLock` take over the screen, the mouse or the keys only
+ *   while the page is in front, and Escape gives them back.
+ * - `clipboard-sanitized-write` writes text or an image the page made to the clipboard; reading it back
+ *   (`clipboard-read`) is refused.
+ * - `mediaKeySystem` plays protected video (DRM).
+ * - `display-capture` and `hid`, `usb`, `serial` and `bluetooth` (a check) open a chooser that asks.
+ * - `fileSystem` writes to a file or folder the person chose in a file picker.
+ */
+const GRANTED: ReadonlySet<string> = new Set([
+	"fullscreen",
+	"pointerLock",
+	"keyboardLock",
+	"clipboard-sanitized-write",
+	"mediaKeySystem",
+	"display-capture",
+	"hid",
+	"usb",
+	"serial",
+	"bluetooth",
+	"fileSystem",
+])
+
+/**
+ * Links that are never opened in another app, whoever asks: they run code or open a file (`file:`,
+ * `javascript:`, `vbscript:`), are the browser's own, or have been used to attack Windows from a page
+ * (`ms-msdt:`, `search-ms:`, `ms-officecmd:`).
+ */
+const NEVER_OPENED: ReadonlySet<string> = new Set([
+	"about",
+	"blob",
+	"chrome",
+	"chrome-extension",
+	"data",
+	"devtools",
+	"file",
+	"filesystem",
+	"hcp",
+	"http",
+	"https",
+	"javascript",
+	"ms-appinstaller",
+	"ms-cxh",
+	"ms-cxh-full",
+	"ms-msdt",
+	"ms-officecmd",
+	"search",
+	"search-ms",
+	"shell",
+	"vbscript",
+	"view-source",
+])
+
+/** The scheme of a link to open in another app, without its colon, or `null` for one never opened. */
+export const appSchemeOf = (url: string | undefined): string | null => {
+	if (url === undefined || !URL.canParse(url)) return null
+	const scheme = new URL(url).protocol.slice(0, -1).toLowerCase()
+	return NEVER_OPENED.has(scheme) ? null : scheme
+}
+
+/**
+ * The app the system opens a link in, as the prompt names it: without the `.app`, `.exe` or `.desktop` the
+ * system may give, or `null` when it names none.
+ */
+export const appNameOf = (name: string): string | null => {
+	const bare = name.trim().replace(/\.(app|exe|desktop)$/i, "")
+	return bare === "" ? null : bare
+}
+
+/** What a request or check says beside the permission's name. */
+export interface AskedDetails {
+	/** The kinds of media `media` asks for: `audio`, `video`. */
+	readonly mediaTypes?: ReadonlyArray<string>
+	/** The link `openExternal` asks to open in another app. */
+	readonly externalUrl?: string | undefined
+	/** The manifest permissions of the extension whose page asks, when an extension's page asks. */
+	readonly extensionPermissions?: ReadonlyArray<string>
+}
+
+/**
+ * What Chromium's `permission` comes to (`Asked`). `media` is the camera, the microphone or both, by its
+ * media types; `openExternal` is `Apps` unless its link is one never opened. An extension's own page gets
+ * reading the clipboard when its manifest asks for it, as in Chrome.
+ */
+export const askedFor = (permission: string, details: AskedDetails = {}): Asked => {
+	const mediaTypes = details.mediaTypes ?? []
+	if (permission === "geolocation" || permission === "geolocation-approximate")
+		return Asked.Site({ permissions: ["Location"] })
+	if (permission === "notifications") return Asked.Site({ permissions: ["Notifications"] })
+	if (permission === "media")
+		return Asked.Site({
+			permissions: SITE_PERMISSIONS.filter(
+				(each) =>
+					(each === "Camera" && mediaTypes.includes("video")) ||
+					(each === "Microphone" && mediaTypes.includes("audio")),
+			),
+		})
+	if (permission === "openExternal")
+		return appSchemeOf(details.externalUrl) === null
+			? Asked.Refused()
+			: Asked.Site({ permissions: ["Apps"] })
+	if (permission === "clipboard-read" && (details.extensionPermissions ?? []).includes("clipboardRead"))
+		return Asked.Granted()
+	return GRANTED.has(permission) ? Asked.Granted() : Asked.Refused()
 }
 
 /** What a request gets without asking anyone: refused, granted, or held for the person to answer. */
@@ -107,8 +212,8 @@ export const undecided = (
 	)
 
 /**
- * What `origin` gets for what it asked: refused if one of the permissions is blocked, granted once every
- * one is allowed (a permission the site controls do not cover asks for nothing), and otherwise asked.
+ * What `origin` gets for the site controls' permissions it asked for (`Asked.Site`): refused if one of
+ * them is blocked, granted once every one is allowed, and otherwise asked.
  */
 export const verdictFor = (
 	decisions: ReadonlyArray<Decision>,

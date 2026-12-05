@@ -118,6 +118,17 @@ describe("feedUrlOf", () => {
 		)
 		expect(feedUrlOf({ BARK_UPDATES: "0", BARK_UPDATE_URL: "http://localhost:8000/x" })).toBeUndefined()
 	})
+
+	it("takes a feed from the environment only when it is on this machine", () => {
+		expect(feedUrlOf({ BARK_UPDATE_URL: "http://127.0.0.1:8000/RELEASES.json" })).toBe(
+			"http://127.0.0.1:8000/RELEASES.json",
+		)
+		expect(feedUrlOf({ BARK_UPDATE_URL: "https://updates.example/RELEASES.json" })).toBe(DEFAULT_FEED_URL)
+		expect(feedUrlOf({ BARK_UPDATE_URL: "http://localhost.example/RELEASES.json" })).toBe(
+			DEFAULT_FEED_URL,
+		)
+		expect(feedUrlOf({ BARK_UPDATE_URL: "file:///tmp/RELEASES.json" })).toBe(DEFAULT_FEED_URL)
+	})
 })
 
 describe("feedFolderOf", () => {

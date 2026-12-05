@@ -10,6 +10,10 @@
  * - An address keeps its scheme, and its host only when it is one Bark talks to itself (`KNOWN_HOSTS`);
  *   the rest reads `[REDACTED]`. An IP address reads `[REDACTED:ip]`, a host a connection failed to reach
  *   `[REDACTED:host]`, an email `[REDACTED:email]`.
+ * - A host written on its own, without a scheme, reads `[REDACTED:url]` with a path after it and
+ *   `[REDACTED:host]` without one. Without a path only a name ending in a top-level domain people browse
+ *   (`BARE_HOST_TLDS`) is taken for a host, so `main.js`, `Bark.app` and `service.name` stay as they are.
+ * - An extension's id reads `[REDACTED:extension]`.
  *
  * Attributes that describe the machine, or a request's address piece by piece (`DROPPED_KEYS`), are left
  * out whole, and their keys listed in `maple.redacted.keys`. The markers and that list are Maple's
@@ -81,6 +85,77 @@ const FAILED_HOST_PATTERN =
 	/\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH)\s+[^\s'"]+/g
 /** A host and path written without a scheme, standing on its own. */
 const BARE_HOST_PATTERN = /(?<=^|[\s'"(=])(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?\/\S*/gi
+/**
+ * A dotted name standing on its own, which is a host when it ends in one of `BARE_HOST_TLDS`. A full stop
+ * after it ends a sentence; a letter, `@` or another label after it makes it something else.
+ */
+const BARE_NAME_PATTERN = /(?<=^|[\s'"(=,:])(?:[\w-]+\.)+([a-z]{2,})(?::\d+)?(?![\w@-]|\.[\w-])/gi
+/**
+ * The top-level domains a host on its own is known by: the common ones and the names of private networks.
+ * Ones that are also file extensions or code's words (`.app`, `.zip`, `.md`, `.sh`, `.name`, `.py`) are
+ * left out, so a file or an attribute is not taken for a host; such a host is still hidden with a path.
+ */
+const BARE_HOST_TLDS: ReadonlySet<string> = new Set([
+	"com",
+	"net",
+	"org",
+	"edu",
+	"gov",
+	"mil",
+	"int",
+	"io",
+	"dev",
+	"ai",
+	"co",
+	"me",
+	"us",
+	"uk",
+	"ca",
+	"au",
+	"nz",
+	"ie",
+	"de",
+	"fr",
+	"nl",
+	"be",
+	"ch",
+	"at",
+	"es",
+	"it",
+	"se",
+	"no",
+	"dk",
+	"fi",
+	"pl",
+	"cz",
+	"eu",
+	"jp",
+	"cn",
+	"kr",
+	"tw",
+	"hk",
+	"sg",
+	"in",
+	"br",
+	"ru",
+	"info",
+	"biz",
+	"xyz",
+	"online",
+	"site",
+	"cloud",
+	"tech",
+	"local",
+	"lan",
+	"internal",
+	"intranet",
+	"corp",
+	"home",
+	"onion",
+	"example",
+])
+/** A Chrome extension's id: 32 letters from a to p. */
+const EXTENSION_ID_PATTERN = /\b[a-p]{32}\b/g
 const EMAIL_PATTERN = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g
 
 /** Maple's marker for a value that was hidden; `kind` says what it was. */
@@ -95,6 +170,12 @@ const shortUrl = (match: string, scheme: string, authority: string) => {
 	if (!KNOWN_HOSTS.has(host)) return `${scheme}://${REDACTED}`
 	const rest = match.slice(scheme.length + 3 + authority.length)
 	return rest === "" || rest === "/" ? `${scheme}://${host}` : `${scheme}://${host}/${REDACTED}`
+}
+
+/** A host on its own, hidden unless it is one of Bark's own; anything else dotted is left as it is. */
+const shortName = (match: string, tld: string) => {
+	const host = match.split(":")[0]?.toLowerCase() ?? ""
+	return BARE_HOST_TLDS.has(tld.toLowerCase()) && !KNOWN_HOSTS.has(host) ? redacted("host") : match
 }
 
 /** Makes `scrubText` for this Mac's folders. */
@@ -122,8 +203,10 @@ export const makeScrubText = (places: Places) => {
 			)
 			.replace(FAILED_HOST_PATTERN, `$1 ${redacted("host")}`)
 			.replace(BARE_HOST_PATTERN, redacted("url"))
+			.replace(BARE_NAME_PATTERN, shortName)
 			.replace(IP_PATTERN, redacted("ip"))
 			.replace(EMAIL_PATTERN, redacted("email"))
+			.replace(EXTENSION_ID_PATTERN, redacted("extension"))
 	}
 }
 

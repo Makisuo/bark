@@ -4,7 +4,7 @@
  * exactly once: by the prompt, by a decision that settles it, or refused when its page goes. Without
  * Electron, so it is tested on its own; `browser.ts` shows a tab's first request when the tab is shown.
  */
-import { PromptId, type SitePermission, type TabId } from "@bark/protocol"
+import { type AppLink, PromptId, type SitePermission, type TabId } from "@bark/protocol"
 
 export interface PendingRequest {
 	readonly id: PromptId
@@ -15,6 +15,8 @@ export interface PendingRequest {
 	readonly embedder: string | null
 	/** Everything the request asked for, decided or not. */
 	readonly permissions: ReadonlyArray<SitePermission>
+	/** The link to open, when it asks to open one in another app. */
+	readonly link: AppLink | null
 }
 
 interface Held extends PendingRequest {
@@ -45,14 +47,16 @@ export const makePrompts = () => {
 	return {
 		/**
 		 * Holds a request until it is answered. The same tab and origin asking the same again joins the
-		 * request already waiting, so a page that asks twice is prompted once.
+		 * request already waiting, so a page that asks twice is prompted once; a link of another kind is
+		 * another request, as the prompt names the app it opens in.
 		 */
 		add: (request: Omit<PendingRequest, "id">, respond: (granted: boolean) => void): PendingRequest => {
 			const waiting = held.find(
 				(each) =>
 					each.tab === request.tab &&
 					each.origin === request.origin &&
-					sameAsk(each.permissions, request.permissions),
+					sameAsk(each.permissions, request.permissions) &&
+					each.link?.scheme === request.link?.scheme,
 			)
 			if (waiting !== undefined) {
 				waiting.respond.push(respond)

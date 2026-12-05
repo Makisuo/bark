@@ -171,14 +171,13 @@ import {
 } from "./layout.ts"
 import { markdownLink } from "./markdown.ts"
 import { edgeColorOf, PAGE_EDGE_HEIGHT } from "./page-color.ts"
-import { sameSite } from "./link-sites.ts"
+import { opensFromPage, sameSite } from "./link-sites.ts"
 import { IncomingLinks } from "./links.ts"
 import {
 	type Decision,
 	decodeDecisions,
 	encodeDecisions,
 	originOf,
-	permissionsAsked,
 	permissionsFor,
 	undecided,
 	verdictFor,
@@ -761,10 +760,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let windowClosing = false
 		const tearingDown = () => windowClosing || window.isDestroyed()
 		let agent: AgentState = {
+			// `BARK_CONTROL` decides for this launch alone, and saves nothing.
 			enabled:
 				process.env.BARK_CONTROL === "0"
 					? false
-					: savedAgent.read(yield* storage.load(agentFile, savedAgent.readable)),
+					: process.env.BARK_CONTROL === "1" ||
+						savedAgent.read(yield* storage.load(agentFile, savedAgent.readable)),
 			clients: 0,
 			driving: [],
 		}
@@ -905,14 +906,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const shown = shownTab()
 			const request = shown === undefined ? undefined : prompts.first(shown.id)
 			if (request === undefined) return null
-			const { id, origin, embedder, tab } = request
+			const { id, origin, embedder, tab, link } = request
 			const permissions = undecided(
 				profile.decisions,
 				origin,
 				request.permissions,
 				grantedOnceIn(tab, origin),
 			)
-			return { id, origin, embedder, permissions }
+			return { id, origin, embedder, permissions, link }
 		}
 
 		const activeSite = (): Site | null => {
@@ -2311,7 +2312,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const askPermission = (
 			owner: Profile,
-			{ page: contents, requestingUrl, mainFrame, permissions }: PermissionRequest,
+			{ page: contents, requestingUrl, mainFrame, permissions, link }: PermissionRequest,
 			respond: (granted: boolean) => void,
 		) => {
 			const tab = tabIdOf(contents)
@@ -2337,7 +2338,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				return respond(immediate === true)
 			const page = originOf(contents.url())
 			const embedder = !mainFrame && page !== origin ? page : null
-			prompts.add({ tab, origin, embedder, permissions }, respond)
+			prompts.add({ tab, origin, embedder, permissions, link }, respond)
 			syncPrompt()
 		}
 
@@ -3563,6 +3564,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// A popup with window features (OAuth sign-in, a payment sheet) stays a real window, so
 				// `window.opener` keeps working; links that open a tab become one.
 				openWindow: (target, disposition) => {
+					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
 					if (disposition === "ForegroundTab" && peeks(open, contents, target)) {
 						openPeek(owner, target, open.id)
@@ -3745,6 +3747,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			contents.handle({
 				// A link in Peek that opens a tab opens a real one, and that tab takes Peek's place on screen.
 				openWindow: (target, disposition) => {
+					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
 					const opened = openTab(owner, target, disposition !== "BackgroundTab", "Today")
 					openers.set(opened.id, opener)
@@ -3901,6 +3904,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// A link that opens a tab opens it in the main window, as Arc's Little Arc does.
 			contents.handle({
 				openWindow: (target, disposition) => {
+					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
 					const activate = disposition !== "BackgroundTab"
 					openTab(owner, target, activate, "Today")
@@ -4958,10 +4962,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		themes = normalize({ ...themes, themeId: first.themeId })
 		for (const { ready } of started) yield* ready
 
-		const fromUi = (sender: Page) =>
-			sender === ui.page ||
-			sender === overlayView.page ||
-			[...littleArcs.values()].some((little) => little.toolbar.page === sender)
+		/** Whether a message is the UI's: from one of its views, sent by the UI's own document there. */
+		const fromUi = ({ page: sender, fromUiDocument }: PageMessage) =>
+			fromUiDocument &&
+			(sender === ui.page ||
+				sender === overlayView.page ||
+				[...littleArcs.values()].some((little) => little.toolbar.page === sender))
 		/** Handles what pages send on `channel`, for as long as the browser runs. */
 		const onMessages = (channel: string, handle: (message: PageMessage) => void) =>
 			forEachEvent(
@@ -4969,15 +4975,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				(message) => Effect.sync(() => handle(message)),
 				channel,
 			).pipe(Effect.forkScoped)
-		yield* onMessages(Channel.ready, ({ page }) => {
-			if (!fromUi(page)) return
+		yield* onMessages(Channel.ready, (message) => {
+			const { page } = message
+			if (!fromUi(message)) return
 			// A view that loaded again has nothing yet.
 			if (page === overlayView.page) sentHistory = null
 			publish()
 		})
 		// BOUNDARY: what the UI sent, decoded before use.
-		yield* onMessages(Channel.command, ({ page, payload }) => {
-			if (!fromUi(page)) return
+		yield* onMessages(Channel.command, (message) => {
+			const { page, payload } = message
+			if (!fromUi(message)) return
 			const command = decodeCommand(payload)
 			if (command._tag === "None") return
 			// Whatever the palette asks for is its last word: it closes, and the page has the keyboard again.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isWebLink, linksIn, sameSite, siteOf } from "./link-sites.ts"
+import { isWebLink, linksIn, opensFromPage, sameSite, siteOf } from "./link-sites.ts"
 
 describe("linksIn", () => {
 	it("keeps only the web links from a command line", () => {
@@ -11,6 +11,22 @@ describe("linksIn", () => {
 			"mailto:a@b.c",
 		]
 		expect(linksIn(argv)).toEqual(["https://a.example/x"])
+	})
+})
+
+describe("opensFromPage", () => {
+	it("opens the web, a page's blob and other apps' links in a tab, and nothing of the computer's", () => {
+		expect(opensFromPage("https://a.example/x")).toBe(true)
+		expect(opensFromPage("blob:https://a.example/1234")).toBe(true)
+		expect(opensFromPage("about:blank")).toBe(true)
+		expect(opensFromPage("")).toBe(true)
+		expect(opensFromPage("zoommtg://zoom.us/join")).toBe(true)
+		expect(opensFromPage("file:///etc/passwd")).toBe(false)
+		expect(opensFromPage("JavaScript:alert(1)")).toBe(false)
+		expect(opensFromPage("data:text/html,<h1>hi</h1>")).toBe(false)
+		expect(opensFromPage("view-source:https://a.example")).toBe(false)
+		expect(opensFromPage("chrome://settings")).toBe(false)
+		expect(opensFromPage("not a url")).toBe(false)
 	})
 })
 

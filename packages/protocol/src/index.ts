@@ -662,6 +662,7 @@ export {
 	profileStep,
 } from "./profile.ts"
 export {
+	AppLink,
 	Credentials,
 	isSecure,
 	nextPermissionSetting,

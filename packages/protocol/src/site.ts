@@ -82,8 +82,11 @@ export const Overlay = Schema.TaggedUnion({
 })
 export type Overlay = typeof Overlay.Type
 
-/** What a site may be allowed or refused; the shell maps Chromium's permissions onto these. */
-export const SitePermission = Schema.Literals(["Camera", "Microphone", "Location", "Notifications"])
+/**
+ * What a site may be allowed or refused; the shell maps Chromium's permissions onto these. `Apps` is
+ * opening a link in another app on the computer (`zoommtg:`, `vscode:`): any link that is not the web's.
+ */
+export const SitePermission = Schema.Literals(["Camera", "Microphone", "Location", "Notifications", "Apps"])
 export type SitePermission = typeof SitePermission.Type
 
 export const SITE_PERMISSIONS: ReadonlyArray<SitePermission> = SitePermission.literals
@@ -99,6 +102,14 @@ export const nextPermissionSetting = (setting: PermissionSetting): PermissionSet
 export const PromptId = Schema.String.pipe(Schema.brand("PromptId"))
 export type PromptId = typeof PromptId.Type
 
+/** A link a site asks to open in another app (`Apps`): its scheme, and the app, when the system names one. */
+export const AppLink = Schema.Struct({
+	/** Without its colon: `zoommtg`. */
+	scheme: Schema.String,
+	app: Schema.NullOr(Schema.String),
+})
+export type AppLink = typeof AppLink.Type
+
 /**
  * A request the shell holds until the person answers it: the active tab's site, or a frame in it, asks
  * for permissions that are still `Ask` for it.
@@ -110,6 +121,8 @@ export const PermissionPrompt = Schema.Struct({
 	/** The page's origin when a frame of another origin asks, which the prompt names too. */
 	embedder: Schema.NullOr(Schema.String),
 	permissions: Schema.Array(SitePermission),
+	/** The link to open, when the site asks to open one in another app (`Apps`). */
+	link: Schema.NullOr(AppLink),
 })
 export type PermissionPrompt = typeof PermissionPrompt.Type
 
@@ -146,16 +159,31 @@ const PERMISSION_WISHES = {
 	Microphone: "use your microphone",
 	Location: "know your location",
 	Notifications: "show notifications",
+	Apps: "open a link in another app",
 } satisfies Record<SitePermission, string>
 
-/** What the site asks, as the prompt says it: "use your camera and use your microphone" reads as one. */
-export const promptWish = (permissions: ReadonlyArray<SitePermission>): string => {
+/** Opening `link`, as the prompt says it: by the app's name, else by the kind of link it is. */
+const appWish = (link: AppLink | null) =>
+	link === null
+		? PERMISSION_WISHES.Apps
+		: link.app === null
+			? `open a ${link.scheme}: link in another app`
+			: `open ${link.app}`
+
+/**
+ * What the site asks, as the prompt says it: "use your camera and use your microphone" reads as one, and
+ * opening a link names the app it opens in.
+ */
+export const promptWish = (
+	permissions: ReadonlyArray<SitePermission>,
+	link: AppLink | null = null,
+): string => {
 	const media = permissions.includes("Camera") && permissions.includes("Microphone")
 	const wishes = [
 		...(media ? ["use your camera and microphone"] : []),
 		...permissions
 			.filter((each) => !media || (each !== "Camera" && each !== "Microphone"))
-			.map((each) => PERMISSION_WISHES[each]),
+			.map((each) => (each === "Apps" ? appWish(link) : PERMISSION_WISHES[each])),
 	]
 	return wishes.length <= 1
 		? (wishes[0] ?? "")
@@ -167,6 +195,7 @@ export const SitePermissions = Schema.Struct({
 	Microphone: PermissionSetting,
 	Location: PermissionSetting,
 	Notifications: PermissionSetting,
+	Apps: PermissionSetting,
 })
 export type SitePermissions = typeof SitePermissions.Type
 
