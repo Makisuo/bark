@@ -2,8 +2,7 @@
  * The sidebar and the command palette, after Arc's: the theme's colour fills the window and frames the
  * active tab, the sidebar's rows sit on it as soft white shapes, and the selected tab is a solid card.
  * The theme (`theme.ts`) sets `color-scheme`, `--backdrop`, `--grain`, `--text`, `--accent` and
- * `--palette` on the page's root; the defaults here are the Bark theme's. Placeholder until the design
- * system.
+ * `--palette` on the page's root; the defaults here are the Bark theme's.
  */
 :root {
 	color-scheme: light dark;

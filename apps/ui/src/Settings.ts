@@ -68,7 +68,7 @@ const SECTIONS: ReadonlyArray<{
 const WEB_STORE_URL = "https://chromewebstore.google.com/category/extensions"
 
 /** A few extensions many people want, to install in one click. Their ids are the Web Store's. */
-export const POPULAR_EXTENSIONS: ReadonlyArray<{
+const POPULAR_EXTENSIONS: ReadonlyArray<{
 	readonly id: string
 	readonly name: string
 	readonly blurb: string

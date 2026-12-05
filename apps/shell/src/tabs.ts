@@ -131,13 +131,12 @@ export const trimHistory = (history: SavedHistory): SavedHistory | undefined => 
 }
 
 /** A group a saved Today tab is in: each of its tabs carries it, so the group comes back with them. */
-export const SavedGroup = Schema.Struct({
+const SavedGroup = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
 	color: GroupColor,
 	collapsed: Schema.Boolean,
 })
-export type SavedGroup = typeof SavedGroup.Type
 
 /**
  * A tab, saved to `sidebar.json` so it comes back on the next launch, as Arc's do. It comes back asleep,

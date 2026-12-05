@@ -13,4 +13,3 @@ See `README.md` for the layout and how to run the browser.
   exhaustive `Match`, not `switch`.
 - The shell's preload runs sandboxed: it imports only `electron`, `@bark/protocol/channels` and what the
   build bundles. Keep Effect out of it.
-- UI styles in `apps/ui/src/styles.css` are a placeholder until the design system lands.

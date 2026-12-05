@@ -19,7 +19,7 @@ const art = (n: number) => {
 const card = (n: number) =>
 	`<article class="card">${art(n)}<h3>Feature ${n + 1}</h3><p>Responsive layouts, crisp type at any pixel ratio and gradients that show banding when a picture is compressed too hard.</p><a href="#">Learn more →</a></article>`
 
-export const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Responsive bench</title><style>
+const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Responsive bench</title><style>
 *{box-sizing:border-box}body{margin:0;font:16px/1.55 -apple-system,system-ui,sans-serif;color:#1c1c1f;background:#fbfaf7}
 header{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;padding:14px 24px;background:#fbfaf7e6;backdrop-filter:blur(8px);border-bottom:1px solid #0001;z-index:2}
 .logo{font-weight:700;font-size:20px;letter-spacing:-.02em}nav{display:flex;gap:22px}nav a{color:inherit;text-decoration:none}.menu{display:none;border:1px solid #0003;border-radius:8px;padding:6px 10px;background:none;font:inherit}

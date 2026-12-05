@@ -11,9 +11,9 @@
 import { Option, Schema } from "effect"
 
 /** The most events one batch has: Bark keeps at most this many waiting (`MapleEvents`). */
-export const MAX_EVENTS = 1000
+const MAX_EVENTS = 1000
 /** The most spans or log records one OTLP batch has; Bark sends a few hundred at most. */
-export const MAX_RECORDS = 5000
+const MAX_RECORDS = 5000
 /** The most resources one OTLP batch has; Bark has one. */
 const MAX_RESOURCES = 4
 
