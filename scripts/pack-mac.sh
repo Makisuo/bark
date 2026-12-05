@@ -6,6 +6,10 @@
 # (Bark-<version>-arm64.zip) and the feed that offers it (RELEASES.json). scripts/release.sh runs it on a
 # Mac, and the Release workflow (.github/workflows/release.yaml) on a macOS runner.
 #
+# The app's code is packed into app.asar, and Electron's fuses (apps/shell/scripts/fuses.ts) are flipped
+# before it is signed, so the signed Bark runs only that archive, checked against the hash its signed
+# Info.plist carries, and cannot be started as plain Node or opened to a debugger.
+#
 # Signs with BARK_SIGN_IDENTITY, or the Developer ID Application identity in the keychain. Notarizes with
 # Apple's notarytool when ASC_KEY_PATH, ASC_KEY_ID and ASC_ISSUER_ID name an App Store Connect API key (as
 # in CI), and with `asc` otherwise. The feed links to BARK_RELEASES_REPO (Makisuo/bark-releases by default)
@@ -87,19 +91,34 @@ done
 iconutil -c icns $WORK/Bark.iconset -o $WORK/Bark.icns
 
 # --- Package and sign ----------------------------------------------------------------------------
-step "Packaging and signing Bark.app"
+# The app goes into app.asar, but for what must be a real file: the haptics helper, which is spawned
+# (apps/shell/src/haptics.ts), and the Picture in Picture addon, which is loaded as a library. Both stay
+# beside it in app.asar.unpacked and are signed there with the rest. The fuses are flipped after packing
+# and before signing, since flipping them changes the Electron binary the signature covers.
+step "Packaging Bark.app"
+ELECTRON_VERSION=$(cat $WORK/electron-version)
 bunx @electron/packager@18.4.4 $WORK/app Bark \
-	--platform=darwin --arch=$ARCH --electron-version=$(cat $WORK/electron-version) \
-	--out=$WORK/out --overwrite --no-prune \
+	--platform=darwin --arch=$ARCH --electron-version=$ELECTRON_VERSION \
+	--out=$WORK/out --overwrite --no-prune --asar.unpack='{*.node,haptics}' \
 	--icon=$WORK/Bark.icns --extra-resource=$WORK/ui --extra-resource=$WORK/cli/bark \
 	--app-bundle-id=dev.bark.browser --app-version=$VERSION \
 	--app-category-type=public.app-category.productivity \
 	--protocol=http --protocol-name="Web site URL" \
-	--protocol=https --protocol-name="Secure web site URL" \
-	--osx-sign.identity="$IDENTITY" --osx-sign.ignore='Contents/Resources/bark$' >/dev/null
+	--protocol=https --protocol-name="Secure web site URL" >/dev/null
 APP=$WORK/out/Bark-darwin-$ARCH/Bark.app
+[[ -f $APP/Contents/Resources/app.asar && ! -e $APP/Contents/Resources/app ]] || { echo "Bark.app is not packed into app.asar" >&2; exit 1; }
+plutil -extract ElectronAsarIntegrity xml1 -o /dev/null $APP/Contents/Info.plist || { echo "Info.plist carries no hash of app.asar" >&2; exit 1; }
+
+step "Flipping Electron's fuses"
+bun apps/shell/scripts/fuses.ts $APP
+
+step "Signing Bark.app"
+bunx --package @electron/osx-sign@1.3.3 electron-osx-sign $APP --identity="$IDENTITY" --platform=darwin \
+	--version=$ELECTRON_VERSION --ignore='Contents/Resources/bark$' >/dev/null
 codesign --verify --deep --strict $APP
-$APP/Contents/Resources/bark --version | grep -qx "bark v$VERSION" || { echo "the bundled bark does not run" >&2; exit 1; }
+# Notarizing needs the hardened runtime on the app.
+[[ $(codesign -dv $APP 2>&1) == *'flags='*'(runtime)'* ]] || { echo "Bark.app is not signed with the hardened runtime" >&2; exit 1; }
+[[ $($APP/Contents/Resources/bark --version) == "bark v$VERSION" ]] || { echo "the bundled bark does not run" >&2; exit 1; }
 
 # --- Updates: the notarized app, zipped, and its feed ----------------------------------------------
 # Squirrel.Mac (apps/shell/src/updater.ts) updates from a zip of the app, not the DMG, and the zip must

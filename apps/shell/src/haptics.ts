@@ -7,9 +7,13 @@ import type { HapticPattern } from "@bark/protocol"
 import { Context, Effect, Layer, Match, Queue, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 
-const HELPER = join(import.meta.dirname, "haptics")
+/**
+ * In a release `main.js` is inside `app.asar`, and the helper is kept out of it, in `app.asar.unpacked`
+ * (`scripts/pack-mac.sh`): Electron reads files in an archive, but only a real file can be spawned.
+ */
+const HELPER = join(import.meta.dirname, "haptics").replace(`app.asar${sep}`, `app.asar.unpacked${sep}`)
 
 /** A drag plays many ticks a second; past this many waiting, the oldest are dropped, as they are late. */
 const BACKLOG = 4

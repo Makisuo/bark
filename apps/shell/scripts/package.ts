@@ -1,5 +1,5 @@
 /**
- * Packs Bark for Windows or Linux, as `scripts/release.sh` does for macOS:
+ * Packs Bark for Windows or Linux, as `scripts/pack-mac.sh` does for macOS:
  *
  *   bun apps/shell/scripts/package.ts <win|linux> [x64|arm64]
  *
@@ -10,10 +10,15 @@
  * Windows app, the AppImage and the .deb update themselves from it (`src/updater.ts`); the zip and the
  * tarball do not. Run it on the platform it packs for (CI does, in `desktop-builds.yaml`): electron-builder
  * cannot set a Windows app's icon or version without Windows. Nothing is signed.
+ *
+ * The app is packed into `app.asar` with Electron's fuses flipped as on the Mac (`fuses.ts`). The .deb
+ * carries electron-builder's AppArmor profile (`/etc/apparmor.d/bark`, unconfined but allowed user
+ * namespaces), which its install script loads, so Chromium's sandbox starts on Ubuntu 24.04 and later.
  */
 import { cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { FUSES } from "./fuses.ts"
 
 const PLATFORMS = { win: "windows", linux: "linux" } as const
 type Platform = keyof typeof PLATFORMS
@@ -66,7 +71,7 @@ try {
 		cli,
 	])
 
-	// --- Stage the app: the shell's bundles and its two runtime libraries, as release.sh does ------
+	// --- Stage the app: the shell's bundles and its two runtime libraries, as pack-mac.sh does -----
 	const app = join(work, "app")
 	await mkdir(join(app, "dist"), { recursive: true })
 	// Every preload the build makes (`*.cjs`): the shell loads each by name, and a missing one fails quietly.
@@ -104,6 +109,7 @@ try {
 		directories: { app, output: join(ROOT, "release") },
 		npmRebuild: false,
 		asar: true,
+		electronFuses: FUSES,
 		// The UI is read from `resources/ui/dist` (`ElectronEngine.ts`), the command from `resources/bark`.
 		extraResources: [
 			{ from: join(ROOT, "apps/ui/dist"), to: "ui/dist" },
