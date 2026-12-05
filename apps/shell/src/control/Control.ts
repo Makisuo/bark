@@ -32,10 +32,18 @@ import {
 	PROTOCOL_VERSION,
 } from "@bark/control"
 import { NOT_IN_CODE } from "@bark/control/reference"
-import { DiscoveryJson, discoveryFile, socketPath, socketPid } from "@bark/control/paths"
+import {
+	DiscoveryJson,
+	discoveryFile,
+	socketDirProblem,
+	type SocketDirProblem,
+	socketPath,
+	socketPid,
+} from "@bark/control/paths"
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer"
 import {
 	Cause,
+	Data,
 	Effect,
 	FiberHandle,
 	FileSystem,
@@ -50,7 +58,7 @@ import { RpcSerialization, RpcServer } from "effect/rpc"
 import { SocketServer } from "effect/socket"
 import { Desktop } from "../engine/Desktop.ts"
 import { Engine } from "../engine/Engine.ts"
-import { readFileSync, rmSync } from "node:fs"
+import { lstatSync, readFileSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
 import { type CallAnswer, runCode } from "./code.ts"
@@ -123,6 +131,12 @@ type Sensitive =
 const OUTSIDE_THE_PAGE: ReadonlySet<string> = new Set(["tab_select", "tab_close", "tab_move"])
 
 const fail = (reason: ControlError["reason"], message: string) => new ControlError({ reason, message })
+
+/** The socket's directory is not the user's alone (`socketDirProblem`), so agent control does not start. */
+class SocketDirUnsafe extends Data.TaggedError("SocketDirUnsafe")<{ readonly problem: string }> {}
+
+/** A directory of the user's own that is still open to others, which making it private puts right. */
+const OPEN_TO_OTHERS: SocketDirProblem = "can be entered by other users"
 
 /** The site a boost request names, as a host (`example.com`) or a URL on it. */
 const boostSiteOf = (site: string) => boostHostOf(site.includes("://") ? site : `https://${site}`)
@@ -739,7 +753,8 @@ export const serveControl = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "upload", tab)
 				yield* guardRef(client.id, id, ref)
-				yield* ask(client.id, "upload", "Upload files to this page?", files.join("\n"))
+				// Each upload is asked about: an earlier Allow would otherwise hand over any other file too.
+				yield* ask(client.id, "upload", "Upload files to this page?", files.join("\n"), false)
 				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.upload(id, ref, files))
 			}),
 		wait: ({ tab, text, textGone, ref, load: untilLoaded, ms, timeout }, { client }) =>
@@ -763,11 +778,13 @@ export const serveControl = Effect.gen(function* () {
 		eval: ({ tab, expression }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "eval", tab)
+				// Each script is asked about, as a boost's is: the one allowed says nothing of the next.
 				yield* ask(
 					client.id,
 					"eval",
 					"Run JavaScript in this page?",
 					`On ${(yield* tabContents(id)).url()}:\n\n${expression.slice(0, 500)}`,
+					false,
 				)
 				return yield* pages.evaluate(id, expression).pipe(
 					Effect.timeoutOrElse({
@@ -912,12 +929,40 @@ export const serveControl = Effect.gen(function* () {
 		Layer.provide(NodeSocketServer.layer({ path: socket })),
 	)
 
+	/** Why the socket's directory is not the user's alone (`socketDirProblem`), or `null`. POSIX only. */
+	const privateDirProblem = (directory: string) =>
+		Effect.try({
+			try: () => {
+				const stats = lstatSync(directory)
+				return socketDirProblem(
+					{
+						isDirectory: stats.isDirectory(),
+						isSymbolicLink: stats.isSymbolicLink(),
+						uid: stats.uid,
+						mode: stats.mode,
+					},
+					process.getuid?.() ?? stats.uid,
+				)
+			},
+			catch: (cause) => new SocketDirUnsafe({ problem: String(cause) }),
+		})
+
 	const server = yield* FiberHandle.make<never, unknown>()
 	const start = Effect.gen(function* () {
 		const directory = dirname(socket)
 		const prepared = yield* Effect.gen(function* () {
 			yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
+			// A directory that is not the user's own is left alone: it is not made private, nor listened in.
+			if (process.platform !== "win32") {
+				const before = yield* privateDirProblem(directory)
+				if (before !== null && before !== OPEN_TO_OTHERS)
+					return yield* new SocketDirUnsafe({ problem: before })
+			}
 			yield* fs.chmod(directory, 0o700)
+			if (process.platform !== "win32") {
+				const after = yield* privateDirProblem(directory)
+				if (after !== null) return yield* new SocketDirUnsafe({ problem: after })
+			}
 			yield* fs.remove(socket, { force: true })
 			// Sockets of Bark processes that are gone, which a crash leaves behind.
 			for (const file of yield* fs.readDirectory(directory)) {
