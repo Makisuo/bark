@@ -646,10 +646,11 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			clearSiteData: (keep) =>
 				Effect.tryPromise({
 					try: () => {
-						const options: Electron.ClearDataOptions = {
+						// Storage is kept by origin, so the extensions' is left out by theirs. Chromium filters
+						// cookies by site rather than origin, so they are cleared in a call of their own.
+						const storage: Electron.ClearDataOptions = {
 							dataTypes: [
 								"backgroundFetch",
-								"cookies",
 								"fileSystems",
 								"indexedDB",
 								"localStorage",
@@ -657,9 +658,11 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 								"webSQL",
 							],
 						}
-						// With no extensions there is nothing to keep, and no list is passed.
-						if (keep.length > 0) options.excludeOrigins = [...keep]
-						return native.clearData(options)
+						if (keep.length > 0) storage.excludeOrigins = [...keep]
+						return Promise.all([
+							native.clearData({ dataTypes: ["cookies"] }),
+							native.clearData(storage),
+						])
 					},
 					catch: (cause) => new SessionFailed({ cause }),
 				}),
