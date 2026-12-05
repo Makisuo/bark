@@ -10,6 +10,8 @@ const WORD_START = 8
 const CONSECUTIVE = 9
 /** What a match must score for each character of the query: scattered letters inside words don't. */
 const MIN_PER_CHARACTER = 3
+/** For a text the query begins, spaces aside: `set` is `Settings…` before it is `Reset Sidebar Width`. */
+export const PREFIX_BONUS = 12
 
 const isWordCharacter = (character: string | undefined) =>
 	character !== undefined && /[\p{L}\p{N}]/u.test(character)
@@ -50,6 +52,7 @@ export const fuzzyScore = (query: string, text: string): number | null => {
 	}
 	const score = Math.max(...best)
 	if (score < needle.length * MIN_PER_CHARACTER) return null
+	const prefix = lower.join("").replaceAll(/\s+/g, "").startsWith(needle.join("")) ? PREFIX_BONUS : 0
 	// Between equal matches the shorter text is the closer one.
-	return score - characters.length / 1000
+	return score + prefix - characters.length / 1000
 }

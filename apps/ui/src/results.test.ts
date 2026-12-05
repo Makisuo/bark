@@ -148,6 +148,50 @@ describe("paletteSections", () => {
 		expect(labels("copy", "Commands")[0]).toBe("Copy URL")
 	})
 
+	it("finds actions by what they do as well as by name", () => {
+		expect(labels("prefs", "Commands")[0]).toBe("Settings…")
+		expect(labels("inspect", "Commands")[0]).toBe("Developer Tools")
+		expect(labels("bookmark", "Commands")[0]).toBe("Add to Favorites")
+	})
+
+	it("puts a command the text plainly names above searching for it", () => {
+		const sections = paletteSections(browser, [], "settings")
+		expect(sections.map((section) => section.title).slice(0, 2)).toEqual(["Commands", "Search"])
+		expect(label(sections[0]?.items[0] ?? PaletteItem.Search({ input: "" }))).toBe("Settings…")
+		expect(paletteSections(browser, [], "se")[0]?.title).toBe("Search")
+		expect(paletteSections(browser, [], "example.com")[0]?.title).toBe("Go to")
+	})
+
+	it("still searches for a word that only begins part of a command, or one that closes something", () => {
+		for (const query of ["video", "close", "space", "today", "browser", "view", "history", "g o"]) {
+			expect(paletteSections(browser, [], query)[0]?.title).toBe("Search")
+		}
+	})
+
+	it("does not run a command in place of a page the text completes to", () => {
+		const visit = { url: "https://zoom.us/", title: "Zoom", favicon: null, lastVisit: 0 }
+		expect(paletteSections(browser, [visit], "zoom")[0]?.title).toBe("Search")
+		expect(paletteSections(browser, [], "zoom")[0]?.title).toBe("Commands")
+	})
+
+	it("ranks a name above a keyword the query begins", () => {
+		expect(labels("side", "Commands")[0]).toBe("Toggle Sidebar")
+		expect(labels("url", "Commands")[0]).toBe("Copy URL")
+	})
+
+	it("puts commands that fit above pages that barely match, and pages first when they match as well", () => {
+		const visit = (url: string, title: string) => ({ url, title, favicon: null, lastVisit: 0 })
+		const pages = [
+			visit("https://example.com/s/e/t", "Some Example Text"),
+			visit("https://blog.dev/sidebar-tips", "Tips for a toggled sidebar layout"),
+		]
+		const titles = paletteSections(browser, pages, "sidebar").map((section) => section.title)
+		expect(titles.indexOf("Commands")).toBeLessThan(titles.indexOf("History"))
+		const zoom = [visit("https://zoom.us/", "Zoom")]
+		const zoomTitles = paletteSections(browser, zoom, "zoom").map((section) => section.title)
+		expect(zoomTitles.indexOf("History")).toBeLessThan(zoomTitles.indexOf("Commands"))
+	})
+
 	it("offers only the tabs that can join the split when opening beside the page", () => {
 		const splitting: BrowserState = {
 			...browser,

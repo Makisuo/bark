@@ -1,8 +1,10 @@
 /**
- * What the command palette lists for a query, as sections in the order it shows them: where the typed
- * text goes, the open tabs it matches, the archived tabs it matches, the pages in the profile's history it
- * matches that are neither open nor archived, and the browser's actions it matches. With nothing typed, or only
- * the active tab's own address, it suggests the other open tabs and a few actions. Pure, so it is tested without a browser.
+ * What the command palette lists for a query, as sections: where the typed text goes, then the open tabs,
+ * archived tabs and pages in the profile's history (neither open nor archived) it matches, in that order,
+ * with the browser's actions it matches placed above the first of those they match better. Text that
+ * plainly names an action puts it above the typed text, so Enter runs it. With nothing typed, or only the
+ * active tab's own address, it suggests the other open tabs and a few actions. Pure, so it is tested
+ * without a browser.
  */
 import {
 	type Action,
@@ -20,7 +22,7 @@ import {
 	type Tab,
 } from "@bark/protocol"
 import { Data } from "effect"
-import { fuzzyScore } from "./fuzzy.ts"
+import { fuzzyScore, PREFIX_BONUS } from "./fuzzy.ts"
 import { titleOf } from "./tabs.ts"
 
 export type PaletteItem = Data.TaggedEnum<{
@@ -56,15 +58,89 @@ const SUGGESTED: ReadonlyArray<ActionId> = [
 	"ToggleSidebar",
 ]
 
-/** The items that match, best first; items that match equally keep their order. */
-const rank = <A>(items: ReadonlyArray<A>, score: (item: A) => number | null): Array<A> =>
+/**
+ * Other words an action goes by, so it is found by what it does as well as by its name: `prefs` finds
+ * Settings and `inspect` the Developer Tools.
+ */
+const KEYWORDS = new Map<ActionId, ReadonlyArray<string>>([
+	["NewTab", ["create"]],
+	["OpenLocation", ["go to"]],
+	["CloseTab", ["quit tab"]],
+	["ReopenClosedTab", ["undo close", "restore"]],
+	["CopyUrl", ["link", "share"]],
+	["CopyMarkdownUrl", ["link"]],
+	["Reload", ["refresh"]],
+	["ReloadWithoutCache", ["hard refresh", "hard reload"]],
+	["ZoomIn", ["bigger", "larger"]],
+	["ZoomOut", ["smaller"]],
+	["ActualSize", ["reset zoom"]],
+	["ViewSource", ["html"]],
+	["TakeScreenshot", ["capture"]],
+	["TogglePin", ["pin", "unpin"]],
+	["ToggleFavorite", ["bookmark", "star", "favorite"]],
+	["ClearToday", ["close all", "archive tabs"]],
+	["ShowArchive", ["closed tabs"]],
+	["NewProfile", ["new space", "workspace"]],
+	["NextProfile", ["switch space", "switch profile"]],
+	["PreviousProfile", ["switch space", "switch profile"]],
+	["ToggleSidebar", ["hide sidebar", "show sidebar"]],
+	["SwitchAddressBar", ["url bar", "toolbar", "layout"]],
+	["EditTheme", ["color", "appearance", "dark mode"]],
+	["ShowDownloads", ["files"]],
+	["ShowShortcuts", ["hotkeys", "keybindings"]],
+	["ShowSettings", ["preferences", "prefs", "options", "config"]],
+	["ToggleFullScreen", ["fullscreen"]],
+	["PictureInPicture", ["pip"]],
+	["OpenDevTools", ["devtools", "inspect", "console"]],
+	["OpenUiDevTools", ["devtools", "inspect"]],
+	["FindInPage", ["search page"]],
+	["MakeDefaultBrowser", ["default"]],
+	["NewFolder", ["group"]],
+	["SplitView", ["split screen"]],
+	["SeparateSplit", ["unsplit"]],
+	["CheckForUpdates", ["upgrade", "version"]],
+	["RestartToUpdate", ["upgrade", "relaunch"]],
+])
+
+/** A keyword is a lesser match than the name: one the query begins does not beat a word of a name it does. */
+const KEYWORD_PENALTY = PREFIX_BONUS + 2
+
+/**
+ * A command goes above the typed text, so Enter runs it, when the query (spaces aside) begins its name,
+ * is at least this long and covers at least half the name's letters: `sett` runs Settings…, while `view`
+ * still searches rather than open View Page Source.
+ */
+const PROMOTE_LENGTH = 3
+
+/** Actions that change or close something, which Enter on a plain word must not run in place of a search. */
+const NEVER_PROMOTED: ReadonlySet<ActionId> = new Set([
+	"CloseTab",
+	"ClearToday",
+	"NewProfile",
+	"ToggleFavorite",
+	"ToggleAgentControl",
+	"MakeDefaultBrowser",
+	"RestartToUpdate",
+	"SeparateSplit",
+])
+
+interface Ranked<A> {
+	readonly item: A
+	readonly score: number
+}
+
+/** The items that match with their scores, best first; items that match equally keep their order. */
+const ranked = <A>(items: ReadonlyArray<A>, score: (item: A) => number | null): Array<Ranked<A>> =>
 	items
 		.flatMap((item) => {
 			const scored = score(item)
-			return scored === null ? [] : [{ item, scored }]
+			return scored === null ? [] : [{ item, score: scored }]
 		})
-		.toSorted((a, b) => b.scored - a.scored)
-		.map(({ item }) => item)
+		.toSorted((a, b) => b.score - a.score)
+
+/** The items that match, best first; items that match equally keep their order. */
+const rank = <A>(items: ReadonlyArray<A>, score: (item: A) => number | null): Array<A> =>
+	ranked(items, score).map(({ item }) => item)
 
 const best = (...scores: ReadonlyArray<number | null>) => {
 	const matched = scores.filter((score) => score !== null)
@@ -176,7 +252,7 @@ export const paletteSections = (
 		return [{ title: "Go to", items: [PaletteItem.Go({ input: text, url: text })] }, ...suggestions]
 	}
 	const url = resolveInput(text)
-	const tabs = rank(others, (tab) =>
+	const tabs = ranked(others, (tab) =>
 		best(fuzzyScore(text, titleOf(tab)), fuzzyScore(text, bareUrl(tab.url))),
 	)
 	// A tab that is open again need not be offered from the Archive too.
@@ -184,42 +260,85 @@ export const paletteSections = (
 	// An archived tab comes back as a tab of its own, not beside the page.
 	const archived = splitting
 		? []
-		: archiveMatches(
+		: ranked(
 				browser.archive.tabs.filter((tab) => !openUrls.has(tab.url)),
-				text,
+				(tab) => best(fuzzyScore(text, titleOf(tab)), fuzzyScore(text, bareUrl(tab.url))),
 			)
 	// Nor from the history, which also has every page an open or archived tab is on.
 	// Opening beside the page, the Archive is left out, so the history offers those pages instead.
 	const shown = new Set([...openUrls, ...(splitting ? [] : browser.archive.tabs.map((tab) => tab.url))])
-	const visited = rank(
+	const visited = ranked(
 		history.filter((entry) => !shown.has(entry.url)),
 		(entry) => best(fuzzyScore(text, entry.title), fuzzyScore(text, bareUrl(entry.url))),
 	)
-	const matched = rank(actions, ({ action, title }) =>
-		best(fuzzyScore(text, title), fuzzyScore(text, action.title)),
-	)
+	const keywordScore = (id: ActionId) =>
+		best(...(KEYWORDS.get(id) ?? []).map((keyword) => fuzzyScore(text, keyword)))
+	const matched = ranked(actions, ({ action, title }) => {
+		const keyword = keywordScore(action.id)
+		return best(
+			fuzzyScore(text, title),
+			fuzzyScore(text, action.title),
+			keyword === null ? null : keyword - KEYWORD_PENALTY,
+		)
+	})
 	const typed =
 		url === searchUrl(text) ? PaletteItem.Search({ input: text }) : PaletteItem.Go({ input: text, url })
-	return [
-		// The completion goes first, as Enter takes it; what was typed alone, below it.
+	// The completion goes first, as Enter takes it; what was typed alone, below it.
+	const goTo: PaletteSection =
 		completion === null
 			? { title: typed._tag === "Search" ? "Search" : "Go to", items: [typed] }
 			: {
 					title: "Go to",
 					items: [PaletteItem.Go({ input: completion.text, url: completion.url }), typed],
-				},
+				}
+	const pages = [
 		...section(
 			"Open Tabs",
-			tabs.slice(0, MAX_TABS).map((tab) => PaletteItem.SwitchTab({ tab })),
-		),
+			tabs.slice(0, MAX_TABS).map(({ item }) => PaletteItem.SwitchTab({ tab: item })),
+		).map((each) => ({ top: tabs[0]?.score ?? 0, section: each })),
 		...section(
 			"Archive",
-			archived.slice(0, MAX_ARCHIVED).map((tab) => PaletteItem.RestoreTab({ tab })),
-		),
+			archived.slice(0, MAX_ARCHIVED).map(({ item }) => PaletteItem.RestoreTab({ tab: item })),
+		).map((each) => ({ top: archived[0]?.score ?? 0, section: each })),
 		...section(
 			"History",
-			visited.slice(0, MAX_HISTORY).map((entry) => PaletteItem.OpenHistory({ entry })),
-		),
-		...section("Commands", matched.slice(0, MAX_ACTIONS)),
+			visited.slice(0, MAX_HISTORY).map(({ item }) => PaletteItem.OpenHistory({ entry: item })),
+		).map((each) => ({ top: visited[0]?.score ?? 0, section: each })),
 	]
+	const commands = section(
+		"Commands",
+		matched.slice(0, MAX_ACTIONS).map(({ item }) => item),
+	)
+	// Typed text that plainly names a command runs it on Enter, unless it is or completes to an address.
+	const top = matched[0]?.item
+	if (
+		top !== undefined &&
+		typed._tag === "Search" &&
+		completion === null &&
+		inlineCompletion(history, browser.tabs, text) === null &&
+		!NEVER_PROMOTED.has(top.action.id) &&
+		namesCommand(text, top.title)
+	) {
+		return [...commands, goTo, ...pages.map(({ section: each }) => each)]
+	}
+	// The pages keep their order, so a section does not jump about under the highlight as more is typed;
+	// the commands go above the first that matches less well, ahead of pages that barely match.
+	const commandScore = matched[0]?.score ?? -Infinity
+	const before = pages.findIndex(({ top: score }) => score < commandScore)
+	const at = before === -1 ? pages.length : before
+	return [
+		goTo,
+		...pages.slice(0, at).map(({ section: each }) => each),
+		...commands,
+		...pages.slice(at).map(({ section: each }) => each),
+	]
+}
+
+/** Whether the query, spaces aside, begins the name and covers at least half its letters. */
+const namesCommand = (query: string, name: string) => {
+	const wanted = query.toLowerCase().replaceAll(/\s+/g, "")
+	const letters = name.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, "")
+	return (
+		wanted.length >= PROMOTE_LENGTH && letters.startsWith(wanted) && wanted.length * 2 >= letters.length
+	)
 }
