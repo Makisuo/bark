@@ -153,6 +153,19 @@ fi
 step "Signing Bark.app"
 bunx --package @electron/osx-sign@1.3.3 electron-osx-sign $APP --identity="$IDENTITY" --platform=darwin \
 	--version=${ELECTRON_VERSION%%+*} --ignore='Contents/Resources/bark$' >/dev/null
+# Widevine's CDM is Google's dylib, signed by Google's team, and loads in the plain `Bark Helper` (a utility
+# process, not the Plugin helper). Under the hardened runtime that helper refuses a library another team
+# signed ("mapping process and mapped file have different Team IDs"), so every protected video fails with
+# a MediaKeys error. Re-sign the helper with library validation off, as Chrome and Spotify ship theirs, and
+# then the app, whose seal covers the helper.
+HELPER="$APP/Contents/Frameworks/Bark Helper.app"
+codesign -d --entitlements :- "$HELPER" > $WORK/helper.plist 2>/dev/null
+/usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' $WORK/helper.plist
+codesign -d --entitlements :- $APP > $WORK/app.plist 2>/dev/null
+codesign --force --options runtime --timestamp --entitlements $WORK/helper.plist -s "$IDENTITY" "$HELPER"
+codesign --force --options runtime --timestamp --entitlements $WORK/app.plist -s "$IDENTITY" $APP
+[[ $(codesign -d --entitlements - "$HELPER" 2>&1) == *disable-library-validation* ]] ||
+	{ echo "Bark Helper.app cannot load the Widevine CDM" >&2; exit 1; }
 codesign --verify --deep --strict $APP
 # Notarizing needs the hardened runtime on the app.
 [[ $(codesign -dv $APP 2>&1) == *'flags='*'(runtime)'* ]] || { echo "Bark.app is not signed with the hardened runtime" >&2; exit 1; }
