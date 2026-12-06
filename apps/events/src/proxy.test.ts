@@ -153,6 +153,16 @@ describe("handle", () => {
 		expect(lines[1].attributes).toEqual({ command: "OpenPalette", mode: "Search" })
 	})
 
+	it("forwards the daily count of who uses Bark, with nothing else in it", async () => {
+		const { sent, forward } = recorder()
+		const batch = event("app_active", { new_week: true, new_month: false, version: "0.1.19" })
+		expect((await handle(post(batch), env(), forward)).status).toBe(202)
+		expect(JSON.parse(String(sent[0]?.init.body)).attributes).toEqual({
+			new_week: true,
+			new_month: false,
+		})
+	})
+
 	it("turns away a batch with nothing of Bark's in it", async () => {
 		const { sent, forward } = recorder()
 		expect((await handle(post("{}"), env(), forward)).status).toBe(400)

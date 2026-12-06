@@ -116,6 +116,8 @@ const TelemetryJson = Schema.fromJsonString(
 		asked: Schema.optionalKey(Schema.Boolean),
 		/** The version that last ran, so a launch on a newer one counts as an update. */
 		version: Schema.NullOr(Schema.String),
+		/** The UTC day the install last said it was open (`active.ts`). Missing from a file saved before. */
+		active: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	}),
 )
 const decodeTelemetry = Schema.decodeUnknownOption(TelemetryJson)
@@ -125,6 +127,7 @@ export interface SavedTelemetry {
 	readonly enabled: boolean
 	readonly asked: boolean
 	readonly version: string | null
+	readonly active: string | null
 }
 
 /**
@@ -142,8 +145,9 @@ export const savedTelemetry = {
 				enabled: text === undefined,
 				asked: text !== undefined,
 				version: null,
+				active: null,
 			}),
-			onSome: (saved) => ({ ...saved, asked: saved.asked ?? true }),
+			onSome: (saved) => ({ ...saved, asked: saved.asked ?? true, active: saved.active ?? null }),
 		}),
 	readable: wholly(decodeTelemetry),
 	write: (saved: SavedTelemetry) => Schema.encodeSync(TelemetryJson)(saved),

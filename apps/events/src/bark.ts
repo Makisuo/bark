@@ -62,6 +62,8 @@ const EVENTS = {
 	],
 	action_used: ["action", "from"],
 	agent_connected: [],
+	// Sent whether or not the user shares usage, under a new id each time (`apps/shell/src/active.ts`).
+	app_active: ["new_week", "new_month"],
 	process_gone: ["process", "reason"],
 } satisfies Record<string, ReadonlyArray<string>>
 

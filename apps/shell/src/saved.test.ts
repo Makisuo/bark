@@ -105,6 +105,7 @@ describe("savedTelemetry", () => {
 			enabled: true,
 			asked: false,
 			version: null,
+			active: null,
 		})
 	})
 
@@ -114,6 +115,7 @@ describe("savedTelemetry", () => {
 			enabled: false,
 			asked: true,
 			version: null,
+			active: null,
 		})
 	})
 
@@ -123,13 +125,20 @@ describe("savedTelemetry", () => {
 			enabled: true,
 			asked: true,
 			version: "0.1.13",
+			active: null,
 		})
 	})
 
 	it("reads back what was written", () => {
-		const unanswered = { installId: "id", enabled: true, asked: false, version: null }
+		const unanswered = { installId: "id", enabled: true, asked: false, version: null, active: null }
 		expect(savedTelemetry.read(savedTelemetry.write(unanswered))).toEqual(unanswered)
-		const declined = { installId: "id", enabled: false, asked: true, version: "0.1.13" }
+		const declined = {
+			installId: "id",
+			enabled: false,
+			asked: true,
+			version: "0.1.13",
+			active: "2026-12-06",
+		}
 		expect(savedTelemetry.read(savedTelemetry.write(declined))).toEqual(declined)
 	})
 })

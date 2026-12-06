@@ -461,7 +461,7 @@ const UsageChoice = (h: H, model: OnboardingModel) => {
 		h.p.class("ob-note").children(
 			Icon(h, "lock"),
 			h.span.children(
-				"Never the pages you visit, their addresses or titles, or anything you type. Your profiles stay on this computer. Change it any time in Settings ▸ Privacy. ",
+				"Never the pages you visit, their addresses or titles, or anything you type. Your profiles stay on this computer. Off, Bark only counts itself as open once a day, under a new random id. Change it any time in Settings ▸ Privacy. ",
 				h.button
 					.class("ob-link")
 					.attrs({ type: "button", title: PRIVACY_URL })

@@ -979,7 +979,7 @@ const UsageGroup = (h: H, browser: BrowserState) =>
 		Row(
 			h,
 			"Share anonymous usage",
-			"Which features are used, how many tabs there are and what went wrong, under a random id. Never the pages you visit or anything you type; paths and addresses are taken out of errors.",
+			"Which features are used, how many tabs there are and what went wrong, under a random id. Never the pages you visit or anything you type; paths and addresses are taken out of errors. Off, Bark only counts itself as open once a day, under a new random id.",
 			Switch(
 				h,
 				"Share anonymous usage",

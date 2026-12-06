@@ -24,7 +24,7 @@ const DESCRIPTION =
 	"What Bark keeps on your computer, the anonymous usage it sends only if you let it, and where that goes."
 
 /** When the policy last changed: what it says changed with the code that day. */
-const UPDATED = "5 December 2026"
+const UPDATED = "6 December 2026"
 
 const PrivacyDef = Html.component({ name: "Privacy", model: Schema.Struct({}), message: Schema.Never })
 
@@ -99,7 +99,7 @@ const Policy = <M>(h: Html.H<M>) =>
 				h.p
 					.class("lead")
 					.children(
-						"Bark is a browser that lives on your computer. What you do in it stays there. The one thing it sends about you is anonymous usage, and only if you let it.",
+						"Bark is a browser that lives on your computer. What you do in it stays there. What it sends about you is anonymous usage, only if you let it, and a daily count of how many Barks are open, which carries nothing about you.",
 					),
 				h.p.class("fine").children(`Last changed ${UPDATED}.`),
 			),
@@ -121,6 +121,18 @@ const Policy = <M>(h: Html.H<M>) =>
 			"Nothing is sent before you choose",
 			h.p(
 				"The first time Bark opens, its welcome says what is shared and has a switch for it, on unless you turn it off. Nothing is sent until you go on from that screen. What Bark notes before then is held, and sent once you go on with sharing on, or thrown away if you turned it off. Installs from before the question was asked keep the choice they had.",
+			),
+		),
+		Section(
+			h,
+			"counted",
+			"Counted, whatever you choose",
+			h.p(
+				"So we know how many people use Bark, once a day each Bark sends one event, ",
+				Code(h, "app_active"),
+				", whether or not you share usage. It carries only whether it is the first of the week and of the month. It goes under a new random id each time, never your install's, so no two days can be put together, or tied to anything else Bark sends. It goes through the same proxy described below, and stops with ",
+				Code(h, "BARK_TELEMETRY=0"),
+				".",
 			),
 		),
 		Section(
@@ -163,7 +175,7 @@ const Policy = <M>(h: Html.H<M>) =>
 			"turning-it-off",
 			"Turning it off",
 			h.p(
-				"Turn off Share anonymous usage on Bark's welcome, or any time after in Settings ▸ Privacy. It stops at once: what was still waiting to be sent is dropped, and nothing more goes. If the file that keeps your choice is damaged, Bark treats it as off.",
+				"Turn off Share anonymous usage on Bark's welcome, or any time after in Settings ▸ Privacy. It stops at once: what was still waiting to be sent is dropped, and nothing more goes but the daily count above. If the file that keeps your choice is damaged, Bark treats it as off.",
 			),
 			h.p(
 				"Bark run from its source code sends nothing unless asked to, and setting ",
