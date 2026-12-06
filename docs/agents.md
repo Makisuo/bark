@@ -27,9 +27,11 @@ bark fill @e3 "hello" --submit
 bark fill-form @e3=Ada @e5=true @e7=Large      # many fields in one call
 bark screenshot --tab 7 -o page.png             # a background tab, without switching to it
 bark screenshots example.com -d mobile,ipad,laptop,desktop --full -o shots/
+bark shot example.com -o launch.png             # a picture to post: framed, on a background, shadowed
+bark shot example.com -d iphone -c story -b aurora --overlay palm
 bark run task.js                                # a script against bark.<request>(…); --reference
 bark mcp                                        # MCP on stdio: claude mcp add bark -- bark mcp
-bark mcp --code                                 # code mode: only run_code and screenshot_devices
+bark mcp --code                                 # code mode: run_code and the two picture tools
 ```
 
 `bark --help` lists every command; each request in `ControlRpcs` has one, and `bark mcp` offers the same
@@ -54,6 +56,62 @@ app `--app` or `BARK_APP` names, else the app that `bark` came with, else this w
   offscreen window of the tab's session (so signed in) that emulates the device's viewport, pixel ratio,
   touch and user agent before the page loads; they run side by side, about 400 ms for four. JPEG by
   default at one image pixel per CSS pixel, or PNG or WebP; full pages are cut at `maxHeight`, or at 16384 image pixels, the most Chromium draws in one frame.
+- **Styled shots**: `screenshot_styled` (`bark shot`) makes a picture to post rather than one to read: the
+  shot in a frame, on a background, shadowed, on a canvas the size the place it is going shows best. With no
+  options it is the tab in a browser window, with the page's host in its address bar and the bar in the
+  colour of the page's top edge, on a mesh made from the page's own colours, softly shadowed, 1600×900 at
+  two image pixels to the pixel. What it pictures is the tab as it is (`--full`, or `--ref` for one
+  element), a URL rendered for it on a device (`bark shot example.com -d iphone`, the `screenshot_devices`
+  presets or `1280x800`, in the tab's session), or a picture of your own (`--image app.png`, a simulator's
+  screenshot say). It is drawn by Bark itself, in a hidden offscreen window like a device's: the picture is
+  one HTML page whose policy allows its own styles and data images and nothing else, so neither a page's
+  title nor a background an agent wrote loads or runs anything. As an MCP tool the pictures go in and out
+  as files: `image` and `backgroundImage` are paths (a file of at most 20 MB), the result is saved to
+  `output` (a `.png`, `.jpg` or `.webp`, else a temp file) and the tool answers with that path and a small
+  JPEG to look at. A script (`run_code`) passes and gets bytes, and an agent is shown the preview of a shot
+  its script returns, not the picture. A full page rendered on a device is cut at 6000 CSS pixels, or at
+  16384 image pixels, and the answer says when it was. Everything else is how it looks:
+    - `--canvas`: `twitter`, `linkedin`, `og`, `instagram`, `instagram-portrait`, `story`, `product-hunt`,
+      `dribbble`, `youtube`, `github`, `auto` (wraps the shot) or `WIDTHxHEIGHT`.
+    - `--background`: `auto`, `transparent`, sixteen meshes and tones (`aurora`, `sunset`, `ocean`, `candy`,
+      `peach`, `mint`, `lavender`, `sky`, `ember`, `forest`, `midnight`, `graphite`, `ink`, `paper`, `snow`,
+      `sand`), four patterns (`grid`, `grid-light`, `dots`, `dots-dark`), or any CSS colour or gradient;
+      `--background-image` with `--background-blur` for a picture; `--noise` for film grain.
+    - `--frame`: `browser`, `window`, `phone`, `tablet`, `laptop` or `none` (`auto` picks a browser for a
+      page, a phone or tablet for a mobile device, none for an element or an image), `--theme light|dark`,
+      `--title`. A page on a phone is shown under a status bar; a picture of a phone's screen already has one.
+      The devices are built in space and lit as in a studio, bright or dark by the background they are
+      in front of: brushed metal that shows the room, black glass, a phone's buttons and port, a laptop's
+      keys with their legends, its speakers and trackpad, each with its shadow on what it stands on.
+    - `--border glass|solid` and `--radius` (not on a device, which has its own edge and corners),
+      `--shadow soft|hug|deep|hard|glow|none` with `--shadow-strength`.
+    - `--padding`, `--fit contain|width|height`, `--zoom`, `--position` (an edge or corner), `--offset-x`,
+      `--offset-y`: a shot larger than its room bleeds off the side opposite the one it is held to, so
+      `--full --fit width --position top` is a long page rising out of the bottom of the canvas.
+    - `--tilt left|right|up|down|iso-left|iso-right` and `--rotate`; a turned shot is fitted by its outline.
+      A window or a picture is turned as a card is; a laptop is walked round, and always seen from a
+      little above. With `--zoom` and `--position` a tilt is a close-up: `--tilt iso-left --zoom 230`.
+    - `--lens`: the shot taken through a lens, which is what makes it read as a photograph. What is at
+      the focused depth is sharp and the rest falls out of focus by how far off it is, a real blur and
+      not a filter, and what is furthest back fades a little into the background. Every lens leaves
+      darker corners, a glow round what is bright (more of it in a dark scene), a pixel of colour
+      fringing toward the corners, and grain.
+      `portrait` is gentle; `macro` is close in, with hard perspective and a thin slice in focus; `wide`
+      is closer still with nearly all of it sharp; `tele` is flat and from far off. `auto` (the default)
+      is `portrait` for a tilted shot or a laptop and `none` otherwise. `--focus` 0 to 100 is where
+      along the shot is sharp, from its nearest edge to its furthest; `--lens-strength` is how much, 0
+      to 200.
+    - A window facing the eye is drawn by the page alone. Anything tilted, any device and anything seen
+      through a lens is drawn in 3D on the graphics card (`apps/shell/src/control/shot/stage`, three.js,
+      built into `dist/shot-stage.js`), and takes a second or two.
+    - `--overlay`: light and shadow cast over the whole picture, drawn rather than photographed: sun through
+      a `window` or `blinds`, soft `stripes` or hard `beams` of it, the shadow of a `palm`, a `branch`,
+      a hedge's `foliage` or a tree's `canopy`, `dapple` (spots of sun come down through leaves), a
+      `spotlight` from a corner, or a `vignette`. `--overlay-mode shade` (the default) darkens what is in
+      shadow; `light` leaves the shadow alone and brightens what the sun reaches instead, as a screen
+      blend does. `--overlay-strength` is how much, 0 to 200.
+    - `--scale` 1 to 3, `--format png|jpeg|webp` (or what `--output`'s extension says), `--quality`. A shot
+      is only saved under a picture's name: `-o notes.txt` is refused, not written over.
 - **Code mode**: `run_code` (`bark run`, `bark mcp --code`) runs an agent's script with
   `bark.<request>(payload)` for every request, so opening, grouping and picturing twenty tabs is one call.
   The script runs in Bark in a hidden sandboxed renderer whose own network is refused; each call is the

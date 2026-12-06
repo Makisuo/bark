@@ -7,7 +7,7 @@
  */
 import { ControlError, type Device, type DeviceShot, type ImageFormat } from "@bark/control"
 import { Effect, Option, Schema } from "effect"
-import { type DevTools, Engine, type Session } from "../engine/Engine.ts"
+import { type DevTools, Engine, type Page, type Session } from "../engine/Engine.ts"
 
 /** How many devices render at once: each is a renderer process. */
 const CONCURRENCY = 6
@@ -36,7 +36,7 @@ type ProtocolValue =
 	| undefined
 	| ReadonlyArray<ProtocolValue>
 	| ProtocolParams
-interface ProtocolParams {
+export interface ProtocolParams {
 	readonly [field: string]: ProtocolValue
 }
 
@@ -58,15 +58,35 @@ export interface DeviceCapture {
 }
 
 /** BOUNDARY: a DevTools protocol command; its result is decoded by the caller. */
-const send = (client: DevTools, method: string, params: ProtocolParams) =>
+export const send = (client: DevTools, method: string, params: ProtocolParams) =>
 	client
 		.send(method, params)
 		.pipe(Effect.mapError(({ message }) => fail("PageError", `${method} failed: ${message}`)))
 
-const decode = <S extends Schema.Top>(schema: S, raw: unknown, what: string) =>
+export const decode = <S extends Schema.Top>(schema: S, raw: unknown, what: string) =>
 	Schema.decodeUnknownEffect(schema)(raw).pipe(
 		Effect.mapError(() => fail("PageError", `Unexpected answer from ${what}`)),
 	) as Effect.Effect<S["Type"], ControlError, never>
+
+/**
+ * A picture of an offscreen page, as `Page.captureScreenshot` takes it with `params`. The picture is
+ * taken from the page's next frame, and an offscreen page draws only when something in it changes: one
+ * that has settled may never draw again, and the picture waits for good. Each try asks for a frame first,
+ * and one that still gets none asks again.
+ */
+export const pictureFrame = (page: Page, client: DevTools, params: ProtocolParams, what: string) =>
+	Effect.suspend(() => {
+		page.invalidate()
+		return send(client, "Page.captureScreenshot", params)
+	}).pipe(
+		Effect.timeoutOrElse({
+			duration: CAPTURE_TRY_MS,
+			orElse: () => Effect.fail(fail("Timeout", `${what} drew no frame to picture`)),
+		}),
+		Effect.retry({ times: CAPTURE_TRIES - 1, while: (error) => error.reason === "Timeout" }),
+		Effect.flatMap((raw) => decode(Screenshot, raw, "Page.captureScreenshot")),
+		Effect.map((shot) => new Uint8Array(Buffer.from(shot.data, "base64"))),
+	)
 
 const shoot = (capture: DeviceCapture, device: Device) =>
 	Effect.scoped(
@@ -129,38 +149,24 @@ const shoot = (capture: DeviceCapture, device: Device) =>
 				height = Math.max(device.height, Math.min(content, tallest))
 				cut = content > tallest
 			}
-			const quality = capture.format === "png" ? undefined : capture.quality
-			// The picture is taken from the page's next frame, and an offscreen page draws only when
-			// something in it changes: one that has settled may never draw again, and the picture waits
-			// for good. Each try asks for a frame first, and one that still gets none asks again.
-			const attempt = Effect.suspend(() => {
-				page.invalidate()
-				return send(client, "Page.captureScreenshot", {
+			const image = yield* pictureFrame(
+				page,
+				client,
+				{
 					format: capture.format,
-					quality,
+					quality: capture.format === "png" ? undefined : capture.quality,
 					optimizeForSpeed: true,
 					captureBeyondViewport: capture.fullPage,
 					clip: { x: 0, y: 0, width: device.width, height, scale: 1 },
-				})
-			}).pipe(
-				Effect.timeoutOrElse({
-					duration: CAPTURE_TRY_MS,
-					orElse: () => Effect.fail(fail("Timeout", `${device.name} drew no frame to picture`)),
-				}),
-			)
-			const shot = yield* decode(
-				Screenshot,
-				yield* attempt.pipe(
-					Effect.retry({ times: CAPTURE_TRIES - 1, while: (error) => error.reason === "Timeout" }),
-				),
-				"Page.captureScreenshot",
+				},
+				device.name,
 			)
 			return {
 				device: device.name,
 				width: Math.round(device.width * scale),
 				height: Math.round(height * scale),
 				format: capture.format,
-				image: new Uint8Array(Buffer.from(shot.data, "base64")),
+				image,
 				ms: Date.now() - started,
 				cut,
 			} satisfies DeviceShot

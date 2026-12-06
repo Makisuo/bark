@@ -1,6 +1,7 @@
 /**
  * Bundles the main process (ESM) and the four preloads (CommonJS, since they run sandboxed: the UI's, the
- * page agents' code runs in, the tabs', for their media, and the extensions') into `dist/`.
+ * page agents' code runs in, the tabs', for their media, and the extensions') into `dist/`, and with them
+ * the script a styled shot's page draws its 3D with (`src/control/shot/stage`).
  * The extension libraries stay external: they find their own preload scripts in `node_modules`.
  */
 const external: Array<string> = ["electron", "electron-chrome-extensions", "electron-chrome-web-store"]
@@ -50,6 +51,15 @@ const builds = await Promise.all([
 		// Extensions' pages and service workers run it, sandboxed.
 		external: ["electron"],
 		naming: "extension-preload.cjs",
+	}),
+	Bun.build({
+		entrypoints: ["src/control/shot/stage/main.ts"],
+		outdir: "dist",
+		// The shell reads it and runs it in a shot's page, which loads no script of its own.
+		target: "browser",
+		format: "iife",
+		minify: true,
+		naming: "shot-stage.js",
 	}),
 ])
 

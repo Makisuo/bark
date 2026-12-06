@@ -16,6 +16,8 @@
 				"src/code-preload.ts",
 				"src/media-preload.ts",
 				"src/extension-preload.ts",
+				// Built on its own into `dist/shot-stage.js`, which a styled shot's page runs.
+				"src/control/shot/stage/main.ts",
 				// Run by scripts/release.sh.
 				"scripts/update-feed.ts"
 			]

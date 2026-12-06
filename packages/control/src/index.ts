@@ -24,9 +24,17 @@ import {
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { DeviceShot, ImageFormat } from "./devices.ts"
+import { ShotLook, StyledShot } from "./shot.ts"
 
 /** Bumped when a request changes shape, so an old CLI says so instead of failing oddly. */
 export const PROTOCOL_VERSION = 1
+
+/**
+ * The longest message the socket carries, in characters, which both ends frame it with. Pictures are the
+ * long ones (a styled shot at three image pixels to the pixel is tens of megabytes of base64); the socket
+ * is local and its user's alone, so the limit only keeps a runaway message from being read for ever.
+ */
+export const MAX_MESSAGE_CHARS = 64 * 1024 * 1024
 
 /**
  * Why a request failed. `StaleRef` means the element ref is from a page that is gone or was never issued:
@@ -149,6 +157,32 @@ const make = <const Tag extends string, Payload extends Schema.Struct.Fields, Su
 
 const status = <const Tag extends string, Payload extends Schema.Struct.Fields>(tag: Tag, payload: Payload) =>
 	make(tag, payload, PageStatus)
+
+/**
+ * What `screenshot_styled` takes: what to picture (the tab, a URL on a device, an element, or a picture
+ * of the agent's own) and how it should look. The MCP server makes its tool from the same fields, with
+ * the pictures as files.
+ */
+export const StyledShotRequest = {
+	tab,
+	url: optional(
+		Schema.String,
+		"Picture this URL in an offscreen window of the tab's session, instead of the tab as it is",
+	),
+	device: optional(
+		Schema.String,
+		"Render on this device first: a screenshot_devices preset or WIDTHxHEIGHT. Default laptop when a url is given",
+	),
+	fullPage: optional(Schema.Boolean, "The whole page, not just the viewport"),
+	ref: optional(ref, "Only this element of the tab"),
+	image: optional(
+		Schema.Uint8ArrayFromBase64,
+		"Style this picture instead of a page: a PNG, JPEG or WebP, base64",
+	),
+	wait: optional(Schema.Int, "Milliseconds to let a url settle after it loads, default 300"),
+	timeout,
+	...ShotLook.fields,
+}
 
 export const ControlRpcs = RpcGroup.make(
 	make("state", {}, BrowserState),
@@ -384,6 +418,7 @@ export const ControlRpcs = RpcGroup.make(
 		},
 		Schema.Array(DeviceShot),
 	),
+	make("screenshot_styled", StyledShotRequest, StyledShot),
 	make(
 		"run_code",
 		{
@@ -403,6 +438,29 @@ export const ControlRpcs = RpcGroup.make(
 )
 export type ControlRpcs = RpcGroup.Rpcs<typeof ControlRpcs>
 export { DEFAULT_DEVICES, Device, DEVICES, DeviceShot, ImageFormat, presetOf } from "./devices.ts"
+export {
+	CANVAS_MAX,
+	CANVAS_MIN,
+	CANVASES,
+	MAX_PICTURE_BYTES,
+	MAX_SHOT_BYTES,
+	canvasOf,
+	type CanvasSize,
+	ShotBackground,
+	ShotBorder,
+	ShotCanvasPreset,
+	ShotFit,
+	ShotFrame,
+	ShotLens,
+	ShotLook,
+	ShotOverlay,
+	ShotOverlayMode,
+	ShotPosition,
+	ShotShadow,
+	ShotTheme,
+	ShotTilt,
+	StyledShot,
+} from "./shot.ts"
 export type ControlTag = ControlRpcs["_tag"]
 
 /**
@@ -725,6 +783,14 @@ export const COMMANDS = {
 		title: "Screenshots on devices",
 		description:
 			"Picture a page on several devices at once (mobile, tablet, laptop, desktop, or your own sizes), rendered side by side; fast JPEGs by default",
+	},
+	screenshot_styled: {
+		...read,
+		...page,
+		group: "core",
+		title: "Styled screenshot",
+		description:
+			"A screenshot made to be shared: the tab, a URL, an element or a picture of your own, set in a browser or device frame on a background, with shadow, position, tilt and light cast over it. Looks right with no options; sized for twitter by default",
 	},
 	run_code: {
 		...write,

@@ -185,11 +185,12 @@ export interface Pages {
 		id: TabId,
 		ref: string | null,
 	) => Effect.Effect<{ readonly text: string; readonly truncated: boolean }, ControlError>
+	/** A PNG of the tab, the whole page or one element, with how wide what it shows is in CSS pixels. */
 	readonly screenshot: (
 		id: TabId,
 		fullPage: boolean,
 		ref: string | null,
-	) => Effect.Effect<Uint8Array, ControlError>
+	) => Effect.Effect<{ readonly image: Uint8Array; readonly points: number }, ControlError>
 	/** Clicks the element; `sensitive` says whether it is a password or card field, before anything happens. */
 	readonly click: (
 		id: TabId,
@@ -829,7 +830,8 @@ export const makePages = (
 			}),
 		screenshot: (id, fullPage, ref) =>
 			Effect.gen(function* () {
-				let clip: ProtocolParams | undefined
+				let clip: (ProtocolParams & { readonly width: number }) | undefined
+				const metrics = yield* cdp(id, "Page.getLayoutMetrics", {}, LayoutMetrics)
 				if (ref !== null) {
 					const normalized = yield* parseRef(ref)
 					const frame = yield* frameOf(id, normalized)
@@ -843,7 +845,6 @@ export const makePages = (
 						scale: 1,
 					}
 				} else if (fullPage) {
-					const metrics = yield* cdp(id, "Page.getLayoutMetrics", {}, LayoutMetrics)
 					const { width, height } = metrics.cssContentSize
 					clip = { x: 0, y: 0, width, height, scale: 1 }
 				}
@@ -855,7 +856,10 @@ export const makePages = (
 						: { format: "png", clip, captureBeyondViewport: true },
 					Screenshot,
 				)
-				return new Uint8Array(Buffer.from(shot.data, "base64"))
+				return {
+					image: new Uint8Array(Buffer.from(shot.data, "base64")),
+					points: clip?.width ?? metrics.cssVisualViewport.clientWidth,
+				}
 			}).pipe((shooting) => locked(id, shooting)),
 		click,
 		hover: (id, ref) =>

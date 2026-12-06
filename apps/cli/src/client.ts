@@ -2,7 +2,7 @@
  * The connection to a running Bark: find its socket from the profile's `control.json`, and speak
  * `ControlRpcs` over it.
  */
-import { ControlError, ControlRpcs, PROTOCOL_VERSION } from "@bark/control"
+import { ControlError, ControlRpcs, MAX_MESSAGE_CHARS, PROTOCOL_VERSION } from "@bark/control"
 import { defaultProfileDir, DiscoveryJson, discoveryFile } from "@bark/control/paths"
 import * as NodeSocket from "@effect/platform-node/NodeSocket"
 import { Effect, FileSystem, Layer, Option, Schema } from "effect"
@@ -51,7 +51,7 @@ export const discover = (profile: string) =>
 export const protocolLayer = (path: string) =>
 	RpcClient.layerProtocolSocket().pipe(
 		Layer.provide(NodeSocket.layerNet({ path })),
-		Layer.provide(RpcSerialization.layerNdjson),
+		Layer.provide(RpcSerialization.layerNdjsonWith({ maxBufferSize: MAX_MESSAGE_CHARS })),
 	)
 
 /**

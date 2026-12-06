@@ -28,6 +28,8 @@ import {
 	DEFAULT_DEVICES,
 	type Device,
 	DEVICES,
+	MAX_MESSAGE_CHARS,
+	MAX_PICTURE_BYTES,
 	presetOf,
 	PROTOCOL_VERSION,
 } from "@bark/control"
@@ -49,7 +51,9 @@ import {
 	FileSystem,
 	Layer,
 	Option,
+	Predicate,
 	Queue,
+	Result,
 	Schema,
 	Semaphore,
 	Stream,
@@ -64,6 +68,8 @@ import { Browser } from "../browser.ts"
 import { type CallAnswer, runCode } from "./code.ts"
 import { captureDevices } from "./devices.ts"
 import { pictureOut } from "./pictures.ts"
+import { dataUrlOf, renderShot } from "./shot/render.ts"
+import { deviceNamed, kindOn, type Pictured, type Resolved, styleOf } from "./shot/style.ts"
 import { makePages } from "./pages.ts"
 import { makePopups } from "./popups.ts"
 import { hostOf, isPasswordManager, readAgentSites, sensitiveHost } from "./sites.ts"
@@ -137,6 +143,26 @@ class SocketDirUnsafe extends Data.TaggedError("SocketDirUnsafe")<{ readonly pro
 
 /** A directory of the user's own that is still open to others, which making it private puts right. */
 const OPEN_TO_OTHERS: SocketDirProblem = "can be entered by other users"
+/**
+ * A script's payload with the pictures in it as the requests take them. A script holds a picture as
+ * bytes (what `bark.screenshot` gave it), while a request's payload is JSON, with its bytes in base64.
+ * BOUNDARY: `payload` is whatever the script passed.
+ */
+const bytesAsBase64 = (payload: unknown): unknown =>
+	Predicate.isObject(payload)
+		? Object.fromEntries(
+				Object.entries(payload).map(([key, value]) => [
+					key,
+					PICTURE_FIELDS.has(key) && value instanceof Uint8Array
+						? Buffer.from(value).toString("base64")
+						: value,
+				]),
+			)
+		: payload
+/** The fields of a request that are pictures, which a script passes as bytes. */
+const PICTURE_FIELDS: ReadonlySet<string> = new Set(["image", "backgroundImage"])
+/** The tallest full page a styled shot renders on a device, in CSS pixels. */
+const STYLED_MAX_HEIGHT = 6_000
 
 /** The site a boost request names, as a host (`example.com`) or a URL on it. */
 const boostSiteOf = (site: string) => boostHostOf(site.includes("://") ? site : `https://${site}`)
@@ -730,7 +756,112 @@ export const serveControl = Effect.gen(function* () {
 		screenshot: ({ tab, fullPage, ref }, { client }) =>
 			enter(client.id, "screenshot", tab).pipe(
 				Effect.flatMap((id) => pages.screenshot(id, fullPage ?? false, ref ?? null)),
+				Effect.map((shot) => shot.image),
 			),
+		screenshot_styled: (
+			{ tab, url, device, fullPage, ref, image, wait, timeout, backgroundImage, format, ...look },
+			{ client },
+		) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "screenshot_styled")
+				const drawn = (pictured: Pictured) =>
+					Result.match(styleOf(look, pictured), {
+						onFailure: (problem) => Effect.fail(fail("Invalid", problem)),
+						onSuccess: Effect.succeed,
+					})
+				// What is wrong with the look or the pictures is said before a page is opened or the user
+				// asked anything: neither depends on what is pictured.
+				yield* drawn({ kind: "piece", url: "" })
+				if (backgroundImage !== undefined && dataUrlOf(backgroundImage) === null)
+					return yield* fail("Invalid", "The background's picture is not a PNG, JPEG or WebP")
+				const draw = (
+					resolved: Resolved,
+					source: {
+						readonly image: Uint8Array
+						readonly points: number | null
+						readonly cut: boolean
+					},
+					of: TabId | undefined,
+				) =>
+					renderShot({
+						session: browser.sessionOf(of),
+						image: source.image,
+						points: source.points,
+						backdrop: backgroundImage ?? null,
+						style: resolved.style,
+						scale: resolved.scale,
+						format: format ?? "png",
+						quality: resolved.quality,
+						cut: source.cut,
+					})
+				// A picture of the agent's own: nothing of the browser's is pictured.
+				if (image !== undefined) {
+					if (url !== undefined || device !== undefined || ref !== undefined || fullPage === true)
+						return yield* fail(
+							"Invalid",
+							"An image is styled as it is: leave out url, device, ref and fullPage",
+						)
+					return yield* draw(
+						yield* drawn({ kind: "piece", url: "" }),
+						{ image, points: null, cut: false },
+						undefined,
+					)
+				}
+				// The tab as it is, or one element of it.
+				if (url === undefined && device === undefined) {
+					const id = yield* enter(client.id, "screenshot_styled", tab)
+					const resolved = yield* drawn({
+						kind: ref === undefined ? "page" : "piece",
+						url: (yield* tabContents(id)).url(),
+					})
+					const shot = yield* pages.screenshot(id, fullPage ?? false, ref ?? null)
+					if (shot.image.length > MAX_PICTURE_BYTES)
+						return yield* fail(
+							"Invalid",
+							`The tab's picture is ${Math.round(shot.image.length / (1024 * 1024))} MB, more than a shot is styled from: give the page's url instead, which pictures it more lightly${fullPage === true ? ", or leave out fullPage" : ""}`,
+						)
+					return yield* draw(resolved, { ...shot, cut: false }, id)
+				}
+				// A page rendered for the shot, on a device, in the session of the tab given or on screen.
+				if (ref !== undefined)
+					return yield* fail(
+						"Invalid",
+						"A ref names an element of the tab as it is: leave out url and device to picture it",
+					)
+				const on = deviceNamed(device ?? "laptop")
+				if (on === undefined)
+					return yield* fail(
+						"Invalid",
+						`No device ${device}: use ${Object.keys(DEVICES).join(", ")}, or WIDTHxHEIGHT`,
+					)
+				const pictured =
+					url === undefined || tab !== undefined
+						? yield* enter(client.id, "screenshot_styled", tab)
+						: undefined
+				const target =
+					url === undefined
+						? pictured === undefined
+							? ""
+							: (yield* tabContents(pictured)).url()
+						: yield* allowedUrl(client.id, url)
+				const resolved = yield* drawn({ kind: kindOn(on, fullPage === true), url: target })
+				const [shot] = yield* captureDevices({
+					url: target,
+					session: browser.sessionOf(pictured),
+					devices: [on],
+					fullPage: fullPage ?? false,
+					// A whole page is many screens of pixels, and as a PNG can be more than a shot is styled
+					// from. It is drawn far smaller than it is pictured, where a good JPEG is not told apart.
+					format: fullPage === true ? "jpeg" : "png",
+					quality: fullPage === true ? 95 : 100,
+					scale: null,
+					maxHeight: STYLED_MAX_HEIGHT,
+					settleMs: wait ?? 300,
+					timeoutMs: timeout ?? DEFAULT_TIMEOUT_MS,
+				})
+				if (shot === undefined) return yield* fail("PageError", `${on.name} gave no picture`)
+				return yield* draw(resolved, { image: shot.image, points: on.width, cut: shot.cut }, pictured)
+			}),
 
 		click: ({ tab, ref, button, double }, { client }) =>
 			Effect.gen(function* () {
@@ -934,7 +1065,7 @@ export const serveControl = Effect.gen(function* () {
 		const rpc = ControlRpcs.requests.get(tag)
 		if (rpc === undefined || !CODE_TAGS.includes(tag))
 			return Effect.succeed({ ok: false, reason: "Invalid", message: `bark has no ${tag}` })
-		return Schema.decodeUnknownEffect(rpc.payloadSchema)(payload ?? {}).pipe(
+		return Schema.decodeUnknownEffect(rpc.payloadSchema)(bytesAsBase64(payload ?? {})).pipe(
 			Effect.mapError((error) => fail("Invalid", `bark.${tag}: ${error.message}`)),
 			Effect.flatMap((decoded) =>
 				// SAFETY: the tag names this handler and `decoded` was decoded with its own payload schema.
@@ -976,7 +1107,7 @@ export const serveControl = Effect.gen(function* () {
 	const Server = Layer.mergeAll(RpcServer.layer(ControlRpcs, { onDisconnect: disconnect }), Discovery).pipe(
 		Layer.provide(Handlers),
 		Layer.provide(RpcServer.layerProtocolSocketServer),
-		Layer.provide(RpcSerialization.layerNdjson),
+		Layer.provide(RpcSerialization.layerNdjsonWith({ maxBufferSize: MAX_MESSAGE_CHARS })),
 		Layer.provide(NodeSocketServer.layer({ path: socket })),
 	)
 

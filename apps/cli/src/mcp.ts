@@ -15,17 +15,22 @@ import {
 	type ControlTag,
 	type PageStatus,
 	type Snapshot,
+	StyledShot,
+	StyledShotRequest,
 	type ToolEffect,
 	ToolGroup,
 	untrusted,
 } from "@bark/control"
 import { type BrowserState, TabId } from "@bark/protocol"
-import { Effect, Exit, FileSystem, Layer, Predicate, Result, Schema, Scope, type Stdio } from "effect"
+import { Effect, Exit, FileSystem, Layer, Predicate, Result, Schema, Scope, type Stdio, Struct } from "effect"
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
 import type { Rpc } from "effect/rpc"
 import { apiReference } from "@bark/control/reference"
 import { type BarkClient, discover, makeClient, protocolLayer, type RequestPayload } from "./client.ts"
+import { extensionOf, formatOrFail, readPicture, savedLine } from "./shots.ts"
 import { VERSION } from "./version.ts"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 
 const INSTRUCTIONS = `Drives Bark, the browser the user is running, through its control socket.
 Open your own tabs with tab_open (background: true) and pass their tab ids; don't navigate the user's tabs.
@@ -209,6 +214,40 @@ type McpTag = Exclude<ControlTag, "watch">
 type SuccessOf<Tag extends ControlTag> = Rpc.Success<Rpc.ExtractTag<ControlRpcs, Tag>>
 
 /**
+ * A styled shot as its tool answers: the request's own answer, with where this server saved it. An agent
+ * cannot write megabytes of base64 or keep them, so as a tool the pictures go in and out as files: `image`
+ * and `backgroundImage` name files to read, and `output` the file to write.
+ */
+const SavedStyledShot = Schema.Struct({ ...StyledShot.fields, path: Schema.String })
+const StyledFiles = Schema.Struct({
+	image: Schema.optionalKey(
+		Schema.String.annotate({
+			description: "Absolute path of a picture to style instead of a page: a PNG, JPEG or WebP",
+		}),
+	),
+	backgroundImage: Schema.optionalKey(
+		Schema.String.annotate({ description: "Absolute path of a picture to use as the background" }),
+	),
+	output: Schema.optionalKey(
+		Schema.String.annotate({
+			description:
+				"Absolute path to save it at, ending .png, .jpg or .webp; default a new file in the temp directory",
+		}),
+	),
+})
+/** The styled shot's parameters as a tool: its request's, with the pictures as files and where to save. */
+const StyledParameters = Schema.Struct({
+	...Struct.omit(StyledShotRequest, ["image", "backgroundImage"]),
+	...StyledFiles.fields,
+})
+/** The request's answer as the client gives it: decoded already. */
+const StyledShotAnswer = Schema.toType(StyledShot)
+/** What a tool answers with: its request's answer, but for the styled shot, which is saved first. */
+type AnswerOf<Tag extends McpTag> = Tag extends "screenshot_styled"
+	? typeof SavedStyledShot.Type
+	: SuccessOf<Tag>
+
+/**
  * How each tool answers. Giving every tool one also leaves the output schemas out of `tools/list`, which
  * were most of its size; page text is marked untrusted, and a request that returns nothing says `ok`.
  */
@@ -266,6 +305,13 @@ const CONTENT = {
 			} as const,
 			{ type: "image", data: shot.image, mimeType: `image/${shot.format}` } as const,
 		]),
+	screenshot_styled: (shot) => [
+		{
+			type: "text",
+			text: `Saved ${shot.path} (${savedLine({ ...shot, bytes: shot.image.length })}, drawn in ${shot.ms} ms). A preview:`,
+		},
+		{ type: "image", data: shot.preview, mimeType: "image/jpeg" },
+	],
 	run_code: (result) => [
 		{
 			type: "text",
@@ -275,13 +321,13 @@ const CONTENT = {
 				...(result.logs.length === 0 ? [] : ["Logged:", untrusted(result.logs.join("\n"))]),
 			].join("\n"),
 		} as const,
-		...result.images.flatMap((image) => [
+		...shownToAgent(result.images).flatMap((image) => [
 			{ type: "text", text: image.label } as const,
 			{ type: "image", data: image.image, mimeType: `image/${image.format}` } as const,
 		]),
 	],
 	dialog: status,
-} satisfies { readonly [Tag in McpTag]: (success: SuccessOf<Tag>) => Content }
+} satisfies { readonly [Tag in McpTag]: (success: AnswerOf<Tag>) => Content }
 
 /** The MCP hints for what a request does: `destroy` is the only effect clients should confirm. */
 const EFFECT_HINTS = {
@@ -295,7 +341,25 @@ const asToolError = (error: ControlError) =>
 	new ControlError({ reason: error.reason, message: `${error.reason}: ${error.message}` })
 
 /** In code mode the agent gets only these: one script does what many tool calls would. */
-const CODE_MODE_TOOLS: ReadonlySet<ControlTag> = new Set(["run_code", "screenshot_devices"])
+const CODE_MODE_TOOLS: ReadonlySet<ControlTag> = new Set([
+	"run_code",
+	"screenshot_devices",
+	"screenshot_styled",
+])
+
+/**
+ * The pictures of a script's result an agent is shown. A styled shot comes as two, the picture and a
+ * small preview of it: the agent looks at the preview, and megabytes of PNG stay out of its context
+ * (`screenshot_styled` as a tool saves the picture to a file).
+ */
+export const shownToAgent = <Image extends { readonly label: string }>(
+	images: ReadonlyArray<Image>,
+): ReadonlyArray<Image> => {
+	const labels = new Set(images.map((image) => image.label))
+	return images.filter(
+		({ label }) => !(/(^|\.)image$/.test(label) && labels.has(label.replace(/image$/, "preview"))),
+	)
+}
 
 export const mcpLayer = (
 	profile: string,
@@ -312,9 +376,52 @@ export const mcpLayer = (
 					? [{ rpc, tag: rpc._tag }]
 					: [],
 			)
+			const invalid = (message: string) => new ControlError({ reason: "Invalid", message })
+			/**
+			 * Sends a styled shot's request with its pictures read from the files named, and saves the
+			 * answer where `output` says: only ever under a picture's name (`formatFor`).
+			 * BOUNDARY: the tool's parameters, decoded by its schema, of which the files are read here.
+			 */
+			const sendStyled = (params: unknown) =>
+				Effect.gen(function* () {
+					const { output, image, backgroundImage, ...look } = yield* Schema.decodeUnknownEffect(
+						StyledParameters,
+					)(params).pipe(Effect.mapError((error) => invalid(error.message)))
+					const format = yield* formatOrFail(output, look.format)
+					const shot = yield* send("screenshot_styled", {
+						...look,
+						format,
+						image: yield* readPicture(image),
+						backgroundImage: yield* readPicture(backgroundImage),
+					}).pipe(
+						Effect.flatMap((sent) => Schema.decodeUnknownEffect(StyledShotAnswer)(sent)),
+						Effect.orDie,
+					)
+					const path = resolve(
+						output ?? join(tmpdir(), `bark-shot-${Date.now()}.${extensionOf(format)}`),
+					)
+					yield* fs
+						.writeFile(path, shot.image)
+						.pipe(Effect.mapError((error) => invalid(`Cannot write ${path}: ${error.message}`)))
+					return { ...shot, path }
+				})
 			const tools: ReadonlyArray<Tool.Any> = rpcs.map(({ rpc, tag }) => {
 				const command = COMMANDS[tag]
 				const hints = EFFECT_HINTS[command.effect]
+				if (tag === "screenshot_styled")
+					// It writes a file, so it is not the read its request is.
+					return Tool.make(tag, {
+						description: command.description,
+						parameters: StyledParameters,
+						success: SavedStyledShot,
+						failure: ControlError,
+						failureMode: "error",
+					})
+						.annotate(Tool.Title, command.title)
+						.annotate(Tool.Readonly, false)
+						.annotate(Tool.Destructive, false)
+						.annotate(Tool.Idempotent, false)
+						.annotate(Tool.OpenWorld, command.web)
 				return Tool.make(tag, {
 					// The script's API, spelled out where the agent reads what the tool takes.
 					description:
@@ -348,7 +455,10 @@ export const mcpLayer = (
 							// them into this request's payload.
 							(params: unknown) =>
 								// SAFETY: see above; the tool's parameter schema is this request's payload schema.
-								send(tag, params as RequestPayload).pipe(
+								(tag === "screenshot_styled"
+									? sendStyled(params)
+									: send(tag, params as RequestPayload)
+								).pipe(
 									Effect.mapError(asToolError),
 									Effect.provideService(FileSystem.FileSystem, fs),
 								),

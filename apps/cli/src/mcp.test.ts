@@ -1,7 +1,7 @@
 import { type BrowserState, GroupId, TabId } from "@bark/protocol"
 import { Result } from "effect"
 import { describe, expect, it } from "vitest"
-import { parseCaps, slimState, statusLine } from "./mcp.ts"
+import { parseCaps, shownToAgent, slimState, statusLine } from "./mcp.ts"
 
 describe("parseCaps", () => {
 	it("always includes core, and adds the groups asked for", () => {
@@ -105,5 +105,23 @@ describe("statusLine", () => {
 
 	it("calls an empty title untitled", () => {
 		expect(statusLine({ ...status, title: "" }).startsWith("(untitled) — ")).toBe(true)
+	})
+})
+
+describe("shownToAgent", () => {
+	const labels = (...given: ReadonlyArray<string>) =>
+		shownToAgent(given.map((label) => ({ label }))).map((image) => image.label)
+
+	it("shows a styled shot's preview in place of its picture", () => {
+		expect(labels("image", "preview")).toEqual(["preview"])
+		expect(labels("shots[0].image", "shots[0].preview", "home")).toEqual(["shots[0].preview", "home"])
+	})
+
+	it("keeps a picture that has no preview beside it", () => {
+		expect(labels("image", "mobile 393×852", "other.preview")).toEqual([
+			"image",
+			"mobile 393×852",
+			"other.preview",
+		])
 	})
 })
