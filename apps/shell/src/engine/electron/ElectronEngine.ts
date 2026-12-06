@@ -25,6 +25,7 @@ import { release } from "node:os"
 import { join } from "node:path"
 import { Asked, appNameOf, appSchemeOf, askedFor } from "../../permissions.ts"
 import { makeIsUiDocument } from "../../ui-document.ts"
+import { NAVIGATIONS, withClientHints } from "../../client-hints.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "../Desktop.ts"
 import { floatPictureInPicture } from "./floating-pip.ts"
@@ -405,6 +406,12 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 		const native = electronSession.fromPartition(options.partition)
 		native.setUserAgent(chromeUserAgent(native.getUserAgent()))
+		const major = Number.parseInt(process.versions.chrome, 10)
+		native.webRequest.onBeforeSendHeaders(NAVIGATIONS, (details, callback) =>
+			callback({
+				requestHeaders: withClientHints(details.url, details.requestHeaders, major, process.platform),
+			}),
+		)
 		native.registerPreloadScript({ type: "frame", filePath: MEDIA_PRELOAD })
 		native.registerPreloadScript({ type: "frame", filePath: EXTENSION_PRELOAD })
 		native.registerPreloadScript({ type: "service-worker", filePath: EXTENSION_PRELOAD })
