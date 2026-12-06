@@ -20,8 +20,13 @@ import { installMenu } from "./menu.ts"
 import { Storage } from "./storage.ts"
 import { Telemetry, TelemetryExport } from "./telemetry.ts"
 import { Updater } from "./updater.ts"
+import { chromeUserAgent } from "./user-agent.ts"
 
 app.setName("Bark")
+// The session's user agent reaches the main frame's `navigator.userAgent` only: a cross-site frame, such as
+// Cloudflare's Turnstile, runs in its own process with the app's, and turns away a user agent other than the one
+// its requests send.
+app.userAgentFallback = chromeUserAgent(app.userAgentFallback)
 
 /**
  * Logs a failure that escaped everything else (`failures.ts`). Until the browser is up it goes to the
