@@ -1399,19 +1399,6 @@ ul {
 	height: 12px;
 }
 
-/* With nothing pinned there is no line, so the row folds away and Clear sits at New Tab's end. */
-.divider:not(:has(hr)) {
-	height: 0;
-	margin-block: 0;
-}
-
-.divider:not(:has(hr)) .clear {
-	top: 18px;
-	right: -2px;
-	z-index: 1;
-	translate: 0 -50%;
-}
-
 .tab-scroll:hover .clear,
 .clear:focus-visible {
 	opacity: 1;

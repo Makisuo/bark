@@ -1465,8 +1465,9 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		splits: model.browser?.splits ?? [],
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
-	// The line parts Pinned from Today, so with nothing pinned it goes; the row stays while Clear has work.
+	// The line parts Pinned from Today, and carries Clear: with nothing pinned it stays while Clear has work.
 	const parted = pinnedRows.length > 0 || folders.length > 0 || dragging
+	const clearable = clearedToday(today, model.browser?.splits ?? [], profile.activeTabId).length > 0
 	return h.div
 		.class("profile-pane", active && "active", profile.private && "private")
 		.attr("aria-label", profile.name)
@@ -1539,15 +1540,14 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 								? h.span.class("zone-hint").children("Drop here to pin")
 								: h.ul.class("tabs").children(PinnedRows(h, pinnedRows, null, pane)),
 						),
-					(parted || today.length > 0) &&
+					(parted || clearable) &&
 						h.div
 							.class("divider")
 							// Named only in the active pane: a view transition needs each name once.
 							.style({ viewTransitionName: active ? "divider" : "none" })
 							.children(
-								parted && h.hr,
-								clearedToday(today, model.browser?.splits ?? [], profile.activeTabId).length >
-									0 &&
+								h.hr,
+								clearable &&
 									h.button
 										.class("clear")
 										.on("click", AppMessage.ClickedClearToday())
