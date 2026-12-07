@@ -97,10 +97,17 @@ const brought = (count: number, one: string, many: string): ArcBrought => ({
 })
 
 /** What came over, in the order the summary lists it, leaving out what there was none of. */
-export const broughtOf = ({ favorites, pinned, extensions, cookies }: ArcDone): ReadonlyArray<ArcBrought> =>
+export const broughtOf = ({
+	favorites,
+	pinned,
+	profiles,
+	extensions,
+	cookies,
+}: ArcDone): ReadonlyArray<ArcBrought> =>
 	[
 		brought(favorites, "favorite", "favorites"),
 		brought(pinned, "pinned tab", "pinned tabs"),
+		brought(profiles, "new profile", "new profiles"),
 		brought(extensions, "extension", "extensions"),
 		brought(cookies, "cookie", "cookies"),
 	].filter(({ count }) => count > 0)

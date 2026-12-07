@@ -1,8 +1,10 @@
 /**
  * Importing from Arc: what the shell finds in Arc's sidebar (`StorableSidebar.json`) and profile and shows
- * in the import sheet, and how far the import has come. Bark has no spaces yet, so an import puts Arc's
- * Favorites in Favorites and the chosen spaces' pinned tabs in Pinned, in their folders as in Arc. Its
- * cookies come over first, so the tabs open signed in, and its Web Store extensions are installed again.
+ * in the import sheet, and how far the import has come. Bark's profiles are its spaces, so each chosen
+ * space comes over as a profile of its own (the one of its name, the one on screen, or a new one, in its
+ * name, emoji and theme) with its pinned tabs in Pinned, in their folders as in Arc, and Arc's Favorites go
+ * to the profile on screen. Its cookies come over first, into each of those profiles, so the tabs open
+ * signed in, and its Web Store extensions are installed again in each.
  */
 import { Schema } from "effect"
 
@@ -86,13 +88,15 @@ export const ArcImport = Schema.TaggedUnion({
 	 */
 	Importing: { step: ArcImportStep, finished: Schema.Int, total: Schema.Int },
 	/**
-	 * How many tabs were added to each zone and how many skipped as already in Bark, how many cookies and
+	 * How many tabs were added to each zone and how many skipped as already in Bark, how many profiles
+	 * were made for spaces, how many cookies and
 	 * extensions came over, and a sentence for each part that failed (a refused Keychain, an extension
 	 * the Web Store no longer has).
 	 */
 	Done: {
 		favorites: Schema.Int,
 		pinned: Schema.Int,
+		profiles: Schema.Int,
 		skipped: Schema.Int,
 		cookies: Schema.Int,
 		extensions: Schema.Int,

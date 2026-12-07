@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { FolderId, TabId } from "@bark/protocol"
-import { importPlan, parseArcSidebar } from "./arc.ts"
+import { importPlan, parseArcSidebar, spaceHomes } from "./arc.ts"
 import { type PinnedTree, placeInPath } from "./pinned.ts"
 
 const tab = (id: string, url: string, title: string | null = null) => [
@@ -116,20 +116,40 @@ describe("parseArcSidebar", () => {
 describe("importPlan", () => {
 	it("opens each URL once, skipping what Bark has and the spaces not chosen", () => {
 		if (library === null) throw new Error("the fixture did not parse")
+		const taken = new Set(["https://draft.example"])
 		const plan = importPlan(
 			library,
 			{ favorites: true, spaceIds: ["work"], cookies: false, extensionIds: [] },
-			new Set(["https://draft.example"]),
+			() => taken,
 		)
 		expect({
 			favorites: plan.favorites.map(({ url, title }) => ({ url, title })),
-			pinned: plan.pinned.map(({ url, title }) => ({ url, title })),
+			spaces: plan.spaces.map(({ space, pinned }) => [space.id, pinned.map(({ url }) => url)]),
 			skipped: plan.skipped,
 		}).toEqual({
 			favorites: [{ url: "https://mail.example", title: "Saved fav" }],
-			pinned: [{ url: "https://spec.example", title: "The spec" }],
+			spaces: [["work", ["https://spec.example"]]],
 			skipped: 2,
 		})
+	})
+
+	it("keeps each space's tabs apart, bringing a URL once to each profile", () => {
+		if (library === null) throw new Error("the fixture did not parse")
+		const perSpace = new Map<string | null, Set<string>>()
+		const plan = importPlan(
+			library,
+			{ favorites: false, spaceIds: ["work", "home"], cookies: false, extensionIds: [] },
+			(spaceId) => {
+				const known = perSpace.get(spaceId) ?? new Set<string>()
+				perSpace.set(spaceId, known)
+				return known
+			},
+		)
+		expect(plan.spaces.map(({ space, pinned }) => [space.id, pinned.length > 0])).toEqual([
+			["work", true],
+			["home", false],
+		])
+		expect(plan.skipped).toBe(0)
 	})
 
 	it("brings nothing when nothing is chosen", () => {
@@ -138,13 +158,40 @@ describe("importPlan", () => {
 			importPlan(
 				library,
 				{ favorites: false, spaceIds: [], cookies: false, extensionIds: [] },
-				new Set(),
+				() => new Set(),
 			),
 		).toEqual({
 			favorites: [],
-			pinned: [],
+			spaces: [],
 			skipped: 0,
 		})
+	})
+})
+
+describe("spaceHomes", () => {
+	const space = (id: string, title: string) => ({ id, title, icon: null, colors: [], pinned: [] })
+	const main = { name: "Main" }
+	const work = { name: "work" }
+
+	it("sends a space to the profile of its name, the first other one to the profile on screen, the rest to new ones", () => {
+		const homes = spaceHomes(
+			[space("a", "Personal"), space("b", "Work"), space("c", "Side")],
+			[main, work],
+			main,
+		)
+		expect([...homes]).toEqual([
+			["a", main],
+			["b", work],
+			["c", null],
+		])
+	})
+
+	it("makes a new profile for each when the profile on screen is one a space is named after", () => {
+		const homes = spaceHomes([space("a", "Personal"), space("b", "Main")], [main], main)
+		expect([...homes]).toEqual([
+			["a", null],
+			["b", main],
+		])
 	})
 })
 
@@ -154,10 +201,10 @@ describe("importing Arc's folders", () => {
 		const plan = importPlan(
 			library,
 			{ favorites: false, spaceIds: ["work"], cookies: false, extensionIds: [] },
-			new Set(),
+			() => new Set(),
 		)
 		const made = new Map<string, FolderId>()
-		const tree = plan.pinned.reduce<PinnedTree>(
+		const tree = (plan.spaces[0]?.pinned ?? []).reduce<PinnedTree>(
 			(each, item, index) =>
 				placeInPath(each, TabId.make(String(index)), item.folders, made, () =>
 					FolderId.make(`folder-${made.size}`),

@@ -228,9 +228,12 @@ export class Arc extends Context.Service<Arc>()("bark/Arc", {
 			Effect.withSpan("Arc.safeStoragePassword"),
 		)
 
-		/** Copies Arc's cookies into Bark with `setCookie`, and says how many were set. */
+		/**
+		 * Copies Arc's cookies into each of Bark's profiles that `setCookies` sets them in, asking the
+		 * Keychain once, and says how many were set in the one that took the most.
+		 */
 		const importCookies = Effect.fn("Arc.importCookies")(function* (
-			setCookie: (details: CookieDetails) => Effect.Effect<void, unknown>,
+			setCookies: ReadonlyArray<(details: CookieDetails) => Effect.Effect<void, unknown>>,
 		) {
 			const password = yield* safeStoragePassword
 			const key = cookieKey(password)
@@ -248,16 +251,18 @@ export class Arc extends Context.Service<Arc>()("bark/Arc", {
 				return yield* new ArcImportProblem({
 					message: "Sign-ins weren't imported: Arc's cookies couldn't be decrypted.",
 				})
-			const set = yield* Effect.forEach(
-				cookies,
-				(details) =>
-					setCookie(details).pipe(
-						Effect.as(1),
-						Effect.orElseSucceed(() => 0),
-					),
-				{ concurrency: 32 },
+			const counts = yield* Effect.forEach(setCookies, (setCookie) =>
+				Effect.forEach(
+					cookies,
+					(details) =>
+						setCookie(details).pipe(
+							Effect.as(1),
+							Effect.orElseSucceed(() => 0),
+						),
+					{ concurrency: 32 },
+				).pipe(Effect.map((set) => set.reduce((sum: number, each) => sum + each, 0))),
 			)
-			return set.reduce((sum: number, each) => sum + each, 0)
+			return Math.max(0, ...counts)
 		})
 
 		return { directory, sidebarFile, readLibrary, importCookies }

@@ -47,6 +47,7 @@ const done = (counts: Partial<ArcDone>): ArcDone => ({
 	_tag: "Done",
 	favorites: 0,
 	pinned: 0,
+	profiles: 0,
 	skipped: 0,
 	cookies: 0,
 	extensions: 0,

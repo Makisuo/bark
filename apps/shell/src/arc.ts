@@ -212,22 +212,49 @@ const dedupe = (items: ReadonlyArray<ArcItem>): ReadonlyArray<ArcItem> => {
 }
 
 /**
- * The tabs to open for what the user chose, Favorites first: each URL once, none already in Bark
- * (`existing`), with how many were skipped for being there. They keep Arc's titles and icons, which the
- * sidebar shows until each is first visited.
+ * Where each chosen space goes in Bark, whose profiles are Arc's spaces: into the profile of the same name
+ * (so importing again fills the same ones), else the first such space into the profile on screen
+ * (`current`) when no space took it by name, and each other into a new profile (`null`) made after it.
+ */
+export const spaceHomes = <P extends { readonly name: string }>(
+	spaces: ReadonlyArray<ArcSpace>,
+	profiles: ReadonlyArray<P>,
+	current: P,
+): ReadonlyMap<string, P | null> => {
+	const byName = (space: ArcSpace) =>
+		profiles.find((profile) => profile.name.trim().toLowerCase() === space.title.trim().toLowerCase())
+	let currentFree = !spaces.some((space) => byName(space) === current)
+	return new Map(
+		spaces.map((space) => {
+			const named = byName(space)
+			if (named !== undefined) return [space.id, named]
+			if (currentFree) {
+				currentFree = false
+				return [space.id, current]
+			}
+			return [space.id, null]
+		}),
+	)
+}
+
+/**
+ * The tabs to open for what the user chose, Favorites first and then each chosen space's pinned tabs, in
+ * Arc's order of spaces. A URL comes once to each place it goes, and not at all where Bark has it:
+ * `takenIn` gives the URLs already in the place Favorites (`null`) or a space (its id) go to, the same set
+ * for two that go to one profile. They keep Arc's titles and icons, which the sidebar shows until each is
+ * first visited. `skipped` is how many were left out for being there.
  */
 export const importPlan = (
 	library: ArcSidebar,
 	selection: ArcSelection,
-	existing: ReadonlySet<string>,
+	takenIn: (spaceId: string | null) => Set<string>,
 ): {
 	readonly favorites: ReadonlyArray<ArcItem>
-	readonly pinned: ReadonlyArray<ArcItem>
+	readonly spaces: ReadonlyArray<{ readonly space: ArcSpace; readonly pinned: ReadonlyArray<ArcItem> }>
 	readonly skipped: number
 } => {
-	const taken = new Set(existing)
 	let skipped = 0
-	const take = (items: ReadonlyArray<ArcItem>) =>
+	const take = (items: ReadonlyArray<ArcItem>, taken: Set<string>) =>
 		items.flatMap((item) => {
 			if (taken.has(item.url)) {
 				skipped += 1
@@ -236,8 +263,10 @@ export const importPlan = (
 			taken.add(item.url)
 			return [item]
 		})
-	const favorites = selection.favorites ? take(library.favorites) : []
+	const favorites = selection.favorites ? take(library.favorites, takenIn(null)) : []
 	const chosen = new Set(selection.spaceIds)
-	const pinned = take(library.spaces.filter(({ id }) => chosen.has(id)).flatMap((space) => space.pinned))
-	return { favorites, pinned, skipped }
+	const spaces = library.spaces
+		.filter(({ id }) => chosen.has(id))
+		.map((space) => ({ space, pinned: take(space.pinned, takenIn(space.id)) }))
+	return { favorites, spaces, skipped }
 }

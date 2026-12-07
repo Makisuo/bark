@@ -982,6 +982,7 @@ const REHEARSED_DONE: ArcDone = {
 	_tag: "Done",
 	favorites: 1,
 	pinned: 1,
+	profiles: 1,
 	skipped: 1,
 	cookies: 1,
 	extensions: 1,

@@ -67,7 +67,7 @@ import {
 	nextProfileName,
 	nextProfileTheme,
 	type PermissionSetting,
-	type ProfileIcon,
+	ProfileIcon,
 	ProfileId,
 	profileStep,
 	type Rect,
@@ -129,7 +129,7 @@ import {
 } from "effect"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
-import { arcThemes } from "./arc-themes.ts"
+import { arcThemeId, arcThemes } from "./arc-themes.ts"
 import { CLI_LINK, CommandLineTool, MCP_ADD_COMMAND } from "./cli-install.ts"
 import {
 	applyCssScript,
@@ -141,7 +141,7 @@ import {
 	withoutBoost,
 	withZap,
 } from "./boosts.ts"
-import { importPlan } from "./arc.ts"
+import { importPlan, spaceHomes } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
 import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
 import { Chromium } from "./chromium-import.ts"
@@ -4604,21 +4604,46 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * Brings over what the user chose from Arc, in this order: the cookies, so the tabs open signed in;
-		 * the extensions, from the Web Store; then Arc's Favorites as Favorites and the spaces' pinned tabs
-		 * as Pinned, in the background, skipping what Bark already has. Each part that fails is a problem
-		 * the sheet lists; the rest still comes over.
+		 * Brings over what the user chose from Arc, in this order: a profile for each chosen space that has
+		 * none (`spaceHomes`), in its name, emoji and Arc theme; the cookies, into each profile a space goes
+		 * to, so the tabs open signed in; the extensions, from the Web Store, into each of them; then Arc's
+		 * Favorites as Favorites of the profile on screen and each space's pinned tabs as Pinned of its own
+		 * profile, in the background, skipping what each already has. Each part that fails is a problem the
+		 * sheet lists; the rest still comes over.
 		 */
 		const importFromArc = (selection: ArcSelection) => {
 			if (arcImport?._tag !== "Ready" || arcImporting) return
 			const library: ArcLibrary = arcImport.library
-			// Everything goes to the profile on screen now, even if another is switched to meanwhile.
+			// Favorites, and a space no profile is named after, go to the profile on screen now, even if
+			// another is switched to meanwhile.
 			const target = profile
-			const withCookies = selection.cookies && library.cookies !== null
-			const extensionsToInstall = library.extensions.filter(
-				({ id }) => selection.extensionIds.includes(id) && !target.session.extensions.has(id),
+			const chosen = library.spaces.filter(
+				(space) => selection.spaceIds.includes(space.id) && space.pinned.length > 0,
 			)
-			const total = (withCookies ? 1 : 0) + extensionsToInstall.length + 1
+			const homes = spaceHomes(
+				chosen,
+				profiles.filter((each) => !each.private),
+				target,
+			)
+			const newSpaces = chosen.filter((space) => homes.get(space.id) === null)
+			const made = new Map<string, Profile>()
+			const homeOf = (spaceId: string): Profile => homes.get(spaceId) ?? made.get(spaceId) ?? target
+			const withCookies = selection.cookies && library.cookies !== null
+			const extensionsChosen = library.extensions.filter(({ id }) =>
+				selection.extensionIds.includes(id),
+			)
+			const existingHomes = [
+				...new Set([target, ...chosen.flatMap((space) => homes.get(space.id) ?? [])]),
+			]
+			const total =
+				(withCookies ? 1 : 0) +
+				existingHomes.reduce(
+					(count, owner) =>
+						count + extensionsChosen.filter(({ id }) => !owner.session.extensions.has(id)).length,
+					0,
+				) +
+				newSpaces.length * extensionsChosen.length +
+				1
 			let finished = 0
 			const progress = (step: ArcImportStep) => {
 				arcImport = ArcImport.cases.Importing.make({ step, finished, total })
@@ -4627,10 +4652,48 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			arcImporting = true
 			const program = Effect.gen(function* () {
 				const problems: Array<string> = []
+				if (newSpaces.length > 0) {
+					// A new profile wears its space's theme when Arc's file has one, and the next preset when not.
+					const sidebar = yield* arc.sidebarFile
+					const found = Option.isSome(sidebar)
+						? yield* arcThemesIn(sidebar.value).pipe(Effect.orElseSucceed(() => Option.none()))
+						: Option.none()
+					const wanted = new Set(newSpaces.map((space) => arcThemeId(space.id)))
+					const spaceThemes = Option.getOrElse(found, () => []).filter(({ id }) => wanted.has(id))
+					// The Private profile's theme is never kept, so its themes are not changed while it shows.
+					const themed = profile.private ? [] : spaceThemes
+					if (themed.length > 0) {
+						themes = addThemes(themes, themed)
+						saveThemes()
+					}
+					const themedIds = new Set(themed.map(({ id }) => id))
+					for (const space of newSpaces) {
+						if (tearingDown()) break
+						const { owner, ready } = yield* Effect.suspend(() =>
+							startProfile({
+								id: ProfileId.make(randomUUID().slice(0, 8)),
+								name: space.title,
+								themeId: themedIds.has(arcThemeId(space.id))
+									? arcThemeId(space.id)
+									: nextProfileTheme(profiles.map((each) => each.themeId)),
+								icon:
+									space.icon === null
+										? nextProfileIcon(profiles.map((each) => each.icon))
+										: ProfileIcon.cases.Emoji.make({ emoji: space.icon }),
+							}),
+						).pipe(profileStarts.withPermit)
+						// Its extensions host must be up before extensions are installed into it.
+						yield* Effect.ignore(ready)
+						made.set(space.id, owner)
+					}
+					saveProfiles()
+					publish()
+				}
+				const homesNow = [...new Set([target, ...chosen.map((space) => homeOf(space.id))])]
 				let cookies = 0
 				if (withCookies) {
 					progress("Cookies")
-					cookies = yield* arc.importCookies(target.session.setCookie).pipe(
+					cookies = yield* arc.importCookies(homesNow.map((owner) => owner.session.setCookie)).pipe(
 						Effect.catchTag("ArcImportProblem", ({ message }) => {
 							problems.push(message)
 							return Effect.succeed(0)
@@ -4638,43 +4701,70 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					)
 					finished += 1
 				}
-				let extensions = 0
-				for (const { id, name } of extensionsToInstall) {
-					progress("Extensions")
-					const installed = yield* target.session.extensions.install(id).pipe(
-						Effect.as(true),
-						Effect.orElseSucceed(() => false),
-					)
-					if (installed) extensions += 1
-					else problems.push(`${name} couldn't be installed from the Chrome Web Store.`)
-					finished += 1
-				}
-				progress("Tabs")
-				const plan = importPlan(
-					library,
-					selection,
-					new Set([...tabs.values()].filter((open) => open.profile === target).map(urlOf)),
-				)
-				// The window closing, or the profile deleted, while the cookies and extensions came over
-				// leaves nowhere to add the tabs.
-				if (!tearingDown() && profiles.includes(target)) {
-					for (const item of plan.favorites) addSleepingTab(target, "Favorite", item)
-					// Arc's folders come over as folders, each made when its first tab comes.
-					const made = new Map<string, FolderId>()
-					for (const item of plan.pinned) {
-						const tab = addSleepingTab(target, "Pinned", item)
-						target.pinnedTree = placeInPath(target.pinnedTree, tab, item.folders, made, () =>
-							FolderId.make(randomUUID()),
+				const installed = new Set<string>()
+				const failed = new Set<string>()
+				for (const owner of homesNow)
+					for (const { id, name } of extensionsChosen) {
+						if (owner.session.extensions.has(id)) continue
+						progress("Extensions")
+						const ok = yield* owner.session.extensions.install(id).pipe(
+							Effect.as(true),
+							Effect.orElseSucceed(() => false),
 						)
+						if (ok) installed.add(id)
+						else if (!failed.has(id)) {
+							failed.add(id)
+							problems.push(`${name} couldn't be installed from the Chrome Web Store.`)
+						}
+						finished += 1
 					}
-					settlePinned(target)
+				progress("Tabs")
+				// Each profile's URLs, once: a space that goes where the Favorites or another space go
+				// skips what they brought too.
+				const taken = new Map<Profile, Set<string>>()
+				const takenOf = (owner: Profile) => {
+					const known = taken.get(owner)
+					if (known !== undefined) return known
+					const urls = new Set(
+						[...tabs.values()].filter((open) => open.profile === owner).map(urlOf),
+					)
+					taken.set(owner, urls)
+					return urls
+				}
+				const plan = importPlan(library, selection, (spaceId) =>
+					takenOf(spaceId === null ? target : homeOf(spaceId)),
+				)
+				let favorites = 0
+				let pinned = 0
+				// The window closing, or a profile deleted, while the cookies and extensions came over leaves
+				// nowhere to add its tabs.
+				if (!tearingDown()) {
+					if (profiles.includes(target)) {
+						for (const item of plan.favorites) addSleepingTab(target, "Favorite", item)
+						favorites = plan.favorites.length
+					}
+					// Arc's folders come over as folders, each made when its first tab comes.
+					const folders = new Map<string, FolderId>()
+					for (const { space, pinned: items } of plan.spaces) {
+						const owner = homeOf(space.id)
+						if (!profiles.includes(owner)) continue
+						for (const item of items) {
+							const tab = addSleepingTab(owner, "Pinned", item)
+							owner.pinnedTree = placeInPath(owner.pinnedTree, tab, item.folders, folders, () =>
+								FolderId.make(randomUUID()),
+							)
+						}
+						settlePinned(owner)
+						pinned += items.length
+					}
 				}
 				arcImport = ArcImport.cases.Done.make({
-					favorites: plan.favorites.length,
-					pinned: plan.pinned.length,
+					favorites,
+					pinned,
+					profiles: made.size,
 					skipped: plan.skipped,
 					cookies,
-					extensions,
+					extensions: installed.size,
 					problems,
 				})
 			}).pipe(
