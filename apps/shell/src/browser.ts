@@ -2750,26 +2750,81 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		/** Tabs closing once their page has run its `beforeunload`, each with the deadline that closes it anyway. */
 		const unloading = new Map<TabId, ReturnType<typeof setTimeout>>()
+		/** Of those, the Favorites and Pinned tabs, which keep their place once their page goes (`rest`). */
+		const resting = new Set<TabId>()
+
+		/** Whether closing the tab only puts it to sleep: Favorites and Pinned tabs stay, as in Arc. */
+		const keepsPlace = (id: TabId) => {
+			const zone = placeOf(id)?.zone
+			return zone === "Favorite" || zone === "Pinned"
+		}
 
 		/**
 		 * Closes the tab as a person closing it does: its page may first ask to stay ("Leave site?"), so the
 		 * close goes through Chromium, which destroys the page once it may go, and its `destroyed` closes the
 		 * tab. A sleeping tab has no page to ask; a page that has not answered in a moment is closed anyway,
-		 * as Chrome closes a page that hangs.
+		 * as Chrome closes a page that hangs. A Favorite or Pinned tab is not taken away: it goes to sleep.
 		 */
 		const closeAsking = (id: TabId) => {
 			const open = tabs.get(id)
 			if (open === undefined || unloading.has(id)) return
+			const keeps = keepsPlace(id)
 			const contents = live(open)
-			if (contents === undefined) return close(id)
+			if (contents === undefined) return keeps ? rest(open) : close(id)
+			if (keeps) {
+				// Kept now, while the page can still say where it is: it is gone by the time it rests.
+				open.url = urlOf(open)
+				open.title = titleOf(open)
+				open.history = historyOf(open)
+				resting.add(id)
+			}
 			unloading.set(
 				id,
 				setTimeout(() => {
 					unloading.delete(id)
-					close(id)
+					finishClosing(id)
 				}, UNLOAD_DEADLINE_MS),
 			)
 			contents.close(true)
+		}
+
+		/** Ends a close its page let go of: a Favorite or Pinned tab rests, any other is closed. */
+		const finishClosing = (id: TabId) => {
+			const open = tabs.get(id)
+			if (open !== undefined && resting.has(id)) rest(open)
+			else close(id)
+		}
+
+		/**
+		 * Puts a closed Favorite or Pinned tab to sleep where it is, and shows the tab after it in its place,
+		 * as closing it would.
+		 */
+		const rest = (open: OpenTab) => {
+			const id = open.id
+			clearTimeout(unloading.get(id))
+			unloading.delete(id)
+			resting.delete(id)
+			const owner = open.profile
+			const wasActive = owner.activeTabId === id
+			const split = owner.splits.find((each) => each.tabs.includes(id))
+			leaveSplit(owner, id)
+			const neighbours = split?.tabs.filter((tab) => tab !== id) ?? []
+			const nextActive =
+				neighbours[Math.min(split?.tabs.indexOf(id) ?? 0, neighbours.length - 1)] ??
+				withoutTab(owner.order, owner.activeTabId, id).activeTabId
+			closePage(open)
+			if (peek?.opener === id && overlay?._tag === "Peek") closeOverlay()
+			if (wasActive) {
+				owner.activeTabId = null
+				if (nextActive !== null && owner === profile) select(nextActive)
+				else if (nextActive !== null) owner.activeTabId = nextActive
+				else if (owner === profile) {
+					if (overlay?._tag === "SiteControls" || overlay?._tag === "Find") closeOverlay()
+					layout()
+				}
+			} else if (owner === profile) layout()
+			syncPrompt()
+			publish()
 		}
 
 		/** Asks whether to leave a page whose `beforeunload` wants to stay; `true` to leave. */
@@ -2828,6 +2883,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (open === undefined) return
 			clearTimeout(unloading.get(id))
 			unloading.delete(id)
+			resting.delete(id)
 			// Out of the map first: the extensions' `removeTab` below calls back into this.
 			tabs.delete(id)
 			const owner = open.profile
@@ -3801,6 +3857,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					// Stay: a close waiting on the page is called off.
 					clearTimeout(unloading.get(open.id))
 					unloading.delete(open.id)
+					resting.delete(open.id)
 					return false
 				},
 			})
@@ -3935,7 +3992,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					Destroyed: () =>
 						Effect.sync(() => {
 							stopAskingAboutHang(open.id)
-							if (open.contents === contents) close(open.id)
+							if (open.contents === contents) finishClosing(open.id)
 						}),
 				})
 			open.watcher = watch(contents, handle)
