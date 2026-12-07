@@ -902,6 +902,11 @@ const createPageView = (session: Session, runFork: <A, E>(effect: Effect.Effect<
 	)
 	const contents = view.page
 	const webContents = nativeView(view).webContents
+	// Electron turns off pinching to zoom, which Chrome has; a new document's renderer may start without the
+	// limits, so they are set again on every navigation.
+	const allowPinch = () => void webContents.setVisualZoomLevelLimits(1, 3).catch(() => undefined)
+	allowPinch()
+	webContents.on("did-navigate", allowPinch)
 	// Electron cancels a request to sign in that nobody answers.
 	webContents.on("login", (event, details, authInfo, callback) => {
 		event.preventDefault()
