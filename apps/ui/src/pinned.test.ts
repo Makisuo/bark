@@ -30,6 +30,7 @@ const tab = (id: string, folder: string | null = null): Tab => ({
 	waking: false,
 	snapshot: null,
 	certificateError: false,
+	name: null,
 })
 
 const folder = (id: string, parent: string | null, at: number, collapsed = false): PinnedFolder => ({
@@ -96,6 +97,17 @@ describe("dropping", () => {
 		)
 		expect(slotOnFolder(folders[1]!, 1, 0.1)).toEqual(
 			DropSlot.cases.Pinned.make({ folder: FolderId.make("Work"), index: 1 }),
+		)
+	})
+
+	it("gives the top half of a first folder's header to the place before it", () => {
+		const first = folder("Top", null, 0)
+		expect(slotOnFolder(first, 0, 0.45)).toEqual(DropSlot.cases.Pinned.make({ folder: null, index: 0 }))
+		expect(slotOnFolder(first, 0, 0.6)).toEqual(
+			DropSlot.cases.Into.make({ folder: FolderId.make("Top") }),
+		)
+		expect(slotOnFolder(first, 1, 0.45)).toEqual(
+			DropSlot.cases.Into.make({ folder: FolderId.make("Top") }),
 		)
 	})
 

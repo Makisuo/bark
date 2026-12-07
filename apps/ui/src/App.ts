@@ -48,6 +48,7 @@ import {
 	type Tab,
 	type TabGroup,
 	type PageProblem,
+	TAB_NAME_MAX,
 	TabId,
 	TabZone,
 	type UpdateState,
@@ -152,6 +153,11 @@ const AppMessage = UiSchema.TaggedEnum({
 	PressedEnterInFolderName: {},
 	PressedEscapeInFolderName: {},
 	BlurredFolderName: {},
+	DoubleClickedTab: { id: TabId },
+	TypedTabName: { value: Schema.String },
+	PressedEnterInTabName: {},
+	PressedEscapeInTabName: {},
+	BlurredTabName: {},
 	ClickedSpace: {},
 	EnteredBucket: {},
 	LeftBucket: {},
@@ -607,6 +613,9 @@ const NewMenuButton = Html.ref("App.newMenu", "button")
 /** The Pinned folder's name being typed, which the sidebar edits in place of the name. */
 const FolderNameInput = Html.ref("App.folderName", "input")
 
+/** The Favorite or Pinned tab's name being typed (Rename Tab…), in place of its title. */
+const TabNameInput = Html.ref("App.tabName", "input")
+
 const AppModel = Schema.Struct({
 	browser: Schema.NullOr(BrowserState),
 	/** The tab or folder being dragged around the sidebar, which shows the empty zones it could land in. */
@@ -644,6 +653,12 @@ const AppModel = Schema.Struct({
 	 * not edited again.
 	 */
 	renamed: Schema.NullOr(FolderId),
+	/** The tab whose name is being edited here: `BrowserState.renamingTab` until it is done. */
+	renamingTab: Schema.NullOr(TabId),
+	/** The tab's name typed so far, or `null` while it is the tab's own. */
+	tabName: Schema.NullOr(Schema.String),
+	/** The tab whose new name was just sent: not edited again until the shell stops naming it. */
+	renamedTab: Schema.NullOr(TabId),
 })
 type AppModel = typeof AppModel.Type
 
@@ -658,9 +673,9 @@ type H = Component.Helper<typeof AppDef>
 const arrangementOf = (browser: BrowserState) =>
 	[
 		...browser.tabs.map((tab) => `${tab.zone}:${tab.folder ?? ""}:${tab.id}`),
-		...browser.folders.map(
-			(folder) => `${folder.id}:${folder.parent ?? ""}:${folder.at}:${folder.collapsed ? "-" : "+"}`,
-		),
+		// A folder collapsing or expanding is not a change of arrangement: its rows fold away in place
+		// (`.pinned-folder-body`), with the rows below following them down or up, rather than gliding.
+		...browser.folders.map((folder) => `${folder.id}:${folder.parent ?? ""}:${folder.at}`),
 	].join(" ")
 
 const inZone = (browser: BrowserState | null, zone: TabZone) =>
@@ -734,6 +749,44 @@ const endRename = (model: AppModel) => {
 	const folder = model.browser?.folders.find((each) => each.id === id)
 	return send(ShellCommand.cases.RenameFolder.make({ id, name: model.folderName ?? folder?.name ?? "" }))
 }
+
+/** The tab name to send when its editing ends: what was typed, or the name it showed. */
+const endTabRename = (model: AppModel) => {
+	const id = model.renamingTab
+	if (id === null) return null
+	const tab = model.browser?.tabs.find((each) => each.id === id)
+	const name = model.tabName ?? (tab === undefined ? "" : titleOf(tab))
+	return send(ShellCommand.cases.RenameTab.make({ id, name }))
+}
+
+/**
+ * The field a Favorite's or Pinned tab's name is typed into while it is renamed: Enter keeps what was
+ * typed, Escape the name it had, and an empty name gives it back its page's title.
+ */
+const TabNameField = (h: H, tab: Tab, typed: string | null) =>
+	h.input
+		.ref(TabNameInput)
+		.class("tab-name-input")
+		.attrs({
+			type: "text",
+			"aria-label": "Tab Name",
+			placeholder: tab.title === "" ? "Tab Name" : tab.title,
+			spellcheck: "false",
+			autocomplete: "off",
+			maxlength: String(TAB_NAME_MAX),
+		})
+		.value(typed ?? titleOf(tab))
+		.on("input", ({ value }) => AppMessage.TypedTabName({ value }))
+		.on("keydown", ({ key, composing }) =>
+			composing
+				? undefined
+				: key === "Enter"
+					? AppMessage.PressedEnterInTabName()
+					: key === "Escape"
+						? AppMessage.PressedEscapeInTabName()
+						: undefined,
+		)
+		.on("blur", AppMessage.BlurredTabName())
 
 /**
  * The drag source and drop target every tab is: `slotAt` says where a drop on it lands, from where the
@@ -849,6 +902,9 @@ interface Pane {
 	/** The folder whose name is being edited, in the active pane, and the name typed so far. */
 	readonly renaming: FolderId | null
 	readonly folderName: string | null
+	/** The tab whose name is being edited, in the active pane, and the name typed so far. */
+	readonly renamingTab: TabId | null
+	readonly tabName: string | null
 	/** The tabs agents are acting on, which are marked. */
 	readonly driving: ReadonlyArray<TabId>
 	/** How the mark on those tabs is coloured. */
@@ -867,6 +923,7 @@ interface Pane {
  */
 const rowDeps = (tab: Tab, pane: Pane, drop: string | false) => [
 	tab.id === pane.activeTabId,
+	tab.id === pane.renamingTab && `edit:${pane.tabName ?? ""}`,
 	drivenOf(pane, tab) && `${pane.orb.color}|${pane.orb.light}`,
 	pane.named(tab.id),
 	drop,
@@ -955,27 +1012,37 @@ const TabRowOf = (h: H, tab: Tab, pane: Pane, drop: string | false, slotAt: (box
 		slotAt,
 		pane.named(tab.id),
 	).children(
-		h.button
-			.class("tab-select")
-			.attr("title", tab.url)
-			.attr("data-select-tab", tab.id)
-			.on("click", AppMessage.ClickedTab({ id: tab.id }))
-			.children(
-				Favicon(h, tab),
-				h.span.class("tab-title").children(titleOf(tab)),
-				drivenOf(pane, tab) &&
-					h.span
-						.class("tab-agent")
-						.attr("title", "An agent is acting on this tab")
-						.children(AgentOrb(h, pane.orb)),
-			),
-		TabSound(h, tab),
-		h.button
-			.class("tab-close")
-			.attr("aria-label", `Close ${titleOf(tab)}`)
-			.on("click", AppMessage.ClickedCloseTab({ id: tab.id }))
-			.children(Icon(h, "close")),
+		...(pane.renamingTab === tab.id
+			? [h.span.class("tab-rename").children(Favicon(h, tab), TabNameField(h, tab, pane.tabName))]
+			: TabRowContent(h, tab, pane)),
 	)
+
+/** A tab row's button, with its icon and title, its speaker, and its close button. */
+const TabRowContent = (h: H, tab: Tab, pane: Pane) => [
+	h.button
+		.class("tab-select")
+		.attr("title", tab.url)
+		.attr("data-select-tab", tab.id)
+		.on("click", AppMessage.ClickedTab({ id: tab.id }))
+		.on("dblclick", () =>
+			tab.zone === "Pinned" ? AppMessage.DoubleClickedTab({ id: tab.id }) : undefined,
+		)
+		.children(
+			Favicon(h, tab),
+			h.span.class("tab-title").children(titleOf(tab)),
+			drivenOf(pane, tab) &&
+				h.span
+					.class("tab-agent")
+					.attr("title", "An agent is acting on this tab")
+					.children(AgentOrb(h, pane.orb)),
+		),
+	TabSound(h, tab),
+	h.button
+		.class("tab-close")
+		.attr("aria-label", `Close ${titleOf(tab)}`)
+		.on("click", AppMessage.ClickedCloseTab({ id: tab.id }))
+		.children(Icon(h, "close")),
+]
 
 /** The speaker on a row whose page is making sound, or is muted: a click mutes it, or lets it be heard. */
 const TabSound = (h: H, tab: Tab) =>
@@ -1257,24 +1324,48 @@ function FolderView(
 				.on("contextmenu", AppMessage.RightClickedFolder({ id: folder.id }), { preventDefault: true })
 				.style({ viewTransitionName: pane.named(folder.id) ? `folder-${folder.id}` : "none" })
 				.children(FolderHeading(h, folder, pane)),
+			// What it holds stays drawn while it is collapsed, folded to nothing, so it opens and closes
+			// in place. Folded, it takes no pointer or keyboard, and none of it glides or takes a drop.
+			h.div
+				.class("pinned-folder-body")
+				.prop("inert", folder.collapsed)
+				.children(
+					h.div
+						.class("pinned-folder-clip")
+						.children(
+							h.ul
+								.class("tabs pinned-folder-children")
+								.children(
+									children.length === 0
+										? h.li
+												.class("pinned-folder-empty-row")
+												.children(
+													DropZone(
+														h.div.class("pinned-folder-empty"),
+														DropSlot.cases.Into.make({ folder: folder.id }),
+													).children("Empty"),
+												)
+										: PinnedRows(
+												h,
+												children,
+												folder.id,
+												folder.collapsed ? foldedPane(pane) : pane,
+											),
+								),
+						),
+				),
 			folder.collapsed && CollapsedActiveTab(h, children, pane),
-			!folder.collapsed &&
-				h.ul
-					.class("tabs pinned-folder-children")
-					.children(
-						children.length === 0
-							? h.li
-									.class("pinned-folder-empty-row")
-									.children(
-										DropZone(
-											h.div.class("pinned-folder-empty"),
-											DropSlot.cases.Into.make({ folder: folder.id }),
-										).children("Empty"),
-									)
-							: PinnedRows(h, children, folder.id, pane),
-					),
 		)
 }
+
+/** What a collapsed folder's hidden rows are drawn with: none of them glides, takes a drop or is renamed. */
+const foldedPane = (pane: Pane): Pane => ({
+	...pane,
+	dropSlot: null,
+	renaming: null,
+	renamingTab: null,
+	named: () => false,
+})
 
 /** A collapsed folder's active tab, which it still shows under its header, as Arc's does. */
 const CollapsedActiveTab = (h: H, children: ReadonlyArray<PinnedRow>, pane: Pane) => {
@@ -1459,12 +1550,17 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		dragging: active ? model.dragging : null,
 		renaming: active ? model.renaming : null,
 		folderName: model.folderName,
+		renamingTab: active ? model.renamingTab : null,
+		tabName: model.tabName,
 		named: (id) => active && !offScreen.has(id),
 		driving: model.browser?.agent.driving ?? [],
 		orb: orbLookOf(model.browser),
 		splits: model.browser?.splits ?? [],
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
+	// The profile's name, just above Pinned, takes a drop as the top of Pinned: a tab carried up past the
+	// first row, a folder's header above all, still lands first.
+	const topOfPinned = DropSlot.cases.Pinned.make({ folder: null, index: 0 })
 	// The line parts Pinned from Today, and carries Clear: with nothing pinned it stays while Clear has work.
 	const parted = pinnedRows.length > 0 || folders.length > 0 || dragging
 	const clearable = clearedToday(today, model.browser?.splits ?? [], profile.activeTabId).length > 0
@@ -1488,10 +1584,21 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 									),
 								),
 				),
+			// A Favorite is an icon alone, so its name is typed under the grid, beside its icon.
+			favorites
+				.filter((each) => each.id === pane.renamingTab)
+				.map((each) =>
+					h.div
+						.class("favorite-rename")
+						.children(Favicon(h, each), TabNameField(h, each, pane.tabName)),
+				),
 			profile.private
 				? // The Private profile is not renamed: it says what it is, and its menu closes it.
 					h.div
 						.class("profile-header", "private")
+						.dropTarget({ accepts: [TAB_DRAG, FOLDER_DRAG], dropEffect: "move" })
+						.on("dragover", () => AppMessage.DraggedOver({ slot: topOfPinned }))
+						.on("drop", ({ data }) => droppedOn(data, topOfPinned))
 						.attr(
 							"title",
 							"Private: nothing here is kept, and it all goes when you close it or quit",
@@ -1508,6 +1615,9 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 						)
 				: h.button
 						.class("profile-header")
+						.dropTarget({ accepts: [TAB_DRAG, FOLDER_DRAG], dropEffect: "move" })
+						.on("dragover", () => AppMessage.DraggedOver({ slot: topOfPinned }))
+						.on("drop", ({ data }) => droppedOn(data, topOfPinned))
 						.attrs({
 							title: `Rename ${profile.name} or Change Its Icon`,
 							"aria-haspopup": "dialog",
@@ -2178,6 +2288,9 @@ const AppNoDeps = AppDef.make({
 		renaming: null,
 		folderName: null,
 		renamed: null,
+		renamingTab: null,
+		tabName: null,
+		renamedTab: null,
 	}),
 	update: {
 		// A new profile on screen slides in with its pane instead.
@@ -2192,12 +2305,25 @@ const AppNoDeps = AppDef.make({
 			const evolved = dropped
 				? $.evolve({ browser: state, selecting, dragging: null, dropSlot: null })
 				: $.evolve({ browser: state, selecting })
-			const changed =
+			const arranged =
 				$.model.browser !== null &&
 				$.model.browser.activeProfileId === state.activeProfileId &&
 				arrangementOf($.model.browser) !== arrangementOf(state)
 					? evolved.viewTransition(["tabs"])
 					: evolved
+			// A tab chosen to rename (Rename Tab…, or a double-click): its name is selected, to type over.
+			const nextTab = state.renamingTab
+			const changed =
+				nextTab === null
+					? $.model.renamingTab === null && $.model.renamedTab === null
+						? arranged
+						: arranged.evolve({ renamingTab: null, tabName: null, renamedTab: null })
+					: nextTab === $.model.renamingTab || nextTab === $.model.renamedTab
+						? arranged
+						: arranged
+								.evolve({ renamingTab: nextTab, tabName: null, renamedTab: null })
+								.run(HtmlCommand.focus(TabNameInput, silent))
+								.run(HtmlCommand.select(TabNameInput, silent))
 			const next = state.renamingFolder
 			if (next === null)
 				return $.model.renaming === null && $.model.renamed === null
@@ -2379,6 +2505,31 @@ const AppNoDeps = AppDef.make({
 			return rename === null
 				? $.model
 				: $.evolve({ renaming: null, folderName: null, renamed: $.model.renaming }).run(rename)
+		},
+		// The shell starts the edit, as Rename Tab… in the tab's menu does.
+		DoubleClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.EditTabName.make({ id }))),
+		TypedTabName: ($, { value }) => $.evolve({ tabName: value }),
+		PressedEnterInTabName: ($) => {
+			const rename = endTabRename($.model)
+			return rename === null
+				? $.model
+				: $.evolve({ renamingTab: null, tabName: null, renamedTab: $.model.renamingTab }).run(rename)
+		},
+		// Escape keeps the name it had: the one it was given, or none.
+		PressedEscapeInTabName: ($) => {
+			const id = $.model.renamingTab
+			const tab = $.model.browser?.tabs.find((each) => each.id === id)
+			return id === null
+				? $.model
+				: $.evolve({ renamingTab: null, tabName: null, renamedTab: id }).run(
+						send(ShellCommand.cases.RenameTab.make({ id, name: tab?.name ?? "" })),
+					)
+		},
+		BlurredTabName: ($) => {
+			const rename = endTabRename($.model)
+			return rename === null
+				? $.model
+				: $.evolve({ renamingTab: null, tabName: null, renamedTab: $.model.renamingTab }).run(rename)
 		},
 		ClickedSpace: ($) => $.run(runAction("EditTheme")),
 		EnteredBucket: ($) => $.evolve({ hoveringBucket: true }).run(WaitForHoverIntent.make({})),

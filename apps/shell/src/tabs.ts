@@ -152,6 +152,8 @@ export const SavedTab = Schema.Struct({
 	zone: TabZone,
 	title: Schema.optionalKey(Schema.String),
 	favicon: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	/** The name a Favorite or Pinned tab was given (Rename Tab…), shown in place of its title. */
+	name: Schema.optionalKey(Schema.String),
 	folder: Schema.optionalKey(Schema.String),
 	split: Schema.optionalKey(Schema.Struct({ id: Schema.String, size: Schema.Finite })),
 	group: Schema.optionalKey(SavedGroup),

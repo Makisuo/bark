@@ -28,6 +28,10 @@ const addressOf = (url: string) => {
 	return parsed.host.replace(/^www\./, "")
 }
 
-/** A tab's or a visited page's name: its title, else its address. */
-export const titleOf = (page: Pick<Tab, "title" | "url">) =>
-	page.title === "" ? displayAddress(page.url) || "New Tab" : page.title
+/** A tab's or a visited page's name: the one it was given, else its title, else its address. */
+export const titleOf = (page: Pick<Tab, "title" | "url"> & { readonly name?: string | null }) =>
+	page.name !== undefined && page.name !== null
+		? page.name
+		: page.title === ""
+			? displayAddress(page.url) || "New Tab"
+			: page.title

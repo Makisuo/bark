@@ -34,6 +34,7 @@ const tab = (id: string, overrides: Partial<Tab>): Tab => ({
 	waking: false,
 	snapshot: null,
 	certificateError: false,
+	name: null,
 	...overrides,
 })
 
@@ -74,6 +75,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	closedTabs: 0,
 	folders: [],
 	renamingFolder: null,
+	renamingTab: null,
 	splits: [],
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: [],

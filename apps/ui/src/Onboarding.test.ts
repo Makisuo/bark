@@ -74,6 +74,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	closedTabs: 0,
 	folders: [],
 	renamingFolder: null,
+	renamingTab: null,
 	splits: [],
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: [],

@@ -100,12 +100,14 @@ export const slotOnPinnedTab = (
 
 /**
  * Where a drag over a folder's header lands: its top third is before the folder, the rest into it. A
- * collapsed folder's bottom third is after it, since nothing of it shows below.
+ * folder first among its parent's children gives its top half to before it, since nothing above it takes
+ * a drop there, and a tab carried up past it would otherwise go in. A collapsed folder's bottom quarter
+ * is after it, since nothing of it shows below.
  */
 export const slotOnFolder = (folder: PinnedFolder, index: number, fraction: number): DropSlot =>
-	fraction < 1 / 3
+	fraction < (index === 0 ? 1 / 2 : 1 / 3)
 		? DropSlot.cases.Pinned.make({ folder: folder.parent, index })
-		: folder.collapsed && fraction > 2 / 3
+		: folder.collapsed && fraction > 3 / 4
 			? DropSlot.cases.Pinned.make({ folder: folder.parent, index: index + 1 })
 			: DropSlot.cases.Into.make({ folder: folder.id })
 

@@ -38,6 +38,7 @@ import {
 	GroupId,
 	isItemTab,
 	FOLDER_NAME_MAX,
+	TAB_NAME_MAX,
 	NEW_FOLDER_NAME,
 	type LiveFolder,
 	LiveFolderId,
@@ -517,6 +518,11 @@ interface OpenTab {
 	url: string
 	title: string
 	favicon: string | null
+	/**
+	 * The name the user gave it (Rename Tab…), shown in place of its page's title while it is a Favorite or
+	 * Pinned; `null` for none.
+	 */
+	name: string | null
 	/** Its history when it was put to sleep, or `null` for a tab that has not had a page yet. */
 	history: History | null
 	/**
@@ -570,11 +576,15 @@ const titleOf = (open: OpenTab) => {
 	return contents === undefined || contents.url() === "" ? open.title : contents.title()
 }
 
+/** The name the tab shows in place of its page's title: only a Favorite or Pinned tab keeps one. */
+const nameOf = (open: OpenTab, zone: TabZone) => (zone === "Today" ? null : open.name)
+
 /** A tab as it sleeps: saved, imported, or opened and not loaded yet. */
 interface SleepingTab {
 	readonly url: string
 	readonly title?: string | undefined
 	readonly favicon?: string | null | undefined
+	readonly name?: string | undefined
 }
 
 /** The page in Peek, floating over `opener`, the Favorite or Pinned tab whose link opened it. */
@@ -855,6 +865,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let extensionInstall: ExtensionInstall | null = null
 		/** The Pinned folder whose name the sidebar is editing. */
 		let renamingFolder: FolderId | null = null
+		/** The Favorite or Pinned tab whose name the sidebar is editing. */
+		let renamingTab: TabId | null = null
 
 		const tabIdOf = (contents: Page) => tabOfContents.get(contents.id)
 
@@ -881,6 +893,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				waking: open.waking !== null,
 				snapshot: open.waking?.snapshot ?? null,
 				certificateError: certificateErrorOf(urlOf(open)),
+				name: nameOf(open, zone),
 			}
 		}
 
@@ -1039,6 +1052,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			closedTabs: profile.closed.length,
 			folders: profiles.flatMap((each) => describePinned(each.pinnedTree, each.id).folders),
 			renamingFolder,
+			// A tab closed while it was being named is not edited any more.
+			renamingTab: renamingTab !== null && tabs.has(renamingTab) ? renamingTab : null,
 			splits: profiles.flatMap((each) => each.splits),
 			agent,
 			nowPlaying: nowPlaying(),
@@ -1147,6 +1162,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					if (zone === "Today") tab = { ...tab, lastShown: open.lastShown }
 					if (each.activeTabId === id) tab = { ...tab, active: true }
 					if (folder !== undefined) tab = { ...tab, folder }
+					const name = nameOf(open, zone)
+					if (name !== null) tab = { ...tab, name }
 					// Back and Forward come back too; a tab on its first page has nothing more to keep.
 					const history = historyOf(open)
 					const trimmed =
@@ -1452,8 +1469,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const open = tabs.get(id)
 			const owner = open?.profile
 			if (open === undefined || owner === undefined) return
-			// A Favorite or Pinned tab put in Today starts its time there now, not when it was last seen.
-			if (zone === "Today" && placeOf(id)?.zone !== "Today") open.lastShown = Date.now()
+			// A Favorite or Pinned tab put in Today starts its time there now, not when it was last seen, and
+			// goes back to its page's title.
+			if (zone === "Today" && placeOf(id)?.zone !== "Today") {
+				open.lastShown = Date.now()
+				open.name = null
+				if (renamingTab === id) renamingTab = null
+			}
 			const before = owner === profile ? shownTabs() : []
 			if (zone === "Favorite") leaveSplit(owner, id)
 			const together = splitWith(id)?.tabs ?? [id]
@@ -1516,6 +1538,24 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const renameFolderLater = (id: FolderId | null) => {
 			renamingFolder = id
 			if (id !== null) ui.page.focus()
+			publish()
+		}
+
+		/** Starts editing the Favorite or Pinned tab's name in the sidebar, which takes the keyboard for it. */
+		const renameTabLater = (id: TabId) => {
+			if (placeOf(id)?.zone === "Today") return
+			renamingTab = id
+			ui.page.focus()
+			publish()
+		}
+
+		/** Names the Favorite or Pinned tab; a name of only spaces, or its page's own title, is none. */
+		const renameTab = (id: TabId, name: string) => {
+			if (renamingTab === id) renamingTab = null
+			const open = tabs.get(id)
+			if (open === undefined || placeOf(id)?.zone === "Today") return publish()
+			const trimmed = name.trim().slice(0, TAB_NAME_MAX)
+			open.name = trimmed === "" || trimmed === titleOf(open) ? null : trimmed
 			publish()
 		}
 
@@ -3563,6 +3603,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						run: () => toggle("Pinned"),
 					}),
 					...folderItems,
+					...(placed.zone === "Today"
+						? []
+						: [MenuItem.Action({ label: "Rename Tab…", run: () => renameTabLater(id) })]),
 					MenuItem.Separator(),
 					MenuItem.Action({ label: "Copy Link", run: () => desktop.writeText(urlOf(open)) }),
 					MenuItem.Action({
@@ -3684,6 +3727,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				url: page.url,
 				title: page.title ?? "",
 				favicon: page.favicon ?? null,
+				name: zone === "Today" ? null : (page.name ?? null),
 				history: null,
 				committed: null,
 				visited: null,
@@ -4921,6 +4965,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				EditFolderName: ({ id }) => {
 					if (folderOwner(id) !== undefined) renameFolderLater(id)
 				},
+				RenameTab: ({ id, name }) => renameTab(id, name),
+				EditTabName: ({ id }) => renameTabLater(id),
 				OpenPalette: ({ mode }) => openPalette(mode),
 				OpenSiteControls: ({ anchor }) => openSiteControls(anchor),
 				FindInPage: ({ text, forward }) => findInPage(text, forward),

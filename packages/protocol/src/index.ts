@@ -99,8 +99,16 @@ export const Tab = Schema.Struct({
 	 * holds for that host until Bark quits: the address bar and the site controls say it is not secure.
 	 */
 	certificateError: Schema.Boolean,
+	/**
+	 * The name the user gave it (Rename Tab…), which the sidebar shows in place of its page's title; `null`
+	 * for none. Only a Favorite or Pinned tab has one: moved to Today, it goes back to its page's title.
+	 */
+	name: Schema.NullOr(Schema.String),
 })
 export type Tab = typeof Tab.Type
+
+/** The longest name a tab can be given; a longer one is cut there. */
+export const TAB_NAME_MAX = 120
 
 /**
  * What the player at the sidebar's foot shows, as in Arc: the media of a tab other than the one on
@@ -304,6 +312,8 @@ export const BrowserState = Schema.Struct({
 	folders: Schema.Array(PinnedFolder),
 	/** The folder whose name the sidebar is editing: a new one, or one chosen to rename. */
 	renamingFolder: Schema.NullOr(FolderId),
+	/** The Favorite or Pinned tab whose name the sidebar is editing (Rename Tab…), or `null`. */
+	renamingTab: Schema.NullOr(TabId),
 	/**
 	 * Every profile's splits. The active tab's split, if it is in one, is what the page shows, and the
 	 * active tab is its focused pane.
@@ -400,6 +410,13 @@ export const ShellCommand = Schema.TaggedUnion({
 	ShowFolderMenu: { id: FolderId },
 	/** Starts editing the folder's name in the sidebar, as Rename Folder… in its menu does. */
 	EditFolderName: { id: FolderId },
+	/**
+	 * Gives the Favorite or Pinned tab a name, shown in place of its page's title, and stops editing it. A
+	 * name that is only spaces takes the given one away again.
+	 */
+	RenameTab: { id: TabId, name: Schema.String },
+	/** Starts editing the Favorite or Pinned tab's name in the sidebar, as Rename Tab… in its menu does. */
+	EditTabName: { id: TabId },
 	/** Runs one of the browser's actions (`actions.ts`), on the active tab when it needs one. */
 	RunAction: { id: ActionId },
 	OpenPalette: { mode: PaletteMode },

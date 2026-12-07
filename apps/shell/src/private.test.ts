@@ -54,6 +54,7 @@ const tab = (id: string): Tab => ({
 	waking: false,
 	snapshot: null,
 	certificateError: false,
+	name: null,
 })
 
 const profileView = (id: ProfileId, tabs: ReadonlyArray<Tab>, isPrivate: boolean): Profile => ({
@@ -125,6 +126,7 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 		},
 	],
 	renamingFolder: null,
+	renamingTab: null,
 	splits: [{ id: SplitId.make("s1"), tabs: [hidden.id, TabId.make("p2")], sizes: [0.5, 0.5] }],
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: [],

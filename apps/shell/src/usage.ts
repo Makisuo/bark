@@ -35,6 +35,8 @@ const COUNTED = {
 	RenameFolder: false,
 	ShowFolderMenu: false,
 	EditFolderName: false,
+	RenameTab: false,
+	EditTabName: false,
 	// Counted as `action_used` (`actionUsage`), with the menu's.
 	RunAction: false,
 	OpenPalette: true,

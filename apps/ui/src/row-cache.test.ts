@@ -21,6 +21,7 @@ const tab = (overrides: Partial<Tab> = {}): Tab => ({
 	waking: false,
 	snapshot: null,
 	certificateError: false,
+	name: null,
 	...overrides,
 })
 

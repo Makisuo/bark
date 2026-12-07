@@ -31,6 +31,7 @@ const tab = (id: string, title: string, url: string): Tab => ({
 	waking: false,
 	snapshot: null,
 	certificateError: false,
+	name: null,
 })
 
 const tabs = [
@@ -76,6 +77,7 @@ const browser: BrowserState = {
 	closedTabs: 0,
 	folders: [],
 	renamingFolder: null,
+	renamingTab: null,
 	splits: [],
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: [],
