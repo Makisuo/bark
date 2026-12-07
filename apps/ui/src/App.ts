@@ -1817,8 +1817,8 @@ const AddressActions = (h: H, model: AppModel) => {
 
 /**
  * The address in the sidebar, as Arc's, when it is there rather than in the top bar: a soft pill with the
- * site's host, then the pinned extensions, then, on hover, copy link and the site controls. The site opens
- * the palette on this tab.
+ * site's host, then the pinned extensions, then copy link and the site controls, all always there so the
+ * extensions stay put under the pointer. The site opens the palette on this tab.
  */
 const SidebarAddress = (h: H, model: AppModel) => {
 	const browser = model.browser

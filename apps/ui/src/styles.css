@@ -876,7 +876,8 @@ ul {
 /*
  * The address in the sidebar, as Arc's (`SidebarAddress` in `App.ts`), when it is there rather than in the
  * top bar: a soft pill across the sidebar with the site on the left and its controls on the right. The
- * pinned extensions always show; copy link and the site controls fade in while the pointer is over it.
+ * pinned extensions, copy link and the site controls always show, so nothing moves under the pointer on
+ * its way to an extension.
  */
 .sidebar .address {
 	flex: none;
@@ -898,6 +899,13 @@ ul {
 	display: flex;
 	flex-shrink: 0;
 	min-width: 0;
+}
+
+.sidebar .address-actions {
+	width: auto;
+	margin-left: 0;
+	opacity: 1;
+	transition: none;
 }
 
 .sidebar .address:hover {
