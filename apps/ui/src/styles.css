@@ -10236,6 +10236,15 @@ button.arc-card:disabled:active {
 	font-size: 13px;
 }
 
+/*
+ * The open menu lays the select's background over white, and in a dark theme `--card` is a faint white
+ * tint, so the light text sat on near-white. The options take the palette's solid surface instead.
+ */
+.settings-select option {
+	background: var(--palette);
+	color: var(--text);
+}
+
 .settings-select:focus-visible {
 	outline: none;
 	box-shadow: 0 0 0 2px var(--accent);
