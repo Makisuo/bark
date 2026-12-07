@@ -66,6 +66,8 @@ export const ActionId = Schema.Literals([
 	"SeparateSplit",
 	"CheckForUpdates",
 	"RestartToUpdate",
+	"AddExtension",
+	"ManageExtensions",
 ])
 export type ActionId = typeof ActionId.Type
 
@@ -136,6 +138,8 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "SeparateSplit", title: "Separate Split View", shortcut: null },
 	{ id: "CheckForUpdates", title: "Check for Updates…", shortcut: null },
 	{ id: "RestartToUpdate", title: "Restart to Update", shortcut: null },
+	{ id: "AddExtension", title: "Add Extension…", shortcut: null },
+	{ id: "ManageExtensions", title: "Manage Extensions…", shortcut: null },
 ]
 
 export const actionOf = (id: ActionId): Action => {
@@ -178,6 +182,7 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			"ShowSettings",
 			"ClearBrowsingData",
 			"NewFolder",
+			"ManageExtensions",
 			() => true,
 		),
 		Match.whenOr(
@@ -212,6 +217,8 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			"ImportFromArc",
 			"ImportBookmarks",
 			"ShowArchive",
+			// Nothing installed while it is open would stay.
+			"AddExtension",
 			() => !inPrivate,
 		),
 		// Peek's page, kept as a tab; a Little Arc's moves into the main window before this is asked.

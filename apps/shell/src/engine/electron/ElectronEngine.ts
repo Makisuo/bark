@@ -14,6 +14,7 @@ import {
 	desktopCapturer,
 	type DownloadItem,
 	ipcMain,
+	nativeImage,
 	type MenuItem as ElectronMenuItem,
 	session as electronSession,
 	type Session as ElectronSession,
@@ -25,6 +26,7 @@ import { release } from "node:os"
 import { join } from "node:path"
 import { Asked, appNameOf, appSchemeOf, askedFor } from "../../permissions.ts"
 import { makeIsUiDocument } from "../../ui-document.ts"
+import { manifestIcon } from "../../extension-manifest.ts"
 import { NAVIGATIONS, withClientHints } from "../../client-hints.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "../Desktop.ts"
@@ -447,6 +449,17 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			list: () =>
 				native.extensions.getAllExtensions().map(({ id, name, version }) => ({ id, name, version })),
 			has: (id) => native.extensions.getExtension(id) !== null,
+			icon: (id, size) => {
+				const extension = native.extensions.getExtension(id)
+				const file = extension === null ? null : manifestIcon(extension.manifest, size)
+				if (extension === null || file === null) return undefined
+				const image = nativeImage.createFromPath(join(extension.path, file))
+				if (image.isEmpty()) return undefined
+				const { width } = image.getSize()
+				return new Uint8Array(
+					(width > size ? image.resize({ width: size, quality: "best" }) : image).toPNG(),
+				)
+			},
 			install: (id, options) =>
 				options?.ask === true
 					? installAsking(native, id, extensionsPath, handlers.extensions.approveInstall)

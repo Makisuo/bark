@@ -376,6 +376,9 @@ const PageAction = Schema.Literals([
 type PageAction = typeof PageAction.Type
 const isPageAction = Schema.is(PageAction)
 /** Chrome Web Store ids to install at startup if missing, comma separated: a dev and test convenience. */
+/** Where Add Extension… goes: the Chrome Web Store's extensions, which install into the profile on screen. */
+const WEB_STORE_URL = "https://chromewebstore.google.com/category/extensions"
+
 const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) => id !== "")
 
 const encodeState = Schema.encodeSync(BrowserStateSchema)
@@ -6008,6 +6011,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								Match.when("ClearBrowsingData", () =>
 									openOverlay(Overlay.cases.Settings.make({ section: "Privacy" })),
 								),
+								Match.when("ManageExtensions", () =>
+									openOverlay(Overlay.cases.Settings.make({ section: "Extensions" })),
+								),
+								Match.when("AddExtension", () => {
+									openTab(profile, WEB_STORE_URL, true, "Today")
+								}),
 								Match.when("TakeScreenshot", () => {
 									void runFork(
 										captureSite.pipe(

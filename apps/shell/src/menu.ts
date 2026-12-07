@@ -1,7 +1,8 @@
-import { type ActionId, actionOf } from "@bark/protocol"
+import { type ActionId, actionOf, type BrowserState } from "@bark/protocol"
 import { Effect } from "effect"
-import { Menu, type MenuItemConstructorOptions } from "electron"
+import { Menu, type MenuItemConstructorOptions, nativeImage } from "electron"
 import { Browser } from "./browser.ts"
+import { clickExtensionButton } from "./extension-button.ts"
 
 /**
  * The browser's keyboard shortcuts, as Electron accelerators. The actions themselves, with their names
@@ -68,6 +69,8 @@ const ACCELERATORS = {
 	SeparateSplit: undefined,
 	CheckForUpdates: undefined,
 	RestartToUpdate: undefined,
+	AddExtension: undefined,
+	ManageExtensions: undefined,
 } satisfies Record<ActionId, string | undefined>
 
 const separator: MenuItemConstructorOptions = { type: "separator" }
@@ -78,14 +81,22 @@ const TAB_SHORTCUTS = 8
 const PROFILE_SHORTCUTS = 9
 const places = (count: number) => Array.from({ length: count }, (_, index) => index)
 
+/** An extension's icon in the Extensions menu, in points; it is drawn from one twice that in pixels. */
+const EXTENSION_ICON_POINTS = 16
+
+/** What the Extensions menu shows, which it is built again for when it changes. */
+const extensionsKey = ({ partition, extensions }: BrowserState) =>
+	JSON.stringify([partition, extensions.map(({ id, name }) => [id, name])])
+
 /**
  * The app menu. Its accelerators are the browser's keyboard shortcuts, and they work wherever focus is:
  * in the UI, in a tab or in the command palette.
  */
 export const installMenu = Effect.gen(function* () {
 	const browser = yield* Browser
-	const item = (id: ActionId): MenuItemConstructorOptions => ({
-		label: actionOf(id).title,
+	const runFork = Effect.runForkWith(yield* Effect.context<never>())
+	const item = (id: ActionId, label = actionOf(id).title): MenuItemConstructorOptions => ({
+		label,
 		accelerator: ACCELERATORS[id],
 		click: () => browser.runUserAction(id, "Menu"),
 	})
@@ -102,143 +113,196 @@ export const installMenu = Effect.gen(function* () {
 		accelerator: `Ctrl+${index + 1}`,
 		click: () => browser.selectProfileAt(index),
 	}))
-	const menu = Menu.buildFromTemplate([
-		// The standard app menu, written out to hold Check for Updates… under About and Settings… under
-		// those, as macOS apps do.
-		{
-			role: "appMenu",
+	/**
+	 * As in Arc: the profile on screen's extensions by name, each with its icon, which click its toolbar
+	 * button (its popup opens at the top right of the tab), then adding and managing them.
+	 */
+	const extensionsMenu = (state: BrowserState): MenuItemConstructorOptions => {
+		const session = browser.session()
+		const installed = state.extensions
+			.toSorted((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+			.map(({ id, name }): MenuItemConstructorOptions => {
+				const png = session.extensions.icon(id, EXTENSION_ICON_POINTS * 2)
+				const clicked: MenuItemConstructorOptions = {
+					label: name,
+					click: () =>
+						void runFork(
+							clickExtensionButton(browser, state.partition, id).pipe(
+								Effect.tapError(({ cause }) =>
+									Effect.logWarning(`Could not click ${name}'s button`, cause),
+								),
+								Effect.ignore,
+							),
+						),
+				}
+				return png === undefined
+					? clicked
+					: {
+							...clicked,
+							icon: nativeImage.createFromBuffer(Buffer.from(png), { scaleFactor: 2 }),
+						}
+			})
+		return {
+			label: "Extensions",
 			submenu: [
-				{ role: "about" },
-				item("CheckForUpdates"),
+				...(installed.length > 0 ? installed : [{ label: "No Extensions", enabled: false }]),
 				separator,
-				item("ShowSettings"),
-				item("ClearBrowsingData"),
-				separator,
-				{ role: "services" },
-				separator,
-				{ role: "hide" },
-				{ role: "hideOthers" },
-				{ role: "unhide" },
-				separator,
-				// Not the `quit` role: ⌘Q asks first, as Arc and Dia do (`requestQuit`).
-				{ label: "Quit Bark", accelerator: "CmdOrCtrl+Q", click: () => browser.requestQuit() },
+				item("AddExtension"),
+				item("ManageExtensions"),
 			],
-		},
-		{
-			label: "File",
-			submenu: [
-				item("NewTab"),
-				item("NewPrivateProfile"),
-				item("OpenLocation"),
-				separator,
-				item("CloseTab"),
-				item("ReopenClosedTab"),
-				item("DuplicateTab"),
-				item("CopyUrl"),
-				item("CopyMarkdownUrl"),
-				item("TakeScreenshot"),
-				item("OpenInTab"),
-				separator,
-				item("Print"),
-				separator,
-				item("ImportFromArc"),
-				item("ImportBookmarks"),
-				item("MakeDefaultBrowser"),
-			],
-		},
-		// The standard Edit menu, written out to hold Find as macOS apps do.
-		{
-			label: "Edit",
-			submenu: [
-				{ role: "undo" },
-				{ role: "redo" },
-				separator,
-				{ role: "cut" },
-				{ role: "copy" },
-				{ role: "paste" },
-				{ role: "pasteAndMatchStyle" },
-				{ role: "delete" },
-				{ role: "selectAll" },
-				separator,
-				{ label: "Find", submenu: [item("FindInPage"), item("FindNext"), item("FindPrevious")] },
-				separator,
-				{ label: "Speech", submenu: [{ role: "startSpeaking" }, { role: "stopSpeaking" }] },
-			],
-		},
-		{
-			label: "View",
-			submenu: [
-				item("ToggleSidebar"),
-				item("ResetSidebarWidth"),
-				item("SwitchAddressBar"),
-				separator,
-				item("EditTheme"),
-				item("ImportArcThemes"),
-				separator,
-				item("ShowDownloads"),
-				separator,
-				item("Reload"),
-				item("ReloadWithoutCache"),
-				item("GoBack"),
-				item("GoForward"),
-				separator,
-				item("ActualSize"),
-				item("ZoomIn"),
-				// ⌘+ typed with ⇧ zooms in too, as in every browser; the menu shows ⌘= once.
-				{
-					...item("ZoomIn"),
-					accelerator: "CmdOrCtrl+Plus",
-					visible: false,
-					acceleratorWorksWhenHidden: true,
-				},
-				item("ZoomOut"),
-				separator,
-				item("ViewSource"),
-				item("OpenDevTools"),
-				item("OpenUiDevTools"),
-				item("ToggleAgentControl"),
-				item("InstallCommandLineTool"),
-				separator,
-				item("PictureInPicture"),
-				item("ToggleFullScreen"),
-			],
-		},
-		{
-			label: "Tab",
-			submenu: [
-				item("NextTab"),
-				item("PreviousTab"),
-				{ label: "Go to Tab", submenu: tabItems },
-				separator,
-				item("TogglePin"),
-				item("ToggleFavorite"),
-				separator,
-				item("NewFolder"),
-				item("SplitView"),
-				item("SeparateSplit"),
-				separator,
-				item("NewPullRequestsFolder"),
-				separator,
-				item("ClearToday"),
-				item("ShowArchive"),
-			],
-		},
-		{
-			label: "Profile",
-			submenu: [
-				item("NextProfile"),
-				item("PreviousProfile"),
-				{ label: "Go to Profile", submenu: profileItems },
-				separator,
-				item("NewProfile"),
-				item("ClosePrivateProfile"),
-			],
-		},
-		{ role: "windowMenu" },
-		{
-			role: "help",
-			submenu: [item("ShowShortcuts"), separator, item("ShowOnboarding"), item("PlayIntro")],
-		},
-	])
-	Menu.setApplicationMenu(menu)
+		}
+	}
+	const build = (state: BrowserState) =>
+		Menu.buildFromTemplate([
+			// The standard app menu, written out to hold Check for Updates… under About and Settings… under
+			// those, as macOS apps do.
+			{
+				role: "appMenu",
+				submenu: [
+					{ role: "about" },
+					item("CheckForUpdates"),
+					separator,
+					item("ShowSettings"),
+					item("ClearBrowsingData"),
+					separator,
+					{ role: "services" },
+					separator,
+					{ role: "hide" },
+					{ role: "hideOthers" },
+					{ role: "unhide" },
+					separator,
+					// Not the `quit` role: ⌘Q asks first, as Arc and Dia do (`requestQuit`).
+					{ label: "Quit Bark", accelerator: "CmdOrCtrl+Q", click: () => browser.requestQuit() },
+				],
+			},
+			{
+				label: "File",
+				submenu: [
+					item("NewTab"),
+					item("NewPrivateProfile"),
+					item("OpenLocation"),
+					separator,
+					item("CloseTab"),
+					item("ReopenClosedTab"),
+					item("DuplicateTab"),
+					item("CopyUrl"),
+					item("CopyMarkdownUrl"),
+					item("TakeScreenshot"),
+					item("OpenInTab"),
+					separator,
+					item("Print"),
+					separator,
+					item("ImportFromArc"),
+					item("ImportBookmarks"),
+					item("MakeDefaultBrowser"),
+				],
+			},
+			// The standard Edit menu, written out to hold Find as macOS apps do.
+			{
+				label: "Edit",
+				submenu: [
+					{ role: "undo" },
+					{ role: "redo" },
+					separator,
+					{ role: "cut" },
+					{ role: "copy" },
+					{ role: "paste" },
+					{ role: "pasteAndMatchStyle" },
+					{ role: "delete" },
+					{ role: "selectAll" },
+					separator,
+					{ label: "Find", submenu: [item("FindInPage"), item("FindNext"), item("FindPrevious")] },
+					separator,
+					{ label: "Speech", submenu: [{ role: "startSpeaking" }, { role: "stopSpeaking" }] },
+				],
+			},
+			{
+				label: "View",
+				submenu: [
+					item("ToggleSidebar"),
+					item("ResetSidebarWidth"),
+					item("SwitchAddressBar"),
+					separator,
+					item("EditTheme"),
+					item("ImportArcThemes"),
+					separator,
+					item("ShowDownloads"),
+					separator,
+					item("Reload"),
+					item("ReloadWithoutCache"),
+					item("GoBack"),
+					item("GoForward"),
+					separator,
+					item("ActualSize"),
+					item("ZoomIn"),
+					// ⌘+ typed with ⇧ zooms in too, as in every browser; the menu shows ⌘= once.
+					{
+						...item("ZoomIn"),
+						accelerator: "CmdOrCtrl+Plus",
+						visible: false,
+						acceleratorWorksWhenHidden: true,
+					},
+					item("ZoomOut"),
+					separator,
+					item("ViewSource"),
+					item("OpenDevTools"),
+					item("OpenUiDevTools"),
+					item("ToggleAgentControl"),
+					item("InstallCommandLineTool"),
+					separator,
+					item("PictureInPicture"),
+					item("ToggleFullScreen"),
+				],
+			},
+			// Arc's order: its spaces, which are Bark's profiles, then its tabs, Archive and extensions.
+			{
+				label: "Profiles",
+				submenu: [
+					item("NextProfile"),
+					item("PreviousProfile"),
+					{ label: "Go to Profile", submenu: profileItems },
+					separator,
+					item("NewProfile"),
+					item("ClosePrivateProfile"),
+				],
+			},
+			{
+				label: "Tabs",
+				submenu: [
+					item("NextTab"),
+					item("PreviousTab"),
+					{ label: "Go to Tab", submenu: tabItems },
+					separator,
+					item("TogglePin"),
+					item("ToggleFavorite"),
+					separator,
+					item("NewFolder"),
+					item("SplitView"),
+					item("SeparateSplit"),
+					separator,
+					item("NewPullRequestsFolder"),
+				],
+			},
+			{
+				label: "Archive",
+				submenu: [item("ShowArchive", "Show Archive"), separator, item("ClearToday")],
+			},
+			extensionsMenu(state),
+			{ role: "windowMenu" },
+			{
+				role: "help",
+				submenu: [item("ShowShortcuts"), separator, item("ShowOnboarding"), item("PlayIntro")],
+			},
+		])
+	let shown = extensionsKey(browser.state())
+	Menu.setApplicationMenu(build(browser.state()))
+	// The Extensions menu follows the profile on screen, and what is installed in it.
+	const stop = browser.onChange(() => {
+		const state = browser.state()
+		const key = extensionsKey(state)
+		if (key === shown) return
+		shown = key
+		Menu.setApplicationMenu(build(state))
+	})
+	yield* Effect.addFinalizer(() => Effect.sync(stop))
 })

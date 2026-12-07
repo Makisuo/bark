@@ -154,6 +154,8 @@ const GLYPHS = {
 	SeparateSplit: "split",
 	CheckForUpdates: "reload",
 	RestartToUpdate: "sparkle",
+	AddExtension: "puzzle",
+	ManageExtensions: "puzzle",
 } satisfies Record<ActionId, Glyph>
 
 const isOpen = (model: PaletteModel) => model.browser !== null && paletteModeOf(model.browser) !== null

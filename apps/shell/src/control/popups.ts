@@ -8,9 +8,10 @@
  * held open instead, until the agent closes it, leaves it alone long enough or the user presses Stop.
  */
 import { type ExtensionPopup, ControlError, type ControlErrorReason } from "@bark/control"
-import { CONTENT_INSET, TabId } from "@bark/protocol"
+import { TabId } from "@bark/protocol"
 import { Effect, Stream } from "effect"
 import type { Browser } from "../browser.ts"
+import { clickExtensionButton } from "../extension-button.ts"
 import {
 	type ExtensionPopup as EnginePopup,
 	forEachEvent,
@@ -20,8 +21,6 @@ import {
 
 /** How long an extension has to open its popup, and the popup to load. */
 const OPEN_TIMEOUT_MS = 5_000
-/** The point the popup hangs from: a button's size, at the top right of the tab. */
-const ANCHOR_SIZE = 32
 
 const fail = (reason: ControlErrorReason, message: string) => new ControlError({ reason, message })
 
@@ -105,27 +104,12 @@ export const makePopups = (
 	}
 
 	/** Clicks the extension's toolbar button through the UI, as `<browser-action-list>` does. */
-	const activate = (partition: string, extension: string) => {
-		const { width } = browser.window.contentSize()
-		const details = {
-			eventType: "click",
-			extensionId: extension,
-			tabId: -1,
-			anchorRect: {
-				x: width - CONTENT_INSET - ANCHOR_SIZE,
-				y: CONTENT_INSET,
-				width: ANCHOR_SIZE,
-				height: ANCHOR_SIZE,
-			},
-		}
-		return browser.uiPage
-			.run(`window.browserAction.activate(${JSON.stringify(partition)}, ${JSON.stringify(details)})`)
-			.pipe(
-				Effect.mapError(({ cause }) =>
-					fail("PageError", `Could not click ${extension}'s button: ${String(cause)}`),
-				),
-			)
-	}
+	const activate = (partition: string, extension: string) =>
+		clickExtensionButton(browser, partition, extension).pipe(
+			Effect.mapError(({ cause }) =>
+				fail("PageError", `Could not click ${extension}'s button: ${String(cause)}`),
+			),
+		)
 
 	/** Waits for the popup to open and load, as far as `OPEN_TIMEOUT_MS`. */
 	const opened = (extension: string, session: Session) =>

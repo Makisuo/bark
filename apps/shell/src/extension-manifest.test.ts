@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { installWarnings, manifestName, nameLocales } from "./extension-manifest.ts"
+import { installWarnings, manifestIcon, manifestName, nameLocales } from "./extension-manifest.ts"
 
 describe("installWarnings", () => {
 	it("says an extension that runs everywhere can read and change everything, once", () => {
@@ -154,5 +154,24 @@ describe("manifestName", () => {
 			"__MSG_missing__",
 		)
 		expect(manifestName({}, "en", read)).toBeNull()
+	})
+})
+
+describe("manifestIcon", () => {
+	it("takes the smallest icon at least as big as asked, or else the biggest", () => {
+		const icons = { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+		expect(manifestIcon({ icons }, 32)).toBe("icons/48.png")
+		expect(manifestIcon({ icons }, 16)).toBe("icons/16.png")
+		expect(manifestIcon({ icons }, 256)).toBe("icons/128.png")
+	})
+
+	it("falls back to the toolbar button's icon, which may be a single file", () => {
+		expect(manifestIcon({ action: { default_icon: { "32": "/button.png" } } }, 32)).toBe("button.png")
+		expect(manifestIcon({ browser_action: { default_icon: "button.png" } }, 32)).toBe("button.png")
+	})
+
+	it("gives none for a manifest without icons", () => {
+		expect(manifestIcon({ name: "Plain" }, 32)).toBeNull()
+		expect(manifestIcon(null, 32)).toBeNull()
 	})
 })

@@ -123,6 +123,8 @@ describe("actionAvailable", () => {
 				"NewPullRequestsFolder",
 				"NewFolder",
 				"CheckForUpdates",
+				"AddExtension",
+				"ManageExtensions",
 			].toSorted(),
 		)
 	})
@@ -153,6 +155,7 @@ describe("actionAvailable", () => {
 			"ImportArcThemes",
 			"ImportFromArc",
 			"ShowArchive",
+			"AddExtension",
 			"NewPullRequestsFolder",
 		] as const)
 			expect(actionAvailable(id, inPrivate)).toBe(false)

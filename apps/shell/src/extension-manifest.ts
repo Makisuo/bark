@@ -216,3 +216,41 @@ export const manifestName = (
 	}
 	return name
 }
+
+const IconSet = Schema.Record(Schema.String, Schema.String)
+const IconManifest = Schema.Struct({
+	icons: Schema.optionalKey(Schema.Unknown),
+	action: Schema.optionalKey(Schema.Struct({ default_icon: Schema.optionalKey(Schema.Unknown) })),
+	browser_action: Schema.optionalKey(Schema.Struct({ default_icon: Schema.optionalKey(Schema.Unknown) })),
+})
+const decodeIconManifest = Schema.decodeUnknownOption(IconManifest)
+const decodeIconSet = Schema.decodeUnknownOption(IconSet)
+
+/** The file of the smallest icon at least `size` pixels square in a set of them, or else of the largest. */
+const iconOfSet = (icons: unknown, size: number): string | undefined => {
+	if (typeof icons === "string") return icons
+	const set = decodeIconSet(icons)
+	if (Option.isNone(set)) return undefined
+	const sized = Object.entries(set.value)
+		.flatMap(([key, file]) => {
+			const pixels = Number(key)
+			return Number.isFinite(pixels) ? [{ pixels, file }] : []
+		})
+		.toSorted((a, b) => a.pixels - b.pixels)
+	return (sized.find(({ pixels }) => pixels >= size) ?? sized.at(-1))?.file
+}
+
+/**
+ * The extension's icon at `size` pixels or the nearest above, as a path in its folder: from its `icons`,
+ * or else from its toolbar button's, as Chrome's extensions menu shows it. `null` when it has none.
+ */
+export const manifestIcon = (manifest: unknown, size: number): string | null => {
+	const decoded = decodeIconManifest(manifest)
+	if (Option.isNone(decoded)) return null
+	const { icons, action, browser_action } = decoded.value
+	const file =
+		iconOfSet(icons, size) ??
+		iconOfSet(action?.default_icon, size) ??
+		iconOfSet(browser_action?.default_icon, size)
+	return file === undefined ? null : file.replace(/^\/+/, "")
+}

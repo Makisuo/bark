@@ -102,6 +102,8 @@ const KEYWORDS = new Map<ActionId, ReadonlyArray<string>>([
 	["SeparateSplit", ["unsplit"]],
 	["CheckForUpdates", ["upgrade", "version"]],
 	["RestartToUpdate", ["upgrade", "relaunch"]],
+	["AddExtension", ["install extension", "web store", "plugin", "add-on"]],
+	["ManageExtensions", ["remove extension", "uninstall", "plugins", "add-ons"]],
 ])
 
 /** A keyword is a lesser match than the name: one the query begins does not beat a word of a name it does. */

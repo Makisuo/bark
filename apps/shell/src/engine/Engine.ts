@@ -490,6 +490,8 @@ interface ExtensionInfo {
 export interface Extensions {
 	readonly list: () => ReadonlyArray<ExtensionInfo>
 	readonly has: (id: string) => boolean
+	/** Its icon as a PNG of at least `size` pixels square, for a menu; none when it has none. */
+	readonly icon: (id: string, size: number) => Uint8Array | undefined
 	/**
 	 * Installs it from the store the engine's extensions come from (the Chrome Web Store). With `ask`, it is
 	 * downloaded and the person asked first (`ExtensionHandlers.approveInstall`); `false` when they cancel.
