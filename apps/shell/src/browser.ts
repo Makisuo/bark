@@ -1382,6 +1382,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const groupOf = (tab: TabId) => groups.find((group) => group.tabs.includes(tab))
 
+		/**
+		 * Where ⌘D (or toggling a Favorite) last took each tab out of a zone: its place among that zone's tabs and,
+		 * in Pinned, its folder and its place there, so toggling it back puts it where it was.
+		 */
+		const leftPlaces = new Map<
+			TabId,
+			{
+				readonly zone: TabZone
+				readonly index: number
+				readonly folder: FolderId | null
+				readonly inFolder: number
+			}
+		>()
+
 		const placeOf = (id: TabId) => tabs.get(id)?.profile.order.find((placed) => placed.id === id)
 		const withZone = (placed: Placed, zone: TabZone): Placed => ({ ...placed, zone })
 
@@ -2926,6 +2940,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			resting.delete(id)
 			// Out of the map first: the extensions' `removeTab` below calls back into this.
 			tabs.delete(id)
+			leftPlaces.delete(id)
 			const owner = open.profile
 			const place = placeInZone(owner.order, id)
 			if (reopenable && place !== undefined) {
@@ -6023,10 +6038,36 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (next !== undefined) select(next.id)
 		}
 
-		/** Sends the active tab to `zone`, or back to Today when it is already there. */
+		/**
+		 * Sends the active tab to `zone`, or back to Today when it is already there. A tab it sends back to
+		 * the zone it last took it out of goes back where it was there (and in Pinned, in its folder, while
+		 * that folder is still there); anywhere else it goes at the end.
+		 */
 		const toggleActiveZone = (zone: TabZone) => {
 			const placed = profile.activeTabId === null ? undefined : placeOf(profile.activeTabId)
-			if (placed !== undefined) move(placed.id, placed.zone === zone ? "Today" : zone, Infinity)
+			const owner = placed === undefined ? undefined : tabs.get(placed.id)?.profile
+			if (placed === undefined || owner === undefined) return
+			const target = placed.zone === zone ? "Today" : zone
+			const back = leftPlaces.get(placed.id)
+			const lead = splitWith(placed.id)?.tabs[0] ?? placed.id
+			const left = placeInZone(owner.order, lead)
+			if (left !== undefined) {
+				const folder = left.zone === "Pinned" ? (parentOf(owner.pinnedTree, lead) ?? null) : null
+				const siblings =
+					folder === null ? owner.pinnedTree : (findFolder(owner.pinnedTree, folder)?.children ?? [])
+				const inFolder = Math.max(
+					0,
+					siblings.findIndex((node) => node.id === lead),
+				)
+				leftPlaces.set(placed.id, { ...left, folder, inFolder })
+			}
+			if (back?.zone !== target) return move(placed.id, target, Infinity)
+			if (
+				target === "Pinned" &&
+				(back.folder === null || findFolder(owner.pinnedTree, back.folder) !== undefined)
+			)
+				return movePinnedTab(placed.id, back.folder, back.inFolder)
+			move(placed.id, target, back.index)
 		}
 
 		/**
