@@ -20,7 +20,7 @@ const ACCELERATORS = {
 	Reload: "CmdOrCtrl+R",
 	ReloadWithoutCache: "CmdOrCtrl+Shift+R",
 	ClearCache: undefined,
-	ClearCacheAndReload: undefined,
+	ClearCacheAndReload: "Alt+Shift+CmdOrCtrl+R",
 	GoBack: "CmdOrCtrl+[",
 	GoForward: "CmdOrCtrl+]",
 	// ⌘= is the key under +, which macOS matches the menu's shortcut on; ⌘+ (with ⇧) is a hidden item in the View menu.
@@ -232,6 +232,7 @@ export const installMenu = Effect.gen(function* () {
 					separator,
 					item("Reload"),
 					item("ReloadWithoutCache"),
+					item("ClearCacheAndReload"),
 					item("GoBack"),
 					item("GoForward"),
 					separator,

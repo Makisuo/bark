@@ -93,7 +93,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "Reload", title: "Reload", shortcut: "⌘R" },
 	{ id: "ReloadWithoutCache", title: "Reload Without Cache", shortcut: "⇧⌘R" },
 	{ id: "ClearCache", title: "Clear Cache", shortcut: null },
-	{ id: "ClearCacheAndReload", title: "Clear Cache and Hard Reload", shortcut: null },
+	{ id: "ClearCacheAndReload", title: "Clear Cache and Hard Reload", shortcut: "⌥⇧⌘R" },
 	{ id: "GoBack", title: "Back", shortcut: "⌘[" },
 	{ id: "GoForward", title: "Forward", shortcut: "⌘]" },
 	{ id: "ZoomIn", title: "Zoom In", shortcut: "⌘+" },

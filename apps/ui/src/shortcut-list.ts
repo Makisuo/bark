@@ -46,6 +46,7 @@ export const SHORTCUT_SECTIONS: ReadonlyArray<ShortcutSection> = [
 			action("OpenInTab"),
 			action("Reload"),
 			action("ReloadWithoutCache"),
+			action("ClearCacheAndReload"),
 			action("GoBack"),
 			action("GoForward"),
 			action("FindInPage"),
