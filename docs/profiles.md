@@ -5,8 +5,8 @@ Pinned and Today tabs, a name and icon, and its own theme, which fills the windo
 Its tabs keep running while another profile is showing. Swipe two fingers sideways over the sidebar to
 slide between profiles, as in Arc: the panes follow the fingers, the next profile's theme fades in with
 its pane, and the swipe lands as the fingers lift, on the next profile or back where it started
-(`apps/ui/src/swipe.ts` decides which, from how far it went and how fast). ⌥⌘← and ⌥⌘→ switch too, as do
-the icons in the bottom bar. Click a profile's name at the top of its pane to rename it or change its icon,
+(`apps/ui/src/swipe.ts` decides which, from how far it went and how fast). ⌥⌘← and ⌥⌘→, the Profiles menu
+and the icons in the bottom bar switch too. Click a profile's name at the top of its pane to rename it or change its icon,
 and the active profile's icon to edit its theme; right-click either for the profile's menu (name and icon,
 theme, delete). The plus by the icons turns into a cross and opens a menu above it, as in Arc's: New Profile (in the next preset theme no profile has), Edit Theme…, Import from Arc…, Import Bookmarks and History… and New Tab; the arrow keys and Enter work in it, and the plus, Escape or a press outside closes it. The
 list is `profiles.json`; the default profile keeps its files where they always were, and every other one
@@ -19,7 +19,7 @@ new, empty one. It loads no extensions and has no Chrome Web Store. It wears the
 whatever the system's appearance, with a hat-and-glasses icon, a header that says nothing is kept, and
 "Search Privately" in the palette; it is not renamed, given an icon or another theme. Swiping, ⌥⌘← and ⌥⌘→
 and ⌃1 to ⌃9 reach it like any other profile. ⇧⌘N again goes back to it, as there is one at most. **Close
-Private Profile** (its menu, the Profile menu or the palette) closes its tabs, Peek and Little Arcs, clears
+Private Profile** (its menu, the Profiles menu or the palette) closes its tabs, Peek and Little Arcs, clears
 its session's data though it was only in memory, and puts the profile shown before it back on screen;
 quitting does the same, and the next launch has no Private profile. Closing its last tab leaves it open.
 

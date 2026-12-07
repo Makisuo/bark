@@ -117,8 +117,11 @@ export class Arc extends Context.Service<Arc>()("bark/Arc", {
 				Effect.mapError(() => new ArcImportProblem({ message: "Arc isn't on this computer." })),
 			)
 			const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "bark-arc-" })
+			const source = join(profileDirIn(arcDir), "Cookies")
 			const copy = join(temporary, "Cookies")
-			yield* fs.copyFile(join(profileDirIn(arcDir), "Cookies"), copy)
+			yield* fs.copyFile(source, copy)
+			for (const suffix of ["-wal", "-shm"])
+				yield* fs.copyFile(`${source}${suffix}`, `${copy}${suffix}`).pipe(Effect.ignore)
 			const database = yield* Effect.acquireRelease(
 				Effect.try(() => new DatabaseSync(copy, { readOnly: true })),
 				(opened) => Effect.sync(() => opened.close()),
@@ -239,15 +242,20 @@ export class Arc extends Context.Service<Arc>()("bark/Arc", {
 			const key = cookieKey(password)
 			const { rows, version } = yield* readCookieRows
 			const now = Date.now() / 1000
+			let encrypted = 0
+			let decrypted = 0
 			const cookies = rows.flatMap((row) => {
+				if (row.encrypted_value.length > 0) encrypted += 1
 				const value =
 					row.encrypted_value.length > 0
 						? decryptCookie(row.encrypted_value, key, version)
 						: row.value
-				const details = value === null ? null : cookieDetails(row, value, now)
+				if (value === null) return []
+				if (row.encrypted_value.length > 0) decrypted += 1
+				const details = cookieDetails(row, value, now)
 				return details === null ? [] : [details]
 			})
-			if (rows.length > 0 && cookies.length === 0)
+			if (encrypted > 0 && decrypted === 0)
 				return yield* new ArcImportProblem({
 					message: "Sign-ins weren't imported: Arc's cookies couldn't be decrypted.",
 				})

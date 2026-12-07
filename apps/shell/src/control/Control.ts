@@ -241,7 +241,7 @@ export const serveControl = Effect.gen(function* () {
 	}
 
 	const releaseAll = () => {
-		for (const tab of [...driven.keys()]) release(tab)
+		for (const tab of Array.from(driven.keys())) release(tab)
 		allowed = new Set()
 		publishAgents()
 	}

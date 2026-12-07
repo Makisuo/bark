@@ -59,6 +59,8 @@ const EVENTS = {
 		"direction",
 		"after",
 		"side",
+		"engine",
+		"range",
 	],
 	action_used: ["action", "from"],
 	agent_connected: [],

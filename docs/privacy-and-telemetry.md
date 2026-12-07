@@ -24,17 +24,22 @@ is not asked again: Settings ▸ Privacy answers it.
   not sent: Bark says so in a dialog, writes what happened to `startup-error.log` in its logs folder
   (`~/Library/Logs/Bark` on a Mac) and quits, rather than running on with no window. Every string in them is
   scrubbed before it leaves (`scrub.ts`): Bark's own folders read `<userData>` and `<app>`, any other path
-  where a user's things are reads `…`, an address keeps only its scheme (and its host when it is one of
-  Bark's own), and IP addresses, failed hosts and emails are replaced. Attributes about the machine
+  where a user's things are reads `[REDACTED:path]`, an address keeps only its scheme (and its host when it
+  is one of Bark's own), and IP addresses, failed hosts, emails and extension IDs are replaced. Attributes
+  about the machine
   (host name, process) and a request's query and headers are left out. Metrics are not sent.
+- **Daily count (`app_active`).** Once a day, even when usage sharing is turned off, an install that has
+  been asked sends `app_active` under a fresh random UUID made for that single event, carrying only
+  `new_week` and `new_month` (`apps/shell/src/active.ts`). Nothing links one day's count to the next or to
+  the install's id.
 
 A native crash leaves a minidump in the profile's `Crashpad` folder (`crashReporter`, which uploads
 nothing); only the `process_gone` event says one happened.
 
-Settings ▸ Privacy ▸ Share anonymous usage turns all of it off at once, what is still waiting to be sent
-included, and Privacy policy beside it opens the policy; a `telemetry.json` that cannot be read counts as
-asked and off. Run as `electron .`, nothing is sent unless
-`BARK_TELEMETRY=1`; `BARK_TELEMETRY=0` never sends.
+Settings ▸ Privacy ▸ Share anonymous usage turns off usage events, spans and logs at once (what is still
+waiting to be sent included), leaving only the daily count above; Privacy policy beside it opens the policy.
+A `telemetry.json` that cannot be read counts as asked and off. Run as `electron .`, nothing is sent unless
+`BARK_TELEMETRY=1`; `BARK_TELEMETRY=0` turns everything off, including the daily count.
 
 Bark carries no Maple key. It posts to `events.barkbrowser.com`, a Cloudflare Worker (`apps/events`) that
 takes only `POST` to `/v1/events`, `/v1/traces` and `/v1/logs`, caps each body at 1 MB as it reads it,

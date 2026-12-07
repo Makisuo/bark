@@ -17,3 +17,8 @@ elements that make sound (a muted clip looping in a header is left alone); previ
 page's own, so they are dimmed without one. Artwork shows only from `http(s)` URLs. Media playing in a frame
 of another site (a YouTube player embedded in an article) reports nothing, so the player shows the tab,
 and plays and pauses the media in every frame.
+
+Protected video (Prime Video, Netflix, Disney+) uses Widevine DRM: Bark ships castLabs' Electron build
+(`+wvcus`), waits for Widevine's CDM (`components.whenReady()` in `ElectronEngine.ts`), VMP-signs packaged
+macOS and Windows builds with castLabs EVS, and grants `Bark Helper.app` `disable-library-validation` on
+macOS so Google's signed CDM loads under the hardened runtime.

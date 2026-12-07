@@ -79,7 +79,7 @@ for (const build of builds) {
  * macOS Electron runs on, rather than for the Mac that builds them.
  */
 if (process.platform === "darwin") {
-	const MACOS = "12.0"
+	const MACOS = "13.0"
 	const ARCHS = ["arm64", "x86_64"] as const
 	const ok = (cmd: Array<string>) => Bun.spawnSync(cmd, { stderr: "inherit" }).exitCode === 0
 
@@ -89,7 +89,10 @@ if (process.platform === "darwin") {
 			ok(["swiftc", "-O", "-target", `${arch}-apple-macos${MACOS}`, "native/haptics.swift", "-o", out]),
 		) && ok(["lipo", "-create", ...slices.map(({ out }) => out), "-output", "dist/haptics"])
 	for (const { out } of slices) Bun.spawnSync(["rm", "-f", out])
-	if (!swift) console.warn("Could not build the haptics helper: the trackpad will stay still")
+	if (!swift) {
+		Bun.spawnSync(["rm", "-f", "dist/haptics"])
+		console.warn("Could not build the haptics helper: the trackpad will stay still")
+	}
 
 	// The Picture in Picture addon (`native/floating-pip.mm`, loaded by `src/engine/electron/floating-pip.ts`).
 	// It needs no Node headers: Electron provides the Node-API symbols when it loads it.
@@ -108,7 +111,10 @@ if (process.platform === "darwin") {
 		"-o",
 		"dist/floating-pip.node",
 	])
-	if (!pip) console.warn("Could not build the Picture in Picture addon: it will stay off full-screen apps")
+	if (!pip) {
+		Bun.spawnSync(["rm", "-f", "dist/floating-pip.node"])
+		console.warn("Could not build the Picture in Picture addon: it will stay off full-screen apps")
+	}
 }
 
 export {}

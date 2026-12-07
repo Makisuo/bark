@@ -28,10 +28,12 @@ active profile's browsing: its history from the last hour, today, the last 7 day
 every site's storage, and the cache, which Chromium keeps no dates for and so are cleared whole whatever
 the range (the extensions' own storage stays); and the downloads list from that range, keeping the files.
 With All Time, clearing the history also forgets the closed tabs and each tab's Back and Forward. It asks
-once more, naming what goes, before it clears.
+once more, naming what goes, before it clears. **Clear Cache** (palette) empties the active profile's HTTP
+cache while keeping cookies and site storage; **Clear Cache and Hard Reload** (⌥⇧⌘R, View menu or palette)
+does the same and reloads the active page past the cache.
 
 ⇧⌘T (Reopen Closed Tab, in the File menu and the palette) brings back the profile's last closed tab, as in
 Arc: in its zone and at its place there, with Back and Forward as they were, restored as a sleeping tab
-wakes (`navigationHistory.restore`). Each profile remembers its last 25 closed tabs while the browser
-runs; they are not saved across launches. Tabs agents close, tabs moved to another profile and Today
-tabs archived for being left unseen are left out; cleared ones are not.
+wakes (`navigationHistory.restore`). Each profile remembers its last 25 closed tabs across launches in
+`closed-tabs.json` (in memory only for the Private profile). Tabs agents close, tabs moved to another profile
+and Today tabs archived for being left unseen are left out; cleared ones are not.

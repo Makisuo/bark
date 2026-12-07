@@ -91,6 +91,7 @@ describe("handle", () => {
 		const headers = new Headers(sent[0]?.init.headers)
 		expect(headers.get("authorization")).toBe("Bearer maple_sk_secret")
 		expect(headers.get("content-type")).toBe("application/x-ndjson")
+		expect(headers.get("user-agent")).toBe("bark-events")
 		expect(JSON.parse(String(sent[0]?.init.body))).toEqual(JSON.parse(LAUNCH))
 	})
 
@@ -137,6 +138,8 @@ describe("handle", () => {
 				{ set: { version: "0.1.16", platform: "darwin" }, set_once: { first_version: "0.1.14" } },
 			),
 			event("command_used", { command: "OpenPalette", mode: "Search", query: "my secret" }),
+			event("command_used", { command: "SetSearchEngine", engine: "Kagi" }),
+			event("command_used", { command: "ClearBrowsingData", range: "LastDay" }),
 			event("signup", { plan: "pro" }),
 			event("app_launched", { address_bar: "https://bank.example/account" }),
 			event("action_used", { action: "NewTab" }, { user_id: "someone@example.com" }),
@@ -149,8 +152,15 @@ describe("handle", () => {
 			.trim()
 			.split("\n")
 			.map((line) => JSON.parse(line))
-		expect(lines.map(({ name }) => name)).toEqual(["$identify", "command_used"])
+		expect(lines.map(({ name }) => name)).toEqual([
+			"$identify",
+			"command_used",
+			"command_used",
+			"command_used",
+		])
 		expect(lines[1].attributes).toEqual({ command: "OpenPalette", mode: "Search" })
+		expect(lines[2].attributes).toEqual({ command: "SetSearchEngine", engine: "Kagi" })
+		expect(lines[3].attributes).toEqual({ command: "ClearBrowsingData", range: "LastDay" })
 	})
 
 	it("forwards the daily count of who uses Bark, with nothing else in it", async () => {

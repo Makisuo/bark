@@ -23,7 +23,7 @@ rather they didn't, and the advisory is published with the fix.
 ## Supported versions
 
 Only the latest release gets security fixes. Bark updates itself, so that is the version almost everyone
-runs; if yours is older, update first (Settings ▸ About ▸ Check for Updates) and check the problem is
+runs; if yours is older, update first (Settings ▸ About ▸ Check Now) and check the problem is
 still there.
 
 ## Scope

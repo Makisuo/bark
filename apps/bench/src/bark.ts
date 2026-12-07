@@ -254,7 +254,7 @@ const findTargets = Effect.fn("Bark.findTargets")(function* (profile: string) {
 		const targets = yield* http
 			.get(`http://127.0.0.1:${port}/json/list`)
 			.pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Target))))
-		const ui = targets.find((target) => target.type === "page" && /\/index\.html$/.test(target.url))
+		const ui = targets.find((target) => target.type === "page" && target.url.endsWith("/index.html"))
 		if (ui === undefined) return yield* new BenchError({ message: "the UI has not loaded yet" })
 		return { ui: ui.webSocketDebuggerUrl, browser: `ws://127.0.0.1:${port}${browserPath.trim()}` }
 	}).pipe(

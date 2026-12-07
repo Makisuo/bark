@@ -12,7 +12,7 @@
  * leave the list when it closes; their files stay in Downloads, as Chrome's do.
  */
 import { canRetry, type Download, type DownloadId, type ProfileId, THUMBNAIL_SCHEME } from "@bark/protocol"
-import { Effect, Fiber, FileSystem, Option, Schema, Stream } from "effect"
+import { Effect, Fiber, FileSystem, Option, Schema } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { existsSync } from "node:fs"
 import { basename, join } from "node:path"
@@ -388,7 +388,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 		 * list forgets them all. The files that arrived stay in Downloads.
 		 */
 		forgetPrivate: (profile: ProfileId) => {
-			for (const [id, owner] of [...unsaved]) if (owner === profile) remove(id)
+			for (const [id, owner] of Array.from(unsaved)) if (owner === profile) remove(id)
 		},
 		/** Puts a file Bark wrote itself into Downloads (a screenshot) in the bucket too. */
 		addFile: (path: string, privateTo: ProfileId | null) =>

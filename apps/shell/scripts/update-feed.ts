@@ -42,5 +42,3 @@ if (command === "write") {
 } else {
 	fail(`unknown command ${command ?? ""}: write or check`)
 }
-
-export {}

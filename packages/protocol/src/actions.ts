@@ -181,7 +181,6 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			"ToggleAgentControl",
 			"InstallCommandLineTool",
 			"PlayIntro",
-			"ShowOnboarding",
 			"ShowShortcuts",
 			"ShowSettings",
 			"ClearBrowsingData",
@@ -222,6 +221,7 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 			"ImportArcThemes",
 			"ImportFromArc",
 			"ImportBookmarks",
+			"ShowOnboarding",
 			"ShowArchive",
 			// Nothing installed while it is open would stay.
 			"AddExtension",

@@ -12,7 +12,7 @@
  */
 import { ControlError, type ControlErrorReason, normalizeRef, type PageStatus } from "@bark/control"
 import type { TabId } from "@bark/protocol"
-import { Effect, Match, Option, Schedule, Schema, Semaphore, Stream } from "effect"
+import { Effect, Match, Option, Schedule, Schema, Semaphore } from "effect"
 import { type DevTools, DevToolsEvent, forEachEvent, type Page, PageEvent } from "../engine/Engine.ts"
 import { parseChord } from "./keys.ts"
 import { lookupExpression, type PageRequest, runPage } from "./page-script.ts"
@@ -305,10 +305,9 @@ export const makePages = (
 
 	/** The tab's DevTools protocol client; an engine without one cannot be driven. */
 	const devToolsOf = (tab: Page) =>
-		Option.match(tab.devTools, {
-			onNone: () => Effect.fail(fail("NotAvailable", "This engine's pages cannot be driven")),
-			onSome: Effect.succeed,
-		})
+		Effect.fromOption(tab.devTools).pipe(
+			Effect.mapError(() => fail("NotAvailable", "This engine's pages cannot be driven")),
+		)
 
 	const controlOf = (id: TabId, tab: Page): TabControl => {
 		const known = controls.get(id)

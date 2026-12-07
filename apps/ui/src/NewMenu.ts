@@ -21,6 +21,7 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Schema, Stream } from "effect"
 import { type Glyph, Icon } from "./Icon.ts"
+import { isMac, shortcutKeys } from "./keys.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
@@ -122,7 +123,7 @@ const Row = (h: H, browser: BrowserState, index: number, highlighted: number | n
 			action.shortcut !== null &&
 				h.kbd
 					.class("new-menu-shortcut")
-					.children(...action.shortcut.split("").map((key) => h.span(key))),
+					.children(...shortcutKeys(action.shortcut, isMac(browser)).map((key) => h.span(key))),
 		)
 }
 

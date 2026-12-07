@@ -113,9 +113,9 @@ const quit = () => {
 	quitWithoutAsking()
 }
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, quit)
-// A quit the browser stopped to ask about downloads (`Desktop.guardQuit`) has not started yet.
-app.on("before-quit", (event) => {
-	if (!quitting && !event.defaultPrevented) {
+// Arm the deadline once windows have actually closed (including any `beforeunload` Stay prompts).
+app.on("will-quit", () => {
+	if (!quitting) {
 		quitting = true
 		setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
 	}

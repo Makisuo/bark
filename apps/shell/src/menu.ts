@@ -1,4 +1,4 @@
-import { type ActionId, actionOf, type BrowserState } from "@bark/protocol"
+import { actionAvailable, ACTIONS, type ActionId, actionOf, type BrowserState } from "@bark/protocol"
 import { Effect } from "effect"
 import { Menu, type MenuItemConstructorOptions, nativeImage } from "electron"
 import { Browser } from "./browser.ts"
@@ -52,7 +52,7 @@ const ACCELERATORS = {
 	ShowShortcuts: "CmdOrCtrl+/",
 	ShowSettings: "CmdOrCtrl+,",
 	ClearBrowsingData: "Shift+CmdOrCtrl+Backspace",
-	ToggleFullScreen: "Ctrl+Cmd+F",
+	ToggleFullScreen: process.platform === "darwin" ? "Ctrl+Cmd+F" : "F11",
 	PictureInPicture: "Alt+CmdOrCtrl+P",
 	OpenDevTools: "Alt+CmdOrCtrl+I",
 	OpenUiDevTools: "Alt+Shift+CmdOrCtrl+I",
@@ -86,9 +86,18 @@ const places = (count: number) => Array.from({ length: count }, (_, index) => in
 /** An extension's icon in the Extensions menu, in points; it is drawn from one twice that in pixels. */
 const EXTENSION_ICON_POINTS = 16
 
-/** What the Extensions menu shows, which it is built again for when it changes. */
-const extensionsKey = ({ partition, extensions }: BrowserState) =>
-	JSON.stringify([partition, extensions.map(({ id, name }) => [id, name])])
+/** What the app menu shows, which it is built again for when any of it changes. */
+const menuKey = (state: BrowserState) =>
+	JSON.stringify([
+		state.partition,
+		state.activeProfileId,
+		state.profiles.map(({ id, name }) => [id, name]),
+		state.extensions.map(({ id, name }) => [id, name]),
+		ACTIONS.map(({ id }) => (actionAvailable(id, state) ? 1 : 0)),
+	])
+
+/** Escapes `&` in menu labels off macOS, where Windows and Linux read it as a mnemonic. */
+const menuLabel = (text: string, mac: boolean) => (mac ? text : text.replaceAll("&", "&&"))
 
 /**
  * The app menu. Its accelerators are the browser's keyboard shortcuts, and they work wherever focus is:
@@ -97,11 +106,7 @@ const extensionsKey = ({ partition, extensions }: BrowserState) =>
 export const installMenu = Effect.gen(function* () {
 	const browser = yield* Browser
 	const runFork = Effect.runForkWith(yield* Effect.context<never>())
-	const item = (id: ActionId, label = actionOf(id).title): MenuItemConstructorOptions => ({
-		label,
-		accelerator: ACCELERATORS[id],
-		click: () => browser.runUserAction(id, "Menu"),
-	})
+	const mac = process.platform === "darwin"
 	const tabItems: Array<MenuItemConstructorOptions> = [
 		...places(TAB_SHORTCUTS).map((index) => ({
 			label: `Tab ${index + 1}`,
@@ -110,24 +115,36 @@ export const installMenu = Effect.gen(function* () {
 		})),
 		{ label: "Last Tab", accelerator: "CmdOrCtrl+9", click: () => browser.selectTabAt(-1) },
 	]
-	const profileItems = places(PROFILE_SHORTCUTS).map((index): MenuItemConstructorOptions => ({
-		label: `Profile ${index + 1}`,
-		accelerator: `Ctrl+${index + 1}`,
-		click: () => browser.selectProfileAt(index),
-	}))
-	/**
-	 * As in Arc: the profile on screen's extensions by name, each with its icon, which click its toolbar
-	 * button (its popup opens at the top right of the tab), then adding and managing them.
-	 */
-	const extensionsMenu = (state: BrowserState): MenuItemConstructorOptions => {
+	const build = (state: BrowserState) => {
+		const item = (id: ActionId, label = actionOf(id).title): MenuItemConstructorOptions => ({
+			label: menuLabel(label, mac),
+			accelerator: ACCELERATORS[id],
+			enabled: actionAvailable(id, state),
+			click: () => browser.runUserAction(id, "Menu"),
+		})
+		const profileItems: Array<MenuItemConstructorOptions> = state.profiles
+			.slice(0, PROFILE_SHORTCUTS)
+			.map((each, index) => ({
+				label: menuLabel(each.name, mac),
+				type: "checkbox",
+				checked: each.id === state.activeProfileId,
+				accelerator: `Ctrl+${index + 1}`,
+				click: () => browser.selectProfileAt(index),
+			}))
+		/**
+		 * As in Arc: the profile on screen's extensions by name, each with its icon, which click its toolbar
+		 * button (its popup opens at the top right of the tab), then adding and managing them.
+		 */
 		const session = browser.session()
 		const installed = state.extensions
 			.toSorted((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
 			.map(({ id, name }): MenuItemConstructorOptions => {
 				const png = session.extensions.icon(id, EXTENSION_ICON_POINTS * 2)
 				const clicked: MenuItemConstructorOptions = {
-					label: name,
-					click: () =>
+					label: menuLabel(name, mac),
+					click: () => {
+						browser.window.show()
+						browser.window.focus()
 						void runFork(
 							clickExtensionButton(browser, state.partition, id).pipe(
 								Effect.tapError(({ cause }) =>
@@ -135,7 +152,8 @@ export const installMenu = Effect.gen(function* () {
 								),
 								Effect.ignore,
 							),
-						),
+						)
+					},
 				}
 				return png === undefined
 					? clicked
@@ -144,7 +162,7 @@ export const installMenu = Effect.gen(function* () {
 							icon: nativeImage.createFromBuffer(Buffer.from(png), { scaleFactor: 2 }),
 						}
 			})
-		return {
+		const extensionsSubmenu: MenuItemConstructorOptions = {
 			label: "Extensions",
 			submenu: [
 				...(installed.length > 0 ? installed : [{ label: "No Extensions", enabled: false }]),
@@ -153,30 +171,38 @@ export const installMenu = Effect.gen(function* () {
 				item("ManageExtensions"),
 			],
 		}
-	}
-	const build = (state: BrowserState) =>
-		Menu.buildFromTemplate([
-			// The standard app menu, written out to hold Check for Updates… under About and Settings… under
-			// those, as macOS apps do.
-			{
-				role: "appMenu",
-				submenu: [
-					{ role: "about" },
-					item("CheckForUpdates"),
-					separator,
-					item("ShowSettings"),
-					item("ClearBrowsingData"),
-					separator,
-					{ role: "services" },
-					separator,
-					{ role: "hide" },
-					{ role: "hideOthers" },
-					{ role: "unhide" },
-					separator,
-					// Not the `quit` role: ⌘Q asks first, as Arc and Dia do (`requestQuit`).
-					{ label: "Quit Bark", accelerator: "CmdOrCtrl+Q", click: () => browser.requestQuit() },
-				],
-			},
+		// Not the `quit` role: ⌘Q / Ctrl+Q asks first, as Arc and Dia do (`requestQuit`).
+		const quitItem: MenuItemConstructorOptions = {
+			label: "Quit Bark",
+			accelerator: "CmdOrCtrl+Q",
+			click: () => browser.requestQuit(),
+		}
+		const appMenu: ReadonlyArray<MenuItemConstructorOptions> = mac
+			? [
+					// The standard app menu, written out to hold Check for Updates… under About and Settings… under
+					// those, as macOS apps do.
+					{
+						role: "appMenu",
+						submenu: [
+							{ role: "about" },
+							item("CheckForUpdates"),
+							separator,
+							item("ShowSettings"),
+							item("ClearBrowsingData"),
+							separator,
+							{ role: "services" },
+							separator,
+							{ role: "hide" },
+							{ role: "hideOthers" },
+							{ role: "unhide" },
+							separator,
+							quitItem,
+						],
+					},
+				]
+			: []
+		return Menu.buildFromTemplate([
+			...appMenu,
 			{
 				label: "File",
 				submenu: [
@@ -197,6 +223,9 @@ export const installMenu = Effect.gen(function* () {
 					item("ImportFromArc"),
 					item("ImportBookmarks"),
 					item("MakeDefaultBrowser"),
+					...(mac
+						? []
+						: [separator, item("ShowSettings"), item("ClearBrowsingData"), separator, quitItem]),
 				],
 			},
 			// The standard Edit menu, written out to hold Find as macOS apps do.
@@ -209,13 +238,20 @@ export const installMenu = Effect.gen(function* () {
 					{ role: "cut" },
 					{ role: "copy" },
 					{ role: "paste" },
-					{ role: "pasteAndMatchStyle" },
+					...(mac ? [{ role: "pasteAndMatchStyle" } satisfies MenuItemConstructorOptions] : []),
 					{ role: "delete" },
 					{ role: "selectAll" },
 					separator,
 					{ label: "Find", submenu: [item("FindInPage"), item("FindNext"), item("FindPrevious")] },
-					separator,
-					{ label: "Speech", submenu: [{ role: "startSpeaking" }, { role: "stopSpeaking" }] },
+					...(mac
+						? [
+								separator,
+								{
+									label: "Speech",
+									submenu: [{ role: "startSpeaking" }, { role: "stopSpeaking" }],
+								} satisfies MenuItemConstructorOptions,
+							]
+						: []),
 				],
 			},
 			{
@@ -251,7 +287,7 @@ export const installMenu = Effect.gen(function* () {
 					item("OpenDevTools"),
 					item("OpenUiDevTools"),
 					item("ToggleAgentControl"),
-					item("InstallCommandLineTool"),
+					...(mac ? [item("InstallCommandLineTool")] : []),
 					separator,
 					item("PictureInPicture"),
 					item("ToggleFullScreen"),
@@ -290,19 +326,32 @@ export const installMenu = Effect.gen(function* () {
 				label: "Archive",
 				submenu: [item("ShowArchive", "Show Archive"), separator, item("ClearToday")],
 			},
-			extensionsMenu(state),
+			extensionsSubmenu,
 			{ role: "windowMenu" },
 			{
 				role: "help",
-				submenu: [item("ShowShortcuts"), separator, item("ShowOnboarding"), item("PlayIntro")],
+				submenu: [
+					item("ShowShortcuts"),
+					separator,
+					item("ShowOnboarding"),
+					item("PlayIntro"),
+					...(mac
+						? []
+						: [
+								separator,
+								item("CheckForUpdates"),
+								{ role: "about" } satisfies MenuItemConstructorOptions,
+							]),
+				],
 			},
 		])
-	let shown = extensionsKey(browser.state())
+	}
+	let shown = menuKey(browser.state())
 	Menu.setApplicationMenu(build(browser.state()))
-	// The Extensions menu follows the profile on screen, and what is installed in it.
+	// The menu follows the profile on screen, its extensions, and which actions are available.
 	const stop = browser.onChange(() => {
 		const state = browser.state()
-		const key = extensionsKey(state)
+		const key = menuKey(state)
 		if (key === shown) return
 		shown = key
 		Menu.setApplicationMenu(build(state))

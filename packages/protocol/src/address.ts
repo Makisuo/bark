@@ -107,6 +107,7 @@ const dataTypeOf = (url: string) => {
  * The text as the URL parser reads it: without the spaces and control characters at either end, and
  * without the tabs and line breaks it drops anywhere, so `java\nscript:` is caught as `javascript:` is.
  */
+// oxlint-disable-next-line eslint/no-control-regex -- WHATWG URL trimming strips C0 controls (U+0000..U+0020).
 const parsedText = (text: string) => text.replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\n\r]/g, "")
 
 /**

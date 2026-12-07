@@ -121,7 +121,7 @@ const findUi = Effect.fn("Shots.findUi")(function* (profile: string) {
 		const targets = yield* http
 			.get(`http://127.0.0.1:${port}/json/list`)
 			.pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Target))))
-		const ui = targets.find((target) => target.type === "page" && /\/index\.html$/.test(target.url))
+		const ui = targets.find((target) => target.type === "page" && target.url.endsWith("/index.html"))
 		if (ui === undefined) return yield* new ShotsError({ message: "the UI has not loaded yet" })
 		return ui.webSocketDebuggerUrl
 	}).pipe(

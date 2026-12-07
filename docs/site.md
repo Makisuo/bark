@@ -19,14 +19,13 @@ screen that draws two pixels a point, `cwebp` (`brew install webp`) and `swift`,
 `public/shots` and the pieces' sizes to `src/shots.json`, which are committed. Take them again when the
 sidebar's look changes.
 
-Nothing on the page moves unless the reader makes it. The download button goes to the release of the
-version in `apps/shell/package.json` (`src/release.ts`), so the site is built again after a release (see
-[Releasing](releasing.md) for names that would make that unnecessary). The Mac's disk image is for Apple silicon, so the
-button says "Download for Apple silicon" until the visitor's Mac says which chip it has: Chromium names
-its architecture when asked, and other browsers name the graphics card WebGL draws with, which on Apple
-silicon is the chip (`macChipOf` in `src/downloads.ts`). On an Intel Mac the button says "Apple silicon
-only for now", and the download section says why, with the disk image anyway in case the guess is wrong.
-Safari hides the card, so there the label stays honest rather than guessing.
+Nothing on the page moves unless the reader makes it. Primary download buttons point to the latest release's
+version-less installer names (`ASSET_NAMES = "Stable"` in `src/release.ts`), while the displayed version and
+portable archives (`.zip`, `.tar.gz`) come from `apps/shell/package.json` so redeploying after a release
+keeps them in sync. Both Apple silicon and Intel Mac disk images are built and offered: Chromium names its
+architecture when asked, and other browsers name the graphics card WebGL draws with (`macChipOf` in
+`src/downloads.ts`), so the visitor's chip is placed first with the other underneath. Safari hides the card,
+so there the button stays "Download for Apple silicon" with the Intel disk image beneath it.
 
 `/privacy` is the privacy policy (`src/Privacy.ts`): what Bark keeps on the computer, what it sends if the
 user lets it and where that goes, written from the shell's `usage.ts`, `telemetry.ts`, `scrub.ts` and

@@ -22,6 +22,9 @@ in [`docs/`](docs) (see [Docs](#docs) below), and `CLAUDE.md` has the convention
   Bark's socket is found.
 - `apps/cli` is `bark`, the command line and MCP server for agents.
 - `apps/web` is the landing page: one Effect UI page, rendered to HTML when it is built.
+- `apps/events` is the Cloudflare Worker (`events.barkbrowser.com`) that filters and forwards anonymous
+  usage and errors to Maple.
+- `apps/bench` is the performance and screenshot benchmark harness (`bun run bench`).
 - `assets/brand` holds the Bark mark and app icon (see [its README](assets/brand/README.md) for the palette).
 
 ## Running it
@@ -42,6 +45,8 @@ Environment variables for development:
 - `BARK_UPDATE_URL`: read updates from this feed instead of the latest release's (a packaged Bark only, and
   only a feed on this machine: `localhost`, `127.0.0.1` or `[::1]`).
 - `BARK_UPDATES=0`: turn updates off.
+- `BARK_TELEMETRY=0` or `1`: force anonymous telemetry (including the daily count) off or on.
+- `BARK_EVENTS_URL`: send telemetry to this endpoint instead of `https://events.barkbrowser.com`.
 
 Pass `--remote-debugging-port=9333` to drive the UI, the tabs and extension workers over the DevTools
 protocol.

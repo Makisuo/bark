@@ -83,11 +83,11 @@ export const handle = async (
 	if (key === "") return refuse(503, "Not configured")
 	const { success } = await env.LIMITER.limit({ key: request.headers.get("cf-connecting-ip") ?? "unknown" })
 	if (!success) return refuse(429, "Too many requests")
+	// Bark sends plain JSON: a compressed body, or one that is not text, is not Bark's.
+	if (request.headers.get("content-encoding") !== null) return refuse(415, "Not Bark's")
 	// Measured as it is read, as a body may claim any length or none.
 	const body = await readCapped(request)
 	if (body === undefined) return refuse(413, "Too large")
-	// Bark sends plain JSON: a compressed body, or one that is not text, is not Bark's.
-	if (request.headers.get("content-encoding") !== null) return refuse(415, "Not Bark's")
 	const text = decodeText(body)
 	if (text === undefined) return refuse(400, "Not Bark's")
 	const kept = keep(text)
@@ -95,7 +95,7 @@ export const handle = async (
 	const headers = new Headers({
 		authorization: `Bearer ${key}`,
 		"content-type": request.headers.get("content-type") ?? "application/json",
-		"user-agent": request.headers.get("user-agent") ?? "bark-events",
+		"user-agent": "bark-events",
 	})
 	const upstream = await forward(`${env.MAPLE_ENDPOINT.replace(/\/$/, "")}${path}`, {
 		method: "POST",

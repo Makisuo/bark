@@ -10,6 +10,14 @@
 import type { Usage } from "./usage.ts"
 
 /** A UTC day, as `2026-12-06`. */
+const DAY_FORMAT = /^\d{4}-\d{2}-\d{2}$/
+const validDay = (day: string | null): string | null => {
+	if (day === null || !DAY_FORMAT.test(day)) return null
+	const parsed = new Date(`${day}T00:00:00.000Z`)
+	return Number.isNaN(parsed.getTime()) || dayOf(parsed) !== day ? null : day
+}
+
+/** A UTC day, as `2026-12-06`. */
 export const dayOf = (now: Date) => now.toISOString().slice(0, 10)
 
 /** The Monday of a day's ISO week, as a day, so two days of one week have the same. */
@@ -22,13 +30,15 @@ const weekOf = (day: string) => {
 const monthOf = (day: string) => day.slice(0, 7)
 
 /** The day's `app_active`, or nothing when the install already sent it on `last`, the day it last did. */
-export const activeUsage = (last: string | null, today: string): Usage | undefined =>
-	last === today
+export const activeUsage = (last: string | null, today: string): Usage | undefined => {
+	const previous = validDay(last)
+	return previous === today
 		? undefined
 		: {
 				name: "app_active",
 				attributes: {
-					new_week: last === null || weekOf(last) !== weekOf(today),
-					new_month: last === null || monthOf(last) !== monthOf(today),
+					new_week: previous === null || weekOf(previous) !== weekOf(today),
+					new_month: previous === null || monthOf(previous) !== monthOf(today),
 				},
 			}
+}

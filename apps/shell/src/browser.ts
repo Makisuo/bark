@@ -366,6 +366,7 @@ const PageAction = Schema.Literals([
 	"CopyMarkdownUrl",
 	"Reload",
 	"ReloadWithoutCache",
+	"ClearCacheAndReload",
 	"GoBack",
 	"GoForward",
 	"ZoomIn",
@@ -1379,7 +1380,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * to Favorites leaves its split.
 		 */
 		const keepSplitsWhole = (owner: Profile) => {
-			for (const split of [...owner.splits])
+			for (const split of Array.from(owner.splits))
 				for (const id of split.tabs) if (placeOf(id)?.zone === "Favorite") leaveSplit(owner, id)
 			for (const split of owner.splits) {
 				const at = split.tabs.map((id) => owner.order.findIndex((placed) => placed.id === id))
@@ -4280,7 +4281,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/** What a shortcut does to a page that is not a tab's; `closePage` is what closing it means there. */
-		const runPageAction = (contents: Page, id: PageAction, closePage: () => void) => {
+		const runPageAction = (contents: Page, id: PageAction, closePage: () => void, owner = profile) => {
 			if (contents.isDestroyed()) return
 			Match.value(id).pipe(
 				Match.when("CloseTab", closePage),
@@ -4290,6 +4291,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				),
 				Match.when("Reload", () => contents.reload()),
 				Match.when("ReloadWithoutCache", () => contents.reloadIgnoringCache()),
+				Match.when("ClearCacheAndReload", () => clearCache(owner, contents)),
 				Match.when("GoBack", () => {
 					if (contents.canGoBack()) contents.goBack()
 				}),
@@ -4306,12 +4308,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * Empties the HTTP cache of the profile on screen, its cookies and storage kept, then reloads `reload`
-		 * past what is left of it: the palette's Clear Cache and Clear Cache and Hard Reload.
+		 * Empties the HTTP cache of `owner`, its cookies and storage kept, then reloads `reload` past what
+		 * is left of it: the palette's Clear Cache and Clear Cache and Hard Reload.
 		 */
-		const clearCache = (reload: Page | undefined) => {
+		const clearCache = (owner: Profile, reload: Page | undefined) => {
 			void runFork(
-				profile.session.clearCache.pipe(
+				owner.session.clearCache.pipe(
 					Effect.andThen(
 						Effect.sync(() => {
 							if (reload === undefined) showToast("ClearedCache")
@@ -4561,7 +4563,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * that fails is a problem the sheet lists; the other still comes over.
 		 */
 		const importFromChromium = (selection: ChromiumSelection) => {
-			if (chromiumImport?._tag !== "Ready" || chromiumImporting) return
+			if (chromiumImport?._tag !== "Ready" || chromiumImporting || profile.private) return
 			const source = chromiumImport.profiles.find(({ id }) => id === selection.profileId)
 			if (source === undefined) return
 			// Everything goes to the profile on screen now, even if another is switched to meanwhile.
@@ -4646,7 +4648,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * sheet lists; the rest still comes over.
 		 */
 		const importFromArc = (selection: ArcSelection) => {
-			if (arcImport?._tag !== "Ready" || arcImporting) return
+			if (arcImport?._tag !== "Ready" || arcImporting || profile.private) return
 			const library: ArcLibrary = arcImport.library
 			// Favorites, and a space no profile is named after, go to the profile on screen now, even if
 			// another is switched to meanwhile.
@@ -4666,8 +4668,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const extensionsChosen = library.extensions.filter(({ id }) =>
 				selection.extensionIds.includes(id),
 			)
+			const usesTarget = chosen.length === 0 || (selection.favorites && library.favorites.length > 0)
 			const existingHomes = [
-				...new Set([target, ...chosen.flatMap((space) => homes.get(space.id) ?? [])]),
+				...new Set([
+					...(usesTarget ? [target] : []),
+					...chosen.flatMap((space) => homes.get(space.id) ?? []),
+				]),
 			]
 			const total =
 				(withCookies ? 1 : 0) +
@@ -4694,8 +4700,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						: Option.none()
 					const wanted = new Set(newSpaces.map((space) => arcThemeId(space.id)))
 					const spaceThemes = Option.getOrElse(found, () => []).filter(({ id }) => wanted.has(id))
-					// The Private profile's theme is never kept, so its themes are not changed while it shows.
-					const themed = profile.private ? [] : spaceThemes
+					// The Private profile's theme is never kept, so its themes are not changed for it.
+					const themed = target.private ? [] : spaceThemes
 					if (themed.length > 0) {
 						themes = addThemes(themes, themed)
 						saveThemes()
@@ -4723,7 +4729,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					saveProfiles()
 					publish()
 				}
-				const homesNow = [...new Set([target, ...chosen.map((space) => homeOf(space.id))])]
+				const homesNow = [
+					...new Set([...(usesTarget ? [target] : []), ...chosen.map((space) => homeOf(space.id))]),
+				]
 				let cookies = 0
 				if (withCookies) {
 					progress("Cookies")
@@ -4737,8 +4745,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}
 				const installed = new Set<string>()
 				const failed = new Set<string>()
-				for (const owner of homesNow)
+				for (const owner of homesNow) {
+					if (tearingDown()) break
 					for (const { id, name } of extensionsChosen) {
+						if (tearingDown()) break
 						if (owner.session.extensions.has(id)) continue
 						progress("Extensions")
 						const ok = yield* owner.session.extensions.install(id).pipe(
@@ -4752,6 +4762,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						}
 						finished += 1
 					}
+				}
 				progress("Tabs")
 				// Each profile's URLs, once: a space that goes where the Favorites or another space go
 				// skips what they brought too.
@@ -5423,7 +5434,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (target === profile) selectProfile(publicProfile())
 			for (const { id } of target.order) close(id, false)
 			if (peek?.owner === target && overlay?._tag === "Peek") closeOverlay()
-			for (const little of [...littleArcs.values()]) if (little.owner === target) little.window.close()
+			for (const little of Array.from(littleArcs.values()))
+				if (little.owner === target) little.window.close()
 			profiles.splice(profiles.indexOf(target), 1)
 			downloads.forgetPrivate(target.id)
 			saveProfiles()
@@ -5458,12 +5470,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const { id } of target.order) close(id)
 			// Its Little Arcs and its Peek go too: moved into the window later, they would bring it back.
 			if (peek?.owner === target && overlay?._tag === "Peek") closeOverlay()
-			for (const little of [...littleArcs.values()]) if (little.owner === target) little.window.close()
+			for (const little of Array.from(littleArcs.values()))
+				if (little.owner === target) little.window.close()
 			profiles.splice(profiles.indexOf(target), 1)
 			archiveStore.close(target.id)
 			saveProfiles()
 			publish()
 			yield* Effect.ignore(target.session.clearData())
+			yield* Effect.ignore(target.session.clearCache)
 			yield* storage.removeDirectory(target.dir)
 		})
 
@@ -5859,8 +5873,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			saveHistory(storage.saveNow)
 		})
 		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
-		// The first launch's onboarding offers what Arc has, so Arc is read while the intro plays.
-		if (introduces) scanArc()
+		// The first launch's onboarding offers what Arc and Chrome and its kind have, so both are read while
+		// the intro plays.
+		if (introduces) {
+			scanArc()
+			scanChromium()
+		}
 		// Links from other apps, the one that launched Bark first, each in a Little Arc of its own.
 		incomingLinks.take(openLittleArc)
 
@@ -5909,11 +5927,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (id === "OpenInTab") return openLittleArcInWindow(little.id)
 				if (id === "CopyUrl") return copyLittleArcUrl(little, "CopiedUrl")
 				if (id === "CopyMarkdownUrl") return copyLittleArcUrl(little, "CopiedMarkdownUrl")
-				if (isPageAction(id)) return runPageAction(little.view.page, id, () => little.window.close())
+				if (isPageAction(id))
+					return runPageAction(little.view.page, id, () => little.window.close(), little.owner)
 				window.show()
 				window.focus()
 			} else if (overlay?._tag === "Peek" && peek !== null && isPageAction(id)) {
-				return runPageAction(peek.view.page, id, closeOverlay)
+				return runPageAction(peek.view.page, id, closeOverlay, peek.owner)
 			}
 			runAction(id)
 		}
@@ -5949,9 +5968,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}),
 				Match.when("Reload", () => tab?.reload()),
 				Match.when("ReloadWithoutCache", () => tab?.reloadIgnoringCache()),
-				Match.whenOr("ClearCache", "ClearCacheAndReload", (clear) =>
-					clearCache(clear === "ClearCacheAndReload" ? tab : undefined),
-				),
+				Match.whenOr("ClearCache", "ClearCacheAndReload", (clear) => {
+					if (clear === "ClearCache") return clearCache(profile, undefined)
+					const shown = shownTab()
+					const page = tab ?? (shown === undefined ? undefined : wake(shown).page)
+					if (page !== undefined) clearCache(profile, page)
+				}),
 				Match.whenOr("GoBack", "GoForward", (way) =>
 					way === "GoBack" ? tab?.goBack() : tab?.goForward(),
 				),

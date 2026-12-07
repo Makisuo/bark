@@ -27,7 +27,6 @@ import {
 	ShotTheme,
 	ShotTilt,
 	type Snapshot,
-	ToolGroup,
 } from "@bark/control"
 import { apiReference } from "@bark/control/reference"
 import {

@@ -24,6 +24,7 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { Favicon, type Glyph, Icon } from "./Icon.ts"
+import { isMac, shortcutKeys, shortcutText } from "./keys.ts"
 import {
 	type Completion,
 	inlineCompletion,
@@ -316,11 +317,11 @@ const pressedKey = PaletteDef.update("PressedKey", ($, { key }) => {
 
 const HANDLED_KEYS = new Set(["ArrowDown", "ArrowUp", "Enter", "Escape"])
 
-const Shortcut = (h: H, shortcut: string) =>
+const Shortcut = (h: H, shortcut: string, mac: boolean) =>
 	h.span
 		.class("palette-keys")
-		.attr("aria-label", shortcut)
-		.children(Array.from(shortcut).map((key) => h.kbd.children(key)))
+		.attr("aria-label", shortcutText(shortcut, mac))
+		.children(shortcutKeys(shortcut, mac).map((key) => h.kbd.children(key)))
 
 const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 	const mode = paletteModeOf(browser)
@@ -365,7 +366,7 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 			Icon(h, GLYPHS[action.id]),
 			h.span.class("palette-title").children(title),
 			h.span.class("palette-detail"),
-			action.shortcut !== null && Shortcut(h, action.shortcut),
+			action.shortcut !== null && Shortcut(h, action.shortcut, isMac(browser)),
 		],
 	})
 }

@@ -350,4 +350,9 @@ describe("inlineCompletion", () => {
 			{ _tag: "Search", input: "dash." },
 		])
 	})
+
+	it("does not promote Clear Cache above searching for 'clear'", () => {
+		const [first] = paletteSections(browser, history, "clear", null)
+		expect(first?.items[0]?._tag).toBe("Search")
+	})
 })

@@ -6,7 +6,7 @@ what a profile shows. Clear Today sends its tabs there too. How long a tab may g
 profile, in the Archive itself: 12 hours (Arc's default), 24 hours, 7 days or 30 days. The time counts
 while the Mac sleeps, and the tabs are checked once a minute. Favorites and Pinned tabs are never archived.
 
-**Archive** (the Tab menu or the palette) opens it over the page, newest first: type to search titles and
+**Archive** (the Archive menu or the palette) opens it over the page, newest first: type to search titles and
 addresses, click a tab or press Enter to open it again as a Today tab (which takes it out of the Archive),
 and use the cross to forget one. The palette lists the archived tabs that match what is typed under
 Archive, leaving out any whose address is open again. Each profile keeps its own in `archive.json`, with

@@ -26,6 +26,7 @@ import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Clock, Effect, Layer, Schema, Stream } from "effect"
 import { detailOf, kindOf } from "./download-text.ts"
 import { type Glyph, Icon } from "./Icon.ts"
+import { isMac } from "./keys.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
@@ -139,29 +140,34 @@ const RoundButton = (h: H, glyph: Glyph, label: string, message: DownloadsMessag
 		.children(Icon(h, glyph))
 
 /** What every download is, in either view: open it, drag it out, or right-click it. */
-const DownloadItem = (h: H, download: Download, now: number, kind: "row" | "tile") => {
+const DownloadItem = (h: H, download: Download, now: number, kind: "row" | "tile", mac: boolean) => {
 	const active = isActive(download)
 	const failed = download.state === "Cancelled" || download.state === "Interrupted"
 	const progress = downloadProgress(download)
 	return h.li
 		.class(`dl-${kind}`, active && "active", failed && "failed")
-		.attrs({ role: "button", tabindex: "0", title: download.name, draggable: "true" })
-		.on("click", DownloadsMessage.ClickedDownload({ id: download.id }))
+		.attrs({ draggable: "true" })
 		.on("dragstart", DownloadsMessage.DraggedDownload({ id: download.id }), { preventDefault: true })
 		.on("contextmenu", DownloadsMessage.RightClickedDownload({ id: download.id }), {
 			preventDefault: true,
 		})
 		.children(
-			Thumbnail(h, download, kind === "row" ? PEEK_THUMBNAIL : TILE_THUMBNAIL),
-			h.span
-				.class("dl-text")
+			h.button
+				.class("dl-open")
+				.attrs({ title: download.name })
+				.on("click", DownloadsMessage.ClickedDownload({ id: download.id }))
 				.children(
-					h.span.class("dl-name").children(download.name),
-					h.span.class("dl-detail").children(detailOf(download, now)),
-					active &&
-						h.span
-							.class("dl-bar", progress === null && "indeterminate")
-							.children(h.span.style({ width: `${(progress ?? 0.3) * 100}%` })),
+					Thumbnail(h, download, kind === "row" ? PEEK_THUMBNAIL : TILE_THUMBNAIL),
+					h.span
+						.class("dl-text")
+						.children(
+							h.span.class("dl-name").children(download.name),
+							h.span.class("dl-detail").children(detailOf(download, now)),
+							active &&
+								h.span
+									.class("dl-bar", progress === null && "indeterminate")
+									.children(h.span.style({ width: `${(progress ?? 0.3) * 100}%` })),
+						),
 				),
 			active
 				? RoundButton(
@@ -175,7 +181,7 @@ const DownloadItem = (h: H, download: Download, now: number, kind: "row" | "tile
 					: RoundButton(
 							h,
 							"search",
-							"Show in Finder",
+							mac ? "Show in Finder" : "Show in Folder",
 							DownloadsMessage.ClickedReveal({ id: download.id }),
 						),
 		)
@@ -186,10 +192,11 @@ const Empty = (h: H) =>
 
 const Peek = (h: H, browser: BrowserState, now: number) => {
 	const shown = browser.downloads.slice(0, PEEK_COUNT)
+	const mac = isMac(browser)
 	return [
 		shown.length === 0
 			? Empty(h)
-			: h.ul.class("dl-list").children(shown.map((each) => DownloadItem(h, each, now, "row"))),
+			: h.ul.class("dl-list").children(shown.map((each) => DownloadItem(h, each, now, "row", mac))),
 		h.footer.class("dl-peek-footer").children(
 			h.button
 				.class("dl-show-all")
@@ -204,23 +211,28 @@ const Peek = (h: H, browser: BrowserState, now: number) => {
 	]
 }
 
-const Big = (h: H, browser: BrowserState, now: number) => [
-	h.header
-		.class("dl-header")
-		.children(
-			h.h2.children("Downloads"),
-			h.span.class("dl-count").children(String(browser.downloads.length)),
-			h.div.class("spacer"),
-			h.button
-				.class("dl-folder")
-				.on("click", DownloadsMessage.ClickedOpenFolder())
-				.children(Icon(h, "folder"), "Open Folder"),
-			RoundButton(h, "close", "Close", DownloadsMessage.ClickedClose()),
-		),
-	browser.downloads.length === 0
-		? Empty(h)
-		: h.ul.class("dl-grid").children(browser.downloads.map((each) => DownloadItem(h, each, now, "tile"))),
-]
+const Big = (h: H, browser: BrowserState, now: number) => {
+	const mac = isMac(browser)
+	return [
+		h.header
+			.class("dl-header")
+			.children(
+				h.h2.children("Downloads"),
+				h.span.class("dl-count").children(String(browser.downloads.length)),
+				h.div.class("spacer"),
+				h.button
+					.class("dl-folder")
+					.on("click", DownloadsMessage.ClickedOpenFolder())
+					.children(Icon(h, "folder"), "Open Folder"),
+				RoundButton(h, "close", "Close", DownloadsMessage.ClickedClose()),
+			),
+		browser.downloads.length === 0
+			? Empty(h)
+			: h.ul
+					.class("dl-grid")
+					.children(browser.downloads.map((each) => DownloadItem(h, each, now, "tile", mac))),
+	]
+}
 
 /** The bucket's stand-in over the sidebar's own, which the overlay's view covers while the card is up. */
 const Bucket = (h: H, anchor: Rect) =>

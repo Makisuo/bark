@@ -68,7 +68,7 @@ export const downloadsFor = (platform: Platform, names: AssetNames, chip: MacChi
 			primary: chip === "Intel" ? intel : appleSilicon,
 			others: [chip === "Intel" ? appleSilicon : intel],
 			install: "Open the disk image, drag Bark to Applications. It keeps itself up to date after that.",
-			requirements: "Apple silicon or Intel · macOS 12 or later",
+			requirements: "Apple silicon or Intel · macOS 13 or later",
 		})),
 		Match.when("Windows", () => ({
 			primary: { label: "Installer", href: file("win-x64.exe", "Bark-windows-x64.exe") },

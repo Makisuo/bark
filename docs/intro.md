@@ -14,13 +14,14 @@ steps on the same paper: the dog steps up out of the way and each step shows und
 at a time, with Return for its main button and **Not Now** to pass it by.
 
 - **Welcome to Bark**, which also asks whether to share anonymous usage (see [Usage data](privacy-and-telemetry.md)): it says
-  what is sent and what never is, with a switch, on until it is turned off, and **What Bark shares**, which
-  opens the privacy policy (`barkbrowser.com/privacy`) in a Little Arc over the steps. The switch, as it
-  stands, is the answer once the user goes on from the step; nothing is sent before then.
-- **Bring Arc with you**, on a Mac that has Arc with something in it: its tabs (Favorites and every
-  space's pinned tabs), its sign-ins and its extensions, each to tick or leave. It is the import sheet's
-  import in three ticks, and File → Import from Arc… still has every space and extension to choose from
-  later. The import carries on behind the steps after it, and behind the browser.
+  what is sent and what never is (including the daily anonymous count when sharing is off), with a switch,
+  on until it is turned off, and **What Bark shares**, which opens the privacy policy
+  (`barkbrowser.com/privacy`) in a Little Arc over the steps. The switch, as it stands, is the answer once
+  the user goes on from the step; nothing is sent before then.
+- **Bring Arc with you**, on a computer that has Arc with something in it (macOS and Windows): its tabs
+  (Favorites and every space's pinned tabs), its sign-ins (macOS) and its extensions, each to tick or leave.
+  It is the import sheet's import in three ticks, and File → Import from Arc… still has every space and
+  extension to choose from later. The import carries on behind the steps after it, and behind the browser.
 - **Bring your bookmarks**, on a computer with Chrome or its kind: the profile to bring, when there are a
   few, and its bookmarks and history, each to tick or leave, as the sheet has them.
 - **Make it yours**: the themes, with the browser drawn in small in the one picked. The paper turns dark

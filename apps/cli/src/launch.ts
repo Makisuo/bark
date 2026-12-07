@@ -6,7 +6,7 @@ import { ControlError } from "@bark/control"
 import { AGENT_CHOICE_FILE, agentControlOn, discoveryFile } from "@bark/control/paths"
 import { Effect, FileSystem, Option } from "effect"
 import { spawn } from "node:child_process"
-import { existsSync, realpathSync } from "node:fs"
+import { existsSync, realpathSync, statSync } from "node:fs"
 import { createRequire } from "node:module"
 import { basename, join } from "node:path"
 import { discover, TURN_ON_HINT, withBark } from "./client.ts"
@@ -31,21 +31,37 @@ interface Starter {
 	readonly args: ReadonlyArray<string>
 }
 
-/** Bark in an app bundle: its executable is the one in `Contents/MacOS`, named after the app or Bark. */
+/** Bark in an app bundle, an install directory, or an executable path directly. */
 const fromApp = (app: string): Starter | null => {
-	// A renamed copy (`Bark 2.app`) keeps the executable it was built with.
-	const program = [basename(app, ".app"), "Bark"]
-		.map((name) => join(app, "Contents", "MacOS", name))
-		.find((path) => existsSync(path))
+	if (existsSync(app)) {
+		try {
+			if (statSync(app).isFile()) return { program: app, args: [] }
+		} catch {
+			// Fall through to directory / bundle checks.
+		}
+	}
+	// macOS .app bundle: a renamed copy (`Bark 2.app`) keeps the executable it was built with.
+	const candidates = [
+		...["", "Bark"].map((fallback) =>
+			join(app, "Contents", "MacOS", fallback === "" ? basename(app, ".app") : fallback),
+		),
+		// Windows and Linux packaged install directories.
+		join(app, "Bark.exe"),
+		join(app, "bark"),
+		join(app, "Bark"),
+	]
+	const program = candidates.find((path) => existsSync(path))
 	return program === undefined ? null : { program, args: [] }
 }
 
 /**
- * The app bundle `executable` is inside, when it is the `bark` a packaged Bark carries in
- * `Contents/Resources`, or `null`.
+ * The app bundle or install directory `executable` is inside, when it is the `bark` a packaged Bark
+ * carries (`Contents/Resources/bark` on macOS, `resources/bark(.exe)` on Windows/Linux), or `null`.
  */
 export const bundleOf = (executable: string): string | null =>
-	/^(.+\.app)\/Contents\/Resources\/bark$/.exec(executable)?.[1] ?? null
+	/^(.+\.app)\/Contents\/Resources\/bark$/.exec(executable)?.[1] ??
+	/^(.+)[/\\]resources[/\\]bark(?:\.exe)?$/i.exec(executable)?.[1] ??
+	null
 
 /** The Bark this `bark` came with: `/usr/local/bin/bark` is a link to it, so the link is followed. */
 const fromOwnBundle = (): Starter | null => {
@@ -76,7 +92,23 @@ const fromWorkspace = (): Starter | null => {
 const findBark = (app: Option.Option<string>): Starter | null => {
 	const named = Option.getOrUndefined(app) ?? process.env.BARK_APP
 	if (named !== undefined) return fromApp(named)
-	return fromOwnBundle() ?? fromWorkspace() ?? fromApp("/Applications/Bark.app")
+	const defaultPaths =
+		process.platform === "darwin"
+			? ["/Applications/Bark.app"]
+			: process.platform === "win32"
+				? [
+						...(process.env.LOCALAPPDATA
+							? [join(process.env.LOCALAPPDATA, "Programs", "Bark")]
+							: []),
+						...(process.env.ProgramFiles ? [join(process.env.ProgramFiles, "Bark")] : []),
+					]
+				: ["/opt/Bark", "/usr/bin/bark"]
+	return (
+		fromOwnBundle() ??
+		fromWorkspace() ??
+		defaultPaths.map(fromApp).find((found): found is Starter => found !== null) ??
+		null
+	)
 }
 
 export const launch = (

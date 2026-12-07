@@ -32,8 +32,10 @@ step() { print -P "%F{yellow}==>%f $1" }
 # --- A dry run: pack the Mac app here, at <version>, and put the version back -----------------------
 if [[ ${1:-} == --dry-run ]]; then
 	shift
+	BACKUP=$(mktemp)
+	cp apps/shell/package.json "$BACKUP"
+	trap 'mv -f "$BACKUP" apps/shell/package.json' EXIT
 	sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" apps/shell/package.json
-	trap '[[ -n $(git status --porcelain apps/shell/package.json) ]] && git checkout apps/shell/package.json' EXIT
 	bun install --frozen-lockfile >/dev/null
 	scripts/pack-mac.sh --dry-run "$@"
 	exit 0

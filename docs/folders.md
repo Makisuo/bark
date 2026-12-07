@@ -3,7 +3,7 @@
 ## Folders
 
 As in Arc, Pinned tabs can sit in folders, and folders in folders, in any order with the tabs. Make one
-with **New Folder** (⌥⌘N, the plus menu, the Tab menu or the palette), which goes at the top of Pinned; with
+with **New Folder** (⌥⌘N, the plus menu, the Tabs menu or the palette), which goes at the top of Pinned; with
 **Add to New Folder** in a tab's menu, which takes the tab's place; or by dropping one tab on the middle of
 another, which folds the two into a folder where the second one was. A new folder's name is selected to
 type over: Enter keeps it, Escape keeps the old one. Double-click a folder, or right-click it and choose
@@ -25,7 +25,7 @@ holds, and every tab or folder inside one names it in `folder`. A file from befo
 ## Live folders
 
 As in Arc, a live folder sits above the Pinned tabs and fills itself. **New Pull Requests Folder** (the
-plus menu, the Tab menu or the palette) adds one listing your open pull requests on GitHub: review
+plus menu, the Tabs menu or the palette) adds one listing your open pull requests on GitHub: review
 requests first (their glyph in the accent), then your own (green; drafts dimmed). Click one to open it,
 or go to the tab already on it; click the header to collapse it, right-click for Refresh and Remove.
 It is read at launch, every three minutes, and when the window comes back after a minute away.

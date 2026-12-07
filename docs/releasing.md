@@ -18,20 +18,22 @@ Beside each file named for its version, a release carries the installers under n
 `https://github.com/Makisuo/bark-releases/releases/latest/download/<name>` always serves from the latest
 release: `Bark-mac-arm64.dmg`, `Bark-mac-x64.dmg`, `Bark-windows-x64.exe`, `Bark-linux-x64.AppImage`,
 `Bark-linux-arm64.AppImage`, `Bark-linux-x64.deb` and `Bark-linux-arm64.deb`. `SHA256SUMS` lists the SHA-256
-of every file. Once a release has them, `ASSET_NAMES` in
-`apps/web/src/release.ts` becomes `Stable` and the site links to the latest release without being built
-again.
+of every file. `ASSET_NAMES` in `apps/web/src/release.ts` is `"Stable"`, so primary site downloads always
+reach the latest release; redeploy `apps/web` after a release to refresh the shown version and portable
+`.zip`/`.tar.gz` links.
 
 On the Mac, the app's code is packed into `app.asar` (the haptics helper and the Picture in Picture addon
 beside it, unpacked), Electron's fuses are flipped (`apps/shell/scripts/fuses.ts`: no `ELECTRON_RUN_AS_NODE`,
 `NODE_OPTIONS` or `--inspect`, only the `app.asar` whose hash the signed Info.plist carries, and cookies
-encrypted on disk), and then it is signed with the Developer ID Application identity and the hardened
-runtime, notarized and stapled. The Windows and Linux builds get the same asar and fuses from
-electron-builder. The app carries the `bark` command line tool, signed on its own with the JIT entitlements
-its Bun runtime needs (`apps/cli/entitlements.plist`) and skipped by the app's signing, which would sign it
-again without them. The Windows build is signed with Azure Trusted Signing when its secrets are set, and
-then installs only updates signed by the same publisher; without them it is released unsigned, with a
-warning on the run.
+encrypted on disk), castLabs EVS VMP-signs the castLabs Electron (`+wvcus`) bundle for Widevine DRM, and
+then it is signed with the Developer ID Application identity and the hardened runtime (re-signing
+`Bark Helper.app` with `com.apple.security.cs.disable-library-validation` so Google's Widevine CDM loads),
+notarized and stapled. The Windows and Linux builds get the same asar and fuses from electron-builder;
+Windows builds are also VMP-signed with castLabs EVS when `EVS_*` secrets are set. The app carries the
+`bark` command line tool, signed on its own with the JIT entitlements its Bun runtime needs
+(`apps/cli/entitlements.plist`) and skipped by the app's signing, which would sign it again without them.
+The Windows build is signed with Azure Trusted Signing when its secrets are set, and then installs only
+updates signed by the same publisher; without them it is released unsigned, with a warning on the run.
 
 To pack the Mac app on a Mac without releasing anything, `bun run release 0.1.2 --dry-run` (add
 `--arch x64` for Intel) builds it at that version, signs it with the keychain's Developer ID Application

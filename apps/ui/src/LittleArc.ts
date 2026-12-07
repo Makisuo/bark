@@ -20,6 +20,7 @@ import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Layer, Schema, Stream } from "effect"
 import { Icon } from "./Icon.ts"
+import { isMac, shortcutKeys } from "./keys.ts"
 import { Spark } from "./Spark.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
@@ -90,12 +91,12 @@ const Site = (h: H, page: LittleArcPage, said: Toast | null) =>
 			.children(said !== null && Said(h, said)),
 	)
 
-const Toolbar = (h: H, page: LittleArcPage, said: Toast | null) =>
+const Toolbar = (h: H, page: LittleArcPage, said: Toast | null, mac: boolean) =>
 	h.div
-		.class("little-arc-toolbar")
+		.class("little-arc-toolbar", !mac && "windows-caption")
 		.style({ height: `${LITTLE_ARC_TOOLBAR_HEIGHT}px` })
 		.children(
-			h.div.class("traffic-lights"),
+			mac && h.div.class("traffic-lights"),
 			h.button
 				.class("icon-button")
 				.attrs({ title: "Back", "aria-label": "Back" })
@@ -124,7 +125,10 @@ const Toolbar = (h: H, page: LittleArcPage, said: Toast | null) =>
 				),
 			h.button
 				.class("little-arc-open")
-				.attrs({ title: "Move this page into Bark's window as a tab", "aria-keyshortcuts": "Meta+O" })
+				.attrs({
+					title: "Move this page into Bark's window as a tab",
+					"aria-keyshortcuts": mac ? "Meta+O" : "Control+O",
+				})
 				.on("click", LittleArcMessage.ClickedOpenInBark())
 				.children(
 					h.span.children("Open in Bark"),
@@ -132,7 +136,7 @@ const Toolbar = (h: H, page: LittleArcPage, said: Toast | null) =>
 					h.span
 						.class("little-arc-keys")
 						.attr("aria-hidden", "true")
-						.children(h.kbd.children("⌘"), h.kbd.children("O")),
+						.children(shortcutKeys("⌘O", mac).map((key) => h.kbd.children(key))),
 				),
 		)
 
@@ -168,6 +172,9 @@ export const LittleArc = LittleArcDef.make({
 		return h.div
 			.class("little-arc")
 			.style(themeStyle(shownTheme(themed).backdrop))
-			.children(h.div.class("backdrop"), page !== undefined && Toolbar(h, page, model.said))
+			.children(
+				h.div.class("backdrop"),
+				page !== undefined && Toolbar(h, page, model.said, isMac(browser)),
+			)
 	},
 }).pipe(Component.provide(SendShellCommand.layer.pipe(Layer.provideMerge(ShellBridge.layer))))

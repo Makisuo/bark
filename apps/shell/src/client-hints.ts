@@ -11,9 +11,7 @@
  * The brands Chromium lists for itself with no browser brand of its own, as Electron does: a greased
  * brand and `Chromium`, each ordered and spelled by the major version (`GenerateBrandVersionList`).
  */
-export const brands = (
-	major: number,
-): ReadonlyArray<{ readonly brand: string; readonly version: string }> => {
+const brands = (major: number): ReadonlyArray<{ readonly brand: string; readonly version: string }> => {
 	const chars = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"]
 	const versions = ["8", "99", "24"]
 	const greased = {
@@ -50,7 +48,8 @@ export const NAVIGATIONS = {
 
 /**
  * The request's headers with Chrome's low-entropy hints added, when it goes to a secure origin and
- * carries none yet. Hints a request already has (from the renderer, or an extension) are kept.
+ * carries none yet. Hints a request already has (from the renderer, or an extension) are kept, and
+ * non-Chrome user agents (such as mobile Safari device emulation) are left untouched.
  */
 export const withClientHints = (
 	url: string,
@@ -60,10 +59,15 @@ export const withClientHints = (
 ): Record<string, string> => {
 	if (!trustworthy(url)) return headers
 	if (Object.keys(headers).some((name) => name.toLowerCase() === "sec-ch-ua")) return headers
+	const uaKey = Object.keys(headers).find((name) => name.toLowerCase() === "user-agent")
+	const ua = uaKey === undefined ? undefined : headers[uaKey]
+	if (ua !== undefined && !ua.includes("Chrome/")) return headers
+	const mobile = ua !== undefined && /\bMobile\b/i.test(ua)
+	const chPlatform = ua !== undefined && /\bAndroid\b/i.test(ua) ? "Android" : platformName(platform)
 	return {
 		...headers,
 		"sec-ch-ua": secChUa(major),
-		"sec-ch-ua-mobile": "?0",
-		"sec-ch-ua-platform": `"${platformName(platform)}"`,
+		"sec-ch-ua-mobile": mobile ? "?1" : "?0",
+		"sec-ch-ua-platform": `"${chPlatform}"`,
 	}
 }

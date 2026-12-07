@@ -54,6 +54,10 @@ const EVENTS: ReadonlyArray<readonly [name: string, carries: string]> = [
 		"Which of the browser's actions ran (TogglePin, NewTab…), and whether from the menu or the window.",
 	],
 	["agent_connected", "Nothing but that an agent connected to the browser."],
+	[
+		"process_gone",
+		"Which kind of Chromium process stopped unexpectedly (tab, GPU, utility…) and the fixed reason Chromium reported.",
+	],
 ]
 
 /** What every string in Bark's spans and logs is put through before it leaves (`scrub.ts`). */
@@ -190,7 +194,7 @@ const Policy = <M>(h: Html.H<M>) =>
 			h.p(
 				"These are not about you, but they do reach other services, as any browser's would. Bark checks ",
 				External(h, RELEASES_URL, "its releases on GitHub"),
-				" for an update a little after it opens and every four hours. Extensions come from the Chrome Web Store. Searches typed into the address bar go to Google. Live folders read GitHub with your own sign-in. And the websites you visit see what any browser shows them.",
+				" for an update a little after it opens and every four hours. Extensions come from the Chrome Web Store. Widevine's content decryption module downloads from Google so DRM video plays. Searches typed into the address bar go to whichever search engine you chose in Settings (Google by default). Live folders read GitHub with your own sign-in. And the websites you visit see what any browser shows them.",
 				// TODO(owner): list any connection Electron or Chromium makes on their own (spell-check dictionaries on Windows and Linux, component updates), or confirm there are none.
 			),
 		),
@@ -231,7 +235,12 @@ export const Privacy = PrivacyDef.make({
 		HtmlHead.meta({ name: "description", content: DESCRIPTION }),
 		HtmlHead.meta({ property: "og:title", content: TITLE }),
 		HtmlHead.meta({ property: "og:description", content: DESCRIPTION }),
+		HtmlHead.meta({ property: "og:type", content: "website" }),
 		HtmlHead.meta({ property: "og:url", content: `${SITE_URL}${PRIVACY_PATH}` }),
+		HtmlHead.meta({ property: "og:image", content: `${SITE_URL}og.jpg` }),
+		HtmlHead.meta({ property: "og:image:width", content: "1200" }),
+		HtmlHead.meta({ property: "og:image:height", content: "630" }),
+		HtmlHead.meta({ name: "twitter:card", content: "summary_large_image" }),
 		HtmlHead.link({ rel: "canonical", href: `${SITE_URL}${PRIVACY_PATH}` }),
 		...siteIcons(),
 	],

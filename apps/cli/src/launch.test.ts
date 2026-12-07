@@ -7,6 +7,10 @@ describe("bundleOf", () => {
 		expect(bundleOf("/Users/ada/Apps/My Bark.app/Contents/Resources/bark")).toBe(
 			"/Users/ada/Apps/My Bark.app",
 		)
+		expect(bundleOf("C:\\Users\\ada\\AppData\\Local\\Programs\\Bark\\resources\\bark.exe")).toBe(
+			"C:\\Users\\ada\\AppData\\Local\\Programs\\Bark",
+		)
+		expect(bundleOf("/opt/Bark/resources/bark")).toBe("/opt/Bark")
 	})
 
 	it("finds none for a bark anywhere else", () => {

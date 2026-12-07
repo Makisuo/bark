@@ -70,5 +70,3 @@ if (import.meta.main) {
 	}
 	console.log(`Electron's fuses are set in ${app}`)
 }
-
-export {}

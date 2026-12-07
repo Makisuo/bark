@@ -293,7 +293,7 @@ const viewFor = (native: WebContentsView): View => {
 		captureTop: (height) =>
 			Effect.suspend(() => {
 				const { width } = native.getBounds()
-				if (width <= 0 || native.webContents.isDestroyed()) return Effect.succeed(Option.none())
+				if (width <= 0 || native.webContents.isDestroyed()) return Effect.succeedNone
 				return Effect.tryPromise({
 					try: () => native.webContents.capturePage({ x: 0, y: 0, width, height }),
 					catch: (cause) => new CaptureFailed({ cause }),

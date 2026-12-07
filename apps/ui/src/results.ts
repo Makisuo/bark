@@ -122,6 +122,8 @@ const PROMOTE_LENGTH = 3
 const NEVER_PROMOTED: ReadonlySet<ActionId> = new Set([
 	"CloseTab",
 	"ClearToday",
+	"ClearCache",
+	"ClearCacheAndReload",
 	"NewProfile",
 	"ToggleFavorite",
 	"ToggleAgentControl",

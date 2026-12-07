@@ -65,7 +65,6 @@ export const SHORTCUT_SECTIONS: ReadonlyArray<ShortcutSection> = [
 		title: "Window",
 		rows: [
 			action("ToggleSidebar"),
-			action("SwitchAddressBar"),
 			action("ShowDownloads"),
 			action("ToggleFullScreen"),
 			action("NextProfile"),

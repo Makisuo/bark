@@ -41,7 +41,7 @@ export type LinkState =
 	| { readonly kind: "Other" }
 
 /** Whether `path` is the command an app carries, as Bark carries `bark`. */
-const isBundledCli = (path: string) => /\.app\/Contents\/Resources\/bark$/.test(path)
+const isBundledCli = (path: string) => path.endsWith(".app/Contents/Resources/bark")
 
 /**
  * Whether the administrator's `osascript` made the link, from what it printed and what is at the link

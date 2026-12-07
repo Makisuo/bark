@@ -12,9 +12,10 @@ Stop Agent Control** in the View menu or the palette), which opens the socket; t
 When no Bark answers, `bark` says to turn agent control on; `bark launch` with it off opens Bark in front
 and says the same instead of waiting.
 
-**Getting `bark`.** Bark carries it, in `Bark.app/Contents/Resources/bark`. **Install Command Line Tool…**
-(the View menu or the palette) links it to `/usr/local/bin/bark`, asking for an administrator's password
-when that folder is not yours to write, and offers to copy the command that gives Claude Code Bark's tools:
+**Getting `bark`.** Bark carries it in `Bark.app/Contents/Resources/bark` on macOS and
+`resources/bark(.exe)` in Windows and Linux installs. On macOS, **Install Command Line Tool…** (the View
+menu or the palette) links it to `/usr/local/bin/bark`, asking for an administrator's password when that
+folder is not yours to write, and offers to copy the command that gives Claude Code Bark's tools:
 `claude mcp add bark -- bark mcp`. Bark must be in Applications first, not run from its disk image. In this
 workspace, run it from source (`bun apps/cli/src/main.ts`) or build it (`bun run build` in `apps/cli`, to
 `dist/bark`). It has Bark's version, from `apps/shell/package.json`.

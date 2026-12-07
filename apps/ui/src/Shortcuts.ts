@@ -10,6 +10,7 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Schema, Stream } from "effect"
 import { Icon } from "./Icon.ts"
+import { displayKeys, isMac } from "./keys.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { type ShortcutRow, type ShortcutSection, shortcutMatches } from "./shortcut-list.ts"
@@ -59,21 +60,23 @@ const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 /** The state it draws: the browser's while it is open, and the one it closed on while it fades. */
 const shownOf = (model: ShortcutsModel) => (isOpen(model.browser) ? model.browser : model.leaving)
 
-const Row = (h: H, row: ShortcutRow) =>
+const Row = (h: H, row: ShortcutRow, mac: boolean) =>
 	h.li
 		.class("palette-row", "shortcuts-row")
 		.children(
 			h.span.class("palette-title").children(row.title),
-			h.span.class("palette-keys").children(row.keys.map((key) => h.kbd.children(key))),
+			h.span
+				.class("palette-keys")
+				.children(displayKeys(row.keys, mac).map((key) => h.kbd.children(key))),
 		)
 
-const Section = (h: H, section: ShortcutSection) =>
+const Section = (h: H, section: ShortcutSection, mac: boolean) =>
 	h.section
 		.class("shortcuts-section")
 		.attr("aria-label", section.title)
 		.children(
 			h.h2.class("palette-heading").children(section.title),
-			h.ul.class("shortcuts-rows").children(section.rows.map((row) => Row(h, row))),
+			h.ul.class("shortcuts-rows").children(section.rows.map((row) => Row(h, row, mac))),
 		)
 
 const ShortcutsNoDeps = ShortcutsDef.make({
@@ -147,7 +150,7 @@ const ShortcutsNoDeps = ShortcutsDef.make({
 							? h.div.class("archive-empty").children("No shortcut matches.")
 							: h.div
 									.class("palette-results", "shortcuts-results")
-									.children(sections.map((section) => Section(h, section))),
+									.children(sections.map((section) => Section(h, section, isMac(browser)))),
 					),
 			)
 	},

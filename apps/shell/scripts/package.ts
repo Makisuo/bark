@@ -131,7 +131,37 @@ try {
 			2,
 		),
 	)
-	run(["npm", "install", "--omit=dev", "--no-audit", "--no-fund", "--silent"], app)
+	run(["npm", "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--silent"], app)
+
+	// VMP-sign the Windows build with castlabs EVS right after electron-builder flips fuses and before
+	// Authenticode signing and installer packing, so Widevine DRM plays on Windows too.
+	let afterPack: string | undefined
+	if (platform === "win") {
+		const evsUser = process.env.EVS_ACCOUNT_NAME ?? ""
+		const evsPass = process.env.EVS_PASSWD ?? ""
+		if (evsUser !== "" && evsPass !== "") {
+			afterPack = join(work, "after-pack.cjs")
+			await Bun.write(
+				afterPack,
+				[
+					'const { execFileSync } = require("node:child_process")',
+					"exports.default = async ({ appOutDir }) => {",
+					'\tconst evs = (args) => execFileSync("uvx", ["--from", "castlabs-evs==1.3.3", ...args], { stdio: "inherit" })',
+					'\tevs(["evs-account", "reauth", "--account-name", process.env.EVS_ACCOUNT_NAME, "--passwd", process.env.EVS_PASSWD])',
+					'\tevs(["evs-vmp", "sign-pkg", appOutDir])',
+					'\tevs(["evs-vmp", "verify-pkg", appOutDir])',
+					"}",
+					"",
+				].join("\n"),
+			)
+		} else {
+			const message =
+				"This Windows build is NOT VMP-signed (EVS_ACCOUNT_NAME / EVS_PASSWD not set): protected video (Widevine DRM) will not play."
+			console.warn(
+				process.env.GITHUB_ACTIONS === "true" ? `::warning title=Unsigned VMP::${message}` : message,
+			)
+		}
+	}
 
 	// --- Package -----------------------------------------------------------------------------------
 	const config = {
@@ -144,6 +174,7 @@ try {
 		npmRebuild: false,
 		asar: true,
 		electronFuses: FUSES,
+		afterPack,
 		// The UI is read from `resources/ui/dist` (`ElectronEngine.ts`), the command from `resources/bark`.
 		extraResources: [
 			{ from: join(ROOT, "apps/ui/dist"), to: "ui/dist" },
@@ -173,7 +204,7 @@ try {
 		linux: {
 			target: ["AppImage", "deb", "tar.gz"],
 			category: "Network",
-			maintainer: "Bark",
+			maintainer: "Bark <bark@barkbrowser.com>",
 			mimeTypes: ["text/html", "x-scheme-handler/http", "x-scheme-handler/https"],
 		},
 	}

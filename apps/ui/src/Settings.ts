@@ -44,6 +44,7 @@ import { Command, Component, Subscription, UiSchema, type View } from "@effect/u
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { type Glyph, Icon, ProfileMark } from "./Icon.ts"
+import { isMac, shortcutText } from "./keys.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
@@ -419,7 +420,7 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 			Row(
 				h,
 				"Show sidebar",
-				"⌘S slides it away, and back.",
+				`${shortcutText("⌘S", isMac(browser))} slides it away, and back.`,
 				Switch(
 					h,
 					"Show sidebar",
@@ -460,8 +461,8 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 				h,
 				"Ask before quitting",
 				browser.confirmQuit
-					? "⌘Q asks first, so a slip beside ⌘W does not close everything."
-					: "⌘Q quits at once.",
+					? `${shortcutText("⌘Q", isMac(browser))} asks first, so a slip beside ${shortcutText("⌘W", isMac(browser))} does not close everything.`
+					: `${shortcutText("⌘Q", isMac(browser))} quits at once.`,
 				Switch(
 					h,
 					"Ask before quitting",
@@ -653,19 +654,22 @@ const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: Settin
 	)
 }
 
-const Profiles = (h: H, browser: BrowserState, model: SettingsModel) => [
-	h.p
-		.class("settings-intro")
-		.children(
-			"Each profile keeps its own tabs, history, sign-ins and extensions. Swipe the sidebar, or press ⌃1 to ⌃9, to move between them.",
+const Profiles = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const mac = isMac(browser)
+	return [
+		h.p
+			.class("settings-intro")
+			.children(
+				`Each profile keeps its own tabs, history, sign-ins and extensions. Swipe the sidebar, or press ${shortcutText("⌃1", mac)} to ${shortcutText("⌃9", mac)}, to move between them.`,
+			),
+		Group(
+			h,
+			null,
+			browser.profiles.map((profile) => ProfileRow(h, profile, browser, model.nameDraft)),
 		),
-	Group(
-		h,
-		null,
-		browser.profiles.map((profile) => ProfileRow(h, profile, browser, model.nameDraft)),
-	),
-	h.div.class("settings-group-foot").children(ActionButton(h, browser, "NewProfile", "New Profile")),
-]
+		h.div.class("settings-group-foot").children(ActionButton(h, browser, "NewProfile", "New Profile")),
+	]
+}
 
 /** A tile with the extension's first letter, while Settings has no icon for it. */
 const LetterTile = (h: H, name: string, tint: string) =>
@@ -764,6 +768,15 @@ const PopularCard = (h: H, browser: BrowserState, pick: (typeof POPULAR_EXTENSIO
 
 const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 	const profile = activeProfileOf(browser)
+	if (profile?.private === true) {
+		return [
+			h.p
+				.class("settings-intro")
+				.children(
+					"Extensions aren't added in the Private profile, which keeps nothing on disk. Switch to another profile to install or manage extensions.",
+				),
+		]
+	}
 	const note = installNote(browser, model.extensionInput)
 	const typedId = extensionIdOf(model.extensionInput)
 	const busy = browser.extensionInstall?._tag === "Installing"
@@ -1016,7 +1029,7 @@ const Agents = (h: H, browser: BrowserState) => {
 		h.p
 			.class("settings-intro")
 			.children(
-				"Agents drive Bark through a socket on this Mac, with the bark command line tool or its MCP server. Tabs they act on are marked in the sidebar.",
+				"Agents drive Bark through a socket on this computer, with the bark command line tool or its MCP server. Tabs they act on are marked in the sidebar.",
 			),
 		Group(h, null, [
 			Row(
@@ -1041,14 +1054,15 @@ const Agents = (h: H, browser: BrowserState) => {
 						.children("Disconnect"),
 				),
 		]),
-		Group(h, "Command line", [
-			Row(
-				h,
-				"bark",
-				"Install the bark command, to drive the browser from a terminal or an agent.",
-				ActionButton(h, browser, "InstallCommandLineTool", "Install…"),
-			),
-		]),
+		isMac(browser) &&
+			Group(h, "Command line", [
+				Row(
+					h,
+					"bark",
+					"Install the bark command, to drive the browser from a terminal or an agent.",
+					ActionButton(h, browser, "InstallCommandLineTool", "Install…"),
+				),
+			]),
 	]
 }
 
@@ -1089,7 +1103,7 @@ const About = (h: H, browser: BrowserState) => [
 		Row(
 			h,
 			"Keyboard shortcuts",
-			"Every shortcut, searchable. ⌘/ anywhere.",
+			`Every shortcut, searchable. ${shortcutText("⌘/", isMac(browser))} anywhere.`,
 			ActionButton(h, browser, "ShowShortcuts", "Show"),
 		),
 		Row(

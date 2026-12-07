@@ -394,8 +394,9 @@ export const mcpLayer = (
 						image: yield* readPicture(image),
 						backgroundImage: yield* readPicture(backgroundImage),
 					}).pipe(
-						Effect.flatMap((sent) => Schema.decodeUnknownEffect(StyledShotAnswer)(sent)),
-						Effect.orDie,
+						Effect.flatMap((sent) =>
+							Schema.decodeUnknownEffect(StyledShotAnswer)(sent).pipe(Effect.orDie),
+						),
 					)
 					const path = resolve(
 						output ?? join(tmpdir(), `bark-shot-${Date.now()}.${extensionOf(format)}`),

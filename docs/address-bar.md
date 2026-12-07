@@ -10,7 +10,8 @@ Move Address Bar in the palette) and kept in `layout.json`:
   the pointer opens into a field across the bar with the whole URL, copy link and the site controls. It
   stays when the sidebar slides away, standing in past the traffic lights.
 - **At the top of the sidebar**, as in Arc (the default): the window's buttons and navigation in its top row, and the
-  address as a pill under them.
+  address as a pill under them, with pinned extensions, copy link and the site controls always visible on
+  the right so extensions stay still under the pointer, and a specular rim shine while the page loads.
 
 With no tab on screen, the page's place is a blank tab with a field that opens the palette, and Reopen
 Closed Tab when there is one.

@@ -24,6 +24,7 @@ import {
 	BoostTint,
 	BrowserState,
 	type Extension,
+	privateOnScreen,
 	securityOf,
 	nextPermissionSetting,
 	type PermissionSetting,
@@ -152,13 +153,13 @@ class WaitForExit extends Command.Service<WaitForExit>()("site/WaitForExit", {
  * its own buttons (`ShellBridge.activateExtension`).
  */
 class ActivateExtension extends Command.Service<ActivateExtension>()("site/ActivateExtension", {
-	args: { id: Schema.String, partition: Schema.String, anchor: Rect },
+	args: { id: Schema.String, partition: Schema.String, anchor: Rect, alignment: Schema.String },
 	success: Component.Noop,
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const bridge = yield* ShellBridge
-			return ({ id, partition, anchor }) =>
+			return ({ id, partition, anchor, alignment }) =>
 				// Closed first: the popup is a window that goes away when it loses the keyboard, which closing
 				// the overlay after it would take.
 				bridge.send(ShellCommand.cases.CloseOverlay.make({})).pipe(
@@ -167,7 +168,7 @@ class ActivateExtension extends Command.Service<ActivateExtension>()("site/Activ
 							eventType: "click",
 							extensionId: id,
 							tabId: -1,
-							alignment: "bottom right",
+							alignment,
 							anchorRect: anchor,
 						}),
 					),
@@ -242,11 +243,12 @@ const Extensions = (h: H, browser: BrowserState) =>
 		h.h2.class("site-heading").children("Extensions"),
 		h.div.class("site-extensions").children(
 			browser.extensions.map((extension) => ExtensionTile(h, extension, browser.partition)),
-			h.button
-				.class("site-tile")
-				.attrs({ "aria-label": "Add Extension", title: "Add Extension" })
-				.on("click", SiteControlsMessage.ClickedAddExtension())
-				.children(Icon(h, "plus")),
+			!privateOnScreen(browser) &&
+				h.button
+					.class("site-tile")
+					.attrs({ "aria-label": "Add Extension", title: "Add Extension" })
+					.on("click", SiteControlsMessage.ClickedAddExtension())
+					.children(Icon(h, "plus")),
 		),
 	)
 
@@ -612,7 +614,15 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 			const anchor = anchorOf($.model.browser)
 			return $.model.browser === null || anchor === null
 				? $.model
-				: $.run(ActivateExtension.make({ id, partition: $.model.browser.partition, anchor }))
+				: $.run(
+						ActivateExtension.make({
+							id,
+							partition: $.model.browser.partition,
+							anchor,
+							alignment:
+								$.model.browser.addressBar === "Sidebar" ? "bottom right" : "bottom left",
+						}),
+					)
 		},
 		ClickedPinExtension: ($, { id }) =>
 			$.run(send(ShellCommand.cases.ToggleExtensionPinned.make({ id }))),

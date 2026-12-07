@@ -27,4 +27,9 @@ describe("activeUsage", () => {
 	it("reads the day in UTC", () => {
 		expect(dayOf(new Date("2026-12-06T23:59:59.000Z"))).toBe("2026-12-06")
 	})
+
+	it("treats a corrupt saved day as a first day instead of throwing", () => {
+		expect(flags("not-a-date", "2026-12-06")).toEqual({ new_week: true, new_month: true })
+		expect(flags("2026-02-31", "2026-12-06")).toEqual({ new_week: true, new_month: true })
+	})
 })

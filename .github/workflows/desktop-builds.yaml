@@ -1,9 +1,9 @@
 name: Desktop builds
 
 # Windows and Linux builds of Bark, each kept as the run's artifact. The Release workflow runs this for the
-# release's tag, with its secrets; run it by hand to try a build. Windows builds are signed with Azure
-# Trusted Signing when the AZURE_* secrets listed in release.yaml are set, and unsigned, with a warning on
-# the run, when they are not.
+# release's tag, with its signing secrets; run it by hand to try a build. Windows builds are VMP-signed with
+# castlabs EVS when EVS_* secrets are set, and Authenticode-signed with Azure Trusted Signing when the
+# AZURE_* secrets listed in release.yaml are set (unsigned with a warning when they are not).
 on:
     workflow_dispatch:
     workflow_call:
@@ -12,6 +12,28 @@ on:
                 description: The commit or tag to build
                 type: string
                 required: true
+        secrets:
+            AZURE_TENANT_ID:
+                required: false
+            AZURE_CLIENT_ID:
+                required: false
+            AZURE_CLIENT_SECRET:
+                required: false
+            AZURE_SIGNING_ENDPOINT:
+                required: false
+            AZURE_SIGNING_ACCOUNT:
+                required: false
+            AZURE_SIGNING_CERTIFICATE_PROFILE:
+                required: false
+            AZURE_SIGNING_PUBLISHER_NAME:
+                required: false
+            EVS_ACCOUNT_NAME:
+                required: false
+            EVS_PASSWD:
+                required: false
+
+permissions:
+    contents: read
 
 jobs:
     package:
@@ -35,6 +57,9 @@ jobs:
             - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
               with:
                   node-version: 22
+            # uv runs castlabs' EVS client, which VMP-signs the Windows build (`apps/shell/scripts/package.ts`).
+            - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+              if: matrix.platform == 'win'
             - name: Install dependencies
               run: bun install --frozen-lockfile
             # electron-builder's own fpm, which packs the .deb, is an x86 binary: on ARM, use one from RubyGems.
@@ -42,7 +67,7 @@ jobs:
               if: matrix.platform == 'linux' && matrix.arch == 'arm64'
               run: |
                   sudo apt-get update -qq && sudo apt-get install -y -qq ruby ruby-dev build-essential >/dev/null
-                  sudo gem install fpm --no-document
+                  sudo gem install fpm -v 1.18.0 --no-document
                   echo "USE_SYSTEM_FPM=true" >> $GITHUB_ENV
             - name: Package
               env:
@@ -53,15 +78,20 @@ jobs:
                   AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
                   AZURE_SIGNING_CERTIFICATE_PROFILE: ${{ secrets.AZURE_SIGNING_CERTIFICATE_PROFILE }}
                   AZURE_SIGNING_PUBLISHER_NAME: ${{ secrets.AZURE_SIGNING_PUBLISHER_NAME }}
+                  EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+                  EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
               run: bun apps/shell/scripts/package.ts ${{ matrix.platform }} ${{ matrix.arch }}
-            - name: Check Electron's fuses
+            - name: Check Electron's fuses and bundled CLI
               shell: bash
               # The packed app's own name on each: Git Bash on Windows would find `bark` as `Bark.exe` too.
               env:
                   APP: ${{ matrix.platform == 'win' && 'release/win-unpacked/Bark.exe' || format('release/linux-{0}unpacked/bark', matrix.arch == 'arm64' && 'arm64-' || '') }}
+                  CLI: ${{ matrix.platform == 'win' && 'release/win-unpacked/resources/bark.exe' || format('release/linux-{0}unpacked/resources/bark', matrix.arch == 'arm64' && 'arm64-' || '') }}
               run: |
                   [[ -f $APP ]] || { echo "::error::no packed app at $APP"; ls release; exit 1; }
                   bun apps/shell/scripts/fuses.ts --check "$APP"
+                  version=$(bun -e "console.log((await Bun.file('apps/shell/package.json').json()).version)")
+                  [[ $("$CLI" --version) == "bark v$version" ]] || { echo "::error::the bundled bark CLI does not report v$version"; exit 1; }
             # electron-builder's install script copies the profile to /etc/apparmor.d/bark and loads it, so
             # Chromium's sandbox can make its user namespace on Ubuntu 24.04 and later. Fail if an upgrade drops it.
             - name: Check the .deb's AppArmor profile

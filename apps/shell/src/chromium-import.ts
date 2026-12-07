@@ -94,6 +94,8 @@ export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 				const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "bark-import-" })
 				const copy = join(temporary, basename(file))
 				yield* fs.copyFile(file, copy)
+				for (const suffix of ["-wal", "-shm"])
+					yield* fs.copyFile(`${file}${suffix}`, `${copy}${suffix}`).pipe(Effect.ignore)
 				const database = yield* Effect.acquireRelease(
 					Effect.try(() => new DatabaseSync(copy, { readOnly: true })),
 					(opened) => Effect.sync(() => opened.close()),

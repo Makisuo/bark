@@ -24,12 +24,13 @@ Still missing, for any extension that calls them: `chrome.storage.managed` (Gram
 carries on), and `contextMenus.update` and `extension.isAllowedFileSchemeAccess`, which log that they are
 not implemented yet.
 
-## The Extensions menu
+## Pinned extensions and the Extensions menu
 
-As in Arc, the app menu's Extensions menu lists the profile on screen's extensions by name, with their
-icons. Choosing one clicks its toolbar button, pinned or not: its popup opens at the top right of the tab,
-or the extension hears `action.onClicked`. Under them, Add Extension… opens the Chrome Web Store in a new
-tab and Manage Extensions… opens Settings ▸ Extensions. The command palette has both of those too, and
-typing `bark://extensions` or `chrome://extensions` in the address opens Settings ▸ Extensions as well
-(`bark://settings` and `chrome://settings/…` open Settings). The menu changes when you switch profiles or
-install or remove an extension.
+Extensions can be pinned to the address bar from Site Controls or Settings ▸ Extensions (saved per profile
+in `extensions.json`). As in Arc, the app menu's Extensions menu lists the profile on screen's extensions by
+name, with their icons. Choosing one clicks its toolbar button, pinned or not: its popup opens at the top
+right of the tab, or the extension hears `action.onClicked`. Under them, Add Extension… opens the Chrome Web
+Store in a new tab and Manage Extensions… opens Settings ▸ Extensions. The command palette has both of those
+too, and typing `bark://extensions` or `chrome://extensions` in the address opens Settings ▸ Extensions as
+well (`bark://settings` and `chrome://settings/…` open Settings). The menu changes when you switch profiles
+or install or remove an extension.

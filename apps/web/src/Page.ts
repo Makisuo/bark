@@ -361,9 +361,9 @@ const Agents = PageDef.fragment((h, copy: CopyState) =>
 							h.div.class("card-art").children(Connect(h, copy)),
 							h.h3("One line to connect Claude Code"),
 							h.p(
-								"Install Command Line Tool… in the View menu puts ",
+								"On macOS, Install Command Line Tool… in the View menu puts ",
 								h.code("bark"),
-								" on your path. Every request is then a tool that answers in a line of text, not a wall of JSON.",
+								" on your path (on Windows and Linux it ships inside Bark's install folder). Every request is then a tool that answers in a line of text, not a wall of JSON.",
 							),
 						),
 					h.article
@@ -456,7 +456,11 @@ const FEATURES: ReadonlyArray<readonly [Glyph, string, string]> = [
 		"Boosts",
 		"Change a site for yourself: its font, its colours, your own CSS and JavaScript. Zap what you never want to see.",
 	],
-	["search", "Command palette", "⌘T finds open tabs, pages you visited and every action in the browser."],
+	[
+		"search",
+		"Command palette",
+		"⌘T (Ctrl+T on Windows and Linux) finds open tabs, pages you visited and every action in the browser.",
+	],
 	[
 		"moon",
 		"Sleeping tabs",

@@ -59,6 +59,7 @@ import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import { AgentOrb, type OrbLook } from "./AgentOrb.ts"
 import { Favicon, type Glyph, Icon, Mark, ProfileMark } from "./Icon.ts"
+import { isMac, shortcutKeys } from "./keys.ts"
 import { Spark } from "./Spark.ts"
 import { problemText } from "./page-problem.ts"
 import { makeRowCache } from "./row-cache.ts"
@@ -1010,7 +1011,15 @@ const SplitPart = (h: H, tab: Tab, pane: Pane) =>
 			.attrs({ title: tab.url, "aria-label": titleOf(tab) })
 			.attr("data-select-tab", tab.id)
 			.on("click", AppMessage.ClickedTab({ id: tab.id }))
-			.children(Favicon(h, tab), h.span.class("tab-title").children(titleOf(tab))),
+			.children(
+				Favicon(h, tab),
+				h.span.class("tab-title").children(titleOf(tab)),
+				drivenOf(pane, tab) &&
+					h.span
+						.class("tab-agent")
+						.attr("title", "An agent is acting on this tab")
+						.children(AgentOrb(h, pane.orb)),
+			),
 		h.button
 			.class("tab-close")
 			.attr("aria-label", `Close ${titleOf(tab)}`)
@@ -1784,7 +1793,10 @@ const NavButtons = (h: H, model: AppModel) => {
 const PinnedExtensions = (h: H, browser: BrowserState) =>
 	BrowserActionList(h)
 		.class("extensions")
-		.attrs({ partition: browser.partition, alignment: "bottom right" })
+		.attrs({
+			partition: browser.partition,
+			alignment: browser.addressBar === "Sidebar" ? "bottom right" : "bottom left",
+		})
 		.onMount(
 			HideExtensions({ ids: browser.extensions.filter((each) => !each.pinned).map(({ id }) => id) }),
 		)
@@ -1855,8 +1867,9 @@ const SidebarAddress = (h: H, model: AppModel) => {
  * page's foot in the bar's colour, so the bar never hangs over nothing. In it, the mark, the way to open
  * a page (the palette, as ⌘T), and, when there is one to bring back, the last tab closed.
  */
-const EmptyPage = (h: H, browser: BrowserState) =>
-	h.div.class("empty-page").children(
+const EmptyPage = (h: H, browser: BrowserState) => {
+	const mac = isMac(browser)
+	return h.div.class("empty-page").children(
 		h.div.class("empty-start").children(
 			Mark(h),
 			h.p.class("empty-title").children("No tabs open"),
@@ -1869,7 +1882,7 @@ const EmptyPage = (h: H, browser: BrowserState) =>
 					h.span
 						.class("empty-search-keys")
 						.attr("aria-hidden", "true")
-						.children(h.kbd.children("⌘"), h.kbd.children("T")),
+						.children(shortcutKeys("⌘T", mac).map((key) => h.kbd.children(key))),
 				),
 			browser.closedTabs > 0 &&
 				h.button
@@ -1881,10 +1894,11 @@ const EmptyPage = (h: H, browser: BrowserState) =>
 						h.span
 							.class("empty-search-keys")
 							.attr("aria-hidden", "true")
-							.children(h.kbd.children("⇧"), h.kbd.children("⌘"), h.kbd.children("T")),
+							.children(shortcutKeys("⇧⌘T", mac).map((key) => h.kbd.children(key))),
 					),
 		),
 	)
+}
 
 const Sidebar = (h: H, model: AppModel) => {
 	const browser = model.browser

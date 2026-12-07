@@ -179,13 +179,14 @@ export const ElectronDesktop = Layer.effect(
 		)
 
 		/** What the quit waits for (`holdQuit`): the first `will-quit` is held while it runs, then quits again. */
+		const runPromise = Effect.runPromiseWith(yield* Effect.context<never>())
 		const held: Array<Effect.Effect<void>> = []
 		let released = false
 		app.on("will-quit", (event) => {
 			if (released || held.length === 0) return
 			released = true
 			event.preventDefault()
-			void Effect.runPromise(
+			void runPromise(
 				Effect.all(held, { concurrency: "unbounded", discard: true }).pipe(
 					Effect.timeoutOption(QUIT_HOLD),
 					Effect.ensuring(Effect.sync(() => app.quit())),

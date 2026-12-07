@@ -88,7 +88,8 @@ step "Building $VERSION for $ARCH"
 step "Staging the app"
 mkdir -p $WORK/app/dist $WORK/ui
 # Every preload the build makes (`*.cjs`): the shell loads each by name, and a missing one fails quietly.
-cp apps/shell/dist/{main.js,*.cjs,haptics,floating-pip.node} $WORK/app/dist/
+# With them, the script a styled shot's page draws in space with (`shot-stage.js`).
+cp apps/shell/dist/{main.js,shot-stage.js,*.cjs,haptics,floating-pip.node} $WORK/app/dist/
 cp -R apps/ui/dist $WORK/ui/dist
 bun -e "
 const shell = await Bun.file('apps/shell/package.json').json()
@@ -99,7 +100,7 @@ await Bun.write('$WORK/app/package.json', JSON.stringify({
 }, null, 2))
 console.log((await Bun.file(Bun.resolveSync('electron/package.json', '$ROOT/apps/shell')).json()).version)
 " > $WORK/electron-version
-(cd $WORK/app && npm install --omit=dev --no-audit --no-fund --silent)
+(cd $WORK/app && npm install --omit=dev --ignore-scripts --no-audit --no-fund --silent)
 
 # --- The command line tool: signed on its own, with the JIT its Bun runtime needs, and left alone by the
 # app's signing (`--osx-sign.ignore` below), which would sign it again without those entitlements. --------
@@ -142,7 +143,7 @@ bun apps/shell/scripts/fuses.ts $APP
 # VMP after the fuses, which change the framework EVS signs, and before Apple's signing, which seals it.
 if [[ -n $VMP_SIGN ]]; then
 	step "VMP-signing Bark.app with castlabs EVS"
-	evs() { uvx --from castlabs-evs "$@" }
+	evs() { uvx --from castlabs-evs==1.3.3 "$@" }
 	evs evs-account reauth --account-name "$EVS_ACCOUNT_NAME" --passwd "$EVS_PASSWD" >/dev/null
 	evs evs-vmp sign-pkg $WORK/out/Bark-darwin-$ARCH
 	evs evs-vmp verify-pkg $WORK/out/Bark-darwin-$ARCH
@@ -160,7 +161,8 @@ bunx --package @electron/osx-sign@1.3.3 electron-osx-sign $APP --identity="$IDEN
 # then the app, whose seal covers the helper.
 HELPER="$APP/Contents/Frameworks/Bark Helper.app"
 codesign -d --entitlements :- "$HELPER" > $WORK/helper.plist 2>/dev/null
-/usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' $WORK/helper.plist
+/usr/libexec/PlistBuddy -c 'Set :com.apple.security.cs.disable-library-validation true' $WORK/helper.plist 2>/dev/null ||
+	/usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' $WORK/helper.plist
 codesign -d --entitlements :- $APP > $WORK/app.plist 2>/dev/null
 codesign --force --options runtime --timestamp --entitlements $WORK/helper.plist -s "$IDENTITY" "$HELPER"
 codesign --force --options runtime --timestamp --entitlements $WORK/app.plist -s "$IDENTITY" $APP

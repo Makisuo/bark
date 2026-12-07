@@ -155,6 +155,8 @@ describe("actionAvailable", () => {
 			"EditTheme",
 			"ImportArcThemes",
 			"ImportFromArc",
+			"ImportBookmarks",
+			"ShowOnboarding",
 			"ShowArchive",
 			"AddExtension",
 			"NewPullRequestsFolder",

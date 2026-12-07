@@ -1,12 +1,12 @@
 # Split View
 
 As in Arc, two to four tabs can sit side by side in the page's place. **⌃⇧=** (Split View with New Tab,
-in the Tab menu and the palette) opens the palette to pick what goes beside the page: type an address or a
+in the Tabs menu and the palette) opens the palette to pick what goes beside the page: type an address or a
 search for a new tab, or pick an open tab. Or drag a tab from the sidebar onto the left or right edge of the
 page, where the pane it would take lights up, or right-click it for **Open in Split View**. Drag the
 divider between two panes to resize them (double-click it to even them out). A split is one row in the
 sidebar, its tabs side by side; dragging the row moves the split, and dragging one of its tabs elsewhere
-(or onto the page's edge) takes that tab out of it. **Separate Split View** (the Tab menu, the palette or a
+(or onto the page's edge) takes that tab out of it. **Separate Split View** (the Tabs menu, the palette or a
 tab's menu) makes them rows of their own again; closing a pane closes that tab only.
 
 - **The focused pane** is the active tab: the address bar, the site controls, the shortcuts and every

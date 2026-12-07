@@ -16,6 +16,7 @@
 			}
 		}
 	},
+	"type": "module",
 	"scripts": {
 		"dev": "turbo dev",
 		"build": "turbo build typecheck",
