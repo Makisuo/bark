@@ -275,6 +275,19 @@ const CONTENT = {
 	extension_popup: json,
 	extension_popups: json,
 	extension_popup_close: ok,
+	extension_logs: (entries) =>
+		text(
+			entries.length === 0
+				? "Nothing logged since then"
+				: `${untrusted(
+						entries
+							.map(
+								(entry) =>
+									`#${entry.seq} ${new Date(entry.time).toISOString()} ${entry.level} ${entry.context}: ${entry.message} (${entry.source}:${entry.line})`,
+							)
+							.join("\n"),
+					)}\nPass since: ${entries.at(-1)?.seq} for what comes after.`,
+		),
 	downloads: json,
 	boost_list: json,
 	boost_save: json,

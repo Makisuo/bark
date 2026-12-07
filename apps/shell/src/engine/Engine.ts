@@ -510,6 +510,25 @@ export interface Extensions {
 	readonly menuItems: (page: Page, request: ContextMenuRequest) => ReadonlyArray<MenuItem>
 	/** The popups the extensions' toolbar buttons open, the person's and agents' alike. */
 	readonly popups: Stream.Stream<ExtensionPopup>
+	/** What the extension logged since the session started, the newest kept, after entry `since`. */
+	readonly logs: (id: string, since: number) => ReadonlyArray<ExtensionLog>
+}
+
+/**
+ * A line an extension logged: from its service worker, from one of its own pages (a popup, its options),
+ * or from a content script it put in a page.
+ */
+export interface ExtensionLog {
+	/** Counts up across the session's extensions, so a reader can ask for what came after. */
+	readonly seq: number
+	/** Milliseconds since the epoch. */
+	readonly time: number
+	readonly level: "debug" | "info" | "warning" | "error"
+	readonly context: "worker" | "page" | "content-script"
+	/** The script that logged it. */
+	readonly source: string
+	readonly line: number
+	readonly message: string
 }
 
 /** An extension's toolbar popup: a small window of its own over the browser's. */

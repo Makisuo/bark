@@ -20,6 +20,14 @@ workers: both take Chromium's own `browser` namespace when there is one, and the
 `chrome` alone. The extensions' preload makes `browser` the same object as `chrome`
 (`apps/shell/src/extension-preload.ts`), which starts them both.
 
+Dashlane offered to fill nothing: it analyses a page's fields only in a tab it is told is active, by the
+`sender.tab` of its content script's messages or by `tabs.onHighlighted`. Electron's `sender.tab` says
+every tab is inactive and in window 0, and nothing fired `tabs.onHighlighted`. The same preload has
+`sender.tab` say whether the tab is active and which window it is in, and fires `tabs.onHighlighted` with
+`tabs.onActivated`, as Chrome does; `tabs.get` and `tabs.query` call the active tab, and only it,
+highlighted and selected. `bark extension-logs <id>` shows what an extension's worker and content scripts
+log (see [Agents](agents.md)).
+
 Still missing, for any extension that calls them: `chrome.storage.managed` (Grammarly waits on it and
 carries on), and `contextMenus.update` and `extension.isAllowedFileSchemeAccess`, which log that they are
 not implemented yet.

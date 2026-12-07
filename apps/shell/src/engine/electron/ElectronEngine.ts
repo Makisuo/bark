@@ -18,6 +18,7 @@ import {
 	type MenuItem as ElectronMenuItem,
 	session as electronSession,
 	type Session as ElectronSession,
+	webContents,
 	WebContentsView,
 } from "electron"
 import { ElectronChromeExtensions } from "electron-chrome-extensions"
@@ -60,8 +61,10 @@ import {
 	WindowEvent,
 	type WindowOptions,
 } from "../Engine.ts"
+import { Channel, type TabActivity } from "@bark/protocol/channels"
 import {
 	hostOf,
+	knownPage,
 	nativeContents,
 	nativeView,
 	nativeWindow,
@@ -70,6 +73,7 @@ import {
 	viewOf,
 } from "./natives.ts"
 import { installAsking } from "./extension-install.ts"
+import { extensionOfUrl, makeExtensionLogs, workerLevel } from "./extension-logs.ts"
 import { nativeMenuParams, pageOf } from "./pages.ts"
 
 /** What the Web Store calls before its button installs an extension; the package does not export its type. */
@@ -420,8 +424,6 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			}),
 		)
 		native.registerPreloadScript({ type: "frame", filePath: MEDIA_PRELOAD })
-		native.registerPreloadScript({ type: "frame", filePath: EXTENSION_PRELOAD })
-		native.registerPreloadScript({ type: "service-worker", filePath: EXTENSION_PRELOAD })
 
 		/** The window each tab was added in, which the extensions are told it is in. */
 		const windowsOfTabs = new WeakMap<Page, BaseWindow>()
@@ -448,7 +450,89 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 					? Promise.reject(new Error("No window to open the tabs in"))
 					: Promise.resolve(window)
 			},
+			// The library calls no tab highlighted and every tab selected. Bark's windows select one tab at a
+			// time, so both are whether it is the active one: read when the details are sent, since the library
+			// changes `active` in the details it keeps when another tab is selected.
+			assignTabDetails: (details) => {
+				for (const key of ["highlighted", "selected"])
+					Object.defineProperty(details, key, {
+						get: () => details.active,
+						configurable: true,
+						enumerable: true,
+					})
+			},
 		})
+		// After the library, which registers its own preload: Bark's mends the `chrome.tabs` the library's puts
+		// in, and preloads run in the order they were registered.
+		native.registerPreloadScript({ type: "frame", filePath: EXTENSION_PRELOAD })
+		native.registerPreloadScript({ type: "service-worker", filePath: EXTENSION_PRELOAD })
+
+		// The preload asks whether a message's tab is the active one of its window, and which window: the tab
+		// each window shows is the one it was last told was selected.
+		const selectedOfWindows = new WeakMap<BaseWindow, Page>()
+		tabActivities.set(native, (tabId) => {
+			const contents = webContents.fromId(tabId)
+			const page = contents === undefined ? undefined : knownPage(contents)
+			const window = page === undefined ? undefined : windowsOfTabs.get(page)
+			return window === undefined || window.isDestroyed()
+				? UNKNOWN_TAB
+				: { active: selectedOfWindows.get(window) === page, windowId: window.id }
+		})
+		answerPagesTabActivity()
+		const answeredWorkers = new WeakSet<Electron.ServiceWorkerMain>()
+		native.serviceWorkers.on("running-status-changed", ({ runningStatus, versionId }) => {
+			if (runningStatus !== "starting") return
+			const worker = native.serviceWorkers.getWorkerFromVersionID(versionId)
+			if (
+				worker === undefined ||
+				!worker.scope.startsWith("chrome-extension://") ||
+				answeredWorkers.has(worker)
+			)
+				return
+			answeredWorkers.add(worker)
+			worker.ipc.on(Channel.tabActivity, (event, tabId: unknown) =>
+				answerTabActivity(event, native, tabId),
+			)
+		})
+
+		// What the extensions log is kept from now on: their workers', their pages', and their content scripts'
+		// in any page, which say they are theirs by the script's URL.
+		const extensionLogs = makeExtensionLogs()
+		native.serviceWorkers.on(
+			"console-message",
+			(_event, { versionId, level, message, sourceUrl, lineNumber }) => {
+				const scope = native.serviceWorkers.getAllRunning()[versionId]?.scope ?? ""
+				const id = extensionOfUrl(scope) ?? extensionOfUrl(sourceUrl)
+				if (id !== undefined)
+					extensionLogs.add(id, {
+						level: workerLevel(level),
+						context: "worker",
+						source: sourceUrl,
+						line: lineNumber,
+						message,
+					})
+			},
+		)
+		const heardPage = (_event: Electron.Event, contents: Electron.WebContents) => {
+			if (contents.session !== native) return
+			contents.on("console-message", ({ level, message, lineNumber, sourceId }) => {
+				const ownPage = extensionOfUrl(contents.getURL())
+				const id = ownPage ?? extensionOfUrl(sourceId)
+				if (id !== undefined)
+					extensionLogs.add(id, {
+						level: consoleLevel(level),
+						context: ownPage === undefined ? "content-script" : "page",
+						source: sourceId,
+						line: lineNumber,
+						message,
+					})
+			})
+		}
+		yield* Effect.acquireRelease(
+			Effect.sync(() => app.on("web-contents-created", heardPage)),
+			() => Effect.sync(() => app.off("web-contents-created", heardPage)),
+		)
+
 		const extensionsPath = options.extensionsPath
 		const extensions: Extensions = {
 			list: () =>
@@ -508,7 +592,11 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 				// BaseWindow has.
 				library.addTab(nativeContents(page), window as Electron.BrowserWindow)
 			},
-			tabSelected: (page) => library.selectTab(nativeContents(page)),
+			tabSelected: (page) => {
+				const window = windowsOfTabs.get(page)
+				if (window !== undefined) selectedOfWindows.set(window, page)
+				library.selectTab(nativeContents(page))
+			},
 			tabRemoved: (page) => {
 				// A destroyed page the extensions already dropped in their own `destroyed`, and they refuse one.
 				const contents = nativeContents(page)
@@ -547,6 +635,7 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 					? []
 					: library.getContextMenuItems(nativeContents(page), params).map(menuItemOf)
 			},
+			logs: extensionLogs.since,
 		}
 
 		native.on("will-download", (_event, item, contents) =>
@@ -993,6 +1082,31 @@ const sessionForScripts = () => {
 
 /** What each script page's calls go to, by its page's id; scripts can run side by side. */
 // BOUNDARY: what the script passed, answered by the control server.
+/** How each session tells its extensions about a tab (`Channel.tabActivity`), by the session. */
+const tabActivities = new WeakMap<ElectronSession, (tabId: number) => TabActivity>()
+const UNKNOWN_TAB: TabActivity = { active: false, windowId: -1 }
+let answeringPagesTabActivity = false
+
+/** Answers the extensions' preload, which waits for it: see `extension-preload.ts`. */
+const answerTabActivity = (
+	event: { returnValue: unknown },
+	session: ElectronSession,
+	// BOUNDARY: the tab id is whatever the extension's preload sent.
+	tabId: unknown,
+) => {
+	event.returnValue =
+		typeof tabId === "number" ? (tabActivities.get(session)?.(tabId) ?? UNKNOWN_TAB) : UNKNOWN_TAB
+}
+
+/** One handler for every extension page, answered for the page's own session. */
+const answerPagesTabActivity = () => {
+	if (answeringPagesTabActivity) return
+	answeringPagesTabActivity = true
+	ipcMain.on(Channel.tabActivity, (event, tabId: unknown) =>
+		answerTabActivity(event, event.sender.session, tabId),
+	)
+}
+
 const scriptCalls = new Map<number, (tag: string, payload: unknown) => Promise<unknown>>()
 let answeringScripts = false
 

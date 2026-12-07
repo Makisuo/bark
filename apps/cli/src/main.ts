@@ -11,6 +11,8 @@
 import {
 	ControlError,
 	type ControlTag,
+	type ExtensionLog,
+	ExtensionLogLevel,
 	ImageFormat,
 	nothingFound,
 	type PageStatus,
@@ -133,6 +135,13 @@ const print = (value: unknown, text: () => string) =>
 		const root = yield* bark
 		yield* Console.log(root.json ? JSON.stringify(value, null, 2) : text())
 	})
+
+/** An extension's log entry as a line: when, how bad, where it ran, what it said, and which script said it. */
+const logLine = (entry: ExtensionLog) => {
+	const time = new Date(entry.time).toTimeString().slice(0, 8)
+	const millis = String(entry.time % 1000).padStart(3, "0")
+	return `${time}.${millis} ${entry.level.padEnd(7)} ${entry.context.padEnd(14)} ${entry.message}  (${entry.source}:${entry.line})`
+}
 
 /** What a command that returns nothing prints, so a script or agent sees it worked. */
 const printOk = print(null, () => "ok")
@@ -407,6 +416,59 @@ const COMMAND_FOR = {
 		{ id: Argument.String("popup").pipe(Argument.withSchema(TabId)) },
 		({ id }) => run((client) => client.extension_popup_close({ tab: id })),
 	).pipe(Command.withDescription("Close an extension's popup")),
+
+	extension_logs: Command.make(
+		"extension-logs",
+		{
+			id: Argument.String("id"),
+			level: Flag.Literals("level", ExtensionLogLevel.literals).pipe(
+				Flag.withDescription("Only this level and worse"),
+				Flag.optional,
+			),
+			follow: Flag.Boolean("follow").pipe(
+				Flag.withAlias("f"),
+				Flag.withDescription("Keep printing what it logs until stopped"),
+				Flag.withDefault(false),
+			),
+		},
+		({ id, level, follow }) =>
+			run((client) =>
+				Effect.gen(function* () {
+					const root = yield* bark
+					const read = (since: number) =>
+						client.extension_logs({
+							id,
+							since,
+							level: Option.getOrElse(level, () => "debug" as const),
+						})
+					const entries = yield* read(0)
+					if (!follow)
+						return yield* print(
+							entries,
+							() =>
+								entries.map(logLine).join("\n") ||
+								`${id} has logged nothing since Bark started`,
+						)
+					// Followed, each entry is a line of its own as it comes: JSON lines with --json.
+					const show = (batch: ReadonlyArray<ExtensionLog>) =>
+						Effect.forEach(batch, (entry) =>
+							Console.log(root.json ? JSON.stringify(entry) : logLine(entry)),
+						)
+					let since = 0
+					let batch = entries
+					while (true) {
+						yield* show(batch)
+						since = batch.at(-1)?.seq ?? since
+						yield* Effect.sleep("500 millis")
+						batch = yield* read(since)
+					}
+				}),
+			),
+	).pipe(
+		Command.withDescription(
+			"What an extension logged since Bark started: its service worker, pages and content scripts (-f to follow)",
+		),
+	),
 
 	downloads: Command.make("downloads", {}, () =>
 		run((client) => client.downloads({})).pipe(

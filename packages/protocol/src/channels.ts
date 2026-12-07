@@ -14,4 +14,24 @@ export const Channel = {
 	backToTab: "bark:back-to-tab",
 	/** The active profile's browsing history, to the command palette's view while it is open. */
 	history: "bark:history",
+	/**
+	 * An extension's worker or page asking, synchronously, whether a tab is the active one of its window and
+	 * which window that is (`TabActivity`), from the extensions' preload.
+	 */
+	tabActivity: "bark:tab-activity",
 } as const
+
+/** What `Channel.tabActivity` answers; a tab Bark does not know is inactive, in window -1. */
+export interface TabActivity {
+	readonly active: boolean
+	readonly windowId: number
+}
+
+/** Whether the shell's answer is a `TabActivity`: the preload that asks runs sandboxed, without Schema. */
+export const isTabActivity = (value: unknown): value is TabActivity =>
+	typeof value === "object" &&
+	value !== null &&
+	"active" in value &&
+	typeof value.active === "boolean" &&
+	"windowId" in value &&
+	typeof value.windowId === "number"

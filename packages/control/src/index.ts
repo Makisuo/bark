@@ -145,6 +145,31 @@ export const ExtensionPopup = Schema.Struct({
 })
 export type ExtensionPopup = typeof ExtensionPopup.Type
 
+export const ExtensionLogLevel = Schema.Literals(["debug", "info", "warning", "error"])
+export type ExtensionLogLevel = typeof ExtensionLogLevel.Type
+
+/**
+ * A line an extension logged since Bark started: in its service worker, one of its own pages (a popup, its
+ * options), or a content script it put in a page. The newest 2000 of each extension are kept.
+ */
+export const ExtensionLog = Schema.Struct({
+	/** Counts up, so `since` asks for what came after. */
+	seq: Schema.Int,
+	/** Milliseconds since the epoch. */
+	time: Schema.Number,
+	level: ExtensionLogLevel,
+	context: Schema.Literals(["worker", "page", "content-script"]),
+	/** The script that logged it. */
+	source: Schema.String,
+	line: Schema.Int,
+	message: Schema.String,
+})
+export type ExtensionLog = typeof ExtensionLog.Type
+
+/** Whether `level` is `least` or worse. */
+export const atLeastLevel = (level: ExtensionLogLevel, least: ExtensionLogLevel) =>
+	ExtensionLogLevel.literals.indexOf(level) >= ExtensionLogLevel.literals.indexOf(least)
+
 /** A download as the downloads bucket has it, with where its file is. */
 export const AgentDownload = Schema.Struct({ ...Download.fields, path: Schema.String })
 export type AgentDownload = typeof AgentDownload.Type
@@ -268,6 +293,19 @@ export const ControlRpcs = RpcGroup.make(
 		"extension_popup_close",
 		{ tab: TabId.annotate({ description: "The popup's id, from extension_popup" }) },
 		Schema.Void,
+	),
+
+	make(
+		"extension_logs",
+		{
+			id: extensionId,
+			since: optional(
+				Schema.Int,
+				"Only the entries after this seq: the last seq of the entries before, to follow along",
+			),
+			level: optional(ExtensionLogLevel, "Only this level and worse, default debug (everything)"),
+		},
+		Schema.Array(ExtensionLog),
 	),
 
 	make("downloads", {}, Schema.Array(AgentDownload)),
@@ -660,6 +698,14 @@ export const COMMANDS = {
 		group: "manage",
 		title: "Close extension popup",
 		description: "Close an extension's popup",
+	},
+	extension_logs: {
+		...read,
+		...browser,
+		group: "manage",
+		title: "Extension logs",
+		description:
+			"What an extension logged since Bark started, in its service worker, its pages and its content scripts, oldest first; the newest 2000 are kept (asks the user for a password manager)",
 	},
 	downloads: {
 		...read,

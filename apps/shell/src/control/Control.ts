@@ -22,6 +22,7 @@ import {
 	ShellCommand,
 } from "@bark/protocol"
 import {
+	atLeastLevel,
 	ControlError,
 	ControlRpcs,
 	type ControlTag,
@@ -657,6 +658,24 @@ export const serveControl = Effect.gen(function* () {
 					return yield* fail("NoSuchTab", `No extension popup ${tab}`)
 				release(tab)
 				publishAgents()
+			}),
+
+		extension_logs: ({ id, since, level }, { client }) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "extension_logs")
+				yield* outsidePrivate
+				if (!browser.agentState().extensions.some((each) => each.id === id))
+					return yield* fail("NotAvailable", `No extension ${id}`)
+				if (isPasswordManager(id))
+					yield* ask(
+						client.id,
+						`site:extension:${id}`,
+						"Let an agent read your password manager's logs?",
+						"What it logged may name the sites you use and the items in your vault.",
+					)
+				return browser
+					.extensionLogs(id, since ?? 0)
+					.filter((entry) => atLeastLevel(entry.level, level ?? "debug"))
 			}),
 
 		downloads: (_, { client }) =>

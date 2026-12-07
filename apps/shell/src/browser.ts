@@ -6213,6 +6213,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			setExtensionPinned,
 			installExtension: (id: string) => publicProfile().session.extensions.install(id),
 			uninstallExtension: (id: string) => profile.session.extensions.uninstall(id),
+			/** What an extension of the profile on screen logged, after entry `since`. */
+			extensionLogs: (id: string, since: number) => profile.session.extensions.logs(id, since),
 			/** Whether a download from this page may go ahead; see `admitDownload`. */
 			onDownload: (gate: (contents: Page) => Effect.Effect<boolean>) => {
 				admitDownload = gate

@@ -130,8 +130,8 @@ app `--app` or `BARK_APP` names, else the app that `bark` came with, else this w
 - **Asking first**: running JavaScript (`eval`), uploading files, typing into password or card fields
   (however the typing gets there), clearing a site's data, granting a site a permission, downloads a
   driven tab starts, installing or removing extensions, making, changing or deleting a boost and opening
-  a password manager's popup ask the user in a dialog (Deny, Allow Once, Allow Until Stopped; unanswered,
-  it is refused after a minute). JavaScript (`eval`, and a boost whose JavaScript changes) and uploads ask
+  a password manager's popup or reading its logs ask the user in a dialog (Deny, Allow Once, Allow Until
+  Stopped; unanswered, it is refused after a minute). JavaScript (`eval`, and a boost whose JavaScript changes) and uploads ask
   every time, without Allow Until Stopped, since allowing one script or file says nothing of the next, and
   a boost for a sensitive site asks about the site too.
   Agents open only http, https and about:blank.
@@ -146,5 +146,9 @@ app `--app` or `BARK_APP` names, else the app that `bark` came with, else this w
   (`bark --tab p6 snapshot -i`). `bark popups` lists the open ones, including those the user opened, and
   `bark close-popup p6` closes one. A popup an agent works in stays open when it loses focus, until the
   agent closes it, leaves it alone for ten minutes or the user presses Stop.
+- **Extension logs**: `bark extension-logs <extension id>` prints what the extension logged since Bark
+  started, in its service worker, its own pages and the content scripts it put in pages, the newest 2000
+  kept; `--level warning` leaves out the chatter and `-f` follows along. The MCP tool `extension_logs`
+  takes `since`, the last `seq` it was given, to read what came after. A password manager's logs ask first.
 - **JavaScript dialogs** (`alert`, `confirm`, `prompt`) a click opens are reported in its status and
   answered with `bark dialog accept|dismiss`.
