@@ -19,6 +19,8 @@ const ACCELERATORS = {
 	OpenInTab: "CmdOrCtrl+O",
 	Reload: "CmdOrCtrl+R",
 	ReloadWithoutCache: "CmdOrCtrl+Shift+R",
+	ClearCache: undefined,
+	ClearCacheAndReload: undefined,
 	GoBack: "CmdOrCtrl+[",
 	GoForward: "CmdOrCtrl+]",
 	// ⌘= is the key under +, which macOS matches the menu's shortcut on; ⌘+ (with ⇧) is a hidden item in the View menu.

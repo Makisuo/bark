@@ -120,6 +120,7 @@ describe("actionAvailable", () => {
 				"ShowShortcuts",
 				"ShowSettings",
 				"ClearBrowsingData",
+				"ClearCache",
 				"NewPullRequestsFolder",
 				"NewFolder",
 				"CheckForUpdates",

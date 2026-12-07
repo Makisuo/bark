@@ -49,6 +49,7 @@ export const wordsOf = (kind: ToastKind): { readonly glyph: Glyph; readonly text
 			glyph: "camera" as const,
 			text: "Copied and Saved Screenshot",
 		})),
+		Match.when("ClearedCache", () => ({ glyph: "clear" as const, text: "Cleared Cache" })),
 		Match.exhaustive,
 	)
 

@@ -4294,6 +4294,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
+		 * Empties the HTTP cache of the profile on screen, its cookies and storage kept, then reloads `reload`
+		 * past what is left of it: the palette's Clear Cache and Clear Cache and Hard Reload.
+		 */
+		const clearCache = (reload: Page | undefined) => {
+			void runFork(
+				profile.session.clearCache.pipe(
+					Effect.andThen(
+						Effect.sync(() => {
+							if (reload === undefined) showToast("ClearedCache")
+							else reload.reloadIgnoringCache()
+						}),
+					),
+					Effect.catch((error) => Effect.logWarning("Could not clear the cache", error)),
+					Effect.withSpan("Browser.clearCache"),
+				),
+			)
+		}
+
+		/**
 		 * Asks the system to make Bark the default browser, for http and https links. macOS asks the user to
 		 * confirm and Windows has them pick Bark in Settings, so whether it is is asked again when the window
 		 * has the focus back.
@@ -5917,6 +5936,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}),
 				Match.when("Reload", () => tab?.reload()),
 				Match.when("ReloadWithoutCache", () => tab?.reloadIgnoringCache()),
+				Match.whenOr("ClearCache", "ClearCacheAndReload", (clear) =>
+					clearCache(clear === "ClearCacheAndReload" ? tab : undefined),
+				),
 				Match.whenOr("GoBack", "GoForward", (way) =>
 					way === "GoBack" ? tab?.goBack() : tab?.goForward(),
 				),

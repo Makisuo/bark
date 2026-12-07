@@ -71,6 +71,8 @@ const KEYWORDS = new Map<ActionId, ReadonlyArray<string>>([
 	["CopyMarkdownUrl", ["link"]],
 	["Reload", ["refresh"]],
 	["ReloadWithoutCache", ["hard refresh", "hard reload"]],
+	["ClearCache", ["empty cache", "purge cache"]],
+	["ClearCacheAndReload", ["empty cache", "hard refresh", "hard reload"]],
 	["ZoomIn", ["bigger", "larger"]],
 	["ZoomOut", ["smaller"]],
 	["ActualSize", ["reset zoom"]],

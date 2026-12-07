@@ -5,7 +5,7 @@
  */
 import { Schema } from "effect"
 
-export const ToastKind = Schema.Literals(["CopiedUrl", "CopiedMarkdownUrl", "CopiedScreenshot"])
+export const ToastKind = Schema.Literals(["CopiedUrl", "CopiedMarkdownUrl", "CopiedScreenshot", "ClearedCache"])
 export type ToastKind = typeof ToastKind.Type
 
 export const Toast = Schema.Struct({

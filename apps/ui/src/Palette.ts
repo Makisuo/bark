@@ -106,6 +106,8 @@ const GLYPHS = {
 	OpenInTab: "expand",
 	Reload: "reload",
 	ReloadWithoutCache: "reload",
+	ClearCache: "clear",
+	ClearCacheAndReload: "reload",
 	GoBack: "back",
 	GoForward: "forward",
 	ZoomIn: "zoom",
