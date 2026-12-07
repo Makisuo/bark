@@ -72,6 +72,7 @@ import {
 	profileStep,
 	type Rect,
 	resolveInput,
+	settingsPageOf,
 	type BrowsingData,
 	clearedSince,
 	forgetHistorySince,
@@ -656,6 +657,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let searchEngine = restoredLayout.searchEngine
 		/** What the user typed or pasted, as the address it opens or the search it makes. */
 		const resolve = (input: string) => resolveInput(input, searchEngine)
+		/**
+		 * Opens Settings for an address of the browser's own pages (`bark://extensions`,
+		 * `chrome://settings`), which no tab can load; whether it was one.
+		 */
+		const openedSettingsPage = (input: string) => {
+			const page = settingsPageOf(resolve(input))
+			if (page === null) return false
+			openOverlay(Overlay.cases.Settings.make({ section: page.section }))
+			return true
+		}
 		/**
 		 * The hosts whose untrusted certificate the user chose to visit anyway, until Bark quits: their pages
 		 * are not secure however they look (`Tab.certificateError`).
@@ -1558,6 +1569,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Opens the typed address or search in a new tab at the right of the active tab's split. */
 		const splitWithNewTab = (input: string) => {
+			if (openedSettingsPage(input)) return
 			const anchor = profile.activeTabId
 			const zone = anchor === null ? undefined : placeOf(anchor)?.zone
 			const full = anchor !== null && (splitWith(anchor)?.tabs.length ?? 1) >= MAX_SPLIT_TABS
@@ -4805,6 +4817,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const run = (command: ShellCommand) =>
 			ShellCommand.match(command, {
 				OpenTab: ({ input }) => {
+					if (openedSettingsPage(input)) return
 					openTab(profile, resolve(input), true, "Today")
 				},
 				SelectTab: ({ id }) => select(id),
@@ -4816,7 +4829,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				NavigateTab: ({ id, input }) => {
 					const open = tabs.get(id)
-					if (open === undefined) return
+					if (open === undefined || openedSettingsPage(input)) return
 					const url = resolve(input)
 					if (open.view === null) {
 						// A sleeping tab wakes on the new page rather than where it was.

@@ -4,6 +4,7 @@ import {
 	securityOf,
 	nextPermissionSetting,
 	type PermissionSetting,
+	settingsPageOf,
 	ZOOM_MAX,
 	ZOOM_MIN,
 	zoomed,
@@ -72,5 +73,26 @@ describe("promptWish", () => {
 			"open a vscode: link in another app",
 		)
 		expect(promptWish(["Apps"])).toBe("open a link in another app")
+	})
+})
+
+describe("settingsPageOf", () => {
+	it("opens Settings ▸ Extensions for Bark's and Chrome's extensions page", () => {
+		expect(settingsPageOf("bark://extensions")).toEqual({ section: "Extensions" })
+		expect(settingsPageOf("chrome://extensions/")).toEqual({ section: "Extensions" })
+		expect(settingsPageOf("CHROME://Extensions?id=abc")).toEqual({ section: "Extensions" })
+	})
+
+	it("opens the section a settings page names, or Settings where it was", () => {
+		expect(settingsPageOf("bark://settings")).toEqual({ section: null })
+		expect(settingsPageOf("bark://settings/agents")).toEqual({ section: "Agents" })
+		expect(settingsPageOf("chrome://settings/clearBrowserData")).toEqual({ section: "Privacy" })
+		expect(settingsPageOf("chrome://settings/nothing-here")).toEqual({ section: null })
+	})
+
+	it("leaves every other address to load as it is", () => {
+		expect(settingsPageOf("chrome://gpu")).toBeNull()
+		expect(settingsPageOf("https://example.com/extensions")).toBeNull()
+		expect(settingsPageOf("chrome-extension://abc/popup.html")).toBeNull()
 	})
 })

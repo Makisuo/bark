@@ -36,6 +36,36 @@ export const SettingsSection = Schema.Literals([
 ])
 export type SettingsSection = typeof SettingsSection.Type
 
+/** `bark://extensions`, `chrome://settings/privacy`: the browser's own pages, by host and first path segment. */
+const BROWSER_PAGE = /^(?:bark|chrome):\/\/([\w-]+)(?:\/([\w-]*))?\/?(?:[?#].*)?$/i
+
+/** Chrome's settings pages that have a section of their own in Bark's, as Chrome names them. */
+const CHROME_SETTINGS: ReadonlyMap<string, SettingsSection> = new Map([
+	["appearance", "Appearance"],
+	["search", "General"],
+	["privacy", "Privacy"],
+	["clearbrowserdata", "Privacy"],
+	["content", "Privacy"],
+	["people", "Profiles"],
+	["help", "About"],
+])
+
+/**
+ * Where an address of the browser's own pages goes in Settings: `bark://extensions` and
+ * `chrome://extensions` open Settings ▸ Extensions, `chrome://settings/privacy` Settings ▸ Privacy, and
+ * `bark://settings` Settings where it was. `null` for any other address, which is loaded as it is.
+ */
+export const settingsPageOf = (url: string): { readonly section: SettingsSection | null } | null => {
+	const match = BROWSER_PAGE.exec(url.trim())
+	if (match === null) return null
+	const host = (match[1] ?? "").toLowerCase()
+	const path = (match[2] ?? "").toLowerCase()
+	if (host === "extensions") return { section: "Extensions" }
+	if (host !== "settings") return null
+	const named = SettingsSection.literals.find((section) => section.toLowerCase() === path)
+	return { section: named ?? CHROME_SETTINGS.get(path) ?? null }
+}
+
 /**
  * What floats over the page, in the one transparent view the shell keeps for it: the command palette,
  * the site controls with their arrow pointing at `anchor`, the button that opened them, the theme

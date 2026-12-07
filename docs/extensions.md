@@ -29,5 +29,7 @@ not implemented yet.
 As in Arc, the app menu's Extensions menu lists the profile on screen's extensions by name, with their
 icons. Choosing one clicks its toolbar button, pinned or not: its popup opens at the top right of the tab,
 or the extension hears `action.onClicked`. Under them, Add Extension… opens the Chrome Web Store in a new
-tab and Manage Extensions… opens Settings ▸ Extensions. The command palette has both of those too. The
-menu changes when you switch profiles or install or remove an extension.
+tab and Manage Extensions… opens Settings ▸ Extensions. The command palette has both of those too, and
+typing `bark://extensions` or `chrome://extensions` in the address opens Settings ▸ Extensions as well
+(`bark://settings` and `chrome://settings/…` open Settings). The menu changes when you switch profiles or
+install or remove an extension.

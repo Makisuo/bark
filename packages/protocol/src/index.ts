@@ -767,6 +767,7 @@ export {
 	Credentials,
 	securityOf,
 	SettingsSection,
+	settingsPageOf,
 	SiteSecurity,
 	nextPermissionSetting,
 	Overlay,
