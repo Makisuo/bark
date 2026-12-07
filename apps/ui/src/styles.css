@@ -753,33 +753,30 @@ ul {
 	display: none;
 }
 
-/*
- * Away from the pointer the address's buttons are hidden at its right end; over it they fade in, and in
- * the sidebar the pinned extensions slide left to make room for them. Only `translate` and `opacity`
- * move, which the compositor draws without laying the window out again on every frame: animating the
- * buttons' width did, and stuttered. The room the text gives up is taken at once on the way in and given
- * back only once the slide has ended (`transition-delay`), so the text never runs under what moves.
- */
-.address {
-	--address-actions-width: 58px;
-	/* The site's own padding at its end, which the buttons' room is added to. */
-	--address-site-end: 8px;
-	--address-reveal: 220ms cubic-bezier(0.32, 0.72, 0, 1);
-	/*
-	 * What moves out of the way goes first: on the way in the extensions leave before the buttons fade in,
-	 * on the way out the buttons fade before the extensions come back, so neither passes over the other.
-	 */
-	--address-stagger: 60ms;
+.address-actions {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	flex-shrink: 0;
 }
 
-.address-actions {
+/*
+ * In the top bar, away from the pointer the address's buttons are hidden at its right end; over it they
+ * fade in. Only `translate` and `opacity` move, which the compositor draws without laying the window out
+ * again on every frame: animating the buttons' width did, and stuttered. The room the text gives up is
+ * taken at once on the way in and given back once they have faded (`transition-delay`), so the text never
+ * runs under them. In the sidebar they always show (below).
+ */
+.top-bar .address {
+	--address-actions-width: 58px;
+	--address-reveal: 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.top-bar .address-actions {
 	position: absolute;
 	top: 0;
 	right: 3px;
 	bottom: 0;
-	display: flex;
-	align-items: center;
-	gap: 2px;
 	opacity: 0;
 	translate: 6px 0;
 	pointer-events: none;
@@ -788,50 +785,39 @@ ul {
 		translate var(--address-reveal);
 }
 
-.address-site {
-	transition: padding-right 0s calc(220ms + var(--address-stagger));
-}
-
-.address .extensions {
-	transition: translate var(--address-reveal) var(--address-stagger);
+.top-bar .address-site {
+	transition: padding-right 0s 220ms;
 }
 
 /* Open: under the pointer, focused, while the site controls hang from it, or while Copy Link shows its check. */
-.address:has(.address-actions):is(:hover, :focus-within, :has(.address-actions.open), :has(.copied))
+.top-bar
+	.address:has(.address-actions):is(:hover, :focus-within, :has(.address-actions.open), :has(.copied))
 	.address-actions {
 	opacity: 1;
 	translate: 0 0;
 	pointer-events: auto;
 	transition:
-		opacity 160ms var(--address-stagger),
-		translate var(--address-reveal) var(--address-stagger);
+		opacity 160ms,
+		translate var(--address-reveal);
 }
 
-.address:has(.address-actions):is(:hover, :focus-within, :has(.address-actions.open), :has(.copied))
+.top-bar
+	.address:has(.address-actions):is(:hover, :focus-within, :has(.address-actions.open), :has(.copied))
 	.address-site {
-	padding-right: calc(var(--address-site-end) + var(--address-actions-width) + 2px);
-	transition-delay: 0s;
-}
-
-.address:has(.address-actions):is(:hover, :focus-within, :has(.address-actions.open), :has(.copied))
-	.extensions {
-	translate: calc(-1 * (var(--address-actions-width) + 2px)) 0;
+	padding-right: calc(8px + var(--address-actions-width) + 2px);
 	transition-delay: 0s;
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.address-actions,
-	.address:has(.address-actions):is(:hover, :focus-within, :has(.address-actions.open), :has(.copied))
+	.top-bar .address-actions,
+	.top-bar
+		.address:has(.address-actions):is(:hover, :focus-within, :has(.address-actions.open), :has(.copied))
 		.address-actions {
 		translate: none;
 		transition: opacity 150ms;
 	}
 
-	.address .extensions {
-		transition: none;
-	}
-
-	.address-site {
+	.top-bar .address-site {
 		transition: none;
 	}
 }
@@ -942,25 +928,10 @@ ul {
 	line-height: 38px;
 }
 
-.sidebar .address {
-	--address-site-end: 4px;
-}
-
-.sidebar .address .address-actions {
-	right: 5px;
-}
-
 .sidebar .address .extensions {
 	display: flex;
 	flex-shrink: 0;
 	min-width: 0;
-}
-
-.sidebar .address-actions {
-	width: auto;
-	margin-left: 0;
-	opacity: 1;
-	transition: none;
 }
 
 .sidebar .address:hover {
