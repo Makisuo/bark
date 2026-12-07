@@ -471,6 +471,12 @@ interface Profile {
 const extensionsPathOf = ({ id, dir }: Pick<Profile, "id" | "dir">) =>
 	id === DEFAULT_PROFILE_ID ? undefined : join(dir, "Extensions")
 
+/**
+ * Where the Private profile's own extensions are while it is open, outside its sealed directory: Chromium
+ * loads an extension only from a folder. The folder goes when it closes, and any left by a crash at launch.
+ */
+const privateExtensionsRoot = (userData: string) => join(userData, "Private Extensions")
+
 const pinnedExtensionsFile = (profile: Profile) => join(profile.dir, savedPinnedExtensions.name)
 const liveFoldersFile = (profile: Profile) => join(profile.dir, savedLiveFolders.name)
 /** What each site was allowed or refused in the site controls (`permissions.ts`). */
@@ -3325,12 +3331,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * install leaves nothing to show. One at a time; an id already installed changes nothing.
 		 */
 		const installExtensionFromSettings = (id: string) => {
-			if (
-				profile.private ||
-				extensionInstall?._tag === "Installing" ||
-				profile.session.extensions.has(id)
-			)
-				return
+			if (extensionInstall?._tag === "Installing" || profile.session.extensions.has(id)) return
 			extensionInstall = ExtensionInstall.cases.Installing.make({ id })
 			publish()
 			void runFork(
@@ -5212,6 +5213,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		) {
 			const dir = profileDir(userData, id)
 			const partition = isPrivate ? privatePartition(id) : profilePartition(id)
+			/**
+			 * The Private profile has the extensions of the profile shown before it, and those added in it go
+			 * when it closes.
+			 */
+			const lender = isPrivate ? publicProfile() : undefined
 			/** Set once the session is made: its handlers are called only after. */
 			let owner!: Profile
 			const signIn = ({ page, host, realm, proxy }: SignInRequest) =>
@@ -5232,7 +5238,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				})
 			const profileSession = yield* engine
 				.createSession(
-					{ partition, extensionsPath: extensionsPathOf({ id, dir }), preinstall: PREINSTALL },
+					{
+						partition,
+						extensionsPath: isPrivate
+							? join(privateExtensionsRoot(userData), id)
+							: extensionsPathOf({ id, dir }),
+						preinstall: isPrivate ? [] : PREINSTALL,
+						borrowedExtensionsPath:
+							lender === undefined
+								? undefined
+								: (extensionsPathOf(lender) ?? join(userData, "Extensions")),
+					},
 					{
 						requestPermission: (request) => requestPermission(owner, request),
 						/**
@@ -5309,10 +5325,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Effect.forkIn(browserScope),
 			)
 
-			// The Private profile loads no extensions and has no Chrome Web Store: `ready` would load them.
 			const ready = Effect.gen(function* () {
-				if (isPrivate) return
 				yield* profileSession.ready
+				// It pins what the profile it borrows from pins, and keeps nothing.
+				if (lender !== undefined) {
+					owner.pinned = new Set([...lender.pinned, ...owner.pinned])
+					return publish()
+				}
 				// A profile from before extensions could be pinned keeps them all in the address bar.
 				if (Option.isNone(saved.pinned)) {
 					owner.pinned = new Set(profileSession.extensions.list().map((each) => each.id))
@@ -5410,7 +5429,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					if (made !== undefined) return Effect.succeed(made)
 					const meta = privateProfileMeta(privateProfileId(randomUUID().slice(0, 8)))
 					storage.seal(profileDir(userData, meta.id))
-					return makeProfile(meta, NOTHING_SAVED, true).pipe(Effect.map(({ owner }) => owner))
+					return makeProfile(meta, NOTHING_SAVED, true).pipe(
+						Effect.map(({ owner, ready }) => {
+							runFork(ready)
+							return owner
+						}),
+					)
 				}).pipe(
 					Effect.map((owner) => {
 						if (tearingDown()) return
@@ -5442,6 +5466,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 			yield* Effect.ignore(target.session.clearData())
 			yield* Effect.ignore(target.session.clearCache)
+			// Its session lives on in memory: its extensions stop, and the borrowed ones' files stay (its folder
+			// holds only those added in it).
+			for (const { id } of target.session.extensions.list()) target.session.extensions.uninstall(id)
+			yield* storage.removeDirectory(join(privateExtensionsRoot(userData), target.id))
 		})
 
 		/**
@@ -5560,6 +5588,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const stopUpdates = updater.onChange(publish)
 		yield* Effect.addFinalizer(() => Effect.sync(stopUpdates))
 
+		// A Private profile's extensions a crash left behind.
+		yield* storage.removeDirectory(privateExtensionsRoot(userData))
 		const started = yield* Effect.forEach(savedProfiles.profiles, startProfile)
 		const first = profileOf(savedProfiles.active) ?? started[0]?.owner
 		if (first === undefined) return yield* Effect.die("readProfiles always gives at least one profile")

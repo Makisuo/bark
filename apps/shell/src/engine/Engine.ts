@@ -543,6 +543,11 @@ export interface SessionOptions {
 	readonly extensionsPath: string | undefined
 	/** Extensions installed when it starts, from the store, if it has not got them. */
 	readonly preinstall: ReadonlyArray<string>
+	/**
+	 * Another session's extensions folder it loads too, only reading it: its extensions are not updated, as
+	 * that rewrites their folder under the session that owns them.
+	 */
+	readonly borrowedExtensionsPath: string | undefined
 }
 
 /** A profile's session: its cookies and storage, its extensions, and the pages loaded in it. */

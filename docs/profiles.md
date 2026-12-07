@@ -12,10 +12,12 @@ theme, delete). The plus by the icons turns into a cross and opens a menu above 
 list is `profiles.json`; the default profile keeps its files where they always were, and every other one
 lives in `profiles/<id>/` with a partition of its own. Themes are shared by every profile (`themes.json`).
 
-**New Private Profile** (⇧⌘N, the File menu, the plus menu or the palette) is Bark's private window: a
+**New Private Profile** (⇧⌘N, the File and Profiles menus, the plus menu or the palette) is Bark's private window: a
 profile in the same window, after the others, that keeps nothing. Its session is a partition without
 `persist:`, so Chromium holds its cookies, storage and cache in memory alone, and each Private profile is a
-new, empty one. It loads no extensions and has no Chrome Web Store. It wears the Private theme, near-black
+new, empty one. It loads the extensions of the profile shown before it, only reading their folder (they are
+not updated in it), and the Chrome Web Store and Settings add more to `Private Extensions/<id>/`, which goes
+when it closes, or at the next launch if Bark quit or crashed with it open. It wears the Private theme, near-black
 whatever the system's appearance, with a hat-and-glasses icon, a header that says nothing is kept, and
 "Search Privately" in the palette; it is not renamed, given an icon or another theme. Swiping, ⌥⌘← and ⌥⌘→
 and ⌃1 to ⌃9 reach it like any other profile. ⇧⌘N again goes back to it, as there is one at most. **Close
@@ -23,7 +25,7 @@ Private Profile** (its menu, the Profiles menu or the palette) closes its tabs, 
 its session's data though it was only in memory, and puts the profile shown before it back on screen;
 quitting does the same, and the next launch has no Private profile. Closing its last tab leaves it open.
 
-Nothing of it is written (`apps/shell/src/private.ts`). It is never in `profiles.json`, which names the
+Nothing of it is written but the extensions added in it (`apps/shell/src/private.ts`). It is never in `profiles.json`, which names the
 profile before it as the active one while it is on screen, nor in `themes.json`. Its tabs and closed tabs
 stay in memory (⇧⌘T works while it is open), and it keeps no history, not even for the palette. Its Today
 tabs are let go rather than archived, and it has no Archive, live folders or theme editor. Its site

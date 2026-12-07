@@ -768,15 +768,6 @@ const PopularCard = (h: H, browser: BrowserState, pick: (typeof POPULAR_EXTENSIO
 
 const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 	const profile = activeProfileOf(browser)
-	if (profile?.private === true) {
-		return [
-			h.p
-				.class("settings-intro")
-				.children(
-					"Extensions aren't added in the Private profile, which keeps nothing on disk. Switch to another profile to install or manage extensions.",
-				),
-		]
-	}
 	const note = installNote(browser, model.extensionInput)
 	const typedId = extensionIdOf(model.extensionInput)
 	const busy = browser.extensionInstall?._tag === "Installing"
@@ -793,7 +784,9 @@ const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 							h.span
 								.class("settings-store-detail")
 								.children(
-									`Bark runs Chrome extensions. They're added to ${profile?.name ?? "this profile"}.`,
+									profile?.private === true
+										? "Bark runs Chrome extensions. The Private profile has your other profile's, and those added here go when it closes."
+										: `Bark runs Chrome extensions. They're added to ${profile?.name ?? "this profile"}.`,
 								),
 						),
 					h.button

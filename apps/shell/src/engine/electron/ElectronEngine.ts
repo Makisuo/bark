@@ -21,7 +21,12 @@ import {
 	WebContentsView,
 } from "electron"
 import { ElectronChromeExtensions } from "electron-chrome-extensions"
-import { installChromeWebStore, installExtension, uninstallExtension } from "electron-chrome-web-store"
+import {
+	installChromeWebStore,
+	installExtension,
+	loadAllExtensions,
+	uninstallExtension,
+} from "electron-chrome-web-store"
 import { release } from "node:os"
 import { join } from "node:path"
 import { Asked, appNameOf, appSchemeOf, askedFor } from "../../permissions.ts"
@@ -729,13 +734,18 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 							.approveInstall({ id, name: localizedName, manifest })
 							.pipe(Effect.map((allowed) => ({ action: allowed ? "allow" : "deny" }))),
 					)
+				const borrowed = options.borrowedExtensionsPath
+				// The updater writes an update next to the version it replaces, which for a borrowed
+				// extension is in the other session's folder.
+				const autoUpdate = borrowed === undefined
 				yield* Effect.promise(() =>
 					installChromeWebStore(
 						extensionsPath === undefined
-							? { session: native, beforeInstall }
-							: { session: native, extensionsPath, beforeInstall },
+							? { session: native, beforeInstall, autoUpdate }
+							: { session: native, extensionsPath, beforeInstall, autoUpdate },
 					),
 				)
+				if (borrowed !== undefined) yield* Effect.promise(() => loadAllExtensions(native, borrowed))
 				for (const id of options.preinstall) {
 					if (extensions.has(id)) continue
 					yield* extensions.install(id).pipe(

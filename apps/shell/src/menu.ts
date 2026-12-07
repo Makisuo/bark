@@ -302,6 +302,7 @@ export const installMenu = Effect.gen(function* () {
 					{ label: "Go to Profile", submenu: profileItems },
 					separator,
 					item("NewProfile"),
+					item("NewPrivateProfile"),
 					item("ClosePrivateProfile"),
 				],
 			},
