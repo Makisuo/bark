@@ -152,8 +152,16 @@ else
 fi
 
 step "Signing Bark.app"
-bunx --package @electron/osx-sign@1.3.3 electron-osx-sign $APP --identity="$IDENTITY" --platform=darwin \
-	--version=${ELECTRON_VERSION%%+*} --ignore='Contents/Resources/bark$' >/dev/null
+# Every file signed asks Apple's timestamp server, hundreds in all, and from CI one of them now and then
+# gets no answer ("A timestamp was expected but was not found"). Signing again replaces every signature,
+# so try a few times before giving up.
+for attempt in 1 2 3 4; do
+	bunx --package @electron/osx-sign@1.3.3 electron-osx-sign $APP --identity="$IDENTITY" --platform=darwin \
+		--version=${ELECTRON_VERSION%%+*} --ignore='Contents/Resources/bark$' >/dev/null && break
+	[[ $attempt == 4 ]] && { echo "Signing Bark.app failed $attempt times" >&2; exit 1; }
+	echo "Signing Bark.app failed (attempt $attempt), trying again in $((attempt * 30))s" >&2
+	sleep $((attempt * 30))
+done
 # Widevine's CDM is Google's dylib, signed by Google's team, and loads in the plain `Bark Helper` (a utility
 # process, not the Plugin helper). Under the hardened runtime that helper refuses a library another team
 # signed ("mapping process and mapped file have different Team IDs"), so every protected video fails with
