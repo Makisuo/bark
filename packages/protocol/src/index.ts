@@ -34,6 +34,7 @@ import {
 	ZoomDirection,
 } from "./site.ts"
 import { BrowsingData } from "./browsing-data.ts"
+import { FeedbackKind } from "./feedback.ts"
 import { Backdrop, Scheme, Theme, ThemeColor, ThemeId, WindowTranslucency } from "./theme.ts"
 
 import { SplitId, SplitSide } from "./split.ts"
@@ -444,6 +445,17 @@ export const ShellCommand = Schema.TaggedUnion({
 	ShareSite: { x: Schema.Int, y: Schema.Int },
 	/** Copies a picture of the active tab to the clipboard and saves it to Downloads. */
 	CaptureSite: {},
+	/**
+	 * Sends what the feedback sheet holds (`feedback.ts`). A bug report takes a picture of the active tab
+	 * when `screenshot` is ticked, and says what Bark runs on when `diagnostics` is; an idea has neither.
+	 */
+	SubmitFeedback: {
+		kind: FeedbackKind,
+		title: Schema.String,
+		details: Schema.String,
+		screenshot: Schema.Boolean,
+		diagnostics: Schema.Boolean,
+	},
 	/** Allows, blocks or forgets `permission` for the active tab's origin. */
 	SetSitePermission: { permission: SitePermission, setting: PermissionSetting },
 	/** Answers the permission prompt `id`; the shell drops an answer to a request that is gone. */
@@ -679,6 +691,15 @@ export {
 } from "./chromium.ts"
 export { Channel } from "./channels.ts"
 export { Toast, ToastKind } from "./toast.ts"
+export {
+	FeedbackDiagnostics,
+	FeedbackFiled,
+	FeedbackKind,
+	FeedbackReport,
+	MAX_FEEDBACK_DETAILS,
+	MAX_FEEDBACK_SCREENSHOT,
+	MAX_FEEDBACK_TITLE,
+} from "./feedback.ts"
 export { UpdateState, UpdateStatus, updateShown } from "./updates.ts"
 export { MediaAction, MediaReport } from "./media.ts"
 export {

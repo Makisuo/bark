@@ -13,6 +13,7 @@ import { ElectronDesktop } from "./engine/electron/ElectronDesktop.ts"
 import { ElectronEngine } from "./engine/electron/ElectronEngine.ts"
 import { makeGate, MAX_STRAYS, STARTUP_LOG, startupFailureMessage } from "./failures.ts"
 import { quitWithoutAsking } from "./engine/electron/quitting.ts"
+import { Feedback } from "./feedback.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
 import { IncomingLinks, listenForLinks } from "./links.ts"
@@ -140,6 +141,7 @@ const Main = Layer.mergeAll(
 			Arc.layer,
 			Chromium.layer,
 			CommandLineTool.layer,
+			Feedback.layer,
 			GitHub.layer,
 			Haptics.layer,
 			IncomingLinks.layer(links),

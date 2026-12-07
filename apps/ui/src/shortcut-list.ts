@@ -73,6 +73,7 @@ export const SHORTCUT_SECTIONS: ReadonlyArray<ShortcutSection> = [
 			action("NewPrivateProfile"),
 			action("OpenUiDevTools"),
 			action("ShowShortcuts"),
+			action("SendFeedback"),
 			action("ShowSettings"),
 			action("ClearBrowsingData"),
 		],

@@ -94,6 +94,11 @@ export const Overlay = Schema.TaggedUnion({
 	/** Every keyboard shortcut, by what it acts on (⌘/), searchable as the Archive is. */
 	Shortcuts: {},
 	/**
+	 * The feedback sheet (`feedback.ts`): a bug report or an idea. `sending` while the shell posts it, and
+	 * `failed` once a send did not go, so the sheet keeps what was written and offers to try again.
+	 */
+	Feedback: { sending: Schema.Boolean, failed: Schema.Boolean },
+	/**
 	 * The browser's settings (⌘,): its preferences, profiles, extensions, agents and updates in one sheet,
 	 * opened on `section`, or on the one it last showed for `null`.
 	 */

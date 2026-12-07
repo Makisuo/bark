@@ -8783,6 +8783,175 @@ button.arc-card:disabled:active {
 }
 
 /*
+ * The feedback sheet (`Feedback.ts`): a palette-like panel with a bug-or-idea switch, a title, the
+ * details, and for a bug what is attached to it.
+ */
+.feedback-layer:not(.open):not(.leaving) {
+	display: none;
+}
+
+.palette.feedback {
+	gap: 10px;
+	width: min(520px, calc(100vw - 48px));
+	padding: 14px;
+}
+
+.feedback-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.feedback-heading {
+	margin: 0;
+	padding-left: 2px;
+	color: var(--text);
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.feedback-field {
+	box-sizing: border-box;
+	width: 100%;
+	padding: 8px 10px;
+	border: 0;
+	border-radius: 8px;
+	background: var(--card);
+	box-shadow: inset 0 0 0 1px var(--line);
+	color: var(--text);
+	font: inherit;
+	font-size: 13px;
+	outline: none;
+	transition: box-shadow 120ms;
+}
+
+.feedback-field::placeholder {
+	color: var(--text-muted);
+}
+
+.feedback-field:focus {
+	box-shadow:
+		inset 0 0 0 1px var(--accent),
+		0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.feedback-field[readonly] {
+	opacity: 0.6;
+}
+
+.feedback-details {
+	min-height: 96px;
+	max-height: 40vh;
+	resize: vertical;
+	line-height: 1.4;
+}
+
+.feedback-attachments {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.feedback-check {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	padding: 4px 2px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-muted);
+	font: inherit;
+	font-size: 12px;
+	text-align: start;
+}
+
+.feedback-check:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+.feedback-box {
+	display: grid;
+	place-items: center;
+	flex-shrink: 0;
+	width: 14px;
+	height: 14px;
+	border-radius: 4px;
+	background: var(--card);
+	box-shadow: inset 0 0 0 1px light-dark(rgb(44 26 17 / 25%), rgb(255 255 255 / 25%));
+	color: #fff;
+	transition: background-color 120ms;
+}
+
+.feedback-check.on .feedback-box {
+	background: var(--accent);
+	box-shadow: none;
+}
+
+.feedback-box .icon {
+	width: 10px;
+	height: 10px;
+}
+
+.feedback-label {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.feedback-label strong {
+	color: var(--text);
+	font-weight: 500;
+}
+
+.feedback-foot {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-top: 2px;
+}
+
+.feedback-status {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--text-muted);
+	font-size: 11.5px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.feedback-status.failed {
+	color: light-dark(#c4321f, #ff7a66);
+}
+
+/* The speech bubble beside the bucket (`App.ts`), drawn as the bucket is. */
+.feedback-button {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 7px;
+	color: var(--text-muted);
+	transition:
+		background-color 120ms,
+		color 120ms;
+}
+
+.feedback-button:hover,
+.feedback-button.open {
+	background: var(--hover);
+	color: var(--text);
+}
+
+.feedback-button:active {
+	background: var(--pressed);
+}
+
+/*
  * A toast (`Toast.ts`), after Arc's: a pill at the foot of the page. The shell lays the overlay's view
  * just around it (`toastBounds` in `apps/shell/src/layout.ts`: 280 by 40, with 16px of room on every side
  * for its shadow), and the pill sits centred in that box, as wide as its words. Like the find bar, the box
@@ -9418,6 +9587,11 @@ button.arc-card:disabled:active {
 	.split-drop-preview {
 		animation: none;
 	}
+}
+
+/* A round speech bubble with two lines in it (Pika's `chat`): feedback. */
+.icon-chat {
+	--glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24'%3E%3Cpath stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M8 10h8m-8 4h4m9-2a9 9 0 0 1-10.272 8.91c-1.203-.17-1.805-.255-1.964-.267-.257-.02-.165-.016-.423-.014-.159 0-.34.014-.702.04l-2.153.153c-.857.062-1.286.092-1.607-.06a1.35 1.35 0 0 1-.641-.641c-.152-.32-.122-.75-.06-1.607l.153-2.153c.026-.362.04-.543.04-.702.002-.258.006-.166-.014-.423-.012-.159-.098-.76-.268-1.964A9 9 0 1 1 21 12Z'/%3E%3C/svg%3E");
 }
 
 /* A cog: eight teeth round a hub. */

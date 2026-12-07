@@ -112,6 +112,10 @@ import {
 	type Scheme,
 	type ThemeColor,
 	type ThemeId,
+	type FeedbackDiagnostics,
+	type FeedbackKind,
+	MAX_FEEDBACK_DETAILS,
+	MAX_FEEDBACK_TITLE,
 	type Toast,
 	type ToastKind,
 	ThemeId as ThemeIdSchema,
@@ -130,6 +134,7 @@ import {
 	Stream,
 } from "effect"
 import { randomUUID } from "node:crypto"
+import { release } from "node:os"
 import { join } from "node:path"
 import { arcThemeId, arcThemes } from "./arc-themes.ts"
 import { CLI_LINK, CommandLineTool, MCP_ADD_COMMAND } from "./cli-install.ts"
@@ -150,6 +155,7 @@ import { Chromium } from "./chromium-import.ts"
 import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { makeDownloads } from "./downloads.ts"
 import { installWarnings } from "./extension-manifest.ts"
+import { Feedback } from "./feedback.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
 import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS } from "./live-folders.ts"
@@ -337,6 +343,8 @@ const CLEAR_BACKGROUND = "#00000000"
 /** How long a toast shows, and how long its exit (`.toast-layer.leaving`) has before its view goes. */
 const TOAST_MS = 2000
 const TOAST_EXIT_MS = 200
+/** How wide a bug report's picture of the tab is at most: enough to read, small enough to send. */
+const FEEDBACK_SCREENSHOT_WIDTH = 1600
 /**
  * The intro's opening is longer than the other overlays' exits (`INTRO_BEATS` in the UI's
  * `introBeats.ts`), so its view may stay that much longer before it goes unasked.
@@ -639,6 +647,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const engine = yield* Engine
 		const desktop = yield* Desktop
 		const github = yield* GitHub
+		const feedback = yield* Feedback
 		const commandLineTool = yield* CommandLineTool
 		const storage = yield* Storage
 		const arc = yield* Arc
@@ -4576,6 +4585,76 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const toggleShortcuts = () =>
 			overlay?._tag === "Shortcuts" ? closeOverlay() : openOverlay(Overlay.cases.Shortcuts.make({}))
 
+		/** Opens the feedback sheet over the page (⌥⌘F), or closes it when it is open. */
+		const toggleFeedback = () =>
+			overlay?._tag === "Feedback"
+				? closeOverlay()
+				: openOverlay(Overlay.cases.Feedback.make({ sending: false, failed: false }))
+
+		/** What Bark runs on, for a bug report: never a page, a profile's name or anything typed. */
+		const feedbackDiagnostics = (): FeedbackDiagnostics => ({
+			version: desktop.version,
+			platform: process.platform,
+			arch: process.arch,
+			osVersion: release(),
+			electron: process.versions.electron ?? "",
+			chromium: process.versions.chrome ?? "",
+			extensions: profile.session.extensions.list().length,
+			profiles: profiles.filter((each) => !each.private).length,
+		})
+
+		/**
+		 * Sends the feedback sheet's report. The sheet shows it sending, and closes once it has gone, with a
+		 * toast; one that did not go leaves the sheet open, with what was written, to try again.
+		 */
+		const submitFeedback = (submitted: {
+			readonly kind: FeedbackKind
+			readonly title: string
+			readonly details: string
+			readonly screenshot: boolean
+			readonly diagnostics: boolean
+		}) => {
+			const title = submitted.title.trim().slice(0, MAX_FEEDBACK_TITLE)
+			if (overlay?._tag !== "Feedback" || overlay.sending || title === "") return
+			overlay = Overlay.cases.Feedback.make({ sending: true, failed: false })
+			publish()
+			const bug = submitted.kind === "Bug"
+			// The tab under the sheet, as the user saw it while they wrote.
+			const contents = bug && submitted.screenshot ? active() : undefined
+			const send = Effect.gen(function* () {
+				const picture =
+					contents === undefined
+						? Option.none<Uint8Array>()
+						: yield* contents
+								.snapshot(FEEDBACK_SCREENSHOT_WIDTH)
+								.pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()))
+				return yield* feedback.send({
+					kind: submitted.kind,
+					title,
+					details: submitted.details.trim().slice(0, MAX_FEEDBACK_DETAILS),
+					diagnostics: bug && submitted.diagnostics ? feedbackDiagnostics() : null,
+					screenshot: Option.match(picture, {
+						onNone: () => null,
+						onSome: (jpeg) => Buffer.from(jpeg).toString("base64"),
+					}),
+				})
+			}).pipe(
+				Effect.match({
+					onSuccess: () => {
+						if (overlay?._tag === "Feedback") closeOverlay()
+						showToast("SentFeedback")
+					},
+					onFailure: () => {
+						if (overlay?._tag !== "Feedback") return
+						overlay = Overlay.cases.Feedback.make({ sending: false, failed: true })
+						publish()
+					},
+				}),
+				Effect.withSpan("Browser.submitFeedback"),
+			)
+			void runFork(send)
+		}
+
 		/** Opens Settings over the page (⌘,), or closes it when it is open. */
 		const toggleSettings = () =>
 			overlay?._tag === "Settings"
@@ -4990,6 +5069,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				StartedIntro: startedIntro,
 				ShareSite: ({ x, y }) => shareSite(x, y),
 				CaptureSite: () => void runFork(captureSite),
+				SubmitFeedback: submitFeedback,
 				SetSitePermission: ({ permission, setting }) => setSitePermission(permission, setting),
 				AnswerPermissionPrompt: ({ id, answer }) => answerPrompt(id, answer),
 				AnswerSignIn: ({ id, credentials }) => {
@@ -6054,7 +6134,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (left !== undefined) {
 				const folder = left.zone === "Pinned" ? (parentOf(owner.pinnedTree, lead) ?? null) : null
 				const siblings =
-					folder === null ? owner.pinnedTree : (findFolder(owner.pinnedTree, folder)?.children ?? [])
+					folder === null
+						? owner.pinnedTree
+						: (findFolder(owner.pinnedTree, folder)?.children ?? [])
 				const inFolder = Math.max(
 					0,
 					siblings.findIndex((node) => node.id === lead),
@@ -6233,6 +6315,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								}),
 								Match.when("Print", () => tab?.print()),
 								Match.when("ShowShortcuts", toggleShortcuts),
+								Match.when("SendFeedback", toggleFeedback),
 								Match.whenOr("NewPrivateProfile", "ClosePrivateProfile", (change) =>
 									change === "NewPrivateProfile"
 										? newPrivateProfile()

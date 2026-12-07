@@ -120,6 +120,7 @@ describe("actionAvailable", () => {
 				"PlayIntro",
 				"ShowOnboarding",
 				"ShowShortcuts",
+				"SendFeedback",
 				"ShowSettings",
 				"ClearBrowsingData",
 				"ClearCache",

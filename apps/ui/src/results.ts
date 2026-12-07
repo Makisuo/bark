@@ -90,6 +90,7 @@ const KEYWORDS = new Map<ActionId, ReadonlyArray<string>>([
 	["EditTheme", ["color", "appearance", "dark mode"]],
 	["ShowDownloads", ["files"]],
 	["ShowShortcuts", ["hotkeys", "keybindings"]],
+	["SendFeedback", ["bug", "report", "idea", "feature", "request", "suggest", "contact", "support"]],
 	["ShowSettings", ["preferences", "prefs", "options", "config"]],
 	["ClearBrowsingData", ["delete history", "clear history", "cookies", "cache", "privacy"]],
 	["ToggleFullScreen", ["fullscreen"]],

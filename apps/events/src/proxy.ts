@@ -4,11 +4,21 @@
  * the same path at Maple with the key it keeps as a secret (`MAPLE_INGEST_KEY`). It takes nothing but
  * those paths, nothing large, only so much from one address in a minute (`LIMITER`, in `wrangler.jsonc`)
  * and only what reads as Bark's (`bark.ts`).
+ *
+ * It also takes feedback from Bark's feedback sheet, and files it as a GitHub issue (`feedback.ts`).
  */
 import { Option } from "effect"
 import { barkEvents, isBarkLogs, isBarkTraces } from "./bark.ts"
+import {
+	FEEDBACK_PATH,
+	type FeedbackEnv,
+	fileFeedback,
+	MAX_FEEDBACK_BYTES,
+	SCREENSHOT_PATH,
+	serveScreenshot,
+} from "./feedback.ts"
 
-export interface Env {
+export interface Env extends FeedbackEnv {
 	/** Maple's ingest key, set with `wrangler secret put MAPLE_INGEST_KEY`. */
 	readonly MAPLE_INGEST_KEY?: string
 	/** Maple's ingest, `https://ingest.eu.maple.dev`, where Bark's organization is. */
@@ -34,8 +44,8 @@ export const MAX_BODY_BYTES = 1024 * 1024
 const refuse = (status: number, message: string, headers?: HeadersInit) =>
 	new Response(message, { status, headers })
 
-/** The body, read only as far as `MAX_BODY_BYTES`: `undefined` for one longer, whatever length it claims. */
-const readCapped = async (request: Request): Promise<Uint8Array | undefined> => {
+/** The body, read only as far as `max`: `undefined` for one longer, whatever length it claims. */
+const readCapped = async (request: Request, max = MAX_BODY_BYTES): Promise<Uint8Array | undefined> => {
 	if (request.body === null) return new Uint8Array()
 	const chunks: Array<Uint8Array> = []
 	let size = 0
@@ -44,7 +54,7 @@ const readCapped = async (request: Request): Promise<Uint8Array | undefined> => 
 		const { done, value } = await reader.read()
 		if (done) break
 		size += value.byteLength
-		if (size > MAX_BODY_BYTES) {
+		if (size > max) {
 			await reader.cancel()
 			return undefined
 		}
@@ -68,13 +78,39 @@ const decodeText = (body: Uint8Array) => {
 	}
 }
 
-/** Forwards one batch to Maple, or says why it will not. */
+/** Takes one report from the feedback sheet and files it, or says why it will not. */
+const handleFeedback = async (
+	request: Request,
+	env: Env,
+	forward: (url: string, init: RequestInit) => Promise<Response>,
+): Promise<Response> => {
+	if (request.method !== "POST") return refuse(405, "Method not allowed", { allow: "POST" })
+	if (Number(request.headers.get("content-length") ?? 0) > MAX_FEEDBACK_BYTES)
+		return refuse(413, "Too large")
+	const { success } = await env.FEEDBACK_LIMITER.limit({
+		key: request.headers.get("cf-connecting-ip") ?? "unknown",
+	})
+	if (!success) return refuse(429, "Too many requests")
+	if (request.headers.get("content-encoding") !== null) return refuse(415, "Not Bark's")
+	const body = await readCapped(request, MAX_FEEDBACK_BYTES)
+	if (body === undefined) return refuse(413, "Too large")
+	const text = decodeText(body)
+	if (text === undefined) return refuse(400, "Not a report")
+	return fileFeedback(text, new URL(request.url).origin, env, forward)
+}
+
+/** Forwards one batch to Maple, or files feedback, or says why it will not. */
 export const handle = async (
 	request: Request,
 	env: Env,
 	forward: (url: string, init: RequestInit) => Promise<Response> = fetch,
 ): Promise<Response> => {
 	const path = new URL(request.url).pathname
+	if (path === FEEDBACK_PATH) return handleFeedback(request, env, forward)
+	if (path.startsWith(SCREENSHOT_PATH)) {
+		if (request.method !== "GET") return refuse(405, "Method not allowed", { allow: "GET" })
+		return serveScreenshot(path.slice(SCREENSHOT_PATH.length), env)
+	}
 	const keep = PATHS.get(path)
 	if (keep === undefined) return refuse(404, "Not found")
 	if (request.method !== "POST") return refuse(405, "Method not allowed", { allow: "POST" })

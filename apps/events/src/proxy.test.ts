@@ -5,6 +5,9 @@ const env = (overrides: Partial<Env> = {}): Env => ({
 	MAPLE_INGEST_KEY: "maple_sk_secret",
 	MAPLE_ENDPOINT: "https://ingest.maple.dev/",
 	LIMITER: { limit: async () => ({ success: true }) },
+	FEEDBACK_REPO: "bark/bark",
+	FEEDBACK_SCREENSHOTS: { put: async () => null, get: async () => null },
+	FEEDBACK_LIMITER: { limit: async () => ({ success: true }) },
 	...overrides,
 })
 

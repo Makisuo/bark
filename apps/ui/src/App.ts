@@ -163,6 +163,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	LeftBucket: {},
 	CompletedHoverIntent: {},
 	ClickedBucket: {},
+	ClickedFeedback: {},
 	CompletedMeasureBucket: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
 	ScrolledTabs: { offScreen: Schema.Array(Schema.String) },
 	PressedSplitDivider: { id: SplitId, index: Schema.Int },
@@ -1816,6 +1817,14 @@ const Bucket = (h: H, browser: BrowserState | null) => {
 		.children(Icon(h, "downloads"))
 }
 
+/** The speech bubble beside the bucket: opens the feedback sheet (`Feedback.ts`), as ⌥⌘F does. */
+const FeedbackButton = (h: H, open: boolean) =>
+	h.button
+		.class("feedback-button", open && "open")
+		.attrs({ "aria-label": "Send Feedback", title: "Send Feedback (⌥⌘F)", "aria-haspopup": "dialog" })
+		.on("click", AppMessage.ClickedFeedback())
+		.children(Icon(h, "chat"))
+
 /**
  * The top bar, as Dia's: navigation and the address on top of the page, in the colour along the page's
  * top edge (`Tab.color`), so bar and page read as one card apart from the sidebar. It follows the page's
@@ -2061,7 +2070,12 @@ const Sidebar = (h: H, model: AppModel) => {
 				browser != null && UpdateBar(h, browser.update),
 				browser != null && browser.nowPlaying.length > 0 && MediaStack(h, browser.nowPlaying),
 				h.footer.class("bottom-bar").children(
-					h.div.class("bottom-start").children(Bucket(h, browser)),
+					h.div
+						.class("bottom-start")
+						.children(
+							Bucket(h, browser),
+							FeedbackButton(h, browser?.overlay?._tag === "Feedback"),
+						),
 					h.nav
 						.class("spaces")
 						.attr("aria-label", "Profiles")
@@ -2539,6 +2553,7 @@ const AppNoDeps = AppDef.make({
 				? $.run(measureBucket(false))
 				: $.model,
 		ClickedBucket: ($) => $.evolve({ hoveringBucket: false }).run(measureBucket(true)),
+		ClickedFeedback: ($) => $.run(runAction("SendFeedback")),
 		CompletedMeasureBucket: ($, { anchor, expanded }) =>
 			$.run(send(ShellCommand.cases.OpenDownloads.make({ anchor, expanded }))),
 		ScrolledTabs: ($, { offScreen }) => $.evolve({ offScreen }),

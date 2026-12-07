@@ -50,6 +50,7 @@ export const wordsOf = (kind: ToastKind): { readonly glyph: Glyph; readonly text
 			text: "Copied and Saved Screenshot",
 		})),
 		Match.when("ClearedCache", () => ({ glyph: "clear" as const, text: "Cleared Cache" })),
+		Match.when("SentFeedback", () => ({ glyph: "chat" as const, text: "Thanks, Feedback Sent" })),
 		Match.exhaustive,
 	)
 

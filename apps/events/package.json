@@ -9,6 +9,7 @@
 		"deploy": "wrangler deploy"
 	},
 	"dependencies": {
+		"@bark/protocol": "workspace:*",
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {

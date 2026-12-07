@@ -47,6 +47,7 @@ const COUNTED = {
 	StartedIntro: true,
 	ShareSite: true,
 	CaptureSite: true,
+	SubmitFeedback: true,
 	SetSitePermission: true,
 	AnswerPermissionPrompt: true,
 	AnswerSignIn: false,

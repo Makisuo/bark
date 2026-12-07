@@ -10,6 +10,7 @@ export const ToastKind = Schema.Literals([
 	"CopiedMarkdownUrl",
 	"CopiedScreenshot",
 	"ClearedCache",
+	"SentFeedback",
 ])
 export type ToastKind = typeof ToastKind.Type
 

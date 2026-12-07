@@ -12,10 +12,19 @@
 	"vars": {
 		// Bark's Maple organization is in the EU, and its key works only there.
 		"MAPLE_ENDPOINT": "https://ingest.eu.maple.dev",
+		// Where the feedback sheet's reports are filed (`src/feedback.ts`). The token is a secret, a
+		// fine-grained one with only Issues: write on this repo: `bunx wrangler secret put GITHUB_FEEDBACK_TOKEN`.
+		"FEEDBACK_REPO": "Makisuo/bark",
 	},
+	// Bug reports' screenshots, served back from here for their issues: `bunx wrangler r2 bucket create bark-feedback`.
+	"r2_buckets": [{ "binding": "FEEDBACK_SCREENSHOTS", "bucket_name": "bark-feedback" }],
 	// A Bark posts each of events, spans and logs at most every few seconds; an address far past that is
 	// not one.
-	"ratelimits": [{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+	"ratelimits": [
+		{ "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
+		// A person sends a report now and then; a few a minute from one address is already plenty.
+		{ "name": "FEEDBACK_LIMITER", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } },
+	],
 	// No request logs on Cloudflare: they would keep each Bark's address, which Maple never gets.
 	"observability": { "enabled": false },
 }

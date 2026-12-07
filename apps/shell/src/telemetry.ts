@@ -36,7 +36,7 @@ import { Storage } from "./storage.ts"
 import type { Usage } from "./usage.ts"
 
 /** Bark's events proxy (`apps/events`), which posts on to Maple with the key. */
-const EVENTS_URL = process.env.BARK_EVENTS_URL ?? "https://events.barkbrowser.com"
+export const EVENTS_URL = process.env.BARK_EVENTS_URL ?? "https://events.barkbrowser.com"
 /**
  * `MapleEvents` drops every event without a key, and sends the one it has. The proxy replaces it with
  * Maple's, so this only says the events are Bark's.

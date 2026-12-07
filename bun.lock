@@ -49,6 +49,7 @@
     "apps/events": {
       "name": "@bark/events",
       "dependencies": {
+        "@bark/protocol": "workspace:*",
         "effect": "catalog:effect",
       },
       "devDependencies": {
@@ -59,7 +60,7 @@
     },
     "apps/shell": {
       "name": "@bark/shell",
-      "version": "0.1.22",
+      "version": "0.1.27",
       "dependencies": {
         "@bark/control": "workspace:*",
         "@bark/protocol": "workspace:*",

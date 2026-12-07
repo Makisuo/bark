@@ -93,6 +93,7 @@ The browser's behaviour, one topic a file:
 - [Agents](docs/agents.md): the control API, the `bark` CLI and MCP server, and what agents must ask for.
 - [The intro](docs/intro.md): the first-launch animation and the onboarding.
 - [Updates](docs/updates.md): how Bark updates itself.
+- [Feedback](docs/feedback.md): the feedback sheet, and how reports become GitHub issues.
 - [Usage data](docs/privacy-and-telemetry.md): what is sent, when the user is asked, and the events proxy.
 - [Releasing](docs/releasing.md): the Release workflow, signing, dry runs, and the Mac installer.
 - [The landing page](docs/site.md): `apps/web`, its screenshots, privacy page and deploy.

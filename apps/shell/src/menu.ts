@@ -50,6 +50,7 @@ const ACCELERATORS = {
 	PlayIntro: undefined,
 	ShowOnboarding: undefined,
 	ShowShortcuts: "CmdOrCtrl+/",
+	SendFeedback: "Alt+CmdOrCtrl+F",
 	ShowSettings: "CmdOrCtrl+,",
 	ClearBrowsingData: "Shift+CmdOrCtrl+Backspace",
 	ToggleFullScreen: process.platform === "darwin" ? "Ctrl+Cmd+F" : "F11",
@@ -333,6 +334,7 @@ export const installMenu = Effect.gen(function* () {
 				role: "help",
 				submenu: [
 					item("ShowShortcuts"),
+					item("SendFeedback"),
 					separator,
 					item("ShowOnboarding"),
 					item("PlayIntro"),
