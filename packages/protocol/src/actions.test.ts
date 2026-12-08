@@ -167,10 +167,19 @@ describe("actionAvailable", () => {
 			expect(actionAvailable(id, inPrivate)).toBe(false)
 	})
 
-	it("names the address bar's move by where it is now", () => {
+	it("names the address bar's move by where it is now, offering Unified only off macOS", () => {
 		const action = actionOf("SwitchAddressBar")
 		expect(actionTitle(action, browser([], {}))).toBe("Move Address Bar to Sidebar")
 		expect(actionTitle(action, browser([], { addressBar: "Sidebar" }))).toBe("Move Address Bar to Top")
+		expect(actionTitle(action, browser([], { addressBar: "Sidebar", windowButtons: "Windows" }))).toBe(
+			"Move Address Bar to Top",
+		)
+		expect(actionTitle(action, browser([], { addressBar: "TopBar", windowButtons: "Windows" }))).toBe(
+			"Use Unified Top Bar",
+		)
+		expect(actionTitle(action, browser([], { addressBar: "Unified", windowButtons: "Windows" }))).toBe(
+			"Move Address Bar to Sidebar",
+		)
 	})
 
 	it("offers a Pull Requests folder only to a profile that has none", () => {

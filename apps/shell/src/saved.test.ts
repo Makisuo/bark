@@ -38,6 +38,8 @@ describe("savedLayout", () => {
 			searchEngine: { _tag: "Custom", template: "https://example.com/?q=%s" },
 		} as const
 		expect(savedLayout.read(savedLayout.write(layout))).toEqual(layout)
+		const unified = { ...layout, addressBar: "Unified" } as const
+		expect(savedLayout.read(savedLayout.write(unified))).toEqual(unified)
 	})
 
 	it("puts the address bar on top of the page for a layout saved before there was a choice", () => {

@@ -10,6 +10,7 @@
 import {
 	ActionId,
 	actionAvailable,
+	AddressBarPlace,
 	ARCHIVE_AFTER,
 	ArchiveAfter,
 	archiveAfterLabel,
@@ -141,8 +142,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedSection: { section: SettingsSection },
 	PressedSectionKey: { key: Schema.String },
 	ClickedAction: { id: ActionId },
-	ClickedAddressBarTop: {},
-	ClickedAddressBarSidebar: {},
+	ClickedAddressBar: { place: AddressBarPlace },
 	ClickedArchiveAfter: { after: ArchiveAfter },
 	ClickedTheme: { id: ThemeId },
 	ClickedDeleteTheme: { id: ThemeId },
@@ -400,21 +400,27 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 			Row(
 				h,
 				"Address bar",
-				browser.addressBar === "TopBar"
-					? "On top of the page, in the page's own colour."
-					: "At the top of the sidebar, under the window's buttons.",
+				Match.value(browser.addressBar).pipe(
+					Match.when("Unified", () => "Across the top of the window, with a centred address."),
+					Match.when("TopBar", () => "On top of the page, in the page's own colour."),
+					Match.when("Sidebar", () => "At the top of the sidebar, under the window's buttons."),
+					Match.exhaustive,
+				),
 				Segmented(
 					h,
 					"Address bar",
-					[
-						{ value: "TopBar", label: "Top" },
-						{ value: "Sidebar", label: "Sidebar" },
-					],
+					isMac(browser)
+						? [
+								{ value: "TopBar" as const, label: "Top" },
+								{ value: "Sidebar" as const, label: "Sidebar" },
+							]
+						: [
+								{ value: "Unified" as const, label: "Unified" },
+								{ value: "TopBar" as const, label: "Top" },
+								{ value: "Sidebar" as const, label: "Sidebar" },
+							],
 					browser.addressBar,
-					(place) =>
-						place === "TopBar"
-							? SettingsMessage.ClickedAddressBarTop()
-							: SettingsMessage.ClickedAddressBarSidebar(),
+					(place) => SettingsMessage.ClickedAddressBar({ place }),
 				),
 			),
 			Row(
@@ -1270,10 +1276,10 @@ const SettingsNoDeps = SettingsDef.make({
 			return $.evolve({ section }).run(HtmlCommand.focus(SectionTab.at(section), silent))
 		},
 		ClickedAction: ($, { id }) => $.run(runAction(id)),
-		ClickedAddressBarTop: ($) =>
-			$.model.browser?.addressBar === "Sidebar" ? $.run(runAction("SwitchAddressBar")) : $.model,
-		ClickedAddressBarSidebar: ($) =>
-			$.model.browser?.addressBar === "TopBar" ? $.run(runAction("SwitchAddressBar")) : $.model,
+		ClickedAddressBar: ($, { place }) =>
+			$.model.browser?.addressBar === place
+				? $.model
+				: $.run(send(ShellCommand.cases.SetAddressBar.make({ place }))),
 		ClickedArchiveAfter: ($, { after }) =>
 			$.run(send(ShellCommand.cases.SetArchiveAfter.make({ after }))),
 		ClickedTheme: ($, { id }) => $.run(send(ShellCommand.cases.SelectTheme.make({ id }))),

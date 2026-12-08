@@ -192,7 +192,7 @@ const SignInNoDeps = SignInDef.make({
 		const request = signInOf(browser)
 		if (browser === null || request === null) return h.div.class("site-layer")
 		// It hangs from the address, where the site's name is.
-		const anchor = addressAnchor(browser)
+		const anchor = addressAnchor(browser, window.innerWidth)
 		return h.div
 			.class("site-layer", "prompt-layer", leaving && "leaving", anchor.detached && "detached")
 			.style({

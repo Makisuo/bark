@@ -1838,6 +1838,101 @@ const FeedbackButton = (h: H, open: boolean) =>
  * row, as Dia's does, with the whole URL (the path after the host) and copy link and the site controls
  * at its right end. It opens the palette on this tab. The pinned extensions sit at the bar's right end.
  */
+/**
+ * The unified top chrome bar (Windows and Linux): a full-width strip in the window's theme colour carrying
+ * navigation on the left, a centred address pill in the middle, and pinned extensions with the window's
+ * caption buttons on the right. The sidebar and the page start flush underneath it.
+ */
+const UnifiedBar = (h: H, model: AppModel) => {
+	const browser = model.browser
+	const tab = activeTab(browser)
+	const address = displayAddress(tab?.url ?? "")
+	const path = addressPath(tab?.url ?? "")
+	const palette = browser === null ? null : paletteModeOf(browser)
+	const controlling = browser?.overlay?._tag === "SiteControls"
+	return h.header.class("unified-bar").children(
+		h.div
+			.class("unified-bar-start")
+			.children(
+				IconButton(
+					h,
+					"sidebar",
+					browser?.sidebarVisible === false ? "Show Sidebar" : "Hide Sidebar",
+					AppMessage.ClickedToggleSidebar(),
+				),
+				IconButton(h, "back", "Back", AppMessage.ClickedBack()).disabled(tab?.canGoBack !== true),
+				IconButton(h, "forward", "Forward", AppMessage.ClickedForward()).disabled(
+					tab?.canGoForward !== true,
+				),
+			),
+		h.div.class("unified-bar-center").children(
+			h.div
+				.class(
+					"address",
+					"unified-address",
+					palette === "CurrentTab" && "editing",
+					tab?.loading === true && "loading",
+				)
+				.children(
+					h.div.class("unified-address-start").children(
+						tab !== undefined &&
+							h.button
+								.ref(SiteControlsButton)
+								.class("address-button", controlling && "active")
+								.attrs({
+									"aria-label": "Site Controls",
+									"aria-expanded": String(controlling),
+									title: "Site Controls",
+								})
+								.on("click", AppMessage.ClickedSiteControls())
+								.children(Icon(h, "sliders")),
+					),
+					h.button
+						.class("address-site")
+						.attrs({ "aria-label": "Search or enter URL", title: tab?.url ?? "" })
+						.on("click", AppMessage.ClickedAddress())
+						.children(
+							address === ""
+								? h.span.class("address-placeholder").children("Search or Enter URL…")
+								: [
+										tab?.certificateError === true && NotSecure(h),
+										h.span.class("address-text").children(address),
+										path !== "" && h.span.class("address-path").children(path),
+									],
+						),
+					h.div.class("unified-address-end").children(
+						tab !== undefined &&
+							h.button
+								.class("address-button", "unified-copy", model.copiedLink && "copied")
+								.attrs({ "aria-label": "Copy Link", title: "Copy Link" })
+								.on("click", AppMessage.ClickedCopyLink())
+								.children(
+									Icon(h, model.copiedLink ? "check" : "link"),
+									model.copiedLink && Spark(h),
+								),
+						h.button
+							.class("address-button", "reload-button", model.reloads > 0 && "turned")
+							.attr("aria-label", "Reload")
+							.on("click", AppMessage.ClickedReload())
+							.disabled(tab === undefined)
+							.children(Icon(h, "reload").key(`reload-${model.reloads}`)),
+					),
+					// The loading light: always there so it can fade out where it stopped, lit while the page loads.
+					h.span
+						.class("address-shine")
+						.attr("aria-hidden", "true")
+						.children(h.span.class("address-rim").children(h.i, h.i), h.b, h.b),
+				),
+		),
+		h.div
+			.class("unified-bar-end")
+			.children(browser !== null && PinnedExtensions(h, browser), CaptionButtons(h)),
+	)
+}
+
+/**
+ * The top bar over the page, as Dia's (`TopBar`), drawn in the colour along the page's top edge.
+ */
 const TopBar = (h: H, model: AppModel) => {
 	const browser = model.browser
 	const tab = activeTab(browser)
@@ -2032,6 +2127,7 @@ const Sidebar = (h: H, model: AppModel) => {
 	)
 	const dragging = model.dragging !== null
 	const addressInSidebar = browser?.addressBar === "Sidebar"
+	const unified = browser?.addressBar === "Unified"
 	return (
 		h.aside
 			.class("sidebar", dragging && "dragging")
@@ -2042,15 +2138,17 @@ const Sidebar = (h: H, model: AppModel) => {
 				// Room for the traffic lights, or the sidebar's own in full screen, where macOS hides them, and
 				// off macOS, where the system's would sit over the page's top right; with
 				// the address in the sidebar, navigation too, and the address under them.
-				h.div.class("titlebar").children(
-					Match.value(browser?.windowButtons ?? "System").pipe(
-						Match.when("System", () => h.div.class("traffic-lights")),
-						Match.when("FullScreen", () => WindowButtons(h)),
-						Match.when("Windows", () => CaptionButtons(h)),
-						Match.exhaustive,
+				// In Unified mode the top bar carries them across the window, so Favorites start at the top.
+				!unified &&
+					h.div.class("titlebar").children(
+						Match.value(browser?.windowButtons ?? "System").pipe(
+							Match.when("System", () => h.div.class("traffic-lights")),
+							Match.when("FullScreen", () => WindowButtons(h)),
+							Match.when("Windows", () => CaptionButtons(h)),
+							Match.exhaustive,
+						),
+						addressInSidebar && [h.div.class("spacer"), ...NavButtons(h, model)],
 					),
-					addressInSidebar && [h.div.class("spacer"), ...NavButtons(h, model)],
-				),
 				addressInSidebar && SidebarAddress(h, model),
 				h.div
 					.class("profile-viewport", dragging && "dragging")
@@ -2579,6 +2677,7 @@ const AppNoDeps = AppDef.make({
 				model.browser?.sidebarVisible === false && "sidebar-hidden",
 				model.browser !== null && model.browser.windowButtons !== "System" && "own-buttons",
 				model.browser?.addressBar === "Sidebar" && "address-in-sidebar",
+				model.browser?.addressBar === "Unified" && "address-unified",
 				model.resizeFrom !== null && "resizing",
 				model.splitResize !== null && "resizing-split",
 			)
@@ -2588,7 +2687,8 @@ const AppNoDeps = AppDef.make({
 			})
 			.children(
 				Backdrops(h, model.browser),
-				model.browser?.addressBar !== "Sidebar" && TopBar(h, model),
+				model.browser?.addressBar === "TopBar" && TopBar(h, model),
+				model.browser?.addressBar === "Unified" && UnifiedBar(h, model),
 				Sidebar(h, model),
 				h.div
 					.class("sidebar-edge")

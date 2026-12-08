@@ -601,6 +601,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	SetUsageSharing: { enabled: Schema.Boolean },
 	/** Opens the privacy policy (`PRIVACY_URL`) in a Little Arc, over whatever is in front. */
 	ShowPrivacyPolicy: {},
+	/** Moves navigation and the address to `place` (`Unified` is ignored on macOS). */
+	SetAddressBar: { place: AddressBarPlace },
 	/** Makes the window's backdrop this solid; the shell clamps it (`clampWindowOpacity`). */
 	SetWindowOpacity: { opacity: Schema.Finite },
 	/** Whether ⌘Q asks before Bark quits. */
@@ -831,7 +833,10 @@ export {
 	clampSidebarWidth,
 	CONTENT_INSET,
 	TOP_BAR_HEIGHT,
+	UNIFIED_BAR_HEIGHT,
 	AddressBarPlace,
+	nextAddressBar,
+	normalizeAddressBar,
 	pageTopOf,
 	SIDEBAR_ANIMATION_MS,
 	SIDEBAR_MAX_WIDTH,

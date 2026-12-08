@@ -4,7 +4,7 @@
  */
 import { Match, Schema } from "effect"
 import type { BrowserState, Tab } from "./index.ts"
-import { SIDEBAR_WIDTH } from "./sidebar.ts"
+import { nextAddressBar, SIDEBAR_WIDTH } from "./sidebar.ts"
 import { clearedToday, MAX_SPLIT_TABS } from "./split.ts"
 
 export const ActionId = Schema.Literals([
@@ -282,7 +282,12 @@ export const actionTitle = (action: Action, state: BrowserState): string => {
 	if (action.id === "ToggleFavorite")
 		return zone === "Favorite" ? "Remove from Favorites" : "Add to Favorites"
 	if (action.id === "SwitchAddressBar")
-		return state.addressBar === "TopBar" ? "Move Address Bar to Sidebar" : "Move Address Bar to Top"
+		return Match.value(nextAddressBar(state.addressBar, state.windowButtons === "Windows")).pipe(
+			Match.when("Sidebar", () => "Move Address Bar to Sidebar"),
+			Match.when("TopBar", () => "Move Address Bar to Top"),
+			Match.when("Unified", () => "Use Unified Top Bar"),
+			Match.exhaustive,
+		)
 	if (action.id === "ToggleAgentControl")
 		return state.agent.enabled ? "Turn Off Agent Control" : "Turn On Agent Control"
 	return action.title

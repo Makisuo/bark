@@ -86,7 +86,7 @@ const KEYWORDS = new Map<ActionId, ReadonlyArray<string>>([
 	["NextProfile", ["switch space", "switch profile"]],
 	["PreviousProfile", ["switch space", "switch profile"]],
 	["ToggleSidebar", ["hide sidebar", "show sidebar"]],
-	["SwitchAddressBar", ["url bar", "toolbar", "layout"]],
+	["SwitchAddressBar", ["url bar", "toolbar", "layout", "unified"]],
 	["EditTheme", ["color", "appearance", "dark mode"]],
 	["ShowDownloads", ["files"]],
 	["ShowShortcuts", ["hotkeys", "keybindings"]],

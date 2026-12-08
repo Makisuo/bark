@@ -114,6 +114,7 @@ const COUNTED = {
 	PressWindowButton: false,
 	SetUsageSharing: false,
 	ShowPrivacyPolicy: false,
+	SetAddressBar: true,
 	// Sent at each step of the slider as it is dragged.
 	SetWindowOpacity: false,
 	SetConfirmQuit: true,

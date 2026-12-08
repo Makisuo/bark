@@ -99,6 +99,7 @@ import {
 	type Tab,
 	TabId,
 	TabZone,
+	type AddressBarPlace,
 	BrowserState as BrowserStateSchema,
 	CONTENT_INSET,
 	clearedToday,
@@ -106,6 +107,8 @@ import {
 	clampWindowOpacity,
 	DEFAULT_PROFILE_ID,
 	DEFAULT_THEME_ID,
+	nextAddressBar,
+	normalizeAddressBar,
 	pageTopOf,
 	SIDEBAR_ANIMATION_MS,
 	SIDEBAR_WIDTH,
@@ -776,13 +779,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const tints = new Map<string, ThemeColor | null | undefined>()
 		let sidebarVisible = restoredLayout.sidebarVisible
 		let sidebarWidth = restoredLayout.sidebarWidth
-		/** Where navigation and the address are: the sidebar's top, or the top bar over the page. */
-		let addressBar = restoredLayout.addressBar
+		/** The unified full-width top bar is offered on Windows and Linux, not macOS. */
+		const allowUnified = process.platform !== "darwin"
+		/** Where navigation and the address are: the sidebar's top, a bar over the page, or the unified top bar. */
+		let addressBar = normalizeAddressBar(restoredLayout.addressBar, allowUnified)
 		/**
-		 * Whether the traffic lights show: with the sidebar, and over the top bar, which leaves them room.
+		 * Whether the traffic lights show: with the sidebar, and over a top bar, which leaves them room.
 		 * With neither, Arc hides them, since they would sit over the page.
 		 */
-		const buttonsVisible = () => sidebarVisible || addressBar === "TopBar"
+		const buttonsVisible = () => sidebarVisible || addressBar !== "Sidebar"
 		/**
 		 * A profile's first launch opens on the intro, over everything from the window's first frame, and
 		 * the intro goes on into the onboarding. It is marked seen as it starts, so one that goes wrong is
@@ -2018,9 +2023,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}, 1000 / 120)
 		}
 
-		/** Moves navigation and the address between the sidebar's top and the top bar over the page. */
-		const switchAddressBar = () => {
-			addressBar = addressBar === "TopBar" ? "Sidebar" : "TopBar"
+		/** Moves navigation and the address to `place`, clamping `Unified` off macOS. */
+		const setAddressBar = (place: AddressBarPlace) => {
+			const next = normalizeAddressBar(place, allowUnified)
+			if (next === addressBar) return
+			addressBar = next
 			window.setButtonsVisible(buttonsVisible())
 			layout()
 			publish()
@@ -2029,6 +2036,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (addressBar === "TopBar")
 				void runFork(Effect.forEach(shownTabs(), sampleEdge, { discard: true }))
 		}
+
+		/** Cycles through the available address bar layouts for this platform. */
+		const switchAddressBar = () => setAddressBar(nextAddressBar(addressBar, allowUnified))
 
 		const toggleSidebar = () => {
 			sidebarVisible = !sidebarVisible
@@ -5200,6 +5210,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				// Its own window, so it shows over the onboarding as well as over the browser.
 				ShowPrivacyPolicy: () => openLittleArc(PRIVACY_URL),
+				SetAddressBar: ({ place }) => setAddressBar(place),
 				SetWindowOpacity: ({ opacity }) => {
 					const next = clampWindowOpacity(opacity)
 					if (next === windowOpacity) return

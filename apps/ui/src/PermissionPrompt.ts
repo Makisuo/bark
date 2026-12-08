@@ -210,7 +210,7 @@ const PermissionPromptNoDeps = PermissionPromptDef.make({
 		const prompt = promptOf(browser)
 		if (browser === null || prompt === null) return h.div.class("site-layer")
 		// It hangs from the address, where the site's name is.
-		const anchor = addressAnchor(browser)
+		const anchor = addressAnchor(browser, window.innerWidth)
 		return h.div
 			.class("site-layer", "prompt-layer", leaving && "leaving", anchor.detached && "detached")
 			.style({

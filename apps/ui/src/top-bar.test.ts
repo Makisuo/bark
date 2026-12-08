@@ -81,4 +81,22 @@ describe("addressAnchor", () => {
 		})
 		expect(addressAnchor({ ...layout, addressBar: "Sidebar", sidebarVisible: false }).detached).toBe(true)
 	})
+
+	it("hangs from the centre of the unified top bar whether the sidebar shows or not", () => {
+		expect(addressAnchor({ ...layout, addressBar: "Unified", windowButtons: "Windows" }, 1000)).toEqual({
+			x: 500,
+			bottom: 35,
+			detached: false,
+		})
+		expect(
+			addressAnchor(
+				{ ...layout, addressBar: "Unified", sidebarVisible: false, windowButtons: "Windows" },
+				1000,
+			),
+		).toEqual({
+			x: 500,
+			bottom: 35,
+			detached: false,
+		})
+	})
 })

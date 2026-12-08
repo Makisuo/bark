@@ -1,17 +1,22 @@
 # The address bar
 
-Navigation and the address sit in one of two places, switched with View ▸ Switch Address Bar Layout (or
-Move Address Bar in the palette) and kept in `layout.json`:
+Navigation and the address sit in one of these places, switched with View ▸ Switch Address Bar Layout (or
+in Settings ▸ General, or from the palette) and kept in `layout.json`:
 
+- **At the top of the sidebar**, as in Arc (the default): the window's buttons and navigation in its top row, and the
+  address as a pill under them, with pinned extensions, copy link and the site controls always visible on
+  the right so extensions stay still under the pointer, and a specular rim shine while the page loads.
 - **On top of the page**, as in Dia: a bar that reads as one card with the page, drawn in the
   colour along the page's top edge. The shell reads a thin strip of the page's top (`View.captureTop`,
   `page-color.ts`) after it loads or moves within itself, and once a second for the tabs on screen; with no
   one colour there, the bar keeps a neutral one. The address shows the site and the page's title, and under
   the pointer opens into a field across the bar with the whole URL, copy link and the site controls. It
   stays when the sidebar slides away, standing in past the traffic lights.
-- **At the top of the sidebar**, as in Arc (the default): the window's buttons and navigation in its top row, and the
-  address as a pill under them, with pinned extensions, copy link and the site controls always visible on
-  the right so extensions stay still under the pointer, and a specular rim shine while the page loads.
+- **Unified top bar** (Windows and Linux only): a full-width strip across the top of the window in the
+  theme's own colour (and acrylic translucency), so the top bar and sidebar frame the page together.
+  Sidebar toggle and back/forward sit on the left, a centred address pill in the middle with site controls,
+  copy link and reload, and pinned extensions with the window's caption buttons on the right; Favorites
+  start flush with the page's top edge and hiding the sidebar leaves the bar steady.
 
 With no tab on screen, the page's place is a blank tab with a field that opens the palette, and Reopen
 Closed Tab when there is one.

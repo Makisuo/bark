@@ -2,7 +2,14 @@
  * The top bar over the page (`TopBar` in `App.ts`, `.top-bar` in `styles.css`): its colours, from the
  * page's top edge, and where its address is, for the cards that hang from it.
  */
-import { type BrowserState, CONTENT_INSET, rgbOf, type ThemeColor, TOP_BAR_HEIGHT } from "@bark/protocol"
+import {
+	type BrowserState,
+	CONTENT_INSET,
+	rgbOf,
+	type ThemeColor,
+	TOP_BAR_HEIGHT,
+	UNIFIED_BAR_HEIGHT,
+} from "@bark/protocol"
 import { Match } from "effect"
 
 /** How far the bar's buttons stand in from its left end: `.top-bar`'s `padding-left`. */
@@ -79,23 +86,34 @@ export const barStyle = (color: ThemeColor | null): Record<string, string> => {
  */
 export const addressAnchor = (
 	browser: Pick<BrowserState, "addressBar" | "sidebarVisible" | "sidebarWidth" | "windowButtons">,
-): { readonly x: number; readonly bottom: number; readonly detached: boolean } => {
-	if (browser.addressBar === "Sidebar")
-		return browser.sidebarVisible
-			? { ...SIDEBAR_ADDRESS_ANCHOR, detached: false }
-			: { x: CONTENT_INSET + 40, bottom: -5, detached: true }
-	const left = browser.sidebarVisible
-		? browser.sidebarWidth + BAR_PADDING
-		: CONTENT_INSET +
-			Match.value(browser.windowButtons).pipe(
-				Match.when("System", () => BAR_PADDING_UNDER_LIGHTS),
-				Match.when("FullScreen", () => BAR_PADDING),
-				Match.when("Windows", () => BAR_PADDING + CAPTION_BUTTONS_WIDTH),
-				Match.exhaustive,
-			)
-	return {
-		x: left + BUTTONS_WIDTH + 32,
-		bottom: CONTENT_INSET + (TOP_BAR_HEIGHT + ADDRESS_HEIGHT) / 2,
-		detached: false,
-	}
-}
+	windowWidth = 1200,
+): { readonly x: number; readonly bottom: number; readonly detached: boolean } =>
+	Match.value(browser.addressBar).pipe(
+		Match.when("Sidebar", () =>
+			browser.sidebarVisible
+				? { ...SIDEBAR_ADDRESS_ANCHOR, detached: false }
+				: { x: CONTENT_INSET + 40, bottom: -5, detached: true },
+		),
+		Match.when("Unified", () => ({
+			x: Math.round(windowWidth / 2),
+			bottom: (UNIFIED_BAR_HEIGHT + ADDRESS_HEIGHT) / 2,
+			detached: false,
+		})),
+		Match.when("TopBar", () => {
+			const left = browser.sidebarVisible
+				? browser.sidebarWidth + BAR_PADDING
+				: CONTENT_INSET +
+					Match.value(browser.windowButtons).pipe(
+						Match.when("System", () => BAR_PADDING_UNDER_LIGHTS),
+						Match.when("FullScreen", () => BAR_PADDING),
+						Match.when("Windows", () => BAR_PADDING + CAPTION_BUTTONS_WIDTH),
+						Match.exhaustive,
+					)
+			return {
+				x: left + BUTTONS_WIDTH + 32,
+				bottom: CONTENT_INSET + (TOP_BAR_HEIGHT + ADDRESS_HEIGHT) / 2,
+				detached: false,
+			}
+		}),
+		Match.exhaustive,
+	)
