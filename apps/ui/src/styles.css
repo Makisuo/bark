@@ -8,8 +8,8 @@
 	color-scheme: light dark;
 	--cedar: #c2542d;
 	--amber: #f2a541;
-	--backdrop: linear-gradient(180deg, light-dark(#f8e2cf, #3b2318), light-dark(#eec2a2, #26150f));
-	--backdrop-solid: light-dark(#f3d2b8, #301c13);
+	--backdrop: linear-gradient(155deg, light-dark(#f6dac1, #593622), light-dark(#edb197, #3d1b14));
+	--backdrop-solid: light-dark(#f2c6ac, #4b291b);
 	--grain: 0;
 	/*
 	 * How strong every grain is drawn. The noise is finer than a CSS pixel, so a 2x screen averages each
@@ -198,6 +198,7 @@ body {
 
 .backdrop-layer,
 .backdrop,
+.backdrop::before,
 .backdrop::after {
 	position: absolute;
 	inset: 0;
@@ -206,6 +207,20 @@ body {
 .backdrop {
 	background: var(--backdrop);
 	transition: background 200ms;
+}
+
+/*
+ * Light falling on the window from above, as on Arc's: a soft glow at the top that gives the colour some
+ * depth instead of lying flat.
+ */
+.backdrop::before {
+	content: "";
+	background: radial-gradient(
+		120% 55% at 50% -8%,
+		light-dark(rgb(255 255 255 / 38%), rgb(255 255 255 / 9%)),
+		transparent 70%
+	);
+	pointer-events: none;
 }
 
 .backdrop::after {

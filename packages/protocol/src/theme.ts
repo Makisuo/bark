@@ -86,8 +86,8 @@ export const DEFAULT_THEME = preset(
 	"bark",
 	"Bark",
 	ThemeLook.cases.Adaptive.make({
-		light: backdrop(["#f8e2cf", "#eec2a2"], "Light"),
-		dark: backdrop(["#3b2318", "#26150f"], "Dark"),
+		light: backdrop(["#f6dac1", "#edb197"], "Light"),
+		dark: backdrop(["#593622", "#3d1b14"], "Dark"),
 	}),
 )
 
@@ -100,93 +100,93 @@ export const PRESET_THEMES: ReadonlyArray<Theme> = [
 		"sky",
 		"Sky",
 		ThemeLook.cases.Adaptive.make({
-			light: backdrop(["#dcebfb", "#b7d0f4"], "Light"),
-			dark: backdrop(["#1b2a40", "#111a2a"], "Dark"),
+			light: backdrop(["#c8dff9", "#a0afee"], "Light"),
+			dark: backdrop(["#24416b", "#191d43"], "Dark"),
 		}),
 	),
 	preset(
 		"moss",
 		"Moss",
 		ThemeLook.cases.Adaptive.make({
-			light: backdrop(["#e3ecd6", "#c3d6ad"], "Light", 1, 0.3),
-			dark: backdrop(["#24301c", "#161e11"], "Dark", 1, 0.3),
+			light: backdrop(["#d3e7c6", "#9fd1a7"], "Light", 1, 0.3),
+			dark: backdrop(["#3a502b", "#193422"], "Dark", 1, 0.3),
 		}),
 	),
 	preset(
 		"lilac",
 		"Lilac",
-		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#e9dcf7", "#f6d9e6", "#d9e3fa"], "Light") }),
+		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#e0c9f7", "#f6cbe0", "#c9d9f7"], "Light") }),
 	),
 	preset(
 		"dusk",
 		"Dusk",
-		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#3a2a5c", "#7a3b5e"], "Dark", 1, 0.4) }),
+		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#482d76", "#762d52"], "Dark", 1, 0.4) }),
 	),
 	preset(
 		"graphite",
 		"Graphite",
-		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#2b2b2e"], "Dark", 0.8) }),
+		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#2d2d2f", "#1d1d20"], "Dark", 1, 0.2) }),
 	),
 	preset(
 		"rose",
 		"Rose",
 		ThemeLook.cases.Adaptive.make({
-			light: backdrop(["#fbdfe6", "#f2bfcd"], "Light"),
-			dark: backdrop(["#3d1a25", "#251017"], "Dark"),
+			light: backdrop(["#f9c8d4", "#eea0a6"], "Light"),
+			dark: backdrop(["#602433", "#3f182b"], "Dark"),
 		}),
 	),
 	preset(
 		"mint",
 		"Mint",
 		ThemeLook.cases.Adaptive.make({
-			light: backdrop(["#dbf4ea", "#b4e4d2"], "Light"),
-			dark: backdrop(["#12352b", "#0b211b"], "Dark"),
+			light: backdrop(["#c2f0df", "#94dbd5"], "Light"),
+			dark: backdrop(["#1c5441", "#123336"], "Dark"),
 		}),
 	),
 	preset(
 		"ocean",
 		"Ocean",
 		ThemeLook.cases.Adaptive.make({
-			light: backdrop(["#d4eef7", "#aad5ee", "#cadcfa"], "Light"),
-			dark: backdrop(["#0f2e3c", "#0c1f33", "#152342"], "Dark"),
+			light: backdrop(["#bee6f4", "#97c2ed", "#c1cef6"], "Light"),
+			dark: backdrop(["#1c4e5f", "#152a47", "#222659"], "Dark"),
 		}),
 	),
 	preset(
 		"sunset",
 		"Sunset",
 		ThemeLook.cases.Adaptive.make({
-			light: backdrop(["#fde3c9", "#f8c6cb", "#e9cff2"], "Light", 1, 0.2),
-			dark: backdrop(["#47261c", "#3c1d33", "#251838"], "Dark", 1, 0.2),
+			light: backdrop(["#fbdbbb", "#f7b6c0", "#e6c6f1"], "Light", 1, 0.2),
+			dark: backdrop(["#633721", "#4f2234", "#331f47"], "Dark", 1, 0.2),
 		}),
 	),
 	preset(
 		"lemon",
 		"Lemon",
 		ThemeLook.cases.Adaptive.make({
-			light: backdrop(["#fbf4cc", "#f2e3a2"], "Light"),
-			dark: backdrop(["#37321a", "#221f10"], "Dark"),
+			light: backdrop(["#f9f1b8", "#f2ce88"], "Light"),
+			dark: backdrop(["#4f4722", "#322615"], "Dark"),
 		}),
 	),
 	preset(
 		"berry",
 		"Berry",
 		ThemeLook.cases.Adaptive.make({
-			light: backdrop(["#f2d8ef", "#dcc6f3"], "Light"),
-			dark: backdrop(["#3b1939", "#241533"], "Dark"),
+			light: backdrop(["#efc8e8", "#d1b6ed"], "Light"),
+			dark: backdrop(["#56254e", "#2e1c40"], "Dark"),
 		}),
 	),
 	preset(
 		"sand",
 		"Sand",
 		ThemeLook.cases.Adaptive.make({
-			light: backdrop(["#f2e8d8", "#e2d2b6"], "Light", 1, 0.35),
-			dark: backdrop(["#302a22", "#1d1a15"], "Dark", 1, 0.35),
+			light: backdrop(["#eee4d3", "#dac3a9"], "Light", 1, 0.35),
+			dark: backdrop(["#3c352a", "#231f1a"], "Dark", 1, 0.35),
 		}),
 	),
 	preset(
 		"candy",
 		"Candy",
-		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#d8e7fc", "#f7d7eb", "#fbe9d4"], "Light") }),
+		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#c6dcfa", "#f7c9e4", "#fce5c5"], "Light") }),
 	),
 	preset(
 		"paper",
@@ -196,19 +196,19 @@ export const PRESET_THEMES: ReadonlyArray<Theme> = [
 	preset(
 		"midnight",
 		"Midnight",
-		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#161c32", "#0b0f1d"], "Dark") }),
+		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#181e3f", "#0b0d22"], "Dark", 1, 0.15) }),
 	),
 	preset(
 		"aurora",
 		"Aurora",
 		ThemeLook.cases.Fixed.make({
-			backdrop: backdrop(["#113b3a", "#1d2a57", "#3a1f4f"], "Dark", 1, 0.25),
+			backdrop: backdrop(["#195752", "#1f2e5c", "#462259"], "Dark", 1, 0.25),
 		}),
 	),
 	preset(
 		"ember",
 		"Ember",
-		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#4b1e12", "#2b0f15"], "Dark", 1, 0.3) }),
+		ThemeLook.cases.Fixed.make({ backdrop: backdrop(["#622b18", "#2e0f17"], "Dark", 1, 0.3) }),
 	),
 ]
 

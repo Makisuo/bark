@@ -35,9 +35,9 @@ describe("backdropFill", () => {
 		)
 	})
 
-	it("runs two colours top to bottom and blends three from the corners", () => {
-		expect(backdropFill(backdrop({ colors: ["#ff0000", "#0000ff"] }))).toBe(
-			"linear-gradient(170deg, #ff0000, #0000ff)",
+	it("pools two colours from opposite corners and blends three from the corners", () => {
+		expect(backdropFill(backdrop({ colors: ["#ff0000", "#0000ff"] }))).toMatch(
+			/^radial-gradient\(.*#ff0000.*radial-gradient\(.*#0000ff.*linear-gradient\(155deg, #ff0000, #0000ff\)$/,
 		)
 		const three = backdropFill(backdrop({ colors: ["#ff0000", "#00ff00", "#0000ff"] }))
 		expect(three).toMatch(
@@ -121,7 +121,7 @@ describe("movedColors", () => {
 
 	it("keeps a dark theme's colours deep", () => {
 		const moved = movedColors(["#f0f0f0"], 0, { x: 1, y: 0.5 }, "Dark")
-		expect(hslOfHex(moved[0] ?? "#000000").l).toBeLessThanOrEqual(0.27)
+		expect(hslOfHex(moved[0] ?? "#000000").l).toBeLessThanOrEqual(0.35)
 	})
 })
 
@@ -129,7 +129,7 @@ describe("shuffledColors", () => {
 	it("makes pale colours for a light theme and deep ones for a dark one", () => {
 		const roll = { hue: 0.3, spread: 0.5, saturation: 0.5 }
 		for (const color of shuffledColors(3, "Light", roll)) expect(hslOfHex(color).l).toBeGreaterThan(0.7)
-		for (const color of shuffledColors(3, "Dark", roll)) expect(hslOfHex(color).l).toBeLessThan(0.27)
+		for (const color of shuffledColors(3, "Dark", roll)) expect(hslOfHex(color).l).toBeLessThan(0.35)
 		expect(shuffledColors(2, "Light", roll)).toHaveLength(2)
 	})
 })

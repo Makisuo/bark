@@ -59,16 +59,22 @@ export const blendedColors = ({ colors, intensity, scheme }: Backdrop): Readonly
 }
 
 /**
- * The window's fill, solid, in the blended colours: one colour is flat, two run top to bottom, and three
- * blend from the corners into the middle one, as Arc's gradients do.
+ * The window's fill, solid, in the blended colours: one colour is flat; two pool from opposite corners
+ * over a diagonal between them, so the blend reads as a soft mesh rather than a band; three blend from
+ * the corners into the middle one, as Arc's gradients do.
  */
 export const backdropFill = (backdrop: Backdrop): string => {
 	const [first, second, third] = blendedColors(backdrop)
 	if (second === undefined) return `linear-gradient(${first}, ${first})`
-	if (third === undefined) return `linear-gradient(170deg, ${first}, ${second})`
+	if (third === undefined)
+		return [
+			`radial-gradient(140% 90% at 0% 0%, ${first}, transparent 70%)`,
+			`radial-gradient(140% 90% at 100% 100%, ${second}, transparent 70%)`,
+			`linear-gradient(155deg, ${first}, ${second})`,
+		].join(", ")
 	return [
-		`radial-gradient(120% 75% at 0% 0%, ${first}, transparent 78%)`,
-		`radial-gradient(120% 75% at 100% 100%, ${third}, transparent 78%)`,
+		`radial-gradient(130% 80% at 0% 0%, ${first}, transparent 75%)`,
+		`radial-gradient(130% 80% at 100% 100%, ${third}, transparent 75%)`,
 		`linear-gradient(${second}, ${second})`,
 	].join(", ")
 }
@@ -247,7 +253,7 @@ export interface Roll {
 }
 
 /** Each colour's lightness in a shuffled theme, by scheme: one middle, one deeper, one lighter. */
-const SHUFFLE_LIGHTNESS = { Light: [0.86, 0.79, 0.91], Dark: [0.23, 0.17, 0.26] } as const
+const SHUFFLE_LIGHTNESS = { Light: [0.86, 0.79, 0.91], Dark: [0.26, 0.18, 0.3] } as const
 
 /**
  * `count` colours that go together, from a roll: neighbours on the wheel, up to 50° apart, as soft as a
@@ -256,7 +262,7 @@ const SHUFFLE_LIGHTNESS = { Light: [0.86, 0.79, 0.91], Dark: [0.23, 0.17, 0.26] 
 export const shuffledColors = (count: number, scheme: Scheme, roll: Roll): ReadonlyArray<ThemeColor> => {
 	const hue = roll.hue * 360
 	const spread = 15 + roll.spread * 35
-	const saturation = scheme === "Light" ? 0.45 + roll.saturation * 0.45 : 0.4 + roll.saturation * 0.4
+	const saturation = scheme === "Light" ? 0.45 + roll.saturation * 0.45 : 0.4 + roll.saturation * 0.3
 	const offsets = [0, spread, -spread]
 	return SHUFFLE_LIGHTNESS[scheme]
 		.slice(0, clamp(count, 1, 3))

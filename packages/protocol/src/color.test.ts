@@ -21,7 +21,7 @@ describe("backdropFor", () => {
 		expect(dark.scheme).toBe("Dark")
 		expect(dark.intensity).toBe(0.8)
 		dark.colors.forEach((color, index) => {
-			expect(hslOfHex(color).l).toBeLessThanOrEqual(0.27)
+			expect(hslOfHex(color).l).toBeLessThanOrEqual(0.35)
 			expect(hslOfHex(color).h).toBeCloseTo(hslOfHex(pale.colors[index] ?? "#000000").h, -1)
 		})
 	})
