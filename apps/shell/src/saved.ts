@@ -35,6 +35,8 @@ const LayoutJson = Schema.fromJsonString(
 		confirmQuit: Schema.optionalKey(Schema.Boolean),
 		/** Missing from a layout saved before the search engine could be chosen: Google. */
 		searchEngine: Schema.optionalKey(SearchEngine),
+		/** Off macOS, whether the sidebar draws the window's buttons. Missing from a layout saved before: it does. */
+		windowButtonsShown: Schema.optionalKey(Schema.Boolean),
 	}),
 )
 const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
@@ -53,7 +55,8 @@ const searchEngineOf = (engine: SearchEngine | undefined): SearchEngine =>
 
 /**
  * The sidebar's width, whether it shows, where the address bar is, how solid the window's backdrop is,
- * whether ⌘Q asks before quitting and where the address field searches, kept across launches.
+ * whether ⌘Q asks before quitting, where the address field searches and, off macOS, whether the window's
+ * buttons show, kept across launches.
  */
 export const savedLayout = {
 	name: "layout.json",
@@ -66,6 +69,7 @@ export const savedLayout = {
 				windowOpacity: 1,
 				confirmQuit: true,
 				searchEngine: DEFAULT_SEARCH_ENGINE,
+				windowButtonsShown: true,
 			}),
 			onSome: (layout) => ({
 				...layout,
@@ -74,6 +78,7 @@ export const savedLayout = {
 				windowOpacity: clampWindowOpacity(layout.windowOpacity ?? 1),
 				confirmQuit: layout.confirmQuit ?? true,
 				searchEngine: searchEngineOf(layout.searchEngine),
+				windowButtonsShown: layout.windowButtonsShown ?? true,
 			}),
 		}),
 	readable: wholly(decodeLayout),

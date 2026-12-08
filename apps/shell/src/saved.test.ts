@@ -22,6 +22,7 @@ describe("savedLayout", () => {
 			windowOpacity: 1,
 			confirmQuit: true,
 			searchEngine: { _tag: "Google" },
+			windowButtonsShown: true,
 		}
 		expect(savedLayout.read(undefined)).toEqual(first)
 		expect(savedLayout.read("{")).toEqual(first)
@@ -36,6 +37,7 @@ describe("savedLayout", () => {
 			windowOpacity: 0.7,
 			confirmQuit: false,
 			searchEngine: { _tag: "Custom", template: "https://example.com/?q=%s" },
+			windowButtonsShown: false,
 		} as const
 		expect(savedLayout.read(savedLayout.write(layout))).toEqual(layout)
 		const unified = { ...layout, addressBar: "Unified" } as const
@@ -51,6 +53,10 @@ describe("savedLayout", () => {
 			savedLayout.write({ sidebarWidth: 5, sidebarVisible: true }),
 		)
 		expect(sidebarWidth).toBeGreaterThan(5)
+	})
+
+	it("shows the window's buttons for a layout saved before they could be hidden", () => {
+		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').windowButtonsShown).toBe(true)
 	})
 
 	it("keeps the window solid for a layout saved before it could be see-through", () => {

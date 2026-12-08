@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { DEFAULT_BROWSING_DATA } from "@bark/protocol"
-import { clearSummary, steppedSection, updateText } from "./Settings.ts"
+import { clearSummary, steppedSection, updateText, windowButtonsDetail } from "./Settings.ts"
 
 describe("steppedSection", () => {
 	it("moves down and up the sections, round at either end", () => {
@@ -28,6 +28,29 @@ describe("clearSummary", () => {
 				downloads: true,
 			}),
 		).toBe("Clear cached images and files and downloads list from all time?")
+	})
+})
+
+describe("windowButtonsDetail", () => {
+	it("says where the buttons are while they show, and what stands in for them once hidden", () => {
+		expect(windowButtonsDetail({ windowButtons: "Windows", addressBar: "Sidebar" })).toContain(
+			"Minimize, maximize and close",
+		)
+		expect(windowButtonsDetail({ windowButtons: "Hidden", addressBar: "Sidebar" })).toBe(
+			"Hidden: your window manager's keys move, resize and close the window.",
+		)
+		expect(windowButtonsDetail({ windowButtons: "Hidden", addressBar: "TopBar" })).toContain(
+			"with the sidebar's top row",
+		)
+	})
+
+	it("places them in the unified top bar, and says they left it", () => {
+		expect(windowButtonsDetail({ windowButtons: "Windows", addressBar: "Unified" })).toContain(
+			"at the right of the top bar",
+		)
+		expect(windowButtonsDetail({ windowButtons: "Hidden", addressBar: "Unified" })).toContain(
+			"Hidden from the top bar",
+		)
 	})
 })
 

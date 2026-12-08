@@ -73,6 +73,13 @@ describe("addressAnchor", () => {
 		)
 	})
 
+	it("leads with the four buttons when the window's own are hidden", () => {
+		expect(addressAnchor({ ...layout, sidebarVisible: false, windowButtons: "Hidden" }).x).toBe(
+			8 + 4 + 126 + 32,
+		)
+		expect(addressAnchor({ ...layout, windowButtons: "Hidden" })).toEqual(addressAnchor(layout))
+	})
+
 	it("hangs from the sidebar's address there, and sits detached with the sidebar hidden", () => {
 		expect(addressAnchor({ ...layout, addressBar: "Sidebar" })).toEqual({
 			x: 40,
@@ -80,6 +87,12 @@ describe("addressAnchor", () => {
 			detached: false,
 		})
 		expect(addressAnchor({ ...layout, addressBar: "Sidebar", sidebarVisible: false }).detached).toBe(true)
+	})
+
+	it("keeps the unified bar's address centred with the window's buttons hidden", () => {
+		expect(addressAnchor({ ...layout, addressBar: "Unified", windowButtons: "Hidden" }, 1000)).toEqual(
+			addressAnchor({ ...layout, addressBar: "Unified", windowButtons: "Windows" }, 1000),
+		)
 	})
 
 	it("hangs from the centre of the unified top bar whether the sidebar shows or not", () => {

@@ -244,8 +244,15 @@ export const AgentState = Schema.Struct({
 export type AgentState = typeof AgentState.Type
 
 /** Who draws the window's buttons (`BrowserState.windowButtons`). */
-export const WindowButtons = Schema.Literals(["System", "FullScreen", "Windows"])
+export const WindowButtons = Schema.Literals(["System", "FullScreen", "Windows", "Hidden"])
 export type WindowButtons = typeof WindowButtons.Type
+
+/**
+ * Whether Bark draws the window's buttons itself, off macOS, shown or not: there, and not under macOS's
+ * traffic lights, Settings ▸ General offers to hide them, and shortcuts read Ctrl rather than ⌘.
+ */
+export const drawsOwnButtons = (buttons: WindowButtons): boolean =>
+	buttons === "Windows" || buttons === "Hidden"
 
 /**
  * How Bark becomes the default browser. `Direct`: it asks and the system switches, macOS after asking the
@@ -356,6 +363,8 @@ export const BrowserState = Schema.Struct({
 	 * macOS full screen the system's own only show with the menu bar, so the sidebar puts close, minimize
 	 * and zoom where they were. `Windows`: off macOS the sidebar's top row draws minimize, maximize and
 	 * close, where the traffic lights would be, rather than the system's over the page's top right.
+	 * `Hidden`: off macOS, the user turned them off (Settings ▸ General ▸ Show window buttons), as a tiling
+	 * window manager's keys move, resize and close the window; nothing is drawn in their place.
 	 */
 	windowButtons: WindowButtons,
 	/** How solid the window's backdrop is, from `MIN_WINDOW_OPACITY` to 1 (Settings ▸ Appearance). */
@@ -614,6 +623,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	SetWindowOpacity: { opacity: Schema.Finite },
 	/** Whether ⌘Q asks before Bark quits. */
 	SetConfirmQuit: { confirm: Schema.Boolean },
+	/** Off macOS, whether the sidebar draws the window's minimize, maximize and close. */
+	SetWindowButtonsShown: { shown: Schema.Boolean },
 	/** Searches with `engine` from now on; a `Custom` one that is not a search template is ignored. */
 	SetSearchEngine: { engine: SearchEngine },
 	/**

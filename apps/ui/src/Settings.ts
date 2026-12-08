@@ -22,6 +22,7 @@ import {
 	clearRangeLabel,
 	DEFAULT_BROWSING_DATA,
 	DEFAULT_PROFILE_ID,
+	drawsOwnButtons,
 	type Extension,
 	ExtensionInstall,
 	extensionIdOf,
@@ -165,6 +166,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedUsageSharing: { enabled: Schema.Boolean },
 	ClickedPrivacyPolicy: {},
 	ClickedConfirmQuit: { confirm: Schema.Boolean },
+	ClickedWindowButtonsShown: { shown: Schema.Boolean },
 	ChangedSearchEngine: { name: Schema.String },
 	UpdatedSearchTemplate: { value: Schema.String },
 	ClickedSaveSearchTemplate: {},
@@ -379,6 +381,45 @@ const Search = (h: H, browser: BrowserState, model: SettingsModel) => {
 	])
 }
 
+/**
+ * What the window buttons' row says, off macOS, where Bark draws them: where they are, or what to use in
+ * their place. It applies at once; the window itself does not change.
+ */
+export const windowButtonsDetail = (browser: Pick<BrowserState, "windowButtons" | "addressBar">) =>
+	browser.windowButtons === "Hidden"
+		? Match.value(browser.addressBar).pipe(
+				Match.when(
+					"Unified",
+					() =>
+						"Hidden from the top bar: your window manager's keys move, resize and close the window.",
+				),
+				Match.when(
+					"TopBar",
+					() =>
+						"Hidden, with the sidebar's top row: your window manager's keys move, resize and close the window.",
+				),
+				Match.when(
+					"Sidebar",
+					() => "Hidden: your window manager's keys move, resize and close the window.",
+				),
+				Match.exhaustive,
+			)
+		: `Minimize, maximize and close, ${
+				browser.addressBar === "Unified" ? "at the right of the top bar" : "at the top of the sidebar"
+			}. Turn off for a tiling window manager.`
+
+/** Off macOS, the row that shows or hides the window's buttons; macOS keeps its traffic lights. */
+const WindowButtonsRow = (h: H, browser: BrowserState) => {
+	if (!drawsOwnButtons(browser.windowButtons)) return null
+	const shown = browser.windowButtons === "Windows"
+	return Row(
+		h,
+		"Show window buttons",
+		windowButtonsDetail(browser),
+		Switch(h, "Show window buttons", shown, SettingsMessage.ClickedWindowButtonsShown({ shown: !shown })),
+	)
+}
+
 const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 	const profile = activeProfileOf(browser)
 	return [
@@ -403,7 +444,11 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 				Match.value(browser.addressBar).pipe(
 					Match.when("Unified", () => "Across the top of the window, with a centred address."),
 					Match.when("TopBar", () => "On top of the page, in the page's own colour."),
-					Match.when("Sidebar", () => "At the top of the sidebar, under the window's buttons."),
+					Match.when("Sidebar", () =>
+						browser.windowButtons === "Hidden"
+							? "At the top of the sidebar."
+							: "At the top of the sidebar, under the window's buttons.",
+					),
 					Match.exhaustive,
 				),
 				Segmented(
@@ -440,6 +485,7 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 				`${browser.sidebarWidth} pixels. Drag the sidebar's edge to change it.`,
 				ActionButton(h, browser, "ResetSidebarWidth", "Reset"),
 			),
+			WindowButtonsRow(h, browser),
 		]),
 		Search(h, browser, model),
 		Group(h, "Tabs", [
@@ -1327,6 +1373,8 @@ const SettingsNoDeps = SettingsDef.make({
 		ClickedPrivacyPolicy: ($) => $.run(send(ShellCommand.cases.ShowPrivacyPolicy.make({}))),
 		ClickedConfirmQuit: ($, { confirm }) =>
 			$.run(send(ShellCommand.cases.SetConfirmQuit.make({ confirm }))),
+		ClickedWindowButtonsShown: ($, { shown }) =>
+			$.run(send(ShellCommand.cases.SetWindowButtonsShown.make({ shown }))),
 		ChangedSearchEngine: ($, { name }) => {
 			const browser = $.model.browser
 			if (browser === null || !isEngineName(name)) return $.model
