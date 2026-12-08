@@ -86,6 +86,7 @@ const browser: BrowserState = {
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: [],
 	peek: null,
+	menu: null,
 	littleArcs: [],
 	defaultBrowser: true,
 	defaultBrowserRoute: "Direct",

@@ -715,7 +715,9 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 				Stream.map((state) => SiteControlsMessage.ChangedBrowserState({ state })),
 			),
 		),
+		// A menu open over the popover (its "…") takes Escape for itself.
 		anchorOf(model.browser) !== null &&
+			model.browser?.menu === null &&
 			HtmlSubscription.onDocument("keydown", ({ key }) =>
 				key === "Escape" ? SiteControlsMessage.PressedEscape() : undefined,
 			),

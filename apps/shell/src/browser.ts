@@ -56,6 +56,8 @@ import {
 	type BrowserState,
 	Channel,
 	ExtensionInstall,
+	MenuId,
+	type OpenMenu,
 	Overlay,
 	type PaletteMode,
 	type PermissionPrompt,
@@ -153,6 +155,7 @@ import { Arc } from "./arc-import.ts"
 import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
 import { Chromium } from "./chromium-import.ts"
 import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
+import { buildMenu } from "./bark-menus.ts"
 import { makeDownloads } from "./downloads.ts"
 import { installWarnings } from "./extension-manifest.ts"
 import { Feedback } from "./feedback.ts"
@@ -883,6 +886,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let groups: Array<TabGroup> = []
 		/** The page in Peek while the overlay is `Peek`. */
 		let peek: PeekPage | null = null
+		/** The browser's own menu that is open, drawn by the UI, and what each of its rows runs. */
+		let menu: OpenMenu | null = null
+		let menuRuns: ReadonlyMap<number, () => void> = new Map()
+		let lastMenuId = 0
 		/** The open Little Arc windows. */
 		const littleArcs = new Map<LittleArcId, LittleArcWindow>()
 		let lastLittleArcId = 0
@@ -1084,6 +1091,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			agent,
 			nowPlaying: nowPlaying(),
 			peek: peekShown(),
+			menu,
 			littleArcs: [...littleArcs.values()].map(littleArcOf),
 			defaultBrowser,
 			defaultBrowserRoute: desktop.defaultBrowserRoute,
@@ -1801,12 +1809,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return parent === null ? name : `${folderPath(tree, parent)} › ${name}`
 		}
 
-		const folderMenu = (id: FolderId) => {
+		const folderMenu = (id: FolderId, x: number, y: number) => {
 			const owner = folderOwner(id)
 			const folder = owner === undefined ? undefined : findFolder(owner.pinnedTree, id)
 			if (owner === undefined || folder === undefined) return
 			const count = pinnedTabsOf(folder.children).length
-			desktop.popup(
+			showMenu(
+				"Folder",
 				[
 					MenuItem.Action({ label: "Rename Folder…", run: () => renameFolderLater(id) }),
 					MenuItem.Action({
@@ -1832,7 +1841,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						run: () => removeFolder(id, true),
 					}),
 				],
-				window,
+				x,
+				y,
 			)
 		}
 
@@ -2347,6 +2357,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (next !== undefined) selectProfile(next)
 		}
 
+		/** Forgets the open menu, without closing anything it was opened over. */
+		const dropMenu = () => {
+			menu = null
+			menuRuns = new Map()
+		}
+
 		/**
 		 * Lays the overlay's view over the window and gives it the keyboard, unless it is only peeking (the
 		 * downloads on hover), when the page keeps it.
@@ -2358,6 +2374,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Another overlay in the find bar's place ends its search.
 			if (overlay?._tag === "Find" && next._tag !== "Find") stopFinding()
 			if (next._tag !== "Peek") dropPeek()
+			// Another overlay takes the menu's place, or the place of the popover it was opened from.
+			if (next._tag !== "Menu") dropMenu()
 			overlay = next
 			overlayFits = next._tag === "Find" ? "FindBar" : "Window"
 			// A toast showing gives the view up to the overlay, and goes.
@@ -2418,11 +2436,56 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
+		 * Opens one of the browser's own menus at `x`, `y` in the window, drawn by the UI in the overlay's
+		 * view (`Menu.ts`). Opened from the site controls, it shows over them; anywhere else it is the
+		 * overlay. A row chosen comes back as `ChooseMenuItem`, and only then is what it does run.
+		 */
+		const showMenu = (label: string, items: ReadonlyArray<MenuItem>, x: number, y: number) => {
+			const built = buildMenu(items)
+			const { width, height } = window.contentSize()
+			lastMenuId += 1
+			const next: OpenMenu = {
+				id: MenuId.make(lastMenuId),
+				label,
+				x,
+				y,
+				viewport: { width, height },
+				items: built.entries,
+			}
+			menu = next
+			menuRuns = built.runs
+			if (overlay?._tag === "SiteControls") publish()
+			else openOverlay(Overlay.cases.Menu.make({}))
+		}
+
+		/** Closes the open menu: the overlay with it when the menu was the overlay. */
+		const closeMenu = () => {
+			if (menu === null) return
+			dropMenu()
+			if (overlay?._tag === "Menu") closeOverlay()
+			else publish()
+		}
+
+		/** Runs the row the menu `id` was asked for, once the menu is closed; a menu since gone runs nothing. */
+		const chooseMenuItem = (id: MenuId, item: number) => {
+			if (menu?.id !== id) return
+			const run = menuRuns.get(item)
+			closeMenu()
+			run?.()
+		}
+
+		const dismissMenu = (id: MenuId) => {
+			if (menu?.id === id) closeMenu()
+		}
+
+		/**
 		 * Closes the overlay. The page has the keyboard at once, and the overlay's view stays over it
 		 * until the UI has animated the overlay away and says so, or the deadline passes.
 		 */
 		const closeOverlay = () => {
 			if (overlay === null) return
+			// A menu opened from the popover goes with it.
+			dropMenu()
 			const deadline = overlay._tag === "Intro" ? INTRO_EXIT_DEADLINE_MS : OVERLAY_EXIT_DEADLINE_MS
 			if (overlay._tag === "Find") stopFinding()
 			// Peek's page goes at once; its frame fades in the overlay's view.
@@ -3516,7 +3579,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						click()
 					},
 				})
-			desktop.popup(
+			showMenu(
+				"More Site Controls",
 				[
 					item("Clear Cookies and Site Data", origin !== null, () => {
 						runFork(clearSiteData(contents))
@@ -3536,14 +3600,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						openTab(profile, `view-source:${url}`, true, "Today")
 					}),
 				],
-				window,
 				x,
 				y,
 			)
 		}
 
 		/** The tab's own menu, from a right click in the sidebar: where it lives, and the usual actions. */
-		const tabMenu = (id: TabId) => {
+		const tabMenu = (id: TabId, x: number, y: number) => {
 			const placed = placeOf(id)
 			const open = tabs.get(id)
 			if (placed === undefined || open === undefined) return
@@ -3642,7 +3705,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							}),
 						]),
 			]
-			desktop.popup(
+			showMenu(
+				"Tab",
 				[
 					MenuItem.Action({
 						label: placed.zone === "Favorite" ? "Remove from Favorites" : "Add to Favorites",
@@ -3667,7 +3731,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					MenuItem.Separator(),
 					MenuItem.Action({ label: "Close Tab", run: () => closeAsking(id) }),
 				],
-				window,
+				x,
+				y,
 			)
 		}
 
@@ -5081,7 +5146,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				CreateFolder: ({ at, add }) => createFolderAt(at, add),
 				ToggleFolderCollapsed: ({ id }) => toggleFolderCollapsed(id),
 				RenameFolder: ({ id, name }) => renameFolder(id, name),
-				ShowFolderMenu: ({ id }) => folderMenu(id),
+				ShowFolderMenu: ({ id, x, y }) => folderMenu(id, x, y),
 				EditFolderName: ({ id }) => {
 					if (folderOwner(id) !== undefined) renameFolderLater(id)
 				},
@@ -5126,7 +5191,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				RenameProfile: ({ id, name }) => renameProfile(id, name),
 				EditProfile: ({ id, x, y }) => editProfile(id, x, y),
 				ShowNewMenu: ({ anchor }) => toggleNewMenu(anchor),
-				ShowTabMenu: ({ id }) => tabMenu(id),
+				ShowTabMenu: ({ id, x, y }) => tabMenu(id, x, y),
 				ShowSiteMenu: ({ x, y }) => siteMenu(x, y),
 				SelectTheme: ({ id }) => changeThemes(selectTheme(themes, id)),
 				EditTheme: ({ backdrop }) => changeThemes(editActiveTheme(themes, backdrop, newThemeId())),
@@ -5164,7 +5229,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					changeLiveFolder(id, (folder) => ({ ...folder, collapsed: !folder.collapsed })),
 				OpenLiveFolderItem: ({ id, url }) => openLiveFolderItem(id, url),
 				ConnectLiveFolder: () => void runFork(connectLiveFolders),
-				ShowLiveFolderMenu: ({ id }) => liveFolderMenu(id),
+				ShowLiveFolderMenu: ({ id, x, y }) => liveFolderMenu(id, x, y),
+				ChooseMenuItem: ({ menu: id, item }) => chooseMenuItem(id, item),
+				DismissMenu: ({ menu: id }) => dismissMenu(id),
 				RestoreArchivedTab: ({ id }) => restoreArchived(id),
 				ForgetArchivedTab: ({ id }) =>
 					void runFork(archiveStore.forget(profile.id, id).pipe(Effect.andThen(publishState))),
@@ -5355,10 +5422,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (response === 1 && !tearingDown()) openTab(profile, GH_LOGIN_HELP, true, "Today")
 		}).pipe(Effect.withSpan("Browser.connectLiveFolders"))
 
-		const liveFolderMenu = (id: LiveFolderId) => {
+		const liveFolderMenu = (id: LiveFolderId, x: number, y: number) => {
 			const found = liveFolderOf(id)
 			if (found === undefined) return
-			desktop.popup(
+			showMenu(
+				"Live Folder",
 				[
 					MenuItem.Header({ label: found.folder.name }),
 					MenuItem.Separator(),
@@ -5370,7 +5438,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					MenuItem.Separator(),
 					MenuItem.Action({ label: "Remove Folder", run: () => removeLiveFolder(id) }),
 				],
-				window,
+				x,
+				y,
 			)
 		}
 

@@ -7,6 +7,10 @@ palette: share, copy link, screenshot (to the clipboard and Downloads) and devel
 each with a pin that decides whether its button also shows in the address bar (`extensions.json` in the
 profile); and the site's camera, microphone, location, notifications and Apps, opening links in other
 apps on the computer (Ask, Allowed or Blocked per origin, in `site-permissions.json`), sound and zoom.
+Its "…" opens the rest (clearing the site's data, resetting its permissions, actual size, reloading
+without the cache, the page's source) as a menu over the popover. Like a tab's and a folder's menu in the
+sidebar, it is Bark's own (`Menu.ts`), not the system's: the arrow keys, Home, End, Enter and Space move
+through it and its submenus, and Escape, a press outside or the window losing focus close it.
 
 When a site asks for one of those that is still Ask, Bark holds the request and asks, as Arc does: a card
 hangs from the address bar (at the page's top left while it is in the hidden sidebar) with Block, Allow Once and
