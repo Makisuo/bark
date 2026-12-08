@@ -1,0 +1,110 @@
+diff --git a/dist/cjs/index.js b/dist/cjs/index.js
+index a91ca8fd07194abb081e9bb35fad0060fefddf91..07e9e7964f84947eb9be0758c629bac489626e54 100644
+--- a/dist/cjs/index.js
++++ b/dist/cjs/index.js
+@@ -1849,14 +1849,27 @@ var NativeMessagingHost = class {
+     this.receiveExtensionMessage = (_event, message) => {
+       this.send(message);
+     };
++    this.received = Buffer.alloc(0);
+     this.receive = (data) => {
+-      const length = data.readUInt32LE(0);
+-      const message = JSON.parse(data.subarray(4, 4 + length).toString());
+-      d7("receive: %s", message);
+-      if (this.keepAlive && this.sender) {
+-        this.sender.send(`crx-native-msg-${this.connectionId}`, message);
+-      } else {
+-        this.resolveResponse?.(message);
++      this.received = Buffer.concat([this.received, data]);
++      while (this.received.length >= 4) {
++        const length = this.received.readUInt32LE(0);
++        if (this.received.length < 4 + length) return;
++        const body = this.received.subarray(4, 4 + length).toString();
++        this.received = this.received.subarray(4 + length);
++        let message;
++        try {
++          message = JSON.parse(body);
++        } catch (error) {
++          d7("receive: invalid message", error);
++          continue;
++        }
++        d7("receive: %s", message);
++        if (this.keepAlive && this.sender) {
++          this.sender.send(`crx-native-msg-${this.connectionId}`, message);
++        } else {
++          this.resolveResponse?.(message);
++        }
+       }
+     };
+     this.keepAlive = keepAlive;
+@@ -1934,11 +1947,10 @@ var NativeMessagingHost = class {
+       d7("send: pending");
+       return;
+     }
+-    const message = JSON.stringify(json);
+-    const buffer = Buffer.alloc(4 + message.length);
+-    buffer.writeUInt32LE(message.length, 0);
+-    buffer.write(message, 4);
+-    this.process.stdin.write(buffer);
++    const message = Buffer.from(JSON.stringify(json));
++    const header = Buffer.alloc(4);
++    header.writeUInt32LE(message.length, 0);
++    this.process.stdin.write(Buffer.concat([header, message]));
+   }
+   sendAndReceive(message) {
+     this.send(message);
+diff --git a/dist/esm/index.mjs b/dist/esm/index.mjs
+index 43929222572e4d6875cc192aca0750da79d8ff14..6c8de59e034a9ea19287579f32c93dc9e6f57f35 100644
+--- a/dist/esm/index.mjs
++++ b/dist/esm/index.mjs
+@@ -1812,14 +1812,27 @@ var NativeMessagingHost = class {
+     this.receiveExtensionMessage = (_event, message) => {
+       this.send(message);
+     };
++    this.received = Buffer.alloc(0);
+     this.receive = (data) => {
+-      const length = data.readUInt32LE(0);
+-      const message = JSON.parse(data.subarray(4, 4 + length).toString());
+-      d7("receive: %s", message);
+-      if (this.keepAlive && this.sender) {
+-        this.sender.send(`crx-native-msg-${this.connectionId}`, message);
+-      } else {
+-        this.resolveResponse?.(message);
++      this.received = Buffer.concat([this.received, data]);
++      while (this.received.length >= 4) {
++        const length = this.received.readUInt32LE(0);
++        if (this.received.length < 4 + length) return;
++        const body = this.received.subarray(4, 4 + length).toString();
++        this.received = this.received.subarray(4 + length);
++        let message;
++        try {
++          message = JSON.parse(body);
++        } catch (error) {
++          d7("receive: invalid message", error);
++          continue;
++        }
++        d7("receive: %s", message);
++        if (this.keepAlive && this.sender) {
++          this.sender.send(`crx-native-msg-${this.connectionId}`, message);
++        } else {
++          this.resolveResponse?.(message);
++        }
+       }
+     };
+     this.keepAlive = keepAlive;
+@@ -1897,11 +1910,10 @@ var NativeMessagingHost = class {
+       d7("send: pending");
+       return;
+     }
+-    const message = JSON.stringify(json);
+-    const buffer = Buffer.alloc(4 + message.length);
+-    buffer.writeUInt32LE(message.length, 0);
+-    buffer.write(message, 4);
+-    this.process.stdin.write(buffer);
++    const message = Buffer.from(JSON.stringify(json));
++    const header = Buffer.alloc(4);
++    header.writeUInt32LE(message.length, 0);
++    this.process.stdin.write(Buffer.concat([header, message]));
+   }
+   sendAndReceive(message) {
+     this.send(message);

@@ -28,6 +28,12 @@ every tab is inactive and in window 0, and nothing fired `tabs.onHighlighted`. T
 highlighted and selected. `bark extension-logs <id>` shows what an extension's worker and content scripts
 log (see [Agents](agents.md)).
 
+1Password's popup could hang on "Loading…" with its accounts' icons. It talks to the 1Password app over
+native messaging, and `electron-chrome-extensions` 4.10 read each chunk of the app's output as exactly one
+message: a reply split across chunks failed to parse and was lost, a second message in the same chunk was
+dropped, and messages it sent were sized in UTF-16 units instead of bytes. `patches/` (Bun's
+`patchedDependencies`) frames both directions by their 4-byte length.
+
 Still missing, for any extension that calls them: `chrome.storage.managed` (Grammarly waits on it and
 carries on), and `contextMenus.update` and `extension.isAllowedFileSchemeAccess`, which log that they are
 not implemented yet.

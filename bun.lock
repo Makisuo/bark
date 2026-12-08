@@ -60,7 +60,7 @@
     },
     "apps/shell": {
       "name": "@bark/shell",
-      "version": "0.1.27",
+      "version": "0.1.29",
       "dependencies": {
         "@bark/control": "workspace:*",
         "@bark/protocol": "workspace:*",
@@ -130,6 +130,9 @@
   "trustedDependencies": [
     "electron",
   ],
+  "patchedDependencies": {
+    "electron-chrome-extensions@4.10.0": "patches/electron-chrome-extensions@4.10.0.patch",
+  },
   "catalogs": {
     "effect": {
       "@effect/platform-node": "4.1.6",
