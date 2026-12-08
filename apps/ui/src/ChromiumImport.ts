@@ -183,12 +183,15 @@ const PartCard = (
 		readonly on: boolean
 		readonly message: typeof ChromiumImportMessage.Type
 		readonly colors: { readonly from: string; readonly to: string }
+		/** There, but with nothing it can bring: shown unticked, and pressing it does nothing. */
+		readonly disabled?: boolean
 	},
 ) =>
 	h.button
 		.key(options.key)
 		.class("arc-card")
 		.attrs({ type: "button", "aria-pressed": String(options.on) })
+		.disabled(options.disabled ?? false)
 		.style({ "--arc-from": options.colors.from, "--arc-to": options.colors.to, "--arc-ink": LIGHT_INK })
 		.on("click", options.message)
 		.children(
@@ -311,6 +314,19 @@ const Ready = (h: H, model: ChromiumImportModel, profiles: ReadonlyArray<Chromiu
 					on: selection.bookmarks,
 					message: ChromiumImportMessage.ClickedBookmarks(),
 					colors: { from, to },
+				}),
+			// Its bookmarks are there but could not be read: said here, rather than left out without a word.
+			picked.bookmarks === 0 &&
+				picked.bookmarksProblem !== null &&
+				PartCard(h, {
+					key: "bookmarks",
+					glyph: "pin",
+					title: "Bookmarks",
+					meta: picked.bookmarksProblem,
+					on: false,
+					message: ChromiumImportMessage.ClickedBookmarks(),
+					colors: { from, to },
+					disabled: true,
 				}),
 			picked.history &&
 				PartCard(h, {

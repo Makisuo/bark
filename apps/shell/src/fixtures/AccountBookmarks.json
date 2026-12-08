@@ -1,0 +1,77 @@
+{
+	"checksum": "5d2b8e0a7c4f1e3b6a9d0c2e4f6a8b0d",
+	"roots": {
+		"bookmark_bar": {
+			"children": [
+				{
+					"date_added": "13386000000000000",
+					"date_last_used": "13386300000000000",
+					"guid": "7a2b3c4d-2222-4000-8000-000000000001",
+					"id": "10",
+					"name": "Inbox",
+					"type": "url",
+					"url": "https://mail.example.com/inbox"
+				},
+				{
+					"children": [
+						{
+							"date_added": "13386000000000002",
+							"date_last_used": "0",
+							"guid": "7a2b3c4d-2222-4000-8000-000000000003",
+							"id": "12",
+							"name": "News",
+							"type": "url",
+							"url": "https://news.example.com/"
+						}
+					],
+					"date_added": "13386000000000001",
+					"date_last_used": "0",
+					"date_modified": "13386000000000002",
+					"guid": "7a2b3c4d-2222-4000-8000-000000000002",
+					"id": "11",
+					"name": "Reading",
+					"type": "folder"
+				}
+			],
+			"date_added": "13386000000000000",
+			"date_last_used": "0",
+			"date_modified": "13386000000000002",
+			"guid": "1e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b",
+			"id": "7",
+			"name": "Bookmarks bar",
+			"type": "folder"
+		},
+		"other": {
+			"children": [
+				{
+					"date_added": "13386000000000003",
+					"date_last_used": "0",
+					"guid": "7a2b3c4d-2222-4000-8000-000000000004",
+					"id": "13",
+					"name": "Recipes",
+					"type": "url",
+					"url": "https://recipes.example.com/"
+				}
+			],
+			"date_added": "13386000000000000",
+			"date_last_used": "0",
+			"date_modified": "13386000000000003",
+			"guid": "2f3a4b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c",
+			"id": "8",
+			"name": "Other bookmarks",
+			"type": "folder"
+		},
+		"synced": {
+			"children": [],
+			"date_added": "13386000000000000",
+			"date_last_used": "0",
+			"date_modified": "0",
+			"guid": "3a4b5c6d-7e8f-4a9b-0c1d-2e3f4a5b6c7d",
+			"id": "9",
+			"name": "Mobile bookmarks",
+			"type": "folder"
+		}
+	},
+	"sync_metadata": "CgIIAQ==",
+	"version": 1
+}

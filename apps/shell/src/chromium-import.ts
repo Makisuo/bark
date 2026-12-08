@@ -13,11 +13,12 @@ import { DatabaseSync } from "node:sqlite"
 import { Arc } from "./arc-import.ts"
 import {
 	type Bookmark,
+	BOOKMARK_FILES,
+	bookmarksOfFiles,
 	FaviconRow,
 	faviconsOf,
 	HistoryRow,
 	historyOf,
-	parseBookmarks,
 	profilesOf,
 } from "./chromium.ts"
 import { type ChromiumHome, chromiumHomesOf, placesFrom } from "./places.ts"
@@ -69,6 +70,66 @@ export const faviconRowsIn = (
 		.all(JSON.stringify(urls))
 		.flatMap((row) => Option.toArray(decodeFaviconRow(row)))
 
+/**
+ * The text of each of the profile's bookmark files there is (`BOOKMARK_FILES`), `null` for one that is
+ * there but cannot be read. A file that is not there is no problem: a profile may keep none.
+ */
+const readBookmarkFilesWith = (fs: FileSystem.FileSystem) => (profileDir: string) =>
+	Effect.forEach(BOOKMARK_FILES, (name) => {
+		const file = join(profileDir, name)
+		return fs.exists(file).pipe(
+			Effect.orElseSucceed(() => false),
+			Effect.flatMap((there) =>
+				there
+					? fs.readFileString(file).pipe(
+							Effect.map((text): ReadonlyArray<string | null> => [text]),
+							Effect.orElseSucceed((): ReadonlyArray<string | null> => [null]),
+						)
+					: Effect.succeed<ReadonlyArray<string | null>>([]),
+			),
+		)
+	}).pipe(Effect.map((texts) => texts.flat()))
+
+/** What the sheet says of a profile whose bookmarks are there but could not be read. */
+const unreadableBookmarks = (browser: ChromiumBrowser) => `Couldn't read ${browser}'s bookmarks file.`
+
+/**
+ * The profiles in each of `homes` that have bookmarks or a history, and where each is, by the id the
+ * sheet knows it by.
+ */
+export const scanHomes = Effect.fn("Chromium.scanHomes")(function* (homes: ReadonlyArray<ChromiumHome>) {
+	const fs = yield* FileSystem.FileSystem
+	const readText = (file: string) => fs.readFileString(file).pipe(Effect.option)
+	const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false))
+	const readBookmarkFiles = readBookmarkFilesWith(fs)
+	const found = new Map<string, FoundProfile>()
+	const profiles: Array<ChromiumProfile> = []
+	for (const home of homes) {
+		if (!(yield* exists(home.userData))) continue
+		const state = yield* readText(join(home.userData, "Local State"))
+		for (const { dir, name } of profilesOf(Option.getOrNull(state))) {
+			const profileDir = join(home.userData, dir)
+			const { bookmarks, unreadable } = bookmarksOfFiles(
+				yield* readBookmarkFiles(profileDir),
+				home.browser,
+			)
+			const history = yield* exists(join(profileDir, "History"))
+			if (bookmarks.length === 0 && !history && !unreadable) continue
+			const id = `${home.browser}:${profileDir}`
+			found.set(id, { browser: home.browser, dir: profileDir })
+			profiles.push({
+				id,
+				browser: home.browser,
+				name,
+				bookmarks: bookmarks.length,
+				bookmarksProblem: unreadable ? unreadableBookmarks(home.browser) : null,
+				history,
+			})
+		}
+	}
+	return { profiles, found: found satisfies ReadonlyMap<string, FoundProfile> }
+})
+
 export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 	make: Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
@@ -84,9 +145,6 @@ export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 				: []
 			return [...chromiumHomesOf(process.platform, places), ...arcHome]
 		})
-
-		const readText = (file: string) => fs.readFileString(file).pipe(Effect.option)
-		const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false))
 
 		/** Reads the database at `file` from a copy of it, which goes once it is read. */
 		const readDatabase = <A>(file: string, read: (database: DatabaseSync) => A) =>
@@ -108,26 +166,11 @@ export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 		 * back names one of these, and nothing else is read.
 		 */
 		const scan = Effect.gen(function* () {
+			const { profiles, found: scanned } = yield* scanHomes(yield* homes)
 			found.clear()
-			const profiles: Array<ChromiumProfile> = []
-			for (const home of yield* homes) {
-				if (!(yield* exists(home.userData))) continue
-				const state = yield* readText(join(home.userData, "Local State"))
-				for (const { dir, name } of profilesOf(Option.getOrNull(state))) {
-					const profileDir = join(home.userData, dir)
-					const text = yield* readText(join(profileDir, "Bookmarks"))
-					const bookmarks = Option.isSome(text)
-						? (parseBookmarks(text.value, home.browser) ?? [])
-						: []
-					const history = yield* exists(join(profileDir, "History"))
-					if (bookmarks.length === 0 && !history) continue
-					const id = `${home.browser}:${profileDir}`
-					found.set(id, { browser: home.browser, dir: profileDir })
-					profiles.push({ id, browser: home.browser, name, bookmarks: bookmarks.length, history })
-				}
-			}
+			for (const [id, profile] of scanned) found.set(id, profile)
 			return ChromiumImport.cases.Ready.make({ profiles })
-		}).pipe(Effect.withSpan("Chromium.scan"))
+		}).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.withSpan("Chromium.scan"))
 
 		const profileOf = (id: string) =>
 			Effect.fromNullishOr(found.get(id)).pipe(
@@ -142,10 +185,10 @@ export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 		 */
 		const readBookmarks = Effect.fn("Chromium.readBookmarks")(function* (id: string) {
 			const { browser, dir } = yield* profileOf(id)
-			const problem = new ChromiumImportProblem({ message: `Couldn't read ${browser}'s bookmarks.` })
-			const text = yield* fs.readFileString(join(dir, "Bookmarks")).pipe(Effect.mapError(() => problem))
-			const bookmarks = parseBookmarks(text, browser)
-			if (bookmarks === null) return yield* problem
+			const { bookmarks, unreadable } = bookmarksOfFiles(yield* readBookmarkFilesWith(fs)(dir), browser)
+			// One file read and another not still brings what was read; with none read it is a problem.
+			if (unreadable && bookmarks.length === 0)
+				return yield* new ChromiumImportProblem({ message: unreadableBookmarks(browser) })
 			const icons = yield* readDatabase(join(dir, "Favicons"), (database) =>
 				faviconsOf(
 					faviconRowsIn(

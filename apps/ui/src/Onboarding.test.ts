@@ -268,9 +268,17 @@ describe("Onboarding", () => {
 								browser: "Chrome",
 								name: "Person 1",
 								bookmarks: 12,
+								bookmarksProblem: null,
 								history: true,
 							},
-							{ id: "edge", browser: "Edge", name: "Profile 1", bookmarks: 3, history: true },
+							{
+								id: "edge",
+								browser: "Edge",
+								name: "Profile 1",
+								bookmarks: 3,
+								bookmarksProblem: null,
+								history: true,
+							},
 						],
 					}),
 				)

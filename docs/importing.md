@@ -37,7 +37,10 @@ history, and the user picks one, with its bookmarks, its history or both. Nothin
   them, and Other Bookmarks and Mobile Bookmarks as folders in it, with the bookmarks' own folders inside
   (`placeBookmarks` in `apps/shell/src/chromium.ts`). Favorites are left as they are. Each address comes
   once, an address the profile has a tab on already is skipped, and a bookmarklet or a `chrome:` page is
-  left out. Their icons come from the browser's `Favicons`.
+  left out. Their icons come from the browser's `Favicons`. They are read from both of the profile's
+  bookmark files (`BOOKMARK_FILES`): `Bookmarks`, and `AccountBookmarks`, where Chrome keeps the bookmarks
+  of a profile signed in to a Google account while `Bookmarks` stays empty. A bookmark file that is there
+  but cannot be read is not counted as none: the sheet shows the Bookmarks card greyed out with why.
 - **History** joins the profile's own (`mergeHistory` in `packages/protocol/src/history.ts`), so the
   palette suggests and completes the sites the user visits from the first day: the 1,000 pages visited
   last, each with its visit count. A page Bark knows keeps its title, and takes the later visit and the

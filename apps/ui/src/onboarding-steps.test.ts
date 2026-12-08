@@ -195,7 +195,16 @@ describe("the step for Chrome and its kind", () => {
 		expect(
 			chromiumPresenceOf({
 				_tag: "Ready",
-				profiles: [{ id: "c", browser: "Chrome", name: "Person 1", bookmarks: 0, history: false }],
+				profiles: [
+					{
+						id: "c",
+						browser: "Chrome",
+						name: "Person 1",
+						bookmarks: 0,
+						bookmarksProblem: null,
+						history: false,
+					},
+				],
 			}),
 		).toBe("Absent")
 		expect(stepsOf("Welcome", facts("Absent", true, "Absent"))).toEqual(["Welcome", "Theme"])

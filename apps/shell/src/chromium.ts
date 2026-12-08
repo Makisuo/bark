@@ -137,6 +137,30 @@ export const parseBookmarks = (text: string, browser: ChromiumBrowser): Readonly
 }
 
 /**
+ * The files a profile keeps its bookmarks in: `Bookmarks` for those on this computer (or synced the old
+ * way), and `AccountBookmarks` for those Chrome keeps in the Google Account the profile is signed in to,
+ * which is where a signed-in profile's bookmarks are while `Bookmarks` stays empty.
+ */
+export const BOOKMARK_FILES = ["Bookmarks", "AccountBookmarks"] as const
+
+/**
+ * The bookmarks in a profile's bookmark files (`BOOKMARK_FILES`, those there are), in their order, and
+ * whether any of them is there but could not be read: `null` for such a file.
+ *
+ * BOUNDARY: `texts` are the files as read from disk.
+ */
+export const bookmarksOfFiles = (
+	texts: ReadonlyArray<string | null>,
+	browser: ChromiumBrowser,
+): { readonly bookmarks: ReadonlyArray<Bookmark>; readonly unreadable: boolean } => {
+	const parsed = texts.map((text) => (text === null ? null : parseBookmarks(text, browser)))
+	return {
+		bookmarks: parsed.flatMap((bookmarks) => bookmarks ?? []),
+		unreadable: parsed.includes(null),
+	}
+}
+
+/**
  * The bookmarks to add: each URL once, none the profile has a tab on already (`existing`), with how many
  * were left out for being there.
  */

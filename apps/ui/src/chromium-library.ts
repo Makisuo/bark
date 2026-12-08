@@ -21,8 +21,12 @@ export interface ChromiumLeft {
 	readonly leftHistory: boolean
 }
 
-/** A profile with something to bring. */
-const hasSomething = (profile: ChromiumProfile) => profile.bookmarks > 0 || profile.history
+/**
+ * A profile with something to bring, or bookmarks that could not be read: it is listed so the sheet can
+ * say why they are not coming.
+ */
+const hasSomething = (profile: ChromiumProfile) =>
+	profile.bookmarks > 0 || profile.history || profile.bookmarksProblem !== null
 
 /** The profiles there is a choice of: those with anything in them. */
 export const choicesOf = (profiles: ReadonlyArray<ChromiumProfile>) => profiles.filter(hasSomething)
