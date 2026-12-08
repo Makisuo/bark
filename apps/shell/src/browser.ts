@@ -13,6 +13,7 @@
  */
 import {
 	actionAvailable,
+	type AppIcon,
 	type ArchiveAfter,
 	type ArchivedTabId,
 	type ArchiveReason,
@@ -157,6 +158,7 @@ import { importPlan, spaceHomes } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
 import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
 import { Chromium } from "./chromium-import.ts"
+import { DOCK_ICONS_DIR, dockIconFile } from "./app-icon.ts"
 import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { buildMenu } from "./bark-menus.ts"
 import { makeDownloads } from "./downloads.ts"
@@ -702,6 +704,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * user does without: its keys move, resize and close the window.
 		 */
 		let windowButtonsShown = restoredLayout.windowButtonsShown
+		/** Bark's icon in the Dock, on macOS (Settings ▸ Appearance). */
+		let appIcon = restoredLayout.appIcon
+		/** Whether a picture has been put in the Dock this launch, which stays until another replaces it. */
+		let dockIconChanged = false
+		/** The rendered icons: beside the shell's bundle (`dist/`), or in the packed app's Resources. */
+		const DOCK_ICONS = desktop.isPackaged
+			? join(desktop.resourcesPath, DOCK_ICONS_DIR)
+			: join(import.meta.dirname, DOCK_ICONS_DIR)
 		/** What the user typed or pasted, as the address it opens or the search it makes. */
 		const resolve = (input: string) => resolveInput(input, searchEngine)
 		/**
@@ -1125,6 +1135,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			windowTranslucency: window.translucency(),
 			confirmQuit,
 			searchEngine,
+			appIcon,
 			toast: overlayFits === "Toast" ? toast : null,
 			windowButtons: windowButtonsOf({
 				drawn: drawnButtons,
@@ -1301,6 +1312,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					confirmQuit,
 					searchEngine,
 					windowButtonsShown,
+					appIcon,
 				}),
 			)
 
@@ -1315,6 +1327,26 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const setWindowButtonsShown = (shown: boolean) => {
 			if (shown === windowButtonsShown) return
 			windowButtonsShown = shown
+			publish()
+			saveLayout()
+		}
+
+		/** Puts the chosen icon in the Dock, on macOS, unless the app's own already shows there (`dockIconFile`). */
+		const showAppIcon = () => {
+			if (process.platform !== "darwin") return
+			const file = dockIconFile({
+				icon: appIcon,
+				scheme: appearance(),
+				changed: dockIconChanged,
+				packaged: desktop.isPackaged,
+			})
+			if (file !== null && desktop.setDockIcon(join(DOCK_ICONS, file))) dockIconChanged = true
+		}
+
+		const setAppIcon = (icon: AppIcon) => {
+			if (icon === appIcon) return
+			appIcon = icon
+			showAppIcon()
 			publish()
 			saveLayout()
 		}
@@ -5319,6 +5351,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				SetConfirmQuit: ({ confirm }) => setConfirmQuit(confirm),
 				SetWindowButtonsShown: ({ shown }) => setWindowButtonsShown(shown),
 				SetSearchEngine: ({ engine }) => setSearchEngine(engine),
+				SetAppIcon: ({ icon }) => setAppIcon(icon),
 				ClearBrowsingData: ({ data }) => clearBrowsingData(profile, data),
 			})
 
@@ -5915,10 +5948,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const toggleNewMenu = (anchor: Rect) =>
 			overlay?._tag === "NewMenu" ? closeOverlay() : openOverlay(Overlay.cases.NewMenu.make({ anchor }))
 
-		// An adaptive theme follows the system's light and dark mode.
-		yield* Stream.runForEach(desktop.appearanceChanges, () => Effect.sync(publish)).pipe(
-			Effect.forkScoped,
-		)
+		// An adaptive theme follows the system's light and dark mode, and so does Bark's own icon once it is a
+		// picture in the Dock (`dockIconFile`).
+		showAppIcon()
+		yield* Stream.runForEach(desktop.appearanceChanges, () =>
+			Effect.sync(() => {
+				if (appIcon === "Default") showAppIcon()
+				publish()
+			}),
+		).pipe(Effect.forkScoped)
 		// The update's progress shows at the sidebar's foot.
 		const stopUpdates = updater.onChange(publish)
 		yield* Effect.addFinalizer(() => Effect.sync(stopUpdates))
@@ -6464,6 +6502,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								),
 								Match.when("ManageExtensions", () =>
 									openOverlay(Overlay.cases.Settings.make({ section: "Extensions" })),
+								),
+								Match.when("ChangeAppIcon", () =>
+									openOverlay(Overlay.cases.Settings.make({ section: "Appearance" })),
 								),
 								Match.when("AddExtension", () => {
 									openTab(profile, WEB_STORE_URL, true, "Today")

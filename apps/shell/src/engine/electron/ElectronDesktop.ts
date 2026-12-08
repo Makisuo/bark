@@ -283,6 +283,12 @@ export const ElectronDesktop = Layer.effect(
 					catch: (cause) => new DesktopFailed({ cause }),
 				}),
 			downloadFinished: (path) => app.dock?.downloadFinished(path),
+			setDockIcon: (path) => {
+				const image = nativeImage.createFromPath(path)
+				if (app.dock === undefined || image.isEmpty()) return false
+				app.dock.setIcon(image)
+				return true
+			},
 			thumbnail: (path, size) =>
 				Effect.tryPromise(() =>
 					nativeImage.createThumbnailFromPath(path, { width: size, height: size }),

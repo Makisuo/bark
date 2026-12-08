@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest"
 import { DEFAULT_BROWSING_DATA } from "@bark/protocol"
-import { clearSummary, steppedSection, updateText, windowButtonsDetail } from "./Settings.ts"
+import {
+	appIconPicture,
+	appIconTitle,
+	clearSummary,
+	steppedSection,
+	updateText,
+	windowButtonsDetail,
+} from "./Settings.ts"
 
 describe("steppedSection", () => {
 	it("moves down and up the sections, round at either end", () => {
@@ -28,6 +35,19 @@ describe("clearSummary", () => {
 				downloads: true,
 			}),
 		).toBe("Clear cached images and files and downloads list from all time?")
+	})
+})
+
+describe("app icons", () => {
+	it("shows Bark's own in the system's appearance and each alternate as it is", () => {
+		expect(appIconPicture("Default", "Light")).toBe("./app-icons/Default.webp")
+		expect(appIconPicture("Default", "Dark")).toBe("./app-icons/Default-Dark.webp")
+		expect(appIconPicture("GoldOnyx", "Dark")).toBe("./app-icons/GoldOnyx.webp")
+	})
+
+	it("calls Bark's own plain Bark and the others by their name after it", () => {
+		expect(appIconTitle("Default")).toBe("Bark")
+		expect(appIconTitle("RoseGold")).toBe("Bark Rose Gold")
 	})
 })
 

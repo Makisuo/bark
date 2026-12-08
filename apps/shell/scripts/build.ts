@@ -1,9 +1,12 @@
 /**
  * Bundles the main process (ESM) and the four preloads (CommonJS, since they run sandboxed: the UI's, the
  * page agents' code runs in, the tabs', for their media, and the extensions') into `dist/`, and with them
- * the script a styled shot's page draws its 3D with (`src/control/shot/stage`).
+ * the script a styled shot's page draws its 3D with (`src/control/shot/stage`). On a Mac, also the native
+ * helpers and the Dock's app icon pictures.
  * The extension libraries stay external: they find their own preload scripts in `node_modules`.
  */
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs"
+
 const external: Array<string> = ["electron", "electron-chrome-extensions", "electron-chrome-web-store"]
 
 const builds = await Promise.all([
@@ -115,6 +118,54 @@ if (process.platform === "darwin") {
 		Bun.spawnSync(["rm", "-f", "dist/floating-pip.node"])
 		console.warn("Could not build the Picture in Picture addon: it will stay off full-screen apps")
 	}
-}
 
-export {}
+	// The app icons' pictures for the Dock (`src/app-icon.ts`): Bark's own, light and dark, and each
+	// alternate, rendered from their Icon Composer documents by Xcode 26's ictool, and again only once a
+	// document changes. Without it the browser builds anyway, and the Dock keeps Bark's own icon.
+	const ictool = `${Bun.spawnSync(["xcode-select", "-p"]).stdout.toString().trim()}/../Applications/Icon Composer.app/Contents/Executables/ictool`
+	const icons = [
+		{ source: "../../assets/brand/Bark.icon", name: "Default-Light", rendition: "Default" },
+		{ source: "../../assets/brand/Bark.icon", name: "Default-Dark", rendition: "Dark" },
+		...readdirSync("../../assets/brand/app-icons")
+			.filter((entry) => entry.endsWith(".icon"))
+			.map((entry) => ({
+				source: `../../assets/brand/app-icons/${entry}`,
+				name: entry.slice(0, -".icon".length),
+				rendition: "Default",
+			})),
+	]
+	mkdirSync("dist/dock-icons", { recursive: true })
+	const changedAt = (path: string): number =>
+		statSync(path).isDirectory()
+			? Math.max(
+					statSync(path).mtimeMs,
+					...readdirSync(path).map((entry) => changedAt(`${path}/${entry}`)),
+				)
+			: statSync(path).mtimeMs
+	const rendered = existsSync(ictool)
+		? icons.every(({ source, name, rendition }) => {
+				const out = `dist/dock-icons/${name}.png`
+				if (existsSync(out) && statSync(out).mtimeMs > changedAt(source)) return true
+				// 256 pixels: the Dock at its largest (128 points), on a 2x screen.
+				return ok([
+					ictool,
+					source,
+					"--export-image",
+					"--output-file",
+					out,
+					"--platform",
+					"macOS",
+					"--rendition",
+					rendition,
+					"--width",
+					"256",
+					"--height",
+					"256",
+					"--scale",
+					"1",
+				])
+			})
+		: false
+	if (!rendered)
+		console.warn("Could not render the app icons (they need Xcode 26): the Dock keeps Bark's own")
+}

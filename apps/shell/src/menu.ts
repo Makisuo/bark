@@ -74,6 +74,7 @@ const ACCELERATORS = {
 	RestartToUpdate: undefined,
 	AddExtension: undefined,
 	ManageExtensions: undefined,
+	ChangeAppIcon: undefined,
 } satisfies Record<ActionId, string | undefined>
 
 const separator: MenuItemConstructorOptions = { type: "separator" }
@@ -189,6 +190,7 @@ export const installMenu = Effect.gen(function* () {
 							item("CheckForUpdates"),
 							separator,
 							item("ShowSettings"),
+							item("ChangeAppIcon"),
 							item("ClearBrowsingData"),
 							separator,
 							{ role: "services" },

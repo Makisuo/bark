@@ -95,6 +95,11 @@ export interface DesktopDefinition {
 	readonly trash: (path: string) => Effect.Effect<void, DesktopFailed>
 	/** Bounces the Downloads stack in the Dock, as it does for Safari's. */
 	readonly downloadFinished: (path: string) => void
+	/**
+	 * Shows the PNG at `path` as the app's icon in the Dock until Bark quits or another replaces it. Whether
+	 * it did: not off macOS, nor when the file is missing or not a picture.
+	 */
+	readonly setDockIcon: (path: string) => boolean
 	/** A PNG of the file, `size` wide: its Quick Look thumbnail, or its icon when it has none. */
 	readonly thumbnail: (path: string, size: number) => Effect.Effect<Option.Option<Uint8Array>>
 	/** The image (PNG, JPEG, whatever the system decodes) as `size` by `size` BGRA pixels. */

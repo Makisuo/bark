@@ -7,6 +7,7 @@
  */
 import {
 	AddressBarPlace,
+	AppIcon,
 	clampSidebarWidth,
 	clampWindowOpacity,
 	DEFAULT_SEARCH_ENGINE,
@@ -37,9 +38,16 @@ const LayoutJson = Schema.fromJsonString(
 		searchEngine: Schema.optionalKey(SearchEngine),
 		/** Off macOS, whether the sidebar draws the window's buttons. Missing from a layout saved before: it does. */
 		windowButtonsShown: Schema.optionalKey(Schema.Boolean),
+		/**
+		 * The Dock's icon on macOS. A string, so one a later Bark added and this one does not know falls back
+		 * to Bark's own rather than losing the rest of the layout. Missing from a layout saved before: Bark's.
+		 */
+		appIcon: Schema.optionalKey(Schema.String),
 	}),
 )
 const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
+const isAppIcon = Schema.is(AppIcon)
+const DEFAULT_APP_ICON: AppIcon = "Default"
 
 /** Where the address bar is until it is moved: at the top of the sidebar, as Arc has it. */
 const DEFAULT_ADDRESS_BAR: AddressBarPlace = "Sidebar"
@@ -55,8 +63,8 @@ const searchEngineOf = (engine: SearchEngine | undefined): SearchEngine =>
 
 /**
  * The sidebar's width, whether it shows, where the address bar is, how solid the window's backdrop is,
- * whether ⌘Q asks before quitting, where the address field searches and, off macOS, whether the window's
- * buttons show, kept across launches.
+ * whether ⌘Q asks before quitting, where the address field searches, off macOS whether the window's
+ * buttons show, and on macOS the Dock's icon, kept across launches.
  */
 export const savedLayout = {
 	name: "layout.json",
@@ -70,6 +78,7 @@ export const savedLayout = {
 				confirmQuit: true,
 				searchEngine: DEFAULT_SEARCH_ENGINE,
 				windowButtonsShown: true,
+				appIcon: DEFAULT_APP_ICON,
 			}),
 			onSome: (layout) => ({
 				...layout,
@@ -79,6 +88,10 @@ export const savedLayout = {
 				confirmQuit: layout.confirmQuit ?? true,
 				searchEngine: searchEngineOf(layout.searchEngine),
 				windowButtonsShown: layout.windowButtonsShown ?? true,
+				appIcon:
+					layout.appIcon !== undefined && isAppIcon(layout.appIcon)
+						? layout.appIcon
+						: DEFAULT_APP_ICON,
 			}),
 		}),
 	readable: wholly(decodeLayout),

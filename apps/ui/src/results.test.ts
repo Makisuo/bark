@@ -95,6 +95,7 @@ const browser: BrowserState = {
 	windowTranslucency: "Live",
 	confirmQuit: true,
 	searchEngine: { _tag: "Google" },
+	appIcon: "Default",
 }
 
 const archived = (id: string, title: string, url: string): ArchivedTab => ({

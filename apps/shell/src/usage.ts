@@ -122,6 +122,7 @@ const COUNTED = {
 	SetConfirmQuit: true,
 	SetWindowButtonsShown: true,
 	SetSearchEngine: true,
+	SetAppIcon: true,
 	ClearBrowsingData: true,
 } satisfies Record<ShellCommand["_tag"], boolean>
 
@@ -139,6 +140,7 @@ const commandDetail = Match.type<ShellCommand>().pipe(
 	// The engine's name only: a custom one's template is the user's own.
 	Match.tag("SetSearchEngine", ({ engine }) => ({ engine: engine._tag })),
 	Match.tag("ClearBrowsingData", ({ data }) => ({ range: data.range })),
+	Match.tag("SetAppIcon", ({ icon }) => ({ icon })),
 	Match.orElse(() => ({})),
 )
 

@@ -23,6 +23,7 @@ describe("savedLayout", () => {
 			confirmQuit: true,
 			searchEngine: { _tag: "Google" },
 			windowButtonsShown: true,
+			appIcon: "Default",
 		}
 		expect(savedLayout.read(undefined)).toEqual(first)
 		expect(savedLayout.read("{")).toEqual(first)
@@ -38,6 +39,7 @@ describe("savedLayout", () => {
 			confirmQuit: false,
 			searchEngine: { _tag: "Custom", template: "https://example.com/?q=%s" },
 			windowButtonsShown: false,
+			appIcon: "GoldOnyx",
 		} as const
 		expect(savedLayout.read(savedLayout.write(layout))).toEqual(layout)
 		const unified = { ...layout, addressBar: "Unified" } as const
@@ -57,6 +59,13 @@ describe("savedLayout", () => {
 
 	it("shows the window's buttons for a layout saved before they could be hidden", () => {
 		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').windowButtonsShown).toBe(true)
+	})
+
+	it("shows Bark's own icon for a layout saved before it could change, or with one this Bark does not know", () => {
+		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').appIcon).toBe("Default")
+		const later = savedLayout.read('{"sidebarWidth":300,"sidebarVisible":false,"appIcon":"Neon"}')
+		expect(later.appIcon).toBe("Default")
+		expect(later.sidebarVisible).toBe(false)
 	})
 
 	it("keeps the window solid for a layout saved before it could be see-through", () => {

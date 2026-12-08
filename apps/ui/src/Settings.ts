@@ -10,6 +10,8 @@
 import {
 	ActionId,
 	actionAvailable,
+	APP_ICONS,
+	AppIcon,
 	AddressBarPlace,
 	ARCHIVE_AFTER,
 	ArchiveAfter,
@@ -59,7 +61,7 @@ const SECTIONS: ReadonlyArray<{
 	readonly blurb: string
 }> = [
 	{ section: "General", glyph: "gear", tint: "graphite", blurb: "Browser, layout, tabs" },
-	{ section: "Appearance", glyph: "brush", tint: "pink", blurb: "Themes and mode" },
+	{ section: "Appearance", glyph: "brush", tint: "pink", blurb: "Themes, mode, app icon" },
 	{ section: "Profiles", glyph: "space", tint: "orange", blurb: "Spaces of your own" },
 	{ section: "Extensions", glyph: "puzzle", tint: "green", blurb: "Chrome Web Store" },
 	{ section: "Privacy", glyph: "lock", tint: "blue", blurb: "Usage and browsing data" },
@@ -148,6 +150,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedTheme: { id: ThemeId },
 	ClickedDeleteTheme: { id: ThemeId },
 	ClickedThemeMode: { mode: ThemeMode },
+	ClickedAppIcon: { icon: AppIcon },
 	ClickedProfile: { id: ProfileId },
 	ClickedProfileMore: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
 	UpdatedProfileName: { id: ProfileId, value: Schema.String },
@@ -605,6 +608,73 @@ const WindowOpacity = (h: H, browser: BrowserState) => {
 	)
 }
 
+/**
+ * The picture of an app icon in Settings: the alternates' renders, and Bark's own in the system's light or
+ * dark, as the Dock shows it. Rendered from the Icon Composer documents by `scripts/app-icons.sh`.
+ */
+export const appIconPicture = (icon: AppIcon, appearance: BrowserState["appearance"]) =>
+	`./app-icons/${icon === "Default" && appearance === "Dark" ? "Default-Dark" : icon}.webp`
+
+/** What the chosen icon is called: Bark's own is plain Bark, the others Bark and their name. */
+export const appIconTitle = (icon: AppIcon) => {
+	const name = APP_ICONS.find((each) => each.id === icon)?.name ?? "Bark"
+	return icon === "Default" ? name : `Bark ${name}`
+}
+
+/** On macOS, which icon the Dock shows: the chosen one large, and every one to pick from beneath it. */
+const AppIconGroup = (h: H, browser: BrowserState) => {
+	if (!isMac(browser)) return null
+	const chosen = browser.appIcon
+	return h.section.class("settings-group").children(
+		h.h3.class("settings-group-title").children("App icon"),
+		h.div.class("settings-card").children(
+			h.div.class("settings-row", "settings-app-icon-chosen").children(
+				h.img
+					.key(chosen)
+					.class("settings-app-icon-hero")
+					.attrs({ src: appIconPicture(chosen, browser.appearance), alt: "", draggable: "false" }),
+				h.div
+					.class("settings-row-text")
+					.children(
+						h.span.class("settings-row-label").children(appIconTitle(chosen)),
+						h.span
+							.class("settings-row-detail")
+							.children("Bark's icon in the Dock and the app switcher."),
+					),
+				h.div.class("settings-row-control").children(
+					h.button
+						.class("settings-button")
+						.attrs({ disabled: chosen === "Default" ? "" : undefined })
+						.on("click", SettingsMessage.ClickedAppIcon({ icon: "Default" }))
+						.children("Use Default"),
+				),
+			),
+			h.div
+				.class("settings-app-icons")
+				.attrs({ role: "radiogroup", "aria-label": "App icon" })
+				.children(
+					APP_ICONS.map(({ id, name }) =>
+						h.button
+							.class("settings-app-icon", id === chosen && "selected")
+							.attrs({ role: "radio", "aria-checked": String(id === chosen), title: name })
+							.on("click", SettingsMessage.ClickedAppIcon({ icon: id }))
+							.children(
+								h.span.class("settings-app-icon-picture").children(
+									h.img.attrs({
+										src: appIconPicture(id, browser.appearance),
+										alt: "",
+										draggable: "false",
+									}),
+									h.span.class("settings-app-icon-check").children(Icon(h, "check")),
+								),
+								h.span.class("settings-app-icon-name").children(name),
+							),
+					),
+				),
+		),
+	)
+}
+
 const Appearance = (h: H, browser: BrowserState) => {
 	const { theme } = shownTheme(browser)
 	const profile = activeProfileOf(browser)
@@ -626,6 +696,7 @@ const Appearance = (h: H, browser: BrowserState) => {
 				ActionButton(h, browser, "EditTheme", "Edit…"),
 			),
 		]),
+		AppIconGroup(h, browser),
 		profile?.private === true
 			? h.p
 					.class("settings-intro")
@@ -1331,6 +1402,10 @@ const SettingsNoDeps = SettingsDef.make({
 		ClickedTheme: ($, { id }) => $.run(send(ShellCommand.cases.SelectTheme.make({ id }))),
 		ClickedDeleteTheme: ($, { id }) => $.run(send(ShellCommand.cases.DeleteTheme.make({ id }))),
 		ClickedThemeMode: ($, { mode }) => $.run(send(ShellCommand.cases.SetThemeMode.make({ mode }))),
+		ClickedAppIcon: ($, { icon }) =>
+			$.model.browser?.appIcon === icon
+				? $.model
+				: $.run(send(ShellCommand.cases.SetAppIcon.make({ icon }))),
 		ClickedProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
 		ClickedProfileMore: ($, { id, x, y }) =>
 			$.run(send(ShellCommand.cases.ShowProfileMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),

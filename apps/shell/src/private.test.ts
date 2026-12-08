@@ -153,6 +153,7 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 	windowTranslucency: "Live",
 	confirmQuit: true,
 	searchEngine: { _tag: "Google" } as never,
+	appIcon: "Default",
 	toast: null,
 	windowButtons: "System",
 })

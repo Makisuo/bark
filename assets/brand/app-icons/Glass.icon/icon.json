@@ -1,0 +1,45 @@
+{
+	"fill": "none",
+	"groups": [
+		{
+			"layers": [
+				{
+					"image-name": "mark.svg",
+					"name": "mark"
+				}
+			],
+			"name": "Mark",
+			"position": {
+				"scale": 0.88,
+				"translation-in-points": [0, 0]
+			},
+			"shadow": {
+				"kind": "layer-color",
+				"opacity": 0.3
+			},
+			"specular": true,
+			"translucency": {
+				"enabled": true,
+				"value": 0.45
+			},
+			"blur-material": 0.5
+		},
+		{
+			"layers": [
+				{
+					"image-name": "bg.svg",
+					"name": "bg"
+				}
+			],
+			"name": "Background",
+			"specular": false,
+			"shadow": {
+				"kind": "none",
+				"opacity": 0
+			}
+		}
+	],
+	"supported-platforms": {
+		"squares": ["macOS"]
+	}
+}

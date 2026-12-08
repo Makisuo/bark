@@ -71,6 +71,7 @@ export const ActionId = Schema.Literals([
 	"RestartToUpdate",
 	"AddExtension",
 	"ManageExtensions",
+	"ChangeAppIcon",
 ])
 export type ActionId = typeof ActionId.Type
 
@@ -146,6 +147,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "RestartToUpdate", title: "Restart to Update", shortcut: null },
 	{ id: "AddExtension", title: "Add Extension…", shortcut: null },
 	{ id: "ManageExtensions", title: "Manage Extensions…", shortcut: null },
+	{ id: "ChangeAppIcon", title: "Change App Icon…", shortcut: null },
 ]
 
 export const actionOf = (id: ActionId): Action => {
@@ -169,110 +171,126 @@ export const privateOnScreen = (state: BrowserState): boolean =>
 export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 	const tab = activeTabOf(state)
 	const inPrivate = privateOnScreen(state)
-	return Match.value(id).pipe(
-		Match.whenOr(
-			"NewTab",
-			"OpenLocation",
-			"NewProfile",
-			"NewPrivateProfile",
-			"ToggleSidebar",
-			"SwitchAddressBar",
-			"ToggleFullScreen",
-			"OpenUiDevTools",
-			"ShowDownloads",
-			"ToggleAgentControl",
-			"InstallCommandLineTool",
-			"PlayIntro",
-			"ShowShortcuts",
-			"SendFeedback",
-			"ShowSettings",
-			"ClearBrowsingData",
-			"ClearCache",
-			"NewFolder",
-			"ManageExtensions",
-			() => true,
-		),
-		Match.whenOr(
-			"CloseTab",
-			"DuplicateTab",
-			"CopyUrl",
-			"CopyMarkdownUrl",
-			"Reload",
-			"ReloadWithoutCache",
-			"ClearCacheAndReload",
-			"ZoomIn",
-			"ZoomOut",
-			"ActualSize",
-			"ViewSource",
-			"Print",
-			"TakeScreenshot",
-			"TogglePin",
-			"ToggleFavorite",
-			"PictureInPicture",
-			"OpenDevTools",
-			"FindInPage",
-			"FindNext",
-			"FindPrevious",
-			() => tab !== undefined,
-		),
-		Match.when("ReopenClosedTab", () => state.closedTabs > 0),
-		Match.when("ClosePrivateProfile", () => state.profiles.some((each) => each.private)),
-		// The Private profile keeps nothing: no Archive, no theme of its own, nothing brought in from Arc,
-		// and no live folder signed in to GitHub.
-		Match.whenOr(
-			"EditTheme",
-			"ImportArcThemes",
-			"ImportFromArc",
-			"ImportBookmarks",
-			"ShowOnboarding",
-			"ShowArchive",
-			// Nothing installed while it is open would stay.
-			"AddExtension",
-			() => !inPrivate,
-		),
-		// Peek's page, kept as a tab; a Little Arc's moves into the main window before this is asked.
-		Match.when("OpenInTab", () => state.overlay?._tag === "Peek"),
-		// Favorites stay out of splits: their grid has no row to draw one in.
-		Match.when(
-			"SplitView",
-			() =>
-				tab !== undefined &&
-				tab.zone !== "Favorite" &&
-				splitTabsOf(state, tab).length < MAX_SPLIT_TABS,
-		),
-		Match.when("SeparateSplit", () => tab !== undefined && splitTabsOf(state, tab).length > 1),
-		Match.when("GoBack", () => tab?.canGoBack === true),
-		Match.when("GoForward", () => tab?.canGoForward === true),
-		Match.whenOr("NextTab", "PreviousTab", () => tab !== undefined && state.tabs.length > 1),
-		Match.when("NextProfile", () => state.profiles.at(-1)?.id !== state.activeProfileId),
-		Match.when("PreviousProfile", () => state.profiles.at(0)?.id !== state.activeProfileId),
-		Match.when("ClearToday", () => clearedToday(state.tabs, state.splits, state.activeTabId).length > 0),
-		Match.when("MakeDefaultBrowser", () => !state.defaultBrowser),
-		// A check the user started already says how it goes at the sidebar's foot; a quiet one running is
-		// joined, and from then on says how it goes too. With an update ready, checking shows the sidebar,
-		// where Restart to Update is.
-		Match.when(
-			"CheckForUpdates",
-			() =>
-				!(
-					state.update.manual &&
-					(state.update.status._tag === "Checking" || state.update.status._tag === "Downloading")
-				),
-		),
-		Match.when("RestartToUpdate", () => state.update.status._tag === "Ready"),
-		Match.when("ResetSidebarWidth", () => state.sidebarVisible && state.sidebarWidth !== SIDEBAR_WIDTH),
-		// One per profile: a second would show the same pull requests.
-		Match.when(
-			"NewPullRequestsFolder",
-			() =>
-				!inPrivate &&
-				!state.liveFolders.some(
-					(folder) =>
-						folder.profile === state.activeProfileId && folder.source === "GitHubPullRequests",
-				),
-		),
-		Match.exhaustive,
-	)
+	return Match.value(id)
+		.pipe(
+			Match.whenOr(
+				"NewTab",
+				"OpenLocation",
+				"NewProfile",
+				"NewPrivateProfile",
+				"ToggleSidebar",
+				"SwitchAddressBar",
+				"ToggleFullScreen",
+				"OpenUiDevTools",
+				"ShowDownloads",
+				"ToggleAgentControl",
+				"InstallCommandLineTool",
+				"PlayIntro",
+				"ShowShortcuts",
+				"SendFeedback",
+				"ShowSettings",
+				"ClearBrowsingData",
+				"ClearCache",
+				"NewFolder",
+				"ManageExtensions",
+				() => true,
+			),
+			Match.whenOr(
+				"CloseTab",
+				"DuplicateTab",
+				"CopyUrl",
+				"CopyMarkdownUrl",
+				"Reload",
+				"ReloadWithoutCache",
+				"ClearCacheAndReload",
+				"ZoomIn",
+				"ZoomOut",
+				"ActualSize",
+				"ViewSource",
+				"Print",
+				"TakeScreenshot",
+				"TogglePin",
+				"ToggleFavorite",
+				"PictureInPicture",
+				"OpenDevTools",
+				"FindInPage",
+				"FindNext",
+				"FindPrevious",
+				() => tab !== undefined,
+			),
+			Match.when("ReopenClosedTab", () => state.closedTabs > 0),
+			Match.when("ClosePrivateProfile", () => state.profiles.some((each) => each.private)),
+			// The Private profile keeps nothing: no Archive, no theme of its own, nothing brought in from Arc,
+			// and no live folder signed in to GitHub.
+			Match.whenOr(
+				"EditTheme",
+				"ImportArcThemes",
+				"ImportFromArc",
+				"ImportBookmarks",
+				"ShowOnboarding",
+				"ShowArchive",
+				// Nothing installed while it is open would stay.
+				"AddExtension",
+				() => !inPrivate,
+			),
+			// Peek's page, kept as a tab; a Little Arc's moves into the main window before this is asked.
+			Match.when("OpenInTab", () => state.overlay?._tag === "Peek"),
+			// Favorites stay out of splits: their grid has no row to draw one in.
+			Match.when(
+				"SplitView",
+				() =>
+					tab !== undefined &&
+					tab.zone !== "Favorite" &&
+					splitTabsOf(state, tab).length < MAX_SPLIT_TABS,
+			),
+			Match.when("SeparateSplit", () => tab !== undefined && splitTabsOf(state, tab).length > 1),
+			Match.when("GoBack", () => tab?.canGoBack === true),
+			Match.when("GoForward", () => tab?.canGoForward === true),
+			Match.whenOr("NextTab", "PreviousTab", () => tab !== undefined && state.tabs.length > 1),
+			Match.when("NextProfile", () => state.profiles.at(-1)?.id !== state.activeProfileId),
+			Match.when("PreviousProfile", () => state.profiles.at(0)?.id !== state.activeProfileId),
+			Match.when(
+				"ClearToday",
+				() => clearedToday(state.tabs, state.splits, state.activeTabId).length > 0,
+			),
+			Match.when("MakeDefaultBrowser", () => !state.defaultBrowser),
+			// A check the user started already says how it goes at the sidebar's foot; a quiet one running is
+			// joined, and from then on says how it goes too. With an update ready, checking shows the sidebar,
+			// where Restart to Update is.
+			Match.when(
+				"CheckForUpdates",
+				() =>
+					!(
+						state.update.manual &&
+						(state.update.status._tag === "Checking" ||
+							state.update.status._tag === "Downloading")
+					),
+			),
+			Match.when("RestartToUpdate", () => state.update.status._tag === "Ready"),
+			// The Dock is macOS's: where the system draws the window's buttons, not Bark.
+			Match.when(
+				"ChangeAppIcon",
+				() => state.windowButtons === "System" || state.windowButtons === "FullScreen",
+			),
+		)
+		.pipe(
+			Match.when(
+				"ResetSidebarWidth",
+				() => state.sidebarVisible && state.sidebarWidth !== SIDEBAR_WIDTH,
+			),
+			// One per profile: a second would show the same pull requests.
+			Match.when(
+				"NewPullRequestsFolder",
+				() =>
+					!inPrivate &&
+					!state.liveFolders.some(
+						(folder) =>
+							folder.profile === state.activeProfileId &&
+							folder.source === "GitHubPullRequests",
+					),
+			),
+			Match.exhaustive,
+		)
 }
 
 /** The action's name for the tab it would act on: `Unpin Tab` rather than `Pin or Unpin Tab`. */

@@ -54,6 +54,7 @@ describe("addressAnchor", () => {
 		windowTranslucency: "Live",
 		confirmQuit: true,
 		searchEngine: { _tag: "Google" },
+		appIcon: "Default",
 	} as const
 
 	it("hangs from the top bar's address, after the sidebar and the four buttons", () => {

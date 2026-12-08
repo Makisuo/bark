@@ -10612,6 +10612,141 @@ button.arc-card:disabled:active {
 	opacity: 1;
 }
 
+/*
+ * Settings ▸ Appearance ▸ App icon (`AppIconGroup`): the chosen icon large beside its name, and every icon
+ * beneath it, each tilting as a section's tile does when hovered, the chosen one ringed and ticked as the
+ * chosen theme is. The pictures carry the margin macOS draws icons with, so the ring sits inside them.
+ */
+.settings-app-icon-chosen {
+	min-height: 84px;
+}
+
+.settings-app-icon-hero {
+	flex-shrink: 0;
+	width: 64px;
+	height: 64px;
+	margin: -4px 0;
+	animation: settings-app-icon-in 460ms var(--spring-bouncy);
+}
+
+@keyframes settings-app-icon-in {
+	from {
+		opacity: 0;
+		transform: scale(0.6) rotate(8deg);
+	}
+}
+
+.settings-app-icons {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+	gap: 2px;
+	padding: 10px 8px;
+	border-top: 1px solid var(--line);
+}
+
+.settings-app-icon {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 5px;
+	padding: 8px 2px 6px;
+	border: 0;
+	border-radius: 10px;
+	background: transparent;
+	color: var(--text-muted);
+	font: inherit;
+	transition: background-color 120ms ease-out;
+}
+
+.settings-app-icon:hover {
+	background: var(--hover);
+}
+
+.settings-app-icon:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 1px;
+}
+
+.settings-app-icon-picture {
+	position: relative;
+	width: 52px;
+	height: 52px;
+	transition: transform 260ms var(--spring);
+}
+
+.settings-app-icon-picture img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 18%));
+}
+
+.settings-app-icon:hover .settings-app-icon-picture {
+	transform: scale(1.08) rotate(-4deg);
+}
+
+.settings-app-icon:active .settings-app-icon-picture {
+	transform: scale(0.94);
+	transition-duration: 90ms;
+}
+
+.settings-app-icon.selected .settings-app-icon-picture::after {
+	content: "";
+	position: absolute;
+	inset: 4px;
+	border-radius: 11px;
+	box-shadow:
+		0 0 0 2px var(--palette),
+		0 0 0 4px var(--accent);
+}
+
+.settings-app-icon-check {
+	position: absolute;
+	right: -1px;
+	bottom: -1px;
+	z-index: 1;
+	display: grid;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: var(--accent);
+	box-shadow: 0 0 0 2px var(--palette);
+	color: #fff;
+	transform: scale(0);
+	transition: transform 300ms var(--spring-bouncy);
+}
+
+.settings-app-icon-check .icon {
+	width: 11px;
+	height: 11px;
+}
+
+.settings-app-icon.selected .settings-app-icon-check {
+	transform: scale(1);
+}
+
+.settings-app-icon-name {
+	font-size: 11.5px;
+	white-space: nowrap;
+}
+
+.settings-app-icon.selected .settings-app-icon-name {
+	color: var(--text);
+	font-weight: 550;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.settings-app-icon-hero {
+		animation: none;
+	}
+
+	.settings-app-icon-picture,
+	.settings-app-icon-check {
+		transition: none;
+	}
+}
+
 .settings-profile-icon {
 	display: grid;
 	place-items: center;

@@ -3,7 +3,7 @@
 **Settings…** (⌘, or the Bark menu) opens a sheet over the page with its sections down the side: General
 (default browser, where the address bar goes, the sidebar, off macOS whether the window's buttons show, the search engine, how long Today tabs wait for the Archive, whether ⌘Q
 asks before quitting, import from Arc and from Chrome and its kind), Appearance (light, dark or auto, window
-opacity, edit theme, the active profile's theme and importing themes from Arc), Profiles (rename, switch, and
+opacity, edit theme, on macOS the app icon, the active profile's theme and importing themes from Arc), Profiles (rename, switch, and
 each one's menu for its icon, colour and delete), Extensions (open the Chrome Web Store, paste a store link
 or id to install it, add a popular one in a click, pin or remove what is installed), Privacy (share anonymous
 usage, privacy policy and clear browsing data), Agents (agent control, connected agents, the `bark` command)
@@ -27,6 +27,24 @@ are the app menu's accelerators, which work with its bar hidden). The choice is 
 
 `BARK_DRAWN_BUTTONS=1` makes a Bark run from this workspace on macOS draw its own buttons, as on Linux, with
 the traffic lights hidden, so the switch can be tried there; a packaged Bark ignores it.
+
+## App icon
+
+On macOS, Appearance ▸ **App icon** picks Bark's icon in the Dock and the app switcher, as Arc's does: Bark's
+own, or one of twelve alternates (Gold, Gold Onyx, Chrome, Chrome Onyx, Rose Gold, Pearl, Holo, Obsidian,
+Glass, Midnight, Ember and Forest). The chosen one shows large above the grid with **Use Default** beside it,
+and **Change App Icon…** in the Bark menu and the palette opens Settings there. It applies at once and at
+every launch, and is kept in `layout.json` (`appIcon`, Bark's own when missing or one this Bark does not
+know). Finder, Launchpad and the Applications folder keep Bark's own icon: macOS lets an app change only its
+Dock picture while it runs (`app.dock.setIcon`).
+
+Each icon is an Icon Composer document: Bark's own is `assets/brand/Bark.icon`, the alternates are in
+`assets/brand/app-icons`. The shell's build renders them with Xcode 26's `ictool` into
+`apps/shell/dist/dock-icons` (256 pixels; again only when a document changes), which the Mac app carries in
+its Resources (`scripts/pack-mac.sh`). A packaged Bark with its own icon chosen leaves the Dock to its bundle,
+which macOS draws in light, dark, clear or tinted; once another was shown, Bark's own comes back as a picture
+in the system's light or dark, and follows it (`apps/shell/src/app-icon.ts`). The pictures Settings shows are
+committed in `apps/ui/public/app-icons`; `scripts/app-icons.sh` renders them again after a document changes.
 
 Installing an extension asks first, as Chrome does, whether it comes from the Web Store's Add button or
 from Settings: "Add “Dark Reader”?", with what it can do in Chrome's words (read and change your data on

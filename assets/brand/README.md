@@ -15,6 +15,8 @@ icon is the full cut in ink on a plain white squircle.
   Ink on paper by default, paper on ink in dark mode, and a white mark in the clear and tinted modes, so
   macOS 26 can draw it in each. `scripts/pack-mac.sh` compiles it with `actool` into the app's
   `Assets.car` and a flat `.icns` for older macOS. Its `Assets/mark.svg` is `mark-color.svg`'s path.
+- `app-icons/`: the alternate app icons Settings ▸ Appearance offers on macOS, one Icon Composer document
+  each, with the mark and its background as SVG layers. See [App icon](../../docs/settings.md#app-icon).
 - `app-icon.svg`: 1024 macOS icon (824 squircle, shadow included), the light look flattened.
 - `app-icon.png`: `app-icon.svg` rendered at 1024 (`rsvg-convert -w 1024`); the Dock icon when run as
   `electron .`, and the Windows and Linux icon.

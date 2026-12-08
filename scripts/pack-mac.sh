@@ -123,6 +123,10 @@ xcrun actool assets/brand/Bark.icon --compile $WORK/icon --app-icon Bark --platf
 	--development-region en --output-partial-info-plist $WORK/icon-info.plist >/dev/null
 [[ -f $WORK/icon/Assets.car && -f $WORK/icon/Bark.icns ]] ||
 	{ echo "actool did not compile assets/brand/Bark.icon (it needs Xcode 26)" >&2; exit 1; }
+# The app icons Settings offers, as the Dock's pictures, which the shell's build rendered: each alternate,
+# and Bark's own in light and dark. They go in Resources/dock-icons (apps/shell/src/app-icon.ts).
+(( $(ls apps/shell/dist/dock-icons/*.png | wc -l) == $(ls -d assets/brand/app-icons/*.icon | wc -l) + 2 )) ||
+	{ echo "the shell's build did not render every app icon (it needs Xcode 26)" >&2; exit 1; }
 
 # --- Package and sign ----------------------------------------------------------------------------
 # The app goes into app.asar, but for what must be a real file: the haptics helper, which is spawned
@@ -136,7 +140,7 @@ bunx @electron/packager@18.4.4 $WORK/app Bark \
 	--platform=darwin --arch=$ARCH --electron-version=$ELECTRON_VERSION \
 	--download.mirrorOptions.mirror=https://github.com/castlabs/electron-releases/releases/download/ \
 	--out=$WORK/out --overwrite --no-prune --asar.unpack='{*.node,haptics}' \
-	--icon=$WORK/icon/Bark.icns --extra-resource=$WORK/ui --extra-resource=$WORK/cli/bark \
+	--icon=$WORK/icon/Bark.icns --extra-resource=$WORK/ui --extra-resource=apps/shell/dist/dock-icons --extra-resource=$WORK/cli/bark \
 	--app-bundle-id=dev.bark.browser --app-version=$VERSION \
 	--app-category-type=public.app-category.productivity \
 	--protocol=http --protocol-name="Web site URL" \

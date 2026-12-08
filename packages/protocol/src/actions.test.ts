@@ -93,6 +93,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	windowTranslucency: "Live",
 	confirmQuit: true,
 	searchEngine: { _tag: "Google" },
+	appIcon: "Default",
 	...overrides,
 })
 
@@ -130,6 +131,7 @@ describe("actionAvailable", () => {
 				"CheckForUpdates",
 				"AddExtension",
 				"ManageExtensions",
+				"ChangeAppIcon",
 			].toSorted(),
 		)
 	})

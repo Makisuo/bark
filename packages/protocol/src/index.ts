@@ -255,6 +255,44 @@ export const drawsOwnButtons = (buttons: WindowButtons): boolean =>
 	buttons === "Windows" || buttons === "Hidden"
 
 /**
+ * Bark's icon in the macOS Dock (Settings ▸ Appearance ▸ App icon): its own, or one of the alternates drawn
+ * after Arc's. Each is an Icon Composer document in `assets/brand`, rendered by the shell's build.
+ */
+export const AppIcon = Schema.Literals([
+	"Default",
+	"Gold",
+	"GoldOnyx",
+	"Chrome",
+	"ChromeOnyx",
+	"RoseGold",
+	"Pearl",
+	"Holo",
+	"Obsidian",
+	"Glass",
+	"Midnight",
+	"Ember",
+	"Forest",
+])
+export type AppIcon = typeof AppIcon.Type
+
+/** The app icons in the order Settings shows them, with their names. */
+export const APP_ICONS: ReadonlyArray<{ readonly id: AppIcon; readonly name: string }> = [
+	{ id: "Default", name: "Bark" },
+	{ id: "Gold", name: "Gold" },
+	{ id: "GoldOnyx", name: "Gold Onyx" },
+	{ id: "Chrome", name: "Chrome" },
+	{ id: "ChromeOnyx", name: "Chrome Onyx" },
+	{ id: "RoseGold", name: "Rose Gold" },
+	{ id: "Pearl", name: "Pearl" },
+	{ id: "Holo", name: "Holo" },
+	{ id: "Obsidian", name: "Obsidian" },
+	{ id: "Glass", name: "Glass" },
+	{ id: "Midnight", name: "Midnight" },
+	{ id: "Ember", name: "Ember" },
+	{ id: "Forest", name: "Forest" },
+]
+
+/**
  * How Bark becomes the default browser. `Direct`: it asks and the system switches, macOS after asking the
  * user to confirm. `Settings`: Windows lets no app make itself the default, so Bark opens Settings ▸
  * Default apps at its own page, where the user picks it for web links.
@@ -375,6 +413,8 @@ export const BrowserState = Schema.Struct({
 	confirmQuit: Schema.Boolean,
 	/** Where the address field searches what is not an address (Settings ▸ General). */
 	searchEngine: SearchEngine,
+	/** Bark's icon in the Dock, on macOS (Settings ▸ Appearance). */
+	appIcon: AppIcon,
 })
 export type BrowserState = typeof BrowserState.Type
 
@@ -627,6 +667,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	SetWindowButtonsShown: { shown: Schema.Boolean },
 	/** Searches with `engine` from now on; a `Custom` one that is not a search template is ignored. */
 	SetSearchEngine: { engine: SearchEngine },
+	/** On macOS, shows `icon` in the Dock from now on, and at every launch. */
+	SetAppIcon: { icon: AppIcon },
 	/**
 	 * Forgets what the active profile kept of browsing, as Settings ▸ Privacy chose it and confirmed: the
 	 * history and downloads list from `range`, and cookies with site data, and the cache, entirely.
