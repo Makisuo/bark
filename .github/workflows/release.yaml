@@ -114,6 +114,10 @@ jobs:
                   node-version: 22
             - name: Install dependencies
               run: bun install --frozen-lockfile
+            # The app icon is an Icon Composer document (assets/brand/Bark.icon), which only Xcode 26's
+            # actool compiles; the image defaults to an older Xcode.
+            - name: Select Xcode 26
+              run: sudo xcode-select -s $(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
             - name: Load the signing certificate and notary key
               env:
                   MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}

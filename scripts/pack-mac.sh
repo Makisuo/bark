@@ -114,12 +114,15 @@ bun build apps/cli/src/main.ts --compile --target=bun-darwin-$ARCH --outfile $WO
 codesign --force --options runtime --timestamp --entitlements apps/cli/entitlements.plist -s "$IDENTITY" $WORK/cli/bark
 
 # --- Icon --------------------------------------------------------------------------------------------
-mkdir -p $WORK/Bark.iconset
-for size in 16 32 128 256 512; do
-	sips -z $size $size assets/brand/app-icon.png --out $WORK/Bark.iconset/icon_${size}x${size}.png >/dev/null
-	sips -z $((size * 2)) $((size * 2)) assets/brand/app-icon.png --out $WORK/Bark.iconset/icon_${size}x${size}@2x.png >/dev/null
-done
-iconutil -c icns $WORK/Bark.iconset -o $WORK/Bark.icns
+# The Icon Composer document (assets/brand/Bark.icon) compiles to an asset catalog, which macOS 26 draws in
+# the appearance the user picked (light, dark, clear or tinted), and a flat Bark.icns for older macOS.
+# Needs Xcode 26's actool.
+mkdir -p $WORK/icon
+xcrun actool assets/brand/Bark.icon --compile $WORK/icon --app-icon Bark --platform macosx \
+	--target-device mac --minimum-deployment-target 12.0 --enable-on-demand-resources NO \
+	--development-region en --output-partial-info-plist $WORK/icon-info.plist >/dev/null
+[[ -f $WORK/icon/Assets.car && -f $WORK/icon/Bark.icns ]] ||
+	{ echo "actool did not compile assets/brand/Bark.icon (it needs Xcode 26)" >&2; exit 1; }
 
 # --- Package and sign ----------------------------------------------------------------------------
 # The app goes into app.asar, but for what must be a real file: the haptics helper, which is spawned
@@ -133,7 +136,7 @@ bunx @electron/packager@18.4.4 $WORK/app Bark \
 	--platform=darwin --arch=$ARCH --electron-version=$ELECTRON_VERSION \
 	--download.mirrorOptions.mirror=https://github.com/castlabs/electron-releases/releases/download/ \
 	--out=$WORK/out --overwrite --no-prune --asar.unpack='{*.node,haptics}' \
-	--icon=$WORK/Bark.icns --extra-resource=$WORK/ui --extra-resource=$WORK/cli/bark \
+	--icon=$WORK/icon/Bark.icns --extra-resource=$WORK/ui --extra-resource=$WORK/cli/bark \
 	--app-bundle-id=dev.bark.browser --app-version=$VERSION \
 	--app-category-type=public.app-category.productivity \
 	--protocol=http --protocol-name="Web site URL" \
@@ -141,6 +144,9 @@ bunx @electron/packager@18.4.4 $WORK/app Bark \
 APP=$WORK/out/Bark-darwin-$ARCH/Bark.app
 [[ -f $APP/Contents/Resources/app.asar && ! -e $APP/Contents/Resources/app ]] || { echo "Bark.app is not packed into app.asar" >&2; exit 1; }
 plutil -extract ElectronAsarIntegrity xml1 -o /dev/null $APP/Contents/Info.plist || { echo "Info.plist carries no hash of app.asar" >&2; exit 1; }
+# The asset catalog beside the .icns, named in Info.plist: macOS 26 prefers it, older macOS ignores it.
+cp $WORK/icon/Assets.car $APP/Contents/Resources/
+plutil -replace CFBundleIconName -string Bark $APP/Contents/Info.plist
 
 step "Flipping Electron's fuses"
 bun apps/shell/scripts/fuses.ts $APP
