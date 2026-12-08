@@ -85,6 +85,12 @@ export const Overlay = Schema.TaggedUnion({
 	EditProfile: { id: ProfileId, anchor: Rect },
 	/** The bottom bar's plus menu (new tab, new profile, theme, import), above the plus at `anchor`. */
 	NewMenu: { anchor: Rect },
+	/**
+	 * One of the browser's own menus (`BrowserState.menu`), opened over nothing else: a tab's or a
+	 * folder's from the sidebar. A menu opened from a popover (the site controls' "…") shows over it
+	 * without taking the overlay's place.
+	 */
+	Menu: {},
 	ArcImport: {},
 	/** The sheet that imports from Chrome and its kind (`BrowserState.chromiumImport` says how far it is). */
 	ChromiumImport: {},

@@ -99,6 +99,8 @@ const COUNTED = {
 	OpenLiveFolderItem: true,
 	ConnectLiveFolder: true,
 	ShowLiveFolderMenu: false,
+	ChooseMenuItem: false,
+	DismissMenu: false,
 	RestoreArchivedTab: true,
 	ForgetArchivedTab: true,
 	SetArchiveAfter: true,

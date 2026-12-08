@@ -131,6 +131,7 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: [],
 	peek: null,
+	menu: null,
 	littleArcs: [
 		{
 			id: LittleArcId.make("1"),

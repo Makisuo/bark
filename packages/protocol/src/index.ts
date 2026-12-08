@@ -18,6 +18,7 @@ import { FolderId, PinnedFolder } from "./folders.ts"
 import { AddressBarPlace } from "./sidebar.ts"
 import { LiveFolder, LiveFolderId } from "./live-folders.ts"
 import { MediaAction } from "./media.ts"
+import { MenuId, OpenMenu } from "./menu.ts"
 import {
 	Credentials,
 	Overlay,
@@ -328,6 +329,8 @@ export const BrowserState = Schema.Struct({
 	nowPlaying: Schema.Array(NowPlaying),
 	/** The page in Peek while `overlay` is `Peek`, or `null`. */
 	peek: Schema.NullOr(Peek),
+	/** The browser's own menu that is open (`menu.ts`), drawn in the overlay's view, or `null`. */
+	menu: Schema.NullOr(OpenMenu),
 	/** The open Little Arc windows, each with a toolbar that draws its own from this. */
 	littleArcs: Schema.Array(LittleArc),
 	/** Whether Bark is the system's default browser, which Make Default Browser offers to change. */
@@ -407,8 +410,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	ToggleFolderCollapsed: { id: FolderId },
 	/** Names the folder and stops editing its name; a name that is only spaces leaves it as it was. */
 	RenameFolder: { id: FolderId, name: Schema.String },
-	/** Opens the folder's native menu (rename, new folder in it, remove) at the pointer. */
-	ShowFolderMenu: { id: FolderId },
+	/** Opens the folder's menu (rename, new folder in it, remove) at `x`, `y`, where it was right-clicked. */
+	ShowFolderMenu: { id: FolderId, x: Schema.Int, y: Schema.Int },
 	/** Starts editing the folder's name in the sidebar, as Rename Folder… in its menu does. */
 	EditFolderName: { id: FolderId },
 	/**
@@ -509,8 +512,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	 * or closes it when it is open. An action run from it closes it.
 	 */
 	ShowNewMenu: { anchor: Rect },
-	/** Opens the tab's native context menu at the pointer. */
-	ShowTabMenu: { id: TabId },
+	/** Opens the tab's menu at `x`, `y`, where it was right-clicked. */
+	ShowTabMenu: { id: TabId, x: Schema.Int, y: Schema.Int },
 	/** Opens the rest of the active tab's site controls (site data, actual size) as a menu at `x`, `y`. */
 	ShowSiteMenu: { x: Schema.Int, y: Schema.Int },
 	SelectTheme: { id: ThemeId },
@@ -561,8 +564,12 @@ export const ShellCommand = Schema.TaggedUnion({
 	OpenLiveFolderItem: { id: LiveFolderId, url: Schema.String },
 	/** The folder's key: looks for a GitHub sign-in again, and says how to sign in when there is none. */
 	ConnectLiveFolder: { id: LiveFolderId },
-	/** Opens the live folder's native menu (refresh, remove) at the pointer. */
-	ShowLiveFolderMenu: { id: LiveFolderId },
+	/** Opens the live folder's menu (refresh, remove) at `x`, `y`, where it was right-clicked. */
+	ShowLiveFolderMenu: { id: LiveFolderId, x: Schema.Int, y: Schema.Int },
+	/** Runs the item `item` of the open menu `menu` (`BrowserState.menu`), which closes it. */
+	ChooseMenuItem: { menu: MenuId, item: Schema.Int },
+	/** Closes the open menu `menu` without choosing: Escape, a press outside it, or the window losing focus. */
+	DismissMenu: { menu: MenuId },
 	/** Opens the archived tab again as a Today tab, selected, and takes it out of the Archive. */
 	RestoreArchivedTab: { id: ArchivedTabId },
 	/** Takes the tab out of the Archive for good. */
@@ -692,6 +699,7 @@ export {
 	importFolderName,
 } from "./chromium.ts"
 export { Channel } from "./channels.ts"
+export { MenuEntry, MenuId, OpenMenu } from "./menu.ts"
 export { Toast, ToastKind } from "./toast.ts"
 export {
 	FeedbackDiagnostics,

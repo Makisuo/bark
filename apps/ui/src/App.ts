@@ -115,7 +115,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedMediaSound: { id: TabId },
 	ClickedMediaClose: { id: TabId },
 	MiddleClickedTab: { id: TabId },
-	RightClickedTab: { id: TabId },
+	RightClickedTab: { id: TabId, x: Schema.Finite, y: Schema.Finite },
 	ClickedNewTab: {},
 	ClickedReopenClosedTab: {},
 	ClickedNew: {},
@@ -140,14 +140,14 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedLiveFolderHeader: { id: LiveFolderId },
 	ClickedLiveFolderItem: { id: LiveFolderId, url: Schema.String },
 	ClickedLiveFolderKey: { id: LiveFolderId },
-	RightClickedLiveFolder: { id: LiveFolderId },
+	RightClickedLiveFolder: { id: LiveFolderId, x: Schema.Finite, y: Schema.Finite },
 	StartedDraggingTab: { id: TabId },
 	StartedDraggingFolder: { id: FolderId },
 	EndedDragging: {},
 	DraggedOver: { slot: DropSlot },
 	Dropped: { item: Dragged, slot: DropSlot },
 	ClickedFolderHeader: { id: FolderId },
-	RightClickedFolder: { id: FolderId },
+	RightClickedFolder: { id: FolderId, x: Schema.Finite, y: Schema.Finite },
 	DoubleClickedFolderName: { id: FolderId },
 	TypedFolderName: { value: Schema.String },
 	PressedEnterInFolderName: {},
@@ -824,7 +824,9 @@ const TabDragSource = <B extends ReturnType<H["li"]["class"]>>(builder: B, tab: 
 		.on("mouseup", ({ button }) =>
 			button === 1 ? AppMessage.MiddleClickedTab({ id: tab.id }) : undefined,
 		)
-		.on("contextmenu", AppMessage.RightClickedTab({ id: tab.id }), { preventDefault: true })
+		.on("contextmenu", ({ x, y }) => AppMessage.RightClickedTab({ id: tab.id, x, y }), {
+			preventDefault: true,
+		})
 
 interface Box {
 	readonly x: number
@@ -1326,7 +1328,9 @@ function FolderView(
 				.dropTarget({ accepts: [TAB_DRAG, FOLDER_DRAG], dropEffect: "move" })
 				.on("dragover", (box) => AppMessage.DraggedOver({ slot: slotAt(box) }))
 				.on("drop", (box) => droppedOn(box.data, slotAt(box)))
-				.on("contextmenu", AppMessage.RightClickedFolder({ id: folder.id }), { preventDefault: true })
+				.on("contextmenu", ({ x, y }) => AppMessage.RightClickedFolder({ id: folder.id, x, y }), {
+					preventDefault: true,
+				})
 				.style({ viewTransitionName: pane.named(folder.id) ? `folder-${folder.id}` : "none" })
 				.children(FolderHeading(h, folder, pane)),
 			// What it holds stays drawn while it is collapsed, folded to nothing, so it opens and closes
@@ -1435,7 +1439,9 @@ const LiveFolderView = (h: H, folder: LiveFolder, activeUrl: string | null) => {
 	return h.div
 		.key(folder.id)
 		.class("live-folder", folder.collapsed && "collapsed")
-		.on("contextmenu", AppMessage.RightClickedLiveFolder({ id: folder.id }), { preventDefault: true })
+		.on("contextmenu", ({ x, y }) => AppMessage.RightClickedLiveFolder({ id: folder.id, x, y }), {
+			preventDefault: true,
+		})
 		.children(
 			h.div.class("live-folder-header").children(
 				h.button
@@ -2504,7 +2510,8 @@ const AppNoDeps = AppDef.make({
 		ClickedMediaSound: ($, { id }) => $.run(send(ShellCommand.cases.ToggleTabMuted.make({ id }))),
 		ClickedMediaClose: ($, { id }) => $.run(send(ShellCommand.cases.DismissMedia.make({ id }))),
 		MiddleClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
-		RightClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.ShowTabMenu.make({ id }))),
+		RightClickedTab: ($, { id, x, y }) =>
+			$.run(send(ShellCommand.cases.ShowTabMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		ClickedNewTab: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "NewTab" }))),
 		ClickedReopenClosedTab: ($) => $.run(runAction("ReopenClosedTab")),
 		// The menu stands over the plus, so the shell is told where the plus is.
@@ -2557,8 +2564,10 @@ const AppNoDeps = AppDef.make({
 		ClickedLiveFolderItem: ($, { id, url }) =>
 			$.run(send(ShellCommand.cases.OpenLiveFolderItem.make({ id, url }))),
 		ClickedLiveFolderKey: ($, { id }) => $.run(send(ShellCommand.cases.ConnectLiveFolder.make({ id }))),
-		RightClickedLiveFolder: ($, { id }) =>
-			$.run(send(ShellCommand.cases.ShowLiveFolderMenu.make({ id }))),
+		RightClickedLiveFolder: ($, { id, x, y }) =>
+			$.run(
+				send(ShellCommand.cases.ShowLiveFolderMenu.make({ id, x: Math.round(x), y: Math.round(y) })),
+			),
 		ClickedGroupHeader: ($, { id }) => $.run(send(ShellCommand.cases.ToggleGroupCollapsed.make({ id }))),
 		ClickedCloseGroup: ($, { id }) => $.run(send(ShellCommand.cases.CloseGroup.make({ id }))),
 		// While a tab is dragged, the page's edges take it too, into Split View (`SplitDrop.ts`).
@@ -2596,7 +2605,8 @@ const AppNoDeps = AppDef.make({
 		Dropped: dropped,
 		ClickedFolderHeader: ($, { id }) =>
 			$.run(send(ShellCommand.cases.ToggleFolderCollapsed.make({ id }))),
-		RightClickedFolder: ($, { id }) => $.run(send(ShellCommand.cases.ShowFolderMenu.make({ id }))),
+		RightClickedFolder: ($, { id, x, y }) =>
+			$.run(send(ShellCommand.cases.ShowFolderMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		// The shell starts the edit, as it does from the menu, so the next state keeps it going.
 		DoubleClickedFolderName: ($, { id }) => $.run(send(ShellCommand.cases.EditFolderName.make({ id }))),
 		TypedFolderName: ($, { value }) => $.evolve({ folderName: value }),
