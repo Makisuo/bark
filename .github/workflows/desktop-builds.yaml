@@ -111,3 +111,6 @@ jobs:
                       release/Bark-*.tar.gz
                       release/latest*.yml
                   if-no-files-found: error
+                  # Only the release's Publish job reads it, in the same run; kept longer, releases fill the
+                  # storage quota.
+                  retention-days: 3
