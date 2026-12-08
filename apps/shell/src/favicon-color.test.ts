@@ -25,10 +25,19 @@ describe("mainColorOf", () => {
 		expect(mainColorOf(pixels, "rgba")).toBe("#00a050")
 	})
 
-	it("calls a black icon with a white glyph black", () => {
+	it("calls a black tile with a white glyph, as X's is, neutral: it reads on any card as it is", () => {
 		const pixels = bitmap(
-			...repeat(12, [0, 0, 0, 255] as const),
-			...repeat(4, [255, 255, 255, 255] as const),
+			...repeat(86, [0, 0, 0, 255] as const),
+			...repeat(14, [255, 255, 255, 255] as const),
+		)
+		expect(mainColorOf(pixels, "rgba")).toBe("#808080")
+	})
+
+	it("calls a lone black glyph black, with a few light pixels at its edges", () => {
+		const pixels = bitmap(
+			...repeat(20, [255, 255, 255, 0] as const),
+			...repeat(19, [0, 0, 0, 255] as const),
+			[200, 200, 200, 255],
 		)
 		expect(mainColorOf(pixels, "rgba")).toBe("#000000")
 	})

@@ -13,6 +13,15 @@ const HUES = 24
 /** Below this share of the opaque pixels, an icon's colour is an accent on black or white, not its own. */
 const MIN_CHROMATIC_SHARE = 0.08
 
+/**
+ * From this share of a black-and-white icon's opaque pixels, its lesser half is a glyph on a tile of the
+ * other (X's white X on black), not stray edge pixels: the icon carries its own contrast.
+ */
+const MIN_TWO_TONE_SHARE = 0.1
+
+/** The colour of an icon that reads on any card as it is, neither light nor dark (`iconTone` in the UI). */
+const NEUTRAL = hexOf({ r: 128, g: 128, b: 128 })
+
 interface Pixel {
 	readonly r: number
 	readonly g: number
@@ -46,8 +55,10 @@ const average = (pixels: ReadonlyArray<Pixel>): ThemeColor => {
 
 /**
  * The colour an icon reads as: the fullest hue among its vivid pixels, or, for an icon that is all black,
- * white and grey (X's, Notion's), whichever of its dark and light halves covers more of it. `null` for an
- * icon with no opaque pixels.
+ * white and grey, whichever of its dark and light halves covers more of it. A black-and-white tile with a
+ * glyph of the other tone (X's, Notion's) reads as neutral grey instead, so the UI does not invert it as
+ * it does a lone black or white glyph that would vanish on a card of its own tone. `null` for an icon with
+ * no opaque pixels.
  */
 export const mainColorOf = (bitmap: Uint8Array, order: PixelOrder): ThemeColor | null => {
 	const opaque: Array<Pixel> = []
@@ -81,6 +92,7 @@ export const mainColorOf = (bitmap: Uint8Array, order: PixelOrder): ThemeColor |
 	}
 	const dark = opaque.filter((pixel) => saturationAndLightness(pixel).l < 0.5)
 	const light = opaque.filter((pixel) => saturationAndLightness(pixel).l >= 0.5)
+	if (Math.min(dark.length, light.length) / opaque.length >= MIN_TWO_TONE_SHARE) return NEUTRAL
 	return average(dark.length >= light.length ? dark : light)
 }
 
@@ -171,8 +183,7 @@ export const svgColorOf = (svg: string): ThemeColor | null => {
 		})
 		return s >= 0.25 && l >= 0.12 && l <= 0.92
 	})
-	if (vivid.length === 0 && named.length > 0 && ADAPTIVE_SVG.test(svg))
-		return hexOf({ r: 128, g: 128, b: 128 })
+	if (vivid.length === 0 && named.length > 0 && ADAPTIVE_SVG.test(svg)) return NEUTRAL
 	const pool = vivid.length > 0 ? vivid : named
 	const counts = new Map<ThemeColor, number>()
 	for (const hex of pool) counts.set(hex, (counts.get(hex) ?? 0) + 1)
