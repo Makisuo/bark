@@ -20,13 +20,24 @@
 	/* Film grain: monochrome noise that an overlay blend turns into light and dark specks. */
 	--noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.4' intercept='-0.7'/%3E%3CfeFuncG type='linear' slope='2.4' intercept='-0.7'/%3E%3CfeFuncB type='linear' slope='2.4' intercept='-0.7'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 	--text: light-dark(#2c1a11, #f8ece2);
-	--text-muted: light-dark(rgb(44 26 17 / 55%), rgb(248 236 226 / 55%));
-	--line: light-dark(rgb(44 26 17 / 10%), rgb(255 255 255 / 10%));
-	--hover: light-dark(rgb(255 255 255 / 32%), rgb(255 255 255 / 7%));
-	--pressed: light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 11%));
-	--card: light-dark(#fff, rgb(255 255 255 / 15%));
-	--card-shadow: light-dark(0 1px 2px rgb(66 30 12 / 10%), 0 0 0 0.5px rgb(66 30 12 / 6%));
-	--field: light-dark(rgb(255 255 255 / 38%), rgb(255 255 255 / 8%));
+	--text-muted: light-dark(rgb(44 26 17 / 68%), rgb(248 236 226 / 68%));
+	--line: color-mix(in srgb, var(--text) 12%, transparent);
+	--hover: light-dark(rgb(255 255 255 / 38%), rgb(255 255 255 / 10%));
+	--pressed: light-dark(rgb(255 255 255 / 54%), rgb(255 255 255 / 16%));
+	--card: light-dark(rgb(255 255 255 / 84%), rgb(255 255 255 / 18%));
+	--card-shadow:
+		0 1px 3px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 22%)),
+		0 0 0 0.5px light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 10%)),
+		inset 0 0.5px 0 light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 14%));
+	--field: light-dark(rgb(255 255 255 / 46%), rgb(255 255 255 / 10%));
+	--field-shadow:
+		0 0 0 0.5px light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 8%)),
+		inset 0 0.5px 0 light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 10%));
+	/* Hairline and soft drop shadow round the inset page, so it floats on the theme's colour as Arc's does. */
+	--page-shadow:
+		0 0 0 0.5px light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%)),
+		0 1px 3px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 28%)),
+		0 4px 14px light-dark(rgb(0 0 0 / 7%), rgb(0 0 0 / 24%));
 	--accent: light-dark(var(--cedar), #e9895f);
 	--palette: light-dark(#fffaf6, #2f1e16);
 	--palette-dim: light-dark(rgb(44 26 17 / 14%), rgb(0 0 0 / 34%));
@@ -271,13 +282,39 @@ ul {
 	--bar-muted: var(--text-muted);
 	--bar-hover: var(--hover);
 	--bar-pressed: var(--pressed);
-	--bar-scheme: normal;
+	--bar-scheme: inherit;
 	/* Where the page's top edge is: under the top bar, or at the inset with the address in the sidebar (`pageTopOf`). */
 	--page-top: 42px;
 	display: flex;
 	height: 100%;
 	isolation: isolate;
 	color: var(--text);
+}
+
+/*
+ * With the top bar on, the bar and the page read as one floating card: this sits behind both, at the same
+ * 8px inset and 10px round corners, and casts the hairline and soft shadow onto the theme around them.
+ */
+.app:not(.address-in-sidebar)::before {
+	content: "";
+	position: fixed;
+	top: 8px;
+	right: 8px;
+	bottom: 8px;
+	left: var(--sidebar-width);
+	border-radius: 10px;
+	corner-shape: round;
+	box-shadow: var(--page-shadow);
+	pointer-events: none;
+	transition: left 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.app.sidebar-hidden:not(.address-in-sidebar)::before {
+	left: 8px;
+}
+
+.app.resizing:not(.address-in-sidebar)::before {
+	transition: none;
 }
 
 /*
@@ -403,6 +440,7 @@ ul {
 	height: 44px;
 	padding: 0 4px 10px;
 	border-radius: 10px 10px 0 0;
+	corner-shape: round;
 	background: var(--bar);
 	color: var(--bar-text);
 	color-scheme: var(--bar-scheme);
@@ -940,6 +978,7 @@ ul {
 
 .sidebar .address:not(.editing) {
 	background: var(--field);
+	box-shadow: var(--field-shadow);
 }
 
 .sidebar .address-site {
@@ -1109,6 +1148,7 @@ ul {
 	height: 48px;
 	border-radius: 12px;
 	background: var(--field);
+	box-shadow: var(--field-shadow);
 	transition:
 		background-color 160ms ease-out,
 		box-shadow 200ms ease-out,
@@ -1130,13 +1170,13 @@ ul {
  */
 .favorite.active .favorite-select {
 	background: light-dark(
-		color-mix(in srgb, var(--ring) 6%, rgb(255 255 255 / 92%)),
-		color-mix(in srgb, var(--ring) 16%, rgb(255 255 255 / 20%))
+		color-mix(in srgb, var(--ring) 6%, rgb(255 255 255 / 88%)),
+		color-mix(in srgb, var(--ring) 14%, rgb(255 255 255 / 22%))
 	);
 	box-shadow:
-		0 0 0 5px color-mix(in srgb, var(--ring) 18%, transparent),
-		0 4px 12px -2px color-mix(in srgb, var(--ring) 35%, rgb(0 0 0 / 25%)),
-		inset 0 1px 0 light-dark(rgb(255 255 255 / 60%), rgb(255 255 255 / 14%));
+		0 0 0 5px color-mix(in srgb, var(--ring) 16%, transparent),
+		0 4px 12px -2px color-mix(in srgb, var(--ring) 30%, rgb(0 0 0 / 22%)),
+		inset 0 1px 0 light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 16%));
 }
 
 @property --sheen {
@@ -1215,6 +1255,26 @@ ul {
 .favorite.active .favicon {
 	scale: 1.08;
 	filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 22%));
+}
+
+/*
+ * A white monochrome favicon (such as GitHub's dark-mode icon) would vanish on a light theme's white
+ * card, and a black one dims on a dark theme: invert them to the theme's ink so they always read clearly.
+ */
+.app.theme-light .favorite.icon-light .favicon {
+	filter: invert(0.88);
+}
+
+.app.theme-light .favorite.icon-light.active .favicon {
+	filter: invert(0.88) drop-shadow(0 1px 1.5px rgb(0 0 0 / 18%));
+}
+
+.app.theme-dark .favorite.icon-dark .favicon {
+	filter: invert(1);
+}
+
+.app.theme-dark .favorite.icon-dark.active .favicon {
+	filter: invert(1) drop-shadow(0 1px 1.5px rgb(0 0 0 / 28%));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1354,7 +1414,7 @@ ul {
 }
 
 .tab.active .tab-close:hover {
-	background: light-dark(rgb(44 26 17 / 7%), rgb(255 255 255 / 10%));
+	background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 /*
@@ -1791,6 +1851,18 @@ ul {
 	position: relative;
 	flex: 0 1 0;
 	min-width: 0;
+	border-radius: 10px;
+	corner-shape: round;
+}
+
+/*
+ * Each page floats on the theme's colour with a subtle hairline and soft shadow, matching the web view's
+ * 10px round corners. With the top bar on, a single page shares the outer card's frame (`.app::before`),
+ * while each pane of a split draws its own.
+ */
+.app.address-in-sidebar .split-pane,
+.split-pane:not(:only-child) {
+	box-shadow: var(--page-shadow);
 }
 
 /*
@@ -1802,6 +1874,7 @@ ul {
 	inset: 0;
 	overflow: hidden;
 	border-radius: 10px;
+	corner-shape: round;
 	background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
@@ -1846,6 +1919,7 @@ ul {
 	gap: 8px;
 	padding: 24px;
 	border-radius: 10px;
+	corner-shape: round;
 	background: color-mix(in srgb, var(--text) 5%, transparent);
 	text-align: center;
 	pointer-events: auto;
@@ -1896,6 +1970,7 @@ ul {
 	position: absolute;
 	inset: -3px;
 	border-radius: 13px;
+	corner-shape: round;
 	box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
@@ -1953,6 +2028,7 @@ ul {
 	display: grid;
 	place-items: center;
 	border-radius: 0 0 10px 10px;
+	corner-shape: round;
 	background: var(--bar);
 	color: var(--bar-text);
 	color-scheme: var(--bar-scheme);
@@ -1963,9 +2039,10 @@ ul {
 	left: 8px;
 }
 
-/* With no top bar over it, it is a card of its own, rounded all round. */
+/* With no top bar over it, it is a card of its own, rounded all round and framed on the theme. */
 .app.address-in-sidebar .empty-page {
 	border-radius: 10px;
+	box-shadow: var(--page-shadow);
 }
 
 .app.resizing .empty-page {
@@ -3559,9 +3636,10 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	left: var(--page-left);
 	overflow: hidden;
 	border-radius: 10px;
+	corner-shape: round;
 	background:
 		linear-gradient(light-dark(rgb(255 255 255 / 34%), rgb(255 255 255 / 9%))), var(--backdrop-solid);
-	box-shadow: 0 0 0 0.5px light-dark(rgb(0 0 0 / 8%), rgb(255 255 255 / 8%));
+	box-shadow: var(--page-shadow);
 	animation: te-fade 180ms ease-out;
 	transition: opacity 140ms ease-in;
 }
@@ -4202,7 +4280,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	margin: 2px 0 4px;
 	padding: 0 8px;
 	border-radius: 8px;
-	color: color-mix(in srgb, var(--text) 72%, transparent);
+	color: color-mix(in srgb, var(--text) 82%, transparent);
 	font-size: 14px;
 	font-weight: 650;
 	letter-spacing: -0.01em;
@@ -4310,7 +4388,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	font-size: 11px;
 	font-weight: 550;
 	letter-spacing: 0;
-	color: color-mix(in srgb, var(--text) 55%, transparent);
+	color: var(--text-muted);
 }
 
 /* The profile icons the picker offers (`PROFILE_GLYPHS`), drawn as the other glyphs are. */
@@ -9271,6 +9349,16 @@ button.arc-card:disabled:active {
 	position: fixed;
 	inset: 0;
 	color: var(--text);
+}
+
+.little-arc::after {
+	content: "";
+	position: fixed;
+	inset: 40px 8px 8px;
+	border-radius: 8px;
+	corner-shape: round;
+	box-shadow: var(--page-shadow);
+	pointer-events: none;
 }
 
 .little-arc .backdrop {

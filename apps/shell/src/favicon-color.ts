@@ -134,14 +134,17 @@ export const largestIcoImage = (bytes: Uint8Array): IcoImage | null => {
 }
 
 const HEX_COLOR = /#([0-9a-f]{6}|[0-9a-f]{3})\b/gi
+const NAMED_PAINT = /\b(?:fill|stroke|stop-color)\s*(?:=\s*["']?|:\s*)(white|black)\b/gi
+const ADAPTIVE_SVG = /prefers-color-scheme\s*:/i
 
 /**
  * An SVG icon's colour, from the colours its markup names: the one named most among the vivid ones, or
- * among them all when none is. Its `<style>` for dark mode can name others; the light ones come first in
- * every icon seen so far, and a tie goes to the first named.
+ * among them all when none is (including named `white` and `black` paints, as GitHub's dark favicon
+ * uses). A monochrome SVG that already switches with `prefers-color-scheme` reads as neutral grey, so
+ * its ring stays monochrome without the UI inverting it again.
  */
 export const svgColorOf = (svg: string): ThemeColor | null => {
-	const named = [...svg.matchAll(HEX_COLOR)].map(([, digits = ""]) =>
+	const hexes = [...svg.matchAll(HEX_COLOR)].map(([, digits = ""]) =>
 		hexOf(
 			digits.length === 3
 				? {
@@ -156,6 +159,10 @@ export const svgColorOf = (svg: string): ThemeColor | null => {
 					},
 		),
 	)
+	const paints = [...svg.matchAll(NAMED_PAINT)].map(([, word = ""]) =>
+		word.toLowerCase() === "white" ? hexOf({ r: 255, g: 255, b: 255 }) : hexOf({ r: 0, g: 0, b: 0 }),
+	)
+	const named = [...hexes, ...paints]
 	const vivid = named.filter((hex) => {
 		const { s, l } = saturationAndLightness({
 			r: Number.parseInt(hex.slice(1, 3), 16),
@@ -164,6 +171,8 @@ export const svgColorOf = (svg: string): ThemeColor | null => {
 		})
 		return s >= 0.25 && l >= 0.12 && l <= 0.92
 	})
+	if (vivid.length === 0 && named.length > 0 && ADAPTIVE_SVG.test(svg))
+		return hexOf({ r: 128, g: 128, b: 128 })
 	const pool = vivid.length > 0 ? vivid : named
 	const counts = new Map<ThemeColor, number>()
 	for (const hex of pool) counts.set(hex, (counts.get(hex) ?? 0) + 1)

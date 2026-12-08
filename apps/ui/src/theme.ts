@@ -125,7 +125,7 @@ export const themeStyle = (backdrop: Backdrop): Record<string, string> => {
 		"--backdrop-solid": averageColor(colors),
 		"--grain": grainOpacity(backdrop.grain).toFixed(3),
 		"--text": css(text),
-		"--text-muted": css(text, 0.55),
+		"--text-muted": css(text, 0.68),
 		"--accent": css(accent),
 		"--palette": light
 			? css({ h: base.h, s: tint * 0.6, l: 0.985 })
@@ -286,4 +286,18 @@ export const tintStyle = (tint: ThemeColor) => {
 				})
 			: css({ h: 0, s: 0, l: scheme === "Light" ? 0.16 : 0.9 })
 	return { "--tint-light": ring("Light"), "--tint-dark": ring("Dark") }
+}
+
+/**
+ * Whether a Favorite's icon is monochrome light or dark, and would vanish against a card of the same
+ * tone (a white GitHub icon on a light card, or a black one on a dark card). Vivid and mid-tone icons
+ * read on either side, and return `null`.
+ */
+export const iconTone = (tint: ThemeColor | null): Scheme | null => {
+	if (tint === null) return null
+	const { s, l } = hslOfHex(tint)
+	if (s >= 0.2) return null
+	if (l >= 0.85) return "Light"
+	if (l <= 0.22) return "Dark"
+	return null
 }

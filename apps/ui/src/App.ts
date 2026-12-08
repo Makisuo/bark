@@ -91,7 +91,7 @@ import {
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
 import { addressPath, barStyle } from "./top-bar.ts"
 import { TAB_DRAG } from "./SplitDrop.ts"
-import { accentOf, shownTheme, shownWindowOpacity, themeStyle, tintStyle } from "./theme.ts"
+import { accentOf, iconTone, shownTheme, shownWindowOpacity, themeStyle, tintStyle } from "./theme.ts"
 
 /** The drag type a Pinned folder carries while it is dragged. */
 const FOLDER_DRAG = "application/x-bark-folder"
@@ -941,8 +941,9 @@ const FavoriteTile = (h: H, tab: Tab, index: number, count: number, pane: Pane) 
 	)
 }
 
-const FavoriteTileOf = (h: H, tab: Tab, index: number, pane: Pane, drop: string | false) =>
-	DraggableTab(
+const FavoriteTileOf = (h: H, tab: Tab, index: number, pane: Pane, drop: string | false) => {
+	const tone = iconTone(tab.tint)
+	return DraggableTab(
 		h.li
 			.key(tab.id)
 			.class(
@@ -951,6 +952,8 @@ const FavoriteTileOf = (h: H, tab: Tab, index: number, pane: Pane, drop: string 
 				drivenOf(pane, tab) && "driven",
 				tab.loading && "loading",
 				tab.tint !== null && "tinted",
+				tone === "Light" && "icon-light",
+				tone === "Dark" && "icon-dark",
 				drop,
 			),
 		tab,
@@ -965,6 +968,7 @@ const FavoriteTileOf = (h: H, tab: Tab, index: number, pane: Pane, drop: string 
 			.on("click", AppMessage.ClickedTab({ id: tab.id }))
 			.children(Favicon(h, tab)),
 	)
+}
 
 /** Whether an agent is acting on the tab, which the sidebar marks so the user can see it. */
 const drivenOf = (pane: Pane, tab: Tab) => pane.driving.includes(tab.id)
@@ -2566,10 +2570,12 @@ const AppNoDeps = AppDef.make({
 			),
 		),
 	],
-	view: (h, model) =>
-		h.div
+	view: (h, model) => {
+		const { backdrop } = shownTheme(model.browser)
+		return h.div
 			.class(
 				"app",
+				backdrop.scheme === "Dark" ? "theme-dark" : "theme-light",
 				model.browser?.sidebarVisible === false && "sidebar-hidden",
 				model.browser !== null && model.browser.windowButtons !== "System" && "own-buttons",
 				model.browser?.addressBar === "Sidebar" && "address-in-sidebar",
@@ -2577,7 +2583,7 @@ const AppNoDeps = AppDef.make({
 				model.splitResize !== null && "resizing-split",
 			)
 			.style({
-				...themeStyle(shownTheme(model.browser).backdrop),
+				...themeStyle(backdrop),
 				"--sidebar-width": `${model.browser?.sidebarWidth ?? SIDEBAR_WIDTH}px`,
 			})
 			.children(
@@ -2597,7 +2603,8 @@ const AppNoDeps = AppDef.make({
 							activeTab(model.browser) === undefined &&
 							EmptyPage(h, model.browser),
 					),
-			),
+			)
+	},
 })
 
 export const App = AppNoDeps.pipe(

@@ -5,6 +5,7 @@ import {
 	backdropFill,
 	colorAtPad,
 	hapticOf,
+	iconTone,
 	movedColors,
 	nearestHandle,
 	nextColor,
@@ -146,6 +147,16 @@ describe("tintStyle", () => {
 		const style = tintStyle(hexOf({ r: 0, g: 0, b: 0 }))
 		expect(style["--tint-dark"]).toBe("hsl(0.0 0.0% 90.0%)")
 		expect(style["--tint-light"]).toBe("hsl(0.0 0.0% 16.0%)")
+	})
+})
+
+describe("iconTone", () => {
+	it("marks monochrome white and black icons, and leaves vivid and mid-tone ones alone", () => {
+		expect(iconTone(hexOf({ r: 255, g: 255, b: 255 }))).toBe("Light")
+		expect(iconTone(hexOf({ r: 36, g: 41, b: 46 }))).toBe("Dark")
+		expect(iconTone(hexOf({ r: 128, g: 128, b: 128 }))).toBeNull()
+		expect(iconTone(hexOf({ r: 29, g: 155, b: 240 }))).toBeNull()
+		expect(iconTone(null)).toBeNull()
 	})
 })
 
