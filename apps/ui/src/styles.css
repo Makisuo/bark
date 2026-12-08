@@ -598,6 +598,19 @@ ul {
 	padding-left: 4px;
 }
 
+/*
+ * Off macOS with the window's buttons hidden (Settings ▸ General) and the address in the bar over the page,
+ * the sidebar's top row would hold nothing: it goes, and the tabs start the page's 8px inset down, level
+ * with the top bar. In Unified the row is not drawn at all and the sidebar keeps its room under the bar.
+ */
+.app.no-window-buttons:not(.address-in-sidebar):not(.address-unified) .titlebar {
+	display: none;
+}
+
+.app.no-window-buttons:not(.address-in-sidebar):not(.address-unified) .sidebar {
+	padding-top: 2px;
+}
+
 .app.resizing .top-bar {
 	transition:
 		background-color 200ms,

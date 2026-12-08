@@ -195,6 +195,7 @@ import {
 	splitBounds,
 	tabBounds,
 	toastBounds,
+	windowButtonsOf,
 } from "./layout.ts"
 import { markdownLink } from "./markdown.ts"
 import { edgeColorOf, PAGE_EDGE_HEIGHT } from "./page-color.ts"
@@ -414,6 +415,12 @@ const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
  * hidden, so `background` is the default there.
  */
 const WINDOW_MODE = process.env.BARK_WINDOW
+/**
+ * `BARK_DRAWN_BUTTONS=1` has a Bark run from this workspace on macOS draw its own window buttons, as it
+ * does on Linux and Windows, with the traffic lights hidden, so that path (and hiding them) can be tried
+ * there. A packaged Bark ignores it.
+ */
+const DRAWN_BUTTONS_FOR_DEVELOPMENT = process.env.BARK_DRAWN_BUTTONS === "1"
 
 /** Dragging on the theme editor edits the theme many times a second; it is written once it rests. */
 const THEME_SAVE_DELAY_MS = 300
@@ -687,6 +694,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let confirmQuit = restoredLayout.confirmQuit
 		/** Where the address field searches what is not an address (Settings ▸ General). */
 		let searchEngine = restoredLayout.searchEngine
+		/** Whether the UI draws the window's buttons rather than macOS's traffic lights: off macOS. */
+		const drawnButtons =
+			process.platform !== "darwin" || (!desktop.isPackaged && DRAWN_BUTTONS_FOR_DEVELOPMENT)
+		/**
+		 * Whether the UI shows the buttons it draws (Settings ▸ General), which a tiling window manager's
+		 * user does without: its keys move, resize and close the window.
+		 */
+		let windowButtonsShown = restoredLayout.windowButtonsShown
 		/** What the user typed or pasted, as the address it opens or the search it makes. */
 		const resolve = (input: string) => resolveInput(input, searchEngine)
 		/**
@@ -782,15 +797,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const tints = new Map<string, ThemeColor | null | undefined>()
 		let sidebarVisible = restoredLayout.sidebarVisible
 		let sidebarWidth = restoredLayout.sidebarWidth
-		/** The unified full-width top bar is offered on Windows and Linux, not macOS. */
-		const allowUnified = process.platform !== "darwin"
+		/**
+		 * The unified full-width top bar is offered where Bark draws the window's buttons (Windows and Linux,
+		 * or `BARK_DRAWN_BUTTONS`), not under macOS's traffic lights.
+		 */
+		const allowUnified = drawnButtons
 		/** Where navigation and the address are: the sidebar's top, a bar over the page, or the unified top bar. */
 		let addressBar = normalizeAddressBar(restoredLayout.addressBar, allowUnified)
 		/**
 		 * Whether the traffic lights show: with the sidebar, and over a top bar, which leaves them room.
 		 * With neither, Arc hides them, since they would sit over the page.
 		 */
-		const buttonsVisible = () => sidebarVisible || addressBar !== "Sidebar"
+		const buttonsVisible = () => !drawnButtons && (sidebarVisible || addressBar !== "Sidebar")
 		/**
 		 * A profile's first launch opens on the intro, over everything from the window's first frame, and
 		 * the intro goes on into the onboarding. It is marked seen as it starts, so one that goes wrong is
@@ -1108,8 +1126,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			confirmQuit,
 			searchEngine,
 			toast: overlayFits === "Toast" ? toast : null,
-			windowButtons:
-				process.platform !== "darwin" ? "Windows" : window.isFullScreen() ? "FullScreen" : "System",
+			windowButtons: windowButtonsOf({
+				drawn: drawnButtons,
+				shown: windowButtonsShown,
+				fullScreen: window.isFullScreen(),
+			}),
 		})
 
 		/**
@@ -1279,12 +1300,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					windowOpacity,
 					confirmQuit,
 					searchEngine,
+					windowButtonsShown,
 				}),
 			)
 
 		const setConfirmQuit = (confirm: boolean) => {
 			if (confirm === confirmQuit) return
 			confirmQuit = confirm
+			publish()
+			saveLayout()
+		}
+
+		/** Applied at once: the UI draws the buttons, so the window itself is left as it is. */
+		const setWindowButtonsShown = (shown: boolean) => {
+			if (shown === windowButtonsShown) return
+			windowButtonsShown = shown
 			publish()
 			saveLayout()
 		}
@@ -5287,6 +5317,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					saveLayout()
 				},
 				SetConfirmQuit: ({ confirm }) => setConfirmQuit(confirm),
+				SetWindowButtonsShown: ({ shown }) => setWindowButtonsShown(shown),
 				SetSearchEngine: ({ engine }) => setSearchEngine(engine),
 				ClearBrowsingData: ({ data }) => clearBrowsingData(profile, data),
 			})

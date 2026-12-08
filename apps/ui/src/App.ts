@@ -1847,7 +1847,8 @@ const FeedbackButton = (h: H, open: boolean) =>
 /**
  * The unified top chrome bar (Windows and Linux): a full-width strip in the window's theme colour carrying
  * navigation on the left, a centred address pill in the middle, and pinned extensions with the window's
- * caption buttons on the right. The sidebar and the page start flush underneath it.
+ * caption buttons on the right, unless the user hid them (Settings ▸ General): the bar's three columns
+ * keep the address centred either way. The sidebar and the page start flush underneath it.
  */
 const UnifiedBar = (h: H, model: AppModel) => {
 	const browser = model.browser
@@ -1930,9 +1931,14 @@ const UnifiedBar = (h: H, model: AppModel) => {
 						.children(h.span.class("address-rim").children(h.i, h.i), h.b, h.b),
 				),
 		),
-		h.div
-			.class("unified-bar-end")
-			.children(browser !== null && PinnedExtensions(h, browser), CaptionButtons(h)),
+		h.div.class("unified-bar-end").children(
+			browser !== null && PinnedExtensions(h, browser),
+			Match.value(browser?.windowButtons ?? "Windows").pipe(
+				Match.whenOr("System", "FullScreen", "Windows", () => CaptionButtons(h)),
+				Match.when("Hidden", () => null),
+				Match.exhaustive,
+			),
+		),
 	)
 }
 
@@ -2143,14 +2149,17 @@ const Sidebar = (h: H, model: AppModel) => {
 			.children(
 				// Room for the traffic lights, or the sidebar's own in full screen, where macOS hides them, and
 				// off macOS, where the system's would sit over the page's top right; with
-				// the address in the sidebar, navigation too, and the address under them.
-				// In Unified mode the top bar carries them across the window, so Favorites start at the top.
+				// the address in the sidebar, navigation too, and the address under them. In Unified mode the
+				// top bar carries them across the window, so Favorites start at the top. Off macOS with the
+				// buttons hidden there is nothing here but navigation, and with the address on top the row is
+				// not drawn at all (`.app.no-window-buttons`), so the tabs move up.
 				!unified &&
 					h.div.class("titlebar").children(
 						Match.value(browser?.windowButtons ?? "System").pipe(
 							Match.when("System", () => h.div.class("traffic-lights")),
 							Match.when("FullScreen", () => WindowButtons(h)),
 							Match.when("Windows", () => CaptionButtons(h)),
+							Match.when("Hidden", () => null),
 							Match.exhaustive,
 						),
 						addressInSidebar && [h.div.class("spacer"), ...NavButtons(h, model)],
@@ -2686,6 +2695,7 @@ const AppNoDeps = AppDef.make({
 				backdrop.scheme === "Dark" ? "theme-dark" : "theme-light",
 				model.browser?.sidebarVisible === false && "sidebar-hidden",
 				model.browser !== null && model.browser.windowButtons !== "System" && "own-buttons",
+				model.browser?.windowButtons === "Hidden" && "no-window-buttons",
 				model.browser?.addressBar === "Sidebar" && "address-in-sidebar",
 				model.browser?.addressBar === "Unified" && "address-unified",
 				model.resizeFrom !== null && "resizing",

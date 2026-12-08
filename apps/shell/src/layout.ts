@@ -1,4 +1,18 @@
-import { CONTENT_INSET, PEEK_HEADER_HEIGHT, paneSpans, SPLIT_GAP } from "@bark/protocol"
+import { CONTENT_INSET, PEEK_HEADER_HEIGHT, paneSpans, SPLIT_GAP, type WindowButtons } from "@bark/protocol"
+
+/**
+ * Who draws the window's buttons (`BrowserState.windowButtons`). Where the UI draws its own (`drawn`: off
+ * macOS) the user can hide them; macOS's traffic lights stay, and the sidebar stands in for them only in
+ * full screen, where macOS hides them.
+ */
+export const windowButtonsOf = (window: {
+	readonly drawn: boolean
+	readonly shown: boolean
+	readonly fullScreen: boolean
+}): WindowButtons => {
+	if (window.drawn) return window.shown ? "Windows" : "Hidden"
+	return window.fullScreen ? "FullScreen" : "System"
+}
 
 export interface Bounds {
 	readonly x: number

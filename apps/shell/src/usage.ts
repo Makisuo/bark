@@ -120,6 +120,7 @@ const COUNTED = {
 	// Sent at each step of the slider as it is dragged.
 	SetWindowOpacity: false,
 	SetConfirmQuit: true,
+	SetWindowButtonsShown: true,
 	SetSearchEngine: true,
 	ClearBrowsingData: true,
 } satisfies Record<ShellCommand["_tag"], boolean>

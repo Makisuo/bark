@@ -42,6 +42,8 @@ Environment variables for development:
 - `BARK_UI_URL`: load the UI from a dev server instead of `apps/ui/dist` (not in a packaged Bark).
 - `BARK_WINDOW`: `background` shows the window without focus, `hidden` never shows it (for `bark launch`).
 - `BARK_CONTROL=0` or `1`: turn agent control off or on for this launch, whatever Settings says.
+- `BARK_DRAWN_BUTTONS=1`: on macOS, draw the window's buttons as on Linux and Windows, with the traffic lights
+  hidden, to try Settings ▸ General ▸ Show window buttons (not in a packaged Bark).
 - `BARK_UPDATE_URL`: read updates from this feed instead of the latest release's (a packaged Bark only, and
   only a feed on this machine: `localhost`, `127.0.0.1` or `[::1]`).
 - `BARK_UPDATES=0`: turn updates off.

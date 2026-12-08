@@ -17,7 +17,7 @@ const BAR_PADDING = 4
 /**
  * With the sidebar hidden the bar starts at the window's edge, under the traffic lights, and its buttons
  * stand in past them: `.app.sidebar-hidden .top-bar`'s `padding-left`. Where the sidebar draws the
- * buttons (full screen, and off macOS) there are none.
+ * buttons (full screen, and off macOS) or none are shown there are none.
  */
 const BAR_PADDING_UNDER_LIGHTS = 68
 /**
@@ -107,6 +107,7 @@ export const addressAnchor = (
 						Match.when("System", () => BAR_PADDING_UNDER_LIGHTS),
 						Match.when("FullScreen", () => BAR_PADDING),
 						Match.when("Windows", () => BAR_PADDING + CAPTION_BUTTONS_WIDTH),
+						Match.when("Hidden", () => BAR_PADDING),
 						Match.exhaustive,
 					)
 			return {
