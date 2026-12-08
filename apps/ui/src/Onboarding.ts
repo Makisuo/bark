@@ -774,6 +774,9 @@ const ChromiumReady = (h: H, model: OnboardingModel, profiles: ReadonlyArray<Chr
 						on: selection.history,
 					}),
 			),
+		picked.bookmarks === 0 &&
+			picked.bookmarksProblem !== null &&
+			h.p.class("ob-note").children(picked.bookmarksProblem),
 		h.p.class("ob-note").children(Icon(h, "lock"), "Passwords and sign-ins stay where they are."),
 		h.footer.class("ob-footer").children(NotNow(h), PrimaryButton(h, primaryOf(model))),
 	]
@@ -965,8 +968,15 @@ const REHEARSED_LIBRARY: ArcLibrary = {
 
 /** Two profiles, so the step draws its choice of them too, and both of what one brings. */
 const REHEARSED_PROFILES: ReadonlyArray<ChromiumProfile> = [
-	{ id: "chrome", browser: "Chrome", name: "Person 1", bookmarks: 1, history: true },
-	{ id: "edge", browser: "Edge", name: "Profile 1", bookmarks: 0, history: true },
+	{
+		id: "chrome",
+		browser: "Chrome",
+		name: "Person 1",
+		bookmarks: 1,
+		bookmarksProblem: null,
+		history: true,
+	},
+	{ id: "edge", browser: "Edge", name: "Profile 1", bookmarks: 0, bookmarksProblem: null, history: true },
 ]
 
 const REHEARSED_CHROMIUM_DONE: ChromiumDone = {

@@ -3,6 +3,7 @@ import { FolderId, TabId } from "@bark/protocol"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+	bookmarksOfFiles,
 	bookmarksPlan,
 	faviconsOf,
 	historyOf,
@@ -58,6 +59,31 @@ describe("parseBookmarks", () => {
 	it("is null for a file that is not bookmarks", () => {
 		expect(parseBookmarks("[]", "Chrome")).toBeNull()
 		expect(parseBookmarks("nope", "Chrome")).toBeNull()
+	})
+})
+
+describe("bookmarksOfFiles", () => {
+	it("brings the account's bookmarks into the same folders as the local ones", () => {
+		const { bookmarks, unreadable } = bookmarksOfFiles(
+			[fixture("Bookmarks.linux.json"), fixture("AccountBookmarks.json")],
+			"Chrome",
+		)
+		expect(unreadable).toBe(false)
+		expect(bookmarks.map(({ url, folders }) => [url, folders.map(({ name }) => name)])).toEqual([
+			["https://wiki.archlinux.org/", ["Imported from Chrome"]],
+			["https://github.com/", ["Imported from Chrome", "Dev"]],
+			["https://mail.example.com/inbox", ["Imported from Chrome"]],
+			["https://news.example.com/", ["Imported from Chrome", "Reading"]],
+			["https://recipes.example.com/", ["Imported from Chrome", "Other bookmarks"]],
+		])
+	})
+
+	it("keeps what one file has when another cannot be read, and says one could not", () => {
+		const { bookmarks, unreadable } = bookmarksOfFiles([null, fixture("AccountBookmarks.json")], "Chrome")
+		expect(unreadable).toBe(true)
+		expect(bookmarks).toHaveLength(3)
+		expect(bookmarksOfFiles(["nope"], "Chrome")).toEqual({ bookmarks: [], unreadable: true })
+		expect(bookmarksOfFiles([], "Chrome")).toEqual({ bookmarks: [], unreadable: false })
 	})
 })
 

@@ -1,7 +1,99 @@
 import { describe, expect, it } from "vitest"
+import { Effect, FileSystem } from "effect"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { faviconRowsIn, historyRowsIn } from "./chromium-import.ts"
+import { faviconRowsIn, historyRowsIn, scanHomes } from "./chromium-import.ts"
 import { historyOf } from "./chromium.ts"
+import { chromiumHomesOf } from "./places.ts"
+
+const FIXTURES = join(import.meta.dirname, "fixtures")
+const fixture = (name: string) => readFileSync(join(FIXTURES, name), "utf8")
+
+/**
+ * Scans a fake Linux home, `~/.config/google-chrome` holding `files` (paths from `User Data`), as the
+ * import does on a Linux computer.
+ */
+const scanLinuxHome = (files: Readonly<Record<string, string>>) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const home = yield* fs.makeTempDirectoryScoped({ prefix: "bark-linux-home-" })
+		const userData = join(home, ".config", "google-chrome")
+		for (const [path, text] of Object.entries(files)) {
+			yield* fs.makeDirectory(join(userData, path, ".."), { recursive: true })
+			yield* fs.writeFileString(join(userData, path), text)
+		}
+		const homes = chromiumHomesOf("linux", { home, localAppData: "", configHome: join(home, ".config") })
+		return (yield* scanHomes(homes)).profiles.map(({ name, bookmarks, bookmarksProblem, history }) => ({
+			name,
+			bookmarks,
+			bookmarksProblem,
+			history,
+		}))
+	}).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromise)
+
+const LINUX_LOCAL_STATE = JSON.stringify({
+	profile: {
+		info_cache: { Default: { name: "Person 1" }, "Profile 1": { name: "Work" } },
+		last_used: "Profile 1",
+	},
+})
+
+describe("scanHomes", () => {
+	it("counts the bookmarks of a Linux Chrome profile, in the shape Chrome writes them", async () => {
+		const profiles = await scanLinuxHome({
+			"Local State": LINUX_LOCAL_STATE,
+			"Default/Bookmarks": fixture("Bookmarks.linux.json"),
+			"Default/History": "",
+		})
+		expect(profiles).toEqual([{ name: "Person 1", bookmarks: 2, bookmarksProblem: null, history: true }])
+	})
+
+	it("counts the bookmarks Chrome keeps in the signed-in account (AccountBookmarks), not only the local ones", async () => {
+		const profiles = await scanLinuxHome({
+			"Local State": LINUX_LOCAL_STATE,
+			"Profile 1/Bookmarks": fixture("BookmarksEmpty.json"),
+			"Profile 1/AccountBookmarks": fixture("AccountBookmarks.json"),
+			"Profile 1/History": "",
+		})
+		expect(profiles).toEqual([{ name: "Work", bookmarks: 3, bookmarksProblem: null, history: true }])
+	})
+
+	it("counts the local and the account bookmarks of a profile that has both", async () => {
+		const profiles = await scanLinuxHome({
+			"Local State": LINUX_LOCAL_STATE,
+			"Default/Bookmarks": fixture("Bookmarks.linux.json"),
+			"Default/AccountBookmarks": fixture("AccountBookmarks.json"),
+		})
+		expect(profiles).toEqual([{ name: "Person 1", bookmarks: 5, bookmarksProblem: null, history: false }])
+	})
+
+	it("says so when a profile's bookmarks are there but cannot be read, rather than counting none", async () => {
+		const profiles = await scanLinuxHome({
+			"Local State": LINUX_LOCAL_STATE,
+			"Default/Bookmarks": '{ "roots": { "bookmark_bar": { "children": [ { "name": "Cut sh',
+			"Default/History": "",
+		})
+		expect(profiles).toEqual([
+			{
+				name: "Person 1",
+				bookmarks: 0,
+				bookmarksProblem: "Couldn't read Chrome's bookmarks file.",
+				history: true,
+			},
+		])
+	})
+
+	it("passes over a profile with nothing at all, and needs no AccountBookmarks", async () => {
+		const profiles = await scanLinuxHome({
+			"Local State": LINUX_LOCAL_STATE,
+			"Default/Bookmarks": fixture("BookmarksEmpty.json"),
+			"Profile 1/Bookmarks": fixture("Bookmarks.linux.json"),
+		})
+		expect(profiles).toEqual([{ name: "Work", bookmarks: 2, bookmarksProblem: null, history: false }])
+	})
+})
 
 /** Chrome's `History` and `Favicons` tables, as much of them as the import reads. */
 const database = () => {

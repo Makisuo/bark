@@ -17,6 +17,8 @@ export const ChromiumProfile = Schema.Struct({
 	name: Schema.String,
 	/** How many bookmarks it has, folders not counted. */
 	bookmarks: Schema.Int,
+	/** A sentence when its bookmarks are there but could not be read, which the sheet shows; else `null`. */
+	bookmarksProblem: Schema.NullOr(Schema.String),
 	/** Whether it keeps a browsing history the import can read. */
 	history: Schema.Boolean,
 })
