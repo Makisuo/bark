@@ -393,9 +393,12 @@ interface DeviceChoice {
 	readonly label: string
 }
 
-/** A page asking which device to connect to; `asker` is who asks, as a chooser names them. */
+/**
+ * A page asking which device to connect to, or which passkey to sign in with; `asker` is who asks, as a
+ * chooser names them.
+ */
 export interface DeviceRequest {
-	readonly kind: "Bluetooth" | "Hid" | "Usb" | "Serial"
+	readonly kind: "Bluetooth" | "Hid" | "Usb" | "Serial" | "Passkey"
 	readonly asker: string
 	readonly devices: ReadonlyArray<DeviceChoice>
 }

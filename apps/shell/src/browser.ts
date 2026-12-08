@@ -3086,6 +3086,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Match.when("Hid", () => `${asker} wants to connect to a device`),
 						Match.when("Usb", () => `${asker} wants to connect to a USB device`),
 						Match.when("Serial", () => `${asker} wants to connect to a serial port`),
+						Match.when("Passkey", () => `Sign in to ${asker} with a passkey`),
 						Match.exhaustive,
 					),
 					choices: devices,

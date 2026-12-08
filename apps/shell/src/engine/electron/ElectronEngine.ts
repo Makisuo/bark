@@ -28,6 +28,7 @@ import {
 	loadAllExtensions,
 	uninstallExtension,
 } from "electron-chrome-web-store"
+import { existsSync } from "node:fs"
 import { release } from "node:os"
 import { join } from "node:path"
 import { Asked, appNameOf, appSchemeOf, askedFor } from "../../permissions.ts"
@@ -91,6 +92,12 @@ const MEDIA_PRELOAD = join(import.meta.dirname, "media-preload.cjs")
 const EXTENSION_PRELOAD = join(import.meta.dirname, "extension-preload.cjs")
 /** How long a Web Bluetooth request scans before the devices found are offered. */
 const BLUETOOTH_SCAN_MS = 2_000
+
+/**
+ * The keychain group Touch ID passkeys are kept in: Bark's team and bundle id, as the
+ * `keychain-access-groups` entitlement `scripts/pack-mac.sh` signs Bark.app with names it.
+ */
+const WEBAUTHN_KEYCHAIN_GROUP = "S6GNBR7Z39.dev.bark.browser.webauthn"
 /** The bridge agents' scripts call the browser through (`code-preload.ts`). */
 const CODE_PRELOAD = join(import.meta.dirname, "code-preload.cjs")
 const CODE_CALL = "bark:code-call"
@@ -751,7 +758,7 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			{ useSystemPicker: true },
 		)
 		const chooseDevice = (
-			kind: "Hid" | "Usb" | "Serial",
+			kind: "Hid" | "Usb" | "Serial" | "Passkey",
 			url: string | undefined,
 			devices: ReadonlyArray<{ id: string; label: string }>,
 			answer: (id: string | undefined) => void,
@@ -795,6 +802,24 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 					label: displayName ?? portName,
 				})),
 				(id) => callback(id ?? ""),
+			)
+		})
+		/**
+		 * Which of a site's Touch ID passkeys to sign in with. Electron cancels a sign-in that finds a passkey
+		 * when nothing answers this, even when only one passkey is found, so one is chosen without asking.
+		 */
+		native.on("select-webauthn-account", (event, { relyingPartyId, accounts, frame }, callback) => {
+			event.preventDefault()
+			const [only] = accounts
+			if (accounts.length === 1 && only !== undefined) return callback(only.credentialId)
+			chooseDevice(
+				"Passkey",
+				frame?.url ?? `https://${relyingPartyId}`,
+				accounts.map(({ credentialId, name, displayName }) => ({
+					id: credentialId,
+					label: name ?? displayName ?? "Passkey",
+				})),
+				(id) => callback(id ?? null),
 			)
 		})
 		/**
@@ -1216,6 +1241,16 @@ export const ElectronEngine = Layer.effect(
 	Engine,
 	Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
+		// Touch ID signs in to sites with passkeys kept in the keychain. Only a Bark.app packed with its
+		// provisioning profile is signed with the keychain group (`scripts/pack-mac.sh`); elsewhere sites
+		// are told there is no Touch ID rather than failing on it.
+		if (
+			process.platform === "darwin" &&
+			app.isPackaged &&
+			existsSync(join(process.resourcesPath, "..", "embedded.provisionprofile"))
+		) {
+			app.configureWebAuthn({ touchID: { keychainAccessGroup: WEBAUTHN_KEYCHAIN_GROUP } })
+		}
 		yield* widevineReady
 		yield* floatPictureInPicture
 		const context = yield* Effect.context<never>()

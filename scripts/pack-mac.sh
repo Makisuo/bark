@@ -23,6 +23,11 @@
 # castlabs' client, which `uvx` runs (https://docs.astral.sh/uv/; castlabs ships it only for Python). Without them it is left unsigned for VMP, and
 # protected video does not play in it; a release (not a --dry-run) refuses that.
 # --dry-run signs everything and notarizes nothing.
+#
+# Touch ID signs in to sites with passkeys Bark keeps in the keychain (apps/shell/src/engine/electron/
+# ElectronEngine.ts). That needs the app signed with a keychain group, an entitlement macOS honors only with
+# a provisioning profile for dev.bark.browser embedded in the app (without one it kills the app at launch).
+# The Developer ID profile is apps/shell/macos/Bark.provisionprofile; without it Bark packs with no Touch ID.
 set -euo pipefail
 
 DRY_RUN=
@@ -172,6 +177,24 @@ codesign -d --entitlements :- "$HELPER" > $WORK/helper.plist 2>/dev/null
 /usr/libexec/PlistBuddy -c 'Set :com.apple.security.cs.disable-library-validation true' $WORK/helper.plist 2>/dev/null ||
 	/usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' $WORK/helper.plist
 codesign -d --entitlements :- $APP > $WORK/app.plist 2>/dev/null
+PROFILE=apps/shell/macos/Bark.provisionprofile
+if [[ -f $PROFILE ]]; then
+	# An entitlement the profile does not allow gets the app killed at launch, so check it first.
+	security cms -D -i $PROFILE > $WORK/profile.plist
+	TEAM=$(plutil -extract TeamIdentifier.0 raw -o - $WORK/profile.plist)
+	[[ $(plutil -extract 'Entitlements.com\.apple\.application-identifier' raw -o - $WORK/profile.plist) == $TEAM.dev.bark.browser ]] ||
+		{ echo "$PROFILE is not for dev.bark.browser" >&2; exit 1; }
+	[[ $(plutil -extract ExpirationDate raw -o - $WORK/profile.plist) > $(date -u +%Y-%m-%dT%H:%M:%SZ) ]] ||
+		{ echo "$PROFILE has expired" >&2; exit 1; }
+	cp $PROFILE $APP/Contents/embedded.provisionprofile
+	plist() { /usr/libexec/PlistBuddy -c "$1" $WORK/app.plist }
+	plist "Add :com.apple.application-identifier string $TEAM.dev.bark.browser"
+	plist "Add :com.apple.developer.team-identifier string $TEAM"
+	plist "Add :keychain-access-groups array"
+	plist "Add :keychain-access-groups:0 string $TEAM.dev.bark.browser.webauthn"
+else
+	step "No provisioning profile at $PROFILE: Touch ID will not sign in to sites in this build"
+fi
 codesign --force --options runtime --timestamp --entitlements $WORK/helper.plist -s "$IDENTITY" "$HELPER"
 codesign --force --options runtime --timestamp --entitlements $WORK/app.plist -s "$IDENTITY" $APP
 [[ $(codesign -d --entitlements - "$HELPER" 2>&1) == *disable-library-validation* ]] ||
