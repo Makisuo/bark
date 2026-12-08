@@ -728,14 +728,31 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const tabOfContents = new Map<PageId, TabId>()
 		let lastTabId = 0
 		/** The icons that are `data:` URLs, which the UI loads from the shell instead (`favicons.ts`). */
-		const icons = makeIcons()
+		const icons = makeIcons<Session>()
 		engine.serveUi(ICON_SCHEME, (request) => {
 			const source = icons.source(request.url)
-			return source === undefined
-				? Effect.succeed(new Response(null, { status: 404 }))
-				: Effect.promise(() => fetch(source))
+			if (source === undefined) return Effect.succeed(new Response(null, { status: 404 }))
+			const { src, owner } = source
+			// A web icon is fetched in its tab's session, with its cookies, so a site behind a sign-in gives it.
+			const fetched =
+				owner === undefined ? Effect.promise(() => fetch(src)) : owner.fetch(src).pipe(Effect.orDie)
+			return fetched.pipe(
+				Effect.map((response) =>
+					response.ok
+						? new Response(response.body, {
+								headers: {
+									"content-type": response.headers.get("content-type") ?? "",
+									"cache-control": "private, max-age=86400",
+								},
+							})
+						: new Response(null, { status: 404 }),
+				),
+				Effect.catchDefect(() => Effect.succeed(new Response(null, { status: 502 }))),
+			)
 		})
-		const iconUrl = (src: string | null) => (src === null ? null : icons.url(src))
+		/** The URL the UI shows an icon with; a web one is fetched in `session`, the profile's it belongs to. */
+		const iconUrl = (src: string | null, session: Session) =>
+			src === null ? null : icons.url(src, { key: session.partition, value: session })
 		/** What each tab last looked like, which it shows while it wakes (`snapshots.ts`). */
 		const snapshots = makeSnapshots()
 		engine.serveUi(SNAPSHOT_SCHEME, (request) => {
@@ -888,7 +905,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				title: titleOf(open),
 				zone,
 				folder,
-				favicon: iconUrl(open.favicon),
+				favicon: iconUrl(open.favicon, open.profile.session),
 				tint: zone === "Favorite" ? tintOf(open) : null,
 				color: open.color,
 				loading: contents?.isLoading() ?? false,
@@ -940,7 +957,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 									id: open.id,
 									title: titleOf(open),
 									url: urlOf(open),
-									favicon: iconUrl(open.favicon),
+									favicon: iconUrl(open.favicon, open.profile.session),
 									audible: contents.isAudible(),
 									muted: contents.isMuted(),
 									heardAt: open.heardAt,
@@ -1091,7 +1108,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const showing = overlay?._tag === "Archive" || overlay?._tag === "Palette"
 			return {
 				after,
-				tabs: showing ? archived.map((tab) => ({ ...tab, favicon: iconUrl(tab.favicon) })) : [],
+				tabs: showing
+					? archived.map((tab) => ({ ...tab, favicon: iconUrl(tab.favicon, profile.session) }))
+					: [],
 			}
 		}
 
@@ -1117,7 +1136,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				profile: little.owner.id,
 				url: alive ? contents.url() : "",
 				title: alive ? contents.title() : "",
-				favicon: iconUrl(little.favicon),
+				favicon: iconUrl(little.favicon, little.owner.session),
 				loading: alive && contents.isLoading(),
 				canGoBack: alive && contents.canGoBack(),
 				canGoForward: alive && contents.canGoForward(),
@@ -1127,12 +1146,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Arc's library with its icons served by the shell, as the tabs' are. */
 		const shownLibrary = (library: ArcLibrary): ArcLibrary => {
-			const item = (each: ArcItem): ArcItem => ({ ...each, favicon: iconUrl(each.favicon) })
+			const item = (each: ArcItem): ArcItem => ({
+				...each,
+				favicon: iconUrl(each.favicon, profile.session),
+			})
 			return {
 				...library,
 				favorites: library.favorites.map(item),
 				spaces: library.spaces.map((space) => ({ ...space, pinned: space.pinned.map(item) })),
-				extensions: library.extensions.map((each) => ({ ...each, icon: iconUrl(each.icon) })),
+				extensions: library.extensions.map((each) => ({
+					...each,
+					icon: iconUrl(each.icon, profile.session),
+				})),
 			}
 		}
 
