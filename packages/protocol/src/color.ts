@@ -80,7 +80,7 @@ export const hslOfHex = (hex: ThemeColor): Hsl => hslOf(rgbOf(hex))
 export const hexOfHsl = (hsl: Hsl): ThemeColor => hexOf(rgbOfHsl(hsl))
 
 /** Light themes keep their colours pale, dark ones deep, so text reads on them either way. */
-export const SCHEME_LIGHTNESS = { Light: [0.72, 0.93], Dark: [0.1, 0.26] } as const
+export const SCHEME_LIGHTNESS = { Light: [0.7, 0.93], Dark: [0.1, 0.34] } as const
 
 /** A lightness brought into `scheme`'s range. */
 export const lightnessFor = (l: number, scheme: Scheme) => {

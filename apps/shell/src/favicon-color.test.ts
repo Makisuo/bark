@@ -94,6 +94,16 @@ describe("svgColorOf", () => {
 
 	it("falls back to black or white for a monochrome icon", () => {
 		expect(svgColorOf(`<svg><path fill="#000"/></svg>`)).toBe("#000000")
+		expect(svgColorOf(`<svg><path fill="white"/></svg>`)).toBe("#ffffff")
+		expect(svgColorOf(`<svg><path style="fill: black"/></svg>`)).toBe("#000000")
+	})
+
+	it("marks a monochrome icon that already adapts to dark mode as neutral", () => {
+		expect(
+			svgColorOf(
+				`<svg><style>path{fill:#181717}@media(prefers-color-scheme:dark){path{fill:#ffffff}}</style><path/></svg>`,
+			),
+		).toBe("#808080")
 	})
 
 	it("gives nothing for an icon that names no colour", () => {
