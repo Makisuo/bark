@@ -1,6 +1,6 @@
 {
 	"name": "@bark/shell",
-	"version": "0.1.28",
+	"version": "0.1.29",
 	"private": true,
 	"description": "A Chromium browser in the spirit of Arc",
 	"type": "module",
