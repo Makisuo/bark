@@ -251,6 +251,31 @@ describe("paletteSections", () => {
 		expect(titled("docs", "History")).toEqual(["Effect Documentation"])
 		expect(titled("", "History")).toEqual([])
 	})
+
+	it("finds the best pages of a full history as each letter is typed", () => {
+		const full: Array<HistoryEntry> = Array.from({ length: 1000 }, (_, at) => ({
+			url: `https://example.com/page/${at}`,
+			title: `Unrelated page ${at}`,
+			favicon: null,
+			lastVisit: at,
+		}))
+		full.splice(500, 0, {
+			url: "https://github.com/pulls",
+			title: "Pull requests",
+			favicon: null,
+			lastVisit: 0,
+		})
+		const pages = (query: string) =>
+			paletteSections(browser, full, query)
+				.filter((section) => section.title === "History")
+				.flatMap((section) => section.items.map(label))
+		expect(pages("p")).toHaveLength(6)
+		for (const query of ["pu", "pul", "pull", "pull r", "pull req"]) {
+			expect(pages(query)).toEqual(["Pull requests"])
+		}
+		expect(pages("pullz")).toEqual([])
+		expect(pages("page 999")[0]).toBe("Unrelated page 999")
+	})
 })
 
 describe("archived tabs in the palette", () => {

@@ -59,4 +59,19 @@ describe("fuzzyScore", () => {
 	it("matches everything for an empty query", () => {
 		expect(fuzzyScore("  ", "anything")).toBe(0)
 	})
+
+	it("scores a text the same whatever was scored before it", () => {
+		const first = fuzzyScore("nt", "Open New Tab")
+		fuzzyScore("side", "Toggle Sidebar")
+		fuzzyScore("nt", "Print")
+		fuzzyScore("x", "Open New Tab")
+		expect(fuzzyScore("nt", "Open New Tab")).toBe(first)
+	})
+
+	it("scores texts longer than any before them", () => {
+		// Two word starts apart, past 600 characters that do not match: 9 + 9, less the length's 0.607.
+		const text = `${"x/".repeat(300)}New Tab`
+		expect(fuzzyScore("nt", text)).toBeCloseTo(18 - text.length / 1000)
+		expect(fuzzyScore("nt", "New Tab")).toBeCloseTo(18 - 7 / 1000)
+	})
 })
