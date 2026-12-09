@@ -587,6 +587,20 @@ class ExpireSelecting extends Command.Service<ExpireSelecting>()("tabs/ExpireSel
 	)
 }
 
+/**
+ * How long the pointer rests on the bucket before the downloads peek out, so passing over it on the way to
+ * somewhere else shows nothing.
+ */
+class WaitForHoverIntent extends Command.Service<WaitForHoverIntent>()("bucket/WaitForHoverIntent", {
+	args: {},
+	success: AppMessage,
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() => Effect.sleep("140 millis").pipe(Effect.as(AppMessage.CompletedHoverIntent()))),
+	)
+}
+
 const BrowserActionList = Html.customElement({ tag: "browser-action-list", properties: {} })
 
 /**
@@ -616,10 +630,11 @@ const HideExtensions = Mount.make(
 /** The sliders button, which the site controls' arrow points at. */
 const SiteControlsButton = Html.ref("App.siteControls", "button")
 const NewMenuButton = Html.ref("App.newMenu", "button")
-/** The unified top bar's menus, each opened under its own button, and the one button for all of them. */
-const AppMenuButtons = Object.fromEntries(
-	APP_MENUS.map((menu) => [menu, Html.ref(`App.appMenu.${menu}`, "button")]),
-) as Record<AppMenu, ReturnType<typeof Html.ref<"button">>>
+/**
+ * The unified top bar's menus, each opened under its own button, and the one button for all of them. A ref
+ * is found by its name, so each call for one menu names the same button.
+ */
+const appMenuButton = (menu: AppMenu) => Html.ref(`App.appMenu.${menu}`, "button")
 const AllMenusButton = Html.ref("App.appMenu", "button")
 
 /** The Pinned folder's name being typed, which the sidebar edits in place of the name. */
@@ -1574,7 +1589,7 @@ const AppMenus = (h: H) =>
 				.children(Icon(h, "more")),
 			...APP_MENUS.map((menu) =>
 				h.button
-					.ref(AppMenuButtons[menu])
+					.ref(appMenuButton(menu))
 					.class("app-menu")
 					.attr("aria-haspopup", "menu")
 					.on("click", AppMessage.ClickedAppMenu({ menu }))
@@ -1891,15 +1906,6 @@ const FeedbackButton = (h: H, open: boolean) =>
 		.children(Icon(h, "chat"))
 
 /**
- * The top bar, as Dia's: navigation and the address on top of the page, in the colour along the page's
- * top edge (`Tab.color`), so bar and page read as one card apart from the sidebar. It follows the page's
- * left edge as the sidebar comes and goes, and with the sidebar hidden it makes room for the traffic
- * lights. The sidebar toggle, Back, Forward and Reload, then the address, which takes the rest of the
- * row: the site's host and, after it, the page's title. Under the pointer it shows as a field across the
- * row, as Dia's does, with the whole URL (the path after the host) and copy link and the site controls
- * at its right end. It opens the palette on this tab. The pinned extensions sit at the bar's right end.
- */
-/**
  * The unified top chrome bar (Windows and Linux): a full-width strip in the window's theme colour carrying
  * navigation on the left, a centred address pill in the middle, and pinned extensions with the window's
  * caption buttons on the right, unless the user hid them (Settings ▸ General): the bar's three columns
@@ -1999,7 +2005,13 @@ const UnifiedBar = (h: H, model: AppModel) => {
 }
 
 /**
- * The top bar over the page, as Dia's (`TopBar`), drawn in the colour along the page's top edge.
+ * The top bar, as Dia's: navigation and the address on top of the page, in the colour along the page's
+ * top edge (`Tab.color`), so bar and page read as one card apart from the sidebar. It follows the page's
+ * left edge as the sidebar comes and goes, and with the sidebar hidden it makes room for the traffic
+ * lights. The sidebar toggle, Back, Forward and Reload, then the address, which takes the rest of the
+ * row: the site's host and, after it, the page's title. Under the pointer it shows as a field across the
+ * row, as Dia's does, with the whole URL (the path after the host) and copy link and the site controls
+ * at its right end. It opens the palette on this tab. The pinned extensions sit at the bar's right end.
  */
 const TopBar = (h: H, model: AppModel) => {
 	const browser = model.browser
@@ -2081,7 +2093,11 @@ const PinnedExtensions = (h: H, browser: BrowserState) =>
 		.class("extensions")
 		.attrs({
 			partition: browser.partition,
-			alignment: browser.addressBar === "Sidebar" ? "bottom right" : "bottom left",
+			alignment: Match.value(browser.addressBar).pipe(
+				Match.when("Sidebar", () => "bottom right"),
+				Match.whenOr("TopBar", "Unified", () => "bottom left"),
+				Match.exhaustive,
+			),
 		})
 		.onMount(
 			HideExtensions({ ids: browser.extensions.filter((each) => !each.pinned).map(({ id }) => id) }),
@@ -2240,8 +2256,8 @@ const Sidebar = (h: H, model: AppModel) => {
 							),
 					),
 				AgentBar(h, model),
-				browser != null && UpdateBar(h, browser.update),
-				browser != null && browser.nowPlaying.length > 0 && MediaStack(h, browser.nowPlaying),
+				browser !== null && UpdateBar(h, browser.update),
+				browser !== null && browser.nowPlaying.length > 0 && MediaStack(h, browser.nowPlaying),
 				h.footer.class("bottom-bar").children(
 					h.div
 						.class("bottom-start")
@@ -2265,20 +2281,6 @@ const Sidebar = (h: H, model: AppModel) => {
 					NewButton(h, browser?.overlay?._tag === "NewMenu"),
 				),
 			)
-	)
-}
-
-/**
- * How long the pointer rests on the bucket before the downloads peek out, so passing over it on the way to
- * somewhere else shows nothing.
- */
-class WaitForHoverIntent extends Command.Service<WaitForHoverIntent>()("bucket/WaitForHoverIntent", {
-	args: {},
-	success: AppMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() => Effect.sleep("140 millis").pipe(Effect.as(AppMessage.CompletedHoverIntent()))),
 	)
 }
 
@@ -2342,7 +2344,7 @@ const PagePanes = (h: H, browser: BrowserState) => {
 	if (shown.length === 0) return null
 	return h.div.class("split-panes").children(
 		shown.flatMap((id, index) => {
-			const problem = browser.tabs.find((tab) => tab.id === id)
+			const tab = browser.tabs.find((each) => each.id === id)
 			return [
 				split !== undefined &&
 					index > 0 &&
@@ -2357,10 +2359,10 @@ const PagePanes = (h: H, browser: BrowserState) => {
 					.class("split-pane", split !== undefined && id === browser.activeTabId && "focused")
 					.style({ flexGrow: String(split?.sizes[index] ?? 1) })
 					.children(
-						problem !== undefined &&
-							(problem.problem !== null
-								? PageProblemView(h, problem, problem.problem)
-								: problem.waking && PageWakingView(h, problem)),
+						tab !== undefined &&
+							(tab.problem !== null
+								? PageProblemView(h, tab, tab.problem)
+								: tab.waking && PageWakingView(h, tab)),
 					),
 			]
 		}),
@@ -2626,7 +2628,7 @@ const AppNoDeps = AppDef.make({
 		// The menu drops from under its button, so the shell is told where the button is.
 		ClickedAppMenu: ($, { menu }) =>
 			$.run(
-				HtmlCommand.measure(menu === null ? AllMenusButton : AppMenuButtons[menu], (rect) =>
+				HtmlCommand.measure(menu === null ? AllMenusButton : appMenuButton(menu), (rect) =>
 					AppMessage.CompletedMeasureAppMenu({
 						menu,
 						anchor: Option.match(rect, {
