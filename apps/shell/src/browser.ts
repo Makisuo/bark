@@ -6340,6 +6340,132 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			runAction(id, reopenable)
 		}
 
+		/**
+		 * What each of the browser's actions does on the main window, given its active tab's page `tab`;
+		 * `reopenable` says whether a tab it closes is one ⇧⌘T brings back.
+		 */
+		const actions = {
+			NewTab: () => openPalette("NewTab"),
+			OpenLocation: () => openPalette("CurrentTab"),
+			CloseTab: (_, reopenable) => {
+				if (profile.activeTabId !== null) closeAsking(profile.activeTabId, reopenable)
+			},
+			ReopenClosedTab: reopenClosedTab,
+			OpenInTab: openPeekInTab,
+			DuplicateTab: (tab) => {
+				if (tab !== undefined) openTab(profile, tab.url(), true, "Today")
+			},
+			CopyUrl: (tab) => {
+				if (tab === undefined) return
+				desktop.writeText(tab.url())
+				showToast("CopiedUrl")
+			},
+			CopyMarkdownUrl: (tab) => {
+				if (tab === undefined) return
+				desktop.writeText(markdownLink(tab.title(), tab.url()))
+				showToast("CopiedMarkdownUrl")
+			},
+			Reload: (tab) => tab?.reload(),
+			ReloadWithoutCache: (tab) => tab?.reloadIgnoringCache(),
+			ClearCache: () => clearCache(profile, undefined),
+			ClearCacheAndReload: (tab) => {
+				const shown = shownTab()
+				const page = tab ?? (shown === undefined ? undefined : wake(shown).page)
+				if (page !== undefined) clearCache(profile, page)
+			},
+			GoBack: (tab) => tab?.goBack(),
+			GoForward: (tab) => tab?.goForward(),
+			NextTab: () => cycle(1),
+			PreviousTab: () => cycle(-1),
+			// Cmd+D: pins a Today tab, and sends a Pinned one back to Today.
+			TogglePin: () => toggleActiveZone("Pinned"),
+			ToggleFavorite: () => toggleActiveZone("Favorite"),
+			// Cleared, the Today tabs go to the Archive, where they can be found again, and ⇧⌘T brings them
+			// back as it does any other closed tab. As in Arc, the tab in front stays, and with it the rest of
+			// its split.
+			ClearToday: (_, reopenable) =>
+				archive(
+					profile,
+					clearedToday(profile.order, profile.splits, profile.activeTabId).map(
+						(placed) => placed.id,
+					),
+					"Cleared",
+					reopenable,
+				),
+			ShowArchive: toggleArchive,
+			NewProfile: newProfile,
+			NextProfile: () => stepProfile(1),
+			PreviousProfile: () => stepProfile(-1),
+			ToggleSidebar: toggleSidebar,
+			SwitchAddressBar: switchAddressBar,
+			ResetSidebarWidth: () => {
+				resize(SIDEBAR_WIDTH)
+				saveLayout()
+			},
+			EditTheme: () => runFootAction("EditTheme"),
+			ImportArcThemes: () => runFootAction("ImportArcThemes"),
+			ShowDownloads: () => runFootAction("ShowDownloads"),
+			ToggleFullScreen: () => window.setFullScreen(!window.isFullScreen()),
+			PictureInPicture: (tab) => {
+				const id = profile.activeTabId
+				if (tab === undefined || id === null) return
+				autoPictured.delete(id)
+				void runFork(togglePictureInPicture(tab))
+			},
+			OpenDevTools: (tab) => tab?.openDevTools(),
+			OpenUiDevTools: () => ui.page.openDevTools(true),
+			ImportFromArc: openArcImport,
+			ImportBookmarks: openChromiumImport,
+			ToggleAgentControl: toggleAgentControl,
+			InstallCommandLineTool: installCommandLineTool,
+			NewPullRequestsFolder: () => addLiveFolder(profile, "GitHubPullRequests"),
+			NewFolder: newFolder,
+			PlayIntro: () => playIntro(false),
+			ShowOnboarding: () => playIntro(true),
+			FindInPage: openFind,
+			FindNext: () => findAgain(true),
+			FindPrevious: () => findAgain(false),
+			MakeDefaultBrowser: makeDefaultBrowser,
+			// The sidebar's foot says how the check goes, or has Restart to Update, so it shows.
+			CheckForUpdates: () => {
+				if (!prefs.sidebarVisible) toggleSidebar()
+				updater.check()
+			},
+			// Restarting cancels downloads as quitting does, so it asks about them first.
+			RestartToUpdate: () => afterAskingAboutDownloads(updater.restart),
+			// ⌃⇧=: the palette picks what opens beside the page, a new tab or an open one.
+			SplitView: () => openPalette("Split"),
+			SeparateSplit: () => {
+				const split = profile.activeTabId === null ? undefined : splitWith(profile.activeTabId)
+				if (split !== undefined) separateSplit(profile, split.id)
+			},
+			ZoomIn: () => zoomSite("In"),
+			ZoomOut: () => zoomSite("Out"),
+			ActualSize: () => zoomSite("Reset"),
+			ViewSource: (tab) => {
+				if (tab !== undefined && originOf(tab.url()) !== null)
+					openTab(profile, `view-source:${tab.url()}`, true, "Today")
+			},
+			Print: (tab) => tab?.print(),
+			ShowShortcuts: toggleShortcuts,
+			SendFeedback: toggleFeedback,
+			NewPrivateProfile: newPrivateProfile,
+			ClosePrivateProfile: () => void runFork(closePrivateProfile()),
+			ShowSettings: toggleSettings,
+			ClearBrowsingData: () => openOverlay(Overlay.cases.Settings.make({ section: "Privacy" })),
+			ManageExtensions: () => openOverlay(Overlay.cases.Settings.make({ section: "Extensions" })),
+			ChangeAppIcon: () => openOverlay(Overlay.cases.Settings.make({ section: "Appearance" })),
+			AddExtension: () => void openTab(profile, WEB_STORE_URL, true, "Today"),
+			TakeScreenshot: () =>
+				void runFork(
+					captureSite.pipe(
+						Effect.andThen((taken) =>
+							taken ? Effect.sync(() => showToast("CopiedScreenshot")) : Effect.void,
+						),
+					),
+				),
+		} satisfies Record<ActionId, (tab: Page | undefined, reopenable: boolean) => void>
+
 		/** Runs one of the browser's actions on the main window and its active tab. */
 		const runAction = (id: ActionId, reopenable: boolean): void => {
 			if (!actionAvailable(id, state())) return
@@ -6347,157 +6473,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// site controls stay, showing what the action did to the site.
 			if (id !== "NewTab" && id !== "OpenLocation" && id !== "SplitView" && overlay?._tag === "Palette")
 				closeOverlay()
-			const tab = active()
-			Match.value(id).pipe(
-				Match.when("NewTab", () => openPalette("NewTab")),
-				Match.when("OpenLocation", () => openPalette("CurrentTab")),
-				Match.when("CloseTab", () => {
-					if (profile.activeTabId !== null) closeAsking(profile.activeTabId, reopenable)
-				}),
-				Match.when("ReopenClosedTab", reopenClosedTab),
-				Match.when("OpenInTab", openPeekInTab),
-				Match.when("DuplicateTab", () => {
-					if (tab !== undefined) openTab(profile, tab.url(), true, "Today")
-				}),
-				Match.when("CopyUrl", () => {
-					if (tab === undefined) return
-					desktop.writeText(tab.url())
-					showToast("CopiedUrl")
-				}),
-				Match.when("CopyMarkdownUrl", () => {
-					if (tab === undefined) return
-					desktop.writeText(markdownLink(tab.title(), tab.url()))
-					showToast("CopiedMarkdownUrl")
-				}),
-				Match.when("Reload", () => tab?.reload()),
-				Match.when("ReloadWithoutCache", () => tab?.reloadIgnoringCache()),
-				Match.whenOr("ClearCache", "ClearCacheAndReload", (clear) => {
-					if (clear === "ClearCache") return clearCache(profile, undefined)
-					const shown = shownTab()
-					const page = tab ?? (shown === undefined ? undefined : wake(shown).page)
-					if (page !== undefined) clearCache(profile, page)
-				}),
-				Match.whenOr("GoBack", "GoForward", (way) =>
-					way === "GoBack" ? tab?.goBack() : tab?.goForward(),
-				),
-				Match.whenOr("NextTab", "PreviousTab", (step) => cycle(step === "NextTab" ? 1 : -1)),
-				// Cmd+D: pins a Today tab, and sends a Pinned one back to Today.
-				Match.when("TogglePin", () => toggleActiveZone("Pinned")),
-				Match.when("ToggleFavorite", () => toggleActiveZone("Favorite")),
-				// Cleared, the Today tabs go to the Archive, where they can be found again, and ⇧⌘T brings them
-				// back as it does any other closed tab. As in Arc, the tab in front stays, and with it the rest of
-				// its split.
-				Match.when("ClearToday", () =>
-					archive(
-						profile,
-						clearedToday(profile.order, profile.splits, profile.activeTabId).map(
-							(placed) => placed.id,
-						),
-						"Cleared",
-						reopenable,
-					),
-				),
-				Match.when("ShowArchive", toggleArchive),
-				Match.when("NewProfile", newProfile),
-				Match.whenOr("NextProfile", "PreviousProfile", (step) =>
-					stepProfile(step === "NextProfile" ? 1 : -1),
-				),
-				// A pipe takes twenty steps, and there are more actions than that: the window's own follow.
-				(matcher) =>
-					matcher.pipe(
-						Match.whenOr("ToggleSidebar", "SwitchAddressBar", (layoutAction) =>
-							layoutAction === "ToggleSidebar" ? toggleSidebar() : switchAddressBar(),
-						),
-						Match.when("ResetSidebarWidth", () => {
-							resize(SIDEBAR_WIDTH)
-							saveLayout()
-						}),
-						Match.whenOr("EditTheme", "ImportArcThemes", "ShowDownloads", runFootAction),
-						Match.when("ToggleFullScreen", () => window.setFullScreen(!window.isFullScreen())),
-						Match.when("PictureInPicture", () => {
-							const id = profile.activeTabId
-							if (tab === undefined || id === null) return
-							autoPictured.delete(id)
-							void runFork(togglePictureInPicture(tab))
-						}),
-						Match.whenOr("OpenDevTools", "OpenUiDevTools", (tools) =>
-							tools === "OpenDevTools" ? tab?.openDevTools() : ui.page.openDevTools(true),
-						),
-						Match.whenOr("ImportFromArc", "ImportBookmarks", (from) =>
-							from === "ImportFromArc" ? openArcImport() : openChromiumImport(),
-						),
-						Match.when("ToggleAgentControl", toggleAgentControl),
-						Match.when("InstallCommandLineTool", installCommandLineTool),
-						Match.when("NewPullRequestsFolder", () =>
-							addLiveFolder(profile, "GitHubPullRequests"),
-						),
-						Match.when("NewFolder", newFolder),
-						Match.whenOr("PlayIntro", "ShowOnboarding", (intro) =>
-							playIntro(intro === "ShowOnboarding"),
-						),
-						Match.when("FindInPage", openFind),
-						Match.whenOr("FindNext", "FindPrevious", (way) => findAgain(way === "FindNext")),
-						Match.when("MakeDefaultBrowser", makeDefaultBrowser),
-						// The sidebar's foot says how the check goes, or has Restart to Update, so it shows.
-						Match.when("CheckForUpdates", () => {
-							if (!prefs.sidebarVisible) toggleSidebar()
-							updater.check()
-						}),
-						// Restarting cancels downloads as quitting does, so it asks about them first.
-						Match.when("RestartToUpdate", () => afterAskingAboutDownloads(updater.restart)),
-						// ⌃⇧=: the palette picks what opens beside the page, a new tab or an open one.
-						Match.when("SplitView", () => openPalette("Split")),
-						Match.when("SeparateSplit", () => {
-							const split =
-								profile.activeTabId === null ? undefined : splitWith(profile.activeTabId)
-							if (split !== undefined) separateSplit(profile, split.id)
-						}),
-						// And the page's own and the shortcuts sheet, past the twenty steps of this one.
-						(pageMatcher) =>
-							pageMatcher.pipe(
-								Match.when("ZoomIn", () => zoomSite("In")),
-								Match.when("ZoomOut", () => zoomSite("Out")),
-								Match.when("ActualSize", () => zoomSite("Reset")),
-								Match.when("ViewSource", () => {
-									if (tab !== undefined && originOf(tab.url()) !== null)
-										openTab(profile, `view-source:${tab.url()}`, true, "Today")
-								}),
-								Match.when("Print", () => tab?.print()),
-								Match.when("ShowShortcuts", toggleShortcuts),
-								Match.when("SendFeedback", toggleFeedback),
-								Match.whenOr("NewPrivateProfile", "ClosePrivateProfile", (change) =>
-									change === "NewPrivateProfile"
-										? newPrivateProfile()
-										: void runFork(closePrivateProfile()),
-								),
-								Match.when("ShowSettings", toggleSettings),
-								Match.when("ClearBrowsingData", () =>
-									openOverlay(Overlay.cases.Settings.make({ section: "Privacy" })),
-								),
-								Match.when("ManageExtensions", () =>
-									openOverlay(Overlay.cases.Settings.make({ section: "Extensions" })),
-								),
-								Match.when("ChangeAppIcon", () =>
-									openOverlay(Overlay.cases.Settings.make({ section: "Appearance" })),
-								),
-								Match.when("AddExtension", () => {
-									openTab(profile, WEB_STORE_URL, true, "Today")
-								}),
-								Match.when("TakeScreenshot", () => {
-									void runFork(
-										captureSite.pipe(
-											Effect.andThen((taken) =>
-												taken
-													? Effect.sync(() => showToast("CopiedScreenshot"))
-													: Effect.void,
-											),
-										),
-									)
-								}),
-								Match.exhaustive,
-							),
-					),
-			)
+			actions[id](active(), reopenable)
 		}
 
 		telemetry.record(launchUsage(state()))
