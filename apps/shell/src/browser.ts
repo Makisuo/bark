@@ -2968,6 +2968,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const unloading = new Map<TabId, ReturnType<typeof setTimeout>>()
 		/** Of those, the Favorites and Pinned tabs, which keep their place once their page goes (`rest`). */
 		const resting = new Set<TabId>()
+		// What runs on the system's timers, frame by frame or to a deadline, stops with the browser.
+		yield* Effect.addFinalizer(() =>
+			Effect.sync(() => {
+				stopAnimation()
+				for (const little of littleArcs.values()) clearInterval(little.growth)
+				for (const deadline of unloading.values()) clearTimeout(deadline)
+				unloading.clear()
+			}),
+		)
 
 		/** Whether closing the tab only puts it to sleep: Favorites and Pinned tabs stay, as in Arc. */
 		const keepsPlace = (id: TabId) => {
@@ -6187,22 +6196,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		// A page's edge changes without telling anyone (a header that turns solid on scroll, a theme toggled):
 		// the tabs on screen are looked at again every so often.
-		yield* Effect.sleep(EDGE_CHECK_MS).pipe(
-			Effect.andThen(Effect.suspend(() => Effect.forEach(shownTabs(), sampleEdge, { discard: true }))),
-			Effect.forever,
+		// Each check waits its interval first: at launch nothing has been on screen long enough to change.
+		yield* Effect.suspend(() => Effect.forEach(shownTabs(), sampleEdge, { discard: true })).pipe(
+			Effect.schedule(Schedule.spaced(EDGE_CHECK_MS)),
 			Effect.forkScoped,
 		)
-		yield* Effect.sleep(SLEEP_CHECK_MS).pipe(
-			Effect.andThen(Effect.sync(sleepIdleTabs)),
-			Effect.forever,
+		yield* Effect.sync(sleepIdleTabs).pipe(
+			Effect.schedule(Schedule.spaced(SLEEP_CHECK_MS)),
 			Effect.forkScoped,
 		)
-		yield* Effect.sleep(ARCHIVE_CHECK_MS).pipe(
-			Effect.andThen(Effect.sync(archiveIdleTabs)),
-			Effect.forever,
+		yield* Effect.sync(archiveIdleTabs).pipe(
+			Effect.schedule(Schedule.spaced(ARCHIVE_CHECK_MS)),
 			Effect.forkScoped,
 		)
-		// Read at once, then again every few minutes, for as long as the browser runs.
+		// The live folders are read at once, then again every few minutes, for as long as the browser runs.
 		yield* fetchLiveFolders.pipe(Effect.repeat(Schedule.spaced(LIVE_FOLDER_REFRESH)), Effect.forkScoped)
 		desktop.guardQuit(guardDownloads)
 		window.guardClose(guardDownloads)
