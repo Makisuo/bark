@@ -3539,7 +3539,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				return ownerOf(contents)
 					.session.clearData(origin)
 					.pipe(
-						Effect.ignore,
+						Effect.catch((error) => Effect.logWarning("Could not clear the site's data", error)),
 						Effect.andThen(
 							Effect.sync(() => {
 								// The tab may have closed while its data was cleared.
@@ -5789,6 +5789,34 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
+		 * Takes the profile out of the browser, putting `next` on screen in its place when it is the one on
+		 * screen. Its tabs close, `reopenable` as `close` has it, and its Peek and Little Arcs go too: moved
+		 * into the window later, they would bring it back. Its session's cookies, storage and cache are
+		 * cleared.
+		 */
+		const retireProfile = Effect.fn("Browser.retireProfile")(function* (
+			target: Profile,
+			next: Profile | undefined,
+			reopenable: boolean,
+		) {
+			if (overlay?._tag === "EditProfile" && overlay.id === target.id) closeOverlay()
+			if (target === profile && next !== undefined) selectProfile(next)
+			for (const { id } of target.order) close(id, reopenable)
+			if (peek?.owner === target && overlay?._tag === "Peek") closeOverlay()
+			for (const little of Array.from(littleArcs.values()))
+				if (little.owner === target) little.window.close()
+			profiles.splice(profiles.indexOf(target), 1)
+			saveProfiles()
+			publish()
+			yield* target.session
+				.clearData()
+				.pipe(Effect.catch((error) => Effect.logWarning("Could not clear a profile's data", error)))
+			yield* target.session.clearCache.pipe(
+				Effect.catch((error) => Effect.logWarning("Could not clear a profile's cache", error)),
+			)
+		})
+
+		/**
 		 * Closes the Private profile without asking: its tabs, Peek and Little Arcs close, its downloads leave
 		 * the list, and its session's cookies, storage and cache are cleared, though they were only in memory.
 		 * The profile shown before it comes back on screen.
@@ -5796,18 +5824,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const closePrivateProfile = Effect.fn("Browser.closePrivateProfile")(function* () {
 			const target = privateProfile()
 			if (target === undefined || tearingDown()) return
-			if (overlay?._tag === "EditProfile" && overlay.id === target.id) closeOverlay()
-			if (target === profile) selectProfile(publicProfile())
-			for (const { id } of target.order) close(id, false)
-			if (peek?.owner === target && overlay?._tag === "Peek") closeOverlay()
-			for (const little of Array.from(littleArcs.values()))
-				if (little.owner === target) little.window.close()
-			profiles.splice(profiles.indexOf(target), 1)
 			downloads.forgetPrivate(target.id)
-			saveProfiles()
-			publish()
-			yield* Effect.ignore(target.session.clearData())
-			yield* Effect.ignore(target.session.clearCache)
+			// What it did is not the user's to bring back with ⇧⌘T.
+			yield* retireProfile(target, publicProfile(), false)
 			// Its session lives on in memory: its extensions stop, and the borrowed ones' files stay (its folder
 			// holds only those added in it).
 			for (const { id } of target.session.extensions.list()) target.session.extensions.uninstall(id)
@@ -5831,23 +5850,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				cancelButton: 1,
 			})
 			if (response !== 0 || !profiles.includes(target) || tearingDown()) return
-			if (overlay?._tag === "EditProfile" && overlay.id === target.id) closeOverlay()
-			if (target === profile) {
-				const at = profiles.indexOf(target)
-				const neighbour = profiles[at - 1] ?? profiles[at + 1]
-				if (neighbour !== undefined) selectProfile(neighbour)
-			}
-			for (const { id } of target.order) close(id, true)
-			// Its Little Arcs and its Peek go too: moved into the window later, they would bring it back.
-			if (peek?.owner === target && overlay?._tag === "Peek") closeOverlay()
-			for (const little of Array.from(littleArcs.values()))
-				if (little.owner === target) little.window.close()
-			profiles.splice(profiles.indexOf(target), 1)
+			const at = profiles.indexOf(target)
 			archiveStore.close(target.id)
-			saveProfiles()
-			publish()
-			yield* Effect.ignore(target.session.clearData())
-			yield* Effect.ignore(target.session.clearCache)
+			yield* retireProfile(target, profiles[at - 1] ?? profiles[at + 1], true)
 			yield* storage.removeDirectory(target.dir)
 		})
 
