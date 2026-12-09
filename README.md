@@ -115,7 +115,7 @@ protocol.
 ## Checks
 
 `bun run typecheck` (Effect's patched tsrs, with Effect diagnostics), `bun run lint` (oxlint with
-anti-slop and test-slop, from Hazel and Maple), `bun run format`, `bun run test:once`, `bun run knip`.
+anti-slop and test-slop, by way of Maple), `bun run format`, `bun run test:once`, `bun run knip`.
 
 `bun run format:check` checks the formatting without changing anything, and `bun run bench` measures the
 browser (see [Benchmarks](docs/benchmarks.md)).
