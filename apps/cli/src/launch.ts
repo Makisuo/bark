@@ -22,7 +22,7 @@ const unavailable = (message: string) => new ControlError({ reason: "NotAvailabl
 const running = (profile: string) =>
 	withBark(profile, (client) => client.state({})).pipe(
 		Effect.as(true),
-		Effect.catch(() => Effect.succeed(false)),
+		Effect.orElseSucceed(() => false),
 	)
 
 /** How to start Bark: a program and its arguments. */
@@ -154,7 +154,7 @@ export const launch = (
 			if (
 				yield* discover(resolved).pipe(
 					Effect.as(true),
-					Effect.catch(() => Effect.succeed(false)),
+					Effect.orElseSucceed(() => false),
 				)
 			)
 				if (yield* running(resolved))

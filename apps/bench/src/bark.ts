@@ -412,6 +412,7 @@ export const launch = Effect.fn("Bark.launch")(function* (profiles: ReadonlyArra
 				`window.__bench.when(${JSON.stringify(selector)}, ${JSON.stringify(token)}, ${STEP_TIMEOUT_MS})`,
 				Schema.Unknown,
 			)
+			// @effect-diagnostics-next-line returnEffectInGen:off -- an `Arrival` is awaited after the step it waits on.
 			return arrival(arrived, () => paints.delete(token))
 		})
 
@@ -420,6 +421,7 @@ export const launch = Effect.fn("Bark.launch")(function* (profiles: ReadonlyArra
 			const arrived = yield* Deferred.make<number>()
 			const waiter = { url, kind, arrived }
 			pageWaiters.add(waiter)
+			// @effect-diagnostics-next-line returnEffectInGen:off -- an `Arrival` is awaited after the step it waits on.
 			return arrival(arrived, () => pageWaiters.delete(waiter))
 		})
 
@@ -479,10 +481,9 @@ export const launch = Effect.fn("Bark.launch")(function* (profiles: ReadonlyArra
 
 	const center = (selector: string) =>
 		evaluate(ui, `window.__bench.center(${JSON.stringify(selector)})`, Point).pipe(
-			Effect.flatMap((point) =>
-				point === null
-					? Effect.fail(new BenchError({ message: `Nothing in the UI matches ${selector}` }))
-					: Effect.succeed(point),
+			Effect.filterOrFail(
+				(point) => point !== null,
+				() => new BenchError({ message: `Nothing in the UI matches ${selector}` }),
 			),
 		)
 
