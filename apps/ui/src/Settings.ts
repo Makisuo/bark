@@ -44,9 +44,9 @@ import {
 	UpdateStatus,
 	pickableThemes,
 } from "@bark/protocol"
-import { Component, Subscription, UiSchema, type View } from "@effect/ui"
+import { Component, Mount, Subscription, UiSchema, type View } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Layer, Match, Schema, Stream } from "effect"
+import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { type Glyph, Icon, ProfileMark } from "./Icon.ts"
 import { isMac, shortcutText } from "./keys.ts"
 import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
@@ -268,6 +268,41 @@ const Switch = (h: H, label: string, on: boolean, message: typeof SettingsMessag
 		.on("click", message)
 		.children(h.span.class("settings-switch-knob"))
 
+/**
+ * Takes the keyboard when its segment becomes the selected one while the keyboard is on another segment
+ * of its group. An arrow key selects the next segment, and the selection comes back with the shell's next
+ * state, so the keyboard follows it here.
+ */
+const FollowSelection = Mount.make(
+	"FollowSelection",
+	{ args: { selected: Schema.Boolean } },
+	(node: HTMLButtonElement, _args, changes) =>
+		Stream.runForEach(changes, ({ selected }) =>
+			Effect.sync(() => {
+				const focused = document.activeElement
+				if (selected && focused !== node && node.parentElement?.contains(focused) === true)
+					node.focus()
+			}),
+		).pipe(Effect.as(Component.noop)),
+)
+
+/** The choice an arrow key moves to from `selected`, round from the last to the first and back. */
+const steppedChoice = <A extends string>(
+	choices: ReadonlyArray<{ readonly value: A }>,
+	selected: A,
+	key: string,
+) => {
+	const step =
+		key === "ArrowRight" || key === "ArrowDown" ? 1 : key === "ArrowLeft" || key === "ArrowUp" ? -1 : 0
+	if (step === 0) return undefined
+	const at = choices.findIndex((choice) => choice.value === selected)
+	return choices[(at + step + choices.length) % choices.length]?.value
+}
+
+/**
+ * Radio buttons drawn as one segmented control. Only the selected one is in the Tab order; the arrow keys
+ * select its neighbours, as a radio group's do.
+ */
 const Segmented = <A extends string>(
 	h: H,
 	label: string,
@@ -282,8 +317,21 @@ const Segmented = <A extends string>(
 			choices.map((choice) =>
 				h.button
 					.class("settings-segment", choice.value === selected && "selected")
-					.attrs({ role: "radio", "aria-checked": String(choice.value === selected) })
+					.attrs({
+						role: "radio",
+						"aria-checked": String(choice.value === selected),
+						tabindex: choice.value === selected ? "0" : "-1",
+					})
 					.on("click", message(choice.value))
+					.on(
+						"keydown",
+						({ key }) => {
+							const next = steppedChoice(choices, selected, key)
+							return next === undefined ? undefined : message(next)
+						},
+						{ preventDefault: true },
+					)
+					.onMount(FollowSelection({ selected: choice.value === selected }))
 					.children(choice.glyph === undefined ? null : Icon(h, choice.glyph), choice.label),
 			),
 		)

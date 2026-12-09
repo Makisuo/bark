@@ -1020,12 +1020,27 @@ const FavoriteTileOf = (h: H, tab: Tab, index: number, pane: Pane, drop: string 
 	).children(
 		h.button
 			.class("favorite-select")
-			.attrs({ title: titleOf(tab), "aria-label": titleOf(tab) })
+			.attrs({
+				title: titleOf(tab),
+				"aria-label": titleOf(tab),
+				"aria-current": tab.id === pane.activeTabId ? "page" : undefined,
+			})
 			.attr("data-select-tab", tab.id)
 			.on("click", AppMessage.ClickedTab({ id: tab.id }))
 			.children(Favicon(h, tab)),
 	)
 }
+
+/** The mark on a tab an agent is acting on, which says so to the pointer and to a screen reader. */
+const AgentMark = (h: H, pane: Pane) =>
+	h.span
+		.class("tab-agent")
+		.attrs({
+			role: "img",
+			title: "An agent is acting on this tab",
+			"aria-label": "An agent is acting on this tab",
+		})
+		.children(AgentOrb(h, pane.orb))
 
 /** Whether an agent is acting on the tab, which the sidebar marks so the user can see it. */
 const drivenOf = (pane: Pane, tab: Tab) => pane.driving.includes(tab.id)
@@ -1086,7 +1101,7 @@ const TabRowContent = (h: H, tab: Tab, pane: Pane) => {
 	return [
 		h.button
 			.class("tab-select")
-			.attr("title", tab.url)
+			.attrs({ title: tab.url, "aria-current": tab.id === pane.activeTabId ? "page" : undefined })
 			.attr("data-select-tab", tab.id)
 			.on("click", AppMessage.ClickedTab({ id: tab.id }))
 			.on("dblclick", () =>
@@ -1095,11 +1110,7 @@ const TabRowContent = (h: H, tab: Tab, pane: Pane) => {
 			.children(
 				Favicon(h, tab),
 				h.span.class("tab-title").children(titleOf(tab)),
-				drivenOf(pane, tab) &&
-					h.span
-						.class("tab-agent")
-						.attr("title", "An agent is acting on this tab")
-						.children(AgentOrb(h, pane.orb)),
+				drivenOf(pane, tab) && AgentMark(h, pane),
 			),
 		TabSound(h, tab),
 		h.button
@@ -1154,17 +1165,17 @@ const SplitPart = (h: H, tab: Tab, pane: Pane) =>
 	).children(
 		h.button
 			.class("tab-select")
-			.attrs({ title: tab.url, "aria-label": titleOf(tab) })
+			.attrs({
+				title: tab.url,
+				"aria-label": titleOf(tab),
+				"aria-current": tab.id === pane.activeTabId ? "page" : undefined,
+			})
 			.attr("data-select-tab", tab.id)
 			.on("click", AppMessage.ClickedTab({ id: tab.id }))
 			.children(
 				Favicon(h, tab),
 				h.span.class("tab-title").children(titleOf(tab)),
-				drivenOf(pane, tab) &&
-					h.span
-						.class("tab-agent")
-						.attr("title", "An agent is acting on this tab")
-						.children(AgentOrb(h, pane.orb)),
+				drivenOf(pane, tab) && AgentMark(h, pane),
 			),
 		h.button
 			.class("tab-close")
@@ -1474,11 +1485,14 @@ const LiveFolderStatusView = (h: H, folder: LiveFolder) =>
 				.on("click", AppMessage.ClickedLiveFolderKey({ id: folder.id }))
 				.children(Icon(h, "key")),
 		),
-		Match.when("Loading", () => h.span.class("live-folder-spinner").attr("aria-label", "Loading")),
+		Match.when("Loading", () =>
+			h.span.class("live-folder-spinner").attrs({ role: "status", "aria-label": "Loading" }),
+		),
 		Match.when("Failed", () =>
 			h.span
 				.class("live-folder-failed")
 				.attrs({
+					role: "img",
 					title: folder.error ?? "Could not reach GitHub",
 					"aria-label": "Could not reach GitHub",
 				})
@@ -1520,23 +1534,24 @@ const LiveFolderView = (h: H, folder: LiveFolder, activeUrl: string | null) => {
 			),
 			!folder.collapsed &&
 				h.ul.class("tabs live-folder-items").children(
-					folder.items.map((item) =>
-						h.li
+					folder.items.map((item) => {
+						const active = activeUrl !== null && isItemTab(item.url, activeUrl)
+						return h.li
 							.key(item.url)
 							.class(
 								"tab",
 								"live-folder-item",
 								item.role === "Reviewer" && "review",
-								activeUrl !== null && isItemTab(item.url, activeUrl) && "active",
+								active && "active",
 								item.draft && "draft",
 							)
 							.children(
 								h.button
 									.class("tab-select")
-									.attr(
-										"title",
-										`${item.repository} #${item.number}${item.draft ? " (draft)" : ""}${item.role === "Reviewer" ? " · review requested" : ""}`,
-									)
+									.attrs({
+										title: `${item.repository} #${item.number}${item.draft ? " (draft)" : ""}${item.role === "Reviewer" ? " · review requested" : ""}`,
+										"aria-current": active ? "page" : undefined,
+									})
 									.on(
 										"click",
 										AppMessage.ClickedLiveFolderItem({ id: folder.id, url: item.url }),
@@ -1547,15 +1562,19 @@ const LiveFolderView = (h: H, folder: LiveFolder, activeUrl: string | null) => {
 											.children(Icon(h, "pull-request")),
 										h.span.class("tab-title").children(item.title),
 									),
-							),
-					),
+							)
+					}),
 					empty !== null && h.li.class("live-folder-empty").children(empty),
 				),
 		)
 }
 
 const IconButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
-	h.button.class("icon-button").attr("aria-label", label).on("click", message).children(Icon(h, glyph))
+	h.button
+		.class("icon-button")
+		.attrs({ "aria-label": label, title: label })
+		.on("click", message)
+		.children(Icon(h, glyph))
 
 /**
  * The window's close, minimize and zoom, drawn where the system's sit, for full screen: there macOS only
@@ -2019,7 +2038,7 @@ const NavButtons = (h: H, browser: BrowserState | null) => {
 			"sidebar",
 			browser?.sidebarVisible === false ? "Show Sidebar" : "Hide Sidebar",
 			AppMessage.ClickedToggleSidebar(),
-		),
+		).attr("aria-expanded", String(browser?.sidebarVisible !== false)),
 		IconButton(h, "back", "Back", AppMessage.ClickedBack()).disabled(tab?.canGoBack !== true),
 		IconButton(h, "forward", "Forward", AppMessage.ClickedForward()).disabled(tab?.canGoForward !== true),
 	]
