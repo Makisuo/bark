@@ -235,6 +235,20 @@ const StyledFiles = Schema.Struct({
 		}),
 	),
 })
+/**
+ * A tool as the server builds it from a request: parameters and success its request's, or the styled
+ * shot's, all needing nothing to decode or encode, and failing with `ControlError`.
+ */
+type ControlTool = Tool.Tool<
+	string,
+	{
+		readonly parameters: Schema.Codec<unknown, unknown, never, never>
+		readonly success: Schema.Codec<unknown, unknown, never, never>
+		readonly failure: typeof ControlError
+		readonly failureMode: "error"
+	},
+	never
+>
 /** The styled shot's parameters as a tool: its request's, with the pictures as files and where to save. */
 const StyledParameters = Schema.Struct({
 	...Struct.omit(StyledShotRequest, ["image", "backgroundImage"]),
@@ -419,7 +433,7 @@ export const mcpLayer = (
 						.pipe(Effect.mapError((error) => invalid(`Cannot write ${path}: ${error.message}`)))
 					return { ...shot, path }
 				})
-			const tools: ReadonlyArray<Tool.Any> = rpcs.map(({ rpc, tag }) => {
+			const tools: ReadonlyArray<ControlTool> = rpcs.map(({ rpc, tag }) => {
 				const command = COMMANDS[tag]
 				const hints = EFFECT_HINTS[command.effect]
 				if (tag === "screenshot_styled")
@@ -457,15 +471,15 @@ export const mcpLayer = (
 					.annotate(Tool.Idempotent, command.idempotent)
 					.annotate(Tool.OpenWorld, command.web)
 			})
-			// SAFETY: the tools are built from the group at runtime, so their names are known only as strings;
-			// each handler below is keyed by the same names.
-			const toolkit = Toolkit.make(...tools) as unknown as Toolkit.Toolkit<Record<string, Tool.Any>>
+			// The tools are built from the group at runtime, so their names are known only as strings; each
+			// handler below is keyed by the same names.
+			const toolkit = Toolkit.make(...tools)
 			const handlers = Object.fromEntries(
 				rpcs.map(
 					({ tag }) =>
 						[
 							tag,
-							// BOUNDARY: the toolkit is erased, so params arrive as `unknown`, though its schema decoded
+							// BOUNDARY: the tools are typed by name only, so params arrive as `unknown`, though its schema decoded
 							// them into this request's payload.
 							(params: unknown) =>
 								// SAFETY: see above; the tool's parameter schema is this request's payload schema.
@@ -486,8 +500,6 @@ export const mcpLayer = (
 					(success: unknown) => Content
 				>,
 			}).pipe(Layer.provide(toolkit.toLayer(handlers)))
-			// SAFETY: the erased toolkit leaves the server's requirements as `any`; its handlers need nothing
-			// (`FileSystem` is provided to each above) and stdio is all the transport needs.
 			return McpServer.layerStdio({
 				name: "bark",
 				version: VERSION,
@@ -499,6 +511,6 @@ export const mcpLayer = (
 					McpProtocol.v2024_11_05,
 				],
 				registrations: registration,
-			}) as unknown as Layer.Layer<never, unknown, Stdio.Stdio>
+			})
 		}),
 	)
