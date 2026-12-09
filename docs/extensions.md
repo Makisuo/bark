@@ -34,6 +34,15 @@ message: a reply split across chunks failed to parse and was lost, a second mess
 dropped, and messages it sent were sized in UTF-16 units instead of bytes. `patches/` (Bun's
 `patchedDependencies`) frames both directions by their 4-byte length.
 
+It also stayed on a loader when the 1Password app was not running. Chrome keeps an extension's service worker
+running while it has a native port open; Electron stopped 1Password's after 30 idle seconds. An alarm then
+woke it every minute, and it reconnected from scratch. A popup opened while the worker was starting lost its
+request to launch the app, so nothing launched it until the app was opened by hand. Each worker also left its
+`1Password-BrowserSupport` process running, hundreds a day. The same patch keeps a worker alive while it has a
+native port open (`ServiceWorkerMain.startTask`), and closes a port's host when its worker stops or its page
+goes away. It also closes a `runtime.sendNativeMessage` host once it has answered, and rejects the call if the
+host exits without answering.
+
 Still missing, for any extension that calls them: `chrome.storage.managed` (Grammarly waits on it and
 carries on), and `contextMenus.update` and `extension.isAllowedFileSchemeAccess`, which log that they are
 not implemented yet.
