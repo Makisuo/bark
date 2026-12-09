@@ -60,7 +60,7 @@
     },
     "apps/shell": {
       "name": "@bark/shell",
-      "version": "0.1.30",
+      "version": "0.1.31",
       "dependencies": {
         "@bark/control": "workspace:*",
         "@bark/protocol": "workspace:*",
