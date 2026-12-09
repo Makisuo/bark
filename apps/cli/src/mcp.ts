@@ -88,19 +88,20 @@ const connection = (profile: string) => {
 	return (tag: McpTag, params: RequestPayload) =>
 		open.pipe(
 			Effect.flatMap((client) => call(client, tag, params)),
-			Effect.catch((error) =>
-				error instanceof ControlError
-					? Effect.fail(error)
-					: reset.pipe(
-							Effect.andThen(
-								Effect.fail(
-									new ControlError({
-										reason: "NotAvailable",
-										message: `Lost Bark: ${String(error)}`,
-									}),
-								),
+			// Anything but Bark's own answer means the connection is gone: drop it, so the next call connects.
+			Effect.catchIf(
+				(error) => !(error instanceof ControlError),
+				(error) =>
+					reset.pipe(
+						Effect.andThen(
+							Effect.fail(
+								new ControlError({
+									reason: "NotAvailable",
+									message: `Lost Bark: ${String(error)}`,
+								}),
 							),
 						),
+					),
 			),
 		)
 }

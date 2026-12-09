@@ -1,9 +1,8 @@
 /** What the commands share: the root command and its flags, the Bark they drive, and printing. */
 import { ControlError, type PageStatus, type Snapshot } from "@bark/control"
 import { TabId } from "@bark/protocol"
-import { Console, Effect, Option } from "effect"
+import { Console, Effect, FileSystem, Option } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
-import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { type BarkClient, resolveProfile, withBark } from "../client.ts"
 
@@ -36,17 +35,17 @@ export const run = <A, E, R>(
 	Effect.gen(function* () {
 		const root = yield* bark
 		const profile = resolveProfile(root.profile)
-		const remembered = Option.isNone(root.tab) ? readLastTab(profile) : undefined
+		const remembered = Option.isNone(root.tab) ? yield* readLastTab(profile) : undefined
 		if (remembered === undefined)
 			return yield* withBark(profile, (client) => use(client, tabOf(root.tab)))
 		// The tab last acted on, unless it has closed since: then the active tab, as with no memory.
 		return yield* withBark(profile, (client) => use(client, { tab: remembered })).pipe(
-			Effect.catch((error) =>
-				error instanceof ControlError && error.reason === "NoSuchTab"
-					? Effect.sync(() => forgetLastTab(profile)).pipe(
-							Effect.andThen(withBark(profile, (client) => use(client, { tab: undefined }))),
-						)
-					: Effect.fail(error),
+			Effect.catchIf(
+				(error) => error instanceof ControlError && error.reason === "NoSuchTab",
+				() =>
+					forgetLastTab(profile).pipe(
+						Effect.andThen(withBark(profile, (client) => use(client, { tab: undefined }))),
+					),
 			),
 		)
 	})
@@ -57,28 +56,26 @@ export const run = <A, E, R>(
  */
 const lastTabFile = (profile: string) => join(profile, "cli-last-tab")
 
-const readLastTab = (profile: string): TabId | undefined => {
-	try {
-		const text = readFileSync(lastTabFile(profile), "utf8").trim()
+// Only a convenience: when it cannot be read or written, commands act on the active tab.
+const readLastTab = (profile: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const text = (yield* fs.readFileString(lastTabFile(profile))).trim()
 		return text === "" ? undefined : TabId.make(text)
-	} catch {
-		return undefined
-	}
-}
+	}).pipe(Effect.orElseSucceed(() => undefined))
 
-const forgetLastTab = (profile: string) => rmSync(lastTabFile(profile), { force: true })
+const forgetLastTab = (profile: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		yield* fs.remove(lastTabFile(profile), { force: true })
+	}).pipe(Effect.ignore)
 
 const rememberTab = (tab: TabId) =>
 	Effect.gen(function* () {
 		const root = yield* bark
-		yield* Effect.sync(() => {
-			try {
-				writeFileSync(lastTabFile(resolveProfile(root.profile)), tab)
-			} catch {
-				// Only a convenience: without it, commands act on the active tab.
-			}
-		})
-	})
+		const fs = yield* FileSystem.FileSystem
+		yield* fs.writeFileString(lastTabFile(resolveProfile(root.profile)), tab)
+	}).pipe(Effect.ignore)
 
 export const print = (value: unknown, text: () => string) =>
 	Effect.gen(function* () {
