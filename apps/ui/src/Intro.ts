@@ -24,6 +24,7 @@ import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { INTRO_BEATS } from "./introBeats.ts"
 import { FadeIntroSound, IntroSound, PlayIntroSound } from "./IntroSound.ts"
 import { Onboarding } from "./Onboarding.ts"
+import { closeOverlay, finishExit } from "./overlay-exit.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { shownTheme } from "./theme.ts"
@@ -183,8 +184,6 @@ class WaitForOpening extends Command.Service<WaitForOpening>()("intro/WaitForOpe
 	)
 }
 
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 const started = send(ShellCommand.cases.StartedIntro.make({}))
 
 const changedBrowserState = IntroDef.update("ChangedBrowserState", ($, { state }) => {
@@ -265,7 +264,7 @@ const IntroNoDeps = IntroDef.make({
 				? $.model
 				: $.model.onboarding
 					? $.evolve({ phase: "Onboarding" })
-					: $.run(close),
+					: $.run(closeOverlay),
 		CompletedWaitForWindow: ($) =>
 			$.model.phase === "Covering"
 				? $.evolve({ phase: "Building" }).run(WaitForBuild.make({})).run(WaitForFirstBeat.make({}))
@@ -278,13 +277,13 @@ const IntroNoDeps = IntroDef.make({
 				? $.model
 				: $.model.onboarding
 					? $.evolve({ phase: "Onboarding" })
-					: $.evolve({ phase: "Built" }).run(close),
+					: $.evolve({ phase: "Built" }).run(closeOverlay),
 		FinishedOnboarding: ($) =>
 			$.model.phase === "Onboarding"
 				? $.evolve({ phase: "Returning" }).run(WaitForReturn.make({}))
 				: $.model,
 		// The shell closes the overlay, and what it says then starts the opening, as after any build.
-		CompletedWaitForReturn: ($) => ($.model.phase === "Returning" ? $.run(close) : $.model),
+		CompletedWaitForReturn: ($) => ($.model.phase === "Returning" ? $.run(closeOverlay) : $.model),
 		CompletedWaitForOpening: ($) =>
 			$.model.phase === "Opening" ? $.evolve({ phase: "Idle" }).run(finishExit) : $.model,
 	},

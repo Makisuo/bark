@@ -84,7 +84,8 @@ import {
 	stepsOf,
 	tabsLineOf,
 } from "./onboarding-steps.ts"
-import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { silent } from "./overlay-exit.ts"
+import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
 
@@ -164,7 +165,6 @@ type H = Component.Helper<typeof OnboardingDef>
  * Return is heard on the document, and Tab goes on to the first thing in it.
  */
 const StepBox = Html.ref("Onboarding.step", "div")
-const silent = () => Component.noop
 const focusStep = HtmlCommand.focus(StepBox, silent)
 
 /** How long a step takes to leave: `.ob.leaving` in `styles.css` is done a frame before this is. */
@@ -183,7 +183,7 @@ export class WaitForStepExit extends Command.Service<WaitForStepExit>()("onboard
 const importFromArc = (selection: ArcSelection) => send(ShellCommand.cases.ImportFromArc.make({ selection }))
 const importFromChromium = (selection: ChromiumSelection) =>
 	send(ShellCommand.cases.ImportFromChromium.make({ selection }))
-const makeDefault = send(ShellCommand.cases.RunAction.make({ id: "MakeDefaultBrowser" }))
+const makeDefault = runAction("MakeDefaultBrowser")
 const selectTheme = (id: ThemeId) => send(ShellCommand.cases.SelectTheme.make({ id }))
 const setUsageSharing = (enabled: boolean) => send(ShellCommand.cases.SetUsageSharing.make({ enabled }))
 const showPrivacyPolicy = send(ShellCommand.cases.ShowPrivacyPolicy.make({}))

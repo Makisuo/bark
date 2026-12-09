@@ -21,9 +21,9 @@ import {
 	BrowserState,
 	ShellCommand,
 } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Layer, Schema, Stream } from "effect"
 import {
 	type ArcDone,
 	broughtOf,
@@ -40,6 +40,7 @@ import {
 	STEP_LINES,
 } from "./arc-library.ts"
 import { Icon, Mark } from "./Icon.ts"
+import { closeOverlay, finishExit, SHEET_EXIT_MS, silent, WaitForExit, waitForExit } from "./overlay-exit.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 
@@ -92,25 +93,7 @@ type H = Component.Helper<typeof ArcImportDef>
  * buttons: Enter and Escape are heard on the document, and Tab goes on to the first thing in it.
  */
 const Sheet = Html.ref("ArcImport.sheet", "div")
-const silent = () => Component.noop
 const focusSheet = HtmlCommand.focus(Sheet, silent)
-
-/** How long the exit takes: `.arc-layer.leaving` in `styles.css` is done a frame before this is. */
-class WaitForExit extends Command.Service<WaitForExit>()("arc/WaitForExit", {
-	args: {},
-	success: ArcImportMessage,
-	// Closed, opened and closed again within one exit, only the last close's wait ends it.
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("170 millis").pipe(Effect.as(ArcImportMessage.CompletedWaitForExit())),
-		),
-	)
-}
-
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 const isOpen = (browser: BrowserState | null): browser is BrowserState =>
 	browser?.overlay?._tag === "ArcImport"
@@ -628,7 +611,9 @@ const changedBrowserState = ArcImportDef.update("ChangedBrowserState", ($, { sta
 	const before = $.model.browser
 	if (!isOpen(state)) {
 		return isOpen(before)
-			? $.evolve({ browser: state, leaving: before }).run(WaitForExit.make({}))
+			? $.evolve({ browser: state, leaving: before }).run(
+					waitForExit(SHEET_EXIT_MS, ArcImportMessage.CompletedWaitForExit()),
+				)
 			: $.evolve({ browser: state })
 	}
 	// Opened, or opened again mid-exit, which turns the exit around: everything is ticked again.
@@ -703,16 +688,16 @@ const ArcImportNoDeps = ArcImportDef.make({
 							left.includes(id) ? left.filter((each) => each !== id) : [...left, id],
 					}),
 		// The shell goes on importing with the sheet closed, and shows where it got to when it is opened again.
-		ClickedHide: ($) => $.run(close),
+		ClickedHide: ($) => $.run(closeOverlay),
 		ClickedImport: ($) => {
 			const selection = pendingSelectionOf($.model)
 			return selection === null ? $.model : $.evolve({ importing: true }).run(importFromArc(selection))
 		},
-		ClickedNotNow: ($) => $.run(close),
-		PressedEnterOnQuietButton: ($) => $.run(close),
+		ClickedNotNow: ($) => $.run(closeOverlay),
+		PressedEnterOnQuietButton: ($) => $.run(closeOverlay),
 		ClickedTryAgain: ($) => $.run(send(ShellCommand.cases.OpenArcImport.make({}))),
-		ClickedClose: ($) => $.run(close),
-		ClickedDone: ($) => $.run(close),
+		ClickedClose: ($) => $.run(closeOverlay),
+		ClickedDone: ($) => $.run(closeOverlay),
 		PressedEnter: ($) => {
 			if (!isOpen($.model.browser)) return $.model
 			const selection = pendingSelectionOf($.model)
@@ -720,19 +705,19 @@ const ArcImportNoDeps = ArcImportDef.make({
 				Scanning: () => $.model,
 				Ready: ({ library }) =>
 					isEmpty(library)
-						? $.run(close)
+						? $.run(closeOverlay)
 						: selection === null
 							? $.model
 							: $.evolve({ importing: true }).run(importFromArc(selection)),
 				Importing: () => $.model,
-				NotFound: () => $.run(close),
+				NotFound: () => $.run(closeOverlay),
 				Failed: () => $.run(send(ShellCommand.cases.OpenArcImport.make({}))),
-				Done: () => $.run(close),
+				Done: () => $.run(closeOverlay),
 			})
 		},
-		PressedEscape: ($) => $.run(close),
+		PressedEscape: ($) => $.run(closeOverlay),
 		PressedOutside: ($) => {
-			if (isOpen($.model.browser)) return $.run(close)
+			if (isOpen($.model.browser)) return $.run(closeOverlay)
 			// A press while it animates away is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},

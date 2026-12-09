@@ -12,9 +12,9 @@
  * until its exit is over, then tells the shell (`FinishedOverlayExit`) when it was the overlay.
  */
 import { BrowserState, type MenuEntry, type OpenMenu, ShellCommand } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Match, Schema, Stream } from "effect"
+import { Layer, Match, Schema, Stream } from "effect"
 import { Icon } from "./Icon.ts"
 import {
 	columnOf,
@@ -27,6 +27,7 @@ import {
 	NO_CURSOR,
 	pressKey,
 } from "./menu-nav.ts"
+import { finishExit, MENU_EXIT_MS, waitForExit, WaitForExit } from "./overlay-exit.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
@@ -57,17 +58,6 @@ const MenuDef = Html.component({ name: "Menu", model: MenuModel, message: MenuMe
 
 type H = Component.Helper<typeof MenuDef>
 
-/** How long the exit takes: `.bark-menu-layer.leaving` in `styles.css` is done a frame before this. */
-class WaitForExit extends Command.Service<WaitForExit>()("menu/WaitForExit", {
-	args: {},
-	success: MenuMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() => Effect.sleep("150 millis").pipe(Effect.as(MenuMessage.CompletedWaitForExit()))),
-	)
-}
-
 const menuOf = (browser: BrowserState | null): OpenMenu | null => browser?.menu ?? null
 
 const cursorOf = (model: MenuModel): MenuCursor => ({ trail: model.trail, highlighted: model.highlighted })
@@ -76,8 +66,6 @@ const choose = (menu: OpenMenu, item: number) =>
 	send(ShellCommand.cases.ChooseMenuItem.make({ menu: menu.id, item }))
 
 const dismiss = (menu: OpenMenu) => send(ShellCommand.cases.DismissMenu.make({ menu: menu.id }))
-
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 const Row = (h: H, row: MenuEntry, level: number, index: number, cursor: MenuCursor | null) => {
 	const highlighted = cursor !== null && isHighlighted(cursor, level, index)
@@ -134,7 +122,9 @@ const MenuNoDeps = MenuDef.make({
 					: $.evolve({ browser: state, leaving: null, ...NO_CURSOR })
 			return was === null
 				? $.evolve({ browser: state })
-				: $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
+				: $.evolve({ browser: state, leaving: $.model.browser }).run(
+						waitForExit(MENU_EXIT_MS, MenuMessage.CompletedWaitForExit()),
+					)
 		},
 		PressedOutside: ($) => {
 			const menu = menuOf($.model.browser)

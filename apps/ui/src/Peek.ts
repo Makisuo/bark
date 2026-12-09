@@ -10,10 +10,11 @@
  * layer, until its exit is over, then tells the shell (`FinishedOverlayExit`).
  */
 import { BrowserState, PEEK_HEADER_HEIGHT, Peek as PeekPage, ShellCommand } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Layer, Schema, Stream } from "effect"
 import { Icon } from "./Icon.ts"
+import { closeOverlay, finishExit, PEEK_EXIT_MS, WaitForExit, waitForExit } from "./overlay-exit.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { displayAddress } from "./tabs.ts"
@@ -38,23 +39,10 @@ const PeekDef = Html.component({ name: "Peek", model: PeekModel, message: PeekMe
 
 type H = Component.Helper<typeof PeekDef>
 
-/** How long the exit takes: `.peek-layer.leaving` in `styles.css` is done a frame before this. */
-class WaitForExit extends Command.Service<WaitForExit>()("peek/WaitForExit", {
-	args: {},
-	success: PeekMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() => Effect.sleep("150 millis").pipe(Effect.as(PeekMessage.CompletedWaitForExit()))),
-	)
-}
-
 /** The page in Peek while it is open, which is all that says it is. */
 const pageOf = (browser: BrowserState | null): PeekPage | null =>
 	browser?.overlay?._tag === "Peek" ? browser.peek : null
 
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 const openInTab = send(ShellCommand.cases.OpenPeekInTab.make({}))
 
 const Header = (h: H, page: PeekPage) => {
@@ -89,14 +77,16 @@ const PeekNoDeps = PeekDef.make({
 			if (pageOf(state) !== null) return $.evolve({ browser: state, leaving: null })
 			return was === null
 				? $.evolve({ browser: state })
-				: $.evolve({ browser: state, leaving: was }).run(WaitForExit.make({}))
+				: $.evolve({ browser: state, leaving: was }).run(
+						waitForExit(PEEK_EXIT_MS, PeekMessage.CompletedWaitForExit()),
+					)
 		},
 		PressedOutside: ($) => {
-			if (pageOf($.model.browser) !== null) return $.run(close)
+			if (pageOf($.model.browser) !== null) return $.run(closeOverlay)
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},
-		PressedEscape: ($) => $.run(close),
-		ClickedClose: ($) => $.run(close),
+		PressedEscape: ($) => $.run(closeOverlay),
+		ClickedClose: ($) => $.run(closeOverlay),
 		ClickedOpenInTab: ($) => $.run(openInTab),
 		CompletedWaitForExit: ($) =>
 			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),

@@ -12,7 +12,6 @@
  * resize them and the ring round the focused one (`SplitPanes`), and its one row in the sidebar.
  */
 import {
-	type ActionId,
 	APP_MENUS,
 	AppMenu,
 	type Backdrop,
@@ -63,6 +62,7 @@ import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import { AgentOrb, type OrbLook } from "./AgentOrb.ts"
 import { Favicon, type Glyph, Icon, Mark, ProfileMark } from "./Icon.ts"
 import { isMac, shortcutKeys } from "./keys.ts"
+import { silent } from "./overlay-exit.ts"
 import { Spark } from "./Spark.ts"
 import { problemText } from "./page-problem.ts"
 import { makeRowCache } from "./row-cache.ts"
@@ -77,7 +77,7 @@ import {
 	slotOnFolder,
 	slotOnPinnedTab,
 } from "./pinned.ts"
-import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { SELECTING_MS, selectsAhead, stillSelecting, withActive } from "./selection.ts"
 import {
@@ -2456,11 +2456,8 @@ const UpdateBar = (h: H, update: UpdateState) => {
 	)
 }
 
-const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
-
 const controlMedia = (id: TabId, action: MediaAction) =>
 	send(ShellCommand.cases.ControlMedia.make({ id, action }))
-const silent = () => Component.noop
 
 const AppNoDeps = AppDef.make({
 	init: () => ({

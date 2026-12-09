@@ -1,4 +1,4 @@
-import { ShellCommand } from "@bark/protocol"
+import { type ActionId, ShellCommand } from "@bark/protocol"
 import { Command, Component } from "@effect/ui"
 import { Effect } from "effect"
 import { ShellBridge } from "./ShellBridge.ts"
@@ -17,3 +17,6 @@ export class SendShellCommand extends Command.Service<SendShellCommand>()("shell
 }
 
 export const send = (command: ShellCommand) => SendShellCommand.make({ command })
+
+/** Runs one of the app's actions, as its menu item or shortcut would. */
+export const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))

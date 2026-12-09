@@ -44,14 +44,22 @@ import {
 	UpdateStatus,
 	pickableThemes,
 } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema, type View } from "@effect/ui"
+import { Component, Subscription, UiSchema, type View } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Match, Schema, Stream } from "effect"
+import { Layer, Match, Schema, Stream } from "effect"
 import { type Glyph, Icon, ProfileMark } from "./Icon.ts"
 import { isMac, shortcutText } from "./keys.ts"
-import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
+import {
+	closeOverlay,
+	finishExit,
+	PALETTE_EXIT_MS,
+	silent,
+	WaitForExit,
+	waitForExit,
+} from "./overlay-exit.ts"
 
 /** Each section's glyph, on a tile of its own colour (`.settings-tile.tile-<tint>`), as in System Settings. */
 const SECTIONS: ReadonlyArray<{
@@ -210,30 +218,12 @@ type H = Component.Helper<typeof SettingsDef>
 type Child = View.Input<typeof SettingsMessage.Type>
 
 const SectionTab = Html.ref("Settings.section", "button")
-const silent = () => Component.noop
-
-/** How long the exit takes: the palette's, whose `.palette-layer.leaving` it borrows. */
-class WaitForExit extends Command.Service<WaitForExit>()("settings/WaitForExit", {
-	args: {},
-	success: SettingsMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("120 millis").pipe(Effect.as(SettingsMessage.CompletedWaitForExit())),
-		),
-	)
-}
 
 const isOpen = (browser: BrowserState | null) => browser?.overlay?._tag === "Settings"
 
 /** The section the shell opened the sheet on, or `null` for the one it last showed. */
 const askedSection = (browser: BrowserState | null): SettingsSection | null =>
 	browser?.overlay?._tag === "Settings" ? browser.overlay.section : null
-
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
-const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
 
 /** The state it draws: the browser's while it is open, and the one it closed on while it fades. */
 const shownOf = (model: SettingsModel) => (isOpen(model.browser) ? model.browser : model.leaving)
@@ -1383,7 +1373,7 @@ const SettingsNoDeps = SettingsDef.make({
 			// A name still being typed is kept, as leaving its field would.
 			const save = saveName($.model)
 			const next = $.evolve({ browser: state, leaving: $.model.browser, nameDraft: null }).run(
-				WaitForExit.make({}),
+				waitForExit(PALETTE_EXIT_MS, SettingsMessage.CompletedWaitForExit()),
 			)
 			return save === null ? next : next.run(save)
 		},
@@ -1435,7 +1425,7 @@ const SettingsNoDeps = SettingsDef.make({
 		},
 		ClickedInstallPopular: ($, { id }) => $.run(send(ShellCommand.cases.InstallExtension.make({ id }))),
 		ClickedWebStore: ($) =>
-			$.run(send(ShellCommand.cases.OpenTab.make({ input: WEB_STORE_URL }))).run(close),
+			$.run(send(ShellCommand.cases.OpenTab.make({ input: WEB_STORE_URL }))).run(closeOverlay),
 		ClickedRemoveExtension: ($, { id }) => $.evolve({ removing: id }),
 		ClickedConfirmRemove: ($, { id }) =>
 			$.evolve({ removing: null }).run(send(ShellCommand.cases.UninstallExtension.make({ id }))),
@@ -1488,10 +1478,10 @@ const SettingsNoDeps = SettingsDef.make({
 			if ($.model.removing !== null) return $.evolve({ removing: null })
 			if ($.model.clearStep === "Confirming") return $.evolve({ clearStep: "Choosing" })
 			if ($.model.searchDraft !== null) return $.evolve({ searchDraft: null })
-			return isOpen($.model.browser) ? $.run(close) : $.model
+			return isOpen($.model.browser) ? $.run(closeOverlay) : $.model
 		},
 		PressedOutside: ($) => {
-			if (isOpen($.model.browser)) return $.run(close)
+			if (isOpen($.model.browser)) return $.run(closeOverlay)
 			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},

@@ -16,9 +16,9 @@ import {
 	type ChromiumSelection,
 	ShellCommand,
 } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Match, Schema, Stream } from "effect"
+import { Layer, Match, Schema, Stream } from "effect"
 import {
 	CHROMIUM_STEP_LINES,
 	type ChromiumDone,
@@ -35,6 +35,7 @@ import {
 } from "./chromium-library.ts"
 import { plural } from "./arc-library.ts"
 import { Icon, Mark } from "./Icon.ts"
+import { closeOverlay, finishExit, SHEET_EXIT_MS, silent, WaitForExit, waitForExit } from "./overlay-exit.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 
@@ -78,24 +79,8 @@ type H = Component.Helper<typeof ChromiumImportDef>
 
 /** The sheet has the keyboard whenever it shows something new, as the Arc sheet does. */
 const Sheet = Html.ref("ChromiumImport.sheet", "div")
-const silent = () => Component.noop
 const focusSheet = HtmlCommand.focus(Sheet, silent)
 
-/** How long the exit takes: `.arc-layer.leaving` in `styles.css` is done a frame before this is. */
-class WaitForExit extends Command.Service<WaitForExit>()("chromium/WaitForExit", {
-	args: {},
-	success: ChromiumImportMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("170 millis").pipe(Effect.as(ChromiumImportMessage.CompletedWaitForExit())),
-		),
-	)
-}
-
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 const importFromChromium = (selection: ChromiumSelection) =>
 	send(ShellCommand.cases.ImportFromChromium.make({ selection }))
 
@@ -416,7 +401,9 @@ const changedBrowserState = ChromiumImportDef.update("ChangedBrowserState", ($, 
 	const before = $.model.browser
 	if (!isOpen(state)) {
 		return isOpen(before)
-			? $.evolve({ browser: state, leaving: before }).run(WaitForExit.make({}))
+			? $.evolve({ browser: state, leaving: before }).run(
+					waitForExit(SHEET_EXIT_MS, ChromiumImportMessage.CompletedWaitForExit()),
+				)
 			: $.evolve({ browser: state })
 	}
 	// Opened, or opened again mid-exit: everything is ticked again, the first profile picked.
@@ -456,23 +443,23 @@ const ChromiumImportNoDeps = ChromiumImportDef.make({
 		ClickedHistory: ($) => ($.model.importing ? $.model : $.evolve({ leftHistory: (left) => !left })),
 		ClickedImport: requestedImport,
 		// The shell goes on importing with the sheet closed, and shows where it got to when it is opened again.
-		ClickedHide: ($) => $.run(close),
-		ClickedNotNow: ($) => $.run(close),
-		ClickedDone: ($) => $.run(close),
-		PressedEnterOnQuietButton: ($) => $.run(close),
+		ClickedHide: ($) => $.run(closeOverlay),
+		ClickedNotNow: ($) => $.run(closeOverlay),
+		ClickedDone: ($) => $.run(closeOverlay),
+		PressedEnterOnQuietButton: ($) => $.run(closeOverlay),
 		PressedEnter: ($) => {
 			if (!isOpen($.model.browser)) return $.model
 			return ChromiumImportStage.match(stageOf($.model.browser), {
 				Scanning: () => $.model,
 				Ready: ({ profiles }) =>
-					choicesOf(profiles).length === 0 ? $.run(close) : $.combine(requestedImport),
+					choicesOf(profiles).length === 0 ? $.run(closeOverlay) : $.combine(requestedImport),
 				Importing: () => $.model,
-				Done: () => $.run(close),
+				Done: () => $.run(closeOverlay),
 			})
 		},
-		PressedEscape: ($) => $.run(close),
+		PressedEscape: ($) => $.run(closeOverlay),
 		PressedOutside: ($) => {
-			if (isOpen($.model.browser)) return $.run(close)
+			if (isOpen($.model.browser)) return $.run(closeOverlay)
 			// A press while it animates away is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},

@@ -5,16 +5,24 @@
  * It is drawn in the overlay's view while `BrowserState.overlay` is `Shortcuts`, as a panel like the
  * command palette's (it borrows its look from `.palette-layer`), and fades away as the palette does.
  */
-import { BrowserState, ShellCommand } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { BrowserState } from "@bark/protocol"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Layer, Schema, Stream } from "effect"
 import { Icon } from "./Icon.ts"
 import { displayKeys, isMac } from "./keys.ts"
-import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { type ShortcutRow, type ShortcutSection, shortcutMatches } from "./shortcut-list.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
+import {
+	closeOverlay,
+	finishExit,
+	PALETTE_EXIT_MS,
+	silent,
+	WaitForExit,
+	waitForExit,
+} from "./overlay-exit.ts"
 
 const ShortcutsMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
@@ -37,25 +45,8 @@ const ShortcutsDef = Html.component({ name: "Shortcuts", model: ShortcutsModel, 
 type H = Component.Helper<typeof ShortcutsDef>
 
 const QueryInput = Html.ref("Shortcuts.query", "input")
-const silent = () => Component.noop
-
-/** How long the exit takes: the palette's, whose `.palette-layer.leaving` it borrows. */
-class WaitForExit extends Command.Service<WaitForExit>()("shortcuts/WaitForExit", {
-	args: {},
-	success: ShortcutsMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("120 millis").pipe(Effect.as(ShortcutsMessage.CompletedWaitForExit())),
-		),
-	)
-}
 
 const isOpen = (browser: BrowserState | null) => browser?.overlay?._tag === "Shortcuts"
-
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 /** The state it draws: the browser's while it is open, and the one it closed on while it fades. */
 const shownOf = (model: ShortcutsModel) => (isOpen(model.browser) ? model.browser : model.leaving)
@@ -92,13 +83,15 @@ const ShortcutsNoDeps = ShortcutsDef.make({
 							HtmlCommand.focus(QueryInput, silent),
 						)
 			return wasOpen
-				? $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
+				? $.evolve({ browser: state, leaving: $.model.browser }).run(
+						waitForExit(PALETTE_EXIT_MS, ShortcutsMessage.CompletedWaitForExit()),
+					)
 				: $.evolve({ browser: state })
 		},
 		UpdatedQuery: ($, { value }) => $.evolve({ query: value }),
-		PressedEscape: ($) => $.run(close),
+		PressedEscape: ($) => $.run(closeOverlay),
 		PressedOutside: ($) => {
-			if (isOpen($.model.browser)) return $.run(close)
+			if (isOpen($.model.browser)) return $.run(closeOverlay)
 			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},
