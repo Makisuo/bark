@@ -918,8 +918,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Without it, every download goes ahead.
 		 */
 		let admitDownload: ((contents: Page) => Effect.Effect<boolean>) | null = null
-		/** Set while the browser does what an agent asked (`forAgent`). */
-		let actingForAgent = false
 		/** The tab groups, each with its tabs in the sidebar's order. A tab is in one group at most. */
 		let groups: Array<TabGroup> = []
 		/** The page in Peek while the overlay is `Peek`. */
@@ -1835,7 +1833,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const folder = owner === undefined ? undefined : findFolder(owner.pinnedTree, id)
 			if (owner === undefined || folder === undefined) return
 			// Closed first, so they never show outside the folder on the way.
-			if (closeTabs) for (const tab of pinnedTabsOf(folder.children)) close(tab)
+			if (closeTabs) for (const tab of pinnedTabsOf(folder.children)) close(tab, true)
 			changePinned(owner, (tree) => (closeTabs ? removeNode(tree, id).tree : dissolveFolder(tree, id)))
 			// The folder being named may have been this one or inside it.
 			if (renamingFolder !== null && folderOwner(renamingFolder) === undefined) renamingFolder = null
@@ -1943,10 +1941,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		const closeGroup = (id: GroupId) => {
+		/** Closes the group and its tabs; `reopenable` says whether ⇧⌘T brings them back. */
+		const closeGroup = (id: GroupId, reopenable: boolean) => {
 			const group = groups.find((each) => each.id === id)
 			groups = groups.filter((each) => each.id !== id)
-			for (const tab of group?.tabs ?? []) close(tab)
+			for (const tab of group?.tabs ?? []) close(tab, reopenable)
 			publish()
 		}
 
@@ -2964,12 +2963,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * tab. A sleeping tab has no page to ask; a page that has not answered in a moment is closed anyway,
 		 * as Chrome closes a page that hangs. A Favorite or Pinned tab is not taken away: it goes to sleep.
 		 */
-		const closeAsking = (id: TabId) => {
+		const closeAsking = (id: TabId, reopenable: boolean) => {
 			const open = tabs.get(id)
 			if (open === undefined || unloading.has(id)) return
 			const keeps = keepsPlace(id)
 			const contents = live(open)
-			if (contents === undefined) return keeps ? rest(open) : close(id)
+			if (contents === undefined) return keeps ? rest(open) : close(id, reopenable)
 			if (keeps) {
 				// Kept now, while the page can still say where it is: it is gone by the time it rests.
 				open.url = urlOf(open)
@@ -2991,7 +2990,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const finishClosing = (id: TabId) => {
 			const open = tabs.get(id)
 			if (open !== undefined && resting.has(id)) rest(open)
-			else close(id)
+			else close(id, true)
 		}
 
 		/**
@@ -3076,7 +3075,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		const close = (id: TabId, reopenable = !actingForAgent) => {
+		/** Closes the tab at once; `reopenable` says whether ⇧⌘T brings it back. */
+		const close = (id: TabId, reopenable: boolean) => {
 			if (tearingDown()) return
 			const open = tabs.get(id)
 			if (open === undefined) return
@@ -3777,7 +3777,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					...moveTo,
 					...(splitItems.length === 0 ? [] : [MenuItem.Separator(), ...splitItems]),
 					MenuItem.Separator(),
-					MenuItem.Action({ label: "Close Tab", run: () => closeAsking(id) }),
+					MenuItem.Action({ label: "Close Tab", run: () => closeAsking(id, true) }),
 				],
 				x,
 				y,
@@ -4670,19 +4670,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			favicon: open.favicon,
 		})
 
-		/** Puts the tabs in their profile's Archive and closes them. */
-		const archive = (owner: Profile, ids: ReadonlyArray<TabId>, reason: ArchiveReason) => {
+		/** Puts the tabs in their profile's Archive and closes them; `reopenable` as `close` has it. */
+		const archive = (
+			owner: Profile,
+			ids: ReadonlyArray<TabId>,
+			reason: ArchiveReason,
+			reopenable: boolean,
+		) => {
 			const leaving = ids.flatMap((id) => {
 				const open = tabs.get(id)
 				return open === undefined ? [] : [archivingOf(open)]
 			})
-			// Tabs the browser archived on its own were not closed by the user, so ⇧⌘T leaves them be; cleared
-			// ones it brings back, as it does any other closed tab.
-			const reopenable = Match.value(reason).pipe(
-				Match.when("Archived", () => false),
-				Match.when("Cleared", () => !actingForAgent),
-				Match.exhaustive,
-			)
 			for (const id of ids) close(id, reopenable)
 			// The Private profile has no Archive: its tabs are let go.
 			if (!owner.private)
@@ -4712,7 +4710,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						? [id]
 						: []
 				})
-				if (idle.length > 0) archive(owner, idle, "Archived")
+				// The user did not close them, so ⇧⌘T leaves them be.
+				if (idle.length > 0) archive(owner, idle, "Archived", false)
 			}
 		}
 
@@ -5166,8 +5165,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					openTab(profile, resolve(input), true, "Today")
 				},
 				SelectTab: ({ id }) => select(id),
-				CloseTab: ({ id }) => closeAsking(id),
-				RemoveTab: ({ id }) => close(id),
+				CloseTab: ({ id }) => closeAsking(id, true),
+				RemoveTab: ({ id }) => close(id, true),
 				ReloadTab: ({ id }) => {
 					const open = tabs.get(id)
 					const contents = open === undefined ? undefined : live(open)
@@ -5188,7 +5187,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					}
 				},
 				MoveTab: ({ id, zone, index }) => move(id, zone, index),
-				RunAction: ({ id }) => runUserAction(id, "Ui"),
+				RunAction: ({ id }) => runUserAction(id, "Ui", true),
 				MovePinnedTab: ({ id, folder, index }) => movePinnedTab(id, folder, index),
 				MoveFolder: ({ id, parent, index }) => moveFolder(id, parent, index),
 				CreateFolder: ({ at, add }) => createFolderAt(at, add),
@@ -5272,7 +5271,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				StopAgents: stopAgents,
 				ToggleGroupCollapsed: ({ id }) => toggleGroupCollapsed(id),
-				CloseGroup: ({ id }) => closeGroup(id),
+				CloseGroup: ({ id }) => closeGroup(id, true),
 				ToggleLiveFolderCollapsed: ({ id }) =>
 					changeLiveFolder(id, (folder) => ({ ...folder, collapsed: !folder.collapsed })),
 				OpenLiveFolderItem: ({ id, url }) => openLiveFolderItem(id, url),
@@ -5637,7 +5636,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								const tabId = tabIdOf(page)
 								if (tabId === undefined) return
 								if (unloading.has(tabId)) finishClosing(tabId)
-								else close(tabId)
+								else close(tabId, true)
 							},
 							// One window for now: an extension's new window opens as a tab in it.
 							createWindow: (urls) => {
@@ -5838,7 +5837,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const neighbour = profiles[at - 1] ?? profiles[at + 1]
 				if (neighbour !== undefined) selectProfile(neighbour)
 			}
-			for (const { id } of target.order) close(id)
+			for (const { id } of target.order) close(id, true)
 			// Its Little Arcs and its Peek go too: moved into the window later, they would bring it back.
 			if (peek?.owner === target && overlay?._tag === "Peek") closeOverlay()
 			for (const little of Array.from(littleArcs.values()))
@@ -6320,9 +6319,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/**
 		 * Runs an action the user asked for, from the app menu, the sidebar or the palette. In a Little Arc a
 		 * page's shortcuts act on its page, and any other brings the main window forward; over Peek they act
-		 * on the page in Peek, and ⌘W closes it. Agents' actions (`runAction`) always go to the main window.
+		 * on the page in Peek, and ⌘W closes it. `reopenable` says whether the tabs it closes are ones ⇧⌘T
+		 * brings back: an agent's are not.
 		 */
-		const runUserAction = (id: ActionId, from: ActionSource): void => {
+		const runUserAction = (id: ActionId, from: ActionSource, reopenable: boolean): void => {
 			if (!profile.private) telemetry.record(actionUsage(id, from))
 			const little = focusedLittleArc()
 			if (little !== undefined) {
@@ -6337,11 +6337,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			} else if (overlay?._tag === "Peek" && peek !== null && isPageAction(id)) {
 				return runPageAction(peek.view.page, id, closeOverlay, peek.owner)
 			}
-			runAction(id)
+			runAction(id, reopenable)
 		}
 
 		/** Runs one of the browser's actions on the main window and its active tab. */
-		const runAction = (id: ActionId): void => {
+		const runAction = (id: ActionId, reopenable: boolean): void => {
 			if (!actionAvailable(id, state())) return
 			// Any action but the two that open the palette ends it, as picking the action in it would. The
 			// site controls stay, showing what the action did to the site.
@@ -6352,7 +6352,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Match.when("NewTab", () => openPalette("NewTab")),
 				Match.when("OpenLocation", () => openPalette("CurrentTab")),
 				Match.when("CloseTab", () => {
-					if (profile.activeTabId !== null) closeAsking(profile.activeTabId)
+					if (profile.activeTabId !== null) closeAsking(profile.activeTabId, reopenable)
 				}),
 				Match.when("ReopenClosedTab", reopenClosedTab),
 				Match.when("OpenInTab", openPeekInTab),
@@ -6384,8 +6384,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// Cmd+D: pins a Today tab, and sends a Pinned one back to Today.
 				Match.when("TogglePin", () => toggleActiveZone("Pinned")),
 				Match.when("ToggleFavorite", () => toggleActiveZone("Favorite")),
-				// Cleared, the Today tabs go to the Archive, where they can be found again. As in Arc, the tab in
-				// front stays, and with it the rest of its split.
+				// Cleared, the Today tabs go to the Archive, where they can be found again, and ⇧⌘T brings them
+				// back as it does any other closed tab. As in Arc, the tab in front stays, and with it the rest of
+				// its split.
 				Match.when("ClearToday", () =>
 					archive(
 						profile,
@@ -6393,6 +6394,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							(placed) => placed.id,
 						),
 						"Cleared",
+						reopenable,
 					),
 				),
 				Match.when("ShowArchive", toggleArchive),
@@ -6512,9 +6514,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		).pipe(Effect.forkScoped)
 
 		return {
-			runAction,
 			/** Runs an action from the app menu: on a Little Arc's or Peek's page when that is in front. */
-			runUserAction,
+			runUserAction: (id: ActionId, from: ActionSource) => runUserAction(id, from, true),
+			/**
+			 * Runs an action an agent asked for, as the UI's would run. The tabs it closes stay out of the ones
+			 * ⇧⌘T brings back, which are the user's.
+			 */
+			runAgentAction: (id: ActionId) => runUserAction(id, "Ui", false),
 			/** ⌘Q from the app menu: asks first unless Settings says not to. */
 			requestQuit: () => void runFork(requestQuit),
 			run,
@@ -6564,18 +6570,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			},
 			/** An agent's close: its tabs stay out of the ones ⇧⌘T brings back. */
 			close: (id: TabId) => close(id, false),
-			/**
-			 * Does what an agent asked for. The tabs it closes, one by one, by group or with an action, stay
-			 * out of the ones ⇧⌘T brings back, which are the user's.
-			 */
-			forAgent: <A>(act: () => A): A => {
-				actingForAgent = true
-				try {
-					return act()
-				} finally {
-					actingForAgent = false
-				}
-			},
 			move,
 			setSitePermission,
 			zoomSite,
@@ -6600,7 +6594,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			createGroup,
 			addToGroup,
 			ungroup,
-			closeGroup,
+			/** An agent's close of a group: its tabs stay out of the ones ⇧⌘T brings back. */
+			closeGroup: (id: GroupId) => closeGroup(id, false),
 			groupOf,
 			/** Calls `listener` after every change to the state; gives back how to stop. */
 			onChange: (listener: () => void) => {
