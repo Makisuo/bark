@@ -20,11 +20,28 @@ export const Channel = {
 	 */
 	tabActivity: "bark:tab-activity",
 	/**
+	 * An extension's worker or page calling a `chrome.sidePanel` method (`SIDE_PANEL_METHODS`) with its argument, from `side-panel-preload.ts`;
+	 * answered with the call's result, or rejected with why it failed.
+	 */
+	sidePanel: "bark:side-panel",
+	/**
 	 * A call from an agent's script to one control request (`control/code.ts`), from the hidden page's
 	 * preload; it is answered with the request's result or why it failed.
 	 */
 	codeCall: "bark:code-call",
 } as const
+
+/** The `chrome.sidePanel` methods Bark answers, which `side-panel-preload.ts` sends on `Channel.sidePanel`. */
+export const SIDE_PANEL_METHODS = [
+	"setPanelBehavior",
+	"getPanelBehavior",
+	"setOptions",
+	"getOptions",
+	"open",
+	"close",
+	"getLayout",
+] as const
+export type SidePanelMethod = (typeof SIDE_PANEL_METHODS)[number]
 
 /** What `Channel.tabActivity` answers; a tab Bark does not know is inactive, in window -1. */
 export interface TabActivity {

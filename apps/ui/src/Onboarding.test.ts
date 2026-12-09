@@ -79,6 +79,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: [],
 	peek: null,
+	sidePanel: null,
 	menu: null,
 	littleArcs: [],
 	defaultBrowser,

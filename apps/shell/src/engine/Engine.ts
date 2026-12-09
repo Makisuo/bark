@@ -526,6 +526,8 @@ export interface Extensions {
 	readonly menuItems: (page: Page, request: ContextMenuRequest) => ReadonlyArray<MenuItem>
 	/** The popups the extensions' toolbar buttons open, the person's and agents' alike. */
 	readonly popups: Stream.Stream<ExtensionPopup>
+	/** What the extensions ask of their side panels, by their toolbar buttons and `chrome.sidePanel`. */
+	readonly sidePanels: Stream.Stream<SidePanelRequest>
 	/** What the extension logged since the session started, the newest kept, after entry `since`. */
 	readonly logs: (id: string, since: number) => ReadonlyArray<ExtensionLog>
 }
@@ -546,6 +548,22 @@ export interface ExtensionLog {
 	readonly line: number
 	readonly message: string
 }
+
+/**
+ * What an extension asks of its side panel (`chrome.sidePanel`), a page of its own docked beside the tabs.
+ * Its `url` is the panel page's, whole (`chrome-extension://…`).
+ */
+export type SidePanelRequest = Data.TaggedEnum<{
+	/** Its toolbar button was clicked and it opens its panel on a click: opens the panel, or closes it. */
+	Toggle: { readonly extension: string; readonly url: string }
+	/** `sidePanel.open`: opens the panel, or shows `url` in it if it is open. */
+	Open: { readonly extension: string; readonly url: string }
+	/** `sidePanel.setOptions` gave the panel another page: shown if the panel is open. */
+	Navigate: { readonly extension: string; readonly url: string }
+	/** `sidePanel.close`, or `setOptions({ enabled: false })`. */
+	Close: { readonly extension: string }
+}>
+export const SidePanelRequest = Data.taggedEnum<SidePanelRequest>()
 
 /** An extension's toolbar popup: a small window of its own over the browser's. */
 export interface ExtensionPopup {

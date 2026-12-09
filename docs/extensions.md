@@ -47,6 +47,30 @@ Still missing, for any extension that calls them: `chrome.storage.managed` (Gram
 carries on), and `contextMenus.update` and `extension.isAllowedFileSchemeAccess`, which log that they are
 not implemented yet.
 
+## Side panels
+
+Neither Electron nor `electron-chrome-extensions` has `chrome.sidePanel`, so an extension built around one
+would throw as its worker started, and its toolbar button, which has no popup, would do nothing. Bark
+answers `chrome.sidePanel` itself for an extension with the `sidePanel` permission
+(`apps/shell/src/side-panel-preload.ts`, which runs before the library freezes `chrome`, and
+`apps/shell/src/engine/electron/side-panels.ts`): `setPanelBehavior`, `getPanelBehavior`, `setOptions`,
+`getOptions`, `open`, `close` and `getLayout`.
+
+The panel docks at the right of the tabs, in a card with the extension's icon, name and a close button,
+and the tabs give it their room. A profile has one panel open at a time, as a Chrome window does: opening
+another extension's replaces it, and switching profiles shows the other profile's. Links it opens in a new
+tab open in its profile. Removing or turning off the extension closes it.
+
+The toolbar button (or the Extensions menu item) opens and closes the panel when the extension asked for
+that with `setPanelBehavior({ openPanelOnActionClick: true })`. What an extension sets is saved with the
+profile (`side-panels.json` in its storage; a private window's is forgotten), as Chrome keeps it: Electron
+fires neither `runtime.onInstalled` nor `runtime.onStartup`, where extensions usually set it. For the same
+reason, the button of an extension that never set it, has a panel and does not listen to
+`action.onClicked` opens its panel too, where Chrome's would do nothing.
+
+As in Chrome, the panel is the same for every tab: options for one tab (`setOptions({ tabId })`) are
+ignored. The panel's width is fixed.
+
 ## Pinned extensions and the Extensions menu
 
 Extensions can be pinned to the address bar from Site Controls or Settings ▸ Extensions (saved per profile

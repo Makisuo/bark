@@ -5,7 +5,7 @@
  * (`preload.ts`) and tell the browser of a page's media (`media-preload.ts`).
  */
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { Cause, Effect, FileSystem, Layer, Match, Option, Queue, Schema, Stream } from "effect"
+import { Cause, Effect, FileSystem, Layer, Match, Option, Queue, Schema, Semaphore, Stream } from "effect"
 import {
 	app,
 	BaseWindow,
@@ -59,11 +59,12 @@ import {
 	SessionFailed,
 	type SessionHandlers,
 	type SessionOptions,
+	type SidePanelRequest,
 	type View,
 	WindowEvent,
 	type WindowOptions,
 } from "../Engine.ts"
-import { Channel, type TabActivity } from "@bark/protocol/channels"
+import { Channel, SIDE_PANEL_METHODS, type SidePanelMethod, type TabActivity } from "@bark/protocol/channels"
 import {
 	hostOf,
 	knownPage,
@@ -77,6 +78,7 @@ import {
 import { installAsking } from "./extension-install.ts"
 import { extensionOfUrl, makeExtensionLogs, workerLevel } from "./extension-logs.ts"
 import { nativeMenuParams, pageOf } from "./pages.ts"
+import { makeSidePanels, savedSidePanels } from "./side-panels.ts"
 
 /** What the Web Store calls before its button installs an extension; the package does not export its type. */
 type BeforeInstall = NonNullable<NonNullable<Parameters<typeof installChromeWebStore>[0]>["beforeInstall"]>
@@ -91,6 +93,8 @@ const PRELOAD = join(import.meta.dirname, "preload.cjs")
 /** Every tab's frames tell the browser what their media is doing (`media-preload.ts`). */
 const MEDIA_PRELOAD = join(import.meta.dirname, "media-preload.cjs")
 const EXTENSION_PRELOAD = join(import.meta.dirname, "extension-preload.cjs")
+/** `chrome.sidePanel` for the extensions (`side-panel-preload.ts`), before the library freezes `chrome`. */
+const SIDE_PANEL_PRELOAD = join(import.meta.dirname, "side-panel-preload.cjs")
 /** How long a Web Bluetooth request scans before the devices found are offered. */
 const BLUETOOTH_SCAN_MS = 2_000
 
@@ -442,8 +446,40 @@ const createSession = (fs: FileSystem.FileSystem) => (options: SessionOptions, h
 		/** The window each tab was added in, which the extensions are told it is in. */
 		const windowsOfTabs = new WeakMap<Page, BaseWindow>()
 		let lastWindow: BaseWindow | undefined
+		/** Who hears what the extensions ask of their side panels: each run of `extensions.sidePanels`. */
+		const sidePanelListeners = new Set<(request: SidePanelRequest) => void>()
+		// What the extensions set of their panels is kept with the session's storage; a private session has
+		// none, and forgets it.
+		const sidePanelsFile =
+			native.storagePath === null ? undefined : join(native.storagePath, savedSidePanels.name)
+		const savingSidePanels = yield* Semaphore.make(1)
+		const sidePanels = makeSidePanels({
+			manifestOf: (id) => native.extensions.getExtension(id)?.manifest,
+			saved: savedSidePanels.read(
+				sidePanelsFile === undefined
+					? undefined
+					: yield* fs.readFileString(sidePanelsFile).pipe(Effect.orElseSucceed(() => undefined)),
+			),
+			save: (settings) => {
+				if (sidePanelsFile === undefined) return
+				const text = savedSidePanels.write(settings)
+				runFork(
+					savingSidePanels.withPermit(fs.writeFileString(sidePanelsFile, text)).pipe(Effect.ignore),
+				)
+			},
+			request: (request) => {
+				for (const listener of sidePanelListeners) listener(request)
+			},
+		})
+		sidePanelCalls.set(native, sidePanels.call)
+		answerPagesSidePanel()
+		native.registerPreloadScript({ type: "frame", filePath: SIDE_PANEL_PRELOAD })
+		native.registerPreloadScript({ type: "service-worker", filePath: SIDE_PANEL_PRELOAD })
 		const library = new ElectronChromeExtensions({
 			session: native,
+			// A button without a popup opens the extension's side panel, when it asked for that or does not
+			// listen to `action.onClicked`, rather than firing it (the patch in `patches/` adds this hook).
+			handleActionClick: (extensionId, _tab, listening) => sidePanels.clicked(extensionId, listening),
 			createTab: (details) => {
 				const page = handlers.extensions.createTab(
 					details.url ?? "about:blank",
@@ -507,6 +543,11 @@ const createSession = (fs: FileSystem.FileSystem) => (options: SessionOptions, h
 			worker.ipc.on(Channel.tabActivity, (event, tabId: unknown) =>
 				answerTabActivity(event, native, tabId),
 			)
+			const extension = extensionOfUrl(worker.scope)
+			if (extension !== undefined)
+				worker.ipc.handle(Channel.sidePanel, (_event, method: unknown, argument: unknown) =>
+					answerSidePanel(native, extension, method, argument),
+				)
 		})
 
 		// What the extensions log is kept from now on: their workers', their pages', and their content scripts'
@@ -642,6 +683,16 @@ const createSession = (fs: FileSystem.FileSystem) => (options: SessionOptions, h
 						return created
 					}),
 					(created) => Effect.sync(() => library.off("browser-action-popup-created", created)),
+				),
+			),
+			sidePanels: Stream.callback<SidePanelRequest>((queue) =>
+				Effect.acquireRelease(
+					Effect.sync(() => {
+						const listener = (request: SidePanelRequest) => void Queue.offerUnsafe(queue, request)
+						sidePanelListeners.add(listener)
+						return listener
+					}),
+					(listener) => Effect.sync(() => sidePanelListeners.delete(listener)),
 				),
 			),
 			menuItems: (page, request) => {
@@ -1172,6 +1223,44 @@ const answerPagesTabActivity = () => {
 	ipcMain.on(Channel.tabActivity, (event, tabId: unknown) =>
 		answerTabActivity(event, event.sender.session, tabId),
 	)
+}
+
+/** What each session answers its extensions' `chrome.sidePanel` calls with (`side-panels.ts`), by the session. */
+const sidePanelCalls = new WeakMap<
+	ElectronSession,
+	(extension: string, method: SidePanelMethod, argument: unknown) => unknown
+>()
+let answeringPagesSidePanel = false
+
+const isSidePanelMethod = (method: unknown): method is SidePanelMethod =>
+	SIDE_PANEL_METHODS.some((each) => each === method)
+
+/**
+ * Answers an extension's `chrome.sidePanel` call (`side-panel-preload.ts`): the extension is the one whose
+ * worker or page sent it, never one the call names. A refused call rejects the extension's promise.
+ */
+const answerSidePanel = (
+	session: ElectronSession,
+	extension: string,
+	// BOUNDARY: the method and its argument are whatever the extension's preload sent; checked here and
+	// in `side-panels.ts`.
+	method: unknown,
+	argument: unknown,
+): unknown => {
+	const answer = sidePanelCalls.get(session)
+	if (answer === undefined || !isSidePanelMethod(method)) throw new Error("sidePanel is not available")
+	return answer(extension, method, argument)
+}
+
+/** One handler for every extension page, answered for the page's own session and extension. */
+const answerPagesSidePanel = () => {
+	if (answeringPagesSidePanel) return
+	answeringPagesSidePanel = true
+	ipcMain.handle(Channel.sidePanel, (event, method: unknown, argument: unknown) => {
+		const extension = extensionOfUrl(event.senderFrame?.url ?? "")
+		if (extension === undefined) throw new Error("sidePanel is only for an extension's own pages")
+		return answerSidePanel(event.sender.session, extension, method, argument)
+	})
 }
 
 /** What each script page's calls go to, by its page's id; scripts can run side by side. */

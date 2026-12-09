@@ -10,6 +10,8 @@ import {
 	DEFAULT_THEME,
 	type PageProblem,
 	type Profile,
+	SIDE_PANEL_HEADER_HEIGHT,
+	type SidePanel,
 	splitOf,
 	type Tab,
 } from "@bark/protocol"
@@ -130,6 +132,39 @@ export const PagePanes = (h: H, browser: BrowserState) => {
 		}),
 	)
 }
+
+/**
+ * An extension's side panel (`chrome.sidePanel`), docked at the right of the page's place: a card at
+ * `SidePanel.frame` with a header naming the extension and a button that closes it. The shell lays the
+ * panel's own page over the card, under the header (`apps/shell/src/browser.ts`).
+ */
+export const SidePanelCard = (h: H, panel: SidePanel) =>
+	h.aside
+		.class("side-panel")
+		.attrs({ "aria-label": panel.name })
+		.style({
+			"--side-panel-x": `${panel.frame.x}px`,
+			"--side-panel-y": `${panel.frame.y}px`,
+			"--side-panel-width": `${panel.frame.width}px`,
+			"--side-panel-height": `${panel.frame.height}px`,
+			"--side-panel-header": `${SIDE_PANEL_HEADER_HEIGHT}px`,
+		})
+		.children(
+			h.div
+				.class("side-panel-header")
+				.children(
+					panel.icon !== "" &&
+						h.img
+							.class("side-panel-icon")
+							.attrs({ src: panel.icon, alt: "", draggable: "false" }),
+					h.span.class("side-panel-title").children(panel.name),
+					h.button
+						.class("icon-button", "side-panel-close")
+						.attrs({ title: "Close side panel", "aria-label": "Close side panel" })
+						.on("click", AppMessage.ClickedCloseSidePanel())
+						.children(Icon(h, "close")),
+				),
+		)
 
 /** A profile's theme as the window shows it in the system's current appearance. */
 const profileBackdrop = (browser: BrowserState, profile: Profile) =>
