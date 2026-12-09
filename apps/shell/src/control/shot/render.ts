@@ -9,18 +9,13 @@
  * thing in space takes two more steps between: its face is pictured on its own, and the stage's script
  * is run in the page to draw the thing with that face on it (`stage/main.ts`).
  */
-import {
-	ControlError,
-	type ImageFormat,
-	MAX_PICTURE_BYTES,
-	MAX_SHOT_BYTES,
-	type StyledShot,
-} from "@bark/control"
+import { type ImageFormat, MAX_PICTURE_BYTES, MAX_SHOT_BYTES, type StyledShot } from "@bark/control"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { Effect, Option, Schema, Semaphore } from "effect"
 import { Engine, type Session } from "../../engine/Engine.ts"
-import { decode, pictureFrame, send } from "../devices.ts"
+import { decode, Evaluated, FrameTree, pictureFrame, send } from "../cdp.ts"
+import { fail } from "../errors.ts"
 import { isNamedBackground } from "./backgrounds.ts"
 import { paletteOf } from "./color.ts"
 import { composeShot, POLICY, type ShotStyle } from "./compose.ts"
@@ -51,19 +46,8 @@ const MEASURE_SCRIPT = measurePage.toString()
  */
 const TURN = Semaphore.makeUnsafe(1)
 
-const fail = (reason: ControlError["reason"], message: string) => new ControlError({ reason, message })
 const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024))
 
-const FrameTree = Schema.Struct({ frameTree: Schema.Struct({ frame: Schema.Struct({ id: Schema.String }) }) })
-const Evaluated = Schema.Struct({
-	result: Schema.Struct({ value: Schema.optionalKey(Schema.Unknown) }),
-	exceptionDetails: Schema.optionalKey(
-		Schema.Struct({
-			text: Schema.String,
-			exception: Schema.optionalKey(Schema.Struct({ description: Schema.optionalKey(Schema.String) })),
-		}),
-	),
-})
 const StageReport = Schema.Struct({ passes: Schema.Int, ms: Schema.Int, drawnBy: Schema.String })
 const MeasuredPage = Schema.Union([
 	Schema.Struct({ ok: Schema.Literal(false) }),

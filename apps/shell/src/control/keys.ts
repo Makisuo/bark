@@ -2,6 +2,7 @@
  * Turns a key or chord an agent asks for (`Enter`, `Shift+Tab`, `Meta+a`) into the DevTools protocol's
  * `Input.dispatchKeyEvent` parameters.
  */
+import { Result } from "effect"
 
 /** `Input.dispatchKeyEvent`'s modifier bits. */
 const MODIFIERS = { Alt: 1, Control: 2, Meta: 4, Shift: 8 } as const
@@ -80,14 +81,13 @@ export interface KeyPress {
 	readonly commands: ReadonlyArray<string>
 }
 
-class UnknownKey extends Error {}
-
-const keyOf = (name: string, shifted: boolean): NamedKey => {
+/** The key named, or `undefined` for a name that is no key. */
+const keyOf = (name: string, shifted: boolean): NamedKey | undefined => {
 	const named = NAMED.find(
 		(each) => each.key.toLowerCase() === (ALIASES.get(name.toLowerCase()) ?? name).toLowerCase(),
 	)
 	if (named !== undefined) return named
-	if ([...name].length !== 1) throw new UnknownKey(`Unknown key: ${name}`)
+	if ([...name].length !== 1) return undefined
 	const upper = name.toUpperCase()
 	if (/[a-z]/i.test(name))
 		return {
@@ -101,8 +101,14 @@ const keyOf = (name: string, shifted: boolean): NamedKey => {
 	return { key: name, code: "", keyCode: 0, text: name }
 }
 
-/** Parses `Meta+Shift+z`; the key is the last part, so `+` alone or `Shift++` is the plus key. */
-export const parseChord = (chord: string, platform: NodeJS.Platform = process.platform): KeyPress => {
+/**
+ * Parses `Meta+Shift+z`; the key is the last part, so `+` alone or `Shift++` is the plus key. Fails with
+ * what is wrong for a modifier or key it does not know.
+ */
+export const parseChord = (
+	chord: string,
+	platform: NodeJS.Platform = process.platform,
+): Result.Result<KeyPress, string> => {
 	const parts =
 		chord === "+"
 			? ["+"]
@@ -110,13 +116,15 @@ export const parseChord = (chord: string, platform: NodeJS.Platform = process.pl
 				? [...chord.slice(0, -2).split("+"), "+"]
 				: chord.split("+")
 	const keyName = parts.at(-1) ?? ""
-	const modifiers = parts.slice(0, -1).map((part) => {
+	const modifiers: Array<Modifier> = []
+	for (const part of parts.slice(0, -1)) {
 		const modifier = MODIFIER_NAMES.get(part.toLowerCase())
-		if (modifier === undefined) throw new UnknownKey(`Unknown modifier: ${part}`)
-		return modifier
-	})
+		if (modifier === undefined) return Result.fail(`Unknown modifier: ${part}`)
+		modifiers.push(modifier)
+	}
 	const bits = modifiers.reduce((sum, modifier) => sum | MODIFIERS[modifier], 0)
 	const key = keyOf(keyName, modifiers.includes("Shift"))
+	if (key === undefined) return Result.fail(`Unknown key: ${keyName}`)
 	// A chord with Control, Alt or Meta is a command, not text.
 	const typesText = modifiers.every((modifier) => modifier === "Shift")
 	const normalized = [
@@ -124,12 +132,12 @@ export const parseChord = (chord: string, platform: NodeJS.Platform = process.pl
 		key.key.length === 1 ? key.key.toLowerCase() : key.key,
 	].join("+")
 	const command = platform === "darwin" ? MAC_COMMANDS.get(normalized) : undefined
-	return {
+	return Result.succeed({
 		key: key.key,
 		code: key.code,
 		windowsVirtualKeyCode: key.keyCode,
 		modifiers: bits,
 		text: typesText ? key.text : undefined,
 		commands: command === undefined ? [] : [command],
-	}
+	})
 }

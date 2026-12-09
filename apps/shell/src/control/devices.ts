@@ -5,40 +5,19 @@
  * before the page loads, so the page lays out as it would there. The devices render side by side and
  * their windows are gone again once they are pictured.
  */
-import { ControlError, type Device, type DeviceShot, type ImageFormat } from "@bark/control"
-import { Effect, Option, Schema } from "effect"
-import { type DevTools, Engine, type Page, type Session } from "../engine/Engine.ts"
+import type { Device, DeviceShot, ImageFormat } from "@bark/control"
+import { Effect, Option } from "effect"
+import { Engine, type Session } from "../engine/Engine.ts"
+import { decode, LayoutMetrics, pictureFrame, send } from "./cdp.ts"
+import { fail } from "./errors.ts"
 
 /** How many devices render at once: each is a renderer process. */
 const CONCURRENCY = 6
-/** How long one try at a picture may wait for the page's frame, and how many tries it gets. */
-const CAPTURE_TRY_MS = 3_000
-const CAPTURE_TRIES = 3
 /**
  * The tallest picture Chromium draws in one frame, in device pixels (its largest texture). Past it the
  * frame is not drawn and the picture waits for it, so a full page is cut there.
  */
 const MAX_SURFACE_PX = 16_384
-
-const fail = (reason: ControlError["reason"], message: string) => new ControlError({ reason, message })
-
-const LayoutMetrics = Schema.Struct({
-	cssContentSize: Schema.Struct({ width: Schema.Finite, height: Schema.Finite }),
-})
-const Screenshot = Schema.Struct({ data: Schema.String })
-
-/** A DevTools protocol command's parameters, as JSON. */
-type ProtocolValue =
-	| string
-	| number
-	| boolean
-	| null
-	| undefined
-	| ReadonlyArray<ProtocolValue>
-	| ProtocolParams
-export interface ProtocolParams {
-	readonly [field: string]: ProtocolValue
-}
 
 export interface DeviceCapture {
 	readonly url: string
@@ -56,37 +35,6 @@ export interface DeviceCapture {
 	readonly settleMs: number
 	readonly timeoutMs: number
 }
-
-/** BOUNDARY: a DevTools protocol command; its result is decoded by the caller. */
-export const send = (client: DevTools, method: string, params: ProtocolParams) =>
-	client
-		.send(method, params)
-		.pipe(Effect.mapError(({ message }) => fail("PageError", `${method} failed: ${message}`)))
-
-export const decode = <S extends Schema.Top>(schema: S, raw: unknown, what: string) =>
-	Schema.decodeUnknownEffect(schema)(raw).pipe(
-		Effect.mapError(() => fail("PageError", `Unexpected answer from ${what}`)),
-	) as Effect.Effect<S["Type"], ControlError, never>
-
-/**
- * A picture of an offscreen page, as `Page.captureScreenshot` takes it with `params`. The picture is
- * taken from the page's next frame, and an offscreen page draws only when something in it changes: one
- * that has settled may never draw again, and the picture waits for good. Each try asks for a frame first,
- * and one that still gets none asks again.
- */
-export const pictureFrame = (page: Page, client: DevTools, params: ProtocolParams, what: string) =>
-	Effect.suspend(() => {
-		page.invalidate()
-		return send(client, "Page.captureScreenshot", params)
-	}).pipe(
-		Effect.timeoutOrElse({
-			duration: CAPTURE_TRY_MS,
-			orElse: () => Effect.fail(fail("Timeout", `${what} drew no frame to picture`)),
-		}),
-		Effect.retry({ times: CAPTURE_TRIES - 1, while: (error) => error.reason === "Timeout" }),
-		Effect.flatMap((raw) => decode(Screenshot, raw, "Page.captureScreenshot")),
-		Effect.map((shot) => new Uint8Array(Buffer.from(shot.data, "base64"))),
-	)
 
 const shoot = (capture: DeviceCapture, device: Device) =>
 	Effect.scoped(

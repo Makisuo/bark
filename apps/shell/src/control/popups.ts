@@ -7,7 +7,7 @@
  * The library closes a popup when it loses focus to another of the app's windows. An agent's popup is
  * held open instead, until the agent closes it, leaves it alone long enough or the user presses Stop.
  */
-import { type ExtensionPopup, ControlError, type ControlErrorReason } from "@bark/control"
+import type { ControlError, ExtensionPopup } from "@bark/control"
 import { TabId } from "@bark/protocol"
 import { Effect, Stream } from "effect"
 import type { Browser } from "../browser.ts"
@@ -18,11 +18,10 @@ import {
 	type Page,
 	type Session,
 } from "../engine/Engine.ts"
+import { fail } from "./errors.ts"
 
 /** How long an extension has to open its popup, and the popup to load. */
 const OPEN_TIMEOUT_MS = 5_000
-
-const fail = (reason: ControlErrorReason, message: string) => new ControlError({ reason, message })
 
 interface OpenPopup {
 	readonly popup: EnginePopup

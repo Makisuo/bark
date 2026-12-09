@@ -10,10 +10,12 @@
  * it, a cross-origin frame in the same process through its parent's session. Each ref is kept with the
  * frame it was given in, so whatever is done with it runs in that frame.
  */
-import { ControlError, type ControlErrorReason, normalizeRef, type PageStatus } from "@bark/control"
+import { type ControlError, normalizeRef, type PageStatus } from "@bark/control"
 import type { TabId } from "@bark/protocol"
 import { Effect, Match, Option, Schedule, Schema, Semaphore } from "effect"
 import { type DevTools, DevToolsEvent, forEachEvent, type Page, PageEvent } from "../engine/Engine.ts"
+import { decode, Evaluated, FrameTree, LayoutMetrics, type ProtocolParams, Screenshot, send } from "./cdp.ts"
+import { fail } from "./errors.ts"
 import { parseChord } from "./keys.ts"
 import { lookupExpression, type PageRequest, runPage } from "./page-script.ts"
 import { findPattern, renderSnapshot, SnapshotNode } from "./snapshot.ts"
@@ -26,8 +28,6 @@ const TEXT_MAX_CHARS = 40_000
 const DEFAULT_TIMEOUT_MS = 10_000
 /** How long an action is retried while its element is hidden, covered or disabled. */
 const ACTIONABLE_TIMEOUT_MS = 5_000
-
-const fail = (reason: ControlErrorReason, message: string) => new ControlError({ reason, message })
 
 const PageFailure = Schema.Struct({
 	ok: Schema.Literal(false),
@@ -82,45 +82,14 @@ const ThroughFrame = Schema.Struct({
 	scrollY: Schema.Finite,
 })
 const Checked = Schema.Struct({ ok: Schema.Literal(true), done: Schema.Boolean })
-const Screenshot = Schema.Struct({ data: Schema.String })
-const LayoutMetrics = Schema.Struct({
-	cssContentSize: Schema.Struct({ width: Schema.Finite, height: Schema.Finite }),
-	cssVisualViewport: Schema.Struct({ clientWidth: Schema.Finite, clientHeight: Schema.Finite }),
-})
 const DialogOpening = Schema.Struct({ type: Schema.String, message: Schema.String })
-const FrameTree = Schema.Struct({ frameTree: Schema.Struct({ frame: Schema.Struct({ id: Schema.String }) }) })
 const World = Schema.Struct({ executionContextId: Schema.Int })
-const Evaluated = Schema.Struct({
-	result: Schema.Struct({
-		objectId: Schema.optional(Schema.String),
-		value: Schema.optional(Schema.Unknown),
-	}),
-	exceptionDetails: Schema.optional(
-		Schema.Struct({
-			text: Schema.String,
-			exception: Schema.optional(Schema.Struct({ description: Schema.optional(Schema.String) })),
-		}),
-	),
-})
 const Described = Schema.Struct({ node: Schema.Struct({ frameId: Schema.optional(Schema.String) }) })
 const AttachedToTarget = Schema.Struct({
 	sessionId: Schema.String,
 	targetInfo: Schema.Struct({ targetId: Schema.String, type: Schema.String }),
 })
 const DetachedFromTarget = Schema.Struct({ sessionId: Schema.String })
-
-/** A DevTools protocol command's parameters, as JSON. */
-type ProtocolValue =
-	| string
-	| number
-	| boolean
-	| null
-	| undefined
-	| ReadonlyArray<ProtocolValue>
-	| ProtocolParams
-interface ProtocolParams {
-	readonly [field: string]: ProtocolValue
-}
 
 /**
  * Attaches the client to each out-of-process frame as it appears, in the background, and nothing else
@@ -191,7 +160,7 @@ export interface Pages {
 		fullPage: boolean,
 		ref: string | null,
 	) => Effect.Effect<{ readonly image: Uint8Array; readonly points: number }, ControlError>
-	/** Clicks the element; `sensitive` says whether it is a password or card field, before anything happens. */
+	/** Clicks the element, `count` times, with `button`. */
 	readonly click: (
 		id: TabId,
 		ref: string,
@@ -253,16 +222,20 @@ export interface Pages {
 	readonly forget: (id: TabId) => void
 }
 
-/** BOUNDARY: a DevTools protocol command, in a frame's session or the tab's own; the caller decodes it. */
-const send = (client: DevTools, method: string, params: ProtocolParams, session: string | undefined) =>
-	client
-		.send(method, params, session)
-		.pipe(Effect.mapError(({ message }) => fail("PageError", `${method} failed: ${message}`)))
-
-const decode = <S extends Schema.Top>(schema: S, raw: unknown, what: string) =>
-	Schema.decodeUnknownEffect(schema)(raw).pipe(
-		Effect.mapError(() => fail("PageError", `Unexpected answer from ${what}`)),
-	) as Effect.Effect<S["Type"], ControlError, never>
+/**
+ * What an agent's script gave, as JSON. A value JSON cannot hold, such as a BigInt or one that refers to
+ * itself, fails rather than throwing; one it leaves out, such as a function, is `undefined`.
+ * BOUNDARY: `value` is whatever the script gave.
+ */
+export const evaluatedJson = (value: unknown) =>
+	Effect.try({
+		try: () => JSON.stringify(value) ?? "undefined",
+		catch: (cause) =>
+			fail(
+				"PageError",
+				`The script's result cannot be sent as JSON (${cause instanceof Error ? cause.message : String(cause)}): return a plain value`,
+			),
+	})
 
 const sessionOf = (control: TabControl, frame: Frame): string | undefined =>
 	control.sessions.get(frame.id) ??
@@ -419,7 +392,7 @@ export const makePages = (
 		})
 
 	/** A command in the tab's own session: the main frame's. */
-	const cdp = <S extends Schema.Top>(id: TabId, method: string, params: ProtocolParams, schema: S) =>
+	const cdp = <T>(id: TabId, method: string, params: ProtocolParams, schema: Schema.Decoder<T>) =>
 		Effect.gen(function* () {
 			const tab = yield* contents(id)
 			const client = yield* debuggerOf(id, tab)
@@ -503,7 +476,7 @@ export const makePages = (
 		)
 
 	/** Runs the page script; a failure it reports (a stale ref, an element it cannot use) becomes the error. */
-	const script = <S extends Schema.Top>(id: TabId, frame: Frame, request: PageRequest, schema: S) =>
+	const script = <T>(id: TabId, frame: Frame, request: PageRequest, schema: Schema.Decoder<T>) =>
 		Effect.gen(function* () {
 			const result = yield* evaluateIn(id, frame, `(${PAGE_SCRIPT})(${JSON.stringify(request)})`, true)
 			const failure = Schema.decodeUnknownOption(PageFailure)(result.value)
@@ -520,7 +493,7 @@ export const makePages = (
 		})
 
 	/** Runs the page script in the frame the ref is in. */
-	const onRef = <S extends Schema.Top>(id: TabId, ref: string, request: PageRequest, schema: S) =>
+	const onRef = <T>(id: TabId, ref: string, request: PageRequest, schema: Schema.Decoder<T>) =>
 		frameOf(id, ref).pipe(Effect.flatMap((frame) => script(id, frame, request, schema)))
 
 	/** The frame behind an iframe its parent's script could not reach into. */
@@ -886,10 +859,9 @@ export const makePages = (
 		insertText,
 		press: (id, chord) =>
 			Effect.gen(function* () {
-				const key = yield* Effect.try({
-					try: () => parseChord(chord),
-					catch: (error) => fail("PageError", String(error)),
-				})
+				const key = yield* Effect.fromResult(parseChord(chord)).pipe(
+					Effect.mapError((problem) => fail("Invalid", problem)),
+				)
 				const common = {
 					key: key.key,
 					code: key.code,
@@ -986,7 +958,7 @@ export const makePages = (
 				const result = yield* tab
 					.run(expression, true)
 					.pipe(Effect.mapError(({ cause }) => fail("PageError", String(cause))))
-				return result === undefined ? "undefined" : JSON.stringify(result)
+				return yield* evaluatedJson(result)
 			}),
 		dialog: (id, accept, text) =>
 			Effect.gen(function* () {
