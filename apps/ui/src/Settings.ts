@@ -341,7 +341,7 @@ const ActionButton = (h: H, browser: BrowserState, id: ActionId, label: string, 
 	const available = actionAvailable(id, browser)
 	return h.button
 		.class("settings-button", primary && "primary")
-		.attr("disabled", available ? undefined : "")
+		.disabled(!available)
 		.on("click", SettingsMessage.ClickedAction({ id }))
 		.children(label)
 }
@@ -408,7 +408,7 @@ const Search = (h: H, browser: BrowserState, model: SettingsModel) => {
 						),
 					h.button
 						.class("settings-button", "primary")
-						.attr("disabled", !valid || saved ? "" : undefined)
+						.disabled(!valid || saved)
 						.on("click", SettingsMessage.ClickedSaveSearchTemplate())
 						.children(saved ? "Saved" : "Save"),
 				),
@@ -920,7 +920,7 @@ const PopularCard = (h: H, browser: BrowserState, pick: (typeof POPULAR_EXTENSIO
 			? h.span.class("settings-status").children(Icon(h, "check"), "Added")
 			: h.button
 					.class("settings-button", "pill")
-					.attr("disabled", browser.extensionInstall?._tag === "Installing" ? "" : undefined)
+					.disabled(browser.extensionInstall?._tag === "Installing")
 					.attr("aria-label", `Install ${pick.name}`)
 					.on("click", SettingsMessage.ClickedInstallPopular({ id: pick.id }))
 					.children(installing ? "Adding…" : "Get"),
@@ -974,11 +974,8 @@ const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 					),
 				h.button
 					.class("settings-button", "primary")
-					.attr(
-						"disabled",
-						typedId === null || busy || browser.extensions.some((each) => each.id === typedId)
-							? ""
-							: undefined,
+					.disabled(
+						typedId === null || busy || browser.extensions.some((each) => each.id === typedId),
 					)
 					.on("click", SettingsMessage.ClickedInstallTyped())
 					.children(busy ? "Installing…" : "Install"),
@@ -1095,18 +1092,20 @@ const BrowsingDataGroup = (h: H, browser: BrowserState, model: SettingsModel) =>
 									.children("Cancel"),
 							),
 					)
-			: h.div.class("settings-group-foot", "settings-clear-foot").children(
-					model.clearStep === "Cleared" &&
-						h.span
-							.class("settings-status")
-							.attr("role", "status")
-							.children(Icon(h, "check"), "Cleared"),
-					h.button
-						.class("settings-button", "destructive")
-						.attr("disabled", clearsAnything(clearing) ? undefined : "")
-						.on("click", SettingsMessage.ClickedClear())
-						.children("Clear Browsing Data…"),
-				)
+			: h.div
+					.class("settings-group-foot", "settings-clear-foot")
+					.children(
+						model.clearStep === "Cleared" &&
+							h.span
+								.class("settings-status")
+								.attr("role", "status")
+								.children(Icon(h, "check"), "Cleared"),
+						h.button
+							.class("settings-button", "destructive")
+							.disabled(!clearsAnything(clearing))
+							.on("click", SettingsMessage.ClickedClear())
+							.children("Clear Browsing Data…"),
+					)
 	return h.section.class("settings-group").children(
 		h.h3.class("settings-group-title").children("Clear browsing data"),
 		h.p

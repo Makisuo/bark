@@ -83,7 +83,7 @@ const StepButton = (h: H, glyph: Glyph, label: string, enabled: boolean) =>
 	h.button
 		.class("find-button")
 		.attrs({ type: "button", "aria-label": label, title: label })
-		.attr("disabled", enabled ? undefined : "")
+		.disabled(!enabled)
 		.children(Icon(h, glyph))
 
 const Bar = (h: H, model: FindBarModel, found: Find) => {
