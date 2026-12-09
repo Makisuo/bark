@@ -14,13 +14,13 @@ import {
 	type ChromiumImportStep,
 	type ChromiumProfile,
 	type ChromiumSelection,
-	ShellCommand,
 } from "@bark/protocol"
 import { Component, Subscription, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import { Layer, Match, Schema, Stream } from "effect"
 import {
 	CHROMIUM_STEP_LINES,
+	CHROMIUM_STEP_PROGRESS,
 	type ChromiumDone,
 	chromiumDoneLineOf,
 	chromiumDoneTitleOf,
@@ -34,9 +34,20 @@ import {
 	profileLabelOf,
 } from "./chromium-library.ts"
 import { plural } from "./arc-library.ts"
-import { Icon, Mark } from "./Icon.ts"
+import { Icon } from "./Icon.ts"
+import {
+	Emblem,
+	EmptyLayer,
+	importFromChromium,
+	LIGHT_INK,
+	Primary,
+	Problems,
+	sheetKeys,
+	sheetParts,
+	Tick,
+} from "./import-sheet.ts"
 import { closeOverlay, finishExit, SHEET_EXIT_MS, silent, WaitForExit, waitForExit } from "./overlay-exit.ts"
-import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 
 const ChromiumImportMessage = UiSchema.TaggedEnum({
@@ -81,9 +92,6 @@ type H = Component.Helper<typeof ChromiumImportDef>
 const Sheet = Html.ref("ChromiumImport.sheet", "div")
 const focusSheet = HtmlCommand.focus(Sheet, silent)
 
-const importFromChromium = (selection: ChromiumSelection) =>
-	send(ShellCommand.cases.ImportFromChromium.make({ selection }))
-
 const isOpen = (browser: BrowserState | null): browser is BrowserState =>
 	browser?.overlay?._tag === "ChromiumImport"
 
@@ -102,7 +110,8 @@ const pendingSelectionOf = (model: ChromiumImportModel): ChromiumSelection | nul
 	return isNothingPicked(selection) ? null : selection
 }
 
-const LIGHT_INK = "#ffffff"
+/** The sheet's glow: Chrome's blue and green, then Bark's cedar and amber. */
+const CHROME_GLOW = ["#4285f4", "#34a853", "var(--cedar)", "var(--amber)"]
 
 /** Each browser's colours, as its icon has them, for its card's swatch. */
 const colorsOf = (browser: ChromiumBrowser) =>
@@ -115,8 +124,6 @@ const colorsOf = (browser: ChromiumBrowser) =>
 		Match.when("Arc", () => ({ from: "#ff5060", to: "#5b5bd6" })),
 		Match.exhaustive,
 	)
-
-const Tick = (h: H) => h.span.class("arc-tick").children(Icon(h, "check"))
 
 const ProfileCard = (
 	h: H,
@@ -190,53 +197,16 @@ const PartCard = (
 			Tick(h),
 		)
 
-const Heading = (h: H, title: string, detail: string) => [
-	h.h1.class("arc-title").attr("id", "chromium-title").children(title),
-	h.p.class("arc-detail").children(detail),
-]
-
-const Emblem = (h: H, done: boolean) =>
-	h.span
-		.class("arc-emblem", done && "done")
-		.attr("aria-hidden", "true")
-		.children(done ? Icon(h, "check") : Mark(h))
-
-/** A button that closes the sheet. Enter presses it while it has the keyboard, not the cedar button. */
-const Quiet = (h: H, label: string) =>
-	h.button
-		.class("arc-button")
-		.attr("type", "button")
-		.on(
-			"keydown",
-			({ key }) => (key === "Enter" ? ChromiumImportMessage.PressedEnterOnQuietButton() : undefined),
-			{ preventDefault: true },
-		)
-		.children(label)
-
-const Primary = (h: H, label: string) =>
-	h.button
-		.class("arc-button primary")
-		.attr("type", "button")
-		.children(h.span.children(label), h.kbd.attr("aria-hidden", "true").children("↵"))
-
-const Scanning = (h: H) => [
-	h.header
-		.class("arc-header")
-		.children(
-			Emblem(h, false),
-			Heading(h, "Looking for your browsers…", "Chrome, Edge, Brave, Vivaldi and Chromium."),
-		),
-	h.div
-		.class("arc-list arc-skeleton")
-		.attr("aria-hidden", "true")
-		.children(h.span.class("arc-bone"), h.span.class("arc-bone"), h.span.class("arc-bone")),
-	h.footer
-		.class("arc-footer")
-		.children(
-			h.span.class("arc-note"),
-			Quiet(h, "Not Now").on("click", ChromiumImportMessage.ClickedNotNow()),
-		),
-]
+const {
+	Title,
+	Heading,
+	Quiet,
+	Scanning,
+	Sheet: SheetView,
+} = sheetParts<typeof ChromiumImportMessage.Type>(
+	"chromium-title",
+	ChromiumImportMessage.PressedEnterOnQuietButton(),
+)
 
 const NoneFound = (h: H) => [
 	h.header
@@ -335,7 +305,7 @@ const Ready = (h: H, model: ChromiumImportModel, profiles: ReadonlyArray<Chromiu
 }
 
 const Importing = (h: H, step: ChromiumImportStep) => {
-	const fraction = step === "Bookmarks" ? 0.35 : 0.8
+	const fraction = CHROMIUM_STEP_PROGRESS[step]
 	return [
 		h.header
 			.class("arc-header")
@@ -369,24 +339,10 @@ const Done = (h: H, done: ChromiumDone) => {
 			.class("arc-header")
 			.children(
 				Emblem(h, brought),
-				h.h1.class("arc-title").attr("id", "chromium-title").children(chromiumDoneTitleOf(done)),
+				Title(h, chromiumDoneTitleOf(done)),
 				h.p.class("arc-detail arc-summary").children(chromiumDoneLineOf(done)),
 				skipped !== null && h.p.class("arc-skipped").children(skipped),
-				done.problems.length > 0 &&
-					h.div
-						.class("arc-problems")
-						.children(
-							h.h2.children(
-								done.problems.length === 1
-									? "One thing didn’t make it"
-									: "A few things didn’t make it",
-							),
-							h.ul.children(
-								done.problems.map((problem, index) =>
-									h.li.key(String(index)).children(problem),
-								),
-							),
-						),
+				done.problems.length > 0 && Problems(h, done.problems),
 			),
 		h.footer
 			.class("arc-footer")
@@ -474,49 +430,34 @@ const ChromiumImportNoDeps = ChromiumImportDef.make({
 			),
 		),
 		isOpen(model.browser) &&
-			HtmlSubscription.onDocument(
-				"keydown",
-				({ key, defaultPrevented, repeat }) => {
-					if (key === "Escape") return ChromiumImportMessage.PressedEscape()
-					// Cancelled, so the focused button took it and keeps it from pressing that button too.
-					return key === "Enter" && !defaultPrevented && !repeat
-						? ChromiumImportMessage.PressedEnter()
-						: undefined
-				},
-				{ preventDefault: true },
-			),
+			sheetKeys(ChromiumImportMessage.PressedEscape(), ChromiumImportMessage.PressedEnter()),
 	],
 	view: (h, model) => {
 		const leaving = !isOpen(model.browser)
 		const browser = leaving ? model.leaving : model.browser
-		if (!isOpen(browser)) return h.div.class("arc-layer")
+		if (!isOpen(browser)) return EmptyLayer(h)
 		const stage = stageOf(browser)
-		return h.div.class("arc-layer", leaving && "leaving").children(
-			h.div.class("arc-scrim").on("pointerdown", ChromiumImportMessage.PressedOutside()),
-			h.div
-				.ref(Sheet)
-				.class("arc-sheet", `arc-${stage._tag.toLowerCase()}`, model.importing && "importing")
-				.attrs({
-					role: "dialog",
-					"aria-modal": "true",
-					"aria-labelledby": "chromium-title",
-					tabindex: "-1",
-				})
-				.style({
-					"--arc-glow-1": "#4285f4",
-					"--arc-glow-2": "#34a853",
-					"--arc-glow-3": "var(--cedar)",
-					"--arc-glow-4": "var(--amber)",
-				})
-				.children(
-					h.span.class("arc-glow").attr("aria-hidden", "true"),
-					ChromiumImportStage.match(stage, {
-						Scanning: () => Scanning(h),
-						Ready: ({ profiles }) => Ready(h, model, profiles),
-						Importing: ({ step }) => Importing(h, step),
-						Done: (done) => Done(h, done),
-					}),
-				),
+		return SheetView(h, {
+			ref: Sheet,
+			stage: stage._tag,
+			leaving,
+			importing: model.importing,
+			glow: CHROME_GLOW,
+			pressedOutside: ChromiumImportMessage.PressedOutside(),
+		}).children(
+			ChromiumImportStage.match(stage, {
+				Scanning: () =>
+					Scanning(
+						h,
+						"Looking for your browsers…",
+						"Chrome, Edge, Brave, Vivaldi and Chromium.",
+						false,
+						ChromiumImportMessage.ClickedNotNow(),
+					),
+				Ready: ({ profiles }) => Ready(h, model, profiles),
+				Importing: ({ step }) => Importing(h, step),
+				Done: (done) => Done(h, done),
+			}),
 		)
 	},
 })
