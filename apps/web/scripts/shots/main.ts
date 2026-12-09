@@ -25,9 +25,9 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Socket from "effect/socket/Socket"
 import { createRequire } from "node:module"
 import { join } from "node:path"
-import { type Cdp, connect, evaluate, findTargets, sendCommand } from "../../../bench/src/cdp.ts"
-import { type BarkClient, discover, makeClient, protocolLayer } from "../../../cli/src/client.ts"
-import { savedIntro, savedTabs } from "../../../shell/src/saved.ts"
+import { type Cdp, connect, evaluate, findTargets, sendCommand } from "@bark/bench/cdp"
+import { type BarkClient, discover, makeClient, protocolLayer } from "@bark/cli/client"
+import { savedIntro, savedTabs } from "@bark/shell/saved"
 import { type SiteHost, siteIconUrl, Sites, siteTitle, siteUrl } from "./sites.ts"
 
 const WEB_DIR = join(import.meta.dirname, "../..")

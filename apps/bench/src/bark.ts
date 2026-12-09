@@ -17,8 +17,8 @@ import { Data, Deferred, Effect, FileSystem, Option, PubSub, Schedule, Schema, S
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { createRequire } from "node:module"
 import { join } from "node:path"
-import { encodeSavedProfiles, profileDir } from "../../shell/src/profiles.ts"
-import { savedIntro, savedTabs } from "../../shell/src/saved.ts"
+import { encodeSavedProfiles, profileDir } from "@bark/shell/profiles"
+import { savedIntro, savedTabs } from "@bark/shell/saved"
 import {
 	type Cdp,
 	CdpError,

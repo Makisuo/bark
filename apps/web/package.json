@@ -15,7 +15,10 @@
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {
+		"@bark/bench": "workspace:*",
+		"@bark/cli": "workspace:*",
 		"@bark/protocol": "workspace:*",
+		"@bark/shell": "workspace:*",
 		"@effect/platform-node": "catalog:effect",
 		"@types/bun": "^1.3.0",
 		"vite": "8.3.8",
