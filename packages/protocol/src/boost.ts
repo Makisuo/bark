@@ -141,6 +141,10 @@ export const changedBoost = (boost: Boost, change: BoostChange): Boost => ({
 	tint: change.tint ?? boost.tint,
 })
 
+/** The JavaScript a boost runs, which is none while it is off or has no boost. */
+export const boostJsOf = (boost: Boost | undefined): string =>
+	boost?.enabled === true ? boost.js.trim() : ""
+
 /** A boost that changes nothing yet, for `host`. */
 export const emptyBoost = (id: BoostId, host: string): Boost => ({
 	id,

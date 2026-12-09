@@ -35,6 +35,7 @@ import {
 	PROTOCOL_VERSION,
 } from "@bark/control"
 import { NOT_IN_CODE } from "@bark/control/reference"
+import { boostJsOf } from "@bark/protocol/boost"
 import {
 	DiscoveryJson,
 	discoveryFile,
@@ -191,9 +192,6 @@ const boostDetail = (boost: Boost) => {
 	]
 	return lines.filter((line) => line !== "").join("\n\n")
 }
-
-/** The JS a boost runs, which is none while it is off. */
-const jsOf = (boost: Boost | undefined) => (boost?.enabled === true ? boost.js.trim() : "")
 
 /** Serves agent control for as long as the browser runs, while it is turned on. */
 export const serveControl = Effect.gen(function* () {
@@ -709,8 +707,9 @@ export const serveControl = Effect.gen(function* () {
 					"boosts",
 					existing ? `Let an agent change your boost for ${host}?` : `Let an agent boost ${host}?`,
 					boostDetail(proposed),
-					jsOf(proposed) === "" ||
-						jsOf(proposed) === jsOf(browser.boosts().find((each) => each.host === host)),
+					boostJsOf(proposed) === "" ||
+						boostJsOf(proposed) ===
+							boostJsOf(browser.boosts().find((each) => each.host === host)),
 				)
 				// The change goes on the boost as it is now, which the user may have changed while asked.
 				const boost = changedBoost(browser.boostForHost(host), fields)
