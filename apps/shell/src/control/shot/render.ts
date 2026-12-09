@@ -10,9 +10,8 @@
  * is run in the page to draw the thing with that face on it (`stage/main.ts`).
  */
 import { type ImageFormat, MAX_PICTURE_BYTES, MAX_SHOT_BYTES, type StyledShot } from "@bark/control"
-import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-import { Effect, Option, Schema, Semaphore } from "effect"
+import { Effect, FileSystem, Option, Schema, Semaphore } from "effect"
 import { Engine, type Session } from "../../engine/Engine.ts"
 import { decode, Evaluated, FrameTree, pictureFrame, send } from "../cdp.ts"
 import { fail } from "../errors.ts"
@@ -244,11 +243,14 @@ const drawShot = (render: ShotRender) =>
 					},
 					"The shot's background",
 				)
-				const script = yield* Effect.tryPromise({
-					try: () => readFile(STAGE_SCRIPT, "utf8"),
-					catch: () =>
-						fail("NotAvailable", "Cannot draw the shot in space: this build has no stage"),
-				})
+				const fs = yield* FileSystem.FileSystem
+				const script = yield* fs
+					.readFileString(STAGE_SCRIPT)
+					.pipe(
+						Effect.mapError(() =>
+							fail("NotAvailable", "Cannot draw the shot in space: this build has no stage"),
+						),
+					)
 				yield* evaluate(`${script}\n;true`)
 				yield* decode(
 					StageReport,

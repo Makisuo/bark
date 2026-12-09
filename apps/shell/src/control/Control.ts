@@ -199,8 +199,8 @@ export const serveControl = Effect.gen(function* () {
 	const desktop = yield* Desktop
 	const storage = yield* Storage
 	const fs = yield* FileSystem.FileSystem
-	/** The services the server's handlers run with: the engine's pages and windows among them. */
-	const services = yield* Effect.context<Engine>()
+	/** The services the server's handlers run with: the engine's pages and windows, and the file system. */
+	const services = yield* Effect.context<Engine | FileSystem.FileSystem>()
 	const runFork = Effect.runForkWith(services)
 	const popups = makePopups(browser, runFork)
 	/** A tab's page, or an extension popup's: page requests take either id as their `tab`. */

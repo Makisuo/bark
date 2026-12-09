@@ -4,7 +4,8 @@
  * and the Chrome Web Store (`electron-chrome-web-store`), and the preloads that bridge the UI's pages
  * (`preload.ts`) and tell the browser of a page's media (`media-preload.ts`).
  */
-import { Cause, Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { Cause, Effect, FileSystem, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import {
 	app,
 	BaseWindow,
@@ -425,7 +426,7 @@ const sessionOf = (session: Session) => {
 
 const nativeSession = (session: Session) => sessionOf(session).native
 
-const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
+const createSession = (fs: FileSystem.FileSystem) => (options: SessionOptions, handlers: SessionHandlers) =>
 	Effect.gen(function* () {
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 		const native = electronSession.fromPartition(options.partition)
@@ -564,7 +565,7 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			},
 			install: (id, options) =>
 				options?.ask === true
-					? installAsking(native, id, extensionsPath, handlers.extensions.approveInstall)
+					? installAsking(fs, native, id, extensionsPath, handlers.extensions.approveInstall)
 					: Effect.tryPromise({
 							try: () =>
 								installExtension(
@@ -1276,6 +1277,7 @@ export const ElectronEngine = Layer.effect(
 	Engine,
 	Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
+		const fs = yield* FileSystem.FileSystem
 		// Touch ID signs in to sites with passkeys kept in the keychain. Only a Bark.app packed with its
 		// provisioning profile is signed with the keychain group (`scripts/pack-mac.sh`); elsewhere sites
 		// are told there is no Touch ID rather than failing on it.
@@ -1327,7 +1329,7 @@ export const ElectronEngine = Layer.effect(
 			},
 			createPageView: (session) => createPageView(session, Effect.runForkWith(context)),
 			hasFocus: () => BaseWindow.getFocusedWindow() !== null,
-			createSession,
+			createSession: createSession(fs),
 			serveUi: (scheme, handler) =>
 				electronSession.defaultSession.protocol.handle(scheme, (request) =>
 					Effect.runPromiseWith(context)(handler(request)),
@@ -1338,4 +1340,4 @@ export const ElectronEngine = Layer.effect(
 			handleCertificates,
 		})
 	}),
-)
+).pipe(Layer.provide(NodeServices.layer))
