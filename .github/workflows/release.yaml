@@ -35,7 +35,7 @@ on:
                 description: The version to release, like 0.1.14
                 required: true
             notes:
-                description: What changed, as Markdown (the releases repo is public; this repo's commits are not)
+                description: What changed, as Markdown for Bark's users (not a list of commits)
                 required: false
 
 concurrency: release

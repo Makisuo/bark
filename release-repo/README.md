@@ -11,7 +11,8 @@ from the Chrome Web Store. It can import your spaces, tabs and sign-ins from Arc
 tool and MCP server, `bark`, that lets AI agents browse in tabs of their own while you watch.
 
 This repository holds Bark's releases: the installers, the files Bark updates itself from, and the place to
-report bugs and ask for features. Bark's source code is not public.
+report bugs and ask for features. Bark's source code is at
+[github.com/Makisuo/bark](https://github.com/Makisuo/bark), under the MIT License.
 
 Website: [barkbrowser.com](https://barkbrowser.com)
 
@@ -112,4 +113,5 @@ daily count under a fresh random id made for that event alone, so nothing ties o
 
 ## Licenses
 
-Bark includes Chromium, Electron and other open-source software, whose licenses come with the app.
+Bark is open source under the [MIT License](LICENSE.md). It includes Chromium, Electron and other
+open-source software, whose licenses come with the app.

@@ -1,20 +1,31 @@
 # License
 
-<!--
-	TODO(owner): choose license. Bark is distributed as binaries only and its source repository is
-	private, so this is an end-user license (EULA) rather than an open-source one. It should at least say
-	who licenses Bark and under which law; what users may do (install and use it, for free); what they may
-	not (redistribute modified copies, reverse engineer it beyond what the law allows); that it comes
-	without warranty and with limited liability; that it updates itself automatically; how usage data is
-	handled (link barkbrowser.com/privacy); and that it bundles open-source components (Chromium, Electron,
-	Node.js and others) under their own licenses, whose notices ship inside the app. Replace everything
-	below once it is chosen.
--->
+Bark is open source under the MIT License. Its source code is at
+[github.com/Makisuo/bark](https://github.com/Makisuo/bark).
 
-**TODO(owner): choose license.** No license has been chosen for Bark yet.
+Bark includes open-source software (among it Chromium, Electron and Node.js) under their own licenses;
+their notices come with the app.
 
-Copyright © 2026 the Bark authors. All rights reserved.
+```text
+MIT License
 
-Until a license is published here, Bark's binaries are provided as they are, without warranty of any kind,
-for your personal use. Bark includes open-source software (among it Chromium, Electron and Node.js) under
-its own licenses; their notices come with the app.
+Copyright (c) 2026 Makisuo and the Bark contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

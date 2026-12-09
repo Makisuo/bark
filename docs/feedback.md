@@ -19,7 +19,8 @@ Feedback goes whether or not the user shares usage data: sending it is asking fo
 The shell (`apps/shell/src/feedback.ts`) posts a `FeedbackReport` (`packages/protocol/src/feedback.ts`) to
 the events proxy's `/v1/feedback` (`apps/events/src/feedback.ts`), or to `BARK_EVENTS_URL` when that is set.
 The proxy decodes it as it does anything from anyone, allows five a minute from one address, and files it as
-an issue on `FEEDBACK_REPO` (`Makisuo/bark`, private), labelled `feedback` and `bug` or `enhancement`. An
+an issue on `FEEDBACK_REPO` (`Makisuo/bark-feedback`, private, so reports and their system details stay
+between the reporter and the maintainers), labelled `feedback` and `bug` or `enhancement`. An
 `@` in what was typed cannot mention anyone. A bug report's screenshot, a JPEG at most 1600 pixels wide, is
 kept in the `bark-feedback` R2 bucket under a random name and served from
 `/v1/feedback/screenshots/<name>.jpg`, so the issue can show it: anyone with that link can see it.
@@ -28,7 +29,7 @@ Setting it up once, from `apps/events`:
 
 ```sh
 bunx wrangler r2 bucket create bark-feedback
-bunx wrangler secret put GITHUB_FEEDBACK_TOKEN   # fine-grained, Issues: write on Makisuo/bark only
+bunx wrangler secret put GITHUB_FEEDBACK_TOKEN   # fine-grained, Issues: write on Makisuo/bark-feedback only
 bun run deploy
 ```
 

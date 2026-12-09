@@ -1,6 +1,7 @@
 {
 	"name": "@bark/cli",
 	"private": true,
+	"license": "MIT",
 	"bin": {
 		"bark": "./src/main.ts"
 	},
