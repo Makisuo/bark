@@ -5,11 +5,10 @@
  *
  * BOUNDARY: the tag and payload cross here unparsed; the shell decodes them with the request's schema.
  */
+import { Channel } from "@bark/protocol/channels"
 import { contextBridge, ipcRenderer } from "electron"
 
-/** The channel the runner answers on; `control/code.ts` handles it. */
-const CALL = "bark:code-call"
-
 contextBridge.exposeInMainWorld("__bark", {
-	call: (tag: string, payload: unknown): Promise<unknown> => ipcRenderer.invoke(CALL, tag, payload),
+	call: (tag: string, payload: unknown): Promise<unknown> =>
+		ipcRenderer.invoke(Channel.codeCall, tag, payload),
 })

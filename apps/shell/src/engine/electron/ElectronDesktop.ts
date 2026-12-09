@@ -146,7 +146,11 @@ export const ElectronDesktop = Layer.effect(
 			const args = app.isPackaged ? [] : [app.getAppPath()]
 			yield* fs.writeFile(file, registryBytesOf(registryFileOf(process.execPath, args)))
 			yield* run("reg", ["import", file])
-		}).pipe(Effect.scoped, Effect.ignore, Effect.withSpan("Desktop.registerOnWindows"))
+		}).pipe(
+			Effect.scoped,
+			Effect.ignore({ log: "Error", message: "Bark could not register as a browser" }),
+			Effect.withSpan("Desktop.registerOnWindows"),
+		)
 
 		const isDefaultBrowser: Effect.Effect<boolean> = Match.value(process.platform).pipe(
 			Match.when("win32", () =>
@@ -161,8 +165,8 @@ export const ElectronDesktop = Layer.effect(
 		const makeDefaultBrowser: Effect.Effect<void> = Match.value(process.platform).pipe(
 			Match.when("win32", () =>
 				registerOnWindows.pipe(
-					Effect.andThen(Effect.promise(() => shell.openExternal(DEFAULT_APPS_URI))),
-					Effect.ignore,
+					Effect.andThen(Effect.tryPromise(() => shell.openExternal(DEFAULT_APPS_URI))),
+					Effect.ignore({ log: "Error", message: "Could not open the default apps settings" }),
 				),
 			),
 			// The schemes alone leave the desktop's "web browser" as it was, which is what most apps open.
@@ -174,7 +178,7 @@ export const ElectronDesktop = Layer.effect(
 					Effect.andThen(
 						run("xdg-settings", ["set", "default-web-browser", desktopFileOf(process.env)]),
 					),
-					Effect.ignore,
+					Effect.ignore({ log: "Error", message: "Could not make Bark the default web browser" }),
 				),
 			),
 			Match.orElse(() =>
