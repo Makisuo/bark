@@ -223,6 +223,7 @@ import {
 	windowButtonsOf,
 } from "./layout.ts"
 import { markdownLink } from "./markdown.ts"
+import { makeQuit } from "./quit.ts"
 import { edgeColorOf, PAGE_EDGE_HEIGHT } from "./page-color.ts"
 import { opensFromPage, sameSite } from "./link-sites.ts"
 import { IncomingLinks } from "./links.ts"
@@ -1147,87 +1148,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (file !== null && desktop.setDockIcon(join(dockIcons, file))) dockIconChanged = true
 		}
 
-		/** Whether a quit question is showing, so a second ⌘Q does not ask again over it. */
-		let askingToQuit = false
-		/** Whether the user said to quit with downloads still arriving, so the quit goes on without asking. */
-		let quitWithDownloads = false
-		/**
-		 * Whether to quit with downloads still arriving, which quitting cancels, as Chrome asks however the
-		 * quit came (⌘Q, the Dock, closing the window, logging out, Restart to Update), and even when
-		 * Settings says not to ask: `true` to go on.
-		 */
-		const askAboutDownloads = Effect.gen(function* () {
-			const arriving = downloads.arriving()
-			if (arriving === 0 || quitWithDownloads || tearingDown()) return true
-			if (askingToQuit) return false
-			askingToQuit = true
-			window.show()
-			const button = yield* desktop
-				.ask(window, {
-					kind: "Warning",
-					message:
-						arriving === 1
-							? "1 download is in progress. Quit anyway?"
-							: `${arriving} downloads are in progress. Quit anyway?`,
-					detail:
-						arriving === 1
-							? "Quitting cancels it. You can retry it from Downloads."
-							: "Quitting cancels them. You can retry them from Downloads.",
-					buttons: ["Quit", "Cancel"],
-					defaultButton: 1,
-					cancelButton: 1,
-				})
-				.pipe(Effect.ensuring(Effect.sync(() => (askingToQuit = false))))
-			if (button !== 0) return false
-			quitWithDownloads = true
-			return true
-		}).pipe(Effect.withSpan("Browser.askAboutDownloads"))
-
-		/** Does `then` once the user says to quit with downloads arriving, or at once with none. */
-		const afterAskingAboutDownloads = (then: () => void) =>
-			void runFork(Effect.map(askAboutDownloads, (go) => (go ? then() : undefined)))
-
-		/**
-		 * A quit, or the window closing, that would cancel downloads stops to ask first (`askAboutDownloads`),
-		 * then quits again.
-		 */
-		const guardDownloads = () => {
-			if (quitWithDownloads || tearingDown() || downloads.arriving() === 0) return true
-			afterAskingAboutDownloads(desktop.quit)
-			return false
-		}
-
-		/**
-		 * ⌘Q: as in Arc and Dia, asks first unless told not to, so a slip of the finger beside ⌘W does not
-		 * close every window. Quitting from the Dock, on logout or for an update does not ask, unless downloads
-		 * are in progress (`guardDownloads`), which ⌘Q asks about instead.
-		 */
-		const requestQuit = Effect.gen(function* () {
-			if (!prefs.confirmQuit || tearingDown() || downloads.arriving() > 0) return desktop.quit()
-			if (askingToQuit) return
-			askingToQuit = true
-			window.show()
-			const { button, checked } = yield* desktop
-				.askWithCheckbox(
-					window,
-					{
-						kind: "Question",
-						message: "Quit Bark?",
-						// The Private profile's are not.
-						detail: profiles.some((each) => each.private)
-							? "Your tabs will be here when you open it again, but for the Private profile's, which close for good."
-							: "Your tabs will be here when you open it again.",
-						buttons: ["Quit", "Cancel"],
-						defaultButton: 0,
-						cancelButton: 1,
-					},
-					"Don't ask again",
-				)
-				.pipe(Effect.ensuring(Effect.sync(() => (askingToQuit = false))))
-			if (button !== 0) return
-			if (checked) void changeLayout({ confirmQuit: false })
-			desktop.quit()
-		}).pipe(Effect.withSpan("Browser.requestQuit"))
+		const { afterAskingAboutDownloads, guardDownloads, requestQuit } = yield* makeQuit({
+			window,
+			arriving: () => downloads.arriving(),
+			tearingDown,
+			confirmQuit: () => prefs.confirmQuit,
+			stopConfirmingQuit: () => void changeLayout({ confirmQuit: false }),
+			hasPrivateProfile: () => profiles.some((each) => each.private),
+		})
 
 		const publishing = yield* makeTimer
 		let publishedAt = 0
