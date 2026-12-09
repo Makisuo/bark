@@ -1,25 +1,27 @@
 import type { FeedbackReport } from "@bark/protocol/feedback"
 import { describe, expect, it } from "vitest"
-import { type ScreenshotStore, issueBody, jpegOf, unmention } from "./feedback.ts"
+import { type ScreenshotStore, issueBody, jpegOf, tableCell, unmention } from "./feedback.ts"
 import { type Env, handle } from "./proxy.ts"
 
 /** A JPEG's first bytes, enough for `jpegOf`, as base64. */
 const JPEG = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3))
 
+const DIAGNOSTICS = {
+	version: "0.1.27",
+	platform: "darwin",
+	arch: "arm64",
+	osVersion: "25.6.0",
+	electron: "40.0.0",
+	chromium: "144.0.0",
+	extensions: 4,
+	profiles: 2,
+}
+
 const report = (overrides: Partial<FeedbackReport> = {}): FeedbackReport => ({
 	kind: "Bug",
 	title: "Folder snaps shut",
 	details: "Drag a Today tab onto a folder.",
-	diagnostics: {
-		version: "0.1.27",
-		platform: "darwin",
-		arch: "arm64",
-		osVersion: "25.6.0",
-		electron: "40.0.0",
-		chromium: "144.0.0",
-		extensions: 4,
-		profiles: 2,
-	},
+	diagnostics: DIAGNOSTICS,
 	screenshot: null,
 	...overrides,
 })
@@ -155,5 +157,21 @@ describe("jpegOf", () => {
 describe("issueBody", () => {
 	it("says when no details were given", () => {
 		expect(issueBody(report({ details: "  " }), null)).toContain("No details given")
+	})
+
+	it("keeps each diagnostic in its own cell and row", () => {
+		const body = issueBody(
+			report({ diagnostics: { ...DIAGNOSTICS, osVersion: "14.5 | x\n| Injected | row |" } }),
+			null,
+		)
+		expect(body).toContain("| System | darwin 14.5 \\| x \\| Injected \\| row \\| (arm64) |")
+		expect(body).not.toContain("\n| Injected")
+	})
+})
+
+describe("tableCell", () => {
+	it("escapes what would end a cell or a row, and mentions no one", () => {
+		expect(tableCell("a|b\r\nc\nd @team")).toBe("a\\|b c d @\u200bteam")
+		expect(tableCell(3)).toBe("3")
 	})
 })

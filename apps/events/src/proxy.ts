@@ -16,6 +16,7 @@ import {
 	MAX_FEEDBACK_BYTES,
 	SCREENSHOT_PATH,
 	serveScreenshot,
+	unreachable,
 } from "./feedback.ts"
 
 export interface Env extends FeedbackEnv {
@@ -137,7 +138,7 @@ export const handle = async (
 		method: "POST",
 		body: kept.value,
 		headers,
-	}).catch(() => undefined)
+	}).catch(unreachable("Maple"))
 	if (upstream === undefined) return refuse(502, "Maple could not be reached")
 	// Maple's answer goes back as it is, without what it says about itself.
 	return new Response(upstream.body, {
