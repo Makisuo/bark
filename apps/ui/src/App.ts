@@ -14,7 +14,6 @@
 import {
 	type AddressBarPlace,
 	APP_MENUS,
-	AppMenu,
 	type Backdrop,
 	backdropOf,
 	DEFAULT_THEME,
@@ -43,7 +42,6 @@ import {
 	GroupId,
 	isItemTab,
 	type LiveFolder,
-	LiveFolderId,
 	type MediaAction,
 	type NowPlaying,
 	type PinnedFolder,
@@ -55,9 +53,8 @@ import {
 	TabZone,
 	type UpdateState,
 	updateShown,
-	WindowButton,
 } from "@bark/protocol"
-import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
+import { Command, Component, Mount, Subscription } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import { AgentOrb, type OrbLook } from "./AgentOrb.ts"
@@ -96,91 +93,20 @@ import { activeTab, displayAddress, titleOf } from "./tabs.ts"
 import { addressPath, barStyle } from "./top-bar.ts"
 import { TAB_DRAG } from "./SplitDrop.ts"
 import { accentOf, iconTone, shownTheme, shownWindowOpacity, themeStyle, tintStyle } from "./theme.ts"
-
-/** The drag type a Pinned folder carries while it is dragged. */
-const FOLDER_DRAG = "application/x-bark-folder"
-
-const AppMessage = UiSchema.TaggedEnum({
-	ChangedBrowserState: { state: BrowserState },
-	ClickedAddress: {},
-	ClickedCopyLink: {},
-	CompletedWaitAfterCopy: {},
-	ClickedSiteControls: {},
-	CompletedMeasureSiteControls: { anchor: Schema.NullOr(Rect) },
-	ClickedTab: { id: TabId },
-	ExpiredSelecting: {},
-	ClickedCloseTab: { id: TabId },
-	ClickedRemoveTab: { id: TabId },
-	ClickedTabSound: { id: TabId },
-	ClickedMediaPlayer: { id: TabId },
-	ClickedMediaPlay: { id: TabId },
-	ClickedMediaPause: { id: TabId },
-	ClickedMediaPrevious: { id: TabId },
-	ClickedMediaNext: { id: TabId },
-	ClickedMediaSound: { id: TabId },
-	ClickedMediaClose: { id: TabId },
-	MiddleClickedTab: { id: TabId },
-	RightClickedTab: { id: TabId, x: Schema.Finite, y: Schema.Finite },
-	ClickedNewTab: {},
-	ClickedReopenClosedTab: {},
-	ClickedNew: {},
-	CompletedMeasureNew: { anchor: Schema.NullOr(Rect) },
-	RightClickedProfile: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
-	ClickedProfileName: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
-	SwipedToProfile: { id: ProfileId },
-	ClickedClearToday: {},
-	ClickedToggleSidebar: {},
-	PressedSidebarEdge: {},
-	DraggedSidebarEdge: { dx: Schema.Finite },
-	ReleasedSidebarEdge: {},
-	DoubleClickedSidebarEdge: {},
-	ClickedBack: {},
-	ClickedForward: {},
-	ClickedReload: {},
-	ClickedWindowButton: { button: WindowButton },
-	/** One of the unified top bar's menus, or its menu button (`null`) while the window is too narrow. */
-	ClickedAppMenu: { menu: Schema.NullOr(AppMenu) },
-	CompletedMeasureAppMenu: { menu: Schema.NullOr(AppMenu), anchor: Schema.NullOr(Rect) },
-	ClickedStopAgents: {},
-	ClickedRestartToUpdate: {},
-	ClickedGroupHeader: { id: GroupId },
-	ClickedCloseGroup: { id: GroupId },
-	ClickedLiveFolderHeader: { id: LiveFolderId },
-	ClickedLiveFolderItem: { id: LiveFolderId, url: Schema.String },
-	ClickedLiveFolderKey: { id: LiveFolderId },
-	RightClickedLiveFolder: { id: LiveFolderId, x: Schema.Finite, y: Schema.Finite },
-	StartedDraggingTab: { id: TabId },
-	StartedDraggingFolder: { id: FolderId },
-	EndedDragging: {},
-	DraggedOver: { slot: DropSlot },
-	Dropped: { item: Dragged, slot: DropSlot },
-	ClickedFolderHeader: { id: FolderId },
-	RightClickedFolder: { id: FolderId, x: Schema.Finite, y: Schema.Finite },
-	DoubleClickedFolderName: { id: FolderId },
-	TypedFolderName: { value: Schema.String },
-	PressedEnterInFolderName: {},
-	PressedEscapeInFolderName: {},
-	BlurredFolderName: {},
-	DoubleClickedTab: { id: TabId },
-	TypedTabName: { value: Schema.String },
-	PressedEnterInTabName: {},
-	PressedEscapeInTabName: {},
-	BlurredTabName: {},
-	ClickedSpace: {},
-	EnteredBucket: {},
-	LeftBucket: {},
-	CompletedHoverIntent: {},
-	ClickedBucket: {},
-	ClickedFeedback: {},
-	CompletedMeasureBucket: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
-	ScrolledTabs: { offScreen: Schema.Array(Schema.String) },
-	PressedSplitDivider: { id: SplitId, index: Schema.Int },
-	DraggedSplitDivider: { dx: Schema.Finite, room: Schema.Finite },
-	ReleasedSplitDivider: {},
-	DoubleClickedSplitDivider: { id: SplitId },
-	ClickedReloadTab: { id: TabId },
-})
-type AppMessage = typeof AppMessage.Type
+import {
+	AllMenusButton,
+	AppDef,
+	appMenuButton,
+	AppMessage,
+	AppModel,
+	BucketButton,
+	FOLDER_DRAG,
+	FolderNameInput,
+	type H,
+	NewMenuButton,
+	SiteControlsButton,
+	TabNameInput,
+} from "./app/def.ts"
 
 /**
  * Follows a drag of the sidebar's edge: the press, how far the pointer has moved since, and the release.
@@ -640,72 +566,6 @@ const HideExtensions = Mount.make(
 			return Component.noop
 		}),
 )
-
-/** The sliders button, which the site controls' arrow points at. */
-const SiteControlsButton = Html.ref("App.siteControls", "button")
-const NewMenuButton = Html.ref("App.newMenu", "button")
-/**
- * The unified top bar's menus, each opened under its own button, and the one button for all of them. A ref
- * is found by its name, so each call for one menu names the same button.
- */
-const appMenuButton = (menu: AppMenu) => Html.ref(`App.appMenu.${menu}`, "button")
-const AllMenusButton = Html.ref("App.appMenu", "button")
-
-/** The Pinned folder's name being typed, which the sidebar edits in place of the name. */
-const FolderNameInput = Html.ref("App.folderName", "input")
-
-/** The Favorite or Pinned tab's name being typed (Rename Tab…), in place of its title. */
-const TabNameInput = Html.ref("App.tabName", "input")
-
-const AppModel = Schema.Struct({
-	browser: Schema.NullOr(BrowserState),
-	/** The tab or folder being dragged around the sidebar, which shows the empty zones it could land in. */
-	dragging: Schema.NullOr(Dragged),
-	/** Where the dragged tab would land, drawn as a line between tabs. */
-	dropSlot: Schema.NullOr(DropSlot),
-	/** The sidebar's width when its edge was pressed, while the edge is dragged. */
-	resizeFrom: Schema.NullOr(Schema.Int),
-	/** The split whose divider right of pane `index` is being dragged, and its shares when it was pressed. */
-	splitResize: Schema.NullOr(
-		Schema.Struct({ id: SplitId, index: Schema.Int, from: Schema.Array(Schema.Finite) }),
-	),
-	/** Whether the address bar's copy button shows that it just copied. */
-	copiedLink: Schema.Boolean,
-	/** How many times Reload was clicked: each click draws its arrow anew, so it turns once more. */
-	reloads: Schema.Int,
-	/** Whether the pointer is on the bucket, which peeks at the downloads once it has rested there. */
-	hoveringBucket: Schema.Boolean,
-	/**
-	 * The active pane's listed tabs well out of view, which don't glide when the arrangement changes
-	 * (`TrackOffScreenTabs`). Favorites and tabs not measured yet do.
-	 */
-	offScreen: Schema.Array(Schema.String),
-	/**
-	 * The tab just clicked, drawn selected at once rather than a round trip to the shell later, until the
-	 * shell's state selects it too (or it is gone).
-	 */
-	selecting: Schema.NullOr(Schema.Struct({ id: TabId, from: Schema.NullOr(TabId) })),
-	/** The folder whose name is being edited here: `BrowserState.renamingFolder` until it is done. */
-	renaming: Schema.NullOr(FolderId),
-	/** The name typed so far, or `null` while it is the folder's own. */
-	folderName: Schema.NullOr(Schema.String),
-	/**
-	 * The folder whose new name was just sent: until the shell stops naming it in `renamingFolder`, it is
-	 * not edited again.
-	 */
-	renamed: Schema.NullOr(FolderId),
-	/** The tab whose name is being edited here: `BrowserState.renamingTab` until it is done. */
-	renamingTab: Schema.NullOr(TabId),
-	/** The tab's name typed so far, or `null` while it is the tab's own. */
-	tabName: Schema.NullOr(Schema.String),
-	/** The tab whose new name was just sent: not edited again until the shell stops naming it. */
-	renamedTab: Schema.NullOr(TabId),
-})
-type AppModel = typeof AppModel.Type
-
-const AppDef = Html.component({ name: "App", model: AppModel, message: AppMessage })
-
-type H = Component.Helper<typeof AppDef>
 
 /**
  * Which tabs there are, in what order and where: a change to it (pinning, a drop, a close) animates; a new
@@ -1918,9 +1778,6 @@ const MediaStack = (h: H, players: ReadonlyArray<NowPlaying>) =>
 			"aria-label": players.length > 1 ? `Now Playing, ${players.length} tabs` : "Now Playing",
 		})
 		.children(players.map((media, depth) => MediaPlayer(h, media, depth)))
-
-/** The downloads' bucket at the sidebar's foot, where the downloads peek out from. */
-const BucketButton = Html.ref("App.bucket", "button")
 
 /** How much of the bucket's ring shows while a download's size is not known: it spins rather than fills. */
 const UNKNOWN_PROGRESS = 0.25
