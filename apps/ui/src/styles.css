@@ -582,9 +582,13 @@ ul {
 	opacity: 0.35;
 }
 
-/* Favorites start directly under the unified bar, aligned horizontally with the page's top edge. */
+/*
+ * Favorites start directly under the unified bar, aligned horizontally with the page's top edge. A margin,
+ * not padding: the sidebar comes after the bar and is a drag region, and Windows takes the later one, so
+ * a sidebar reaching under the bar would make the bar's buttons above it (the app menus) drag the window.
+ */
 .app.address-unified .sidebar {
-	padding-top: 36px;
+	margin-top: 36px;
 }
 
 .app.address-unified .sidebar-edge {

@@ -30,7 +30,7 @@
 	"scripts": {
 		"dev": "turbo dev",
 		"build": "turbo build typecheck",
-		"typecheck": "turbo typecheck",
+		"typecheck": "bun scripts/effect-rules.ts && turbo typecheck",
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
 		"lint": "oxlint --disable-nested-config --quiet",

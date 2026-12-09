@@ -39,7 +39,7 @@ const invalid = (message: string) => new ControlError({ reason: "Invalid", messa
  */
 export const readPicture = (file: string | undefined) =>
 	file === undefined
-		? Effect.succeed(undefined)
+		? Effect.undefined
 		: Effect.gen(function* () {
 				const fs = yield* FileSystem.FileSystem
 				const info = yield* fs.stat(file)

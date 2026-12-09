@@ -30,7 +30,7 @@ export const discover = (profile: string) =>
 		const text = yield* fs
 			.readFileString(discoveryFile(profile))
 			.pipe(Effect.mapError(() => notRunning(profile)))
-		const discovery = yield* Schema.decodeUnknownEffect(DiscoveryJson)(text).pipe(
+		const discovery = yield* Schema.decodeEffect(DiscoveryJson)(text).pipe(
 			Effect.mapError(() => notRunning(profile)),
 		)
 		if (discovery.protocolVersion !== PROTOCOL_VERSION)
