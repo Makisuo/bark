@@ -11,10 +11,12 @@ const withLogs = <A>(effect: Effect.Effect<A>) => {
 }
 
 describe("windowModeOf", () => {
-	it("shows the window when BARK_WINDOW is unset, without a word", () => {
-		const { value, logged } = withLogs(windowModeOf({}))
-		expect(value).toBe("shown")
-		expect(logged).toEqual([])
+	it("shows the window when BARK_WINDOW is unset or empty, without a word", () => {
+		for (const env of [{}, { BARK_WINDOW: "" }]) {
+			const { value, logged } = withLogs(windowModeOf(env))
+			expect(value).toBe("shown")
+			expect(logged).toEqual([])
+		}
 	})
 
 	it("reads the modes an agent's launch asks for", () => {

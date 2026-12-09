@@ -1,6 +1,6 @@
 /**
  * What a launch is told through the environment, decoded in one place. Unset is the default; a value Bark
- * does not know is logged and read as unset, so a typo does not change what the browser does unseen.
+ * does not know is logged and read as unset (an empty one is unset, without a word), so a typo does not change what the browser does unseen.
  */
 import { Effect, Option, Schema } from "effect"
 
@@ -22,7 +22,8 @@ const literalOf = <S extends Schema.Literals<ReadonlyArray<string>>>(
 	env: NodeJS.ProcessEnv,
 ): Effect.Effect<Option.Option<S["Type"]>> => {
 	const value = env[name]
-	if (value === undefined) return Effect.succeedNone
+	// Launchers pass an empty value to mean unset (`bark launch` with a shown window, the bench).
+	if (value === undefined || value === "") return Effect.succeedNone
 	const decoded = Schema.decodeOption(schema)(value)
 	return Option.isSome(decoded)
 		? Effect.succeed(decoded)

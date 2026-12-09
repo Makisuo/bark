@@ -626,9 +626,6 @@ const createSession = (fs: FileSystem.FileSystem) => (options: SessionOptions, h
 							const { extensionId, browserWindow } = decoded.value
 							if (browserWindow.isDestroyed()) return
 							const page = pageOf(browserWindow.webContents)
-							// A popup opens windows as it would without Bark (a sign-in, a link to the
-							// extension's site): a page opens none unless its owner says so.
-							page.handle({ openWindow: () => "Allow" })
 							Queue.offerUnsafe(queue, {
 								extension: extensionId,
 								page,
@@ -1113,6 +1110,12 @@ const handleCertificates = (handlers: CertificateHandlers) =>
 		)
 	})
 
+/** `page`, made to open no window: an offscreen page or a script's must put nothing on screen. */
+const windowless = (page: Page): Page => {
+	page.handle({ openWindow: () => "Deny" })
+	return page
+}
+
 const createOffscreenPage = (session: Session, size: { width: number; height: number }) =>
 	Effect.acquireRelease(
 		Effect.sync(
@@ -1131,7 +1134,7 @@ const createOffscreenPage = (session: Session, size: { width: number; height: nu
 				}),
 		),
 		(window) => Effect.sync(() => window.destroy()),
-	).pipe(Effect.map((window) => pageOf(window.webContents)))
+	).pipe(Effect.map((window) => windowless(pageOf(window.webContents))))
 
 /** The in-memory session scripts run in: the page itself is about:blank, and anything it fetches is refused. */
 let scriptSession: ElectronSession | undefined
@@ -1226,7 +1229,7 @@ const createScriptHost = (
 				scriptCalls.delete(window.webContents.id)
 				window.destroy()
 			}),
-	).pipe(Effect.map((window): ScriptHost => ({ page: pageOf(window.webContents) })))
+	).pipe(Effect.map((window): ScriptHost => ({ page: windowless(pageOf(window.webContents)) })))
 
 /**
  * Widevine, which castlabs' Electron (`electron-releases`, the `+wvcus` builds) downloads and updates as a

@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest"
 import { openWindowAnswer } from "./Engine.ts"
 
 describe("openWindowAnswer", () => {
-	it("opens no window for a page whose owner never said", () => {
-		expect(openWindowAnswer({}, "https://example.com/", "NewWindow")).toBe("Deny")
+	it("opens the window for a page whose owner never said, as a site's own popup asks", () => {
+		expect(openWindowAnswer({}, "https://example.com/", "NewWindow")).toBe("Allow")
 		expect(openWindowAnswer({ keyDown: () => false }, "https://example.com/", "ForegroundTab")).toBe(
-			"Deny",
+			"Allow",
 		)
 	})
 
