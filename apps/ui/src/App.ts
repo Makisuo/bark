@@ -12,8 +12,6 @@
  * resize them and the ring round the focused one (`SplitPanes`), and its one row in the sidebar.
  */
 import {
-	type AddressBarPlace,
-	APP_MENUS,
 	type Backdrop,
 	backdropOf,
 	DEFAULT_THEME,
@@ -44,21 +42,19 @@ import {
 	updateShown,
 } from "@bark/protocol"
 import { Command, Component, Subscription } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { HtmlCommand } from "@effect/ui/html"
 import { Effect, Layer, Match, Option, Stream } from "effect"
 import { AgentOrb } from "./AgentOrb.ts"
 import { Favicon, type Glyph, Icon, Mark, ProfileMark } from "./Icon.ts"
 import { isMac, shortcutKeys } from "./keys.ts"
 import { CHECK_MS } from "./motion.ts"
 import { silent } from "./overlay-exit.ts"
-import { Spark } from "./Spark.ts"
 import { problemText } from "./page-problem.ts"
 import { Dragged, DropSlot, pinnedIndex, type PinnedRow, pinnedTree, sameSlot } from "./pinned.ts"
 import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { SELECTING_MS, selectsAhead, stillSelecting, withActive } from "./selection.ts"
-import { activeTab, displayAddress, titleOf } from "./tabs.ts"
-import { addressPath, barStyle } from "./top-bar.ts"
+import { activeTab, titleOf } from "./tabs.ts"
 import { TAB_DRAG } from "./SplitDrop.ts"
 import { shownTheme, shownWindowOpacity, themeStyle } from "./theme.ts"
 import {
@@ -76,7 +72,6 @@ import {
 	TabNameInput,
 } from "./app/def.ts"
 import {
-	HideExtensions,
 	SelectAtOnce,
 	SwipeProfiles,
 	TrackOffScreenTabs,
@@ -93,6 +88,15 @@ import {
 	TodayRows,
 } from "./app/TabRows.ts"
 import { LiveFolderView, PinnedRows } from "./app/Folders.ts"
+import {
+	CaptionButtons,
+	NavButtons,
+	ReloadButton,
+	SidebarAddress,
+	TopBar,
+	UnifiedBar,
+	WindowButtons,
+} from "./app/Bars.ts"
 
 /** How long the copy button shows its check after copying (`CHECK_MS`). */
 class WaitAfterCopy extends Command.Service<WaitAfterCopy>()("address/WaitAfterCopy", {
@@ -138,8 +142,6 @@ class WaitForHoverIntent extends Command.Service<WaitForHoverIntent>()("bucket/W
 		),
 	)
 }
-
-const BrowserActionList = Html.customElement({ tag: "browser-action-list", properties: {} })
 
 /**
  * Which tabs there are, in what order and where: a change to it (pinning, a drop, a close) animates; a new
@@ -239,77 +241,6 @@ const keptTabName = endTabRename((model, tab) => model.tabName ?? (tab === undef
 
 /** Escape keeps the name it had: the one it was given, or none. */
 const escapedTabName = endTabRename((_model, tab) => tab?.name ?? "")
-
-const IconButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
-	h.button
-		.class("icon-button")
-		.attrs({ "aria-label": label, title: label })
-		.on("click", message)
-		.children(Icon(h, glyph))
-
-/**
- * The window's close, minimize and zoom, drawn where the system's sit, for full screen: there macOS only
- * shows its own with the menu bar. Minimize is disabled, as the system's is in full screen.
- */
-const WindowButtons = (h: H) =>
-	h.div.class("traffic-lights", "window-buttons").children(
-		h.button
-			.class("window-button", "close")
-			.attr("aria-label", "Close")
-			.on("click", AppMessage.ClickedWindowButton({ button: "Close" })),
-		h.button.class("window-button", "minimize").attr("aria-label", "Minimize").disabled(true),
-		h.button
-			.class("window-button", "zoom")
-			.attr("aria-label", "Exit Full Screen")
-			.on("click", AppMessage.ClickedWindowButton({ button: "Zoom" })),
-	)
-
-/**
- * Off macOS, the window's minimize, maximize and close, in the sidebar's top row where the traffic lights
- * would be, rather than the system's over the page's top right.
- */
-const CaptionButtons = (h: H) =>
-	h.div.class("caption-buttons").children(
-		h.button
-			.class("caption-button", "minimize")
-			.attrs({ title: "Minimize", "aria-label": "Minimize" })
-			.on("click", AppMessage.ClickedWindowButton({ button: "Minimize" })),
-		h.button
-			.class("caption-button", "maximize")
-			.attrs({ title: "Maximize", "aria-label": "Maximize" })
-			.on("click", AppMessage.ClickedWindowButton({ button: "Zoom" })),
-		h.button
-			.class("caption-button", "close")
-			.attrs({ title: "Close", "aria-label": "Close" })
-			.on("click", AppMessage.ClickedWindowButton({ button: "Close" })),
-	)
-
-/**
- * Off macOS the system draws no menu bar, so the unified top bar leads with the app menu's menus, as the
- * macOS menu bar has them. Where the window is too narrow for them, one button opens them all
- * (`.app-menus` in `styles.css` shows one or the other). The shell opens the menus themselves, the
- * system's, with their shortcuts (`ShowAppMenu`).
- */
-const AppMenus = (h: H) =>
-	h.nav
-		.class("app-menus")
-		.attr("aria-label", "Menu")
-		.children(
-			h.button
-				.ref(AllMenusButton)
-				.class("icon-button", "app-menus-all")
-				.attrs({ "aria-label": "Menu", title: "Menu", "aria-haspopup": "menu" })
-				.on("click", AppMessage.ClickedAppMenu({ menu: null }))
-				.children(Icon(h, "more")),
-			...APP_MENUS.map((menu) =>
-				h.button
-					.ref(appMenuButton(menu))
-					.class("app-menu")
-					.attr("aria-haspopup", "menu")
-					.on("click", AppMessage.ClickedAppMenu({ menu }))
-					.children(menu),
-			),
-		)
 
 /** The bottom bar's plus, which turns into a cross while its menu (`NewMenu.ts`) is open. */
 const NewButton = (h: H, open: boolean) =>
@@ -618,222 +549,6 @@ const FeedbackButton = (h: H, open: boolean) =>
 		.attrs({ "aria-label": "Send Feedback", title: "Send Feedback (⌥⌘F)", "aria-haspopup": "dialog" })
 		.on("click", AppMessage.ClickedFeedback())
 		.children(Icon(h, "chat"))
-
-/**
- * The unified top chrome bar (Windows and Linux): a full-width strip in the window's theme colour carrying
- * navigation on the left, a centred address pill in the middle, and pinned extensions with the window's
- * caption buttons on the right, unless the user hid them (Settings ▸ General): the bar's three columns
- * keep the address centred either way. The sidebar and the page start flush underneath it.
- */
-const UnifiedBar = (h: H, model: AppModel) => {
-	const browser = model.browser
-	const tab = activeTab(browser)
-	const controlling = browser?.overlay?._tag === "SiteControls"
-	return h.header.class("unified-bar").children(
-		h.div.class("unified-bar-start").children(AppMenus(h), ...NavButtons(h, browser)),
-		h.div
-			.class("unified-bar-center")
-			.children(
-				Address(h, browser, "Unified").children(
-					h.div
-						.class("unified-address-start")
-						.children(tab !== undefined && SiteControlsOpener(h, controlling)),
-					AddressSite(h, tab, "Unified"),
-					h.div
-						.class("unified-address-end")
-						.children(
-							tab !== undefined && CopyLinkButton(h, model.copiedLink, "unified-copy"),
-							ReloadButton(h, model, "address-button"),
-						),
-					AddressShine(h),
-				),
-			),
-		h.div.class("unified-bar-end").children(
-			browser !== null && PinnedExtensions(h, browser),
-			Match.value(browser?.windowButtons ?? "Windows").pipe(
-				Match.whenOr("System", "FullScreen", "Windows", () => CaptionButtons(h)),
-				Match.when("Hidden", () => null),
-				Match.exhaustive,
-			),
-		),
-	)
-}
-
-/**
- * The top bar, as Dia's: navigation and the address on top of the page, in the colour along the page's
- * top edge (`Tab.color`), so bar and page read as one card apart from the sidebar. It follows the page's
- * left edge as the sidebar comes and goes, and with the sidebar hidden it makes room for the traffic
- * lights. The sidebar toggle, Back, Forward and Reload, then the address, which takes the rest of the
- * row: the site's host and, after it, the page's title. Under the pointer it shows as a field across the
- * row, as Dia's does, with the whole URL (the path after the host) and copy link and the site controls
- * at its right end. It opens the palette on this tab. The pinned extensions sit at the bar's right end.
- */
-const TopBar = (h: H, model: AppModel) => {
-	const browser = model.browser
-	const tab = activeTab(browser)
-	return h.header
-		.class("top-bar")
-		.style(barStyle(tab?.color ?? null))
-		.children(
-			// Off macOS with the sidebar hidden, the window's buttons come with the bar, as the lights stay.
-			browser?.windowButtons === "Windows" && !browser.sidebarVisible && CaptionButtons(h),
-			...NavButtons(h, browser),
-			ReloadButton(h, model, "icon-button"),
-			Address(h, browser, "TopBar").children(AddressSite(h, tab, "TopBar"), AddressActions(h, model)),
-			h.div.class("top-bar-end").children(browser !== null && PinnedExtensions(h, browser)),
-		)
-}
-
-/**
- * Before the address, in either place, while the page's host is one whose untrusted certificate the user
- * chose to visit anyway (Visit Anyway): as Chrome says it, in the site controls' warning colour.
- */
-const NotSecure = (h: H) =>
-	h.span
-		.class("address-not-secure")
-		.attr("title", "Its certificate is not trusted, and you chose to visit it anyway")
-		.children(Icon(h, "unlocked"), "Not Secure")
-
-/**
- * The sidebar toggle, Back and Forward, wherever navigation is: in either top bar, or the sidebar's top
- * row.
- */
-const NavButtons = (h: H, browser: BrowserState | null) => {
-	const tab = activeTab(browser)
-	return [
-		IconButton(
-			h,
-			"sidebar",
-			browser?.sidebarVisible === false ? "Show Sidebar" : "Hide Sidebar",
-			AppMessage.ClickedToggleSidebar(),
-		).attr("aria-expanded", String(browser?.sidebarVisible !== false)),
-		IconButton(h, "back", "Back", AppMessage.ClickedBack()).disabled(tab?.canGoBack !== true),
-		IconButton(h, "forward", "Forward", AppMessage.ClickedForward()).disabled(tab?.canGoForward !== true),
-	]
-}
-
-/**
- * Reload, beside navigation or at the unified address's end. Its arrow is keyed by the clicks, so each one
- * draws it anew and it turns once (`.reload-button`).
- */
-const ReloadButton = (h: H, model: AppModel, look: "icon-button" | "address-button") =>
-	h.button
-		.class(look, "reload-button", model.reloads > 0 && "turned")
-		.attr("aria-label", "Reload")
-		.on("click", AppMessage.ClickedReload())
-		.disabled(activeTab(model.browser) === undefined)
-		.children(Icon(h, "reload").key(`reload-${model.reloads}`))
-
-/** The pinned extensions' buttons; the others are hidden (`HideExtensions`). */
-const PinnedExtensions = (h: H, browser: BrowserState) =>
-	BrowserActionList(h)
-		.class("extensions")
-		.attrs({
-			partition: browser.partition,
-			alignment: Match.value(browser.addressBar).pipe(
-				Match.when("Sidebar", () => "bottom right"),
-				Match.whenOr("TopBar", "Unified", () => "bottom left"),
-				Match.exhaustive,
-			),
-		})
-		.onMount(
-			HideExtensions({ ids: browser.extensions.filter((each) => !each.pinned).map(({ id }) => id) }),
-		)
-
-/** The address's box, wherever it is, lit while the page loads and marked while the palette edits it. */
-const Address = (h: H, browser: BrowserState | null, place: AddressBarPlace) =>
-	h.div.class(
-		"address",
-		place === "Unified" && "unified-address",
-		browser !== null && paletteModeOf(browser) === "CurrentTab" && "editing",
-		activeTab(browser)?.loading === true && "loading",
-	)
-
-/**
- * The site's host, which opens the palette on this tab, or what to do with no page. The top bar follows
- * the host with the page's title, and both top bars with the rest of the URL, which shows under the
- * pointer.
- */
-const AddressSite = (h: H, tab: Tab | undefined, place: AddressBarPlace) => {
-	const address = displayAddress(tab?.url ?? "")
-	const { withTitle, withPath } = Match.value(place).pipe(
-		Match.when("TopBar", () => ({ withTitle: true, withPath: true })),
-		Match.when("Unified", () => ({ withTitle: false, withPath: true })),
-		Match.when("Sidebar", () => ({ withTitle: false, withPath: false })),
-		Match.exhaustive,
-	)
-	const title =
-		!withTitle || tab === undefined || tab.title === "" || tab.title === address ? null : tab.title
-	const path = withPath ? addressPath(tab?.url ?? "") : ""
-	return h.button
-		.class("address-site")
-		.attrs({ "aria-label": "Search or enter URL", title: tab?.url ?? "" })
-		.on("click", AppMessage.ClickedAddress())
-		.children(
-			address === ""
-				? h.span.class("address-placeholder").children("Search or Enter URL…")
-				: [
-						tab?.certificateError === true && NotSecure(h),
-						h.span.class("address-text").children(address),
-						title !== null && h.span.class("address-title").children(` / ${title}`),
-						path !== "" && h.span.class("address-path").children(path),
-					],
-		)
-}
-
-/** The loading light: always there so it can fade out where it stopped, lit while the page loads. */
-const AddressShine = (h: H) =>
-	h.span
-		.class("address-shine")
-		.attr("aria-hidden", "true")
-		.children(h.span.class("address-rim").children(h.i, h.i), h.b, h.b)
-
-/** Copies the page's link, and shows a check with a spark for a moment after (`WaitAfterCopy`). */
-const CopyLinkButton = (h: H, copied: boolean, extra: string | false = false) =>
-	h.button
-		.class("address-button", extra, copied && "copied")
-		.attrs({ "aria-label": "Copy Link", title: "Copy Link" })
-		.on("click", AppMessage.ClickedCopyLink())
-		.children(Icon(h, copied ? "check" : "link"), copied && Spark(h))
-
-/** The sliders, which open the site controls with their arrow pointing at it. */
-const SiteControlsOpener = (h: H, controlling: boolean) =>
-	h.button
-		.ref(SiteControlsButton)
-		.class("address-button", controlling && "active")
-		.attrs({
-			"aria-label": "Site Controls",
-			"aria-expanded": String(controlling),
-			title: "Site Controls",
-		})
-		.on("click", AppMessage.ClickedSiteControls())
-		.children(Icon(h, "sliders"))
-
-/** Copy link and the site controls, at the address's right end, shown while the pointer is over it. */
-const AddressActions = (h: H, model: AppModel) => {
-	const controlling = model.browser?.overlay?._tag === "SiteControls"
-	return (
-		activeTab(model.browser) !== undefined &&
-		h.div
-			.class("address-actions", controlling && "open")
-			.children(CopyLinkButton(h, model.copiedLink), SiteControlsOpener(h, controlling))
-	)
-}
-
-/**
- * The address in the sidebar, as Arc's, when it is there rather than in the top bar: a soft pill with the
- * site's host, then the pinned extensions, then copy link and the site controls, all always there so the
- * extensions stay put under the pointer. The site opens the palette on this tab.
- */
-const SidebarAddress = (h: H, model: AppModel) => {
-	const browser = model.browser
-	return Address(h, browser, "Sidebar").children(
-		AddressSite(h, activeTab(browser), "Sidebar"),
-		browser !== null && PinnedExtensions(h, browser),
-		AddressActions(h, model),
-		AddressShine(h),
-	)
-}
 
 /**
  * The page's place with no tab on screen, as a blank tab: the top bar's card carries on down to the
