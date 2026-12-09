@@ -12,6 +12,7 @@
  * resize them and the ring round the focused one (`SplitPanes`), and its one row in the sidebar.
  */
 import {
+	type AddressBarPlace,
 	APP_MENUS,
 	AppMenu,
 	type Backdrop,
@@ -769,22 +770,45 @@ const droppedOn = (data: Readonly<Record<string, string>>, slot: DropSlot) => {
 	return undefined
 }
 
-/** The folder name to send when its editing ends: what was typed, or its name as it was. */
-const endRename = (model: AppModel) => {
-	const id = model.renaming
-	if (id === null) return null
-	const folder = model.browser?.folders.find((each) => each.id === id)
-	return send(ShellCommand.cases.RenameFolder.make({ id, name: model.folderName ?? folder?.name ?? "" }))
-}
+/** Ends the folder's editing, if one is edited, and sends the shell `nameOf` it as its name. */
+const endFolderRename = (nameOf: (model: AppModel, folder: PinnedFolder | undefined) => string) =>
+	AppDef.update(($) => {
+		const id = $.model.renaming
+		if (id === null) return $.model
+		const folder = $.model.browser?.folders.find((each) => each.id === id)
+		return $.evolve({ renaming: null, folderName: null, renamed: id }).run(
+			send(ShellCommand.cases.RenameFolder.make({ id, name: nameOf($.model, folder) })),
+		)
+	})
 
-/** The tab name to send when its editing ends: what was typed, or the name it showed. */
-const endTabRename = (model: AppModel) => {
-	const id = model.renamingTab
-	if (id === null) return null
-	const tab = model.browser?.tabs.find((each) => each.id === id)
-	const name = model.tabName ?? (tab === undefined ? "" : titleOf(tab))
-	return send(ShellCommand.cases.RenameTab.make({ id, name }))
-}
+/** Enter, or the field losing the keyboard, keeps what was typed. */
+const keptFolderName = endFolderRename((model, folder) => model.folderName ?? folder?.name ?? "")
+
+/** Escape keeps the name it had. */
+const escapedFolderName = endFolderRename((_model, folder) => folder?.name ?? "")
+
+/** Ends the tab's editing, if one is edited, and sends the shell `nameOf` it as its name. */
+const endTabRename = (nameOf: (model: AppModel, tab: Tab | undefined) => string) =>
+	AppDef.update(($) => {
+		const id = $.model.renamingTab
+		if (id === null) return $.model
+		const tab = $.model.browser?.tabs.find((each) => each.id === id)
+		return $.evolve({ renamingTab: null, tabName: null, renamedTab: id }).run(
+			send(ShellCommand.cases.RenameTab.make({ id, name: nameOf($.model, tab) })),
+		)
+	})
+
+/** Enter, or the field losing the keyboard, keeps what was typed, or the name it showed. */
+const keptTabName = endTabRename((model, tab) => model.tabName ?? (tab === undefined ? "" : titleOf(tab)))
+
+/** Escape keeps the name it had: the one it was given, or none. */
+const escapedTabName = endTabRename((_model, tab) => tab?.name ?? "")
+
+/** Enter and Escape in a name being typed, unless they are an input method's, which is composing. */
+const nameKey =
+	(pressedEnter: AppMessage, pressedEscape: AppMessage) =>
+	({ key, composing }: { readonly key: string; readonly composing: boolean }) =>
+		composing ? undefined : key === "Enter" ? pressedEnter : key === "Escape" ? pressedEscape : undefined
 
 /**
  * The field a Favorite's or Pinned tab's name is typed into while it is renamed: Enter keeps what was
@@ -804,15 +828,7 @@ const TabNameField = (h: H, tab: Tab, typed: string | null) =>
 		})
 		.value(typed ?? titleOf(tab))
 		.on("input", ({ value }) => AppMessage.TypedTabName({ value }))
-		.on("keydown", ({ key, composing }) =>
-			composing
-				? undefined
-				: key === "Enter"
-					? AppMessage.PressedEnterInTabName()
-					: key === "Escape"
-						? AppMessage.PressedEscapeInTabName()
-						: undefined,
-		)
+		.on("keydown", nameKey(AppMessage.PressedEnterInTabName(), AppMessage.PressedEscapeInTabName()))
 		.on("blur", AppMessage.BlurredTabName())
 
 /**
@@ -1327,14 +1343,9 @@ const FolderHeading = (h: H, folder: PinnedFolder, pane: Pane) => {
 			})
 			.value(pane.folderName ?? folder.name)
 			.on("input", ({ value }) => AppMessage.TypedFolderName({ value }))
-			.on("keydown", ({ key, composing }) =>
-				composing
-					? undefined
-					: key === "Enter"
-						? AppMessage.PressedEnterInFolderName()
-						: key === "Escape"
-							? AppMessage.PressedEscapeInFolderName()
-							: undefined,
+			.on(
+				"keydown",
+				nameKey(AppMessage.PressedEnterInFolderName(), AppMessage.PressedEscapeInFolderName()),
 			)
 			.on("blur", AppMessage.BlurredFolderName()),
 	]
@@ -1914,85 +1925,26 @@ const FeedbackButton = (h: H, open: boolean) =>
 const UnifiedBar = (h: H, model: AppModel) => {
 	const browser = model.browser
 	const tab = activeTab(browser)
-	const address = displayAddress(tab?.url ?? "")
-	const path = addressPath(tab?.url ?? "")
-	const palette = browser === null ? null : paletteModeOf(browser)
 	const controlling = browser?.overlay?._tag === "SiteControls"
 	return h.header.class("unified-bar").children(
+		h.div.class("unified-bar-start").children(AppMenus(h), ...NavButtons(h, browser)),
 		h.div
-			.class("unified-bar-start")
+			.class("unified-bar-center")
 			.children(
-				AppMenus(h),
-				IconButton(
-					h,
-					"sidebar",
-					browser?.sidebarVisible === false ? "Show Sidebar" : "Hide Sidebar",
-					AppMessage.ClickedToggleSidebar(),
-				),
-				IconButton(h, "back", "Back", AppMessage.ClickedBack()).disabled(tab?.canGoBack !== true),
-				IconButton(h, "forward", "Forward", AppMessage.ClickedForward()).disabled(
-					tab?.canGoForward !== true,
+				Address(h, browser, "Unified").children(
+					h.div
+						.class("unified-address-start")
+						.children(tab !== undefined && SiteControlsOpener(h, controlling)),
+					AddressSite(h, tab, "Unified"),
+					h.div
+						.class("unified-address-end")
+						.children(
+							tab !== undefined && CopyLinkButton(h, model.copiedLink, "unified-copy"),
+							ReloadButton(h, model, "address-button"),
+						),
+					AddressShine(h),
 				),
 			),
-		h.div.class("unified-bar-center").children(
-			h.div
-				.class(
-					"address",
-					"unified-address",
-					palette === "CurrentTab" && "editing",
-					tab?.loading === true && "loading",
-				)
-				.children(
-					h.div.class("unified-address-start").children(
-						tab !== undefined &&
-							h.button
-								.ref(SiteControlsButton)
-								.class("address-button", controlling && "active")
-								.attrs({
-									"aria-label": "Site Controls",
-									"aria-expanded": String(controlling),
-									title: "Site Controls",
-								})
-								.on("click", AppMessage.ClickedSiteControls())
-								.children(Icon(h, "sliders")),
-					),
-					h.button
-						.class("address-site")
-						.attrs({ "aria-label": "Search or enter URL", title: tab?.url ?? "" })
-						.on("click", AppMessage.ClickedAddress())
-						.children(
-							address === ""
-								? h.span.class("address-placeholder").children("Search or Enter URL…")
-								: [
-										tab?.certificateError === true && NotSecure(h),
-										h.span.class("address-text").children(address),
-										path !== "" && h.span.class("address-path").children(path),
-									],
-						),
-					h.div.class("unified-address-end").children(
-						tab !== undefined &&
-							h.button
-								.class("address-button", "unified-copy", model.copiedLink && "copied")
-								.attrs({ "aria-label": "Copy Link", title: "Copy Link" })
-								.on("click", AppMessage.ClickedCopyLink())
-								.children(
-									Icon(h, model.copiedLink ? "check" : "link"),
-									model.copiedLink && Spark(h),
-								),
-						h.button
-							.class("address-button", "reload-button", model.reloads > 0 && "turned")
-							.attr("aria-label", "Reload")
-							.on("click", AppMessage.ClickedReload())
-							.disabled(tab === undefined)
-							.children(Icon(h, "reload").key(`reload-${model.reloads}`)),
-					),
-					// The loading light: always there so it can fade out where it stopped, lit while the page loads.
-					h.span
-						.class("address-shine")
-						.attr("aria-hidden", "true")
-						.children(h.span.class("address-rim").children(h.i, h.i), h.b, h.b),
-				),
-		),
 		h.div.class("unified-bar-end").children(
 			browser !== null && PinnedExtensions(h, browser),
 			Match.value(browser?.windowButtons ?? "Windows").pipe(
@@ -2016,37 +1968,15 @@ const UnifiedBar = (h: H, model: AppModel) => {
 const TopBar = (h: H, model: AppModel) => {
 	const browser = model.browser
 	const tab = activeTab(browser)
-	const address = displayAddress(tab?.url ?? "")
-	const title = tab === undefined || tab.title === "" || tab.title === address ? null : tab.title
-	const path = addressPath(tab?.url ?? "")
-	const palette = browser === null ? null : paletteModeOf(browser)
 	return h.header
 		.class("top-bar")
 		.style(barStyle(tab?.color ?? null))
 		.children(
 			// Off macOS with the sidebar hidden, the window's buttons come with the bar, as the lights stay.
 			browser?.windowButtons === "Windows" && !browser.sidebarVisible && CaptionButtons(h),
-			...NavButtons(h, model),
-			h.div
-				.class("address", palette === "CurrentTab" && "editing", tab?.loading === true && "loading")
-				.children(
-					h.button
-						.class("address-site")
-						.attrs({ "aria-label": "Search or enter URL", title: tab?.url ?? "" })
-						.on("click", AppMessage.ClickedAddress())
-						.children(
-							address === ""
-								? h.span.class("address-placeholder").children("Search or Enter URL…")
-								: [
-										tab?.certificateError === true && NotSecure(h),
-										h.span.class("address-text").children(address),
-										title !== null &&
-											h.span.class("address-title").children(` / ${title}`),
-										path !== "" && h.span.class("address-path").children(path),
-									],
-						),
-					AddressActions(h, model),
-				),
+			...NavButtons(h, browser),
+			ReloadButton(h, model, "icon-button"),
+			Address(h, browser, "TopBar").children(AddressSite(h, tab, "TopBar"), AddressActions(h, model)),
 			h.div.class("top-bar-end").children(browser !== null && PinnedExtensions(h, browser)),
 		)
 }
@@ -2062,12 +1992,10 @@ const NotSecure = (h: H) =>
 		.children(Icon(h, "unlocked"), "Not Secure")
 
 /**
- * The sidebar toggle, Back, Forward and Reload, wherever navigation is: in the top bar, or the sidebar's
- * top row. Reload's arrow is keyed by the clicks, so each one draws it anew and it turns once
- * (`.reload-button`).
+ * The sidebar toggle, Back and Forward, wherever navigation is: in either top bar, or the sidebar's top
+ * row.
  */
-const NavButtons = (h: H, model: AppModel) => {
-	const browser = model.browser
+const NavButtons = (h: H, browser: BrowserState | null) => {
 	const tab = activeTab(browser)
 	return [
 		IconButton(
@@ -2078,14 +2006,20 @@ const NavButtons = (h: H, model: AppModel) => {
 		),
 		IconButton(h, "back", "Back", AppMessage.ClickedBack()).disabled(tab?.canGoBack !== true),
 		IconButton(h, "forward", "Forward", AppMessage.ClickedForward()).disabled(tab?.canGoForward !== true),
-		h.button
-			.class("icon-button", "reload-button", model.reloads > 0 && "turned")
-			.attr("aria-label", "Reload")
-			.on("click", AppMessage.ClickedReload())
-			.disabled(tab === undefined)
-			.children(Icon(h, "reload").key(`reload-${model.reloads}`)),
 	]
 }
+
+/**
+ * Reload, beside navigation or at the unified address's end. Its arrow is keyed by the clicks, so each one
+ * draws it anew and it turns once (`.reload-button`).
+ */
+const ReloadButton = (h: H, model: AppModel, look: "icon-button" | "address-button") =>
+	h.button
+		.class(look, "reload-button", model.reloads > 0 && "turned")
+		.attr("aria-label", "Reload")
+		.on("click", AppMessage.ClickedReload())
+		.disabled(activeTab(model.browser) === undefined)
+		.children(Icon(h, "reload").key(`reload-${model.reloads}`))
 
 /** The pinned extensions' buttons; the others are hidden (`HideExtensions`). */
 const PinnedExtensions = (h: H, browser: BrowserState) =>
@@ -2103,29 +2037,83 @@ const PinnedExtensions = (h: H, browser: BrowserState) =>
 			HideExtensions({ ids: browser.extensions.filter((each) => !each.pinned).map(({ id }) => id) }),
 		)
 
+/** The address's box, wherever it is, lit while the page loads and marked while the palette edits it. */
+const Address = (h: H, browser: BrowserState | null, place: AddressBarPlace) =>
+	h.div.class(
+		"address",
+		place === "Unified" && "unified-address",
+		browser !== null && paletteModeOf(browser) === "CurrentTab" && "editing",
+		activeTab(browser)?.loading === true && "loading",
+	)
+
+/**
+ * The site's host, which opens the palette on this tab, or what to do with no page. The top bar follows
+ * the host with the page's title, and both top bars with the rest of the URL, which shows under the
+ * pointer.
+ */
+const AddressSite = (h: H, tab: Tab | undefined, place: AddressBarPlace) => {
+	const address = displayAddress(tab?.url ?? "")
+	const { withTitle, withPath } = Match.value(place).pipe(
+		Match.when("TopBar", () => ({ withTitle: true, withPath: true })),
+		Match.when("Unified", () => ({ withTitle: false, withPath: true })),
+		Match.when("Sidebar", () => ({ withTitle: false, withPath: false })),
+		Match.exhaustive,
+	)
+	const title =
+		!withTitle || tab === undefined || tab.title === "" || tab.title === address ? null : tab.title
+	const path = withPath ? addressPath(tab?.url ?? "") : ""
+	return h.button
+		.class("address-site")
+		.attrs({ "aria-label": "Search or enter URL", title: tab?.url ?? "" })
+		.on("click", AppMessage.ClickedAddress())
+		.children(
+			address === ""
+				? h.span.class("address-placeholder").children("Search or Enter URL…")
+				: [
+						tab?.certificateError === true && NotSecure(h),
+						h.span.class("address-text").children(address),
+						title !== null && h.span.class("address-title").children(` / ${title}`),
+						path !== "" && h.span.class("address-path").children(path),
+					],
+		)
+}
+
+/** The loading light: always there so it can fade out where it stopped, lit while the page loads. */
+const AddressShine = (h: H) =>
+	h.span
+		.class("address-shine")
+		.attr("aria-hidden", "true")
+		.children(h.span.class("address-rim").children(h.i, h.i), h.b, h.b)
+
+/** Copies the page's link, and shows a check with a spark for a moment after (`WaitAfterCopy`). */
+const CopyLinkButton = (h: H, copied: boolean, extra: string | false = false) =>
+	h.button
+		.class("address-button", extra, copied && "copied")
+		.attrs({ "aria-label": "Copy Link", title: "Copy Link" })
+		.on("click", AppMessage.ClickedCopyLink())
+		.children(Icon(h, copied ? "check" : "link"), copied && Spark(h))
+
+/** The sliders, which open the site controls with their arrow pointing at it. */
+const SiteControlsOpener = (h: H, controlling: boolean) =>
+	h.button
+		.ref(SiteControlsButton)
+		.class("address-button", controlling && "active")
+		.attrs({
+			"aria-label": "Site Controls",
+			"aria-expanded": String(controlling),
+			title: "Site Controls",
+		})
+		.on("click", AppMessage.ClickedSiteControls())
+		.children(Icon(h, "sliders"))
+
 /** Copy link and the site controls, at the address's right end, shown while the pointer is over it. */
 const AddressActions = (h: H, model: AppModel) => {
-	const tab = activeTab(model.browser)
 	const controlling = model.browser?.overlay?._tag === "SiteControls"
 	return (
-		tab !== undefined &&
-		h.div.class("address-actions", controlling && "open").children(
-			h.button
-				.class("address-button", model.copiedLink && "copied")
-				.attrs({ "aria-label": "Copy Link", title: "Copy Link" })
-				.on("click", AppMessage.ClickedCopyLink())
-				.children(Icon(h, model.copiedLink ? "check" : "link"), model.copiedLink && Spark(h)),
-			h.button
-				.ref(SiteControlsButton)
-				.class("address-button", controlling && "active")
-				.attrs({
-					"aria-label": "Site Controls",
-					"aria-expanded": String(controlling),
-					title: "Site Controls",
-				})
-				.on("click", AppMessage.ClickedSiteControls())
-				.children(Icon(h, "sliders")),
-		)
+		activeTab(model.browser) !== undefined &&
+		h.div
+			.class("address-actions", controlling && "open")
+			.children(CopyLinkButton(h, model.copiedLink), SiteControlsOpener(h, controlling))
 	)
 }
 
@@ -2136,32 +2124,12 @@ const AddressActions = (h: H, model: AppModel) => {
  */
 const SidebarAddress = (h: H, model: AppModel) => {
 	const browser = model.browser
-	const tab = activeTab(browser)
-	const address = displayAddress(tab?.url ?? "")
-	const palette = browser === null ? null : paletteModeOf(browser)
-	return h.div
-		.class("address", palette === "CurrentTab" && "editing", tab?.loading === true && "loading")
-		.children(
-			h.button
-				.class("address-site")
-				.attrs({ "aria-label": "Search or enter URL", title: tab?.url ?? "" })
-				.on("click", AppMessage.ClickedAddress())
-				.children(
-					address === ""
-						? h.span.class("address-placeholder").children("Search or Enter URL…")
-						: [
-								tab?.certificateError === true && NotSecure(h),
-								h.span.class("address-text").children(address),
-							],
-				),
-			browser !== null && PinnedExtensions(h, browser),
-			AddressActions(h, model),
-			// The loading light: always there so it can fade out where it stopped, lit while the page loads.
-			h.span
-				.class("address-shine")
-				.attr("aria-hidden", "true")
-				.children(h.span.class("address-rim").children(h.i, h.i), h.b, h.b),
-		)
+	return Address(h, browser, "Sidebar").children(
+		AddressSite(h, activeTab(browser), "Sidebar"),
+		browser !== null && PinnedExtensions(h, browser),
+		AddressActions(h, model),
+		AddressShine(h),
+	)
 }
 
 /**
@@ -2234,7 +2202,11 @@ const Sidebar = (h: H, model: AppModel) => {
 							Match.when("Hidden", () => null),
 							Match.exhaustive,
 						),
-						addressInSidebar && [h.div.class("spacer"), ...NavButtons(h, model)],
+						addressInSidebar && [
+							h.div.class("spacer"),
+							...NavButtons(h, browser),
+							ReloadButton(h, model, "icon-button"),
+						],
 					),
 				addressInSidebar && SidebarAddress(h, model),
 				h.div
@@ -2284,14 +2256,18 @@ const Sidebar = (h: H, model: AppModel) => {
 	)
 }
 
+/** A measured element's box, as the shell takes an anchor: `null` when there was none to measure. */
+const anchorOf = (rect: Option.Option<Rect>): Rect | null =>
+	Option.match(rect, {
+		onNone: () => null,
+		onSome: ({ x, y, width, height }) => ({ x, y, width, height }),
+	})
+
 /** Where the bucket is, for the downloads' card and its stand-in in the overlay's view. */
 const measureBucket = (expanded: boolean) =>
 	HtmlCommand.measure(BucketButton, (rect) =>
 		AppMessage.CompletedMeasureBucket({
-			anchor: Option.match(rect, {
-				onNone: () => null,
-				onSome: ({ x, y, width, height }) => ({ x, y, width, height }),
-			}),
+			anchor: anchorOf(rect),
 			expanded,
 		}),
 	)
@@ -2530,10 +2506,7 @@ const AppNoDeps = AppDef.make({
 			$.run(
 				HtmlCommand.measure(SiteControlsButton, (rect) =>
 					AppMessage.CompletedMeasureSiteControls({
-						anchor: Option.match(rect, {
-							onNone: () => null,
-							onSome: ({ x, y, width, height }) => ({ x, y, width, height }),
-						}),
+						anchor: anchorOf(rect),
 					}),
 				),
 			),
@@ -2584,10 +2557,7 @@ const AppNoDeps = AppDef.make({
 			$.run(
 				HtmlCommand.measure(NewMenuButton, (rect) =>
 					AppMessage.CompletedMeasureNew({
-						anchor: Option.match(rect, {
-							onNone: () => null,
-							onSome: ({ x, y, width, height }) => ({ x, y, width, height }),
-						}),
+						anchor: anchorOf(rect),
 					}),
 				),
 			),
@@ -2628,10 +2598,7 @@ const AppNoDeps = AppDef.make({
 				HtmlCommand.measure(menu === null ? AllMenusButton : appMenuButton(menu), (rect) =>
 					AppMessage.CompletedMeasureAppMenu({
 						menu,
-						anchor: Option.match(rect, {
-							onNone: () => null,
-							onSome: ({ x, y, width, height }) => ({ x, y, width, height }),
-						}),
+						anchor: anchorOf(rect),
 					}),
 				),
 			),
@@ -2700,53 +2667,15 @@ const AppNoDeps = AppDef.make({
 		// The shell starts the edit, as it does from the menu, so the next state keeps it going.
 		DoubleClickedFolderName: ($, { id }) => $.run(send(ShellCommand.cases.EditFolderName.make({ id }))),
 		TypedFolderName: ($, { value }) => $.evolve({ folderName: value }),
-		PressedEnterInFolderName: ($) => {
-			const rename = endRename($.model)
-			return rename === null
-				? $.model
-				: $.evolve({ renaming: null, folderName: null, renamed: $.model.renaming }).run(rename)
-		},
-		// Escape keeps the name it had.
-		PressedEscapeInFolderName: ($) => {
-			const id = $.model.renaming
-			const folder = $.model.browser?.folders.find((each) => each.id === id)
-			return id === null
-				? $.model
-				: $.evolve({ renaming: null, folderName: null, renamed: id }).run(
-						send(ShellCommand.cases.RenameFolder.make({ id, name: folder?.name ?? "" })),
-					)
-		},
-		BlurredFolderName: ($) => {
-			const rename = endRename($.model)
-			return rename === null
-				? $.model
-				: $.evolve({ renaming: null, folderName: null, renamed: $.model.renaming }).run(rename)
-		},
+		PressedEnterInFolderName: keptFolderName,
+		PressedEscapeInFolderName: escapedFolderName,
+		BlurredFolderName: keptFolderName,
 		// The shell starts the edit, as Rename Tab… in the tab's menu does.
 		DoubleClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.EditTabName.make({ id }))),
 		TypedTabName: ($, { value }) => $.evolve({ tabName: value }),
-		PressedEnterInTabName: ($) => {
-			const rename = endTabRename($.model)
-			return rename === null
-				? $.model
-				: $.evolve({ renamingTab: null, tabName: null, renamedTab: $.model.renamingTab }).run(rename)
-		},
-		// Escape keeps the name it had: the one it was given, or none.
-		PressedEscapeInTabName: ($) => {
-			const id = $.model.renamingTab
-			const tab = $.model.browser?.tabs.find((each) => each.id === id)
-			return id === null
-				? $.model
-				: $.evolve({ renamingTab: null, tabName: null, renamedTab: id }).run(
-						send(ShellCommand.cases.RenameTab.make({ id, name: tab?.name ?? "" })),
-					)
-		},
-		BlurredTabName: ($) => {
-			const rename = endTabRename($.model)
-			return rename === null
-				? $.model
-				: $.evolve({ renamingTab: null, tabName: null, renamedTab: $.model.renamingTab }).run(rename)
-		},
+		PressedEnterInTabName: keptTabName,
+		PressedEscapeInTabName: escapedTabName,
+		BlurredTabName: keptTabName,
 		ClickedSpace: ($) => $.run(runAction("EditTheme")),
 		EnteredBucket: ($) => $.evolve({ hoveringBucket: true }).run(WaitForHoverIntent.make({})),
 		LeftBucket: ($) => $.evolve({ hoveringBucket: false }),
