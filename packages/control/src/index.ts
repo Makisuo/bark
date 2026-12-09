@@ -57,10 +57,13 @@ export const ControlErrorReason = Schema.Literals([
 ])
 export type ControlErrorReason = typeof ControlErrorReason.Type
 
-export class ControlError extends Schema.TaggedError<ControlError>()("ControlError", {
-	reason: ControlErrorReason,
-	message: Schema.String,
-}) {}
+export class ControlError extends Schema.TaggedError<ControlError, { readonly brand: unique symbol }>()(
+	"ControlError",
+	{
+		reason: ControlErrorReason,
+		message: Schema.String,
+	},
+) {}
 
 /**
  * The tab a request acts on. Left out, the CLI acts on the active tab and `bark mcp` on the tab its agent
@@ -156,7 +159,7 @@ export const ExtensionLog = Schema.Struct({
 	/** Counts up, so `since` asks for what came after. */
 	seq: Schema.Int,
 	/** Milliseconds since the epoch. */
-	time: Schema.Number,
+	time: Schema.Finite,
 	level: ExtensionLogLevel,
 	context: Schema.Literals(["worker", "page", "content-script"]),
 	/** The script that logged it. */

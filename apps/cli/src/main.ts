@@ -91,12 +91,12 @@ const run = <A, E, R>(
 			return yield* withBark(profile, (client) => use(client, tabOf(root.tab)))
 		// The tab last acted on, unless it has closed since: then the active tab, as with no memory.
 		return yield* withBark(profile, (client) => use(client, { tab: remembered })).pipe(
-			Effect.catch((error) =>
-				error instanceof ControlError && error.reason === "NoSuchTab"
-					? Effect.sync(() => forgetLastTab(profile)).pipe(
-							Effect.andThen(withBark(profile, (client) => use(client, { tab: undefined }))),
-						)
-					: Effect.fail(error),
+			Effect.catchIf(
+				(error) => error instanceof ControlError && error.reason === "NoSuchTab",
+				() =>
+					Effect.sync(() => forgetLastTab(profile)).pipe(
+						Effect.andThen(withBark(profile, (client) => use(client, { tab: undefined }))),
+					),
 			),
 		)
 	})
