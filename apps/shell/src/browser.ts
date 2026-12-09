@@ -126,6 +126,7 @@ import {
 import {
 	Context,
 	Effect,
+	Exit,
 	type Fiber,
 	Layer,
 	Match,
@@ -458,6 +459,11 @@ interface Profile {
 	readonly partition: string
 	/** Its cookies, storage and extensions, in the engine. */
 	readonly session: Session
+	/**
+	 * What it holds while it is in the browser: its session's listeners, and what hears its extensions
+	 * change. A child of the browser's scope, closed when the profile is deleted or, the Private one, closed.
+	 */
+	readonly scope: Scope.Closeable
 	/** Its tabs' places, in the sidebar's order. */
 	order: Array<Placed>
 	/** Its Pinned tabs and folders (`pinned.ts`); the order's Pinned stretch is its tabs, depth first. */
@@ -5566,6 +5572,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const lender = isPrivate ? publicProfile() : undefined
 			/** Set once the session is made: its handlers are called only after. */
 			let owner!: Profile
+			const scope = yield* Scope.fork(browserScope)
 			const signIn = ({ page, host, realm, proxy }: SignInRequest) =>
 				Effect.callback<Option.Option<Credentials>>((resume) => {
 					const tab = tabIdOf(page)
@@ -5646,7 +5653,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						},
 					},
 				)
-				.pipe(Scope.provide(browserScope))
+				.pipe(Scope.provide(scope))
 			owner = {
 				id,
 				private: isPrivate,
@@ -5656,6 +5663,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				dir,
 				partition,
 				session: profileSession,
+				scope,
 				order: [],
 				pinnedTree: [],
 				activeTabId: null,
@@ -5672,7 +5680,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				adding: null,
 			}
 			yield* Stream.runForEach(profileSession.extensions.changes, () => Effect.sync(publish)).pipe(
-				Effect.forkIn(browserScope),
+				Effect.forkIn(scope),
 			)
 
 			const ready = Effect.gen(function* () {
@@ -5792,7 +5800,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Takes the profile out of the browser, putting `next` on screen in its place when it is the one on
 		 * screen. Its tabs close, `reopenable` as `close` has it, and its Peek and Little Arcs go too: moved
 		 * into the window later, they would bring it back. Its session's cookies, storage and cache are
-		 * cleared.
+		 * cleared, and its scope closes: Electron keeps the session itself for as long as the app runs, but
+		 * nothing of the browser's listens to it any more.
 		 */
 		const retireProfile = Effect.fn("Browser.retireProfile")(function* (
 			target: Profile,
@@ -5814,6 +5823,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			yield* target.session.clearCache.pipe(
 				Effect.catch((error) => Effect.logWarning("Could not clear a profile's cache", error)),
 			)
+			yield* Scope.close(target.scope, Exit.void)
 		})
 
 		/**
@@ -5827,8 +5837,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			downloads.forgetPrivate(target.id)
 			// What it did is not the user's to bring back with ⇧⌘T.
 			yield* retireProfile(target, publicProfile(), false)
-			// Its session lives on in memory: its extensions stop, and the borrowed ones' files stay (its folder
-			// holds only those added in it).
+			// Its session stays in Electron's memory, so its extensions are stopped there, and the borrowed ones'
+			// files stay (its folder holds only those added in it).
 			for (const { id } of target.session.extensions.list()) target.session.extensions.uninstall(id)
 			yield* storage.removeDirectory(join(privateExtensionsRoot(userData), target.id))
 		})
