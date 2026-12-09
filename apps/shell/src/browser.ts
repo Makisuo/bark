@@ -18,12 +18,9 @@ import {
 	type ArchiveReason,
 	ArcImport,
 	type Boost,
-	type BoostChange,
 	boostFor,
-	changedBoost,
 	boostHostOf,
 	BoostId,
-	emptyBoost,
 	type ArcItem,
 	type ArcLibrary,
 	type ArcImportStep,
@@ -142,16 +139,7 @@ import { release } from "node:os"
 import { join } from "node:path"
 import { arcThemeId, arcThemes } from "./arc-themes.ts"
 import { CLI_LINK, CommandLineTool, MCP_ADD_COMMAND } from "./cli-install.ts"
-import {
-	applyCssScript,
-	boostCss,
-	PICK_SCRIPT,
-	runJsScript,
-	savedBoosts,
-	withBoost,
-	withoutBoost,
-	withZap,
-} from "./boosts.ts"
+import { savedBoosts } from "./boosts.ts"
 import { importPlan, spaceHomes } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
 import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
@@ -160,10 +148,7 @@ import { DOCK_ICONS_DIR, dockIconFile } from "./app-icon.ts"
 import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { buildMenu } from "./bark-menus.ts"
 import {
-	boostsFile,
-	type ClosedTab,
 	extensionsPathOf,
-	type History,
 	historyOf,
 	type LittleArcWindow,
 	live,
@@ -222,6 +207,7 @@ import {
 	toastBounds,
 	windowButtonsOf,
 } from "./layout.ts"
+import { makeBoostPages } from "./boost-pages.ts"
 import { markdownLink } from "./markdown.ts"
 import { makeQuit } from "./quit.ts"
 import { edgeColorOf, PAGE_EDGE_HEIGHT } from "./page-color.ts"
@@ -327,10 +313,8 @@ import {
 	type ExtensionInstallRequest,
 	forEachEvent,
 	type PermissionRequest,
-	type Frame,
 	type HostWindow,
 	type Page,
-	type PageHistory,
 	PageEvent,
 	type PageId,
 	type PageMessage,
@@ -429,8 +413,6 @@ const encodeState = Schema.encodeSync(BrowserStateSchema)
 const encodeHistory = Schema.encodeSync(HistorySchema)
 const decodeCommand = Schema.decodeUnknownOption(ShellCommand)
 const decodeMediaReport = Schema.decodeUnknownOption(MediaReport)
-/** What Zap's picker gives back: the zapped element's selector, or `null` when the user is done. */
-const decodePicked = Schema.decodeUnknownOption(Schema.String)
 
 /** Where the GitHub CLI says how to sign in, for a Pull Requests folder with no sign-in to read with. */
 const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
@@ -459,12 +441,6 @@ const TABS_SAVE_DELAY_MS = 1000
 const SLEEP_CHECK_MS = 60 * 1000
 /** The browsing history is written this long after it last changed. */
 const HISTORY_SAVE_DELAY_MS = 2000
-
-/**
- * The isolated world Zap's picker runs in, apart from the page's own scripts (world 0) and from Electron's
- * preload world (999). Agents read pages in a world of their own, made over DevTools (`control/pages.ts`).
- */
-const ZAP_WORLD = 1042
 
 /** The longest name a profile can have: past it the bottom bar's tooltips and menus get unwieldy. */
 const PROFILE_NAME_MAX = 40
@@ -3127,162 +3103,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		/** Runs a boost's script in a frame; a frame that went or refuses it (a PDF, an error page) is skipped. */
-		const runInFrame = (frame: Frame, code: string) =>
-			frame.isDestroyed() ? Effect.void : Effect.asVoid(frame.run(code))
-
-		/** Puts the boost's CSS on a frame's page; with `ready`, its document is ready and its JS runs too. */
-		const applyBoost = (owner: Profile, frame: Frame, ready: boolean) =>
-			Effect.suspend(() => {
-				if (frame.isDestroyed()) return Effect.void
-				const boost = boostFor(owner.boosts, frame.url())
-				const css = Effect.ignore(runInFrame(frame, applyCssScript(boostCss(boost))))
-				const js = jsOf(boost)
-				if (!ready || js === "") return css
-				// JS that does not parse fails the whole script before it can say so: the page's console hears it.
-				const run = runInFrame(frame, runJsScript(js)).pipe(
-					Effect.catch(({ cause }) =>
-						Effect.ignore(
-							runInFrame(
-								frame,
-								`console.error(${JSON.stringify(`Bark boost: ${String(cause)}`)})`,
-							),
-						),
-					),
-				)
-				return Effect.andThen(css, run)
-			})
-
-		/**
-		 * A frame of a boosted site has a new document: its CSS goes on now, so the page does not show
-		 * without it first, and again with its JS once the document is ready, in case the page replaced the
-		 * sheets meanwhile. Runs in the page's scope, so a page that goes stops waiting for its frames.
-		 */
-		const boostFrame = (owner: Profile, frame: Frame) =>
-			Effect.all(
-				[
-					applyBoost(owner, frame, false),
-					Effect.andThen(frame.domReady, applyBoost(owner, frame, true)),
-				],
-				{ concurrency: "unbounded", discard: true },
-			)
-
-		/** The JS a boost runs, which is none while it is off. */
-		const jsOf = (boost: Boost | undefined) => (boost?.enabled === true ? boost.js.trim() : "")
-
-		/**
-		 * Saves the profile's boosts and puts their CSS as it is now on every frame of its open pages whose
-		 * boost changed. A page with a frame whose JS changed reloads when it is on screen, as JS already run
-		 * cannot be taken back; the others run the new JS on their next load.
-		 */
-		const changeBoosts = (owner: Profile, next: ReadonlyArray<Boost>) => {
-			const before = owner.boosts
-			owner.boosts = next
-			if (!owner.private) write(boostsFile(owner), savedBoosts.write(next))
-			const shown = active()
-			for (const open of tabs.values()) {
-				const contents = open.profile === owner ? live(open) : undefined
-				if (contents === undefined) continue
-				let reload = false
-				for (const frame of contents.frames()) {
-					const was = boostFor(before, frame.url())
-					const is = boostFor(next, frame.url())
-					if (boostCss(was) !== boostCss(is)) {
-						runFork(Effect.ignore(runInFrame(frame, applyCssScript(boostCss(is)))))
-					}
-					if (jsOf(was) !== jsOf(is)) reload = true
-				}
-				if (reload && contents === shown) contents.reload()
-			}
-			publish()
-		}
-
-		/** Replaces the boost with its id, or adds it. */
-		const saveBoost = (boost: Boost, owner: Profile) =>
-			changeBoosts(owner, withBoost(owner.boosts, boost))
-
-		/** Makes the change to the boost as the profile has it now. */
-		const changeBoost = (id: BoostId, change: BoostChange, owner: Profile) => {
-			const boost = owner.boosts.find((each) => each.id === id)
-			if (boost !== undefined) saveBoost(changedBoost(boost, change), owner)
-		}
-
-		const deleteBoost = (id: BoostId, owner: Profile) => {
-			if (owner.boosts.some((each) => each.id === id))
-				changeBoosts(owner, withoutBoost(owner.boosts, id))
-		}
-
-		/** The profile's boost for exactly `host`, or a new one for it that is not saved yet. */
-		const boostForHost = (host: string, owner: Profile) =>
-			owner.boosts.find((each) => each.host === host) ??
-			emptyBoost(BoostId.make(randomUUID().slice(0, 8)), host)
-
-		/** The boost the page's site has, or a new one for it; none for a page without a site. */
-		const boostOfPage = (contents: Page) => {
-			const url = contents.url()
-			const host = boostHostOf(url)
-			if (host === null) return undefined
-			const owner = ownerOf(contents)
-			return boostFor(owner.boosts, url) ?? boostForHost(host, owner)
-		}
-
-		/** Makes a boost for the active tab's site, unless the site already has one. */
-		const createBoost = () => {
-			const contents = active()
-			if (contents === undefined) return
-			const boost = boostOfPage(contents)
-			if (boost !== undefined) saveBoost(boost, ownerOf(contents))
-		}
-
-		/** The pages Zap is picking on, so asking again while it picks does not start a second picker. */
-		const zapping = new Set<number>()
-
-		/**
-		 * Waits until the page leaves the document the picker is on, or goes: a script whose document is
-		 * gone never answers, so the pick is raced against this.
-		 */
-		const leaves = (contents: Page) =>
-			contents.events.pipe(
-				Stream.filter(
-					(event) =>
-						// A link to a part of the page, or a single-page app changing its URL, keeps the document.
-						(PageEvent.$is("StartedNavigation")(event) &&
-							event.mainFrame &&
-							!event.sameDocument) ||
-						PageEvent.$is("RendererGone")(event) ||
-						PageEvent.$is("Destroyed")(event),
-				),
-				Stream.runHead,
-				Effect.as(Option.none<string>()),
-			)
-
-		/**
-		 * Arc's Zap: the site controls close, and each element the user clicks on the active tab hides and
-		 * is saved to the site's boost, which is turned on to show it, one after another, until Escape or
-		 * the page navigates or goes.
-		 */
-		const zapElements = Effect.gen(function* () {
-			const contents = active()
-			if (contents === undefined || boostHostOf(contents.url()) === null || zapping.has(contents.id))
-				return
-			closeOverlay()
-			contents.focus()
-			zapping.add(contents.id)
-			yield* Effect.gen(function* () {
-				while (!contents.isDestroyed()) {
-					// BOUNDARY: what the picker resolved with, a selector or `null` once the user is done.
-					const pick = contents.runIsolated(ZAP_WORLD, PICK_SCRIPT).pipe(
-						Effect.map(decodePicked),
-						Effect.orElseSucceed(() => Option.none<string>()),
-					)
-					const picked = yield* Effect.raceFirst(pick, leaves(contents))
-					if (Option.isNone(picked) || picked.value === "" || contents.isDestroyed()) return
-					const boost = boostOfPage(contents)
-					if (boost === undefined) return
-					saveBoost({ ...withZap(boost, picked.value), enabled: true }, ownerOf(contents))
-				}
-			}).pipe(Effect.ensuring(Effect.sync(() => zapping.delete(contents.id))))
-		}).pipe(Effect.withSpan("Browser.zapElements"))
+		const { boostFrame, saveBoost, changeBoost, deleteBoost, boostForHost, createBoost, zapElements } =
+			yield* makeBoostPages({ tabs, active, ownerOf, write, publish, closeOverlay })
 
 		/** Clears the site's cookies and storage in its profile, then reloads it as a fresh visitor. */
 		const clearSiteData = (contents: Page) =>

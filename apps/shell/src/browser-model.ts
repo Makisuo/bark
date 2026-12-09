@@ -237,7 +237,7 @@ export interface LittleArcWindow {
 }
 
 /** A closed tab as ⇧⌘T brings it back: asleep, where it was in the sidebar, with Back and Forward. */
-export interface ClosedTab extends SleepingTab {
+interface ClosedTab extends SleepingTab {
 	readonly zone: TabZone
 	/** Its place among its zone's tabs. */
 	readonly index: number
