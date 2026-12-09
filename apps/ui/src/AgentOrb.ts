@@ -11,6 +11,7 @@ import { Mount } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
 import { Geometry, Mesh, Program, RenderTarget, Renderer, Texture, Triangle } from "ogl"
+import { reducedMotion } from "./motion.ts"
 
 /** How an orb is coloured: the theme's accent, and whether it is drawn for a light sidebar. */
 export interface OrbLook {
@@ -58,6 +59,16 @@ const MAX_STRANDS = 8
 const MAX_ARCS = 4
 const STATE_WIDTH = 256
 const INTRO_SECONDS = 2.2
+/** The sparks' seed, so they come in the same order every time. */
+const SPARK_SEED = 913
+/** How much of the sparks' budget runs down before the first one (`nextArc`). */
+const FIRST_SPARK = 0.3
+/**
+ * The most a frame steps the orb on, in seconds, so it takes one short step rather than a leap after the
+ * window comes back from hiding; and the least, a frame at 240 Hz.
+ */
+const MAX_FRAME_SECONDS = 0.05
+const MIN_FRAME_SECONDS = 1 / 240
 const WHITE: Rgb = [1, 1, 1]
 const BLACK: Rgb = [0, 0, 0]
 
@@ -759,8 +770,7 @@ const makeEngine = () => {
 		}),
 	})
 
-	const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
-	const random = seeded(913)
+	const random = seeded(SPARK_SEED)
 	const arcs = new Array<Arc>()
 	const subscribers = new Set<Subscriber>()
 	const palettes = new Map<string, Palette>()
@@ -771,7 +781,7 @@ const makeEngine = () => {
 	let rimTime = 0
 	let dustTime = 0
 	let introClock = 0
-	let nextArc = 0.3
+	let nextArc = FIRST_SPARK
 
 	const paletteFor = (look: OrbLook) => {
 		const key = lookKey(look)
@@ -914,7 +924,7 @@ const makeEngine = () => {
 
 	const frame = (now: number) => {
 		raf = 0
-		const dt = Math.min(0.05, Math.max(1 / 240, (now - last) / 1000))
+		const dt = Math.min(MAX_FRAME_SECONDS, Math.max(MIN_FRAME_SECONDS, (now - last) / 1000))
 		last = now
 		advance(dt)
 		draw()

@@ -58,6 +58,7 @@ import {
 } from "./arc-library.ts"
 import {
 	CHROMIUM_STEP_LINES,
+	CHROMIUM_STEP_PROGRESS,
 	type ChromiumDone,
 	chromiumDoneLineOf,
 	chromiumDoneTitleOf,
@@ -72,6 +73,7 @@ import {
 	profileLabelOf,
 } from "./chromium-library.ts"
 import { type Glyph, Icon } from "./Icon.ts"
+import { importFromArc, importFromChromium, Tiles } from "./import-sheet.ts"
 import {
 	type ArcParts,
 	arcTabsOf,
@@ -84,7 +86,8 @@ import {
 	stepsOf,
 	tabsLineOf,
 } from "./onboarding-steps.ts"
-import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { silent } from "./overlay-exit.ts"
+import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
 
@@ -164,7 +167,6 @@ type H = Component.Helper<typeof OnboardingDef>
  * Return is heard on the document, and Tab goes on to the first thing in it.
  */
 const StepBox = Html.ref("Onboarding.step", "div")
-const silent = () => Component.noop
 const focusStep = HtmlCommand.focus(StepBox, silent)
 
 /** How long a step takes to leave: `.ob.leaving` in `styles.css` is done a frame before this is. */
@@ -180,10 +182,7 @@ export class WaitForStepExit extends Command.Service<WaitForStepExit>()("onboard
 	)
 }
 
-const importFromArc = (selection: ArcSelection) => send(ShellCommand.cases.ImportFromArc.make({ selection }))
-const importFromChromium = (selection: ChromiumSelection) =>
-	send(ShellCommand.cases.ImportFromChromium.make({ selection }))
-const makeDefault = send(ShellCommand.cases.RunAction.make({ id: "MakeDefaultBrowser" }))
+const makeDefault = runAction("MakeDefaultBrowser")
 const selectTheme = (id: ThemeId) => send(ShellCommand.cases.SelectTheme.make({ id }))
 const setUsageSharing = (enabled: boolean) => send(ShellCommand.cases.SetUsageSharing.make({ enabled }))
 const showPrivacyPolicy = send(ShellCommand.cases.ShowPrivacyPolicy.make({}))
@@ -485,33 +484,7 @@ const Welcome = (h: H, model: OnboardingModel) => [
 	h.footer.class("ob-footer").children(PrimaryButton(h, primaryOf(model))),
 ]
 
-/** What stands in for a missing favicon: the first letter or digit of the tab's name. */
-const initialOf = (text: string) => /[\p{L}\p{N}]/u.exec(text)?.[0]?.toUpperCase()
-
 const PART_TILES = 5
-
-/** The first few of Arc's tabs as little tiles, and how many more there are. */
-const Tiles = (h: H, items: ReadonlyArray<ArcItem>) => {
-	// The count takes a tile's place, so a row that would end in "+1" shows that tab instead.
-	const shown = items.length > PART_TILES ? items.slice(0, PART_TILES - 1) : items
-	return h.span
-		.class("ob-tiles")
-		.attr("aria-hidden", "true")
-		.children(
-			shown.map((item) =>
-				h.span
-					.key(item.id)
-					.class("ob-tile")
-					.children(
-						item.favicon === null
-							? h.span.class("ob-tile-letter").children(initialOf(item.title) ?? "·")
-							: h.img.attrs({ src: item.favicon, alt: "", draggable: "false" }),
-					),
-			),
-			items.length > shown.length &&
-				h.span.class("ob-more").children(`+${items.length - shown.length}`),
-		)
-}
 
 /** One of the things to bring: what it is, how much of it there is, and its tick. */
 interface PartRow {
@@ -537,7 +510,7 @@ const Part = (h: H, { part, glyph, title, meta, on, items }: PartRow) =>
 					h.span.class("ob-part-title").children(title),
 					h.span.class("ob-part-meta").children(meta),
 				),
-			items.length > 0 && Tiles(h, items),
+			items.length > 0 && Tiles(h, items, PART_TILES, "ob"),
 			h.span.class("ob-tick").children(Icon(h, "check")),
 		)
 
@@ -791,7 +764,7 @@ const ChromiumImporting = (h: H, model: OnboardingModel, step: ChromiumImportSte
 			.children(
 				h.span
 					.class("ob-bar-fill")
-					.style({ transform: `translateX(${((step === "Bookmarks" ? 0.35 : 0.8) - 1) * 100}%)` }),
+					.style({ transform: `translateX(${(CHROMIUM_STEP_PROGRESS[step] - 1) * 100}%)` }),
 			),
 	),
 	h.footer

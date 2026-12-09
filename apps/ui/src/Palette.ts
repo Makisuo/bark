@@ -20,9 +20,9 @@ import {
 	searchEngineLabel,
 	ShellCommand,
 } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
-import { Effect, Layer, Match, Schema, Stream } from "effect"
+import { Layer, Match, Schema, Stream } from "effect"
 import { Favicon, type Glyph, Icon } from "./Icon.ts"
 import { isMac, shortcutKeys, shortcutText } from "./keys.ts"
 import {
@@ -36,6 +36,14 @@ import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
+import {
+	closeOverlay,
+	finishExit,
+	PALETTE_EXIT_MS,
+	silent,
+	WaitForExit,
+	waitForExit,
+} from "./overlay-exit.ts"
 
 const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite })
 
@@ -80,21 +88,6 @@ type H = Component.Helper<typeof PaletteDef>
 const QueryInput = Html.ref("Palette.query", "input")
 const ResultRow = Html.ref("Palette.result", "li")
 const FirstSection = Html.ref("Palette.firstSection", "section")
-const silent = () => Component.noop
-
-/** How long the exit takes: `.palette-layer.leaving` in `styles.css` is done a frame before this is. */
-export class WaitForExit extends Command.Service<WaitForExit>()("palette/WaitForExit", {
-	args: {},
-	success: PaletteMessage,
-	// Closed, opened and closed again within one exit, only the last close's wait ends it.
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("120 millis").pipe(Effect.as(PaletteMessage.CompletedWaitForExit())),
-		),
-	)
-}
 
 const GLYPHS = {
 	NewTab: "plus",
@@ -269,16 +262,15 @@ const commandFor = (item: PaletteItem, browser: BrowserState): ShellCommand => {
 	})
 }
 
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
-
 const changedBrowserState = PaletteDef.update("ChangedBrowserState", ($, { state }) => {
 	const before = $.model.browser === null ? null : paletteModeOf($.model.browser)
 	const mode = paletteModeOf(state)
 	if (mode === null) {
 		return before === null
 			? $.evolve({ browser: state })
-			: $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
+			: $.evolve({ browser: state, leaving: $.model.browser }).run(
+					waitForExit(PALETTE_EXIT_MS, PaletteMessage.CompletedWaitForExit()),
+				)
 	}
 	if (mode === before) return $.evolve({ browser: state })
 	// Opened, or switched between Cmd+T and Cmd+L: start over, with the active tab's URL selected for Cmd+L.
@@ -312,7 +304,7 @@ const pressedKey = PaletteDef.update("PressedKey", ($, { key }) => {
 	}
 	if (key === "ArrowDown") return step(1)
 	if (key === "ArrowUp") return step(-1)
-	if (key === "Escape") return $.run(close)
+	if (key === "Escape") return $.run(closeOverlay)
 	const command = pick($.model, $.model.highlighted)
 	return command === undefined ? $.model : $.run(command)
 })
@@ -438,7 +430,7 @@ export const PaletteNoDeps = PaletteDef.make({
 			return command === undefined ? $.model : $.run(command)
 		},
 		PressedOutside: ($) => {
-			if (isOpen($.model)) return $.run(close)
+			if (isOpen($.model)) return $.run(closeOverlay)
 			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null ? $.model : $.evolve(EXITED).run(finishExit).run(scrollToTop)
 		},

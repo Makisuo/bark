@@ -17,13 +17,21 @@ import {
 	ProfileIcon,
 	ShellCommand,
 } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Layer, Schema, Stream } from "effect"
 import { ProfileIconView } from "./Icon.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { themeStyle } from "./theme.ts"
+import {
+	closeOverlay,
+	finishExit,
+	ICON_PICKER_EXIT_MS,
+	silent,
+	WaitForExit,
+	waitForExit,
+} from "./overlay-exit.ts"
 
 const EditorMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
@@ -50,19 +58,6 @@ type H = Component.Helper<typeof EditorDef>
 
 const NameInput = Html.ref("ProfileEditor.name", "input")
 
-/** How long the exit takes: `.icon-picker-layer.leaving` in `styles.css` is done a frame before this. */
-class WaitForExit extends Command.Service<WaitForExit>()("profileEditor/WaitForExit", {
-	args: {},
-	success: EditorMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("150 millis").pipe(Effect.as(EditorMessage.CompletedWaitForExit())),
-		),
-	)
-}
-
 /** The profile being edited, where the editor points, and the profile's theme, while it is open. */
 const openFor = (browser: BrowserState | null) => {
 	const overlay = browser?.overlay
@@ -72,10 +67,6 @@ const openFor = (browser: BrowserState | null) => {
 	const theme = browser.themes.find((each) => each.id === profile.themeId) ?? DEFAULT_THEME
 	return { profile, anchor: overlay.anchor, backdrop: backdropOf(theme, browser.appearance) }
 }
-
-const silent = () => Component.noop
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 /** The command that saves the typed name, if one was typed; the shell ignores a blank one. */
 const saveName = (model: EditorModel) => {
@@ -152,17 +143,19 @@ const EditorNoDeps = EditorDef.make({
 			if (openFor(state) !== null) return $.evolve({ browser: state, leaving: null })
 			return openFor($.model.browser) === null
 				? $.evolve({ browser: state })
-				: $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
+				: $.evolve({ browser: state, leaving: $.model.browser }).run(
+						waitForExit(ICON_PICKER_EXIT_MS, EditorMessage.CompletedWaitForExit()),
+					)
 		},
 		PressedOutside: ($) => {
 			if (openFor($.model.browser) !== null) {
 				const save = saveName($.model)
-				const closing = $.evolve({ draft: null }).run(close)
+				const closing = $.evolve({ draft: null }).run(closeOverlay)
 				return save === null ? closing : closing.run(save)
 			}
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},
-		PressedEscape: ($) => $.evolve({ draft: null }).run(close),
+		PressedEscape: ($) => $.evolve({ draft: null }).run(closeOverlay),
 		CompletedWaitForExit: ($) =>
 			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),
 		PickedIcon: ($, { icon }) => {

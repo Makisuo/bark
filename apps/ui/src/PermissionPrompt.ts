@@ -20,6 +20,7 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Schema, Stream } from "effect"
 import { Icon } from "./Icon.ts"
+import { finishExit, SITE_EXIT_MS, waitForExit, WaitForExit } from "./overlay-exit.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { PERMISSION_GLYPHS } from "./SiteControls.ts"
@@ -57,19 +58,6 @@ const PermissionPromptDef = Html.component({
 
 type H = Component.Helper<typeof PermissionPromptDef>
 
-/** How long the exit takes: the site controls' (`.site-layer.leaving` in `styles.css`). */
-class WaitForExit extends Command.Service<WaitForExit>()("prompt/WaitForExit", {
-	args: {},
-	success: PermissionPromptMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("150 millis").pipe(Effect.as(PermissionPromptMessage.CompletedWaitForExit())),
-		),
-	)
-}
-
 /** How long a request's answers wait before they take a click, as Chrome's prompts do. */
 class WaitBeforeArming extends Command.Service<WaitBeforeArming>()("prompt/WaitBeforeArming", {
 	args: { id: PromptId },
@@ -95,8 +83,6 @@ const promptOf = (browser: BrowserState | null): Prompt | null =>
  */
 const originHost = (origin: string): string =>
 	URL.canParse(origin) && new URL(origin).protocol === "https:" ? new URL(origin).host : origin
-
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 const Card = (h: H, prompt: Prompt, armed: boolean) =>
 	h.div
@@ -163,7 +149,9 @@ const PermissionPromptNoDeps = PermissionPromptDef.make({
 			}
 			return promptOf($.model.browser) === null
 				? $.evolve({ browser: state })
-				: $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
+				: $.evolve({ browser: state, leaving: $.model.browser }).run(
+						waitForExit(SITE_EXIT_MS, PermissionPromptMessage.CompletedWaitForExit()),
+					)
 		},
 		PressedOutside: ($) => {
 			const dismiss = answer($.model, "Dismiss")

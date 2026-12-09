@@ -21,9 +21,9 @@ import {
 	BrowserState,
 	ShellCommand,
 } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Component, Subscription, UiSchema } from "@effect/ui"
+import { Html, HtmlCommand } from "@effect/ui/html"
+import { Layer, Schema, Stream } from "effect"
 import {
 	type ArcDone,
 	broughtOf,
@@ -39,7 +39,21 @@ import {
 	skippedLineOf,
 	STEP_LINES,
 } from "./arc-library.ts"
-import { Icon, Mark } from "./Icon.ts"
+import { Icon } from "./Icon.ts"
+import {
+	Emblem,
+	EmptyLayer,
+	importFromArc,
+	initialOf,
+	LIGHT_INK,
+	Primary,
+	Problems,
+	sheetKeys,
+	sheetParts,
+	Tick,
+	Tiles,
+} from "./import-sheet.ts"
+import { closeOverlay, finishExit, SHEET_EXIT_MS, silent, WaitForExit, waitForExit } from "./overlay-exit.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 
@@ -92,25 +106,7 @@ type H = Component.Helper<typeof ArcImportDef>
  * buttons: Enter and Escape are heard on the document, and Tab goes on to the first thing in it.
  */
 const Sheet = Html.ref("ArcImport.sheet", "div")
-const silent = () => Component.noop
 const focusSheet = HtmlCommand.focus(Sheet, silent)
-
-/** How long the exit takes: `.arc-layer.leaving` in `styles.css` is done a frame before this is. */
-class WaitForExit extends Command.Service<WaitForExit>()("arc/WaitForExit", {
-	args: {},
-	success: ArcImportMessage,
-	// Closed, opened and closed again within one exit, only the last close's wait ends it.
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("170 millis").pipe(Effect.as(ArcImportMessage.CompletedWaitForExit())),
-		),
-	)
-}
-
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 const isOpen = (browser: BrowserState | null): browser is BrowserState =>
 	browser?.overlay?._tag === "ArcImport"
@@ -133,7 +129,6 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/i
 /** Bark's own cedar and amber, which fill in wherever Arc gives no colour. */
 const BARK_COLORS = ["#c2542d", "#f2a541", "#e9895f", "#f6c98a"]
 const DARK_INK = "#2c1a11"
-const LIGHT_INK = "#ffffff"
 
 /** How light a `#rrggbb` reads, from 0 to 1. */
 const lightnessOf = (hex: string) => {
@@ -178,41 +173,6 @@ const glowOf = (model: ArcImportModel, library: ArcLibrary | null) => {
 	return [...new Set(chosen), ...BARK_COLORS].slice(0, 4)
 }
 
-/** What stands in for a missing favicon or emoji: the first letter or digit of the name. */
-const initialOf = (text: string) => /[\p{L}\p{N}]/u.exec(text)?.[0]?.toUpperCase()
-
-const hostOf = (url: string) => /^[a-z][a-z0-9+.-]*:\/\/(?:www\.)?([^/:?#]+)/i.exec(url)?.[1] ?? ""
-
-/** A tab as a little tile: its favicon, or its initial while Arc has no icon for it. */
-const Tile = (h: H, item: ArcItem) =>
-	h.span
-		.key(item.id)
-		.class("arc-tile")
-		.children(
-			item.favicon === null
-				? h.span
-						.class("arc-tile-letter")
-						.children(initialOf(item.title) ?? initialOf(hostOf(item.url)) ?? "·")
-				: h.img.attrs({ src: item.favicon, alt: "", draggable: "false" }),
-		)
-
-/** The first `limit` tabs as tiles, and how many more there are. */
-const Tiles = (h: H, items: ReadonlyArray<ArcItem>, limit: number) => {
-	// The count takes a tile's place, so a row that would end in "+1" shows that tab instead.
-	const shown = items.length > limit ? items.slice(0, limit - 1) : items
-	return h.span
-		.class("arc-tiles")
-		.attr("aria-hidden", "true")
-		.children(
-			shown.map((item) => Tile(h, item)),
-			items.length > shown.length &&
-				h.span.class("arc-more").children(`+${items.length - shown.length}`),
-		)
-}
-
-/** A card's tick: a dash while only some of what is in the card comes along. */
-const Tick = (h: H, some = false) => h.span.class("arc-tick").children(Icon(h, some ? "minus" : "check"))
-
 const FAVORITE_TILES = 12
 const SPACE_TILES = 5
 
@@ -232,7 +192,7 @@ const FavoritesCard = (h: H, model: ArcImportModel, favorites: ReadonlyArray<Arc
 					h.span.class("arc-card-meta").children(plural(favorites.length, "tab", "tabs")),
 				),
 			Tick(h),
-			Tiles(h, favorites, FAVORITE_TILES),
+			Tiles(h, favorites, FAVORITE_TILES, "arc"),
 		)
 
 const SpaceCard = (h: H, model: ArcImportModel, space: ArcSpace, index: number) => {
@@ -275,7 +235,7 @@ const SpaceCard = (h: H, model: ArcImportModel, space: ArcSpace, index: number) 
 									],
 						),
 				),
-			Tiles(h, space.pinned, SPACE_TILES),
+			Tiles(h, space.pinned, SPACE_TILES, "arc"),
 			Tick(h),
 		)
 }
@@ -379,61 +339,13 @@ const ExtensionsCard = (h: H, model: ArcImportModel, extensions: ReadonlyArray<A
 		)
 }
 
-const Heading = (h: H, title: string, detail: string) => [
-	h.h1.class("arc-title").attr("id", "arc-title").children(title),
-	h.p.class("arc-detail").children(detail),
-]
-
-/** Bark's mark on a tile of its own, as the tabs sit on theirs: it turns into a tick once the tabs are over. */
-const Emblem = (h: H, done: boolean) =>
-	h.span
-		.class("arc-emblem", done && "done")
-		.attr("aria-hidden", "true")
-		.children(done ? Icon(h, "check") : Mark(h))
-
-/**
- * A button that closes the sheet without importing. Enter is the cedar button wherever the keyboard is,
- * except on one of these: there it presses the button it is on.
- */
-const Quiet = (h: H, label: string) =>
-	h.button
-		.class("arc-button")
-		.attr("type", "button")
-		.on(
-			"keydown",
-			({ key }) => (key === "Enter" ? ArcImportMessage.PressedEnterOnQuietButton() : undefined),
-			{ preventDefault: true },
-		)
-		.children(label)
-
-const Primary = (h: H, label: string) =>
-	h.button
-		.class("arc-button primary")
-		.attr("type", "button")
-		.children(h.span.children(label), h.kbd.attr("aria-hidden", "true").children("↵"))
-
-const Scanning = (h: H) => [
-	h.header
-		.class("arc-header")
-		.children(
-			Emblem(h, false),
-			Heading(
-				h,
-				"Looking through Arc…",
-				"Finding your Favorites, pinned tabs, sign-ins and extensions.",
-			),
-		),
-	h.div
-		.class("arc-list arc-skeleton")
-		.attr("aria-hidden", "true")
-		.children(h.span.class("arc-bone tall"), h.span.class("arc-bone"), h.span.class("arc-bone")),
-	h.footer
-		.class("arc-footer")
-		.children(
-			h.span.class("arc-note"),
-			Quiet(h, "Not Now").on("click", ArcImportMessage.ClickedNotNow()),
-		),
-]
+const {
+	Title,
+	Heading,
+	Quiet,
+	Scanning,
+	Sheet: SheetView,
+} = sheetParts<typeof ArcImportMessage.Type>("arc-title", ArcImportMessage.PressedEnterOnQuietButton())
 
 const Ready = (h: H, model: ArcImportModel, library: ArcLibrary) => {
 	const selection = selectionOf(model, library)
@@ -582,7 +494,7 @@ const Done = (h: H, done: ArcDone) => {
 			.class("arc-header")
 			.children(
 				Emblem(h, brought),
-				h.h1.class("arc-title").attr("id", "arc-title").children(doneTitleOf(done)),
+				Title(h, doneTitleOf(done)),
 				h.p
 					.class("arc-detail arc-summary")
 					.children(
@@ -601,19 +513,7 @@ const Done = (h: H, done: ArcDone) => {
 								: "Everything you picked was already in Bark, so nothing was added.",
 					),
 				skipped !== null && h.p.class("arc-skipped").children(skipped),
-				troubled &&
-					h.div
-						.class("arc-problems")
-						.children(
-							h.h2.children(
-								problems.length === 1
-									? "One thing didn’t make it"
-									: "A few things didn’t make it",
-							),
-							h.ul.children(
-								problems.map((problem, index) => h.li.key(String(index)).children(problem)),
-							),
-						),
+				troubled && Problems(h, problems),
 			),
 		h.footer
 			.class("arc-footer")
@@ -628,7 +528,9 @@ const changedBrowserState = ArcImportDef.update("ChangedBrowserState", ($, { sta
 	const before = $.model.browser
 	if (!isOpen(state)) {
 		return isOpen(before)
-			? $.evolve({ browser: state, leaving: before }).run(WaitForExit.make({}))
+			? $.evolve({ browser: state, leaving: before }).run(
+					waitForExit(SHEET_EXIT_MS, ArcImportMessage.CompletedWaitForExit()),
+				)
 			: $.evolve({ browser: state })
 	}
 	// Opened, or opened again mid-exit, which turns the exit around: everything is ticked again.
@@ -662,8 +564,6 @@ const pendingSelectionOf = (model: ArcImportModel): ArcSelection | null => {
 	const selection = selectionOf(model, library)
 	return isNothing(selection, library) ? null : selection
 }
-
-const importFromArc = (selection: ArcSelection) => send(ShellCommand.cases.ImportFromArc.make({ selection }))
 
 const ArcImportNoDeps = ArcImportDef.make({
 	init: () => ({
@@ -703,16 +603,16 @@ const ArcImportNoDeps = ArcImportDef.make({
 							left.includes(id) ? left.filter((each) => each !== id) : [...left, id],
 					}),
 		// The shell goes on importing with the sheet closed, and shows where it got to when it is opened again.
-		ClickedHide: ($) => $.run(close),
+		ClickedHide: ($) => $.run(closeOverlay),
 		ClickedImport: ($) => {
 			const selection = pendingSelectionOf($.model)
 			return selection === null ? $.model : $.evolve({ importing: true }).run(importFromArc(selection))
 		},
-		ClickedNotNow: ($) => $.run(close),
-		PressedEnterOnQuietButton: ($) => $.run(close),
+		ClickedNotNow: ($) => $.run(closeOverlay),
+		PressedEnterOnQuietButton: ($) => $.run(closeOverlay),
 		ClickedTryAgain: ($) => $.run(send(ShellCommand.cases.OpenArcImport.make({}))),
-		ClickedClose: ($) => $.run(close),
-		ClickedDone: ($) => $.run(close),
+		ClickedClose: ($) => $.run(closeOverlay),
+		ClickedDone: ($) => $.run(closeOverlay),
 		PressedEnter: ($) => {
 			if (!isOpen($.model.browser)) return $.model
 			const selection = pendingSelectionOf($.model)
@@ -720,19 +620,19 @@ const ArcImportNoDeps = ArcImportDef.make({
 				Scanning: () => $.model,
 				Ready: ({ library }) =>
 					isEmpty(library)
-						? $.run(close)
+						? $.run(closeOverlay)
 						: selection === null
 							? $.model
 							: $.evolve({ importing: true }).run(importFromArc(selection)),
 				Importing: () => $.model,
-				NotFound: () => $.run(close),
+				NotFound: () => $.run(closeOverlay),
 				Failed: () => $.run(send(ShellCommand.cases.OpenArcImport.make({}))),
-				Done: () => $.run(close),
+				Done: () => $.run(closeOverlay),
 			})
 		},
-		PressedEscape: ($) => $.run(close),
+		PressedEscape: ($) => $.run(closeOverlay),
 		PressedOutside: ($) => {
-			if (isOpen($.model.browser)) return $.run(close)
+			if (isOpen($.model.browser)) return $.run(closeOverlay)
 			// A press while it animates away is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},
@@ -746,53 +646,36 @@ const ArcImportNoDeps = ArcImportDef.make({
 				Stream.map((state) => ArcImportMessage.ChangedBrowserState({ state })),
 			),
 		),
-		isOpen(model.browser) &&
-			HtmlSubscription.onDocument(
-				"keydown",
-				({ key, defaultPrevented, repeat }) => {
-					if (key === "Escape") return ArcImportMessage.PressedEscape()
-					// Cancelled, so the focused button took it and keeps it from pressing that button too.
-					return key === "Enter" && !defaultPrevented && !repeat
-						? ArcImportMessage.PressedEnter()
-						: undefined
-				},
-				{ preventDefault: true },
-			),
+		isOpen(model.browser) && sheetKeys(ArcImportMessage.PressedEscape(), ArcImportMessage.PressedEnter()),
 	],
 	view: (h, model) => {
 		const leaving = !isOpen(model.browser)
 		const browser = leaving ? model.leaving : model.browser
-		if (!isOpen(browser)) return h.div.class("arc-layer")
+		if (!isOpen(browser)) return EmptyLayer(h)
 		const stage = stageOf(browser)
-		const [first, second, third, fourth] = glowOf(model, libraryOf(browser))
-		return h.div.class("arc-layer", leaving && "leaving").children(
-			h.div.class("arc-scrim").on("pointerdown", ArcImportMessage.PressedOutside()),
-			h.div
-				.ref(Sheet)
-				.class("arc-sheet", `arc-${stage._tag.toLowerCase()}`, model.importing && "importing")
-				.attrs({
-					role: "dialog",
-					"aria-modal": "true",
-					"aria-labelledby": "arc-title",
-					tabindex: "-1",
-				})
-				.style({
-					"--arc-glow-1": first,
-					"--arc-glow-2": second,
-					"--arc-glow-3": third,
-					"--arc-glow-4": fourth,
-				})
-				.children(
-					h.span.class("arc-glow").attr("aria-hidden", "true"),
-					ArcImportStage.match(stage, {
-						Scanning: () => Scanning(h),
-						Ready: ({ library }) => Ready(h, model, library),
-						Importing: ({ step, finished, total }) => Importing(h, step, finished, total),
-						NotFound: () => NotFound(h),
-						Failed: ({ reason }) => Failed(h, reason),
-						Done: (done) => Done(h, done),
-					}),
-				),
+		return SheetView(h, {
+			ref: Sheet,
+			stage: stage._tag,
+			leaving,
+			importing: model.importing,
+			glow: glowOf(model, libraryOf(browser)),
+			pressedOutside: ArcImportMessage.PressedOutside(),
+		}).children(
+			ArcImportStage.match(stage, {
+				Scanning: () =>
+					Scanning(
+						h,
+						"Looking through Arc…",
+						"Finding your Favorites, pinned tabs, sign-ins and extensions.",
+						true,
+						ArcImportMessage.ClickedNotNow(),
+					),
+				Ready: ({ library }) => Ready(h, model, library),
+				Importing: ({ step, finished, total }) => Importing(h, step, finished, total),
+				NotFound: () => NotFound(h),
+				Failed: ({ reason }) => Failed(h, reason),
+				Done: (done) => Done(h, done),
+			}),
 		)
 	},
 })

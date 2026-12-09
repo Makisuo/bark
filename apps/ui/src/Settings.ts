@@ -44,14 +44,22 @@ import {
 	UpdateStatus,
 	pickableThemes,
 } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema, type View } from "@effect/ui"
+import { Component, Mount, Subscription, UiSchema, type View } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { type Glyph, Icon, ProfileMark } from "./Icon.ts"
 import { isMac, shortcutText } from "./keys.ts"
-import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
+import {
+	closeOverlay,
+	finishExit,
+	PALETTE_EXIT_MS,
+	silent,
+	WaitForExit,
+	waitForExit,
+} from "./overlay-exit.ts"
 
 /** Each section's glyph, on a tile of its own colour (`.settings-tile.tile-<tint>`), as in System Settings. */
 const SECTIONS: ReadonlyArray<{
@@ -210,30 +218,12 @@ type H = Component.Helper<typeof SettingsDef>
 type Child = View.Input<typeof SettingsMessage.Type>
 
 const SectionTab = Html.ref("Settings.section", "button")
-const silent = () => Component.noop
-
-/** How long the exit takes: the palette's, whose `.palette-layer.leaving` it borrows. */
-class WaitForExit extends Command.Service<WaitForExit>()("settings/WaitForExit", {
-	args: {},
-	success: SettingsMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("120 millis").pipe(Effect.as(SettingsMessage.CompletedWaitForExit())),
-		),
-	)
-}
 
 const isOpen = (browser: BrowserState | null) => browser?.overlay?._tag === "Settings"
 
 /** The section the shell opened the sheet on, or `null` for the one it last showed. */
 const askedSection = (browser: BrowserState | null): SettingsSection | null =>
 	browser?.overlay?._tag === "Settings" ? browser.overlay.section : null
-
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
-const runAction = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
 
 /** The state it draws: the browser's while it is open, and the one it closed on while it fades. */
 const shownOf = (model: SettingsModel) => (isOpen(model.browser) ? model.browser : model.leaving)
@@ -278,6 +268,41 @@ const Switch = (h: H, label: string, on: boolean, message: typeof SettingsMessag
 		.on("click", message)
 		.children(h.span.class("settings-switch-knob"))
 
+/**
+ * Takes the keyboard when its segment becomes the selected one while the keyboard is on another segment
+ * of its group. An arrow key selects the next segment, and the selection comes back with the shell's next
+ * state, so the keyboard follows it here.
+ */
+const FollowSelection = Mount.make(
+	"FollowSelection",
+	{ args: { selected: Schema.Boolean } },
+	(node: HTMLButtonElement, _args, changes) =>
+		Stream.runForEach(changes, ({ selected }) =>
+			Effect.sync(() => {
+				const focused = document.activeElement
+				if (selected && focused !== node && node.parentElement?.contains(focused) === true)
+					node.focus()
+			}),
+		).pipe(Effect.as(Component.noop)),
+)
+
+/** The choice an arrow key moves to from `selected`, round from the last to the first and back. */
+const steppedChoice = <A extends string>(
+	choices: ReadonlyArray<{ readonly value: A }>,
+	selected: A,
+	key: string,
+) => {
+	const step =
+		key === "ArrowRight" || key === "ArrowDown" ? 1 : key === "ArrowLeft" || key === "ArrowUp" ? -1 : 0
+	if (step === 0) return undefined
+	const at = choices.findIndex((choice) => choice.value === selected)
+	return choices[(at + step + choices.length) % choices.length]?.value
+}
+
+/**
+ * Radio buttons drawn as one segmented control. Only the selected one is in the Tab order; the arrow keys
+ * select its neighbours, as a radio group's do.
+ */
 const Segmented = <A extends string>(
 	h: H,
 	label: string,
@@ -292,8 +317,21 @@ const Segmented = <A extends string>(
 			choices.map((choice) =>
 				h.button
 					.class("settings-segment", choice.value === selected && "selected")
-					.attrs({ role: "radio", "aria-checked": String(choice.value === selected) })
+					.attrs({
+						role: "radio",
+						"aria-checked": String(choice.value === selected),
+						tabindex: choice.value === selected ? "0" : "-1",
+					})
 					.on("click", message(choice.value))
+					.on(
+						"keydown",
+						({ key }) => {
+							const next = steppedChoice(choices, selected, key)
+							return next === undefined ? undefined : message(next)
+						},
+						{ preventDefault: true },
+					)
+					.onMount(FollowSelection({ selected: choice.value === selected }))
 					.children(choice.glyph === undefined ? null : Icon(h, choice.glyph), choice.label),
 			),
 		)
@@ -303,7 +341,7 @@ const ActionButton = (h: H, browser: BrowserState, id: ActionId, label: string, 
 	const available = actionAvailable(id, browser)
 	return h.button
 		.class("settings-button", primary && "primary")
-		.attr("disabled", available ? undefined : "")
+		.disabled(!available)
 		.on("click", SettingsMessage.ClickedAction({ id }))
 		.children(label)
 }
@@ -370,7 +408,7 @@ const Search = (h: H, browser: BrowserState, model: SettingsModel) => {
 						),
 					h.button
 						.class("settings-button", "primary")
-						.attr("disabled", !valid || saved ? "" : undefined)
+						.disabled(!valid || saved)
 						.on("click", SettingsMessage.ClickedSaveSearchTemplate())
 						.children(saved ? "Saved" : "Save"),
 				),
@@ -882,7 +920,7 @@ const PopularCard = (h: H, browser: BrowserState, pick: (typeof POPULAR_EXTENSIO
 			? h.span.class("settings-status").children(Icon(h, "check"), "Added")
 			: h.button
 					.class("settings-button", "pill")
-					.attr("disabled", browser.extensionInstall?._tag === "Installing" ? "" : undefined)
+					.disabled(browser.extensionInstall?._tag === "Installing")
 					.attr("aria-label", `Install ${pick.name}`)
 					.on("click", SettingsMessage.ClickedInstallPopular({ id: pick.id }))
 					.children(installing ? "Adding…" : "Get"),
@@ -936,11 +974,8 @@ const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 					),
 				h.button
 					.class("settings-button", "primary")
-					.attr(
-						"disabled",
-						typedId === null || busy || browser.extensions.some((each) => each.id === typedId)
-							? ""
-							: undefined,
+					.disabled(
+						typedId === null || busy || browser.extensions.some((each) => each.id === typedId),
 					)
 					.on("click", SettingsMessage.ClickedInstallTyped())
 					.children(busy ? "Installing…" : "Install"),
@@ -1057,18 +1092,20 @@ const BrowsingDataGroup = (h: H, browser: BrowserState, model: SettingsModel) =>
 									.children("Cancel"),
 							),
 					)
-			: h.div.class("settings-group-foot", "settings-clear-foot").children(
-					model.clearStep === "Cleared" &&
-						h.span
-							.class("settings-status")
-							.attr("role", "status")
-							.children(Icon(h, "check"), "Cleared"),
-					h.button
-						.class("settings-button", "destructive")
-						.attr("disabled", clearsAnything(clearing) ? undefined : "")
-						.on("click", SettingsMessage.ClickedClear())
-						.children("Clear Browsing Data…"),
-				)
+			: h.div
+					.class("settings-group-foot", "settings-clear-foot")
+					.children(
+						model.clearStep === "Cleared" &&
+							h.span
+								.class("settings-status")
+								.attr("role", "status")
+								.children(Icon(h, "check"), "Cleared"),
+						h.button
+							.class("settings-button", "destructive")
+							.disabled(!clearsAnything(clearing))
+							.on("click", SettingsMessage.ClickedClear())
+							.children("Clear Browsing Data…"),
+					)
 	return h.section.class("settings-group").children(
 		h.h3.class("settings-group-title").children("Clear browsing data"),
 		h.p
@@ -1383,7 +1420,7 @@ const SettingsNoDeps = SettingsDef.make({
 			// A name still being typed is kept, as leaving its field would.
 			const save = saveName($.model)
 			const next = $.evolve({ browser: state, leaving: $.model.browser, nameDraft: null }).run(
-				WaitForExit.make({}),
+				waitForExit(PALETTE_EXIT_MS, SettingsMessage.CompletedWaitForExit()),
 			)
 			return save === null ? next : next.run(save)
 		},
@@ -1435,7 +1472,7 @@ const SettingsNoDeps = SettingsDef.make({
 		},
 		ClickedInstallPopular: ($, { id }) => $.run(send(ShellCommand.cases.InstallExtension.make({ id }))),
 		ClickedWebStore: ($) =>
-			$.run(send(ShellCommand.cases.OpenTab.make({ input: WEB_STORE_URL }))).run(close),
+			$.run(send(ShellCommand.cases.OpenTab.make({ input: WEB_STORE_URL }))).run(closeOverlay),
 		ClickedRemoveExtension: ($, { id }) => $.evolve({ removing: id }),
 		ClickedConfirmRemove: ($, { id }) =>
 			$.evolve({ removing: null }).run(send(ShellCommand.cases.UninstallExtension.make({ id }))),
@@ -1488,10 +1525,10 @@ const SettingsNoDeps = SettingsDef.make({
 			if ($.model.removing !== null) return $.evolve({ removing: null })
 			if ($.model.clearStep === "Confirming") return $.evolve({ clearStep: "Choosing" })
 			if ($.model.searchDraft !== null) return $.evolve({ searchDraft: null })
-			return isOpen($.model.browser) ? $.run(close) : $.model
+			return isOpen($.model.browser) ? $.run(closeOverlay) : $.model
 		},
 		PressedOutside: ($) => {
-			if (isOpen($.model.browser)) return $.run(close)
+			if (isOpen($.model.browser)) return $.run(closeOverlay)
 			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},
