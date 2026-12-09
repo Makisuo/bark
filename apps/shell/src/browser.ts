@@ -13,7 +13,6 @@
  */
 import {
 	actionAvailable,
-	type AppIcon,
 	type ArchiveAfter,
 	type ArchivedTabId,
 	type ArchiveReason,
@@ -80,8 +79,6 @@ import {
 	type BrowsingData,
 	clearedSince,
 	forgetHistorySince,
-	isSearchTemplate,
-	type SearchEngine,
 	type Site,
 	type SitePermission,
 	type ZoomDirection,
@@ -165,6 +162,7 @@ import { makeDownloads } from "./downloads.ts"
 import { installWarnings } from "./extension-manifest.ts"
 import { agentControlOf, windowModeOf } from "./env.ts"
 import { Feedback } from "./feedback.ts"
+import { changedLayout, keptSearchEngine, type LayoutPrefs } from "./layout-prefs.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
 import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS } from "./live-folders.ts"
@@ -710,27 +708,27 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const profilesFile = join(userData, "profiles.json")
 
 		const restoredLayout = savedLayout.read(yield* storage.load(layoutFile, savedLayout.readable))
-		/** How solid the window's backdrop is (Settings ▸ Appearance); below 1 the desktop shows through. */
-		let windowOpacity = restoredLayout.windowOpacity
-		/** Whether ⌘Q asks before quitting (Settings ▸ General). */
-		let confirmQuit = restoredLayout.confirmQuit
-		/** Where the address field searches what is not an address (Settings ▸ General). */
-		let searchEngine = restoredLayout.searchEngine
 		/** Whether the UI draws the window's buttons rather than macOS's traffic lights: off macOS. */
 		const drawnButtons =
 			process.platform !== "darwin" || (!desktop.isPackaged && DRAWN_BUTTONS_FOR_DEVELOPMENT)
 		/**
-		 * Whether the UI shows the buttons it draws (Settings ▸ General), which a tiling window manager's
-		 * user does without: its keys move, resize and close the window.
+		 * The unified full-width top bar is offered where Bark draws the window's buttons (Windows and Linux,
+		 * or `BARK_DRAWN_BUTTONS`), not under macOS's traffic lights.
 		 */
-		let windowButtonsShown = restoredLayout.windowButtonsShown
-		/** Bark's icon in the Dock, on macOS (Settings ▸ Appearance). */
-		let appIcon = restoredLayout.appIcon
+		const allowUnified = drawnButtons
+		/**
+		 * The window's layout and the settings kept with it (`layout-prefs.ts`). The address bar is where
+		 * navigation and the address are: the sidebar's top, a bar over the page, or the unified top bar.
+		 */
+		let prefs: LayoutPrefs = {
+			...restoredLayout,
+			addressBar: normalizeAddressBar(restoredLayout.addressBar, allowUnified),
+		}
 		/** Whether a picture has been put in the Dock this launch, which stays until another replaces it. */
 		let dockIconChanged = false
 		const dockIcons = dockIconsIn(desktop.isPackaged, desktop.resourcesPath)
 		/** What the user typed or pasted, as the address it opens or the search it makes. */
-		const resolve = (input: string) => resolveInput(input, searchEngine)
+		const resolve = (input: string) => resolveInput(input, prefs.searchEngine)
 		/**
 		 * Opens Settings for an address of the browser's own pages (`bark://extensions`,
 		 * `chrome://settings`), which no tab can load; whether it was one.
@@ -752,7 +750,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			size: { width: 1440, height: 900 },
 			minimumSize: { width: 720, height: 480 },
 			buttons: { x: 18, y: 18 },
-			translucent: windowOpacity < 1,
+			translucent: prefs.windowOpacity < 1,
 			drawsButtons: true,
 		})
 		const ui = engine.createUiView()
@@ -822,20 +820,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		})
 		/** By icon, its main colour (`favicon-tint.ts`), or `undefined` while it is still being worked out. */
 		const tints = new Map<string, ThemeColor | null | undefined>()
-		let sidebarVisible = restoredLayout.sidebarVisible
-		let sidebarWidth = restoredLayout.sidebarWidth
-		/**
-		 * The unified full-width top bar is offered where Bark draws the window's buttons (Windows and Linux,
-		 * or `BARK_DRAWN_BUTTONS`), not under macOS's traffic lights.
-		 */
-		const allowUnified = drawnButtons
-		/** Where navigation and the address are: the sidebar's top, a bar over the page, or the unified top bar. */
-		let addressBar = normalizeAddressBar(restoredLayout.addressBar, allowUnified)
 		/**
 		 * Whether the traffic lights show: with the sidebar, and over a top bar, which leaves them room.
 		 * With neither, Arc hides them, since they would sit over the page.
 		 */
-		const buttonsVisible = () => !drawnButtons && (sidebarVisible || addressBar !== "Sidebar")
+		const buttonsVisible = () => !drawnButtons && (prefs.sidebarVisible || prefs.addressBar !== "Sidebar")
 		/**
 		 * A profile's first launch opens on the intro, over everything from the window's first frame, and
 		 * the intro goes on into the onboarding. It is marked seen as it starts, so one that goes wrong is
@@ -872,7 +861,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Shows a window still waiting for the intro's cover (`INTRO_START_DEADLINE_MS`). */
 		const introDeadline = yield* makeTimer
 		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
-		let tabLeft = sidebarVisible ? sidebarWidth : CONTENT_INSET
+		let tabLeft = prefs.sidebarVisible ? prefs.sidebarWidth : CONTENT_INSET
 		let animation: ReturnType<typeof setInterval> | undefined
 		/** The tab whose page is in its own full screen (a video's full screen button), filling the window. */
 		let fullScreenTab: TabId | null = null
@@ -1105,9 +1094,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			activeProfileId: profile.id,
 			tabs: tabsOf(profile),
 			activeTabId: profile.activeTabId,
-			sidebarVisible,
-			sidebarWidth,
-			addressBar,
+			sidebarVisible: prefs.sidebarVisible,
+			sidebarWidth: prefs.sidebarWidth,
+			addressBar: prefs.addressBar,
 			overlay,
 			site: activeSite(),
 			prompt: promptShown(),
@@ -1147,15 +1136,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			update: updater.state(),
 			usageSharing: telemetry.enabled(),
 			usageAsked: telemetry.asked(),
-			windowOpacity,
+			windowOpacity: prefs.windowOpacity,
 			windowTranslucency: window.translucency(),
-			confirmQuit,
-			searchEngine,
-			appIcon,
+			confirmQuit: prefs.confirmQuit,
+			searchEngine: prefs.searchEngine,
+			appIcon: prefs.appIcon,
 			toast: overlayFits === "Toast" ? toast : null,
 			windowButtons: windowButtonsOf({
 				drawn: drawnButtons,
-				shown: windowButtonsShown,
+				shown: prefs.windowButtonsShown,
 				fullScreen: window.isFullScreen(),
 			}),
 		})
@@ -1185,7 +1174,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				url: contents.url(),
 				title: contents.title(),
 				loading: contents.isLoading(),
-				frame: peekBounds(tabBounds(width, height, tabLeft, pageTopOf(addressBar))).card,
+				frame: peekBounds(tabBounds(width, height, tabLeft, pageTopOf(prefs.addressBar))).card,
 			}
 		}
 
@@ -1317,64 +1306,31 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const saveProfiles = () =>
 			write(profilesFile, encodeSavedProfiles(savedProfilesOf(profiles, profile.id, lastPublic)))
 
-		const saveLayout = () =>
-			write(
-				layoutFile,
-				savedLayout.write({
-					sidebarWidth,
-					sidebarVisible,
-					addressBar,
-					windowOpacity,
-					confirmQuit,
-					searchEngine,
-					windowButtonsShown,
-					appIcon,
-				}),
-			)
+		const saveLayout = () => write(layoutFile, savedLayout.write(prefs))
 
-		const setConfirmQuit = (confirm: boolean) => {
-			if (confirm === confirmQuit) return
-			confirmQuit = confirm
+		/**
+		 * Applies `patch` to the layout and, when it changed anything, sends the UI the state and saves it;
+		 * whether it did, so the caller applies the change to the window too.
+		 */
+		const changeLayout = (patch: Partial<LayoutPrefs>) => {
+			const next = changedLayout(prefs, patch)
+			if (next === undefined) return false
+			prefs = next
 			publish()
 			saveLayout()
-		}
-
-		/** Applied at once: the UI draws the buttons, so the window itself is left as it is. */
-		const setWindowButtonsShown = (shown: boolean) => {
-			if (shown === windowButtonsShown) return
-			windowButtonsShown = shown
-			publish()
-			saveLayout()
+			return true
 		}
 
 		/** Puts the chosen icon in the Dock, on macOS, unless the app's own already shows there (`dockIconFile`). */
 		const showAppIcon = () => {
 			if (process.platform !== "darwin") return
 			const file = dockIconFile({
-				icon: appIcon,
+				icon: prefs.appIcon,
 				scheme: appearance(),
 				changed: dockIconChanged,
 				packaged: desktop.isPackaged,
 			})
 			if (file !== null && desktop.setDockIcon(join(dockIcons, file))) dockIconChanged = true
-		}
-
-		const setAppIcon = (icon: AppIcon) => {
-			if (icon === appIcon) return
-			appIcon = icon
-			showAppIcon()
-			publish()
-			saveLayout()
-		}
-
-		const setSearchEngine = (engine: SearchEngine) => {
-			if (engine._tag === "Custom" && !isSearchTemplate(engine.template)) return
-			const next: SearchEngine =
-				engine._tag === "Custom" ? { _tag: "Custom", template: engine.template.trim() } : engine
-			if (JSON.stringify(next) === JSON.stringify(searchEngine)) return
-			searchEngine = next
-			publish()
-			saveLayout()
 		}
 
 		/** Whether a quit question is showing, so a second ⌘Q does not ask again over it. */
@@ -1433,7 +1389,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * are in progress (`guardDownloads`), which ⌘Q asks about instead.
 		 */
 		const requestQuit = Effect.gen(function* () {
-			if (!confirmQuit || tearingDown() || downloads.arriving() > 0) return desktop.quit()
+			if (!prefs.confirmQuit || tearingDown() || downloads.arriving() > 0) return desktop.quit()
 			if (askingToQuit) return
 			askingToQuit = true
 			window.show()
@@ -1455,7 +1411,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				)
 				.pipe(Effect.ensuring(Effect.sync(() => (askingToQuit = false))))
 			if (button !== 0) return
-			if (checked) setConfirmQuit(false)
+			if (checked) void changeLayout({ confirmQuit: false })
 			desktop.quit()
 		}).pipe(Effect.withSpan("Browser.requestQuit"))
 
@@ -2049,7 +2005,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Lays the tabs on screen over the page's place: the active tab, or its split's panes side by side.
 		 */
 		const placeTabs = (width: number, height: number) => {
-			const bounds = tabBounds(width, height, tabLeft, pageTopOf(addressBar))
+			const bounds = tabBounds(width, height, tabLeft, pageTopOf(prefs.addressBar))
 			const shown = shownIdsOf(profile)
 			const panes = panesOf(bounds)
 			// Tabs agents drive render under it, in the same place, so they draw at the size they show at. Under
@@ -2076,7 +2032,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			ui.setBounds({ x: 0, y: 0, width, height })
 			// The find bar hangs over the page it searches: in a split, that page's pane. Taking a dragged tab at
 			// the page's edges, the overlay covers only the page: the drag may still land in the sidebar.
-			const page = tabBounds(width, height, tabLeft, pageTopOf(addressBar))
+			const page = tabBounds(width, height, tabLeft, pageTopOf(prefs.addressBar))
 			overlayView.setBounds(
 				Match.value(overlayFits).pipe(
 					Match.when("FindBar", () =>
@@ -2118,27 +2074,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Moves navigation and the address to `place`, clamping `Unified` off macOS. */
 		const setAddressBar = (place: AddressBarPlace) => {
-			const next = normalizeAddressBar(place, allowUnified)
-			if (next === addressBar) return
-			addressBar = next
+			if (!changeLayout({ addressBar: normalizeAddressBar(place, allowUnified) })) return
 			window.setButtonsVisible(buttonsVisible())
 			layout()
-			publish()
-			saveLayout()
 			// The top bar takes the page's colour: the pages on screen are looked at again at once.
-			if (addressBar === "TopBar")
+			if (prefs.addressBar === "TopBar")
 				void runFork(Effect.forEach(shownTabs(), sampleEdge, { discard: true }))
 		}
 
 		/** Cycles through the available address bar layouts for this platform. */
-		const switchAddressBar = () => setAddressBar(nextAddressBar(addressBar, allowUnified))
+		const switchAddressBar = () => setAddressBar(nextAddressBar(prefs.addressBar, allowUnified))
 
 		const toggleSidebar = () => {
-			sidebarVisible = !sidebarVisible
+			void changeLayout({ sidebarVisible: !prefs.sidebarVisible })
 			window.setButtonsVisible(buttonsVisible())
-			publish()
-			animateTabLeft(sidebarVisible ? sidebarWidth : CONTENT_INSET)
-			saveLayout()
+			animateTabLeft(prefs.sidebarVisible ? prefs.sidebarWidth : CONTENT_INSET)
 		}
 
 		/**
@@ -2148,9 +2098,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const beginResize = () => stopAnimation()
 
 		const resize = (width: number) => {
-			if (!sidebarVisible) return
-			sidebarWidth = clampSidebarWidth(width)
-			tabLeft = sidebarWidth
+			if (!prefs.sidebarVisible) return
+			// Saved once the drag ends (`endResize`).
+			prefs = { ...prefs, sidebarWidth: clampSidebarWidth(width) }
+			tabLeft = prefs.sidebarWidth
 			layout()
 			publish()
 		}
@@ -2309,7 +2260,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const sampleEdge = (open: OpenTab): Effect.Effect<void> => {
 			const view = open.view
 			// Only the top bar is drawn in the page's colour.
-			if (addressBar !== "TopBar" || view === null || open.waking !== null || open.problem !== null)
+			if (
+				prefs.addressBar !== "TopBar" ||
+				view === null ||
+				open.waking !== null ||
+				open.problem !== null
+			)
 				return Effect.void
 			return view.captureTop(PAGE_EDGE_HEIGHT).pipe(
 				Effect.map(Option.map((pixels) => edgeColorOf(pixels, "bgra"))),
@@ -4513,7 +4469,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					window.contentBounds(),
 					LITTLE_ARC_TOOLBAR_HEIGHT,
 					tabLeft,
-					pageTopOf(addressBar),
+					pageTopOf(prefs.addressBar),
 					sidebarEasing(progress),
 				)
 				little.window.setContentBounds(bounds)
@@ -5362,17 +5318,19 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ShowPrivacyPolicy: () => openLittleArc(PRIVACY_URL),
 				SetAddressBar: ({ place }) => setAddressBar(place),
 				SetWindowOpacity: ({ opacity }) => {
-					const next = clampWindowOpacity(opacity)
-					if (next === windowOpacity) return
-					windowOpacity = next
-					window.setTranslucent(windowOpacity < 1)
-					publish()
-					saveLayout()
+					if (changeLayout({ windowOpacity: clampWindowOpacity(opacity) }))
+						window.setTranslucent(prefs.windowOpacity < 1)
 				},
-				SetConfirmQuit: ({ confirm }) => setConfirmQuit(confirm),
-				SetWindowButtonsShown: ({ shown }) => setWindowButtonsShown(shown),
-				SetSearchEngine: ({ engine }) => setSearchEngine(engine),
-				SetAppIcon: ({ icon }) => setAppIcon(icon),
+				SetConfirmQuit: ({ confirm }) => void changeLayout({ confirmQuit: confirm }),
+				// Applied at once: the UI draws the buttons, so the window itself is left as it is.
+				SetWindowButtonsShown: ({ shown }) => void changeLayout({ windowButtonsShown: shown }),
+				SetSearchEngine: ({ engine }) => {
+					const kept = keptSearchEngine(engine)
+					if (kept !== undefined) void changeLayout({ searchEngine: kept })
+				},
+				SetAppIcon: ({ icon }) => {
+					if (changeLayout({ appIcon: icon })) showAppIcon()
+				},
 				ClearBrowsingData: ({ data }) => clearBrowsingData(profile, data),
 			})
 
@@ -5967,7 +5925,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		showAppIcon()
 		yield* Stream.runForEach(desktop.appearanceChanges, () =>
 			Effect.sync(() => {
-				if (appIcon === "Default") showAppIcon()
+				if (prefs.appIcon === "Default") showAppIcon()
 				publish()
 			}),
 		).pipe(Effect.forkScoped)
@@ -6350,7 +6308,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				id === "ImportArcThemes" ||
 				(id === "EditTheme" && overlay?._tag !== "ThemeEditor") ||
 				(id === "ShowDownloads" && !(overlay?._tag === "Downloads" && overlay.expanded))
-			if (opening && !sidebarVisible) toggleSidebar()
+			if (opening && !prefs.sidebarVisible) toggleSidebar()
 			Match.value(id).pipe(
 				Match.when("EditTheme", toggleThemeEditor),
 				Match.when("ImportArcThemes", () => void runFork(importArcThemes)),
@@ -6480,7 +6438,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Match.when("MakeDefaultBrowser", makeDefaultBrowser),
 						// The sidebar's foot says how the check goes, or has Restart to Update, so it shows.
 						Match.when("CheckForUpdates", () => {
-							if (!sidebarVisible) toggleSidebar()
+							if (!prefs.sidebarVisible) toggleSidebar()
 							updater.check()
 						}),
 						// Restarting cancels downloads as quitting does, so it asks about them first.
