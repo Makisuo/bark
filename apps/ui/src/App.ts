@@ -108,6 +108,7 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedTab: { id: TabId },
 	ExpiredSelecting: {},
 	ClickedCloseTab: { id: TabId },
+	ClickedRemoveTab: { id: TabId },
 	ClickedTabSound: { id: TabId },
 	ClickedMediaPlayer: { id: TabId },
 	ClickedMediaPlay: { id: TabId },
@@ -1035,31 +1036,48 @@ const TabRowOf = (h: H, tab: Tab, pane: Pane, drop: string | false, slotAt: (box
 	)
 
 /** A tab row's button, with its icon and title, its speaker, and its close button. */
-const TabRowContent = (h: H, tab: Tab, pane: Pane) => [
-	h.button
-		.class("tab-select")
-		.attr("title", tab.url)
-		.attr("data-select-tab", tab.id)
-		.on("click", AppMessage.ClickedTab({ id: tab.id }))
-		.on("dblclick", () =>
-			tab.zone === "Pinned" ? AppMessage.DoubleClickedTab({ id: tab.id }) : undefined,
-		)
-		.children(
-			Favicon(h, tab),
-			h.span.class("tab-title").children(titleOf(tab)),
-			drivenOf(pane, tab) &&
+const TabRowContent = (h: H, tab: Tab, pane: Pane) => {
+	// Closing a Pinned tab puts it to sleep where it is; then, as in Arc, its × folds into a − that unpins it.
+	const removes = tab.zone === "Pinned" && tab.asleep
+	return [
+		h.button
+			.class("tab-select")
+			.attr("title", tab.url)
+			.attr("data-select-tab", tab.id)
+			.on("click", AppMessage.ClickedTab({ id: tab.id }))
+			.on("dblclick", () =>
+				tab.zone === "Pinned" ? AppMessage.DoubleClickedTab({ id: tab.id }) : undefined,
+			)
+			.children(
+				Favicon(h, tab),
+				h.span.class("tab-title").children(titleOf(tab)),
+				drivenOf(pane, tab) &&
+					h.span
+						.class("tab-agent")
+						.attr("title", "An agent is acting on this tab")
+						.children(AgentOrb(h, pane.orb)),
+			),
+		TabSound(h, tab),
+		h.button
+			.class("tab-close", removes && "removes")
+			.attrs({
+				"aria-label": removes ? `Unpin ${titleOf(tab)}` : `Close ${titleOf(tab)}`,
+				title: removes ? "Unpin Tab" : "Close Tab",
+			})
+			.on(
+				"click",
+				removes
+					? AppMessage.ClickedRemoveTab({ id: tab.id })
+					: AppMessage.ClickedCloseTab({ id: tab.id }),
+			)
+			.children(
 				h.span
-					.class("tab-agent")
-					.attr("title", "An agent is acting on this tab")
-					.children(AgentOrb(h, pane.orb)),
-		),
-	TabSound(h, tab),
-	h.button
-		.class("tab-close")
-		.attr("aria-label", `Close ${titleOf(tab)}`)
-		.on("click", AppMessage.ClickedCloseTab({ id: tab.id }))
-		.children(Icon(h, "close")),
-]
+					.class("close-morph")
+					.attr("aria-hidden", "true")
+					.children(h.span.class("close-bar"), h.span.class("close-bar")),
+			),
+	]
+}
 
 /** The speaker on a row whose page is making sound, or is muted: a click mutes it, or lets it be heard. */
 const TabSound = (h: H, tab: Tab) =>
@@ -2548,6 +2566,7 @@ const AppNoDeps = AppDef.make({
 			return $.evolve({ browser: withActive(browser, selecting.from), selecting: null })
 		},
 		ClickedCloseTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
+		ClickedRemoveTab: ($, { id }) => $.run(send(ShellCommand.cases.RemoveTab.make({ id }))),
 		ClickedTabSound: ($, { id }) => $.run(send(ShellCommand.cases.ToggleTabMuted.make({ id }))),
 		ClickedMediaPlayer: ($, { id }) => $.run(send(ShellCommand.cases.SelectTab.make({ id }))),
 		ClickedMediaPlay: ($, { id }) => $.run(controlMedia(id, "Play")),

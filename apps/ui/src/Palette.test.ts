@@ -37,6 +37,7 @@ const tab = (id: string, title: string, url: string): Tab => ({
 	muted: false,
 	problem: null,
 	waking: false,
+	asleep: false,
 	snapshot: null,
 	certificateError: false,
 	name: null,

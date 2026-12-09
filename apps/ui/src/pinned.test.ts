@@ -28,6 +28,7 @@ const tab = (id: string, folder: string | null = null): Tab => ({
 	muted: false,
 	problem: null,
 	waking: false,
+	asleep: false,
 	snapshot: null,
 	certificateError: false,
 	name: null,

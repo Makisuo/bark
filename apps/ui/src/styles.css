@@ -1599,6 +1599,54 @@ ul {
 	height: 14px;
 }
 
+/*
+ * A row's close glyph as two bars rather than a mask, so it can turn: crossed it is ×, and on a closed
+ * Pinned tab (`.removes`) the bars swing level into one −, as Arc's do.
+ */
+.close-morph {
+	position: relative;
+	width: 14px;
+	height: 14px;
+}
+
+.close-bar {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 11px;
+	height: 1.25px;
+	margin: -0.625px 0 0 -5.5px;
+	border-radius: 1px;
+	background: currentColor;
+	transition:
+		rotate 320ms var(--ease-out),
+		scale 320ms var(--ease-out);
+}
+
+.close-bar:first-child {
+	rotate: 45deg;
+}
+
+.close-bar:last-child {
+	rotate: -45deg;
+}
+
+.tab-close.removes .close-bar:first-child {
+	rotate: 0deg;
+	scale: 0.85 1;
+}
+
+.tab-close.removes .close-bar:last-child {
+	rotate: 0deg;
+	scale: 0.85 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.close-bar {
+		transition: none;
+	}
+}
+
 .tab:hover .tab-close,
 .tab:focus-within .tab-close {
 	opacity: 1;

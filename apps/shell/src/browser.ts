@@ -957,6 +957,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				muted: contents?.isMuted() ?? false,
 				problem: open.problem,
 				waking: open.waking !== null,
+				asleep: contents === undefined,
 				snapshot: open.waking?.snapshot ?? null,
 				certificateError: certificateErrorOf(urlOf(open)),
 				name: nameOf(open, zone),
@@ -5192,6 +5193,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				SelectTab: ({ id }) => select(id),
 				CloseTab: ({ id }) => closeAsking(id),
+				RemoveTab: ({ id }) => close(id),
 				ReloadTab: ({ id }) => {
 					const open = tabs.get(id)
 					const contents = open === undefined ? undefined : live(open)

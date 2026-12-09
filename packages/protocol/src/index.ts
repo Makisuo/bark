@@ -94,6 +94,11 @@ export const Tab = Schema.Struct({
 	 * UI shows `snapshot` in its place meanwhile, or the theme for a tab with none.
 	 */
 	waking: Schema.Boolean,
+	/**
+	 * Whether it has no page now: closed in Favorites or Pinned, asleep after an hour unseen, or not opened
+	 * since launch. A Pinned row's close button then removes it from Pinned instead.
+	 */
+	asleep: Schema.Boolean,
 	/** While it wakes, a `bark-snapshot:` URL of what it last looked like, or `null` for none. */
 	snapshot: Schema.NullOr(Schema.String),
 	/**
@@ -456,6 +461,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** Selects the tab, and its profile when that is not the active one. */
 	SelectTab: { id: TabId },
 	CloseTab: { id: TabId },
+	/** Takes the tab away for good, a Favorite or Pinned one too, as Arc's minus on a closed Pinned tab does. */
+	RemoveTab: { id: TabId },
 	/** Loads the tab's page again: Try Again on a page that could not load, or Reload on one that crashed. */
 	ReloadTab: { id: TabId },
 	NavigateTab: { id: TabId, input: Schema.String },
