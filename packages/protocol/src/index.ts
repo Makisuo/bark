@@ -429,6 +429,24 @@ export const paletteModeOf = (state: BrowserState): PaletteMode | null =>
 export const WindowButton = Schema.Literals(["Close", "Minimize", "Zoom"])
 export type WindowButton = typeof WindowButton.Type
 
+/**
+ * The app menu's menus, in its order, as the unified top bar shows them off macOS, where the system draws
+ * no menu bar: macOS's own menu bar, less the Bark menu, whose items are in File and Help there.
+ */
+export const APP_MENUS = [
+	"File",
+	"Edit",
+	"View",
+	"Profiles",
+	"Tabs",
+	"Archive",
+	"Extensions",
+	"Window",
+	"Help",
+] as const
+export const AppMenu = Schema.Literals(APP_MENUS)
+export type AppMenu = typeof AppMenu.Type
+
 /** The trackpad's haptic patterns, as macOS names them: a snap into place, a step, or a plain tap. */
 export const HapticPattern = Schema.Literals(["Alignment", "LevelChange", "Generic"])
 export type HapticPattern = typeof HapticPattern.Type
@@ -650,6 +668,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	ResizeSplit: { id: SplitId, sizes: Schema.Array(Schema.Finite) },
 	/** One of the window's buttons the sidebar draws in full screen was pressed. */
 	PressWindowButton: { button: WindowButton },
+	/**
+	 * Off macOS, opens the app menu's `menu` from the unified top bar, or every menu (each as a submenu)
+	 * when `menu` is `null`, with its top left at `x`, `y` in the window.
+	 */
+	ShowAppMenu: { menu: Schema.NullOr(AppMenu), x: Schema.Int, y: Schema.Int },
 	/**
 	 * The user's choice to share anonymous usage or not, on the onboarding's welcome or in Settings ▸
 	 * Privacy. Nothing is sent before the first one.

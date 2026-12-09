@@ -13,6 +13,8 @@
  */
 import {
 	type ActionId,
+	APP_MENUS,
+	AppMenu,
 	type Backdrop,
 	backdropOf,
 	DEFAULT_THEME,
@@ -133,6 +135,9 @@ const AppMessage = UiSchema.TaggedEnum({
 	ClickedForward: {},
 	ClickedReload: {},
 	ClickedWindowButton: { button: WindowButton },
+	/** One of the unified top bar's menus, or its menu button (`null`) while the window is too narrow. */
+	ClickedAppMenu: { menu: Schema.NullOr(AppMenu) },
+	CompletedMeasureAppMenu: { menu: Schema.NullOr(AppMenu), anchor: Schema.NullOr(Rect) },
 	ClickedStopAgents: {},
 	ClickedRestartToUpdate: {},
 	ClickedGroupHeader: { id: GroupId },
@@ -610,6 +615,11 @@ const HideExtensions = Mount.make(
 /** The sliders button, which the site controls' arrow points at. */
 const SiteControlsButton = Html.ref("App.siteControls", "button")
 const NewMenuButton = Html.ref("App.newMenu", "button")
+/** The unified top bar's menus, each opened under its own button, and the one button for all of them. */
+const AppMenuButtons = Object.fromEntries(
+	APP_MENUS.map((menu) => [menu, Html.ref(`App.appMenu.${menu}`, "button")]),
+) as Record<AppMenu, ReturnType<typeof Html.ref<"button">>>
+const AllMenusButton = Html.ref("App.appMenu", "button")
 
 /** The Pinned folder's name being typed, which the sidebar edits in place of the name. */
 const FolderNameInput = Html.ref("App.folderName", "input")
@@ -1527,6 +1537,33 @@ const CaptionButtons = (h: H) =>
 			.on("click", AppMessage.ClickedWindowButton({ button: "Close" })),
 	)
 
+/**
+ * Off macOS the system draws no menu bar, so the unified top bar leads with the app menu's menus, as the
+ * macOS menu bar has them. Where the window is too narrow for them, one button opens them all
+ * (`.app-menus` in `styles.css` shows one or the other). The shell opens the menus themselves, the
+ * system's, with their shortcuts (`ShowAppMenu`).
+ */
+const AppMenus = (h: H) =>
+	h.nav
+		.class("app-menus")
+		.attr("aria-label", "Menu")
+		.children(
+			h.button
+				.ref(AllMenusButton)
+				.class("icon-button", "app-menus-all")
+				.attrs({ "aria-label": "Menu", title: "Menu", "aria-haspopup": "menu" })
+				.on("click", AppMessage.ClickedAppMenu({ menu: null }))
+				.children(Icon(h, "more")),
+			...APP_MENUS.map((menu) =>
+				h.button
+					.ref(AppMenuButtons[menu])
+					.class("app-menu")
+					.attr("aria-haspopup", "menu")
+					.on("click", AppMessage.ClickedAppMenu({ menu }))
+					.children(menu),
+			),
+		)
+
 /** The bottom bar's plus, which turns into a cross while its menu (`NewMenu.ts`) is open. */
 const NewButton = (h: H, open: boolean) =>
 	h.button
@@ -1861,6 +1898,7 @@ const UnifiedBar = (h: H, model: AppModel) => {
 		h.div
 			.class("unified-bar-start")
 			.children(
+				AppMenus(h),
 				IconButton(
 					h,
 					"sidebar",
@@ -2566,6 +2604,31 @@ const AppNoDeps = AppDef.make({
 		ClickedReload: ($) => $.evolve({ reloads: $.model.reloads + 1 }).run(runAction("Reload")),
 		ClickedWindowButton: ($, { button }) =>
 			$.run(send(ShellCommand.cases.PressWindowButton.make({ button }))),
+		// The menu drops from under its button, so the shell is told where the button is.
+		ClickedAppMenu: ($, { menu }) =>
+			$.run(
+				HtmlCommand.measure(menu === null ? AllMenusButton : AppMenuButtons[menu], (rect) =>
+					AppMessage.CompletedMeasureAppMenu({
+						menu,
+						anchor: Option.match(rect, {
+							onNone: () => null,
+							onSome: ({ x, y, width, height }) => ({ x, y, width, height }),
+						}),
+					}),
+				),
+			),
+		CompletedMeasureAppMenu: ($, { menu, anchor }) =>
+			anchor === null
+				? $.model
+				: $.run(
+						send(
+							ShellCommand.cases.ShowAppMenu.make({
+								menu,
+								x: Math.round(anchor.x),
+								y: Math.round(anchor.y + anchor.height),
+							}),
+						),
+					),
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
 		ClickedRestartToUpdate: ($) => $.run(runAction("RestartToUpdate")),
 		ClickedLiveFolderHeader: ($, { id }) =>

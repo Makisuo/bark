@@ -3,7 +3,7 @@
  * own place in it (its paths, the system's appearance, being the default browser). Like `Engine`, the
  * browser reaches it only through this service; `electron/ElectronDesktop.ts` is Electron's.
  */
-import type { DefaultBrowserRoute, Scheme } from "@bark/protocol"
+import type { AppMenu, DefaultBrowserRoute, Scheme } from "@bark/protocol"
 import { Context, Data, type Effect, type Option, type Stream } from "effect"
 import type { HostWindow } from "./Engine.ts"
 
@@ -61,6 +61,11 @@ export class DesktopFailed extends Data.TaggedError("DesktopFailed")<{ readonly 
 export interface DesktopDefinition {
 	/** Shows the menu at the pointer, or at `x`, `y` in `window`. */
 	readonly popup: (items: ReadonlyArray<MenuItem>, window?: HostWindow, x?: number, y?: number) => void
+	/**
+	 * Shows the app menu's `menu`, or all of it with each menu as a submenu when `null`, at `x`, `y` in
+	 * `window`: off macOS the system draws no menu bar, and the unified top bar opens its menus with this.
+	 */
+	readonly popupAppMenu: (menu: AppMenu | null, window: HostWindow, x: number, y: number) => void
 	/** Asks which one with a menu at the pointer: the chosen one's id, or none when it is dismissed. */
 	readonly choose: (
 		window: HostWindow,

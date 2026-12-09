@@ -114,6 +114,7 @@ const COUNTED = {
 	SplitWithNewTab: true,
 	ResizeSplit: false,
 	PressWindowButton: false,
+	ShowAppMenu: true,
 	SetUsageSharing: false,
 	ShowPrivacyPolicy: false,
 	SetAddressBar: true,
@@ -141,6 +142,7 @@ const commandDetail = Match.type<ShellCommand>().pipe(
 	Match.tag("SetSearchEngine", ({ engine }) => ({ engine: engine._tag })),
 	Match.tag("ClearBrowsingData", ({ data }) => ({ range: data.range })),
 	Match.tag("SetAppIcon", ({ icon }) => ({ icon })),
+	Match.tag("ShowAppMenu", ({ menu }) => ({ menu: menu ?? "All" })),
 	Match.orElse(() => ({})),
 )
 

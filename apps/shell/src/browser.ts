@@ -5320,6 +5320,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				SplitWithTab: ({ id, side }) => splitWithTab(id, side),
 				SplitWithNewTab: ({ input }) => splitWithNewTab(input),
 				ResizeSplit: ({ id, sizes }) => resizeSplit(id, sizes),
+				ShowAppMenu: ({ menu: shown, x, y }) => desktop.popupAppMenu(shown, window, x, y),
 				// As the system's buttons do. In macOS full screen minimize cannot, so the sidebar draws it
 				// disabled, and zoom leaves full screen; elsewhere zoom maximizes or restores the window.
 				PressWindowButton: ({ button }) =>

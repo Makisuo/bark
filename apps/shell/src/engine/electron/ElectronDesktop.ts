@@ -1,5 +1,5 @@
 /** macOS (and the other desktops Electron runs on) as the browser's `Desktop`. */
-import type { DefaultBrowserRoute } from "@bark/protocol"
+import type { AppMenu, DefaultBrowserRoute } from "@bark/protocol"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect, FileSystem, Layer, Match, Option, Queue, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -105,6 +105,13 @@ const popup = (items: ReadonlyArray<MenuItem>, window?: HostWindow, x?: number, 
 	menu.popup({ window: nativeWindow(window), x, y })
 }
 
+/** The app menu (`menu.ts`) or one of its menus, found by its label, at `x`, `y` in `window`. */
+const popupAppMenu = (menu: AppMenu | null, window: HostWindow, x: number, y: number) => {
+	const appMenu = Menu.getApplicationMenu()
+	const shown = menu === null ? appMenu : appMenu?.items.find(({ label }) => label === menu)?.submenu
+	shown?.popup({ window: nativeWindow(window), x, y })
+}
+
 /** The longest a quit waits for what it was asked to hold for (`holdQuit`). */
 const QUIT_HOLD = "2 seconds"
 
@@ -200,6 +207,7 @@ export const ElectronDesktop = Layer.effect(
 		})
 		return Desktop.of({
 			popup,
+			popupAppMenu,
 			choose: (window, sections) =>
 				Effect.callback<Option.Option<string>>((resume) => {
 					let settled = false

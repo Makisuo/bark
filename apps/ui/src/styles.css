@@ -433,6 +433,52 @@ ul {
 	align-items: center;
 	gap: 2px;
 	min-width: 0;
+	/* Its width is the bar's left third, which decides whether the menus fit (`.app-menus`). */
+	container-type: inline-size;
+}
+
+/*
+ * The app menu's menus, as the macOS menu bar has them (`AppMenus` in `App.ts`): by name where the bar's
+ * left third holds them and the navigation after them, and otherwise behind one button.
+ */
+.app-menus {
+	display: flex;
+	align-items: center;
+	flex: none;
+	gap: 2px;
+	margin-right: 4px;
+}
+
+.app-menu {
+	display: none;
+	height: 28px;
+	padding: 0 8px;
+	border-radius: 7px;
+	color: var(--text-muted);
+	font-size: 13px;
+	white-space: nowrap;
+	transition:
+		background-color 120ms,
+		color 120ms;
+}
+
+.app-menu:hover {
+	background: var(--hover);
+	color: var(--text);
+}
+
+.app-menu:active {
+	background: var(--pressed);
+}
+
+@container (min-width: 600px) {
+	.app-menus .app-menu {
+		display: block;
+	}
+
+	.app-menus .app-menus-all {
+		display: none;
+	}
 }
 
 .unified-bar-center {

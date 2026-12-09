@@ -331,9 +331,11 @@ export const installMenu = Effect.gen(function* () {
 				submenu: [item("ShowArchive", "Show Archive"), separator, item("ClearToday")],
 			},
 			extensionsSubmenu,
-			{ role: "windowMenu" },
+			// Labelled, as every menu here is, for the unified top bar to open it by name (`popupAppMenu`).
+			{ role: "windowMenu", label: "Window" },
 			{
 				role: "help",
+				label: "Help",
 				submenu: [
 					item("ShowShortcuts"),
 					item("SendFeedback"),
