@@ -5653,9 +5653,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								if (tabId !== undefined && tabId !== owner.adding && owner === profile)
 									select(tabId)
 							},
+							// Called back too from the page's `destroyed`, ahead of the tab's own: a close the tab
+							// started (`closeAsking`) ends as it would, so a Favorite or Pinned tab rests, not goes.
 							removeTab: (page) => {
 								const tabId = tabIdOf(page)
-								if (tabId !== undefined) close(tabId)
+								if (tabId === undefined) return
+								if (unloading.has(tabId)) finishClosing(tabId)
+								else close(tabId)
 							},
 							// One window for now: an extension's new window opens as a tab in it.
 							createWindow: (urls) => {
