@@ -49,8 +49,12 @@ const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
 const isAppIcon = Schema.is(AppIcon)
 const DEFAULT_APP_ICON: AppIcon = "Default"
 
-/** Where the address bar is until it is moved: at the top of the sidebar, as Arc has it. */
-const DEFAULT_ADDRESS_BAR: AddressBarPlace = "Sidebar"
+/**
+ * Where the address bar is until it is moved: on macOS at the top of the sidebar, as Arc has it; on Windows
+ * and Linux in the unified top bar, which also holds the window's caption buttons.
+ */
+export const defaultAddressBar = (platform: NodeJS.Platform): AddressBarPlace =>
+	platform === "darwin" ? "Sidebar" : "Unified"
 
 /** A layout saved before there was a choice had the address bar on top of the page, and keeps it there. */
 const ADDRESS_BAR_BEFORE_CHOICE: AddressBarPlace = "TopBar"
@@ -73,7 +77,7 @@ export const savedLayout = {
 			onNone: () => ({
 				sidebarWidth: SIDEBAR_WIDTH,
 				sidebarVisible: true,
-				addressBar: DEFAULT_ADDRESS_BAR,
+				addressBar: defaultAddressBar(process.platform),
 				windowOpacity: 1,
 				confirmQuit: true,
 				searchEngine: DEFAULT_SEARCH_ENGINE,
