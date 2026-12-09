@@ -12,11 +12,12 @@
  * Chrome's does. Closed, it fades as the site controls do (`SiteControls.ts`), then tells the shell.
  */
 import { BrowserState, type Overlay, ShellCommand } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Layer, Schema, Stream } from "effect"
 import { findCount } from "./find-text.ts"
 import { type Glyph, Icon } from "./Icon.ts"
+import { closeOverlay, FIND_EXIT_MS, finishExit, silent, WaitForExit, waitForExit } from "./overlay-exit.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
@@ -46,21 +47,6 @@ const FindBarDef = Html.component({ name: "FindBar", model: FindBarModel, messag
 type H = Component.Helper<typeof FindBarDef>
 
 const FindInput = Html.ref("FindBar.query", "input")
-const silent = () => Component.noop
-
-/** How long the exit takes: `.find-layer.leaving` in `styles.css` is done a frame before this is. */
-class WaitForExit extends Command.Service<WaitForExit>()("find/WaitForExit", {
-	args: {},
-	success: FindBarMessage,
-	// Closed, opened and closed again within one exit, only the last close's wait ends it.
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("130 millis").pipe(Effect.as(FindBarMessage.CompletedWaitForExit())),
-		),
-	)
-}
 
 type Find = Extract<Overlay, { readonly _tag: "Find" }>
 
@@ -68,8 +54,6 @@ type Find = Extract<Overlay, { readonly _tag: "Find" }>
 const findOf = (browser: BrowserState | null): Find | null =>
 	browser?.overlay?._tag === "Find" ? browser.overlay : null
 
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 const find = (text: string, forward: boolean) => send(ShellCommand.cases.FindInPage.make({ text, forward }))
 
 const changedBrowserState = FindBarDef.update("ChangedBrowserState", ($, { state }) => {
@@ -79,7 +63,9 @@ const changedBrowserState = FindBarDef.update("ChangedBrowserState", ($, { state
 		// Another overlay in its place covers the whole window at once, so the bar goes without its exit.
 		if (state.overlay !== null) return $.evolve({ browser: state, leaving: null })
 		if (before === null) return $.evolve({ browser: state })
-		return $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
+		return $.evolve({ browser: state, leaving: $.model.browser }).run(
+			waitForExit(FIND_EXIT_MS, FindBarMessage.CompletedWaitForExit()),
+		)
 	}
 	// Opened, or ⌘F again while open: the field has the keyboard with its text selected. Until the page
 	// has answered a search, it runs the one in its field again (a close and an open can arrive as one
@@ -97,7 +83,7 @@ const StepButton = (h: H, glyph: Glyph, label: string, enabled: boolean) =>
 	h.button
 		.class("find-button")
 		.attrs({ type: "button", "aria-label": label, title: label })
-		.attr("disabled", enabled ? undefined : "")
+		.disabled(!enabled)
 		.children(Icon(h, glyph))
 
 const Bar = (h: H, model: FindBarModel, found: Find) => {
@@ -156,7 +142,7 @@ const FindBarNoDeps = FindBarDef.make({
 			const command = step($.model.query, !shift)
 			return command === undefined ? $.model : $.run(command)
 		},
-		PressedEscape: ($) => $.run(close),
+		PressedEscape: ($) => $.run(closeOverlay),
 		ClickedPrevious: ($) => {
 			const command = step($.model.query, false)
 			return command === undefined ? $.run(refocus) : $.run(command).run(refocus)
@@ -165,7 +151,7 @@ const FindBarNoDeps = FindBarDef.make({
 			const command = step($.model.query, true)
 			return command === undefined ? $.run(refocus) : $.run(command).run(refocus)
 		},
-		ClickedClose: ($) => $.run(close),
+		ClickedClose: ($) => $.run(closeOverlay),
 		CompletedWaitForExit: ($) =>
 			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),
 	},

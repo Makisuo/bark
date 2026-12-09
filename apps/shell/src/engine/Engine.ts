@@ -144,10 +144,23 @@ export type PageEvent = Data.TaggedEnum<{
 export const PageEvent = Data.taggedEnum<PageEvent>()
 
 /**
+ * Whether the page may open the window it asks for. A page whose owner never said opens it, as a window a
+ * site opened does for its own sign-in or payment step; the pages that must put no window on screen, an
+ * offscreen page and a script's, say so when they are made.
+ */
+export const openWindowAnswer = (
+	handlers: PageHandlers,
+	url: string,
+	disposition: OpenDisposition,
+): "Allow" | "Deny" => handlers.openWindow?.(url, disposition) ?? "Allow"
+
+/**
  * What the engine asks of a page's owner before it goes on, at once. Each one not given keeps the
- * engine's own answer: links open windows, keys go to the page, and a page that asks to stay, stays.
+ * engine's own answer: the page opens no windows, keys go to the page, and a page that asks to stay,
+ * stays.
  */
 export interface PageHandlers {
+	/** A link or `window.open` asking for a window or tab; without this the page opens none. */
 	readonly openWindow?: (url: string, disposition: OpenDisposition) => "Allow" | "Deny"
 	/** A key pressed in the page; `true` takes it from the page. */
 	readonly keyDown?: (key: string) => boolean

@@ -5,6 +5,7 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
+		"./boost": "./src/boost.ts",
 		"./channels": "./src/channels.ts",
 		"./feedback": "./src/feedback.ts"
 	},

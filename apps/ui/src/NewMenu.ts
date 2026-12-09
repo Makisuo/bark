@@ -8,21 +8,14 @@
  * It leaves as the site controls do: it keeps drawing what it last showed, with `leaving` on its layer,
  * until its exit is over, then tells the shell (`FinishedOverlayExit`).
  */
-import {
-	type ActionId,
-	actionAvailable,
-	actionOf,
-	actionTitle,
-	BrowserState,
-	Rect,
-	ShellCommand,
-} from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { type ActionId, actionAvailable, actionOf, actionTitle, BrowserState, Rect } from "@bark/protocol"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Layer, Schema, Stream } from "effect"
 import { type Glyph, Icon } from "./Icon.ts"
 import { isMac, shortcutKeys } from "./keys.ts"
-import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { closeOverlay, finishExit, NEW_MENU_EXIT_MS, WaitForExit, waitForExit } from "./overlay-exit.ts"
+import { runAction, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
 
@@ -69,25 +62,9 @@ const NewMenuDef = Html.component({ name: "NewMenu", model: NewMenuModel, messag
 
 type H = Component.Helper<typeof NewMenuDef>
 
-/** How long the exit takes: `.new-menu-layer.leaving` in `styles.css` is done a frame before this. */
-class WaitForExit extends Command.Service<WaitForExit>()("newMenu/WaitForExit", {
-	args: {},
-	success: NewMenuMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("150 millis").pipe(Effect.as(NewMenuMessage.CompletedWaitForExit())),
-		),
-	)
-}
-
 /** The plus the menu stands over, while it is open, which is all that says it is. */
 const anchorOf = (browser: BrowserState | null): Rect | null =>
 	browser?.overlay?._tag === "NewMenu" ? browser.overlay.anchor : null
-
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 /** The rows that can run now, by their place in `ROWS`. */
 const enabledIndexes = (browser: BrowserState) =>
@@ -102,8 +79,6 @@ const step = (model: NewMenuModel, by: 1 | -1) => {
 	const next = at === -1 ? (by === 1 ? 0 : enabled.length - 1) : (at + by + enabled.length) % enabled.length
 	return enabled[next] ?? null
 }
-
-const run = (id: ActionId) => send(ShellCommand.cases.RunAction.make({ id }))
 
 const Row = (h: H, browser: BrowserState, index: number, highlighted: number | null) => {
 	const row = ROWS[index]
@@ -159,25 +134,27 @@ const NewMenuNoDeps = NewMenuDef.make({
 					highlighted: wasOpen ? $.model.highlighted : null,
 				})
 			return wasOpen
-				? $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
+				? $.evolve({ browser: state, leaving: $.model.browser }).run(
+						waitForExit(NEW_MENU_EXIT_MS, NewMenuMessage.CompletedWaitForExit()),
+					)
 				: $.evolve({ browser: state })
 		},
 		PressedOutside: ($) => {
-			if (anchorOf($.model.browser) !== null) return $.run(close)
+			if (anchorOf($.model.browser) !== null) return $.run(closeOverlay)
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},
-		PressedEscape: ($) => $.run(close),
+		PressedEscape: ($) => $.run(closeOverlay),
 		PressedArrowUp: ($) => $.evolve({ highlighted: step($.model, -1) }),
 		PressedArrowDown: ($) => $.evolve({ highlighted: step($.model, 1) }),
 		PressedEnter: ($) => {
 			const row = $.model.highlighted === null ? undefined : ROWS[$.model.highlighted]
 			if (row === undefined || $.model.browser === null || !actionAvailable(row.id, $.model.browser))
 				return $.model
-			return $.run(run(row.id))
+			return $.run(runAction(row.id))
 		},
 		HoveredRow: ($, { index }) => $.evolve({ highlighted: index }),
 		LeftRow: ($) => $.evolve({ highlighted: null }),
-		ClickedRow: ($, { id }) => (isActionId(id) ? $.run(run(id)) : $.model),
+		ClickedRow: ($, { id }) => (isActionId(id) ? $.run(runAction(id)) : $.model),
 		CompletedWaitForExit: ($) =>
 			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),
 	},

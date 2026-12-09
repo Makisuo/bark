@@ -15,7 +15,7 @@ import {
 	BrowserState,
 	ShellCommand,
 } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Clock, Effect, Layer, Schema, Stream } from "effect"
 import { ago } from "./download-text.ts"
@@ -25,6 +25,14 @@ import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { displayAddress, titleOf } from "./tabs.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
+import {
+	closeOverlay,
+	finishExit,
+	PALETTE_EXIT_MS,
+	silent,
+	WaitForExit,
+	waitForExit,
+} from "./overlay-exit.ts"
 
 const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite })
 
@@ -63,25 +71,9 @@ type H = Component.Helper<typeof ArchiveDef>
 
 const QueryInput = Html.ref("Archive.query", "input")
 const Row = Html.ref("Archive.row", "li")
-const silent = () => Component.noop
-
-/** How long the exit takes: the palette's, whose `.palette-layer.leaving` it borrows. */
-class WaitForExit extends Command.Service<WaitForExit>()("archive/WaitForExit", {
-	args: {},
-	success: ArchiveMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("120 millis").pipe(Effect.as(ArchiveMessage.CompletedWaitForExit())),
-		),
-	)
-}
 
 const isOpen = (browser: BrowserState | null) => browser?.overlay?._tag === "Archive"
 
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 const restore = (id: ArchivedTabId) => send(ShellCommand.cases.RestoreArchivedTab.make({ id }))
 
 /** The state it draws: the browser's while it is open, and the one it closed on while it fades. */
@@ -172,7 +164,9 @@ const ArchiveNoDeps = ArchiveDef.make({
 				}).run(HtmlCommand.focus(QueryInput, silent))
 			}
 			return wasOpen
-				? $.evolve({ browser: state, leaving: $.model.browser, now }).run(WaitForExit.make({}))
+				? $.evolve({ browser: state, leaving: $.model.browser, now }).run(
+						waitForExit(PALETTE_EXIT_MS, ArchiveMessage.CompletedWaitForExit()),
+					)
 				: $.evolve({ browser: state, now })
 		},
 		UpdatedQuery: ($, { value }) => $.evolve({ query: value, highlighted: 0 }),
@@ -187,7 +181,7 @@ const ArchiveNoDeps = ArchiveDef.make({
 			}
 			if (key === "ArrowDown") return step(1)
 			if (key === "ArrowUp") return step(-1)
-			if (key === "Escape") return $.run(close)
+			if (key === "Escape") return $.run(closeOverlay)
 			const tab = rows[$.model.highlighted]
 			return tab === undefined ? $.model : $.run(restore(tab.id))
 		},
@@ -199,7 +193,7 @@ const ArchiveNoDeps = ArchiveDef.make({
 		ClickedForget: ($, { id }) => $.run(send(ShellCommand.cases.ForgetArchivedTab.make({ id }))),
 		ClickedAfter: ($, { after }) => $.run(send(ShellCommand.cases.SetArchiveAfter.make({ after }))),
 		PressedOutside: ($) => {
-			if (isOpen($.model.browser)) return $.run(close)
+			if (isOpen($.model.browser)) return $.run(closeOverlay)
 			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},

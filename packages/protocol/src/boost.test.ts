@@ -4,6 +4,7 @@ import {
 	boostFor,
 	boostHostOf,
 	BoostId,
+	boostJsOf,
 	changedBoost,
 	emptyBoost,
 	isBoostableHost,
@@ -70,5 +71,16 @@ describe("changedBoost", () => {
 	it("sets what the change gives and keeps the rest", () => {
 		const before = { ...boostOf("example.com"), css: "p {}", js: "run()" }
 		expect(changedBoost(before, { js: "", tint: "Sky" })).toEqual({ ...before, js: "", tint: "Sky" })
+	})
+})
+
+describe("boostJsOf", () => {
+	it("gives the JavaScript an enabled boost runs, trimmed", () => {
+		expect(boostJsOf({ ...boostOf("example.com"), js: "  alert(1)\n" })).toBe("alert(1)")
+	})
+
+	it("gives none for a boost that is off, or no boost", () => {
+		expect(boostJsOf({ ...boostOf("example.com"), js: "alert(1)", enabled: false })).toBe("")
+		expect(boostJsOf(undefined)).toBe("")
 	})
 })

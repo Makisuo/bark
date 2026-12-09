@@ -17,8 +17,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import type { Rpc } from "effect/rpc"
 import { createRequire } from "node:module"
 import { join } from "node:path"
-import { discover, makeClient, protocolLayer } from "../../cli/src/client.ts"
-import { savedIntro } from "../../shell/src/saved.ts"
+import { discover, makeClient, protocolLayer } from "@bark/cli/client"
+import { savedIntro } from "@bark/shell/saved"
 import { BenchError, SHELL_DIR } from "./bark.ts"
 import { ShotsSite } from "./shots-site.ts"
 import { percentile } from "./stats.ts"
@@ -156,7 +156,7 @@ const shots = Command.make(
 			const take = (config: Config) =>
 				Effect.gen(function* () {
 					const started = performance.now()
-					const result = yield* client.screenshot_devices({ ...config.request, url: target })
+					const result = yield* client("screenshot_devices", { ...config.request, url: target })
 					return { ms: performance.now() - started, shots: result }
 				})
 

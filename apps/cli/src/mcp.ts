@@ -63,9 +63,7 @@ export const parseCaps = (input: string): Result.Result<ReadonlySet<ToolGroup>, 
 }
 
 /** Calls one request by its tag; the tag and its params were checked against the same group's schemas. */
-const call = (client: BarkClient, tag: ControlTag, params: RequestPayload) =>
-	// SAFETY: `params` was decoded by the tool's parameter schema, which is this request's payload schema.
-	(client[tag] as (payload: RequestPayload) => Effect.Effect<unknown, unknown>)(params)
+const call = (client: BarkClient, tag: McpTag, params: RequestPayload) => client(tag, params)
 
 const connection = (profile: string) => {
 	let current: { readonly client: BarkClient; readonly scope: Scope.Closeable } | undefined
@@ -87,7 +85,7 @@ const connection = (profile: string) => {
 		return closing === undefined ? Effect.void : Scope.close(closing.scope, Exit.void)
 	})
 
-	return (tag: ControlTag, params: RequestPayload) =>
+	return (tag: McpTag, params: RequestPayload) =>
 		open.pipe(
 			Effect.flatMap((client) => call(client, tag, params)),
 			// A failure that is not Bark answering means the connection is gone: drop it, to reopen next call.
@@ -118,7 +116,7 @@ const FromTab = Schema.Struct({ tab: TabId })
 const sessionTab = (send: ReturnType<typeof connection>) => {
 	let last: TabId | undefined
 
-	const remember = (tag: ControlTag, params: RequestPayload, success: unknown) => {
+	const remember = (tag: McpTag, params: RequestPayload, success: unknown) => {
 		if (Schema.is(FromTab)(success)) last = success.tab
 		else if (
 			(tag === "tab_close" || tag === "extension_popup_close") &&
@@ -127,7 +125,7 @@ const sessionTab = (send: ReturnType<typeof connection>) => {
 			last = params.tab === last ? undefined : last
 	}
 
-	return (tag: ControlTag, params: RequestPayload) => {
+	return (tag: McpTag, params: RequestPayload) => {
 		const attempt = (payload: RequestPayload) =>
 			send(tag, payload).pipe(
 				Effect.tap((success) => Effect.sync(() => remember(tag, payload, success))),
@@ -228,6 +226,20 @@ const StyledFiles = Schema.Struct({
 		}),
 	),
 })
+/**
+ * A tool as the server builds it from a request: parameters and success its request's, or the styled
+ * shot's, all needing nothing to decode or encode, and failing with `ControlError`.
+ */
+type ControlTool = Tool.Tool<
+	string,
+	{
+		readonly parameters: Schema.Codec<unknown, unknown, never, never>
+		readonly success: Schema.Codec<unknown, unknown, never, never>
+		readonly failure: typeof ControlError
+		readonly failureMode: "error"
+	},
+	never
+>
 /** The styled shot's parameters as a tool: its request's, with the pictures as files and where to save. */
 const StyledParameters = Schema.Struct({
 	...Struct.omit(StyledShotRequest, ["image", "backgroundImage"]),
@@ -412,7 +424,7 @@ export const mcpLayer = (
 						.pipe(Effect.mapError((error) => invalid(`Cannot write ${path}: ${error.message}`)))
 					return { ...shot, path }
 				})
-			const tools: ReadonlyArray<Tool.Any> = rpcs.map(({ rpc, tag }) => {
+			const tools: ReadonlyArray<ControlTool> = rpcs.map(({ rpc, tag }) => {
 				const command = COMMANDS[tag]
 				const hints = EFFECT_HINTS[command.effect]
 				if (tag === "screenshot_styled")
@@ -450,15 +462,15 @@ export const mcpLayer = (
 					.annotate(Tool.Idempotent, command.idempotent)
 					.annotate(Tool.OpenWorld, command.web)
 			})
-			// SAFETY: the tools are built from the group at runtime, so their names are known only as strings;
-			// each handler below is keyed by the same names.
-			const toolkit = Toolkit.make(...tools) as unknown as Toolkit.Toolkit<Record<string, Tool.Any>>
+			// The tools are built from the group at runtime, so their names are known only as strings; each
+			// handler below is keyed by the same names.
+			const toolkit = Toolkit.make(...tools)
 			const handlers = Object.fromEntries(
 				rpcs.map(
 					({ tag }) =>
 						[
 							tag,
-							// BOUNDARY: the toolkit is erased, so params arrive as `unknown`, though its schema decoded
+							// BOUNDARY: the tools are typed by name only, so params arrive as `unknown`, though its schema decoded
 							// them into this request's payload.
 							(params: unknown) =>
 								// SAFETY: see above; the tool's parameter schema is this request's payload schema.
@@ -479,8 +491,6 @@ export const mcpLayer = (
 					(success: unknown) => Content
 				>,
 			}).pipe(Layer.provide(toolkit.toLayer(handlers)))
-			// SAFETY: the erased toolkit leaves the server's requirements as `any`; its handlers need nothing
-			// (`FileSystem` is provided to each above) and stdio is all the transport needs.
 			return McpServer.layerStdio({
 				name: "bark",
 				version: VERSION,
@@ -492,6 +502,6 @@ export const mcpLayer = (
 					McpProtocol.v2024_11_05,
 				],
 				registrations: registration,
-			}) as unknown as Layer.Layer<never, unknown, Stdio.Stdio>
+			})
 		}),
 	)

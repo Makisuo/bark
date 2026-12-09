@@ -13,6 +13,7 @@ import {
 	DevToolsFailed,
 	type Frame,
 	type OpenDisposition,
+	openWindowAnswer,
 	type Page,
 	type PageHandlers,
 	PageEvent,
@@ -298,10 +299,7 @@ export const pageOf = (contents: WebContents): Page => {
 	if (known !== undefined) return known
 	let handlers: PageHandlers = {}
 	contents.setWindowOpenHandler(({ url, disposition }) => ({
-		action:
-			(handlers.openWindow?.(url, dispositionOf(disposition)) ?? "Allow") === "Allow"
-				? "allow"
-				: "deny",
+		action: openWindowAnswer(handlers, url, dispositionOf(disposition)) === "Allow" ? "allow" : "deny",
 	}))
 	contents.on("before-input-event", (event, input) => {
 		if (input.type === "keyDown" && handlers.keyDown?.(input.key) === true) event.preventDefault()
@@ -330,7 +328,7 @@ export const pageOf = (contents: WebContents): Page => {
 		isAudible: () => !contents.isDestroyed() && contents.isCurrentlyAudible(),
 		isMuted: () => !contents.isDestroyed() && contents.isAudioMuted(),
 		setMuted: alive((muted) => contents.setAudioMuted(muted)),
-		zoom: () => contents.getZoomFactor(),
+		zoom: () => (contents.isDestroyed() ? 1 : contents.getZoomFactor()),
 		setZoom: alive((factor) => contents.setZoomFactor(factor)),
 		// A load that fails says so in `did-fail-load`, which the page's events carry.
 		load: (url) => void contents.loadURL(url).catch(() => undefined),
@@ -344,14 +342,17 @@ export const pageOf = (contents: WebContents): Page => {
 					index: saved.index,
 				})
 				.catch(() => undefined),
-		history: () => ({
-			entries: history
-				.getAllEntries()
-				.map(({ url, title, pageState }) =>
-					pageState === undefined ? { url, title } : { url, title, state: pageState },
-				),
-			index: history.getActiveIndex(),
-		}),
+		history: () =>
+			contents.isDestroyed()
+				? { entries: [], index: 0 }
+				: {
+						entries: history
+							.getAllEntries()
+							.map(({ url, title, pageState }) =>
+								pageState === undefined ? { url, title } : { url, title, state: pageState },
+							),
+						index: history.getActiveIndex(),
+					},
 		forgetHistory: alive(() => history.clear()),
 		canGoBack: () => !contents.isDestroyed() && history.canGoBack(),
 		canGoForward: () => !contents.isDestroyed() && history.canGoForward(),

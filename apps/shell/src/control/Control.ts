@@ -1,7 +1,7 @@
 /**
  * The control server: `@bark/control`'s `ControlRpcs`, served on a Unix socket in the profile for the
- * `bark` CLI and its MCP server. It is on unless the user turns agent control off (an action, saved in
- * `agent.json`), and turning it off closes the socket.
+ * `bark` CLI and its MCP server. It is off until the user turns agent control on (an action, saved in
+ * `agent.json`), and turning it off again closes the socket.
  *
  * Agents may do anything the user can, in any tab. A few things still ask the user first, in a dialog
  * on the window: running JavaScript, uploading files, typing into password or card fields, clearing a
@@ -19,7 +19,6 @@ import {
 	isBoostableHost,
 	resolveInput,
 	type TabId,
-	ShellCommand,
 } from "@bark/protocol"
 import {
 	atLeastLevel,
@@ -35,6 +34,7 @@ import {
 	PROTOCOL_VERSION,
 } from "@bark/control"
 import { NOT_IN_CODE } from "@bark/control/reference"
+import { boostJsOf } from "@bark/protocol/boost"
 import {
 	DiscoveryJson,
 	discoveryFile,
@@ -68,6 +68,7 @@ import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
 import { type CallAnswer, runCode } from "./code.ts"
 import { captureDevices } from "./devices.ts"
+import { fail } from "./errors.ts"
 import { pictureOut } from "./pictures.ts"
 import { dataUrlOf, renderShot } from "./shot/render.ts"
 import { deviceNamed, kindOn, type Pictured, type Resolved, styleOf } from "./shot/style.ts"
@@ -122,7 +123,10 @@ const EVAL_TIMEOUT_MS = 30_000
 /** How long a tab stays driven after an agent last acted on it. */
 const DRIVEN_IDLE_MS = 10 * 60_000
 
-/** What asks the user first. "Allow Until Stopped" covers the rest of it until Stop or agent control is off. */
+/**
+ * What asks the user first. "Allow Until Stopped" covers the rest of it, for every agent, until Stop or
+ * agent control is off.
+ */
 type Sensitive =
 	| "permissions"
 	| "eval"
@@ -136,8 +140,6 @@ type Sensitive =
 
 /** Requests about a tab that do nothing on its page, so a sensitive site need not be asked about. */
 const OUTSIDE_THE_PAGE: ReadonlySet<string> = new Set(["tab_select", "tab_close", "tab_move"])
-
-const fail = (reason: ControlError["reason"], message: string) => new ControlError({ reason, message })
 
 /** The socket's directory is not the user's alone (`socketDirProblem`), so agent control does not start. */
 class SocketDirUnsafe extends Data.TaggedError("SocketDirUnsafe")<{ readonly problem: string }> {}
@@ -190,17 +192,14 @@ const boostDetail = (boost: Boost) => {
 	return lines.filter((line) => line !== "").join("\n\n")
 }
 
-/** The JS a boost runs, which is none while it is off. */
-const jsOf = (boost: Boost | undefined) => (boost?.enabled === true ? boost.js.trim() : "")
-
 /** Serves agent control for as long as the browser runs, while it is turned on. */
 export const serveControl = Effect.gen(function* () {
 	const browser = yield* Browser
 	const desktop = yield* Desktop
 	const storage = yield* Storage
 	const fs = yield* FileSystem.FileSystem
-	/** The services the server's handlers run with: the engine's pages and windows among them. */
-	const services = yield* Effect.context<Engine>()
+	/** The services the server's handlers run with: the engine's pages and windows, and the file system. */
+	const services = yield* Effect.context<Engine | FileSystem.FileSystem>()
 	const runFork = Effect.runForkWith(services)
 	const popups = makePopups(browser, runFork)
 	/** A tab's page, or an extension popup's: page requests take either id as their `tab`. */
@@ -271,7 +270,7 @@ export const serveControl = Effect.gen(function* () {
 			if (tab === null) return yield* fail("NoSuchTab", "No tab is open")
 			const contents = contentsOf(tab)
 			if (contents === undefined) return yield* fail("NoSuchTab", `No tab ${tab}`)
-			if (!OUTSIDE_THE_PAGE.has(request)) yield* guardSite(client, contents.url())
+			if (!OUTSIDE_THE_PAGE.has(request)) yield* guardSite(contents.url())
 			return yield* drive(tab)
 		})
 
@@ -318,18 +317,17 @@ export const serveControl = Effect.gen(function* () {
 	 * Asks the user. With `untilStopped` false there is no Allow Until Stopped, and an earlier one does not
 	 * answer for it: each time is asked about.
 	 */
-	const ask = (client: number, kind: Sensitive, message: string, detail: string, untilStopped = true) =>
+	const ask = (kind: Sensitive, message: string, detail: string, untilStopped = true) =>
 		Effect.gen(function* () {
 			if (untilStopped && allowed.has(kind)) return
 			// A hidden window's dialog would be a sheet nobody sees: show the window, without taking focus.
 			if (!browser.window.isVisible()) browser.window.showInactive()
-			// The dialog closes when its signal aborts: when this is interrupted, or the minute is up.
 			// The dialog closes when this is interrupted, or the minute is up.
 			const response = yield* desktop
 				.ask(browser.window, {
 					kind: "Question",
 					message,
-					detail: `${detail}\n\nAn agent connected over Bark's control socket is asking. Unanswered, this is refused in a minute.`,
+					detail: `${detail}\n\nAn agent connected over Bark's control socket is asking.${untilStopped ? " Allow Until Stopped allows it for every agent until you press Stop." : ""} Unanswered, this is refused in a minute.`,
 					buttons: untilStopped
 						? ["Deny", "Allow Once", "Allow Until Stopped"]
 						: ["Deny", "Allow Once"],
@@ -373,11 +371,10 @@ export const serveControl = Effect.gen(function* () {
 		})
 
 	/** Asks the user first when the page is on a site where agents always ask (`sites.ts`). */
-	const guardSite = Effect.fnUntraced(function* (client: number, url: string) {
+	const guardSite = Effect.fnUntraced(function* (url: string) {
 		const host = sensitiveHost(url, readAgentSites(yield* storage.read(sitesFile)))
 		if (host === null) return
 		yield* ask(
-			client,
 			`site:${host}`,
 			`Let an agent use ${host}?`,
 			`${host} is a site where agents ask first: banking, payments, passwords or account security. The list is in agent-sites.json in the profile.`,
@@ -385,21 +382,16 @@ export const serveControl = Effect.gen(function* () {
 	})
 
 	/** Asks first when the ref is inside a frame of a sensitive site, such as a payment form's iframe. */
-	const guardRef = (client: number, tab: TabId, ref: string) =>
+	const guardRef = (tab: TabId, ref: string) =>
 		pages
 			.frameUrlsOf(tab, ref)
-			.pipe(
-				Effect.flatMap((urls) =>
-					Effect.forEach(urls, (url) => guardSite(client, url), { discard: true }),
-				),
-			)
+			.pipe(Effect.flatMap((urls) => Effect.forEach(urls, guardSite, { discard: true })))
 
 	/** Asks before typing goes into a password or card field. */
-	const askSensitive = (client: number, tab: TabId, sensitive: boolean) =>
+	const askSensitive = (tab: TabId, sensitive: boolean) =>
 		sensitive
 			? Effect.gen(function* () {
 					yield* ask(
-						client,
 						"sensitive-field",
 						"Type into a password or card field?",
 						`On ${(yield* tabContents(tab)).url()}`,
@@ -413,7 +405,7 @@ export const serveControl = Effect.gen(function* () {
 	}
 
 	/** Agents may open the web, never local files or scripts by URL; sensitive sites ask first. */
-	const allowedUrl = (client: number, input: string) =>
+	const allowedUrl = (input: string) =>
 		Effect.gen(function* () {
 			const url = resolveInput(input, browser.agentState().searchEngine)
 			// Only the web: no files, scripts, `view-source:` or other browser and extension pages.
@@ -422,7 +414,7 @@ export const serveControl = Effect.gen(function* () {
 					"Denied",
 					`Agents may open http, https and about:blank URLs only, not ${url.slice(0, 60)}`,
 				)
-			yield* guardSite(client, url)
+			yield* guardSite(url)
 			return url
 		})
 
@@ -450,7 +442,7 @@ export const serveControl = Effect.gen(function* () {
 			Effect.gen(function* () {
 				yield* enterBrowser(client.id, "tab_open")
 				yield* outsidePrivate
-				const resolved = yield* allowedUrl(client.id, url)
+				const resolved = yield* allowedUrl(url)
 				if (group !== undefined && !browser.agentState().groups.some((each) => each.id === group))
 					return yield* fail("NotAvailable", `No group ${group}`)
 				const tab = browser.openTab("about:blank", background !== true, zone ?? "Today")
@@ -478,7 +470,7 @@ export const serveControl = Effect.gen(function* () {
 		tab_navigate: ({ tab, url, timeout }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "tab_navigate", tab)
-				const resolved = yield* allowedUrl(client.id, url)
+				const resolved = yield* allowedUrl(url)
 				return yield* load(id, resolved, timeout ?? DEFAULT_TIMEOUT_MS)
 			}),
 		tab_history: ({ tab, go, timeout }, { client }) =>
@@ -537,7 +529,7 @@ export const serveControl = Effect.gen(function* () {
 				Effect.andThen(
 					Effect.suspend(() =>
 						browser.agentState().groups.some((each) => each.id === group)
-							? Effect.sync(() => browser.forAgent(() => browser.closeGroup(group)))
+							? Effect.sync(() => browser.closeGroup(group))
 							: Effect.fail(fail("NotAvailable", `No group ${group}`)),
 					),
 				),
@@ -559,15 +551,13 @@ export const serveControl = Effect.gen(function* () {
 			enterBrowser(client.id, "action_run").pipe(
 				Effect.andThen(outsidePrivate),
 				// Most actions act on the active tab, so its site is asked about as a tab request's is.
-				Effect.andThen(Effect.suspend(() => guardSite(client.id, activeUrl()))),
+				Effect.andThen(Effect.suspend(() => guardSite(activeUrl()))),
 				Effect.andThen(
-					actionAvailable(id, browser.agentState())
-						? Effect.sync(() =>
-								browser.forAgent(() =>
-									browser.run(ShellCommand.cases.RunAction.make({ id })),
-								),
-							)
-						: Effect.fail(fail("NotAvailable", `${id} cannot run now`)),
+					Effect.suspend(() =>
+						actionAvailable(id, browser.agentState())
+							? Effect.sync(() => browser.runAgentAction(id))
+							: Effect.fail(fail("NotAvailable", `${id} cannot run now`)),
+					),
 				),
 			),
 
@@ -577,7 +567,6 @@ export const serveControl = Effect.gen(function* () {
 				const contents = yield* tabContents(id)
 				if (setting === "Allow")
 					yield* ask(
-						client.id,
 						"permissions",
 						`Allow this site to use the ${permission.toLowerCase()}?`,
 						`For ${hostOf(contents.url())}`,
@@ -599,7 +588,6 @@ export const serveControl = Effect.gen(function* () {
 				const id = yield* enter(client.id, "site_clear_data", tab)
 				const contents = yield* tabContents(id)
 				yield* ask(
-					client.id,
 					"clear-data",
 					"Clear this site's cookies and data?",
 					`It signs you out of ${hostOf(contents.url())}.`,
@@ -611,7 +599,7 @@ export const serveControl = Effect.gen(function* () {
 			Effect.gen(function* () {
 				yield* enterBrowser(client.id, "extension_install")
 				yield* outsidePrivate
-				yield* ask(client.id, "extensions", "Install an extension?", `Chrome Web Store id ${id}`)
+				yield* ask("extensions", "Install an extension?", `Chrome Web Store id ${id}`)
 				yield* browser
 					.installExtension(id)
 					.pipe(
@@ -626,7 +614,7 @@ export const serveControl = Effect.gen(function* () {
 				yield* outsidePrivate
 				const name = browser.agentState().extensions.find((each) => each.id === id)?.name
 				if (name === undefined) return yield* fail("NotAvailable", `No extension ${id}`)
-				yield* ask(client.id, "extensions", `Remove ${name}?`, `Extension ${id}`)
+				yield* ask("extensions", `Remove ${name}?`, `Extension ${id}`)
 				browser.uninstallExtension(id)
 			}),
 		extension_pin: ({ id, pinned }, { client }) =>
@@ -640,7 +628,6 @@ export const serveControl = Effect.gen(function* () {
 				yield* outsidePrivate
 				if (isPasswordManager(id))
 					yield* ask(
-						client.id,
 						`site:extension:${id}`,
 						"Let an agent open your password manager?",
 						"Its popup shows and fills your saved passwords.",
@@ -668,7 +655,6 @@ export const serveControl = Effect.gen(function* () {
 					return yield* fail("NotAvailable", `No extension ${id}`)
 				if (isPasswordManager(id))
 					yield* ask(
-						client.id,
 						`site:extension:${id}`,
 						"Let an agent read your password manager's logs?",
 						"What it logged may name the sites you use and the items in your vault.",
@@ -708,17 +694,17 @@ export const serveControl = Effect.gen(function* () {
 						"Invalid",
 						`A boost's CSS and JavaScript may be ${CODE_SHOWN} characters each`,
 					)
-				yield* guardSite(client.id, `https://${host}/`)
+				yield* guardSite(`https://${host}/`)
 				const proposed = changedBoost(browser.boostForHost(host), fields)
 				const existing = browser.boosts().some((each) => each.id === proposed.id)
 				// New JavaScript is asked about every time: an earlier Allow Until Stopped covers the rest.
 				yield* ask(
-					client.id,
 					"boosts",
 					existing ? `Let an agent change your boost for ${host}?` : `Let an agent boost ${host}?`,
 					boostDetail(proposed),
-					jsOf(proposed) === "" ||
-						jsOf(proposed) === jsOf(browser.boosts().find((each) => each.host === host)),
+					boostJsOf(proposed) === "" ||
+						boostJsOf(proposed) ===
+							boostJsOf(browser.boosts().find((each) => each.host === host)),
 				)
 				// The change goes on the boost as it is now, which the user may have changed while asked.
 				const boost = changedBoost(browser.boostForHost(host), fields)
@@ -732,8 +718,8 @@ export const serveControl = Effect.gen(function* () {
 				const host = boostSiteOf(site)
 				const boost = browser.boosts().find((each) => each.host === host)
 				if (boost === undefined) return yield* fail("NotAvailable", `No boost for ${site}`)
-				yield* guardSite(client.id, `https://${boost.host}/`)
-				yield* ask(client.id, "boosts", `Delete your boost for ${boost.host}?`, boostDetail(boost))
+				yield* guardSite(`https://${boost.host}/`)
+				yield* ask("boosts", `Delete your boost for ${boost.host}?`, boostDetail(boost))
 				browser.deleteBoost(boost.id)
 			}),
 
@@ -862,7 +848,7 @@ export const serveControl = Effect.gen(function* () {
 						? pictured === undefined
 							? ""
 							: (yield* tabContents(pictured)).url()
-						: yield* allowedUrl(client.id, url)
+						: yield* allowedUrl(url)
 				const resolved = yield* drawn({ kind: kindOn(on, fullPage === true), url: target })
 				const [shot] = yield* captureDevices({
 					url: target,
@@ -885,7 +871,7 @@ export const serveControl = Effect.gen(function* () {
 		click: ({ tab, ref, button, double }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "click", tab)
-				yield* guardRef(client.id, id, ref)
+				yield* guardRef(id, ref)
 				return yield* act(
 					id,
 					DEFAULT_TIMEOUT_MS,
@@ -895,20 +881,18 @@ export const serveControl = Effect.gen(function* () {
 		hover: ({ tab, ref }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "hover", tab)
-				yield* guardRef(client.id, id, ref)
+				yield* guardRef(id, ref)
 				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.hover(id, ref))
 			}),
 		fill: ({ tab, ref, text, submit }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "fill", tab)
-				yield* guardRef(client.id, id, ref)
+				yield* guardRef(id, ref)
 				return yield* act(
 					id,
 					DEFAULT_TIMEOUT_MS,
 					Effect.gen(function* () {
-						yield* pages.fill(id, ref, text, (sensitive) =>
-							askSensitive(client.id, id, sensitive),
-						)
+						yield* pages.fill(id, ref, text, (sensitive) => askSensitive(id, sensitive))
 						if (submit === true) yield* pages.press(id, "Enter")
 					}),
 				)
@@ -920,42 +904,40 @@ export const serveControl = Effect.gen(function* () {
 					id,
 					DEFAULT_TIMEOUT_MS,
 					pages.fillForm(id, fields, (ref, sensitive) =>
-						guardRef(client.id, id, ref).pipe(
-							Effect.andThen(askSensitive(client.id, id, sensitive)),
-						),
+						guardRef(id, ref).pipe(Effect.andThen(askSensitive(id, sensitive))),
 					),
 				)
 			}),
 		type: ({ tab, text }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "type", tab)
-				yield* askSensitive(client.id, id, yield* pages.focusedSensitive(id))
+				yield* askSensitive(id, yield* pages.focusedSensitive(id))
 				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.insertText(id, text))
 			}),
 		press: ({ tab, key }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "press", tab)
-				yield* askSensitive(client.id, id, yield* pages.focusedSensitive(id))
+				yield* askSensitive(id, yield* pages.focusedSensitive(id))
 				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.press(id, key))
 			}),
 		select: ({ tab, ref, values }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "select", tab)
-				yield* guardRef(client.id, id, ref)
+				yield* guardRef(id, ref)
 				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.selectOptions(id, ref, values))
 			}),
 		scroll: ({ tab, ref, dx, dy }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "scroll", tab)
-				if (ref !== undefined) yield* guardRef(client.id, id, ref)
+				if (ref !== undefined) yield* guardRef(id, ref)
 				return yield* act(id, 0, pages.scroll(id, ref ?? null, dx ?? 0, dy ?? 0))
 			}),
 		upload: ({ tab, ref, files }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "upload", tab)
-				yield* guardRef(client.id, id, ref)
+				yield* guardRef(id, ref)
 				// Each upload is asked about: an earlier Allow would otherwise hand over any other file too.
-				yield* ask(client.id, "upload", "Upload files to this page?", files.join("\n"), false)
+				yield* ask("upload", "Upload files to this page?", files.join("\n"), false)
 				return yield* act(id, DEFAULT_TIMEOUT_MS, pages.upload(id, ref, files))
 			}),
 		wait: ({ tab, text, textGone, ref, load: untilLoaded, ms, timeout }, { client }) =>
@@ -981,7 +963,6 @@ export const serveControl = Effect.gen(function* () {
 				const id = yield* enter(client.id, "eval", tab)
 				// Each script is asked about, as a boost's is: the one allowed says nothing of the next.
 				yield* ask(
-					client.id,
 					"eval",
 					"Run JavaScript in this page?",
 					`On ${(yield* tabContents(id)).url()}:\n\n${expression.slice(0, 500)}`,
@@ -1015,7 +996,7 @@ export const serveControl = Effect.gen(function* () {
 						? yield* enter(client.id, "screenshot_devices", tab)
 						: undefined
 				const contents = pictured === undefined ? undefined : yield* tabContents(pictured)
-				const target = url === undefined ? (contents?.url() ?? "") : yield* allowedUrl(client.id, url)
+				const target = url === undefined ? (contents?.url() ?? "") : yield* allowedUrl(url)
 				const named = devices ?? (sizes === undefined ? DEFAULT_DEVICES : [])
 				const chosen: Array<Device> = []
 				for (const name of named) {
@@ -1062,8 +1043,7 @@ export const serveControl = Effect.gen(function* () {
 					timeoutMs: timeout ?? CODE_TIMEOUT_MS,
 					tags: CODE_TAGS,
 					// Each call is a request of this client's, as if it had sent it over the socket.
-					call: (tag, payload) =>
-						Effect.runPromiseWith(services)(callFromCode(tag, payload, options)),
+					call: (tag, payload) => callFromCode(tag, payload, options),
 				})
 				return pictureOut(result.value, result.logs, result.ms)
 			}),
@@ -1202,7 +1182,7 @@ export const serveControl = Effect.gen(function* () {
 
 	// A download a driven tab starts asks first: the agent may have clicked something it did not mean to.
 	browser.onDownload((contents) =>
-		ask(0, "download", "Let an agent download a file?", `From ${contents.url()}`).pipe(
+		ask("download", "Let an agent download a file?", `From ${contents.url()}`).pipe(
 			Effect.as(true),
 			Effect.orElseSucceed(() => false),
 		),

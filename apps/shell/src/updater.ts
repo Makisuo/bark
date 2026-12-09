@@ -47,8 +47,9 @@ const failureMessage = (message: string) => {
 const packageType = (): string | undefined => {
 	const file = join(process.resourcesPath, "package-type")
 	try {
-		return existsSync(file) ? readFileSync(file, "utf8").trim() : undefined
+		return readFileSync(file, "utf8").trim()
 	} catch {
+		// Missing, as it is everywhere but a .deb, or unreadable.
 		return undefined
 	}
 }

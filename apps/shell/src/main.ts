@@ -73,20 +73,23 @@ const failToStart = (details: string) => {
  */
 const ICON_PATH = join(import.meta.dirname, "../../../assets/brand/app-icon.png")
 const ICON = nativeImage.createFromPath(ICON_PATH)
-void app.whenReady().then(() => {
-	// Bark's own version (from `package.json`) rather than Electron's, which the panel shows otherwise.
-	const about: Electron.AboutPanelOptionsOptions = {
-		applicationName: "Bark",
-		applicationVersion: app.getVersion(),
-		version: `Chromium ${process.versions.chrome}`,
-		copyright: `© ${new Date().getFullYear()} Bark`,
-	}
-	if (!ICON.isEmpty()) {
-		app.dock?.setIcon(ICON)
-		about.iconPath = ICON_PATH
-	}
-	app.setAboutPanelOptions(about)
-})
+void app
+	.whenReady()
+	.then(() => {
+		// Bark's own version (from `package.json`) rather than Electron's, which the panel shows otherwise.
+		const about: Electron.AboutPanelOptionsOptions = {
+			applicationName: "Bark",
+			applicationVersion: app.getVersion(),
+			version: `Chromium ${process.versions.chrome}`,
+			copyright: `© ${new Date().getFullYear()} Bark`,
+		}
+		if (!ICON.isEmpty()) {
+			app.dock?.setIcon(ICON)
+			about.iconPath = ICON_PATH
+		}
+		app.setAboutPanelOptions(about)
+	})
+	.catch((error: unknown) => stray("Setting Bark's icon and About panel", error))
 // A separate profile (cookies, extensions, history) for development and tests.
 if (process.env.BARK_PROFILE_DIR !== undefined) app.setPath("userData", process.env.BARK_PROFILE_DIR)
 
@@ -107,20 +110,19 @@ if (!app.requestSingleInstanceLock()) app.exit(0)
  */
 const QUIT_DEADLINE_MS = 5_000
 let quitting = false
-const quit = () => {
-	if (quitting) return
+/** Starts the deadline, once; gives whether this call started it. */
+const startQuitDeadline = () => {
+	if (quitting) return false
 	quitting = true
 	setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
-	quitWithoutAsking()
+	return true
 }
-for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, quit)
-// Arm the deadline once windows have actually closed (including any `beforeunload` Stay prompts).
-app.on("will-quit", () => {
-	if (!quitting) {
-		quitting = true
-		setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
-	}
-})
+for (const signal of ["SIGTERM", "SIGINT"] as const)
+	process.on(signal, () => {
+		if (startQuitDeadline()) quitWithoutAsking()
+	})
+// A quit from the app starts the deadline once its windows have closed, after any `beforeunload` Stay.
+app.on("will-quit", startQuitDeadline)
 
 /**
  * The web engine the browser runs on, and the desktop it runs in: Chromium and macOS, by way of Electron.

@@ -19,6 +19,11 @@ export const Channel = {
 	 * which window that is (`TabActivity`), from the extensions' preload.
 	 */
 	tabActivity: "bark:tab-activity",
+	/**
+	 * A call from an agent's script to one control request (`control/code.ts`), from the hidden page's
+	 * preload; it is answered with the request's result or why it failed.
+	 */
+	codeCall: "bark:code-call",
 } as const
 
 /** What `Channel.tabActivity` answers; a tab Bark does not know is inactive, in window -1. */

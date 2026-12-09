@@ -6,10 +6,12 @@
  * The script runs in Bark, in a hidden page of its own: a sandboxed Chromium renderer with no Node, in an
  * in-memory session whose own network requests are refused, so the code can reach nothing but the
  * `bark` object. Each `bark` call goes through the preload (`code-preload.ts`) to `call`, which runs it as
- * any agent's request is run, asking the user first where one would.
+ * any agent's request is run, asking the user first where one would. The calls belong to the run: when it
+ * ends, times out or its agent goes, a call still going is interrupted, and its question to the user
+ * closes with it.
  */
 import { ControlError } from "@bark/control"
-import { Effect } from "effect"
+import { Effect, FiberSet } from "effect"
 import { Engine } from "../engine/Engine.ts"
 
 /** The most console output a run keeps, so a chatty loop does not flood the agent. */
@@ -26,7 +28,7 @@ export interface CodeRun {
 	/** The requests the script may make, by tag: every one in `ControlRpcs` but `watch` and `run_code`. */
 	readonly tags: ReadonlyArray<string>
 	/** BOUNDARY: runs one request for the script; `payload` is whatever the script passed. */
-	readonly call: (tag: string, payload: unknown) => Promise<CallAnswer>
+	readonly call: (tag: string, payload: unknown) => Effect.Effect<CallAnswer>
 }
 
 interface CodeResult {
@@ -62,16 +64,21 @@ export const runCode = (run: CodeRun) =>
 			const engine = yield* Engine
 			const logs: Array<string> = []
 			let logged = 0
+			// Made before the host, so it closes after it: no call starts once the page is gone, and the
+			// calls still going are interrupted.
+			const runCall = yield* FiberSet.makeRuntimePromise<never, CallAnswer, never>()
 			const host = yield* engine.createScriptHost(
 				// A call for a request the script may not make is answered as one bark does not have.
 				(tag, payload) =>
-					run.tags.includes(tag)
-						? run.call(tag, payload)
-						: Promise.resolve<CallAnswer>({
-								ok: false,
-								reason: "Invalid",
-								message: `bark has no ${tag}`,
-							}),
+					runCall(
+						run.tags.includes(tag)
+							? run.call(tag, payload)
+							: Effect.succeed<CallAnswer>({
+									ok: false,
+									reason: "Invalid",
+									message: `bark has no ${tag}`,
+								}),
+					),
 				// Kept as it is logged, so the lines a script logs as it ends are not lost.
 				({ level, message }) => {
 					if (logged > MAX_LOG_CHARS) return

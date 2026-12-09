@@ -126,3 +126,9 @@ export const chromiumPresenceOf = (stage: ChromiumImport | null): ChromiumPresen
 				Importing: (): ChromiumPresence => "Present",
 				Done: (): ChromiumPresence => "Present",
 			})
+
+/** How far along the bar each step of the import stands, as the shell reports no counts for it. */
+export const CHROMIUM_STEP_PROGRESS = {
+	Bookmarks: 0.35,
+	History: 0.8,
+} satisfies Record<ChromiumImportStep, number>

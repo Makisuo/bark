@@ -4,7 +4,8 @@
  * and the Chrome Web Store (`electron-chrome-web-store`), and the preloads that bridge the UI's pages
  * (`preload.ts`) and tell the browser of a page's media (`media-preload.ts`).
  */
-import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { Cause, Effect, FileSystem, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import {
 	app,
 	BaseWindow,
@@ -100,7 +101,13 @@ const BLUETOOTH_SCAN_MS = 2_000
 const WEBAUTHN_KEYCHAIN_GROUP = "S6GNBR7Z39.dev.bark.browser.webauthn"
 /** The bridge agents' scripts call the browser through (`code-preload.ts`). */
 const CODE_PRELOAD = join(import.meta.dirname, "code-preload.cjs")
-const CODE_CALL = "bark:code-call"
+
+/**
+ * Logs why getting an answer for Electron failed. Electron waits on the answer, so the caller then
+ * answers with a refusal.
+ */
+const logFailure = (what: string) => (cause: Cause.Cause<unknown>) =>
+	Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError(`${what} failed`, cause)
 
 /** Whether a URL is the UI's own document (`ui-document.ts`). */
 const isUiDocument = makeIsUiDocument(UI_URL, UI_FILE)
@@ -419,7 +426,7 @@ const sessionOf = (session: Session) => {
 
 const nativeSession = (session: Session) => sessionOf(session).native
 
-const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
+const createSession = (fs: FileSystem.FileSystem) => (options: SessionOptions, handlers: SessionHandlers) =>
 	Effect.gen(function* () {
 		const runFork = Effect.runForkWith(yield* Effect.context<never>())
 		const native = electronSession.fromPartition(options.partition)
@@ -558,7 +565,7 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			},
 			install: (id, options) =>
 				options?.ask === true
-					? installAsking(native, id, extensionsPath, handlers.extensions.approveInstall)
+					? installAsking(fs, native, id, extensionsPath, handlers.extensions.approveInstall)
 					: Effect.tryPromise({
 							try: () =>
 								installExtension(
@@ -618,9 +625,10 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 							if (Option.isNone(decoded)) return
 							const { extensionId, browserWindow } = decoded.value
 							if (browserWindow.isDestroyed()) return
+							const page = pageOf(browserWindow.webContents)
 							Queue.offerUnsafe(queue, {
 								extension: extensionId,
-								page: pageOf(browserWindow.webContents),
+								page,
 								// The library's only listener here closes the popup; with it gone, the popup stays
 								// when the focus moves elsewhere.
 								hold: () => void browserWindow.removeAllListeners("blur"),
@@ -690,6 +698,7 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 											},
 							})
 							.pipe(
+								Effect.tapCause(logFailure("A permission request")),
 								Effect.catchCause(() => Effect.succeed(false)),
 								Effect.map(callback),
 							),
@@ -752,7 +761,10 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 								? { video, audio: "loopback" }
 								: { video },
 						)
-					}).pipe(Effect.catchCause(() => Effect.sync(() => callback(null)))),
+					}).pipe(
+						Effect.tapCause(logFailure("Choosing a screen to share")),
+						Effect.catchCause(() => Effect.sync(() => callback(null))),
+					),
 				)
 			},
 			{ useSystemPicker: true },
@@ -766,6 +778,7 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			void runFork(
 				handlers.chooseDevice({ kind, asker: askerOf(url), devices }).pipe(
 					Effect.map((chosen) => answer(Option.getOrUndefined(chosen))),
+					Effect.tapCause(logFailure("Choosing a device")),
 					Effect.catchCause(() => Effect.sync(() => answer(undefined))),
 				),
 			)
@@ -830,6 +843,7 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 			if (pairingKind === "providePin") return callback({ confirmed: false })
 			runFork(
 				handlers.confirmPairing(pairingKind === "confirmPin" ? pin : undefined).pipe(
+					Effect.tapCause(logFailure("Bluetooth pairing")),
 					Effect.catchCause(() => Effect.succeed(false)),
 					Effect.map((confirmed) => callback({ confirmed })),
 				),
@@ -852,14 +866,29 @@ const createSession = (options: SessionOptions, handlers: SessionHandlers) =>
 				// The updater writes an update next to the version it replaces, which for a borrowed
 				// extension is in the other session's folder.
 				const autoUpdate = borrowed === undefined
-				yield* Effect.promise(() =>
-					installChromeWebStore(
-						extensionsPath === undefined
-							? { session: native, beforeInstall, autoUpdate }
-							: { session: native, extensionsPath, beforeInstall, autoUpdate },
+				// A session whose store or extensions fail to load still browses: the failure is logged.
+				yield* Effect.tryPromise({
+					try: () =>
+						installChromeWebStore(
+							extensionsPath === undefined
+								? { session: native, beforeInstall, autoUpdate }
+								: { session: native, extensionsPath, beforeInstall, autoUpdate },
+						),
+					catch: (cause) => new SessionFailed({ cause }),
+				}).pipe(
+					Effect.catch((error) =>
+						Effect.logError("The Chrome Web Store could not be set up", error.cause),
 					),
 				)
-				if (borrowed !== undefined) yield* Effect.promise(() => loadAllExtensions(native, borrowed))
+				if (borrowed !== undefined)
+					yield* Effect.tryPromise({
+						try: () => loadAllExtensions(native, borrowed),
+						catch: (cause) => new SessionFailed({ cause }),
+					}).pipe(
+						Effect.catch((error) =>
+							Effect.logError("The borrowed extensions could not be loaded", error.cause),
+						),
+					)
 				for (const id of options.preinstall) {
 					if (extensions.has(id)) continue
 					yield* extensions.install(id).pipe(
@@ -948,6 +977,7 @@ const createPageView = (session: Session, runFork: <A, E>(effect: Effect.Effect<
 						onSome: ({ username, password }) => callback(username, password),
 					}),
 				),
+				Effect.tapCause(logFailure("A sign-in request")),
 				Effect.catchCause(() => Effect.sync(() => callback())),
 			),
 		)
@@ -982,6 +1012,7 @@ const createPageView = (session: Session, runFork: <A, E>(effect: Effect.Effect<
 								}),
 					),
 				),
+				Effect.tapCause(logFailure("Choosing a Bluetooth device")),
 				Effect.catchCause(() => Effect.succeed(Option.none<string>())),
 				Effect.map((chosen) => {
 					scanning = false
@@ -1034,6 +1065,7 @@ const handleCertificates = (handlers: CertificateHandlers) =>
 			event.preventDefault()
 			runFork(
 				asking.value.pipe(
+					Effect.tapCause(logFailure("A certificate question")),
 					Effect.catchCause(() => Effect.succeed(false)),
 					Effect.map(callback),
 				),
@@ -1060,6 +1092,7 @@ const handleCertificates = (handlers: CertificateHandlers) =>
 						Effect.map((index) =>
 							callback(Option.isSome(index) ? certificates[index.value] : undefined),
 						),
+						Effect.tapCause(logFailure("Choosing a client certificate")),
 						Effect.catchCause(() => Effect.sync(() => callback())),
 					),
 			)
@@ -1076,6 +1109,12 @@ const handleCertificates = (handlers: CertificateHandlers) =>
 				}),
 		)
 	})
+
+/** `page`, made to open no window: an offscreen page or a script's must put nothing on screen. */
+const windowless = (page: Page): Page => {
+	page.handle({ openWindow: () => "Deny" })
+	return page
+}
 
 const createOffscreenPage = (session: Session, size: { width: number; height: number }) =>
 	Effect.acquireRelease(
@@ -1095,7 +1134,7 @@ const createOffscreenPage = (session: Session, size: { width: number; height: nu
 				}),
 		),
 		(window) => Effect.sync(() => window.destroy()),
-	).pipe(Effect.map((window) => pageOf(window.webContents)))
+	).pipe(Effect.map((window) => windowless(pageOf(window.webContents))))
 
 /** The in-memory session scripts run in: the page itself is about:blank, and anything it fetches is refused. */
 let scriptSession: ElectronSession | undefined
@@ -1110,8 +1149,6 @@ const sessionForScripts = () => {
 	return created
 }
 
-/** What each script page's calls go to, by its page's id; scripts can run side by side. */
-// BOUNDARY: what the script passed, answered by the control server.
 /** How each session tells its extensions about a tab (`Channel.tabActivity`), by the session. */
 const tabActivities = new WeakMap<ElectronSession, (tabId: number) => TabActivity>()
 const UNKNOWN_TAB: TabActivity = { active: false, windowId: -1 }
@@ -1137,6 +1174,8 @@ const answerPagesTabActivity = () => {
 	)
 }
 
+/** What each script page's calls go to, by its page's id; scripts can run side by side. */
+// BOUNDARY: what the script passed, answered by the control server.
 const scriptCalls = new Map<number, (tag: string, payload: unknown) => Promise<unknown>>()
 let answeringScripts = false
 
@@ -1145,7 +1184,7 @@ const answerScripts = () => {
 	if (answeringScripts) return
 	answeringScripts = true
 	// BOUNDARY: the tag and payload are whatever the script passed.
-	ipcMain.handle(CODE_CALL, (event, tag: unknown, payload: unknown) => {
+	ipcMain.handle(Channel.codeCall, (event, tag: unknown, payload: unknown) => {
 		const call = scriptCalls.get(event.sender.id)
 		if (call === undefined) throw new Error("Not a script's page")
 		return typeof tag === "string"
@@ -1190,7 +1229,7 @@ const createScriptHost = (
 				scriptCalls.delete(window.webContents.id)
 				window.destroy()
 			}),
-	).pipe(Effect.map((window): ScriptHost => ({ page: pageOf(window.webContents) })))
+	).pipe(Effect.map((window): ScriptHost => ({ page: windowless(pageOf(window.webContents)) })))
 
 /**
  * Widevine, which castlabs' Electron (`electron-releases`, the `+wvcus` builds) downloads and updates as a
@@ -1241,6 +1280,7 @@ export const ElectronEngine = Layer.effect(
 	Engine,
 	Effect.gen(function* () {
 		yield* Effect.promise(() => app.whenReady())
+		const fs = yield* FileSystem.FileSystem
 		// Touch ID signs in to sites with passkeys kept in the keychain. Only a Bark.app packed with its
 		// provisioning profile is signed with the keychain group (`scripts/pack-mac.sh`); elsewhere sites
 		// are told there is no Touch ID rather than failing on it.
@@ -1285,11 +1325,14 @@ export const ElectronEngine = Layer.effect(
 									? UI_URL
 									: `${UI_URL}?${new URLSearchParams({ ...query }).toString()}`,
 							)
-				void loading.catch(() => undefined)
+				// A UI that did not load leaves an empty window, which the log explains.
+				void loading.catch((cause: unknown) =>
+					Effect.runForkWith(context)(Effect.logWarning("The UI did not load", cause)),
+				)
 			},
 			createPageView: (session) => createPageView(session, Effect.runForkWith(context)),
 			hasFocus: () => BaseWindow.getFocusedWindow() !== null,
-			createSession,
+			createSession: createSession(fs),
 			serveUi: (scheme, handler) =>
 				electronSession.defaultSession.protocol.handle(scheme, (request) =>
 					Effect.runPromiseWith(context)(handler(request)),
@@ -1300,4 +1343,4 @@ export const ElectronEngine = Layer.effect(
 			handleCertificates,
 		})
 	}),
-)
+).pipe(Layer.provide(NodeServices.layer))

@@ -15,24 +15,18 @@ import {
 import { Option, Schema } from "effect"
 import { findFolder, folderNode, insertNode, type PinnedTree, removeNode, tabNode } from "./pinned.ts"
 
-/** BOUNDARY: a browser's file as read from disk, which may be anything. */
-const parseJson = (text: string): unknown => {
-	try {
-		return JSON.parse(text)
-	} catch {
-		return undefined
-	}
-}
-
+/** A browser's `Local State`, as read from disk, which may be anything. */
 const decodeLocalState = Schema.decodeUnknownOption(
-	Schema.Struct({
-		profile: Schema.Struct({
-			info_cache: Schema.Record(
-				Schema.String,
-				Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
-			),
+	Schema.fromJsonString(
+		Schema.Struct({
+			profile: Schema.Struct({
+				info_cache: Schema.Record(
+					Schema.String,
+					Schema.Struct({ name: Schema.optionalKey(Schema.String) }),
+				),
+			}),
 		}),
-	}),
+	),
 )
 
 /** One of a browser's profiles: its folder in `User Data`, and its name in the browser. */
@@ -48,7 +42,7 @@ export interface ChromiumProfileDir {
  * BOUNDARY: `text` is the browser's `Local State`, or `null` when it has none.
  */
 export const profilesOf = (text: string | null): ReadonlyArray<ChromiumProfileDir> => {
-	const state = text === null ? Option.none() : decodeLocalState(parseJson(text))
+	const state = text === null ? Option.none() : decodeLocalState(text)
 	if (Option.isNone(state)) return [{ dir: "Default", name: "Default" }]
 	const profiles = Object.entries(state.value.profile.info_cache)
 		// A profile's folder is named by the browser; one that names a path elsewhere is not one.
@@ -85,14 +79,17 @@ const BookmarkNode: Schema.Codec<BookmarkNode> = Schema.Struct({
 	children: Schema.optionalKey(Schema.Array(Schema.suspend(() => BookmarkNode))),
 })
 
+/** A profile's `Bookmarks`, as read from disk, which may be anything. */
 const decodeBookmarks = Schema.decodeUnknownOption(
-	Schema.Struct({
-		roots: Schema.Struct({
-			bookmark_bar: Schema.optionalKey(BookmarkNode),
-			other: Schema.optionalKey(BookmarkNode),
-			synced: Schema.optionalKey(BookmarkNode),
+	Schema.fromJsonString(
+		Schema.Struct({
+			roots: Schema.Struct({
+				bookmark_bar: Schema.optionalKey(BookmarkNode),
+				other: Schema.optionalKey(BookmarkNode),
+				synced: Schema.optionalKey(BookmarkNode),
+			}),
 		}),
-	}),
+	),
 )
 
 const folderOf = (path: ReadonlyArray<string>): BookmarkFolder => ({
@@ -109,7 +106,7 @@ const folderOf = (path: ReadonlyArray<string>): BookmarkFolder => ({
  * BOUNDARY: `text` is the profile's `Bookmarks` as read from disk.
  */
 export const parseBookmarks = (text: string, browser: ChromiumBrowser): ReadonlyArray<Bookmark> | null => {
-	const file = decodeBookmarks(parseJson(text))
+	const file = decodeBookmarks(text)
 	if (Option.isNone(file)) return null
 	const { bookmark_bar, other, synced } = file.value.roots
 	const bookmarks: Array<Bookmark> = []

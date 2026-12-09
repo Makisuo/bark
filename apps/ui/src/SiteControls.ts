@@ -41,8 +41,10 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { type Glyph, Icon } from "./Icon.ts"
+import { CHECK_MS } from "./motion.ts"
+import { closeOverlay, finishExit, SITE_EXIT_MS, WaitForExit, waitForExit } from "./overlay-exit.ts"
 import { Spark } from "./Spark.ts"
-import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab } from "./tabs.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
@@ -117,7 +119,7 @@ const SiteControlsDef = Html.component({
 
 type H = Component.Helper<typeof SiteControlsDef>
 
-/** How long a top-row button shows its check, as the address bar's copy button does. */
+/** How long a top-row button shows its check (`CHECK_MS`), as the address bar's copy button does. */
 class WaitAfterFeedback extends Command.Service<WaitAfterFeedback>()("site/WaitAfterFeedback", {
 	args: {},
 	success: SiteControlsMessage,
@@ -126,23 +128,7 @@ class WaitAfterFeedback extends Command.Service<WaitAfterFeedback>()("site/WaitA
 }) {
 	static readonly layer = this.toLayer(
 		Effect.succeed(() =>
-			Effect.sleep("1500 millis").pipe(Effect.as(SiteControlsMessage.CompletedWaitAfterFeedback())),
-		),
-	)
-}
-
-/**
- * How long the exit takes: `.site-layer.leaving` in `styles.css` is done a frame before this is.
- */
-class WaitForExit extends Command.Service<WaitForExit>()("site/WaitForExit", {
-	args: {},
-	success: SiteControlsMessage,
-	// Closed, opened and closed again within one exit, only the last close's wait ends it.
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("150 millis").pipe(Effect.as(SiteControlsMessage.CompletedWaitForExit())),
+			Effect.sleep(CHECK_MS).pipe(Effect.as(SiteControlsMessage.CompletedWaitAfterFeedback())),
 		),
 	)
 }
@@ -181,9 +167,6 @@ class ActivateExtension extends Command.Service<ActivateExtension>()("site/Activ
 /** The site controls' anchor while they are open, which is all that says they are. */
 const anchorOf = (browser: BrowserState | null): Rect | null =>
 	browser?.overlay?._tag === "SiteControls" ? browser.overlay.anchor : null
-
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 /** The extension's toolbar icon, which `electron-chrome-extensions` serves over `crx://`. */
 const extensionIcon = (extension: Extension, partition: string) =>
@@ -584,10 +567,12 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 			if (anchorOf(state) !== null) return $.evolve({ browser: state, leaving: null })
 			return anchorOf($.model.browser) === null
 				? $.evolve({ browser: state })
-				: $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
+				: $.evolve({ browser: state, leaving: $.model.browser }).run(
+						waitForExit(SITE_EXIT_MS, SiteControlsMessage.CompletedWaitForExit()),
+					)
 		},
 		PressedOutside: ($) => {
-			if (anchorOf($.model.browser) !== null) return $.run(close)
+			if (anchorOf($.model.browser) !== null) return $.run(closeOverlay)
 			// A press while it animates away is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null
 				? $.model
@@ -596,20 +581,17 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 		CompletedWaitForExit: ($) =>
 			// Opened again, it would start without the last visit's check.
 			$.model.leaving === null ? $.model : $.evolve({ leaving: null, feedback: null }).run(finishExit),
-		PressedEscape: ($) => $.run(close),
+		PressedEscape: ($) => $.run(closeOverlay),
 		ClickedShare: ($, { x, y }) =>
 			$.run(send(ShellCommand.cases.ShareSite.make({ x: Math.round(x), y: Math.round(y) }))),
 		ClickedCopyLink: ($) =>
-			$.evolve({ feedback: "CopiedLink" })
-				.run(send(ShellCommand.cases.RunAction.make({ id: "CopyUrl" })))
-				.run(WaitAfterFeedback.make({})),
+			$.evolve({ feedback: "CopiedLink" }).run(runAction("CopyUrl")).run(WaitAfterFeedback.make({})),
 		ClickedScreenshot: ($) =>
 			$.evolve({ feedback: "TookScreenshot" })
 				.run(send(ShellCommand.cases.CaptureSite.make({})))
 				.run(WaitAfterFeedback.make({})),
 		CompletedWaitAfterFeedback: ($) => $.evolve({ feedback: null }),
-		ClickedDeveloperTools: ($) =>
-			$.run(send(ShellCommand.cases.RunAction.make({ id: "OpenDevTools" }))).run(close),
+		ClickedDeveloperTools: ($) => $.run(runAction("OpenDevTools")).run(closeOverlay),
 		ClickedExtension: ($, { id }) => {
 			const anchor = anchorOf($.model.browser)
 			return $.model.browser === null || anchor === null
@@ -627,7 +609,7 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 		ClickedPinExtension: ($, { id }) =>
 			$.run(send(ShellCommand.cases.ToggleExtensionPinned.make({ id }))),
 		ClickedAddExtension: ($) =>
-			$.run(send(ShellCommand.cases.OpenTab.make({ input: WEB_STORE_URL }))).run(close),
+			$.run(send(ShellCommand.cases.OpenTab.make({ input: WEB_STORE_URL }))).run(closeOverlay),
 		ClickedPermission: ($, { permission }) => {
 			const site = $.model.browser?.site
 			return site === null || site === undefined

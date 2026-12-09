@@ -27,6 +27,7 @@ import { Clock, Effect, Layer, Schema, Stream } from "effect"
 import { detailOf, kindOf } from "./download-text.ts"
 import { type Glyph, Icon } from "./Icon.ts"
 import { isMac } from "./keys.ts"
+import { closeOverlay, DOWNLOADS_EXIT_MS, finishExit, WaitForExit, waitForExit } from "./overlay-exit.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
@@ -93,25 +94,9 @@ class WaitToClose extends Command.Service<WaitToClose>()("downloads/WaitToClose"
 	)
 }
 
-/** How long the exit takes: `.dl-layer.leaving` in `styles.css` is done a frame before this is. */
-class WaitForExit extends Command.Service<WaitForExit>()("downloads/WaitForExit", {
-	args: {},
-	success: DownloadsMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("160 millis").pipe(Effect.as(DownloadsMessage.CompletedWaitForExit())),
-		),
-	)
-}
-
 /** The downloads overlay while it is open, which is all that says it is. */
 const openOf = (browser: BrowserState | null) =>
 	browser?.overlay?._tag === "Downloads" ? browser.overlay : null
-
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 const peekHeight = (count: number) => PEEK_PADDING * 2 + Math.max(1, count) * PEEK_ROW + PEEK_FOOTER
 
@@ -266,19 +251,21 @@ const DownloadsNoDeps = DownloadsDef.make({
 				})
 			}
 			return wasOpen
-				? $.evolve({ browser: state, leaving: $.model.browser, now }).run(WaitForExit.make({}))
+				? $.evolve({ browser: state, leaving: $.model.browser, now }).run(
+						waitForExit(DOWNLOADS_EXIT_MS, DownloadsMessage.CompletedWaitForExit()),
+					)
 				: $.evolve({ browser: state, now })
 		},
 		EnteredCard: ($) => $.evolve({ hovered: true }),
 		LeftCard: ($) => $.evolve({ hovered: false }).run(WaitToClose.make({})),
 		CompletedWaitToClose: ($) =>
-			openOf($.model.browser)?.expanded === false && !$.model.hovered ? $.run(close) : $.model,
+			openOf($.model.browser)?.expanded === false && !$.model.hovered ? $.run(closeOverlay) : $.model,
 		PressedOutside: ($) => {
-			if (openOf($.model.browser) !== null) return $.run(close)
+			if (openOf($.model.browser) !== null) return $.run(closeOverlay)
 			// A press while it animates away is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},
-		PressedEscape: ($) => $.run(close),
+		PressedEscape: ($) => $.run(closeOverlay),
 		CompletedWaitForExit: ($) =>
 			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),
 		ClickedBucket: ($) =>
@@ -300,14 +287,15 @@ const DownloadsNoDeps = DownloadsDef.make({
 				),
 			),
 		ClickedOpenFolder: ($) => $.run(send(ShellCommand.cases.OpenDownloadsFolder.make({}))),
-		ClickedClose: ($) => $.run(close),
+		ClickedClose: ($) => $.run(closeOverlay),
 		ClickedDownload: ($, { id }) => {
 			const download = $.model.browser?.downloads.find((each) => each.id === id)
 			return download?.state === "Completed"
 				? $.run(send(ShellCommand.cases.OpenDownload.make({ id })))
 				: $.run(send(ShellCommand.cases.RevealDownload.make({ id })))
 		},
-		ClickedReveal: ($, { id }) => $.run(send(ShellCommand.cases.RevealDownload.make({ id }))).run(close),
+		ClickedReveal: ($, { id }) =>
+			$.run(send(ShellCommand.cases.RevealDownload.make({ id }))).run(closeOverlay),
 		ClickedCancel: ($, { id }) => $.run(send(ShellCommand.cases.CancelDownload.make({ id }))),
 		ClickedRetry: ($, { id }) => $.run(send(ShellCommand.cases.RetryDownload.make({ id }))),
 		DraggedDownload: ($, { id }) => $.run(send(ShellCommand.cases.DragDownload.make({ id }))),

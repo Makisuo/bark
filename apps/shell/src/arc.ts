@@ -52,7 +52,9 @@ const Color = Schema.Struct({ red: Schema.Finite, green: Schema.Finite, blue: Sc
 const decodeColor = Schema.decodeUnknownOption(Color)
 
 const decodeSidebar = Schema.decodeUnknownOption(
-	Schema.Struct({ sidebar: Schema.Struct({ containers: Schema.Array(Schema.Unknown) }) }),
+	Schema.fromJsonString(
+		Schema.Struct({ sidebar: Schema.Struct({ containers: Schema.Array(Schema.Unknown) }) }),
+	),
 )
 const Container = Schema.Struct({
 	spaces: Schema.Array(Schema.Unknown),
@@ -127,13 +129,7 @@ export const parseArcSidebar = (
 	text: string,
 	faviconFor: (id: string) => string | null,
 ): ArcSidebar | null => {
-	let raw: unknown
-	try {
-		raw = JSON.parse(text)
-	} catch {
-		return null
-	}
-	const sidebar = decodeSidebar(raw)
+	const sidebar = decodeSidebar(text)
 	if (Option.isNone(sidebar)) return null
 	// On a Mac the first container is a `global` one and the second holds the library. Arc for Windows can
 	// write another that decodes too, empty, so the library is the one with the most in it.

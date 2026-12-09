@@ -8,10 +8,11 @@
  * An overlay that takes the view takes the toast with it at once.
  */
 import { BrowserState, type Toast as ToastState, type ToastKind } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Effect, Layer, Match, Schema, Stream } from "effect"
+import { Layer, Match, Schema, Stream } from "effect"
 import { type Glyph, Icon } from "./Icon.ts"
+import { TOAST_EXIT_MS, WaitForExit, waitForExit } from "./overlay-exit.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
 
@@ -28,17 +29,6 @@ const ToastModel = Schema.Struct({
 type ToastModel = typeof ToastModel.Type
 
 const ToastDef = Html.component({ name: "Toast", model: ToastModel, message: ToastMessage })
-
-/** How long the exit takes: `.toast-layer.leaving` in `styles.css` is done a frame before this is. */
-class WaitForExit extends Command.Service<WaitForExit>()("toast/WaitForExit", {
-	args: {},
-	success: ToastMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() => Effect.sleep("160 millis").pipe(Effect.as(ToastMessage.CompletedWaitForExit()))),
-	)
-}
 
 /** What a toast says, and its glyph; a Little Arc's toolbar says the same (`LittleArc.ts`). */
 export const wordsOf = (kind: ToastKind): { readonly glyph: Glyph; readonly text: string } =>
@@ -59,7 +49,9 @@ const changedBrowserState = ToastDef.update("ChangedBrowserState", ($, { state }
 	// An overlay over the window takes the view, so the toast goes without its exit.
 	if (state.toast === null && state.overlay !== null) return $.evolve({ browser: state, leaving: null })
 	if (state.toast === null && before !== null)
-		return $.evolve({ browser: state, leaving: $.model.browser }).run(WaitForExit.make({}))
+		return $.evolve({ browser: state, leaving: $.model.browser }).run(
+			waitForExit(TOAST_EXIT_MS, ToastMessage.CompletedWaitForExit()),
+		)
 	if (state.toast !== null) return $.evolve({ browser: state, leaving: null })
 	return $.evolve({ browser: state })
 })

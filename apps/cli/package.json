@@ -6,6 +6,9 @@
 		"bark": "./src/main.ts"
 	},
 	"type": "module",
+	"exports": {
+		"./client": "./src/client.ts"
+	},
 	"scripts": {
 		"build": "bun build src/main.ts --compile --outfile dist/bark",
 		"typecheck": "effect-tsgo tsrs --noEmit",
@@ -18,6 +21,7 @@
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {
+		"@bark/shell": "workspace:*",
 		"@types/bun": "^1.3.0",
 		"vitest": "^5.1.1"
 	}

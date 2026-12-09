@@ -31,7 +31,8 @@ import { Command, Component, Mount, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Queue, Random, Schema, Stream } from "effect"
 import { type Glyph, Icon } from "./Icon.ts"
-import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { closeOverlay, finishExit, THEME_EDITOR_EXIT_MS, WaitForExit, waitForExit } from "./overlay-exit.ts"
+import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import {
 	backdropFill,
@@ -273,23 +274,7 @@ class RollDice extends Command.Service<RollDice>()("theme/RollDice", {
 	)
 }
 
-/** How long the exit takes: `.te-layer.leaving` in `styles.css` is done a frame before this is. */
-class WaitForExit extends Command.Service<WaitForExit>()("theme/WaitForExit", {
-	args: {},
-	success: ThemeEditorMessage,
-	// Closed, opened and closed again within one exit, only the last close's wait ends it.
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("150 millis").pipe(Effect.as(ThemeEditorMessage.CompletedWaitForExit())),
-		),
-	)
-}
-
 const isOpen = (browser: BrowserState | null) => browser?.overlay?._tag === "ThemeEditor"
-
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 const clampFraction = (value: number) => Math.min(1, Math.max(0, value))
 
@@ -313,8 +298,6 @@ const moveHandle = (model: ThemeEditorModel, index: number, point: { x: number; 
 		...backdrop,
 		colors: movedColors(backdrop.colors, index, point, backdrop.scheme),
 	}))
-
-const close = send(ShellCommand.cases.CloseOverlay.make({}))
 
 const playHaptic = (pattern: HapticPattern) => send(ShellCommand.cases.PlayHaptic.make({ pattern }))
 
@@ -539,18 +522,18 @@ const ThemeEditorNoDeps = ThemeEditorDef.make({
 						})
 			return isOpen($.model.browser)
 				? $.evolve({ browser: state, leaving: $.model.browser, dragging: null }).run(
-						WaitForExit.make({}),
+						waitForExit(THEME_EDITOR_EXIT_MS, ThemeEditorMessage.CompletedWaitForExit()),
 					)
 				: $.evolve({ browser: state })
 		},
 		PressedOutside: ($) => {
-			if (isOpen($.model.browser)) return $.run(close)
+			if (isOpen($.model.browser)) return $.run(closeOverlay)
 			// A press while it animates away is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},
 		CompletedWaitForExit: ($) =>
 			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),
-		PressedEscape: ($) => $.run(close),
+		PressedEscape: ($) => $.run(closeOverlay),
 		PressedPad: ($, point) => {
 			const colors = shownTheme($.model.browser).backdrop.colors
 			const index = nearestHandle(colors, point)
@@ -612,8 +595,7 @@ const ThemeEditorNoDeps = ThemeEditorDef.make({
 				: $.evolve({ page: clampPage($.model.browser, $.model.page + 1) }),
 		ClickedTheme: ($, { id }) => $.run(send(ShellCommand.cases.SelectTheme.make({ id }))),
 		ClickedDeleteTheme: ($, { id }) => $.run(send(ShellCommand.cases.DeleteTheme.make({ id }))),
-		ClickedImportArcThemes: ($) =>
-			$.run(send(ShellCommand.cases.RunAction.make({ id: "ImportArcThemes" }))),
+		ClickedImportArcThemes: ($) => $.run(runAction("ImportArcThemes")),
 	},
 	subscriptions: ({ model }) => [
 		Subscription.make(

@@ -1,7 +1,16 @@
 {
 	"name": "bark",
 	"private": true,
+	"description": "A Chromium browser in the spirit of Arc, built on Electron and Effect",
+	"homepage": "https://barkbrowser.com",
+	"bugs": {
+		"url": "https://github.com/Makisuo/bark-releases/issues"
+	},
 	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/Makisuo/bark"
+	},
 	"workspaces": {
 		"packages": [
 			"apps/*",

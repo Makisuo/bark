@@ -3,6 +3,9 @@
 	"private": true,
 	"license": "MIT",
 	"type": "module",
+	"exports": {
+		"./cdp": "./src/cdp.ts"
+	},
 	"scripts": {
 		"bench": "bun src/main.ts",
 		"typecheck": "effect-tsgo tsrs --noEmit",
@@ -10,8 +13,10 @@
 		"bench:shots": "bun src/screenshots.ts"
 	},
 	"dependencies": {
+		"@bark/cli": "workspace:*",
 		"@bark/control": "workspace:*",
 		"@bark/protocol": "workspace:*",
+		"@bark/shell": "workspace:*",
 		"@effect/platform-node": "catalog:effect",
 		"effect": "catalog:effect"
 	},

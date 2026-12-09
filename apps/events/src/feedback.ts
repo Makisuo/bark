@@ -56,6 +56,26 @@ export const jpegOf = (base64: string): Uint8Array | undefined => {
 /** Text that cannot mention a person or a team on GitHub: a zero-width space after every `@`. */
 export const unmention = (text: string) => text.replaceAll("@", "@​")
 
+/**
+ * A value as one cell of a Markdown table: a `|` would end the cell and a line break the row, so the one is
+ * escaped and the other made a space; and, as anywhere in the issue, no `@` mentions anyone.
+ */
+export const tableCell = (value: string | number) =>
+	unmention(String(value))
+		.replaceAll("|", "\\|")
+		.replace(/\r\n|\r|\n/g, " ")
+
+/**
+ * Notes that `upstream` could not be reached, by the failure's name alone (`TypeError`, `TimeoutError`):
+ * never the request, which carries what Bark sent or a person wrote. The Worker keeps no logs
+ * (`wrangler.jsonc`), so this shows only to someone watching `wrangler tail`.
+ * BOUNDARY: a rejected `fetch` may reject with anything.
+ */
+export const unreachable = (upstream: string) => (error: unknown) => {
+	console.warn(`${upstream} could not be reached: ${error instanceof Error ? error.name : "not an Error"}`)
+	return undefined
+}
+
 /** The issue's body: what was written, the screenshot, and what Bark runs on. */
 export const issueBody = (report: FeedbackReport, screenshotUrl: string | null) => {
 	const details = report.details.trim() === "" ? "_No details given._" : unmention(report.details)
@@ -69,15 +89,13 @@ export const issueBody = (report: FeedbackReport, screenshotUrl: string | null) 
 				"",
 				"| | |",
 				"| --- | --- |",
-				`| Bark | ${diagnostics.version} |`,
-				`| System | ${diagnostics.platform} ${diagnostics.osVersion} (${diagnostics.arch}) |`,
-				`| Electron | ${diagnostics.electron} |`,
-				`| Chromium | ${diagnostics.chromium} |`,
-				`| Extensions | ${diagnostics.extensions} |`,
-				`| Profiles | ${diagnostics.profiles} |`,
-			]
-				.map((line) => line.replaceAll("@", "@​"))
-				.join("\n"),
+				`| Bark | ${tableCell(diagnostics.version)} |`,
+				`| System | ${tableCell(`${diagnostics.platform} ${diagnostics.osVersion} (${diagnostics.arch})`)} |`,
+				`| Electron | ${tableCell(diagnostics.electron)} |`,
+				`| Chromium | ${tableCell(diagnostics.chromium)} |`,
+				`| Extensions | ${tableCell(diagnostics.extensions)} |`,
+				`| Profiles | ${tableCell(diagnostics.profiles)} |`,
+			].join("\n"),
 		)
 	sections.push("<sub>Sent from Bark's feedback sheet.</sub>")
 	return sections.join("\n\n")
@@ -136,9 +154,13 @@ export const fileFeedback = async (
 			body: issueBody(report, report.kind === "Bug" ? screenshotUrl : null),
 			labels: ["feedback", report.kind === "Bug" ? "bug" : "enhancement"],
 		}),
-	}).catch(() => undefined)
+	}).catch(unreachable("GitHub"))
 	if (issue === undefined) return new Response("GitHub could not be reached", { status: 502 })
-	if (!issue.ok) return new Response("GitHub refused the issue", { status: 502 })
+	if (!issue.ok) {
+		// Its status alone: GitHub's answer may quote the issue back.
+		console.warn(`GitHub refused the issue: ${issue.status}`)
+		return new Response("GitHub refused the issue", { status: 502 })
+	}
 	const filed = decodeIssue(await issue.text())
 	if (Option.isNone(filed))
 		return new Response("GitHub answered with something unexpected", { status: 502 })

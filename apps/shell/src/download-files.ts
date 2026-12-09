@@ -109,3 +109,31 @@ export const keptDownloads = (
 	downloads: ReadonlyArray<SavedDownload>,
 	unsaved: { readonly has: (id: DownloadId) => boolean },
 ): Array<SavedDownload> => downloads.filter((each) => !unsaved.has(each.id))
+
+/**
+ * The list with `download` on top, at most `MAX_DOWNLOADS` long, and the ids of those that fell off its
+ * end, whose pictures and other records go with them.
+ */
+export const withDownload = (
+	downloads: ReadonlyArray<SavedDownload>,
+	download: SavedDownload,
+): { readonly downloads: Array<SavedDownload>; readonly dropped: Array<DownloadId> } => {
+	const all = [download, ...downloads.filter((each) => each.id !== download.id)]
+	return {
+		downloads: all.slice(0, MAX_DOWNLOADS),
+		dropped: all.slice(MAX_DOWNLOADS).map((each) => each.id),
+	}
+}
+
+/** The id a thumbnail URL's path names, or `undefined` for a path that is not one. */
+export const thumbnailIdOf = (pathname: string): string | undefined => {
+	try {
+		return decodeURIComponent(pathname.slice(1))
+	} catch {
+		return undefined
+	}
+}
+
+/** What the menu item that shows a file in its folder is called on `platform`, as Chrome calls it. */
+export const revealLabel = (platform: NodeJS.Platform): string =>
+	platform === "darwin" ? "Show in Finder" : "Show in Folder"

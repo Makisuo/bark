@@ -1,6 +1,7 @@
 {
 	"$schema": "./node_modules/oxlint/configuration_schema.json",
-	// anti-slop is vendored from Maple's copy (see its UPSTREAM.md), by way of Hazel; test-slop is Maple's too.
+	// anti-slop is vendored from dmmulroy/anti-slop by way of Maple's copy (see its UPSTREAM.md); test-slop is
+	// Maple's too.
 	"jsPlugins": ["./scripts/oxlint-plugins/anti-slop/index.ts", "./scripts/oxlint-plugins/test-slop.mjs"],
 	"options": {
 		"reportUnusedDisableDirectives": "deny"

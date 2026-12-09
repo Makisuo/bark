@@ -10,9 +10,10 @@
  * layer, until `styles.css` has animated it away, then tells the shell.
  */
 import { BrowserState, ShellCommand, type SignInPrompt, SignInId } from "@bark/protocol"
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Layer, Schema, Stream } from "effect"
+import { finishExit, silent, SITE_EXIT_MS, WaitForExit, waitForExit } from "./overlay-exit.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
@@ -47,25 +48,9 @@ type H = Component.Helper<typeof SignInDef>
 
 const UsernameInput = Html.ref("SignIn.username", "input")
 
-/** How long the exit takes: the site controls' (`.site-layer.leaving` in `styles.css`). */
-class WaitForExit extends Command.Service<WaitForExit>()("signIn/WaitForExit", {
-	args: {},
-	success: SignInMessage,
-	mode: "switch",
-}) {
-	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("150 millis").pipe(Effect.as(SignInMessage.CompletedWaitForExit())),
-		),
-	)
-}
-
 /** The request the prompt asks about while it is open. */
 const signInOf = (browser: BrowserState | null): SignInPrompt | null =>
 	browser?.overlay?._tag === "SignIn" ? browser.signIn : null
-
-const silent = () => Component.noop
-const finishExit = send(ShellCommand.cases.FinishedOverlayExit.make({}))
 
 /** Sends what was typed for the request on screen, or cancels it; with none on screen, nothing. */
 const reply = (model: SignInModel, signIn: boolean) => {
@@ -144,7 +129,7 @@ const SignInNoDeps = SignInDef.make({
 			return signInOf($.model.browser) === null
 				? $.evolve({ browser: state })
 				: $.evolve({ browser: state, leaving: $.model.browser, username: "", password: "" }).run(
-						WaitForExit.make({}),
+						waitForExit(SITE_EXIT_MS, SignInMessage.CompletedWaitForExit()),
 					)
 		},
 		PressedOutside: ($) => {
