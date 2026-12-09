@@ -7,8 +7,8 @@ It commits the version to `main` and tags `v0.1.2`, packs the Mac app for Apple 
 runners (`scripts/pack-mac.sh`) and the Windows and Linux builds (`.github/workflows/desktop-builds.yaml`,
 `apps/shell/scripts/package.ts`), and publishes them all as one release on
 [bark-releases](https://github.com/Makisuo/bark-releases), only once every platform's build and update feed
-is there: the release becomes the latest one, whose feeds every installed Bark reads. This repo is private,
-so its commits stay out of the release notes: write what changed in Markdown. Then deploy barkbrowser.com,
+is there: the release becomes the latest one, whose feeds every installed Bark reads. The notes are for
+Bark's users, not a list of commits: write what changed in Markdown. Then deploy barkbrowser.com,
 whose downloads link to that release, with `bun run deploy` in `apps/web` (signed in to Wrangler). The
 secrets it needs are listed at the top of `.github/workflows/release.yaml`. If a later job fails, fix it and
 run the workflow again for the same version: it finds the tag it pushed and builds that, rather than bumping

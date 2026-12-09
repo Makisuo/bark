@@ -13,8 +13,8 @@
 		// Bark's Maple organization is in the EU, and its key works only there.
 		"MAPLE_ENDPOINT": "https://ingest.eu.maple.dev",
 		// Where the feedback sheet's reports are filed (`src/feedback.ts`). The token is a secret, a
-		// fine-grained one with only Issues: write on this repo: `bunx wrangler secret put GITHUB_FEEDBACK_TOKEN`.
-		"FEEDBACK_REPO": "Makisuo/bark",
+		// fine-grained one with only Issues: write on that repo: `bunx wrangler secret put GITHUB_FEEDBACK_TOKEN`.
+		"FEEDBACK_REPO": "Makisuo/bark-feedback",
 	},
 	// Bug reports' screenshots, served back from here for their issues: `bunx wrangler r2 bucket create bark-feedback`.
 	"r2_buckets": [{ "binding": "FEEDBACK_SCREENSHOTS", "bucket_name": "bark-feedback" }],

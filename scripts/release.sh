@@ -7,7 +7,7 @@
 # public releases repo (BARK_RELEASES_REPO, Makisuo/bark-releases by default). A release is never
 # published from here: the release becomes the latest one, whose update feeds every installed Bark reads,
 # and one made from a Mac would carry only the Mac's, leaving every Windows and Linux Bark without updates.
-# This repo is private, so its commits stay out of the notes: put what changed, as Markdown, in
+# The notes are for Bark's users, not a list of commits: put what changed, as Markdown, in
 # BARK_RELEASE_NOTES_FILE. Needs `gh` signed in with access to run this repo's workflows.
 #
 # --dry-run packs the Mac app here instead, at <version>, and publishes nothing: scripts/pack-mac.sh signs

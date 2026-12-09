@@ -3,8 +3,13 @@
 A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on Electron with its UI in
 [Effect UI](https://github.com/Effect-TS/ui).
 
+**[Download Bark](https://github.com/Makisuo/bark-releases/releases/latest)** for macOS, Windows and Linux,
+or see [barkbrowser.com](https://barkbrowser.com). Report bugs and ask for features on
+[bark-releases](https://github.com/Makisuo/bark-releases/issues/new/choose).
+
 This README is the front page for working in this repo. How the browser behaves, feature by feature, is
-in [`docs/`](docs) (see [Docs](#docs) below), and `CLAUDE.md` has the conventions code here follows.
+in [`docs/`](docs) (see [Docs](#docs) below), and `CLAUDE.md` has the conventions code here follows. To send a change, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Layout
 
@@ -101,3 +106,8 @@ The browser's behaviour, one topic a file:
 - [The landing page](docs/site.md): `apps/web`, its screenshots, privacy page and deploy.
 - [Benchmarks](docs/benchmarks.md): `bun run bench` and its scenarios.
 - [Extension support](docs/extensions.md): which Chrome extensions were tried and what is still missing.
+
+## License
+
+Bark is [MIT licensed](LICENSE). It bundles Chromium, Electron and other open-source software under their own
+licenses. Security problems go to the maintainers privately: see [SECURITY.md](SECURITY.md).

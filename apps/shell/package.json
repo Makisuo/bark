@@ -3,6 +3,7 @@
 	"version": "0.1.30",
 	"private": true,
 	"description": "A Chromium browser in the spirit of Arc",
+	"license": "MIT",
 	"type": "module",
 	"main": "dist/main.js",
 	"scripts": {
