@@ -33,14 +33,9 @@ import {
 	FolderId,
 	type GroupColor,
 	GroupId,
-	isItemTab,
 	FOLDER_NAME_MAX,
 	TAB_NAME_MAX,
 	NEW_FOLDER_NAME,
-	type LiveFolder,
-	LiveFolderId,
-	liveFolderName,
-	type LiveFolderSource,
 	type MediaAction,
 	MediaReport,
 	type NowPlaying,
@@ -152,7 +147,6 @@ import {
 	historyOf,
 	type LittleArcWindow,
 	live,
-	liveFoldersFile,
 	nameOf,
 	NOTHING_SAVED,
 	type OpenTab,
@@ -172,9 +166,8 @@ import { makeImportSheet } from "./imports.ts"
 import { agentControlOf, windowModeOf } from "./env.ts"
 import { Feedback } from "./feedback.ts"
 import { changedLayout, keptSearchEngine, type LayoutPrefs } from "./layout-prefs.ts"
-import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
-import { LIVE_FOLDER_REFRESH, LIVE_FOLDER_STALE_MS } from "./live-folders.ts"
+import { LIVE_FOLDER_REFRESH } from "./live-folders.ts"
 import {
 	autoPictureInPicture,
 	exitPageFullScreen,
@@ -208,6 +201,7 @@ import {
 	windowButtonsOf,
 } from "./layout.ts"
 import { makeBoostPages } from "./boost-pages.ts"
+import { makeLiveFolderSync } from "./live-folder-sync.ts"
 import { markdownLink } from "./markdown.ts"
 import { makeQuit } from "./quit.ts"
 import { edgeColorOf, PAGE_EDGE_HEIGHT } from "./page-color.ts"
@@ -414,9 +408,6 @@ const encodeHistory = Schema.encodeSync(HistorySchema)
 const decodeCommand = Schema.decodeUnknownOption(ShellCommand)
 const decodeMediaReport = Schema.decodeUnknownOption(MediaReport)
 
-/** Where the GitHub CLI says how to sign in, for a Pull Requests folder with no sign-in to read with. */
-const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
-
 /**
  * `BARK_DRAWN_BUTTONS=1` has a Bark run from this workspace on macOS draw its own window buttons, as it
  * does on Linux and Windows, with the traffic lights hidden, so that path (and hiding them) can be tried
@@ -449,7 +440,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 	make: Effect.gen(function* () {
 		const engine = yield* Engine
 		const desktop = yield* Desktop
-		const github = yield* GitHub
 		const feedback = yield* Feedback
 		const commandLineTool = yield* CommandLineTool
 		const storage = yield* Storage
@@ -4846,168 +4836,26 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ClearBrowsingData: ({ data }) => clearBrowsingData(profile, data),
 			})
 
-		/** The profile a live folder is in, and the folder. */
-		const liveFolderOf = (id: LiveFolderId) => {
-			for (const owner of profiles) {
-				const folder = owner.liveFolders.find((each) => each.id === id)
-				if (folder !== undefined) return { owner, folder }
-			}
-			return undefined
-		}
-
-		const saveLiveFolders = (owner: Profile) => {
-			if (!owner.private) write(liveFoldersFile(owner), savedLiveFolders.write(owner.liveFolders))
-		}
-
-		/** Changes the folder; a change to what is saved of it (its name, whether it is collapsed) is saved. */
-		const changeLiveFolder = (
-			id: LiveFolderId,
-			change: (folder: Omit<LiveFolder, "profile">) => Omit<LiveFolder, "profile">,
-		) => {
-			const found = liveFolderOf(id)
-			if (found === undefined) return
-			found.owner.liveFolders = found.owner.liveFolders.map((each) =>
-				each.id === id ? change(each) : each,
-			)
-			saveLiveFolders(found.owner)
-			publish()
-		}
-
-		/** One read at a time: one asked for while another runs is dropped, as that one brings the news. */
-		const liveFolderReads = yield* Semaphore.make(1)
-		/** When the folders were last read, so coming back to the window reads them only when stale. */
-		let liveFoldersReadAt = 0
-
-		const settleLiveFolders = (
-			change: (folder: Omit<LiveFolder, "profile">) => Omit<LiveFolder, "profile">,
-		) => {
-			liveFoldersReadAt = performance.now()
-			for (const owner of profiles) {
-				owner.liveFolders = owner.liveFolders.map((each) =>
-					each.source === "GitHubPullRequests" ? change(each) : each,
-				)
-			}
-			publish()
-		}
-
-		/** Reads every Pull Requests folder's items again: one read serves every profile's. Never fails. */
-		const fetchLiveFolders = Effect.suspend(() =>
-			profiles.some((each) => each.liveFolders.length > 0)
-				? github.pullRequests.pipe(
-						Effect.match({
-							onSuccess: (items) =>
-								settleLiveFolders((folder) => ({
-									...folder,
-									status: "Ready",
-									error: null,
-									items,
-								})),
-							onFailure: (error) =>
-								Match.valueTags(error, {
-									GitHubSignedOut: () =>
-										settleLiveFolders((folder) => ({
-											...folder,
-											status: "SignedOut",
-											error: null,
-											items: [],
-										})),
-									// The last items stay: a dropped connection is no reason to empty the folder.
-									GitHubUnavailable: ({ message }) =>
-										settleLiveFolders((folder) => ({
-											...folder,
-											status: "Failed",
-											error: message,
-										})),
-								}),
-						}),
-					)
-				: Effect.void,
-		).pipe(
-			Semaphore.withPermitsIfAvailable(liveFolderReads, 1),
-			Effect.asVoid,
-			Effect.withSpan("Browser.fetchLiveFolders"),
-		)
-
-		/** Reads the folders now, from a menu, a click or the window coming back. */
-		const refreshLiveFolders = () => {
-			runFork(fetchLiveFolders)
-		}
-
-		const addLiveFolder = (owner: Profile, source: LiveFolderSource) => {
-			owner.liveFolders = [
-				...owner.liveFolders,
-				{
-					id: LiveFolderId.make(randomUUID()),
-					source,
-					name: liveFolderName(source),
-					collapsed: false,
-					status: "Loading",
-					error: null,
-					items: [],
-				},
-			]
-			saveLiveFolders(owner)
-			publish()
-			refreshLiveFolders()
-		}
-
-		const removeLiveFolder = (id: LiveFolderId) => {
-			const found = liveFolderOf(id)
-			if (found === undefined) return
-			found.owner.liveFolders = found.owner.liveFolders.filter((each) => each.id !== id)
-			saveLiveFolders(found.owner)
-			publish()
-		}
-
-		/** Selects the folder's profile's tab already on the item, or opens one on it. */
-		const openLiveFolderItem = (id: LiveFolderId, url: string) => {
-			const found = liveFolderOf(id)
-			if (found === undefined) return
-			const existing = found.owner.order.find(({ id: tab }) => {
-				const open = tabs.get(tab)
-				return open !== undefined && isItemTab(url, urlOf(open))
-			})
-			if (existing !== undefined) select(existing.id)
-			else openTab(found.owner, url, true, "Today")
-		}
-
-		/**
-		 * The folder's key: looks for a GitHub sign-in again and reads the folders with it. With none, says
-		 * how to sign in with the GitHub CLI.
-		 */
-		const connectLiveFolders = Effect.gen(function* () {
-			if (yield* github.lookAgain) return yield* fetchLiveFolders
-			const response = yield* desktop.ask(window, {
-				kind: "Info",
-				message: "Sign in to GitHub",
-				detail: "Bark reads your pull requests with the GitHub CLI's sign-in. Run “gh auth login” in Terminal (or set GITHUB_TOKEN), then click the key again.",
-				buttons: ["OK", "How to Sign In"],
-				defaultButton: 0,
-				cancelButton: 0,
-			})
-			if (response === 1 && !tearingDown()) openTab(profile, GH_LOGIN_HELP, true, "Today")
-		}).pipe(Effect.withSpan("Browser.connectLiveFolders"))
-
-		const liveFolderMenu = (id: LiveFolderId, x: number, y: number) => {
-			const found = liveFolderOf(id)
-			if (found === undefined) return
-			showMenu(
-				"Live Folder",
-				[
-					MenuItem.Header({ label: found.folder.name }),
-					MenuItem.Separator(),
-					MenuItem.Action({ label: "Refresh", run: refreshLiveFolders }),
-					MenuItem.Action({
-						label: "Open Pull Requests on GitHub",
-						run: () => void openTab(found.owner, "https://github.com/pulls", true, "Today"),
-					}),
-					MenuItem.Separator(),
-					MenuItem.Action({ label: "Remove Folder", run: () => removeLiveFolder(id) }),
-				],
-				x,
-				y,
-			)
-		}
+		const {
+			changeLiveFolder,
+			fetchLiveFolders,
+			refreshLiveFoldersIfStale,
+			addLiveFolder,
+			openLiveFolderItem,
+			connectLiveFolders,
+			liveFolderMenu,
+		} = yield* makeLiveFolderSync({
+			window,
+			profiles,
+			tabs,
+			currentProfile: () => profile,
+			write,
+			publish,
+			select,
+			openTab,
+			showMenu,
+			tearingDown,
+		})
 
 		/** Every profile's downloads go to the one Downloads folder and the one bucket. */
 		const downloads = yield* makeDownloads({
@@ -5564,8 +5412,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Focused: () => {
 							landShownVideos()
 							// Back from another app, the folders catch up on what changed meanwhile.
-							if (performance.now() - liveFoldersReadAt > LIVE_FOLDER_STALE_MS)
-								refreshLiveFolders()
+							refreshLiveFoldersIfStale()
 							// The user may have changed the default browser in System Settings meanwhile, or
 							// confirmed Bark.
 							refreshDefaultBrowser()
