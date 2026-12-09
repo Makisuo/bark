@@ -9,7 +9,7 @@
  * `releases/latest/download/<name>`, which always means the newest release, so the page needs no
  * rebuilding at all.
  */
-import shell from "../../shell/package.json" with { type: "json" }
+import shell from "@bark/shell/package.json" with { type: "json" }
 
 export const VERSION = shell.version
 

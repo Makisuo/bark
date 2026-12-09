@@ -6,6 +6,11 @@
 	"license": "MIT",
 	"type": "module",
 	"main": "dist/main.js",
+	"exports": {
+		"./package.json": "./package.json",
+		"./profiles": "./src/profiles.ts",
+		"./saved": "./src/saved.ts"
+	},
 	"scripts": {
 		"build": "bun run scripts/build.ts",
 		"dev": "bun run scripts/build.ts && BARK_UI_URL=http://localhost:5199 electron .",

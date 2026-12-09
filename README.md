@@ -1,15 +1,66 @@
 # Bark
 
+[![CI](https://github.com/Makisuo/bark/actions/workflows/ci.yaml/badge.svg)](https://github.com/Makisuo/bark/actions/workflows/ci.yaml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on Electron with its UI in
 [Effect UI](https://github.com/Effect-TS/ui).
 
-**[Download Bark](https://github.com/Makisuo/bark-releases/releases/latest)** for macOS, Windows and Linux,
-or see [barkbrowser.com](https://barkbrowser.com). Report bugs and ask for features on
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/web/public/shots/window-bark-dark.webp">
+  <img alt="Bark's window: the sidebar with Favorites, Pinned tabs in a folder, a tab group an agent opened, and a notes page" src="apps/web/public/shots/window-bark-light.webp">
+</picture>
+
+## Features
+
+- **The sidebar**, as in Arc: Favorites in an icon grid, Pinned tabs, and Today tabs that go to the
+  [Archive](docs/archive.md) when left unseen. See [The sidebar](docs/sidebar.md).
+- **[Folders and live folders](docs/folders.md)** in Pinned, including a folder of your pull requests.
+- **[Split View](docs/split-view.md)**, two to four tabs side by side, and
+  **[Peek and Little Arc](docs/peek-and-little-arc.md)** for links opened from Favorites and Pinned tabs.
+- **[Profiles](docs/profiles.md)**, each with its own session, tabs and theme, and a Private profile.
+- **[A command palette](docs/palette.md)** for addresses, open tabs, history and every browser action.
+- **[Boosts](docs/boosts.md)** to change a site for yourself, and **[themes](docs/themes.md)** with a
+  colour editor.
+- **Chrome extensions** from the Chrome Web Store. [Extension support](docs/extensions.md) lists which
+  were tried and what is still missing.
+- **[Importing](docs/importing.md)** tabs, sign-ins and extensions from Arc, and bookmarks and history
+  from Chrome and its kind.
+- **[Agents](docs/agents.md)**: a control API, the `bark` CLI and an MCP server, so agents browse in tabs
+  of their own while you watch.
+
+## Download
+
+| Platform             | Download                                                                                                                                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| macOS, Apple Silicon | [Bark-mac-arm64.dmg](https://github.com/Makisuo/bark-releases/releases/latest/download/Bark-mac-arm64.dmg)                                                                                                                                 |
+| macOS, Intel         | [Bark-mac-x64.dmg](https://github.com/Makisuo/bark-releases/releases/latest/download/Bark-mac-x64.dmg)                                                                                                                                     |
+| Windows, x64         | [Bark-windows-x64.exe](https://github.com/Makisuo/bark-releases/releases/latest/download/Bark-windows-x64.exe)                                                                                                                             |
+| Linux, x64           | [Bark-linux-x64.AppImage](https://github.com/Makisuo/bark-releases/releases/latest/download/Bark-linux-x64.AppImage) or [Bark-linux-x64.deb](https://github.com/Makisuo/bark-releases/releases/latest/download/Bark-linux-x64.deb)         |
+| Linux, ARM64         | [Bark-linux-arm64.AppImage](https://github.com/Makisuo/bark-releases/releases/latest/download/Bark-linux-arm64.AppImage) or [Bark-linux-arm64.deb](https://github.com/Makisuo/bark-releases/releases/latest/download/Bark-linux-arm64.deb) |
+
+Every release, with its notes, checksums and system requirements, is on
+[bark-releases](https://github.com/Makisuo/bark-releases/releases), which installed copies update from. See
+[barkbrowser.com](https://barkbrowser.com) for more. Report bugs and ask for features on
 [bark-releases](https://github.com/Makisuo/bark-releases/issues/new/choose).
 
+## Quick start
+
+You need [Bun](https://bun.sh) 1.2.14 or later. Build the UI and the shell, then start Bark:
+
+```sh
+bun install
+cd apps/ui && bun run build
+cd ../shell && bun run build && bun run start
+```
+
+The first start downloads the Electron binary. To work on the UI with hot reload, run `bun run dev` from
+the root instead: Turbo starts the UI's Vite server on port 5199 and the shell pointed at it (along with
+the landing page and the events Worker's dev servers).
+
 This README is the front page for working in this repo. How the browser behaves, feature by feature, is
-in [`docs/`](docs) (see [Docs](#docs) below), and `CLAUDE.md` has the conventions code here follows. To send a change, see
-[CONTRIBUTING.md](CONTRIBUTING.md).
+in [`docs/`](docs) (see [Docs](#docs) below), and `CLAUDE.md` has the conventions code here follows. To
+send a change, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Layout
 
@@ -31,14 +82,17 @@ in [`docs/`](docs) (see [Docs](#docs) below), and `CLAUDE.md` has the convention
   usage and errors to Maple.
 - `apps/bench` is the performance and screenshot benchmark harness (`bun run bench`).
 - `assets/brand` holds the Bark mark and app icon (see [its README](assets/brand/README.md) for the palette).
+- `release-repo/` holds the files of the public [bark-releases](https://github.com/Makisuo/bark-releases)
+  repo (its README, license and security policy), kept here and copied over when they change.
+- `patches/` holds the patches Bun applies to dependencies on install (`patchedDependencies` in
+  `package.json`).
+- `scripts/` holds the release, Mac packaging and app icon scripts, and the oxlint plugins the lint runs.
 
-## Running it
+## Developing
 
-```sh
-bun install
-cd apps/ui && bunx vite build          # or `bun run dev` in apps/ui, then BARK_UI_URL=http://localhost:5199
-cd ../shell && bun run build && bunx electron .
-```
+The [Quick start](#quick-start) builds and runs Bark. To load the UI from its dev server instead, run
+`bun run dev` in `apps/ui`, then `bun run dev` in `apps/shell`, which builds the shell and starts it with
+`BARK_UI_URL=http://localhost:5199`.
 
 Environment variables for development:
 
@@ -61,7 +115,7 @@ protocol.
 ## Checks
 
 `bun run typecheck` (Effect's patched tsrs, with Effect diagnostics), `bun run lint` (oxlint with
-anti-slop and test-slop, from Hazel and Maple), `bun run format`, `bun run test:once`, `bun run knip`.
+anti-slop and test-slop, by way of Maple), `bun run format`, `bun run test:once`, `bun run knip`.
 
 `bun run format:check` checks the formatting without changing anything, and `bun run bench` measures the
 browser (see [Benchmarks](docs/benchmarks.md)).

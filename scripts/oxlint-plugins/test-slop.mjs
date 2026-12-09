@@ -1,9 +1,14 @@
 /**
  * Local oxlint JS plugin for test cases that cannot catch a bug. Scoped to test files in
- * `.oxlintrc.json`. Each rule is a shape the 2026-10 test audit found deleting was free:
- * the case either mirrored the source, asserted nothing about the result, or grepped code.
- * `no-exact-name-list` and `no-sql-text-pin` come from the same audit's CI history: exact command
- * lists and SQL projection pins failed ~130 times with no real catch outside SQL predicates.
+ * `.oxlintrc.json`.
+ *
+ * Taken from Maple's lint setup (`scripts/oxlint-plugins/test-slop.mjs` in MapleTechLabs/maple), where it
+ * came out of an audit of that repo's tests. Pull fixes from Maple's copy so the two stay in step.
+ *
+ * Each rule is a shape of test that is free to delete: the case mirrors the source, asserts nothing about
+ * the result, or greps code. `no-exact-name-list` and `no-sql-text-pin` are there because exact lists of
+ * names and pinned query text fail on every harmless change and catch nothing, except the predicates and
+ * security invariants of a query, which the SQL rule still lets a test pin.
  */
 
 const TEST_CALLEES = new Set(["it", "test"])
@@ -555,7 +560,7 @@ const pinText = (node) => {
 	return undefined
 }
 
-// Predicates and security invariants: the only SQL pins that ever caught a real bug.
+// Predicates and security invariants: the only SQL text worth pinning.
 const PREDICATE_PINS = [
 	/OrgId|orgFilter|\borg|tenant/i,
 	/\b(PRE)?WHERE\b|\bHAVING\b/,
