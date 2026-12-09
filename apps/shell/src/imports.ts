@@ -13,7 +13,7 @@ export interface ImportSheetOptions<S> {
 	/** What the sheet shows while the browser is looked for. */
 	readonly scanning: S
 	/** Looks for the browser and what it has. */
-	readonly scan: () => Effect.Effect<S>
+	readonly scan: Effect.Effect<S>
 	readonly overlay: () => Overlay | null
 	/** Whether the overlay is animating away, during which the sheet still shows what it had. */
 	readonly overlayExiting: () => boolean
@@ -61,7 +61,7 @@ export const makeImportSheet = Effect.fnUntraced(function* <S>(options: ImportSh
 			progress = options.scanning
 			publish()
 			runFork(
-				options.scan().pipe(
+				options.scan.pipe(
 					Effect.map((found) => {
 						if (scan !== scans || importing || !shows()) return
 						progress = found

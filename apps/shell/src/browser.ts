@@ -159,6 +159,28 @@ import { Chromium } from "./chromium-import.ts"
 import { DOCK_ICONS_DIR, dockIconFile } from "./app-icon.ts"
 import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { buildMenu } from "./bark-menus.ts"
+import {
+	boostsFile,
+	type ClosedTab,
+	extensionsPathOf,
+	type History,
+	historyOf,
+	type LittleArcWindow,
+	live,
+	liveFoldersFile,
+	nameOf,
+	NOTHING_SAVED,
+	type OpenTab,
+	type PeekPage,
+	pinnedExtensionsFile,
+	privateExtensionsRoot,
+	type Profile,
+	type SavedProfile,
+	sitePermissionsFile,
+	type SleepingTab,
+	titleOf,
+	urlOf,
+} from "./browser-model.ts"
 import { makeDownloads } from "./downloads.ts"
 import { installWarnings } from "./extension-manifest.ts"
 import { makeImportSheet } from "./imports.ts"
@@ -438,240 +460,13 @@ const SLEEP_CHECK_MS = 60 * 1000
 const HISTORY_SAVE_DELAY_MS = 2000
 
 /**
- * A profile while the browser runs: its session with its extensions, its tabs in the sidebar's order,
- * and what it remembers of its own (the tab it shows, pinned extensions, site permissions).
- */
-interface Profile {
-	readonly id: ProfileId
-	/**
-	 * Whether it is the Private profile (`private.ts`): its session is in memory, and nothing of its own
-	 * is written. Its directory is sealed (`Storage.seal`) and never made.
-	 */
-	readonly private: boolean
-	name: string
-	/** Its theme, which fills the window while it is the active profile. */
-	themeId: ThemeId
-	icon: ProfileIcon
-	/**
-	 * Where its files are: `sidebar.json`, `extensions.json`, `site-permissions.json`, `boosts.json`,
-	 * `Extensions/`.
-	 */
-	readonly dir: string
-	readonly partition: string
-	/** Its cookies, storage and extensions, in the engine. */
-	readonly session: Session
-	/**
-	 * What it holds while it is in the browser: its session's listeners, and what hears its extensions
-	 * change. A child of the browser's scope, closed when the profile is deleted or, the Private one, closed.
-	 */
-	readonly scope: Scope.Closeable
-	/** Its tabs' places, in the sidebar's order. */
-	order: Array<Placed>
-	/** Its Pinned tabs and folders (`pinned.ts`); the order's Pinned stretch is its tabs, depth first. */
-	pinnedTree: PinnedTree
-	activeTabId: TabId | null
-	pinned: ReadonlySet<string>
-	decisions: ReadonlyArray<Decision>
-	/** What the user changed about sites for themselves (`boosts.ts`). */
-	boosts: ReadonlyArray<Boost>
-	/** The Favorites and Pinned tabs as last written, so an unchanged sidebar is not written again. */
-	savedSnapshot: string
-	/** Its closed tabs as last written to `closed-tabs.json`, likewise. */
-	closedSnapshot: string
-	/** Its live folders, above its Pinned tabs, in the sidebar's order. */
-	liveFolders: Array<Omit<LiveFolder, "profile">>
-	/** The tabs it closed, the last on top, which ⇧⌘T brings back. Saved to `closed-tabs.json`. */
-	closed: Array<ClosedTab>
-	/** The pages it visited, newest first, saved to `history.json`. */
-	history: ReadonlyArray<HistoryEntry>
-	/** Whether `history` changed since it was last written. */
-	historyChanged: boolean
-	/** Its tabs shown side by side in Split View; a tab is in one split at most. */
-	splits: Array<Split>
-	/**
-	 * The tab `extensions.tabAdded` is registering. The extensions activate every tab they are given and
-	 * call back `selectTab`, which would select background tabs; `openTab` decides that instead.
-	 */
-	adding: TabId | null
-}
-
-/** Where a profile's extensions live; the default profile keeps them where they were before profiles. */
-const extensionsPathOf = ({ id, dir }: Pick<Profile, "id" | "dir">) =>
-	id === DEFAULT_PROFILE_ID ? undefined : join(dir, "Extensions")
-
-/**
- * Where the Private profile's own extensions are while it is open, outside its sealed directory: Chromium
- * loads an extension only from a folder. The folder goes when it closes, and any left by a crash at launch.
- */
-const privateExtensionsRoot = (userData: string) => join(userData, "Private Extensions")
-
-const pinnedExtensionsFile = (profile: Profile) => join(profile.dir, savedPinnedExtensions.name)
-const liveFoldersFile = (profile: Profile) => join(profile.dir, savedLiveFolders.name)
-/** What each site was allowed or refused in the site controls (`permissions.ts`). */
-const sitePermissionsFile = (profile: Profile) => join(profile.dir, "site-permissions.json")
-const boostsFile = (profile: Profile) => join(profile.dir, savedBoosts.name)
-/**
  * The isolated world Zap's picker runs in, apart from the page's own scripts (world 0) and from Electron's
  * preload world (999). Agents read pages in a world of their own, made over DevTools (`control/pages.ts`).
  */
 const ZAP_WORLD = 1042
 
-/** What a profile saved of its own, read before it starts. */
-interface SavedProfile {
-	readonly liveFolders: Profile["liveFolders"]
-	/** None for a profile from before extensions could be pinned. */
-	readonly pinned: Option.Option<ReadonlySet<string>>
-	readonly decisions: ReadonlyArray<Decision>
-	readonly history: ReadonlyArray<HistoryEntry>
-	readonly boosts: ReadonlyArray<Boost>
-}
-
-/** What the Private profile starts with: nothing. */
-const NOTHING_SAVED: SavedProfile = {
-	liveFolders: [],
-	pinned: Option.some(new Set()),
-	decisions: [],
-	history: [],
-	boosts: [],
-}
-
 /** The longest name a profile can have: past it the bottom bar's tooltips and menus get unwieldy. */
 const PROFILE_NAME_MAX = 40
-
-/** Where a sleeping tab was in its history, so it wakes with Back and Forward as they were. */
-type History = PageHistory
-
-interface OpenTab {
-	readonly id: TabId
-	readonly profile: Profile
-	/** Its view, or `null` while it sleeps. */
-	view: View | null
-	/** Its page, `null` while it sleeps. */
-	contents: Page | null
-	/** What hears its page's events (`attach`), interrupted with the page (`closePage`). */
-	watcher: Fiber.Fiber<void> | null
-	/**
-	 * The URL and title it sleeps with. Awake, `url` is what it was opened with until the first
-	 * navigation commits.
-	 */
-	url: string
-	title: string
-	favicon: string | null
-	/**
-	 * The name the user gave it (Rename Tab…), shown in place of its page's title while it is a Favorite or
-	 * Pinned; `null` for none.
-	 */
-	name: string | null
-	/** Its history when it was put to sleep, or `null` for a tab that has not had a page yet. */
-	history: History | null
-	/**
-	 * Its history as of its page's last navigation. A page that closed itself is gone before it can be
-	 * asked, and ⇧⌘T brings it back from this.
-	 */
-	committed: History | null
-	/**
-	 * The URL its page last added to the profile's history, which the page rewriting its address in place
-	 * (`history.replaceState`) replaces.
-	 */
-	visited: string | null
-	/**
-	 * When it was last on screen (or opened, until it is), in ms since the epoch, for putting it to sleep
-	 * and archiving it. Wall-clock time, so the hours the Mac sleeps count towards both.
-	 */
-	lastShown: number
-	/**
-	 * When its page last made sound, or `null` when it has not since it loaded: such a tab is one the
-	 * sidebar's media player can show (`now-playing.ts`).
-	 */
-	heardAt: number | null
-	/** What its page last said of its media (`media-preload.ts`), or `null` when it has said nothing. */
-	media: MediaReport | null
-	/** Why its page could not load or went, which the UI draws in its place; `null` while all is well. */
-	problem: PageProblem | null
-	/**
-	 * While its page, just woken, has not drawn yet: the snapshot the UI shows in its place meanwhile
-	 * (`snapshots.ts`), or `null` for a tab with none. `null` once the page shows.
-	 */
-	waking: { readonly snapshot: string | null } | null
-	/**
-	 * The colour along its page's top edge as last seen (`page-color.ts`), which the top bar is drawn in;
-	 * `null` until it has been looked at, and for an edge that is no one colour.
-	 */
-	color: ThemeColor | null
-}
-
-const urlOf = (open: OpenTab) => {
-	const url = live(open)?.url() ?? ""
-	return url === "" ? open.url : url
-}
-
-/** The tab's page while it has one that is not destroyed. */
-const live = (open: OpenTab) =>
-	open.contents === null || open.contents.isDestroyed() ? undefined : open.contents
-
-/** Until a woken tab's page commits, its title is still the one it slept with. */
-const titleOf = (open: OpenTab) => {
-	const contents = live(open)
-	return contents === undefined || contents.url() === "" ? open.title : contents.title()
-}
-
-/** The name the tab shows in place of its page's title: only a Favorite or Pinned tab keeps one. */
-const nameOf = (open: OpenTab, zone: TabZone) => (zone === "Today" ? null : open.name)
-
-/** A tab as it sleeps: saved, imported, or opened and not loaded yet. */
-interface SleepingTab {
-	readonly url: string
-	readonly title?: string | undefined
-	readonly favicon?: string | null | undefined
-	readonly name?: string | undefined
-}
-
-/** The page in Peek, floating over `opener`, the Favorite or Pinned tab whose link opened it. */
-interface PeekPage {
-	readonly owner: Profile
-	readonly view: View
-	readonly opener: TabId
-	/** What hears its page's events while it is Peek's. */
-	readonly watcher: Fiber.Fiber<void>
-}
-
-/** A Little Arc: a small window of its own, with a toolbar (the UI's build) over a page. */
-interface LittleArcWindow {
-	readonly id: LittleArcId
-	readonly owner: Profile
-	readonly window: HostWindow
-	readonly toolbar: View
-	readonly view: View
-	favicon: string | null
-	/** What its toolbar says for a moment, as the main window's toast does. */
-	toast: Toast | null
-	/** The wait that takes the toast away again, dropped by a later toast and with the window. */
-	toastWait: Fiber.Fiber<void> | undefined
-	/** What hears its page's events while the page is the Little Arc's. */
-	watcher?: Fiber.Fiber<void>
-	/** While it grows into the main window (Open in Bark), what moves it each frame. */
-	growth?: ReturnType<typeof setInterval>
-}
-
-/** A closed tab as ⇧⌘T brings it back: asleep, where it was in the sidebar, with Back and Forward. */
-interface ClosedTab extends SleepingTab {
-	readonly zone: TabZone
-	/** Its place among its zone's tabs. */
-	readonly index: number
-	readonly history: History | null
-}
-
-/**
- * The tab's history as it is now: its page's, or the one it sleeps with. A page gone, or not committed
- * yet (it has only Chromium's empty first entry), has the one it last committed.
- */
-const historyOf = (open: OpenTab): History | null => {
-	const contents = live(open)
-	if (contents === undefined) return open.history ?? open.committed
-	if (contents.url() === "") return open.committed
-	const history = contents.history()
-	return history.entries.length === 0 ? null : history
-}
 
 export class Browser extends Context.Service<Browser>()("bark/Browser", {
 	make: Effect.gen(function* () {
@@ -895,7 +690,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const arcImport = yield* makeImportSheet<ArcImport>({
 			tag: "ArcImport",
 			scanning: ArcImport.cases.Scanning.make({}),
-			scan: () => arc.readLibrary(new Set(profile.session.extensions.list().map(({ id }) => id))),
+			// What the profile on screen has installed is not offered again.
+			scan: Effect.suspend(() =>
+				arc.readLibrary(new Set(profile.session.extensions.list().map(({ id }) => id))),
+			),
 			overlay: () => overlay,
 			overlayExiting: () => overlayExiting,
 			publish: () => publish(),
@@ -904,7 +702,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const chromiumImport = yield* makeImportSheet<ChromiumImport>({
 			tag: "ChromiumImport",
 			scanning: ChromiumImport.cases.Scanning.make({}),
-			scan: () => chromium.scan,
+			scan: chromium.scan,
 			overlay: () => overlay,
 			overlayExiting: () => overlayExiting,
 			publish: () => publish(),

@@ -25,12 +25,11 @@ const withSheet = (
 		const sheet = yield* makeImportSheet<Progress>({
 			tag: "ArcImport",
 			scanning: "Scanning",
-			scan: () =>
-				Effect.suspend(() => {
-					const found = Deferred.makeUnsafe<Progress>()
-					scans.push(found)
-					return Deferred.await(found)
-				}),
+			scan: Effect.suspend(() => {
+				const found = Deferred.makeUnsafe<Progress>()
+				scans.push(found)
+				return Deferred.await(found)
+			}),
 			overlay: () => overlay,
 			overlayExiting: () => false,
 			publish: () => undefined,
