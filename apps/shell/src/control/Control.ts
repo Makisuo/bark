@@ -19,7 +19,6 @@ import {
 	isBoostableHost,
 	resolveInput,
 	type TabId,
-	ShellCommand,
 } from "@bark/protocol"
 import {
 	atLeastLevel,
@@ -530,7 +529,7 @@ export const serveControl = Effect.gen(function* () {
 				Effect.andThen(
 					Effect.suspend(() =>
 						browser.agentState().groups.some((each) => each.id === group)
-							? Effect.sync(() => browser.forAgent(() => browser.closeGroup(group)))
+							? Effect.sync(() => browser.closeGroup(group))
 							: Effect.fail(fail("NotAvailable", `No group ${group}`)),
 					),
 				),
@@ -556,11 +555,7 @@ export const serveControl = Effect.gen(function* () {
 				Effect.andThen(
 					Effect.suspend(() =>
 						actionAvailable(id, browser.agentState())
-							? Effect.sync(() =>
-									browser.forAgent(() =>
-										browser.run(ShellCommand.cases.RunAction.make({ id })),
-									),
-								)
+							? Effect.sync(() => browser.runAgentAction(id))
 							: Effect.fail(fail("NotAvailable", `${id} cannot run now`)),
 					),
 				),
