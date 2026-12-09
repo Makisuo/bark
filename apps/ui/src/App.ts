@@ -2,14 +2,17 @@
  * The browser's own UI: a Dia-style top bar over an Arc-style sidebar. The top bar runs across the window:
  * the window controls with the sidebar toggle and navigation, the address, and at its right end the pinned
  * extensions and the site controls' button (`SiteControls.ts` draws their popover). The sidebar, from the
- * top: the Favorites grid, the Pinned tabs, a divider that clears Today, a
- * New Tab row, the Today tabs, the media player while a tab off screen plays, and the bottom bar with the
- * profiles. Each profile's tabs are a pane of
- * their own, side by side, and a two-finger swipe slides between them as Arc's spaces do
+ * top: the Favorites grid, the Pinned tabs, a divider that clears Today, a New Tab row, the Today tabs, the
+ * media player while a tab off screen plays, and the bottom bar with the profiles. Each profile's tabs are
+ * a pane of their own, side by side, and a two-finger swipe slides between them as Arc's spaces do
  * (`SwipeProfiles`). The address and New Tab open the command palette (`Palette.ts`) rather than taking
  * text here. The active tab is not drawn here: the shell lays its view over the space right of the sidebar.
  * A split's panes are the shell's too; drawn here are only what shows between them, the dividers that
- * resize them and the ring round the focused one (`SplitPanes`), and its one row in the sidebar.
+ * resize them and the ring round the focused one (`PagePanes`), and its one row in the sidebar.
+ *
+ * This file has the sidebar, `update` and `view`. Their parts are in `app/`: the messages, Model and refs
+ * (`def.ts`), the mounts (`mounts.ts`), the tab rows (`TabRows.ts`) and Pinned's folders (`Folders.ts`),
+ * the bars and the address (`Bars.ts`), the media players (`Media.ts`) and the page's place (`Page.ts`).
  */
 import {
 	BrowserState,
