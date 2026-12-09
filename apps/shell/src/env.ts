@@ -23,7 +23,7 @@ const literalOf = <S extends Schema.Literals<ReadonlyArray<string>>>(
 ): Effect.Effect<Option.Option<S["Type"]>> => {
 	const value = env[name]
 	if (value === undefined) return Effect.succeedNone
-	const decoded = Schema.decodeUnknownOption(schema)(value)
+	const decoded = Schema.decodeOption(schema)(value)
 	return Option.isSome(decoded)
 		? Effect.succeed(decoded)
 		: Effect.logWarning(`${name} is not one of ${schema.literals.join(", ")}; it is ignored`).pipe(

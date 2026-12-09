@@ -419,6 +419,10 @@ const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
  */
 const DRAWN_BUTTONS_FOR_DEVELOPMENT = process.env.BARK_DRAWN_BUTTONS === "1"
 
+/** Where the rendered Dock icons are: beside the shell's bundle (`dist/`), or in the packed app's Resources. */
+const dockIconsIn = (packaged: boolean, resourcesPath: string) =>
+	packaged ? join(resourcesPath, DOCK_ICONS_DIR) : join(import.meta.dirname, DOCK_ICONS_DIR)
+
 /** Dragging on the theme editor edits the theme many times a second; it is written once it rests. */
 const THEME_SAVE_DELAY_MS = 300
 /**
@@ -516,6 +520,18 @@ interface SavedProfile {
 	readonly history: ReadonlyArray<HistoryEntry>
 	readonly boosts: ReadonlyArray<Boost>
 }
+
+/** What the Private profile starts with: nothing. */
+const NOTHING_SAVED: SavedProfile = {
+	liveFolders: [],
+	pinned: Option.some(new Set()),
+	decisions: [],
+	history: [],
+	boosts: [],
+}
+
+/** The longest name a profile can have: past it the bottom bar's tooltips and menus get unwieldy. */
+const PROFILE_NAME_MAX = 40
 
 /** Where a sleeping tab was in its history, so it wakes with Back and Forward as they were. */
 type History = PageHistory
@@ -679,10 +695,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const userData = desktop.path("userData")
 		const windowMode = yield* windowModeOf(process.env)
 		/** Shows a window as `BARK_WINDOW` says: in front, behind the current app, or not at all. */
-		const showIn = (shown: HostWindow) =>
+		const showIn = (target: HostWindow) =>
 			Match.value(windowMode).pipe(
-				Match.when("shown", () => shown.show()),
-				Match.when("background", () => shown.showInactive()),
+				Match.when("shown", () => target.show()),
+				Match.when("background", () => target.showInactive()),
 				Match.when("hidden", () => undefined),
 				Match.exhaustive,
 			)
@@ -712,10 +728,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let appIcon = restoredLayout.appIcon
 		/** Whether a picture has been put in the Dock this launch, which stays until another replaces it. */
 		let dockIconChanged = false
-		/** The rendered icons: beside the shell's bundle (`dist/`), or in the packed app's Resources. */
-		const DOCK_ICONS = desktop.isPackaged
-			? join(desktop.resourcesPath, DOCK_ICONS_DIR)
-			: join(import.meta.dirname, DOCK_ICONS_DIR)
+		const dockIcons = dockIconsIn(desktop.isPackaged, desktop.resourcesPath)
 		/** What the user typed or pasted, as the address it opens or the search it makes. */
 		const resolve = (input: string) => resolveInput(input, searchEngine)
 		/**
@@ -941,7 +954,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const tabOf = ({ id, zone }: Placed, open: OpenTab, folder: FolderId | null): Tab => {
 			const contents = live(open)
-			const history = contents
 			return {
 				id,
 				url: urlOf(open),
@@ -952,9 +964,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				tint: zone === "Favorite" ? tintOf(open) : null,
 				color: open.color,
 				loading: contents?.isLoading() ?? false,
-				canGoBack: history?.canGoBack() ?? (open.history !== null && open.history.index > 0),
+				canGoBack: contents?.canGoBack() ?? (open.history !== null && open.history.index > 0),
 				canGoForward:
-					history?.canGoForward() ??
+					contents?.canGoForward() ??
 					(open.history !== null && open.history.index < open.history.entries.length - 1),
 				audible: contents?.isAudible() ?? false,
 				muted: contents?.isMuted() ?? false,
@@ -1265,17 +1277,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					}
 					return tab
 				}
-				const kept = [
-					...each.order.flatMap(({ id, zone }) => {
-						const saved = zone === "Favorite" ? keep(id, zone, undefined) : undefined
+				/** The zone's tabs in the sidebar's order, outside any folder. */
+				const keepZone = (zone: TabZone) =>
+					each.order.flatMap((placed) => {
+						const saved = placed.zone === zone ? keep(placed.id, zone, undefined) : undefined
 						return saved === undefined ? [] : [saved]
-					}),
+					})
+				const kept = [
+					...keepZone("Favorite"),
 					...savedOfTree(each.pinnedTree, (id, folder) => keep(id, "Pinned", folder)),
 					// Today's tabs, newest first, as the sidebar shows them.
-					...each.order.flatMap(({ id, zone }) => {
-						const saved = zone === "Today" ? keep(id, zone, undefined) : undefined
-						return saved === undefined ? [] : [saved]
-					}),
+					...keepZone("Today"),
 				]
 				const snapshot = savedTabs.write(kept)
 				if (snapshot !== each.savedSnapshot) {
@@ -1344,7 +1356,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				changed: dockIconChanged,
 				packaged: desktop.isPackaged,
 			})
-			if (file !== null && desktop.setDockIcon(join(DOCK_ICONS, file))) dockIconChanged = true
+			if (file !== null && desktop.setDockIcon(join(dockIcons, file))) dockIconChanged = true
 		}
 
 		const setAppIcon = (icon: AppIcon) => {
@@ -1483,7 +1495,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** The groups as the sidebar shows them: with the tabs still open, in its order, none empty. */
 		const groupsShown = (): Array<TabGroup> =>
 			groups.flatMap((group) => {
-				const owner = tabs.get(group.tabs[0] ?? TabId.make(""))?.profile
+				const [first] = group.tabs
+				const owner = first === undefined ? undefined : tabs.get(first)?.profile
 				const ordered =
 					owner === undefined
 						? []
@@ -1925,7 +1938,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const addToGroup = (id: GroupId, add: ReadonlyArray<TabId>) => {
 			const group = groups.find((each) => each.id === id)
 			if (group === undefined) return
-			const owner = tabs.get(group.tabs[0] ?? add[0] ?? TabId.make(""))?.profile
+			const lead = group.tabs[0] ?? add[0]
+			const owner = lead === undefined ? undefined : tabs.get(lead)?.profile
 			if (owner === undefined) return
 			const joining = add.filter((tab) => tabs.get(tab)?.profile === owner && !group.tabs.includes(tab))
 			// A group's tabs are Today rows of their own: a tab joining one leaves its split.
@@ -2020,8 +2034,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** The panes of the split on screen in the page's place `bounds`, or the page alone. */
 		const panesOf = (bounds: Bounds) => {
-			const shown = shownIdsOf(profile)
-			const split = shown.length > 1 ? splitWith(shown[0] ?? TabId.make("")) : undefined
+			const [lead, ...others] = shownIdsOf(profile)
+			const split = lead !== undefined && others.length > 0 ? splitWith(lead) : undefined
 			return split === undefined ? [bounds] : splitBounds(bounds, split.sizes)
 		}
 
@@ -2064,13 +2078,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// the page's edges, the overlay covers only the page: the drag may still land in the sidebar.
 			const page = tabBounds(width, height, tabLeft, pageTopOf(addressBar))
 			overlayView.setBounds(
-				overlayFits === "FindBar"
-					? findBounds(paneOf(page, finding?.tab ?? profile.activeTabId))
-					: overlayFits === "Toast"
-						? toastBounds(page)
-						: overlay?._tag === "SplitDrop"
-							? page
-							: { x: 0, y: 0, width, height },
+				Match.value(overlayFits).pipe(
+					Match.when("FindBar", () =>
+						findBounds(paneOf(page, finding?.tab ?? profile.activeTabId)),
+					),
+					Match.when("Toast", () => toastBounds(page)),
+					Match.when("Window", () =>
+						overlay?._tag === "SplitDrop" ? page : { x: 0, y: 0, width, height },
+					),
+					Match.exhaustive,
+				),
 			)
 			placeTabs(width, height)
 		}
@@ -2707,10 +2724,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			syncPrompt()
 		}
 
-		let shown = false
+		/** Whether the window was shown, which happens once: when the UI has loaded, or the intro is up. */
+		let windowShown = false
 		const showWindow = () => {
-			if (shown) return
-			shown = true
+			if (windowShown) return
+			windowShown = true
 			showIn(window)
 		}
 
@@ -5749,14 +5767,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				),
 			})
 		})
-		/** What the Private profile starts with: nothing. */
-		const NOTHING_SAVED: SavedProfile = {
-			liveFolders: [],
-			pinned: Option.some(new Set()),
-			decisions: [],
-			history: [],
-			boosts: [],
-		}
 		/** How many profiles there are but the Private one. */
 		const publicCount = () => profiles.filter((each) => !each.private).length
 		/** One profile is made at a time, so the next one's name, theme and icon follow from it. */
@@ -5891,12 +5901,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			openOverlay(Overlay.cases.EditProfile.make({ id, anchor: { x, y, width: 0, height: 0 } }))
 		}
 
-		/** The longest name a profile can have: past it the bottom bar's tooltips and menus get unwieldy. */
-		const MAX_NAME = 40
-
 		const renameProfile = (id: ProfileId, name: string) => {
 			const target = profileOf(id)
-			const trimmed = name.trim().slice(0, MAX_NAME)
+			const trimmed = name.trim().slice(0, PROFILE_NAME_MAX)
 			if (target === undefined || target.private || trimmed === "" || trimmed === target.name) return
 			target.name = trimmed
 			saveProfiles()
