@@ -20,10 +20,12 @@ import {
 	freeName,
 	isRisky,
 	keptDownloads,
-	MAX_DOWNLOADS,
 	newDownloadId,
 	restoredDownloads,
+	revealLabel,
 	SavedDownload,
+	thumbnailIdOf,
+	withDownload,
 } from "./download-files.ts"
 import { Desktop, MenuItem } from "./engine/Desktop.ts"
 import {
@@ -142,10 +144,18 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 		downloads = downloads.map((each) => (each.id === id ? change(each) : each))
 	}
 
+	/** Lets go of what is kept about a download beside the list: whose it is, and its pictures. */
+	const forget = (id: DownloadId) => {
+		unsaved.delete(id)
+		for (const key of pictures.keys()) if (key.startsWith(`${id}:`)) pictures.delete(key)
+	}
+
 	/** Lists the download; one of the Private profile's (`privateTo`) is never written. */
 	const add = (download: SavedDownload, privateTo: ProfileId | null) => {
 		if (privateTo !== null) unsaved.set(download.id, privateTo)
-		downloads = [download, ...downloads.filter((each) => each.id !== download.id)].slice(0, MAX_DOWNLOADS)
+		const next = withDownload(downloads, download)
+		downloads = next.downloads
+		for (const id of next.dropped) forget(id)
 		changed(true)
 	}
 
@@ -322,8 +332,8 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 
 	const thumbnail = Effect.fn("Downloads.thumbnail")(function* (request: Request) {
 		const url = new URL(request.url)
-		const id = decodeURIComponent(url.pathname.slice(1))
-		const download = downloads.find((each) => each.id === id)
+		const id = thumbnailIdOf(url.pathname)
+		const download = id === undefined ? undefined : downloads.find((each) => each.id === id)
 		if (url.host !== "thumbnail" || download === undefined || download.state !== "Completed") {
 			return new Response(null, { status: 404 })
 		}
@@ -365,8 +375,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 	const remove = (id: DownloadId) => {
 		items.get(id)?.cancel()
 		downloads = downloads.filter((each) => each.id !== id)
-		unsaved.delete(id)
-		for (const key of pictures.keys()) if (key.startsWith(`${id}:`)) pictures.delete(key)
+		forget(id)
 		changed(true)
 	}
 
@@ -439,7 +448,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 						run: act(() => void runFork(openFile(download))),
 					}),
 					MenuItem.Action({
-						label: "Show in Finder",
+						label: revealLabel(process.platform),
 						run: act(() => desktop.reveal(download.path)),
 					}),
 					...(canRetry(download)

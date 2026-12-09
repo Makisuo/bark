@@ -6,7 +6,10 @@ import {
 	keptDownloads,
 	MAX_DOWNLOADS,
 	restoredDownloads,
+	revealLabel,
 	type SavedDownload,
+	thumbnailIdOf,
+	withDownload,
 } from "./download-files.ts"
 
 describe("freeName", () => {
@@ -83,5 +86,44 @@ describe("keptDownloads", () => {
 			unsaved,
 		)
 		expect(kept.map((each) => each.id)).toEqual(["public"])
+	})
+})
+
+describe("withDownload", () => {
+	it("puts the download on top, once", () => {
+		const next = withDownload(
+			[saved("a", "Completed", 1), saved("b", "Completed", 2)],
+			saved("b", "Completed", 3),
+		)
+		expect(next.downloads.map((each) => each.id)).toEqual(["b", "a"])
+		expect(next.dropped).toEqual([])
+	})
+
+	it("names the downloads that fall off the end of a full list", () => {
+		const full = Array.from({ length: MAX_DOWNLOADS }, (_, index) =>
+			saved(`old-${index}`, "Completed", index),
+		)
+		const next = withDownload(full, saved("new", "Completed", MAX_DOWNLOADS))
+		expect(next.downloads).toHaveLength(MAX_DOWNLOADS)
+		expect(next.downloads[0]?.id).toBe("new")
+		expect(next.dropped).toEqual([`old-${MAX_DOWNLOADS - 1}`])
+	})
+})
+
+describe("thumbnailIdOf", () => {
+	it("decodes the id a thumbnail's path names", () => {
+		expect(thumbnailIdOf("/abc%2D1")).toBe("abc-1")
+	})
+
+	it("has none for a path that is not encoded right", () => {
+		expect(thumbnailIdOf("/%E0%A4%A")).toBeUndefined()
+	})
+})
+
+describe("revealLabel", () => {
+	it("says Finder on macOS and Folder elsewhere", () => {
+		expect(revealLabel("darwin")).toBe("Show in Finder")
+		expect(revealLabel("win32")).toBe("Show in Folder")
+		expect(revealLabel("linux")).toBe("Show in Folder")
 	})
 })
