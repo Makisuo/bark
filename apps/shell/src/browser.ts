@@ -163,6 +163,7 @@ import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from ".
 import { buildMenu } from "./bark-menus.ts"
 import { makeDownloads } from "./downloads.ts"
 import { installWarnings } from "./extension-manifest.ts"
+import { agentControlOf, windowModeOf } from "./env.ts"
 import { Feedback } from "./feedback.ts"
 import { GitHub } from "./github.ts"
 import { Haptics } from "./haptics.ts"
@@ -411,12 +412,6 @@ const decodePicked = Schema.decodeUnknownOption(Schema.String)
 /** Where the GitHub CLI says how to sign in, for a Pull Requests folder with no sign-in to read with. */
 const GH_LOGIN_HELP = "https://cli.github.com/manual/gh_auth_login"
 
-/**
- * How the window shows: `background` opens it behind the current app without focus, `hidden` never
- * shows it. Both are for agents launched with `bark launch`; pages in a hidden window report themselves
- * hidden, so `background` is the default there.
- */
-const WINDOW_MODE = process.env.BARK_WINDOW
 /**
  * `BARK_DRAWN_BUTTONS=1` has a Bark run from this workspace on macOS draw its own window buttons, as it
  * does on Linux and Windows, with the traffic lights hidden, so that path (and hiding them) can be tried
@@ -682,6 +677,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const write = (file: string, text: string) => void runFork(storage.save(file, text))
 		const userData = desktop.path("userData")
+		const windowMode = yield* windowModeOf(process.env)
+		/** Shows a window as `BARK_WINDOW` says: in front, behind the current app, or not at all. */
+		const showIn = (shown: HostWindow) =>
+			Match.value(windowMode).pipe(
+				Match.when("shown", () => shown.show()),
+				Match.when("background", () => shown.showInactive()),
+				Match.when("hidden", () => undefined),
+				Match.exhaustive,
+			)
 		const layoutFile = join(userData, savedLayout.name)
 		const introFile = join(userData, savedIntro.name)
 		const themesFile = join(userData, savedThemes.name)
@@ -895,13 +899,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		let windowClosing = false
 		const tearingDown = () => windowClosing || window.isDestroyed()
+		const agentControl = yield* agentControlOf(process.env)
 		let agent: AgentState = {
 			// `BARK_CONTROL` decides for this launch alone, and saves nothing.
-			enabled:
-				process.env.BARK_CONTROL === "0"
-					? false
-					: process.env.BARK_CONTROL === "1" ||
-						savedAgent.read(yield* storage.load(agentFile, savedAgent.readable)),
+			enabled: Option.isSome(agentControl)
+				? agentControl.value
+				: savedAgent.read(yield* storage.load(agentFile, savedAgent.readable)),
 			clients: 0,
 			driving: [],
 		}
@@ -2708,9 +2711,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const showWindow = () => {
 			if (shown) return
 			shown = true
-			if (WINDOW_MODE === "hidden") return
-			if (WINDOW_MODE === "background") window.showInactive()
-			else window.show()
+			showIn(window)
 		}
 
 		/** The intro's cover is up: a window that waited for it shows, and a key pressed now skips it. */
@@ -4457,8 +4458,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			engine.loadUi(toolbar, littleArcQuery(id))
 			contents.load(url)
 			// Like the main window, it stays out of sight for agents' `hidden` and `background` launches.
-			if (WINDOW_MODE === "background") littleWindow.showInactive()
-			else if (WINDOW_MODE !== "hidden") littleWindow.show()
+			showIn(littleWindow)
 			contents.focus()
 			publish()
 		}
