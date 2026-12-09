@@ -6,6 +6,9 @@
  *
  * A write never leaves a file half written: it goes to a hidden file beside it, is flushed to disk, and
  * is renamed over the file in one step, so a crash or a full disk leaves the old file or the new one.
+ * Two steps use `node:fs`'s synchronous calls instead, on purpose: the rename (with its `.bak`), so
+ * nothing lands between checking for a newer write and renaming over it, and the whole of `saveNow`, the
+ * last save as a window or the browser goes, which must be on disk before it returns.
  * A profile file's write (`save`) keeps the version it replaces as `<name>.bak`, and reading one back
  * (`load`) falls back to it when the file cannot be read (`recovery.ts`).
  *

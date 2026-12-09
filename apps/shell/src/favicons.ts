@@ -21,7 +21,7 @@ const MAX_ICONS = 1000
 const MAX_ICON_CHARS = 8 * 1024 * 1024
 
 /** What a `bark-icon:` URL stands for: the icon's own URL, and for a web one who fetches it. */
-export interface IconSource<O> {
+interface IconSource<O> {
 	readonly src: string
 	/** The owner whose session fetches a web icon; `undefined` for a `data:` one. */
 	readonly owner: O | undefined
