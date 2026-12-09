@@ -161,6 +161,7 @@ import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from ".
 import { buildMenu } from "./bark-menus.ts"
 import { makeDownloads } from "./downloads.ts"
 import { installWarnings } from "./extension-manifest.ts"
+import { makeImportSheet } from "./imports.ts"
 import { agentControlOf, windowModeOf } from "./env.ts"
 import { Feedback } from "./feedback.ts"
 import { changedLayout, keptSearchEngine, type LayoutPrefs } from "./layout-prefs.ts"
@@ -890,16 +891,24 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let profile!: Profile
 		/** The last profile on screen that was not the Private one, which `publicProfile` falls back to. */
 		let lastPublic: ProfileId = savedProfiles.active
-		/** How far the import from Arc is while its sheet or the onboarding is open or animating away. */
-		let arcImport: ArcImport | null = null
-		/** Bumped on every open of the sheet, so a slow read for an earlier one is dropped. */
-		let arcScan = 0
-		/** Whether an import is running: the sheet can close meanwhile, and opening it shows its progress. */
-		let arcImporting = false
-		/** How far the import from Chrome and its kind is, as `arcImport` is for Arc's. */
-		let chromiumImport: ChromiumImport | null = null
-		let chromiumScan = 0
-		let chromiumImporting = false
+		/** The import from Arc, its sheet and the onboarding's step (`imports.ts`). */
+		const arcImport = yield* makeImportSheet<ArcImport>({
+			tag: "ArcImport",
+			scanning: ArcImport.cases.Scanning.make({}),
+			scan: () => arc.readLibrary(new Set(profile.session.extensions.list().map(({ id }) => id))),
+			overlay: () => overlay,
+			overlayExiting: () => overlayExiting,
+			publish: () => publish(),
+		})
+		/** The import from Chrome and its kind, as `arcImport` is Arc's. */
+		const chromiumImport = yield* makeImportSheet<ChromiumImport>({
+			tag: "ChromiumImport",
+			scanning: ChromiumImport.cases.Scanning.make({}),
+			scan: () => chromium.scan,
+			overlay: () => overlay,
+			overlayExiting: () => overlayExiting,
+			publish: () => publish(),
+		})
 		/**
 		 * Set once the window starts to close. Its views go with it, and each tab's `destroyed` follows the
 		 * window's own: closing those tabs one by one would touch the destroyed window, and saving after
@@ -1114,11 +1123,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			themes: allThemes(themes),
 			themeId: activeTheme(themes).id,
 			appearance: appearance(),
-			arcImport:
-				arcImport?._tag === "Ready"
-					? ArcImport.cases.Ready.make({ library: shownLibrary(arcImport.library) })
-					: arcImport,
-			chromiumImport,
+			arcImport: shownArcImport(arcImport.progress()),
+			chromiumImport: chromiumImport.progress(),
 			groups: groupsShown(),
 			liveFolders: profiles.flatMap((each) =>
 				each.liveFolders.map((folder) => ({ ...folder, profile: each.id })),
@@ -1197,6 +1203,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				toast: little.toast,
 			}
 		}
+
+		/** The import from Arc as the sheet shows it, with Arc's library's icons served by the shell. */
+		const shownArcImport = (progress: ArcImport | null) =>
+			progress?._tag === "Ready"
+				? ArcImport.cases.Ready.make({ library: shownLibrary(progress.library) })
+				: progress
 
 		/** Arc's library with its icons served by the shell, as the tabs' are. */
 		const shownLibrary = (library: ArcLibrary): ArcLibrary => {
@@ -2446,8 +2458,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlayDeadline.cancel()
 			overlayExiting = false
 			stackOverlay()
-			if (!arcImporting) arcImport = null
-			if (!chromiumImporting) chromiumImport = null
+			arcImport.forget()
+			chromiumImport.forget()
 			// Lowered under the UI's view, it covers the window again, ready for the next overlay.
 			if (overlayFits === "FindBar") {
 				overlayFits = "Window"
@@ -4828,59 +4840,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const setArchiveAfter = (after: ArchiveAfter) =>
 			void runFork(archiveStore.setAfter(profile.id, after).pipe(Effect.andThen(publishState)))
 
-		/** Whether what is over the page shows the import from Arc: its sheet, or the onboarding's step. */
-		const showsArcImport = () =>
-			overlay?._tag === "ArcImport" || (overlay?._tag === "Intro" && overlay.onboarding)
-
-		/** Reads Arc for whichever of them is open, unless an import is running, whose progress it shows. */
-		const scanArc = () => {
-			if (arcImporting) return
-			const scan = ++arcScan
-			arcImport = ArcImport.cases.Scanning.make({})
-			publish()
-			const installed = new Set(profile.session.extensions.list().map(({ id }) => id))
-			runFork(
-				arc.readLibrary(installed).pipe(
-					Effect.map((found) => {
-						if (scan !== arcScan || arcImporting || !showsArcImport()) return
-						arcImport = found
-						publish()
-					}),
-				),
-			)
-		}
-
 		/** Opens the sheet that imports from Arc and reads Arc into it, or shows the import that is running. */
 		const openArcImport = () => {
 			openOverlay(Overlay.cases.ArcImport.make({}))
-			scanArc()
-		}
-
-		/** Whether what is over the page shows the import from Chrome and its kind: its sheet, or the onboarding. */
-		const showsChromiumImport = () =>
-			overlay?._tag === "ChromiumImport" || (overlay?._tag === "Intro" && overlay.onboarding)
-
-		/** Looks for Chrome and its kind for whichever of them is open, unless an import is running. */
-		const scanChromium = () => {
-			if (chromiumImporting) return
-			const scan = ++chromiumScan
-			chromiumImport = ChromiumImport.cases.Scanning.make({})
-			publish()
-			runFork(
-				chromium.scan.pipe(
-					Effect.map((found) => {
-						if (scan !== chromiumScan || chromiumImporting || !showsChromiumImport()) return
-						chromiumImport = found
-						publish()
-					}),
-				),
-			)
+			arcImport.rescan()
 		}
 
 		/** Opens the sheet that imports from Chrome and its kind and looks for them, or shows the running import. */
 		const openChromiumImport = () => {
 			openOverlay(Overlay.cases.ChromiumImport.make({}))
-			scanChromium()
+			chromiumImport.rescan()
 		}
 
 		/**
@@ -4890,8 +4859,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const playIntro = (onboarding: boolean) => {
 			openOverlay(Overlay.cases.Intro.make({ onboarding }))
 			if (onboarding) {
-				scanArc()
-				scanChromium()
+				arcImport.rescan()
+				chromiumImport.rescan()
 			}
 		}
 
@@ -4902,17 +4871,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * that fails is a problem the sheet lists; the other still comes over.
 		 */
 		const importFromChromium = (selection: ChromiumSelection) => {
-			if (chromiumImport?._tag !== "Ready" || chromiumImporting || profile.private) return
-			const source = chromiumImport.profiles.find(({ id }) => id === selection.profileId)
+			const scanned = chromiumImport.progress()
+			if (scanned?._tag !== "Ready" || chromiumImport.importing() || profile.private) return
+			const source = scanned.profiles.find(({ id }) => id === selection.profileId)
 			if (source === undefined) return
 			// Everything goes to the profile on screen now, even if another is switched to meanwhile.
 			const target = profile
-			const progress = (step: ChromiumImportStep) => {
-				chromiumImport = ChromiumImport.cases.Importing.make({ step })
-				publish()
-			}
+			const progress = (step: ChromiumImportStep) =>
+				chromiumImport.setProgress(ChromiumImport.cases.Importing.make({ step }))
 			const present = () => !tearingDown() && profiles.includes(target)
-			chromiumImporting = true
 			const program = Effect.gen(function* () {
 				const problems: Array<string> = []
 				let pinned = 0
@@ -4957,25 +4924,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						history = target.history.filter(({ url }) => !before.has(url)).length
 					}
 				}
-				chromiumImport = ChromiumImport.cases.Done.make({
-					browser: source.browser,
-					pinned,
-					skipped,
-					history,
-					problems,
-				})
-			}).pipe(
-				Effect.ensuring(
-					Effect.sync(() => {
-						chromiumImporting = false
-						// The sheet was closed while the import ran: there is nothing left to show.
-						if (!showsChromiumImport() && !overlayExiting) chromiumImport = null
-						publish()
+				chromiumImport.setProgress(
+					ChromiumImport.cases.Done.make({
+						browser: source.browser,
+						pinned,
+						skipped,
+						history,
+						problems,
 					}),
-				),
-				Effect.withSpan("Browser.importFromChromium"),
-			)
-			runFork(program)
+				)
+			}).pipe(Effect.withSpan("Browser.importFromChromium"))
+			chromiumImport.run(program)
 		}
 
 		/**
@@ -4987,8 +4946,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * sheet lists; the rest still comes over.
 		 */
 		const importFromArc = (selection: ArcSelection) => {
-			if (arcImport?._tag !== "Ready" || arcImporting || profile.private) return
-			const library: ArcLibrary = arcImport.library
+			const scanned = arcImport.progress()
+			if (scanned?._tag !== "Ready" || arcImport.importing() || profile.private) return
+			const library: ArcLibrary = scanned.library
 			// Favorites, and a space no profile is named after, go to the profile on screen now, even if
 			// another is switched to meanwhile.
 			const target = profile
@@ -5024,11 +4984,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				newSpaces.length * extensionsChosen.length +
 				1
 			let finished = 0
-			const progress = (step: ArcImportStep) => {
-				arcImport = ArcImport.cases.Importing.make({ step, finished, total })
-				publish()
-			}
-			arcImporting = true
+			const progress = (step: ArcImportStep) =>
+				arcImport.setProgress(ArcImport.cases.Importing.make({ step, finished, total }))
 			const program = Effect.gen(function* () {
 				const problems: Array<string> = []
 				if (newSpaces.length > 0) {
@@ -5142,26 +5099,19 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						pinned += items.length
 					}
 				}
-				arcImport = ArcImport.cases.Done.make({
-					favorites,
-					pinned,
-					profiles: made.size,
-					skipped: plan.skipped,
-					cookies,
-					extensions: installed.size,
-					problems,
-				})
-			}).pipe(
-				Effect.ensuring(
-					Effect.sync(() => {
-						arcImporting = false
-						// The sheet was closed while the import ran: there is nothing left to show.
-						if (!showsArcImport() && !overlayExiting) arcImport = null
-						publish()
+				arcImport.setProgress(
+					ArcImport.cases.Done.make({
+						favorites,
+						pinned,
+						profiles: made.size,
+						skipped: plan.skipped,
+						cookies,
+						extensions: installed.size,
+						problems,
 					}),
-				),
-			)
-			runFork(program)
+				)
+			})
+			arcImport.run(program)
 		}
 
 		const run = (command: ShellCommand) =>
@@ -6265,8 +6215,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		// The first launch's onboarding offers what Arc and Chrome and its kind have, so both are read while
 		// the intro plays.
 		if (introduces) {
-			scanArc()
-			scanChromium()
+			arcImport.rescan()
+			chromiumImport.rescan()
 		}
 		// Links from other apps, the one that launched Bark first, each in a Little Arc of its own.
 		incomingLinks.take(openLittleArc)
