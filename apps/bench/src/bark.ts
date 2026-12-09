@@ -14,13 +14,21 @@ import {
 	ShellCommand,
 } from "@bark/protocol"
 import { Data, Deferred, Effect, FileSystem, Option, PubSub, Schedule, Schema, Scope, Stream } from "effect"
-import { HttpClient, HttpClientResponse } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { createRequire } from "node:module"
 import { join } from "node:path"
 import { encodeSavedProfiles, profileDir } from "../../shell/src/profiles.ts"
 import { savedIntro, savedTabs } from "../../shell/src/saved.ts"
-import { type Cdp, CdpError, type CdpEvent, type CdpParams, connect, evaluate } from "./cdp.ts"
+import {
+	type Cdp,
+	CdpError,
+	type CdpEvent,
+	type CdpParams,
+	connect,
+	evaluate,
+	findTargets,
+	sendCommand,
+} from "./cdp.ts"
 import { MAIN_PROBE, PAGE_BINDING, PAGE_PROBE, UI_BINDING, UI_PROBE } from "./probes.ts"
 
 export const SHELL_DIR = join(import.meta.dirname, "../../shell")
@@ -108,7 +116,6 @@ const Numbers = Schema.Array(Schema.Finite)
 /** BOUNDARY: what the UI's probe gives back when it stops recording. */
 const Stopped = Schema.Struct({ frames: Numbers, states: Schema.Finite, bytes: Schema.Finite })
 const Point = Schema.NullOr(Schema.Tuple([Schema.Finite, Schema.Finite]))
-const encodeCommand = Schema.encodeSync(ShellCommand)
 const decodeState = Schema.decodeUnknownEffect(BrowserState)
 
 /** What a detailed trace records: enough for Perfetto to show where each frame's time went. */
@@ -139,9 +146,6 @@ const AttachedToTarget = Schema.Struct({
 	waitingForDebugger: Schema.Boolean,
 })
 const decodeAttached = Schema.decodeUnknownOption(AttachedToTarget)
-
-/** BOUNDARY: one of Chromium's `/json/list` targets. */
-const Target = Schema.Struct({ type: Schema.String, url: Schema.String, webSocketDebuggerUrl: Schema.String })
 
 /**
  * Bark's renderers and the memory of all its processes, from `ps -A -o pid=,ppid=,rss=,command=`: the
@@ -240,32 +244,6 @@ const firstMatch = Effect.fn("Bark.firstMatch")(function* <E>(
 	)
 })
 
-/** The UI's view, and Chromium's endpoint for the browser, once Bark has opened them. */
-const findTargets = Effect.fn("Bark.findTargets")(function* (profile: string) {
-	const fs = yield* FileSystem.FileSystem
-	const http = yield* HttpClient.HttpClient
-	return yield* Effect.gen(function* () {
-		// Chromium writes the port it took, and the browser's path, once its DevTools server is up.
-		const [port, browserPath] = (yield* fs.readFileString(join(profile, "DevToolsActivePort"))).split(
-			"\n",
-		)
-		if (port === undefined || browserPath === undefined)
-			return yield* new BenchError({ message: "no port yet" })
-		const targets = yield* http
-			.get(`http://127.0.0.1:${port}/json/list`)
-			.pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Target))))
-		const ui = targets.find((target) => target.type === "page" && target.url.endsWith("/index.html"))
-		if (ui === undefined) return yield* new BenchError({ message: "the UI has not loaded yet" })
-		return { ui: ui.webSocketDebuggerUrl, browser: `ws://127.0.0.1:${port}${browserPath.trim()}` }
-	}).pipe(
-		Effect.retry({ schedule: Schedule.spaced("100 millis") }),
-		Effect.timeoutOrElse({
-			duration: STARTUP_TIMEOUT,
-			orElse: () => Effect.fail(new BenchError({ message: "Bark's UI did not come up" })),
-		}),
-	)
-})
-
 /** Starts Bark in a fresh profile seeded with `profiles`, for the length of the scope. */
 export const launch = Effect.fn("Bark.launch")(function* (profiles: ReadonlyArray<SeedProfile>) {
 	const fs = yield* FileSystem.FileSystem
@@ -293,7 +271,7 @@ export const launch = Effect.fn("Bark.launch")(function* (profiles: ReadonlyArra
 		),
 	)
 	const inspector = yield* firstMatch(child.stderr, /Debugger listening on (ws:\/\/\S+)/)
-	const targets = yield* findTargets(dir)
+	const targets = yield* findTargets(dir, STARTUP_TIMEOUT)
 	const ui = yield* connect(targets.ui)
 	const browser = yield* connect(targets.browser)
 	const main = yield* connect(inspector)
@@ -596,10 +574,7 @@ export const launch = Effect.fn("Bark.launch")(function* (profiles: ReadonlyArra
 	)
 
 	const bark: Bark = {
-		send: (command) =>
-			evaluate(ui, `window.bark.send(${JSON.stringify(encodeCommand(command))})`, Schema.Unknown).pipe(
-				Effect.asVoid,
-			),
+		send: (command) => sendCommand(ui, command).pipe(Effect.asVoid),
 		state,
 		until,
 		loaded,

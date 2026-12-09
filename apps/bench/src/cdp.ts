@@ -2,8 +2,11 @@
  * A Chrome DevTools Protocol connection over a WebSocket: Chromium's (a page, or the browser with flat
  * sessions for its pages) or Node's inspector (Electron's main process), which speak the same framing.
  */
-import { Data, Deferred, Effect, Option, PubSub, Schema } from "effect"
+import { ShellCommand } from "@bark/protocol"
+import { Data, Deferred, type Duration, Effect, FileSystem, Option, PubSub, Schedule, Schema } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
 import * as Socket from "effect/socket/Socket"
+import { join } from "node:path"
 
 export class CdpError extends Data.TaggedError("CdpError")<{ readonly message: string }> {}
 
@@ -183,3 +186,45 @@ export const evaluate = <A>(
 				)
 			}),
 		)
+
+/** BOUNDARY: one of Chromium's `/json/list` targets. */
+const Target = Schema.Struct({ type: Schema.String, url: Schema.String, webSocketDebuggerUrl: Schema.String })
+
+/**
+ * The DevTools addresses of a Bark started with `--remote-debugging-port=0` in `profile`: its UI's view,
+ * and Chromium's endpoint for the browser. Chromium writes the port it took and the browser's path to
+ * `DevToolsActivePort` once its DevTools server is up, and the UI is listed once it has loaded, so this
+ * asks again until both are there, for at most `timeout`.
+ */
+export const findTargets = Effect.fn("Cdp.findTargets")(function* (
+	profile: string,
+	timeout: Duration.Input = "30 seconds",
+) {
+	const fs = yield* FileSystem.FileSystem
+	const http = yield* HttpClient.HttpClient
+	return yield* Effect.gen(function* () {
+		const [port, browserPath] = (yield* fs.readFileString(join(profile, "DevToolsActivePort"))).split(
+			"\n",
+		)
+		if (port === undefined || browserPath === undefined)
+			return yield* new CdpError({ message: "no DevTools port yet" })
+		const targets = yield* http
+			.get(`http://127.0.0.1:${port}/json/list`)
+			.pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Target))))
+		const ui = targets.find((target) => target.type === "page" && target.url.endsWith("/index.html"))
+		if (ui === undefined) return yield* new CdpError({ message: "the UI has not loaded yet" })
+		return { ui: ui.webSocketDebuggerUrl, browser: `ws://127.0.0.1:${port}${browserPath.trim()}` }
+	}).pipe(
+		Effect.retry({ schedule: Schedule.spaced("100 millis") }),
+		Effect.timeoutOrElse({
+			duration: timeout,
+			orElse: () => Effect.fail(new CdpError({ message: "Bark's UI did not come up" })),
+		}),
+	)
+})
+
+const encodeCommand = Schema.encodeSync(ShellCommand)
+
+/** Sends `command` from the UI's view, as the sidebar does through its bridge. */
+export const sendCommand = (ui: Cdp, command: ShellCommand) =>
+	evaluate(ui, `window.bark.send(${JSON.stringify(encodeCommand(command))})`, Schema.Unknown)

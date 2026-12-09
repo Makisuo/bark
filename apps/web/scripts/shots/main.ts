@@ -21,12 +21,11 @@ import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Console, Data, Deferred, Effect, FileSystem, Layer, Schedule, Schema, Stream } from "effect"
-import { HttpClient, HttpClientResponse } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Socket from "effect/socket/Socket"
 import { createRequire } from "node:module"
 import { join } from "node:path"
-import { type Cdp, connect, evaluate } from "../../../bench/src/cdp.ts"
+import { type Cdp, connect, evaluate, findTargets, sendCommand } from "../../../bench/src/cdp.ts"
 import { type BarkClient, discover, makeClient, protocolLayer } from "../../../cli/src/client.ts"
 import { savedIntro, savedTabs } from "../../../shell/src/saved.ts"
 import { type SiteHost, siteIconUrl, Sites, siteTitle, siteUrl } from "./sites.ts"
@@ -53,8 +52,6 @@ const MARGIN = 10
 const ASK_INSET = 1
 
 class ShotsError extends Data.TaggedError("ShotsError")<{ readonly message: string }> {}
-
-const encodeCommand = Schema.encodeSync(ShellCommand)
 
 /** Electron's module, from Node's inspector: the main process is an ES module, so there is no require. */
 const ELECTRON = `process.getBuiltinModule("node:module").createRequire(process.cwd() + "/")("electron")`
@@ -109,30 +106,6 @@ const firstMatch = Effect.fn("Shots.firstMatch")(function* <E>(
 	)
 })
 
-const Target = Schema.Struct({ type: Schema.String, url: Schema.String, webSocketDebuggerUrl: Schema.String })
-
-/** The DevTools address of the UI's view, once Bark has opened it. */
-const findUi = Effect.fn("Shots.findUi")(function* (profile: string) {
-	const fs = yield* FileSystem.FileSystem
-	const http = yield* HttpClient.HttpClient
-	return yield* Effect.gen(function* () {
-		const [port] = (yield* fs.readFileString(join(profile, "DevToolsActivePort"))).split("\n")
-		if (port === undefined) return yield* new ShotsError({ message: "no DevTools port yet" })
-		const targets = yield* http
-			.get(`http://127.0.0.1:${port}/json/list`)
-			.pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Target))))
-		const ui = targets.find((target) => target.type === "page" && target.url.endsWith("/index.html"))
-		if (ui === undefined) return yield* new ShotsError({ message: "the UI has not loaded yet" })
-		return ui.webSocketDebuggerUrl
-	}).pipe(
-		Effect.retry({ schedule: Schedule.spaced("100 millis") }),
-		Effect.timeoutOrElse({
-			duration: "30 seconds",
-			orElse: () => Effect.fail(new ShotsError({ message: "Bark's UI did not come up" })),
-		}),
-	)
-})
-
 /** Starts Bark in `profile`, for the length of the scope, and connects to its UI and its main process. */
 const launch = Effect.fn("Shots.launch")(function* (profile: string) {
 	const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -158,7 +131,7 @@ const launch = Effect.fn("Shots.launch")(function* (profile: string) {
 		),
 	)
 	const inspector = yield* firstMatch(child.stderr, /Debugger listening on (ws:\/\/\S+)/)
-	const ui = yield* connect(yield* findUi(profile))
+	const ui = yield* connect((yield* findTargets(profile)).ui)
 	const main = yield* connect(inspector)
 	return { ui, main, pid: Number(child.pid) }
 })
@@ -222,8 +195,7 @@ const shots = Effect.gen(function* () {
 			`(() => { const { app, BaseWindow, nativeTheme } = ${ELECTRON}; const window = BaseWindow.getAllWindows()[0]; ${body} })()`,
 			value,
 		)
-	const send = (command: ShellCommand) =>
-		evaluate(ui, `window.bark.send(${JSON.stringify(encodeCommand(command))})`, Schema.Unknown)
+	const send = (command: ShellCommand) => sendCommand(ui, command)
 	const shown = (cdp: Cdp, expression: string, what: string) =>
 		evaluate(cdp, expression, Schema.Boolean).pipe(
 			Effect.filterOrFail(
