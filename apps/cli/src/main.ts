@@ -182,7 +182,7 @@ const optional = <A>(option: Option.Option<A>) => Option.getOrUndefined(option)
 /** One command per request: the CLI half of the contract `COMMANDS` is for MCP. */
 const COMMAND_FOR = {
 	state: Command.make("state", {}, () =>
-		run((client) => client.state({})).pipe(
+		run((client) => client("state", {})).pipe(
 			Effect.flatMap((state) =>
 				print(state, () => {
 					const groupOf = new Map(
@@ -205,7 +205,7 @@ const COMMAND_FOR = {
 
 	watch: Command.make("watch", {}, () =>
 		run((client) =>
-			client.watch({}).pipe(
+			client("watch", {}).pipe(
 				Stream.runForEach((state) =>
 					Console.log(
 						JSON.stringify({
@@ -242,27 +242,27 @@ const COMMAND_FOR = {
 		},
 		({ url, background, zone, group }) =>
 			run((client) =>
-				client.tab_open({ url, background, zone: optional(zone), group: optional(group) }),
+				client("tab_open", { url, background, zone: optional(zone), group: optional(group) }),
 			).pipe(Effect.flatMap(printStatus)),
 	).pipe(Command.withDescription("Open a tab and wait for it to load")),
 
 	tab_select: Command.make(
 		"switch",
 		{ id: Argument.String("tab").pipe(Argument.withSchema(TabId)) },
-		({ id }) => run((client) => client.tab_select({ tab: id })).pipe(Effect.flatMap(printStatus)),
+		({ id }) => run((client) => client("tab_select", { tab: id })).pipe(Effect.flatMap(printStatus)),
 	).pipe(Command.withDescription("Switch to a tab")),
 
 	tab_close: Command.make(
 		"close",
 		{ id: Argument.String("tab").pipe(Argument.withSchema(TabId), Argument.optional) },
 		({ id }) =>
-			run((client, tab) => client.tab_close({ tab: Option.getOrElse(id, () => tab.tab) })).pipe(
+			run((client, tab) => client("tab_close", { tab: Option.getOrElse(id, () => tab.tab) })).pipe(
 				Effect.andThen(printOk),
 			),
 	).pipe(Command.withDescription("Close a tab (default: --tab, else the active one)")),
 
 	tab_navigate: Command.make("goto", { url: Argument.String("url"), timeout }, ({ url, timeout: ms }) =>
-		run((client, tab) => client.tab_navigate({ ...tab, url, timeout: optional(ms) })).pipe(
+		run((client, tab) => client("tab_navigate", { ...tab, url, timeout: optional(ms) })).pipe(
 			Effect.flatMap(printStatus),
 		),
 	).pipe(Command.withAlias("navigate"), Command.withDescription("Load a URL in the tab")),
@@ -276,7 +276,7 @@ const COMMAND_FOR = {
 			timeout,
 		},
 		({ go, timeout: ms }) =>
-			run((client, tab) => client.tab_history({ ...tab, go, timeout: optional(ms) })).pipe(
+			run((client, tab) => client("tab_history", { ...tab, go, timeout: optional(ms) })).pipe(
 				Effect.flatMap(printStatus),
 			),
 	).pipe(Command.withDescription("Go back, forward, reload or reload-ignoring-cache")),
@@ -284,7 +284,8 @@ const COMMAND_FOR = {
 	tab_move: Command.make(
 		"move",
 		{ zone: Argument.Literals("zone", TabZone.literals), index: Flag.Int("index").pipe(Flag.optional) },
-		({ zone, index }) => run((client, tab) => client.tab_move({ ...tab, zone, index: optional(index) })),
+		({ zone, index }) =>
+			run((client, tab) => client("tab_move", { ...tab, zone, index: optional(index) })),
 	).pipe(Command.withDescription("Move the tab to Favorite, Pinned or Today")),
 
 	group_create: Command.make(
@@ -295,7 +296,7 @@ const COMMAND_FOR = {
 			tabs: Argument.String("tab").pipe(Argument.withSchema(TabId), Argument.variadic()),
 		},
 		({ name, color, tabs }) =>
-			run((client) => client.group_create({ name, color: optional(color), tabs })).pipe(
+			run((client) => client("group_create", { name, color: optional(color), tabs })).pipe(
 				Effect.flatMap((group) => print(group, () => group.id)),
 			),
 	).pipe(
@@ -308,23 +309,23 @@ const COMMAND_FOR = {
 			group: Argument.String("group").pipe(Argument.withSchema(GroupId)),
 			tabs: Argument.String("tab").pipe(Argument.withSchema(TabId), Argument.variadic({ min: 1 })),
 		},
-		({ group, tabs }) => run((client) => client.group_add({ group, tabs })),
+		({ group, tabs }) => run((client) => client("group_add", { group, tabs })),
 	).pipe(Command.withDescription("Put tabs in a group")),
 
 	group_ungroup: Command.make(
 		"ungroup",
 		{ tabs: Argument.String("tab").pipe(Argument.withSchema(TabId), Argument.variadic({ min: 1 })) },
-		({ tabs }) => run((client) => client.group_ungroup({ tabs })),
+		({ tabs }) => run((client) => client("group_ungroup", { tabs })),
 	).pipe(Command.withDescription("Take tabs out of their group")),
 
 	group_close: Command.make(
 		"group-close",
 		{ group: Argument.String("group").pipe(Argument.withSchema(GroupId)) },
-		({ group }) => run((client) => client.group_close({ group })).pipe(Effect.andThen(printOk)),
+		({ group }) => run((client) => client("group_close", { group })).pipe(Effect.andThen(printOk)),
 	).pipe(Command.withDescription("Close a group and every tab in it")),
 
 	action_list: Command.make("actions", {}, () =>
-		run((client) => client.action_list({})).pipe(
+		run((client) => client("action_list", {})).pipe(
 			Effect.flatMap((actions) =>
 				print(actions, () =>
 					actions
@@ -339,7 +340,7 @@ const COMMAND_FOR = {
 	).pipe(Command.withDescription("The browser's actions ('-' cannot run now)")),
 
 	action_run: Command.make("action", { id: Argument.Literals("id", ActionId.literals) }, ({ id }) =>
-		run((client) => client.action_run({ id })),
+		run((client) => client("action_run", { id })),
 	).pipe(Command.withDescription("Run a browser action, as its menu item would")),
 
 	site_permission: Command.make(
@@ -349,7 +350,7 @@ const COMMAND_FOR = {
 			setting: Argument.Literals("setting", PermissionSetting.literals),
 		},
 		({ permission, setting }) =>
-			run((client, tab) => client.site_permission({ ...tab, permission, setting })),
+			run((client, tab) => client("site_permission", { ...tab, permission, setting })),
 	).pipe(
 		Command.withDescription(
 			"Set the site's Camera, Microphone, Location, Notifications or Apps (opening links in other apps)",
@@ -359,35 +360,35 @@ const COMMAND_FOR = {
 	site_mute: Command.make(
 		"mute",
 		{ off: Flag.Boolean("off").pipe(Flag.withDescription("Unmute instead"), Flag.withDefault(false)) },
-		({ off }) => run((client, tab) => client.site_mute({ ...tab, muted: !off })),
+		({ off }) => run((client, tab) => client("site_mute", { ...tab, muted: !off })),
 	).pipe(Command.withDescription("Mute the tab (--off to unmute)")),
 
 	site_zoom: Command.make(
 		"zoom",
 		{ direction: Argument.Literals("direction", ZoomDirection.literals) },
-		({ direction }) => run((client, tab) => client.site_zoom({ ...tab, direction })),
+		({ direction }) => run((client, tab) => client("site_zoom", { ...tab, direction })),
 	).pipe(Command.withDescription("Zoom In, Out or Reset")),
 
 	site_clear_data: Command.make("clear-site-data", {}, () =>
-		run((client, tab) => client.site_clear_data(tab)),
+		run((client, tab) => client("site_clear_data", tab)),
 	).pipe(Command.withDescription("Clear the site's cookies and storage (asks the user)")),
 
 	extension_install: Command.make("install-extension", { id: Argument.String("id") }, ({ id }) =>
-		run((client) => client.extension_install({ id })),
+		run((client) => client("extension_install", { id })),
 	).pipe(Command.withDescription("Install from the Chrome Web Store (asks the user)")),
 
 	extension_uninstall: Command.make("uninstall-extension", { id: Argument.String("id") }, ({ id }) =>
-		run((client) => client.extension_uninstall({ id })),
+		run((client) => client("extension_uninstall", { id })),
 	).pipe(Command.withDescription("Uninstall an extension (asks the user)")),
 
 	extension_pin: Command.make(
 		"pin-extension",
 		{ id: Argument.String("id"), off: Flag.Boolean("off").pipe(Flag.withDefault(false)) },
-		({ id, off }) => run((client) => client.extension_pin({ id, pinned: !off })),
+		({ id, off }) => run((client) => client("extension_pin", { id, pinned: !off })),
 	).pipe(Command.withDescription("Show the extension's button in the address bar (--off to hide)")),
 
 	extension_popup: Command.make("popup", { id: Argument.String("id") }, ({ id }) =>
-		run((client) => client.extension_popup({ id })).pipe(
+		run((client) => client("extension_popup", { id })).pipe(
 			Effect.flatMap((popup) =>
 				print(
 					popup,
@@ -399,7 +400,7 @@ const COMMAND_FOR = {
 	).pipe(Command.withDescription("Open an extension's toolbar popup, as clicking its button does")),
 
 	extension_popups: Command.make("popups", {}, () =>
-		run((client) => client.extension_popups({})).pipe(
+		run((client) => client("extension_popups", {})).pipe(
 			Effect.flatMap((popups) =>
 				print(
 					popups,
@@ -414,7 +415,7 @@ const COMMAND_FOR = {
 	extension_popup_close: Command.make(
 		"close-popup",
 		{ id: Argument.String("popup").pipe(Argument.withSchema(TabId)) },
-		({ id }) => run((client) => client.extension_popup_close({ tab: id })),
+		({ id }) => run((client) => client("extension_popup_close", { tab: id })),
 	).pipe(Command.withDescription("Close an extension's popup")),
 
 	extension_logs: Command.make(
@@ -436,7 +437,7 @@ const COMMAND_FOR = {
 				Effect.gen(function* () {
 					const root = yield* bark
 					const read = (since: number) =>
-						client.extension_logs({
+						client("extension_logs", {
 							id,
 							since,
 							level: Option.getOrElse(level, () => "debug" as const),
@@ -471,7 +472,7 @@ const COMMAND_FOR = {
 	),
 
 	downloads: Command.make("downloads", {}, () =>
-		run((client) => client.downloads({})).pipe(
+		run((client) => client("downloads", {})).pipe(
 			Effect.flatMap((downloads) =>
 				print(
 					downloads,
@@ -485,7 +486,7 @@ const COMMAND_FOR = {
 	).pipe(Command.withDescription("Downloads since Bark started")),
 
 	boost_list: Command.make("boosts", {}, () =>
-		run((client) => client.boost_list({})).pipe(
+		run((client) => client("boost_list", {})).pipe(
 			Effect.flatMap((boosts) =>
 				print(
 					boosts,
@@ -525,7 +526,7 @@ const COMMAND_FOR = {
 		},
 		({ site, css, js, zap, font, colors, tint, off, on }) =>
 			run((client) =>
-				client.boost_save({
+				client("boost_save", {
 					site,
 					enabled: off ? false : on ? true : undefined,
 					css: optional(css),
@@ -539,7 +540,7 @@ const COMMAND_FOR = {
 	).pipe(Command.withDescription("Make or change a site's boost (asks the user)")),
 
 	boost_delete: Command.make("unboost", { site: Argument.String("site") }, ({ site }) =>
-		run((client) => client.boost_delete({ site })),
+		run((client) => client("boost_delete", { site })),
 	).pipe(Command.withDescription("Delete a site's boost (asks the user)")),
 
 	snapshot: Command.make(
@@ -567,7 +568,7 @@ const COMMAND_FOR = {
 		({ interactive, compact, depth, ref: subtree, urls, output: file }) =>
 			Effect.gen(function* () {
 				const snapshot = yield* run((client, tab) =>
-					client.snapshot({
+					client("snapshot", {
 						...tab,
 						interactive,
 						compact,
@@ -584,7 +585,7 @@ const COMMAND_FOR = {
 	).pipe(Command.withDescription("The page's elements, with refs to act on")),
 
 	find: Command.make("find", { text: Argument.String("text") }, ({ text }) =>
-		run((client, tab) => client.find({ ...tab, text })).pipe(
+		run((client, tab) => client("find", { ...tab, text })).pipe(
 			Effect.tap(printSnapshot),
 			// Nothing found exits non-zero, as grep does.
 			Effect.tap((found) =>
@@ -596,7 +597,7 @@ const COMMAND_FOR = {
 	).pipe(Command.withDescription("Snapshot lines matching text or a /regex/")),
 
 	text: Command.make("text", { ref: Argument.String("ref").pipe(Argument.optional) }, ({ ref: element }) =>
-		run((client, tab) => client.text({ ...tab, ref: optional(element) })).pipe(
+		run((client, tab) => client("text", { ...tab, ref: optional(element) })).pipe(
 			Effect.flatMap((page) => print(page, () => page.text)),
 		),
 	).pipe(Command.withDescription("The page's visible text, or an element's")),
@@ -614,7 +615,7 @@ const COMMAND_FOR = {
 		({ output: file, full, ref: element }) =>
 			Effect.gen(function* () {
 				const png = yield* run((client, tab) =>
-					client.screenshot({ ...tab, fullPage: full, ref: optional(element) }),
+					client("screenshot", { ...tab, fullPage: full, ref: optional(element) }),
 				)
 				const path = Option.getOrElse(file, () => join(tmpdir(), `bark-screenshot-${Date.now()}.png`))
 				const fs = yield* FileSystem.FileSystem
@@ -632,12 +633,12 @@ const COMMAND_FOR = {
 		},
 		({ ref: element, right, double }) =>
 			run((client, tab) =>
-				client.click({ ...tab, ref: element, button: right ? "right" : "left", double }),
+				client("click", { ...tab, ref: element, button: right ? "right" : "left", double }),
 			).pipe(Effect.flatMap(printStatus)),
 	).pipe(Command.withDescription("Click an element")),
 
 	hover: Command.make("hover", { ref }, ({ ref: element }) =>
-		run((client, tab) => client.hover({ ...tab, ref: element })).pipe(Effect.flatMap(printStatus)),
+		run((client, tab) => client("hover", { ...tab, ref: element })).pipe(Effect.flatMap(printStatus)),
 	).pipe(Command.withDescription("Move the pointer over an element")),
 
 	fill: Command.make(
@@ -651,7 +652,7 @@ const COMMAND_FOR = {
 			),
 		},
 		({ ref: element, text, submit }) =>
-			run((client, tab) => client.fill({ ...tab, ref: element, text, submit })).pipe(
+			run((client, tab) => client("fill", { ...tab, ref: element, text, submit })).pipe(
 				Effect.flatMap(printStatus),
 			),
 	).pipe(Command.withDescription("Replace a field's text")),
@@ -668,7 +669,7 @@ const COMMAND_FOR = {
 		},
 		({ fields }) =>
 			run((client, tab) =>
-				client.fill_form({
+				client("fill_form", {
 					...tab,
 					fields: fields.map((field) => {
 						const at = field.indexOf("=")
@@ -681,18 +682,18 @@ const COMMAND_FOR = {
 	).pipe(Command.withDescription("Fill many fields at once: bark fill-form @e3=Ada @e5=true @e7=Large")),
 
 	type: Command.make("type", { text: Argument.String("text") }, ({ text }) =>
-		run((client, tab) => client.type({ ...tab, text })).pipe(Effect.flatMap(printStatus)),
+		run((client, tab) => client("type", { ...tab, text })).pipe(Effect.flatMap(printStatus)),
 	).pipe(Command.withDescription("Type into whatever has focus")),
 
 	press: Command.make("press", { key: Argument.String("key") }, ({ key }) =>
-		run((client, tab) => client.press({ ...tab, key })).pipe(Effect.flatMap(printStatus)),
+		run((client, tab) => client("press", { ...tab, key })).pipe(Effect.flatMap(printStatus)),
 	).pipe(Command.withDescription("Press a key or chord: Enter, Escape, Meta+a")),
 
 	select: Command.make(
 		"select",
 		{ ref, values: Argument.String("value").pipe(Argument.variadic({ min: 1 })) },
 		({ ref: element, values }) =>
-			run((client, tab) => client.select({ ...tab, ref: element, values })).pipe(
+			run((client, tab) => client("select", { ...tab, ref: element, values })).pipe(
 				Effect.flatMap(printStatus),
 			),
 	).pipe(Command.withDescription("Choose options in a select, by value or label")),
@@ -706,7 +707,7 @@ const COMMAND_FOR = {
 		},
 		({ ref: element, dx, dy }) =>
 			run((client, tab) =>
-				client.scroll({
+				client("scroll", {
 					...tab,
 					ref: optional(element),
 					dx: optional(dx),
@@ -720,7 +721,7 @@ const COMMAND_FOR = {
 		{ ref, files: Argument.String("file").pipe(Argument.variadic({ min: 1 })) },
 		({ ref: element, files }) =>
 			run((client, tab) =>
-				client.upload({ ...tab, ref: element, files: files.map((file) => resolve(file)) }),
+				client("upload", { ...tab, ref: element, files: files.map((file) => resolve(file)) }),
 			).pipe(Effect.flatMap(printStatus)),
 	).pipe(Command.withDescription("Set a file input's files (asks the user)")),
 
@@ -736,7 +737,7 @@ const COMMAND_FOR = {
 		},
 		({ text, gone, ref: element, load, ms, timeout: limit }) =>
 			run((client, tab) =>
-				client.wait({
+				client("wait", {
 					...tab,
 					text: optional(text),
 					textGone: optional(gone),
@@ -749,7 +750,7 @@ const COMMAND_FOR = {
 	).pipe(Command.withDescription("Wait for text, an element, the load, or a time")),
 
 	eval: Command.make("eval", { expression: Argument.String("expression") }, ({ expression }) =>
-		run((client, tab) => client.eval({ ...tab, expression })).pipe(
+		run((client, tab) => client("eval", { ...tab, expression })).pipe(
 			Effect.flatMap((json) => Console.log(json)),
 		),
 	).pipe(Command.withDescription("Run JavaScript in the page (asks the user)")),
@@ -762,7 +763,7 @@ const COMMAND_FOR = {
 		},
 		({ answer, text }) =>
 			run((client, tab) =>
-				client.dialog({ ...tab, accept: answer === "accept", text: optional(text) }),
+				client("dialog", { ...tab, accept: answer === "accept", text: optional(text) }),
 			).pipe(Effect.flatMap(printStatus)),
 	).pipe(Command.withDescription("Accept or dismiss an alert, confirm or prompt")),
 	screenshot_devices: Command.make(
@@ -806,7 +807,7 @@ const COMMAND_FOR = {
 					return { name: each, width, height }
 				})
 				const shots = yield* run((client, tab) =>
-					client.screenshot_devices({
+					client("screenshot_devices", {
 						...tab,
 						url: optional(url),
 						devices: Option.isSome(devices)
@@ -1012,7 +1013,7 @@ const COMMAND_FOR = {
 				const image = yield* readPicture(optional(flags.image))
 				const backgroundImage = yield* readPicture(optional(flags.backgroundImage))
 				const shot = yield* run((client, tab) =>
-					client.screenshot_styled({
+					client("screenshot_styled", {
 						...tab,
 						url: optional(flags.url),
 						device: optional(flags.device),
@@ -1094,7 +1095,7 @@ const COMMAND_FOR = {
 				if (reference) return yield* Console.log(apiReference())
 				const fs = yield* FileSystem.FileSystem
 				const code = file === "-" ? yield* readStdin : yield* fs.readFileString(file)
-				const result = yield* run((client) => client.run_code({ code, timeout: optional(limit) }))
+				const result = yield* run((client) => client("run_code", { code, timeout: optional(limit) }))
 				for (const line of result.logs) yield* Console.error(line)
 				if (result.images.length > 0) {
 					const dir = yield* fs.makeTempDirectory({ prefix: "bark-run-" })

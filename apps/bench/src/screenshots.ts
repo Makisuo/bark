@@ -156,7 +156,7 @@ const shots = Command.make(
 			const take = (config: Config) =>
 				Effect.gen(function* () {
 					const started = performance.now()
-					const result = yield* client.screenshot_devices({ ...config.request, url: target })
+					const result = yield* client("screenshot_devices", { ...config.request, url: target })
 					return { ms: performance.now() - started, shots: result }
 				})
 

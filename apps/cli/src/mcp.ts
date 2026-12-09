@@ -63,9 +63,7 @@ export const parseCaps = (input: string): Result.Result<ReadonlySet<ToolGroup>, 
 }
 
 /** Calls one request by its tag; the tag and its params were checked against the same group's schemas. */
-const call = (client: BarkClient, tag: ControlTag, params: RequestPayload) =>
-	// SAFETY: `params` was decoded by the tool's parameter schema, which is this request's payload schema.
-	(client[tag] as (payload: RequestPayload) => Effect.Effect<unknown, unknown>)(params)
+const call = (client: BarkClient, tag: McpTag, params: RequestPayload) => client(tag, params)
 
 const connection = (profile: string) => {
 	let current: { readonly client: BarkClient; readonly scope: Scope.Closeable } | undefined
@@ -87,7 +85,7 @@ const connection = (profile: string) => {
 		return closing === undefined ? Effect.void : Scope.close(closing.scope, Exit.void)
 	})
 
-	return (tag: ControlTag, params: RequestPayload) =>
+	return (tag: McpTag, params: RequestPayload) =>
 		open.pipe(
 			Effect.flatMap((client) => call(client, tag, params)),
 			Effect.catch((error) =>
@@ -125,7 +123,7 @@ const FromTab = Schema.Struct({ tab: TabId })
 const sessionTab = (send: ReturnType<typeof connection>) => {
 	let last: TabId | undefined
 
-	const remember = (tag: ControlTag, params: RequestPayload, success: unknown) => {
+	const remember = (tag: McpTag, params: RequestPayload, success: unknown) => {
 		if (Schema.is(FromTab)(success)) last = success.tab
 		else if (
 			(tag === "tab_close" || tag === "extension_popup_close") &&
@@ -134,7 +132,7 @@ const sessionTab = (send: ReturnType<typeof connection>) => {
 			last = params.tab === last ? undefined : last
 	}
 
-	return (tag: ControlTag, params: RequestPayload) => {
+	return (tag: McpTag, params: RequestPayload) => {
 		const attempt = (payload: RequestPayload) =>
 			send(tag, payload).pipe(
 				Effect.tap((success) => Effect.sync(() => remember(tag, payload, success))),

@@ -286,9 +286,9 @@ const shots = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const opened = yield* Effect.forEach(
 				["flights.example", "stays.example", "weather.example"] as const,
-				(host) => agent.tab_open({ url: siteUrl(host), background: true }),
+				(host) => agent("tab_open", { url: siteUrl(host), background: true }),
 			)
-			yield* agent.group_create({
+			yield* agent("group_create", {
 				name: "Lisbon research",
 				color: "Purple",
 				tabs: opened.map((page) => page.tab),
@@ -356,15 +356,16 @@ const shots = Effect.gen(function* () {
 				),
 			)
 			const before = new Set((yield* windows).map((each) => each.id))
-			const signIn = yield* agent.tab_open({ url: siteUrl("accounts.example"), background: true })
-			const snapshot = yield* agent.snapshot({ tab: signIn.tab, interactive: true })
+			const signIn = yield* agent("tab_open", { url: siteUrl("accounts.example"), background: true })
+			const snapshot = yield* agent("snapshot", { tab: signIn.tab, interactive: true })
 			const password = /"Password" \[ref=(e\d+)\]/.exec(snapshot.snapshot)?.[1]
 			if (password === undefined)
 				return yield* new ShotsError({ message: `no password field in:\n${snapshot.snapshot}` })
 			// The agent waits on the answer, which nobody gives: it is let go when the pictures are taken.
-			yield* agent
-				.fill({ tab: signIn.tab, ref: password, text: "correct horse" })
-				.pipe(Effect.ignore, Effect.forkScoped)
+			yield* agent("fill", { tab: signIn.tab, ref: password, text: "correct horse" }).pipe(
+				Effect.ignore,
+				Effect.forkScoped,
+			)
 			const question = yield* windows.pipe(
 				Effect.flatMap((all) => {
 					const asked = all.find((each) => !before.has(each.id))
