@@ -41,6 +41,7 @@ import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { type Glyph, Icon } from "./Icon.ts"
+import { CHECK_MS } from "./motion.ts"
 import { closeOverlay, finishExit, SITE_EXIT_MS, WaitForExit, waitForExit } from "./overlay-exit.ts"
 import { Spark } from "./Spark.ts"
 import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
@@ -118,7 +119,7 @@ const SiteControlsDef = Html.component({
 
 type H = Component.Helper<typeof SiteControlsDef>
 
-/** How long a top-row button shows its check, as the address bar's copy button does. */
+/** How long a top-row button shows its check (`CHECK_MS`), as the address bar's copy button does. */
 class WaitAfterFeedback extends Command.Service<WaitAfterFeedback>()("site/WaitAfterFeedback", {
 	args: {},
 	success: SiteControlsMessage,
@@ -127,7 +128,7 @@ class WaitAfterFeedback extends Command.Service<WaitAfterFeedback>()("site/WaitA
 }) {
 	static readonly layer = this.toLayer(
 		Effect.succeed(() =>
-			Effect.sleep("1500 millis").pipe(Effect.as(SiteControlsMessage.CompletedWaitAfterFeedback())),
+			Effect.sleep(CHECK_MS).pipe(Effect.as(SiteControlsMessage.CompletedWaitAfterFeedback())),
 		),
 	)
 }

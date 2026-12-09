@@ -63,6 +63,7 @@ import { Effect, Layer, Match, Option, Queue, Schema, Stream } from "effect"
 import { AgentOrb, type OrbLook } from "./AgentOrb.ts"
 import { Favicon, type Glyph, Icon, Mark, ProfileMark } from "./Icon.ts"
 import { isMac, shortcutKeys } from "./keys.ts"
+import { CHECK_MS, reducedMotion } from "./motion.ts"
 import { silent } from "./overlay-exit.ts"
 import { Spark } from "./Spark.ts"
 import { problemText } from "./page-problem.ts"
@@ -286,16 +287,25 @@ const SETTLE_MS = 460
 const SETTLE_EASE = "cubic-bezier(0.22, 1, 0.36, 1)"
 /** `SETTLE_EASE`'s slope where it starts: how much faster than its average it begins. */
 const SETTLE_EASE_START = 1 / 0.22
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
 /** The shortest a released swipe takes to settle, however fast the flick. */
 const SETTLE_MIN_MS = 200
+/**
+ * Panes released slower than this (px/ms), or less than `SETTLE_MIN_DISTANCE` px from where they land,
+ * settle on the curve's own time: there is no flick to carry on.
+ */
+const SETTLE_MIN_VELOCITY = 0.05
+const SETTLE_MIN_DISTANCE = 1
 
 /**
  * How long panes released at `velocity` (px/ms) take to travel `distance` px on `SETTLE_EASE`, so they
  * leave the fingers at the speed the fingers went instead of jumping to the curve's own.
  */
 const settleDuration = (distance: number, velocity: number) => {
-	if (distance < 1 || Math.sign(velocity) !== Math.sign(distance) || Math.abs(velocity) < 0.05)
+	if (
+		distance < SETTLE_MIN_DISTANCE ||
+		Math.sign(velocity) !== Math.sign(distance) ||
+		Math.abs(velocity) < SETTLE_MIN_VELOCITY
+	)
 		return SETTLE_MS
 	return Math.round(
 		Math.min(
@@ -560,7 +570,7 @@ const SelectAtOnce = Mount.makeStream("SelectAtOnce", { args: {} }, (node: HTMLE
 	),
 )
 
-/** How long the copy button shows its check after copying, as Arc's does. */
+/** How long the copy button shows its check after copying (`CHECK_MS`). */
 class WaitAfterCopy extends Command.Service<WaitAfterCopy>()("address/WaitAfterCopy", {
 	args: {},
 	success: AppMessage,
@@ -568,9 +578,7 @@ class WaitAfterCopy extends Command.Service<WaitAfterCopy>()("address/WaitAfterC
 	mode: "switch",
 }) {
 	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.sleep("1500 millis").pipe(Effect.as(AppMessage.CompletedWaitAfterCopy())),
-		),
+		Effect.succeed(() => Effect.sleep(CHECK_MS).pipe(Effect.as(AppMessage.CompletedWaitAfterCopy()))),
 	)
 }
 
@@ -592,13 +600,18 @@ class ExpireSelecting extends Command.Service<ExpireSelecting>()("tabs/ExpireSel
  * How long the pointer rests on the bucket before the downloads peek out, so passing over it on the way to
  * somewhere else shows nothing.
  */
+const HOVER_INTENT_MS = 140
+
+/** Waits out the pointer's rest on the bucket (`HOVER_INTENT_MS`). */
 class WaitForHoverIntent extends Command.Service<WaitForHoverIntent>()("bucket/WaitForHoverIntent", {
 	args: {},
 	success: AppMessage,
 	mode: "switch",
 }) {
 	static readonly layer = this.toLayer(
-		Effect.succeed(() => Effect.sleep("140 millis").pipe(Effect.as(AppMessage.CompletedHoverIntent()))),
+		Effect.succeed(() =>
+			Effect.sleep(HOVER_INTENT_MS).pipe(Effect.as(AppMessage.CompletedHoverIntent())),
+		),
 	)
 }
 
@@ -1890,6 +1903,9 @@ const MediaStack = (h: H, players: ReadonlyArray<NowPlaying>) =>
 /** The downloads' bucket at the sidebar's foot, where the downloads peek out from. */
 const BucketButton = Html.ref("App.bucket", "button")
 
+/** How much of the bucket's ring shows while a download's size is not known: it spins rather than fills. */
+const UNKNOWN_PROGRESS = 0.25
+
 /** The bucket: an inbox, with a ring round it filling up while something downloads. */
 const Bucket = (h: H, browser: BrowserState | null) => {
 	const active = browser?.downloads.filter(isActive) ?? []
@@ -1901,7 +1917,7 @@ const Bucket = (h: H, browser: BrowserState | null) => {
 		.ref(BucketButton)
 		.class("bucket", active.length > 0 && "busy", !known && "indeterminate", open && "open")
 		.attrs({ "aria-label": "Downloads", title: "Downloads" })
-		.style({ "--progress": `${(known ? received / total : 0.25) * 360}deg` })
+		.style({ "--progress": `${(known ? received / total : UNKNOWN_PROGRESS) * 360}deg` })
 		.on("mouseenter", AppMessage.EnteredBucket())
 		.on("mouseleave", AppMessage.LeftBucket())
 		.on("click", AppMessage.ClickedBucket())
