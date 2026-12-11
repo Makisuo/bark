@@ -27,12 +27,6 @@ export const privateProfileMeta = (id: ProfileId): ProfileMeta => ({
 	icon: ProfileIcon.cases.Glyph.make({ name: "moon" }),
 })
 
-/**
- * Its session's partition. Without `persist:` Chromium keeps the session's cookies, storage and cache in
- * memory alone, and a new id is a new, empty session.
- */
-export const privatePartition = (id: ProfileId) => `bark-${id}`
-
 /** What `profiles.json` holds: the profiles but the Private one, and the active one unless it is Private. */
 export const savedProfilesOf = (
 	profiles: ReadonlyArray<ProfileMeta & { readonly private: boolean }>,
@@ -86,7 +80,6 @@ export const agentView = (state: BrowserState, hidden: PrivateParts): BrowserSta
 		site: null,
 		prompt: null,
 		signIn: null,
-		partition: "",
 		archive: { ...state.archive, tabs: [] },
 		closedTabs: 0,
 		peek: null,

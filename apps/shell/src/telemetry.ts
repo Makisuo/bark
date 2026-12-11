@@ -29,7 +29,8 @@ import { homedir, release } from "node:os"
 import { join } from "node:path"
 import { activeUsage, dayOf } from "./active.ts"
 import { makeConsentGate } from "./consent.ts"
-import { Desktop } from "./engine/Desktop.ts"
+import { Engine } from "@bark/engine"
+import { Desktop } from "@bark/engine/desktop"
 import { savedTelemetry } from "./saved.ts"
 import { makeScrubText, scrubPayload } from "./scrub.ts"
 import { Storage } from "./storage.ts"
@@ -84,6 +85,7 @@ export class Telemetry extends Context.Service<Telemetry>()("bark/Telemetry", {
 		const saved = savedTelemetry.read(yield* storage.load(file, savedTelemetry.readable))
 		const installId = saved.installId ?? randomUUID()
 		const version = desktop.version
+		const engine = yield* Engine
 		const on = reports(desktop.isPackaged)
 		/** What is recorded, as Effects that send it, held until the user has chosen. */
 		const gate = makeConsentGate<Effect.Effect<void>>({ asked: saved.asked, enabled: saved.enabled })
@@ -181,8 +183,7 @@ export class Telemetry extends Context.Service<Telemetry>()("bark/Telemetry", {
 						platform: process.platform,
 						arch: process.arch,
 						os_version: release(),
-						electron: process.versions.electron ?? "",
-						chromium: process.versions.chrome ?? "",
+						...engine.runtimeVersions,
 					},
 					setOnce: { first_version: version },
 				})

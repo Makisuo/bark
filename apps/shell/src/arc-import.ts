@@ -1,3 +1,4 @@
+import type { CookieDetails } from "@bark/engine"
 /**
  * Arc, as the import reads it from disk and from the Keychain: its sidebar (`arc.ts`), its cookies and
  * its Web Store extensions (`arc-profile.ts`). `browser.ts` shows the result and does the importing. Arc
@@ -18,7 +19,6 @@ import { arcDirectoriesOf, placesFrom } from "./places.ts"
 import {
 	arcExtensions,
 	cookieDetails,
-	type CookieDetails,
 	cookieKey,
 	CookieRow,
 	decryptCookie,

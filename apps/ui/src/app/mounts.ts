@@ -4,7 +4,7 @@
  * at once on a click, and hiding the extensions that are not pinned.
  */
 import { ProfileId, ShellCommand, SPLIT_GAP, SplitId, TabId } from "@bark/protocol"
-import { Component, Mount } from "@effect/ui"
+import { Mount } from "@effect/ui"
 import { Effect, Match, Queue, Schema, Stream } from "effect"
 import { reducedMotion } from "../motion.ts"
 import { ShellBridge } from "../ShellBridge.ts"
@@ -411,28 +411,4 @@ export const SelectAtOnce = Mount.makeStream("SelectAtOnce", { args: {} }, (node
 			)
 		}),
 	),
-)
-
-/**
- * Leaves only the pinned extensions' buttons showing in `<browser-action-list>`. The list draws a button
- * for every extension and has no say in which, but its shadow root is open and each button's id is its
- * extension's, so a style of ours in there hides the rest. The buttons stay the library's own, with their
- * badges, per-tab icons and context menus.
- */
-export const HideExtensions = Mount.make(
-	"HideExtensions",
-	{ args: { ids: Schema.Array(Schema.String) } },
-	(node: HTMLElement, _args, changes) =>
-		Effect.gen(function* () {
-			const style = document.createElement("style")
-			node.shadowRoot?.append(style)
-			yield* Stream.runForEach(changes, ({ ids }) =>
-				Effect.sync(() => {
-					style.textContent = ids
-						.map((id) => `[id="${CSS.escape(id)}"] { display: none }`)
-						.join("\n")
-				}),
-			)
-			return Component.noop
-		}),
 )

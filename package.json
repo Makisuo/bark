@@ -29,6 +29,8 @@
 	"type": "module",
 	"scripts": {
 		"dev": "turbo dev",
+		"test:electron": "bun run --cwd apps/ui build && cd apps/shell && bun run build && bun scripts/electron-smoke.ts",
+		"check:engine": "bun scripts/check-engine.ts",
 		"build": "turbo build typecheck",
 		"typecheck": "bun scripts/effect-rules.ts && turbo typecheck",
 		"format": "oxfmt",

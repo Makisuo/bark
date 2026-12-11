@@ -91,7 +91,6 @@ const EXTENSION_ICON_POINTS = 16
 /** What the app menu shows, which it is built again for when any of it changes. */
 const menuKey = (state: BrowserState) =>
 	JSON.stringify([
-		state.partition,
 		state.activeProfileId,
 		state.profiles.map(({ id, name }) => [id, name]),
 		state.extensions.map(({ id, name }) => [id, name]),
@@ -148,7 +147,7 @@ export const installMenu = Effect.gen(function* () {
 						browser.window.show()
 						browser.window.focus()
 						void runFork(
-							clickExtensionButton(browser, state.partition, id).pipe(
+							clickExtensionButton(browser, id).pipe(
 								Effect.tapError(({ cause }) =>
 									Effect.logWarning(`Could not click ${name}'s button`, cause),
 								),

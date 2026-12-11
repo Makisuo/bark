@@ -2,7 +2,7 @@
  * The pure half of the downloads: what a download is saved as, which saved records come back on the next
  * launch, and how many are kept. `downloads.ts` does the Electron half.
  */
-import { Download, DownloadId } from "@bark/protocol"
+import { Download, DownloadId, ProfileId, DEFAULT_PROFILE_ID } from "@bark/protocol"
 import { Schema } from "effect"
 import { extname } from "node:path"
 
@@ -10,16 +10,29 @@ import { extname } from "node:path"
 export const MAX_DOWNLOADS = 100
 
 /**
- * A download with where its file is, which only the shell knows, and the partition of the profile's
+ * A download with where its file is, which only the shell knows, and the profile of the
  * session it came in, which a retry downloads in again (none for one saved before retries, or a file Bark
  * wrote itself).
  */
 export const SavedDownload = Schema.Struct({
 	...Download.fields,
 	path: Schema.String,
+	profile: Schema.optionalKey(ProfileId),
+	/** Read legacy records written before profile IDs replaced Electron partitions. */
 	partition: Schema.optionalKey(Schema.String),
 })
 export type SavedDownload = typeof SavedDownload.Type
+
+const restoreProfile = ({ partition, ...each }: SavedDownload): SavedDownload => {
+	if (each.profile !== undefined || !partition) return each
+	return {
+		...each,
+		profile:
+			partition === "persist:bark"
+				? DEFAULT_PROFILE_ID
+				: ProfileId.make(partition.replace(/^persist:bark-/, "")),
+	}
+}
 
 /**
  * The name a download is saved as when `name` is taken (in Downloads, or by another download still
@@ -44,6 +57,7 @@ export const restoredDownloads = (
 	exists: (path: string) => boolean,
 ): Array<SavedDownload> =>
 	saved
+		.map(restoreProfile)
 		.map((each): SavedDownload =>
 			each.state === "Progressing" || each.state === "Paused"
 				? { ...each, state: "Interrupted" }

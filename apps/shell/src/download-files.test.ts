@@ -40,6 +40,17 @@ const saved = (id: string, state: SavedDownload["state"], startedAt: number): Sa
 })
 
 describe("restoredDownloads", () => {
+	it("keeps the original retry profile when reading old partition records", () => {
+		const record = saved("example", "Interrupted", 1)
+		const restored = restoredDownloads(
+			["persist:bark", "persist:bark-work"].map((partition) => ({ ...record, partition })),
+			() => true,
+		)
+		expect(restored).toEqual([
+			{ ...record, profile: "default" },
+			{ ...record, profile: "work" },
+		])
+	})
 	it("marks a download the quit cut off as interrupted", () => {
 		const [restored] = restoredDownloads([saved("a", "Progressing", 1)], () => true)
 		expect(restored?.state).toBe("Interrupted")

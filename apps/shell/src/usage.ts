@@ -61,6 +61,7 @@ const COUNTED = {
 	ChangeBoost: false,
 	DeleteBoost: true,
 	ZapElements: true,
+	ActivateExtension: false,
 	ToggleExtensionPinned: true,
 	InstallExtension: true,
 	UninstallExtension: true,

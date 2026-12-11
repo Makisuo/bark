@@ -66,7 +66,3 @@ export const readProfiles = (
 /** The directory the profile's files (`sidebar.json`, `extensions.json`, …) are in. */
 export const profileDir = (userData: string, id: ProfileId) =>
 	id === DEFAULT_PROFILE_ID ? userData : join(userData, "profiles", id)
-
-/** The persistent session partition the profile's tabs and extensions live in. */
-export const profilePartition = (id: ProfileId) =>
-	id === DEFAULT_PROFILE_ID ? "persist:bark" : `persist:bark-${id}`

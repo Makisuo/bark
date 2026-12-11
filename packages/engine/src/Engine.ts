@@ -1,8 +1,6 @@
 /**
- * The web engine, as the browser sees it: windows, the views laid in them, the pages those views show,
- * and the sessions (a profile's cookies, storage and extensions) pages load in. The browser (`browser.ts`)
- * and the control server reach the engine only through this service; `electron/ElectronEngine.ts` is
- * Chromium's, by way of Electron. Another engine is another layer for `Engine` (and `Desktop`).
+ * Shared contracts for Engine, WindowHost, UiHost and the sessions they create.
+ * Views have stable identities. Commands issued before readiness are ordered by the adapter.
  *
  * How it speaks:
  * - What can be read at once (a page's URL, a window's size) is a plain method: a snapshot, never failing.
@@ -16,14 +14,32 @@
  *   may leave) is a handler: a plain function where the engine needs the answer at once, an `Effect` for
  *   one the person is asked (a permission, a sign-in, a device).
  */
-import type { CookieDetails } from "../arc-profile.ts"
-import type { AppLink, Credentials, SitePermission, WindowTranslucency } from "@bark/protocol"
+import type {
+	AppLink,
+	Credentials,
+	ProfileId,
+	Rect,
+	SitePermission,
+	WindowTranslucency,
+} from "@bark/protocol"
 import { Context, Data, Effect, type Option, Schema, type Scope, Stream } from "effect"
 import type { MenuItem } from "./Desktop.ts"
 
 /** A page's id, which the engine gives it for as long as it lives (also once destroyed). */
 export const PageId = Schema.Int.pipe(Schema.brand("PageId"))
 export type PageId = typeof PageId.Type
+
+export interface CookieDetails {
+	readonly url: string
+	readonly name: string
+	readonly value: string
+	readonly domain?: string
+	readonly path: string
+	readonly secure: boolean
+	readonly httpOnly: boolean
+	readonly expirationDate?: number
+	readonly sameSite: "unspecified" | "no_restriction" | "lax" | "strict"
+}
 
 interface Rectangle {
 	readonly x: number
@@ -50,6 +66,7 @@ interface HistoryEntry {
 	readonly state?: string
 }
 
+export class ViewFailed extends Data.TaggedError("ViewFailed")<{ readonly cause: unknown }> {}
 export class ScriptFailed extends Data.TaggedError("ScriptFailed")<{ readonly cause: unknown }> {}
 export class CaptureFailed extends Data.TaggedError("CaptureFailed")<{ readonly cause: unknown }> {}
 export class SessionFailed extends Data.TaggedError("SessionFailed")<{ readonly cause: unknown }> {}
@@ -156,11 +173,11 @@ export const openWindowAnswer = (
 
 /**
  * What the engine asks of a page's owner before it goes on, at once. Each one not given keeps the
- * engine's own answer: the page opens no windows, keys go to the page, and a page that asks to stay,
+ * engine's own answer: the page may open windows, keys go to the page, and a page that asks to stay,
  * stays.
  */
 export interface PageHandlers {
-	/** A link or `window.open` asking for a window or tab; without this the page opens none. */
+	/** A link or `window.open` asking for a window or tab; without this a popup may open. */
 	readonly openWindow?: (url: string, disposition: OpenDisposition) => "Allow" | "Deny"
 	/** A key pressed in the page; `true` takes it from the page. */
 	readonly keyDown?: (key: string) => boolean
@@ -280,6 +297,8 @@ export interface Page {
 /** A view in a window, showing its page. */
 export interface View {
 	readonly page: Page
+	/** Pending hosts buffer commands until the native view exists. Closing cancels pending work. */
+	readonly ready: Effect.Effect<void, ViewFailed>
 	readonly setBounds: (bounds: Rectangle) => void
 	readonly setVisible: (visible: boolean) => void
 	readonly setBorderRadius: (radius: number) => void
@@ -503,7 +522,15 @@ interface ExtensionInfo {
 }
 
 /** A session's extensions, and how its tabs are told to them. */
+export interface ExtensionAction {
+	readonly id: string
+	readonly anchor: Rect
+	readonly alignment: "bottom right" | "bottom left"
+	readonly menu: boolean
+}
 export interface Extensions {
+	readonly activate: (ui: Page, action: ExtensionAction) => Effect.Effect<void, ScriptFailed>
+
 	readonly list: () => ReadonlyArray<ExtensionInfo>
 	readonly has: (id: string) => boolean
 	/** Its icon as a PNG of at least `size` pixels square, for a menu; none when it has none. */
@@ -572,8 +599,8 @@ export interface ScriptHost {
 }
 
 export interface SessionOptions {
-	/** The engine's name for its storage. */
-	readonly partition: string
+	readonly profile: ProfileId
+	readonly storage: "Persistent" | "Memory"
 	/** Where its extensions live; the engine's own place when undefined. */
 	readonly extensionsPath: string | undefined
 	/** Extensions installed when it starts, from the store, if it has not got them. */
@@ -587,17 +614,16 @@ export interface SessionOptions {
 
 /** A profile's session: its cookies and storage, its extensions, and the pages loaded in it. */
 export interface Session {
-	readonly partition: string
+	readonly profile: ProfileId
 	readonly extensions: Extensions
 	/** Gets it ready: its extensions store, the extensions it starts with, and those it has loaded. */
 	readonly ready: Effect.Effect<void>
 	/** Clears the origin's cookies and storage, or everything without one. */
 	readonly clearData: (origin?: string) => Effect.Effect<void, SessionFailed>
 	/**
-	 * Clears every site's cookies and storage, as Clear Browsing Data does, but not what the origins in
-	 * `keep` stored: the extensions', whose settings and sign-ins are not browsing data.
+	 * Clears every site's cookies and storage, as Clear Browsing Data does, preserving the extensions', whose settings and sign-ins are not browsing data.
 	 */
-	readonly clearSiteData: (keep: ReadonlyArray<string>) => Effect.Effect<void, SessionFailed>
+	readonly clearSiteData: Effect.Effect<void, SessionFailed>
 	/** Empties the HTTP cache. */
 	readonly clearCache: Effect.Effect<void, SessionFailed>
 	readonly setCookie: (cookie: CookieDetails) => Effect.Effect<void, SessionFailed>
@@ -642,21 +668,12 @@ export interface ProcessGone {
 export interface EngineDefinition {
 	/** The engine's name and version, for the About panel. */
 	readonly version: string
+	/** Version fields supplied by the host for release diagnostics. */
+	readonly runtimeVersions?: Readonly<Record<string, string>>
 	/** The engine's processes that crashed or were killed, a page's renderer among them. */
 	readonly processesGone: Stream.Stream<ProcessGone>
-	readonly createWindow: (options: WindowOptions) => HostWindow
-	/** Whether any window of the app has the keyboard: a browser's, a popup's, detached DevTools. */
-	readonly hasFocus: () => boolean
-	/** The browser's window that has the keyboard, if one does. */
-	readonly focusedWindow: () => HostWindow | undefined
-	/**
-	 * A view for the browser's own UI: transparent, with the UI's bridge, in the UI's own session. It stays
-	 * on the UI's document: it cannot be navigated away, opens no windows, and a link dropped on it does
-	 * not load there.
-	 */
-	readonly createUiView: () => View
-	/** Loads the UI's build in the UI's view, as the page `query` names, or the sidebar without one. */
-	readonly loadUi: (view: View, query?: Readonly<Record<string, string>>) => void
+	readonly capabilities: EngineCapabilities
+	readonly automation?: Automation
 	/** A view for a web page of the session's. */
 	readonly createPageView: (session: Session) => View
 	/** Starts a profile's session; `handlers` answer what it asks. */
@@ -664,10 +681,18 @@ export interface EngineDefinition {
 		options: SessionOptions,
 		handlers: SessionHandlers,
 	) => Effect.Effect<Session, never, Scope.Scope>
-	/** Serves `scheme:` URLs to the UI's views. */
-	readonly serveUi: (scheme: string, handler: (request: Request) => Effect.Effect<Response>) => void
-	/** What pages' preloads send on `channel`. */
-	readonly messages: (channel: string) => Stream.Stream<PageMessage>
+	/** Answers certificate questions until the scope closes. */
+	readonly handleCertificates: (handlers: CertificateHandlers) => Effect.Effect<void, never, Scope.Scope>
+}
+
+export interface EngineCapabilities {
+	readonly extensions: boolean
+	readonly isolatedWorlds: boolean
+	readonly pictureInPicture: boolean
+	readonly widevine: "Unsupported" | "Pending" | "Ready"
+}
+
+export interface Automation {
 	/**
 	 * A page of the session's, out of sight and drawn off screen at `size`, never slowed down, until the
 	 * scope closes.
@@ -680,10 +705,30 @@ export interface EngineDefinition {
 		/** Called at once with each message the page logs, so none is lost as the script ends. */
 		onConsole: (message: ConsoleMessage) => void,
 	) => Effect.Effect<ScriptHost, never, Scope.Scope>
-	/** Answers certificate questions until the scope closes. */
-	readonly handleCertificates: (handlers: CertificateHandlers) => Effect.Effect<void, never, Scope.Scope>
 }
-
+export interface WindowHostDefinition {
+	readonly createWindow: (options: WindowOptions) => HostWindow
+	/** Whether any window of the app has the keyboard: a browser's, a popup's, detached DevTools. */
+	readonly hasFocus: () => boolean
+	/** The browser's window that has the keyboard, if one does. */
+	readonly focusedWindow: () => HostWindow | undefined
+}
+export class WindowHost extends Context.Service<WindowHost, WindowHostDefinition>()("bark/WindowHost") {}
+export interface UiHostDefinition {
+	/**
+	 * A view for the browser's own UI: transparent, with the UI's bridge, in the UI's own session. It stays
+	 * on the UI's document: it cannot be navigated away, opens no windows, and a link dropped on it does
+	 * not load there.
+	 */
+	readonly createUiView: () => View
+	/** Loads the UI's build in the UI's view, as the page `query` names, or the sidebar without one. */
+	readonly loadUi: (view: View, query?: Readonly<Record<string, string>>) => void
+	/** Serves `scheme:` URLs to the UI's views. */
+	readonly serveUi: (scheme: string, handler: (request: Request) => Effect.Effect<Response>) => void
+	/** What pages' preloads send on `channel`. */
+	readonly messages: (channel: string) => Stream.Stream<PageMessage>
+}
+export class UiHost extends Context.Service<UiHost, UiHostDefinition>()("bark/UiHost") {}
 export class Engine extends Context.Service<Engine, EngineDefinition>()("bark/Engine") {}
 
 /**

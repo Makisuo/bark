@@ -5,7 +5,7 @@
  */
 import type { ThemeColor } from "@bark/protocol"
 import { Effect, Option } from "effect"
-import type { Session } from "./engine/Engine.ts"
+import type { Session } from "@bark/engine"
 import { largestIcoImage, mainColorOf, svgColorOf } from "./favicon-color.ts"
 
 /** Small enough to be quick, big enough that a thin glyph's colour still counts. */

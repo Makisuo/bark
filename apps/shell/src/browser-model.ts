@@ -22,7 +22,7 @@ import {
 import { type Fiber, Option, type Scope } from "effect"
 import { join } from "node:path"
 import { savedBoosts } from "./boosts.ts"
-import type { HostWindow, Page, PageHistory, Session, View } from "./engine/Engine.ts"
+import type { HostWindow, Page, PageHistory, Session, View } from "@bark/engine"
 import type { Decision } from "./permissions.ts"
 import type { PinnedTree } from "./pinned.ts"
 import { savedLiveFolders, savedPinnedExtensions } from "./saved.ts"
@@ -48,7 +48,6 @@ export interface Profile {
 	 * `Extensions/`.
 	 */
 	readonly dir: string
-	readonly partition: string
 	/** Its cookies, storage and extensions, in the engine. */
 	readonly session: Session
 	/**

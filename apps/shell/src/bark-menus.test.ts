@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { buildMenu } from "./bark-menus.ts"
-import { MenuItem } from "./engine/Desktop.ts"
+import { MenuItem } from "@bark/engine/desktop"
 
 describe("buildMenu", () => {
 	it("numbers the actions depth first and keeps what each runs", () => {

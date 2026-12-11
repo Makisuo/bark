@@ -40,26 +40,25 @@
 	},
 	"overrides": [
 		{
-			// The browser reaches Chromium only through the `Engine` and `Desktop` services
-			// (apps/shell/src/engine), so another engine is another pair of layers. Electron stays in
-			// their Electron layers, the sandboxed preloads they load, and the app host around them.
-			"files": ["apps/shell/src/**/*.ts"],
+			// Concrete host imports belong in adapters, preloads and the Electron application entry points.
+			"files": ["apps/shell/src/**/*.ts", "packages/engine/src/**/*.ts", "apps/ui/src/**/*.ts"],
 			"rules": {
 				"no-restricted-imports": [
 					"error",
 					{
 						"paths": [
 							{
-								"name": "electron",
-								"message": "Use Engine or Desktop (apps/shell/src/engine)."
+								"name": "electron-updater",
+								"message": "Use Updater."
 							},
+							{ "name": "electron", "message": "Use the services in @bark/engine." },
 							{
 								"name": "electron-chrome-extensions",
-								"message": "Use Session.extensions (apps/shell/src/engine)."
+								"message": "Use Session.extensions (@bark/engine)."
 							},
 							{
 								"name": "electron-chrome-web-store",
-								"message": "Use Session.extensions (apps/shell/src/engine)."
+								"message": "Use Session.extensions (@bark/engine)."
 							}
 						]
 					}
@@ -72,8 +71,8 @@
 				"apps/shell/src/*preload.ts",
 				"apps/shell/src/main.ts",
 				"apps/shell/src/menu.ts",
-				"apps/shell/src/links.ts",
-				"apps/shell/src/updater.ts"
+				"apps/shell/src/electron-links.ts",
+				"apps/shell/src/electron-updater.ts"
 			],
 			"rules": {
 				"no-restricted-imports": "off"

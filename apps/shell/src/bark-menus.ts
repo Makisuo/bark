@@ -5,7 +5,7 @@
  */
 import type { MenuEntry } from "@bark/protocol"
 import { Match } from "effect"
-import type { MenuItem } from "./engine/Desktop.ts"
+import type { MenuItem } from "@bark/engine/desktop"
 
 export interface BuiltMenu {
 	readonly entries: ReadonlyArray<MenuEntry>
