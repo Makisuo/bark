@@ -212,6 +212,7 @@ const SpaceCard = (h: H, model: ArcImportModel, space: ArcSpace, index: number) 
 			"--arc-from": colors.from,
 			"--arc-to": colors.to,
 			"--arc-ink": colors.ink,
+			"--arc-paper": colors.ink === DARK_INK ? "white" : "black",
 			"--arc-index": String(Math.min(index, 10)),
 		})
 		.on("click", ArcImportMessage.ClickedSpace({ id: space.id }))
