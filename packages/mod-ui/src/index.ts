@@ -6,6 +6,7 @@ declare const Bark: typeof import("./runtime.ts").api
 
 export const {
 	Mod,
+	UI,
 	Style,
 	styled,
 	Context,

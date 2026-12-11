@@ -11,6 +11,19 @@ const declarations = (style: Style) =>
 /** Everything except the small document reset is opt-in. The host supplies the window's live theme. */
 export const styles = `
 * { box-sizing: border-box }
+:root {
+	--hz-color-fg: var(--text);
+	--hz-color-muted-fg: var(--text-muted);
+	--hz-color-fg-2: var(--text-muted);
+	--hz-color-primary: var(--accent);
+	--hz-color-accent-fg: var(--accent);
+	--hz-color-border: var(--line);
+	--hz-color-bg: var(--palette);
+	--hz-color-secondary: var(--key);
+	--hz-color-toggle-track: var(--pressed);
+	--hz-color-toggle-edge: var(--line);
+}
+:where(button[data-hz], [data-hz] button) { border: 0; padding: 0; background: transparent }
 body { margin: 0; padding: 4px 6px 6px; font: 13px/1.35 system-ui, sans-serif; color: var(--text); overflow-wrap: anywhere }
 button, input { font: inherit; color: inherit }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }

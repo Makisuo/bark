@@ -73,7 +73,7 @@ const Focus = Html.component({
 					})
 						.attrs({
 							"aria-label": `Set completed sessions to ${i + 1}`,
-							"aria-pressed": String(i < sessions),
+							"aria-pressed": i < sessions ? "true" : "false",
 						})
 						.on("click", Message.SetCount({ count: i + 1 }))
 						.children(i < sessions ? "✓" : String(i + 1)),

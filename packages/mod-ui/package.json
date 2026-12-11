@@ -5,6 +5,7 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
+		"./theme": "./scripts/theme.ts",
 		"./style": "./src/style.ts",
 		"./html-style": "./src/html-style.ts",
 		"./runtime": "./src/runtime.ts"
@@ -15,7 +16,8 @@
 	},
 	"dependencies": {
 		"@bark/protocol": "workspace:*",
-		"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec",
+		"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82",
+		"@mapletechlabs/tessera": "https://codeload.github.com/MapleTechLabs/tessera/tar.gz/d432c6e7d93ab269210cb549f135a1b712939400",
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {

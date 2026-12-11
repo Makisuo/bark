@@ -55,7 +55,7 @@ export const kit = <Msg>(h: Html.H<Msg>) => ({
 	toggle: (label: string, checked: boolean, message: Msg) =>
 		h.button
 			.class("bk-switch")
-			.attrs({ role: "switch", "aria-label": label, "aria-checked": String(checked) })
+			.attrs({ role: "switch", "aria-label": label, "aria-checked": checked ? "true" : "false" })
 			.on("click", message)
 			.children(h.span.children(label), h.span.class("bk-track")),
 	progress: (label: string, fraction: number) => {

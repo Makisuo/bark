@@ -1,10 +1,10 @@
-import { Html, Schema, UiSchema, kit, Mod, styled, Stream, Subscription } from "@bark/mod-ui"
+import { UI, Schema, UiSchema, Mod, Stream, Subscription } from "@bark/mod-ui"
 
 const Message = UiSchema.TaggedEnum({
 	Forecast: { temperature: Schema.NullOr(Schema.Finite), wind: Schema.String },
 	ChangedUnits: {},
 })
-const Weather = Html.component({
+const Weather = UI.component({
 	name: "LocalWeather",
 	model: Schema.Struct({
 		temperature: Schema.NullOr(Schema.Finite),
@@ -33,18 +33,24 @@ const Weather = Html.component({
 		ChangedUnits: ($) => $.evolve({ fahrenheit: !$.model.fahrenheit }),
 	},
 	view: (h, { temperature, wind, fahrenheit }) => {
-		const ui = kit(h)
 		const value =
 			temperature === null ? "—" : Math.round(fahrenheit ? temperature * 1.8 + 32 : temperature)
-		return ui.stack.children(
-			ui.row.children(
-				styled(h.output, { font: "metric" }).children(`${value}°${fahrenheit ? "F" : "C"}`),
-				ui.spacer,
-				ui.caption.children(wind),
-			),
-			ui.divider,
-			ui.toggle("Fahrenheit", fahrenheit, Message.ChangedUnits()),
+		return h.stack.density("snug").children(
+			h.stack
+				.axis("horizontal")
+				.align("center")
+				.density("compact")
+				.children(
+					h.text
+						.role("display")
+						.numeric()
+						.children(`${value}°${fahrenheit ? "F" : "C"}`),
+					h.spacer,
+					h.text.role("caption").tone("muted").children(wind),
+				),
+			h.divider,
+			h.toggle.label("Fahrenheit").checked(fahrenheit).on("change", Message.ChangedUnits()),
 		)
 	},
 })
-Mod.view(Weather).pipe(Mod.run)
+Mod.screen(Weather).pipe(Mod.run)

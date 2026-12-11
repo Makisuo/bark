@@ -1,6 +1,6 @@
 /** Runs only in the opaque widget frame. Only shared state and Back can travel over its port. */
 import { MOD_STATE_LIMIT } from "@bark/protocol/mod-state"
-import { Command, Component, Mount, Subscription, UiSchema, View } from "@effect/ui"
+import { Command, Component, Mount, Renderer, Subscription, UiSchema, View } from "@effect/ui"
 import { BrowserHost, Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Context, Effect, Layer, Option, Result, Schema, Stream, SubscriptionRef } from "effect"
 import { kit, type WidgetData } from "./kit.ts"
@@ -21,9 +21,12 @@ import {
 import { Style } from "./style.ts"
 import { styled } from "./html-style.ts"
 import { styles } from "./styles.ts"
+import { type Elements, host, UI } from "./tessera.ts"
+
+declare const __TESSERA_CSS__: string
 
 const style = document.createElement("style")
-style.textContent = styles
+style.textContent = __TESSERA_CSS__ + styles
 document.head.append(style)
 const root = document.getElementById("root")
 if (!root) throw new Error("Missing widget container")
@@ -64,9 +67,25 @@ const view = <Name extends string, Props, Model, Msg, Events, R, V extends View.
 		| [component: Root<Name, {}, Model, Msg, Events, R, V, L>]
 		| [
 				component: Root<Name, Props, Model, Msg, Events, R, V, L>,
-				props: Props | Effect.Effect<Props, never, RP>,
+				props: Component.PropsInput<Props, never, RP>,
 		  ]
 ) => (args.length === 1 ? BrowserHost.mount(args[0], {}, root) : BrowserHost.mount(args[0], args[1], root))
+
+// Keep the renderer alive until the frame is released, including listeners and subscriptions.
+const screen = <Name extends string, Props, Model, Msg, Events, R, L, RP = never>(
+	...args:
+		| [component: Component.Members<Name, {}, Model, Msg, Events, R, Elements, L>]
+		| [
+				component: Component.Members<Name, Props, Model, Msg, Events, R, Elements, L>,
+				props: Component.PropsInput<Props, never, RP>,
+		  ]
+) => {
+	const mount =
+		args.length === 1
+			? Layer.effectDiscard(Renderer.mount(args[0], {}, root))
+			: Layer.effectDiscard(Renderer.mount(args[0], args[1], root))
+	return mount.pipe(Layer.provide(host.layer()))
+}
 
 const run = <E>(app: Layer.Layer<never, E, Host>) => {
 	const fiber = app.pipe(
@@ -79,7 +98,19 @@ const run = <E>(app: Layer.Layer<never, E, Host>) => {
 	return fiber
 }
 
-const Mod = { stateLimit: MOD_STATE_LIMIT, Host, Route, route, snapshot, updates, state, view, routes, run }
+const Mod = {
+	stateLimit: MOD_STATE_LIMIT,
+	Host,
+	Route,
+	route,
+	snapshot,
+	updates,
+	state,
+	view,
+	screen,
+	routes,
+	run,
+}
 
 // Pre-existing bundles use the decoded, untyped snapshot and callback registration.
 const legacyData = (data: Snapshot): WidgetData => ({
@@ -115,6 +146,7 @@ const share = (state: unknown) => {
 }
 
 export const api = {
+	UI,
 	Style,
 	styled,
 	Mod,

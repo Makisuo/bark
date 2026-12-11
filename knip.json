@@ -13,8 +13,6 @@
 			"entry": ["examples/*/widget.ts"]
 		},
 		"apps/shell": {
-			// Bun.resolveSync points the browser build at the widget runtime.
-			"ignoreDependencies": ["@bark/mod-ui"],
 			"entry": [
 				"src/main.ts",
 				"src/preload.ts",

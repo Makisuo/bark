@@ -325,7 +325,33 @@ values like settings, progress or a selected ID. Keep large feed results out of 
 Bark saves the enabled switch and hidden views in the profile independently of the state mode.
 Hiding **Commands** also removes context-menu entries and closes detached views.
 
-### Compose your own view
+### Compose a Tessera screen
+
+The [weather widget](../packages/mod-ui/examples/weather/widget.ts) uses the same
+[Tessera](https://github.com/MapleTechLabs/tessera) primitives as Hazel. Import
+`UI` from `@bark/mod-ui`, define a component with `UI.component`, and mount it with
+`Mod.screen(Weather).pipe(Mod.run)`. A screen accepts plain props or an Effect that
+loads them. Use it in any `Mod.routes` slot, including the toolbar and named commands.
+
+```ts
+view: (h, { temperature, fahrenheit }) =>
+	h.stack
+		.density("compact")
+		.children(
+			h.text.role("display").numeric().children(temperature),
+			h.divider,
+			h.toggle.label("Fahrenheit").checked(fahrenheit).on("change", Message.ChangedUnits()),
+		)
+```
+
+Bark includes `stack`, `spacer`, `divider`, `text`, `badge`, `progress`, `button` and
+`toggle`. Use `h.stack.axis("horizontal")` for a row. The host supplies the CSS,
+live colors and the check, minus and close glyphs. Other icon names have no artwork
+in this host yet. The builder types restrict each control to its semantic properties
+and events. Bark currently renders these screens in the same isolated web frame
+as HTML widgets.
+
+### Compose an HTML view
 
 Import Effect and Effect UI through `@bark/mod-ui` so Bark supplies its bundled runtime.
 `Mod.view` returns a layer. Its second argument can be plain props or an Effect that loads them.
@@ -402,7 +428,9 @@ remote scripts, popups and form submissions. Bundle dependencies inline and keep
 
 Bark owns navigation, window creation and the command header. Each frame has a dedicated message port
 that can send a shared value or request Back from a command. It has no shell command API.
-The SDK ships with this repository and uses the same experimental Effect UI version as Bark.
+The SDK ships with this repository. The isolated widget runtime pins the Effect UI build
+used by Tessera independently of the browser UI. The runtime includes Tessera under
+[its own license](https://github.com/MapleTechLabs/tessera/blob/v0.1.0/LICENSE).
 
 ## Live data
 
