@@ -220,6 +220,28 @@ export const COMMANDS = {
 		title: "Downloads",
 		description: "Downloads since Bark started, with their files",
 	},
+	mod_list: {
+		...read,
+		...browser,
+		group: "manage",
+		title: "List Bark mods",
+		description: "Installed Bark extension manifests and enabled states in the current profile",
+	},
+	mod_save: {
+		...setting,
+		...page,
+		group: "manage",
+		title: "Save Bark mod",
+		description:
+			"Install or replace a Bark extension by id (always asks). Supply a complete v1 manifest with sidebar rows, palette commands or site content. For live rows use source.url, source.minutes (5–1440) and text like {hits.0.title} for fields in public JSON.",
+	},
+	mod_delete: {
+		...destroy,
+		...browser,
+		group: "manage",
+		title: "Delete Bark mod",
+		description: "Remove a Bark extension by id (always asks)",
+	},
 	boost_list: {
 		...read,
 		...browser,

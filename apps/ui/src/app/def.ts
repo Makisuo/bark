@@ -67,6 +67,13 @@ export const AppMessage = UiSchema.TaggedEnum({
 	ClickedRestartToUpdate: {},
 	ClickedGroupHeader: { id: GroupId },
 	ClickedCloseGroup: { id: GroupId },
+	ClickedModProvider: {
+		profile: ProfileId,
+		id: Schema.String,
+		action: Schema.Literals(["Install", "Open"]),
+	},
+	ClickedModRefresh: { profile: ProfileId, id: Schema.String },
+	ClickedModLink: { profile: ProfileId, id: Schema.String, url: Schema.String },
 	ClickedLiveFolderHeader: { id: LiveFolderId },
 	ClickedLiveFolderItem: { id: LiveFolderId, url: Schema.String },
 	ClickedLiveFolderKey: { id: LiveFolderId },

@@ -4,6 +4,7 @@
  */
 import {
 	type Boost,
+	type InstalledMod,
 	DEFAULT_PROFILE_ID,
 	type HistoryEntry,
 	type LiveFolder,
@@ -21,6 +22,7 @@ import {
 } from "@bark/protocol"
 import { type Fiber, Option, type Scope } from "effect"
 import { join } from "node:path"
+import type { ModHost } from "./mods.ts"
 import { savedBoosts } from "./boosts.ts"
 import type { HostWindow, Page, PageHistory, Session, View } from "./engine/Engine.ts"
 import type { Decision } from "./permissions.ts"
@@ -63,6 +65,8 @@ export interface Profile {
 	activeTabId: TabId | null
 	pinned: ReadonlySet<string>
 	decisions: ReadonlyArray<Decision>
+	/** The profile's Bark extensions and their running feeds. */
+	readonly mods: ModHost
 	/** What the user changed about sites for themselves (`boosts.ts`). */
 	boosts: ReadonlyArray<Boost>
 	/** The Favorites and Pinned tabs as last written, so an unchanged sidebar is not written again. */
@@ -109,6 +113,7 @@ export interface SavedProfile {
 	readonly pinned: Option.Option<ReadonlySet<string>>
 	readonly decisions: ReadonlyArray<Decision>
 	readonly history: ReadonlyArray<HistoryEntry>
+	readonly mods: ReadonlyArray<InstalledMod>
 	readonly boosts: ReadonlyArray<Boost>
 }
 
@@ -119,6 +124,7 @@ export const NOTHING_SAVED: SavedProfile = {
 	decisions: [],
 	history: [],
 	boosts: [],
+	mods: [],
 }
 
 /** Where a sleeping tab was in its history, so it wakes with Back and Forward as they were. */

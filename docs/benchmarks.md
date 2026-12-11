@@ -37,3 +37,35 @@ bun run bench many-tabs --profile profiles/     # CPU profiles of the UI and the
 ```
 
 `--no-build` runs the build already in `apps/shell/dist` and `apps/ui/dist`.
+
+## Bark mods without Chrome extensions
+
+Run `bun run bench:mods --pairs 60 --out mods.json` from the repository root. The default is 30
+pairs. The command builds Bark and starts a temporary profile. It checks that no Chrome extensions
+are installed, saves five site mods through the UI bridge, and visits a local fixture with 200
+ordinary links and several test elements. No accounts, vendor extensions or companion apps are used.
+
+The workload selection follows the [ChromeExtensions.org user ranking](https://www.chromeextensions.org/top/)
+on December 11, 2026, including desktop companions. Each row tests one narrow behaviour. The last
+column is outside the test and needs further work for a replacement.
+
+| Reference                                                                                          | Observable result in Bark                                                                | Remaining work                                                             |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [Adobe Acrobat](https://www.chromeextensions.org/adobe-acrobat/)                                   | Generate a one-page PDF from a heading and check its contents and cross-reference offset | Full document rendering, editing and signing                               |
+| [McAfee WebAdvisor](https://www.chromeextensions.org/mcafee-webadvisor/)                           | Mark a fixed test hostname and cancel a synthetic click, leaving a second link alone     | Live reputation data and browser-level navigation protection               |
+| [Application Launcher for Drive](https://www.chromeextensions.org/application-launcher-for-drive/) | Add a download link to a DOCX row and skip a JPEG row                                    | Drive authentication, file transfer and opening the associated desktop app |
+| [Xunlei Download Assistant](https://www.chromeextensions.org/xun-lei-xia-zai-zhi-chi/)             | Collect and deduplicate archive and media links, preserving the query string             | Browser download interception, queuing and transfer                        |
+| [AdBlock](https://www.chromeextensions.org/adblock/)                                               | Hide a sponsored image and keep the article visible                                      | Prevent the network request and apply filter lists across sites            |
+
+The [fixture and manifests](../apps/bench/src/mod-fixture.ts) run on a synthetic site. Each mod runs
+alone first. The harness also checks a different hostname and reloads the document on every trial.
+A disabled mod's earlier JavaScript can otherwise leave changes on the previous page. The five digits
+in each row of the JSON correspond to the table above in order. A one means the result was observed.
+Image loading is recorded separately, so a hidden image that downloaded still counts as a download.
+
+The two members of each pair run in alternating order. Times in milliseconds run from the navigation
+command to Bark's first contentful paint notification. They include the browser and the measurement
+bridge. The page checks its DOM 150 ms after load, independently of paint timing. These measurements
+compare all five mods enabled against all five disabled on the same machine. They give no speed
+comparison with the vendors' Chrome packages. A separate 1Password check records the provider's
+availability without installing anything or opening a vault.

@@ -4,6 +4,7 @@
  */
 import {
 	type Boost,
+	type InstalledMod,
 	type BoostChange,
 	boostFor,
 	boostHostOf,
@@ -12,12 +13,11 @@ import {
 	emptyBoost,
 	type TabId,
 } from "@bark/protocol"
-import { boostJsOf } from "@bark/protocol/boost"
 import { Effect, Option, Schema, Stream } from "effect"
 import { randomUUID } from "node:crypto"
 import {
 	applyCssScript,
-	boostCss,
+	pageChanges,
 	PICK_SCRIPT,
 	runJsScript,
 	savedBoosts,
@@ -64,23 +64,35 @@ export const makeBoostPages = Effect.fnUntraced(function* ({
 	const runInFrame = (frame: Frame, code: string) =>
 		frame.isDestroyed() ? Effect.void : Effect.asVoid(frame.run(code))
 
-	/** Puts the boost's CSS on a frame's page; with `ready`, its document is ready and its JS runs too. */
+	/** A parse failure in one extension must not prevent later scripts from running. */
+	const runScript = (frame: Frame, key: string, js: string) =>
+		runInFrame(frame, runJsScript(js, key)).pipe(
+			Effect.catch(({ cause }) =>
+				Effect.ignore(
+					runInFrame(frame, `console.error(${JSON.stringify(`Bark boost: ${String(cause)}`)})`),
+				),
+			),
+		)
+
+	/** A script can navigate the frame. Never carry the rest of the batch to another site. */
 	const applyBoost = (owner: Profile, frame: Frame, ready: boolean) =>
 		Effect.suspend(() => {
 			if (frame.isDestroyed()) return Effect.void
-			const boost = boostFor(owner.boosts, frame.url())
-			const css = Effect.ignore(runInFrame(frame, applyCssScript(boostCss(boost))))
-			const js = boostJsOf(boost)
-			if (!ready || js === "") return css
-			// JS that does not parse fails the whole script before it can say so: the page's console hears it.
-			const run = runInFrame(frame, runJsScript(js)).pipe(
-				Effect.catch(({ cause }) =>
-					Effect.ignore(
-						runInFrame(frame, `console.error(${JSON.stringify(`Bark boost: ${String(cause)}`)})`),
-					),
+			const url = frame.url()
+			const changes = pageChanges(owner.boosts, owner.mods.views(), url)
+			const css = Effect.ignore(runInFrame(frame, applyCssScript(changes.css)))
+			if (!ready || changes.scripts.length === 0) return css
+			return Effect.andThen(
+				css,
+				Effect.forEach(
+					changes.scripts,
+					({ js, key }) =>
+						frame.isDestroyed() || boostHostOf(frame.url()) !== boostHostOf(url)
+							? Effect.void
+							: runScript(frame, key, js),
+					{ discard: true },
 				),
 			)
-			return Effect.andThen(css, run)
 		})
 
 	/**
@@ -103,22 +115,32 @@ export const makeBoostPages = Effect.fnUntraced(function* ({
 		const before = owner.boosts
 		owner.boosts = next
 		if (!owner.private) write(boostsFile(owner), savedBoosts.write(next))
+		updatePages(owner, before, owner.mods.views())
+		publish()
+	}
+
+	const updatePages = (owner: Profile, boosts: ReadonlyArray<Boost>, mods: ReadonlyArray<InstalledMod>) => {
 		const shown = active()
 		for (const open of tabs.values()) {
 			const contents = open.profile === owner ? live(open) : undefined
 			if (contents === undefined) continue
 			let reload = false
 			for (const frame of contents.frames()) {
-				const was = boostFor(before, frame.url())
-				const is = boostFor(next, frame.url())
-				if (boostCss(was) !== boostCss(is)) {
-					runFork(Effect.ignore(runInFrame(frame, applyCssScript(boostCss(is)))))
-				}
-				if (boostJsOf(was) !== boostJsOf(is)) reload = true
+				const url = frame.url()
+				const was = pageChanges(boosts, mods, url)
+				const is = pageChanges(owner.boosts, owner.mods.views(), url)
+				if (was.css !== is.css) runFork(Effect.ignore(runInFrame(frame, applyCssScript(is.css))))
+				if (
+					was.scripts.length !== is.scripts.length ||
+					was.scripts.some(
+						({ key, js }, index) =>
+							key !== is.scripts[index]?.key || js !== is.scripts[index]?.js,
+					)
+				)
+					reload = true
 			}
 			if (reload && contents === shown) contents.reload()
 		}
-		publish()
 	}
 
 	/** Replaces the boost with its id, or adds it. */
@@ -203,5 +225,14 @@ export const makeBoostPages = Effect.fnUntraced(function* ({
 		}).pipe(Effect.ensuring(Effect.sync(() => zapping.delete(contents.id))))
 	}).pipe(Effect.withSpan("Browser.zapElements"))
 
-	return { boostFrame, saveBoost, changeBoost, deleteBoost, boostForHost, createBoost, zapElements }
+	return {
+		updatePages,
+		boostFrame,
+		saveBoost,
+		changeBoost,
+		deleteBoost,
+		boostForHost,
+		createBoost,
+		zapElements,
+	}
 })

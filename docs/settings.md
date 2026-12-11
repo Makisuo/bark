@@ -4,7 +4,7 @@
 (default browser, where the address bar goes, the sidebar, off macOS whether the window's buttons show, the search engine, how long Today tabs wait for the Archive, whether ⌘Q
 asks before quitting, import from Arc and from Chrome and its kind), Appearance (light, dark or auto, window
 opacity, edit theme, on macOS the app icon, the active profile's theme and importing themes from Arc), Profiles (rename, switch, and
-each one's menu for its icon, colour and delete), Extensions (open the Chrome Web Store, paste a store link
+each one's menu for its icon, colour and delete), Extensions (browse the [Bark Store](mods.md), manage mods, open the Chrome Web Store, paste a store link
 or id to install it, add a popular one in a click, pin or remove what is installed), Privacy (share anonymous
 usage, privacy policy and clear browsing data), Agents (agent control, connected agents, the `bark` command)
 and About (version, updates, help). It keeps no settings of its own: each control sends the command its menu item or the sidebar

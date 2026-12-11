@@ -549,6 +549,15 @@ const createSession = (fs: FileSystem.FileSystem) => (options: SessionOptions, h
 
 		const extensionsPath = options.extensionsPath
 		const extensions: Extensions = {
+			provider: (provider) => {
+				if (provider !== "1password") return undefined
+				const id = "aeblfdkhhhdcdjpifhhbdiojplfjncoa"
+				return {
+					id,
+					setupPage: `chrome-extension://${id}/app/app.html#/page/welcome`,
+					helpUrl: "https://support.1password.com/additional-browsers/",
+				}
+			},
 			list: () =>
 				native.extensions.getAllExtensions().map(({ id, name, version }) => ({ id, name, version })),
 			has: (id) => native.extensions.getExtension(id) !== null,

@@ -17,7 +17,7 @@
  *   one the person is asked (a permission, a sign-in, a device).
  */
 import type { CookieDetails } from "../arc-profile.ts"
-import type { AppLink, Credentials, SitePermission, WindowTranslucency } from "@bark/protocol"
+import type { ModProvider, AppLink, Credentials, SitePermission, WindowTranslucency } from "@bark/protocol"
 import { Context, Data, Effect, type Option, Schema, type Scope, Stream } from "effect"
 import type { MenuItem } from "./Desktop.ts"
 
@@ -504,6 +504,14 @@ interface ExtensionInfo {
 
 /** A session's extensions, and how its tabs are told to them. */
 export interface Extensions {
+	/** The extension implementing a Bark provider on this engine, or none if unsupported. */
+	readonly provider: (provider: ModProvider) =>
+		| {
+				readonly id: string
+				readonly setupPage: string
+				readonly helpUrl: string
+		  }
+		| undefined
 	readonly list: () => ReadonlyArray<ExtensionInfo>
 	readonly has: (id: string) => boolean
 	/** Its icon as a PNG of at least `size` pixels square, for a menu; none when it has none. */

@@ -17,6 +17,7 @@ import {
 	type BrowserState,
 	changedBoost,
 	isBoostableHost,
+	modProblem,
 	resolveInput,
 	type TabId,
 } from "@bark/protocol"
@@ -673,6 +674,83 @@ export const serveControl = Effect.gen(function* () {
 					})),
 				),
 			),
+
+		mod_list: (_, { client }) =>
+			enterBrowser(client.id, "mod_list").pipe(
+				Effect.andThen(outsidePrivate),
+				Effect.map(() =>
+					browser
+						.mods()
+						.views()
+						.map(({ manifest, enabled }) => ({ manifest, enabled })),
+				),
+			),
+		mod_save: ({ manifest, enabled }, { client }) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "mod_save")
+				yield* outsidePrivate
+				const problem = modProblem(manifest)
+				if (problem) return yield* fail("Invalid", problem)
+				const mods = browser.mods()
+				const previous = mods.find(manifest.id)
+				const turnOn = enabled ?? previous?.enabled ?? true
+				const source = manifest.sidebar?.source
+				if (manifest.content) yield* guardSite(`https://${manifest.content.host}/`)
+				if (source) yield* guardSite(source.url)
+				const { content, ...contributions } = manifest
+				const detail = [
+					turnOn ? "Enabled" : "Disabled",
+					content ? `Can change pages on ${content.host} and its subdomains.` : "",
+					source ? `Reads ${source.url} every ${source.minutes} minutes while enabled.` : "",
+					content?.js ? `JavaScript run in each matching page:\n${content.js}` : "",
+					content?.css ? `CSS:\n${content.css}` : "",
+					JSON.stringify(contributions, null, 2),
+				]
+					.filter(Boolean)
+					.join("\n")
+					// Keep control characters from hiding or reversing text in the native approval dialog.
+					.replace(
+						/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,
+						(char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+					)
+				if (detail.length > 2 * CODE_SHOWN)
+					return yield* fail(
+						"Invalid",
+						"This mod is too long to review in a dialog. Shorten it or import the JSON in Settings.",
+					)
+				yield* ask(
+					"extensions",
+					`Let an agent ${previous ? "replace" : "install"} Bark mod “${manifest.id}”?`,
+					detail,
+					false,
+				)
+				if (
+					browser.mods() !== mods ||
+					mods.find(manifest.id)?.manifest !== previous?.manifest ||
+					mods.find(manifest.id)?.enabled !== previous?.enabled
+				)
+					return yield* fail(
+						"NotAvailable",
+						"The profile or mod changed during approval. Try again.",
+					)
+				mods.save(manifest, turnOn)
+				return { manifest, enabled: turnOn }
+			}),
+		mod_delete: ({ id }, { client }) =>
+			Effect.gen(function* () {
+				yield* enterBrowser(client.id, "mod_delete")
+				yield* outsidePrivate
+				const mods = browser.mods()
+				const mod = mods.find(id)
+				if (!mod) return yield* fail("NotAvailable", `No Bark mod named ${id}`)
+				yield* ask("extensions", `Let an agent delete “${mod.manifest.name}”?`, id, false)
+				if (browser.mods() !== mods || mods.find(id)?.manifest !== mod.manifest)
+					return yield* fail(
+						"NotAvailable",
+						"The profile or mod changed during approval. Try again.",
+					)
+				mods.remove(id)
+			}),
 
 		boost_list: (_, { client }) =>
 			enterBrowser(client.id, "boost_list").pipe(

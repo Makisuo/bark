@@ -257,6 +257,9 @@ const commandFor = (item: PaletteItem, browser: BrowserState): ShellCommand => {
 				Match.exhaustive,
 			),
 		RestoreTab: ({ tab: archived }) => ShellCommand.cases.RestoreArchivedTab.make({ id: archived.id }),
+		ModProvider: ({ id, action }) =>
+			ShellCommand.cases.UseModProvider.make({ profile: browser.activeProfileId, id, action }),
+		ModCommand: ({ url }) => open(url),
 		OpenHistory: ({ entry }) => open(entry.url),
 		RunAction: ({ action }) => ShellCommand.cases.RunAction.make({ id: action.id }),
 	})
@@ -355,6 +358,18 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 			h.span.class("palette-title").children(titleOf(entry)),
 			h.span.class("palette-detail").children(displayAddress(entry.url)),
 			h.span.class("palette-hint").children(destination),
+		],
+		ModProvider: ({ title }) => [
+			Icon(h, "key"),
+			h.span.class("palette-title").children(title),
+			h.span.class("palette-detail"),
+			h.span.class("palette-hint").children("Browser extension"),
+		],
+		ModCommand: ({ title, name, url }) => [
+			Icon(h, "puzzle"),
+			h.span.class("palette-title").children(title),
+			h.span.class("palette-detail").children(displayAddress(url)),
+			h.span.class("palette-hint").children(name),
 		],
 		RunAction: ({ action, title }) => [
 			Icon(h, GLYPHS[action.id]),

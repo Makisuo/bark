@@ -1,0 +1,18 @@
+{
+	"manifestVersion": 1,
+	"id": "news.hacker",
+	"name": "Hacker News",
+	"sidebar": {
+		"position": "belowPins",
+		"source": {
+			"url": "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=3",
+			"minutes": 15
+		},
+		"rows": [
+			{ "text": "{hits.0.title}", "url": "{hits.0.url}" },
+			{ "text": "{hits.1.title}", "url": "{hits.1.url}" },
+			{ "text": "{hits.2.title}", "url": "{hits.2.url}" }
+		]
+	},
+	"commands": [{ "title": "Open Hacker News", "url": "https://news.ycombinator.com/" }]
+}

@@ -1,0 +1,17 @@
+{
+	"manifestVersion": 1,
+	"id": "weather.rome",
+	"name": "Rome weather",
+	"sidebar": {
+		"source": {
+			"url": "https://api.open-meteo.com/v1/forecast?latitude=41.90&longitude=12.50&current=temperature_2m,wind_speed_10m",
+			"minutes": 30
+		},
+		"rows": [
+			{
+				"text": "{current.temperature_2m} °C · Wind {current.wind_speed_10m} km/h",
+				"url": "https://open-meteo.com/"
+			}
+		]
+	}
+}

@@ -38,7 +38,8 @@
 		"test:once": "vitest run",
 		"knip": "knip",
 		"release": "scripts/release.sh",
-		"bench": "bun apps/bench/src/main.ts"
+		"bench": "bun apps/bench/src/main.ts",
+		"bench:mods": "bun run build && bun apps/bench/src/mods.ts"
 	},
 	"devDependencies": {
 		"@effect/tsgo": "0.73.2",

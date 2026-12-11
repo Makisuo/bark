@@ -1,0 +1,179 @@
+import {
+	modProblem,
+	parseMod,
+	ProfileId,
+	ONE_PASSWORD_MOD,
+	type BrowserState,
+	type ShellCommand,
+} from "@bark/protocol"
+import { HtmlLocator } from "@effect/ui/html/testing"
+import { Locator, TestHost } from "@effect/ui/testing"
+import { Effect, Layer, Result } from "effect"
+import { expect, it } from "vitest"
+import { SendShellCommand } from "./SendShellCommand.ts"
+import { SettingsNoDeps } from "./Settings.ts"
+import { WaitForExit } from "./overlay-exit.ts"
+import { testBrowser, TestHtmlHost, testShell } from "./test-shell.ts"
+import { catalog, searchStore, storeManifest } from "./mods/store.ts"
+import weather from "./mods/weather.json"
+
+const settingsLayer = (sent: Array<ShellCommand>) =>
+	Layer.mergeAll(TestHost.layer(), TestHtmlHost, WaitForExit.layer, SendShellCommand.layer).pipe(
+		Layer.provideMerge(testShell(sent)),
+	)
+
+it("reviews a starter before installation, toggles it, then asks before removing it", () => {
+	const sent: Array<ShellCommand> = []
+	return Effect.gen(function* () {
+		const root = yield* TestHost.mount(SettingsNoDeps, {})
+		const state: BrowserState = { ...testBrowser, overlay: { _tag: "Settings", section: "Extensions" } }
+		root.send({ _tag: "ChangedBrowserState", state })
+		yield* TestHost.settle
+		const press = (name: string) => {
+			Locator.fire(root.get(HtmlLocator.role("button", { name })), "click")
+			return TestHost.settle
+		}
+		yield* press("View Rome weather")
+		expect(root.text()).toContain("api.open-meteo.com every 30 min")
+		expect(sent).toEqual([])
+		yield* press("Add mod")
+		const save = sent[0]
+		const profile = state.activeProfileId
+		expect(save).toEqual({ _tag: "SaveMod", profile, manifest: weather })
+		if (save?._tag !== "SaveMod") return
+		const mod = { manifest: save.manifest, rows: [], status: "Loading" as const, enabled: true }
+		root.send({ _tag: "ChangedBrowserState", state: { ...state, mods: [mod] } })
+		yield* TestHost.settle
+		Locator.fire(root.get(HtmlLocator.role("switch", { name: "Enable Rome weather" })), "click")
+		yield* TestHost.settle
+		expect(sent[1]).toEqual({ _tag: "SetModEnabled", profile, id: weather.id, enabled: false })
+		yield* press("Remove Rome weather")
+		expect(sent).toHaveLength(2)
+		yield* press("Remove")
+		expect(sent[2]).toEqual({ _tag: "RemoveMod", profile, id: weather.id })
+	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)
+})
+
+it("keeps installing and opening the official extension separate from adding its mod", () => {
+	const sent: Array<ShellCommand> = []
+	return Effect.gen(function* () {
+		const root = yield* TestHost.mount(SettingsNoDeps, {})
+		const state: BrowserState = { ...testBrowser, overlay: { _tag: "Settings", section: "Extensions" } }
+		const profile = state.activeProfileId
+		const press = (name: string) => {
+			Locator.fire(root.get(HtmlLocator.role("button", { name })), "click")
+			return TestHost.settle
+		}
+		root.send({ _tag: "ChangedBrowserState", state })
+		yield* TestHost.settle
+		Locator.fire(root.get(HtmlLocator.role("radio", { name: "Chrome" })), "click")
+		yield* TestHost.settle
+		yield* press("Add shortcut…")
+		expect(root.text()).toContain("The official extension handles sign-in and autofill")
+		yield* press("Add mod")
+		expect(sent).toEqual([{ _tag: "SaveMod", profile, manifest: ONE_PASSWORD_MOD }])
+		const mod = { manifest: ONE_PASSWORD_MOD, enabled: true, status: "Ready" as const, rows: [] }
+		const request = { _tag: "UseModProvider", id: ONE_PASSWORD_MOD.id, profile }
+		root.send({
+			_tag: "ChangedBrowserState",
+			state: { ...state, mods: [{ ...mod, providerState: "Missing" }] },
+		})
+		yield* TestHost.settle
+		yield* press("Install…")
+		expect(sent[1]).toEqual({ ...request, action: "Install" })
+		root.send({
+			_tag: "ChangedBrowserState",
+			state: {
+				...state,
+				mods: [{ ...mod, providerState: "Installed", providerVersion: "8.12.48.25" }],
+			},
+		})
+		yield* TestHost.settle
+		expect(root.text()).toContain("Extension 8.12.48.25")
+		yield* press("Open")
+		expect(sent[2]).toEqual({ ...request, action: "Open" })
+	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)
+})
+
+it("ships unique, valid Bark-only listings and searches across names and capabilities", () => {
+	const ids = catalog.map(({ manifest }) => manifest.id)
+	expect(new Set(ids).size).toBe(catalog.length)
+	for (const { manifest } of catalog) {
+		expect(manifest.provider).toBeUndefined()
+		expect(Result.getOrThrow(parseMod(JSON.stringify(manifest)))).toEqual(manifest)
+		expect(modProblem(manifest)).toBeNull()
+	}
+	expect(searchStore("  pDf  print ").map((entry) => entry.manifest.id)).toEqual(["bark.print"])
+	expect(searchStore("sidebar").map((entry) => entry.manifest.id)).toContain("news.hacker")
+	expect(searchStore("1Password")).toEqual([])
+})
+
+it("applies a site choice to one copy and rejects invalid or shared scopes", () => {
+	const one = storeManifest("bark.read", "WWW.Example.NET")
+	expect(one?.content?.host).toBe("example.net")
+	expect(storeManifest("bark.read", "another.com")?.content?.host).toBe("another.com")
+	expect(one?.content?.host).toBe("example.net")
+	for (const site of ["", "com", "github.io", "example.com/path", "*.example.com", "https://example.com"]) {
+		const manifest = storeManifest("bark.files", site)
+		expect(manifest && modProblem(manifest)).toBeTruthy()
+	}
+	expect(storeManifest("not-listed", "example.com")).toBeUndefined()
+})
+
+it("rechecks a listing after another installer adds it and clears the review on profile changes", () => {
+	const sent: Array<ShellCommand> = []
+	return Effect.gen(function* () {
+		const root = yield* TestHost.mount(SettingsNoDeps, {})
+		const state: BrowserState = { ...testBrowser, overlay: { _tag: "Settings", section: "Extensions" } }
+		const profile = state.activeProfileId
+		const id = "bark.files"
+		const install = { _tag: "InstalledListing" as const, profile, id }
+		root.send({ _tag: "ChangedBrowserState", state })
+		root.send({ _tag: "ViewedListing", id })
+		root.send({ _tag: "ChangedModHost", value: "co.uk" })
+		root.send(install)
+		yield* TestHost.settle
+		expect(root.text()).toContain("Use a site like example.com")
+		root.send({ _tag: "ChangedModHost", value: "example.net" })
+		yield* TestHost.settle
+		expect(root.text()).toContain("Runs JavaScript on example.net and subdomains")
+		const manifest = storeManifest(id, "example.net")
+		if (!manifest) throw new Error("Missing file listing")
+		root.send({
+			_tag: "ChangedBrowserState",
+			state: { ...state, mods: [{ manifest, enabled: false, rows: [], status: "Ready" }] },
+		})
+		root.send(install)
+		const other = ProfileId.make("other")
+		root.send({
+			_tag: "ChangedBrowserState",
+			state: {
+				...state,
+				activeProfileId: other,
+				profiles: state.profiles.map((p) => ({ ...p, id: other })),
+			},
+		})
+		root.send(install)
+		yield* TestHost.settle
+		expect(root.text()).toContain("Made for Bark")
+		expect(root.text()).not.toContain("example.net")
+		expect(sent).toEqual([])
+	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)
+})
+
+it("keeps the catalog out of the private profile", () => {
+	const sent: Array<ShellCommand> = []
+	return Effect.gen(function* () {
+		const root = yield* TestHost.mount(SettingsNoDeps, {})
+		const state: BrowserState = {
+			...testBrowser,
+			profiles: testBrowser.profiles.map((p) => ({ ...p, private: true })),
+			overlay: { _tag: "Settings", section: "Extensions" },
+		}
+		root.send({ _tag: "ChangedBrowserState", state })
+		yield* TestHost.settle
+		expect(root.text()).not.toContain("Bark Store")
+		expect(root.text()).not.toContain("Custom mod")
+		expect(root.text()).toContain("Chrome Web Store")
+	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)
+})

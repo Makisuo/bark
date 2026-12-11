@@ -1,0 +1,151 @@
+import { type ModManifest, modProblem, parseMod } from "@bark/protocol"
+import { Effect, Exit, Result, Scope } from "effect"
+import { TestClock } from "effect/testing"
+import { describe, expect, it } from "vitest"
+import news from "../../ui/src/mods/news.json"
+import weather from "../../ui/src/mods/weather.json"
+import { publicFeedAddress } from "./mod-feed.ts"
+import { makeModHost, modRows, savedMods } from "./mods.ts"
+
+const sample = (value: typeof weather | typeof news) => Result.getOrThrow(parseMod(JSON.stringify(value)))
+const forecast = sample(weather)
+const headlines = sample(news)
+
+describe("Bark mod manifests", () => {
+	it("renders both starter manifests, including zero and array fields", () => {
+		expect(modProblem(forecast)).toBeNull()
+		expect(modProblem(headlines)).toBeNull()
+		expect(modRows(forecast, { current: { temperature_2m: 0, wind_speed_10m: 15 } })).toEqual([
+			{ text: "0 °C · Wind 15 km/h", url: "https://open-meteo.com/" },
+		])
+		expect(
+			modRows(headlines, {
+				hits: [
+					{ title: "First", url: "https://example.org/" },
+					{ title: "Second", url: "javascript:alert(1)" },
+				],
+			}),
+		).toEqual([
+			{ text: "First", url: "https://example.org/" },
+			{ text: "Second", url: null },
+		])
+		expect(modRows(forecast, { error: "No weather" })).toEqual([])
+	})
+	it("rejects unknown capabilities, unsupported versions and unreasonable refresh rates", () => {
+		for (const manifest of [
+			{ ...news, permissions: ["tabs"] },
+			{ ...news, manifestVersion: 2 },
+			{ ...news, sidebar: { ...news.sidebar, source: { ...news.sidebar.source, minutes: 1 } } },
+			{ ...news, sidebar: { ...news.sidebar, rows: [] } },
+		])
+			expect(Result.isFailure(parseMod(JSON.stringify(manifest)))).toBe(true)
+	})
+	it("refuses broad script matches and unsafe sources or links", () => {
+		expect(modProblem({ ...forecast, content: { host: "co.uk", js: "alert()" } })).toBeTruthy()
+		expect(modProblem({ ...forecast, commands: [{ title: "Open", url: "file:///etc" }] })).toBeTruthy()
+		for (const url of [
+			"https://127.0.0.1/",
+			"http://example.org/",
+			"https://user:pass@example.org",
+			"https://host.local/",
+			"https://example.org:8080/",
+		]) {
+			expect(
+				modProblem({
+					...forecast,
+					sidebar: { rows: [{ text: "Hi" }], source: { url, minutes: 15 } },
+				}),
+			).toBeTruthy()
+		}
+		for (const ip of [
+			"127.0.0.1",
+			"10.0.0.1",
+			"172.16.0.1",
+			"192.168.1.1",
+			"169.254.169.254",
+			"::1",
+			"100.64.0.1",
+		])
+			expect(publicFeedAddress(ip)).toBe(false)
+		expect(publicFeedAddress("1.1.1.1")).toBe(true)
+	})
+	it("recovers valid entries independently and never saves feed data", () => {
+		const good = { manifest: forecast, enabled: false }
+		const text = JSON.stringify([good, { enabled: true, manifest: { ...news, manifestVersion: 2 } }])
+		expect(savedMods.readable(text)).toBe("Partial")
+		expect(savedMods.read(text)).toEqual([good])
+		const withFeed = { ...good, rows: [{ text: "transient", url: null }], status: "Ready" }
+		expect(savedMods.read(savedMods.write([withFeed]))).toEqual([good])
+		expect(savedMods.write([withFeed])).not.toContain("transient")
+	})
+})
+
+const live: ModManifest = {
+	manifestVersion: 1,
+	id: "counter",
+	name: "Counter",
+	sidebar: { rows: [{ text: "{count}" }], source: { url: "https://example.org/", minutes: 5 } },
+}
+
+describe("Bark mod host", () => {
+	it("refreshes on schedule, keeps the last good rows, stops on disable and restarts on enable", () =>
+		Effect.gen(function* () {
+			let calls = 0
+			const files: Array<string> = []
+			const host = yield* makeModHost({
+				initial: [{ manifest: live, enabled: true }],
+				publish: () => undefined,
+				changed: (_, mods) => files.push(savedMods.write(mods)),
+				read: () => Effect.sync(() => (++calls === 2 ? "invalid" : JSON.stringify({ count: calls }))),
+			})
+			host.start()
+			yield* TestClock.adjust("1 second")
+			expect(host.find(live.id)?.rows[0]?.text).toBe("1")
+			yield* TestClock.adjust("5 minutes")
+			expect(host.find(live.id)).toMatchObject({ status: "Failed", rows: [{ text: "1" }] })
+			host.refresh(live.id)
+			yield* TestClock.adjust("1 second")
+			expect(host.find(live.id)).toMatchObject({ status: "Ready", rows: [{ text: "3" }] })
+			expect(files).toEqual([])
+			host.enable(live.id, false)
+			yield* TestClock.adjust("10 minutes")
+			expect(calls).toBe(3)
+			expect(savedMods.read(files[0])).toEqual([{ manifest: live, enabled: false }])
+			host.enable(live.id, true)
+			yield* TestClock.adjust("1 second")
+			expect(calls).toBe(4)
+			host.remove(live.id)
+			yield* TestClock.adjust("10 minutes")
+			expect(calls).toBe(4)
+			expect(host.views()).toEqual([])
+		}).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise))
+	it("cancels a replaced feed and stops outstanding work when its profile closes", () =>
+		Effect.gen(function* () {
+			let stopped = 0
+			const scope = yield* Scope.make()
+			const host = yield* makeModHost({
+				initial: [],
+				publish: () => undefined,
+				changed: () => undefined,
+				read: () =>
+					Effect.never.pipe(
+						Effect.onInterrupt(() =>
+							Effect.sync(() => {
+								stopped++
+							}),
+						),
+					),
+			}).pipe(Scope.provide(scope))
+			host.save(live)
+			yield* Effect.yieldNow
+			host.save({ ...live, sidebar: { rows: [{ text: "Replacement" }] } })
+			yield* Effect.yieldNow
+			expect(host.views().map((mod) => mod.rows)).toEqual([[{ text: "Replacement", url: null }]])
+			expect(stopped).toBe(1)
+			host.save(live)
+			yield* Effect.yieldNow
+			yield* Scope.close(scope, Exit.void)
+			yield* Effect.yieldNow
+			expect(stopped).toBe(2)
+		}).pipe(Effect.runPromise))
+})

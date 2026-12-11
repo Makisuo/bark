@@ -1,5 +1,7 @@
 # Boosts
 
+To combine a site change with a sidebar widget or palette command, see [Bark mods](mods.md).
+
 As in Arc, a boost is what you change about a site for yourself. Each profile keeps its own in
 `boosts.json`. A boost is for one site, a host without `www.`, and covers its subdomains; where two
 match, the closer one wins. The site controls' **Boost** section makes one (Boost example.com) and

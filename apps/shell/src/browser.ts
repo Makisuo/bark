@@ -134,7 +134,10 @@ import { release } from "node:os"
 import { join } from "node:path"
 import { arcThemeId, arcThemes } from "./arc-themes.ts"
 import { CLI_LINK, CommandLineTool, MCP_ADD_COMMAND } from "./cli-install.ts"
-import { savedBoosts } from "./boosts.ts"
+import { clickExtensionButton } from "./extension-button.ts"
+import { providerTarget, withProviderState } from "./mod-provider.ts"
+import { makeModHost, savedMods } from "./mods.ts"
+import { pageMods, savedBoosts } from "./boosts.ts"
 import { importPlan, spaceHomes } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
 import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
@@ -860,6 +863,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				private: each.private,
 			})),
 			activeProfileId: profile.id,
+			mods: withProviderState(profile.mods.views(), profile.session.extensions, extensionInstall),
 			tabs: tabsOf(profile),
 			activeTabId: profile.activeTabId,
 			sidebarVisible: prefs.sidebarVisible,
@@ -3009,8 +3013,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		const { boostFrame, saveBoost, changeBoost, deleteBoost, boostForHost, createBoost, zapElements } =
-			yield* makeBoostPages({ tabs, active, ownerOf, write, publish, closeOverlay })
+		const {
+			updatePages,
+			boostFrame,
+			saveBoost,
+			changeBoost,
+			deleteBoost,
+			boostForHost,
+			createBoost,
+			zapElements,
+		} = yield* makeBoostPages({ tabs, active, ownerOf, write, publish, closeOverlay })
 
 		/** Clears the site's cookies and storage in its profile, then reloads it as a fresh visitor. */
 		const clearSiteData = (contents: Page) =>
@@ -3628,7 +3640,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Effect.gen(function* () {
 							// A frame that asked and then went elsewhere no longer waits for an answer.
 							if (!mainFrame) dropLeftFrames(open.id)
-							if (frame !== undefined && boostFor(owner.boosts, url) !== undefined)
+							if (
+								frame !== undefined &&
+								(boostFor(owner.boosts, url) !== undefined ||
+									pageMods(owner.mods.views(), url).length > 0)
+							)
 								yield* Effect.forkChild(boostFrame(owner, frame))
 						}),
 					// Nothing to say of a load that was stopped, or became a download.
@@ -4691,6 +4707,52 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				StopAgents: stopAgents,
 				ToggleGroupCollapsed: ({ id }) => toggleGroupCollapsed(id),
 				CloseGroup: ({ id }) => closeGroup(id, true),
+				SaveMod: ({ profile: id, manifest }) => {
+					if (profile.id === id && !profile.private) profile.mods.save(manifest)
+				},
+				SetModEnabled: ({ profile: owner, id, enabled }) => {
+					if (profile.id === owner && !profile.private) profile.mods.enable(id, enabled)
+				},
+				RemoveMod: ({ profile: owner, id }) => {
+					if (profile.id === owner && !profile.private) profile.mods.remove(id)
+				},
+				UseModProvider: (request) => {
+					const target = providerTarget(
+						request,
+						profile.id,
+						profile.private,
+						profile.mods.find(request.id),
+						profile.session.extensions,
+					)
+					if (!target) return
+					if (request.action === "Install") return installExtensionFromSettings(target.id)
+					if (overlay !== null) closeOverlay()
+					// Resume setup in place. The extension opens a new welcome tab on every signed-out click.
+					for (const tab of tabs.values()) {
+						if (tab.profile === profile && urlOf(tab).split("?")[0] === target.setupPage)
+							return select(tab.id)
+					}
+					// Browser actions require an active tab, even on a profile with no tabs yet.
+					if (!active()) openTab(profile, target.helpUrl, true, "Today")
+					void runFork(
+						clickExtensionButton({ window, uiPage: ui.page }, profile.partition, target.id).pipe(
+							Effect.catch(() =>
+								notify(
+									"Could not open the extension",
+									"Try opening it from the Extensions menu.",
+								),
+							),
+						),
+					)
+				},
+				RefreshMod: ({ profile: owner, id }) => {
+					if (profile.id === owner && !profile.private) profile.mods.refresh(id)
+				},
+				OpenModLink: ({ profile: owner, id, url }) => {
+					const mod = profile.mods.find(id)
+					if (profile.id === owner && mod?.enabled && mod.rows.some((row) => row.url === url))
+						openTab(profile, url, true, "Today")
+				},
 				ToggleLiveFolderCollapsed: ({ id }) =>
 					changeLiveFolder(id, (folder) => ({ ...folder, collapsed: !folder.collapsed })),
 				OpenLiveFolderItem: ({ id, url }) => openLiveFolderItem(id, url),
@@ -4945,6 +5007,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				splits: [],
 				pinned: Option.getOrElse(saved.pinned, (): ReadonlySet<string> => new Set()),
 				decisions: saved.decisions,
+				mods: yield* makeModHost({
+					initial: saved.mods,
+					publish,
+					changed: (before, after) => {
+						if (!isPrivate) write(join(dir, savedMods.name), savedMods.write(after))
+						if (
+							before.some((mod) => mod.manifest.content) ||
+							after.some((mod) => mod.manifest.content)
+						)
+							updatePages(owner, owner.boosts, before)
+					},
+				}).pipe(Scope.provide(scope)),
 				boosts: saved.boosts,
 				savedSnapshot: "",
 				closedSnapshot: "",
@@ -4955,6 +5029,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 
 			const ready = Effect.gen(function* () {
+				owner.mods.start()
 				yield* profileSession.ready
 				// It pins what the profile it borrows from pins, and keeps nothing.
 				if (lender !== undefined) {
@@ -4998,6 +5073,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				history: savedHistory.read(
 					yield* storage.load(join(dir, savedHistory.name), savedHistory.readable),
 				),
+				mods: savedMods.read(yield* storage.load(join(dir, savedMods.name), savedMods.readable)),
 				boosts: savedBoosts.read(
 					yield* storage.load(join(dir, savedBoosts.name), savedBoosts.readable),
 				),
@@ -5767,6 +5843,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			setSitePermission,
 			zoomSite,
 			setSiteMuted,
+			mods: () => profile.mods,
 			/** The boosts of the profile on screen. */
 			boosts: () => profile.boosts,
 			saveBoost: (boost: Boost) => saveBoost(boost, profile),

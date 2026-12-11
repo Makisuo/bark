@@ -10,7 +10,11 @@ import type { Browser } from "./browser.ts"
 const ANCHOR_SIZE = 32
 
 /** Clicks the button of `extension`, of the profile whose session is `partition`, in the UI's page. */
-export const clickExtensionButton = (browser: Browser["Service"], partition: string, extension: string) => {
+export const clickExtensionButton = (
+	browser: Pick<Browser["Service"], "window" | "uiPage">,
+	partition: string,
+	extension: string,
+) => {
 	const { width } = browser.window.contentSize()
 	const details = {
 		eventType: "click",

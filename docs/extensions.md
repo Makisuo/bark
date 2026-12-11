@@ -1,5 +1,12 @@
 # Extension support (Electron 45.5, electron-chrome-extensions 4.10)
 
+For Bark’s own extension format, see [Bark mods](mods.md). The [1Password mod](mods.md#use-1password)
+uses the official extension installed in the current profile. With version 8.12.48.25 in an isolated
+profile, the sidebar, Settings and palette all opened or resumed setup. After a restart and 38 seconds
+idle, the worker was running on activation and **Continue** reached **Start setup**. Electron logged
+startup and runtime messaging warnings. Account sign-in, desktop pairing, passkeys and autofill remain
+unverified.
+
 Tried in a dev Bark on a fresh profile: each one installed, its service worker started with no errors at
 launch, after a relaunch and when woken from idle, its content scripts ran on a page, and its toolbar popup
 opened. The extensions in Settings' one-click list are the first six.
@@ -49,11 +56,11 @@ not implemented yet.
 
 ## Pinned extensions and the Extensions menu
 
-Extensions can be pinned to the address bar from Site Controls or Settings ▸ Extensions (saved per profile
+Extensions can be pinned to the address bar from Site Controls or Settings ▸ Extensions ▸ Chrome (saved per profile
 in `extensions.json`). As in Arc, the app menu's Extensions menu lists the profile on screen's extensions by
 name, with their icons. Choosing one clicks its toolbar button, pinned or not: its popup opens at the top
-right of the tab, or the extension hears `action.onClicked`. Under them, Add Extension… opens the Chrome Web
-Store in a new tab and Manage Extensions… opens Settings ▸ Extensions. The command palette has both of those
+right of the tab, or the extension hears `action.onClicked`. Under them, Add Chrome Extension… opens the Chrome Web
+Store in a new tab and Bark Store & Extensions… opens Settings ▸ Extensions. Select **Chrome** there to manage Chrome extensions. The command palette has both of those
 too, and typing `bark://extensions` or `chrome://extensions` in the address opens Settings ▸ Extensions as
 well (`bark://settings` and `chrome://settings/…` open Settings). The menu changes when you switch profiles
 or install or remove an extension.

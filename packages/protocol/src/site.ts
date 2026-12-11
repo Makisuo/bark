@@ -56,6 +56,7 @@ const CHROME_SETTINGS: ReadonlyMap<string, SettingsSection> = new Map([
  * `bark://settings` Settings where it was. `null` for any other address, which is loaded as it is.
  */
 export const settingsPageOf = (url: string): { readonly section: SettingsSection | null } | null => {
+	if (/^bark:\/\/store\/?$/i.test(url.trim())) return { section: "Extensions" }
 	const match = BROWSER_PAGE.exec(url.trim())
 	if (match === null) return null
 	const host = (match[1] ?? "").toLowerCase()
