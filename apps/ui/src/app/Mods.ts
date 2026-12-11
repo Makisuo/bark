@@ -1,6 +1,6 @@
 import { providerControl, type ModView, type ProfileId } from "@bark/protocol"
 import { listingFor } from "../mods/store.ts"
-import { Widget } from "./Widget.ts"
+import { ModFrame } from "./Widget.ts"
 import { Icon } from "../Icon.ts"
 import { AppMessage, type H } from "./def.ts"
 
@@ -25,9 +25,10 @@ export const SidebarMods = (
 ) =>
 	mods
 		.filter(
-			({ manifest, enabled }) =>
+			({ manifest, enabled, hidden }) =>
 				enabled &&
-				(manifest.sidebar || manifest.provider) &&
+				!hidden?.includes("sidebar") &&
+				(manifest.sidebar || manifest.ui?.sidebar || manifest.provider) &&
 				(manifest.sidebar?.position ?? "abovePins") === position,
 		)
 		.map((mod) => {
@@ -38,7 +39,7 @@ export const SidebarMods = (
 				status,
 			} = mod
 			const listing = listingFor(id)
-			const widget = sidebar?.widget
+			const widget = mod.manifest.ui?.sidebar ?? sidebar?.widget
 			return h.section
 				.key(JSON.stringify([profile, id]))
 				.class("sidebar-mod", rows.length > 1 && "mod-list")
@@ -67,11 +68,7 @@ export const SidebarMods = (
 										.children(Icon(h, "reload"))),
 					),
 					widget
-						? h.div
-								.class("mod-widget")
-								.key(JSON.stringify([name, widget.source]))
-								.style({ height: widget.height + "px" })
-								.onMount(Widget({ name, source: widget.source, rows, status }))
+						? ModFrame(h, profile, mod, "sidebar", { height: widget.height + "px" })
 						: status === "Loading" &&
 								!rows.length &&
 								h.div.class("mod-row", "mod-pending").children("Refreshing…"),

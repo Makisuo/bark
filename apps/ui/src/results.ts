@@ -37,6 +37,13 @@ export type PaletteItem = Data.TaggedEnum<{
 	/** A page the profile visited before. */
 	OpenHistory: { readonly entry: History[number] }
 	ModProvider: { readonly title: string; readonly id: string; readonly action: "Open" | "Install" }
+	ModView: {
+		readonly title: string
+		readonly id: string
+		readonly name: string
+		readonly command: string
+		readonly keywords: ReadonlyArray<string>
+	}
 	ModCommand: { readonly title: string; readonly url: string; readonly name: string }
 	RunAction: { readonly action: Action; readonly title: string }
 }>
@@ -313,7 +320,9 @@ export const paletteSections = (
 	const modLinks = splitting
 		? []
 		: ranked(
-				browser.mods.flatMap<Extract<PaletteItem, { _tag: "ModCommand" | "ModProvider" }>>((mod) => {
+				browser.mods.flatMap<
+					Extract<PaletteItem, { _tag: "ModCommand" | "ModProvider" | "ModView" }>
+				>((mod) => {
 					if (!mod.enabled) return []
 					const control = providerControl(mod)
 					if (control?.action)
@@ -324,11 +333,29 @@ export const paletteSections = (
 								action: control.action,
 							}),
 						]
-					return (mod.manifest.commands ?? []).map((command) =>
-						PaletteItem.ModCommand({ ...command, name: mod.manifest.name }),
-					)
+					return [
+						...(mod.hidden?.includes("commands") ? [] : (mod.manifest.ui?.commands ?? [])).map(
+							(entry) =>
+								PaletteItem.ModView({
+									id: mod.manifest.id,
+									name: mod.manifest.name,
+									command: entry.id,
+									title: entry.title,
+									keywords: entry.keywords ?? [],
+								}),
+						),
+						...(mod.manifest.commands ?? []).map((command) =>
+							PaletteItem.ModCommand({ ...command, name: mod.manifest.name }),
+						),
+					]
 				}),
-				({ title }) => fuzzyScore(text, title),
+				(item) =>
+					fuzzyScore(
+						text,
+						item._tag === "ModView"
+							? [item.title, item.name, ...item.keywords].join(" ")
+							: item.title,
+					),
 			)
 	const pages = [
 		...section(

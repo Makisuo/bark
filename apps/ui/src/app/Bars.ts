@@ -11,6 +11,7 @@ import { Spark } from "../Spark.ts"
 import { activeTab, displayAddress } from "../tabs.ts"
 import { addressPath, barStyle } from "../top-bar.ts"
 import { AllMenusButton, appMenuButton, AppMessage, AppModel, type H, SiteControlsButton } from "./def.ts"
+import { ModStrip } from "./Widget.ts"
 import { HideExtensions } from "./mounts.ts"
 
 const BrowserActionList = Html.customElement({ tag: "browser-action-list", properties: {} })
@@ -192,7 +193,10 @@ export const ReloadButton = (h: H, model: AppModel, look: "icon-button" | "addre
 		.children(Icon(h, "reload").key(`reload-${model.reloads}`))
 
 /** The pinned extensions' buttons; the others are hidden (`HideExtensions`). */
-const PinnedExtensions = (h: H, browser: BrowserState) =>
+const PinnedExtensions = (h: H, browser: BrowserState) => [
+	ModStrip(h, browser, "toolbar", (id, command) =>
+		AppMessage.ClickedModCommand({ profile: browser.activeProfileId, id, command }),
+	),
 	BrowserActionList(h)
 		.class("extensions")
 		.attrs({
@@ -205,7 +209,8 @@ const PinnedExtensions = (h: H, browser: BrowserState) =>
 		})
 		.onMount(
 			HideExtensions({ ids: browser.extensions.filter((each) => !each.pinned).map(({ id }) => id) }),
-		)
+		),
+]
 
 /** The address's box, wherever it is, lit while the page loads and marked while the palette edits it. */
 const Address = (h: H, browser: BrowserState | null, place: AddressBarPlace) =>

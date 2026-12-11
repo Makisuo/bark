@@ -9,6 +9,7 @@
  */
 import {
 	ActionId,
+	ModSurface,
 	actionAvailable,
 	APP_ICONS,
 	AppIcon,
@@ -188,6 +189,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	EditedMod: { value: Schema.NullOr(Schema.String) },
 	ClickedSaveMod: {},
 	ClickedProvider: { profile: ProfileId, id: Schema.String, action: Schema.Literals(["Install", "Open"]) },
+	ToggledSurface: { profile: ProfileId, id: Schema.String, surface: ModSurface, visible: Schema.Boolean },
 	ToggledMod: { profile: ProfileId, id: Schema.String, enabled: Schema.Boolean },
 	RemovedMod: { profile: ProfileId, id: Schema.String },
 	ClickedExtensionPin: { id: Schema.String },
@@ -958,15 +960,22 @@ const PopularCard = (h: H, browser: BrowserState, pick: (typeof POPULAR_EXTENSIO
 	)
 }
 
-const modDetails = (manifest: ModManifest) => {
+const modDetails = (manifest: ModManifest, installed = false) => {
 	if (manifest.provider)
 		return "Adds a sidebar button and a palette command. The official extension handles sign-in and autofill."
 	const source = manifest.sidebar?.source
 	return [
+		manifest.ui && "Runs isolated Effect UI JavaScript",
+		!installed && manifest.ui?.toolbar && "Toolbar",
+		!installed && manifest.ui?.newTab && "New Tab",
+		manifest.ui?.commands?.some((entry) => entry.contextMenu) && "Page context menu",
+		!installed && manifest.ui?.littleArc && "Little Arc",
+		!installed && manifest.ui?.commands && "Palette and pop-out windows",
+		!installed && manifest.ui?.sidebar && "Sidebar",
 		manifest.sidebar?.widget && "Runs custom JavaScript in an isolated sidebar widget",
 		source
 			? `${source.url.split("/")[2]} every ${source.minutes} min`
-			: manifest.sidebar && !manifest.sidebar.widget && "Sidebar",
+			: manifest.sidebar && !manifest.ui?.sidebar && !manifest.sidebar.widget && "Sidebar",
 		manifest.commands && "Command palette",
 		manifest.content &&
 			`${manifest.content.js ? "Runs JavaScript" : "Changes styles"} on ${manifest.content.host} and subdomains`,
@@ -1015,6 +1024,14 @@ const ModEditor = (h: H, browser: BrowserState, draft: string) => {
 	)
 }
 
+const surfaceNames = {
+	sidebar: "Sidebar",
+	toolbar: "Toolbar",
+	littleArc: "Little Arc",
+	newTab: "New Tab",
+	commands: "Commands",
+} satisfies Record<ModSurface, string>
+
 const Mods = (h: H, browser: BrowserState, model: SettingsModel) => {
 	const profile = browser.activeProfileId
 	return h.section.class("settings-group", "mod-settings").children(
@@ -1041,20 +1058,42 @@ const Mods = (h: H, browser: BrowserState, model: SettingsModel) => {
 								.class("settings-tile", `tile-${listing.tint}`)
 								.children(Icon(h, listing.glyph))
 						: LetterTile(h, manifest.name, tintOf(id)),
-					h.div
-						.class("settings-row-text")
-						.children(
-							h.span.class("settings-row-label").children(manifest.name),
-							h.span
-								.class("settings-row-detail")
-								.children(
-									manifest.provider
-										? mod.providerVersion
-											? `Extension ${mod.providerVersion} · Sidebar and palette`
-											: "Requires the official browser extension"
-										: modDetails(manifest),
-								),
-						),
+					h.div.class("settings-row-text").children(
+						h.span.class("settings-row-label").children(manifest.name),
+						h.span
+							.class("settings-row-detail")
+							.children(
+								manifest.provider
+									? mod.providerVersion
+										? `Extension ${mod.providerVersion} · Sidebar and palette`
+										: "Requires the official browser extension"
+									: modDetails(manifest, true),
+							),
+						manifest.ui &&
+							h.div.class("mod-surfaces").children(
+								ModSurface.literals.map((surface) => {
+									if (!manifest.ui?.[surface]) return null
+									const visible = !mod.hidden?.includes(surface)
+									return h.button
+										.class("mod-surface")
+										.attrs({
+											"aria-pressed": String(visible),
+											"aria-label": surfaceNames[surface] + " for " + manifest.name,
+											title: (visible ? "Hide " : "Show ") + surfaceNames[surface],
+										})
+										.on(
+											"click",
+											SettingsMessage.ToggledSurface({
+												profile,
+												id,
+												surface,
+												visible: !visible,
+											}),
+										)
+										.children(Icon(h, "check"), surfaceNames[surface])
+								}),
+							),
+					),
 					h.div.class("settings-row-control").children(
 						removing
 							? h.span
@@ -1898,6 +1937,8 @@ export const SettingsNoDeps = SettingsDef.make({
 				send(ShellCommand.cases.SaveMod.make({ profile, manifest: result.success })),
 			)
 		},
+		ToggledSurface: ($, { profile, id, surface, visible }) =>
+			$.run(send(ShellCommand.cases.SetModSurface.make({ profile, id, surface, visible }))),
 		ToggledMod: ($, { profile, id, enabled }) =>
 			$.run(send(ShellCommand.cases.SetModEnabled.make({ profile, id, enabled }))),
 		RemovedMod: ($, { profile, id }) =>

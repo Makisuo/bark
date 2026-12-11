@@ -118,6 +118,7 @@ const label = (item: PaletteItem) =>
 		RestoreTab: ({ tab }) => tab.title,
 		OpenHistory: ({ entry }) => entry.title,
 		ModProvider: ({ title }) => title,
+		ModView: ({ title }) => title,
 		ModCommand: ({ title }) => title,
 		RunAction: ({ title }) => title,
 	})
@@ -408,6 +409,32 @@ describe("Bark mod commands", () => {
 						: []
 			expect(labels("1password", "Bark mods", state)).toEqual(expected)
 		}
+	})
+	it("finds commands by keyword but keeps hidden and split-mode commands out of results", () => {
+		const mod = {
+			manifest: {
+				manifestVersion: 1 as const,
+				id: "tracker",
+				name: "Counter",
+				ui: {
+					source: "start()",
+					commands: [{ id: "log", title: "Log a session", height: 160, keywords: ["pomodoro"] }],
+				},
+			},
+			enabled: true,
+			rows: [],
+			status: "Ready" as const,
+		}
+		const state: BrowserState = { ...browser, mods: [mod] }
+		expect(labels("pomodoro", "Bark mods", state)).toEqual(["Log a session"])
+		expect(
+			labels("pomodoro", "Bark mods", { ...state, mods: [{ ...mod, hidden: ["commands"] }] }),
+		).toEqual([])
+		expect(labels("pomodoro", "Bark mods", { ...state, mods: [{ ...mod, enabled: false }] })).toEqual([])
+		expect(
+			labels("pomodoro", "Bark mods", { ...state, overlay: { _tag: "Palette", mode: "Split" } }),
+		).toEqual([])
+		expect(paletteSections(state, [], "Log a session")[0]?.items[0]?._tag).toBe("Search")
 	})
 	it("finds enabled links without taking over Enter or split mode", () => {
 		const state: BrowserState = {

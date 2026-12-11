@@ -11486,3 +11486,140 @@ button.mod-row:focus-visible {
 	font-size: 11px;
 	font-weight: 550;
 }
+
+/* Compact mod views share a bounded strip, leaving window controls and navigation in Bark's hands. */
+.mod-strip,
+.mod-compact,
+.mod-expand,
+.mod-command-header {
+	display: flex;
+	align-items: center;
+	-webkit-app-region: no-drag;
+}
+.mod-strip {
+	max-width: min(240px, 24vw);
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: none;
+	gap: 4px;
+}
+.sidebar .address .mod-strip {
+	max-width: 35%;
+}
+.little-arc-toolbar .mod-strip {
+	max-width: 20%;
+}
+.mod-compact {
+	flex: none;
+	border-radius: 7px;
+	background: var(--key);
+}
+.mod-expand {
+	border: 0;
+	border-radius: 6px;
+	height: 26px;
+	padding: 0 3px;
+	background: transparent;
+	color: var(--text-muted);
+}
+.mod-expand:hover {
+	background: var(--hover);
+	color: var(--text);
+}
+.mod-expand .icon {
+	width: 13px;
+	height: 13px;
+}
+.mod-command-header {
+	height: 48px;
+	flex: none;
+	padding: 0 12px;
+	gap: 8px;
+	border-bottom: 1px solid var(--line);
+	font-size: 13px;
+	color: var(--text);
+}
+.mod-command-header > .icon {
+	width: 12px;
+	height: 12px;
+	color: var(--text-muted);
+	flex: none;
+}
+.mod-command-owner {
+	color: var(--text-muted);
+}
+.mod-command-header strong,
+.mod-command-owner {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.mod-command-space {
+	flex: 1;
+}
+.mod-widget-command {
+	min-height: 0;
+}
+.mod-titlebar {
+	height: 44px;
+	padding: 0 14px 0 84px;
+	line-height: 44px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 12px;
+	font-weight: 600;
+	-webkit-app-region: drag;
+}
+.mod-titlebar.windows-caption {
+	padding: 0 144px 0 14px;
+}
+.mod-window {
+	width: 100vw;
+	height: 100vh;
+	background: var(--backdrop);
+	color: var(--text);
+}
+.new-tab-mods {
+	max-height: min(185px, 24vh);
+	overflow: auto;
+	flex: none;
+	padding: 0 12px 6px;
+	border-top: 1px solid var(--line);
+}
+.new-tab-mods:empty {
+	display: none;
+}
+.mod-surfaces {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-top: 3px;
+}
+.mod-surface {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	border: 0;
+	background: var(--key);
+	color: var(--text-muted);
+	font-size: 11px;
+	border-radius: 6px;
+	min-height: 23px;
+	padding: 2px 6px;
+}
+.mod-surface[aria-pressed="true"] {
+	background: var(--card);
+	color: var(--text);
+}
+.mod-surface:hover {
+	background: var(--hover);
+}
+.mod-surface .icon {
+	width: 12px;
+	height: 12px;
+}
+
+.mod-surface[aria-pressed="false"] .icon {
+	visibility: hidden;
+}

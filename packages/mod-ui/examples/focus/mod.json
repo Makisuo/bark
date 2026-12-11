@@ -2,5 +2,19 @@
 	"manifestVersion": 1,
 	"id": "bark.focus",
 	"name": "Focus tracker",
-	"sidebar": { "widget": { "height": 76 } }
+	"ui": {
+		"sidebar": { "height": 76 },
+		"newTab": { "height": 52 },
+		"toolbar": { "width": 52 },
+		"littleArc": { "width": 52 },
+		"commands": [
+			{
+				"id": "sessions",
+				"title": "Track focus sessions",
+				"contextMenu": "page",
+				"keywords": ["pomodoro", "productivity"],
+				"height": 196
+			}
+		]
+	}
 }

@@ -1,4 +1,12 @@
-import { InstalledMod, MOD_FIELD, modLink, type ModManifest, modProblem, type ModView } from "@bark/protocol"
+import {
+	InstalledMod,
+	MOD_FIELD,
+	modLink,
+	type ModManifest,
+	type ModSurface,
+	modProblem,
+	type ModView,
+} from "@bark/protocol"
 import { Effect, type Fiber, Option, Predicate, Schedule, Schema } from "effect"
 import { listOf } from "./recovery.ts"
 import { readModFeed } from "./mod-feed.ts"
@@ -59,11 +67,12 @@ export const modRows = (manifest: ModManifest, json: unknown = null): ModView["r
 
 const viewOf = (mod: InstalledMod): ModView => {
 	const loading = mod.enabled && mod.manifest.sidebar?.source !== undefined
-	return {
+	const view: ModView = {
 		...mod,
 		rows: loading || !mod.enabled ? [] : modRows(mod.manifest),
 		status: loading ? "Loading" : "Ready",
 	}
+	return mod.enabled && mod.manifest.ui ? { ...view, instance: crypto.randomUUID() } : view
 }
 
 interface Options {
@@ -128,7 +137,13 @@ export const makeModHost = Effect.fnUntraced(function* ({
 		stop(id)
 		const before = views
 		const index = views.findIndex((view) => view.manifest.id === id)
-		views = views.toSpliced(index < 0 ? views.length : index, 1, ...(mod ? [viewOf(mod)] : []))
+		const hidden = before[index]?.hidden?.filter((surface) => mod?.manifest.ui?.[surface])
+		const installed = mod && hidden?.length ? { ...mod, hidden } : mod
+		views = views.toSpliced(
+			index < 0 ? views.length : index,
+			1,
+			...(installed ? [viewOf(installed)] : []),
+		)
 		changed(before, views)
 		if (mod) start(mod)
 		publish()
@@ -136,6 +151,30 @@ export const makeModHost = Effect.fnUntraced(function* ({
 	return {
 		start: () => views.forEach(start),
 		views: () => views,
+		show: (id: string, surface: ModSurface, visible: boolean) => {
+			const mod = find(id)
+			if (!mod?.manifest.ui?.[surface] || (mod.hidden?.includes(surface) ?? false) === !visible) return
+			const before = views
+			const hidden = visible
+				? (mod.hidden?.filter((each) => each !== surface) ?? [])
+				: [...(mod.hidden ?? []), surface]
+			views = views.map((each) => (each === mod ? { ...mod, hidden } : each))
+			changed(before, views)
+			publish()
+		},
+		share: (id: string, instance: string, value: string) => {
+			const mod = find(id)
+			if (
+				!mod?.enabled ||
+				mod.instance !== instance ||
+				mod.shared === value ||
+				value.length > 4096 ||
+				Option.isNone(decodeFeed(value))
+			)
+				return
+			views = views.map((each) => (each === mod ? { ...mod, shared: value } : each))
+			publish()
+		},
 		find,
 		save: (manifest: ModManifest, enabled = find(manifest.id)?.enabled ?? true) => {
 			if (modProblem(manifest) !== null) return

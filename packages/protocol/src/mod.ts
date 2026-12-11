@@ -9,6 +9,11 @@ const label = Schema.String.check(
 	Schema.isPattern(/^[^\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+$/u),
 	Schema.isTrimmed(),
 )
+const compact = Schema.Struct({ width: Schema.Int.check(Schema.isBetween({ minimum: 28, maximum: 112 })) })
+const height = Schema.Int.check(Schema.isBetween({ minimum: 48, maximum: 360 }))
+const bundle = Schema.String.check(Schema.isBetweenLength(1, 32768)).annotate({
+	description: "Bundled Effect UI JavaScript. Runs inside an isolated frame with the Bark UI kit.",
+})
 const address = Schema.String.check(Schema.isBetweenLength(1, 2048))
 const code = Schema.String.check(Schema.isBetweenLength(1, 3000))
 const row = Schema.Struct({
@@ -37,17 +42,36 @@ export const ModManifest = Schema.Struct({
 			description: "Use only with id onepassword, name 1Password, and no other contributions.",
 		}),
 	),
+	ui: Schema.optionalKey(
+		Schema.Struct({
+			source: bundle,
+			sidebar: Schema.optionalKey(Schema.Struct({ height })),
+			toolbar: Schema.optionalKey(compact),
+			newTab: Schema.optionalKey(Schema.Struct({ height })),
+			littleArc: Schema.optionalKey(compact),
+			commands: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						id: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9.-]{0,47}$/u)),
+						title: label,
+						contextMenu: Schema.optionalKey(
+							Schema.Literals(["page", "link", "image", "selection"]),
+						),
+						keywords: Schema.optionalKey(Schema.Array(label).check(Schema.isBetweenLength(1, 8))),
+						height,
+					}),
+				).check(Schema.isBetweenLength(1, 6)),
+			),
+		}),
+	),
 	sidebar: Schema.optionalKey(
 		Schema.Struct({
 			position: Schema.optionalKey(Schema.Literals(["abovePins", "belowPins"])),
 			rows: Schema.optionalKey(Schema.Array(row).check(Schema.isBetweenLength(1, 6))),
 			widget: Schema.optionalKey(
 				Schema.Struct({
-					height: Schema.Int.check(Schema.isBetween({ minimum: 48, maximum: 360 })),
-					source: Schema.String.check(Schema.isBetweenLength(1, 32768)).annotate({
-						description:
-							"Bundled Effect UI component. Runs in an isolated sidebar frame with the Bark UI kit.",
-					}),
+					height,
+					source: bundle,
 				}),
 			),
 			source: Schema.optionalKey(
@@ -86,12 +110,22 @@ export const ONE_PASSWORD_MOD: ModManifest = {
 	provider: "1password",
 }
 
-export const InstalledMod = Schema.Struct({ manifest: ModManifest, enabled: Schema.Boolean })
+export const ModSurface = Schema.Literals(["sidebar", "toolbar", "littleArc", "newTab", "commands"])
+export type ModSurface = typeof ModSurface.Type
+
+export const InstalledMod = Schema.Struct({
+	manifest: ModManifest,
+	enabled: Schema.Boolean,
+	hidden: Schema.optionalKey(Schema.Array(ModSurface)),
+})
 export type InstalledMod = typeof InstalledMod.Type
 
 /** Only rendered text and validated links come back from a feed. Never persist its response. */
 export const ModView = Schema.Struct({
 	...InstalledMod.fields,
+	/** Random installation lifetime. Shared state never goes to disk or another profile. */
+	instance: Schema.optionalKey(Schema.String),
+	shared: Schema.optionalKey(Schema.String),
 	providerState: Schema.optionalKey(
 		Schema.Literals(["Unsupported", "Missing", "Installing", "Installed", "Failed"]),
 	),
@@ -100,6 +134,11 @@ export const ModView = Schema.Struct({
 	status: Schema.Literals(["Ready", "Loading", "Failed"]),
 })
 export type ModView = typeof ModView.Type
+
+export const modCommand = (mod: ModView | undefined, command: string) =>
+	mod?.enabled && !mod.hidden?.includes("commands")
+		? mod.manifest.ui?.commands?.find((entry) => entry.id === command)
+		: undefined
 
 export const providerControl = (mod: ModView) => {
 	if (!mod.enabled || !mod.manifest.provider) return null
@@ -128,6 +167,7 @@ export const modProblem = ({
 	id,
 	name,
 	provider,
+	ui,
 	sidebar,
 	commands,
 	content,
@@ -137,6 +177,7 @@ export const modProblem = ({
 			provider !== ONE_PASSWORD_MOD.provider ||
 			id !== ONE_PASSWORD_MOD.id ||
 			name !== ONE_PASSWORD_MOD.name ||
+			ui ||
 			sidebar ||
 			commands ||
 			content
@@ -144,7 +185,15 @@ export const modProblem = ({
 			return "Use the built-in 1Password mod without custom links, feeds or scripts."
 		return null
 	}
-	if (!sidebar && !commands && !content) return "Add a sidebar, commands or content."
+	if (!ui && !sidebar && !commands && !content) return "Add a sidebar, commands or content."
+	if (ui) {
+		if (!ui.source.trim()) return "Add the UI bundle."
+		if (!ui.sidebar && !ui.toolbar && !ui.littleArc && !ui.newTab && !ui.commands)
+			return "Choose a surface for the mod."
+		if (sidebar?.widget) return "Use one UI bundle per mod."
+		if (ui.commands && new Set(ui.commands.map((entry) => entry.id)).size !== ui.commands.length)
+			return "Use a unique ID for each command."
+	}
 	if (content) {
 		if (
 			content.host.length > 253 ||
@@ -156,7 +205,7 @@ export const modProblem = ({
 		if (!content.css?.trim() && !content.js?.trim()) return "Add CSS or JavaScript for the site."
 	}
 	if (commands?.some(({ url }) => !modLink(url))) return "Commands need HTTPS links."
-	if (sidebar && !sidebar.rows && !sidebar.widget) return "Add sidebar rows or a widget."
+	if (sidebar && !sidebar.rows && !sidebar.widget && !ui?.sidebar) return "Add sidebar rows or a widget."
 	if (sidebar?.widget && !sidebar.widget.source.trim()) return "Add widget code."
 	if (sidebar?.source && !sidebar.rows) return "Choose the feed fields to pass to the widget using rows."
 	const source = sidebar?.source

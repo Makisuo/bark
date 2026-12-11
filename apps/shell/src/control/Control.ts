@@ -700,6 +700,9 @@ export const serveControl = Effect.gen(function* () {
 				const { content, ...contributions } = manifest
 				const detail = [
 					turnOn ? "Enabled" : "Disabled",
+					manifest.ui
+						? "Runs custom Effect UI on the declared browser surfaces. Views can share session state."
+						: "",
 					manifest.sidebar?.widget ? "Runs custom JavaScript in an isolated sidebar widget." : "",
 					content ? `Can change pages on ${content.host} and its subdomains.` : "",
 					source ? `Reads ${source.url} every ${source.minutes} minutes while enabled.` : "",

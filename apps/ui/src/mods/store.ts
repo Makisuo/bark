@@ -70,8 +70,8 @@ export const catalog: ReadonlyArray<Listing> = [
 		manifest: example(focus),
 		glyph: "check",
 		tint: "green",
-		summary: "Track four focus sessions in your sidebar.",
-		detail: "A custom Effect UI widget with a progress bar and a reset button. Your count lasts while the widget is mounted.",
+		summary: "Log sessions from any Bark window.",
+		detail: "Log a session in the toolbar or Little Arc. Search for Track focus sessions to adjust your goal progress, undo a session or pop the tracker out. Your count lasts until you disable the mod or quit Bark.",
 	},
 	{
 		manifest: {
@@ -170,7 +170,12 @@ export const searchStore = (query: string) => {
 			summary,
 			detail,
 			manifest.content && "site",
-			manifest.sidebar && "sidebar",
+			(manifest.sidebar || manifest.ui?.sidebar) && "sidebar",
+			manifest.ui?.toolbar && "toolbar",
+			manifest.ui?.newTab && "new tab",
+			manifest.ui?.commands?.some((entry) => entry.contextMenu) && "context menu",
+			manifest.ui?.littleArc && "little arc",
+			manifest.ui?.commands && "palette pop out window",
 			manifest.commands && "palette",
 		]
 			.join(" ")

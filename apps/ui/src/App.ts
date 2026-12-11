@@ -285,7 +285,12 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	const parted =
 		pinnedRows.length > 0 ||
 		folders.length > 0 ||
-		mods.some((mod) => mod.enabled && (mod.manifest.sidebar || mod.manifest.provider)) ||
+		mods.some(
+			(mod) =>
+				mod.enabled &&
+				!mod.hidden?.includes("sidebar") &&
+				(mod.manifest.sidebar || mod.manifest.ui?.sidebar || mod.manifest.provider),
+		) ||
 		dragging
 	const clearable = clearedToday(today, model.browser?.splits ?? [], profile.activeTabId).length > 0
 	return h.div
@@ -795,6 +800,8 @@ const AppNoDeps = AppDef.make({
 					),
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
 		ClickedRestartToUpdate: ($) => $.run(runAction("RestartToUpdate")),
+		ClickedModCommand: ($, { profile, id, command }) =>
+			$.run(send(ShellCommand.cases.OpenModCommand.make({ profile, id, command, detach: false }))),
 		ClickedModProvider: ($, { profile, id, action }) =>
 			$.run(send(ShellCommand.cases.UseModProvider.make({ profile, id, action }))),
 		ClickedModRefresh: ($, { profile, id }) =>

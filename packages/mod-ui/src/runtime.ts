@@ -1,4 +1,4 @@
-/** Runs only in the opaque widget frame. There is deliberately no return channel. */
+/** Runs only in the opaque widget frame. Only session state and Back can travel over its port. */
 import { Command, Component, Mount, Subscription, UiSchema, View } from "@effect/ui"
 import { BrowserHost, Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Queue, Schema, Stream } from "effect"
@@ -16,7 +16,7 @@ const fail = () => {
 window.addEventListener("error", fail)
 window.addEventListener("unhandledrejection", fail)
 
-let current: WidgetData = { status: "Loading", rows: [] }
+let current: WidgetData = { shared: null, status: "Loading", rows: [] }
 const listeners = new Set<(value: WidgetData) => void>()
 const subscribe = (listener: (value: WidgetData) => void) => {
 	listeners.add(listener)
@@ -38,7 +38,49 @@ const render = <Name extends string, Model, Msg, Events, V extends View.Elements
 	component: Component.Members<Name, {}, Model, Msg, Events, Html.Host, V, L> & BrowserHost.HtmlRoot<V>,
 ) => Effect.runFork(Layer.launch(BrowserHost.mount(component, {}, root)))
 
+type Surface = "sidebar" | "toolbar" | "littleArc" | "newTab" | "command" | "window"
+let surface: Surface = "sidebar"
+let command = ""
+let port: MessagePort | undefined
+type Start = () => void
+const defineMod = (views: {
+	sidebar?: Start
+	toolbar?: Start
+	littleArc?: Start
+	newTab?: Start
+	commands?: Readonly<Record<string, Start>>
+	windows?: Readonly<Record<string, Start>>
+}) => {
+	const start =
+		surface === "window"
+			? (views.windows?.[command] ?? views.commands?.[command])
+			: surface === "command"
+				? views.commands?.[command]
+				: views[surface]
+	if (!start) return fail()
+	start()
+}
+const WriteState = Command.make("Bark.share", { args: { value: Schema.String } }, ({ value }) =>
+	Effect.sync(() => {
+		port?.postMessage(value)
+		return Component.noop
+	}),
+)
+const share = (state: unknown) => {
+	const value = JSON.stringify(state)
+	if (!value || value.length > 4096) throw new Error("Shared state must fit in 4,096 JSON characters")
+	return WriteState.make({ value })
+}
+
 export const api = {
+	get surface() {
+		return surface
+	},
+	get command() {
+		return command
+	},
+	defineMod,
+	share,
 	BrowserHost,
 	Command,
 	Component,
@@ -60,34 +102,71 @@ export const api = {
 	watchData,
 }
 Object.assign(globalThis, { Bark: api })
-let started = false
+interface Update {
+	theme?: Record<string, string>
+	data?: { rows: WidgetData["rows"]; status: WidgetData["status"]; shared: string | null }
+}
+const update = ({ theme, data }: Update) => {
+	if (theme)
+		for (const [name, value] of Object.entries(theme))
+			document.documentElement.style.setProperty(name, value)
+	if (data) {
+		current = { ...data, shared: data.shared === null ? null : JSON.parse(data.shared) }
+		for (const listener of listeners) listener(current)
+	}
+}
 window.addEventListener(
 	"message",
-	(
-		event: MessageEvent<{
-			theme?: Record<string, string>
-			data?: WidgetData
-			source?: string
-		}>,
-	) => {
-		if (event.source !== parent || parent === window) return
-		const { theme, data, source } = event.data
-		if (theme)
-			for (const [name, value] of Object.entries(theme))
-				document.documentElement.style.setProperty(name, value)
-		if (data) {
-			current = data
-			for (const listener of listeners) listener(data)
-		}
-		if (!started && source) {
-			started = true
-			const script = document.createElement("script")
-			script.textContent = source
-			document.body.append(script)
-			script.remove()
-			setTimeout(() => {
-				if (!root.hasChildNodes()) fail()
-			}, 3000)
-		}
+	(event: MessageEvent<Update & { surface: Surface; command: string; source: string }>) => {
+		if (port || event.source !== parent || parent === window || !event.ports[0]) return
+		port = event.ports[0]
+		port.onmessage = (event: MessageEvent<Update>) => update(event.data)
+		surface = event.data.surface
+		command = event.data.command
+		document.documentElement.dataset.surface = surface
+		update(event.data)
+		const script = document.createElement("script")
+		script.textContent = event.data.source
+		document.body.append(script)
+		script.remove()
+		setTimeout(() => {
+			if (!root.hasChildNodes()) fail()
+		}, 3000)
 	},
 )
+document.addEventListener("keydown", (event) => {
+	if (event.defaultPrevented || event.isComposing) return
+	const menu = root.querySelector<HTMLDetailsElement>(".bk-more")
+	const expanded = menu?.open
+	if (event.key === "Escape") {
+		if (menu && expanded) {
+			menu.open = false
+			menu.querySelector("summary")?.focus()
+		} else if (surface === "command") port?.postMessage("back")
+		return
+	}
+	if (menu && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+		event.preventDefault()
+		menu.open = !expanded
+		if (menu.open) menu.querySelector<HTMLButtonElement>("button:enabled")?.focus()
+		else menu.querySelector("summary")?.focus()
+	} else if (expanded && menu && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+		event.preventDefault()
+		const buttons = Array.from(menu.querySelectorAll("button:enabled"))
+		const index = buttons.findIndex((button) => button === document.activeElement)
+		const target = buttons[(index + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length]
+		if (target instanceof HTMLElement) target.focus()
+	} else if (
+		!expanded &&
+		event.key === "Enter" &&
+		!event.repeat &&
+		(event.target === document.body || event.target === root)
+	) {
+		root.querySelector<HTMLButtonElement>("[data-bk-primary]:enabled")?.click()
+	}
+})
+document.addEventListener("click", (event) => {
+	if (event.target instanceof Element && event.target.closest("summary")) return
+	const menu = root.querySelector<HTMLDetailsElement>(".bk-more[open]")
+	if (menu) menu.open = false
+})

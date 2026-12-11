@@ -67,6 +67,7 @@ export const AppMessage = UiSchema.TaggedEnum({
 	ClickedRestartToUpdate: {},
 	ClickedGroupHeader: { id: GroupId },
 	ClickedCloseGroup: { id: GroupId },
+	ClickedModCommand: { profile: ProfileId, id: Schema.String, command: Schema.String },
 	ClickedModProvider: {
 		profile: ProfileId,
 		id: Schema.String,

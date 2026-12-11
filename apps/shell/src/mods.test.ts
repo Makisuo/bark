@@ -1,4 +1,4 @@
-import { ONE_PASSWORD_MOD, type ModManifest, modProblem, parseMod } from "@bark/protocol"
+import { ONE_PASSWORD_MOD, type ModManifest, modCommand, modProblem, parseMod } from "@bark/protocol"
 import { Effect, Exit, Result, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
@@ -188,4 +188,90 @@ describe("Bark mod host", () => {
 			yield* Effect.yieldNow
 			expect(stopped).toBe(2)
 		}).pipe(Effect.runPromise))
+})
+
+describe("multi-view mods", () => {
+	const command = { id: "counter", title: "Count", height: 132, keywords: ["log"] }
+	const manifest: ModManifest = {
+		manifestVersion: 1,
+		id: "tracker",
+		name: "Tracker",
+		ui: {
+			source: "start()",
+			toolbar: { width: 52 },
+			littleArc: { width: 44 },
+			newTab: { height: 54 },
+			commands: [command],
+		},
+	}
+	it("requires a real view, distinct commands and bounded dimensions", () => {
+		expect(modProblem(manifest)).toBeNull()
+		for (const ui of [
+			{ source: "start()" },
+			{ ...manifest.ui, source: " " },
+			{ source: "start()", commands: [command, command] },
+		]) {
+			expect(modProblem({ ...manifest, ui })).toBeTruthy()
+		}
+		expect(modProblem({ ...ONE_PASSWORD_MOD, ui: manifest.ui })).toBeTruthy()
+		expect(modProblem({ ...manifest, sidebar: { widget: { source: "run()", height: 90 } } })).toBeTruthy()
+		for (const incorrect of [
+			{ toolbar: { width: 113 } },
+			{ littleArc: { width: 27 } },
+			{ commands: [{ ...command, contextMenu: "all" }] },
+			{ newTab: { height: 400 } },
+			{ source: "x".repeat(32769) },
+		]) {
+			expect(
+				Result.isFailure(
+					parseMod(JSON.stringify({ ...manifest, ui: { ...manifest.ui, ...incorrect } })),
+				),
+			).toBe(true)
+		}
+	})
+	it("binds shared state to an enabled installation and persists only user placements", () =>
+		Effect.gen(function* () {
+			const files: Array<string> = []
+			const make = () =>
+				makeModHost({
+					initial: [{ enabled: true, manifest }],
+					publish: () => undefined,
+					changed: (_, mods) => files.push(savedMods.write(mods)),
+				})
+			const first = yield* make()
+			const second = yield* make()
+			const id = manifest.id
+			const instance = first.find(id)?.instance
+			if (!instance) throw new Error("Missing session")
+			second.share(id, instance, "3")
+			first.share(id, instance, "invalid")
+			first.share(id, instance, JSON.stringify("0".repeat(4096)))
+			expect(first.find(id)?.shared).toBeUndefined()
+			expect(second.find(id)?.shared).toBeUndefined()
+			first.share(id, instance, "3")
+			expect(files).toEqual([])
+			expect(first.find(id)?.shared).toBe("3")
+			first.show(id, "toolbar", false)
+			first.show(id, "toolbar", false)
+			expect(files).toHaveLength(1)
+			expect(savedMods.read(files[0])).toEqual([{ manifest, enabled: true, hidden: ["toolbar"] }])
+			expect(first.find(id)?.shared).toBe("3")
+			expect(modCommand(first.find(id), "counter")).toEqual(command)
+			first.show(id, "commands", false)
+			expect(modCommand(first.find(id), "counter")).toBeUndefined()
+			first.enable(id, false)
+			first.enable(id, true)
+			first.share(id, instance, "4")
+			expect(first.find(id)?.shared).toBeUndefined()
+			expect(first.find(id)?.hidden).toEqual(["toolbar", "commands"])
+			first.show(id, "commands", true)
+			expect(modCommand(first.find(id), "counter")).toEqual(command)
+			const fresh = first.find(id)?.instance
+			if (!fresh) throw new Error("Missing new session")
+			first.save(manifest)
+			first.share(id, fresh, "4")
+			expect(first.find(id)?.shared).toBeUndefined()
+			first.remove(id)
+			expect(first.views()).toEqual([])
+		}).pipe(Effect.scoped, Effect.runPromise))
 })

@@ -14,6 +14,7 @@ import { Locator, TestHost } from "@effect/ui/testing"
 import { Effect, Layer, Result, Schema } from "effect"
 import { expect, it } from "vitest"
 import { SendShellCommand } from "./SendShellCommand.ts"
+import { PaletteNoDeps } from "./Palette.ts"
 import { SettingsNoDeps } from "./Settings.ts"
 import { WaitForExit } from "./overlay-exit.ts"
 import { testBrowser, TestHtmlHost, testShell } from "./test-shell.ts"
@@ -102,13 +103,54 @@ it("discloses widget code before installing the bundled Effect UI example", () =
 		yield* TestHost.settle
 		Locator.fire(root.get(HtmlLocator.role("button", { name: "View Focus tracker" })), "click")
 		yield* TestHost.settle
-		expect(root.text()).toContain("Runs custom JavaScript in an isolated sidebar widget")
+		expect(root.text()).toContain("Runs isolated Effect UI")
+		expect(root.text()).toContain("Little Arc")
+		expect(root.text()).toContain("Palette and pop-out windows")
 		expect(sent).toEqual([])
 		Locator.fire(root.get(HtmlLocator.role("button", { name: "Add mod" })), "click")
 		yield* TestHost.settle
 		const manifest = storeManifest("bark.focus", "")
-		expect(manifest?.sidebar?.widget?.source).toContain("render(Focus)")
+		expect(manifest?.ui?.source).toContain("render(Focus)")
 		expect(sent).toEqual([{ _tag: "SaveMod", profile: state.activeProfileId, manifest }])
+	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)
+})
+
+it("opens a named command, detaches it, and restores the palette query on Back", () => {
+	const sent: Array<ShellCommand> = []
+	return Effect.gen(function* () {
+		const root = yield* TestHost.mount(PaletteNoDeps, {})
+		const manifest = storeManifest("bark.focus", "")
+		if (!manifest) throw new Error("Missing focus mod")
+		const state: BrowserState = {
+			...testBrowser,
+			mods: [{ manifest, enabled: true, rows: [], status: "Ready" }],
+			overlay: { _tag: "Palette", mode: "NewTab" },
+		}
+		root.send({ _tag: "ChangedBrowserState", state })
+		yield* TestHost.settle
+		expect(root.text()).toContain(manifest.name)
+		root.send({ _tag: "UpdatedQuery", value: "pomodoro", inputType: "insertText" })
+		yield* TestHost.settle
+		expect(root.text()).toContain("Track focus sessions")
+		root.send({ _tag: "ClickedResult", index: 1 })
+		yield* TestHost.settle
+		const mod = { id: manifest.id, command: "sessions" }
+		const open = { _tag: "OpenModCommand", profile: state.activeProfileId, ...mod }
+		expect(sent).toEqual([{ ...open, detach: false }])
+		root.send({
+			_tag: "ChangedBrowserState",
+			state: { ...state, overlay: { _tag: "Palette", mode: "NewTab", mod } },
+		})
+		yield* TestHost.settle
+		Locator.fire(root.get(HtmlLocator.role("button", { name: "Pop out command" })), "click")
+		yield* TestHost.settle
+		expect(sent[1]).toEqual({ ...open, detach: true })
+		Locator.fire(root.get(HtmlLocator.role("button", { name: "Back to commands" })), "click")
+		yield* TestHost.settle
+		expect(sent[2]).toEqual({ _tag: "BackModCommand" })
+		root.send({ _tag: "ChangedBrowserState", state })
+		yield* TestHost.settle
+		expect(root.model()?.query).toBe("pomodoro")
 	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)
 })
 

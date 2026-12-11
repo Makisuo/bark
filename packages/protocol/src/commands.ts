@@ -12,7 +12,7 @@ import { DownloadId } from "./downloads.ts"
 import { LittleArcId, LittleArcNavigation } from "./links.ts"
 import { FolderId } from "./folders.ts"
 import { AddressBarPlace } from "./sidebar.ts"
-import { ModManifest } from "./mod.ts"
+import { ModManifest, ModSurface } from "./mod.ts"
 import { LiveFolderId } from "./live-folders.ts"
 import { MediaAction } from "./media.ts"
 import { MenuId } from "./menu.ts"
@@ -213,6 +213,15 @@ export const ShellCommand = Schema.TaggedUnion({
 	CloseGroup: { id: GroupId },
 	/** Bark mods belong to the profile where the user reviewed them. */
 	SaveMod: { profile: ProfileId, manifest: ModManifest },
+	OpenModCommand: { profile: ProfileId, id: Schema.String, command: Schema.String, detach: Schema.Boolean },
+	BackModCommand: {},
+	SetModState: {
+		profile: ProfileId,
+		id: Schema.String,
+		instance: Schema.String,
+		value: Schema.String.check(Schema.isBetweenLength(1, 4096)),
+	},
+	SetModSurface: { profile: ProfileId, id: Schema.String, surface: ModSurface, visible: Schema.Boolean },
 	SetModEnabled: { profile: ProfileId, id: Schema.String, enabled: Schema.Boolean },
 	RemoveMod: { profile: ProfileId, id: Schema.String },
 	UseModProvider: { profile: ProfileId, id: Schema.String, action: Schema.Literals(["Install", "Open"]) },

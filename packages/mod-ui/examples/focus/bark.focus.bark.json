@@ -2,10 +2,28 @@
 	"manifestVersion": 1,
 	"id": "bark.focus",
 	"name": "Focus tracker",
-	"sidebar": {
-		"widget": {
-			"height": 76,
-			"source": "(() => {\n  var {\n    BrowserHost,\n    Command,\n    Component,\n    Effect,\n    Html,\n    HtmlCommand,\n    HtmlSubscription,\n    Layer,\n    Mount,\n    Schema,\n    Stream,\n    Subscription,\n    UiSchema,\n    View,\n    kit,\n    root,\n    data,\n    render,\n    watchData\n  } = Bark;\n  var goal = 4;\n  var Message = UiSchema.TaggedEnum({ Completed: {}, Reset: {} });\n  var Focus = Html.component({\n    name: \"Focus\",\n    model: Schema.Struct({ sessions: Schema.Int }),\n    message: Message\n  }).make({\n    init: () => ({ sessions: 0 }),\n    update: {\n      Completed: ($) => $.evolve({ sessions: Math.min(goal, $.model.sessions + 1) }),\n      Reset: ($) => $.evolve({ sessions: 0 })\n    },\n    view: (h, { sessions }) => {\n      const ui = kit(h);\n      const done = sessions === goal;\n      return ui.stack.children(ui.row.children(ui.title.children(done ? \"Goal reached\" : \"Focus sessions\"), ui.spacer, ui.badge.attr(\"aria-live\", \"polite\").children(`${sessions} / ${goal}`)), ui.progress(\"Sessions completed\", sessions / goal), ui.row.children(ui.primary.style({ flex: \"1\" }).disabled(done).on(\"click\", Message.Completed()).children(done ? \"All done\" : \"Log session\"), ui.button.disabled(sessions === 0).on(\"click\", Message.Reset()).children(\"Reset\")));\n    }\n  });\n  render(Focus);\n})();\n"
-		}
+	"ui": {
+		"source": "(() => {\n  var {\n    BrowserHost,\n    Command,\n    Component,\n    Effect,\n    Html,\n    HtmlCommand,\n    HtmlSubscription,\n    Layer,\n    Mount,\n    Schema,\n    Stream,\n    Subscription,\n    UiSchema,\n    View,\n    kit,\n    defineMod,\n    share,\n    surface,\n    command,\n    root,\n    data,\n    render,\n    watchData\n  } = Bark;\n  var goal = 4;\n  var Message = UiSchema.TaggedEnum({ Received: { count: Schema.Int }, SetCount: { count: Schema.Int } });\n  var Focus = Html.component({\n    name: \"Focus\",\n    model: Schema.Struct({ sessions: Schema.Int }),\n    message: Message\n  }).make({\n    init: () => ({ sessions: 0 }),\n    subscriptions: () => [\n      watchData(({ shared }) => Message.Received({\n        count: typeof shared === \"number\" && Number.isInteger(shared) && shared >= 0 && shared <= goal ? shared : 0\n      }))\n    ],\n    update: {\n      Received: ($, { count }) => $.evolve({ sessions: count }),\n      SetCount: ($, { count }) => $.evolve({ sessions: count }).run(share(count))\n    },\n    view: (h, { sessions }) => {\n      const ui = kit(h);\n      const done = sessions === goal;\n      const count = `${sessions} / ${goal}`;\n      const log = Message.SetCount({ count: Math.min(goal, sessions + 1) });\n      const reset = Message.SetCount({ count: 0 });\n      const label = done ? \"All done\" : \"Log session\";\n      if (surface === \"toolbar\" || surface === \"littleArc\")\n        return ui.compact.attrs({\n          \"aria-label\": `Log focus session, ${count}`,\n          title: done ? \"Goal reached\" : \"Log focus session\"\n        }).disabled(done).on(\"click\", log).children(count);\n      const header = ui.row.children(ui.title.children(done ? \"Goal reached\" : \"Focus sessions\"), ui.spacer, ui.badge.attr(\"aria-live\", \"polite\").children(count));\n      if (surface === \"newTab\")\n        return ui.stack.children(ui.row.children(ui.caption.children(`${sessions} of ${goal} sessions`), ui.spacer, ui.button.disabled(done).on(\"click\", log).children(label)), ui.progress(\"Sessions completed\", sessions / goal));\n      if (surface === \"sidebar\")\n        return ui.stack.children(header, ui.progress(\"Sessions completed\", sessions / goal), ui.row.children(ui.primary.style({ flex: \"1\" }).disabled(done).on(\"click\", log).children(label), ui.button.disabled(!sessions).on(\"click\", reset).children(\"Reset\")));\n      return ui.stack.style({ gap: \"12px\" }).children(header, ui.row.children(Array.from({ length: goal }, (_, i) => ui.button.style({\n        flex: \"1\",\n        height: \"44px\",\n        background: i < sessions ? \"var(--text)\" : \"var(--key)\",\n        color: i < sessions ? \"var(--palette)\" : \"var(--text-muted)\"\n      }).attrs({\n        \"aria-label\": `Set completed sessions to ${i + 1}`,\n        \"aria-pressed\": String(i < sessions)\n      }).on(\"click\", Message.SetCount({ count: i + 1 })).children(i < sessions ? \"✓\" : String(i + 1)))), ui.caption.children(done ? \"Take a longer break.\" : \"Select a session to adjust your progress.\"), ui.actions({ label: done ? \"Start over\" : label, message: done ? reset : log }, [\n        {\n          label: \"Undo last session\",\n          message: Message.SetCount({ count: Math.max(0, sessions - 1) }),\n          disabled: !sessions\n        },\n        { label: \"Reset progress\", message: reset, disabled: !sessions }\n      ]));\n    }\n  });\n  var start = () => render(Focus);\n  defineMod({ newTab: start, sidebar: start, toolbar: start, littleArc: start, commands: { sessions: start } });\n})();\n",
+		"sidebar": {
+			"height": 76
+		},
+		"toolbar": {
+			"width": 52
+		},
+		"newTab": {
+			"height": 52
+		},
+		"littleArc": {
+			"width": 52
+		},
+		"commands": [
+			{
+				"id": "sessions",
+				"title": "Track focus sessions",
+				"contextMenu": "page",
+				"keywords": ["pomodoro", "productivity"],
+				"height": 196
+			}
+		]
 	}
 }

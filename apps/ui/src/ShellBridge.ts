@@ -102,3 +102,7 @@ export class ShellBridge extends Context.Service<ShellBridge>()("bark/ShellBridg
 }) {
 	static readonly layer = Layer.effect(this, this.make)
 }
+
+/** Only the trusted frame owner chooses a command. The source of a widget cannot access this bridge. */
+export const sendWidgetEvent = (command: Extract<ShellCommand, { _tag: "BackModCommand" | "SetModState" }>) =>
+	window.bark?.send(encodeCommand(command))

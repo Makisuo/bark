@@ -21,7 +21,7 @@ to your installed copy. Under **Installed**, you can switch a mod off, edit it o
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rome weather         | Temperature and wind in the sidebar from Open-Meteo every 30 minutes. To pick a different city, edit the name and coordinates in the manifest. |
 | Hacker News          | Three front-page stories below the pins every 15 minutes and a command to open Hacker News.                                                    |
-| Focus tracker        | A custom Effect UI widget for logging up to four sessions. The count resets when the widget unmounts.                                          |
+| Focus tracker        | A shared session counter in the sidebar, toolbar, Little Arc, New Tab, command palette and a pop-out window.                                   |
 | Hide sponsored slots | CSS to hide common ad containers. Their network requests can still go through.                                                                 |
 | Clean print          | A print stylesheet that hides navigation, sidebars and footers, including when saving as PDF.                                                  |
 | File links           | An expandable list of up to 100 unique document, archive and media links present when a page opens.                                            |
@@ -85,7 +85,7 @@ Installation and launch are separate user actions.
 ## Write a manifest
 
 Use version 1, a stable lowercase ID starting with a letter (letters, digits, dots and hyphens,
-up to 64 characters), a name and at least one of the three contributions below.
+up to 64 characters), a name and at least one contribution. The example below combines three. A mod can also declare [custom UI](#one-bundle-several-views).
 
 ```json
 {
@@ -123,6 +123,15 @@ is a regular Effect UI component. It owns its model, messages, updates and view.
 
 <img src="images/mod-widget.webp" width="260" alt="The Focus tracker in Bark with two sessions logged out of four">
 
+Click the toolbar counter to log a session or its arrow to open **Track focus sessions**.
+You can also search the palette for **pomodoro**. The top-right pop-out button opens a separate
+window. In **Settings → Extensions → Installed**, turn individual views on or off. If you have an
+older local copy, import the updated manifest to replace it.
+
+<img src="images/mod-command.webp" width="640" alt="Focus tracker in the command palette with its Actions menu open">
+
+<img src="images/mod-window.webp" width="380" alt="The same count in a detached window">
+
 ### Build and share
 
 With Bun and the repository dependencies installed, copy an example directory and edit its
@@ -135,11 +144,11 @@ bun run mod:pack packages/mod-ui/examples/focus/widget.ts
 bark mod packages/mod-ui/examples/focus/bark.focus.bark.json
 ```
 
-The first command bundles the entry and its local imports into `sidebar.widget.source` and
+The first command bundles the entry and its local imports into `ui.source` (or `sidebar.widget.source` for the original sidebar format) and
 writes one shareable `<id>.bark.json` beside the entry. The second asks Bark to install it.
 You can also paste the resulting JSON into **Settings → Extensions → Custom mod**.
 An agent can submit the same manifest with `mod_save`. Rebuild and install with the same ID
-to push a change to your sidebar. Bark loads the new code immediately after approval.
+to update the views. Bark loads the new code immediately after approval.
 
 ```json
 {
@@ -176,6 +185,76 @@ const Welcome = Html.component({
 render(Welcome)
 ```
 
+### One bundle, several views
+
+Open the [Focus tracker manifest](../packages/mod-ui/examples/focus/mod.json) and its
+[entry point](../packages/mod-ui/examples/focus/widget.ts) together. The manifest declares where the
+mod can appear. The entry point chooses which component to mount in each place. A mod may declare
+just one view. Give each command a stable, unique ID.
+
+| Manifest field              | What the user gets                                                                                                                                                                                                  |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ui.sidebar.height`         | A component above the pins. Set `sidebar.position` to `belowPins` to move it.                                                                                                                                       |
+| `ui.toolbar.width`          | A compact control next to the address in all three bar layouts. The adjacent arrow opens the first command.                                                                                                         |
+| `ui.littleArc.width`        | A control in Little Arc. Its expand button opens the first command in a separate window.                                                                                                                            |
+| `ui.newTab.height`          | A view inside the empty New Tab palette. Typing hides it. The address field keeps focus.                                                                                                                            |
+| `ui.commands`               | Up to six searchable commands with an `id`, `title`, `height` and up to eight optional `keywords`.                                                                                                                  |
+| `ui.commands[].contextMenu` | A **Bark mods** submenu entry that opens the command in its own window. Choose `page`, `selection`, `link` or `image`. Bark matches the context locally. The mod gets no page address, selected text or target URL. |
+
+Compact controls are 28 pixels tall and 28–112 pixels wide. Other views request 48–360 pixels of height.
+Commands appear under **Bark mods** in search results. They never take over the default search action.
+The split picker excludes them. A pop-out can be resized, and opening it again focuses the existing
+window for that profile and command.
+
+The following registration uses separate components. Each callback runs inside its own frame.
+An optional `windows` entry overrides the matching command when detached. You can also reuse one
+component and branch on the exported `surface` and `command`, as the tracker does.
+
+```ts
+import { defineMod, render } from "@bark/mod-ui"
+import { Counter, Sessions, Summary } from "./views.ts"
+
+defineMod({
+	sidebar: () => render(Summary),
+	toolbar: () => render(Counter),
+	littleArc: () => render(Counter),
+	newTab: () => render(Summary),
+	commands: { sessions: () => render(Sessions) },
+	windows: { sessions: () => render(Sessions) },
+})
+```
+
+### Actions and shared state
+
+Use `ui.actions(primary, more)` on a command view. Each action takes a label, an Effect UI message
+and an optional disabled flag. Enter invokes the primary action when focus is on the view itself.
+⌘K (Ctrl+K on Windows and Linux) opens Actions. Arrow keys move between enabled actions.
+Escape closes Actions first, then goes back to the palette and restores the search.
+
+```ts
+ui.actions({ label: "Log session", message: Message.Log() }, [
+	{ label: "Reset", message: Message.Reset(), disabled: sessions === 0 },
+])
+```
+
+Keep view-specific state in each component model. Use `$.run(share(value))` in an update to publish
+a JSON value up to 4,096 characters to this mod in this profile. Read `data().shared` at startup
+or use `watchData` to map initial and subsequent snapshots to messages. Check the value before
+using it. It starts as `null`. Each write replaces the previous value. Rapid writes can be combined.
+
+```ts
+subscriptions: () => [
+ watchData(({ shared }) =>
+  Message.Received({ count: typeof shared === "number" ? shared : 0 }),
+ ),
+],
+```
+
+Bark saves the enabled switch and hidden views in the profile. Shared values live in memory until
+the mod is replaced, disabled, removed or Bark quits. Switching profiles keeps their values separate.
+Little Arc and detached windows stay with the profile that opened them. Hiding **Commands** also
+removes context-menu entries and closes detached views.
+
 ### Compose your own view
 
 Import Effect and Effect UI through `@bark/mod-ui` so Bark supplies its bundled runtime.
@@ -183,20 +262,22 @@ Import Effect and Effect UI through `@bark/mod-ui` so Bark supplies its bundled 
 with the exported `root`. Use any HTML builder, local helper, child component, command, subscription
 or mount. The optional `kit(h)` builders accept the same attributes, events and children as `h`.
 
-| Use      | Primitives                                                      |
-| -------- | --------------------------------------------------------------- |
-| Layout   | `stack`, `row`, `spacer`, `divider`, `card`                     |
-| Text     | `title`, `caption`, `badge`                                     |
-| Controls | `button`, `primary`, `field`, `toggle(label, checked, message)` |
-| Feedback | `progress(label, fraction)` with a fraction from 0 to 1         |
+| Use           | Primitives                                                      |
+| ------------- | --------------------------------------------------------------- |
+| Layout        | `stack`, `row`, `spacer`, `divider`, `card`                     |
+| Text          | `title`, `caption`, `badge`                                     |
+| Controls      | `button`, `primary`, `field`, `toggle(label, checked, message)` |
+| Command views | `list`, `item`, `shortcut`, `actions(primary, more)`            |
+| Toolbars      | `compact`                                                       |
+| Feedback      | `progress(label, fraction)` with a fraction from 0 to 1         |
 
 The frame follows the window's light or dark appearance. Custom markup can use CSS variables
 including `--text`, `--text-muted`, `--accent`, `--field`, `--card`, `--line`, `--key`, `--hover`,
-`--pressed` and `--palette`. The available width follows the sidebar. Set the height to 48–360 pixels.
+`--pressed` and `--palette`. The available width follows the containing view.
 
 For live data, add a [feed](#live-data) and `rows` to the same sidebar. `data()` reads a snapshot.
 Use `subscriptions: () => [watchData(({ rows, status }) => ...)]` to map initial data and refreshes
-to a message. The widget gets only its own rendered rows and status. Bark keeps the name, refresh
+to a message. Each view gets its own mod’s projected rows, status and shared value. Bark keeps the name, refresh
 button and failure indicator outside the frame. The [weather example](../packages/mod-ui/examples/weather/widget.ts)
 mixes custom temperature typography with a themed switch. The unit choice survives feed updates.
 
@@ -206,10 +287,10 @@ Widgets execute JavaScript. Review the source and install code you trust. A widg
 controls, read input inside its frame and consume CPU. Never enter passwords into one.
 Bark isolates the frame from its own document and IPC bridge. The frame policy blocks direct fetches,
 remote scripts, popups and form submissions. Bundle dependencies inline and keep the script within
-32,768 characters. Site scripts and palette commands remain separate manifest contributions.
+32,768 characters. Site scripts and ordinary palette links remain separate manifest contributions.
 
-Component state is local to the mounted frame. Disabling the mod, changing its code, switching
-profiles or closing the window discards that state. Custom components currently run in the sidebar.
+Bark owns navigation, window creation and the command header. Each frame has a dedicated message port
+that can send a shared value or request Back from a command. It has no shell command API.
 The SDK ships with this repository and uses the same experimental Effect UI version as Bark.
 
 ## Live data
@@ -234,7 +315,7 @@ Bark reads the fixed URL on install, enable and launch, then every 5–1,440 min
 including for profiles in the background. Click the refresh icon to retry early. A failed refresh
 keeps the previous rows marked **Out of date**. Disabling or removing the mod stops requests.
 The feed uses a public IPv4 address over HTTPS, without browser cookies or redirects, with a
-12-second timeout and a 512 KiB response limit. Only the manifest and switch setting are saved in
+12-second timeout and a 512 KiB response limit. The manifest, switch and view preferences are saved in
 `mods.json`. Keep secrets out of manifests and URLs. Agents with access can read them.
 
 ## Porting a Chrome extension

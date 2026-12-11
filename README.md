@@ -22,7 +22,7 @@ A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on El
 - **[A command palette](docs/palette.md)** for addresses, open tabs, history and every browser action.
 - **[Boosts](docs/boosts.md)** to change a site for yourself, and **[themes](docs/themes.md)** with a
   colour editor.
-- **[Bark Store](docs/mods.md)** (`bark://store`) for live sidebar widgets, palette commands and site
+- **[Bark Store](docs/mods.md)** (`bark://store`) for live widgets, toolbar controls, palette commands and site
   changes. Choose a built-in mod, [ship a custom Effect UI component](docs/mods.md#custom-effect-ui-widgets)
   or ask your agent to make one.
 - **Chrome extensions** from the Chrome Web Store. [Extension support](docs/extensions.md) lists which
