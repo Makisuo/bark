@@ -11176,9 +11176,6 @@ button.arc-card:disabled:active {
 }
 
 .sidebar-mod {
-	background: var(--key);
-	border-radius: 10px;
-	padding: 4px;
 	margin: 2px 0 6px;
 }
 .mod-widget iframe {
@@ -11189,21 +11186,11 @@ button.arc-card:disabled:active {
 	border: 0;
 }
 .mod-header {
-	display: flex;
-	align-items: center;
-	gap: 6px;
 	padding: 0 2px 0 6px;
 	min-height: 24px;
-	font-weight: 600;
-	color: var(--text-muted);
-	font-size: 12px;
 }
 .mod-header .live-folder-name {
 	flex: 1;
-}
-.mod-error {
-	font-size: 11px;
-	font-weight: 400;
 }
 .mod-row {
 	display: -webkit-box;
@@ -11492,9 +11479,12 @@ button.mod-row:focus-visible {
 .mod-compact,
 .mod-expand,
 .mod-command-header {
+	-webkit-app-region: no-drag;
+}
+.mod-strip,
+.mod-expand {
 	display: flex;
 	align-items: center;
-	-webkit-app-region: no-drag;
 }
 .mod-strip {
 	max-width: min(240px, 24vw);
@@ -11508,11 +11498,6 @@ button.mod-row:focus-visible {
 }
 .little-arc-toolbar .mod-strip {
 	max-width: 20%;
-}
-.mod-compact {
-	flex: none;
-	border-radius: 7px;
-	background: var(--key);
 }
 .mod-expand {
 	border: 0;
@@ -11531,22 +11516,15 @@ button.mod-row:focus-visible {
 	height: 13px;
 }
 .mod-command-header {
-	height: 48px;
 	flex: none;
 	padding: 0 12px;
-	gap: 8px;
 	border-bottom: 1px solid var(--line);
-	font-size: 13px;
-	color: var(--text);
 }
 .mod-command-header > .icon {
 	width: 12px;
 	height: 12px;
 	color: var(--text-muted);
 	flex: none;
-}
-.mod-command-owner {
-	color: var(--text-muted);
 }
 .mod-command-header strong,
 .mod-command-owner {

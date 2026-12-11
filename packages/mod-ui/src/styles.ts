@@ -1,15 +1,25 @@
+import { htmlStyle } from "./html-style.ts"
+import type { Style } from "./style.ts"
+
+// Emit class defaults so an author's styled() call can override individual properties.
+const declarations = (style: Style) =>
+	Object.entries(htmlStyle(style))
+		.filter(([, value]) => value !== undefined)
+		.map(([name, value]) => name.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase()) + ":" + value)
+		.join(";")
+
 /** Everything except the small document reset is opt-in. The host supplies the window's live theme. */
 export const styles = `
 * { box-sizing: border-box }
 body { margin: 0; padding: 4px 6px 6px; font: 13px/1.35 system-ui, sans-serif; color: var(--text); overflow-wrap: anywhere }
 button, input { font: inherit; color: inherit }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
-.bk-stack, .bk-row { display: flex; gap: 7px; min-width: 0 }
-.bk-stack { flex-direction: column }
-.bk-row { align-items: center }
-.bk-card { border-radius: 9px; background: var(--field); box-shadow: var(--field-shadow); padding: 9px }
-.bk-title { font-weight: 600; letter-spacing: -.01em }
-.bk-caption { color: var(--text-muted); font-size: 12px }
+.bk-stack, .bk-row { min-width: 0 }
+.bk-stack { ${declarations({ layout: "column", gap: 7 })} }
+.bk-row { ${declarations({ layout: "row", gap: 7 })} }
+.bk-card { ${declarations({ radius: 9, background: "field", padding: 9 })}; box-shadow: var(--field-shadow) }
+.bk-title { ${declarations({ font: "heading" })} }
+.bk-caption { ${declarations({ font: "caption", foreground: "muted" })} }
 .bk-badge { border-radius: 6px; background: var(--key); padding: 2px 6px; font: 600 11px/1.35 system-ui; font-variant-numeric: tabular-nums }
 .bk-spacer { flex: 1 }
 .bk-divider { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--line) }

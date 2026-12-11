@@ -8,6 +8,7 @@ import {
 } from "@bark/protocol"
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
+import { styled } from "@bark/mod-ui/html-style"
 import { kit } from "../../../packages/mod-ui/src/kit.ts"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator, TestHost } from "@effect/ui/testing"
@@ -74,7 +75,9 @@ it("composes typed controls with custom markup and keeps their accessible state 
 					h.output.children(done ? "Done" : "Pending"),
 					ui.progress("Complete", done ? 1.5 : -1),
 					ui.toggle("Finished", done, Message.Toggled()),
-					ui.primary.on("click", Message.Toggled()).children("Change"),
+					styled(ui.primary, { font: "label", height: 32 })
+						.on("click", Message.Toggled())
+						.children("Change"),
 				),
 			)
 		},
@@ -83,6 +86,9 @@ it("composes typed controls with custom markup and keeps their accessible state 
 		const root = yield* TestHost.mount(Example, {})
 		yield* TestHost.settle
 		expect(root.query(Locator.attr("aria-valuenow", "0"))).toBeDefined()
+		expect(
+			root.get(Locator.attr("style", "font-size:12px;font-weight:600;letter-spacing:0px;height:32px")),
+		).toBeDefined()
 		Locator.fire(root.get(HtmlLocator.role("switch", { name: "Finished" })), "click")
 		yield* TestHost.settle
 		expect(root.text()).toContain("Done")

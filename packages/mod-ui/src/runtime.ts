@@ -18,6 +18,8 @@ import {
 	type Snapshot,
 	type Surface,
 } from "./Mod.ts"
+import { Style } from "./style.ts"
+import { styled } from "./html-style.ts"
 import { styles } from "./styles.ts"
 
 const style = document.createElement("style")
@@ -113,6 +115,8 @@ const share = (state: unknown) => {
 }
 
 export const api = {
+	Style,
+	styled,
 	Mod,
 	Context,
 	Option,

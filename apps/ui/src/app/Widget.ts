@@ -1,3 +1,4 @@
+import { styled } from "@bark/mod-ui/html-style"
 import {
 	MOD_STATE_LIMIT,
 	ModView,
@@ -185,7 +186,7 @@ export const ModStrip = <Msg>(
 				const { name, id, ui } = mod.manifest
 				const command = mod.hidden?.includes("commands") ? undefined : ui?.commands?.[0]
 				const title = command && (surface === "littleArc" ? "Pop out " : "Open ") + command.title
-				return h.div
+				return styled(h.div, { layout: "row", expand: false, radius: 7, background: "key" })
 					.key(id)
 					.class("mod-compact")
 					.attr("title", name)

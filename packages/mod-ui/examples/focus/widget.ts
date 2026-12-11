@@ -1,4 +1,4 @@
-import { Html, Schema, UiSchema, kit, Effect, Layer, Mod } from "@bark/mod-ui"
+import { Html, Schema, UiSchema, kit, styled, Effect, Layer, Mod } from "@bark/mod-ui"
 
 const goal = 4
 const Count = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: goal }))
@@ -57,21 +57,20 @@ const Focus = Html.component({
 				header,
 				ui.progress("Sessions completed", sessions / goal),
 				ui.row.children(
-					ui.primary.style({ flex: "1" }).disabled(done).on("click", log).children(label),
+					styled(ui.primary, { expand: true }).disabled(done).on("click", log).children(label),
 					ui.button.disabled(!sessions).on("click", reset).children("Reset"),
 				),
 			)
-		return ui.stack.style({ gap: "12px" }).children(
+		return styled(ui.stack, { gap: "lg" }).children(
 			header,
 			ui.row.children(
 				Array.from({ length: goal }, (_, i) =>
-					ui.button
-						.style({
-							flex: "1",
-							height: "44px",
-							background: i < sessions ? "var(--text)" : "var(--key)",
-							color: i < sessions ? "var(--palette)" : "var(--text-muted)",
-						})
+					styled(ui.button, {
+						expand: true,
+						height: 44,
+						background: i < sessions ? "text" : "key",
+						foreground: i < sessions ? "palette" : "muted",
+					})
 						.attrs({
 							"aria-label": `Set completed sessions to ${i + 1}`,
 							"aria-pressed": String(i < sessions),

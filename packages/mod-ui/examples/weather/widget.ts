@@ -1,4 +1,4 @@
-import { Html, Schema, UiSchema, kit, Mod, Stream, Subscription } from "@bark/mod-ui"
+import { Html, Schema, UiSchema, kit, Mod, styled, Stream, Subscription } from "@bark/mod-ui"
 
 const Message = UiSchema.TaggedEnum({
 	Forecast: { temperature: Schema.NullOr(Schema.Finite), wind: Schema.String },
@@ -38,9 +38,7 @@ const Weather = Html.component({
 			temperature === null ? "—" : Math.round(fahrenheit ? temperature * 1.8 + 32 : temperature)
 		return ui.stack.children(
 			ui.row.children(
-				h.output
-					.style({ fontSize: "24px", fontWeight: "550", letterSpacing: "-1px" })
-					.children(`${value}°${fahrenheit ? "F" : "C"}`),
+				styled(h.output, { font: "metric" }).children(`${value}°${fahrenheit ? "F" : "C"}`),
 				ui.spacer,
 				ui.caption.children(wind),
 			),

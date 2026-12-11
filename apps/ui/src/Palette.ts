@@ -11,6 +11,7 @@
  * on, so opening only turns on `open` and the compositor animates layers that are already rasterized.
  * Inserted on open instead, its first frame had to lay out and paint the whole panel, and missed.
  */
+import { styled } from "@bark/mod-ui/html-style"
 import {
 	type ActionId,
 	BrowserState,
@@ -459,7 +460,7 @@ const CommandView = (h: H, browser: BrowserState, route: { id: string; command: 
 	const mod = browser.mods.find((each) => each.manifest.id === route.id)
 	const entry = modCommand(mod, route.command)
 	return [
-		h.div
+		styled(h.div, { layout: "row", gap: "md", height: 48, foreground: "text", font: "body" })
 			.class("mod-command-header")
 			.on("keydown", ({ key }) => (key === "Escape" ? PaletteMessage.BackMod() : undefined))
 			.children(
@@ -471,7 +472,9 @@ const CommandView = (h: H, browser: BrowserState, route: { id: string; command: 
 					})
 					.on("click", PaletteMessage.BackMod())
 					.children(Icon(h, "back")),
-				h.span.class("mod-command-owner").children(mod?.manifest.name ?? "Bark mods"),
+				styled(h.span, { foreground: "muted" })
+					.class("mod-command-owner")
+					.children(mod?.manifest.name ?? "Bark mods"),
 				Icon(h, "chevron-right"),
 				h.strong.children(entry?.title ?? "Command unavailable"),
 				h.span.class("mod-command-space"),

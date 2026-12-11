@@ -1,3 +1,4 @@
+import { styled } from "@bark/mod-ui/html-style"
 import { providerControl, type ModView, type ProfileId } from "@bark/protocol"
 import { listingFor } from "../mods/store.ts"
 import { ModFrame } from "./Widget.ts"
@@ -40,33 +41,34 @@ export const SidebarMods = (
 			} = mod
 			const listing = listingFor(id)
 			const widget = mod.manifest.ui?.sidebar ?? sidebar?.widget
-			return h.section
+			return styled(h.section, { background: "key", radius: 10, padding: "xs" })
 				.key(JSON.stringify([profile, id]))
 				.class("sidebar-mod", rows.length > 1 && "mod-list")
 				.attr("aria-label", name)
 				.children(
-					h.div.class("mod-header").children(
-						listing && Icon(h, listing.glyph),
-						h.span.class("live-folder-name").children(name),
-						status === "Failed" &&
-							h.span
-								.class("mod-error")
-								.attr("role", "status")
-								.children(rows.length ? "Out of date" : "Unavailable"),
-						sidebar?.source &&
-							(status === "Loading"
-								? h.span
-										.class("live-folder-spinner")
-										.attrs({ role: "status", "aria-label": "Refreshing" })
-								: h.button
-										.class("live-folder-key")
-										.attrs({
-											"aria-label": `Refresh ${name}`,
-											title: `Refresh · every ${sidebar.source.minutes} min`,
-										})
-										.on("click", AppMessage.ClickedModRefresh({ profile, id }))
-										.children(Icon(h, "reload"))),
-					),
+					styled(h.div, { layout: "row", gap: "sm", font: "label", foreground: "muted" })
+						.class("mod-header")
+						.children(
+							listing && Icon(h, listing.glyph),
+							h.span.class("live-folder-name").children(name),
+							status === "Failed" &&
+								styled(h.span, { font: "small" })
+									.attr("role", "status")
+									.children(rows.length ? "Out of date" : "Unavailable"),
+							sidebar?.source &&
+								(status === "Loading"
+									? h.span
+											.class("live-folder-spinner")
+											.attrs({ role: "status", "aria-label": "Refreshing" })
+									: h.button
+											.class("live-folder-key")
+											.attrs({
+												"aria-label": `Refresh ${name}`,
+												title: `Refresh · every ${sidebar.source.minutes} min`,
+											})
+											.on("click", AppMessage.ClickedModRefresh({ profile, id }))
+											.children(Icon(h, "reload"))),
+						),
 					widget
 						? ModFrame(h, profile, mod, "sidebar", { height: widget.height + "px" })
 						: status === "Loading" &&

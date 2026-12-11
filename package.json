@@ -39,6 +39,7 @@
 		"knip": "knip",
 		"release": "scripts/release.sh",
 		"mod:pack": "bun scripts/pack-mod.ts",
+		"mod:check-swiftui": "bun scripts/check-mod-styles.ts",
 		"bench": "bun apps/bench/src/main.ts",
 		"bench:mods": "bun run build && bun apps/bench/src/mods.ts"
 	},

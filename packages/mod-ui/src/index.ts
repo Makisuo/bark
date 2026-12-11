@@ -1,10 +1,13 @@
 /** A typed reference to Bark's shared runtime. Bundles only carry the author's component. */
 export type { Host, MissingView, Route, Snapshot, StateError, Surface } from "./Mod.ts"
 export type { WidgetData } from "./kit.ts"
+export type Style = typeof import("./style.ts").Style.Type
 declare const Bark: typeof import("./runtime.ts").api
 
 export const {
 	Mod,
+	Style,
+	styled,
 	Context,
 	Option,
 	Result,

@@ -342,9 +342,45 @@ and interrupts it when the frame closes. You can also use `BrowserHost.mount` wi
 | Toolbars      | `compact`                                                       |
 | Feedback      | `progress(label, fraction)` with a fraction from 0 to 1         |
 
-The frame follows the window's light or dark appearance. Custom markup can use CSS variables
-including `--text`, `--text-muted`, `--accent`, `--field`, `--card`, `--line`, `--key`, `--hover`,
-`--pressed` and `--palette`. The available width follows the containing view.
+### Portable styles
+
+Use `styled` on any Effect UI HTML builder or kit control. It keeps the builder’s event and
+message types. The same style definitions drive Bark’s mod headers, toolbar and kit defaults.
+
+```ts
+import { Style, styled } from "@bark/mod-ui"
+
+const reading = Style.make({ font: "display", foreground: "text" })
+
+// Inside view
+styled(h.div, { layout: "row", gap: "xs" }).children(
+	styled(h.strong, reading).children("23°"),
+	styled(h.span, { font: "caption", foreground: "muted" }).children("Rome"),
+)
+```
+
+A style is a plain value checked by an Effect Schema. Spread a reusable style to override
+individual fields, as in `styled(ui.button, { ...reading, font: "label" })`. Apply it once per
+element. Another call to `styled` or `.style()` replaces the element’s inline style.
+
+| Field                      | Values                                                                                   |
+| -------------------------- | ---------------------------------------------------------------------------------------- |
+| `font`                     | `display`, `metric`, `heading`, `body`, `label`, `caption`, `small`                      |
+| `foreground`, `background` | `text`, `muted`, `accent`, `key`, `field`, `card`, `line`, `palette`, `hover`, `pressed` |
+| `layout`                   | `row` or `column`                                                                        |
+| `gap`, `padding`, `radius` | `xs`, `sm`, `md`, `lg`, `xl` (4, 6, 8, 12, 16 units), or a nonnegative finite number     |
+| `width`, `height`          | Nonnegative finite numbers in logical units                                              |
+| `expand`                   | Boolean. Use `true` for controls that share the remaining space in a row.                |
+
+The [shared resolver](../packages/mod-ui/src/style.ts) turns typography and spacing into numbers.
+Theme colors stay symbolic so the host can follow a window’s appearance. The HTML renderer uses
+CSS pixels. The [SwiftUI adapter](../packages/mod-ui/native/BarkStyle.swift) uses points and
+maps weight 550 to medium. On macOS, `bun run mod:check-swiftui` compiles the adapter and renders
+sample styles from TypeScript offscreen. This checks style portability only. Bark still runs
+widget components, events and commands in the isolated HTML frame. HTML-specific CSS remains
+available through `.style()` for effects outside the portable set.
+
+### Feed updates
 
 For live data, add a [feed](#live-data) and `rows` to the same sidebar. `Mod.snapshot` reads the
 current snapshot as an Effect. Use `Subscription.make` with `Mod.updates.pipe(Stream.map(...))`
