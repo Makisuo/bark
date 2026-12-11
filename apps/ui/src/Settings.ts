@@ -881,6 +881,7 @@ const PopularCard = (h: H, browser: BrowserState, pick: (typeof POPULAR_EXTENSIO
 }
 
 const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
+	if (!browser.supportsExtensions) return [h.p.children("This engine does not support extensions.")]
 	const profile = activeProfileOf(browser)
 	const note = installNote(browser, model.extensionInput)
 	const typedId = extensionIdOf(model.extensionInput)

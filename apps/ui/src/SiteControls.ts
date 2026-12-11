@@ -12,6 +12,7 @@
  * `leaving` on its layer, for as long as `styles.css` takes to animate that, and then tells the shell,
  * which only then takes the overlay's view off the page (`FinishedOverlayExit`).
  */
+import { ExtensionButton } from "./ExtensionButton.ts"
 import {
 	BOOST_COLORS,
 	BOOST_FONTS,
@@ -133,44 +134,9 @@ class WaitAfterFeedback extends Command.Service<WaitAfterFeedback>()("site/WaitA
 	)
 }
 
-/**
- * Closes the site controls and clicks the extension's toolbar button: its popup opens under the sliders
- * button, or the extension hears `action.onClicked`. This is the call `<browser-action-list>` makes for
- * its own buttons (`ShellBridge.activateExtension`).
- */
-class ActivateExtension extends Command.Service<ActivateExtension>()("site/ActivateExtension", {
-	args: { id: Schema.String, partition: Schema.String, anchor: Rect, alignment: Schema.String },
-	success: Component.Noop,
-}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const bridge = yield* ShellBridge
-			return ({ id, partition, anchor, alignment }) =>
-				// Closed first: the popup is a window that goes away when it loses the keyboard, which closing
-				// the overlay after it would take.
-				bridge.send(ShellCommand.cases.CloseOverlay.make({})).pipe(
-					Effect.andThen(
-						bridge.activateExtension(partition, {
-							eventType: "click",
-							extensionId: id,
-							tabId: -1,
-							alignment,
-							anchorRect: anchor,
-						}),
-					),
-					Effect.as(Component.noop),
-				)
-		}),
-	)
-}
-
 /** The site controls' anchor while they are open, which is all that says they are. */
 const anchorOf = (browser: BrowserState | null): Rect | null =>
 	browser?.overlay?._tag === "SiteControls" ? browser.overlay.anchor : null
-
-/** The extension's toolbar icon, which `electron-chrome-extensions` serves over `crx://`. */
-const extensionIcon = (extension: Extension, partition: string) =>
-	`crx://extension-icon/${extension.id}/32/2?${new URLSearchParams({ tabId: "-1", partition }).toString()}`
 
 /** A button of the top row. Its label is its tooltip, which `styles.css` draws from `data-tip`. */
 const ActionButton = (h: H, glyph: Glyph, label: string, done: boolean) =>
@@ -203,13 +169,22 @@ const Actions = (h: H, model: SiteControlsModel) => {
 	)
 }
 
-const ExtensionTile = (h: H, extension: Extension, partition: string) =>
+const ExtensionTile = (h: H, extension: Extension, browser: BrowserState) =>
 	h.div.class("site-extension").children(
 		h.button
 			.class("site-tile")
 			.attrs({ "aria-label": extension.name, title: extension.name })
 			.on("click", SiteControlsMessage.ClickedExtension({ id: extension.id }))
-			.children(h.img.attrs({ src: extensionIcon(extension, partition), alt: "" })),
+			.onMount(
+				ExtensionButton({
+					id: extension.id,
+					profile: browser.activeProfileId,
+					ephemeral: privateOnScreen(browser),
+					sidebar: browser.addressBar === "Sidebar",
+					toolbar: false,
+				}),
+			)
+			.children(h.img.attrs({ alt: "" })),
 		h.button
 			.class("site-pin", extension.pinned && "pinned")
 			.attrs({
@@ -225,7 +200,7 @@ const Extensions = (h: H, browser: BrowserState) =>
 	h.section.children(
 		h.h2.class("site-heading").children("Extensions"),
 		h.div.class("site-extensions").children(
-			browser.extensions.map((extension) => ExtensionTile(h, extension, browser.partition)),
+			browser.extensions.map((extension) => ExtensionTile(h, extension, browser)),
 			!privateOnScreen(browser) &&
 				h.button
 					.class("site-tile")
@@ -597,13 +572,16 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 			return $.model.browser === null || anchor === null
 				? $.model
 				: $.run(
-						ActivateExtension.make({
-							id,
-							partition: $.model.browser.partition,
-							anchor,
-							alignment:
-								$.model.browser.addressBar === "Sidebar" ? "bottom right" : "bottom left",
-						}),
+						send(
+							ShellCommand.cases.ActivateExtension.make({
+								id,
+								profile: $.model.browser.activeProfileId,
+								menu: false,
+								anchor,
+								alignment:
+									$.model.browser.addressBar === "Sidebar" ? "bottom right" : "bottom left",
+							}),
+						),
 					)
 		},
 		ClickedPinExtension: ($, { id }) =>
@@ -734,7 +712,7 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 											.class("site-scroll")
 											.children(
 												BoostSection(h, browser.site),
-												Extensions(h, browser),
+												browser.supportsExtensions && Extensions(h, browser),
 												Settings(h, browser.site),
 											),
 										Footer(h, tab),
@@ -750,7 +728,7 @@ export const SiteControls = SiteControlsNoDeps.pipe(
 		Layer.mergeAll(
 			WaitAfterFeedback.layer,
 			WaitForExit.layer,
-			ActivateExtension.layer,
+
 			SendShellCommand.layer,
 		).pipe(Layer.provideMerge(ShellBridge.layer)),
 	),

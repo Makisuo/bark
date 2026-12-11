@@ -8,7 +8,7 @@
  * for it (`media-preload.ts` calls the page's own when it has one).
  */
 import { Effect } from "effect"
-import type { Page } from "./engine/Engine.ts"
+import type { Page } from "@bark/engine"
 
 /** The page's largest video: a playing one before a paused one, and only one Picture in Picture allows. */
 const LARGEST_VIDEO = `

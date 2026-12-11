@@ -1,3 +1,4 @@
+import type { CookieDetails } from "@bark/engine"
 /**
  * What the import takes from Arc's Chromium profile (`User Data/Default`): its cookies and the extensions
  * it installed from the Chrome Web Store. Pure, so it is tested without Arc, the Keychain or Electron;
@@ -55,19 +56,6 @@ const CHROMIUM_EPOCH_OFFSET = 11_644_473_600
 /** When the cookie expires in Unix seconds, or `null` for one that lasts the session. */
 export const expiresAt = (row: CookieRow): number | null =>
 	row.has_expires === 0 ? null : row.expires - CHROMIUM_EPOCH_OFFSET
-
-/** What Electron's `cookies.set` takes, without depending on Electron's types here. */
-export interface CookieDetails {
-	readonly url: string
-	readonly name: string
-	readonly value: string
-	readonly domain?: string
-	readonly path: string
-	readonly secure: boolean
-	readonly httpOnly: boolean
-	readonly expirationDate?: number
-	readonly sameSite: "unspecified" | "no_restriction" | "lax" | "strict"
-}
 
 const SAME_SITE: ReadonlyArray<CookieDetails["sameSite"]> = ["no_restriction", "lax", "strict"]
 

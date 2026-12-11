@@ -3,24 +3,16 @@ import { Cause, Effect, Layer } from "effect"
 import { app, crashReporter, dialog, nativeImage } from "electron"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { Arc } from "./arc-import.ts"
-import { Chromium } from "./chromium-import.ts"
-import { ArchiveStore } from "./archive.ts"
-import { Browser } from "./browser.ts"
 import { serveControl } from "./control/Control.ts"
-import { CommandLineTool } from "./cli-install.ts"
 import { ElectronDesktop } from "./engine/electron/ElectronDesktop.ts"
 import { ElectronEngine } from "./engine/electron/ElectronEngine.ts"
 import { makeGate, MAX_STRAYS, STARTUP_LOG, startupFailureMessage } from "./failures.ts"
 import { quitWithoutAsking } from "./engine/electron/quitting.ts"
-import { Feedback } from "./feedback.ts"
-import { GitHub } from "./github.ts"
-import { Haptics } from "./haptics.ts"
-import { IncomingLinks, listenForLinks } from "./links.ts"
+import { BrowserRuntime } from "./runtime.ts"
+import { IncomingLinks } from "./links.ts"
+import { listenForLinks } from "./electron-links.ts"
 import { installMenu } from "./menu.ts"
-import { Storage } from "./storage.ts"
-import { Telemetry, TelemetryExport } from "./telemetry.ts"
-import { Updater } from "./updater.ts"
+import { ElectronUpdater } from "./electron-updater.ts"
 import { chromeUserAgent } from "./user-agent.ts"
 
 app.setName("Bark")
@@ -126,8 +118,7 @@ app.on("will-quit", startQuitDeadline)
 
 /**
  * The web engine the browser runs on, and the desktop it runs in: Chromium and macOS, by way of Electron.
- * The browser and the control server reach them only as `Engine` and `Desktop` (`engine/`), so another
- * engine is another pair of layers here.
+ * BrowserRuntime consumes the page, window, UI and desktop services from @bark/engine.
  */
 const Platform = Layer.mergeAll(ElectronEngine, ElectronDesktop)
 
@@ -136,25 +127,8 @@ const Main = Layer.mergeAll(
 	Layer.effectDiscard(serveControl),
 	Layer.effectDiscard(logStrays),
 ).pipe(
-	Layer.provide(Browser.layer),
-	Layer.provide(ArchiveStore.layer),
-	Layer.provideMerge(
-		Layer.mergeAll(
-			Arc.layer,
-			Chromium.layer,
-			CommandLineTool.layer,
-			Feedback.layer,
-			GitHub.layer,
-			Haptics.layer,
-			IncomingLinks.layer(links),
-			Updater.layer,
-		),
-	),
-	// Under every service that logs or traces, so what they do is exported (`telemetry.ts`).
-	Layer.provide(TelemetryExport),
-	Layer.provideMerge(Telemetry.layer),
-	Layer.provideMerge(Storage.layer),
-	Layer.provideMerge(Layer.mergeAll(NodeServices.layer, Platform)),
+	Layer.provide(BrowserRuntime),
+	Layer.provide(Layer.mergeAll(Platform, ElectronUpdater, IncomingLinks.layer(links), NodeServices.layer)),
 )
 
 // Building the layers is starting Bark: a failure there (not a quit, which interrupts) is one to start.

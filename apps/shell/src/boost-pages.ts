@@ -26,7 +26,7 @@ import {
 	withZap,
 } from "./boosts.ts"
 import { boostsFile, live, type OpenTab, type Profile } from "./browser-model.ts"
-import { type Frame, type Page, PageEvent } from "./engine/Engine.ts"
+import { type Frame, type Page, PageEvent } from "@bark/engine"
 
 /** What Zap's picker gives back: the zapped element's selector, or `null` when the user is done. */
 const decodePicked = Schema.decodeUnknownOption(Schema.String)

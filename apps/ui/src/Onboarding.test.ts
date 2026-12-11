@@ -63,7 +63,7 @@ const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserS
 	arcImport,
 	// No Chrome here unless a test says so: the step for it goes by.
 	chromiumImport: { _tag: "Ready", profiles: [] },
-	partition: "persist:test",
+	supportsExtensions: true,
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
 	appearance: "Light",
@@ -143,7 +143,6 @@ const onboarding = <A>(
 			histories: Stream.never,
 			send: (command) => Effect.sync(() => void sent.push(command)),
 			sendNow: () => undefined,
-			activateExtension: () => Effect.void,
 		}),
 	)
 	return Effect.gen(function* () {

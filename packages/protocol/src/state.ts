@@ -105,8 +105,7 @@ export const BrowserState = Schema.Struct({
 	 * `SignIn` overlay for it, before any permission prompt: the page shows nothing until it is answered.
 	 */
 	signIn: Schema.NullOr(SignInPrompt),
-	/** The active profile's `Electron.Session` partition, for `<browser-action-list>`. */
-	partition: Schema.String,
+	supportsExtensions: Schema.Boolean,
 	/** Every theme to choose from: the presets, then the user's own and those imported from Arc. */
 	themes: Schema.Array(Theme),
 	/** The theme the window shows: the active profile's, one of `themes`. */

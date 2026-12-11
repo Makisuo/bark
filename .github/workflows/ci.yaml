@@ -20,6 +20,8 @@ jobs:
                   bun-version-file: package.json
             - name: Install dependencies
               run: bun install --frozen-lockfile
+            - name: Engine boundary
+              run: bun run check:engine
             - name: Type check
               run: bun run typecheck
             - name: Format

@@ -6,7 +6,7 @@
  * Chrome Web Store are installed, and its own tabs, which stay open while another profile is on screen.
  * The UI's two views get the whole `BrowserState`, at most once a frame, and send back `ShellCommand`s.
  *
- * A tab has a page (a view of the engine's, `engine/Engine.ts`) only once it is needed, as in Arc: the saved Favorites and Pinned
+ * A tab has a page (a view of the engine's, `@bark/engine`) only once it is needed, as in Arc: the saved Favorites and Pinned
  * tabs come back asleep, as their URL, title and icon, and each wakes when it is first selected. A tab
  * left unseen for an hour goes back to sleep, keeping its history, and a Today tab left unseen for longer
  * (12 hours by default, per profile) goes to the profile's Archive (`archive.ts`).
@@ -120,6 +120,7 @@ import {
 	Effect,
 	Exit,
 	type Fiber,
+	FiberSet,
 	Layer,
 	Match,
 	Option,
@@ -221,17 +222,10 @@ import {
 } from "./permissions.ts"
 import { makePrompts } from "./prompts.ts"
 import { makeSignIns } from "./sign-ins.ts"
-import {
-	agentView,
-	privatePartition,
-	privateProfileId,
-	privateProfileMeta,
-	savedProfilesOf,
-} from "./private.ts"
+import { agentView, privateProfileId, privateProfileMeta, savedProfilesOf } from "./private.ts"
 import {
 	encodeSavedProfiles,
 	profileDir,
-	profilePartition,
 	type ProfileMeta,
 	readableProfiles,
 	readProfiles,
@@ -290,12 +284,16 @@ import { Updater } from "./updater.ts"
 import { Telemetry } from "./telemetry.ts"
 import { type ActionSource, actionUsage, commandUsage, launchUsage, processGoneUsage } from "./usage.ts"
 import type { Credentials } from "@bark/protocol"
-import { Desktop, MenuItem } from "./engine/Desktop.ts"
+import { Desktop, MenuItem } from "@bark/engine/desktop"
 import {
 	type ContextMenuRequest,
 	type DeviceRequest,
 	type DisplayRequest,
 	Engine,
+	WindowHost,
+	UiHost,
+	type ExtensionAction,
+	type ExtensionPopup,
 	type ExtensionInstallRequest,
 	forEachEvent,
 	type PermissionRequest,
@@ -308,9 +306,11 @@ import {
 	type Session,
 	type View,
 	WindowEvent,
-} from "./engine/Engine.ts"
+} from "@bark/engine"
 
-const START_URL = "https://www.google.com"
+export const StartUrl = Context.Reference<string>("bark/StartUrl", {
+	defaultValue: () => "https://www.google.com",
+})
 /** The UI's build draws the overlays instead of the sidebar when it is loaded with this. */
 const OVERLAY_QUERY = { view: "overlay" }
 /**
@@ -429,6 +429,8 @@ const PROFILE_NAME_MAX = 40
 export class Browser extends Context.Service<Browser>()("bark/Browser", {
 	make: Effect.gen(function* () {
 		const engine = yield* Engine
+		const windowHost = yield* WindowHost
+		const uiHost = yield* UiHost
 		const desktop = yield* Desktop
 		const feedback = yield* Feedback
 		const commandLineTool = yield* CommandLineTool
@@ -441,7 +443,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const updater = yield* Updater
 		const telemetry = yield* Telemetry
 		/** Runs what the engine's callbacks start, which are not Effects, with the layer's services. */
-		const runFork = Effect.runForkWith(yield* Effect.context<never>())
+		const runFork = yield* FiberSet.makeRuntime()
 		/** The layer's scope: what listens for as long as the browser runs. */
 		const browserScope = yield* Effect.scope
 		/**
@@ -505,14 +507,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const untrustedHosts = new Set<string>()
 		const certificateErrorOf = (url: string) =>
 			/^https:\/\//i.test(url) && URL.canParse(url) && untrustedHosts.has(new URL(url).host)
-		const window = engine.createWindow({
+		const window = windowHost.createWindow({
 			size: { width: 1440, height: 900 },
 			minimumSize: { width: 720, height: 480 },
 			buttons: { x: 18, y: 18 },
 			translucent: prefs.windowOpacity < 1,
 			drawsButtons: true,
 		})
-		const ui = engine.createUiView()
+		const ui = uiHost.createUiView()
 		window.addView(ui)
 		/**
 		 * The command palette and the site controls float over the page, which the UI's view cannot: it
@@ -524,7 +526,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Chromium drops its surface and tiles; laying it back over the page rebuilt them while the
 		 * palette's entrance missed its first frames. Kept, it is still drawn when it is raised.
 		 */
-		const overlayView = engine.createUiView()
+		const overlayView = uiHost.createUiView()
 		window.addView(overlayView, 0)
 
 		/** Every profile's tabs. */
@@ -534,7 +536,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let lastTabId = 0
 		/** The icons that are `data:` URLs, which the UI loads from the shell instead (`favicons.ts`). */
 		const icons = makeIcons<Session>()
-		engine.serveUi(ICON_SCHEME, (request) => {
+		uiHost.serveUi(ICON_SCHEME, (request) => {
 			const source = icons.source(request.url)
 			if (source === undefined) return Effect.succeed(new Response(null, { status: 404 }))
 			const { src, owner } = source
@@ -557,10 +559,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		})
 		/** The URL the UI shows an icon with; a web one is fetched in `session`, the profile's it belongs to. */
 		const iconUrl = (src: string | null, session: Session) =>
-			src === null ? null : icons.url(src, { key: session.partition, value: session })
+			src === null ? null : icons.url(src, { key: session.profile, value: session })
 		/** What each tab last looked like, which it shows while it wakes (`snapshots.ts`). */
 		const snapshots = makeSnapshots()
-		engine.serveUi(SNAPSHOT_SCHEME, (request) => {
+		uiHost.serveUi(SNAPSHOT_SCHEME, (request) => {
 			const file = snapshots.file(request.url)
 			return file === undefined
 				? Effect.succeed(new Response(null, { status: 404 }))
@@ -639,6 +641,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			themes.themeId,
 		)
 		const profiles: Array<Profile> = []
+		const popupListeners = new Set<
+			(session: Session, popup: ExtensionPopup, scope: Scope.Scope) => void
+		>()
+		const activateExtension = (action: ExtensionAction) =>
+			profile.session.extensions.activate(ui.page, action)
 		/** The profile on screen. Set once the profiles are made below, before anything reads it. */
 		let profile!: Profile
 		/** The last profile on screen that was not the Private one, which `publicProfile` falls back to. */
@@ -874,7 +881,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				.map(({ id, name, version }) => ({ id, name, version, pinned: profile.pinned.has(id) })),
 			extensionInstall,
 			downloads: downloads.list(),
-			partition: profile.partition,
+			supportsExtensions: engine.capabilities.extensions,
 			themes: allThemes(themes),
 			themeId: activeTheme(themes).id,
 			appearance: appearance(),
@@ -1809,6 +1816,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * back, a tab left and selected again), the video comes straight back rather than floating over it.
 		 */
 		const floatVideo = (id: TabId, contents: Page) =>
+			engine.capabilities.pictureInPicture &&
 			void runFork(
 				autoPictureInPicture(contents).pipe(
 					Effect.flatMap((result) => {
@@ -3789,7 +3797,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** The Little Arc whose window has the keyboard, if one does. */
 		const focusedLittleArc = () => {
-			const focused = engine.focusedWindow()
+			const focused = windowHost.focusedWindow()
 			return [...littleArcs.values()].find((little) => little.window === focused)
 		}
 
@@ -3803,7 +3811,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const id = LittleArcId.make(String(lastLittleArcId))
 			// A link from another app is not private: it opens in the profile shown before the Private one.
 			const owner = publicProfile()
-			const littleWindow = engine.createWindow({
+			const littleWindow = windowHost.createWindow({
 				size: { width: LITTLE_ARC_WIDTH, height: LITTLE_ARC_HEIGHT },
 				minimumSize: { width: 420, height: 320 },
 				center: true,
@@ -3812,7 +3820,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				buttons: { x: 14, y: 13 },
 			})
 			// The toolbar is the whole window, under the page: its colour frames the page as the sidebar's does.
-			const toolbar = engine.createUiView()
+			const toolbar = uiHost.createUiView()
 			const view = loosePage(owner)
 			view.setBorderRadius(8)
 			littleWindow.addView(toolbar)
@@ -3910,7 +3918,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 			little.watcher = watcher
 
-			engine.loadUi(toolbar, littleArcQuery(id))
+			uiHost.loadUi(toolbar, littleArcQuery(id))
 			contents.load(url)
 			// Like the main window, it stays out of sight for agents' `hidden` and `background` launches.
 			showIn(littleWindow)
@@ -4215,8 +4223,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			platform: process.platform,
 			arch: process.arch,
 			osVersion: release(),
-			electron: process.versions.electron ?? "",
-			chromium: process.versions.chrome ?? "",
+			electron: engine.runtimeVersions?.electron ?? "",
+			chromium: engine.runtimeVersions?.chromium ?? "",
 			extensions: profile.session.extensions.list().length,
 			profiles: profiles.filter((each) => !each.private).length,
 		})
@@ -4642,6 +4650,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ChangeBoost: ({ id, change }) => changeBoost(id, change, profile),
 				DeleteBoost: ({ id }) => deleteBoost(id, profile),
 				ZapElements: () => void runFork(zapElements),
+				ActivateExtension: (action) => {
+					if (action.profile !== profile.id || !profile.session.extensions.has(action.id)) return
+					if (overlay?._tag === "SiteControls") closeOverlay()
+					void runFork(
+						activateExtension(action).pipe(
+							Effect.catch((error) => Effect.logWarning("Extension activation failed", error)),
+						),
+					)
+				},
 				ToggleExtensionPinned: ({ id }) => toggleExtensionPinned(id),
 				InstallExtension: ({ id }) => installExtensionFromSettings(id),
 				UninstallExtension: ({ id }) => profile.session.extensions.uninstall(id),
@@ -4784,8 +4801,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				admitDownload === null || contents === undefined || !drivenOrOpenedByDriven(contents)
 					? Option.none()
 					: Option.some(admitDownload(contents)),
-			sessionOf: (partition) =>
-				profiles.find((each) => each.session.partition === partition)?.session ?? profile.session,
+			sessionOf: (id) =>
+				id === undefined ? profile.session : profiles.find((each) => each.id === id)?.session,
 		})
 
 		/**
@@ -4810,9 +4827,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}
 			}
 			if (data.downloads) downloads.forgetSince(since)
-			const keep = owner.session.extensions.list().map(({ id }) => `chrome-extension://${id}`)
+
 			const clearing = [
-				data.cookies ? owner.session.clearSiteData(keep) : Effect.void,
+				data.cookies ? owner.session.clearSiteData : Effect.void,
 				data.cache ? owner.session.clearCache : Effect.void,
 			]
 			void runFork(
@@ -4835,7 +4852,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			isPrivate = false,
 		) {
 			const dir = profileDir(userData, id)
-			const partition = isPrivate ? privatePartition(id) : profilePartition(id)
+
 			/**
 			 * The Private profile has the extensions of the profile shown before it, and those added in it go
 			 * when it closes.
@@ -4863,7 +4880,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const profileSession = yield* engine
 				.createSession(
 					{
-						partition,
+						profile: id,
+						storage: isPrivate ? "Memory" : "Persistent",
 						extensionsPath: isPrivate
 							? join(privateExtensionsRoot(userData), id)
 							: extensionsPathOf({ id, dir }),
@@ -4895,7 +4913,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						chooseDevice,
 						confirmPairing,
 						signIn,
-						download: (item) => downloads.track(item, partition, isPrivate ? id : null),
+						download: (item) => downloads.track(item, id, isPrivate ? id : null),
 						extensions: {
 							createTab: (url, active) => {
 								const open = openTab(owner, url, active, "Today")
@@ -4932,7 +4950,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				themeId,
 				icon,
 				dir,
-				partition,
 				session: profileSession,
 				scope,
 				order: [],
@@ -4950,6 +4967,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				closedSnapshot: "",
 				adding: null,
 			}
+			if (!isPrivate && engine.capabilities.extensions)
+				yield* Stream.runForEach(profileSession.extensions.popups, (popup) =>
+					Effect.sync(() => {
+						for (const listener of popupListeners) listener(profileSession, popup, scope)
+					}),
+				).pipe(Effect.forkIn(scope))
 			yield* Stream.runForEach(profileSession.extensions.changes, () => Effect.sync(publish)).pipe(
 				Effect.forkIn(scope),
 			)
@@ -5020,7 +5043,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					}),
 				).pipe(
 					Effect.map(({ owner, ready }) => {
-						runFork(ready)
+						runFork(ready.pipe(Effect.forkIn(owner.scope)))
 						// The window may have started to close while the profile's files were read.
 						if (tearingDown()) return
 						selectProfile(owner)
@@ -5052,7 +5075,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					storage.seal(profileDir(userData, meta.id))
 					return makeProfile(meta, NOTHING_SAVED, true).pipe(
 						Effect.map(({ owner, ready }) => {
-							runFork(ready)
+							runFork(ready.pipe(Effect.forkIn(owner.scope)))
 							return owner
 						}),
 					)
@@ -5094,6 +5117,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			yield* target.session.clearCache.pipe(
 				Effect.catch((error) => Effect.logWarning("Could not clear a profile's cache", error)),
 			)
+			if (target.private)
+				for (const { id } of target.session.extensions.list()) target.session.extensions.uninstall(id)
 			yield* Scope.close(target.scope, Exit.void)
 		})
 
@@ -5108,9 +5133,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			downloads.forgetPrivate(target.id)
 			// What it did is not the user's to bring back with ⇧⌘T.
 			yield* retireProfile(target, publicProfile(), false)
-			// Its session stays in Electron's memory, so its extensions are stopped there, and the borrowed ones'
-			// files stay (its folder holds only those added in it).
-			for (const { id } of target.session.extensions.list()) target.session.extensions.uninstall(id)
 			yield* storage.removeDirectory(join(privateExtensionsRoot(userData), target.id))
 		})
 
@@ -5236,7 +5258,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Handles what pages send on `channel`, for as long as the browser runs. */
 		const onMessages = (channel: string, handle: (message: PageMessage) => void) =>
 			forEachEvent(
-				engine.messages(channel),
+				uiHost.messages(channel),
 				(message) => Effect.sync(() => handle(message)),
 				channel,
 			).pipe(Effect.forkScoped)
@@ -5320,7 +5342,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Blurred: () => {
 							if (leftOnBlur)
 								setImmediate(() => {
-									if (!engine.hasFocus()) floatShownVideos()
+									if (!windowHost.hasFocus()) floatShownVideos()
 								})
 						},
 						Minimized: floatShownVideos,
@@ -5428,8 +5450,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				),
 			),
 		)
-		engine.loadUi(ui)
-		engine.loadUi(overlayView, OVERLAY_QUERY)
+		yield* ui.ready
+		yield* overlayView.ready
+		uiHost.loadUi(ui)
+		uiHost.loadUi(overlayView, OVERLAY_QUERY)
 
 		for (const each of profiles) {
 			yield* tabPersistence.restore(each)
@@ -5463,7 +5487,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			save(storage.saveNow)
 			saveHistory(storage.saveNow)
 		})
-		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
+		if (profile.order.length === 0) openTab(profile, yield* StartUrl, true, "Today")
 		// The first launch's onboarding offers what Arc and Chrome and its kind have, so both are read while
 		// the intro plays.
 		if (introduces) {
@@ -5624,6 +5648,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			ShowDownloads: () => runFootAction("ShowDownloads"),
 			ToggleFullScreen: () => window.setFullScreen(!window.isFullScreen()),
 			PictureInPicture: (tab) => {
+				if (!engine.capabilities.pictureInPicture) return
 				const id = profile.activeTabId
 				if (tab === undefined || id === null) return
 				autoPictured.delete(id)
@@ -5731,8 +5756,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			/** Whether the tab is the Private profile's, which agents cannot see. */
 			isPrivateTab: (id: TabId) => tabs.get(id)?.profile.private === true,
 			window,
-			/** The UI's page, where the extensions' toolbar buttons are clicked (`control/popups.ts`). */
-			uiPage: ui.page,
+			activateExtension,
+			onPopup: (listener: (session: Session, popup: ExtensionPopup, scope: Scope.Scope) => void) => {
+				popupListeners.add(listener)
+				return () => popupListeners.delete(listener)
+			},
 			/** The session of the profile on screen. */
 			session: () => profile.session,
 			/**
