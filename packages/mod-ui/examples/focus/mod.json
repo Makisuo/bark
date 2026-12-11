@@ -1,0 +1,6 @@
+{
+	"manifestVersion": 1,
+	"id": "bark.focus",
+	"name": "Focus tracker",
+	"sidebar": { "widget": { "height": 76 } }
+}

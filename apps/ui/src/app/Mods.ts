@@ -1,5 +1,6 @@
 import { providerControl, type ModView, type ProfileId } from "@bark/protocol"
 import { listingFor } from "../mods/store.ts"
+import { Widget } from "./Widget.ts"
 import { Icon } from "../Icon.ts"
 import { AppMessage, type H } from "./def.ts"
 
@@ -37,7 +38,9 @@ export const SidebarMods = (
 				status,
 			} = mod
 			const listing = listingFor(id)
+			const widget = sidebar?.widget
 			return h.section
+				.key(JSON.stringify([profile, id]))
 				.class("sidebar-mod", rows.length > 1 && "mod-list")
 				.attr("aria-label", name)
 				.children(
@@ -63,17 +66,24 @@ export const SidebarMods = (
 										.on("click", AppMessage.ClickedModRefresh({ profile, id }))
 										.children(Icon(h, "reload"))),
 					),
-					status === "Loading" &&
-						!rows.length &&
-						h.div.class("mod-row", "mod-pending").children("Refreshing…"),
-					rows.map(({ text, url }) =>
-						url === null
-							? h.div.class("mod-row").attr("title", text).children(text)
-							: h.button
-									.class("mod-row")
-									.attr("title", `${text}\n${url}`)
-									.on("click", AppMessage.ClickedModLink({ profile, id, url }))
-									.children(text),
-					),
+					widget
+						? h.div
+								.class("mod-widget")
+								.key(JSON.stringify([name, widget.source]))
+								.style({ height: widget.height + "px" })
+								.onMount(Widget({ name, source: widget.source, rows, status }))
+						: status === "Loading" &&
+								!rows.length &&
+								h.div.class("mod-row", "mod-pending").children("Refreshing…"),
+					!widget &&
+						rows.map(({ text, url }) =>
+							url === null
+								? h.div.class("mod-row").attr("title", text).children(text)
+								: h.button
+										.class("mod-row")
+										.attr("title", `${text}\n${url}`)
+										.on("click", AppMessage.ClickedModLink({ profile, id, url }))
+										.children(text),
+						),
 				)
 		})

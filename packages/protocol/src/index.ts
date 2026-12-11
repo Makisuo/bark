@@ -238,6 +238,7 @@ export {
 } from "./sidebar.ts"
 export {
 	ONE_PASSWORD_MOD,
+	WIDGET_URL,
 	ModProvider,
 	providerControl,
 	InstalledMod,

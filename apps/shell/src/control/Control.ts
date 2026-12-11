@@ -700,6 +700,7 @@ export const serveControl = Effect.gen(function* () {
 				const { content, ...contributions } = manifest
 				const detail = [
 					turnOn ? "Enabled" : "Disabled",
+					manifest.sidebar?.widget ? "Runs custom JavaScript in an isolated sidebar widget." : "",
 					content ? `Can change pages on ${content.host} and its subdomains.` : "",
 					source ? `Reads ${source.url} every ${source.minutes} minutes while enabled.` : "",
 					content?.js ? `JavaScript run in each matching page:\n${content.js}` : "",

@@ -1,4 +1,4 @@
-import { type ModManifest, modProblem, parseMod } from "@bark/protocol"
+import { ONE_PASSWORD_MOD, type ModManifest, modProblem, parseMod } from "@bark/protocol"
 import { Effect, Exit, Result, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
@@ -30,6 +30,46 @@ describe("Bark mod manifests", () => {
 			{ text: "Second", url: null },
 		])
 		expect(modRows(forecast, { error: "No weather" })).toEqual([])
+	})
+	it("accepts standalone widgets and passes only projected feed rows to live widgets", () => {
+		const widget = { height: 80, source: 'Bark.root.textContent = "Hi"' }
+		const custom = { ...forecast, sidebar: { widget } }
+		expect(Result.getOrThrow(parseMod(JSON.stringify(custom)))).toEqual(custom)
+		expect(modProblem(custom)).toBeNull()
+		expect(modRows(custom)).toEqual([])
+		expect(savedMods.read(JSON.stringify([{ manifest: custom, enabled: true }]))).toEqual([
+			{ manifest: custom, enabled: true },
+		])
+		const live = { ...forecast, sidebar: { ...forecast.sidebar, widget } }
+		expect(modProblem(live)).toBeNull()
+		expect(
+			modRows(live, { current: { temperature_2m: 23, wind_speed_10m: 5, other: "ignored" } }),
+		).toEqual([{ text: "23 °C · Wind 5 km/h", url: "https://open-meteo.com/" }])
+	})
+	it("rejects invalid widgets, empty sidebars and feed requests without selected fields", () => {
+		const widget = { height: 80, source: "run()" }
+		for (const invalid of [
+			{ height: 47 },
+			{ height: 361 },
+			{ height: 78.5 },
+			{ source: "" },
+			{ source: "x".repeat(32769) },
+			{ network: true },
+		]) {
+			expect(
+				Result.isFailure(
+					parseMod(JSON.stringify({ ...forecast, sidebar: { widget: { ...widget, ...invalid } } })),
+				),
+			).toBe(true)
+		}
+		for (const sidebar of [
+			{},
+			{ widget: { ...widget, source: "  " } },
+			{ widget, source: forecast.sidebar?.source },
+		]) {
+			expect(modProblem({ ...forecast, sidebar })).toBeTruthy()
+		}
+		expect(modProblem({ ...ONE_PASSWORD_MOD, sidebar: { widget } })).toBeTruthy()
 	})
 	it("rejects unknown capabilities, unsupported versions and unreasonable refresh rates", () => {
 		for (const manifest of [

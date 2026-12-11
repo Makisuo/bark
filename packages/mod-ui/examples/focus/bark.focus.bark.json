@@ -1,0 +1,11 @@
+{
+	"manifestVersion": 1,
+	"id": "bark.focus",
+	"name": "Focus tracker",
+	"sidebar": {
+		"widget": {
+			"height": 76,
+			"source": "(() => {\n  var {\n    BrowserHost,\n    Command,\n    Component,\n    Effect,\n    Html,\n    HtmlCommand,\n    HtmlSubscription,\n    Layer,\n    Mount,\n    Schema,\n    Stream,\n    Subscription,\n    UiSchema,\n    View,\n    kit,\n    root,\n    data,\n    render,\n    watchData\n  } = Bark;\n  var goal = 4;\n  var Message = UiSchema.TaggedEnum({ Completed: {}, Reset: {} });\n  var Focus = Html.component({\n    name: \"Focus\",\n    model: Schema.Struct({ sessions: Schema.Int }),\n    message: Message\n  }).make({\n    init: () => ({ sessions: 0 }),\n    update: {\n      Completed: ($) => $.evolve({ sessions: Math.min(goal, $.model.sessions + 1) }),\n      Reset: ($) => $.evolve({ sessions: 0 })\n    },\n    view: (h, { sessions }) => {\n      const ui = kit(h);\n      const done = sessions === goal;\n      return ui.stack.children(ui.row.children(ui.title.children(done ? \"Goal reached\" : \"Focus sessions\"), ui.spacer, ui.badge.attr(\"aria-live\", \"polite\").children(`${sessions} / ${goal}`)), ui.progress(\"Sessions completed\", sessions / goal), ui.row.children(ui.primary.style({ flex: \"1\" }).disabled(done).on(\"click\", Message.Completed()).children(done ? \"All done\" : \"Log session\"), ui.button.disabled(sessions === 0).on(\"click\", Message.Reset()).children(\"Reset\")));\n    }\n  });\n  render(Focus);\n})();\n"
+		}
+	}
+}

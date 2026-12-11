@@ -4,6 +4,7 @@ import { Result } from "effect"
 import type { Glyph } from "../Icon.ts"
 import weather from "./weather.json"
 import news from "./news.json"
+import focus from "../../../../packages/mod-ui/examples/focus/bark.focus.bark.json"
 
 interface Listing {
 	readonly manifest: ModManifest
@@ -13,7 +14,8 @@ interface Listing {
 	readonly detail: string
 }
 
-const example = (value: typeof weather | typeof news) => Result.getOrThrow(parseMod(JSON.stringify(value)))
+const example = (value: typeof weather | typeof news | typeof focus) =>
+	Result.getOrThrow(parseMod(JSON.stringify(value)))
 
 // Only build a list. A person chooses a file before any request is made.
 const fileLinks = String.raw`if (window !== window.top) return
@@ -63,6 +65,13 @@ export const catalog: ReadonlyArray<Listing> = [
 		tint: "orange",
 		summary: "Three top stories, refreshed every 15 minutes.",
 		detail: "Read headlines below your pins and open stories in a new tab. Also adds Open Hacker News to the palette.",
+	},
+	{
+		manifest: example(focus),
+		glyph: "check",
+		tint: "green",
+		summary: "Track four focus sessions in your sidebar.",
+		detail: "A custom Effect UI widget with a progress bar and a reset button. Your count lasts while the widget is mounted.",
 	},
 	{
 		manifest: {

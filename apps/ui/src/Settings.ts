@@ -963,7 +963,10 @@ const modDetails = (manifest: ModManifest) => {
 		return "Adds a sidebar button and a palette command. The official extension handles sign-in and autofill."
 	const source = manifest.sidebar?.source
 	return [
-		source ? `${source.url.split("/")[2]} every ${source.minutes} min` : manifest.sidebar && "Sidebar",
+		manifest.sidebar?.widget && "Runs custom JavaScript in an isolated sidebar widget",
+		source
+			? `${source.url.split("/")[2]} every ${source.minutes} min`
+			: manifest.sidebar && !manifest.sidebar.widget && "Sidebar",
 		manifest.commands && "Command palette",
 		manifest.content &&
 			`${manifest.content.js ? "Runs JavaScript" : "Changes styles"} on ${manifest.content.host} and subdomains`,

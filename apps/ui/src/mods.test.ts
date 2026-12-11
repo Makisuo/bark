@@ -6,9 +6,12 @@ import {
 	type BrowserState,
 	type ShellCommand,
 } from "@bark/protocol"
+import { UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { kit } from "../../../packages/mod-ui/src/kit.ts"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator, TestHost } from "@effect/ui/testing"
-import { Effect, Layer, Result } from "effect"
+import { Effect, Layer, Result, Schema } from "effect"
 import { expect, it } from "vitest"
 import { SendShellCommand } from "./SendShellCommand.ts"
 import { SettingsNoDeps } from "./Settings.ts"
@@ -51,6 +54,61 @@ it("reviews a starter before installation, toggles it, then asks before removing
 		expect(sent).toHaveLength(2)
 		yield* press("Remove")
 		expect(sent[2]).toEqual({ _tag: "RemoveMod", profile, id: weather.id })
+	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)
+})
+
+it("composes typed controls with custom markup and keeps their accessible state in sync", () => {
+	const Message = UiSchema.TaggedEnum({ Toggled: {} })
+	const Example = Html.component({
+		name: "WidgetTest",
+		model: Schema.Struct({ done: Schema.Boolean }),
+		message: Message,
+	}).make({
+		init: () => ({ done: false }),
+		update: { Toggled: ($) => $.evolve({ done: !$.model.done }) },
+		view: (h, { done }) => {
+			const ui = kit(h)
+			return ui.card.children(
+				ui.stack.children(
+					h.output.children(done ? "Done" : "Pending"),
+					ui.progress("Complete", done ? 1.5 : -1),
+					ui.toggle("Finished", done, Message.Toggled()),
+					ui.primary.on("click", Message.Toggled()).children("Change"),
+				),
+			)
+		},
+	})
+	return Effect.gen(function* () {
+		const root = yield* TestHost.mount(Example, {})
+		yield* TestHost.settle
+		expect(root.query(Locator.attr("aria-valuenow", "0"))).toBeDefined()
+		Locator.fire(root.get(HtmlLocator.role("switch", { name: "Finished" })), "click")
+		yield* TestHost.settle
+		expect(root.text()).toContain("Done")
+		expect(root.query(Locator.attr("aria-checked", "true"))).toBeDefined()
+		expect(root.query(Locator.attr("aria-valuenow", "100"))).toBeDefined()
+		Locator.fire(root.get(HtmlLocator.role("button", { name: "Change" })), "click")
+		yield* TestHost.settle
+		expect(root.text()).toContain("Pending")
+	}).pipe(Effect.scoped, Effect.provide(Layer.merge(TestHost.layer(), TestHtmlHost)), Effect.runPromise)
+})
+
+it("discloses widget code before installing the bundled Effect UI example", () => {
+	const sent: Array<ShellCommand> = []
+	return Effect.gen(function* () {
+		const root = yield* TestHost.mount(SettingsNoDeps, {})
+		const state: BrowserState = { ...testBrowser, overlay: { _tag: "Settings", section: "Extensions" } }
+		root.send({ _tag: "ChangedBrowserState", state })
+		yield* TestHost.settle
+		Locator.fire(root.get(HtmlLocator.role("button", { name: "View Focus tracker" })), "click")
+		yield* TestHost.settle
+		expect(root.text()).toContain("Runs custom JavaScript in an isolated sidebar widget")
+		expect(sent).toEqual([])
+		Locator.fire(root.get(HtmlLocator.role("button", { name: "Add mod" })), "click")
+		yield* TestHost.settle
+		const manifest = storeManifest("bark.focus", "")
+		expect(manifest?.sidebar?.widget?.source).toContain("render(Focus)")
+		expect(sent).toEqual([{ _tag: "SaveMod", profile: state.activeProfileId, manifest }])
 	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)
 })
 

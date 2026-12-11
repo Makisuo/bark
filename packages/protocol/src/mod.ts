@@ -2,6 +2,8 @@
 import { Schema } from "effect"
 import { isBoostableHost } from "./boost.ts"
 
+export const WIDGET_URL = "bark-widget://runtime/"
+
 const label = Schema.String.check(
 	Schema.isBetweenLength(1, 80),
 	Schema.isPattern(/^[^\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+$/u),
@@ -38,7 +40,16 @@ export const ModManifest = Schema.Struct({
 	sidebar: Schema.optionalKey(
 		Schema.Struct({
 			position: Schema.optionalKey(Schema.Literals(["abovePins", "belowPins"])),
-			rows: Schema.Array(row).check(Schema.isBetweenLength(1, 6)),
+			rows: Schema.optionalKey(Schema.Array(row).check(Schema.isBetweenLength(1, 6))),
+			widget: Schema.optionalKey(
+				Schema.Struct({
+					height: Schema.Int.check(Schema.isBetween({ minimum: 48, maximum: 360 })),
+					source: Schema.String.check(Schema.isBetweenLength(1, 32768)).annotate({
+						description:
+							"Bundled Effect UI component. Runs in an isolated sidebar frame with the Bark UI kit.",
+					}),
+				}),
+			),
 			source: Schema.optionalKey(
 				Schema.Struct({
 					url: address.annotate({
@@ -145,6 +156,9 @@ export const modProblem = ({
 		if (!content.css?.trim() && !content.js?.trim()) return "Add CSS or JavaScript for the site."
 	}
 	if (commands?.some(({ url }) => !modLink(url))) return "Commands need HTTPS links."
+	if (sidebar && !sidebar.rows && !sidebar.widget) return "Add sidebar rows or a widget."
+	if (sidebar?.widget && !sidebar.widget.source.trim()) return "Add widget code."
+	if (sidebar?.source && !sidebar.rows) return "Choose the feed fields to pass to the widget using rows."
 	const source = sidebar?.source
 	if (source) {
 		if (!modLink(source.url)) return "Use a public HTTPS feed without credentials."

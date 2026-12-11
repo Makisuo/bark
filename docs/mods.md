@@ -11,7 +11,7 @@ Enter `bark://store` in the address bar, search for **Bark Store** in the comman
 Bark. Browsing it makes no network requests. Catalog changes ship with Bark releases. Installed mods
 keep their local copies, including any edits.
 
-![Bark Store showing the eight built-in mods](images/bark-store.webp)
+![Bark Store with a selection of built-in mods](images/bark-store.webp)
 
 Select a mod to review what it does and which site or feed it uses. Choose **Add mod** to install it
 in the current profile. **Review or edit manifest** shows the exact JSON first. A checkmark takes you
@@ -21,6 +21,7 @@ to your installed copy. Under **Installed**, you can switch a mod off, edit it o
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rome weather         | Temperature and wind in the sidebar from Open-Meteo every 30 minutes. To pick a different city, edit the name and coordinates in the manifest. |
 | Hacker News          | Three front-page stories below the pins every 15 minutes and a command to open Hacker News.                                                    |
+| Focus tracker        | A custom Effect UI widget for logging up to four sessions. The count resets when the widget unmounts.                                          |
 | Hide sponsored slots | CSS to hide common ad containers. Their network requests can still go through.                                                                 |
 | Clean print          | A print stylesheet that hides navigation, sidebars and footers, including when saving as PDF.                                                  |
 | File links           | An expandable list of up to 100 unique document, archive and media links present when a page opens.                                            |
@@ -106,6 +107,7 @@ up to 64 characters), a name and at least one of the three contributions below.
 
 - **sidebar** places one to six text rows `abovePins` (default) or `belowPins`. Each can open an HTTPS
   link in a new tab. Text is plain and limited to 240 characters. Add `source` to refresh it.
+  Set `widget` to render a custom component in place of the rows.
 - **commands** adds up to six named HTTPS links. Type a title in the command palette and select
   the match under **Bark mods**. The palette keeps its ordinary Enter behavior.
 - **content** applies CSS and/or JavaScript to one host and its subdomains, in matching frames.
@@ -113,6 +115,102 @@ up to 64 characters), a name and at least one of the three contributions below.
   followed by each matching mod in install order. CSS updates immediately. JavaScript runs once per
   document at DOM ready, in the page's own world. Changing the scripts reloads the affected foreground
   page. Background pages pick up the change on their next load. CSS and JS allow 3,000 characters each.
+
+## Custom Effect UI widgets
+
+Install **Focus tracker** in the Bark Store to try an interactive widget. Its [TypeScript source](../packages/mod-ui/examples/focus/widget.ts)
+is a regular Effect UI component. It owns its model, messages, updates and view.
+
+<img src="images/mod-widget.webp" width="260" alt="The Focus tracker in Bark with two sessions logged out of four">
+
+### Build and share
+
+With Bun and the repository dependencies installed, copy an example directory and edit its
+`mod.json` and `widget.ts`. Choose a new ID so your copy can coexist with the original.
+The packer also accepts an entry point outside the checkout. For editor types in a separate
+project, link the local [@bark/mod-ui package](../packages/mod-ui) as a file dependency.
+
+```sh
+bun run mod:pack packages/mod-ui/examples/focus/widget.ts
+bark mod packages/mod-ui/examples/focus/bark.focus.bark.json
+```
+
+The first command bundles the entry and its local imports into `sidebar.widget.source` and
+writes one shareable `<id>.bark.json` beside the entry. The second asks Bark to install it.
+You can also paste the resulting JSON into **Settings → Extensions → Custom mod**.
+An agent can submit the same manifest with `mod_save`. Rebuild and install with the same ID
+to push a change to your sidebar. Bark loads the new code immediately after approval.
+
+```json
+{
+	"manifestVersion": 1,
+	"id": "example.hello",
+	"name": "Welcome",
+	"sidebar": { "position": "abovePins", "widget": { "height": 52 } }
+}
+```
+
+This is the input `mod.json`. Save the following component beside it as `widget.ts`.
+
+```ts
+import { Html, Schema, UiSchema, kit, render } from "@bark/mod-ui"
+
+const Message = UiSchema.TaggedEnum({ Changed: {} })
+const Welcome = Html.component({
+	name: "Welcome",
+	model: Schema.Struct({ quiet: Schema.Boolean }),
+	message: Message,
+}).make({
+	init: () => ({ quiet: false }),
+	update: { Changed: ($) => $.evolve({ quiet: !$.model.quiet }) },
+	view: (h, { quiet }) => {
+		const ui = kit(h)
+		return ui.row.children(
+			h.output.children(quiet ? "Quiet" : "Available"),
+			ui.spacer,
+			ui.toggle("Quiet mode", quiet, Message.Changed()),
+		)
+	},
+})
+
+render(Welcome)
+```
+
+### Compose your own view
+
+Import Effect and Effect UI through `@bark/mod-ui` so Bark supplies its bundled runtime.
+`render` mounts a component with empty props. For a custom layer or props, use `BrowserHost.mount`
+with the exported `root`. Use any HTML builder, local helper, child component, command, subscription
+or mount. The optional `kit(h)` builders accept the same attributes, events and children as `h`.
+
+| Use      | Primitives                                                      |
+| -------- | --------------------------------------------------------------- |
+| Layout   | `stack`, `row`, `spacer`, `divider`, `card`                     |
+| Text     | `title`, `caption`, `badge`                                     |
+| Controls | `button`, `primary`, `field`, `toggle(label, checked, message)` |
+| Feedback | `progress(label, fraction)` with a fraction from 0 to 1         |
+
+The frame follows the window's light or dark appearance. Custom markup can use CSS variables
+including `--text`, `--text-muted`, `--accent`, `--field`, `--card`, `--line`, `--key`, `--hover`,
+`--pressed` and `--palette`. The available width follows the sidebar. Set the height to 48–360 pixels.
+
+For live data, add a [feed](#live-data) and `rows` to the same sidebar. `data()` reads a snapshot.
+Use `subscriptions: () => [watchData(({ rows, status }) => ...)]` to map initial data and refreshes
+to a message. The widget gets only its own rendered rows and status. Bark keeps the name, refresh
+button and failure indicator outside the frame. The [weather example](../packages/mod-ui/examples/weather/widget.ts)
+mixes custom temperature typography with a themed switch. The unit choice survives feed updates.
+
+### Trust and limits
+
+Widgets execute JavaScript. Review the source and install code you trust. A widget can draw arbitrary
+controls, read input inside its frame and consume CPU. Never enter passwords into one.
+Bark isolates the frame from its own document and IPC bridge. The frame policy blocks direct fetches,
+remote scripts, popups and form submissions. Bundle dependencies inline and keep the script within
+32,768 characters. Site scripts and palette commands remain separate manifest contributions.
+
+Component state is local to the mounted frame. Disabling the mod, changing its code, switching
+profiles or closing the window discards that state. Custom components currently run in the sidebar.
+The SDK ships with this repository and uses the same experimental Effect UI version as Bark.
 
 ## Live data
 

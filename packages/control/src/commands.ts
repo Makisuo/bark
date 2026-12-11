@@ -233,7 +233,7 @@ export const COMMANDS = {
 		group: "manage",
 		title: "Save Bark mod",
 		description:
-			"Install or replace a Bark extension by id (always asks). Supply a complete v1 manifest with sidebar rows, palette commands or site content. For live rows use source.url, source.minutes (5–1440) and text like {hits.0.title} for fields in public JSON.",
+			"Install or replace a Bark extension by id (always asks). Supply a complete v1 manifest with sidebar rows, a custom sidebar.widget, palette commands or site content. For a widget supply height (48–360 px) and source (bundled JavaScript with Bark.render and Bark.kit). For live rows use source.url, source.minutes (5–1440) and text like {hits.0.title} for fields in public JSON.",
 	},
 	mod_delete: {
 		...destroy,

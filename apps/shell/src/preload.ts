@@ -9,7 +9,7 @@ import { Channel } from "@bark/protocol/channels"
 import { contextBridge, ipcRenderer } from "electron"
 import { injectBrowserAction } from "electron-chrome-extensions/browser-action"
 
-injectBrowserAction()
+if (process.isMainFrame) injectBrowserAction()
 
 const listen = (channel: string, listener: (payload: unknown) => void) => {
 	const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => listener(payload)
@@ -19,9 +19,10 @@ const listen = (channel: string, listener: (payload: unknown) => void) => {
 	}
 }
 
-contextBridge.exposeInMainWorld("bark", {
-	ready: () => ipcRenderer.send(Channel.ready),
-	send: (command: unknown) => ipcRenderer.send(Channel.command, command),
-	onState: (listener: (state: unknown) => void) => listen(Channel.state, listener),
-	onHistory: (listener: (history: unknown) => void) => listen(Channel.history, listener),
-})
+if (process.isMainFrame)
+	contextBridge.exposeInMainWorld("bark", {
+		ready: () => ipcRenderer.send(Channel.ready),
+		send: (command: unknown) => ipcRenderer.send(Channel.command, command),
+		onState: (listener: (state: unknown) => void) => listen(Channel.state, listener),
+		onHistory: (listener: (history: unknown) => void) => listen(Channel.history, listener),
+	})

@@ -47,7 +47,7 @@ export const modRows = (manifest: ModManifest, json: unknown = null): ModView["r
 		return missing ? "" : result
 	}
 	return (
-		manifest.sidebar?.rows.flatMap((row) => {
+		manifest.sidebar?.rows?.flatMap((row) => {
 			const text = fill(row.text)
 				.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ")
 				.trim()

@@ -9,7 +9,12 @@
 			// Effect-patched build it runs. `@effect/language-service` is the plugin id `effect-tsgo` implements.
 			"ignoreDependencies": ["@effect/language-service", "tsrs"]
 		},
+		"packages/mod-ui": {
+			"entry": ["examples/*/widget.ts"]
+		},
 		"apps/shell": {
+			// Bun.resolveSync points the browser build at the widget runtime.
+			"ignoreDependencies": ["@bark/mod-ui"],
 			"entry": [
 				"src/main.ts",
 				"src/preload.ts",

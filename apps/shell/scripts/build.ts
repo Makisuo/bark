@@ -11,6 +11,15 @@ const external: Array<string> = ["electron", "electron-chrome-extensions", "elec
 
 const builds = await Promise.all([
 	Bun.build({
+		entrypoints: [Bun.resolveSync("@bark/mod-ui/runtime", import.meta.dir)],
+		outdir: "dist",
+		target: "browser",
+		format: "iife",
+		minify: true,
+		naming: "widget-runtime.js",
+		define: { "process.env.NODE_ENV": JSON.stringify("production") },
+	}),
+	Bun.build({
 		entrypoints: ["src/main.ts"],
 		outdir: "dist",
 		target: "node",

@@ -29,7 +29,7 @@ import {
 	loadAllExtensions,
 	uninstallExtension,
 } from "electron-chrome-web-store"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { release } from "node:os"
 import { join } from "node:path"
 import { Asked, appNameOf, appSchemeOf, askedFor } from "../../permissions.ts"
@@ -40,7 +40,7 @@ import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "../Desktop.ts"
 import { floatPictureInPicture } from "./floating-pip.ts"
 import { quitUnderway } from "./quitting.ts"
-import type { WindowTranslucency } from "@bark/protocol"
+import { WIDGET_URL, type WindowTranslucency } from "@bark/protocol"
 import {
 	CaptureFailed,
 	type CertificateHandlers,
@@ -126,7 +126,10 @@ const guardUi = (contents: Electron.WebContents) => {
 		if (!isUiDocument(event.url)) event.preventDefault()
 	}
 	contents.on("will-navigate", stay)
-	contents.on("will-frame-navigate", stay)
+	contents.on("will-frame-navigate", (event) => {
+		if (event.isMainFrame) return stay(event)
+		if (event.url !== WIDGET_URL || event.initiator !== contents.mainFrame) event.preventDefault()
+	})
 	contents.on("will-redirect", stay)
 	contents.setWindowOpenHandler(() => ({ action: "deny" }))
 }
@@ -1305,6 +1308,24 @@ export const ElectronEngine = Layer.effect(
 		const context = yield* Effect.context<never>()
 		// The UI shows the extensions' buttons; their icons load over `crx://` in the UI's own session.
 		ElectronChromeExtensions.handleCRXProtocol(electronSession.defaultSession)
+		// Only the trusted bootstrap is served here. User code is sent after the opaque frame loads.
+		let widgetDocument: string | undefined
+		electronSession.defaultSession.protocol.handle("bark-widget", (request) => {
+			if (request.url !== WIDGET_URL) return new Response(null, { status: 404 })
+			if (!widgetDocument) {
+				const runtime = readFileSync(join(import.meta.dirname, "widget-runtime.js"), "utf8")
+				widgetDocument = `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${runtime.replace(/<\/script/gi, "<\\/script")}</script>`
+			}
+			return new Response(widgetDocument, {
+				headers: {
+					"Content-Type": "text/html; charset=utf-8",
+					"Content-Security-Policy":
+						"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts",
+					"Permissions-Policy":
+						"camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), clipboard-write=(), fullscreen=(), payment=(), usb=()",
+				},
+			})
+		})
 		return Engine.of({
 			version: `Chromium ${process.versions.chrome}`,
 			processesGone,
