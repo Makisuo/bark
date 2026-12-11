@@ -1,4 +1,11 @@
-import { ModView, ProfileId, ShellCommand, WIDGET_URL, type BrowserState } from "@bark/protocol"
+import {
+	MOD_STATE_LIMIT,
+	ModView,
+	ProfileId,
+	ShellCommand,
+	WIDGET_URL,
+	type BrowserState,
+} from "@bark/protocol"
 import { Component, Mount } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
@@ -67,7 +74,7 @@ const Widget = Mount.make(
 				if (
 					!instance ||
 					typeof event.data !== "string" ||
-					event.data.length > 4096 ||
+					event.data.length > MOD_STATE_LIMIT ||
 					event.data === ""
 				)
 					return

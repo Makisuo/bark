@@ -1,4 +1,5 @@
-/** Runs only in the opaque widget frame. Only session state and Back can travel over its port. */
+/** Runs only in the opaque widget frame. Only shared state and Back can travel over its port. */
+import { MOD_STATE_LIMIT } from "@bark/protocol/mod-state"
 import { Command, Component, Mount, Subscription, UiSchema, View } from "@effect/ui"
 import { BrowserHost, Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Context, Effect, Layer, Option, Result, Schema, Stream, SubscriptionRef } from "effect"
@@ -76,7 +77,7 @@ const run = <E>(app: Layer.Layer<never, E, Host>) => {
 	return fiber
 }
 
-const Mod = { Host, Route, route, snapshot, updates, state, view, routes, run }
+const Mod = { stateLimit: MOD_STATE_LIMIT, Host, Route, route, snapshot, updates, state, view, routes, run }
 
 // Pre-existing bundles use the decoded, untyped snapshot and callback registration.
 const legacyData = (data: Snapshot): WidgetData => ({
@@ -106,7 +107,8 @@ const WriteState = Command.make("Bark.share", { args: { value: Schema.String } }
 )
 const share = (state: unknown) => {
 	const value = JSON.stringify(state)
-	if (!value || value.length > 4096) throw new Error("Shared state must fit in 4,096 JSON characters")
+	if (!value || value.length > MOD_STATE_LIMIT)
+		throw new Error(`Shared state must fit in ${MOD_STATE_LIMIT} JSON characters`)
 	return WriteState.make({ value })
 }
 

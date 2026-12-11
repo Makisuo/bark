@@ -21,7 +21,7 @@ to your installed copy. Under **Installed**, you can switch a mod off, edit it o
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rome weather         | Temperature and wind in the sidebar from Open-Meteo every 30 minutes. To pick a different city, edit the name and coordinates in the manifest. |
 | Hacker News          | Three front-page stories below the pins every 15 minutes and a command to open Hacker News.                                                    |
-| Focus tracker        | A shared session counter in the sidebar, toolbar, Little Arc, New Tab, command palette and a pop-out window.                                   |
+| Focus tracker        | A shared counter that remembers progress in this profile across restarts, including in Little Arc and pop-out windows.                         |
 | Hide sponsored slots | CSS to hide common ad containers. Their network requests can still go through.                                                                 |
 | Clean print          | A print stylesheet that hides navigation, sidebars and footers, including when saving as PDF.                                                  |
 | File links           | An expandable list of up to 100 unique document, archive and media links present when a page opens.                                            |
@@ -288,10 +288,42 @@ Mod.view(Focus, Effect.all({ route: Mod.route, initial: Sessions.get })).pipe(
 )
 ```
 
-Bark saves the enabled switch and hidden views in the profile. Shared values live in memory until
-the mod is replaced, disabled, removed or Bark quits. Switching profiles keeps their values separate.
-Little Arc and detached windows stay with the profile that opened them. Hiding **Commands** also
-removes context-menu entries and closes detached views.
+### Remembering state across restarts
+
+Set `ui.state` to `"profile"` in the input manifest to keep shared state. The same
+`Mod.state` API works with either lifetime. Here is a minimal manifest for a persistent counter.
+
+```json
+{
+	"manifestVersion": 1,
+	"id": "example.counter",
+	"name": "Counter",
+	"ui": { "state": "profile", "toolbar": { "width": 52 } }
+}
+```
+
+| Mode                   | Lifetime                                                                                                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"session"` or omitted | In memory until the mod is disabled, replaced, removed or Bark quits.                                                                                                       |
+| `"profile"`            | Survives restarts, disabling and re-enabling, and same-ID replacements that also declare `"profile"`. Removal or switching back to session mode clears the installed value. |
+
+Profile state starts fresh when you first opt in. Bark batches writes and flushes pending changes
+on a normal quit. A crash can lose recent changes. Updates can read the previous version’s state,
+so review replacement code and keep the schema compatible or handle older values in your codec.
+Incompatible values fall back to the initial value. The Focus tracker opts in. To update an older
+installation, import its [new bundle](../packages/mod-ui/examples/focus/bark.focus.bark.json).
+
+State lives in the profile’s local `mods.json` and may remain in recovery backups. Keep secrets
+out of mod state. The manifest, exported bundle and agent mod listing omit the saved value.
+Private profiles skip mods. Little Arc and detached windows stay with the profile that opened them.
+
+Both modes use the same `Mod.stateLimit` of 4,096 UTF-16 code units, measured with `.length` on
+the encoded JSON, including quotes and escapes. Bark sends this value with browser state to its
+windows, so a large payload would add copying and parsing work to unrelated updates. Store small
+values like settings, progress or a selected ID. Keep large feed results out of shared state.
+
+Bark saves the enabled switch and hidden views in the profile independently of the state mode.
+Hiding **Commands** also removes context-menu entries and closes detached views.
 
 ### Compose your own view
 

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import news from "../../ui/src/mods/news.json"
 import weather from "../../ui/src/mods/weather.json"
 import { publicFeedAddress } from "./mod-feed.ts"
-import { makeModHost, modRows, savedMods } from "./mods.ts"
+import { type ModHost, makeModHost, modRows, savedMods } from "./mods.ts"
 
 const sample = (value: typeof weather | typeof news) => Result.getOrThrow(parseMod(JSON.stringify(value)))
 const forecast = sample(weather)
@@ -274,4 +274,132 @@ describe("multi-view mods", () => {
 			first.remove(id)
 			expect(first.views()).toEqual([])
 		}).pipe(Effect.scoped, Effect.runPromise))
+	const persistent: ModManifest = {
+		...manifest,
+		ui: { source: "start()", toolbar: { width: 52 }, state: "profile" },
+	}
+	const id = persistent.id
+	const installed = { manifest: persistent, enabled: true }
+	const options = {
+		initial: [installed],
+		publish: () => undefined,
+		changed: () => undefined,
+	}
+	const instanceOf = (host: ModHost) => {
+		const instance = host.find(id)?.instance
+		if (!instance) throw new Error("Missing instance")
+		return instance
+	}
+	it("restores opted-in data with fresh instance IDs and keeps updates local to the same profile", () =>
+		Effect.gen(function* () {
+			const first = yield* makeModHost(options)
+			const other = yield* makeModHost(options)
+			const instance = instanceOf(first)
+			first.share(id, instance, '{"count":3}')
+			first.show(id, "toolbar", false)
+			const text = savedMods.write(first.views())
+			expect(text).not.toContain(instance)
+			expect(text).not.toContain("rows")
+			const restored = yield* makeModHost({ ...options, initial: savedMods.read(text) })
+			expect(instanceOf(restored)).not.toBe(instance)
+			restored.share(id, instance, "4")
+			expect(restored.find(id)?.shared).toBe('{"count":3}')
+			expect(restored.find(id)?.hidden).toEqual(["toolbar"])
+			expect(other.find(id)?.shared).toBeUndefined()
+			const previous = instanceOf(restored)
+			restored.save({
+				...persistent,
+				ui: { state: "profile", source: "newCode()", sidebar: { height: 64 } },
+			})
+			restored.share(id, previous, "5")
+			expect(restored.find(id)?.shared).toBe('{"count":3}')
+			expect(restored.find(id)?.manifest).not.toHaveProperty("shared")
+			restored.enable(id, false)
+			const disabled = yield* makeModHost({
+				...options,
+				initial: savedMods.read(savedMods.write(restored.views())),
+			})
+			disabled.enable(id, true)
+			expect(disabled.find(id)?.shared).toBe('{"count":3}')
+			disabled.remove(id)
+			expect(savedMods.read(savedMods.write(disabled.views()))).toEqual([])
+			disabled.save(persistent)
+			expect(disabled.find(id)?.shared).toBeUndefined()
+		}).pipe(Effect.scoped, Effect.runPromise))
+	it("never promotes session data to persistent storage or restores values after opting out", () =>
+		Effect.gen(function* () {
+			const host = yield* makeModHost(options)
+			host.share(id, instanceOf(host), "1")
+			host.save(manifest)
+			expect(host.find(id)?.shared).toBeUndefined()
+			host.share(id, instanceOf(host), "2")
+			expect(savedMods.read(savedMods.write(host.views()))).toEqual([{ manifest, enabled: true }])
+			host.save(persistent)
+			expect(host.find(id)?.shared).toBeUndefined()
+			expect(savedMods.read(JSON.stringify([{ manifest, enabled: true, shared: "2" }]))).toEqual([
+				{ manifest, enabled: true },
+			])
+		}).pipe(Effect.scoped, Effect.runPromise))
+	it("discards damaged or oversized data without losing the installation", () => {
+		for (const shared of ["{", null, { wrong: 1 }, JSON.stringify("a".repeat(4095))]) {
+			expect(savedMods.read(JSON.stringify([{ ...installed, shared }]))).toEqual([installed])
+		}
+		const full = { ...installed, shared: JSON.stringify("a".repeat(4094)) }
+		expect(savedMods.read(savedMods.write([full]))).toEqual([full])
+	})
+	it("coalesces rapid writes, flushes pending state at quit and never revives a removed mod", () =>
+		Effect.gen(function* () {
+			const files: Array<string> = []
+			const storage = {
+				save: (text: string) =>
+					Effect.sync(() => {
+						files.push(text)
+						return true
+					}),
+				saveNow: (text: string) => {
+					files.push(text)
+				},
+			}
+			const host = yield* makeModHost({ ...options, storage })
+			const instance = instanceOf(host)
+			host.share(id, instance, "1")
+			host.share(id, instance, "2")
+			expect(files).toEqual([])
+			yield* TestClock.adjust("1 second")
+			expect(files).toHaveLength(1)
+			expect(savedMods.read(files[0])[0]?.shared).toBe("2")
+			host.share(id, instance, "3")
+			host.flush()
+			host.flush()
+			yield* TestClock.adjust("1 second")
+			expect(files).toHaveLength(2)
+			expect(savedMods.read(files[1])[0]?.shared).toBe("3")
+			host.share(id, instance, "4")
+			host.remove(id)
+			yield* TestClock.adjust("1 second")
+			expect(files).toHaveLength(3)
+			expect(savedMods.read(files[2])).toEqual([])
+		}).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise))
+	it("flushes the newest value when an earlier write is still in flight", () =>
+		Effect.gen(function* () {
+			const writes: Array<string> = []
+			const host = yield* makeModHost({
+				...options,
+				storage: {
+					save: () => Effect.sleep("2 seconds").pipe(Effect.as(true)),
+					saveNow: (text) => {
+						writes.push(text)
+					},
+				},
+			})
+			host.share(id, instanceOf(host), "1")
+			yield* TestClock.adjust("1 second")
+			host.share(id, instanceOf(host), "2")
+			yield* TestClock.adjust("1 second")
+			host.flush()
+			expect(savedMods.read(writes[0])[0]?.shared).toBe("2")
+			yield* TestClock.adjust("5 seconds")
+			host.flush()
+			expect(writes).toHaveLength(1)
+		}).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise))
 })

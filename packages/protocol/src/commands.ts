@@ -12,6 +12,7 @@ import { DownloadId } from "./downloads.ts"
 import { LittleArcId, LittleArcNavigation } from "./links.ts"
 import { FolderId } from "./folders.ts"
 import { AddressBarPlace } from "./sidebar.ts"
+import { MOD_STATE_LIMIT } from "./mod-state.ts"
 import { ModManifest, ModSurface } from "./mod.ts"
 import { LiveFolderId } from "./live-folders.ts"
 import { MediaAction } from "./media.ts"
@@ -219,7 +220,7 @@ export const ShellCommand = Schema.TaggedUnion({
 		profile: ProfileId,
 		id: Schema.String,
 		instance: Schema.String,
-		value: Schema.String.check(Schema.isBetweenLength(1, 4096)),
+		value: Schema.String.check(Schema.isBetweenLength(1, MOD_STATE_LIMIT)),
 	},
 	SetModSurface: { profile: ProfileId, id: Schema.String, surface: ModSurface, visible: Schema.Boolean },
 	SetModEnabled: { profile: ProfileId, id: Schema.String, enabled: Schema.Boolean },

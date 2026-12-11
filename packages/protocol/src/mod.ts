@@ -45,6 +45,12 @@ export const ModManifest = Schema.Struct({
 	ui: Schema.optionalKey(
 		Schema.Struct({
 			source: bundle,
+			state: Schema.optionalKey(
+				Schema.Literals(["session", "profile"]).annotate({
+					description:
+						"Session by default. Profile keeps shared UI state across restarts and same-ID updates.",
+				}),
+			),
 			sidebar: Schema.optionalKey(Schema.Struct({ height })),
 			toolbar: Schema.optionalKey(compact),
 			newTab: Schema.optionalKey(Schema.Struct({ height })),
@@ -123,7 +129,7 @@ export type InstalledMod = typeof InstalledMod.Type
 /** Only rendered text and validated links come back from a feed. Never persist its response. */
 export const ModView = Schema.Struct({
 	...InstalledMod.fields,
-	/** Random installation lifetime. Shared state never goes to disk or another profile. */
+	/** Fresh for each activation. A previous frame cannot write to its successor. */
 	instance: Schema.optionalKey(Schema.String),
 	shared: Schema.optionalKey(Schema.String),
 	providerState: Schema.optionalKey(

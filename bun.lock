@@ -127,6 +127,7 @@
     "packages/mod-ui": {
       "name": "@bark/mod-ui",
       "dependencies": {
+        "@bark/protocol": "workspace:*",
         "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec",
         "effect": "catalog:effect",
       },

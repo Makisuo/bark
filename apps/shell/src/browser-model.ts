@@ -4,7 +4,6 @@
  */
 import {
 	type Boost,
-	type InstalledMod,
 	DEFAULT_PROFILE_ID,
 	type HistoryEntry,
 	type LiveFolder,
@@ -22,7 +21,7 @@ import {
 } from "@bark/protocol"
 import { type Fiber, Option, type Scope } from "effect"
 import { join } from "node:path"
-import type { ModHost } from "./mods.ts"
+import type { ModHost, SavedMod } from "./mods.ts"
 import { savedBoosts } from "./boosts.ts"
 import type { HostWindow, Page, PageHistory, Session, View } from "./engine/Engine.ts"
 import type { Decision } from "./permissions.ts"
@@ -113,7 +112,7 @@ export interface SavedProfile {
 	readonly pinned: Option.Option<ReadonlySet<string>>
 	readonly decisions: ReadonlyArray<Decision>
 	readonly history: ReadonlyArray<HistoryEntry>
-	readonly mods: ReadonlyArray<InstalledMod>
+	readonly mods: ReadonlyArray<SavedMod>
 	readonly boosts: ReadonlyArray<Boost>
 }
 

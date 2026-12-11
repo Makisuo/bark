@@ -3,6 +3,7 @@
 	"id": "bark.focus",
 	"name": "Focus tracker",
 	"ui": {
+		"state": "profile",
 		"sidebar": { "height": 76 },
 		"newTab": { "height": 52 },
 		"toolbar": { "width": 52 },

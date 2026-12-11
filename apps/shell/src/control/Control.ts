@@ -700,9 +700,12 @@ export const serveControl = Effect.gen(function* () {
 				const { content, ...contributions } = manifest
 				const detail = [
 					turnOn ? "Enabled" : "Disabled",
-					manifest.ui
-						? "Runs custom Effect UI on the declared browser surfaces. Views can share session state."
-						: "",
+					manifest.ui && "Runs custom Effect UI on the declared browser surfaces.",
+					manifest.ui?.state === "profile" &&
+						"Can read and save this mod’s shared state in this profile across restarts and updates.",
+					previous?.manifest.ui?.state === "profile" &&
+						manifest.ui?.state !== "profile" &&
+						"Replacing this mod will clear its saved data.",
 					manifest.sidebar?.widget ? "Runs custom JavaScript in an isolated sidebar widget." : "",
 					content ? `Can change pages on ${content.host} and its subdomains.` : "",
 					source ? `Reads ${source.url} every ${source.minutes} minutes while enabled.` : "",

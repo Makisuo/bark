@@ -1,3 +1,4 @@
+import { MOD_STATE_LIMIT } from "@bark/protocol/mod-state"
 import { Command, Component, Subscription } from "@effect/ui"
 import { Context, Effect, Layer, Match, Schema, Stream, SubscriptionRef } from "effect"
 import type { WidgetData } from "./kit.ts"
@@ -58,7 +59,9 @@ export const state = <A, I>(schema: Schema.Codec<A, I>, initial: NoInfer<A>) => 
 		encode(value).pipe(
 			Effect.mapError(() => new StateError({ reason: "Invalid" })),
 			Effect.flatMap((text) =>
-				text.length > 4096 ? Effect.fail(new StateError({ reason: "TooLarge" })) : host.publish(text),
+				text.length > MOD_STATE_LIMIT
+					? Effect.fail(new StateError({ reason: "TooLarge" }))
+					: host.publish(text),
 			),
 		)
 	class Save extends Command.Service<Save>()("Bark.state", {

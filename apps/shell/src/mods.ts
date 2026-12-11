@@ -1,6 +1,7 @@
 import {
 	InstalledMod,
 	MOD_FIELD,
+	MOD_STATE_LIMIT,
 	modLink,
 	type ModManifest,
 	type ModSurface,
@@ -10,20 +11,39 @@ import {
 import { Effect, type Fiber, Option, Predicate, Schedule, Schema } from "effect"
 import { listOf } from "./recovery.ts"
 import { readModFeed } from "./mod-feed.ts"
+import { makeTimer } from "./timers.ts"
 
-const decode = Schema.decodeUnknownOption(InstalledMod, { onExcessProperty: "error" })
-const entries = listOf((entry) => Option.filter(decode(entry), (mod) => modProblem(mod.manifest) === null))
+/** BOUNDARY: validate JSON syntax here. The mod owns its state schema. */
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+
+// The value belongs to the installation. Exporting a manifest never exports its data.
+const SavedMod = Schema.Struct({
+	...InstalledMod.fields,
+	shared: Schema.optionalKey(Schema.String).pipe(Schema.catchDecoding(() => Effect.succeedNone)),
+})
+export type SavedMod = typeof SavedMod.Type
+const decode = Schema.decodeUnknownOption(SavedMod, { onExcessProperty: "error" })
+const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Array(SavedMod)))
+const validState = (value: string) => value.length <= MOD_STATE_LIMIT && Option.isSome(decodeJson(value))
+const saved = ({ manifest, enabled, hidden, shared }: SavedMod): SavedMod => {
+	const installation = hidden ? { manifest, enabled, hidden } : { manifest, enabled }
+	if (manifest.ui?.state !== "profile" || shared === undefined || !validState(shared)) return installation
+	return { ...installation, shared }
+}
+const entries = listOf((entry) =>
+	decode(entry).pipe(
+		Option.filter((mod) => modProblem(mod.manifest) === null),
+		Option.map(saved),
+	),
+)
 export const savedMods = {
 	name: "mods.json",
 	readable: entries.readable,
 	read: (text: string | undefined) => [
 		...new Map(entries.read(text).map((mod) => [mod.manifest.id, mod])).values(),
 	],
-	write: Schema.encodeSync(Schema.fromJsonString(Schema.Array(InstalledMod))),
+	write: (mods: ReadonlyArray<SavedMod>) => encode(mods.map(saved)),
 }
-
-/** BOUNDARY: JSON from a public feed. Walk only the requested own keys, without recursively validating unrelated data. */
-const decodeFeed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
 /** BOUNDARY: a feed field can be any JSON value. Only a primitive can appear in the sidebar. */
 const field = (json: unknown, path: string): string => {
@@ -65,7 +85,7 @@ export const modRows = (manifest: ModManifest, json: unknown = null): ModView["r
 	)
 }
 
-const viewOf = (mod: InstalledMod): ModView => {
+const viewOf = (mod: SavedMod): ModView => {
 	const loading = mod.enabled && mod.manifest.sidebar?.source !== undefined
 	const view: ModView = {
 		...mod,
@@ -76,7 +96,11 @@ const viewOf = (mod: InstalledMod): ModView => {
 }
 
 interface Options {
-	readonly initial: ReadonlyArray<InstalledMod>
+	readonly initial: ReadonlyArray<SavedMod>
+	readonly storage?: {
+		readonly save: (text: string) => Effect.Effect<boolean>
+		readonly saveNow: (text: string) => void
+	}
 	readonly publish: () => void
 	readonly changed: (before: ReadonlyArray<InstalledMod>, after: ReadonlyArray<InstalledMod>) => void
 	readonly read?: (url: string) => Effect.Effect<string, Error>
@@ -85,12 +109,34 @@ interface Options {
 /** One host per profile. Replacing a manifest stops its old clock and in-flight request. */
 export const makeModHost = Effect.fnUntraced(function* ({
 	initial,
+	storage,
 	publish,
 	changed,
 	read = readModFeed,
 }: Options) {
 	const runFork = Effect.runForkWith(yield* Effect.context<never>())
-	let views = initial.map(viewOf)
+	let views = initial.map((mod) => viewOf(saved(mod)))
+	const pending = yield* makeTimer
+	let revision = 0
+	let written = 0
+	// A burst of UI events updates every view immediately, but writes the profile at most once per interval.
+	const persist = () => {
+		if (!storage) return
+		pending.cancel()
+		const turn = revision
+		runFork(
+			storage.save(savedMods.write(views)).pipe(
+				Effect.map((ok) => {
+					if (ok) written = Math.max(written, turn)
+				}),
+			),
+		)
+	}
+	const installationChanged = (before: ReadonlyArray<ModView>) => {
+		revision++
+		persist()
+		changed(before, views)
+	}
 	const tasks = new Map<string, Fiber.Fiber<void>>()
 	const stop = (id: string) => {
 		tasks.get(id)?.interruptUnsafe()
@@ -120,7 +166,7 @@ export const makeModHost = Effect.fnUntraced(function* ({
 				onFailure: () => finish([]),
 				onSuccess: (body) =>
 					finish(
-						Option.match(decodeFeed(body), {
+						Option.match(decodeJson(body), {
 							onNone: () => [],
 							onSome: (json) => modRows(manifest, json),
 						}),
@@ -137,19 +183,28 @@ export const makeModHost = Effect.fnUntraced(function* ({
 		stop(id)
 		const before = views
 		const index = views.findIndex((view) => view.manifest.id === id)
-		const hidden = before[index]?.hidden?.filter((surface) => mod?.manifest.ui?.[surface])
+		const previous = before[index]
+		const hidden = previous?.hidden?.filter((surface) => mod?.manifest.ui?.[surface])
 		const installed = mod && hidden?.length ? { ...mod, hidden } : mod
-		views = views.toSpliced(
-			index < 0 ? views.length : index,
-			1,
-			...(installed ? [viewOf(installed)] : []),
-		)
-		changed(before, views)
+		const next =
+			installed?.manifest.ui?.state === "profile" &&
+			previous?.manifest.ui?.state === "profile" &&
+			previous.shared !== undefined
+				? { ...installed, shared: previous.shared }
+				: installed
+		views = views.toSpliced(index < 0 ? views.length : index, 1, ...(next ? [viewOf(next)] : []))
+		installationChanged(before)
 		if (mod) start(mod)
 		publish()
 	}
 	return {
 		start: () => views.forEach(start),
+		flush: () => {
+			if (!storage || written === revision) return
+			pending.cancel()
+			storage.saveNow(savedMods.write(views))
+			written = revision
+		},
 		views: () => views,
 		show: (id: string, surface: ModSurface, visible: boolean) => {
 			const mod = find(id)
@@ -159,20 +214,18 @@ export const makeModHost = Effect.fnUntraced(function* ({
 				? (mod.hidden?.filter((each) => each !== surface) ?? [])
 				: [...(mod.hidden ?? []), surface]
 			views = views.map((each) => (each === mod ? { ...mod, hidden } : each))
-			changed(before, views)
+			installationChanged(before)
 			publish()
 		},
 		share: (id: string, instance: string, value: string) => {
 			const mod = find(id)
-			if (
-				!mod?.enabled ||
-				mod.instance !== instance ||
-				mod.shared === value ||
-				value.length > 4096 ||
-				Option.isNone(decodeFeed(value))
-			)
+			if (!mod?.enabled || mod.instance !== instance || mod.shared === value || !validState(value))
 				return
 			views = views.map((each) => (each === mod ? { ...mod, shared: value } : each))
+			if (storage && mod.manifest.ui?.state === "profile") {
+				revision++
+				pending.startIfIdle(350, Effect.sync(persist))
+			}
 			publish()
 		},
 		find,

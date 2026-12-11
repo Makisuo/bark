@@ -5122,8 +5122,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				mods: yield* makeModHost({
 					initial: saved.mods,
 					publish,
+					storage: isPrivate
+						? undefined
+						: {
+								save: (text) => storage.save(join(dir, savedMods.name), text),
+								saveNow: (text) => storage.saveNow(join(dir, savedMods.name), text),
+							},
 					changed: (before, after) => {
-						if (!isPrivate) write(join(dir, savedMods.name), savedMods.write(after))
 						if (
 							before.some((mod) => mod.manifest.content) ||
 							after.some((mod) => mod.manifest.content)
@@ -5497,6 +5502,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		window.beforeClose(() => {
 			save(storage.saveNow)
 			saveHistory(storage.saveNow)
+			for (const each of profiles) each.mods.flush()
 			windowClosing = true
 			stopAnimation()
 			overlayDeadline.cancel()
@@ -5670,6 +5676,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		desktop.beforeQuit(() => {
 			save(storage.saveNow)
 			saveHistory(storage.saveNow)
+			for (const each of profiles) each.mods.flush()
 		})
 		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
 		// The first launch's onboarding offers what Arc and Chrome and its kind have, so both are read while

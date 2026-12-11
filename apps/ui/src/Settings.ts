@@ -966,6 +966,7 @@ const modDetails = (manifest: ModManifest, installed = false) => {
 	const source = manifest.sidebar?.source
 	return [
 		manifest.ui && "Runs isolated Effect UI JavaScript",
+		manifest.ui?.state === "profile" && "Saves data in this profile across restarts and updates",
 		!installed && manifest.ui?.toolbar && "Toolbar",
 		!installed && manifest.ui?.newTab && "New Tab",
 		manifest.ui?.commands?.some((entry) => entry.contextMenu) && "Page context menu",
@@ -990,7 +991,7 @@ const ModEditor = (h: H, browser: BrowserState, draft: string) => {
 	const problem = Result.isFailure(result)
 		? result.failure.message.slice(0, 180)
 		: modProblem(result.success)
-	const replacing = browser.mods.some((mod) => mod.manifest.id === manifest?.id)
+	const replacing = browser.mods.find((mod) => mod.manifest.id === manifest?.id)
 	return h.div.class("settings-card", "mod-editor").children(
 		h.div
 			.class("settings-row-control")
@@ -1010,6 +1011,15 @@ const ModEditor = (h: H, browser: BrowserState, draft: string) => {
 				.class("settings-row-detail", "settings-store-note", problem !== null && "tone-error")
 				.attr("role", "status")
 				.children(problem ?? (manifest && modDetails(manifest))),
+		!problem &&
+			replacing?.manifest.ui?.state === "profile" &&
+			h.span
+				.class("settings-row-detail")
+				.children(
+					manifest?.ui?.state === "profile"
+						? "The replacement can read this mod’s saved data."
+						: "Replacing this mod will clear its saved data.",
+				),
 		h.div.class("settings-row-control").children(
 			h.button
 				.class("settings-button", "quiet")

@@ -104,6 +104,7 @@ it("discloses widget code before installing the bundled Effect UI example", () =
 		Locator.fire(root.get(HtmlLocator.role("button", { name: "View Focus tracker" })), "click")
 		yield* TestHost.settle
 		expect(root.text()).toContain("Runs isolated Effect UI")
+		expect(root.text()).toContain("Saves data in this profile")
 		expect(root.text()).toContain("Little Arc")
 		expect(root.text()).toContain("Palette and pop-out windows")
 		expect(sent).toEqual([])
