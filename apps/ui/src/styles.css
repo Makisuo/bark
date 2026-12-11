@@ -2415,6 +2415,12 @@ html[data-view="overlay"] body {
 	background: transparent;
 }
 
+.palette-layer {
+	/* Resolve the ink and dividers here, where the profile can override the system appearance. */
+	color: var(--text);
+	--line: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
 /*
  * Closed, the palette is still drawn, transparent and out of the pointer's way, so that its layers stay
  * rasterized: `will-change` keeps the compositor painting them at opacity 0, and opening only animates
@@ -2447,7 +2453,7 @@ html[data-view="overlay"] body {
 	width: min(640px, calc(100vw - 48px));
 	max-height: min(520px, calc(82vh - 24px));
 	margin-inline: auto;
-	border-radius: 14px;
+	border-radius: 18px;
 	background: var(--palette);
 	box-shadow: var(--palette-shadow);
 	overflow: hidden;
@@ -2646,32 +2652,30 @@ html[data-view="overlay"] body {
 	height: 22px;
 	padding: 0 5px;
 	border-radius: 6px;
-	background: var(--key);
+	background: color-mix(in srgb, var(--text) 4%, transparent);
+	box-shadow:
+		inset 0 0 0 1px var(--line),
+		0 1px 0 var(--line);
 	color: var(--text-muted);
 	font: inherit;
+	font-variant-numeric: tabular-nums;
 	font-size: 12px;
 }
 
-/* The highlighted result is a solid cedar row, as Arc fills its own with the space's colour. */
+/* Keep the active result distinct against the light and dark surfaces of any profile. */
 .palette-row.highlighted {
-	background: var(--cedar);
-	color: #fff;
+	background: color-mix(in srgb, var(--accent) 16%, var(--palette));
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 15%, transparent);
 }
 
 .palette-row.highlighted > .icon,
-.palette-row.highlighted .palette-detail,
 .palette-row.highlighted .palette-hint {
-	color: rgb(255 255 255 / 78%);
+	color: var(--text);
 }
 
 .palette-row.highlighted kbd {
-	background: rgb(255 255 255 / 20%);
-	color: #fff;
-}
-
-.palette-row.highlighted .favicon.placeholder {
-	background: rgb(255 255 255 / 24%);
-	color: #fff;
+	background: var(--card);
+	color: var(--text);
 }
 
 .icon-sidebar {
@@ -8998,31 +9002,6 @@ button.arc-card:disabled:active {
 	text-overflow: ellipsis;
 }
 
-.archive-after-choices {
-	display: flex;
-	flex-shrink: 0;
-	gap: 2px;
-	padding: 2px;
-	border-radius: 8px;
-	background: var(--key);
-}
-
-.archive-after-choice {
-	height: 24px;
-	padding: 0 9px;
-	border: 0;
-	border-radius: 6px;
-	background: transparent;
-	color: var(--text-muted);
-	font: inherit;
-	font-size: 12px;
-}
-
-.archive-after-choice.selected {
-	background: var(--cedar);
-	color: #fff;
-}
-
 .archive-empty {
 	padding: 28px 24px 32px;
 	border-top: 1px solid var(--line);
@@ -9060,7 +9039,7 @@ button.arc-card:disabled:active {
 }
 
 .archive-row.highlighted .archive-forget:hover {
-	background: rgb(255 255 255 / 20%);
+	background: var(--line);
 	opacity: 1;
 }
 
@@ -9233,9 +9212,25 @@ button.arc-card:disabled:active {
 	list-style: none;
 }
 
+.shortcuts-section + .shortcuts-section {
+	margin-top: 8px;
+	border-top: 1px solid var(--line);
+}
+
+.shortcuts-section .palette-heading {
+	padding-block: 14px 6px;
+	font-size: 12px;
+	letter-spacing: normal;
+}
+
 .shortcuts-row {
 	justify-content: space-between;
-	height: 34px;
+	height: 36px;
+	font-size: 13px;
+}
+
+.shortcuts-row:hover {
+	background: var(--key);
 }
 
 .shortcuts-row > .palette-title {
@@ -10081,11 +10076,20 @@ button.arc-card:disabled:active {
 }
 
 .palette.settings {
-	top: max(48px, 10vh);
+	--surface: light-dark(#fff, color-mix(in srgb, var(--palette), white 5%));
+	--divider: color-mix(in srgb, var(--text) 9%, transparent);
+	--gutter: clamp(20px, 3vw, 32px);
+	--header-height: 72px;
+	--control: light-dark(#fff, rgb(255 255 255 / 10%));
+	--control-shadow: 0 0 0 1px var(--line), 0 1px 3px rgb(0 0 0 / 8%);
+	inset-block: 0;
+	margin-block: auto;
 	flex-direction: row;
-	width: min(840px, calc(100vw - 48px));
-	height: min(600px, calc(100vh - max(48px, 10vh) - 32px));
+	width: min(884px, calc(100vw - 40px));
+	height: min(660px, calc(100vh - 48px));
 	max-height: none;
+	border-radius: 22px;
+	transform-origin: center;
 }
 
 .settings-nav {
@@ -10093,43 +10097,46 @@ button.arc-card:disabled:active {
 	isolation: isolate;
 	display: flex;
 	flex-direction: column;
-	gap: 14px;
-	flex-shrink: 0;
-	width: 228px;
-	padding: 16px 10px 10px;
-	border-right: 1px solid var(--line);
-	overflow: hidden;
+	flex: none;
+	width: clamp(160px, 23vw, 204px);
+	padding: 0 12px 12px;
+	border-right: 1px solid var(--divider);
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 
-/* The theme's own colours behind the sections, softened by the panel's, with its grain. */
-.settings-nav-backdrop {
+/* A wash of the active profile's theme, with the same grain as its sidebar. */
+.settings-nav::before,
+.settings-nav::after {
+	content: "";
 	position: absolute;
 	inset: 0;
 	z-index: -1;
-	opacity: 0.55;
+	pointer-events: none;
 }
 
-.settings-nav-backdrop::before {
-	content: "";
-	position: absolute;
-	inset: 0;
-	background: linear-gradient(180deg, transparent, var(--palette) 92%);
+.settings-nav::before {
+	background: var(--backdrop);
+	opacity: 0.4;
 }
 
-.settings-nav-backdrop::after {
-	content: "";
-	position: absolute;
-	inset: 0;
-	opacity: calc(var(--grain) * var(--grain-scale));
+.settings-nav::after {
 	background: var(--noise) 0 0 / 120px 120px;
 	mix-blend-mode: overlay;
+	opacity: calc(var(--grain) * var(--grain-scale));
+}
+
+.settings-nav-head,
+.settings-panel-head {
+	display: flex;
+	align-items: center;
+	flex: none;
+	height: var(--header-height);
 }
 
 .settings-nav-head {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	padding: 2px 8px 0;
+	gap: 9px;
+	padding-inline: 8px;
 }
 
 .settings-nav-mark {
@@ -10151,86 +10158,84 @@ button.arc-card:disabled:active {
 	height: 24px;
 }
 
-.settings-nav-heading {
-	display: flex;
-	flex-direction: column;
-	min-width: 0;
-}
-
 .settings-title {
 	margin: 0;
-	font-size: 15px;
-	font-weight: 650;
-	letter-spacing: -0.01em;
-	color: var(--text);
-}
-
-.settings-nav-version {
-	color: var(--text-muted);
-	font-size: 11px;
+	font-size: 16px;
+	font-weight: 640;
+	letter-spacing: -0.025em;
 }
 
 .settings-sections {
+	--row-height: 40px;
+	--row-gap: 2px;
+	display: grid;
 	position: relative;
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
+	gap: var(--row-gap);
+	padding-bottom: 12px;
 }
 
-/* The card behind the chosen section, which springs from one to the next. */
 .settings-nav-indicator {
 	position: absolute;
 	top: 0;
 	inset-inline: 0;
-	height: 44px;
+	height: var(--row-height);
 	border-radius: 11px;
 	background: var(--card);
-	box-shadow:
-		var(--card-shadow),
-		0 4px 14px light-dark(rgb(60 30 10 / 8%), rgb(0 0 0 / 25%));
-	transform: translateY(calc(var(--at, 0) * 46px));
-	transition: transform 380ms var(--spring);
+	box-shadow: var(--card-shadow);
+	transform: translateY(calc(var(--at) * (var(--row-height) + var(--row-gap))));
+	transition: transform 230ms var(--ease-out);
 	pointer-events: none;
 }
 
-.settings-section {
+.settings-section,
+.settings-nav-profile {
 	position: relative;
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	height: 44px;
+	min-width: 0;
 	padding: 0 8px;
 	border: 0;
 	border-radius: 11px;
 	background: transparent;
-	color: var(--text);
+	color: inherit;
 	font: inherit;
+	font-size: 13.5px;
 	text-align: start;
-	cursor: default;
-	transition: background-color 120ms ease-out;
+	transition: background-color 140ms ease-out;
 }
 
-.settings-section:hover:not(.selected) {
+.settings-section {
+	height: var(--row-height);
+}
+
+.settings-section:hover:not(.selected),
+.settings-nav-profile:hover {
 	background: var(--hover);
 }
 
-.settings-section-text {
-	display: flex;
-	flex-direction: column;
-	min-width: 0;
-}
-
 .settings-section-name {
-	font-size: 13px;
-	font-weight: 550;
-}
-
-.settings-section-blurb {
 	overflow: hidden;
-	color: var(--text-muted);
-	font-size: 11px;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+.settings-nav-profile {
+	margin-top: auto;
+	padding: 8px;
+}
+
+.settings-nav-profile-icon {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	corner-shape: round;
+	background: var(--backdrop);
+	box-shadow: inset 0 0 0 1px var(--divider);
+	font-size: 14px;
 }
 
 /* A section's glyph on a tile of its colour, as System Settings draws them. */
@@ -10323,95 +10328,91 @@ button.arc-card:disabled:active {
 	--tile-to: #0ea5b7;
 }
 
-.settings-nav-profile {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	margin-top: auto;
-	padding: 8px;
-	border: 0;
-	border-radius: 11px;
-	background: var(--key);
-	color: var(--text);
-	font: inherit;
-	text-align: start;
+.settings-extension .settings-tile {
+	width: 32px;
+	height: 32px;
 }
 
-.settings-nav-profile:hover {
-	background: var(--hover);
-}
-
-.settings-nav-profile-icon {
-	display: grid;
-	place-items: center;
-	flex-shrink: 0;
-	width: 28px;
-	height: 28px;
-	border-radius: 50%;
-	corner-shape: round;
-	background: var(--backdrop);
-	box-shadow: inset 0 0 0 0.5px light-dark(rgb(0 0 0 / 14%), rgb(255 255 255 / 18%));
-	font-size: 14px;
-}
-
-.settings-nav-profile:focus-visible,
-.settings-section:focus-visible,
-.settings-button:focus-visible,
-.settings-segment:focus-visible,
-.settings-switch:focus-visible,
-.settings-icon-button:focus-visible,
-.settings-theme-pick:focus-visible {
-	outline: 2px solid var(--accent);
+.settings button:focus-visible,
+.settings select:focus-visible,
+.sheet-close:focus-visible,
+.archive-after-choice:focus-visible {
+	outline: 2px solid var(--text-muted);
 	outline-offset: 2px;
 }
 
+.settings .settings-section:focus-visible {
+	outline-width: 1px;
+	outline-offset: 1px;
+}
+
 .settings-panel {
+	display: flex;
 	flex: 1;
+	flex-direction: column;
 	min-width: 0;
-	padding: 18px 24px 28px;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	color: var(--text);
+}
+
+.settings-panel-head {
+	justify-content: space-between;
+	padding: 0 calc(var(--gutter) - 6px) 0 var(--gutter);
 }
 
 .settings-panel-title {
-	margin: 0 0 14px;
-	font-size: 20px;
+	margin: 0;
+	font-size: 22px;
 	font-weight: 650;
-	letter-spacing: -0.01em;
+	letter-spacing: -0.025em;
+}
+
+.settings-content {
+	container-type: inline-size;
+	flex: 1;
+	padding: 2px var(--gutter) 28px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scroll-padding: 8px;
+	overflow-wrap: anywhere;
 }
 
 .settings-intro {
-	margin: -4px 0 16px;
+	margin: 0 0 16px;
 	color: var(--text-muted);
-	font-size: 12.5px;
-	line-height: 1.45;
+	font-size: 13px;
+	font-weight: 400;
+	line-height: 1.5;
 	text-wrap: pretty;
 }
 
-.settings-group {
-	margin-bottom: 20px;
+.settings-group + .settings-group,
+.settings-group + .settings-intro {
+	margin-top: 24px;
 }
 
 .settings-group-title {
-	margin: 0 0 6px;
-	padding: 0 4px;
-	color: var(--text-muted);
-	font-size: 11px;
-	font-weight: 600;
-	letter-spacing: 0.02em;
+	margin: 0 0 9px;
+	font-size: 14px;
+	font-weight: 650;
+	letter-spacing: -0.015em;
+}
+
+.settings-group-title + .settings-intro {
+	margin: -4px 0 12px;
 }
 
 .settings-group-foot {
 	display: flex;
 	justify-content: flex-end;
-	margin-top: 10px;
+	margin-top: 14px;
 }
 
-.settings-card {
-	border-radius: 10px;
-	background: var(--key);
-	overflow: hidden;
+.settings-card,
+.settings-popular,
+.settings-store {
+	border: 1px solid var(--divider);
+	border-radius: 15px;
+	background: var(--surface);
+	box-shadow: 0 1px 2px rgb(0 0 0 / 3%);
 }
 
 .settings-row {
@@ -10419,38 +10420,49 @@ button.arc-card:disabled:active {
 	align-items: center;
 	gap: 16px;
 	min-height: 52px;
-	padding: 9px 14px;
+	margin: 0 16px;
+	padding: 12px 0;
 }
 
 .settings-row + .settings-row {
-	border-top: 1px solid var(--line);
+	border-top: 1px solid var(--divider);
 }
 
 .settings-row-text {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 3px;
 	flex: 1;
 	min-width: 0;
 }
 
 .settings-row-label {
-	font-size: 13px;
+	font-size: 13.5px;
 	font-weight: 500;
+	letter-spacing: -0.01em;
 }
 
-.settings-row-detail {
+.settings-row-detail,
+.settings-store-detail {
 	color: var(--text-muted);
-	font-size: 12px;
-	line-height: 1.35;
+	font-size: 12.5px;
+	font-weight: 400;
+	line-height: 1.4;
 	text-wrap: pretty;
 }
 
 .settings-row-control {
 	display: flex;
 	align-items: center;
-	gap: 6px;
-	flex-shrink: 0;
+	gap: 10px;
+	flex: none;
+}
+
+.settings-measure,
+.settings-range-value {
+	font-size: 12.5px;
+	font-variant-numeric: tabular-nums;
+	color: var(--text-muted);
 }
 
 /* The window opacity's slider, and what it is set to beside it. */
@@ -10471,16 +10483,8 @@ button.arc-card:disabled:active {
 }
 
 .settings-range-value {
-	min-width: 3.5ch;
-	color: var(--text-muted);
-	font-variant-numeric: tabular-nums;
+	min-width: 5ch;
 	text-align: right;
-}
-
-.settings-inline {
-	display: flex;
-	align-items: center;
-	gap: 8px;
 }
 
 .settings-status {
@@ -10497,119 +10501,275 @@ button.arc-card:disabled:active {
 	color: var(--accent);
 }
 
-.settings-button {
-	height: 26px;
-	padding: 0 11px;
+.settings-button,
+.settings-select {
+	height: 30px;
+	padding: 0 12px;
 	border: 0;
-	border-radius: 7px;
-	background: var(--card);
-	box-shadow: var(--card-shadow);
+	border-radius: 9px;
+	background: var(--control);
+	box-shadow: var(--control-shadow);
 	color: var(--text);
 	font: inherit;
 	font-size: 12.5px;
-	font-weight: 500;
 	white-space: nowrap;
+	transition:
+		background-color 140ms ease-out,
+		transform 140ms ease-out;
 }
 
-.settings-button:hover:not(:disabled) {
-	background: light-dark(#fff, rgb(255 255 255 / 22%));
-}
-
-.settings-button:active:not(:disabled) {
-	transform: scale(0.97);
+.settings-select {
+	padding: 0 8px;
 }
 
 .settings-button.primary {
-	background: var(--accent);
+	background: var(--text);
+	color: var(--palette);
 	box-shadow: none;
-	color: #fff;
 }
 
 .settings-button.destructive {
-	color: light-dark(#c4321f, #ff7a66);
+	color: light-dark(#b32922, #ff9685);
 }
 
-.settings-button:disabled {
-	opacity: 0.45;
-}
-
-.settings-icon-button {
-	display: grid;
-	place-items: center;
-	width: 26px;
-	height: 26px;
-	border: 0;
-	border-radius: 7px;
+.settings-button.quiet {
 	background: transparent;
+	box-shadow: none;
 	color: var(--text-muted);
 }
 
-.settings-icon-button:hover {
-	background: var(--hover);
-	color: var(--text);
+.settings-button.danger {
+	background: #bf3029;
+	box-shadow: none;
+	color: white;
 }
 
-.settings-segmented {
-	display: flex;
-	gap: 2px;
-	padding: 2px;
-	border-radius: 8px;
+.settings-button:disabled {
+	opacity: 0.46;
+}
+
+.settings-button:where(:not(:disabled)):hover,
+.settings-select:hover {
 	background: var(--key);
 }
 
-.settings-segment {
+.settings-button.primary:where(:not(:disabled)):hover {
+	background: color-mix(in srgb, var(--text) 86%, var(--palette));
+}
+
+.settings-button.danger:hover {
+	background: #a3211b;
+}
+
+.settings-button:active:not(:disabled),
+.settings-icon-button:active,
+.sheet-close:active {
+	transform: scale(0.96);
+}
+
+.settings-icon-button,
+.sheet-close {
+	position: relative;
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 30px;
+	height: 30px;
+	padding: 0;
+	border: 0;
+	border-radius: 9px;
+	background: transparent;
+	color: var(--text-muted);
+	transition:
+		background-color 140ms ease-out,
+		color 140ms ease-out,
+		transform 140ms ease-out;
+}
+
+.sheet-close {
+	background: var(--key);
+	border-radius: 50%;
+	corner-shape: round;
+}
+
+.settings-icon-button:hover,
+.sheet-close:hover {
+	background: var(--line);
+	color: var(--text);
+}
+
+.settings-icon-button::before,
+.sheet-close::before,
+.settings-switch::before {
+	content: "";
+	position: absolute;
+	inset: -5px;
+}
+
+.settings-segmented,
+.archive-after-choices {
+	display: flex;
+	gap: 2px;
+	padding: 3px;
+	border-radius: 10px;
+	background: var(--key);
+}
+
+.settings-segment,
+.archive-after-choice {
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
 	gap: 5px;
-	height: 24px;
-	padding: 0 9px;
+	height: 26px;
+	padding: 0 10px;
 	border: 0;
-	border-radius: 6px;
+	border-radius: 7px;
 	background: transparent;
 	color: var(--text-muted);
 	font: inherit;
 	font-size: 12px;
 	white-space: nowrap;
+	transition: color 140ms ease-out;
 }
 
 .settings-segment .icon {
-	width: 13px;
-	height: 13px;
+	width: 14px;
+	height: 14px;
 }
 
-.settings-segment:hover:not(.selected) {
+.settings-segment:hover,
+.archive-after-choice:hover {
 	color: var(--text);
 }
 
-.settings-segment.selected {
+.settings-segment.selected,
+.archive-after-choice.selected {
 	background: var(--card);
 	box-shadow: var(--card-shadow);
 	color: var(--text);
 }
 
+/* The layout picker uses the same radios, with a window in place of a glyph. */
+.settings-previews {
+	gap: 14px;
+	padding: 4px;
+	background: transparent;
+}
+
+.settings-previews .settings-segment {
+	flex-direction: column;
+	gap: 8px;
+	height: auto;
+	padding: 0;
+}
+
+.settings-previews .selected {
+	background: transparent;
+	box-shadow: none;
+}
+
+.settings-window {
+	position: relative;
+	width: 86px;
+	height: 54px;
+	border-radius: 9px;
+	background: var(--backdrop);
+	box-shadow: inset 0 0 0 1px var(--divider);
+	transition: box-shadow 140ms ease-out;
+	pointer-events: none;
+}
+
+.settings-segment:hover .settings-window {
+	box-shadow: 0 0 0 2px var(--line);
+}
+
+.settings-segment.selected .settings-window {
+	box-shadow:
+		0 0 0 2px var(--surface),
+		0 0 0 4px var(--text);
+}
+
+.settings-window-page,
+.settings-window-tabs,
+.settings-window-address {
+	position: absolute;
+	border-radius: 4px;
+}
+
+.settings-window-page {
+	inset: 4px 4px 4px 26px;
+	background: light-dark(white, #1c1c1e);
+	box-shadow:
+		0 1px 3px rgb(0 0 0 / 12%),
+		inset 0 0 0 1px var(--divider);
+}
+
+.settings-window-tabs {
+	top: 17px;
+	left: 5px;
+	width: 16px;
+	height: 3px;
+	background: var(--text-muted);
+	box-shadow:
+		0 7px,
+		0 14px,
+		0 21px;
+	color: var(--text-muted);
+	opacity: 0.55;
+}
+
+.settings-window-address {
+	top: 8px;
+	left: 32px;
+	right: 10px;
+	height: 5px;
+	background: var(--text);
+	opacity: 0.76;
+}
+
+.layout-Sidebar .settings-window-address {
+	left: 4px;
+	right: auto;
+	width: 18px;
+}
+
+.layout-Unified .settings-window-page {
+	top: 15px;
+}
+
+.layout-Unified .settings-window-address {
+	top: 5px;
+	inset-inline: 20px;
+}
+
 .settings-switch {
 	position: relative;
 	flex-shrink: 0;
-	width: 34px;
-	height: 20px;
+	width: 36px;
+	height: 21px;
 	padding: 0;
 	border: 0;
-	border-radius: 10px;
+	border-radius: 11px;
 	corner-shape: round;
 	background: light-dark(rgb(0 0 0 / 16%), rgb(255 255 255 / 18%));
 	transition: background-color 160ms ease-out;
 }
 
 .settings-switch.on {
-	background: var(--accent);
+	background: color-mix(in srgb, var(--accent) 80%, var(--text));
+}
+
+.settings-switch::before {
+	inset: -9px -2px;
 }
 
 .settings-switch-knob {
 	position: absolute;
 	top: 2px;
 	left: 2px;
-	width: 16px;
-	height: 16px;
+	width: 17px;
+	height: 17px;
 	border-radius: 50%;
 	corner-shape: round;
 	background: #fff;
@@ -10618,13 +10778,13 @@ button.arc-card:disabled:active {
 }
 
 .settings-switch.on .settings-switch-knob {
-	transform: translateX(14px);
+	transform: translateX(15px);
 }
 
 .settings-themes {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-	gap: 10px;
+	gap: 16px 14px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -10645,6 +10805,7 @@ button.arc-card:disabled:active {
 	color: var(--text);
 	font: inherit;
 	text-align: start;
+	border-radius: 9px;
 }
 
 .settings-theme-swatch {
@@ -10673,10 +10834,11 @@ button.arc-card:disabled:active {
 .settings-theme.selected .settings-theme-swatch {
 	box-shadow:
 		0 0 0 2px var(--palette),
-		0 0 0 4px var(--accent);
+		0 0 0 4px var(--text);
 }
 
 .settings-theme-name {
+	max-width: 100%;
 	overflow: hidden;
 	font-size: 12px;
 	white-space: nowrap;
@@ -10712,7 +10874,7 @@ button.arc-card:disabled:active {
 
 /*
  * Settings ▸ Appearance ▸ App icon (`AppIconGroup`): the chosen icon large beside its name, and every icon
- * beneath it, each tilting as a section's tile does when hovered, the chosen one ringed and ticked as the
+ * beneath it, each tilting when hovered, the chosen one ringed and ticked as the
  * chosen theme is. The pictures carry the margin macOS draws icons with, so the ring sits inside them.
  */
 .settings-app-icon-chosen {
@@ -10760,11 +10922,6 @@ button.arc-card:disabled:active {
 	background: var(--hover);
 }
 
-.settings-app-icon:focus-visible {
-	outline: 2px solid var(--focus);
-	outline-offset: 1px;
-}
-
 .settings-app-icon-picture {
 	position: relative;
 	width: 52px;
@@ -10784,7 +10941,7 @@ button.arc-card:disabled:active {
 }
 
 .settings-app-icon:active .settings-app-icon-picture {
-	transform: scale(0.94);
+	transform: scale(0.96);
 	transition-duration: 90ms;
 }
 
@@ -10795,10 +10952,11 @@ button.arc-card:disabled:active {
 	border-radius: 11px;
 	box-shadow:
 		0 0 0 2px var(--palette),
-		0 0 0 4px var(--accent);
+		0 0 0 4px var(--text);
 }
 
 .settings-app-icon-check {
+	corner-shape: round;
 	position: absolute;
 	right: -1px;
 	bottom: -1px;
@@ -10808,9 +10966,9 @@ button.arc-card:disabled:active {
 	width: 18px;
 	height: 18px;
 	border-radius: 50%;
-	background: var(--accent);
+	background: var(--text);
 	box-shadow: 0 0 0 2px var(--palette);
-	color: #fff;
+	color: var(--palette);
 	transform: scale(0);
 	transition: transform 300ms var(--spring-bouncy);
 }
@@ -10831,18 +10989,6 @@ button.arc-card:disabled:active {
 
 .settings-app-icon.selected .settings-app-icon-name {
 	color: var(--text);
-	font-weight: 550;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.settings-app-icon-hero {
-		animation: none;
-	}
-
-	.settings-app-icon-picture,
-	.settings-app-icon-check {
-		transition: none;
-	}
 }
 
 .settings-profile-icon {
@@ -10872,7 +11018,7 @@ button.arc-card:disabled:active {
 }
 
 .settings-profile-name:hover {
-	background: var(--hover);
+	background: var(--key);
 }
 
 .settings-profile-name:focus {
@@ -10881,9 +11027,9 @@ button.arc-card:disabled:active {
 }
 
 .settings-empty {
-	padding: 28px 16px;
-	border-radius: 10px;
-	background: var(--key);
+	padding: 20px 16px;
+	border-radius: 14px;
+	border: 1px dashed color-mix(in srgb, var(--text) 20%, transparent);
 	color: var(--text-muted);
 	font-size: 13px;
 	text-align: center;
@@ -10922,59 +11068,6 @@ button.arc-card:disabled:active {
 	font-weight: 650;
 }
 
-@media (max-width: 620px) {
-	.settings-nav {
-		width: 64px;
-	}
-
-	.settings-nav-heading,
-	.settings-section-text,
-	.settings-nav-profile .settings-section-text {
-		display: none;
-	}
-
-	.settings-section,
-	.settings-nav-profile {
-		justify-content: center;
-	}
-
-	.settings-row {
-		flex-wrap: wrap;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.settings-switch-knob,
-	.settings-nav-indicator,
-	.settings-tile,
-	.settings-theme-swatch {
-		transition: none;
-	}
-}
-
-.settings-button.pill {
-	height: 24px;
-	padding: 0 14px;
-	border-radius: 12px;
-	corner-shape: round;
-	background: var(--key);
-	box-shadow: none;
-	color: var(--accent);
-	font-weight: 650;
-}
-
-.settings-button.quiet {
-	background: transparent;
-	box-shadow: none;
-	color: var(--text-muted);
-}
-
-.settings-button.danger {
-	background: light-dark(#d92d20, #e5484d);
-	box-shadow: none;
-	color: #fff;
-}
-
 .settings-confirm {
 	display: inline-flex;
 	gap: 4px;
@@ -10990,23 +11083,8 @@ button.arc-card:disabled:active {
 
 /* Extensions: a card for the Chrome Web Store, with a field that installs from a pasted link. */
 .settings-store {
-	position: relative;
-	margin-bottom: 22px;
+	margin-bottom: 24px;
 	padding: 16px;
-	border-radius: 14px;
-	background:
-		radial-gradient(
-			120% 140% at 0% 0%,
-			light-dark(rgb(52 199 89 / 16%), rgb(52 199 89 / 18%)),
-			transparent 60%
-		),
-		radial-gradient(
-			120% 140% at 100% 100%,
-			light-dark(rgb(10 132 255 / 10%), rgb(10 132 255 / 14%)),
-			transparent 60%
-		),
-		var(--key);
-	box-shadow: inset 0 0 0 0.5px var(--line);
 }
 
 .settings-store-head {
@@ -11028,21 +11106,14 @@ button.arc-card:disabled:active {
 	font-weight: 650;
 }
 
-.settings-store-detail {
-	color: var(--text-muted);
-	font-size: 12px;
-	text-wrap: pretty;
-}
-
 .settings-store-field {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	margin-top: 14px;
 	padding: 4px 4px 4px 12px;
-	border-radius: 10px;
-	background: var(--card);
-	box-shadow: var(--card-shadow);
+	border-radius: 11px;
+	background: var(--key);
 	color: var(--text-muted);
 }
 
@@ -11076,19 +11147,6 @@ button.arc-card:disabled:active {
 	color: light-dark(#c4321f, #ff7a66);
 }
 
-/* General ▸ Search: the engine as a menu, and under it the field for a template of one's own. */
-.settings-select {
-	height: 28px;
-	padding: 0 8px;
-	border: 0;
-	border-radius: 8px;
-	background: var(--card);
-	box-shadow: var(--card-shadow);
-	color: var(--text);
-	font: inherit;
-	font-size: 13px;
-}
-
 /*
  * The open menu lays the select's background over white, and in a dark theme `--card` is a faint white
  * tint, so the light text sat on near-white. The options take the palette's solid surface instead.
@@ -11096,11 +11154,6 @@ button.arc-card:disabled:active {
 .settings-select option {
 	background: var(--palette);
 	color: var(--text);
-}
-
-.settings-select:focus-visible {
-	outline: none;
-	box-shadow: 0 0 0 2px var(--accent);
 }
 
 .settings-search-template {
@@ -11160,17 +11213,89 @@ button.arc-card:disabled:active {
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	padding: 10px 12px;
-	border-radius: 11px;
-	background: var(--key);
-	transition: transform 160ms var(--ease-out);
+	padding: 12px;
 }
 
-.settings-popular:hover {
-	transform: translateY(-1px);
+@media (max-height: 540px) {
+	.palette.settings {
+		--header-height: 56px;
+		height: calc(100vh - 24px);
+	}
 }
 
-.settings-extension .settings-tile {
-	width: 32px;
-	height: 32px;
+@media (max-width: 800px) {
+	.palette.settings {
+		--gutter: 18px;
+		width: calc(100vw - 24px);
+	}
+}
+
+@media (max-width: 700px) {
+	.settings-nav {
+		width: 68px;
+	}
+
+	.settings-title,
+	.settings-section-name {
+		display: none;
+	}
+
+	.settings-nav-head,
+	.settings-section,
+	.settings-nav-profile {
+		justify-content: center;
+		padding-inline: 0;
+	}
+}
+
+@container (width < 520px) {
+	.settings-window {
+		width: 74px;
+	}
+
+	.settings-row:has(.settings-segmented),
+	.settings-store-head {
+		flex-wrap: wrap;
+		gap: 10px;
+	}
+
+	.settings-row:has(.settings-segmented) .settings-row-text,
+	.settings-store-text {
+		flex-basis: 152px;
+	}
+
+	.settings-extension {
+		flex-wrap: wrap;
+	}
+
+	.settings-extension .settings-row-control {
+		margin-left: auto;
+	}
+}
+
+@container (width < 400px) {
+	.settings-row,
+	.settings-clear-foot {
+		flex-wrap: wrap;
+	}
+
+	.settings-row-text {
+		flex-basis: 120px;
+	}
+
+	.settings-row-control,
+	.settings-segmented {
+		max-width: 100%;
+		flex-wrap: wrap;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.settings *,
+	.settings-store-note.tone-busy::before,
+	.sheet-close,
+	.archive-after-choice {
+		animation: none;
+		transition: none;
+	}
 }

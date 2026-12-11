@@ -12,6 +12,7 @@ import { Layer, Schema, Stream } from "effect"
 import { Icon } from "./Icon.ts"
 import { displayKeys, isMac } from "./keys.ts"
 import { SendShellCommand } from "./SendShellCommand.ts"
+import { SheetClose } from "./SheetControls.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { type ShortcutRow, type ShortcutSection, shortcutMatches } from "./shortcut-list.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
@@ -28,6 +29,7 @@ const ShortcutsMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
 	UpdatedQuery: { value: Schema.String },
 	PressedEscape: {},
+	ClickedClose: {},
 	PressedOutside: {},
 	CompletedWaitForExit: {},
 })
@@ -90,6 +92,7 @@ const ShortcutsNoDeps = ShortcutsDef.make({
 		},
 		UpdatedQuery: ($, { value }) => $.evolve({ query: value }),
 		PressedEscape: ($) => $.run(closeOverlay),
+		ClickedClose: ($) => $.run(closeOverlay),
 		PressedOutside: ($) => {
 			if (isOpen($.model.browser)) return $.run(closeOverlay)
 			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
@@ -125,22 +128,25 @@ const ShortcutsNoDeps = ShortcutsDef.make({
 					.attrs({ role: "dialog", "aria-label": "Keyboard Shortcuts" })
 					.attr("inert", open ? undefined : "")
 					.children(
-						h.label.class("palette-field").children(
+						h.div.class("palette-field").children(
 							Icon(h, "search"),
 							h.input
 								.ref(QueryInput)
 								.attrs({
 									type: "text",
 									"aria-label": "Search shortcuts",
-									placeholder: "Search Keyboard Shortcuts…",
+									placeholder: "Search keyboard shortcuts…",
 									spellcheck: "false",
 									autocomplete: "off",
 								})
 								.value(model.query)
 								.on("input", ({ value }) => ShortcutsMessage.UpdatedQuery({ value })),
+							SheetClose(h, ShortcutsMessage.ClickedClose()),
 						),
 						sections.length === 0
-							? h.div.class("archive-empty").children("No shortcut matches.")
+							? h.div
+									.class("archive-empty")
+									.children("No matching shortcuts. Try a different action name.")
 							: h.div
 									.class("palette-results", "shortcuts-results")
 									.children(sections.map((section) => Section(h, section, isMac(browser)))),
