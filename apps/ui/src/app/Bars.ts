@@ -198,6 +198,7 @@ const PinnedExtensions = (h: H, browser: BrowserState) => [
 		AppMessage.ClickedModCommand({ profile: browser.activeProfileId, id, command }),
 	),
 	BrowserActionList(h)
+		.key("pinned-extensions")
 		.class("extensions")
 		.attrs({
 			partition: browser.partition,

@@ -1,4 +1,4 @@
-import { Html, Schema, UiSchema, kit, render, watchData } from "@bark/mod-ui"
+import { Html, Schema, UiSchema, kit, Mod, Stream, Subscription } from "@bark/mod-ui"
 
 const Message = UiSchema.TaggedEnum({
 	Forecast: { temperature: Schema.NullOr(Schema.Finite), wind: Schema.String },
@@ -15,13 +15,18 @@ const Weather = Html.component({
 }).make({
 	init: () => ({ temperature: null, wind: "", fahrenheit: false }),
 	subscriptions: () => [
-		watchData(({ rows }) => {
-			const temperature = Number(rows[0]?.text)
-			return Message.Forecast({
-				temperature: Number.isFinite(temperature) ? temperature : null,
-				wind: rows[1]?.text ?? "",
-			})
-		}),
+		Subscription.make(
+			"forecast",
+			Mod.updates.pipe(
+				Stream.map(({ rows }) => {
+					const temperature = Number(rows[0]?.text)
+					return Message.Forecast({
+						temperature: Number.isFinite(temperature) ? temperature : null,
+						wind: rows[1]?.text ?? "",
+					})
+				}),
+			),
+		),
 	],
 	update: {
 		Forecast: ($, { temperature, wind }) => $.evolve({ temperature, wind }),
@@ -44,4 +49,4 @@ const Weather = Html.component({
 		)
 	},
 })
-render(Weather)
+Mod.view(Weather).pipe(Mod.run)

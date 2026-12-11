@@ -8,10 +8,14 @@
 		"./runtime": "./src/runtime.ts"
 	},
 	"scripts": {
-		"typecheck": "effect-tsgo tsrs --noEmit"
+		"typecheck": "effect-tsgo tsrs --noEmit",
+		"test": "vitest run"
 	},
 	"dependencies": {
 		"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec",
 		"effect": "catalog:effect"
+	},
+	"devDependencies": {
+		"vitest": "^5.1.1"
 	}
 }

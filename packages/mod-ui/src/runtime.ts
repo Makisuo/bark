@@ -1,8 +1,22 @@
 /** Runs only in the opaque widget frame. Only session state and Back can travel over its port. */
 import { Command, Component, Mount, Subscription, UiSchema, View } from "@effect/ui"
 import { BrowserHost, Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Queue, Schema, Stream } from "effect"
+import { Context, Effect, Layer, Option, Result, Schema, Stream, SubscriptionRef } from "effect"
 import { kit, type WidgetData } from "./kit.ts"
+import {
+	Host,
+	hostLayer,
+	Route,
+	route,
+	routes,
+	select,
+	snapshot,
+	state,
+	StateError,
+	updates,
+	type Snapshot,
+	type Surface,
+} from "./Mod.ts"
 import { styles } from "./styles.ts"
 
 const style = document.createElement("style")
@@ -16,47 +30,71 @@ const fail = () => {
 window.addEventListener("error", fail)
 window.addEventListener("unhandledrejection", fail)
 
-let current: WidgetData = { shared: null, status: "Loading", rows: [] }
-const listeners = new Set<(value: WidgetData) => void>()
-const subscribe = (listener: (value: WidgetData) => void) => {
-	listeners.add(listener)
-	listener(current)
-	return () => {
-		listeners.delete(listener)
-	}
-}
-const updates = Stream.callback<WidgetData>((queue) =>
-	Effect.acquireRelease(
-		Effect.sync(() => subscribe((value) => Queue.offerUnsafe(queue, value))),
-		(unsubscribe) => Effect.sync(unsubscribe),
-	),
-)
-const watchData = <Msg>(message: (data: WidgetData) => Msg) =>
-	Subscription.make("Bark.widgetData", updates.pipe(Stream.map(message)))
-
-const render = <Name extends string, Model, Msg, Events, V extends View.Elements, L>(
-	component: Component.Members<Name, {}, Model, Msg, Events, Html.Host, V, L> & BrowserHost.HtmlRoot<V>,
-) => Effect.runFork(Layer.launch(BrowserHost.mount(component, {}, root)))
-
-type Surface = "sidebar" | "toolbar" | "littleArc" | "newTab" | "command" | "window"
+const ref = Effect.runSync(SubscriptionRef.make<Snapshot>({ shared: null, status: "Loading", rows: [] }))
 let surface: Surface = "sidebar"
 let command = ""
 let port: MessagePort | undefined
-type Start = () => void
-const defineMod = (views: {
-	sidebar?: Start
-	toolbar?: Start
-	littleArc?: Start
-	newTab?: Start
-	commands?: Readonly<Record<string, Start>>
-	windows?: Readonly<Record<string, Start>>
-}) => {
-	const start =
-		surface === "window"
-			? (views.windows?.[command] ?? views.commands?.[command])
-			: surface === "command"
-				? views.commands?.[command]
-				: views[surface]
+const publish = (json: string) =>
+	Effect.suspend(() => {
+		const channel = port
+		if (!channel) return Effect.fail(new StateError({ reason: "Unavailable" }))
+		return Effect.try({
+			try: () => channel.postMessage(json),
+			catch: () => new StateError({ reason: "Unavailable" }),
+		})
+	})
+
+type Root<Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, L> = Component.Members<
+	Name,
+	Props,
+	Model,
+	Msg,
+	Events,
+	R,
+	V,
+	L
+> &
+	BrowserHost.HtmlRoot<V>
+
+const view = <Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, L, RP = never>(
+	...args:
+		| [component: Root<Name, {}, Model, Msg, Events, R, V, L>]
+		| [
+				component: Root<Name, Props, Model, Msg, Events, R, V, L>,
+				props: Props | Effect.Effect<Props, never, RP>,
+		  ]
+) => (args.length === 1 ? BrowserHost.mount(args[0], {}, root) : BrowserHost.mount(args[0], args[1], root))
+
+const run = <E>(app: Layer.Layer<never, E, Host>) => {
+	const fiber = app.pipe(
+		Layer.provide(hostLayer({ surface, command }, ref, publish)),
+		Layer.launch,
+		Effect.tapError(() => Effect.sync(fail)),
+		Effect.runFork,
+	)
+	window.addEventListener("pagehide", () => fiber.interruptUnsafe(), { once: true })
+	return fiber
+}
+
+const Mod = { Host, Route, route, snapshot, updates, state, view, routes, run }
+
+// Pre-existing bundles use the decoded, untyped snapshot and callback registration.
+const legacyData = (data: Snapshot): WidgetData => ({
+	...data,
+	shared: data.shared === null ? null : JSON.parse(data.shared),
+})
+const watchData = <Msg>(message: (data: WidgetData) => Msg) =>
+	Subscription.make(
+		"Bark.widgetData",
+		SubscriptionRef.changes(ref).pipe(Stream.map((data) => message(legacyData(data)))),
+	)
+
+const render = <Name extends string, Model, Msg, Events, V extends View.Elements, L>(
+	component: Root<Name, {}, Model, Msg, Events, Html.Host, V, L>,
+) => run(view(component))
+
+const defineMod = (views: Parameters<typeof select<() => void>>[1]) => {
+	const start = select({ surface, command }, views)
 	if (!start) return fail()
 	start()
 }
@@ -73,6 +111,10 @@ const share = (state: unknown) => {
 }
 
 export const api = {
+	Mod,
+	Context,
+	Option,
+	Result,
 	get surface() {
 		return surface
 	},
@@ -98,22 +140,19 @@ export const api = {
 	kit,
 	root,
 	render,
-	data: () => current,
+	data: () => legacyData(SubscriptionRef.getUnsafe(ref)),
 	watchData,
 }
 Object.assign(globalThis, { Bark: api })
 interface Update {
 	theme?: Record<string, string>
-	data?: { rows: WidgetData["rows"]; status: WidgetData["status"]; shared: string | null }
+	data?: Snapshot
 }
 const update = ({ theme, data }: Update) => {
 	if (theme)
 		for (const [name, value] of Object.entries(theme))
 			document.documentElement.style.setProperty(name, value)
-	if (data) {
-		current = { ...data, shared: data.shared === null ? null : JSON.parse(data.shared) }
-		for (const listener of listeners) listener(current)
-	}
+	if (data) Effect.runSync(SubscriptionRef.set(ref, data))
 }
 window.addEventListener(
 	"message",

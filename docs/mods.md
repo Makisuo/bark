@@ -162,7 +162,7 @@ to update the views. Bark loads the new code immediately after approval.
 This is the input `mod.json`. Save the following component beside it as `widget.ts`.
 
 ```ts
-import { Html, Schema, UiSchema, kit, render } from "@bark/mod-ui"
+import { Html, Mod, Schema, UiSchema, kit } from "@bark/mod-ui"
 
 const Message = UiSchema.TaggedEnum({ Changed: {} })
 const Welcome = Html.component({
@@ -182,7 +182,7 @@ const Welcome = Html.component({
 	},
 })
 
-render(Welcome)
+Mod.view(Welcome).pipe(Mod.run)
 ```
 
 ### One bundle, several views
@@ -206,22 +206,27 @@ Commands appear under **Bark mods** in search results. They never take over the 
 The split picker excludes them. A pop-out can be resized, and opening it again focuses the existing
 window for that profile and command.
 
-The following registration uses separate components. Each callback runs inside its own frame.
-An optional `windows` entry overrides the matching command when detached. You can also reuse one
-component and branch on the exported `surface` and `command`, as the tracker does.
+For a single component, mount it once with `Mod.view(Welcome).pipe(Mod.run)`. Bark runs the
+bundle in a separate frame for every visible surface. To vary the layout, declare `props: Mod.Route`
+in the component definition and pass `Mod.route` as the second argument to `Mod.view`. In the view,
+read `h.props.surface` and `h.props.command`. The latter is empty outside command and window views.
+
+For different components, use `Mod.routes`. Only the selected layer starts. A detached window
+uses its command's view unless you give it a `windows` override. A missing route fails with
+`MissingView`, which includes the surface and command.
 
 ```ts
-import { defineMod, render } from "@bark/mod-ui"
+import { Mod } from "@bark/mod-ui"
 import { Counter, Sessions, Summary } from "./views.ts"
 
-defineMod({
-	sidebar: () => render(Summary),
-	toolbar: () => render(Counter),
-	littleArc: () => render(Counter),
-	newTab: () => render(Summary),
-	commands: { sessions: () => render(Sessions) },
-	windows: { sessions: () => render(Sessions) },
-})
+Mod.routes({
+	sidebar: Mod.view(Summary),
+	toolbar: Mod.view(Counter),
+	littleArc: Mod.view(Counter),
+	newTab: Mod.view(Summary),
+	commands: { sessions: Mod.view(Sessions) },
+	windows: { sessions: Mod.view(Summary) },
+}).pipe(Mod.run)
 ```
 
 ### Actions and shared state
@@ -237,17 +242,50 @@ ui.actions({ label: "Log session", message: Message.Log() }, [
 ])
 ```
 
-Keep view-specific state in each component model. Use `$.run(share(value))` in an update to publish
-a JSON value up to 4,096 characters to this mod in this profile. Read `data().shared` at startup
-or use `watchData` to map initial and subsequent snapshots to messages. Check the value before
-using it. It starts as `null`. Each write replaces the previous value. Rapid writes can be combined.
+Keep view-specific state in each component model. For data that all views share, declare one
+`Mod.state(schema, initial)` per mod. Use a `Schema.Struct` for several fields. The Focus tracker
+uses the same constraint for storage, component props, the model and messages.
 
 ```ts
-subscriptions: () => [
- watchData(({ shared }) =>
-  Message.Received({ count: typeof shared === "number" ? shared : 0 }),
- ),
-],
+const Count = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 }))
+const Sessions = Mod.state(Count, 0)
+```
+
+`Sessions.get` reads the current value as an Effect. `Sessions.changes` is a Stream that replays
+the latest value and skips feed refreshes with unchanged state. Missing or incompatible data
+decodes to the initial value. `Sessions.set(count)` returns an Effect that encodes the value
+and sends it to Bark. Its typed `StateError` gives the reason for a failed write.
+
+| Reason        | Meaning                                       |
+| ------------- | --------------------------------------------- |
+| `Invalid`     | The schema could not encode the value.        |
+| `TooLarge`    | The encoded JSON exceeds 4,096 characters.    |
+| `Unavailable` | The frame could not send the message to Bark. |
+
+For Effect UI, `subscribe` maps the stream to messages and `write` creates a command. Choose
+a message for failed writes. A successful send only means the message was posted. Use the
+subscription to display the value Bark broadcasts to all views. Each write replaces the previous
+value and Bark can combine rapid writes.
+
+```ts
+// Inside Focus.make
+subscriptions: () => [Sessions.subscribe((count) => Message.Received({ count }))],
+update: {
+	Received: ($, { count }) => $.evolve({ sessions: count, failed: false }),
+	SetCount: ($, { count }) => $.run(Sessions.write(count, () => Message.WriteFailed())),
+	WriteFailed: ($) => $.evolve({ failed: true }),
+},
+```
+
+Pass an Effect for props to start with the correct count on the first frame. Provide
+`Sessions.layer` for the write command. The [complete example](../packages/mod-ui/examples/focus/widget.ts)
+declares `props: Schema.Struct({ route: Mod.Route, initial: Count })`.
+
+```ts
+Mod.view(Focus, Effect.all({ route: Mod.route, initial: Sessions.get })).pipe(
+	Layer.provide(Sessions.layer),
+	Mod.run,
+)
 ```
 
 Bark saves the enabled switch and hidden views in the profile. Shared values live in memory until
@@ -258,9 +296,10 @@ removes context-menu entries and closes detached views.
 ### Compose your own view
 
 Import Effect and Effect UI through `@bark/mod-ui` so Bark supplies its bundled runtime.
-`render` mounts a component with empty props. For a custom layer or props, use `BrowserHost.mount`
-with the exported `root`. Use any HTML builder, local helper, child component, command, subscription
-or mount. The optional `kit(h)` builders accept the same attributes, events and children as `h`.
+`Mod.view` returns a layer. Its second argument can be plain props or an Effect that loads them.
+Use `Layer.provide` to supply your own services. `Mod.run` supplies `Mod.Host`, launches the layer
+and interrupts it when the frame closes. You can also use `BrowserHost.mount` with the exported
+`root`. The optional `kit(h)` builders accept the same attributes, events and children as `h`.
 
 | Use           | Primitives                                                      |
 | ------------- | --------------------------------------------------------------- |
@@ -275,11 +314,15 @@ The frame follows the window's light or dark appearance. Custom markup can use C
 including `--text`, `--text-muted`, `--accent`, `--field`, `--card`, `--line`, `--key`, `--hover`,
 `--pressed` and `--palette`. The available width follows the containing view.
 
-For live data, add a [feed](#live-data) and `rows` to the same sidebar. `data()` reads a snapshot.
-Use `subscriptions: () => [watchData(({ rows, status }) => ...)]` to map initial data and refreshes
-to a message. Each view gets its own mod’s projected rows, status and shared value. Bark keeps the name, refresh
+For live data, add a [feed](#live-data) and `rows` to the same sidebar. `Mod.snapshot` reads the
+current snapshot as an Effect. Use `Subscription.make` with `Mod.updates.pipe(Stream.map(...))`
+to map initial data and refreshes to messages. Each snapshot contains projected `rows`, `status`
+and the raw `shared` JSON string or `null`. Use `Mod.state` for typed access. Bark keeps the name, refresh
 button and failure indicator outside the frame. The [weather example](../packages/mod-ui/examples/weather/widget.ts)
 mixes custom temperature typography with a themed switch. The unit choice survives feed updates.
+
+Existing bundles can keep using `render`, `defineMod`, `data`, `watchData` and `share`.
+Those helpers still expose decoded, untyped shared values.
 
 ### Trust and limits
 

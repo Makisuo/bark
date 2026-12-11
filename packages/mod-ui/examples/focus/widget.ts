@@ -1,45 +1,45 @@
-import { Html, Schema, UiSchema, kit, render, defineMod, surface, share, watchData } from "@bark/mod-ui"
+import { Html, Schema, UiSchema, kit, Effect, Layer, Mod } from "@bark/mod-ui"
 
 const goal = 4
-const Message = UiSchema.TaggedEnum({ Received: { count: Schema.Int }, SetCount: { count: Schema.Int } })
+const Count = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: goal }))
+const Sessions = Mod.state(Count, 0)
+const Message = UiSchema.TaggedEnum({
+	Received: { count: Count },
+	SetCount: { count: Count },
+	WriteFailed: {},
+})
 const Focus = Html.component({
 	name: "Focus",
-	model: Schema.Struct({ sessions: Schema.Int }),
+	props: Schema.Struct({ route: Mod.Route, initial: Count }),
+	model: Schema.Struct({ sessions: Count, failed: Schema.Boolean }),
 	message: Message,
 }).make({
-	init: () => ({ sessions: 0 }),
-	subscriptions: () => [
-		watchData(({ shared }) =>
-			Message.Received({
-				count:
-					typeof shared === "number" && Number.isInteger(shared) && shared >= 0 && shared <= goal
-						? shared
-						: 0,
-			}),
-		),
-	],
+	init: ($) => ({ sessions: $.props.initial, failed: false }),
+	subscriptions: () => [Sessions.subscribe((count) => Message.Received({ count }))],
 	update: {
-		Received: ($, { count }) => $.evolve({ sessions: count }),
-		SetCount: ($, { count }) => $.evolve({ sessions: count }).run(share(count)),
+		Received: ($, { count }) => $.evolve({ sessions: count, failed: false }),
+		SetCount: ($, { count }) => $.run(Sessions.write(count, () => Message.WriteFailed())),
+		WriteFailed: ($) => $.evolve({ failed: true }),
 	},
-	view: (h, { sessions }) => {
+	view: (h, { sessions, failed }) => {
+		const { surface } = h.props.route
 		const ui = kit(h)
 		const done = sessions === goal
 		const count = `${sessions} / ${goal}`
 		const log = Message.SetCount({ count: Math.min(goal, sessions + 1) })
 		const reset = Message.SetCount({ count: 0 })
-		const label = done ? "All done" : "Log session"
+		const label = failed ? "Try again" : done ? "All done" : "Log session"
 		if (surface === "toolbar" || surface === "littleArc")
 			return ui.compact
 				.attrs({
 					"aria-label": `Log focus session, ${count}`,
-					title: done ? "Goal reached" : "Log focus session",
+					title: failed ? "Could not save. Try again" : done ? "Goal reached" : "Log focus session",
 				})
 				.disabled(done)
 				.on("click", log)
 				.children(count)
 		const header = ui.row.children(
-			ui.title.children(done ? "Goal reached" : "Focus sessions"),
+			ui.title.children(failed ? "Could not save" : done ? "Goal reached" : "Focus sessions"),
 			ui.spacer,
 			ui.badge.attr("aria-live", "polite").children(count),
 		)
@@ -92,5 +92,7 @@ const Focus = Html.component({
 		)
 	},
 })
-const start = () => render(Focus)
-defineMod({ newTab: start, sidebar: start, toolbar: start, littleArc: start, commands: { sessions: start } })
+Mod.view(Focus, Effect.all({ route: Mod.route, initial: Sessions.get })).pipe(
+	Layer.provide(Sessions.layer),
+	Mod.run,
+)

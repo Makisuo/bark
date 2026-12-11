@@ -110,7 +110,7 @@ it("discloses widget code before installing the bundled Effect UI example", () =
 		Locator.fire(root.get(HtmlLocator.role("button", { name: "Add mod" })), "click")
 		yield* TestHost.settle
 		const manifest = storeManifest("bark.focus", "")
-		expect(manifest?.ui?.source).toContain("render(Focus)")
+		expect(manifest?.ui?.source).toContain("Mod.view(Focus,")
 		expect(sent).toEqual([{ _tag: "SaveMod", profile: state.activeProfileId, manifest }])
 	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)
 })
