@@ -27,6 +27,15 @@ describe("barStyle", () => {
 		})
 	})
 
+	it("uses opaque ink and a matching focus ring near the black/white crossover", () => {
+		expect(barStyle(color("#757575"))).toMatchObject({
+			"--bar-muted": "rgb(255 255 255)",
+			"--focus": "var(--bar-text)",
+			"--accent": "var(--bar-text)",
+		})
+		expect(barStyle(color("#777777"))["--bar-text"]).toBe("rgb(0 0 0)")
+	})
+
 	it("leaves the stylesheet's colours for a page with none known", () => {
 		expect(barStyle(null)).toEqual({})
 	})

@@ -52,7 +52,7 @@ import { ShellBridge } from "./ShellBridge.ts"
 import { SELECTING_MS, selectsAhead, stillSelecting, withActive } from "./selection.ts"
 import { activeTab, titleOf } from "./tabs.ts"
 import { TAB_DRAG } from "./SplitDrop.ts"
-import { shownTheme, themeStyle } from "./theme.ts"
+import { shownTheme, shownWindowOpacity, themeStyle, windowVeil } from "./theme.ts"
 import {
 	AllMenusButton,
 	AppDef,
@@ -884,6 +884,7 @@ const AppNoDeps = AppDef.make({
 			)
 			.style({
 				...themeStyle(backdrop),
+				"--veil": String(windowVeil(backdrop.scheme, shownWindowOpacity(model.browser))),
 				"--sidebar-width": `${model.browser?.sidebarWidth ?? SIDEBAR_WIDTH}px`,
 			})
 			.children(

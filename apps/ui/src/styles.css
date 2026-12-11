@@ -22,9 +22,9 @@
 	--text: light-dark(#2c1a11, #f8ece2);
 	--text-muted: light-dark(rgb(44 26 17 / 68%), rgb(248 236 226 / 68%));
 	--line: color-mix(in srgb, var(--text) 12%, transparent);
-	--hover: light-dark(rgb(255 255 255 / 38%), rgb(255 255 255 / 10%));
-	--pressed: light-dark(rgb(255 255 255 / 54%), rgb(255 255 255 / 16%));
-	--card: light-dark(rgb(255 255 255 / 84%), rgb(255 255 255 / 18%));
+	--hover: light-dark(rgb(255 255 255 / 38%), rgb(255 255 255 / 6%));
+	--pressed: light-dark(rgb(255 255 255 / 54%), rgb(255 255 255 / 9%));
+	--card: light-dark(rgb(255 255 255 / 84%), rgb(255 255 255 / 11%));
 	--card-shadow:
 		0 1px 3px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 22%)),
 		0 0 0 0.5px light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 10%)),
@@ -152,7 +152,7 @@
 	--site-blocked: light-dark(#b3261e, #ff9c8f);
 	--site-tip: light-dark(#3a2116, #fbeadc);
 	--site-tip-text: light-dark(#fff6ee, #3a2116);
-	--focus: light-dark(rgb(194 84 45 / 75%), rgb(242 165 65 / 85%));
+	--focus: light-dark(#903719, #ffc071);
 	font:
 		500 13px/1.3 system-ui,
 		sans-serif;
@@ -228,7 +228,7 @@ body {
 	content: "";
 	background: radial-gradient(
 		120% 55% at 50% -8%,
-		light-dark(rgb(255 255 255 / 38%), rgb(255 255 255 / 9%)),
+		light-dark(rgb(255 255 255 / 38%), rgb(255 255 255 / 5%)),
 		transparent 70%
 	);
 	pointer-events: none;
@@ -247,6 +247,17 @@ input {
 	font: inherit;
 	color: inherit;
 	-webkit-app-region: no-drag;
+}
+
+input::placeholder,
+textarea::placeholder {
+	color: var(--text-muted);
+}
+
+input::selection,
+textarea::selection {
+	color: var(--palette);
+	background: var(--accent);
 }
 
 button {
@@ -315,6 +326,13 @@ ul {
 
 .app.resizing:not(.address-in-sidebar):not(.address-unified)::before {
 	transition: none;
+}
+
+/* Shield chrome from an opposite-coloured desktop when the window is translucent. */
+.sidebar,
+.unified-bar,
+.page-problem {
+	background-color: light-dark(rgb(255 255 255 / var(--veil)), rgb(0 0 0 / var(--veil)));
 }
 
 /*
@@ -987,7 +1005,7 @@ ul {
 	border-radius: 5px;
 	vertical-align: middle;
 	line-height: 18px;
-	background: color-mix(in srgb, var(--site-blocked) 14%, transparent);
+	background: color-mix(in srgb, var(--site-blocked) 10%, light-dark(white, black));
 	color: var(--site-blocked);
 	font-size: 11px;
 	font-weight: 650;
@@ -1132,7 +1150,7 @@ ul {
 	background: var(--card);
 	box-shadow:
 		var(--card-shadow),
-		0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+		0 0 0 2px var(--focus);
 }
 
 /* A thin bar along the field's bottom edge while the page loads. */
@@ -1569,8 +1587,8 @@ ul {
 .favicon.placeholder {
 	display: grid;
 	place-items: center;
-	background: color-mix(in srgb, var(--accent) 22%, transparent);
-	color: var(--accent);
+	background: var(--accent);
+	color: var(--palette);
 	font-size: 10px;
 	font-weight: 700;
 }
@@ -2168,7 +2186,7 @@ ul {
 	padding: 24px;
 	border-radius: 10px;
 	corner-shape: round;
-	background: color-mix(in srgb, var(--text) 5%, transparent);
+	background-image: linear-gradient(color-mix(in srgb, var(--text) 5%, transparent));
 	text-align: center;
 	pointer-events: auto;
 }
@@ -2201,8 +2219,9 @@ ul {
 	margin-top: 8px;
 	padding: 0 16px;
 	border-radius: 10px;
+	--focus: var(--palette);
 	background: var(--accent);
-	color: white;
+	color: var(--palette);
 	font-size: 13px;
 	font-weight: 600;
 	transition: scale 140ms var(--ease-out);
@@ -2219,7 +2238,7 @@ ul {
 	inset: -3px;
 	border-radius: 13px;
 	corner-shape: round;
-	box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+	box-shadow: 0 0 0 2px var(--focus);
 }
 
 .split-divider {
@@ -2317,7 +2336,7 @@ ul {
 	width: 44px;
 	height: 44px;
 	margin-bottom: 14px;
-	color: color-mix(in srgb, var(--accent) 70%, transparent);
+	color: var(--accent);
 }
 
 .empty-title {
@@ -2413,12 +2432,6 @@ ul {
  */
 html[data-view="overlay"] body {
 	background: transparent;
-}
-
-.palette-layer {
-	/* Resolve the ink and dividers here, where the profile can override the system appearance. */
-	color: var(--text);
-	--line: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 /*
@@ -2562,14 +2575,6 @@ html[data-view="overlay"] body {
 	user-select: text;
 	cursor: text;
 	caret-color: var(--accent);
-}
-
-.palette-field input::placeholder {
-	color: var(--text-muted);
-}
-
-.palette-field input::selection {
-	background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .palette-results {
@@ -3076,7 +3081,7 @@ html[data-view="overlay"] body {
 }
 
 .sign-in-field:focus {
-	box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+	box-shadow: 0 0 0 2px var(--focus);
 }
 
 /* Not armed yet (`WaitBeforeArming`): the answers fade in as they start to take clicks. */
@@ -3695,7 +3700,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 }
 
 .boost-code-field:focus {
-	outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+	outline: 2px solid var(--focus);
 	outline-offset: 0;
 }
 
@@ -4516,7 +4521,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 
 .profile-name-input:focus {
 	background: var(--site-well);
-	box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+	box-shadow: 0 0 0 2px var(--focus);
 }
 
 /*
@@ -4532,7 +4537,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	margin: 2px 0 4px;
 	padding: 0 8px;
 	border-radius: 8px;
-	color: color-mix(in srgb, var(--text) 82%, transparent);
+	color: var(--text-muted);
 	font-size: 14px;
 	font-weight: 650;
 	letter-spacing: -0.01em;
@@ -4593,7 +4598,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 .icon-choice.chosen {
 	background: color-mix(in srgb, var(--accent) 18%, transparent);
 	color: var(--accent);
-	box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
+	box-shadow: inset 0 0 0 1.5px var(--focus);
 }
 
 .icon-choice .profile-emoji {
@@ -4601,7 +4606,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 }
 
 .icon-choice:focus-visible {
-	outline: 2px solid var(--focus);
+	outline: 2px solid var(--text);
 	outline-offset: -2px;
 }
 
@@ -5104,13 +5109,23 @@ button.arc-card:active {
 	padding-bottom: 12px;
 }
 
+/* Keep the monogram and tick legible even when the imported gradient spans black to white. */
+.arc-swatch,
+.arc-tick::before {
+	--arc-fill: linear-gradient(
+		145deg,
+		color-mix(in srgb, var(--arc-from) 44%, var(--arc-paper, black)),
+		color-mix(in srgb, var(--arc-to) 44%, var(--arc-paper, black))
+	);
+}
+
 .arc-swatch {
 	display: grid;
 	place-items: center;
 	width: 40px;
 	height: 40px;
 	border-radius: 13px;
-	background: linear-gradient(145deg, var(--arc-from), var(--arc-to));
+	background: var(--arc-fill);
 	box-shadow:
 		inset 0 1px 0 rgb(255 255 255 / 32%),
 		inset 0 0 0 0.5px rgb(0 0 0 / 12%),
@@ -5189,7 +5204,7 @@ button.arc-card:active {
 }
 
 .arc-tile-letter {
-	color: var(--cedar);
+	color: #923b1d;
 	font: 700 12px/1 var(--arc-rounded);
 }
 
@@ -5249,7 +5264,7 @@ button.arc-card:active {
 	inset: 0;
 	border-radius: 50%;
 	corner-shape: round;
-	background: linear-gradient(145deg, var(--arc-from), var(--arc-to));
+	background: var(--arc-fill);
 	box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 14%);
 	transition:
 		opacity 140ms ease-out,
@@ -5284,7 +5299,7 @@ button.arc-card:active {
 }
 
 .arc-card:is([aria-pressed="false"], .off) :is(.arc-swatch, .arc-card-text, .arc-tiles) {
-	opacity: 0.5;
+	opacity: 0.9;
 	filter: grayscale(0.85);
 }
 
@@ -5331,16 +5346,11 @@ button.arc-card:disabled:active {
 	color: var(--text-muted);
 	font-size: 12px;
 	line-height: 16px;
-	transition: opacity 200ms ease;
 }
 
 .arc-privacy .icon {
 	width: 12px;
 	height: 12px;
-}
-
-.arc-card:is([aria-pressed="false"], .off) .arc-privacy {
-	opacity: 0.6;
 }
 
 /*
@@ -5411,7 +5421,7 @@ button.arc-card:disabled:active {
 	place-items: center;
 	width: 14px;
 	height: 14px;
-	color: color-mix(in srgb, var(--arc-from) 70%, var(--text));
+	color: color-mix(in srgb, var(--arc-from) 25%, var(--text));
 }
 
 .arc-chip-mark .icon {
@@ -5429,7 +5439,7 @@ button.arc-card:disabled:active {
 }
 
 .arc-chip.off :is(.arc-tile, .arc-chip-name) {
-	opacity: 0.5;
+	opacity: 0.9;
 	filter: grayscale(0.85);
 }
 
@@ -5689,7 +5699,7 @@ button.arc-card:disabled:active {
 /* Import: cedar, lit along its top edge, with the key that presses it. */
 .arc-button.primary {
 	padding: 0 7px 0 16px;
-	background: linear-gradient(180deg, #c75a31, #b04824);
+	background: linear-gradient(180deg, #b74e28, #a23f1d);
 	box-shadow:
 		inset 0 1px 0 rgb(255 255 255 / 24%),
 		inset 0 0 0 0.5px rgb(0 0 0 / 16%),
@@ -5717,14 +5727,14 @@ button.arc-card:disabled:active {
 	width: 22px;
 	height: 22px;
 	border-radius: 7px;
-	background: rgb(255 255 255 / 18%);
+	background: rgb(0 0 0 / 16%);
 	font: inherit;
 	font-size: 12px;
 }
 
 @media (hover: hover) and (pointer: fine) {
 	.arc-button.primary:hover {
-		background: linear-gradient(180deg, #cf6238, #b74d27);
+		background: linear-gradient(180deg, #bc5029, #ab4520);
 	}
 }
 
@@ -6713,7 +6723,7 @@ button.arc-card:disabled:active {
 .intro {
 	--ob-lift: min(196px, 50vh - 64px);
 	--ob-scale: 0.5;
-	--ob-muted: color-mix(in oklab, var(--intro-ink) 64%, transparent);
+	--ob-muted: color-mix(in oklab, var(--intro-ink) 76%, transparent);
 	--ob-veil: color-mix(in oklab, var(--intro-ink) 8%, transparent);
 	--ob-veil-strong: color-mix(in oklab, var(--intro-ink) 13%, transparent);
 	--ob-card: light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 9%));
@@ -7011,7 +7021,7 @@ button.arc-card:disabled:active {
 }
 
 .ob-part[aria-pressed="false"] {
-	opacity: 0.62;
+	opacity: 0.9;
 }
 
 .ob-parts.importing .ob-part {
@@ -7026,7 +7036,7 @@ button.arc-card:disabled:active {
 	width: 36px;
 	height: 36px;
 	border-radius: 11px;
-	background: linear-gradient(150deg, var(--ob-to), var(--ob-from));
+	background: linear-gradient(rgb(0 0 0 / 28%)), linear-gradient(150deg, var(--ob-to), var(--ob-from));
 	box-shadow:
 		inset 0 1px 0 rgb(255 255 255 / 28%),
 		inset 0 0 0 0.5px rgb(0 0 0 / 12%);
@@ -7043,7 +7053,7 @@ button.arc-card:disabled:active {
 	position: absolute;
 	inset: 0;
 	border-radius: inherit;
-	background: #8d8a87;
+	background: #666360;
 	opacity: 0;
 	transition: opacity 200ms ease;
 }
@@ -7712,13 +7722,13 @@ button.arc-card:disabled:active {
 	height: 22px;
 	padding: 0 10px;
 	border-radius: 6px;
-	background: color-mix(in srgb, var(--accent) 20%, transparent);
-	color: inherit;
+	background: var(--accent);
+	color: var(--palette);
 	font-weight: 600;
 }
 
 .agent-stop:hover {
-	background: color-mix(in srgb, var(--accent) 30%, transparent);
+	background: var(--text);
 }
 
 /* Bark's update at the sidebar's foot: a quiet line while a check the user asked for runs, and Restart to
@@ -8005,14 +8015,14 @@ button.arc-card:disabled:active {
 	border-radius: 8px;
 	background: color-mix(in srgb, var(--accent) 18%, transparent) center / cover no-repeat;
 	box-shadow: inset 0 0 0 0.5px light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
-	color: var(--accent);
+	color: var(--text);
 	transition:
 		opacity 160ms,
 		filter 160ms;
 }
 
 .media-player:not(.playing) .media-artwork {
-	opacity: 0.6;
+	opacity: 0.9;
 	filter: saturate(0.6);
 }
 
@@ -8035,7 +8045,7 @@ button.arc-card:disabled:active {
 	width: 2px;
 	height: 100%;
 	border-radius: 1px;
-	background: #fff;
+	background: var(--palette);
 	transform-origin: bottom;
 	animation: media-bar 1300ms ease-in-out infinite alternate;
 }
@@ -8128,6 +8138,7 @@ button.arc-card:disabled:active {
 
 /* Play and pause: the one to reach for, a filled round button. */
 .media-button.primary {
+	--focus: var(--palette);
 	width: 28px;
 	border-radius: 50%;
 	corner-shape: round;
@@ -8313,7 +8324,7 @@ button.arc-card:disabled:active {
 .tab-group-count {
 	margin-left: auto;
 	font-weight: 500;
-	opacity: 0.7;
+	color: var(--text-muted);
 }
 
 .tab-group-header .tab-close {
@@ -8402,9 +8413,9 @@ button.arc-card:disabled:active {
 	border: none;
 	border-radius: 6px;
 	outline: none;
-	background: var(--card);
+	background: var(--palette);
 	box-shadow: inset 0 0 0 1.5px var(--accent);
-	color: inherit;
+	color: var(--text);
 	font: inherit;
 }
 
@@ -8479,9 +8490,9 @@ button.arc-card:disabled:active {
 	border: none;
 	border-radius: 6px;
 	outline: none;
-	background: var(--card);
+	background: var(--palette);
 	box-shadow: inset 0 0 0 1.5px var(--accent);
-	color: inherit;
+	color: var(--text);
 	font: inherit;
 }
 
@@ -8638,7 +8649,7 @@ button.arc-card:disabled:active {
 	border-radius: 50%;
 	corner-shape: round;
 	background: color-mix(in srgb, #ef4444 18%, transparent);
-	color: light-dark(#b91c1c, #fca5a5);
+	color: light-dark(#650b0b, #ffe2df);
 	font-size: 11px;
 	font-weight: 700;
 }
@@ -8654,7 +8665,7 @@ button.arc-card:disabled:active {
 	width: 16px;
 	height: 16px;
 	flex-shrink: 0;
-	color: light-dark(#1a7f37, #3fb950);
+	color: light-dark(#095322, #72ef90);
 }
 
 /* A review asked of you is in the accent; your own are GitHub's open green. */
@@ -8718,7 +8729,7 @@ button.arc-card:disabled:active {
 		calc(100vw - var(--new-menu-width) - 8px)
 	);
 	--new-menu-surface: color-mix(in oklab, var(--accent) 16%, #120707);
-	--new-menu-hover: color-mix(in oklab, var(--accent) 38%, rgb(255 255 255 / 10%));
+	--new-menu-hover: color-mix(in srgb, var(--accent) 18%, #392c28);
 }
 
 .new-menu {
@@ -8795,7 +8806,7 @@ button.arc-card:disabled:active {
 }
 
 .new-menu-row:active:not(:disabled) {
-	background: color-mix(in oklab, var(--new-menu-hover) 80%, white);
+	background: color-mix(in srgb, var(--new-menu-hover) 92%, white);
 }
 
 .new-menu-row:disabled {
@@ -8815,7 +8826,7 @@ button.arc-card:disabled:active {
 	gap: 3px;
 	font: inherit;
 	font-weight: 500;
-	color: rgb(251 243 238 / 45%);
+	color: rgb(251 243 238 / 90%);
 }
 
 .new-menu-rule {
@@ -9124,14 +9135,6 @@ button.arc-card:disabled:active {
 	caret-color: var(--accent);
 }
 
-.find-bar input::placeholder {
-	color: var(--text-muted);
-}
-
-.find-bar input::selection {
-	background: color-mix(in srgb, var(--accent) 30%, transparent);
-}
-
 .find-count {
 	flex-shrink: 0;
 	margin: 0 6px;
@@ -9283,10 +9286,6 @@ button.arc-card:disabled:active {
 	transition: box-shadow 120ms;
 }
 
-.feedback-field::placeholder {
-	color: var(--text-muted);
-}
-
 .feedback-field:focus {
 	box-shadow:
 		inset 0 0 0 1px var(--accent),
@@ -9339,7 +9338,7 @@ button.arc-card:disabled:active {
 	border-radius: 4px;
 	background: var(--card);
 	box-shadow: inset 0 0 0 1px light-dark(rgb(44 26 17 / 25%), rgb(255 255 255 / 25%));
-	color: #fff;
+	color: var(--palette);
 	transition: background-color 120ms;
 }
 
@@ -9505,7 +9504,7 @@ button.arc-card:disabled:active {
 	corner-shape: round;
 	background: var(--accent);
 	box-shadow: 0 0 0 1.5px var(--site-surface-bottom);
-	color: #fff;
+	color: var(--palette);
 	animation: glyph-pop 480ms var(--spring-bouncy) 200ms both;
 }
 
@@ -9826,7 +9825,7 @@ button.arc-card:disabled:active {
 	padding: 0 4px;
 	box-sizing: border-box;
 	border-radius: 5px;
-	background: var(--key);
+	background: var(--palette);
 	color: var(--text-muted);
 	font: inherit;
 	font-size: 11px;
@@ -10012,7 +10011,7 @@ button.arc-card:disabled:active {
 	width: calc(100% / var(--panes));
 	border-radius: 10px;
 	background: color-mix(in srgb, var(--accent) 22%, transparent);
-	box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+	box-shadow: inset 0 0 0 2px var(--focus);
 	pointer-events: none;
 	animation: split-drop-in 140ms var(--ease-out);
 }
@@ -10778,6 +10777,7 @@ button.arc-card:disabled:active {
 }
 
 .settings-switch.on .settings-switch-knob {
+	background: var(--palette);
 	transform: translateX(15px);
 }
 
@@ -10856,7 +10856,7 @@ button.arc-card:disabled:active {
 	border: 0;
 	border-radius: 50%;
 	corner-shape: round;
-	background: rgb(0 0 0 / 45%);
+	background: rgb(0 0 0 / 58%);
 	color: #fff;
 	opacity: 0;
 	transition: opacity 120ms ease-out;
@@ -11131,10 +11131,6 @@ button.arc-card:disabled:active {
 	font: inherit;
 	font-size: 13px;
 	outline: none;
-}
-
-.settings-store-field input::placeholder {
-	color: var(--text-muted);
 }
 
 .settings-store-note {
