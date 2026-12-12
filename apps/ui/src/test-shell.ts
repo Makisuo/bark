@@ -31,6 +31,7 @@ export const testBrowser: BrowserState = {
 	extensions: [],
 	extensionInstall: null,
 	sidebarVisible: true,
+	sidebarSide: "Left",
 	sidebarWidth: SIDEBAR_WIDTH,
 	addressBar: "TopBar",
 	overlay: null,

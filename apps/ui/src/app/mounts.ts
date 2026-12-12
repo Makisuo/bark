@@ -32,12 +32,13 @@ export const TrackSidebarEdge = Mount.makeStream("TrackSidebarEdge", { args: {} 
 				const down = (event: PointerEvent) => {
 					if (event.button !== 0) return
 					node.setPointerCapture(event.pointerId)
-					startX = event.clientX
+					// The right panel moves under the pointer as it grows.
+					startX = event.screenX
 					Queue.offerUnsafe(queue, AppMessage.PressedSidebarEdge())
 				}
 				const move = (event: PointerEvent) => {
 					if (startX === null) return
-					Queue.offerUnsafe(queue, AppMessage.DraggedSidebarEdge({ dx: event.clientX - startX }))
+					Queue.offerUnsafe(queue, AppMessage.DraggedSidebarEdge({ dx: event.screenX - startX }))
 				}
 				const up = () => {
 					if (startX === null) return

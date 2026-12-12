@@ -68,6 +68,7 @@ const COUNTED = {
 	BeginSidebarResize: false,
 	ResizeSidebar: false,
 	EndSidebarResize: true,
+	SetSidebarSide: false,
 	SelectProfile: true,
 	ShowProfileMenu: false,
 	EditProfile: true,

@@ -17,8 +17,12 @@ export const clampSidebarWidth = (width: number) =>
 
 /** How long showing or hiding the sidebar takes; the UI's CSS and the shell's tab animation share it. */
 export const SIDEBAR_ANIMATION_MS = 260
+/** Shared by the native page bounds and the CSS slide. Ease in gently on low cadence video pages. */
+export const SIDEBAR_EASING = [0.36, 0.1, 0.23, 1] as const
 /** The gap around the active tab, so the window's background frames it. */
 export const CONTENT_INSET = 8
+/** Radius of the web view and the corners drawn over it by a floating sidebar. */
+export const PAGE_RADIUS = 10
 /**
  * The top bar's height: navigation and the address, as Dia's, on top of the page and in its colour, so
  * the two read as one card. It starts at the page's inset from the window's top, and the page under it.

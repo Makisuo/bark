@@ -1,10 +1,10 @@
 /**
  * The browser: one window holding the UI's view (full size, under everything), the active tab's view
- * (right of the sidebar), or the panes of its split side by side there (Split View), and, while one is
+ * (beside the docked sidebar), and, while one is
  * open, the overlay's view over both: the command palette, the site controls, or only around the find bar.
  * Each profile has a persistent session of its own, where its tabs live and Chrome extensions and the
  * Chrome Web Store are installed, and its own tabs, which stay open while another profile is on screen.
- * The UI's two views get the whole `BrowserState`, at most once a frame, and send back `ShellCommand`s.
+ * The UI views get the whole `BrowserState`, at most once a frame, and send back `ShellCommand`s.
  *
  * A tab has a page (a view of the engine's, `@bark/engine`) only once it is needed, as in Arc: the saved Favorites and Pinned
  * tabs come back asleep, as their URL, title and icon, and each wakes when it is first selected. A tab
@@ -96,6 +96,7 @@ import {
 	type AddressBarPlace,
 	BrowserState as BrowserStateSchema,
 	CONTENT_INSET,
+	PAGE_RADIUS,
 	clearedToday,
 	clampSidebarWidth,
 	clampWindowOpacity,
@@ -103,8 +104,6 @@ import {
 	DEFAULT_THEME_ID,
 	nextAddressBar,
 	normalizeAddressBar,
-	pageTopOf,
-	SIDEBAR_ANIMATION_MS,
 	SIDEBAR_WIDTH,
 	type Scheme,
 	type ThemeColor,
@@ -196,14 +195,14 @@ import {
 } from "./snapshots.ts"
 import {
 	type Bounds,
+	type Size,
 	findBounds,
 	littleArcGrowth,
 	littleArcPageBounds,
 	peekBounds,
-	sidebarEasing,
+	littleArcEasing,
 	sidePanelBounds,
 	splitBounds,
-	tabBounds,
 	toastBounds,
 	zoomToastBounds,
 	windowButtonsOf,
@@ -287,6 +286,7 @@ import {
 	setActiveThemeMode,
 } from "./themes.ts"
 import { makeTabPersistence } from "./tab-persistence.ts"
+import { makeSidebar } from "./sidebar.ts"
 import { makeTimer } from "./timers.ts"
 import { Updater } from "./updater.ts"
 import { Telemetry } from "./telemetry.ts"
@@ -591,11 +591,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** By icon, its main colour (`favicon-tint.ts`), or `undefined` while it is still being worked out. */
 		const tints = new Map<string, ThemeColor | null | undefined>()
 		/**
-		 * Whether the traffic lights show: with the sidebar, and over a top bar, which leaves them room.
-		 * With neither, Arc hides them, since they would sit over the page.
-		 */
-		const buttonsVisible = () => !drawnButtons && (prefs.sidebarVisible || prefs.addressBar !== "Sidebar")
-		/**
 		 * A profile's first launch opens on the intro, over everything from the window's first frame, and
 		 * the intro goes on into the onboarding. It is marked seen as it starts, so one that goes wrong is
 		 * not what every launch after it opens on.
@@ -632,9 +627,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let findRequests = 0
 		/** Shows a window still waiting for the intro's cover (`INTRO_START_DEADLINE_MS`). */
 		const introDeadline = yield* makeTimer
-		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
-		let tabLeft = prefs.sidebarVisible ? prefs.sidebarWidth : CONTENT_INSET
-		let animation: ReturnType<typeof setInterval> | undefined
+
 		/** The tab whose page is in its own full screen (a video's full screen button), filling the window. */
 		let fullScreenTab: TabId | null = null
 		/** Whether the window went full screen for that page, rather than already being so. */
@@ -893,6 +886,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			tabs: tabsOf(profile),
 			activeTabId: profile.activeTabId,
 			sidebarVisible: prefs.sidebarVisible,
+			sidebarSide: prefs.sidebarSide,
 			sidebarWidth: prefs.sidebarWidth,
 			addressBar: prefs.addressBar,
 			overlay,
@@ -965,26 +959,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (overlay?._tag !== "Peek" || peek === null) return null
 			const contents = peek.view.page
 			if (contents.isDestroyed()) return null
-			const { width, height } = window.contentSize()
 			return {
 				url: contents.url(),
 				title: contents.title(),
 				loading: contents.isLoading(),
-				frame: peekBounds(tabsPlace(width, height)).card,
+				frame: peekBounds(pageLayout(window.contentSize()).tabs).card,
 			}
 		}
 
 		/** The side panel the profile on screen has open, as the UI draws its card and header. */
 		const sidePanelShown = (): SidePanel | null => {
 			const panel = sidePanels.get(profile)
-			if (panel === undefined) return null
-			const { width, height } = window.contentSize()
-			return {
-				extension: panel.extension,
-				name: panel.name,
-				icon: panel.icon,
-				frame: sidePanelPlace(width, height).card,
-			}
+			if (!panel) return null
+			const { card } = extensionBounds(sidebar.pageBounds(window.contentSize()))
+			return { extension: panel.extension, name: panel.name, icon: panel.icon, frame: card }
 		}
 
 		const littleArcOf = (little: LittleArcWindow): LittleArc => {
@@ -1668,8 +1656,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * page in Peek floats over it, inside the card the overlay draws.
 		 */
 		const stackOverlay = () => {
-			if (overlayShown()) stack(overlayView)
-			else stack(overlayView, 0)
+			stack(overlayView, overlayShown() ? undefined : 0)
 			if (peek !== null) stack(peek.view)
 		}
 
@@ -1680,25 +1667,37 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const stack = (view: View, index?: number) => window.addView(view, index)
 
 		/** The panes of the split on screen in the page's place `bounds`, or the page alone. */
-		const panesOf = (bounds: Bounds) => {
-			const [lead, ...others] = shownIdsOf(profile)
-			const split = lead !== undefined && others.length > 0 ? splitWith(lead) : undefined
+		const panesOf = (bounds: Bounds, shown: ReadonlyArray<TabId>) => {
+			const lead = shown[0]
+			const split = lead !== undefined && shown.length > 1 ? splitWith(lead) : undefined
 			return split === undefined ? [bounds] : splitBounds(bounds, split.sizes)
 		}
 
 		/** Where the tab is in the page's place `bounds`: its pane in the split on screen, or all of it. */
 		const paneOf = (bounds: Bounds, id: TabId | null) => {
-			const index = id === null ? -1 : shownIdsOf(profile).indexOf(id)
-			return panesOf(bounds)[index] ?? bounds
+			const shown = shownIdsOf(profile)
+			const index = id === null ? -1 : shown.indexOf(id)
+			return panesOf(bounds, shown)[index] ?? bounds
 		}
 
-		/**
-		 * Lays the tabs on screen over the page's place: the active tab, or its split's panes side by side.
-		 */
-		const placeTabs = (width: number, height: number) => {
-			const bounds = tabsPlace(width, height)
+		// In Top Bar layout the extension header and toolbar share the same top inset.
+		const extensionBounds = (area: Bounds) =>
+			sidePanelBounds(area, prefs.addressBar === "TopBar" ? CONTENT_INSET : area.y)
+
+		/** Reserve the docked sidebar first, then fit the extension panel beside the remaining tabs. */
+		const pageLayout = (size: Size) => {
+			const area: Bounds = sidebar.pageBounds(size)
+			const panel = sidePanels.get(profile)
+			if (!panel) return { tabs: area, extension: undefined }
+			const { tabs, card, page } = extensionBounds(area)
+			return { tabs, extension: { panel, card, page } }
+		}
+
+		/** Lay out the active tab or its split, and any extension panel. */
+		const placeTabs = (size: Size, { tabs: bounds, extension } = pageLayout(size)) => {
+			const { width, height } = size
 			const shown = shownIdsOf(profile)
-			const panes = panesOf(bounds)
+			const panes = panesOf(bounds, shown)
 			// Tabs agents drive render under it, in the same place, so they draw at the size they show at. Under
 			// a split they sit under its first pane, so they never show in the gaps or cover the dividers.
 			const hidden = panes[0] ?? bounds
@@ -1716,41 +1715,34 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// The card the overlay draws around it moves with it.
 				publish()
 			}
-			const panel = sidePanels.get(profile)
-			if (panel !== undefined) {
-				const { card, page } = sidePanelPlace(width, height)
+			if (extension) {
+				const { panel, card, page } = extension
 				panel.view.setBounds(page)
 				panel.view.setVisible(fullScreenTab === null)
-				// The card the UI draws around it moves with it: only the window's size moves it.
+				// Moving a right sidebar also moves the extension's header.
 				const key = `${card.x},${card.y},${card.width},${card.height}`
 				if (key !== sidePanelFrame && peek === null) publish()
 				sidePanelFrame = key
 			}
 		}
 
-		/** The page's place: right of the sidebar, under the top bar if there is one. */
-		const pagePlace = (width: number, height: number) =>
-			tabBounds(width, height, tabLeft, pageTopOf(prefs.addressBar))
-
-		/** The side panel's card starts at the window's inset beside the top bar, which stops short of it. */
-		const sidePanelTop = () =>
-			prefs.addressBar === "TopBar" ? CONTENT_INSET : pageTopOf(prefs.addressBar)
-
-		const sidePanelPlace = (width: number, height: number) =>
-			sidePanelBounds(pagePlace(width, height), sidePanelTop())
-
-		/** Where the tabs on screen go: the page's place, less the side panel the profile has open. */
-		const tabsPlace = (width: number, height: number) => {
-			const place = pagePlace(width, height)
-			return sidePanels.has(profile) ? sidePanelBounds(place, sidePanelTop()).tabs : place
-		}
+		const sidebar = yield* makeSidebar({
+			window,
+			drawnButtons,
+			tearingDown,
+			placeTabs,
+			prefs: () => prefs,
+		})
 
 		const layout = () => {
-			const { width, height } = window.contentSize()
+			const size = window.contentSize()
+			const { width, height } = size
+			sidebar.place(size)
 			ui.setBounds({ x: 0, y: 0, width, height })
 			// The find bar hangs over the page it searches: in a split, that page's pane. Taking a dragged tab at
 			// the page's edges, the overlay covers only the page: the drag may still land in the sidebar.
-			const page = tabsPlace(width, height)
+			const positions = pageLayout(size)
+			const page = positions.tabs
 			overlayView.setBounds(
 				Match.value(overlayFits).pipe(
 					Match.when("FindBar", () =>
@@ -1767,37 +1759,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					Match.exhaustive,
 				),
 			)
-			placeTabs(width, height)
-		}
-
-		const stopAnimation = () => {
-			if (animation !== undefined) clearInterval(animation)
-			animation = undefined
-		}
-
-		/**
-		 * Slides the tab's left edge to `target` on the curve the UI's CSS slides the sidebar on, from
-		 * wherever it is, so a second Cmd+S mid-way turns it around smoothly.
-		 */
-		const animateTabLeft = (target: number) => {
-			stopAnimation()
-			const from = tabLeft
-			const start = performance.now()
-			animation = setInterval(() => {
-				if (tearingDown()) return stopAnimation()
-				const progress = Math.min(1, (performance.now() - start) / SIDEBAR_ANIMATION_MS)
-				tabLeft = from + (target - from) * sidebarEasing(progress)
-				// Only the tab moves: the UI's and the overlay's views keep their bounds.
-				const { width, height } = window.contentSize()
-				placeTabs(width, height)
-				if (progress === 1) stopAnimation()
-			}, 1000 / 120)
+			placeTabs(size, positions)
 		}
 
 		/** Moves navigation and the address to `place`, clamping `Unified` off macOS. */
 		const setAddressBar = (place: AddressBarPlace) => {
 			if (!changeLayout({ addressBar: normalizeAddressBar(place, allowUnified) })) return
-			window.setWindowButtons(buttonsVisible(), 0, false)
 			layout()
 			// The top bar takes the page's colour: the pages on screen are looked at again at once.
 			if (prefs.addressBar === "TopBar")
@@ -1808,27 +1775,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const switchAddressBar = () => setAddressBar(nextAddressBar(prefs.addressBar, allowUnified))
 
 		const toggleSidebar = () => {
-			void changeLayout({ sidebarVisible: !prefs.sidebarVisible })
-			window.setWindowButtons(buttonsVisible(), 0, false)
-			animateTabLeft(prefs.sidebarVisible ? prefs.sidebarWidth : CONTENT_INSET)
+			changeLayout({ sidebarVisible: !prefs.sidebarVisible })
+			sidebar.toggled()
 		}
-
-		/**
-		 * A drag of the sidebar's edge stops a show or hide in progress. The page stays where it is in the
-		 * window's views: macOS sends the whole drag to the view it started in, the UI's, even over the page.
-		 */
-		const beginResize = () => stopAnimation()
 
 		const resize = (width: number) => {
 			if (!prefs.sidebarVisible) return
 			// Saved once the drag ends (`endResize`).
 			prefs = { ...prefs, sidebarWidth: clampSidebarWidth(width) }
-			tabLeft = prefs.sidebarWidth
+			sidebar.resized()
 			layout()
 			publish()
 		}
 
-		const endResize = () => saveLayout()
+		const endResize = () => {
+			sidebar.endResize()
+			saveLayout()
+		}
 
 		/**
 		 * Selects the tab, switching to its profile first when it is another's. A tab in a split brings the
@@ -2735,7 +2698,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		// What runs on the system's timers, frame by frame or to a deadline, stops with the browser.
 		yield* Effect.addFinalizer(() =>
 			Effect.sync(() => {
-				stopAnimation()
 				for (const little of littleArcs.values()) clearInterval(little.growth)
 				for (const owner of sidePanels.keys()) closeSidePanel(owner)
 				for (const panel of modWindows.values()) if (!panel.window.isDestroyed()) panel.window.close()
@@ -3641,7 +3603,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (fullScreenTab !== id) return
 			fullScreenTab = null
 			if (tearingDown()) return
-			tabs.get(id)?.view?.setBorderRadius(10)
+			stackOverlay()
+			tabs.get(id)?.view?.setBorderRadius(PAGE_RADIUS)
 			if (fullScreenForPage && window.isFullScreen()) window.setFullScreen(false)
 			fullScreenForPage = false
 			layout()
@@ -3701,7 +3664,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const attach = (open: OpenTab, view: View) => {
 			const owner = open.profile
-			view.setBorderRadius(10)
+			view.setBorderRadius(PAGE_RADIUS)
 			const contents = view.page
 			open.view = view
 			open.contents = contents
@@ -3895,7 +3858,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** A page of `owner`'s for Peek or a Little Arc, which may become a tab's (`attach`). */
 		const loosePage = (owner: Profile) => {
 			const view = engine.createPageView(owner.session)
-			view.setBorderRadius(10)
+			view.setBorderRadius(PAGE_RADIUS)
 			return view
 		}
 
@@ -4001,7 +3964,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}
 			closeSidePanel(owner)
 			const view = engine.createPageView(owner.session)
-			view.setBorderRadius(10)
+			view.setBorderRadius(PAGE_RADIUS)
 			const contents = view.page
 			const current = () => sidePanels.get(owner)?.view === view
 			contents.handle({
@@ -4266,14 +4229,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					return
 				}
 				const progress = Math.min(1, (performance.now() - start) / LITTLE_ARC_GROW_MS)
-				// The main window is read each frame, and so is the tab's left edge: the sidebar may be sliding.
+				// The main window is read each frame, and so is the tab's edge: the sidebar may be sliding.
+				const to = window.contentBounds()
 				const { window: bounds, page } = littleArcGrowth(
 					from,
-					window.contentBounds(),
+					to,
 					LITTLE_ARC_TOOLBAR_HEIGHT,
-					tabLeft,
-					pageTopOf(prefs.addressBar),
-					sidebarEasing(progress),
+					pageLayout(to).tabs,
+					littleArcEasing(progress),
 				)
 				little.window.setContentBounds(bounds)
 				little.view.setBounds(page)
@@ -4976,7 +4939,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ToggleExtensionPinned: ({ id }) => toggleExtensionPinned(id),
 				InstallExtension: ({ id }) => installExtensionFromSettings(id),
 				UninstallExtension: ({ id }) => profile.session.extensions.uninstall(id),
-				BeginSidebarResize: beginResize,
+				SetSidebarSide: ({ side }) => {
+					if (!changeLayout({ sidebarSide: side })) return
+					layout()
+				},
+				BeginSidebarResize: () => {
+					if (sidebar.beginResize()) layout()
+				},
 				ResizeSidebar: ({ width }) => resize(width),
 				EndSidebarResize: endResize,
 				SelectProfile: ({ id }) => {
@@ -5745,14 +5714,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			window.activate()
 		})
 
-		window.setWindowButtons(buttonsVisible(), 0, false)
 		// Saved while the pages still answer, before closing makes them unreadable.
 		window.beforeClose(() => {
 			save(storage.saveNow)
 			saveHistory(storage.saveNow)
 			for (const each of profiles) each.mods.flush()
 			windowClosing = true
-			stopAnimation()
+			sidebar.close()
 			overlayDeadline.cancel()
 		})
 		/** Leaving Bark floats the video on screen, as leaving its tab does (`floatShownVideos`). */

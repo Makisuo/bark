@@ -15,6 +15,7 @@ import {
 	APP_ICONS,
 	AppIcon,
 	AddressBarPlace,
+	SidebarSide,
 	ARCHIVE_AFTER,
 	ArchiveAfter,
 	archiveAfterLabel,
@@ -172,6 +173,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	PressedSectionKey: { key: Schema.String },
 	ClickedAction: { id: ActionId },
 	ClickedAddressBar: { place: AddressBarPlace },
+	ClickedSidebarSide: { side: SidebarSide },
 	ClickedArchiveAfter: { after: ArchiveAfter },
 	ClickedTheme: { id: ThemeId },
 	ClickedDeleteTheme: { id: ThemeId },
@@ -458,9 +460,9 @@ const WindowButtonsRow = (h: H, browser: BrowserState) => {
 }
 
 /** A small window in the active theme, with the address field in its actual position. */
-const LayoutPreview = (h: H, place: AddressBarPlace) =>
+const LayoutPreview = (h: H, place: AddressBarPlace, side: SidebarSide) =>
 	h.span
-		.class("settings-window", `layout-${place}`)
+		.class("settings-window", `layout-${place}`, side === "Right" && "sidebar-right")
 		.attr("aria-hidden", "true")
 		.children(
 			h.span.class("settings-window-page"),
@@ -508,7 +510,22 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 					mac ? ADDRESS_PLACES.filter(({ value }) => value !== "Unified") : ADDRESS_PLACES,
 					browser.addressBar,
 					(place) => SettingsMessage.ClickedAddressBar({ place }),
-					(place) => LayoutPreview(h, place),
+					(place) => LayoutPreview(h, place, browser.sidebarSide),
+				),
+			),
+			Row(
+				h,
+				"Sidebar position",
+				null,
+				Segmented<SidebarSide>(
+					h,
+					"Sidebar position",
+					[
+						{ value: "Left", label: "Left" },
+						{ value: "Right", label: "Right" },
+					],
+					browser.sidebarSide,
+					(side) => SettingsMessage.ClickedSidebarSide({ side }),
 				),
 			),
 			Row(h, "Show sidebar", null, [
@@ -1819,6 +1836,7 @@ export const SettingsNoDeps = SettingsDef.make({
 			return $.evolve({ section }).run(HtmlCommand.focus(SectionTab.at(section), silent))
 		},
 		ClickedAction: ($, { id }) => $.run(runAction(id)),
+		ClickedSidebarSide: ($, { side }) => $.run(send(ShellCommand.cases.SetSidebarSide.make({ side }))),
 		ClickedAddressBar: ($, { place }) =>
 			$.model.browser?.addressBar === place
 				? $.model

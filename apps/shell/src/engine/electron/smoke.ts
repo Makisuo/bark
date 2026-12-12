@@ -1,3 +1,5 @@
+import { ShellCommand } from "@bark/protocol"
+import { nativeView } from "./natives.ts"
 import type { ExtensionPopup } from "@bark/engine"
 import { join } from "node:path"
 import { mkdirSync, writeFileSync } from "node:fs"
@@ -80,6 +82,12 @@ const verify = Effect.gen(function* () {
 		(yield* view.page.run("chrome.sidePanel.getLayout().then(layout => layout.side)")) !== "right"
 	)
 		return yield* Effect.die("Missing side panel API")
+	browser.run(ShellCommand.cases.SetSidebarSide.make({ side: "Right" }))
+	const edge = browser.window.contentSize().width - browser.state().sidebarWidth
+	const panelBounds = nativeView(view).getBounds()
+	if (panelBounds.x + panelBounds.width !== edge)
+		return yield* Effect.die("Extension panel overlaps the right sidebar")
+	browser.run(ShellCommand.cases.SetSidebarSide.make({ side: "Left" }))
 	yield* toggle
 	while (!view.page.isDestroyed()) yield* Effect.sleep(20)
 	yield* toggle

@@ -57,6 +57,7 @@ describe("addressAnchor", () => {
 	const layout = {
 		addressBar: "TopBar",
 		sidebarVisible: true,
+		sidebarSide: "Left",
 		sidebarWidth: 260,
 		windowButtons: "System",
 		windowOpacity: 1,
@@ -70,6 +71,12 @@ describe("addressAnchor", () => {
 		expect(addressAnchor(layout)).toEqual({ x: 260 + 4 + 126 + 32, bottom: 39, detached: false })
 	})
 
+	it("anchors on the right when the sidebar is docked, with the top bar starting at the left inset", () => {
+		const right = { ...layout, sidebarSide: "Right" } as const
+		expect(addressAnchor(right, 1000).x).toBe(8 + 4 + 126 + 32)
+		const bar = { ...right, addressBar: "Sidebar" } as const
+		expect(addressAnchor(bar, 1000).x).toBe(780)
+	})
 	it("stands in past the traffic lights with the sidebar hidden", () => {
 		expect(addressAnchor({ ...layout, sidebarVisible: false }).x).toBe(8 + 68 + 126 + 32)
 	})

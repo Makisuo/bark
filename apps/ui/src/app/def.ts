@@ -141,6 +141,8 @@ export const AppModel = Schema.Struct({
 	dropSlot: Schema.NullOr(DropSlot),
 	/** The sidebar's width when its edge was pressed, while the edge is dragged. */
 	resizeFrom: Schema.NullOr(Schema.Int),
+	/** The ordering used for tab transitions and off-screen tracking in the view that owns the sidebar. */
+	arrangement: Schema.String,
 	/** The split whose divider right of pane `index` is being dragged, and its shares when it was pressed. */
 	splitResize: Schema.NullOr(
 		Schema.Struct({ id: SplitId, index: Schema.Int, from: Schema.Array(Schema.Finite) }),

@@ -287,6 +287,10 @@ ul {
 }
 
 .app {
+	--sidebar-motion: var(--sidebar-duration) var(--sidebar-easing);
+	--page-motion: left var(--sidebar-motion), right var(--sidebar-motion);
+	--page-left: var(--sidebar-width);
+	--page-right: var(--page-inset);
 	/* The top bar's colours with no page colour known (`barStyle` in `top-bar.ts` sets a page's). */
 	--bar: light-dark(#fff, #1c1c1e);
 	--bar-text: var(--text);
@@ -294,8 +298,6 @@ ul {
 	--bar-hover: var(--hover);
 	--bar-pressed: var(--pressed);
 	--bar-scheme: inherit;
-	/* Where the page's top edge is: under the top bar, or at the inset with the address in the sidebar (`pageTopOf`). */
-	--page-top: 42px;
 	display: flex;
 	height: 100%;
 	isolation: isolate;
@@ -309,23 +311,25 @@ ul {
 .app:not(.address-in-sidebar):not(.address-unified)::before {
 	content: "";
 	position: fixed;
-	top: 8px;
-	right: 8px;
-	bottom: 8px;
-	left: var(--sidebar-width);
-	border-radius: 10px;
+	inset: var(--page-inset) var(--page-right) var(--page-inset) var(--page-left);
+	border-radius: var(--page-radius);
 	corner-shape: round;
 	box-shadow: var(--page-shadow);
 	pointer-events: none;
-	transition: left 260ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.app.sidebar-hidden:not(.address-in-sidebar):not(.address-unified)::before {
-	left: 8px;
+	transition: var(--page-motion);
 }
 
 .app.resizing:not(.address-in-sidebar):not(.address-unified)::before {
 	transition: none;
+}
+
+/* Keep the inset above the page and sidebar one continuous native title bar. */
+.window-drag-strip {
+	height: var(--page-inset);
+	position: fixed;
+	inset: 0 0 auto;
+	z-index: 2;
+	-webkit-app-region: drag;
 }
 
 /* Shield chrome from an opposite-coloured desktop when the window is translucent. */
@@ -374,7 +378,7 @@ ul {
 
 /*
  * Shown and hidden with Cmd+S, it slides on the curve and for the time the shell moves the tab on
- * (`SIDEBAR_ANIMATION_MS` and `sidebarEasing`), so the two move as one.
+ * (`SIDEBAR_ANIMATION_MS` and `SIDEBAR_EASING`), so the two move as one.
  */
 .sidebar {
 	display: flex;
@@ -384,8 +388,8 @@ ul {
 	padding: 0 8px 6px;
 	-webkit-app-region: drag;
 	transition:
-		transform 260ms cubic-bezier(0.32, 0.72, 0, 1),
-		opacity 260ms cubic-bezier(0.32, 0.72, 0, 1);
+		transform var(--sidebar-motion),
+		opacity var(--sidebar-motion);
 }
 
 .app.sidebar-hidden .sidebar {
@@ -393,7 +397,26 @@ ul {
 	opacity: 0;
 }
 
-/* The sidebar's right edge: drag it to resize, double-click it for the default width. */
+.app.sidebar-right {
+	flex-direction: row-reverse;
+	--page-left: var(--page-inset);
+	--page-right: var(--sidebar-width);
+}
+
+.app.sidebar-hidden {
+	--page-left: var(--page-inset);
+	--page-right: var(--page-inset);
+}
+
+.app.sidebar-right.sidebar-hidden .sidebar {
+	transform: translateX(calc(100% + 8px));
+}
+
+.app.sidebar-right .sidebar-edge {
+	left: auto;
+	right: calc(var(--sidebar-width) - 6px);
+}
+/* The sidebar's inner edge: drag it to resize, double-click it for the default width. */
 .sidebar-edge {
 	position: fixed;
 	top: 0;
@@ -416,14 +439,6 @@ ul {
 .sidebar > *,
 .tab-scroll > * {
 	-webkit-app-region: no-drag;
-}
-
-/*
- * The sidebar's top row: room for the traffic lights. The shell puts the lights' 14px buttons at y 18
- * (`trafficLightPosition`), so their centre is 25px down, as the top bar's middle is.
- */
-.app.address-in-sidebar {
-	--page-top: 8px;
 }
 
 /*
@@ -610,9 +625,10 @@ ul {
 }
 
 .app.address-unified .sidebar-edge {
-	top: 42px;
+	top: var(--page-top);
 }
 
+/* Align the row with the middle of the native buttons, 25px below the window top. */
 .titlebar {
 	display: flex;
 	align-items: center;
@@ -634,9 +650,9 @@ ul {
  */
 .top-bar {
 	position: fixed;
-	top: 8px;
-	left: var(--sidebar-width);
-	right: 8px;
+	top: var(--page-inset);
+	left: var(--page-left);
+	right: var(--page-right);
 	z-index: 1;
 	display: flex;
 	align-items: center;
@@ -651,14 +667,13 @@ ul {
 	color-scheme: var(--bar-scheme);
 	-webkit-app-region: drag;
 	transition:
-		left 260ms cubic-bezier(0.32, 0.72, 0, 1),
-		padding-left 260ms cubic-bezier(0.32, 0.72, 0, 1),
+		var(--page-motion),
+		padding-left var(--sidebar-motion),
 		background-color 200ms,
 		color 200ms;
 }
 
 .app.sidebar-hidden .top-bar {
-	left: 8px;
 	padding-left: 68px;
 }
 
@@ -2096,17 +2111,10 @@ ul {
 	position: fixed;
 	/* Over the foot of the top bar, which reaches under the page's corners: a waking page's snapshot shows whole. */
 	z-index: 2;
-	top: var(--page-top);
-	right: 8px;
-	bottom: 8px;
-	left: var(--sidebar-width);
+	inset: var(--page-top) var(--page-right) var(--page-inset) var(--page-left);
 	display: flex;
 	pointer-events: none;
-	transition: left 260ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.app.sidebar-hidden .split-panes {
-	left: 8px;
+	transition: var(--page-motion);
 }
 
 .app.resizing .split-panes {
@@ -2117,7 +2125,7 @@ ul {
 	position: relative;
 	flex: 0 1 0;
 	min-width: 0;
-	border-radius: 10px;
+	border-radius: var(--page-radius);
 	corner-shape: round;
 }
 
@@ -2141,7 +2149,7 @@ ul {
 .app.side-panel-open .top-bar,
 .app.side-panel-open .split-panes,
 .app.side-panel-open .empty-page {
-	right: calc(8px + var(--side-panel-room));
+	right: calc(var(--page-right) + var(--side-panel-room));
 }
 
 .side-panel {
@@ -2343,28 +2351,21 @@ ul {
  */
 .empty-page {
 	position: fixed;
-	top: var(--page-top);
-	right: 8px;
-	bottom: 8px;
-	left: var(--sidebar-width);
+	inset: var(--page-top) var(--page-right) var(--page-inset) var(--page-left);
 	z-index: 1;
 	display: grid;
 	place-items: center;
-	border-radius: 0 0 10px 10px;
+	border-radius: 0 0 var(--page-radius) var(--page-radius);
 	corner-shape: round;
 	background: var(--bar);
 	color: var(--bar-text);
 	color-scheme: var(--bar-scheme);
-	transition: left 260ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-
-.app.sidebar-hidden .empty-page {
-	left: 8px;
+	transition: var(--page-motion);
 }
 
 /* With no page-coloured top bar over it, it is a card of its own, rounded all round and framed on the theme. */
 .app:is(.address-in-sidebar, .address-unified) .empty-page {
-	border-radius: 10px;
+	border-radius: var(--page-radius);
 	box-shadow: var(--page-shadow);
 }
 
@@ -2737,6 +2738,10 @@ html[data-view="overlay"] body {
 .palette-row.highlighted kbd {
 	background: var(--card);
 	color: var(--text);
+}
+
+.app.sidebar-right .icon-sidebar {
+	transform: scaleX(-1);
 }
 
 .icon-sidebar {
@@ -3946,7 +3951,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	top: var(--page-top);
 	right: var(--page-inset);
 	bottom: var(--page-inset);
-	left: var(--page-left);
+	left: var(--page-side);
 	overflow: hidden;
 	border-radius: 10px;
 	corner-shape: round;
@@ -4024,7 +4029,7 @@ button.site-row:active:not(:disabled) .site-row-icon {
 
 .te-popover {
 	position: fixed;
-	left: calc(var(--page-left) + 14px);
+	left: calc(var(--page-side) + 14px);
 	bottom: calc(var(--page-inset) + 8px);
 	display: flex;
 	flex-direction: column;
@@ -4039,6 +4044,17 @@ button.site-row:active:not(:disabled) .site-row-icon {
 	overflow-y: auto;
 	transform-origin: 20% 100%;
 	animation: te-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+.te-layer.sidebar-right .te-page-blank {
+	left: var(--page-inset);
+	right: var(--page-side);
+}
+
+.te-layer.sidebar-right .te-popover {
+	left: auto;
+	right: calc(var(--page-side) + 14px);
+	transform-origin: 80% 100%;
 }
 
 @keyframes te-in {
@@ -5976,6 +5992,12 @@ button.arc-card:disabled:active {
 		opacity: 0;
 		transform: translateY(6px) scale(0.94);
 	}
+}
+
+.dl-layer.sidebar-right .dl-card {
+	left: auto;
+	right: 8px;
+	transform-origin: calc(100% - var(--sidebar-width) + 14px) calc(100% + 22px);
 }
 
 .dl-card.big {
@@ -10613,7 +10635,7 @@ button.arc-card:disabled:active {
 }
 
 .settings-range-value {
-	min-width: 5ch;
+	min-width: 7ch;
 	text-align: right;
 }
 
@@ -10808,6 +10830,10 @@ button.arc-card:disabled:active {
 	box-shadow: inset 0 0 0 1px var(--divider);
 	transition: box-shadow 140ms ease-out;
 	pointer-events: none;
+}
+
+.settings-window.sidebar-right {
+	transform: scaleX(-1);
 }
 
 .settings-segment:hover .settings-window {

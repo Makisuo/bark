@@ -85,6 +85,7 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 	chromiumImport: null,
 	defaultBrowserRoute: "Direct",
 	sidebarVisible: true,
+	sidebarSide: "Left",
 	sidebarWidth: SIDEBAR_WIDTH,
 	addressBar: "Sidebar",
 	overlay: { _tag: "Find", request: 1, searched: true, matches: 2, active: 1 },
