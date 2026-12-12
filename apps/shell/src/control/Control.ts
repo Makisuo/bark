@@ -17,6 +17,7 @@ import {
 	type BrowserState,
 	changedBoost,
 	isBoostableHost,
+	type ModManifest,
 	modProblem,
 	resolveInput,
 	type TabId,
@@ -138,6 +139,7 @@ type Sensitive =
 	| "download"
 	| "boosts"
 	| `site:${string}`
+	| `mod:${string}`
 
 /** Requests about a tab that do nothing on its page, so a sensitive site need not be asked about. */
 const OUTSIDE_THE_PAGE: ReadonlySet<string> = new Set(["tab_select", "tab_close", "tab_move"])
@@ -176,6 +178,27 @@ const boostSiteOf = (site: string) => boostHostOf(site.includes("://") ? site : 
  * a dialog cannot show more than this and still be read.
  */
 const CODE_SHOWN = 3000
+
+/**
+ * What an Allow Until Stopped for a mod covers: later versions of the same mod that reach no further.
+ * New code within that reach goes through unasked, which is what an agent iterating on a widget needs;
+ * a new site, page script, feed, custom UI or storage lifetime asks again.
+ */
+export const modReach = (manifest: ModManifest): `mod:${string}` =>
+	`mod:${JSON.stringify([
+		manifest.id,
+		manifest.content?.host ?? null,
+		Boolean(manifest.content?.js),
+		manifest.sidebar?.source?.url ?? null,
+		Boolean(manifest.ui ?? manifest.sidebar?.widget),
+		manifest.ui?.state ?? null,
+	])}`
+
+/** A mod's UI bundle for the question: its size, and as much of the start as a dialog can show. */
+export const bundleShown = (code: string) =>
+	code.length <= CODE_SHOWN
+		? `Custom UI code:\n${code}`
+		: `Custom UI code, ${code.length.toLocaleString("en")} characters. The first ${CODE_SHOWN.toLocaleString("en")}:\n${code.slice(0, CODE_SHOWN)}\n…`
 
 /** What an agent's boost would do, all of it, for the question asked before it is saved. */
 const boostDetail = (boost: Boost) => {
@@ -699,6 +722,18 @@ export const serveControl = Effect.gen(function* () {
 				if (manifest.content) yield* guardSite(`https://${manifest.content.host}/`)
 				if (source) yield* guardSite(source.url)
 				const { content, ...contributions } = manifest
+				const code = manifest.ui?.source ?? manifest.sidebar?.widget?.source
+				// The bundle is listed on its own below, cut to what a dialog can show.
+				const listed = {
+					...contributions,
+					...(manifest.ui && { ui: { ...manifest.ui, source: undefined } }),
+					...(manifest.sidebar?.widget && {
+						sidebar: {
+							...manifest.sidebar,
+							widget: { ...manifest.sidebar.widget, source: undefined },
+						},
+					}),
+				}
 				const detail = [
 					turnOn ? "Enabled" : "Disabled",
 					manifest.ui && "Runs custom Effect UI on the declared browser surfaces.",
@@ -712,7 +747,9 @@ export const serveControl = Effect.gen(function* () {
 					source ? `Reads ${source.url} every ${source.minutes} minutes while enabled.` : "",
 					content?.js ? `JavaScript run in each matching page:\n${content.js}` : "",
 					content?.css ? `CSS:\n${content.css}` : "",
-					JSON.stringify(contributions, null, 2),
+					JSON.stringify(listed, null, 2),
+					code ? bundleShown(code) : "",
+					"Allow Until Stopped lets agents keep updating this mod without asking until you press Stop, as long as it reaches the same sites, feed and storage.",
 				]
 					.filter(Boolean)
 					.join("\n")
@@ -721,16 +758,10 @@ export const serveControl = Effect.gen(function* () {
 						/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,
 						(char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
 					)
-				if (detail.length > 2 * CODE_SHOWN)
-					return yield* fail(
-						"Invalid",
-						"This mod is too long to review in a dialog. Shorten it or import the JSON in Settings.",
-					)
 				yield* ask(
-					"extensions",
+					modReach(manifest),
 					`Let an agent ${previous ? "replace" : "install"} Bark mod “${manifest.id}”?`,
 					detail,
-					false,
 				)
 				if (
 					browser.mods() !== mods ||
