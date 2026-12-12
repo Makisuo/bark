@@ -5,7 +5,7 @@
  * helpers and the Dock's app icon pictures.
  * The extension libraries stay external: they find their own preload scripts in `node_modules`.
  */
-import { widgetCss } from "@bark/mod-ui/theme"
+import { tablerLicense, widgetCss } from "@bark/mod-ui/theme"
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs"
 
 const external: Array<string> = ["electron", "electron-chrome-extensions", "electron-chrome-web-store"]
@@ -18,7 +18,7 @@ const builds = await Promise.all([
 		format: "iife",
 		minify: true,
 		naming: "widget-runtime.js",
-		banner: "/*! Tessera · Copyright 2026 David Granzin · https://github.com/MapleTechLabs/tessera/blob/v0.1.0/LICENSE */",
+		banner: `/*! Tessera · Copyright 2026 David Granzin · https://github.com/MapleTechLabs/tessera/blob/v0.2.0/LICENSE\n${tablerLicense}*/`,
 		define: {
 			"process.env.NODE_ENV": JSON.stringify("production"),
 			__TESSERA_CSS__: JSON.stringify(widgetCss),

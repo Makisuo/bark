@@ -10,7 +10,7 @@
 			"ignoreDependencies": ["@effect/language-service", "tsrs"]
 		},
 		"packages/mod-ui": {
-			"entry": ["examples/*/widget.ts"]
+			"entry": ["examples/*/widget.ts", "src/*.typetest.ts"]
 		},
 		"apps/shell": {
 			"entry": [

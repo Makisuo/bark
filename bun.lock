@@ -130,7 +130,7 @@
       "dependencies": {
         "@bark/protocol": "workspace:*",
         "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82",
-        "@mapletechlabs/tessera": "https://codeload.github.com/MapleTechLabs/tessera/tar.gz/d432c6e7d93ab269210cb549f135a1b712939400",
+        "@mapletechlabs/tessera": "https://codeload.github.com/MapleTechLabs/tessera/tar.gz/bbafac4350119ce7a376f15e1a59ad029c929027",
         "effect": "catalog:effect",
       },
       "devDependencies": {
@@ -349,7 +349,7 @@
 
     "@maple-dev/effect-sdk": ["@maple-dev/effect-sdk@0.17.2", "", { "peerDependencies": { "@effect/ui": "*", "effect": "^4.1.6" }, "optionalPeers": ["@effect/ui"] }, "sha512-ow8cSGfooTIweeU1f1cagXIdgXOVhKVtsa9WxUNNtTTDaxifxOWV4u4Qw2UvvigELQ0supmPr+qSrT1yxJ/RCg=="],
 
-    "@mapletechlabs/tessera": ["@mapletechlabs/tessera@https://codeload.github.com/MapleTechLabs/tessera/tar.gz/d432c6e7d93ab269210cb549f135a1b712939400", { "peerDependencies": { "@effect/ui": "*", "effect": "^4.1.6" }, "optionalPeers": ["@effect/ui"] }, "sha512-kACzMG74CpTAhX7YInb3MZ/aKGAuka89urjkwahFJwHNuN7HoRmpIJmWozlDid4XVxsgCZKY9TcBeDTWn1N3Dg=="],
+    "@mapletechlabs/tessera": ["@mapletechlabs/tessera@https://codeload.github.com/MapleTechLabs/tessera/tar.gz/bbafac4350119ce7a376f15e1a59ad029c929027", { "peerDependencies": { "@effect/ui": "*", "effect": "^4.1.6" }, "optionalPeers": ["@effect/ui"] }, "sha512-VENTd6oAGjYUU3SGA2yPCSPxnrzsCHmeLBrCSgI3FyKUYmEq4eo6Um93m4AlufYZa0u2Yj4uVoLfo6mBJlXR5w=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.7", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3" } }, "sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ=="],
 

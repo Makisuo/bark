@@ -111,9 +111,13 @@ export class MissingView extends Schema.TaggedError<MissingView, { readonly bran
 type ViewLayer = Layer.Layer<never, unknown, unknown>
 type Entry<T> = T extends ViewLayer ? T : T extends Readonly<Record<string, ViewLayer>> ? T[keyof T] : never
 
+// Infer each view first. Contextually typing inline mounts as ViewLayer widens their services to unknown.
+type ValidRoutes<V> =
+	V extends Views<ViewLayer> ? Record<Exclude<keyof V, keyof Views<ViewLayer>>, never> : never
+
 /** Keep the requirements and errors of every view, including named commands and windows. */
-export function routes<const V extends Views<ViewLayer>>(
-	views: V,
+export function routes<const V>(
+	views: V & ValidRoutes<V>,
 ): Layer.Layer<never, MissingView | Layer.Error<Entry<V[keyof V]>>, Host | Layer.Services<Entry<V[keyof V]>>>
 export function routes(views: Views<ViewLayer>) {
 	return Layer.unwrap(

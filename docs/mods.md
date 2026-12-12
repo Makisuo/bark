@@ -346,9 +346,18 @@ view: (h, { temperature, fahrenheit }) =>
 
 Bark includes `stack`, `spacer`, `divider`, `text`, `badge`, `progress`, `button` and
 `toggle`. Use `h.stack.axis("horizontal")` for a row. The host supplies the CSS,
-live colors and the check, minus and close glyphs. Other icon names have no artwork
-in this host yet. The builder types restrict each control to its semantic properties
-and events. Bark currently renders these screens in the same isolated web frame
+live colors and a bundled Tabler glyph for every typed icon name. Keep a label
+on an icon-only button so screen readers can announce its action.
+
+```ts
+h.button.label("Search").icon("search").iconOnly().on("press", Message.Search())
+```
+
+For a portable component, use `const compact = UI.subset(["button", "text"])` and
+`compact(options).make(...)` in place of `UI.component(options).make(...)`.
+The declared list is the set of builders the component requires. `Mod.screen`
+accepts subsets of Bark's controls and rejects components that declare additional
+builders, including the unrestricted Tessera vocabulary. Bark currently renders these screens in the same isolated web frame
 as HTML widgets.
 
 ### Compose an HTML view
@@ -430,7 +439,7 @@ Bark owns navigation, window creation and the command header. Each frame has a d
 that can send a shared value or request Back from a command. It has no shell command API.
 The SDK ships with this repository. The isolated widget runtime pins the Effect UI build
 used by Tessera independently of the browser UI. The runtime includes Tessera under
-[its own license](https://github.com/MapleTechLabs/tessera/blob/v0.1.0/LICENSE).
+[its own license](https://github.com/MapleTechLabs/tessera/blob/v0.2.0/LICENSE).
 
 ## Live data
 
