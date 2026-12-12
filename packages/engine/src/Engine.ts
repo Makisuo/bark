@@ -17,6 +17,7 @@
 import type {
 	AppLink,
 	Credentials,
+	ModProvider,
 	ProfileId,
 	Rect,
 	SitePermission,
@@ -529,6 +530,14 @@ export interface ExtensionAction {
 	readonly menu: boolean
 }
 export interface Extensions {
+	/** The extension implementing a Bark provider on this engine, or none if unsupported. */
+	readonly provider: (provider: ModProvider) =>
+		| {
+				readonly id: string
+				readonly setupPage: string
+				readonly helpUrl: string
+		  }
+		| undefined
 	readonly activate: (ui: Page, action: ExtensionAction) => Effect.Effect<void, ScriptFailed>
 
 	readonly list: () => ReadonlyArray<ExtensionInfo>

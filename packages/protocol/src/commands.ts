@@ -12,6 +12,8 @@ import { DownloadId } from "./downloads.ts"
 import { LittleArcId, LittleArcNavigation } from "./links.ts"
 import { FolderId } from "./folders.ts"
 import { AddressBarPlace } from "./sidebar.ts"
+import { MOD_STATE_LIMIT } from "./mod-state.ts"
+import { ModManifest, ModSurface } from "./mod.ts"
 import { LiveFolderId } from "./live-folders.ts"
 import { MediaAction } from "./media.ts"
 import { MenuId } from "./menu.ts"
@@ -217,6 +219,22 @@ export const ShellCommand = Schema.TaggedUnion({
 	ToggleGroupCollapsed: { id: GroupId },
 	/** Closes every tab in the group, and with them the group. */
 	CloseGroup: { id: GroupId },
+	/** Bark mods belong to the profile where the user reviewed them. */
+	SaveMod: { profile: ProfileId, manifest: ModManifest },
+	OpenModCommand: { profile: ProfileId, id: Schema.String, command: Schema.String, detach: Schema.Boolean },
+	BackModCommand: {},
+	SetModState: {
+		profile: ProfileId,
+		id: Schema.String,
+		instance: Schema.String,
+		value: Schema.String.check(Schema.isBetweenLength(1, MOD_STATE_LIMIT)),
+	},
+	SetModSurface: { profile: ProfileId, id: Schema.String, surface: ModSurface, visible: Schema.Boolean },
+	SetModEnabled: { profile: ProfileId, id: Schema.String, enabled: Schema.Boolean },
+	RemoveMod: { profile: ProfileId, id: Schema.String },
+	UseModProvider: { profile: ProfileId, id: Schema.String, action: Schema.Literals(["Install", "Open"]) },
+	RefreshMod: { profile: ProfileId, id: Schema.String },
+	OpenModLink: { profile: ProfileId, id: Schema.String, url: Schema.String },
 	/** Shows only the live folder's header, or its items again. */
 	ToggleLiveFolderCollapsed: { id: LiveFolderId },
 	/** Opens one of the live folder's items: the tab already on it, or a new one. */

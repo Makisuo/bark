@@ -20,6 +20,7 @@ import { events, type Event, type Transport } from "./transport.ts"
 import { makeView } from "./view.ts"
 
 const noExtensions: Extensions = {
+	provider: () => undefined,
 	list: () => [],
 	has: () => false,
 	icon: () => undefined,

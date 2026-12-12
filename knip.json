@@ -9,6 +9,9 @@
 			// Effect-patched build it runs. `@effect/language-service` is the plugin id `effect-tsgo` implements.
 			"ignoreDependencies": ["@effect/language-service", "tsrs"]
 		},
+		"packages/mod-ui": {
+			"entry": ["examples/*/widget.ts", "src/*.typetest.ts"]
+		},
 		"apps/shell": {
 			"entry": [
 				"src/main.ts",

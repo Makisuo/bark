@@ -39,9 +39,6 @@ const refresh = (partition: string, observer: Observer) => {
 			.catch(console.warn)
 	})
 }
-ipcRenderer.on("browserAction.update", () => {
-	for (const [partition, observer] of observers) refresh(partition, observer)
-})
 const observeAction = (
 	profile: ProfileId,
 	ephemeral: boolean,
@@ -85,12 +82,6 @@ const observeAction = (
 			.catch(console.warn)
 	}
 }
-contextBridge.exposeInMainWorld("browserAction", {
-	// BOUNDARY: only the trusted UI document receives this bridge.
-	activate: (partition: string, details: unknown) =>
-		ipcRenderer.invoke("crx-msg-remote", partition, "browserAction.activate", details),
-})
-
 const listen = (channel: string, listener: (payload: unknown) => void) => {
 	const handler = (_event: Electron.IpcRendererEvent, payload: unknown) => listener(payload)
 	ipcRenderer.on(channel, handler)
@@ -99,10 +90,21 @@ const listen = (channel: string, listener: (payload: unknown) => void) => {
 	}
 }
 
-contextBridge.exposeInMainWorld("bark", {
-	observeAction,
-	ready: () => ipcRenderer.send(Channel.ready),
-	send: (command: unknown) => ipcRenderer.send(Channel.command, command),
-	onState: (listener: (state: unknown) => void) => listen(Channel.state, listener),
-	onHistory: (listener: (history: unknown) => void) => listen(Channel.history, listener),
-})
+// Sandboxed widget frames must never receive either privileged bridge.
+if (process.isMainFrame) {
+	ipcRenderer.on("browserAction.update", () => {
+		for (const [partition, observer] of observers) refresh(partition, observer)
+	})
+	contextBridge.exposeInMainWorld("browserAction", {
+		// BOUNDARY: only the trusted UI document receives this bridge.
+		activate: (partition: string, details: unknown) =>
+			ipcRenderer.invoke("crx-msg-remote", partition, "browserAction.activate", details),
+	})
+	contextBridge.exposeInMainWorld("bark", {
+		observeAction,
+		ready: () => ipcRenderer.send(Channel.ready),
+		send: (command: unknown) => ipcRenderer.send(Channel.command, command),
+		onState: (listener: (state: unknown) => void) => listen(Channel.state, listener),
+		onHistory: (listener: (history: unknown) => void) => listen(Channel.history, listener),
+	})
+}

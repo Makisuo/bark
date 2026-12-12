@@ -71,6 +71,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	appearance: "Light",
 	downloads: [],
 	groups: [],
+	mods: [],
 	liveFolders: [],
 	archive: { after: "12Hours", tabs: [] },
 	closedTabs: 0,

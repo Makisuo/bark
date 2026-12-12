@@ -1,0 +1,14 @@
+{
+	"manifestVersion": 1,
+	"id": "example.weather",
+	"name": "Lisbon",
+	"sidebar": {
+		"position": "belowPins",
+		"widget": { "height": 86 },
+		"source": {
+			"url": "https://api.open-meteo.com/v1/forecast?latitude=38.72&longitude=-9.14&current=temperature_2m,wind_speed_10m",
+			"minutes": 30
+		},
+		"rows": [{ "text": "{current.temperature_2m}" }, { "text": "{current.wind_speed_10m} km/h wind" }]
+	}
+}

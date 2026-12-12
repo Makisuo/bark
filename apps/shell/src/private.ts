@@ -75,6 +75,7 @@ export const agentView = (state: BrowserState, hidden: PrivateParts): BrowserSta
 		...general,
 		tabs: [],
 		activeTabId: null,
+		mods: [],
 		extensions: [],
 		overlay: null,
 		site: null,

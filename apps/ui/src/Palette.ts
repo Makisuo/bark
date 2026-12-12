@@ -11,11 +11,13 @@
  * on, so opening only turns on `open` and the compositor animates layers that are already rasterized.
  * Inserted on open instead, its first frame had to lay out and paint the whole panel, and missed.
  */
+import { styled } from "@bark/mod-ui/html-style"
 import {
 	type ActionId,
 	BrowserState,
 	History,
 	paletteModeOf,
+	modCommand,
 	privateOnScreen,
 	searchEngineLabel,
 	ShellCommand,
@@ -23,6 +25,7 @@ import {
 import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Layer, Match, Schema, Stream } from "effect"
+import { ModFrame } from "./app/Widget.ts"
 import { Favicon, type Glyph, Icon } from "./Icon.ts"
 import { isMac } from "./keys.ts"
 import { Shortcut } from "./SheetControls.ts"
@@ -57,6 +60,8 @@ const PaletteMessage = UiSchema.TaggedEnum({
 	HoveredResult: { index: Schema.Int, at: Point },
 	ClickedResult: { index: Schema.Int },
 	PressedOutside: {},
+	BackMod: {},
+	DetachMod: {},
 	CompletedWaitForExit: {},
 })
 
@@ -258,6 +263,16 @@ const commandFor = (item: PaletteItem, browser: BrowserState): ShellCommand => {
 				Match.exhaustive,
 			),
 		RestoreTab: ({ tab: archived }) => ShellCommand.cases.RestoreArchivedTab.make({ id: archived.id }),
+		ModProvider: ({ id, action }) =>
+			ShellCommand.cases.UseModProvider.make({ profile: browser.activeProfileId, id, action }),
+		ModView: ({ id, command }) =>
+			ShellCommand.cases.OpenModCommand.make({
+				profile: browser.activeProfileId,
+				id,
+				command,
+				detach: false,
+			}),
+		ModCommand: ({ url }) => open(url),
 		OpenHistory: ({ entry }) => open(entry.url),
 		RunAction: ({ action }) => ShellCommand.cases.RunAction.make({ id: action.id }),
 	})
@@ -273,7 +288,16 @@ const changedBrowserState = PaletteDef.update("ChangedBrowserState", ($, { state
 					waitForExit(PALETTE_EXIT_MS, PaletteMessage.CompletedWaitForExit()),
 				)
 	}
-	if (mode === before) return $.evolve({ browser: state })
+	if (mode === before) {
+		const previous = $.model.browser?.overlay
+		const next = $.evolve({ browser: state })
+		return previous?._tag === "Palette" &&
+			previous.mod &&
+			state.overlay?._tag === "Palette" &&
+			!state.overlay.mod
+			? next.run(HtmlCommand.focus(QueryInput, silent))
+			: next
+	}
 	// Opened, or switched between Cmd+T and Cmd+L: start over, with the active tab's URL selected for Cmd+L.
 	// Opened again mid-fade, the fade turns around from wherever it got to.
 	return $.evolve({
@@ -351,6 +375,24 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 			h.span.class("palette-detail").children(displayAddress(entry.url)),
 			h.span.class("palette-hint").children(destination),
 		],
+		ModProvider: ({ title }) => [
+			Icon(h, "key"),
+			h.span.class("palette-title").children(title),
+			h.span.class("palette-detail"),
+			h.span.class("palette-hint").children("Browser extension"),
+		],
+		ModView: ({ title, name }) => [
+			Icon(h, "puzzle"),
+			h.span.class("palette-title").children(title),
+			h.span.class("palette-detail").children(name),
+			h.span.class("palette-hint").children("Open command", Icon(h, "chevron-right")),
+		],
+		ModCommand: ({ title, name, url }) => [
+			Icon(h, "puzzle"),
+			h.span.class("palette-title").children(title),
+			h.span.class("palette-detail").children(displayAddress(url)),
+			h.span.class("palette-hint").children(name),
+		],
 		RunAction: ({ action, title }) => [
 			Icon(h, GLYPHS[action.id]),
 			h.span.class("palette-title").children(title),
@@ -393,6 +435,69 @@ const Results = (h: H, model: PaletteModel, browser: BrowserState) => {
 		)
 }
 
+const NewTabViews = (h: H, browser: BrowserState) => {
+	const views = browser.mods.flatMap((mod) => {
+		const view = mod.manifest.ui?.newTab
+		if (!view || !mod.enabled || mod.hidden?.includes("newTab")) return []
+		return [
+			h.section
+				.key(mod.manifest.id)
+				.children(
+					h.h2.class("palette-heading").children(mod.manifest.name),
+					ModFrame(h, browser.activeProfileId, mod, "newTab", { height: view.height + "px" }),
+				),
+		]
+	})
+	return views.length ? h.div.class("new-tab-mods").children(views) : null
+}
+
+const CommandView = (h: H, browser: BrowserState, route: { id: string; command: string }, open: boolean) => {
+	const mod = browser.mods.find((each) => each.manifest.id === route.id)
+	const entry = modCommand(mod, route.command)
+	return [
+		styled(h.div, { layout: "row", gap: "md", height: 48, foreground: "text", font: "body" })
+			.class("mod-command-header")
+			.on("keydown", ({ key }) => (key === "Escape" ? PaletteMessage.BackMod() : undefined))
+			.children(
+				h.button
+					.class("icon-button")
+					.attrs({
+						"aria-label": "Back to commands",
+						title: "Back to commands",
+					})
+					.on("click", PaletteMessage.BackMod())
+					.children(Icon(h, "back")),
+				styled(h.span, { foreground: "muted" })
+					.class("mod-command-owner")
+					.children(mod?.manifest.name ?? "Bark mods"),
+				Icon(h, "chevron-right"),
+				h.strong.children(entry?.title ?? "Command unavailable"),
+				h.span.class("mod-command-space"),
+				entry &&
+					h.button
+						.class("icon-button")
+						.attrs({
+							"aria-label": "Pop out command",
+							title: "Pop out command",
+						})
+						.on("click", PaletteMessage.DetachMod())
+						.children(Icon(h, "expand")),
+				h.button
+					.class("icon-button")
+					.attrs({
+						"aria-label": "Close command",
+						title: "Close command",
+					})
+					.on("click", PaletteMessage.PressedOutside())
+					.children(Icon(h, "close")),
+			),
+		open &&
+			mod &&
+			entry &&
+			ModFrame(h, browser.activeProfileId, mod, "command", { height: entry.height + "px" }, entry.id),
+	]
+}
+
 /** The palette without its services, which a test provides. */
 export const PaletteNoDeps = PaletteDef.make({
 	init: () => ({
@@ -424,6 +529,20 @@ export const PaletteNoDeps = PaletteDef.make({
 			const command = pick($.model, index)
 			return command === undefined ? $.model : $.run(command)
 		},
+		BackMod: ($) => $.run(send(ShellCommand.cases.BackModCommand.make({}))),
+		DetachMod: ($) => {
+			const browser = $.model.browser
+			if (browser?.overlay?._tag !== "Palette" || !browser.overlay.mod) return $.model
+			return $.run(
+				send(
+					ShellCommand.cases.OpenModCommand.make({
+						...browser.overlay.mod,
+						profile: browser.activeProfileId,
+						detach: true,
+					}),
+				),
+			)
+		},
 		PressedOutside: ($) => {
 			if (isOpen($.model)) return $.run(closeOverlay)
 			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
@@ -449,7 +568,8 @@ export const PaletteNoDeps = PaletteDef.make({
 	view: (h, model) => {
 		const browser = shownOf(model)
 		const open = isOpen(model)
-		const completion = open ? completionOf(model) : null
+		const route = browser?.overlay?._tag === "Palette" ? browser.overlay.mod : undefined
+		const completion = open && !route ? completionOf(model) : null
 		return h.div
 			.class("palette-layer", open ? "open" : model.leaving !== null && "leaving")
 			.style(themeStyle(shownTheme(browser).backdrop))
@@ -461,66 +581,84 @@ export const PaletteNoDeps = PaletteDef.make({
 						.attrs({ role: "dialog", "aria-label": "Command Bar" })
 						.attr("inert", open ? undefined : "")
 						.children(
-							h.label.class("palette-field").children(
-								Icon(h, "search"),
-								h.span.class("palette-input").children(
-									completion !== null &&
-										h.span
-											.class("palette-completion")
-											.attr("aria-hidden", "true")
-											.children(
-												h.span.class("palette-typed").children(model.query),
-												h.span
-													.class("palette-rest")
-													.children(completion.text.slice(model.query.length)),
+							route
+								? CommandView(h, browser, route, open)
+								: [
+										h.label.class("palette-field").children(
+											Icon(h, "search"),
+											h.span.class("palette-input").children(
+												completion !== null &&
+													h.span
+														.class("palette-completion")
+														.attr("aria-hidden", "true")
+														.children(
+															h.span
+																.class("palette-typed")
+																.children(model.query),
+															h.span
+																.class("palette-rest")
+																.children(
+																	completion.text.slice(model.query.length),
+																),
+														),
+												// Keyed: unkeyed siblings are matched by position, so the completion
+												// appearing before it would take its place and a new, unfocused input
+												// would be made mid-typing.
+												h.input
+													.key("query")
+													.ref(QueryInput)
+													.attrs({
+														type: "text",
+														role: "combobox",
+														"aria-label": "Search or enter URL",
+														"aria-autocomplete": "list",
+														"aria-expanded": "true",
+														"aria-controls": "palette-results",
+														"aria-activedescendant": `palette-result-${model.highlighted}`,
+														// The Private profile says so where its pages are opened.
+														placeholder: privateOnScreen(browser)
+															? "Search Privately or Enter URL…"
+															: "Search or Enter URL…",
+														spellcheck: "false",
+														autocomplete: "off",
+													})
+													.value(model.query)
+													.on("input", ({ value, inputType }) =>
+														PaletteMessage.UpdatedQuery({ value, inputType }),
+													)
+													.on(
+														"keydown",
+														({
+															key,
+															composing,
+															selectionStart,
+															selectionEnd,
+														}) => {
+															if (composing) return undefined
+															const atEnd =
+																selectionStart === model.query.length &&
+																selectionEnd === model.query.length
+															if (
+																completion !== null &&
+																(key === "Tab" ||
+																	(key === "ArrowRight" && atEnd))
+															) {
+																return PaletteMessage.AcceptedCompletion()
+															}
+															return HANDLED_KEYS.has(key)
+																? PaletteMessage.PressedKey({ key })
+																: undefined
+														},
+														{ preventDefault: true },
+													),
 											),
-									// Keyed: unkeyed siblings are matched by position, so the completion
-									// appearing before it would take its place and a new, unfocused input
-									// would be made mid-typing.
-									h.input
-										.key("query")
-										.ref(QueryInput)
-										.attrs({
-											type: "text",
-											role: "combobox",
-											"aria-label": "Search or enter URL",
-											"aria-autocomplete": "list",
-											"aria-expanded": "true",
-											"aria-controls": "palette-results",
-											"aria-activedescendant": `palette-result-${model.highlighted}`,
-											// The Private profile says so where its pages are opened.
-											placeholder: privateOnScreen(browser)
-												? "Search Privately or Enter URL…"
-												: "Search or Enter URL…",
-											spellcheck: "false",
-											autocomplete: "off",
-										})
-										.value(model.query)
-										.on("input", ({ value, inputType }) =>
-											PaletteMessage.UpdatedQuery({ value, inputType }),
-										)
-										.on(
-											"keydown",
-											({ key, composing, selectionStart, selectionEnd }) => {
-												if (composing) return undefined
-												const atEnd =
-													selectionStart === model.query.length &&
-													selectionEnd === model.query.length
-												if (
-													completion !== null &&
-													(key === "Tab" || (key === "ArrowRight" && atEnd))
-												) {
-													return PaletteMessage.AcceptedCompletion()
-												}
-												return HANDLED_KEYS.has(key)
-													? PaletteMessage.PressedKey({ key })
-													: undefined
-											},
-											{ preventDefault: true },
 										),
-								),
-							),
-							Results(h, model, browser),
+										open &&
+											!model.query &&
+											paletteModeOf(browser) === "NewTab" &&
+											NewTabViews(h, browser),
+										Results(h, model, browser),
+									],
 						),
 				],
 			)

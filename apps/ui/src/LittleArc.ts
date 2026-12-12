@@ -19,6 +19,7 @@ import {
 import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Layer, Schema, Stream } from "effect"
+import { ModStrip } from "./app/Widget.ts"
 import { Icon } from "./Icon.ts"
 import { isMac, shortcutKeys } from "./keys.ts"
 import { Spark } from "./Spark.ts"
@@ -32,6 +33,7 @@ const LittleArcProps = Schema.Struct({ id: LittleArcId })
 
 const LittleArcMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
+	ClickedMod: { id: Schema.String, command: Schema.String },
 	ClickedBack: {},
 	ClickedForward: {},
 	ClickedReload: {},
@@ -91,7 +93,7 @@ const Site = (h: H, page: LittleArcPage, said: Toast | null) =>
 			.children(said !== null && Said(h, said)),
 	)
 
-const Toolbar = (h: H, page: LittleArcPage, said: Toast | null, mac: boolean) =>
+const Toolbar = (h: H, browser: BrowserState, page: LittleArcPage, said: Toast | null, mac: boolean) =>
 	h.div
 		.class("little-arc-toolbar", !mac && "windows-caption")
 		.style({ height: `${LITTLE_ARC_TOOLBAR_HEIGHT}px` })
@@ -115,6 +117,7 @@ const Toolbar = (h: H, page: LittleArcPage, said: Toast | null, mac: boolean) =>
 				.on("click", LittleArcMessage.ClickedReload())
 				.children(Icon(h, "reload")),
 			Site(h, page, said),
+			ModStrip(h, browser, "littleArc", (id, command) => LittleArcMessage.ClickedMod({ id, command })),
 			h.button
 				.class("icon-button")
 				.attrs({ title: "Copy Link", "aria-label": "Copy Link" })
@@ -147,6 +150,19 @@ export const LittleArc = LittleArcDef.make({
 			const toast = state.littleArcs.find((each) => each.id === $.props.id)?.toast ?? null
 			return $.evolve({ browser: state, said: toast ?? $.model.said })
 		},
+		ClickedMod: ($, { id, command }) =>
+			$.model.browser === null
+				? $.model
+				: $.run(
+						send(
+							ShellCommand.cases.OpenModCommand.make({
+								profile: $.model.browser.activeProfileId,
+								id,
+								command,
+								detach: true,
+							}),
+						),
+					),
 		ClickedBack: ($) => $.run(navigate($.props.id, "Back")),
 		ClickedForward: ($) => $.run(navigate($.props.id, "Forward")),
 		ClickedReload: ($) => $.run(navigate($.props.id, "Reload")),
@@ -174,7 +190,9 @@ export const LittleArc = LittleArcDef.make({
 			.style(themeStyle(shownTheme(themed).backdrop))
 			.children(
 				h.div.class("backdrop"),
-				page !== undefined && Toolbar(h, page, model.said, isMac(browser)),
+				browser !== null &&
+					page !== undefined &&
+					Toolbar(h, browser, page, model.said, isMac(browser)),
 			)
 	},
 }).pipe(Component.provide(SendShellCommand.layer.pipe(Layer.provideMerge(ShellBridge.layer))))

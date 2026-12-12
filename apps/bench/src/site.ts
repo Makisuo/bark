@@ -10,6 +10,7 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
 import { Context, Effect, Layer } from "effect"
 import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http"
 import { createServer } from "node:http"
+import { modFixture } from "./mod-fixture.ts"
 
 const COLORS = ["#e5484d", "#3e63dd", "#30a46c", "#f76b15", "#8e4ec6", "#12a594", "#d6409f", "#ffc53d"]
 
@@ -42,6 +43,11 @@ const routes = HttpRouter.use((router) =>
 	Effect.all([
 		router.add(
 			"GET",
+			"/mods/:n",
+			HttpRouter.params.pipe(Effect.map(({ n }) => HttpServerResponse.html(modFixture(pageNumber(n))))),
+		),
+		router.add(
+			"GET",
 			"/page/:n",
 			HttpRouter.params.pipe(Effect.map(({ n }) => HttpServerResponse.html(page(pageNumber(n))))),
 		),
@@ -65,6 +71,8 @@ export class TestSite extends Context.Service<TestSite>()("bench/TestSite", {
 			address._tag === "UnixPathAddress" ? 0 : address.port,
 		)
 		return {
+			modUrl: (run: number, matching: boolean) =>
+				`http://${matching ? "mods" : "other"}.localhost:${port}/mods/${run}`,
 			/** The URL of page `n`, on a site of its own. */
 			url: (n: number) => `http://s${n}.localhost:${port}/page/${n}`,
 		}

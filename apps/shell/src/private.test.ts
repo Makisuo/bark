@@ -100,6 +100,7 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 		{ id: GroupId.make("g1"), name: "Mine", color: "Blue", collapsed: false, tabs: [personal.id] },
 		{ id: GroupId.make("g2"), name: "Theirs", color: "Red", collapsed: false, tabs: [hidden.id] },
 	],
+	mods: [],
 	liveFolders: [],
 	archive: { after: "12Hours", tabs: [] },
 	closedTabs: 2,

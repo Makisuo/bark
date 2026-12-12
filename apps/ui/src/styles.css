@@ -11403,3 +11403,430 @@ button.arc-card:disabled:active {
 	border-radius: 2px;
 	font: 9px/12px system-ui;
 }
+
+.sidebar-mod {
+	margin: 2px 0 6px;
+}
+.mod-widget iframe {
+	-webkit-app-region: no-drag;
+	display: block;
+	width: 100%;
+	height: 100%;
+	border: 0;
+}
+.mod-header {
+	padding: 0 2px 0 6px;
+	min-height: 24px;
+}
+.mod-header .live-folder-name {
+	flex: 1;
+}
+.mod-row {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	width: 100%;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	padding: 4px 6px;
+	border-radius: 7px;
+	text-align: left;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+	line-height: 18px;
+}
+button.mod-row:hover {
+	background: var(--hover);
+}
+button.mod-row:focus-visible {
+	outline: 2px solid var(--accent);
+}
+.mod-editor {
+	display: grid;
+	gap: 10px;
+	padding: 12px;
+}
+.mod-editor textarea {
+	width: 100%;
+	height: 198px;
+	background: var(--card);
+}
+.mod-editor .settings-row-control {
+	justify-content: flex-end;
+}
+.mod-editor .settings-row-detail,
+.mod-settings .settings-row-text {
+	overflow-wrap: anywhere;
+}
+
+.mod-provider {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	padding: 0 10px;
+	margin: 2px 0 6px;
+	height: 36px;
+	color: var(--text);
+	background: var(--key);
+	border-radius: 10px;
+	font-size: 13px;
+	font-weight: 550;
+}
+.mod-provider > span:nth-child(2) {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.mod-provider .icon-key {
+	color: var(--accent);
+	width: 18px;
+	height: 18px;
+}
+.mod-provider .icon-chevron-right {
+	margin-left: auto;
+	width: 14px;
+	height: 14px;
+	color: var(--text-muted);
+}
+.mod-provider:hover {
+	background: var(--hover);
+}
+.mod-provider:focus-visible {
+	outline: 2px solid var(--accent);
+}
+.mod-provider:disabled {
+	opacity: 0.65;
+}
+
+/* Bark Store. The catalog and the installed list share the profile's Settings sheet. */
+.mod-tabs,
+.mod-section-line,
+.mod-companion {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+	margin-bottom: 14px;
+}
+.mod-tabs .settings-segment {
+	height: 28px;
+	padding-inline: 12px;
+	font-variant-numeric: tabular-nums;
+}
+.mod-custom,
+.mod-back,
+.mod-source,
+.mod-access,
+.mod-command {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+}
+.mod-tabs .settings-button,
+.mod-detail .settings-button {
+	height: 30px;
+}
+.mod-custom .icon,
+.mod-back .icon,
+.mod-detail .icon:not(.settings-tile .icon),
+.mod-listing-action .icon,
+.mod-header > .icon {
+	width: 15px;
+	height: 15px;
+	flex-shrink: 0;
+}
+.mod-search {
+	margin: 0 0 17px;
+	background: var(--key);
+	box-shadow: none;
+	padding-right: 6px;
+}
+.mod-section-line {
+	margin-bottom: 8px;
+	font-size: 11.5px;
+	color: var(--text-muted);
+}
+.mod-section-line h3 {
+	margin: 0;
+	font-size: 12px;
+	color: var(--text);
+}
+.mod-catalog {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+	gap: 8px;
+}
+.mod-listing {
+	display: flex;
+	align-items: flex-start;
+	text-align: start;
+	gap: 10px;
+	padding: 10px 11px 9px 13px;
+	background: var(--key);
+	color: var(--text);
+	border-radius: 12px;
+	min-width: 0;
+	transition: background-color 120ms ease-out;
+}
+.mod-listing:hover {
+	background: var(--hover);
+}
+.mod-listing:active {
+	background: var(--pressed);
+}
+.mod-listing:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+.mod-listing .settings-tile {
+	width: 34px;
+	height: 34px;
+	border-radius: 10px;
+}
+.mod-listing .settings-tile .icon {
+	width: 20px;
+	height: 20px;
+}
+.mod-copy {
+	display: grid;
+	flex: 1;
+	gap: 2px;
+	min-width: 0;
+}
+.mod-name {
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 18px;
+}
+.mod-listing-action {
+	display: grid;
+	place-items: center;
+	margin-top: -2px;
+	width: 23px;
+	height: 23px;
+	border-radius: 50%;
+	background: var(--card);
+	color: var(--text);
+}
+.mod-listing-action.installed {
+	color: var(--text-muted);
+	background: transparent;
+}
+.mod-listing:hover .mod-listing-action:not(.installed) {
+	background: var(--accent);
+	color: white;
+}
+.mod-back {
+	margin: 0 0 10px -8px;
+}
+.mod-detail {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 14px;
+	padding: 18px;
+	overflow-wrap: anywhere;
+}
+.mod-detail .settings-store-head,
+.mod-site {
+	width: 100%;
+}
+.mod-description,
+.mod-detail h3 {
+	margin: 0;
+}
+.mod-description {
+	font-size: 13px;
+	line-height: 1.55;
+	text-wrap: pretty;
+}
+.mod-access,
+.mod-command,
+.mod-site {
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--text-muted);
+}
+.mod-access {
+	padding-top: 13px;
+	border-top: 1px solid var(--line);
+	width: 100%;
+}
+.mod-site .settings-store-field {
+	margin-top: 5px;
+}
+.mod-companion {
+	padding: 12px 14px;
+	background: var(--key);
+	border-radius: 10px;
+}
+.mod-empty {
+	display: grid;
+	justify-items: center;
+	gap: 12px;
+}
+.mod-empty .icon {
+	width: 30px;
+	height: 30px;
+}
+.mod-header > .icon {
+	color: var(--accent);
+}
+.mod-header .icon-sun {
+	color: light-dark(#a85b0c, #ffce7b);
+}
+.mod-header .live-folder-key .icon {
+	width: 14px;
+	height: 14px;
+}
+.mod-pending {
+	color: var(--text-muted);
+}
+.mod-list .mod-row + .mod-row {
+	margin-top: 3px;
+}
+.mod-list .mod-row {
+	position: relative;
+	padding-inline-start: 24px;
+	counter-increment: headline;
+}
+.mod-list {
+	counter-reset: headline;
+}
+.mod-list .mod-row::before {
+	content: counter(headline);
+	position: absolute;
+	left: 7px;
+	color: var(--text-muted);
+	font-size: 11px;
+	font-weight: 550;
+}
+
+/* Compact mod views share a bounded strip, leaving window controls and navigation in Bark's hands. */
+.mod-strip,
+.mod-compact,
+.mod-expand,
+.mod-command-header {
+	-webkit-app-region: no-drag;
+}
+.mod-strip,
+.mod-expand {
+	display: flex;
+	align-items: center;
+}
+.mod-strip {
+	max-width: min(240px, 24vw);
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: none;
+	gap: 4px;
+}
+.sidebar .address .mod-strip {
+	max-width: 35%;
+}
+.little-arc-toolbar .mod-strip {
+	max-width: 20%;
+}
+.mod-expand {
+	border: 0;
+	border-radius: 6px;
+	height: 26px;
+	padding: 0 3px;
+	background: transparent;
+	color: var(--text-muted);
+}
+.mod-expand:hover {
+	background: var(--hover);
+	color: var(--text);
+}
+.mod-expand .icon {
+	width: 13px;
+	height: 13px;
+}
+.mod-command-header {
+	flex: none;
+	padding: 0 12px;
+	border-bottom: 1px solid var(--line);
+}
+.mod-command-header > .icon {
+	width: 12px;
+	height: 12px;
+	color: var(--text-muted);
+	flex: none;
+}
+.mod-command-header strong,
+.mod-command-owner {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.mod-command-space {
+	flex: 1;
+}
+.mod-widget-command {
+	min-height: 0;
+}
+.mod-titlebar {
+	height: 44px;
+	padding: 0 14px 0 84px;
+	line-height: 44px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 12px;
+	font-weight: 600;
+	-webkit-app-region: drag;
+}
+.mod-titlebar.windows-caption {
+	padding: 0 144px 0 14px;
+}
+.mod-window {
+	width: 100vw;
+	height: 100vh;
+	background: var(--backdrop);
+	color: var(--text);
+}
+.new-tab-mods {
+	max-height: min(185px, 24vh);
+	overflow: auto;
+	flex: none;
+	padding: 0 12px 6px;
+	border-top: 1px solid var(--line);
+}
+.new-tab-mods:empty {
+	display: none;
+}
+.mod-surfaces {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-top: 3px;
+}
+.mod-surface {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	border: 0;
+	background: var(--key);
+	color: var(--text-muted);
+	font-size: 11px;
+	border-radius: 6px;
+	min-height: 23px;
+	padding: 2px 6px;
+}
+.mod-surface[aria-pressed="true"] {
+	background: var(--card);
+	color: var(--text);
+}
+.mod-surface:hover {
+	background: var(--hover);
+}
+.mod-surface .icon {
+	width: 12px;
+	height: 12px;
+}
+
+.mod-surface[aria-pressed="false"] .icon {
+	visibility: hidden;
+}

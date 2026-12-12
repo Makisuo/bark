@@ -11,6 +11,8 @@ import { Spark } from "../Spark.ts"
 import { activeTab, displayAddress } from "../tabs.ts"
 import { addressPath, barStyle } from "../top-bar.ts"
 import { AllMenusButton, appMenuButton, AppMessage, AppModel, type H, SiteControlsButton } from "./def.ts"
+import { ModStrip } from "./Widget.ts"
+
 const IconButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
 	h.button
 		.class("icon-button")
@@ -187,29 +189,36 @@ export const ReloadButton = (h: H, model: AppModel, look: "icon-button" | "addre
 		.disabled(activeTab(model.browser) === undefined)
 		.children(Icon(h, "reload").key(`reload-${model.reloads}`))
 
-const PinnedExtensions = (h: H, browser: BrowserState) =>
-	h.div.class("extensions").children(
-		browser.extensions
-			.filter((e) => e.pinned)
-			.map((e) =>
-				h.button
-					.key(e.id)
-					.class("extension-action")
-					.attrs({ "aria-label": e.name, title: e.name })
-					.onMount(
-						ExtensionButton({
-							id: e.id,
-							profile: browser.activeProfileId,
-							ephemeral: browser.profiles.some(
-								(p) => p.id === browser.activeProfileId && p.private,
-							),
-							sidebar: browser.addressBar === "Sidebar",
-							toolbar: true,
-						}),
-					)
-					.children(h.img.attrs({ alt: "" }), h.span.class("extension-badge")),
-			),
-	)
+const PinnedExtensions = (h: H, browser: BrowserState) => [
+	ModStrip(h, browser, "toolbar", (id, command) =>
+		AppMessage.ClickedModCommand({ profile: browser.activeProfileId, id, command }),
+	),
+	h.div
+		.key("pinned-extensions")
+		.class("extensions")
+		.children(
+			browser.extensions
+				.filter((e) => e.pinned)
+				.map((e) =>
+					h.button
+						.key(e.id)
+						.class("extension-action")
+						.attrs({ "aria-label": e.name, title: e.name })
+						.onMount(
+							ExtensionButton({
+								id: e.id,
+								profile: browser.activeProfileId,
+								ephemeral: browser.profiles.some(
+									(p) => p.id === browser.activeProfileId && p.private,
+								),
+								sidebar: browser.addressBar === "Sidebar",
+								toolbar: true,
+							}),
+						)
+						.children(h.img.attrs({ alt: "" }), h.span.class("extension-badge")),
+				),
+		),
+]
 
 /** The address's box, wherever it is, lit while the page loads and marked while the palette edits it. */
 const Address = (h: H, browser: BrowserState | null, place: AddressBarPlace) =>

@@ -3,6 +3,7 @@ import { runInNewContext } from "node:vm"
 import { describe, expect, it } from "vitest"
 import {
 	applyCssScript,
+	pageChanges,
 	boostCss,
 	runJsScript,
 	savedBoosts,
@@ -168,5 +169,38 @@ describe("runJsScript", () => {
 		page.run(runJsScript("ran = 5 // set it"))
 		await Promise.resolve()
 		expect(page.context.ran).toBe(5)
+	})
+})
+
+describe("pageChanges", () => {
+	it("composes independent mods with the closest site boost exactly once per document", () => {
+		const page = frame()
+		const installed = (id: string, enabled: boolean) => ({
+			enabled,
+			manifest: {
+				manifestVersion: 1 as const,
+				id,
+				name: id,
+				content: {
+					host: "example.com",
+					css: `.${id} {}`,
+					js: "ran += 1",
+				},
+			},
+		})
+		const mods = [installed("first", true), installed("off", false), installed("second", true)]
+		const changes = pageChanges(
+			[boost({ css: "body {}", js: "ran += 10" })],
+			mods,
+			"https://docs.example.com/",
+		)
+		expect(changes.css).toBe("body {}\n.first {}\n.second {}")
+		for (const { key, js } of changes.scripts) {
+			page.run(runJsScript(js, key))
+			page.run(runJsScript(js, key))
+		}
+		expect(page.context.ran).toBe(12)
+		expect(pageChanges([], mods, "https://notexample.com/")).toEqual({ css: "", scripts: [] })
+		expect(pageChanges([], mods, "file:///example.com")).toEqual({ css: "", scripts: [] })
 	})
 })

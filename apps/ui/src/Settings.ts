@@ -9,6 +9,7 @@
  */
 import {
 	ActionId,
+	ModSurface,
 	actionAvailable,
 	APP_ICONS,
 	AppIcon,
@@ -29,6 +30,12 @@ import {
 	ExtensionInstall,
 	extensionIdOf,
 	MIN_WINDOW_OPACITY,
+	type ModManifest,
+	boostHostOf,
+	ONE_PASSWORD_MOD,
+	providerControl,
+	parseMod,
+	modProblem,
 	modeOf,
 	type Profile,
 	ProfileId,
@@ -46,7 +53,8 @@ import {
 } from "@bark/protocol"
 import { Component, Subscription, UiSchema, type View } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Layer, Match, Schema, Stream } from "effect"
+import { listingFor, searchStore, storeManifest } from "./mods/store.ts"
+import { Layer, Match, Result, Schema, Stream } from "effect"
 import { type Glyph, Icon, ProfileMark } from "./Icon.ts"
 import { isMac, shortcutText } from "./keys.ts"
 import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
@@ -148,6 +156,15 @@ const ENGINE_CHOICES: ReadonlyArray<{ readonly name: SearchEngine["_tag"]; reado
 ]
 const isEngineName = Schema.is(Schema.Literals(ENGINE_CHOICES.map(({ name }) => name)))
 
+const ExtensionPage = Schema.Literals(["Store", "Library", "Chrome"])
+const storeDefaults = {
+	extensionPage: "Store" as const,
+	storeQuery: "",
+	listing: null,
+	modHost: "",
+	modDraft: null,
+}
+
 const SettingsMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
 	ClickedSection: { section: SettingsSection },
@@ -164,6 +181,17 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	UpdatedProfileName: { id: ProfileId, value: Schema.String },
 	PressedProfileNameKey: { key: Schema.String },
 	BlurredProfileName: {},
+	ChangedExtensionPage: { page: ExtensionPage },
+	SearchedMods: { value: Schema.String },
+	ViewedListing: { id: Schema.NullOr(Schema.String) },
+	ChangedModHost: { value: Schema.String },
+	InstalledListing: { profile: ProfileId, id: Schema.String },
+	EditedMod: { value: Schema.NullOr(Schema.String) },
+	ClickedSaveMod: {},
+	ClickedProvider: { profile: ProfileId, id: Schema.String, action: Schema.Literals(["Install", "Open"]) },
+	ToggledSurface: { profile: ProfileId, id: Schema.String, surface: ModSurface, visible: Schema.Boolean },
+	ToggledMod: { profile: ProfileId, id: Schema.String, enabled: Schema.Boolean },
+	RemovedMod: { profile: ProfileId, id: Schema.String },
 	ClickedExtensionPin: { id: Schema.String },
 	UpdatedExtensionInput: { value: Schema.String },
 	PressedExtensionInputEnter: {},
@@ -203,6 +231,11 @@ const SettingsModel = Schema.Struct({
 	nameDraft: Schema.NullOr(NameDraft),
 	/** What is typed or pasted in the field that installs an extension by its link or id. */
 	extensionInput: Schema.String,
+	extensionPage: ExtensionPage,
+	storeQuery: Schema.String,
+	listing: Schema.NullOr(Schema.String),
+	modHost: Schema.String,
+	modDraft: Schema.NullOr(Schema.String),
 	/** The extension whose Remove was clicked once, which asks to be clicked again. */
 	removing: Schema.NullOr(Schema.String),
 	/** A custom search's template as it is being typed, saved with Return or Save; `null` while not. */
@@ -880,8 +913,395 @@ const PopularCard = (h: H, browser: BrowserState, pick: (typeof POPULAR_EXTENSIO
 	)
 }
 
+const modDetails = (manifest: ModManifest, installed = false) => {
+	if (manifest.provider)
+		return "Adds a sidebar button and a palette command. The official extension handles sign-in and autofill."
+	const source = manifest.sidebar?.source
+	return [
+		manifest.ui && "Runs isolated Effect UI JavaScript",
+		manifest.ui?.state === "profile" && "Saves data in this profile across restarts and updates",
+		!installed && manifest.ui?.toolbar && "Toolbar",
+		!installed && manifest.ui?.newTab && "New Tab",
+		manifest.ui?.commands?.some((entry) => entry.contextMenu) && "Page context menu",
+		!installed && manifest.ui?.littleArc && "Little Arc",
+		!installed && manifest.ui?.commands && "Palette and pop-out windows",
+		!installed && manifest.ui?.sidebar && "Sidebar",
+		manifest.sidebar?.widget && "Runs custom JavaScript in an isolated sidebar widget",
+		source
+			? `${source.url.split("/")[2]} every ${source.minutes} min`
+			: manifest.sidebar && !manifest.ui?.sidebar && !manifest.sidebar.widget && "Sidebar",
+		manifest.commands && "Command palette",
+		manifest.content &&
+			`${manifest.content.js ? "Runs JavaScript" : "Changes styles"} on ${manifest.content.host} and subdomains`,
+	]
+		.filter(Boolean)
+		.join(" · ")
+}
+
+const ModEditor = (h: H, browser: BrowserState, draft: string) => {
+	const result = parseMod(draft)
+	const manifest = Result.isSuccess(result) ? result.success : null
+	const problem = Result.isFailure(result)
+		? result.failure.message.slice(0, 180)
+		: modProblem(result.success)
+	const replacing = browser.mods.find((mod) => mod.manifest.id === manifest?.id)
+	return h.div.class("settings-card", "mod-editor").children(
+		h.div
+			.class("settings-row-control")
+			.children(h.span.class("settings-row-text").children("Manifest JSON")),
+		h.textarea
+			.class("boost-code-field")
+			.attrs({
+				"aria-label": "Bark mod manifest",
+				spellcheck: "false",
+				autocomplete: "off",
+				placeholder: "Paste a Bark mod manifest from your agent or write your own",
+			})
+			.value(draft)
+			.on("input", ({ value }) => SettingsMessage.EditedMod({ value })),
+		draft !== "" &&
+			h.span
+				.class("settings-row-detail", "settings-store-note", problem !== null && "tone-error")
+				.attr("role", "status")
+				.children(problem ?? (manifest && modDetails(manifest))),
+		!problem &&
+			replacing?.manifest.ui?.state === "profile" &&
+			h.span
+				.class("settings-row-detail")
+				.children(
+					manifest?.ui?.state === "profile"
+						? "The replacement can read this mod’s saved data."
+						: "Replacing this mod will clear its saved data.",
+				),
+		h.div.class("settings-row-control").children(
+			h.button
+				.class("settings-button", "quiet")
+				.on("click", SettingsMessage.EditedMod({ value: null }))
+				.children("Cancel"),
+			h.button
+				.class("settings-button", "primary")
+				.disabled(problem !== null)
+				.on("click", SettingsMessage.ClickedSaveMod())
+				.children(replacing ? `Replace ${manifest?.id}` : "Add mod"),
+		),
+	)
+}
+
+const surfaceNames = {
+	sidebar: "Sidebar",
+	toolbar: "Toolbar",
+	littleArc: "Little Arc",
+	newTab: "New Tab",
+	commands: "Commands",
+} satisfies Record<ModSurface, string>
+
+const Mods = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const profile = browser.activeProfileId
+	return h.section.class("settings-group", "mod-settings").children(
+		h.h3.class("settings-group-title").children("Installed Bark mods"),
+		browser.mods.length === 0 &&
+			h.div.class("settings-empty", "mod-empty").children(
+				Icon(h, "puzzle"),
+				h.span.children("Add a mod to customize this profile."),
+				h.button
+					.class("settings-button")
+					.on("click", SettingsMessage.ChangedExtensionPage({ page: "Store" }))
+					.children("Browse Bark Store"),
+			),
+		h.div.class("settings-card").children(
+			browser.mods.map((mod) => {
+				const { manifest, enabled } = mod
+				const control = providerControl(mod)
+				const id = manifest.id
+				const removing = model.removing === `mod:${id}`
+				const listing = listingFor(id)
+				return h.div.class("settings-row").children(
+					listing
+						? h.span
+								.class("settings-tile", `tile-${listing.tint}`)
+								.children(Icon(h, listing.glyph))
+						: LetterTile(h, manifest.name, tintOf(id)),
+					h.div.class("settings-row-text").children(
+						h.span.class("settings-row-label").children(manifest.name),
+						h.span
+							.class("settings-row-detail")
+							.children(
+								manifest.provider
+									? mod.providerVersion
+										? `Extension ${mod.providerVersion} · Sidebar and palette`
+										: "Requires the official browser extension"
+									: modDetails(manifest, true),
+							),
+						manifest.ui &&
+							h.div.class("mod-surfaces").children(
+								ModSurface.literals.map((surface) => {
+									if (!manifest.ui?.[surface]) return null
+									const visible = !mod.hidden?.includes(surface)
+									return h.button
+										.class("mod-surface")
+										.attrs({
+											"aria-pressed": String(visible),
+											"aria-label": surfaceNames[surface] + " for " + manifest.name,
+											title: (visible ? "Hide " : "Show ") + surfaceNames[surface],
+										})
+										.on(
+											"click",
+											SettingsMessage.ToggledSurface({
+												profile,
+												id,
+												surface,
+												visible: !visible,
+											}),
+										)
+										.children(Icon(h, "check"), surfaceNames[surface])
+								}),
+							),
+					),
+					h.div.class("settings-row-control").children(
+						removing
+							? h.span
+									.class("settings-confirm")
+									.children(
+										h.button
+											.class("settings-button", "danger")
+											.on("click", SettingsMessage.RemovedMod({ profile, id }))
+											.children("Remove"),
+										h.button
+											.class("settings-button", "quiet")
+											.on("click", SettingsMessage.ClickedCancelRemove())
+											.children("Keep"),
+									)
+							: [
+									Switch(
+										h,
+										`Enable ${manifest.name}`,
+										enabled,
+										SettingsMessage.ToggledMod({ profile, id, enabled: !enabled }),
+									),
+									control?.action
+										? h.button
+												.class("settings-button")
+												.on(
+													"click",
+													SettingsMessage.ClickedProvider({
+														profile,
+														id,
+														action: control.action,
+													}),
+												)
+												.children(control.action === "Open" ? "Open" : "Install…")
+										: manifest.provider
+											? null
+											: h.button
+													.class("settings-button", "quiet")
+													.on(
+														"click",
+														SettingsMessage.EditedMod({
+															value: JSON.stringify(manifest, null, 2),
+														}),
+													)
+													.children("Edit"),
+									h.button
+										.class("settings-icon-button")
+										.attrs({
+											"aria-label": `Remove ${manifest.name}`,
+											title: "Remove mod",
+										})
+										.on(
+											"click",
+											SettingsMessage.ClickedRemoveExtension({ id: `mod:${id}` }),
+										)
+										.children(Icon(h, "close")),
+								],
+					),
+				)
+			}),
+		),
+	)
+}
+
+const ExtensionTabs = (h: H, browser: BrowserState, model: SettingsModel) =>
+	h.div.class("mod-tabs").children(
+		Segmented<typeof ExtensionPage.Type>(
+			h,
+			"Extension source",
+			[
+				{ value: "Store", label: "Bark Store", glyph: "puzzle" },
+				{ value: "Library", label: `Installed · ${browser.mods.length}` },
+				{ value: "Chrome", label: "Chrome" },
+			],
+			model.extensionPage,
+			(page) => SettingsMessage.ChangedExtensionPage({ page }),
+		),
+		model.extensionPage !== "Chrome" &&
+			h.button
+				.class("settings-button", "mod-custom")
+				.on("click", SettingsMessage.EditedMod({ value: "" }))
+				.children(Icon(h, "code"), "Custom mod"),
+	)
+
+const Store = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const listings = searchStore(model.storeQuery)
+	return h.section.class("mod-settings").children(
+		h.label.class("settings-store-field", "mod-search").children(
+			Icon(h, "search"),
+			h.input
+				.attrs({
+					type: "text",
+					"aria-label": "Search Bark Store",
+					placeholder: "Search mods",
+					spellcheck: "false",
+					autocomplete: "off",
+				})
+				.value(model.storeQuery)
+				.on("input", ({ value }) => SettingsMessage.SearchedMods({ value })),
+			model.storeQuery !== "" &&
+				h.button
+					.class("settings-icon-button")
+					.attr("aria-label", "Clear search")
+					.on("click", SettingsMessage.SearchedMods({ value: "" }))
+					.children(Icon(h, "close")),
+		),
+		h.div
+			.class("mod-section-line")
+			.children(
+				h.h3
+					.class("settings-group-title")
+					.children(model.storeQuery.trim() ? "Search results" : "Made for Bark"),
+				h.span.children("No Chrome extensions required"),
+			),
+		listings.length === 0
+			? h.div
+					.class("settings-empty")
+					.attr("role", "status")
+					.children("No matching mods. Try a site, sidebar or palette search.")
+			: h.div.class("mod-catalog").children(
+					listings.map(({ manifest, glyph, tint, summary }) => {
+						const added = browser.mods.some((mod) => mod.manifest.id === manifest.id)
+						return h.button
+							.class("mod-listing")
+							.key(manifest.id)
+							.attrs({ "aria-label": `${added ? "Manage" : "View"} ${manifest.name}` })
+							.on(
+								"click",
+								added
+									? SettingsMessage.ChangedExtensionPage({ page: "Library" })
+									: SettingsMessage.ViewedListing({ id: manifest.id }),
+							)
+							.children(
+								h.span.class("settings-tile", `tile-${tint}`).children(Icon(h, glyph)),
+								h.span
+									.class("mod-copy")
+									.children(
+										h.span.class("mod-name").children(manifest.name),
+										h.span.class("settings-row-detail").children(summary),
+									),
+								h.span
+									.class("mod-listing-action", added && "installed")
+									.attr("title", added ? "Installed" : "Review mod")
+									.children(Icon(h, added ? "check" : "plus")),
+							)
+					}),
+				),
+	)
+}
+
+const StoreDetail = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const listing = listingFor(model.listing)
+	const manifest = storeManifest(model.listing, model.modHost)
+	if (!listing || !manifest) return null
+	const problem = modProblem(manifest)
+	const profile = activeProfileOf(browser)
+	const installed = browser.mods.some((mod) => mod.manifest.id === manifest.id)
+	return h.section.class("mod-settings").children(
+		h.button
+			.class("settings-button", "quiet", "mod-back")
+			.on("click", SettingsMessage.ViewedListing({ id: null }))
+			.children(Icon(h, "chevron-left"), "Bark Store"),
+		h.div.class("settings-card", "mod-detail").children(
+			h.div.class("settings-store-head").children(
+				h.span
+					.class("settings-tile", "large", `tile-${listing.tint}`)
+					.children(Icon(h, listing.glyph)),
+				h.div
+					.class("settings-store-text")
+					.children(
+						h.h3.class("settings-store-title").children(manifest.name),
+						h.span
+							.class("settings-row-detail")
+							.children(`For ${profile?.name ?? "this profile"} · By Bark`),
+					),
+				h.button
+					.class("settings-button", "primary")
+					.disabled(problem !== null || installed)
+					.on(
+						"click",
+						SettingsMessage.InstalledListing({
+							profile: browser.activeProfileId,
+							id: manifest.id,
+						}),
+					)
+					.children(installed ? "Installed" : "Add mod"),
+			),
+			h.p.class("mod-description").children(listing.detail),
+			manifest.content &&
+				h.label.class("mod-site").children(
+					"Apply to site",
+					h.span.class("settings-store-field").children(
+						Icon(h, "globe"),
+						h.input
+							.attrs({
+								"aria-label": "Site domain",
+								type: "text",
+								placeholder: "example.com",
+								autocomplete: "off",
+								spellcheck: "false",
+							})
+							.value(model.modHost)
+							.on("input", ({ value }) => SettingsMessage.ChangedModHost({ value })),
+					),
+				),
+			h.div
+				.class("mod-access")
+				.children(
+					Icon(h, manifest.content?.js ? "code" : "sliders"),
+					h.span.attr("role", "status").children(problem ?? modDetails(manifest)),
+				),
+			manifest.commands?.map((command) =>
+				h.div.class("mod-command").children(Icon(h, "link"), command.title),
+			),
+			manifest.content?.js &&
+				h.span
+					.class("settings-row-detail")
+					.children(
+						"Page scripts run when a document opens. Reload open pages after disabling to clear their changes.",
+					),
+			h.button
+				.class("settings-button", "mod-source")
+				.disabled(problem !== null || installed)
+				.on("click", SettingsMessage.EditedMod({ value: JSON.stringify(manifest, null, 2) }))
+				.children(Icon(h, "code"), "Review or edit manifest"),
+		),
+	)
+}
+
 const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
-	if (!browser.supportsExtensions) return [h.p.children("This engine does not support extensions.")]
+	if (activeProfileOf(browser)?.private) return ChromeExtensions(h, browser, model)
+	if (model.modDraft !== null) return ModEditor(h, browser, model.modDraft)
+	if (model.listing !== null) return StoreDetail(h, browser, model)
+	return [
+		ExtensionTabs(h, browser, model),
+		Match.value(model.extensionPage).pipe(
+			Match.when("Store", () => Store(h, browser, model)),
+			Match.when("Library", () => Mods(h, browser, model)),
+			Match.when("Chrome", () => h.div.children(ChromeExtensions(h, browser, model))),
+			Match.exhaustive,
+		),
+	]
+}
+
+const ChromeExtensions = (h: H, browser: BrowserState, model: SettingsModel) => {
+	if (!browser.supportsExtensions) return [h.p.children("This engine does not support Chrome extensions.")]
 	const profile = activeProfileOf(browser)
 	const note = installNote(browser, model.extensionInput)
 	const typedId = extensionIdOf(model.extensionInput)
@@ -941,6 +1361,24 @@ const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 						.attr("role", "status")
 						.children(note.text),
 		),
+		profile?.private !== true &&
+			!browser.mods.some((mod) => mod.manifest.provider) &&
+			h.div.class("mod-companion").children(
+				Icon(h, "key"),
+				h.span
+					.class("settings-row-text")
+					.children(
+						h.span.class("settings-row-label").children("1Password shortcut"),
+						h.span.class("settings-row-detail").children("Requires the Chrome extension."),
+					),
+				h.button
+					.class("settings-button")
+					.on(
+						"click",
+						SettingsMessage.EditedMod({ value: JSON.stringify(ONE_PASSWORD_MOD, null, 2) }),
+					)
+					.children("Add shortcut…"),
+			),
 		h.section
 			.class("settings-group")
 			.children(
@@ -1314,13 +1752,14 @@ const installTyped = (model: SettingsModel) => {
 	return send(ShellCommand.cases.InstallExtension.make({ id }))
 }
 
-const SettingsNoDeps = SettingsDef.make({
+export const SettingsNoDeps = SettingsDef.make({
 	init: () => ({
 		browser: null,
 		leaving: null,
 		section: "General" as const,
 		nameDraft: null,
 		extensionInput: "",
+		...storeDefaults,
 		removing: null,
 		searchDraft: null,
 		clearing: DEFAULT_BROWSING_DATA,
@@ -1338,6 +1777,14 @@ const SettingsNoDeps = SettingsDef.make({
 					// Asked again for a section while open (Clear browsing data… from the menu): it goes there.
 					const section =
 						asked !== null && asked !== askedSection($.model.browser) ? asked : $.model.section
+					if (state.activeProfileId !== $.model.browser?.activeProfileId)
+						return $.evolve({
+							browser: state,
+							section,
+							...storeDefaults,
+							removing: null,
+							extensionInput: "",
+						})
 					return $.evolve({
 						browser: state,
 						section,
@@ -1351,6 +1798,8 @@ const SettingsNoDeps = SettingsDef.make({
 					leaving: null,
 					nameDraft: null,
 					section,
+					...storeDefaults,
+					removing: null,
 					searchDraft: null,
 					clearStep: "Choosing",
 				}).run(HtmlCommand.focus(SectionTab.at(section), silent))
@@ -1400,6 +1849,51 @@ const SettingsNoDeps = SettingsDef.make({
 			const save = saveName($.model)
 			return save === null ? $.model : $.evolve({ nameDraft: null }).run(save)
 		},
+		ChangedExtensionPage: ($, { page }) =>
+			$.evolve({ ...storeDefaults, extensionPage: page, removing: null }),
+		SearchedMods: ($, { value }) => $.evolve({ storeQuery: value }),
+		ViewedListing: ($, { id }) => {
+			const browser = $.model.browser
+			const url = browser?.tabs.find((tab) => tab.id === browser.activeTabId)?.url
+			return $.evolve({ listing: id, modHost: url ? (boostHostOf(url) ?? "") : "", removing: null })
+		},
+		ChangedModHost: ($, { value }) => $.evolve({ modHost: value }),
+		InstalledListing: ($, { id, profile }) => {
+			const browser = $.model.browser
+			const manifest = storeManifest(id, $.model.modHost)
+			if (
+				!browser ||
+				browser.activeProfileId !== profile ||
+				activeProfileOf(browser)?.private ||
+				id !== $.model.listing ||
+				!manifest ||
+				modProblem(manifest) ||
+				browser.mods.some((mod) => mod.manifest.id === id)
+			)
+				return $.model
+			return $.evolve({ ...storeDefaults, extensionPage: "Library" }).run(
+				send(ShellCommand.cases.SaveMod.make({ profile, manifest })),
+			)
+		},
+		EditedMod: ($, { value }) => $.evolve({ modDraft: value, removing: null }),
+		ClickedProvider: ($, { profile, id, action }) =>
+			$.run(send(ShellCommand.cases.UseModProvider.make({ profile, id, action }))),
+		ClickedSaveMod: ($) => {
+			const profile = $.model.browser?.activeProfileId
+			const result = parseMod($.model.modDraft)
+			if (!profile || Result.isFailure(result) || modProblem(result.success)) return $.model
+			return $.evolve({ ...storeDefaults, extensionPage: "Library" }).run(
+				send(ShellCommand.cases.SaveMod.make({ profile, manifest: result.success })),
+			)
+		},
+		ToggledSurface: ($, { profile, id, surface, visible }) =>
+			$.run(send(ShellCommand.cases.SetModSurface.make({ profile, id, surface, visible }))),
+		ToggledMod: ($, { profile, id, enabled }) =>
+			$.run(send(ShellCommand.cases.SetModEnabled.make({ profile, id, enabled }))),
+		RemovedMod: ($, { profile, id }) =>
+			$.evolve({ removing: null, modDraft: null }).run(
+				send(ShellCommand.cases.RemoveMod.make({ profile, id })),
+			),
 		UpdatedExtensionInput: ($, { value }) => $.evolve({ extensionInput: value }),
 		PressedExtensionInputEnter: ($) => {
 			const install = installTyped($.model)
@@ -1462,6 +1956,11 @@ const SettingsNoDeps = SettingsDef.make({
 			// Escape in a name being typed puts the name back first; a second one closes the sheet.
 			if ($.model.nameDraft !== null) return $.evolve({ nameDraft: null })
 			if ($.model.removing !== null) return $.evolve({ removing: null })
+			if ($.model.section === "Extensions") {
+				if ($.model.modDraft !== null) return $.evolve({ modDraft: null })
+				if ($.model.listing !== null) return $.evolve({ listing: null })
+				if ($.model.storeQuery) return $.evolve({ storeQuery: "" })
+			}
 			if ($.model.clearStep === "Confirming") return $.evolve({ clearStep: "Choosing" })
 			if ($.model.searchDraft !== null) return $.evolve({ searchDraft: null })
 			return isOpen($.model.browser) ? $.run(closeOverlay) : $.model

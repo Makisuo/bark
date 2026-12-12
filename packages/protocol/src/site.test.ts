@@ -78,6 +78,8 @@ describe("promptWish", () => {
 
 describe("settingsPageOf", () => {
 	it("opens Settings ▸ Extensions for Bark's and Chrome's extensions page", () => {
+		expect(settingsPageOf("bark://store/")).toEqual({ section: "Extensions" })
+		expect(settingsPageOf("chrome://store")).toBeNull()
 		expect(settingsPageOf("bark://extensions")).toEqual({ section: "Extensions" })
 		expect(settingsPageOf("chrome://extensions/")).toEqual({ section: "Extensions" })
 		expect(settingsPageOf("CHROME://Extensions?id=abc")).toEqual({ section: "Extensions" })

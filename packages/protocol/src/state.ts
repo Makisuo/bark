@@ -9,6 +9,7 @@ import { Download } from "./downloads.ts"
 import { LittleArc, Peek } from "./links.ts"
 import { FolderId, PinnedFolder } from "./folders.ts"
 import { AddressBarPlace } from "./sidebar.ts"
+import { ModView } from "./mod.ts"
 import { LiveFolder } from "./live-folders.ts"
 import { OpenMenu } from "./menu.ts"
 import { Overlay, PaletteMode, PermissionPrompt, SignInPrompt, Site } from "./site.ts"
@@ -82,6 +83,7 @@ export const BrowserState = Schema.Struct({
 	activeProfileId: ProfileId,
 	tabs: Schema.Array(Tab),
 	activeTabId: Schema.NullOr(TabId),
+	mods: Schema.Array(ModView),
 	extensions: Schema.Array(Extension),
 	/** The extension Settings is installing, or the last one it could not, or `null`. */
 	extensionInstall: Schema.NullOr(ExtensionInstall),

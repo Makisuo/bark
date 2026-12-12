@@ -145,8 +145,8 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "SeparateSplit", title: "Separate Split View", shortcut: null },
 	{ id: "CheckForUpdates", title: "Check for Updates…", shortcut: null },
 	{ id: "RestartToUpdate", title: "Restart to Update", shortcut: null },
-	{ id: "AddExtension", title: "Add Extension…", shortcut: null },
-	{ id: "ManageExtensions", title: "Manage Extensions…", shortcut: null },
+	{ id: "AddExtension", title: "Add Chrome Extension…", shortcut: null },
+	{ id: "ManageExtensions", title: "Bark Store & Extensions…", shortcut: null },
 	{ id: "ChangeAppIcon", title: "Change App Icon…", shortcut: null },
 ]
 

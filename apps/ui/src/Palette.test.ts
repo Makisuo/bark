@@ -78,6 +78,7 @@ const browser: BrowserState = {
 	appearance: "Light",
 	downloads: [],
 	groups: [],
+	mods: [],
 	liveFolders: [],
 	archive: { after: "12Hours", tabs: [] },
 	closedTabs: 0,

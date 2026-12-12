@@ -220,6 +220,28 @@ export const COMMANDS = {
 		title: "Downloads",
 		description: "Downloads since Bark started, with their files",
 	},
+	mod_list: {
+		...read,
+		...browser,
+		group: "manage",
+		title: "List Bark mods",
+		description: "Installed Bark extension manifests and enabled states in the current profile",
+	},
+	mod_save: {
+		...setting,
+		...page,
+		group: "manage",
+		title: "Save Bark mod",
+		description:
+			"Install or replace a Bark extension by id (always asks). Supply a complete v1 manifest with sidebar rows, UI, palette commands or site content. ui.source is one bundled script with Bark.defineMod and Bark.kit. Set ui.toolbar and ui.littleArc widths (28–112 px), ui.sidebar and ui.newTab heights (48–360 px) or ui.commands with id, title and height. For live rows use source.url, source.minutes (5–1440) and text like {hits.0.title} for fields in public JSON.",
+	},
+	mod_delete: {
+		...destroy,
+		...browser,
+		group: "manage",
+		title: "Delete Bark mod",
+		description: "Remove a Bark extension by id (always asks)",
+	},
 	boost_list: {
 		...read,
 		...browser,

@@ -264,7 +264,13 @@ export const launch = Effect.fn("Bark.launch")(function* (profiles: ReadonlyArra
 				"--disable-backgrounding-occluded-windows",
 			],
 			{
-				env: { BARK_PROFILE_DIR: dir, BARK_CONTROL: "0", BARK_WINDOW: "" },
+				env: {
+					BARK_PROFILE_DIR: dir,
+					BARK_CONTROL: "0",
+					BARK_WINDOW: "",
+					BARK_EXTENSIONS: "",
+					ELECTRON_RUN_AS_NODE: "",
+				},
 				extendEnv: true,
 				stdout: "ignore",
 			},

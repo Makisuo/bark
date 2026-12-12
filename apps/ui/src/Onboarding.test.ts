@@ -7,19 +7,15 @@ import {
 	type ArcItem,
 	type ArcLibrary,
 	type BrowserState,
-	DEFAULT_PROFILE_ID,
-	DEFAULT_THEME_ID,
-	PRESET_THEMES,
 	type ShellCommand,
 } from "@bark/protocol"
-import { Html } from "@effect/ui/html"
+import { testBrowser, testShell, TestHtmlHost } from "./test-shell.ts"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator, TestHost } from "@effect/ui/testing"
-import { Effect, Layer, Stream } from "effect"
+import { Effect, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { OnboardingNoDeps, WaitForStepExit } from "./Onboarding.ts"
 import { SendShellCommand } from "./SendShellCommand.ts"
-import { ShellBridge } from "./ShellBridge.ts"
 
 const item = (id: string, title: string): ArcItem => ({
 	id,
@@ -37,76 +33,13 @@ const library: ArcLibrary = {
 }
 
 const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserState => ({
-	profiles: [
-		{
-			id: DEFAULT_PROFILE_ID,
-			name: "Personal",
-			themeId: DEFAULT_THEME_ID,
-			icon: { _tag: "Glyph", name: "home" },
-			tabs: [],
-			activeTabId: null,
-			private: false,
-		},
-	],
-	activeProfileId: DEFAULT_PROFILE_ID,
-	tabs: [],
-	activeTabId: null,
-	extensions: [],
-	extensionInstall: null,
-	sidebarVisible: true,
-	sidebarWidth: 260,
-	addressBar: "TopBar",
+	...testBrowser,
 	overlay: { _tag: "Intro", onboarding: true },
-	site: null,
-	prompt: null,
-	signIn: null,
 	arcImport,
+	defaultBrowser,
 	// No Chrome here unless a test says so: the step for it goes by.
 	chromiumImport: { _tag: "Ready", profiles: [] },
-	supportsExtensions: true,
-	themes: PRESET_THEMES,
-	themeId: DEFAULT_THEME_ID,
-	appearance: "Light",
-	downloads: [],
-	groups: [],
-	liveFolders: [],
-	archive: { after: "12Hours", tabs: [] },
-	closedTabs: 0,
-	folders: [],
-	renamingFolder: null,
-	renamingTab: null,
-	splits: [],
-	agent: { enabled: true, clients: 0, driving: [] },
-	nowPlaying: [],
-	peek: null,
-	menu: null,
-	littleArcs: [],
-	defaultBrowser,
-	defaultBrowserRoute: "Direct",
-	usageSharing: true,
-	usageAsked: true,
-	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
-	toast: null,
-	windowButtons: "System",
-	windowOpacity: 1,
-	windowTranslucency: "Live",
-	confirmQuit: true,
-	searchEngine: { _tag: "Google" },
-	appIcon: "Default",
 })
-
-const TestHtmlHost = Layer.succeed(
-	Html.Host,
-	Html.Host.of({
-		focus: () => undefined,
-		blur: () => undefined,
-		scrollIntoView: () => undefined,
-		measure: () => ({ x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 }),
-		select: () => undefined,
-		requestSubmit: () => false,
-		showPicker: () => false,
-	}),
-)
 
 /** A step that leaves at once, so the test does not wait out its exit. */
 const InstantStepExit = WaitForStepExit.toLayer(
@@ -136,15 +69,6 @@ const onboarding = <A>(
 	rehearsing = false,
 ) => {
 	const sent: Array<ShellCommand> = []
-	const TestShellBridge = Layer.succeed(
-		ShellBridge,
-		ShellBridge.of({
-			states: Stream.never,
-			histories: Stream.never,
-			send: (command) => Effect.sync(() => void sent.push(command)),
-			sendNow: () => undefined,
-		}),
-	)
 	return Effect.gen(function* () {
 		const root = yield* mount(rehearsing)
 		yield* TestHost.settle
@@ -164,7 +88,7 @@ const onboarding = <A>(
 		Effect.scoped,
 		Effect.provide(
 			Layer.mergeAll(TestHost.layer(), TestHtmlHost, InstantStepExit, SendShellCommand.layer).pipe(
-				Layer.provideMerge(TestShellBridge),
+				Layer.provideMerge(testShell(sent)),
 			),
 		),
 		Effect.runPromise,

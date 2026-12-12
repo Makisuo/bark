@@ -1,0 +1,26 @@
+{
+	"name": "@bark/mod-ui",
+	"private": true,
+	"license": "MIT",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./theme": "./scripts/theme.ts",
+		"./style": "./src/style.ts",
+		"./html-style": "./src/html-style.ts",
+		"./runtime": "./src/runtime.ts"
+	},
+	"scripts": {
+		"typecheck": "effect-tsgo tsrs --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@bark/protocol": "workspace:*",
+		"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82",
+		"@mapletechlabs/tessera": "https://codeload.github.com/MapleTechLabs/tessera/tar.gz/bbafac4350119ce7a376f15e1a59ad029c929027",
+		"effect": "catalog:effect"
+	},
+	"devDependencies": {
+		"vitest": "^5.1.1"
+	}
+}

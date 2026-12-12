@@ -9,7 +9,10 @@ import type { Browser } from "./browser.ts"
 /** The point the popup hangs from: a button's size, at the top right of the tab. */
 const ANCHOR_SIZE = 32
 
-export const clickExtensionButton = (browser: Browser["Service"], id: string) => {
+export const clickExtensionButton = (
+	browser: Pick<Browser["Service"], "window" | "activateExtension">,
+	id: string,
+) => {
 	const { width } = browser.window.contentSize()
 	return browser.activateExtension({
 		id,
