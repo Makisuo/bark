@@ -1797,7 +1797,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Moves navigation and the address to `place`, clamping `Unified` off macOS. */
 		const setAddressBar = (place: AddressBarPlace) => {
 			if (!changeLayout({ addressBar: normalizeAddressBar(place, allowUnified) })) return
-			window.setButtonsVisible(buttonsVisible())
+			window.setWindowButtons(buttonsVisible(), 0, false)
 			layout()
 			// The top bar takes the page's colour: the pages on screen are looked at again at once.
 			if (prefs.addressBar === "TopBar")
@@ -1809,7 +1809,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const toggleSidebar = () => {
 			void changeLayout({ sidebarVisible: !prefs.sidebarVisible })
-			window.setButtonsVisible(buttonsVisible())
+			window.setWindowButtons(buttonsVisible(), 0, false)
 			animateTabLeft(prefs.sidebarVisible ? prefs.sidebarWidth : CONTENT_INSET)
 		}
 
@@ -5745,7 +5745,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			window.activate()
 		})
 
-		window.setButtonsVisible(buttonsVisible())
+		window.setWindowButtons(buttonsVisible(), 0, false)
 		// Saved while the pages still answer, before closing makes them unreadable.
 		window.beforeClose(() => {
 			save(storage.saveNow)

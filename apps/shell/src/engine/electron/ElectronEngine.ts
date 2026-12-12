@@ -51,6 +51,7 @@ import { manifestIcon } from "../../extension-manifest.ts"
 import { NAVIGATIONS, withClientHints } from "../../client-hints.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "@bark/engine/desktop"
+import { macWindowButtons } from "./window-buttons.ts"
 import { floatPictureInPicture } from "./floating-pip.ts"
 import { quitUnderway } from "./quitting.ts"
 import { WIDGET_URL, type WindowTranslucency } from "@bark/protocol"
@@ -178,7 +179,11 @@ const translucencyOf = (linuxTransparent: boolean): WindowTranslucency =>
 		Match.orElse((): WindowTranslucency => (linuxTransparent ? "Live" : "AfterRestart")),
 	)
 
-const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => {
+const windowOf = (
+	window: BaseWindow,
+	linuxTransparent: boolean,
+	buttons: WindowOptions["buttons"],
+): HostWindow => {
 	const translucency = translucencyOf(linuxTransparent)
 	const guards: Array<() => boolean> = []
 	const closing: Array<() => void> = []
@@ -252,9 +257,7 @@ const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => 
 		isMinimized: () => window.isMinimized(),
 		isFullScreen: () => window.isFullScreen(),
 		setFullScreen: (fullScreen) => window.setFullScreen(fullScreen),
-		setButtonsVisible: (visible) => {
-			if (process.platform === "darwin") window.setWindowButtonVisibility(visible)
-		},
+		setWindowButtons: process.platform === "darwin" ? macWindowButtons(window, buttons) : () => {},
 		setTranslucent: (translucent) => {
 			if (windowsBackdrop) window.setBackgroundMaterial(translucent ? "acrylic" : "none")
 		},
@@ -325,7 +328,7 @@ const createWindow = (options: WindowOptions) => {
 		settings.backgroundColor = "#00000000"
 	}
 	if (windowsBackdrop && translucent) settings.backgroundMaterial = "acrylic"
-	return windowOf(new BaseWindow(settings), linuxTransparent)
+	return windowOf(new BaseWindow(settings), linuxTransparent, options.buttons)
 }
 
 const viewFor = (native: WebContentsView): View => {
