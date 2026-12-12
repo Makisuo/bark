@@ -10,7 +10,16 @@ its menu (or by double-clicking a Pinned tab), shown in place of its page's titl
 title, as does moving the tab to Today. Drag the sidebar's inner edge to resize it (double-click for the default width).
 
 In **Settings → General → Layout**, choose **Left** (the default) or **Right** for **Sidebar position**.
-**⌘S** shows or hides the sidebar.
+**⌘S** shows or hides the sidebar. **Auto-hide sidebar** is off by default.
+Turn off **Show sidebar** to change auto-hide and its reveal delay. Turning **Show sidebar** back on
+keeps both preferences for the next time you hide the sidebar.
+
+With auto-hide on, press **⌘S** to hide the sidebar, then move the pointer to that edge of the window.
+The sidebar slides over the page without resizing it. **Reveal delay** sets how long to hover, from
+**Instant** to **500 ms** (initially **150 ms**). Leave the panel and it starts sliding away after
+120 ms. Press **⌘S** while hidden or hovering to dock it. Press **⌘S** again to undock it.
+If the pointer is over the sidebar, it stays open over the expanding page until the pointer leaves.
+Otherwise it slides away immediately.
 
 ⌘D pins or unpins the tab, ⇧⌘C copies its URL (⌥⇧⌘C as a
 Markdown link) and says so in a toast at the page's foot, ⇧⌘2 copies a screenshot of it, ⌘1 to ⌘8 go to the

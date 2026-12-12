@@ -10755,7 +10755,8 @@ button.arc-card:disabled:active {
 	accent-color: var(--accent);
 }
 
-.settings-range input:disabled {
+.settings-row:has(.settings-switch:disabled, .sidebar-delay input:disabled) > *,
+.settings-range:not(.sidebar-delay) input:disabled {
 	opacity: 0.4;
 }
 
