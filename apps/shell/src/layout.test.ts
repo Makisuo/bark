@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { PEEK_HEADER_HEIGHT } from "@bark/protocol"
+import { PEEK_HEADER_HEIGHT, SIDE_PANEL_HEADER_HEIGHT, SIDE_PANEL_WIDTH, SPLIT_GAP } from "@bark/protocol"
 import {
 	cubicBezier,
 	findBounds,
 	littleArcGrowth,
 	littleArcPageBounds,
 	peekBounds,
+	sidePanelBounds,
 	splitBounds,
 	tabBounds,
 	toastBounds,
@@ -103,6 +104,26 @@ describe("peekBounds", () => {
 		const { card } = peekBounds({ x: 0, y: 0, width: 2400, height: 1200 })
 		expect(card.width).toBe(1180)
 		expect(card.x).toBe(610)
+	})
+})
+
+describe("sidePanelBounds", () => {
+	it("docks the panel at the place's right, from its top down, and gives the tabs the rest", () => {
+		const { tabs, card, page } = sidePanelBounds({ x: 260, y: 42, width: 1000, height: 800 }, 8)
+		expect(tabs).toEqual({ x: 260, y: 42, width: 1000 - SIDE_PANEL_WIDTH - SPLIT_GAP, height: 800 })
+		expect(card).toEqual({ x: 1260 - SIDE_PANEL_WIDTH, y: 8, width: SIDE_PANEL_WIDTH, height: 834 })
+		expect(page).toEqual({
+			x: card.x,
+			y: 8 + SIDE_PANEL_HEADER_HEIGHT,
+			width: SIDE_PANEL_WIDTH,
+			height: 834 - SIDE_PANEL_HEADER_HEIGHT,
+		})
+	})
+
+	it("leaves the tabs nothing in a place too narrow for both", () => {
+		const { tabs, card } = sidePanelBounds({ x: 0, y: 0, width: 200, height: 100 }, 0)
+		expect(tabs.width).toBe(0)
+		expect(card).toEqual({ x: 0, y: 0, width: 200, height: 100 })
 	})
 })
 

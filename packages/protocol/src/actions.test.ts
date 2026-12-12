@@ -82,6 +82,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: [],
 	peek: null,
+	sidePanel: null,
 	menu: null,
 	littleArcs: [],
 	defaultBrowser: true,

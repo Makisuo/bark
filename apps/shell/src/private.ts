@@ -84,6 +84,7 @@ export const agentView = (state: BrowserState, hidden: PrivateParts): BrowserSta
 		archive: { ...state.archive, tabs: [] },
 		closedTabs: 0,
 		peek: null,
+		sidePanel: null,
 		menu: null,
 		toast: null,
 	}

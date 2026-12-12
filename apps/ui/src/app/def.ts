@@ -109,6 +109,7 @@ export const AppMessage = UiSchema.TaggedEnum({
 	ReleasedSplitDivider: {},
 	DoubleClickedSplitDivider: { id: SplitId },
 	ClickedReloadTab: { id: TabId },
+	ClickedCloseSidePanel: {},
 })
 
 export type AppMessage = typeof AppMessage.Type

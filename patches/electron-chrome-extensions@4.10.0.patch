@@ -10,6 +10,9 @@ Changes to electron-chrome-extensions 4.10.0 (the same in dist/cjs and dist/esm)
   value (or with one cleared back to undefined) gets the global one, as in Chrome. The library let the
   global value win, so a badge an extension set for the active tab did not show once it had set any
   global badge text, even an empty one.
+- Side panels (BrowserActionAPI.activateClick, browser/impl.d.ts) give Bark first chance to handle
+  a toolbar click without a popup. The hook checks the router's listener map so an extension with
+  its own action.onClicked handler keeps the click unless it opted into opening the panel.
 
 diff --git a/node_modules/electron-chrome-extensions/.bun-tag-f1ff054d23087173 b/.bun-tag-f1ff054d23087173
 new file mode 100644
@@ -37,7 +40,7 @@ index c20b7dc693640cd0e809aa7c8904e804ed8fcb97..26c23e686d68928d07e4dea35edb41a3
          this.updateIcon(info);
          if (info.text) {
 diff --git a/dist/cjs/index.js b/dist/cjs/index.js
-index a91ca8fd07194abb081e9bb35fad0060fefddf91..ef5679ee489acd2bb40d74ad96fccc93ac4a23ca 100644
+index a91ca8fd07194abb081e9bb35fad0060fefddf91..a9c7391ff889e9d9255f21c70917e228718fc43f 100644
 --- a/dist/cjs/index.js
 +++ b/dist/cjs/index.js
 @@ -353,12 +353,9 @@ var BrowserActionAPI = class {
@@ -56,7 +59,16 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..ef5679ee489acd2bb40d74ad96fccc93
        } else {
          result = action[propName];
        }
-@@ -1844,40 +1841,70 @@ async function readNativeMessagingHostConfig(application) {
+@@ -618,6 +615,8 @@ var BrowserActionAPI = class {
+       });
+       d2(`opened popup: ${popupUrl}`);
+       this.ctx.emit("browser-action-popup-created", this.popup);
++    } else if (typeof this.ctx.store.impl.handleActionClick === "function" && this.ctx.store.impl.handleActionClick(extensionId, tab, this.ctx.router.listeners.get("browserAction.onClicked")?.some((listener) => listener.extensionId === extensionId) ?? false)) {
++      d2(`click on ${extensionId} handled by the app`);
+     } else {
+       d2(`dispatching onClicked for ${extensionId}`);
+       const tabDetails = this.ctx.store.tabDetailsCache.get(tab.id);
+@@ -1844,40 +1843,70 @@ async function readNativeMessagingHostConfig(application) {
    }
  }
  var NativeMessagingHost = class {
@@ -138,7 +150,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..ef5679ee489acd2bb40d74ad96fccc93
    }
    async launch(application, extensionId) {
      const config = await readNativeMessagingHostConfig(application);
-@@ -1934,16 +1961,17 @@ var NativeMessagingHost = class {
+@@ -1934,16 +1963,17 @@ var NativeMessagingHost = class {
        d7("send: pending");
        return;
      }
@@ -163,7 +175,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..ef5679ee489acd2bb40d74ad96fccc93
      });
    }
  };
-@@ -1955,17 +1983,23 @@ var RuntimeAPI = class extends import_node_events3.EventEmitter {
+@@ -1955,17 +1985,23 @@ var RuntimeAPI = class extends import_node_events3.EventEmitter {
      this.ctx = ctx;
      this.hostMap = {};
      this.connectNative = async (event, connectionId, application) => {
@@ -190,7 +202,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..ef5679ee489acd2bb40d74ad96fccc93
      };
      this.sendNativeMessage = async (event, application, message) => {
        const connectionId = (0, import_node_crypto.randomUUID)();
-@@ -1976,9 +2010,20 @@ var RuntimeAPI = class extends import_node_events3.EventEmitter {
+@@ -1976,9 +2012,20 @@ var RuntimeAPI = class extends import_node_events3.EventEmitter {
          application,
          false
        );
@@ -236,7 +248,7 @@ index cc2e3ece8344bb82d23c4895462e1191a231d137..98dd5edd50675c00b6b692d7952773d0
          this.updateIcon(info);
          if (info.text) {
 diff --git a/dist/esm/index.mjs b/dist/esm/index.mjs
-index 43929222572e4d6875cc192aca0750da79d8ff14..9d80768913a863c68336fb3460ea71158c2af907 100644
+index 43929222572e4d6875cc192aca0750da79d8ff14..c68e49b36744260212d007256bce96d2be3c7ba5 100644
 --- a/dist/esm/index.mjs
 +++ b/dist/esm/index.mjs
 @@ -316,12 +316,9 @@ var BrowserActionAPI = class {
@@ -255,7 +267,16 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..9d80768913a863c68336fb3460ea7115
        } else {
          result = action[propName];
        }
-@@ -1807,40 +1804,70 @@ async function readNativeMessagingHostConfig(application) {
+@@ -581,6 +578,8 @@ var BrowserActionAPI = class {
+       });
+       d2(`opened popup: ${popupUrl}`);
+       this.ctx.emit("browser-action-popup-created", this.popup);
++    } else if (typeof this.ctx.store.impl.handleActionClick === "function" && this.ctx.store.impl.handleActionClick(extensionId, tab, this.ctx.router.listeners.get("browserAction.onClicked")?.some((listener) => listener.extensionId === extensionId) ?? false)) {
++      d2(`click on ${extensionId} handled by the app`);
+     } else {
+       d2(`dispatching onClicked for ${extensionId}`);
+       const tabDetails = this.ctx.store.tabDetailsCache.get(tab.id);
+@@ -1807,40 +1806,70 @@ async function readNativeMessagingHostConfig(application) {
    }
  }
  var NativeMessagingHost = class {
@@ -337,7 +358,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..9d80768913a863c68336fb3460ea7115
    }
    async launch(application, extensionId) {
      const config = await readNativeMessagingHostConfig(application);
-@@ -1897,16 +1924,17 @@ var NativeMessagingHost = class {
+@@ -1897,16 +1926,17 @@ var NativeMessagingHost = class {
        d7("send: pending");
        return;
      }
@@ -362,7 +383,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..9d80768913a863c68336fb3460ea7115
      });
    }
  };
-@@ -1918,17 +1946,23 @@ var RuntimeAPI = class extends EventEmitter3 {
+@@ -1918,17 +1948,23 @@ var RuntimeAPI = class extends EventEmitter3 {
      this.ctx = ctx;
      this.hostMap = {};
      this.connectNative = async (event, connectionId, application) => {
@@ -389,7 +410,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..9d80768913a863c68336fb3460ea7115
      };
      this.sendNativeMessage = async (event, application, message) => {
        const connectionId = randomUUID();
-@@ -1939,9 +1973,20 @@ var RuntimeAPI = class extends EventEmitter3 {
+@@ -1939,9 +1975,20 @@ var RuntimeAPI = class extends EventEmitter3 {
          application,
          false
        );
@@ -412,3 +433,20 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..9d80768913a863c68336fb3460ea7115
      this.openOptionsPage = async ({ extension }) => {
        const manifest = getExtensionManifest(extension);
        if (manifest.options_ui) {
+diff --git a/dist/types/browser/impl.d.ts b/dist/types/browser/impl.d.ts
+index 28dcab4817e9a14057da54b4e37bd48878aa678c..dc38defafc7d3b00b65e81abffb169d3d90ea6c8 100644
+--- a/dist/types/browser/impl.d.ts
++++ b/dist/types/browser/impl.d.ts
+@@ -9,6 +9,12 @@ export interface ChromeExtensionImpl {
+      * background pages and content scripts.
+      */
+     assignTabDetails?(details: chrome.tabs.Tab, tab: Electron.WebContents): void;
++    /**
++     * Called when an extension's action without a popup is clicked, before `action.onClicked` is dispatched,
++     * with whether the extension listens to it. Return true when the app handled the click (e.g. it opened the
++     * extension's side panel), and `action.onClicked` is not dispatched.
++     */
++    handleActionClick?(extensionId: string, tab: Electron.WebContents, listening: boolean): boolean;
+     createWindow?(details: chrome.windows.CreateData): Promise<Electron.BaseWindow>;
+     removeWindow?(window: Electron.BaseWindow): void;
+     requestPermissions?(extension: Electron.Extension, permissions: chrome.permissions.Permissions): Promise<boolean>;

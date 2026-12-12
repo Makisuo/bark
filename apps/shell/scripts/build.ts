@@ -70,6 +70,15 @@ const builds = await Promise.all([
 		naming: "extension-preload.cjs",
 	}),
 	Bun.build({
+		entrypoints: ["src/side-panel-preload.ts"],
+		outdir: "dist",
+		target: "node",
+		format: "cjs",
+		// Extensions' pages and service workers run it, sandboxed, before the library's preload.
+		external: ["electron"],
+		naming: "side-panel-preload.cjs",
+	}),
+	Bun.build({
 		entrypoints: ["src/control/shot/stage/main.ts"],
 		outdir: "dist",
 		// The shell reads it and runs it in a shot's page, which loads no script of its own.

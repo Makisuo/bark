@@ -225,6 +225,20 @@ export interface PeekPage {
 	readonly watcher: Fiber.Fiber<void>
 }
 
+/**
+ * An extension's side panel (`chrome.sidePanel`), open in a profile: its page, docked beside the tabs while
+ * the profile is on screen. A profile has at most one open, as a Chrome window does.
+ */
+export interface OpenSidePanel {
+	readonly extension: string
+	/** The extension's name and icon (a data URL, or empty), which the panel's header shows. */
+	readonly name: string
+	readonly icon: string
+	readonly view: View
+	/** What hears its page's events. */
+	readonly watcher: Fiber.Fiber<void>
+}
+
 /** A Little Arc: a small window of its own, with a toolbar (the UI's build) over a page. */
 export interface LittleArcWindow {
 	readonly id: LittleArcId

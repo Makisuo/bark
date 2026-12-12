@@ -29,6 +29,7 @@ const noExtensions: Extensions = {
 	uninstall: () => {},
 	changes: Stream.empty,
 	popups: Stream.empty,
+	sidePanels: Stream.empty,
 	tabAdded: () => {},
 	tabSelected: () => {},
 	tabRemoved: () => {},

@@ -29,7 +29,9 @@ import {
 	clearedToday,
 	type Profile,
 	Rect,
+	SIDE_PANEL_WIDTH,
 	SIDEBAR_WIDTH,
+	SPLIT_GAP,
 	ShellCommand,
 	type MediaAction,
 	type PinnedFolder,
@@ -89,7 +91,7 @@ import {
 	WindowButtons,
 } from "./app/Bars.ts"
 import { MediaStack } from "./app/Media.ts"
-import { Backdrops, EmptyPage, PagePanes } from "./app/Page.ts"
+import { Backdrops, EmptyPage, PagePanes, SidePanelCard } from "./app/Page.ts"
 
 /** How long the copy button shows its check after copying (`CHECK_MS`). */
 class WaitAfterCopy extends Command.Service<WaitAfterCopy>()("address/WaitAfterCopy", {
@@ -839,6 +841,7 @@ const AppNoDeps = AppDef.make({
 		},
 		ReleasedSplitDivider: ($) => $.evolve({ splitResize: null }),
 		ClickedReloadTab: ($, { id }) => $.run(send(ShellCommand.cases.ReloadTab.make({ id }))),
+		ClickedCloseSidePanel: ($) => $.run(send(ShellCommand.cases.CloseSidePanel.make({}))),
 		DoubleClickedSplitDivider: ($, { id }) => {
 			const split = $.model.browser?.splits.find((each) => each.id === id)
 			return split === undefined
@@ -902,11 +905,14 @@ const AppNoDeps = AppDef.make({
 				model.browser?.addressBar === "Unified" && "address-unified",
 				model.resizeFrom !== null && "resizing",
 				model.splitResize !== null && "resizing-split",
+				model.browser?.sidePanel != null && "side-panel-open",
 			)
 			.style({
 				...themeStyle(backdrop),
 				"--veil": String(windowVeil(backdrop.scheme, shownWindowOpacity(model.browser))),
 				"--sidebar-width": `${model.browser?.sidebarWidth ?? SIDEBAR_WIDTH}px`,
+				// What the page's place leaves at its right for an extension's side panel (`SidePanelCard`).
+				"--side-panel-room": `${model.browser?.sidePanel == null ? 0 : SIDE_PANEL_WIDTH + SPLIT_GAP}px`,
 			})
 			.children(
 				Backdrops(h, model.browser),
@@ -925,6 +931,7 @@ const AppNoDeps = AppDef.make({
 						model.browser !== null &&
 							activeTab(model.browser) === undefined &&
 							EmptyPage(h, model.browser),
+						model.browser?.sidePanel != null && SidePanelCard(h, model.browser.sidePanel),
 					),
 			)
 	},

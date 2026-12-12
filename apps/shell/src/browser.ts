@@ -45,6 +45,7 @@ import {
 	LittleArcId,
 	type LittleArcNavigation,
 	type Peek,
+	type SidePanel,
 	type TabGroup,
 	type BrowserState,
 	Channel,
@@ -154,6 +155,7 @@ import {
 	live,
 	nameOf,
 	NOTHING_SAVED,
+	type OpenSidePanel,
 	type OpenTab,
 	type PeekPage,
 	pinnedExtensionsFile,
@@ -199,6 +201,7 @@ import {
 	littleArcPageBounds,
 	peekBounds,
 	sidebarEasing,
+	sidePanelBounds,
 	splitBounds,
 	tabBounds,
 	toastBounds,
@@ -210,7 +213,7 @@ import { makeLiveFolderSync } from "./live-folder-sync.ts"
 import { markdownLink } from "./markdown.ts"
 import { makeQuit } from "./quit.ts"
 import { edgeColorOf, PAGE_EDGE_HEIGHT } from "./page-color.ts"
-import { opensFromPage, sameSite } from "./link-sites.ts"
+import { isWebLink, opensFromPage, sameSite } from "./link-sites.ts"
 import { IncomingLinks } from "./links.ts"
 import {
 	type Decision,
@@ -309,6 +312,7 @@ import {
 	type PageMessage,
 	type SignInRequest,
 	type Session,
+	type SidePanelRequest,
 	type View,
 	WindowEvent,
 } from "@bark/engine"
@@ -706,6 +710,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let groups: Array<TabGroup> = []
 		/** The page in Peek while the overlay is `Peek`. */
 		let peek: PeekPage | null = null
+		/** The side panel each profile has open: the profile on screen's docks beside its tabs. */
+		const sidePanels = new Map<Profile, OpenSidePanel>()
+		/** The card of the side panel on screen as last laid out, so a layout that leaves it publishes nothing. */
+		let sidePanelFrame = ""
 		/** The browser's own menu that is open, drawn by the UI, and what each of its rows runs. */
 		let menu: OpenMenu | null = null
 		let menuRuns: ReadonlyMap<number, () => void> = new Map()
@@ -916,6 +924,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			agent,
 			nowPlaying: nowPlaying(),
 			peek: peekShown(),
+			sidePanel: sidePanelShown(),
 			menu,
 			littleArcs: [...littleArcs.values()].map(littleArcOf),
 			defaultBrowser,
@@ -961,7 +970,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				url: contents.url(),
 				title: contents.title(),
 				loading: contents.isLoading(),
-				frame: peekBounds(tabBounds(width, height, tabLeft, pageTopOf(prefs.addressBar))).card,
+				frame: peekBounds(tabsPlace(width, height)).card,
+			}
+		}
+
+		/** The side panel the profile on screen has open, as the UI draws its card and header. */
+		const sidePanelShown = (): SidePanel | null => {
+			const panel = sidePanels.get(profile)
+			if (panel === undefined) return null
+			const { width, height } = window.contentSize()
+			return {
+				extension: panel.extension,
+				name: panel.name,
+				icon: panel.icon,
+				frame: sidePanelPlace(width, height).card,
 			}
 		}
 
@@ -1674,7 +1696,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Lays the tabs on screen over the page's place: the active tab, or its split's panes side by side.
 		 */
 		const placeTabs = (width: number, height: number) => {
-			const bounds = tabBounds(width, height, tabLeft, pageTopOf(prefs.addressBar))
+			const bounds = tabsPlace(width, height)
 			const shown = shownIdsOf(profile)
 			const panes = panesOf(bounds)
 			// Tabs agents drive render under it, in the same place, so they draw at the size they show at. Under
@@ -1694,6 +1716,33 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// The card the overlay draws around it moves with it.
 				publish()
 			}
+			const panel = sidePanels.get(profile)
+			if (panel !== undefined) {
+				const { card, page } = sidePanelPlace(width, height)
+				panel.view.setBounds(page)
+				panel.view.setVisible(fullScreenTab === null)
+				// The card the UI draws around it moves with it: only the window's size moves it.
+				const key = `${card.x},${card.y},${card.width},${card.height}`
+				if (key !== sidePanelFrame && peek === null) publish()
+				sidePanelFrame = key
+			}
+		}
+
+		/** The page's place: right of the sidebar, under the top bar if there is one. */
+		const pagePlace = (width: number, height: number) =>
+			tabBounds(width, height, tabLeft, pageTopOf(prefs.addressBar))
+
+		/** The side panel's card starts at the window's inset beside the top bar, which stops short of it. */
+		const sidePanelTop = () =>
+			prefs.addressBar === "TopBar" ? CONTENT_INSET : pageTopOf(prefs.addressBar)
+
+		const sidePanelPlace = (width: number, height: number) =>
+			sidePanelBounds(pagePlace(width, height), sidePanelTop())
+
+		/** Where the tabs on screen go: the page's place, less the side panel the profile has open. */
+		const tabsPlace = (width: number, height: number) => {
+			const place = pagePlace(width, height)
+			return sidePanels.has(profile) ? sidePanelBounds(place, sidePanelTop()).tabs : place
 		}
 
 		const layout = () => {
@@ -1701,7 +1750,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			ui.setBounds({ x: 0, y: 0, width, height })
 			// The find bar hangs over the page it searches: in a split, that page's pane. Taking a dragged tab at
 			// the page's edges, the overlay covers only the page: the drag may still land in the sidebar.
-			const page = tabBounds(width, height, tabLeft, pageTopOf(prefs.addressBar))
+			const page = tabsPlace(width, height)
 			overlayView.setBounds(
 				Match.value(overlayFits).pipe(
 					Match.when("FindBar", () =>
@@ -1824,6 +1873,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (autoPictured.delete(each.id)) void runFork(exitPictureInPicture(view.page))
 				stack(view)
 			}
+			stackSidePanel()
 			// A pane in its own full screen stays over the panes beside it.
 			const full = fullScreenTab === null ? undefined : tabs.get(fullScreenTab)
 			if (full?.view != null && after.includes(full)) stack(full.view)
@@ -2066,6 +2116,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const each of shownTabs()) hide(each)
 			showProfile(next)
 			if (profile.activeTabId !== null) return select(profile.activeTabId)
+			// Even an empty profile must replace the previous profile's native panel view.
+			showTabs([])
 			if (overlay?._tag === "SiteControls" || overlay?._tag === "Find") closeOverlay()
 			ui.page.focus()
 			syncPrompt()
@@ -2685,6 +2737,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			Effect.sync(() => {
 				stopAnimation()
 				for (const little of littleArcs.values()) clearInterval(little.growth)
+				for (const owner of sidePanels.keys()) closeSidePanel(owner)
 				for (const panel of modWindows.values()) if (!panel.window.isDestroyed()) panel.window.close()
 				for (const deadline of unloading.values()) clearTimeout(deadline)
 				unloading.clear()
@@ -3921,6 +3974,122 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			closeLoosePage(view)
 		}
 
+		/**
+		 * Puts the side panel of the profile on screen on screen, and takes off it any other profile's: a
+		 * panel is its profile's, as its tabs are.
+		 */
+		const stackSidePanel = () => {
+			if (tearingDown()) return
+			for (const [owner, { view }] of sidePanels) {
+				if (owner === profile) stack(view)
+				else window.removeView(view)
+			}
+		}
+
+		/**
+		 * Docks the extension's side panel, showing `url`, beside `owner`'s tabs, in place of any other
+		 * extension's: a profile has one open at a time, as a Chrome window does. One already open goes to
+		 * `url` if it shows another page.
+		 */
+		const openSidePanel = (owner: Profile, extension: string, url: string) => {
+			if (tearingDown() || !profiles.includes(owner) || !owner.session.extensions.has(extension)) return
+			const open = sidePanels.get(owner)
+			if (open?.extension === extension) {
+				if (open.view.page.url() !== url) open.view.page.load(url)
+				if (owner === profile && overlay === null && fullScreenTab === null) open.view.page.focus()
+				return
+			}
+			closeSidePanel(owner)
+			const view = engine.createPageView(owner.session)
+			view.setBorderRadius(10)
+			const contents = view.page
+			const current = () => sidePanels.get(owner)?.view === view
+			contents.handle({
+				// Keep the extension's header over its own pages only.
+				navigate: (target) => {
+					if (target.startsWith(`chrome-extension://${extension}/`)) return "Allow"
+					if (current() && isWebLink(target)) openTab(owner, target, owner === profile, "Today")
+					return "Deny"
+				},
+				// A link in the panel that opens a tab opens one in its profile, as a link in a popup does.
+				openWindow: (target, disposition) => {
+					if (!opensFromPage(target)) return "Deny"
+					if (disposition === "NewWindow") return "Allow"
+					openTab(owner, target, disposition !== "BackgroundTab", "Today")
+					return "Deny"
+				},
+			})
+			const watcher = watch(contents, (event) =>
+				Effect.sync(() =>
+					Match.value(event).pipe(
+						Match.tags({
+							ContextMenu: ({ request }) => {
+								if (current()) contextMenu(contents, request, owner)
+							},
+							// The page closed itself (`window.close()`), as a panel's close button may do.
+							Destroyed: () => {
+								if (current()) closeSidePanel(owner)
+							},
+						}),
+						Match.orElse(() => undefined),
+					),
+				),
+			)
+			const extensions = owner.session.extensions
+			const icon = extensions.icon(extension, 32)
+			sidePanels.set(owner, {
+				extension,
+				name: extensions.list().find(({ id }) => id === extension)?.name ?? extension,
+				icon:
+					icon === undefined ? "" : `data:image/png;base64,${Buffer.from(icon).toString("base64")}`,
+				view,
+				watcher,
+			})
+			contents.load(url)
+			if (owner !== profile) return
+			stackSidePanel()
+			stackOverlay()
+			layout()
+			publish()
+			if (overlay === null && fullScreenTab === null) contents.focus()
+		}
+
+		/** Takes `owner`'s side panel away and closes its page; the tabs take its room back. */
+		const closeSidePanel = (owner: Profile) => {
+			const open = sidePanels.get(owner)
+			if (open === undefined) return
+			sidePanels.delete(owner)
+			open.watcher.interruptUnsafe()
+			if (!tearingDown()) window.removeView(open.view)
+			if (!open.view.page.isDestroyed()) closeLoosePage(open.view)
+			if (owner !== profile || tearingDown()) return
+			layout()
+			publish()
+		}
+
+		/** What an extension of `owner`'s asks of its side panel (`chrome.sidePanel`, its toolbar button). */
+		const answerSidePanel = (owner: Profile, request: SidePanelRequest) =>
+			Match.value(request).pipe(
+				Match.tagsExhaustive({
+					Toggle: ({ extension, url }) =>
+						sidePanels.get(owner)?.extension === extension
+							? closeSidePanel(owner)
+							: openSidePanel(owner, extension, url),
+					Open: ({ extension, url }) => openSidePanel(owner, extension, url),
+					Navigate: ({ extension, url }) => {
+						const open = sidePanels.get(owner)
+						if (open?.extension === extension && open.view.page.url() !== url)
+							open.view.page.load(url)
+					},
+					Close: ({ extension }) => {
+						if (sidePanels.get(owner)?.extension === extension) closeSidePanel(owner)
+					},
+				}),
+			)
+
+		/** Its header's close button: closes the side panel on screen. */
+		const closeShownSidePanel = () => closeSidePanel(profile)
+
 		/** Makes the page in Peek a Today tab, as it is, history and all, and goes to it. */
 		const peekToTab = (): OpenTab | undefined => {
 			if (peek === null || peek.view.page.isDestroyed()) return undefined
@@ -4939,6 +5108,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					void runFork(archiveStore.forget(profile.id, id).pipe(Effect.andThen(publishState))),
 				SetArchiveAfter: ({ after }) => setArchiveAfter(after),
 				OpenPeekInTab: openPeekInTab,
+				CloseSidePanel: closeShownSidePanel,
 				NavigateLittleArc: ({ id, navigation }) => navigateLittleArc(id, navigation),
 				CopyLittleArcUrl: ({ id }) => {
 					const little = littleArcs.get(id)
@@ -5210,9 +5380,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						for (const listener of popupListeners) listener(profileSession, popup, scope)
 					}),
 				).pipe(Effect.forkIn(scope))
-			yield* Stream.runForEach(profileSession.extensions.changes, () => Effect.sync(publish)).pipe(
-				Effect.forkIn(scope),
-			)
+			yield* Stream.runForEach(profileSession.extensions.changes, () =>
+				Effect.sync(() => {
+					// An extension removed or turned off takes its side panel with it.
+					const panel = sidePanels.get(owner)
+					if (panel !== undefined && !profileSession.extensions.has(panel.extension))
+						closeSidePanel(owner)
+					publish()
+				}),
+			).pipe(Effect.forkIn(scope))
+			yield* Stream.runForEach(profileSession.extensions.sidePanels, (request) =>
+				Effect.sync(() => answerSidePanel(owner, request)),
+			).pipe(Effect.forkIn(scope))
 
 			const ready = Effect.gen(function* () {
 				owner.mods.start()
@@ -5345,6 +5524,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (target === profile && next !== undefined) selectProfile(next)
 			for (const { id } of target.order) close(id, reopenable)
 			if (peek?.owner === target && overlay?._tag === "Peek") closeOverlay()
+			closeSidePanel(target)
 			for (const little of Array.from(littleArcs.values()))
 				if (little.owner === target) little.window.close()
 			for (const panel of modWindows.values()) if (panel.owner === target) panel.window.close()

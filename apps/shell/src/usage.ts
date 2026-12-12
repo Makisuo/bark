@@ -117,6 +117,7 @@ const COUNTED = {
 	ForgetArchivedTab: true,
 	SetArchiveAfter: true,
 	OpenPeekInTab: true,
+	CloseSidePanel: false,
 	NavigateLittleArc: false,
 	CopyLittleArcUrl: true,
 	OpenLittleArcInWindow: true,

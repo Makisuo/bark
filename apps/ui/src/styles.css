@@ -2132,6 +2132,62 @@ ul {
 }
 
 /*
+ * An extension's side panel (`SidePanelCard` in `app/Page.ts`) docked at the right of the page's place:
+ * the page, its split and the top bar stop short of it (`--side-panel-room`), and it draws its own card,
+ * from the top bar's top down, with the extension's name and a close button over the page the shell lays
+ * in it. The panel's page has the same 10px round corners at the foot.
+ */
+.app.side-panel-open:not(.address-in-sidebar):not(.address-unified)::before,
+.app.side-panel-open .top-bar,
+.app.side-panel-open .split-panes,
+.app.side-panel-open .empty-page {
+	right: calc(8px + var(--side-panel-room));
+}
+
+.side-panel {
+	position: fixed;
+	left: var(--side-panel-x);
+	top: var(--side-panel-y);
+	z-index: 2;
+	width: var(--side-panel-width);
+	height: var(--side-panel-height);
+	border-radius: 10px;
+	corner-shape: round;
+	background: var(--bar);
+	color: var(--bar-text);
+	box-shadow: var(--page-shadow);
+}
+
+.side-panel-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: var(--side-panel-header);
+	padding: 0 4px 0 12px;
+	box-sizing: border-box;
+	-webkit-app-region: drag;
+}
+
+.side-panel-icon {
+	width: 16px;
+	height: 16px;
+	flex-shrink: 0;
+}
+
+.side-panel-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 600;
+}
+
+.side-panel-close {
+	-webkit-app-region: no-drag;
+}
+
+/*
  * What a tab last looked like, in its place while its page loads again (`PageWakingView` in `App.ts`).
  * The shell draws the page clear until it paints, so this shows through it, rounded as the page is.
  */

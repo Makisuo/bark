@@ -105,6 +105,7 @@ export {
 	Peek,
 	PEEK_HEADER_HEIGHT,
 } from "./links.ts"
+export { SIDE_PANEL_HEADER_HEIGHT, SIDE_PANEL_WIDTH, SidePanel } from "./side-panel.ts"
 export {
 	describeVisit,
 	History,

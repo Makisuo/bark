@@ -1,4 +1,12 @@
-import { CONTENT_INSET, PEEK_HEADER_HEIGHT, paneSpans, SPLIT_GAP, type WindowButtons } from "@bark/protocol"
+import {
+	CONTENT_INSET,
+	PEEK_HEADER_HEIGHT,
+	paneSpans,
+	SIDE_PANEL_HEADER_HEIGHT,
+	SIDE_PANEL_WIDTH,
+	SPLIT_GAP,
+	type WindowButtons,
+} from "@bark/protocol"
 
 /**
  * Who draws the window's buttons (`BrowserState.windowButtons`). Where the UI draws its own (`drawn`: off
@@ -33,6 +41,31 @@ export const tabBounds = (width: number, height: number, left: number, top: numb
 		y: top,
 		width: Math.max(0, width - x - CONTENT_INSET),
 		height: Math.max(0, height - top - CONTENT_INSET),
+	}
+}
+
+/**
+ * The page's place `area` shared with an extension's side panel, docked at its right, `SIDE_PANEL_WIDTH`
+ * wide past a split's gap: the tabs' place, the panel's card (which the UI draws, header and all) from
+ * `top` down to the place's foot, and the panel's page under the header. The card starts higher than the
+ * page under the top bar, which then stops short of it. A place too narrow for both leaves the tabs none.
+ */
+export const sidePanelBounds = (
+	area: Bounds,
+	top: number,
+): { readonly tabs: Bounds; readonly card: Bounds; readonly page: Bounds } => {
+	const width = Math.min(SIDE_PANEL_WIDTH, area.width)
+	const bottom = area.y + area.height
+	const card = { x: area.x + area.width - width, y: top, width, height: Math.max(0, bottom - top) }
+	return {
+		tabs: { ...area, width: Math.max(0, area.width - width - SPLIT_GAP) },
+		card,
+		page: {
+			x: card.x,
+			y: card.y + SIDE_PANEL_HEADER_HEIGHT,
+			width: card.width,
+			height: Math.max(0, card.height - SIDE_PANEL_HEADER_HEIGHT),
+		},
 	}
 }
 
