@@ -18,7 +18,7 @@ import {
 import { Icon, Mark } from "../Icon.ts"
 import { isMac, shortcutKeys } from "../keys.ts"
 import { problemText } from "../page-problem.ts"
-import { shownTheme, shownWindowOpacity, themeStyle } from "../theme.ts"
+import { themeStyle } from "../theme.ts"
 import { AppMessage, type H } from "./def.ts"
 import { TrackSplitDivider } from "./mounts.ts"
 
@@ -193,9 +193,9 @@ export const Backdrops = (h: H, browser: BrowserState | null) =>
 	h.div
 		.class("backdrops")
 		.attr("aria-hidden", "true")
-		.style({ "--window-opacity": shownWindowOpacity(browser).toFixed(2) })
 		.children(
-			browser === null
-				? BackdropLayer(h, shownTheme(browser).backdrop)
-				: browser.profiles.map((profile) => BackdropLayer(h, profileBackdrop(browser, profile))),
+			// Only the view handling profile swipes cross-fades layers. The other inherits the active theme.
+			browser && h.props.sidebarPanel === browser.sidebarAutoHide
+				? browser.profiles.map((profile) => BackdropLayer(h, profileBackdrop(browser, profile)))
+				: h.div.class("backdrop"),
 		)

@@ -3,6 +3,8 @@ export const Channel = {
 	state: "bark:state",
 	command: "bark:command",
 	ready: "bark:ready",
+	/** The window width for the sidebar's window-sized theme. */
+	windowWidth: "bark:window-width",
 	/** A tab's page reporting its media (`MediaReport`), from the tabs' preload. */
 	media: "bark:media",
 	/** The shell asking a tab's page to play, pause or skip (`MediaAction`). */

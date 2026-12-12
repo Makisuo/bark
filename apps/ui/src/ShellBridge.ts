@@ -16,6 +16,7 @@ interface BarkPreload {
 	readonly ready: () => void
 	readonly send: (command: typeof ShellCommand.Encoded) => void
 	readonly onState: (listener: (state: unknown) => void) => () => void
+	readonly onWindowWidth: (listener: (width: unknown) => void) => () => void
 	readonly onHistory: (listener: (history: unknown) => void) => () => void
 }
 

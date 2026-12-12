@@ -26,6 +26,7 @@ import {
 	type BaseWindowConstructorOptions,
 	components,
 	desktopCapturer,
+	screen,
 	type DownloadItem,
 	ipcMain,
 	nativeImage,
@@ -51,6 +52,7 @@ import { manifestIcon } from "../../extension-manifest.ts"
 import { NAVIGATIONS, withClientHints } from "../../client-hints.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "@bark/engine/desktop"
+import { macWindowButtons } from "./window-buttons.ts"
 import { floatPictureInPicture } from "./floating-pip.ts"
 import { quitUnderway } from "./quitting.ts"
 import { WIDGET_URL, type WindowTranslucency } from "@bark/protocol"
@@ -178,7 +180,11 @@ const translucencyOf = (linuxTransparent: boolean): WindowTranslucency =>
 		Match.orElse((): WindowTranslucency => (linuxTransparent ? "Live" : "AfterRestart")),
 	)
 
-const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => {
+const windowOf = (
+	window: BaseWindow,
+	linuxTransparent: boolean,
+	buttons: WindowOptions["buttons"],
+): HostWindow => {
 	const translucency = translucencyOf(linuxTransparent)
 	const guards: Array<() => boolean> = []
 	const closing: Array<() => void> = []
@@ -248,13 +254,25 @@ const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => 
 			return { width, height }
 		},
 		contentBounds: () => window.getContentBounds(),
+		clearChromeHover: (chrome) => {
+			// A menu shortcut bypasses Chromium input. Invalidate the old hover target so the
+			// compositor also leaves video cadence for the slide, without sending input to the tab.
+			if (process.platform === "darwin")
+				nativeView(chrome).webContents.sendInputEvent({ type: "mouseLeave", x: -1, y: -1 })
+		},
+		pointerInside: (bounds) => {
+			if (process.platform !== "darwin" || !window.isVisible()) return false
+			const origin = window.getContentBounds()
+			const cursor = screen.getCursorScreenPoint()
+			const dx = cursor.x - origin.x - bounds.x
+			const dy = cursor.y - origin.y - bounds.y
+			return dx >= 0 && dx < bounds.width && dy >= 0 && dy < bounds.height
+		},
 		setContentBounds: (bounds) => window.setContentBounds(bounds),
 		isMinimized: () => window.isMinimized(),
 		isFullScreen: () => window.isFullScreen(),
 		setFullScreen: (fullScreen) => window.setFullScreen(fullScreen),
-		setButtonsVisible: (visible) => {
-			if (process.platform === "darwin") window.setWindowButtonVisibility(visible)
-		},
+		setWindowButtons: process.platform === "darwin" ? macWindowButtons(window, buttons) : () => {},
 		setTranslucent: (translucent) => {
 			if (windowsBackdrop) window.setBackgroundMaterial(translucent ? "acrylic" : "none")
 		},
@@ -325,7 +343,7 @@ const createWindow = (options: WindowOptions) => {
 		settings.backgroundColor = "#00000000"
 	}
 	if (windowsBackdrop && translucent) settings.backgroundMaterial = "acrylic"
-	return windowOf(new BaseWindow(settings), linuxTransparent)
+	return windowOf(new BaseWindow(settings), linuxTransparent, options.buttons)
 }
 
 const viewFor = (native: WebContentsView): View => {

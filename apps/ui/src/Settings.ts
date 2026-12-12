@@ -15,6 +15,8 @@ import {
 	APP_ICONS,
 	AppIcon,
 	AddressBarPlace,
+	SidebarSide,
+	SIDEBAR_MAX_DELAY,
 	ARCHIVE_AFTER,
 	ArchiveAfter,
 	archiveAfterLabel,
@@ -172,6 +174,9 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	PressedSectionKey: { key: Schema.String },
 	ClickedAction: { id: ActionId },
 	ClickedAddressBar: { place: AddressBarPlace },
+	ClickedSidebarSide: { side: SidebarSide },
+	ClickedSidebarAutoHide: { enabled: Schema.Boolean },
+	ChangedSidebarDelay: { ms: Schema.Int },
 	ClickedArchiveAfter: { after: ArchiveAfter },
 	ClickedTheme: { id: ThemeId },
 	ClickedDeleteTheme: { id: ThemeId },
@@ -296,9 +301,10 @@ const Row = (h: H, label: string, detail: string | null, control: Child) =>
 			h.div.class("settings-row-control").children(control),
 		)
 
-const Switch = (h: H, label: string, on: boolean, message: typeof SettingsMessage.Type) =>
+const Switch = (h: H, label: string, on: boolean, message: typeof SettingsMessage.Type, disabled = false) =>
 	h.button
 		.class("settings-switch", on && "on")
+		.disabled(disabled)
 		.attrs({ role: "switch", "aria-checked": String(on), "aria-label": label })
 		.on("click", message)
 		.children(h.span.class("settings-switch-knob"))
@@ -458,9 +464,9 @@ const WindowButtonsRow = (h: H, browser: BrowserState) => {
 }
 
 /** A small window in the active theme, with the address field in its actual position. */
-const LayoutPreview = (h: H, place: AddressBarPlace) =>
+const LayoutPreview = (h: H, place: AddressBarPlace, side: SidebarSide) =>
 	h.span
-		.class("settings-window", `layout-${place}`)
+		.class("settings-window", `layout-${place}`, side === "Right" && "sidebar-right")
 		.attr("aria-hidden", "true")
 		.children(
 			h.span.class("settings-window-page"),
@@ -473,6 +479,26 @@ const ADDRESS_PLACES: ReadonlyArray<{ readonly value: AddressBarPlace; readonly 
 	{ value: "TopBar", label: "Top" },
 	{ value: "Sidebar", label: "Sidebar" },
 ]
+
+const SidebarDelay = (h: H, browser: BrowserState) => {
+	const ms = browser.sidebarDelay
+	const label = ms === 0 ? "Instant" : `${ms} ms`
+	return h.div.class("settings-range", "sidebar-delay").children(
+		h.input
+			.attrs({
+				type: "range",
+				min: "0",
+				max: String(SIDEBAR_MAX_DELAY),
+				step: "1",
+				"aria-label": "Reveal delay",
+				"aria-valuetext": label,
+				disabled: browser.sidebarVisible ? "" : undefined,
+			})
+			.value(String(ms))
+			.on("input", ({ value }) => SettingsMessage.ChangedSidebarDelay({ ms: Number(value) })),
+		h.span.class("settings-range-value").attr("aria-hidden", "true").children(label),
+	)
+}
 
 const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 	const mac = isMac(browser)
@@ -508,7 +534,22 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 					mac ? ADDRESS_PLACES.filter(({ value }) => value !== "Unified") : ADDRESS_PLACES,
 					browser.addressBar,
 					(place) => SettingsMessage.ClickedAddressBar({ place }),
-					(place) => LayoutPreview(h, place),
+					(place) => LayoutPreview(h, place, browser.sidebarSide),
+				),
+			),
+			Row(
+				h,
+				"Sidebar position",
+				null,
+				Segmented<SidebarSide>(
+					h,
+					"Sidebar position",
+					[
+						{ value: "Left", label: "Left" },
+						{ value: "Right", label: "Right" },
+					],
+					browser.sidebarSide,
+					(side) => SettingsMessage.ClickedSidebarSide({ side }),
 				),
 			),
 			Row(h, "Show sidebar", null, [
@@ -520,6 +561,21 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 					SettingsMessage.ClickedAction({ id: "ToggleSidebar" }),
 				),
 			]),
+			Row(
+				h,
+				"Auto-hide sidebar",
+				browser.sidebarVisible
+					? "Turn off Show sidebar to change auto-hide settings."
+					: `Hover at the ${browser.sidebarSide.toLowerCase()} edge to show the sidebar over the page.`,
+				Switch(
+					h,
+					"Auto-hide sidebar",
+					browser.sidebarAutoHide,
+					SettingsMessage.ClickedSidebarAutoHide({ enabled: !browser.sidebarAutoHide }),
+					browser.sidebarVisible,
+				),
+			),
+			browser.sidebarAutoHide ? Row(h, "Reveal delay", null, SidebarDelay(h, browser)) : null,
 			Row(h, "Sidebar width", "Drag the edge of the sidebar to resize it.", [
 				h.span.class("settings-measure").children(`${browser.sidebarWidth} px`),
 				ActionButton(h, browser, "ResetSidebarWidth", "Reset"),
@@ -1819,6 +1875,10 @@ export const SettingsNoDeps = SettingsDef.make({
 			return $.evolve({ section }).run(HtmlCommand.focus(SectionTab.at(section), silent))
 		},
 		ClickedAction: ($, { id }) => $.run(runAction(id)),
+		ClickedSidebarSide: ($, { side }) => $.run(send(ShellCommand.cases.SetSidebarSide.make({ side }))),
+		ClickedSidebarAutoHide: ($, { enabled }) =>
+			$.run(send(ShellCommand.cases.SetSidebarAutoHide.make({ enabled }))),
+		ChangedSidebarDelay: ($, { ms }) => $.run(send(ShellCommand.cases.SetSidebarDelay.make({ ms }))),
 		ClickedAddressBar: ($, { place }) =>
 			$.model.browser?.addressBar === place
 				? $.model

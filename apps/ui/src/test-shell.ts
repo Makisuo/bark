@@ -5,6 +5,9 @@ import {
 	DEFAULT_THEME_ID,
 	PRESET_THEMES,
 	type ShellCommand,
+	type Tab,
+	TabId,
+	SIDEBAR_WIDTH,
 } from "@bark/protocol"
 import { Html } from "@effect/ui/html"
 import { Effect, Layer, Stream } from "effect"
@@ -28,7 +31,11 @@ export const testBrowser: BrowserState = {
 	extensions: [],
 	extensionInstall: null,
 	sidebarVisible: true,
-	sidebarWidth: 260,
+	sidebarSide: "Left",
+	sidebarAutoHide: false,
+	sidebarDelay: 150,
+	sidebarFloating: false,
+	sidebarWidth: SIDEBAR_WIDTH,
 	addressBar: "TopBar",
 	overlay: null,
 	site: null,
@@ -68,6 +75,38 @@ export const testBrowser: BrowserState = {
 	confirmQuit: true,
 	searchEngine: { _tag: "Google" },
 	appIcon: "Default",
+}
+
+export const testTab = (id: string, title = id, url = `https://${id}.example`): Tab => ({
+	id: TabId.make(id),
+	url,
+	title,
+	zone: "Today",
+	folder: null,
+	favicon: null,
+	tint: null,
+	color: null,
+	loading: false,
+	canGoBack: false,
+	canGoForward: false,
+	audible: false,
+	muted: false,
+	problem: null,
+	waking: false,
+	asleep: false,
+	snapshot: null,
+	certificateError: false,
+	name: null,
+})
+
+export const browserWithTabs = (tabs: ReadonlyArray<Tab>): BrowserState => {
+	const activeTabId = tabs[0]?.id ?? null
+	return {
+		...testBrowser,
+		profiles: testBrowser.profiles.map((profile) => ({ ...profile, tabs, activeTabId })),
+		tabs,
+		activeTabId,
+	}
 }
 
 export const TestHtmlHost = Layer.succeed(

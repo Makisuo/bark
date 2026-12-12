@@ -1,12 +1,15 @@
 import {
 	CONTENT_INSET,
+	PAGE_RADIUS,
 	PEEK_HEADER_HEIGHT,
 	paneSpans,
+	pageTopOf,
 	SIDE_PANEL_HEADER_HEIGHT,
 	SIDE_PANEL_WIDTH,
 	SPLIT_GAP,
 	type WindowButtons,
 } from "@bark/protocol"
+import type { LayoutPrefs } from "./layout-prefs.ts"
 
 /**
  * Who draws the window's buttons (`BrowserState.windowButtons`). Where the UI draws its own (`drawn`: off
@@ -22,25 +25,51 @@ export const windowButtonsOf = (window: {
 	return window.fullScreen ? "FullScreen" : "System"
 }
 
-export interface Bounds {
-	readonly x: number
-	readonly y: number
+export interface Size {
 	readonly width: number
 	readonly height: number
 }
 
+export interface Bounds extends Size {
+	readonly x: number
+	readonly y: number
+}
+
 /**
- * Where the active tab sits in a window of this content size when its left edge is at `left`: the
- * sidebar's width when it shows, the inset when it is hidden, and in between while it animates. Its top
- * is at `top`, under the top bar when there is one (`pageTopOf`).
+ * Where the active tab sits in the window. The space on the configured side is the
+ * sidebar's width when docked, the inset while hidden or floating, and in between while animating.
  */
-export const tabBounds = (width: number, height: number, left: number, top: number): Bounds => {
-	const x = Math.round(left)
+export const tabBounds = (
+	{ width, height }: Size,
+	layout: Pick<LayoutPrefs, "sidebarSide" | "addressBar">,
+	space: number,
+): Bounds => {
+	const top = pageTopOf(layout.addressBar)
+	const inset = Math.round(space)
 	return {
-		x,
+		x: layout.sidebarSide === "Left" ? inset : CONTENT_INSET,
 		y: top,
-		width: Math.max(0, width - x - CONTENT_INSET),
+		width: Math.max(0, width - inset - CONTENT_INSET),
 		height: Math.max(0, height - top - CONTENT_INSET),
+	}
+}
+
+/** At rest only the window inset takes the pointer. Revealing the panel never changes tabBounds. */
+export const sidebarBounds = (
+	{ width, height }: Size,
+	layout: Pick<LayoutPrefs, "sidebarSide" | "sidebarWidth" | "addressBar">,
+	placement: "Parked" | "Docked" | "Overlay",
+): Bounds => {
+	// Leave navigation and the window controls reachable when they live above the page.
+	// Keep the corner gutter while parked so hovering moves the view without resizing its surface.
+	const panelWidth = layout.sidebarWidth + (placement === "Docked" ? 0 : PAGE_RADIUS)
+	const exposed = placement === "Parked" ? CONTENT_INSET : panelWidth
+	const y = layout.addressBar === "Sidebar" ? 0 : pageTopOf(layout.addressBar)
+	return {
+		x: layout.sidebarSide === "Left" ? exposed - panelWidth : width - exposed,
+		y,
+		width: panelWidth,
+		height: Math.max(0, height - y),
 	}
 }
 
@@ -187,23 +216,18 @@ const lerpBounds = (from: Bounds, to: Bounds, t: number): Bounds => ({
 /**
  * A Little Arc part way (`t`, eased, from 0 to 1) through growing into the main window, as Arc's does on
  * Open in Bark: its content on screen goes from `from` to the main window's, `to`, and its page from its
- * place under the toolbar to the active tab's place there (left edge at `left`, top at `top`). At 1 the page is the
- * size and in the place it has as a tab, so moving it into the main window needs no new layout.
+ * place under the toolbar to the active tab's place there. The caller supplies the
+ * tab's current bounds so the destination follows a sidebar that's still moving.
  */
 export const littleArcGrowth = (
 	from: Bounds,
 	to: Bounds,
 	toolbar: number,
-	left: number,
-	top: number,
+	destination: Bounds,
 	t: number,
 ): { readonly window: Bounds; readonly page: Bounds } => ({
 	window: lerpBounds(from, to, t),
-	page: lerpBounds(
-		littleArcPageBounds(from.width, from.height, toolbar),
-		tabBounds(to.width, to.height, left, top),
-		t,
-	),
+	page: lerpBounds(littleArcPageBounds(from.width, from.height, toolbar), destination, t),
 })
 
 /**
@@ -253,5 +277,5 @@ export const cubicBezier = (x1: number, y1: number, x2: number, y2: number) => {
 	}
 }
 
-/** The sidebar's show and hide curve: quick out of the gate, settling gently, as macOS moves panels. */
-export const sidebarEasing = cubicBezier(0.32, 0.72, 0, 1)
+/** The easing for moving a Little Arc into the main window. */
+export const littleArcEasing = cubicBezier(0.32, 0.72, 0, 1)

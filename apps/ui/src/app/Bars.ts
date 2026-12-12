@@ -211,7 +211,7 @@ const PinnedExtensions = (h: H, browser: BrowserState) => [
 								ephemeral: browser.profiles.some(
 									(p) => p.id === browser.activeProfileId && p.private,
 								),
-								sidebar: browser.addressBar === "Sidebar",
+								sidebar: browser.addressBar === "Sidebar" && browser.sidebarSide === "Left",
 								toolbar: true,
 							}),
 						)

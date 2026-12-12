@@ -1,4 +1,4 @@
-import { LiveFolderId, MIN_WINDOW_OPACITY, SIDEBAR_WIDTH } from "@bark/protocol"
+import { LiveFolderId, MIN_WINDOW_OPACITY, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH } from "@bark/protocol"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {
@@ -25,6 +25,9 @@ describe("savedLayout", () => {
 		const first = {
 			sidebarWidth: SIDEBAR_WIDTH,
 			sidebarVisible: true,
+			sidebarSide: "Left",
+			sidebarAutoHide: false,
+			sidebarDelay: 150,
 			addressBar: defaultAddressBar(process.platform),
 			windowOpacity: 1,
 			confirmQuit: true,
@@ -41,6 +44,9 @@ describe("savedLayout", () => {
 		const layout = {
 			sidebarWidth: SIDEBAR_WIDTH + 20,
 			sidebarVisible: false,
+			sidebarSide: "Right",
+			sidebarAutoHide: true,
+			sidebarDelay: 0,
 			addressBar: "Sidebar",
 			windowOpacity: 0.7,
 			confirmQuit: false,
@@ -53,15 +59,23 @@ describe("savedLayout", () => {
 		expect(savedLayout.read(savedLayout.write(unified))).toEqual(unified)
 	})
 
-	it("puts the address bar on top of the page for a layout saved before there was a choice", () => {
-		expect(savedLayout.read('{"sidebarWidth":300,"sidebarVisible":true}').addressBar).toBe("TopBar")
+	it("preserves older layouts without opting them into auto-hide", () => {
+		const old = savedLayout.read('{"sidebarWidth":300,"sidebarVisible":false}')
+		expect(old).toMatchObject({
+			addressBar: "TopBar",
+			sidebarWidth: 300,
+			sidebarVisible: false,
+			sidebarSide: "Left",
+			sidebarAutoHide: false,
+			sidebarDelay: 150,
+		})
 	})
 
-	it("brings a width that is out of range back into it", () => {
-		const { sidebarWidth } = savedLayout.read(
-			savedLayout.write({ sidebarWidth: 5, sidebarVisible: true }),
-		)
-		expect(sidebarWidth).toBeGreaterThan(5)
+	it("clamps saved sidebar dimensions and delays", () => {
+		const read = (sidebarDelay: number) =>
+			savedLayout.read(savedLayout.write({ sidebarWidth: 5, sidebarVisible: true, sidebarDelay }))
+		expect(read(-1)).toMatchObject({ sidebarWidth: SIDEBAR_MIN_WIDTH, sidebarDelay: 0 })
+		expect(read(750).sidebarDelay).toBe(500)
 	})
 
 	it("shows the window's buttons for a layout saved before they could be hidden", () => {

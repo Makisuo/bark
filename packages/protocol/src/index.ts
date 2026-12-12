@@ -225,7 +225,11 @@ export {
 } from "./site.ts"
 export {
 	clampSidebarWidth,
+	SidebarSide,
+	SIDEBAR_MAX_DELAY,
+	clampSidebarDelay,
 	CONTENT_INSET,
+	PAGE_RADIUS,
 	TOP_BAR_HEIGHT,
 	UNIFIED_BAR_HEIGHT,
 	AddressBarPlace,
@@ -233,6 +237,7 @@ export {
 	normalizeAddressBar,
 	pageTopOf,
 	SIDEBAR_ANIMATION_MS,
+	SIDEBAR_EASING,
 	SIDEBAR_MAX_WIDTH,
 	SIDEBAR_MIN_WIDTH,
 	SIDEBAR_WIDTH,

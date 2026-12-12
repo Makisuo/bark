@@ -6,7 +6,7 @@
  * media player while a tab off screen plays, and the bottom bar with the profiles. Each profile's tabs are
  * a pane of their own, side by side, and a two-finger swipe slides between them as Arc's spaces do
  * (`SwipeProfiles`). The address and New Tab open the command palette (`Palette.ts`) rather than taking
- * text here. The active tab is not drawn here: the shell lays its view over the space right of the sidebar.
+ * text here. The active tab is not drawn here: the shell lays its view beside the docked sidebar.
  * A split's panes are the shell's too; drawn here are only what shows between them, the dividers that
  * resize them and the ring round the focused one (`PagePanes`), and its one row in the sidebar.
  *
@@ -17,6 +17,7 @@
 import {
 	BrowserState,
 	clampSidebarWidth,
+	CONTENT_INSET,
 	downloadProgress,
 	FolderId,
 	isActive,
@@ -24,12 +25,15 @@ import {
 	dragDivider,
 	evenSizes,
 	MIN_PANE_WIDTH,
+	pageTopOf,
+	PAGE_RADIUS,
 	paletteModeOf,
 	splitOf,
 	clearedToday,
 	type Profile,
 	Rect,
-	SIDE_PANEL_WIDTH,
+	SIDEBAR_ANIMATION_MS,
+	SIDEBAR_EASING,
 	SIDEBAR_WIDTH,
 	SPLIT_GAP,
 	ShellCommand,
@@ -69,7 +73,13 @@ import {
 	SiteControlsButton,
 	TabNameInput,
 } from "./app/def.ts"
-import { SelectAtOnce, SwipeProfiles, TrackOffScreenTabs, TrackSidebarEdge } from "./app/mounts.ts"
+import {
+	SelectAtOnce,
+	SwipeProfiles,
+	TrackOffScreenTabs,
+	TrackSidebarEdge,
+	TrackSidebarSlide,
+} from "./app/mounts.ts"
 import {
 	droppedOn,
 	DropZone,
@@ -463,6 +473,34 @@ const FeedbackButton = (h: H, open: boolean) =>
 		.on("click", AppMessage.ClickedFeedback())
 		.children(Icon(h, "chat"))
 
+const SidebarButtons = (h: H, browser: BrowserState | null) =>
+	Match.value(browser?.windowButtons ?? "System").pipe(
+		Match.when("System", () => h.div.class("traffic-lights")),
+		Match.when("FullScreen", () => WindowButtons(h)),
+		Match.when("Windows", () => CaptionButtons(h)),
+		Match.when("Hidden", () => null),
+		Match.exhaustive,
+	)
+
+const SidebarEdge = (h: H) =>
+	h.div
+		.class("sidebar-edge")
+		.attr("aria-hidden", "true")
+		.on("dblclick", AppMessage.DoubleClickedSidebarEdge())
+		.onMount(TrackSidebarEdge())
+
+const sidebarEasing = `cubic-bezier(${SIDEBAR_EASING.join(",")})`
+
+/** The separate view stays mounted while its contents slide, float and dock. */
+const SidebarSheet = (h: H, model: AppModel) => {
+	const { browser } = model
+	const nativeButtons = browser?.windowButtons === "System" && browser.addressBar === "Sidebar"
+	return h.div
+		.class("sidebar-sheet")
+		.onMount(TrackSidebarSlide({ nativeButtons }))
+		.children(Backdrops(h, browser), Sidebar(h, model))
+}
+
 const Sidebar = (h: H, model: AppModel) => {
 	const browser = model.browser
 	const profiles = browser?.profiles ?? []
@@ -478,7 +516,10 @@ const Sidebar = (h: H, model: AppModel) => {
 			.class("sidebar", dragging && "dragging")
 			.onMount(SelectAtOnce({}))
 			// Hidden, it slides away but stays in the page, out of reach of the pointer and the keyboard.
-			.prop("inert", browser?.sidebarVisible === false)
+			.prop(
+				"inert",
+				browser?.sidebarVisible === false && !(h.props.sidebarPanel && browser.sidebarFloating),
+			)
 			.children(
 				// Room for the traffic lights, or the sidebar's own in full screen, where macOS hides them, and
 				// off macOS, where the system's would sit over the page's top right; with
@@ -487,20 +528,17 @@ const Sidebar = (h: H, model: AppModel) => {
 				// buttons hidden there is nothing here but navigation, and with the address on top the row is
 				// not drawn at all (`.app.no-window-buttons`), so the tabs move up.
 				!unified &&
-					h.div.class("titlebar").children(
-						Match.value(browser?.windowButtons ?? "System").pipe(
-							Match.when("System", () => h.div.class("traffic-lights")),
-							Match.when("FullScreen", () => WindowButtons(h)),
-							Match.when("Windows", () => CaptionButtons(h)),
-							Match.when("Hidden", () => null),
-							Match.exhaustive,
+					(!h.props.sidebarPanel || addressInSidebar) &&
+					h.div
+						.class("titlebar")
+						.children(
+							SidebarButtons(h, browser),
+							addressInSidebar && [
+								h.div.class("spacer"),
+								...NavButtons(h, browser),
+								ReloadButton(h, model, "icon-button"),
+							],
 						),
-						addressInSidebar && [
-							h.div.class("spacer"),
-							...NavButtons(h, browser),
-							ReloadButton(h, model, "icon-button"),
-						],
-					),
 				addressInSidebar && SidebarAddress(h, model),
 				h.div
 					.class("profile-viewport", dragging && "dragging")
@@ -510,7 +548,7 @@ const Sidebar = (h: H, model: AppModel) => {
 							.class("profile-track")
 							.onMount(
 								TrackOffScreenTabs({
-									arrangement: browser === null ? "" : arrangementOf(browser),
+									arrangement: model.arrangement,
 									profile: browser?.activeProfileId ?? DEFAULT_PROFILE_ID,
 								}),
 							)
@@ -627,6 +665,8 @@ const AppNoDeps = AppDef.make({
 		dragging: null,
 		dropSlot: null,
 		resizeFrom: null,
+		widthChanged: false,
+		arrangement: "",
 		splitResize: null,
 		copiedLink: false,
 		reloads: 0,
@@ -650,17 +690,25 @@ const AppNoDeps = AppDef.make({
 			// never does: the drag is over once the edges stop taking it.
 			const dropped =
 				$.model.browser?.overlay?._tag === "SplitDrop" && state.overlay?._tag !== "SplitDrop"
-			const evolved = dropped
-				? $.evolve({ browser: state, selecting, dragging: null, dropSlot: null })
-				: $.evolve({ browser: state, selecting })
+			const previous = $.model.browser
+			const ownsSidebar = $.props.sidebarPanel === state.sidebarAutoHide
+			const arrangement = ownsSidebar ? arrangementOf(state) : ""
+			const widthChanged =
+				!ownsSidebar &&
+				previous !== null &&
+				previous.sidebarVisible === state.sidebarVisible &&
+				previous.sidebarWidth !== state.sidebarWidth
+			const update = { browser: state, selecting, widthChanged, arrangement }
+			const evolved = $.evolve(dropped ? { ...update, dragging: null, dropSlot: null } : update)
 			const arranged =
-				$.model.browser !== null &&
-				$.model.browser.activeProfileId === state.activeProfileId &&
-				arrangementOf($.model.browser) !== arrangementOf(state)
+				ownsSidebar &&
+				previous?.sidebarAutoHide === state.sidebarAutoHide &&
+				previous.activeProfileId === state.activeProfileId &&
+				$.model.arrangement !== arrangement
 					? evolved.viewTransition(["tabs"])
 					: evolved
 			// A tab chosen to rename (Rename Tab…, or a double-click): its name is selected, to type over.
-			const nextTab = state.renamingTab
+			const nextTab = ownsSidebar ? state.renamingTab : null
 			const changed =
 				nextTab === null
 					? $.model.renamingTab === null && $.model.renamedTab === null
@@ -672,7 +720,7 @@ const AppNoDeps = AppDef.make({
 								.evolve({ renamingTab: nextTab, tabName: null, renamedTab: null })
 								.run(HtmlCommand.focus(TabNameInput, silent))
 								.run(HtmlCommand.select(TabNameInput, silent))
-			const next = state.renamingFolder
+			const next = ownsSidebar ? state.renamingFolder : null
 			if (next === null)
 				return $.model.renaming === null && $.model.renamed === null
 					? changed
@@ -755,6 +803,7 @@ const AppNoDeps = AppDef.make({
 			$.run(send(ShellCommand.cases.ShowProfileMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		SwipedToProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
 		ClickedClearToday: ($) => $.run(runAction("ClearToday")),
+		HoveredSidebar: ($, { inside }) => $.run(send(ShellCommand.cases.HoverSidebar.make({ inside }))),
 		ClickedToggleSidebar: ($) => $.run(runAction("ToggleSidebar")),
 		PressedSidebarEdge: ($) =>
 			$.model.browser === null
@@ -765,7 +814,7 @@ const AppNoDeps = AppDef.make({
 		DraggedSidebarEdge: ($, { dx }) => {
 			const from = $.model.resizeFrom
 			if (from === null) return $.model
-			const width = clampSidebarWidth(from + dx)
+			const width = clampSidebarWidth(from + ($.model.browser?.sidebarSide === "Right" ? -dx : dx))
 			return width === $.model.browser?.sidebarWidth
 				? $.model
 				: $.run(send(ShellCommand.cases.ResizeSidebar.make({ width })))
@@ -893,47 +942,74 @@ const AppNoDeps = AppDef.make({
 		),
 	],
 	view: (h, model) => {
-		const { backdrop } = shownTheme(model.browser)
-		return h.div
+		const { browser } = model
+		const { backdrop } = shownTheme(browser)
+		const { sidebarPanel } = h.props
+		const opacity = shownWindowOpacity(browser)
+		const separate = browser?.sidebarAutoHide === true
+		const docked = browser?.sidebarVisible === true
+		const revealed = docked || browser?.sidebarFloating
+		const addressBar = browser?.addressBar
+		const dragStrip = h.div.class("window-drag-strip")
+		const root = h.div
 			.class(
 				"app",
 				backdrop.scheme === "Dark" ? "theme-dark" : "theme-light",
-				model.browser?.sidebarVisible === false && "sidebar-hidden",
-				model.browser !== null && model.browser.windowButtons !== "System" && "own-buttons",
-				model.browser?.windowButtons === "Hidden" && "no-window-buttons",
-				model.browser?.addressBar === "Sidebar" && "address-in-sidebar",
-				model.browser?.addressBar === "Unified" && "address-unified",
+				!sidebarPanel && browser?.sidebarVisible === false && "sidebar-hidden",
+				browser?.sidebarSide === "Right" && "sidebar-right",
+				sidebarPanel && "sidebar-panel",
+				sidebarPanel && docked && "docked",
+				sidebarPanel && opacity < 1 && "translucent",
+				sidebarPanel && revealed && "revealed",
+				browser !== null && browser.windowButtons !== "System" && "own-buttons",
+				browser?.windowButtons === "Hidden" && "no-window-buttons",
+				addressBar === "Sidebar" && "address-in-sidebar",
+				addressBar === "Unified" && "address-unified",
 				model.resizeFrom !== null && "resizing",
+				model.widthChanged && "width-changed",
 				model.splitResize !== null && "resizing-split",
-				model.browser?.sidePanel != null && "side-panel-open",
+				!sidebarPanel && browser?.sidePanel != null && "side-panel-open",
 			)
 			.style({
 				...themeStyle(backdrop),
-				"--veil": String(windowVeil(backdrop.scheme, shownWindowOpacity(model.browser))),
-				"--sidebar-width": `${model.browser?.sidebarWidth ?? SIDEBAR_WIDTH}px`,
-				// What the page's place leaves at its right for an extension's side panel (`SidePanelCard`).
-				"--side-panel-room": `${model.browser?.sidePanel == null ? 0 : SIDE_PANEL_WIDTH + SPLIT_GAP}px`,
+				"--page-inset": `${CONTENT_INSET}px`,
+				"--page-top": `${pageTopOf(addressBar ?? "TopBar")}px`,
+				"--sidebar-duration": `${SIDEBAR_ANIMATION_MS}ms`,
+				"--sidebar-easing": sidebarEasing,
+				"--window-opacity": opacity.toFixed(2),
+				"--veil": String(windowVeil(backdrop.scheme, opacity)),
+				"--sidebar-width": `${browser?.sidebarWidth ?? SIDEBAR_WIDTH}px`,
+				"--page-radius": `${PAGE_RADIUS}px`,
+				"--side-panel-room": `${browser?.sidePanel ? browser.sidePanel.frame.width + SPLIT_GAP : 0}px`,
 			})
-			.children(
-				Backdrops(h, model.browser),
-				model.browser?.addressBar === "TopBar" && TopBar(h, model),
-				model.browser?.addressBar === "Unified" && UnifiedBar(h, model),
-				Sidebar(h, model),
-				h.div
-					.class("sidebar-edge")
-					.attr("aria-hidden", "true")
-					.on("dblclick", AppMessage.DoubleClickedSidebarEdge())
-					.onMount(TrackSidebarEdge()),
-				h.main
-					.class("content")
-					.children(
-						model.browser !== null && PagePanes(h, model.browser),
-						model.browser !== null &&
-							activeTab(model.browser) === undefined &&
-							EmptyPage(h, model.browser),
-						model.browser?.sidePanel != null && SidePanelCard(h, model.browser.sidePanel),
-					),
-			)
+		if (sidebarPanel)
+			return root
+				.on("mouseenter", AppMessage.HoveredSidebar({ inside: true }))
+				.on("mouseleave", AppMessage.HoveredSidebar({ inside: false }))
+				.children(
+					separate && SidebarSheet(h, model),
+					docked && SidebarEdge(h),
+					// In the other layouts the panel starts below the top bar.
+					revealed && addressBar === "Sidebar" && dragStrip,
+				)
+		return root.children(
+			Backdrops(h, browser),
+			addressBar === "TopBar" && TopBar(h, model),
+			addressBar === "Unified" && UnifiedBar(h, model),
+			separate &&
+				docked &&
+				addressBar === "TopBar" &&
+				h.div.class("titlebar", "panel-caption").children(SidebarButtons(h, browser)),
+			!separate && [Sidebar(h, model), SidebarEdge(h)],
+			h.main
+				.class("content")
+				.children(
+					browser !== null && PagePanes(h, browser),
+					browser !== null && activeTab(browser) === undefined && EmptyPage(h, browser),
+					browser?.sidePanel && SidePanelCard(h, browser.sidePanel),
+				),
+			addressBar !== "Unified" && dragStrip,
+		)
 	},
 })
 
