@@ -22,6 +22,9 @@ A Chromium browser in the spirit of Arc: a vertical sidebar of tabs, built on El
 - **[A command palette](docs/palette.md)** for addresses, open tabs, history and every browser action.
 - **[Boosts](docs/boosts.md)** to change a site for yourself, and **[themes](docs/themes.md)** with a
   colour editor.
+- **[Bark Store](docs/mods.md)** (`bark://store`) for live widgets, toolbar controls, palette commands and site
+  changes. Choose a built-in mod, [ship a custom Effect UI component](docs/mods.md#custom-effect-ui-widgets)
+  or ask your agent to make one.
 - **Chrome extensions** from the Chrome Web Store. [Extension support](docs/extensions.md) lists which
   were tried and what is still missing.
 - **[Importing](docs/importing.md)** tabs, sign-ins and extensions from Arc, and bookmarks and history
@@ -58,15 +61,17 @@ The first start downloads the Electron binary. To work on the UI with hot reload
 the root instead: Turbo starts the UI's Vite server on port 5199 and the shell pointed at it (along with
 the landing page and the events Worker's dev servers).
 
+See [Swapping browser engines](docs/engines.md) for the host contracts and how to run the engine tests.
+
 This README is the front page for working in this repo. How the browser behaves, feature by feature, is
 in [`docs/`](docs) (see [Docs](#docs) below), and `CLAUDE.md` has the conventions code here follows. To
 send a change, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Layout
 
-- `apps/shell` is Electron's main process. It owns the window, the tabs (one `WebContentsView` each),
-  the persistent session, Chrome extensions (`electron-chrome-extensions`) and the Chrome Web Store
-  (`electron-chrome-web-store`), and the app menu, whose accelerators are the keyboard shortcuts.
+- `packages/engine` defines the contracts for pages, sessions, windows, UI views and desktop services.
+- `apps/shell` owns browser behavior and selects a host at startup. The production Electron host supplies
+  a `WebContentsView` per tab, persistent sessions, Chrome extensions, the Chrome Web Store and the app menu.
 - `apps/ui` is the browser's own UI: an Effect UI page in a full-window view under the active tab. It
   draws the sidebar and gets the browser's state from the shell over IPC. Its views (the sidebar, the
   overlay, a Little Arc's toolbar) stay on the UI's own document: they cannot be navigated elsewhere, a

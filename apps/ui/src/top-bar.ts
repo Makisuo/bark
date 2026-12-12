@@ -5,12 +5,12 @@
 import {
 	type BrowserState,
 	CONTENT_INSET,
-	rgbOf,
 	type ThemeColor,
 	TOP_BAR_HEIGHT,
 	UNIFIED_BAR_HEIGHT,
 } from "@bark/protocol"
 import { Match } from "effect"
+import { luminanceOf } from "./contrast.ts"
 
 /** How far the bar's buttons stand in from its left end: `.top-bar`'s `padding-left`. */
 const BAR_PADDING = 4
@@ -46,16 +46,6 @@ export const addressPath = (url: string) => {
 	return rest === "/" ? "" : rest
 }
 
-/** The colour's relative luminance, as WCAG defines it, from 0 for black to 1 for white. */
-const luminanceOf = (color: ThemeColor) => {
-	const { r, g, b } = rgbOf(color)
-	const linear = (channel: number) => {
-		const c = channel / 255
-		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-	}
-	return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
-}
-
 /** Whether text on `color` reads better dark than light: where black contrasts more than white. */
 export const isLight = (color: ThemeColor) => {
 	const l = luminanceOf(color)
@@ -68,14 +58,22 @@ export const isLight = (color: ThemeColor) => {
  */
 export const barStyle = (color: ThemeColor | null): Record<string, string> => {
 	if (color === null) return {}
-	const ink = isLight(color) ? "0 0 0" : "255 255 255"
+	const light = isLight(color)
+	const ink = light ? "0 0 0" : "255 255 255"
+	// Mid-tones need solid ink. Move their hover towards the paper so it preserves contrast.
+	const luminance = luminanceOf(color)
+	const extreme = light ? luminance > 0.62 : luminance < 0.045
+	const wash = extreme ? ink : light ? "255 255 255" : "0 0 0"
 	return {
 		"--bar": color,
-		"--bar-text": `rgb(${ink} / 88%)`,
-		"--bar-muted": `rgb(${ink} / 50%)`,
-		"--bar-hover": `rgb(${ink} / 8%)`,
-		"--bar-pressed": `rgb(${ink} / 14%)`,
-		"--bar-scheme": isLight(color) ? "light" : "dark",
+		"--bar-text": extreme ? `rgb(${ink} / 88%)` : `rgb(${ink})`,
+		"--bar-muted": extreme ? `rgb(${ink} / 80%)` : `rgb(${ink})`,
+		"--bar-hover": `rgb(${wash} / 8%)`,
+		"--bar-pressed": `rgb(${wash} / 14%)`,
+		"--accent": "var(--bar-text)",
+		"--focus": "var(--bar-text)",
+		"--card": "var(--bar-pressed)",
+		"--bar-scheme": light ? "light" : "dark",
 	}
 }
 

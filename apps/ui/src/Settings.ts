@@ -9,6 +9,8 @@
  */
 import {
 	ActionId,
+	ModSurface,
+	hasModSurface,
 	actionAvailable,
 	APP_ICONS,
 	AppIcon,
@@ -29,6 +31,12 @@ import {
 	ExtensionInstall,
 	extensionIdOf,
 	MIN_WINDOW_OPACITY,
+	type ModManifest,
+	boostHostOf,
+	ONE_PASSWORD_MOD,
+	providerControl,
+	parseMod,
+	modProblem,
 	modeOf,
 	type Profile,
 	ProfileId,
@@ -44,12 +52,14 @@ import {
 	UpdateStatus,
 	pickableThemes,
 } from "@bark/protocol"
-import { Component, Mount, Subscription, UiSchema, type View } from "@effect/ui"
+import { Component, Subscription, UiSchema, type View } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Match, Schema, Stream } from "effect"
+import { listingFor, searchStore, storeManifest } from "./mods/store.ts"
+import { Layer, Match, Result, Schema, Stream } from "effect"
 import { type Glyph, Icon, ProfileMark } from "./Icon.ts"
 import { isMac, shortcutText } from "./keys.ts"
 import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
+import { RadioButton, SheetClose, Shortcut } from "./SheetControls.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { backdropFill, grainOpacity, shownTheme, themeStyle } from "./theme.ts"
 import {
@@ -66,15 +76,14 @@ const SECTIONS: ReadonlyArray<{
 	readonly section: SettingsSection
 	readonly glyph: Glyph
 	readonly tint: string
-	readonly blurb: string
 }> = [
-	{ section: "General", glyph: "gear", tint: "graphite", blurb: "Browser, layout, tabs" },
-	{ section: "Appearance", glyph: "brush", tint: "pink", blurb: "Themes, mode, app icon" },
-	{ section: "Profiles", glyph: "space", tint: "orange", blurb: "Spaces of your own" },
-	{ section: "Extensions", glyph: "puzzle", tint: "green", blurb: "Chrome Web Store" },
-	{ section: "Privacy", glyph: "lock", tint: "blue", blurb: "Usage and browsing data" },
-	{ section: "Agents", glyph: "agent", tint: "indigo", blurb: "Control and CLI" },
-	{ section: "About", glyph: "sparkle", tint: "cedar", blurb: "Version and help" },
+	{ section: "General", glyph: "gear", tint: "graphite" },
+	{ section: "Appearance", glyph: "brush", tint: "pink" },
+	{ section: "Profiles", glyph: "space", tint: "orange" },
+	{ section: "Extensions", glyph: "puzzle", tint: "green" },
+	{ section: "Privacy", glyph: "lock", tint: "blue" },
+	{ section: "Agents", glyph: "agent", tint: "indigo" },
+	{ section: "About", glyph: "sparkle", tint: "cedar" },
 ]
 
 /** Where the Chrome Web Store's extensions begin, which Settings opens in a new tab. */
@@ -148,6 +157,15 @@ const ENGINE_CHOICES: ReadonlyArray<{ readonly name: SearchEngine["_tag"]; reado
 ]
 const isEngineName = Schema.is(Schema.Literals(ENGINE_CHOICES.map(({ name }) => name)))
 
+const ExtensionPage = Schema.Literals(["Store", "Library", "Chrome"])
+const storeDefaults = {
+	extensionPage: "Store" as const,
+	storeQuery: "",
+	listing: null,
+	modHost: "",
+	modDraft: null,
+}
+
 const SettingsMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
 	ClickedSection: { section: SettingsSection },
@@ -164,6 +182,17 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	UpdatedProfileName: { id: ProfileId, value: Schema.String },
 	PressedProfileNameKey: { key: Schema.String },
 	BlurredProfileName: {},
+	ChangedExtensionPage: { page: ExtensionPage },
+	SearchedMods: { value: Schema.String },
+	ViewedListing: { id: Schema.NullOr(Schema.String) },
+	ChangedModHost: { value: Schema.String },
+	InstalledListing: { profile: ProfileId, id: Schema.String },
+	EditedMod: { value: Schema.NullOr(Schema.String) },
+	ClickedSaveMod: {},
+	ClickedProvider: { profile: ProfileId, id: Schema.String, action: Schema.Literals(["Install", "Open"]) },
+	ToggledSurface: { profile: ProfileId, id: Schema.String, surface: ModSurface, visible: Schema.Boolean },
+	ToggledMod: { profile: ProfileId, id: Schema.String, enabled: Schema.Boolean },
+	RemovedMod: { profile: ProfileId, id: Schema.String },
 	ClickedExtensionPin: { id: Schema.String },
 	UpdatedExtensionInput: { value: Schema.String },
 	PressedExtensionInputEnter: {},
@@ -188,6 +217,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedCancelClear: {},
 	ChangedWindowOpacity: { opacity: Schema.Finite },
 	PressedEscape: {},
+	ClickedClose: {},
 	PressedOutside: {},
 	CompletedWaitForExit: {},
 })
@@ -202,6 +232,11 @@ const SettingsModel = Schema.Struct({
 	nameDraft: Schema.NullOr(NameDraft),
 	/** What is typed or pasted in the field that installs an extension by its link or id. */
 	extensionInput: Schema.String,
+	extensionPage: ExtensionPage,
+	storeQuery: Schema.String,
+	listing: Schema.NullOr(Schema.String),
+	modHost: Schema.String,
+	modDraft: Schema.NullOr(Schema.String),
 	/** The extension whose Remove was clicked once, which asks to be clicked again. */
 	removing: Schema.NullOr(Schema.String),
 	/** A custom search's template as it is being typed, saved with Return or Save; `null` while not. */
@@ -269,37 +304,6 @@ const Switch = (h: H, label: string, on: boolean, message: typeof SettingsMessag
 		.children(h.span.class("settings-switch-knob"))
 
 /**
- * Takes the keyboard when its segment becomes the selected one while the keyboard is on another segment
- * of its group. An arrow key selects the next segment, and the selection comes back with the shell's next
- * state, so the keyboard follows it here.
- */
-const FollowSelection = Mount.make(
-	"FollowSelection",
-	{ args: { selected: Schema.Boolean } },
-	(node: HTMLButtonElement, _args, changes) =>
-		Stream.runForEach(changes, ({ selected }) =>
-			Effect.sync(() => {
-				const focused = document.activeElement
-				if (selected && focused !== node && node.parentElement?.contains(focused) === true)
-					node.focus()
-			}),
-		).pipe(Effect.as(Component.noop)),
-)
-
-/** The choice an arrow key moves to from `selected`, round from the last to the first and back. */
-const steppedChoice = <A extends string>(
-	choices: ReadonlyArray<{ readonly value: A }>,
-	selected: A,
-	key: string,
-) => {
-	const step =
-		key === "ArrowRight" || key === "ArrowDown" ? 1 : key === "ArrowLeft" || key === "ArrowUp" ? -1 : 0
-	if (step === 0) return undefined
-	const at = choices.findIndex((choice) => choice.value === selected)
-	return choices[(at + step + choices.length) % choices.length]?.value
-}
-
-/**
  * Radio buttons drawn as one segmented control. Only the selected one is in the Tab order; the arrow keys
  * select its neighbours, as a radio group's do.
  */
@@ -309,32 +313,24 @@ const Segmented = <A extends string>(
 	choices: ReadonlyArray<{ readonly value: A; readonly label: string; readonly glyph?: Glyph }>,
 	selected: A,
 	message: (value: A) => typeof SettingsMessage.Type,
-) =>
-	h.div
-		.class("settings-segmented")
+	preview?: (value: A) => Child,
+) => {
+	const values = choices.map(({ value }) => value)
+	return h.div
+		.class("settings-segmented", preview !== undefined && "settings-previews")
 		.attrs({ role: "radiogroup", "aria-label": label })
 		.children(
 			choices.map((choice) =>
-				h.button
+				RadioButton(h, values, choice.value, selected, message)
 					.class("settings-segment", choice.value === selected && "selected")
-					.attrs({
-						role: "radio",
-						"aria-checked": String(choice.value === selected),
-						tabindex: choice.value === selected ? "0" : "-1",
-					})
-					.on("click", message(choice.value))
-					.on(
-						"keydown",
-						({ key }) => {
-							const next = steppedChoice(choices, selected, key)
-							return next === undefined ? undefined : message(next)
-						},
-						{ preventDefault: true },
-					)
-					.onMount(FollowSelection({ selected: choice.value === selected }))
-					.children(choice.glyph === undefined ? null : Icon(h, choice.glyph), choice.label),
+					.children(
+						preview?.(choice.value),
+						choice.glyph === undefined ? null : Icon(h, choice.glyph),
+						choice.label,
+					),
 			),
 		)
+}
 
 /** A button that runs one of the browser's actions, dimmed while the action can do nothing. */
 const ActionButton = (h: H, browser: BrowserState, id: ActionId, label: string, primary = false) => {
@@ -363,16 +359,16 @@ const saveTemplate = (model: SettingsModel) =>
 			)
 
 /** Where the address field and the palette search what is not an address, and a template of one's own. */
-const Search = (h: H, browser: BrowserState, model: SettingsModel) => {
+const SearchRows = (h: H, browser: BrowserState, model: SettingsModel) => {
 	const chosen = model.searchDraft === null ? browser.searchEngine._tag : "Custom"
 	const template = customTemplateOf(browser, model)
 	const valid = isSearchTemplate(template)
 	const saved = browser.searchEngine._tag === "Custom" && browser.searchEngine.template === template.trim()
-	return Group(h, "Search", [
+	return [
 		Row(
 			h,
 			"Search engine",
-			"Where the address bar and the palette search what is not an address.",
+			"Used in the address bar and command palette.",
 			h.select
 				.class("settings-select")
 				.attr("aria-label", "Search engine")
@@ -419,7 +415,7 @@ const Search = (h: H, browser: BrowserState, model: SettingsModel) => {
 						.attr("role", "status")
 						.children("Use an http or https address with %s where the search goes."),
 			),
-	])
+	]
 }
 
 /**
@@ -461,82 +457,83 @@ const WindowButtonsRow = (h: H, browser: BrowserState) => {
 	)
 }
 
+/** A small window in the active theme, with the address field in its actual position. */
+const LayoutPreview = (h: H, place: AddressBarPlace) =>
+	h.span
+		.class("settings-window", `layout-${place}`)
+		.attr("aria-hidden", "true")
+		.children(
+			h.span.class("settings-window-page"),
+			h.span.class("settings-window-tabs"),
+			h.span.class("settings-window-address"),
+		)
+
+const ADDRESS_PLACES: ReadonlyArray<{ readonly value: AddressBarPlace; readonly label: string }> = [
+	{ value: "Unified", label: "Unified" },
+	{ value: "TopBar", label: "Top" },
+	{ value: "Sidebar", label: "Sidebar" },
+]
+
 const General = (h: H, browser: BrowserState, model: SettingsModel) => {
-	const profile = activeProfileOf(browser)
+	const mac = isMac(browser)
 	return [
 		Group(h, null, [
 			Row(
 				h,
 				"Default browser",
 				browser.defaultBrowser
-					? "Bark opens the links you click in other apps."
+					? "Links from other apps open in Bark."
 					: browser.defaultBrowserRoute === "Settings"
-						? "Windows has you choose it: this opens Settings at Bark, where you pick it for web links."
-						: "Links you click in other apps open in another browser.",
+						? "Choose Bark for web links in Windows Settings."
+						: "Open links from other apps in Bark.",
 				browser.defaultBrowser
-					? h.span.class("settings-status").children(Icon(h, "check"), "Bark is your default")
-					: ActionButton(h, browser, "MakeDefaultBrowser", "Make Default", true),
+					? h.span.class("settings-status").children(Icon(h, "check"), "Bark")
+					: ActionButton(h, browser, "MakeDefaultBrowser", "Make default", true),
 			),
+			...SearchRows(h, browser, model),
 		]),
 		Group(h, "Layout", [
 			Row(
 				h,
 				"Address bar",
 				Match.value(browser.addressBar).pipe(
-					Match.when("Unified", () => "Across the top of the window, with a centred address."),
-					Match.when("TopBar", () => "On top of the page, in the page's own colour."),
-					Match.when("Sidebar", () =>
-						browser.windowButtons === "Hidden"
-							? "At the top of the sidebar."
-							: "At the top of the sidebar, under the window's buttons.",
-					),
+					Match.when("Unified", () => "Centred across the whole window."),
+					Match.when("TopBar", () => "Above the page, in the page’s colour."),
+					Match.when("Sidebar", () => "Above your tabs in the sidebar."),
 					Match.exhaustive,
 				),
 				Segmented(
 					h,
 					"Address bar",
-					isMac(browser)
-						? [
-								{ value: "TopBar" as const, label: "Top" },
-								{ value: "Sidebar" as const, label: "Sidebar" },
-							]
-						: [
-								{ value: "Unified" as const, label: "Unified" },
-								{ value: "TopBar" as const, label: "Top" },
-								{ value: "Sidebar" as const, label: "Sidebar" },
-							],
+					mac ? ADDRESS_PLACES.filter(({ value }) => value !== "Unified") : ADDRESS_PLACES,
 					browser.addressBar,
 					(place) => SettingsMessage.ClickedAddressBar({ place }),
+					(place) => LayoutPreview(h, place),
 				),
 			),
-			Row(
-				h,
-				"Show sidebar",
-				`${shortcutText("⌘S", isMac(browser))} slides it away, and back.`,
+			Row(h, "Show sidebar", null, [
+				Shortcut(h, "⌘S", mac),
 				Switch(
 					h,
 					"Show sidebar",
 					browser.sidebarVisible,
 					SettingsMessage.ClickedAction({ id: "ToggleSidebar" }),
 				),
-			),
-			Row(
-				h,
-				"Sidebar width",
-				`${browser.sidebarWidth} pixels. Drag the sidebar's edge to change it.`,
+			]),
+			Row(h, "Sidebar width", "Drag the edge of the sidebar to resize it.", [
+				h.span.class("settings-measure").children(`${browser.sidebarWidth} px`),
 				ActionButton(h, browser, "ResetSidebarWidth", "Reset"),
-			),
+			]),
 			WindowButtonsRow(h, browser),
 		]),
-		Search(h, browser, model),
-		Group(h, "Tabs", [
+		Group(h, "Tabs and windows", [
 			Row(
 				h,
-				"Archive Today tabs unseen for",
-				`Kept in the Archive of ${profile?.name ?? "this profile"}, to search and open again.`,
+				"Archive inactive tabs after",
+				"Applies to Today tabs in this profile.",
 				Segmented(
 					h,
-					"Archive Today tabs unseen for",
+					"Archive inactive tabs after",
 					ARCHIVE_AFTER.map((after) => ({ value: after, label: archiveAfterLabel(after) })),
 					browser.archive.after,
 					(after) => SettingsMessage.ClickedArchiveAfter({ after }),
@@ -545,36 +542,30 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 			Row(
 				h,
 				"Archive",
-				"Tabs archived or cleared from Today.",
+				"Find and reopen archived tabs.",
 				ActionButton(h, browser, "ShowArchive", "Open Archive"),
 			),
-		]),
-		Group(h, "Quitting", [
-			Row(
-				h,
-				"Ask before quitting",
-				browser.confirmQuit
-					? `${shortcutText("⌘Q", isMac(browser))} asks first, so a slip beside ${shortcutText("⌘W", isMac(browser))} does not close everything.`
-					: `${shortcutText("⌘Q", isMac(browser))} quits at once.`,
+			Row(h, "Ask before quitting", null, [
+				Shortcut(h, "⌘Q", mac),
 				Switch(
 					h,
 					"Ask before quitting",
 					browser.confirmQuit,
 					SettingsMessage.ClickedConfirmQuit({ confirm: !browser.confirmQuit }),
 				),
-			),
+			]),
 		]),
 		Group(h, "Import", [
 			Row(
 				h,
-				"Import bookmarks and history",
-				"From Chrome, Edge, Brave, Vivaldi or Chromium. Bookmarks become Pinned tabs.",
+				"Bookmarks and history",
+				"Import from Chrome, Edge, Brave, Vivaldi or Chromium. Bookmarks become pinned tabs.",
 				ActionButton(h, browser, "ImportBookmarks", "Import…"),
 			),
 			Row(
 				h,
 				"Import from Arc",
-				"Bring over Arc's spaces, tabs, themes, extensions and sign-ins.",
+				"Bring over spaces, tabs, themes, extensions and sign-ins.",
 				ActionButton(h, browser, "ImportFromArc", "Import…"),
 			),
 		]),
@@ -620,7 +611,7 @@ const windowOpacityDetail = (browser: BrowserState) =>
 				? "Quit and open Bark again to see through the window."
 				: "How much of the desktop shows behind the sidebar. Takes effect when Bark next opens.",
 		),
-		Match.when("Live", () => "How much of the desktop shows behind the sidebar. Pages stay solid."),
+		Match.when("Live", () => "Adjust how much of your desktop shows through the sidebar."),
 		Match.exhaustive,
 	)
 
@@ -663,6 +654,7 @@ export const appIconTitle = (icon: AppIcon) => {
 const AppIconGroup = (h: H, browser: BrowserState) => {
 	if (!isMac(browser)) return null
 	const chosen = browser.appIcon
+	const icons = APP_ICONS.map(({ id }) => id)
 	return h.section.class("settings-group").children(
 		h.h3.class("settings-group-title").children("App icon"),
 		h.div.class("settings-card").children(
@@ -675,16 +667,14 @@ const AppIconGroup = (h: H, browser: BrowserState) => {
 					.class("settings-row-text")
 					.children(
 						h.span.class("settings-row-label").children(appIconTitle(chosen)),
-						h.span
-							.class("settings-row-detail")
-							.children("Bark's icon in the Dock and the app switcher."),
+						h.span.class("settings-row-detail").children("Shown in the Dock and app switcher."),
 					),
 				h.div.class("settings-row-control").children(
 					h.button
 						.class("settings-button")
 						.attrs({ disabled: chosen === "Default" ? "" : undefined })
 						.on("click", SettingsMessage.ClickedAppIcon({ icon: "Default" }))
-						.children("Use Default"),
+						.children("Use default"),
 				),
 			),
 			h.div
@@ -692,10 +682,9 @@ const AppIconGroup = (h: H, browser: BrowserState) => {
 				.attrs({ role: "radiogroup", "aria-label": "App icon" })
 				.children(
 					APP_ICONS.map(({ id, name }) =>
-						h.button
+						RadioButton(h, icons, id, chosen, (icon) => SettingsMessage.ClickedAppIcon({ icon }))
 							.class("settings-app-icon", id === chosen && "selected")
-							.attrs({ role: "radio", "aria-checked": String(id === chosen), title: name })
-							.on("click", SettingsMessage.ClickedAppIcon({ icon: id }))
+							.attr("title", name)
 							.children(
 								h.span.class("settings-app-icon-picture").children(
 									h.img.attrs({
@@ -721,7 +710,7 @@ const Appearance = (h: H, browser: BrowserState) => {
 			Row(
 				h,
 				"Mode",
-				"Auto follows the system's light and dark appearance.",
+				"Auto follows your system settings.",
 				Segmented(h, "Mode", MODES, modeOf(theme), (mode) =>
 					SettingsMessage.ClickedThemeMode({ mode }),
 				),
@@ -730,17 +719,13 @@ const Appearance = (h: H, browser: BrowserState) => {
 			Row(
 				h,
 				"Edit theme",
-				"Pick its colours, how strongly they show, and grain.",
+				"Adjust colours, intensity and grain.",
 				ActionButton(h, browser, "EditTheme", "Edit…"),
 			),
 		]),
 		AppIconGroup(h, browser),
 		profile?.private === true
-			? h.p
-					.class("settings-intro")
-					.children(
-						"The Private profile always wears its own dark theme, so it is never mistaken for another.",
-					)
+			? h.p.class("settings-intro").children("Private browsing always uses its own dark theme.")
 			: h.section.class("settings-group").children(
 					h.h3
 						.class("settings-group-title")
@@ -751,7 +736,7 @@ const Appearance = (h: H, browser: BrowserState) => {
 						.children(pickableThemes(browser.themes).map((each) => ThemeCard(h, each, browser))),
 					h.div
 						.class("settings-group-foot")
-						.children(ActionButton(h, browser, "ImportArcThemes", "Import Themes from Arc…")),
+						.children(ActionButton(h, browser, "ImportArcThemes", "Import themes from Arc…")),
 				),
 	]
 }
@@ -789,7 +774,7 @@ const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: Settin
 				.class("settings-row-detail")
 				.children(
 					(profile.private
-						? ["Nothing is kept", "Gone when closed or when Bark quits"]
+						? ["Cleared when you close this profile or quit Bark"]
 						: [theme?.name ?? "", profile.id === DEFAULT_PROFILE_ID ? "Default profile" : ""]
 					)
 						.filter((part) => part !== "")
@@ -798,11 +783,11 @@ const ProfileRow = (h: H, profile: Profile, browser: BrowserState, draft: Settin
 		),
 		h.div.class("settings-row-control").children(
 			active
-				? h.span.class("settings-status").children(Icon(h, "check"), "Showing")
+				? h.span.class("settings-status").children(Icon(h, "check"), "Active")
 				: h.button
 						.class("settings-button")
 						.on("click", SettingsMessage.ClickedProfile({ id: profile.id }))
-						.children("Switch To"),
+						.children("Switch"),
 			h.button
 				.class("settings-icon-button")
 				.attrs({
@@ -821,14 +806,16 @@ const Profiles = (h: H, browser: BrowserState, model: SettingsModel) => {
 		h.p
 			.class("settings-intro")
 			.children(
-				`Each profile keeps its own tabs, history, sign-ins and extensions. Swipe the sidebar, or press ${shortcutText("⌃1", mac)} to ${shortcutText("⌃9", mac)}, to move between them.`,
+				`Each profile keeps its own tabs, history, sign-ins and extensions. Swipe the sidebar or press ${shortcutText("⌃1", mac)}–${shortcutText("⌃9", mac)} to switch.`,
 			),
 		Group(
 			h,
 			null,
 			browser.profiles.map((profile) => ProfileRow(h, profile, browser, model.nameDraft)),
 		),
-		h.div.class("settings-group-foot").children(ActionButton(h, browser, "NewProfile", "New Profile")),
+		h.div
+			.class("settings-group-foot")
+			.children(ActionButton(h, browser, "NewProfile", "New profile", true)),
 	]
 }
 
@@ -900,8 +887,8 @@ const installNote = (browser: BrowserState, input: string): { text: string; tone
 	if (id === null)
 		return { text: "Paste a link to an extension's page in the Chrome Web Store.", tone: "error" }
 	return browser.extensions.some((each) => each.id === id)
-		? { text: "That one is already installed.", tone: "done" }
-		: { text: "Ready to install. Press Return.", tone: "ready" }
+		? { text: "This extension is already installed.", tone: "done" }
+		: { text: "Ready to install. Press Enter.", tone: "ready" }
 }
 
 const PopularCard = (h: H, browser: BrowserState, pick: (typeof POPULAR_EXTENSIONS)[number]) => {
@@ -919,7 +906,7 @@ const PopularCard = (h: H, browser: BrowserState, pick: (typeof POPULAR_EXTENSIO
 		installed
 			? h.span.class("settings-status").children(Icon(h, "check"), "Added")
 			: h.button
-					.class("settings-button", "pill")
+					.class("settings-button")
 					.disabled(browser.extensionInstall?._tag === "Installing")
 					.attr("aria-label", `Install ${pick.name}`)
 					.on("click", SettingsMessage.ClickedInstallPopular({ id: pick.id }))
@@ -927,7 +914,395 @@ const PopularCard = (h: H, browser: BrowserState, pick: (typeof POPULAR_EXTENSIO
 	)
 }
 
+const modDetails = (manifest: ModManifest, installed = false) => {
+	if (manifest.provider)
+		return "Adds a sidebar button and a palette command. The official extension handles sign-in and autofill."
+	const source = manifest.sidebar?.source
+	return [
+		manifest.ui && "Runs isolated Effect UI JavaScript",
+		manifest.ui?.state === "profile" && "Saves data in this profile across restarts and updates",
+		!installed && manifest.ui?.toolbar && "Toolbar",
+		!installed && manifest.ui?.newTab && "New Tab",
+		manifest.ui?.commands?.some((entry) => entry.contextMenu) && "Page context menu",
+		!installed && manifest.ui?.littleArc && "Little Arc",
+		!installed && manifest.ui?.commands && "Palette and pop-out windows",
+		!installed && manifest.ui?.sidebar && "Sidebar",
+		manifest.sidebar?.widget && "Runs custom JavaScript in an isolated sidebar widget",
+		source
+			? `${source.url.split("/")[2]} every ${source.minutes} min`
+			: manifest.sidebar && !manifest.ui?.sidebar && !manifest.sidebar.widget && "Sidebar",
+		manifest.commands && "Command palette",
+		manifest.content &&
+			`${manifest.content.js ? "Runs JavaScript" : "Changes styles"} on ${manifest.content.host} and subdomains`,
+	]
+		.filter(Boolean)
+		.join(" · ")
+}
+
+const ModEditor = (h: H, browser: BrowserState, draft: string) => {
+	const result = parseMod(draft)
+	const manifest = Result.isSuccess(result) ? result.success : null
+	const problem = Result.isFailure(result)
+		? result.failure.message.slice(0, 180)
+		: modProblem(result.success)
+	const replacing = browser.mods.find((mod) => mod.manifest.id === manifest?.id)
+	return h.div.class("settings-card", "mod-editor").children(
+		h.div
+			.class("settings-row-control")
+			.children(h.span.class("settings-row-text").children("Manifest JSON")),
+		h.textarea
+			.class("boost-code-field")
+			.attrs({
+				"aria-label": "Bark mod manifest",
+				spellcheck: "false",
+				autocomplete: "off",
+				placeholder: "Paste a Bark mod manifest from your agent or write your own",
+			})
+			.value(draft)
+			.on("input", ({ value }) => SettingsMessage.EditedMod({ value })),
+		draft !== "" &&
+			h.span
+				.class("settings-row-detail", "settings-store-note", problem !== null && "tone-error")
+				.attr("role", "status")
+				.children(problem ?? (manifest && modDetails(manifest))),
+		!problem &&
+			replacing?.manifest.ui?.state === "profile" &&
+			h.span
+				.class("settings-row-detail")
+				.children(
+					manifest?.ui?.state === "profile"
+						? "The replacement can read this mod’s saved data."
+						: "Replacing this mod will clear its saved data.",
+				),
+		h.div.class("settings-row-control").children(
+			h.button
+				.class("settings-button", "quiet")
+				.on("click", SettingsMessage.EditedMod({ value: null }))
+				.children("Cancel"),
+			h.button
+				.class("settings-button", "primary")
+				.disabled(problem !== null)
+				.on("click", SettingsMessage.ClickedSaveMod())
+				.children(replacing ? `Replace ${manifest?.id}` : "Add mod"),
+		),
+	)
+}
+
+const surfaceNames = {
+	sidebar: "Sidebar",
+	toolbar: "Toolbar",
+	littleArc: "Little Arc",
+	newTab: "New Tab",
+	commands: "Commands",
+} satisfies Record<ModSurface, string>
+
+const Mods = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const profile = browser.activeProfileId
+	return h.section.class("settings-group", "mod-settings").children(
+		h.h3.class("settings-group-title").children("Installed Bark mods"),
+		browser.mods.length === 0 &&
+			h.div.class("settings-empty", "mod-empty").children(
+				Icon(h, "puzzle"),
+				h.span.children("Add a mod to customize this profile."),
+				h.button
+					.class("settings-button")
+					.on("click", SettingsMessage.ChangedExtensionPage({ page: "Store" }))
+					.children("Browse Bark Store"),
+			),
+		h.div.class("settings-card").children(
+			browser.mods.map((mod) => {
+				const { manifest, enabled } = mod
+				const control = providerControl(mod)
+				const id = manifest.id
+				const removing = model.removing === `mod:${id}`
+				const listing = listingFor(id)
+				return h.div.class("settings-row").children(
+					listing
+						? h.span
+								.class("settings-tile", `tile-${listing.tint}`)
+								.children(Icon(h, listing.glyph))
+						: LetterTile(h, manifest.name, tintOf(id)),
+					h.div.class("settings-row-text").children(
+						h.span.class("settings-row-label").children(manifest.name),
+						h.span
+							.class("settings-row-detail")
+							.children(
+								manifest.provider
+									? mod.providerVersion
+										? `Extension ${mod.providerVersion} · Sidebar and palette`
+										: "Requires the official browser extension"
+									: modDetails(manifest, true),
+							),
+						(manifest.ui || manifest.commands) &&
+							h.div.class("mod-surfaces").children(
+								ModSurface.literals.map((surface) => {
+									if (!hasModSurface(manifest, surface)) return null
+									const visible = !mod.hidden?.includes(surface)
+									return h.button
+										.class("mod-surface")
+										.attrs({
+											"aria-pressed": String(visible),
+											"aria-label": surfaceNames[surface] + " for " + manifest.name,
+											title: (visible ? "Hide " : "Show ") + surfaceNames[surface],
+										})
+										.on(
+											"click",
+											SettingsMessage.ToggledSurface({
+												profile,
+												id,
+												surface,
+												visible: !visible,
+											}),
+										)
+										.children(Icon(h, "check"), surfaceNames[surface])
+								}),
+							),
+					),
+					h.div.class("settings-row-control").children(
+						removing
+							? h.span
+									.class("settings-confirm")
+									.children(
+										h.button
+											.class("settings-button", "danger")
+											.on("click", SettingsMessage.RemovedMod({ profile, id }))
+											.children("Remove"),
+										h.button
+											.class("settings-button", "quiet")
+											.on("click", SettingsMessage.ClickedCancelRemove())
+											.children("Keep"),
+									)
+							: [
+									Switch(
+										h,
+										`Enable ${manifest.name}`,
+										enabled,
+										SettingsMessage.ToggledMod({ profile, id, enabled: !enabled }),
+									),
+									control?.action
+										? h.button
+												.class("settings-button")
+												.on(
+													"click",
+													SettingsMessage.ClickedProvider({
+														profile,
+														id,
+														action: control.action,
+													}),
+												)
+												.children(control.action === "Open" ? "Open" : "Install…")
+										: manifest.provider
+											? null
+											: h.button
+													.class("settings-button", "quiet")
+													.on(
+														"click",
+														SettingsMessage.EditedMod({
+															value: JSON.stringify(manifest, null, 2),
+														}),
+													)
+													.children("Edit"),
+									h.button
+										.class("settings-icon-button")
+										.attrs({
+											"aria-label": `Remove ${manifest.name}`,
+											title: "Remove mod",
+										})
+										.on(
+											"click",
+											SettingsMessage.ClickedRemoveExtension({ id: `mod:${id}` }),
+										)
+										.children(Icon(h, "close")),
+								],
+					),
+				)
+			}),
+		),
+	)
+}
+
+const ExtensionTabs = (h: H, browser: BrowserState, model: SettingsModel) =>
+	h.div.class("mod-tabs").children(
+		Segmented<typeof ExtensionPage.Type>(
+			h,
+			"Extension source",
+			[
+				{ value: "Store", label: "Bark Store", glyph: "puzzle" },
+				{ value: "Library", label: `Installed · ${browser.mods.length}` },
+				{ value: "Chrome", label: "Chrome" },
+			],
+			model.extensionPage,
+			(page) => SettingsMessage.ChangedExtensionPage({ page }),
+		),
+		model.extensionPage !== "Chrome" &&
+			h.button
+				.class("settings-button", "mod-custom")
+				.on("click", SettingsMessage.EditedMod({ value: "" }))
+				.children(Icon(h, "code"), "Custom mod"),
+	)
+
+const Store = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const listings = searchStore(model.storeQuery)
+	return h.section.class("mod-settings").children(
+		h.label.class("settings-store-field", "mod-search").children(
+			Icon(h, "search"),
+			h.input
+				.attrs({
+					type: "text",
+					"aria-label": "Search Bark Store",
+					placeholder: "Search mods",
+					spellcheck: "false",
+					autocomplete: "off",
+				})
+				.value(model.storeQuery)
+				.on("input", ({ value }) => SettingsMessage.SearchedMods({ value })),
+			model.storeQuery !== "" &&
+				h.button
+					.class("settings-icon-button")
+					.attr("aria-label", "Clear search")
+					.on("click", SettingsMessage.SearchedMods({ value: "" }))
+					.children(Icon(h, "close")),
+		),
+		h.div
+			.class("mod-section-line")
+			.children(
+				h.h3
+					.class("settings-group-title")
+					.children(model.storeQuery.trim() ? "Search results" : "Made for Bark"),
+				h.span.children("No Chrome extensions required"),
+			),
+		listings.length === 0
+			? h.div
+					.class("settings-empty")
+					.attr("role", "status")
+					.children("No matching mods. Try a site, sidebar or palette search.")
+			: h.div.class("mod-catalog").children(
+					listings.map(({ manifest, glyph, tint, summary }) => {
+						const added = browser.mods.some((mod) => mod.manifest.id === manifest.id)
+						return h.button
+							.class("mod-listing")
+							.key(manifest.id)
+							.attrs({ "aria-label": `${added ? "Manage" : "View"} ${manifest.name}` })
+							.on(
+								"click",
+								added
+									? SettingsMessage.ChangedExtensionPage({ page: "Library" })
+									: SettingsMessage.ViewedListing({ id: manifest.id }),
+							)
+							.children(
+								h.span.class("settings-tile", `tile-${tint}`).children(Icon(h, glyph)),
+								h.span
+									.class("mod-copy")
+									.children(
+										h.span.class("mod-name").children(manifest.name),
+										h.span.class("settings-row-detail").children(summary),
+									),
+								h.span
+									.class("mod-listing-action", added && "installed")
+									.attr("title", added ? "Installed" : "Review mod")
+									.children(Icon(h, added ? "check" : "plus")),
+							)
+					}),
+				),
+	)
+}
+
+const StoreDetail = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const listing = listingFor(model.listing)
+	const manifest = storeManifest(model.listing, model.modHost)
+	if (!listing || !manifest) return null
+	const problem = modProblem(manifest)
+	const profile = activeProfileOf(browser)
+	const installed = browser.mods.some((mod) => mod.manifest.id === manifest.id)
+	return h.section.class("mod-settings").children(
+		h.button
+			.class("settings-button", "quiet", "mod-back")
+			.on("click", SettingsMessage.ViewedListing({ id: null }))
+			.children(Icon(h, "chevron-left"), "Bark Store"),
+		h.div.class("settings-card", "mod-detail").children(
+			h.div.class("settings-store-head").children(
+				h.span
+					.class("settings-tile", "large", `tile-${listing.tint}`)
+					.children(Icon(h, listing.glyph)),
+				h.div
+					.class("settings-store-text")
+					.children(
+						h.h3.class("settings-store-title").children(manifest.name),
+						h.span
+							.class("settings-row-detail")
+							.children(`For ${profile?.name ?? "this profile"} · By Bark`),
+					),
+				h.button
+					.class("settings-button", "primary")
+					.disabled(problem !== null || installed)
+					.on(
+						"click",
+						SettingsMessage.InstalledListing({
+							profile: browser.activeProfileId,
+							id: manifest.id,
+						}),
+					)
+					.children(installed ? "Installed" : "Add mod"),
+			),
+			h.p.class("mod-description").children(listing.detail),
+			manifest.content &&
+				h.label.class("mod-site").children(
+					"Apply to site",
+					h.span.class("settings-store-field").children(
+						Icon(h, "globe"),
+						h.input
+							.attrs({
+								"aria-label": "Site domain",
+								type: "text",
+								placeholder: "example.com",
+								autocomplete: "off",
+								spellcheck: "false",
+							})
+							.value(model.modHost)
+							.on("input", ({ value }) => SettingsMessage.ChangedModHost({ value })),
+					),
+				),
+			h.div
+				.class("mod-access")
+				.children(
+					Icon(h, manifest.content?.js ? "code" : "sliders"),
+					h.span.attr("role", "status").children(problem ?? modDetails(manifest)),
+				),
+			manifest.commands?.map((command) =>
+				h.div.class("mod-command").children(Icon(h, "link"), command.title),
+			),
+			manifest.content?.js &&
+				h.span
+					.class("settings-row-detail")
+					.children(
+						"Page scripts run when a document opens. Reload open pages after disabling to clear their changes.",
+					),
+			h.button
+				.class("settings-button", "mod-source")
+				.disabled(problem !== null || installed)
+				.on("click", SettingsMessage.EditedMod({ value: JSON.stringify(manifest, null, 2) }))
+				.children(Icon(h, "code"), "Review or edit manifest"),
+		),
+	)
+}
+
 const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
+	if (activeProfileOf(browser)?.private) return ChromeExtensions(h, browser, model)
+	if (model.modDraft !== null) return ModEditor(h, browser, model.modDraft)
+	if (model.listing !== null) return StoreDetail(h, browser, model)
+	return [
+		ExtensionTabs(h, browser, model),
+		Match.value(model.extensionPage).pipe(
+			Match.when("Store", () => Store(h, browser, model)),
+			Match.when("Library", () => Mods(h, browser, model)),
+			Match.when("Chrome", () => h.div.children(ChromeExtensions(h, browser, model))),
+			Match.exhaustive,
+		),
+	]
+}
+
+const ChromeExtensions = (h: H, browser: BrowserState, model: SettingsModel) => {
+	if (!browser.supportsExtensions) return [h.p.children("This engine does not support Chrome extensions.")]
 	const profile = activeProfileOf(browser)
 	const note = installNote(browser, model.extensionInput)
 	const typedId = extensionIdOf(model.extensionInput)
@@ -946,8 +1321,8 @@ const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 								.class("settings-store-detail")
 								.children(
 									profile?.private === true
-										? "Bark runs Chrome extensions. The Private profile has your other profile's, and those added here go when it closes."
-										: `Bark runs Chrome extensions. They're added to ${profile?.name ?? "this profile"}.`,
+										? "Extensions added here are removed when you close the Private profile."
+										: `Chrome extensions will be added to ${profile?.name ?? "this profile"}.`,
 								),
 						),
 					h.button
@@ -987,13 +1362,24 @@ const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 						.attr("role", "status")
 						.children(note.text),
 		),
-		h.section.class("settings-group").children(
-			h.h3.class("settings-group-title").children("Popular"),
-			h.ul
-				.class("settings-popular-grid")
-				.attr("aria-label", "Popular extensions")
-				.children(POPULAR_EXTENSIONS.map((pick) => PopularCard(h, browser, pick))),
-		),
+		profile?.private !== true &&
+			!browser.mods.some((mod) => mod.manifest.provider) &&
+			h.div.class("mod-companion").children(
+				Icon(h, "key"),
+				h.span
+					.class("settings-row-text")
+					.children(
+						h.span.class("settings-row-label").children("1Password shortcut"),
+						h.span.class("settings-row-detail").children("Requires the Chrome extension."),
+					),
+				h.button
+					.class("settings-button")
+					.on(
+						"click",
+						SettingsMessage.EditedMod({ value: JSON.stringify(ONE_PASSWORD_MOD, null, 2) }),
+					)
+					.children("Add shortcut…"),
+			),
 		h.section
 			.class("settings-group")
 			.children(
@@ -1005,9 +1391,7 @@ const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 							: `Installed · ${browser.extensions.length}`,
 					),
 				browser.extensions.length === 0
-					? h.div
-							.class("settings-empty")
-							.children("Nothing yet. Extensions you add show here, and in the site controls.")
+					? h.div.class("settings-empty").children("Extensions you install will appear here.")
 					: h.div
 							.class("settings-card")
 							.children(
@@ -1016,6 +1400,13 @@ const Extensions = (h: H, browser: BrowserState, model: SettingsModel) => {
 								),
 							),
 			),
+		h.section.class("settings-group").children(
+			h.h3.class("settings-group-title").children("Popular"),
+			h.ul
+				.class("settings-popular-grid")
+				.attr("aria-label", "Popular extensions")
+				.children(POPULAR_EXTENSIONS.map((pick) => PopularCard(h, browser, pick))),
+		),
 	]
 }
 
@@ -1031,22 +1422,23 @@ const CLEAR_KINDS: ReadonlyArray<{
 		detail: (range) =>
 			range === "AllTime"
 				? "Pages visited, closed tabs, and each tab's Back and Forward."
-				: "Pages last visited in this time, as the palette finds them.",
+				: "Pages you last visited during this period.",
 	},
 	{
 		kind: "cookies",
 		label: "Cookies and site data",
-		detail: () => "Signs you out of most sites. Cleared from all time: Chromium keeps no dates for them.",
+		detail: () =>
+			"Clears all cookies and site data, regardless of time range. Signs you out of most sites.",
 	},
 	{
 		kind: "cache",
 		label: "Cached images and files",
-		detail: () => "Sites may load more slowly at first. Cleared from all time.",
+		detail: () => "Clears the entire cache. Sites may load more slowly at first.",
 	},
 	{
 		kind: "downloads",
 		label: "Downloads list",
-		detail: () => "What the downloads list shows. The files stay in Downloads.",
+		detail: () => "Removes entries from the list. Your files stay on disk.",
 	},
 ]
 
@@ -1104,15 +1496,13 @@ const BrowsingDataGroup = (h: H, browser: BrowserState, model: SettingsModel) =>
 							.class("settings-button", "destructive")
 							.disabled(!clearsAnything(clearing))
 							.on("click", SettingsMessage.ClickedClear())
-							.children("Clear Browsing Data…"),
+							.children("Clear browsing data…"),
 					)
 	return h.section.class("settings-group").children(
 		h.h3.class("settings-group-title").children("Clear browsing data"),
 		h.p
 			.class("settings-intro")
-			.children(
-				`What ${profile?.name ?? "this profile"} kept of your browsing. Other profiles keep theirs.`,
-			),
+			.children(`Only data in ${profile?.name ?? "this profile"} will be cleared.`),
 		h.div.class("settings-card").children(
 			Row(
 				h,
@@ -1145,7 +1535,7 @@ const UsageGroup = (h: H, browser: BrowserState) =>
 		Row(
 			h,
 			"Share anonymous usage",
-			"Which features are used, how many tabs there are and what went wrong, under a random id. Never the pages you visit or anything you type; paths and addresses are taken out of errors. Off, Bark only counts itself as open once a day, under a new random id.",
+			"Bark reports feature use, tab counts and errors under a random ID. Reports exclude page addresses, file paths and what you type. When off, Bark only sends a daily open count with a new random ID.",
 			Switch(
 				h,
 				"Share anonymous usage",
@@ -1156,7 +1546,7 @@ const UsageGroup = (h: H, browser: BrowserState) =>
 		Row(
 			h,
 			"Privacy policy",
-			"Everything Bark sends, where it goes, and what stays on this computer.",
+			"See what Bark shares and what stays on this computer.",
 			h.button
 				.class("settings-button")
 				.attr("type", "button")
@@ -1182,13 +1572,13 @@ const Agents = (h: H, browser: BrowserState) => {
 		h.p
 			.class("settings-intro")
 			.children(
-				"Agents drive Bark through a socket on this computer, with the bark command line tool or its MCP server. Tabs they act on are marked in the sidebar.",
+				"Agents can control Bark through the local command line or MCP server. The sidebar marks tabs an agent is using.",
 			),
 		Group(h, null, [
 			Row(
 				h,
 				"Allow agent control",
-				agent.enabled ? clients : "The socket is closed, and agents cannot connect.",
+				agent.enabled ? clients : "Agents cannot connect to Bark.",
 				Switch(
 					h,
 					"Allow agent control",
@@ -1200,7 +1590,7 @@ const Agents = (h: H, browser: BrowserState) => {
 				Row(
 					h,
 					"Connected agents",
-					"Disconnects them all; agent control stays on for the next one.",
+					"Disconnect all agents and allow new connections.",
 					h.button
 						.class("settings-button", "destructive")
 						.on("click", SettingsMessage.ClickedStopAgents())
@@ -1212,7 +1602,7 @@ const Agents = (h: H, browser: BrowserState) => {
 				Row(
 					h,
 					"bark",
-					"Install the bark command, to drive the browser from a terminal or an agent.",
+					"Control Bark from your terminal.",
 					ActionButton(h, browser, "InstallCommandLineTool", "Install…"),
 				),
 			]),
@@ -1248,24 +1638,29 @@ const About = (h: H, browser: BrowserState) => [
 			"Software update",
 			updateText(browser.update),
 			browser.update.status._tag === "Ready"
-				? ActionButton(h, browser, "RestartToUpdate", "Restart to Update", true)
-				: ActionButton(h, browser, "CheckForUpdates", "Check Now"),
+				? ActionButton(h, browser, "RestartToUpdate", "Restart to update", true)
+				: ActionButton(h, browser, "CheckForUpdates", "Check now"),
 		),
 	]),
 	Group(h, "Help", [
 		Row(
 			h,
 			"Keyboard shortcuts",
-			`Every shortcut, searchable. ${shortcutText("⌘/", isMac(browser))} anywhere.`,
+			`Press ${shortcutText("⌘/", isMac(browser))} to search all shortcuts.`,
 			ActionButton(h, browser, "ShowShortcuts", "Show"),
 		),
 		Row(
 			h,
 			"Welcome to Bark",
-			"The first launch's steps again.",
+			"Revisit the setup guide.",
 			ActionButton(h, browser, "ShowOnboarding", "Open…"),
 		),
-		Row(h, "Intro", "Bark's opening, with sound.", ActionButton(h, browser, "PlayIntro", "Replay")),
+		Row(
+			h,
+			"Intro",
+			"Play the opening animation with sound.",
+			ActionButton(h, browser, "PlayIntro", "Replay"),
+		),
 	]),
 ]
 
@@ -1283,88 +1678,71 @@ const Content = (h: H, browser: BrowserState, model: SettingsModel) =>
 
 const sectionIndex = (section: SettingsSection) => SECTIONS.findIndex((each) => each.section === section)
 
-/**
- * The sections down the side, on the theme's own colours: each with its glyph on a coloured tile, and a
- * card that slides to the chosen one. The profile on screen sits at its foot, a click from its section.
- */
+/** The profile's theme carries through from the sidebar to the settings navigation. */
 const Nav = (h: H, browser: BrowserState, section: SettingsSection) => {
 	const profile = activeProfileOf(browser)
-	const { backdrop } = shownTheme(browser)
-	return h.nav.class("settings-nav").children(
-		h.span
-			.class("settings-nav-backdrop")
-			.attr("aria-hidden", "true")
-			.style({ backgroundImage: backdropFill(backdrop) }),
-		h.div
-			.class("settings-nav-head")
-			.children(
-				h.span.class("settings-nav-mark").children(h.span.class("mark").attr("aria-hidden", "true")),
-				h.div
-					.class("settings-nav-heading")
-					.children(
-						h.h2.class("settings-title").children("Settings"),
-						h.span.class("settings-nav-version").children(`Bark ${browser.update.version}`),
-					),
-			),
-		h.div
-			.class("settings-sections")
-			.attrs({ role: "tablist", "aria-orientation": "vertical", "aria-label": "Settings" })
-			.style({ "--at": String(sectionIndex(section)) })
-			.children(
-				h.span.class("settings-nav-indicator").attr("aria-hidden", "true"),
-				SECTIONS.map((each) =>
-					h.button
-						.ref(SectionTab.at(each.section))
-						.class("settings-section", each.section === section && "selected")
-						.attrs({
-							role: "tab",
-							id: `settings-tab-${each.section}`,
-							"aria-selected": String(each.section === section),
-							"aria-controls": "settings-panel",
-							tabindex: each.section === section ? "0" : "-1",
-						})
-						.on("click", SettingsMessage.ClickedSection({ section: each.section }))
-						.on(
-							"keydown",
-							({ key }) =>
-								key === "ArrowDown" || key === "ArrowUp"
-									? SettingsMessage.PressedSectionKey({ key })
-									: undefined,
-							{ preventDefault: true },
-						)
-						.children(
-							h.span.class("settings-tile", `tile-${each.tint}`).children(Icon(h, each.glyph)),
-							h.span
-								.class("settings-section-text")
-								.children(
-									h.span.class("settings-section-name").children(each.section),
-									h.span.class("settings-section-blurb").children(each.blurb),
-								),
-						),
+	return h.nav
+		.class("settings-nav")
+		.attr("aria-label", "Settings")
+		.children(
+			h.div
+				.class("settings-nav-head")
+				.children(
+					h.span
+						.class("settings-nav-mark")
+						.children(h.span.class("mark").attr("aria-hidden", "true")),
+					h.h2.class("settings-title").children("Settings"),
 				),
-			),
-		profile === undefined
-			? null
-			: h.button
-					.class("settings-nav-profile")
-					.attr("title", "Profiles")
-					.on("click", SettingsMessage.ClickedSection({ section: "Profiles" }))
-					.children(
-						h.span.class("settings-nav-profile-icon").children(ProfileMark(h, profile)),
-						h.span
-							.class("settings-section-text")
+			h.div
+				.class("settings-sections")
+				.attrs({ role: "tablist", "aria-orientation": "vertical", "aria-label": "Settings" })
+				.style({ "--at": String(sectionIndex(section)) })
+				.children(
+					h.span.class("settings-nav-indicator").attr("aria-hidden", "true"),
+					SECTIONS.map((each) =>
+						h.button
+							.ref(SectionTab.at(each.section))
+							.class("settings-section", each.section === section && "selected")
+							.attrs({
+								role: "tab",
+								"aria-label": each.section,
+								title: each.section,
+								id: `settings-tab-${each.section}`,
+								"aria-selected": String(each.section === section),
+								"aria-controls": "settings-panel",
+								tabindex: each.section === section ? "0" : "-1",
+							})
+							.on("click", SettingsMessage.ClickedSection({ section: each.section }))
+							.on(
+								"keydown",
+								({ key }) =>
+									key === "ArrowDown" || key === "ArrowUp"
+										? SettingsMessage.PressedSectionKey({ key })
+										: undefined,
+								{ preventDefault: true },
+							)
 							.children(
-								h.span.class("settings-section-name").children(profile.name),
 								h.span
-									.class("settings-section-blurb")
-									.children(
-										browser.profiles.length === 1
-											? "Your only profile"
-											: `1 of ${browser.profiles.length} profiles`,
-									),
+									.class("settings-tile", `tile-${each.tint}`)
+									.children(Icon(h, each.glyph)),
+								h.span.class("settings-section-name").children(each.section),
 							),
 					),
-	)
+				),
+			profile === undefined
+				? null
+				: h.button
+						.class("settings-nav-profile")
+						.attrs({
+							title: `Profiles · ${profile.name}`,
+							"aria-label": `Profiles, current profile ${profile.name}`,
+						})
+						.on("click", SettingsMessage.ClickedSection({ section: "Profiles" }))
+						.children(
+							h.span.class("settings-nav-profile-icon").children(ProfileMark(h, profile)),
+							h.span.class("settings-section-name").children(profile.name),
+						),
+		)
 }
 
 /** The command that installs what the field holds, when it holds a Web Store id not installed yet. */
@@ -1375,13 +1753,14 @@ const installTyped = (model: SettingsModel) => {
 	return send(ShellCommand.cases.InstallExtension.make({ id }))
 }
 
-const SettingsNoDeps = SettingsDef.make({
+export const SettingsNoDeps = SettingsDef.make({
 	init: () => ({
 		browser: null,
 		leaving: null,
 		section: "General" as const,
 		nameDraft: null,
 		extensionInput: "",
+		...storeDefaults,
 		removing: null,
 		searchDraft: null,
 		clearing: DEFAULT_BROWSING_DATA,
@@ -1396,9 +1775,17 @@ const SettingsNoDeps = SettingsDef.make({
 					// What was pasted is cleared once its extension is in.
 					const typed = extensionIdOf($.model.extensionInput)
 					const added = typed !== null && state.extensions.some((each) => each.id === typed)
-					// Asked again for a section while open (Clear Browsing Data… from the menu): it goes there.
+					// Asked again for a section while open (Clear browsing data… from the menu): it goes there.
 					const section =
 						asked !== null && asked !== askedSection($.model.browser) ? asked : $.model.section
+					if (state.activeProfileId !== $.model.browser?.activeProfileId)
+						return $.evolve({
+							browser: state,
+							section,
+							...storeDefaults,
+							removing: null,
+							extensionInput: "",
+						})
 					return $.evolve({
 						browser: state,
 						section,
@@ -1412,6 +1799,8 @@ const SettingsNoDeps = SettingsDef.make({
 					leaving: null,
 					nameDraft: null,
 					section,
+					...storeDefaults,
+					removing: null,
 					searchDraft: null,
 					clearStep: "Choosing",
 				}).run(HtmlCommand.focus(SectionTab.at(section), silent))
@@ -1461,6 +1850,51 @@ const SettingsNoDeps = SettingsDef.make({
 			const save = saveName($.model)
 			return save === null ? $.model : $.evolve({ nameDraft: null }).run(save)
 		},
+		ChangedExtensionPage: ($, { page }) =>
+			$.evolve({ ...storeDefaults, extensionPage: page, removing: null }),
+		SearchedMods: ($, { value }) => $.evolve({ storeQuery: value }),
+		ViewedListing: ($, { id }) => {
+			const browser = $.model.browser
+			const url = browser?.tabs.find((tab) => tab.id === browser.activeTabId)?.url
+			return $.evolve({ listing: id, modHost: url ? (boostHostOf(url) ?? "") : "", removing: null })
+		},
+		ChangedModHost: ($, { value }) => $.evolve({ modHost: value }),
+		InstalledListing: ($, { id, profile }) => {
+			const browser = $.model.browser
+			const manifest = storeManifest(id, $.model.modHost)
+			if (
+				!browser ||
+				browser.activeProfileId !== profile ||
+				activeProfileOf(browser)?.private ||
+				id !== $.model.listing ||
+				!manifest ||
+				modProblem(manifest) ||
+				browser.mods.some((mod) => mod.manifest.id === id)
+			)
+				return $.model
+			return $.evolve({ ...storeDefaults, extensionPage: "Library" }).run(
+				send(ShellCommand.cases.SaveMod.make({ profile, manifest })),
+			)
+		},
+		EditedMod: ($, { value }) => $.evolve({ modDraft: value, removing: null }),
+		ClickedProvider: ($, { profile, id, action }) =>
+			$.run(send(ShellCommand.cases.UseModProvider.make({ profile, id, action }))),
+		ClickedSaveMod: ($) => {
+			const profile = $.model.browser?.activeProfileId
+			const result = parseMod($.model.modDraft)
+			if (!profile || Result.isFailure(result) || modProblem(result.success)) return $.model
+			return $.evolve({ ...storeDefaults, extensionPage: "Library" }).run(
+				send(ShellCommand.cases.SaveMod.make({ profile, manifest: result.success })),
+			)
+		},
+		ToggledSurface: ($, { profile, id, surface, visible }) =>
+			$.run(send(ShellCommand.cases.SetModSurface.make({ profile, id, surface, visible }))),
+		ToggledMod: ($, { profile, id, enabled }) =>
+			$.run(send(ShellCommand.cases.SetModEnabled.make({ profile, id, enabled }))),
+		RemovedMod: ($, { profile, id }) =>
+			$.evolve({ removing: null, modDraft: null }).run(
+				send(ShellCommand.cases.RemoveMod.make({ profile, id })),
+			),
 		UpdatedExtensionInput: ($, { value }) => $.evolve({ extensionInput: value }),
 		PressedExtensionInputEnter: ($) => {
 			const install = installTyped($.model)
@@ -1523,10 +1957,16 @@ const SettingsNoDeps = SettingsDef.make({
 			// Escape in a name being typed puts the name back first; a second one closes the sheet.
 			if ($.model.nameDraft !== null) return $.evolve({ nameDraft: null })
 			if ($.model.removing !== null) return $.evolve({ removing: null })
+			if ($.model.section === "Extensions") {
+				if ($.model.modDraft !== null) return $.evolve({ modDraft: null })
+				if ($.model.listing !== null) return $.evolve({ listing: null })
+				if ($.model.storeQuery) return $.evolve({ storeQuery: "" })
+			}
 			if ($.model.clearStep === "Confirming") return $.evolve({ clearStep: "Choosing" })
 			if ($.model.searchDraft !== null) return $.evolve({ searchDraft: null })
 			return isOpen($.model.browser) ? $.run(closeOverlay) : $.model
 		},
+		ClickedClose: ($) => $.run(closeOverlay),
 		PressedOutside: ($) => {
 			if (isOpen($.model.browser)) return $.run(closeOverlay)
 			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
@@ -1559,7 +1999,7 @@ const SettingsNoDeps = SettingsDef.make({
 				h.div.class("palette-backdrop").on("pointerdown", SettingsMessage.PressedOutside()),
 				h.div
 					.class("palette", "settings")
-					.attrs({ role: "dialog", "aria-label": "Settings" })
+					.attrs({ role: "dialog", "aria-modal": "true", "aria-label": "Settings" })
 					.attr("inert", open ? undefined : "")
 					.children(
 						Nav(h, browser, model.section),
@@ -1571,8 +2011,17 @@ const SettingsNoDeps = SettingsDef.make({
 								"aria-labelledby": `settings-tab-${model.section}`,
 							})
 							.children(
-								h.h2.class("settings-panel-title").children(model.section),
-								Content(h, browser, model),
+								h.div
+									.class("settings-panel-head")
+									.children(
+										h.h2.class("settings-panel-title").children(model.section),
+										SheetClose(h, SettingsMessage.ClickedClose()),
+									),
+								// Give each section a fresh scroll position, also when the menu selects it.
+								h.div
+									.key(model.section)
+									.class("settings-content")
+									.children(Content(h, browser, model)),
 							),
 					),
 			)

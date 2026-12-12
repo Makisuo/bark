@@ -22,6 +22,7 @@ export type Glyph =
 	| "apple"
 	| "windows"
 	| "linux"
+	| "github"
 
 export const Icon = <M>(h: Html.H<M>, glyph: Glyph) =>
 	h.span.class("icon", `icon-${glyph}`).attr("aria-hidden", "true")

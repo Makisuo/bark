@@ -22,8 +22,8 @@ import {
 	MenuItem as MenuItemEnum,
 	type MenuItem,
 	type MessageBox,
-} from "../Desktop.ts"
-import type { HostWindow } from "../Engine.ts"
+} from "@bark/engine/desktop"
+import type { HostWindow } from "@bark/engine"
 import { nativeWindow } from "./natives.ts"
 import { join } from "node:path"
 import {

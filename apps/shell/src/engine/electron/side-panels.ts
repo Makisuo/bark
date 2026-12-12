@@ -8,12 +8,12 @@
  * As in Chrome, what an extension set outlasts a restart: an extension may set `openPanelOnActionClick` only
  * when it is installed, so the settings are saved (`savedSidePanels`) and read back when the session starts.
  *
- * As in Chrome, an extension's panel is the same for every tab: options for one tab (`tabId`) are taken
+ * Bark shares a panel across tabs. Options for one tab (`tabId`) are taken
  * and left out, and `open` and `close` take a window or a tab and act on the one window.
  */
 import type { SidePanelMethod } from "@bark/protocol/channels"
 import { Match, Option, Schema } from "effect"
-import { SidePanelRequest } from "../Engine.ts"
+import { SidePanelRequest } from "@bark/engine"
 
 const Manifest = Schema.Struct({
 	permissions: Schema.optionalKey(Schema.Array(Schema.Unknown)),
@@ -70,8 +70,8 @@ export const defaultPanelPath = (manifest: unknown): string | undefined =>
 
 /** A path within the extension as its whole URL; one that leaves the extension's root is refused. */
 export const panelUrl = (extension: string, path: string): string | undefined => {
-	const url = new URL(path, `chrome-extension://${extension}/`)
-	return url.protocol === "chrome-extension:" && url.host === extension ? url.href : undefined
+	const url = URL.parse(path, `chrome-extension://${extension}/`)
+	return url?.href.startsWith(`chrome-extension://${extension}/`) ? url.href : undefined
 }
 
 /** A call the extension made wrongly, which its promise rejects with, as Chrome's would. */
@@ -104,15 +104,16 @@ export const makeSidePanels = (options: {
 		options.save?.(settings)
 	}
 
-	const settingsOf = (extension: string): PanelSettings =>
-		settings.get(extension) ?? {
-			...withPath(defaultPanelPath(options.manifestOf(extension))),
-			enabled: true,
-		}
+	const settingsOf = (extension: string): PanelSettings => settings.get(extension) ?? { enabled: true }
+
+	// The manifest can change on update. Persist only an explicit setOptions override.
+	const pathOf = (extension: string) =>
+		settingsOf(extension).path ?? defaultPanelPath(options.manifestOf(extension))
 
 	/** The page the extension's panel shows, if it has one and it is enabled. */
 	const shownUrl = (extension: string): string | undefined => {
-		const { path, enabled } = settingsOf(extension)
+		const { enabled } = settingsOf(extension)
+		const path = pathOf(extension)
 		return path === undefined || !enabled ? undefined : panelUrl(extension, path)
 	}
 
@@ -157,7 +158,7 @@ export const makeSidePanels = (options: {
 					options.request(SidePanelRequest.Navigate({ extension, url }))
 				return undefined
 			}),
-			Match.when("getOptions", () => ({ path: current.path, enabled: current.enabled })),
+			Match.when("getOptions", () => ({ path: pathOf(extension), enabled: current.enabled })),
 			Match.when("open", () => {
 				const { windowId, tabId } = decodedOr(decodeOpenOptions(argument ?? {}), method)
 				if (windowId === undefined && tabId === undefined)
@@ -186,6 +187,7 @@ export const makeSidePanels = (options: {
 	 * `runtime.onInstalled` nor `runtime.onStartup`, where extensions call `setPanelBehavior`.
 	 */
 	const clicked = (extension: string, listening: boolean): boolean => {
+		if (!hasSidePanelPermission(options.manifestOf(extension))) return false
 		const url = shownUrl(extension)
 		const opens = settingsOf(extension).openOnActionClick ?? !listening
 		if (!opens || url === undefined) return false

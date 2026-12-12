@@ -141,6 +141,8 @@ app `--app` or `BARK_APP` names, else the app that `bark` came with, else this w
   (`{"allow": ["paypal.com"]}`).
 - **Seeing it**: the sidebar shows while an agent is connected or still has tabs, marks those tabs, and
   has Stop, which disconnects every agent. Every request is logged to `agent-log.ndjson` in the profile.
+- **[Bark mods](mods.md)** let an agent add live sidebar rows, palette links and site changes.
+  Use `bark mcp --caps manage` for `mod_list`, `mod_save` and `mod_delete`. Each save or removal asks first.
 - **Extension popups**: `bark popup <extension id>` opens an extension's toolbar popup over the active
   tab, as clicking its button does, and gives the popup an id that every page command takes as `--tab`
   (`bark --tab p6 snapshot -i`). `bark popups` lists the open ones, including those the user opened, and

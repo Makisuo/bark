@@ -13,7 +13,7 @@
 import { type ControlError, normalizeRef, type PageStatus } from "@bark/control"
 import type { TabId } from "@bark/protocol"
 import { Effect, Match, Option, Schedule, Schema, Semaphore } from "effect"
-import { type DevTools, DevToolsEvent, forEachEvent, type Page, PageEvent } from "../engine/Engine.ts"
+import { type DevTools, DevToolsEvent, forEachEvent, type Page, PageEvent } from "@bark/engine"
 import { decode, Evaluated, FrameTree, LayoutMetrics, type ProtocolParams, Screenshot, send } from "./cdp.ts"
 import { fail } from "./errors.ts"
 import { parseChord } from "./keys.ts"

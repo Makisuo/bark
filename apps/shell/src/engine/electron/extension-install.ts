@@ -10,7 +10,7 @@ import { downloadExtension } from "electron-chrome-web-store"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { manifestName } from "../../extension-manifest.ts"
-import { ExtensionInstallFailed, type ExtensionInstallRequest } from "../Engine.ts"
+import { ExtensionInstallFailed, type ExtensionInstallRequest } from "@bark/engine"
 
 /** What `electron-chrome-web-store` installs to when it is given no directory. */
 const defaultExtensionsPath = () => join(app.getPath("userData"), "Extensions")

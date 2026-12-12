@@ -22,6 +22,7 @@ import { stateCommands } from "./commands/state.ts"
 import { tabCommands } from "./commands/tabs.ts"
 import { browserCommands } from "./commands/browser.ts"
 import { extensionCommands } from "./commands/extensions.ts"
+import { modCommands } from "./commands/mods.ts"
 import { boostCommands } from "./commands/boosts.ts"
 import { pageCommands } from "./commands/page.ts"
 import { shotCommands } from "./commands/shots.ts"
@@ -33,6 +34,7 @@ const COMMAND_FOR = {
 	...tabCommands,
 	...browserCommands,
 	...extensionCommands,
+	...modCommands,
 	...boostCommands,
 	...pageCommands,
 	...shotCommands,

@@ -16,6 +16,7 @@ import {
 	type BrowserState,
 	type History,
 	paletteModeOf,
+	providerControl,
 	resolveInput,
 	searchUrl,
 	splitOf,
@@ -35,6 +36,15 @@ export type PaletteItem = Data.TaggedEnum<{
 	RestoreTab: { readonly tab: ArchivedTab }
 	/** A page the profile visited before. */
 	OpenHistory: { readonly entry: History[number] }
+	ModProvider: { readonly title: string; readonly id: string; readonly action: "Open" | "Install" }
+	ModView: {
+		readonly title: string
+		readonly id: string
+		readonly name: string
+		readonly command: string
+		readonly keywords: ReadonlyArray<string>
+	}
+	ModCommand: { readonly title: string; readonly url: string; readonly name: string }
 	RunAction: { readonly action: Action; readonly title: string }
 }>
 export const PaletteItem = Data.taggedEnum<PaletteItem>()
@@ -106,7 +116,10 @@ const KEYWORDS = new Map<ActionId, ReadonlyArray<string>>([
 	["CheckForUpdates", ["upgrade", "version"]],
 	["RestartToUpdate", ["upgrade", "relaunch"]],
 	["AddExtension", ["install extension", "web store", "plugin", "add-on"]],
-	["ManageExtensions", ["remove extension", "uninstall", "plugins", "add-ons"]],
+	[
+		"ManageExtensions",
+		["manage extensions", "mods", "remove extension", "uninstall", "plugins", "add-ons"],
+	],
 	["ChangeAppIcon", ["dock icon", "gold", "alternate icon", "customize"]],
 ])
 
@@ -303,7 +316,51 @@ export const paletteSections = (
 					title: "Go to",
 					items: [PaletteItem.Go({ input: completion.text, url: completion.url }), typed],
 				}
+	// A mod can never take Enter away from a search or a built-in action.
+	const modLinks = splitting
+		? []
+		: ranked(
+				browser.mods.flatMap<
+					Extract<PaletteItem, { _tag: "ModCommand" | "ModProvider" | "ModView" }>
+				>((mod) => {
+					if (!mod.enabled || mod.hidden?.includes("commands")) return []
+					const control = providerControl(mod)
+					if (control?.action)
+						return [
+							PaletteItem.ModProvider({
+								id: mod.manifest.id,
+								title: control.title,
+								action: control.action,
+							}),
+						]
+					return [
+						...(mod.manifest.ui?.commands ?? []).map((entry) =>
+							PaletteItem.ModView({
+								id: mod.manifest.id,
+								name: mod.manifest.name,
+								command: entry.id,
+								title: entry.title,
+								keywords: entry.keywords ?? [],
+							}),
+						),
+						...(mod.manifest.commands ?? []).map((command) =>
+							PaletteItem.ModCommand({ ...command, name: mod.manifest.name }),
+						),
+					]
+				}),
+				(item) =>
+					fuzzyScore(
+						text,
+						item._tag === "ModView"
+							? [item.title, item.name, ...item.keywords].join(" ")
+							: item.title,
+					),
+			)
 	const pages = [
+		...section(
+			"Bark mods",
+			modLinks.slice(0, MAX_ACTIONS).map(({ item }) => item),
+		).map((each) => ({ top: modLinks[0]?.score ?? 0, section: each })),
 		...section(
 			"Open Tabs",
 			tabs.slice(0, MAX_TABS).map(({ item }) => PaletteItem.SwitchTab({ tab: item })),

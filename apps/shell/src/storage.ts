@@ -81,6 +81,8 @@ export class Storage extends Context.Service<Storage>()("bark/Storage", {
 		const runSync = Effect.runSyncWith(yield* Effect.context<never>())
 		/** Writes go one at a time, in the order they were asked for. */
 		const writes = yield* Semaphore.make(1)
+		// A host may release its temporary profile immediately after this layer closes.
+		yield* Effect.addFinalizer(() => writes.withPermit(Effect.void))
 		/**
 		 * Every write is numbered as it is asked for, and by file this is the number of the last that
 		 * landed: a write the quit made at once (`saveNow`) is not overtaken by an older one still waiting

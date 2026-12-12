@@ -6,9 +6,8 @@ import "./styles.css"
 const root = document.getElementById("app")
 if (root === null) throw new Error("index.html has no #app element")
 
-// One build, three pages: the shell loads it again with `?view=overlay` for the view it lays over the page,
-// which holds the command palette and the site controls, and with `?view=little&id=…` for a Little Arc's
-// toolbar. Each view is loaded on its own so the main window and Little Arc never parse overlays or WebGL.
+// Each window loads just its own entry point. The shell sets the query for an overlay, Little Arc
+// toolbar, or detached mod command. The main window loads without a view parameter.
 const search = new URLSearchParams(location.search)
 const view = search.get("view")
 if (view !== null) document.documentElement.dataset.view = view
@@ -17,6 +16,16 @@ const mount = Effect.gen(function* () {
 	if (view === "overlay") {
 		const { Overlay } = yield* Effect.promise(() => import("./Overlay.ts"))
 		return yield* Layer.launch(BrowserHost.mount(Overlay, {}, root))
+	}
+	if (view === "mod") {
+		const { ModWindow } = yield* Effect.promise(() => import("./ModWindow.ts"))
+		return yield* Layer.launch(
+			BrowserHost.mount(
+				ModWindow,
+				{ id: search.get("id") ?? "", command: search.get("command") ?? "" },
+				root,
+			),
+		)
 	}
 	if (view === "little") {
 		const { LittleArc } = yield* Effect.promise(() => import("./LittleArc.ts"))

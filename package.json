@@ -29,6 +29,8 @@
 	"type": "module",
 	"scripts": {
 		"dev": "turbo dev",
+		"test:electron": "bun run --cwd apps/ui build && cd apps/shell && bun run build && bun scripts/electron-smoke.ts",
+		"check:engine": "bun scripts/check-engine.ts",
 		"build": "turbo build typecheck",
 		"typecheck": "bun scripts/effect-rules.ts && turbo typecheck",
 		"format": "oxfmt",
@@ -38,7 +40,10 @@
 		"test:once": "vitest run",
 		"knip": "knip",
 		"release": "scripts/release.sh",
-		"bench": "bun apps/bench/src/main.ts"
+		"mod:pack": "bun scripts/pack-mod.ts",
+		"mod:check-swiftui": "bun scripts/check-mod-styles.ts",
+		"bench": "bun apps/bench/src/main.ts",
+		"bench:mods": "bun run build && bun apps/bench/src/mods.ts"
 	},
 	"devDependencies": {
 		"@effect/tsgo": "0.73.2",

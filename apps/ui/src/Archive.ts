@@ -22,6 +22,7 @@ import { ago } from "./download-text.ts"
 import { Favicon, Icon } from "./Icon.ts"
 import { archiveMatches } from "./results.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { RadioButton, SheetClose } from "./SheetControls.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { displayAddress, titleOf } from "./tabs.ts"
 import { shownTheme, themeStyle } from "./theme.ts"
@@ -44,6 +45,7 @@ const ArchiveMessage = UiSchema.TaggedEnum({
 	ClickedRow: { id: ArchivedTabId },
 	ClickedForget: { id: ArchivedTabId },
 	ClickedAfter: { after: ArchiveAfter },
+	ClickedClose: {},
 	PressedOutside: {},
 	CompletedWaitForExit: {},
 })
@@ -122,17 +124,17 @@ const ArchiveRow = (h: H, tab: ArchivedTab, at: number, model: ArchiveModel) =>
 /** How long Today tabs may go unseen before they are archived, as a row of four choices. */
 const AfterPicker = (h: H, browser: BrowserState) =>
 	h.div.class("archive-after").children(
-		h.span.class("archive-after-label").children("Archive Today tabs unseen for"),
+		h.span.class("archive-after-label").children("Archive inactive Today tabs after"),
 		h.div
 			.class("archive-after-choices")
-			.attrs({ role: "radiogroup", "aria-label": "Archive Today tabs unseen for" })
+			.attrs({ role: "radiogroup", "aria-label": "Archive inactive Today tabs after" })
 			.children(
 				ARCHIVE_AFTER.map((after) =>
-					h.button
+					RadioButton(h, ARCHIVE_AFTER, after, browser.archive.after, (value) =>
+						ArchiveMessage.ClickedAfter({ after: value }),
+					)
 						.class("archive-after-choice", after === browser.archive.after && "selected")
-						.attrs({ role: "radio", "aria-checked": String(after === browser.archive.after) })
 						.on("mousedown", keepFocus, { preventDefault: "always" })
-						.on("click", ArchiveMessage.ClickedAfter({ after }))
 						.children(archiveAfterLabel(after)),
 				),
 			),
@@ -192,6 +194,7 @@ const ArchiveNoDeps = ArchiveDef.make({
 		ClickedRow: ($, { id }) => $.run(restore(id)),
 		ClickedForget: ($, { id }) => $.run(send(ShellCommand.cases.ForgetArchivedTab.make({ id }))),
 		ClickedAfter: ($, { after }) => $.run(send(ShellCommand.cases.SetArchiveAfter.make({ after }))),
+		ClickedClose: ($) => $.run(closeOverlay),
 		PressedOutside: ($) => {
 			if (isOpen($.model.browser)) return $.run(closeOverlay)
 			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
@@ -233,7 +236,7 @@ const ArchiveNoDeps = ArchiveDef.make({
 					.attrs({ role: "dialog", "aria-label": "Archive" })
 					.attr("inert", open ? undefined : "")
 					.children(
-						h.label.class("palette-field").children(
+						h.div.class("palette-field").children(
 							Icon(h, "archive"),
 							h.input
 								.ref(QueryInput)
@@ -260,6 +263,7 @@ const ArchiveNoDeps = ArchiveDef.make({
 									{ preventDefault: true },
 								),
 							h.span.class("palette-hint").children(total === 1 ? "1 tab" : `${total} tabs`),
+							SheetClose(h, ArchiveMessage.ClickedClose()),
 						),
 						AfterPicker(h, browser),
 						rows.length === 0
@@ -267,8 +271,8 @@ const ArchiveNoDeps = ArchiveDef.make({
 									.class("archive-empty")
 									.children(
 										total === 0
-											? "Today tabs you leave unseen, and those you clear, are kept here."
-											: "No archived tab matches.",
+											? "Inactive tabs and tabs you clear from Today will appear here."
+											: "No matching tabs. Try a different title or address.",
 									)
 							: h.ul
 									.class("palette-results", "archive-rows")

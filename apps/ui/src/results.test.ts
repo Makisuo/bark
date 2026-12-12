@@ -5,6 +5,7 @@ import {
 	type BrowserState,
 	DEFAULT_PROFILE_ID,
 	DEFAULT_THEME_ID,
+	ONE_PASSWORD_MOD,
 	PRESET_THEMES,
 	SplitId,
 	type Tab,
@@ -67,12 +68,13 @@ const browser: BrowserState = {
 	signIn: null,
 	arcImport: null,
 	chromiumImport: null,
-	partition: "persist:test",
+	supportsExtensions: true,
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
 	appearance: "Light",
 	downloads: [],
 	groups: [],
+	mods: [],
 	liveFolders: [],
 	archive: { after: "12Hours", tabs: [] },
 	closedTabs: 0,
@@ -116,6 +118,9 @@ const label = (item: PaletteItem) =>
 		SwitchTab: ({ tab }) => tab.title,
 		RestoreTab: ({ tab }) => tab.title,
 		OpenHistory: ({ entry }) => entry.title,
+		ModProvider: ({ title }) => title,
+		ModView: ({ title }) => title,
+		ModCommand: ({ title }) => title,
 		RunAction: ({ title }) => title,
 	})
 
@@ -385,5 +390,75 @@ describe("inlineCompletion", () => {
 	it("does not promote Clear Cache above searching for 'clear'", () => {
 		const [first] = paletteSections(browser, history, "clear", null)
 		expect(first?.items[0]?._tag).toBe("Search")
+	})
+})
+
+describe("Bark mod commands", () => {
+	it("finds the store by name and from the previous extension manager name", () => {
+		expect(labels("bark store", "Commands")).toContain("Bark Store & Extensions…")
+		expect(labels("manage extensions", "Commands")).toContain("Bark Store & Extensions…")
+	})
+	it("offers the current 1Password action only while available", () => {
+		const mod = { enabled: true, rows: [], status: "Ready" as const, manifest: ONE_PASSWORD_MOD }
+		for (const providerState of ["Missing", "Installed", "Installing", "Unsupported"] as const) {
+			const state = { ...browser, mods: [{ ...mod, providerState }] }
+			const expected =
+				providerState === "Missing"
+					? ["Install 1Password"]
+					: providerState === "Installed"
+						? ["Open 1Password"]
+						: []
+			expect(labels("1password", "Bark mods", state)).toEqual(expected)
+		}
+	})
+	it("finds commands by keyword but keeps hidden and split-mode commands out of results", () => {
+		const mod = {
+			manifest: {
+				manifestVersion: 1 as const,
+				id: "tracker",
+				name: "Counter",
+				commands: [{ title: "Pomodoro guide", url: "https://example.org/" }],
+				ui: {
+					source: "start()",
+					commands: [{ id: "log", title: "Log a session", height: 160, keywords: ["pomodoro"] }],
+				},
+			},
+			enabled: true,
+			rows: [],
+			status: "Ready" as const,
+		}
+		const state: BrowserState = { ...browser, mods: [mod] }
+		expect(labels("pomodoro", "Bark mods", state).sort()).toEqual(["Log a session", "Pomodoro guide"])
+		expect(
+			labels("pomodoro", "Bark mods", { ...state, mods: [{ ...mod, hidden: ["commands"] }] }),
+		).toEqual([])
+		expect(labels("pomodoro", "Bark mods", { ...state, mods: [{ ...mod, enabled: false }] })).toEqual([])
+		expect(
+			labels("pomodoro", "Bark mods", { ...state, overlay: { _tag: "Palette", mode: "Split" } }),
+		).toEqual([])
+		expect(paletteSections(state, [], "Log a session")[0]?.items[0]?._tag).toBe("Search")
+	})
+	it("finds enabled links without taking over Enter or split mode", () => {
+		const state: BrowserState = {
+			...browser,
+			mods: [true, false].map((enabled) => ({
+				enabled,
+				rows: [],
+				status: "Ready",
+				manifest: {
+					manifestVersion: 1,
+					id: enabled ? "one" : "two",
+					name: "Reader",
+					commands: [
+						{ title: enabled ? "Morning news" : "Morning sports", url: "https://example.org/" },
+					],
+				},
+			})),
+		}
+		expect(labels("Morning", "Bark mods", state)).toEqual(["Morning news"])
+		expect(paletteSections(state, [], "Morning news")[0]?.items[0]?._tag).toBe("Search")
+		expect(
+			labels("Morning", "Bark mods", { ...state, overlay: { _tag: "Palette", mode: "Split" } }),
+		).toEqual([])
 	})
 })

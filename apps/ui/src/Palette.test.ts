@@ -72,12 +72,13 @@ const browser: BrowserState = {
 	signIn: null,
 	arcImport: null,
 	chromiumImport: null,
-	partition: "persist:test",
+	supportsExtensions: true,
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
 	appearance: "Light",
 	downloads: [],
 	groups: [],
+	mods: [],
 	liveFolders: [],
 	archive: { after: "12Hours", tabs: [] },
 	closedTabs: 0,
@@ -113,7 +114,6 @@ const TestShellBridge = Layer.succeed(
 		histories: Stream.never,
 		send: () => Effect.void,
 		sendNow: () => undefined,
-		activateExtension: () => Effect.void,
 	}),
 )
 

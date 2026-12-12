@@ -117,6 +117,27 @@ export const toastBounds = (tab: Bounds): Bounds => {
 	}
 }
 
+/** The zoom readout's size in CSS pixels, as `.toast.zoom` in the UI's `styles.css` draws it at its widest. */
+const ZOOM_TOAST_WIDTH = 120
+const ZOOM_TOAST_HEIGHT = 32
+/** How far the zoom readout stands in from the tab's top right corner. */
+const ZOOM_TOAST_INSET = 12
+
+/**
+ * Where the overlay's view goes while it shows the zoom readout: just around it, at the top right of the
+ * tab at `tab`, as Arc's sits, so the rest of the page keeps the pointer.
+ */
+export const zoomToastBounds = (tab: Bounds): Bounds => {
+	const width = ZOOM_TOAST_WIDTH + TOAST_SHADOW_ROOM * 2
+	const right = tab.x + tab.width - ZOOM_TOAST_INSET + TOAST_SHADOW_ROOM
+	return {
+		x: Math.round(Math.max(tab.x - TOAST_SHADOW_ROOM, right - width)),
+		y: Math.round(tab.y + ZOOM_TOAST_INSET - TOAST_SHADOW_ROOM),
+		width,
+		height: ZOOM_TOAST_HEIGHT + TOAST_SHADOW_ROOM * 2,
+	}
+}
+
 /** How far Peek's card stands in from the tab it floats over, at most, on each side. */
 const PEEK_MARGIN = 48
 /** Peek's card is never wider than this: past it, a page reads better as a tab. */

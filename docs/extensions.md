@@ -1,5 +1,12 @@
 # Extension support (Electron 45.5, electron-chrome-extensions 4.10)
 
+For Bark’s own extension format, see [Bark mods](mods.md). The [1Password mod](mods.md#use-1password)
+uses the official extension installed in the current profile. With version 8.12.48.25 in an isolated
+profile, the sidebar, Settings and palette all opened or resumed setup. After a restart and 38 seconds
+idle, the worker was running on activation and **Continue** reached **Start setup**. Electron logged
+startup and runtime messaging warnings. Account sign-in, desktop pairing, passkeys and autofill remain
+unverified.
+
 Tried in a dev Bark on a fresh profile: each one installed, its service worker started with no errors at
 launch, after a relaunch and when woken from idle, its content scripts ran on a page, and its toolbar popup
 opened. The extensions in Settings' one-click list are the first six.
@@ -43,6 +50,12 @@ native port open (`ServiceWorkerMain.startTask`), and closes a port's host when 
 goes away. It also closes a `runtime.sendNativeMessage` host once it has answered, and rejects the call if the
 host exits without answering.
 
+An extension that set its toolbar badge for a tab (say a mark on the tab it just acted on, from
+`action.onClicked`) showed nothing there once it had also set a badge for all tabs, even an empty one: the
+library's `<browser-action>` let the global badge text, colour, title and icon win over the tab's. The patch
+puts the tab's values first, as Chrome does, and falls back to the global ones where the tab has none or
+cleared its own, both on the button and in `action.getBadgeText`, `getTitle` and the other getters.
+
 Still missing, for any extension that calls them: `chrome.storage.managed` (Grammarly waits on it and
 carries on), and `contextMenus.update` and `extension.isAllowedFileSchemeAccess`, which log that they are
 not implemented yet.
@@ -68,16 +81,16 @@ fires neither `runtime.onInstalled` nor `runtime.onStartup`, where extensions us
 reason, the button of an extension that never set it, has a panel and does not listen to
 `action.onClicked` opens its panel too, where Chrome's would do nothing.
 
-As in Chrome, the panel is the same for every tab: options for one tab (`setOptions({ tabId })`) are
-ignored. The panel's width is fixed.
+Bark shares one fixed-width panel across tabs. It ignores per-tab options passed to
+`setOptions({ tabId })`.
 
 ## Pinned extensions and the Extensions menu
 
-Extensions can be pinned to the address bar from Site Controls or Settings ▸ Extensions (saved per profile
+Extensions can be pinned to the address bar from Site Controls or Settings ▸ Extensions ▸ Chrome (saved per profile
 in `extensions.json`). As in Arc, the app menu's Extensions menu lists the profile on screen's extensions by
 name, with their icons. Choosing one clicks its toolbar button, pinned or not: its popup opens at the top
-right of the tab, or the extension hears `action.onClicked`. Under them, Add Extension… opens the Chrome Web
-Store in a new tab and Manage Extensions… opens Settings ▸ Extensions. The command palette has both of those
+right of the tab, or the extension hears `action.onClicked`. Under them, Add Chrome Extension… opens the Chrome Web
+Store in a new tab and Bark Store & Extensions… opens Settings ▸ Extensions. Select **Chrome** there to manage Chrome extensions. The command palette has both of those
 too, and typing `bark://extensions` or `chrome://extensions` in the address opens Settings ▸ Extensions as
 well (`bark://settings` and `chrome://settings/…` open Settings). The menu changes when you switch profiles
 or install or remove an extension.

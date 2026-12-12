@@ -12,7 +12,8 @@ Links from other apps open in **Little Arc**: a small window of its own, in the 
 Back, Forward, Reload, the page's title, Copy Link and **Open in Bark**, which moves the page into the
 main window as a Today tab; so do ⌘O and making the window big (its green button, or a double-click on its
 title bar). ⌘W, ⌘R, ⌘[ and ⇧⌘C act on its page, and a copied link (⇧⌘C, ⌥⇧⌘C or Copy Link) is said in the
-toolbar for a moment, in place of the title; any other shortcut brings the main window forward. Links arrive from macOS (`open-url`, while Bark is the default browser), from the command line
+toolbar for a moment, in place of the title; any other shortcut brings the main window forward. Links arrive from macOS (`open-url`, while Bark is the default browser, and `open-file` for a web
+page on disk it opens with Bark, such as `open page.html`), from the command line
 (`bunx electron . https://example.com`) and from a second launch, which hands them to the running Bark. The
 link that launches Bark is caught before the app is ready (`apps/shell/src/links.ts`). Windows hands a link
 over on the command line too, after `--`, so a link can never pass for one of Chromium's switches.

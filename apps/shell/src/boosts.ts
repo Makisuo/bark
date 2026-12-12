@@ -8,7 +8,17 @@
  * Content Security Policy does not refuse as it does a `<style>` element, and is replaced in place when
  * the boost changes. The JavaScript runs once per document, in the page's own world.
  */
-import { Boost, type BoostColors, type BoostFont, type BoostId, type BoostTint } from "@bark/protocol"
+import {
+	boostFor,
+	boostHostOf,
+	type InstalledMod,
+	Boost,
+	type BoostColors,
+	type BoostFont,
+	type BoostId,
+	type BoostTint,
+} from "@bark/protocol"
+import { boostJsOf } from "@bark/protocol/boost"
 import { Match, Option, Schema } from "effect"
 import { entryWise } from "./recovery.ts"
 
@@ -120,6 +130,31 @@ export const boostCss = (boost: Boost | undefined): string =>
 				.filter((part) => part !== "")
 				.join("\n")
 
+/** Site boosts keep their closest-match rule. Every enabled mod for the site contributes independently. */
+export const pageMods = (mods: ReadonlyArray<InstalledMod>, url: string) => {
+	if (mods.length === 0) return []
+	const host = boostHostOf(url)
+	if (!host) return []
+	return mods.flatMap(({ enabled, manifest: { id, content } }) =>
+		enabled && content && (host === content.host || host.endsWith(`.${content.host}`))
+			? [{ id, ...content }]
+			: [],
+	)
+}
+
+export const pageChanges = (boosts: ReadonlyArray<Boost>, mods: ReadonlyArray<InstalledMod>, url: string) => {
+	const boost = boostFor(boosts, url)
+	const matching = pageMods(mods, url)
+	const scripts = [
+		{ key: "bark.boost.ran", js: boostJsOf(boost) },
+		...matching.map(({ id, js }) => ({ key: `bark.mod.${id}`, js: js ?? "" })),
+	].filter(({ js }) => js.trim())
+	return {
+		css: [boostCss(boost), ...matching.map(({ css }) => css)].filter(Boolean).join("\n"),
+		scripts,
+	}
+}
+
 /**
  * Puts `css` on the frame's document, or replaces what an earlier run put there. The sheet is kept on the
  * window with the document it was made for: a frame's first `about:blank` document hands its window to
@@ -142,8 +177,8 @@ export const applyCssScript = (css: string) => `(() => {
  * document is ready. It runs as an async function, so `await` works and its names stay its own; what it
  * throws goes to the page's console.
  */
-export const runJsScript = (js: string) => `(() => {
-	const key = Symbol.for("bark.boost.ran")
+export const runJsScript = (js: string, key = "bark.boost.ran") => `(() => {
+	const key = Symbol.for(${JSON.stringify(key)})
 	if (window[key] === document) return
 	window[key] = document
 	void (async () => {

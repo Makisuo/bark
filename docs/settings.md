@@ -4,11 +4,15 @@
 (default browser, where the address bar goes, the sidebar, off macOS whether the window's buttons show, the search engine, how long Today tabs wait for the Archive, whether ⌘Q
 asks before quitting, import from Arc and from Chrome and its kind), Appearance (light, dark or auto, window
 opacity, edit theme, on macOS the app icon, the active profile's theme and importing themes from Arc), Profiles (rename, switch, and
-each one's menu for its icon, colour and delete), Extensions (open the Chrome Web Store, paste a store link
+each one's menu for its icon, colour and delete), Extensions (browse the [Bark Store](mods.md), manage mods, open the Chrome Web Store, paste a store link
 or id to install it, add a popular one in a click, pin or remove what is installed), Privacy (share anonymous
 usage, privacy policy and clear browsing data), Agents (agent control, connected agents, the `bark` command)
 and About (version, updates, help). It keeps no settings of its own: each control sends the command its menu item or the sidebar
 already sends (installing is `InstallExtension`, which reports how it goes in `extensionInstall`), so it always shows what `BrowserState` says (`apps/ui/src/Settings.ts`).
+
+Use ↑ and ↓ to move between sections. Each section opens at the top, with the title and close button
+always in reach. In General ▸ Layout, the previews show the address bar in each available position using
+the current profile’s theme. Use the arrow keys to change a selection, including the app icon on macOS.
 
 ## Window buttons
 
@@ -32,7 +36,7 @@ the traffic lights hidden, so the switch can be tried there; a packaged Bark ign
 
 On macOS, Appearance ▸ **App icon** picks Bark's icon in the Dock and the app switcher, as Arc's does: Bark's
 own, or one of twelve alternates (Gold, Gold Onyx, Chrome, Chrome Onyx, Rose Gold, Pearl, Holo, Obsidian,
-Glass, Midnight, Ember and Forest). The chosen one shows large above the grid with **Use Default** beside it,
+Glass, Midnight, Ember and Forest). The chosen one shows large above the grid with **Use default** beside it,
 and **Change App Icon…** in the Bark menu and the palette opens Settings there. It applies at once and at
 every launch, and is kept in `layout.json` (`appIcon`, Bark's own when missing or one this Bark does not
 know). Finder, Launchpad and the Applications folder keep Bark's own icon: macOS lets an app change only its

@@ -15,11 +15,12 @@ import {
 	type OpenDisposition,
 	openWindowAnswer,
 	type Page,
+	type PageHistory,
 	type PageHandlers,
 	PageEvent,
 	PageId,
 	ScriptFailed,
-} from "../Engine.ts"
+} from "@bark/engine"
 import { knownPage, registerPage } from "./natives.ts"
 
 /** ERR_ABORTED: the load was stopped, or became a download. */
@@ -298,6 +299,12 @@ export const pageOf = (contents: WebContents): Page => {
 	const known = knownPage(contents)
 	if (known !== undefined) return known
 	let handlers: PageHandlers = {}
+	contents.on("will-navigate", (event) => {
+		if (handlers.navigate?.(event.url) === "Deny") event.preventDefault()
+	})
+	contents.on("will-redirect", (event) => {
+		if (event.isMainFrame && handlers.navigate?.(event.url) === "Deny") event.preventDefault()
+	})
 	contents.setWindowOpenHandler(({ url, disposition }) => ({
 		action: openWindowAnswer(handlers, url, dispositionOf(disposition)) === "Allow" ? "allow" : "deny",
 	}))
@@ -331,17 +338,24 @@ export const pageOf = (contents: WebContents): Page => {
 		zoom: () => (contents.isDestroyed() ? 1 : contents.getZoomFactor()),
 		setZoom: alive((factor) => contents.setZoomFactor(factor)),
 		// A load that fails says so in `did-fail-load`, which the page's events carry.
-		load: (url) => void contents.loadURL(url).catch(() => undefined),
-		loadAndWait: (url) => Effect.promise(() => contents.loadURL(url).catch(() => undefined)),
-		restore: (saved) =>
-			void history
-				.restore({
-					entries: saved.entries.map(({ url, title, state }) =>
-						state === undefined ? { url, title } : { url, title, pageState: state },
-					),
-					index: saved.index,
-				})
-				.catch(() => undefined),
+		load: alive((url: string) => void contents.loadURL(url).catch(() => undefined)),
+		loadAndWait: (url) =>
+			Effect.suspend(() =>
+				contents.isDestroyed()
+					? Effect.void
+					: Effect.promise(() => contents.loadURL(url).catch(() => undefined)),
+			),
+		restore: alive(
+			(saved: PageHistory) =>
+				void history
+					.restore({
+						entries: saved.entries.map(({ url, title, state }) =>
+							state === undefined ? { url, title } : { url, title, pageState: state },
+						),
+						index: saved.index,
+					})
+					.catch(() => undefined),
+		),
 		history: () =>
 			contents.isDestroyed()
 				? { entries: [], index: 0 }

@@ -3,8 +3,8 @@
  * arriving asks about them, however it came.
  */
 import { Effect } from "effect"
-import { Desktop } from "./engine/Desktop.ts"
-import type { HostWindow } from "./engine/Engine.ts"
+import { Desktop } from "@bark/engine/desktop"
+import type { HostWindow } from "@bark/engine"
 
 export interface QuitOptions {
 	/** The window the questions are asked over. */

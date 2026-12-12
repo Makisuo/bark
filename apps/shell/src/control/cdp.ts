@@ -3,7 +3,7 @@
  * and their answers decoded, failing as `ControlError`s, and the answers more than one caller reads.
  */
 import { Effect, Schema } from "effect"
-import type { DevTools, Page } from "../engine/Engine.ts"
+import type { DevTools, Page } from "@bark/engine"
 import { fail } from "./errors.ts"
 
 /** How long one try at a picture may wait for the page's frame, and how many tries it gets. */

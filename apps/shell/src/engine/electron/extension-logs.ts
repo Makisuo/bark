@@ -2,7 +2,7 @@
  * What a session's extensions log, kept from the moment the session starts: a service worker's console
  * is otherwise seen only in its DevTools, and what it logs as it starts is gone before anyone opens them.
  */
-import type { ExtensionLog } from "../Engine.ts"
+import type { ExtensionLog } from "@bark/engine"
 
 /** The most kept for each extension: the oldest go first. A password manager logs a thousand as it starts. */
 export const LOGS_KEPT = 2_000

@@ -12,12 +12,7 @@ import { TabId } from "@bark/protocol"
 import { Effect, Stream } from "effect"
 import type { Browser } from "../browser.ts"
 import { clickExtensionButton } from "../extension-button.ts"
-import {
-	type ExtensionPopup as EnginePopup,
-	forEachEvent,
-	type Page,
-	type Session,
-} from "../engine/Engine.ts"
+import { type ExtensionPopup as EnginePopup, type Page, type Session } from "@bark/engine"
 import { fail } from "./errors.ts"
 
 /** How long an extension has to open its popup, and the popup to load. */
@@ -31,6 +26,7 @@ interface OpenPopup {
 }
 
 export interface Popups {
+	readonly dispose: () => void
 	readonly contentsOf: (id: TabId) => Page | undefined
 	readonly list: () => ReadonlyArray<ExtensionPopup>
 	/** Opens the extension's popup over the active tab, or gives the one already open. */
@@ -46,35 +42,22 @@ export const makePopups = (
 	runFork: (effect: Effect.Effect<void>) => void,
 ): Popups => {
 	const popups = new Map<TabId, OpenPopup>()
-	const watched = new Set<Session>()
-
-	/**
-	 * Follows the popups of a profile's extensions, including those the user opens from the toolbar, so an
-	 * agent can find them too. Each profile's extensions are followed once it has been on screen.
-	 */
-	const watch = (session: Session) => {
-		if (watched.has(session)) return
-		watched.add(session)
+	const dispose = browser.onPopup((session, popup, scope) => {
+		const id = TabId.make("p" + popup.page.id)
+		popups.set(id, { popup, session, held: false })
 		runFork(
-			forEachEvent(
-				session.extensions.popups,
-				(popup) =>
+			Stream.runDrain(popup.page.events).pipe(
+				Effect.ensuring(
 					Effect.sync(() => {
-						// `p` and its page's id: tab ids are plain numbers, and the two must never be confused.
-						const id = TabId.make(`p${popup.page.id}`)
-						popups.set(id, { popup, session, held: false })
-						runFork(
-							Stream.runDrain(popup.page.events).pipe(
-								Effect.ensuring(Effect.sync(() => popups.delete(id))),
-							),
-						)
+						popups.delete(id)
+						if (popup.isOpen()) popup.close()
 					}),
-				"An extension popup",
+				),
+				Effect.forkIn(scope),
+				Effect.asVoid,
 			),
 		)
-	}
-	watch(browser.session())
-	browser.onChange(() => watch(browser.session()))
+	})
 
 	const live = (id: TabId) => {
 		const popup = popups.get(id)
@@ -102,9 +85,9 @@ export const makePopups = (
 		popup.popup.hold()
 	}
 
-	/** Clicks the extension's toolbar button through the UI, as `<browser-action-list>` does. */
-	const activate = (partition: string, extension: string) =>
-		clickExtensionButton(browser, partition, extension).pipe(
+	/** Clicks the extension's toolbar button through the active profile. */
+	const activate = (extension: string) =>
+		clickExtensionButton(browser, extension).pipe(
 			Effect.mapError(({ cause }) =>
 				fail("PageError", `Could not click ${extension}'s button: ${String(cause)}`),
 			),
@@ -128,6 +111,7 @@ export const makePopups = (
 		})
 
 	return {
+		dispose,
 		contentsOf: (id) => live(id)?.popup.page,
 		list: () =>
 			[...popups].filter(([id]) => live(id) !== undefined).map(([id, popup]) => describe(id, popup)),
@@ -138,10 +122,10 @@ export const makePopups = (
 					return yield* fail("NotAvailable", `No extension ${extension}`)
 				if (state.activeTabId === null) return yield* fail("NoSuchTab", "No tab is open")
 				const session = browser.session()
-				watch(session)
+
 				// Clicking the button of a popup that is open closes it, so the open one is given instead.
 				const known = find(extension, session)
-				if (known === undefined) yield* activate(state.partition, extension)
+				if (known === undefined) yield* activate(extension)
 				const [id, popup] = known ?? (yield* opened(extension, session))
 				hold(id)
 				return describe(id, popup)

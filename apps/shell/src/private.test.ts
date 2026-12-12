@@ -1,3 +1,4 @@
+import { privatePartition, profilePartition } from "./engine/electron/partition.ts"
 import {
 	type BrowserState,
 	DEFAULT_PROFILE_ID,
@@ -15,14 +16,8 @@ import {
 	TabId,
 } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import {
-	agentView,
-	privatePartition,
-	privateProfileId,
-	privateProfileMeta,
-	savedProfilesOf,
-} from "./private.ts"
-import { encodeSavedProfiles, profilePartition, readProfiles } from "./profiles.ts"
+import { agentView, privateProfileId, privateProfileMeta, savedProfilesOf } from "./private.ts"
+import { encodeSavedProfiles, readProfiles } from "./profiles.ts"
 
 const privateId = privateProfileId("a1b2c3d4")
 const work = ProfileId.make("work")
@@ -85,6 +80,7 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 	tabs: [active === privateId ? hidden : personal],
 	activeTabId: active === privateId ? hidden.id : personal.id,
 	extensions: [],
+	supportsExtensions: true,
 	extensionInstall: null,
 	chromiumImport: null,
 	defaultBrowserRoute: "Direct",
@@ -95,7 +91,6 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 	site: null,
 	prompt: null,
 	signIn: null,
-	partition: active === privateId ? privatePartition(privateId) : profilePartition(DEFAULT_PROFILE_ID),
 	themes: [],
 	themeId: DEFAULT_THEME_ID,
 	appearance: "Light",
@@ -105,6 +100,7 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 		{ id: GroupId.make("g1"), name: "Mine", color: "Blue", collapsed: false, tabs: [personal.id] },
 		{ id: GroupId.make("g2"), name: "Theirs", color: "Red", collapsed: false, tabs: [hidden.id] },
 	],
+	mods: [],
 	liveFolders: [],
 	archive: { after: "12Hours", tabs: [] },
 	closedTabs: 2,
@@ -222,7 +218,6 @@ describe("agentView", () => {
 		expect(seen.activeTabId).toBeNull()
 		expect(seen.overlay).toBeNull()
 		expect(seen.closedTabs).toBe(0)
-		expect(seen.partition).toBe("")
 	})
 
 	it("leaves a browser with no Private profile as it is", () => {

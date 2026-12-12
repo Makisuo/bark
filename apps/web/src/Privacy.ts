@@ -17,7 +17,7 @@ import { Html, HtmlHead } from "@effect/ui/html"
 import { Schema } from "effect"
 import { Mark } from "./Icon.ts"
 import { ISSUES_URL, PRIVACY_PATH, RELEASES_URL, SITE_URL } from "./release.ts"
-import { Footer, HOME_PATH, siteIcons } from "./Site.ts"
+import { Footer, GitHubLink, HOME_PATH, siteIcons } from "./Site.ts"
 
 const TITLE = "Privacy · Bark"
 const DESCRIPTION =
@@ -252,6 +252,7 @@ export const Privacy = PrivacyDef.make({
 					.attr("aria-label", "Bark")
 					.children(
 						h.a.class("brand").attr("href", HOME_PATH).children(Mark(h), "Bark"),
+						GitHubLink(h),
 						h.a
 							.class("button", "small")
 							.attr("href", `${HOME_PATH}#download`)

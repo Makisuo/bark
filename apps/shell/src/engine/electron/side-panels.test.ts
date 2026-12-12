@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { SidePanelRequest } from "../Engine.ts"
+import type { SidePanelRequest } from "@bark/engine"
 import {
 	defaultPanelPath,
 	hasSidePanelPermission,
@@ -45,10 +45,21 @@ describe("panelUrl", () => {
 		expect(panelUrl(PANEL_EXT, "/a/b.html?x=1")).toBe(`chrome-extension://${PANEL_EXT}/a/b.html?x=1`)
 		expect(panelUrl(PANEL_EXT, `chrome-extension://${OTHER}/x.html`)).toBeUndefined()
 		expect(panelUrl(PANEL_EXT, "https://example.com/")).toBeUndefined()
+		expect(panelUrl(PANEL_EXT, "http://[")).toBeUndefined()
+		expect(panelUrl(PANEL_EXT, `chrome-extension://other@${PANEL_EXT}/panel.html`)).toBeUndefined()
 	})
 })
 
 describe("makeSidePanels", () => {
+	it("leaves toolbar clicks alone without permission or with an invalid manifest path", () => {
+		const denied = setUp({ side_panel: { default_path: "panel.html" } })
+		expect(denied.panels.clicked(PANEL_EXT, false)).toBe(false)
+		expect(denied.requests).toEqual([])
+		const malformed = setUp({ permissions: ["sidePanel"], side_panel: { default_path: "http://[" } })
+		expect(malformed.panels.clicked(PANEL_EXT, false)).toBe(false)
+		expect(malformed.requests).toEqual([])
+	})
+
 	it("opens the panel on a toolbar click once the extension asks for it", () => {
 		const { panels, requests } = setUp()
 		expect(panels.clicked(PANEL_EXT, true)).toBe(false)
@@ -145,6 +156,17 @@ describe("saved settings", () => {
 		})
 		expect(restarted.clicked(PANEL_EXT, true)).toBe(true)
 		expect(requests).toEqual([{ _tag: "Toggle", extension: PANEL_EXT, url: PANEL }])
+	})
+
+	it("uses an updated manifest path when only the click behavior was saved", () => {
+		const manifest = { permissions: ["sidePanel"], side_panel: { default_path: "old.html" } }
+		const { panels, requests } = setUp(manifest)
+		panels.call(PANEL_EXT, "setPanelBehavior", { openPanelOnActionClick: true })
+		manifest.side_panel.default_path = "new.html"
+		expect(panels.clicked(PANEL_EXT, true)).toBe(true)
+		expect(requests).toEqual([
+			{ _tag: "Toggle", extension: PANEL_EXT, url: `chrome-extension://${PANEL_EXT}/new.html` },
+		])
 	})
 
 	it("read as none when missing or unreadable", () => {

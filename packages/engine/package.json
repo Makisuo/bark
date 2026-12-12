@@ -1,0 +1,21 @@
+{
+	"name": "@bark/engine",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/Engine.ts",
+		"./desktop": "./src/Desktop.ts"
+	},
+	"scripts": {
+		"typecheck": "effect-tsgo tsrs --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@bark/protocol": "workspace:*",
+		"effect": "catalog:effect"
+	},
+	"devDependencies": {
+		"vitest": "^5.1.1"
+	}
+}

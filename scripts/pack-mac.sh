@@ -93,8 +93,8 @@ step "Building $VERSION for $ARCH"
 step "Staging the app"
 mkdir -p $WORK/app/dist $WORK/ui
 # Every preload the build makes (`*.cjs`): the shell loads each by name, and a missing one fails quietly.
-# With them, the script a styled shot's page draws in space with (`shot-stage.js`).
-cp apps/shell/dist/{main.js,shot-stage.js,*.cjs,haptics,floating-pip.node} $WORK/app/dist/
+# Include the browser bundles for styled shots and sandboxed sidebar widgets.
+cp apps/shell/dist/{main.js,shot-stage.js,widget-runtime.js,*.cjs,haptics,floating-pip.node} $WORK/app/dist/
 cp -R apps/ui/dist $WORK/ui/dist
 bun -e "
 const shell = await Bun.file('apps/shell/package.json').json()

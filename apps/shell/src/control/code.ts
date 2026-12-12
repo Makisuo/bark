@@ -1,3 +1,4 @@
+import { fail } from "./errors.ts"
 /**
  * Code mode (`run_code`): an agent sends a script instead of many tool calls, and the script drives Bark
  * through `bark.<request>(payload)`, the same requests the CLI and MCP tools make. Opening twenty tabs,
@@ -12,7 +13,7 @@
  */
 import { ControlError } from "@bark/control"
 import { Effect, FiberSet } from "effect"
-import { Engine } from "../engine/Engine.ts"
+import { Engine } from "@bark/engine"
 
 /** The most console output a run keeps, so a chatty loop does not flood the agent. */
 const MAX_LOG_CHARS = 20_000
@@ -61,7 +62,8 @@ ${code}
 export const runCode = (run: CodeRun) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const engine = yield* Engine
+			const engine = (yield* Engine).automation
+			if (!engine) return yield* fail("NotAvailable", "This engine does not support automation")
 			const logs: Array<string> = []
 			let logged = 0
 			// Made before the host, so it closes after it: no call starts once the page is gone, and the

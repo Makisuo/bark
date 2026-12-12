@@ -7,39 +7,21 @@ import { Context, Effect, Layer, Option, Queue, Schema, Stream } from "effect"
  * BOUNDARY: its payloads arrive unparsed and are decoded with `@bark/protocol` in `fromChannel`.
  */
 interface BarkPreload {
+	readonly observeAction?: (
+		profile: string,
+		ephemeral: boolean,
+		id: string,
+		update: (action: { icon: string; title: string; badge: string; color: string }) => void,
+	) => () => void
 	readonly ready: () => void
 	readonly send: (command: typeof ShellCommand.Encoded) => void
 	readonly onState: (listener: (state: unknown) => void) => () => void
 	readonly onHistory: (listener: (history: unknown) => void) => () => void
 }
 
-/** How an extension's toolbar button is clicked: where its popup opens, and for which tab. */
-interface ExtensionActivation {
-	readonly eventType: "click"
-	readonly extensionId: string
-	/** `-1` is the active tab. */
-	readonly tabId: number
-	readonly alignment: string
-	readonly anchorRect: {
-		readonly x: number
-		readonly y: number
-		readonly width: number
-		readonly height: number
-	}
-}
-
-/**
- * What `electron-chrome-extensions` exposes as `window.browserAction` from the same preload, for its
- * `<browser-action-list>`: `activate` is the click on one of that list's buttons.
- */
-interface BrowserActionPreload {
-	readonly activate: (partition: string, details: ExtensionActivation) => void
-}
-
 declare global {
 	interface Window {
 		readonly bark?: BarkPreload
-		readonly browserAction?: BrowserActionPreload
 	}
 }
 
@@ -80,7 +62,6 @@ export class ShellBridge extends Context.Service<ShellBridge>()("bark/ShellBridg
 				histories: Stream.never,
 				send: (_command: ShellCommand) => Effect.void,
 				sendNow: (_command: ShellCommand) => undefined,
-				activateExtension: (_partition: string, _details: ExtensionActivation) => Effect.void,
 			}
 		}
 		return {
@@ -94,11 +75,12 @@ export class ShellBridge extends Context.Service<ShellBridge>()("bark/ShellBridg
 			 * frame late; this is for the one command that has to be there first, selecting a clicked tab.
 			 */
 			sendNow: (command: ShellCommand) => preload.send(encodeCommand(command)),
-			/** Clicks an extension's toolbar button, as `<browser-action-list>` does for its own. */
-			activateExtension: (partition: string, details: ExtensionActivation) =>
-				Effect.sync(() => window.browserAction?.activate(partition, details)),
 		}
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)
 }
+
+/** Only the trusted frame owner chooses a command. The source of a widget cannot access this bridge. */
+export const sendWidgetEvent = (command: Extract<ShellCommand, { _tag: "BackModCommand" | "SetModState" }>) =>
+	window.bark?.send(encodeCommand(command))

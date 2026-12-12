@@ -6,13 +6,14 @@
  * Chrome Web Store are installed, and its own tabs, which stay open while another profile is on screen.
  * The UI's two views get the whole `BrowserState`, at most once a frame, and send back `ShellCommand`s.
  *
- * A tab has a page (a view of the engine's, `engine/Engine.ts`) only once it is needed, as in Arc: the saved Favorites and Pinned
+ * A tab has a page (a view of the engine's, `@bark/engine`) only once it is needed, as in Arc: the saved Favorites and Pinned
  * tabs come back asleep, as their URL, title and icon, and each wakes when it is first selected. A tab
  * left unseen for an hour goes back to sleep, keeping its history, and a Today tab left unseen for longer
  * (12 hours by default, per profile) goes to the profile's Archive (`archive.ts`).
  */
 import {
 	actionAvailable,
+	modCommand,
 	type ArchiveAfter,
 	type ArchivedTabId,
 	type ArchiveReason,
@@ -121,6 +122,7 @@ import {
 	Effect,
 	Exit,
 	type Fiber,
+	FiberSet,
 	Layer,
 	Match,
 	Option,
@@ -135,7 +137,10 @@ import { release } from "node:os"
 import { join } from "node:path"
 import { arcThemeId, arcThemes } from "./arc-themes.ts"
 import { CLI_LINK, CommandLineTool, MCP_ADD_COMMAND } from "./cli-install.ts"
-import { savedBoosts } from "./boosts.ts"
+import { clickExtensionButton } from "./extension-button.ts"
+import { providerTarget, withProviderState } from "./mod-provider.ts"
+import { makeModHost, savedMods } from "./mods.ts"
+import { pageMods, savedBoosts } from "./boosts.ts"
 import { importPlan, spaceHomes } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
 import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
@@ -200,6 +205,7 @@ import {
 	splitBounds,
 	tabBounds,
 	toastBounds,
+	zoomToastBounds,
 	windowButtonsOf,
 } from "./layout.ts"
 import { makeBoostPages } from "./boost-pages.ts"
@@ -207,7 +213,7 @@ import { makeLiveFolderSync } from "./live-folder-sync.ts"
 import { markdownLink } from "./markdown.ts"
 import { makeQuit } from "./quit.ts"
 import { edgeColorOf, PAGE_EDGE_HEIGHT } from "./page-color.ts"
-import { opensFromPage, sameSite } from "./link-sites.ts"
+import { isWebLink, opensFromPage, sameSite } from "./link-sites.ts"
 import { IncomingLinks } from "./links.ts"
 import {
 	type Decision,
@@ -224,17 +230,10 @@ import {
 } from "./permissions.ts"
 import { makePrompts } from "./prompts.ts"
 import { makeSignIns } from "./sign-ins.ts"
-import {
-	agentView,
-	privatePartition,
-	privateProfileId,
-	privateProfileMeta,
-	savedProfilesOf,
-} from "./private.ts"
+import { agentView, privateProfileId, privateProfileMeta, savedProfilesOf } from "./private.ts"
 import {
 	encodeSavedProfiles,
 	profileDir,
-	profilePartition,
 	type ProfileMeta,
 	readableProfiles,
 	readProfiles,
@@ -293,12 +292,16 @@ import { Updater } from "./updater.ts"
 import { Telemetry } from "./telemetry.ts"
 import { type ActionSource, actionUsage, commandUsage, launchUsage, processGoneUsage } from "./usage.ts"
 import type { Credentials } from "@bark/protocol"
-import { Desktop, MenuItem } from "./engine/Desktop.ts"
+import { Desktop, MenuItem } from "@bark/engine/desktop"
 import {
 	type ContextMenuRequest,
 	type DeviceRequest,
 	type DisplayRequest,
 	Engine,
+	WindowHost,
+	UiHost,
+	type ExtensionAction,
+	type ExtensionPopup,
 	type ExtensionInstallRequest,
 	forEachEvent,
 	type PermissionRequest,
@@ -312,9 +315,11 @@ import {
 	type SidePanelRequest,
 	type View,
 	WindowEvent,
-} from "./engine/Engine.ts"
+} from "@bark/engine"
 
-const START_URL = "https://www.google.com"
+export const StartUrl = Context.Reference<string>("bark/StartUrl", {
+	defaultValue: () => "https://www.google.com",
+})
 /** The UI's build draws the overlays instead of the sidebar when it is loaded with this. */
 const OVERLAY_QUERY = { view: "overlay" }
 /**
@@ -433,6 +438,8 @@ const PROFILE_NAME_MAX = 40
 export class Browser extends Context.Service<Browser>()("bark/Browser", {
 	make: Effect.gen(function* () {
 		const engine = yield* Engine
+		const windowHost = yield* WindowHost
+		const uiHost = yield* UiHost
 		const desktop = yield* Desktop
 		const feedback = yield* Feedback
 		const commandLineTool = yield* CommandLineTool
@@ -445,7 +452,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const updater = yield* Updater
 		const telemetry = yield* Telemetry
 		/** Runs what the engine's callbacks start, which are not Effects, with the layer's services. */
-		const runFork = Effect.runForkWith(yield* Effect.context<never>())
+		const runFork = yield* FiberSet.makeRuntime()
 		/** The layer's scope: what listens for as long as the browser runs. */
 		const browserScope = yield* Effect.scope
 		/**
@@ -509,14 +516,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const untrustedHosts = new Set<string>()
 		const certificateErrorOf = (url: string) =>
 			/^https:\/\//i.test(url) && URL.canParse(url) && untrustedHosts.has(new URL(url).host)
-		const window = engine.createWindow({
+		const window = windowHost.createWindow({
 			size: { width: 1440, height: 900 },
 			minimumSize: { width: 720, height: 480 },
 			buttons: { x: 18, y: 18 },
 			translucent: prefs.windowOpacity < 1,
 			drawsButtons: true,
 		})
-		const ui = engine.createUiView()
+		const ui = uiHost.createUiView()
 		window.addView(ui)
 		/**
 		 * The command palette and the site controls float over the page, which the UI's view cannot: it
@@ -528,7 +535,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Chromium drops its surface and tiles; laying it back over the page rebuilt them while the
 		 * palette's entrance missed its first frames. Kept, it is still drawn when it is raised.
 		 */
-		const overlayView = engine.createUiView()
+		const overlayView = uiHost.createUiView()
 		window.addView(overlayView, 0)
 
 		/** Every profile's tabs. */
@@ -538,7 +545,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let lastTabId = 0
 		/** The icons that are `data:` URLs, which the UI loads from the shell instead (`favicons.ts`). */
 		const icons = makeIcons<Session>()
-		engine.serveUi(ICON_SCHEME, (request) => {
+		uiHost.serveUi(ICON_SCHEME, (request) => {
 			const source = icons.source(request.url)
 			if (source === undefined) return Effect.succeed(new Response(null, { status: 404 }))
 			const { src, owner } = source
@@ -561,10 +568,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		})
 		/** The URL the UI shows an icon with; a web one is fetched in `session`, the profile's it belongs to. */
 		const iconUrl = (src: string | null, session: Session) =>
-			src === null ? null : icons.url(src, { key: session.partition, value: session })
+			src === null ? null : icons.url(src, { key: session.profile, value: session })
 		/** What each tab last looked like, which it shows while it wakes (`snapshots.ts`). */
 		const snapshots = makeSnapshots()
-		engine.serveUi(SNAPSHOT_SCHEME, (request) => {
+		uiHost.serveUi(SNAPSHOT_SCHEME, (request) => {
 			const file = snapshots.file(request.url)
 			return file === undefined
 				? Effect.succeed(new Response(null, { status: 404 }))
@@ -612,6 +619,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		let toast: Toast | null = null
 		let lastToastId = 0
+		/** Whether the last toast was the zoom readout, which sits in the tab's top right corner, not its foot. */
+		let toastInCorner = false
 		/** Hides the toast once it has shown long enough, then lowers its view once its exit is over. */
 		const toastTimer = yield* makeTimer
 		/**
@@ -643,6 +652,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			themes.themeId,
 		)
 		const profiles: Array<Profile> = []
+		const popupListeners = new Set<
+			(session: Session, popup: ExtensionPopup, scope: Scope.Scope) => void
+		>()
+		const activateExtension = (action: ExtensionAction) =>
+			profile.session.extensions.activate(ui.page, action)
 		/** The profile on screen. Set once the profiles are made below, before anything reads it. */
 		let profile!: Profile
 		/** The last profile on screen that was not the Private one, which `publicProfile` falls back to. */
@@ -707,9 +721,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** The open Little Arc windows. */
 		const littleArcs = new Map<LittleArcId, LittleArcWindow>()
 		let lastLittleArcId = 0
+		const modWindows = new Map<
+			Page,
+			{ window: HostWindow; owner: Profile; id: string; command: string }
+		>()
 		/** Asked of the system at launch, after Make Default Browser and whenever the window comes back. */
 		let defaultBrowser = yield* desktop.isDefaultBrowser
-		let extensionInstall: ExtensionInstall | null = null
 		/** The Pinned folder whose name the sidebar is editing. */
 		let renamingFolder: FolderId | null = null
 		/** The Favorite or Pinned tab whose name the sidebar is editing. */
@@ -868,6 +885,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				private: each.private,
 			})),
 			activeProfileId: profile.id,
+			mods: withProviderState(
+				profile.mods.views(),
+				profile.session.extensions,
+				profile.extensionInstall,
+			),
 			tabs: tabsOf(profile),
 			activeTabId: profile.activeTabId,
 			sidebarVisible: prefs.sidebarVisible,
@@ -880,9 +902,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			extensions: profile.session.extensions
 				.list()
 				.map(({ id, name, version }) => ({ id, name, version, pinned: profile.pinned.has(id) })),
-			extensionInstall,
+			extensionInstall: profile.extensionInstall,
 			downloads: downloads.list(),
-			partition: profile.partition,
+			supportsExtensions: engine.capabilities.extensions,
 			themes: allThemes(themes),
 			themeId: activeTheme(themes).id,
 			appearance: appearance(),
@@ -1069,7 +1091,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const sendState = () => {
 			if (tearingDown()) return
 			publishedAt = performance.now()
-			const encoded = encodeState(state())
+			const snapshot = state()
+			const encoded = encodeState(snapshot)
 			// The icons that state shows are kept; past the limits, the others may go (`favicons.ts`).
 			icons.settle()
 
@@ -1079,8 +1102,29 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				sentHistory = profile.history
 				overlayView.page.send(Channel.history, encodeHistory(profile.history))
 			}
-			const toolbars = [...littleArcs.values()].map((little) => little.toolbar)
-			for (const { page } of [ui, overlayView, ...toolbars]) page.send(Channel.state, encoded)
+			for (const { page } of [ui, overlayView]) page.send(Channel.state, encoded)
+			// Auxiliary windows stay with their original profile when the main window switches.
+			const forOwner = (owner: Profile) =>
+				owner === profile
+					? encoded
+					: encodeState({
+							...snapshot,
+							activeProfileId: owner.id,
+							themeId: owner.themeId,
+							extensionInstall: owner.extensionInstall,
+							mods: withProviderState(
+								owner.mods.views(),
+								owner.session.extensions,
+								owner.extensionInstall,
+							),
+						})
+			for (const { toolbar, owner } of littleArcs.values())
+				toolbar.page.send(Channel.state, forOwner(owner))
+			for (const [page, panel] of modWindows) {
+				if (!modCommand(panel.owner.mods.find(panel.id), panel.command)) {
+					if (!panel.window.isDestroyed()) panel.window.close()
+				} else if (!page.isDestroyed()) page.send(Channel.state, forOwner(panel.owner))
+			}
 			for (const listener of listeners) listener()
 			// A title or icon changing is saved too, so a tab that comes back asleep shows them.
 			tabPersistence.saveSoon()
@@ -1676,6 +1720,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (panel !== undefined) {
 				const { card, page } = sidePanelPlace(width, height)
 				panel.view.setBounds(page)
+				panel.view.setVisible(fullScreenTab === null)
 				// The card the UI draws around it moves with it: only the window's size moves it.
 				const key = `${card.x},${card.y},${card.width},${card.height}`
 				if (key !== sidePanelFrame && peek === null) publish()
@@ -1711,7 +1756,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					Match.when("FindBar", () =>
 						findBounds(paneOf(page, finding?.tab ?? profile.activeTabId)),
 					),
-					Match.when("Toast", () => toastBounds(page)),
+					Match.when("Toast", () =>
+						toastInCorner
+							? zoomToastBounds(paneOf(page, profile.activeTabId))
+							: toastBounds(page),
+					),
 					Match.when("Window", () =>
 						overlay?._tag === "SplitDrop" ? page : { x: 0, y: 0, width, height },
 					),
@@ -1858,6 +1907,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * back, a tab left and selected again), the video comes straight back rather than floating over it.
 		 */
 		const floatVideo = (id: TabId, contents: Page) =>
+			engine.capabilities.pictureInPicture &&
 			void runFork(
 				autoPictureInPicture(contents).pipe(
 					Effect.flatMap((result) => {
@@ -2066,6 +2116,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const each of shownTabs()) hide(each)
 			showProfile(next)
 			if (profile.activeTabId !== null) return select(profile.activeTabId)
+			// Even an empty profile must replace the previous profile's native panel view.
+			showTabs([])
 			if (overlay?._tag === "SiteControls" || overlay?._tag === "Find") closeOverlay()
 			ui.page.focus()
 			syncPrompt()
@@ -2146,8 +2198,27 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (overlay !== null) return
 			lastToastId += 1
 			toast = { id: lastToastId, kind }
+			placeToast(false)
+		}
+
+		/**
+		 * Shows the page's zoom in the tab's top right corner, as Arc does. Pressed again while it shows, the
+		 * readout keeps its place (and its id, so it does not rise again) and only its number changes.
+		 */
+		const showZoom = (zoom: number) => {
+			if (overlay !== null) return
+			if (toast?.kind !== "Zoomed") lastToastId += 1
+			toast = { id: lastToastId, kind: "Zoomed", zoom }
+			placeToast(true)
+		}
+
+		const placeToast = (inCorner: boolean) => {
+			const moved = toastInCorner !== inCorner
+			toastInCorner = inCorner
 			toastTimer.restart(TOAST_MS, Effect.sync(hideToast))
 			fitToast()
+			// Already fitted to a toast in the other place, the view moves to this one's.
+			if (moved && overlayFits === "Toast") layout()
 		}
 
 		/** The toast leaves; its view stays fitted around it while it animates away. */
@@ -2368,6 +2439,41 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (overlay?._tag === "Intro") overlayView.page.focus()
 		}
 
+		/** One auxiliary window per command and profile. Only Bark controls create windows. */
+		const popOutMod = (owner: Profile, id: string, command: string, height: number) => {
+			const existing = [...modWindows.values()].find(
+				(panel) => panel.owner === owner && panel.id === id && panel.command === command,
+			)
+			if (existing && !existing.window.isDestroyed()) return existing.window.activate()
+			const panel = windowHost.createWindow({
+				size: { width: 380, height: Math.max(168, height + 60) },
+				minimumSize: { width: 300, height: 144 },
+				center: true,
+				fullScreenable: false,
+				buttons: { x: 14, y: 13 },
+			})
+			const view = uiHost.createUiView()
+			modWindows.set(view.page, { window: panel, owner, id, command })
+			panel.addView(view)
+			const place = () => view.setBounds({ x: 0, y: 0, ...panel.contentSize() })
+			place()
+			panel.onResize(place)
+			runFork(
+				forEachEvent(
+					panel.events,
+					(event) =>
+						Effect.sync(() => {
+							if (event._tag === "Closed") {
+								modWindows.delete(view.page)
+								view.page.close()
+							}
+						}),
+					"A mod window event",
+				),
+			)
+			uiHost.loadUi(view, { view: "mod", id, command })
+			showIn(panel)
+		}
 		/** Opens the palette; the same shortcut again closes it. */
 		const openPalette = (mode: PaletteMode) =>
 			overlay?._tag === "Palette" && overlay.mode === mode
@@ -2488,6 +2594,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Puts `next` on screen as the active profile, in its own theme. */
 		const showProfile = (next: Profile) => {
+			if (overlay?._tag === "Palette" && overlay.mod) closeOverlay()
 			profile = next
 			themes = normalize({ ...themes, themeId: next.themeId })
 			// `themes.json` keeps which theme shows, and the Private profile's is never kept.
@@ -2630,6 +2737,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			Effect.sync(() => {
 				stopAnimation()
 				for (const little of littleArcs.values()) clearInterval(little.growth)
+				for (const owner of sidePanels.keys()) closeSidePanel(owner)
+				for (const panel of modWindows.values()) if (!panel.window.isDestroyed()) panel.window.close()
 				for (const deadline of unloading.values()) clearTimeout(deadline)
 				unloading.clear()
 			}),
@@ -2885,6 +2994,31 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}),
 				MenuItem.Action({ label: "Reload", run: contents.reload }),
 			)
+			// Match in the host. A mod receives no selected text, site address or target URL.
+			const modItems = owner.mods.views().flatMap((mod) => {
+				const { id, name, ui } = mod.manifest
+				return (ui?.commands ?? []).flatMap((entry) => {
+					if (!entry.contextMenu || !modCommand(mod, entry.id)) return []
+					if (
+						(entry.contextMenu === "link" && !params.linkUrl) ||
+						(entry.contextMenu === "selection" && !params.selection) ||
+						(entry.contextMenu === "image" && !params.image)
+					)
+						return []
+					return [
+						MenuItem.Action({
+							label: name + " · " + entry.title,
+							run: () => {
+								const next = owner.mods.find(id)
+								if (next?.instance === mod.instance && modCommand(next, entry.id))
+									popOutMod(owner, id, entry.id, entry.height)
+							},
+						}),
+					]
+				})
+			})
+			if (modItems.length)
+				items.push(MenuItem.Separator(), MenuItem.Submenu({ label: "Bark mods", items: modItems }))
 			const fromExtensions = owner.session.extensions.menuItems(contents, params)
 			if (fromExtensions.length > 0) items.push(MenuItem.Separator(), ...fromExtensions)
 			items.push(
@@ -2997,6 +3131,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
+		/** Zooms the shown tab from a shortcut or the menu bar, and shows its new zoom in its corner. */
+		const zoomShown = (direction: ZoomDirection) => {
+			const contents = active()
+			if (contents === undefined) return
+			const zoom = zoomed(Math.round(contents.zoom() * 100), direction)
+			contents.setZoom(zoom / 100)
+			publish()
+			showZoom(zoom)
+		}
+
 		const setSiteMuted = (contents: Page, muted: boolean) => {
 			contents.setMuted(muted)
 			publish()
@@ -3058,8 +3202,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		const { boostFrame, saveBoost, changeBoost, deleteBoost, boostForHost, createBoost, zapElements } =
-			yield* makeBoostPages({ tabs, active, ownerOf, write, publish, closeOverlay })
+		const {
+			updatePages,
+			boostFrame,
+			saveBoost,
+			changeBoost,
+			deleteBoost,
+			boostForHost,
+			createBoost,
+			zapElements,
+		} = yield* makeBoostPages({ tabs, active, ownerOf, write, publish, closeOverlay })
 
 		/** Clears the site's cookies and storage in its profile, then reloads it as a fresh visitor. */
 		const clearSiteData = (contents: Page) =>
@@ -3115,14 +3267,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/**
 		 * Installs an extension from the Chrome Web Store in the profile on screen, for Settings, which shows
 		 * how it goes from `extensionInstall`. It asks first, as the store's own button does, and a cancelled
-		 * install leaves nothing to show. One at a time; an id already installed changes nothing.
+		 * install leaves nothing to show. One at a time per profile; an id already installed changes nothing.
 		 */
 		const installExtensionFromSettings = (id: string) => {
-			if (extensionInstall?._tag === "Installing" || profile.session.extensions.has(id)) return
-			extensionInstall = ExtensionInstall.cases.Installing.make({ id })
+			const owner = profile
+			if (owner.extensionInstall?._tag === "Installing" || owner.session.extensions.has(id)) return
+			owner.extensionInstall = ExtensionInstall.cases.Installing.make({ id })
 			publish()
 			void runFork(
-				profile.session.extensions.install(id, { ask: true }).pipe(
+				owner.session.extensions.install(id, { ask: true }).pipe(
 					Effect.match({
 						onSuccess: (): ExtensionInstall | null => null,
 						onFailure: ({ cause }): ExtensionInstall | null =>
@@ -3132,7 +3285,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							}),
 					}),
 					Effect.map((next) => {
-						extensionInstall = next
+						owner.extensionInstall = next
 						if (!tearingDown()) publish()
 					}),
 				),
@@ -3677,7 +3830,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Effect.gen(function* () {
 							// A frame that asked and then went elsewhere no longer waits for an answer.
 							if (!mainFrame) dropLeftFrames(open.id)
-							if (frame !== undefined && boostFor(owner.boosts, url) !== undefined)
+							if (
+								frame !== undefined &&
+								(boostFor(owner.boosts, url) !== undefined ||
+									pageMods(owner.mods.views(), url).length > 0)
+							)
 								yield* Effect.forkChild(boostFrame(owner, frame))
 						}),
 					// Nothing to say of a load that was stopped, or became a download.
@@ -3835,10 +3992,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * `url` if it shows another page.
 		 */
 		const openSidePanel = (owner: Profile, extension: string, url: string) => {
+			if (tearingDown() || !profiles.includes(owner) || !owner.session.extensions.has(extension)) return
 			const open = sidePanels.get(owner)
 			if (open?.extension === extension) {
 				if (open.view.page.url() !== url) open.view.page.load(url)
-				if (owner === profile) open.view.page.focus()
+				if (owner === profile && overlay === null && fullScreenTab === null) open.view.page.focus()
 				return
 			}
 			closeSidePanel(owner)
@@ -3847,6 +4005,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const contents = view.page
 			const current = () => sidePanels.get(owner)?.view === view
 			contents.handle({
+				// Keep the extension's header over its own pages only.
+				navigate: (target) => {
+					if (target.startsWith(`chrome-extension://${extension}/`)) return "Allow"
+					if (current() && isWebLink(target)) openTab(owner, target, owner === profile, "Today")
+					return "Deny"
+				},
 				// A link in the panel that opens a tab opens one in its profile, as a link in a popup does.
 				openWindow: (target, disposition) => {
 					if (!opensFromPage(target)) return "Deny"
@@ -3887,7 +4051,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			stackOverlay()
 			layout()
 			publish()
-			contents.focus()
+			if (overlay === null && fullScreenTab === null) contents.focus()
 		}
 
 		/** Takes `owner`'s side panel away and closes its page; the tabs take its room back. */
@@ -3947,7 +4111,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** The Little Arc whose window has the keyboard, if one does. */
 		const focusedLittleArc = () => {
-			const focused = engine.focusedWindow()
+			const focused = windowHost.focusedWindow()
 			return [...littleArcs.values()].find((little) => little.window === focused)
 		}
 
@@ -3961,7 +4125,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const id = LittleArcId.make(String(lastLittleArcId))
 			// A link from another app is not private: it opens in the profile shown before the Private one.
 			const owner = publicProfile()
-			const littleWindow = engine.createWindow({
+			const littleWindow = windowHost.createWindow({
 				size: { width: LITTLE_ARC_WIDTH, height: LITTLE_ARC_HEIGHT },
 				minimumSize: { width: 420, height: 320 },
 				center: true,
@@ -3970,7 +4134,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				buttons: { x: 14, y: 13 },
 			})
 			// The toolbar is the whole window, under the page: its colour frames the page as the sidebar's does.
-			const toolbar = engine.createUiView()
+			const toolbar = uiHost.createUiView()
 			const view = loosePage(owner)
 			view.setBorderRadius(8)
 			littleWindow.addView(toolbar)
@@ -4068,7 +4232,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 			little.watcher = watcher
 
-			engine.loadUi(toolbar, littleArcQuery(id))
+			uiHost.loadUi(toolbar, littleArcQuery(id))
 			contents.load(url)
 			// Like the main window, it stays out of sight for agents' `hidden` and `background` launches.
 			showIn(littleWindow)
@@ -4373,8 +4537,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			platform: process.platform,
 			arch: process.arch,
 			osVersion: release(),
-			electron: process.versions.electron ?? "",
-			chromium: process.versions.chrome ?? "",
+			electron: engine.runtimeVersions?.electron ?? "",
+			chromium: engine.runtimeVersions?.chromium ?? "",
 			extensions: profile.session.extensions.list().length,
 			profiles: profiles.filter((each) => !each.private).length,
 		})
@@ -4800,6 +4964,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ChangeBoost: ({ id, change }) => changeBoost(id, change, profile),
 				DeleteBoost: ({ id }) => deleteBoost(id, profile),
 				ZapElements: () => void runFork(zapElements),
+				ActivateExtension: (action) => {
+					if (action.profile !== profile.id || !profile.session.extensions.has(action.id)) return
+					if (overlay?._tag === "SiteControls") closeOverlay()
+					void runFork(
+						activateExtension(action).pipe(
+							Effect.catch((error) => Effect.logWarning("Extension activation failed", error)),
+						),
+					)
+				},
 				ToggleExtensionPinned: ({ id }) => toggleExtensionPinned(id),
 				InstallExtension: ({ id }) => installExtensionFromSettings(id),
 				UninstallExtension: ({ id }) => profile.session.extensions.uninstall(id),
@@ -4849,6 +5022,80 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				StopAgents: stopAgents,
 				ToggleGroupCollapsed: ({ id }) => toggleGroupCollapsed(id),
 				CloseGroup: ({ id }) => closeGroup(id, true),
+				SaveMod: ({ profile: id, manifest }) => {
+					if (profile.id === id && !profile.private) profile.mods.save(manifest)
+				},
+				OpenModCommand: ({ profile: owner, id, command, detach }) => {
+					const target = profileOf(owner)
+					const entry = modCommand(target?.mods.find(id), command)
+					if (!target || target.private || !entry) return
+					if (detach) {
+						if (
+							target === profile &&
+							overlay?._tag === "Palette" &&
+							overlay.mod?.id === id &&
+							overlay.mod.command === command
+						)
+							closeOverlay()
+						popOutMod(target, id, command, entry.height)
+					} else if (target === profile) {
+						const mode = overlay?._tag === "Palette" ? overlay.mode : "NewTab"
+						if (mode !== "Split")
+							openOverlay(Overlay.cases.Palette.make({ mode, mod: { id, command } }))
+					}
+				},
+				BackModCommand: () => {
+					if (overlay?._tag === "Palette" && overlay.mod)
+						openOverlay(Overlay.cases.Palette.make({ mode: overlay.mode }))
+				},
+				SetModState: ({ profile: owner, id, instance, value }) =>
+					profileOf(owner)?.mods.share(id, instance, value),
+				SetModSurface: ({ profile: owner, id, surface, visible }) => {
+					if (profile.id === owner && !profile.private) profile.mods.show(id, surface, visible)
+				},
+				SetModEnabled: ({ profile: owner, id, enabled }) => {
+					if (profile.id === owner && !profile.private) profile.mods.enable(id, enabled)
+				},
+				RemoveMod: ({ profile: owner, id }) => {
+					if (profile.id === owner && !profile.private) profile.mods.remove(id)
+				},
+				UseModProvider: (request) => {
+					const target = providerTarget(
+						request,
+						profile.id,
+						profile.private,
+						profile.mods.find(request.id),
+						profile.session.extensions,
+					)
+					if (!target) return
+					if (request.action === "Install") return installExtensionFromSettings(target.id)
+					if (overlay !== null) closeOverlay()
+					// Resume setup in place. The extension opens a new welcome tab on every signed-out click.
+					for (const tab of tabs.values()) {
+						if (tab.profile === profile && urlOf(tab).split("?")[0] === target.setupPage)
+							return select(tab.id)
+					}
+					// Browser actions require an active tab, even on a profile with no tabs yet.
+					if (!active()) openTab(profile, target.helpUrl, true, "Today")
+					void runFork(
+						clickExtensionButton({ window, activateExtension }, target.id).pipe(
+							Effect.catch(() =>
+								notify(
+									"Could not open the extension",
+									"Try opening it from the Extensions menu.",
+								),
+							),
+						),
+					)
+				},
+				RefreshMod: ({ profile: owner, id }) => {
+					if (profile.id === owner && !profile.private) profile.mods.refresh(id)
+				},
+				OpenModLink: ({ profile: owner, id, url }) => {
+					const mod = profile.mods.find(id)
+					if (profile.id === owner && mod?.enabled && mod.rows.some((row) => row.url === url))
+						openTab(profile, url, true, "Today")
+				},
 				ToggleLiveFolderCollapsed: ({ id }) =>
 					changeLiveFolder(id, (folder) => ({ ...folder, collapsed: !folder.collapsed })),
 				OpenLiveFolderItem: ({ id, url }) => openLiveFolderItem(id, url),
@@ -4943,8 +5190,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				admitDownload === null || contents === undefined || !drivenOrOpenedByDriven(contents)
 					? Option.none()
 					: Option.some(admitDownload(contents)),
-			sessionOf: (partition) =>
-				profiles.find((each) => each.session.partition === partition)?.session ?? profile.session,
+			sessionOf: (id) =>
+				id === undefined ? profile.session : profiles.find((each) => each.id === id)?.session,
 		})
 
 		/**
@@ -4969,9 +5216,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}
 			}
 			if (data.downloads) downloads.forgetSince(since)
-			const keep = owner.session.extensions.list().map(({ id }) => `chrome-extension://${id}`)
+
 			const clearing = [
-				data.cookies ? owner.session.clearSiteData(keep) : Effect.void,
+				data.cookies ? owner.session.clearSiteData : Effect.void,
 				data.cache ? owner.session.clearCache : Effect.void,
 			]
 			void runFork(
@@ -4994,7 +5241,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			isPrivate = false,
 		) {
 			const dir = profileDir(userData, id)
-			const partition = isPrivate ? privatePartition(id) : profilePartition(id)
+
 			/**
 			 * The Private profile has the extensions of the profile shown before it, and those added in it go
 			 * when it closes.
@@ -5022,7 +5269,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const profileSession = yield* engine
 				.createSession(
 					{
-						partition,
+						profile: id,
+						storage: isPrivate ? "Memory" : "Persistent",
 						extensionsPath: isPrivate
 							? join(privateExtensionsRoot(userData), id)
 							: extensionsPathOf({ id, dir }),
@@ -5054,7 +5302,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						chooseDevice,
 						confirmPairing,
 						signIn,
-						download: (item) => downloads.track(item, partition, isPrivate ? id : null),
+						download: (item) => downloads.track(item, id, isPrivate ? id : null),
 						extensions: {
 							createTab: (url, active) => {
 								const open = openTab(owner, url, active, "Today")
@@ -5091,8 +5339,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				themeId,
 				icon,
 				dir,
-				partition,
 				session: profileSession,
+				extensionInstall: null,
 				scope,
 				order: [],
 				pinnedTree: [],
@@ -5104,11 +5352,34 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				splits: [],
 				pinned: Option.getOrElse(saved.pinned, (): ReadonlySet<string> => new Set()),
 				decisions: saved.decisions,
+				mods: yield* makeModHost({
+					initial: saved.mods,
+					publish,
+					storage: isPrivate
+						? undefined
+						: {
+								save: (text) => storage.save(join(dir, savedMods.name), text),
+								saveNow: (text) => storage.saveNow(join(dir, savedMods.name), text),
+							},
+					changed: (before, after) => {
+						if (
+							before.some((mod) => mod.manifest.content) ||
+							after.some((mod) => mod.manifest.content)
+						)
+							updatePages(owner, owner.boosts, before)
+					},
+				}).pipe(Scope.provide(scope)),
 				boosts: saved.boosts,
 				savedSnapshot: "",
 				closedSnapshot: "",
 				adding: null,
 			}
+			if (!isPrivate && engine.capabilities.extensions)
+				yield* Stream.runForEach(profileSession.extensions.popups, (popup) =>
+					Effect.sync(() => {
+						for (const listener of popupListeners) listener(profileSession, popup, scope)
+					}),
+				).pipe(Effect.forkIn(scope))
 			yield* Stream.runForEach(profileSession.extensions.changes, () =>
 				Effect.sync(() => {
 					// An extension removed or turned off takes its side panel with it.
@@ -5123,6 +5394,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			).pipe(Effect.forkIn(scope))
 
 			const ready = Effect.gen(function* () {
+				owner.mods.start()
 				yield* profileSession.ready
 				// It pins what the profile it borrows from pins, and keeps nothing.
 				if (lender !== undefined) {
@@ -5166,6 +5438,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				history: savedHistory.read(
 					yield* storage.load(join(dir, savedHistory.name), savedHistory.readable),
 				),
+				mods: savedMods.read(yield* storage.load(join(dir, savedMods.name), savedMods.readable)),
 				boosts: savedBoosts.read(
 					yield* storage.load(join(dir, savedBoosts.name), savedBoosts.readable),
 				),
@@ -5188,7 +5461,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					}),
 				).pipe(
 					Effect.map(({ owner, ready }) => {
-						runFork(ready)
+						runFork(ready.pipe(Effect.forkIn(owner.scope)))
 						// The window may have started to close while the profile's files were read.
 						if (tearingDown()) return
 						selectProfile(owner)
@@ -5220,7 +5493,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					storage.seal(profileDir(userData, meta.id))
 					return makeProfile(meta, NOTHING_SAVED, true).pipe(
 						Effect.map(({ owner, ready }) => {
-							runFork(ready)
+							runFork(ready.pipe(Effect.forkIn(owner.scope)))
 							return owner
 						}),
 					)
@@ -5254,6 +5527,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			closeSidePanel(target)
 			for (const little of Array.from(littleArcs.values()))
 				if (little.owner === target) little.window.close()
+			for (const panel of modWindows.values()) if (panel.owner === target) panel.window.close()
 			profiles.splice(profiles.indexOf(target), 1)
 			saveProfiles()
 			publish()
@@ -5263,6 +5537,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			yield* target.session.clearCache.pipe(
 				Effect.catch((error) => Effect.logWarning("Could not clear a profile's cache", error)),
 			)
+			if (target.private)
+				for (const { id } of target.session.extensions.list()) target.session.extensions.uninstall(id)
 			yield* Scope.close(target.scope, Exit.void)
 		})
 
@@ -5277,9 +5553,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			downloads.forgetPrivate(target.id)
 			// What it did is not the user's to bring back with ⇧⌘T.
 			yield* retireProfile(target, publicProfile(), false)
-			// Its session stays in Electron's memory, so its extensions are stopped there, and the borrowed ones'
-			// files stay (its folder holds only those added in it).
-			for (const { id } of target.session.extensions.list()) target.session.extensions.uninstall(id)
 			yield* storage.removeDirectory(join(privateExtensionsRoot(userData), target.id))
 		})
 
@@ -5401,11 +5674,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			fromUiDocument &&
 			(sender === ui.page ||
 				sender === overlayView.page ||
+				modWindows.has(sender) ||
 				[...littleArcs.values()].some((little) => little.toolbar.page === sender))
 		/** Handles what pages send on `channel`, for as long as the browser runs. */
 		const onMessages = (channel: string, handle: (message: PageMessage) => void) =>
 			forEachEvent(
-				engine.messages(channel),
+				uiHost.messages(channel),
 				(message) => Effect.sync(() => handle(message)),
 				channel,
 			).pipe(Effect.forkScoped)
@@ -5422,13 +5696,31 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (!fromUi(message)) return
 			const command = decodeCommand(payload)
 			if (command._tag === "None") return
-			// Whatever the palette asks for is its last word: it closes, and the page has the keyboard again.
+			// Picking a result closes the palette unless the user is navigating inside a mod command.
+			// Updates from mounted views leave the current overlay and keyboard focus alone.
 			// The site controls stay open while their rows are toggled, and say when to close.
 			// The site controls saying they are gone, while the palette opened over them, is not the palette's.
 			// So is what the plus menu asks for: a row was chosen, and what it opens takes the menu's place.
 			const fromPalette =
 				page === overlayView.page && (overlay?._tag === "Palette" || overlay?._tag === "NewMenu")
-			if (fromPalette && command.value._tag !== "FinishedOverlayExit") closeOverlay()
+			const tag = command.value._tag
+			const panel = modWindows.get(page)
+			if (panel && (command.value._tag !== "SetModState" || command.value.id !== panel.id)) return
+			if (tag === "SetModState" || tag === "OpenModCommand") {
+				const owner =
+					panel?.owner ??
+					[...littleArcs.values()].find((little) => little.toolbar.page === page)?.owner ??
+					profile
+				if (owner.private || owner.id !== command.value.profile) return
+			}
+			if (
+				fromPalette &&
+				tag !== "FinishedOverlayExit" &&
+				tag !== "OpenModCommand" &&
+				tag !== "BackModCommand" &&
+				tag !== "SetModState"
+			)
+				closeOverlay()
 			// What is done in the Private profile is not counted.
 			if (!profile.private) Option.map(commandUsage(command.value), telemetry.record)
 			run(command.value)
@@ -5458,6 +5750,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		window.beforeClose(() => {
 			save(storage.saveNow)
 			saveHistory(storage.saveNow)
+			for (const each of profiles) each.mods.flush()
 			windowClosing = true
 			stopAnimation()
 			overlayDeadline.cancel()
@@ -5489,7 +5782,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Blurred: () => {
 							if (leftOnBlur)
 								setImmediate(() => {
-									if (!engine.hasFocus()) floatShownVideos()
+									if (!windowHost.hasFocus()) floatShownVideos()
 								})
 						},
 						Minimized: floatShownVideos,
@@ -5597,8 +5890,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				),
 			),
 		)
-		engine.loadUi(ui)
-		engine.loadUi(overlayView, OVERLAY_QUERY)
+		yield* ui.ready
+		yield* overlayView.ready
+		uiHost.loadUi(ui)
+		uiHost.loadUi(overlayView, OVERLAY_QUERY)
 
 		for (const each of profiles) {
 			yield* tabPersistence.restore(each)
@@ -5631,8 +5926,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		desktop.beforeQuit(() => {
 			save(storage.saveNow)
 			saveHistory(storage.saveNow)
+			for (const each of profiles) each.mods.flush()
 		})
-		if (profile.order.length === 0) openTab(profile, START_URL, true, "Today")
+		if (profile.order.length === 0) openTab(profile, yield* StartUrl, true, "Today")
 		// The first launch's onboarding offers what Arc and Chrome and its kind have, so both are read while
 		// the intro plays.
 		if (introduces) {
@@ -5710,6 +6006,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const runUserAction = (id: ActionId, from: ActionSource, reopenable: boolean): void => {
 			if (!profile.private) telemetry.record(actionUsage(id, from))
+			const panel = [...modWindows.values()].find((each) => each.window === windowHost.focusedWindow())
+			if (panel) {
+				if (id === "CloseTab") return panel.window.close()
+				if (isPageAction(id)) return
+				window.activate()
+			}
 			const little = focusedLittleArc()
 			if (little !== undefined) {
 				// ⌘O, as in Arc: the page moves into the main window as a tab.
@@ -5793,6 +6095,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			ShowDownloads: () => runFootAction("ShowDownloads"),
 			ToggleFullScreen: () => window.setFullScreen(!window.isFullScreen()),
 			PictureInPicture: (tab) => {
+				if (!engine.capabilities.pictureInPicture) return
 				const id = profile.activeTabId
 				if (tab === undefined || id === null) return
 				autoPictured.delete(id)
@@ -5825,9 +6128,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const split = profile.activeTabId === null ? undefined : splitWith(profile.activeTabId)
 				if (split !== undefined) separateSplit(profile, split.id)
 			},
-			ZoomIn: () => zoomSite("In"),
-			ZoomOut: () => zoomSite("Out"),
-			ActualSize: () => zoomSite("Reset"),
+			ZoomIn: () => zoomShown("In"),
+			ZoomOut: () => zoomShown("Out"),
+			ActualSize: () => zoomShown("Reset"),
 			ViewSource: (tab) => {
 				if (tab !== undefined && originOf(tab.url()) !== null)
 					openTab(profile, `view-source:${tab.url()}`, true, "Today")
@@ -5900,8 +6203,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			/** Whether the tab is the Private profile's, which agents cannot see. */
 			isPrivateTab: (id: TabId) => tabs.get(id)?.profile.private === true,
 			window,
-			/** The UI's page, where the extensions' toolbar buttons are clicked (`control/popups.ts`). */
-			uiPage: ui.page,
+			activateExtension,
+			onPopup: (listener: (session: Session, popup: ExtensionPopup, scope: Scope.Scope) => void) => {
+				popupListeners.add(listener)
+				return () => popupListeners.delete(listener)
+			},
 			/** The session of the profile on screen. */
 			session: () => profile.session,
 			/**
@@ -5936,6 +6242,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			setSitePermission,
 			zoomSite,
 			setSiteMuted,
+			mods: () => profile.mods,
 			/** The boosts of the profile on screen. */
 			boosts: () => profile.boosts,
 			saveBoost: (boost: Boost) => saveBoost(boost, profile),

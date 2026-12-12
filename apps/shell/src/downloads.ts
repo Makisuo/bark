@@ -27,16 +27,16 @@ import {
 	thumbnailIdOf,
 	withDownload,
 } from "./download-files.ts"
-import { Desktop, MenuItem } from "./engine/Desktop.ts"
+import { Desktop, MenuItem } from "@bark/engine/desktop"
 import {
 	type Download as EngineDownload,
 	DownloadEvent,
-	Engine,
+	UiHost,
 	forEachEvent,
 	type HostWindow,
 	type Page,
 	type Session,
-} from "./engine/Engine.ts"
+} from "@bark/engine"
 import { listOf } from "./recovery.ts"
 import { markDownloaded } from "./quarantine.ts"
 import { Storage } from "./storage.ts"
@@ -53,7 +53,12 @@ const SAVE_DELAY_MS = 500
 const THUMBNAIL_MIN = 16
 const THUMBNAIL_MAX = 1024
 
-const publicOf = ({ path: _path, partition: _partition, ...download }: SavedDownload): Download => download
+const publicOf = ({
+	path: _path,
+	partition: _partition,
+	profile: _profile,
+	...download
+}: SavedDownload): Download => download
 
 /** A finished file's name and where it is, once it has taken its own name. */
 interface KeptFile {
@@ -80,7 +85,7 @@ export interface DownloadsOptions {
 	 */
 	readonly admission: (page: Page | undefined) => Option.Option<Effect.Effect<boolean>>
 	/** The session a retry downloads in: the one with the partition, or the profile on screen's. */
-	readonly sessionOf: (partition: string | undefined) => Session
+	readonly sessionOf: (profile: ProfileId | undefined) => Session | undefined
 }
 
 /**
@@ -90,7 +95,7 @@ export interface DownloadsOptions {
 export const makeDownloads = Effect.fn("Downloads.make")(function* (options: DownloadsOptions) {
 	const storage = yield* Storage
 	const fs = yield* FileSystem.FileSystem
-	const engine = yield* Engine
+	const engine = yield* UiHost
 	const desktop = yield* Desktop
 	const context = yield* Effect.context<never>()
 	const runFork = Effect.runForkWith(context)
@@ -211,7 +216,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 	 * as Chrome's does: a small file can arrive whole before anyone answers, and nothing opens it under that
 	 * name. Kept, it takes its own name; discarded, it is deleted.
 	 */
-	const track = (item: EngineDownload, partition: string, privateTo: ProfileId | null) => {
+	const track = (item: EngineDownload, profile: ProfileId, privateTo: ProfileId | null) => {
 		const folder = desktop.path("downloads")
 		const name = freeName(item.suggestedName, takenIn(folder))
 		const path = join(folder, name)
@@ -238,7 +243,7 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 				totalBytes: item.totalBytes(),
 				startedAt: Date.now(),
 				path,
-				partition,
+				profile,
 			},
 			privateTo,
 		)
@@ -366,9 +371,11 @@ export const makeDownloads = Effect.fn("Downloads.make")(function* (options: Dow
 	const retry = (id: DownloadId) => {
 		const download = find(id)
 		if (download === undefined || !canRetry(download)) return
+		const session = options.sessionOf(download.profile)
+		if (!session) return
 		downloads = downloads.filter((each) => each.id !== id)
 		changed(true)
-		options.sessionOf(download.partition).download(download.url)
+		session.download(download.url)
 	}
 
 	/** Forgets the download, keeping its file. */

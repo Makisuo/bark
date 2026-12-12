@@ -3,7 +3,7 @@
  * engine object is made once for its Electron one and found again from it.
  */
 import type { BaseWindow, WebContents, WebContentsView } from "electron"
-import type { HostWindow, Page, View } from "../Engine.ts"
+import type { HostWindow, Page, View } from "@bark/engine"
 
 const windows = new WeakMap<HostWindow, BaseWindow>()
 const hosts = new WeakMap<BaseWindow, HostWindow>()

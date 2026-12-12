@@ -8,6 +8,8 @@
 import {
 	ActionId,
 	Boost,
+	InstalledMod,
+	ModManifest,
 	BoostColors,
 	BoostFont,
 	BoostTint,
@@ -313,6 +315,17 @@ export const ControlRpcs = RpcGroup.make(
 	),
 
 	make("downloads", {}, Schema.Array(AgentDownload)),
+
+	make("mod_list", {}, Schema.Array(InstalledMod)),
+	make(
+		"mod_save",
+		{
+			manifest: ModManifest,
+			enabled: optional(Schema.Boolean, "Default to the existing state, or on for a new mod"),
+		},
+		InstalledMod,
+	),
+	make("mod_delete", { id: Schema.String }, Schema.Void),
 
 	make("boost_list", {}, Schema.Array(Boost)),
 	make(

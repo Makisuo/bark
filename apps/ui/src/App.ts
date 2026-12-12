@@ -54,7 +54,7 @@ import { ShellBridge } from "./ShellBridge.ts"
 import { SELECTING_MS, selectsAhead, stillSelecting, withActive } from "./selection.ts"
 import { activeTab, titleOf } from "./tabs.ts"
 import { TAB_DRAG } from "./SplitDrop.ts"
-import { shownTheme, themeStyle } from "./theme.ts"
+import { shownTheme, shownWindowOpacity, themeStyle, windowVeil } from "./theme.ts"
 import {
 	AllMenusButton,
 	AppDef,
@@ -79,6 +79,7 @@ import {
 	TabNameField,
 	TodayRows,
 } from "./app/TabRows.ts"
+import { SidebarMods } from "./app/Mods.ts"
 import { LiveFolderView, PinnedRows } from "./app/Folders.ts"
 import {
 	CaptionButtons,
@@ -256,6 +257,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	const favorites = inPane("Favorite")
 	const pinned = inPane("Pinned")
 	const today = inPane("Today")
+	const mods = active ? (model.browser?.mods ?? []) : []
 	const folders = (model.browser?.liveFolders ?? []).filter((each) => each.profile === profile.id)
 	const pinnedRows = pinnedTree(
 		pinned,
@@ -282,7 +284,16 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	// first row, a folder's header above all, still lands first.
 	const topOfPinned = DropSlot.cases.Pinned.make({ folder: null, index: 0 })
 	// The line parts Pinned from Today, and carries Clear: with nothing pinned it stays while Clear has work.
-	const parted = pinnedRows.length > 0 || folders.length > 0 || dragging
+	const parted =
+		pinnedRows.length > 0 ||
+		folders.length > 0 ||
+		mods.some(
+			(mod) =>
+				mod.enabled &&
+				!mod.hidden?.includes("sidebar") &&
+				(mod.manifest.sidebar || mod.manifest.ui?.sidebar || mod.manifest.provider),
+		) ||
+		dragging
 	const clearable = clearedToday(today, model.browser?.splits ?? [], profile.activeTabId).length > 0
 	return h.div
 		.class("profile-pane", active && "active", profile.private && "private")
@@ -357,6 +368,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 				// The list's rows glide inside its group, which clips them to the list (`styles.css`).
 				.style({ viewTransitionName: active ? "tab-list" : "none" })
 				.children(
+					SidebarMods(h, profile.id, mods, "abovePins"),
 					folders.length > 0 &&
 						h.div
 							.class("live-folders")
@@ -370,6 +382,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 								? h.span.class("zone-hint").children("Drop here to pin")
 								: h.ul.class("tabs").children(PinnedRows(h, pinnedRows, null, pane)),
 						),
+					SidebarMods(h, profile.id, mods, "belowPins"),
 					(parted || clearable) &&
 						h.div
 							.class("divider")
@@ -789,6 +802,14 @@ const AppNoDeps = AppDef.make({
 					),
 		ClickedStopAgents: ($) => $.run(send(ShellCommand.cases.StopAgents.make({}))),
 		ClickedRestartToUpdate: ($) => $.run(runAction("RestartToUpdate")),
+		ClickedModCommand: ($, { profile, id, command }) =>
+			$.run(send(ShellCommand.cases.OpenModCommand.make({ profile, id, command, detach: false }))),
+		ClickedModProvider: ($, { profile, id, action }) =>
+			$.run(send(ShellCommand.cases.UseModProvider.make({ profile, id, action }))),
+		ClickedModRefresh: ($, { profile, id }) =>
+			$.run(send(ShellCommand.cases.RefreshMod.make({ profile, id }))),
+		ClickedModLink: ($, { profile, id, url }) =>
+			$.run(send(ShellCommand.cases.OpenModLink.make({ profile, id, url }))),
 		ClickedLiveFolderHeader: ($, { id }) =>
 			$.run(send(ShellCommand.cases.ToggleLiveFolderCollapsed.make({ id }))),
 		ClickedLiveFolderItem: ($, { id, url }) =>
@@ -888,6 +909,7 @@ const AppNoDeps = AppDef.make({
 			)
 			.style({
 				...themeStyle(backdrop),
+				"--veil": String(windowVeil(backdrop.scheme, shownWindowOpacity(model.browser))),
 				"--sidebar-width": `${model.browser?.sidebarWidth ?? SIDEBAR_WIDTH}px`,
 				// What the page's place leaves at its right for an extension's side panel (`SidePanelCard`).
 				"--side-panel-room": `${model.browser?.sidePanel == null ? 0 : SIDE_PANEL_WIDTH + SPLIT_GAP}px`,

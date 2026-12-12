@@ -7,7 +7,7 @@
  */
 import type { Device, DeviceShot, ImageFormat } from "@bark/control"
 import { Effect, Option } from "effect"
-import { Engine, type Session } from "../engine/Engine.ts"
+import { Engine, type Session } from "@bark/engine"
 import { decode, LayoutMetrics, pictureFrame, send } from "./cdp.ts"
 import { fail } from "./errors.ts"
 
@@ -39,7 +39,8 @@ export interface DeviceCapture {
 const shoot = (capture: DeviceCapture, device: Device) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const engine = yield* Engine
+			const engine = (yield* Engine).automation
+			if (!engine) return yield* fail("NotAvailable", "This engine does not support automation")
 			const page = yield* engine.createOffscreenPage(capture.session, {
 				width: device.width,
 				height: device.height,

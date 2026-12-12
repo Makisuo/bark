@@ -106,9 +106,9 @@ try {
 	const app = join(work, "app")
 	await mkdir(join(app, "dist"), { recursive: true })
 	// Every preload the build makes (`*.cjs`): the shell loads each by name, and a missing one fails quietly.
-	// With them, the script a styled shot's page draws in space with (`shot-stage.js`).
+	// Include the browser bundles for styled shots and sandboxed sidebar widgets.
 	// The haptics helper and the Picture in Picture addon are macOS's and are not built here.
-	const bundles = new Bun.Glob("{main.js,shot-stage.js,*.cjs}")
+	const bundles = new Bun.Glob("{main.js,shot-stage.js,widget-runtime.js,*.cjs}")
 	for await (const file of bundles.scan(join(SHELL, "dist")))
 		await cp(join(SHELL, "dist", file), join(app, "dist", file))
 	const keep = ["electron-chrome-extensions", "electron-chrome-web-store"]

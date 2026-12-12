@@ -56,6 +56,7 @@ const CHROME_SETTINGS: ReadonlyMap<string, SettingsSection> = new Map([
  * `bark://settings` Settings where it was. `null` for any other address, which is loaded as it is.
  */
 export const settingsPageOf = (url: string): { readonly section: SettingsSection | null } | null => {
+	if (/^bark:\/\/store\/?$/i.test(url.trim())) return { section: "Extensions" }
 	const match = BROWSER_PAGE.exec(url.trim())
 	if (match === null) return null
 	const host = (match[1] ?? "").toLowerCase()
@@ -79,7 +80,10 @@ export const settingsPageOf = (url: string): { readonly section: SettingsSection
  * is the button, or `null` when they were opened from the menu.
  */
 export const Overlay = Schema.TaggedUnion({
-	Palette: { mode: PaletteMode },
+	Palette: {
+		mode: PaletteMode,
+		mod: Schema.optionalKey(Schema.Struct({ id: Schema.String, command: Schema.String })),
+	},
 	SiteControls: { anchor: Rect },
 	ThemeEditor: {},
 	EditProfile: { id: ProfileId, anchor: Rect },
