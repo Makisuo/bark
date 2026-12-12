@@ -198,6 +198,7 @@ import {
 	splitBounds,
 	tabBounds,
 	toastBounds,
+	zoomToastBounds,
 	windowButtonsOf,
 } from "./layout.ts"
 import { makeBoostPages } from "./boost-pages.ts"
@@ -610,6 +611,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		let toast: Toast | null = null
 		let lastToastId = 0
+		/** Whether the last toast was the zoom readout, which sits in the tab's top right corner, not its foot. */
+		let toastInCorner = false
 		/** Hides the toast once it has shown long enough, then lowers its view once its exit is over. */
 		const toastTimer = yield* makeTimer
 		/**
@@ -1670,7 +1673,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					Match.when("FindBar", () =>
 						findBounds(paneOf(page, finding?.tab ?? profile.activeTabId)),
 					),
-					Match.when("Toast", () => toastBounds(page)),
+					Match.when("Toast", () =>
+						toastInCorner
+							? zoomToastBounds(paneOf(page, profile.activeTabId))
+							: toastBounds(page),
+					),
 					Match.when("Window", () =>
 						overlay?._tag === "SplitDrop" ? page : { x: 0, y: 0, width, height },
 					),
@@ -2105,8 +2112,27 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (overlay !== null) return
 			lastToastId += 1
 			toast = { id: lastToastId, kind }
+			placeToast(false)
+		}
+
+		/**
+		 * Shows the page's zoom in the tab's top right corner, as Arc does. Pressed again while it shows, the
+		 * readout keeps its place (and its id, so it does not rise again) and only its number changes.
+		 */
+		const showZoom = (zoom: number) => {
+			if (overlay !== null) return
+			if (toast?.kind !== "Zoomed") lastToastId += 1
+			toast = { id: lastToastId, kind: "Zoomed", zoom }
+			placeToast(true)
+		}
+
+		const placeToast = (inCorner: boolean) => {
+			const moved = toastInCorner !== inCorner
+			toastInCorner = inCorner
 			toastTimer.restart(TOAST_MS, Effect.sync(hideToast))
 			fitToast()
+			// Already fitted to a toast in the other place, the view moves to this one's.
+			if (moved && overlayFits === "Toast") layout()
 		}
 
 		/** The toast leaves; its view stays fitted around it while it animates away. */
@@ -2954,6 +2980,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (contents === undefined) return
 			contents.setZoom(zoomed(Math.round(contents.zoom() * 100), direction) / 100)
 			publish()
+		}
+
+		/** Zooms the shown tab from a shortcut or the menu bar, and shows its new zoom in its corner. */
+		const zoomShown = (direction: ZoomDirection) => {
+			const contents = active()
+			if (contents === undefined) return
+			const zoom = zoomed(Math.round(contents.zoom() * 100), direction)
+			contents.setZoom(zoom / 100)
+			publish()
+			showZoom(zoom)
 		}
 
 		const setSiteMuted = (contents: Page, muted: boolean) => {
@@ -5681,9 +5717,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const split = profile.activeTabId === null ? undefined : splitWith(profile.activeTabId)
 				if (split !== undefined) separateSplit(profile, split.id)
 			},
-			ZoomIn: () => zoomSite("In"),
-			ZoomOut: () => zoomSite("Out"),
-			ActualSize: () => zoomSite("Reset"),
+			ZoomIn: () => zoomShown("In"),
+			ZoomOut: () => zoomShown("Out"),
+			ActualSize: () => zoomShown("Reset"),
 			ViewSource: (tab) => {
 				if (tab !== undefined && originOf(tab.url()) !== null)
 					openTab(profile, `view-source:${tab.url()}`, true, "Today")

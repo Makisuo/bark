@@ -9557,6 +9557,72 @@ button.arc-card:disabled:active {
 	}
 }
 
+/*
+ * The zoom readout, after Arc's: the page's zoom alone, in the tab's top right corner (`zoomToastBounds`:
+ * 120 by 32, with the toast's 16px of room). The pill hugs the corner and drops down from the page's top
+ * rather than rising from its foot; zoomed again, only its number changes.
+ */
+.toast.zoom {
+	width: 120px;
+	height: 32px;
+	justify-content: flex-end;
+}
+
+.toast.zoom .toast-pill {
+	gap: 6px;
+	padding: 0 12px 0 10px;
+	border-radius: 10px;
+	font-variant-numeric: tabular-nums;
+	transform-origin: 100% 0;
+	animation:
+		toast-drop 420ms var(--spring) both,
+		toast-fade-in 140ms ease-out both;
+}
+
+.toast.zoom .toast-text {
+	animation: none;
+}
+
+/*
+ * The readout's digits turn like an odometer's wheels: each wheel is a column of 0 to 9 seen through a
+ * one-digit window, and moves to its digit, so the old digit visibly rolls away as the new one arrives.
+ * The window's top and bottom fade, so a digit passing through it does not cut off hard.
+ */
+.toast-digits {
+	display: flex;
+	align-items: center;
+	line-height: 18px;
+}
+
+.toast-wheel {
+	display: inline-block;
+	height: 18px;
+	overflow: hidden;
+	mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent);
+}
+
+.toast-wheel-digits {
+	display: flex;
+	flex-direction: column;
+	transition: transform 450ms var(--ease-out);
+}
+
+.toast-wheel-digits > span {
+	height: 18px;
+	text-align: center;
+}
+
+.toast-layer.leaving .toast.zoom .toast-pill {
+	transform: translateY(-4px) scale(0.96);
+	animation: none;
+}
+
+@keyframes toast-drop {
+	from {
+		transform: translateY(-8px) scale(0.9);
+	}
+}
+
 /* While the overlay's view is fitted to the toast, nothing else in it shows, as with the find bar. */
 .overlay:has(.toast) > :not(:has(.toast)) {
 	visibility: hidden;
@@ -9567,9 +9633,18 @@ button.arc-card:disabled:active {
 		animation: toast-fade-in 140ms ease-out both;
 	}
 
-	.toast-layer.leaving .toast-pill {
+	.toast-layer.leaving .toast-pill,
+	.toast-layer.leaving .toast.zoom .toast-pill {
 		transform: none;
 		animation: none;
+	}
+
+	.toast.zoom .toast-pill {
+		animation: toast-fade-in 140ms ease-out both;
+	}
+
+	.toast-wheel-digits {
+		transition: none;
 	}
 
 	.toast-glyph,

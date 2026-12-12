@@ -9,6 +9,7 @@ import {
 	splitBounds,
 	tabBounds,
 	toastBounds,
+	zoomToastBounds,
 	windowButtonsOf,
 } from "./layout.ts"
 
@@ -72,6 +73,17 @@ describe("toastBounds", () => {
 		expect(bounds.y + 16 + 40).toBe(tab.y + tab.height - 16)
 		expect(bounds.x + bounds.width / 2).toBe(tab.x + tab.width / 2)
 		expect(bounds).toEqual({ x: 470, y: 520, width: 312, height: 72 })
+	})
+})
+
+describe("zoomToastBounds", () => {
+	it("hangs the zoom readout 12px in from the tab's top right corner, with room for its shadow", () => {
+		const tab = { x: 260, y: 8, width: 732, height: 584 }
+		const bounds = zoomToastBounds(tab)
+		// The readout is the view less 16px on every side.
+		expect(bounds.x + bounds.width - 16).toBe(tab.x + tab.width - 12)
+		expect(bounds.y + 16).toBe(tab.y + 12)
+		expect(bounds).toEqual({ x: 844, y: 4, width: 152, height: 64 })
 	})
 })
 

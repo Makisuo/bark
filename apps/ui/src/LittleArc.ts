@@ -63,7 +63,7 @@ const Favicon = (h: H, page: LittleArcPage) =>
 		: h.img.class("favicon").attrs({ src: page.favicon, alt: "" })
 
 const Said = (h: H, toast: Toast) => {
-	const { glyph, text } = wordsOf(toast.kind)
+	const { glyph, text } = wordsOf(toast)
 	// Keyed by the toast, so the same words again rise again.
 	return h.div
 		.key(String(toast.id))
