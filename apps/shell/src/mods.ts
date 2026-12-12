@@ -1,5 +1,6 @@
 import {
 	InstalledMod,
+	hasModSurface,
 	MOD_FIELD,
 	MOD_STATE_LIMIT,
 	modLink,
@@ -184,7 +185,7 @@ export const makeModHost = Effect.fnUntraced(function* ({
 		const before = views
 		const index = views.findIndex((view) => view.manifest.id === id)
 		const previous = before[index]
-		const hidden = previous?.hidden?.filter((surface) => mod?.manifest.ui?.[surface])
+		const hidden = previous?.hidden?.filter((surface) => mod && hasModSurface(mod.manifest, surface))
 		const installed = mod && hidden?.length ? { ...mod, hidden } : mod
 		const next =
 			installed?.manifest.ui?.state === "profile" &&
@@ -208,7 +209,12 @@ export const makeModHost = Effect.fnUntraced(function* ({
 		views: () => views,
 		show: (id: string, surface: ModSurface, visible: boolean) => {
 			const mod = find(id)
-			if (!mod?.manifest.ui?.[surface] || (mod.hidden?.includes(surface) ?? false) === !visible) return
+			if (
+				!mod ||
+				!hasModSurface(mod.manifest, surface) ||
+				(mod.hidden?.includes(surface) ?? false) === !visible
+			)
+				return
 			const before = views
 			const hidden = visible
 				? (mod.hidden?.filter((each) => each !== surface) ?? [])

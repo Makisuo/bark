@@ -10,6 +10,7 @@
 import {
 	ActionId,
 	ModSurface,
+	hasModSurface,
 	actionAvailable,
 	APP_ICONS,
 	AppIcon,
@@ -1032,10 +1033,10 @@ const Mods = (h: H, browser: BrowserState, model: SettingsModel) => {
 										: "Requires the official browser extension"
 									: modDetails(manifest, true),
 							),
-						manifest.ui &&
+						(manifest.ui || manifest.commands) &&
 							h.div.class("mod-surfaces").children(
 								ModSurface.literals.map((surface) => {
-									if (!manifest.ui?.[surface]) return null
+									if (!hasModSurface(manifest, surface)) return null
 									const visible = !mod.hidden?.includes(surface)
 									return h.button
 										.class("mod-surface")

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { Effect, Fiber, Layer, Stream } from "effect"
 import { Engine, PageEvent } from "@bark/engine"
+import { ShellCommand } from "@bark/protocol"
 import { Channel } from "@bark/protocol/channels"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
@@ -35,6 +36,28 @@ const withBrowser = async (
 }
 
 describe("Browser with no Electron runtime", () => {
+	it("keeps failed extension installs with the initiating profile", () =>
+		withBrowser((browser) =>
+			Effect.gen(function* () {
+				const first = browser.state().activeProfileId
+				browser.runUserAction("NewProfile", "Ui")
+				while (browser.state().activeProfileId === first) yield* Effect.sleep(1)
+				const second = browser.state().activeProfileId
+				const id = "test-extension"
+				// The portable engine always fails installation, without contacting the store.
+				browser.run(ShellCommand.cases.InstallExtension.make({ id }))
+				expect(browser.state().extensionInstall).toMatchObject({ _tag: "Failed", id })
+				browser.run(ShellCommand.cases.SelectProfile.make({ id: first }))
+				expect(browser.state().extensionInstall).toBeNull()
+				browser.run(ShellCommand.cases.InstallExtension.make({ id: "another-extension" }))
+				expect(browser.state().extensionInstall).toMatchObject({
+					_tag: "Failed",
+					id: "another-extension",
+				})
+				browser.run(ShellCommand.cases.SelectProfile.make({ id: second }))
+				expect(browser.state().extensionInstall).toMatchObject({ _tag: "Failed", id })
+			}),
+		))
 	it("queues work until ready, handles crashes, and never resurrects a closed page", () =>
 		withBrowser((browser, memory, engine) =>
 			Effect.gen(function* () {

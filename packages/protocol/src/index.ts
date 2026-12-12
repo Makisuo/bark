@@ -248,6 +248,7 @@ export {
 	ModView,
 	modProblem,
 	modCommand,
+	hasModSurface,
 	modLink,
 	MOD_FIELD,
 	parseMod,
