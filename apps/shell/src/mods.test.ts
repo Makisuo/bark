@@ -292,6 +292,34 @@ describe("multi-view mods", () => {
 			first.remove(id)
 			expect(first.views()).toEqual([])
 		}).pipe(Effect.scoped, Effect.runPromise))
+	it("keeps session state across code updates while the mod stays on", () =>
+		Effect.gen(function* () {
+			const host = yield* makeModHost({
+				initial: [{ enabled: true, manifest }],
+				publish: () => undefined,
+				changed: () => undefined,
+			})
+			const id = manifest.id
+			const before = host.find(id)?.instance
+			if (!before) throw new Error("Missing session")
+			host.share(id, before, "2")
+			const update: ModManifest = { ...manifest, ui: { ...manifest.ui, source: "start(2)" } }
+			host.save(update)
+			const after = host.find(id)
+			expect(after?.shared).toBe("2")
+			expect(after?.instance).not.toBe(before)
+			// Old frames lose the right to write once new code has replaced them.
+			host.share(id, before, "3")
+			expect(host.find(id)?.shared).toBe("2")
+			host.save(update, false)
+			host.save(update, true)
+			expect(host.find(id)?.shared).toBeUndefined()
+			const current = host.find(id)?.instance
+			if (!current) throw new Error("Missing session")
+			host.share(id, current, "1")
+			host.save({ ...update, ui: { source: "start(3)", toolbar: { width: 52 }, state: "profile" } })
+			expect(host.find(id)?.shared).toBeUndefined()
+		}).pipe(Effect.scoped, Effect.runPromise))
 	const persistent: ModManifest = {
 		...manifest,
 		ui: { source: "start()", toolbar: { width: 52 }, state: "profile" },

@@ -42,9 +42,12 @@ To use an agent, enable agent control in **Settings → Agents** and connect wit
 Try asking it to “Add a sidebar mod above my pins with the temperature and wind in Lisbon. Use
 Open-Meteo and refresh every 30 minutes.” An agent can read installed manifests with `mod_list`,
 submit a complete replacement with `mod_save({ manifest, enabled? })` and remove one with
-`mod_delete({ id })`. Bark asks every time an agent saves or deletes a mod. Review the feed address,
-site access and any code before allowing it. Agent requests must fit a 6,000-character approval
-dialog. For larger manifests use the editor in Settings.
+`mod_delete({ id })`. Bark asks before an agent saves or deletes a mod. Review the feed address,
+site access and any code before allowing it. The dialog shows the first 3,000 characters of a
+custom UI bundle and its full length. **Allow Until Stopped** lets agents keep updating that mod
+without asking until you press Stop. Bark asks again when an update reaches further: another
+content host, new page JavaScript, another feed URL, custom UI for the first time or a different
+state lifetime. Deleting a mod always asks.
 
 The same operations are available on the command line. From the repository root, try the two
 [weather](../apps/ui/src/mods/weather.json) and [news](../apps/ui/src/mods/news.json) examples.
@@ -149,6 +152,18 @@ writes one shareable `<id>.bark.json` beside the entry. The second asks Bark to 
 You can also paste the resulting JSON into **Settings → Extensions → Custom mod**.
 An agent can submit the same manifest with `mod_save`. Rebuild and install with the same ID
 to update the views. Bark loads the new code immediately after approval.
+
+To iterate, add `--watch`. The packer rebuilds and installs on every change in the entry's
+directory, including `mod.json`, until you press Ctrl+C. Choose **Allow Until Stopped** on the
+first approval and later builds load without asking. A failed build or refusal is reported and the
+next save tries again. `bark mod <file> --watch` does the same for a plain JSON manifest.
+
+```sh
+bun run mod:pack packages/mod-ui/examples/focus/widget.ts --watch
+```
+
+Each update reloads every view of the mod, so a component's own model starts over. Values in
+[shared state](#actions-and-shared-state) carry over.
 
 ```json
 {
@@ -304,7 +319,7 @@ Set `ui.state` to `"profile"` in the input manifest to keep shared state. The sa
 
 | Mode                   | Lifetime                                                                                                                                                                    |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `"session"` or omitted | In memory until the mod is disabled, replaced, removed or Bark quits.                                                                                                       |
+| `"session"` or omitted | In memory until the mod is disabled, removed or Bark quits. Same-ID replacements that stay in session mode keep it.                                                         |
 | `"profile"`            | Survives restarts, disabling and re-enabling, and same-ID replacements that also declare `"profile"`. Removal or switching back to session mode clears the installed value. |
 
 Profile state starts fresh when you first opt in. Bark batches writes and flushes pending changes

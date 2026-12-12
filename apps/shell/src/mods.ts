@@ -187,12 +187,17 @@ export const makeModHost = Effect.fnUntraced(function* ({
 		const previous = before[index]
 		const hidden = previous?.hidden?.filter((surface) => mod && hasModSurface(mod.manifest, surface))
 		const installed = mod && hidden?.length ? { ...mod, hidden } : mod
-		const next =
-			installed?.manifest.ui?.state === "profile" &&
-			previous?.manifest.ui?.state === "profile" &&
-			previous.shared !== undefined
-				? { ...installed, shared: previous.shared }
-				: installed
+		// An update keeps the shared value while the lifetime is the same: profile state across anything,
+		// session state while the mod stays on. Each view's own model still starts over with the new code.
+		const lifetime = installed?.manifest.ui && (installed.manifest.ui.state ?? "session")
+		const kept =
+			installed !== undefined &&
+			lifetime !== undefined &&
+			previous?.manifest.ui !== undefined &&
+			lifetime === (previous.manifest.ui.state ?? "session") &&
+			previous.shared !== undefined &&
+			(lifetime === "profile" || installed.enabled)
+		const next = kept ? { ...installed, shared: previous.shared } : installed
 		views = views.toSpliced(index < 0 ? views.length : index, 1, ...(next ? [viewOf(next)] : []))
 		installationChanged(before)
 		if (mod) start(mod)
