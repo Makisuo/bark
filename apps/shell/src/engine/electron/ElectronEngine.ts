@@ -253,6 +253,12 @@ const windowOf = (
 			return { width, height }
 		},
 		contentBounds: () => window.getContentBounds(),
+		clearChromeHover: (chrome) => {
+			// A menu shortcut bypasses Chromium input. Invalidate the old hover target so the
+			// compositor also leaves video cadence for the slide, without sending input to the tab.
+			if (process.platform === "darwin")
+				nativeView(chrome).webContents.sendInputEvent({ type: "mouseLeave", x: -1, y: -1 })
+		},
 		setContentBounds: (bounds) => window.setContentBounds(bounds),
 		isMinimized: () => window.isMinimized(),
 		isFullScreen: () => window.isFullScreen(),

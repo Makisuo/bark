@@ -1775,6 +1775,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const switchAddressBar = () => setAddressBar(nextAddressBar(prefs.addressBar, allowUnified))
 
 		const toggleSidebar = () => {
+			window.clearChromeHover?.(ui)
 			changeLayout({ sidebarVisible: !prefs.sidebarVisible })
 			sidebar.toggled()
 		}
