@@ -5,7 +5,7 @@
  */
 import { HtmlHead } from "@effect/ui/html"
 import type { Html } from "@effect/ui/html"
-import { Mark } from "./Icon.ts"
+import { Icon, Mark } from "./Icon.ts"
 import { ISSUES_URL, PRIVACY_PATH, RELEASES_URL } from "./release.ts"
 
 /**
@@ -24,6 +24,20 @@ export const siteIcons = () => [
 	}),
 	HtmlHead.link({ rel: "apple-touch-icon", href: "apple-touch-icon.png", sizes: "180x180" }),
 ]
+
+/** Bark's source code. */
+const SOURCE_URL = "https://github.com/Makisuo/bark"
+
+/** The maker of Bark on X. */
+const X_URL = "https://x.com/Makisuo"
+
+/** Bark's source, as an icon in the navigation; on a phone, where the words go, it stays. */
+export const GitHubLink = <M>(h: Html.H<M>) =>
+	h.a
+		.class("nav-link", "nav-icon")
+		.attr("href", SOURCE_URL)
+		.attr("aria-label", "Bark on GitHub")
+		.children(Icon(h, "github"))
 
 /** Where the landing page is, from a page beside it. */
 export const HOME_PATH = "./"
@@ -50,6 +64,8 @@ export const Footer = <M>(h: Html.H<M>, home: string) =>
 							h.a.attr("href", PRIVACY_PATH).children("Privacy"),
 							h.a.attr("href", RELEASES_URL).children("Changelog"),
 							h.a.attr("href", ISSUES_URL).children("Support"),
+							h.a.attr("href", SOURCE_URL).children("GitHub"),
+							h.a.attr("href", X_URL).children("X (Twitter)"),
 						),
 				),
 		)
