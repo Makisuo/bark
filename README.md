@@ -61,15 +61,17 @@ The first start downloads the Electron binary. To work on the UI with hot reload
 the root instead: Turbo starts the UI's Vite server on port 5199 and the shell pointed at it (along with
 the landing page and the events Worker's dev servers).
 
+See [Swapping browser engines](docs/engines.md) for the host contracts and how to run the engine tests.
+
 This README is the front page for working in this repo. How the browser behaves, feature by feature, is
 in [`docs/`](docs) (see [Docs](#docs) below), and `CLAUDE.md` has the conventions code here follows. To
 send a change, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Layout
 
-- `apps/shell` is Electron's main process. It owns the window, the tabs (one `WebContentsView` each),
-  the persistent session, Chrome extensions (`electron-chrome-extensions`) and the Chrome Web Store
-  (`electron-chrome-web-store`), and the app menu, whose accelerators are the keyboard shortcuts.
+- `packages/engine` defines the contracts for pages, sessions, windows, UI views and desktop services.
+- `apps/shell` owns browser behavior and selects a host at startup. The production Electron host supplies
+  a `WebContentsView` per tab, persistent sessions, Chrome extensions, the Chrome Web Store and the app menu.
 - `apps/ui` is the browser's own UI: an Effect UI page in a full-window view under the active tab. It
   draws the sidebar and gets the browser's state from the shell over IPC. Its views (the sidebar, the
   overlay, a Little Arc's toolbar) stay on the UI's own document: they cannot be navigated elsewhere, a

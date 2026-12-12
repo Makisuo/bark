@@ -141,6 +141,13 @@ export const ShellCommand = Schema.TaggedUnion({
 	 */
 	ZapElements: {},
 	/** Shows the extension's button in the address bar, or takes it out. */
+	ActivateExtension: {
+		profile: ProfileId,
+		id: Schema.String,
+		anchor: Rect,
+		alignment: Schema.Literals(["bottom right", "bottom left"]),
+		menu: Schema.Boolean,
+	},
 	ToggleExtensionPinned: { id: Schema.String },
 	/** Installs the extension with this Chrome Web Store id in the active profile (`extensionInstall`). */
 	InstallExtension: { id: Schema.String },

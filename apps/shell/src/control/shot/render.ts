@@ -12,7 +12,7 @@
 import { type ImageFormat, MAX_PICTURE_BYTES, MAX_SHOT_BYTES, type StyledShot } from "@bark/control"
 import { join } from "node:path"
 import { Effect, FileSystem, Option, Schema, Semaphore } from "effect"
-import { Engine, type Session } from "../../engine/Engine.ts"
+import { Engine, type Session } from "@bark/engine"
 import { decode, Evaluated, FrameTree, pictureFrame, send } from "../cdp.ts"
 import { fail } from "../errors.ts"
 import { isNamedBackground } from "./backgrounds.ts"
@@ -115,7 +115,8 @@ const drawShot = (render: ShotRender) =>
 				return yield* fail("Invalid", "The background's picture is not a PNG, JPEG or WebP")
 			const named = isNamedBackground(style.background)
 
-			const engine = yield* Engine
+			const engine = (yield* Engine).automation
+			if (!engine) return yield* fail("NotAvailable", "This engine does not support automation")
 			const first = style.canvas === "auto" ? { width: 1600, height: 900 } : style.canvas
 			const page = yield* engine.createOffscreenPage(render.session, first)
 			yield* page.loadAndWait("about:blank")

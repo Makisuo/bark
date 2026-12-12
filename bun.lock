@@ -66,6 +66,7 @@
       "version": "0.1.31",
       "dependencies": {
         "@bark/control": "workspace:*",
+        "@bark/engine": "workspace:*",
         "@bark/protocol": "workspace:*",
         "@effect/platform-node": "catalog:effect",
         "@maple-dev/effect-sdk": "0.17.2",
@@ -125,6 +126,17 @@
         "vitest": "^5.1.1",
       },
     },
+    "packages/engine": {
+      "name": "@bark/engine",
+      "version": "0.1.0",
+      "dependencies": {
+        "@bark/protocol": "workspace:*",
+        "effect": "catalog:effect",
+      },
+      "devDependencies": {
+        "vitest": "^5.1.1",
+      },
+    },
     "packages/mod-ui": {
       "name": "@bark/mod-ui",
       "dependencies": {
@@ -168,6 +180,8 @@
     "@bark/cli": ["@bark/cli@workspace:apps/cli"],
 
     "@bark/control": ["@bark/control@workspace:packages/control"],
+
+    "@bark/engine": ["@bark/engine@workspace:packages/engine"],
 
     "@bark/events": ["@bark/events@workspace:apps/events"],
 

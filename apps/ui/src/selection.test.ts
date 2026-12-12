@@ -61,7 +61,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	site: null,
 	prompt: null,
 	signIn: null,
-	partition: "persist:test",
+	supportsExtensions: true,
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
 	appearance: "Light",

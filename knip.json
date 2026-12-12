@@ -15,6 +15,8 @@
 		"apps/shell": {
 			"entry": [
 				"src/main.ts",
+				"scripts/electron-smoke.ts",
+				"src/engine/electron/smoke.ts",
 				"src/preload.ts",
 				"src/code-preload.ts",
 				"src/media-preload.ts",

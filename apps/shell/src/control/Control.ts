@@ -62,8 +62,8 @@ import {
 } from "effect"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { SocketServer } from "effect/socket"
-import { Desktop } from "../engine/Desktop.ts"
-import { Engine } from "../engine/Engine.ts"
+import { Desktop } from "@bark/engine/desktop"
+import { Engine } from "@bark/engine"
 import { lstatSync, readFileSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { Browser } from "../browser.ts"
@@ -203,6 +203,7 @@ export const serveControl = Effect.gen(function* () {
 	const services = yield* Effect.context<Engine | FileSystem.FileSystem>()
 	const runFork = Effect.runForkWith(services)
 	const popups = makePopups(browser, runFork)
+	yield* Effect.addFinalizer(() => Effect.sync(popups.dispose))
 	/** A tab's page, or an extension popup's: page requests take either id as their `tab`. */
 	const contentsOf = (id: TabId) => browser.contentsOf(id) ?? popups.contentsOf(id)
 	const pages = makePages(contentsOf, runFork)

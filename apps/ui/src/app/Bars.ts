@@ -4,7 +4,7 @@
  * menu's menus, or the sidebar as Arc has it.
  */
 import { type AddressBarPlace, APP_MENUS, BrowserState, paletteModeOf, type Tab } from "@bark/protocol"
-import { Html } from "@effect/ui/html"
+import { ExtensionButton } from "../ExtensionButton.ts"
 import { Match } from "effect"
 import { Icon } from "../Icon.ts"
 import { Spark } from "../Spark.ts"
@@ -12,9 +12,6 @@ import { activeTab, displayAddress } from "../tabs.ts"
 import { addressPath, barStyle } from "../top-bar.ts"
 import { AllMenusButton, appMenuButton, AppMessage, AppModel, type H, SiteControlsButton } from "./def.ts"
 import { ModStrip } from "./Widget.ts"
-import { HideExtensions } from "./mounts.ts"
-
-const BrowserActionList = Html.customElement({ tag: "browser-action-list", properties: {} })
 
 const IconButton = (h: H, glyph: Parameters<typeof Icon>[1], label: string, message: AppMessage) =>
 	h.button
@@ -192,24 +189,34 @@ export const ReloadButton = (h: H, model: AppModel, look: "icon-button" | "addre
 		.disabled(activeTab(model.browser) === undefined)
 		.children(Icon(h, "reload").key(`reload-${model.reloads}`))
 
-/** The pinned extensions' buttons; the others are hidden (`HideExtensions`). */
 const PinnedExtensions = (h: H, browser: BrowserState) => [
 	ModStrip(h, browser, "toolbar", (id, command) =>
 		AppMessage.ClickedModCommand({ profile: browser.activeProfileId, id, command }),
 	),
-	BrowserActionList(h)
+	h.div
 		.key("pinned-extensions")
 		.class("extensions")
-		.attrs({
-			partition: browser.partition,
-			alignment: Match.value(browser.addressBar).pipe(
-				Match.when("Sidebar", () => "bottom right"),
-				Match.whenOr("TopBar", "Unified", () => "bottom left"),
-				Match.exhaustive,
-			),
-		})
-		.onMount(
-			HideExtensions({ ids: browser.extensions.filter((each) => !each.pinned).map(({ id }) => id) }),
+		.children(
+			browser.extensions
+				.filter((e) => e.pinned)
+				.map((e) =>
+					h.button
+						.key(e.id)
+						.class("extension-action")
+						.attrs({ "aria-label": e.name, title: e.name })
+						.onMount(
+							ExtensionButton({
+								id: e.id,
+								profile: browser.activeProfileId,
+								ephemeral: browser.profiles.some(
+									(p) => p.id === browser.activeProfileId && p.private,
+								),
+								sidebar: browser.addressBar === "Sidebar",
+								toolbar: true,
+							}),
+						)
+						.children(h.img.attrs({ alt: "" }), h.span.class("extension-badge")),
+				),
 		),
 ]
 

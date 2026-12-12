@@ -20,6 +20,7 @@ import {
 	type Theme,
 	type ThemeColor,
 } from "@bark/protocol"
+import { luminanceOf } from "./contrast.ts"
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -43,9 +44,37 @@ export const nextColor = (color: ThemeColor): ThemeColor => {
 /** What a theme's colours fade into as its intensity drops: near white when light, near black when dark. */
 const NEUTRAL = { Light: "#f4f4f3", Dark: "#1c1c1e" } as const
 
+/** Move only as far towards black or white as the surface needs, retaining hue and saturation. */
+const fitLightness = (color: Hsl, towards: number, fits: (hex: ThemeColor) => boolean): Hsl => {
+	if (fits(hexOfHsl(color))) return color
+	let near = color.l
+	let far = towards
+	for (let i = 0; i < 9; i++) {
+		const l = (near + far) / 2
+		if (fits(hexOfHsl({ ...color, l }))) far = l
+		else near = l
+	}
+	return { ...color, l: far }
+}
+
+/**
+ * Bound each stop, including imported colours that disagree with the scheme. Weighted sRGB stays
+ * linear through gradient interpolation, so a light gradient cannot dip below its stops' lower
+ * bound (0.70 corresponds to 0.448 relative luminance). Dark blends cannot exceed their brightest
+ * stop's luminance. Leave headroom for the white glow and active card over a dark sidebar.
+ */
+const readableStop = (color: ThemeColor, scheme: Scheme) => {
+	const fits = (hex: ThemeColor) => {
+		if (scheme === "Dark") return luminanceOf(hex) <= 0.06
+		const { r, g, b } = rgbOf(hex)
+		return 0.2126 * r + 0.7152 * g + 0.0722 * b >= 0.7 * 255
+	}
+	return fits(color) ? color : hexOfHsl(fitLightness(hslOfHex(color), scheme === "Light" ? 1 : 0, fits))
+}
+
 /**
  * The colours as the window shows them, as Arc's are: blended with the scheme's neutral by the
- * intensity, from the neutral alone at none to the colours as picked at full.
+ * intensity, preserving the chosen colours wherever they support the scheme's ink.
  */
 export const blendedColors = ({ colors, intensity, scheme }: Backdrop): ReadonlyArray<ThemeColor> => {
 	const amount = clamp(intensity, 0, 1)
@@ -54,7 +83,7 @@ export const blendedColors = ({ colors, intensity, scheme }: Backdrop): Readonly
 		const rgb = rgbOf(color)
 		const mix = (pick: (value: typeof rgb) => number) =>
 			pick(neutral) + (pick(rgb) - pick(neutral)) * amount
-		return hexOf({ r: mix((c) => c.r), g: mix((c) => c.g), b: mix((c) => c.b) })
+		return readableStop(hexOf({ r: mix((c) => c.r), g: mix((c) => c.g), b: mix((c) => c.b) }), scheme)
 	})
 }
 
@@ -63,8 +92,9 @@ export const blendedColors = ({ colors, intensity, scheme }: Backdrop): Readonly
  * over a diagonal between them, so the blend reads as a soft mesh rather than a band; three blend from
  * the corners into the middle one, as Arc's gradients do.
  */
-export const backdropFill = (backdrop: Backdrop): string => {
-	const [first, second, third] = blendedColors(backdrop)
+export const backdropFill = (backdrop: Backdrop): string => fillOf(blendedColors(backdrop))
+
+const fillOf = ([first, second, third]: ReadonlyArray<ThemeColor>): string => {
 	if (second === undefined) return `linear-gradient(${first}, ${first})`
 	if (third === undefined)
 		return [
@@ -97,36 +127,50 @@ export const grainOpacity = (grain: number) => grain * 0.55
  * The backdrop's accent (`--accent`): grey themes keep a neutral one, coloured ones take their liveliest
  * colour, made readable on the sidebar.
  */
-export const accentOf = (backdrop: Backdrop): Hsl => {
-	const colors = blendedColors(backdrop)
+export const accentOf = (backdrop: Backdrop): Hsl => accentFor(blendedColors(backdrop), backdrop.scheme)
+
+const accentFor = (colors: ReadonlyArray<ThemeColor>, scheme: Scheme): Hsl => {
 	const base = hslOfHex(averageColor(colors))
 	const lively = liveliest(colors)
-	const light = backdrop.scheme === "Light"
-	return lively.s < 0.08
-		? { h: base.h, s: lively.s, l: light ? 0.3 : 0.8 }
-		: {
-				h: lively.h,
-				s: Math.max(lively.s, 0.5),
-				l: light ? clamp(lively.l, 0.36, 0.5) : clamp(lively.l, 0.62, 0.74),
-			}
+	const light = scheme === "Light"
+	const accent =
+		lively.s < 0.08
+			? { h: base.h, s: lively.s, l: light ? 0.3 : 0.8 }
+			: {
+					h: lively.h,
+					s: Math.max(lively.s, 0.5),
+					l: light ? clamp(lively.l, 0.36, 0.5) : clamp(lively.l, 0.62, 0.74),
+				}
+	// At least 3:1 on the sidebar (including dark cards), and 4.5:1 on the palette.
+	return fitLightness(accent, light ? 0 : 1, (hex) =>
+		light ? luminanceOf(hex) <= 0.105 : luminanceOf(hex) >= 0.59,
+	)
 }
 
-/** The CSS custom properties, and `color-scheme`, a backdrop sets on the page. */
+/**
+ * The CSS custom properties, `color-scheme` and the ink a backdrop sets on the element that takes it.
+ * `color` and `--line` are set with the rest, not left to inherit: an inherited `color` was resolved
+ * further up, against the system appearance and the default theme's `--text`, so a light theme on a dark
+ * system would draw the dark scheme's pale ink on its pale surfaces.
+ */
 export const themeStyle = (backdrop: Backdrop): Record<string, string> => {
 	const colors = blendedColors(backdrop)
 	const base = hslOfHex(averageColor(colors))
 	const light = backdrop.scheme === "Light"
 	const tint = Math.min(base.s, 0.35)
 	const text: Hsl = light ? { h: base.h, s: tint, l: 0.12 } : { h: base.h, s: Math.min(tint, 0.3), l: 0.95 }
-	const accent = accentOf(backdrop)
+	const accent = accentFor(colors, backdrop.scheme)
 	return {
 		colorScheme: light ? "light" : "dark",
-		"--backdrop": backdropFill(backdrop),
+		"--backdrop": fillOf(colors),
 		"--backdrop-solid": averageColor(colors),
 		"--grain": grainOpacity(backdrop.grain).toFixed(3),
+		color: "var(--text)",
 		"--text": css(text),
-		"--text-muted": css(text, 0.68),
+		"--text-muted": css(text, light ? 0.8 : 0.9),
+		"--line": "color-mix(in srgb, var(--text) 12%, transparent)",
 		"--accent": css(accent),
+		"--focus": "var(--accent)",
 		"--palette": light
 			? css({ h: base.h, s: tint * 0.6, l: 0.985 })
 			: css({ h: base.h, s: tint * 0.6, l: 0.16 }),
@@ -146,6 +190,16 @@ export const shownTheme = (browser: BrowserState | null): { theme: Theme; backdr
 export const shownWindowOpacity = (
 	browser: Pick<BrowserState, "windowOpacity" | "windowTranslucency"> | null,
 ): number => (browser?.windowTranslucency === "Live" ? browser.windowOpacity : 1)
+
+/**
+ * A white or black veil just behind the controls. At window opacity p, even a black desktop
+ * behind a light stop of brightness b must give (1 - veil) * p * b + veil >= b. For Dark,
+ * use the complementary brightness of the brightest neutral stop over a white desktop.
+ */
+export const windowVeil = (scheme: Scheme, opacity: number) => {
+	const limit = scheme === "Light" ? 0.7 : 0.74
+	return (limit * (1 - opacity)) / (1 - limit * opacity)
+}
 
 /** A point on the colour pad, each axis from 0 at the left or top to 1. */
 export interface PadPoint {

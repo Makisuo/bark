@@ -36,7 +36,7 @@ export const testBrowser: BrowserState = {
 	signIn: null,
 	arcImport: null,
 	chromiumImport: null,
-	partition: "persist:test",
+	supportsExtensions: true,
 	themes: PRESET_THEMES,
 	themeId: DEFAULT_THEME_ID,
 	appearance: "Light",
@@ -90,6 +90,5 @@ export const testShell = (sent: Array<ShellCommand>) =>
 			histories: Stream.never,
 			send: (command) => Effect.sync(() => void sent.push(command)),
 			sendNow: () => undefined,
-			activateExtension: () => Effect.void,
 		}),
 	)

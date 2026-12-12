@@ -1,11 +1,62 @@
+Changes to electron-chrome-extensions 4.10.0 (the same in dist/cjs and dist/esm):
+
+- Native messaging (NativeMessagingHost, RuntimeAPI): frame messages from the host by their length
+  prefix, across and within chunks, and write the extension's messages with their byte length, so a
+  long or multi-byte message is not cut or merged. Keep the extension's service worker running while
+  it holds a native port, as Chrome does. Close a host once: when its page or worker goes, when the
+  worker stops, or after a one-off sendNativeMessage answer, and reject a pending answer when it exits.
+- Toolbar actions (BrowserActionAPI getters, <browser-action> in browser-action): a badge text, badge
+  colour, title or icon set for a tab wins over the extension's global one, and a tab without its own
+  value (or with one cleared back to undefined) gets the global one, as in Chrome. The library let the
+  global value win, so a badge an extension set for the active tab did not show once it had set any
+  global badge text, even an empty one.
+
 diff --git a/node_modules/electron-chrome-extensions/.bun-tag-f1ff054d23087173 b/.bun-tag-f1ff054d23087173
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/dist/cjs/browser-action.js b/dist/cjs/browser-action.js
+index c20b7dc693640cd0e809aa7c8904e804ed8fcb97..26c23e686d68928d07e4dea35edb41a3b956b838 100644
+--- a/dist/cjs/browser-action.js
++++ b/dist/cjs/browser-action.js
+@@ -212,8 +212,15 @@ var injectBrowserAction = () => {
+         this.updateId = void 0;
+         const action = browserAction.getAction(this.id);
+         const activeTabId = this.tab;
+-        const tabInfo = activeTabId > -1 ? action.tabs[activeTabId] : {};
+-        const info = { ...tabInfo, ...action };
++        // As in Chrome, a value set for the tab wins over the extension's global one, and a tab value
++        // cleared back to undefined shows the global one again.
++        const { tabs, ...info } = action;
++        const tabInfo = activeTabId > -1 ? tabs[activeTabId] : void 0;
++        if (tabInfo) {
++          for (const [key, value] of Object.entries(tabInfo)) {
++            if (value !== void 0) info[key] = value;
++          }
++        }
+         this.title = typeof info.title === "string" ? info.title : "";
+         this.updateIcon(info);
+         if (info.text) {
 diff --git a/dist/cjs/index.js b/dist/cjs/index.js
-index a91ca8fd07194abb081e9bb35fad0060fefddf91..98aa344b5add47bb42757268824579c48d9861c1 100644
+index a91ca8fd07194abb081e9bb35fad0060fefddf91..ef5679ee489acd2bb40d74ad96fccc93ac4a23ca 100644
 --- a/dist/cjs/index.js
 +++ b/dist/cjs/index.js
-@@ -1844,40 +1844,70 @@ async function readNativeMessagingHostConfig(application) {
+@@ -353,12 +353,9 @@ var BrowserActionAPI = class {
+       const { tabId } = details;
+       const action = this.getAction(extension.id);
+       let result;
+-      if (tabId) {
+-        if (action.tabs[tabId]) {
+-          result = action.tabs[tabId][propName];
+-        } else {
+-          result = action[propName];
+-        }
++      // As in Chrome, a tab without its own value for the property gets the global one.
++      if (tabId && action.tabs[tabId] && action.tabs[tabId][propName] !== void 0) {
++        result = action.tabs[tabId][propName];
+       } else {
+         result = action[propName];
+       }
+@@ -1844,40 +1841,70 @@ async function readNativeMessagingHostConfig(application) {
    }
  }
  var NativeMessagingHost = class {
@@ -87,7 +138,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..98aa344b5add47bb42757268824579c4
    }
    async launch(application, extensionId) {
      const config = await readNativeMessagingHostConfig(application);
-@@ -1934,16 +1964,17 @@ var NativeMessagingHost = class {
+@@ -1934,16 +1961,17 @@ var NativeMessagingHost = class {
        d7("send: pending");
        return;
      }
@@ -112,7 +163,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..98aa344b5add47bb42757268824579c4
      });
    }
  };
-@@ -1955,17 +1986,23 @@ var RuntimeAPI = class extends import_node_events3.EventEmitter {
+@@ -1955,17 +1983,23 @@ var RuntimeAPI = class extends import_node_events3.EventEmitter {
      this.ctx = ctx;
      this.hostMap = {};
      this.connectNative = async (event, connectionId, application) => {
@@ -139,7 +190,7 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..98aa344b5add47bb42757268824579c4
      };
      this.sendNativeMessage = async (event, application, message) => {
        const connectionId = (0, import_node_crypto.randomUUID)();
-@@ -1976,9 +2013,20 @@ var RuntimeAPI = class extends import_node_events3.EventEmitter {
+@@ -1976,9 +2010,20 @@ var RuntimeAPI = class extends import_node_events3.EventEmitter {
          application,
          false
        );
@@ -162,11 +213,49 @@ index a91ca8fd07194abb081e9bb35fad0060fefddf91..98aa344b5add47bb42757268824579c4
      this.openOptionsPage = async ({ extension }) => {
        const manifest = getExtensionManifest(extension);
        if (manifest.options_ui) {
+diff --git a/dist/esm/browser-action.mjs b/dist/esm/browser-action.mjs
+index cc2e3ece8344bb82d23c4895462e1191a231d137..98dd5edd50675c00b6b692d7952773d0cdfb5185 100644
+--- a/dist/esm/browser-action.mjs
++++ b/dist/esm/browser-action.mjs
+@@ -188,8 +188,15 @@ var injectBrowserAction = () => {
+         this.updateId = void 0;
+         const action = browserAction.getAction(this.id);
+         const activeTabId = this.tab;
+-        const tabInfo = activeTabId > -1 ? action.tabs[activeTabId] : {};
+-        const info = { ...tabInfo, ...action };
++        // As in Chrome, a value set for the tab wins over the extension's global one, and a tab value
++        // cleared back to undefined shows the global one again.
++        const { tabs, ...info } = action;
++        const tabInfo = activeTabId > -1 ? tabs[activeTabId] : void 0;
++        if (tabInfo) {
++          for (const [key, value] of Object.entries(tabInfo)) {
++            if (value !== void 0) info[key] = value;
++          }
++        }
+         this.title = typeof info.title === "string" ? info.title : "";
+         this.updateIcon(info);
+         if (info.text) {
 diff --git a/dist/esm/index.mjs b/dist/esm/index.mjs
-index 43929222572e4d6875cc192aca0750da79d8ff14..ad4ae8b8ed0cc5767c7e1130f0faf1c4e3610867 100644
+index 43929222572e4d6875cc192aca0750da79d8ff14..9d80768913a863c68336fb3460ea71158c2af907 100644
 --- a/dist/esm/index.mjs
 +++ b/dist/esm/index.mjs
-@@ -1807,40 +1807,70 @@ async function readNativeMessagingHostConfig(application) {
+@@ -316,12 +316,9 @@ var BrowserActionAPI = class {
+       const { tabId } = details;
+       const action = this.getAction(extension.id);
+       let result;
+-      if (tabId) {
+-        if (action.tabs[tabId]) {
+-          result = action.tabs[tabId][propName];
+-        } else {
+-          result = action[propName];
+-        }
++      // As in Chrome, a tab without its own value for the property gets the global one.
++      if (tabId && action.tabs[tabId] && action.tabs[tabId][propName] !== void 0) {
++        result = action.tabs[tabId][propName];
+       } else {
+         result = action[propName];
+       }
+@@ -1807,40 +1804,70 @@ async function readNativeMessagingHostConfig(application) {
    }
  }
  var NativeMessagingHost = class {
@@ -248,7 +337,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..ad4ae8b8ed0cc5767c7e1130f0faf1c4
    }
    async launch(application, extensionId) {
      const config = await readNativeMessagingHostConfig(application);
-@@ -1897,16 +1927,17 @@ var NativeMessagingHost = class {
+@@ -1897,16 +1924,17 @@ var NativeMessagingHost = class {
        d7("send: pending");
        return;
      }
@@ -273,7 +362,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..ad4ae8b8ed0cc5767c7e1130f0faf1c4
      });
    }
  };
-@@ -1918,17 +1949,23 @@ var RuntimeAPI = class extends EventEmitter3 {
+@@ -1918,17 +1946,23 @@ var RuntimeAPI = class extends EventEmitter3 {
      this.ctx = ctx;
      this.hostMap = {};
      this.connectNative = async (event, connectionId, application) => {
@@ -300,7 +389,7 @@ index 43929222572e4d6875cc192aca0750da79d8ff14..ad4ae8b8ed0cc5767c7e1130f0faf1c4
      };
      this.sendNativeMessage = async (event, application, message) => {
        const connectionId = randomUUID();
-@@ -1939,9 +1976,20 @@ var RuntimeAPI = class extends EventEmitter3 {
+@@ -1939,9 +1973,20 @@ var RuntimeAPI = class extends EventEmitter3 {
          application,
          false
        );

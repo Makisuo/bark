@@ -1,12 +1,7 @@
+import { profilePartition } from "./engine/electron/partition.ts"
 import { DEFAULT_PROFILE_ID, DEFAULT_THEME_ID, ProfileId, ThemeId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import {
-	encodeSavedProfiles,
-	profileDir,
-	profilePartition,
-	readableProfiles,
-	readProfiles,
-} from "./profiles.ts"
+import { encodeSavedProfiles, profileDir, readableProfiles, readProfiles } from "./profiles.ts"
 
 const sky = ThemeId.make("sky")
 const work = {

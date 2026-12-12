@@ -22,7 +22,7 @@ import {
 } from "./downloads.ts"
 import { type Glyph, Icon, Mark } from "./Icon.ts"
 import { ASSET_NAMES, SITE_URL, VERSION } from "./release.ts"
-import { Footer, siteIcons } from "./Site.ts"
+import { Footer, GitHubLink, siteIcons } from "./Site.ts"
 import { AskShot, StopShot, TabsShot, ThemeName, THEMES, windowUrl, WindowShot } from "./Shots.ts"
 
 const DESCRIPTION =
@@ -156,6 +156,7 @@ const Nav = <M>(h: Html.H<M>, platform: Platform, chip: MacChip) =>
 				h.a.class("brand").attr("href", "#top").children(Mark(h), "Bark"),
 				h.a.class("nav-link").attr("href", "#agents").children("Agents"),
 				h.a.class("nav-link").attr("href", "#browser").children("Browser"),
+				GitHubLink(h),
 				h.a
 					.class("button", "small")
 					.attr("href", downloadsOf(platform, chip).primary.href)

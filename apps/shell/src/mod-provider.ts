@@ -1,6 +1,6 @@
 /** Resolve an installed provider at use time. A manifest cannot name an extension id or a popup URL. */
 import type { ExtensionInstall, ModView, ProfileId } from "@bark/protocol"
-import type { Extensions } from "./engine/Engine.ts"
+import type { Extensions } from "@bark/engine"
 
 type ProviderRegistry = Pick<Extensions, "provider" | "list">
 

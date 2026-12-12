@@ -50,6 +50,12 @@ native port open (`ServiceWorkerMain.startTask`), and closes a port's host when 
 goes away. It also closes a `runtime.sendNativeMessage` host once it has answered, and rejects the call if the
 host exits without answering.
 
+An extension that set its toolbar badge for a tab (say a mark on the tab it just acted on, from
+`action.onClicked`) showed nothing there once it had also set a badge for all tabs, even an empty one: the
+library's `<browser-action>` let the global badge text, colour, title and icon win over the tab's. The patch
+puts the tab's values first, as Chrome does, and falls back to the global ones where the tab has none or
+cleared its own, both on the button and in `action.getBadgeText`, `getTitle` and the other getters.
+
 Still missing, for any extension that calls them: `chrome.storage.managed` (Grammarly waits on it and
 carries on), and `contextMenus.update` and `extension.isAllowedFileSchemeAccess`, which log that they are
 not implemented yet.
