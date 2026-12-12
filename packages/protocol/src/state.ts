@@ -88,9 +88,13 @@ export const BrowserState = Schema.Struct({
 	extensions: Schema.Array(Extension),
 	/** The extension Settings is installing, or the last one it could not, or `null`. */
 	extensionInstall: Schema.NullOr(ExtensionInstall),
-	/** Whether the sidebar is docked. */
+	/** Whether the sidebar is docked. A hover reveal leaves this false and the page at full width. */
 	sidebarVisible: Schema.Boolean,
 	sidebarSide: SidebarSide,
+	sidebarAutoHide: Schema.Boolean,
+	sidebarDelay: Schema.Int,
+	/** Only the temporary panel above the page. Never saved as a docked sidebar. */
+	sidebarFloating: Schema.Boolean,
 	/** The sidebar's width in CSS pixels, between `SIDEBAR_MIN_WIDTH` and `SIDEBAR_MAX_WIDTH`. */
 	sidebarWidth: Schema.Int,
 	/** Where navigation and the address are: the sidebar's top, as Arc's, or a bar on the page, as Dia's. */

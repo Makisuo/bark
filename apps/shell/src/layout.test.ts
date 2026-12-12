@@ -3,6 +3,7 @@ import { PEEK_HEADER_HEIGHT, SIDE_PANEL_HEADER_HEIGHT, SIDE_PANEL_WIDTH, SPLIT_G
 import {
 	cubicBezier,
 	findBounds,
+	sidebarBounds,
 	littleArcGrowth,
 	littleArcPageBounds,
 	peekBounds,
@@ -53,6 +54,15 @@ describe("sidebar and tab layout", () => {
 			y: 42,
 			width: 732,
 			height: 550,
+		})
+	})
+
+	it("leaves the full-width toolbar above the revealed panel", () => {
+		expect(sidebarBounds(size, { ...right, addressBar: "Unified" }, "Docked")).toEqual({
+			x: 740,
+			y: 42,
+			width: 260,
+			height: 558,
 		})
 	})
 })

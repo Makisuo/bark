@@ -308,7 +308,7 @@ ul {
  * With the top bar on, the bar and the page read as one floating card: this sits behind both, at the same
  * 8px inset and 10px round corners, and casts the hairline and soft shadow onto the theme around them.
  */
-.app:not(.address-in-sidebar):not(.address-unified)::before {
+.app:not(.sidebar-panel):not(.address-in-sidebar):not(.address-unified)::before {
 	content: "";
 	position: fixed;
 	inset: var(--page-inset) var(--page-right) var(--page-inset) var(--page-left);
@@ -319,7 +319,7 @@ ul {
 	transition: var(--page-motion);
 }
 
-.app.resizing:not(.address-in-sidebar):not(.address-unified)::before {
+.app:is(.resizing, .width-changed):not(.address-in-sidebar):not(.address-unified)::before {
 	transition: none;
 }
 
@@ -416,6 +416,115 @@ ul {
 	left: auto;
 	right: calc(var(--sidebar-width) - 6px);
 }
+
+.sidebar-panel {
+	width: var(--sidebar-width);
+}
+
+.sidebar-panel.sidebar-right {
+	margin-left: auto;
+}
+
+/* Only the parked view takes the pointer in the corner gutter. Wait until the sheet is
+   clear so a pointer resting just outside the sidebar cannot immediately reopen it. */
+.sidebar-panel:not(.revealed) {
+	width: 100%;
+	transition: width 0s var(--sidebar-duration);
+}
+
+.sidebar-sheet {
+	display: flex;
+	flex: none;
+	width: 100vw;
+	height: 100%;
+	overflow: clip;
+	transform: translateX(-100%);
+	transition: transform var(--sidebar-motion);
+}
+
+.sidebar-right .sidebar-sheet {
+	justify-content: flex-end;
+	transform: translateX(100%);
+}
+
+.sidebar-panel.revealed .sidebar-sheet {
+	transform: translateX(0);
+}
+
+/* The native view keeps the extra width during docking. Its bounds clip the mask once the page arrives. */
+.sidebar-panel .sidebar-sheet {
+	--outside: left;
+	--inside: right;
+	--top-inset: 0px;
+	--curve: transparent calc(var(--page-radius) - 0.5px), black var(--page-radius);
+	pointer-events: none;
+	mask:
+		linear-gradient(black, black) var(--outside) / var(--sidebar-width) 100% no-repeat,
+		radial-gradient(circle at var(--inside) bottom, var(--curve)) var(--inside) top / var(--page-radius)
+			calc(var(--page-radius) + var(--top-inset)) no-repeat,
+		radial-gradient(circle at var(--inside) top, var(--curve)) var(--inside) bottom / var(--page-radius)
+			calc(var(--page-radius) + var(--page-inset)) no-repeat;
+}
+
+.sidebar-panel.address-in-sidebar .sidebar-sheet {
+	--top-inset: var(--page-inset);
+}
+
+.sidebar-panel.sidebar-right .sidebar-sheet {
+	--outside: right;
+	--inside: left;
+}
+
+.sidebar-sheet .sidebar {
+	pointer-events: auto;
+}
+
+/* Crop the full window theme to the sheet. Below a toolbar the panel starts at the page's top. */
+.sidebar-sheet .backdrops {
+	position: absolute;
+	top: calc(-1 * var(--page-top));
+	right: auto;
+	width: var(--window-width, 100%);
+	background: var(--backdrop-solid);
+	opacity: 1;
+	transition: none;
+}
+
+.address-in-sidebar .sidebar-sheet .backdrops {
+	top: 0;
+}
+
+.sidebar-right .sidebar-sheet .backdrops {
+	left: auto;
+	right: 0;
+}
+
+/* The page normally casts this shadow onto the theme behind the sidebar. */
+.sidebar-sheet .backdrops::after {
+	content: "";
+	position: absolute;
+	z-index: 2;
+	inset: var(--page-inset) var(--page-right) var(--page-inset) var(--page-left);
+	border-radius: var(--page-radius);
+	corner-shape: round;
+	box-shadow: var(--page-shadow);
+}
+
+.address-unified .sidebar-sheet .backdrops::after {
+	top: var(--page-top);
+}
+
+/* Let the desktop through only once the page has moved out from under the panel. */
+.sidebar-panel.docked.translucent .backdrops {
+	opacity: 0;
+	transition: opacity 150ms ease-out var(--sidebar-duration);
+}
+
+.app.sidebar-panel:not(.docked) .titlebar,
+.sidebar-panel:not(.docked) .sidebar {
+	-webkit-app-region: no-drag;
+}
+
 /* The sidebar's inner edge: drag it to resize, double-click it for the default width. */
 .sidebar-edge {
 	position: fixed;
@@ -620,12 +729,28 @@ ul {
  * not padding: the sidebar comes after the bar and is a drag region, and Windows takes the later one, so
  * a sidebar reaching under the bar would make the bar's buttons above it (the app menus) drag the window.
  */
-.app.address-unified .sidebar {
+.app.address-unified:not(.sidebar-panel) .sidebar {
 	margin-top: 36px;
 }
 
-.app.address-unified .sidebar-edge {
+.app.address-unified:not(.sidebar-panel) .sidebar-edge {
 	top: var(--page-top);
+}
+
+/* The panel starts at 42px. Inline, the 36px unified margin plus 6px pane padding land here too. */
+.sidebar-panel.address-unified .profile-pane {
+	padding-top: 0;
+}
+
+/* Match the inline title row's 44px height when the top bar occupies the first 42px. */
+.sidebar-panel:not(.address-in-sidebar):not(.address-unified) .sidebar {
+	padding-top: 2px;
+}
+
+/* In Top Bar layout the panel starts below this row in both states. */
+.panel-caption {
+	width: var(--sidebar-width);
+	padding-inline: 8px;
 }
 
 /* Align the row with the middle of the native buttons, 25px below the window top. */
@@ -694,7 +819,7 @@ ul {
 	padding-top: 2px;
 }
 
-.app.resizing .top-bar {
+.app:is(.resizing, .width-changed) .top-bar {
 	transition:
 		background-color 200ms,
 		color 200ms;
@@ -2117,7 +2242,7 @@ ul {
 	transition: var(--page-motion);
 }
 
-.app.resizing .split-panes {
+.app:is(.resizing, .width-changed) .split-panes {
 	transition: none;
 }
 
@@ -2369,7 +2494,7 @@ ul {
 	box-shadow: var(--page-shadow);
 }
 
-.app.resizing .empty-page {
+.app:is(.resizing, .width-changed) .empty-page {
 	transition: none;
 }
 

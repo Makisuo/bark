@@ -159,6 +159,10 @@ export const ShellCommand = Schema.TaggedUnion({
 	ResizeSidebar: { width: Schema.Int },
 	EndSidebarResize: {},
 	SetSidebarSide: { side: SidebarSide },
+	SetSidebarAutoHide: { enabled: Schema.Boolean },
+	SetSidebarDelay: { ms: Schema.Int },
+	HoverSidebar: { inside: Schema.Boolean },
+	SidebarSlide: { offset: Schema.Int, finished: Schema.Boolean },
 	/** Makes the profile the active one: the sidebar swiped or its dot was clicked. */
 	SelectProfile: { id: ProfileId },
 	/** Opens the profile's native menu (icon, colour, delete) at `x`, `y`, where it was right-clicked. */

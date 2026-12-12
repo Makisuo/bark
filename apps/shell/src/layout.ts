@@ -54,6 +54,25 @@ export const tabBounds = (
 	}
 }
 
+/** At rest only the window inset takes the pointer. Revealing the panel never changes tabBounds. */
+export const sidebarBounds = (
+	{ width, height }: Size,
+	layout: Pick<LayoutPrefs, "sidebarSide" | "sidebarWidth" | "addressBar">,
+	placement: "Parked" | "Docked" | "Overlay",
+): Bounds => {
+	// Leave navigation and the window controls reachable when they live above the page.
+	// Keep the corner gutter while parked so hovering moves the view without resizing its surface.
+	const panelWidth = layout.sidebarWidth + (placement === "Docked" ? 0 : PAGE_RADIUS)
+	const exposed = placement === "Parked" ? CONTENT_INSET : panelWidth
+	const y = layout.addressBar === "Sidebar" ? 0 : pageTopOf(layout.addressBar)
+	return {
+		x: layout.sidebarSide === "Left" ? exposed - panelWidth : width - exposed,
+		y,
+		width: panelWidth,
+		height: Math.max(0, height - y),
+	}
+}
+
 /**
  * The page's place `area` shared with an extension's side panel, docked at its right, `SIDE_PANEL_WIDTH`
  * wide past a split's gap: the tabs' place, the panel's card (which the UI draws, header and all) from

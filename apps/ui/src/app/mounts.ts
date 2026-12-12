@@ -4,7 +4,7 @@
  * at once on a click, and hiding the extensions that are not pinned.
  */
 import { ProfileId, ShellCommand, SPLIT_GAP, SplitId, TabId } from "@bark/protocol"
-import { Mount } from "@effect/ui"
+import { Component, Mount } from "@effect/ui"
 import { Effect, Match, Queue, Schema, Stream } from "effect"
 import { reducedMotion } from "../motion.ts"
 import { ShellBridge } from "../ShellBridge.ts"
@@ -19,6 +19,53 @@ import {
 	wheel,
 } from "../swipe.ts"
 import { AppMessage } from "./def.ts"
+
+/** Sample only while native traffic lights need to follow the sheet. No separate animation clock. */
+export const TrackSidebarSlide = Mount.make(
+	"TrackSidebarSlide",
+	{ args: { nativeButtons: Schema.Boolean } },
+	(node: HTMLDivElement, initial, changes) =>
+		Effect.gen(function* () {
+			const bridge = yield* ShellBridge
+			let track = initial.nativeButtons
+			let frame = 0
+			let last: number | undefined
+			const report = (finished: boolean) => {
+				const offset = Math.round(node.getBoundingClientRect().x)
+				if (finished || offset !== last)
+					bridge.sendNow(ShellCommand.cases.SidebarSlide.make({ offset, finished }))
+				last = offset
+			}
+			const sample = () => {
+				if (!track) return
+				report(false)
+				frame = requestAnimationFrame(sample)
+			}
+			const transition = (event: TransitionEvent) => {
+				if (event.target !== node || event.propertyName !== "transform") return
+				cancelAnimationFrame(frame)
+				if (event.type === "transitionend") report(true)
+				if (event.type === "transitionrun") sample()
+			}
+			const events = ["transitionrun", "transitionend", "transitioncancel"] as const
+			yield* Effect.acquireRelease(
+				Effect.sync(() => {
+					for (const name of events) node.addEventListener(name, transition)
+				}),
+				() =>
+					Effect.sync(() => {
+						cancelAnimationFrame(frame)
+						for (const name of events) node.removeEventListener(name, transition)
+					}),
+			)
+			yield* Stream.runForEach(changes, (next) =>
+				Effect.sync(() => {
+					track = next.nativeButtons
+				}),
+			).pipe(Effect.forkScoped)
+			return Component.noop
+		}),
+)
 
 /**
  * Follows a drag of the sidebar's edge: the press, how far the pointer has moved since, and the release.

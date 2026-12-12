@@ -26,6 +26,7 @@ import {
 	type BaseWindowConstructorOptions,
 	components,
 	desktopCapturer,
+	screen,
 	type DownloadItem,
 	ipcMain,
 	nativeImage,
@@ -258,6 +259,14 @@ const windowOf = (
 			// compositor also leaves video cadence for the slide, without sending input to the tab.
 			if (process.platform === "darwin")
 				nativeView(chrome).webContents.sendInputEvent({ type: "mouseLeave", x: -1, y: -1 })
+		},
+		pointerInside: (bounds) => {
+			if (process.platform !== "darwin" || !window.isVisible()) return false
+			const origin = window.getContentBounds()
+			const cursor = screen.getCursorScreenPoint()
+			const dx = cursor.x - origin.x - bounds.x
+			const dy = cursor.y - origin.y - bounds.y
+			return dx >= 0 && dx < bounds.width && dy >= 0 && dy < bounds.height
 		},
 		setContentBounds: (bounds) => window.setContentBounds(bounds),
 		isMinimized: () => window.isMinimized(),

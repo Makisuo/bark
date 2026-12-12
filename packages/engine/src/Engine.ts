@@ -366,6 +366,8 @@ export interface HostWindow {
 	readonly contentSize: () => Size
 	/** Where the window's content is on screen, in points. */
 	readonly contentBounds: () => Rectangle
+	/** Checks the pointer against content-relative bounds, including native controls above a view. */
+	readonly pointerInside?: (bounds: Rectangle) => boolean
 	/** Clear the old hover target in the window chrome before changing the page inset. */
 	readonly clearChromeHover?: (chrome: View) => void
 	/** Moves and sizes the window so its content is at `bounds` on screen. */

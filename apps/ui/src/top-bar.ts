@@ -85,13 +85,13 @@ export const barStyle = (color: ThemeColor | null): Record<string, string> => {
 export const addressAnchor = (
 	browser: Pick<
 		BrowserState,
-		"addressBar" | "sidebarVisible" | "sidebarWidth" | "sidebarSide" | "windowButtons"
+		"addressBar" | "sidebarVisible" | "sidebarWidth" | "sidebarSide" | "sidebarFloating" | "windowButtons"
 	>,
 	windowWidth = 1200,
 ): { readonly x: number; readonly bottom: number; readonly detached: boolean } =>
 	Match.value(browser.addressBar).pipe(
 		Match.when("Sidebar", () =>
-			browser.sidebarVisible
+			browser.sidebarVisible || browser.sidebarFloating
 				? {
 						...SIDEBAR_ADDRESS_ANCHOR,
 						x:

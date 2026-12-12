@@ -73,7 +73,13 @@ import {
 	SiteControlsButton,
 	TabNameInput,
 } from "./app/def.ts"
-import { SelectAtOnce, SwipeProfiles, TrackOffScreenTabs, TrackSidebarEdge } from "./app/mounts.ts"
+import {
+	SelectAtOnce,
+	SwipeProfiles,
+	TrackOffScreenTabs,
+	TrackSidebarEdge,
+	TrackSidebarSlide,
+} from "./app/mounts.ts"
 import {
 	droppedOn,
 	DropZone,
@@ -485,6 +491,16 @@ const SidebarEdge = (h: H) =>
 
 const sidebarEasing = `cubic-bezier(${SIDEBAR_EASING.join(",")})`
 
+/** The separate view stays mounted while its contents slide, float and dock. */
+const SidebarSheet = (h: H, model: AppModel) => {
+	const { browser } = model
+	const nativeButtons = browser?.windowButtons === "System" && browser.addressBar === "Sidebar"
+	return h.div
+		.class("sidebar-sheet")
+		.onMount(TrackSidebarSlide({ nativeButtons }))
+		.children(Backdrops(h, browser), Sidebar(h, model))
+}
+
 const Sidebar = (h: H, model: AppModel) => {
 	const browser = model.browser
 	const profiles = browser?.profiles ?? []
@@ -500,7 +516,10 @@ const Sidebar = (h: H, model: AppModel) => {
 			.class("sidebar", dragging && "dragging")
 			.onMount(SelectAtOnce({}))
 			// Hidden, it slides away but stays in the page, out of reach of the pointer and the keyboard.
-			.prop("inert", browser?.sidebarVisible === false)
+			.prop(
+				"inert",
+				browser?.sidebarVisible === false && !(h.props.sidebarPanel && browser.sidebarFloating),
+			)
 			.children(
 				// Room for the traffic lights, or the sidebar's own in full screen, where macOS hides them, and
 				// off macOS, where the system's would sit over the page's top right; with
@@ -509,6 +528,7 @@ const Sidebar = (h: H, model: AppModel) => {
 				// buttons hidden there is nothing here but navigation, and with the address on top the row is
 				// not drawn at all (`.app.no-window-buttons`), so the tabs move up.
 				!unified &&
+					(!h.props.sidebarPanel || addressInSidebar) &&
 					h.div
 						.class("titlebar")
 						.children(
@@ -645,6 +665,7 @@ const AppNoDeps = AppDef.make({
 		dragging: null,
 		dropSlot: null,
 		resizeFrom: null,
+		widthChanged: false,
 		arrangement: "",
 		splitResize: null,
 		copiedLink: false,
@@ -670,15 +691,24 @@ const AppNoDeps = AppDef.make({
 			const dropped =
 				$.model.browser?.overlay?._tag === "SplitDrop" && state.overlay?._tag !== "SplitDrop"
 			const previous = $.model.browser
-			const arrangement = arrangementOf(state)
-			const update = { browser: state, selecting, arrangement }
+			const ownsSidebar = $.props.sidebarPanel === state.sidebarAutoHide
+			const arrangement = ownsSidebar ? arrangementOf(state) : ""
+			const widthChanged =
+				!ownsSidebar &&
+				previous !== null &&
+				previous.sidebarVisible === state.sidebarVisible &&
+				previous.sidebarWidth !== state.sidebarWidth
+			const update = { browser: state, selecting, widthChanged, arrangement }
 			const evolved = $.evolve(dropped ? { ...update, dragging: null, dropSlot: null } : update)
 			const arranged =
-				previous?.activeProfileId === state.activeProfileId && $.model.arrangement !== arrangement
+				ownsSidebar &&
+				previous?.sidebarAutoHide === state.sidebarAutoHide &&
+				previous.activeProfileId === state.activeProfileId &&
+				$.model.arrangement !== arrangement
 					? evolved.viewTransition(["tabs"])
 					: evolved
 			// A tab chosen to rename (Rename Tab…, or a double-click): its name is selected, to type over.
-			const nextTab = state.renamingTab
+			const nextTab = ownsSidebar ? state.renamingTab : null
 			const changed =
 				nextTab === null
 					? $.model.renamingTab === null && $.model.renamedTab === null
@@ -690,7 +720,7 @@ const AppNoDeps = AppDef.make({
 								.evolve({ renamingTab: nextTab, tabName: null, renamedTab: null })
 								.run(HtmlCommand.focus(TabNameInput, silent))
 								.run(HtmlCommand.select(TabNameInput, silent))
-			const next = state.renamingFolder
+			const next = ownsSidebar ? state.renamingFolder : null
 			if (next === null)
 				return $.model.renaming === null && $.model.renamed === null
 					? changed
@@ -773,6 +803,7 @@ const AppNoDeps = AppDef.make({
 			$.run(send(ShellCommand.cases.ShowProfileMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		SwipedToProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
 		ClickedClearToday: ($) => $.run(runAction("ClearToday")),
+		HoveredSidebar: ($, { inside }) => $.run(send(ShellCommand.cases.HoverSidebar.make({ inside }))),
 		ClickedToggleSidebar: ($) => $.run(runAction("ToggleSidebar")),
 		PressedSidebarEdge: ($) =>
 			$.model.browser === null
@@ -913,22 +944,31 @@ const AppNoDeps = AppDef.make({
 	view: (h, model) => {
 		const { browser } = model
 		const { backdrop } = shownTheme(browser)
+		const { sidebarPanel } = h.props
 		const opacity = shownWindowOpacity(browser)
+		const separate = browser?.sidebarAutoHide === true
+		const docked = browser?.sidebarVisible === true
+		const revealed = docked || browser?.sidebarFloating
 		const addressBar = browser?.addressBar
 		const dragStrip = h.div.class("window-drag-strip")
 		const root = h.div
 			.class(
 				"app",
 				backdrop.scheme === "Dark" ? "theme-dark" : "theme-light",
-				browser?.sidebarVisible === false && "sidebar-hidden",
+				!sidebarPanel && browser?.sidebarVisible === false && "sidebar-hidden",
 				browser?.sidebarSide === "Right" && "sidebar-right",
+				sidebarPanel && "sidebar-panel",
+				sidebarPanel && docked && "docked",
+				sidebarPanel && opacity < 1 && "translucent",
+				sidebarPanel && revealed && "revealed",
 				browser !== null && browser.windowButtons !== "System" && "own-buttons",
 				browser?.windowButtons === "Hidden" && "no-window-buttons",
 				addressBar === "Sidebar" && "address-in-sidebar",
 				addressBar === "Unified" && "address-unified",
 				model.resizeFrom !== null && "resizing",
+				model.widthChanged && "width-changed",
 				model.splitResize !== null && "resizing-split",
-				browser?.sidePanel != null && "side-panel-open",
+				!sidebarPanel && browser?.sidePanel != null && "side-panel-open",
 			)
 			.style({
 				...themeStyle(backdrop),
@@ -942,12 +982,25 @@ const AppNoDeps = AppDef.make({
 				"--page-radius": `${PAGE_RADIUS}px`,
 				"--side-panel-room": `${browser?.sidePanel ? browser.sidePanel.frame.width + SPLIT_GAP : 0}px`,
 			})
+		if (sidebarPanel)
+			return root
+				.on("mouseenter", AppMessage.HoveredSidebar({ inside: true }))
+				.on("mouseleave", AppMessage.HoveredSidebar({ inside: false }))
+				.children(
+					separate && SidebarSheet(h, model),
+					docked && SidebarEdge(h),
+					// In the other layouts the panel starts below the top bar.
+					revealed && addressBar === "Sidebar" && dragStrip,
+				)
 		return root.children(
 			Backdrops(h, browser),
 			addressBar === "TopBar" && TopBar(h, model),
 			addressBar === "Unified" && UnifiedBar(h, model),
-			Sidebar(h, model),
-			SidebarEdge(h),
+			separate &&
+				docked &&
+				addressBar === "TopBar" &&
+				h.div.class("titlebar", "panel-caption").children(SidebarButtons(h, browser)),
+			!separate && [Sidebar(h, model), SidebarEdge(h)],
 			h.main
 				.class("content")
 				.children(

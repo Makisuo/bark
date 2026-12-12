@@ -623,7 +623,7 @@ const ThemeEditorNoDeps = ThemeEditorDef.make({
 			)
 			.style({
 				...themeStyle(backdrop),
-				"--page-side": `${browser.sidebarVisible ? browser.sidebarWidth : CONTENT_INSET}px`,
+				"--page-side": `${browser.sidebarVisible || browser.sidebarFloating ? browser.sidebarWidth : CONTENT_INSET}px`,
 				"--page-inset": `${CONTENT_INSET}px`,
 				"--page-top": `${pageTopOf(browser.addressBar)}px`,
 			})

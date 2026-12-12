@@ -52,6 +52,7 @@ export const AppMessage = UiSchema.TaggedEnum({
 	SwipedToProfile: { id: ProfileId },
 	ClickedClearToday: {},
 	ClickedToggleSidebar: {},
+	HoveredSidebar: { inside: Schema.Boolean },
 	PressedSidebarEdge: {},
 	DraggedSidebarEdge: { dx: Schema.Finite },
 	ReleasedSidebarEdge: {},
@@ -141,6 +142,8 @@ export const AppModel = Schema.Struct({
 	dropSlot: Schema.NullOr(DropSlot),
 	/** The sidebar's width when its edge was pressed, while the edge is dragged. */
 	resizeFrom: Schema.NullOr(Schema.Int),
+	/** The main UI follows a width change from the separate panel without easing. */
+	widthChanged: Schema.Boolean,
 	/** The ordering used for tab transitions and off-screen tracking in the view that owns the sidebar. */
 	arrangement: Schema.String,
 	/** The split whose divider right of pane `index` is being dragged, and its shares when it was pressed. */
@@ -182,7 +185,12 @@ export const AppModel = Schema.Struct({
 
 export type AppModel = typeof AppModel.Type
 
-export const AppDef = Html.component({ name: "App", model: AppModel, message: AppMessage })
+export const AppDef = Html.component({
+	name: "App",
+	props: Schema.Struct({ sidebarPanel: Schema.Boolean }),
+	model: AppModel,
+	message: AppMessage,
+})
 
 export type H = Component.Helper<typeof AppDef>
 

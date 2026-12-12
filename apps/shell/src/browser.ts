@@ -1,6 +1,6 @@
 /**
  * The browser: one window holding the UI's view (full size, under everything), the active tab's view
- * (beside the docked sidebar), and, while one is
+ * (beside the docked sidebar), the optional floating sidebar above the page, and, while one is
  * open, the overlay's view over both: the command palette, the site controls, or only around the find bar.
  * Each profile has a persistent session of its own, where its tabs live and Chrome extensions and the
  * Chrome Web Store are installed, and its own tabs, which stay open while another profile is on screen.
@@ -99,6 +99,7 @@ import {
 	PAGE_RADIUS,
 	clearedToday,
 	clampSidebarWidth,
+	clampSidebarDelay,
 	clampWindowOpacity,
 	DEFAULT_PROFILE_ID,
 	DEFAULT_THEME_ID,
@@ -537,6 +538,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const overlayView = uiHost.createUiView()
 		window.addView(overlayView, 0)
+		let sidebarView: View | undefined
+		const sidebarPage = () => sidebarView?.page ?? ui.page
 
 		/** Every profile's tabs. */
 		const tabs = new Map<TabId, OpenTab>()
@@ -887,6 +890,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			activeTabId: profile.activeTabId,
 			sidebarVisible: prefs.sidebarVisible,
 			sidebarSide: prefs.sidebarSide,
+			sidebarAutoHide: prefs.sidebarAutoHide,
+			sidebarDelay: prefs.sidebarDelay,
+			sidebarFloating: sidebar.floating(),
 			sidebarWidth: prefs.sidebarWidth,
 			addressBar: prefs.addressBar,
 			overlay,
@@ -1079,6 +1085,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const sendState = () => {
 			if (tearingDown()) return
 			publishedAt = performance.now()
+			sidebar.dismiss()
 			const snapshot = state()
 			const encoded = encodeState(snapshot)
 			// The icons that state shows are kept; past the limits, the others may go (`favicons.ts`).
@@ -1091,6 +1098,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				overlayView.page.send(Channel.history, encodeHistory(profile.history))
 			}
 			for (const { page } of [ui, overlayView]) page.send(Channel.state, encoded)
+			sidebarView?.page.send(Channel.state, encoded)
 			// Auxiliary windows stay with their original profile when the main window switches.
 			const forOwner = (owner: Profile) =>
 				owner === profile
@@ -1311,7 +1319,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Starts editing the folder's name in the sidebar, which takes the keyboard for it. */
 		const renameFolderLater = (id: FolderId | null) => {
 			renamingFolder = id
-			if (id !== null) ui.page.focus()
+			if (id !== null) sidebarPage().focus()
 			publish()
 		}
 
@@ -1319,7 +1327,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const renameTabLater = (id: TabId) => {
 			if (placeOf(id)?.zone === "Today") return
 			renamingTab = id
-			ui.page.focus()
+			sidebarPage().focus()
 			publish()
 		}
 
@@ -1656,7 +1664,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * page in Peek floats over it, inside the card the overlay draws.
 		 */
 		const stackOverlay = () => {
+			const panel = fullScreenTab === null ? sidebarView : undefined
+			// While dragging a tab, the drop targets cover the page but leave the sidebar on top.
+			if (panel && overlay?._tag !== "SplitDrop") stack(panel)
 			stack(overlayView, overlayShown() ? undefined : 0)
+			if (panel && overlay?._tag === "SplitDrop") stack(panel)
 			if (peek !== null) stack(peek.view)
 		}
 
@@ -1730,14 +1742,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			window,
 			drawnButtons,
 			tearingDown,
+			publish,
 			placeTabs,
 			prefs: () => prefs,
+			panel: () => (fullScreenTab === null ? sidebarView : undefined),
+			heldOpen: () =>
+				renamingTab !== null ||
+				renamingFolder !== null ||
+				overlayExiting ||
+				(overlay !== null && overlay._tag !== "Find"),
 		})
 
 		const layout = () => {
 			const size = window.contentSize()
 			const { width, height } = size
-			sidebar.place(size)
+			// A width-only resize leaves the panel's own viewport unchanged.
+			if (sidebar.place(size)) sidebarView?.page.send(Channel.windowWidth, width)
 			ui.setBounds({ x: 0, y: 0, width, height })
 			// The find bar hangs over the page it searches: in a split, that page's pane. Taking a dragged tab at
 			// the page's edges, the overlay covers only the page: the drag may still land in the sidebar.
@@ -1773,6 +1793,33 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Cycles through the available address bar layouts for this platform. */
 		const switchAddressBar = () => setAddressBar(nextAddressBar(prefs.addressBar, allowUnified))
+
+		/** Auto-hide uses the same native view for the docked sidebar and the hover panel. */
+		const syncSidebar = () => {
+			sidebar.reset()
+			if (prefs.sidebarAutoHide && !sidebarView) {
+				const view = uiHost.createUiView()
+				sidebarView = view
+				window.addView(view)
+				runFork(
+					Effect.andThen(
+						view.ready,
+						Effect.sync(() => {
+							if (!tearingDown() && sidebarView === view)
+								uiHost.loadUi(view, { view: "sidebar" })
+						}),
+					),
+				)
+			}
+			if (sidebarView && !prefs.sidebarAutoHide) {
+				window.removeView(sidebarView)
+				sidebarView.page.close()
+				sidebarView = undefined
+			}
+			sidebarView?.setVisible(fullScreenTab === null)
+			sidebar.place()
+			stackOverlay()
+		}
 
 		const toggleSidebar = () => {
 			window.clearChromeHover?.(ui)
@@ -2131,6 +2178,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlayDeadline.cancel()
 			overlayExiting = false
 			stackOverlay()
+			sidebar.dismiss()
 			arcImport.forget()
 			chromiumImport.forget()
 			// Lowered under the UI's view, it covers the window again, ready for the next overlay.
@@ -3590,6 +3638,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const enterPageFullScreen = (open: OpenTab, view: View) => {
 			if (tearingDown() || !isShown(open.id)) return
 			fullScreenTab = open.id
+			sidebar.reset()
+			sidebarView?.setVisible(false)
 			view.setBorderRadius(0)
 			window.addView(view)
 			stackOverlay()
@@ -3604,6 +3654,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (fullScreenTab !== id) return
 			fullScreenTab = null
 			if (tearingDown()) return
+			sidebarView?.setVisible(true)
 			stackOverlay()
 			tabs.get(id)?.view?.setBorderRadius(PAGE_RADIUS)
 			if (fullScreenForPage && window.isFullScreen()) window.setFullScreen(false)
@@ -4942,8 +4993,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				UninstallExtension: ({ id }) => profile.session.extensions.uninstall(id),
 				SetSidebarSide: ({ side }) => {
 					if (!changeLayout({ sidebarSide: side })) return
+					sidebar.reset()
 					layout()
 				},
+				SetSidebarAutoHide: ({ enabled }) => {
+					if (changeLayout({ sidebarAutoHide: enabled })) syncSidebar()
+				},
+				SetSidebarDelay: ({ ms }) => {
+					if (changeLayout({ sidebarDelay: clampSidebarDelay(ms) })) sidebar.delayChanged()
+				},
+				HoverSidebar: ({ inside }) => sidebar.hover(inside),
+				SidebarSlide: ({ offset, finished }) => sidebar.slide(offset, finished),
 				BeginSidebarResize: () => {
 					if (sidebar.beginResize()) layout()
 				},
@@ -5644,6 +5704,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			fromUiDocument &&
 			(sender === ui.page ||
 				sender === overlayView.page ||
+				sender === sidebarView?.page ||
 				modWindows.has(sender) ||
 				[...littleArcs.values()].some((little) => little.toolbar.page === sender))
 		/** Handles what pages send on `channel`, for as long as the browser runs. */
@@ -5658,6 +5719,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (!fromUi(message)) return
 			// A view that loaded again has nothing yet.
 			if (page === overlayView.page) sentHistory = null
+			if (page === sidebarView?.page) page.send(Channel.windowWidth, window.contentSize().width)
 			publish()
 		})
 		// BOUNDARY: what the UI sent, decoded before use.
@@ -5693,7 +5755,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				closeOverlay()
 			// What is done in the Private profile is not counted.
 			if (!profile.private) Option.map(commandUsage(command.value), telemetry.record)
-			run(command.value)
+			run(page === sidebarView?.page ? sidebar.toWindow(command.value) : command.value)
 		})
 		// BOUNDARY: a page's own report of its media, from its main frame's preload, decoded before use.
 		yield* onMessages(Channel.media, ({ page, fromMainFrame, payload }) => {
@@ -5749,6 +5811,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						// Arc, a detached DevTools or the floating player itself taking the focus does not count;
 						// elsewhere, the focus going to no window of Bark's.
 						Blurred: () => {
+							sidebar.blur()
 							if (leftOnBlur)
 								setImmediate(() => {
 									if (!windowHost.hasFocus()) floatShownVideos()
@@ -5863,6 +5926,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		yield* overlayView.ready
 		uiHost.loadUi(ui)
 		uiHost.loadUi(overlayView, OVERLAY_QUERY)
+		if (prefs.sidebarAutoHide) syncSidebar()
 
 		for (const each of profiles) {
 			yield* tabPersistence.restore(each)
@@ -5958,7 +6022,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				id === "ImportArcThemes" ||
 				(id === "EditTheme" && overlay?._tag !== "ThemeEditor") ||
 				(id === "ShowDownloads" && !(overlay?._tag === "Downloads" && overlay.expanded))
-			if (opening && !prefs.sidebarVisible) toggleSidebar()
+			if (opening && !sidebar.shown()) toggleSidebar()
 			Match.value(id).pipe(
 				Match.when("EditTheme", toggleThemeEditor),
 				Match.when("ImportArcThemes", () => void runFork(importArcThemes)),
