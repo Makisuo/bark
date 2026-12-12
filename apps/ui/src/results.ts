@@ -323,7 +323,7 @@ export const paletteSections = (
 				browser.mods.flatMap<
 					Extract<PaletteItem, { _tag: "ModCommand" | "ModProvider" | "ModView" }>
 				>((mod) => {
-					if (!mod.enabled) return []
+					if (!mod.enabled || mod.hidden?.includes("commands")) return []
 					const control = providerControl(mod)
 					if (control?.action)
 						return [
@@ -334,15 +334,14 @@ export const paletteSections = (
 							}),
 						]
 					return [
-						...(mod.hidden?.includes("commands") ? [] : (mod.manifest.ui?.commands ?? [])).map(
-							(entry) =>
-								PaletteItem.ModView({
-									id: mod.manifest.id,
-									name: mod.manifest.name,
-									command: entry.id,
-									title: entry.title,
-									keywords: entry.keywords ?? [],
-								}),
+						...(mod.manifest.ui?.commands ?? []).map((entry) =>
+							PaletteItem.ModView({
+								id: mod.manifest.id,
+								name: mod.manifest.name,
+								command: entry.id,
+								title: entry.title,
+								keywords: entry.keywords ?? [],
+							}),
 						),
 						...(mod.manifest.commands ?? []).map((command) =>
 							PaletteItem.ModCommand({ ...command, name: mod.manifest.name }),

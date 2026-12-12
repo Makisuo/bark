@@ -59,6 +59,35 @@ it("reviews a starter before installation, toggles it, then asks before removing
 	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)
 })
 
+it("offers the Commands switch for a mod with URL shortcuts and no UI bundle", () => {
+	const sent: Array<ShellCommand> = []
+	return Effect.gen(function* () {
+		const root = yield* TestHost.mount(SettingsNoDeps, {})
+		const manifest = storeManifest("news.hacker", "")
+		if (!manifest) throw new Error("Missing news mod")
+		const state: BrowserState = {
+			...testBrowser,
+			overlay: { _tag: "Settings", section: "Extensions" },
+			mods: [{ manifest, enabled: true, rows: [], status: "Ready" }],
+		}
+		root.send({ _tag: "ChangedBrowserState", state })
+		yield* TestHost.settle
+		Locator.fire(root.get(HtmlLocator.role("radio", { name: "Installed · 1" })), "click")
+		yield* TestHost.settle
+		Locator.fire(root.get(HtmlLocator.role("button", { name: "Commands for Hacker News" })), "click")
+		yield* TestHost.settle
+		expect(sent).toEqual([
+			{
+				_tag: "SetModSurface",
+				profile: state.activeProfileId,
+				id: manifest.id,
+				surface: "commands",
+				visible: false,
+			},
+		])
+	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)
+})
+
 it("composes typed controls with custom markup and keeps their accessible state in sync", () => {
 	const Message = UiSchema.TaggedEnum({ Toggled: {} })
 	const Example = Html.component({

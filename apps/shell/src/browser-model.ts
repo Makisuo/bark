@@ -4,6 +4,7 @@
  */
 import {
 	type Boost,
+	type ExtensionInstall,
 	DEFAULT_PROFILE_ID,
 	type HistoryEntry,
 	type LiveFolder,
@@ -51,6 +52,8 @@ export interface Profile {
 	readonly dir: string
 	/** Its cookies, storage and extensions, in the engine. */
 	readonly session: Session
+	/** Store progress and failures belong to the session that requested the install. */
+	extensionInstall: ExtensionInstall | null
 	/**
 	 * What it holds while it is in the browser: its session's listeners, and what hears its extensions
 	 * change. A child of the browser's scope, closed when the profile is deleted or, the Private one, closed.

@@ -119,6 +119,10 @@ export const ONE_PASSWORD_MOD: ModManifest = {
 export const ModSurface = Schema.Literals(["sidebar", "toolbar", "littleArc", "newTab", "commands"])
 export type ModSurface = typeof ModSurface.Type
 
+/** URL shortcuts and interactive commands share the Commands switch. */
+export const hasModSurface = (manifest: ModManifest, surface: ModSurface) =>
+	Boolean(manifest.ui?.[surface] || (surface === "commands" && manifest.commands))
+
 export const InstalledMod = Schema.Struct({
 	manifest: ModManifest,
 	enabled: Schema.Boolean,

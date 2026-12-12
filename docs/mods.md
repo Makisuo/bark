@@ -323,7 +323,8 @@ windows, so a large payload would add copying and parsing work to unrelated upda
 values like settings, progress or a selected ID. Keep large feed results out of shared state.
 
 Bark saves the enabled switch and hidden views in the profile independently of the state mode.
-Hiding **Commands** also removes context-menu entries and closes detached views.
+Hiding **Commands** removes both URL shortcuts and interactive commands from the palette,
+removes context-menu entries and closes detached views.
 
 ### Compose a Tessera screen
 

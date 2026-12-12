@@ -229,6 +229,24 @@ describe("multi-view mods", () => {
 			).toBe(true)
 		}
 	})
+	it("keeps Commands hidden when an update replaces interactive commands with links", () =>
+		Effect.gen(function* () {
+			const host = yield* makeModHost({
+				initial: [{ enabled: true, manifest }],
+				publish: () => undefined,
+				changed: () => undefined,
+			})
+			const { id } = manifest
+			host.show(id, "commands", false)
+			host.save({ ...headlines, id })
+			expect(savedMods.read(savedMods.write(host.views()))[0]?.hidden).toEqual(["commands"])
+			host.show(id, "commands", true)
+			expect(host.find(id)?.hidden).toEqual([])
+			host.show(id, "commands", false)
+			expect(host.find(id)?.hidden).toEqual(["commands"])
+			host.save({ ...forecast, id })
+			expect(host.find(id)?.hidden).toBeUndefined()
+		}).pipe(Effect.scoped, Effect.runPromise))
 	it("binds shared state to an enabled installation and persists only user placements", () =>
 		Effect.gen(function* () {
 			const files: Array<string> = []

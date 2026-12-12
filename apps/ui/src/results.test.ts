@@ -416,6 +416,7 @@ describe("Bark mod commands", () => {
 				manifestVersion: 1 as const,
 				id: "tracker",
 				name: "Counter",
+				commands: [{ title: "Pomodoro guide", url: "https://example.org/" }],
 				ui: {
 					source: "start()",
 					commands: [{ id: "log", title: "Log a session", height: 160, keywords: ["pomodoro"] }],
@@ -426,7 +427,7 @@ describe("Bark mod commands", () => {
 			status: "Ready" as const,
 		}
 		const state: BrowserState = { ...browser, mods: [mod] }
-		expect(labels("pomodoro", "Bark mods", state)).toEqual(["Log a session"])
+		expect(labels("pomodoro", "Bark mods", state).sort()).toEqual(["Log a session", "Pomodoro guide"])
 		expect(
 			labels("pomodoro", "Bark mods", { ...state, mods: [{ ...mod, hidden: ["commands"] }] }),
 		).toEqual([])

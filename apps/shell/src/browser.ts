@@ -719,7 +719,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		>()
 		/** Asked of the system at launch, after Make Default Browser and whenever the window comes back. */
 		let defaultBrowser = yield* desktop.isDefaultBrowser
-		let extensionInstall: ExtensionInstall | null = null
 		/** The Pinned folder whose name the sidebar is editing. */
 		let renamingFolder: FolderId | null = null
 		/** The Favorite or Pinned tab whose name the sidebar is editing. */
@@ -878,7 +877,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				private: each.private,
 			})),
 			activeProfileId: profile.id,
-			mods: withProviderState(profile.mods.views(), profile.session.extensions, extensionInstall),
+			mods: withProviderState(
+				profile.mods.views(),
+				profile.session.extensions,
+				profile.extensionInstall,
+			),
 			tabs: tabsOf(profile),
 			activeTabId: profile.activeTabId,
 			sidebarVisible: prefs.sidebarVisible,
@@ -891,7 +894,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			extensions: profile.session.extensions
 				.list()
 				.map(({ id, name, version }) => ({ id, name, version, pinned: profile.pinned.has(id) })),
-			extensionInstall,
+			extensionInstall: profile.extensionInstall,
 			downloads: downloads.list(),
 			supportsExtensions: engine.capabilities.extensions,
 			themes: allThemes(themes),
@@ -1086,7 +1089,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							...snapshot,
 							activeProfileId: owner.id,
 							themeId: owner.themeId,
-							mods: owner.mods.views(),
+							extensionInstall: owner.extensionInstall,
+							mods: withProviderState(
+								owner.mods.views(),
+								owner.session.extensions,
+								owner.extensionInstall,
+							),
 						})
 			for (const { toolbar, owner } of littleArcs.values())
 				toolbar.page.send(Channel.state, forOwner(owner))
@@ -3206,14 +3214,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/**
 		 * Installs an extension from the Chrome Web Store in the profile on screen, for Settings, which shows
 		 * how it goes from `extensionInstall`. It asks first, as the store's own button does, and a cancelled
-		 * install leaves nothing to show. One at a time; an id already installed changes nothing.
+		 * install leaves nothing to show. One at a time per profile; an id already installed changes nothing.
 		 */
 		const installExtensionFromSettings = (id: string) => {
-			if (extensionInstall?._tag === "Installing" || profile.session.extensions.has(id)) return
-			extensionInstall = ExtensionInstall.cases.Installing.make({ id })
+			const owner = profile
+			if (owner.extensionInstall?._tag === "Installing" || owner.session.extensions.has(id)) return
+			owner.extensionInstall = ExtensionInstall.cases.Installing.make({ id })
 			publish()
 			void runFork(
-				profile.session.extensions.install(id, { ask: true }).pipe(
+				owner.session.extensions.install(id, { ask: true }).pipe(
 					Effect.match({
 						onSuccess: (): ExtensionInstall | null => null,
 						onFailure: ({ cause }): ExtensionInstall | null =>
@@ -3223,7 +3232,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							}),
 					}),
 					Effect.map((next) => {
-						extensionInstall = next
+						owner.extensionInstall = next
 						if (!tearingDown()) publish()
 					}),
 				),
@@ -5161,6 +5170,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				icon,
 				dir,
 				session: profileSession,
+				extensionInstall: null,
 				scope,
 				order: [],
 				pinnedTree: [],
