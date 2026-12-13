@@ -49,7 +49,7 @@ export const SIDE_PANEL_METHODS = [
 ] as const
 export type SidePanelMethod = (typeof SIDE_PANEL_METHODS)[number]
 
-/** Which way a page goes in its history, for the mouse's back and forward buttons. */
+/** Which way a page goes in its history: the mouse's back and forward buttons, and macOS's swipe. */
 export type HistoryDirection = "Back" | "Forward"
 
 /** Whether a page's message is a `HistoryDirection`: the preload that sends it runs sandboxed, without Schema. */

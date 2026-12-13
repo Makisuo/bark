@@ -215,12 +215,22 @@ const windowOf = (window: BaseWindow, linuxTransparent: boolean): HostWindow => 
 				]
 				// SAFETY: none of these listeners reads the arguments Electron gives its event.
 				for (const [name, listener] of listening) window.on(name as "closed", listener)
-				return listening
+				// macOS's swipe gesture (`swipeWithEvent:`). Electron's "left" is AppKit's positive delta, which
+				// Chrome and Safari take as going back.
+				const swiped = (_event: Electron.Event, direction: string) => {
+					if (direction === "left")
+						Queue.offerUnsafe(queue, WindowEvent.SwipedHistory({ direction: "Back" }))
+					if (direction === "right")
+						Queue.offerUnsafe(queue, WindowEvent.SwipedHistory({ direction: "Forward" }))
+				}
+				window.on("swipe", swiped)
+				return { listening, swiped }
 			}),
-			(listening) =>
+			({ listening, swiped }) =>
 				Effect.sync(() => {
 					// SAFETY: as above.
 					for (const [name, listener] of listening) window.off(name as "closed", listener)
+					window.off("swipe", swiped)
 				}),
 		),
 	)

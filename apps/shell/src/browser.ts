@@ -754,7 +754,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const tabIdOf = (contents: Page) => tabOfContents.get(contents.id)
 
-		/** The mouse's back and forward buttons act on the page under the pointer. */
+		/** The mouse's back and forward buttons act on the page under the pointer, macOS's swipe on the active tab. */
 		const goInHistory = (contents: Page | undefined, direction: HistoryDirection) => {
 			if (contents === undefined || contents.isDestroyed()) return
 			Match.value(direction).pipe(
@@ -5741,6 +5741,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							refreshDefaultBrowser()
 						},
 						Maximized: () => undefined,
+						SwipedHistory: ({ direction }) => goInHistory(active(), direction),
 					}),
 				),
 			"The window's event",

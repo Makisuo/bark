@@ -297,6 +297,7 @@ export const makeView = (
 			Key: () => {},
 			Size: () => {},
 			FullScreen: () => {},
+			Swipe: () => {},
 			Resource: () => {},
 			Result: () => {},
 			Shortcut: () => {},

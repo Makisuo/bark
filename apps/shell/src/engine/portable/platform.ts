@@ -300,6 +300,7 @@ export const portablePlatform = (
 									full ? WindowEvent.EnteredFullScreen() : WindowEvent.LeftFullScreen(),
 								)
 							},
+							Swipe: ({ direction }) => bus.emit(WindowEvent.SwipedHistory({ direction })),
 							Size: ({ width, height }) => {
 								bounds = { ...bounds, width, height }
 								resizing.forEach((listener) => listener())

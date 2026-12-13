@@ -41,7 +41,7 @@ describe("Browser with no Electron runtime", () => {
 			}),
 		))
 
-	it("goes back and forward on the mouse's buttons in their page", () =>
+	it("goes back and forward on a swipe in the active tab, and on the mouse's buttons in their page", () =>
 		withBrowser((browser, memory) =>
 			Effect.gen(function* () {
 				const twice = (site: string) =>
@@ -55,8 +55,21 @@ describe("Browser with no Electron runtime", () => {
 					})
 				const clicked = yield* twice("clicked")
 				const shown = yield* twice("shown")
+				const window = memory.commands.find((command) => command.op === "window")!
+				const swipe = (direction: "Back" | "Forward") =>
+					memory.emit({ _tag: "Swipe", id: window.id, direction })
 				const button = (payload: unknown) =>
 					memory.emit({ _tag: "Message", id: clicked.id, channel: Channel.historyButton, payload })
+
+				swipe("Back")
+				yield* Effect.yieldNow
+				expect([shown.url(), clicked.url()]).toEqual([
+					"https://shown.example/",
+					"https://clicked.example/next",
+				])
+				swipe("Forward")
+				yield* Effect.yieldNow
+				expect(shown.url()).toBe("https://shown.example/next")
 
 				button("Sideways")
 				yield* Effect.yieldNow

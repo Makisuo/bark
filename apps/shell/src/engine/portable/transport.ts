@@ -60,6 +60,8 @@ export const Event = Schema.TaggedUnion({
 	Size: { id, width: Schema.Finite, height: Schema.Finite },
 	Key: { id, active: Schema.Boolean },
 	FullScreen: { id, value: Schema.Boolean },
+	/** macOS's swipe to go back or forward over the window (`WindowEvent.SwipedHistory`). */
+	Swipe: { id, direction: Schema.Literals(["Back", "Forward"]) },
 	Message: { id, channel: Schema.String, payload: Schema.Unknown },
 	Result: { id, value: Schema.Unknown, error: Schema.optionalKey(Schema.String) },
 	Resource: { id, url: Schema.String },

@@ -337,6 +337,11 @@ export type WindowEvent = Data.TaggedEnum<{
 	Hidden: {}
 	EnteredFullScreen: {}
 	LeftFullScreen: {}
+	/**
+	 * macOS's swipe to go back or forward: a trackpad set to swipe between pages with three fingers, or a
+	 * mouse's back and forward buttons sent as gestures (Logi Options+ does).
+	 */
+	SwipedHistory: { readonly direction: HistoryDirection }
 	/** The window is gone; its stream ends after this. */
 	Closed: {}
 }>

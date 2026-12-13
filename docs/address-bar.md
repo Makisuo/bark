@@ -23,7 +23,9 @@ in Settings ▸ General, or from the palette) and kept in `layout.json`:
 
 Back and Forward are also ⌘[ and ⌘], and a mouse's back and forward buttons over a page, from any frame of
 it. As in Chrome, a page that cancels the button's release (`preventDefault` on `mouseup`) keeps the button
-for itself (`apps/shell/src/media-preload.ts`).
+for itself (`apps/shell/src/media-preload.ts`). On macOS a swipe to go back or forward does the same for the
+active tab, as in Safari and Chrome: a trackpad set to swipe between pages with three fingers, or a mouse
+whose buttons Logi Options+ sends as Back and Forward gestures (`SwipedHistory`).
 
 With no tab on screen, the page's place is a blank tab with a field that opens the palette, and Reopen
 Closed Tab when there is one.
