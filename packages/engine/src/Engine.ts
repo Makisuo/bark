@@ -23,6 +23,7 @@ import type {
 	SitePermission,
 	WindowTranslucency,
 } from "@bark/protocol"
+import type { HistoryDirection } from "@bark/protocol/channels"
 import { Context, Data, Effect, type Option, Schema, type Scope, Stream } from "effect"
 import type { MenuItem } from "./Desktop.ts"
 
@@ -153,6 +154,8 @@ export type PageEvent = Data.TaggedEnum<{
 	OpenedWindow: { readonly popup: Page }
 	/** A mouse button went down in the page. */
 	MouseDown: {}
+	/** The mouse's back or forward button was released over the page, which did not keep it for itself. */
+	HistoryButton: { readonly direction: HistoryDirection }
 	Focused: {}
 	EnteredFullScreen: {}
 	LeftFullScreen: {}

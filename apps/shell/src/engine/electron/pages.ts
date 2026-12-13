@@ -21,7 +21,7 @@ import {
 	PageId,
 	ScriptFailed,
 } from "@bark/engine"
-import { Channel } from "@bark/protocol/channels"
+import { Channel, isHistoryDirection } from "@bark/protocol/channels"
 import { knownPage, registerPage } from "./natives.ts"
 
 /** ERR_ABORTED: the load was stopped, or became a download. */
@@ -221,6 +221,14 @@ const eventsOf = (contents: WebContents): Stream.Stream<PageEvent> =>
 			)
 			yield* listen(contents, "did-create-window", (popup: Electron.BrowserWindow) =>
 				emit(PageEvent.OpenedWindow({ popup: pageOf(popup.webContents) })),
+			)
+			// BOUNDARY: the mouse's back or forward button, from any frame of the page (`media-preload.ts`).
+			const historyButton = (_event: Electron.IpcMainEvent, direction: unknown) => {
+				if (isHistoryDirection(direction)) emit(PageEvent.HistoryButton({ direction }))
+			}
+			yield* Effect.acquireRelease(
+				Effect.sync(() => contents.ipc.on(Channel.historyButton, historyButton)),
+				() => Effect.sync(() => contents.ipc.off(Channel.historyButton, historyButton)),
 			)
 			yield* listen(
 				contents,

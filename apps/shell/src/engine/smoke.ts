@@ -1,5 +1,5 @@
 import { Engine } from "@bark/engine"
-import { Effect, Schedule } from "effect"
+import { Effect, Option, Schedule } from "effect"
 import { Browser } from "../browser.ts"
 
 /** End-to-end browsing contract for a native host, using offline documents. */
@@ -31,6 +31,43 @@ export const verifyBrowser = (start: number) =>
 		if (title !== "Second" || !page.canGoBack()) return yield* Effect.die("Navigation failed")
 		page.goBack()
 		while (page.title() !== "First" || page.isLoading()) yield* Effect.sleep(20)
+		// The mouse's back and forward buttons, pressed as a mouse does (`media-preload.ts`).
+		if (Option.isSome(page.devTools)) {
+			const devTools = page.devTools.value
+			const attached = devTools.isAttached()
+			if (!attached) yield* devTools.attach
+			const press = (button: "back" | "forward") =>
+				Effect.forEach(
+					["mousePressed", "mouseReleased"] as const,
+					(type) =>
+						devTools.send("Input.dispatchMouseEvent", {
+							type,
+							button,
+							buttons: type === "mousePressed" ? (button === "back" ? 8 : 16) : 0,
+							clickCount: 1,
+							x: 10,
+							y: 10,
+						}),
+					{ discard: true },
+				)
+			const showing = (name: string) =>
+				Effect.sync(() => page.title() === name && !page.isLoading()).pipe(
+					Effect.repeat({ schedule: Schedule.spaced(20), until: (shown) => shown }),
+					Effect.timeoutOrElse({
+						duration: "5 seconds",
+						orElse: () => Effect.die(`The mouse's history button did not reach ${name}`),
+					}),
+				)
+			yield* press("forward")
+			yield* showing("Second")
+			yield* press("back")
+			yield* showing("First")
+			yield* page.run("addEventListener('mouseup', (event) => event.preventDefault()); true")
+			yield* press("forward")
+			yield* Effect.sleep(300)
+			if (page.title() !== "First") return yield* Effect.die("A cancelled history button navigated")
+			if (!attached) devTools.detach()
+		}
 		const isolated = yield* page.run("typeof window.bark")
 		if (isolated !== "undefined") return yield* Effect.die("Privileged bridge in web tab")
 		if ((yield* Engine).capabilities.isolatedWorlds) {
@@ -62,7 +99,7 @@ export const verifyBrowser = (start: number) =>
 		while (!page.isDestroyed()) yield* Effect.sleep(10)
 		console.log(
 			(yield* Engine).version +
-				" smoke passed: both UI views, UI command, tab, DOM, back, isolation, sidebar selection and close in " +
+				" smoke passed: both UI views, UI command, tab, DOM, back, mouse history buttons, isolation, sidebar selection and close in " +
 				Math.round(performance.now() - start) +
 				"ms",
 		)

@@ -21,6 +21,10 @@ in Settings ▸ General, or from the palette) and kept in `layout.json`:
   Settings ▸ General ▸ Show window buttons is off, see [Settings](settings.md#window-buttons)); Favorites
   start flush with the page's top edge and hiding the sidebar leaves the bar steady.
 
+Back and Forward are also ⌘[ and ⌘], and a mouse's back and forward buttons over a page, from any frame of
+it. As in Chrome, a page that cancels the button's release (`preventDefault` on `mouseup`) keeps the button
+for itself (`apps/shell/src/media-preload.ts`).
+
 With no tab on screen, the page's place is a blank tab with a field that opens the palette, and Reopen
 Closed Tab when there is one.
 

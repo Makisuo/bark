@@ -124,6 +124,7 @@ import {
 	type ToastKind,
 	ThemeId as ThemeIdSchema,
 } from "@bark/protocol"
+import type { HistoryDirection } from "@bark/protocol/channels"
 import {
 	Clock,
 	Context,
@@ -752,6 +753,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let renamingTab: TabId | null = null
 
 		const tabIdOf = (contents: Page) => tabOfContents.get(contents.id)
+
+		/** The mouse's back and forward buttons act on the page under the pointer. */
+		const goInHistory = (contents: Page | undefined, direction: HistoryDirection) => {
+			if (contents === undefined || contents.isDestroyed()) return
+			Match.value(direction).pipe(
+				Match.when("Back", () => contents.canGoBack() && contents.goBack()),
+				Match.when("Forward", () => contents.canGoForward() && contents.goForward()),
+				Match.exhaustive,
+			)
+		}
 
 		const tabOf = ({ id, zone }: Placed, open: OpenTab, folder: FolderId | null): Tab => {
 			const contents = live(open)
@@ -3763,6 +3774,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Effect.sync(() => {
 							if (!isDriven(open.id)) focusPane(open.id)
 						}),
+					HistoryButton: ({ direction }) => Effect.sync(() => goInHistory(contents, direction)),
 					Focused: () => Effect.sync(() => focusPane(open.id)),
 					EnteredFullScreen: () => Effect.sync(() => enterPageFullScreen(open, view)),
 					LeftFullScreen: () => Effect.sync(() => leavePageFullScreen(open.id)),

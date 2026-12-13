@@ -1,5 +1,5 @@
 import { Deferred, Effect, Option } from "effect"
-import { Channel } from "@bark/protocol/channels"
+import { Channel, isHistoryDirection } from "@bark/protocol/channels"
 import {
 	CaptureFailed,
 	type Frame,
@@ -275,6 +275,13 @@ export const makeView = (
 					}),
 				),
 			Message: (event) => {
+				// BOUNDARY: the mouse's back or forward button, from a web page's preload.
+				if (
+					profile !== null &&
+					event.channel === Channel.historyButton &&
+					isHistoryDirection(event.payload)
+				)
+					bus.emit(PageEvent.HistoryButton({ direction: event.payload }))
 				if (
 					profile === null &&
 					(event.channel === Channel.command || event.channel === Channel.ready)

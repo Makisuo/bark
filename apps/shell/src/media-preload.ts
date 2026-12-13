@@ -1,9 +1,10 @@
 /**
- * The tabs' preload, for the sidebar's media player: it tells the shell what the page is playing, from
+ * The tabs' preload. For the sidebar's media player, it tells the shell what the page is playing, from
  * its Media Session, and runs the player's buttons through the handlers the page gave the session, or,
  * for play and pause without one, on the media elements it has seen play. Every page of a profile's
  * session runs it, sandboxed, bundled to one CommonJS file. Only the main frame reports Media Session
- * metadata. All frames report activity that would be lost if the tab went to sleep.
+ * metadata. All frames report activity that would be lost if the tab went to sleep, and the mouse's back
+ * and forward buttons.
  *
  * The page's session lives in the page's own world, so `watchMedia` runs there, before the page's
  * scripts: it wraps the session's setters to hear the metadata, the playback state and the action
@@ -12,7 +13,7 @@
  * BOUNDARY: the report crosses to the shell as the page shaped it; the shell decodes it with
  * `MediaReport` from `@bark/protocol`.
  */
-import { Channel } from "@bark/protocol/channels"
+import { Channel, type HistoryDirection } from "@bark/protocol/channels"
 import { contextBridge, ipcRenderer } from "electron"
 
 /** The player's buttons, as the Media Session names their actions. */
@@ -355,3 +356,25 @@ listenCapture((active) => {
 	capturing = active
 	reportActivity()
 })
+
+/**
+ * The mouse's back and forward buttons (`MouseEvent.button` 3 and 4), from whichever frame is under the
+ * pointer. Chrome turns their release into going back or forward in its browser layer, which Electron
+ * leaves out. As in Chrome, a page that cancels the release (a drawing app using the buttons itself) keeps
+ * them: the check waits until the event has reached the page's listeners.
+ */
+const HISTORY_BUTTONS = new Map<number, HistoryDirection>([
+	[3, "Back"],
+	[4, "Forward"],
+])
+window.addEventListener(
+	"mouseup",
+	(event) => {
+		const direction = HISTORY_BUTTONS.get(event.button)
+		if (direction === undefined || !event.isTrusted) return
+		setTimeout(() => {
+			if (!event.defaultPrevented) ipcRenderer.send(Channel.historyButton, direction)
+		})
+	},
+	true,
+)

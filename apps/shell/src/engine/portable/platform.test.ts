@@ -41,6 +41,38 @@ describe("Browser with no Electron runtime", () => {
 			}),
 		))
 
+	it("goes back and forward on the mouse's buttons in their page", () =>
+		withBrowser((browser, memory) =>
+			Effect.gen(function* () {
+				const twice = (site: string) =>
+					Effect.gen(function* () {
+						const page = browser.contentsOf(
+							browser.openTab(`https://${site}.example/`, true, "Today"),
+						)!
+						yield* Effect.yieldNow
+						yield* page.loadAndWait(`https://${site}.example/next`)
+						return page
+					})
+				const clicked = yield* twice("clicked")
+				const shown = yield* twice("shown")
+				const button = (payload: unknown) =>
+					memory.emit({ _tag: "Message", id: clicked.id, channel: Channel.historyButton, payload })
+
+				button("Sideways")
+				yield* Effect.yieldNow
+				expect(clicked.url()).toBe("https://clicked.example/next")
+				button("Back")
+				yield* Effect.yieldNow
+				expect([clicked.url(), shown.url()]).toEqual([
+					"https://clicked.example/",
+					"https://shown.example/next",
+				])
+				button("Forward")
+				yield* Effect.yieldNow
+				expect(clicked.url()).toBe("https://clicked.example/next")
+			}),
+		))
+
 	it("names one WebKit store per profile and browser folder", () => {
 		const store = storeIdOf("/profiles/bark", "default")
 		expect(store).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)

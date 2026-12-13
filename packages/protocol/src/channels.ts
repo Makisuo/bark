@@ -16,6 +16,8 @@ export const Channel = {
 	 * the shell to bring the tab and the window forward. Electron does nothing with the button itself.
 	 */
 	backToTab: "bark:back-to-tab",
+	/** A frame of a page saying the mouse's back or forward button was released over it (`HistoryDirection`). */
+	historyButton: "bark:history-button",
 	/** The active profile's browsing history, to the command palette's view while it is open. */
 	history: "bark:history",
 	/**
@@ -46,6 +48,13 @@ export const SIDE_PANEL_METHODS = [
 	"getLayout",
 ] as const
 export type SidePanelMethod = (typeof SIDE_PANEL_METHODS)[number]
+
+/** Which way a page goes in its history, for the mouse's back and forward buttons. */
+export type HistoryDirection = "Back" | "Forward"
+
+/** Whether a page's message is a `HistoryDirection`: the preload that sends it runs sandboxed, without Schema. */
+export const isHistoryDirection = (value: unknown): value is HistoryDirection =>
+	value === "Back" || value === "Forward"
 
 /** What `Channel.tabActivity` answers; a tab Bark does not know is inactive, in window -1. */
 export interface TabActivity {
