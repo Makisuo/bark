@@ -50,7 +50,7 @@ import { join } from "node:path"
 import { Asked, appNameOf, appSchemeOf, askedFor } from "../../permissions.ts"
 import { makeIsUiDocument } from "../../ui-document.ts"
 import { manifestIcon } from "../../extension-manifest.ts"
-import { NAVIGATIONS, withClientHints } from "../../client-hints.ts"
+import { NAVIGATIONS, clientHintsExtension, withClientHints } from "../../client-hints.ts"
 import { chromeUserAgent } from "../../user-agent.ts"
 import { MenuItem } from "@bark/engine/desktop"
 import { floatPictureInPicture } from "./floating-pip.ts"
@@ -113,6 +113,8 @@ const MEDIA_PRELOAD = join(import.meta.dirname, "media-preload.cjs")
 const EXTENSION_PRELOAD = join(import.meta.dirname, "extension-preload.cjs")
 /** `chrome.sidePanel` for the extensions (`side-panel-preload.ts`), before the library freezes `chrome`. */
 const SIDE_PANEL_PRELOAD = join(import.meta.dirname, "side-panel-preload.cjs")
+/** Where, in the app's data, each profile keeps Bark's own client hints extension (`clientHintsExtension`). */
+const CLIENT_HINTS_DIRECTORY = "Bark Client Hints"
 /** How long a Web Bluetooth request scans before the devices found are offered. */
 const BLUETOOTH_SCAN_MS = 2_000
 
@@ -477,10 +479,13 @@ const createSession = (fs: FileSystem.FileSystem) => (options: SessionOptions, h
 		}
 		const onSession = listen(native)
 		const onWorker = listen(native.serviceWorkers)
+		/** Bark's own client hints extension in this session, which the extensions it lists leave out. */
+		let clientHintsId: string | undefined
 		yield* Effect.addFinalizer(() =>
 			Effect.sync(() => {
 				for (const remove of removers) remove()
 				for (const preload of preloads) native.unregisterPreloadScript(preload)
+				if (clientHintsId !== undefined) native.extensions.removeExtension(clientHintsId)
 				native.webRequest.onBeforeSendHeaders(null)
 				native.setPermissionRequestHandler(null)
 				native.setPermissionCheckHandler(null)
@@ -492,11 +497,40 @@ const createSession = (fs: FileSystem.FileSystem) => (options: SessionOptions, h
 		)
 		native.setUserAgent(chromeUserAgent(native.getUserAgent()))
 		const major = Number.parseInt(process.versions.chrome, 10)
-		native.webRequest.onBeforeSendHeaders(NAVIGATIONS, (details, callback) =>
-			callback({
-				requestHeaders: withClientHints(details.url, details.requestHeaders, major, process.platform),
-			}),
-		)
+		// Any `session.webRequest` listener turns off the extensions' `chrome.webRequest` and
+		// `declarativeNetRequest` in the session (see `client-hints.ts`), so a profile's session gets its
+		// hints from a rule of Bark's own. A Private profile's, in memory, keeps the listener: Electron loads
+		// no extensions in it ("Extensions cannot be loaded in a temporary session").
+		if (options.storage === "Memory")
+			native.webRequest.onBeforeSendHeaders(NAVIGATIONS, (details, callback) =>
+				callback({
+					requestHeaders: withClientHints(
+						details.url,
+						details.requestHeaders,
+						major,
+						process.platform,
+					),
+				}),
+			)
+		else {
+			// Each profile has its own copy, so none reads files another is writing.
+			const directory = join(app.getPath("userData"), CLIENT_HINTS_DIRECTORY, options.profile)
+			clientHintsId = yield* Effect.gen(function* () {
+				yield* fs.makeDirectory(directory, { recursive: true })
+				for (const [name, text] of Object.entries(clientHintsExtension(major, process.platform)))
+					yield* fs.writeFileString(join(directory, name), text)
+				return yield* Effect.tryPromise({
+					try: () => native.extensions.loadExtension(directory),
+					catch: (cause) => new SessionFailed({ cause }),
+				})
+			}).pipe(
+				Effect.map(({ id }) => id),
+				// The session still browses, without the hints: Cloudflare's check may refuse it.
+				Effect.catch((error) =>
+					Effect.as(Effect.logError("Client hints could not be set up", error), undefined),
+				),
+			)
+		}
 		preloads.push(native.registerPreloadScript({ type: "frame", filePath: MEDIA_PRELOAD }))
 
 		/** The window each tab was added in, which the extensions are told it is in. */
@@ -668,8 +702,11 @@ const createSession = (fs: FileSystem.FileSystem) => (options: SessionOptions, h
 					)
 					.pipe(Effect.asVoid),
 			list: () =>
-				native.extensions.getAllExtensions().map(({ id, name, version }) => ({ id, name, version })),
-			has: (id) => native.extensions.getExtension(id) !== null,
+				native.extensions
+					.getAllExtensions()
+					.filter(({ id }) => id !== clientHintsId)
+					.map(({ id, name, version }) => ({ id, name, version })),
+			has: (id) => id !== clientHintsId && native.extensions.getExtension(id) !== null,
 			icon: (id, size) => {
 				const extension = native.extensions.getExtension(id)
 				const file = extension === null ? null : manifestIcon(extension.manifest, size)

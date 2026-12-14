@@ -3,8 +3,15 @@
  * every request to a secure origin. Electron leaves Chromium's client hints delegate out, so the
  * browser process adds none to navigations: a page's own fetches carry them, but the document and its
  * frames arrive without. Cloudflare's challenge, and its Turnstile widget in a frame, read a Chrome user
- * agent with no hints as a bot and refuse the browser. The tabs' session adds them back to navigations,
- * with the same values the page reads from `navigator.userAgentData`.
+ * agent with no hints as a bot and refuse the browser. Bark adds them back to navigations, with the same
+ * values the page reads from `navigator.userAgentData`.
+ *
+ * A profile's session adds them with a `declarativeNetRequest` rule of a built-in extension
+ * (`clientHintsExtension`), not with `session.webRequest`: in Electron, any `session.webRequest` listener
+ * on a session turns off Chromium's extension request handling for it, so every extension's
+ * `chrome.webRequest` events and `declarativeNetRequest` rules stop (Okta's plugin and uBlock Origin Lite
+ * among them). A Private profile's session, in memory, where Electron loads no extensions at all, keeps
+ * the listener (`withClientHints`).
  */
 
 /**
@@ -71,3 +78,65 @@ export const withClientHints = (
 		"sec-ch-ua-platform": `"${chPlatform}"`,
 	}
 }
+
+/** The hints a desktop Chrome on `platform` sends: those `withClientHints` adds to a Chrome request. */
+const desktopHints = (major: number, platform: NodeJS.Platform) => [
+	{ header: "sec-ch-ua", value: secChUa(major) },
+	{ header: "sec-ch-ua-mobile", value: "?0" },
+	{ header: "sec-ch-ua-platform", value: `"${platformName(platform)}"` },
+]
+
+/** The origins `trustworthy` accepts, as an RE2 pattern for a rule's `regexFilter`. */
+const TRUSTWORTHY_URL = String.raw`^(https://|http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?/)`
+
+/** The id of the one rule the built-in extension keeps. */
+const CLIENT_HINTS_RULE_ID = 1
+
+/**
+ * The `declarativeNetRequest` rule that sets the hints on secure page and frame loads (`NAVIGATIONS`). A
+ * rule cannot read the request's user agent, so unlike `withClientHints` it sets the desktop hints on
+ * every such load, even one under an emulated phone's user agent (`control/devices.ts`), and over hints
+ * the request already has.
+ */
+export const clientHintsRule = (major: number, platform: NodeJS.Platform) => ({
+	id: CLIENT_HINTS_RULE_ID,
+	priority: 1,
+	action: {
+		type: "modifyHeaders",
+		requestHeaders: desktopHints(major, platform).map(({ header, value }) => ({
+			header,
+			operation: "set",
+			value,
+		})),
+	},
+	condition: { regexFilter: TRUSTWORTHY_URL, resourceTypes: ["main_frame", "sub_frame"] },
+})
+
+/**
+ * The files of the built-in extension that keeps `clientHintsRule`. Electron reads no static rulesets
+ * (`declarative_net_request.rule_resources`) from an unpacked extension, so its worker sets the rule as a
+ * dynamic one: Chromium keeps those with the session and applies them as the extension loads, before the
+ * worker runs again to bring them up to date.
+ */
+export const clientHintsExtension = (
+	major: number,
+	platform: NodeJS.Platform,
+): Readonly<Record<"manifest.json" | "worker.js", string>> => ({
+	"manifest.json": JSON.stringify(
+		{
+			name: "Bark Client Hints",
+			description: "Sends Chrome's client hints with page loads.",
+			version: "1",
+			manifest_version: 3,
+			permissions: ["declarativeNetRequest"],
+			host_permissions: ["<all_urls>"],
+			background: { service_worker: "worker.js" },
+		},
+		null,
+		"\t",
+	),
+	"worker.js": `chrome.declarativeNetRequest.updateDynamicRules(${JSON.stringify({
+		removeRuleIds: [CLIENT_HINTS_RULE_ID],
+		addRules: [clientHintsRule(major, platform)],
+	})})\n`,
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { secChUa, withClientHints } from "./client-hints.ts"
+import { clientHintsExtension, clientHintsRule, secChUa, withClientHints } from "./client-hints.ts"
 
 describe("secChUa", () => {
 	it("matches the brand list Chromium sends for each major version", () => {
@@ -46,5 +46,50 @@ describe("withClientHints", () => {
 		)
 		expect(androidChrome["sec-ch-ua-mobile"]).toBe("?1")
 		expect(androidChrome["sec-ch-ua-platform"]).toBe(`"Android"`)
+	})
+})
+
+describe("clientHintsRule", () => {
+	it("sets the hints withClientHints adds to a desktop Chrome navigation", () => {
+		const rule = clientHintsRule(156, "darwin")
+		expect(
+			Object.fromEntries(rule.action.requestHeaders.map(({ header, value }) => [header, value])),
+		).toEqual(withClientHints("https://example.com/", {}, 156, "darwin"))
+		expect(rule.action.requestHeaders).toEqual([
+			{ header: "sec-ch-ua", operation: "set", value: `"Not:A-Brand";v="8", "Chromium";v="156"` },
+			{ header: "sec-ch-ua-mobile", operation: "set", value: "?0" },
+			{ header: "sec-ch-ua-platform", operation: "set", value: `"macOS"` },
+		])
+		expect(clientHintsRule(156, "win32").action.requestHeaders[2]?.value).toBe(`"Windows"`)
+		expect(clientHintsRule(156, "linux").action.requestHeaders[2]?.value).toBe(`"Linux"`)
+		expect(rule.condition.resourceTypes).toEqual(["main_frame", "sub_frame"])
+	})
+
+	it("matches the origins Chromium sends hints to, and no others", () => {
+		const matches = (url: string) =>
+			new RegExp(clientHintsRule(156, "linux").condition.regexFilter).test(url)
+		expect(matches("https://example.com/")).toBe(true)
+		expect(matches("http://localhost:3000/app")).toBe(true)
+		expect(matches("http://127.0.0.1/")).toBe(true)
+		expect(matches("http://[::1]:8080/")).toBe(true)
+		expect(matches("http://example.com/")).toBe(false)
+		expect(matches("http://localhost.example.com/")).toBe(false)
+		expect(matches("http://127.0.0.1.example.com/")).toBe(false)
+	})
+})
+
+describe("clientHintsExtension", () => {
+	it("is a worker that keeps the rule as a dynamic one", () => {
+		const files = clientHintsExtension(156, "win32")
+		const manifest: unknown = JSON.parse(files["manifest.json"])
+		expect(manifest).toMatchObject({
+			manifest_version: 3,
+			permissions: ["declarativeNetRequest"],
+			background: { service_worker: "worker.js" },
+		})
+		const prefix = "chrome.declarativeNetRequest.updateDynamicRules("
+		expect(files["worker.js"].startsWith(prefix)).toBe(true)
+		const update: unknown = JSON.parse(files["worker.js"].slice(prefix.length, -2))
+		expect(update).toEqual({ removeRuleIds: [1], addRules: [clientHintsRule(156, "win32")] })
 	})
 })

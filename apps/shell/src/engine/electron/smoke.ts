@@ -2,6 +2,7 @@ import { checkSecurityKey } from "./security-key-smoke.ts"
 import type { ExtensionPopup } from "@bark/engine"
 import { join } from "node:path"
 import { mkdirSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
 import { profilePartition, privatePartition } from "./partition.ts"
 import { app, session } from "electron"
 import { Effect, Layer } from "effect"
@@ -77,6 +78,87 @@ const verify = Effect.gen(function* () {
 	while (yield* ui.run("!!document.querySelector('.extension-action')")) yield* Effect.sleep(30)
 	console.log("Electron extension smoke passed: load, pin, title, click, popup and unload")
 
+	// Pages still send Chrome's client hints, and an extension's `chrome.webRequest` and
+	// `declarativeNetRequest` still work beside them: Electron turns both off in a session that has a
+	// `session.webRequest` listener (`client-hints.ts`).
+	const heard: Array<{ path: string; hints: string | undefined; rule: string | undefined }> = []
+	const server = createServer((request, response) => {
+		const headers = request.headers
+		heard.push({
+			path: request.url ?? "",
+			hints: headers["sec-ch-ua"]?.toString(),
+			rule: headers["x-bark-smoke"]?.toString(),
+		})
+		response.setHeader("content-type", "text/html")
+		response.end("<title>Hints</title>")
+	})
+	const port = yield* Effect.promise(
+		() =>
+			new Promise<number>((resolve) =>
+				server.listen(0, "127.0.0.1", () => {
+					const address = server.address()
+					resolve(typeof address === "object" && address !== null ? address.port : 0)
+				}),
+			),
+	)
+	const requestsFixture = join(profile, "requests")
+	mkdirSync(requestsFixture)
+	writeFileSync(
+		join(requestsFixture, "manifest.json"),
+		JSON.stringify({
+			name: "Bark requests",
+			manifest_version: 3,
+			version: "1.0",
+			permissions: ["webRequest", "declarativeNetRequest"],
+			host_permissions: ["<all_urls>"],
+			background: { service_worker: "worker.js" },
+		}),
+	)
+	// The worker reports what it heard to the page's server, by a request of its own that it does not see.
+	writeFileSync(
+		join(requestsFixture, "worker.js"),
+		`const report = (event, url) => { if (new URL(url).pathname === "/hints") fetch(new URL("/heard/" + event, url)) }
+		chrome.webRequest.onBeforeSendHeaders.addListener(({ url }) => report("onBeforeSendHeaders", url), { urls: ["<all_urls>"] })
+		chrome.webRequest.onHeadersReceived.addListener(({ url }) => report("onHeadersReceived", url), { urls: ["<all_urls>"] })
+		chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [1], addRules: [{ id: 1, priority: 1,
+			action: { type: "modifyHeaders", requestHeaders: [{ header: "x-bark-smoke", operation: "set", value: "rule" }] },
+			condition: { urlFilter: "/hints", resourceTypes: ["main_frame"] } }] }).then(() => fetch("http://127.0.0.1:${port}/heard/ready"))`,
+	)
+	const requests = yield* Effect.promise(() => extensions.loadExtension(requestsFixture))
+	const ownSession = session.fromPartition(profilePartition(browser.session().profile))
+	// Electron starts the worker as the extension loads; asked again it may answer that it failed.
+	yield* Effect.tryPromise(() => ownSession.serviceWorkers.startWorkerForScope(requests.url)).pipe(
+		Effect.ignore,
+	)
+	if (
+		browser
+			.session()
+			.extensions.list()
+			.some(({ name }) => name === "Bark Client Hints")
+	)
+		return yield* Effect.die("Bark's client hints extension listed as the user's")
+	const until = (wanted: ReadonlyArray<string>) =>
+		Effect.gen(function* () {
+			while (!wanted.every((path) => heard.some((each) => each.path === path))) yield* Effect.sleep(30)
+		}).pipe(
+			Effect.timeoutOrElse({
+				duration: "10 seconds",
+				orElse: () => Effect.die(`Extension requests not heard: ${JSON.stringify(heard)}`),
+			}),
+		)
+	// Its listeners and rule are in place once it says so.
+	yield* until(["/heard/ready"])
+	const hintsTab = browser.openTab(`http://127.0.0.1:${port}/hints`, true, "Today")
+	yield* until(["/hints", "/heard/onBeforeSendHeaders", "/heard/onHeadersReceived"])
+	const load = heard.find((each) => each.path === "/hints")
+	if (load?.hints === undefined) return yield* Effect.die("Page load without client hints")
+	if (load.rule !== "rule") return yield* Effect.die("Extension's declarativeNetRequest rule not applied")
+	browser.close(hintsTab)
+	extensions.removeExtension(requests.id)
+	console.log(
+		"Electron extension requests smoke passed: client hints, declarativeNetRequest and webRequest events",
+	)
+
 	const panelFixture = join(profile, "panel")
 	mkdirSync(panelFixture)
 	writeFileSync(
@@ -114,6 +196,13 @@ const verify = Effect.gen(function* () {
 	while (!browser.privateOnScreen()) yield* Effect.sleep(15)
 	if (panelView() || browser.state().sidePanel !== null)
 		return yield* Effect.die("Public side panel visible in private profile")
+	// The Private profile, which borrows the extensions, gets its hints the same way.
+	const privateTab = browser.openTab(`http://127.0.0.1:${port}/private`, true, "Today")
+	yield* until(["/private"])
+	if (heard.find((each) => each.path === "/private")?.hints === undefined)
+		return yield* Effect.die("Private page load without client hints")
+	browser.close(privateTab)
+	server.close()
 	const temporary = session.fromPartition(privatePartition(browser.session().profile))
 	const listeners = temporary.listenerCount("will-download")
 	if (!listeners) return yield* Effect.die("Missing download subscription")
