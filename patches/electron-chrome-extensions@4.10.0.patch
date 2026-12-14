@@ -13,10 +13,45 @@ Changes to electron-chrome-extensions 4.10.0 (the same in dist/cjs and dist/esm)
 - Side panels (BrowserActionAPI.activateClick, browser/impl.d.ts) give Bark first chance to handle
   a toolbar click without a popup. The hook checks the router's listener map so an extension with
   its own action.onClicked handler keeps the click unless it opted into opening the panel.
+- WebRequest (chrome-extension-api.preload.js): drop the preload's chrome.webRequest override. It
+  replaced Electron's native onHeadersReceived with a library event the main process never emits, so
+  an extension's onHeadersReceived listeners (Okta's OAuth redirect catch) never fired.
+- Tab constants (chrome-extension-api.preload.js): chrome.tabs gets Chrome's TAB_ID_NONE and
+  TAB_INDEX_NONE (-1), which Electron's chrome.tabs lacks. Okta's plugin builds its
+  declarativeNetRequest session rules with tabIds: [chrome.tabs.TAB_ID_NONE], and undefined there
+  throws as its worker starts.
 
-diff --git a/node_modules/electron-chrome-extensions/.bun-tag-f1ff054d23087173 b/.bun-tag-f1ff054d23087173
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/dist/chrome-extension-api.preload.js b/dist/chrome-extension-api.preload.js
+index 67d3be4b5026069ec4ae73c1fc6e661f8a19098e..36b999677f2ba3d58c83aff71f34f0de31bc8c82 100644
+--- a/dist/chrome-extension-api.preload.js
++++ b/dist/chrome-extension-api.preload.js
+@@ -462,6 +462,9 @@
+           factory: (base) => {
+             const api = {
+               ...base,
++              // Chrome's constants, which Electron's own chrome.tabs leaves out.
++              TAB_ID_NONE: -1,
++              TAB_INDEX_NONE: -1,
+               create: invokeExtension2("tabs.create"),
+               executeScript: async function(arg1, arg2, arg3) {
+                 if (typeof arg1 === "object") {
+@@ -526,14 +529,8 @@
+             };
+           }
+         },
+-        webRequest: {
+-          factory: (base) => {
+-            return {
+-              ...base,
+-              onHeadersReceived: new ExtensionEvent("webRequest.onHeadersReceived")
+-            };
+-          }
+-        },
++        // No webRequest override: the library's own onHeadersReceived event was never emitted by the
++        // main process, so it hid Electron's native chrome.webRequest.onHeadersReceived, which works.
+         windows: {
+           factory: (base) => {
+             return {
 diff --git a/dist/cjs/browser-action.js b/dist/cjs/browser-action.js
 index c20b7dc693640cd0e809aa7c8904e804ed8fcb97..26c23e686d68928d07e4dea35edb41a3b956b838 100644
 --- a/dist/cjs/browser-action.js
