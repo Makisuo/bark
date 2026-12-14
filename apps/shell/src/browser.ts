@@ -6217,6 +6217,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			privateOnScreen: () => profile.private,
 			/** Whether the tab is the Private profile's, which agents cannot see. */
 			isPrivateTab: (id: TabId) => tabs.get(id)?.profile.private === true,
+			/**
+			 * Whether the group exists and is visible to agents, including an empty group just made by
+			 * `createGroup` before its first tab arrives (which `groupsShown()` omits from the sidebar).
+			 */
+			hasAgentGroup: (id: GroupId) => {
+				const group = groups.find((each) => each.id === id)
+				return (
+					group !== undefined && !group.tabs.some((tab) => tabs.get(tab)?.profile.private === true)
+				)
+			},
 			window,
 			activateExtension,
 			onPopup: (listener: (session: Session, popup: ExtensionPopup, scope: Scope.Scope) => void) => {

@@ -468,7 +468,7 @@ export const serveControl = Effect.gen(function* () {
 				yield* enterBrowser(client.id, "tab_open")
 				yield* outsidePrivate
 				const resolved = yield* allowedUrl(url)
-				if (group !== undefined && !browser.agentState().groups.some((each) => each.id === group))
+				if (group !== undefined && !browser.hasAgentGroup(group))
 					return yield* fail("NotAvailable", `No group ${group}`)
 				const tab = browser.openTab("about:blank", background !== true, zone ?? "Today")
 				if (group !== undefined) browser.addToGroup(group, [tab])
@@ -538,7 +538,7 @@ export const serveControl = Effect.gen(function* () {
 				Effect.andThen(visibleTabs(tabs)),
 				Effect.andThen(
 					Effect.suspend(() =>
-						browser.agentState().groups.some((each) => each.id === group)
+						browser.hasAgentGroup(group)
 							? Effect.sync(() => browser.addToGroup(group, tabs))
 							: Effect.fail(fail("NotAvailable", `No group ${group}`)),
 					),
@@ -553,7 +553,7 @@ export const serveControl = Effect.gen(function* () {
 			enterBrowser(client.id, "group_close").pipe(
 				Effect.andThen(
 					Effect.suspend(() =>
-						browser.agentState().groups.some((each) => each.id === group)
+						browser.hasAgentGroup(group)
 							? Effect.sync(() => browser.closeGroup(group))
 							: Effect.fail(fail("NotAvailable", `No group ${group}`)),
 					),
