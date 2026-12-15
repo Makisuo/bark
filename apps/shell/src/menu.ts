@@ -333,7 +333,18 @@ export const installMenu = Effect.gen(function* () {
 			},
 			extensionsSubmenu,
 			// Labelled, as every menu here is, for the unified top bar to open it by name (`popupAppMenu`).
-			{ role: "windowMenu", label: "Window" },
+			{
+				role: "windowMenu",
+				label: "Window",
+				// Off macOS Electron's default Close Window takes Ctrl+W away from Close Tab.
+				submenu: mac
+					? undefined
+					: [
+							{ role: "minimize" },
+							{ role: "zoom" },
+							{ role: "close", accelerator: "Ctrl+Shift+W" },
+						],
+			},
 			{
 				role: "help",
 				label: "Help",
