@@ -26,7 +26,7 @@
  *
  * The wrappers are Proxies of the native functions, with their names, lengths and source text, and the
  * page's own promise from `update` is left unhandled for the page: the script watches a promise of its own.
- * A playback tells once. After Cra's `WidevineSignal`.
+ * A playback tells once.
  *
  * BOUNDARY: a page can call the binding itself, so the shell decodes what it says with `WidevineFailure`,
  * and only ever asks the person (`browser.ts`).

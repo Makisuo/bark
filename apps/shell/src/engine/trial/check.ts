@@ -43,7 +43,7 @@ export const CHECK_COOKIES = {
  * answers the licence request with a working key, `play('bad')` with one the CDM refuses, as a streaming
  * service's licence server refuses a Chromium without Verified Media Path, `play('none')` never answers and
  * `play('close')` gives up as SoundCloud's player does; each says what happened. `engine()` says which engine
- * shows the page. After Cra's `clearkey.html`.
+ * shows the page.
  */
 export const CHECK_WIDEVINE = {
 	path: "/widevine",

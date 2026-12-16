@@ -32,8 +32,7 @@ quality, and every one of them serves FairPlay to Safari. So with both engines i
 ([engines](engines.md#pages-in-chromium)), their players open in WebKit, which plays FairPlay, and a tab
 whose Widevine fails in Chromium asks whether to open its page there. WebKit's pages say they are Safari
 (`Version/<Safari's version> Safari/605.1.15`, `safariToken` in `PageEngine.swift`), since the services
-choose their DRM by browser. The rules are in [`site-engines.ts`](../apps/shell/src/site-engines.ts), after
-Cra's `ProtectedMediaSites`.
+choose their DRM by browser. The rules are in [`site-engines.ts`](../apps/shell/src/site-engines.ts).
 
 - **The services' players** open in WebKit: `open.spotify.com`, `netflix.com`, `primevideo.com`,
   `disneyplus.com`, `max.com`, `hbomax.com`, `tv.apple.com`, `music.apple.com`, `hulu.com`, `peacocktv.com`,
@@ -103,7 +102,7 @@ Cra's `ProtectedMediaSites`.
   asks, and the Private profile keeps nothing, so it offers This Time only. So does a mixed site (below),
   and a page of a site that already opens in WebKit but is in Chromium (a tab open before its site was
   kept there, or a link or a server's redirect that took it there: Bark does not yet stop a Chromium page's
-  own navigation to a WebKit site, as Cra does), whose rule stays as it was. A tab that closes before it is
+  own navigation to a WebKit site), whose rule stays as it was. A tab that closes before it is
   answered, or a page that keeps itself with "Leave this site?", moves nothing. The default profile's
   choices start from the file Bark kept for every profile before (`site-engines.json` in its data folder),
   which is read and no longer written.

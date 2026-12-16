@@ -35,7 +35,7 @@ const AMAZON_STORES: ReadonlyArray<string> = [
  * subdomains, or a host and a path, which also needs the address's path to be that path or under it.
  * Players only, not whole domains: other sites send their "Sign in with Spotify/Tidal/Deezer" through
  * `accounts.spotify.com`, `login.tidal.com` and `connect.deezer.com`, and a sign-in has to finish in the
- * engine it started in. The list is Cra's (`ProtectedMediaSites.defaultHosts`).
+ * engine it started in.
  */
 const DRM_SITES: ReadonlyArray<string> = [
 	"open.spotify.com",

@@ -29,7 +29,7 @@ describe("Site engines", () => {
 		["https://notnetflix.com", "Chromium"],
 		["not a url", "Chromium"],
 		["file:///Users/me/netflix.com", "Chromium"],
-		// The services Cra adds: players, not the domains other sites sign in through.
+		// The services' players, not the domains other sites sign in through.
 		["https://open.spotify.com/track/1", "WebKit"],
 		["https://accounts.spotify.com/login", "Chromium"],
 		["https://spotify.com", "Chromium"],
