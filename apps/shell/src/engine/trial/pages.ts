@@ -1213,6 +1213,7 @@ export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* 
 	yield* Effect.sleep(300)
 	if (browser.state().overlay !== null)
 		return yield* Effect.die("Bark opened its find bar for a ⌘F the page kept")
+	console.log("The page kept ⌘F and ⌘P, and Bark's find bar stayed shut")
 
 	// Left alone, the same key is Bark's.
 	yield* kept.run(`(()=>{window.barkKeeps=false;return true})()`)
@@ -1220,6 +1221,7 @@ export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* 
 	yield* until("⌘F the page left to open Bark's find bar", () => browser.state().overlay?._tag === "Find")
 	type("\u{1b}", 53)
 	yield* until("Escape to close the find bar", () => browser.state().overlay === null)
+	console.log("⌘F the page left opened Bark's find bar")
 	yield* kept.run(`(()=>{window.barkKeeps=true;window.barkKept=[];return true})()`)
 	click(kept, 80, 40)
 	yield* Effect.sleep(200)
@@ -1233,8 +1235,10 @@ export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* 
 		return false
 	})
 	type("q", 12, "⌘")
+	console.log("Pressing ⌘Q, which the check holds")
 	yield* until("⌘Q to ask to quit", () => quitAsked)
 	holdQuit = false
+	console.log("⌘Q asked to quit though the page would keep it")
 
 	// ⌘W closes the tab, though the page would keep it.
 	type("w", 13, "⌘")
