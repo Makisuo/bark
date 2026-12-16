@@ -152,6 +152,11 @@ interface Declared {
 	readonly scope: Span
 }
 
+const IMPORTED = /^Import(Default|Namespace)?Specifier$/
+
+/** The module an import's name comes from, kept by the name's own node. */
+const importedFrom = new WeakMap<Node, string>()
+
 /** Every declaration of the file, by the names it binds. */
 const declarationsOf = (program: Node) => {
 	const found = new Map<string, Array<Declared>>()
@@ -161,8 +166,14 @@ const declarationsOf = (program: Node) => {
 				? bound(node.id)
 				: (node.type === "FunctionDeclaration" || node.type === "ClassDeclaration") && isNode(node.id)
 					? bound(node.id)
-					: []
+					: IMPORTED.test(node.type)
+						? bound(node.local)
+						: []
 		if (names.length === 0) return
+		// An import's name, by itself and its module: another name in the same import is not read.
+		const declaration = around.at(-1)
+		if (IMPORTED.test(node.type) && isNode(declaration?.source))
+			importedFrom.set(node, String(declaration.source.value))
 		const scope =
 			[...around].reverse().find((each) => /^(Program|BlockStatement|StaticBlock)$/.test(each.type)) ??
 			program
@@ -184,18 +195,47 @@ const readNames = (node: Node) => {
 
 const inside = (inner: Span, outer: Span) => inner.start >= outer.start && inner.end <= outer.end
 
+/** The calls that run around a test, in the file or a `describe` that holds it. */
+const HOOKS = new Set(["beforeEach", "afterEach", "beforeAll", "afterAll"])
+
 /**
- * What a pinned test depends on in its own file, beside itself: each declaration it reads that is seen
- * from it (a helper, a fixture's value, a `describe`'s constant), and theirs in turn, in source order.
+ * The hooks that run around `statement`: each `beforeEach`, `afterEach`, `beforeAll` or `afterAll` called
+ * at the top of the file or of a block that holds it, as a `describe`'s.
+ */
+const hooksOf = (statement: Node, program: Node) => {
+	let blocks: ReadonlyArray<Node> = []
+	walk(program, (node, around) => {
+		if (node === statement) blocks = around.filter((each) => /^(Program|BlockStatement)$/.test(each.type))
+	})
+	return blocks.flatMap((block) =>
+		(Array.isArray(block.body) ? block.body : []).filter(
+			(each): each is Node =>
+				isNode(each) &&
+				each.type === "ExpressionStatement" &&
+				isNode(each.expression) &&
+				each.expression.type === "CallExpression" &&
+				isNode(each.expression.callee) &&
+				each.expression.callee.type === "Identifier" &&
+				HOOKS.has(String(each.expression.callee.name)),
+		),
+	)
+}
+
+/**
+ * What a pinned test depends on in its own file, beside itself: the hooks that run around it, each
+ * declaration it or they read that is seen from it (a helper, a fixture's value, a `describe`'s
+ * constant, an import), and theirs in turn, in source order.
  */
 const supportOf = (statement: Node, program: Node) => {
 	const declared = declarationsOf(program)
-	const taken = new Set<Node>()
-	const queue: Array<Node> = [statement]
+	const hooks = hooksOf(statement, program)
+	const taken = new Set<Node>(hooks)
+	const queue: Array<Node> = [statement, ...hooks]
+	const within = (node: Node) => inside(node, statement) || hooks.some((hook) => inside(node, hook))
 	for (let reader = queue.shift(); reader !== undefined; reader = queue.shift())
 		for (const name of readNames(reader))
 			for (const { node, scope } of declared.get(name) ?? [])
-				if (!taken.has(node) && !inside(node, statement) && inside(reader, scope)) {
+				if (!taken.has(node) && !within(node) && inside(reader, scope)) {
 					taken.add(node)
 					queue.push(node)
 				}
@@ -227,7 +267,7 @@ const fixturesOf = (file: string, nodes: ReadonlyArray<Node>, { files }: Context
 	return [...found].sort()
 }
 
-/** A pinned test's hash: its code, the code it reads in its file, and the fixtures they name. */
+/** A pinned test's hash: its code, the hooks around it, the code and imports they read, and the fixtures they name. */
 const digest = (
 	file: string,
 	source: string,
@@ -238,7 +278,12 @@ const digest = (
 ) => {
 	const support = supportOf(statement, program)
 	const hash = createHash("sha256").update(normalized(source, statement, comments))
-	for (const node of support) hash.update("\n--\n" + normalized(source, node, comments))
+	for (const node of support)
+		hash.update(
+			"\n--\n" +
+				normalized(source, node, comments) +
+				(importedFrom.has(node) ? ` from ${JSON.stringify(importedFrom.get(node))}` : ""),
+		)
 	for (const fixture of fixturesOf(file, [statement, ...support], context))
 		hash.update(`\n-- ${fixture}\n` + (context.read(fixture) ?? "(missing)"))
 	return hash.digest("hex").slice(0, 12)

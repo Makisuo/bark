@@ -1,10 +1,10 @@
 # Tests that prove a closed issue's or a crash's fix (scripts/promises.ts). Each line: issue or crash ID,
 # test, hash of its code. Change a line only when the promise changes on purpose: regenerate with
 # `bun run check:promises --update` and say in the commit which issue's behaviour changes and why.
-crash-closed-tab-twice	apps/shell/src/engine/portable/platform.test.ts::closes a tab whose page closed itself, and takes a close that arrives after as nothing	21d5214ef640
-crash-closed-tab-twice	packages/browser-state/src/tabs.test.ts::changes nothing when the tab is already gone, so closing twice is harmless	f077b1c305ae
-feedback#1	apps/ui/src/fuzzy.test.ts::scores a text the same whatever was scored before it	9976ad32e88b
-feedback#1	apps/ui/src/fuzzy.test.ts::scores texts longer than any before them	96d9434b0d89
-feedback#1	apps/ui/src/results.test.ts::finds the best pages of a full history as each letter is typed	3d98219f94a1
-feedback#2	apps/shell/src/chromium-import.test.ts::counts the bookmarks Chrome keeps in the signed-in account (AccountBookmarks), not only the local ones	87afd5d1f83e
-feedback#2	apps/shell/src/chromium.test.ts::brings the account's bookmarks into the same folders as the local ones	c3980a9d8f46
+crash-closed-tab-twice	apps/shell/src/engine/portable/platform.test.ts::closes a tab whose page closed itself, and takes a close that arrives after as nothing	8e759ae2f0a5
+crash-closed-tab-twice	packages/browser-state/src/tabs.test.ts::changes nothing when the tab is already gone, so closing twice is harmless	41bc3fc763f7
+feedback#1	apps/ui/src/fuzzy.test.ts::scores a text the same whatever was scored before it	b1d9942ca2b3
+feedback#1	apps/ui/src/fuzzy.test.ts::scores texts longer than any before them	543dde362e38
+feedback#1	apps/ui/src/results.test.ts::finds the best pages of a full history as each letter is typed	d2bde26adcf0
+feedback#2	apps/shell/src/chromium-import.test.ts::counts the bookmarks Chrome keeps in the signed-in account (AccountBookmarks), not only the local ones	7a1d7aec4c2a
+feedback#2	apps/shell/src/chromium.test.ts::brings the account's bookmarks into the same folders as the local ones	bad595333bec

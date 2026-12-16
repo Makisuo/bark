@@ -24,8 +24,14 @@ it("counts the bookmarks Chrome keeps in the signed-in account (AccountBookmarks
 The tag goes above an `it`, `test` or `describe` call, where the whole block is the promise, or above a
 trial check (`export const checkSomething = Effect.fn(…)`). One line may name several issues.
 [`tests/promises.lock`](../tests/promises.lock) records each tagged test with a hash of its code, with
-comments and whitespace left out. [`scripts/promises.ts`](../scripts/promises.ts) fails, in CI and in
-`bun run check:promises`, when any of these happens without the lock regenerated:
+comments and whitespace left out. The hash also takes in what the test depends on in its file:
+
+- the declarations it reads (helpers, constants), and theirs in turn,
+- the imports it reads, each with the module it comes from,
+- the `beforeEach`, `afterEach`, `beforeAll` and `afterAll` hooks around it, at the top of the file or
+  in a `describe` that holds it, and what they read,
+- the fixture files any of these names. [`scripts/promises.ts`](../scripts/promises.ts) fails, in CI and in
+  `bun run check:promises`, when any of these happens without the lock regenerated:
 
 - a tagged test changes, is renamed, is deleted or loses its tag,
 - a new tagged test appears,

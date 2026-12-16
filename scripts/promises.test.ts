@@ -120,6 +120,60 @@ it("another", () => { ${other} })
 		expect(hash("[1, 2]", "", "{}")).toBe(plain)
 	})
 
+	it("hashes the imports the test reads, by their module, and not the others beside them", () => {
+		const source = (imports: string) => `import { describe, expect, it } from "vitest"
+${imports}
+// promise: #4
+it("keeps the order", () => {
+	expect(order()).toEqual([1, 2])
+})
+`
+		const hash = (imports: string) => findPromises(file, source(imports)).promises[0]?.hash
+		const plain = hash(`import { order, other } from "./order.ts"`)
+		expect(hash(`import { order, other } from "./order-v2.ts"`)).not.toBe(plain)
+		expect(hash(`import { first as order, other } from "./order.ts"`)).not.toBe(plain)
+		expect(hash(`import { order, another } from "./order.ts"`)).toBe(plain)
+	})
+
+	it("hashes the hooks that run around the test, in its file and its describes, and not others", () => {
+		const source = (
+			top: string,
+			inner: string,
+			beside: string,
+		) => `import { beforeEach, describe, expect, it } from "vitest"
+const store = { items: [] as Array<number> }
+const fill = () => store.items.push(1)
+${top}
+describe("orders", () => {
+	${inner}
+	// promise: #4
+	it("keeps the order", () => {
+		expect(store.items).toEqual([1])
+	})
+})
+describe("others", () => {
+	${beside}
+	it("other", () => {})
+})
+`
+		const hash = (top: string, inner: string, beside: string) =>
+			findPromises(file, source(top, inner, beside)).promises[0]?.hash
+		const plain = hash("", "", "")
+		expect(hash("beforeEach(() => { store.items = [] })", "", "")).not.toBe(plain)
+		expect(hash("", "beforeEach(fill)", "")).not.toBe(plain)
+		expect(hash("", "afterEach(() => fill())", "")).not.toBe(plain)
+		expect(hash("", "", "beforeEach(fill)")).toBe(plain)
+		// A hook's helper is read too.
+		const withHook = (fill: string) =>
+			findPromises(
+				file,
+				source("", "beforeEach(fill)", "").replace("const fill = () => store.items.push(1)", fill),
+			).promises[0]?.hash
+		expect(withHook("const fill = () => store.items.push(2)")).not.toBe(
+			withHook("const fill = () => store.items.push(1)"),
+		)
+	})
+
 	it("refuses a file whose other test is `.only`, which would keep the pinned one from running", () => {
 		const { problems } = findPromises(file, tagged("") + `it.only("alone", () => {})\n`)
 		expect(problems.map((each) => each.message)).toEqual([
