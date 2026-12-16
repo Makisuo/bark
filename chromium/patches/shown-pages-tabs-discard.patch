@@ -1,0 +1,29 @@
+Bark: an extension does not discard a page that is on screen. Ported from Cra's
+cra-shown-pages-tabs-discard.patch (MIT).
+
+Every page of a Bark window is a tab of its Browser (cef-bark-tabs.patch), and
+only the focused one is Chrome's active tab. A tab manager that skips the active
+tab (chrome.tabs.discard) discarded the other pane of a split view, or Little
+Arc's page, which then stayed white. A page on screen, even covered, is not
+discarded; a hidden one still is, and loads again when it is shown.
+
+diff --git a/chrome/browser/extensions/api/tabs/tabs_api.cc b/chrome/browser/extensions/api/tabs/tabs_api.cc
+index fa19033..6442704 100644
+--- a/chrome/browser/extensions/api/tabs/tabs_api.cc
++++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
+@@ -3096,6 +3096,15 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+     TabListInterface* tab_list = TabListInterface::From(browser_window);
+     CHECK(tab_list);
+ 
++    // Bark: every page Bark shows is a tab of its window's Browser (cef-bark-tabs.patch), and only the focused one is its
++    // active tab, so a tab manager that skips the active tab discarded a split view's other pane or Little Arc's page,
++    // which then stayed white (Cra #811). A page on screen, even covered, isn't discarded; a hidden
++    // one still is, and loads again when it's shown, as in Chrome.
++    if (contents->GetVisibility() != content::Visibility::HIDDEN) {
++      return RespondNow(Error(ErrorUtils::FormatErrorMessage(
++          tabs_constants::kCannotDiscardTab, base::NumberToString(tab_id))));
++    }
++
+     contents = tab_list->DiscardTab(tab_list->GetTab(tab_index)->GetHandle());
+   } else {
+     // Make sure we only discard tabs from profiles the extension is allowed to

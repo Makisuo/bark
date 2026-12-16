@@ -4,3 +4,6 @@
 chromium-bark.patch
 safe-browsing.patch
 optimization-guide-manifest.patch
+speech-on-device.patch
+service-worker-bfcache-evict.patch
+shown-pages-tabs-discard.patch

@@ -203,6 +203,27 @@ reckoning of their size. Anyone measuring it by hand on their own Mac can altern
 through each, wait a minute, and sum the footprint of Bark's GPU processes (`footprint -p`); count a
 difference only when the min–max ranges of the runs do not overlap.
 
+## Engine fixes
+
+Fixes Bark carries in Chromium (`chromium/patches/series`), ported from Cra (MIT), each explained in its header:
+
+- **Speech recognition on this Mac** (`speech-on-device.patch`). Chromium sends a page's `SpeechRecognition`
+  audio to Google's speech service, which takes an API key Google gives no other browser, so every `start()`
+  failed with `network`. Pages get Chromium's on-device recognizer instead (SODA, as if they had asked for
+  `processLocally`): no audio leaves the Mac. A language pack not yet on the Mac starts downloading at the first
+  `start()`, which still fails, and serves the next.
+- **A crash a page could cause** (`service-worker-bfcache-evict.patch`). A service worker posting a message
+  to a client in the back/forward cache that another version of it controls evicted that client through the
+  wrong version, which tripped a `CHECK` and took the browser down. The client is evicted through its
+  controller.
+- **A page on screen is not discarded** (`shown-pages-tabs-discard.patch`). Every page of a Bark window is a
+  tab of its Chrome window and only the focused one is Chrome's active tab, so a tab manager extension that
+  spares the active tab (`chrome.tabs.discard`) discarded the other pane of a split, or Little Arc's page,
+  which then stayed white. A page that is shown, even covered, is kept; a hidden one is still discarded, and
+  loads again when shown.
+
+All three take a CEF built with them: until `chromium/cef-build.json` names one, Bark's Chromium behaves as before.
+
 ## Stage 5: extensions and agents
 
 Extensions are back on Chromium pages (done, with limits). CEF 158 has no extension API of its own, and
