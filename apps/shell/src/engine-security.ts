@@ -26,7 +26,7 @@ export type Version = ReadonlyArray<number>
 
 export const parseVersion = (text: string): Version => text.split(".").map(Number)
 export const showVersion = (version: Version | undefined) => (version ? version.join(".") : "-")
-export const compare = (a: Version, b: Version) => {
+const compare = (a: Version, b: Version) => {
 	for (let i = 0; i < Math.max(a.length, b.length); i++) {
 		const d = (a[i] ?? 0) - (b[i] ?? 0)
 		if (d !== 0) return d
@@ -36,7 +36,7 @@ export const compare = (a: Version, b: Version) => {
 const newest = (versions: ReadonlyArray<Version>) =>
 	versions.reduce<Version | undefined>((a, b) => (a === undefined || compare(b, a) > 0 ? b : a), undefined)
 /** A version's branch: its first three numbers (`158.0.8127`). */
-export const branchOf = (version: Version) => version.slice(0, 3)
+const branchOf = (version: Version) => version.slice(0, 3)
 const sameBranch = (a: Version, b: Version) => compare(branchOf(a), branchOf(b)) === 0
 
 /** Posts older than this before the engine's own tag are not read: their fixes were on main long before it. */
@@ -47,7 +47,7 @@ export const ISSUE_TITLE = "Chromium engine update available"
 const SEVERITIES = ["Critical", "High", "Medium", "Low"] as const
 type Severity = (typeof SEVERITIES)[number]
 
-export type FixStatus = "in the engine" | "missing" | "not verifiable"
+type FixStatus = "in the engine" | "missing" | "not verifiable"
 
 export interface Post {
 	readonly title: string
@@ -66,7 +66,7 @@ export interface Fix {
 	readonly post: Pick<Post, "title" | "published" | "url" | "versions">
 }
 
-export interface AssessedFix extends Fix {
+interface AssessedFix extends Fix {
 	readonly status: FixStatus
 	/** The build of the engine's branch that has a missing fix, when one does. */
 	readonly fixedIn: Version | undefined
@@ -129,7 +129,7 @@ const entities = new Map([
 	["nbsp", " "],
 ])
 /** A post's HTML as lines of text. */
-export const textOf = (markup: string) =>
+const textOf = (markup: string) =>
 	markup
 		.replace(/<br\s*\/?>|<\/(p|div|li|tr)>/gi, "\n")
 		.replace(/<[^>]+>/g, "")
@@ -276,7 +276,7 @@ export interface Report {
 	readonly early: readonly [Version, number] | undefined
 }
 
-export const openFixes = (report: Report) => report.fixes.filter((fix) => fix.status !== "in the engine")
+const openFixes = (report: Report) => report.fixes.filter((fix) => fix.status !== "in the engine")
 /** Whether the engine lacks a fix or is older than stable. */
 export const isBehind = (report: Report) =>
 	compare(report.stable, report.engine) > 0 || openFixes(report).length > 0
