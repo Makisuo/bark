@@ -50,6 +50,13 @@ it("draws the New Tab row as the open one while ⌘T's bar is open, and gives th
 			yield* shell.state({ ...state, overlay: { _tag: "Palette", mode: "NewTab" } })
 			yield* TestHost.settle
 			yield* play.expect(newTab).toHaveAttribute("class", "new-tab opening")
+			// Its page is still the one on screen, so a screen reader still hears it as current.
+			yield* play.expect(open).toHaveAttribute("aria-current", "page")
+			// Another tab comes on screen under the bar: it alone is current.
+			const other = HtmlLocator.role("button", { name: state.tabs[1]!.title })
+			yield* shell.state({ ...selected(state, "1"), overlay: { _tag: "Palette", mode: "NewTab" } })
+			yield* TestHost.settle
+			yield* play.expect(other).toHaveAttribute("aria-current", "page")
 			yield* play.expect(open).toHaveAttribute("aria-current", false)
 			yield* shell.state(state)
 			yield* TestHost.settle
