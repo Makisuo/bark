@@ -3,8 +3,7 @@
  * and a trailing slash, or, on sites whose pages share titles, when host and title match (Arc's
  * `dedupByTitleAndHostList`). Of such rows the open tab's stays, so Enter switches to the tab rather than
  * opening the page again, and it ranks with the best score among them; an archived tab, likewise, keeps its
- * row over a page in the history. Ported from Cra's
- * `CommandBarDedupe`. Pure, so it is tested without a browser.
+ * row over a page in the history. Pure, so it is tested without a browser.
  */
 
 /** Arc's `command_bar_behavior.json`: `dedupByTitleAndHostList`. */

@@ -7,7 +7,6 @@ if (found === undefined) throw new Error("Arc's list has YouTube")
 const youtube: SiteSearch = found
 
 describe("offersTabScope", () => {
-	// Cra #49: percentAloneOffersTheScope.
 	it.each([
 		["%", true],
 		[" % ", true],

@@ -504,23 +504,23 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 		expect(scoped(PaletteScope.cases.Site.make({ site }), "")).toEqual([])
 	})
 
-	// Cra #1785: a keyword with no %s opens its address on Return.
+	// A keyword with no %s opens its address on Return.
 	it("puts a shortcut's address first, which Enter opens", () => {
 		const repo = {
-			name: "Cra repo",
-			keyword: "ghcra",
-			template: "https://github.com/VictorKildahl/cra",
+			name: "Notes repo",
+			keyword: "ghnotes",
+			template: "https://github.com/example/notes",
 			color: null,
 		}
-		const [first] = paletteSections(browser, [], "ghcra", null, {
+		const [first] = paletteSections(browser, [], "ghnotes", null, {
 			now: null,
 			scope: null,
 			keywords: [repo],
 		})
 		expect(first?.items[0]).toEqual(
-			PaletteItem.Shortcut({ site: repo, url: "https://github.com/VictorKildahl/cra" }),
+			PaletteItem.Shortcut({ site: repo, url: "https://github.com/example/notes" }),
 		)
-		const [words] = paletteSections(browser, [], "ghcra issues", null, {
+		const [words] = paletteSections(browser, [], "ghnotes issues", null, {
 			now: null,
 			scope: null,
 			keywords: [repo],
@@ -628,7 +628,7 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 		])
 	})
 
-	// Cra #1580: Arc's command bar lists each extension as "Extension: <name>".
+	// Arc's command bar lists each extension as "Extension: <name>".
 	it("lists installed extensions among the commands", () => {
 		const state = {
 			...browser,

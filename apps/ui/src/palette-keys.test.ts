@@ -1,4 +1,3 @@
-/** Ported from Cra's `CommandBarSelectionKeysTests`. */
 import { describe, expect, it } from "vitest"
 import { selectionStep } from "./palette-keys.ts"
 
@@ -6,7 +5,7 @@ const none = { ctrl: false, alt: false, meta: false, shift: false }
 const ctrl = { ...none, ctrl: true }
 
 describe("selectionStep", () => {
-	// Cra #1102: ⌃J ⌃J ⌃K went to the second row, the third, then the second again.
+	// ⌃J ⌃J ⌃K went to the second row, the third, then the second again.
 	it.each([
 		["ArrowDown", none, 1],
 		["ArrowUp", none, -1],

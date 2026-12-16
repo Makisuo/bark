@@ -1,6 +1,6 @@
 /**
  * The keys that move the palette's highlight: ↓ and ↑, and, as in Arc's command bar, ⌃J and ⌃N down a
- * row and ⌃K and ⌃P up (Cra's `CommandBarSelectionKeys`). In a text field ⌃K would delete to the end of
+ * row and ⌃K and ⌃P up. In a text field ⌃K would delete to the end of
  * the line, so the palette takes them first. Those are macOS's text keys (Emacs's); on Windows and Linux
  * Ctrl+N and Ctrl+P are the app's own shortcuts, so only the arrows move it there. Pure, so it is tested
  * without a browser.

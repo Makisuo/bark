@@ -1,6 +1,5 @@
 /**
- * How the palette weighs a row beyond how well its text matches, after Arc's command bar (ported from
- * Cra's `CommandBarRanking`, `TabSearchScope` and `ActionSearchScope`): a page visited lately rises. Times are passed in, so it is tested with any clock. Pure.
+ * How the palette weighs a row beyond how well its text matches, after Arc's command bar: a page visited lately rises. Times are passed in, so it is tested with any clock. Pure.
  */
 
 const MINUTE = 60_000

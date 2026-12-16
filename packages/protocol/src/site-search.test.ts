@@ -16,7 +16,7 @@ const keyword = (name: string, word: string, template: string): SiteSearch => ({
 	color: null,
 })
 
-const repo = keyword("Cra repo", "ghcra", "https://github.com/VictorKildahl/cra")
+const repo = keyword("Notes repo", "ghnotes", "https://github.com/example/notes")
 const search = keyword("GitHub", "gh", "https://github.com/search?q=%s")
 const youtube = ARC_SITE_SEARCHES.find((each) => each.name === "YouTube")
 
@@ -37,11 +37,7 @@ describe("siteSearchUrl", () => {
 		["https://open.spotify.com/search/%s", "a..b", "https://open.spotify.com/search/a..b"],
 		["https://github.com/%s", "a b?c#d%e:f", "https://github.com/a%20b%3Fc%23d%25e%3Af"],
 		["https://github.com/%s", "æ", "https://github.com/%C3%A6"],
-		[
-			"https://github.com/search?q=%s",
-			"VictorKildahl/cra",
-			"https://github.com/search?q=VictorKildahl%2Fcra",
-		],
+		["https://github.com/search?q=%s", "example/notes", "https://github.com/search?q=example%2Fnotes"],
 		["https://docs.example/#%s", "a/b", "https://docs.example/#a%2Fb"],
 		[
 			"https://www.youtube.com/results?search_query=%s",
@@ -67,7 +63,7 @@ describe("siteSearchUrl", () => {
 	})
 
 	it("opens a shortcut's own address whatever is typed", () => {
-		expect(siteSearchUrl(repo, "anything")).toBe("https://github.com/VictorKildahl/cra")
+		expect(siteSearchUrl(repo, "anything")).toBe("https://github.com/example/notes")
 	})
 })
 
@@ -80,7 +76,7 @@ describe("offeredSiteSearch", () => {
 		expect(offeredSiteSearch("d", null, [])?.name).toBe("Google Drive")
 	})
 
-	// Bark keeps Tab for an inline completion to another site; Cra's offers X for "twit" completing to twitch.tv.
+	// Bark keeps Tab for an inline completion to another site, so "twit" completing to twitch.tv offers no X.
 	it("offers only the site the text completes to, so Tab still takes a completion to another", () => {
 		expect(offeredSiteSearch("x", "x.com", [])?.keyword).toBe("x.com")
 		expect(offeredSiteSearch("d", "dropbox.com", [])?.name).toBe("Dropbox")
@@ -107,10 +103,10 @@ describe("offeredSiteSearch", () => {
 		expect(offeredSiteSearch("  ", null, [])).toBeNull()
 	})
 
-	// Cra #1785: a keyword whose address takes no words takes no Tab.
+	// A keyword whose address takes no words takes no Tab.
 	it("never offers a shortcut", () => {
 		expect(takesWords(repo)).toBe(false)
-		expect(offeredSiteSearch("ghcra", null, [repo, search])).toBeNull()
+		expect(offeredSiteSearch("ghnotes", null, [repo, search])).toBeNull()
 		expect(offeredSiteSearch("gh", null, [repo, search])).toBe(search)
 		// Nor does a shortcut typed out in full fall through to one of Arc's sites it begins.
 		const corp = keyword("Corp git", "git", "https://git.corp.example/")
@@ -119,14 +115,14 @@ describe("offeredSiteSearch", () => {
 })
 
 describe("keywordShortcut", () => {
-	// Cra #1785: a keyword with no %s typed out in full opens its address on Return.
+	// A keyword with no %s typed out in full opens its address on Return.
 	it.each([
-		["ghcra", repo],
-		["GHCRA", repo],
-		["www.ghcra", repo],
-		[" ghcra ", repo],
+		["ghnotes", repo],
+		["GHNOTES", repo],
+		["www.ghnotes", repo],
+		[" ghnotes ", repo],
 		["ghcr", null],
-		["ghcra issues", null],
+		["ghnotes issues", null],
 		["gh", null],
 		["", null],
 	])("%s names %o", (typed, named) => {
@@ -137,7 +133,7 @@ describe("keywordShortcut", () => {
 describe("isSiteSearchTemplate", () => {
 	it.each([
 		["https://github.com/search?q=%s", true],
-		["https://github.com/VictorKildahl/cra", true],
+		["https://github.com/example/notes", true],
 		["http://localhost:3000/%s", true],
 		["javascript:alert('%s')", false],
 		["data:text/html,%s", false],

@@ -30,7 +30,7 @@ const site = (name: string, keyword: string, template: string, color: string): S
 })
 
 /**
- * Arc's own list, in its order, with the colours measured off its pills (Cra's `SiteSearch.all`, from Arc
+ * Arc's own list, in its order, with the colours measured off its pills (from Arc
  * 1.170). Each is offered once the typed text begins its host.
  */
 export const ARC_SITE_SEARCHES: ReadonlyArray<SiteSearch> = [
@@ -104,7 +104,7 @@ export const siteSearchUrl = (search: SiteSearch, words: string): string => {
  * user's keywords typed out in full wins, and one of their shortcuts typed out in full offers nothing.
  * Then, when the text completes inline to an address, only the site it completes to, if it is one of
  * Arc's: Tab is kept for taking a completion to any other site, as before (`g` completing to google.com
- * offers no GitHub; `twit` completing to twitch.tv offers no X, where Cra's would). With no completion,
+ * offers no GitHub; `twit` completing to twitch.tv offers no X). With no completion,
  * the first of Arc's sites whose host the text begins, then, from two letters, a keyword of the user's
  * it begins. Text with a space or a slash is an address or a search, never a keyword.
  */

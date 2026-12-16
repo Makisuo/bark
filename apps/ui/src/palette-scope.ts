@@ -2,8 +2,7 @@
  * What the palette is narrowed to, as Arc's command bar narrows: `%` then Tab to this profile's open tabs,
  * Tab on the empty field to the browser's actions, and a site's keyword then Tab to that site's search,
  * shown as a pill in its colour before the field. Backspace on the empty field gives back what was typed
- * to get there, and Escape leaves the scope. Ported from Cra's `TabSearchScope`, `ActionSearchScope` and
- * `SiteSearch`. Pure, so it is tested without a browser.
+ * to get there, and Escape leaves the scope. Pure, so it is tested without a browser.
  */
 import { offeredSiteSearch, SiteSearch } from "@bark/protocol"
 import { Match, Schema } from "effect"

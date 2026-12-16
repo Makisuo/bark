@@ -1,4 +1,3 @@
-/** Ported from Cra's `CommandBarDedupeTests`. */
 import { describe, expect, it } from "vitest"
 import { comparableUrl, type DedupeRow, dedupeKeys, keptRows } from "./palette-dedupe.ts"
 
