@@ -301,9 +301,11 @@ it("leaves Shift-Tab to the page: it neither narrows nor takes the completion", 
 			const { play, shell } = yield* mount
 			yield* shell.state(browser())
 			yield* shell.history([
-				{ url: "https://yogaworks.example/", title: "Yoga", favicon: null, lastVisit: 9, visits: 30 },
+				{ url: "https://youtube.com/", title: "YouTube", favicon: null, lastVisit: 9, visits: 30 },
 			])
+			// "yo" both completes to youtube.com and offers YouTube's search: Tab would take either.
 			yield* play.type(field, "yo")
+			yield* play.expect(Locator.text("Search YouTube")).toExist()
 			yield* play.keydown(field, "Tab", { shift: true })
 			yield* play.expectIgnored()
 			yield* play.expect(pill("YouTube")).toBeAbsent()
