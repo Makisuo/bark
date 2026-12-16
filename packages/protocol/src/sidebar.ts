@@ -3,8 +3,16 @@ import { Match, Schema } from "effect"
 
 /** The sidebar's width in CSS pixels until the user resizes it: the active tab sits to its right. */
 export const SIDEBAR_WIDTH = 260
-export const SIDEBAR_MIN_WIDTH = 200
-export const SIDEBAR_MAX_WIDTH = 440
+/** Arc's range for a drag of the sidebar's edge (Arc 1.17x, read by Cra from its binary). */
+export const SIDEBAR_MIN_WIDTH = 164
+export const SIDEBAR_MAX_WIDTH = 500
+/**
+ * The width a slow drag of the edge snaps to and a double click on it gives: where four 47 wide Favorites
+ * fit (8 + 4 × 47 + 3 × 8 + 8), Arc's own.
+ */
+export const SIDEBAR_SNAP_WIDTH = 228
+/** Under this width the header's buttons are ← → ••• in 28 boxes, with no sidebar toggle, as Arc's. */
+export const SIDEBAR_NARROW_BELOW = 212
 
 export const clampSidebarWidth = (width: number) =>
 	Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, width)))

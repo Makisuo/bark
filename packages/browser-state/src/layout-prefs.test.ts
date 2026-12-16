@@ -15,6 +15,7 @@ const prefs: LayoutPrefs = {
 	windowButtonsShown: true,
 	appIcon: "Default",
 	darkenInDarkAppearance: true,
+	sidebarTipShown: false,
 }
 
 describe("changedLayout", () => {

@@ -71,6 +71,8 @@ const LayoutJson = Schema.fromJsonString(
 		appIcon: Schema.optionalKey(Schema.String),
 		/** Missing from a layout saved before the choice: sites set to Auto are darkened in Dark appearance. */
 		darkenInDarkAppearance: Schema.optionalKey(Schema.Boolean),
+		/** Missing from a layout saved before the tip: not shown yet. */
+		sidebarTipShown: Schema.optionalKey(Schema.Boolean),
 	}),
 )
 const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
@@ -127,6 +129,7 @@ export const savedLayout = {
 				windowButtonsShown: true,
 				appIcon: DEFAULT_APP_ICON,
 				darkenInDarkAppearance: true,
+				sidebarTipShown: false,
 			}),
 			onSome: (layout) => ({
 				...layout,
@@ -151,6 +154,7 @@ export const savedLayout = {
 						? layout.appIcon
 						: DEFAULT_APP_ICON,
 				darkenInDarkAppearance: layout.darkenInDarkAppearance ?? true,
+				sidebarTipShown: layout.sidebarTipShown ?? false,
 			}),
 		}),
 	readable: wholly(decodeLayout),

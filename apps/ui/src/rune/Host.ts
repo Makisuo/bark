@@ -58,6 +58,8 @@ export const Input = Schema.Struct({
 		"swipe",
 	]),
 	width: Schema.optional(Schema.Finite),
+	/** When the host read the input, in milliseconds on its own clock: a drag's speed. */
+	at: Schema.optional(Schema.Finite),
 	x: Schema.optional(Schema.Finite),
 	y: Schema.optional(Schema.Finite),
 	rect: Schema.optional(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite])),

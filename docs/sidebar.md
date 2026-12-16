@@ -23,6 +23,17 @@ only a row opened while it was away. While ⌘T's bar is open, the New Tab row i
 the tab on screen gets its fill back when the bar closes. A pinned folder that is shut keeps the open tab's
 row under its header meanwhile.
 
+Dragging the sidebar's edge sizes it between 164 and 500 points, the edge staying under the pointer. A slow
+drag (under 50 points a second) that comes within 14 points of 228, Arc's width, snaps to it with a haptic
+tick; a quick one goes by. Dragged under 82 points the sidebar hides and keeps the width it had when the
+drag began, and dragged back out in the same drag it shows again. The first time, a toast says ⌘S shows and
+hides it. A double click on the edge gives 228. Below 212 points the top row has no room for all of its
+buttons: it shows Back and Forward and a "…" with Reload and Hide Sidebar.
+
+A tab is chosen as the button goes down, not on release, as Arc's is, so its page is on its way while the
+finger is still on the row. A row gives a little under the press (to 0.992), a Favorite's tile a little more
+(0.99). Dragging a tab or folder in the sidebar ticks each time the place it would drop at changes.
+
 ### Picking several tabs
 
 As in Arc, ⌘-click a Pinned or Today tab to pick it as well as the open one, and ⇧-click to pick every row

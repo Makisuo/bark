@@ -211,6 +211,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	ShowFloatingSidebar: {},
 	/** The pointer went well past the floating sidebar: it slides away again. */
 	HideFloatingSidebar: {},
+	/**
+	 * The drag of the sidebar's edge went under 82: the sidebar hides, keeping `width`, the one it had when
+	 * the drag began. A `ResizeSidebar` in the same drag brings it back.
+	 */
+	HideSidebarByDrag: { width: Schema.Int },
 	/** Makes the profile the active one: the sidebar swiped or its dot was clicked. */
 	SelectProfile: { id: ProfileId },
 	/** Opens the profile's native menu (icon, colour, delete) at `x`, `y`, where it was right-clicked. */
@@ -240,6 +245,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	},
 	/** Opens the rest of the active tab's site controls (site data, actual size) as a menu at `x`, `y`. */
 	ShowSiteMenu: { x: Schema.Int, y: Schema.Int },
+	/**
+	 * Opens what a narrow sidebar's top row has no room for (Reload, Hide Sidebar) as a menu at `x`, `y`,
+	 * from its "…".
+	 */
+	ShowNavigationMenu: { x: Schema.Int, y: Schema.Int },
 	SelectTheme: { id: ThemeId },
 	/**
 	 * Replaces the backdrop the active theme shows in the current appearance. A preset is never changed:

@@ -1144,6 +1144,44 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_is_chosen_as_the_button_goes_down_and_other_buttons_on_release() {
+        use super::super::{Patch, Tree, view};
+        use rune::{Env, Runtime};
+        let node = |value: serde_json::Value| serde_json::from_value::<Item>(value).unwrap();
+        let button = |id: u64, class: &str, left: &str| {
+            node(serde_json::json!({"id":id,"tag":"button","children":[],
+                "attrs":{"events":"click","class":class,"absolute":"1","left":left,"top":"60",
+                    "width":"40","height":"20"}}))
+        };
+        let mut tree = Tree::default();
+        tree.apply(Patch {
+            put: vec![
+                node(serde_json::json!({"id":0,"tag":"root","attrs":{},"children":[1,2,3]})),
+                button(1, "tab-select", "10"),
+                button(2, "favorite-select", "100"),
+                button(3, "icon-button", "200"),
+            ],
+            drop: vec![],
+        });
+        let mut rt = Runtime::new(tree, view, (320., 240.), Env::new(false, 2.));
+        rt.frame(1. / 60.);
+        let mut down_then_up = |id: &str| {
+            let (x, y) = rt.find(id).unwrap();
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(1. / 60.);
+            let down = std::mem::take(&mut *rt.state.sent.borrow_mut());
+            rt.pointer_up(x, y);
+            rt.frame(1. / 60.);
+            let up = std::mem::take(&mut *rt.state.sent.borrow_mut());
+            (down, up)
+        };
+        assert_eq!(down_then_up("1"), (vec!["click 1".to_string()], vec![]));
+        assert_eq!(down_then_up("2"), (vec!["click 2".to_string()], vec![]));
+        assert_eq!(down_then_up("3"), (vec![], vec!["click 3".to_string()]));
+    }
+
+    #[test]
     fn a_press_the_web_cancels_leaves_the_keyboard_in_the_field() {
         use super::super::{Patch, Tree, view};
         use rune::{Env, Runtime};

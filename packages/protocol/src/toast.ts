@@ -19,6 +19,8 @@ export const ToastKind = Schema.Literals([
 	/** Pause All Media: how many tabs it paused (`count`), none when nothing played. */
 	"PausedMedia",
 	"Zoomed",
+	/** The first time a drag of its edge hid the sidebar: ⌘S shows and hides it. */
+	"HidSidebar",
 	/** A part of the window the host draws stopped working, and could not be brought back. */
 	"WindowFailed",
 	/**

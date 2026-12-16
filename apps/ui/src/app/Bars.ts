@@ -189,6 +189,23 @@ export const NavButtons = (h: H, browser: BrowserState | null) => {
 }
 
 /**
+ * A sidebar's top row narrower than Arc's least for the whole row (`SIDEBAR_NARROW_BELOW`): Back, Forward,
+ * and a "…" with what is dropped, Reload and Hide Sidebar (`ShowNavigationMenu`).
+ */
+export const NarrowNavButtons = (h: H, browser: BrowserState) => {
+	const tab = activeTab(browser)
+	return [
+		IconButton(h, "back", "Back", AppMessage.ClickedBack()).disabled(tab?.canGoBack !== true),
+		IconButton(h, "forward", "Forward", AppMessage.ClickedForward()).disabled(tab?.canGoForward !== true),
+		h.button
+			.class("icon-button", "navigation-more")
+			.attrs({ "aria-label": "More", title: "More", "aria-haspopup": "menu" })
+			.on("click", ({ x, y }) => AppMessage.ClickedNavigationMore({ x, y }))
+			.children(Icon(h, "more")),
+	]
+}
+
+/**
  * Reload, beside navigation or at the unified address's end. Its arrow is keyed by the clicks, so each one
  * draws it anew and it turns once (`.reload-button`).
  */

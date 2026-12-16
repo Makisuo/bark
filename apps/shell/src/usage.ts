@@ -80,6 +80,7 @@ const COUNTED = {
 	// How often the pointer brings the hidden sidebar out; its going away follows from that.
 	ShowFloatingSidebar: true,
 	HideFloatingSidebar: false,
+	HideSidebarByDrag: true,
 	SelectProfile: true,
 	ShowProfileMenu: false,
 	EditProfile: true,
@@ -88,6 +89,7 @@ const COUNTED = {
 	ShowNewMenu: true,
 	ShowTabMenu: true,
 	ShowSiteMenu: true,
+	ShowNavigationMenu: true,
 	SelectTheme: true,
 	// Many times a second while the editor is dragged.
 	EditTheme: false,

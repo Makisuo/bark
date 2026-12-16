@@ -45,6 +45,8 @@ export interface LayoutPrefs {
 	 * (Settings ▸ Appearance).
 	 */
 	readonly darkenInDarkAppearance: boolean
+	/** Whether the tip that ⌘S shows the sidebar was shown, the first time a drag of its edge hid it. */
+	readonly sidebarTipShown: boolean
 }
 
 /** Whether two search engines search in the same place. */
@@ -72,7 +74,8 @@ const same = (a: LayoutPrefs, b: LayoutPrefs) =>
 	a.searchSuggestions === b.searchSuggestions &&
 	a.windowButtonsShown === b.windowButtonsShown &&
 	a.appIcon === b.appIcon &&
-	a.darkenInDarkAppearance === b.darkenInDarkAppearance
+	a.darkenInDarkAppearance === b.darkenInDarkAppearance &&
+	a.sidebarTipShown === b.sidebarTipShown
 
 /** The prefs with `patch` applied, or `undefined` when it changes none of them. */
 export const changedLayout = (prefs: LayoutPrefs, patch: Partial<LayoutPrefs>): LayoutPrefs | undefined => {

@@ -2,6 +2,7 @@
  * The browser UI's root component as its parts see it (`App.ts`): its messages, its Model, its definition
  * and the `h` its views take, and the elements its Commands find by ref.
  */
+import { SidebarResize } from "../sidebar-resize.ts"
 import {
 	AppMenu,
 	BrowserState,
@@ -74,13 +75,15 @@ export const AppMessage = UiSchema.TaggedEnum({
 	DroppedOnProfile: { id: ProfileId, tab: TabId },
 	ClickedClearToday: {},
 	ClickedToggleSidebar: {},
-	PressedSidebarEdge: {},
-	DraggedSidebarEdge: { dx: Schema.Finite },
+	PressedSidebarEdge: { at: Schema.Finite },
+	DraggedSidebarEdge: { dx: Schema.Finite, at: Schema.Finite },
 	ReleasedSidebarEdge: {},
 	DoubleClickedSidebarEdge: {},
 	ClickedBack: {},
 	ClickedForward: {},
 	ClickedReload: {},
+	/** A narrow sidebar's "…", at the pointer. */
+	ClickedNavigationMore: { x: Schema.Finite, y: Schema.Finite },
 	ClickedWindowButton: { button: WindowButton },
 	/** One of the unified top bar's menus, or its menu button (`null`) while the window is too narrow. */
 	ClickedAppMenu: { menu: Schema.NullOr(AppMenu) },
@@ -181,7 +184,8 @@ export const AppModel = Schema.Struct({
 	/** Where the dragged tab would land, drawn as a line between tabs. */
 	dropSlot: Schema.NullOr(DropSlot),
 	/** The sidebar's width when its edge was pressed, while the edge is dragged. */
-	resizeFrom: Schema.NullOr(Schema.Int),
+	/** A drag of the sidebar's edge underway (`sidebar-resize.ts`). */
+	resize: Schema.NullOr(SidebarResize),
 	/** The split whose divider right of pane `index` is being dragged, and its shares when it was pressed. */
 	splitResize: Schema.NullOr(
 		Schema.Struct({ id: SplitId, index: Schema.Int, from: Schema.Array(Schema.Finite) }),

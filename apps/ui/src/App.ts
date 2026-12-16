@@ -18,7 +18,6 @@ import { AgentOrb } from "./presentation.ts"
 import {
 	BrowserState,
 	hasOverlay,
-	clampSidebarWidth,
 	downloadProgress,
 	FolderId,
 	isActive,
@@ -37,6 +36,7 @@ import {
 	stepFloatingEdge,
 	Rect,
 	ShellCommand,
+	SIDEBAR_NARROW_BELOW,
 	type PinnedFolder,
 	type Tab,
 	type TabGroup,
@@ -66,6 +66,7 @@ import { PREVIEW } from "./folder-preview.ts"
 import { keptPicks, NO_PICKS, pick, type PickMode, pickedWith } from "./picks.ts"
 import { EDGE_HOLD_MS, edgeStep, type SidebarEdge, steppedIndex } from "./space-switch.ts"
 import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
+import { startResize, stepResize } from "./sidebar-resize.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { SELECTING_MS, selectsAhead, stillSelecting, withActive } from "./selection.ts"
 import { activeTab, titleOf } from "./tabs.ts"
@@ -93,6 +94,7 @@ import { SidebarMods } from "./app/Mods.ts"
 import { LiveFolderView, OpenPinnedRow, PinnedRows } from "./app/Folders.ts"
 import {
 	CaptionButtons,
+	NarrowNavButtons,
 	NavButtons,
 	ReloadButton,
 	SidebarAddress,
@@ -215,7 +217,7 @@ class WaitForDoubleClick extends Command.Service<WaitForDoubleClick>()("profile/
  */
 const holdsSidebarOut = (model: AppModel) =>
 	model.dragging !== null ||
-	model.resizeFrom !== null ||
+	model.resize !== null ||
 	model.renaming !== null ||
 	model.renamingTab !== null ||
 	coversWindow(model)
@@ -919,11 +921,10 @@ const Sidebar = (h: H, model: AppModel) => {
 					Match.when("Hidden", () => null),
 					Match.exhaustive,
 				),
-				addressInSidebar && [
-					h.div.class("spacer"),
-					...NavButtons(h, browser),
-					ReloadButton(h, model, "icon-button"),
-				],
+				addressInSidebar &&
+					(browser !== null && browser.sidebarWidth < SIDEBAR_NARROW_BELOW
+						? [h.div.class("spacer"), ...NarrowNavButtons(h, browser)]
+						: [h.div.class("spacer"), ...NavButtons(h, browser), ReloadButton(h, model, "icon-button")]),
 			),
 		addressInSidebar && SidebarAddress(h, model),
 		h.div.class("profile-viewport", dragging && "dragging").children(
@@ -1081,7 +1082,7 @@ const AppNoDeps = AppDef.make({
 		browser: null,
 		dragging: null,
 		dropSlot: null,
-		resizeFrom: null,
+		resize: null,
 		splitResize: null,
 		copiedLink: false,
 		reloads: 0,
@@ -1383,25 +1384,37 @@ const AppNoDeps = AppDef.make({
 			),
 		ClickedClearToday: ($) => $.run(runAction("ClearToday")),
 		ClickedToggleSidebar: ($) => $.run(runAction("ToggleSidebar")),
-		PressedSidebarEdge: ($) =>
+		PressedSidebarEdge: ($, { at }) =>
 			$.model.browser === null
 				? $.model
-				: $.evolve({ resizeFrom: $.model.browser.sidebarWidth }).run(
+				: $.evolve({ resize: startResize($.model.browser.sidebarWidth, at) }).run(
 						send(ShellCommand.cases.BeginSidebarResize.make({})),
 					),
-		DraggedSidebarEdge: ($, { dx }) => {
-			const from = $.model.resizeFrom
+		// Arc's drag (`sidebar-resize.ts`): it snaps to 228 with a tick, and under 82 hides the sidebar.
+		DraggedSidebarEdge: ($, { dx, at }) => {
+			const from = $.model.resize
 			if (from === null) return $.model
-			const width = clampSidebarWidth(from + dx)
-			return width === $.model.browser?.sidebarWidth
-				? $.model
-				: $.run(send(ShellCommand.cases.ResizeSidebar.make({ width })))
+			const { resize, outcome } = stepResize(from, dx, at)
+			const moved = $.evolve({ resize })
+			if (outcome._tag === "Hidden")
+				return from.hidden
+					? moved
+					: moved.run(send(ShellCommand.cases.HideSidebarByDrag.make({ width: from.start })))
+			const sized =
+				outcome.width === $.model.browser?.sidebarWidth && !from.hidden
+					? moved
+					: moved.run(send(ShellCommand.cases.ResizeSidebar.make({ width: outcome.width })))
+			return resize.snapped && !from.snapped
+				? sized.run(send(ShellCommand.cases.PlayHaptic.make({ pattern: "Alignment" })))
+				: sized
 		},
 		ReleasedSidebarEdge: ($) =>
-			$.evolve({ resizeFrom: null }).run(send(ShellCommand.cases.EndSidebarResize.make({}))),
+			$.evolve({ resize: null }).run(send(ShellCommand.cases.EndSidebarResize.make({}))),
 		DoubleClickedSidebarEdge: ($) => $.run(runAction("ResetSidebarWidth")),
 		ClickedBack: ($) => $.run(runAction("GoBack")),
 		ClickedForward: ($) => $.run(runAction("GoForward")),
+		ClickedNavigationMore: ($, { x, y }) =>
+			$.run(send(ShellCommand.cases.ShowNavigationMenu.make({ x: Math.round(x), y: Math.round(y) }))),
 		ClickedReload: ($) => $.evolve({ reloads: $.model.reloads + 1 }).run(runAction("Reload")),
 		ClickedWindowButton: ($, { button }) =>
 			$.run(send(ShellCommand.cases.PressWindowButton.make({ button }))),
@@ -1507,11 +1520,16 @@ const AppNoDeps = AppDef.make({
 						),
 					)
 		},
-		// Anywhere else in the sidebar, the edge and the profile icons let go.
-		DraggedOver: ($, { slot }) =>
-			sameSlot($.model.dropSlot, slot) && $.model.edgeHold === null && $.model.dropProfile === null
-				? $.model
-				: $.evolve({ dropSlot: slot, edgeHold: null, dropProfile: null }),
+		// Anywhere else in the sidebar, the edge and the profile icons let go. Each new place a drag would drop
+		// at ticks, as Arc's does; the first, where the drag began, does not.
+		DraggedOver: ($, { slot }) => {
+			const same = sameSlot($.model.dropSlot, slot)
+			if (same && $.model.edgeHold === null && $.model.dropProfile === null) return $.model
+			const next = $.evolve({ dropSlot: slot, edgeHold: null, dropProfile: null })
+			return same || $.model.dropSlot === null || slot === null
+				? next
+				: next.run(send(ShellCommand.cases.PlayHaptic.make({ pattern: "Generic" })))
+		},
 		Dropped: dropped,
 		ClickedFolderHeader: ($, { id }) =>
 			$.evolve({ folderIntent: null }).run(send(ShellCommand.cases.ToggleFolderCollapsed.make({ id }))),
@@ -1597,7 +1615,7 @@ const AppNoDeps = AppDef.make({
 			model.browser?.windowButtons === "Hidden" && "no-window-buttons",
 			model.browser?.addressBar === "Sidebar" && "address-in-sidebar",
 			model.browser?.addressBar === "Unified" && "address-unified",
-			model.resizeFrom !== null && "resizing",
+			model.resize !== null && "resizing",
 			model.splitResize !== null && "resizing-split",
 			model.browser?.sidePanel != null && "side-panel-open",
 		)

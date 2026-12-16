@@ -32,6 +32,7 @@ describe("savedLayout", () => {
 			windowButtonsShown: true,
 			appIcon: "Default",
 			darkenInDarkAppearance: true,
+			sidebarTipShown: false,
 		}
 		expect(savedLayout.read(undefined)).toEqual(first)
 		expect(savedLayout.read(undefined, "Unified").addressBar).toBe("Unified")
@@ -56,6 +57,7 @@ describe("savedLayout", () => {
 			windowButtonsShown: false,
 			appIcon: "GoldOnyx",
 			darkenInDarkAppearance: false,
+			sidebarTipShown: true,
 		} as const
 		expect(savedLayout.read(savedLayout.write(layout))).toEqual(layout)
 		const unified = { ...layout, addressBar: "Unified" } as const

@@ -149,7 +149,7 @@ import {
 	normalizeAddressBar,
 	pageTopOf,
 	SIDEBAR_ANIMATION_MS,
-	SIDEBAR_WIDTH,
+	SIDEBAR_SNAP_WIDTH,
 	type Scheme,
 	type ThemeColor,
 	type ThemeId,
@@ -2543,7 +2543,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const beginResize = () => stopAnimation()
 
+		/** Whether this drag of the sidebar's edge hid the sidebar, which a drag back out shows again. */
+		let hiddenByDrag = false
+
 		const resize = (width: number) => {
+			if (!prefs.sidebarVisible && hiddenByDrag) {
+				hiddenByDrag = false
+				prefs = { ...prefs, sidebarWidth: clampSidebarWidth(width) }
+				toggleSidebar()
+				return
+			}
 			if (!prefs.sidebarVisible) return
 			// Saved once the drag ends (`endResize`).
 			prefs = { ...prefs, sidebarWidth: clampSidebarWidth(width) }
@@ -2552,7 +2561,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		const endResize = () => saveLayout()
+		/** A drag under 82 hides the sidebar, keeping the width it had when the drag began, as Arc's does. */
+		const hideByDrag = (width: number) => {
+			if (!prefs.sidebarVisible) return
+			hiddenByDrag = true
+			prefs = { ...prefs, sidebarWidth: clampSidebarWidth(width) }
+			toggleSidebar()
+		}
+
+		const endResize = () => {
+			// The first time a drag hides the sidebar, a tip says how to get it back.
+			if (hiddenByDrag && !prefs.sidebarVisible && !prefs.sidebarTipShown) {
+				showToast("HidSidebar")
+				prefs = { ...prefs, sidebarTipShown: true }
+			}
+			hiddenByDrag = false
+			saveLayout()
+		}
 
 		/**
 		 * Selects the tab, switching to its profile first when it is another's. A tab in a split brings the
@@ -4612,6 +4637,24 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 									openTab(profile, `view-source:${url}`, true, "Today")
 								}),
 							]),
+				],
+				x,
+				y,
+			)
+		}
+
+		/** A narrow sidebar's "…" (`ShowNavigationMenu`): Reload and Hide Sidebar, which its top row drops. */
+		const navigationMenu = (x: number, y: number) => {
+			const contents = active()
+			showMenu(
+				"Navigation",
+				[
+					MenuItem.Action({
+						label: "Reload",
+						enabled: contents !== undefined,
+						run: () => contents?.reload(),
+					}),
+					MenuItem.Action({ label: "Hide Sidebar", enabled: true, run: toggleSidebar }),
 				],
 				x,
 				y,
@@ -6849,6 +6892,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					floatingSidebar.show()
 				},
 				HideFloatingSidebar: floatingSidebar.hide,
+				HideSidebarByDrag: ({ width }) => hideByDrag(width),
 				SelectProfile: ({ id }) => {
 					const next = profileOf(id)
 					if (next !== undefined) selectProfile(next)
@@ -6876,6 +6920,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						? pickedTabsMenu(id, picks, x, y)
 						: tabMenu(id, x, y),
 				ShowSiteMenu: ({ x, y }) => siteMenu(x, y),
+				ShowNavigationMenu: ({ x, y }) => navigationMenu(x, y),
 				SelectTheme: ({ id }) => changeThemes(selectTheme(themes, id)),
 				EditTheme: ({ backdrop }) => changeThemes(editActiveTheme(themes, backdrop, newThemeId())),
 				PlayHaptic: ({ pattern }) => haptics.play(pattern),
@@ -8339,8 +8384,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			PreviousProfile: () => stepProfile(-1),
 			ToggleSidebar: toggleSidebar,
 			SwitchAddressBar: switchAddressBar,
+			// A double click on the edge gives Arc's width, the one a drag snaps to.
 			ResetSidebarWidth: () => {
-				resize(SIDEBAR_WIDTH)
+				resize(SIDEBAR_SNAP_WIDTH)
 				saveLayout()
 			},
 			EditTheme: () => runFootAction("EditTheme"),

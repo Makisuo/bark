@@ -1,0 +1,79 @@
+/**
+ * One drag of the sidebar's edge, as Arc 1.17x runs it (measured by Cra on an offline Arc, issue #287):
+ *
+ * - The width is the start width plus the drag, rounded, so the edge stays under the pointer, held within
+ *   164–500.
+ * - Under 82 the sidebar hides there and then. Dragged back over 82 while still held, it comes back at 164.
+ * - It snaps to 228, the width where four 47 wide Favorites fit, and stays there until the drag is 14 past
+ *   it either way. A drag that starts wider than 228 snaps as soon as it comes within 14; one that starts
+ *   narrower snaps once it reaches 228. A drag at 50 a second or faster goes by without snapping.
+ */
+import { Schema } from "effect"
+import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_SNAP_WIDTH } from "@bark/protocol"
+
+const HIDE_BELOW = 82
+const SNAP_REACH = 14
+/** Points a second: a drag this fast or faster does not snap. */
+const SNAP_MAX_SPEED = 50
+
+export const SidebarResize = Schema.Struct({
+	/** The width when the drag began, which a drag that hides the sidebar keeps. */
+	start: Schema.Finite,
+	canSnap: Schema.Boolean,
+	/** Whether the width is held at 228, which plays a haptic tick as it takes hold. */
+	snapped: Schema.Boolean,
+	/** Whether the drag has hidden the sidebar. */
+	hidden: Schema.Boolean,
+	proposed: Schema.Finite,
+	/** The last drag reading and when it came (the press, at first), in milliseconds, for the drag's speed. */
+	translation: Schema.Finite,
+	at: Schema.Finite,
+})
+export type SidebarResize = typeof SidebarResize.Type
+
+/** What the sidebar is after a step of the drag: so wide, or hidden. */
+export type ResizeOutcome = { readonly _tag: "Width"; readonly width: number } | { readonly _tag: "Hidden" }
+
+/** A drag from a sidebar `width` wide, pressed at `at` milliseconds. */
+export const startResize = (width: number, at: number): SidebarResize => ({
+	start: width,
+	canSnap: width >= SIDEBAR_SNAP_WIDTH,
+	snapped: false,
+	hidden: false,
+	proposed: width,
+	translation: 0,
+	at,
+})
+
+/**
+ * The drag `translation` points from where it started (+ wider), read at `at` milliseconds. The speed is
+ * the change since the last reading.
+ */
+export const stepResize = (
+	resize: SidebarResize,
+	translation: number,
+	at: number,
+): { readonly resize: SidebarResize; readonly outcome: ResizeOutcome } => {
+	const elapsed = (at - resize.at) / 1000
+	const speed = elapsed > 0 ? Math.abs(translation - resize.translation) / elapsed : 0
+	const proposed = Math.round(resize.start + translation)
+	const moved = { ...resize, proposed, translation, at }
+	if (proposed < HIDE_BELOW)
+		return { resize: { ...moved, snapped: false, hidden: true }, outcome: { _tag: "Hidden" } }
+	// Reaching the snap width from the narrow side arms the snap.
+	const crossed =
+		resize.proposed < SIDEBAR_SNAP_WIDTH !== proposed < SIDEBAR_SNAP_WIDTH ||
+		proposed === SIDEBAR_SNAP_WIDTH
+	const canSnap = resize.canSnap || crossed
+	const near = Math.abs(proposed - SIDEBAR_SNAP_WIDTH) < SNAP_REACH
+	const snapped = near && (resize.snapped || (canSnap && speed < SNAP_MAX_SPEED))
+	return {
+		resize: { ...moved, canSnap, snapped, hidden: false },
+		outcome: {
+			_tag: "Width",
+			width: snapped
+				? SIDEBAR_SNAP_WIDTH
+				: Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, proposed)),
+		},
+	}
+}

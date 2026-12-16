@@ -770,6 +770,44 @@ describe("What a portable host cannot do", () => {
 			{ desktop: { drawsMenus: true } },
 		))
 
+	it("hides the sidebar dragged under its least keeping its width, and tells how to get it back once", () =>
+		withBrowser(
+			(browser) =>
+				Effect.sync(() => {
+					const drag = (...steps: ReadonlyArray<ShellCommand>) => {
+						browser.run(ShellCommand.cases.BeginSidebarResize.make({}))
+						for (const step of steps) browser.run(step)
+						browser.run(ShellCommand.cases.EndSidebarResize.make({}))
+					}
+					// Dragged under and back out in one drag, it shows again at the pointer, with no tip.
+					drag(
+						ShellCommand.cases.ResizeSidebar.make({ width: 240 }),
+						ShellCommand.cases.HideSidebarByDrag.make({ width: 300 }),
+						ShellCommand.cases.ResizeSidebar.make({ width: 250 }),
+					)
+					expect(browser.state()).toMatchObject({ sidebarVisible: true, sidebarWidth: 250 })
+					expect(browser.state().toast).toBeNull()
+					drag(ShellCommand.cases.HideSidebarByDrag.make({ width: 300 }))
+					expect(browser.state()).toMatchObject({ sidebarVisible: false, sidebarWidth: 300 })
+					expect(browser.state().toast?.kind).toBe("HidSidebar")
+					browser.runUserAction("ToggleSidebar", "Ui")
+					expect(browser.state()).toMatchObject({ sidebarVisible: true, sidebarWidth: 300 })
+					browser.run(ShellCommand.cases.ShowNavigationMenu.make({ x: 120, y: 30 }))
+					const menu = browser.state().menu
+					expect(menu).toMatchObject({ label: "Navigation", x: 120, y: 30 })
+					expect(
+						menu?.items.flatMap((each) => (each._tag === "Action" ? [each.label] : [])),
+					).toEqual(["Reload", "Hide Sidebar"])
+					if (menu) browser.run(ShellCommand.cases.DismissMenu.make({ menu: menu.id }))
+					const tip = browser.state().toast?.id
+					drag(ShellCommand.cases.HideSidebarByDrag.make({ width: 250 }))
+					expect(browser.state().sidebarVisible).toBe(false)
+					// The tip is not shown a second time.
+					expect(browser.state().toast?.id ?? null).toBe(tip ?? null)
+				}),
+			{ desktop: { drawsMenus: true } },
+		))
+
 	it("gives a menu drawn over a peek the keyboard, and the page it back as the menu closes", () =>
 		withBrowser(
 			(browser, memory) =>

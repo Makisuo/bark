@@ -88,8 +88,12 @@ export const mountShell = (write: (patch: Patch) => void, widgetDir?: string | L
 					)
 				return true
 			}
-			if (event.kind === "resizeStart") root.send(AppMessage.PressedSidebarEdge())
-			else if (event.kind === "resize") root.send(AppMessage.DraggedSidebarEdge({ dx: event.x ?? 0 }))
+			if (event.kind === "resizeStart")
+				root.send(AppMessage.PressedSidebarEdge({ at: event.at ?? performance.now() }))
+			else if (event.kind === "resize")
+				root.send(
+					AppMessage.DraggedSidebarEdge({ dx: event.x ?? 0, at: event.at ?? performance.now() }),
+				)
 			else if (event.kind === "resizeEnd") root.send(AppMessage.ReleasedSidebarEdge())
 			else return host.input(event)
 			return true

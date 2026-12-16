@@ -43,6 +43,9 @@ use std::ffi::{c_char, c_void};
 use rustc_hash::FxHashMap as HashMap;
 type Rect = Live<[f32; 4]>;
 
+/// The host's clock for the times it stamps on input.
+static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
 use std::{
     ffi::CString,
     io::{self, BufRead},
@@ -1380,10 +1383,20 @@ impl Tree {
                         tx.live_only();
                         true
                     });
-                if !env.reduced_motion
-                    && (class("favorite-select") || attr("widgetButton").is_some())
-                {
-                    el = el.press_scale(0.96)
+                // A tab is chosen as the button goes down, as Arc's is, not on release: the
+                // page is on its way while the finger is still on the row. Rows give a little
+                // under the press, Favorites' tiles a little more, as Arc's do.
+                if class("tab-select") || class("favorite-select") {
+                    el = el.press_on_down()
+                }
+                if !env.reduced_motion {
+                    if class("favorite-select") {
+                        el = el.press_scale(0.99)
+                    } else if class("tab-select") {
+                        el = el.press_scale(0.992)
+                    } else if attr("widgetButton").is_some() {
+                        el = el.press_scale(0.96)
+                    }
                 }
                 if hold {
                     // Rune has no hook for a press going down, so note who has the keyboard
@@ -1647,7 +1660,9 @@ impl Tree {
                         Phase::Move => "resize",
                         Phase::Up => "resizeEnd",
                     };
-                    println!("event {}", json!({"id":id,"kind":kind,"x":d.dx}));
+                    // When it was read, for the drag's speed: a slow one snaps to 228 (`sidebar-resize.ts`).
+                    let at = EPOCH.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.;
+                    println!("event {}", json!({"id":id,"kind":kind,"x":d.dx,"at":at}));
                     tx.live_only()
                 },
             )
