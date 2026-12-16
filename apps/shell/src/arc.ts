@@ -350,12 +350,15 @@ export const spaceHomes = <P extends { readonly name: string }>(
  * not at all where Bark has it:
  * `takenIn` gives the URLs already in the place Favorites (`null`) or a space (its id) go to, the same set
  * for two that go to one profile. They keep Arc's titles and icons, which the sidebar shows until each is
- * first visited. `skipped` is how many were left out for being there.
+ * first visited. `skipped` is how many were left out for being there. A Today tab is left out too where
+ * the profile has archived its address (`archivedIn`, by space): a page archived since an earlier import
+ * stays in the Archive rather than coming back to Today.
  */
 export const importPlan = (
 	library: ArcSidebar,
 	selection: ArcSelection,
 	takenIn: (spaceId: string | null) => Set<string>,
+	archivedIn: (spaceId: string) => ReadonlySet<string> = () => new Set(),
 ): {
 	readonly favorites: ReadonlyArray<ArcItem>
 	readonly spaces: ReadonlyArray<{
@@ -368,11 +371,11 @@ export const importPlan = (
 	let skipped = 0
 	// A URL in two panes of one split comes twice, as Arc shows it: the panes are one row.
 	const paneOf = new Map<string, string>()
-	const take = (items: ReadonlyArray<ArcItem>, taken: Set<string>) =>
+	const take = (items: ReadonlyArray<ArcItem>, taken: Set<string>, gone: ReadonlySet<string> = new Set()) =>
 		items.flatMap((item) => {
 			const split = item.split?.id
 			if (split !== undefined && paneOf.get(item.url) === split) return [item]
-			if (taken.has(item.url)) {
+			if (taken.has(item.url) || gone.has(item.url)) {
 				skipped += 1
 				return []
 			}
@@ -387,7 +390,7 @@ export const importPlan = (
 		.map((space) => ({
 			space,
 			pinned: take(space.pinned, takenIn(space.id)),
-			today: take(space.today, takenIn(space.id)),
+			today: take(space.today, takenIn(space.id), archivedIn(space.id)),
 		}))
 	return { favorites, spaces, skipped }
 }
@@ -408,6 +411,12 @@ export interface ArcArchived {
 
 /** Arc keeps its times in seconds since 2001 began (Apple's reference date). */
 const APPLE_EPOCH_MS = Date.UTC(2001, 0, 1)
+/** How far past now an archived time may be, for a clock that was a little ahead. */
+const ARCHIVED_SKEW_MS = 24 * 60 * 60 * 1000
+/** The longest title an import keeps; past it, it is cut. */
+export const MAX_IMPORTED_TITLE = 1_000
+/** The longest address an import keeps; one past it is left out, as cutting it would make it another. */
+export const MAX_IMPORTED_URL = 8_192
 
 const decodeArchive = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ items: Schema.Array(Schema.Unknown) })),
@@ -434,12 +443,13 @@ const decodeSource = Schema.decodeUnknownOption(
 
 /**
  * Arc's archived tabs, newest first, the newest `ARC_ARCHIVE_LIMIT` of those that can come over
- * (`keepsImportedAddress`); an entry this cannot read is passed over. `null` when the text is not Arc's
- * Archive.
+ * (`keepsImportedAddress`, no longer than `MAX_IMPORTED_URL`), archived between 2001 and `now` (give or
+ * take a day); an entry this cannot read is passed over. Only those Arc's Clear button swept away read as
+ * Cleared. `null` when the text is not Arc's Archive.
  *
  * BOUNDARY: `text` is Arc's `StorableArchiveItems.json` as read from disk.
  */
-export const parseArcArchive = (text: string): ReadonlyArray<ArcArchived> | null => {
+export const parseArcArchive = (text: string, now: number): ReadonlyArray<ArcArchived> | null => {
 	const archive = decodeArchive(text)
 	if (Option.isNone(archive)) return null
 	return archive.value.items
@@ -448,18 +458,18 @@ export const parseArcArchive = (text: string): ReadonlyArray<ArcArchived> | null
 			if (Option.isNone(entry)) return []
 			const { sidebarItem, reason, archivedAt, source } = entry.value
 			const { savedURL: url, savedTitle } = sidebarItem.data.tab
-			if (!keepsImportedAddress(url)) return []
+			if (!keepsImportedAddress(url) || url.length > MAX_IMPORTED_URL) return []
 			const title = sidebarItem.title ?? savedTitle ?? ""
 			const at = APPLE_EPOCH_MS + archivedAt * 1000
-			// A time past what a date can hold says nothing of when.
-			if (!Number.isFinite(at)) return []
+			// A time before Arc, or after now, says nothing of when: it would sort as "Just now" for ever.
+			if (!(at >= APPLE_EPOCH_MS && at <= now + ARCHIVED_SKEW_MS)) return []
 			return [
 				{
 					id: sidebarItem.id,
 					url,
-					title: title === "" ? url : title,
+					title: (title === "" ? url : title).slice(0, MAX_IMPORTED_TITLE),
 					archivedAt: at,
-					reason: reason === "auto" ? "Archived" : "Cleared",
+					reason: reason === "clearButton" ? "Cleared" : "Archived",
 					spaceId: Option.getOrNull(decodeSource(source).pipe(Option.map(({ space }) => space._0))),
 				},
 			]

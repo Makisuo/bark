@@ -25,16 +25,22 @@ over what is ticked, in this order:
   Arc's live folders are left out.
 - Each chosen space's Today tabs as Today tabs of the same profile, asleep, after the profile's own and in
   Arc's order. A space with only Today tabs can be chosen too. A Today tab whose address the profile
-  already has (its pinned tabs included) is skipped, and a Today split comes over as a split. Their time
-  before the Archive counts from the import, not from when Arc last showed them.
+  already has (its pinned tabs included) is skipped, and so is one whose address is in the profile's
+  Archive, so a tab archived since an earlier import stays archived. A Today split comes over as a split.
+  Their time before the Archive counts from the import, not from when Arc last showed them.
 - Arc's Archive, ticked by itself under "Also from Arc": the newest 10,000 of its archived tabs
   (`ARC_ARCHIVE_LIMIT`), each into the Archive of the profile its space went to (`archiveHomes` in
-  `apps/shell/src/arc.ts`), with when Arc archived it, so they sit among the profile's own by date. Arc's
-  automatically archived tabs count as archived, the ones the user archived as cleared. A tab of a space left
-  unticked stays in Arc; one of a space Arc no longer has, or that Arc did not say, goes to the profile on
-  screen. Bark's Archive keeps 500 tabs a profile ([The Archive](archive.md)), so past that only the newest
-  of the two together stay; an address in both is kept once, as the one archived last. The Archive is read
-  again when the import starts, so the sheet carries only how many there are.
+  `apps/shell/src/arc.ts`), with when Arc archived it, so they sit among the profile's own by date. Only
+  the tabs Arc's Clear button swept away count as cleared; the rest, archived by Arc or by hand, count as
+  archived. A tab of a space left unticked stays in Arc; one of a space Arc no longer has, of a Little Arc
+  window, or whose place Arc did not say, goes to the profile on screen. An entry dated before 2001 or
+  after now (give or take a day), or whose address is longer than 8,192 characters, is left out; titles
+  are cut at 1,000 characters, and icons over 8 KB are dropped.
+- The import never lets a profile's own archived tabs go for Arc's. Bark's Archive keeps 500 tabs a
+  profile ([The Archive](archive.md)): Arc's fill only the room left, newest first, and an address the
+  profile has archived is kept as its own (`importable` in `apps/shell/src/archive.ts`). The sheet counts
+  the archived tabs that would land that way if every space came over. The Archive is read again when the
+  import starts.
 - Arc's split views come over as splits ([Split View](split-view.md)), in Pinned where Arc pinned them
   and in the folder they were in: their tabs in Arc's pane order, at the widths Arc kept for them
   (`itemWidthFactors`; Arc keeps only the first pane's on a split never resized, and the others share

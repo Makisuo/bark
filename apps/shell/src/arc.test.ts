@@ -6,6 +6,8 @@ import {
 	archiveHomes,
 	importPlan,
 	latestArchived,
+	MAX_IMPORTED_TITLE,
+	MAX_IMPORTED_URL,
 	keepsImportedAddress,
 	parseArcArchive,
 	parseArcSidebar,
@@ -417,7 +419,8 @@ describe("keepsImportedAddress", () => {
 describe("Arc's Today tabs and Archive", () => {
 	const folder = join(import.meta.dirname, "fixtures", "arc-today")
 	const sidebar = parseArcSidebar(readFileSync(join(folder, "StorableSidebar.json"), "utf8"), () => null)
-	const archive = parseArcArchive(readFileSync(join(folder, "StorableArchiveItems.json"), "utf8"))
+	const now = Date.UTC(2026, 11, 16)
+	const archive = parseArcArchive(readFileSync(join(folder, "StorableArchiveItems.json"), "utf8"), now)
 
 	it("reads each space's Today tabs in Arc's order, a split among them, and leaves out what can't open", () => {
 		expect(
@@ -484,6 +487,20 @@ describe("Arc's Today tabs and Archive", () => {
 		expect(plan.skipped).toBe(1)
 	})
 
+	it("leaves out a Today tab the profile has archived since, but not a pinned tab", () => {
+		if (sidebar === null) throw new Error("the fixture did not parse")
+		const archived = new Set(["https://example.com/standup", "https://example.com/board"])
+		const plan = importPlan(
+			sidebar,
+			{ favorites: false, spaceIds: ["work"], archive: false, cookies: false, extensionIds: [] },
+			() => new Set(),
+			() => archived,
+		)
+		expect(plan.spaces[0]?.pinned.map(({ url }) => url)).toEqual(["https://example.com/board"])
+		expect(plan.spaces[0]?.today.map(({ url }) => url)).not.toContain("https://example.com/standup")
+		expect(plan.skipped).toBe(2)
+	})
+
 	it("reads the Archive newest first, with when, why and from which space, leaving out what can't open", () => {
 		expect(archive).toEqual([
 			{
@@ -491,7 +508,8 @@ describe("Arc's Today tabs and Archive", () => {
 				url: "https://example.com/old/home",
 				title: "Old home page",
 				archivedAt: Date.UTC(2001, 0, 1) + 799995000 * 1000,
-				reason: "Cleared",
+				// Archived by hand, not swept away by Clear.
+				reason: "Archived",
 				spaceId: "home",
 			},
 			{
@@ -504,6 +522,9 @@ describe("Arc's Today tabs and Archive", () => {
 			},
 			expect.objectContaining({ id: "a3", spaceId: "gone" }),
 			expect.objectContaining({ id: "a4", spaceId: null }),
+			// Arc's Clear button swept it from a Little Arc window, which is no space.
+			expect.objectContaining({ id: "a7", reason: "Cleared", spaceId: null }),
+			expect.objectContaining({ id: "a8", reason: "Archived", spaceId: null }),
 		])
 	})
 
@@ -513,25 +534,59 @@ describe("Arc's Today tabs and Archive", () => {
 			reason: "auto",
 			archivedAt: at,
 		}))
-		const read = parseArcArchive(JSON.stringify({ items })) ?? []
+		const read = parseArcArchive(JSON.stringify({ items }), now) ?? []
 		expect(read).toHaveLength(10_000)
 		expect(read[0]?.id).toBe("i10049")
 		expect(read.at(-1)?.id).toBe("i50")
 	})
 
-	it("leaves out an archived tab whose time is past what a date can hold", () => {
-		const entry = (id: string, archivedAt: number) => ({
-			sidebarItem: { id, data: { tab: { savedURL: `https://example.com/${id}` } } },
+	it("leaves out an archived tab from before Arc or after now, and one whose address is too long", () => {
+		const entry = (id: string, archivedAt: number, url = `https://example.com/${id}`) => ({
+			sidebarItem: { id, data: { tab: { savedURL: url } } },
 			reason: "auto",
 			archivedAt,
 		})
-		const read = parseArcArchive(JSON.stringify({ items: [entry("ok", 1), entry("far", 1e308)] }))
-		expect(read?.map(({ id }) => id)).toEqual(["ok"])
+		const nowInArc = (now - Date.UTC(2001, 0, 1)) / 1000
+		const read = parseArcArchive(
+			JSON.stringify({
+				items: [
+					entry("ok", 1),
+					entry("skewed", nowInArc + 60 * 60),
+					entry("far", 1e20),
+					entry("huge", 1e308),
+					entry("before", -1),
+					entry("tomorrow+", nowInArc + 2 * 24 * 60 * 60),
+					entry("long", 2, `https://example.com/${"a".repeat(MAX_IMPORTED_URL)}`),
+				],
+			}),
+			now,
+		)
+		expect(read?.map(({ id }) => id)).toEqual(["skewed", "ok"])
+	})
+
+	it("cuts a title past the longest an import keeps", () => {
+		const read = parseArcArchive(
+			JSON.stringify({
+				items: [
+					{
+						sidebarItem: {
+							id: "t",
+							title: "x".repeat(MAX_IMPORTED_TITLE * 2),
+							data: { tab: { savedURL: "https://example.com/t" } },
+						},
+						reason: "auto",
+						archivedAt: 1,
+					},
+				],
+			}),
+			now,
+		)
+		expect(read?.[0]?.title).toHaveLength(MAX_IMPORTED_TITLE)
 	})
 
 	it("reads text that is not Arc's Archive as none", () => {
-		expect(parseArcArchive("{")).toBeNull()
-		expect(parseArcArchive(JSON.stringify({ version: 1 }))).toBeNull()
+		expect(parseArcArchive("{", now)).toBeNull()
+		expect(parseArcArchive(JSON.stringify({ version: 1 }), now)).toBeNull()
 	})
 
 	it("sends each archived tab where its space goes, one of no known space to the profile on screen", () => {
@@ -539,7 +594,7 @@ describe("Arc's Today tabs and Archive", () => {
 		const homes = archiveHomes(archive, sidebar.spaces, ["work"])
 		expect([...homes].map(([home, tabs]) => [home, tabs.map(({ id }) => id)])).toEqual([
 			["work", ["a1"]],
-			[null, ["a3", "a4"]],
+			[null, ["a3", "a4", "a7", "a8"]],
 		])
 	})
 
@@ -548,7 +603,7 @@ describe("Arc's Today tabs and Archive", () => {
 		const spaces = sidebar.spaces.map((space) => (space.id === "home" ? { ...space, today: [] } : space))
 		const homes = archiveHomes(archive, spaces, ["work"])
 		expect([...homes].map(([home, tabs]) => [home, tabs.map(({ id }) => id)])).toEqual([
-			[null, ["a2", "a3", "a4"]],
+			[null, ["a2", "a3", "a4", "a7", "a8"]],
 			["work", ["a1"]],
 		])
 	})

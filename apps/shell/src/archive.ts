@@ -72,20 +72,27 @@ export const withArchived = (
 }
 
 /**
- * The Archive with tabs archived elsewhere (another browser's) among its own, newest first by when each
- * was archived. A URL in both is kept once, as the one archived last; past `ARCHIVE_LIMIT` the oldest go.
+ * Which of the tabs archived elsewhere (another browser's) an Archive of `tabs` takes: the newest of each
+ * address it does not have, newest first, only as many as it has room for. It never lets one of its own
+ * go for them.
  */
+export const importable = <T extends { readonly url: string; readonly archivedAt: number }>(
+	tabs: ReadonlyArray<{ readonly url: string }>,
+	imported: ReadonlyArray<T>,
+): Array<T> => {
+	const seen = new Set(tabs.map(({ url }) => url))
+	return imported
+		.toSorted((a, b) => b.archivedAt - a.archivedAt)
+		.filter(({ url }) => !seen.has(url) && (seen.add(url), true))
+		.slice(0, Math.max(0, ARCHIVE_LIMIT - tabs.length))
+}
+
+/** The Archive with what it takes of tabs archived elsewhere (`importable`) among its own, newest first. */
 export const withImported = (
 	tabs: ReadonlyArray<ArchivedTab>,
 	imported: ReadonlyArray<ArchivedTab>,
-): Array<ArchivedTab> => {
-	const latest = new Map<string, ArchivedTab>()
-	for (const tab of [...tabs, ...imported]) {
-		const known = latest.get(tab.url)
-		if (known === undefined || tab.archivedAt > known.archivedAt) latest.set(tab.url, tab)
-	}
-	return [...latest.values()].toSorted((a, b) => b.archivedAt - a.archivedAt).slice(0, ARCHIVE_LIMIT)
-}
+): Array<ArchivedTab> =>
+	[...tabs, ...importable(tabs, imported)].toSorted((a, b) => b.archivedAt - a.archivedAt)
 
 /** A page with no icon of its own can report the empty `data:,`, which would draw as a broken image. */
 export const iconWorthKeeping = (favicon: string | null) =>
@@ -185,7 +192,7 @@ export class ArchiveStore extends Context.Service<ArchiveStore>()("bark/ArchiveS
 			}),
 			/**
 			 * Puts tabs archived in another browser among the profile's, by when each was archived, and says
-			 * how many of them it kept: none already there as newer, nor past the Archive's limit.
+			 * how many of them it kept: none at an address it has, nor past the room it has left.
 			 */
 			bring: (
 				profile: ProfileId,

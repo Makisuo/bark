@@ -6,7 +6,7 @@ import type { CookieDetails } from "@bark/engine"
  * Its cookies come over on macOS alone, where the Keychain has their key.
  */
 import { type ArcCookies, ArcImport } from "@bark/protocol"
-import { Context, Data, Effect, FileSystem, Layer, Option, Schema, Stream } from "effect"
+import { Clock, Context, Data, Effect, FileSystem, Layer, Option, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { createHash } from "node:crypto"
@@ -45,12 +45,20 @@ const readBytes = (file: string): Buffer | null => {
 	}
 }
 
-/** An Arc item's cached icon (named by the MD5 of its id) as a data URL, or `null` when Arc has none. */
+/** The biggest icon an import keeps: a tab's icon is a few hundred bytes, and each is kept in the profile. */
+const MAX_IMPORTED_ICON_BYTES = 8 * 1024
+
+/**
+ * An Arc item's cached icon (named by the MD5 of its id) as a data URL, or `null` when Arc has none or
+ * keeps one bigger than `MAX_IMPORTED_ICON_BYTES`.
+ */
 const arcFavicon =
 	(arcDir: string, cache = "SidebarItemsFaviconCache") =>
 	(id: string): string | null => {
 		const bytes = readBytes(join(arcDir, cache, createHash("md5").update(id).digest("hex")))
-		return bytes === null ? null : `data:image/png;base64,${bytes.toString("base64")}`
+		return bytes === null || bytes.length > MAX_IMPORTED_ICON_BYTES
+			? null
+			: `data:image/png;base64,${bytes.toString("base64")}`
 	}
 
 /** Arc's sidebar file could not be read: `missing` when Arc is not on this Mac. */
@@ -167,7 +175,7 @@ export class Arc extends Context.Service<Arc>()("bark/Arc", {
 				.readFileString(archiveFileIn(arcDir.value))
 				.pipe(Effect.orElseSucceed(() => ""))
 			return {
-				tabs: parseArcArchive(text) ?? [],
+				tabs: parseArcArchive(text, yield* Clock.currentTimeMillis) ?? [],
 				faviconFor: arcFavicon(arcDir.value, "ArchiveItemsFaviconCache"),
 			}
 		}).pipe(Effect.withSpan("Arc.readArchive"))

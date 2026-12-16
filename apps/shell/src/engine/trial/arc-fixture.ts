@@ -19,7 +19,7 @@ export const ARC_TODAY = {
 }
 
 const archiveOf = (archive: string | undefined) =>
-	archive === undefined ? [] : (parseArcArchive(readFileSync(archive, "utf8")) ?? [])
+	archive === undefined ? [] : (parseArcArchive(readFileSync(archive, "utf8"), Date.now()) ?? [])
 
 /**
  * Arc with `sidebar` as its sidebar and `archive`, if given, as its Archive, no cookies and no extensions;

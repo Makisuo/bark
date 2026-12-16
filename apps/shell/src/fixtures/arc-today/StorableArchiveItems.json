@@ -120,6 +120,44 @@
 					"_0": "work"
 				}
 			}
+		},
+		{
+			"sidebarItem": {
+				"id": "a7",
+				"title": null,
+				"childrenIds": [],
+				"createdAt": 800000000.0,
+				"data": {
+					"tab": {
+						"savedURL": "https://example.com/old/little",
+						"savedTitle": "From a Little Arc window"
+					}
+				}
+			},
+			"reason": "clearButton",
+			"archivedAt": 799960000.0,
+			"source": {
+				"littleArc": {}
+			}
+		},
+		{
+			"sidebarItem": {
+				"id": "a8",
+				"title": null,
+				"childrenIds": [],
+				"createdAt": 800000000.0,
+				"data": {
+					"tab": {
+						"savedURL": "https://example.com/old/unknown",
+						"savedTitle": "From somewhere Arc can't say"
+					}
+				}
+			},
+			"reason": "auto",
+			"archivedAt": 799950000.0,
+			"source": {
+				"unknown": {}
+			}
 		}
 	]
 }

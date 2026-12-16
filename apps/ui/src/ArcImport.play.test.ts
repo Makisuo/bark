@@ -94,8 +94,9 @@ it("imports Arc's Today tabs after the profile's own, a Today split as a split, 
 					.map((tab) => tab.id)
 				browser.runUserAction("ImportFromArc", "Ui")
 				yield* publishUntil("Arc's library", () => browser.state().arcImport?._tag === "Ready")
+				// The card counts what would land: each address once, where each goes.
 				yield* play
-					.expect(HtmlLocator.role("button", { name: /^Archive/ }))
+					.expect(HtmlLocator.role("button", { name: /^Archive.*6 archived tabs/ }))
 					.toHaveAttribute("aria-pressed", "true")
 				yield* play.click(HtmlLocator.role("button", { name: /^Import 7 Tabs & the Archive/ }))
 				yield* publishUntil("the import", () => browser.state().arcImport?._tag === "Done")
@@ -104,7 +105,7 @@ it("imports Arc's Today tabs after the profile's own, a Today split as a split, 
 				expect(browser.state().arcImport).toMatchObject({
 					pinned: 1,
 					today: 5,
-					archived: 4,
+					archived: 6,
 					profiles: 1,
 					skipped: 1,
 				})
@@ -133,10 +134,14 @@ it("imports Arc's Today tabs after the profile's own, a Today split as a split, 
 				// with Home.
 				browser.runUserAction("ShowArchive", "Ui")
 				yield* publishUntil("the Archive", () => browser.state().archive.tabs.length > 0)
+				// Only what Arc's Clear button swept away reads as Cleared; a Little Arc window's tab, and one Arc
+				// can't say the place of, go to the profile on screen too.
 				expect(browser.state().archive.tabs.map(({ url, reason }) => [url, reason])).toEqual([
 					["https://example.com/old/work", "Archived"],
 					["https://example.com/old/elsewhere", "Archived"],
-					["https://example.com/old/nowhere", "Cleared"],
+					["https://example.com/old/nowhere", "Archived"],
+					["https://example.com/old/little", "Cleared"],
+					["https://example.com/old/unknown", "Archived"],
 				])
 				yield* app.expect(HtmlLocator.role("button", { name: "Standup notes" })).toExist()
 			}),
@@ -159,6 +164,44 @@ it("leaves Arc's Archive in Arc when its card is unticked", () =>
 				browser.runUserAction("ShowArchive", "Ui")
 				yield* publish
 				expect(browser.state().archive.tabs).toEqual([])
+			}),
+		"Memory",
+		{ services: { arc: arcFrom(ARC_TODAY.sidebar, ARC_TODAY.archive) } },
+	))
+
+it("brings nothing twice when imported again, nor a Today tab cleared into the Archive since", () =>
+	withBrowserPlay(
+		({ play }, browser) =>
+			Effect.gen(function* () {
+				const importAll = (button: RegExp) =>
+					Effect.gen(function* () {
+						browser.runUserAction("ImportFromArc", "Ui")
+						yield* publishUntil(
+							"Arc's library",
+							() => browser.state().arcImport?._tag === "Ready",
+						)
+						yield* play.click(HtmlLocator.role("button", { name: button }))
+						yield* publishUntil("the import", () => browser.state().arcImport?._tag === "Done")
+						const done = browser.state().arcImport
+						browser.run({ _tag: "CloseOverlay" })
+						yield* publish
+						return done
+					})
+				expect(yield* importAll(/^Import 7 Tabs & the Archive/)).toMatchObject({
+					today: 5,
+					archived: 6,
+				})
+				const urlsOf = () => browser.state().tabs.map(({ url }) => url)
+				expect(urlsOf()).toContain("https://example.com/standup")
+				browser.runUserAction("ClearToday", "Ui")
+				yield* publishUntil("Today cleared", () => !urlsOf().includes("https://example.com/standup"))
+				// The Archive has all of Arc's already, so its card is gone, and Today's tabs stay archived.
+				expect(yield* importAll(/^Import 7 Tabs(?! &)/)).toMatchObject({
+					pinned: 0,
+					today: 0,
+					archived: 0,
+				})
+				expect(urlsOf()).not.toContain("https://example.com/standup")
 			}),
 		"Memory",
 		{ services: { arc: arcFrom(ARC_TODAY.sidebar, ARC_TODAY.archive) } },

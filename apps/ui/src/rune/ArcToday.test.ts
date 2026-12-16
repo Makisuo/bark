@@ -13,7 +13,7 @@ it("imports Arc's Today tabs into Today and its Archive into the profile's", () 
 				capture("1-arc-today-sheet")
 				yield* click("Import 7 Tabs & the Archive")
 				yield* waitForPatch(() =>
-					expect(browser.state().arcImport).toMatchObject({ today: 5, archived: 4 }),
+					expect(browser.state().arcImport).toMatchObject({ today: 5, archived: 6 }),
 				)
 				const labels = () => [...shell.nodes.values()].map((node) => node.attrs.label)
 				yield* waitForPatch(() => expect(labels()).toEqual(expect.arrayContaining(["Standup notes"])))
