@@ -48,6 +48,8 @@ import {
 	ProfileId,
 	isSearchTemplate,
 	keptSiteSearch,
+	searchEngineLabel,
+	suggestsSearches,
 	takesWords,
 	SEARCH_ENGINES,
 	SearchEngine,
@@ -235,6 +237,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	UpdatedSearchTemplate: { value: Schema.String },
 	UpdatedKeywordDraft: { field: Schema.Literals(["name", "keyword", "template"]), value: Schema.String },
 	ClickedAddKeyword: {},
+	ClickedSearchSuggestions: { on: Schema.Boolean },
 	ClickedRemoveKeyword: { keyword: Schema.String },
 	ClickedSaveSearchTemplate: {},
 	ClickedClearRange: { range: ClearRange },
@@ -635,6 +638,18 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 							),
 						)),
 			...SearchRows(h, browser, model),
+			suggestsSearches(browser.searchEngine) &&
+				Row(
+					h,
+					"Show search suggestions",
+					`What you type in the command bar is sent to ${searchEngineLabel(browser.searchEngine)} as you type it.`,
+					Switch(
+						h,
+						"Show search suggestions",
+						browser.searchSuggestions === "On",
+						SettingsMessage.ClickedSearchSuggestions({ on: browser.searchSuggestions !== "On" }),
+					),
+				),
 		]),
 		Group(h, "Site search keywords", KeywordRows(h, browser, model)),
 		Group(h, "Layout", [
@@ -2159,6 +2174,8 @@ export const SettingsNoDeps = SettingsDef.make({
 						send(ShellCommand.cases.AddSiteSearch.make({ search })),
 					)
 		},
+		ClickedSearchSuggestions: ($, { on }) =>
+			$.run(send(ShellCommand.cases.SetSearchSuggestions.make({ mode: on ? "On" : "Off" }))),
 		ClickedRemoveKeyword: ($, { keyword }) =>
 			$.run(send(ShellCommand.cases.RemoveSiteSearch.make({ keyword }))),
 		ClickedSaveSearchTemplate: ($) => {

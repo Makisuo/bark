@@ -107,6 +107,7 @@ const browser: BrowserState = {
 	betaUpdates: false,
 	searchEngine: { _tag: "Google" },
 	siteSearches: [],
+	searchSuggestions: "Ask",
 	appIcon: "Default",
 }
 
@@ -133,6 +134,7 @@ const label = (item: PaletteItem) =>
 		Shortcut: ({ site }) => site.name,
 		SiteSearch: ({ input }) => input,
 		RunExtension: ({ extension }) => extensionTitle(extension),
+		SuggestionsNotice: ({ answer }) => `Suggestions ${answer}`,
 	})
 
 const labels = (query: string, title: string, state: BrowserState = browser) =>
@@ -733,6 +735,41 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 			const scoped = commands("", { Print: 2, ZoomOut: 5 }, PaletteScope.cases.Actions.make({}))
 			expect(scoped[0]).toBe("ZoomOut")
 			expect(scoped[1]).toBe("Print")
+		})
+	})
+
+	describe("the search engine's suggestions", () => {
+		const context = (suggestions: ReadonlyArray<string>) => ({
+			now: null,
+			scope: null,
+			keywords: [],
+			memory: EMPTY_PALETTE_MEMORY,
+			suggestions,
+		})
+		const last = (state: BrowserState, query: string, suggestions: ReadonlyArray<string> = []) =>
+			paletteSections(state, [], query, null, context(suggestions)).at(-1)
+
+		it("asks before it shows any, last, as what is typed would go to the engine", () => {
+			const notice = last(browser, "green tea")
+			expect(notice?.title).toBe("Search suggestions")
+			expect(notice?.items.map(label)).toEqual(["Suggestions On", "Suggestions Off"])
+		})
+
+		it("lists the engine's suggestions last once on, as searches, without the text typed", () => {
+			const on: BrowserState = { ...browser, searchSuggestions: "On" }
+			const suggested = last(on, "green tea", ["Green tea", "green tea benefits", "green tea latte"])
+			expect(suggested?.items.map((item) => item._tag)).toEqual(["Search", "Search"])
+			expect(suggested?.items.map(label)).toEqual(["green tea benefits", "green tea latte"])
+		})
+
+		it.each([
+			["off", { searchSuggestions: "Off" }, "green tea"],
+			["for an address", {}, "example.com"],
+			["for an engine with none", { searchEngine: { _tag: "Kagi" } }, "green tea"],
+			["opening beside the page", { overlay: { _tag: "Palette", mode: "Split" } }, "green tea"],
+		] as const)("shows none %s", (_, overrides, query) => {
+			const state: BrowserState = { ...browser, ...overrides }
+			expect(last(state, query, ["green tea latte"])?.title).not.toBe("Search suggestions")
 		})
 	})
 

@@ -1,0 +1,42 @@
+/**
+ * The search engine's suggestions for the palette's text (`@bark/protocol`'s `search-suggestions.ts`),
+ * fetched from its OpenSearch suggestion address. A slow, failed or strange answer is no suggestions: the
+ * palette never waits on them. Only the address is sent, with no cookies.
+ */
+import { type SearchEngine, suggestionsFrom, suggestionsUrl } from "@bark/protocol"
+import { Context, Effect, Layer } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+
+/** How long an answer is waited for before the palette goes without. */
+const REQUEST_TIMEOUT = "1500 millis"
+
+export class SearchSuggest extends Context.Service<SearchSuggest>()("bark/SearchSuggest", {
+	make: Effect.gen(function* () {
+		const http = (yield* HttpClient.HttpClient).pipe(
+			HttpClient.filterStatusOk,
+			HttpClient.timeout(REQUEST_TIMEOUT),
+		)
+
+		/** What `engine` suggests for `text`, up to `MAX_SEARCH_SUGGESTIONS`; none when it cannot say. */
+		const suggest = Effect.fn("SearchSuggest.suggest")(function* (engine: SearchEngine, text: string) {
+			const url = suggestionsUrl(engine, text)
+			if (url === null) return []
+			return yield* http.execute(HttpClientRequest.get(url, { acceptJson: true })).pipe(
+				Effect.flatMap((response) => response.json),
+				Effect.map((answer) => suggestionsFrom(answer, text)),
+				Effect.orElseSucceed((): Array<string> => []),
+			)
+		})
+
+		return { suggest }
+	}),
+}) {
+	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(FetchHttpClient.layer))
+
+	/** Suggestions from a table, for tests: the text's, or none. */
+	static readonly answering = (table: Readonly<Record<string, ReadonlyArray<string>>>) =>
+		Layer.succeed(this, {
+			suggest: (_engine: SearchEngine, text: string) =>
+				Effect.succeed([...(Object.hasOwn(table, text) ? (table[text] ?? []) : [])]),
+		})
+}

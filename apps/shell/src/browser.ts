@@ -108,6 +108,7 @@ import {
 	noteActionUse,
 	noteSwitch,
 	PaletteMemory,
+	SuggestedSearches,
 	PalettePick,
 	type Site,
 	type SitePermission,
@@ -155,7 +156,7 @@ import {
 	Context,
 	Effect,
 	Exit,
-	type Fiber,
+	Fiber,
 	FiberSet,
 	Layer,
 	Match,
@@ -190,6 +191,7 @@ import {
 import { Arc } from "./arc-import.ts"
 import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
 import { Chromium } from "./chromium-import.ts"
+import { SearchSuggest } from "./search-suggest.ts"
 import { ElectronSignIns } from "./electron-sign-ins.ts"
 import { DOCK_ICONS_DIR, dockIconFile } from "./app-icon.ts"
 import { ARCHIVE_CHECK_MS, ARCHIVE_LIMIT, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
@@ -470,6 +472,7 @@ const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) =>
 
 const encodeHistory = Schema.encodeSync(HistorySchema)
 const encodePaletteMemory = Schema.encodeSync(PaletteMemory)
+const encodeSuggestedSearches = Schema.encodeSync(SuggestedSearches)
 const decodeCommand = Schema.decodeUnknownOption(ShellCommand)
 const showsArchive = Overlay.isAnyOf(["Archive", "Palette"])
 const leavesPageFocused = Overlay.isAnyOf(["PermissionPrompt", "EnginePrompt", "SplitDrop"])
@@ -481,6 +484,12 @@ const keepsPaletteOpen = ShellCommand.isAnyOf([
 	"OpenModCommand",
 	"BackModCommand",
 	"SetModState",
+	// The palette's own: what a pick taught it (the pick itself follows), ⌥⌘⌫ on a visited page, the
+	// answer to its suggestions notice, and asking for suggestions as the text changes.
+	"RememberPalettePick",
+	"DeleteHistoryEntry",
+	"SetSearchSuggestions",
+	"SuggestSearches",
 ])
 const decodeMediaReport = Schema.decodeUnknownOption(MediaReport)
 const decodeWidevineFailure = Schema.decodeUnknownOption(WidevineFailure)
@@ -529,6 +538,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const storage = yield* Storage
 		const arc = yield* Arc
 		const chromium = yield* Chromium
+		const searchSuggest = yield* SearchSuggest
 		const electronSignIns = yield* ElectronSignIns
 		const archiveStore = yield* ArchiveStore
 		const haptics = yield* Haptics
@@ -1383,6 +1393,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			memorySaver: prefs.memorySaver,
 			searchEngine: prefs.searchEngine,
 			siteSearches: prefs.siteSearches,
+			searchSuggestions: prefs.searchSuggestions,
 			appIcon: prefs.appIcon,
 			toast: overlayFits === "Toast" ? toast : null,
 			platform: desktop.platform,
@@ -3379,6 +3390,32 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** The "isn't responding" question showing for a tab, by tab, which goes once its page answers again. */
 		const hangQuestions = new Map<TabId, Fiber.Fiber<void>>()
+
+		/** The engine's suggestions being fetched for the palette's last text, which a newer one stops. */
+		let suggesting: Fiber.Fiber<void> | null = null
+
+		/**
+		 * Asks the search engine what it suggests for the palette's text and sends the palette's view the
+		 * answer, once the user turned suggestions on; the Private profile never sends what it types.
+		 */
+		const suggestSearches = (text: string) => {
+			if (suggesting !== null) void runFork(Fiber.interrupt(suggesting))
+			suggesting = null
+			if (prefs.searchSuggestions !== "On" || profile.private || !Overlay.guards.Palette(overlay))
+				return
+			const page = overlayView.page
+			suggesting = runFork(
+				searchSuggest.suggest(prefs.searchEngine, text).pipe(
+					Effect.map((suggestions) => {
+						if (Overlay.guards.Palette(overlay) && !profile.private)
+							page.send(
+								Channel.searchSuggestions,
+								encodeSuggestedSearches({ text, suggestions }),
+							)
+					}),
+				),
+			)
+		}
 
 		/**
 		 * A page on screen that stopped answering asks whether to wait or reload it, as Chrome does. Chromium
@@ -6215,6 +6252,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					const siteSearches = addedSiteSearch(prefs.siteSearches, search)
 					if (siteSearches !== null) void changeLayout({ siteSearches })
 				},
+				SetSearchSuggestions: ({ mode }) => void changeLayout({ searchSuggestions: mode }),
+				SuggestSearches: ({ text }) => suggestSearches(text),
 				RemoveSiteSearch: ({ keyword }) =>
 					void changeLayout({ siteSearches: removedSiteSearch(prefs.siteSearches, keyword) }),
 				SetAppIcon: ({ icon }) => {

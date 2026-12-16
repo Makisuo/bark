@@ -9,6 +9,7 @@ import { Browser, StartUrl } from "./browser.ts"
 import { CommandLineTool } from "./cli-install.ts"
 import { Feedback } from "./feedback.ts"
 import { GitHub } from "./github.ts"
+import { SearchSuggest } from "./search-suggest.ts"
 import { Haptics } from "./haptics.ts"
 import { Storage } from "./storage.ts"
 import { Telemetry, TelemetryExport } from "./telemetry.ts"
@@ -27,6 +28,7 @@ const browserRuntime = ({
 	commandLineTool = CommandLineTool.layer,
 	gitHub = GitHub.layer,
 	haptics = Haptics.layer,
+	searchSuggest = SearchSuggest.layer,
 } = {}) =>
 	Browser.layer.pipe(
 		Layer.provide(ArchiveStore.layer),
@@ -39,6 +41,7 @@ const browserRuntime = ({
 				feedback,
 				gitHub,
 				haptics,
+				searchSuggest,
 			),
 		),
 		Layer.provide(TelemetryExport),

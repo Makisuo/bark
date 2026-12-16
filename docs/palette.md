@@ -46,6 +46,20 @@ typed words choose another site (`keptSiteSearch`). Importing a Chrome-family pr
 too, brings its keyword engines along (after artile's import in #57): those the user turned on, most used
 first, each keyword the user has none for yet.
 
+### Search suggestions
+
+The search engine's suggestions for the typed text are listed last, under "Search suggestions", up to
+five, each a search with the engine (`packages/protocol/src/search-suggestions.ts`). They send what is
+typed to the engine as it is typed, so until the user answers, two rows in their place ask: "Show
+suggestions from Google" turns them on and "Don’t show search suggestions" off; Settings ▸ General
+changes the answer, kept in `layout.json`. The shell fetches them (`apps/shell/src/search-suggest.ts`)
+from the engine's OpenSearch suggestion address, with no cookies, waiting at most 1.5 seconds, and sends
+the palette's view alone the answer (`Channel.searchSuggestions`), never `BrowserState`; a newer text
+stops the fetch for an older one, and an answer for another text is not shown. Google, DuckDuckGo, Bing,
+Brave Search and Ecosia suggest; Kagi's needs its sign-in, Perplexity has none, and a custom engine's is
+unknown, so those ask nothing and show none. Nothing is asked for an address, in a scope, in Split View or
+in the Private profile.
+
 ### Keys and ranking
 
 ↓ and ↑, and on macOS as in Arc ⌃J and ⌃N (down) and ⌃K and ⌃P (up), move the highlight; in the field

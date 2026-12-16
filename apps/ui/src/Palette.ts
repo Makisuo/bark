@@ -16,6 +16,7 @@ import {
 	type ActionId,
 	BrowserState,
 	EMPTY_PALETTE_MEMORY,
+	SuggestedSearches,
 	hasOverlay,
 	History,
 	MAX_SPLIT_TABS,
@@ -70,6 +71,7 @@ const PaletteMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState, now: Schema.Finite },
 	ChangedHistory: { history: History },
 	ChangedPaletteMemory: { memory: PaletteMemory },
+	ChangedSuggestions: { suggested: SuggestedSearches },
 	UpdatedQuery: { value: Schema.String, inputType: Schema.String },
 	AcceptedCompletion: {},
 	/** `alt`: ⌥Return, which opens the result beside the page in Split View. */
@@ -98,6 +100,8 @@ const PaletteModel = Schema.Struct({
 	history: History,
 	/** What the palette learned of the profile (picks, switches, actions run), sent with the history. */
 	memory: PaletteMemory,
+	/** The search engine's suggestions for the text they were asked for, while suggestions are on. */
+	suggested: SuggestedSearches,
 	/** When the browser last changed, in ms since the epoch: pages seen lately rank higher. */
 	now: Schema.Finite,
 	query: Schema.String,
@@ -210,8 +214,25 @@ const shownOf = (model: PaletteModel): BrowserState | null =>
  * Its exit is over: the shell can take the view away, and the palette is drawn closed again (`EXITED`),
  * scrolled to the top of the suggestions it next opens on.
  */
+const NO_SUGGESTIONS = { text: "", suggestions: [] }
+
+/**
+ * The shell asked for the engine's suggestions for `text`, once the user turned them on: narrowed to a
+ * scope, opening beside the page, or on the Private profile, none are asked for.
+ */
+const askSuggestions = (browser: BrowserState | null, scope: PaletteScope | null, text: string) =>
+	browser === null ||
+	browser.searchSuggestions !== "On" ||
+	scope !== null ||
+	paletteModeOf(browser) === "Split" ||
+	privateOnScreen(browser) ||
+	text.trim() === ""
+		? []
+		: [send(ShellCommand.cases.SuggestSearches.make({ text }))]
+
 const EXITED = {
 	leaving: null,
+	suggested: NO_SUGGESTIONS,
 	query: "",
 	scope: null,
 	typedBeforeScope: "",
@@ -234,6 +255,7 @@ const sectionsCache = new WeakMap<
 		history: History
 		memory: PaletteMemory
 		scope: PaletteScope | null
+		suggested: SuggestedSearches
 		completion: Completion | null
 		sections: Array<PaletteSection>
 	}
@@ -249,7 +271,8 @@ const resultsOf = (model: PaletteModel) => {
 		cached.completing === model.completing &&
 		cached.history === model.history &&
 		cached.memory === model.memory &&
-		cached.scope === model.scope
+		cached.scope === model.scope &&
+		cached.suggested === model.suggested
 	) {
 		return cached
 	}
@@ -264,6 +287,8 @@ const resultsOf = (model: PaletteModel) => {
 		scope: model.scope,
 		keywords: shown.siteSearches,
 		memory: model.memory,
+		// The suggestions for another text, typed before, are not this text's.
+		suggestions: model.suggested.text === model.query ? model.suggested.suggestions : [],
 	})
 	const results = {
 		query: model.query,
@@ -272,6 +297,7 @@ const resultsOf = (model: PaletteModel) => {
 		history: model.history,
 		memory: model.memory,
 		scope: model.scope,
+		suggested: model.suggested,
 		completion,
 		sections,
 	}
@@ -341,6 +367,7 @@ const commandFor = (item: PaletteItem, browser: BrowserState, split: boolean): S
 		OpenHistory: ({ entry }) => open(entry.url),
 		RunAction: ({ action }) => ShellCommand.cases.RunAction.make({ id: action.id }),
 		RunExtension: () => null,
+		SuggestionsNotice: ({ answer }) => ShellCommand.cases.SetSearchSuggestions.make({ mode: answer }),
 	})
 }
 
@@ -356,7 +383,11 @@ const changedBrowserState = PaletteDef.update("ChangedBrowserState", ($, { state
 	}
 	if (mode === before) {
 		const previous = $.model.browser
-		const next = $.evolve({ browser: state, now })
+		// Suggestions just turned on (the palette's notice) are asked for the text already typed.
+		const turnedOn = previous?.searchSuggestions !== "On" && state.searchSuggestions === "On"
+		const next = $.evolve({ browser: state, now }).run(
+			...(turnedOn ? askSuggestions(state, $.model.scope, $.model.query) : []),
+		)
 		return hasOverlay(previous, "Palette") &&
 			previous.overlay.mod &&
 			hasOverlay(state, "Palette") &&
@@ -454,6 +485,7 @@ const lessonOf = (model: PaletteModel, index: number): ShellCommand | null => {
 			ModView: () => null,
 			ModCommand: () => null,
 			RunExtension: () => null,
+			SuggestionsNotice: () => null,
 		}),
 	)
 }
@@ -570,6 +602,22 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 			h.span.class("palette-detail"),
 			h.span.class("palette-hint").children("Extension"),
 		],
+		SuggestionsNotice: ({ answer, engine }) =>
+			answer === "On"
+				? [
+						Icon(h, "search"),
+						h.span.class("palette-title").children(`Show suggestions from ${engine}`),
+						h.span
+							.class("palette-detail")
+							.children(`What you type here is sent to ${engine} as you type it.`),
+						h.span.class("palette-hint").children("Turn On"),
+					]
+				: [
+						Icon(h, "close"),
+						h.span.class("palette-title").children("Don’t show search suggestions"),
+						h.span.class("palette-detail").children("Change it in Settings ▸ General."),
+						h.span.class("palette-hint").children("Turn Off"),
+					],
 	})
 }
 
@@ -792,6 +840,7 @@ export const PaletteNoDeps = PaletteDef.make({
 		leaving: null,
 		history: [],
 		memory: EMPTY_PALETTE_MEMORY,
+		suggested: NO_SUGGESTIONS,
 		now: 0,
 		query: "",
 		scope: null,
@@ -804,8 +853,11 @@ export const PaletteNoDeps = PaletteDef.make({
 		ChangedBrowserState: changedBrowserState,
 		ChangedHistory: ($, { history }) => $.evolve({ history }),
 		ChangedPaletteMemory: ($, { memory }) => $.evolve({ memory }),
+		ChangedSuggestions: ($, { suggested }) => $.evolve({ suggested }),
 		UpdatedQuery: ($, { value, inputType }) =>
-			$.evolve({ query: value, completing: !inputType.startsWith("delete"), highlighted: 0 }),
+			$.evolve({ query: value, completing: !inputType.startsWith("delete"), highlighted: 0 }).run(
+				...askSuggestions($.model.browser, $.model.scope, value),
+			),
 		AcceptedCompletion: ($) => {
 			const completion = completionOf($.model)
 			return completion === null
@@ -894,6 +946,12 @@ export const PaletteNoDeps = PaletteDef.make({
 			"history",
 			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.histories)).pipe(
 				Stream.map((history) => PaletteMessage.ChangedHistory({ history })),
+			),
+		),
+		Subscription.make(
+			"suggestedSearches",
+			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.suggestedSearches)).pipe(
+				Stream.map((suggested) => PaletteMessage.ChangedSuggestions({ suggested })),
 			),
 		),
 		Subscription.make(

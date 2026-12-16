@@ -11,6 +11,7 @@ import { Storage, isInside } from "../../storage.ts"
 import { emptyImports } from "../trial/empty-imports.ts"
 import { CommandLineTool } from "../../cli-install.ts"
 import { GitHub } from "../../github.ts"
+import { SearchSuggest } from "../../search-suggest.ts"
 import { Feedback } from "../../feedback.ts"
 import { Haptics } from "../../haptics.ts"
 import { ElectronSignIns } from "../../electron-sign-ins.ts"
@@ -77,6 +78,8 @@ export const memoryBrowser = (services?: Parameters<typeof developmentBrowser>[1
 			install: () => Effect.die(new Error("Provide a test CLI installer")),
 		}),
 		haptics: Layer.succeed(Haptics, { play: () => {} }),
+		// No test reaches a search engine: one that wants suggestions gives its own table.
+		searchSuggest: SearchSuggest.answering({}),
 		electronSignIns: Layer.succeed(ElectronSignIns, { migrate: () => Effect.succeed([]) }),
 		feedback: Layer.succeed(Feedback, {
 			send: () => Effect.die(new Error("Provide a test feedback transport")),

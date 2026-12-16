@@ -149,6 +149,9 @@ const COUNTED = {
 	SetSearchEngine: true,
 	AddSiteSearch: true,
 	RemoveSiteSearch: true,
+	SetSearchSuggestions: true,
+	// Sent as the palette's text changes.
+	SuggestSearches: false,
 	SetAppIcon: true,
 	ClearBrowsingData: true,
 	DeleteHistoryEntry: true,
@@ -170,6 +173,7 @@ const commandDetail = Match.type<ShellCommand>().pipe(
 	Match.tag("SplitWithTab", ({ side }) => ({ side })),
 	// The engine's name only: a custom one's template is the user's own.
 	Match.tag("SetSearchEngine", ({ engine }) => ({ engine: engine._tag })),
+	Match.tag("SetSearchSuggestions", ({ mode }) => ({ mode })),
 	Match.tag("ClearBrowsingData", ({ data }) => ({ range: data.range })),
 	Match.tag("SetAppIcon", ({ icon }) => ({ icon })),
 	Match.tag("ShowAppMenu", ({ menu }) => ({ menu: menu ?? "All" })),

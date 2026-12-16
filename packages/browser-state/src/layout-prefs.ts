@@ -11,6 +11,7 @@ import {
 	isSearchTemplate,
 	type MemorySaver,
 	type SearchEngine,
+	type SearchSuggestions,
 	type SiteSearch,
 } from "@bark/protocol"
 
@@ -30,6 +31,8 @@ export interface LayoutPrefs {
 	readonly searchEngine: SearchEngine
 	/** The user's site searches and shortcuts, which the palette's keywords name (Settings ▸ General). */
 	readonly siteSearches: ReadonlyArray<SiteSearch>
+	/** Whether the palette shows the search engine's suggestions (its notice, Settings ▸ General). */
+	readonly searchSuggestions: SearchSuggestions
 	/**
 	 * Whether the UI shows the buttons it draws (Settings ▸ General), which a tiling window manager's user
 	 * does without: its keys move, resize and close the window.
@@ -61,6 +64,7 @@ const same = (a: LayoutPrefs, b: LayoutPrefs) =>
 	sameSearchEngine(a.searchEngine, b.searchEngine) &&
 	(a.siteSearches === b.siteSearches ||
 		JSON.stringify(a.siteSearches) === JSON.stringify(b.siteSearches)) &&
+	a.searchSuggestions === b.searchSuggestions &&
 	a.windowButtonsShown === b.windowButtonsShown &&
 	a.appIcon === b.appIcon
 

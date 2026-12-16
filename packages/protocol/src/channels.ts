@@ -27,6 +27,8 @@ export const Channel = {
 	history: "bark:history",
 	/** What the palette learned of the active profile (`PaletteMemory`), to its view while it is open. */
 	paletteMemory: "bark:palette-memory",
+	/** Shell → palette: the engine's suggestions for the text typed (`SuggestedSearches`), to its view alone. */
+	searchSuggestions: "bark:search-suggestions",
 	/**
 	 * An extension's worker or page asking, synchronously, whether a tab is the active one of its window and
 	 * which window that is (`TabActivity`), from the extensions' preload.

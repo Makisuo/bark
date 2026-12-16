@@ -5,6 +5,7 @@ import {
 	applyBrowserUpdate,
 	History,
 	PaletteMemory,
+	SuggestedSearches,
 	ShellCommand,
 	type SyncRequest,
 } from "@bark/protocol"
@@ -29,11 +30,14 @@ export interface BarkPreload {
 	readonly onHistory: (listener: (history: unknown) => void) => () => void
 	/** The palette's memory (`Channel.paletteMemory`); a view with no palette has none. */
 	readonly onPaletteMemory?: (listener: (memory: unknown) => void) => () => void
+	/** The search engine's suggestions (`Channel.searchSuggestions`); a view with no palette has none. */
+	readonly onSearchSuggestions?: (listener: (suggested: unknown) => void) => () => void
 }
 
 const decodeUpdate = Schema.decodeUnknownOption(BrowserUpdate)
 const decodeHistory = Schema.decodeUnknownOption(History)
 const decodePaletteMemory = Schema.decodeUnknownOption(PaletteMemory)
+const decodeSuggestedSearches = Schema.decodeUnknownOption(SuggestedSearches)
 const encodeCommand = Schema.encodeSync(ShellCommand)
 
 const fromChannel = <A>(
@@ -115,6 +119,10 @@ export const bridgeFrom = (preload: BarkPreload, onSnapshot?: (state: BrowserSta
 			preload.onPaletteMemory === undefined
 				? Stream.empty
 				: fromChannel(preload.onPaletteMemory, decodePaletteMemory, () => undefined),
+		suggestedSearches:
+			preload.onSearchSuggestions === undefined
+				? Stream.empty
+				: fromChannel(preload.onSearchSuggestions, decodeSuggestedSearches, () => undefined),
 		send: (command: ShellCommand) => Effect.sync(() => preload.send(encodeCommand(command))),
 		/**
 		 * Sends the command now, from inside a DOM event's own task. A Command's fiber starts in a later

@@ -157,6 +157,14 @@ export {
 	PalettePick,
 	recentSwitches,
 } from "./palette-memory.ts"
+export {
+	MAX_SEARCH_SUGGESTIONS,
+	SearchSuggestions,
+	SuggestedSearches,
+	suggestionsFrom,
+	suggestionsUrl,
+	suggestsSearches,
+} from "./search-suggestions.ts"
 export { FOLDER_NAME_MAX, FolderId, NEW_FOLDER_NAME, PinnedFolder } from "./folders.ts"
 export {
 	clearedToday,

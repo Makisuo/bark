@@ -19,6 +19,7 @@ import {
 	MemorySaver,
 	PaletteMemory,
 	SearchEngine,
+	SearchSuggestions,
 	type LiveFolder,
 	SIDEBAR_WIDTH,
 	SiteSearch,
@@ -51,6 +52,8 @@ const LayoutJson = Schema.fromJsonString(
 		searchEngine: Schema.optionalKey(SearchEngine),
 		/** Missing from a layout saved before keywords could be added: none. */
 		siteSearches: Schema.optionalKey(Schema.Array(SiteSearch)),
+		/** A string, so a choice a later Bark added asks again. Missing from a layout saved before: it asks. */
+		searchSuggestions: Schema.optionalKey(Schema.String),
 		/** Off macOS, whether the sidebar draws the window's buttons. Missing from a layout saved before: it does. */
 		windowButtonsShown: Schema.optionalKey(Schema.Boolean),
 		/**
@@ -63,6 +66,7 @@ const LayoutJson = Schema.fromJsonString(
 const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
 const isAppIcon = Schema.is(AppIcon)
 const isMemorySaver = Schema.is(MemorySaver)
+const isSearchSuggestions = Schema.is(SearchSuggestions)
 const DEFAULT_APP_ICON: AppIcon = "Default"
 
 /** A layout saved before there was a choice had the address bar on top of the page, and keeps it there. */
@@ -93,6 +97,7 @@ export const savedLayout = {
 				betaUpdates: false,
 				searchEngine: DEFAULT_SEARCH_ENGINE,
 				siteSearches: [],
+				searchSuggestions: "Ask" as const,
 				windowButtonsShown: true,
 				appIcon: DEFAULT_APP_ICON,
 			}),
@@ -110,6 +115,10 @@ export const savedLayout = {
 				searchEngine: searchEngineOf(layout.searchEngine),
 				// Each kept as `AddSiteSearch` keeps it, so one edited by hand to search another host goes.
 				siteSearches: (layout.siteSearches ?? []).flatMap((each) => keptSiteSearch(each) ?? []),
+				searchSuggestions:
+					layout.searchSuggestions !== undefined && isSearchSuggestions(layout.searchSuggestions)
+						? layout.searchSuggestions
+						: ("Ask" as const),
 				windowButtonsShown: layout.windowButtonsShown ?? true,
 				appIcon:
 					layout.appIcon !== undefined && isAppIcon(layout.appIcon)

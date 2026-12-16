@@ -2,6 +2,7 @@
 import { Schema } from "effect"
 import { ActionId } from "./actions.ts"
 import { SearchEngine } from "./address.ts"
+import { SearchSuggestions } from "./search-suggestions.ts"
 import { SiteSearch } from "./site-search.ts"
 import { ArchiveAfter, ArchivedTabId } from "./archive.ts"
 import { MemorySaver } from "./memory-saver.ts"
@@ -377,6 +378,13 @@ export const ShellCommand = Schema.TaggedUnion({
 	AddSiteSearch: { search: SiteSearch },
 	/** Forgets the user's site search or shortcut of `keyword`. */
 	RemoveSiteSearch: { keyword: Schema.String },
+	/** Whether the palette shows the search engine's suggestions (the palette's notice, Settings ▸ General). */
+	SetSearchSuggestions: { mode: SearchSuggestions },
+	/**
+	 * Asks the search engine what it suggests for the palette's text, when suggestions are on; the answer
+	 * comes on `Channel.searchSuggestions`. Only the last asked is answered.
+	 */
+	SuggestSearches: { text: Schema.String },
 	/** On macOS, shows `icon` in the Dock from now on, and at every launch. */
 	SetAppIcon: { icon: AppIcon },
 	/**

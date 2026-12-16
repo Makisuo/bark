@@ -27,6 +27,7 @@ describe("savedLayout", () => {
 			betaUpdates: false,
 			searchEngine: { _tag: "Google" },
 			siteSearches: [],
+			searchSuggestions: "Ask",
 			windowButtonsShown: true,
 			appIcon: "Default",
 		}
@@ -49,6 +50,7 @@ describe("savedLayout", () => {
 			siteSearches: [
 				{ name: "Docs", keyword: "rd", template: "https://docs.example/?q=%s", color: null },
 			],
+			searchSuggestions: "On",
 			windowButtonsShown: false,
 			appIcon: "GoldOnyx",
 		} as const

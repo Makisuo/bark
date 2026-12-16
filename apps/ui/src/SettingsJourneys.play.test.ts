@@ -4,6 +4,7 @@ import { Locator } from "@effect/ui/testing"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
+import { SearchSuggest } from "../../shell/src/search-suggest.ts"
 import { MENU_EXIT_MS, PALETTE_EXIT_MS } from "./overlay-exit.ts"
 import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
 import { mountOverlay, runPlay } from "./test-play.ts"
@@ -280,6 +281,36 @@ it("adds a keyword in Settings that searches its site from the palette, and keep
 			afterRestart: (_, browser) =>
 				Effect.sync(() => {
 					expect(browser.state().siteSearches.map(({ keyword }) => keyword)).toEqual(["bug"])
+				}),
+		},
+	))
+
+it("shows the engine's suggestions once they are turned on from the palette, and keeps them on", () =>
+	withBrowserPlay(
+		({ app, play }, browser) =>
+			Effect.gen(function* () {
+				yield* app.click(button("New Tab"))
+				yield* publish
+				yield* play.type(address, "green tea")
+				yield* play.click(Locator.text("Show suggestions from Google"))
+				yield* publishUntil("suggestions on", () => browser.state().searchSuggestions === "On")
+				// The palette sees them on and asks; the shell's answer comes on a channel of its own.
+				yield* publish
+				yield* publish
+				yield* play.expect(Locator.text("green tea latte")).toExist()
+				yield* play.click(Locator.text("green tea latte"))
+				yield* publish
+				const state = browser.state()
+				expect(state.tabs.find((t) => t.id === state.activeTabId)?.url).toBe(
+					"https://www.google.com/search?q=green%20tea%20latte",
+				)
+			}),
+		"Memory",
+		{
+			services: { searchSuggest: SearchSuggest.answering({ "green tea": ["green tea latte"] }) },
+			afterRestart: (_, browser) =>
+				Effect.sync(() => {
+					expect(browser.state().searchSuggestions).toBe("On")
 				}),
 		},
 	))

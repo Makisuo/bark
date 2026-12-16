@@ -407,3 +407,38 @@ it("lists the actions run most from the palette first in the Actions scope", () 
 			yield* play.expect(highlighted("Zoom Out")).toExist()
 		}),
 	))
+
+it("asks before it shows the engine's suggestions, then lists them for the text and searches one", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser())
+			yield* play.type(field, "green tea")
+			// Not asked yet: nothing typed goes to the engine.
+			expect(shell.sent).toEqual([])
+			yield* play.click(Locator.text("Show suggestions from Google"))
+			expect(shell.sent).toEqual([{ _tag: "SetSearchSuggestions", mode: "On" }])
+			yield* shell.state(browser({ searchSuggestions: "On" }))
+			yield* play.expect(Locator.text("Show suggestions from Google")).toBeAbsent()
+			expect(shell.sent.at(-1)).toEqual({ _tag: "SuggestSearches", text: "green tea" })
+			// An answer for text typed before is not this text's.
+			yield* shell.suggestions({ text: "green", suggestions: ["green day"] })
+			yield* shell.suggestions({ text: "green tea", suggestions: ["green tea latte"] })
+			yield* play.expect(Locator.text("green tea latte")).toExist()
+			yield* play.expect(Locator.text("green day")).toBeAbsent()
+			yield* play.click(Locator.text("green tea latte"))
+			expect(shell.sent.at(-1)).toEqual({ _tag: "OpenTab", input: "green tea latte" })
+		}),
+	))
+
+it("never asks for suggestions in the Private profile", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			const profiles = testBrowser.profiles.map((profile) => ({ ...profile, private: true }))
+			yield* shell.state(browser({ profiles, searchSuggestions: "On" }))
+			yield* play.type(field, "green tea")
+			yield* play.expect(highlighted("green tea")).toExist()
+			expect(shell.sent).toEqual([])
+		}),
+	))

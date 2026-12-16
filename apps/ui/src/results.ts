@@ -23,13 +23,16 @@ import {
 	learnedFor,
 	type PaletteMemory,
 	paletteModeOf,
+	privateOnScreen,
 	providerControl,
 	recentSwitches,
 	resolveInput,
+	searchEngineLabel,
 	searchUrl,
 	type SiteSearch,
 	siteSearchUrl,
 	splitOf,
+	suggestsSearches,
 	type Tab,
 } from "@bark/protocol"
 import { Data, Match } from "effect"
@@ -63,6 +66,11 @@ export type PaletteItem = Data.TaggedEnum<{
 	}
 	ModCommand: { readonly title: string; readonly url: string; readonly name: string }
 	RunAction: { readonly action: Action; readonly title: string }
+	/**
+	 * The notice asking before the search engine's suggestions are shown, as what is typed goes to it:
+	 * `answer` is what picking the row chooses.
+	 */
+	SuggestionsNotice: { readonly answer: "On" | "Off"; readonly engine: string }
 	/** An installed extension, whose button's action Enter runs, as Arc's "Extension: <name>" row. */
 	RunExtension: { readonly extension: Extension }
 }>
@@ -270,6 +278,8 @@ export interface PaletteContext {
 	readonly keywords: ReadonlyArray<SiteSearch>
 	/** What the palette learned of the profile: the page picked for a text, tabs switched to, actions run. */
 	readonly memory: PaletteMemory
+	/** The search engine's suggestions for the text, while the user has them on. */
+	readonly suggestions?: ReadonlyArray<string>
 }
 
 const UNSCOPED: PaletteContext = { now: null, scope: null, keywords: [], memory: EMPTY_PALETTE_MEMORY }
@@ -492,8 +502,37 @@ export const paletteSections = (
 					title: "Go to",
 					items: [PaletteItem.Go({ input: completion.text, url: completion.url }), typed],
 				}
-	const learnedFirst = (sections: Array<PaletteSection>) =>
-		withLearnedFirst(sections, learned, completion !== null || typed._tag === "Shortcut")
+	// The engine's suggestions go last, below what Bark has of its own; until the user answers, the notice
+	// asking for them stands in their place.
+	const engineSuggestions =
+		splitting || typed._tag !== "Search"
+			? []
+			: section(
+					"Search suggestions",
+					Match.value(browser.searchSuggestions).pipe(
+						Match.when("On", () =>
+							(context.suggestions ?? [])
+								.filter((each) => each.toLowerCase() !== text.toLowerCase())
+								.map((input) => PaletteItem.Search({ input })),
+						),
+						Match.when("Ask", () =>
+							suggestsSearches(browser.searchEngine) && !privateOnScreen(browser)
+								? (["On", "Off"] as const).map((answer) =>
+										PaletteItem.SuggestionsNotice({
+											answer,
+											engine: searchEngineLabel(browser.searchEngine),
+										}),
+									)
+								: [],
+						),
+						Match.when("Off", () => []),
+						Match.exhaustive,
+					),
+				)
+	const learnedFirst = (sections: Array<PaletteSection>) => [
+		...withLearnedFirst(sections, learned, completion !== null || typed._tag === "Shortcut"),
+		...engineSuggestions,
+	]
 	// A mod can never take Enter away from a search or a built-in action.
 	const modLinks = splitting
 		? []
