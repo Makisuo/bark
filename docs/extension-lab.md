@@ -41,6 +41,9 @@ WebKit list remains Dark Reader and uBlock Origin Lite.
   Safari product token as its tabs through the native controller configuration. In
   isolation this resolved Bitwarden's failure to identify its browser. The unmodified
   WebKit baseline still uses the system default. No Bitwarden account or vault was used.
+  WebKit sends that agent to a new worker context in a separate message, which the first
+  worker can start before. About 1 start in 100 under load keeps WebKit's default agent
+  for that worker's lifetime, and no public API orders the two.
 - **Native alarms.** A worker that copies `chrome.alarms` loses WebKit's inherited
   methods and event. The adapter exposes an enumerable copy with methods bound to
   the native scheduler. Keeping WebKit's `browser` object intact is necessary for
@@ -318,6 +321,9 @@ and its warm blocking result is unknown.
   exercises same-document URL changes, fragments, openers and replacement using real WebKit tabs.
   Coverage is limited to visible top-level URLs. Changes that keep the same URL, subframes and
   filtered subscriptions are unsupported. A hash-only change is classified as a fragment.
+  WebKit batches a tab's changes into one `tabs.onUpdated` and reads the URL when it fires,
+  about 25 ms later or more on a busy main thread. URL changes inside one batch arrive as one
+  event for the last URL.
 - An extension-origin document delivers a suspension signal before teardown and a simulated update
   in the integration test. The test verifies callbacks, duplicate registration and removal.
   `trial_suspended` marks acknowledgement by the adapter. It does not measure asynchronous cleanup

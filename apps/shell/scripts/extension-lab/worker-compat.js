@@ -561,11 +561,10 @@ function installWorkerAdapter(
 	if (!history && !fragment && !created && !replaced) return
 	const documents = new Map()
 	const openers = new Map()
-	const pendingTargets = new Map()
+	const pendingTargets = new Set()
 	if (tabs.onReplaced && (replaced || created)) {
 		tabs.onReplaced.addListener((tabId, replacedTabId) => {
 			// WebKit reports creation first, even for the successor of a replaced tab.
-			clearTimeout(pendingTargets.get(tabId))
 			pendingTargets.delete(tabId)
 			openers.delete(tabId)
 			replaced?.({ tabId, replacedTabId, timeStamp: Date.now() })
@@ -582,13 +581,15 @@ function installWorkerAdapter(
 		if (sourceTabId === undefined || !url || url === "about:blank") return
 		openers.delete(tabId)
 		const timeStamp = Date.now()
-		pendingTargets.set(
-			tabId,
-			setTimeout(() => {
-				pendingTargets.delete(tabId)
+		pendingTargets.add(tabId)
+		// WebKit sends a successor's creation and replacement in one turn. The browser answers
+		// this request after that turn, so by the reply a replacement has already arrived.
+		tabs.get(tabId)
+			.catch(() => {})
+			.then(() => {
+				if (!pendingTargets.delete(tabId)) return
 				created({ sourceTabId, sourceFrameId: 0, tabId, url, timeStamp })
-			}, 20),
-		)
+			})
 	}
 	if (created) {
 		tabs.onCreated.addListener(({ id, openerTabId, url }) => {
@@ -598,7 +599,6 @@ function installWorkerAdapter(
 		})
 	}
 	tabs.onRemoved.addListener((id) => {
-		clearTimeout(pendingTargets.get(id))
 		pendingTargets.delete(id)
 		documents.delete(id)
 		openers.delete(id)
