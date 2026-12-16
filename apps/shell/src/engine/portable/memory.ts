@@ -22,6 +22,9 @@ interface Carried {
 /** A script the shell runs in a page (`Request`'s `script`). */
 type PageScript = Extract<Parameters<Transport["request"]>[0], { op: "script" }>
 
+/** What a test's page answers to a script it never finishes: a page whose script hangs. */
+export const NO_ANSWER = Symbol("no answer")
+
 export const memoryEngine = () => {
 	const commands: Command[] = []
 	const messages = new Set<(command: Extract<Command, { op: "message" }>) => void>()
@@ -169,7 +172,10 @@ export const memoryEngine = () => {
 				const answer = runScript
 				return answer === undefined
 					? Effect.fail(new RequestFailed({ cause: "No JavaScript runtime in the memory engine" }))
-					: Effect.sync(() => answer(request))
+					: Effect.suspend(() => {
+							const answered = answer(request)
+							return answered === NO_ANSWER ? Effect.never : Effect.succeed(answered)
+						})
 			}
 			if (request.op === "cookies") return Effect.succeed(jars.get(request.profile) ?? [])
 			// No extensions in memory: none listed, and none loads.

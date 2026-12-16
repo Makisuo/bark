@@ -1723,6 +1723,9 @@ fn script(id: i64, serial: i64, cmd: &Value) {
     let wait = gesture || cmd.get("awaitPromise").and_then(Value::as_bool) == Some(true);
     let world = cmd.get("world").and_then(Value::as_i64);
     let pending = Rc::new(Pending::new(serial));
+    if cmd.get("frames").and_then(Value::as_bool) == Some(true) {
+        return script_in_frames(id, code, pending);
+    }
     let run = move |id: i64, context: Option<i64>, pending: Rc<Pending>| {
         let mut params = json!({
             "expression": code,
@@ -1789,6 +1792,76 @@ fn script(id: i64, serial: i64, cmd: &Value) {
             );
         }),
     );
+}
+
+/// Runs `code`, an expression, in every frame of the page in its process, each in an isolated world of
+/// Bark's own (the page's scripts can neither call it nor see what it keeps, and Chromium gives a frame the
+/// same world each time it is named), as if the person had clicked. Answers a list, one result a frame, or
+/// `null` where it could not run. A frame of another site in a process of its own is not in the page's
+/// frame tree, and is not reached.
+fn script_in_frames(id: i64, code: String, pending: Rc<Pending>) {
+    devtools(
+        id,
+        "Page.getFrameTree",
+        json!({}),
+        Box::new(move |id, tree| {
+            let mut frames = Vec::new();
+            if let Some(root) = tree.ok().as_ref().and_then(|tree| tree.get("frameTree")) {
+                collect_frames(root, &mut frames);
+            }
+            if frames.is_empty() {
+                return pending.answer(Ok(json!([])));
+            }
+            let results = Rc::new(RefCell::new(vec![Value::Null; frames.len()]));
+            let left = Rc::new(Cell::new(frames.len()));
+            for (index, frame) in frames.into_iter().enumerate() {
+                let (results, left, pending, code) =
+                    (results.clone(), left.clone(), pending.clone(), code.clone());
+                let done = move |value: Value| {
+                    results.borrow_mut()[index] = value;
+                    left.set(left.get() - 1);
+                    if left.get() == 0 {
+                        pending.answer(Ok(Value::Array(results.take())));
+                    }
+                };
+                devtools(
+                    id,
+                    "Page.createIsolatedWorld",
+                    json!({ "frameId": frame, "worldName": "bark-frames" }),
+                    Box::new(move |id, made| {
+                        let Some(context) = made
+                            .ok()
+                            .and_then(|made| made.get("executionContextId").and_then(Value::as_i64))
+                        else {
+                            return done(Value::Null);
+                        };
+                        devtools(
+                            id,
+                            "Runtime.evaluate",
+                            json!({
+                                "expression": code,
+                                "contextId": context,
+                                "returnByValue": true,
+                                "userGesture": true,
+                                "awaitPromise": true,
+                            }),
+                            Box::new(move |_, result| done(evaluated(result).unwrap_or(Value::Null))),
+                        );
+                    }),
+                );
+            }
+        }),
+    );
+}
+
+/// The ids of `node`'s frame and of every frame inside it, from `Page.getFrameTree`.
+fn collect_frames(node: &Value, out: &mut Vec<Value>) {
+    if let Some(frame) = node.pointer("/frame/id") {
+        out.push(frame.clone());
+    }
+    for child in node.get("childFrames").and_then(Value::as_array).into_iter().flatten() {
+        collect_frames(child, out);
+    }
 }
 
 /// A picture of the page as base64: a PNG, or a JPEG no wider than `max_width` pixels when one is given.

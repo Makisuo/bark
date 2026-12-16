@@ -26,23 +26,26 @@ the player's buttons call the handlers the page gave the session (`mediaAction`,
 elements that make sound (a muted clip looping in a header is left alone); previous and next need the
 page's own, so they are dimmed without one. Artwork shows only from `http(s)` URLs. Media playing in a frame
 of another site (a YouTube player embedded in an article) says only whether it plays media a player is for
-and whether its video floats (`FrameMedia`, on `bark:frame-media`), so the player shows the tab. Its play and
-pause reach the frames by message: the page's script asks each frame inside it, a frame of another site
-too, and each pauses what of its media sounds (or plays again what it paused), asks its own frames, and
-answers within half a second whether any did (`relay` in `media-page.ts`). Only frames that run the media
-script hear it, and every frame that can show a player does. Each frame names itself, so an ad's frame with nothing to play takes
+and whether its video floats (`FrameMedia`, on `bark:frame-media`), so the player shows the tab. The player's play and pause, for a page with no handler of its own, are run by the shell in each frame
+itself, in a world of Bark's own apart from the page's (`Page.runInFrames`; a `WKContentWorld` on WebKit,
+an isolated world a frame on Chromium): each frame pauses what of its media sounds, or plays again what it
+paused, and the engine gives one answer a frame. The page cannot ask a frame inside it to pause or play,
+nor learn what one did. That world sees the frame's document, not the page's scripts, so a sound a frame
+plays out of its document (`new Audio()`) is not paused there; the main frame's is, by the media script.
+Each frame names itself, so an ad's frame with nothing to play takes
 nothing from the player's, and a frame that goes away says so. A page whose renderer crashed has no player.
 On Chromium the media script runs only in frames of the page's own process: a frame of another site,
 isolated in a process of its own, says nothing, as it is heard nothing on Chromium either (its sound
 comes from the same script), so such an embed makes no player there, and the player's pause and Pause
-All Media do not reach it. WebKit runs the script in every frame.
+All Media do not reach it either: they run in the frames of the page's process. WebKit runs the script,
+and the pause, in every frame.
 
 **Pause All Media**, in the command bar and the View menu, pauses what plays in every tab Bark has loaded,
 in every profile, and in the Little Arcs and Peek, through the page's own pause where it has one and in
-the frames inside the page that run the media script (above; Arc has none). It pauses and never plays: nothing resumes later,
+each frame of the page the engine reaches (above; Arc has none). It pauses and never plays: nothing resumes later,
 sleeping tabs are not woken to be paused, and no tab is selected. A toast says how many pages it paused,
-counting only those with something a pause reaches (a game's Web Audio has none, and a page that does not
-answer in two seconds counts as none), or that nothing is playing. As every toast, it does not show under
+counting each page once, and only those with something a pause reaches (a game's Web Audio has none,
+and a page that does not answer in two seconds counts as none), or that nothing is playing. As every toast, it does not show under
 an overlay such as Peek, whose page is paused all the same. A song keeps its player however many short sounds the page plays after it: the page forgets
 sounds past the last 16 it played, the short ones first.
 

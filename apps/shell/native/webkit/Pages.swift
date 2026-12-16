@@ -208,6 +208,11 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     worlds[id] = world
     return world
   }
+  /// The world the shell's scripts run in each frame (`runFrames`): apart from the page's, which can neither
+  /// call them nor see what they keep.
+  private let framesWorld = WKContentWorld.world(name: "BarkFrames")
+  /// The page's frames with a document now, each by the name its document gave itself in `framesWorld`.
+  private var frames = [String: WKFrameInfo]()
   var title: NSKeyValueObservation?
   var address: NSKeyValueObservation?
   private var keySerial = 0
@@ -259,6 +264,21 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
       config.userContentController.addUserScript(
         WKUserScript(source: mediaScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
     }
+    // Each frame's document names itself in Bark's own world, where the page cannot, as it comes and goes,
+    // and back from the back-forward cache: the frames the shell's scripts run in (`runFrames`).
+    config.userContentController.add(self, contentWorld: framesWorld, name: "barkFrames")
+    config.userContentController.addUserScript(
+      WKUserScript(
+        source: """
+          (() => {
+            const name = crypto.randomUUID()
+            const say = (state) => window.webkit.messageHandlers.barkFrames.postMessage({ name, state })
+            say("new")
+            addEventListener("pageshow", (event) => { if (event.persisted) say("back") })
+            addEventListener("pagehide", () => say("gone"))
+          })()
+          """,
+        injectionTime: .atDocumentStart, forMainFrameOnly: false, in: framesWorld))
     // Escape closes what Bark lays over the page (Peek, a permission prompt), as it does over Chromium's.
     page.keyDown = { [weak self] event in
       if let self, event.keyCode == 53 { engineLine.emit("KeyDown", self.id, ["key": "Escape"]) }
@@ -384,6 +404,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
   func userContentController(
     _ controller: WKUserContentController, didReceive message: WKScriptMessage
   ) {
+    if message.webView === view, message.name == "barkFrames" {
+      return heardFrame(message)
+    }
     guard message.webView === view, message.name == "barkMedia",
       let body = message.body as? [String: Any], let channel = body["channel"] as? String
     else { return }
@@ -405,6 +428,40 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     case "backToTab":
       engineLine.emit("Message", id, ["channel": "bark:back-to-tab", "payload": NSNull()])
     default: return
+    }
+  }
+  /// A frame's document named itself, went, or came back (`barkFrames`). A new document in the main frame
+  /// is a new page: the frames of the one before are gone with it.
+  private func heardFrame(_ message: WKScriptMessage) {
+    guard let body = message.body as? [String: Any], let name = body["name"] as? String,
+      let state = body["state"] as? String
+    else { return }
+    if state == "gone" {
+      frames[name] = nil
+      return
+    }
+    if state == "new", message.frameInfo.isMainFrame { frames.removeAll() }
+    // A page that makes frames without end keeps the newest few hundred.
+    if frames.count >= 256, frames[name] == nil { return }
+    frames[name] = message.frameInfo
+  }
+  /// Runs `code`, an expression, in every frame of the page, in `framesWorld`, as if the person had clicked,
+  /// and gives each frame's result, or `NSNull` where it could not run: one answer a frame.
+  func runFrames(_ code: String, _ done: @escaping ([Any]) -> Void) {
+    let each = Array(frames.values)
+    if each.isEmpty { return done([]) }
+    var results = [Any](repeating: NSNull(), count: each.count)
+    var left = each.count
+    for (index, frame) in each.enumerated() {
+      view.callAsyncJavaScript(
+        "return (\n\(code)\n)", arguments: [:], in: frame, in: framesWorld
+      ) { result in
+        if case .success(let value) = result, JSONSerialization.isValidJSONObject([value]) {
+          results[index] = value
+        }
+        left -= 1
+        if left == 0 { done(results) }
+      }
     }
   }
   /// Runs one of the media player's buttons in the page, as if the person had clicked: a page's handler
@@ -1142,6 +1199,14 @@ private func apply(_ cmd: Object) {
   case "script":
     guard let view, let code = cmd["code"] as? String else {
       engineLine.reply(serial, nil, invalid)
+      return
+    }
+    if cmd["frames"] as? Bool == true {
+      guard let tab else {
+        engineLine.reply(serial, nil, invalid)
+        return
+      }
+      tab.runFrames(code) { engineLine.reply(serial, $0) }
       return
     }
     let world = tab?.scriptWorld(cmd["world"] as? Int) ?? .page

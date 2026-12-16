@@ -171,7 +171,19 @@ type Request =
 	 * `gesture` runs `code`, an expression, as if the person had clicked, and waits for the promise it may
 	 * give. `awaitPromise` waits for the result without a gesture.
 	 */
-	| { op: "script"; id: number; code: string; world?: number; gesture?: boolean; awaitPromise?: boolean }
+	| {
+			op: "script"
+			id: number
+			code: string
+			world?: number
+			gesture?: boolean
+			awaitPromise?: boolean
+			/**
+			 * Runs `code` in every frame the host reaches, in a world of its own apart from the page's, as
+			 * `gesture` does, and answers a list: each frame's result, or `null` where it could not run.
+			 */
+			frames?: boolean
+	  }
 	| {
 			op: "clear"
 			id: number

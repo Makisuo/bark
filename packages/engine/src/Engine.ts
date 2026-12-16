@@ -371,6 +371,14 @@ export interface Page {
 	/** Runs `code` in an isolated world of the page's main frame, apart from the page's own scripts. */
 	// BOUNDARY: what the script evaluated to; callers decode it.
 	readonly runIsolated: (world: number, code: string) => Effect.Effect<unknown, ScriptFailed>
+	/**
+	 * Runs `code`, an expression, in every frame of the page the engine reaches, as if the person had
+	 * clicked, each in a world of Bark's own apart from the page's scripts, which can neither see it nor
+	 * call it. Gives what each frame evaluated to, or `null` for a frame where it could not run: one answer
+	 * a frame. WebKit reaches every frame; Chromium those in the page's own process.
+	 */
+	// BOUNDARY: what each frame's script evaluated to; callers decode it.
+	readonly runInFrames: (code: string) => Effect.Effect<ReadonlyArray<unknown>, ScriptFailed>
 	/** The engine's DevTools protocol for the page, where it has one. */
 	readonly devTools: Option.Option<DevTools>
 }
