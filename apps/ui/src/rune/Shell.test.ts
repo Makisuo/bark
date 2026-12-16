@@ -1,5 +1,5 @@
 import { waitFor } from "./wait-for.ts"
-import { backdropOf, ProfileId, SplitId } from "@bark/protocol"
+import { backdropOf, FolderId, ProfileId, SplitId } from "@bark/protocol"
 import { Effect, Queue } from "effect"
 import { expect, it, vi } from "vitest"
 import { TestShell, testShell } from "../test-shell.ts"
@@ -398,6 +398,52 @@ it("lays Favorites out as Arc does: even rows of tiles at least 47 wide", () =>
 		expect(columns((yield* Queue.take(patches)).put)).toBe("4")
 		yield* shell.state(favorites(4, 200))
 		expect(columns((yield* Queue.take(patches)).put)).toBe("2")
+	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
+
+it("marks one open row when a shut folder holds the open tab, and keeps its row while ⌘T's bar is open", () =>
+	Effect.gen(function* () {
+		const shell = yield* TestShell
+		const patches = yield* Queue.unbounded<Patch>()
+		yield* mountShell((p) => Queue.offerUnsafe(patches, p))
+		yield* Queue.take(patches)
+		const nodes = new Map<number, Patch["put"][number]>()
+		const take = Effect.map(Queue.take(patches), (patch) => {
+			for (const id of patch.drop) nodes.delete(id)
+			for (const item of patch.put) nodes.set(item.id, item)
+		})
+		const followed = () =>
+			[...nodes.values()].filter((i) => i.attrs.follow === "1").map((i) => i.attrs.class)
+		const base = sidebar(4)
+		const folder = FolderId.make("f")
+		const state = withSelection(
+			{
+				...base,
+				tabs: base.tabs.map((tab, i) =>
+					i === 1 ? { ...tab, zone: "Pinned" as const, folder } : tab,
+				),
+				folders: [
+					{
+						id: folder,
+						profile: base.activeProfileId,
+						name: "Shut",
+						collapsed: true,
+						parent: null,
+						at: 0,
+					},
+				],
+			},
+			"1",
+		)
+		yield* shell.state(state)
+		yield* take
+		// The row under the shut folder's header, not the copy folded away inside it.
+		expect(followed()).toEqual(["tab active"])
+		const under = [...nodes.values()].filter((i) => i.attrs.label === "Document 1")
+		expect(under).toHaveLength(2)
+		yield* shell.state({ ...state, overlay: { _tag: "Palette", mode: "NewTab" } })
+		yield* take
+		expect(followed()).toEqual(["new-tab opening"])
+		expect([...nodes.values()].filter((i) => i.attrs.label === "Document 1")).toHaveLength(2)
 	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
 
 it("marks the open row for the list to bring into view, and New Tab while ⌘T's bar is open", () =>

@@ -185,6 +185,8 @@ export const pinnedDropClass = (
  */
 export interface Pane {
 	readonly activeTabId: TabId | null
+	/** The tab on screen, which a shut folder keeps showing while ⌘T's bar takes `activeTabId`. */
+	readonly shownTabId: TabId | null
 	readonly dropSlot: DropSlot | null
 	/** What is being dragged in the active pane. */
 	readonly dragging: Dragged | null

@@ -439,12 +439,14 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		pinned,
 		(model.browser?.folders ?? []).filter((each) => each.profile === profile.id),
 	)
-	const activeUrl = tabs.find((tab) => tab.id === profile.activeTabId)?.url ?? null
 	const dragging = active && model.dragging !== null
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
+	// While ⌘T's bar is open its New Tab row is the open one, and the tab on screen loses its fill.
+	const activeTabId = palette === "NewTab" ? null : profile.activeTabId
+	const activeUrl = tabs.find((tab) => tab.id === activeTabId)?.url ?? null
 	const pane: Pane = {
-		// While ⌘T's bar is open its New Tab row is the open one, and the tab on screen loses its fill.
-		activeTabId: palette === "NewTab" ? null : profile.activeTabId,
+		activeTabId,
+		shownTabId: profile.activeTabId,
 		dropSlot: active ? model.dropSlot : null,
 		dragging: active ? model.dragging : null,
 		renaming: active ? model.renaming : null,

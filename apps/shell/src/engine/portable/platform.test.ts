@@ -1545,6 +1545,8 @@ describe("What a portable host's page asks the browser", () => {
 				memory.emit({ _tag: "Open", id: page.id, url: "https://b.example/front" })
 				expect(tabs()).toContain("https://b.example/front")
 				expect(browser.activeTabId()).not.toBe(id)
+				// Once another tab is open, the one behind is no longer news.
+				expect(browser.state().openedBehind).toBeNull()
 			}),
 		))
 

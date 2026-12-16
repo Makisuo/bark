@@ -358,15 +358,16 @@ export const dressTab = ({ tag, classes, has, inside, closest, tint, light }: Pa
 	if (has("tab-group-name") || has("live-folder-name")) attrs.shrink = "1"
 
 	// The open row of the profile on screen, and the list that shows it: when another row becomes
-	// the open one the list scrolls just far enough to show it (`reveal.rs`).
-	if (
-		((has("tab") && has("active")) || (has("new-tab") && has("opening"))) &&
-		closest("profile-pane", 16)?.includes("active")
-	)
-		attrs.follow = "1"
+	// the open one the list scrolls just far enough to show it (`reveal.rs`). One row is: not the
+	// copy a shut folder keeps folded away (the row under its header is the one shown), nor a live
+	// folder's item for the same page. Folders nest without end, so the pane is looked for far up.
+	const shown =
+		closest("profile-pane", 256)?.includes("active") === true &&
+		!has("live-folder-item") &&
+		closest("folded", 256) === undefined
+	if (shown && ((has("tab") && has("active")) || (has("new-tab") && has("opening")))) attrs.follow = "1"
 	// A tab a link opened behind the page: its row comes into view too, the open row staying open.
-	else if (has("tab") && has("behind") && closest("profile-pane", 16)?.includes("active"))
-		attrs.followBehind = "1"
+	else if (shown && has("tab") && has("behind")) attrs.followBehind = "1"
 	if (has("tab-scroll") && closest("profile-pane", 1)?.includes("active")) attrs.followList = "1"
 
 	const favorite = has("favorite") ? undefined : closest("favorite", 2)

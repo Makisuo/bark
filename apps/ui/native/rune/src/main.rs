@@ -239,8 +239,9 @@ struct Tree {
     behind: Option<Id>,
     follow_target: Option<Id>,
     follow_due: bool,
-    // Set by the patch: the frame that lays it out comes before the one that may act on it.
-    follow_wait: bool,
+    // Frames to wait from the patch: one lays it out, and the next hears where layout put a
+    // row that moved before its `poll` may act on it.
+    follow_wait: u8,
     follow_row: Option<(Id, [f32; 4])>,
     follow_scroll: std::rc::Rc<std::cell::Cell<rune::ScrollPos>>,
     dragging: bool,
@@ -291,6 +292,16 @@ impl Tree {
             self.echoes.remove(&id);
             self.lengths.remove(&id);
             self.anchors.remove(&id);
+            // A dropped row is no longer the open one: if it comes back, it is a new one to show.
+            if self.follow == Some(id) {
+                self.follow = None;
+            }
+            if self.behind == Some(id) {
+                self.behind = None;
+            }
+            if self.follow_target == Some(id) {
+                self.follow_due = false;
+            }
         }
         let mut opened = false;
         for mut item in patch.put {
@@ -422,6 +433,14 @@ impl Tree {
             {
                 self.closed.push(item.id);
             }
+            // A row that stops being the open one (a Favorite was opened, or ⌘T's bar) is one to
+            // show again when it is next.
+            if self.follow == Some(item.id) && !item.attrs.contains_key("follow") {
+                self.follow = None;
+            }
+            if self.behind == Some(item.id) && !item.attrs.contains_key("followBehind") {
+                self.behind = None;
+            }
             // Another row became the open one: the list brings it into view once it is laid out.
             // A tab opened behind the page does too, unless the open row changed with it.
             if item.attrs.contains_key("follow") && self.follow != Some(item.id) {
@@ -445,7 +464,7 @@ impl Tree {
     fn aim_follow(&mut self, row: Id) {
         self.follow_target = Some(row);
         self.follow_due = !self.dragging;
-        self.follow_wait = true;
+        self.follow_wait = 2;
         self.follow_row = None;
         if let Some(rect) = self.anchors.get(&row) {
             rect.set([0.; 4]);
@@ -492,7 +511,8 @@ impl Tree {
         let Some(row) = self.follow_target.filter(|_| self.follow_due) else {
             return false;
         };
-        if std::mem::take(&mut self.follow_wait) {
+        if self.follow_wait > 0 {
+            self.follow_wait -= 1;
             tx.wake_after(std::time::Duration::ZERO);
             return false;
         }
@@ -958,7 +978,9 @@ impl Tree {
         // The open row and the list that shows it say where they are laid out (`reveal.rs`).
         if attr("follow").is_some() || attr("followBehind").is_some() {
             el = el.on_layout_tx(move |s: &mut Tree, rect, tx| {
-                s.follow_row = Some((id, rect));
+                if s.follow_target == Some(id) {
+                    s.follow_row = Some((id, rect));
+                }
                 tx.live_only();
             });
         }

@@ -17,7 +17,8 @@ The list follows the open tab. When another row becomes the open one, by ⌘T, �
 previous tab or a click, the list scrolls just far enough to show the whole row, over about 0.22 seconds.
 A row already in view never moves the list. A tab a link opens behind the page (⌘-click) is brought into
 view the same way, and the tab you were on stays open. While ⌘T's bar is open, the New Tab row is drawn
-as the open one, and the tab on screen gets its fill back when the bar closes.
+as the open one, and the tab on screen gets its fill back when the bar closes. A pinned folder that is shut
+keeps the open tab's row under its header meanwhile.
 
 ### Picking several tabs
 

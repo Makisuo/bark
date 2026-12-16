@@ -462,13 +462,20 @@ pub(super) fn poll(tree: &mut Tree, now: f64, tx: &mut rune::Tx) -> bool {
             tx.motion(Spring::NONE);
             tx.color_motion(TINT)
         }
-        // An instant frame would land the turn at once. Its layout still snaps.
-        Some(Pace::Still) if turns => {
+        // An instant frame would land the turn, or the list's glide to the open row, at once. Its
+        // layout and colours still snap.
+        Some(Pace::Still) if turns || revealed => {
             tx.animated();
-            tx.motion(Spring::NONE)
+            tx.motion(Spring::NONE);
+            tx.color_motion(Spring::NONE)
         }
         Some(Pace::Still) => tx.instant(),
         None if turns => tx.animated(),
+        None if keyed && revealed => {
+            tx.animated();
+            tx.motion(Spring::NONE);
+            tx.color_motion(Spring::NONE)
+        }
         None if keyed => tx.instant(),
         None => return revealed,
     }

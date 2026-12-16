@@ -152,7 +152,7 @@ function FolderView(
 			// What it holds stays drawn while it is collapsed, folded to nothing, so it opens and closes
 			// in place. Folded, it takes no pointer or keyboard, and none of it glides or takes a drop.
 			h.div
-				.class("pinned-folder-body")
+				.class("pinned-folder-body", folder.collapsed && "folded")
 				.prop("inert", folder.collapsed)
 				.children(
 					h.div
@@ -202,7 +202,7 @@ const CollapsedActiveTab = (h: H, children: ReadonlyArray<PinnedRow>, pane: Pane
  * shows it: its split whole, as its row is when open. `onto`, when given, is where any drop on it lands.
  */
 export const OpenPinnedRow = (h: H, children: ReadonlyArray<PinnedRow>, pane: Pane, onto?: DropSlot) => {
-	const active = activeWithin(children, pane.activeTabId)
+	const active = activeWithin(children, pane.shownTabId)
 	if (active === undefined) return undefined
 	const found = splitAmong(pane, active.tab, tabsIn(children))
 	return found === undefined

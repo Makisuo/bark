@@ -186,6 +186,71 @@ mod tests {
     }
 
     #[test]
+    fn a_page_patching_as_the_row_opens_does_not_cut_the_glide_short() {
+        let mut rt = sidebar();
+        let list = top(&rt, 1);
+        open(&mut rt, 3, 15);
+        // A loading page patches the sidebar every frame (its title, its spinner): still patches.
+        let mut early = None;
+        for frame in 0..30 {
+            rt.update(move |tree, _| {
+                tree.receive(Patch {
+                    put: vec![item(
+                        10,
+                        &[("height", "36"), ("title", &frame.to_string())],
+                        &[],
+                    )],
+                    drop: vec![],
+                })
+            });
+            advance(&mut rt, 1);
+            if frame == 4 {
+                early = Some(top(&rt, 15));
+            }
+        }
+        let landed = top(&rt, 15) + 36. - (list + 220.);
+        assert!(
+            landed.abs() < 1.,
+            "row 15 ends {landed} from the list's foot"
+        );
+        let early = early.unwrap();
+        assert!(
+            early > top(&rt, 15) + 1.,
+            "{early} is already where it lands"
+        );
+    }
+
+    #[test]
+    fn a_row_opened_again_after_a_favorite_comes_back_into_view() {
+        let mut rt = sidebar();
+        let list = top(&rt, 1);
+        open(&mut rt, 3, 15);
+        advance(&mut rt, 60);
+        // A Favorite opens: no row in the list is the open one.
+        let put = vec![row(15, false)];
+        rt.update(move |tree, tx| {
+            tree.receive(Patch { put, drop: vec![] });
+            tree.follow_focus(tx);
+        });
+        advance(&mut rt, 10);
+        // The list is scrolled back to the top, and the row opened again.
+        rt.update(|_, tx| tx.scroll_to("1", 0., 0.));
+        advance(&mut rt, 60);
+        assert!((top(&rt, 3) - list).abs() < 1.);
+        let put = vec![row(15, true)];
+        rt.update(move |tree, tx| {
+            tree.receive(Patch { put, drop: vec![] });
+            tree.follow_focus(tx);
+        });
+        advance(&mut rt, 60);
+        let landed = top(&rt, 15) + 36. - (list + 220.);
+        assert!(
+            landed.abs() < 1.,
+            "row 15 ends {landed} from the list's foot"
+        );
+    }
+
+    #[test]
     fn a_virtual_row_scrolled_off_and_back_is_found_where_it_is_now() {
         // Sixty rows: the list mounts only those near the viewport.
         let rows: Vec<u64> = (3..63).collect();
