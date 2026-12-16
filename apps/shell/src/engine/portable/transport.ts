@@ -441,11 +441,12 @@ export type Event = typeof Event.Type
 export class RequestFailed extends Data.TaggedError("RequestFailed")<{ readonly cause: unknown }> {}
 
 /**
- * Page scripts can report media, request a return to their tab and say their Widevine failed. Other
- * messages belong to the UI.
+ * Page scripts can report media, a frame's too, request a return to their tab and say their Widevine
+ * failed. Other messages belong to the UI.
  */
 export const PAGE_CHANNELS: ReadonlySet<string> = new Set([
 	Channel.media,
+	Channel.frameMedia,
 	Channel.backToTab,
 	Channel.widevine,
 ])

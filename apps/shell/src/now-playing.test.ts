@@ -1,7 +1,16 @@
 import { type MediaReport, TabId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { type MediaTab, MAX_PLAYERS, nowPlayingOf, playingTabs, siteOf } from "./now-playing.ts"
+import {
+	hasPlayer,
+	isPlaying,
+	type MediaTab,
+	MAX_PLAYERS,
+	nowPlayingOf,
+	playingTabs,
+	siteOf,
+} from "./now-playing.ts"
 
+/** A tab with an embedded player, unless said otherwise: one a card is for. */
 const tab = (id: string, heardAt: number | null, audible: boolean): MediaTab => ({
 	id: TabId.make(id),
 	title: `Tab ${id}`,
@@ -12,6 +21,7 @@ const tab = (id: string, heardAt: number | null, audible: boolean): MediaTab => 
 	heardAt,
 	media: null,
 	mediaAt: 0,
+	frameMedia: { lasting: true, pictureInPicture: false },
 })
 
 const report: MediaReport = {
@@ -28,6 +38,8 @@ const report: MediaReport = {
 	duration: 180,
 	rate: 1,
 	video: false,
+	lasting: true,
+	pictureInPicture: false,
 }
 
 describe("playingTabs", () => {
@@ -51,6 +63,33 @@ describe("playingTabs", () => {
 		expect(playingTabs([tab("beep", 9, false), quiet], [])[0]?.id).toBe("quiet")
 	})
 
+	// A Slack or Calendar chime used to leave a paused card
+	// behind for good.
+	it("makes no card for a ding or Web Audio alone", () => {
+		const ding = { ...tab("ding", 5, false), frameMedia: null, media: { ...report, lasting: false } }
+		const webAudio = { ...tab("game", 6, true), frameMedia: null }
+		expect(hasPlayer(ding)).toBe(false)
+		expect(hasPlayer(webAudio)).toBe(false)
+		expect(playingTabs([ding, webAudio], [])).toEqual([])
+	})
+
+	it("makes a card for a page's lasting media or Media Session, or a player in a frame of it", () => {
+		const page = { ...tab("page", 5, false), frameMedia: null, media: report }
+		const frame = { ...tab("frame", 6, false), frameMedia: { lasting: true, pictureInPicture: false } }
+		// A chime after the real player keeps the card the player made.
+		const both = { ...frame, id: TabId.make("both"), media: { ...report, lasting: false } }
+		expect(playingTabs([page, frame, both], []).map((each) => each.id)).toEqual(["frame", "both", "page"])
+	})
+
+	// The video floats on screen already.
+	it("skips a tab whose video is in Picture in Picture, and shows it again when the video is back", () => {
+		const floating = { ...tab("film", 5, true), media: { ...report, pictureInPicture: true } }
+		const inFrame = { ...tab("embed", 6, true), frameMedia: { lasting: true, pictureInPicture: true } }
+		expect(playingTabs([floating, inFrame], [])).toEqual([])
+		const back = { ...floating, media: { ...report, pictureInPicture: false } }
+		expect(playingTabs([back, inFrame], []).map((each) => each.id)).toEqual(["film"])
+	})
+
 	it("takes the latest heard among tabs alike", () => {
 		const tabs = [tab("old", 1, false), tab("new", 7, false), tab("mid", 4, false)]
 		expect(playingTabs(tabs, [])[0]?.id).toBe("new")
@@ -61,6 +100,14 @@ describe("playingTabs", () => {
 		expect(playingTabs(tabs, []).map((each) => each.id)).toEqual(["loud", "new", "mid", "old"])
 		const many = Array.from({ length: MAX_PLAYERS + 2 }, (_, index) => tab(`t${index}`, index, false))
 		expect(playingTabs(many, [])).toHaveLength(MAX_PLAYERS)
+	})
+})
+
+describe("isPlaying", () => {
+	it("counts a tab heard now, or one whose page says it plays", () => {
+		expect(isPlaying({ audible: true, media: null })).toBe(true)
+		expect(isPlaying({ audible: false, media: { ...report, playing: true } })).toBe(true)
+		expect(isPlaying({ audible: false, media: report })).toBe(false)
 	})
 })
 

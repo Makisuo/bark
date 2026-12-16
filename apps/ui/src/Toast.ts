@@ -35,12 +35,16 @@ type ToastModel = typeof ToastModel.Type
 const ToastDef = Html.component({ name: "Toast", model: ToastModel, message: ToastMessage })
 type H = Component.Helper<typeof ToastDef>
 
+/** What Pause All Media says it did. */
+const pausedText = (count: number) =>
+	count === 0 ? "Nothing Is Playing" : count === 1 ? "Paused 1 Tab" : `Paused ${count} Tabs`
+
 /**
  * What a toast says, and its glyph; a Little Arc's toolbar says the same (`LittleArc.ts`). Keys are written as
  * the platform writes them (`mac`): ⌘W on macOS, Ctrl+W elsewhere.
  */
 export const wordsOf = (
-	{ kind, zoom, keys, title }: ToastState,
+	{ kind, zoom, keys, title, count }: ToastState,
 	mac = true,
 ): { readonly glyph: Glyph; readonly text: string } =>
 	Match.value(kind).pipe(
@@ -55,6 +59,7 @@ export const wordsOf = (
 		})),
 		Match.when("ClearedCache", () => ({ glyph: "clear" as const, text: "Cleared Cache" })),
 		Match.when("SentFeedback", () => ({ glyph: "chat" as const, text: "Thanks, Feedback Sent" })),
+		Match.when("PausedMedia", () => ({ glyph: "pause-solid" as const, text: pausedText(count ?? 0) })),
 		Match.when("Zoomed", () => ({ glyph: "zoom" as const, text: `${zoom ?? 100}%` })),
 		// A Use Both shortcut the page kept: its next press is Bark's while this shows.
 		Match.when("PressAgain", () => ({

@@ -224,6 +224,7 @@ export const appMenuOf = (state: BrowserState): ReadonlyArray<NativeMenu> => {
 				...item("InstallCommandLineTool"),
 				separator,
 				...item("PictureInPicture"),
+				...item("PauseAllMedia"),
 				...item("ToggleFullScreen"),
 			],
 		},

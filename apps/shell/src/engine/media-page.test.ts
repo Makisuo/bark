@@ -72,7 +72,7 @@ const page = (top = true) => {
 	}
 	let exits = 0
 	class Document {
-		pictureInPictureElement = null
+		pictureInPictureElement: HTMLMediaElement | null = null
 		exitPictureInPicture() {
 			exits++
 			return Promise.resolve()
@@ -160,6 +160,8 @@ describe("The media page script", () => {
 					duration: null,
 					rate: 1,
 					video: false,
+					lasting: true,
+					pictureInPicture: false,
 				},
 			],
 		])
@@ -226,12 +228,63 @@ describe("The media page script", () => {
 		expect(song.currentTime).toBe(0)
 	})
 
-	it("reports nothing of a frame inside the page", async () => {
-		const { posts, session, audio } = page(false)
+	// A chat's chime or a page's Web Audio makes sound, and no player.
+	it("calls a chime no lasting media, and a song or a stream lasting", async () => {
+		const { posts, audio } = page()
+		const chime = audio()
+		await chime.play()
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { lasting: false }])
+		chime.duration = 1.2
+		chime.emit("durationchange")
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { lasting: false }])
+		const song = audio()
+		song.duration = 180
+		await song.play()
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { lasting: true }])
+		const { posts: radio, audio: radioAudio } = page()
+		const stream = radioAudio()
+		stream.duration = Number.POSITIVE_INFINITY
+		await stream.play()
+		await settle()
+		expect(radio.at(-1)).toMatchObject(["media", { lasting: true }])
+	})
+
+	it("says when its video is in Picture in Picture", async () => {
+		const { posts, document, video, fire } = page()
+		const film = video()
+		film.duration = 600
+		await film.play()
+		document.pictureInPictureElement = film
+		fire("enterpictureinpicture", film)
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { pictureInPicture: true }])
+		document.pictureInPictureElement = null
+		fire("leavepictureinpicture", film)
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { pictureInPicture: false }])
+	})
+
+	it("says of a frame inside the page only whether it plays a player's media, and floats it", async () => {
+		const { posts, session, document, audio, video, fire } = page(false)
 		session.playbackState = "playing"
+		session.metadata = { title: "Not the frame's to say" }
 		await audio().play()
 		await settle()
 		expect(posts).toEqual([])
+		const film = video()
+		await film.play()
+		film.duration = 240
+		film.emit("durationchange")
+		expect(posts).toEqual([["frameMedia", { lasting: true, pictureInPicture: false }]])
+		document.pictureInPictureElement = film
+		fire("enterpictureinpicture", film)
+		expect(posts.at(-1)).toEqual(["frameMedia", { lasting: true, pictureInPicture: true }])
+		// Nothing new: nothing said again.
+		await film.play()
+		expect(posts).toHaveLength(2)
 	})
 
 	it("says a video went back to its tab only when it left Picture in Picture still playing", async () => {

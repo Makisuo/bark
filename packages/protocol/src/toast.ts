@@ -16,6 +16,8 @@ export const ToastKind = Schema.Literals([
 	"CopiedScreenshot",
 	"ClearedCache",
 	"SentFeedback",
+	/** Pause All Media: how many tabs it paused (`count`), none when nothing played. */
+	"PausedMedia",
 	"Zoomed",
 	/** A part of the window the host draws stopped working, and could not be brought back. */
 	"WindowFailed",
@@ -36,5 +38,7 @@ export const Toast = Schema.Struct({
 	/** The shortcut's keys and its action's name, for `PressAgain`. */
 	keys: Schema.optionalKey(Schema.String),
 	title: Schema.optionalKey(Schema.String),
+	/** The tabs Pause All Media paused, for `PausedMedia`. */
+	count: Schema.optionalKey(Schema.Int),
 })
 export type Toast = typeof Toast.Type

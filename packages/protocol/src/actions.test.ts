@@ -160,6 +160,7 @@ describe("actionAvailable", () => {
 				"AddExtension",
 				"ManageExtensions",
 				"ChangeAppIcon",
+				"PauseAllMedia",
 			].toSorted(),
 		)
 	})

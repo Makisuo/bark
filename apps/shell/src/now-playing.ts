@@ -1,9 +1,9 @@
 /**
  * Which tabs the sidebar's media players show, and what each shows, as in Arc: of the tabs off screen whose
- * page has made sound, those making sound now before those that were paused, and the latest heard first.
- * Pure, so it is tested without Electron; `browser.ts` gives it the tabs.
+ * page has played media a player is for, those making sound now before those that were paused, and the
+ * latest heard first. Pure, so it is tested without an engine; `browser.ts` gives it the tabs.
  */
-import type { MediaReport, NowPlaying, TabId } from "@bark/protocol"
+import type { FrameMedia, MediaReport, NowPlaying, TabId } from "@bark/protocol"
 
 export interface MediaTab {
 	readonly id: TabId
@@ -19,25 +19,40 @@ export interface MediaTab {
 	readonly media: MediaReport | null
 	/** When `media` came, in milliseconds since the epoch. */
 	readonly mediaAt: number
+	/** What a frame inside its page said of its media (an embedded player), or `null` when none said anything. */
+	readonly frameMedia: FrameMedia | null
 }
 
+/**
+ * Whether the tab has media a player is for: a media element longer than a chime, a stream, or a Media
+ * Session the page named, in the page or in a frame of it. A notification's ding or a page's Web Audio
+ * alone makes sound, and the tab's speaker, but no player, as Chrome's media controls count it.
+ */
+export const hasPlayer = (tab: MediaTab) => tab.media?.lasting === true || tab.frameMedia?.lasting === true
+
+/** Whether the tab's video is in Picture in Picture: it floats on screen already, and needs no player. */
+const floating = (tab: MediaTab) =>
+	tab.media?.pictureInPicture === true || tab.frameMedia?.pictureInPicture === true
+
 /** Whether the tab is playing: making sound, or its page says so through a quiet passage. */
-const playingNow = (tab: MediaTab) => tab.audible || tab.media?.playing === true
+export const isPlaying = (tab: Pick<MediaTab, "audible" | "media">) =>
+	tab.audible || tab.media?.playing === true
 
 /** How many players the sidebar stacks at most; past this the least recent are left out. */
 export const MAX_PLAYERS = 4
 
 /**
  * The tabs the player stacks, front first: not one of the `shown` tabs (the page on screen, or each pane of
- * its split), heard since it loaded, playing before paused, latest first, at most `MAX_PLAYERS`.
+ * its split), heard since it loaded, with media a player is for (`hasPlayer`) that is not floating in
+ * Picture in Picture, playing before paused, latest first, at most `MAX_PLAYERS`.
  */
 export const playingTabs = <T extends MediaTab>(
 	tabs: Iterable<T>,
 	shown: ReadonlyArray<TabId>,
 ): ReadonlyArray<T> =>
 	[...tabs]
-		.filter((tab) => !shown.includes(tab.id) && tab.heardAt !== null)
-		.sort((a, b) => Number(playingNow(b)) - Number(playingNow(a)) || (b.heardAt ?? 0) - (a.heardAt ?? 0))
+		.filter((tab) => !shown.includes(tab.id) && tab.heardAt !== null && hasPlayer(tab) && !floating(tab))
+		.sort((a, b) => Number(isPlaying(b)) - Number(isPlaying(a)) || (b.heardAt ?? 0) - (a.heardAt ?? 0))
 		.slice(0, MAX_PLAYERS)
 
 /** What a page names its media is shown on one line: past this it is cut. */
@@ -68,7 +83,7 @@ export const nowPlayingOf = (tab: MediaTab, artwork: (src: string) => string | n
 		site: siteOf(tab.url),
 		artwork: media?.artwork == null ? null : artwork(media.artwork),
 		favicon: tab.favicon,
-		playing: playingNow(tab),
+		playing: isPlaying(tab),
 		muted: tab.muted,
 		canPrevious: media?.canPrevious === true,
 		canNext: media?.canNext === true,

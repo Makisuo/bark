@@ -6,14 +6,16 @@
  * pause without one, on the media elements it has seen play.
  *
  * Every frame runs it. Only the main frame reports Media Session metadata, and the native side drops a
- * report from any other; any frame says that its video went back to its tab.
+ * report from any other; a frame inside the page says only whether it plays something a player is for and
+ * whether its video is in Picture in Picture (`frameMedia`), and any frame says that its video went back to
+ * its tab.
  *
  * BOUNDARY: the report crosses to the shell as the page shaped it, and a page can call the handler
  * itself: the shell decodes it with `MediaReport` from `@bark/protocol`.
  */
 
-/** What the page tells the shell: `media` with a report, or `backToTab`. */
-type Post = (channel: "media" | "backToTab", payload?: unknown) => void
+/** What the page tells the shell: `media` with a report, `frameMedia` from a frame inside it, or `backToTab`. */
+type Post = (channel: "media" | "frameMedia" | "backToTab", payload?: unknown) => void
 
 /** Each engine installs this function by source at document start. Keep it self-contained. */
 export const installMedia = () => (post: Post) => {
@@ -46,8 +48,49 @@ export const installMedia = () => (post: Post) => {
 		true,
 	)
 
-	// A frame inside the page reports nothing the shell would use: it hears the main frame only.
-	if (window !== window.top) return
+	/**
+	 * Media a player is for, as Chrome's media controls count it: longer than 5 s (`FrameMedia.lasting`), or
+	 * with no end, as a stream. A chat's chime is shorter; media not loaded yet says when its length comes.
+	 */
+	const lasts = (element: HTMLMediaElement) => element.duration > 5
+	const inPictureInPicture = () => document.pictureInPictureElement != null
+
+	// A frame inside the page says only whether it plays something a player is for, and whether its video is
+	// in Picture in Picture: a player embedded from another site has its tab's card, with the tab's title.
+	if (window !== window.top) {
+		const played = new Set<HTMLMediaElement>()
+		let lasting = false
+		let floating = false
+		const tell = () => {
+			const lastingNow = lasting || [...played].some(lasts)
+			const floatingNow = inPictureInPicture()
+			if (lastingNow === lasting && floatingNow === floating) return
+			lasting = lastingNow
+			floating = floatingNow
+			post("frameMedia", { lasting, pictureInPicture: floating })
+		}
+		const keep = (element: HTMLMediaElement) => {
+			if (played.has(element) || played.size >= 16) return
+			played.add(element)
+			element.addEventListener("durationchange", tell)
+		}
+		document.addEventListener(
+			"play",
+			(event) => {
+				if (event.target instanceof HTMLMediaElement) keep(event.target)
+				tell()
+			},
+			true,
+		)
+		const playFrame = HTMLMediaElement.prototype.play
+		HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+			keep(this)
+			return playFrame.call(this)
+		}
+		for (const type of ["enterpictureinpicture", "leavepictureinpicture"])
+			document.addEventListener(type, tell, true)
+		return
+	}
 	const session = navigator.mediaSession
 	if (session === undefined) return
 	const handlers = new Map<string, MediaSessionActionHandler>()
@@ -99,6 +142,8 @@ export const installMedia = () => (post: Post) => {
 		return {
 			...timing(),
 			video: current() instanceof HTMLVideoElement,
+			lasting: known.some(lasts) || metadata != null,
+			pictureInPicture: inPictureInPicture(),
 			title: metadata?.title ?? "",
 			artist: metadata?.artist ?? "",
 			album: metadata?.album ?? "",
@@ -159,6 +204,8 @@ export const installMedia = () => (post: Post) => {
 		heard(this)
 		return play.call(this)
 	}
+	for (const type of ["enterpictureinpicture", "leavepictureinpicture"])
+		document.addEventListener(type, changed, true)
 
 	const prototype = MediaSession.prototype
 	const setActionHandler = prototype.setActionHandler

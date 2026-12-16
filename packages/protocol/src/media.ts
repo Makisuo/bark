@@ -41,6 +41,13 @@ export const MediaReport = Schema.Struct({
 	rate: Schema.Finite,
 	/** Whether what it plays is a video, which Picture in Picture can float. */
 	video: Schema.Boolean,
+	/**
+	 * Whether the page plays something a player is for (`FrameMedia.lasting`), or set its session's
+	 * metadata. A ding or a page's Web Audio alone is not, and makes no player.
+	 */
+	lasting: Schema.Boolean,
+	/** Whether a video of the page is in Picture in Picture now. */
+	pictureInPicture: Schema.Boolean,
 })
 export type MediaReport = typeof MediaReport.Type
 
@@ -58,3 +65,18 @@ export type WidevineFailureReason = typeof WidevineFailureReason.Type
  */
 export const WidevineFailure = Schema.Struct({ reason: WidevineFailureReason, origin: Schema.String })
 export type WidevineFailure = typeof WidevineFailure.Type
+
+/**
+ * What a frame inside the page says of its media, for a player embedded from another site (a YouTube
+ * player in an article): only whether it plays something a player is for, and whether its video is in
+ * Picture in Picture. Its title and buttons stay the frame's; the player shows the tab.
+ */
+export const FrameMedia = Schema.Struct({
+	/**
+	 * A media element that played whose media lasts longer than 5 seconds, or has no end (a stream), as
+	 * Chrome's media session counts one: a notification's chime does not.
+	 */
+	lasting: Schema.Boolean,
+	pictureInPicture: Schema.Boolean,
+})
+export type FrameMedia = typeof FrameMedia.Type

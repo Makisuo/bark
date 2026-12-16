@@ -64,6 +64,7 @@ import {
 	TAB_NAME_MAX,
 	NEW_FOLDER_NAME,
 	type MediaAction,
+	FrameMedia,
 	MediaReport,
 	WidevineFailure,
 	type NowPlaying,
@@ -253,7 +254,7 @@ import {
 	playMedia,
 	togglePictureInPicture,
 } from "./media.ts"
-import { nowPlayingOf, playingTabs } from "./now-playing.ts"
+import { isPlaying, nowPlayingOf, playingTabs } from "./now-playing.ts"
 import { tintOfIcon } from "./favicon-tint.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
 import {
@@ -538,6 +539,7 @@ const keepsPaletteOpen = ShellCommand.isAnyOf([
 ])
 const decodeMediaReport = Schema.decodeUnknownOption(MediaReport)
 const decodeWidevineFailure = Schema.decodeUnknownOption(WidevineFailure)
+const decodeFrameMedia = Schema.decodeUnknownOption(FrameMedia)
 
 /** Where the rendered Dock icons are: beside the shell's bundle (`dist/`), or in the packed app's Resources. */
 const dockIconsIn = (packaged: boolean, resourcesPath: string) =>
@@ -1190,6 +1192,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 									heardAt: open.heardAt,
 									media: open.media,
 									mediaAt: open.mediaAt,
+									frameMedia: open.frameMedia,
 								},
 							]
 				}),
@@ -2870,8 +2873,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
-		/** Says what a shortcut did, in a toast at the bottom of the page (`Toast`); `words` fill in a shortcut's keys and action. */
-		const showToast = (kind: ToastKind, words: Pick<Toast, "keys" | "title"> = {}) => {
+		/**
+		 * Says what a shortcut did, in a toast at the bottom of the page (`Toast`); `words` fill in a shortcut's
+		 * keys and action, or how many tabs Pause All Media paused.
+		 */
+		const showToast = (kind: ToastKind, words: Pick<Toast, "keys" | "title" | "count"> = {}) => {
 			// An open overlay says what it did itself (the site controls' Copy Link turns to Copied).
 			if (overlay !== null) return
 			lastToastId += 1
@@ -4288,6 +4294,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 		}
 
+		/**
+		 * Pause All Media (not in Arc): pauses what plays in every tab Bark has loaded, in every
+		 * profile, through the page's own pause where it has one. It pauses and never plays: nothing resumes
+		 * later, sleeping tabs are not woken to be paused, and no tab is selected. The toast says how many.
+		 */
+		const pauseAllMedia = () => {
+			const playing = [...tabs.values()].filter((open) => {
+				const contents = live(open)
+				return (
+					contents !== undefined && isPlaying({ audible: contents.isAudible(), media: open.media })
+				)
+			})
+			for (const open of playing) controlMedia(open.id, "Pause")
+			showToast("PausedMedia", { count: playing.length })
+		}
+
 		/** The media player's progress bar and skips: through the page's `seekto` handler, or on its media. */
 		const seekMedia = (id: TabId, position: number) => {
 			const open = tabs.get(id)
@@ -4852,6 +4874,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				heardAt: null,
 				media: null,
 				mediaAt: 0,
+				frameMedia: null,
 				problem: null,
 				waking: null,
 				color: null,
@@ -5178,6 +5201,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							// A new document starts with no media of its own: the old one's report goes, and the
 							// player with it.
 							open.media = null
+							open.frameMedia = null
 							open.heardAt = contents.isAudible() ? performance.now() : null
 							publish()
 						}),
@@ -5817,6 +5841,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			open.watcher = null
 			open.heardAt = null
 			open.media = null
+			open.frameMedia = null
 			open.waking = null
 			// What still waited on the page (a frame's document, to boost it) stops with its events.
 			watcher?.interruptUnsafe()
@@ -7570,6 +7595,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const failure = decodeWidevineFailure(payload)
 			if (Option.isSome(failure)) widevineFailed(open, failure.value.origin)
 		})
+		// BOUNDARY: a frame inside a tab's page says whether it plays media a player is for (`media-page.ts`).
+		yield* onMessages(Channel.frameMedia, ({ page, payload }) => {
+			const id = tabIdOf(page)
+			const open = id === undefined ? undefined : tabs.get(id)
+			if (open === undefined) return
+			const report = decodeFrameMedia(payload)
+			if (Option.isNone(report)) return
+			open.frameMedia = report.value
+			publish()
+		})
 		// The Picture in Picture player's back-to-tab button, from any frame of the tab (`media-page.ts`):
 		// WebKit only puts the video back in its page, so its tab is selected and Bark comes forward.
 		yield* onMessages(Channel.backToTab, ({ page }) => {
@@ -8130,6 +8165,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			ImportArcThemes: () => runFootAction("ImportArcThemes"),
 			ShowDownloads: () => runFootAction("ShowDownloads"),
 			ToggleFullScreen: () => window.setFullScreen(!window.isFullScreen()),
+			PauseAllMedia: pauseAllMedia,
 			PictureInPicture: (tab) => {
 				if (!engine.capabilities.pictureInPicture) return
 				const id = profile.activeTabId

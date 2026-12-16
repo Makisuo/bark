@@ -53,6 +53,7 @@ export const ActionId = Schema.Literals([
 	"ClearBrowsingData",
 	"ToggleFullScreen",
 	"PictureInPicture",
+	"PauseAllMedia",
 	"OpenDevTools",
 	"OpenUiDevTools",
 	"ImportFromArc",

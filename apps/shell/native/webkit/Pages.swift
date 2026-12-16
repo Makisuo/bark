@@ -378,7 +378,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     removeView()
   }
   /// What a page says of its media (`media-page.ts`), as `Message` on the shell's channel for it: a report
-  /// from the main frame only, and that a video went back to its tab from any. The page's own script can
+  /// from the main frame, a frame's own few words from any other, and that a video went back to its tab
+  /// from any. The page's own script can
   /// say either too, so the shell decodes what it says before using it.
   func userContentController(
     _ controller: WKUserContentController, didReceive message: WKScriptMessage
@@ -393,6 +394,14 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
         let data = try? JSONSerialization.data(withJSONObject: report), data.count <= 65536
       else { return }
       engineLine.emit("Message", id, ["channel": "bark:media", "payload": report])
+    case "frameMedia":
+      // A frame inside the page says only whether it plays something a player is for, and whether its
+      // video is in Picture in Picture: a small object, decoded by the shell.
+      guard !message.frameInfo.isMainFrame, let report = body["payload"] as? [String: Any],
+        JSONSerialization.isValidJSONObject(report),
+        let data = try? JSONSerialization.data(withJSONObject: report), data.count <= 1024
+      else { return }
+      engineLine.emit("Message", id, ["channel": "bark:frame-media", "payload": report])
     case "backToTab":
       engineLine.emit("Message", id, ["channel": "bark:back-to-tab", "payload": NSNull()])
     default: return

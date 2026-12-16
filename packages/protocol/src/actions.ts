@@ -73,6 +73,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "ClearBrowsingData", title: "Clear Browsing Data…", shortcut: "⇧⌘⌫" },
 	{ id: "ToggleFullScreen", title: "Toggle Full Screen", shortcut: "⌃⌘F" },
 	{ id: "PictureInPicture", title: "Picture in Picture", shortcut: "⌥⌘P" },
+	{ id: "PauseAllMedia", title: "Pause All Media", shortcut: null },
 	{ id: "OpenDevTools", title: "Developer Tools", shortcut: "⌥⌘I" },
 	{ id: "OpenUiDevTools", title: "Browser UI Developer Tools", shortcut: "⌥⇧⌘I" },
 	{ id: "ImportFromArc", title: "Import from Arc…", shortcut: null },
@@ -166,6 +167,7 @@ const availableNow = (id: ActionId, state: BrowserState): boolean => {
 				"NewFolder",
 				"ManageExtensions",
 				"PasteAndGo",
+				"PauseAllMedia",
 				() => true,
 			),
 			// A Little Arc opens in the profile shown before the Private one, so none is offered from it.

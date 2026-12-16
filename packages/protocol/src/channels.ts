@@ -6,6 +6,8 @@ export const Channel = {
 	ready: "bark:ready",
 	/** A tab's page reporting its media (`MediaReport`), from the tabs' preload. */
 	media: "bark:media",
+	/** A frame inside a tab's page reporting its media (`FrameMedia`), for a player embedded from another site. */
+	frameMedia: "bark:frame-media",
 	securityKey: "bark:security-key",
 	/** Whether a frame has edits, a live capture or Picture in Picture. No form data crosses IPC. */
 	frameInUse: "bark:frame-in-use",

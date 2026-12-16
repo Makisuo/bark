@@ -1578,6 +1578,16 @@ fn media_said(id: i64, said: &str) {
                 )
             }
         }
+        // A frame inside the page: whether it plays something a player is for (`media-page.ts`).
+        Some("frameMedia") => {
+            if let Some(report) = said.get("payload").filter(|report| report.is_object()) {
+                emit(
+                    "Message",
+                    id,
+                    json!({ "channel": "bark:frame-media", "payload": report }),
+                )
+            }
+        }
         Some("backToTab") => emit(
             "Message",
             id,

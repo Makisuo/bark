@@ -190,6 +190,7 @@ const GLYPHS = {
 	ClearBrowsingData: "clear",
 	ToggleFullScreen: "expand",
 	PictureInPicture: "pip",
+	PauseAllMedia: "pause-solid",
 	OpenDevTools: "code",
 	OpenUiDevTools: "code",
 	ImportFromArc: "import",

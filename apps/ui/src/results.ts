@@ -134,6 +134,7 @@ const KEYWORDS = new Map<ActionId, ReadonlyArray<string>>([
 	["ClearBrowsingData", ["delete history", "clear history", "cookies", "cache", "privacy"]],
 	["ToggleFullScreen", ["fullscreen"]],
 	["PictureInPicture", ["pip"]],
+	["PauseAllMedia", ["stop", "music", "video", "sound", "audio", "mute"]],
 	["OpenDevTools", ["devtools", "inspect", "console"]],
 	["OpenUiDevTools", ["devtools", "inspect"]],
 	["FindInPage", ["search page"]],
