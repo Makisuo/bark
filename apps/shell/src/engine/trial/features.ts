@@ -137,8 +137,10 @@ const chooseAndUpload = Effect.fnUntraced(function* (
 
 /**
  * `getUserMedia` asks before the page has the camera, in Bark's own prompt over the page, and a refusal
- * reaches the page as one (`NotAllowedError`). A Mac with no camera refuses before anything asks, as
- * Chrome and Safari do, and that is said. `Notification.requestPermission` answers denied, and asks
+ * reaches the page as one (`NotAllowedError`). The smoke build says why it wants the camera as Bark.app
+ * does (`apps/ui/native/rune/Info.plist`), and runs as its own app (`OwnApp.swift`), so the prompt is
+ * Bark's to show. A Mac with no camera refuses before anything asks, as Chrome and Safari do, and that is
+ * said. `Notification.requestPermission` answers denied, and asks
  * nothing: Bark shows no site's notifications yet (`tests/page-features.tsv`).
  */
 export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(function* (page: Page) {
@@ -177,13 +179,11 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 	// meets its default size.
 	else if (cameras === 0 && (heard === "NotFoundError" || heard === "OverconstrainedError"))
 		console.log(`This Mac has no camera: the page was refused it (${heard}) before anything asked`)
-	// Known gap (`docs/testing.md`): the smoke run's bare executable has no Info.plist to say what it uses
-	// the camera for, without which macOS refuses it whatever the person answers, so Bark refuses the page
-	// before asking (`described` in `Icons.swift`). In a window no one sees WebKit may never answer at all.
-	else if (heard === "NotAllowedError" || (unseen && heard === undefined))
+	// Known gap (`docs/testing.md`): in a window no one sees, WebKit never calls Bark's delegate
+	// (`requestMediaCapturePermissionFor`), so the page hears nothing.
+	else if (heading === "WebKit" && unseen && heard === undefined)
 		console.log(
-			`${String(heading)} gave the page no camera without asking (${String(heard)}): the smoke build says ` +
-				"nothing of the camera in an Info.plist, so the prompt is not checked",
+			"WebKit never asked about the camera in a window no one sees, so its prompt is not checked",
 		)
 	else
 		return yield* Effect.die(

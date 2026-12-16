@@ -55,6 +55,7 @@ unsafe extern "C" {
     fn bark_ask_now(json: *const c_char) -> i32;
     fn bark_listen_links();
     fn bark_headless();
+    fn bark_own_app() -> i32;
 }
 
 /// Whether this run is headless (`BARK_HEADLESS=1`, `Headless.swift`): a smoke run, a test or an agent's,
@@ -1631,6 +1632,15 @@ fn main() {
     #[cfg(feature = "chromium")]
     if let Some(code) = bark_chromium::child() {
         std::process::exit(code);
+    }
+    // A smoke run's Bark, started again as its own app (`OwnApp.swift`): this process only waits for it.
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: first in `main`, before this process starts any thread.
+        let code = unsafe { bark_own_app() };
+        if code >= 0 {
+            std::process::exit(code);
+        }
     }
     // Before AppKit starts, so nothing of it shows or activates (`Headless.swift`, which reads the
     // variable).

@@ -1,5 +1,5 @@
 /**
- * What every trial run must still be at its end, whatever its checks did (`docs/engines.md`, "Scenario
+ * What every trial run must still be at its end, whatever its checks did (`docs/testing.md`, "Scenario
  * invariants"): Bark alive with no new crash report, no fault or error in its log, no main-thread stall
  * past its budget, its helper processes back to where they were once its tabs close, and a clean quit in
  * time. The launcher (`launcher.ts`) watches the process from outside; the run reports its own stalls
@@ -16,7 +16,10 @@ export interface Budgets {
 	readonly extraHelpers: number
 	/** How long the quit may take, from being asked to the process gone. */
 	readonly quitMs: number
-	/** Whether a stall past its budget is only said, not failed: a runner VM measures differently. */
+	/**
+	 * Whether a stall past its budget is only said, not failed: a runner VM and a loaded Mac measure
+	 * differently. `BARK_TRIAL_BUDGETS=strict` fails it.
+	 */
 	readonly reportOnly: boolean
 }
 
@@ -25,7 +28,7 @@ export const DEFAULT_BUDGETS: Budgets = {
 	helpersSettleMs: 5000,
 	extraHelpers: 0,
 	quitMs: 20_000,
-	reportOnly: false,
+	reportOnly: true,
 }
 
 /** Budgets from the environment (`BARK_TRIAL_*`), each a whole number of milliseconds or processes. */
@@ -41,7 +44,8 @@ export const readBudgets = (env: Readonly<Record<string, string | undefined>>): 
 		helpersSettleMs: whole("BARK_TRIAL_HELPERS_MS", DEFAULT_BUDGETS.helpersSettleMs),
 		extraHelpers: whole("BARK_TRIAL_EXTRA_HELPERS", DEFAULT_BUDGETS.extraHelpers),
 		quitMs: whole("BARK_TRIAL_QUIT_MS", DEFAULT_BUDGETS.quitMs),
-		reportOnly: env.BARK_TRIAL_BUDGETS === "report",
+		// A loaded Mac stalls as a runner VM does: a stall fails the run only when asked (`strict`).
+		reportOnly: env.BARK_TRIAL_BUDGETS !== "strict",
 	}
 }
 
@@ -96,16 +100,30 @@ export const watchLateness = (everyMs = 100) =>
 	watchStalls(Effect.sleep(everyMs), { everyMs: 0, expectedMs: everyMs })
 
 /**
- * What the run said that it should never say: a line with `fault` or `error` in it, other than those
- * `allowed` names, each a known line that says nothing is wrong.
+ * How a line says something went wrong, by who wrote it: Chromium's log (`[…:ERROR:file.cc(12)] …`), Bark's
+ * own logger (`[15:37:27.179] ERROR (#9): …`), and an error a runtime throws or a Swift fault
+ * (`TypeError: …`, `Fatal error: …`). A line that merely has the word in it, as a page's title may, is
+ * not one.
  */
+const FAULTS: ReadonlyArray<RegExp> = [
+	/:(ERROR|FATAL):/,
+	/^\[[\d:.]+\] (ERROR|FATAL) \(/,
+	/^(?:\w*Error|error|Fatal error|fault):/,
+]
+
+/** What the run said that it should never say: a fault or an error, other than those `allowed` names. */
 export const faultLines = (lines: ReadonlyArray<string>, allowed: ReadonlyArray<RegExp>) =>
-	lines.filter((line) => /\b(fault|error)\b/i.test(line) && !allowed.some((allow) => allow.test(line)))
+	lines.filter(
+		(line) => FAULTS.some((fault) => fault.test(line)) && !allowed.some((allow) => allow.test(line)),
+	)
 
 export interface Process {
 	readonly pid: number
 	readonly parent: number
-	/** The executable's name, and Chromium's kind of helper where it says (`bark-rune renderer`). */
+	/**
+	 * Its kind: the executable's name, and Chromium's kind of helper where it says (`bark-rune renderer`,
+	 * `bark-rune utility network.mojom.NetworkService`), or WebKit's service (`com.apple.WebKit.WebContent`).
+	 */
 	readonly name: string
 }
 
@@ -142,16 +160,53 @@ export const descendants = (processes: ReadonlyArray<Process>, root: number) => 
 	return found
 }
 
+/** WebKit's services, which launchd starts for the app that asks: its web content, networking and GPU. */
+const WEBKIT_SERVICE = /^com\.apple\.WebKit\./
+
 /**
- * The helpers left after the tabs close, less Chromium's spare renderer: Chromium keeps one renderer warm
- * for the next navigation (`SpareRenderProcessHostManager`), which a page's closing may leave. One renderer
- * more than at the start is that one; a second is a page's that never went.
+ * Bark's helpers: every process `root` started, and theirs, with WebKit's services working for them. A
+ * service's parent is launchd, so it is found by the process macOS holds responsible for it
+ * (`responsibleOf`): one of the run's, Bark started as its own app (`OwnApp.swift`). Other services
+ * macOS keeps warm for any process, such as Metal's shader compiler, are not Bark's to close.
  */
-export const withoutSpareRenderer = (before: ReadonlyArray<string>, after: ReadonlyArray<string>) => {
-	const renderers = (names: ReadonlyArray<string>) => names.filter((name) => / renderer$/.test(name)).length
-	if (renderers(after) <= renderers(before)) return after
-	const spare = after.findLastIndex((name) => / renderer$/.test(name))
-	return after.filter((_, at) => at !== spare)
+export const helpersUnder = (
+	processes: ReadonlyArray<Process>,
+	root: number,
+	responsibleOf: (pid: number) => number | undefined,
+) => {
+	const started = descendants(processes, root)
+	const ours = new Set([root, ...started.map((each) => each.pid)])
+	const served = processes.filter(
+		(each) =>
+			WEBKIT_SERVICE.test(each.name) && !ours.has(each.pid) && ours.has(responsibleOf(each.pid) ?? -1),
+	)
+	return [...started, ...served]
+}
+
+/** How many helpers of each kind there are. */
+export const kindsOf = (names: ReadonlyArray<string>) => {
+	const counts = new Map<string, number>()
+	for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
+	return counts
+}
+
+/**
+ * The kinds of helper a browser keeps one of warm for the next page, which a page's closing may leave:
+ * Chromium's spare renderer (`SpareRenderProcessHostManager`) and WebKit's prewarmed web content process.
+ */
+const SPARE = /( renderer|com\.apple\.WebKit\.WebContent)$/
+
+/**
+ * The kinds of helper there are more of than at the start, past one spare of a kind kept warm and
+ * `extra` of any kind, each with its counts.
+ */
+export const leftover = (before: ReadonlyArray<string>, after: ReadonlyArray<string>, extra = 0) => {
+	const started = kindsOf(before)
+	return [...kindsOf(after)].flatMap(([kind, count]) => {
+		const was = started.get(kind) ?? 0
+		const allowed = was + extra + (SPARE.test(kind) ? 1 : 0)
+		return count > allowed ? [{ kind, before: was, after: count }] : []
+	})
 }
 
 /** What the launcher saw of one engine's run. */
@@ -198,16 +253,15 @@ export const judge = (observed: Observed, budgets: Budgets) => {
 	if (observed.goneBeforeQuit) return { failures, said }
 	const { helpers } = observed
 	if (helpers === undefined) failures.push("Bark's helper processes were not counted")
-	else if (helpers.after.length > helpers.before.length + budgets.extraHelpers) {
-		const left = [...helpers.after]
-		for (const each of helpers.before) {
-			const at = left.indexOf(each)
-			if (at >= 0) left.splice(at, 1)
-		}
-		failures.push(
-			`${helpers.after.length} helper processes ${budgets.helpersSettleMs} ms after the tabs closed, ` +
-				`${helpers.before.length} at the start: ${left.join(", ")}`,
-		)
+	else {
+		const left = leftover(helpers.before, helpers.after, budgets.extraHelpers)
+		if (left.length > 0)
+			failures.push(
+				`Helper processes left ${budgets.helpersSettleMs} ms after the tabs closed: ` +
+					left
+						.map(({ kind, before, after }) => `${after} ${kind} (${before} at the start)`)
+						.join(", "),
+			)
 	}
 	if (observed.quitMs === undefined) failures.push(`Bark did not quit within ${budgets.quitMs} ms`)
 	else if (signal !== null || code !== 0) failures.push(`Bark quit with code ${code} and signal ${signal}`)

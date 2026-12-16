@@ -1,5 +1,5 @@
-# Every way a page reaches its browser, and what tests it (scripts/page-features.ts, docs/engines.md).
-# engine	callback	covered by: trial check | smoke "step" | play/rune/unit file::test, `;` between | gap: why | n/a: why	runs: hidden | visible | -	what a page does
+# Every way a page reaches its browser, and what tests it (scripts/page-features.ts, docs/testing.md).
+# engine	callback	covered by: trial check | smoke "step" | play/rune/unit file::test, `;` between | gap: why | n/a: why	runs: hidden | visible | unit | -	what a page does
 chromium	BrowserProcessHandler.default_client	n/a: CEF's plumbing, before any page	-	the client a page CEF makes for itself is given
 chromium	BrowserProcessHandler.on_context_initialized	n/a: CEF starting, before any page	-	Chromium ready to make pages
 chromium	BrowserProcessHandler.on_schedule_message_pump_work	n/a: CEF's message loop on AppKit's run loop, which every trial check runs through	-	Chromium's work scheduled on the main thread
@@ -22,26 +22,26 @@ chromium	LifeSpanHandler.on_after_created	smoke "The window drew the tab in fron
 chromium	LifeSpanHandler.on_before_close	trial checkLeavePage	hidden	a page gone, once its unload ran
 chromium	LifeSpanHandler.on_before_popup	smoke "Popup was a window that kept its opener, told it, and closed from script"; trial checkPages	hidden	window.open and target=_blank: a popup window or a tab (⌘-click needs a visible window)
 chromium	LifeSpanHandler.on_before_popup_aborted	gap: no check has Chromium give up a popup it was making	-	a popup that never came
-chromium	LoadHandler.on_load_error	unit apps/ui/src/page-problem.test.ts::names the errors people meet most in their own words, with Chromium's name for them	-	a page that failed to load: Bark's problem page
+chromium	LoadHandler.on_load_error	unit apps/ui/src/page-problem.test.ts::names the errors people meet most in their own words, with Chromium's name for them	unit	a page that failed to load: Bark's problem page
 chromium	LoadHandler.on_load_start	trial checkPages	hidden	a load starting, and where it came from (Back, Forward, a new entry)
 chromium	LoadHandler.on_loading_state_change	trial checkPages; trial checkCookieSync	hidden	a page loading and done, and whether it can go Back and Forward
 chromium	PermissionHandler.on_dismiss_permission_prompt	gap: no check has a page leave while Bark asks about it	-	a permission question dropped by Chromium
-chromium	PermissionHandler.on_request_media_access_permission	unit apps/shell/src/engine/portable/platform.test.ts::asks before a page uses the camera and the microphone, and answers the host as the person did	-	getUserMedia: the camera and the microphone, asked in Bark's prompt (the smoke build has no Info.plist to describe the camera, so checkPermissionPrompts sees it refused before asking: docs/testing.md)
+chromium	PermissionHandler.on_request_media_access_permission	trial checkPermissionPrompts; unit apps/shell/src/engine/portable/platform.test.ts::asks before a page uses the camera and the microphone, and answers the host as the person did	hidden	getUserMedia: the camera and the microphone, asked in Bark's prompt (a Mac with no camera, as CI's runner, is refused before anything asks, and the trial says so)
 chromium	PermissionHandler.on_show_permission_prompt	trial checkPermissionPrompts	hidden	the camera, the microphone and the location; notifications are refused (Notification.requestPermission answers denied)
 chromium	RequestHandler.auth_credentials	trial checkPages; unit apps/shell/src/engine/portable/platform.test.ts::asks the person to sign in, and answers the server with what they typed or with nothing	hidden	a server's sign-in (HTTP Basic)
 chromium	RequestHandler.on_before_browse	trial checkPages; trial checkCookieSync	hidden	a navigation: a link for another app (mailto:) asks first; a site's engine rule
-chromium	RequestHandler.on_certificate_error	unit apps/shell/src/engine/hybrid.test.ts::asks about an untrusted certificate in either engine, and answers each once on its own line	-	a site whose certificate is not trusted: Bark asks before going on
+chromium	RequestHandler.on_certificate_error	unit apps/shell/src/engine/hybrid.test.ts::asks about an untrusted certificate in either engine, and answers each once on its own line	unit	a site whose certificate is not trusted: Bark asks before going on
 chromium	RequestHandler.on_open_urlfrom_tab	trial checkPages	visible	⌘-click and ⇧⌘-click on a link: a tab behind or in front
-chromium	RequestHandler.on_render_process_terminated	unit apps/shell/src/engine/portable/platform.test.ts::queues work until ready, handles crashes, and never resurrects a closed page	-	a page's process crashed or was killed: Bark's problem page
+chromium	RequestHandler.on_render_process_terminated	unit apps/shell/src/engine/portable/platform.test.ts::queues work until ready, handles crashes, and never resurrects a closed page	unit	a page's process crashed or was killed: Bark's problem page
 chromium	RequestHandler.on_render_process_unresponsive	gap: not implemented; a page whose script never ends shows nothing (Cra's page-hung)	-	"Page Unresponsive"
 chromium	PrintHandler.on_print_dialog	gap: not implemented; window.print() opens CEF's own panel, which needs a visible window and a person	-	window.print()
 chromium	ContextMenuHandler.run_context_menu	gap: not implemented; a page's right click is Chromium's own menu with Bark's items (PageMenu)	-	a right click in a page
-chromium	AudioHandler.on_audio_stream_started	n/a: an AudioHandler takes the sound from the speakers; Bark hears media elements instead (docs/rune-chromium.md)	-	Web Audio and media playing
+chromium	AudioHandler.on_audio_stream_started	n/a: not implemented; an AudioHandler takes the sound from the speakers; Bark hears media elements instead (docs/rune-chromium.md)	-	Web Audio and media playing
 webkit	_webView:contextMenuDidCreateDownload:	gap: no check downloads from a page's menu (Download Linked File)	-	a download started from the page's own menu
 webkit	_webView:requestGeolocationPermissionForFrame:decisionHandler:	gap: no check asks for the location	-	the location before macOS 27
-webkit	_webView:webContentProcessDidTerminateWithReason:	unit apps/shell/src/engine/portable/platform.test.ts::queues work until ready, handles crashes, and never resurrects a closed page	-	a page's process crashed, was killed or ran out of memory
+webkit	_webView:webContentProcessDidTerminateWithReason:	unit apps/shell/src/engine/portable/platform.test.ts::queues work until ready, handles crashes, and never resurrects a closed page	unit	a page's process crashed, was killed or ran out of memory
 webkit	download:decideDestinationUsing:URLResponse	trial checkDownloads	hidden	a download starting: where it goes
-webkit	download:didFailWithError:Error	unit apps/shell/src/engine/portable/platform.test.ts::leave nothing behind when the connection drops, and download again on Retry	-	a download that failed
+webkit	download:didFailWithError:Error	unit apps/shell/src/engine/portable/platform.test.ts::leave nothing behind when the connection drops, and download again on Retry	unit	a download that failed
 webkit	downloadDidFinish	trial checkDownloads	hidden	a download done: whole in Downloads, and Completed in the bucket
 webkit	userContentController:didReceive:WKScriptMessage	trial checkPages; trial checkAgent	hidden	what Bark's scripts in the page report: media sessions, agent control
 webkit	userContentController:didReceive:replyHandler	gap: a security key's sign-in through WebKit's page bridge is tested only on the page's side (apps/shell/src/engine/webauthn), never through WebKit	-	WebAuthn with a security key: the page asks, and Bark answers it
@@ -49,15 +49,15 @@ webkit	webView:createWebViewWith:WKWebViewConfiguration	smoke "Popup was a windo
 webkit	webView:decidePolicyFor:WKNavigationAction	trial checkPages; trial checkCookieSync	hidden	a navigation: a link for another app (mailto:) asks first; a site's engine rule
 webkit	webView:decidePolicyFor:WKNavigationResponse	trial checkDownloads	hidden	a response shown, or kept as a download
 webkit	webView:didCommit:WKNavigation	trial checkPages	hidden	a load committed: the address and Back and Forward
-webkit	webView:didFail:WKNavigation	unit apps/shell/src/engine/webkit/bridge.test.ts::hands a failed load on under the net error its WebKit code means	-	a load that failed after it committed
-webkit	webView:didFailProvisionalNavigation:WKNavigation	unit apps/shell/src/engine/webkit/bridge.test.ts::hands a failed load on under the net error its WebKit code means	-	a load that failed before it committed: Bark's problem page
+webkit	webView:didFail:WKNavigation	unit apps/shell/src/engine/webkit/bridge.test.ts::hands a failed load on under the net error its WebKit code means	unit	a load that failed after it committed
+webkit	webView:didFailProvisionalNavigation:WKNavigation	unit apps/shell/src/engine/webkit/bridge.test.ts::hands a failed load on under the net error its WebKit code means	unit	a load that failed before it committed: Bark's problem page
 webkit	webView:didFinish:WKNavigation	trial checkPages	hidden	a load done
 webkit	webView:didReceive:URLAuthenticationChallenge	trial checkPages	hidden	a server's sign-in (HTTP Basic), and a certificate to trust
 webkit	webView:didStartProvisionalNavigation:WKNavigation	trial checkPages	hidden	a load starting
 webkit	webView:navigationAction:WKNavigationAction	gap: no check downloads a link with a download attribute	-	<a download>: a link kept as a file
 webkit	webView:navigationResponse:WKNavigationResponse	trial checkDownloads	hidden	a response kept as a download
 webkit	webView:requestGeolocationPermissionFor:WKSecurityOrigin	gap: no check asks for the location	-	the location, from macOS 27
-webkit	webView:requestMediaCapturePermissionFor:WKSecurityOrigin	gap: the smoke build has no Info.plist to describe the camera, so Bark refuses it before asking and checkPermissionPrompts cannot reach the prompt	-	getUserMedia: the camera and the microphone, asked in Bark's prompt
+webkit	webView:requestMediaCapturePermissionFor:WKSecurityOrigin	gap: in a window no one sees WebKit never calls it, so checkPermissionPrompts reaches Bark's prompt only in a visible run	-	getUserMedia: the camera and the microphone, asked in Bark's prompt
 webkit	webView:runJavaScriptAlertPanelWithMessage:String	trial checkPages	hidden	alert(), as a sheet over the window
 webkit	webView:runJavaScriptConfirmPanelWithMessage:String	trial checkPages; trial checkAgent	hidden	confirm(), as a sheet over the window
 webkit	webView:runJavaScriptTextInputPanelWithPrompt:String	trial checkPages	hidden	prompt(), as a sheet over the window
@@ -68,4 +68,4 @@ webkit	webViewDidClose	smoke "Popup was a window that kept its opener, told it, 
 webkit	_webView:printFrame:pdfFirstPageSize:completionHandler:	gap: not implemented; window.print() does nothing in WebKit, and printing needs a visible window and a person	-	window.print()
 webkit	_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:	gap: not implemented; a WebKit tab closes without asking, and checkLeavePage says so	-	"Leave this page?" (beforeunload)
 webkit	_webView:requestNotificationPermissionForSecurityOrigin:decisionHandler:	gap: not implemented; WebKit answers a page denied without asking (checkPermissionPrompts)	-	Notification.requestPermission
-webkit	webViewWebContentProcessDidTerminate	unit apps/shell/src/engine/portable/platform.test.ts::queues work until ready, handles crashes, and never resurrects a closed page	-	a page's process crashed (before macOS has the reason), and a download's carrier page lost
+webkit	webViewWebContentProcessDidTerminate	unit apps/shell/src/engine/portable/platform.test.ts::queues work until ready, handles crashes, and never resurrects a closed page	unit	a page's process crashed (before macOS has the reason), and a download's carrier page lost

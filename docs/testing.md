@@ -53,15 +53,31 @@ not yet. Each row names what covers the callback:
 | `gap: why`             | known to need a test, or behaviour another change adds                  |
 | `n/a: why`             | nothing a page does reaches it, or nothing Bark shows                   |
 
-The `runs` column says whether the trial checks the callback in a window no one sees (`hidden`: a
-headless smoke run, as CI and agents run it, or `BARK_WINDOW=hidden`) or only in a window on screen
-(`visible`). Rows with no trial check say
-`-`. [`scripts/page-features.ts`](../scripts/page-features.ts) fails, in CI and in
+A callback Bark could implement and doesn't yet says `gap: not implemented; why` (or `n/a: not
+implemented; why`).
+
+The `runs` column says how deep the check goes:
+
+| `runs`    | Means                                                                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `hidden`  | the trial checks it in Bark as it runs, in a window no one sees: a headless smoke run, as CI and agents run it, or `BARK_WINDOW=hidden` |
+| `visible` | the trial checks it only in a window on screen                                                                                          |
+| `unit`    | only unit, Play or Rune tests cover it. They stand in for the engine, so it isn't checked in Bark                                       |
+| `-`       | nothing checks it: a gap, or nothing to check                                                                                           |
+
+[`scripts/page-features.ts`](../scripts/page-features.ts) fails, in CI and in
 `bun run check:page-features`, when:
 
 - an implemented callback has no row,
-- a row's test is not there, or its trial check is not run,
-- a row gives no reason, or its `runs` doesn't fit what covers it.
+- a row names a callback its engine doesn't implement, without saying `not implemented` (a renamed
+  method), or says `not implemented` of one it does,
+- a row's test is not there, or never runs: skipped, in a skipped `describe`, or, for a trial check or a
+  smoke step, reached in `Rune.ts` only under a condition that is always false, after a statement that
+  always leaves its block, or in a function nothing calls,
+- a row gives no reason, its `runs` doesn't fit what covers it, or it says `hidden` when every check it
+  names runs only under a condition on how Bark is shown (`headless`, `BARK_WINDOW`, …).
+
+It reads the code, not the run: that a test really drives the callback it names is the reviewer's to see.
 
 `bun scripts/page-features.ts --list` prints every callback the engines implement.
 
@@ -82,12 +98,13 @@ users found broken and Bark's trial did not check yet:
 
 Every `gap:` row is one. These are the ones the new checks met, left for the changes that own them:
 
-- **The camera prompt in the smoke build.** The smoke run's `bark-rune` is a bare executable with no
-  `Info.plist`, so it has no `NSCameraUsageDescription`. Without one macOS refuses the camera whatever the
-  person answers, so Bark refuses the page before asking (`described` in `Icons.swift`), on screen or
-  hidden. `checkPermissionPrompts` says so and goes on; in a window no one sees WebKit may not answer at all. A
-  Mac with no camera, such as a CI runner, is still checked: the page is refused (Chromium says `NotFoundError`, WebKit `OverconstrainedError`) with nothing asked. The
-  prompt itself is covered by a unit test for Chromium only.
+- **WebKit's camera prompt in a window no one sees.** The smoke build says why it wants the camera, as
+  Bark.app does: `apps/ui/native/rune/Info.plist` is linked into `bark-rune`. It also runs as its own app
+  (`BARK_OWN_APP=1`, `OwnApp.swift`), so macOS asks Bark about the camera, not the app the run was started
+  from. Chromium's page reaches Bark's prompt, and `checkPermissionPrompts` refuses it there. In a window
+  no one sees, WebKit never calls Bark's delegate, so the check says so and goes on. A Mac with no
+  camera, such as a CI runner, is still checked: the page is refused with nothing asked (Chromium says
+  `NotFoundError`, WebKit `OverconstrainedError`).
 - **"Leave this page?"** A tab's close disposes its page at once: `close` in `portable/view.ts` drops its
   `askFirst`, so Chromium's `on_before_unload_dialog` never runs and the sheet never shows. The page's own
   handler does run, which `checkLeavePage` checks, with the tab still closing.
@@ -111,22 +128,38 @@ checks did ([`trial/invariants.ts`](../apps/shell/src/engine/trial/invariants.ts
 3. Neither main thread, the shell's or the native host's, stalled past the budget once the checks started.
    The shell's is watched by how late its ticks come. The native host's is timed by a request every 100 ms
    that it answers on its main thread (`testDrawn`). A run stops watching once its checks end.
-4. Once the checks' tabs have closed and `BARK_TRIAL_HELPERS_MS` has passed, Bark's helper processes (every
-   process the run started, and theirs) are as many as when the first page was in. Chromium's audio and
-   video-capture services are left out (`LASTING_HELPERS`): a page starts them, and Chromium keeps them
-   for the next. So is one renderer more than at the start, which is Chromium's spare
-   (`SpareRenderProcessHostManager`): it keeps a renderer warm for the next navigation. WebKit's own processes belong to launchd, not to Bark, and aren't counted. A run that
-   breaks this names the helpers left over, with Chromium's kind for each (`renderer`, `utility …`).
+4. Once the checks' tabs have closed, Bark's helper processes are back to what they were when the checks
+   began, kind by kind. The helpers are every process the run started, and theirs, together with
+   WebKit's web content processes. Those belong to launchd, so they are found by the process macOS holds
+   responsible for them, which is Bark (it runs as its own app, `OwnApp.swift`).
+    - **Kinds.** Each is counted on its own: `renderer`, `gpu-process`, `utility` by its service,
+      `com.apple.WebKit.WebContent`. A GPU process kept can't hide behind a renderer gone.
+    - **Spares.** One more renderer, or one more WebContent process, than at the start is allowed. That
+      is the engine's spare, kept warm for the next page (Chromium's `SpareRenderProcessHostManager`).
+    - **Left out.** Services a page starts and its engine keeps for the next aren't counted
+      (`LASTING_HELPERS`): Chromium's audio and video-capture services, and WebKit's one networking and
+      one GPU process.
+    - **When.** The count at the start is taken once it holds still, so a helper still starting isn't
+      taken for one left over. The count at the end is taken as soon as nothing is left over, or when
+      `BARK_TRIAL_HELPERS_MS` runs out.
+    - **Failing.** A run that breaks this names each kind left over, with its counts.
 5. Bark quits within `BARK_TRIAL_QUIT_MS`, with exit code 0 and no signal.
 
-| Budget                      | Default | What                                                     |
-| --------------------------- | ------- | -------------------------------------------------------- |
-| `BARK_TRIAL_STALL_MS`       | 1500    | the longest a main thread may be blocked, in ms          |
-| `BARK_TRIAL_HELPERS_MS`     | 5000    | how long the helpers have to go after the tabs close     |
-| `BARK_TRIAL_EXTRA_HELPERS`  | 0       | how many more helpers than at the start may be left      |
-| `BARK_TRIAL_QUIT_MS`        | 20000   | how long the quit may take                               |
-| `BARK_TRIAL_BUDGETS=report` | off     | a stall past its budget is said but doesn't fail the run |
+| Budget                      | Default | What                                                                      |
+| --------------------------- | ------- | ------------------------------------------------------------------------- |
+| `BARK_TRIAL_STALL_MS`       | 1500    | the longest a main thread may be blocked, in ms                           |
+| `BARK_TRIAL_HELPERS_MS`     | 5000    | how long the helpers have to settle, at the start and once the tabs close |
+| `BARK_TRIAL_EXTRA_HELPERS`  | 0       | how many more helpers of each kind than at the start may be left          |
+| `BARK_TRIAL_QUIT_MS`        | 20000   | how long the quit may take                                                |
+| `BARK_TRIAL_BUDGETS=strict` | off     | a stall past its budget fails the run, rather than being said             |
 
-CI runs with `BARK_TRIAL_BUDGETS=report`: a runner VM measures stalls differently from a Mac, so judge them
-on a Mac. Everything else fails CI too. Each run ends with a line such as
-`[chromium] Invariants: stalls …; helpers 9 then 9; quit in 1200 ms`.
+Stalls are reported, not failed, unless `BARK_TRIAL_BUDGETS=strict`. A runner VM, or a Mac busy with other
+work, stalls where a quiet Mac does not, so judge them on a quiet Mac with `strict`. Everything else fails
+the run. Each run ends with a line such as
+`[chromium] Invariants: stalls …; helpers 1 bark-rune gpu-process, 3 bark-rune renderer, …, then …; quit in 300 ms`.
+
+### Waiting on processes
+
+The helpers are other processes, which start and stop on their own time. Counting them is the one place a
+check waits on the clock (CONTRIBUTING, "No sleeps"). The launcher counts every 250 ms and stops as soon as
+the count settles, bounded by `BARK_TRIAL_HELPERS_MS`, never a fixed wait.

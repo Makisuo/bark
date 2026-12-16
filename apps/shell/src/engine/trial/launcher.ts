@@ -19,6 +19,7 @@
  */
 import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import { dlopen, FFIType } from "bun:ffi"
 import { Option, Schema } from "effect"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
@@ -29,14 +30,15 @@ import { writeElectronFixture } from "./electron-fixture.ts"
 import { writeExtensionFixture } from "./extension-fixture.ts"
 import {
 	type Budgets,
-	descendants,
 	faultLines,
+	helpersUnder,
 	judge,
+	kindsOf,
+	leftover,
 	type Observed,
 	readBudgets,
 	readProcesses,
 	type Stalls,
-	withoutSpareRenderer,
 } from "./invariants.ts"
 
 /** An engine's run, by its tag. */
@@ -142,7 +144,7 @@ const KNOWN_LINES: ReadonlyArray<RegExp> = [
 ]
 
 /**
- * Chromium's services a page starts and Chromium keeps for the next, not for the page: they are left out of
+ * The services a page starts and its engine keeps for the next, not for the page: they are left out of
  * the helpers counted, each with why.
  */
 const LASTING_HELPERS: ReadonlyArray<RegExp> = [
@@ -150,13 +152,37 @@ const LASTING_HELPERS: ReadonlyArray<RegExp> = [
 	/ utility audio\.mojom\.AudioService$/,
 	// Started by the first page that asks for a camera, and kept for the next.
 	/ utility video_capture\.mojom\.VideoCaptureService$/,
+	// WebKit's one networking and one GPU process, started by the first page that needs them (the Widevine
+	// handoff's, in a Chromium run) and kept for the app's life. Its web content processes are counted.
+	/^com\.apple\.WebKit\.(Networking|GPU)$/,
 ]
 
-/** Bark's helper processes: every process the run's process started, and theirs. */
+/**
+ * The process macOS holds responsible for `pid`: for an XPC service such as WebKit's web content process,
+ * the app it works for, though its parent is launchd. Undefined off macOS, or when macOS does not say.
+ */
+const responsibleOf: (pid: number) => number | undefined = (() => {
+	if (process.platform !== "darwin") return () => undefined
+	const { symbols } = dlopen("/usr/lib/libSystem.B.dylib", {
+		responsibility_get_pid_responsible_for_pid: { args: [FFIType.i32], returns: FFIType.i32 },
+	})
+	return (pid) => {
+		const responsible = symbols.responsibility_get_pid_responsible_for_pid(pid)
+		return responsible > 0 ? responsible : undefined
+	}
+})()
+
+/** Whether this system lists its processes as `helpersOf` reads them: macOS and Linux do, Windows does not. */
+const canListProcesses = existsSync("/bin/ps")
+
+/**
+ * Bark's helper processes: every process the run's process started, and theirs, with the services macOS
+ * started for them (`helpersUnder`). None where the processes cannot be listed.
+ */
 const helpersOf = (pid: number | undefined) =>
-	pid === undefined
+	pid === undefined || !canListProcesses
 		? []
-		: descendants(
+		: helpersUnder(
 				readProcesses(
 					execFileSync("/bin/ps", ["-A", "-o", "pid=,ppid=,args="], {
 						encoding: "utf8",
@@ -165,7 +191,18 @@ const helpersOf = (pid: number | undefined) =>
 					}),
 				),
 				pid,
+				responsibleOf,
 			)
+
+/** Whether two counts of helpers have as many of each kind. */
+const sameKinds = (one: ReadonlyArray<string>, other: ReadonlyArray<string>) => {
+	const left = kindsOf(one)
+	const right = kindsOf(other)
+	return left.size === right.size && [...left].every(([kind, count]) => right.get(kind) === count)
+}
+
+/** How often the helpers are counted while they settle. */
+const COUNT_EVERY_MS = 250
 
 /** What the run reports of its stalls when its checks end (`reportChecked`). */
 const Checked = Schema.Struct({
@@ -220,6 +257,9 @@ const run = async (engine: Engine) => {
 			BARK_RUNE_INPUT: input,
 			// Headless unless the build script was asked to show it (`scripts/rune.ts`).
 			BARK_HEADLESS: process.env.BARK_HEADLESS === "0" ? "0" : "1",
+			// Bark as its own app, as from the Finder (`OwnApp.swift`): WebKit's processes then answer to it,
+			// and the camera is asked of it, not of the app this run was started from.
+			BARK_OWN_APP: "1",
 			// Clear Key, which every Chromium has, watched as Widevine is, so the check site's player can fail
 			// on purpose and move its site to WebKit (`checkWidevineHandoff`).
 			BARK_WIDEVINE_KEY_SYSTEMS: "org.w3.clearkey",
@@ -245,6 +285,26 @@ const run = async (engine: Engine) => {
 			.map((each) => each.name)
 			.filter((name) => !LASTING_HELPERS.some((lasting) => lasting.test(name)))
 	}
+	/**
+	 * Counts the helpers every `COUNT_EVERY_MS` until `settled` says the count has settled, `ms` pass, or the
+	 * run closes: the last count, or undefined if the run closed. The helpers are other processes, which
+	 * start and stop on their own time, so this is the one place a check waits on the clock: it waits no
+	 * longer than they take, and only the budget bounds it (`docs/testing.md`, "Waiting on processes").
+	 */
+	const countUntil = async (
+		settled: (now: ReadonlyArray<string>, last: ReadonlyArray<string> | undefined) => boolean,
+		ms: number,
+	) => {
+		const deadline = performance.now() + ms
+		let last: ReadonlyArray<string> | undefined
+		for (;;) {
+			if (exited) return undefined
+			const now = countHelpers()
+			if (settled(now, last) || performance.now() >= deadline) return now
+			last = now
+			if (await closesWithin(closed, COUNT_EVERY_MS)) return undefined
+		}
+	}
 	let ready = false
 	let helpersBefore: ReadonlyArray<string> | undefined
 	let checked: Readonly<Record<string, Stalls>> | undefined
@@ -258,9 +318,15 @@ const run = async (engine: Engine) => {
 			ready = true
 			child.send(address)
 		} else if (value === "checking") {
-			helpersBefore = countHelpers()
-			// The checks wait for the count, so no page of theirs is counted as one Bark started with.
-			child.send("counted")
+			// The count Bark started with, once it holds still: a helper still starting is not one left over.
+			// The checks wait for it, so no page of theirs is counted as one Bark started with.
+			void countUntil(
+				(now, last) => last !== undefined && sameKinds(now, last),
+				budgets.helpersSettleMs,
+			).then((count) => {
+				helpersBefore = count
+				if (!exited) child.send("counted")
+			})
 		} else
 			Option.map(readChecked(value), (each) => {
 				checked = each.checked
@@ -288,14 +354,17 @@ const run = async (engine: Engine) => {
 	const aliveAtEnd = checked !== undefined && !exited
 	let helpers: Observed["helpers"]
 	let quitMs: number | undefined
-	// The checks' tabs are closed: their helpers have this long to go, unless Bark goes first.
-	const goneBeforeQuit = !aliveAtEnd || (await closesWithin(closed, budgets.helpersSettleMs))
+	// The checks' tabs are closed: their helpers have until the budget to go, unless Bark goes first.
+	const before = helpersBefore
+	const after = !aliveAtEnd
+		? undefined
+		: await countUntil(
+				(now) => before === undefined || leftover(before, now, budgets.extraHelpers).length === 0,
+				budgets.helpersSettleMs,
+			)
+	const goneBeforeQuit = !aliveAtEnd || after === undefined
 	if (!goneBeforeQuit) {
-		const after = countHelpers()
-		helpers =
-			helpersBefore === undefined
-				? undefined
-				: { before: helpersBefore, after: withoutSpareRenderer(helpersBefore, after) }
+		helpers = before === undefined ? undefined : { before, after }
 		const asked = performance.now()
 		child.send("quit")
 		if (await closesWithin(closed, budgets.quitMs)) quitMs = Math.round(performance.now() - asked)
@@ -330,8 +399,13 @@ const run = async (engine: Engine) => {
 	const stalls = Object.entries(observed.stalls)
 		.map(([thread, each]) => `${thread} ${each.longestMs} ms at most, ${each.noticed} over 250 ms`)
 		.join("; ")
+	const counted = (names: ReadonlyArray<string>) =>
+		[...kindsOf(names)].map(([kind, count]) => `${count} ${kind}`).join(", ") || "none"
 	console.log(
-		`[${engine}] Invariants: stalls ${stalls}; helpers ${helpers?.before.length} then ${helpers?.after.length};` +
+		`[${engine}] Invariants: stalls ${stalls}; ` +
+			(helpers === undefined
+				? "helpers not counted;"
+				: `helpers ${counted(helpers.before)}, then ${counted(helpers.after)};`) +
 			(quitMs === undefined ? " no quit in time" : ` quit in ${quitMs} ms`),
 	)
 	for (const each of said) console.log(`[${engine}] Over budget (reported only): ${each}`)

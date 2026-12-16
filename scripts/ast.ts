@@ -124,26 +124,148 @@ export const runningTests = (file: string, source: string) => {
 	return found
 }
 
-/** The functions a file calls by name. */
-export const calledNames = (file: string, source: string) => {
-	const found = new Set<string>()
-	walk(parse(file, source).program, (node) => {
+/** What a condition always is, where the code says so without running: a literal, `undefined`, or `!` of one. */
+const constant = (node: unknown): boolean | undefined => {
+	if (!isNode(node)) return undefined
+	if (node.type === "Literal") return Boolean(node.value)
+	if (node.type === "Identifier" && node.name === "undefined") return false
+	if (node.type === "UnaryExpression" && node.operator === "!") {
+		const inner = constant(node.argument)
+		return inner === undefined ? undefined : !inner
+	}
+	return undefined
+}
+
+/** Whether a statement always leaves its block: a `return`, `throw`, `break` or `continue`, or a block or
+ * branch that always does. */
+const alwaysLeaves = (node: unknown): boolean => {
+	if (!isNode(node)) return false
+	if (["ReturnStatement", "ThrowStatement", "BreakStatement", "ContinueStatement"].includes(node.type))
+		return true
+	if (node.type === "BlockStatement" && Array.isArray(node.body)) return node.body.some(alwaysLeaves)
+	if (node.type === "IfStatement") {
+		const taken = constant(node.test)
+		if (taken === true) return alwaysLeaves(node.consequent)
+		if (taken === false) return alwaysLeaves(node.alternate)
+		return alwaysLeaves(node.consequent) && alwaysLeaves(node.alternate)
+	}
+	return false
+}
+
+const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"])
+
+/** The name a function is called by: its own, or the variable it is given to. */
+const functionName = (fn: Node, parent: Node | undefined) => {
+	const id =
+		fn.type === "FunctionDeclaration"
+			? fn.id
+			: parent?.type === "VariableDeclarator"
+				? parent.id
+				: undefined
+	return isNode(id) && id.type === "Identifier" && typeof id.name === "string" ? id : undefined
+}
+
+/**
+ * Why `node` never runs, as far as its file shows, or nothing: in a branch whose condition is always the
+ * other way (`if (false)`, `false && …`), after a statement that always leaves its block (an early
+ * `return`), or in a named function nothing in the file names.
+ */
+const unreachable = (node: Node, around: ReadonlyArray<Node>) => {
+	const [program] = around
+	const chain = [...around, node]
+	for (let at = 1; at < chain.length; at++) {
+		const parent = chain[at - 1]
+		const child = chain[at]
+		if (!parent || !child) continue
+		if (parent.type === "IfStatement" || parent.type === "ConditionalExpression") {
+			const taken = constant(parent.test)
+			if (child === parent.consequent && taken === false)
+				return "under a condition that is always false"
+			if (child === parent.alternate && taken === true) return "in the other branch of one always taken"
+		}
+		if (parent.type === "LogicalExpression" && child === parent.right) {
+			const left = constant(parent.left)
+			if ((parent.operator === "&&" && left === false) || (parent.operator === "||" && left === true))
+				return "past a condition that always decides first"
+		}
+		const body = parent.type === "SwitchCase" ? parent.consequent : parent.body
+		if (
+			Array.isArray(body) &&
+			["BlockStatement", "Program", "StaticBlock", "SwitchCase"].includes(parent.type)
+		) {
+			const index = body.indexOf(child)
+			if (body.slice(0, Math.max(index, 0)).some(alwaysLeaves))
+				return "after a statement that always leaves"
+		}
+		if (FUNCTIONS.has(child.type)) {
+			const id = functionName(child, parent)
+			if (id) {
+				let named = false
+				walk(program, (each) => {
+					if (each !== id && each.type === "Identifier" && each.name === id.name) named = true
+				})
+				if (!named) return `in ${String(id.name)}, which nothing calls`
+			}
+		}
+	}
+	return undefined
+}
+
+/** Whether `node` runs only when a condition on how Bark is shown holds: headless, hidden or visible. */
+const underVisibility = (node: Node, around: ReadonlyArray<Node>, source: string) => {
+	const chain = [...around, node]
+	return chain.some((parent, at) => {
+		const child = chain[at + 1]
+		const test = isNode(parent.test)
+			? parent.test
+			: parent.type === "LogicalExpression"
+				? parent.left
+				: undefined
+		if (!child || !isNode(test) || child === test) return false
+		if (!["IfStatement", "ConditionalExpression", "LogicalExpression"].includes(parent.type)) return false
+		return /headless|BARK_WINDOW|BARK_VISIBLE|visible|unseen/.test(source.slice(test.start, test.end))
+	})
+}
+
+/** Where a file calls a function or holds a string: why it never runs, if it does not, and whether it runs
+ * only when Bark is shown some way. */
+export interface Site {
+	readonly unreachable: string | undefined
+	readonly shownOnly: boolean
+}
+
+/** Each function a file calls by name, with where. */
+export const callSites = (file: string, source: string) => {
+	const found = new Map<string, Array<Site>>()
+	walk(parse(file, source).program, (node, around) => {
 		if (node.type !== "CallExpression" || !isNode(node.callee)) return
-		if (node.callee.type === "Identifier" && typeof node.callee.name === "string")
-			found.add(node.callee.name)
+		if (node.callee.type !== "Identifier" || typeof node.callee.name !== "string") return
+		const sites = found.get(node.callee.name) ?? []
+		sites.push({
+			unreachable: unreachable(node, around),
+			shownOnly: underVisibility(node, around, source),
+		})
+		found.set(node.callee.name, sites)
 	})
 	return found
 }
 
-/** The strings a file holds: each literal, and each piece of text of a template. */
-export const strings = (file: string, source: string) => {
-	const found: Array<string> = []
-	walk(parse(file, source).program, (node) => {
-		if (node.type === "Literal" && typeof node.value === "string") found.push(node.value)
-		if (node.type === "TemplateElement") {
-			const text = cooked(node)
-			if (text !== undefined) found.push(text)
-		}
+/** Each string a file holds, a literal or a template's text, with where. */
+export const stringSites = (file: string, source: string) => {
+	const found: Array<Site & { readonly text: string }> = []
+	walk(parse(file, source).program, (node, around) => {
+		const text =
+			node.type === "Literal" && typeof node.value === "string"
+				? node.value
+				: node.type === "TemplateElement"
+					? cooked(node)
+					: undefined
+		if (text !== undefined)
+			found.push({
+				text,
+				unreachable: unreachable(node, around),
+				shownOnly: underVisibility(node, around, source),
+			})
 	})
 	return found
 }

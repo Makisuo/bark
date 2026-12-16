@@ -82,4 +82,10 @@ fn main() {
     // On x86_64 the binary itself links Swift's overlays (`@rpath/libswiftCoreMedia.dylib`), which live in
     // the OS's `/usr/lib/swift`: without the path dyld cannot find them and the Intel app aborts at start.
     println!("cargo:rustc-link-arg-bins=-Wl,-rpath,/usr/lib/swift");
+    // What the executable says of itself outside an app bundle, as a workspace or smoke run is: macOS
+    // gives a page no camera from an app that says nothing of why it wants one. In Bark.app the bundle's
+    // Info.plist is read instead (`scripts/pack-rune.sh`).
+    println!("cargo:rerun-if-changed=Info.plist");
+    let plist = format!("{}/Info.plist", env::var("CARGO_MANIFEST_DIR").unwrap());
+    println!("cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{plist}");
 }

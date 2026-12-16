@@ -1,5 +1,5 @@
 /**
- * Every way a page reaches its browser, and what tests it (`tests/page-features.tsv`, `docs/page-features.md`).
+ * Every way a page reaches its browser, and what tests it (`tests/page-features.tsv`, `docs/testing.md`).
  *
  * Each CEF handler callback Bark's Chromium engine implements (`apps/shell/native/chromium/src/*.rs`) and
  * each WebKit delegate method its WebKit engine implements (`apps/shell/native/webkit/*.swift`) has a row,
@@ -13,17 +13,25 @@
  *     gap: why                               known to need a test, which another change adds
  *     n/a: why                               nothing a page does reaches it, or nothing Bark shows
  *
- * Several tests are separated by `;`. A row may also name a callback Bark could implement but does not yet.
- * Its `runs` column says whether the trial checks it in a window no one sees (`hidden`: a headless smoke
- * run, as CI and agents run it, or `BARK_WINDOW=hidden`) or only in one on screen (`visible`), or `-` for a
- * row the trial does not check.
- * `bun run check:page-features` fails when an implemented callback has no row, or a row names a test that
- * is not there.
+ * Several tests are separated by `;`. A row may also name a callback Bark could implement but does not yet,
+ * as `gap: not implemented; why` or `n/a: not implemented; why`.
+ * Its `runs` column says how the callback is checked:
+ *
+ *     hidden    by the trial, in Bark as it runs, in a window no one sees (a headless smoke run, as CI and
+ *               agents run it, or `BARK_WINDOW=hidden`)
+ *     visible   by the trial, only in a window on screen
+ *     unit      only by unit, Play or Rune tests, which stand in for the engine: not checked in Bark
+ *     -         not at all: a gap, or nothing to check
+ *
+ * `bun run check:page-features` fails when an implemented callback has no row, a row names a callback its
+ * engine does not implement without saying so, a row names a test that is not there or never runs
+ * (skipped, under `if (false)`, after an early return, in a function nothing calls), or its `runs` says
+ * otherwise than its tests.
  */
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { calledNames, runningTests, strings } from "./ast.ts"
+import { callSites, runningTests, type Site, stringSites } from "./ast.ts"
 
 export interface Row {
 	readonly engine: string
@@ -116,7 +124,20 @@ export interface Sources {
 	readonly read: (file: string) => string | undefined
 }
 
-/** What is wrong with the table: an implemented callback without a row, a row whose test is not there. */
+/** Whether a row says its callback is not implemented yet. */
+const NOT_IMPLEMENTED = /^(gap|n\/a): not implemented\b/
+
+/** What a row's `runs` must say, by its tests: checked by the trial, by unit tests only, or not at all. */
+export const runsFor = (covered: string) => {
+	const tests = testsOf(covered)
+	if (tests.some((test) => /^(trial|smoke)\s/.test(test))) return ["hidden", "visible"]
+	return tests.length > 0 ? ["unit"] : ["-"]
+}
+
+/**
+ * What is wrong with the table: an implemented callback without a row, a row for one not implemented that
+ * does not say so, a row whose test is not there or never runs, or whose `runs` says otherwise.
+ */
 export const problems = (rows: ReadonlyArray<Row>, sources: Sources) => {
 	const found: Array<string> = []
 	const seen = new Set<string>()
@@ -124,21 +145,34 @@ export const problems = (rows: ReadonlyArray<Row>, sources: Sources) => {
 		const key = `${row.engine} ${row.callback}`
 		if (seen.has(key)) found.push(`line ${row.line}: ${key} has two rows`)
 		seen.add(key)
-		if (!sources.implemented.has(row.engine))
-			found.push(`line ${row.line}: no engine ${row.engine} (chromium or webkit)`)
+		const implemented = sources.implemented.get(row.engine)
+		if (!implemented) found.push(`line ${row.line}: no engine ${row.engine} (chromium or webkit)`)
+		else if (!implemented.includes(row.callback) && !NOT_IMPLEMENTED.test(row.covered))
+			found.push(
+				`line ${row.line}: ${key} is not implemented: rename the row, or say \`gap: not implemented; why\``,
+			)
+		else if (implemented.includes(row.callback) && NOT_IMPLEMENTED.test(row.covered))
+			found.push(`line ${row.line}: ${key} is implemented, though its row says not`)
 		if (!/^(n\/a|gap): \S/.test(row.covered) && testsOf(row.covered).length === 0)
 			found.push(`line ${row.line}: ${key} names no test, and no \`n/a: why\` or \`gap: why\``)
 		if (row.what.trim() === "") found.push(`line ${row.line}: ${key} says nothing of what a page does`)
-		const checked = testsOf(row.covered).some((test) => /^(trial|smoke)\s/.test(test))
-		if (!(checked ? ["hidden", "visible"] : ["-"]).includes(row.runs))
+		const runs = runsFor(row.covered)
+		if (!runs.includes(row.runs))
 			found.push(
-				`line ${row.line}: ${key} runs \`${row.runs}\`: ` +
-					(checked ? "say `hidden` or `visible` for a trial check" : "say `-` for no trial check"),
+				`line ${row.line}: ${key} runs \`${row.runs}\`: say ${runs.map((each) => `\`${each}\``).join(" or ")}` +
+					(runs[0] === "unit" ? ", for tests that stand in for the engine" : ""),
 			)
+		const shown: Array<boolean> = []
 		for (const test of testsOf(row.covered)) {
-			const missing = missingTest(test, sources.read)
-			if (missing) found.push(`line ${row.line}: ${key}: ${missing}`)
+			const checked = checkOf(test, sources.read)
+			if (typeof checked === "string") found.push(`line ${row.line}: ${key}: ${checked}`)
+			else if (checked) shown.push(checked.shownOnly)
 		}
+		// Checked in a window no one sees: by a check that runs however Bark is shown.
+		if (row.runs === "hidden" && shown.length > 0 && shown.every(Boolean))
+			found.push(
+				`line ${row.line}: ${key} runs \`hidden\`, but its checks run only as Bark is shown some way`,
+			)
 	}
 	for (const [engine, callbacks] of sources.implemented)
 		for (const callback of new Set(callbacks))
@@ -151,8 +185,20 @@ const TRIAL = "apps/shell/src/engine/trial"
 const RUNE = "apps/shell/src/rune/Rune.ts"
 const TRIAL_FILES = ["agent.ts", "downloads.ts", "pages.ts", "features.ts"]
 
-/** Why a test a row names is not there, or nothing when it is. */
-const missingTest = (test: string, read: Sources["read"]) => {
+/** Where Rune.ts reaches a check: a site that runs, however Bark is shown if one does; else why none runs. */
+const reached = (sites: ReadonlyArray<Site>, what: string) => {
+	if (sites.length === 0) return `${RUNE} never reaches ${what}`
+	const runs = sites.filter((site) => site.unreachable === undefined)
+	return runs.length === 0
+		? `${RUNE} reaches ${what} only ${sites[0]?.unreachable ?? ""}`
+		: (runs.find((site) => !site.shownOnly) ?? runs[0])
+}
+
+/**
+ * Why a test a row names is not there or never runs; else, for a check of the trial's, where it runs, or
+ * nothing for a test file's.
+ */
+const checkOf = (test: string, read: Sources["read"]): string | Site | undefined => {
 	const [kind = "", reference = ""] = test.split(/\s+(.*)/s)
 	if (kind === "trial") {
 		const defined = TRIAL_FILES.some((file) =>
@@ -162,16 +208,15 @@ const missingTest = (test: string, read: Sources["read"]) => {
 		)
 		if (!defined) return `no trial check ${reference} in ${TRIAL}`
 		// A check nothing runs proves nothing.
-		if (!calledNames(RUNE, read(RUNE) ?? "").has(reference))
-			return `the trial check ${reference} is not run by apps/shell/src/rune/Rune.ts`
-		return undefined
+		return reached(callSites(RUNE, read(RUNE) ?? "").get(reference) ?? [], `the trial check ${reference}`)
 	}
 	if (kind === "smoke") {
 		const said = /^"(.+)"$/.exec(reference)?.[1]
 		if (!said) return `smoke ${reference} names no step: quote what it logs`
-		if (!strings(RUNE, read(RUNE) ?? "").some((each) => each.includes(said)))
-			return `apps/shell/src/rune/Rune.ts logs no "${said}"`
-		return undefined
+		return reached(
+			stringSites(RUNE, read(RUNE) ?? "").filter((each) => each.text.includes(said)),
+			`a step that logs "${said}"`,
+		)
 	}
 	if (kind === "play" || kind === "rune" || kind === "unit") {
 		const [file = "", name = ""] = reference.split("::")
@@ -218,7 +263,10 @@ if (import.meta.main) {
 		for (const problem of found) console.error(`  ${problem}`)
 		process.exit(1)
 	}
+	const count = (runs: ReadonlyArray<string>) => rows.filter((row) => runs.includes(row.runs)).length
 	const gaps = rows.filter((row) => row.covered.startsWith("gap:")).length
-	const tested = rows.filter((row) => testsOf(row.covered).length > 0).length
-	console.log(`page-features: ${rows.length} callbacks, ${tested} tested, ${gaps} known gaps`)
+	console.log(
+		`page-features: ${rows.length} callbacks, ${count(["hidden", "visible"])} checked in Bark as it runs, ` +
+			`${count(["unit"])} by unit tests only, ${gaps} known gaps`,
+	)
 }

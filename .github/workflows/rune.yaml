@@ -80,8 +80,6 @@ jobs:
             - name: Smoke
               env:
                   BARK_RUNE_INPUT: offscreen
-                  # A runner VM stalls where a Mac does not: stalls are reported, not failed (docs/testing.md).
-                  BARK_TRIAL_BUDGETS: report
               run: bun run dev --smoke
             # Random steps on the real host, offscreen, for a minute (docs/fuzzing.md), with fixed seeds: in
             # WebKit, and in Chromium without popups, until a CEF built with chromium-bark.patch's fix for a

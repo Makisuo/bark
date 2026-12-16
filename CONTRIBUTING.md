@@ -85,7 +85,8 @@ that interaction on changes. Press `r` to rerun manually or `q` to quit. The com
 - **No sleeps or wall-clock time in decisions.** Code that decides by time takes Effect's `Clock`, or a
   clock it is given, and its tests move a `TestClock`, as `planTabLifecycle` and `trial/invariants.ts` do. A
   test waits for the state it needs, never for a while. Only an outside process the test can't see into may
-  be polled, as the trial polls a page.
+  be polled, as the trial polls a page and the launcher counts Bark's helpers (`docs/testing.md`, "Waiting
+  on processes"): until the state is reached, within a budget, never for a fixed while.
 - **Every importer gets made-up test data in the other browser's format.** An importer for Arc, Chrome,
   Safari or Firefox is tested against fixtures written in that browser's own shape, never a real profile:
   see `apps/shell/src/fixtures`.
@@ -93,7 +94,8 @@ that interaction on changes. Press `r` to rerun manually or `q` to quit. The com
   Inject the clock, or wait for the state, or remove it. Don't add retries, longer timeouts or `.skip`.
 - **A new way a page reaches its browser gets a row.** A new CEF handler callback or WebKit delegate method
   needs a row in `tests/page-features.tsv` naming its test, or `gap:` or `n/a:` with why. `bun run
-  check:page-features` fails without one.
+  check:page-features` fails without one. A callback checked only by unit tests says `unit` in its `runs`
+  column: it counts as checked only once the trial or the smoke run reaches it in Bark.
 
 ## License
 

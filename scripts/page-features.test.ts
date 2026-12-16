@@ -99,7 +99,7 @@ describe("problems", () => {
 		const rows = table(
 			"# engine\tcallback\tcovered\truns\twhat",
 			"chromium\tJsdialogHandler.on_jsdialog\ttrial checkPages\thidden\talert",
-			"chromium\tFindHandler.on_find_result\tplay apps/ui/src/Downloads.play.test.ts::cancels a partial download\t-\tfind",
+			"chromium\tFindHandler.on_find_result\tplay apps/ui/src/Downloads.play.test.ts::cancels a partial download\tunit\tfind",
 			'webkit\twebViewDidClose\tsmoke "Popup closed from script"\thidden\twindow.close()',
 			"chromium\tPrintHandler.on_print_dialog\tgap: not implemented\t-\twindow.print()",
 		)
@@ -109,10 +109,10 @@ describe("problems", () => {
 	it("fails a callback with no row, and a row whose test is not there or not run", () => {
 		const rows = table(
 			"chromium\tJsdialogHandler.on_jsdialog\ttrial checkUnrun\thidden\talert",
-			"chromium\tFindHandler.on_find_result\tplay apps/ui/src/Downloads.play.test.ts::finds\t-\tfind",
+			"chromium\tFindHandler.on_find_result\tplay apps/ui/src/Downloads.play.test.ts::finds\tunit\tfind",
 		)
 		expect(problems(rows, sources)).toEqual([
-			"line 1: chromium JsdialogHandler.on_jsdialog: the trial check checkUnrun is not run by apps/shell/src/rune/Rune.ts",
+			"line 1: chromium JsdialogHandler.on_jsdialog: apps/shell/src/rune/Rune.ts never reaches the trial check checkUnrun",
 			'line 2: chromium FindHandler.on_find_result: no test that runs named "finds" in apps/ui/src/Downloads.play.test.ts',
 			"webkit webViewDidClose is implemented but has no row in tests/page-features.tsv",
 		])
@@ -122,9 +122,9 @@ describe("problems", () => {
 		const rows = table(
 			...["pauses", "resumes", "retries", "someday"].map(
 				(name) =>
-					`chromium\tFindHandler.on_find_result\tplay apps/ui/src/Downloads.play.test.ts::${name}\t-\tfind`,
+					`chromium\tFindHandler.on_find_result\tplay apps/ui/src/Downloads.play.test.ts::${name}\tunit\tfind`,
 			),
-			"chromium\tJsdialogHandler.on_jsdialog\tunit apps/shell/src/downloads.ts::cancels\t-\talert",
+			"chromium\tJsdialogHandler.on_jsdialog\tunit apps/shell/src/downloads.ts::cancels\tunit\talert",
 			'webkit\twebViewDidClose\tsmoke "Gone"\thidden\twindow.close()',
 		)
 		expect(problems(rows, sources).filter((each) => !each.includes("two rows"))).toEqual([
@@ -133,7 +133,7 @@ describe("problems", () => {
 			'line 3: chromium FindHandler.on_find_result: no test that runs named "retries" in apps/ui/src/Downloads.play.test.ts',
 			'line 4: chromium FindHandler.on_find_result: no test that runs named "someday" in apps/ui/src/Downloads.play.test.ts',
 			"line 5: chromium JsdialogHandler.on_jsdialog: apps/shell/src/downloads.ts is no test file",
-			'line 6: webkit webViewDidClose: apps/shell/src/rune/Rune.ts logs no "Gone"',
+			'line 6: webkit webViewDidClose: apps/shell/src/rune/Rune.ts never reaches a step that logs "Gone"',
 		])
 	})
 
@@ -145,8 +145,80 @@ describe("problems", () => {
 		)
 		expect(problems(rows, sources)).toEqual([
 			"line 1: chromium JsdialogHandler.on_jsdialog names no test, and no `n/a: why` or `gap: why`",
-			"line 2: chromium FindHandler.on_find_result runs `hidden`: say `-` for no trial check",
-			"line 3: webkit webViewDidClose runs `-`: say `hidden` or `visible` for a trial check",
+			"line 2: chromium FindHandler.on_find_result runs `hidden`: say `-`",
+			"line 3: webkit webViewDidClose runs `-`: say `hidden` or `visible`",
+		])
+	})
+
+	it("fails a row for a callback its engine does not implement, unless it says so, and one that says so wrongly", () => {
+		const rows = table(
+			"chromium\tJsdialogHandler.on_jsdialog\ttrial checkPages\thidden\talert",
+			"chromium\tFindHandler.on_find_result\tgap: not implemented; later\t-\tfind",
+			// `webViewDidClose` renamed in the table, or in the code.
+			'webkit\twebViewDidClosed\tsmoke "Popup closed from script"\thidden\twindow.close()',
+		)
+		expect(problems(rows, sources)).toEqual([
+			"line 2: chromium FindHandler.on_find_result is implemented, though its row says not",
+			"line 3: webkit webViewDidClosed is not implemented: rename the row, or say `gap: not implemented; why`",
+			"webkit webViewDidClose is implemented but has no row in tests/page-features.tsv",
+		])
+	})
+
+	it("counts a row tested only by tests that stand in for the engine as `unit`, not as checked in Bark", () => {
+		const rows = table(
+			"chromium\tJsdialogHandler.on_jsdialog\ttrial checkPages\thidden\talert",
+			"chromium\tFindHandler.on_find_result\tplay apps/ui/src/Downloads.play.test.ts::cancels a partial download\thidden\tfind",
+			'webkit\twebViewDidClose\tsmoke "Popup closed from script"\tunit\twindow.close()',
+		)
+		expect(problems(rows, sources)).toEqual([
+			"line 2: chromium FindHandler.on_find_result runs `hidden`: say `unit`, for tests that stand in for the engine",
+			"line 3: webkit webViewDidClose runs `unit`: say `hidden` or `visible`",
+		])
+	})
+
+	it("fails a check that Rune.ts never runs: under a condition always false, after an early return, or in a function nothing calls", () => {
+		const unreached = {
+			...sources,
+			read: (file: string) =>
+				file === "apps/shell/src/rune/Rune.ts"
+					? [
+							"const run = function* () {",
+							"\tif (false) yield* checkPages(page)",
+							"\tconst never = () => console.log('Popup closed from script')",
+							"\treturn",
+							"\tyield* checkUnrun(page)",
+							"}",
+							"run()",
+						].join("\n")
+					: sources.read(file),
+		}
+		const rows = table(
+			"chromium\tJsdialogHandler.on_jsdialog\ttrial checkPages\thidden\talert",
+			"chromium\tFindHandler.on_find_result\ttrial checkUnrun\thidden\tfind",
+			'webkit\twebViewDidClose\tsmoke "Popup closed from script"\thidden\twindow.close()',
+		)
+		expect(problems(rows, unreached)).toEqual([
+			"line 1: chromium JsdialogHandler.on_jsdialog: apps/shell/src/rune/Rune.ts reaches the trial check checkPages only under a condition that is always false",
+			"line 2: chromium FindHandler.on_find_result: apps/shell/src/rune/Rune.ts reaches the trial check checkUnrun only after a statement that always leaves",
+			'line 3: webkit webViewDidClose: apps/shell/src/rune/Rune.ts reaches a step that logs "Popup closed from script" only in never, which nothing calls',
+		])
+	})
+
+	it("fails a row said to run in a window no one sees whose checks run only in one on screen", () => {
+		const shown = {
+			...sources,
+			read: (file: string) =>
+				file === "apps/shell/src/rune/Rune.ts"
+					? "if (!headless) yield* checkPages(page)\nconsole.log('Popup closed from script')"
+					: sources.read(file),
+		}
+		const rows = table(
+			"chromium\tJsdialogHandler.on_jsdialog\ttrial checkPages\thidden\talert",
+			"chromium\tFindHandler.on_find_result\ttrial checkPages\tvisible\tfind",
+			'webkit\twebViewDidClose\tsmoke "Popup closed from script"\thidden\twindow.close()',
+		)
+		expect(problems(rows, shown)).toEqual([
+			"line 1: chromium JsdialogHandler.on_jsdialog runs `hidden`, but its checks run only as Bark is shown some way",
 		])
 	})
 })
