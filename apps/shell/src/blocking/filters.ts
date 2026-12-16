@@ -7,8 +7,8 @@
  *   `@@||ads.example^` lets it through whatever list blocks it.
  * - `example.org##.ad` hides what the selector picks on the site and its subdomains, `##.ad` everywhere, and
  *   `example.org#@#.ad` stops a hiding rule on the site.
- * - `example.org##+js(name, args…)` runs one of Bark's scriptlets on the site (`scriptlets.ts`), and
- *   `example.org#?#selector:has-text(Ad)` hides by Bark's procedural operators (`procedural.ts`). Neither runs
+ * - `example.org##+js(name, args…)` runs one of Bark's scriptlets on the site (`page-script.ts`), and
+ *   `example.org#?#selector:has-text(Ad)` hides by Bark's procedural operators (also `page-script.ts`). Neither runs
  *   for every site.
  *
  * Anything else (paths, regular expressions, redirects, options Bark does not know) is counted as skipped.

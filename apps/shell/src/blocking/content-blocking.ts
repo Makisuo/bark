@@ -213,7 +213,8 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 				yield* storage.makeDirectory(join(folder, "lists"))
 				for (const id of ids) {
 					const subscription = BLOCKING_SUBSCRIPTIONS.find((each) => each.id === id)
-					if (subscription === undefined) continue
+					// Turned off while it waited for the one before.
+					if (subscription === undefined || !settings.lists.includes(id)) continue
 					const text = yield* lists.fetch(subscription.url)
 					// A list turned off while it downloaded is not kept.
 					if (!settings.lists.includes(id)) continue
