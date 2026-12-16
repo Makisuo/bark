@@ -5,10 +5,11 @@
  * Session, and runs the player's buttons through the handlers the page gave the session, or, for play and
  * pause without one, on the media elements it has seen play.
  *
- * Every frame runs it. Only the main frame reports Media Session metadata, and the native side drops a
- * report from any other; a frame inside the page says only whether it plays something a player is for and
- * whether its video is in Picture in Picture (`frameMedia`), and any frame says that its video went back to
- * its tab.
+ * Every frame runs it. Only the main frame reports Media Session metadata; a frame inside the page says only
+ * whether it plays something a player is for and whether its video is in Picture in Picture (`frameMedia`),
+ * and any frame says that its video went back to its tab. WebKit's side drops a `media` report from any
+ * other frame and a `frameMedia` one from the main frame; Chromium's binding does not say which frame
+ * called it, so there a frame's script could say either. The shell decodes both as any page's word.
  *
  * BOUNDARY: the report crosses to the shell as the page shaped it, and a page can call the handler
  * itself: the shell decodes it with `MediaReport` from `@bark/protocol`.
@@ -77,6 +78,57 @@ export const installMedia = () => (post: Post) => {
 		}
 	}
 
+	/**
+	 * Pause and play reach the frames inside the page by message, a frame of another site too: each frame
+	 * pauses what of its media sounds, or plays again what it paused, passes the word on to its own frames,
+	 * and answers whether any of them did something. A frame that has not answered in `RELAY_MS` did
+	 * nothing. Only frames that run this script hear it: on Chromium, a frame of another site in a process
+	 * of its own does not, and has no player either (`docs/media.md`).
+	 */
+	const RELAY = "bark:media-relay"
+	const RELAY_MS = 500
+	/** A message of the relay, as `relay` and the frames send it, or `null` for any other message. */
+	const relayed = (data: unknown) =>
+		typeof data === "object" && data !== null && RELAY in data && "ask" in data
+			? {
+					kind: data[RELAY],
+					ask: data.ask,
+					action: "action" in data ? data.action : undefined,
+					did: "did" in data ? data.did : undefined,
+				}
+			: null
+	const relay = (action: "pause" | "play"): Promise<boolean> => {
+		const children: Array<Window> = []
+		for (let index = 0; index < (window.frames?.length ?? 0); index++) {
+			const child = window.frames[index]
+			if (child !== undefined) children.push(child)
+		}
+		if (children.length === 0) return Promise.resolve(false)
+		const ask = Math.random().toString(36).slice(2)
+		return new Promise((resolve) => {
+			let waiting = children.length
+			let any = false
+			const done = () => {
+				window.removeEventListener("message", hear)
+				clearTimeout(timer)
+				resolve(any)
+			}
+			const hear = (event: MessageEvent) => {
+				const message = relayed(event.data)
+				if (message?.kind !== "answer" || message.ask !== ask) return
+				any ||= message.did === true
+				waiting -= 1
+				if (waiting === 0) done()
+			}
+			window.addEventListener("message", hear)
+			const timer = setTimeout(done, RELAY_MS)
+			for (const child of children) child.postMessage({ [RELAY]: "ask", ask, action }, "*")
+		})
+	}
+	/** Playing and heard: a muted clip looping in a page's header is neither paused nor resumed. */
+	const sounding = (element: HTMLMediaElement) =>
+		!element.paused && !element.ended && !element.muted && element.volume > 0
+
 	// A frame inside the page says only whether it plays something a player is for, and whether its video is
 	// in Picture in Picture: a player embedded from another site has its tab's card, with the tab's title.
 	// Each frame says it under a name of its own, so two frames' reports stand apart, and takes it back as its
@@ -89,7 +141,8 @@ export const installMedia = () => (post: Post) => {
 		let floating = false
 		const say = () => post("frameMedia", { frame, lasting: wasLasting, pictureInPicture: floating })
 		const tell = () => {
-			const lastingNow = [...played].some(lasting)
+			// Each is weighed, so every one heard is marked so (`lasting`), not only those up to the first.
+			const lastingNow = [...played].map(lasting).includes(true)
 			const floatingNow = inPictureInPicture()
 			if (lastingNow === wasLasting && floatingNow === floating) return
 			wasLasting = lastingNow
@@ -133,6 +186,29 @@ export const installMedia = () => (post: Post) => {
 		}
 		for (const type of ["enterpictureinpicture", "leavepictureinpicture"])
 			document.addEventListener(type, tell, true)
+		/** What the player's pause paused in the frame, for its play to play again. */
+		let pausedHere: Array<HTMLMediaElement> = []
+		// The player's pause and play, from the frame above (`relay`).
+		window.addEventListener("message", (event) => {
+			const message = relayed(event.data)
+			if (event.source !== window.parent || message?.kind !== "ask") return
+			const { ask, action } = message
+			if (action !== "pause" && action !== "play") return
+			let did = false
+			if (action === "pause") {
+				pausedHere = [...played].filter(sounding)
+				for (const element of pausedHere) element.pause()
+				did = pausedHere.length > 0
+			} else {
+				const kept = pausedHere.filter((element) => element.paused)
+				pausedHere = []
+				for (const element of kept) void element.play().catch(() => undefined)
+				did = kept.length > 0
+			}
+			void relay(action).then((deeper) =>
+				window.parent.postMessage({ [RELAY]: "answer", ask, did: did || deeper }, "*"),
+			)
+		})
 		// The frame's document goes (it navigates, or the page takes the frame away): its report goes with it.
 		window.addEventListener("pagehide", () => {
 			if (!wasLasting && !floating) return
@@ -142,6 +218,8 @@ export const installMedia = () => (post: Post) => {
 		})
 		return
 	}
+	// Where the player's pause and play scripts (`media.ts`) find the frames. It cannot be replaced.
+	Object.defineProperty(window, Symbol.for("bark.frames"), { value: relay })
 	const session = navigator.mediaSession
 	if (session === undefined) return
 	const handlers = new Map<string, MediaSessionActionHandler>()
@@ -162,10 +240,6 @@ export const installMedia = () => (post: Post) => {
 			)
 		return [...artwork].sort((a, b) => area(b) - area(a))[0]?.src ?? null
 	}
-
-	/** Playing and heard: a muted clip looping in a page's header is neither paused nor resumed. */
-	const sounding = (element: HTMLMediaElement) =>
-		!element.paused && !element.ended && !element.muted && element.volume > 0
 
 	/** What the page last gave `setPositionState`, and when, or `null` when it gave nothing or cleared it. */
 	let positionState: { position: number; duration: number; rate: number; at: number } | null = null
@@ -193,7 +267,8 @@ export const installMedia = () => (post: Post) => {
 		return {
 			...timing(),
 			video: current() instanceof HTMLVideoElement,
-			lasting: known.some(lasting) || metadata != null,
+			// Each is weighed, so every one heard is marked so (`lasting`), not only those up to the first.
+			lasting: known.map(lasting).includes(true) || metadata != null,
 			pictureInPicture: inPictureInPicture(),
 			title: metadata?.title ?? "",
 			artist: metadata?.artist ?? "",

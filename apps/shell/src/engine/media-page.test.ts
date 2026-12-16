@@ -7,9 +7,45 @@ type Listener = (event: { readonly target: unknown }) => void
 
 /** The page's window, as the media script uses it: its events, its top, and the hooks it hangs on it. */
 interface PageWindow {
-	addEventListener: (type: string, listener: () => void) => void
+	addEventListener: (type: string, listener: (event: MessageLike) => void) => void
+	removeEventListener: (type: string, listener: (event: MessageLike) => void) => void
+	postMessage?: (data: RelayMessage) => void
+	/** Hands `event` to the window's message listeners: what the fixture's `postMessage` does. */
+	dispatch?: (event: MessageLike) => void
+	frames?: Array<PageWindow>
+	parent?: PageWindow
 	top?: unknown
 	[hook: symbol]: unknown
+}
+
+/** What the media script posts between frames (`relay` in `media-page.ts`). */
+interface RelayMessage {
+	readonly "bark:media-relay": "ask" | "answer"
+	readonly ask: string
+	readonly action?: "pause" | "play"
+	readonly did?: boolean
+}
+
+/** A message between windows, as the script reads one. */
+interface MessageLike {
+	readonly data?: unknown
+	readonly source?: PageWindow
+}
+
+/**
+ * Puts `child` in a frame of `parent`: each posts to the other a moment later, as `postMessage` does. The
+ * sender is the one the message comes from in the relay: a question from the frame above, an answer from
+ * the frame below.
+ */
+const link = (parent: PageWindow, child: PageWindow) => {
+	parent.frames = [child]
+	child.parent = parent
+	for (const window of [parent, child])
+		window.postMessage = (data) =>
+			void setTimeout(() => {
+				const asked = "bark:media-relay" in data && data["bark:media-relay"] === "ask"
+				window.dispatch?.({ data, source: asked ? window.parent : window.frames?.[0] })
+			}, 0)
 }
 
 /**
@@ -91,10 +127,18 @@ const page = (top = true) => {
 	}
 	const session = new MediaSession()
 	const document = new Document()
-	const windowListeners = new Map<string, Array<() => void>>()
+	const windowListeners = new Map<string, Array<(event: MessageLike) => void>>()
 	const window: PageWindow = {
 		addEventListener: (type, listener) =>
 			void windowListeners.set(type, [...(windowListeners.get(type) ?? []), listener]),
+		removeEventListener: (type, listener) =>
+			void windowListeners.set(
+				type,
+				(windowListeners.get(type) ?? []).filter((each) => each !== listener),
+			),
+		dispatch: (event: MessageLike) => {
+			for (const listener of windowListeners.get("message") ?? []) listener(event)
+		},
 	}
 	window.top = top ? window : {}
 	runInNewContext(`(${installMedia.toString()})()(post)`, {
@@ -107,6 +151,7 @@ const page = (top = true) => {
 		navigator: { mediaSession: session },
 		performance: { now: () => clock },
 		setTimeout: (run: () => void) => timers.push(run),
+		clearTimeout: () => {},
 		queueMicrotask,
 		post: (channel: string, payload: unknown) => posts.push([channel, payload]),
 	})
@@ -132,8 +177,9 @@ const page = (top = true) => {
 		fire,
 		exits: () => exits,
 		leave: () => {
-			for (const listener of windowListeners.get("pagehide") ?? []) listener()
+			for (const listener of windowListeners.get("pagehide") ?? []) listener({})
 		},
+		window,
 		audio: () => new HTMLMediaElement(),
 		video: () => new HTMLVideoElement(),
 	}
@@ -353,6 +399,47 @@ describe("The media page script", () => {
 		}
 		await settle()
 		expect(posts.at(-1)).toMatchObject(["media", { lasting: true, playing: true }])
+	})
+
+	// Fable's review of #89: Pause All Media and the player's pause reached only the main frame.
+	it("pauses a frame's media from the page, and plays it again, a frame inside that frame's too", async () => {
+		const article = page()
+		const embed = page(false)
+		const inner = page(false)
+		link(article.window, embed.window)
+		link(embed.window, inner.window)
+		const film = embed.video()
+		film.duration = 600
+		await film.play()
+		const song = inner.audio()
+		song.duration = 200
+		song.isConnected = false
+		await song.play()
+		const relay = article.window[Symbol.for("bark.frames")]
+		if (typeof relay !== "function") throw new Error("The page has no way to its frames")
+		expect(await relay("pause")).toBe(true)
+		expect([film.paused, song.paused]).toEqual([true, true])
+		expect(await relay("play")).toBe(true)
+		expect([film.paused, song.paused]).toEqual([false, false])
+		// Nothing sounding in its frames: it says so.
+		film.pause()
+		song.pause()
+		expect(await relay("pause")).toBe(false)
+	})
+
+	it("keeps a heard video a player once the song before it unloads", async () => {
+		const { posts, audio, video } = page()
+		const song = audio()
+		song.duration = 200
+		await song.play()
+		const clip = video()
+		clip.duration = 60
+		await clip.play()
+		song.pause()
+		clip.pause()
+		song.emit("emptied")
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { lasting: true }])
 	})
 
 	it("weighs a frame's element afresh when it loads a chime after a song", async () => {

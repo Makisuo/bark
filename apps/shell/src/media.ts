@@ -52,26 +52,34 @@ const EXIT_FULL_SCREEN = `(() => {
 	return document.exitFullscreen().then(() => "Exited", () => "None")
 })()`
 
+/** The frames inside the page, asked to pause or play by the page's media script (`relay` in `media-page.ts`). */
+const RELAY = `(action) => {
+	const relay = window[Symbol.for("bark.frames")]
+	return typeof relay === "function" ? relay(action).then((did) => did === true, () => false) : Promise.resolve(false)
+}`
+
 /**
- * Pauses every media element playing in the frame, and keeps them to play again: the player's pause, for
- * a page that gave its Media Session no handler for it.
+ * Pauses every media element playing in the page, and in the frames inside it, and keeps them to play
+ * again: the player's pause, for a page that gave its Media Session no handler for it, and Pause All
+ * Media's. Says "Paused" when any was.
  */
-const PAUSE = `(() => {
+const PAUSE = `(async () => {
 	const playing = [...document.querySelectorAll("video, audio")].filter(
 		(media) => !media.paused && !media.ended && !media.muted && media.volume > 0,
 	)
-	if (playing.length === 0) return "None"
 	window[Symbol.for("bark.paused")] = playing
 	for (const media of playing) media.pause()
-	return "Paused"
+	const inFrames = await (${RELAY})("pause")
+	return playing.length > 0 || inFrames ? "Paused" : "None"
 })()`
 
-/** Plays what `PAUSE` paused in the frame. */
-const PLAY = `(() => {
+/** Plays what `PAUSE` paused in the page and in its frames. */
+const PLAY = `(async () => {
 	const kept = (window[Symbol.for("bark.paused")] ?? []).filter((media) => media.isConnected && media.paused)
 	window[Symbol.for("bark.paused")] = []
-	if (kept.length === 0) return "None"
-	return Promise.all(kept.map((media) => media.play())).then(() => "Played", () => "None")
+	const inFrames = await (${RELAY})("play")
+	const played = await Promise.all(kept.map((media) => media.play())).then(() => kept.length > 0, () => false)
+	return played || inFrames ? "Played" : "None"
 })()`
 
 /** The frame's largest media that has started and is paused: a guess, for a play nothing paused before. */
@@ -108,7 +116,10 @@ export const exitPictureInPicture = (contents: Page) => inFrames(contents, EXIT)
 
 export const exitPageFullScreen = (contents: Page) => inFrames(contents, EXIT_FULL_SCREEN)
 
-/** Runs the script in every frame, and says whether any did something. */
+/**
+ * Runs the script in each frame the engine gives (`Page.frames`: the main one), and says whether any did
+ * something. The pause and play scripts reach the frames inside the page themselves (`RELAY`).
+ */
 const inEveryFrame = (contents: Page, script: string) =>
 	Effect.gen(function* () {
 		const results = yield* Effect.forEach(
@@ -121,7 +132,10 @@ const inEveryFrame = (contents: Page, script: string) =>
 		return results.some((result) => result !== "None")
 	})
 
-/** The player's pause for a page that does not handle it: its media elements making sound, in every frame. */
+/**
+ * The player's pause for a page that does not handle it, and Pause All Media's: its media elements making
+ * sound, and those of the frames inside it that run the media script (`media-page.ts`).
+ */
 export const pauseMedia = (contents: Page) => inEveryFrame(contents, PAUSE)
 
 /**

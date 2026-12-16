@@ -148,12 +148,13 @@ it("pauses every page that plays from the command bar, a Little Arc's too, and c
 			const filmPage = pageOf(browser, film)
 			const articlePage = pageOf(browser, article)
 			const gamePage = pageOf(browser, game)
-			// Pages answer the pause in their frames: the article's embedded player and the Little Arc's
-			// video pause; a game's Web Audio has no media element to pause.
+			// The pages' scripts: the article's player plays in a frame inside it, which only a pause that asks the
+			// page's frames reaches (`bark.frames`); the Little Arc's video is in its own document; a game's
+			// Web Audio has no media element a pause reaches.
+			const pausing = (code: string) => code.includes("bark.paused") && code.includes('("pause")')
 			memory.answerScripts(({ id, code }) =>
-				code.includes("bark.paused") &&
-				!code.includes(".play(") &&
-				(id === articlePage || id === little)
+				pausing(code) &&
+				(id === little || (id === articlePage && code.includes('Symbol.for("bark.frames")')))
 					? "Paused"
 					: "None",
 			)
@@ -203,5 +204,33 @@ it("pauses every page that plays from the command bar, a Little Arc's too, and c
 			yield* TestClock.adjust(PALETTE_EXIT_MS)
 			yield* publish
 			yield* play.expect(Locator.text("Paused 4 Tabs")).toExist()
+		}),
+	))
+
+it("pauses the page in Peek too", () =>
+	withBrowserPlay(({ memory }, browser) =>
+		Effect.gen(function* () {
+			const home = browser.openTab("https://home.example/", true, "Pinned")
+			yield* publish
+			memory.emit({
+				_tag: "Open",
+				id: pageOf(browser, home),
+				url: "https://video.example/",
+				disposition: "ForegroundTab",
+			})
+			yield* publish
+			expect(browser.state().overlay?._tag).toBe("Peek")
+			const peek = memory.commands.findLast(
+				(each) => each.op === "navigate" && each.url === "https://video.example/",
+			)?.id
+			if (peek === undefined) throw new Error("No page in Peek")
+			memory.emit({ _tag: "Audio", id: peek, audible: true })
+			yield* publish
+			browser.runUserAction("PauseAllMedia", "Ui")
+			yield* publish
+			expect(memory.commands).toContainEqual({ op: "mediaAction", id: peek, value: "pause" })
+			expect(memory.scripts.some((each) => each.id === peek && each.code.includes("bark.paused"))).toBe(
+				true,
+			)
 		}),
 	))
