@@ -84,6 +84,8 @@ const desktopLayer = Layer.effect(
 				revealLabel: revealLabel(platform),
 				drawsWindowButtons: false,
 				nativeToasts: false,
+				// Nothing cuts the native pages here yet, so the hidden sidebar stays hidden (`floatsSidebar`).
+				floatsSidebar: false,
 				isDefaultBrowser,
 				makeDefaultBrowser: system.request({ op: "makeDefaultBrowser" }).pipe(
 					Effect.andThen(isDefaultBrowser),

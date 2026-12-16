@@ -79,6 +79,8 @@ enum Line {
     /// line that asks the host for a snapshot of it (`patch-lost`, `surface-lost <id>`).
     Lost(String),
     Sidebar(Option<f32>),
+    /// Where the floating sidebar's left edge is while it slides (`floating <x>`).
+    Floating(f32),
     Click(Id),
     Command(CString),
     Skip,
@@ -128,6 +130,9 @@ fn read(line: String, gradients: &mut Gradients) -> Line {
     }
     if let Some(value) = line.strip_prefix("sidebar ") {
         return Line::Sidebar(value.parse::<f32>().ok());
+    }
+    if let Some(value) = line.strip_prefix("floating ") {
+        return value.parse::<f32>().map_or(Line::Skip, Line::Floating);
     }
     if let Some(id) = line.strip_prefix("click ").and_then(|v| v.parse().ok()) {
         return Line::Click(id);
@@ -211,6 +216,9 @@ struct Tree {
     pad: Option<(bool, Pixels)>,
     address_hover: bool,
     sidebar_left: Option<f32>,
+    /// The floating sidebar's left edge as the shell last slid it, or `None` before it first did: then it
+    /// rests where its `floating` margin puts it.
+    floating_left: Option<f32>,
     pointer: [f32; 2],
     pointed_row: Option<Id>,
     dial: Option<(f32, Option<f32>)>,
@@ -530,7 +538,8 @@ impl Tree {
             event["alt"] = json!(mods.alt);
             event["ctrl"] = json!(mods.ctrl);
         }
-        if kind == "mouseenter" {
+        // While the sidebar is hidden, a leave says where the pointer went too (`edge-window`).
+        if kind == "mouseenter" || kind == "mouseleave" {
             event["x"] = json!(self.pointer[0]);
             event["y"] = json!(self.pointer[1]);
         }
@@ -1241,6 +1250,15 @@ impl Tree {
                     tx.live_only();
                 })
         } else if handles("mouseenter") || handles("mouseleave") {
+            // `.edge-window`: the app, while the hidden sidebar can come out at the window's edge. It
+            // follows the pointer everywhere in the window, which the main window hears nowhere else, so
+            // each enter and leave says where the pointer was (`EdgeZones`).
+            if class("edge-window") {
+                el = el.on_pointer_move_local(|s: &mut Tree, p, tx| {
+                    s.pointer = [p.window_x, p.window_y];
+                    tx.live_only();
+                });
+            }
             el = el.on_hover_change(move |s: &mut Tree, over, tx| {
                 s.event(id, if over { "mouseenter" } else { "mouseleave" });
                 tx.live_only()
@@ -1468,7 +1486,14 @@ impl Tree {
             Some("end") => el.justify_end(),
             _ => el,
         };
-        if let Some(left) = self.sidebar_left
+        // `.sidebar.floating`: out over the page, `floating` in from the window's edges, and where the
+        // shell slides it.
+        if class("sidebar")
+            && let Some(rest) = number("floating")
+        {
+            let left = self.floating_left.unwrap_or(rest);
+            el = el.pin(Some(left), Some(rest), None, Some(rest));
+        } else if let Some(left) = self.sidebar_left
             && class("sidebar")
         {
             el = el
@@ -1733,6 +1758,11 @@ fn main() {
                     at = seconds.trim().parse::<f64>().ok();
                     continue;
                 }
+                // `floating <x>` poses the floating sidebar's slide, as the shell's clock does.
+                if let Some(left) = line.strip_prefix("floating ") {
+                    tree.floating_left = left.trim().parse::<f32>().ok();
+                    continue;
+                }
                 let patch = gradients.decode(&line).expect("fixture patch");
                 match at {
                     Some(at) => tree.replay.push_back((at, patch)),
@@ -1953,6 +1983,10 @@ fn main() {
                         tx.instant();
                         tree.sidebar_left = left;
                     }),
+                    Line::Floating(left) => handle.update(move |tree, tx| {
+                        tx.instant();
+                        tree.floating_left = Some(left);
+                    }),
                     Line::Click(id) => handle.update(move |tree, _| tree.click.set(Some(id))),
                     Line::Command(cmd) => handle.update_if(move |_, _tx| {
                         // SAFETY: AppHandle runs on the main thread. Swift reads this string synchronously.
@@ -1981,6 +2015,17 @@ mod tests {
     #[cfg(target_os = "macos")]
     unsafe extern "C" {
         fn bark_pointer_check() -> i32;
+        fn bark_floating_check() -> i32;
+    }
+
+    // The hidden sidebar out over the pages (`FloatingCover` in `Window.swift`): a press where it covers
+    // them goes past the pages cut for it to Rune's view, which draws it, or to a popup or a surface over
+    // it, and elsewhere to the page.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_press_over_the_floating_sidebar_goes_past_the_pages_to_it() {
+        // SAFETY: the check builds its own views and puts back the shared cover and page test it changes.
+        assert_eq!(unsafe { bark_floating_check() }, 0);
     }
 
     #[test]

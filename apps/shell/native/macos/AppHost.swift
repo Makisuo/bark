@@ -221,7 +221,9 @@ private let keysHandledCode: UInt16 = 0xFFFF
 private var keysHandledAsked = [Int]()
 
 // Do not hand page or session commands to the renderer.
-private let rendererCommands: Set<String> = ["surface", "sidebarClock", "toast", "focusShell", "axRead", "axAct", "testHover"]
+private let rendererCommands: Set<String> = [
+  "surface", "sidebarClock", "floatingSidebar", "toast", "focusShell", "axRead", "axAct", "testHover",
+]
 private let profileCommands =
   ProcessInfo.processInfo.environment["BARK_TRIAL_SMOKE"] == "1"
   && ProcessInfo.processInfo.environment["BARK_RUNE_MOTION_RUNS"] != nil

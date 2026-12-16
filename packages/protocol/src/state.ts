@@ -129,6 +129,30 @@ export const BrowserState = Schema.Struct({
 	extensionInstall: Schema.NullOr(ExtensionInstall),
 	/** Whether the sidebar shows; when it is hidden (Cmd+S) the active tab takes the whole window. */
 	sidebarVisible: Schema.Boolean,
+	/**
+	 * Whether the hidden sidebar is out over the page, brought by the pointer at the window's edge
+	 * (`floating-sidebar.ts`). Never while `sidebarVisible`.
+	 */
+	sidebarFloating: Schema.Boolean,
+	/**
+	 * Whether the pointer at the window's edge can bring the hidden sidebar out here: the host lets it
+	 * through the native pages over the UI (`floatsSidebar`), as macOS's does.
+	 */
+	sidebarFloats: Schema.Boolean,
+	/**
+	 * Whether an extension's toolbar popup is open. A native page over the window, it holds the floating
+	 * sidebar it opened from out, as a menu does.
+	 */
+	extensionPopupShown: Schema.Boolean,
+	/** Whether the page fills the full screen, square, with the sidebar hidden: nothing insets it. */
+	pageSquare: Schema.Boolean,
+	/**
+	 * Whether a page fills the screen in its own full screen (a video's): the hidden sidebar doesn't come out
+	 * over it.
+	 */
+	pageFullScreen: Schema.Boolean,
+	/** Whether the window is key: one that isn't brings the hidden sidebar out at no edge, and lets it go. */
+	windowKey: Schema.Boolean,
 	/** The sidebar's width in CSS pixels, between `SIDEBAR_MIN_WIDTH` and `SIDEBAR_MAX_WIDTH`. */
 	sidebarWidth: Schema.Int,
 	/** Where navigation and the address are: the sidebar's top, as Arc's, or a bar on the page, as Dia's. */

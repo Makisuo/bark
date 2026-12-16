@@ -179,3 +179,68 @@ try {
 } finally {
 	rmSync(dir, { recursive: true, force: true })
 }
+
+// With the sidebar hidden, the pointer's path through Rune's own hover: into the window (the app itself),
+// onto the strip at its edge, and while the sidebar floats, across the sidebar and the slack beside it.
+// Each says where the pointer was as it came in or went (`floating-sidebar.ts`), and none takes a press.
+const edges = Effect.gen(function* () {
+	const shell = yield* TestShell
+	const patches = yield* Queue.unbounded<Patch>()
+	yield* mountShell((p) => Queue.offerUnsafe(patches, p))
+	const initial = yield* Queue.take(patches)
+	yield* shell.state({ ...sidebar(3), sidebarVisible: false, sidebarFloating: true })
+	return [initial, yield* Queue.take(patches)]
+}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"))
+const edgePatches = await Effect.runPromise(edges)
+const part = (name: string) => {
+	const item = edgePatches.flatMap((p) => p.put).findLast((n) => n.attrs.class?.split(" ").includes(name))
+	assert.ok(item, name)
+	return item.id
+}
+const edgeDir = mkdtempSync(join(tmpdir(), "bark-rune-"))
+try {
+	const path = join(edgeDir, "input.json")
+	writeFileSync(
+		path,
+		JSON.stringify([
+			{ t: 0.05, type: "move", x: 600, y: 300 },
+			{ t: 0.2, type: "move", x: 2, y: 300 },
+			{ t: 0.35, type: "move", x: 120, y: 300 },
+			{ t: 0.5, type: "move", x: 300, y: 300 },
+			{ t: 0.65, type: "move", x: 700, y: 300 },
+			{ t: 0.8, type: "move", x: 3, y: 400 },
+			{ t: 0.95, type: "move", x: -40, y: 400 },
+		]),
+	)
+	const result = spawnSync(binary, ["--fixture", "--script", path, "--size", "1000x640", "--scale", "1"], {
+		input: edgePatches.map((p) => JSON.stringify(p)).join("\n") + "\n",
+		encoding: "utf8",
+	})
+	assert.equal(result.status, 0, result.stderr)
+	const decode = Schema.decodeUnknownSync(Schema.fromJsonString(Input))
+	const heard = result.stdout
+		.split("\n")
+		.filter((l) => l.startsWith("event "))
+		.map((l) => decode(l.slice(6)))
+		.filter((e) => e.kind === "mouseenter" || e.kind === "mouseleave")
+		.map((e) => [e.kind, e.id, e.x, e.y])
+	const [app, strip, floating, slack] = ["edge-window", "edge-strip", "floating", "edge-slack"].map(part)
+	assert.deepEqual(heard, [
+		["mouseenter", app, 600, 300],
+		["mouseenter", strip, 2, 300],
+		["mouseleave", strip, 120, 300],
+		["mouseenter", floating, 120, 300],
+		["mouseleave", floating, 300, 300],
+		["mouseenter", slack, 300, 300],
+		["mouseleave", slack, 700, 300],
+		["mouseenter", strip, 3, 400],
+		// Out of the window through its edge: Rune last saw the pointer on the strip.
+		["mouseleave", app, 3, 400],
+		["mouseleave", strip, 3, 400],
+	])
+	console.log(
+		"Rune hover passed for the hidden sidebar's edge: the window, the strip, the floating sidebar and its slack",
+	)
+} finally {
+	rmSync(edgeDir, { recursive: true, force: true })
+}

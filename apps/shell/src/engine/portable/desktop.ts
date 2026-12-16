@@ -47,10 +47,12 @@ export type HostDesktop = Partial<
 		| "drawsWindowButtons"
 		| "revealLabel"
 		| "reportsAppResignation"
+		| "floatsSidebar"
 		| "appearance"
 		| "appearanceChanges"
 		| "nativeToasts"
 		| "animateSidebar"
+		| "animateFloatingSidebar"
 		| "prefersReducedMotion"
 		| "isDefaultBrowser"
 		| "makeDefaultBrowser"
@@ -133,6 +135,8 @@ export const portableDesktop = (host: HostDesktop = {}) =>
 				drawsWindowButtons: host.drawsWindowButtons ?? platform !== "darwin",
 				revealLabel: host.revealLabel ?? "Show in Folder",
 				reportsAppResignation: host.reportsAppResignation ?? false,
+				// A host that puts no native page over the UI, as in tests, has nothing to cut.
+				floatsSidebar: host.floatsSidebar ?? true,
 				path: (name) => (name === "downloads" ? (host.downloads ?? join(root, "Downloads")) : root),
 				resourcesPath: host.packaged?.resourcesPath ?? root,
 				isPackaged: host.packaged !== undefined,
@@ -140,6 +144,7 @@ export const portableDesktop = (host: HostDesktop = {}) =>
 				appearance: host.appearance ?? (() => "Light"),
 				nativeToasts: host.nativeToasts ?? false,
 				...(host.animateSidebar && { animateSidebar: host.animateSidebar }),
+				...(host.animateFloatingSidebar && { animateFloatingSidebar: host.animateFloatingSidebar }),
 				prefersReducedMotion: host.prefersReducedMotion ?? (() => false),
 				appearanceChanges: host.appearanceChanges ?? Stream.empty,
 				resigned: resigned.stream,

@@ -5,6 +5,7 @@
 import {
 	AppMenu,
 	BrowserState,
+	FloatingEdge,
 	FolderId,
 	GroupId,
 	LiveFolderId,
@@ -134,6 +135,17 @@ export const AppMessage = UiSchema.TaggedEnum({
 	DoubleClickedSplitDivider: { id: SplitId },
 	ClickedReloadTab: { id: TabId },
 	ClickedCloseSidePanel: {},
+	/** The pointer came into the strip at the hidden sidebar's edge of the window (`floating-sidebar.ts`). */
+	EnteredSidebarStrip: {},
+	LeftSidebarStrip: { x: Schema.Finite, y: Schema.Finite },
+	/** The pointer came into the window, or left it, while the sidebar is hidden: where it was then. */
+	EnteredWindow: { x: Schema.Finite, y: Schema.Finite },
+	LeftWindow: { x: Schema.Finite, y: Schema.Finite },
+	/** The pointer came back over the floating sidebar or its slack, or went off them. */
+	EnteredFloatingSidebar: {},
+	LeftFloatingSidebar: { x: Schema.Finite, y: Schema.Finite },
+	/** The pointer rested at the hidden sidebar's edge, or beside it, for the wait it asked for. */
+	CompletedWaitAtHiddenEdge: {},
 })
 
 export type AppMessage = typeof AppMessage.Type
@@ -234,6 +246,8 @@ export const AppModel = Schema.Struct({
 	 * clicks are ignored for as long, so a triple-click does not fold Pinned under the name editor.
 	 */
 	headerClick: Schema.NullOr(Schema.Struct({ id: ProfileId, quiet: Schema.Boolean })),
+	/** Where the pointer has the hidden sidebar's edge: waiting to bring it out, or keeping it out. */
+	edge: FloatingEdge,
 })
 
 export type AppModel = typeof AppModel.Type

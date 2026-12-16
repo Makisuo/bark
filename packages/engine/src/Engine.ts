@@ -400,6 +400,17 @@ export interface WindowOptions {
 }
 
 /** A window of the browser's: a translucent frame the browser lays its views in. It starts hidden. */
+/** The floating sidebar's box in the window, in points, and its corners' radius. */
+export interface FloatingCover {
+	readonly x: number
+	readonly y: number
+	readonly width: number
+	readonly height: number
+	readonly radius: number
+	/** Pages over the sidebar that stay whole and take the pointer, as an extension's popup opened from it. */
+	readonly whole: readonly Rectangle[]
+}
+
 export interface HostWindow {
 	readonly events: Stream.Stream<WindowEvent>
 	/**
@@ -425,6 +436,12 @@ export interface HostWindow {
 	readonly isFullScreen: () => boolean
 	readonly setFullScreen: (fullScreen: boolean) => void
 	readonly setButtonsVisible: (visible: boolean) => void
+	/**
+	 * Where the floating sidebar covers the window (`floating-sidebar.ts`), or `null` while none does: the
+	 * pages there show what the UI draws under them and let the pointer through to it, and a soft shadow
+	 * edges it.
+	 */
+	readonly setFloatingSidebar: (cover: FloatingCover | null) => void
 	/** Lets the desktop show through the window's clear parts, or not, where that can change while it is open. */
 	readonly setTranslucent: (translucent: boolean) => void
 	/** Whether the window shows the desktop through its clear parts now, after a restart, or never. */

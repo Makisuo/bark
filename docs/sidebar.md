@@ -27,6 +27,37 @@ Markdown link) and says so in a toast at the page's foot, ⇧⌘2 copies a scree
 tab at that place (⌘9 to the last), and ⌃1 to ⌃9 to the profile at that place. As in Arc and Chrome, ⇧⌘R
 reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s source and ⌘P prints. ⌘/ (or Help ▸ Keyboard Shortcuts) lists them all, searchable.
 
+### The hidden sidebar comes out at the window's edge
+
+As in Arc, on macOS: with the sidebar hidden, rest the pointer at the window's left edge and the sidebar slides out
+over the page, a floating panel with rounded corners and a faint shadow. The page keeps its place and
+size under it. The pointer has to stay in the 5 pt strip along the edge for 120 ms, so brushing past
+shows nothing. Leaving the window through its left edge brings the sidebar out too (on a second screen,
+say), but leaving through the top does not. The sidebar springs out, and it stays out while the pointer
+is on it or within 76 pt of it. Move further than that and it slides away in about a tenth of a second.
+With the pointer out past the window's left edge it stays 1.5 s: Arc keeps it while the pointer is within
+~256 pt of the window, which Bark can't hear, so a pointer gone to the app beside Bark doesn't leave it out.
+A menu, a rename field, a drag or a surface (Downloads, say) that started in it keeps it out until it
+closes; a menu that closes with the pointer still on the sidebar leaves it out, and the pointer's next move
+decides. Clicking another app sends it away, and a window that isn't key brings it out at no edge. ⌘S
+while it is out keeps it beside the page, docked as usual.
+
+In full screen with the sidebar hidden, the page fills the screen, square, with no inset or rounded
+corners, and the edge still brings the sidebar out. A page in its own full screen (a video) takes the
+screen whole: the sidebar out goes at once, and the edge brings nothing out over it.
+
+How it works: the decisions are in `packages/protocol/src/floating-sidebar.ts`, a pure state machine
+with no clock of its own, tested in `floating-sidebar.test.ts`. The UI hears the pointer through Rune's
+hover: the app (`.edge-window`), the strip at the edge, the floating sidebar and the slack beside it
+(`EdgeZones` in `App.ts`). It waits with `WaitAtHiddenEdge` and asks the shell to show or hide the
+sidebar. The shell (`apps/shell/src/floating-sidebar.ts`) drives the slide on the display's clock and
+tells the window where the sidebar is. Because the CEF and WebKit pages are native views above Rune,
+`Window.swift` cuts a rounded hole in every page where the sidebar is (`FloatingCover`), and lets
+presses there through to Rune (`bark_floating_check`, run by `cargo test`, checks where a press goes). It
+also draws the shadow. Cutting through the page with a mask and
+letting presses pass is the idea from bark#34 by xHeaven. The Windows and Linux hosts don't cut the
+pages yet, so there the hidden sidebar stays hidden (`floatsSidebar`).
+
 ## Pinned tabs and their pages
 
 As in Arc, a Favorite or Pinned tab remembers the page it was pinned to: its address, and the title and

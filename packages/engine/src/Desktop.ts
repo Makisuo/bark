@@ -68,6 +68,12 @@ export interface DesktopDefinition {
 	/** Window controls, focus reporting and file manager terminology come from the desktop. */
 	readonly drawsWindowButtons: boolean
 	readonly reportsAppResignation: boolean
+	/**
+	 * Whether the hidden sidebar can come out over the page (`floating-sidebar.ts`): the host cuts the pages
+	 * where it floats and lets presses there through, as macOS's does (`FloatingCover`). Elsewhere the native
+	 * pages would cover it.
+	 */
+	readonly floatsSidebar: boolean
 	readonly revealLabel: string
 	readonly platform: string
 	/** A fresh sample when this host can measure memory. */
@@ -147,6 +153,11 @@ export interface DesktopDefinition {
 	readonly nativeToasts?: boolean
 	/** Drive the sidebar and page together. The callback returns the page's left edge in points. */
 	readonly animateSidebar?: (durationMs: number, move: (progress: number) => number) => () => void
+	/**
+	 * Drive the floating sidebar (`floating-sidebar.ts`) on the same clock. The callback returns its left
+	 * edge in points.
+	 */
+	readonly animateFloatingSidebar?: (durationMs: number, move: (progress: number) => number) => () => void
 	readonly appearance: () => Scheme
 	readonly appearanceChanges: Stream.Stream<void>
 	/** Whether the system asks for less motion (Reduce Motion in macOS's Accessibility settings). */

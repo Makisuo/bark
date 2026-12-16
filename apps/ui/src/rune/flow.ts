@@ -20,7 +20,8 @@ type Item = Patch["put"][number]
 
 // Render only on request. Capture the current tree, including unchanged nodes,
 // without replaying the interactions that got us here.
-function capture(name: string, nodes: ReadonlyMap<number, Item>) {
+// Lines before the patch pose what the shell drives outside the tree, such as a slide (`floating <x>`).
+function capture(name: string, nodes: ReadonlyMap<number, Item>, lines: readonly string[] = []) {
 	const dir = process.env.BARK_RUNE_CAPTURE
 	if (!dir) return
 	mkdirSync(dir, { recursive: true })
@@ -40,7 +41,7 @@ function capture(name: string, nodes: ReadonlyMap<number, Item>) {
 			base + ".json",
 		],
 		{
-			input: JSON.stringify({ put: [...nodes.values()], drop: [] }) + "\n",
+			input: [...lines, JSON.stringify({ put: [...nodes.values()], drop: [] })].join("\n") + "\n",
 			timeout: 5000,
 		},
 	)
@@ -141,6 +142,9 @@ const mount = (
 				capture(name + "-shell", shell.nodes)
 				capture(name + "-overlay", overlay.nodes)
 			},
+			/** The shell's surface alone, posed by `lines` first. */
+			captureShell: (name: string, lines: readonly string[]) =>
+				capture(name + "-shell", shell.nodes, lines),
 			clickShell: (label: string) =>
 				Effect.gen(function* () {
 					const id = yield* waitForPatch(() => {

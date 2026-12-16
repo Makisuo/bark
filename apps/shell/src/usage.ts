@@ -76,6 +76,9 @@ const COUNTED = {
 	BeginSidebarResize: false,
 	ResizeSidebar: false,
 	EndSidebarResize: true,
+	// How often the pointer brings the hidden sidebar out; its going away follows from that.
+	ShowFloatingSidebar: true,
+	HideFloatingSidebar: false,
 	SelectProfile: true,
 	ShowProfileMenu: false,
 	EditProfile: true,

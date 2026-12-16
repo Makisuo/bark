@@ -4,9 +4,11 @@ import { Match } from "effect"
 import type { OpenTab } from "./browser-model.ts"
 import {
 	findBounds,
+	PAGE_RADIUS,
 	peekBounds,
 	sidePanelBounds,
 	splitBounds,
+	squareTop,
 	tabBounds,
 	toastBounds,
 	zoomToastBounds,
@@ -32,6 +34,8 @@ interface Scene {
 	readonly cornerToast: boolean
 	readonly left: number
 	readonly addressBar: AddressBarPlace
+	/** The page fills the full screen, square (`squarePage`). */
+	readonly square: boolean
 }
 
 /** All layers of the main window, back to front. A view is present at most once. */
@@ -112,8 +116,8 @@ export const makeViewReconciler = (
 		})
 	}
 	const geometry = (scene: Scene, width: number, height: number) => {
-		const top = pageTopOf(scene.addressBar)
-		const area = tabBounds(width, height, scene.left, top)
+		const top = squareTop(pageTopOf(scene.addressBar), scene.square)
+		const area = tabBounds(width, height, scene.left, top, scene.square ? 0 : CONTENT_INSET)
 		const panel = sidePanelBounds(area, scene.addressBar === "TopBar" ? CONTENT_INSET : top)
 		const page = scene.sidePanel ? panel.tabs : area
 		return { page, panel }
@@ -140,6 +144,9 @@ export const makeViewReconciler = (
 		// A driven page must fit inside the first pane, out of the split's gaps.
 		for (const tab of scene.driving) if (!scene.shown.includes(tab)) tab.view?.setBounds(panes[0] ?? page)
 		for (const tab of scene.shown) {
+			// Square in full screen, its own or the window's with the sidebar hidden (`squarePage`).
+			if (whole)
+				tab.view?.setBorderRadius(scene.square || tab.id === scene.fullScreen ? 0 : PAGE_RADIUS)
 			tab.view?.setBounds(tab.id === scene.fullScreen ? frame : pane(tab.id))
 			tab.view?.setVisible(tab.problem === null)
 		}

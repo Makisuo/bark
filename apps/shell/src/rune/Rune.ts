@@ -88,6 +88,35 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 		let attached = false
 		let slideId = 0
 		let sidebarTick: ((progress: number) => void) | undefined
+		/**
+		 * Moves the docked sidebar (`sidebar`) or the floating one (`floating`) with the window's display link
+		 * (`sidebarClock`), to where `move` says at each tick: Rune's line for it, at the left edge it returns.
+		 * One clock serves both, so a slide that starts stops the one under way. The docked sidebar's line ends
+		 * with `end`, which hands it back to the layout; the floating one stays where its last tick put it,
+		 * out of sight after a hide until the state that hides it arrives.
+		 */
+		const slide = (
+			line: "sidebar" | "floating",
+			duration: number,
+			move: (progress: number) => number,
+		) => {
+			const generation = ++slideId
+			const clock = (ms: number) =>
+				write(JSON.stringify({ op: "sidebarClock", id: windowId, generation, duration: ms }))
+			const tick = (progress: number) => {
+				const left = move(progress)
+				if (progress < 1 || line === "floating") write(line + " " + left)
+			}
+			sidebarTick = tick
+			tick(0)
+			clock(duration)
+			return () => {
+				if (sidebarTick !== tick) return
+				sidebarTick = undefined
+				clock(0)
+				if (line === "sidebar") write("sidebar end")
+			}
+		}
 		let windowId: number | undefined
 		let overlayId: number | undefined
 		let toolbarId: number | undefined
@@ -383,29 +412,8 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 							platform.holdsQuit && { quits: { asked: () => !unasked, answered: answerQuit } }),
 						prefersReducedMotion: () => reduceMotion,
 						...(platform.sidebarClock && {
-							animateSidebar(duration, move) {
-								const generation = ++slideId
-								const clock = (ms: number) =>
-									write(
-										JSON.stringify({
-											op: "sidebarClock",
-											id: windowId,
-											generation,
-											duration: ms,
-										}),
-									)
-								sidebarTick = (progress) => {
-									const left = move(progress)
-									if (progress < 1) write("sidebar " + left)
-								}
-								sidebarTick(0)
-								clock(duration)
-								return () => {
-									sidebarTick = undefined
-									clock(0)
-									write("sidebar end")
-								}
-							},
+							animateSidebar: (duration, move) => slide("sidebar", duration, move),
+							animateFloatingSidebar: (duration, move) => slide("floating", duration, move),
 						}),
 						appearance: appearance.current,
 						appearanceChanges: appearance.changes,

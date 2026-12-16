@@ -116,7 +116,6 @@ import {
 	TabId,
 	TabZone,
 	type AddressBarPlace,
-	CONTENT_INSET,
 	clearedToday,
 	clampSidebarWidth,
 	clampWindowOpacity,
@@ -214,6 +213,7 @@ import {
 	urlOf,
 } from "./browser-model.ts"
 import { makeDownloads } from "./downloads.ts"
+import { makeFloatingSidebar } from "./floating-sidebar.ts"
 import { installWarnings } from "@bark/engine/extension-manifest"
 import { makeImportSheet } from "./imports.ts"
 import { agentControlOf, windowModeOf } from "./env.ts"
@@ -240,7 +240,15 @@ import {
 	SNAPSHOT_SCHEME,
 	snapshotName,
 } from "./snapshots.ts"
-import { littleArcGrowth, littleArcPageBounds, peekBounds, sidebarEasing, windowButtonsOf } from "./layout.ts"
+import {
+	hiddenLeft,
+	littleArcGrowth,
+	littleArcPageBounds,
+	peekBounds,
+	sidebarEasing,
+	squarePage,
+	windowButtonsOf,
+} from "./layout.ts"
 import { makeBoostPages } from "./boost-pages.ts"
 import { makeLiveFolderSync } from "./live-folder-sync.ts"
 import { markdownLink } from "./markdown.ts"
@@ -780,10 +788,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Shows a window still waiting for the intro's cover (`INTRO_START_DEADLINE_MS`). */
 		const introDeadline = yield* makeTimer
 		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
-		let tabLeft = prefs.sidebarVisible ? prefs.sidebarWidth : CONTENT_INSET
+		let tabLeft = prefs.sidebarVisible ? prefs.sidebarWidth : hiddenLeft(window.isFullScreen())
 		let cancelSidebar: (() => void) | undefined
+		/** Puts the sidebar's slide under way where it is going, at once. */
+		let finishSidebar: (() => void) | undefined
 		/** The tab whose page is in its own full screen (a video's full screen button), filling the window. */
 		let fullScreenTab: TabId | null = null
+		/** Whether the window is key, as its last `Focused` or `Blurred` said: a new one comes up key. */
+		let windowKey = true
 		/** Whether the window went full screen for that page, rather than already being so. */
 		let fullScreenForPage = false
 		/** The tabs whose video went into Picture in Picture on its own as they were left. */
@@ -863,6 +875,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		let windowClosing = false
 		const tearingDown = () => windowClosing || window.isDestroyed()
+
+		/** The hidden sidebar out over the page, which the pointer at the window's edge brings (`App.ts`). */
+		const floatingSidebar = makeFloatingSidebar({
+			window,
+			desktop,
+			sidebarWidth: () => prefs.sidebarWidth,
+			docked: () => prefs.sidebarVisible,
+			pageFullScreen: () => fullScreenTab !== null,
+			closing: tearingDown,
+			publish: () => publish(),
+			whole: () => [
+				...(extensionPopup === undefined ? [] : [extensionPopup.bounds]),
+				// Peek, over the window from a link in the slack, takes the pointer whole.
+				...(peek === null ? [] : [peekPlace()]),
+			],
+		})
 		const agentControl = yield* agentControlOf(process.env)
 		let agent: AgentState = {
 			// `BARK_CONTROL` decides for this launch alone, and saves nothing.
@@ -1322,6 +1350,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			tabs: tabsOf(profile),
 			activeTabId: profile.activeTabId,
 			sidebarVisible: prefs.sidebarVisible,
+			sidebarFloating: floatingSidebar.floating(),
+			sidebarFloats: desktop.floatsSidebar,
+			extensionPopupShown: extensionPopup !== undefined,
+			pageSquare: squarePage(window.isFullScreen(), prefs.sidebarVisible),
+			pageFullScreen: fullScreenTab !== null,
+			windowKey,
 			sidebarWidth: prefs.sidebarWidth,
 			addressBar: prefs.addressBar,
 			overlay,
@@ -2117,6 +2151,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				cornerToast: toastInCorner,
 				left: tabLeft,
 				addressBar: prefs.addressBar,
+				square: squarePage(window.isFullScreen(), prefs.sidebarVisible),
 			}),
 			{
 				hide: (tab) => hide(tab),
@@ -2132,7 +2167,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				closing: tearingDown,
 			},
 		)
-		const { layout, showTabs } = views
+		const { showTabs } = views
+		/** Where Peek's page is, over the window (`peekBounds`). */
+		const peekPlace = () => {
+			const { width, height } = window.contentSize()
+			return peekBounds(views.geometry(width, height).page).page
+		}
+		// Whatever moves the pages moves what lies whole over the floating sidebar too (`FloatingCover.whole`).
+		const layout = () => {
+			views.layout()
+			floatingSidebar.resized()
+		}
 
 		/** The popup on screen loses the focus: it closes, unless an agent holds it (`ExtensionPopup.hold`). */
 		const dismissExtensionPopup = () => extensionPopup?.popup.shown?.dismiss()
@@ -2155,14 +2200,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					if (Predicate.isTagged(event, "Destroyed") && extensionPopup?.view === view) {
 						extensionPopup = undefined
 						layout()
+						floatingSidebar.resized()
+						publish()
 					}
 				}),
 			)
 			layout()
+			// Over the floating sidebar it opened from, it is not cut, and it holds the sidebar out.
+			floatingSidebar.resized()
+			publish()
 			view.page.focus()
 		}
 
 		const stopAnimation = () => {
+			finishSidebar = undefined
 			cancelSidebar?.()
 			cancelSidebar = undefined
 		}
@@ -2177,14 +2228,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					return tabLeft
 				}
 				tabLeft = progress === 1 ? target : from + (target - from) * sidebarEasing(progress)
-				views.slide()
-				if (progress === 1) stopAnimation()
+				if (progress === 1) {
+					stopAnimation()
+					// Settled, the pages take their corners too: square in full screen with the sidebar hidden.
+					layout()
+				} else views.slide()
 				return tabLeft
 			}
 			if (desktop.prefersReducedMotion() || from === target) {
 				move(1)
 				return
 			}
+			finishSidebar = () => move(1)
 			if (desktop.animateSidebar) {
 				cancelSidebar = desktop.animateSidebar(SIDEBAR_ANIMATION_MS, move)
 				return
@@ -2209,12 +2264,27 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Cycles through the available address bar layouts for this platform. */
 		const switchAddressBar = () => setAddressBar(nextAddressBar(prefs.addressBar, allowUnified))
 
+		/**
+		 * Into or out of full screen with the sidebar hidden, the page goes square or back within the inset
+		 * (`squarePage`), at once: the window's own transition is the motion.
+		 */
+		const squareChanged = () => {
+			if (tearingDown()) return
+			if (!prefs.sidebarVisible) {
+				stopAnimation()
+				tabLeft = hiddenLeft(window.isFullScreen())
+			}
+			layout()
+		}
+
 		const toggleSidebar = () => {
 			// A folder's preview stands by its folder in the sidebar, and goes with it.
 			closeIfShowing("FolderPreview")
+			// ⌘S over the floating sidebar keeps it, beside the page, as Arc does.
+			floatingSidebar.dock()
 			void changeLayout({ sidebarVisible: !prefs.sidebarVisible })
 			window.setButtonsVisible(buttonsVisible())
-			animateTabLeft(prefs.sidebarVisible ? prefs.sidebarWidth : CONTENT_INSET)
+			animateTabLeft(prefs.sidebarVisible ? prefs.sidebarWidth : hiddenLeft(window.isFullScreen()))
 		}
 
 		/**
@@ -3219,6 +3289,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		yield* Effect.addFinalizer(() =>
 			Effect.sync(() => {
 				stopAnimation()
+				floatingSidebar.close()
 				for (const little of littleArcs.values()) clearInterval(little.growth)
 				for (const owner of sidePanels.keys()) closeSidePanel(owner)
 				for (const panel of modWindows.values()) if (!panel.window.isDestroyed()) panel.window.close()
@@ -4393,10 +4464,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * The page asked for full screen. The engine makes the window full screen, but a tab's view keeps its
 		 * place beside the sidebar, so the page is laid over the whole window, square, above the UI's view.
 		 */
-		const enterPageFullScreen = (open: OpenTab, view: View) => {
+		const enterPageFullScreen = (open: OpenTab) => {
 			if (tearingDown() || !isShown(open.id)) return
 			fullScreenTab = open.id
-			view.setBorderRadius(0)
+			// Nothing floats over a page in its own full screen: the sidebar out over it goes at once.
+			floatingSidebar.dock()
+			publish()
 
 			if (!window.isFullScreen()) {
 				fullScreenForPage = true
@@ -4409,7 +4482,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (fullScreenTab !== id) return
 			fullScreenTab = null
 			if (tearingDown()) return
-			tabs.get(id)?.view?.setBorderRadius(10)
+			publish()
 			if (fullScreenForPage && window.isFullScreen()) window.setFullScreen(false)
 			fullScreenForPage = false
 			layout()
@@ -4720,7 +4793,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							focusPane(open.id)
 						}),
 					Focused: () => Effect.sync(() => focusPane(open.id)),
-					EnteredFullScreen: () => Effect.sync(() => enterPageFullScreen(open, view)),
+					EnteredFullScreen: () => Effect.sync(() => enterPageFullScreen(open)),
 					LeftFullScreen: () => Effect.sync(() => leavePageFullScreen(open.id)),
 					Destroyed: () =>
 						Effect.sync(() => {
@@ -6006,6 +6079,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				BeginSidebarResize: beginResize,
 				ResizeSidebar: ({ width }) => resize(width),
 				EndSidebarResize: endResize,
+				ShowFloatingSidebar: () => {
+					// The sidebar's own slide away, still under way, ends first: the two share the display's clock.
+					finishSidebar?.()
+					floatingSidebar.show()
+				},
+				HideFloatingSidebar: floatingSidebar.hide,
 				SelectProfile: ({ id }) => {
 					const next = profileOf(id)
 					if (next !== undefined) selectProfile(next)
@@ -6871,22 +6950,30 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const each of profiles) each.mods.flush()
 			windowClosing = true
 			stopAnimation()
+			floatingSidebar.close()
 			overlayDeadline.cancel()
 		})
 		/** Leaving Bark floats the video on screen, as leaving its tab does (`floatShownVideos`). */
 		const leftOnBlur = !desktop.reportsAppResignation
-		window.onResize(layout)
+		window.onResize(() => {
+			layout()
+			floatingSidebar.resized()
+		})
 		yield* forEachEvent(
 			window.events,
 			(event) =>
 				Effect.sync(() =>
 					WindowEvent.$match(event, {
 						// The sidebar draws the window's buttons only in full screen.
-						EnteredFullScreen: publish,
+						EnteredFullScreen: () => {
+							publish()
+							squareChanged()
+						},
 						// Out of the window's full screen (the green button, ⌃⌘F), a page is out of its own full
 						// screen too.
 						LeftFullScreen: () => {
 							publish()
+							squareChanged()
 							const page = fullScreenTab === null ? undefined : tabs.get(fullScreenTab)
 							const contents = page === undefined ? undefined : live(page)
 							fullScreenForPage = false
@@ -6898,6 +6985,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						// Arc, a detached DevTools or the floating player itself taking the focus does not count;
 						// elsewhere, the focus going to no window of Bark's.
 						Blurred: () => {
+							// The UI lets the floating sidebar go (`windowKey`).
+							windowKey = false
+							publish()
 							if (leftOnBlur)
 								setImmediate(() => {
 									if (!windowHost.hasFocus()) floatShownVideos()
@@ -6906,6 +6996,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						Minimized: floatShownVideos,
 						Hidden: floatShownVideos,
 						Focused: () => {
+							windowKey = true
+							publish()
 							landShownVideos()
 							// Back from another app, the folders catch up on what changed meanwhile.
 							refreshLiveFoldersIfStale()

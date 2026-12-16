@@ -5,6 +5,7 @@ import type {
 	ExtensionPackage,
 	CookieDetails,
 	DevTools,
+	FloatingCover,
 	PageMenuContext,
 	UiRole,
 	WindowOptions,
@@ -102,6 +103,7 @@ type ChromeCommand =
 	/** The views of window `id`, back to front. */
 	| { op: "stack"; id: number; pages: number[] }
 	| { op: "frame"; id: number; rect: Rect }
+	| { op: "floatingSidebar"; id: number; cover: FloatingCover | null }
 	| { op: "buttons" | "fullscreen" | "translucent"; id: number; value: boolean }
 	| { op: "show" | "showInactive" | "close" | "minimize" | "maximize" | "focusWindow"; id: number }
 	| { op: "clipboard"; id: number; value: string }

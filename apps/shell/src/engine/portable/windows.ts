@@ -78,6 +78,7 @@ export const portableWindows = Layer.effect(
 					isFullScreen: () => full,
 					setFullScreen: (value) => chrome.send({ op: "fullscreen", id, value }),
 					setButtonsVisible: (value) => chrome.send({ op: "buttons", id, value }),
+					setFloatingSidebar: (cover) => chrome.send({ op: "floatingSidebar", id, cover }),
 					// The host's window is always clear; this puts the desktop's blur behind it or not.
 					setTranslucent: (value) => chrome.send({ op: "translucent", id, value }),
 					translucency: () => "Live",

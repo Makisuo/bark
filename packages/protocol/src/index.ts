@@ -261,6 +261,31 @@ export {
 	SIDEBAR_MIN_WIDTH,
 	SIDEBAR_WIDTH,
 } from "./sidebar.ts"
+export {
+	FLOATING_EDGE,
+	FLOATING_EDGE_IDLE,
+	FLOATING_HIDE_CURVE,
+	FLOATING_HIDE_MS,
+	FLOATING_MARGIN,
+	FLOATING_RADIUS,
+	FLOATING_RELEASE_WAIT_MS,
+	FLOATING_BESIDE_WAIT_MS,
+	FLOATING_REVEAL_MS,
+	FLOATING_SHADOW,
+	FloatingEdge,
+	type FloatingEdgeContext,
+	type FloatingEdgeEffect,
+	type FloatingEdgeInput,
+	type FloatingFrame,
+	floatingEdgeOut,
+	floatingKeep,
+	floatingOffset,
+	floatingRest,
+	floatingSpringAt,
+	fromSidebarEdge,
+	type SidebarSide,
+	stepFloatingEdge,
+} from "./floating-sidebar.ts"
 export { MOD_STATE_LIMIT } from "./mod-state.ts"
 export {
 	ONE_PASSWORD_MOD,

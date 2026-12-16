@@ -6,7 +6,14 @@ import { isImportPart } from "./Imports.ts"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { Equal, Layer, Schema } from "effect"
 import { grainOpacity } from "../theme.ts"
-import { compileStyles, styleEnvironment, sidebarGeometry, paintEnvironment, themePaint } from "./Styles.ts"
+import {
+	backdropPaint,
+	compileStyles,
+	styleEnvironment,
+	sidebarGeometry,
+	paintEnvironment,
+	themePaint,
+} from "./Styles.ts"
 import { isReadOnly, type Spoken, spoken } from "./Semantics.ts"
 import { bucketRing } from "./Foot.ts"
 import { firstGlyph } from "../tabs.ts"
@@ -231,6 +238,8 @@ export const runeHost = (
 	let compute = compileStyles(environment)
 	let colors = paintEnvironment(null)
 	let paint = themePaint(colors)
+	/** The sidebar out over the page, last drawn (`Styles.ts`, `.sidebar.floating`). */
+	let floating: Node | undefined
 	let serial = 0
 	const root = new Node(serial++, "root")
 	let track: Node | undefined
@@ -319,6 +328,8 @@ export const runeHost = (
 			else paint = themePaint(inputs)
 			colors = inputs
 			for (const child of root.children) dirty.add(child)
+			// The floating sidebar wears the backdrop, whatever its style says.
+			if (floating !== undefined) dirty.add(floating)
 			// A surface's parts read the theme themselves (`panelStyle`), so every one is drawn again;
 			// one that comes out the same sends nothing.
 			if (surface) refresh()
@@ -345,6 +356,7 @@ export const runeHost = (
 			referrers.delete(node)
 			unindex(node)
 			if (expanded === node) expanded = undefined
+			if (floating === node) floating = undefined
 			if (live.delete(node.id)) drop.push(node.id)
 			node.children.forEach(forget)
 		}
@@ -400,6 +412,11 @@ export const runeHost = (
 				node.has("te-page-blank")
 			)
 				Object.assign(item.attrs, paint)
+			// Out over the page the sidebar has no window behind it: it wears the theme's backdrop itself.
+			if (node.has("sidebar") && node.has("floating")) {
+				Object.assign(item.attrs, backdropPaint(colors.backdrop))
+				floating = node
+			} else if (node === floating) floating = undefined
 			if (surface && !node.widget) panelStyle(node, item.attrs, surface.size(), state)
 			// A select is named for its setting and says its choice as its value, whatever its
 			// recipe draws from: the name a reader hears is this module's to give.

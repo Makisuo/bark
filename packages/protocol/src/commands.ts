@@ -195,6 +195,13 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** The sidebar's edge moved to `width`; the shell clamps it. */
 	ResizeSidebar: { width: Schema.Int },
 	EndSidebarResize: {},
+	/**
+	 * The pointer rested at the hidden sidebar's edge (`floating-sidebar.ts`): the sidebar comes out over the
+	 * page, which stays where it is. Nothing happens while the sidebar shows beside the page.
+	 */
+	ShowFloatingSidebar: {},
+	/** The pointer went well past the floating sidebar: it slides away again. */
+	HideFloatingSidebar: {},
 	/** Makes the profile the active one: the sidebar swiped or its dot was clicked. */
 	SelectProfile: { id: ProfileId },
 	/** Opens the profile's native menu (icon, colour, delete) at `x`, `y`, where it was right-clicked. */

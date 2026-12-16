@@ -29,7 +29,12 @@ import {
 	splitOf,
 	supports,
 	clearedToday,
+	FLOATING_EDGE_IDLE,
+	floatingEdgeOut,
+	type FloatingEdgeInput,
 	type Profile,
+	SIDEBAR_WIDTH,
+	stepFloatingEdge,
 	Rect,
 	ShellCommand,
 	type PinnedFolder,
@@ -42,7 +47,7 @@ import {
 } from "@bark/protocol"
 import { Command, Component, Subscription } from "@effect/ui"
 import { HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Match, Option, Stream } from "effect"
+import { Effect, Layer, Match, Option, Schema, Stream } from "effect"
 import { Favicon, type Glyph, Icon, ProfileMark } from "./Icon.ts"
 import { CHECK_MS } from "./motion.ts"
 import { silent } from "./overlay-exit.ts"
@@ -170,6 +175,20 @@ class WaitAtSidebarEdge extends Command.Service<WaitAtSidebarEdge>()("tabs/WaitA
 	)
 }
 
+/** Waits out the pointer's rest at the hidden sidebar's edge (`floating-sidebar.ts`). */
+class WaitAtHiddenEdge extends Command.Service<WaitAtHiddenEdge>()("sidebar/WaitAtHiddenEdge", {
+	args: { ms: Schema.Finite },
+	success: AppMessage,
+	// Coming back to the edge starts the wait again.
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(({ ms }) =>
+			Effect.sleep(`${ms} millis`).pipe(Effect.as(AppMessage.CompletedWaitAtHiddenEdge())),
+		),
+	)
+}
+
 /**
  * How long a click on a profile's header waits for a second one, which makes it a double-click: the
  * interval Rune pairs clicks within (its runtime's `double_click_interval`, 0.5 s, as macOS's default), so
@@ -189,6 +208,69 @@ class WaitForDoubleClick extends Command.Service<WaitForDoubleClick>()("profile/
 		),
 	)
 }
+
+/**
+ * What keeps the floating sidebar out with the pointer gone: a tab or folder dragged from it, its edge
+ * pressed, a name typed in it, or a menu, the palette or a sheet over the window.
+ */
+const holdsSidebarOut = (model: AppModel) =>
+	model.dragging !== null ||
+	model.resizeFrom !== null ||
+	model.renaming !== null ||
+	model.renamingTab !== null ||
+	coversWindow(model)
+
+/**
+ * Whether a surface over the window has the pointer: a menu, the palette, a sheet, or an extension's popup.
+ * Rune's view hears the pointer leave as it takes it, and nothing more until it moves after the surface closed.
+ */
+const coversWindow = (model: AppModel) =>
+	(model.browser?.overlay ?? null) !== null || model.browser?.extensionPopupShown === true
+
+const showFloatingSidebar = send(ShellCommand.cases.ShowFloatingSidebar.make({}))
+const hideFloatingSidebar = send(ShellCommand.cases.HideFloatingSidebar.make({}))
+
+/**
+ * The edge's step for `input` (`stepFloatingEdge`): the Model with the edge it leaves, and what it asks for,
+ * in order.
+ */
+const edgeStepped = <M extends AppModel>(model: M, input: FloatingEdgeInput) => {
+	// The pointer counts only while the edge listens: its zones are gone otherwise, but an enter or a leave
+	// can be on its way as the sidebar comes back, or a page takes the screen.
+	const pointer =
+		input._tag !== "Docked" &&
+		input._tag !== "Released" &&
+		input._tag !== "Waited" &&
+		input._tag !== "Blurred"
+	if (pointer && !edgeListens(model.browser)) return { edge: model.edge, commands: [] }
+	const step = stepFloatingEdge(model.edge, input, {
+		sidebarWidth: model.browser?.sidebarWidth ?? SIDEBAR_WIDTH,
+		held: holdsSidebarOut(model),
+		covered: coversWindow(model),
+		key: model.browser?.windowKey !== false,
+	})
+	const commands = Match.value(step.effect).pipe(
+		Match.tagsExhaustive({
+			Wait: ({ ms }) => [WaitAtHiddenEdge.make({ ms })],
+			Show: ({ wait }) =>
+				wait === undefined
+					? [showFloatingSidebar]
+					: [showFloatingSidebar, WaitAtHiddenEdge.make({ ms: wait })],
+			Hide: () => [hideFloatingSidebar],
+			None: () => [],
+		}),
+	)
+	return { edge: step.edge, commands }
+}
+
+/**
+ * What ending a hold does to the edge: `after` is the Model once a menu closed, a drag or a rename ended. If
+ * that let the floating sidebar go, the edge hears it was released (`Released`); otherwise nothing changes.
+ */
+const releasedEdge = (before: AppModel, after: AppModel) =>
+	holdsSidebarOut(before) && !holdsSidebarOut(after)
+		? edgeStepped(after, { _tag: "Released" })
+		: { edge: before.edge, commands: [] }
 
 // Selection, width and paint updates share an immutable tab list. Keep the three
 // partitions and the transition key together for as long as that list lives.
@@ -314,6 +396,7 @@ const pickedTab = (mode: PickMode) =>
  * a tab dropped on a tab makes a folder of the two, and one dropped on a folder's header goes in first.
  */
 const dropped = AppDef.update("Dropped", ($, { item, slot }) => {
+	const released = releasedEdge($.model, { ...$.model, dragging: null })
 	const cleared = $.evolve({
 		dragging: null,
 		dropSlot: null,
@@ -321,7 +404,8 @@ const dropped = AppDef.update("Dropped", ($, { item, slot }) => {
 		dragFrom: null,
 		edgeHold: null,
 		dropProfile: null,
-	})
+		edge: released.edge,
+	}).run(...released.commands)
 	const splits = $.model.browser?.splits ?? []
 	// A picked tab takes every pick along, each with its split, in the sidebar's order: those it started with,
 	// which are another profile's once the drag has gone over to this one.
@@ -388,9 +472,11 @@ const endFolderRename = (nameOf: (model: AppModel, folder: PinnedFolder | undefi
 		const id = $.model.renaming
 		if (id === null) return $.model
 		const folder = $.model.browser?.folders.find((each) => each.id === id)
-		return $.evolve({ renaming: null, folderName: null, renamed: id }).run(
+		const { edge, commands } = releasedEdge($.model, { ...$.model, renaming: null })
+		const ended = $.evolve({ renaming: null, folderName: null, renamed: id, edge }).run(
 			send(ShellCommand.cases.RenameFolder.make({ id, name: nameOf($.model, folder) })),
 		)
+		return ended.run(...commands)
 	})
 
 /** Enter, or the field losing the keyboard, keeps what was typed. */
@@ -405,9 +491,11 @@ const endTabRename = (nameOf: (model: AppModel, tab: Tab | undefined) => string)
 		const id = $.model.renamingTab
 		if (id === null) return $.model
 		const tab = $.model.browser?.tabs.find((each) => each.id === id)
-		return $.evolve({ renamingTab: null, tabName: null, renamedTab: id }).run(
+		const { edge, commands } = releasedEdge($.model, { ...$.model, renamingTab: null })
+		const ended = $.evolve({ renamingTab: null, tabName: null, renamedTab: id, edge }).run(
 			send(ShellCommand.cases.RenameTab.make({ id, name: nameOf($.model, tab) })),
 		)
+		return ended.run(...commands)
 	})
 
 /** Enter, or the field losing the keyboard, keeps what was typed, or the name it showed. */
@@ -761,6 +849,33 @@ const FeedbackButton = (h: H, open: boolean) =>
 		.on("click", AppMessage.ClickedFeedback())
 		.children(Icon(h, "chat"))
 
+/** Whether the pointer at the window's edge can bring the hidden sidebar out now (`EdgeZones`). */
+const edgeListens = (browser: BrowserState | null): browser is BrowserState =>
+	browser !== null && !browser.sidebarVisible && browser.sidebarFloats && !browser.pageFullScreen
+
+/**
+ * Where the pointer brings the hidden sidebar out, and keeps it out (`floating-sidebar.ts`). Rune gives the
+ * pointer to the topmost part under it and that part's ancestors, so the window is the app itself (`.app`,
+ * which hears it leave the window). The strip at the window's edge lies over everything. While the sidebar is
+ * out, or on its way, the slack covers all that keeps it out, from the window's edge to past the sidebar,
+ * under the sidebar and over the page: leaving the sidebar for the slack, or the slack for the sidebar, keeps
+ * it. Zones only listen: a press goes through them. Each says where the pointer was as it came in or went.
+ */
+const EdgeZones = (h: H, model: AppModel) => {
+	const browser = model.browser
+	if (!edgeListens(browser)) return null
+	const zone = (name: string) => h.div.key(name).class("edge-zone", name).attr("aria-hidden", "true")
+	return [
+		(browser.sidebarFloating || floatingEdgeOut(model.edge)) &&
+			zone("edge-slack")
+				.on("mouseenter", AppMessage.EnteredFloatingSidebar())
+				.on("mouseleave", ({ x, y }) => AppMessage.LeftFloatingSidebar({ x, y })),
+		zone("edge-strip")
+			.on("mouseenter", AppMessage.EnteredSidebarStrip())
+			.on("mouseleave", ({ x, y }) => AppMessage.LeftSidebarStrip({ x, y })),
+	]
+}
+
 const Sidebar = (h: H, model: AppModel) => {
 	const browser = model.browser
 	const profiles = browser?.profiles ?? []
@@ -772,92 +887,95 @@ const Sidebar = (h: H, model: AppModel) => {
 	const dragsTab = model.dragging?._tag === "Tab"
 	const addressInSidebar = browser?.addressBar === "Sidebar"
 	const unified = browser?.addressBar === "Unified"
+	const floating = browser?.sidebarFloating === true
+	const aside = h.aside
+		.class("sidebar", dragging && "dragging", floating && "floating")
+		// Hidden, it slides away but stays in the page, out of reach of the pointer and the keyboard, until
+		// the pointer at the window's edge brings it out over the page (`EdgeZones`), which it then keeps out.
+		.prop("inert", browser?.sidebarVisible === false && !floating)
 	return (
-		h.aside
-			.class("sidebar", dragging && "dragging")
-			// Hidden, it slides away but stays in the page, out of reach of the pointer and the keyboard.
-			.prop("inert", browser?.sidebarVisible === false)
-			.children(
-				// Room for the traffic lights, or the sidebar's own in full screen, where macOS hides them, and
-				// off macOS, where the system's would sit over the page's top right; with
-				// the address in the sidebar, navigation too, and the address under them. In Unified mode the
-				// top bar carries them across the window, so Favorites start at the top. Off macOS with the
-				// buttons hidden there is nothing here but navigation, and with the address on top the row is
-				// not drawn at all (`.app.no-window-buttons`), so the tabs move up.
-				!unified &&
-					h.div.class("titlebar").children(
-						Match.value(browser?.windowButtons ?? "System").pipe(
-							Match.when("System", () => h.div.class("traffic-lights")),
-							Match.when("FullScreen", () => WindowButtons(h)),
-							Match.when("Windows", () => CaptionButtons(h)),
-							Match.when("Hidden", () => null),
-							Match.exhaustive,
-						),
-						addressInSidebar && [
-							h.div.class("spacer"),
-							...NavButtons(h, browser),
-							ReloadButton(h, model, "icon-button"),
-						],
-					),
-				addressInSidebar && SidebarAddress(h, model),
-				h.div.class("profile-viewport", dragging && "dragging").children(
-					h.div
-						.class("profile-track")
-						.children(
-							profiles.map((each, index) => ProfilePane(h, model, each, index === activeIndex)),
-						),
-					// A dragged tab held at either side edge goes over to the profile beside it.
-					dragsTab &&
-						(["Previous", "Next"] as const).flatMap((edge) =>
-							pagesTo(browser, edge)
-								? [
-										SidebarEdgeDrop(
-											h,
-											edge,
-											model.edgeHold,
-											model.dragFrom !== null &&
-												model.dragFrom !== browser?.activeProfileId,
-										),
-									]
-								: [],
-						),
+		floating
+			? aside
+					.on("mouseenter", AppMessage.EnteredFloatingSidebar())
+					.on("mouseleave", ({ x, y }) => AppMessage.LeftFloatingSidebar({ x, y }))
+			: aside
+	).children(
+		// Room for the traffic lights, or the sidebar's own in full screen, where macOS hides them, and
+		// off macOS, where the system's would sit over the page's top right; with
+		// the address in the sidebar, navigation too, and the address under them. In Unified mode the
+		// top bar carries them across the window, so Favorites start at the top. Off macOS with the
+		// buttons hidden there is nothing here but navigation, and with the address on top the row is
+		// not drawn at all (`.app.no-window-buttons`), so the tabs move up.
+		!unified &&
+			h.div.class("titlebar").children(
+				Match.value(browser?.windowButtons ?? "System").pipe(
+					Match.when("System", () => h.div.class("traffic-lights")),
+					Match.when("FullScreen", () => WindowButtons(h)),
+					Match.when("Windows", () => CaptionButtons(h)),
+					Match.when("Hidden", () => null),
+					Match.exhaustive,
 				),
-				AgentBar(h, model),
-				browser !== null && UpdateBar(h, browser.update),
-				browser !== null &&
-					browser.nowPlaying.length > 0 &&
-					MediaPlayers(h, {
-						props: {
-							players: browser.nowPlaying,
-							pictureInPicture: supports(browser, "PictureInPicture"),
-						},
-					}),
-				h.footer.class("bottom-bar").children(
-					h.div
-						.class("bottom-start")
-						.children(Bucket(h, browser), FeedbackButton(h, hasOverlay(browser, "Feedback"))),
-					h.nav
-						.class("spaces")
-						.attr("aria-label", "Profiles")
-						.children(
-							profiles.map((each, index) =>
-								ProfileButton(
+				addressInSidebar && [
+					h.div.class("spacer"),
+					...NavButtons(h, browser),
+					ReloadButton(h, model, "icon-button"),
+				],
+			),
+		addressInSidebar && SidebarAddress(h, model),
+		h.div.class("profile-viewport", dragging && "dragging").children(
+			h.div
+				.class("profile-track")
+				.children(profiles.map((each, index) => ProfilePane(h, model, each, index === activeIndex))),
+			// A dragged tab held at either side edge goes over to the profile beside it.
+			dragsTab &&
+				(["Previous", "Next"] as const).flatMap((edge) =>
+					pagesTo(browser, edge)
+						? [
+								SidebarEdgeDrop(
 									h,
-									each,
-									index === activeIndex,
-									hasOverlay(browser, "ThemeEditor"),
-									model.dropProfile === each.id,
-									// Nothing goes into or out of the Private profile.
-									dragsTab &&
-										each.id !== model.dragFrom &&
-										!each.private &&
-										profiles.find((from) => from.id === model.dragFrom)?.private !== true,
+									edge,
+									model.edgeHold,
+									model.dragFrom !== null && model.dragFrom !== browser?.activeProfileId,
 								),
-							),
-						),
-					NewButton(h, hasOverlay(browser, "NewMenu")),
+							]
+						: [],
 				),
-			)
+		),
+		AgentBar(h, model),
+		browser !== null && UpdateBar(h, browser.update),
+		browser !== null &&
+			browser.nowPlaying.length > 0 &&
+			MediaPlayers(h, {
+				props: {
+					players: browser.nowPlaying,
+					pictureInPicture: supports(browser, "PictureInPicture"),
+				},
+			}),
+		h.footer.class("bottom-bar").children(
+			h.div
+				.class("bottom-start")
+				.children(Bucket(h, browser), FeedbackButton(h, hasOverlay(browser, "Feedback"))),
+			h.nav
+				.class("spaces")
+				.attr("aria-label", "Profiles")
+				.children(
+					profiles.map((each, index) =>
+						ProfileButton(
+							h,
+							each,
+							index === activeIndex,
+							hasOverlay(browser, "ThemeEditor"),
+							model.dropProfile === each.id,
+							// Nothing goes into or out of the Private profile.
+							dragsTab &&
+								each.id !== model.dragFrom &&
+								!each.private &&
+								profiles.find((from) => from.id === model.dragFrom)?.private !== true,
+						),
+					),
+				),
+			NewButton(h, hasOverlay(browser, "NewMenu")),
+		),
 	)
 }
 
@@ -930,6 +1048,30 @@ const UpdateBar = (h: H, update: UpdateState) => {
 	)
 }
 
+/**
+ * The pointer at the hidden sidebar's edge (`floating-sidebar.ts`). Bark's sidebar is on the left, so where
+ * the pointer is from the window's left edge is where it is from the sidebar's (`fromSidebarEdge`).
+ */
+const pointerAtEdge = <Tag extends AppMessage["_tag"]>(
+	tag: Tag,
+	input: (message: Extract<AppMessage, { readonly _tag: Tag }>) => FloatingEdgeInput,
+) =>
+	AppDef.update(tag, ($, message) => {
+		const { edge, commands } = edgeStepped($.model, input(message))
+		return $.evolve({ edge }).run(...commands)
+	})
+const steppedEdge = pointerAtEdge("CompletedWaitAtHiddenEdge", () => ({ _tag: "Waited" }))
+const enteredSidebarStrip = pointerAtEdge("EnteredSidebarStrip", () => ({ _tag: "EnteredStrip" }))
+const leftSidebarStrip = pointerAtEdge("LeftSidebarStrip", ({ x, y }) => ({ _tag: "LeftStrip", edge: x, y }))
+const enteredWindow = pointerAtEdge("EnteredWindow", ({ x, y }) => ({ _tag: "EnteredWindow", edge: x, y }))
+const leftWindow = pointerAtEdge("LeftWindow", ({ x, y }) => ({ _tag: "LeftWindow", edge: x, y }))
+const enteredFloatingSidebar = pointerAtEdge("EnteredFloatingSidebar", () => ({ _tag: "EnteredKeep" }))
+const leftFloatingSidebar = pointerAtEdge("LeftFloatingSidebar", ({ x, y }) => ({
+	_tag: "LeftKeep",
+	edge: x,
+	y,
+}))
+
 const AppNoDeps = AppDef.make({
 	init: () => ({
 		browser: null,
@@ -956,6 +1098,7 @@ const AppNoDeps = AppDef.make({
 		edgeHold: null,
 		dropProfile: null,
 		headerClick: null,
+		edge: FLOATING_EDGE_IDLE,
 	}),
 	update: {
 		// A new profile on screen slides in with its pane instead.
@@ -982,7 +1125,25 @@ const AppNoDeps = AppDef.make({
 				$.model.browser?.activeProfileId === state.activeProfileId
 					? keptPicks($.model.picks, pickOrder(state))
 					: NO_PICKS
-			const evolved = dropped
+			// Shown beside the page, nothing floats; and a menu or a name typed in the floating sidebar that is
+			// over lets it go, if the pointer went away meanwhile.
+			const after = {
+				...$.model,
+				browser: state,
+				dragging: dropped ? null : $.model.dragging,
+				// A name already ended here (`renamed`) is over, though the shell has not heard it yet.
+				renaming: state.renamingFolder === $.model.renamed ? null : state.renamingFolder,
+				renamingTab: state.renamingTab === $.model.renamedTab ? null : state.renamingTab,
+			}
+			// Docked, or a page took the screen: nothing floats. The window no longer key lets it go.
+			const released = edgeListens(state)
+				? releasedEdge($.model, after)
+				: edgeStepped(after, { _tag: "Docked" })
+			const blurred = $.model.browser?.windowKey !== false && !state.windowKey
+			const left = blurred ? edgeStepped({ ...after, edge: released.edge }, { _tag: "Blurred" }) : null
+			const edge = left?.edge ?? released.edge
+			const edgeCommands = [...released.commands, ...(left?.commands ?? [])]
+			const browsing = dropped
 				? $.evolve({
 						browser: state,
 						selecting,
@@ -994,8 +1155,10 @@ const AppNoDeps = AppDef.make({
 						dragFrom: null,
 						edgeHold: null,
 						dropProfile: null,
+						edge,
 					})
-				: $.evolve({ browser: state, selecting, pinHover, picks })
+				: $.evolve({ browser: state, selecting, pinHover, picks, edge })
+			const evolved = browsing.run(...edgeCommands)
 			const arranged =
 				$.model.browser !== null &&
 				$.model.browser.activeProfileId === state.activeProfileId &&
@@ -1295,15 +1458,21 @@ const AppNoDeps = AppDef.make({
 						send(ShellCommand.cases.CloseOverlay.make({})),
 					)
 				: $.evolve({ dragging: Dragged.cases.Folder.make({ id }), folderIntent: null }),
-		EndedDragging: ($) =>
-			$.evolve({
+		EndedDragging: ($) => {
+			// A drag from the floating sidebar that ended with the pointer away from it lets it go.
+			const { edge, commands } = releasedEdge($.model, { ...$.model, dragging: null })
+			return $.evolve({
 				dragging: null,
 				dropSlot: null,
 				dragPicks: [],
 				dragFrom: null,
 				edgeHold: null,
 				dropProfile: null,
-			}).run(send(ShellCommand.cases.EndedTabDrag.make({}))),
+				edge,
+			})
+				.run(send(ShellCommand.cases.EndedTabDrag.make({})))
+				.run(...commands)
+		},
 		PressedSplitDivider: ($, { id, index }) => {
 			const split = $.model.browser?.splits.find((each) => each.id === id)
 			return split === undefined ? $.model : $.evolve({ splitResize: { id, index, from: split.sizes } })
@@ -1317,6 +1486,13 @@ const AppNoDeps = AppDef.make({
 		ReleasedSplitDivider: ($) => $.evolve({ splitResize: null }),
 		ClickedReloadTab: ($, { id }) => $.run(send(ShellCommand.cases.ReloadTab.make({ id }))),
 		ClickedCloseSidePanel: ($) => $.run(send(ShellCommand.cases.CloseSidePanel.make({}))),
+		EnteredSidebarStrip: enteredSidebarStrip,
+		LeftSidebarStrip: leftSidebarStrip,
+		EnteredWindow: enteredWindow,
+		LeftWindow: leftWindow,
+		EnteredFloatingSidebar: enteredFloatingSidebar,
+		LeftFloatingSidebar: leftFloatingSidebar,
+		CompletedWaitAtHiddenEdge: steppedEdge,
 		DoubleClickedSplitDivider: ($, { id }) => {
 			const split = $.model.browser?.splits.find((each) => each.id === id)
 			return split === undefined
@@ -1407,37 +1583,46 @@ const AppNoDeps = AppDef.make({
 	],
 	view: (h, model) => {
 		const { backdrop } = shownTheme(model.browser)
-		return h.div
-			.class(
-				"app",
-				backdrop.scheme === "Dark" ? "theme-dark" : "theme-light",
-				model.browser?.sidebarVisible === false && "sidebar-hidden",
-				model.browser !== null && model.browser.windowButtons !== "System" && "own-buttons",
-				model.browser?.windowButtons === "Hidden" && "no-window-buttons",
-				model.browser?.addressBar === "Sidebar" && "address-in-sidebar",
-				model.browser?.addressBar === "Unified" && "address-unified",
-				model.resizeFrom !== null && "resizing",
-				model.splitResize !== null && "resizing-split",
-				model.browser?.sidePanel != null && "side-panel-open",
-			)
-			.children(
-				model.browser?.addressBar === "TopBar" && TopBar(h, model),
-				model.browser?.addressBar === "Unified" && UnifiedBar(h, model),
-				Sidebar(h, model),
-				h.div
-					.class("sidebar-edge")
-					.attr("aria-hidden", "true")
-					.on("dblclick", AppMessage.DoubleClickedSidebarEdge()),
-				h.main
-					.class("content")
-					.children(
-						model.browser !== null && PagePanes(h, model.browser),
-						model.browser !== null &&
-							activeTab(model.browser) === undefined &&
-							EmptyPage(h, model.browser),
-						model.browser?.sidePanel != null && SidePanelCard(h, model.browser.sidePanel),
-					),
-			)
+		const hidden = edgeListens(model.browser)
+		const app = h.div.class(
+			"app",
+			hidden && "edge-window",
+			backdrop.scheme === "Dark" ? "theme-dark" : "theme-light",
+			model.browser?.sidebarVisible === false && "sidebar-hidden",
+			model.browser !== null && model.browser.windowButtons !== "System" && "own-buttons",
+			model.browser?.windowButtons === "Hidden" && "no-window-buttons",
+			model.browser?.addressBar === "Sidebar" && "address-in-sidebar",
+			model.browser?.addressBar === "Unified" && "address-unified",
+			model.resizeFrom !== null && "resizing",
+			model.splitResize !== null && "resizing-split",
+			model.browser?.sidePanel != null && "side-panel-open",
+		)
+		// With the sidebar hidden the app hears the pointer come into the window and leave it (`EdgeZones`).
+		return (
+			hidden
+				? app
+						.on("mouseenter", ({ x, y }) => AppMessage.EnteredWindow({ x, y }))
+						.on("mouseleave", ({ x, y }) => AppMessage.LeftWindow({ x, y }))
+				: app
+		).children(
+			model.browser?.addressBar === "TopBar" && TopBar(h, model),
+			model.browser?.addressBar === "Unified" && UnifiedBar(h, model),
+			Sidebar(h, model),
+			h.div
+				.class("sidebar-edge")
+				.attr("aria-hidden", "true")
+				.on("dblclick", AppMessage.DoubleClickedSidebarEdge()),
+			h.main
+				.class("content")
+				.children(
+					model.browser !== null && PagePanes(h, model.browser),
+					model.browser !== null &&
+						activeTab(model.browser) === undefined &&
+						EmptyPage(h, model.browser),
+					model.browser?.sidePanel != null && SidePanelCard(h, model.browser.sidePanel),
+				),
+			EdgeZones(h, model),
+		)
 	},
 })
 
@@ -1449,6 +1634,7 @@ export const App = AppNoDeps.pipe(
 			WaitForFolderPreview.layer,
 			WaitAtSidebarEdge.layer,
 			WaitForDoubleClick.layer,
+			WaitAtHiddenEdge.layer,
 			ExpireSelecting.layer,
 			SendShellCommand.layer,
 		),

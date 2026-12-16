@@ -92,6 +92,7 @@ await runRune(
 						platform: "darwin",
 						drawsWindowButtons: !packaged && process.env.BARK_DRAWN_BUTTONS === "1",
 						reportsAppResignation: true,
+						floatsSidebar: true,
 						revealLabel: revealLabel("darwin"),
 						nativeToasts: true,
 						// A bundle asks the system, which asks the person; a bare executable cannot be a browser, and

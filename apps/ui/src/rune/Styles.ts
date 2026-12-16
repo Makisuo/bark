@@ -3,6 +3,10 @@ import { resolveStyle, Style, type Color } from "@bark/mod-ui/style"
 import {
 	type Backdrop,
 	type BrowserState,
+	FLOATING_EDGE,
+	FLOATING_MARGIN,
+	FLOATING_RADIUS,
+	floatingKeep,
 	hexOfHsl,
 	SIDEBAR_WIDTH,
 	CONTENT_INSET,
@@ -354,6 +358,7 @@ export const sidebarGeometry = (classes: readonly string[], attrs: Attributes, w
 	if (classes.includes("sidebar")) attrs.width = String(width)
 	else if (classes.includes("top-bar")) attrs.left ??= String(width)
 	else if (classes.includes("sidebar-edge")) attrs.left = String(width - 6)
+	else if (classes.includes("edge-slack")) attrs.width = String(floatingKeep(width))
 	else if (classes.includes("spaces")) attrs.room = String(Math.max(0, width - 112))
 	else if (classes.includes("favorites")) attrs.columns = String(Math.max(1, Math.floor((width - 8) / 60)))
 	else return false
@@ -363,6 +368,7 @@ export const styleEnvironment = (browser: BrowserState | null) => {
 	const hidden = browser?.sidebarVisible === false
 	return {
 		hidden,
+		square: browser?.pageSquare === true,
 		top: browser?.addressBar === "TopBar",
 		lights: hidden && browser?.windowButtons === "System",
 		light: shownTheme(browser).backdrop.scheme === "Light",
@@ -486,10 +492,16 @@ export const compileStyles = ({
 	hidden,
 	top,
 	lights,
+	square = false,
 	// The scheme a window has before it knows its theme.
 	light = true,
-}: Omit<ReturnType<typeof styleEnvironment>, "light"> & { readonly light?: boolean }) => {
+}: Omit<ReturnType<typeof styleEnvironment>, "light" | "square"> & {
+	readonly light?: boolean
+	readonly square?: boolean
+}) => {
 	const root: Computed = { attrs: {}, classes: [], bar: false, inherited: [] }
+	/** Round the page: none when it is square (`pageSquare`). */
+	const inset = square ? 0 : CONTENT_INSET
 	const cache = new WeakMap<Computed, Map<string, Computed>>()
 	return (el: Element, parent: Computed = root): Computed => {
 		const raw = el.attrs.get("class") ?? ""
@@ -538,13 +550,14 @@ export const compileStyles = ({
 							hover: "pressed",
 						},
 			)
+		// Square in full screen (`pageSquare`), what the UI draws in the page's place, and the bar over it, has
+		// square corners too.
+		if (square && (has("split-pane") || has("empty-page") || has("page-waking") || has("page-problem")))
+			recipe.radius = 0
+		if (square && has("top-bar")) delete recipe.radii
+		// Square, as the shell lays the page: no inset but the top bar's room.
 		if (has("content"))
-			recipe.inset = [
-				CONTENT_INSET + (top ? TOP_BAR_HEIGHT : 0),
-				CONTENT_INSET,
-				CONTENT_INSET,
-				hidden ? CONTENT_INSET : 0,
-			]
+			recipe.inset = [top ? CONTENT_INSET + TOP_BAR_HEIGHT : inset, inset, inset, hidden ? inset : 0]
 		// `.split-pane`: a page with no bar over it floats on the theme by itself. Under the top
 		// bar one card frames both (`card`, below), and each pane of a split frames itself (`Host`).
 		if (has("split-pane")) {
@@ -646,7 +659,7 @@ export const compileStyles = ({
 		// `.titlebar` is a flex row: in the narrowest sidebar the lights' room and the buttons all give.
 		if (inside("titlebar") && (has("traffic-lights") || has("icon-button"))) attrs.shrink = "1"
 		// `.app::before`: with the top bar on, the bar and the page read as one floating card.
-		if (has("content") && top) attrs.card = `${CONTENT_INSET} ${CONTENT_INSET} ${CONTENT_INSET} 10`
+		if (has("content") && top) attrs.card = `${CONTENT_INSET} ${inset} ${inset} ${square ? 0 : 10}`
 		if (has("address-not-secure")) {
 			attrs.fill = (bar ? "bar-" : "ink-") + "warning-wash"
 			attrs.color = (bar ? "bar-" : "ink-") + "warning"
@@ -680,8 +693,9 @@ export const compileStyles = ({
 		if (editing) attrs.shadows = `0 0 0 2 ${bar ? "bar" : "ink"}-accent`
 		if (has("top-bar")) {
 			attrs.fill = "surface"
-			if (hidden) attrs.left = String(CONTENT_INSET)
-			attrs.top = attrs.right = String(CONTENT_INSET)
+			if (hidden) attrs.left = String(inset)
+			attrs.top = String(CONTENT_INSET)
+			attrs.right = String(inset)
 		}
 
 		if (has("sidebar-edge")) {
@@ -696,6 +710,24 @@ export const compileStyles = ({
 			attrs.width = "6"
 			if (has("held")) Object.assign(attrs, { fill: "ink-accent@0.35", radius: "3" })
 		}
+		// `.edge-zone`: where the pointer brings the hidden sidebar out (`EdgeZones`), from the window's edge:
+		// the strip along it over everything, and the slack, as wide as all that keeps the floating sidebar
+		// out (`sidebarGeometry`), over the page and under the sidebar.
+		if (has("edge-zone")) {
+			Object.assign(attrs, { absolute: "1", left: "0", top: "0", height: "100%" })
+			if (has("edge-strip")) Object.assign(attrs, { width: String(FLOATING_EDGE), order: "3" })
+			if (has("edge-slack")) attrs.order = "1"
+		}
+		// `.sidebar.floating`: out over the page, its margin in from the window's edges, on the theme's own
+		// backdrop (`Host.ts`) with Arc's corners. Rune moves it while it slides (`floating` lines).
+		if (has("sidebar") && has("floating"))
+			Object.assign(attrs, {
+				floating: String(FLOATING_MARGIN),
+				radius: String(FLOATING_RADIUS),
+				clip: "1",
+				// Over the page's card, and what it shows there (the start page, a waking tab's snapshot).
+				order: "2",
+			})
 		if (
 			has("icon-check") &&
 			(inside("copied") || inside("done") || inside("little-arc-toast") || inside("icon-button"))
@@ -743,7 +775,7 @@ export const compileStyles = ({
 			has("address-shine") ||
 			(has("profile-pane") && !has("active")) ||
 			el.attrs.has("inert") ||
-			(hidden && (has("sidebar") || has("sidebar-edge")))
+			(hidden && ((has("sidebar") && !has("floating")) || has("sidebar-edge")))
 		)
 			attrs.hidden = "1"
 		const result = { attrs, classes, bar, inherited, up: parent, tint }

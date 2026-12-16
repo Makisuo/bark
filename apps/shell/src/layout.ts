@@ -32,17 +32,39 @@ export interface Bounds {
 /**
  * Where the active tab sits in a window of this content size when its left edge is at `left`: the
  * sidebar's width when it shows, the inset when it is hidden, and in between while it animates. Its top
- * is at `top`, under the top bar when there is one (`pageTopOf`).
+ * is at `top`, under the top bar when there is one (`pageTopOf`). Square (`squarePage`), it runs to the
+ * window's right and bottom edges.
  */
-export const tabBounds = (width: number, height: number, left: number, top: number): Bounds => {
+export const tabBounds = (
+	width: number,
+	height: number,
+	left: number,
+	top: number,
+	inset: number = CONTENT_INSET,
+): Bounds => {
 	const x = Math.round(left)
 	return {
 		x,
 		y: top,
-		width: Math.max(0, width - x - CONTENT_INSET),
-		height: Math.max(0, height - top - CONTENT_INSET),
+		width: Math.max(0, width - x - inset),
+		height: Math.max(0, height - top - inset),
 	}
 }
+
+/** A tab's page's corners, within the window's inset. */
+export const PAGE_RADIUS = 10
+
+/**
+ * In full screen with the sidebar hidden, the page fills the screen, square, as Arc's does: no inset
+ * around it, and no rounded corners. Under a top bar it still starts below the bar.
+ */
+export const squarePage = (fullScreen: boolean, sidebarVisible: boolean) => fullScreen && !sidebarVisible
+
+/** Where the page's left edge rests with the sidebar hidden: at the screen's edge in full screen. */
+export const hiddenLeft = (fullScreen: boolean) => (fullScreen ? 0 : CONTENT_INSET)
+
+/** The page's top, given the address bar's (`pageTopOf`): square, the inset above it goes. */
+export const squareTop = (top: number, square: boolean) => (square && top === CONTENT_INSET ? 0 : top)
 
 /**
  * The page's place `area` shared with an extension's side panel, docked at its right, `SIDE_PANEL_WIDTH`
