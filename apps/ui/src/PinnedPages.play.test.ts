@@ -74,7 +74,15 @@ it("stays home on its pinned page with a fragment, or a route the app puts on it
 			expect(tab()).toMatchObject({ away: false, pin: { url: PIN } })
 			yield* app.expect(home).toBeAbsent()
 
-			// Once it has settled, a move within the page is the person's: the tab is away.
+			// Only that first move: a click a second later, still inside the window, is the person's, and
+			// does not become home.
+			yield* TestClock.adjust("1 second")
+			memory.emit({ _tag: "InPage", id: page.id, url: `${PIN}issue/1`, entry: "Push" })
+			yield* publishUntil("the issue", () => tab()?.url === `${PIN}issue/1`)
+			expect(tab()).toMatchObject({ away: true, pin: { url: PIN } })
+			yield* app.expect(home).toExist()
+
+			// Once it has settled, a move within the page is the person's too.
 			yield* TestClock.adjust("4 seconds")
 			memory.emit({ _tag: "InPage", id: page.id, url: `${PIN}settings`, entry: "Push" })
 			yield* publishUntil("the settings", () => tab()?.url === `${PIN}settings`)
@@ -167,6 +175,35 @@ it("passes over a tab opened in the background and never shown when it closes a 
 			expect(browser.activeTabId()).toBe(shown)
 			expect(browser.activeTabId()).not.toBe(background)
 		}),
+	))
+
+it("still knows the tab used before the pinned one after a relaunch", () =>
+	withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				browser.openTab("https://a.example/", true, "Today")
+				yield* TestClock.adjust("1 second")
+				// Newest, so on top of Today, but `a` is shown after it.
+				browser.openTab("https://b.example/", true, "Today")
+				yield* TestClock.adjust("1 second")
+				const a = browser.state().tabs.find((each) => each.url === "https://a.example/")!.id
+				browser.run({ _tag: "SelectTab", id: a })
+				yield* TestClock.adjust("1 second")
+				browser.openTab(PIN, true, "Pinned")
+				yield* publish
+			}),
+		"Memory",
+		{
+			afterRestart: (_, browser) =>
+				Effect.gen(function* () {
+					const pinned = browser.state().tabs.find((each) => each.zone === "Pinned")!
+					expect(browser.activeTabId()).toBe(pinned.id)
+					browser.run({ _tag: "CloseTab", id: pinned.id })
+					yield* publishUntil("the kept pin", () => browser.activeTabId() !== pinned.id)
+					const shown = browser.state().tabs.find((each) => each.id === browser.activeTabId())
+					expect(shown?.url).toBe("https://a.example/")
+				}),
+		},
 	))
 
 it("closes the last open pinned tab to no tab, rather than waking one closed before it", () =>

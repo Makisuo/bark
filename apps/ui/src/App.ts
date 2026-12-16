@@ -564,9 +564,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 							title:
 								pinnedRows.length === 0
 									? `Double-click or press F2 to rename ${profile.name}`
-									: collapsed
-										? "Show Pinned Tabs"
-										: "Collapse Pinned Tabs",
+									: `${collapsed ? "Show" : "Collapse"} Pinned Tabs. Double-click or press F2 to rename ${profile.name}`,
 							"aria-expanded": pinnedRows.length === 0 ? undefined : String(!collapsed),
 							"aria-keyshortcuts": "F2 Meta+Enter",
 						})
@@ -1130,10 +1128,12 @@ const AppNoDeps = AppDef.make({
 		// It waits out a double-click first, so a double-click renames without folding Pinned on the way.
 		ClickedProfileHeader: ($, { id }) => {
 			const last = $.model.headerClick
-			if (last?.quiet) return $.model
-			// A second click is a double-click's: nothing folds, and the clicks after it are let go.
-			if (last?.id === id) return $.evolve({ headerClick: { id, quiet: true } })
-			return $.evolve({ headerClick: { id, quiet: false } }).run(WaitForDoubleClick.make({}))
+			// A second click is a double-click's: nothing folds, and the clicks after it are let go until
+			// half a second passes with none, each starting the wait again.
+			const quiet = last !== null && (last.quiet || last.id === id)
+			return $.evolve({ headerClick: { id: quiet ? last.id : id, quiet } }).run(
+				WaitForDoubleClick.make({}),
+			)
 		},
 		CompletedHeaderClick: ($) => {
 			const last = $.model.headerClick

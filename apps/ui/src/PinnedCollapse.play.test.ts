@@ -34,7 +34,12 @@ it("collapses Pinned from the profile's name, keeps the open pinned tab listed, 
 				browser.openTab("https://mail.example/", true, "Pinned")
 				yield* publish
 				yield* app.expect(header).toHaveAttribute("aria-expanded", "true")
-				yield* app.expect(header).toHaveAttribute("title", "Collapse Pinned Tabs")
+				yield* app
+					.expect(header)
+					.toHaveAttribute(
+						"title",
+						"Collapse Pinned Tabs. Double-click or press F2 to rename Personal",
+					)
 
 				yield* clickHeader(app)
 				expect(collapsedOf(browser)).toBe(true)
@@ -286,6 +291,24 @@ it("folds nothing under the editor on a triple-click", () =>
 		}),
 	))
 
+it("lets go of clicks for a half-second after the last one, not the first", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			browser.openTab("https://docs.example/", true, "Pinned")
+			yield* publish
+			// Two clicks with no double-click between them (the host paired neither), then a third
+			// 400 ms after the second: still within its half-second, so it is let go too.
+			yield* app.click(header)
+			yield* TestClock.adjust("400 millis")
+			yield* app.click(header)
+			yield* TestClock.adjust("400 millis")
+			yield* app.click(header)
+			yield* TestClock.adjust("2 seconds")
+			yield* publish
+			expect(collapsedOf(browser)).toBe(false)
+		}),
+	))
+
 it("folds Pinned at once from Return, and back on a second Return, and renames from F2 or ⌘Return", () =>
 	withBrowserPlay(({ app }, browser) =>
 		Effect.gen(function* () {
@@ -307,6 +330,12 @@ it("folds Pinned at once from Return, and back on a second Return, and renames f
 			yield* publish
 			expect(browser.state().overlay?._tag).toBe("EditProfile")
 			expect(collapsedOf(browser)).toBe(false)
+			browser.run({ _tag: "CloseOverlay" })
+			yield* publish
+			// Space folds at once too.
+			yield* app.keydown(header, " ")
+			yield* publish
+			expect(collapsedOf(browser)).toBe(true)
 		}),
 	))
 

@@ -34,10 +34,12 @@ icon it had there (`pin` in `sidebar.json`). A tab is pinned to the page it is o
 Favorites or Pinned; moved to Today, it lets the pin go. A tab saved before Bark kept pins is pinned to
 the page it was saved on, and one imported from Arc to Arc's own pinned page (its `savedURL`). A pin that
 redirects (a sign-in page, `example.com` to `www.example.com`) counts the page it lands on as home, but
-takes its title and icon only from its own site, so a sign-in page elsewhere does not rename it. A
-fragment (`#inbox`) is a place on the pinned page, not another page, and so is a route the app puts on its
-address within three seconds of loading it (`replaceState` or `pushState` from `/` to `/home`). ⇧⌘T brings
-back a removed Pinned tab still pinned to its page.
+takes its title and icon only from its own site (`www.` or not), so a sign-in page elsewhere does not
+rename it; a pin that moves to another of its maker's hosts (`gmail.com` to `mail.google.com`) keeps the
+name it was pinned with. A fragment (`#inbox`) is a place on the pinned page, not another page, and so is
+the first route the app puts on its address within three seconds of loading it (`replaceState` or
+`pushState` from `/` to `/home`); a move after that one is the person's, and is away. ⇧⌘T brings back a
+removed Pinned tab still pinned to its page.
 
 - **Away from its page.** Once a Pinned tab leaves its pinned page, its row shows the page's icon, a
   slash (4 × 15 pt, 30 % ink) and the title of the page it is on. The icon and slash are the way back:
@@ -62,11 +64,13 @@ tabs and folders under it, and another shows them again; a chevron at the name's
 the name is pointed at. The choice is kept per profile in `profiles.json`. Collapsed, only the open Pinned
 tab stays listed under the name (with the other half of its split, if it is in one). Rename the profile or
 change its icon with a double-click on its name, F2 or ⌘Return on it, or **Edit Name and Icon…** in its
-menu. A click waits out a double-click (half a second, the interval the native host pairs clicks within)
-before it folds anything, and clicks right after a double-click are let go, so renaming never folds Pinned
-on the way. Return or Space on the focused name folds it at once. A profile with nothing pinned has nothing
-to fold (Return on its name renames it), and the Private profile's name does not fold. A new folder opens
-collapsed Pinned, as it is named where it shows.
+menu; the name's tooltip says so. A click waits out a double-click (half a second, the interval the
+native host pairs clicks within) before it folds anything, and clicks right after a double-click, or after
+a second click the host did not pair, are let go until half a second passes with none, so renaming never
+folds Pinned on the way. Return on the focused name folds it at once, and so does Space in the web host;
+the native host presses the name on Space as a click does, so there it folds after the same half-second. A
+profile with nothing pinned has nothing to fold (Return on its name renames it), and the Private profile's
+name does not fold. A new folder opens collapsed Pinned, as it is named where it shows.
 
 A collapsed name still takes a Today tab: held over it, or over the open tab under it, the name becomes a
 36 pt band across the sidebar, and let go there the tab is pinned last, with the section left collapsed.

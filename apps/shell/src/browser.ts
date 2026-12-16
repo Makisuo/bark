@@ -4204,10 +4204,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				open.pin !== null &&
 				now <= open.homeUntil &&
 				previous !== null &&
-				atPin(open.pin, previous)
-			)
-				// The app put its own route on the address as it started (`replaceState`): still home.
-				open.pin = { ...open.pin, landed: samePage(url, open.pin.url) ? null : url }
+				atPin(open.pin, previous) &&
+				!atPin(open.pin, url)
+			) {
+				// The app put its own route on the address as it started (`replaceState`): still home. Only
+				// its first move off the page: the next is a person's click, and must not become home in its
+				// place. A fragment (`#inbox`) is the page, and leaves the window open.
+				open.pin = { ...open.pin, landed: url }
+				open.homeUntil = 0
+			}
 			tabPersistence.changed(open.profile)
 			open.committed = historyOf(open)
 			// A rewrite in place keeps Back and Forward as they were; a new page within it (`pushState`, a
@@ -4378,7 +4383,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (history !== null) open.committed = history
 			const url = history?.entries[history.index]?.url ?? open.url
 			// A tab waking on its pinned page counts where that load comes to rest as home.
-			open.homing = open.pin !== null && url === open.pin.url
+			open.homing = open.pin !== null && samePage(url, open.pin.url)
 			const load = () => {
 				if (open.view !== view || view.page.isDestroyed()) return
 				if (history === null) view.page.load(url)
@@ -5875,7 +5880,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						wake(open).page.focus()
 					} else {
 						// Sent elsewhere, it is no longer on its way home; sent home, it is.
-						open.homing = open.pin !== null && url === open.pin.url
+						open.homing = open.pin !== null && samePage(url, open.pin.url)
 						open.view.page.load(url)
 						open.view.page.focus()
 					}

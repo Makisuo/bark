@@ -108,9 +108,15 @@ fn named(key: &Key) -> Option<&'static str> {
         Key::Home => "Home",
         Key::End => "End",
         Key::Text(text) if text == " " => " ",
+        Key::Function(n @ 1..=12) => FUNCTION_KEYS[usize::from(*n) - 1],
         _ => return None,
     })
 }
+
+/// F1 to F12 as HTML names them, for a control or the document that listens for one (F2 renames).
+const FUNCTION_KEYS: [&str; 12] = [
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+];
 
 /// The keys a focused control reports to its own handlers. Return always goes, so the host
 /// can run the HTML default. Space stays with Rune, which presses the control.
@@ -982,6 +988,11 @@ mod tests {
         assert_eq!(control_key(&key(Key::Down), true), Some("ArrowDown"));
         assert_eq!(control_key(&key(Key::Text(" ".into())), true), None);
         assert_eq!(control_key(&key(Key::Tab), true), None);
+        // F2 renames a profile from its focused name.
+        assert_eq!(control_key(&key(Key::Function(2)), true), Some("F2"));
+        assert_eq!(control_key(&key(Key::Function(12)), true), Some("F12"));
+        assert_eq!(control_key(&key(Key::Function(13)), true), None);
+        assert_eq!(document_key(&key(Key::Function(2))), Some("F2"));
         assert_eq!(document_key(&key(Key::Text(" ".into()))), Some(" "));
         // A letter is for the document too: a menu's type-ahead.
         assert_eq!(document_key(&key(Key::Text("a".into()))), Some("a"));

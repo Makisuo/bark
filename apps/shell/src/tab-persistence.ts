@@ -229,7 +229,8 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 				entry.pin === undefined ? undefined : { ...entry.pin, landed: entry.pin.landed ?? null }
 			const open = addTab(each, entry.zone, { ...entry, pin }, Infinity)
 			if (entry.syncId !== undefined) open.syncId = entry.syncId
-			if (entry.lastShown !== undefined) open.lastShown = entry.lastShown
+			// When it was last on screen is when it was last used, for the tab shown after a pinned one closes.
+			if (entry.lastShown !== undefined) open.lastShown = open.shownAt = entry.lastShown
 			// Only Today tabs keep when they were seen; a Favorite or Pinned tab is not seen this launch until
 			// it is, so the palette lists it after the tabs that were. Its time is left alone for sleep.
 			else if (entry.zone !== "Today") open.unseen = true
