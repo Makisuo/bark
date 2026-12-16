@@ -18,6 +18,9 @@ it("picks tabs with ⌘- and ⇧-click without leaving the open one, and opens t
 				})
 			const picked = () =>
 				[...shell.nodes.values()].filter((n) => n.attrs.class?.split(" ").includes("picked")).length
+			// A picked row's button says so to the host, which chooses it on release: a drag from it carries them all.
+			const held = () =>
+				[...shell.nodes.values()].filter((n) => n.attrs.class?.split(" ").includes("in-picks")).length
 			yield* waitForPatch(() => expect(browser.activeTabId()).toBe(d))
 			capture("picks-0-before")
 
@@ -28,6 +31,7 @@ it("picks tabs with ⌘- and ⇧-click without leaving the open one, and opens t
 
 			expect(shell.input({ id: yield* node("alpha.example"), kind: "click", shift: true })).toBe(true)
 			yield* waitForPatch(() => expect(picked()).toBe(4))
+			expect(held()).toBe(4)
 			expect(browser.activeTabId()).toBe(d)
 			capture("picks-2-shift-click")
 

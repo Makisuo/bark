@@ -45,7 +45,7 @@ type MediaModel = typeof MediaModel.Type
 
 const MediaProps = Schema.Struct({
 	players: Schema.Array(NowPlaying),
-	/** Whether Bark can float a video in Picture in Picture here. */
+	/** Whether the player offers Picture in Picture: Bark can float a video here, and the sidebar has room. */
 	pictureInPicture: Schema.Boolean,
 })
 

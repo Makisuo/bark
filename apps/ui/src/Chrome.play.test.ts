@@ -67,6 +67,40 @@ it("controls an offscreen media tab and reflects the shell's playback state", ()
 		}),
 	))
 
+it("leaves Picture in Picture to the menu (⌥⌘P) in a sidebar too narrow for the player's row", () =>
+	runPlay(
+		Effect.gen(function* () {
+			const { play, show } = yield* mountChrome
+			const state = sidebar(2)
+			const video: NowPlaying = {
+				tabId: state.tabs[1]!.id,
+				title: "Launch Stream",
+				artist: "",
+				site: "example.org",
+				artwork: null,
+				favicon: null,
+				playing: true,
+				muted: false,
+				canPrevious: false,
+				canNext: false,
+				position: 0,
+				positionAt: 0,
+				duration: 120,
+				rate: 1,
+				video: true,
+			}
+			const pip = Locator.inside(
+				HtmlLocator.role("group", { name: video.title }),
+				button("Picture in Picture"),
+			)
+			yield* show({ ...state, sidebarWidth: 260, nowPlaying: [video] })
+			yield* play.expect(pip).toExist()
+			yield* show({ ...state, sidebarWidth: 180, nowPlaying: [video] })
+			yield* play.expect(pip).toBeAbsent()
+			yield* play.expect(button("Mute")).toExist()
+		}),
+	))
+
 it("offers to retry the failed tab and clears the alert when it recovers", () =>
 	runPlay(
 		Effect.gen(function* () {

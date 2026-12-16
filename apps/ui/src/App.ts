@@ -931,7 +931,11 @@ const Sidebar = (h: H, model: AppModel) => {
 				addressInSidebar &&
 					(narrow
 						? [h.div.class("spacer"), ...NarrowNavButtons(h, browser)]
-						: [h.div.class("spacer"), ...NavButtons(h, browser), ReloadButton(h, model, "icon-button")]),
+						: [
+								h.div.class("spacer"),
+								...NavButtons(h, browser),
+								ReloadButton(h, model, "icon-button"),
+							]),
 			),
 		addressInSidebar && SidebarAddress(h, model),
 		h.div.class("profile-viewport", dragging && "dragging").children(
@@ -960,7 +964,10 @@ const Sidebar = (h: H, model: AppModel) => {
 			MediaPlayers(h, {
 				props: {
 					players: browser.nowPlaying,
-					pictureInPicture: supports(browser, "PictureInPicture"),
+					// A sidebar under 212 has room for one row of the track buttons and mute, not Picture in Picture as
+					// well: the menu keeps it (⌥⌘P).
+					pictureInPicture:
+						supports(browser, "PictureInPicture") && browser.sidebarWidth >= SIDEBAR_NARROW_BELOW,
 				},
 			}),
 		h.footer.class("bottom-bar").children(

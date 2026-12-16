@@ -874,6 +874,23 @@ describe("What a portable host cannot do", () => {
 				browser.run(ShellCommand.cases.SelectTab.make({ id: shown }))
 				browser.run(ShellCommand.cases.BeganTabDrag.make({ id: shown }))
 				expect(browser.activeTabId()).toBe(shown)
+				// Pressed and let go, then left for another tab some other way (here a link opening in front):
+				// a later drag of it, with ⌘ or ⇧ held, so with no press of its own, leaves the page where it is.
+				press(behind)
+				const front = browser.openTab("https://front.example/", true, "Today")
+				expect(browser.activeTabId()).toBe(front)
+				browser.run(ShellCommand.cases.BeganTabDrag.make({ id: behind }))
+				expect(browser.activeTabId()).toBe(front)
+				browser.run(ShellCommand.cases.EndedTabDrag.make({}))
+				// Nor when it was left and gone back to by the keyboard (Next Tab, Previous Tab): that choice is
+				// no press's.
+				press(behind)
+				browser.run(ShellCommand.cases.RunAction.make({ id: "NextTab" }))
+				expect(browser.activeTabId()).not.toBe(behind)
+				browser.run(ShellCommand.cases.RunAction.make({ id: "PreviousTab" }))
+				expect(browser.activeTabId()).toBe(behind)
+				browser.run(ShellCommand.cases.BeganTabDrag.make({ id: behind }))
+				expect(browser.activeTabId()).toBe(behind)
 			}),
 		))
 

@@ -1346,9 +1346,11 @@ impl Tree {
                 let option = attr("option").is_some();
                 let hold = attr("holdFocus").is_some();
                 // A tab or favorite pressed with ⌘ or ⇧ waits for the button to come up, which only
-                // its drag sees (`held_press`); one that cannot be dragged is chosen at once.
+                // its drag sees (`held_press`); one that cannot be dragged is chosen at once. So does
+                // a picked tab pressed at all: its click would let go of the picks its drag carries.
                 let waits = (class("tab-select") || class("favorite-select"))
                     && (attr("dragSource").is_some() || handles("dragstart"));
+                let in_picks = class("in-picks");
                 // A row that only listens for clicks is not a Tab stop in HTML either.
                 let stop = fields::tab_stop(&item.tag, attr("tabindex"), attr("option").is_some());
                 el = el
@@ -1356,7 +1358,7 @@ impl Tree {
                     .tab_index(stop.unwrap_or_default())
                     .on_press_tx(move |s: &mut Tree, tx| {
                         let mods = tx.mods();
-                        if waits && s.down_on == Some(id) && (mods.cmd || mods.shift) {
+                        if waits && s.down_on == Some(id) && (mods.cmd || mods.shift || in_picks) {
                             s.held_press = Some((id, mods));
                         } else if s.suppress_click.take() != Some(id) {
                             s.activate_with(id, mods)

@@ -2162,8 +2162,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * ends. Favorites stay out of splits, and a page in its own full screen is left alone.
 		 */
 		/**
-		 * The tab a press in the sidebar chose as it went down, and the tab it replaced: until the next choice,
-		 * a drag of it from that press is a drag of a tab in the background, so it takes the choice back.
+		 * The tab a press in the sidebar chose as it went down, and the tab it replaced: until the next choice
+		 * of any tab, however it is made (`select` forgets it), a drag of it from that press is a drag of a tab
+		 * in the background, so it takes the choice back.
 		 */
 		let pressedChoice: { readonly id: TabId; readonly replaced: TabId } | null = null
 
@@ -2179,7 +2180,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			draggedTab = id
 			const choice = pressedChoice
 			pressedChoice = null
-			if (choice?.id === id && tabs.has(choice.replaced)) select(choice.replaced)
+			// Only while the pressed tab is still the one shown: left for another since, by the keyboard or a
+			// link, there is nothing of the press's to take back.
+			if (choice?.id === id && profile.activeTabId === id && tabs.has(choice.replaced))
+				select(choice.replaced)
 			const shown = shownIdsOf(profile)
 			const anchor = shown[0]
 			if (overlay !== null || fullScreenTab !== null || anchor === undefined) return
@@ -2609,6 +2613,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const select = (id: TabId) => {
 			const next = tabs.get(id)
 			if (next === undefined) return
+			pressedChoice = null
 			// The find bar searches one page, so it closes when another is shown, as Arc's does.
 			if (finding?.tab !== id) closeIfShowing("Find")
 			if (profile.activeTabId !== id) dismissExtensionPopup()

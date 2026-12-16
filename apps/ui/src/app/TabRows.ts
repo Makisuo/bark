@@ -381,7 +381,7 @@ const TabRowContent = (h: H, tab: Tab, pane: Pane) => {
 	return [
 		pin !== null && PinHome(h, tab, pin, homing),
 		h.button
-			.class("tab-select", pin !== null && "away")
+			.class("tab-select", pin !== null && "away", pane.picks.includes(tab.id) && "in-picks")
 			.attrs({ title: tab.url, "aria-current": tab.id === pane.shownTabId ? "page" : undefined })
 			.attr("data-select-tab", tab.id)
 			.on("click", clickedTab(tab.id))
@@ -480,7 +480,7 @@ const SplitPart = (h: H, tab: Tab, pane: Pane) =>
 		tab,
 	).children(
 		h.button
-			.class("tab-select")
+			.class("tab-select", pane.picks.includes(tab.id) && "in-picks")
 			.attrs({
 				title: tab.url,
 				"aria-label": titleOf(tab),
