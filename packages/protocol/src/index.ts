@@ -21,6 +21,15 @@ export {
 	searchUrl,
 } from "./address.ts"
 export {
+	ARC_SITE_SEARCHES,
+	isSiteSearchTemplate,
+	keywordShortcut,
+	offeredSiteSearch,
+	SiteSearch,
+	siteSearchUrl,
+	takesWords,
+} from "./site-search.ts"
+export {
 	BrowsingData,
 	CLEAR_RANGES,
 	ClearRange,

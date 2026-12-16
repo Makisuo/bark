@@ -12,7 +12,8 @@ import {
 	TabId,
 } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { archiveMatches, inlineCompletion, PaletteItem, paletteSections } from "./results.ts"
+import { PaletteScope } from "./palette-scope.ts"
+import { archiveMatches, extensionTitle, inlineCompletion, PaletteItem, paletteSections } from "./results.ts"
 
 const tab = (id: string, title: string, url: string): Tab => ({
 	id: TabId.make(id),
@@ -127,6 +128,9 @@ const label = (item: PaletteItem) =>
 		ModView: ({ title }) => title,
 		ModCommand: ({ title }) => title,
 		RunAction: ({ title }) => title,
+		Shortcut: ({ site }) => site.name,
+		SiteSearch: ({ input }) => input,
+		RunExtension: ({ extension }) => extensionTitle(extension),
 	})
 
 const labels = (query: string, title: string, state: BrowserState = browser) =>
@@ -465,5 +469,101 @@ describe("Bark mod commands", () => {
 		expect(
 			labels("Morning", "Bark mods", { ...state, overlay: { _tag: "Palette", mode: "Split" } }),
 		).toEqual([])
+	})
+})
+
+describe("the command bar's scopes, dedupe and ranking", () => {
+	const scoped = (scope: PaletteScope, query: string, state: BrowserState = browser) =>
+		paletteSections(state, [], query, null, { now: null, scope, keywords: [] })
+
+	it("lists only this profile's other tabs in the Tabs scope", () => {
+		const sections = scoped(PaletteScope.cases.Tabs.make({}), "")
+		expect(sections.map((each) => each.title)).toEqual(["Open Tabs"])
+		expect(sections.flatMap((each) => each.items.map(label))).toEqual(["Hacker News", "Arc Browser"])
+		expect(scoped(PaletteScope.cases.Tabs.make({}), "zzzz")).toEqual([])
+	})
+
+	it("lists every action but the ones that reopen the palette in the Actions scope", () => {
+		const items = scoped(PaletteScope.cases.Actions.make({}), "").flatMap((each) => each.items.map(label))
+		expect(items).toContain("Reload")
+		expect(items).not.toContain("New Tab")
+		expect(items).not.toContain("Open Location")
+	})
+
+	it("searches the site, keeping slashes in its path, in a site's scope", () => {
+		const site = { name: "GitHub", keyword: "ghp", template: "https://github.com/%s", color: null }
+		const [section] = scoped(PaletteScope.cases.Site.make({ site }), "VictorKildahl/cra")
+		expect(section?.items).toEqual([
+			PaletteItem.SiteSearch({
+				site,
+				input: "VictorKildahl/cra",
+				url: "https://github.com/VictorKildahl/cra",
+			}),
+		])
+		expect(scoped(PaletteScope.cases.Site.make({ site }), "")).toEqual([])
+	})
+
+	// Cra #1785: a keyword with no %s opens its address on Return.
+	it("puts a shortcut's address first, which Enter opens", () => {
+		const repo = {
+			name: "Cra repo",
+			keyword: "ghcra",
+			template: "https://github.com/VictorKildahl/cra",
+			color: null,
+		}
+		const [first] = paletteSections(browser, [], "ghcra", null, {
+			now: null,
+			scope: null,
+			keywords: [repo],
+		})
+		expect(first?.items[0]).toEqual(
+			PaletteItem.Shortcut({ site: repo, url: "https://github.com/VictorKildahl/cra" }),
+		)
+		const [words] = paletteSections(browser, [], "ghcra issues", null, {
+			now: null,
+			scope: null,
+			keywords: [repo],
+		})
+		expect(words?.items[0]?._tag).toBe("Search")
+	})
+
+	it("keeps an open tab's row over the history's www, trailing-slash and same-title copies", () => {
+		const github = tab("4", "Pull requests", "https://github.com/pulls")
+		const state = { ...browser, tabs: [...tabs, github] }
+		const history: Array<HistoryEntry> = [
+			{ url: "https://www.github.com/pulls/", title: "Pull requests", favicon: null, lastVisit: 9 },
+			{ url: "https://github.com/pulls?page=2", title: "Pull requests", favicon: null, lastVisit: 8 },
+			{ url: "https://github.com/issues", title: "Issues", favicon: null, lastVisit: 7 },
+		]
+		const sections = paletteSections(state, history, "pull")
+		const titled = (title: string) => sections.find((each) => each.title === title)?.items.map(label)
+		expect(titled("Open Tabs")).toEqual(["Pull requests"])
+		expect(titled("History")).toBeUndefined()
+	})
+
+	it("lets a page visited lately outrank an equal match visited long ago", () => {
+		const now = 30 * 86_400_000
+		const history: Array<HistoryEntry> = [
+			{ url: "https://old.example/guide", title: "Guide", favicon: null, lastVisit: 0 },
+			{ url: "https://new.example/guide", title: "Guide", favicon: null, lastVisit: now - 60_000 },
+		]
+		const sections = paletteSections(browser, history, "guide", null, { now, scope: null, keywords: [] })
+		const visited = sections.find((each) => each.title === "History")?.items
+		expect(visited?.map((item) => (item._tag === "OpenHistory" ? item.entry.url : ""))).toEqual([
+			"https://new.example/guide",
+			"https://old.example/guide",
+		])
+	})
+
+	// Cra #1580: Arc's command bar lists each extension as "Extension: <name>".
+	it("lists installed extensions among the commands", () => {
+		const state = {
+			...browser,
+			extensions: [{ id: "dark", name: "Dark Reader", version: "1", pinned: false }],
+		}
+		expect(labels("dark", "Commands", state)).toContain("Extension: Dark Reader")
+		expect(labels("dark", "Commands", { ...state, overlay: { _tag: "Palette", mode: "Split" } })).toEqual(
+			[],
+		)
 	})
 })

@@ -92,6 +92,11 @@ export const Tab = Schema.Struct({
 	 * its icon takes it back. Always `false` for a Today tab.
 	 */
 	away: Schema.Boolean,
+	/**
+	 * When it was last on screen (or opened, until it is), in ms since the epoch: the palette lists the tabs
+	 * seen most lately first and lifts them in its results. Absent where the shell does not say.
+	 */
+	lastShown: Schema.optionalKey(Schema.Finite),
 })
 export type Tab = typeof Tab.Type
 

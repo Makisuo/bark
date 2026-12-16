@@ -56,6 +56,9 @@ group("palette-detail", { expand: true, foreground: "muted", size: 13, weight: 4
 // One line of inline content: its words, then the glyph a mod's view row ends with.
 group("palette-hint", { layout: "row", gap: 0, foreground: "muted", size: 12 })
 group("palette-keys", { ...row, gap: 3 })
+// What Tab would narrow to, at the field's end ("Search Tabs  Tab"), and the pill a scope puts before it.
+group("palette-scope-hint", { ...row, gap: 6, foreground: "muted", size: 13 })
+group("palette-scope-pill", { ...row, height: 24, inset: [0, 8, 0, 8], radius: 6, size: 13, weight: 600 })
 // The plus menu, from the `.new-menu-*` rules: always dark, whatever the theme's scheme.
 group("new-menu-row", { ...row, gap: 12, height: 38, inset: [0, 10, 0, 10], radius: 9, weight: 600 })
 group("new-menu-shortcut", { ...row, gap: 3, weight: 500 })
@@ -310,6 +313,11 @@ function paletteStyle(n: Node, a: Record<string, string>, w: number) {
 		Object.assign(a, { absolute: "1", left: "0", top: "0", width: "100%", height: "100%", inert: "1" })
 	}
 	if (has("palette-typed")) a.opacity = "0"
+	// A site's pill in the site's colour, as Arc's; the Tabs and Actions pills in the accent.
+	if (has("palette-scope-pill")) {
+		const color = n.attrs.get("data-color")
+		Object.assign(a, { fill: color ?? "ink-accent", color: "#ffffff" })
+	}
 	if (has("palette-rest")) Object.assign(a, { fill: "ink-accent@0.3", shrink: "1" })
 	if (has("palette-results")) {
 		// `scroll-padding: 8px` under a rule. Empty, it and its rule are not drawn.

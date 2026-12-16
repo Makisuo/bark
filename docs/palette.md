@@ -12,6 +12,46 @@ it (or, once a `/` is typed, the page), counting each page's visits in the histo
 Enter goes there, Tab or → at the end takes the completion to keep typing, and deleting turns it off until
 the next character. The completion is the first result, with what was typed alone below it.
 
+### Narrowing the palette
+
+As in Arc's command bar, Tab narrows the palette to one kind of result and puts a pill before the field
+saying what it searches (`apps/ui/src/palette-scope.ts`):
+
+- **`%` then Tab** lists this profile's open tabs: with nothing typed, the one seen last first and tabs
+  not seen since launch after them, in the sidebar's order; typed, the tabs that match, best first, the
+  one seen more lately of two equal matches first. `%` alone says "Search Tabs ⇥" at the field's end.
+- **Tab on the empty field** lists the browser's actions and installed extensions, with their
+  shortcuts, minus New Tab and Open Location, which would only open the palette again.
+- **A site's keyword then Tab** searches that site, with a pill in its colour: the text names a site
+  from Arc's list (`you` offers YouTube, `twit` X, `gm` nothing) and the field's end says "Search
+  YouTube ⇥". Arc's list and colours are in `packages/protocol/src/site-search.ts`. Words that land in
+  the site's path keep their slashes (`github.com/%s` with `owner/repo` opens the repository); in its
+  query they are escaped. A keyword whose address has no `%s` is a shortcut: typed out alone, Enter
+  opens its address, and Tab does not narrow to it.
+
+Tab narrows before it takes an inline completion, so `git` completing to github.com narrows to GitHub;
+→ at the end still takes the completion. Backspace on the empty field leaves the scope and gives back
+what was typed to enter it (`%`, or the site's keyword). Escape leaves the scope; the next Escape closes
+the palette.
+
+### Keys and ranking
+
+↓ and ↑, and as in Arc ⌃J and ⌃N (down) and ⌃K and ⌃P (up), move the highlight; in the field ⌃K
+would otherwise delete to the end of the line (`apps/ui/src/palette-keys.ts`). ⌥Return opens the
+highlighted page or tab beside the active one in Split View instead of where the palette would open it.
+
+Each page is listed once (`apps/ui/src/palette-dedupe.ts`, from Arc's `dedupByTitleAndHostList`): rows
+whose addresses match without `www.` and a trailing slash are one page, and on sites whose pages share
+titles (GitHub, YouTube, Figma, Notion, Google Docs and Maps, Gmail, Slack, Linear, Zoom, Google Cloud)
+so are rows with the same host and title. Of these the open tab's row stays, with the best score among
+them, so Enter switches to it instead of opening the page again; an archived tab's stays over the
+history's. A page or tab seen lately rises (`apps/ui/src/palette-ranking.ts`): one seen in the last ten
+minutes, the last hour, day or week by 30, 22, 14 and 7. Everything the palette lists is the active
+profile's: its tabs, its Archive and its history.
+
+Installed extensions are listed among the commands as "Extension: ‹name›"; Enter runs the extension's
+button, opening its popup under the field.
+
 ## History and closed tabs
 
 Each profile keeps its browsing history in `history.json`: every web page (`http:` and `https:`) it

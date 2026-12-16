@@ -162,7 +162,7 @@ it("opens a named command, detaches it, and restores the palette query on Back",
 			mods: [{ manifest, enabled: true, rows: [], status: "Ready" }],
 			overlay: { _tag: "Palette", mode: "NewTab" },
 		}
-		root.send({ _tag: "ChangedBrowserState", state })
+		root.send({ _tag: "ChangedBrowserState", state, now: 0 })
 		yield* TestHost.settle
 		expect(root.text()).toContain(manifest.name)
 		root.send({ _tag: "UpdatedQuery", value: "pomodoro", inputType: "insertText" })
@@ -176,6 +176,7 @@ it("opens a named command, detaches it, and restores the palette query on Back",
 		root.send({
 			_tag: "ChangedBrowserState",
 			state: { ...state, overlay: { _tag: "Palette", mode: "NewTab", mod } },
+			now: 0,
 		})
 		yield* TestHost.settle
 		Locator.fire(root.get(HtmlLocator.role("button", { name: "Pop out command" })), "click")
@@ -184,7 +185,7 @@ it("opens a named command, detaches it, and restores the palette query on Back",
 		Locator.fire(root.get(HtmlLocator.role("button", { name: "Back to commands" })), "click")
 		yield* TestHost.settle
 		expect(sent[2]).toEqual({ _tag: "BackModCommand" })
-		root.send({ _tag: "ChangedBrowserState", state })
+		root.send({ _tag: "ChangedBrowserState", state, now: 0 })
 		yield* TestHost.settle
 		expect(root.model()?.query).toBe("pomodoro")
 	}).pipe(Effect.scoped, Effect.provide(settingsLayer(sent)), Effect.runPromise)

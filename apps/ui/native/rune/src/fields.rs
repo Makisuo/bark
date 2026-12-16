@@ -47,16 +47,34 @@ impl Echoes {
 pub(super) fn handled(node: &Item, edit: &TextEdit, e: &KeyEvent) -> Option<&'static str> {
     let plain = !e.mods.shift && !e.mods.cmd && !e.mods.ctrl && !e.mods.alt;
     let complete = plain && node.attrs.contains_key("completion");
-    let navigate = plain && node.attrs.contains_key("navigate");
-    match e.key {
+    let palette = node.attrs.contains_key("navigate");
+    let navigate = plain && palette;
+    let control = e.mods.ctrl && !e.mods.shift && !e.mods.cmd && !e.mods.alt;
+    match &e.key {
         Key::Up if navigate => Some("ArrowUp"),
         Key::Down if navigate => Some("ArrowDown"),
-        Key::Tab if complete => Some("Tab"),
+        // The palette's Tab narrows it (`%`, a site's keyword, or nothing typed for its actions) when
+        // nothing completes, and Backspace on its empty field leaves what it narrowed to.
+        Key::Tab if complete || navigate => Some("Tab"),
+        Key::Backspace if navigate && edit.text.is_empty() => Some("Backspace"),
+        // ⌃J ⌃N down and ⌃K ⌃P up, as Arc's command bar: AppKit may send the letter or its control code.
+        Key::Text(text) if palette && control => selection_key(text),
         Key::Right if complete && edit.focus == edit.text.len() && edit.anchor == edit.focus => {
             Some("ArrowRight")
         }
         Key::Enter if node.tag != "textarea" || e.mods.cmd || e.mods.ctrl => Some("Enter"),
         Key::Escape => Some("Escape"),
+        _ => None,
+    }
+}
+
+/// The palette's selection key a letter pressed with Control is, as its letter or its C0 control code.
+fn selection_key(text: &str) -> Option<&'static str> {
+    match text {
+        "j" | "J" | "\u{0a}" => Some("j"),
+        "k" | "K" | "\u{0b}" => Some("k"),
+        "n" | "N" | "\u{0e}" => Some("n"),
+        "p" | "P" | "\u{10}" => Some("p"),
         _ => None,
     }
 }
@@ -668,6 +686,38 @@ mod tests {
         rt.paste("yz");
         settle(&mut rt);
         assert_eq!(rt.state.edits[&1].text, "ayefgh");
+    }
+
+    #[test]
+    fn the_palette_field_hands_its_scope_and_selection_keys_to_the_page() {
+        let attrs = json!({"value":"","navigate":"1","width":"200","height":"24"});
+        let mut rt = planted("input", attrs, (0.5, 0.5));
+        let ctrl = |text: &str| KeyEvent {
+            key: Key::Text(text.into()),
+            mods: Mods {
+                ctrl: true,
+                ..Mods::default()
+            },
+        };
+        // Tab and Backspace on the empty field, then ⌃J ⌃K ⌃N ⌃P as letters and as control codes.
+        press(&mut rt, key(Key::Tab));
+        press(&mut rt, key(Key::Backspace));
+        for event in [ctrl("j"), ctrl("k"), ctrl("\u{0e}"), ctrl("\u{10}")] {
+            press(&mut rt, event);
+        }
+        let sent = std::mem::take(&mut *rt.state.values.borrow_mut());
+        let keys: Vec<_> = sent.iter().filter(|line| line.starts_with("keydown")).collect();
+        assert_eq!(
+            keys,
+            ["keydown 1 Tab", "keydown 1 Backspace", "keydown 1 j", "keydown 1 k", "keydown 1 n", "keydown 1 p"]
+        );
+        // With text in it, Backspace deletes as usual and ⌃ with another letter stays with the field.
+        press(&mut rt, key(Key::Text("a".into())));
+        press(&mut rt, key(Key::Backspace));
+        press(&mut rt, ctrl("a"));
+        let sent = std::mem::take(&mut *rt.state.values.borrow_mut());
+        assert!(sent.iter().all(|line| !line.starts_with("keydown")), "{sent:?}");
+        assert_eq!(rt.state.edits[&1].text, "");
     }
 
     #[test]

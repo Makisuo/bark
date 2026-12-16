@@ -14,16 +14,23 @@ import {
 	actionTitle,
 	type ArchivedTab,
 	type BrowserState,
+	type Extension,
 	type History,
+	keywordShortcut,
 	paletteModeOf,
 	providerControl,
 	resolveInput,
 	searchUrl,
+	type SiteSearch,
+	siteSearchUrl,
 	splitOf,
 	type Tab,
 } from "@bark/protocol"
-import { Data } from "effect"
+import { Data, Match } from "effect"
 import { fuzzyScore, PREFIX_BONUS } from "./fuzzy.ts"
+import { dedupeKeys, keptRows } from "./palette-dedupe.ts"
+import { rankActionScope, rankTabScope, recencyBoost } from "./palette-ranking.ts"
+import type { PaletteScope } from "./palette-scope.ts"
 import { titleOf } from "./tabs.ts"
 
 export type PaletteItem = Data.TaggedEnum<{
@@ -31,6 +38,10 @@ export type PaletteItem = Data.TaggedEnum<{
 	Go: { readonly input: string; readonly url: string }
 	/** The typed text is not an address, so it is searched for. */
 	Search: { readonly input: string }
+	/** The typed text is a keyword of the user's that stands for an address (no `%s`), which Enter opens. */
+	Shortcut: { readonly site: SiteSearch; readonly url: string }
+	/** What is typed in a site's scope: searched for on that site. */
+	SiteSearch: { readonly site: SiteSearch; readonly input: string; readonly url: string }
 	SwitchTab: { readonly tab: Tab }
 	/** A tab in the profile's Archive, opened again as a Today tab. */
 	RestoreTab: { readonly tab: ArchivedTab }
@@ -46,6 +57,8 @@ export type PaletteItem = Data.TaggedEnum<{
 	}
 	ModCommand: { readonly title: string; readonly url: string; readonly name: string }
 	RunAction: { readonly action: Action; readonly title: string }
+	/** An installed extension, whose button's action Enter runs, as Arc's "Extension: <name>" row. */
+	RunExtension: { readonly extension: Extension }
 }>
 export const PaletteItem = Data.taggedEnum<PaletteItem>()
 
@@ -241,11 +254,94 @@ export const archiveMatches = (tabs: ReadonlyArray<ArchivedTab>, query: string):
 		: rank(tabs, (tab) => best(fuzzyScore(text, titleOf(tab)), fuzzyScore(text, bareUrl(tab.url))))
 }
 
+/** What the palette knows besides the browser, the history and the query. */
+export interface PaletteContext {
+	/** Now, in ms since the epoch, which pages visited lately rise by; `null` to rank by the text alone. */
+	readonly now: number | null
+	/** What the palette is narrowed to, or `null` for everything. */
+	readonly scope: PaletteScope | null
+	/** The user's site searches and shortcuts, which their keywords name. */
+	readonly keywords: ReadonlyArray<SiteSearch>
+}
+
+const UNSCOPED: PaletteContext = { now: null, scope: null, keywords: [] }
+
+/** The tab's or page's title or address, as well as the text matches either. */
+const pageScore = (text: string, page: { readonly title: string; readonly url: string }) =>
+	best(fuzzyScore(text, page.title === "" ? page.url : page.title), fuzzyScore(text, bareUrl(page.url)))
+
+/** How long ago `at` was, or `null` without a clock or a time. */
+const ageOf = (now: number | null, at: number | undefined) =>
+	now === null || at === undefined ? null : Math.max(0, now - at)
+
+/** Actions that only open the palette it is already in: Arc's Actions scope leaves them out. */
+const REOPENS_THE_PALETTE: ReadonlySet<ActionId> = new Set(["NewTab", "OpenLocation"])
+
+/** The palette narrowed to one scope: this profile's tabs, the actions, or a site's search. */
+const scopedSections = (
+	text: string,
+	scope: PaletteScope,
+	others: ReadonlyArray<Tab>,
+	actions: ReadonlyArray<Extract<PaletteItem, { _tag: "RunAction" }>>,
+	extensions: ReadonlyArray<Extract<PaletteItem, { _tag: "RunExtension" }>>,
+): Array<PaletteSection> =>
+	Match.valueTags(scope, {
+		Tabs: () =>
+			section(
+				"Open Tabs",
+				rankTabScope(
+					others.map((tab) => ({
+						item: tab,
+						score: text === "" ? 0 : pageScore(text, { title: titleOf(tab), url: tab.url }),
+						lastShown: tab.lastShown ?? null,
+					})),
+					text !== "",
+				).map((tab) => PaletteItem.SwitchTab({ tab })),
+			),
+		Actions: () =>
+			section(
+				"Actions",
+				rankActionScope(
+					[
+						...actions.filter(({ action }) => !REOPENS_THE_PALETTE.has(action.id)),
+						...extensions,
+					].map((item) => ({ item, score: nameScore(text, item), uses: 0 })),
+					text !== "",
+				),
+			),
+		Site: ({ site }) =>
+			text === ""
+				? []
+				: section(site.name, [
+						PaletteItem.SiteSearch({ site, input: text, url: siteSearchUrl(site, text) }),
+					]),
+	})
+
+type Command = Extract<PaletteItem, { _tag: "RunAction" | "RunExtension" }>
+
+/** How well the text names a command: by its title, its plain name or, less well, a word it goes by. */
+const nameScore: (text: string, item: Command) => number | null = (text, item) => {
+	if (text === "") return 0
+	if (item._tag === "RunExtension") {
+		return best(fuzzyScore(text, item.extension.name), fuzzyScore(text, extensionTitle(item.extension)))
+	}
+	const keyword = best(...(KEYWORDS.get(item.action.id) ?? []).map((each) => fuzzyScore(text, each)))
+	return best(
+		fuzzyScore(text, item.title),
+		fuzzyScore(text, item.action.title),
+		keyword === null ? null : keyword - KEYWORD_PENALTY,
+	)
+}
+
+/** An extension's row, as Arc words it. */
+export const extensionTitle = (extension: Extension): string => `Extension: ${extension.name}`
+
 export const paletteSections = (
 	browser: BrowserState,
 	history: History,
 	query: string,
 	completion: Completion | null = null,
+	context: PaletteContext = UNSCOPED,
 ): Array<PaletteSection> => {
 	const text = query.trim()
 	// Opening beside the page (⌃⇧=), the tabs are those that can join it, and actions have no place.
@@ -259,6 +355,11 @@ export const paletteSections = (
 		: ACTIONS.filter((action) => actionAvailable(action.id, browser)).map((action) =>
 				PaletteItem.RunAction({ action, title: actionTitle(action, browser) }),
 			)
+	// Extensions run as actions do, so they too have no place beside the page.
+	const extensions = splitting
+		? []
+		: browser.extensions.map((extension) => PaletteItem.RunExtension({ extension }))
+	if (context.scope !== null) return scopedSections(text, context.scope, others, actions, extensions)
 	const suggestions = [
 		...section(
 			"Open Tabs",
@@ -276,39 +377,64 @@ export const paletteSections = (
 		return [{ title: "Go to", items: [PaletteItem.Go({ input: text, url: text })] }, ...suggestions]
 	}
 	const url = resolveInput(text, browser.searchEngine)
-	const tabs = ranked(others, (tab) =>
-		best(fuzzyScore(text, titleOf(tab)), fuzzyScore(text, bareUrl(tab.url))),
-	)
-	// A tab that is open again need not be offered from the Archive too.
-	const openUrls = new Set(browser.tabs.map((tab) => tab.url))
+	const lately = (at: number | undefined) => recencyBoost(ageOf(context.now, at))
+	const lifted = (score: number | null, at: number | undefined) =>
+		score === null ? null : score + lately(at)
+	// Every open tab, the active one too, keeps its page's row from the Archive and the history, so Enter
+	// switches to it; one the text does not match still takes the row of its page that the text does.
+	const offered = new Set(others.map((tab) => tab.id))
+	const open = browser.tabs.filter((tab) => offered.has(tab.id) || tab.id === browser.activeTabId)
 	// An archived tab comes back as a tab of its own, not beside the page.
-	const archived = splitting
-		? []
-		: ranked(
-				browser.archive.tabs.filter((tab) => !openUrls.has(tab.url)),
-				(tab) => best(fuzzyScore(text, titleOf(tab)), fuzzyScore(text, bareUrl(tab.url))),
-			)
-	// Nor from the history, which also has every page an open or archived tab is on.
-	// Opening beside the page, the Archive is left out, so the history offers those pages instead.
-	const shown = new Set([...openUrls, ...(splitting ? [] : browser.archive.tabs.map((tab) => tab.url))])
-	const visited = ranked(
-		history.filter((entry) => !shown.has(entry.url)),
-		(entry) => best(fuzzyScore(text, entry.title), fuzzyScore(text, bareUrl(entry.url))),
+	const archive = splitting ? [] : browser.archive.tabs
+	const rows = [
+		...open.map((tab) => ({
+			keys: dedupeKeys(tab.url, titleOf(tab)),
+			score: lifted(pageScore(text, { title: titleOf(tab), url: tab.url }), tab.lastShown) ?? -Infinity,
+			priority: 2,
+		})),
+		...archive.map((tab) => ({
+			keys: dedupeKeys(tab.url, titleOf(tab)),
+			score: pageScore(text, { title: titleOf(tab), url: tab.url }) ?? -Infinity,
+			priority: 1,
+		})),
+		...history.map((entry) => ({
+			keys: dedupeKeys(entry.url, entry.title),
+			score: lifted(pageScore(text, entry), entry.lastVisit) ?? -Infinity,
+			priority: 0,
+		})),
+	]
+	const tabs: Array<Ranked<Tab>> = []
+	const archived: Array<Ranked<ArchivedTab>> = []
+	const visited: Array<Ranked<History[number]>> = []
+	for (const { index, score } of keptRows(rows)) {
+		if (score === -Infinity) continue
+		const tab = open[index]
+		if (tab !== undefined) {
+			if (offered.has(tab.id)) tabs.push({ item: tab, score })
+			continue
+		}
+		const archivedTab = archive[index - open.length]
+		if (archivedTab !== undefined) {
+			archived.push({ item: archivedTab, score })
+			continue
+		}
+		const entry = history[index - open.length - archive.length]
+		if (entry !== undefined) visited.push({ item: entry, score })
+	}
+	const byScore = <A>(a: Ranked<A>, b: Ranked<A>) => b.score - a.score
+	tabs.sort(byScore)
+	archived.sort(byScore)
+	visited.sort(byScore)
+	const matched: Array<Ranked<Command>> = ranked<Command>([...actions, ...extensions], (item) =>
+		nameScore(text, item),
 	)
-	const keywordScore = (id: ActionId) =>
-		best(...(KEYWORDS.get(id) ?? []).map((keyword) => fuzzyScore(text, keyword)))
-	const matched = ranked(actions, ({ action, title }) => {
-		const keyword = keywordScore(action.id)
-		return best(
-			fuzzyScore(text, title),
-			fuzzyScore(text, action.title),
-			keyword === null ? null : keyword - KEYWORD_PENALTY,
-		)
-	})
+	const shortcut = keywordShortcut(text, context.keywords)
 	const typed =
-		url === searchUrl(browser.searchEngine, text)
-			? PaletteItem.Search({ input: text })
-			: PaletteItem.Go({ input: text, url })
+		shortcut !== null
+			? PaletteItem.Shortcut({ site: shortcut, url: shortcut.template.trim() })
+			: url === searchUrl(browser.searchEngine, text)
+				? PaletteItem.Search({ input: text })
+				: PaletteItem.Go({ input: text, url })
 	// The completion goes first, as Enter takes it; what was typed alone, below it.
 	const goTo: PaletteSection =
 		completion === null
@@ -383,6 +509,7 @@ export const paletteSections = (
 	const top = matched[0]?.item
 	if (
 		top !== undefined &&
+		top._tag === "RunAction" &&
 		typed._tag === "Search" &&
 		completion === null &&
 		inlineCompletion(history, browser.tabs, text) === null &&

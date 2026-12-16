@@ -923,6 +923,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								favicon: iconUrl(open.pin.favicon, open.profile.session),
 							},
 				away: zone !== "Today" && !atPin(open.pin, urlOf(open)),
+				lastShown: open.lastShown,
 			}
 		}
 
