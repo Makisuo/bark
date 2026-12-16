@@ -41,6 +41,7 @@ export const wordsOf = ({ kind, zoom, site }: ToastState): { readonly glyph: Gly
 		Match.when("OpeningWebKit", () => ({ glyph: "expand" as const, text: "Opening in WebKit…" })),
 		Match.when("CopiedUrl", () => ({ glyph: "link" as const, text: "Copied URL" })),
 		Match.when("CopiedMarkdownUrl", () => ({ glyph: "link" as const, text: "Copied URL as Markdown" })),
+		Match.when("CopiedLinks", () => ({ glyph: "link" as const, text: "Copied Links" })),
 		Match.when("CopiedScreenshot", () => ({
 			glyph: "camera" as const,
 			text: "Copied and Saved Screenshot",

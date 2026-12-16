@@ -8,6 +8,19 @@ right-click one for its menu. A Favorite or Pinned tab can be given its own name
 its menu (or by double-clicking a Pinned tab), shown in place of its page's title and saved with it in
 `sidebar.json` (`name`); Enter keeps it, Escape the old one, and an empty name goes back to the page's
 title, as does moving the tab to Today. Drag the sidebar's edge to resize it (double-click for the default width).
+
+### Picking several tabs
+
+As in Arc, ⌘-click a Pinned or Today tab to pick it as well as the open one, and ⇧-click to pick every row
+from the last one picked to it. ⌘-click a picked tab to let it go. Picked rows are lit, and they go
+together: drag one and the others follow, in the sidebar's order, each with its split, into Today, Pinned
+or a folder. Right-click one of them for their shared menu: **Copy Links** (one per line), **Open in
+Split View** (while none is in a split, and dimmed past four), **Duplicate**, **Move to ▸** another
+profile, **New Folder with N Items** (in the first Pinned pick's place, or at the top of Pinned) and
+**Archive Tabs**, Pinned ones too. Escape or a plain click lets the picks go, as does going to another
+profile; a tab that is closed, archived, moved away or put in a split leaves them by itself. Favorites
+are not picked: ⌘-click one to open it.
+
 Shortcuts: ⌘S slides the sidebar away, ⌘D pins or unpins the tab, ⇧⌘C copies its URL (⌥⇧⌘C as a
 Markdown link) and says so in a toast at the page's foot, ⇧⌘2 copies a screenshot of it, ⌘1 to ⌘8 go to the
 tab at that place (⌘9 to the last), and ⌃1 to ⌃9 to the profile at that place. As in Arc and Chrome, ⇧⌘R

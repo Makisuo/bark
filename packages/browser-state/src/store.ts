@@ -42,7 +42,11 @@ type Draft = { -readonly [K in keyof SidebarState]: SidebarState[K] }
 export type BrowserAction =
 	| { _tag: "Insert"; id: TabId; zone: TabZone; index: number }
 	| { _tag: "Select"; id: TabId }
-	| { _tag: "Move"; id: TabId; zone: TabZone; index: number }
+	/**
+	 * Moves `ids` (one tab, or several picked with ⌘/⇧-click, in sidebar order) next to each other into
+	 * `zone`, before the tab now at `index` among the zone's tabs that are not moving. Each takes its split.
+	 */
+	| { _tag: "Move"; ids: ReadonlyArray<TabId>; zone: TabZone; index: number }
 	| { _tag: "SetPinned"; tree: PinnedTree; pin?: ReadonlyArray<TabId> }
 	| { _tag: "SyncPins"; tree: PinnedTree; removed: ReadonlySet<TabId> }
 	| { _tag: "Split"; id: TabId; side: SplitSide; splitId: SplitId }
@@ -149,10 +153,16 @@ const leaveSplit = (owner: Draft, id: TabId) => {
 	if (zone !== undefined) owner.order = gatherTabs(owner.order, rest, zone, first, withZone)
 }
 
-const move = (owner: Draft, { id, zone, index }: Extract<BrowserAction, { _tag: "Move" }>) => {
-	if (zoneOf(owner, id) === undefined) return
-	if (zone === "Favorite") leaveSplit(owner, id)
-	const together = owner.splits.find((split) => split.tabs.includes(id))?.tabs ?? [id]
+const move = (owner: Draft, { ids, zone, index }: Extract<BrowserAction, { _tag: "Move" }>) => {
+	const known = ids.filter((id) => zoneOf(owner, id) !== undefined)
+	if (known.length === 0) return
+	if (zone === "Favorite") for (const id of known) leaveSplit(owner, id)
+	// Each tab takes its split along, the split's tabs in their order where the first of them is picked.
+	const together = [
+		...new Set(
+			known.flatMap((id) => owner.splits.find((split) => split.tabs.includes(id))?.tabs ?? [id]),
+		),
+	]
 	const pinnedIds = (order: ReadonlyArray<Placed>) =>
 		order.flatMap((placed) => (placed.zone === "Pinned" ? [placed.id] : [])).join(" ")
 	const next = moveTabs(owner.order, together, zone, index, withZone)
@@ -163,7 +173,11 @@ const move = (owner: Draft, { id, zone, index }: Extract<BrowserAction, { _tag: 
 	owner.order = next
 	// A split goes where one tab would, as one.
 	const lead = together[0]
-	if (replaced && together.length > 1 && lead !== undefined) placeSplitInTree(owner, together, lead)
+	const oneSplit = owner.splits.some(
+		(split) => split.tabs.length === together.length && split.tabs.every((tab) => together.includes(tab)),
+	)
+	if (replaced && together.length > 1 && lead !== undefined && oneSplit)
+		placeSplitInTree(owner, together, lead)
 	settlePinned(owner)
 }
 const splitTab = (profile: Draft, { id, side, splitId }: Extract<BrowserAction, { _tag: "Split" }>) => {

@@ -12,6 +12,8 @@ export const ToastKind = Schema.Literals([
 	"OpeningWebKit",
 	"CopiedUrl",
 	"CopiedMarkdownUrl",
+	/** The links of the tabs picked in the sidebar, one per line (their menu's Copy Links). */
+	"CopiedLinks",
 	"CopiedScreenshot",
 	"ClearedCache",
 	"SentFeedback",

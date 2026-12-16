@@ -32,6 +32,12 @@ export const AppMessage = UiSchema.TaggedEnum({
 	ClickedPinnedExtension: { id: Schema.String },
 	CompletedMeasurePinnedExtension: { id: Schema.String, anchor: Schema.NullOr(Rect) },
 	ClickedTab: { id: TabId },
+	/** ⌘-click on a tab: picks it or lets it go, with the open tab picked too when picking starts. */
+	CommandClickedTab: { id: TabId },
+	/** ⇧-click on a tab: picks every row from the last one picked to it. */
+	ShiftClickedTab: { id: TabId },
+	/** Escape while tabs are picked, which lets them go. */
+	PressedEscapeWithPicks: {},
 	ExpiredSelecting: {},
 	ClickedCloseTab: { id: TabId },
 	ClickedRemoveTab: { id: TabId },
@@ -176,6 +182,11 @@ export const AppModel = Schema.Struct({
 	 * icon and "Back to Pinned URL" under its title, as Arc's does.
 	 */
 	pinHover: Schema.NullOr(TabId),
+	/**
+	 * The Pinned and Today tabs picked with ⌘-click and ⇧-click (`picks.ts`), which drag together and share
+	 * one menu, and the row a ⇧-click extends from.
+	 */
+	picks: Schema.Struct({ ids: Schema.Array(TabId), anchor: Schema.NullOr(TabId) }),
 })
 
 export type AppModel = typeof AppModel.Type

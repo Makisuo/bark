@@ -376,6 +376,8 @@ export const dressTab = ({ tag, classes, has, inside, closest, tint, light }: Pa
 		attrs.fades = "1"
 		if (!has("split-row") && !has("live-folder-item")) attrs.hot = "1"
 		if (has("drop-onto")) Object.assign(attrs, dropTarget(ink))
+		// `.tab.picked`: one of the rows picked with ⌘/⇧-click, lit short of the open one's card.
+		else if (has("picked") && !has("active")) attrs.fill = ink("accent") + "@0.12"
 	}
 	if (has("split-part")) {
 		attrs.hot = attrs.shrink = "1"

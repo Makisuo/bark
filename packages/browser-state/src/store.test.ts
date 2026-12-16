@@ -54,7 +54,7 @@ describe("Profile browser state", () => {
 	})
 	it("preserves a pin moved into a Today split", () => {
 		const { store, changes } = seeded()
-		store.dispatch({ _tag: "Move", id: third, zone: "Pinned", index: 0 })
+		store.dispatch({ _tag: "Move", ids: [third], zone: "Pinned", index: 0 })
 		const before = store.state
 		store.dispatch({ _tag: "Split", id: third, side: "Right", splitId })
 		expect(changes.at(-1)?.pinsBefore).toBe(before)
@@ -62,7 +62,7 @@ describe("Profile browser state", () => {
 	})
 	it("preserves the pinned row when closing only its page", () => {
 		const { store } = seeded()
-		store.dispatch({ _tag: "Move", id: first, zone: "Pinned", index: 0 })
+		store.dispatch({ _tag: "Move", ids: [first], zone: "Pinned", index: 0 })
 		store.dispatch({ _tag: "Close", id: first, keep: true })
 		expect(tabsOf(store.state.pinnedTree)).toEqual([first])
 		expect(store.state.activeTabId).toBe(second)
@@ -111,5 +111,17 @@ describe("Profile browser state", () => {
 		store.dispatch({ _tag: "Split", id: second, side: "Right", splitId })
 		store.dispatch({ _tag: "Close", id: first, keep: true, next: null })
 		expect(store.state.activeTabId).toBe(second)
+	})
+	it("moves several picked tabs next to each other, each with its split", () => {
+		const { store } = seeded()
+		const fourth = TabId.make("d")
+		store.dispatch({ _tag: "Insert", id: fourth, zone: "Today", index: Infinity })
+		store.dispatch({ _tag: "Split", id: second, side: "Right", splitId })
+		const order = () => store.state.order.map((row) => `${row.zone}:${row.id}`)
+		expect(order()).toEqual(["Today:a", "Today:b", "Today:c", "Today:d"])
+		store.dispatch({ _tag: "Move", ids: [fourth, first], zone: "Pinned", index: 0 })
+		expect(order()).toEqual(["Pinned:d", "Pinned:a", "Pinned:b", "Today:c"])
+		expect(store.state.splits[0]?.tabs).toEqual([first, second])
+		expect(tabsOf(store.state.pinnedTree)).toEqual([fourth, first, second])
 	})
 })

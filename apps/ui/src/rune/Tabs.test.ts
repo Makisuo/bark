@@ -67,6 +67,13 @@ it("raises the open tab as a card with no hover of its own, and tints its close 
 	expect(compute(part("tab drop-after", "li")).attrs.after).toBe("6 - 6 -2 - 2 1 ink-accent")
 })
 
+it("lights a picked row short of the open tab's card", () => {
+	const compute = compileStyles(environment)
+	expect(compute(part("tab picked", "li")).attrs.fill).toBe("ink-accent@0.12")
+	expect(compute(part("tab active picked", "li")).attrs.fill).toBe("ink-card")
+	expect(compute(part("tab", "li")).attrs.fill).toBeUndefined()
+})
+
 it("shows a press on a row's button over the row's hover, and none on the open tab's card", () => {
 	const compute = compileStyles(environment)
 	const pressed = "ink-pressed@0.48|ink-pressed@0.35"

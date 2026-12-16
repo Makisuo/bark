@@ -36,6 +36,19 @@ export const droppedOn = (data: Readonly<Record<string, string>>, slot: DropSlot
 	return undefined
 }
 
+/**
+ * A click on a tab's button: a plain one selects it, ⌘ picks it or lets it go, and ⇧ picks the rows up to it
+ * (`picks.ts`).
+ */
+const clickedTab =
+	(id: TabId) =>
+	({ meta, shift }: { readonly meta: boolean; readonly shift: boolean }) =>
+		meta
+			? AppMessage.CommandClickedTab({ id })
+			: shift
+				? AppMessage.ShiftClickedTab({ id })
+				: AppMessage.ClickedTab({ id })
+
 /** Enter and Escape in a name being typed, unless they are an input method's, which is composing. */
 export const nameKey =
 	(pressedEnter: AppMessage, pressedEscape: AppMessage) =>
@@ -187,6 +200,8 @@ export interface Pane {
 	readonly driving: ReadonlyArray<TabId>
 	/** Every split, each drawn as one row where its first tab is. */
 	readonly splits: ReadonlyArray<Split>
+	/** The tabs picked with ⌘/⇧-click, in the active pane, drawn lit as the open one is. */
+	readonly picks: ReadonlyArray<TabId>
 }
 
 /**
@@ -198,6 +213,7 @@ export interface Pane {
 const rowDeps = (tab: Tab, pane: Pane, drop: string | false, index: number) => [
 	index,
 	tab.id === pane.activeTabId,
+	pane.picks.includes(tab.id),
 	tab.id === pane.renamingTab && `edit:${pane.tabName ?? ""}`,
 	tab.id === pane.pinHover,
 	drivenOf(pane, tab),
@@ -244,7 +260,7 @@ const FavoriteTileOf = (h: H, tab: Tab, index: number, pane: Pane, drop: string 
 				"aria-current": tab.id === pane.activeTabId ? "page" : undefined,
 			})
 			.attr("data-select-tab", tab.id)
-			.on("click", AppMessage.ClickedTab({ id: tab.id }))
+			.on("click", clickedTab(tab.id))
 			.children(Favicon(h, tab)),
 	)
 }
@@ -300,17 +316,20 @@ const TabRowOf = (h: H, tab: Tab, pane: Pane, drop: string | false, slotAt: (box
 			.class(
 				"tab",
 				tab.id === pane.activeTabId && "active",
+				pane.picks.includes(tab.id) && "picked",
 				drivenOf(pane, tab) && "driven",
 				tab.loading && "loading",
 				drop,
 			),
 		tab,
 		slotAt,
-	).children(
-		...(pane.renamingTab === tab.id
-			? [h.span.class("tab-rename").children(Favicon(h, tab), TabNameField(h, tab, pane.tabName))]
-			: TabRowContent(h, tab, pane)),
 	)
+		.attr("data-picked", pane.picks.includes(tab.id) ? "true" : undefined)
+		.children(
+			...(pane.renamingTab === tab.id
+				? [h.span.class("tab-rename").children(Favicon(h, tab), TabNameField(h, tab, pane.tabName))]
+				: TabRowContent(h, tab, pane)),
+		)
 
 /**
  * What a tab row's close button does, as Arc's (RE § "Closing and pinned tabs, recorded"): a Pinned tab
@@ -336,7 +355,7 @@ const TabRowContent = (h: H, tab: Tab, pane: Pane) => {
 			.class("tab-select", pin !== null && "away")
 			.attrs({ title: tab.url, "aria-current": active ? "page" : undefined })
 			.attr("data-select-tab", tab.id)
-			.on("click", AppMessage.ClickedTab({ id: tab.id }))
+			.on("click", clickedTab(tab.id))
 			.on("dblclick", () =>
 				tab.zone === "Pinned" ? AppMessage.DoubleClickedTab({ id: tab.id }) : undefined,
 			)

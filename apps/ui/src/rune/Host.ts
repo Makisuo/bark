@@ -677,7 +677,8 @@ export const runeHost = (
 		if (kind === "click") {
 			const tab = target.attrs.get("data-select-tab")
 			const profile = target.attrs.get("data-select-profile")
-			if (tab !== undefined) {
+			// A ⌘- or ⇧-click picks the tab rather than going to it (`picks.ts`): the UI decides.
+			if (tab !== undefined && !(meta || shift)) {
 				send(ShellCommand.cases.SelectTab.make({ id: TabId.make(tab) }))
 				handled = true
 			} else if (profile !== undefined) {

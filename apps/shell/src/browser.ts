@@ -1485,19 +1485,28 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Within Pinned it lands beside the tab before it, in that tab's folder. A Favorite is never in a
 		 * split, so a tab made one leaves its split instead.
 		 */
-		const move = (id: TabId, zone: TabZone, index: number) => {
+		/**
+		 * Moves `id` into `zone` before the tab now at `index` there. With `picks` (the tabs picked with it in
+		 * the sidebar, in their order), every one of them in the tab's profile goes along, next to each other.
+		 */
+		const move = (id: TabId, zone: TabZone, index: number, picks: ReadonlyArray<TabId> = [id]) => {
 			const open = tabs.get(id)
 			const owner = open?.profile
 			if (open === undefined || owner === undefined) return
-			// A Favorite or Pinned tab put in Today starts its time there now, not when it was last seen, and
-			// goes back to its page's title.
-			if (zone === "Today" && placeOf(id)?.zone !== "Today") {
-				open.lastShown = clock.currentTimeMillisUnsafe()
-				open.name = null
-				if (renamingTab === id) renamingTab = null
+			const moving = picks.includes(id)
+				? picks.filter((each) => tabs.get(each)?.profile === owner)
+				: [id]
+			for (const each of moving) {
+				// A Favorite or Pinned tab put in Today starts its time there now, not when it was last seen,
+				// and goes back to its page's title.
+				const tab = tabs.get(each)
+				if (tab === undefined || zone !== "Today" || placeOf(each)?.zone === "Today") continue
+				tab.lastShown = clock.currentTimeMillisUnsafe()
+				tab.name = null
+				if (renamingTab === each) renamingTab = null
 			}
 
-			owner.dispatch({ _tag: "Move", id, zone, index })
+			owner.dispatch({ _tag: "Move", ids: moving, zone, index })
 			if (owner === profile) showTabs()
 			publish()
 		}
@@ -1520,12 +1529,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Pins the tab into `folder` (the top for `null`) before the child at `index` there, counted without
 		 * the tab itself; a tab already Pinned moves there. A folder of another profile leaves it be.
 		 */
-		const movePinnedTab = (id: TabId, folder: FolderId | null, index: number) => {
+		const movePinnedTab = (
+			id: TabId,
+			folder: FolderId | null,
+			index: number,
+			picks: ReadonlyArray<TabId> = [id],
+		) => {
 			const owner = tabs.get(id)?.profile
 			if (owner === undefined) return
 			if (folder !== null && findFolder(owner.pinnedTree, folder) === undefined) return
-			// A split goes as one, its tabs one after another.
-			const together = splitWith(id)?.tabs ?? [id]
+			// Each tab takes its split, as one, its tabs one after another; picked tabs go in their order.
+			const chosen = picks.includes(id)
+				? picks.filter((each) => tabs.get(each)?.profile === owner)
+				: [id]
+			const together = [...new Set(chosen.flatMap((each) => splitWith(each)?.tabs ?? [each]))]
 			changePinned(
 				owner,
 				(tree) =>
@@ -3750,6 +3767,105 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			)
 		}
 
+		/**
+		 * The menu on a tab that is one of several picked with ⌘/⇧-click, as Arc's (Cra's PickedTabsMenu):
+		 * every row acts on all the picks in the clicked tab's profile, in sidebar order. Open in Split View
+		 * shows while none of them is in a split already and dims past four panes; Favorites stay out of it.
+		 */
+		const pickedTabsMenu = (id: TabId, picks: ReadonlyArray<TabId>, x: number, y: number) => {
+			const owner = tabs.get(id)?.profile
+			if (owner === undefined) return
+			const picked = picks.flatMap((each) => {
+				const open = tabs.get(each)
+				return open === undefined || open.profile !== owner ? [] : [open]
+			})
+			const ids = picked.map((open) => open.id)
+			const count = ids.length
+			const others = owner.private ? [] : profiles.filter((each) => each !== owner && !each.private)
+			const inSplit = ids.some((each) => splitWith(each) !== undefined)
+			const splittable = owner === profile && ids.every((each) => placeOf(each)?.zone !== "Favorite")
+			const tree = owner.pinnedTree
+			const firstPinned = ids.find((each) => placeOf(each)?.zone === "Pinned")
+			showMenu(
+				"Tabs",
+				[
+					MenuItem.Action({
+						label: "Copy Links",
+						run: () => {
+							desktop.writeText(picked.map(urlOf).join("\n"))
+							showToast("CopiedLinks")
+						},
+					}),
+					MenuItem.Separator(),
+					...(inSplit || !splittable
+						? []
+						: [
+								MenuItem.Action({
+									label: "Open in Split View",
+									enabled: count <= MAX_SPLIT_TABS,
+									run: () => {
+										const [lead, ...rest] = ids
+										if (lead === undefined) return
+										select(lead)
+										for (const each of rest) splitWithTab(each, "Right")
+									},
+								}),
+							]),
+					MenuItem.Action({
+						label: "Duplicate",
+						run: () => {
+							for (const open of picked) openTab(owner, urlOf(open), false, "Today")
+						},
+					}),
+					...(others.length === 0
+						? []
+						: [
+								MenuItem.Submenu({
+									label: "Move to",
+									items: others.map((other) =>
+										MenuItem.Action({
+											label: other.name,
+											run: () => {
+												for (const open of picked) {
+													openTab(other, urlOf(open), false, "Today")
+													// Moved, not closed: ⇧⌘T would bring it back twice.
+													close(open.id, false)
+												}
+											},
+										}),
+									),
+								}),
+							]),
+					MenuItem.Action({
+						label: `New Folder with ${count} Items`,
+						run: () => {
+							// In the first Pinned pick's place, or at the top of Pinned; a split's tabs go too.
+							const parent =
+								firstPinned === undefined ? null : (parentOf(tree, firstPinned) ?? null)
+							const siblings =
+								parent === null ? tree : (findFolder(tree, parent)?.children ?? [])
+							const at =
+								firstPinned === undefined
+									? 0
+									: siblings.findIndex((node) => node.id === firstPinned)
+							const together = [
+								...new Set(ids.flatMap((each) => splitWith(each)?.tabs ?? [each])),
+							]
+							createFolder(owner, parent, Math.max(0, at), together)
+						},
+					}),
+					MenuItem.Separator(),
+					// As Arc's: every pick, Pinned ones too, without asking.
+					MenuItem.Action({
+						label: "Archive Tabs",
+						run: () => archive(owner, ids, "Archived", true),
+					}),
+				],
+				x,
+				y,
+			)
+		}
+
 		const changeHistory = (owner: Profile, history: ReadonlyArray<HistoryEntry>) => {
 			// The Private profile keeps no history, not even in memory.
 			if (history === owner.history || owner.private) return
@@ -5434,9 +5550,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						open.view.page.focus()
 					}
 				},
-				MoveTab: ({ id, zone, index }) => move(id, zone, index),
+				MoveTab: ({ id, zone, index, picks }) => move(id, zone, index, picks),
 				RunAction: ({ id }) => runUserAction(id, "Ui", true),
-				MovePinnedTab: ({ id, folder, index }) => movePinnedTab(id, folder, index),
+				MovePinnedTab: ({ id, folder, index, picks }) => movePinnedTab(id, folder, index, picks),
 				MoveFolder: ({ id, parent, index }) => moveFolder(id, parent, index),
 				CreateFolder: ({ at, add }) => createFolderAt(at, add),
 				ToggleFolderCollapsed: ({ id }) => toggleFolderCollapsed(id),
@@ -5509,7 +5625,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				RenameProfile: ({ id, name }) => renameProfile(id, name),
 				EditProfile: ({ id, x, y }) => editProfile(id, x, y),
 				ShowNewMenu: ({ anchor }) => toggleOverlay(Overlay.cases.NewMenu.make({ anchor })),
-				ShowTabMenu: ({ id, x, y }) => tabMenu(id, x, y),
+				ShowTabMenu: ({ id, x, y, picks }) =>
+					picks !== undefined && picks.length > 1 && picks.includes(id)
+						? pickedTabsMenu(id, picks, x, y)
+						: tabMenu(id, x, y),
 				ShowSiteMenu: ({ x, y }) => siteMenu(x, y),
 				SelectTheme: ({ id }) => changeThemes(selectTheme(themes, id)),
 				EditTheme: ({ backdrop }) => changeThemes(editActiveTheme(themes, backdrop, newThemeId())),

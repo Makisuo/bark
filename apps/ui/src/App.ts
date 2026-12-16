@@ -40,12 +40,13 @@ import {
 	updateShown,
 } from "@bark/protocol"
 import { Command, Component, Subscription } from "@effect/ui"
-import { HtmlCommand } from "@effect/ui/html"
+import { HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Effect, Layer, Match, Option, Stream } from "effect"
 import { Favicon, type Glyph, Icon, ProfileMark } from "./Icon.ts"
 import { CHECK_MS } from "./motion.ts"
 import { silent } from "./overlay-exit.ts"
-import { Dragged, DropSlot, pinnedIndex, type PinnedRow, pinnedTree, sameSlot } from "./pinned.ts"
+import { Dragged, DropSlot, pinnedIndex, type PinnedRow, pinnedTree, sameSlot, shownTabs } from "./pinned.ts"
+import { keptPicks, NO_PICKS, pick, pickedWith } from "./picks.ts"
 import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { SELECTING_MS, selectsAhead, stillSelecting, withActive } from "./selection.ts"
@@ -171,15 +172,46 @@ const activePinned = (browser: BrowserState | null): ReadonlyArray<PinnedRow> =>
 			)
 
 /**
+ * The rows ⌘/⇧-click can pick, in the sidebar's order: the shown Pinned tabs and the Today tabs of the profile
+ * on screen, without a split's (a split's row draws no picks).
+ */
+const pickOrder = (browser: BrowserState | null): ReadonlyArray<TabId> => {
+	if (browser === null) return []
+	const split = new Set(browser.splits.flatMap((each) => each.tabs))
+	return [...shownTabs(activePinned(browser)), ...inZone(browser, "Today")].flatMap((tab) =>
+		split.has(tab.id) ? [] : [tab.id],
+	)
+}
+
+/** A ⌘- or ⇧-click on a tab: it picks the row, or, on a row that cannot be picked, selects it as a click. */
+const pickedTab = (mode: "Toggle" | "Range") =>
+	AppDef.update(mode === "Toggle" ? "CommandClickedTab" : "ShiftClickedTab", ($, { id }) => {
+		const order = pickOrder($.model.browser)
+		if (!order.includes(id)) return $.run(send(ShellCommand.cases.SelectTab.make({ id })))
+		return $.evolve({ picks: pick($.model.picks, order, $.model.browser?.activeTabId ?? null, id, mode) })
+	})
+
+/**
  * A dropped tab lands before the tab at `slot.index` in its zone or folder. The shell counts that index
  * among the other children there, so one moved down its own zone or folder lands one earlier. In Pinned
  * a tab dropped on a tab makes a folder of the two, and one dropped on a folder's header goes in first.
  */
 const dropped = AppDef.update("Dropped", ($, { item, slot }) => {
 	const cleared = $.evolve({ dragging: null, dropSlot: null })
+	const splits = $.model.browser?.splits ?? []
+	// A picked tab takes every pick along, each with its split, in the sidebar's order.
+	const picks =
+		item._tag === "Tab" ? pickedWith($.model.picks, pickOrder($.model.browser), item.id) : undefined
+	const withSplits = (ids: ReadonlyArray<TabId>) => [
+		...new Set(ids.flatMap((id) => splitOf(splits, id)?.tabs ?? [id])),
+	]
 	const moveTo = (folder: FolderId | null, index: number) =>
 		item._tag === "Tab"
-			? send(ShellCommand.cases.MovePinnedTab.make({ id: item.id, folder, index }))
+			? send(
+					picks === undefined
+						? ShellCommand.cases.MovePinnedTab.make({ id: item.id, folder, index })
+						: ShellCommand.cases.MovePinnedTab.make({ id: item.id, folder, index, picks }),
+				)
 			: send(ShellCommand.cases.MoveFolder.make({ id: item.id, parent: folder, index }))
 	return Match.valueTags(slot, {
 		Zone: ({ zone, index }) => {
@@ -187,19 +219,25 @@ const dropped = AppDef.update("Dropped", ($, { item, slot }) => {
 			const tabs = inZone($.model.browser, zone)
 			// A tab in a split takes the split along, except into Favorites, where it goes alone. The shell
 			// counts the index among the zone's tabs that are not moving.
-			const split = zone === "Favorite" ? undefined : splitOf($.model.browser?.splits ?? [], item.id)
-			const moving: ReadonlyArray<TabId> = split?.tabs ?? [item.id]
+			const lone = zone === "Favorite" ? [item.id] : withSplits([item.id])
+			const moving: ReadonlyArray<TabId> =
+				picks === undefined ? lone : zone === "Favorite" ? picks : withSplits(picks)
 			const from = tabs.findIndex((tab) => moving.includes(tab.id))
 			const at = tabs.slice(0, index).filter((tab) => !moving.includes(tab.id)).length
-			if (from === at && from !== -1) return cleared
-			return cleared.run(send(ShellCommand.cases.MoveTab.make({ id: item.id, zone, index: at })))
+			const inPlace = tabs.slice(from, from + moving.length).every((tab, i) => tab.id === moving[i])
+			if (from === at && from !== -1 && inPlace) return cleared
+			const moved = { id: item.id, zone, index: at }
+			return cleared.run(
+				send(
+					picks === undefined
+						? ShellCommand.cases.MoveTab.make(moved)
+						: ShellCommand.cases.MoveTab.make({ ...moved, picks }),
+				),
+			)
 		},
 		Pinned: ({ folder, index }) => {
 			// A split's tab moves the split, as one.
-			const moving =
-				item._tag === "Tab"
-					? (splitOf($.model.browser?.splits ?? [], item.id)?.tabs ?? [item.id])
-					: [item.id]
+			const moving = item._tag === "Tab" ? withSplits(picks ?? [item.id]) : [item.id]
 			const at = pinnedIndex(activePinned($.model.browser), folder, index, moving)
 			return at === null ? cleared : cleared.run(moveTo(folder, at))
 		},
@@ -281,6 +319,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		pinHover: active ? model.pinHover : null,
 		driving: model.browser?.agent.driving ?? [],
 		splits: model.browser?.splits ?? [],
+		picks: active ? model.picks.ids : [],
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
 	// The profile's name, just above Pinned, takes a drop as the top of Pinned: a tab carried up past the
@@ -643,6 +682,7 @@ const AppNoDeps = AppDef.make({
 		tabName: null,
 		renamedTab: null,
 		pinHover: null,
+		picks: NO_PICKS,
 	}),
 	update: {
 		// A new profile on screen slides in with its pane instead.
@@ -660,9 +700,14 @@ const AppNoDeps = AppDef.make({
 				state.tabs.some((tab) => tab.id === $.model.pinHover && tab.zone === "Pinned" && tab.away)
 					? $.model.pinHover
 					: null
+			// Picks belong to the profile on screen, and let go of tabs that left its list (`picks.ts`).
+			const picks =
+				$.model.browser?.activeProfileId === state.activeProfileId
+					? keptPicks($.model.picks, pickOrder(state))
+					: NO_PICKS
 			const evolved = dropped
-				? $.evolve({ browser: state, selecting, pinHover, dragging: null, dropSlot: null })
-				: $.evolve({ browser: state, selecting, pinHover })
+				? $.evolve({ browser: state, selecting, pinHover, picks, dragging: null, dropSlot: null })
+				: $.evolve({ browser: state, selecting, pinHover, picks })
 			const arranged =
 				$.model.browser !== null &&
 				$.model.browser.activeProfileId === state.activeProfileId &&
@@ -740,15 +785,21 @@ const AppNoDeps = AppDef.make({
 				),
 			),
 		// `SelectAtOnce` has sent the shell `SelectTab` already, from the click's own task.
+		// A plain click lets the picks go.
 		ClickedTab: ($, { id }) => {
 			const browser = $.model.browser
-			if (browser === null || !selectsAhead(browser, id)) return $.model
+			if (browser === null || !selectsAhead(browser, id)) return $.evolve({ picks: NO_PICKS })
 			// A click before the shell got to the last one is still ahead of the tab the shell has selected.
 			const from = $.model.selecting?.from ?? browser.activeTabId
-			return $.evolve({ browser: withActive(browser, id), selecting: { id, from } }).run(
-				ExpireSelecting.make({}),
-			)
+			return $.evolve({
+				browser: withActive(browser, id),
+				selecting: { id, from },
+				picks: NO_PICKS,
+			}).run(ExpireSelecting.make({}))
 		},
+		CommandClickedTab: pickedTab("Toggle"),
+		ShiftClickedTab: pickedTab("Range"),
+		PressedEscapeWithPicks: ($) => $.evolve({ picks: NO_PICKS }),
 		// The shell never said: what it last said stands (it went A and back before sending anything).
 		ExpiredSelecting: ($) => {
 			const { browser, selecting } = $.model
@@ -764,8 +815,14 @@ const AppNoDeps = AppDef.make({
 		LeftPinHome: ($, { id }) => ($.model.pinHover === id ? $.evolve({ pinHover: null }) : $.model),
 		ClickedTabSound: ($, { id }) => $.run(send(ShellCommand.cases.ToggleTabMuted.make({ id }))),
 		MiddleClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
-		RightClickedTab: ($, { id, x, y }) =>
-			$.run(send(ShellCommand.cases.ShowTabMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
+		// On one of several picks, the menu acts on them all; on any other row, on it alone, and the picks go.
+		RightClickedTab: ($, { id, x, y }) => {
+			const picks = pickedWith($.model.picks, pickOrder($.model.browser), id)
+			const at = { id, x: Math.round(x), y: Math.round(y) }
+			return picks === undefined
+				? $.evolve({ picks: NO_PICKS }).run(send(ShellCommand.cases.ShowTabMenu.make(at)))
+				: $.run(send(ShellCommand.cases.ShowTabMenu.make({ ...at, picks })))
+		},
 		ClickedNewTab: ($) => $.run(send(ShellCommand.cases.OpenPalette.make({ mode: "NewTab" }))),
 		ClickedReopenClosedTab: ($) => $.run(runAction("ReopenClosedTab")),
 		// The menu stands over the plus, so the shell is told where the plus is.
@@ -913,7 +970,12 @@ const AppNoDeps = AppDef.make({
 		CompletedMeasureBucket: ($, { anchor, expanded }) =>
 			$.run(send(ShellCommand.cases.OpenDownloads.make({ anchor, expanded }))),
 	},
-	subscriptions: () => [
+	subscriptions: ({ model }) => [
+		// Escape lets the picks go, wherever the keyboard is in the sidebar.
+		model.picks.ids.length > 0 &&
+			HtmlSubscription.onDocument("keydown", ({ key }) =>
+				key === "Escape" ? AppMessage.PressedEscapeWithPicks() : undefined,
+			),
 		Subscription.make(
 			"browserState",
 			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.states)).pipe(

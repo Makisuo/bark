@@ -53,13 +53,27 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** Loads the tab's page again: Try Again on a page that could not load, or Reload on one that crashed. */
 	ReloadTab: { id: TabId },
 	NavigateTab: { id: TabId, input: Schema.String },
-	/** Puts the tab in `zone` before the tab now at `index` in it, or at its end. */
-	MoveTab: { id: TabId, zone: TabZone, index: Schema.Int },
+	/**
+	 * Puts the tab in `zone` before the tab now at `index` in it, or at its end. With `picks`, the tabs
+	 * picked with ⌘/⇧-click it was dragged with, in sidebar order and itself among them, go together.
+	 */
+	MoveTab: {
+		id: TabId,
+		zone: TabZone,
+		index: Schema.Int,
+		picks: Schema.optionalKey(Schema.Array(TabId)),
+	},
 	/**
 	 * Pins the tab, or moves it within Pinned, into `folder` (the top for `null`) before the child now at
-	 * `index` there, tabs and folders counted together and the tab itself not counted.
+	 * `index` there, tabs and folders counted together and the tab itself not counted. With `picks`, as
+	 * `MoveTab`'s, every picked tab goes there in order, none of them counted.
 	 */
-	MovePinnedTab: { id: TabId, folder: Schema.NullOr(FolderId), index: Schema.Int },
+	MovePinnedTab: {
+		id: TabId,
+		folder: Schema.NullOr(FolderId),
+		index: Schema.Int,
+		picks: Schema.optionalKey(Schema.Array(TabId)),
+	},
 	/** Moves the folder, with what it holds, as `MovePinnedTab` moves a tab. Never into itself. */
 	MoveFolder: { id: FolderId, parent: Schema.NullOr(FolderId), index: Schema.Int },
 	/**
@@ -184,8 +198,16 @@ export const ShellCommand = Schema.TaggedUnion({
 	 * or closes it when it is open. An action run from it closes it.
 	 */
 	ShowNewMenu: { anchor: Rect },
-	/** Opens the tab's menu at `x`, `y`, where it was right-clicked. */
-	ShowTabMenu: { id: TabId, x: Schema.Int, y: Schema.Int },
+	/**
+	 * Opens the tab's menu at `x`, `y`, where it was right-clicked. With `picks`, the tabs picked with
+	 * ⌘/⇧-click in sidebar order (two or more, `id` among them), the menu acts on all of them, as Arc's does.
+	 */
+	ShowTabMenu: {
+		id: TabId,
+		x: Schema.Int,
+		y: Schema.Int,
+		picks: Schema.optionalKey(Schema.Array(TabId)),
+	},
 	/** Opens the rest of the active tab's site controls (site data, actual size) as a menu at `x`, `y`. */
 	ShowSiteMenu: { x: Schema.Int, y: Schema.Int },
 	SelectTheme: { id: ThemeId },
