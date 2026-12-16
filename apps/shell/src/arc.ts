@@ -122,9 +122,9 @@ const colorsOf = (info: unknown): ReadonlyArray<string> => {
 
 /**
  * Whether a tab saved at `url` comes over: any address it can be opened at again, web or not (a `file:`
- * page, an extension's page, Arc's own `arc:` pages, which open as nothing until visited). Left out is
- * what was never a page to keep (nothing, a blank or new tab page), what died with the browser that made
- * it (`blob:`), a bookmarklet (`javascript:`, which would run in whatever page it opened over), and
+ * page, an extension's page). Left out is what was never a page to keep (nothing, a blank or new tab
+ * page), what went with the browser that made it (`blob:`, and Arc's own `arc:` pages, which open as
+ * nothing in Bark), a bookmarklet (`javascript:`, which would run in whatever page it opened over), and
  * Bark's own `bark:` addresses, which an import, being another app's data, may not open.
  */
 export const keepsImportedAddress = (url: string): boolean => {
@@ -134,7 +134,7 @@ export const keepsImportedAddress = (url: string): boolean => {
 	const trimmed = url.replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\n\r]/g, "")
 	const address = trimmed.toLowerCase()
 	if (address === "" || /^about:(blank|newtab|home)([?#]|$)/.test(address)) return false
-	if (/^(blob|javascript|bark(-[a-z0-9+.-]+)?):/.test(address)) return false
+	if (/^(blob|arc|javascript|bark(-[a-z0-9+.-]+)?):/.test(address)) return false
 	const page = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)/.exec(address)
 	if (page === null || page[1] === "http" || page[1] === "https") return true
 	// A browser's own new tab page: chrome://newtab/, chrome://new-tab-page/, opera://startpage.

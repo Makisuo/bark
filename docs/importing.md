@@ -31,11 +31,11 @@ over what is ticked, in this order:
   in the profile stays where it is and the rest make the split; a split left with one tab is that tab,
   and one Arc kept with none is left out. Which pane had the focus in Arc is not kept: the import does not
   change the tab on screen.
-- A tab comes over whatever its address: a `file:` page, an extension's page or one of Arc's own pages too
-  (`keepsImportedAddress` in `apps/shell/src/arc.ts`). Left out is what is no page to keep (a blank or new
-  tab page), a `blob:` address, which went with Arc, a `javascript:` bookmarklet (read as the URL parser
-  reads it, so `java\nscript:` is one too), and Bark's own `bark:` and `bark-…:` addresses, which another app's
-  data may not open.
+- A pinned tab comes over at any address it can be opened at again, a `file:` page or an extension's page
+  too (`keepsImportedAddress` in `apps/shell/src/arc.ts`). Left out is what is no page to keep (a blank or
+  new tab page), what went with Arc (a `blob:` address, and Arc's own `arc:` pages, which open as nothing
+  in Bark), a `javascript:` bookmarklet (read as the URL parser reads it, so `java\nscript:` is one too), and
+  Bark's own `bark:` and `bark-…:` addresses, which another app's data may not open.
 
 The import keeps running if the sheet is closed; opening it again shows its progress.
 

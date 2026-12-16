@@ -303,7 +303,6 @@ describe("keepsImportedAddress", () => {
 		"https://example.com/",
 		"file:///Users/fixture/notes.html",
 		"chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html",
-		"arc://boosts",
 		"mailto:someone@example.com",
 		"http://newtab/",
 	])("keeps %s", (url) => expect(keepsImportedAddress(url)).toBe(true))
@@ -314,6 +313,7 @@ describe("keepsImportedAddress", () => {
 		"about:newtab",
 		"chrome://newtab/",
 		"blob:https://example.com/5b1e",
+		"arc://boosts",
 		"javascript:alert(1)",
 		"bark://settings",
 		"bark-widget://runtime/",

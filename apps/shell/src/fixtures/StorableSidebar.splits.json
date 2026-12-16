@@ -80,7 +80,8 @@
 							"work-lonely",
 							"work-file",
 							"work-ext",
-							"work-blob"
+							"work-blob",
+							"work-arc"
 						],
 						"isUnread": false,
 						"originatingDevice": "FIXTURE",
@@ -341,6 +342,24 @@
 							"tab": {
 								"savedURL": "blob:https://example.com/5b1e",
 								"savedTitle": "A download preview",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-arc",
+					{
+						"id": "work-arc",
+						"title": null,
+						"parentID": "work-pinned",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "arc://boosts",
+								"savedTitle": "Boosts",
 								"savedMuteStatus": "allowAudio",
 								"timeLastActiveAt": 800000000.0
 							}
