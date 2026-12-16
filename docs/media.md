@@ -13,9 +13,25 @@ tab's speaker but make no player, so nothing stays behind once they stop. A tab 
 Picture in Picture has no player while it floats, and has it back when the video returns to the page.
 The rule is `hasPlayer` in `apps/shell/src/now-playing.ts`. A tab
 row whose page is making sound shows a speaker; click it to mute the tab (a muted tab keeps a crossed-out
-speaker to unmute it). A tab left while it plays a video with sound floats the video in Picture in
-Picture, and takes it back on return. So does Bark itself: switching to another app, minimizing or hiding
-the window floats the video on screen, and coming back to the window takes it back.
+speaker to unmute it). A tab left for another tab while it plays a video with sound floats the video in
+Picture in Picture, and takes it back on return. Switching profile, Arc's spaces, does not: the tab stays
+playing in its profile, as it does when you go to another app.
+
+Bark itself floats the video on screen only once its window is out of sight, as in Arc. When
+another app becomes the active one, the shell asks the window server what of the window still shows
+(`HostWindow.sight`, answered by `Sight.swift`) and decides in `picture-in-picture.ts`: the window is out of
+sight when other apps' windows cover all of it but strips narrower than 12 points, or when it is off screen.
+The Dock, Notification Centre, the menu bar and other overlays from the Dock's layer up cover nothing, nor
+do Bark's own windows. So clicking the Finder on a second display, ⌘F's find bar, or a small window such as
+Messages over Bark leaves the video in its page. The app taking over may order its window in front a
+moment later, so the window is looked at again at 0.3, 0.8, 1.6, 3 and 5 seconds until it is the key
+window again. Minimizing the window floats the video; hiding Bark with ⌘H does not. Coming back to the
+window takes the video back.
+
+One video floats at a time, whichever engine plays it: when a tab's video goes into Picture in Picture, a
+WebKit tab's floating video goes back into its page, and so does a Chromium tab's when the newcomer is
+WebKit's (Chromium replaces its own). Chromium's floating player is left out of ⌘` and the Window menu, so
+⌘` goes between Bark's windows past it.
 
 The title, artist and artwork come from the page's Media Session when it sets one, and otherwise the
 player shows the tab's title and icon. The icon is drawn at its own size on a tile of its colour, not

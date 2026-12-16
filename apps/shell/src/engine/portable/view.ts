@@ -618,6 +618,7 @@ export const makeView = (
 			// A window's and the app's, which `platform.ts` hears.
 			Minimized: () => {},
 			Resigned: () => {},
+			Sight: () => {},
 			Download: () => {},
 			DownloadProgress: () => {},
 			DownloadDone: () => {},

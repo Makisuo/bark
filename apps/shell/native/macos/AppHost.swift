@@ -294,10 +294,13 @@ public func startHost(ui: any RendererHost, pages: any PageHost) {
   renderer = ui
   pageHost = pages
   pageLeftKey = afterPage
-  // Another app became the active one, or Bark was hidden: a video playing on screen floats on.
+  // Another app became the active one, or Bark was hidden: the shell looks at what of its window is still in
+  // sight (`sight`) before a video playing on screen floats on.
+  Sight.install()
   _ = NotificationCenter.default.addObserver(
     forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
   ) { _ in emit("Resigned", 0) }
+  PictureInPictureCycle.install { window in window === content.window || secondaryId(window) != nil }
   NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
     // A smoke run's marker (`testKeysHandled`), met once AppKit has handed on every key queued before it.
     if smokeRun, event.keyCode == keysHandledCode {
@@ -575,6 +578,7 @@ public func command(_ json: UnsafePointer<CChar>) {
   case "terminate": Leaving.answer(cmd["value"] as? Bool == true)
   case "maximize": window.zoom(nil)
   case "minimize": window.miniaturize(nil)
+  case "sight": emit("Sight", id, Sight.of(window))
   case "fullscreen":
     setFullScreen(window, cmd["value"] as? Bool == true)
   case "buttons":

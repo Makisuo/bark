@@ -3,8 +3,15 @@
  * each is a frame of views, stacked back to front, that the chrome tells of its size, its focus and its
  * closing.
  */
-import { Effect, Layer } from "effect"
-import { type HostWindow, type View, WindowEvent, WindowHost, type WindowShortcut } from "@bark/engine"
+import { Deferred, Effect, Layer, Option } from "effect"
+import {
+	type HostWindow,
+	type View,
+	WindowEvent,
+	WindowHost,
+	type WindowShortcut,
+	type WindowSight,
+} from "@bark/engine"
 import { constVoid } from "effect/Function"
 import { ChromeTransport, events, Event } from "./transport.ts"
 import { HostViews, isViewEvent } from "./views.ts"
@@ -19,6 +26,8 @@ const shortcutLists = (shortcuts: ReadonlyMap<string, WindowShortcut>) => {
 		useBoth: keys("UseBoth"),
 	}
 }
+/** How long a look at the window waits for the window server's answer (`Sight`) before going without. */
+const SIGHT_WAIT = "1 second"
 
 export const portableWindows = Layer.effect(
 	WindowHost,
@@ -46,6 +55,8 @@ export const portableWindows = Layer.effect(
 				const guards: Array<() => boolean> = []
 				const closing: Array<() => void> = []
 				const resizing: Array<() => void> = []
+				/** The looks at the window (`sight`) waiting for the window server's answer. */
+				const looking = new Set<Deferred.Deferred<WindowSight>>()
 				const stack = () => chrome.send({ op: "stack", id, pages: shown.map((v) => v.page.id) })
 				const close = () => {
 					if (closed || !guards.every((guard) => guard())) return
@@ -116,6 +127,16 @@ export const portableWindows = Layer.effect(
 					},
 					offerShortcut: (key, ms) => chrome.send({ op: "offerShortcut", id, key, ms }),
 					recordKeys: (value) => chrome.send({ op: "recordKeys", id, value }),
+					sight: () =>
+						Effect.gen(function* () {
+							const answer = yield* Deferred.make<WindowSight>()
+							looking.add(answer)
+							chrome.send({ op: "sight", id })
+							return yield* Deferred.await(answer).pipe(
+								Effect.timeoutOption(SIGHT_WAIT),
+								Effect.ensuring(Effect.sync(() => looking.delete(answer))),
+							)
+						}),
 				}
 				const onWindow = Event.matchOrElse(
 					{
@@ -144,6 +165,14 @@ export const portableWindows = Layer.effect(
 						ShortcutToPage: ({ key }) => shortcuts.get(key)?.toPage?.(host),
 						ControlReleased: () => bus.emit(WindowEvent.ControlReleased()),
 						Keys: ({ key }) => bus.emit(WindowEvent.KeysRecorded({ keys: key })),
+						Sight: ({ onScreen, hidden, frame, inFront, displays }) => {
+							for (const answer of looking)
+								Deferred.doneUnsafe(
+									answer,
+									Effect.succeed({ onScreen, hidden, frame, inFront, displays }),
+								)
+							looking.clear()
+						},
 					},
 					constVoid,
 				)

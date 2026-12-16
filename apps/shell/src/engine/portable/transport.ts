@@ -138,6 +138,8 @@ type ChromeCommand =
 	| { op: "resource"; id: number; mime: string; data: string }
 	/** The bar under the app's icon: none, one that only says something is arriving (`null`), or a share. */
 	| { op: "dockProgress"; id: number; shown: boolean; value: number | null }
+	/** Asks the window server what of window `id` is in sight, answered by `Sight`. */
+	| { op: "sight"; id: number }
 
 /** Everything said down a host's line, on a host that carries pages and chrome on one. */
 export type Command = PageCommand | ChromeCommand
@@ -258,6 +260,13 @@ const step = {
 	entry: Schema.optional(Schema.Literals(["Push", "Replace", "Move"])),
 	by: Schema.optional(Schema.Int),
 }
+/** A rectangle on screen, in points. */
+const rectangle = Schema.Struct({
+	x: Schema.Finite,
+	y: Schema.Finite,
+	width: Schema.Finite,
+	height: Schema.Finite,
+})
 export const Event = Schema.TaggedUnion({
 	Ready: { id },
 	/**
@@ -397,6 +406,27 @@ export const Event = Schema.TaggedUnion({
 	Minimized: { id, value: Schema.Boolean },
 	/** The app stopped being the active one: another app was, or it was hidden. `id` is 0. */
 	Resigned: { id },
+	/**
+	 * What the window server says of window `id`, answering `sight` (`WindowSight`): whether it is on screen
+	 * and the app hidden, its frame, the windows in front of it, front last, and the displays' frames, all
+	 * in points from the main display's top left.
+	 */
+	Sight: {
+		id,
+		onScreen: Schema.Boolean,
+		hidden: Schema.Boolean,
+		frame: rectangle,
+		inFront: Schema.Array(
+			Schema.Struct({
+				frame: rectangle,
+				alpha: Schema.Finite,
+				layer: Schema.Int,
+				owner: Schema.String,
+				own: Schema.Boolean,
+			}),
+		),
+		displays: Schema.Array(rectangle),
+	},
 	/**
 	 * A download started, and waits to hear where it goes (`downloadTo`) or that it is not wanted
 	 * (`downloadCancel`); nothing of it arrives before. Its `id` is its own, apart from the pages' and

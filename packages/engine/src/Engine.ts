@@ -458,6 +458,33 @@ export interface WindowOptions {
 	readonly drawsButtons?: boolean
 }
 
+/**
+ * A window in front of a browser window, as the window server lists it: its frame in the same space as the
+ * browser window's (points, from the top left of the main display), how opaque it is, its layer (0 for an
+ * app's normal windows, 20 for the Dock, more for the menu bar and overlays), whose it is, and whether it is
+ * one of Bark's own (a panel, a Little Arc, the floating player).
+ */
+export interface WindowInFront {
+	readonly frame: Rectangle
+	readonly alpha: number
+	readonly layer: number
+	readonly owner: string
+	readonly own: boolean
+}
+
+/**
+ * What the window server says of a browser window, for automatic Picture in Picture (`picture-in-picture.ts`):
+ * whether it is on screen at all (not minimized, not on another desktop), whether the app is hidden (⌘H),
+ * its frame, the windows in front of it, front last, and the displays' frames.
+ */
+export interface WindowSight {
+	readonly onScreen: boolean
+	readonly hidden: boolean
+	readonly frame: Rectangle
+	readonly inFront: ReadonlyArray<WindowInFront>
+	readonly displays: ReadonlyArray<Rectangle>
+}
+
 /** A window of the browser's: a translucent frame the browser lays its views in. It starts hidden. */
 /** The floating sidebar's box in the window, in points, and its corners' radius. */
 export interface FloatingCover {
@@ -530,6 +557,11 @@ export interface HostWindow {
 	readonly offerShortcut: (keys: string, ms: number) => void
 	/** While on, every key with ⌘ or ⌃, and Escape, is `KeysRecorded` and does nothing else. */
 	readonly recordKeys: (on: boolean) => void
+	/**
+	 * What the window server says of the window now, on a host that can ask it (macOS): none when it could
+	 * not say in time, or the host has no such thing to ask.
+	 */
+	readonly sight?: () => Effect.Effect<Option.Option<WindowSight>>
 }
 
 /** A message a page's preload sent the browser: the UI's commands, a page's media report. */

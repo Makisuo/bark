@@ -128,6 +128,7 @@ export const nativeLine = (write: (line: string) => void, stop: () => void) => {
 			Maximized: chromeEvents.dispatch,
 			Minimized: chromeEvents.dispatch,
 			Resigned: chromeEvents.dispatch,
+			Sight: chromeEvents.dispatch,
 			Shortcut: chromeEvents.dispatch,
 			Close: chromeEvents.dispatch,
 		},
