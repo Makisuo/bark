@@ -270,6 +270,11 @@ export interface Page {
 	}
 	readonly isMuted: () => boolean
 	readonly setMuted: (muted: boolean) => void
+	/**
+	 * Only on engines that can (`AutoDarkMode`): draws what the page loads dark, or as it draws itself, from
+	 * now on, as Chrome's dark mode for web contents does.
+	 */
+	readonly setAutoDarkMode?: (dark: boolean) => void
 	/** Its zoom, 1 at actual size. */
 	readonly zoom: () => number
 	readonly setZoom: (factor: number) => void

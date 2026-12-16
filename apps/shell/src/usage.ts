@@ -56,6 +56,7 @@ const COUNTED = {
 	AnswerEnginePrompt: true,
 	AnswerSignIn: false,
 	ToggleSiteMuted: true,
+	ToggleSiteDarkMode: true,
 	ToggleTabMuted: true,
 	ControlMedia: true,
 	// Sent at each step of the progress bar as it is dragged.

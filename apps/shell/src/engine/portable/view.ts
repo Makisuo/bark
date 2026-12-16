@@ -81,7 +81,7 @@ const stepped = (
  * Who draws a view: the engine, for a page (`PageTransport`), or the chrome, for the browser's own UI,
  * which asks nothing of a page and keeps none.
  */
-export type ViewHost = Pick<PageTransportDefinition, "request" | "keepsPages" | "drive"> & {
+export type ViewHost = Pick<PageTransportDefinition, "request" | "keepsPages" | "drive" | "features"> & {
 	readonly uiDevTools?: boolean
 	readonly send: (command: ViewCommand) => void
 }
@@ -105,6 +105,8 @@ export const makeView = (
 	let closed = false
 	let loading = false
 	let muted = false
+	/** What the page was last told of being drawn dark (`setAutoDarkMode`): only a change is sent. */
+	let autoDark = false
 	let audible = false
 	/** An element of the page is full screen, as its host last said (`FullScreen`). */
 	let fullScreen = false
@@ -261,6 +263,13 @@ export const makeView = (
 			muted = value
 			send({ op: "mute", id, value })
 		},
+		...(transport.features?.includes("AutoDarkMode") === true && {
+			setAutoDarkMode: (value: boolean) => {
+				if (value === autoDark) return
+				autoDark = value
+				send({ op: "autoDark", id, value })
+			},
+		}),
 		zoom: () => zoom,
 		setZoom: (value) => {
 			zoom = value

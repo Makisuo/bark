@@ -6,9 +6,9 @@ The sliders button in the address bar opens a popover over the page, in the same
 palette: share, copy link, screenshot (to the clipboard and Downloads) and developer tools; the extensions,
 each with a pin that decides whether its button also shows in the address bar (`extensions.json` in the
 profile); and the site's camera, microphone, location, notifications and Apps, opening links in other
-apps on the computer (Ask, Allowed or Blocked per origin, in `site-permissions.json`), sound, the engine
-and zoom. The engine's row, where Chromium and WebKit share the window, is on while the tab's page is
-WebKit's, and a press moves the site and the tab to the other engine; a site kept in WebKit after its
+apps on the computer (Ask, Allowed or Blocked per origin, in `site-permissions.json`), sound, Dark Mode,
+the engine and zoom. The engine's row, where Chromium and WebKit share the window, is on while the tab's
+page is WebKit's, and a press moves the site and the tab to the other engine; a site kept in WebKit after its
 Widevine failed is taken back to Chromium here, and stays there ([Protected media in
 WebKit](media.md#protected-media-in-webkit)).
 Its "…" opens the rest (clearing the site's data, resetting its permissions, actual size, reloading
@@ -17,6 +17,16 @@ sidebar, it is Bark's own (`Menu.ts`), not the system's: the arrow keys, Home, E
 through it and its submenus, a typed character jumps to the next row that starts with it (not yet in the
 Rune shell, whose document hears only the named keys), and Escape, a press outside or the window losing
 focus close it. A menu taller than the window scrolls, and follows the row the keys reach.
+
+Dark Mode draws the site's pages dark, as Chrome's own dark mode for web contents does: Chromium darkens a
+light page's colours and images itself, and leaves a page that is dark already as it is. It is kept for the
+site (its host without `www.`, as a [boost](boosts.md) is) in `dark-sites.json` in the profile, so every tab
+of the site is drawn dark at once and stays so after a restart; the Private profile keeps it until it closes.
+It is Chromium's `Emulation.setAutoDarkModeOverride`, set through each page's DevTools session, which keeps it
+for whatever the page loads next until the page goes to another site. A page that changes site draws its
+first frame before it is told, so a light site after a dark one can flash dark for a frame. WebKit has no
+such mode, so a WebKit page (in a site that opens in WebKit) and a page that is no site's have no Dark Mode
+row; a boost's Dark colours (a filter over the page) work in both engines.
 
 When a site asks for one of those that is still Ask, Bark holds the request and asks, as Arc does: a card
 hangs from the address bar (at the page's top left while it is in the hidden sidebar) with Block, Allow Once and

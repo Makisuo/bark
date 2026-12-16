@@ -257,6 +257,22 @@ export const savedPinnedExtensions = {
 	write: (pinned: ReadonlySet<string>) => encodePinnedExtensions({ pinned: [...pinned] }),
 }
 
+const DarkSitesJson = Schema.fromJsonString(Schema.Struct({ sites: Schema.Array(Schema.String) }))
+const decodeDarkSites = Schema.decodeUnknownOption(DarkSitesJson)
+const encodeDarkSites = Schema.encodeSync(DarkSitesJson)
+
+/**
+ * The sites a profile has drawn dark in the site controls (`AutoDarkMode`), each as `boostHostOf` names it.
+ * A profile that never saved any, or whose file does not read, has none.
+ */
+export const savedDarkSites = {
+	name: "dark-sites.json",
+	read: (text: string | undefined): ReadonlySet<string> =>
+		new Set(Option.match(decodeDarkSites(text), { onNone: () => [], onSome: ({ sites }) => sites })),
+	readable: wholly(decodeDarkSites),
+	write: (sites: ReadonlySet<string>) => encodeDarkSites({ sites: [...sites].toSorted() }),
+}
+
 const history = listOf(Schema.decodeUnknownOption(HistoryEntry))
 
 /** A profile's browsing history, newest first (`@bark/protocol`'s `history.ts`). */

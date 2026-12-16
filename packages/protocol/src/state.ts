@@ -85,6 +85,7 @@ export type DefaultBrowserRoute = typeof DefaultBrowserRoute.Type
  * - `ViewSource`: `view-source:` pages.
  * - `PictureInPicture`: floating a page's video.
  * - `Sound`: muting a page.
+ * - `AutoDarkMode`: drawing a site's light pages dark, as Chrome's own dark mode for web contents does.
  * - `SitePermissions`: asking the browser before a page uses the camera, the location and the rest, so
  *   what the site controls would set is never consulted.
  * - `WebNotifications`: showing a page's notifications, so whether a site may is not asked.
@@ -100,6 +101,7 @@ export const HostFeature = Schema.Literals([
 	"ViewSource",
 	"PictureInPicture",
 	"Sound",
+	"AutoDarkMode",
 	"SitePermissions",
 	"WebNotifications",
 	"AgentControl",

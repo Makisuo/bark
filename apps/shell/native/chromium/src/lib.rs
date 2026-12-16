@@ -1277,6 +1277,26 @@ fn page_command(op: &str, cmd: &Value, id: i64, serial: Option<i64>, browser: &B
                 host.set_zoom_level(level(factor))
             }
         }
+        // The site controls' Dark Mode: Chrome's own dark mode for web contents, which darkens a light page's
+        // colours and images, for this page alone. Set through its DevTools session, which keeps it for every
+        // document the page loads after, in this renderer or another; turned off, the override is cleared.
+        "autoDark" => {
+            let dark = cmd.get("value").and_then(Value::as_bool) == Some(true);
+            devtools(
+                id,
+                "Emulation.setAutoDarkModeOverride",
+                if dark {
+                    json!({ "enabled": true })
+                } else {
+                    json!({})
+                },
+                Box::new(|id, answer| {
+                    if let Err(error) = answer {
+                        eprintln!("Page {id} could not be drawn dark: {error}");
+                    }
+                }),
+            );
+        }
         "mute" => {
             let muted = cmd.get("value").and_then(Value::as_bool) == Some(true);
             if let Some(host) = host {

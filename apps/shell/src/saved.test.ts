@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import {
 	savedAgent,
 	savedClosedTabs,
+	savedDarkSites,
 	savedHistory,
 	savedIntro,
 	savedLayout,
@@ -266,6 +267,15 @@ describe("savedPinnedExtensions", () => {
 	it("reads back the pinned ids", () => {
 		const pinned = new Set(["aaaa", "bbbb"])
 		expect(savedPinnedExtensions.read(savedPinnedExtensions.write(pinned))).toEqual(Option.some(pinned))
+	})
+})
+
+describe("savedDarkSites", () => {
+	it("reads back the sites, and a missing or unreadable file as none", () => {
+		const sites = new Set(["reader.example", "news.example"])
+		expect(savedDarkSites.read(savedDarkSites.write(sites))).toEqual(sites)
+		expect(savedDarkSites.read(undefined)).toEqual(new Set())
+		expect(savedDarkSites.read("{ not json")).toEqual(new Set())
 	})
 })
 

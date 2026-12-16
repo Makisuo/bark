@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { Deferred, Effect, Fiber, Layer, Stream, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Desktop } from "@bark/engine/desktop"
-import { type Download as EngineDownload, DownloadEvent, Engine, PageEvent } from "@bark/engine"
+import { type Download as EngineDownload, DownloadEvent, Engine, type Page, PageEvent } from "@bark/engine"
 import { savedHistory, savedTabs } from "../../saved.ts"
 import {
 	actionAvailable,
@@ -1931,6 +1931,53 @@ describe("What a portable host's page asks the browser", () => {
 				memory.emit({ _tag: "Audio", id: page.id, audible: true })
 				memory.emit({ _tag: "Crash", id: page.id })
 				expect(page.isAudible()).toBe(false)
+			}),
+		))
+
+	it("draws a site dark in each of its tabs and keeps it so, on an engine that can", () => {
+		/** What the host last told `page` of being drawn dark. */
+		const darkness = (memory: ReturnType<typeof memoryEngine>, page: Page) =>
+			memory.commands.findLast((each) => each.op === "autoDark" && each.id === Number(page.id))
+		const site = (browser: Browser["Service"]) => browser.state().site?.darkMode
+		return withBrowser(
+			(browser, memory) =>
+				Effect.gen(function* () {
+					const first = yield* loadedTab(browser, "https://reader.example/one")
+					expect(site(browser)).toBe(false)
+					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+					expect(darkness(memory, first.page)).toMatchObject({ value: true })
+					expect(site(browser)).toBe(true)
+					// Another page of the site, in another tab, comes dark; www. is the same site.
+					const second = yield* loadedTab(browser, "https://www.reader.example/two")
+					expect(darkness(memory, second.page)).toMatchObject({ value: true })
+					expect(site(browser)).toBe(true)
+					// Another site is drawn as it draws itself, and nothing is said to its page.
+					const other = yield* loadedTab(browser, "https://other.example/")
+					expect(darkness(memory, other.page)).toBeUndefined()
+					expect(site(browser)).toBe(false)
+				}),
+			{
+				features: ["AutoDarkMode"],
+				afterRestart: (browser, memory) =>
+					Effect.gen(function* () {
+						const again = yield* loadedTab(browser, "https://reader.example/three")
+						expect(darkness(memory, again.page)).toMatchObject({ value: true })
+						expect(site(browser)).toBe(true)
+						browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+						expect(darkness(memory, again.page)).toMatchObject({ value: false })
+						expect(site(browser)).toBe(false)
+					}),
+			},
+		)
+	})
+
+	it("offers no dark mode on an engine that cannot draw a page dark, or for a page that is no site's", () =>
+		withBrowser((browser, memory) =>
+			Effect.gen(function* () {
+				yield* loadedTab(browser, "https://reader.example/")
+				expect(browser.state().site?.darkMode).toBeNull()
+				browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+				expect(memory.commands.some((each) => each.op === "autoDark")).toBe(false)
 			}),
 		))
 

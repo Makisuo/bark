@@ -164,7 +164,7 @@ export const chromium: NativeEngine<"Chromium"> = {
 	isolatedWorlds: true,
 	keepsPages: false,
 	hooks: chromiumHooks,
-	features: ["DevTools", "SitePermissions", "PictureInPicture", "ViewSource"],
+	features: ["DevTools", "SitePermissions", "PictureInPicture", "ViewSource", "AutoDarkMode"],
 	drive: chromiumDevTools,
 	// Every command and request names the folder Chromium keeps its data in (`bark-chromium`).
 	fields: (root) => ({ root: chromiumRoot(root) }),

@@ -124,3 +124,49 @@ it.each(["Memory", "Hybrid"] as const)(
 			{ pins: 1, ...(engines === "Hybrid" && { engines: ["Chromium", "WebKit"] as const }) },
 		),
 )
+
+it("draws a site dark from the site controls and keeps it for the site", () =>
+	runeFlow(
+		({ browser, click, overlay, capture }) =>
+			Effect.gen(function* () {
+				/** The Dark Mode row's label, which says whether it is on. */
+				const darkRow = (state: "On" | "Off") =>
+					waitForPatch(() => {
+						const labels = [...overlay.nodes.values()].map((node) => node.attrs.label ?? "")
+						const label = labels.find(
+							(each) => each.startsWith("Dark Mode") && each.includes(state),
+						)
+						if (label === undefined)
+							throw new Error(
+								"No Dark Mode row that is " + state + " among " + labels.join(" | "),
+							)
+						return label
+					})
+				const open = (url: string) =>
+					Effect.gen(function* () {
+						browser.openTab(url, true, "Today")
+						browser.run({
+							_tag: "OpenSiteControls",
+							anchor: { x: 120, y: 20, width: 28, height: 28 },
+						})
+						yield* waitForPatch(() => expect(browser.state().overlay?._tag).toBe("SiteControls"))
+					})
+				yield* open("https://reader.example/")
+				const off = yield* darkRow("Off")
+				capture("dark-mode-1-off")
+				yield* click(off)
+				yield* waitForPatch(() => expect(browser.state().site?.darkMode).toBe(true))
+				yield* darkRow("On")
+				capture("dark-mode-2-on")
+				browser.run({ _tag: "CloseOverlay" })
+				yield* open("https://other.example/")
+				yield* waitForPatch(() => expect(browser.state().site?.darkMode).toBe(false))
+				yield* darkRow("Off")
+				capture("dark-mode-3-other-site")
+				browser.run({ _tag: "CloseOverlay" })
+				yield* open("https://reader.example/later")
+				yield* waitForPatch(() => expect(browser.state().site?.darkMode).toBe(true))
+				yield* darkRow("On")
+			}),
+		{ features: ["AutoDarkMode"] },
+	))

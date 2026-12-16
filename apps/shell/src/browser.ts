@@ -186,6 +186,7 @@ import { buildMenu } from "./bark-menus.ts"
 import { atPin, historyGoingTo, pinIn, pinOf, pinOnPage, previousTab } from "./pinned-page.ts"
 import {
 	extensionsPathOf,
+	darkSitesFile,
 	historyOf,
 	type LittleArcWindow,
 	live,
@@ -265,6 +266,7 @@ import {
 } from "./profiles.ts"
 import {
 	savedAgent,
+	savedDarkSites,
 	savedHistory,
 	savedIntro,
 	savedLayout,
@@ -988,6 +990,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return playing.map((tab) => nowPlayingOf(tab, artwork))
 		}
 
+		/** Whether `owner` has the site of `url` drawn dark: never a page that is no site's. */
+		const isDark = (owner: Profile, url: string) => {
+			const site = boostHostOf(url)
+			return site !== null && owner.darkSites.has(site)
+		}
+
+		/** Whether the page is drawn dark, or `null` when it cannot be: it has no site, or its engine cannot. */
+		const darkModeOf = (contents: Page) =>
+			contents.setAutoDarkMode === undefined || boostHostOf(contents.url()) === null
+				? null
+				: isDark(ownerOf(contents), contents.url())
+
 		const siteOf = (contents: Page): Site => {
 			const url = contents.url()
 			const origin = originOf(url)
@@ -995,6 +1009,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				origin,
 				permissions: permissionsFor(profile.decisions, origin),
 				muted: contents.isMuted(),
+				darkMode: darkModeOf(contents),
 				zoom: Math.round(contents.zoom() * 100),
 				boostHost: boostHostOf(url),
 				boost: boostFor(ownerOf(contents).boosts, url) ?? null,
@@ -3646,6 +3661,27 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (contents !== undefined) setSiteMuted(contents, !contents.isMuted())
 		}
 
+		/**
+		 * Draws the active tab's site dark, or as it draws itself again, in every tab of the profile that shows
+		 * it. A page keeps what it was told as it navigates, and is told again when it comes to another site.
+		 */
+		const toggleSiteDarkMode = () => {
+			const contents = active()
+			const site = contents === undefined ? null : boostHostOf(contents.url())
+			if (contents?.setAutoDarkMode === undefined || site === null) return
+			const owner = ownerOf(contents)
+			const next = new Set(owner.darkSites)
+			if (!next.delete(site)) next.add(site)
+			owner.darkSites = next
+			if (!owner.private) write(darkSitesFile(owner), savedDarkSites.write(next))
+			for (const open of tabs.values()) {
+				const page = open.profile === owner ? live(open) : undefined
+				if (page !== undefined && boostHostOf(page.url()) === site)
+					page.setAutoDarkMode?.(next.has(site))
+			}
+			publish()
+		}
+
 		const toggleTabMuted = (id: TabId) => {
 			const open = tabs.get(id)
 			const contents = open === undefined ? undefined : live(open)
@@ -4493,6 +4529,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							remember(open, url, "", false)
 							// Media to go on with is for the page it was playing on.
 							if (resumeAt.get(open.id)?.url !== url) resumeAt.delete(open.id)
+							contents.setAutoDarkMode?.(isDark(owner, url))
 							// A new document: the last one's requests and its Allow Once go with it.
 							prompts.forget(open.id)
 							syncPrompt()
@@ -5828,6 +5865,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					syncPrompt()
 				},
 				ToggleSiteMuted: toggleSiteMuted,
+				ToggleSiteDarkMode: toggleSiteDarkMode,
 				ToggleTabMuted: ({ id }) => toggleTabMuted(id),
 				ControlMedia: ({ id, action }) => controlMedia(id, action),
 				SeekMedia: ({ id, position }) => seekMedia(id, position),
@@ -6298,6 +6336,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}).pipe(Scope.provide(scope)),
 				boosts: saved.boosts,
 				siteEngines: saved.siteEngines,
+				darkSites: saved.darkSites,
 				adding: null,
 			}
 			yield* tabPersistence.register(owner).pipe(Scope.provide(scope))
@@ -6380,6 +6419,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						onNone: () => (meta.id === DEFAULT_PROFILE_ID ? sharedSiteEngines : noSiteEngines),
 						onSome: (text) => savedSiteEngines.read(text),
 					},
+				),
+				darkSites: savedDarkSites.read(
+					yield* storage.load(join(dir, savedDarkSites.name), savedDarkSites.readable),
 				),
 			})
 		})

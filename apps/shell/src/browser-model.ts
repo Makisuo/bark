@@ -26,7 +26,7 @@ import { savedBoosts } from "./boosts.ts"
 import type { HostWindow, Page, PageHistory, Session, View } from "@bark/engine"
 import type { Decision } from "./permissions.ts"
 import type { BrowserAction, SidebarState } from "@bark/browser-state"
-import { savedLiveFolders, savedPinnedExtensions } from "./saved.ts"
+import { savedDarkSites, savedLiveFolders, savedPinnedExtensions } from "./saved.ts"
 import type { Pin } from "./pinned-page.ts"
 import { noSiteEngines, type SiteEngines } from "./site-engines.ts"
 
@@ -71,6 +71,8 @@ export interface Profile extends SidebarState {
 	 * own `site-engines.json`. The Private profile's are its own and in memory only.
 	 */
 	siteEngines: SiteEngines
+	/** The sites whose pages the engine draws dark (`savedDarkSites`). */
+	darkSites: ReadonlySet<string>
 	/** Its live folders, above its Pinned tabs, in the sidebar's order. */
 	liveFolders: Array<Omit<LiveFolder, "profile">>
 	/** The pages it visited, newest first, saved to `history.json`. */
@@ -97,6 +99,7 @@ export const liveFoldersFile = (profile: Profile) => join(profile.dir, savedLive
 /** What each site was allowed or refused in the site controls (`permissions.ts`). */
 export const sitePermissionsFile = (profile: Profile) => join(profile.dir, "site-permissions.json")
 export const boostsFile = (profile: Profile) => join(profile.dir, savedBoosts.name)
+export const darkSitesFile = (profile: Profile) => join(profile.dir, savedDarkSites.name)
 
 /** What a profile saved of its own, read before it starts. */
 export interface SavedProfile {
@@ -108,6 +111,7 @@ export interface SavedProfile {
 	readonly mods: ReadonlyArray<SavedMod>
 	readonly boosts: ReadonlyArray<Boost>
 	readonly siteEngines: SiteEngines
+	readonly darkSites: ReadonlySet<string>
 }
 
 /** What the Private profile starts with: nothing. */
@@ -117,6 +121,7 @@ export const NOTHING_SAVED: SavedProfile = {
 	decisions: [],
 	history: [],
 	boosts: [],
+	darkSites: new Set(),
 	mods: [],
 	siteEngines: noSiteEngines,
 }

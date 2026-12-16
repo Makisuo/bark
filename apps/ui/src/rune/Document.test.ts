@@ -293,6 +293,7 @@ it("tells an anchored panel the point it hangs from, in units of its own box", a
 					Apps: "Ask",
 				},
 				muted: false,
+				darkMode: false,
 				zoom: 100,
 				boostHost: "example.org",
 				boost: null,
@@ -604,6 +605,7 @@ it("draws no control for what the host says it cannot do, and every one where it
 		origin: "https://example.org",
 		permissions: { Camera: "Ask", Microphone: "Ask", Location: "Ask", Notifications: "Ask", Apps: "Ask" },
 		muted: false,
+		darkMode: false,
 		zoom: 100,
 		boostHost: "example.org",
 		boost: null,
@@ -725,6 +727,7 @@ it("updates permission rows and action feedback in an open site panel", async ()
 		site: {
 			origin: "https://example.org",
 			muted: false,
+			darkMode: false,
 			zoom: 100,
 			boost: null,
 			boostHost: "example.org",

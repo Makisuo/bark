@@ -17,7 +17,7 @@ import type {
  */
 export type ViewCommand =
 	| { op: "bounds"; id: number; rect: Rect }
-	| { op: "visible" | "mute"; id: number; value: boolean }
+	| { op: "visible" | "mute" | "autoDark"; id: number; value: boolean }
 	| { op: "radius" | "zoom"; id: number; value: number }
 	| { op: "background"; id: number; value: string }
 	| { op: "message"; id: number; channel: string; payload: unknown }
@@ -408,6 +408,7 @@ export const PAGE_FEATURES = [
 	"SitePermissions",
 	"PictureInPicture",
 	"WebNotifications",
+	"AutoDarkMode",
 ] as const
 
 /**

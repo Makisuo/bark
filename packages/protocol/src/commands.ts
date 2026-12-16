@@ -151,6 +151,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** Answers the question `id` whether to open a page in WebKit; the shell drops an answer to one gone. */
 	AnswerEnginePrompt: { id: EnginePromptId, answer: EnginePromptAnswer },
 	ToggleSiteMuted: {},
+	/** Draws the active tab's site dark, or as it draws itself again, in every tab of the profile. */
+	ToggleSiteDarkMode: {},
 	/** Mutes the tab, or lets it be heard again: its row's speaker, and the media player's. */
 	ToggleTabMuted: { id: TabId },
 	/** One of the media player's buttons, for the tab it shows. */

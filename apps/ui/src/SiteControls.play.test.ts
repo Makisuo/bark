@@ -44,11 +44,57 @@ const site = {
 	origin: "https://example.org",
 	permissions: { Camera: "Ask", Microphone: "Ask", Location: "Ask", Notifications: "Ask", Apps: "Ask" },
 	muted: false,
+	darkMode: false,
 	zoom: 100,
 	boostHost: boost.host,
 	boost,
 } satisfies NonNullable<BrowserState["site"]>
 const controls: BrowserState = { ...sidebar(1), overlay: { _tag: "SiteControls", anchor }, site }
+
+it("draws the site dark from its row, and has no row where the engine cannot", () =>
+	runPlay(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mountOverlay
+			yield* shell.state(controls)
+			yield* play.expect(button(/^Dark Mode.*Off/)).toExist()
+			yield* play.click(button(/^Dark Mode/))
+			expect(shell.sent).toEqual([{ _tag: "ToggleSiteDarkMode" }])
+			yield* shell.state({ ...controls, site: { ...site, darkMode: true } })
+			yield* play.expect(button(/^Dark Mode.*On/)).toExist()
+			// A WebKit page, or one that is no site's.
+			yield* shell.state({ ...controls, site: { ...site, darkMode: null } })
+			yield* play.expect(button(/^Dark Mode/)).toBeAbsent()
+		}),
+	))
+
+it("keeps a site dark in the browser once its row is pressed, and not another site", () =>
+	withBrowserPlay(
+		({ play }, browser) =>
+			Effect.gen(function* () {
+				const open = (url: string) =>
+					Effect.gen(function* () {
+						browser.openTab(url, true, "Today")
+						yield* publish
+						browser.run({ _tag: "OpenSiteControls", anchor })
+						yield* publish
+					})
+				yield* open("https://reader.example/")
+				yield* play.click(button(/^Dark Mode.*Off/))
+				yield* publish
+				expect(browser.state().site?.darkMode).toBe(true)
+				yield* play.expect(button(/^Dark Mode.*On/)).toExist()
+				yield* play.keydown("document", "Escape")
+				yield* publish
+				yield* open("https://other.example/")
+				yield* play.expect(button(/^Dark Mode.*Off/)).toExist()
+				yield* play.keydown("document", "Escape")
+				yield* publish
+				yield* open("https://reader.example/later")
+				yield* play.expect(button(/^Dark Mode.*On/)).toExist()
+			}),
+		"Memory",
+		{ features: ["AutoDarkMode"] },
+	))
 
 it("turns a disabled boost back on when picking a colour and reflects the browser reply", () =>
 	runPlay(

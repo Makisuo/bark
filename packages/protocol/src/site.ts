@@ -309,6 +309,11 @@ export const Site = Schema.Struct({
 	origin: Schema.NullOr(Schema.String),
 	permissions: SitePermissions,
 	muted: Schema.Boolean,
+	/**
+	 * Whether the engine draws the site's pages dark (`AutoDarkMode`), kept for its `boostHostOf` site, or
+	 * `null` for a page that cannot be: one with no site, or a page of an engine that cannot (WebKit's).
+	 */
+	darkMode: Schema.NullOr(Schema.Boolean),
 	/** The page's zoom in percent. */
 	zoom: Schema.Int,
 	/** The site a new boost would be for (`boostHostOf`), or `null` for a page that cannot be boosted. */

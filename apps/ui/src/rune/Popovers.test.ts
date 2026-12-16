@@ -23,6 +23,7 @@ const site: NonNullable<BrowserState["site"]> = {
 	origin: "https://example.org",
 	permissions: { Camera: "Allow", Microphone: "Ask", Location: "Block", Notifications: "Ask", Apps: "Ask" },
 	muted: false,
+	darkMode: false,
 	zoom: 100,
 	boostHost: "example.org",
 	boost: null,

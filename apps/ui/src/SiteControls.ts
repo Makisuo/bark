@@ -72,6 +72,7 @@ const SiteControlsMessage = UiSchema.TaggedEnum({
 	ClickedPermission: { permission: SitePermission },
 	ClickedSound: {},
 	ClickedEngine: {},
+	ClickedDarkMode: {},
 	ClickedZoomOut: {},
 	ClickedZoomIn: {},
 	ClickedMore: { x: Schema.Finite, y: Schema.Finite },
@@ -259,7 +260,8 @@ const EngineRow = (h: H, browser: BrowserState) => {
 }
 
 /**
- * What the engine cannot hold a site to (its permissions, its sound) has no row to promise it. Opening
+ * What the engine cannot hold a site to (its permissions, its sound, drawing it dark) has no row to promise it:
+ * Dark Mode is for a site's pages in an engine that can draw them dark (`Site.darkMode`), Chromium's. Opening
  * another app is the browser's own question on every engine, so what was answered can always be undone.
  */
 const Settings = (h: H, site: Site, browser: BrowserState) =>
@@ -277,6 +279,13 @@ const Settings = (h: H, site: Site, browser: BrowserState) =>
 				.on("click", SiteControlsMessage.ClickedSound())
 				.children(
 					RowContent(h, site.muted ? "muted" : "sound", "Sound", site.muted ? "Muted" : "On"),
+				),
+		site.darkMode !== null &&
+			h.button
+				.class("site-row", site.darkMode && "on")
+				.on("click", SiteControlsMessage.ClickedDarkMode())
+				.children(
+					RowContent(h, site.darkMode ? "moon" : "sun", "Dark Mode", site.darkMode ? "On" : "Off"),
 				),
 		EngineRow(h, browser),
 		h.div.class("site-row", site.zoom !== 100 && "on").children(
@@ -647,6 +656,7 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 				runAction(trial?.current === trial?.siteEngine ? "ToggleSiteEngine" : "OpenInOtherEngine"),
 			)
 		},
+		ClickedDarkMode: ($) => $.run(send(ShellCommand.cases.ToggleSiteDarkMode.make({}))),
 		ClickedZoomOut: ($) => $.run(send(ShellCommand.cases.ZoomSite.make({ direction: "Out" }))),
 		ClickedZoomIn: ($) => $.run(send(ShellCommand.cases.ZoomSite.make({ direction: "In" }))),
 		ClickedMore: ($, { x, y }) =>
