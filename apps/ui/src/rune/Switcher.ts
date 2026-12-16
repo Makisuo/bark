@@ -2,7 +2,7 @@
  * The tab switcher (`TabSwitcher.ts`, ⌃⇥) in Arc's measures (RE § Tab switcher, Arc 1.170): a panel centred on the
  * whole window, 16.5 points in at the sides and 16 at the top and bottom, with corners of about 26; cards 180 × 158
  * on a 182 pitch, each a thumbnail 158 × 105 at (11.5, 12) with corners of 6.5 over a row of the favicon (16) and the
- * title (14 points, medium) 8 points after it. The selected card is the theme's hover colour, its corners about 8.
+ * title (14 points, medium) 8 points after it. The selected card is a grey over the panel, its corners about 8.
  */
 import type { Node } from "./Host.ts"
 import { nativeStyle, type ShellStyle } from "./Styles.ts"
@@ -54,6 +54,8 @@ const recipes = new Map<string, Attrs>(
 		"tab-switcher-label": part({
 			layout: "row",
 			gap: 8,
+			// As wide as the thumbnail, so the title has room to grow into and is cut short only past it.
+			width: SWITCHER.thumb.width,
 			height: 41,
 			inset: [0, 2, 0, 2],
 			size: 14,
@@ -96,10 +98,11 @@ export function switcherStyle(n: Node, a: Attrs, { width: w, height: h }: Size):
 			top: String(Math.max(0, Math.round((h - height) / 2))),
 		})
 	}
-	// The selected card is the theme's hover colour, not the shared selection's line.
+	// The selected card is a grey over the panel, light or dark (the sidebar's lit row), not the shared selection's
+	// line: the theme's hover colour is a white the light panel hides.
 	if (has("tab-switcher-card")) {
 		delete a.press
-		if (has("selected")) a.fill = "ink-hover"
+		if (has("selected")) a.fill = "#00000012|#ffffff1c"
 		else delete a.fill
 	}
 	if (n.tag === "img" && n.parent?.has("tab-switcher-thumb"))

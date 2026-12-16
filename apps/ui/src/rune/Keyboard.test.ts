@@ -41,8 +41,10 @@ it("rebinds Find from Settings ▸ Shortcuts and finds it by the keys spelled ou
 			yield* click("Shortcuts")
 			yield* waitForPatch(() => expect(browser.state().overlay?._tag).toBe("Settings"))
 			capture("settings-shortcuts")
+			// What the overlay draws, which can trail the browser's state by a publish.
 			const labelled = (label: string) =>
 				[...overlay.nodes.values()].some((n) => n.attrs.label === label)
+			const shows = (text: string) => [...overlay.nodes.values()].some((n) => n.text === text)
 			yield* fill("Search shortcuts", "command f")
 			yield* waitForPatch(() => {
 				expect(labelled("Find shortcut")).toBe(true)
@@ -50,13 +52,21 @@ it("rebinds Find from Settings ▸ Shortcuts and finds it by the keys spelled ou
 			})
 			capture("shortcut-search")
 			yield* click("Find shortcut")
-			yield* waitForPatch(() => expect(browser.state().recordingShortcut).toBe("FindInPage"))
+			yield* waitForPatch(() => expect(shows("Type Shortcut…")).toBe(true))
 			capture("shortcut-recording")
 			const win = memory.commands.find((c) => c.op === "window")!
 			memory.emit({ _tag: "Keys", id: win.id, key: "⌘E" })
 			yield* waitForPatch(() => expect(browser.state().keyBindings.keys).toEqual({ FindInPage: "⌘E" }))
+			// Once the overlay has the new keys, the old ones no longer find it.
+			yield* waitForPatch(() => {
+				expect(shows("Type Shortcut…")).toBe(false)
+				expect(shows("No shortcuts match.")).toBe(true)
+			})
 			yield* fill("Search shortcuts", "command e")
-			yield* waitForPatch(() => expect(labelled("Find shortcut")).toBe(true))
+			yield* waitForPatch(() => {
+				expect(shows("No shortcuts match.")).toBe(false)
+				expect(labelled("Find shortcut")).toBe(true)
+			})
 			capture("shortcut-rebound")
 		}),
 	))
