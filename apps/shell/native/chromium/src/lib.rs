@@ -1252,9 +1252,10 @@ fn dispose(id: i64, unload: bool) {
                 if let Some(frame) = page.browser.main_frame() {
                     frame.load_url(Some(&CefString::from("about:blank")));
                 }
-            } else if unload {
+            } else if unload && with(|state| state.closing.contains_key(&key)).unwrap_or(false) {
                 // It runs its `beforeunload` and `unload`, and its view goes once Chromium closes it
-                // (`do_close`), or once it has had its time.
+                // (`do_close`), or once it has had its time. One its answered questions already closed
+                // (`forget_questions`) is gone.
                 with(|state| state.unloading.insert(key, page.browser.clone()));
                 if let Some(host) = page.browser.host() {
                     host.close_browser(0);
@@ -4302,11 +4303,16 @@ wrap_jsdialog_handler! {
                 // Chromium took its "Leave site?" away: the shell's answer settles nothing, and the page
                 // is no longer closing as a person closes it.
                 with(|state| {
+                    let before = state.questions.len();
                     state.questions.retain(|_, (page, question)| {
                         *page != id || !matches!(question, Question::Leave(_))
                     });
-                    if let Some(page) = state.pages.get_mut(&id) {
-                        page.trying_close = false;
+                    // Only a close whose question went: one about to ask (Chromium resets the page's
+                    // other dialogs as a close begins) still closes as a person closes it.
+                    if state.questions.len() < before {
+                        if let Some(page) = state.pages.get_mut(&id) {
+                            page.trying_close = false;
+                        }
                     }
                 });
             }

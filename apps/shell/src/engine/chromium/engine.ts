@@ -165,8 +165,9 @@ export const chromium: NativeEngine<"Chromium"> = {
 	name: "Chromium",
 	isolatedWorlds: true,
 	keepsPages: false,
-	// A close runs the page's beforeunload and unload, and its question comes back as `Leave` (`lib.rs`).
-	asksToLeave: true,
+	// A close runs the page's beforeunload and unload, and its question comes back as `Leave` (`lib.rs`):
+	// on macOS, where Bark handles Chromium's dialogs (`BarkDialogs`); elsewhere Chromium shows its own.
+	asksToLeave: process.platform === "darwin",
 	hooks: chromiumHooks,
 	features: ["DevTools", "SitePermissions", "PictureInPicture", "ViewSource", "AutoDarkMode"],
 	drive: chromiumDevTools,

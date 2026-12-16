@@ -705,7 +705,12 @@ extension Tab {
   /// then the view is hidden where it is, and goes once full screen settles, or after
   /// `fullscreenSettleLimit` at the latest.
   func removeView() {
-    if FullscreenClose(view.fullscreenState) == .removeNow { return view.removeFromSuperview() }
+    if FullscreenClose(view.fullscreenState) == .removeNow {
+      view.removeFromSuperview()
+      // A restacking held for this page, as it left full screen, is done now it has gone.
+      if let window = host.window, !stackHeld(window, []) { heldStacks.removeValue(forKey: window)?() }
+      return
+    }
     view.isHidden = true
     let settle = FullscreenSettle(view, id, host.window)
     settling[id] = settle

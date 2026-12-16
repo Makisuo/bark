@@ -42,6 +42,9 @@ export const makeQuit = Effect.fnUntraced(function* ({
 	const desktop = yield* Desktop
 	const runFork = Effect.runForkWith(yield* Effect.context<never>())
 
+	/** Whether every page went (`letPagesGo`), so the quit goes on without letting them go again. */
+	let pagesWent = false
+
 	/** Whether a quit question is showing, so a second ⌘Q does not ask again over it. */
 	let askingToQuit = false
 	/** Whether the user said to quit with downloads still arriving, so the quit goes on without asking. */
@@ -73,7 +76,11 @@ export const makeQuit = Effect.fnUntraced(function* ({
 				cancelButton: 1,
 			})
 			.pipe(Effect.ensuring(Effect.sync(() => (askingToQuit = false))))
-		if (button !== 0) return false
+		if (button !== 0) {
+			// The quit is off: the pages, which may have woken since, are let go again by the next one.
+			pagesWent = false
+			return false
+		}
 		quitWithDownloads = true
 		return true
 	}).pipe(Effect.withSpan("Browser.askAboutDownloads"))
@@ -92,8 +99,6 @@ export const makeQuit = Effect.fnUntraced(function* ({
 		return false
 	}
 
-	/** Whether every page went (`letPagesGo`), so the quit goes on without letting them go again. */
-	let pagesWent = false
 	/** Whether the pages are being let go, so another quit meanwhile waits for that. */
 	let lettingPagesGo = false
 

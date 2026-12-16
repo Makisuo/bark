@@ -4948,6 +4948,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							prompts.forget(open.id)
 							signIns.forget(open.id)
 							syncPrompt()
+							// A page that crashed as it was let go has nothing left to run: its close goes on.
+							if (leavingForQuit.has(open.id)) return wentForQuit(open)
+							if (unloading.has(open.id)) {
+								unloading.get(open.id)?.interruptUnsafe()
+								unloading.delete(open.id)
+								return finishClosing(open.id)
+							}
 							// The engine leaves a crashed page blank; the UI says so, with Reload, in its place.
 							woke(open, view)
 							if (crashed && !contents.isDestroyed())
@@ -5780,8 +5787,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				for (const id of idle) {
 					const open = tabs.get(id)
 					if (open === undefined) continue
+					// Still a Today tab of this profile once its page answered: it may have been pinned meanwhile.
+					const stillIdle = () =>
+						owner.order.some((place) => place.id === id && place.zone === "Today")
 					if (live(open) === undefined) archive(owner, [id], "Archived", false)
-					else askToLetGo(open, () => archive(owner, [id], "Archived", false), keepsFromArchive)
+					else
+						askToLetGo(
+							open,
+							() => {
+								if (stillIdle()) archive(owner, [id], "Archived", false)
+							},
+							keepsFromArchive,
+						)
 				}
 			}
 		}

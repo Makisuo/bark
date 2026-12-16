@@ -676,7 +676,7 @@ in use, fails or takes longer than two seconds is a refusal (`refusal`), which `
 answers any leave question Leave), and `"Ask"` runs `beforeunload` and lets the page ask
 (`PageHandlers.beforeUnload`, an Effect that resolves to whether to leave). A portable host that can do
 this declares `asksToLeave`: the shell sends `tryClose`, the host emits `Leave` with a serial when the
-page asks and `Close` when the page agrees, and the shell answers `leave`. On CEF, `tryClose` is
+page asks and `Close` when the page agrees, and the shell answers `leave`. Chromium on macOS declares it, where Bark answers Chromium's dialogs (`BarkDialogs`); elsewhere Chromium closes pages as before and shows its own questions. On CEF, `tryClose` is
 `close_browser(0)`, and `on_before_unload_dialog` turns the page's question into `Leave` instead of the
 sheet. A page that does not close within five seconds of `dispose` with `unload` is closed by force.
 The shell gives the page three seconds after the user's answer. Quit runs the same path for every live
