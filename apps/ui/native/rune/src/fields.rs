@@ -747,8 +747,10 @@ mod tests {
     #[test]
     fn a_site_keyword_takes_tab_and_an_empty_site_field_takes_backspace() {
         let input = |attrs: serde_json::Value| {
-            serde_json::from_value::<Item>(json!({"id":1,"tag":"input","children":[],"attrs":attrs}))
-                .unwrap()
+            serde_json::from_value::<Item>(
+                json!({"id":1,"tag":"input","children":[],"attrs":attrs}),
+            )
+            .unwrap()
         };
         let text = TextEdit::new("y");
         let blank = TextEdit::new("");

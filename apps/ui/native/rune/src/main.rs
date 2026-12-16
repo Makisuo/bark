@@ -314,7 +314,10 @@ impl Tree {
                 // A pasted shortcut or two coalesced edits can switch to a site with the
                 // same empty value the document last sent. Discard the consumed keyword.
                 let entered_site = item.attrs.contains_key("siteSearch")
-                    && self.nodes.get(&item.id).is_some_and(|n| !n.attrs.contains_key("siteSearch"));
+                    && self
+                        .nodes
+                        .get(&item.id)
+                        .is_some_and(|n| !n.attrs.contains_key("siteSearch"));
                 if entered_site {
                     self.echoes.remove(&item.id);
                 }
