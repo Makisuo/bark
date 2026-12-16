@@ -317,6 +317,7 @@ describe("keepsImportedAddress", () => {
 		"javascript:alert(1)",
 		"bark://settings",
 		"bark-widget://runtime/",
+		"bark-mod-ui://panel/",
 		"\u0001bark://settings",
 		"java\nscript:alert(1)",
 		"chrome://new-tab-page/",

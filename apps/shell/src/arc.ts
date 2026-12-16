@@ -134,7 +134,7 @@ export const keepsImportedAddress = (url: string): boolean => {
 	const trimmed = url.replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\n\r]/g, "")
 	const address = trimmed.toLowerCase()
 	if (address === "" || /^about:(blank|newtab|home)([?#]|$)/.test(address)) return false
-	if (/^(blob|javascript|bark(-[a-z]+)?):/.test(address)) return false
+	if (/^(blob|javascript|bark(-[a-z0-9+.-]+)?):/.test(address)) return false
 	const page = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)/.exec(address)
 	if (page === null || page[1] === "http" || page[1] === "https") return true
 	// A browser's own new tab page: chrome://newtab/, chrome://new-tab-page/, opera://startpage.
@@ -228,7 +228,7 @@ export const parseArcSidebar = (
 			// A split view is a row of its tabs, its panes in Arc's order; a split left with one tab is that
 			// tab, and one Arc kept with none is nothing.
 			const splitView = decodeSplitView(child.data["splitView"])
-			if (Option.isSome(splitView) || child.data["tabGroup"] !== undefined) {
+			if (Option.isSome(splitView) || (child.data["tabGroup"] ?? null) !== null) {
 				const panes = tabsUnder(child.id, folders, seen)
 				if (Option.isNone(splitView) || panes.length < 2) return panes
 				const shares = sharesOf(splitView.value.itemWidthFactors ?? [])
