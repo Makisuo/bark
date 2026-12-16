@@ -18,84 +18,84 @@ export interface ShortcutSection {
 	readonly rows: ReadonlyArray<ShortcutRow>
 }
 
+const action = (id: ActionId): ShortcutRow => {
+	const { title, shortcut } = actionOf(id)
+	return { title: title.replace(/…$/, ""), keys: Array.from(shortcut ?? ""), action: id }
+}
+
+export const SHORTCUT_SECTIONS: ReadonlyArray<ShortcutSection> = [
+	{
+		title: "Tabs",
+		rows: [
+			action("NewTab"),
+			action("OpenLocation"),
+			action("CloseTab"),
+			action("ReopenClosedTab"),
+			action("NextTab"),
+			action("PreviousTab"),
+			{ title: "Go to Tab 1 to 8", keys: ["⌘", "1–8"] },
+			{ title: "Go to Last Tab", keys: ["⌘", "9"] },
+			action("TogglePin"),
+			action("NewFolder"),
+			action("SplitView"),
+		],
+	},
+	{
+		title: "Page",
+		rows: [
+			action("CopyUrl"),
+			action("CopyMarkdownUrl"),
+			action("TakeScreenshot"),
+			action("OpenInTab"),
+			action("Reload"),
+			action("ReloadWithoutCache"),
+			action("ClearCacheAndReload"),
+			action("GoBack"),
+			action("GoForward"),
+			action("FindInPage"),
+			action("FindNext"),
+			action("FindPrevious"),
+			action("ZoomIn"),
+			action("ZoomOut"),
+			action("ActualSize"),
+			action("ViewSource"),
+			action("Print"),
+			action("PictureInPicture"),
+			action("OpenDevTools"),
+		],
+	},
+	{
+		title: "Window",
+		rows: [
+			action("ToggleSidebar"),
+			action("ShowDownloads"),
+			action("ToggleFullScreen"),
+			action("NextProfile"),
+			action("PreviousProfile"),
+			{ title: "Go to Profile 1 to 9", keys: ["⌃", "1–9"] },
+			action("NewPrivateProfile"),
+			action("OpenUiDevTools"),
+			action("ShowShortcuts"),
+			action("SendFeedback"),
+			action("ShowSettings"),
+			action("ClearBrowsingData"),
+		],
+	},
+]
+
 const sectionsFor = (shortcuts: BrowserState["shortcuts"]): ReadonlyArray<ShortcutSection> => {
 	const listed = new Set<ActionId>()
-	const action = (id: ActionId): ReadonlyArray<ShortcutRow> => {
-		listed.add(id)
-		const title = actionOf(id).title.replace(/…$/, "")
-		return bindingsFor(id, shortcuts).map((shortcut) => ({
-			title,
-			keys: Array.from(shortcut),
-			action: id,
-		}))
+	const resolve = (row: ShortcutRow): ReadonlyArray<ShortcutRow> => {
+		if (!row.action) return [row]
+		listed.add(row.action)
+		return bindingsFor(row.action, shortcuts).map((shortcut) => ({ ...row, keys: Array.from(shortcut) }))
 	}
-	const sections: Array<ShortcutSection> = [
-		{
-			title: "Tabs",
-			rows: [
-				...action("NewTab"),
-				...action("OpenLocation"),
-				...action("CloseTab"),
-				...action("ReopenClosedTab"),
-				...action("NextTab"),
-				...action("PreviousTab"),
-				{ title: "Go to Tab 1 to 8", keys: ["⌘", "1–8"] },
-				{ title: "Go to Last Tab", keys: ["⌘", "9"] },
-				...action("TogglePin"),
-				...action("NewFolder"),
-				...action("SplitView"),
-			],
-		},
-		{
-			title: "Page",
-			rows: [
-				...action("CopyUrl"),
-				...action("CopyMarkdownUrl"),
-				...action("TakeScreenshot"),
-				...action("OpenInTab"),
-				...action("Reload"),
-				...action("ReloadWithoutCache"),
-				...action("ClearCacheAndReload"),
-				...action("GoBack"),
-				...action("GoForward"),
-				...action("FindInPage"),
-				...action("FindNext"),
-				...action("FindPrevious"),
-				...action("ZoomIn"),
-				...action("ZoomOut"),
-				...action("ActualSize"),
-				...action("ViewSource"),
-				...action("Print"),
-				...action("PictureInPicture"),
-				...action("OpenDevTools"),
-			],
-		},
-		{
-			title: "Window",
-			rows: [
-				...action("ToggleSidebar"),
-				...action("ShowDownloads"),
-				...action("ToggleFullScreen"),
-				...action("NextProfile"),
-				...action("PreviousProfile"),
-				{ title: "Go to Profile 1 to 9", keys: ["⌃", "1–9"] },
-				...action("NewPrivateProfile"),
-				...action("OpenUiDevTools"),
-				...action("ShowShortcuts"),
-				...action("SendFeedback"),
-				...action("ShowSettings"),
-				...action("ClearBrowsingData"),
-			],
-		},
-	]
-
-	// A binding can enable an action with no built-in shortcut, e.g. Duplicate Tab.
-	const extra = ACTIONS.filter(({ id }) => !listed.has(id)).flatMap(({ id }) => action(id))
+	const sections = SHORTCUT_SECTIONS.map(({ title, rows }) => ({ title, rows: rows.flatMap(resolve) }))
+	// An override can enable an action with no built-in shortcut, such as Duplicate Tab.
+	const extra = ACTIONS.filter(({ id }) => !listed.has(id)).flatMap(({ id }) => resolve(action(id)))
 	if (extra.length) sections.push({ title: "Other", rows: extra })
 	return sections.filter((section) => section.rows.length > 0)
 }
-
-export const SHORTCUT_SECTIONS = sectionsFor(undefined)
 
 /**
  * The sections with only the rows whose name has every word typed, leaving out those left empty, and the
