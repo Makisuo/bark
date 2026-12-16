@@ -31,7 +31,7 @@ As in Arc, ⌥⌘↓ and ⌥⌘↑ go to the next and previous tab, ⇧⌘K clea
 in a new tab (a link, or a search for anything else; macOS only for now, as Rune cannot read the clipboard on
 Windows and Linux), and ⌥⌘N opens a Little Arc. ⌃⇥ is the **tab switcher**:
 a tap goes back to the tab used before, and held, ⌃ shows the five most recent tabs of this session as cards
-(a split is one card), newest first. ⌃⇥ again moves on, ⌃⇧⇥ or ⌃` back, both wrapping; letting go of ⌃
+(a split is one card), newest first. ⌃⇥ again moves on, ⌃⇧⇥ or ⌃` back, both wrapping (⌃` is Bark's only while the switcher is open: otherwise it is the page's, VS Code for the Web's terminal among them); letting go of ⌃
 goes to the card picked, Escape stays put (Tabs ▸ Recent Tabs, the palette, or keys without ⌃ go to the
 most recent tab at once), and the pointer picks a card by hovering and goes with a click
 (`apps/shell/src/recent-tabs.ts`, `apps/ui/src/TabSwitcher.ts`). New Folder has no key, as in Arc.

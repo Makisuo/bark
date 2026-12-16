@@ -40,6 +40,9 @@ const isOpen = (browser: BrowserState | null) => hasOverlay(browser, "TabSwitche
 const point = (index: number) => send(ShellCommand.cases.PointTabSwitcher.make({ index }))
 const end = (go: boolean) => send(ShellCommand.cases.EndTabSwitcher.make({ go }))
 
+/** A card's id, which the switcher names as the card the keys are on (`aria-activedescendant`). */
+const cardId = (id: TabId) => `tab-switcher-card-${id}`
+
 /** A card's tab, among the profile on screen's: one closed since the switcher opened has none. */
 const tabOf = (browser: BrowserState, id: TabId): Tab | undefined => browser.tabs.find((tab) => tab.id === id)
 
@@ -49,6 +52,7 @@ const Card = (h: H, tab: Tab, index: number, selected: boolean) => {
 		.key(tab.id)
 		.class("tab-switcher-card", selected && "selected")
 		.attrs({
+			id: cardId(tab.id),
 			role: "option",
 			type: "button",
 			tabindex: "-1",
@@ -122,11 +126,17 @@ export const TabSwitcher = TabSwitcherDef.make({
 		const { browser } = model
 		if (!hasOverlay(browser, "TabSwitcher")) return h.div.class("tab-switcher-layer")
 		const { tabs, index } = browser.overlay
+		const selected = tabs[index]
 		return h.div.class("tab-switcher-layer", "open").children(
 			h.div.class("tab-switcher-backdrop").on("pointerdown", TabSwitcherMessage.PressedOutside()),
 			h.div
 				.class("tab-switcher")
-				.attrs({ role: "listbox", "aria-label": "Recent Tabs", "aria-orientation": "horizontal" })
+				.attrs({
+					role: "listbox",
+					"aria-label": "Recent Tabs",
+					"aria-orientation": "horizontal",
+					"aria-activedescendant": selected === undefined ? undefined : cardId(selected),
+				})
 				.children(
 					tabs.flatMap((id, at) => {
 						const tab = tabOf(browser, id)

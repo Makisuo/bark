@@ -23,6 +23,7 @@ import {
 	PaletteMemory,
 	SearchEngine,
 	SearchSuggestions,
+	ShortcutPriority,
 	type LiveFolder,
 	SIDEBAR_WIDTH,
 	SiteSearch,
@@ -152,16 +153,37 @@ export const savedLayout = {
 }
 
 const KeyBindingsJson = Schema.fromJsonString(KeyBindings)
-const decodeKeyBindings = Schema.decodeUnknownOption(KeyBindingsJson)
+/** As written, but read with any priority, so one this Bark does not know leaves the rest standing. */
+const decodeKeyBindings = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			keys: KeyBindings.fields.keys,
+			priorities: Schema.Record(Schema.String, Schema.String),
+		}),
+	),
+)
+const isShortcutPriority = Schema.is(ShortcutPriority)
 
 /**
  * The user's shortcuts (Settings ▸ Shortcuts), Arc's `keybindings.json`: only what they changed. An action this
- * Bark does not have, or keys it cannot bind, are left out; a file that is not this reads as no changes.
+ * Bark does not have, keys it cannot bind or a priority it does not know are left out; a file that is not this
+ * reads as no changes.
  */
 export const savedKeyBindings = {
 	name: "keybindings.json",
 	read: (text: string | undefined): KeyBindings =>
-		Option.match(decodeKeyBindings(text), { onNone: () => NO_KEY_BINDINGS, onSome: knownBindings }),
+		Option.match(decodeKeyBindings(text), {
+			onNone: () => NO_KEY_BINDINGS,
+			onSome: ({ keys, priorities }) =>
+				knownBindings({
+					keys,
+					priorities: Object.fromEntries(
+						Object.entries(priorities).filter((entry): entry is [string, ShortcutPriority] =>
+							isShortcutPriority(entry[1]),
+						),
+					),
+				}),
+		}),
 	readable: wholly(decodeKeyBindings),
 	write: Schema.encodeSync(KeyBindingsJson),
 }

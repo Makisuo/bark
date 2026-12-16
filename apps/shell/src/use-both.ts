@@ -5,7 +5,8 @@
  * Tab", and the next press while it shows is Bark's, taken before the page sees it.
  *
  * Neither engine says when a page used a key: one it did not use comes back right after the page answers, so a
- * press that has not come back by then counts as kept. Pure, with the time handed in.
+ * press that has not come back by then counts as kept. A second press before then goes to the page as well:
+ * only once the toast shows is the next one Bark's. Pure, with the time handed in.
  */
 
 /** How long a page has to hand a press back before it counts as the page's: Chromium's and WebKit's take far less. */

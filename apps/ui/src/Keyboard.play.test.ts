@@ -38,6 +38,12 @@ it("switches to the most recent tab with a tap of ⌃⇥ and goes further back w
 			const press = (key: string) => memory.emit({ _tag: "Shortcut", id: win.id, key })
 			const release = () => memory.emit({ _tag: "ControlReleased", id: win.id })
 
+			// ⌃` is the page's until the switcher opens: it does nothing of Bark's on its own.
+			expect(lastShortcuts(memory.commands)!.shortcuts).not.toContain("⌃`")
+			press("⌃`")
+			yield* publish
+			expect(browser.activeTabId()).toBe(third)
+
 			// A tap goes back to the tab used before, with no panel.
 			press("⌃⇥")
 			yield* publish
@@ -52,6 +58,7 @@ it("switches to the most recent tab with a tap of ⌃⇥ and goes further back w
 			yield* TestClock.adjust(200)
 			yield* publish
 			yield* play.expect(switcher).toExist()
+			expect(lastShortcuts(memory.commands)!.shortcuts).toContain("⌃`")
 			yield* play.expect(card("second.example")).toHaveAttribute("aria-selected", "false")
 			yield* play.expect(card("first.example")).toHaveAttribute("aria-selected", "true")
 			// ⌃` steps back. Past the start tab's card, the last, both keys wrap.
@@ -71,6 +78,8 @@ it("switches to the most recent tab with a tap of ⌃⇥ and goes further back w
 			yield* publish
 			expect(browser.activeTabId()).toBe(first)
 			yield* play.expect(switcher).toBeAbsent()
+			// Let go, ⌃` is the page's again.
+			expect(lastShortcuts(memory.commands)!.shortcuts).not.toContain("⌃`")
 
 			// Escape leaves the tab where it was.
 			press("⌃⇥")
@@ -210,6 +219,34 @@ it("gives a Use Both shortcut to the page first and to Bark when pressed again a
 			expect(browser.state().tabs.some((t) => t.id === left)).toBe(false)
 			expect(memory.commands.filter((c) => c.op === "offerShortcut")).toHaveLength(offers)
 			expect(browser.state().toast?.kind).not.toBe("PressAgain")
+		}),
+	))
+
+it("offers a Use Both shortcut again when the page kept it under an overlay that left it the keyboard", () =>
+	withBrowserPlay(({ memory }, browser) =>
+		Effect.gen(function* () {
+			const kept = browser.openTab("https://docs.example/", true, "Today")
+			yield* publish
+			browser.run({ _tag: "SetShortcutPriority", id: "CloseTab", priority: "UseBoth" })
+			// The find bar stays open while the page has the keyboard back (a click into the page).
+			browser.runUserAction("FindInPage", "Ui")
+			yield* publish
+			expect(browser.state().overlay?._tag).toBe("Find")
+			const win = memory.commands.find((c) => c.op === "window")!
+			const offers = memory.commands.filter((c) => c.op === "offerShortcut").length
+
+			memory.emit({ _tag: "ShortcutToPage", id: win.id, key: "⌘W" })
+			yield* TestClock.adjust(500)
+			yield* publish
+			expect(browser.state().tabs.some((t) => t.id === kept)).toBe(true)
+			expect(memory.commands.filter((c) => c.op === "offerShortcut")).toHaveLength(offers + 1)
+			expect(memory.commands.findLast((c) => c.op === "offerShortcut")).toMatchObject({
+				id: win.id,
+				key: "⌘W",
+			})
+			memory.emit({ _tag: "Shortcut", id: win.id, key: "⌘W" })
+			yield* publish
+			expect(browser.state().tabs.some((t) => t.id === kept)).toBe(false)
 		}),
 	))
 

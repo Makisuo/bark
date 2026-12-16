@@ -87,7 +87,11 @@ describe("rebinding", () => {
 		expect(unbindableReason("⌘⌥H")).toBe("⌥⌘H is reserved by the system.")
 		expect(unbindableReason("⌘q")).toBe("⌘Q is reserved by the system.")
 		expect(unbindableReason("⌃⌥⌘n")).toBe("⌃⌥⌘N is reserved by the system.")
-		expect(unbindableReason("⌃`")).toBe("⌃` is reserved by the system.")
+		// Bark's only while the tab switcher is open, so free to bind.
+		expect(unbindableReason("⌃`")).toBeNull()
+		for (const keys of ["⌘C", "⌘V", "⌘X", "⌘A", "⌘Z", "⇧⌘Z", "⌘c"])
+			expect(unbindableReason(keys)).toBe(`${keys.toUpperCase()} is for editing text.`)
+		expect(unbindableReason("⌥⌘C")).toBeNull()
 		expect(unbindableReason("⌘\u{1b}")).toBe("Press a key with ⌘ or ⌃.")
 		expect(unbindableReason("⌘\r")).toBe("Press a key with ⌘ or ⌃.")
 	})

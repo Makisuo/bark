@@ -114,19 +114,24 @@ export const chordOf = (keys: string): { readonly modifiers: string; readonly ke
 
 /**
  * Keys no action may take: what the system's own menu items keep (Quit, Hide, Minimize), the numbered keys
- * that go to a tab or a profile, and the keys Bark keeps for itself (⌃` steps the tab switcher back, ⌃⌥⌘N
- * opens the page in a Little Arc).
+ * that go to a tab or a profile, and the key Bark keeps for itself (⌃⌥⌘N opens the page in a Little Arc).
+ * ⌃` is not among them: it is Bark's only while the tab switcher is open, and a page's otherwise.
  */
 const SYSTEM_KEYS: ReadonlySet<string> = new Set([
 	"⌘Q",
 	"⌘H",
 	"⌥⌘H",
 	"⌘M",
-	"⌃`",
 	"⌃⌥⌘N",
 	...Array.from({ length: 9 }, (_, n) => `⌘${n + 1}`),
 	...Array.from({ length: 9 }, (_, n) => `⌃${n + 1}`),
 ])
+
+/**
+ * The keys every text field edits with: Cut, Copy, Paste, Select All, Undo and Redo. As a shortcut they would
+ * stop doing so in the address bar, the palette and Settings.
+ */
+const EDITING_KEYS: ReadonlySet<string> = new Set(["⌘X", "⌘C", "⌘V", "⌘A", "⌘Z", "⇧⌘Z"])
 
 /** Keys that type nothing a shortcut could show: control characters (⌘Escape, ⌘Return) and AppKit's function keys. */
 const UNPRINTABLE = /[\u0000-\u001f\u007f\uf700-\uf8ff]/
@@ -142,6 +147,7 @@ export const unbindableReason = (keys: string): string | null => {
 	if (key === "" || Array.from(key).length !== 1 || UNPRINTABLE.test(key)) return "Press a key with ⌘ or ⌃."
 	if (!modifiers.includes("⌘") && !modifiers.includes("⌃")) return "Shortcuts need ⌘ or ⌃."
 	if (SYSTEM_KEYS.has(modifiers + key)) return `${modifiers + key} is reserved by the system.`
+	if (EDITING_KEYS.has(modifiers + key)) return `${modifiers + key} is for editing text.`
 	return null
 }
 

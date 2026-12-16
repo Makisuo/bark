@@ -693,11 +693,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (next !== undefined) selectProfile(next)
 		}
 		/**
+		 * The tab switcher (⌃⇥) while ⌃ is held: the tabs it goes through (`recent-tabs.ts`), the card selected,
+		 * and whether its panel shows yet. A tap switches before it does.
+		 */
+		let switcher: { tabs: ReadonlyArray<TabId>; index: number; shown: boolean } | null = null
+		const switcherTimer = yield* makeTimer
+		/** Forgets the switcher without going anywhere: another overlay or profile took its place. */
+		const dropSwitcher = () => {
+			switcher = null
+			switcherTimer.cancel()
+			switcherKeys()
+		}
+		/** The keys of the shortcut running now, while it runs: the tab switcher stays only while ⌃ is held. */
+		let pressing: string | null = null
+		/**
 		 * The window's shortcuts, by their keys: the user's (`keyBindings`), each with who gets it first while a
 		 * page has the keyboard, and in the main window the numbered keys, which are always Bark's.
 		 */
-		/** The keys of the shortcut running now, while it runs: the tab switcher stays only while ⌃ is held. */
-		let pressing: string | null = null
 		const shortcutsFor = (role: WindowOptions["role"]) => {
 			const keys = new Map<string, WindowShortcut>()
 			const bind = (key: string, priority: WindowShortcut["priority"], run: () => void) =>
@@ -727,8 +739,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					const url = active()?.url()
 					if (!profile.private && url && /^https?:/.test(url)) openLittleArc(url)
 				})
-				// The key above Tab steps the tab switcher back, as in macOS's ⌘⇥ switcher and Arc's.
-				bind("⌃`", "Always", () => runUserAction("RecentTabBackward", "Ui", true))
 			}
 			for (const { id, keys: key, priority } of boundShortcuts(keyBindings)) {
 				if (!actionSupported(id, { unsupported })) continue
@@ -736,8 +746,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (role === "little" && !littleArcShortcuts.has(id)) continue
 				bind(key, priority, () => runUserAction(id, "Ui", true))
 			}
+			// While the switcher is open, the key above Tab steps it back, as in macOS's ⌘⇥ switcher and Arc's.
+			// Otherwise it stays the page's: ⌃` opens VS Code for the Web's terminal.
+			if (role === "main" && switcher !== null)
+				bind("⌃`", "Always", () => runUserAction("RecentTabBackward", "Ui", true))
 			return keys
 		}
+		/** The main window's keys again, as the switcher opens or goes: ⌃` is Bark's only while it is open. */
+		const switcherKeys = () => window.setShortcuts(shortcutsFor("main"))
 		/** Every window of Bark's takes the user's shortcuts from now on. */
 		const refreshShortcuts = () => {
 			window.setShortcuts(shortcutsFor("main"))
@@ -768,9 +784,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							presses = answer.presses
 							const id = actionOnKeys(keys, keyBindings)
 							if (!answer.kept || id === undefined || target.isDestroyed()) return
-							// The toast that says to press again shows in the main window, with nothing over it: a
-							// press kept in a Little Arc, or under an overlay, stays the page's with nothing offered.
-							if (target !== window || overlay !== null) return
+							// A press reaches the page only while it has the keyboard, so an overlay that left it there
+							// (a site's prompt, Peek, the find bar after a click into the page) still has the next
+							// press offered. The toast says so with nothing over the page; under an overlay, which
+							// takes the toast's view, the offer stands without it. A press kept in a Little Arc stays
+							// the page's.
+							if (target !== window) return
 							target.offerShortcut(keys, TOAST_MS)
 							showToast("PressAgain", { keys, title: actionOf(id).title.replace(/…$/, "") })
 						}),
@@ -924,17 +943,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let toastInCorner = false
 		/** Hides the toast once it has shown long enough, then lowers its view once its exit is over. */
 		const toastTimer = yield* makeTimer
-		/**
-		 * The tab switcher (⌃⇥) while ⌃ is held: the tabs it goes through (`recent-tabs.ts`), the card selected,
-		 * and whether its panel shows yet. A tap switches before it does.
-		 */
-		let switcher: { tabs: ReadonlyArray<TabId>; index: number; shown: boolean } | null = null
-		const switcherTimer = yield* makeTimer
-		/** Forgets the switcher without going anywhere: another overlay or profile took its place. */
-		const dropSwitcher = () => {
-			switcher = null
-			switcherTimer.cancel()
-		}
 		/**
 		 * The find bar's search while it is open: the tab it searches, the text it last searched for (empty
 		 * before the first), and Chromium's id for that request, whose `found-in-page` answers count.
@@ -3883,6 +3891,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Out of the map first: the extensions' `removeTab` below calls back into this.
 			tabs.delete(id)
 			engineAsks.delete(id)
+			sessionTabs.delete(id)
 			resumeAt.delete(id)
 			if (groupOf(id))
 				groups = groups.flatMap((group) => {
@@ -7870,6 +7879,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const target = cards[index]
 				if (!held) return target === undefined ? undefined : select(target)
 				switcher = { tabs: cards, index, shown: false }
+				switcherKeys()
 				switcherTimer.restart(TAB_SWITCHER_SHOW_MS, Effect.sync(showSwitcher))
 				return
 			}
@@ -7890,6 +7900,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const target = switcher.tabs[switcher.index]
 			switcher = null
 			switcherTimer.cancel()
+			switcherKeys()
 			if (Overlay.guards.TabSwitcher(overlay)) closeOverlay()
 			if (go && target !== undefined && tabs.has(target)) select(target)
 		}

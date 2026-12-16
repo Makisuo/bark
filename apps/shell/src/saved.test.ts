@@ -7,6 +7,7 @@ import {
 	savedDarkSites,
 	savedHistory,
 	savedIntro,
+	savedKeyBindings,
 	savedLayout,
 	savedLiveFolders,
 	savedPaletteMemory,
@@ -347,5 +348,23 @@ describe("savedHistory", () => {
 	it("reads a missing or broken file as no history", () => {
 		expect(savedHistory.read(undefined)).toEqual([])
 		expect(savedHistory.read("{")).toEqual([])
+	})
+})
+
+describe("savedKeyBindings", () => {
+	it("leaves out only the priority it does not know", () => {
+		const text = JSON.stringify({
+			keys: { FindInPage: "⌘E" },
+			priorities: { CloseTab: "UseBoth", NewTab: "Sometimes" },
+		})
+		expect(savedKeyBindings.read(text)).toEqual({
+			keys: { FindInPage: "⌘E" },
+			priorities: { CloseTab: "UseBoth" },
+		})
+	})
+
+	it("reads what it wrote", () => {
+		const bindings = { keys: { CopyUrl: null }, priorities: { NewTab: "PreferWebsites" as const } }
+		expect(savedKeyBindings.read(savedKeyBindings.write(bindings))).toEqual(bindings)
 	})
 })
