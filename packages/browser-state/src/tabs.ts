@@ -178,6 +178,8 @@ export const SavedTab = Schema.Struct({
 	group: Schema.optionalKey(SavedGroup),
 	history: Schema.optionalKey(SavedHistory),
 	lastShown: Schema.optionalKey(Schema.Finite),
+	/** When the tab was last on screen, `null` if it never was (opened in the background). */
+	shownAt: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 	active: Schema.optionalKey(Schema.Boolean),
 })
 export type SavedTab = typeof SavedTab.Type

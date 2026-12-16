@@ -88,6 +88,9 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			if (open.syncId !== undefined) tab = { ...tab, syncId: open.syncId }
 			// The Archive counts how long a Today tab went unseen, across launches too.
 			if (zone === "Today") tab = { ...tab, lastShown: open.lastShown }
+			// When it was last on screen, `null` if never, so closing a pinned tab after a relaunch still
+			// shows the one used before it.
+			tab = { ...tab, shownAt: open.shownAt }
 			if (each.activeTabId === id) tab = { ...tab, active: true }
 			if (folder !== undefined) tab = { ...tab, folder }
 			const name = nameOf(open, zone)
@@ -229,11 +232,12 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 				entry.pin === undefined ? undefined : { ...entry.pin, landed: entry.pin.landed ?? null }
 			const open = addTab(each, entry.zone, { ...entry, pin }, Infinity)
 			if (entry.syncId !== undefined) open.syncId = entry.syncId
-			// When it was last on screen is when it was last used, for the tab shown after a pinned one closes.
-			if (entry.lastShown !== undefined) open.lastShown = open.shownAt = entry.lastShown
+			if (entry.lastShown !== undefined) open.lastShown = entry.lastShown
 			// Only Today tabs keep when they were seen; a Favorite or Pinned tab is not seen this launch until
 			// it is, so the palette lists it after the tabs that were. Its time is left alone for sleep.
 			else if (entry.zone !== "Today") open.unseen = true
+			// A file from before `shownAt` counts a Today tab as used when it was last on screen.
+			open.shownAt = entry.shownAt === undefined ? (entry.lastShown ?? null) : entry.shownAt
 			// It wakes where it was, with its Back and Forward.
 			if (entry.history !== undefined)
 				open.history = { entries: [...entry.history.entries], index: entry.history.index }

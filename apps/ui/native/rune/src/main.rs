@@ -1195,6 +1195,8 @@ impl Tree {
         }
         if handles("contextmenu") {
             el = el.on_secondary_press(move |s: &mut Tree, p, tx| {
+                #[cfg(test)]
+                s.sent.borrow_mut().push(format!("contextmenu {id}"));
                 println!(
                     "event {}",
                     json!({"surface":s.surface,"id":id,"kind":"contextmenu","x":p.x,"y":p.y})

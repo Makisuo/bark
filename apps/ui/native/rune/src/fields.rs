@@ -108,12 +108,23 @@ fn named(key: &Key) -> Option<&'static str> {
         Key::Home => "Home",
         Key::End => "End",
         Key::Text(text) if text == " " => " ",
-        Key::Function(n @ 1..=12) => FUNCTION_KEYS[usize::from(*n) - 1],
         _ => return None,
     })
 }
 
-/// F1 to F12 as HTML names them, for a control or the document that listens for one (F2 renames).
+/// A function key a control or the document may listen for, as HTML names it (F2 renames): F1 to F12
+/// pressed alone, but not F6, which Rune keeps to move between landmarks. A modified one (Shift+F10's
+/// context menu, Shift+F6) stays with Rune too.
+fn function_key(e: &KeyEvent) -> Option<&'static str> {
+    match e.key {
+        Key::Function(n @ 1..=12) if n != 6 && e.mods == rune::Mods::default() => {
+            Some(FUNCTION_KEYS[usize::from(n) - 1])
+        }
+        _ => None,
+    }
+}
+
+/// F1 to F12 as HTML names them.
 const FUNCTION_KEYS: [&str; 12] = [
     "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
 ];
@@ -124,6 +135,7 @@ pub(super) fn control_key(e: &KeyEvent, listens: bool) -> Option<&'static str> {
     match e.key {
         Key::Enter => Some("Enter"),
         Key::Text(_) => None,
+        Key::Function(_) if listens => function_key(e),
         _ if listens => named(&e.key),
         _ => None,
     }
@@ -135,6 +147,7 @@ pub(super) fn control_key(e: &KeyEvent, listens: bool) -> Option<&'static str> {
 pub(super) fn document_key(e: &KeyEvent) -> Option<&str> {
     match &e.key {
         Key::Text(typed) => Some(typed),
+        Key::Function(_) => function_key(e),
         key => named(key),
     }
 }
@@ -982,6 +995,38 @@ mod tests {
     }
 
     #[test]
+    fn a_focused_name_that_listens_for_keys_takes_f2_and_leaves_shift_f10_its_menu() {
+        let node = |value: serde_json::Value| serde_json::from_value::<Item>(value).unwrap();
+        let mut tree = Tree::default();
+        tree.apply(super::super::Patch {
+            put: vec![
+                node(json!({"id":0,"tag":"root","attrs":{},"children":[1]})),
+                node(json!({"id":1,"tag":"button","children":[],
+                    "attrs":{"events":"click keydown contextmenu","width":"120","height":"24"}})),
+            ],
+            drop: vec![],
+        });
+        let env = rune::Env::new(false, 2.);
+        let mut rt = rune::Runtime::new(tree, super::super::view, (320., 240.), env);
+        settle(&mut rt);
+        rt.update(|tree, tx| tree.control(tx, "focus", "1"));
+        settle(&mut rt);
+        press(&mut rt, key(Key::Function(2)));
+        assert_eq!(*rt.state.values.borrow(), ["keydown 1 F2"]);
+        let menu = KeyEvent {
+            key: Key::Function(10),
+            mods: Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        };
+        press(&mut rt, menu);
+        assert_eq!(*rt.state.values.borrow(), ["keydown 1 F2"]);
+        let sent = rt.state.sent.borrow();
+        assert!(sent.iter().any(|event| event == "contextmenu 1"));
+    }
+
+    #[test]
     fn a_focused_control_reports_return_and_only_the_keys_it_listens_for() {
         assert_eq!(control_key(&key(Key::Enter), false), Some("Enter"));
         assert_eq!(control_key(&key(Key::Down), false), None);
@@ -994,6 +1039,18 @@ mod tests {
         assert_eq!(control_key(&key(Key::Function(13)), true), None);
         assert_eq!(document_key(&key(Key::Function(2))), Some("F2"));
         assert_eq!(document_key(&key(Key::Text(" ".into()))), Some(" "));
+        // F6 and a modified function key (Shift+F10's menu) stay with Rune.
+        assert_eq!(control_key(&key(Key::Function(6)), true), None);
+        assert_eq!(document_key(&key(Key::Function(6))), None);
+        let shifted = |n| KeyEvent {
+            key: Key::Function(n),
+            mods: Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        };
+        assert_eq!(control_key(&shifted(10), true), None);
+        assert_eq!(document_key(&shifted(2)), None);
         // A letter is for the document too: a menu's type-ahead.
         assert_eq!(document_key(&key(Key::Text("a".into()))), Some("a"));
         assert_eq!(document_key(&key(Key::Tab)), None);

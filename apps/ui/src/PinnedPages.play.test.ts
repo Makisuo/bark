@@ -206,6 +206,32 @@ it("still knows the tab used before the pinned one after a relaunch", () =>
 		},
 	))
 
+it("still passes over a tab opened in the background after a relaunch", () =>
+	withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				browser.openTab("https://shown.example/", true, "Today")
+				yield* TestClock.adjust("1 second")
+				browser.openTab(PIN, true, "Pinned")
+				yield* TestClock.adjust("1 second")
+				// Newer than `shown`, but never on screen.
+				browser.openTab("https://background.example/", false, "Today")
+				yield* publish
+			}),
+		"Memory",
+		{
+			afterRestart: (_, browser) =>
+				Effect.gen(function* () {
+					const pinned = browser.state().tabs.find((each) => each.zone === "Pinned")!
+					expect(browser.activeTabId()).toBe(pinned.id)
+					browser.run({ _tag: "CloseTab", id: pinned.id })
+					yield* publishUntil("the kept pin", () => browser.activeTabId() !== pinned.id)
+					const shown = browser.state().tabs.find((each) => each.id === browser.activeTabId())
+					expect(shown?.url).toBe("https://shown.example/")
+				}),
+		},
+	))
+
 it("closes the last open pinned tab to no tab, rather than waking one closed before it", () =>
 	withBrowserPlay((_, browser) =>
 		Effect.gen(function* () {
