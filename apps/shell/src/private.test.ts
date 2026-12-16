@@ -62,6 +62,7 @@ const profileView = (id: ProfileId, tabs: ReadonlyArray<Tab>, isPrivate: boolean
 	tabs,
 	activeTabId: tabs[0]?.id ?? null,
 	private: isPrivate,
+	pinnedCollapsed: false,
 })
 
 const download = (id: string) => ({

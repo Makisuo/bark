@@ -338,3 +338,20 @@ it("stacks a pinned tab's title over Back to Pinned URL rather than laying one o
 		color: "ink-muted",
 	})
 })
+
+it("puts the Pinned chevron at the profile's name's end, and draws Arc's band for a tab held over a collapsed name", () => {
+	const compute = compileStyles(styleEnvironment(null))
+	const header = compute(part("profile-header collapsed", "button"))
+	expect(header.attrs.hot).toBe("1")
+	expect(compute(part("profile-header-name", "span"), header).attrs.grow).toBe("1")
+	const chevron = compute(part("profile-chevron", "span"), header)
+	expect(chevron.attrs.reveal).toBe("1")
+	expect(compute(part("icon icon-chevron-right", "span"), chevron).attrs).toMatchObject({
+		width: "12",
+		color: "ink-muted",
+	})
+	const band = compute(part("profile-header collapsed drop-pin", "button"))
+	expect(band.attrs).toMatchObject({ height: "36", radius: "0", fill: "ink-card" })
+	expect(band.attrs.hover).toBeUndefined()
+	expect(compute(part("profile-chevron", "span"), band).attrs.reveal).toBeUndefined()
+})

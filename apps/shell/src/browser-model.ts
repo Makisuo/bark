@@ -46,6 +46,8 @@ export interface Profile extends SidebarState {
 	/** Its theme, which fills the window while it is the active profile. */
 	themeId: ThemeId
 	icon: ProfileIcon
+	/** Whether its Pinned section is collapsed under its name, saved in `profiles.json`. */
+	pinnedCollapsed: boolean
 	/**
 	 * Where its files are: `sidebar.json`, `extensions.json`, `site-permissions.json`, `boosts.json`,
 	 * `Extensions/`.

@@ -22,6 +22,7 @@ export const testBrowser: BrowserState = {
 			tabs: [],
 			activeTabId: null,
 			private: false,
+			pinnedCollapsed: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,

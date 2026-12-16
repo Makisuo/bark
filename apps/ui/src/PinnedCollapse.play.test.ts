@@ -1,0 +1,95 @@
+/**
+ * A profile's name collapses its Pinned section, as a space's name does in Arc (docs/sidebar.md, "Collapsing
+ * Pinned"): only its open Pinned tab stays listed, a double-click still renames it, and a tab dropped on the
+ * collapsed name is pinned.
+ */
+import { HtmlLocator } from "@effect/ui/html/testing"
+import { Locator } from "@effect/ui/testing"
+import { Effect } from "effect"
+import { expect, it } from "vitest"
+import { TAB_DRAG } from "./SplitDrop.ts"
+import { publish, withBrowserPlay } from "./test-browser-play.ts"
+
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
+// The profile's name at the top of its pane, not its button in the bottom bar.
+const header = Locator.inside(Locator.attr("class", "profile-pane active"), button("Personal"))
+const collapsedOf = (browser: {
+	readonly state: () => { readonly profiles: ReadonlyArray<{ readonly pinnedCollapsed: boolean }> }
+}) => browser.state().profiles[0]?.pinnedCollapsed
+
+it("collapses Pinned from the profile's name, keeps the open pinned tab listed, and remembers it", () =>
+	withBrowserPlay(
+		({ app }, browser) =>
+			Effect.gen(function* () {
+				browser.openTab("https://docs.example/", true, "Pinned")
+				browser.openTab("https://mail.example/", true, "Pinned")
+				yield* publish
+				yield* app.expect(header).toHaveAttribute("aria-expanded", "true")
+				yield* app.expect(header).toHaveAttribute("title", "Collapse Pinned Tabs")
+
+				yield* app.click(header)
+				yield* publish
+				expect(collapsedOf(browser)).toBe(true)
+				yield* app.expect(header).toHaveAttribute("aria-expanded", "false")
+				// The open one stays listed under the name; the rest fold away.
+				yield* app.expect(button("mail.example")).toHaveAttribute("aria-current", "page")
+				yield* app.expect(button("docs.example")).toBeAbsent()
+				// Clicking the name never opens the name and icon editor now.
+				expect(browser.state().overlay).toBeNull()
+			}),
+		"Memory",
+		{
+			afterRestart: ({ app }, browser) =>
+				Effect.gen(function* () {
+					expect(collapsedOf(browser)).toBe(true)
+					yield* app.expect(header).toHaveAttribute("aria-expanded", "false")
+					yield* app.click(header)
+					yield* publish
+					expect(collapsedOf(browser)).toBe(false)
+					yield* app.expect(button("docs.example")).toExist()
+					yield* app.expect(button("mail.example")).toExist()
+				}),
+		},
+	))
+
+it("opens the name and icon editor from a double-click on the profile's name", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			browser.openTab("https://docs.example/", true, "Pinned")
+			yield* publish
+			yield* app.fire(header, "dblclick", { x: 40, y: 90 })
+			yield* publish
+			expect(browser.state().overlay?._tag).toBe("EditProfile")
+		}),
+	))
+
+it("pins a Today tab dropped on a collapsed name last, and stays collapsed", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const first = browser.openTab("https://docs.example/", true, "Pinned")
+			const second = browser.openTab("https://mail.example/", true, "Pinned")
+			const today = browser.openTab("https://news.example/", true, "Today")
+			yield* publish
+			yield* app.click(header)
+			yield* publish
+			expect(collapsedOf(browser)).toBe(true)
+
+			yield* app.fire(Locator.attr("data-tab", today), "dragstart")
+			yield* publish
+			// Held over the name, it shows Arc's band; the Pinned rows stay folded away.
+			yield* app.fire(header, "dragover")
+			yield* publish
+			yield* app.expect(Locator.attr("class", "profile-header collapsed drop-pin")).toExist()
+			yield* app.expect(button("docs.example")).toBeAbsent()
+			yield* app.drop(header, { data: { [TAB_DRAG]: today } })
+			yield* publish
+			expect(
+				browser
+					.state()
+					.tabs.filter((tab) => tab.zone === "Pinned")
+					.map(({ id }) => id),
+			).toEqual([first, second, today])
+			expect(collapsedOf(browser)).toBe(true)
+			yield* app.expect(header).toHaveAttribute("aria-expanded", "false")
+		}),
+	))

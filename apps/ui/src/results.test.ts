@@ -55,6 +55,7 @@ const browser: BrowserState = {
 			tabs,
 			activeTabId: TabId.make("1"),
 			private: false,
+			pinnedCollapsed: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,

@@ -30,6 +30,7 @@ const work: Profile = {
 	tabs: [],
 	activeTabId: null,
 	private: false,
+	pinnedCollapsed: false,
 }
 
 const twoProfiles: BrowserState = { ...testBrowser, profiles: [...testBrowser.profiles, work] }

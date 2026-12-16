@@ -197,6 +197,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	SelectProfile: { id: ProfileId },
 	/** Opens the profile's native menu (icon, colour, delete) at `x`, `y`, where it was right-clicked. */
 	ShowProfileMenu: { id: ProfileId, x: Schema.Int, y: Schema.Int },
+	/** Collapses the profile's Pinned section under its name, or shows it again (a click on its name). */
+	TogglePinnedCollapsed: { id: ProfileId },
 	/** Opens the profile's name and icon editor by `x`, `y`: its icon, or its name at the top of its pane. */
 	EditProfile: { id: ProfileId, x: Schema.Int, y: Schema.Int },
 	/** Renames the profile; a name that is only spaces leaves it as it was. */

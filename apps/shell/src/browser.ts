@@ -1280,6 +1280,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						: [],
 				activeTabId: each.activeTabId,
 				private: each.private,
+				pinnedCollapsed: each.pinnedCollapsed,
 			})),
 			activeProfileId: profile.id,
 			mods: withProviderState(
@@ -5932,6 +5933,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				SetProfileIcon: ({ id, icon }) => setProfileIcon(id, icon),
 				RenameProfile: ({ id, name }) => renameProfile(id, name),
 				EditProfile: ({ id, x, y }) => editProfile(id, x, y),
+				TogglePinnedCollapsed: ({ id }) => {
+					const owner = profileOf(id)
+					if (owner === undefined) return
+					owner.pinnedCollapsed = !owner.pinnedCollapsed
+					saveProfiles()
+					publish()
+				},
 				ShowNewMenu: ({ anchor }) => toggleOverlay(Overlay.cases.NewMenu.make({ anchor })),
 				ShowTabMenu: ({ id, x, y, picks }) =>
 					picks !== undefined && picks.length > 1 && picks.includes(id)
@@ -6201,7 +6209,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * installs the Web Store and loads its extensions.
 		 */
 		const makeProfile = Effect.fn("Browser.makeProfile")(function* (
-			{ id, name, themeId, icon }: ProfileMeta,
+			{ id, name, themeId, icon, pinnedCollapsed }: ProfileMeta,
 			saved: SavedProfile,
 			isPrivate = false,
 		) {
@@ -6327,6 +6335,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				name,
 				themeId,
 				icon,
+				pinnedCollapsed: pinnedCollapsed ?? false,
 				dir,
 				session: profileSession,
 				extensionInstall: null,

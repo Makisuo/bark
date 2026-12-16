@@ -51,6 +51,17 @@ redirects (a sign-in page, `example.com` to `www.example.com`) counts the page i
 - **Unpinning** stays its own act, as in Arc: **Unpin Tab** in its menu, ⌘D, or dragging it out of Pinned.
 - **Sync.** [Bark Sync](sync.md) shares a Pinned tab as its pinned page, not the page it is on.
 
+## Collapsing Pinned
+
+As a click on a space's name does in Arc, a click on the profile's name above Pinned collapses its Pinned
+tabs and folders under it, and another shows them again; a chevron at the name's end says which, while
+the name is pointed at. The choice is kept per profile in `profiles.json`. Collapsed, only the open Pinned
+tab stays listed under the name. Rename the profile or change its icon with a double-click on its name, or
+**Edit Name and Icon…** in its menu.
+
+A collapsed name still takes a Today tab: held over it, the name becomes a 36 pt band across the sidebar,
+and let go there the tab is pinned last, with the section left collapsed.
+
 ## Across launches
 
 Quitting, relaunching or updating brings the window back as it was: every tab, Favorite, Pinned and

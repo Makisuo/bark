@@ -469,6 +469,7 @@ it("recovers a missing sidebar, keeps remote unpins open and detaches retired pr
 				name: "Office",
 				themeId: "dusk",
 				private: false,
+				pinnedCollapsed: false,
 			})
 			expect(browser.state().tabs.find((tab) => tab.url === url)?.zone).toBe("Pinned")
 		}),

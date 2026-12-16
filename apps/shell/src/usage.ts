@@ -26,6 +26,7 @@ const COUNTED = {
 	SelectTab: false,
 	CloseTab: false,
 	RemoveTab: true,
+	TogglePinnedCollapsed: true,
 	GoToPinnedPage: true,
 	ReloadTab: false,
 	NavigateTab: false,

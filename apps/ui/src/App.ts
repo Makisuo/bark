@@ -47,6 +47,7 @@ import { Favicon, type Glyph, Icon, ProfileMark } from "./Icon.ts"
 import { CHECK_MS } from "./motion.ts"
 import { silent } from "./overlay-exit.ts"
 import {
+	activeWithin,
 	Dragged,
 	DropSlot,
 	pinnedIndex,
@@ -81,7 +82,15 @@ import {
 	SiteControlsButton,
 	TabNameInput,
 } from "./app/def.ts"
-import { droppedOn, DropZone, FavoriteTile, type Pane, TabNameField, TodayRows } from "./app/TabRows.ts"
+import {
+	droppedOn,
+	DropZone,
+	FavoriteTile,
+	type Pane,
+	PinnedTabRow,
+	TabNameField,
+	TodayRows,
+} from "./app/TabRows.ts"
 import { SidebarMods } from "./app/Mods.ts"
 import { LiveFolderView, PinnedRows } from "./app/Folders.ts"
 import {
@@ -439,6 +448,12 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	// The profile's name, just above Pinned, takes a drop as the top of Pinned: a tab carried up past the
 	// first row, a folder's header above all, still lands first.
 	const topOfPinned = DropSlot.cases.Pinned.make({ folder: null, index: 0 })
+	// Collapsed under the name, Pinned shows only its open tab, and the name takes a dropped tab as the
+	// last of Pinned, as Arc's collapsed space name does (Cra's `CollapsedPinnedDrop`).
+	const collapsed = profile.pinnedCollapsed && pinnedRows.length > 0
+	const pinOnHeader = DropSlot.cases.Pinned.make({ folder: null, index: pinnedRows.length })
+	const headerSlot = collapsed ? pinOnHeader : topOfPinned
+	const openPinned = collapsed ? activeWithin(pinnedRows, profile.activeTabId) : undefined
 	// The line parts Pinned from Today, and carries Clear: with nothing pinned it stays while Clear has work.
 	const parted =
 		pinnedRows.length > 0 ||
@@ -506,15 +521,31 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 						)
 				: h.button
 						.key("header")
-						.class("profile-header")
-						.dropTarget({ accepts: [TAB_DRAG, FOLDER_DRAG], dropEffect: "move" })
-						.on("dragover", () => AppMessage.DraggedOver({ slot: topOfPinned }))
-						.on("drop", ({ data }) => droppedOn(data, topOfPinned))
-						.attrs({
-							title: `Rename ${profile.name} or Change Its Icon`,
-							"aria-haspopup": "dialog",
+						.class(
+							"profile-header",
+							collapsed && "collapsed",
+							collapsed && dragging && sameSlot(model.dropSlot, pinOnHeader) && "drop-pin",
+						)
+						// A folder has nothing to gain on a collapsed name: only a tab is pinned there.
+						.dropTarget({
+							accepts: collapsed ? [TAB_DRAG] : [TAB_DRAG, FOLDER_DRAG],
+							dropEffect: "move",
 						})
-						.on("click", ({ x, y }) => AppMessage.ClickedProfileName({ id: profile.id, x, y }))
+						.on("dragover", () => AppMessage.DraggedOver({ slot: headerSlot }))
+						.on("drop", ({ data }) => droppedOn(data, headerSlot))
+						.attrs({
+							title:
+								pinnedRows.length === 0
+									? `Double-click to rename ${profile.name}`
+									: collapsed
+										? "Show Pinned Tabs"
+										: "Collapse Pinned Tabs",
+							"aria-expanded": pinnedRows.length === 0 ? undefined : String(!collapsed),
+						})
+						.on("click", AppMessage.ClickedProfileHeader({ id: profile.id }))
+						.on("dblclick", ({ x, y }) =>
+							AppMessage.DoubleClickedProfileName({ id: profile.id, x, y }),
+						)
 						.on(
 							"contextmenu",
 							({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }),
@@ -523,6 +554,10 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 						.children(
 							ProfileMark(h, profile),
 							h.span.class("profile-header-name").children(profile.name),
+							pinnedRows.length > 0 &&
+								h.span
+									.class("profile-chevron")
+									.children(Icon(h, collapsed ? "chevron-right" : "chevron-down")),
 						),
 			h.div
 				.key("tabs")
@@ -534,7 +569,26 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 							.key("live")
 							.class("live-folders")
 							.children(folders.map((folder) => LiveFolderView(h, folder, activeUrl))),
-					(pinnedRows.length > 0 || dragging) &&
+					openPinned !== undefined &&
+						h.div
+							.key("pinned")
+							.class("pinned-zone", "collapsed")
+							.children(
+								h.ul
+									.class("tabs")
+									.children(
+										PinnedTabRow(
+											h,
+											openPinned.tab,
+											openPinned.folder,
+											openPinned.index,
+											openPinned.count,
+											pane,
+										),
+									),
+							),
+					!collapsed &&
+						(pinnedRows.length > 0 || dragging) &&
 						DropZone(
 							h.div.key("pinned").class("pinned-zone", pinnedRows.length === 0 && "empty"),
 							DropSlot.cases.Pinned.make({ folder: null, index: pinnedRows.length }),
@@ -1035,7 +1089,10 @@ const AppNoDeps = AppDef.make({
 			),
 		CompletedMeasureNew: ($, { anchor }) =>
 			anchor === null ? $.model : $.run(send(ShellCommand.cases.ShowNewMenu.make({ anchor }))),
-		ClickedProfileName: ($, { id, x, y }) =>
+		// As a click on a space's name in Arc: its Pinned section folds away under it, or shows again.
+		ClickedProfileHeader: ($, { id }) =>
+			$.run(send(ShellCommand.cases.TogglePinnedCollapsed.make({ id }))),
+		DoubleClickedProfileName: ($, { id, x, y }) =>
 			$.run(send(ShellCommand.cases.EditProfile.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		RightClickedProfile: ($, { id, x, y }) =>
 			$.run(send(ShellCommand.cases.ShowProfileMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),

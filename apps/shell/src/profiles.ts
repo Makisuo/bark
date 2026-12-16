@@ -14,6 +14,8 @@ export const ProfileMeta = Schema.Struct({
 	name: Schema.String,
 	themeId: ThemeId,
 	icon: ProfileIcon,
+	/** Whether its Pinned section is collapsed under its name. Missing from a file saved before: it is not. */
+	pinnedCollapsed: Schema.optionalKey(Schema.Boolean),
 })
 export type ProfileMeta = typeof ProfileMeta.Type
 

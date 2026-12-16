@@ -37,7 +37,11 @@ export const savedProfilesOf = (
 	const kept = profiles.filter((each) => !each.private)
 	const shown = kept.find((each) => each.id === active) ?? kept.find((each) => each.id === lastPublic)
 	return {
-		profiles: kept.map(({ id, name, themeId, icon }) => ({ id, name, themeId, icon })),
+		profiles: kept.map(({ id, name, themeId, icon, pinnedCollapsed }) =>
+			pinnedCollapsed === true
+				? { id, name, themeId, icon, pinnedCollapsed }
+				: { id, name, themeId, icon },
+		),
 		active: shown?.id ?? kept[0]?.id ?? active,
 	}
 }

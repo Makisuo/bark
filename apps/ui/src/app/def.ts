@@ -52,7 +52,8 @@ export const AppMessage = UiSchema.TaggedEnum({
 	ClickedNew: {},
 	CompletedMeasureNew: { anchor: Schema.NullOr(Rect) },
 	RightClickedProfile: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
-	ClickedProfileName: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
+	ClickedProfileHeader: { id: ProfileId },
+	DoubleClickedProfileName: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
 	SwipedToProfile: { id: ProfileId },
 	/** A mouse wheel turned sideways, or with Shift, over the sidebar went past a line (`space-switch.ts`). */
 	TurnedWheelToProfile: { id: ProfileId },

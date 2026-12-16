@@ -191,6 +191,11 @@ export const Profile = Schema.Struct({
 	 * everything it held when it is closed or Bark quits.
 	 */
 	private: Schema.Boolean,
+	/**
+	 * Whether its Pinned section is collapsed under its name, as a click on a space's name does in Arc:
+	 * only its open Pinned tab still shows, and a tab dropped on the name is pinned.
+	 */
+	pinnedCollapsed: Schema.Boolean,
 })
 export type Profile = typeof Profile.Type
 export const GroupId = Schema.String.pipe(Schema.brand("GroupId"))

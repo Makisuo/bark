@@ -51,6 +51,8 @@ export const tabRecipes = {
 		tracking: -0.14,
 	},
 	"profile-glyph": { foreground: "accent" },
+	// Pushed to the header's end, and there while the header is pointed at, as Arc's.
+	"profile-chevron": { layout: "row", margin: [0, 0, 0, 0], reveal: true },
 	"private-note": { foreground: "muted", size: 11, weight: 550, tracking: 0 },
 	"favorites-zone": { margin: [0, 0, 10, 0] },
 	favorites: { gap: 8 },
@@ -324,6 +326,16 @@ export const styleTab = ({ tag, has, inside, closest }: Part, recipe: Recipe) =>
 		delete recipe.hoverForeground
 	}
 	if (has("profile-emoji") && inside("profile-header")) recipe.size = 15
+	// Arc's band for a tab held over a collapsed space name: the header's 36 points, across the whole
+	// sidebar with square corners, lighter than the sidebar (RE § "A tab dropped on a space's collapsed name").
+	if (has("profile-header") && has("drop-pin")) {
+		recipe.height = 36
+		recipe.radius = 0
+		recipe.margin = [-2, -8, 0, -8]
+		recipe.inset = [0, 16, 0, 16]
+		recipe.background = "card"
+		delete recipe.hover
+	}
 	if (has("tab-title") && closest("live-folder-item", 2)?.includes("draft")) recipe.foreground = "muted"
 	if (has("pinned-folder-header") && has("drop-into")) delete recipe.hover
 }
@@ -336,6 +348,11 @@ export const dressTab = ({ tag, classes, has, inside, closest, tint, light }: Pa
 	if (has("pinned-folder-header")) attrs.anchor = "1"
 	// `.private-note`: `margin-left: auto`.
 	if (has("profile-header-name") && closest("profile-header", 1)?.includes("private")) attrs.grow = "1"
+	// Its name takes the room, so the chevron sits at the header's end; the header is the group that shows it.
+	if (has("profile-header-name") && !closest("profile-header", 1)?.includes("private")) attrs.grow = "1"
+	if (has("profile-header") && !has("private")) attrs.hot = "1"
+	// While a tab is held over a collapsed name, the chevron shows.
+	if (has("profile-chevron") && closest("profile-header", 1)?.includes("drop-pin")) delete attrs.reveal
 	if (has("tab-group-name") || has("live-folder-name")) attrs.shrink = "1"
 
 	const favorite = has("favorite") ? undefined : closest("favorite", 2)
@@ -471,6 +488,7 @@ export const tabGlyph = ({
 		return { ink: light ? "#095322" : "#72ef90" }
 	}
 	if (closest("pinned-folder-header", 2)) return { ink: "ink-muted" }
+	if (inside("profile-chevron")) return { size: 12, ink: "ink-muted" }
 	return undefined
 }
 

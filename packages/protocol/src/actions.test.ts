@@ -58,6 +58,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 			tabs,
 			activeTabId: tabs[0]?.id ?? null,
 			private: false,
+			pinnedCollapsed: false,
 		},
 	],
 	activeProfileId: DEFAULT_PROFILE_ID,
@@ -208,6 +209,7 @@ describe("actionAvailable", () => {
 			tabs: [],
 			activeTabId: null,
 			private: true,
+			pinnedCollapsed: false,
 		}
 		const beside = browser([], { profiles: [...personal.profiles, privateProfile] })
 		expect(privateOnScreen(beside)).toBe(false)
