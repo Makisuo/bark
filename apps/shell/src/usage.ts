@@ -31,6 +31,7 @@ const COUNTED = {
 	NavigateTab: false,
 	MoveTab: true,
 	MovePinnedTab: false,
+	MoveTabsToProfile: false,
 	MoveFolder: false,
 	CreateFolder: true,
 	ToggleFolderCollapsed: false,

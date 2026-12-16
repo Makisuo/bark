@@ -236,6 +236,9 @@ export const dressFoot = ({ tag, has, inside, ink }: Part, attrs: Attributes) =>
 			sliderTrack: tint(0.14),
 		})
 
+	// `.space.drop-into`: the profile a dragged tab would go to, ringed as a folder taking a drop is.
+	if (has("space") && has("drop-into"))
+		Object.assign(attrs, { fill: "ink-accent@0.16", ring: "ink-accent", ringWidth: "1.5" })
 	// `.bottom-bar`'s grid centres the profiles under the sidebar while its ends leave them the room.
 	if (has("spaces")) attrs.offCentre = String(BAR_LEAD)
 	// `.bucket.busy::after`: a ring 3 in from the button's edge, turning while the size is unknown.

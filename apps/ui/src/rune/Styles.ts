@@ -689,6 +689,13 @@ export const compileStyles = ({
 			attrs.height = "100%"
 			attrs.width = "6"
 		}
+		// `.sidebar-edge-drop`: out of flow down either side of the tab list while a tab is dragged, and lit
+		// while the tab is held there, on its way to the profile beside it.
+		if (has("sidebar-edge-drop")) {
+			attrs.pin = has("previous") ? "0 0 - 0" : "- 0 0 0"
+			attrs.width = "6"
+			if (has("held")) Object.assign(attrs, { fill: "ink-accent@0.35", radius: "3" })
+		}
 		if (
 			has("icon-check") &&
 			(inside("copied") || inside("done") || inside("little-arc-toast") || inside("icon-button"))

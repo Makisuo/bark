@@ -54,6 +54,18 @@ export const AppMessage = UiSchema.TaggedEnum({
 	RightClickedProfile: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
 	ClickedProfileName: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
 	SwipedToProfile: { id: ProfileId },
+	/** A mouse wheel turned sideways, or with Shift, over the sidebar went past a line (`space-switch.ts`). */
+	TurnedWheelToProfile: { id: ProfileId },
+	/** A dragged tab is over the sidebar's left (`Previous`) or right (`Next`) edge. */
+	DraggedToSidebarEdge: { edge: Schema.Literals(["Previous", "Next"]) },
+	/** The dragged tab stayed at the sidebar's edge for `EDGE_HOLD_MS`. */
+	CompletedWaitAtSidebarEdge: {},
+	/** The drag left every place in the sidebar that takes it, for the page or past the window. */
+	DraggedOverNothing: {},
+	/** A dragged tab is over a profile's icon in the bottom bar, which takes it there. */
+	DraggedOverProfile: { id: ProfileId },
+	/** A tab was dropped on a profile's icon in the bottom bar. */
+	DroppedOnProfile: { id: ProfileId, tab: TabId },
 	ClickedClearToday: {},
 	ClickedToggleSidebar: {},
 	PressedSidebarEdge: {},
@@ -187,6 +199,15 @@ export const AppModel = Schema.Struct({
 	 * one menu, and the row a ⇧-click extends from.
 	 */
 	picks: Schema.Struct({ ids: Schema.Array(TabId), anchor: Schema.NullOr(TabId) }),
+	/**
+	 * The picks a drag carries, in the sidebar's order, from when it started: they go along even once the
+	 * drag has gone over to another profile, whose picks they are not.
+	 */
+	dragPicks: Schema.Array(TabId),
+	/** The sidebar edge a dragged tab is held at, which goes to the profile beside it after `EDGE_HOLD_MS`. */
+	edgeHold: Schema.NullOr(Schema.Literals(["Previous", "Next"])),
+	/** The profile's icon a dragged tab is over, which lights to say a drop there moves it. */
+	dropProfile: Schema.NullOr(ProfileId),
 })
 
 export type AppModel = typeof AppModel.Type

@@ -1319,12 +1319,16 @@ impl Tree {
         if class("profile-viewport") || class("tab-scroll") {
             el = el.on_wheel(move |_: &mut Tree, w, tx| {
                 tx.live_only();
-                if w.dx.abs() <= w.dy.abs() {
+                // A notched wheel with Shift held pages too, even where macOS left its lines
+                // vertical (Cra #925); `precise` tells a trackpad's swipe from a wheel's lines.
+                let shifted = !w.precise && w.mods.shift && w.dx == 0. && w.dy != 0.;
+                if w.dx.abs() <= w.dy.abs() && !shifted {
                     return false;
                 }
+                let (x, y) = if shifted { (-w.dy, 0.) } else { (-w.dx, -w.dy) };
                 println!(
                     "event {}",
-                    json!({"id":id,"kind":"swipe","x":-w.dx,"y":-w.dy})
+                    json!({"id":id,"kind":"swipe","x":x,"y":y,"precise":w.precise})
                 );
                 true
             });

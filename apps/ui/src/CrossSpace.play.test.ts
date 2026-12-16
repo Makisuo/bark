@@ -1,0 +1,150 @@
+import { HtmlLocator } from "@effect/ui/html/testing"
+import { Locator } from "@effect/ui/testing"
+import { Effect } from "effect"
+import { TestClock } from "effect/testing"
+import { expect, it } from "vitest"
+import type { Browser } from "../../shell/src/browser.ts"
+import { EDGE_HOLD_MS } from "./space-switch.ts"
+import { TAB_DRAG } from "./SplitDrop.ts"
+import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
+
+/** What the shell asks with `desktop.ask`, as much of it as these tests read. */
+interface MessageBox {
+	readonly message: string
+	readonly detail?: string
+	readonly buttons?: ReadonlyArray<string>
+}
+
+const button = (name: string) => HtmlLocator.role("button", { name })
+/** A profile's icon in the bottom bar (its pane's header has its name too). */
+const icon = (name: string) => Locator.inside(Locator.attr("aria-label", "Profiles"), button(name))
+const row = (id: string) => Locator.attr("data-tab", id)
+
+/** A second profile, made and left, so the first is on screen with the second beside it. */
+const twoProfiles = (browser: Browser["Service"]) =>
+	Effect.gen(function* () {
+		const first = browser.state().activeProfileId
+		browser.runUserAction("NewProfile", "Ui")
+		yield* publishUntil("the second profile", () => browser.state().profiles.length === 2)
+		browser.run({ _tag: "CloseOverlay" })
+		const second = browser.state().profiles.find((each) => each.id !== first)!
+		browser.run({ _tag: "SelectProfile", id: first })
+		yield* publish
+		return { first, second }
+	})
+
+/** Answers every question with `answer`, keeping what was asked. */
+const answering = (answer: number, asked: Array<MessageBox>) => ({
+	ask: (_: unknown, box: MessageBox) => Effect.sync(() => (asked.push(box), answer)),
+})
+
+/** The addresses of a profile's tabs: the state's own for the profile on screen. */
+const tabsOf = (browser: Browser["Service"], profile: string) => {
+	const state = browser.state()
+	const tabs =
+		state.activeProfileId === profile
+			? state.tabs
+			: (state.profiles.find((each) => each.id === profile)?.tabs ?? [])
+	return tabs.map((tab) => tab.url)
+}
+
+it("moves a dragged tab to another profile dropped on its icon, after asking, and goes there", () => {
+	const asked: Array<MessageBox> = []
+	return withBrowserPlay(
+		({ app }, browser) =>
+			Effect.gen(function* () {
+				const { second } = yield* twoProfiles(browser)
+				const id = browser.openTab("https://mail.example/", true, "Today")
+				yield* publish
+				yield* app.fire(row(id), "dragstart")
+				yield* publish
+				const target = icon(second.name)
+				yield* app.fire(target, "dragover")
+				yield* app.expect(target).toHaveAttribute("class", /drop-into/)
+				yield* app.drop(target, { data: { [TAB_DRAG]: id } })
+				yield* publishUntil("the moved tab", () =>
+					tabsOf(browser, second.id).includes("https://mail.example/"),
+				)
+				expect(asked.map((box) => [box.message, box.buttons])).toEqual([
+					[`Move “mail.example” to ${second.name}?`, ["Move", "Cancel"]],
+				])
+				expect(asked[0]?.detail).toMatch(/sign-ins/)
+				expect(browser.state().tabs.some((tab) => tab.id === id)).toBe(false)
+				expect(browser.state().activeProfileId).toBe(second.id)
+				expect(browser.state().closedTabs).toBe(0)
+				yield* app.expect(button("mail.example")).toHaveAttribute("aria-current", "page")
+			}),
+		"Memory",
+		{ desktop: answering(0, asked) },
+	)
+})
+
+it("keeps the tab where it was when the move to another profile is cancelled", () => {
+	const asked: Array<MessageBox> = []
+	return withBrowserPlay(
+		({ app }, browser) =>
+			Effect.gen(function* () {
+				const { first, second } = yield* twoProfiles(browser)
+				const id = browser.openTab("https://bank.example/", true, "Today")
+				yield* publish
+				yield* app.fire(row(id), "dragstart")
+				yield* app.drop(icon(second.name), { data: { [TAB_DRAG]: id } })
+				yield* publish
+				expect(asked).toHaveLength(1)
+				expect(browser.state().activeProfileId).toBe(first)
+				expect(browser.state().tabs.some((tab) => tab.id === id)).toBe(true)
+				expect(tabsOf(browser, second.id)).not.toContain("https://bank.example/")
+			}),
+		"Memory",
+		{ desktop: answering(1, asked) },
+	)
+})
+
+it("goes over to the next profile while a dragged tab is held at the sidebar's edge, and lands it there", () => {
+	const asked: Array<MessageBox> = []
+	return withBrowserPlay(
+		({ app }, browser) =>
+			Effect.gen(function* () {
+				const { first, second } = yield* twoProfiles(browser)
+				const a = browser.openTab("https://a.example/", true, "Today")
+				const b = browser.openTab("https://b.example/", true, "Today")
+				yield* publish
+				// Both picked, so both go.
+				yield* app.fire(button("a.example"), "click", { meta: true })
+				yield* app.fire(row(a), "dragstart")
+				yield* publish
+				const next = Locator.attr("data-edge", "Next")
+				const previous = Locator.attr("data-edge", "Previous")
+				// Passing over the edge on the way elsewhere does nothing.
+				yield* app.fire(next, "dragover")
+				yield* TestClock.adjust(EDGE_HOLD_MS - 100)
+				yield* app.fire(button("b.example"), "dragover", { y: 2, height: 30 })
+				yield* TestClock.adjust(200)
+				yield* publish
+				expect(browser.state().activeProfileId).toBe(first)
+
+				yield* app.fire(next, "dragover")
+				yield* TestClock.adjust(EDGE_HOLD_MS)
+				yield* publish
+				expect(browser.state().activeProfileId).toBe(second.id)
+				// Past the last profile there is nowhere to go.
+				yield* TestClock.adjust(EDGE_HOLD_MS)
+				yield* publish
+				expect(browser.state().activeProfileId).toBe(second.id)
+				yield* app.expect(previous).toExist()
+
+				yield* app.drop(next, { data: { [TAB_DRAG]: a } })
+				yield* publishUntil("the moved tabs", () =>
+					tabsOf(browser, second.id).includes("https://a.example/"),
+				)
+				expect(asked.map((box) => box.message)).toEqual([`Move 2 tabs to ${second.name}?`])
+				expect(tabsOf(browser, second.id)).toEqual(
+					expect.arrayContaining(["https://b.example/", "https://a.example/"]),
+				)
+				expect(tabsOf(browser, first).filter((url) => /[ab]\.example/.test(url))).toEqual([])
+				expect(browser.state().tabs.map((tab) => tab.id)).not.toContain(b)
+			}),
+		"Memory",
+		{ desktop: answering(0, asked) },
+	)
+})

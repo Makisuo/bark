@@ -74,6 +74,12 @@ export const ShellCommand = Schema.TaggedUnion({
 		index: Schema.Int,
 		picks: Schema.optionalKey(Schema.Array(TabId)),
 	},
+	/**
+	 * Moves the tabs (one, or several picked, in sidebar order) to the top of another profile's Today and shows
+	 * them there, as a drop on that profile's icon does. Profiles keep their own sign-ins, so the shell asks
+	 * first; neither profile may be the Private one.
+	 */
+	MoveTabsToProfile: { ids: Schema.Array(TabId), profile: ProfileId },
 	/** Moves the folder, with what it holds, as `MovePinnedTab` moves a tab. Never into itself. */
 	MoveFolder: { id: FolderId, parent: Schema.NullOr(FolderId), index: Schema.Int },
 	/**

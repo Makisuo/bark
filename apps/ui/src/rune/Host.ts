@@ -55,6 +55,11 @@ export const Input = Schema.Struct({
 	rect: Schema.optional(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite])),
 	value: Schema.optional(Schema.String),
 	inputType: Schema.optional(Schema.String),
+	/**
+	 * A `swipe`'s deltas are a trackpad's or a free-spinning wheel's points (`true`, the default), or a notched
+	 * mouse wheel's lines turned to points (`false`), which switch profiles a line at a time (`space-switch.ts`).
+	 */
+	precise: Schema.optional(Schema.Boolean),
 })
 type Input = typeof Input.Type
 const source = Schema.is(Schema.Struct({ data: Schema.Record(Schema.String, Schema.String) }))
