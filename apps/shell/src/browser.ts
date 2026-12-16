@@ -3144,6 +3144,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publish()
 		}
 
+		/**
+		 * Closes several tabs, the one on screen last: closed first, it would hand the screen to the next of
+		 * them, waking a sleeping one only to close it.
+		 */
+		const closeAll = (ids: ReadonlyArray<TabId>, reopenable: boolean) => {
+			const shown = ids.filter((id) => tabs.get(id)?.profile.activeTabId === id)
+			for (const id of [...ids.filter((id) => !shown.includes(id)), ...shown]) close(id, reopenable)
+		}
+
 		/** The page's menu; `pageOwner` is the profile of a page that is no tab's (Peek's, a Little Arc's). */
 		/**
 		 * The mods' commands a page's menu offers (`contextMenu` in a mod's manifest), each where it shows.
@@ -3783,7 +3792,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const count = ids.length
 			const others = owner.private ? [] : profiles.filter((each) => each !== owner && !each.private)
 			const inSplit = ids.some((each) => splitWith(each) !== undefined)
-			const splittable = owner === profile && ids.every((each) => placeOf(each)?.zone !== "Favorite")
+			// Picks from Pinned and Today together are left out: a split lives in one zone, and would pin the rest.
+			const zones = new Set(ids.map((each) => placeOf(each)?.zone))
+			const splittable = owner === profile && zones.size === 1 && !zones.has("Favorite")
 			const tree = owner.pinnedTree
 			const firstPinned = ids.find((each) => placeOf(each)?.zone === "Pinned")
 			showMenu(
@@ -3828,11 +3839,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 										MenuItem.Action({
 											label: other.name,
 											run: () => {
-												for (const open of picked) {
+												// Each goes to the top of Today there, so the last goes first and they keep their order.
+												for (const open of picked.toReversed())
 													openTab(other, urlOf(open), false, "Today")
-													// Moved, not closed: ⇧⌘T would bring it back twice.
-													close(open.id, false)
-												}
+												// Moved, not closed: ⇧⌘T would bring them back twice.
+												closeAll(ids, false)
 											},
 										}),
 									),
@@ -5001,7 +5012,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const open = tabs.get(id)
 				return open === undefined ? [] : [archivingOf(open)]
 			})
-			for (const id of ids) close(id, reopenable)
+			closeAll(ids, reopenable)
 			// The Private profile has no Archive: its tabs are let go.
 			if (!owner.private)
 				void runFork(archiveStore.add(owner.id, leaving, reason).pipe(Effect.andThen(publishState)))

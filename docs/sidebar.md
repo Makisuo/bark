@@ -15,8 +15,9 @@ As in Arc, ⌘-click a Pinned or Today tab to pick it as well as the open one, a
 from the last one picked to it. ⌘-click a picked tab to let it go. Picked rows are lit, and they go
 together: drag one and the others follow, in the sidebar's order, each with its split, into Today, Pinned
 or a folder. Right-click one of them for their shared menu: **Copy Links** (one per line), **Open in
-Split View** (while none is in a split, and dimmed past four), **Duplicate**, **Move to ▸** another
-profile, **New Folder with N Items** (in the first Pinned pick's place, or at the top of Pinned) and
+Split View** (while none is in a split and all are in Pinned or all in Today, and dimmed past four),
+**Duplicate**, **Move to ▸** another profile, **New Folder with N Items** (in the first Pinned pick's
+place, or at the top of Pinned) and
 **Archive Tabs**, Pinned ones too. Escape or a plain click lets the picks go, as does going to another
 profile; a tab that is closed, archived, moved away or put in a split leaves them by itself. Favorites
 are not picked: ⌘-click one to open it.

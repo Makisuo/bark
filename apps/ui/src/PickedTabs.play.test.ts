@@ -4,7 +4,7 @@ import { Locator } from "@effect/ui/testing"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { TAB_DRAG } from "./SplitDrop.ts"
-import { publish, withBrowserPlay } from "./test-browser-play.ts"
+import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
 
 const button = (name: string) => HtmlLocator.role("button", { name })
 const row = (id: TabId) => Locator.attr("data-tab", id)
@@ -210,5 +210,107 @@ it("lets the picks go when a ⌘-clicked row cannot be picked, such as a split's
 			yield* publish
 			expect(browser.activeTabId()).toBe(other)
 			for (const id of [a, b]) yield* app.expect(row(id!)).toHaveAttribute("data-picked", false)
+		}),
+	))
+
+it("archives picks without waking the sleeping ones on the way", () =>
+	withBrowserPlay(({ app, play, memory }, browser) =>
+		Effect.gen(function* () {
+			const [a, b, c] = ["a", "b", "c"].map((name) =>
+				browser.openTab(`https://${name}.example/`, true, "Pinned"),
+			)
+			// b and c closed: Pinned, but asleep, with no page.
+			for (const id of [b!, c!]) {
+				browser.run({ _tag: "SelectTab", id })
+				browser.run({ _tag: "CloseTab", id })
+			}
+			browser.run({ _tag: "SelectTab", id: a! })
+			const today = browser.openTab("https://today.example/", false, "Today")
+			yield* publishUntil("b and c asleep", () =>
+				browser
+					.state()
+					.tabs.filter((tab) => tab.id === b || tab.id === c)
+					.every((tab) => tab.asleep),
+			)
+			// a is open, so ⌘-clicking b and c picks all three.
+			yield* app.fire(button("b.example"), "click", { meta: true })
+			yield* app.fire(button("c.example"), "click", { meta: true })
+			yield* publish
+			yield* app.fire(button("c.example"), "contextmenu", { x: 40, y: 120 })
+			yield* publish
+			const before = memory.commands.length
+			yield* play.click(item("Archive Tabs"))
+			yield* publish
+			const created = memory.commands.slice(before).filter((cmd) => cmd.op === "create")
+			expect(created).toEqual([])
+			expect(browser.state().tabs.map((tab) => tab.id)).not.toEqual(expect.arrayContaining([a, b, c]))
+			expect(browser.state().tabs.some((tab) => tab.id === today)).toBe(true)
+		}),
+	))
+
+/** The labels of the open menu's rows, and whether each can be chosen. */
+const menuRows = (browser: Parameters<Parameters<typeof withBrowserPlay>[0]>[1]) =>
+	(browser.state().menu?.items ?? []).flatMap((row) =>
+		row._tag === "Action" || row._tag === "Submenu" ? [[row.label, row.enabled] as const] : [],
+	)
+
+it("duplicates and moves picks in their order, splits at most four, and only picks of one zone", () =>
+	withBrowserPlay(({ app, play }, browser) =>
+		Effect.gen(function* () {
+			const first = browser.state().activeProfileId
+			browser.runUserAction("NewProfile", "Ui")
+			yield* publishUntil("the second profile", () => browser.state().profiles.length === 2)
+			browser.run({ _tag: "CloseOverlay" })
+			const second = browser.state().profiles.find((each) => each.id !== first)!
+			browser.run({ _tag: "SelectProfile", id: first })
+			const names = ["a", "b", "c", "d", "e"]
+			const ids = names.map((name) => browser.openTab(`https://${name}.example/`, true, "Today"))
+			yield* publish
+			const urls = () =>
+				browser
+					.state()
+					.tabs.filter((tab) => tab.zone === "Today")
+					.map((tab) => tab.url.replace(/^https:\/\/|\.example\/$/g, ""))
+			const menuOn = (name: string) =>
+				app.fire(button(name), "contextmenu", { x: 40, y: 120 }).pipe(Effect.andThen(publish))
+			// e is open and on top; ⇧-click a picks all five.
+			yield* app.fire(button("a.example"), "click", { shift: true })
+			yield* publish
+			yield* menuOn("a.example")
+			expect(menuRows(browser)).toContainEqual(["Open in Split View", false])
+			yield* play.keydown("document", "Escape")
+			yield* publish
+
+			// Two picks: Duplicate keeps their order at the top of Today.
+			yield* app.fire(button("d.example"), "click")
+			yield* app.fire(button("b.example"), "click", { meta: true })
+			yield* publish
+			yield* menuOn("b.example")
+			expect(menuRows(browser)).toContainEqual(["Open in Split View", true])
+			yield* play.click(item("Duplicate"))
+			yield* publish
+			expect(urls().slice(0, 2)).toEqual(["d", "b"])
+
+			// A Pinned pick with a Today one: no split, which would pin the Today one.
+			browser.run({ _tag: "MovePinnedTab", id: ids[0]!, folder: null, index: 0 })
+			yield* publish
+			yield* app.fire(button("a.example"), "click")
+			yield* app.fire(button("c.example"), "click", { meta: true })
+			yield* publish
+			yield* menuOn("c.example")
+			expect(menuRows(browser).map(([label]) => label)).not.toContain("Open in Split View")
+
+			// Moved to the other profile, they keep their order there too, and are gone here.
+			yield* play.click(item("Move to"))
+			yield* play.click(item(second.name))
+			yield* publish
+			const there = browser.state().profiles.find((each) => each.id === second.id)?.tabs ?? []
+			expect(there.map((tab) => tab.url).filter((url) => /[ac]\.example/.test(url))).toEqual([
+				"https://a.example/",
+				"https://c.example/",
+			])
+			expect(browser.state().tabs.map((tab) => tab.id)).not.toEqual(
+				expect.arrayContaining([ids[0], ids[2]]),
+			)
 		}),
 	))
