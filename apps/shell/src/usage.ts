@@ -149,6 +149,7 @@ const COUNTED = {
 	SetSearchEngine: true,
 	SetAppIcon: true,
 	ClearBrowsingData: true,
+	DeleteHistoryEntry: true,
 } satisfies Record<ShellCommand["_tag"], boolean>
 
 /** The fixed words a command carries that say what was chosen; nothing the user typed or a page's. */

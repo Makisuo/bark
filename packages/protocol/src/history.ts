@@ -24,8 +24,15 @@ export type HistoryEntry = typeof HistoryEntry.Type
 export const History = Schema.Array(HistoryEntry)
 export type History = typeof History.Type
 
-/** How many pages a profile remembers; the oldest go first. */
-export const MAX_HISTORY = 1000
+/** How many pages a profile remembers, as many as Cra's command bar searches; the oldest go first. */
+export const MAX_HISTORY = 5000
+
+/**
+ * The history without the page at `url`, as the palette's Delete Suggestion (⌥⌘⌫) leaves it; a URL not
+ * in it changes nothing.
+ */
+export const forgetPage = (history: ReadonlyArray<HistoryEntry>, url: string): ReadonlyArray<HistoryEntry> =>
+	history.some((entry) => entry.url === url) ? history.filter((entry) => entry.url !== url) : history
 
 /** Only web pages are remembered: not `about:`, `data:`, extension pages or the browser's own. */
 export const isRemembered = (url: string) => /^https?:\/\//i.test(url)

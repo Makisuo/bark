@@ -65,6 +65,10 @@ pub(super) fn handled(node: &Item, edit: &TextEdit, e: &KeyEvent) -> Option<&'st
         // what it narrowed to.
         Key::Tab if complete || narrows => Some("Tab"),
         Key::Backspace if unmodified && edit.text.is_empty() => Some("Backspace"),
+        // ⌥⌘⌫ deletes the palette's highlighted suggestion, as Arc's Delete Suggestion; ⌘⌫ and ⌥⌫ edit.
+        Key::Backspace if palette && e.mods.alt && e.mods.cmd && !e.mods.shift && !e.mods.ctrl => {
+            Some("Backspace")
+        }
         // ⌃J ⌃N down and ⌃K ⌃P up, as Arc's command bar: AppKit may send the letter or its control code.
         Key::Text(text) if palette && control => selection_key(text),
         Key::Right if complete && edit.focus == edit.text.len() && edit.anchor == edit.focus => {
@@ -736,6 +740,21 @@ mod tests {
         let sent = std::mem::take(&mut *rt.state.values.borrow_mut());
         assert!(sent.iter().all(|line| !line.starts_with("keydown")), "{sent:?}");
         assert_eq!(rt.state.edits[&1].text, "");
+        // ⌥⌘⌫ deletes the highlighted suggestion, leaving the text; ⌥⌫ still edits it.
+        press(&mut rt, key(Key::Text("ab".into())));
+        let mods = |cmd| Mods {
+            alt: true,
+            cmd,
+            ..Mods::default()
+        };
+        press(&mut rt, KeyEvent { key: Key::Backspace, mods: mods(true) });
+        let sent = std::mem::take(&mut *rt.state.values.borrow_mut());
+        let keys: Vec<_> = sent.iter().filter(|line| line.starts_with("keydown")).collect();
+        assert_eq!(keys, ["keydown 1 Backspace"]);
+        assert_eq!(rt.state.edits[&1].text, "ab");
+        press(&mut rt, KeyEvent { key: Key::Backspace, mods: mods(false) });
+        let sent = std::mem::take(&mut *rt.state.values.borrow_mut());
+        assert!(sent.iter().all(|line| !line.starts_with("keydown")), "{sent:?}");
     }
 
     #[test]

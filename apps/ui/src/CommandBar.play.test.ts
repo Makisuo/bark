@@ -316,3 +316,29 @@ it("leaves Shift-Tab to the page: it neither narrows nor takes the completion", 
 			yield* play.expect(field).toHaveValue("yo")
 		}),
 	))
+
+// Cra #779: Arc's Delete Suggestion, ⌥⌘⌫ on a visited page's row.
+it("deletes the highlighted visited page from the history with ⌥⌘⌫, and nothing else", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser())
+			yield* shell.history([
+				{ url: "https://recipes.example/soup", title: "Soup recipe", favicon: null, lastVisit: 9 },
+				{ url: "https://recipes.example/bread", title: "Bread recipe", favicon: null, lastVisit: 8 },
+			])
+			yield* play.type(field, "recipe")
+			// The completed address is first and is no visited page's row: ⌥⌘⌫ leaves it.
+			yield* play.keydown(field, "Backspace", { alt: true, meta: true })
+			yield* play.expect(Locator.text("Soup recipe")).toExist()
+			// Below the completed address and the search of the text.
+			yield* play.keydown(field, "ArrowDown")
+			yield* play.keydown(field, "ArrowDown")
+			yield* play.expect(highlighted("Soup recipe")).toExist()
+			yield* play.keydown(field, "Backspace", { alt: true, meta: true })
+			yield* play.expect(Locator.text("Soup recipe")).toBeAbsent()
+			yield* play.expect(highlighted("Bread recipe")).toExist()
+			yield* play.expect(field).toHaveValue("recipe")
+			expect(shell.sent).toEqual([{ _tag: "DeleteHistoryEntry", url: "https://recipes.example/soup" }])
+		}),
+	))

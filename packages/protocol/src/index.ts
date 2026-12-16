@@ -129,6 +129,7 @@ export {
 export { SIDE_PANEL_HEADER_HEIGHT, SIDE_PANEL_WIDTH, SidePanel } from "./side-panel.ts"
 export {
 	describeVisit,
+	forgetPage,
 	History,
 	HistoryEntry,
 	isRemembered,

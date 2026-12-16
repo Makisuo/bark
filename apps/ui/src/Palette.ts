@@ -75,6 +75,8 @@ const PaletteMessage = UiSchema.TaggedEnum({
 	EnteredScope: { scope: PaletteScope },
 	/** Backspace on the empty field, which gives back `text`, or Escape, which gives back nothing. */
 	LeftScope: { text: Schema.String },
+	/** ⌥⌘⌫, Arc's Delete Suggestion: the highlighted visited page leaves the history. */
+	DeletedSuggestion: {},
 	CompletedMeasureExtension: { id: Schema.String, anchor: Schema.NullOr(Anchor) },
 	HoveredResult: { index: Schema.Int, at: Point },
 	ClickedResult: { index: Schema.Int },
@@ -416,6 +418,21 @@ const pressedKey = PaletteDef.update("PressedKey", ($, { key, alt }) => {
 
 const HANDLED_KEYS = new Set(["Enter", "Escape"])
 
+/**
+ * Arc's Delete Suggestion: a visited page's row leaves the history at once, and the shell forgets it.
+ * The highlight stays on its line, or the last one. Nothing else in the palette is deleted.
+ */
+const deletedSuggestion = PaletteDef.update("DeletedSuggestion", ($) => {
+	const item = itemsOf($.model)[$.model.highlighted]
+	if (item?._tag !== "OpenHistory") return $.model
+	const { url } = item.entry
+	const history = $.model.history.filter((entry) => entry.url !== url)
+	const count = itemsOf({ ...$.model, history }).length
+	return $.evolve({ history, highlighted: Math.max(0, Math.min($.model.highlighted, count - 1)) }).run(
+		send(ShellCommand.cases.DeleteHistoryEntry.make({ url })),
+	)
+})
+
 const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 	const mode = paletteModeOf(browser)
 	const destination = Match.value(mode).pipe(
@@ -623,6 +640,9 @@ const fieldKey = (
 		if (key === "Escape") return PaletteMessage.LeftScope({ text: "" })
 	}
 	const plain = !event.shift && !event.ctrl && !event.alt && !event.meta
+	// ⌥⌘⌫ deletes the highlighted suggestion; ⌘⌫ and ⌥⌫ edit the text, and ⇧⌘⌫ is Clear Browsing Data.
+	if (key === "Backspace" && event.alt && event.meta && !event.shift && !event.ctrl)
+		return PaletteMessage.DeletedSuggestion()
 	// Tab narrows to the scope the text offers before it takes a completion, as in Arc.
 	if (model.scope === null && key === "Tab" && plain && offered !== null)
 		return PaletteMessage.EnteredScope({ scope: offered })
@@ -745,6 +765,7 @@ export const PaletteNoDeps = PaletteDef.make({
 			}),
 		LeftScope: ($, { text }) =>
 			$.evolve({ scope: null, query: text, completing: false, highlighted: 0, pointer: null }),
+		DeletedSuggestion: deletedSuggestion,
 		CompletedMeasureExtension: ($, { id, anchor }) =>
 			anchor === null || $.model.browser === null
 				? $.model

@@ -98,6 +98,7 @@ import {
 	type BrowsingData,
 	clearedSince,
 	forgetHistorySince,
+	forgetPage,
 	type Site,
 	type SitePermission,
 	type ZoomDirection,
@@ -6172,6 +6173,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					if (changeLayout({ appIcon: icon })) showAppIcon()
 				},
 				ClearBrowsingData: ({ data }) => clearBrowsingData(profile, data),
+				DeleteHistoryEntry: ({ url }) => changeHistory(profile, forgetPage(profile.history, url)),
 			})
 
 		const {
