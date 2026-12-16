@@ -789,7 +789,7 @@ export const PaletteNoDeps = PaletteDef.make({
 			!(hasOverlay(model.browser, "Palette") && model.browser.overlay.mod) &&
 			HtmlSubscription.onDocument("keydown", ({ key, composing, defaultPrevented }) =>
 				key === "Escape" && !composing && !defaultPrevented
-					? PaletteMessage.PressedKey({ key })
+					? PaletteMessage.PressedKey({ key, alt: false })
 					: undefined,
 			),
 		Subscription.make(
