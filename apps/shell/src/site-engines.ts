@@ -213,7 +213,7 @@ export const toggledEngine = (engines: SiteEngines, url: string): SiteEngines =>
 	asked.delete(site)
 	if (chosen === "WebKit" && defaultEngineOf(url) === "WebKit") return { choices, asked }
 	choices.set(site, chosen)
-	return capped({ choices, asked })
+	return capped({ choices, asked }, site)
 }
 
 /**
@@ -222,7 +222,8 @@ export const toggledEngine = (engines: SiteEngines, url: string): SiteEngines =>
  * - `Always`: the page in WebKit this time, or the site's pages in WebKit from now on in the profile.
  * - `Once`: only the page this time: in the Private profile, which keeps nothing; for a mixed site, whose
  *   other pages play in Chromium; and for a site that opens in WebKit already, whose page came to Chromium
- *   by a link or a redirect, or was open before the site moved.
+ *   by a link or a redirect, or was open before the site moved; and for a shared-hosting domain's own
+ *   page (`github.io`), whose Always would move every site under it.
  * - `None`: nothing, for an address that is no web page's, or a site the person keeps in Chromium.
  */
 export type WidevineOffer = "Always" | "Once" | "None"
@@ -234,12 +235,15 @@ export const widevineOffer = (
 ): WidevineOffer => {
 	if (siteOf(url) === "" || choiceOf(choices, url) === "Chromium") return "None"
 	if (from.private || isMixedSite(url) || engineOf(choices, url, bothEngines) === "WebKit") return "Once"
-	return "Always"
+	// A shared-hosting domain's own page (`github.io`): keeping it would move every site under it.
+	return isSharedHosting(alwaysSiteOf(url)) ? "Once" : "Always"
 }
 
 /**
- * Domains under which unrelated people's sites live (`alice.github.io`, `shop.myshopify.com`): Always for one
- * of them holds for its host only.
+ * Domains under which unrelated people's sites live (`shop.myshopify.com`, `films.pages.dev`): Always for
+ * one of them holds for its host only, and the domain itself is never kept. `github.io` and `gitlab.io`
+ * hosts are kept whole by the country-domain rule already (`.io`), and are listed so that their bare
+ * domain is not kept either.
  */
 const SHARED_HOSTING: ReadonlySet<string> = new Set([
 	"github.io",
@@ -258,6 +262,44 @@ const SHARED_HOSTING: ReadonlySet<string> = new Set([
 	"azurewebsites.net",
 ])
 
+/** Shared hosting under every country's domain too: `blogspot.co.uk`, `blogspot.de`. */
+const SHARED_IN_EVERY_COUNTRY: ReadonlySet<string> = new Set(["blogspot"])
+
+/** Whether a domain is a whole shared-hosting domain, which no answer may be kept for. */
+const isSharedHosting = (domain: string) => {
+	if (SHARED_HOSTING.has(domain)) return true
+	const [brand = "", ...rest] = domain.split(".")
+	const tld = rest.at(-1) ?? ""
+	const countryForm =
+		tld.length === 2 &&
+		(rest.length === 1 || (rest.length === 2 && COUNTRY_SECOND_LEVEL.has(rest[0] ?? "")))
+	return countryForm && SHARED_IN_EVERY_COUNTRY.has(brand)
+}
+
+/** The labels of the address's host, without `www.`; `undefined` for no web page, an address or a name. */
+const domainLabelsOf = (url: string) => {
+	const host = webPartsOf(url)?.host.replace(/^www\./, "")
+	if (host === undefined) return { host: "", labels: undefined }
+	// An address (`127.0.0.1`, `[::1]`) or a single name (`localhost`) is its own site.
+	if (/^[\d.]+$|:/.test(host) || !host.includes(".")) return { host, labels: undefined }
+	return { host, labels: host.split(".") }
+}
+
+/**
+ * The site a frame is on, to tell whether a frame's word is its tab's own site's: the registrable domain
+ * (`zdf.de` for `player.zdf.de` and `www.zdf.de` alike), widest where `askedSiteOf` is narrow, so a site's
+ * player on another of its hosts is taken at its word; but the whole host under shared hosting, where a
+ * neighbour's frame is another person's.
+ */
+export const frameSiteOf = (url: string) => {
+	const { host, labels } = domainLabelsOf(url)
+	if (labels === undefined) return host
+	const tld = labels.at(-1) ?? ""
+	const country = labels.length > 2 && tld.length === 2 && COUNTRY_SECOND_LEVEL.has(labels.at(-2) ?? "")
+	const registrable = labels.slice(country ? -3 : -2).join(".")
+	return isSharedHosting(registrable) ? host : registrable
+}
+
 /**
  * The site an address's Widevine question is about, by host: its registrable domain (`films.co.uk` for
  * `player.films.co.uk`), so one answer holds for all of a site's hosts, or its whole host where Bark cannot
@@ -267,17 +309,11 @@ const SHARED_HOSTING: ReadonlySet<string> = new Set([
  * sites. Without `www.`, and empty for an address that is no web page's.
  */
 export const askedSiteOf = (url: string) => {
-	const host = webPartsOf(url)?.host.replace(/^www\./, "")
-	if (host === undefined) return ""
-	// An address (`127.0.0.1`, `[::1]`) or a single name (`localhost`) is its own site.
-	if (/^[\d.]+$|:/.test(host)) return host
-	const labels = host.split(".")
-	if (labels.length <= 2) return host
+	const { host, labels } = domainLabelsOf(url)
+	if (labels === undefined || labels.length <= 2) return host
 	const tld = labels.at(-1) ?? ""
-	const second = labels.at(-2) ?? ""
-	if (tld.length === 2 && !COUNTRY_SECOND_LEVEL.has(second)) return host
-	const registrable = labels.slice(tld.length === 2 ? -3 : -2).join(".")
-	return SHARED_HOSTING.has(registrable) ? host : registrable
+	if (tld.length === 2 && !COUNTRY_SECOND_LEVEL.has(labels.at(-2) ?? "")) return host
+	return frameSiteOf(url)
 }
 
 /**
@@ -293,11 +329,13 @@ export const SITE_CHOICES_LIMIT = 500
  * The choices, cut to `SITE_CHOICES_LIMIT`: the oldest kept by Always go first, and choices made by hand
  * only once there are no such left.
  */
-const capped = ({ choices, asked }: SiteEngines): SiteEngines => {
+const capped = ({ choices, asked }: SiteEngines, newest: string): SiteEngines => {
 	const next = new Map(choices)
 	const left = new Set(asked)
 	for (const oldest of [...left, ...next.keys()]) {
 		if (next.size <= SITE_CHOICES_LIMIT) break
+		// The choice just made stays, whoever made the others.
+		if (oldest === newest) continue
 		next.delete(oldest)
 		left.delete(oldest)
 	}
@@ -307,7 +345,7 @@ const capped = ({ choices, asked }: SiteEngines): SiteEngines => {
 /** The choices with the address's site in WebKit, as the person answered Always. */
 export const alwaysInWebKit = (engines: SiteEngines, url: string): SiteEngines => {
 	const site = alwaysSiteOf(url)
-	if (site === "") return engines
+	if (site === "" || isSharedHosting(site)) return engines
 	const choices = new Map(engines.choices)
 	const asked = new Set(engines.asked)
 	// The newest, so the last to go.
@@ -315,5 +353,5 @@ export const alwaysInWebKit = (engines: SiteEngines, url: string): SiteEngines =
 	asked.delete(site)
 	choices.set(site, "WebKit")
 	asked.add(site)
-	return capped({ choices, asked })
+	return capped({ choices, asked }, site)
 }

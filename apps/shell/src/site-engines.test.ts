@@ -3,6 +3,7 @@ import {
 	alwaysInWebKit,
 	alwaysSiteOf,
 	askedSiteOf,
+	frameSiteOf,
 	bothEngines,
 	defaultEngineOf,
 	engineOf,
@@ -208,10 +209,50 @@ describe("Widevine that fails", () => {
 			["file:///film.html", ""],
 		] as const)
 			expect(askedSiteOf(url), url).toBe(site)
+		// Shared hosting under a country's domain, and the shared domains themselves, never kept.
+		expect(askedSiteOf("https://alice.blogspot.co.uk/")).toBe("alice.blogspot.co.uk")
+		expect(askedSiteOf("https://alice.blogspot.com.au/")).toBe("alice.blogspot.com.au")
+		for (const bare of [
+			"https://github.io/",
+			"https://www.myshopify.com/",
+			"https://blogspot.co.uk/",
+			"https://blogspot.de/",
+		]) {
+			expect(alwaysInWebKit(noSiteEngines, bare), bare).toBe(noSiteEngines)
+			expect(widevineOffer(new Map(), bare, { private: false }), bare).toBe("Once")
+		}
 		const alice = alwaysInWebKit(noSiteEngines, "https://alice.github.io/").choices
 		expect(engineOf(alice, "https://alice.github.io/films/", bothEngines)).toBe("WebKit")
 		expect(engineOf(alice, "https://bob.github.io/", bothEngines)).toBe("Chromium")
 		expect(alwaysSiteOf("https://example.com./")).toBe("example.com")
+	})
+
+	it("takes a frame of a site's other host for the site's own, and a shared-hosting neighbour's for another's", () => {
+		for (const [url, site] of [
+			["https://player.zdf.de/embed", "zdf.de"],
+			["https://www.zdf.de/", "zdf.de"],
+			["https://player.films.co.uk/", "films.co.uk"],
+			["https://alice.github.io/", "alice.github.io"],
+			["https://bob.github.io/", "bob.github.io"],
+			["https://alice.blogspot.co.uk/", "alice.blogspot.co.uk"],
+			["https://shop.myshopify.com/", "shop.myshopify.com"],
+			["http://127.0.0.1:8123/", "127.0.0.1"],
+			["http://localhost/", "localhost"],
+			["about:blank", ""],
+		] as const)
+			expect(frameSiteOf(url), url).toBe(site)
+	})
+
+	it("keeps a new Always when every choice was made by hand", () => {
+		let byHand = noSiteEngines
+		for (let site = 0; site < SITE_CHOICES_LIMIT; site++)
+			byHand = toggledEngine(byHand, `https://hand${site}.example/`)
+		const kept = alwaysInWebKit(byHand, "https://films.example/")
+		expect(kept.choices.size).toBe(SITE_CHOICES_LIMIT)
+		expect(kept.choices.get("films.example")).toBe("WebKit")
+		expect(kept.asked.has("films.example")).toBe(true)
+		expect(kept.choices.has("hand0.example")).toBe(false)
+		expect(widevineOffer(kept.choices, "https://films.example/", { private: false })).toBe("Once")
 	})
 
 	it("keeps at most so many choices, those Always kept going before those made by hand", () => {

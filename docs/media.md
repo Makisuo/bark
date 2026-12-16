@@ -77,8 +77,9 @@ choose their DRM by browser. The rules are in [`site-engines.ts`](../apps/shell/
   second after it shows, so a click a page lured to where the card appears answers nothing. A press outside
   the card, which may be a click meant for the page (Play, Retry) as the card came up under it, only closes
   it, and the next failure asks again; Not Now, or Escape, asks no more about the site in that profile
-  until Bark restarts. Sites are told apart as Always keeps them (below), for the frame's site, Not Now
-  and the card's words alike.
+  until Bark restarts. Not Now and the card's words go by the site as Always keeps it (below). A frame is
+  the tab's own site's by the wider registrable domain (`frameSiteOf`: `player.zdf.de` for `www.zdf.de`),
+  but by its whole host under shared hosting, where a neighbour's frame is another person's.
 - **What stays in Chromium**: WebKit pages run only the extensions Bark carries over to them, Dark Reader
   and uBlock Origin Lite, on macOS 15.4 or later, in a profile that keeps its data
   ([extensions](extensions.md)); the Private profile's WebKit pages run none. The question names the
@@ -91,13 +92,15 @@ choose their DRM by browser. The rules are in [`site-engines.ts`](../apps/shell/
   first, stays in Chromium with "Leave this site?", or closes, is sought nowhere). This Time keeps nothing.
   Always keeps the site in WebKit (`askedSiteOf`), by its registrable domain (`films.co.uk` for
   `player.films.co.uk`: the host's last two labels, or three under a country's second-level domain), or by
-  its whole host where Bark cannot tell that domain is one site's: under shared hosting (`github.io`,
-  `pages.dev`, `myshopify.com`, `amazonaws.com` and the like, listed in `site-engines.ts`) and under a
+  its whole host where Bark cannot tell that domain is one site's: under shared hosting (`pages.dev`,
+  `myshopify.com`, `amazonaws.com`, `blogspot.com` and its country forms such as `blogspot.co.uk`, and the
+  like, listed in `site-engines.ts`; a shared-hosting domain's own page is offered This Time only, so the
+  domain itself is never kept) and under a
   two-letter country domain whose second label is not one countries register under (`school.sch.uk`,
   `player.films.de`). With no public suffix list, a narrower key only asks again, where a wider one would
   move other people's sites. A listed service is kept under its entry. It is kept in the profile's own
   `site-engines.json`, of at most 500 sites, where those Always kept go before those chosen by hand (the
-  file lists them under `asked`); other tabs of the site go to WebKit when Bark
+  file lists them under `asked`), and the choice just made always stays; other tabs of the site go to WebKit when Bark
   opens their page again (woken, or an address typed). The choice is the profile's: another profile still
   asks, and the Private profile keeps nothing, so it offers This Time only. So does a mixed site (below),
   and a page of a site that already opens in WebKit but is in Chromium (a tab open before its site was
@@ -129,4 +132,6 @@ Clear Key player (`CHECK_WIDEVINE` in [`check.ts`](../apps/shell/src/engine/tria
 watches as Widevine (`BARK_WIDEVINE_KEY_SYSTEMS=org.w3.clearkey`, read only in the smoke run): a player that
 gives up asks nothing, its licence refused in Chromium asks, answered Always the tab reopens in WebKit, and
 the switch takes it back. No real DRM and no account are needed. Whether a real service that is not listed
-is asked about and then plays needs an account, and is checked by hand.
+is asked about and then plays needs an account, and is checked by hand. That check must also confirm what a
+real Widevine licence refusal rejects `update` with: the rule counts only a `TypeError`, as Chromium gives
+for Clear Key, and if Widevine's module rejects with a `DOMException` instead, nothing asks.

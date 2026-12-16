@@ -412,6 +412,44 @@ it("closes the question at a press away from it, and asks again, and asks of a s
 		"Hybrid",
 	))
 
+it("takes a word from the site's player on another of its hosts", () =>
+	withBrowserPlay(
+		({ chromium }, browser) =>
+			Effect.gen(function* () {
+				const tab = yield* opened(browser, "https://www.zdf.de/filme/1")
+				say(browser, chromium, tab, refused("https://player.zdf.de"))
+				yield* publishUntil("the question", () => asked(browser))
+				expect(browser.state().enginePrompt).toMatchObject({ site: "zdf.de", always: true })
+			}),
+		"Hybrid",
+	))
+
+it("drops a question when its tab leaves the site, and asks nothing on its return", () =>
+	withBrowserPlay(
+		({ chromium }, browser) =>
+			Effect.gen(function* () {
+				const tab = yield* opened(browser, "https://films.example/watch/1")
+				say(browser, chromium, tab, refused("https://films.example"))
+				yield* publishUntil("the question", () => asked(browser))
+				const at = (url: string) =>
+					Effect.gen(function* () {
+						browser.run({ _tag: "NavigateTab", id: tab, input: url })
+						yield* publishUntil(
+							url,
+							() => browser.state().tabs.find((each) => each.id === tab)?.url === url,
+						)
+					})
+				yield* at("https://news.example/")
+				yield* publishUntil("no question", () => !asked(browser))
+				yield* at("https://films.example/watch/2")
+				yield* publish
+				yield* publish
+				expect(browser.state().overlay).toBeNull()
+				expect(browser.state().enginePrompt).toBeUndefined()
+			}),
+		"Hybrid",
+	))
+
 it("names the extensions that won't run in WebKit, and offers a mixed site this time only", () =>
 	runPlay(
 		Effect.gen(function* () {

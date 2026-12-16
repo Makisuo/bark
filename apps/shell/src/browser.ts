@@ -18,6 +18,7 @@ import {
 	alwaysInWebKit,
 	alwaysSiteOf,
 	askedSiteOf,
+	frameSiteOf,
 	bothEngines,
 	engineOf,
 	noSiteEngines,
@@ -336,7 +337,6 @@ import {
 	type PageMessage,
 	type SignInRequest,
 	type Session,
-	type SessionFailed,
 	type SidePanelRequest,
 	type View,
 	WindowEvent,
@@ -1196,8 +1196,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (!hybrid || !usesChromium(open) || unloading.has(open.id) || keptOnSite(open)) return
 			const url = urlOf(open)
 			const site = alwaysSiteOf(url)
-			// The frame that saw it is the tab's own site's, by the key Always and Not Now go by.
-			if (site === "" || askedSiteOf(origin) !== askedSiteOf(url)) return
+			// The frame that saw it is the tab's own site's: any of its hosts, but no shared-hosting neighbour.
+			if (site === "" || frameSiteOf(origin) !== frameSiteOf(url)) return
 			if (engineAsks.has(open.id) || notNow.has(notNowKey(open.profile, site))) return
 			const offer = widevineOffer(open.profile.siteEngines.choices, url, open.profile)
 			if (offer === "None") return
@@ -1211,16 +1211,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 		/** Opens the tab's page in WebKit, signed in, going on from where its media was. */
 		const openInWebKit = (open: OpenTab) => {
+			const url = urlOf(open)
 			const media = open.media
-			if (media !== null && media.duration !== null) {
-				const playedSince = media.playing
-					? (clock.currentTimeMillisUnsafe() - open.mediaAt) / 1000
-					: 0
-				const position = media.position + playedSince * media.rate
-				if (position > 0) resumeAt.set(open.id, { url: urlOf(open), position })
-			}
+			const playedSince =
+				media?.playing === true ? (clock.currentTimeMillisUnsafe() - open.mediaAt) / 1000 : 0
+			const position =
+				media === null || media.duration === null ? 0 : media.position + playedSince * media.rate
 			keptInChromium.delete(open)
-			switchPage(open, urlOf(open))
+			// Kept once the page is WebKit's: not by a tab already unloading, nor a page that stays.
+			switchPage(open, url, () => {
+				if (position > 0) resumeAt.set(open.id, { url, position })
+			})
 		}
 		const enginePromptState = (): Pick<BrowserState, "enginePrompt"> => {
 			const enginePrompt = engineAskShown()
