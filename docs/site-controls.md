@@ -43,8 +43,8 @@ What stays light:
   shell's pages, and they are mostly another site's anyway; each draws as it draws itself.
 
 When a site asks for one of those that is still Ask, Bark holds the request and asks, as Arc does: a card
-hangs from the address bar (at the page's top left while it is in the hidden sidebar) with Block, Allow Once and
-Allow. Allow and Block are saved for the origin in `site-permissions.json`; Allow Once lasts until the page
+hangs from the address bar (at the page's top left while it is in the hidden sidebar) with Block, Allow Once
+and Allow. Allow and Block are saved for the origin in `site-permissions.json`; Allow Once lasts until the page
 navigates or closes; Escape or a press outside refuses just that request, and the page is not asked for it
 again until it navigates, so a page that asks again whenever it is refused cannot keep the prompt up. The
 page keeps the keyboard, and the answers take a click only half a second after a request appears, so a
