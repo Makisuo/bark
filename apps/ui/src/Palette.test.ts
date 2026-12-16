@@ -41,6 +41,8 @@ const tab = (id: string, title: string, url: string): Tab => ({
 	snapshot: null,
 	certificateError: false,
 	name: null,
+	pin: null,
+	away: false,
 })
 
 const tabs = [tab("1", "Effect UI", "https://github.com/Effect-TS/ui"), tab("2", "Arc", "https://arc.net/")]

@@ -50,6 +50,8 @@ const tab = (id: string): Tab => ({
 	snapshot: null,
 	certificateError: false,
 	name: null,
+	pin: null,
+	away: false,
 })
 
 const profileView = (id: ProfileId, tabs: ReadonlyArray<Tab>, isPrivate: boolean): Profile => ({

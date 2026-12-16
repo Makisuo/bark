@@ -1,0 +1,282 @@
+/**
+ * Pinned tabs that remember their page, as Arc's do (docs/sidebar.md, "Pinned tabs and their pages"): the
+ * row of one that moved away, the way back from its icon, Close and Keep Pinned against Archive, and the pin
+ * kept across a relaunch.
+ */
+import { HtmlLocator } from "@effect/ui/html/testing"
+import { Locator } from "@effect/ui/testing"
+import { ArcImport } from "@bark/protocol"
+import { Effect, Layer } from "effect"
+import { TestClock } from "effect/testing"
+import { expect, it } from "vitest"
+import { Arc } from "../../shell/src/arc-import.ts"
+import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
+
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
+const PIN = "https://pin.example/"
+const AWAY = "https://away.example/"
+
+it("pins a tab to its page, shows a slash once it moves away, and takes it back from its icon", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const id = browser.openTab(PIN, true, "Pinned")
+			yield* publish
+			const tab = () => browser.state().tabs.find((each) => each.id === id)
+			expect(tab()).toMatchObject({ pin: { url: PIN, title: "pin.example" }, away: false })
+			const home = button("Back to Pinned URL: pin.example")
+			yield* app.expect(home).toBeAbsent()
+
+			yield* browser.contentsOf(id)!.loadAndWait(AWAY)
+			yield* publish
+			expect(tab()).toMatchObject({ url: AWAY, pin: { url: PIN }, away: true })
+			// The icon and a slash, then the page it is on.
+			yield* app.expect(home).toExist()
+			yield* app.expect(Locator.attr("class", "icon icon-slash")).toExist()
+			yield* app.expect(button("away.example")).toHaveAttribute("aria-current", "page")
+			const subtitle = Locator.text("Back to Pinned URL")
+			yield* app.expect(subtitle).toBeAbsent()
+
+			// On the icon, the row says where it goes and its close button steps aside.
+			yield* app.fire(home, "mouseenter")
+			yield* app.expect(subtitle).toExist()
+			yield* app.expect(button("Close away.example and Keep It Pinned")).toBeAbsent()
+			yield* app.fire(home, "mouseleave")
+			yield* app.expect(subtitle).toBeAbsent()
+
+			yield* app.fire(home, "mouseenter")
+			yield* app.click(home)
+			yield* publishUntil("the pinned page", () => tab()?.url === PIN)
+			// A navigation: Back goes to where it was.
+			expect(tab()).toMatchObject({ away: false, canGoBack: true, zone: "Pinned" })
+			yield* app.expect(home).toBeAbsent()
+			yield* app.expect(subtitle).toBeAbsent()
+			yield* app.expect(button("pin.example")).toHaveAttribute("aria-current", "page")
+		}),
+	))
+
+it("closes the open pinned tab back to its pinned page, keeps it, and shows the tab used before it", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const earlier = browser.openTab("https://earlier.example/", true, "Today")
+			yield* TestClock.adjust("1 second")
+			const newest = browser.openTab("https://newest.example/", true, "Today")
+			yield* TestClock.adjust("1 second")
+			yield* publish
+			// Today is newest first, so `newest` is the pinned tab's neighbour, but `earlier` was used last.
+			browser.run({ _tag: "SelectTab", id: earlier })
+			yield* publish
+			expect(browser.activeTabId()).toBe(earlier)
+			yield* TestClock.adjust("1 second")
+			const id = browser.openTab(PIN, true, "Pinned")
+			yield* publish
+			yield* browser.contentsOf(id)!.loadAndWait(AWAY)
+			yield* publish
+
+			const keep = button("Close away.example and Keep It Pinned")
+			yield* app.expect(keep).toHaveAttribute("title", "Close and Keep Pinned ⌘W")
+			yield* app.click(keep)
+			yield* publishUntil("the kept tab", () => browser.activeTabId() !== id)
+			expect(browser.activeTabId()).toBe(earlier)
+			expect(browser.activeTabId()).not.toBe(newest)
+			const tab = browser.state().tabs.find((each) => each.id === id)
+			expect(tab).toMatchObject({
+				zone: "Pinned",
+				asleep: true,
+				url: PIN,
+				title: "pin.example",
+				away: false,
+				canGoBack: false,
+			})
+			// On its page and in the background, its button archives it.
+			yield* app.expect(button("Archive pin.example")).toHaveAttribute("title", "Archive This Tab")
+
+			// It wakes on its pinned page.
+			yield* app.click(button("pin.example"))
+			yield* publishUntil("the woken pin", () => browser.contentsOf(id)?.url() === PIN)
+		}),
+	))
+
+it("closes the last open pinned tab to no tab, rather than waking one closed before it", () =>
+	withBrowserPlay((_, browser) =>
+		Effect.gen(function* () {
+			const first = browser.openTab("https://first.example/", true, "Pinned")
+			const second = browser.openTab("https://second.example/", true, "Pinned")
+			yield* publish
+			for (const { id } of browser.state().tabs.filter((each) => each.zone === "Today"))
+				browser.run({ _tag: "CloseTab", id })
+			browser.run({ _tag: "SelectTab", id: first })
+			yield* publish
+			const tab = (id: typeof first) => browser.state().tabs.find((each) => each.id === id)
+			browser.run({ _tag: "CloseTab", id: first })
+			yield* publishUntil("the first pin closed", () => tab(first)?.asleep === true)
+			expect(browser.activeTabId()).toBe(second)
+
+			// Arc passes over pinned tabs that were closed, so nothing is left to show.
+			browser.run({ _tag: "CloseTab", id: second })
+			yield* publishUntil("the second pin closed", () => tab(second)?.asleep === true)
+			expect(browser.activeTabId()).toBeNull()
+			expect(tab(first)).toMatchObject({ zone: "Pinned", asleep: true })
+		}),
+	))
+
+it("keeps a background pinned tab that moved away and archives one on its page", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const home = browser.openTab("https://home.example/", true, "Pinned")
+			const wandered = browser.openTab(PIN, true, "Pinned")
+			yield* publish
+			yield* browser.contentsOf(wandered)!.loadAndWait(AWAY)
+			const today = browser.openTab("https://today.example/", true, "Today")
+			yield* publish
+
+			const keep = button("Close away.example and Keep It Pinned")
+			yield* app.expect(keep).toHaveAttribute("title", "Close and Keep Pinned")
+			yield* app.click(keep)
+			yield* publish
+			expect(browser.activeTabId()).toBe(today)
+			expect(browser.state().tabs.find((each) => each.id === wandered)).toMatchObject({
+				zone: "Pinned",
+				asleep: true,
+				url: PIN,
+				away: false,
+			})
+
+			yield* app.click(button("Archive home.example"))
+			yield* publishUntil(
+				"the archived pin",
+				() => !browser.state().tabs.some((each) => each.id === home),
+			)
+			browser.runUserAction("ShowArchive", "Ui")
+			yield* publishUntil("the Archive", () =>
+				browser.state().archive.tabs.some((each) => each.url === "https://home.example/"),
+			)
+			// Unpinning stays its own act: the kept tab is still pinned.
+			expect(
+				browser
+					.state()
+					.tabs.filter((each) => each.zone === "Pinned")
+					.map(({ id }) => id),
+			).toEqual([wandered])
+		}),
+	))
+
+it("replaces the pinned URL with the page the tab is on from its menu", () =>
+	withBrowserPlay(({ app, play }, browser) =>
+		Effect.gen(function* () {
+			const id = browser.openTab(PIN, true, "Pinned")
+			yield* publish
+			yield* browser.contentsOf(id)!.loadAndWait(AWAY)
+			yield* publish
+			// The pointer is on the way back as the menu takes it away, and never says it left.
+			yield* app.fire(button("Back to Pinned URL: pin.example"), "mouseenter")
+			yield* app.fire(button(/^away\.example/), "contextmenu", { x: 40, y: 120 })
+			yield* publish
+			yield* play.click(HtmlLocator.role("menuitem", { name: "Replace Pinned URL with Current" }))
+			yield* publish
+			expect(browser.state().tabs.find((each) => each.id === id)).toMatchObject({
+				pin: { url: AWAY, title: "away.example" },
+				away: false,
+			})
+			yield* app.expect(button(/^Back to Pinned URL/)).toBeAbsent()
+			// Away again, the row is not drawn as if the pointer were still on it.
+			yield* browser.contentsOf(id)!.loadAndWait(PIN)
+			yield* publish
+			yield* app.expect(button("Back to Pinned URL: away.example")).toExist()
+			yield* app.expect(Locator.text("Back to Pinned URL")).toBeAbsent()
+		}),
+	))
+
+it("pins a tab saved before pins to its page, and brings a pin back across a relaunch", () =>
+	withBrowserPlay(
+		({ app }, browser) =>
+			Effect.gen(function* () {
+				// `pins` writes a sidebar.json from before pins: the tab is pinned to the page it was saved on,
+				// and wakes there (the profile's only tab), where the page names itself.
+				const saved = browser.state().tabs[0]!
+				expect(saved).toMatchObject({
+					zone: "Pinned",
+					pin: { url: "https://example.org/0" },
+					away: false,
+				})
+				yield* publishUntil(
+					"the woken tab",
+					() => browser.state().tabs[0]?.pin?.title === "example.org",
+				)
+				yield* app.expect(button("example.org")).toHaveAttribute("aria-current", "page")
+				yield* browser.contentsOf(saved.id)!.loadAndWait(AWAY)
+				yield* publish
+				expect(browser.state().tabs[0]).toMatchObject({ url: AWAY, away: true })
+			}),
+		"Memory",
+		{
+			pins: 1,
+			afterRestart: ({ app }, browser) =>
+				Effect.gen(function* () {
+					// It comes back where it was, still pinned to its page.
+					expect(browser.state().tabs[0]).toMatchObject({
+						url: AWAY,
+						pin: { url: "https://example.org/0", title: "example.org" },
+						away: true,
+					})
+					yield* app.expect(button("Back to Pinned URL: example.org")).toExist()
+				}),
+		},
+	))
+
+const arc = Layer.succeed(Arc, {
+	directory: Effect.succeedNone,
+	sidebarFile: Effect.succeedNone,
+	readLibrary: () =>
+		Effect.succeed(
+			ArcImport.cases.Ready.make({
+				library: {
+					// Renamed in Arc: its pinned page's own title is Arc's `savedTitle`.
+					favorites: [
+						{
+							id: "mail",
+							url: "https://mail.example/",
+							title: "My mail",
+							pinnedTitle: "Inbox",
+							favicon: null,
+							folders: [],
+						},
+					],
+					spaces: [],
+					cookies: null,
+					extensions: [],
+					archived: 0,
+				},
+			}),
+		),
+	readArchive: Effect.succeed({ tabs: [], faviconFor: () => null }),
+	importCookies: () => Effect.die(new Error("Cookies were unchecked")),
+})
+
+it("pins a tab imported from Arc to Arc's pinned page, with that page's title", () =>
+	withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				browser.openTab("https://today.example/", true, "Today")
+				yield* publish
+				browser.runUserAction("ImportFromArc", "Ui")
+				yield* publishUntil("Arc's library", () => browser.state().arcImport?._tag === "Ready")
+				browser.run({
+					_tag: "ImportFromArc",
+					selection: {
+						favorites: true,
+						spaceIds: [],
+						archive: false,
+						cookies: false,
+						extensionIds: [],
+					},
+				})
+				yield* publishUntil("the import", () => browser.state().arcImport?._tag === "Done")
+				expect(browser.state().tabs.find((each) => each.zone === "Favorite")).toMatchObject({
+					url: "https://mail.example/",
+					pin: { url: "https://mail.example/", title: "Inbox" },
+					away: false,
+				})
+			}),
+		"Memory",
+		{ services: { arc } },
+	))

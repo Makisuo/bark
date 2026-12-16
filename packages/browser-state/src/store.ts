@@ -50,7 +50,8 @@ export type BrowserAction =
 	| { _tag: "Separate"; id: SplitId }
 	| { _tag: "Resize"; id: SplitId; sizes: ReadonlyArray<number> }
 	| { _tag: "Group"; joining: ReadonlyArray<TabId>; members: ReadonlyArray<TabId> }
-	| { _tag: "Close"; id: TabId; keep: boolean; closed?: ClosedTab }
+	/** `next`, when given, is what shows in place of a closing active tab that is not in a split. */
+	| { _tag: "Close"; id: TabId; keep: boolean; closed?: ClosedTab; next?: TabId | null }
 	| { _tag: "Reopen"; id: TabId }
 	| { _tag: "ForgetClosed" }
 	| { _tag: "Restore"; state: Omit<SidebarState, "order"> }
@@ -282,7 +283,7 @@ export const reduce = (state: SidebarState, action: BrowserAction): SidebarState
 			)
 		}),
 		Match.tag("Group", (a) => groupTabs(next, a)),
-		Match.tag("Close", ({ id, keep, closed }) => {
+		Match.tag("Close", ({ id, keep, closed, next: shown }) => {
 			if (zoneOf(state, id) === undefined) return
 			const split = state.splits.find((each) => each.tabs.includes(id))
 			const after = withoutTab(state.order, state.activeTabId, id)
@@ -296,7 +297,7 @@ export const reduce = (state: SidebarState, action: BrowserAction): SidebarState
 				const neighbours = split?.tabs.filter((tab) => tab !== id) ?? []
 				next.activeTabId =
 					neighbours[Math.min(split?.tabs.indexOf(id) ?? 0, neighbours.length - 1)] ??
-					after.activeTabId
+					(shown === undefined ? after.activeTabId : shown)
 			}
 		}),
 		Match.tag("Reopen", ({ id }) => {

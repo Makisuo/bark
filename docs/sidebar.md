@@ -13,6 +13,30 @@ Markdown link) and says so in a toast at the page's foot, ⇧⌘2 copies a scree
 tab at that place (⌘9 to the last), and ⌃1 to ⌃9 to the profile at that place. As in Arc and Chrome, ⇧⌘R
 reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s source and ⌘P prints. ⌘/ (or Help ▸ Keyboard Shortcuts) lists them all, searchable.
 
+## Pinned tabs and their pages
+
+As in Arc, a Favorite or Pinned tab remembers the page it was pinned to: its address, and the title and
+icon it had there (`pin` in `sidebar.json`). A tab is pinned to the page it is on when it comes into
+Favorites or Pinned; moved to Today, it lets the pin go. A tab saved before Bark kept pins is pinned to
+the page it was saved on, and one imported from Arc to Arc's own pinned page (its `savedURL`). A pin that
+redirects (a sign-in page, `example.com` to `www.example.com`) counts the page it lands on as home.
+
+- **Away from its page.** Once a Pinned tab leaves its pinned page, its row shows the page's icon, a
+  slash (4 × 15 pt, 30 % ink) and the title of the page it is on. The icon and slash are the way back:
+  under the pointer they show the pinned page's icon and the row says "Back to Pinned URL" under its
+  title. A click there goes back, as a new page, so Back returns to where it was. **Replace Pinned URL
+  with Current** in its menu makes the page it is on its pinned page.
+- **Close and Keep Pinned.** On the open Pinned tab, and on one away from its page, the close button is a
+  **−** ("Close and Keep Pinned", with ⌘W on the open one). It unloads the tab and takes it back to its
+  pinned page, title and icon too, with no Back. Closed while open, the tab used before it shows (a
+  Favorite or Pinned tab that was closed is passed over), not the one next to it; with none left, no tab
+  shows. ⌘W, Close Tab in its
+  menu and a middle click do the same, and so does ⌘W on a Favorite.
+- **Archive.** On any other Pinned tab (in the background on its pinned page, loaded or not) the button is
+  an **✕** ("Archive This Tab"): the tab goes to the [Archive](archive.md), out of Pinned.
+- **Unpinning** stays its own act, as in Arc: **Unpin Tab** in its menu, ⌘D, or dragging it out of Pinned.
+- **Sync.** [Bark Sync](sync.md) shares a Pinned tab as its pinned page, not the page it is on.
+
 ## Across launches
 
 Quitting, relaunching or updating brings the window back as it was: every tab, Favorite, Pinned and

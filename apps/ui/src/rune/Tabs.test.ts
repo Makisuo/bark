@@ -45,8 +45,8 @@ it("sizes a tab row from its rule and takes the close button out of it until it 
 		color: "ink-muted",
 		hoverColor: "ink-text",
 	})
-	const unpin = compute(part("tab-close removes", "button"), row)
-	expect(compute(part("close-morph", "span"), unpin).attrs.glyph).toBe("close-level")
+	const keep = compute(part("tab-close keeps", "button"), row)
+	expect(compute(part("close-morph", "span"), keep).attrs.glyph).toBe("close-level")
 	const sound = compute(part("tab-sound", "button"), row)
 	expect(sound.attrs).toMatchObject({ width: "22", height: "22", radius: "6" })
 	expect(compute(part("icon icon-sound", "span"), sound).attrs).toMatchObject({ width: "14", height: "14" })
@@ -292,4 +292,37 @@ it("keeps the profile's name muted until hovered, and the Private one still", ()
 	expect(quiet.attrs.hoverColor).toBeUndefined()
 	expect(compute(part("profile-header-name", "span"), quiet).attrs.grow).toBe("1")
 	expect(compute(part("private-note", "span"), quiet).attrs).toMatchObject({ size: "11", weight: "550" })
+})
+
+it("draws a pinned tab's way back as Arc's slash beside its icon, and hides the slash under the pointer", () => {
+	const compute = compileStyles(environment)
+	const row = compute(part("tab active", "li"))
+	const home = compute(part("tab-home", "button"), row)
+	expect(home.attrs).toMatchObject({ gap: "4", "padding-left": "10", hover: "ink-hover" })
+	const slash = compute(part("icon icon-slash", "span"), home)
+	// Drawn square, as every glyph is, with all but its middle 4 points given back: 4 by 15 in the row.
+	expect(slash.attrs).toMatchObject({
+		glyph: "icon-slash",
+		width: "15",
+		height: "15",
+		color: "ink-text",
+		opacity: "0.3",
+		"margin-left": "-5.5",
+		"margin-right": "-5.5",
+	})
+	const hovered = compute(part("tab-home hovered", "button"), row)
+	expect(compute(part("icon icon-slash", "span"), hovered).attrs.opacity).toBe("0")
+	// The title starts 5 after the slash.
+	expect(compute(part("tab-select away", "button"), row).attrs["padding-left"]).toBe("5")
+})
+
+it("stacks a pinned tab's title over Back to Pinned URL rather than laying one on the other", () => {
+	const compute = compileStyles(environment)
+	const text = compute(part("tab-text", "span"), compute(part("tab-select away", "button")))
+	expect(text.attrs.axis).toBe("column")
+	expect(compute(part("tab-title", "span"), text).attrs.grow).toBeUndefined()
+	expect(compute(part("tab-subtitle", "span"), text).attrs).toMatchObject({
+		size: "11",
+		color: "ink-muted",
+	})
 })

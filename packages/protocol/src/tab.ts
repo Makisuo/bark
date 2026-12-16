@@ -23,6 +23,19 @@ export const PageProblem = Schema.TaggedUnion({
 })
 export type PageProblem = typeof PageProblem.Type
 
+/**
+ * The page a Favorite or Pinned tab is pinned to, as Arc keeps it: its address, and the title and icon it
+ * had there, which the sidebar shows while the tab is away from it. Closing the tab (Close and Keep
+ * Pinned) takes it back there; "Back to Pinned URL" goes there in place.
+ */
+export const PinnedPage = Schema.Struct({
+	url: Schema.String,
+	title: Schema.String,
+	/** Its icon's URL, as `Tab.favicon` is; `null` when it had none. */
+	favicon: Schema.NullOr(Schema.String),
+})
+export type PinnedPage = typeof PinnedPage.Type
+
 export const Tab = Schema.Struct({
 	id: TabId,
 	url: Schema.String,
@@ -56,8 +69,8 @@ export const Tab = Schema.Struct({
 	 */
 	waking: Schema.Boolean,
 	/**
-	 * Whether it has no page now: closed in Favorites or Pinned, put to sleep while idle, or not opened
-	 * since launch. A Pinned row's close button then removes it from Pinned instead.
+	 * Whether it has no page now: closed in Favorites or Pinned (which takes it back to its pinned page),
+	 * put to sleep while idle, or not opened since launch.
 	 */
 	asleep: Schema.Boolean,
 	/** While it wakes, a `bark-snapshot:` URL of what it last looked like, or `null` for none. */
@@ -72,6 +85,13 @@ export const Tab = Schema.Struct({
 	 * for none. Only a Favorite or Pinned tab has one: moved to Today, it goes back to its page's title.
 	 */
 	name: Schema.NullOr(Schema.String),
+	/** The page a Favorite or Pinned tab is pinned to; `null` for a Today tab. */
+	pin: Schema.NullOr(PinnedPage),
+	/**
+	 * Whether it has left its pinned page: its row then shows its icon, a slash and the page it is on, and
+	 * its icon takes it back. Always `false` for a Today tab.
+	 */
+	away: Schema.Boolean,
 })
 export type Tab = typeof Tab.Type
 

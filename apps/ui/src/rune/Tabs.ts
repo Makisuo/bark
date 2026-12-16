@@ -81,6 +81,11 @@ export const tabRecipes = {
 	tab: { ...row, hover: "hover" },
 	"tab-select": { ...select, inset: [0, 4, 0, 10] },
 	"tab-title": { expand: true },
+	// Arc's away row: the icon, 4 points, a 4 by 15 slash, 5 points, then the title. The icon and slash
+	// are one button, the way back to the pinned page, filled under the pointer.
+	"tab-home": { layout: "row", gap: 4, fullHeight: true, inset: [0, 0, 0, 10], radius: 9, hover: "hover" },
+	"tab-text": { layout: "column", expand: true, gap: 1 },
+	"tab-subtitle": { foreground: "muted", size: 11 },
 	"tab-rename": { layout: "row", gap: 10, expand: true, height: 38, inset: [0, 6, 0, 10] },
 	"tab-name-input": field,
 	"tab-close": { ...button, width: 24, height: 24, margin: [0, 6, 0, 0], radius: 6, reveal: true },
@@ -294,6 +299,11 @@ export const styleTab = ({ tag, has, inside, closest }: Part, recipe: Recipe) =>
 		recipe.inset = [7, 7, 10, 7]
 		recipe.margin = [-7, -7, 0, -7]
 	}
+	if (has("tab-select") && has("away")) recipe.inset = [0, 4, 0, 5]
+	// A glyph is drawn square: the 4-point slash sits in the middle of 15, the rest given back.
+	if (has("icon-slash")) recipe.margin = [0, -5.5, 0, -5.5]
+	// Over "Back to Pinned URL" the title takes its own line's height, not the column's.
+	if (has("tab-title") && inside("tab-text")) delete recipe.expand
 	if (has("tab-select") && inside("split-part")) {
 		recipe.gap = 8
 		recipe.inset = [0, 2, 0, 10]
@@ -390,6 +400,9 @@ export const dressTab = ({ tag, classes, has, inside, closest, tint, light }: Pa
 	if (has("tab-group")) attrs.before = `0 6 - 6 3 - 1.5 ${groupColor(classes)}`
 	if (has("tab-group-dot")) attrs.fill = groupColor(closest("tab-group", 3) ?? [])
 	if (has("tab-agent")) attrs.justify = "center"
+	// Under the pointer the way back shows the pinned page's icon alone; the slash keeps its room, so the
+	// title stays put.
+	if (has("icon-slash")) attrs.opacity = closest("tab-home", 1)?.includes("hovered") ? "0" : "0.3"
 	// A ring of light at the orb's edge, which the web draws with a shader: its core a point wide,
 	// the glow falling off to both sides, and the whole of it breathing.
 	if (has("agent-orb")) {
@@ -438,8 +451,10 @@ export const tabGlyph = ({
 	closest,
 	light,
 }: Part): { glyph?: string; size?: number; ink?: string } | undefined => {
-	// `.close-bar`: two bars crossed, and level on a row whose button unpins it (`.removes`).
-	if (has("close-morph")) return { glyph: inside("removes") ? "close-level" : "close-bars", size: 14 }
+	// `.close-bar`: two bars crossed, and level on a row whose button keeps it pinned (`.keeps`).
+	if (has("close-morph")) return { glyph: inside("keeps") ? "close-level" : "close-bars", size: 14 }
+	// Arc's `TabCellSlash`: the text's ink at 30% (the part's opacity), black on light and white on dark.
+	if (has("icon-slash")) return { size: 15, ink: "ink-text" }
 	if (inside("tab-close") || inside("tab-sound")) return { size: 14 }
 	if (inside("clear")) return { size: 12 }
 	if (inside("new-tab")) return { glyph: "new-tab-icon-plus" }

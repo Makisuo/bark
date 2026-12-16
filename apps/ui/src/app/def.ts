@@ -35,6 +35,9 @@ export const AppMessage = UiSchema.TaggedEnum({
 	ExpiredSelecting: {},
 	ClickedCloseTab: { id: TabId },
 	ClickedRemoveTab: { id: TabId },
+	ClickedPinHome: { id: TabId },
+	EnteredPinHome: { id: TabId },
+	LeftPinHome: { id: TabId },
 	ClickedTabSound: { id: TabId },
 	MiddleClickedTab: { id: TabId },
 	RightClickedTab: { id: TabId, x: Schema.Finite, y: Schema.Finite },
@@ -168,6 +171,11 @@ export const AppModel = Schema.Struct({
 	tabName: Schema.NullOr(Schema.String),
 	/** The tab whose new name was just sent: not edited again until the shell stops naming it. */
 	renamedTab: Schema.NullOr(TabId),
+	/**
+	 * The Pinned tab away from its pinned page whose icon the pointer is on: its row shows the pinned page's
+	 * icon and "Back to Pinned URL" under its title, as Arc's does.
+	 */
+	pinHover: Schema.NullOr(TabId),
 })
 
 export type AppModel = typeof AppModel.Type

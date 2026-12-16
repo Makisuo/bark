@@ -74,7 +74,7 @@ it("keeps the active split and pinned tabs when clearing Today, then restores a 
 		}),
 	))
 
-it("puts a pinned folder tab to sleep and unpins it from the sleeping row", () =>
+it("closes a pinned folder tab and keeps it, then archives it from the sleeping row", () =>
 	withBrowserPlay(({ app, play }, browser) =>
 		Effect.gen(function* () {
 			const id = browser.openTab("https://work.example/", true, "Today")
@@ -92,8 +92,8 @@ it("puts a pinned folder tab to sleep and unpins it from the sleeping row", () =
 			yield* publish
 
 			const tab = HtmlLocator.role("button", { name: "work.example" })
-			const close = HtmlLocator.role("button", { name: "Close work.example" })
-			const unpin = HtmlLocator.role("button", { name: "Unpin work.example" })
+			const close = HtmlLocator.role("button", { name: "Close work.example and Keep It Pinned" })
+			const archive = HtmlLocator.role("button", { name: "Archive work.example" })
 			yield* app.click(close)
 			yield* publish
 			expect(browser.state().tabs.find((item) => item.id === id)).toMatchObject({
@@ -101,13 +101,19 @@ it("puts a pinned folder tab to sleep and unpins it from the sleeping row", () =
 				folder: browser.state().folders[0]?.id,
 				asleep: true,
 			})
-			yield* app.expect(unpin).toExist()
+			yield* app.expect(archive).toHaveAttribute("title", "Archive This Tab")
 
-			yield* app.click(unpin)
-			yield* publish
+			yield* app.click(archive)
+			yield* publishUntil(
+				"the archived tab",
+				() => !browser.state().tabs.some((item) => item.id === id),
+			)
 			yield* app.expect(tab).toBeAbsent()
 			yield* app.expect(folder).toExist()
-			expect(browser.state().tabs.some((item) => item.id === id)).toBe(false)
+			browser.runUserAction("ShowArchive", "Ui")
+			yield* publishUntil("the Archive", () =>
+				browser.state().archive.tabs.some((item) => item.url === "https://work.example/"),
+			)
 		}),
 	))
 

@@ -81,6 +81,14 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			if (folder !== undefined) tab = { ...tab, folder }
 			const name = nameOf(open, zone)
 			if (name !== null) tab = { ...tab, name }
+			// A Favorite or Pinned tab comes back pinned to the same page, wherever it was.
+			if (zone !== "Today" && open.pin !== null) {
+				const { url, title, favicon, landed } = open.pin
+				tab = {
+					...tab,
+					pin: landed === null ? { url, title, favicon } : { url, title, favicon, landed },
+				}
+			}
 			// Back and Forward come back too; a tab on its first page has nothing more to keep.
 			const history = pinsOnly ? null : historyOf(open)
 			const trimmed = history === null || history.entries.length < 2 ? undefined : trimHistory(history)
@@ -210,7 +218,10 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 		let marked: TabId | undefined
 		const entries = saved.map((entry) => {
 			if (!isSavedTab(entry)) return entry
-			const open = addTab(each, entry.zone, entry, Infinity)
+			// A tab saved before pins is pinned to the page it was saved on (`pinIn`).
+			const pin =
+				entry.pin === undefined ? undefined : { ...entry.pin, landed: entry.pin.landed ?? null }
+			const open = addTab(each, entry.zone, { ...entry, pin }, Infinity)
 			if (entry.syncId !== undefined) open.syncId = entry.syncId
 			if (entry.lastShown !== undefined) open.lastShown = entry.lastShown
 			// It wakes where it was, with its Back and Forward.

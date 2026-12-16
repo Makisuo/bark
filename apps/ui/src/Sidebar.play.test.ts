@@ -14,7 +14,9 @@ it("refreshes a pinned tab's accessible actions after a rename and a reset with 
 			const play = yield* HtmlPlay.make(App, {})
 			const state = sidebar(2)
 			const tab = state.tabs[0]!
-			const close = (name: string) => HtmlLocator.role("button", { name: "Close " + name })
+			// The open Pinned tab's button closes it and keeps it pinned.
+			const close = (name: string) =>
+				HtmlLocator.role("button", { name: "Close " + name + " and Keep It Pinned" })
 			let previous = ""
 			for (const name of ["Quarterly review ".repeat(8).trim(), "界", null]) {
 				yield* shell.state(

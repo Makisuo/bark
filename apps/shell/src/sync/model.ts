@@ -15,6 +15,9 @@ import { folderNode, type PinnedNode, type PinnedTree, tabNode } from "@bark/bro
 import type { ProfileMeta } from "../profiles.ts"
 import { type Mutation, Item, portableUrl, validate } from "./items.ts"
 
+/** The address a Pinned tab syncs as: its pinned page, not wherever it has wandered since. */
+const pinnedUrlOf = (tab: OpenTab) => tab.pin?.url ?? urlOf(tab)
+
 export interface Model {
 	readonly profiles: ReadonlyArray<Profile>
 	readonly tabs: ReadonlyMap<TabId, OpenTab>
@@ -52,7 +55,7 @@ export const snapshot = ({ profiles, tabs, themes, prefs }: Model) => {
 					Tab: (node) => {
 						const tab = tabs.get(node.id)
 						if (!tab || tab.profile !== owner) throw new Error("Unsettled sidebar")
-						const url = urlOf(tab)
+						const url = pinnedUrlOf(tab)
 						if (!portableUrl(url)) {
 							delete tab.syncId
 							return
@@ -172,7 +175,7 @@ export const applySidebar = (
 				Tab: (node) => {
 					const tab = tabs.get(node.id)
 					if (!tab) return
-					if (tab.syncId && portableUrl(urlOf(tab))) existing.set(tab.syncId, tab)
+					if (tab.syncId && portableUrl(pinnedUrlOf(tab))) existing.set(tab.syncId, tab)
 					else {
 						const target =
 							parent && Predicate.isTagged(sidebar?.nodes.get(parent), "Folder") ? parent : null
@@ -190,7 +193,7 @@ export const applySidebar = (
 				Folder: ({ id, name, collapsed }) => folderNode(id, name, build(id), collapsed),
 				Pin: (node) => {
 					const old = existing.get(node.id)
-					const tab = old && urlOf(old) === node.url ? old : add(node.url)
+					const tab = old && pinnedUrlOf(old) === node.url ? old : add(node.url)
 					if (tab === old) existing.delete(node.id)
 					tab.syncId = node.id
 					tab.name = node.name

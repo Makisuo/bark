@@ -22,7 +22,11 @@ export const sameTab = (a: Tab, b: Tab) =>
 		a.canGoForward === b.canGoForward &&
 		a.audible === b.audible &&
 		a.muted === b.muted &&
-		a.asleep === b.asleep)
+		a.asleep === b.asleep &&
+		a.away === b.away &&
+		a.pin?.url === b.pin?.url &&
+		a.pin?.title === b.pin?.title &&
+		a.pin?.favicon === b.pin?.favicon)
 
 interface Kept<V> {
 	readonly tab: Tab
