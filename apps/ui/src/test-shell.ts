@@ -7,6 +7,8 @@ import {
 	PRESET_THEMES,
 	type ShellCommand,
 	type SyncRequest,
+	type Tab,
+	TabId,
 } from "@bark/protocol"
 import { Html } from "@effect/ui/html"
 import { Context, Effect, Layer, PubSub, Stream } from "effect"
@@ -73,6 +75,38 @@ export const testBrowser: BrowserState = {
 	betaUpdates: false,
 	searchEngine: { _tag: "Google" },
 	appIcon: "Default",
+}
+
+export const testTab = (id: string, title = id, url = `https://${id}.example`): Tab => ({
+	id: TabId.make(id),
+	url,
+	title,
+	zone: "Today",
+	folder: null,
+	favicon: null,
+	tint: null,
+	color: null,
+	loading: false,
+	canGoBack: false,
+	canGoForward: false,
+	audible: false,
+	muted: false,
+	problem: null,
+	waking: false,
+	asleep: false,
+	snapshot: null,
+	certificateError: false,
+	name: null,
+})
+
+export const browserWithTabs = (tabs: ReadonlyArray<Tab>): BrowserState => {
+	const activeTabId = tabs[0]?.id ?? null
+	return {
+		...testBrowser,
+		profiles: testBrowser.profiles.map((profile) => ({ ...profile, tabs, activeTabId })),
+		tabs,
+		activeTabId,
+	}
 }
 
 export const TestHtmlHost = Layer.succeed(
