@@ -50,6 +50,7 @@ const LAYOUT: ReadonlyArray<{ readonly title: string; readonly entries: Readonly
 			"NewFolder",
 			"SplitView",
 			"NewLittleArc",
+			"OpenLittleArcIn",
 		],
 	},
 	{

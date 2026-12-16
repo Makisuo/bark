@@ -304,8 +304,12 @@ export interface LittleArcWindow {
 	growth?: ReturnType<typeof setInterval>
 	/** When it was last in use (opened, focused, left, or its page went somewhere), in ms since the epoch. */
 	lastUsed: number
-	/** Closed for being left alone too long: nothing gets the keyboard back for it. */
-	archived?: boolean
+	/**
+	 * When its page last said it was in the middle of something as the archive asked (`Page.inUse`), so it
+	 * is not asked again for a while (`REFUSAL_BACKOFF`); and whether it is being asked now.
+	 */
+	refusedAt?: number
+	asking?: boolean
 	/** The link it opened, which another profile loads anew (`littleMoveAddress`). */
 	readonly opened: string
 	/** Its "Open in" menu, with what is typed in its search, while it is open. */

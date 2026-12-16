@@ -116,7 +116,7 @@ describe("Browser on the portable host", () => {
 					memory.emit({ _tag: "Shortcut", id: main.id, key: "⌃⌥⌘N" })
 					const little = windows().find((cmd) => cmd.role === "little")!
 					expect([...little.shortcuts].sort()).toEqual(
-						["⌘O", "⌘W", "⌘R", "⇧⌘C", "⌘[", "⌘]", "⌘+", "⌘-", "⌘0"].sort(),
+						["⌘O", "⇧⌘O", "⌘W", "⌘R", "⇧⌘C", "⌘[", "⌘]", "⌘+", "⌘-", "⌘0"].sort(),
 					)
 					const target = memory.commands.findLast((cmd) => cmd.op === "create")!.id
 					expect(target).not.toBe(page.id)

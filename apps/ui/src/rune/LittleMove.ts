@@ -87,8 +87,9 @@ export function littleMoveStyle(
 		delete a.fill
 		delete a.radius
 	}
+	// In a Little Arc shorter than the menu, the shell fits the card to the window and the list gives way.
 	if (has("little-move-list"))
-		Object.assign(a, { scroll: "1", maxHeight: String(LITTLE_MOVE_MENU_LIST_MAX) })
+		Object.assign(a, { scroll: "1", shrink: "1", maxHeight: String(LITTLE_MOVE_MENU_LIST_MAX) })
 	if (has("little-move-row") && has("highlighted")) a.fill = "tile-hover"
 	const named = classes.filter((name) => recipes.has(name))
 	if (!named.length) return

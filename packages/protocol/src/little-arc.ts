@@ -40,25 +40,37 @@ const isPage = (url: string | null) => url !== null && url !== "" && url !== "ab
 
 /**
  * The address another profile loads when the Little Arc's page moves there. A page cannot change profiles,
- * so the other one loads the link anew: the link the Little Arc opened, not where its redirects ended,
- * which answered the first profile's cookies (a sign-in only that session can finish). Once the page has
- * gone on from that link (`wentOn`: it can go back), the page shown is the one to keep.
+ * so the other one loads the link anew: the link the Little Arc opened, when its redirects ended on another
+ * site (`elsewhere`), which answered the first profile's cookies (a sign-in only that session can finish).
+ * A page still on the link's site shows what it moved on to itself (`history.replaceState`,
+ * `location.replace`), and one that has gone on from that link (`wentOn`: it can go back) is where the
+ * person went: the page shown is the one to keep.
  */
 export const littleMoveAddress = ({
 	opened,
 	shown,
+	elsewhere,
 	wentOn,
 }: {
 	readonly opened: string | null
 	readonly shown: string
+	readonly elsewhere: boolean
 	readonly wentOn: boolean
-}) => (!wentOn && opened !== null && isPage(opened) ? opened : isPage(shown) ? shown : "about:blank")
+}) =>
+	!wentOn && elsewhere && opened !== null && isPage(opened)
+		? opened
+		: isPage(shown)
+			? shown
+			: opened !== null && isPage(opened)
+				? opened
+				: "about:blank"
 
 /**
  * Whether a link the Little Arc's page opens loads in the Little Arc itself: one that asks for a tab in
- * front (`newTab`: target=_blank, `window.open` without features), as a web page or a file. A Little Arc
- * has no tabs, and one window more for each would pile up. A blank page a script fills keeps its opener
- * as a tab of its own; a ⌘-click (a tab behind) opens in the main window.
+ * front (`newTab`: target=_blank), as a web page or a file. A Little Arc has no tabs, and one window more
+ * for each would pile up. The shell asks only of a person's click in the page's top frame: what a script
+ * opens, which its page may wait on, and an iframe's links open in the main window, as a blank page a
+ * script fills and a ⌘-click (a tab behind) do.
  */
 export const littleLoadsInPlace = (target: string, newTab: boolean) =>
 	newTab && /^(https?|file):/i.test(target)

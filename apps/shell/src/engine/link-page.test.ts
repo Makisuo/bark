@@ -37,8 +37,10 @@ type Post = { channel: string; payload: { _tag: string; url: string; keys: Keys 
  * `composedPath` does (through shadow roots too), and the window's and the document's listeners, running
  * the same self-contained source each engine injects.
  */
-const frame = () => {
+const frame = ({ sub = false }: { readonly sub?: boolean } = {}) => {
 	const posts: Array<Post> = []
+	/** Whether each post said it came from the top frame (`top`), kept apart from what the tests compare. */
+	const tops: Array<boolean | undefined> = []
 	const listeners = new Map<string, Array<Listener>>()
 	const on = (scope: string) => (type: string, listener: Listener) =>
 		listeners.set(`${scope}:${type}`, [...(listeners.get(`${scope}:${type}`) ?? []), listener])
@@ -81,9 +83,18 @@ const frame = () => {
 		HTMLAreaElement,
 		SVGAElement,
 		URL,
-		window: { addEventListener: on("window") },
+		window: {
+			addEventListener: on("window"),
+			// An iframe's window has the page's above it; the top frame's is its own.
+			get top(): object {
+				return sub ? {} : this
+			},
+		},
 		document: { addEventListener: on("document"), baseURI: "https://example.com/docs/" },
-		post: (channel: string, payload: Post["payload"]) => posts.push({ channel, payload }),
+		post: (channel: string, { top, ...payload }: Post["payload"] & { top?: boolean }) => {
+			tops.push(top)
+			posts.push({ channel, payload })
+		},
 	}
 	runInNewContext(`(${installLinks.toString()})()(post)`, context)
 	const fire = (scope: string, type: string, event: FakeEvent) => {
@@ -99,6 +110,7 @@ const frame = () => {
 	})
 	return {
 		posts,
+		tops,
 		payloads: () => posts.map((each) => each.payload),
 		clicks: () => posts.map((each) => each.payload).filter((each) => each._tag === "Click"),
 		link: (href: string, parent: Node | null = null) => new HTMLAnchorElement(href, parent),
@@ -147,6 +159,17 @@ const frame = () => {
 const none = { shift: false, alt: false, meta: false, ctrl: false }
 
 describe("installLinks", () => {
+	it("says whether it speaks from the page's top frame or an iframe's", () => {
+		for (const sub of [false, true]) {
+			const page = frame({ sub })
+			const link = page.link("https://example.com/a")
+			page.over(link)
+			page.click(link, { shiftKey: true })
+			expect(page.tops).toEqual(page.tops.map(() => !sub))
+			expect(page.tops.length).toBeGreaterThan(1)
+		}
+	})
+
 	it("says which link the pointer is over, once, and when it leaves it", () => {
 		const page = frame()
 		const link = page.link("https://example.com/a")

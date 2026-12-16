@@ -23,6 +23,8 @@ export const installLinks = () => (post: Post) => {
 	const LONGEST = 2048
 	/** How long after its press a click is still Bark's; the shell waits a little longer for its word. */
 	const PRESS_TO_CLICK = 1000
+	/** Whether this is the page's top frame, not an iframe's: a Little Arc loads only its links in place. */
+	const top = window === window.top
 	type Keys = { shift: boolean; alt: boolean; meta: boolean; ctrl: boolean }
 	const keysOf = (event: MouseEvent | KeyboardEvent): Keys => ({
 		shift: event.shiftKey,
@@ -56,7 +58,7 @@ export const installLinks = () => (post: Post) => {
 		const next = `${url}\n${keys.shift}${keys.alt}${keys.meta}${keys.ctrl}`
 		if (next === said) return
 		said = next
-		post("link", { _tag: "Hover", url, keys })
+		post("link", { _tag: "Hover", url, keys, top })
 	}
 	const pointed = (event: MouseEvent) => {
 		url = addressOf(event)
@@ -135,7 +137,7 @@ export const installLinks = () => (post: Post) => {
 		// In text being edited (a mail being written), ⇧ and ⌥ clicks place and stretch the selection.
 		if (!ours || !pressed || event.composedPath().some(editable)) return
 		event.preventDefault()
-		post("link", { _tag: "Click", url: href, keys: held })
+		post("link", { _tag: "Click", url: href, keys: held, top })
 		// Bark forgot the link with the click; the pointer is still over it.
 		if (url === "") return
 		said = ""

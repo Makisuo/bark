@@ -35,30 +35,38 @@ describe("littleMoveListHeight", () => {
 })
 
 describe("littleMoveAddress", () => {
-	it("loads the link the Little Arc opened, not where its redirects ended", () => {
+	it("loads the link the Little Arc opened, not the other site its redirects ended on", () => {
 		const opened = "https://app.example/invite/42"
-		expect(littleMoveAddress({ opened, shown: "https://login.example/sso?state=x", wentOn: false })).toBe(
-			opened,
-		)
+		const shown = "https://login.example/sso?state=x"
+		expect(littleMoveAddress({ opened, shown, elsewhere: true, wentOn: false })).toBe(opened)
 	})
 
-	it("loads the page shown once the page went on from that link", () => {
+	it("loads the page shown while it stays on the link's site, or once it went on from that link", () => {
+		// The page moved itself on: `history.replaceState`, or `location.replace` on its own site.
+		expect(
+			littleMoveAddress({
+				opened: "https://docs.example/d/1",
+				shown: "https://docs.example/d/1/edit#heading=h.2",
+				elsewhere: false,
+				wentOn: false,
+			}),
+		).toBe("https://docs.example/d/1/edit#heading=h.2")
 		expect(
 			littleMoveAddress({
 				opened: "https://a.example/",
-				shown: "https://a.example/next",
+				shown: "https://b.example/next",
+				elsewhere: true,
 				wentOn: true,
 			}),
-		).toBe("https://a.example/next")
-		expect(littleMoveAddress({ opened: null, shown: "", wentOn: false })).toBe("about:blank")
+		).toBe("https://b.example/next")
 	})
-})
 
-describe("littleLoadsInPlace", () => {
-	it("keeps a link that asks for a tab in front in the Little Arc, a web page or a file", () => {
-		expect(littleLoadsInPlace("https://a.example/", true)).toBe(true)
-		expect(littleLoadsInPlace("file:///tmp/page.html", true)).toBe(true)
-		expect(littleLoadsInPlace("about:blank", true)).toBe(false)
-		expect(littleLoadsInPlace("https://a.example/", false)).toBe(false)
+	it("loads the link while the page shows nothing yet, and a blank page with neither", () => {
+		expect(
+			littleMoveAddress({ opened: "https://a.example/", shown: "", elsewhere: false, wentOn: false }),
+		).toBe("https://a.example/")
+		expect(littleMoveAddress({ opened: null, shown: "", elsewhere: false, wentOn: false })).toBe(
+			"about:blank",
+		)
 	})
 })

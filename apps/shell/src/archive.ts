@@ -1,8 +1,8 @@
 /**
  * Each profile's Archive (`@bark/protocol`'s `archive.ts`): the Today tabs it archived after they went
  * unseen, and those Clear Today swept away, kept in `archive.json` in the profile with how long a tab may
- * go unseen there, and how long its Little Arcs may be left alone. It is a store of its own, apart from the sidebar's tabs and the browser's history: the
- * browser hands it tabs and asks for them back.
+ * go unseen there, and how long its Little Arcs may be left alone. It is a store of its own, apart from
+ * the sidebar's tabs and the browser's history: the browser hands it tabs and asks for them back.
  *
  * The rules (what may be archived, what the file holds, how it is capped) are pure, so they are tested
  * without Electron; `ArchiveStore` keeps each profile's Archive in memory and writes it through `Storage`.

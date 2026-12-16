@@ -10,22 +10,25 @@ import { publish, publishUntil, type withBrowserPlay } from "./test-browser-play
 
 export type Views = Parameters<Parameters<typeof withBrowserPlay>[0]>[0]
 
-/** What a page's link script says (`link-page.ts`) with no press before it: a page's own script can say it. */
+/**
+ * What a page's link script says (`link-page.ts`) with no press before it: a page's own script can say it.
+ * `top`: from the page's top frame (the default), or an iframe's.
+ */
 export const forge =
 	(views: Views, page: number) =>
-	(_tag: "Hover" | "Click", url: string, keys: Partial<LinkKeys> = {}) =>
+	(_tag: "Hover" | "Click", url: string, keys: Partial<LinkKeys> = {}, top = true) =>
 		Effect.gen(function* () {
 			views.memory.emit({
 				_tag: "Message",
 				id: page,
 				channel: Channel.link,
-				payload: { _tag, url, keys: { ...NO_LINK_KEYS, ...keys } },
+				payload: { _tag, url, keys: { ...NO_LINK_KEYS, ...keys }, top },
 			})
 			yield* publish
 		})
 
 /** A person's press on the page, with the keys they hold, which only the host says (`Pressed`). */
-const press =
+export const press =
 	(views: Views, page: number) =>
 	(keys: Partial<LinkKeys> = {}) =>
 		Effect.sync(() => views.memory.emit({ _tag: "Pressed", id: page, ...NO_LINK_KEYS, ...keys }))

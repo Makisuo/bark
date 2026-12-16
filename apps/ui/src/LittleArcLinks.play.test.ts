@@ -1,12 +1,14 @@
-import { ShellCommand } from "@bark/protocol"
+import { type MediaReport, ShellCommand } from "@bark/protocol"
+import { Channel } from "@bark/protocol/channels"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import { loaded, say, type Views } from "./link-play.ts"
-import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
+import { forge, loaded, press, say, type Views } from "./link-play.ts"
+import { REFUSAL_BACKOFF } from "../../shell/src/tab-lifecycle.ts"
+import { publish, publishUntil, sleepThrough, withBrowserPlay } from "./test-browser-play.ts"
 
 const HOUR = 60 * 60 * 1000
-/** The archive's sweep runs each minute: a minute past the limit has always seen it. */
+/** The archive's sweep runs each minute. */
 const SWEEP = 60 * 1000
 
 /** Opens `url` in a Little Arc with ⌥⌘, from a tab's page, and waits for its window and page. */
@@ -21,13 +23,18 @@ const openLittle = (views: Views, browser: Parameters<typeof loaded>[1], url: st
 		return { window: window()!.id, page: page()!.id }
 	})
 
+/**
+ * Lets `ms` go by as a Mac asleep does, then runs the archive's sweep once: no timer fires in between, so
+ * the test does not wait on an hour of them.
+ */
+const leaveAlone = (ms: number) => sleepThrough(ms).pipe(Effect.andThen(TestClock.adjust(SWEEP)))
+
 it("keeps a Little Arc for Arc's default 6 hours, then, at 1 hour, archives it with its page kept", () =>
 	withBrowserPlay((views, browser) =>
 		Effect.gen(function* () {
 			yield* openLittle(views, browser, "https://little.example/")
 			expect(browser.state().archive.littleAfter).toBe("6Hours")
-			// Each minute of the test clock runs the sweep: hours of them outlast the test.
-			yield* TestClock.adjust(HOUR + SWEEP)
+			yield* leaveAlone(HOUR)
 			yield* publish
 			expect(browser.state().littleArcs).toHaveLength(1)
 			browser.run(ShellCommand.cases.SetLittleArcArchiveAfter.make({ after: "1Hour" }))
@@ -51,30 +58,95 @@ it("archives after the hour chosen in Settings, and never the Little Arc with th
 			const kept = yield* openLittle(views, browser, "https://kept.example/")
 			views.memory.emit({ _tag: "Key", id: kept.window, active: true })
 			yield* openLittle(views, browser, "https://idle.example/")
-			yield* TestClock.adjust(HOUR + SWEEP)
+			yield* leaveAlone(HOUR)
 			yield* publishUntil("the idle Little Arc archived", () => browser.state().littleArcs.length === 1)
 			expect(browser.state().littleArcs.map((little) => little.url)).toEqual(["https://kept.example/"])
 		}),
 	))
 
-it("loads a link that asks for a tab in front in the Little Arc, and a ⌘-click's in a tab behind", () =>
+it("keeps a Little Arc that plays sound or a video, or is in the middle of something, and asks again later", () =>
+	withBrowserPlay((views, browser) =>
+		Effect.gen(function* () {
+			browser.run(ShellCommand.cases.SetLittleArcArchiveAfter.make({ after: "1Hour" }))
+			yield* publish
+			const call = yield* openLittle(views, browser, "https://call.example/")
+			const film = yield* openLittle(views, browser, "https://film.example/")
+			const draft = yield* openLittle(views, browser, "https://draft.example/")
+			// A call: sound, and nothing the page reports.
+			views.memory.emit({ _tag: "Audio", id: call.page, audible: true })
+			// A muted video, playing.
+			views.memory.emit({ _tag: "Message", id: film.page, channel: Channel.media, payload: playing })
+			// Text typed in a form, not yet sent.
+			views.memory.inUse.set(draft.page, ["Typed"])
+			yield* leaveAlone(HOUR)
+			yield* publish
+			yield* TestClock.adjust(SWEEP)
+			yield* publish
+			expect(browser.state().littleArcs.map((little) => little.url)).toEqual([
+				"https://call.example/",
+				"https://film.example/",
+				"https://draft.example/",
+			])
+			// The call ends, the video stops and the text is sent: the next sweep archives each of them.
+			views.memory.emit({ _tag: "Audio", id: call.page, audible: false })
+			views.memory.emit({
+				_tag: "Message",
+				id: film.page,
+				channel: Channel.media,
+				payload: { ...playing, playing: false },
+			})
+			views.memory.inUse.set(draft.page, [])
+			yield* TestClock.adjust(SWEEP)
+			yield* publish
+			// The draft's page said it was busy a minute ago: it is not asked again so soon.
+			expect(browser.state().littleArcs.map((little) => little.url)).toEqual(["https://draft.example/"])
+			yield* leaveAlone(REFUSAL_BACKOFF)
+			yield* publishUntil("the draft archived", () => browser.state().littleArcs.length === 0)
+		}),
+	))
+
+/** A page's report of a muted video playing, as `media-page.ts` sends it. */
+const playing: MediaReport = {
+	title: "Film",
+	artist: "",
+	album: "",
+	artwork: null,
+	playing: true,
+	canPlay: false,
+	canPause: true,
+	canPrevious: false,
+	canNext: false,
+	position: 0,
+	duration: 600,
+	rate: 1,
+	video: true,
+	lasting: true,
+	pictureInPicture: false,
+}
+
+/** Whether the Little Arc's page was sent to `url`, in place. */
+const loadedIn = (views: Views, page: number, url: string) =>
+	views.memory.commands.some((cmd) => cmd.op === "navigate" && cmd.id === page && cmd.url === url)
+
+/** A person's click on a target=_blank link in the Little Arc's page: the engine asks for a tab in front. */
+const clickBlank = (views: Views, page: number, url: string, top = true) =>
+	Effect.gen(function* () {
+		yield* forge(views, page)("Hover", url, {}, top)
+		// The press comes a moment before the click it begins.
+		yield* press(views, page)()
+		yield* publish
+		views.memory.emit({ _tag: "Open", id: page, url, disposition: "ForegroundTab" })
+		yield* publish
+	})
+
+it("loads a person's target=_blank click in the Little Arc, and a ⌘-click's and a ⇧-click's as Arc does", () =>
 	withBrowserPlay((views, browser) =>
 		Effect.gen(function* () {
 			const little = yield* openLittle(views, browser, "https://little.example/")
 			const tabs = browser.state().tabs.length
-			views.memory.emit({
-				_tag: "Open",
-				id: little.page,
-				url: "https://blank.example/",
-				disposition: "ForegroundTab",
-			})
+			yield* clickBlank(views, little.page, "https://blank.example/")
 			yield* publishUntil("the link loaded in place", () =>
-				views.memory.commands.some(
-					(cmd) =>
-						cmd.op === "navigate" &&
-						cmd.id === little.page &&
-						cmd.url === "https://blank.example/",
-				),
+				loadedIn(views, little.page, "https://blank.example/"),
 			)
 			expect(browser.state().tabs).toHaveLength(tabs)
 			expect(
@@ -92,14 +164,61 @@ it("loads a link that asks for a tab in front in the Little Arc, and a ⌘-click
 			// A ⇧-click loads in place too, as Arc's does.
 			yield* say(views, little.page)("Click", "https://shifted.example/", { shift: true })
 			yield* publishUntil("the ⇧-clicked link loaded in place", () =>
-				views.memory.commands.some(
-					(cmd) =>
-						cmd.op === "navigate" &&
-						cmd.id === little.page &&
-						cmd.url === "https://shifted.example/",
-				),
+				loadedIn(views, little.page, "https://shifted.example/"),
 			)
 			expect(browser.state().overlay).toBeNull()
+		}),
+	))
+
+it("keeps the Little Arc's page for what a script opens, which may wait on it, and opens it in the main window", () =>
+	withBrowserPlay((views, browser) =>
+		Effect.gen(function* () {
+			const little = yield* openLittle(views, browser, "https://shop.example/checkout")
+			// A payment's 3-D Secure step: window.open from the page's script, with nobody's click on a link.
+			views.memory.emit({
+				_tag: "Open",
+				id: little.page,
+				url: "https://bank.example/3ds",
+				disposition: "ForegroundTab",
+			})
+			yield* publishUntil("a tab in the main window", () =>
+				browser.state().tabs.some((each) => each.url === "https://bank.example/3ds"),
+			)
+			expect(loadedIn(views, little.page, "https://bank.example/3ds")).toBe(false)
+			// Pressed on a button, not the link: Linux's Chromium says a tab in front for every popup.
+			yield* forge(views, little.page)("Hover", "", {})
+			yield* press(views, little.page)()
+			yield* publish
+			views.memory.emit({
+				_tag: "Open",
+				id: little.page,
+				url: "https://accounts.example/sign-in",
+				disposition: "ForegroundTab",
+			})
+			yield* publishUntil("the sign-in in the main window", () =>
+				browser.state().tabs.some((each) => each.url === "https://accounts.example/sign-in"),
+			)
+			expect(browser.state().littleArcs).toHaveLength(1)
+			expect(loadedIn(views, little.page, "https://accounts.example/sign-in")).toBe(false)
+		}),
+	))
+
+it("opens an iframe's links, ⇧-clicked or target=_blank, in the main window, never over the Little Arc's page", () =>
+	withBrowserPlay((views, browser) =>
+		Effect.gen(function* () {
+			const little = yield* openLittle(views, browser, "https://docs.example/")
+			yield* clickBlank(views, little.page, "https://framed.example/", false)
+			yield* publishUntil("the iframe's link in the main window", () =>
+				browser.state().tabs.some((each) => each.url === "https://framed.example/"),
+			)
+			yield* press(views, little.page)({ shift: true })
+			yield* publish
+			yield* forge(views, little.page)("Click", "https://framed-shift.example/", { shift: true }, false)
+			yield* publishUntil("the iframe's ⇧-click in the main window", () =>
+				browser.state().tabs.some((each) => each.url === "https://framed-shift.example/"),
+			)
+			expect(loadedIn(views, little.page, "https://framed.example/")).toBe(false)
+			expect(loadedIn(views, little.page, "https://framed-shift.example/")).toBe(false)
 		}),
 	))
 
@@ -117,7 +236,7 @@ const secondProfile = (browser: Parameters<typeof loaded>[1]) =>
 		return browser.state().profiles.find((each) => each.id !== first)!.id
 	})
 
-it("opens the Little Arc's Open in menu with ⇧⌘O, keeps its search, and closes it", () =>
+it("opens the Little Arc's Open in menu with ⇧⌘O, keeps its search, and closes it, a click on the page or the window left closing it too", () =>
 	withBrowserPlay((views, browser) =>
 		Effect.gen(function* () {
 			const little = yield* openLittle(views, browser, "https://little.example/")
@@ -137,6 +256,22 @@ it("opens the Little Arc's Open in menu with ⇧⌘O, keeps its search, and clos
 			browser.run(ShellCommand.cases.ShowLittleArcMove.make({ id, shown: false }))
 			yield* publish
 			expect(browser.state().littleArcs[0]?.move).toBeNull()
+			// A click on the page closes it, as a click outside any menu does.
+			browser.runUserAction("OpenLittleArcIn", "Menu")
+			yield* publishUntil("the menu", () => browser.state().littleArcs[0]?.move !== null)
+			yield* press(views, little.page)()
+			yield* publishUntil(
+				"the menu closed by a click",
+				() => browser.state().littleArcs[0]?.move === null,
+			)
+			// So does the window going behind another.
+			browser.runUserAction("OpenLittleArcIn", "Menu")
+			yield* publishUntil("the menu", () => browser.state().littleArcs[0]?.move !== null)
+			views.memory.emit({ _tag: "Key", id: little.window, active: false })
+			yield* publishUntil(
+				"the menu closed by the window",
+				() => browser.state().littleArcs[0]?.move === null,
+			)
 		}),
 	))
 

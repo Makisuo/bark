@@ -85,7 +85,12 @@ export const LittleMoveMenu = LittleMoveDef.make({
 				return $.evolve({ browser: state, search: "", highlighted: 0 }).run(
 					HtmlCommand.focus(SearchInput, silent),
 				)
-			return $.evolve({ browser: state })
+			// A profile gone (deleted, or made Private) leaves the highlight on a row that is still there.
+			const rows = rowsOf(state, $.props.id, $.model.search).length
+			return $.evolve({
+				browser: state,
+				highlighted: Math.max(0, Math.min($.model.highlighted, rows - 1)),
+			})
 		},
 		UpdatedSearch: ($, { value }) =>
 			$.evolve({ search: value, highlighted: 0 }).run(

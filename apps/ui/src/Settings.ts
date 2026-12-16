@@ -738,21 +738,24 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 					(after) => SettingsMessage.ClickedArchiveAfter({ after }),
 				),
 			),
-			Row(
-				h,
-				"Archive Little Arcs after",
-				"A Little Arc left alone this long closes, its page kept in the Archive.",
-				Segmented(
-					h,
-					"Archive Little Arcs after",
-					LITTLE_ARC_ARCHIVE_AFTER.map((after) => ({
-						value: after,
-						label: littleArcArchiveAfterLabel(after),
-					})),
-					browser.archive.littleAfter,
-					(after) => SettingsMessage.ClickedLittleArcArchiveAfter({ after }),
-				),
-			),
+			// Not in a Private profile, which keeps nothing of its pages once they close.
+			activeProfileOf(browser)?.private === true
+				? null
+				: Row(
+						h,
+						"Archive Little Arcs after",
+						"A Little Arc left alone this long closes, its page kept in the Archive.",
+						Segmented(
+							h,
+							"Archive Little Arcs after",
+							LITTLE_ARC_ARCHIVE_AFTER.map((after) => ({
+								value: after,
+								label: littleArcArchiveAfterLabel(after),
+							})),
+							browser.archive.littleAfter,
+							(after) => SettingsMessage.ClickedLittleArcArchiveAfter({ after }),
+						),
+					),
 			Row(
 				h,
 				"Archive",

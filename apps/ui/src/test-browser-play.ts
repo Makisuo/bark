@@ -1,6 +1,6 @@
 import type { ShellCommand } from "@bark/protocol"
 import { Channel } from "@bark/protocol/channels"
-import { Effect, Layer, Schedule } from "effect"
+import { Clock, Context, Effect, Layer, Schedule } from "effect"
 import { TestClock } from "effect/testing"
 import { HtmlPlay } from "@effect/ui/html/testing"
 import { TestHost } from "@effect/ui/testing"
@@ -50,6 +50,44 @@ const mount = (memory: Memory, chromium: Memory) =>
 		)
 		yield* publish
 		return { app, play, commands, memory, chromium }
+	})
+
+/** How far each play test's wall clock has run ahead of its timers (`sleepThrough`). */
+const aheadOf = new WeakMap<Clock.Clock, { ms: number }>()
+
+/**
+ * The test clock, whose wall time can run ahead of its timers, as a Mac's does across a night asleep: the
+ * next timer to fire sees the hours gone without each timer between having fired (an hour of the page edge's
+ * one-second check alone is thousands of wakes, which outlast a test on a busy machine).
+ */
+const clockLayer = Layer.effectContext(
+	Effect.gen(function* () {
+		const clock = yield* Clock.Clock
+		// The test clock's own context, its scheduler with it.
+		const context = yield* Effect.context<never>()
+		const ahead = { ms: 0 }
+		const currentTimeMillisUnsafe = () => clock.currentTimeMillisUnsafe() + ahead.ms
+		const currentTimeNanosUnsafe = () => clock.currentTimeNanosUnsafe() + BigInt(ahead.ms) * 1_000_000n
+		// The test clock's methods are its own arrow functions, so a copy keeps them working (`TestClock.adjust`).
+		const leaping: Clock.Clock = {
+			...clock,
+			currentTimeMillisUnsafe,
+			currentTimeNanosUnsafe,
+			currentTimeMillis: Effect.sync(currentTimeMillisUnsafe),
+			currentTimeNanos: Effect.sync(currentTimeNanosUnsafe),
+		}
+		aheadOf.set(leaping, ahead)
+		return Context.add(context, Clock.Clock, leaping)
+	}),
+).pipe(Layer.provide(TestClock.layer()))
+
+/** Moves the wall clock `ms` on with no timer firing, as a Mac asleep does; the next timer sees it. */
+export const sleepThrough = (ms: number) =>
+	Effect.withFiber((fiber) => {
+		const ahead = aheadOf.get(fiber.getRef(Clock.Clock))
+		if (ahead === undefined) return Effect.die(new Error("sleepThrough runs only in withBrowserPlay"))
+		ahead.ms += ms
+		return Effect.void
 	})
 
 // Let the shell publish its batched updates before settling the renderer.
@@ -115,5 +153,5 @@ export const withBrowserPlay = <E>(
 				storage: afterRestart || storage === "Disk" ? undefined : volatileProfiles,
 				...services,
 			})
-		).pipe(Layer.provideMerge(TestClock.layer())),
+		).pipe(Layer.provideMerge(clockLayer)),
 	})
