@@ -342,7 +342,8 @@ export interface View {
 	readonly page: Page
 	/** Pending hosts buffer commands until the native view exists. Closing cancels pending work. */
 	readonly ready: Effect.Effect<void, ViewFailed>
-	readonly setBounds: (bounds: Rectangle) => void
+	/** A local clip exposes the shell underneath without changing the page viewport. */
+	readonly setBounds: (bounds: Rectangle, clip?: Rectangle) => void
 	readonly setVisible: (visible: boolean) => void
 	readonly setBorderRadius: (radius: number) => void
 	readonly setBackgroundColor: (color: string) => void

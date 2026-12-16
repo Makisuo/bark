@@ -347,7 +347,7 @@ export const makeView = (
 	const view: View = {
 		page,
 		ready: Deferred.await(ready),
-		setBounds: (rect) => send({ op: "bounds", id, rect }),
+		setBounds: (rect, clip) => send({ op: "bounds", id, rect, ...(clip && { clip }) }),
 		setVisible: (value) => send({ op: "visible", id, value }),
 		setBorderRadius: (value) => send({ op: "radius", id, value }),
 		setBackgroundColor: (value) => send({ op: "background", id, value }),

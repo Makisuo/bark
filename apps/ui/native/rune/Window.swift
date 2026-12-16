@@ -16,8 +16,12 @@ private final class Pages: NSView {
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? {
-    let hit = super.hitTest(point)
-    return hit === self ? nil : hit
+    guard let hit = super.hitTest(point), hit !== self else { return nil }
+    var view = hit
+    while let parent = view.superview, parent !== self { view = parent }
+    if let mask = view.layer?.mask as? CAShapeLayer, mask.name == "sidebar",
+      let path = mask.path, !path.contains(view.convert(point, from: superview)) { return nil }
+    return hit
   }
 }
 

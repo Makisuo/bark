@@ -9,7 +9,7 @@ import type { CookieDetails, DevTools, PageMenuContext, UiRole, WindowOptions } 
  * synchronously. Its native peer acknowledges creation later (`Ready`).
  */
 export type ViewCommand =
-	| { op: "bounds"; id: number; rect: Rect }
+	| { op: "bounds"; id: number; rect: Rect; clip?: Rect }
 	| { op: "visible" | "mute"; id: number; value: boolean }
 	| { op: "radius" | "zoom"; id: number; value: number }
 	| { op: "background"; id: number; value: string }

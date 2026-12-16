@@ -27,6 +27,7 @@ struct Placement {
     frame: usize,
     child: Option<usize>,
     rect: [f64; 4],
+    clip: Option<[f64; 2]>,
     visible: bool,
     pass: bool,
 }
@@ -56,8 +57,12 @@ impl Layout {
                 let [x, y, w, h] = page
                     .rect
                     .map(|n| (n * frame.scale.unwrap_or(1.)).round() as i32);
-                if let Some(child) = page.child.filter(|_| w > 0 && h > 0) {
-                    native::place(page.parent, child, x, y, w, h);
+                // Clip the container and offset its child. Chromium keeps the same viewport.
+                let [offset, visible] = page.clip.map_or([0, w], |clip| {
+                    clip.map(|n| (n * frame.scale.unwrap_or(1.)).round() as i32)
+                });
+                if let Some(child) = page.child.filter(|_| visible > 0 && h > 0) {
+                    native::place(page.parent, child, [x + offset, y, visible, h], offset, w);
                     if self.focus == Some(*id) {
                         self.focus = None;
                         native::focus(child)
@@ -135,6 +140,7 @@ pub fn register(id: i64, parent: usize) {
             frame: native::root(),
             child: None,
             rect: [0.; 4],
+            clip: None,
             visible: true,
             pass: false,
         });
@@ -157,6 +163,9 @@ pub fn change(id: i64, cmd: &Value) {
             } else if cmd["op"] == "visible" {
                 page.visible = cmd["value"] == true
             } else {
+                page.clip = cmd
+                    .get("clip")
+                    .map(|clip| ["x", "width"].map(|k| clip[k].as_f64().unwrap_or_default()));
                 page.rect = ["x", "y", "width", "height"]
                     .map(|k| cmd["rect"][k].as_f64().unwrap_or_default());
             }

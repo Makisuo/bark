@@ -68,10 +68,10 @@ pub fn destroy(id: usize) {
         let _ = c.destroy_window(id as u32);
     })
 }
-pub fn place(parent: usize, child: usize, x: i32, y: i32, w: i32, h: i32) {
+pub fn place(parent: usize, child: usize, [x, y, w, h]: [i32; 4], offset: i32, width: i32) {
     display(|c, _| {
         let size = ConfigureWindowAux::new().width(w as u32).height(h as u32);
-        let _ = c.configure_window(child as u32, &size);
+        let _ = c.configure_window(child as u32, &size.clone().x(-offset).width(width as u32));
         let _ = c.configure_window(parent as u32, &size.x(x).y(y).stack_mode(StackMode::ABOVE));
         let _ = c.map_window(parent as u32);
     })

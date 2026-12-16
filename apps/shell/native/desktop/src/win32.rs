@@ -48,10 +48,10 @@ pub fn destroy(id: usize) {
         DestroyWindow(id as _);
     }
 }
-pub fn place(parent: usize, child: usize, x: i32, y: i32, w: i32, h: i32) {
+pub fn place(parent: usize, child: usize, [x, y, w, h]: [i32; 4], offset: i32, width: i32) {
     // SAFETY: the CEF child and its container live on the Rune thread.
     unsafe {
-        SetWindowPos(child as _, HWND_TOP, 0, 0, w, h, SWP_NOACTIVATE);
+        SetWindowPos(child as _, HWND_TOP, -offset, 0, width, h, SWP_NOACTIVATE);
         SetWindowPos(
             parent as _,
             HWND_TOP,

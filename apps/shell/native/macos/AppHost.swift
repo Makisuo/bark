@@ -245,6 +245,23 @@ private func drawn(_ page: NSView?) -> Bool {
   return shows(page)
 }
 
+// Keep the site's viewport stable while the sidebar covers it. The same path gates
+// hit testing in Rune's Pages view, so the exposed strip belongs to the shell.
+private func clipPage(_ page: NSView, to clip: Object?) {
+  guard let layer = page.layer else { return }
+  guard let clip else {
+    if layer.mask?.name == "sidebar" { layer.mask = nil }
+    return
+  }
+  let box = CGRect(x: clip.number("x"), y: 0, width: clip.number("width"), height: clip.number("height"))
+  let mask = layer.mask as? CAShapeLayer ?? CAShapeLayer()
+  mask.name = "sidebar"
+  mask.frame = layer.bounds
+  mask.path = CGPath(roundedRect: box, cornerWidth: layer.cornerRadius,
+    cornerHeight: layer.cornerRadius, transform: nil)
+  if layer.mask !== mask { layer.mask = mask }
+}
+
 @_cdecl("bark_command")
 public func command(_ json: UnsafePointer<CChar>) {
   guard
@@ -258,6 +275,7 @@ public func command(_ json: UnsafePointer<CChar>) {
   if cmd["engine"] != nil {
     pageHost.receive(cmd)
     if op == "bounds", let page = pageHost.view(id) {
+      clipPage(page, to: cmd["clip"] as? Object)
       followWindow(page)
       renderer.layoutChanged()
     }
