@@ -1983,7 +1983,53 @@ describe("What a portable host's page asks the browser", () => {
 		)
 	})
 
-	it("offers no dark mode on an engine that cannot draw a page dark, or for a page that is no site's", () =>
+	it("draws a site dark in its Peek and its Little Arcs too", () =>
+		withBrowser(
+			(browser, memory) =>
+				Effect.gen(function* () {
+					/** How often the host told the page with engine id `id` of being drawn dark, and what last. */
+					const told = (id: number) =>
+						memory.commands.filter((each) => each.op === "autoDark" && each.id === id).length
+					const darkness = (id: number) =>
+						memory.commands.findLast((each) => each.op === "autoDark" && each.id === id)
+					const created = () => memory.commands.findLast((each) => each.op === "create")!.id
+					yield* loadedTab(browser, "https://reader.example/")
+					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+					// A pinned tab's link to another site opens in Peek, drawn as its site is kept.
+					const pinned = browser.contentsOf(browser.openTab("https://a.example/", true, "Pinned"))!
+					yield* until(() => pinned.url() === "https://a.example/")
+					memory.emit({
+						_tag: "Open",
+						id: pinned.id,
+						url: "https://reader.example/peeked",
+						disposition: "ForegroundTab",
+					})
+					yield* until(() => browser.state().peek !== null)
+					const peeked = created()
+					yield* until(() => told(peeked) > 0)
+					expect(darkness(peeked)).toMatchObject({ value: true })
+					// Peek goes to the pinned tab's site, which is not dark.
+					const before = told(peeked)
+					memory.emit({ _tag: "Commit", id: peeked, url: "https://a.example/more" })
+					yield* until(() => told(peeked) > before)
+					expect(darkness(peeked)).toMatchObject({ value: false })
+					// A Little Arc opens on the page in front.
+					const main = memory.commands.find((each) => each.op === "window")!
+					memory.emit({ _tag: "Shortcut", id: main.id, key: "⌃⌥⌘N" })
+					yield* until(() => browser.state().littleArcs.length === 1)
+					const little = created()
+					yield* until(() => told(little) > 0)
+					expect(darkness(little)).toMatchObject({ value: false })
+					// Turned on for the site in front, its tab, Peek and Little Arc are told at once.
+					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+					expect(darkness(Number(pinned.id))).toMatchObject({ value: true })
+					expect(darkness(peeked)).toMatchObject({ value: true })
+					expect(darkness(little)).toMatchObject({ value: true })
+				}),
+			{ features: ["AutoDarkMode"] },
+		))
+
+	it("offers no dark mode on an engine that cannot draw a page dark", () =>
 		withBrowser((browser, memory) =>
 			Effect.gen(function* () {
 				yield* loadedTab(browser, "https://reader.example/")
@@ -1991,6 +2037,22 @@ describe("What a portable host's page asks the browser", () => {
 				browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
 				expect(memory.commands.some((each) => each.op === "autoDark")).toBe(false)
 			}),
+		))
+
+	it("offers no dark mode for a page that is no site's", () =>
+		withBrowser(
+			(browser, memory) =>
+				Effect.gen(function* () {
+					const { page } = yield* loadedTab(browser, "https://reader.example/")
+					memory.emit({ _tag: "Commit", id: page.id, url: "file:///Users/someone/notes.html" })
+					yield* until(() => page.url().startsWith("file:"))
+					expect(browser.state().site?.darkMode).toBeNull()
+					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+					const told = memory.commands.filter((each) => each.op === "autoDark")
+					expect(told.length).toBeGreaterThan(0)
+					expect(told.every((each) => "value" in each && each.value === false)).toBe(true)
+				}),
+			{ features: ["AutoDarkMode"] },
 		))
 
 	it("opens a link chosen in the page's menu beside its tab, or in a Little Arc", () =>
