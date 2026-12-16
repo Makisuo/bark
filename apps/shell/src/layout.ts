@@ -1,5 +1,10 @@
 import {
 	CONTENT_INSET,
+	LINK_PREVIEW_HEIGHT,
+	LINK_PREVIEW_INSET,
+	LINK_PREVIEW_PADDING,
+	type LinkPreview,
+	linkPreviewWords,
 	PEEK_HEADER_HEIGHT,
 	paneSpans,
 	SIDE_PANEL_HEADER_HEIGHT,
@@ -137,6 +142,25 @@ export const toastBounds = (tab: Bounds): Bounds => {
 		width,
 		height,
 	}
+}
+
+/** About how wide a character of the link preview's 12 point medium text is, to fit its view around it. */
+const LINK_PREVIEW_CHARACTER = 7
+
+/**
+ * Where the overlay's view goes while it draws the link preview, on a host that does not draw it itself:
+ * just around the capsule in the bottom left corner of the page it is over, so the rest of the page keeps
+ * the pointer. Its words are measured roughly, and the capsule cuts them short in the middle where the
+ * page is too narrow for them.
+ */
+export const linkPreviewBounds = (preview: LinkPreview): Bounds => {
+	const { lead, emphasis, trail } = linkPreviewWords(preview)
+	const { frame } = preview
+	const words = (lead.length + emphasis.length + trail.length) * LINK_PREVIEW_CHARACTER
+	const room = Math.max(0, frame.width - LINK_PREVIEW_INSET * 2)
+	const width = Math.min(room, words + LINK_PREVIEW_PADDING * 2) + LINK_PREVIEW_INSET * 2
+	const height = LINK_PREVIEW_HEIGHT + LINK_PREVIEW_INSET * 2
+	return { x: frame.x, y: frame.y + frame.height - height, width: Math.round(width), height }
 }
 
 /** The zoom readout's size in CSS pixels, as `.toast.zoom` in the UI's `styles.css` draws it at its widest. */

@@ -10,6 +10,7 @@ import { welcomeStyle } from "./Welcome.ts"
 import { importStyle } from "./Imports.ts"
 import { peekLittleStyle } from "./PeekLittle.ts"
 import { switcherStyle } from "./Switcher.ts"
+import { linkPreviewStyle } from "./LinkPreview.ts"
 import type { Node } from "./Host.ts"
 import { INHERITED, nativeStyle, type ShellStyle } from "./Styles.ts"
 
@@ -85,6 +86,7 @@ export function panelStyle(n: Node, a: Record<string, string>, size: Size, state
 	folderPreviewStyle(n, a, size, state)
 	peekLittleStyle(n, a, size, state)
 	switcherStyle(n, a, size)
+	linkPreviewStyle(n, a, size, state)
 	pageStyle(n, a, size)
 	// CSS hands colour and font down the tree. A part keeps what a recipe of its own set and
 	// takes the rest from its parent as drawn, so a row's recipe reaches the labels inside it.

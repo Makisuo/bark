@@ -7,9 +7,29 @@ mod native;
 #[cfg(target_os = "windows")]
 #[path = "win32.rs"]
 mod native;
+#[cfg(target_os = "linux")]
+pub use native::poll_presses;
 pub use native::{adopt, attach, container, hide, open_link};
 #[cfg(target_os = "windows")]
 pub use native::{popup, popup_close, popup_fullscreen, popup_title};
+/// The modifier keys held as a mouse button went down, named as the page's `MouseEvent` names them:
+/// `meta` is the Windows key, or Super.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct PressKeys {
+    pub shift: bool,
+    pub alt: bool,
+    pub meta: bool,
+    pub ctrl: bool,
+}
+/// What hears a person's press of a mouse button: the window it went down on and each that holds it,
+/// innermost first, and the keys held.
+pub type Press = Box<dyn Fn(&[usize], PressKeys)>;
+/// Hears each press of the left or middle mouse button in the app's windows, as the system says it:
+/// a person's, which no page's script can make. Call it once the main window is attached. False when the
+/// system can't say them (an X server without XInput 2.1).
+pub fn on_press(heard: impl Fn(&[usize], PressKeys) + 'static) -> bool {
+    native::on_press(Box::new(heard))
+}
 #[derive(Default)]
 struct Layout {
     pages: HashMap<i64, Placement>,

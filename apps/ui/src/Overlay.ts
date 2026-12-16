@@ -30,6 +30,7 @@ import { SignIn } from "./SignIn.ts"
 import { SiteControls } from "./SiteControls.ts"
 import { SplitDrop } from "./SplitDrop.ts"
 import { ThemeEditor } from "./ThemeEditor.ts"
+import { LinkPreview } from "./LinkPreview.ts"
 import { Toast } from "./Toast.ts"
 
 export const Overlay = Html.component({
@@ -67,5 +68,6 @@ export const Overlay = Html.component({
 				Menu(h, {}),
 				SplitDrop(h, {}),
 				!h.props.nativeToasts && Toast(h, {}),
+				!h.props.nativeToasts && LinkPreview(h, {}),
 			),
 })

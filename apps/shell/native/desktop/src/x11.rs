@@ -1,10 +1,84 @@
 use raw_window_handle::RawWindowHandle;
 use std::cell::OnceCell;
 use x11rb::{
-    COPY_FROM_PARENT, connection::Connection, protocol::xproto::*, rust_connection::RustConnection,
+    COPY_FROM_PARENT,
+    connection::Connection,
+    protocol::{Event, xinput, xproto::*},
+    rust_connection::RustConnection,
 };
 
 thread_local! {static DISPLAY: OnceCell<(RustConnection,u32)> = const { OnceCell::new() };}
+thread_local! {static PRESS: std::cell::RefCell<Option<crate::Press>> = const { std::cell::RefCell::new(None) };}
+/// Asks the X server for every press of a mouse button as it happens (XInput 2's raw events on the root,
+/// which come whoever has the pointer grabbed): Chromium's windows take the presses on its pages
+/// themselves, on a connection of their own. False on a server without XInput 2.1.
+pub fn on_press(heard: crate::Press) -> bool {
+    PRESS.set(Some(heard));
+    display(|c, _| {
+        let root = c.setup().roots[0].root;
+        let ready = xinput::xi_query_version(c, 2, 2)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|version| (version.major_version, version.minor_version) >= (2, 1));
+        if !ready {
+            return false;
+        }
+        let mask = xinput::EventMask {
+            deviceid: xinput::Device::ALL_MASTER.into(),
+            mask: vec![xinput::XIEventMask::RAW_BUTTON_PRESS],
+        };
+        xinput::xi_select_events(c, root, &[mask]).is_ok()
+    })
+}
+/// Says each press of the left or middle button since it last looked: on the window under the pointer
+/// and each that holds it, innermost first, with the keys held.
+pub fn poll_presses() {
+    let Some(presses) = DISPLAY.with(|d| {
+        let (c, _) = d.get()?;
+        let mut presses = Vec::new();
+        while let Ok(Some(event)) = c.poll_for_event() {
+            let Event::XinputRawButtonPress(press) = event else {
+                continue;
+            };
+            if !matches!(press.detail, 1 | 2) {
+                continue;
+            }
+            let mut chain = Vec::new();
+            let mut at = c.setup().roots[0].root;
+            let mut mask = KeyButMask::default();
+            while let Some(reply) = c
+                .query_pointer(at)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+            {
+                mask = reply.mask;
+                if reply.child == x11rb::NONE || chain.len() >= 64 {
+                    break;
+                }
+                chain.push(reply.child as usize);
+                at = reply.child;
+            }
+            chain.reverse();
+            let keys = crate::PressKeys {
+                shift: mask.contains(KeyButMask::SHIFT),
+                alt: mask.contains(KeyButMask::MOD1),
+                meta: mask.contains(KeyButMask::MOD4),
+                ctrl: mask.contains(KeyButMask::CONTROL),
+            };
+            presses.push((chain, keys));
+        }
+        Some(presses)
+    }) else {
+        return;
+    };
+    PRESS.with_borrow(|heard| {
+        if let Some(heard) = heard {
+            for (chain, keys) in &presses {
+                heard(chain, *keys)
+            }
+        }
+    })
+}
 pub fn handle(raw: RawWindowHandle) -> usize {
     match raw {
         RawWindowHandle::Xlib(h) => h.window as usize,

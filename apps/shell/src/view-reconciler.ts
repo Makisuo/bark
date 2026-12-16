@@ -1,10 +1,18 @@
 import type { HostWindow, View } from "@bark/engine"
-import { type TabId, type Split, CONTENT_INSET, pageTopOf, type AddressBarPlace } from "@bark/protocol"
+import {
+	type TabId,
+	type Split,
+	CONTENT_INSET,
+	pageTopOf,
+	type AddressBarPlace,
+	type LinkPreview,
+} from "@bark/protocol"
 import { Match } from "effect"
 import type { OpenTab } from "./browser-model.ts"
 import {
 	findBounds,
 	PAGE_RADIUS,
+	linkPreviewBounds,
 	peekBounds,
 	sidePanelBounds,
 	splitBounds,
@@ -28,7 +36,9 @@ interface Scene {
 	 */
 	readonly popup: View | undefined
 	readonly overlayShown: boolean
-	readonly overlayFits: "Window" | "FindBar" | "Toast"
+	readonly overlayFits: "Window" | "FindBar" | "Toast" | "LinkPreview"
+	/** The link preview the overlay's view is fitted around while it `overlayFits` it, read as it is placed. */
+	readonly linkPreview: () => LinkPreview | null
 	readonly splitDrop: boolean
 	readonly findTab: TabId | null
 	readonly cornerToast: boolean
@@ -136,6 +146,10 @@ export const makeViewReconciler = (
 					Match.when("Toast", () =>
 						scene.cornerToast ? zoomToastBounds(pane(scene.active)) : toastBounds(page),
 					),
+					Match.when("LinkPreview", () => {
+						const preview = scene.linkPreview()
+						return preview === null ? frame : linkPreviewBounds(preview)
+					}),
 					Match.when("Window", () => (scene.splitDrop ? page : frame)),
 					Match.exhaustive,
 				),

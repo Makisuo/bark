@@ -40,3 +40,68 @@ onboarding say so before the button is pressed. Whether Bark is the default is r
 for https, again each time the window has the focus back. On Linux it also runs
 `xdg-settings set default-web-browser bark.desktop`, the `.desktop` file the packages install (or the one
 in `CHROME_DESKTOP`), since the desktop's web browser is what most apps open links with.
+
+## The link preview and modified clicks
+
+As in Arc, the link under the pointer shows in a capsule at the bottom left of the page it is over: its
+address without `https://` and without the slash that ends its path, in a dark shade of the space's colour
+(its first colour's hue at HSL lightness 0.065, or near-black for a grey space). Holding a key says what a
+click will do instead, the whole address bright and the rest dim:
+
+| Keys       | Says                             | A click                                            |
+| ---------- | -------------------------------- | -------------------------------------------------- |
+| ⇧ (and ⌥⇧) | Open … in Peek                   | floats the page in Peek over the tab, from any tab |
+| ⌥          | Open … in Split View             | opens it beside the tab in Split View              |
+| ⌘          | Open … in a new tab              | opens a tab behind, as the engine does             |
+| ⇧⌘         | Open … in a new tab and focus it | opens a tab in front                               |
+| ⌥⌘         | Open … in a Little Arc           | opens it in a Little Arc                           |
+
+⌃ makes any click the page's menu, so it says nothing. Where a tab has no place for the click, Bark still
+answers it, with a tab in front, and says so ("Open … in a new tab and focus it"): ⇧ in the Private
+profile, which has neither Peek nor Little Arc (there ⌥⌘ is Split View), and ⌥ over a Favorite, which is
+never in a split, or in a split that has all four of its tabs. A Favorite's or Pinned tab's links to another
+site float in Peek, so over one ⇧⌘ says Peek. Only web links (http and https) are named; a `mailto:` link
+shows as it is, and links inside a shadow root or an SVG are found too. The capsule hides while anything is
+over the page (the command bar, Peek, a menu), while a toast is in the overlay's view, and when another tab
+is shown. A ⇧, ⌥ or ⌥⌘ click in Peek, a Little Arc or a side panel opens a tab, as their links that open
+tabs do. A click a tab off screen reports is ignored: the pointer cannot be over it.
+
+The keys follow the frame with the keyboard, and every move of the pointer: with the pointer still over a
+link in another split pane or in an iframe, a key pressed shows on the capsule at the next move.
+
+A script each engine runs before the page's own (`apps/shell/src/engine/link-page.ts`) tells the shell which link is under the pointer and the keys held, on `bark:link`. It runs in Bark's isolated
+world (`apps/shell/src/engine/isolated-page.ts`): WebKit's content world `bark-isolated`, whose `barkIsolated`
+handler is that world's alone, and Chromium's world of that name, whose `__barkIsolated` binding is given to
+it alone (`Runtime.addBinding` with `executionContextName`). The page's own scripts see the same DOM but can
+neither call that line nor make the trusted events the script reads; the native hosts take `link` only from
+it, never from the page's world, and Chromium's only from a context it said was that world's. WebKit runs it
+in every frame. Chromium runs it in the frames of the page's own process: a cross-origin iframe that
+Chromium puts in a process of its own has none of it, so its links show no capsule and its clicks stay the
+engine's. It is the place for any other script whose word the shell must trust.
+
+The script also takes the ⇧, ⌥ and ⌥⌘ clicks the page left alone (Chromium would open a window for a ⇧-click
+and download a ⌥-click's link) and hands them to the shell, which answers them as above. It takes only a
+mouse's trusted click whose press it saw on the same link, held the same, within a second: a link activated
+from the keyboard (⇧-Enter), a pen's or a finger's tap, a key pressed or let go between press and click, and
+a press held longer stay the engine's, as do ⌘-clicks and ⇧ and ⌥ clicks in text being edited, where they
+place the selection.
+
+Behind that, the shell answers a click only after a person's press on that page, which the native host says
+and no script can (`Pressed`, a page's `MouseDown`): on macOS an AppKit monitor of the left and middle buttons
+finds the page under the pointer, for WebKit's pages and Chromium's alike (`AppHost.swift`); on Windows a mouse
+hook of the thread Chromium's windows are on, and on Linux XInput 2's raw presses, find the page whose
+container holds the window pressed (`apps/shell/native/desktop`). The press says the keys held, and the
+click must come within two seconds of it, held the same: one press answers one click. Where the system
+can't say presses (an X server without XInput 2.1), Chromium's pages go without the link script, so their
+clicks stay the engine's and no capsule shows. Every press on a tab's page also closes an extension's popup
+and gives that pane the focus, as a press in a split pane does. Then the shell answers only the keys the
+script takes (⇧, ⌥, ⌥⌘, never ⌃), only a web address, only from a tab on screen with nothing over it (or
+from Peek, a Little Arc or a side panel while it is the one shown), and at most one a second from a page.
+A click of a person's press that the shell doesn't answer, too slow on a busy page or too soon after
+another, is opened as the engine would have opened it, since the script took it from the engine
+(`linkDefaultOf`): ⌥ downloads the link, ⌥⌘ opens a tab behind, and ⇧ a tab in front, Bark having no
+other windows. A click with no press behind it, held as it is, opens nothing. A hovered address shows only
+as the URL parser writes it: an international host in punycode, bidi and unprintable marks escaped, and
+none longer than 2048 characters. On macOS the host draws the capsule beside its toasts
+(`apps/ui/native/rune/LinkPreview.swift`), taking no pointer, so the link under it stays the page's; other
+hosts draw it in the overlay's view, fitted just around it.

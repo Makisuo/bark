@@ -139,6 +139,14 @@ export interface ContextMenuRequest {
 	readonly selection: string
 }
 
+/** The modifier keys held as a mouse button went down, named as a Mac's are. */
+export interface PressKeys {
+	readonly shift: boolean
+	readonly alt: boolean
+	readonly meta: boolean
+	readonly ctrl: boolean
+}
+
 export type PageEvent = Data.TaggedEnum<{
 	StartedLoading: {}
 	StoppedLoading: {}
@@ -183,8 +191,11 @@ export type PageEvent = Data.TaggedEnum<{
 	ContextMenu: { readonly request: ContextMenuRequest }
 	/** A link the page opened as a real window (`OpenDisposition` "NewWindow") has its page. */
 	OpenedWindow: { readonly popup: Page }
-	/** A mouse button went down in the page. */
-	MouseDown: {}
+	/**
+	 * A mouse button went down in the page. `keys` are the modifier keys held, where the host says: a
+	 * person's press, which no script of the page can make (`Pressed`).
+	 */
+	MouseDown: { readonly keys?: PressKeys }
 	Focused: {}
 	EnteredFullScreen: {}
 	LeftFullScreen: {}

@@ -5,7 +5,14 @@ import { readFileSync } from "node:fs"
 import { runeDocument } from "@bark/ui/rune/Document"
 import { Done, Heard, nameOf, reading, type Reading } from "@bark/ui/rune/Reader"
 import { pictureResources } from "@bark/ui/rune/Pictures"
-import { type ActionId, ModManifest, ShellCommand, type BrowserState } from "@bark/protocol"
+import {
+	type ActionId,
+	type BrowserState,
+	linkPreviewFill,
+	linkPreviewWords,
+	ModManifest,
+	ShellCommand,
+} from "@bark/protocol"
 import { wordsOf } from "@bark/ui/Toast"
 import { offscreenInput } from "@bark/ui/rune/offscreen"
 import type { Input } from "@bark/ui/rune/Host"
@@ -14,7 +21,7 @@ import { join } from "node:path"
 import { homedir } from "node:os"
 import { SystemAppearance } from "./Appearance.ts"
 import { paintEnvironment, themePaint } from "@bark/ui/rune/Styles"
-import { shownTheme } from "@bark/ui/theme"
+import { blendedColors, shownTheme } from "@bark/ui/theme"
 import { Desktop } from "@bark/engine/desktop"
 import type { Page } from "@bark/engine"
 import { Channel } from "@bark/protocol/channels"
@@ -229,6 +236,7 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 			(state) => {
 				presentScheme(state)
 				presentToast(state)
+				presentLinkPreview(state)
 			},
 		)
 		/** The theme's scheme, which native controls (the sidebar's blur, alerts, choosers) take. */
@@ -238,6 +246,28 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 			if (windowId === undefined || scheme === lastScheme) return
 			lastScheme = scheme
 			write(JSON.stringify({ op: "scheme", id: windowId, dark: scheme === "Dark" }))
+		}
+		/**
+		 * The link preview, which the host draws beside the toast so the link under it stays the page's
+		 * (`LinkPreview.swift`): its words, the space's darkened colour and the page's frame, or nothing.
+		 */
+		let lastLinkPreview = ""
+		const presentLinkPreview = (state: BrowserState) => {
+			if (windowId === undefined) return
+			const preview = state.linkPreview
+			const next = JSON.stringify(
+				preview === null
+					? { op: "linkPreview", id: windowId }
+					: {
+							op: "linkPreview",
+							id: windowId,
+							...linkPreviewWords(preview),
+							fill: linkPreviewFill(blendedColors(shownTheme(state).backdrop)[0]),
+							...preview.frame,
+						},
+			)
+			if (next !== lastLinkPreview) write(next)
+			lastLinkPreview = next
 		}
 		let lastToast = ""
 		let leaving = false

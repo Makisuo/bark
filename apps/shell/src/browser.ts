@@ -72,6 +72,13 @@ import {
 	LITTLE_ARC_TOOLBAR_HEIGHT,
 	LittleArcId,
 	type LittleArcNavigation,
+	answeredKeys,
+	linkClickOf,
+	linkDefaultOf,
+	type LinkKeys,
+	type LinkPlaces,
+	type LinkPreview,
+	LinkReport,
 	type Peek,
 	type SidePanel,
 	type TabGroup,
@@ -281,6 +288,7 @@ import {
 	peekBounds,
 	sidebarEasing,
 	squarePage,
+	splitBounds,
 	windowButtonsOf,
 } from "./layout.ts"
 import { makeBoostPages } from "./boost-pages.ts"
@@ -404,6 +412,7 @@ import {
 	PageEvent,
 	type PageId,
 	type PageMessage,
+	type PressKeys,
 	type SignInRequest,
 	type Session,
 	type SidePanelRequest,
@@ -449,6 +458,16 @@ const UNLOAD_DEADLINE_MS = 3_000
  * server, so the snapshot stays.
  */
 const WAKING_DEADLINE_MS = 4_000
+/** At most one modified click a second from a page (`bark:link`), however many presses it has. */
+const MODIFIED_CLICK_GAP_MS = 1_000
+/**
+ * How long after a person's press on a page (`PageEvent.MouseDown`) its link script's click still counts: the
+ * script takes a click only within a second of its press (`link-page.ts`), and the click takes a moment
+ * more to cross.
+ */
+const PRESS_TO_CLICK_MS = 2_000
+/** As long an address as the page's link script sends (`link-page.ts`). */
+const MAX_HOVERED_ADDRESS = 2_048
 const WAKING_AFTER_DOM_READY_MS = 250
 /** How long a tab left on screen waits after it loads to have its snapshot taken (`snapshots.ts`). */
 const SNAPSHOT_AFTER_LOAD_MS = 1_500
@@ -555,6 +574,7 @@ const keepsPaletteOpen = ShellCommand.isAnyOf([
 const decodeMediaReport = Schema.decodeUnknownOption(MediaReport)
 const decodeWidevineFailure = Schema.decodeUnknownOption(WidevineFailure)
 const decodeFrameMedia = Schema.decodeUnknownOption(FrameMedia)
+const decodeLinkReport = Schema.decodeUnknownOption(LinkReport)
 
 /** Where the rendered Dock icons are: beside the shell's bundle (`dist/`), or in the packed app's Resources. */
 const dockIconsIn = (packaged: boolean, resourcesPath: string) =>
@@ -956,7 +976,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * (`findBounds`), so the page keeps the pointer. It stays fitted to the bar while the bar animates
 		 * away, and covers the window again once that is over.
 		 */
-		let overlayFits: "Window" | "FindBar" | "Toast" = "Window"
+		let overlayFits: "Window" | "FindBar" | "Toast" | "LinkPreview" = "Window"
 		/** Whether the overlay's view took the keyboard as it opened: a peek, or the prompt, leaves it. */
 		let overlayKeyboard = false
 		/**
@@ -964,6 +984,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * waits while an overlay animates away (Copy URL picked in the palette), and shows once that is over.
 		 */
 		let toast: Toast | null = null
+		/** The toast is animating away in the overlay view (`hideToast`), which stays fitted around it. */
+		let toastExiting = false
 		let lastToastId = 0
 		/** Whether the last toast was the zoom readout, which sits in the tab's top right corner, not its foot. */
 		let toastInCorner = false
@@ -1109,6 +1131,28 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let groups: Array<TabGroup> = []
 		/** The page in Peek while the overlay is `Peek`. */
 		let peek: PeekPage | null = null
+		/** The link under the pointer in a tab's page, and the keys held, as the page said (`Channel.link`). */
+		let linkHover: { readonly tab: TabId; readonly url: string; readonly keys: LinkKeys } | null = null
+		/**
+		 * Where a ⇧, ⌥ or ⌥⌘ click opens from a page that is no tab's (Peek's, a Little Arc's, a side panel's):
+		 * a tab of `owner`, in front or behind, while that page is the one shown.
+		 */
+		const linkOpeners = new WeakMap<
+			Page,
+			{ readonly owner: Profile; readonly open: (url: string, activate: boolean) => void }
+		>()
+		/** When each page last had a modified click answered, which spaces them (`MODIFIED_CLICK_GAP_MS`). */
+		const lastModifiedClick = new WeakMap<Page, number>()
+		/**
+		 * When a person last pressed on each page and the keys they held, as its host says
+		 * (`PageEvent.MouseDown`), until a click of its link script uses the press: one press answers one
+		 * click, held as it was.
+		 */
+		const pressedAt = new WeakMap<Page, { readonly at: number; readonly keys: PressKeys }>()
+		const pressed = (page: Page, keys: PressKeys | undefined) => {
+			if (keys === undefined) pressedAt.delete(page)
+			else pressedAt.set(page, { at: clock.currentTimeMillisUnsafe(), keys })
+		}
 		/** The side panel each profile has open: the profile on screen's docks beside its tabs. */
 		const sidePanels = new Map<Profile, OpenSidePanel>()
 		/** The browser's own menu that is open, drawn by the UI, and what each of its rows runs. */
@@ -1632,6 +1676,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			agent,
 			nowPlaying: nowPlaying(),
 			peek: peekShown(),
+			linkPreview: linkPreviewShown(),
 			sidePanel: sidePanelShown(),
 			menu,
 			littleArcs: [...littleArcs.values()].map(littleArcOf),
@@ -1689,6 +1734,101 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				loading: contents.isLoading(),
 				frame: peekBounds(views.geometry(width, height).page).card,
 			}
+		}
+
+		/**
+		 * A hovered address as the preview may show it: one the URL parser reads, as it writes it, and no
+		 * longer than the page script sends. Anything else, and nothing at all, is no link.
+		 */
+		const hoveredAddress = (said: string) =>
+			said !== "" && said.length <= MAX_HOVERED_ADDRESS && URL.canParse(said)
+				? new URL(said).href
+				: null
+
+		/**
+		 * Where a link from the tab can open: neither Peek nor Little Arc in Private, and no Split View from a
+		 * Favorite or a split that has all its tabs.
+		 */
+		const linkPlacesOf = (id: TabId): LinkPlaces => {
+			const owner = tabs.get(id)?.profile
+			const kept = owner === undefined || owner.private
+			const split =
+				placeOf(id)?.zone !== "Favorite" && (splitWith(id)?.tabs.length ?? 1) < MAX_SPLIT_TABS
+			return { peek: !kept, littleArc: !kept, split }
+		}
+
+		/**
+		 * The link under the pointer in a tab on screen, at the bottom left of its pane, while nothing is over
+		 * the page.
+		 */
+		const linkHoverShown = () => linkHover !== null && linkFromShown(linkHover.tab) && linkPreviewRoom()
+		/**
+		 * Whether the preview has its place: on macOS the host draws it beside its toasts; elsewhere the
+		 * overlay view draws it, which a toast has while it shows and while it goes.
+		 */
+		const linkPreviewRoom = () => desktop.nativeToasts || (toast === null && overlayFits !== "Toast")
+		/** Whether the pointer can be over a link in the tab: the tab on screen, showing its page. */
+		const linkTabShown = (id: TabId) => {
+			const open = tabs.get(id)
+			return (
+				open !== undefined &&
+				open.problem === null &&
+				open.profile === profile &&
+				shownIdsOf(profile).includes(id)
+			)
+		}
+		/** Whether the preview of a link in the tab can show: nothing over the page. */
+		const linkFromShown = (id: TabId) => linkTabShown(id) && overlay === null && !overlayExiting
+		const linkPreviewShown = (): LinkPreview | null => {
+			if (linkHover === null || !linkHoverShown()) return null
+			const { tab, url, keys } = linkHover
+			const at = shownIdsOf(profile).indexOf(tab)
+			const { width, height } = window.contentSize()
+			const page = views.geometry(width, height).page
+			const split = profile.activeTabId === null ? undefined : splitWith(profile.activeTabId)
+			const frame =
+				tab === fullScreenTab
+					? { x: 0, y: 0, width, height }
+					: ((split === undefined ? [page] : splitBounds(page, split.sizes))[at] ?? page)
+			return { url, click: modifiedClickOf(tab, url, keys), frame }
+		}
+		/**
+		 * What a modified click on the link in the tab does. ⇧⌘ is the engine's, and a tab in front unless the
+		 * tab's new tabs float in Peek (`peeks`): the preview says what the click will do.
+		 */
+		const modifiedClickOf = (id: TabId, url: string, keys: LinkKeys) => {
+			const click = linkClickOf(url, keys, linkPlacesOf(id))
+			if (click !== "NewTabFocused" || !keys.shift || !keys.meta || keys.alt) return click
+			const open = tabs.get(id)
+			// The page as it is: asking what a click does must not wake it.
+			const contents = open === undefined ? undefined : live(open)
+			return open !== undefined && contents !== undefined && peeks(open, contents, url) ? "Peek" : click
+		}
+
+		/**
+		 * A link the tab's page clicked with keys Bark answers itself (`link-page.ts`): ⇧ floats it in Peek over
+		 * the tab, ⌥ opens it beside the tab in Split View, and ⌥⌘ in a Little Arc. Where the profile has no such
+		 * place (Private), it is a new tab in front, as the engine's own click would have made it.
+		 */
+		const openModifiedLink = (id: TabId, address: string, keys: LinkKeys) => {
+			const open = tabs.get(id)
+			const url = webAddress(address)?.href
+			// A tab off screen has no pointer over it, nor one under an overlay: the click is not the person's.
+			if (open === undefined || url === undefined || tearingDown() || !linkTabShown(id)) return
+			if (overlay !== null || overlayExiting) return
+			const owner = open.profile
+			linkHover = null
+			Match.value(linkClickOf(url, keys, linkPlacesOf(id))).pipe(
+				Match.when("Peek", () => openPeek(owner, url, id)),
+				Match.when("LittleArc", () => openLittleArc(url)),
+				Match.when("SplitView", () => {
+					if (profile.activeTabId !== id) select(id)
+					splitWithNewTab(url)
+				}),
+				Match.orElse(() => void openTab(owner, url, true, "Today")),
+			)
+			fitToast()
+			publish()
 		}
 
 		/** The side panel the profile on screen has open, as the UI draws its card and header. */
@@ -2407,25 +2547,33 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			window,
 			ui,
 			overlayView,
-			() => ({
-				shown: shownTabs(),
-				active: profile.activeTabId,
-				split: profile.activeTabId === null ? undefined : splitWith(profile.activeTabId),
-				fullScreen: fullScreenTab,
-				driving: agent.driving.flatMap((id) => tabs.get(id) ?? []),
-				sidePanel: sidePanels.get(profile)?.view,
-				peek: peek?.view,
-				popup: extensionPopup?.view,
-				overlayShown:
-					overlay !== null || overlayExiting || (overlayFits === "Toast" && !desktop.nativeToasts),
-				overlayFits,
-				splitDrop: Overlay.guards.SplitDrop(overlay),
-				findTab: finding?.tab ?? null,
-				cornerToast: toastInCorner,
-				left: tabLeft,
-				addressBar: prefs.addressBar,
-				square: squarePage(window.isFullScreen(), prefs.sidebarVisible),
-			}),
+			() => {
+				const preview = linkHoverShown()
+				return {
+					shown: shownTabs(),
+					active: profile.activeTabId,
+					split: profile.activeTabId === null ? undefined : splitWith(profile.activeTabId),
+					fullScreen: fullScreenTab,
+					driving: agent.driving.flatMap((id) => tabs.get(id) ?? []),
+					sidePanel: sidePanels.get(profile)?.view,
+					peek: peek?.view,
+					popup: extensionPopup?.view,
+					// A link preview the pointer has left, or a tab another took the place of, lowers the view at once.
+					overlayShown:
+						overlay !== null ||
+						overlayExiting ||
+						(!desktop.nativeToasts &&
+							(overlayFits === "Toast" || (overlayFits === "LinkPreview" && preview))),
+					overlayFits,
+					linkPreview: linkPreviewShown,
+					splitDrop: Overlay.guards.SplitDrop(overlay),
+					findTab: finding?.tab ?? null,
+					cornerToast: toastInCorner,
+					left: tabLeft,
+					addressBar: prefs.addressBar,
+					square: squarePage(window.isFullScreen(), prefs.sidebarVisible),
+				}
+			},
 			{
 				hide: (tab) => hide(tab),
 				show: (tab) => {
@@ -2507,6 +2655,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					stopAnimation()
 					// Settled, the pages take their corners too: square in full screen with the sidebar hidden.
 					layout()
+					// The preview sits in the page's corner, which the sidebar moved.
+					if (linkHover !== null) fitToast()
 				} else views.slide()
 				return tabLeft
 			}
@@ -2624,6 +2774,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (profile.activeTabId !== id) dismissExtensionPopup()
 			// Peek floats over the tab it was opened from; going to another tab leaves it.
 			closeIfShowing("Peek")
+			// The pointer is over the tab it moves to, which says so when it moves.
+			if (linkHover !== null && linkHover.tab !== id) linkHover = null
 			// Another tab selected, a pane's own full screen ends, as a tab's does when it is left.
 			const full = fullScreenTab === null || fullScreenTab === id ? undefined : tabs.get(fullScreenTab)
 			const fullContents = full === undefined ? undefined : live(full)
@@ -2748,6 +2900,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const hide = (shown: OpenTab) => {
 			shown.lastShown = shown.shownAt = clock.currentTimeMillisUnsafe()
 			shown.unseen = false
+			// Out of sight, its page has no pointer over it.
+			if (linkHover?.tab === shown.id) linkHover = null
 			tabPersistence.changed(shown.profile)
 			const contents = live(shown)
 			if (contents !== undefined) {
@@ -2916,6 +3070,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		const showOtherProfile = (next: Profile) => {
+			// The pointer was over a link of the profile that goes.
+			linkHover = null
 			// Peek floats over a tab of the profile on screen, and a folder's preview by its folder: both go with it,
 			// as does the tab switcher's list.
 			closeIfShowing("Peek", "FolderPreview")
@@ -2983,6 +3139,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			overlayFits = find ? "FindBar" : "Window"
 			// A toast showing gives the view up to the overlay, and goes.
 			toast = null
+			toastExiting = false
 
 			layout()
 			if (focus) overlayView.page.focus()
@@ -2999,18 +3156,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Lowered under the UI's view, it covers the window again, ready for the next overlay.
 			if (overlayFits === "FindBar") overlayFits = "Window"
 			layout()
-			// A toast that waited for the overlay shows now.
-			if (toast !== null) fitToast()
+			// A toast, or the link preview, that waited for the overlay shows now.
+			fitToast()
 		}
 
 		/**
 		 * Fits the overlay's view around the toast while there is one and nothing else is over the page, and
-		 * lowers it again once there is not. An overlay that opens takes the view, and with it the toast.
+		 * lowers it again once there is not. An overlay that opens takes the view, and with it the toast. On a
+		 * host that draws neither itself, the link preview has the view while there is no toast.
 		 */
 		const fitToast = () => {
-			if (tearingDown() || overlay !== null || overlayExiting) return
-			const fits = toast === null ? "Window" : "Toast"
-			if (fits === overlayFits) return publish()
+			if (tearingDown() || overlay !== null || overlayExiting || toastExiting) return
+			const fits =
+				toast !== null
+					? "Toast"
+					: !desktop.nativeToasts && linkHover !== null && linkFromShown(linkHover.tab)
+						? "LinkPreview"
+						: "Window"
+			// The preview's view follows its words from one link to the next.
+			if (fits === overlayFits && fits !== "LinkPreview") return publish()
 			overlayFits = fits
 
 			layout()
@@ -3041,6 +3205,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		const placeToast = (inCorner: boolean) => {
+			toastExiting = false
 			const moved = toastInCorner !== inCorner
 			toastInCorner = inCorner
 			toastTimer.restart(TOAST_MS, Effect.sync(hideToast))
@@ -3053,8 +3218,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const hideToast = () => {
 			toast = null
 			if (overlayFits !== "Toast") return
+			// Until it has gone, the view is the toast's: a link hovered meanwhile waits for it.
+			toastExiting = true
 			publish()
-			toastTimer.restart(TOAST_EXIT_MS, Effect.sync(fitToast))
+			toastTimer.restart(
+				TOAST_EXIT_MS,
+				Effect.sync(() => {
+					toastExiting = false
+					fitToast()
+				}),
+			)
 		}
 
 		/**
@@ -4038,6 +4211,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const setProblem = (open: OpenTab, problem: PageProblem | null) => {
 			if (open.problem === null && problem === null) return
 			open.problem = problem
+			// The page the pointer was over is not shown any more.
+			if (problem !== null && linkHover?.tab === open.id) linkHover = null
 			layout()
 			publish()
 		}
@@ -4096,7 +4271,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (nextActive !== null && owner === profile) select(nextActive)
 
 				// With no tab left there is no site to control, and no page to find in.
-				else if (owner === profile) closeIfShowing("SiteControls", "Find")
+				else if (owner === profile) {
+					closeIfShowing("SiteControls", "Find")
+					// The overlay view may have been fitted to a link in the page that went.
+					fitToast()
+				}
 			} else if (owner === profile) layout()
 			syncPrompt()
 			publish()
@@ -5264,6 +5443,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const watch = (contents: Page, handle: (event: PageEvent) => Effect.Effect<void>) =>
 			runFork(forEachEvent(contents.events, handle, "A page's event"))
+		/** Hears a person's presses on a page that is no tab's, whose link clicks they answer (`pressedAt`). */
+		const hearPresses = (contents: Page) =>
+			watch(contents, (event) =>
+				Effect.sync(() => {
+					if (event._tag === "MouseDown") pressed(contents, event.keys)
+				}),
+			)
 
 		/**
 		 * Makes `view` the tab's page: the extensions learn of it, and the browser hears what it does. A
@@ -5405,6 +5591,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							remember(open, url, "", false)
 							// Media to go on with is for the page it was playing on.
 							if (resumeAt.get(open.id)?.url !== url) resumeAt.delete(open.id)
+							// The link the pointer was over was the document's it left.
+							if (linkHover?.tab === open.id) {
+								linkHover = null
+								fitToast()
+							}
 							// A new document: the last one's requests and its Allow Once go with it.
 							prompts.forget(open.id)
 							syncPrompt()
@@ -5475,6 +5666,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							open.heardAt = null
 							if (crashed && !contents.isDestroyed())
 								setProblem(open, PageProblem.cases.Crashed.make({}))
+							if (linkHover?.tab === open.id) {
+								linkHover = null
+								fitToast()
+							}
 						}),
 					AudioChanged: ({ audible }) =>
 						Effect.sync(() => {
@@ -5499,8 +5694,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					// A press in a pane focuses it, and so does the keyboard arriving there another way (Tab, an
 					// extension's `focus()`), which only `Focused` hears. An agent's clicks in a tab it drives
 					// come this way too, and must not move the user's focus.
-					MouseDown: () =>
+					MouseDown: ({ keys }) =>
 						Effect.sync(() => {
+							pressed(contents, keys)
 							if (isDriven(open.id)) return
 							dismissExtensionPopup()
 							focusPane(open.id)
@@ -5543,13 +5739,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			view.setBorderRadius(10)
 			const contents = view.page
 			const current = () => peek?.view === view
+			const openFromPeek = (target: string, activate: boolean) => {
+				const opened = openLink(owner, target, activate)
+				openers.set(opened.id, opener)
+			}
+			hearPresses(contents)
+			linkOpeners.set(contents, {
+				owner,
+				open: (target, activate) => {
+					if (current()) openFromPeek(target, activate)
+				},
+			})
 			contents.handle({
 				// A link in Peek that opens a tab opens a real one, and that tab takes Peek's place on screen.
 				openWindow: (target, disposition) => {
 					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
-					const opened = openLink(owner, target, disposition !== "BackgroundTab")
-					openers.set(opened.id, opener)
+					openFromPeek(target, disposition !== "BackgroundTab")
 					return "Deny"
 				},
 				keyDown: (key) => {
@@ -5645,6 +5851,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					if (disposition === "NewWindow") return "Allow"
 					openLink(owner, target, disposition !== "BackgroundTab")
 					return "Deny"
+				},
+			})
+			// Only the panel on screen: another profile's stays alive out of sight.
+			hearPresses(contents)
+			linkOpeners.set(contents, {
+				owner,
+				open: (target, activate) => {
+					if (current() && owner === profile) openLink(owner, target, activate)
 				},
 			})
 			const watcher = watch(contents, (event) =>
@@ -5825,13 +6039,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 			const contents = view.page
 			// A link that opens a tab opens it in the main window, as Arc's Little Arc does.
+			const openFromLittle = (target: string, activate: boolean) => {
+				openLink(owner, target, activate)
+				if (activate) window.focus()
+			}
+			hearPresses(contents)
+			linkOpeners.set(contents, {
+				owner,
+				open: (target, activate) => {
+					if (current()) openFromLittle(target, activate)
+				},
+			})
 			contents.handle({
 				openWindow: (target, disposition) => {
 					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
-					const activate = disposition !== "BackgroundTab"
-					openLink(owner, target, activate)
-					if (activate) window.focus()
+					openFromLittle(target, disposition !== "BackgroundTab")
 					return "Deny"
 				},
 			})
@@ -6052,6 +6275,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				leaving.deadline?.interruptUnsafe()
 				Deferred.doneUnsafe(leaving.went, Exit.succeed(true))
 			}
+			if (linkHover?.tab === open.id) linkHover = null
 			open.view = null
 			open.contents = null
 			open.watcher = null
@@ -7866,6 +8090,101 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			keepOneFloating(open, floatedBefore)
 			publish()
 		})
+		// BOUNDARY: the link under the pointer in any frame of a tab, or a ⇧, ⌥ or ⌥⌘ click on one
+		// (`link-page.ts`), decoded before use. Only Bark's isolated world in the page says these
+		// (`isolated-page.ts`): the page's own scripts cannot reach its line, nor make the trusted events it
+		// takes a click from. Behind that, a click counts only after a person's press on that page, which the
+		// host says and no script can (`PageEvent.MouseDown`, `PRESS_TO_CLICK_MS`), held as the click is, and
+		// it uses the press up. It opens only a web page, only for the keys Bark answers, with nothing over
+		// the page, and at most one a second from a page (`MODIFIED_CLICK_GAP_MS`); a person's click past
+		// those is opened as the engine would have (`linkDefaultOf`). A hover shows only a parsed address, as
+		// the URL parser writes it (an international host in punycode, unprintable and bidi marks escaped).
+		yield* onMessages(Channel.link, ({ page, payload }) => {
+			const id = tabIdOf(page)
+			const report = decodeLinkReport(payload)
+			if (Option.isNone(report) || tearingDown()) return
+			/**
+			 * Whether the shell answers the click (`Answer`), leaves it to be opened as the engine would have,
+			 * the script having taken it from the engine (`AsEngine`: too long after the press, or another
+			 * answered just before), or drops it, with no press of a person's behind it held as it is.
+			 */
+			const clicked = (keys: LinkKeys): "Answer" | "AsEngine" | "Drop" => {
+				const now = clock.currentTimeMillisUnsafe()
+				const last = lastModifiedClick.get(page)
+				const press = pressedAt.get(page)
+				if (
+					!answeredKeys(keys) ||
+					press === undefined ||
+					(["shift", "alt", "meta", "ctrl"] as const).some((key) => press.keys[key] !== keys[key])
+				)
+					return "Drop"
+				pressedAt.delete(page)
+				if (now - press.at > PRESS_TO_CLICK_MS) return "AsEngine"
+				if (last !== undefined && now - last < MODIFIED_CLICK_GAP_MS) return "AsEngine"
+				lastModifiedClick.set(page, now)
+				return "Answer"
+			}
+			/** A click the shell does not answer, opened as the engine would have opened it (`linkDefaultOf`). */
+			const asEngine = (
+				owner: Profile,
+				url: string,
+				keys: LinkKeys,
+				open: (url: string, activate: boolean) => void,
+			) =>
+				Match.value(linkDefaultOf(keys)).pipe(
+					Match.when("Download", () => owner.session.download(url)),
+					Match.when("TabBehind", () => open(url, false)),
+					Match.when("TabInFront", () => open(url, true)),
+					Match.exhaustive,
+				)
+			// Peek, a Little Arc and a side panel are no tab's: a click there opens a tab, as their links do,
+			// a web page only, as from a tab.
+			if (id === undefined) {
+				LinkReport.match(report.value, {
+					Hover: () => undefined,
+					Click: ({ url, keys }) => {
+						const address = webAddress(url)?.href
+						const opener = linkOpeners.get(page)
+						if (address === undefined || opener === undefined) return
+						Match.value(clicked(keys)).pipe(
+							Match.when("Answer", () => opener.open(address, true)),
+							Match.when("AsEngine", () => asEngine(opener.owner, address, keys, opener.open)),
+							Match.when("Drop", () => undefined),
+							Match.exhaustive,
+						)
+					},
+				})
+				return
+			}
+			LinkReport.match(report.value, {
+				Hover: ({ url: said, keys }) => {
+					const before = linkHover
+					const url = hoveredAddress(said)
+					// Only a tab on screen has the pointer; another can only end its own.
+					if (url !== null && linkTabShown(id)) linkHover = { tab: id, url, keys }
+					else if (before?.tab === id) linkHover = null
+					if (linkHover === before) return
+					// While an overlay goes, the view is its own: the state still says what is under the pointer.
+					fitToast()
+					publish()
+				},
+				Click: ({ url, keys }) => {
+					const open = tabs.get(id)
+					const address = webAddress(url)?.href
+					Match.value(clicked(keys)).pipe(
+						Match.when("Answer", () => openModifiedLink(id, url, keys)),
+						Match.when("AsEngine", () => {
+							if (open === undefined || address === undefined) return
+							asEngine(open.profile, address, keys, (target, activate) => {
+								openers.set(openLink(open.profile, target, activate).id, id)
+							})
+						}),
+						Match.when("Drop", () => undefined),
+						Match.exhaustive,
+					)
+				},
+			})
+		})
 		// The Picture in Picture player's back-to-tab button, from any frame of the tab (`media-page.ts`):
 		// WebKit only puts the video back in its page, so its tab is selected and Bark comes forward.
 		yield* onMessages(Channel.backToTab, ({ page }) => {
@@ -7891,6 +8210,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		window.onResize(() => {
 			layout()
 			floatingSidebar.resized()
+			// The preview sits in the page's corner, which moved with the window's size.
+			if (linkHover !== null) fitToast()
 		})
 		yield* forEachEvent(
 			window.events,

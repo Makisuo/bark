@@ -12,6 +12,7 @@ import { ProfileId } from "./profile.ts"
 import { ArcImport } from "./arc.ts"
 import { ChromiumImport } from "./chromium.ts"
 import { Download } from "./downloads.ts"
+import { LinkPreview } from "./link-preview.ts"
 import { LittleArc, Peek } from "./links.ts"
 import { SidePanel } from "./side-panel.ts"
 import { FolderId, PinnedFolder } from "./folders.ts"
@@ -247,6 +248,8 @@ export const BrowserState = Schema.Struct({
 	nowPlaying: Schema.Array(NowPlaying),
 	/** The page in Peek while `overlay` is `Peek`, or `null`. */
 	peek: Schema.NullOr(Peek),
+	/** The link under the pointer in a page on screen, for the capsule at the page's bottom left, or `null`. */
+	linkPreview: Schema.NullOr(LinkPreview),
 	/** The extension's side panel docked beside the page, while the profile on screen has one open. */
 	sidePanel: Schema.NullOr(SidePanel),
 	/** The browser's own menu that is open (`menu.ts`), drawn in the overlay's view, or `null`. */

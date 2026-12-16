@@ -12,6 +12,22 @@ public protocol PageHost {
   func receive(_ command: Object)
   /// An engine may defer stacking while a page is in its own full-screen window.
   func deferStack(_ window: Int, pages: [Int], resume: @escaping () -> Void) -> Bool
+  /// Says on the engine's line that a person pressed on the page that `view` is, or is inside,
+  /// holding `keys` (`Pressed`), and whether it is one of this engine's pages.
+  func pressed(_ view: NSView, _ keys: NSEvent.ModifierFlags) -> Bool
+}
+
+/// The engine's page that `view` is, or is inside, as `id` finds each.
+public func pageId(_ view: NSView, _ id: (NSView) -> Int?) -> Int? {
+  sequence(first: view, next: \.superview).lazy.compactMap(id).first
+}
+
+/// A press's modifier keys as `Pressed` names them.
+public func pressKeys(_ keys: NSEvent.ModifierFlags) -> Object {
+  [
+    "shift": keys.contains(.shift), "alt": keys.contains(.option), "meta": keys.contains(.command),
+    "ctrl": keys.contains(.control),
+  ]
 }
 
 public protocol FileDragView: NSView {
@@ -86,6 +102,9 @@ public struct EnginePages: PageHost {
   }
   public func deferStack(_ window: Int, pages: [Int], resume: @escaping () -> Void) -> Bool {
     engines.contains { $0.pages.deferStack(window, pages: pages, resume: resume) }
+  }
+  public func pressed(_ view: NSView, _ keys: NSEvent.ModifierFlags) -> Bool {
+    engines.contains { $0.pages.pressed(view, keys) }
   }
 }
 public let invalid = URLError(.unsupportedURL)

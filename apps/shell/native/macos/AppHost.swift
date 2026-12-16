@@ -331,6 +331,17 @@ public func startHost(ui: any RendererHost, pages: any PageHost) {
     }
     return event
   }
+  // A person's press, which the shell needs before a page's link script may open anything
+  // (`Pressed`): the page under the pointer, unless Bark's own UI is over it there.
+  NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .otherMouseDown]) { event in
+    let location = event.locationInWindow
+    if let root = event.window?.contentView,
+      let hit = root.hitTest(root.superview?.convert(location, from: nil) ?? location)
+    {
+      _ = pageHost.pressed(hit, event.modifierFlags)
+    }
+    return event
+  }
 }
 
 /// The key a smoke run queues behind the keys it typed (`testKeysHandled`): no key of a keyboard. AppKit
@@ -340,7 +351,7 @@ private var keysHandledAsked = [Int]()
 
 // Do not hand page or session commands to the renderer.
 private let rendererCommands: Set<String> = [
-  "surface", "sidebarClock", "floatingSidebar", "toast", "focusShell", "axRead", "axAct", "testHover",
+  "surface", "sidebarClock", "floatingSidebar", "toast", "linkPreview", "focusShell", "axRead", "axAct", "testHover",
 ]
 private let profileCommands =
   ProcessInfo.processInfo.environment["BARK_TRIAL_SMOKE"] == "1"

@@ -532,7 +532,9 @@ Rune controls by ID. They do not measure display timing or verify macOS event de
   screen filling the window in Chromium alone, when Chromium grants it to the window (see [Chromium in Rune](rune-chromium.md)); clearing a search
   is checked in Chromium by a search for the same words starting again where the first did. A page's
   dialogs are checked headless too, since a clear window takes a sheet. A press on a page
-  (`testClick`) names the engine of the page pressed. On screen, a run that is stopped or times out ends
+  (`testClick`) names the engine of the page pressed, and says it was pressed (`Pressed`) as the host's
+  monitor does for a person's, which a window's own `sendEvent` passes by: a ⇧-click opens Peek, and the
+  same click said by the page alone opens nothing. On screen, a run that is stopped or times out ends
   the trial, failed, without starting the next engine's.
 - `BARK_RUNE_MOTION_RUNS=4 bun run dev --smoke` alternates keyboard skips and full playback
   on a temporary profile, with a pointer skip during each onboarding replay. It also measures

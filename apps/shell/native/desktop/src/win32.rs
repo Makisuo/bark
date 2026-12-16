@@ -9,7 +9,49 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     COLOR_WINDOW, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
+thread_local! {static PRESS: RefCell<Option<crate::Press>> = const { RefCell::new(None) };}
+/// Hooks the mouse messages of the main window's thread, which is Rune's and CEF's: Chromium's windows
+/// for its pages are made on it, inside each page's container.
+pub fn on_press(heard: crate::Press) -> bool {
+    PRESS.set(Some(heard));
+    // SAFETY: a thread hook of this module's own thread, which stays for the app's life.
+    unsafe {
+        let thread = GetWindowThreadProcessId(PARENT.get() as _, std::ptr::null_mut());
+        !SetWindowsHookExW(WH_MOUSE, Some(pressed), std::ptr::null_mut(), thread).is_null()
+    }
+}
+unsafe extern "system" fn pressed(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 && matches!(wparam as u32, WM_LBUTTONDOWN | WM_MBUTTONDOWN) {
+        // SAFETY: for HC_ACTION, a WH_MOUSE hook's lparam is the message's MOUSEHOOKSTRUCT.
+        let window = unsafe { (*(lparam as *const MOUSEHOOKSTRUCT)).hwnd };
+        // SAFETY: reads the key state of this thread's message, which the hook runs on.
+        let held = |key: u16| unsafe { GetKeyState(key as i32) } < 0;
+        let keys = crate::PressKeys {
+            shift: held(VK_SHIFT),
+            alt: held(VK_MENU),
+            meta: held(VK_LWIN) || held(VK_RWIN),
+            ctrl: held(VK_CONTROL),
+        };
+        let mut chain = Vec::new();
+        let mut at = window;
+        while !at.is_null() && chain.len() < 64 && !chain.contains(&(at as usize)) {
+            chain.push(at as usize);
+            // SAFETY: any window handle may be asked for its parent; a gone one gives null.
+            at = unsafe { GetAncestor(at, GA_PARENT) };
+        }
+        PRESS.with_borrow(|heard| {
+            if let Some(heard) = heard {
+                heard(&chain, keys)
+            }
+        });
+    }
+    // SAFETY: passes the message on to the thread's other hooks, as every hook must.
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}
 thread_local! {static PARENT:Cell<isize>=const {Cell::new(0)};}
 pub fn attach(handle: RawWindowHandle) {
     let RawWindowHandle::Win32(win) = handle else {

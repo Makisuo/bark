@@ -307,6 +307,19 @@ export const Event = Schema.TaggedUnion({
 	Leave: { id, serial: Schema.Int },
 	Focus: { id },
 	/**
+	 * A mouse button went down on page `id`, as the host's own input says (an AppKit event, a Win32 or X11
+	 * press), with the modifier keys held as the page's `MouseEvent` names them (⌥ is `alt`; `meta` is ⌘,
+	 * the Windows key or Super; `ctrl` is Control): a person's, which no script of the page can make. It
+	 * answers the page's link clicks (`link-page.ts`).
+	 */
+	Pressed: {
+		id,
+		shift: Schema.Boolean,
+		alt: Schema.Boolean,
+		meta: Schema.Boolean,
+		ctrl: Schema.Boolean,
+	},
+	/**
 	 * The page asks for `url` in a tab or a window, and stays where it is. `disposition` is where, by how
 	 * the link was pressed (⌘, ⇧, the middle button); without one it is a tab in front.
 	 */
@@ -485,13 +498,15 @@ export class RequestFailed extends Data.TaggedError("RequestFailed")<{ readonly 
 
 /**
  * Page scripts can report media, a frame's too, request a return to their tab and say their Widevine
- * failed. Other messages belong to the UI.
+ * failed; and Bark's isolated world says which link is under the pointer (`link`). Other messages belong
+ * to the UI.
  */
 export const PAGE_CHANNELS: ReadonlySet<string> = new Set([
 	Channel.media,
 	Channel.frameMedia,
 	Channel.backToTab,
 	Channel.widevine,
+	Channel.link,
 ])
 export const PAGE_FEATURES = [
 	"DevTools",

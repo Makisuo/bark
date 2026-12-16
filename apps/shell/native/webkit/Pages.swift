@@ -218,7 +218,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
   private var keySerial = 0
   private var keyReply: ((Any?, String?) -> Void)?
   init(
-    _ id: Int, _ profile: String, _ storeId: String?, _ keyScript: String?, _ mediaScript: String?, _ extensions: Bool
+    _ id: Int, _ profile: String, _ storeId: String?, _ keyScript: String?, _ mediaScript: String?,
+    _ isolatedScript: String?, _ extensions: Bool
   ) {
     self.id = id
     let config = WKWebViewConfiguration()
@@ -280,6 +281,15 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
           })()
           """,
         injectionTime: .atDocumentStart, forMainFrameOnly: false, in: framesWorld))
+    // Bark's isolated world (`isolated-page.ts`), in every frame: its handler is that world's alone, so
+    // the page's own scripts can neither call it nor make the events its scripts trust.
+    if let isolatedScript {
+      config.userContentController.add(self, contentWorld: isolatedWorld, name: "barkIsolated")
+      config.userContentController.addUserScript(
+        WKUserScript(
+          source: isolatedScript, injectionTime: .atDocumentStart, forMainFrameOnly: false,
+          in: isolatedWorld))
+    }
     // Escape closes what Bark lays over the page (Peek, a permission prompt), as it does over Chromium's.
     page.keyDown = { [weak self] event in
       if let self, event.keyCode == 53 { engineLine.emit("KeyDown", self.id, ["key": "Escape"]) }
@@ -385,6 +395,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     view.configuration.userContentController.removeScriptMessageHandler(
       forName: "barkMedia", contentWorld: .page)
     view.configuration.userContentController.removeScriptMessageHandler(
+      forName: "barkIsolated", contentWorld: isolatedWorld)
+    view.configuration.userContentController.removeScriptMessageHandler(
       forName: "securityKey", contentWorld: .page)
     // The controller keeps its handlers, and this tab with them, until they are taken away.
     view.configuration.userContentController.removeScriptMessageHandler(
@@ -412,9 +424,19 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     if message.webView === view, message.name == "barkFrames" {
       return heardFrame(message)
     }
-    guard message.webView === view, message.name == "barkMedia",
-      let body = message.body as? [String: Any], let channel = body["channel"] as? String
+    guard message.webView === view, let body = message.body as? [String: Any],
+      let channel = body["channel"] as? String
     else { return }
+    // Bark's isolated world says what a person did on the page: the link under the pointer, or a click
+    // Bark answers itself (`link-page.ts`), from any frame.
+    if message.name == "barkIsolated" {
+      guard message.world == isolatedWorld, channel == "link",
+        let report = body["payload"] as? [String: Any], JSONSerialization.isValidJSONObject(report),
+        let data = try? JSONSerialization.data(withJSONObject: report), data.count <= 65536
+      else { return }
+      return engineLine.emit("Message", id, ["channel": "bark:link", "payload": report])
+    }
+    guard message.name == "barkMedia" else { return }
     switch channel {
     case "media":
       guard message.frameInfo.isMainFrame, let report = body["payload"] as? [String: Any],
@@ -1158,7 +1180,7 @@ private func apply(_ cmd: Object) {
     }
     pages[id] = Tab(
       id, profile, cmd["store"] as? String, cmd["keyScript"] as? String,
-      cmd["mediaScript"] as? String, cmd["extensionTab"] as? Bool == true)
+      cmd["mediaScript"] as? String, cmd["isolatedScript"] as? String, cmd["extensionTab"] as? Bool == true)
     engineLine.emit("Ready", id)
   case "securityKey": tab?.answerKey(serial, cmd["value"] as? String ?? "null")
   case "mediaAction": if let action = cmd["value"] as? String { tab?.mediaAction(action) }
@@ -1405,6 +1427,8 @@ private func apply(_ cmd: Object) {
 /// WebKit's side of the native line (`EngineLine`), which the desktop gives `WebKitPages`: everything
 /// WebKit's pages say is said on it.
 var engineLine: EngineLine!
+/// Bark's isolated world in each frame (`isolated-page.ts`), whose handler the page's scripts cannot reach.
+let isolatedWorld = WKContentWorld.world(name: "bark-isolated")
 
 public struct WebKitPages: PageHost {
   public func processIds() -> Set<Int> { Set(pages.values.compactMap { webProcessId($0.view) }) }
@@ -1414,5 +1438,12 @@ public struct WebKitPages: PageHost {
   public func receive(_ command: Object) { apply(command) }
   public func deferStack(_ window: Int, pages: [Int], resume: @escaping () -> Void) -> Bool {
     holdsStack(window, pages, resume)
+  }
+  public func pressed(_ view: NSView, _ keys: NSEvent.ModifierFlags) -> Bool {
+    guard let id = pageId(view, { view in pages.first { $0.value.view === view }?.key }) else {
+      return false
+    }
+    engineLine.emit("Pressed", id, pressKeys(keys))
+    return true
   }
 }

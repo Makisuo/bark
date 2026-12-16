@@ -136,6 +136,9 @@ fn pump() {
         AGAIN.with(|again| again.set(true));
         return;
     }
+    // A press is said before the work that brings the page's click it begins.
+    #[cfg(target_os = "linux")]
+    bark_desktop::poll_presses();
     do_message_loop_work();
     #[cfg(target_os = "linux")]
     desktop::drain_events();
@@ -1094,8 +1097,9 @@ fn submit(id: i64) {
 /// What became of a page Chromium made.
 enum Made {
     /// The shell's from now on, with where it was sent while Chromium made it, the media player's script
-    /// it runs in every document, when the shell gave it one, and whether it is an extension's popup.
-    Live(Option<String>, Option<String>, bool),
+    /// it runs in every document and Bark's isolated world's (`isolated-page.ts`), when the shell gave
+    /// them, and whether it is an extension's popup.
+    Live(Option<String>, Option<String>, Option<String>, bool),
     Close(Option<Container>),
 }
 
@@ -1136,7 +1140,12 @@ fn made(id: i64, browser: Browser) {
                 },
             );
             let popup = string(&making.cmd, "popup").as_deref() == Some("1");
-            Made::Live(making.url, string(&making.cmd, "mediaScript"), popup)
+            Made::Live(
+                making.url,
+                string(&making.cmd, "mediaScript"),
+                string(&making.cmd, "isolatedScript"),
+                popup,
+            )
         }
         making => {
             let container = making.map(|making| making.container);
@@ -1145,7 +1154,7 @@ fn made(id: i64, browser: Browser) {
         }
     });
     match outcome {
-        Some(Made::Live(url, media, popup)) => {
+        Some(Made::Live(url, media, isolated, popup)) => {
             #[cfg(not(target_os = "macos"))]
             desktop::created(id, &browser);
             emit("Ready", id, json!({}));
@@ -1165,25 +1174,35 @@ fn made(id: i64, browser: Browser) {
                     id,
                     script.clone(),
                     Box::new(move |id| {
-                        let found = with(|state| {
-                            state
-                                .pages
-                                .get(&id)
-                                .map(|page| (page.browser.clone(), page.commits > 0))
-                        })
-                        .flatten();
-                        let Some((browser, committed)) = found else {
-                            return;
-                        };
-                        if committed && !popup {
-                            devtools(
-                                id,
-                                "Runtime.evaluate",
-                                json!({ "expression": script }),
-                                Box::new(|_, _| {}),
-                            );
-                        }
-                        load(&browser)
+                        let isolated_first = isolated.clone();
+                        install_isolated(
+                            id,
+                            isolated,
+                            Box::new(move |id| {
+                                let found = with(|state| {
+                                    state
+                                        .pages
+                                        .get(&id)
+                                        .map(|page| (page.browser.clone(), page.commits > 0))
+                                })
+                                .flatten();
+                                let Some((browser, committed)) = found else {
+                                    return;
+                                };
+                                if committed && !popup {
+                                    devtools(
+                                        id,
+                                        "Runtime.evaluate",
+                                        json!({ "expression": script }),
+                                        Box::new(|_, _| {}),
+                                    );
+                                    if let Some(isolated) = isolated_first {
+                                        run_isolated(id, isolated);
+                                    }
+                                }
+                                load(&browser)
+                            }),
+                        )
                     }),
                 ),
                 None => load(&browser),
@@ -1557,6 +1576,155 @@ fn install_media(id: i64, script: String, next: Box<dyn FnOnce(i64)>) {
             )
         }),
     );
+}
+
+/// The binding Bark's isolated world tells the shell through (`isolated-page.ts`): Chromium gives it to
+/// that world alone, so the page's own scripts cannot call it.
+const ISOLATED_BINDING: &str = "__barkIsolated";
+/// Bark's isolated world in each frame, as both engines name it.
+const ISOLATED_WORLD: &str = "bark-isolated";
+
+thread_local! {
+    /// Each page's execution contexts of Bark's isolated world, as Chromium says they come and go: the
+    /// only ones whose call of the isolated world's binding is heard.
+    static ISOLATED_CONTEXTS: RefCell<HashMap<i64, HashSet<i64>>> = RefCell::default();
+}
+
+/// Hears what Chromium says of page `id`'s execution contexts, to know its isolated world's.
+fn isolated_contexts(id: i64, method: &str, params: &Value) {
+    ISOLATED_CONTEXTS.with_borrow_mut(|contexts| match method {
+        "Runtime.executionContextCreated" => {
+            let context = &params["context"];
+            if context["name"].as_str() == Some(ISOLATED_WORLD)
+                && let Some(made) = context["id"].as_i64()
+            {
+                contexts.entry(id).or_default().insert(made);
+            }
+        }
+        "Runtime.executionContextDestroyed" => {
+            if let (Some(known), Some(gone)) =
+                (contexts.get_mut(&id), params["executionContextId"].as_i64())
+            {
+                known.remove(&gone);
+            }
+        }
+        "Runtime.executionContextsCleared" => {
+            contexts.remove(&id);
+        }
+        _ => (),
+    })
+}
+
+/// Whether the context `called` from is one of page `id`'s isolated world's.
+fn in_isolated_world(id: i64, called: Option<i64>) -> bool {
+    called.is_some_and(|called| {
+        ISOLATED_CONTEXTS.with_borrow(|contexts| {
+            contexts
+                .get(&id)
+                .is_some_and(|known| known.contains(&called))
+        })
+    })
+}
+
+/// Gives the page `id` Bark's isolated world in every document from its next on, its script, and the
+/// binding that world alone has; then `next`, whether or not the page took them. Only the page's main
+/// target hears it: a cross-origin frame Chromium puts in a process of its own has none of it.
+fn install_isolated(id: i64, script: Option<String>, next: Box<dyn FnOnce(i64)>) {
+    let Some(script) = script else {
+        return next(id);
+    };
+    // A click the shell won't answer stays the engine's.
+    #[cfg(not(target_os = "macos"))]
+    if !hears_presses() {
+        return next(id);
+    }
+    // Its own runtime and page domains, whatever else the page has on: the contexts it is told of are
+    // how a call of the binding is known to be the world's (`in_isolated_world`).
+    devtools(
+        id,
+        "Runtime.enable",
+        json!({}),
+        Box::new(move |id, _| {
+            devtools(
+                id,
+                "Page.enable",
+                json!({}),
+                Box::new(move |id, _| {
+                    devtools(
+                        id,
+                        "Runtime.addBinding",
+                        json!({ "name": ISOLATED_BINDING, "executionContextName": ISOLATED_WORLD }),
+                        Box::new(move |id, _| {
+                            devtools(
+                                id,
+                                "Page.addScriptToEvaluateOnNewDocument",
+                                json!({ "source": script, "worldName": ISOLATED_WORLD }),
+                                Box::new(move |id, _| next(id)),
+                            )
+                        }),
+                    )
+                }),
+            )
+        }),
+    );
+}
+
+/// Runs Bark's isolated world's script in the page's document that came before it was installed, in that
+/// world of its main frame.
+fn run_isolated(id: i64, script: String) {
+    devtools(
+        id,
+        "Page.getFrameTree",
+        json!({}),
+        Box::new(move |id, tree| {
+            let Some(frame) = tree
+                .ok()
+                .and_then(|tree| tree.pointer("/frameTree/frame/id").cloned())
+            else {
+                return;
+            };
+            devtools(
+                id,
+                "Page.createIsolatedWorld",
+                json!({ "frameId": frame, "worldName": ISOLATED_WORLD }),
+                Box::new(move |id, made| {
+                    let Some(context) = made
+                        .ok()
+                        .and_then(|made| made.get("executionContextId").and_then(Value::as_i64))
+                    else {
+                        return;
+                    };
+                    devtools(
+                        id,
+                        "Runtime.evaluate",
+                        json!({ "expression": script, "contextId": context }),
+                        Box::new(|_, _| {}),
+                    );
+                }),
+            )
+        }),
+    );
+}
+
+/// What Bark's isolated world said (`isolated-page.ts`): the link under the pointer, or a click Bark
+/// answers itself (`link-page.ts`), as the page's `Message` on the shell's channel for it.
+fn isolated_said(id: i64, said: &str) {
+    if said.len() > MEDIA_REPORT_LIMIT {
+        return;
+    }
+    let Ok(said) = serde_json::from_str::<Value>(said) else {
+        return;
+    };
+    if said.get("channel").and_then(Value::as_str) != Some("link") {
+        return;
+    }
+    if let Some(report) = said.get("payload").filter(|report| report.is_object()) {
+        emit(
+            "Message",
+            id,
+            json!({ "channel": "bark:link", "payload": report }),
+        )
+    }
 }
 
 /// What the media player's script said, as the page's `Message` on the channel it names. The page's own
@@ -4987,7 +5155,8 @@ wrap_dev_tools_message_observer! {
             method: Option<&CefString>,
             params: Option<&[u8]>,
         ) {
-            if method.map(text).as_deref() != Some("Runtime.bindingCalled") {
+            let Some(method) = method.map(text) else { return };
+            if !method.starts_with("Runtime.executionContext") && method != "Runtime.bindingCalled" {
                 return;
             }
             let Some(id) = page_of(browser) else { return };
@@ -4995,11 +5164,19 @@ wrap_dev_tools_message_observer! {
             else {
                 return;
             };
-            if params.get("name").and_then(Value::as_str) != Some(MEDIA_BINDING) {
-                return;
+            if method != "Runtime.bindingCalled" {
+                return isolated_contexts(id, &method, &params);
             }
+            let name = params.get("name").and_then(Value::as_str);
             let said = params.get("payload").and_then(Value::as_str).unwrap_or_default().to_owned();
-            later(0, Box::new(move || media_said(id, &said)));
+            if name == Some(MEDIA_BINDING) {
+                later(0, Box::new(move || media_said(id, &said)));
+            } else if name == Some(ISOLATED_BINDING)
+                // Only the world the binding was given to: Chromium names contexts by world, not by caller.
+                && in_isolated_world(id, params["executionContextId"].as_i64())
+            {
+                later(0, Box::new(move || isolated_said(id, &said)));
+            }
         }
 
         fn on_dev_tools_agent_detached(&self, browser: Option<&mut Browser>) {

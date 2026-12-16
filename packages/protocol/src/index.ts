@@ -158,6 +158,29 @@ export {
 	Peek,
 	PEEK_HEADER_HEIGHT,
 } from "./links.ts"
+export {
+	fullAddress,
+	LINK_PREVIEW_BRIGHT,
+	LINK_PREVIEW_DIM,
+	LINK_PREVIEW_FONT_SIZE,
+	LINK_PREVIEW_HEIGHT,
+	LINK_PREVIEW_INSET,
+	LINK_PREVIEW_PADDING,
+	LinkClick,
+	LinkKeys,
+	type LinkPlaces,
+	LinkPreview,
+	answeredKeys,
+	linkClickOf,
+	type LinkDefault,
+	linkDefaultOf,
+	linkPreviewFill,
+	linkPreviewWords,
+	type LinkPreviewWords,
+	LinkReport,
+	NO_LINK_KEYS,
+	shortAddress,
+} from "./link-preview.ts"
 export { SIDE_PANEL_HEADER_HEIGHT, SIDE_PANEL_WIDTH, SidePanel } from "./side-panel.ts"
 export {
 	describeVisit,

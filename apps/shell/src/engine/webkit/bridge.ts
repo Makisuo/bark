@@ -2,6 +2,7 @@ import { WEBKIT_FEATURES, webKitEngine } from "./engine.ts"
 import { Option, Schema } from "effect"
 import { securityKeyDevice, securityKeys, securityKeysAvailable } from "../webauthn/host.ts"
 import { installSecurityKeys } from "../webauthn/page.ts"
+import { isolatedScript as isolated } from "../isolated-page.ts"
 import { installMedia } from "../media-page.ts"
 import { installActivity } from "../activity-page.ts"
 import type { NativeEngine } from "../portable/native.ts"
@@ -22,6 +23,13 @@ const keyScript = `(${installSecurityKeys.toString()})()(request => window.webki
  * what the page is in the middle of, which the shell asks before it sleeps (`activity-page.ts`).
  */
 const mediaScript = `(() => { const handler = window.webkit.messageHandlers.barkMedia; (${installMedia.toString()})()((channel, payload) => handler.postMessage({ channel, payload })); (${installActivity.toString()})()() })()`
+/**
+ * Bark's isolated world's scripts (`isolated-page.ts`), told through the handler WebKit gives that content
+ * world alone, which the page's own scripts cannot reach.
+ */
+const isolatedScript = isolated(
+	`((handler) => handler === undefined ? undefined : (channel, payload) => handler.postMessage({ channel, payload }))(window.webkit?.messageHandlers?.barkIsolated)`,
+)
 
 /** Only this adapter knows what WebKit implements and how it reports native failures. */
 export const webKit: NativeEngine<"WebKit"> = {
@@ -37,9 +45,9 @@ export const webKit: NativeEngine<"WebKit"> = {
 		const readers = new Map<number, ReturnType<typeof securityKeys>>()
 		return {
 			create(id): Readonly<Record<string, string>> {
-				if (!securityKeysAvailable) return { mediaScript }
+				if (!securityKeysAvailable) return { mediaScript, isolatedScript }
 				readers.set(id, securityKeys(device))
-				return { keyScript, mediaScript }
+				return { keyScript, mediaScript, isolatedScript }
 			},
 			dispose(id) {
 				readers.get(id)?.cancel()

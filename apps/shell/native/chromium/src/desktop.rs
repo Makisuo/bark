@@ -127,7 +127,40 @@ pub(super) fn hide_parked(view: &Container) {
     bark_desktop::hide(view.0 as usize)
 }
 pub(super) fn release(id: i64, view: Container) {
+    CONTAINERS.with_borrow_mut(|containers| {
+        if containers.get(&(view.0 as usize)) == Some(&id) {
+            containers.remove(&(view.0 as usize));
+        }
+    });
     bark_desktop::remove(id, view.0 as usize)
+}
+
+thread_local! {
+    /// Each page's container, by its window, for the page a person pressed on (`pressed`).
+    static CONTAINERS: RefCell<HashMap<usize, i64>> = RefCell::default();
+    /// Whether the system says a person's presses, once asked (on the first page).
+    static HEARING: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// Whether the shell will hear a person's presses on the pages. Without them it answers no link click, so
+/// the link script, which would take those clicks from the engine, is left out (`install_isolated`).
+pub fn hears_presses() -> bool {
+    HEARING.get().unwrap_or(true)
+}
+
+/// Says that a person pressed on the page whose container holds the window pressed (`Pressed`): the
+/// shell answers a page's link clicks only after one.
+fn pressed(chain: &[usize], keys: bark_desktop::PressKeys) {
+    let Some(id) =
+        CONTAINERS.with_borrow(|containers| chain.iter().find_map(|w| containers.get(w).copied()))
+    else {
+        return;
+    };
+    emit(
+        "Pressed",
+        id,
+        json!({ "shift": keys.shift, "alt": keys.alt, "meta": keys.meta, "ctrl": keys.ctrl }),
+    );
 }
 pub(super) fn created(id: i64, browser: &Browser) {
     let Some(host) = browser.host() else { return };
@@ -176,7 +209,12 @@ pub(super) unsafe fn bark_chromium_popup_fullscreen(token: i64, value: bool) {
     }
 }
 #[cfg(target_os = "linux")]
-pub(super) unsafe fn bark_chromium_popup(_: i64, _: f64, _: f64, _: extern "C" fn(i64)) -> *mut c_void {
+pub(super) unsafe fn bark_chromium_popup(
+    _: i64,
+    _: f64,
+    _: f64,
+    _: extern "C" fn(i64),
+) -> *mut c_void {
     std::ptr::null_mut()
 }
 #[cfg(target_os = "linux")]
@@ -198,6 +236,11 @@ pub fn command(cmd: &Value) {
             view = container();
             if !view.is_null() {
                 bark_desktop::register(id, view as usize);
+                CONTAINERS.with_borrow_mut(|containers| containers.insert(view as usize, id));
+                // The main window is attached before any page is made.
+                if HEARING.get().is_none() {
+                    HEARING.set(Some(bark_desktop::on_press(pressed)));
+                }
             }
         }
         Some("bounds" | "visible") => {

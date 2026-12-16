@@ -291,8 +291,8 @@ export const checkWidevineHandoff = Effect.fn("Trial.checkWidevineHandoff")(func
 /**
  * What a page asks of the browser around it, on `page`, which shows the check site in the tab in front:
  * full screen, a counted search, its dialogs, signing in, a link for another app, going Back and Forward
- * by itself, its media told to the player and back-to-tab, whether it is heard, a link pressed with ⌘ and
- * with ⇧⌘, and, in WebKit, Web Audio heard. The page and the tabs are left as they were.
+ * by itself, its media told to the player and back-to-tab, whether it is heard, a link pressed with ⌘, with
+ * ⇧⌘ and with ⇧ (Peek, which a click the page says itself does not open), and, in WebKit, Web Audio heard. The page and the tabs are left as they were.
  *
  * `click` is absent where the window is not on screen: nothing can be pressed there.
  */
@@ -632,6 +632,44 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 	}
 	yield* page.run(`(()=>{document.getElementById("bark-check-press").remove();return true})()`)
 	console.log("⌘-click opened its link in a tab behind, ⇧⌘-click in a tab in front")
+
+	// A ⇧-click opens its link in Peek only from Bark's isolated world in the page (`isolated-page.ts`),
+	// whose line the page's own scripts cannot reach. The page has no handle on that line, so it says a
+	// click on the line it does have (the media player's) right after a person's ⇧ press on the page, held
+	// as the press was: the shell would answer that click (`Pressed`), so only the hosts' refusal of the
+	// link channel on the page's own line keeps it from opening Peek.
+	if (
+		(yield* page.run(
+			`typeof window.__barkIsolated==="undefined"&&window.webkit?.messageHandlers?.barkIsolated===undefined`,
+		)) !== true
+	)
+		return yield* Effect.die("The page's own scripts can reach Bark's isolated world's line")
+	// No link where the press lands: the press is a person's, the click on a link only the page's.
+	yield* page.run(
+		`(()=>{document.getElementById("bark-check-press")?.remove();const d=document.createElement("div");d.id="bark-check-press";d.style.cssText=${JSON.stringify(TARGET)};d.addEventListener("click",()=>{window.barkCheckPress=true});document.body.appendChild(d);return true})()`,
+	)
+	yield* press({ command: false, shift: true })
+	const forged = yield* page.run(
+		`(()=>{const m={channel:"link",payload:{_tag:"Click",url:${JSON.stringify(opened)},keys:{shift:true,alt:false,meta:false,ctrl:false}}};if(typeof window.__barkMedia==="function"){window.__barkMedia(JSON.stringify(m));return true}const line=window.webkit?.messageHandlers?.barkMedia;if(line){line.postMessage(m);return true}return false})()`,
+	)
+	if (forged !== true) return yield* Effect.die("The page had no line of its own to say a click on")
+	yield* Effect.sleep(500)
+	if (browser.state().overlay !== null || others().length > 0)
+		return yield* Effect.die(
+			"A click the page said itself opened " + (browser.state().overlay?._tag ?? "a tab"),
+		)
+	// A link of its own, where the press lands: the page may have drawn its document again since.
+	yield* page.run(
+		`(()=>{document.getElementById("bark-check-press")?.remove();const a=document.createElement("a");a.id="bark-check-press";a.href=${JSON.stringify(opened)};a.style.cssText=${JSON.stringify(TARGET)};a.addEventListener("click",()=>{window.barkCheckPress=true});document.body.appendChild(a);return true})()`,
+	)
+	yield* press({ command: false, shift: true })
+	yield* until("⇧-click to open its link in Peek", () => browser.state().overlay?._tag === "Peek")
+	browser.run(ShellCommand.cases.CloseOverlay.make({}))
+	yield* settled
+	yield* unmoved
+	console.log(
+		"A ⇧-click the page said itself, just after a person's ⇧ press, opened nothing; a person's opened Peek",
+	)
 
 	// Web Audio is heard by WebKit alone: CEF says a page plays only to an `AudioHandler`, which takes the
 	// sound from the speakers, and Chromium's pages say only what their media elements play

@@ -25,6 +25,8 @@ export const Channel = {
 	 * (`WidevineFailure`), for the shell to move the site to WebKit.
 	 */
 	widevine: "bark:widevine",
+	/** A page saying which link is under the pointer, or which it clicked with ⇧ or ⌥ (`LinkReport`). */
+	link: "bark:link",
 	/** The active profile's browsing history, to the command palette's view while it is open. */
 	history: "bark:history",
 	/** What the palette learned of the active profile (`PaletteMemory`), to its view while it is open. */

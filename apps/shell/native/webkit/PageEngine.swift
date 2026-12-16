@@ -943,6 +943,10 @@ extension Tab {
     let hit =
       NSApp.isActive
       ? nil : root.flatMap { $0.hitTest($0.superview?.convert(location, from: nil) ?? location) }
+    // The window takes the press itself, past the app's monitor that hears a person's (`AppHost.swift`):
+    // it is said as the monitor says it, of the page only where nothing covers it.
+    let under = root.flatMap { $0.hitTest($0.superview?.convert(location, from: nil) ?? location) }
+    if under?.isDescendant(of: view) == true { engineLine.emit("Pressed", id, pressKeys(keys)) }
     for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
       if let event = NSEvent.mouseEvent(
         with: type, location: location, modifierFlags: keys,

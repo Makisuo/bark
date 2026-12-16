@@ -334,6 +334,14 @@ private func testClick(_ view: ChromiumView, _ cmd: Object) {
       context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
   }
   if let moved = event(.mouseMoved) { moveOnto(view, location, moved) }
+  // The window takes the press itself, past the app's monitor that hears a person's (`AppHost.swift`):
+  // it is said as the monitor says it, of the page only where nothing covers it.
+  if let root = window.contentView,
+    root.hitTest(root.superview?.convert(location, from: nil) ?? location)?.isDescendant(of: view)
+      == true
+  {
+    _ = chromiumPressed(view, keys)
+  }
   for type: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
     if let press = event(type) { window.sendEvent(press) }
   }
@@ -377,6 +385,18 @@ public struct ChromiumPages: PageHost {
   public func isPage(_ view: NSView) -> Bool { view is ChromiumView }
   public func receive(_ command: Object) { chromiumPage(command) }
   public func deferStack(_ window: Int, pages: [Int], resume: @escaping () -> Void) -> Bool { false }
+  public func pressed(_ view: NSView, _ keys: NSEvent.ModifierFlags) -> Bool {
+    chromiumPressed(view, keys)
+  }
+}
+
+/// Says that a person pressed on the Chromium page that `view` is, or is inside (`Pressed`).
+private func chromiumPressed(_ view: NSView, _ keys: NSEvent.ModifierFlags) -> Bool {
+  guard let id = pageId(view, { view in chromiumViews.first { $0.value === view }?.key }) else {
+    return false
+  }
+  chromiumLine.emit("Pressed", id, pressKeys(keys))
+  return true
 }
 
 /// Gives Rust WebKit's script for where a page's icon may be (`iconCandidates`), as a copy Rust frees.

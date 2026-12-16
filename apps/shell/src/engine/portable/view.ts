@@ -596,6 +596,10 @@ export const makeView = (
 			Unresponsive: () => bus.emit(PageEvent.Unresponsive()),
 			Responsive: () => bus.emit(PageEvent.Responsive()),
 			Key: () => {},
+			// The host's word that a person pressed on the page, never the page's own.
+			Pressed: ({ shift, alt, meta, ctrl }) => {
+				if (profile !== null) bus.emit(PageEvent.MouseDown({ keys: { shift, alt, meta, ctrl } }))
+			},
 			Size: () => {},
 			/**
 			 * An element of the page went full screen, or came back, on a host whose engine leaves the page's

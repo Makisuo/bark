@@ -8,6 +8,7 @@ import type { EngineCapabilities } from "@bark/engine"
 import { Option, Schema } from "effect"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { isolatedScript } from "../isolated-page.ts"
 import { installMedia } from "../media-page.ts"
 import { installActivity } from "../activity-page.ts"
 import { installSound } from "./sound-page.ts"
@@ -152,6 +153,14 @@ const watchedKeySystems = [
 const mediaScript = `(() => { const ran = Symbol.for("bark.mediaScript"); const send = window.__barkMedia; if (window[ran] || typeof send !== "function") return; window[ran] = true; const post = (channel, payload) => send(JSON.stringify({ channel, payload })); (${installSound.toString()})()(post); (${installWidevine.toString()})(${JSON.stringify(watchedKeySystems)})(post); (${installMedia.toString()})()(post); (${installActivity.toString()})()() })()`
 
 /**
+ * Bark's isolated world's scripts (`isolated-page.ts`), told through the binding Chromium gives that world
+ * alone (`Runtime.addBinding` with its name), which the page's own scripts cannot call.
+ */
+const linkScript = isolatedScript(
+	`((send) => typeof send === "function" ? (channel, payload) => send(JSON.stringify({ channel, payload })) : undefined)(window.__barkIsolated)`,
+)
+
+/**
  * Chromium's pages: its DevTools, the site's camera, microphone and location asked of the browser, Picture
  * in Picture, and `view-source:` pages, which Chromium shows itself. A window a page opens with a size
  * keeps its opener, in a window beside the browser's (`popups.rs`); an element shown full screen fills
@@ -178,6 +187,7 @@ export const chromium: NativeEngine<"Chromium"> = {
 	connect: () => ({
 		create: () => ({
 			mediaScript: nextScript === undefined ? mediaScript : `${nextScript}\n${mediaScript}`,
+			isolatedScript: linkScript,
 			...(nextPopup && { popup: "1" }),
 		}),
 		// Where Widevine is, or a tab an extension opened, which opens as a tab of Bark's in its profile.

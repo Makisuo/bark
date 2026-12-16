@@ -209,6 +209,7 @@ private var pointerRelay: PointerRelay?
 private let content = Pages()
 private let toast = ToastSurface(frame: .zero)
 private let shadow = FloatingShadow(frame: .zero)
+private let linkPreview = LinkPreviewSurface(frame: .zero)
 // Accessibility traversal stops at a page, whose engine supplies its own tree.
 var isPageView: (NSView) -> Bool = { _ in false }
 
@@ -225,6 +226,9 @@ public func attach(
   parent.addSubview(content)
   toast.surface = content
   parent.addSubview(shadow)
+  linkPreview.surface = content
+  // Under the toast, which says what was just done over whatever link is under the pointer.
+  parent.addSubview(linkPreview)
   parent.addSubview(toast)
   WindowTree.install(shell: parent, stack: content, toast: toast)
   // Rune's view hears the pointer whoever has the keyboard and whichever window is key (`Pointer.swift`).
@@ -252,6 +256,7 @@ private struct RuneRenderer: RendererHost {
   }
   func layoutChanged() {
     toast.place()
+    linkPreview.place()
     FloatingCover.apply()
   }
 
@@ -265,6 +270,8 @@ private struct RuneRenderer: RendererHost {
       if ProcessInfo.processInfo.environment["BARK_TRIAL_SMOKE"] == "1" {
         FileHandle.standardOutput.write(Data("toast \(toast.probe())\n".utf8))
       }
+    case "linkPreview":
+      linkPreview.update(cmd)
     case "focusShell": window.makeFirstResponder(content.superview)
     case "testHover": testHover(cmd, window)
     case "axRead", "axAct": _ = smokeReader(op, cmd, window)
