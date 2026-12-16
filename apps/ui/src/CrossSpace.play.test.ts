@@ -227,3 +227,121 @@ it("keeps the dragged row, and so the drag, however many profiles a held edge pa
 		{ desktop: answering(0, asked) },
 	)
 })
+
+it("leaves a tab dropped on the edge before the drag goes over where it was, Pinned and named", () => {
+	const asked: Array<MessageBox> = []
+	return withBrowserPlay(
+		({ app }, browser) =>
+			Effect.gen(function* () {
+				const { first } = yield* twoProfiles(browser)
+				const id = browser.openTab("https://kept.example/", true, "Pinned")
+				browser.run({ _tag: "RenameTab", id, name: "Kept" })
+				yield* publish
+				const before = browser.state().tabs.find((tab) => tab.id === id)
+				yield* app.fire(row(id), "dragstart")
+				const next = Locator.attr("data-edge", "Next")
+				yield* app.fire(next, "dragover")
+				// Let go before the hold goes over.
+				yield* TestClock.adjust(EDGE_HOLD_MS - 100)
+				yield* app.drop(next, { data: { [TAB_DRAG]: id } })
+				// The strip takes the drop and does nothing with it.
+				yield* app.expectIgnored()
+				yield* app.fire(row(id), "dragend", { dropped: true })
+				yield* publish
+				expect(browser.state().activeProfileId).toBe(first)
+				expect(browser.state().tabs.find((tab) => tab.id === id)).toMatchObject({
+					zone: "Pinned",
+					name: "Kept",
+					folder: before?.folder ?? null,
+				})
+				expect(asked).toEqual([])
+			}),
+		"Memory",
+		{ desktop: answering(0, asked) },
+	)
+})
+
+it("pins a tab dropped in another profile's Pinned there, asking once, even if the profile changes meanwhile", () => {
+	const asked: Array<MessageBox> = []
+	let ask: (box: MessageBox) => number = () => 0
+	return withBrowserPlay(
+		({ app }, browser) =>
+			Effect.gen(function* () {
+				const { first, second } = yield* twoProfiles(browser)
+				browser.run({ _tag: "SelectProfile", id: second.id })
+				const there = browser.openTab("https://there.example/", true, "Pinned")
+				browser.run({ _tag: "SelectProfile", id: first })
+				const id = browser.openTab("https://going.example/", true, "Today")
+				yield* publish
+				// Answered once the person has gone back to the first profile.
+				ask = () => (browser.run({ _tag: "SelectProfile", id: first }), 0)
+				yield* app.fire(row(id), "dragstart")
+				yield* app.fire(Locator.attr("data-edge", "Next"), "dragover")
+				yield* TestClock.adjust(EDGE_HOLD_MS)
+				yield* publish
+				expect(browser.state().activeProfileId).toBe(second.id)
+				yield* app.drop(row(there), { data: { [TAB_DRAG]: id }, height: 40, y: 34 })
+				yield* publishUntil("the pinned move", () =>
+					(browser.state().profiles.find((each) => each.id === second.id)?.tabs ?? []).some(
+						(tab) => tab.url === "https://going.example/" && tab.zone === "Pinned",
+					),
+				)
+				expect(asked).toHaveLength(1)
+				expect(browser.state().tabs.some((tab) => tab.id === id)).toBe(false)
+			}),
+		"Memory",
+		{ desktop: { ask: (_: unknown, box: MessageBox) => Effect.sync(() => (asked.push(box), ask(box))) } },
+	)
+})
+
+it("moves nothing when the tab closes while the question is up, nor into or out of the Private profile", () => {
+	const asked: Array<MessageBox> = []
+	let ask: () => Effect.Effect<number> = () => Effect.succeed(0)
+	return withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				const { first, second } = yield* twoProfiles(browser)
+				const id = browser.openTab("https://closing.example/", true, "Today")
+				yield* publish
+				// Closed while the question is up, and gone before it is answered.
+				ask = () =>
+					Effect.sync(() => browser.run({ _tag: "CloseTab", id })).pipe(
+						Effect.andThen(Effect.sleep("50 millis")),
+						Effect.as(0),
+					)
+				browser.run({ _tag: "MoveTabsToProfile", ids: [id], profile: second.id })
+				yield* publishUntil(
+					"the tab closed",
+					() => !browser.state().tabs.some((tab) => tab.id === id),
+				)
+				yield* TestClock.adjust("50 millis")
+				yield* publish
+				expect(asked).toHaveLength(1)
+				expect(tabsOf(browser, second.id)).not.toContain("https://closing.example/")
+
+				// The Private profile: nothing in, nothing out, and nothing asked.
+				ask = () => Effect.succeed(0)
+				const kept = browser.openTab("https://kept.example/", true, "Today")
+				browser.runUserAction("NewPrivateProfile", "Ui")
+				yield* publishUntil("the Private profile", () =>
+					browser.state().profiles.some((each) => each.private),
+				)
+				const secret = browser.state().profiles.find((each) => each.private)!
+				const hidden = browser.openTab("https://hidden.example/", true, "Today")
+				yield* publish
+				browser.run({ _tag: "MoveTabsToProfile", ids: [hidden], profile: first })
+				browser.run({ _tag: "MoveTabsToProfile", ids: [kept], profile: secret.id })
+				yield* publish
+				expect(asked).toHaveLength(1)
+				expect(tabsOf(browser, first)).not.toContain("https://hidden.example/")
+				expect(tabsOf(browser, secret.id)).not.toContain("https://kept.example/")
+			}),
+		"Memory",
+		{
+			desktop: {
+				ask: (_: unknown, box: MessageBox) =>
+					Effect.sync(() => asked.push(box)).pipe(Effect.andThen(ask())),
+			},
+		},
+	)
+})

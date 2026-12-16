@@ -1160,6 +1160,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let syncStatus: SyncStatus | undefined
 		/** The profile a tab being dragged in the sidebar came from, from `BeganTabDrag` to `EndedTabDrag`. */
 		let draggedFrom: Profile | null = null
+		/** The tab being dragged in the sidebar, which ends the drag's hold on `draggedFrom` when it goes. */
+		let draggedTab: TabId | null = null
+		const forgetDrag = () => {
+			draggedFrom = null
+			draggedTab = null
+		}
 		const state = (): BrowserState => ({
 			...trialState(),
 			sync: profile.private ? undefined : syncStatus,
@@ -1504,22 +1510,39 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			})
 			const first = leaving[0]
 			const source = first?.profile
-			if (first === undefined || source === undefined || source.private || target.private) return
+			// Every one checked: none goes out of the Private profile, whichever asks.
+			if (first === undefined || source === undefined || target.private) return
+			if (leaving.some((open) => open.profile.private)) return
 			const what = leaving.length === 1 ? `“${titleOf(first)}”` : `${leaving.length} tabs`
 			const pages = leaving.length === 1 ? "Its page loads" : "Their pages load"
+			// What stays behind, said only where it applies: a split's other tabs, a name or a folder.
+			const going = new Set(leaving.map((open) => open.id))
+			const splitLeft = leaving.some((open) =>
+				splitWith(open.id)?.tabs.some((each) => !going.has(each)),
+			)
+			const placeLeft = leaving.some(
+				(open) => open.name !== null || (parentOf(open.profile.pinnedTree, open.id) ?? null) !== null,
+			)
+			const left = [
+				splitLeft && " The tabs beside it in Split View stay here.",
+				placeLeft && " Names given in Bark and folders stay behind.",
+			]
+				.filter((each) => each !== false)
+				.join("")
 			void runFork(
 				desktop
 					.ask(window, {
 						kind: "Question",
 						message: `Move ${what} to ${target.name}?`,
-						detail: `${pages} again with ${target.name}’s sign-ins and site data, and may ask you to sign in. Nothing of ${source.name}’s comes along.`,
+						detail: `${pages} again with ${target.name}’s sign-ins and site data, and may ask you to sign in. Nothing of ${source.name}’s comes along.${left}`,
 						buttons: ["Move", "Cancel"],
 						defaultButton: 0,
 						cancelButton: 1,
 					})
 					.pipe(
 						Effect.map((answer) => {
-							if (answer !== 0 || tearingDown()) return
+							// A profile removed while the question was up takes nothing: the tabs stay where they are.
+							if (answer !== 0 || tearingDown() || !profiles.includes(target)) return
 							// A tab closed while the question was up stays closed.
 							const still = leaving.filter((open) => tabs.get(open.id) === open)
 							// Today opens newest first: the last opened lands on top, so they open in reverse.
@@ -1604,14 +1627,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const chosen = picks.includes(id)
 				? picks.filter((each) => tabs.get(each)?.profile === owner)
 				: [id]
-			// Dropped in Pinned of the profile on screen after the drag went over to it: there once it has moved.
+			// Dropped in Pinned of the profile on screen after the drag went over to it: there once it has moved,
+			// in that profile even if another is on screen by the time the question is answered.
 			if (owner !== profile) {
-				if (folder !== null && findFolder(profile.pinnedTree, folder) === undefined) return
-				return moveAcross(chosen, profile, (moved) => {
-					const lead = moved[0]
-					if (lead !== undefined) movePinnedTab(lead, folder, index, moved)
-				})
+				const target = profile
+				if (folder !== null && findFolder(target.pinnedTree, folder) === undefined) return
+				return moveAcross(chosen, target, (moved) => pinInto(target, moved, folder, index))
 			}
+			pinInto(owner, chosen, folder, index)
+		}
+
+		/** Pins `chosen`, `owner`'s, into `folder` before the child at `index`, each with its split. */
+		const pinInto = (
+			owner: Profile,
+			chosen: ReadonlyArray<TabId>,
+			folder: FolderId | null,
+			index: number,
+		) => {
 			if (folder !== null && findFolder(owner.pinnedTree, folder) === undefined) return
 			// Each tab takes its split, as one, its tabs one after another; picked tabs go in their order.
 			const together = [...new Set(chosen.flatMap((each) => splitWith(each)?.tabs ?? [each]))]
@@ -1665,6 +1697,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Favorites, another profile's tabs and a fifth tab are refused.
 		 */
 		const splitWithTab = (id: TabId, side: SplitSide) => {
+			// Dropped on the page's edge: the drag is over, and its `dragend` may never come.
+			forgetDrag()
 			endTabDrag()
 			if (profile.dispatch({ _tag: "Split", id, side, splitId: SplitId.make(randomUUID()) })) select(id)
 		}
@@ -1703,6 +1737,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const beginTabDrag = (id: TabId) => {
 			draggedFrom = tabs.get(id)?.profile ?? null
+			draggedTab = id
 			const shown = shownIdsOf(profile)
 			const anchor = shown[0]
 			if (overlay !== null || fullScreenTab !== null || anchor === undefined) return
@@ -3206,6 +3241,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			openers.delete(id)
 			// A dragged tab that closes takes the page's drop targets with it: its `dragend` may never come.
 			if (Overlay.guards.SplitDrop(overlay) && overlay.tab === id) endTabDrag()
+			if (draggedTab === id) forgetDrag()
 			closePage(open)
 			// Peek goes with the tab it floats over.
 			if (peek?.opener === id) closeIfShowing("Peek")
@@ -5847,7 +5883,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				OpenLittleArcInWindow: ({ id }) => openLittleArcInWindow(id),
 				BeganTabDrag: ({ id }) => beginTabDrag(id),
 				EndedTabDrag: () => {
-					draggedFrom = null
+					forgetDrag()
 					endTabDrag()
 				},
 				SplitWithTab: ({ id, side }) => splitWithTab(id, side),

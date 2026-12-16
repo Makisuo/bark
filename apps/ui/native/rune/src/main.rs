@@ -1319,13 +1319,9 @@ impl Tree {
         if class("profile-viewport") || class("tab-scroll") {
             el = el.on_wheel(move |_: &mut Tree, w, tx| {
                 tx.live_only();
-                // A notched wheel with Shift held pages too, even where macOS left its lines
-                // vertical (Cra #925); `precise` tells a trackpad's swipe from a wheel's lines.
-                let shifted = !w.precise && w.mods.shift && w.dx == 0. && w.dy != 0.;
-                if w.dx.abs() <= w.dy.abs() && !shifted {
+                let Some((x, y)) = sideways(w.dx, w.dy, w.precise, w.mods.shift) else {
                     return false;
-                }
-                let (x, y) = if shifted { (-w.dy, 0.) } else { (-w.dx, -w.dy) };
+                };
                 println!(
                     "event {}",
                     json!({"id":id,"kind":"swipe","x":x,"y":y,"precise":w.precise})
@@ -1587,6 +1583,17 @@ fn open_url(_: &mut Tree, url: &str, _: &mut rune::Tx) {
 
 // A DOM keydown bubbles to the document whatever has focus. Report the keys nothing
 // in the tree took and leave them unconsumed, so Rune still scrolls and moves focus.
+/// The travel a wheel turn gives the sidebar's profile paging, or `None` for one that scrolls the list:
+/// a sideways turn, or a notched wheel's vertical lines with Shift held, which page too even where macOS
+/// left them vertical (Cra #925). `precise` tells a trackpad's swipe from a wheel's lines.
+fn sideways(dx: f32, dy: f32, precise: bool, shift: bool) -> Option<(f32, f32)> {
+    let shifted = !precise && shift && dx == 0. && dy != 0.;
+    if dx.abs() <= dy.abs() && !shifted {
+        return None;
+    }
+    Some(if shifted { (-dy, 0.) } else { (-dx, -dy) })
+}
+
 fn unhandled_key(tree: &mut Tree, e: &rune::KeyEvent, _: &mut rune::Tx) -> bool {
     if let Some(name) = fields::document_key(e) {
         #[cfg(not(target_os = "macos"))]
@@ -1956,12 +1963,24 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Gradients, Line, Patch, Tree, read};
+    use super::{Gradients, Line, Patch, Tree, read, sideways};
     use serde_json::json;
 
     #[cfg(target_os = "macos")]
     unsafe extern "C" {
         fn bark_pointer_check() -> i32;
+    }
+
+    #[test]
+    fn a_shifted_wheel_or_a_sideways_turn_pages_the_profiles_and_a_plain_one_scrolls() {
+        // A notched wheel's lines with Shift held go sideways, the way a turn down pages forward.
+        assert_eq!(sideways(0., 3., false, true), Some((-3., 0.)));
+        // Without Shift, or on a trackpad, vertical travel scrolls the list.
+        assert_eq!(sideways(0., 3., false, false), None);
+        assert_eq!(sideways(0., 3., true, true), None);
+        // Sideways travel pages, mostly sideways or not at all.
+        assert_eq!(sideways(-4., 1., true, false), Some((4., -1.)));
+        assert_eq!(sideways(1., 4., true, false), None);
     }
 
     // AppKit gives a mouse-moved event to the key window's first responder only: a page or a surface
