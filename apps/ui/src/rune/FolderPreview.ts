@@ -53,7 +53,7 @@ const recipes = new Map<string, Attrs>(
 			{ layout: "row", gap: 9, height: PREVIEW.search, inset: [0, 14, 0, 14] },
 			{ ruleBottom: INK.rule, color: INK.muted },
 		),
-		"fp-rows": part({ inset: [4, 6, 6, 6], gap: 0 }, { scroll: "1", shrink: "1", scrollMargin: "4" }),
+		"fp-rows": part({ inset: [4, 6, 0, 6], gap: 0 }, { scroll: "1", shrink: "1", scrollMargin: "4" }),
 		"fp-row": part(
 			{ layout: "row", gap: 10, height: PREVIEW.row, inset: [0, 10, 0, 10], radius: 9, size: 13 },
 			{ press: INK.pressed, color: INK.text, weight: "520" },

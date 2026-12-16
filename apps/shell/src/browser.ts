@@ -2172,6 +2172,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const switchAddressBar = () => setAddressBar(nextAddressBar(prefs.addressBar, allowUnified))
 
 		const toggleSidebar = () => {
+			// A folder's preview stands by its folder in the sidebar, and goes with it.
+			closeIfShowing("FolderPreview")
 			void changeLayout({ sidebarVisible: !prefs.sidebarVisible })
 			window.setButtonsVisible(buttonsVisible())
 			animateTabLeft(prefs.sidebarVisible ? prefs.sidebarWidth : CONTENT_INSET)
@@ -2445,8 +2447,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const selectProfile = (next: Profile) => {
 			if (next === profile) return
-			// Peek floats over a tab of the profile on screen, and goes with it.
-			closeIfShowing("Peek")
+			// Peek floats over a tab of the profile on screen, and a folder's preview by its folder: both go with it.
+			closeIfShowing("Peek", "FolderPreview")
 			dismissExtensionPopup()
 			showProfile(next)
 			// A tab dragged over to another profile can't be split with its pages: the page's edges go, once

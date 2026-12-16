@@ -13,7 +13,7 @@
 import { BrowserState, hasOverlay, ShellCommand, type Tab, TabId } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Effect, Layer, Match, Schema, Stream } from "effect"
 import { previewRows } from "./folder-preview.ts"
 import { Favicon, Icon } from "./Icon.ts"
 import {
@@ -28,17 +28,24 @@ import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { titleOf } from "./tabs.ts"
 
+/** The keys the card takes from its search field: the arrows move the light, Enter opens, Escape closes. */
+const PreviewKey = Schema.Literals(["ArrowDown", "ArrowUp", "Enter", "Escape"])
+const isPreviewKey = Schema.is(PreviewKey)
+
+const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite })
+
 const FolderPreviewMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
 	EnteredPreview: {},
 	LeftPreview: {},
 	CompletedWaitToClose: {},
 	PressedOutside: {},
-	PressedKey: { key: Schema.String },
+	PressedKey: { key: PreviewKey },
 	TypedQuery: { value: Schema.String },
-	HoveredRow: { index: Schema.Int },
+	HoveredRow: { index: Schema.Int, at: Point },
 	ClickedRow: { id: TabId },
 	ClickedFolder: {},
+	RightClickedFolder: { x: Schema.Finite, y: Schema.Finite },
 	CompletedWaitForExit: {},
 })
 type FolderPreviewMessage = typeof FolderPreviewMessage.Type
@@ -52,6 +59,11 @@ const FolderPreviewModel = Schema.Struct({
 	query: Schema.String,
 	/** The highlighted row among those that match, from the first; Enter opens it. */
 	highlighted: Schema.Int,
+	/**
+	 * Where the pointer was when it last lit a row. Rows that scroll or change under a still pointer report a
+	 * hover at the same place, which must not take the light from the arrow keys.
+	 */
+	pointer: Schema.NullOr(Point),
 })
 type FolderPreviewModel = typeof FolderPreviewModel.Type
 
@@ -97,8 +109,6 @@ const rowsOf = (model: FolderPreviewModel): ReadonlyArray<Tab> => {
 
 const open = (id: TabId) => send(ShellCommand.cases.SelectTab.make({ id }))
 
-const HANDLED_KEYS = new Set(["ArrowDown", "ArrowUp", "Enter", "Escape"])
-
 const PreviewRow = (h: H, tab: Tab, at: number, highlighted: boolean) =>
 	h.button
 		.ref(Row.at(String(at)))
@@ -110,12 +120,12 @@ const PreviewRow = (h: H, tab: Tab, at: number, highlighted: boolean) =>
 			title: tab.url,
 			tabindex: "-1",
 		})
-		.on("mouseenter", FolderPreviewMessage.HoveredRow({ index: at }))
+		.on("mouseenter", ({ x, y }) => FolderPreviewMessage.HoveredRow({ index: at, at: { x, y } }))
 		.on("click", FolderPreviewMessage.ClickedRow({ id: tab.id }))
 		.children(Favicon(h, tab), h.span.class("fp-title").children(titleOf(tab)))
 
 const FolderPreviewNoDeps = FolderPreviewDef.make({
-	init: () => ({ browser: null, leaving: null, hovered: true, query: "", highlighted: 0 }),
+	init: () => ({ browser: null, leaving: null, hovered: true, query: "", highlighted: 0, pointer: null }),
 	update: {
 		ChangedBrowserState: ($, { state }) => {
 			const was = openOf($.model.browser)
@@ -136,6 +146,7 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 					hovered: true,
 					query: "",
 					highlighted: 0,
+					pointer: null,
 				}).run(HtmlCommand.focus(QueryInput, silent))
 			}
 			return was !== null
@@ -154,7 +165,6 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},
 		PressedKey: ($, { key }) => {
-			if (key === "Escape") return $.run(closeOverlay)
 			const rows = rowsOf($.model)
 			const step = (by: number) => {
 				if (rows.length === 0) return $.model
@@ -163,14 +173,38 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 					HtmlCommand.scrollIntoView(Row.at(String(highlighted)), silent, { block: "nearest" }),
 				)
 			}
-			if (key === "ArrowDown") return step(1)
-			if (key === "ArrowUp") return step(-1)
-			const tab = rows[$.model.highlighted]
-			return tab === undefined ? $.model : $.run(open(tab.id)).run(closeOverlay)
+			return Match.value(key).pipe(
+				Match.when("Escape", () => $.run(closeOverlay)),
+				Match.when("ArrowDown", () => step(1)),
+				Match.when("ArrowUp", () => step(-1)),
+				Match.when("Enter", () => {
+					const tab = rows[$.model.highlighted]
+					return tab === undefined ? $.model : $.run(open(tab.id)).run(closeOverlay)
+				}),
+				Match.exhaustive,
+			)
 		},
 		TypedQuery: ($, { value }) => $.evolve({ query: value, highlighted: 0 }),
-		HoveredRow: ($, { index }) => $.evolve({ highlighted: index }),
+		HoveredRow: ($, { index, at }) =>
+			$.model.pointer?.x === at.x && $.model.pointer.y === at.y
+				? $.model
+				: $.evolve({ highlighted: index, pointer: at }),
 		ClickedRow: ($, { id }) => $.run(open(id)).run(closeOverlay),
+		// The folder's menu, from its header under the card, as the header's own right-click opens it.
+		RightClickedFolder: ($, { x, y }) => {
+			const preview = openOf($.model.browser)
+			return preview === null
+				? $.model
+				: $.run(
+						send(
+							ShellCommand.cases.ShowFolderMenu.make({
+								id: preview.folder,
+								x: Math.round(x),
+								y: Math.round(y),
+							}),
+						),
+					)
+		},
 		ClickedFolder: ($) => {
 			const preview = openOf($.model.browser)
 			return preview === null
@@ -192,7 +226,7 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 		// Escape closes it wherever the keyboard is, as the other overlays do.
 		openOf(model.browser) !== null &&
 			HtmlSubscription.onDocument("keydown", ({ key }) =>
-				key === "Escape" ? FolderPreviewMessage.PressedKey({ key }) : undefined,
+				key === "Escape" ? FolderPreviewMessage.PressedKey({ key: "Escape" }) : undefined,
 			),
 	],
 	view: (h, model) => {
@@ -212,7 +246,10 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 				.attrs({ "aria-label": `Open ${name}`, tabindex: "-1" })
 				.on("mouseenter", FolderPreviewMessage.EnteredPreview())
 				.on("mouseleave", FolderPreviewMessage.LeftPreview())
-				.on("click", FolderPreviewMessage.ClickedFolder()),
+				.on("click", FolderPreviewMessage.ClickedFolder())
+				.on("contextmenu", ({ x, y }) => FolderPreviewMessage.RightClickedFolder({ x, y }), {
+					preventDefault: true,
+				}),
 			h.div
 				.class("folder-preview")
 				.attrs({ role: "dialog", "aria-label": name, "data-rows": String(rows.length) })
@@ -242,7 +279,7 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 							.on(
 								"keydown",
 								({ key, composing }) =>
-									HANDLED_KEYS.has(key) && !composing
+									isPreviewKey(key) && !composing
 										? FolderPreviewMessage.PressedKey({ key })
 										: undefined,
 								{ preventDefault: true },

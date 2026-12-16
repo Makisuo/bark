@@ -120,7 +120,7 @@ export const AppMessage = UiSchema.TaggedEnum({
 	ClickedFeedback: {},
 	CompletedMeasureBucket: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
 	EnteredFolderHeader: { id: FolderId },
-	LeftFolderHeader: {},
+	LeftFolderHeader: { id: FolderId },
 	CompletedFolderHoverIntent: {},
 	CompletedMeasureFolderHeader: { id: FolderId, anchor: Schema.NullOr(Rect) },
 	PressedSplitDivider: { id: SplitId, index: Schema.Int },

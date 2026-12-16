@@ -138,7 +138,7 @@ function FolderView(
 		})
 		// Resting on a collapsed folder previews what it holds (`FolderPreview.ts`).
 		.on("mouseenter", AppMessage.EnteredFolderHeader({ id: folder.id }))
-		.on("mouseleave", AppMessage.LeftFolderHeader())
+		.on("mouseleave", AppMessage.LeftFolderHeader({ id: folder.id }))
 		.children(FolderHeading(h, folder, pane))
 	return h.li
 		.key(`folder:${folder.id}`)

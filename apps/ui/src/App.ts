@@ -1226,7 +1226,9 @@ const AppNoDeps = AppDef.make({
 			$.run(send(ShellCommand.cases.OpenDownloads.make({ anchor, expanded }))),
 		EnteredFolderHeader: ($, { id }) =>
 			$.evolve({ hoveredFolder: id }).run(WaitForFolderPreview.make({})),
-		LeftFolderHeader: ($) => $.evolve({ hoveredFolder: null }),
+		// Only the header the pointer is on: leaving another one, after coming onto this, changes nothing.
+		LeftFolderHeader: ($, { id }) =>
+			$.model.hoveredFolder === id ? $.evolve({ hoveredFolder: null }) : $.model,
 		// Only a collapsed folder previews, and not while something is dragged or over the page.
 		CompletedFolderHoverIntent: ($) => {
 			const id = $.model.hoveredFolder
@@ -1235,6 +1237,7 @@ const AppNoDeps = AppDef.make({
 				folder?.collapsed === true &&
 				$.model.dragging === null &&
 				$.model.renaming === null &&
+				$.model.renamingTab === null &&
 				$.model.browser?.overlay === null
 				? $.run(
 						HtmlCommand.measure(HoveredFolderHeader, (rect) =>

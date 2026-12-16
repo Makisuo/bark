@@ -39,13 +39,13 @@ const readingFolder = (browser: Browser["Service"]) =>
 		browser.run({ _tag: "MoveFolder", id: inner, parent: outer, index: 2 })
 		browser.run({ _tag: "MovePinnedTab", id: mail, folder: inner, index: 0 })
 		yield* publish
-		// Shown in turn, a second apart: news, mail, docs. Then something else is on screen.
+		// Shown in turn, a moment apart: news, mail, docs. Then something else is on screen.
 		for (const id of [news, mail, docs]) {
-			yield* TestClock.adjust("1 second")
+			yield* TestClock.adjust("10 millis")
 			browser.run({ _tag: "SelectTab", id })
 			yield* publish
 		}
-		yield* TestClock.adjust("1 second")
+		yield* TestClock.adjust("10 millis")
 		browser.openTab("https://elsewhere.example/", true, "Today")
 		browser.run({ _tag: "ToggleFolderCollapsed", id: outer })
 		yield* publish
@@ -94,6 +94,13 @@ it("narrows the rows as it is searched, says when nothing matches, and opens the
 		Effect.gen(function* () {
 			const { folder, mail } = yield* readingFolder(browser)
 			yield* rest(app, folder)
+			// The arrows move the light, round the ends.
+			const lit = (at: number) => Locator.attr("id", `fp-row-${at}`)
+			yield* play.keydown(search, "ArrowDown")
+			yield* play.expect(lit(1)).toHaveAttribute("aria-selected", "true")
+			yield* play.keydown(search, "ArrowUp")
+			yield* play.keydown(search, "ArrowUp")
+			yield* play.expect(lit(2)).toHaveAttribute("aria-selected", "true")
 			yield* play.type(search, "zzz")
 			yield* publish
 			yield* play.expect(Locator.text("No tabs matching that search 🤔")).toExist()
@@ -156,5 +163,14 @@ it("opens the folder from the header's stand-in under the card", () =>
 			yield* publish
 			expect(browser.state().overlay).toBeNull()
 			expect(browser.state().folders.find((each) => each.id === folder)?.collapsed).toBe(false)
+			// Collapsed and previewed again, it goes with the sidebar when that is hidden.
+			browser.run({ _tag: "ToggleFolderCollapsed", id: folder })
+			yield* TestClock.adjust(200)
+			yield* publish
+			yield* rest(app, folder)
+			expect(browser.state().overlay?._tag).toBe("FolderPreview")
+			browser.runUserAction("ToggleSidebar", "Ui")
+			yield* publish
+			expect(browser.state().overlay).toBeNull()
 		}),
 	))
