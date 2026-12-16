@@ -304,7 +304,7 @@ export const BrowserState = Schema.Struct({
 	 * of Arc's own sites (`ARC_SITE_SEARCHES`).
 	 */
 	siteSearches: Schema.Array(SiteSearch),
-	/** Air Traffic Control: where links from other apps open, by their address (Settings ▸ General ▸ Links). */
+	/** Air Traffic Control: where links from other apps open, by their address (Settings ▸ General ▸ Air Traffic Control). */
 	linkRouting: LinkRouting,
 	/** Whether the palette shows the search engine's suggestions, which it asks before it first does. */
 	searchSuggestions: SearchSuggestions,

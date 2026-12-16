@@ -2,7 +2,7 @@
  * The page's side of Arc's link preview and modified clicks (`link-preview.ts` in `@bark/protocol`): a
  * script each engine runs in every frame before the page's own, in Bark's isolated world
  * (`isolated-page.ts`), whose line to the shell the page's own scripts cannot reach. It tells the shell
- * which link is under the pointer and which keys are held, and hands it the clicks Bark answers itself:
+ * which link is under the pointer and which keys are held, that a person typed or sent a form there, and hands it the clicks Bark answers itself:
  * ⇧ (Peek), ⌥ (Split View) and ⌥⌘ (Little Arc). Chromium would open a window for a ⇧-click and download a
  * ⌥-click's link, and WebKit likewise, so those clicks are kept from the page's engine once the page has
  * left them alone. It takes only a mouse's click whose press it saw on the same link, held the same, a
@@ -83,6 +83,22 @@ export const installLinks = () => (post: Post) => {
 	}
 	window.addEventListener("keydown", pressed, true)
 	window.addEventListener("keyup", pressed, true)
+	// A person's key (not a modifier held for a click) or a form sent, once a document: what the tab does
+	// from then on is theirs, not a redirect's (`Gesture`). A page's own script can send a form, never a key.
+	let gestured = false
+	const gesture = () => {
+		if (gestured) return
+		gestured = true
+		post("link", { _tag: "Gesture" })
+	}
+	window.addEventListener(
+		"keydown",
+		(event) => {
+			if (event.isTrusted && !/^(Shift|Alt|Meta|Control)$/.test(event.key)) gesture()
+		},
+		true,
+	)
+	window.addEventListener("submit", gesture, true)
 	// The pointer left the frame, or the frame the window.
 	document.addEventListener(
 		"mouseout",

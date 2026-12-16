@@ -3,6 +3,7 @@ import {
 	DEFAULT_SEARCH_ENGINE,
 	isSearchTemplate,
 	resolveInput,
+	resolvesToAddress,
 	SEARCH_ENGINES,
 	SearchEngine,
 	searchEngineLabel,
@@ -119,5 +120,14 @@ describe("searchEngineLabel", () => {
 				SearchEngine.cases.Custom.make({ template: "https://Search.Example.org/?q=%s" }),
 			),
 		).toBe("search.example.org")
+	})
+})
+
+describe("resolvesToAddress", () => {
+	it("tells an address typed from a search, even one that names a site", () => {
+		expect(resolvesToAddress("linear.app", google)).toBe(true)
+		expect(resolvesToAddress("https://linear.app/pricing", google)).toBe(true)
+		expect(resolvesToAddress("linear.app pricing", google)).toBe(false)
+		expect(resolvesToAddress("what is linear", google)).toBe(false)
 	})
 })

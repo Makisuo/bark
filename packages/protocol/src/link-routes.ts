@@ -67,12 +67,85 @@ export const DEFAULT_LINK_ROUTING: LinkRouting = {
 	fallback: LinkDestination.cases.LittleArc.make({}),
 }
 
-/** Both sides as Arc compares them: lower case, without the scheme or a leading `www.`. */
+/** A scheme at the start only: `a://b` inside a pattern's path is part of it. */
+const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//
+/** The ports a scheme has without saying: `example.com:443` is `example.com`. */
+const DEFAULT_PORT = /:(80|443)$/
+
+/** RFC 3492's Bootstring bias, as it adapts after each code point is written. */
+const adaptBias = (delta: number, points: number, first: boolean) => {
+	let scaled = Math.floor(first ? delta / 700 : delta / 2)
+	scaled += Math.floor(scaled / points)
+	let k = 0
+	while (scaled > 455) {
+		scaled = Math.floor(scaled / 35)
+		k += 36
+	}
+	return k + Math.floor((36 * scaled) / (scaled + 38))
+}
+
+const punyDigit = (digit: number) => String.fromCharCode(digit < 26 ? 97 + digit : 22 + digit)
+
+/** A label in punycode (RFC 3492), without its `xn--`. */
+const punycode = (label: string) => {
+	const points = Array.from(label, (char) => char.codePointAt(0) ?? 0)
+	const basic = points.filter((point) => point < 0x80)
+	let output = String.fromCharCode(...basic) + (basic.length > 0 ? "-" : "")
+	let n = 0x80
+	let delta = 0
+	let bias = 72
+	let handled = basic.length
+	while (handled < points.length) {
+		const next = Math.min(...points.filter((point) => point >= n))
+		delta += (next - n) * (handled + 1)
+		n = next
+		for (const point of points) {
+			if (point < n) delta++
+			if (point !== n) continue
+			let q = delta
+			for (let k = 36; ; k += 36) {
+				const t = k <= bias ? 1 : k >= bias + 26 ? 26 : k - bias
+				if (q < t) break
+				output += punyDigit(t + ((q - t) % (36 - t)))
+				q = Math.floor((q - t) / (36 - t))
+			}
+			output += punyDigit(q)
+			bias = adaptBias(delta, handled + 1, handled === basic.length)
+			delta = 0
+			handled++
+		}
+		delta++
+		n++
+	}
+	return output
+}
+
+/**
+ * The host as the engine hands it over, an international one in punycode (`münchen.de` is
+ * `xn--mnchen-3ya.de`), so a route typed either way matches.
+ */
+const asciiHost = (host: string) =>
+	host
+		.split(".")
+		.map((label) =>
+			/^[\x00-\x7f]*$/.test(label) ? label : `xn--${punycode(label.normalize("NFC").toLowerCase())}`,
+		)
+		.join(".")
+
+/**
+ * Both sides as Arc compares them, lower case, without the scheme or a leading `www.`, and as the address
+ * is: without a user name and password (`meet.google.com@evil.example` is `evil.example`'s), a default
+ * port or a trailing dot on the host, and with an international host in punycode.
+ */
 const normalized = (url: string) => {
 	const lower = url.trim().toLowerCase()
-	const scheme = lower.indexOf("://")
-	const rest = scheme === -1 ? lower : lower.slice(scheme + 3)
-	return rest.startsWith("www.") ? rest.slice(4) : rest
+	const scheme = SCHEME.exec(lower)
+	const rest = scheme === null ? lower : lower.slice(scheme[0].length)
+	const end = rest.search(/[/?#]/)
+	const authority = end === -1 ? rest : rest.slice(0, end)
+	const path = end === -1 ? "" : rest.slice(end)
+	const host = authority.slice(authority.lastIndexOf("@") + 1).replace(DEFAULT_PORT, "")
+	return asciiHost((host.startsWith("www.") ? host.slice(4) : host).replace(/\.+$/, "")) + path
 }
 
 /** Host and path only: no query, no fragment, no trailing slashes. */
@@ -82,8 +155,8 @@ const pageOf = (normal: string) => {
 }
 
 /**
- * Whether `route` matches `url`, as Arc 1.170 matched the links handed to it: case, the scheme and a
- * leading `www.` never count. "Contains" looks through the whole rest, query and fragment too; "Is equal
+ * Whether `route` matches `url`, as Arc 1.170 matched the links handed to it: case, the scheme, a
+ * leading `www.`, a user name and password, a default port and a trailing dot never count. "Contains" looks through the whole rest, query and fragment too; "Is equal
  * to" compares host and path, so `example.com/a` equals `http://www.example.com/a/?x#y` but not
  * `example.com/a/b`. A route with no text matches nothing.
  */
@@ -133,23 +206,34 @@ export const routedProfile = (
  */
 export const LINK_REDIRECT_GRACE_MS = 2_000
 
+/** How long after it opens a tab may be routed at all, whether or not its first page ever loads. */
+export const LINK_REDIRECT_LIMIT_MS = 10_000
+
 /**
- * A tab opened from another app or typed in a new tab, still on its way to its first page: when that page
- * finished loading (`settledAt`, `null` while it loads).
+ * A tab opened from another app or typed in a new tab, on its way to its first page: when it opened
+ * (`openedAt`), and when that page finished loading (`settledAt`, `null` while it loads). The shell ends
+ * the watch at once on a person's press, key or form sent in the page, and on a load that failed: what
+ * comes after is theirs, not a redirect's.
  */
 export interface LinkRedirectWatch {
+	readonly openedAt: number
 	readonly settledAt: number | null
 }
 
-/** Whether a watched tab is still on its way, or within the grace after its first page loaded. */
+/**
+ * Whether a watched tab may still be routed: on its way, or within the grace after its first page loaded,
+ * and never past `LINK_REDIRECT_LIMIT_MS` from when it opened.
+ */
 export const stillRedirecting = (watch: LinkRedirectWatch, now: number) =>
-	watch.settledAt === null || now - watch.settledAt <= LINK_REDIRECT_GRACE_MS
+	now - watch.openedAt <= LINK_REDIRECT_LIMIT_MS &&
+	(watch.settledAt === null || now - watch.settledAt <= LINK_REDIRECT_GRACE_MS)
 
 /**
- * Validated route text, trimmed: `null` when there is none, or too much. A route keeps what the user typed,
- * scheme and all; matching ignores it.
+ * Validated route text, trimmed: `null` when there is none, too much, or nothing left to match once the
+ * scheme and `www.` are gone (`https://`, `www.`). A route keeps what the user typed, scheme and all;
+ * matching ignores it.
  */
 export const keptLinkRouteText = (text: string) => {
 	const trimmed = text.trim()
-	return trimmed === "" || trimmed.length > MAX_LINK_ROUTE_TEXT ? null : trimmed
+	return trimmed.length > MAX_LINK_ROUTE_TEXT || normalized(trimmed) === "" ? null : trimmed
 }

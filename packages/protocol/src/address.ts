@@ -135,3 +135,10 @@ export const resolveInput = (input: string, engine: SearchEngine): string => {
 	}
 	return searchUrl(engine, text)
 }
+
+/**
+ * Whether what was typed opened as an address rather than a search: `linear.app pricing` is a search, even
+ * though the search's own address has `linear.app` in it.
+ */
+export const resolvesToAddress = (input: string, engine: SearchEngine) =>
+	resolveInput(input, engine) !== searchUrl(engine, input.trim())

@@ -266,7 +266,8 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	UpdatedRouteText: { value: Schema.String },
 	ClickedRouteMatch: { match: LinkRouteMatch },
 	ClickedRouteDestination: { to: Schema.String },
-	ClickedAddRoute: {},
+	/** `to`: where the route opens, as the row shows it: a profile picked and since gone is the most recent. */
+	ClickedAddRoute: { to: Schema.String },
 	ClickedRemoveRoute: { id: Schema.String },
 	ClickedMoveRoute: { id: Schema.String, up: Schema.Boolean },
 	ClickedLinkFallback: { to: Schema.String },
@@ -550,6 +551,7 @@ const LinkRows = (h: H, browser: BrowserState, model: SettingsModel): Array<Chil
 		...routeProfiles(browser).map((each) => ({ value: each.id, label: each.name })),
 		{ value: "LittleArc", label: "Little Arc" },
 	]
+	// Keyed by route, so a row moved up or down keeps the button that moved it focused.
 	const routeRow = (route: LinkRoute, index: number) =>
 		Row(
 			h,
@@ -574,7 +576,7 @@ const LinkRows = (h: H, browser: BrowserState, model: SettingsModel): Array<Chil
 					.on("click", SettingsMessage.ClickedRemoveRoute({ id: route.id }))
 					.children("Remove"),
 			],
-		)
+		).key(`route-${route.id}`)
 	return [
 		Row(
 			h,
@@ -613,12 +615,12 @@ const LinkRows = (h: H, browser: BrowserState, model: SettingsModel): Array<Chil
 					.value(draft.text)
 					.on("input", ({ value }) => SettingsMessage.UpdatedRouteText({ value }))
 					.on("keydown", ({ key, composing }) =>
-						key === "Enter" && !composing ? SettingsMessage.ClickedAddRoute() : undefined,
+						key === "Enter" && !composing ? SettingsMessage.ClickedAddRoute({ to }) : undefined,
 					),
 				h.button
 					.class("settings-button", "primary")
 					.disabled(full || keptLinkRouteText(draft.text) === null)
-					.on("click", SettingsMessage.ClickedAddRoute())
+					.on("click", SettingsMessage.ClickedAddRoute({ to }))
 					.children("Add Route"),
 			),
 			Segmented(h, "New route opens in", destinations, to, (value) =>
@@ -630,7 +632,7 @@ const LinkRows = (h: H, browser: BrowserState, model: SettingsModel): Array<Chil
 				.children(
 					full
 						? `There’s room for ${MAX_LINK_ROUTES} routes; remove one to add another.`
-						: "Routes are checked from the top: the first that matches a link from another app, or an address typed in a new tab, says where it opens.",
+						: "Routes are checked from the top: the first that matches a link from another app, or an address typed in a new tab, says where it opens. A redirect on the way to a tab's first page is routed too; a Little Arc's is not.",
 				),
 		),
 	]
@@ -2630,8 +2632,8 @@ export const SettingsNoDeps = SettingsDef.make({
 		UpdatedRouteText: ($, { value }) => $.evolve({ routeDraft: { ...$.model.routeDraft, text: value } }),
 		ClickedRouteMatch: ($, { match }) => $.evolve({ routeDraft: { ...$.model.routeDraft, match } }),
 		ClickedRouteDestination: ($, { to }) => $.evolve({ routeDraft: { ...$.model.routeDraft, to } }),
-		ClickedAddRoute: ($) => {
-			const { match, text, to } = $.model.routeDraft
+		ClickedAddRoute: ($, { to }) => {
+			const { match, text } = $.model.routeDraft
 			const kept = keptLinkRouteText(text)
 			if (kept === null) return $.model
 			return $.evolve({ routeDraft: { ...EMPTY_ROUTE, match, to } }).run(

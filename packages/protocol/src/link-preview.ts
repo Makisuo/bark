@@ -29,11 +29,14 @@ export const NO_LINK_KEYS: LinkKeys = { shift: false, alt: false, meta: false, c
  * a link with keys Bark answers itself (⇧, ⌥, ⌥⌘), and the script took the click from the engine, so the
  * shell opens it either way: as Bark answers it, or as the engine would have (`linkDefaultOf`). BOUNDARY:
  * the native host passes it on as it came; the shell decodes it. `top`: said from the page's top frame,
- * not an iframe's (absent, as from an iframe).
+ * not an iframe's (absent, as from an iframe). `Gesture`: a person pressed a key in the page, or a form
+ * in it was sent, once a document: a tab on its way to its first page (Air Traffic Control's redirect watch)
+ * is the person's from then on.
  */
 export const LinkReport = Schema.TaggedUnion({
 	Hover: { url: Schema.String, keys: LinkKeys, top: Schema.optional(Schema.Boolean) },
 	Click: { url: Schema.String, keys: LinkKeys, top: Schema.optional(Schema.Boolean) },
+	Gesture: {},
 })
 export type LinkReport = typeof LinkReport.Type
 

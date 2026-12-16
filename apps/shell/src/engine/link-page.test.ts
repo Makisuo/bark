@@ -19,6 +19,7 @@ interface FakeEvent extends Held {
 	readonly detail?: number
 	readonly pointerType?: string
 	readonly timeStamp?: number
+	readonly key?: string
 }
 /** How a click's press went, where it differs from the click: none, held otherwise, or long before. */
 interface Press {
@@ -122,6 +123,10 @@ const frame = ({ sub = false }: { readonly sub?: boolean } = {}) => {
 		move: (target: Node | null, held?: Held) => fire("window", "mousemove", mouse(target, held)),
 		key: (held: Held) => fire("window", "keydown", mouse(null, held)),
 		keyUp: (held: Held) => fire("window", "keyup", mouse(null, held)),
+		/** A person's key, as the engine makes it (trusted), or a script's. */
+		typed: (key: string, isTrusted = true) =>
+			fire("window", "keydown", { ...mouse(null), key, isTrusted }),
+		submit: () => fire("window", "submit", {}),
 		leave: () => fire("document", "mouseout", { relatedTarget: null }),
 		blur: () => fire("window", "blur", {}),
 		/** A mouse's click on `target`, pressed there a moment before as it is held, unless `press` says. */
@@ -159,6 +164,21 @@ const frame = ({ sub = false }: { readonly sub?: boolean } = {}) => {
 const none = { shift: false, alt: false, meta: false, ctrl: false }
 
 describe("installLinks", () => {
+	it("says once that a person typed or sent a form, never for a script's key or a modifier held", () => {
+		const page = frame()
+		page.typed("a", false)
+		page.typed("Shift")
+		page.typed("Meta")
+		expect(page.payloads()).toEqual([])
+		page.typed("a")
+		page.typed("b")
+		page.submit()
+		expect(page.payloads()).toEqual([{ _tag: "Gesture" }])
+		const form = frame()
+		form.submit()
+		expect(form.payloads()).toEqual([{ _tag: "Gesture" }])
+	})
+
 	it("says whether it speaks from the page's top frame or an iframe's", () => {
 		for (const sub of [false, true]) {
 			const page = frame({ sub })

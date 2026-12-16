@@ -1,4 +1,5 @@
 import { LinkDestination, type ProfileId, ShellCommand } from "@bark/protocol"
+import { Channel } from "@bark/protocol/channels"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect } from "effect"
@@ -42,6 +43,17 @@ const workProfile = (browser: Browser["Service"]) =>
 		yield* publish
 		return { first, work: work.id }
 	})
+
+/** Links from other apps open in a tab, not a Little Arc: the tabs Air Traffic Control watches. */
+const inTabs = (browser: Browser["Service"]) =>
+	browser.run(
+		ShellCommand.cases.SetLinkRouteFallback.make({
+			destination: LinkDestination.cases.MostRecent.make({}),
+		}),
+	)
+
+/** The page of the tab on screen, as the memory engine names it. */
+const shownPage = (browser: Browser["Service"]) => browser.contentsOf(browser.activeTabId()!)!.id
 
 const routeTo = (browser: Browser["Service"], text: string, id: ProfileId) =>
 	browser.run(
@@ -298,3 +310,124 @@ it("adds, orders and removes routes in Settings, and keeps them after a restart"
 				}),
 		},
 	))
+
+it("moves a link once: a redirect back to the first route's profile stays where it was moved", () => {
+	const { inbox, run } = withLinks(({ memory }, browser) =>
+		Effect.gen(function* () {
+			const { first, work } = yield* workProfile(browser)
+			// Each route sends the other's redirect back: the app to Work, its sign-in to the first profile.
+			routeTo(browser, "app.example", work)
+			routeTo(browser, "login.example", first)
+			inTabs(browser)
+			yield* publish
+			inbox.deliver("https://app.example/")
+			yield* publishUntil("Work on screen", () => browser.state().activeProfileId === work)
+			memory.emit({ _tag: "Commit", id: shownPage(browser), url: "https://login.example/" })
+			yield* publishUntil(
+				"the first profile on screen",
+				() => browser.state().activeProfileId === first,
+			)
+			expect(shownUrl(browser)).toBe("https://login.example/")
+			// Signed in, the page goes back to the app: the tab a redirect was moved to is not watched.
+			memory.emit({ _tag: "Commit", id: shownPage(browser), url: "https://app.example/home" })
+			yield* publish
+			yield* publish
+			expect(browser.state().activeProfileId).toBe(first)
+			expect(shownUrl(browser)).toBe("https://app.example/home")
+		}),
+	)
+	return run()
+})
+
+it("routes what was typed only as an address, never a search that names the site", () => {
+	const { run } = withLinks((_, browser) =>
+		Effect.gen(function* () {
+			const { first, work } = yield* workProfile(browser)
+			routeTo(browser, "linear.app", work)
+			yield* publish
+			browser.run(ShellCommand.cases.OpenTab.make({ input: "linear.app pricing" }))
+			yield* publish
+			expect(browser.state().activeProfileId).toBe(first)
+			expect(shownUrl(browser)).toMatch(/^https:\/\/www\.google\.com\/search\?q=linear\.app/)
+			browser.run(ShellCommand.cases.OpenTab.make({ input: "linear.app" }))
+			expect(browser.state().activeProfileId).toBe(work)
+		}),
+	)
+	return run()
+})
+
+it("stops watching a tab on a person's press, key or form, and on a failed load", () => {
+	const { inbox, run } = withLinks(({ memory }, browser) =>
+		Effect.gen(function* () {
+			const { first, work } = yield* workProfile(browser)
+			routeTo(browser, "linear.app", work)
+			inTabs(browser)
+			yield* publish
+			const opened = (url: string) =>
+				Effect.gen(function* () {
+					inbox.deliver(url)
+					yield* publishUntil(url, () => shownUrl(browser) === url)
+					return shownPage(browser)
+				})
+			const stays = (id: number, url: string) =>
+				Effect.gen(function* () {
+					memory.emit({ _tag: "Commit", id, url })
+					yield* publish
+					yield* publish
+					expect(browser.state().activeProfileId).toBe(first)
+					expect(shownUrl(browser)).toBe(url)
+				})
+			// Clicked 1.5 seconds in, before the page had loaded: the person's link, not a redirect.
+			const pressedIn = yield* opened("https://mail.example/pressed")
+			yield* TestClock.adjust(1_500)
+			memory.emit({
+				_tag: "Pressed",
+				id: pressedIn,
+				shift: false,
+				alt: false,
+				meta: false,
+				ctrl: false,
+			})
+			yield* stays(pressedIn, "https://linear.app/acme/pressed")
+			// A key in the page, or a form sent, said by Bark's own link script.
+			const typedIn = yield* opened("https://mail.example/typed")
+			memory.emit({ _tag: "Message", id: typedIn, channel: Channel.link, payload: { _tag: "Gesture" } })
+			yield* stays(typedIn, "https://linear.app/acme/typed")
+			// Its first load failed: nothing is on its way.
+			const failed = yield* opened("https://mail.example/failed")
+			memory.emit({ _tag: "Failed", id: failed, message: "net::ERR_NAME_NOT_RESOLVED", code: -105 })
+			yield* stays(failed, "https://linear.app/acme/failed")
+		}),
+	)
+	return run()
+})
+
+it("keeps a redirect moved to another profile out of the first profile's history", () => {
+	const { inbox, run } = withLinks(({ memory }, browser) =>
+		Effect.gen(function* () {
+			const { first, work } = yield* workProfile(browser)
+			routeTo(browser, "linear.app", work)
+			inTabs(browser)
+			yield* publish
+			inbox.deliver("https://mail.example/track?to=history")
+			yield* publishUntil(
+				"the tracker's tab",
+				() => shownUrl(browser) === "https://mail.example/track?to=history",
+			)
+			memory.emit({ _tag: "Commit", id: shownPage(browser), url: "https://linear.app/acme/history" })
+			yield* publishUntil("Work on screen", () => browser.state().activeProfileId === work)
+			browser.run(ShellCommand.cases.SelectProfile.make({ id: first }))
+			yield* publish
+			// The palette has the profile's history.
+			browser.runUserAction("NewTab", "Ui")
+			yield* publish
+			const sent = memory.commands.findLast(
+				(command) => command.op === "message" && command.channel === Channel.history,
+			)
+			const history = JSON.stringify(sent !== undefined && "payload" in sent ? sent.payload : null)
+			expect(history).toContain("https://mail.example/track?to=history")
+			expect(history).not.toContain("https://linear.app/acme/history")
+		}),
+	)
+	return run()
+})

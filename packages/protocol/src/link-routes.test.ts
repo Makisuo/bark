@@ -4,6 +4,7 @@ import {
 	externalLinkDestination,
 	keptLinkRouteText,
 	LINK_REDIRECT_GRACE_MS,
+	LINK_REDIRECT_LIMIT_MS,
 	LinkDestination,
 	type LinkRoute,
 	linkRouteFor,
@@ -56,6 +57,32 @@ describe("linkRouteMatches", () => {
 			expect(linkRouteMatches(equals, url)).toBe(true)
 		expect(linkRouteMatches(equals, "https://example.com/atc-eq/more")).toBe(false)
 		expect(linkRouteMatches(route("Equals", "example.com"), "https://example.com/")).toBe(true)
+	})
+
+	it("reads the host as the address does: no user name, default port or trailing dot, and punycode", () => {
+		const meet = route("Contains", "meet.google.com")
+		expect(linkRouteMatches(meet, "https://meet.google.com@evil.example/abc")).toBe(false)
+		expect(linkRouteMatches(meet, "https://user:pw@meet.google.com/abc")).toBe(true)
+		expect(linkRouteMatches(meet, "https://meet.google.com:443/abc")).toBe(true)
+		const equals = route("Equals", "example.com/a")
+		expect(linkRouteMatches(equals, "https://example.com.:443/a")).toBe(true)
+		expect(linkRouteMatches(equals, "http://example.com:80/a")).toBe(true)
+		expect(linkRouteMatches(equals, "https://example.com:8443/a")).toBe(false)
+		// The engine hands over an international host in punycode; a route may be typed either way.
+		expect(linkRouteMatches(route("Contains", "münchen.de"), "https://xn--mnchen-3ya.de/")).toBe(true)
+		expect(linkRouteMatches(route("Equals", "MÜNCHEN.de"), "https://www.xn--mnchen-3ya.de/")).toBe(true)
+		for (const [typed, ascii] of [
+			["bücher.example", "xn--bcher-kva.example"],
+			["例え.テスト", "xn--r8jz45g.xn--zckzah"],
+			["日本語.jp", "xn--wgv71a119e.jp"],
+		] as const)
+			expect(linkRouteMatches(route("Equals", typed), `https://${ascii}/`)).toBe(true)
+	})
+
+	it("takes a scheme only at the start of the text", () => {
+		const nested = route("Contains", "example.com/go?to=https://other.example")
+		expect(linkRouteMatches(nested, "https://example.com/go?to=https://other.example/x")).toBe(true)
+		expect(linkRouteMatches(nested, "https://other.example/")).toBe(false)
 	})
 
 	it("matches nothing with no text", () => {
@@ -125,9 +152,22 @@ describe("routedProfile", () => {
 
 describe("stillRedirecting", () => {
 	it("watches a tab until its first page loads, and for the grace after", () => {
-		expect(stillRedirecting({ settledAt: null }, 50_000)).toBe(true)
-		expect(stillRedirecting({ settledAt: 1_000 }, 1_000 + LINK_REDIRECT_GRACE_MS)).toBe(true)
-		expect(stillRedirecting({ settledAt: 1_000 }, 1_001 + LINK_REDIRECT_GRACE_MS)).toBe(false)
+		expect(stillRedirecting({ openedAt: 0, settledAt: null }, 5_000)).toBe(true)
+		expect(stillRedirecting({ openedAt: 0, settledAt: 1_000 }, 1_000 + LINK_REDIRECT_GRACE_MS)).toBe(true)
+		expect(stillRedirecting({ openedAt: 0, settledAt: 1_000 }, 1_001 + LINK_REDIRECT_GRACE_MS)).toBe(
+			false,
+		)
+	})
+
+	it("stops watching a tab whose first page never loads, past the limit", () => {
+		expect(stillRedirecting({ openedAt: 1_000, settledAt: null }, 1_000 + LINK_REDIRECT_LIMIT_MS)).toBe(
+			true,
+		)
+		expect(stillRedirecting({ openedAt: 1_000, settledAt: null }, 1_001 + LINK_REDIRECT_LIMIT_MS)).toBe(
+			false,
+		)
+		// A page that loads late has the grace only while the limit lasts.
+		expect(stillRedirecting({ openedAt: 0, settledAt: 9_500 }, 10_500)).toBe(false)
 	})
 })
 
@@ -135,6 +175,10 @@ describe("keptLinkRouteText", () => {
 	it("keeps what was typed, trimmed, and none of nothing or a page's worth", () => {
 		expect(keptLinkRouteText("  https://Linear.app ")).toBe("https://Linear.app")
 		expect(keptLinkRouteText("   ")).toBeNull()
+		// Nothing would be left to match.
+		expect(keptLinkRouteText("https://")).toBeNull()
+		expect(keptLinkRouteText("www.")).toBeNull()
+		expect(keptLinkRouteText("https://www.")).toBeNull()
 		expect(keptLinkRouteText("a".repeat(MAX_LINK_ROUTE_TEXT + 1))).toBeNull()
 	})
 })

@@ -19,6 +19,7 @@ export {
 	SearchEngine,
 	type SearchEngineName,
 	searchEngineLabel,
+	resolvesToAddress,
 	searchUrl,
 } from "./address.ts"
 export {

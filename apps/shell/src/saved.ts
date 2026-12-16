@@ -418,7 +418,7 @@ const decodeLinkRoute = Schema.decodeUnknownOption(LinkRoute)
 const decodeLinkDestination = Schema.decodeUnknownOption(LinkDestination)
 
 /**
- * Air Traffic Control's routes (Settings ▸ General ▸ Links), for every profile. Before any is saved, Arc's
+ * Air Traffic Control's routes (Settings ▸ General ▸ Air Traffic Control), for every profile. Before any is saved, Arc's
  * own: Google Meet in a tab, the rest in a Little Arc; once saved, a route removed stays removed.
  */
 export const savedLinkRouting = {
