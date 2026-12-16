@@ -17,14 +17,15 @@ import { switchedHistory, webAddress } from "./web-address.ts"
 import {
 	alwaysInWebKit,
 	alwaysSiteOf,
+	askedSiteOf,
 	bothEngines,
 	engineOf,
+	noSiteEngines,
 	savedSiteEngines,
-	type SiteEngineChoices,
+	type SiteEngines,
 	toggledEngine,
 	widevineOffer,
 } from "./site-engines.ts"
-import { siteOf as registrableSiteOf } from "./link-sites.ts"
 import {
 	ACTIONS,
 	actionSupported,
@@ -550,11 +551,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Where each site opened when both engines shared the window, from before each profile kept its own
 		 * (`Profile.siteEngines`): the default profile starts from it until it saves its own.
 		 */
-		const sharedSiteEngines: SiteEngineChoices = hybrid
+		const sharedSiteEngines: SiteEngines = hybrid
 			? savedSiteEngines.read(
 					yield* storage.load(join(userData, savedSiteEngines.name), savedSiteEngines.readable),
 				)
-			: new Map()
+			: noSiteEngines
 
 		const layoutText = yield* storage.load(layoutFile, savedLayout.readable)
 		const drawnButtons = desktop.drawsWindowButtons
@@ -1036,7 +1037,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const siteEngine = (page: URL): EngineName =>
 			hybrid
-				? engineOf(profile.siteEngines, page.href, bothEngines)
+				? engineOf(profile.siteEngines.choices, page.href, bothEngines)
 				: chromiumSites.has(page.origin)
 					? "Chromium"
 					: "WebKit"
@@ -1046,7 +1047,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const engineForAddress = (owner: Profile, input: string): EngineName => {
 			const url = webAddress(input)
-			return url ? engineOf(owner.siteEngines, url.href, bothEngines) : "Chromium"
+			return url ? engineOf(owner.siteEngines.choices, url.href, bothEngines) : "Chromium"
 		}
 		/** Keeps the profile's choices of engine in its own folder; the Private profile keeps none. */
 		const saveSiteEngines = (owner: Profile) => {
@@ -1079,9 +1080,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}
 			const open = shownTab()
 			if (hybrid && open) {
-				// Put in Chromium by the person, the tab is not asked to leave it again.
+				// Put in Chromium by the person, the tab is not asked to leave it again while on the site.
 				if (usesChromium(open)) keptInChromium.delete(open)
-				else keptInChromium.add(open)
+				else keptInChromium.set(open, askedSiteOf(url.href))
 				switchPage(open, url.href)
 			}
 		}
@@ -1118,22 +1119,40 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** The sites answered Not now, by profile, which are not asked about again until Bark restarts. */
 		const notNow = new Set<string>()
 		const notNowKey = (owner: Profile, site: string) => `${owner.id} ${site}`
-		/** Tabs the person opened in Chromium themselves (Open in Chromium): their failures ask nothing. */
-		const keptInChromium = new WeakSet<OpenTab>()
-		/** Where a tab's media was as it left Chromium for WebKit, for its page there to go on from. */
-		const resumeAt = new Map<TabId, number>()
+		/**
+		 * Tabs the person opened in Chromium themselves (Open in Chromium), by the site they were on: their
+		 * failures there ask nothing, and a site they go on to asks again.
+		 */
+		const keptInChromium = new WeakMap<OpenTab, string>()
+		const keptOnSite = (open: OpenTab) => keptInChromium.get(open) === askedSiteOf(urlOf(open))
+		/**
+		 * Where a tab's media was as it left Chromium for WebKit, and the page it was on, for that page in
+		 * WebKit to go on from. It goes as the tab goes to another page, stays in Chromium, or closes.
+		 */
+		const resumeAt = new Map<TabId, { readonly url: string; readonly position: number }>()
 		/** Whether the tab is still on the site its question is about, in Chromium. */
 		const askStands = (open: OpenTab, ask: EngineAsk) =>
 			usesChromium(open) && alwaysSiteOf(urlOf(open)) === ask.site
-		/** The shown tab's question, for its prompt; `null` when it has none, or none that still stands. */
+		/** Drops the questions whose tab has gone, or left the site or Chromium. */
+		const pruneEngineAsks = () => {
+			for (const [tab, ask] of engineAsks) {
+				const open = tabs.get(tab)
+				if (open === undefined || !askStands(open, ask)) engineAsks.delete(tab)
+			}
+		}
+		/**
+		 * The question of a tab on screen, for its prompt: the focused tab's, else another split pane's, so a
+		 * pane's failure is asked about while it shows; `null` when none has a question that still stands.
+		 */
 		const engineAskShown = (): EnginePrompt | null => {
-			const shown = shownTab()
+			const focused = shownTab()
+			const onScreen = [focused, ...shownIdsOf(profile).map((id) => tabs.get(id))]
+			const shown = onScreen.find((open) => {
+				const ask = open === undefined ? undefined : engineAsks.get(open.id)
+				return open !== undefined && ask !== undefined && askStands(open, ask)
+			})
 			const ask = shown === undefined ? undefined : engineAsks.get(shown.id)
 			if (shown === undefined || ask === undefined) return null
-			if (!askStands(shown, ask)) {
-				engineAsks.delete(shown.id)
-				return null
-			}
 			const owner = shown.profile
 			// The Private profile's WebKit pages run no extensions (`docs/extensions.md`).
 			const staying = owner.session.extensions
@@ -1150,13 +1169,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * asks nothing; and a tab asks once.
 		 */
 		const widevineFailed = (open: OpenTab, origin: string) => {
-			if (!hybrid || !usesChromium(open) || unloading.has(open.id) || keptInChromium.has(open)) return
+			if (!hybrid || !usesChromium(open) || unloading.has(open.id) || keptOnSite(open)) return
 			const url = urlOf(open)
 			const site = alwaysSiteOf(url)
-			const registrable = registrableSiteOf(url)
-			if (site === "" || registrable === null || registrableSiteOf(origin) !== registrable) return
+			// The frame that saw it is the tab's own site's, by the key Always and Not Now go by.
+			if (site === "" || askedSiteOf(origin) !== askedSiteOf(url)) return
 			if (engineAsks.has(open.id) || notNow.has(notNowKey(open.profile, site))) return
-			const offer = widevineOffer(open.profile.siteEngines, url, open.profile)
+			const offer = widevineOffer(open.profile.siteEngines.choices, url, open.profile)
 			if (offer === "None") return
 			lastEngineAsk += 1
 			engineAsks.set(open.id, {
@@ -1174,7 +1193,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					? (clock.currentTimeMillisUnsafe() - open.mediaAt) / 1000
 					: 0
 				const position = media.position + playedSince * media.rate
-				if (position > 0) resumeAt.set(open.id, position)
+				if (position > 0) resumeAt.set(open.id, { url: urlOf(open), position })
 			}
 			keptInChromium.delete(open)
 			switchPage(open, urlOf(open))
@@ -1193,6 +1212,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (open !== undefined && askStands(open, ask))
 				Match.value(answer).pipe(
 					Match.when("NotNow", () => void notNow.add(notNowKey(open.profile, ask.site))),
+					// Pressed away from, as a click meant for the page may be: it closes, and asks again.
+					Match.when("Dismiss", () => {}),
 					Match.when("Once", () => openInWebKit(open)),
 					Match.when("Always", () => {
 						// Kept for the profile, and only where it was offered.
@@ -2487,6 +2508,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const syncPrompt = () => {
 			if (tearingDown()) return
+			pruneEngineAsks()
 			const shown = shownTab()
 			const signing = shown !== undefined && signIns.first(shown.id) !== undefined
 			const waiting = shown !== undefined && prompts.first(shown.id) !== undefined
@@ -3151,6 +3173,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			})
 			// Out of the map first: the extensions' `removeTab` below calls back into this.
 			tabs.delete(id)
+			engineAsks.delete(id)
+			resumeAt.delete(id)
 			if (groupOf(id))
 				groups = groups.flatMap((group) => {
 					if (!group.tabs.includes(id)) return [group]
@@ -4123,6 +4147,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					unloading.delete(open.id)
 					resting.delete(open.id)
 					pendingSwitches.delete(open)
+					// The page stays in Chromium: its media goes on there.
+					resumeAt.delete(open.id)
 					return false
 				},
 			})
@@ -4181,6 +4207,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 									),
 								)
 							remember(open, url, "", false)
+							// Media to go on with is for the page it was playing on.
+							if (resumeAt.get(open.id)?.url !== url) resumeAt.delete(open.id)
 							// A new document: the last one's requests and its Allow Once go with it.
 							prompts.forget(open.id)
 							syncPrompt()
@@ -6007,7 +6035,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					),
 					{
 						// The default profile starts from the choices all profiles shared before it kept its own.
-						onNone: () => (meta.id === DEFAULT_PROFILE_ID ? sharedSiteEngines : new Map()),
+						onNone: () => (meta.id === DEFAULT_PROFILE_ID ? sharedSiteEngines : noSiteEngines),
 						onSome: (text) => savedSiteEngines.read(text),
 					},
 				),
@@ -6297,9 +6325,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			open.mediaAt = clock.currentTimeMillisUnsafe()
 			// A page opened in WebKit as its protected media failed goes on from where it was in Chromium.
 			const resume = resumeAt.get(open.id)
-			if (resume !== undefined && !usesChromium(open) && report.value.duration !== null) {
+			if (
+				resume !== undefined &&
+				!usesChromium(open) &&
+				urlOf(open) === resume.url &&
+				report.value.duration !== null
+			) {
 				resumeAt.delete(open.id)
-				seekMedia(open.id, resume)
+				seekMedia(open.id, resume.position)
 			}
 			publish()
 		})

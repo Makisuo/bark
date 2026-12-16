@@ -55,24 +55,31 @@ Cra's `ProtectedMediaSites`.
   licence worked in the frame, or every key of every open session of those keys `internal-error`. Nothing
   else counts, since WebKit would not fix it: a licence server that never answers, answers late, or refuses
   with a 403 or for the viewer's country (the page hands the module no licence); a session the page closes
-  itself (another title, a preview cut short, SoundCloud trying the next track); an `update` refused as
-  `InvalidStateError` (the session was closed already) or given an empty response, or refused after a
-  licence worked; `output-restricted` keys (HDCP, which WebKit cannot play either), and an HD session
-  restricted beside a usable SD one; keys only asked for, as fingerprinting scripts do, or that no element
-  plays. Chromium tells of a response its module cannot read as a `TypeError`, so that one counts. A
+  itself (another title, a preview cut short, SoundCloud trying the next track); an `update` refused other
+  than as a `TypeError`, which is how Chromium tells of a response its module cannot read
+  (`InvalidStateError` for a session closed already, `NotSupportedError`, `QuotaExceededError`), given no
+  response or an empty one, or refused after a licence worked; `output-restricted` keys (HDCP, which WebKit
+  cannot play either), and an HD session restricted beside a usable SD one; keys only asked for, as
+  fingerprinting scripts do, or that no element plays. A player that hands the module a licence server's
+  error body (a geo-block, an expired subscription, too many streams) is refused as a `TypeError` too, and
+  asks: asking moves nothing, and the person says Not Now. A
   playback tells once, with the frame's origin, through the media player's binding (`widevine` there,
   `bark:widevine` to the shell). The wrappers are Proxies of the native functions, with their names,
   lengths and source text, and the page's own promise from `update` is left unhandled for the page.
 - **Asking, not moving** (`widevineFailed` in `browser.ts`): any page can call the binding, so the shell
   decodes what it hears (`WidevineFailure`) and only ever asks. A word from a frame of another site than
   the tab's (the tab navigated meanwhile, or an embed), from a tab the person put in Chromium themselves
-  (Open in Other Engine), or about a site they keep in Chromium, asks nothing. Otherwise the tab asks, under
-  its address like a permission prompt, once it is the tab shown and nothing else is over it: a tab in the
-  background or under the find bar, a palette or a sheet waits, and the question is dropped when the tab
-  leaves the site. "films.example couldn't play in Chromium. Open this page in WebKit?", with **Always
-  for films.example**, **Not Now** and **This Time**; the buttons are armed half a second after it shows,
-  so a click a page lured to where the card appears answers nothing, and Escape or a press outside is Not
-  Now. A tab asks once. Not Now asks no more about the site in that profile until Bark restarts.
+  (Open in Other Engine) while it is on that site, or about a site they keep in Chromium, asks nothing.
+  Otherwise the tab asks, under the address like a permission prompt, once it is on screen (the focused
+  tab, or a split pane beside it) and nothing else is over it: a tab in the background or under the find
+  bar, a palette or a sheet waits, and the question is dropped when the tab leaves the site. "films.example
+  couldn't play in Chromium. Open this page in WebKit?", that the page reloads so anything unsaved on it is
+  lost, with **Always for films.example**, **Not Now** and **This Time**. The buttons are armed half a
+  second after it shows, so a click a page lured to where the card appears answers nothing. A press outside
+  the card, which may be a click meant for the page (Play, Retry) as the card came up under it, only closes
+  it, and the next failure asks again; Not Now, or Escape, asks no more about the site in that profile
+  until Bark restarts. Sites are told apart as Always keeps them (below), for the frame's site, Not Now
+  and the card's words alike.
 - **What stays in Chromium**: WebKit pages run only the extensions Bark carries over to them, Dark Reader
   and uBlock Origin Lite, on macOS 15.4 or later, in a profile that keeps its data
   ([extensions](extensions.md)); the Private profile's WebKit pages run none. The question names the
@@ -81,12 +88,17 @@ Cra's `ProtectedMediaSites`.
 - **This Time and Always**: the tab's page opens again in WebKit at its address, in its place, with the
   site's cookies, which both engines share through the profile's store (`hybrid.ts`), so it arrives signed
   in, and its media goes on from where it was (the last position the player reported, plus the time played
-  since, sought once WebKit's page tells of its media). This Time keeps nothing. Always keeps the site in
-  WebKit, by its registrable domain (`films.co.uk` for `player.films.co.uk`: the host's last two labels, or
-  three under a country's second-level domain, as `siteOf` in `link-sites.ts` takes it; Bark has no public
-  suffix list, so Always on a site under a rarer suffix, such as `github.io`, keeps all of that suffix's
-  sites in WebKit), or under a listed service's entry, in the
-  profile's own `site-engines.json`, of at most 500 sites; other tabs of the site go to WebKit when Bark
+  since, sought once WebKit's page at the same address tells of its media; a page that goes elsewhere
+  first, stays in Chromium with "Leave this site?", or closes, is sought nowhere). This Time keeps nothing.
+  Always keeps the site in WebKit (`askedSiteOf`), by its registrable domain (`films.co.uk` for
+  `player.films.co.uk`: the host's last two labels, or three under a country's second-level domain), or by
+  its whole host where Bark cannot tell that domain is one site's: under shared hosting (`github.io`,
+  `pages.dev`, `myshopify.com`, `amazonaws.com` and the like, listed in `site-engines.ts`) and under a
+  two-letter country domain whose second label is not one countries register under (`school.sch.uk`,
+  `player.films.de`). With no public suffix list, a narrower key only asks again, where a wider one would
+  move other people's sites. A listed service is kept under its entry. It is kept in the profile's own
+  `site-engines.json`, of at most 500 sites, where those Always kept go before those chosen by hand (the
+  file lists them under `asked`); other tabs of the site go to WebKit when Bark
   opens their page again (woken, or an address typed). The choice is the profile's: another profile still
   asks, and the Private profile keeps nothing, so it offers This Time only. So does a mixed site (below),
   and a page of a site that already opens in WebKit but is in Chromium (a tab open before its site was

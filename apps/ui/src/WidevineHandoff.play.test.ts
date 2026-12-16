@@ -41,6 +41,23 @@ const answer = (browser: Browser, reply: EnginePromptAnswer) => {
 	browser.run({ _tag: "AnswerEnginePrompt", id: question.id, answer: reply })
 }
 
+/** A film's report of its media, `position` seconds in. */
+const film = (position: number) => ({
+	title: "Film",
+	artist: "",
+	album: "",
+	artwork: null,
+	playing: false,
+	canPlay: true,
+	canPause: true,
+	canPrevious: false,
+	canNext: false,
+	position,
+	duration: 6000,
+	rate: 1,
+	video: true,
+})
+
 const opened = (browser: Browser, url: string, select = true) =>
 	Effect.gen(function* () {
 		const tab = browser.openTab(url, select, "Today")
@@ -303,6 +320,94 @@ it("asks nothing of a word from another site, or of a tab the person opened in C
 				yield* publish
 				yield* publish
 				expect(browser.state().overlay).toBeNull()
+				// Kept in Chromium on Netflix only: the tab gone on to another site asks there.
+				browser.run({ _tag: "NavigateTab", id: netflix, input: "https://films.example/watch/9" })
+				yield* publishUntil(
+					"the tab on the film's site",
+					() =>
+						browser.state().tabs.find((each) => each.id === netflix)?.url ===
+						"https://films.example/watch/9",
+				)
+				expect(engineOf(browser.state())).toBe("Chromium")
+				say(browser, chromium, netflix, refused("https://films.example"))
+				yield* publishUntil("the question on the next site", () => asked(browser))
+			}),
+		"Hybrid",
+	))
+
+it("goes on with the media of the page it left Chromium on, and of no page after", () =>
+	withBrowserPlay(
+		({ chromium, memory }, browser) =>
+			Effect.gen(function* () {
+				const tab = yield* opened(browser, "https://www.youtube.com/watch?v=film")
+				const page = browser.contentsOf(tab)
+				if (page === undefined) throw new Error("YouTube's tab has no page")
+				chromium.emit({ _tag: "Message", id: page.id, channel: Channel.media, payload: film(42) })
+				say(browser, chromium, tab, { reason: "KeysFailed", origin: "https://www.youtube.com" })
+				yield* publishUntil("the question", () => asked(browser))
+				answer(browser, "Once")
+				yield* publishUntil("the page in WebKit", () => engineOf(browser.state()) === "WebKit")
+				// Before its media tells of itself, the page in WebKit goes on to another film by itself.
+				const inWebKit = browser.contentsOf(tab)
+				if (inWebKit === undefined) throw new Error("The tab has no page in WebKit")
+				const other = "https://www.youtube.com/watch?v=other"
+				memory.emit({ _tag: "Commit", id: inWebKit.id, url: other })
+				yield* publishUntil(
+					"the other film",
+					() => browser.state().tabs.find((each) => each.id === tab)?.url === other,
+				)
+				expect(engineOf(browser.state())).toBe("WebKit")
+				memory.emit({ _tag: "Message", id: inWebKit.id, channel: Channel.media, payload: film(0) })
+				yield* publish
+				expect(memory.commands.some((command) => command.op === "mediaSeek")).toBe(false)
+			}),
+		"Hybrid",
+	))
+
+it("keeps Always to one site under shared hosting, and takes no word from a neighbour there", () =>
+	withBrowserPlay(
+		({ chromium }, browser) =>
+			Effect.gen(function* () {
+				const alice = yield* opened(browser, "https://alice.github.io/films/1")
+				say(browser, chromium, alice, refused("https://bob.github.io"))
+				yield* publish
+				yield* publish
+				expect(browser.state().overlay).toBeNull()
+				say(browser, chromium, alice, refused("https://alice.github.io"))
+				yield* publishUntil("the question", () => asked(browser))
+				expect(browser.state().enginePrompt).toMatchObject({ site: "alice.github.io", always: true })
+				answer(browser, "Always")
+				yield* publishUntil("the page in WebKit", () => engineOf(browser.state()) === "WebKit")
+				yield* opened(browser, "https://bob.github.io/")
+				expect(engineOf(browser.state())).toBe("Chromium")
+				yield* opened(browser, "https://alice.github.io/films/2")
+				expect(engineOf(browser.state())).toBe("WebKit")
+			}),
+		"Hybrid",
+	))
+
+it("closes the question at a press away from it, and asks again, and asks of a split pane on screen", () =>
+	withBrowserPlay(
+		({ chromium }, browser) =>
+			Effect.gen(function* () {
+				const right = yield* opened(browser, "https://films.example/watch/1")
+				const left = yield* opened(browser, "https://news.example/")
+				browser.run({ _tag: "SplitWithTab", id: right, side: "Right" })
+				yield* publish
+				browser.run({ _tag: "SelectTab", id: left })
+				yield* publish
+				expect(browser.state().activeTabId).toBe(left)
+				expect(browser.state().splits[0]?.tabs).toContain(right)
+				// The pane beside the focused one is on screen: its failure is asked about now.
+				say(browser, chromium, right, refused("https://films.example"))
+				yield* publishUntil("the question of the pane", () => asked(browser))
+				expect(browser.state().enginePrompt?.site).toBe("films.example")
+				// A press outside, as a click meant for the page, only closes it.
+				answer(browser, "Dismiss")
+				yield* publishUntil("no question", () => !asked(browser))
+				expect(engineOf(browser.state())).toBe("Chromium")
+				say(browser, chromium, right, refused("https://films.example"))
+				yield* publishUntil("the question again", () => asked(browser))
 			}),
 		"Hybrid",
 	))
@@ -320,18 +425,32 @@ it("names the extensions that won't run in WebKit, and offers a mixed site this 
 			yield* shell.state(asking([]))
 			yield* play.expect(prompt).toHaveText(/youtube\.com couldn't play in Chromium/)
 			yield* play.expect(frame).toBeAbsent()
+			yield* play.expect(prompt).toHaveText(/It reloads, so anything unsaved on the page is lost\./)
 			yield* play.expect(button(/^Always for/)).toBeAbsent()
 			yield* shell.state(asking(["1Password"]))
-			yield* play.expect(frame).toHaveText("1Password won't run there.")
+			yield* play
+				.expect(frame)
+				.toHaveText("It reloads, so anything unsaved on the page is lost. 1Password won't run there.")
 			yield* shell.state(asking(["1Password", "Grammarly"]))
-			yield* play.expect(frame).toHaveText("1Password and Grammarly won't run there.")
+			yield* play
+				.expect(frame)
+				.toHaveText(
+					"It reloads, so anything unsaved on the page is lost. 1Password and Grammarly won't run there.",
+				)
 			yield* shell.state(asking(["1Password", "Grammarly", "Honey", "Wappalyzer"], true))
-			yield* play.expect(frame).toHaveText("1Password, Grammarly and 2 more won't run there.")
+			yield* play
+				.expect(frame)
+				.toHaveText(
+					"It reloads, so anything unsaved on the page is lost. 1Password, Grammarly and 2 more won't run there.",
+				)
 			yield* play.expect(button("Always for youtube.com")).toExist()
-			// Not Now, which opens nothing, is answered with Escape before the card's buttons are armed.
+			// A press outside, which may be a click meant for the page, only closes it; Escape, as the Not
+			// Now button, asks no more. Neither opens anything, so both are taken before the buttons are armed.
 			yield* play.expect(button("Not Now")).toHaveAttribute("disabled")
+			yield* play.click(Locator.attr("class", "site-backdrop"))
 			yield* play.keydown("document", "Escape")
 			expect(shell.sent).toEqual([
+				{ _tag: "AnswerEnginePrompt", id: EnginePromptId.make("1"), answer: "Dismiss" },
 				{ _tag: "AnswerEnginePrompt", id: EnginePromptId.make("1"), answer: "NotNow" },
 			])
 		}),

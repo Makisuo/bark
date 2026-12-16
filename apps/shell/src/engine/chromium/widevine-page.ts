@@ -16,9 +16,10 @@
  * - a licence server that never answers, answers late or refuses with a 403 or for the viewer's country:
  *   the page hands the module no licence, and the session is left or closed unanswered;
  * - a session the page closes itself (another title, a preview cut short, a player reloading);
- * - an `update` refused as `InvalidStateError` (the session was closed already) or given an empty response
- *   (a player that passes on a failed request's empty body), or refused after a licence worked in the
- *   frame. Chromium tells of a response the module refuses as a `TypeError`, so that one counts;
+ * - an `update` refused other than as a `TypeError`, which is how Chromium tells of a response its module
+ *   cannot read: `InvalidStateError` (the session was closed already), `NotSupportedError` and
+ *   `QuotaExceededError` are no refused licence; nor is an `update` given no response, or an empty one (a
+ *   player that passes on a failed request's empty body), or refused after a licence worked in the frame;
  * - `output-restricted` keys (HDCP), which WebKit cannot play either, and an HD session restricted beside a
  *   usable SD one;
  * - keys only asked for (fingerprinting scripts) or that no element plays.
@@ -83,9 +84,8 @@ export const installWidevine = (keySystems: ReadonlyArray<string>) => (post: Pos
 			})
 		)
 	}
-	/** A refusal of the module's own, not of a closed session. */
-	const refusedByModule = (reason: Error) =>
-		!(reason instanceof DOMException && reason.name === "InvalidStateError")
+	/** A licence the module could not take: Chromium rejects `update` with a `TypeError` for it. */
+	const refusedByModule = (reason: Error) => reason instanceof TypeError
 
 	// Known by its own key system: Shaka Player gets its access from `navigator.mediaCapabilities`, never
 	// from `requestMediaKeySystemAccess`.
@@ -142,8 +142,16 @@ export const installWidevine = (keySystems: ReadonlyArray<string>) => (post: Pos
 		apply: (target, self: MediaKeySession, args: [BufferSource]) => {
 			const updated = target.apply(self, args)
 			const known = sessions.get(self)
-			// An empty response was no licence: the page had none to give.
-			if (known === undefined || args[0].byteLength === 0) return updated
+			// A page's script can call it with nothing, or with null: the native call rejects that itself.
+			const response: BufferSource | null | undefined = args[0]
+			// No response, or an empty one, was no licence: the page had none to give.
+			if (
+				known === undefined ||
+				response === undefined ||
+				response === null ||
+				response.byteLength === 0
+			)
+				return updated
 			// The page gets a promise of its own, so a refusal it does not handle is still unhandled for it.
 			return new Promise<void>((resolve, reject) =>
 				updated.then(

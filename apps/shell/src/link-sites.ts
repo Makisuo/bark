@@ -36,7 +36,7 @@ export const linksIn = (argv: ReadonlyArray<string>): Array<string> =>
 	argv.filter((each) => !each.startsWith("-") && isWebLink(each))
 
 /** The labels countries put under their own domain for others to register under (`co.uk`, `com.au`). */
-const COUNTRY_SECOND_LEVEL: ReadonlySet<string> = new Set([
+export const COUNTRY_SECOND_LEVEL: ReadonlySet<string> = new Set([
 	"co",
 	"com",
 	"net",

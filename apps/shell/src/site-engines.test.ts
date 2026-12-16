@@ -2,16 +2,23 @@ import { describe, expect, it } from "vitest"
 import {
 	alwaysInWebKit,
 	alwaysSiteOf,
+	askedSiteOf,
 	bothEngines,
 	defaultEngineOf,
 	engineOf,
 	isMixedSite,
+	noSiteEngines,
 	savedSiteEngines,
 	SITE_CHOICES_LIMIT,
+	type SiteEngineChoices,
 	siteOf,
 	toggledEngine,
 	widevineOffer,
 } from "./site-engines.ts"
+
+/** The choices once the person moved the address's site, from choices all made by hand. */
+const toggled = (choices: SiteEngineChoices, url: string) =>
+	toggledEngine({ choices, asked: new Set() }, url).choices
 
 describe("Site engines", () => {
 	it.each([
@@ -66,18 +73,18 @@ describe("Site engines", () => {
 	it("keeps a choice for Prime Video apart from Amazon's shop", () => {
 		expect(siteOf("https://www.amazon.com/gp/video/detail/1")).toBe("amazon.com/gp/video")
 		expect(siteOf("https://www.amazon.com/dp/B0X")).toBe("amazon.com")
-		const chromium = toggledEngine(new Map(), "https://www.amazon.com/gp/video/detail/1")
+		const chromium = toggled(new Map(), "https://www.amazon.com/gp/video/detail/1")
 		expect(engineOf(chromium, "https://www.amazon.com/gp/video", bothEngines)).toBe("Chromium")
 		expect(engineOf(chromium, "https://www.amazon.co.uk/gp/video", bothEngines)).toBe("WebKit")
-		const shop = toggledEngine(new Map(), "https://www.amazon.com/dp/B0X")
+		const shop = toggled(new Map(), "https://www.amazon.com/dp/B0X")
 		expect(engineOf(shop, "https://www.amazon.com/s?k=tv", bothEngines)).toBe("WebKit")
 		expect(engineOf(shop, "https://www.amazon.com/gp/video", bothEngines)).toBe("WebKit")
 	})
 
 	it("keeps a choice for a single name or an address, and for no other address under it", () => {
-		const local = toggledEngine(new Map(), "http://localhost:8123/")
+		const local = toggled(new Map(), "http://localhost:8123/")
 		expect(engineOf(local, "http://localhost:9000/page", bothEngines)).toBe("WebKit")
-		const ip = toggledEngine(new Map(), "http://127.0.0.1:8123/")
+		const ip = toggled(new Map(), "http://127.0.0.1:8123/")
 		expect(engineOf(ip, "http://127.0.0.1/", bothEngines)).toBe("WebKit")
 		expect(engineOf(new Map([["0.0.1", "WebKit"]]), "http://127.0.0.1/", bothEngines)).toBe("Chromium")
 		expect(engineOf(new Map([["com", "WebKit"]]), "https://example.com/", bothEngines)).toBe("Chromium")
@@ -85,52 +92,60 @@ describe("Site engines", () => {
 
 	it("keeps a choice under the listed entry the page falls under", () => {
 		expect(siteOf("https://play.max.com/")).toBe("max.com")
-		const max = toggledEngine(new Map(), "https://play.max.com/")
+		const max = toggled(new Map(), "https://play.max.com/")
 		expect(engineOf(max, "https://www.max.com/", bothEngines)).toBe("Chromium")
 		// Deezer's player is `www.deezer.com` alone: a choice for the rest of Deezer leaves it be.
-		const deezer = toggledEngine(toggledEngine(new Map(), "https://deezer.com/"), "https://deezer.com/")
+		const deezer = toggled(toggled(new Map(), "https://deezer.com/"), "https://deezer.com/")
 		expect(engineOf(deezer, "https://deezer.com/", bothEngines)).toBe("Chromium")
 		expect(engineOf(deezer, "https://www.deezer.com/en/", bothEngines)).toBe("WebKit")
 	})
 
 	it("keeps a choice either way, and a listed site moved back to WebKit goes back to its default", () => {
-		const webKit = toggledEngine(new Map(), "https://example.com")
+		const webKit = toggled(new Map(), "https://example.com")
 		expect(engineOf(webKit, "https://example.com", bothEngines)).toBe("WebKit")
-		const back = toggledEngine(webKit, "https://example.com")
+		const back = toggled(webKit, "https://example.com")
 		expect(engineOf(back, "https://example.com", bothEngines)).toBe("Chromium")
 		// Taken back to Chromium, the site is kept there: its Widevine failing moves it no more.
 		expect(back.get("example.com")).toBe("Chromium")
-		const chromium = toggledEngine(new Map(), "https://www.netflix.com")
+		const chromium = toggled(new Map(), "https://www.netflix.com")
 		expect(engineOf(chromium, "https://www.netflix.com", bothEngines)).toBe("Chromium")
 		expect(engineOf(chromium, "https://netflix.com", bothEngines)).toBe("Chromium")
 		expect(engineOf(chromium, "http://netflix.com:8080", bothEngines)).toBe("Chromium")
-		expect(toggledEngine(chromium, "https://www.netflix.com").size).toBe(0)
-		expect(toggledEngine(new Map(), "about:blank").size).toBe(0)
+		expect(toggled(chromium, "https://www.netflix.com").size).toBe(0)
+		expect(toggled(new Map(), "about:blank").size).toBe(0)
 	})
 
 	it("opens a site whose rule names an engine the platform lacks in the engine it has", () => {
-		const webKit = toggledEngine(new Map(), "https://example.com")
+		const webKit = toggled(new Map(), "https://example.com")
 		// A Chromium-only platform (Windows): a chosen WebKit site and a DRM site both open in Chromium.
 		expect(engineOf(webKit, "https://example.com", ["Chromium"])).toBe("Chromium")
 		expect(engineOf(new Map(), "https://www.netflix.com", ["Chromium"])).toBe("Chromium")
 		// A WebKit-only platform: every site opens in WebKit, whatever its rule says.
-		const chromium = toggledEngine(new Map(), "https://www.netflix.com")
+		const chromium = toggled(new Map(), "https://www.netflix.com")
 		expect(engineOf(chromium, "https://www.netflix.com", ["WebKit"])).toBe("WebKit")
 		expect(engineOf(new Map(), "https://example.com", ["WebKit"])).toBe("WebKit")
 	})
 
 	it("reads back what it writes and starts empty from anything else", () => {
-		const choices = toggledEngine(new Map(), "https://example.com")
-		expect(savedSiteEngines.read(savedSiteEngines.write(choices))).toEqual(choices)
-		expect(savedSiteEngines.read(undefined).size).toBe(0)
-		expect(savedSiteEngines.read('{"sites":{"https://a.com":"Gecko"}}').size).toBe(0)
+		const engines = alwaysInWebKit(
+			toggledEngine(noSiteEngines, "https://example.com"),
+			"https://films.example/",
+		)
+		expect(savedSiteEngines.read(savedSiteEngines.write(engines))).toEqual(engines)
+		// A file from before Always was told apart: every choice in it was made by hand.
+		expect(savedSiteEngines.read('{"sites":{"a.com":"WebKit"}}')).toEqual({
+			choices: new Map([["a.com", "WebKit"]]),
+			asked: new Set(),
+		})
+		expect(savedSiteEngines.read(undefined).choices.size).toBe(0)
+		expect(savedSiteEngines.read('{"sites":{"https://a.com":"Gecko"}}').choices.size).toBe(0)
 		expect(savedSiteEngines.readable("{")).toBe("Unreadable")
 	})
 })
 
 describe("Widevine that fails", () => {
-	const kept = toggledEngine(toggledEngine(new Map(), "https://kept.example"), "https://kept.example")
-	const chosen = toggledEngine(new Map(), "https://chosen.example")
+	const kept = toggled(toggled(new Map(), "https://kept.example"), "https://kept.example")
+	const chosen = toggled(new Map(), "https://chosen.example")
 
 	const keptSubdomain = new Map([["soundcloud.com", "Chromium" as const]])
 
@@ -164,24 +179,65 @@ describe("Widevine that fails", () => {
 	it("keeps Always for the registrable domain, every page of it", () => {
 		expect(alwaysSiteOf("https://player.films.co.uk/watch")).toBe("films.co.uk")
 		expect(alwaysSiteOf("https://www.amazon.com/gp/video/x")).toBe("amazon.com/gp/video")
-		const moved = alwaysInWebKit(new Map(), "https://m.www.soundcloud.com/a/b")
+		const moved = alwaysInWebKit(noSiteEngines, "https://m.www.soundcloud.com/a/b").choices
 		expect([...moved.keys()]).toEqual(["soundcloud.com"])
 		expect(engineOf(moved, "https://soundcloud.com/", bothEngines)).toBe("WebKit")
 		expect(engineOf(moved, "https://api.soundcloud.com/", bothEngines)).toBe("WebKit")
 		expect(engineOf(moved, "https://example.com/", bothEngines)).toBe("Chromium")
 		// Taken back from Site Controls, it stays in Chromium and asks no more.
-		const back = toggledEngine(moved, "https://soundcloud.com/")
+		const back = toggled(moved, "https://soundcloud.com/")
 		expect(engineOf(back, "https://soundcloud.com/", bothEngines)).toBe("Chromium")
 		expect(widevineOffer(back, "https://soundcloud.com/", { private: false })).toBe("None")
 	})
 
-	it("keeps at most so many choices, the oldest going first", () => {
-		let choices = new Map([["first.example", "Chromium" as const]]) as ReturnType<typeof alwaysInWebKit>
+	it("keeps Always for one host under shared hosting or a country domain it cannot tell apart", () => {
+		for (const [url, site] of [
+			["https://alice.github.io/films/", "alice.github.io"],
+			["https://shop.myshopify.com/", "shop.myshopify.com"],
+			["https://films.pages.dev/", "films.pages.dev"],
+			["https://bucket.s3.amazonaws.com/x", "bucket.s3.amazonaws.com"],
+			["https://www.school.sch.uk/", "school.sch.uk"],
+			["https://player.films.de/", "player.films.de"],
+			["https://www.films.de/", "films.de"],
+			["https://player.films.co.uk/", "films.co.uk"],
+			["https://player.films.com/", "films.com"],
+			["https://example.com./watch", "example.com"],
+			["https://player.example.com./", "example.com"],
+			["http://127.0.0.1:8123/", "127.0.0.1"],
+			["http://localhost/", "localhost"],
+			["file:///film.html", ""],
+		] as const)
+			expect(askedSiteOf(url), url).toBe(site)
+		const alice = alwaysInWebKit(noSiteEngines, "https://alice.github.io/").choices
+		expect(engineOf(alice, "https://alice.github.io/films/", bothEngines)).toBe("WebKit")
+		expect(engineOf(alice, "https://bob.github.io/", bothEngines)).toBe("Chromium")
+		expect(alwaysSiteOf("https://example.com./")).toBe("example.com")
+	})
+
+	it("keeps at most so many choices, those Always kept going before those made by hand", () => {
+		let engines = toggledEngine(noSiteEngines, "https://chosen.example/")
+		// One past the limit, with the choice made by hand.
 		for (let site = 0; site < SITE_CHOICES_LIMIT; site++)
-			choices = alwaysInWebKit(choices, `https://site${site}.example/`)
-		expect(choices.size).toBe(SITE_CHOICES_LIMIT)
-		expect(choices.has("first.example")).toBe(false)
-		expect(choices.get(`site${SITE_CHOICES_LIMIT - 1}.example`)).toBe("WebKit")
+			engines = alwaysInWebKit(engines, `https://site${site}.example/`)
+		expect(engines.choices.size).toBe(SITE_CHOICES_LIMIT)
+		expect(engines.choices.get("chosen.example")).toBe("WebKit")
+		expect(engines.choices.has("site0.example")).toBe(false)
+		expect(engines.asked.has("site0.example")).toBe(false)
+		expect(engines.choices.get(`site${SITE_CHOICES_LIMIT - 1}.example`)).toBe("WebKit")
+		// Moving a site by hand keeps the cap, and makes the choice the person's.
+		engines = toggledEngine(engines, "https://site1.example/")
+		expect(engines.asked.has("site1.example")).toBe(false)
+		engines = toggledEngine(engines, "https://another.example/")
+		expect(engines.choices.size).toBe(SITE_CHOICES_LIMIT)
+		expect(engines.choices.get("another.example")).toBe("WebKit")
+		expect(engines.choices.get("site1.example")).toBe("Chromium")
+		expect(engines.choices.has("site2.example")).toBe(false)
+		// With only choices made by hand, the oldest goes.
+		let byHand = noSiteEngines
+		for (let site = 0; site <= SITE_CHOICES_LIMIT; site++)
+			byHand = toggledEngine(byHand, `https://hand${site}.example/`)
+		expect(byHand.choices.size).toBe(SITE_CHOICES_LIMIT)
+		expect(byHand.choices.has("hand0.example")).toBe(false)
 	})
 
 	it("knows the mixed sites", () => {

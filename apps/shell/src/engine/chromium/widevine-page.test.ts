@@ -16,10 +16,10 @@ class DOMException extends Error {
 
 /**
  * A frame with just enough Encrypted Media Extensions for the script, running the same self-contained
- * source Chromium's pages get. A licence of "good" makes a usable key, "malformed" is refused as a
- * `TypeError`, as Chromium refuses one the module cannot read, an empty response is a `TypeError` before the
- * module, and any other licence the module refuses; a closed session refuses everything as
- * `InvalidStateError`.
+ * source Chromium's pages get. A licence of "good" makes a usable key, "unsupported" and "quota" are
+ * refused as `NotSupportedError` and `QuotaExceededError`, and any other the module refuses as Chromium
+ * does one it cannot read, with a `TypeError`; no response, or an empty one, is a `TypeError` before the
+ * module, and a closed session refuses everything as `InvalidStateError`.
  */
 const frame = (keySystems: ReadonlyArray<string> = WIDEVINE_KEY_SYSTEMS) => {
 	const posts: Array<readonly [string, { readonly reason: string; readonly origin: string }]> = []
@@ -44,16 +44,18 @@ const frame = (keySystems: ReadonlyArray<string> = WIDEVINE_KEY_SYSTEMS) => {
 		request(messageType = "license-request") {
 			this.emit("message", { messageType })
 		}
-		update(licence: string | Uint8Array) {
+		update(licence?: string | Uint8Array | null) {
 			this.native = this.isClosed
 				? Promise.reject(new DOMException("closed", "InvalidStateError"))
-				: licence instanceof Uint8Array
+				: licence === undefined || licence === null || licence instanceof Uint8Array
 					? Promise.reject(new TypeError("The response parameter is empty."))
 					: licence === "good"
 						? Promise.resolve().then(() => this.statuses("usable"))
-						: licence === "malformed"
-							? Promise.reject(new TypeError("not a JSON Web Key Set"))
-							: Promise.reject(new DOMException("refused", "NotSupportedError"))
+						: licence === "unsupported"
+							? Promise.reject(new DOMException("unsupported", "NotSupportedError"))
+							: licence === "quota"
+								? Promise.reject(new DOMException("quota", "QuotaExceededError"))
+								: Promise.reject(new TypeError("not a licence"))
 			return this.native
 		}
 		statuses(...statuses: Array<string>) {
@@ -207,8 +209,9 @@ describe("Widevine that fails, in a Chromium frame", () => {
 		expect(page.reasons()).toEqual(["KeysFailed"])
 	})
 
-	// Finding 6: a session closed already, an empty response, and a refusal once a licence worked.
-	it("says nothing of InvalidStateError, an empty response, or a refusal after a licence worked", async () => {
+	// Finding 6: a session closed already, other refusals than a licence's, no response or an empty one, and
+	// a refusal once a licence worked.
+	it("says nothing of a refusal other than a TypeError, no or an empty response, or one after a licence worked", async () => {
 		const page = frame()
 		const closed = await page.play()
 		closed.request()
@@ -217,12 +220,20 @@ describe("Widevine that fails, in a Chromium frame", () => {
 		const empty = await page.play()
 		empty.request()
 		await handled(empty.update(new Uint8Array(0)))
+		// Called with nothing, the wrapper hands the native call its rejection, and throws nothing itself.
+		await handled(empty.update())
+		await handled(empty.update(null))
+		for (const licence of ["unsupported", "quota"]) {
+			const other = await page.play()
+			other.request()
+			await handled(other.update(licence))
+		}
 		await page.settle()
 		expect(page.posts).toEqual([])
 		// A response the module cannot read is its refusal: Chromium tells of it as a TypeError.
 		const malformed = await page.play()
 		malformed.request()
-		await handled(malformed.update("malformed"))
+		await handled(malformed.update("bad"))
 		await page.settle()
 		expect(page.reasons()).toEqual(["Refused"])
 		page.posts.length = 0
@@ -306,6 +317,6 @@ describe("Widevine that fails, in a Chromium frame", () => {
 		session.request()
 		const answer = session.update("bad")
 		expect(answer).not.toBe(session.native)
-		await expect(answer).rejects.toMatchObject({ name: "NotSupportedError" })
+		await expect(answer).rejects.toBeInstanceOf(TypeError)
 	})
 })

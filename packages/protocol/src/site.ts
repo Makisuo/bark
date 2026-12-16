@@ -250,9 +250,11 @@ export type EnginePrompt = typeof EnginePrompt.Type
 
 /**
  * How the person answered: open this page in WebKit (`Once`), and the site's pages from now on in this
- * profile (`Always`), or neither, and do not ask again for the site until Bark restarts (`NotNow`).
+ * profile (`Always`), or neither, and do not ask again for the site until Bark restarts (`NotNow`, the
+ * button or Escape), or only close the question (`Dismiss`, a press outside, which may have been meant for
+ * the page).
  */
-export const EnginePromptAnswer = Schema.Literals(["Once", "Always", "NotNow"])
+export const EnginePromptAnswer = Schema.Literals(["Once", "Always", "NotNow", "Dismiss"])
 export type EnginePromptAnswer = typeof EnginePromptAnswer.Type
 export type Credentials = typeof Credentials.Type
 

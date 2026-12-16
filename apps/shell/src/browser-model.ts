@@ -28,7 +28,7 @@ import type { Decision } from "./permissions.ts"
 import type { BrowserAction, SidebarState } from "@bark/browser-state"
 import { savedLiveFolders, savedPinnedExtensions } from "./saved.ts"
 import type { Pin } from "./pinned-page.ts"
-import type { SiteEngineChoices } from "./site-engines.ts"
+import { noSiteEngines, type SiteEngines } from "./site-engines.ts"
 
 /**
  * A profile while the browser runs: its session with its extensions, its tabs in the sidebar's order,
@@ -70,7 +70,7 @@ export interface Profile extends SidebarState {
 	 * Which engine the sites it chose for open in, with both in the window (`site-engines.ts`), saved to its
 	 * own `site-engines.json`. The Private profile's are its own and in memory only.
 	 */
-	siteEngines: SiteEngineChoices
+	siteEngines: SiteEngines
 	/** Its live folders, above its Pinned tabs, in the sidebar's order. */
 	liveFolders: Array<Omit<LiveFolder, "profile">>
 	/** The pages it visited, newest first, saved to `history.json`. */
@@ -107,7 +107,7 @@ export interface SavedProfile {
 	readonly history: ReadonlyArray<HistoryEntry>
 	readonly mods: ReadonlyArray<SavedMod>
 	readonly boosts: ReadonlyArray<Boost>
-	readonly siteEngines: SiteEngineChoices
+	readonly siteEngines: SiteEngines
 }
 
 /** What the Private profile starts with: nothing. */
@@ -118,7 +118,7 @@ export const NOTHING_SAVED: SavedProfile = {
 	history: [],
 	boosts: [],
 	mods: [],
-	siteEngines: new Map(),
+	siteEngines: noSiteEngines,
 }
 
 /** Where a sleeping tab was in its history, so it wakes with Back and Forward as they were. */

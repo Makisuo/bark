@@ -90,7 +90,14 @@ const Card = (h: H, prompt: Prompt, armed: boolean) => {
 				h.strong.children(prompt.site),
 				" couldn't play in Chromium. Open this page in WebKit?",
 			),
-		staying !== null && h.p.class("prompt-frame").children(staying),
+		// The page loads again there, so what was typed in it and not saved is gone.
+		h.p
+			.class("prompt-frame")
+			.children(
+				staying === null
+					? "It reloads, so anything unsaved on the page is lost."
+					: `It reloads, so anything unsaved on the page is lost. ${staying}`,
+			),
 		// The site's name can be long: Always has a row of its own, over the two short answers.
 		prompt.always &&
 			h.div
@@ -121,11 +128,12 @@ const Card = (h: H, prompt: Prompt, armed: boolean) => {
 
 /**
  * Sends the answer to the question on screen; with none (it closed meanwhile) there is nothing to say. Only
- * Not Now, which opens nothing, is taken before the question is armed.
+ * Not Now and a dismissal, which open nothing, are taken before the question is armed.
  */
 const answer = (model: EnginePromptModel, reply: EnginePromptAnswer) => {
 	const prompt = promptOf(model.browser)
-	return prompt === null || (reply !== "NotNow" && model.armed !== prompt.id)
+	const opensNothing = reply === "NotNow" || reply === "Dismiss"
+	return prompt === null || (!opensNothing && model.armed !== prompt.id)
 		? null
 		: send(ShellCommand.cases.AnswerEnginePrompt.make({ id: prompt.id, answer: reply }))
 }
@@ -147,9 +155,11 @@ const EnginePromptNoDeps = EnginePromptDef.make({
 						waitForExit(SITE_EXIT_MS, EnginePromptMessage.CompletedWaitForExit()),
 					)
 		},
+		// A press outside may be a click meant for the page (Play, Retry) as the card came up under it: it
+		// closes the card, and silences nothing.
 		PressedOutside: ($) => {
-			const notNow = answer($.model, "NotNow")
-			if (notNow !== null) return $.run(notNow)
+			const dismiss = answer($.model, "Dismiss")
+			if (dismiss !== null) return $.run(dismiss)
 			// A press while it animates away is meant for the page: the exit ends now, so the next one lands.
 			return $.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit)
 		},

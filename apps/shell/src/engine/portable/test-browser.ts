@@ -133,7 +133,10 @@ export const withBrowser = <E>(
 		if (options.siteEngines)
 			yield* fs.writeFileString(
 				join(root, savedSiteEngines.name),
-				savedSiteEngines.write(new Map(Object.entries(options.siteEngines))),
+				savedSiteEngines.write({
+					choices: new Map(Object.entries(options.siteEngines)),
+					asked: new Set(),
+				}),
 			)
 		if (options.history)
 			yield* fs.writeFileString(join(root, savedHistory.name), savedHistory.write(options.history))
