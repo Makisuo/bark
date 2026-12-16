@@ -117,6 +117,17 @@ describe("savedLayout", () => {
 		).toEqual([])
 	})
 
+	it("drops a keyword that doesn't decode, or comes twice, without losing the rest of the layout", () => {
+		const docs = '{"name":"Docs","keyword":"rd","template":"https://docs.example/?q=%s","color":null}'
+		const later = '{"name":"Later","keyword":"lt","template":"https://later.example/?q=%s"}'
+		const layout = savedLayout.read(
+			`{"sidebarWidth":321,"sidebarVisible":true,"searchSuggestions":"On","siteSearches":[${docs},${later},${docs}]}`,
+		)
+		expect(layout.sidebarWidth).toBe(321)
+		expect(layout.searchSuggestions).toBe("On")
+		expect(layout.siteSearches.map((each) => each.keyword)).toEqual(["rd"])
+	})
+
 	it("saves memory as usual for a layout saved before Memory Saver, or with a mode this Bark does not know", () => {
 		const base = '"sidebarWidth":300,"sidebarVisible":true'
 		expect(savedLayout.read(`{${base}}`).memorySaver).toBe("Balanced")
@@ -141,7 +152,7 @@ describe("savedPaletteMemory", () => {
 		expect(savedPaletteMemory.read(undefined)).toEqual(EMPTY_PALETTE_MEMORY)
 		expect(savedPaletteMemory.read("{ not json")).toEqual(EMPTY_PALETTE_MEMORY)
 		const memory = {
-			picks: { gh: "https://github.com/" },
+			picks: [{ text: "gh", url: "https://github.com/" }],
 			switches: { "tab-1": [1, 2] },
 			actions: { Reload: 3 },
 		}

@@ -99,6 +99,7 @@ import {
 	clearedSince,
 	forgetHistorySince,
 	addedSiteSearch,
+	asksSuggestionsFor,
 	forgetPage,
 	forgetPicksOf,
 	joinedSiteSearches,
@@ -109,6 +110,7 @@ import {
 	noteSwitch,
 	PaletteMemory,
 	SuggestedSearches,
+	type SearchEngine,
 	PalettePick,
 	type Site,
 	type SitePermission,
@@ -3393,21 +3395,42 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** The engine's suggestions being fetched for the palette's last text, which a newer one stops. */
 		let suggesting: Fiber.Fiber<void> | null = null
+		/** Counts the asks, so an answer to one a newer ask replaced is never sent. */
+		let suggestAsk = 0
+
+		/**
+		 * Whether the palette may send `text` to the engine: suggestions are on, the palette is open to add a
+		 * tab (not beside the page) on a profile that isn't Private, and `text` is a search, not an address
+		 * or a shortcut (`asksSuggestionsFor`). The palette asks only then; this holds whatever it asks.
+		 */
+		const sendsForSuggestions = (text: string, engine: SearchEngine) =>
+			prefs.searchSuggestions === "On" &&
+			!profile.private &&
+			Overlay.guards.Palette(overlay) &&
+			overlay.mode !== "Split" &&
+			asksSuggestionsFor(text, engine, prefs.siteSearches)
 
 		/**
 		 * Asks the search engine what it suggests for the palette's text and sends the palette's view the
-		 * answer, once the user turned suggestions on; the Private profile never sends what it types.
+		 * answer, once the user turned suggestions on; the Private profile never sends what it types. An
+		 * answer is sent only while nothing changed: no newer ask, the same engine, and the palette still
+		 * asking.
 		 */
 		const suggestSearches = (text: string) => {
 			if (suggesting !== null) void runFork(Fiber.interrupt(suggesting))
 			suggesting = null
-			if (prefs.searchSuggestions !== "On" || profile.private || !Overlay.guards.Palette(overlay))
-				return
+			const ask = ++suggestAsk
+			const engine = prefs.searchEngine
+			if (!sendsForSuggestions(text, engine)) return
 			const page = overlayView.page
 			suggesting = runFork(
-				searchSuggest.suggest(prefs.searchEngine, text).pipe(
+				searchSuggest.suggest(engine, text).pipe(
 					Effect.map((suggestions) => {
-						if (Overlay.guards.Palette(overlay) && !profile.private)
+						if (
+							ask === suggestAsk &&
+							prefs.searchEngine === engine &&
+							sendsForSuggestions(text, engine)
+						)
 							page.send(
 								Channel.searchSuggestions,
 								encodeSuggestedSearches({ text, suggestions }),
@@ -6330,7 +6353,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				changePalette(
 					owner,
 					data.range === "AllTime"
-						? { ...owner.palette, picks: {} }
+						? { ...owner.palette, picks: [] }
 						: forgetPicksOf(owner.palette, gone),
 				)
 				if (data.range === "AllTime") {
@@ -6856,7 +6879,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (!fromUi(message)) return
 			// A view that loaded again has nothing yet.
 			updates.reset(page)
-			if (page === overlayView.page) sentHistory = null
+			if (page === overlayView.page) {
+				sentHistory = null
+				sentPalette = null
+			}
 			publish()
 		})
 		// BOUNDARY: what the UI sent, decoded before use.

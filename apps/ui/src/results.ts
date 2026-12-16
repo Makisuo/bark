@@ -26,6 +26,7 @@ import {
 	privateOnScreen,
 	providerControl,
 	recentSwitches,
+	switchesOf,
 	resolveInput,
 	searchEngineLabel,
 	searchUrl,
@@ -422,7 +423,7 @@ export const paletteSections = (
 	const switched = (tab: Tab, score: number | null) =>
 		score === null || context.now === null
 			? score
-			: score + recentSwitches(context.memory.switches[tab.id], context.now) * SWITCH_BOOST
+			: score + recentSwitches(switchesOf(context.memory, tab.id), context.now) * SWITCH_BOOST
 	// Every open tab, the active one too, keeps its page's row from the Archive and the history, so Enter
 	// switches to it; one the text does not match still takes the row of its page that the text does.
 	const offered = new Set(others.map((tab) => tab.id))
@@ -511,7 +512,10 @@ export const paletteSections = (
 					"Search suggestions",
 					Match.value(browser.searchSuggestions).pipe(
 						Match.when("On", () =>
-							(context.suggestions ?? [])
+							(suggestsSearches(browser.searchEngine) && !privateOnScreen(browser)
+								? (context.suggestions ?? [])
+								: []
+							)
 								.filter((each) => each.toLowerCase() !== text.toLowerCase())
 								.map((input) => PaletteItem.Search({ input })),
 						),
@@ -530,7 +534,8 @@ export const paletteSections = (
 					),
 				)
 	const learnedFirst = (sections: Array<PaletteSection>) => [
-		...withLearnedFirst(sections, learned, completion !== null || typed._tag === "Shortcut"),
+		// What was typed as an address or a shortcut keeps Return, as a completion does.
+		...withLearnedFirst(sections, learned, completion !== null || typed._tag !== "Search"),
 		...engineSuggestions,
 	]
 	// A mod can never take Enter away from a search or a built-in action.

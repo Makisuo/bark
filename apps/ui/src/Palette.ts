@@ -13,6 +13,8 @@
  */
 import { styled } from "./presentation.ts"
 import {
+	asksSuggestionsFor,
+	suggestionsUrl,
 	type ActionId,
 	BrowserState,
 	EMPTY_PALETTE_MEMORY,
@@ -218,7 +220,8 @@ const NO_SUGGESTIONS = { text: "", suggestions: [] }
 
 /**
  * The shell asked for the engine's suggestions for `text`, once the user turned them on: narrowed to a
- * scope, opening beside the page, or on the Private profile, none are asked for.
+ * scope, opening beside the page, on the Private profile, or for an address or a shortcut
+ * (`asksSuggestionsFor`), none are asked for.
  */
 const askSuggestions = (browser: BrowserState | null, scope: PaletteScope | null, text: string) =>
 	browser === null ||
@@ -226,7 +229,7 @@ const askSuggestions = (browser: BrowserState | null, scope: PaletteScope | null
 	scope !== null ||
 	paletteModeOf(browser) === "Split" ||
 	privateOnScreen(browser) ||
-	text.trim() === ""
+	!asksSuggestionsFor(text, browser.searchEngine, browser.siteSearches)
 		? []
 		: [send(ShellCommand.cases.SuggestSearches.make({ text }))]
 
@@ -313,6 +316,15 @@ const completionOf = (model: PaletteModel): Completion | null => resultsOf(model
 const itemsOf = (model: PaletteModel) => sectionsOf(model).flatMap((section) => section.items)
 
 /**
+ * The model with its highlight on a row it still has: the list can shrink under it, as when the
+ * suggestions notice is answered or a page leaves the history.
+ */
+const keptHighlight = (model: PaletteModel): PaletteModel => {
+	const highlighted = Math.max(0, Math.min(model.highlighted, itemsOf(model).length - 1))
+	return highlighted === model.highlighted ? model : { ...model, highlighted }
+}
+
+/**
  * What picking the item asks the shell for: typed text opens a tab or navigates the active one, and in
  * Split View (⌃⇧=) both it and a picked tab go beside the active tab. `split` (⌥Return) puts a page or a
  * tab beside the active tab whatever the palette opened for. An extension's row is left to `pick`, which
@@ -385,9 +397,19 @@ const changedBrowserState = PaletteDef.update("ChangedBrowserState", ($, { state
 		const previous = $.model.browser
 		// Suggestions just turned on (the palette's notice) are asked for the text already typed.
 		const turnedOn = previous?.searchSuggestions !== "On" && state.searchSuggestions === "On"
-		const next = $.evolve({ browser: state, now }).run(
-			...(turnedOn ? askSuggestions(state, $.model.scope, $.model.query) : []),
-		)
+		// Another profile's or engine's suggestions are not this one's.
+		const elsewhere =
+			previous === null ||
+			previous.activeProfileId !== state.activeProfileId ||
+			suggestionsUrl(previous.searchEngine, "a") !== suggestionsUrl(state.searchEngine, "a")
+		const next = $.evolve(
+			keptHighlight({
+				...$.model,
+				browser: state,
+				now,
+				suggested: elsewhere ? NO_SUGGESTIONS : $.model.suggested,
+			}),
+		).run(...(turnedOn ? askSuggestions(state, $.model.scope, $.model.query) : []))
 		return hasOverlay(previous, "Palette") &&
 			previous.overlay.mod &&
 			hasOverlay(state, "Palette") &&
@@ -401,6 +423,7 @@ const changedBrowserState = PaletteDef.update("ChangedBrowserState", ($, { state
 		browser: state,
 		now,
 		leaving: null,
+		suggested: NO_SUGGESTIONS,
 		query: mode === "CurrentTab" ? (activeTab(state)?.url ?? "") : "",
 		scope: null,
 		typedBeforeScope: "",
@@ -735,6 +758,10 @@ const fieldKey = (
 	if (composing) return undefined
 	const by = selectionStep(key, event, isMac(model.browser))
 	if (by !== undefined) return PaletteMessage.MovedSelection({ by })
+	// ⌥⌘⌫ deletes the highlighted suggestion, in a scope too; ⌘⌫ and ⌥⌫ edit the text, and ⇧⌘⌫ is Clear
+	// Browsing Data.
+	if (key === "Backspace" && event.alt && event.meta && !event.shift && !event.ctrl)
+		return PaletteMessage.DeletedSuggestion()
 	if (model.scope !== null) {
 		// Backspace on the empty field leaves the scope, giving back what entered it; Escape leaves it too.
 		if (key === "Backspace" && model.query === "" && selectionEnd === 0)
@@ -742,9 +769,6 @@ const fieldKey = (
 		if (key === "Escape") return PaletteMessage.LeftScope({ text: "" })
 	}
 	const plain = !event.shift && !event.ctrl && !event.alt && !event.meta
-	// ⌥⌘⌫ deletes the highlighted suggestion; ⌘⌫ and ⌥⌫ edit the text, and ⇧⌘⌫ is Clear Browsing Data.
-	if (key === "Backspace" && event.alt && event.meta && !event.shift && !event.ctrl)
-		return PaletteMessage.DeletedSuggestion()
 	// Tab narrows to the scope the text offers before it takes a completion, as in Arc.
 	if (model.scope === null && key === "Tab" && plain && offered !== null)
 		return PaletteMessage.EnteredScope({ scope: offered })
@@ -849,9 +873,9 @@ export const PaletteNoDeps = PaletteDef.make({
 	}),
 	update: {
 		ChangedBrowserState: changedBrowserState,
-		ChangedHistory: ($, { history }) => $.evolve({ history }),
-		ChangedPaletteMemory: ($, { memory }) => $.evolve({ memory }),
-		ChangedSuggestions: ($, { suggested }) => $.evolve({ suggested }),
+		ChangedHistory: ($, { history }) => $.evolve(keptHighlight({ ...$.model, history })),
+		ChangedPaletteMemory: ($, { memory }) => $.evolve(keptHighlight({ ...$.model, memory })),
+		ChangedSuggestions: ($, { suggested }) => $.evolve(keptHighlight({ ...$.model, suggested })),
 		UpdatedQuery: ($, { value, inputType }) =>
 			$.evolve({ query: value, completing: !inputType.startsWith("delete"), highlighted: 0 }).run(
 				...askSuggestions($.model.browser, $.model.scope, value),

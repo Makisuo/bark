@@ -377,7 +377,7 @@ it("puts the page picked for the text before first, so Enter opens it again, as 
 			yield* play.expect(highlighted("Bread recipe")).toBeAbsent()
 			yield* shell.paletteMemory({
 				...EMPTY_PALETTE_MEMORY,
-				picks: { recipe: "https://bread.example/" },
+				picks: [{ text: "recipe", url: "https://bread.example/" }],
 			})
 			yield* play.expect(highlighted("Bread recipe")).toExist()
 			const titles = ["Bread recipe", "Soup recipe"]
@@ -428,6 +428,35 @@ it("asks before it shows the engine's suggestions, then lists them for the text 
 			yield* play.expect(Locator.text("green day")).toBeAbsent()
 			yield* play.click(Locator.text("green tea latte"))
 			expect(shell.sent.at(-1)).toEqual({ _tag: "OpenTab", input: "green tea latte" })
+		}),
+	))
+
+it("keeps a row highlighted when answering the notice with Return takes its rows away", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser())
+			yield* play.type(field, "green tea")
+			// Up from the first row wraps to the last: the notice's "Don’t show search suggestions".
+			yield* play.keydown(field, "ArrowUp")
+			yield* play.expect(highlighted("Don’t show search suggestions")).toExist()
+			yield* play.keydown(field, "Enter")
+			expect(shell.sent.at(-1)).toEqual({ _tag: "SetSearchSuggestions", mode: "Off" })
+			yield* shell.state(browser({ searchSuggestions: "Off" }))
+			yield* play.expect(Locator.text("Don’t show search suggestions")).toBeAbsent()
+			yield* play.keydown(field, "Enter")
+			expect(shell.sent.at(-1)?._tag).not.toBe("SetSearchSuggestions")
+		}),
+	))
+
+it("never sends an address, or what passes for one, for suggestions", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser({ searchSuggestions: "On" }))
+			yield* play.type(field, "localhost:3000/admin?token=secret")
+			yield* play.expect(highlighted("localhost:3000/admin?token=secret")).toExist()
+			expect(shell.sent).toEqual([])
 		}),
 	))
 

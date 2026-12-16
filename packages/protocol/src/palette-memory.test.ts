@@ -34,9 +34,20 @@ describe("learned picks", () => {
 	it("keeps the last 500 texts", () => {
 		let memory = EMPTY_PALETTE_MEMORY
 		for (let n = 0; n <= PICKS_KEPT; n++) memory = learnPick(memory, `text ${n}`, `https://${n}.example/`)
-		expect(Object.keys(memory.picks)).toHaveLength(PICKS_KEPT)
+		expect(memory.picks).toHaveLength(PICKS_KEPT)
 		expect(learnedFor(memory, "text 0")).toBeUndefined()
 		expect(learnedFor(memory, `text ${PICKS_KEPT}`)).toBe(`https://${PICKS_KEPT}.example/`)
+	})
+
+	it("keeps a text picked again over others, and a number typed as long as a word", () => {
+		let memory = learnPick(EMPTY_PALETTE_MEMORY, "mail", "https://mail.example/")
+		for (let n = 1; n < PICKS_KEPT; n++) memory = learnPick(memory, `text ${n}`, `https://${n}.example/`)
+		memory = learnPick(memory, "mail", "https://mail.example/")
+		memory = learnPick(memory, "42", "https://example.com/pull/42")
+		memory = learnPick(memory, "one more", "https://one.example/")
+		expect(learnedFor(memory, "mail")).toBe("https://mail.example/")
+		expect(learnedFor(memory, "42")).toBe("https://example.com/pull/42")
+		expect(learnedFor(memory, "text 1")).toBeUndefined()
 	})
 
 	// Cra #779: a deleted suggestion is not boosted if it is visited again.
@@ -62,6 +73,10 @@ describe("switches", () => {
 		expect(recentSwitches(undefined, 0)).toBe(0)
 	})
 
+	it("counts a tab called like an object's own keys from nothing", () => {
+		expect(noteSwitch(EMPTY_PALETTE_MEMORY, "constructor", 5).switches.constructor).toEqual([5])
+	})
+
 	it("forgets the switches of tabs that closed", () => {
 		const memory = noteSwitch(noteSwitch(EMPTY_PALETTE_MEMORY, "a", 1), "b", 2)
 		expect(Object.keys(keepSwitchesOf(memory, new Set(["a"])).switches)).toEqual(["a"])
@@ -74,5 +89,6 @@ describe("action uses", () => {
 		const memory = noteActionUse(noteActionUse(EMPTY_PALETTE_MEMORY, "Reload"), "Reload")
 		expect(actionUses(memory, "Reload")).toBe(2)
 		expect(actionUses(memory, "toString")).toBe(0)
+		expect(actionUses(noteActionUse(memory, "toString"), "toString")).toBe(1)
 	})
 })

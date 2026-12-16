@@ -15,7 +15,7 @@ import {
 	EMPTY_PALETTE_MEMORY,
 	HistoryEntry,
 	isSearchTemplate,
-	keptSiteSearch,
+	addedSiteSearch,
 	MemorySaver,
 	PaletteMemory,
 	SearchEngine,
@@ -50,8 +50,11 @@ const LayoutJson = Schema.fromJsonString(
 		betaUpdates: Schema.optionalKey(Schema.Boolean),
 		/** Missing from a layout saved before the search engine could be chosen: Google. */
 		searchEngine: Schema.optionalKey(SearchEngine),
-		/** Missing from a layout saved before keywords could be added: none. */
-		siteSearches: Schema.optionalKey(Schema.Array(SiteSearch)),
+		/**
+		 * Missing from a layout saved before keywords could be added: none. Each is decoded alone, so one
+		 * edited by hand, or saved by a later Bark, goes without losing the rest of the layout.
+		 */
+		siteSearches: Schema.optionalKey(Schema.Array(Schema.Unknown)),
 		/** A string, so a choice a later Bark added asks again. Missing from a layout saved before: it asks. */
 		searchSuggestions: Schema.optionalKey(Schema.String),
 		/** Off macOS, whether the sidebar draws the window's buttons. Missing from a layout saved before: it does. */
@@ -67,6 +70,22 @@ const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
 const isAppIcon = Schema.is(AppIcon)
 const isMemorySaver = Schema.is(MemorySaver)
 const isSearchSuggestions = Schema.is(SearchSuggestions)
+
+const decodeSiteSearch = Schema.decodeUnknownOption(SiteSearch)
+
+/**
+ * The saved keywords as `AddSiteSearch` keeps them, one by one: one that doesn't decode, or was edited by
+ * hand to search another host, goes; a keyword twice is kept once, and no more than `MAX_SITE_SEARCHES`.
+ */
+const keptSiteSearches = (saved: ReadonlyArray<unknown>): ReadonlyArray<SiteSearch> =>
+	saved.reduce<ReadonlyArray<SiteSearch>>(
+		(kept, each) =>
+			Option.match(decodeSiteSearch(each), {
+				onNone: () => kept,
+				onSome: (search) => addedSiteSearch(kept, search) ?? kept,
+			}),
+		[],
+	)
 const DEFAULT_APP_ICON: AppIcon = "Default"
 
 /** A layout saved before there was a choice had the address bar on top of the page, and keeps it there. */
@@ -113,8 +132,7 @@ export const savedLayout = {
 						: DEFAULT_MEMORY_SAVER,
 				betaUpdates: layout.betaUpdates ?? false,
 				searchEngine: searchEngineOf(layout.searchEngine),
-				// Each kept as `AddSiteSearch` keeps it, so one edited by hand to search another host goes.
-				siteSearches: (layout.siteSearches ?? []).flatMap((each) => keptSiteSearch(each) ?? []),
+				siteSearches: keptSiteSearches(layout.siteSearches ?? []),
 				searchSuggestions:
 					layout.searchSuggestions !== undefined && isSearchSuggestions(layout.searchSuggestions)
 						? layout.searchSuggestions

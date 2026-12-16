@@ -47,7 +47,9 @@ import {
 	type Profile,
 	ProfileId,
 	isSearchTemplate,
+	addedSiteSearch,
 	keptSiteSearch,
+	MAX_SITE_SEARCHES,
 	searchEngineLabel,
 	suggestsSearches,
 	takesWords,
@@ -461,8 +463,16 @@ const SearchRows = (h: H, browser: BrowserState, model: SettingsModel) => {
 
 const EMPTY_KEYWORD = { name: "", keyword: "", template: "" }
 
-/** The keyword being added as it would be kept, or `null` while it cannot be (`keptSiteSearch`). */
-const draftedKeyword = (model: SettingsModel) => keptSiteSearch({ ...model.keywordDraft, color: null })
+/**
+ * The keyword being added as it would be kept, or `null` while it cannot be (`keptSiteSearch`) or there is
+ * no room for another (`MAX_SITE_SEARCHES`), which the shell would ignore.
+ */
+const draftedKeyword = (model: SettingsModel) => {
+	const search = { ...model.keywordDraft, color: null }
+	return addedSiteSearch(shownOf(model)?.siteSearches ?? [], search) === null
+		? null
+		: keptSiteSearch(search)
+}
 
 /**
  * The user's keywords, as Arc's and Chromium's site searches: each typed in the palette and Tab searches
@@ -500,7 +510,7 @@ const KeywordRows = (h: H, browser: BrowserState, model: SettingsModel): Array<C
 			),
 		),
 		h.div.class("settings-row", "settings-search-template").children(
-			h.label.class("settings-store-field").children(
+			h.div.class("settings-store-field").children(
 				Icon(h, "search"),
 				field("keyword", "Keyword", "yt"),
 				field("name", "Keyword name", "YouTube"),
@@ -516,7 +526,9 @@ const KeywordRows = (h: H, browser: BrowserState, model: SettingsModel): Array<C
 				.attr("role", "status")
 				.children(
 					draft.template.trim() !== "" && kept === null
-						? "Use one word and an http or https address, with any %s after the site’s name."
+						? browser.siteSearches.length >= MAX_SITE_SEARCHES
+							? `There’s room for ${MAX_SITE_SEARCHES} keywords; remove one to add another.`
+							: "Use one word without / or % and an http or https address, with any %s after the site’s name."
 						: "Type the keyword in the command bar and press Tab to search the site; an address without %s opens on Return.",
 				),
 		),

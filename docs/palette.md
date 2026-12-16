@@ -41,8 +41,10 @@ palette.
 The user's own keywords are in Settings ▸ General ▸ Site search keywords: a word, a name and an address,
 kept in `layout.json` for every profile. An address with `%s` is a site search, which the keyword and Tab
 narrow to; one without is a shortcut, whose keyword typed out alone opens it on Return. Only an http or
-https address is kept, with any `%s` after its host: `https://example.com%s` or `https://%s/x` would let the
-typed words choose another site (`keptSiteSearch`). Importing a Chrome-family profile's history, Arc's
+https address is kept, with any `%s` after its host, that opens the same site whatever is typed:
+`https://example.com%s`, `https://%s/x` or `https://\/%s` (a backslash reads as a slash) would let the typed
+words choose another site (`keptSiteSearch`). A keyword is one word without a slash or a `%`, which Tab could
+never narrow on. A keyword in `layout.json` that doesn't decode goes alone, not the rest of the layout. Importing a Chrome-family profile's history, Arc's
 too, brings its keyword engines along (after artile's import in #57): those the user turned on, most used
 first, each keyword the user has none for yet.
 
@@ -57,8 +59,11 @@ from the engine's OpenSearch suggestion address, with no cookies, waiting at mos
 the palette's view alone the answer (`Channel.searchSuggestions`), never `BrowserState`; a newer text
 stops the fetch for an older one, and an answer for another text is not shown. Google, DuckDuckGo, Bing,
 Brave Search and Ecosia suggest; Kagi's needs its sign-in, Perplexity has none, and a custom engine's is
-unknown, so those ask nothing and show none. Nothing is asked for an address, in a scope, in Split View or
-in the Private profile.
+unknown, so those ask nothing and show none. Nothing is asked for an address or what passes for one
+(`localhost:3000`, `example.com/doc`, `javascript:…`), a shortcut's keyword, in a scope, in Split View or in
+the Private profile (`asksSuggestionsFor`); the shell checks this again for whatever the palette asks, and
+sends an answer only if no newer text was asked for and the engine and profile are the same. Another
+profile's or engine's suggestions are dropped, and the palette opens without any.
 
 ### Keys and ranking
 
@@ -85,7 +90,8 @@ the palette lists is the active profile's: its tabs, its Archive and its history
 The palette learns as it is used, as Arc's command bar does (`packages/protocol/src/palette-memory.ts`).
 The page picked for a text, from the open tabs, the Archive or the history, ranks 150 higher for that text
 next time, matched or not, and its section goes above the typed text so Enter opens it; an inline
-completion or a keyword's shortcut keeps Enter. Only the last pick for each text is kept, for 500 texts.
+completion, an address typed or a keyword's shortcut keeps Enter. Only the last pick for each text is kept,
+for the 500 texts picked for most lately.
 An address typed or completed is not learned, as the text already says where it goes. A tab switched to in
 the last week rises by 3 for each of its last ten switches. An action run from the palette rises by 2 for
 each run, up to ten, and the Actions scope lists the most run first with nothing typed. Each profile keeps

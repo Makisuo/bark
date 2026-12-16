@@ -142,6 +142,10 @@ describe("isSiteSearchTemplate", () => {
 		["https://example.com:%s/", false],
 		["https://user@bank.example/?q=%s", false],
 		["github.com/%s", false],
+		// An address reads a backslash as a slash, so `https://\/evil.example` opens evil.example.
+		["https://\\/%s", false],
+		["https://example.com\\%s", false],
+		["https://example.com:abc/%s", false],
 	])("%s is a template: %s", (template, valid) => {
 		expect(isSiteSearchTemplate(template)).toBe(valid)
 	})
@@ -167,6 +171,8 @@ describe("the user's keywords", () => {
 		["words in the host", "rd", "https://docs.example%s"],
 		["a host of words", "rd", "https://%s/x"],
 		["another scheme", "rd", "javascript:alert('%s')"],
+		["a slash, never offered for Tab", "gh/issues", "https://docs.example/?q=%s"],
+		["the % that narrows to tabs", "%", "https://docs.example/?q=%s"],
 	])("keeps no keyword with %s", (_, word, template) => {
 		expect(keptSiteSearch(keyword("Docs", word, template))).toBeNull()
 		expect(addedSiteSearch([docs], keyword("Docs", word, template))).toBeNull()

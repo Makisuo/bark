@@ -60,12 +60,17 @@ export const ARC_SITE_SEARCHES: ReadonlyArray<SiteSearch> = [
 	site("Spotify", "spotify.com", "https://open.spotify.com/search/%s", "#1DB954"),
 ]
 
-/** An http or https address with a host and no sign-in part (`user@`) that could pass for another site. */
-const ADDRESS = /^https?:\/\/([^\s/?#@]+)(?:[/?#]\S*)?$/i
+/**
+ * An http or https address with a host, and a port of digits if any, and no sign-in part (`user@`) that
+ * could pass for another site. A backslash, which an address reads as a slash (`https://\/%s`), is no part
+ * of a host.
+ */
+const ADDRESS = /^https?:\/\/([^\s/?#@\\:[\]]+|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[/?#]\S*)?$/i
 
 /**
- * Whether `template` can be a site search: an http or https address, with any `%s` after its host. Another
- * scheme (`javascript:`, `data:`, `file:`) would run or open what was typed.
+ * Whether `template` can be a site search: an http or https address, with any `%s` after its host, so
+ * that whatever is typed opens the same site. Another scheme (`javascript:`, `data:`, `file:`) would run
+ * or open what was typed.
  */
 export const isSiteSearchTemplate = (template: string): boolean => {
 	const host = ADDRESS.exec(template.trim())?.[1]
@@ -137,14 +142,16 @@ export const keywordShortcut = (typed: string, keywords: ReadonlyArray<SiteSearc
 export const MAX_SITE_SEARCHES = 500
 
 /**
- * The site search as it is kept, or `null` for one that cannot be: a keyword of one word, without `www.`;
+ * The site search as it is kept, or `null` for one that cannot be: a keyword of one word, without `www.`,
+ * a slash or a `%`;
  * an http or https address with any `%s` after its host (`isSiteSearchTemplate`); its name, or its
  * address's host without one. Its colour, `#RRGGBB` or none.
  */
 export const keptSiteSearch = (search: SiteSearch): SiteSearch | null => {
 	const keyword = keywordOf(search.keyword)
 	const template = search.template.trim()
-	if (keyword === "" || /\s/.test(keyword) || !isSiteSearchTemplate(template)) return null
+	// A keyword with a slash, or the `%` that narrows to tabs, could never be offered for Tab.
+	if (keyword === "" || /[\s/%]/.test(keyword) || !isSiteSearchTemplate(template)) return null
 	const host = ADDRESS.exec(template)?.[1]?.toLowerCase() ?? keyword
 	const color = search.color !== null && /^#[0-9a-f]{6}$/i.test(search.color) ? search.color : null
 	return { name: search.name.trim() === "" ? host : search.name.trim(), keyword, template, color }

@@ -253,8 +253,9 @@ export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 		 * `Web Data` cannot be read, which leaves the rest of the import as it is.
 		 */
 		const readSiteSearches = Effect.fn("Chromium.readSiteSearches")(function* (id: string) {
-			const { dir } = yield* profileOf(id)
-			return yield* readDatabase(join(dir, "Web Data"), keywordRowsIn).pipe(
+			// An unknown profile, as well as a missing or locked database, is no keywords: never a failed import.
+			return yield* profileOf(id).pipe(
+				Effect.flatMap(({ dir }) => readDatabase(join(dir, "Web Data"), keywordRowsIn)),
 				Effect.map((rows): ReadonlyArray<SiteSearch> => siteSearchesFromChromium(rows)),
 				Effect.orElseSucceed((): ReadonlyArray<SiteSearch> => []),
 			)

@@ -24,6 +24,8 @@ export class SearchSuggest extends Context.Service<SearchSuggest>()("bark/Search
 			return yield* http.execute(HttpClientRequest.get(url, { acceptJson: true })).pipe(
 				Effect.flatMap((response) => response.json),
 				Effect.map((answer) => suggestionsFrom(answer, text)),
+				// `HttpClient.timeout` bounds the headers; this bounds the body too.
+				Effect.timeout(REQUEST_TIMEOUT),
 				Effect.orElseSucceed((): Array<string> => []),
 			)
 		})

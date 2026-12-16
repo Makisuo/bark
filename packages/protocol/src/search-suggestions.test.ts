@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { SearchEngine } from "./address.ts"
-import { suggestionsFrom, suggestionsUrl, suggestsSearches } from "./search-suggestions.ts"
+import {
+	asksSuggestionsFor,
+	suggestionsFrom,
+	suggestionsUrl,
+	suggestsSearches,
+} from "./search-suggestions.ts"
 
 describe("suggestionsUrl", () => {
 	it.each([
@@ -48,5 +53,27 @@ describe("suggestionsFrom", () => {
 		["a list of another kind", ["tea", "tea pot"]],
 	])("reads %s as none", (_, answer) => {
 		expect(suggestionsFrom(answer, "tea")).toEqual([])
+	})
+})
+
+describe("asksSuggestionsFor", () => {
+	const google = SearchEngine.make({ _tag: "Google" })
+	const mail = { name: "Mail", keyword: "mail", template: "https://mail.example/", color: null }
+
+	it.each([
+		["green tea", true],
+		["note: buy tea", true],
+		["  ", false],
+		["https://intranet.example/doc?token=secret", false],
+		["http://localhost:3000/admin", false],
+		["localhost:3000", false],
+		["192.168.1.1/login", false],
+		["example.com/private", false],
+		["javascript:alert(1)", false],
+		["data:text/html,<b>hi</b>", false],
+		["mail", false],
+		["x".repeat(201), false],
+	])("%s is sent: %s", (text, sent) => {
+		expect(asksSuggestionsFor(text, google, [mail])).toBe(sent)
 	})
 })

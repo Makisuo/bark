@@ -5,7 +5,8 @@
  * turns them on or off (Settings ▸ General). Pure, so it is tested without a network.
  */
 import { Match, Option, Schema } from "effect"
-import { type SearchEngine, wellFormed } from "./address.ts"
+import { resolveInput, type SearchEngine, searchUrl, wellFormed } from "./address.ts"
+import { keywordShortcut, type SiteSearch } from "./site-search.ts"
 
 /** Whether the palette shows the engine's suggestions: not asked yet, on, or off. */
 export const SearchSuggestions = Schema.Literals(["Ask", "On", "Off"])
@@ -16,6 +17,29 @@ export const MAX_SEARCH_SUGGESTIONS = 5
 
 /** The longest text sent for suggestions; past it, an engine has little to add. */
 const MAX_SUGGESTED_TEXT = 200
+
+/** A scheme at the text's start (`javascript:alert`, `data:text`), which a search box would not be sent. */
+const SCHEME_FIRST = /^[a-z][a-z0-9+.-]*:\S/i
+
+/**
+ * Whether `text` may be sent to the engine for suggestions: it is searched for, as Return would. An
+ * address (`localhost:3000`, `https://intranet.example/doc?token=…`), what passes for one, the name of a
+ * shortcut, or a scheme searched only because it cannot be opened, is never sent.
+ */
+export const asksSuggestionsFor = (
+	text: string,
+	engine: SearchEngine,
+	keywords: ReadonlyArray<SiteSearch>,
+): boolean => {
+	const words = text.trim()
+	return (
+		words !== "" &&
+		words.length <= MAX_SUGGESTED_TEXT &&
+		!SCHEME_FIRST.test(words) &&
+		keywordShortcut(words, keywords) === null &&
+		resolveInput(words, engine) === searchUrl(engine, words)
+	)
+}
 
 /**
  * Where the engine suggests searches for `text`, answering in OpenSearch's form (`[text, [suggestion…]]`),

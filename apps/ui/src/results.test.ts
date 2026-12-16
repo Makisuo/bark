@@ -671,7 +671,7 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 				history,
 				" Guide",
 				null,
-				learned({ picks: { guide: "https://old.example/guide" } }),
+				learned({ picks: [{ text: "guide", url: "https://old.example/guide" }] }),
 			)
 			expect(sections[0]?.title).toBe("History")
 			expect(urls(sections[0]?.items)).toEqual([
@@ -687,7 +687,7 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 				history,
 				"gd",
 				null,
-				learned({ picks: { gd: "https://old.example/guide" } }),
+				learned({ picks: [{ text: "gd", url: "https://old.example/guide" }] }),
 			)
 			expect(urls(sections[0]?.items)?.[0]).toBe("https://old.example/guide")
 		})
@@ -699,12 +699,23 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 				history,
 				"guide",
 				completion,
-				learned({ picks: { guide: "https://old.example/guide" } }),
+				learned({ picks: [{ text: "guide", url: "https://old.example/guide" }] }),
 			)
 			expect(sections[0]?.title).toBe("Go to")
 			expect(urls(sections.find((each) => each.title === "History")?.items)?.[0]).toBe(
 				"https://old.example/guide",
 			)
+		})
+
+		it("leaves Enter to an address typed out, even one a page was picked for", () => {
+			const sections = paletteSections(
+				browser,
+				history,
+				"old.example",
+				null,
+				learned({ picks: [{ text: "old.example", url: "https://old.example/guide" }] }),
+			)
+			expect(sections[0]?.title).toBe("Go to")
 		})
 
 		it("lifts a tab switched to often in the last week over an equal one", () => {
@@ -766,6 +777,11 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 			["off", { searchSuggestions: "Off" }, "green tea"],
 			["for an address", {}, "example.com"],
 			["for an engine with none", { searchEngine: { _tag: "Kagi" } }, "green tea"],
+			[
+				"for an engine with none, once on with another",
+				{ searchSuggestions: "On", searchEngine: { _tag: "Kagi" } },
+				"green tea",
+			],
 			["opening beside the page", { overlay: { _tag: "Palette", mode: "Split" } }, "green tea"],
 		] as const)("shows none %s", (_, overrides, query) => {
 			const state: BrowserState = { ...browser, ...overrides }

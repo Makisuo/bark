@@ -27,6 +27,7 @@ export {
 	isSiteSearchTemplate,
 	joinedSiteSearches,
 	keptSiteSearch,
+	MAX_SITE_SEARCHES,
 	keywordShortcut,
 	offeredSiteSearch,
 	removedSiteSearch,
@@ -156,8 +157,10 @@ export {
 	PaletteMemory,
 	PalettePick,
 	recentSwitches,
+	switchesOf,
 } from "./palette-memory.ts"
 export {
+	asksSuggestionsFor,
 	MAX_SEARCH_SUGGESTIONS,
 	SearchSuggestions,
 	SuggestedSearches,
