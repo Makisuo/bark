@@ -47,7 +47,9 @@ export const dedupeKeys = (url: string, title: string): ReadonlyArray<string> =>
 	if (parsed === null || parsed.host === "") return [url]
 	const host = parsed.host.toLowerCase()
 	const page = comparableUrl(url)
-	return TITLE_AND_HOST_HOSTS.has(host) ? [page, `${host}|${title.toLowerCase()}`] : [page]
+	// An untitled page shares no title: two of them on one host are two pages.
+	const named = title.trim() !== ""
+	return named && TITLE_AND_HOST_HOSTS.has(host) ? [page, `${host}|${title.toLowerCase()}`] : [page]
 }
 
 export interface DedupeRow {

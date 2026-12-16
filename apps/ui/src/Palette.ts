@@ -17,13 +17,15 @@ import {
 	BrowserState,
 	hasOverlay,
 	History,
+	MAX_SPLIT_TABS,
 	paletteModeOf,
 	modCommand,
 	privateOnScreen,
 	searchEngineLabel,
 	ShellCommand,
+	splitOf,
 } from "@bark/protocol"
-import { Component, Subscription, UiSchema } from "@effect/ui"
+import { Component, type Renderer, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
 import { Clock, Effect, Layer, Match, Option, Schema, Stream } from "effect"
 import { ModFrame } from "./app/Widget.ts"
@@ -274,7 +276,13 @@ const itemsOf = (model: PaletteModel) => sectionsOf(model).flatMap((section) => 
  */
 const commandFor = (item: PaletteItem, browser: BrowserState, split: boolean): ShellCommand | null => {
 	const tab = activeTab(browser)
-	const mode = split && tab !== undefined ? "Split" : paletteModeOf(browser)
+	// The shell opens a page in a tab of its own where there is nothing to split or no room, as a picked tab
+	// cannot join one: beside a Favorite, a Favorite itself, or a full split, ⌥Return switches instead.
+	const room =
+		tab !== undefined &&
+		tab.zone !== "Favorite" &&
+		(splitOf(browser.splits, tab.id)?.tabs.length ?? 1) < MAX_SPLIT_TABS
+	const mode = split && room ? "Split" : paletteModeOf(browser)
 	const open = (input: string) =>
 		Match.value(mode).pipe(
 			Match.when("Split", () => ShellCommand.cases.SplitWithNewTab.make({ input })),
@@ -292,7 +300,7 @@ const commandFor = (item: PaletteItem, browser: BrowserState, split: boolean): S
 		Shortcut: ({ url }) => open(url),
 		SiteSearch: ({ url }) => open(url),
 		SwitchTab: ({ tab: target }) =>
-			Match.value(mode).pipe(
+			Match.value(target.zone === "Favorite" ? "NewTab" : mode).pipe(
 				Match.when("Split", () =>
 					ShellCommand.cases.SplitWithTab.make({ id: target.id, side: "Right" }),
 				),
@@ -354,9 +362,12 @@ const changedBrowserState = PaletteDef.update("ChangedBrowserState", ($, { state
 		.run(HtmlCommand.select(QueryInput, silent))
 })
 
-/** An extension's popup hangs from the palette's field, where its row was picked. */
-const measureExtension = (id: string) =>
-	HtmlCommand.measure(QueryInput, (rect) =>
+/**
+ * An extension's popup hangs from where its row was picked: the field it was picked from with Return, or
+ * the row it was clicked on.
+ */
+const measureExtension = <N extends globalThis.Element>(id: string, from: Renderer.Ref<N>) =>
+	HtmlCommand.measure(from, (rect) =>
 		PaletteMessage.CompletedMeasureExtension({
 			id,
 			anchor: Option.match(rect, {
@@ -366,11 +377,17 @@ const measureExtension = (id: string) =>
 		}),
 	)
 
-/** The command that picks the result at `index`, if there is one; `split` for ⌥Return. */
-const pick = (model: PaletteModel, index: number, split = false) => {
+/**
+ * The command that picks the result at `index`, if there is one; `split` for ⌥Return, and `clicked` for
+ * a pick by pointer rather than Return.
+ */
+const pick = (model: PaletteModel, index: number, split = false, clicked = false) => {
 	const item = itemsOf(model)[index]
 	if (item === undefined || model.browser === null) return undefined
-	if (item._tag === "RunExtension") return measureExtension(item.extension.id)
+	if (item._tag === "RunExtension")
+		return clicked
+			? measureExtension(item.extension.id, ResultRow.at(String(index)))
+			: measureExtension(item.extension.id, QueryInput)
 	const command = commandFor(item, model.browser, split)
 	return command === null ? undefined : send(command)
 }
@@ -597,12 +614,13 @@ const fieldKey = (
 		if (key === "Backspace" && model.query === "" && selectionEnd === 0)
 			return PaletteMessage.LeftScope({ text: textBeforeScope(model.scope) })
 		if (key === "Escape") return PaletteMessage.LeftScope({ text: "" })
-	} else if (key === "Tab" && !event.shift && !event.ctrl && !event.alt && !event.meta) {
-		// Tab narrows to the scope the text offers before it takes a completion, as in Arc.
-		if (offered !== null) return PaletteMessage.EnteredScope({ scope: offered })
 	}
+	const plain = !event.shift && !event.ctrl && !event.alt && !event.meta
+	// Tab narrows to the scope the text offers before it takes a completion, as in Arc.
+	if (model.scope === null && key === "Tab" && plain && offered !== null)
+		return PaletteMessage.EnteredScope({ scope: offered })
 	const atEnd = selectionStart === model.query.length && selectionEnd === model.query.length
-	if (completion !== null && (key === "Tab" || (key === "ArrowRight" && atEnd))) {
+	if (completion !== null && plain && (key === "Tab" || (key === "ArrowRight" && atEnd))) {
 		return PaletteMessage.AcceptedCompletion()
 	}
 	return HANDLED_KEYS.has(key) ? PaletteMessage.PressedKey({ key, alt: event.alt }) : undefined
@@ -615,61 +633,72 @@ const fieldKey = (
 const Field = (h: H, model: PaletteModel, browser: BrowserState, completion: Completion | null) => {
 	const offered =
 		model.scope === null
-			? offeredScope(model.query, completion === null ? null : hostOf(completion.url), [])
+			? offeredScope(
+					model.query,
+					completion === null ? null : hostOf(completion.url),
+					[],
+					paletteModeOf(browser) === "Split",
+				)
 			: null
 	const hint = offered === null ? null : scopeHint(offered)
 	const scope = model.scope
 	return h.label.class("palette-field").children(
 		Icon(h, "search"),
+		// Keyed, as the field's parts appear and go before it: unkeyed, the field would be made anew.
 		scope !== null &&
 			h.span
+				.key("pill")
 				.class("palette-scope-pill")
 				.attrs({
 					"data-color": scope._tag === "Site" ? (scope.site.color ?? undefined) : undefined,
 					"aria-label": `Searching ${scopeName(scope)}`,
 				})
 				.children(scopeName(scope)),
-		h.span.class("palette-input").children(
-			completion !== null &&
-				h.span
-					.class("palette-completion")
-					.attr("aria-hidden", "true")
-					.children(
-						h.span.class("palette-typed").children(model.query),
-						h.span.class("palette-rest").children(completion.text.slice(model.query.length)),
-					),
-			// Keyed: unkeyed siblings are matched by position, so the completion appearing before it would
-			// take its place and a new, unfocused input would be made mid-typing.
-			h.input
-				.key("query")
-				.ref(QueryInput)
-				.attrs({
-					type: "text",
-					role: "combobox",
-					"data-completion": completion?.text.slice(model.query.length),
-					"aria-label": "Search or enter URL",
-					"aria-autocomplete": "list",
-					"aria-expanded": "true",
-					"aria-controls": "palette-results",
-					"aria-activedescendant": `palette-result-${model.highlighted}`,
-					// A scope searches only what it names; the Private profile says so where its pages open.
-					placeholder:
-						scope !== null
-							? "Search…"
-							: privateOnScreen(browser)
-								? "Search Privately or Enter URL…"
-								: "Search or Enter URL…",
-					spellcheck: "false",
-					autocomplete: "off",
-				})
-				.value(model.query)
-				.on("input", ({ value, inputType }) => PaletteMessage.UpdatedQuery({ value, inputType }))
-				.on("keydown", (event) => fieldKey(model, completion, offered, event), {
-					preventDefault: true,
-				}),
-		),
+		h.span
+			.key("input")
+			.class("palette-input")
+			.children(
+				completion !== null &&
+					h.span
+						.class("palette-completion")
+						.attr("aria-hidden", "true")
+						.children(
+							h.span.class("palette-typed").children(model.query),
+							h.span.class("palette-rest").children(completion.text.slice(model.query.length)),
+						),
+				// Keyed: unkeyed siblings are matched by position, so the completion appearing before it would
+				// take its place and a new, unfocused input would be made mid-typing.
+				h.input
+					.key("query")
+					.ref(QueryInput)
+					.attrs({
+						type: "text",
+						role: "combobox",
+						"data-completion": completion?.text.slice(model.query.length),
+						"aria-label": "Search or enter URL",
+						"aria-autocomplete": "list",
+						"aria-expanded": "true",
+						"aria-controls": "palette-results",
+						"aria-activedescendant": `palette-result-${model.highlighted}`,
+						// A scope searches only what it names; the Private profile says so where its pages open.
+						placeholder:
+							scope !== null
+								? "Search…"
+								: privateOnScreen(browser)
+									? "Search Privately or Enter URL…"
+									: "Search or Enter URL…",
+						spellcheck: "false",
+						autocomplete: "off",
+					})
+					.value(model.query)
+					.on("input", ({ value, inputType }) => PaletteMessage.UpdatedQuery({ value, inputType }))
+					.on("keydown", (event) => fieldKey(model, completion, offered, event), {
+						preventDefault: true,
+					}),
+			),
 		hint !== null &&
 			h.span
+				.key("hint")
 				.class("palette-scope-hint")
 				.attr("aria-hidden", "true")
 				.children(hint, h.kbd.children("Tab")),
@@ -725,7 +754,7 @@ export const PaletteNoDeps = PaletteDef.make({
 				? $.model
 				: $.evolve({ highlighted: index, pointer: at }),
 		ClickedResult: ($, { index }) => {
-			const command = pick($.model, index)
+			const command = pick($.model, index, false, true)
 			return command === undefined ? $.model : $.run(command)
 		},
 		BackMod: ($) => $.run(send(ShellCommand.cases.BackModCommand.make({}))),

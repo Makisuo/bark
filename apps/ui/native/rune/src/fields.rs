@@ -47,16 +47,19 @@ impl Echoes {
 pub(super) fn handled(node: &Item, edit: &TextEdit, e: &KeyEvent) -> Option<&'static str> {
     let plain = !e.mods.shift && !e.mods.cmd && !e.mods.ctrl && !e.mods.alt;
     let complete = plain && node.attrs.contains_key("completion");
-    let palette = node.attrs.contains_key("navigate");
-    let navigate = plain && palette;
+    let navigate = plain && node.attrs.contains_key("navigate");
+    // Only the command palette's own field narrows on Tab and moves its highlight with ⌃J/K/N/P; the
+    // Archive's search moves focus with Tab and edits with ⌃K as any field does.
+    let palette = node.attrs.contains_key("palette");
+    let unmodified = plain && palette;
     let control = e.mods.ctrl && !e.mods.shift && !e.mods.cmd && !e.mods.alt;
     match &e.key {
         Key::Up if navigate => Some("ArrowUp"),
         Key::Down if navigate => Some("ArrowDown"),
         // The palette's Tab narrows it (`%`, a site's keyword, or nothing typed for its actions) when
         // nothing completes, and Backspace on its empty field leaves what it narrowed to.
-        Key::Tab if complete || navigate => Some("Tab"),
-        Key::Backspace if navigate && edit.text.is_empty() => Some("Backspace"),
+        Key::Tab if complete || unmodified => Some("Tab"),
+        Key::Backspace if unmodified && edit.text.is_empty() => Some("Backspace"),
         // ⌃J ⌃N down and ⌃K ⌃P up, as Arc's command bar: AppKit may send the letter or its control code.
         Key::Text(text) if palette && control => selection_key(text),
         Key::Right if complete && edit.focus == edit.text.len() && edit.anchor == edit.focus => {
@@ -433,12 +436,15 @@ impl Tree {
                 };
                 #[cfg(test)]
                 s.values.borrow_mut().push(format!("keydown {id} {key}"));
-                println!(
-                    "event {}",
-                    json!({"surface":s.surface,"id":id,"kind":"keydown","value":key,
-                        "shift":e.mods.shift,"meta":e.mods.cmd,"alt":e.mods.alt,"ctrl":e.mods.ctrl,
-                        "start":utf16_start(edit),"end":utf16_end(edit)})
-                );
+                let mut event = json!({"surface":s.surface,"id":id,"kind":"keydown","value":key,
+                    "shift":e.mods.shift,"meta":e.mods.cmd,"alt":e.mods.alt,"ctrl":e.mods.ctrl,
+                    "start":utf16_start(edit),"end":utf16_end(edit)});
+                // An anchored field says where it is, as an anchored part's events do (the palette's
+                // field, which an extension's popup hangs from).
+                if let Some(rect) = s.anchors.get(&id) {
+                    event["rect"] = json!(rect.get());
+                }
+                println!("event {event}");
                 true
             });
         if fixed {
@@ -690,7 +696,7 @@ mod tests {
 
     #[test]
     fn the_palette_field_hands_its_scope_and_selection_keys_to_the_page() {
-        let attrs = json!({"value":"","navigate":"1","width":"200","height":"24"});
+        let attrs = json!({"value":"","navigate":"1","palette":"1","width":"200","height":"24"});
         let mut rt = planted("input", attrs, (0.5, 0.5));
         let ctrl = |text: &str| KeyEvent {
             key: Key::Text(text.into()),
@@ -718,6 +724,28 @@ mod tests {
         let sent = std::mem::take(&mut *rt.state.values.borrow_mut());
         assert!(sent.iter().all(|line| !line.starts_with("keydown")), "{sent:?}");
         assert_eq!(rt.state.edits[&1].text, "");
+    }
+
+    #[test]
+    fn another_combobox_keeps_tab_and_control_keys_for_itself() {
+        // The Archive's search navigates its list with ↑ ↓ but is no palette.
+        let attrs = json!({"value":"","navigate":"1","width":"200","height":"24"});
+        let mut rt = planted("input", attrs, (0.5, 0.5));
+        press(&mut rt, key(Key::Down));
+        press(&mut rt, key(Key::Tab));
+        press(
+            &mut rt,
+            KeyEvent {
+                key: Key::Text("k".into()),
+                mods: Mods {
+                    ctrl: true,
+                    ..Mods::default()
+                },
+            },
+        );
+        let sent = std::mem::take(&mut *rt.state.values.borrow_mut());
+        let keys: Vec<_> = sent.iter().filter(|line| line.starts_with("keydown")).collect();
+        assert_eq!(keys, ["keydown 1 ArrowDown"]);
     }
 
     #[test]

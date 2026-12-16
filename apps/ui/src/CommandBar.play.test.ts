@@ -222,3 +222,75 @@ it("lists an installed extension as Extension: <name> and opens its popup with E
 			])
 		}),
 	))
+
+it("keeps the one field through entering a scope, Backspace out of it and Escape", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser())
+			yield* play.expect(field).toExist()
+			const opened = play.root.get(field)
+			yield* play.type(field, "you")
+			yield* play.keydown(field, "Tab")
+			yield* play.expect(pill("YouTube")).toExist()
+			expect(play.root.get(field)).toBe(opened)
+			yield* play.keydown(field, "Backspace", { selectionStart: 0, selectionEnd: 0 })
+			yield* play.expect(pill("YouTube")).toBeAbsent()
+			expect(play.root.get(field)).toBe(opened)
+			yield* play.keydown(field, "Tab")
+			yield* play.keydown(field, "Escape")
+			yield* play.expect(pill("YouTube")).toBeAbsent()
+			expect(play.root.get(field)).toBe(opened)
+		}),
+	))
+
+it("offers no actions scope in Split View, where the palette only adds pages", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser({ overlay: { _tag: "Palette", mode: "Split" } }))
+			// Tab is left to the page: there are no actions to narrow to beside a split.
+			yield* play.keydown(field, "Tab")
+			yield* play.expectIgnored()
+			yield* play.expect(pill("Actions")).toBeAbsent()
+			yield* play.type(field, "%")
+			yield* play.keydown(field, "Tab")
+			yield* play.expect(pill("Tabs")).toExist()
+		}),
+	))
+
+it("switches with ⌥Return where a Favorite can't hold a split", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			const favorite: Tab = {
+				...tab("5", "Calendar", "https://calendar.example/", 60),
+				zone: "Favorite",
+			}
+			yield* shell.state(browser({ tabs: [...tabs, favorite], activeTabId: TabId.make("5") }))
+			yield* play.type(field, "https://example.org/")
+			yield* play.keydown(field, "Enter", { alt: true })
+			yield* play.type(field, "%")
+			yield* play.keydown(field, "Tab")
+			yield* play.keydown(field, "Enter", { alt: true })
+			expect(shell.sent).toEqual([
+				{ _tag: "OpenTab", input: "https://example.org/" },
+				{ _tag: "SelectTab", id: "0" },
+			])
+		}),
+	))
+
+it("takes Tab for the history's completion when it completes to a site that isn't the one its letters start", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser())
+			yield* shell.history([
+				{ url: "https://yogaworks.example/", title: "Yoga", favicon: null, lastVisit: 9, visits: 30 },
+			])
+			yield* play.type(field, "yo")
+			yield* play.keydown(field, "Tab")
+			yield* play.expect(pill("YouTube")).toBeAbsent()
+			yield* play.expect(field).toHaveValue("yogaworks.example")
+		}),
+	))

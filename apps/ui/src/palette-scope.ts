@@ -23,14 +23,16 @@ export const offersTabScope = (query: string): boolean => query.trim() === TAB_S
 
 /**
  * The scope the typed text offers, which the field's end names with Tab after it, or `null`. Nothing
- * typed offers the Actions scope, which Arc takes on Tab without saying so.
+ * typed offers the Actions scope, which Arc takes on Tab without saying so, except beside the page
+ * (`splitting`, ⌃⇧=), where actions have no place.
  */
 export const offeredScope = (
 	query: string,
 	completionHost: string | null,
 	keywords: ReadonlyArray<SiteSearch>,
+	splitting = false,
 ): PaletteScope | null => {
-	if (query === "") return PaletteScope.cases.Actions.make({})
+	if (query === "") return splitting ? null : PaletteScope.cases.Actions.make({})
 	if (offersTabScope(query)) return PaletteScope.cases.Tabs.make({})
 	const site = offeredSiteSearch(query, completionHost, keywords)
 	return site === null ? null : PaletteScope.cases.Site.make({ site })

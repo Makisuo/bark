@@ -224,6 +224,9 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			const open = addTab(each, entry.zone, { ...entry, pin }, Infinity)
 			if (entry.syncId !== undefined) open.syncId = entry.syncId
 			if (entry.lastShown !== undefined) open.lastShown = entry.lastShown
+			// Only Today tabs keep when they were seen; a Favorite or Pinned tab is not seen this launch until
+			// it is, so the palette lists it after the tabs that were (a Today tab's time decides its archiving).
+			else if (entry.zone !== "Today") open.lastShown = 0
 			// It wakes where it was, with its Back and Forward.
 			if (entry.history !== undefined)
 				open.history = { entries: [...entry.history.entries], index: entry.history.index }

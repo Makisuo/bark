@@ -41,24 +41,35 @@ describe("siteSearchUrl", () => {
 		expect(siteSearchUrl(keyword("Site", "s", template), words)).toBe(url)
 	})
 
+	// The words go in as they are: a `$` they keep in a path is no replacement pattern.
+	it.each([
+		["https://open.spotify.com/search/%s", "A$$AP", "https://open.spotify.com/search/A$$AP"],
+		["https://example.com/%s/docs", "a$'b$&", "https://example.com/a$'b$&/docs"],
+	])("%s with %s opens %s", (template, words, url) => {
+		expect(siteSearchUrl(keyword("Site", "s", template), words)).toBe(url)
+	})
+
 	it("opens a shortcut's own address whatever is typed", () => {
 		expect(siteSearchUrl(repo, "anything")).toBe("https://github.com/VictorKildahl/cra")
 	})
 })
 
 describe("offeredSiteSearch", () => {
-	// Cra's arcsSitesStillSearch: "twit" offers X (twitter.com) though it completes to twitch.tv.
 	it("offers the site whose host the text begins", () => {
-		expect(offeredSiteSearch("twit", "twitch.tv", [])?.keyword).toBe("twitter.com")
+		expect(offeredSiteSearch("twit", null, [])?.keyword).toBe("twitter.com")
 		expect(offeredSiteSearch("you", null, [])).toBe(youtube)
 		expect(offeredSiteSearch("www.you", null, [])).toBe(youtube)
 		expect(offeredSiteSearch("gm", null, [])).toBeNull()
+		expect(offeredSiteSearch("d", null, [])?.name).toBe("Google Drive")
 	})
 
-	it("prefers the site the text completes to", () => {
+	// Bark keeps Tab for an inline completion to another site; Cra's offers X for "twit" completing to twitch.tv.
+	it("offers only the site the text completes to, so Tab still takes a completion to another", () => {
 		expect(offeredSiteSearch("x", "x.com", [])?.keyword).toBe("x.com")
-		expect(offeredSiteSearch("d", null, [])?.name).toBe("Google Drive")
 		expect(offeredSiteSearch("d", "dropbox.com", [])?.name).toBe("Dropbox")
+		expect(offeredSiteSearch("you", "www.youtube.com", [])).toBe(youtube)
+		expect(offeredSiteSearch("twit", "twitch.tv", [])).toBeNull()
+		expect(offeredSiteSearch("g", "google.com", [])).toBeNull()
 	})
 
 	it("takes a keyword typed out in full over Arc's sites", () => {
@@ -84,6 +95,9 @@ describe("offeredSiteSearch", () => {
 		expect(takesWords(repo)).toBe(false)
 		expect(offeredSiteSearch("ghcra", null, [repo, search])).toBeNull()
 		expect(offeredSiteSearch("gh", null, [repo, search])).toBe(search)
+		// Nor does a shortcut typed out in full fall through to one of Arc's sites it begins.
+		const corp = keyword("Corp git", "git", "https://git.corp.example/")
+		expect(offeredSiteSearch("git", null, [corp])).toBeNull()
 	})
 })
 

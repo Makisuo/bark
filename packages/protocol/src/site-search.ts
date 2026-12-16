@@ -105,15 +105,19 @@ export const siteSearchUrl = (search: SiteSearch, words: string): string => {
 	const afterScheme = before.slice(before.indexOf("://") + 3)
 	const inPath = afterScheme.includes("/") && !before.includes("?") && !before.includes("#")
 	const text = words.trim()
-	return template.replaceAll("%s", inPath ? encodePath(text) : encodeURIComponent(text))
+	const encoded = inPath ? encodePath(text) : encodeURIComponent(text)
+	// A function, so a `$` the words keep in a path (`$&`, `$'`) is not read as a replacement pattern.
+	return template.replaceAll("%s", () => encoded)
 }
 
 /**
  * The site search the typed text offers Tab for, as Arc and Chromium offer it, or `null`. One of the
- * user's keywords typed out in full wins; then the site the text completes to, if it is one of Arc's
- * (`twit` completing to twitch.tv offers nothing of X's, but completing to twitter.com does); then the first
- * of Arc's sites whose host the text begins; then, from two letters, a keyword of the user's it begins.
- * Text with a space or a slash is an address or a search, never a keyword. Shortcuts take no Tab.
+ * user's keywords typed out in full wins, and one of their shortcuts typed out in full offers nothing.
+ * Then, when the text completes inline to an address, only the site it completes to, if it is one of
+ * Arc's: Tab is kept for taking a completion to any other site, as before (`g` completing to google.com
+ * offers no GitHub; `twit` completing to twitch.tv offers no X, where Cra's would). With no completion,
+ * the first of Arc's sites whose host the text begins, then, from two letters, a keyword of the user's
+ * it begins. Text with a space or a slash is an address or a search, never a keyword.
  */
 export const offeredSiteSearch = (
 	typed: string,
@@ -124,16 +128,16 @@ export const offeredSiteSearch = (
 	if (/[\s/]/.test(typed.trim())) return null
 	const text = keywordOf(typed)
 	if (text === "") return null
-	const offered = keywords.filter(takesWords)
-	const exact = offered.find((each) => keywordOf(each.keyword) === text)
-	if (exact !== undefined) return exact
-	const host = completionHost === null ? null : keywordOf(completionHost)
-	const completed = sites.find((each) => each.keyword === host && each.keyword.startsWith(text))
-	if (completed !== undefined) return completed
+	const named = keywords.find((each) => keywordOf(each.keyword) === text)
+	if (named !== undefined) return takesWords(named) ? named : null
+	if (completionHost !== null) {
+		const host = keywordOf(completionHost)
+		return sites.find((each) => each.keyword === host && each.keyword.startsWith(text)) ?? null
+	}
 	const started = sites.find((each) => each.keyword.startsWith(text))
 	if (started !== undefined) return started
 	if (text.length < 2) return null
-	return offered.find((each) => keywordOf(each.keyword).startsWith(text)) ?? null
+	return keywords.find((each) => takesWords(each) && keywordOf(each.keyword).startsWith(text)) ?? null
 }
 
 /**

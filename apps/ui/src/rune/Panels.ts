@@ -236,6 +236,9 @@ function partStyle(
 	}
 	if (n.tag === "input" && get("role") === "combobox") {
 		a.navigate = "1"
+		// The palette's own field takes Tab and ⌃J/K/N/P (`fields.rs`), and reports where it is with its keys,
+		// where an extension's popup hangs from; the Archive's search keeps Tab for moving focus.
+		if (n.parent?.has("palette-input")) Object.assign(a, { palette: "1", anchor: "1" })
 		const suffix = get("data-completion")
 		if (suffix) a.completion = suffix
 	}
@@ -325,6 +328,8 @@ function paletteStyle(n: Node, a: Record<string, string>, w: number) {
 		if (!n.children.length) a.hidden = "1"
 	}
 	const lit = row?.has("highlighted")
+	// A row reports where it is with its click, where a picked extension's popup hangs from.
+	if (has("palette-row")) a.anchor = "1"
 	if (has("palette-row") && has("highlighted"))
 		Object.assign(a, { fill: "ink-accent+ink-palette@0.16", ring: "ink-accent@0.15", ringWidth: "1" })
 	// `.palette-field` is muted and its input is not: only the glyph takes the field's colour.

@@ -293,7 +293,8 @@ const scopedSections = (
 					others.map((tab) => ({
 						item: tab,
 						score: text === "" ? 0 : pageScore(text, { title: titleOf(tab), url: tab.url }),
-						lastShown: tab.lastShown ?? null,
+						// 0 is a Favorite or Pinned tab not seen since launch.
+						lastShown: tab.lastShown === undefined || tab.lastShown === 0 ? null : tab.lastShown,
 					})),
 					text !== "",
 				).map((tab) => PaletteItem.SwitchTab({ tab })),
@@ -387,10 +388,12 @@ export const paletteSections = (
 	// An archived tab comes back as a tab of its own, not beside the page.
 	const archive = splitting ? [] : browser.archive.tabs
 	const rows = [
+		// The active tab, which is not listed, keeps its page from the Archive and the history but gives
+		// way to another open tab on it, which is.
 		...open.map((tab) => ({
 			keys: dedupeKeys(tab.url, titleOf(tab)),
 			score: lifted(pageScore(text, { title: titleOf(tab), url: tab.url }), tab.lastShown) ?? -Infinity,
-			priority: 2,
+			priority: offered.has(tab.id) ? 3 : 2,
 		})),
 		...archive.map((tab) => ({
 			keys: dedupeKeys(tab.url, titleOf(tab)),

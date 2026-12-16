@@ -94,7 +94,8 @@ export const Tab = Schema.Struct({
 	away: Schema.Boolean,
 	/**
 	 * When it was last on screen (or opened, until it is), in ms since the epoch: the palette lists the tabs
-	 * seen most lately first and lifts them in its results. Absent where the shell does not say.
+	 * seen most lately first and lifts them in its results. 0 for a Favorite or Pinned tab not seen since
+	 * launch; absent where the shell does not say.
 	 */
 	lastShown: Schema.optionalKey(Schema.Finite),
 })
