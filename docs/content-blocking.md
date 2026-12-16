@@ -51,7 +51,7 @@ again on every change.
   `native/chromium/src/blocking.rs`), with the same rules as `verdictOf`, and cancels it. It skips main
   frames, so a page itself is never blocked. It tells the shell of each blocked request (`Blocked`), so
   the site's controls count them. It needs no patch to CEF.
-- **WebKit.** The shell compiles the rules into `WKContentRuleList` JSON (`blocking/webkit-rules.ts`). Each
+- **WebKit.** The shell compiles the rules into `WKContentRuleList` JSON (`engine/webkit/content-rules.ts`). Each
   list has at most 70,000 rules, and every split list ends with all the exceptions
   (`ignore-previous-rules`). Each list is named by a hash of its rules and kept compiled in WebKit's own
   store, so Bark compiles a list once and looks it up at each launch after. Lists no longer used are
@@ -104,7 +104,7 @@ then loads again, so what was blocked loads. Turning it on again blocks it again
 
 ## Checks
 
-- `blocking/filters.test.ts`, `webkit-rules.test.ts` and `subscriptions.test.ts` test the parser, the
+- `blocking/filters.test.ts`, `engine/webkit/content-rules.test.ts` and `blocking/subscriptions.test.ts` test the parser, the
   matcher, the WebKit lists and when lists are due.
 - `blocking/content-blocking.test.ts` runs the browser on the memory engine. It covers the rules Chromium
   is given, the count per tab, pausing a site, and turning blocking and a downloaded list on and off.

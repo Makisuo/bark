@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { parseFilterList } from "./filters.ts"
-import { webKitLists } from "./webkit-rules.ts"
+import { parseFilterList } from "../../blocking/filters.ts"
+import { webKitLists } from "./content-rules.ts"
 
 interface Rule {
 	readonly trigger: { readonly "url-filter": string; readonly "load-type"?: ReadonlyArray<string> }

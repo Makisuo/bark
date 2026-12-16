@@ -297,7 +297,7 @@ export type Verdict = "Blocked" | "Allowed" | "Paused" | "FirstParty" | "Unliste
 
 /**
  * Whether a page at `pageUrl` loads `requestUrl`, by the lists' domains: as the Chromium host decides it
- * (`bark-chromium`'s `blocking.rs`) and WebKit's compiled rules do (`webkit-rules.ts`).
+ * (`bark-chromium`'s `blocking.rs`) and WebKit's compiled rules do (`engine/webkit/content-rules.ts`).
  *
  * - A request to a domain the lists let through, or from a page on a site the person paused, loads.
  * - A request to a listed domain that the page is under too is the site's own, and loads: visiting an ad

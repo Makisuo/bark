@@ -10,7 +10,6 @@
  * fail a whole list.
  */
 import { createHash } from "node:crypto"
-import type { FilterList } from "./filters.ts"
 
 /** The most rules in one compiled list, well under WebKit's 150,000. */
 const MAX_RULES = 70_000
@@ -36,7 +35,7 @@ export interface CompiledList {
  * already compiled with the same rules is looked up rather than compiled again. None for no blocked domain.
  */
 export const webKitLists = (
-	list: Pick<FilterList, "blocked" | "allowed">,
+	list: { readonly blocked: ReadonlySet<string>; readonly allowed: ReadonlySet<string> },
 	max: number = MAX_RULES,
 ): ReadonlyArray<CompiledList> => {
 	if (list.blocked.size === 0) return []

@@ -9,7 +9,7 @@ import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { EngineHooks } from "../portable/platform.ts"
-import { webKitLists } from "../../blocking/webkit-rules.ts"
+import { webKitLists } from "./content-rules.ts"
 
 /**
  * The native website data store a profile keeps on disk: a UUID, as WebKit names its stores, the same each
