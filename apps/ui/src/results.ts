@@ -34,7 +34,6 @@ import {
 	type SiteSearch,
 	siteSearchUrl,
 	splitOf,
-	suggestsSearches,
 	type Tab,
 } from "@bark/protocol"
 import { Data, Match } from "effect"
