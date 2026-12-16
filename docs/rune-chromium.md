@@ -212,10 +212,15 @@ Fixes Bark carries in Chromium (`chromium/patches/series`), ported from Cra (MIT
   failed with `network`. Pages get Chromium's on-device recognizer instead (SODA, as if they had asked for
   `processLocally`), with no fallback to Google's service, even for a page that asked for one: no audio leaves
   the Mac. A frame not allowed to recognize on device (an iframe without the `on-device-speech-recognition`
-  permission) gets `service-not-allowed`. A language pack not yet on the Mac starts downloading at the first
-  `start()` (or a page's check of whether a language is available), which still fails, and serves the next. A
-  private profile downloads none, since Chromium keeps the languages asked for in its local state; it uses the
-  packs already there.
+  permission) gets `service-not-allowed`. A language pack not yet on the Mac starts downloading when a frame
+  that may recognize on device starts recognition in it (the `start()` still fails, and the next one works),
+  but only for a frame the person used, whose gesture it spends (one gesture, one download), or one already
+  allowed the microphone: the packs are shared by every site and profile, so a frame on its own must not fill
+  the Mac with them, nor write what another site could read back. A page's check of whether a language is
+  available downloads nothing. A private profile downloads none and leaves no date of use (the pack's
+  uninstall timer), since Chromium keeps both in its local state; it uses the packs already there. **To verify
+  on the first build with it:** Chromium gives SODA `google_apis::GetSodaAPIKey()`, which is `dummytoken` in a
+  build without Google API keys, as Bark's is; if SODA refuses that, recognition does not work at all.
 - **A crash a page could cause** (`service-worker-bfcache-evict.patch`). A service worker posting a message
   to a client in the back/forward cache that another version of it controls evicted that client through the
   wrong version, which tripped a `CHECK` and took the browser down. The client is evicted through its
@@ -223,8 +228,8 @@ Fixes Bark carries in Chromium (`chromium/patches/series`), ported from Cra (MIT
 - **A page on screen is not discarded** (`shown-pages-tabs-discard.patch`). Every page of a Bark window is a
   tab of its Chrome window and only the focused one is Chrome's active tab, so a tab manager extension that
   spares the active tab (`chrome.tabs.discard`) discarded the other pane of a split, or Little Arc's page,
-  which then stayed white. A page that is shown, even covered, is kept; a hidden one is still discarded, and
-  loads again when shown. This guards `chrome.tabs.discard(tabId)` only: called with no tab, Chrome picks one
+  which then stayed white. A page that is shown, even covered, is kept, and so is a hidden one whose video or
+  document plays in Picture in Picture; any other hidden one is still discarded, and loads again when shown. This guards `chrome.tabs.discard(tabId)` only: called with no tab, Chrome picks one
   itself by its own rules, which may still take a covered pane.
 
 All three take a CEF built with them: until `chromium/cef-build.json` names one, Bark's Chromium behaves as before.
