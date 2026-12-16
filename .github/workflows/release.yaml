@@ -64,7 +64,8 @@ jobs:
     prepare:
         name: Bump and tag
         runs-on: ubuntu-latest
-        timeout-minutes: 10
+        # The engine check may fetch a few of Chromium's branch logs (commits only) on a cold cache.
+        timeout-minutes: 20
         permissions:
             contents: write
         steps:
@@ -94,10 +95,28 @@ jobs:
                     [[ $tagged == "$VERSION $BETA" ]] || { echo "$TAG has a different version or channel"; exit 1; }
                     echo "tagged=true" >> "$GITHUB_OUTPUT"
                   fi
-            # The branch's own engine against Chrome stable's security fixes (docs/releasing.md, "Engine security").
+            # Chromium's commit messages, as the Engine updates workflow keeps them.
+            - name: Name this week's cache
+              if: ${{ !inputs.allow_old_engine }}
+              id: week
+              run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+            - uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+              if: ${{ !inputs.allow_old_engine }}
+              with:
+                  path: ~/.cache/bark/chromium-log.git
+                  key: chromium-log-${{ steps.week.outputs.week }}
+                  restore-keys: chromium-log-
+            # The engine the release ships against Chrome stable's security fixes (docs/releasing.md, "Engine
+            # security"): the branch's, or the tag's when a failed run left one, which is what gets built.
             - name: Check the engine for Chrome stable's security fixes
               if: ${{ !inputs.allow_old_engine }}
-              run: bun apps/shell/scripts/engine-security.ts --check
+              env:
+                  TAGGED: ${{ steps.check.outputs.tagged }}
+              run: |
+                  if [[ $TAGGED == true ]]; then
+                    export BARK_ENGINE_CHROMIUM=$(git show "$TAG:chromium/cef-build.json" | bun -e 'console.log((await Bun.stdin.json()).chromium ?? "")')
+                  fi
+                  bun apps/shell/scripts/engine-security.ts --check
             - name: Bump the version and tag it
               if: steps.check.outputs.tagged != 'true'
               run: |
@@ -169,9 +188,9 @@ jobs:
               env:
                   # castlabs' EVS VMP-signs Chromium before Apple's signing, when the account is set.
                   EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+                  EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
                   # Built into the app for Safe Browsing's list updates, when the secret is set.
                   BARK_GOOGLE_API_KEY: ${{ secrets.BARK_GOOGLE_API_KEY }}
-                  EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
                   ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
                   ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
                   BARK_RELEASES_REPO: ${{ env.RELEASES_REPO }}

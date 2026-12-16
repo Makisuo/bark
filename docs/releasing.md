@@ -35,7 +35,8 @@ Developer ID Application certificate with its key, exported as .p12 and base64-e
 `ASC_KEY_ID` and `ASC_ISSUER_ID` (an App Store Connect API key, for notarizing) and `BARK_RELEASES_TOKEN`
 (a token that can write releases on bark-releases). `EVS_ACCOUNT_NAME` and `EVS_PASSWD`, a castlabs EVS
 account, are optional: with them the app is VMP-signed for Widevine ([VMP](#vmp-for-widevine)), and without
-them the run says it was not.
+them the run says it was not. `BARK_GOOGLE_API_KEY` is optional too: a key for Safe Browsing's list updates
+([Safe Browsing](#safe-browsing)), which Bark ships without for now.
 
 ## Packing on a Mac
 
@@ -121,7 +122,7 @@ load without a warning. Its file type policies (which downloads are dangerous) s
 
 With a key, `BARK_GOOGLE_API_KEY=<key> scripts/pack-rune.sh` writes it to Info.plist as `BarkGoogleAPIKey`,
 and the launcher hands it to Chromium as `GOOGLE_API_KEY` (one already set wins, for testing). Never commit
-it: it would be a repository secret of the Release workflow. The key ships inside the app, so anyone can read
+it: it is the Release workflow's `BARK_GOOGLE_API_KEY` secret. The key ships inside the app, so anyone can read
 it: restrict it to the Safe Browsing API. Every copy of Bark then shares its quota (10,000 list updates a day),
 so Bark's build waits at least a day between updates while it runs (the same patch; Chrome asks every ~30
 minutes), and a new phishing site can take up to a day to be blocked. Each launch still asks once, a few

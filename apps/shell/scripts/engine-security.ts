@@ -53,7 +53,7 @@ const DATA = process.env["BARK_ENGINE_SECURITY_DATA"]
 /** How long a fetch of a branch's log, and any other command, may take. */
 const FETCH_MS = 10 * 60_000
 const COMMAND_MS = 2 * 60_000
-/** The exit status of a check that could not read a source, which says nothing of the engine. */
+/** The exit status of a check that did not finish, which says nothing of the engine. */
 const UNREADABLE = 3
 
 const mode = process.argv[2] ?? ""
@@ -142,7 +142,8 @@ const decodeIssues = Schema.decodeUnknownOption(
 
 const engine = async (): Promise<Version> => {
 	const given = process.env["BARK_ENGINE_CHROMIUM"]
-	if (given !== undefined) {
+	// Empty, as scripts/release.sh leaves it for the working tree's, it is not given.
+	if (given !== undefined && given !== "") {
 		const version = decodeVersion(given)
 		if (Option.isNone(version))
 			throw new Unreadable(`BARK_ENGINE_CHROMIUM is no Chromium version (158.0.8127.108): "${given}"`)
@@ -255,7 +256,8 @@ try {
 		)
 	}
 } catch (error) {
-	if (!(error instanceof Unreadable)) throw error
-	console.error(error.message)
+	// Whatever stopped the check (a source, a missing `git` or file, a bug), it says nothing of the engine: only
+	// a check that ran exits 1.
+	console.error(error instanceof Unreadable ? error.message : error)
 	process.exit(UNREADABLE)
 }

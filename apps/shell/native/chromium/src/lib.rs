@@ -3153,10 +3153,12 @@ wrap_app! {
     impl App {
         fn on_before_command_line_processing(
             &self,
-            _process_type: Option<&CefString>,
+            process_type: Option<&CefString>,
             command_line: Option<&mut CommandLine>,
         ) {
             let Some(line) = command_line else { return };
+            // Asked for the browser process with no type, and for each helper with its own.
+            let browser = process_type.is_none_or(|kind| kind.to_string().is_empty());
             for switch in SWITCHES {
                 line.append_switch(Some(&CefString::from(*switch)));
             }
@@ -3188,7 +3190,7 @@ wrap_app! {
                 Some(&CefString::from(DISABLED_FEATURES.join(",").as_str())),
             );
             // The Chromium smoke run lists the switches Chromium starts with, as chrome://version does.
-            if std::env::var("BARK_TRIAL_SMOKE").as_deref() == Ok("1") {
+            if browser && std::env::var("BARK_TRIAL_SMOKE").as_deref() == Ok("1") {
                 eprintln!(
                     "bark-chromium: command line {}",
                     CefString::from(&line.command_line_string())
@@ -3389,6 +3391,9 @@ wrap_component_update_callback! {
 
     impl ComponentUpdateCallback {
         fn on_complete(&self, _component_id: Option<&CefString>, error: ComponentUpdateError) {
+            if SHUT.load(Ordering::Acquire) {
+                return;
+            }
             let (id, name) = SECURITY_COMPONENTS[self.index];
             let version = component_updater_get()
                 .and_then(|updater| updater.component_by_id(Some(&CefString::from(id))))

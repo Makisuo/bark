@@ -34,14 +34,19 @@ step() { print -P "%F{yellow}==>%f $1" }
 # names each fix the CEF lacks and the build to move to. The Release workflow checks the branch it releases;
 # this says so before it starts. BARK_ALLOW_OLD_ENGINE=1 ships it anyway (an urgent fix while the new CEF is
 # still building), and the workflow too (allow_old_engine): say so in the release notes.
+#   engine_check <what> [<commit>]: the engine chromium/cef-build.json names at <commit>, or in the working tree
+#   (what a dry run packs). The patches are this checkout's either way; the workflow checks the branch's own.
 engine_check() {
 	[[ ${BARK_ALLOW_OLD_ENGINE:-} != 1 ]] || return 0
 	step "Checking $1's engine for Chrome stable's security fixes"
-	local engine status=0
-	engine=$(git show "$1:chromium/cef-build.json" | bun -e 'console.log((await Bun.stdin.json()).chromium ?? "")') ||
-		{ echo "Could not read chromium/cef-build.json at $1" >&2; exit 1; }
-	BARK_ENGINE_CHROMIUM=$engine bun apps/shell/scripts/engine-security.ts --check || status=$?
-	case $status in
+	local engine= checked=0
+	if [[ -n ${2:-} ]]; then
+		engine=$(git show "$2:chromium/cef-build.json" | bun -e 'console.log((await Bun.stdin.json()).chromium ?? "")') ||
+			{ echo "Could not read chromium/cef-build.json at $1" >&2; exit 1; }
+	fi
+	BARK_ENGINE_CHROMIUM=${engine:-${BARK_ENGINE_CHROMIUM:-}} bun apps/shell/scripts/engine-security.ts --check ||
+		checked=$?
+	case $checked in
 		0) ;;
 		1) echo "Release stopped: the engine lacks Chrome stable's security fixes (BARK_ALLOW_OLD_ENGINE=1 to ship it anyway)" >&2; exit 1 ;;
 		*) echo "Release stopped: the engine could not be checked (see above; BARK_ALLOW_OLD_ENGINE=1 to ship it anyway)" >&2; exit 1 ;;
@@ -51,12 +56,12 @@ engine_check() {
 # --- A dry run: pack the app here, at <version>, and put the version back ---------------------------
 if [[ ${1:-} == --dry-run ]]; then
 	shift
+	(( $# == 0 )) || { echo $USAGE >&2; exit 1; }
+	engine_check "the working tree"
 	BACKUP=$(mktemp)
 	cp apps/shell/package.json "$BACKUP"
 	trap 'mv -f "$BACKUP" apps/shell/package.json' EXIT
 	sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" apps/shell/package.json
-	(( $# == 0 )) || { echo $USAGE >&2; exit 1; }
-	engine_check HEAD
 	scripts/pack-rune.sh --dry-run
 	exit 0
 fi
@@ -78,7 +83,7 @@ gh release view $TAG -R $RELEASES_REPO >/dev/null 2>&1 && { echo "$RELEASES_REPO
 bun apps/shell/scripts/update-feed.ts check "$VERSION" "$RELEASES_REPO"
 git ls-remote --exit-code --heads origin $REF >/dev/null || { echo "origin has no branch $REF" >&2; exit 1; }
 git fetch -q origin $REF
-engine_check FETCH_HEAD
+engine_check origin/$REF FETCH_HEAD
 
 # --- Start the Release workflow -------------------------------------------------------------------
 step "Starting the Release workflow for $TAG, from origin/$REF"
