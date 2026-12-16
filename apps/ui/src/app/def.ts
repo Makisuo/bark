@@ -54,6 +54,7 @@ export const AppMessage = UiSchema.TaggedEnum({
 	RightClickedProfile: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
 	ClickedProfileHeader: { id: ProfileId },
 	DoubleClickedProfileName: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
+	CompletedHeaderClick: {},
 	SwipedToProfile: { id: ProfileId },
 	/** A mouse wheel turned sideways, or with Shift, over the sidebar went past a line (`space-switch.ts`). */
 	TurnedWheelToProfile: { id: ProfileId },
@@ -222,6 +223,11 @@ export const AppModel = Schema.Struct({
 	edgeHold: Schema.NullOr(Schema.Literals(["Previous", "Next"])),
 	/** The profile's icon a dragged tab is over, which lights to say a drop there moves it. */
 	dropProfile: Schema.NullOr(ProfileId),
+	/**
+	 * The profile whose header was clicked once a moment ago: it folds Pinned once no second click makes the
+	 * click a double-click, which renames it instead.
+	 */
+	headerClick: Schema.NullOr(ProfileId),
 })
 
 export type AppModel = typeof AppModel.Type

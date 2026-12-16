@@ -193,19 +193,28 @@ const foldedPane = (pane: Pane): Pane => ({
 
 /** A collapsed folder's active tab, which it still shows under its header, as Arc's does. */
 const CollapsedActiveTab = (h: H, children: ReadonlyArray<PinnedRow>, pane: Pane) => {
+	const row = OpenPinnedRow(h, children, pane)
+	return row !== undefined && h.ul.class("tabs pinned-folder-children").children(row)
+}
+
+/**
+ * The row of the active tab among `children`, folders and all, as a collapsed folder or collapsed Pinned
+ * shows it: its split whole, as its row is when open. `onto`, when given, is where any drop on it lands.
+ */
+export const OpenPinnedRow = (h: H, children: ReadonlyArray<PinnedRow>, pane: Pane, onto?: DropSlot) => {
 	const active = activeWithin(children, pane.activeTabId)
-	if (active === undefined) return false
-	// The active tab's split shows whole, as its row does when the folder is open.
+	if (active === undefined) return undefined
 	const found = splitAmong(pane, active.tab, tabsIn(children))
-	return h.ul
-		.class("tabs pinned-folder-children")
-		.children(
-			found === undefined
-				? PinnedTabRow(h, active.tab, active.folder, active.index, active.count, pane)
-				: SplitRow(h, found.first, found.members, pane, false, () =>
-						DropSlot.cases.Pinned.make({ folder: active.folder, index: active.index }),
-					),
-		)
+	return found === undefined
+		? PinnedTabRow(h, active.tab, active.folder, active.index, active.count, pane, onto)
+		: SplitRow(
+				h,
+				found.first,
+				found.members,
+				pane,
+				false,
+				() => onto ?? DropSlot.cases.Pinned.make({ folder: active.folder, index: active.index }),
+			)
 }
 
 /** Every tab in the rows, in folders too. */

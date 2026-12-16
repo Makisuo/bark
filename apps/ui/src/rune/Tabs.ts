@@ -52,7 +52,7 @@ export const tabRecipes = {
 	},
 	"profile-glyph": { foreground: "accent" },
 	// Pushed to the header's end, and there while the header is pointed at, as Arc's.
-	"profile-chevron": { layout: "row", margin: [0, 0, 0, 0], reveal: true },
+	"profile-chevron": { layout: "row", reveal: true },
 	"private-note": { foreground: "muted", size: 11, weight: 550, tracking: 0 },
 	"favorites-zone": { margin: [0, 0, 10, 0] },
 	favorites: { gap: 8 },
@@ -346,10 +346,9 @@ export const dressTab = ({ tag, classes, has, inside, closest, tint, light }: Pa
 	if (tag === "text" && inside("tab-title")) attrs.fade = "16"
 	// A folder's header says where it is when the pointer comes onto it, for its preview to open beside.
 	if (has("pinned-folder-header")) attrs.anchor = "1"
-	// `.private-note`: `margin-left: auto`.
-	if (has("profile-header-name") && closest("profile-header", 1)?.includes("private")) attrs.grow = "1"
-	// Its name takes the room, so the chevron sits at the header's end; the header is the group that shows it.
-	if (has("profile-header-name") && !closest("profile-header", 1)?.includes("private")) attrs.grow = "1"
+	// The name takes the room: the private note (`margin-left: auto`) and the chevron sit at the end.
+	if (has("profile-header-name")) attrs.grow = "1"
+	// The header is the row whose pointer and keyboard show its chevron.
 	if (has("profile-header") && !has("private")) attrs.hot = "1"
 	// While a tab is held over a collapsed name, the chevron shows.
 	if (has("profile-chevron") && closest("profile-header", 1)?.includes("drop-pin")) delete attrs.reveal

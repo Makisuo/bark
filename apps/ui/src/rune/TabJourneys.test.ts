@@ -86,6 +86,16 @@ it("collapses Pinned from the space header and keeps the open pinned tab in view
 			})
 			expect(browser.activeTabId()).toBe(first)
 			capture("pinned-collapsed")
+			// The host reports a double-click by the header's place: the editor opens beside it, not in the corner.
+			const name = titled("Show Pinned Tabs")!.id
+			expect(shell.input({ id: name, kind: "dblclick", rect: [8, 96, 244, 26] })).toBe(true)
+			const overlay = yield* waitForPatch(() => {
+				const shown = browser.state().overlay
+				expect(shown?._tag).toBe("EditProfile")
+				return shown
+			})
+			expect(overlay).toMatchObject({ anchor: { x: 130, y: 109 } })
+			expect(profile()?.pinnedCollapsed).toBe(true)
 		}),
 	))
 

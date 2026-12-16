@@ -634,7 +634,8 @@ export const runeHost = (
 				bottom: top + height,
 			}
 		}
-		if (kind === "click" && rect) {
+		// A press the host reports by its part's place is taken at the middle of it.
+		if ((kind === "click" || kind === "dblclick") && rect) {
 			x = rect[0] + rect[2] / 2
 			y = rect[1] + rect[3] / 2
 		}

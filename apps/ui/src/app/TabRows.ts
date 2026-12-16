@@ -304,12 +304,25 @@ export const PinnedTabRow = (
 	index: number,
 	count: number,
 	pane: Pane,
+	onto?: DropSlot,
 ) => {
-	const drop = pinnedDropClass(pane.dropSlot, folder, index, index === count - 1, tab.id)
+	const drop =
+		onto === undefined && pinnedDropClass(pane.dropSlot, folder, index, index === count - 1, tab.id)
 	const folds = pane.folds
-	return keptPinned(tab.id, tab, [...rowDeps(tab, pane, drop, index), folder, pane.dragging, folds], () =>
-		TabRowOf(h, tab, pane, drop, (box) =>
-			slotOnPinnedTab(tab, folder, index, fractionOf(box), pane.dragging, folds),
+	const deps = [
+		...rowDeps(tab, pane, drop, index),
+		folder,
+		pane.dragging,
+		folds,
+		onto && JSON.stringify(onto),
+	]
+	return keptPinned(tab.id, tab, deps, () =>
+		TabRowOf(
+			h,
+			tab,
+			pane,
+			drop,
+			(box) => onto ?? slotOnPinnedTab(tab, folder, index, fractionOf(box), pane.dragging, folds),
 		),
 	)
 }

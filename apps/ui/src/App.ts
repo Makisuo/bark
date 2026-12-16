@@ -82,17 +82,9 @@ import {
 	SiteControlsButton,
 	TabNameInput,
 } from "./app/def.ts"
-import {
-	droppedOn,
-	DropZone,
-	FavoriteTile,
-	type Pane,
-	PinnedTabRow,
-	TabNameField,
-	TodayRows,
-} from "./app/TabRows.ts"
+import { droppedOn, DropZone, FavoriteTile, type Pane, TabNameField, TodayRows } from "./app/TabRows.ts"
 import { SidebarMods } from "./app/Mods.ts"
-import { LiveFolderView, PinnedRows } from "./app/Folders.ts"
+import { LiveFolderView, OpenPinnedRow, PinnedRows } from "./app/Folders.ts"
 import {
 	CaptionButtons,
 	NavButtons,
@@ -173,6 +165,22 @@ class WaitAtSidebarEdge extends Command.Service<WaitAtSidebarEdge>()("tabs/WaitA
 	static readonly layer = this.toLayer(
 		Effect.succeed(() =>
 			Effect.sleep(`${EDGE_HOLD_MS} millis`).pipe(Effect.as(AppMessage.CompletedWaitAtSidebarEdge())),
+		),
+	)
+}
+
+/** How long a click on a profile's header waits for a second one, which makes it a double-click. */
+const DOUBLE_CLICK_MS = 300
+
+/** Waits out a double-click on a profile's header (`DOUBLE_CLICK_MS`). */
+class WaitForDoubleClick extends Command.Service<WaitForDoubleClick>()("profile/WaitForDoubleClick", {
+	args: {},
+	success: AppMessage,
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() =>
+			Effect.sleep(DOUBLE_CLICK_MS).pipe(Effect.as(AppMessage.CompletedHeaderClick())),
 		),
 	)
 }
@@ -453,7 +461,11 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	const collapsed = profile.pinnedCollapsed && pinnedRows.length > 0
 	const pinOnHeader = DropSlot.cases.Pinned.make({ folder: null, index: pinnedRows.length })
 	const headerSlot = collapsed ? pinOnHeader : topOfPinned
-	const openPinned = collapsed ? activeWithin(pinnedRows, profile.activeTabId) : undefined
+	// Collapsed Pinned is one place to drop: its open tab takes a drop as its header does, and shows no
+	// line for it.
+	const openPinned = collapsed
+		? OpenPinnedRow(h, pinnedRows, { ...pane, dropSlot: null }, pinOnHeader)
+		: undefined
 	// The line parts Pinned from Today, and carries Clear: with nothing pinned it stays while Clear has work.
 	const parted =
 		pinnedRows.length > 0 ||
@@ -542,6 +554,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 										: "Collapse Pinned Tabs",
 							"aria-expanded": pinnedRows.length === 0 ? undefined : String(!collapsed),
 						})
+						// With nothing pinned the shell has nothing to fold; a double-click still renames.
 						.on("click", AppMessage.ClickedProfileHeader({ id: profile.id }))
 						.on("dblclick", ({ x, y }) =>
 							AppMessage.DoubleClickedProfileName({ id: profile.id, x, y }),
@@ -573,20 +586,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 						h.div
 							.key("pinned")
 							.class("pinned-zone", "collapsed")
-							.children(
-								h.ul
-									.class("tabs")
-									.children(
-										PinnedTabRow(
-											h,
-											openPinned.tab,
-											openPinned.folder,
-											openPinned.index,
-											openPinned.count,
-											pane,
-										),
-									),
-							),
+							.children(h.ul.class("tabs").children(openPinned)),
 					!collapsed &&
 						(pinnedRows.length > 0 || dragging) &&
 						DropZone(
@@ -921,6 +921,7 @@ const AppNoDeps = AppDef.make({
 		dragFrom: null,
 		edgeHold: null,
 		dropProfile: null,
+		headerClick: null,
 	}),
 	update: {
 		// A new profile on screen slides in with its pane instead.
@@ -1090,10 +1091,21 @@ const AppNoDeps = AppDef.make({
 		CompletedMeasureNew: ($, { anchor }) =>
 			anchor === null ? $.model : $.run(send(ShellCommand.cases.ShowNewMenu.make({ anchor }))),
 		// As a click on a space's name in Arc: its Pinned section folds away under it, or shows again.
+		// It waits out a double-click first, so a double-click renames without folding Pinned on the way.
 		ClickedProfileHeader: ($, { id }) =>
-			$.run(send(ShellCommand.cases.TogglePinnedCollapsed.make({ id }))),
+			$.model.headerClick === id
+				? $.evolve({ headerClick: null })
+				: $.evolve({ headerClick: id }).run(WaitForDoubleClick.make({})),
+		CompletedHeaderClick: ($) =>
+			$.model.headerClick === null
+				? $.model
+				: $.evolve({ headerClick: null }).run(
+						send(ShellCommand.cases.TogglePinnedCollapsed.make({ id: $.model.headerClick })),
+					),
 		DoubleClickedProfileName: ($, { id, x, y }) =>
-			$.run(send(ShellCommand.cases.EditProfile.make({ id, x: Math.round(x), y: Math.round(y) }))),
+			$.evolve({ headerClick: null }).run(
+				send(ShellCommand.cases.EditProfile.make({ id, x: Math.round(x), y: Math.round(y) })),
+			),
 		RightClickedProfile: ($, { id, x, y }) =>
 			$.run(send(ShellCommand.cases.ShowProfileMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		SwipedToProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
@@ -1376,6 +1388,7 @@ export const App = AppNoDeps.pipe(
 			WaitForHoverIntent.layer,
 			WaitForFolderPreview.layer,
 			WaitAtSidebarEdge.layer,
+			WaitForDoubleClick.layer,
 			ExpireSelecting.layer,
 			SendShellCommand.layer,
 		),

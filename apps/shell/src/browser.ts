@@ -1882,6 +1882,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		): FolderId => {
 			const id = FolderId.make(randomUUID())
 			const mine = add.filter((tab) => tabs.get(tab)?.profile === owner)
+			// A new folder is named where it shows, so collapsed Pinned opens for it.
+			if (owner.pinnedCollapsed) {
+				owner.pinnedCollapsed = false
+				saveProfiles()
+			}
 			changePinned(
 				owner,
 				(tree) => {
@@ -5935,7 +5940,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				EditProfile: ({ id, x, y }) => editProfile(id, x, y),
 				TogglePinnedCollapsed: ({ id }) => {
 					const owner = profileOf(id)
-					if (owner === undefined) return
+					// The Private profile's header does not fold, and with nothing pinned there is nothing to.
+					if (owner === undefined || owner.private || owner.pinnedTree.length === 0) return
 					owner.pinnedCollapsed = !owner.pinnedCollapsed
 					saveProfiles()
 					publish()

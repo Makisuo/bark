@@ -6,6 +6,7 @@
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect } from "effect"
+import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { TAB_DRAG } from "./SplitDrop.ts"
 import { publish, withBrowserPlay } from "./test-browser-play.ts"
@@ -13,6 +14,13 @@ import { publish, withBrowserPlay } from "./test-browser-play.ts"
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 // The profile's name at the top of its pane, not its button in the bottom bar.
 const header = Locator.inside(Locator.attr("class", "profile-pane active"), button("Personal"))
+// A click folds Pinned once no second click has made it a double-click.
+const clickHeader = (app: { readonly click: (at: typeof header) => Effect.Effect<void, unknown> }) =>
+	Effect.gen(function* () {
+		yield* app.click(header)
+		yield* TestClock.adjust("300 millis")
+		yield* publish
+	})
 const collapsedOf = (browser: {
 	readonly state: () => { readonly profiles: ReadonlyArray<{ readonly pinnedCollapsed: boolean }> }
 }) => browser.state().profiles[0]?.pinnedCollapsed
@@ -27,8 +35,7 @@ it("collapses Pinned from the profile's name, keeps the open pinned tab listed, 
 				yield* app.expect(header).toHaveAttribute("aria-expanded", "true")
 				yield* app.expect(header).toHaveAttribute("title", "Collapse Pinned Tabs")
 
-				yield* app.click(header)
-				yield* publish
+				yield* clickHeader(app)
 				expect(collapsedOf(browser)).toBe(true)
 				yield* app.expect(header).toHaveAttribute("aria-expanded", "false")
 				// The open one stays listed under the name; the rest fold away.
@@ -43,8 +50,7 @@ it("collapses Pinned from the profile's name, keeps the open pinned tab listed, 
 				Effect.gen(function* () {
 					expect(collapsedOf(browser)).toBe(true)
 					yield* app.expect(header).toHaveAttribute("aria-expanded", "false")
-					yield* app.click(header)
-					yield* publish
+					yield* clickHeader(app)
 					expect(collapsedOf(browser)).toBe(false)
 					yield* app.expect(button("docs.example")).toExist()
 					yield* app.expect(button("mail.example")).toExist()
@@ -63,6 +69,51 @@ it("opens the name and icon editor from a double-click on the profile's name", (
 		}),
 	))
 
+it("renames on a double-click without folding Pinned on the way, and folds nothing with nothing pinned", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			// A double-click is two clicks, then the double-click: neither click folds Pinned.
+			browser.openTab("https://docs.example/", true, "Pinned")
+			yield* publish
+			yield* app.click(header)
+			yield* publish
+			expect(collapsedOf(browser)).toBe(false)
+			yield* app.click(header)
+			yield* app.fire(header, "dblclick", { x: 40, y: 90 })
+			yield* TestClock.adjust("1 second")
+			yield* publish
+			expect(browser.state().overlay?._tag).toBe("EditProfile")
+			expect(collapsedOf(browser)).toBe(false)
+		}),
+	))
+
+it("folds nothing for a profile with nothing pinned, so a first pin shows", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			yield* publish
+			yield* clickHeader(app)
+			expect(collapsedOf(browser)).toBe(false)
+			browser.openTab("https://docs.example/", false, "Pinned")
+			yield* publish
+			yield* app.expect(header).toHaveAttribute("aria-expanded", "true")
+			yield* app.expect(button("docs.example")).toExist()
+		}),
+	))
+
+it("opens collapsed Pinned for a new folder, which is named where it shows", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			browser.openTab("https://docs.example/", true, "Pinned")
+			yield* publish
+			yield* clickHeader(app)
+			expect(collapsedOf(browser)).toBe(true)
+			browser.runUserAction("NewFolder", "Ui")
+			yield* publish
+			expect(collapsedOf(browser)).toBe(false)
+			yield* app.expect(header).toHaveAttribute("aria-expanded", "true")
+		}),
+	))
+
 it("pins a Today tab dropped on a collapsed name last, and stays collapsed", () =>
 	withBrowserPlay(({ app }, browser) =>
 		Effect.gen(function* () {
@@ -70,8 +121,7 @@ it("pins a Today tab dropped on a collapsed name last, and stays collapsed", () 
 			const second = browser.openTab("https://mail.example/", true, "Pinned")
 			const today = browser.openTab("https://news.example/", true, "Today")
 			yield* publish
-			yield* app.click(header)
-			yield* publish
+			yield* clickHeader(app)
 			expect(collapsedOf(browser)).toBe(true)
 
 			yield* app.fire(Locator.attr("data-tab", today), "dragstart")
@@ -91,5 +141,51 @@ it("pins a Today tab dropped on a collapsed name last, and stays collapsed", () 
 			).toEqual([first, second, today])
 			expect(collapsedOf(browser)).toBe(true)
 			yield* app.expect(header).toHaveAttribute("aria-expanded", "false")
+		}),
+	))
+
+it("takes a drop on the collapsed open tab as one on the name: pinned last, never a folder", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const first = browser.openTab("https://docs.example/", true, "Pinned")
+			const today = browser.openTab("https://news.example/", false, "Today")
+			yield* publish
+			yield* clickHeader(app)
+			const open = Locator.attr("data-tab", first)
+			yield* app.fire(Locator.attr("data-tab", today), "dragstart")
+			yield* publish
+			// Its middle would make a folder, and its foot would draw a line under it, were it open.
+			yield* app.fire(open, "dragover")
+			yield* publish
+			yield* app.expect(Locator.attr("class", "profile-header collapsed drop-pin")).toExist()
+			yield* app.expect(Locator.attr("class", "tab active drop-after")).toBeAbsent()
+			yield* app.drop(open, { data: { [TAB_DRAG]: today } })
+			yield* publish
+			expect(
+				browser
+					.state()
+					.tabs.filter((tab) => tab.zone === "Pinned")
+					.map(({ id }) => id),
+			).toEqual([first, today])
+			expect(browser.state().folders).toEqual([])
+			expect(collapsedOf(browser)).toBe(true)
+		}),
+	))
+
+it("keeps the open pinned tab's split whole under a collapsed name", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			browser.openTab("https://other.example/", false, "Pinned")
+			const right = browser.openTab("https://right.example/", true, "Pinned")
+			const left = browser.openTab("https://left.example/", true, "Pinned")
+			browser.run({ _tag: "SplitWithTab", id: right, side: "Right" })
+			yield* publish
+			expect(browser.state().splits[0]?.tabs).toEqual([left, right])
+			yield* clickHeader(app)
+			expect(collapsedOf(browser)).toBe(true)
+			yield* app.expect(Locator.attr("aria-label", "Split View")).toExist()
+			yield* app.expect(button(/^left\.example/)).toExist()
+			yield* app.expect(button(/^right\.example/)).toExist()
+			yield* app.expect(button(/^other\.example/)).toBeAbsent()
 		}),
 	))
