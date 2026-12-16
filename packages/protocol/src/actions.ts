@@ -251,8 +251,9 @@ export const actionAvailable = (id: ActionId, state: BrowserState): boolean => {
 				"AddExtension",
 				() => !inPrivate,
 			),
-			// Peek's page, kept as a tab; a Little Arc's moves into the main window before this is asked.
-			Match.when("OpenInTab", () => hasOverlay(state, "Peek")),
+			// Peek's page, kept as a tab, or a Little Arc's, moved into the main window. A Little Arc's ⌘O
+			// reaches the browser only through this menu item, so it must be enabled while one is open.
+			Match.when("OpenInTab", () => hasOverlay(state, "Peek") || state.littleArcs.length > 0),
 			// Favorites stay out of splits: their grid has no row to draw one in.
 			Match.when(
 				"SplitView",

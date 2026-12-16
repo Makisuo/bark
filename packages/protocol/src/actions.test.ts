@@ -9,12 +9,26 @@ import {
 	SplitId,
 	DEFAULT_THEME_ID,
 	LiveFolderId,
+	type LittleArc,
+	LittleArcId,
 	PRESET_THEMES,
 	ProfileId,
 	type Tab,
 	TabId,
 } from "./index.ts"
 import { SIDEBAR_WIDTH } from "./sidebar.ts"
+
+const littleArc: LittleArc = {
+	id: LittleArcId.make("little"),
+	profile: DEFAULT_PROFILE_ID,
+	url: "https://link.example",
+	title: "Link",
+	favicon: null,
+	loading: false,
+	canGoBack: false,
+	canGoForward: false,
+	toast: null,
+}
 
 const tab = (id: string, overrides: Partial<Tab>): Tab => ({
 	id: TabId.make(id),
@@ -269,11 +283,12 @@ describe("actionAvailable", () => {
 		expect(actionAvailable("ReopenClosedTab", browser([], { closedTabs: 1 }))).toBe(true)
 	})
 
-	it("offers Open in Tab only while Peek is open", () => {
+	it("offers Open in Tab only while Peek or a Little Arc is open", () => {
 		expect(actionAvailable("OpenInTab", browser([tab("a", {})], {}))).toBe(false)
 		expect(actionAvailable("OpenInTab", browser([tab("a", {})], { overlay: { _tag: "Peek" } }))).toBe(
 			true,
 		)
+		expect(actionAvailable("OpenInTab", browser([tab("a", {})], { littleArcs: [littleArc] }))).toBe(true)
 	})
 
 	it("offers Clear Today only while a Today tab besides the one in front is open", () => {
