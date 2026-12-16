@@ -42,7 +42,8 @@ window. It is 53 points plus 45 a row tall, up to 320, past which its rows scrol
 has rested there; the shell orders the folder's tabs by when each was last shown and opens the `FolderPreview`
 overlay (`apps/ui/src/FolderPreview.ts`), which draws the card and stands in for the row under it to hear the
 pointer; on macOS the overlay lets presses on the row through to the sidebar (`hitTest`'s `hole`,
-`apps/ui/src/rune/Document.ts`). It opens without the keyboard; the card sends `TakeOverlayKeyboard` when the
+`apps/ui/src/rune/Document.ts`), and only presses: the wheel stays with the overlay, so no other row scrolls
+under the card. It opens without the keyboard; the card sends `TakeOverlayKeyboard` when the
 pointer comes onto it.
 
 The shell keeps each profile's Pinned section as a tree (`packages/browser-state/src/pinned.ts`); the sidebar's flat

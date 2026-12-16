@@ -90,7 +90,7 @@ it("previews a collapsed folder after a rest on its header, its tabs and its fol
 	))
 
 it("narrows the rows as it is searched, says when nothing matches, and opens the row Enter or a click picks", () =>
-	withBrowserPlay(({ app, play }, browser) =>
+	withBrowserPlay(({ app, play, commands }, browser) =>
 		Effect.gen(function* () {
 			const { folder, mail } = yield* readingFolder(browser)
 			yield* rest(app, folder)
@@ -116,9 +116,14 @@ it("narrows the rows as it is searched, says when nothing matches, and opens the
 			yield* TestClock.adjust(200)
 			yield* publish
 			yield* rest(app, folder)
+			const before = commands.length
 			yield* play.click(Locator.attr("id", "fp-row-2"))
 			yield* publish
 			expect(shown(browser)).toBe("https://news.example/")
+			// Closed before the tab is shown, so the fading card never puts it first.
+			const sent = commands.slice(before)
+			expect(sent).toContain("CloseOverlay")
+			expect(sent.indexOf("CloseOverlay")).toBeLessThan(sent.indexOf("SelectTab"))
 			expect(browser.state().overlay).toBeNull()
 		}),
 	))
@@ -272,8 +277,8 @@ it("doesn't pop up after a click collapses an open folder, nor while a tab is dr
 		}),
 	))
 
-it("lists its tabs again when one held is shown while it is up, the last shown first", () =>
-	withBrowserPlay(({ app }, browser) =>
+it("lists its tabs again when one held is shown while it is up, the last shown first, the light kept on its tab", () =>
+	withBrowserPlay(({ app, play }, browser) =>
 		Effect.gen(function* () {
 			const { folder, news, mail, docs } = yield* readingFolder(browser)
 			yield* rest(app, folder)
@@ -282,11 +287,18 @@ it("lists its tabs again when one held is shown while it is up, the last shown f
 				return overlay?._tag === "FolderPreview" ? overlay.order : []
 			}
 			expect(order()).toEqual([docs, mail, news])
-			// News is shown (from a link, a shortcut): the same tabs, in another order.
+			const lit = (name: string) =>
+				play
+					.expect(Locator.inside(Locator.attr("aria-selected", "true"), Locator.text(name)))
+					.toExist()
+			yield* play.keydown(search, "ArrowDown")
+			yield* lit("mail.example")
+			// News is shown (from a link, a shortcut): the same tabs, in another order, and mail still lit.
 			yield* TestClock.adjust("10 millis")
 			browser.run({ _tag: "SelectTab", id: news })
 			yield* publish
 			expect(order()).toEqual([news, docs, mail])
+			yield* lit("mail.example")
 		}),
 	))
 

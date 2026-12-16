@@ -151,12 +151,16 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 			const was = openOf($.model.browser)
 			const now = openOf(state)
 			if (now !== null) {
-				// The same folder's again: its rows may have changed, so the highlight stays on one of them.
+				// The same folder's again: its rows may have changed or moved, so the light stays on the tab it
+				// was on, or on a row near where that was.
 				if (was !== null && was.folder === now.folder) {
-					const count = previewRows(state.tabs, now.order, $.model.query).length
+					const lit = rowsOf($.model)[$.model.highlighted]?.id
+					const rows = previewRows(state.tabs, now.order, $.model.query)
+					const at = rows.findIndex((tab) => tab.id === lit)
 					return $.evolve({
 						browser: state,
-						highlighted: Math.max(0, Math.min($.model.highlighted, count - 1)),
+						highlighted:
+							at >= 0 ? at : Math.max(0, Math.min($.model.highlighted, rows.length - 1)),
 					})
 				}
 				// Opened, because the pointer rests on the header: the first row lit, the keyboard left where it is.
@@ -207,7 +211,7 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 				Match.when("ArrowUp", () => step(-1)),
 				Match.when("Enter", () => {
 					const tab = rows[$.model.highlighted]
-					return tab === undefined ? $.model : $.run(open(tab.id)).run(closeOverlay)
+					return tab === undefined ? $.model : $.run(closeOverlay).run(open(tab.id))
 				}),
 				Match.exhaustive,
 			)
@@ -217,7 +221,8 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 			$.model.pointer?.x === at.x && $.model.pointer.y === at.y
 				? $.model
 				: $.evolve({ highlighted: index, pointer: at }),
-		ClickedRow: ($, { id }) => $.run(open(id)).run(closeOverlay),
+		// Closed first: shown before, the tab would jump to the top of the card's rows as it goes.
+		ClickedRow: ($, { id }) => $.run(closeOverlay).run(open(id)),
 		// The folder's menu, from its header under the card, as the header's own right-click opens it.
 		RightClickedFolder: ($, { x, y }) => {
 			const preview = openOf($.model.browser)
