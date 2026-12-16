@@ -36,6 +36,8 @@ const tab = (id: string, title: string, url: string, lastShown?: number): Tab =>
 		snapshot: null,
 		certificateError: false,
 		name: null,
+		pin: null,
+		away: false,
 	}
 	return lastShown === undefined ? made : { ...made, lastShown }
 }
