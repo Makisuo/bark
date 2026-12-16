@@ -262,21 +262,6 @@ private func clipPage(_ page: NSView, to clip: Object?) {
   if layer.mask !== mask { layer.mask = mask }
 }
 
-// Rune restores its original traffic-light inset when AppKit lays out the title bar.
-// Reapply the horizontal offset only when the group has actually moved.
-private var buttonOffset: CGFloat = 0
-private func placeButtons(_ window: NSWindow) {
-  guard !window.styleMask.contains(.fullScreen),
-    let first = window.standardWindowButton(.closeButton) else { return }
-  let shift = 18 + buttonOffset - first.frame.minX
-  guard shift != 0 else { return }
-  for type: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
-    guard let button = window.standardWindowButton(type) else { continue }
-    button.setFrameOrigin(NSPoint(x: button.frame.minX + shift, y: button.frame.minY))
-  }
-  first.superview?.updateTrackingAreas()
-}
-
 @_cdecl("bark_command")
 public func command(_ json: UnsafePointer<CChar>) {
   guard
@@ -346,6 +331,9 @@ public func command(_ json: UnsafePointer<CChar>) {
   }
   if op == "testButtons" && smokeRun {
     let close = window.standardWindowButton(.closeButton)
+    // AppKit lays out the title bar again on its own, even without a window resize.
+    close?.superview?.needsLayout = true
+    close?.superview?.layoutSubtreeIfNeeded()
     reply(cmd["serial"] as? Int ?? 0, close?.isHidden == false ? close?.frame.minX : nil)
     return
   }
@@ -378,9 +366,6 @@ public func command(_ json: UnsafePointer<CChar>) {
     }
     size()
     let center = NotificationCenter.default
-    _ = center.addObserver(forName: NSWindow.didUpdateNotification, object: window, queue: nil) { _ in
-      if buttonOffset != 0 { placeButtons(window) }
-    }
     _ = center.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: nil) {
       _ in
       size()
@@ -446,8 +431,6 @@ public func command(_ json: UnsafePointer<CChar>) {
   case "fullscreen":
     setFullScreen(window, cmd["value"] as? Bool == true)
   case "buttons":
-    buttonOffset = cmd.number("offsetX")
-    placeButtons(window)
     for button: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
       window.standardWindowButton(button)?.isHidden = cmd["value"] as? Bool == false
     }

@@ -83,7 +83,6 @@ export const makeViewReconciler = (
 ) => {
 	let presented: readonly OpenTab[] = []
 	let lastPanel = ""
-	let lastOffset: number | undefined
 	let lastVisible: boolean | undefined
 	const capturing = new Map<View, symbol>()
 	const stack = (scene: Scene) => {
@@ -140,10 +139,8 @@ export const makeViewReconciler = (
 		// AppKit also anchors its sharing indicator here. On the left keep room for navigation.
 		const fits = exposed >= (right ? 96 : SIDEBAR_MIN_WIDTH)
 		const buttons = !scene.drawnButtons && (scene.addressBar !== "Sidebar" || fits)
-		const offset = buttons && right && fits ? Math.max(0, width - exposed) : 0
-		if (lastOffset !== offset || lastVisible !== buttons) {
-			window.setWindowButtons(buttons, offset)
-			lastOffset = offset
+		if (lastVisible !== buttons) {
+			window.setButtonsVisible(buttons)
 			lastVisible = buttons
 		}
 		// During a hover slide only the visible portion changes. Each pane keeps its viewport.

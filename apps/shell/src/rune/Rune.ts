@@ -777,11 +777,13 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 						return yield* Effect.die("New Tab did not follow the sidebar")
 					edge(point.x)
 					const expected = (side === "Right" ? size.width - original.sidebarWidth : 0) + 18
-					if (
-						original.windowButtons === "System" &&
-						(yield* ask({ op: "testButtons", id: windowId })) !== expected
-					)
-						return yield* Effect.die("Traffic lights did not follow the " + side + " sidebar")
+					if (original.windowButtons === "System") {
+						const actual = yield* ask({ op: "testButtons", id: windowId })
+						if (actual !== expected)
+							return yield* Effect.die(
+								`Traffic lights did not follow the ${side} sidebar (expected ${expected}, got ${actual})`,
+							)
+					}
 					shortcut("s", 1)
 					yield* wait(() => browser.state().sidebarVisible && !sidebarTick)
 					shortcut("s", 1)

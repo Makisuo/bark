@@ -198,6 +198,8 @@ struct Tree {
     pad: Option<(bool, Pixels)>,
     address_hover: bool,
     sidebar_width: Option<f32>,
+    #[cfg(target_os = "macos")]
+    right_sidebar: Option<Id>,
     pointer: [f32; 2],
     pointed_row: Option<Id>,
     dial: Option<(f32, Option<f32>)>,
@@ -268,6 +270,10 @@ impl Tree {
             self.anchors.remove(&id);
         }
         for mut item in patch.put {
+            #[cfg(target_os = "macos")]
+            if item.class("sidebar") {
+                self.right_sidebar = item.attrs.contains_key("dockRight").then_some(item.id);
+            }
             if item.class("intro") && item.attrs.contains_key("hidden") {
                 self.intro = None;
             } else if item.class("intro") && self.intro.as_ref().is_none_or(|s| s.id != item.id) {
@@ -1579,7 +1585,26 @@ fn unhandled_key(tree: &mut Tree, e: &rune::KeyEvent, _: &mut rune::Tx) -> bool 
     false
 }
 
+#[cfg(target_os = "macos")]
+fn titlebar(offset: f32) -> rune::Titlebar {
+    rune::Titlebar::new(50.).traffic_lights(offset + 18., 18.)
+}
+
 fn view(tree: &Tree, cx: &mut Cx<Tree>) -> El {
+    // Rune restores this position whenever AppKit lays out the title bar again.
+    #[cfg(target_os = "macos")]
+    if let Some(sidebar) = tree.right_sidebar.and_then(|id| tree.nodes.get(&id))
+        && let Some(width) = tree.sidebar_width.or_else(|| {
+            if sidebar.attrs.contains_key("hidden") {
+                return None;
+            }
+            sidebar.attrs.get("width")?.parse().ok()
+        })
+        && let Some(window) = cx.layout_with("0", |rect| rect[2])
+    {
+        // Keep the entire button group inside the window even during a partial slide.
+        cx.set_titlebar(titlebar((window - width.max(96.)).max(0.)));
+    }
     // The field with the keyboard as its model says now: `focused` is set once a frame is
     // drawn, a frame too late for the caret this view draws.
     let caret = tree
@@ -1726,10 +1751,11 @@ fn main() {
         .compositor(metal::Metal::default())
         .chrome(Chrome {
             full_size_content: cfg!(target_os = "macos"),
-            traffic_lights: Some((18., 18.)),
             drag_regions: true,
             ..Chrome::DEFAULT
         });
+    #[cfg(target_os = "macos")]
+    let app = app.titlebar(titlebar(0.));
     #[cfg(not(target_os = "macos"))]
     let app = app
         .keep_running()
