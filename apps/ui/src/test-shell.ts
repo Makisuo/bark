@@ -84,6 +84,8 @@ export const testBrowser: BrowserState = {
 	siteSearches: [],
 	searchSuggestions: "Ask",
 	appIcon: "Default",
+	keyBindings: { keys: {}, priorities: {} },
+	recordingShortcut: null,
 }
 
 export const TestHtmlHost = Layer.succeed(

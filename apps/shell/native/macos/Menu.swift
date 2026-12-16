@@ -4,10 +4,20 @@ import BarkHost
 // Bark sends the full menu whenever it changes. A selection returns as app-action to
 // rune/Rune.ts, where Bark routes the action to the focused window.
 //
-// A shortcut is shown beside its action, but the keyboard's are `shortcut`'s in `AppHost.swift`, which
-// takes each key first: the menu bar never runs an action from a key, so none runs twice, and a key
-// that monitor leaves (in a Little Arc, say) stays the page's. AppKit's own items (Copy, Hide, Quit,
-// Minimize) keep their keys.
+// A shortcut is shown beside its action, but the keyboard's are `beforePage`'s in `AppHost.swift`, which
+// meets each key first, and `KeyMenu`'s below, which meets a key a page had and left: the menu bar's items
+// never run an action from a key, so none runs twice. AppKit's own items (Copy, Hide, Quit, Minimize) keep
+// their keys.
+
+/// The menu bar. Chromium and WebKit hand a key their page left unused to the main menu (CEF's
+/// `HandleKeyboardEvent`, WebKit's redispatch), so this is where Bark hears it again: a shortcut the page
+/// was offered first (Prefer Websites, Use Both) runs here when the page did not want it.
+private final class KeyMenu: NSMenu {
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if event.type == .keyDown && afterPage(event) { return true }
+    return super.performKeyEquivalent(with: event)
+  }
+}
 
 private enum Picked {
   case action(String)
@@ -38,6 +48,8 @@ func menuKey(_ glyphs: String?) -> (key: String, modifiers: NSEvent.ModifierFlag
     case "⌫": key = "\u{8}"
     case "←": key = String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
     case "→": key = String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
+    case "↑": key = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
+    case "↓": key = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
     default: key = String(glyph).lowercased()
     }
   }
@@ -71,7 +83,7 @@ public final class AppMenu: NSObject, NSMenuItemValidation {
 
   /// Puts up the menus the shell sent (`appMenu`), in place of those there were.
   public func install(_ cmd: Object) {
-    let bar = NSMenu(title: "Main Menu")
+    let bar = KeyMenu(title: "Main Menu")
     for menu in cmd["menus"] as? [Object] ?? [] {
       let title = menu["title"] as? String ?? ""
       let built = NSMenu(title: title)

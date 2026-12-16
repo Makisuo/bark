@@ -120,6 +120,8 @@ export interface DesktopDefinition {
 	readonly share: (window: HostWindow, url: string, x: number, y: number) => void
 
 	readonly writeText: (text: string) => void
+	/** The clipboard's text, or none when it holds none or the host cannot read it (Paste and Go, ⌥⌘V). */
+	readonly readText: Effect.Effect<Option.Option<string>>
 	readonly writePng: (png: Uint8Array) => Effect.Effect<void, DesktopFailed>
 
 	readonly openPath: (path: string) => void

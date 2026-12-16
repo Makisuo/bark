@@ -21,6 +21,7 @@ import type {
 	PageUse,
 	ProfileId,
 	Rect,
+	ShortcutPriority,
 	SitePermission,
 	WindowTranslucency,
 } from "@bark/protocol"
@@ -400,13 +401,31 @@ export type WindowEvent = Data.TaggedEnum<{
 	LeftFullScreen: {}
 	/** The window is gone; its stream ends after this. */
 	Closed: {}
+	/** ⌃ was let go after a shortcut held it: the tab switcher (⌃⇥) goes where it is. */
+	ControlReleased: {}
+	/** The keys pressed while the window listened for them (`recordKeys`), as macOS writes them; `⎋` alone is Escape. */
+	KeysRecorded: { readonly keys: string }
 }>
 export const WindowEvent = Data.taggedEnum<WindowEvent>()
 
+/**
+ * A shortcut of the window's, and who gets its keys first while a page has the keyboard (`ShortcutPriority`).
+ * `Always` keys are the browser's before the page whatever the user chose: ⌘1 to ⌘9, ⌃1 to ⌃9.
+ */
+export interface WindowShortcut {
+	readonly run: () => void
+	readonly priority: ShortcutPriority | "Always"
+	/**
+	 * A Use Both press went to the page first. If the page leaves it, `run` follows; if not, the browser may
+	 * offer the window the next press (`offerShortcut`). Called as the press goes, before `run` can be.
+	 */
+	readonly toPage?: (window: HostWindow) => void
+}
+
 export interface WindowOptions {
 	readonly role: "main" | "little" | "mod"
-	/** Only bindings the browser can run. Other keys stay with the page. */
-	readonly shortcuts?: ReadonlyMap<string, () => void>
+	/** Only bindings the browser can run, by their keys (`⇧⌘K`). Other keys stay with the page. */
+	readonly shortcuts?: ReadonlyMap<string, WindowShortcut>
 	readonly size: Size
 	readonly minimumSize: Size
 	readonly center?: boolean
@@ -489,6 +508,15 @@ export interface HostWindow {
 	readonly close: () => void
 	readonly isDestroyed: () => boolean
 	readonly isVisible: () => boolean
+	/** The window's shortcuts from now on, after the user changed them. */
+	readonly setShortcuts: (shortcuts: ReadonlyMap<string, WindowShortcut>) => void
+	/**
+	 * The next press of `keys` within `ms` is the browser's before the page sees it: the page kept the last one
+	 * of a Use Both shortcut, and a toast says to press it again.
+	 */
+	readonly offerShortcut: (keys: string, ms: number) => void
+	/** While on, every key with ⌘ or ⌃, and Escape, is `KeysRecorded` and does nothing else. */
+	readonly recordKeys: (on: boolean) => void
 }
 
 /** A message a page's preload sent the browser: the UI's commands, a page's media report. */

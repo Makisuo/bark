@@ -32,6 +32,7 @@ import {
 	searchUrl,
 	ShellCommand,
 	splitOf,
+	shortcutOf,
 } from "@bark/protocol"
 import { Component, type Renderer, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
@@ -162,6 +163,10 @@ const GLYPHS = {
 	TakeScreenshot: "camera",
 	NextTab: "switch",
 	PreviousTab: "switch",
+	RecentTab: "switch",
+	RecentTabBackward: "switch",
+	NewLittleArc: "expand",
+	PasteAndGo: "link",
 	TogglePin: "pin",
 	ToggleFavorite: "star",
 	ClearToday: "clear",
@@ -357,6 +362,7 @@ const commandFor = (item: PaletteItem, browser: BrowserState, split: boolean): S
 					? ShellCommand.cases.OpenTab.make({ input })
 					: ShellCommand.cases.NavigateTab.make({ id: tab.id, input }),
 			),
+			Match.when("LittleArc", () => ShellCommand.cases.OpenLittleArc.make({ input })),
 			Match.whenOr("NewTab", null, () => ShellCommand.cases.OpenTab.make({ input })),
 			Match.exhaustive,
 		)
@@ -377,7 +383,7 @@ const commandFor = (item: PaletteItem, browser: BrowserState, split: boolean): S
 				Match.when("Split", () =>
 					ShellCommand.cases.SplitWithTab.make({ id: target.id, side: "Right" }),
 				),
-				Match.whenOr("NewTab", "CurrentTab", null, () =>
+				Match.whenOr("NewTab", "CurrentTab", "LittleArc", null, () =>
 					ShellCommand.cases.SelectTab.make({ id: target.id }),
 				),
 				Match.exhaustive,
@@ -566,6 +572,7 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 	const destination = Match.value(mode).pipe(
 		Match.when("CurrentTab", () => "Open"),
 		Match.when("Split", () => "Open in Split View"),
+		Match.when("LittleArc", () => "Open in Little Arc"),
 		Match.whenOr("NewTab", null, () => "Open in New Tab"),
 		Match.exhaustive,
 	)
@@ -634,7 +641,7 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 			Icon(h, GLYPHS[action.id]),
 			h.span.class("palette-title").children(title),
 			h.span.class("palette-detail"),
-			action.shortcut !== null && Shortcut(h, action.shortcut, isMac(browser)),
+			ShortcutChip(h, shortcutOf(action.id, browser.keyBindings), isMac(browser)),
 		],
 		RunExtension: ({ extension }) => [
 			Icon(h, "puzzle"),
@@ -658,6 +665,8 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 					],
 	})
 }
+
+const ShortcutChip = (h: H, keys: string | null, mac: boolean) => keys !== null && Shortcut(h, keys, mac)
 
 const Results = (h: H, model: PaletteModel, browser: BrowserState) => {
 	const sections = sectionsOf(model)

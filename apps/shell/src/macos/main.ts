@@ -6,7 +6,7 @@ import { revealLabel } from "../download-files.ts"
 import { macProfile, checkProfile } from "./profile.ts"
 import { RunePlatform } from "../rune/Platform.ts"
 import { keychainCookieKey } from "../engine/cookie-key.ts"
-import { Effect, Layer, Ref } from "effect"
+import { Effect, Layer, Option, Ref } from "effect"
 import { existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 
@@ -115,6 +115,12 @@ await runRune(
 						makeDefaultBrowser: askedYes({ op: "makeDefaultBrowser", id: 0 }).pipe(
 							Effect.timeoutOption(DEFAULT_BROWSER_ANSWER),
 							Effect.asVoid,
+						),
+						readText: ask({ op: "readClipboard", id: 0 }).pipe(
+							Effect.map((text) =>
+								typeof text === "string" ? Option.some(text) : Option.none(),
+							),
+							Effect.orElseSucceed(() => Option.none<string>()),
 						),
 						setDockIcon: (path) => {
 							if (!existsSync(path)) return false

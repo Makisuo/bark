@@ -11,6 +11,9 @@ in the engine its site does, as a tab would ([Engines](engines.md)), and its sit
 the profile's cookie store before it loads ([Updates](updates.md)). Escape in a WebKit page closes Peek too, though the page sees the key as
 well: WebKit cannot hold a key back from the page, as Chromium can.
 
+⌥⌘N opens a new Little Arc, as in Arc: the command bar opens to say where, and Enter opens the address or
+search in a Little Arc of its own, or goes to an open tab picked from the list.
+
 Links from other apps open in **Little Arc**: a small window of its own, in the profile on screen, with
 Back, Forward, Reload, the page's title, Copy Link and **Open in Bark**, which moves the page into the
 main window as a Today tab; so do ⌘O and making the window big (its green button, or a double-click on its

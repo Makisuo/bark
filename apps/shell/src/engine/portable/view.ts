@@ -590,6 +590,9 @@ export const makeView = (
 			Resource: () => {},
 			Result: () => {},
 			Shortcut: () => {},
+			ShortcutToPage: () => {},
+			ControlReleased: () => {},
+			Keys: () => {},
 			// What it runs is the session's (`page-menu.ts`).
 			MenuItem: () => {},
 			// A download is its profile's session's, whichever page it came from (`downloads.ts`).

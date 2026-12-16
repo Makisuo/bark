@@ -1,0 +1,266 @@
+/**
+ * Who a shortcut's keys belong to, and which keys each action has once the user has changed them (Settings ▸
+ * Shortcuts), after Arc's. `ACTIONS` holds Bark's defaults; `KeyBindings` holds only what the user changed,
+ * kept in `keybindings.json`.
+ *
+ * A key reaches Bark twice around a page that has the keyboard: before the page sees it, and again if the page
+ * left it alone. Each action's priority says which of the two is Bark's: Prefer Bark takes the key first;
+ * Prefer Websites only takes what the page left; Use Both gives the page the first press, and when the page
+ * keeps it, offers the next press to Bark ("Press ⌘W again to Close Tab"). Keys typed in Bark's own views
+ * are always Bark's.
+ */
+import { Match, Schema } from "effect"
+import { ACTIONS, ActionId, actionOf } from "./actions.ts"
+import { KeyBindings, ShortcutPriority } from "./key-bindings.ts"
+
+export { KeyBindings, NO_KEY_BINDINGS, ShortcutPriority } from "./key-bindings.ts"
+
+export const SHORTCUT_PRIORITIES: ReadonlyArray<ShortcutPriority> = ShortcutPriority.literals
+
+export const shortcutPriorityLabel = Match.type<ShortcutPriority>().pipe(
+	Match.when("PreferBark", () => "Prefer Bark"),
+	Match.when("UseBoth", () => "Use Both"),
+	Match.when("PreferWebsites", () => "Prefer Websites"),
+	Match.exhaustive,
+)
+
+export const shortcutPriorityDescription = Match.type<ShortcutPriority>().pipe(
+	Match.when("PreferBark", () => "When shortcuts conflict, Bark wins."),
+	Match.when(
+		"UseBoth",
+		() => "Press once to use the website’s shortcut. Press it twice to use Bark’s shortcut.",
+	),
+	Match.when("PreferWebsites", () => "When shortcuts conflict, the website wins."),
+	Match.exhaustive,
+)
+
+/**
+ * The actions whose keys Bark takes before the page by default, as Chrome reserves its own: the ones that
+ * manage tabs, windows and profiles, which a page has no business keeping. Every other shortcut (⌘F, ⌘P,
+ * ⌘Z…) is the page's first, so Google Docs' find and VS Code's quick open keep working.
+ */
+export const PREFER_BARK_BY_DEFAULT: ReadonlySet<ActionId> = new Set<ActionId>([
+	"NewTab",
+	"OpenLocation",
+	"CloseTab",
+	"ReopenClosedTab",
+	"NewLittleArc",
+	"NewPrivateProfile",
+	"ToggleSidebar",
+	"NextTab",
+	"PreviousTab",
+	"RecentTab",
+	"RecentTabBackward",
+	"NextProfile",
+	"PreviousProfile",
+	"ClearToday",
+	"OpenDevTools",
+	"OpenUiDevTools",
+	"ShowSettings",
+	"SplitView",
+	"CopyUrl",
+	"CopyMarkdownUrl",
+	"ToggleFullScreen",
+])
+
+export const defaultPriority = (id: ActionId): ShortcutPriority =>
+	PREFER_BARK_BY_DEFAULT.has(id) ? "PreferBark" : "PreferWebsites"
+
+const own = (record: Readonly<Record<string, unknown>>, key: string) => Object.hasOwn(record, key)
+
+/** The action's keys as macOS writes them (`⇧⌘C`), or `null` when it has none. */
+export const shortcutOf = (id: ActionId, bindings: KeyBindings): string | null =>
+	own(bindings.keys, id) ? (bindings.keys[id] ?? null) : actionOf(id).shortcut
+
+export const priorityOf = (id: ActionId, bindings: KeyBindings): ShortcutPriority =>
+	bindings.priorities[id] ?? defaultPriority(id)
+
+/** Whether the user changed the action's keys or its priority. */
+export const shortcutChanged = (id: ActionId, bindings: KeyBindings): boolean =>
+	own(bindings.keys, id) || own(bindings.priorities, id)
+
+export interface BoundShortcut {
+	readonly id: ActionId
+	readonly keys: string
+	readonly priority: ShortcutPriority
+}
+
+/** Every action that has keys now, with who gets them first. */
+export const boundShortcuts = (bindings: KeyBindings): ReadonlyArray<BoundShortcut> =>
+	ACTIONS.flatMap(({ id }) => {
+		const keys = shortcutOf(id, bindings)
+		return keys === null ? [] : [{ id, keys, priority: priorityOf(id, bindings) }]
+	})
+
+/** The action that has these keys now. */
+export const actionOnKeys = (keys: string, bindings: KeyBindings): ActionId | undefined =>
+	ACTIONS.find(({ id }) => shortcutOf(id, bindings) === keys)?.id
+
+const MODIFIERS = "⌃⌥⇧⌘"
+
+/** Splits `⌥⇧⌘C` into its modifiers, in macOS's order, and its key. */
+export const chordOf = (keys: string): { readonly modifiers: string; readonly key: string } => {
+	const glyphs = Array.from(keys)
+	const at = glyphs.findIndex((glyph) => !MODIFIERS.includes(glyph))
+	const split = at === -1 ? glyphs.length : at
+	const held = new Set(glyphs.slice(0, split))
+	return {
+		modifiers: Array.from(MODIFIERS)
+			.filter((glyph) => held.has(glyph))
+			.join(""),
+		key: glyphs.slice(split).join(""),
+	}
+}
+
+/**
+ * Keys no action may take: what the system's own menu items keep (Quit, Hide, Minimize), and the numbered
+ * keys that go to a tab or a profile.
+ */
+const SYSTEM_KEYS: ReadonlySet<string> = new Set([
+	"⌘Q",
+	"⌘H",
+	"⌥⌘H",
+	"⌘M",
+	...Array.from({ length: 9 }, (_, n) => `⌘${n + 1}`),
+	...Array.from({ length: 9 }, (_, n) => `⌃${n + 1}`),
+])
+
+/**
+ * Why these keys cannot be a shortcut, or `null` when they can: a shortcut holds ⌘ or ⌃ and one key, so typing
+ * stays typing, and leaves the system's keys alone.
+ */
+export const unbindableReason = (keys: string): string | null => {
+	const { modifiers, key } = chordOf(keys)
+	if (key === "" || Array.from(key).length !== 1) return "Press a key with ⌘ or ⌃."
+	if (!modifiers.includes("⌘") && !modifiers.includes("⌃")) return "Shortcuts need ⌘ or ⌃."
+	if (SYSTEM_KEYS.has(keys)) return `${keys} is reserved by the system.`
+	return null
+}
+
+/**
+ * The bindings with `keys` on `id`, or with none for `null`. Keys another action had move to this one, as
+ * Arc's do, and that action is left without. Keys that are the default again stop counting as a change.
+ */
+export const withShortcut = (bindings: KeyBindings, id: ActionId, keys: string | null): KeyBindings => {
+	const holder = keys === null ? undefined : actionOnKeys(keys, bindings)
+	const moved = holder !== undefined && holder !== id ? holder : undefined
+	const kept = Object.entries(bindings.keys).filter(([each]) => each !== id && each !== moved)
+	// The action that had the keys is left without, unless it has none of its own anyway.
+	const left = moved === undefined || actionOf(moved).shortcut === null ? [] : [[moved, null] as const]
+	const own = keys === actionOf(id).shortcut ? [] : [[id, keys] as const]
+	return { keys: Object.fromEntries([...kept, ...left, ...own]), priorities: bindings.priorities }
+}
+
+const without = <A>(record: Readonly<Record<string, A>>, id: string) =>
+	Object.fromEntries(Object.entries(record).filter(([each]) => each !== id))
+
+export const withPriority = (
+	bindings: KeyBindings,
+	id: ActionId,
+	priority: ShortcutPriority,
+): KeyBindings => {
+	const rest = without(bindings.priorities, id)
+	return {
+		keys: bindings.keys,
+		priorities: priority === defaultPriority(id) ? rest : { ...rest, [id]: priority },
+	}
+}
+
+/** The action back to Bark's keys and priority. */
+export const resetShortcut = (bindings: KeyBindings, id: ActionId): KeyBindings => {
+	const keys = without(bindings.keys, id)
+	const priorities = without(bindings.priorities, id)
+	// Its default keys come back to it from whichever action took them.
+	const taken = actionOf(id).shortcut
+	const holder = taken === null ? undefined : actionOnKeys(taken, { keys, priorities })
+	return { keys: holder !== undefined && holder !== id ? { ...keys, [holder]: null } : keys, priorities }
+}
+
+const isActionId = Schema.is(ActionId)
+
+/** What a saved file holds, less what this Bark has no action for or cannot bind. */
+export const knownBindings = (bindings: KeyBindings): KeyBindings => ({
+	keys: Object.fromEntries(
+		Object.entries(bindings.keys).filter(
+			([id, keys]) => isActionId(id) && (keys === null || unbindableReason(keys) === null),
+		),
+	),
+	priorities: Object.fromEntries(Object.entries(bindings.priorities).filter(([id]) => isActionId(id))),
+})
+
+const MODIFIER_WORDS: ReadonlyMap<string, string> = new Map([
+	["command", "⌘"],
+	["cmd", "⌘"],
+	["⌘", "⌘"],
+	["shift", "⇧"],
+	["⇧", "⇧"],
+	["option", "⌥"],
+	["opt", "⌥"],
+	["alt", "⌥"],
+	["⌥", "⌥"],
+	["control", "⌃"],
+	["ctrl", "⌃"],
+	["⌃", "⌃"],
+])
+
+const KEY_WORDS: ReadonlyMap<string, string> = new Map([
+	["tab", "⇥"],
+	["left", "←"],
+	["right", "→"],
+	["up", "↑"],
+	["down", "↓"],
+	["delete", "⌫"],
+	["backspace", "⌫"],
+	["plus", "+"],
+	["minus", "-"],
+	["comma", ","],
+	["slash", "/"],
+])
+
+/**
+ * The shortcut a query spells in words or glyphs, `command e`, `cmd+shift+k` or `⇧⌘K`, as Arc's Shortcuts search
+ * reads it, or `null` when it spells none: some modifiers and exactly one key.
+ */
+export const chordOfQuery = (query: string): string | null => {
+	const held = new Set<string>()
+	let key: string | null = null
+	for (const word of query
+		.toLowerCase()
+		.split(/[\s+]+/)
+		.filter((each) => each !== "")) {
+		const modifier = MODIFIER_WORDS.get(word)
+		if (modifier !== undefined) {
+			held.add(modifier)
+			continue
+		}
+		let rest = Array.from(word)
+		while (rest.length > 0 && MODIFIER_WORDS.has(rest[0] ?? "")) {
+			held.add(MODIFIER_WORDS.get(rest[0] ?? "") ?? "")
+			rest = rest.slice(1)
+		}
+		if (rest.length === 0) continue
+		if (key !== null) return null
+		const named = KEY_WORDS.get(rest.join(""))
+		if (named === undefined && rest.length !== 1) return null
+		key = named ?? rest.join("").toUpperCase()
+	}
+	if (key === null || held.size === 0) return null
+	return (
+		Array.from(MODIFIERS)
+			.filter((glyph) => held.has(glyph))
+			.join("") + key
+	)
+}
+
+/**
+ * Whether a shortcut row answers the query: by every word of its name, or by its keys spelled out (`command e`
+ * finds ⌘E, never ⇧⌘E).
+ */
+export const shortcutMatchesQuery = (query: string, title: string, keys: string | null): boolean => {
+	const words = query
+		.toLowerCase()
+		.split(/\s+/)
+		.filter((word) => word !== "")
+	if (words.every((word) => title.toLowerCase().includes(word))) return true
+	return keys !== null && chordOfQuery(query) === keys
+}

@@ -165,15 +165,46 @@ pub fn change(id: i64, cmd: &Value) {
     });
 }
 
+/// A window's shortcuts as the shell sent them: every key it binds, and of those the ones that are the
+/// page's first (Prefer Websites) and those the page gets once (Use Both). The rest are Bark's before the page.
+#[derive(Default)]
+struct Keys {
+    all: Vec<String>,
+    page_first: Vec<String>,
+    use_both: Vec<String>,
+}
 #[derive(Default)]
 struct Shortcuts {
     active: Option<i64>,
-    keys: HashMap<i64, Vec<String>>,
+    keys: HashMap<i64, Keys>,
+    /// The Use Both key the page kept, whose next press until then is Bark's (`offerShortcut`).
+    offered: HashMap<i64, (String, std::time::Instant)>,
+    /// The windows listening for keys to bind (`recordKeys`).
+    recording: Vec<i64>,
 }
 thread_local! {static SHORTCUTS:RefCell<Shortcuts>=RefCell::default();}
-pub fn shortcuts(id: i64, keys: Vec<String>) {
+/// The window's shortcuts from now on (`window`, `shortcuts`).
+pub fn shortcuts(id: i64, cmd: &Value) {
+    let list = |name: &str| -> Vec<String> { serde_json::from_value(cmd[name].clone()).unwrap_or_default() };
+    let keys = Keys { all: list("shortcuts"), page_first: list("pageFirst"), use_both: list("useBoth") };
     SHORTCUTS.with_borrow_mut(|s| {
         s.keys.insert(id, keys);
+    });
+}
+/// The next press of `key` within `ms` is Bark's before the page sees it (`offerShortcut`).
+pub fn offer(id: i64, key: String, ms: u64) {
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    SHORTCUTS.with_borrow_mut(|s| {
+        s.offered.insert(id, (key, until));
+    });
+}
+/// While on, keys with Ctrl and Escape are reported for Settings ▸ Shortcuts and do nothing else.
+pub fn record(id: i64, on: bool) {
+    SHORTCUTS.with_borrow_mut(|s| {
+        s.recording.retain(|each| *each != id);
+        if on {
+            s.recording.push(id)
+        }
     });
 }
 pub fn activate(id: i64) {
@@ -204,17 +235,92 @@ pub fn page_active(id: i64) {
         }
     })
 }
+/// Where a key is on its way: in Bark's own views (`Ui`), before the page that has the keyboard sees it
+/// (`BeforePage`, CEF's `OnPreKeyEvent`), or after the page left it (`AfterPage`, `OnKeyEvent`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Ui,
+    BeforePage,
+    AfterPage,
+}
+
 /// The action registry uses Command as its portable primary modifier. Only
 /// intercept bindings registered by the shell, so text editing stays native.
 pub fn shortcut(key: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
+    shortcut_at(Phase::Ui, key, ctrl, shift, alt)
+}
+
+/// A key at `phase`: whether Bark took it. A page hears a Prefer Websites key first, and a Use Both key's
+/// first press; Bark takes what the page leaves (`AfterPage`) and every other key before the page.
+pub fn shortcut_at(phase: Phase, key: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
+    let recording = SHORTCUTS.with_borrow(|s| s.active.filter(|id| s.recording.contains(id)));
+    if let Some(id) = recording {
+        if phase == Phase::AfterPage {
+            return false;
+        }
+        let named = match key {
+            "Escape" if !ctrl => Some("⎋".to_string()),
+            "Backspace" if !ctrl => Some("⌫".to_string()),
+            _ if ctrl => Some(binding_of(key, shift, alt)),
+            _ => None,
+        };
+        let Some(named) = named else { return false };
+        println!("{}", serde_json::json!({"_tag":"Keys","id":id,"key":named}));
+        return true;
+    }
     if !ctrl {
         return false;
     }
     // Quit is a system action, outside the per-window action registry.
     if !alt && !shift && key.eq_ignore_ascii_case("q") {
+        if phase == Phase::AfterPage {
+            return false;
+        }
         println!("quit asked");
         return true;
     }
+    let binding = binding_of(key, shift, alt);
+    SHORTCUTS.with_borrow_mut(|s| {
+        let Some(id) = s.active else { return false };
+        let Some(keys) = s.keys.get(&id) else {
+            return false;
+        };
+        if !keys.all.contains(&binding) {
+            return false;
+        }
+        let page_first = keys.page_first.contains(&binding);
+        let use_both = keys.use_both.contains(&binding);
+        if phase == Phase::BeforePage && use_both {
+            let offered = s.offered.get(&id).is_some_and(|(key, until)| {
+                *key == binding && std::time::Instant::now() <= *until
+            });
+            if !offered {
+                println!(
+                    "{}",
+                    serde_json::json!({"_tag":"ShortcutToPage","id":id,"key":binding})
+                );
+                return false;
+            }
+            s.offered.remove(&id);
+        } else if phase == Phase::BeforePage && page_first {
+            return false;
+        } else if phase == Phase::AfterPage && !page_first && !use_both {
+            // Taken before the page, so the page had it because it was not one of Bark's.
+            return false;
+        }
+        if phase == Phase::AfterPage && use_both {
+            s.offered.remove(&id);
+        }
+        println!(
+            "{}",
+            serde_json::json!({"_tag":"Shortcut","id":id,"key":binding})
+        );
+        true
+    })
+}
+
+/// The key as the action registry writes it, with Ctrl as ⌘: `⌥⇧⌘C`.
+fn binding_of(key: &str, shift: bool, alt: bool) -> String {
     let mut binding = String::new();
     if alt {
         binding.push('⌥')
@@ -229,20 +335,9 @@ pub fn shortcut(key: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
         "Backspace" => binding.push('⌫'),
         "ArrowLeft" => binding.push('←'),
         "ArrowRight" => binding.push('→'),
+        "ArrowUp" => binding.push('↑'),
+        "ArrowDown" => binding.push('↓'),
         other => binding.push_str(&other.to_uppercase()),
     }
-    SHORTCUTS.with_borrow(|s| {
-        let Some(id) = s.active else { return false };
-        let Some(keys) = s.keys.get(&id) else {
-            return false;
-        };
-        if !keys.contains(&binding) {
-            return false;
-        }
-        println!(
-            "{}",
-            serde_json::json!({"_tag":"Shortcut","id":id,"key":binding})
-        );
-        true
-    })
+    binding
 }

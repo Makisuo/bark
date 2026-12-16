@@ -163,6 +163,8 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 	siteSearches: [],
 	searchSuggestions: "Ask",
 	appIcon: "Default",
+	keyBindings: { keys: {}, priorities: {} },
+	recordingShortcut: null,
 	toast: null,
 	platform: "darwin",
 	revealLabel: "Show in Finder",

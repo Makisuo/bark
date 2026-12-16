@@ -21,6 +21,7 @@ import {
 	modProblem,
 	resolveInput,
 	type TabId,
+	shortcutOf,
 } from "@bark/protocol"
 import {
 	atLeastLevel,
@@ -568,7 +569,7 @@ export const serveControl = Effect.gen(function* () {
 					return ACTIONS.map((action) => ({
 						id: action.id,
 						title: action.title,
-						shortcut: action.shortcut,
+						shortcut: shortcutOf(action.id, state.keyBindings),
 						available: actionAvailable(action.id, state),
 					}))
 				}),

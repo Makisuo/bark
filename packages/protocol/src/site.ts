@@ -20,9 +20,10 @@ export type Rect = typeof Rect.Type
 /**
  * What Enter does with the text typed in the command palette: `NewTab` (Cmd+T) opens it in a new tab,
  * `CurrentTab` (Cmd+L) starts from the active tab's URL and navigates that tab, and `Split` (Ctrl+Shift+=)
- * opens it in a new tab in Split View beside the active one, or puts the open tab picked there.
+ * opens it in a new tab in Split View beside the active one, or puts the open tab picked there. `LittleArc`
+ * (⌥⌘N) opens it in a new Little Arc.
  */
-export const PaletteMode = Schema.Literals(["NewTab", "CurrentTab", "Split"])
+export const PaletteMode = Schema.Literals(["NewTab", "CurrentTab", "Split", "LittleArc"])
 export type PaletteMode = typeof PaletteMode.Type
 
 /** Settings' sections, in the order they are listed down its side. */
@@ -30,6 +31,7 @@ export const SettingsSection = Schema.Literals([
 	"General",
 	"Appearance",
 	"Profiles",
+	"Shortcuts",
 	"Extensions",
 	"Privacy",
 	"Agents",
@@ -110,6 +112,11 @@ export const Overlay = Schema.TaggedUnion({
 	Archive: {},
 	/** Every keyboard shortcut, by what it acts on (⌘/), searchable as the Archive is. */
 	Shortcuts: {},
+	/**
+	 * The tab switcher (⌃⇥), Arc's: the tabs last shown, newest first, with the one on screen first, while ⌃ is
+	 * held. `index` is the card selected, which releasing ⌃ goes to.
+	 */
+	TabSwitcher: { tabs: Schema.Array(TabId), index: Schema.Int },
 	/**
 	 * The feedback sheet (`feedback.ts`): a bug report or an idea. `sending` while the shell posts it, and
 	 * `failed` once a send did not go, so the sheet keeps what was written and offers to try again.

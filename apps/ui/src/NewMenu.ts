@@ -16,6 +16,7 @@ import {
 	BrowserState,
 	hasOverlay,
 	Rect,
+	shortcutOf,
 } from "@bark/protocol"
 import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
@@ -91,6 +92,7 @@ const Row = (h: H, browser: BrowserState, index: number, highlighted: number | n
 	const row = ROWS[index]
 	if (row === undefined) return null
 	const action = actionOf(row.id)
+	const keys = shortcutOf(row.id, browser.keyBindings)
 	const enabled = actionAvailable(row.id, browser)
 	return h.button
 		.class("new-menu-row", highlighted === index && "highlighted")
@@ -102,10 +104,10 @@ const Row = (h: H, browser: BrowserState, index: number, highlighted: number | n
 		.children(
 			Icon(h, row.glyph),
 			h.span.class("new-menu-title").children(actionTitle(action, browser)),
-			action.shortcut !== null &&
+			keys !== null &&
 				h.kbd
 					.class("new-menu-shortcut")
-					.children(...shortcutKeys(action.shortcut, isMac(browser)).map((key) => h.span(key))),
+					.children(...shortcutKeys(keys, isMac(browser)).map((key) => h.span(key))),
 		)
 }
 

@@ -166,19 +166,42 @@ private func placeOnActiveScreen(_ window: NSWindow) {
 }
 
 private var mainId: Int?
-private var shortcuts = [Int: Set<String>]()
 
-// Match the glyphs published by the Effect action registry. Asking for the
-// unshifted key also handles shifted digits and punctuation on other layouts.
-private func shortcut(_ event: NSEvent, window id: Int) -> Bool {
+/// A window's shortcuts as the shell sent them (`window`, `shortcuts`): every key it binds, and of those
+/// the ones that are the page's first (Prefer Websites) and those the page gets once (Use Both). Every other
+/// key is Bark's before the page sees it (Prefer Bark), as ⌘1 to ⌘9 always are.
+private struct WindowKeys {
+  var all = Set<String>()
+  var pageFirst = Set<String>()
+  var useBoth = Set<String>()
+
+  init(_ cmd: Object) {
+    all = Set(cmd["shortcuts"] as? [String] ?? [])
+    pageFirst = Set(cmd["pageFirst"] as? [String] ?? [])
+    useBoth = Set(cmd["useBoth"] as? [String] ?? [])
+  }
+}
+private var shortcuts = [Int: WindowKeys]()
+/// The Use Both key the page kept, whose next press until then is Bark's (`offerShortcut`).
+private var offered = [Int: (key: String, until: TimeInterval)]()
+/// The windows listening for keys to bind (`recordKeys`): a key there is reported, and does nothing else.
+private var recording = Set<Int>()
+/// A shortcut that holds ⌃ ran (⌃⇥): letting ⌃ go says so, and the tab switcher goes where it is.
+private var controlHeldFor: Int?
+
+/// The key pressed as the Effect action registry writes it (`⌥⇧⌘C`), or `nil` for one without ⌘ or ⌃.
+/// Asking for the unshifted key also handles shifted digits and punctuation on other layouts.
+private func binding(_ event: NSEvent) -> String? {
   let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-  guard flags.contains(.command) || flags.contains(.control) else { return false }
-  let special: [UInt16: String] = [48: "⇥", 51: "⌫", 123: "←", 124: "→"]
+  guard flags.contains(.command) || flags.contains(.control) else { return nil }
+  let special: [UInt16: String] = [
+    48: "⇥", 51: "⌫", 123: "←", 124: "→", 125: "↓", 126: "↑", 50: "`", 10: "`",
+  ]
   let unshifted =
     flags.contains(.shift)
     ? event.characters(byApplyingModifiers: []) : event.charactersIgnoringModifiers
-  guard var key = special[event.keyCode] ?? unshifted?.uppercased()
-  else { return false }
+  guard var key = special[event.keyCode] ?? unshifted?.uppercased(), !key.isEmpty
+  else { return nil }
   var prefix = ""
   if flags.contains(.control) { prefix += "⌃" }
   if flags.contains(.option) { prefix += "⌥" }
@@ -188,10 +211,78 @@ private func shortcut(_ event: NSEvent, window id: Int) -> Bool {
     prefix = "⌘"
     key = "+"
   }
-  let binding = prefix + key
-  guard shortcuts[id]?.contains(binding) == true else { return false }
+  return prefix + key
+}
+
+/// Runs the window's shortcut for the key, when it has one: the shell decides what it does.
+private func run(_ binding: String, window id: Int) -> Bool {
+  guard shortcuts[id]?.all.contains(binding) == true else { return false }
+  if binding.hasPrefix("⌃") { controlHeldFor = id }
   emit("Shortcut", id, ["key": binding])
   return true
+}
+
+/// The key as Bark's shortcuts take it whatever has the keyboard: `testShortcut`'s, and a key in Bark's own views.
+private func shortcut(_ event: NSEvent, window id: Int) -> Bool {
+  guard let binding = binding(event) else { return false }
+  return run(binding, window: id)
+}
+
+/// Whether a page has the keyboard in the window: its first responder is inside a page's view.
+private func pageHasKeys(_ window: NSWindow?) -> Bool {
+  var view = window?.firstResponder as? NSView
+  while let at = view {
+    if pageHost.isPage(at) { return true }
+    view = at.superview
+  }
+  return false
+}
+
+/// The system's own keys, which no page may keep: Quit, Hide, Hide Others and Minimize, by the menu's items.
+private let systemKeys: Set<String> = ["⌘Q", "⌘H", "⌥⌘H", "⌘M"]
+
+/// A key before anything else has it (the keyboard monitor). `true` when Bark took it.
+///
+/// A page that has the keyboard hears a key first unless the key is Bark's before the page (Prefer Bark, the
+/// numbered keys, the system's own), or it is a Use Both key the page kept the last press of. Every other key
+/// the page leaves comes back through the menu bar (`KeyMenu` in `Menu.swift`), as Chromium and WebKit hand an
+/// unused key to the main menu, and Bark runs it then: so ⌘F finds in Google Docs, and ⌘Z undoes on a canvas.
+private func beforePage(_ event: NSEvent, window id: Int) -> Bool {
+  guard let binding = binding(event) else {
+    if recording.contains(id), event.keyCode == 53 || event.keyCode == 51 {
+      emit("Keys", id, ["key": event.keyCode == 53 ? "⎋" : "⌫"])
+      return true
+    }
+    return false
+  }
+  if recording.contains(id) {
+    emit("Keys", id, ["key": binding])
+    return true
+  }
+  guard pageHasKeys(event.window) else { return run(binding, window: id) }
+  if systemKeys.contains(binding) { return NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false }
+  guard let keys = shortcuts[id], keys.all.contains(binding) else { return false }
+  if keys.pageFirst.contains(binding) { return false }
+  if keys.useBoth.contains(binding) {
+    if event.isARepeat { return false }
+    if let offer = offered[id], offer.key == binding, ProcessInfo.processInfo.systemUptime <= offer.until {
+      offered[id] = nil
+      return run(binding, window: id)
+    }
+    emit("ShortcutToPage", id, ["key": binding])
+    return false
+  }
+  return run(binding, window: id)
+}
+
+/// A key a page had and left (`KeyMenu`): Bark runs its shortcut when the window has one for it.
+func afterPage(_ event: NSEvent) -> Bool {
+  guard let id = event.window === content.window ? mainId : secondaryId(event.window),
+    let binding = binding(event), !recording.contains(id),
+    let keys = shortcuts[id], keys.all.contains(binding)
+  else { return false }
+  if keys.useBoth.contains(binding) { offered[id] = nil }
+  return run(binding, window: id)
 }
 
 public func startHost(ui: any RendererHost, pages: any PageHost) {
@@ -211,7 +302,15 @@ public func startHost(ui: any RendererHost, pages: any PageHost) {
       let id = event.window === content.window
         ? mainId : secondaryId(event.window)
     else { return event }
-    return shortcut(event, window: id) ? nil : event
+    return beforePage(event, window: id) ? nil : event
+  }
+  // ⌃ let go after ⌃⇥: the tab switcher goes to the card it is on.
+  NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+    if let id = controlHeldFor, !event.modifierFlags.contains(.control) {
+      controlHeldFor = nil
+      emit("ControlReleased", id)
+    }
+    return event
   }
 }
 
@@ -374,8 +473,22 @@ public func command(_ json: UnsafePointer<CChar>) {
     return
   }
   if desktopService(op, cmd, window, renderer.surface(id), pageHost.processIds) { return }
-  if op == "window" { shortcuts[id] = Set(cmd["shortcuts"] as? [String] ?? []) }
-  if op == "close" { shortcuts.removeValue(forKey: id) }
+  if op == "window" || op == "shortcuts" { shortcuts[id] = WindowKeys(cmd) }
+  if op == "shortcuts" { return }
+  if op == "offerShortcut", let key = cmd["key"] as? String {
+    let ms = cmd["ms"] as? Double ?? 0
+    offered[id] = (key, ProcessInfo.processInfo.systemUptime + ms / 1000)
+    return
+  }
+  if op == "recordKeys" {
+    if cmd["value"] as? Bool == true { recording.insert(id) } else { recording.remove(id) }
+    return
+  }
+  if op == "close" {
+    shortcuts.removeValue(forKey: id)
+    offered.removeValue(forKey: id)
+    recording.remove(id)
+  }
   if op == "window" && cmd["role"] as? String == "main" {
     mainId = id
     window.contentMinSize = NSSize(width: cmd.number("minWidth"), height: cmd.number("minHeight"))

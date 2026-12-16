@@ -161,7 +161,11 @@ it("dismisses a shortcut search with Escape and ignores a stale exit after reope
 			yield* shell.state(state)
 			const field = Locator.attr("aria-label", "Search shortcuts")
 			yield* play.type(field, "zzznosuchshortcut")
-			yield* play.expect(Locator.text("No matching shortcuts. Try a different action name.")).toExist()
+			yield* play
+				.expect(
+					Locator.text("No matching shortcuts. Try another name, or keys like “shift command k”."),
+				)
+				.toExist()
 			yield* play.keydown("document", "Escape")
 			yield* shell.state(testBrowser)
 			yield* TestHost.settle

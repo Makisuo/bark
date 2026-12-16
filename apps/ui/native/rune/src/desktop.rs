@@ -264,11 +264,15 @@ pub(super) fn command(line: &std::ffi::CStr, tx: &mut rune::Tx) {
     }
     let id = cmd["id"].as_i64().unwrap_or_default() as i32;
     match cmd["op"].as_str().unwrap_or_default() {
+        "shortcuts" => bark_desktop::shortcuts(id.into(), &cmd),
+        "offerShortcut" => bark_desktop::offer(
+            id.into(),
+            cmd["key"].as_str().unwrap_or_default().to_string(),
+            cmd["ms"].as_u64().unwrap_or_default(),
+        ),
+        "recordKeys" => bark_desktop::record(id.into(), cmd["value"] == true),
         "window" => {
-            bark_desktop::shortcuts(
-                id.into(),
-                serde_json::from_value(cmd["shortcuts"].clone()).unwrap_or_default(),
-            );
+            bark_desktop::shortcuts(id.into(), &cmd);
             if cmd["role"] != "main" {
                 OTHERS.with_borrow_mut(|others| {
                     others.entry(id).or_insert_with(|| secondary(id, &cmd));

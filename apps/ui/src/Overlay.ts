@@ -1,7 +1,7 @@
 /**
  * What the overlay's view shows: the shell lays this page over the window, transparent, while
  * `BrowserState.overlay` is set (`apps/shell/src/browser.ts`): the palette, the site controls, the theme
- * editor, a profile's name and icon editor, the plus menu, the browser's own menus (a tab's, a folder's, the site controls' "…"), the Arc import sheet and the one for Chrome and its kind, the Archive, the keyboard shortcuts, the feedback sheet, Settings, the downloads, a collapsed folder's preview,
+ * editor, a profile's name and icon editor, the plus menu, the browser's own menus (a tab's, a folder's, the site controls' "…"), the Arc import sheet and the one for Chrome and its kind, the Archive, the keyboard shortcuts, the tab switcher, the feedback sheet, Settings, the downloads, a collapsed folder's preview,
  * the find bar, the intro, Peek's frame, a site's permission prompt or its request to sign in, the question whether to open a page in WebKit, or the page's edges taking a dragged
  * tab into Split View, and a toast at the page's foot. Each draws itself only while it is the one that is open, so the page under them
  * shows through everywhere else.
@@ -25,6 +25,7 @@ import { PermissionPrompt } from "./PermissionPrompt.ts"
 import { ProfileEditor } from "./ProfileEditor.ts"
 import { Settings } from "./Settings.ts"
 import { Shortcuts } from "./Shortcuts.ts"
+import { TabSwitcher } from "./TabSwitcher.ts"
 import { SignIn } from "./SignIn.ts"
 import { SiteControls } from "./SiteControls.ts"
 import { SplitDrop } from "./SplitDrop.ts"
@@ -52,6 +53,7 @@ export const Overlay = Html.component({
 				ChromiumImport(h, {}),
 				Archive(h, {}),
 				Shortcuts(h, {}),
+				TabSwitcher(h, {}),
 				Feedback(h, {}),
 				Settings(h, {}),
 				Downloads(h, {}),

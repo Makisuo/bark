@@ -40,6 +40,8 @@ describe("addressAnchor", () => {
 		siteSearches: [],
 		searchSuggestions: "Ask",
 		appIcon: "Default",
+		keyBindings: { keys: {}, priorities: {} },
+		recordingShortcut: null,
 	} as const
 
 	it("hangs from the top bar's address, after the sidebar and the four buttons", () => {

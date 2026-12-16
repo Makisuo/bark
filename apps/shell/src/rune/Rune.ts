@@ -54,12 +54,14 @@ import {
 	checkEarlyPopup,
 	checkElectronSignIns,
 	checkExtensionPopup,
+	checkPageKeptKeys,
 	checkPageKeys,
 	checkPages,
 	checkRendererGone,
 	checkScrolledDraw,
 	checkWidevine,
 	checkWidevineHandoff,
+	type PageClick,
 	type PageKey,
 } from "../engine/trial/pages.ts"
 
@@ -670,12 +672,11 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 				)
 				// A site's shortcuts reach its page, and Bark's stay Bark's, typed as a person types them. The
 				// page is clicked in a hidden window too: AppKit hands it a press however the window is shown.
-				yield* checkPageKeys(
-					page,
-					(target, x, y) =>
-						write(JSON.stringify({ op: "testClick", id: target.id, x, y, ...pressedIn(target) })),
-					typeKey,
-				)
+				const clickPage: PageClick = (target, x, y) =>
+					write(JSON.stringify({ op: "testClick", id: target.id, x, y, ...pressedIn(target) }))
+				yield* checkPageKeys(page, clickPage, typeKey)
+				// A page's use of Bark's keys wins, but for the keys that manage Bark.
+				yield* checkPageKeptKeys(page, clickPage, typeKey)
 				// What a page asks of its browser beyond the checks above, after the keys, whose page has the keyboard from its own click (`tests/page-features.tsv`).
 				yield* checkFileUpload(page)
 				yield* checkPermissionPrompts(page)

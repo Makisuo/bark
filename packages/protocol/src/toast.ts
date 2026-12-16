@@ -19,6 +19,11 @@ export const ToastKind = Schema.Literals([
 	"Zoomed",
 	/** A part of the window the host draws stopped working, and could not be brought back. */
 	"WindowFailed",
+	/**
+	 * The page kept a Use Both shortcut's press: "Press ⌘W again to Close Tab", with `keys` and the action's
+	 * `title`. The next press is Bark's while it shows.
+	 */
+	"PressAgain",
 ])
 export type ToastKind = typeof ToastKind.Type
 
@@ -28,5 +33,8 @@ export const Toast = Schema.Struct({
 	kind: ToastKind,
 	/** The page's zoom in percent, for `Zoomed`. */
 	zoom: Schema.optionalKey(Schema.Int),
+	/** The shortcut's keys and its action's name, for `PressAgain`. */
+	keys: Schema.optionalKey(Schema.String),
+	title: Schema.optionalKey(Schema.String),
 })
 export type Toast = typeof Toast.Type

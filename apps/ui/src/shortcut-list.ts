@@ -1,12 +1,22 @@
 /**
- * What the keyboard shortcuts sheet (`Shortcuts.ts`, ⌘/) lists: every action that has a shortcut, by
- * what it acts on, and the numbered ones the app menu adds (⌘1 to ⌘9, ⌃1 to ⌃9), which are not actions.
+ * What the keyboard shortcuts sheet (`Shortcuts.ts`, ⌘/) and Settings ▸ Shortcuts list: every action that has a
+ * shortcut, by what it acts on, with the user's keys (`shortcutOf`), and the numbered ones the app menu adds (⌘1
+ * to ⌘9, ⌃1 to ⌃9), which are not actions.
  */
-import { type ActionId, actionOf, actionSupported, type BrowserState } from "@bark/protocol"
+import {
+	type ActionId,
+	actionOf,
+	actionSupported,
+	type BrowserState,
+	type KeyBindings,
+	NO_KEY_BINDINGS,
+	shortcutMatchesQuery,
+	shortcutOf,
+} from "@bark/protocol"
 
 export interface ShortcutRow {
 	readonly title: string
-	/** The keys, one chip each: `⇧⌘C` is three. */
+	/** The keys, one chip each: `⇧⌘C` is three. Empty for an action the user left without. */
 	readonly keys: ReadonlyArray<string>
 	/** The action the keys run, which a host that cannot run it leaves out. The numbered rows have none. */
 	readonly action?: ActionId
@@ -17,90 +27,121 @@ export interface ShortcutSection {
 	readonly rows: ReadonlyArray<ShortcutRow>
 }
 
-const action = (id: ActionId): ShortcutRow => {
-	const { title, shortcut } = actionOf(id)
-	return { title: title.replace(/…$/, ""), keys: Array.from(shortcut ?? ""), action: id }
-}
+/** What each section lists, in its order: an action, or a numbered row, which is no action. */
+type Entry = ActionId | { readonly title: string; readonly keys: ReadonlyArray<string> }
 
-export const SHORTCUT_SECTIONS: ReadonlyArray<ShortcutSection> = [
+const LAYOUT: ReadonlyArray<{ readonly title: string; readonly entries: ReadonlyArray<Entry> }> = [
 	{
 		title: "Tabs",
-		rows: [
-			action("NewTab"),
-			action("OpenLocation"),
-			action("CloseTab"),
-			action("ReopenClosedTab"),
-			action("NextTab"),
-			action("PreviousTab"),
+		entries: [
+			"NewTab",
+			"OpenLocation",
+			"CloseTab",
+			"ReopenClosedTab",
+			"RecentTab",
+			"RecentTabBackward",
+			"NextTab",
+			"PreviousTab",
 			{ title: "Go to Tab 1 to 8", keys: ["⌘", "1–8"] },
 			{ title: "Go to Last Tab", keys: ["⌘", "9"] },
-			action("TogglePin"),
-			action("NewFolder"),
-			action("SplitView"),
+			"TogglePin",
+			"ToggleFavorite",
+			"ClearToday",
+			"NewFolder",
+			"SplitView",
+			"NewLittleArc",
 		],
 	},
 	{
 		title: "Page",
-		rows: [
-			action("CopyUrl"),
-			action("CopyMarkdownUrl"),
-			action("TakeScreenshot"),
-			action("OpenInTab"),
-			action("Reload"),
-			action("ReloadWithoutCache"),
-			action("ClearCacheAndReload"),
-			action("GoBack"),
-			action("GoForward"),
-			action("FindInPage"),
-			action("FindNext"),
-			action("FindPrevious"),
-			action("ZoomIn"),
-			action("ZoomOut"),
-			action("ActualSize"),
-			action("ViewSource"),
-			action("Print"),
-			action("PictureInPicture"),
-			action("OpenDevTools"),
+		entries: [
+			"CopyUrl",
+			"CopyMarkdownUrl",
+			"PasteAndGo",
+			"TakeScreenshot",
+			"OpenInTab",
+			"DuplicateTab",
+			"Reload",
+			"ReloadWithoutCache",
+			"ClearCacheAndReload",
+			"GoBack",
+			"GoForward",
+			"FindInPage",
+			"FindNext",
+			"FindPrevious",
+			"ZoomIn",
+			"ZoomOut",
+			"ActualSize",
+			"ViewSource",
+			"Print",
+			"PictureInPicture",
+			"OpenDevTools",
 		],
 	},
 	{
 		title: "Window",
-		rows: [
-			action("ToggleSidebar"),
-			action("ShowDownloads"),
-			action("ToggleFullScreen"),
-			action("NextProfile"),
-			action("PreviousProfile"),
+		entries: [
+			"ToggleSidebar",
+			"ShowDownloads",
+			"ShowArchive",
+			"ToggleFullScreen",
+			"NextProfile",
+			"PreviousProfile",
 			{ title: "Go to Profile 1 to 9", keys: ["⌃", "1–9"] },
-			action("NewPrivateProfile"),
-			action("OpenUiDevTools"),
-			action("ShowShortcuts"),
-			action("SendFeedback"),
-			action("ShowSettings"),
-			action("ClearBrowsingData"),
+			"NewPrivateProfile",
+			"OpenUiDevTools",
+			"ShowShortcuts",
+			"SendFeedback",
+			"ShowSettings",
+			"ClearBrowsingData",
 		],
 	},
 ]
 
+const rowOf = (id: ActionId, bindings: KeyBindings): ShortcutRow => ({
+	title: actionOf(id).title.replace(/…$/, ""),
+	keys: Array.from(shortcutOf(id, bindings) ?? ""),
+	action: id,
+})
+
 /**
- * The sections with only the rows whose name has every word typed, leaving out those left empty, and the
- * rows of actions `host` cannot run: their keys do nothing there.
+ * Every section's rows with the user's keys. `all` keeps the actions that have none, which Settings can give keys
+ * to; the sheet lists only what a key does.
+ */
+const shortcutSections = (
+	bindings: KeyBindings = NO_KEY_BINDINGS,
+	all = false,
+): ReadonlyArray<ShortcutSection> =>
+	LAYOUT.map((section) => ({
+		title: section.title,
+		rows: section.entries.flatMap((entry) => {
+			if (typeof entry !== "string") return [entry]
+			const row = rowOf(entry, bindings)
+			return all || row.keys.length > 0 ? [row] : []
+		}),
+	}))
+
+export const SHORTCUT_SECTIONS: ReadonlyArray<ShortcutSection> = shortcutSections()
+
+/**
+ * The sections with only the rows the query finds, by every word of their name or by their keys spelled out
+ * (`command e` finds ⌘E), leaving out those left empty, and the rows of actions `host` cannot run: their keys do
+ * nothing there.
  */
 export const shortcutMatches = (
 	query: string,
-	host: Pick<BrowserState, "unsupported"> | null = null,
+	host: Partial<Pick<BrowserState, "unsupported" | "keyBindings">> | null = null,
+	all = false,
 ): ReadonlyArray<ShortcutSection> => {
-	const words = query
-		.toLowerCase()
-		.split(/\s+/)
-		.filter((word) => word !== "")
 	const limits = host?.unsupported ?? []
-	if (words.length === 0 && limits.length === 0) return SHORTCUT_SECTIONS
-	return SHORTCUT_SECTIONS.flatMap((section) => {
+	const sections = shortcutSections(host?.keyBindings ?? NO_KEY_BINDINGS, all)
+	if (query.trim() === "" && limits.length === 0 && host?.keyBindings === undefined && !all)
+		return SHORTCUT_SECTIONS
+	return sections.flatMap((section) => {
 		const rows = section.rows.filter(
 			(row) =>
 				(row.action === undefined || actionSupported(row.action, { unsupported: limits })) &&
-				words.every((word) => row.title.toLowerCase().includes(word)),
+				shortcutMatchesQuery(query, row.title, row.action === undefined ? null : row.keys.join("")),
 		)
 		return rows.length === 0 ? [] : [{ title: section.title, rows }]
 	})

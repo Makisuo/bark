@@ -109,6 +109,9 @@ type ChromeCommand =
 			op: "window"
 			role: WindowOptions["role"]
 			shortcuts: string[]
+			/** The keys of `shortcuts` that are the page's first (Prefer Websites) and those it gets once (Use Both). */
+			pageFirst: string[]
+			useBoth: string[]
 			id: number
 			width: number
 			height: number
@@ -120,6 +123,12 @@ type ChromeCommand =
 	  }
 	/** The views of window `id`, back to front. */
 	| { op: "stack"; id: number; pages: number[] }
+	/** Window `id`'s shortcuts from now on, as `window` gives them. */
+	| { op: "shortcuts"; id: number; shortcuts: string[]; pageFirst: string[]; useBoth: string[] }
+	/** The next press of `key` within `ms` is Bark's before the page sees it (Use Both). */
+	| { op: "offerShortcut"; id: number; key: string; ms: number }
+	/** While on, keys with ⌘ or ⌃, and Escape, come back as `Keys` and do nothing else. */
+	| { op: "recordKeys"; id: number; value: boolean }
 	| { op: "frame"; id: number; rect: Rect }
 	| { op: "floatingSidebar"; id: number; cover: FloatingCover | null }
 	| { op: "buttons" | "fullscreen" | "translucent"; id: number; value: boolean }
@@ -310,6 +319,12 @@ export const Event = Schema.TaggedUnion({
 		active: Schema.optional(Schema.Int),
 	},
 	Shortcut: { id, key: Schema.String },
+	/** A Use Both shortcut's press went to the page first. */
+	ShortcutToPage: { id, key: Schema.String },
+	/** ⌃ was let go after a shortcut that held it. */
+	ControlReleased: { id },
+	/** The keys pressed while the window listens for them (`recordKeys`). */
+	Keys: { id, key: Schema.String },
 	/** An item of a page's menu that the shell added (`pageMenu`) was chosen in page `id`. */
 	MenuItem: { id, key: Schema.Int },
 	KeyDown: { id, key: Schema.String },

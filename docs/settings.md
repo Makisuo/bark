@@ -7,13 +7,25 @@ opacity, edit theme, on macOS the app icon, the active profile's theme and impor
 each one's menu for its icon, colour and delete, plus [encrypted folder sync](sync.md)), Extensions (browse the [Bark Store](mods.md), manage mods, and, on a host that runs Chrome extensions,
 open the Chrome Web Store, paste a store link or id to install it, add a popular one in a click, pin or
 remove what is installed; the Rune app does not run them yet, so it has no Chrome tab there), Privacy (share anonymous
-usage, privacy policy and clear browsing data), Agents (agent control, connected agents, the `bark` command)
+usage, privacy policy and clear browsing data), [Shortcuts](#shortcuts), Agents (agent control, connected agents, the `bark` command)
 and About (version, [updates and beta opt-in](updates.md), help). It keeps no settings of its own: each control sends the command its menu item or the sidebar
 already sends (installing is `InstallExtension`, which reports how it goes in `extensionInstall`), so it always shows what `BrowserState` says (`apps/ui/src/Settings.ts`).
 
 Use ↑ and ↓ to move between sections. Each section opens at the top, with the title and close button
 always in reach. In General ▸ Layout, the previews show the address bar in each available position using
 the current profile’s theme. Use the arrow keys to change a selection, including the app icon on macOS.
+
+## Shortcuts
+
+Settings ▸ Shortcuts lists every action Bark has, in the keyboard sheet's sections, with its keys. Click the
+keys to change them: the next keys pressed with ⌘ or ⌃ become the action's (keys another action had move
+to this one, which is left without), Delete leaves it without any, and Escape keeps what it had. ⌘Q, ⌘H, ⌘M
+and the numbered keys stay the system's and Bark's. Each action's menu picks who gets its keys first while
+a website has the keyboard (Prefer Bark, Prefer Websites or Use Both; see [the sidebar](sidebar.md#keyboard-shortcuts-and-websites)),
+and Reset brings back Bark's keys and priority. The search finds an action by its name or by its keys
+spelled out: “command e”, “cmd+shift+k” and “⇧⌘K” each find that shortcut and no other. What changed is
+kept in `keybindings.json` beside the other settings, and the app menu, the palette, the keyboard sheet
+and every window take it at once (`packages/protocol/src/shortcuts.ts`).
 
 ## Window buttons
 

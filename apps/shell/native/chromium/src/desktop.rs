@@ -232,29 +232,49 @@ type NativeEvent = sys::XEvent;
 #[cfg(target_os = "windows")]
 type NativeEvent = sys::MSG;
 
+/// A key of a page's as the action registry names it, with its modifiers, or `None` for one no shortcut uses.
+fn page_key(event: &KeyEvent) -> Option<(String, bool, bool, bool)> {
+    let key = match event.windows_key_code {
+        8 => "Backspace".into(),
+        9 => "Tab".into(),
+        27 => "Escape".into(),
+        37 => "ArrowLeft".into(),
+        38 => "ArrowUp".into(),
+        39 => "ArrowRight".into(),
+        40 => "ArrowDown".into(),
+        187 => "=".into(),
+        189 => "-".into(),
+        188 => ",".into(),
+        191 => "/".into(),
+        192 => "`".into(),
+        n @ (48..=57 | 65..=90) => char::from(n as u8).to_string(),
+        _ => return None,
+    };
+    use sys::cef_event_flags_t as Flags;
+    let flags = event.modifiers;
+    Some((
+        key,
+        flags & Flags::CEF_EVENTFLAG_CONTROL_DOWN.0 as u32 != 0,
+        flags & Flags::CEF_EVENTFLAG_SHIFT_DOWN.0 as u32 != 0,
+        flags & Flags::CEF_EVENTFLAG_ALT_DOWN.0 as u32 != 0,
+    ))
+}
+
+// A page's key meets Bark twice: before the page sees it (`OnPreKeyEvent`), where Bark takes its own
+// (Prefer Bark), and after the page left it unused (`OnKeyEvent`), where Bark runs what it let the page
+// have first (Prefer Websites, Use Both). So ⌘F finds in Google Docs and ⌘P opens VS Code's quick open.
 wrap_keyboard_handler! {
     struct PageKeys;
     impl KeyboardHandler {
         fn on_pre_key_event(&self, _browser:Option<&mut Browser>,event:Option<&KeyEvent>,_native:Option<&mut NativeEvent>,_shortcut:Option<&mut i32>)->i32 {
             let Some(event)=event.filter(|e|e.type_==KeyEventType::RAWKEYDOWN) else {return 0};
-            let flags=event.modifiers;
-            let key=match event.windows_key_code {
-                8 => "Backspace".into(),
-                9 => "Tab".into(),
-                37 => "ArrowLeft".into(),
-                39 => "ArrowRight".into(),
-                187 => "=".into(),
-                189 => "-".into(),
-                188 => ",".into(),
-                n @ (48..=57|65..=90) => char::from(n as u8).to_string(),
-                _=>return 0,
-            };
-            use sys::cef_event_flags_t as Flags;
-            bark_desktop::shortcut(&key,
-                flags & Flags::CEF_EVENTFLAG_CONTROL_DOWN.0 as u32 != 0,
-                flags & Flags::CEF_EVENTFLAG_SHIFT_DOWN.0 as u32 != 0,
-                flags & Flags::CEF_EVENTFLAG_ALT_DOWN.0 as u32 != 0,
-            ).into()
+            let Some((key, ctrl, shift, alt)) = page_key(event) else {return 0};
+            bark_desktop::shortcut_at(bark_desktop::Phase::BeforePage, &key, ctrl, shift, alt).into()
+        }
+        fn on_key_event(&self, _browser:Option<&mut Browser>,event:Option<&KeyEvent>,_native:Option<&mut NativeEvent>)->i32 {
+            let Some(event)=event.filter(|e|e.type_==KeyEventType::RAWKEYDOWN) else {return 0};
+            let Some((key, ctrl, shift, alt)) = page_key(event) else {return 0};
+            bark_desktop::shortcut_at(bark_desktop::Phase::AfterPage, &key, ctrl, shift, alt).into()
         }
     }
 }

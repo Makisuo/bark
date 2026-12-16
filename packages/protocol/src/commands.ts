@@ -6,6 +6,7 @@ import { SearchSuggestions } from "./search-suggestions.ts"
 import { SiteSearch } from "./site-search.ts"
 import { ArchiveAfter, ArchivedTabId } from "./archive.ts"
 import { MemorySaver } from "./memory-saver.ts"
+import { ShortcutPriority } from "./key-bindings.ts"
 import { ThemeMode } from "./color.ts"
 import { ProfileIcon, ProfileId } from "./profile.ts"
 import { ArcSelection } from "./arc.ts"
@@ -44,6 +45,8 @@ import { AppIcon, WindowButton, AppMenu, HapticPattern } from "./state.ts"
 
 export const ShellCommand = Schema.TaggedUnion({
 	OpenTab: { input: Schema.String },
+	/** Opens the typed address or search in a new Little Arc (⌥⌘N's palette). */
+	OpenLittleArc: { input: Schema.String },
 	/** Selects the tab, and its profile when that is not the active one. */
 	SelectTab: { id: TabId },
 	/**
@@ -411,6 +414,24 @@ export const ShellCommand = Schema.TaggedUnion({
 	 * then ranks first for it, or an action run, which ranks higher the more it is.
 	 */
 	RememberPalettePick: { typed: Schema.String, pick: PalettePick },
+	/**
+	 * Gives action `id` these keys (`⇧⌘K`), or none for `null` (Settings ▸ Shortcuts). Another action that had
+	 * them is left without.
+	 */
+	SetShortcut: { id: ActionId, keys: Schema.NullOr(Schema.String) },
+	/** Who gets action `id`'s keys first while a page has the keyboard. */
+	SetShortcutPriority: { id: ActionId, priority: ShortcutPriority },
+	/** Action `id` back to Bark's keys and priority, or every action for `null`. */
+	ResetShortcut: { id: Schema.NullOr(ActionId) },
+	/**
+	 * Listens for the next keys pressed, for action `id` (Settings ▸ Shortcuts' Record), or stops for `null`.
+	 * While it listens no shortcut runs: the keys go to the action (`BrowserState.recordingShortcut`).
+	 */
+	RecordShortcut: { id: Schema.NullOr(ActionId) },
+	/** Moves the tab switcher's (⌃⇥) selection to its card at `index`: the pointer went over it. */
+	PointTabSwitcher: { index: Schema.Int },
+	/** Ends the tab switcher: on the card selected with `go`, or where it began without (Escape). */
+	EndTabSwitcher: { go: Schema.Boolean },
 })
 export type ShellCommand = typeof ShellCommand.Type
 

@@ -16,6 +16,9 @@ import {
 	HistoryEntry,
 	isSearchTemplate,
 	addedSiteSearch,
+	KeyBindings,
+	knownBindings,
+	NO_KEY_BINDINGS,
 	MemorySaver,
 	PaletteMemory,
 	SearchEngine,
@@ -146,6 +149,21 @@ export const savedLayout = {
 		}),
 	readable: wholly(decodeLayout),
 	write: Schema.encodeSync(LayoutJson),
+}
+
+const KeyBindingsJson = Schema.fromJsonString(KeyBindings)
+const decodeKeyBindings = Schema.decodeUnknownOption(KeyBindingsJson)
+
+/**
+ * The user's shortcuts (Settings ▸ Shortcuts), Arc's `keybindings.json`: only what they changed. An action this
+ * Bark does not have, or keys it cannot bind, are left out; a file that is not this reads as no changes.
+ */
+export const savedKeyBindings = {
+	name: "keybindings.json",
+	read: (text: string | undefined): KeyBindings =>
+		Option.match(decodeKeyBindings(text), { onNone: () => NO_KEY_BINDINGS, onSome: knownBindings }),
+	readable: wholly(decodeKeyBindings),
+	write: Schema.encodeSync(KeyBindingsJson),
 }
 
 const SeenIntroJson = Schema.fromJsonString(Schema.Struct({ played: Schema.Boolean }))

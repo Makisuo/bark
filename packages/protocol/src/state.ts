@@ -6,6 +6,8 @@ import { SearchSuggestions } from "./search-suggestions.ts"
 import { SiteSearch } from "./site-search.ts"
 import { Archive } from "./archive.ts"
 import { MemorySaver } from "./memory-saver.ts"
+import { KeyBindings } from "./key-bindings.ts"
+import { ActionId } from "./action-id.ts"
 import { ProfileId } from "./profile.ts"
 import { ArcImport } from "./arc.ts"
 import { ChromiumImport } from "./chromium.ts"
@@ -292,6 +294,10 @@ export const BrowserState = Schema.Struct({
 	searchSuggestions: SearchSuggestions,
 	/** Bark's icon in the Dock, on macOS (Settings ▸ Appearance). */
 	appIcon: AppIcon,
+	/** The user's changes to Bark's shortcuts and who gets their keys first (Settings ▸ Shortcuts). */
+	keyBindings: KeyBindings,
+	/** The action whose new keys Settings ▸ Shortcuts is listening for, or `null`. */
+	recordingShortcut: Schema.NullOr(ActionId),
 })
 export type BrowserState = typeof BrowserState.Type
 

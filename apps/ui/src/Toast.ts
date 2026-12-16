@@ -35,7 +35,12 @@ const ToastDef = Html.component({ name: "Toast", model: ToastModel, message: Toa
 type H = Component.Helper<typeof ToastDef>
 
 /** What a toast says, and its glyph; a Little Arc's toolbar says the same (`LittleArc.ts`). */
-export const wordsOf = ({ kind, zoom }: ToastState): { readonly glyph: Glyph; readonly text: string } =>
+export const wordsOf = ({
+	kind,
+	zoom,
+	keys,
+	title,
+}: ToastState): { readonly glyph: Glyph; readonly text: string } =>
 	Match.value(kind).pipe(
 		Match.when("OpeningChromium", () => ({ glyph: "expand" as const, text: "Opening in Chromium…" })),
 		Match.when("OpeningWebKit", () => ({ glyph: "expand" as const, text: "Opening in WebKit…" })),
@@ -49,6 +54,11 @@ export const wordsOf = ({ kind, zoom }: ToastState): { readonly glyph: Glyph; re
 		Match.when("ClearedCache", () => ({ glyph: "clear" as const, text: "Cleared Cache" })),
 		Match.when("SentFeedback", () => ({ glyph: "chat" as const, text: "Thanks, Feedback Sent" })),
 		Match.when("Zoomed", () => ({ glyph: "zoom" as const, text: `${zoom ?? 100}%` })),
+		// A Use Both shortcut the page kept: its next press is Bark's while this shows.
+		Match.when("PressAgain", () => ({
+			glyph: "key" as const,
+			text: `Press ${keys ?? ""} again to ${title ?? ""}`,
+		})),
 		Match.when("WindowFailed", () => ({
 			glyph: "reload" as const,
 			text: "Something went wrong. Restart Bark to fix it",
@@ -117,6 +127,8 @@ const ToastNoDeps = ToastDef.make({
 		if (browser === null || toast === null) return h.div.class("toast-layer")
 		const { glyph, text } = wordsOf(toast)
 		const zoom = toast.kind === "Zoomed"
+		// Zoom says a state and Press Again asks for a key, rather than saying a deed: neither has the check.
+		const deed = !zoom && toast.kind !== "PressAgain"
 		return h.div.class("toast-layer", !open && "leaving").children(
 			h.div
 				.class("toast", zoom && "zoom")
@@ -137,7 +149,7 @@ const ToastNoDeps = ToastDef.make({
 								.class("toast-glyph")
 								.children(
 									Icon(h, glyph),
-									!zoom && h.span.class("toast-check").children(Icon(h, "check")),
+									deed && h.span.class("toast-check").children(Icon(h, "check")),
 								),
 							zoom
 								? ZoomDigits(h, toast.zoom ?? 100)

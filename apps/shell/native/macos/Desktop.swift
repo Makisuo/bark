@@ -751,6 +751,7 @@ public func desktopService(
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(text, forType: .string)
     }
+  case "readClipboard": reply(serial, NSPasteboard.general.string(forType: .string))
   case "clipboardPng":
     guard let value, let png = Data(base64Encoded: value) else {
       reply(serial, nil, invalid)

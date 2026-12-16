@@ -4,10 +4,21 @@
  * closing.
  */
 import { Effect, Layer } from "effect"
-import { type HostWindow, type View, WindowEvent, WindowHost } from "@bark/engine"
+import { type HostWindow, type View, WindowEvent, WindowHost, type WindowShortcut } from "@bark/engine"
 import { constVoid } from "effect/Function"
 import { ChromeTransport, events, Event } from "./transport.ts"
 import { HostViews, isViewEvent } from "./views.ts"
+
+/** The window's keys as the native host takes them: all of them, and which wait for the page. */
+const shortcutLists = (shortcuts: ReadonlyMap<string, WindowShortcut>) => {
+	const keys = (priority: WindowShortcut["priority"]) =>
+		Array.from(shortcuts).flatMap(([key, each]) => (each.priority === priority ? [key] : []))
+	return {
+		shortcuts: Array.from(shortcuts.keys()),
+		pageFirst: keys("PreferWebsites"),
+		useBoth: keys("UseBoth"),
+	}
+}
 
 export const portableWindows = Layer.effect(
 	WindowHost,
@@ -49,6 +60,7 @@ export const portableWindows = Layer.effect(
 					visible = true
 					chrome.send({ op, id })
 				}
+				let shortcuts: ReadonlyMap<string, WindowShortcut> = options.shortcuts ?? new Map()
 				const host: HostWindow = {
 					events: bus.stream,
 					guardClose: (fn) => guards.push(fn),
@@ -98,6 +110,12 @@ export const portableWindows = Layer.effect(
 					close,
 					isDestroyed: () => closed,
 					isVisible: () => visible && !closed,
+					setShortcuts: (next) => {
+						shortcuts = next
+						if (!closed) chrome.send({ op: "shortcuts", id, ...shortcutLists(next) })
+					},
+					offerShortcut: (key, ms) => chrome.send({ op: "offerShortcut", id, key, ms }),
+					recordKeys: (value) => chrome.send({ op: "recordKeys", id, value }),
 				}
 				const onWindow = Event.matchOrElse(
 					{
@@ -122,7 +140,10 @@ export const portableWindows = Layer.effect(
 							if (!changed) return
 							resizing.forEach((listener) => listener())
 						},
-						Shortcut: ({ key }) => options.shortcuts?.get(key)?.(),
+						Shortcut: ({ key }) => shortcuts.get(key)?.run(),
+						ShortcutToPage: ({ key }) => shortcuts.get(key)?.toPage?.(host),
+						ControlReleased: () => bus.emit(WindowEvent.ControlReleased()),
+						Keys: ({ key }) => bus.emit(WindowEvent.KeysRecorded({ keys: key })),
 					},
 					constVoid,
 				)
@@ -130,7 +151,7 @@ export const portableWindows = Layer.effect(
 				chrome.send({
 					op: "window",
 					role: options.role,
-					shortcuts: Array.from(options.shortcuts?.keys() ?? []),
+					...shortcutLists(shortcuts),
 					id,
 					...options.size,
 					minWidth: options.minimumSize.width,

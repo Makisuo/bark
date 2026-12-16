@@ -115,6 +115,30 @@ export { Channel } from "./channels.ts"
 export { MenuEntry, MenuId, OpenMenu } from "./menu.ts"
 export { Toast, ToastKind } from "./toast.ts"
 export {
+	actionOnKeys,
+	boundShortcuts,
+	type BoundShortcut,
+	chordOf,
+	chordOfQuery,
+	defaultPriority,
+	KeyBindings,
+	knownBindings,
+	NO_KEY_BINDINGS,
+	PREFER_BARK_BY_DEFAULT,
+	priorityOf,
+	resetShortcut,
+	SHORTCUT_PRIORITIES,
+	shortcutChanged,
+	shortcutMatchesQuery,
+	shortcutOf,
+	ShortcutPriority,
+	shortcutPriorityDescription,
+	shortcutPriorityLabel,
+	unbindableReason,
+	withPriority,
+	withShortcut,
+} from "./shortcuts.ts"
+export {
 	FeedbackDiagnostics,
 	FeedbackFiled,
 	FeedbackKind,

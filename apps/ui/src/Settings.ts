@@ -65,6 +65,13 @@ import {
 	type UpdateState,
 	UpdateStatus,
 	pickableThemes,
+	priorityOf,
+	SHORTCUT_PRIORITIES,
+	shortcutChanged,
+	shortcutOf,
+	ShortcutPriority,
+	shortcutPriorityDescription,
+	shortcutPriorityLabel,
 } from "@bark/protocol"
 import { Component, Subscription, UiSchema, type View } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
@@ -75,6 +82,7 @@ import { isMac, shortcutText } from "./keys.ts"
 import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { RadioButton, SheetClose, Shortcut } from "./SheetControls.ts"
 import { SyncSettings } from "./SyncSettings.ts"
+import { type ShortcutRow, shortcutMatches } from "./shortcut-list.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { firstGlyph } from "./tabs.ts"
 import { shownTheme } from "./theme.ts"
@@ -96,6 +104,7 @@ const SECTIONS: ReadonlyArray<{
 	{ section: "General", glyph: "gear", tint: "graphite" },
 	{ section: "Appearance", glyph: "brush", tint: "pink" },
 	{ section: "Profiles", glyph: "space", tint: "orange" },
+	{ section: "Shortcuts", glyph: "key", tint: "red" },
 	{ section: "Extensions", glyph: "puzzle", tint: "green" },
 	{ section: "Privacy", glyph: "lock", tint: "blue" },
 	{ section: "Agents", glyph: "agent", tint: "indigo" },
@@ -248,6 +257,10 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedConfirmClear: {},
 	ClickedCancelClear: {},
 	ChangedWindowOpacity: { opacity: Schema.Finite },
+	UpdatedShortcutQuery: { value: Schema.String },
+	ClickedRecordShortcut: { id: ActionId },
+	ChangedShortcutPriority: { id: ActionId, priority: Schema.String },
+	ClickedResetShortcut: { id: Schema.NullOr(ActionId) },
 	PressedEscape: {},
 	ClickedClose: {},
 	PressedOutside: {},
@@ -266,6 +279,8 @@ const SettingsModel = Schema.Struct({
 	extensionInput: Schema.String,
 	extensionPage: ExtensionPage,
 	storeQuery: Schema.String,
+	/** What is typed in Settings ▸ Shortcuts' search: an action's name, or keys spelled out ("command e"). */
+	shortcutQuery: Schema.String,
 	listing: Schema.NullOr(Schema.String),
 	modHost: Schema.String,
 	modDraft: Schema.NullOr(Schema.String),
@@ -1776,6 +1791,120 @@ const Privacy = (h: H, browser: BrowserState, model: SettingsModel) => [
 	BrowsingDataGroup(h, browser, model),
 ]
 
+const isPriority = Schema.is(ShortcutPriority)
+
+/**
+ * One action's row: its keys, which a click listens for anew (the next keys pressed become its, Delete takes them
+ * away, Escape keeps them), who gets them first while a website has the keyboard, and a reset once changed.
+ */
+const ShortcutRowView = (h: H, browser: BrowserState, row: ShortcutRow, id: ActionId) => {
+	const mac = isMac(browser)
+	const listening = browser.recordingShortcut === id
+	const keys = shortcutOf(id, browser.keyBindings)
+	const priority = priorityOf(id, browser.keyBindings)
+	return h.div
+		.class("settings-row", "settings-shortcut")
+		.attr("data-action", id)
+		.children(
+			h.div
+				.class("settings-row-text")
+				.children(
+					h.span.class("settings-row-label").children(row.title),
+					listening &&
+						h.span
+							.class("settings-row-detail")
+							.attr("role", "status")
+							.children("Press the new keys. Delete removes them, Escape keeps them."),
+				),
+			h.div.class("settings-row-control").children(
+				h.button
+					.class("settings-button", "settings-shortcut-keys", listening && "primary")
+					.attrs({
+						"aria-label": `${row.title} shortcut`,
+						"aria-pressed": String(listening),
+					})
+					.on("click", SettingsMessage.ClickedRecordShortcut({ id }))
+					.children(listening ? "Type Shortcut…" : keys === null ? "None" : Shortcut(h, keys, mac)),
+				h.select
+					.class("settings-select", "settings-shortcut-priority")
+					.attr("aria-label", `${row.title} priority`)
+					.attr("title", shortcutPriorityDescription(priority))
+					.disabled(keys === null)
+					.value(priority)
+					.on("change", ({ value }) =>
+						SettingsMessage.ChangedShortcutPriority({ id, priority: value }),
+					)
+					.children(
+						SHORTCUT_PRIORITIES.map((each) =>
+							h.option
+								.attr("value", each)
+								.selected(each === priority)
+								.children(shortcutPriorityLabel(each)),
+						),
+					),
+				shortcutChanged(id, browser.keyBindings) &&
+					h.button
+						.class("settings-button")
+						.attr("aria-label", `Reset ${row.title} shortcut`)
+						.on("click", SettingsMessage.ClickedResetShortcut({ id }))
+						.children("Reset"),
+			),
+		)
+}
+
+/**
+ * Settings ▸ Shortcuts, as Arc's: every action's keys, to change, and who gets them while a website has the
+ * keyboard. The search finds an action by its name or its keys spelled out ("command e" finds ⌘E).
+ */
+const Shortcuts = (h: H, browser: BrowserState, model: SettingsModel) => {
+	const sections = shortcutMatches(model.shortcutQuery, browser, true)
+	const changed =
+		Object.keys(browser.keyBindings.keys).length + Object.keys(browser.keyBindings.priorities).length
+	return [
+		h.p
+			.class("settings-intro")
+			.children(
+				"Click a shortcut to change its keys. While a website has the keyboard, Prefer Websites lets it use the keys first, and Use Both gives them to Bark when pressed twice.",
+			),
+		h.div.class("palette-field", "settings-shortcut-search").children(
+			Icon(h, "search"),
+			h.input
+				.attrs({
+					type: "text",
+					"aria-label": "Search shortcuts",
+					placeholder: "Search by name or keys, like “command e”",
+					spellcheck: "false",
+					autocomplete: "off",
+				})
+				.value(model.shortcutQuery)
+				.on("input", ({ value }) => SettingsMessage.UpdatedShortcutQuery({ value })),
+		),
+		...(sections.length === 0
+			? [h.p.class("settings-empty").children("No shortcuts match.")]
+			: sections.map((section) =>
+					Group(
+						h,
+						section.title,
+						section.rows.flatMap((row) =>
+							row.action === undefined ? [] : [ShortcutRowView(h, browser, row, row.action)],
+						),
+					),
+				)),
+		Group(h, null, [
+			Row(
+				h,
+				"Reset all shortcuts",
+				"Use Bark’s keys and priorities for every action.",
+				h.button
+					.class("settings-button")
+					.disabled(changed === 0)
+					.on("click", SettingsMessage.ClickedResetShortcut({ id: null }))
+					.children("Reset All"),
+			),
+		]),
+	]
+}
+
 const Agents = (h: H, browser: BrowserState) => {
 	const { agent } = browser
 	const clients =
@@ -1908,6 +2037,7 @@ const Content = (h: H, browser: BrowserState, model: SettingsModel) =>
 		Match.when("Profiles", () => Profiles(h, browser, model)),
 		Match.when("Extensions", () => Extensions(h, browser, model)),
 		Match.when("Privacy", () => Privacy(h, browser, model)),
+		Match.when("Shortcuts", () => Shortcuts(h, browser, model)),
 		Match.when("Agents", () => Agents(h, browser)),
 		Match.when("About", () => About(h, browser)),
 		Match.exhaustive,
@@ -2005,6 +2135,7 @@ export const SettingsNoDeps = SettingsDef.make({
 		keywordDraft: EMPTY_KEYWORD,
 		clearing: DEFAULT_BROWSING_DATA,
 		clearStep: "Choosing" as const,
+		shortcutQuery: "",
 	}),
 	update: {
 		ChangedBrowserState: ($, { state }) => {
@@ -2162,6 +2293,21 @@ export const SettingsNoDeps = SettingsDef.make({
 		ClickedUsageSharing: ($, { enabled }) =>
 			$.run(send(ShellCommand.cases.SetUsageSharing.make({ enabled }))),
 		ClickedPrivacyPolicy: ($) => $.run(send(ShellCommand.cases.ShowPrivacyPolicy.make({}))),
+		UpdatedShortcutQuery: ($, { value }) => $.evolve({ shortcutQuery: value }),
+		// A second click on the keys being listened for stops listening.
+		ClickedRecordShortcut: ($, { id }) =>
+			$.run(
+				send(
+					ShellCommand.cases.RecordShortcut.make({
+						id: $.model.browser?.recordingShortcut === id ? null : id,
+					}),
+				),
+			),
+		ChangedShortcutPriority: ($, { id, priority }) =>
+			isPriority(priority)
+				? $.run(send(ShellCommand.cases.SetShortcutPriority.make({ id, priority })))
+				: $.model,
+		ClickedResetShortcut: ($, { id }) => $.run(send(ShellCommand.cases.ResetShortcut.make({ id }))),
 		ClickedConfirmQuit: ($, { confirm }) =>
 			$.run(send(ShellCommand.cases.SetConfirmQuit.make({ confirm }))),
 		ClickedWindowButtonsShown: ($, { shown }) =>

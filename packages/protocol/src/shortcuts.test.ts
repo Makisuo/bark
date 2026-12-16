@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest"
+import {
+	NO_KEY_BINDINGS,
+	actionOnKeys,
+	boundShortcuts,
+	chordOf,
+	chordOfQuery,
+	knownBindings,
+	priorityOf,
+	resetShortcut,
+	shortcutChanged,
+	shortcutMatchesQuery,
+	shortcutOf,
+	unbindableReason,
+	withPriority,
+	withShortcut,
+} from "./shortcuts.ts"
+
+describe("shortcut priorities", () => {
+	it("keeps tab and window keys before the page and leaves editing keys to it", () => {
+		expect(priorityOf("CloseTab", NO_KEY_BINDINGS)).toBe("PreferBark")
+		expect(priorityOf("NewTab", NO_KEY_BINDINGS)).toBe("PreferBark")
+		expect(priorityOf("FindInPage", NO_KEY_BINDINGS)).toBe("PreferWebsites")
+		expect(priorityOf("Print", NO_KEY_BINDINGS)).toBe("PreferWebsites")
+		expect(priorityOf("PasteAndGo", NO_KEY_BINDINGS)).toBe("PreferWebsites")
+	})
+
+	it("stores only a priority that differs from the default", () => {
+		const both = withPriority(NO_KEY_BINDINGS, "CloseTab", "UseBoth")
+		expect(priorityOf("CloseTab", both)).toBe("UseBoth")
+		expect(shortcutChanged("CloseTab", both)).toBe(true)
+		const back = withPriority(both, "CloseTab", "PreferBark")
+		expect(back.priorities).toEqual({})
+		expect(shortcutChanged("CloseTab", back)).toBe(false)
+	})
+})
+
+describe("rebinding", () => {
+	it("moves keys from the action that had them, leaving it without", () => {
+		const moved = withShortcut(NO_KEY_BINDINGS, "CopyUrl", "⌘F")
+		expect(shortcutOf("CopyUrl", moved)).toBe("⌘F")
+		expect(shortcutOf("FindInPage", moved)).toBeNull()
+		expect(actionOnKeys("⌘F", moved)).toBe("CopyUrl")
+		expect(boundShortcuts(moved).filter((each) => each.keys === "⌘F")).toHaveLength(1)
+	})
+
+	it("forgets an override once the keys are the default again", () => {
+		const changed = withShortcut(NO_KEY_BINDINGS, "FindInPage", "⌘E")
+		expect(changed.keys).toEqual({ FindInPage: "⌘E" })
+		expect(withShortcut(changed, "FindInPage", "⌘F").keys).toEqual({})
+	})
+
+	it("removes an action's keys with null", () => {
+		const removed = withShortcut(NO_KEY_BINDINGS, "FindInPage", null)
+		expect(shortcutOf("FindInPage", removed)).toBeNull()
+		expect(actionOnKeys("⌘F", removed)).toBeUndefined()
+	})
+
+	it("resets an action, taking its default keys back from whichever action took them", () => {
+		const taken = withPriority(withShortcut(NO_KEY_BINDINGS, "CopyUrl", "⌘F"), "FindInPage", "UseBoth")
+		const reset = resetShortcut(taken, "FindInPage")
+		expect(shortcutOf("FindInPage", reset)).toBe("⌘F")
+		expect(priorityOf("FindInPage", reset)).toBe("PreferWebsites")
+		expect(shortcutOf("CopyUrl", reset)).toBeNull()
+	})
+
+	it("refuses keys without ⌘ or ⌃, chords of several keys and the system's", () => {
+		expect(unbindableReason("⌘E")).toBeNull()
+		expect(unbindableReason("⌃⇧K")).toBeNull()
+		expect(unbindableReason("⇧E")).toBe("Shortcuts need ⌘ or ⌃.")
+		expect(unbindableReason("⌘")).toBe("Press a key with ⌘ or ⌃.")
+		expect(unbindableReason("⌘Q")).toBe("⌘Q is reserved by the system.")
+		expect(unbindableReason("⌘1")).toBe("⌘1 is reserved by the system.")
+	})
+
+	it("drops saved bindings for actions this Bark lacks or keys it cannot bind", () => {
+		const saved = {
+			keys: { FindInPage: "⌘E", Gone: "⌘G", CopyUrl: "E", Print: null },
+			priorities: { CloseTab: "UseBoth" as const, Gone: "UseBoth" as const },
+		}
+		expect(knownBindings(saved)).toEqual({
+			keys: { FindInPage: "⌘E", Print: null },
+			priorities: { CloseTab: "UseBoth" },
+		})
+	})
+
+	it("orders modifiers as macOS writes them", () => {
+		expect(chordOf("⌘⇧⌥K")).toEqual({ modifiers: "⌥⇧⌘", key: "K" })
+	})
+})
+
+describe("searching shortcuts by keys", () => {
+	it("reads modifier words, glyphs and key names", () => {
+		expect(chordOfQuery("command e")).toBe("⌘E")
+		expect(chordOfQuery("cmd+shift+k")).toBe("⇧⌘K")
+		expect(chordOfQuery("⇧⌘K")).toBe("⇧⌘K")
+		expect(chordOfQuery("ctrl tab")).toBe("⌃⇥")
+		expect(chordOfQuery("option command down")).toBe("⌥⌘↓")
+		expect(chordOfQuery("command")).toBeNull()
+		expect(chordOfQuery("e")).toBeNull()
+		expect(chordOfQuery("command e f")).toBeNull()
+	})
+
+	it("matches by name or by exactly the keys spelled", () => {
+		expect(shortcutMatchesQuery("command e", "Find", "⌘E")).toBe(true)
+		expect(shortcutMatchesQuery("command e", "Copy", "⇧⌘E")).toBe(false)
+		expect(shortcutMatchesQuery("new tab", "New Tab", "⌘T")).toBe(true)
+		expect(shortcutMatchesQuery("command e", "Find", null)).toBe(false)
+	})
+})

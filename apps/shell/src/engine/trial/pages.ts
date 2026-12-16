@@ -1,6 +1,7 @@
 import { inflateSync } from "node:zlib"
 import { type Duration, Effect, Option, Schedule } from "effect"
 import { Engine, type Page } from "@bark/engine"
+import { Desktop } from "@bark/engine/desktop"
 import { type AddressBarPlace, CONTENT_INSET, type Rect, ShellCommand } from "@bark/protocol"
 import { Browser } from "../../browser.ts"
 import { POPUP_GAP } from "../../extension-popup.ts"
@@ -1050,7 +1051,7 @@ const heard = (key: string, code: string, meta: boolean, shift = false) => [key,
  * A site's own shortcuts reach its page, as in Chrome or Safari: ⌘K (GitHub's command palette), ⌘Enter,
  * ⌘B, `/` and `?`, with `metaKey` and the key it types, once the page has the keyboard. The page gets it
  * by a click, after a switch to another tab and back, and after the palette opens and closes. Bark's own
- * shortcuts (⌘S, ⌘T, ⌃⇥) are Bark's, and the page never hears them. Each key goes through AppKit as a
+ * shortcuts (⌘S, ⌘T, ⌥⌘↓) are Bark's, and the page never hears them. Each key goes through AppKit as a
  * person's does, never into the page: a key a script dispatches or one handed to Bark's shortcuts alone
  * (`testShortcut`) cannot show where AppKit sends it.
  *
@@ -1121,13 +1122,14 @@ export const checkPageKeys = Effect.fn("Trial.checkPageKeys")(function* (
 	const leaked = (yield* keys).filter((each) => each.startsWith("s KeyS"))
 	if (leaked.length > 0) return yield* Effect.die("Bark's ⌘S reached the page too: " + leaked.join(", "))
 
-	// Away to the next tab with ⌃⇥ and back with ⌃⇧⇥: the page has the keyboard again, as in Chrome.
+	// Away to the next tab with ⌥⌘↓ and back with ⌥⌘↑: the page has the keyboard again, as in Chrome. (⌃⇥ is
+	// the tab switcher's, which goes where it is when ⌃ is let go: a key typed here lets nothing go.)
 	const away = browser.openTab("about:blank", false, "Today")
 	yield* until("the tab behind to be listed", () => browser.state().tabs.length === count + 1)
-	type("\t", 48, "⌃")
-	yield* until("⌃⇥ to switch tabs", () => browser.activeTabId() !== home)
-	type("\t", 48, "⌃⇧")
-	yield* until("⌃⇧⇥ to switch back", () => browser.activeTabId() === home)
+	type("\u{F701}", 125, "⌥⌘")
+	yield* until("⌥⌘↓ to switch tabs", () => browser.activeTabId() !== home)
+	type("\u{F700}", 126, "⌥⌘")
+	yield* until("⌥⌘↑ to switch back", () => browser.activeTabId() === home)
 	browser.run(ShellCommand.cases.CloseTab.make({ id: away }))
 	yield* until("the other tab to close", () => browser.state().tabs.length === count)
 	yield* siteKeys("after switching tabs")
@@ -1142,6 +1144,101 @@ export const checkPageKeys = Effect.fn("Trial.checkPageKeys")(function* (
 	yield* page.run(`(()=>{document.getElementById("bark-check-keys")?.remove();return true})()`)
 	console.log(
 		"⌘K, ⌘Enter, ⌘B, / and ? reached the page clicked, after a tab switch and after the palette;",
-		"Bark's ⌘S, ⌘T and ⌃⇥ stayed Bark's",
+		"Bark's ⌘S, ⌘T and ⌥⌘↓ stayed Bark's",
+	)
+})
+
+/**
+ * A page's own use of Bark's keys wins, as in Chrome: a page that keeps ⌘F and ⌘P (Google Docs' find, VS
+ * Code's quick open) has them, and Bark's find bar stays shut. Bark only acts on a Prefer Websites key the page
+ * left alone: without the page's handler, ⌘F opens Bark's find bar. The keys that manage Bark itself are
+ * Bark's whatever the page does: ⌘W closes the tab, and ⌘Q asks to quit (held here, so the run goes on).
+ *
+ * The check runs in a tab of its own, the check site again, which its ⌘W closes.
+ */
+export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* (
+	page: Page,
+	click: PageClick,
+	type: PageKey,
+) {
+	const browser = yield* Browser
+	const desktop = yield* Desktop
+	const home = browser.activeTabId()
+	const count = browser.state().tabs.length
+	const until = (what: string, ready: () => boolean) =>
+		Effect.sync(ready).pipe(
+			Effect.repeat({ schedule: Schedule.spaced(30), until: Boolean }),
+			Effect.timeout("10 seconds"),
+			Effect.tapError(() => Effect.sync(() => console.error("Timed out waiting for", what))),
+		)
+	const id = browser.openTab(page.url(), true, "Today")
+	yield* until("the kept-keys tab", () => browser.activeTabId() === id)
+	const kept = browser.contentsOf(id)
+	if (kept === undefined) return yield* Effect.die("The kept-keys tab has no page")
+	yield* kept
+		.run("document.readyState")
+		.pipe(
+			Effect.repeat({ schedule: Schedule.spaced(50), until: (state) => state === "complete" }),
+			Effect.timeout("10 seconds"),
+		)
+	// The page keeps ⌘F, ⌘P, ⌘W and ⌘Q, as an editor does, and writes down each it kept.
+	yield* kept.run(
+		`(()=>{window.barkKept=[];window.barkKeeps=true;addEventListener("keydown",(e)=>{if(window.barkKeeps&&e.metaKey&&["f","p","w","q"].includes(e.key)){e.preventDefault();window.barkKept.push(e.key)}},true);const d=document.createElement("div");d.style.cssText=${JSON.stringify(TARGET)};document.body.appendChild(d);return true})()`,
+	)
+	const keptKeys = kept
+		.run(`window.barkKept.join("")`)
+		.pipe(Effect.map((said) => (typeof said === "string" ? said : "")))
+	click(kept, 80, 40)
+	yield* Effect.sleep(200)
+	const keptUntil = (what: string, key: string, send: () => void) =>
+		Effect.sync(send).pipe(
+			Effect.andThen(Effect.sleep(150)),
+			Effect.andThen(keptKeys),
+			Effect.repeat({ until: (said) => said.includes(key), times: 30 }),
+			Effect.flatMap((said) =>
+				said.includes(key)
+					? Effect.void
+					: Effect.die(`The page never kept ${what}: it kept “${said}”`),
+			),
+		)
+
+	yield* keptUntil("⌘F", "f", () => type("f", 3, "⌘"))
+	yield* keptUntil("⌘P", "p", () => type("p", 35, "⌘"))
+	// Long enough for a key the page handed back to have reached Bark's menu.
+	yield* Effect.sleep(300)
+	if (browser.state().overlay !== null)
+		return yield* Effect.die("Bark opened its find bar for a ⌘F the page kept")
+
+	// Left alone, the same key is Bark's.
+	yield* kept.run(`(()=>{window.barkKeeps=false;return true})()`)
+	type("f", 3, "⌘")
+	yield* until("⌘F the page left to open Bark's find bar", () => browser.state().overlay?._tag === "Find")
+	type("\u{1b}", 53)
+	yield* until("Escape to close the find bar", () => browser.state().overlay === null)
+	yield* kept.run(`(()=>{window.barkKeeps=true;window.barkKept=[];return true})()`)
+	click(kept, 80, 40)
+	yield* Effect.sleep(200)
+
+	// ⌘Q is Bark's before the page: it asks to quit, which the check holds.
+	let quitAsked = false
+	let holdQuit = true
+	desktop.guardQuit(() => {
+		if (!holdQuit) return true
+		quitAsked = true
+		return false
+	})
+	type("q", 12, "⌘")
+	yield* until("⌘Q to ask to quit", () => quitAsked)
+	holdQuit = false
+
+	// ⌘W closes the tab, though the page would keep it.
+	type("w", 13, "⌘")
+	yield* until("⌘W to close the tab", () => browser.state().tabs.length === count)
+	if (home !== null && browser.activeTabId() !== home)
+		browser.run(ShellCommand.cases.SelectTab.make({ id: home }))
+	yield* until("the check site to be in front again", () => browser.activeTabId() === home)
+	console.log(
+		"A page that kept ⌘F and ⌘P had them and Bark's find bar stayed shut; left alone ⌘F was Bark's;",
+		"⌘Q and ⌘W stayed Bark's",
 	)
 })

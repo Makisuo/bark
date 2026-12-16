@@ -3,8 +3,9 @@
  * (`ACTIONS`) and sent to the native process whole, again whenever what they show changes. An action this
  * host cannot run is left out; one it cannot run now shows dimmed.
  *
- * Their shortcuts are shown, and are the keyboard's (`shortcut` in `AppHost.swift`), which runs each once: the
- * menu bar never acts on a key itself. Picking an item runs its action as its shortcut would.
+ * Their shortcuts are the user's (`shortcutOf`), shown, and are the keyboard's (`shortcut` in `AppHost.swift` and
+ * `KeyMenu` in `Menu.swift`), which runs each once: the menu bar's items never act on a key themselves. Picking an
+ * item runs its action as its shortcut would.
  */
 import {
 	type ActionId,
@@ -13,6 +14,7 @@ import {
 	actionSupported,
 	actionTitle,
 	type BrowserState,
+	shortcutOf,
 } from "@bark/protocol"
 import { Effect } from "effect"
 
@@ -96,7 +98,7 @@ export const appMenuOf = (state: BrowserState): ReadonlyArray<NativeMenu> => {
 						kind: "action",
 						action: id,
 						title: title ?? actionTitle(actionOf(id), state),
-						shortcut: actionOf(id).shortcut,
+						shortcut: shortcutOf(id, state.keyBindings),
 						enabled: actionAvailable(id, state),
 					},
 				]
@@ -152,6 +154,7 @@ export const appMenuOf = (state: BrowserState): ReadonlyArray<NativeMenu> => {
 			title: "File",
 			items: [
 				...item("NewTab"),
+				...item("NewLittleArc"),
 				...item("NewPrivateProfile"),
 				...item("OpenLocation"),
 				separator,
@@ -179,6 +182,7 @@ export const appMenuOf = (state: BrowserState): ReadonlyArray<NativeMenu> => {
 				role("copy", "Copy", "⌘C"),
 				role("paste", "Paste", "⌘V"),
 				role("pasteAndMatchStyle", "Paste and Match Style", "⌥⇧⌘V"),
+				...item("PasteAndGo"),
 				role("delete", "Delete"),
 				role("selectAll", "Select All", "⌘A"),
 				separator,
@@ -241,6 +245,7 @@ export const appMenuOf = (state: BrowserState): ReadonlyArray<NativeMenu> => {
 			items: [
 				...item("NextTab"),
 				...item("PreviousTab"),
+				...item("RecentTab"),
 				...submenu("Go to Tab", tabs),
 				separator,
 				...item("TogglePin"),

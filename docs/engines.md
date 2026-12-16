@@ -202,7 +202,24 @@ gets its cookies. The macOS desktop handles file dragging and Dock progress.
 Bark builds window shortcuts and the [macOS menu bar](../apps/shell/src/macos/app-menu.ts)
 from the [action registry](../packages/protocol/src/actions.ts). The [native menu](../apps/shell/native/macos/Menu.swift)
 sends choices to Bark, which handles them for the focused window.
-AppKit matches only the keys registered for that window. ⌥⌘N creates a folder. Embedded editors send marked text and selections through Rune's
+AppKit matches only the keys registered for that window.
+
+### Keyboard shortcuts
+
+A key pressed while a page has the keyboard reaches Bark twice: before the page and, if the page left it
+alone, after. Before the page, the AppKit keyboard monitor takes only ⌘Q, ⌘H and ⌘M (run by the menu, as
+macOS would), the numbered keys and the window's Prefer Bark shortcuts; everything else goes to the page.
+A key the page did not use comes back to the menu bar: Chromium hands an unused key to the main menu's
+`performKeyEquivalent:`, and WebKit re-sends it to the app. The main menu (`KeyMenu` in
+[Menu.swift](../apps/shell/native/macos/Menu.swift)) runs the shortcut then. A Use Both key goes to the page
+and says so (`ShortcutToPage`); if it does not come back within half a second, the page kept it, and the
+shell offers the window the next press (`offerShortcut`), taken before the page while the toast shows. On
+Windows and Linux, CEF's `on_pre_key_event` and `on_key_event` are the two places
+([desktop.rs](../apps/shell/native/chromium/src/desktop.rs), `bark_desktop::shortcut_at`). While Settings
+records keys (`recordKeys`), the window sends every ⌘ or ⌃ chord, Escape and Delete to the shell and runs
+none. ⌃'s release after a ⌃ shortcut (`ControlReleased`) lets the tab switcher go.
+
+Embedded editors send marked text and selections through Rune's
 input method support. A display link advances the sidebar and page together, starting a reversal
 from the current position. Reduce Motion applies the final position immediately.
 

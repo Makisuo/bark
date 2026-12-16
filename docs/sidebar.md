@@ -27,6 +27,13 @@ Markdown link) and says so in a toast at the page's foot, ⇧⌘2 copies a scree
 tab at that place (⌘9 to the last), and ⌃1 to ⌃9 to the profile at that place. As in Arc and Chrome, ⇧⌘R
 reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s source and ⌘P prints. ⌘/ (or Help ▸ Keyboard Shortcuts) lists them all, searchable.
 
+As in Arc, ⌥⌘↓ and ⌥⌘↑ go to the next and previous tab, ⇧⌘K clears Today, ⌥⌘V opens what the clipboard holds
+in a new tab (a link, or a search for anything else), and ⌥⌘N opens a Little Arc. ⌃⇥ is the **tab switcher**:
+a tap goes back to the tab used before, and held, ⌃ shows the five most recent tabs of this session as cards
+(a split is one card), newest first. ⌃⇥ again moves on, ⌃⇧⇥ or ⌃` back, both wrapping; letting go of ⌃
+goes to the card picked, Escape stays put, and the pointer picks a card by hovering and goes with a click
+(`apps/shell/src/recent-tabs.ts`, `apps/ui/src/TabSwitcher.ts`). New Folder has no key, as in Arc.
+
 ### The hidden sidebar comes out at the window's edge
 
 As in Arc, on macOS: with the sidebar hidden, rest the pointer at the window's left edge and the sidebar slides out
@@ -57,6 +64,20 @@ presses there through to Rune (`bark_floating_check`, run by `cargo test`, check
 also draws the shadow. Cutting through the page with a mask and
 letting presses pass is the idea from bark#34 by xHeaven. The Windows and Linux hosts don't cut the
 pages yet, so there the hidden sidebar stays hidden (`floatsSidebar`).
+
+## Keyboard shortcuts and websites
+
+A website's own shortcuts come first, as in Chrome and Arc: ⌘F in Google Docs is the document's find,
+⌘P in VS Code for the Web its quick open, ⌥⌘V in Sheets its paste. Bark runs a shortcut only when the page
+leaves the key alone, except the keys that manage Bark itself, which never reach the page: ⌘Q, ⌘H and ⌘M,
+the numbered ⌘1 to ⌘9 and ⌃1 to ⌃9, and by default the shortcuts for tabs, windows and profiles (⌘T, ⌘L,
+⌘W, ⇧⌘T, ⌘S, ⌃⇥, ⌥⌘↓ and their kind; `PREFER_BARK_BY_DEFAULT` in `packages/protocol/src/shortcuts.ts`).
+Each shortcut's priority can be changed in [Settings ▸ Shortcuts](settings.md#shortcuts): **Prefer Bark**,
+**Prefer Websites**, or **Use Both**, which gives the page the first press and, when the page keeps it,
+says "Press ⌘W again to Close Tab" and takes the next press for Bark (`apps/shell/src/use-both.ts`). How
+each engine hands keys back is in [Engines](engines.md#keyboard-shortcuts). An extension's own `commands`
+shortcuts would come before the page too, but Bark does not run extension commands yet
+([Extensions](extensions.md)).
 
 ## Pinned tabs and their pages
 

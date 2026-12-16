@@ -125,6 +125,8 @@ const browser: BrowserState = {
 	siteSearches: [],
 	searchSuggestions: "Ask",
 	appIcon: "Default",
+	keyBindings: { keys: {}, priorities: {} },
+	recordingShortcut: null,
 }
 
 const archived = (id: string, title: string, url: string): ArchivedTab => ({

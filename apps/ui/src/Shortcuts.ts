@@ -1,6 +1,7 @@
 /**
  * The keyboard shortcuts sheet (⌘/, or Help ▸ Keyboard Shortcuts): every shortcut, by what it acts on
- * (`shortcut-list.ts`), with a field to search them by name. Escape, ⌘/ again or a press outside closes it.
+ * (`shortcut-list.ts`) with the user's keys, and a field to search them by name or by their keys spelled out
+ * ("command e" finds ⌘E). Escape, ⌘/ again or a press outside closes it. Settings ▸ Shortcuts changes them.
  *
  * It is drawn in the overlay's view while `BrowserState.overlay` is `Shortcuts`, as a panel like the
  * command palette's (it borrows its look from `.palette-layer`), and fades away as the palette does.
@@ -131,7 +132,7 @@ const ShortcutsNoDeps = ShortcutsDef.make({
 							.attrs({
 								type: "text",
 								"aria-label": "Search shortcuts",
-								placeholder: "Search keyboard shortcuts…",
+								placeholder: "Search by name or keys, like “command e”…",
 								spellcheck: "false",
 								autocomplete: "off",
 							})
@@ -142,7 +143,9 @@ const ShortcutsNoDeps = ShortcutsDef.make({
 					sections.length === 0
 						? h.div
 								.class("archive-empty")
-								.children("No matching shortcuts. Try a different action name.")
+								.children(
+									"No matching shortcuts. Try another name, or keys like “shift command k”.",
+								)
 						: h.div
 								.class("palette-results", "shortcuts-results")
 								.children(sections.map((section) => Section(h, section, isMac(browser)))),
