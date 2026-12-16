@@ -7,10 +7,10 @@ that version never held, which CHECKed in
 RemoveControlleeFromBackForwardCacheMap(): a browser crash a page can cause.
 
 diff --git a/content/browser/service_worker/service_worker_version.cc b/content/browser/service_worker/service_worker_version.cc
-index 92559b9..94ef1e3 100644
+index 92559b9..da5256c 100644
 --- a/content/browser/service_worker/service_worker_version.cc
 +++ b/content/browser/service_worker/service_worker_version.cc
-@@ -1206,6 +1206,17 @@ void ServiceWorkerVersion::EvictBackForwardCachedControllees(
+@@ -1206,6 +1206,22 @@ void ServiceWorkerVersion::EvictBackForwardCachedControllees(
  void ServiceWorkerVersion::EvictBackForwardCachedControllee(
      ServiceWorkerClient* controllee,
      BackForwardCacheMetrics::NotRestoredReason reason) {
@@ -21,7 +21,12 @@ index 92559b9..94ef1e3 100644
 +  // (Cra's crash-sw-postmessage-bfcache). The controller evicts it, so its maps and
 +  // |controllees_to_be_evicted_| stay right for Uncontrol().
 +  ServiceWorkerVersion* controller = controllee->controller();
-+  if (controller && controller != this) {
++  if (!controller) {
++    // No version holds it in its maps any more: evicting it is all there is.
++    controllee->EvictFromBackForwardCache(reason);
++    return;
++  }
++  if (controller != this) {
 +    controller->EvictBackForwardCachedControllee(controllee, reason);
 +    return;
 +  }

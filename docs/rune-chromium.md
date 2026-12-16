@@ -210,17 +210,19 @@ Fixes Bark carries in Chromium (`chromium/patches/series`), ported from Cra (MIT
 - **Speech recognition on this Mac** (`speech-on-device.patch`). Chromium sends a page's `SpeechRecognition`
   audio to Google's speech service, which takes an API key Google gives no other browser, so every `start()`
   failed with `network`. Pages get Chromium's on-device recognizer instead (SODA, as if they had asked for
-  `processLocally`): no audio leaves the Mac. A language pack not yet on the Mac starts downloading at the first
-  `start()`, which still fails, and serves the next.
+  `processLocally`), with no fallback to Google's service, even for a page that asked for one: no audio leaves
+  the Mac. A language pack not yet on the Mac starts downloading at the first `start()` (or a page's check of
+  whether a language is available), which still fails, and serves the next.
 - **A crash a page could cause** (`service-worker-bfcache-evict.patch`). A service worker posting a message
   to a client in the back/forward cache that another version of it controls evicted that client through the
   wrong version, which tripped a `CHECK` and took the browser down. The client is evicted through its
-  controller.
+  controller, and a client no version controls any more is only evicted.
 - **A page on screen is not discarded** (`shown-pages-tabs-discard.patch`). Every page of a Bark window is a
   tab of its Chrome window and only the focused one is Chrome's active tab, so a tab manager extension that
   spares the active tab (`chrome.tabs.discard`) discarded the other pane of a split, or Little Arc's page,
   which then stayed white. A page that is shown, even covered, is kept; a hidden one is still discarded, and
-  loads again when shown.
+  loads again when shown. This guards `chrome.tabs.discard(tabId)` only: called with no tab, Chrome picks one
+  itself by its own rules, which may still take a covered pane.
 
 All three take a CEF built with them: until `chromium/cef-build.json` names one, Bark's Chromium behaves as before.
 
