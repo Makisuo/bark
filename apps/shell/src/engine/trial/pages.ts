@@ -1059,7 +1059,11 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 	yield* pageIs("On")
 	browser.run(ShellCommand.cases.CloseTab.make({ id }))
 	browser.run(ShellCommand.cases.SelectTab.make({ id: home }))
-	yield* until("the check site's tab in front", () => browser.activeTabId() === home)
+	// Gone from the tabs before the next check counts them.
+	yield* until(
+		"the blocking tab to close, and the check site's tab in front",
+		() => !browser.state().tabs.some((each) => each.id === id) && browser.activeTabId() === home,
+	)
 })
 
 export const checkScrolledDraw = Effect.fn("Trial.checkScrolledDraw")(function* (page: Page) {
