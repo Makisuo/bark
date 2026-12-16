@@ -3114,10 +3114,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * Previews the collapsed folder beside the sidebar, its tabs the one last shown first, when nothing
-		 * else is over the page. It takes the keyboard, for its search field.
-		 */
-		/**
 		 * The tabs a preview of folder `id` lists, the one last shown first; none for a folder that is gone,
 		 * open, or empty, which has nothing to preview.
 		 */
@@ -3130,6 +3126,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return held.toSorted((a, b) => shownAt(b) - shownAt(a))
 		}
 
+		/**
+		 * Previews the collapsed folder beside the sidebar, its tabs the one last shown first, when nothing
+		 * else is over the page.
+		 */
 		const openFolderPreview = (id: FolderId, anchor: Rect) => {
 			if (overlay !== null || !prefs.sidebarVisible) return
 			const order = folderPreviewOrder(id)
@@ -3147,8 +3147,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (!Overlay.guards.FolderPreview(preview)) return
 			const order = folderPreviewOrder(preview.folder)
 			if (order === undefined) return closeOverlay()
+			// The same tabs shown in another order are listed again too.
 			const same =
-				order.length === preview.order.length && order.every((id) => preview.order.includes(id))
+				order.length === preview.order.length && order.every((id, at) => preview.order[at] === id)
 			if (!same) overlay = Overlay.cases.FolderPreview.make({ ...preview, order })
 		}
 

@@ -1159,7 +1159,13 @@ const AppNoDeps = AppDef.make({
 				dragPicks: pickedWith($.model.picks, pickOrder($.model.browser), id) ?? [],
 				dragFrom: $.model.browser?.activeProfileId ?? null,
 			}).run(send(ShellCommand.cases.BeganTabDrag.make({ id }))),
-		StartedDraggingFolder: ($, { id }) => $.evolve({ dragging: Dragged.cases.Folder.make({ id }) }),
+		// Dragged from under its preview (the overlay lets the header's presses through), the card goes.
+		StartedDraggingFolder: ($, { id }) =>
+			hasOverlay($.model.browser, "FolderPreview")
+				? $.evolve({ dragging: Dragged.cases.Folder.make({ id }), folderIntent: null }).run(
+						send(ShellCommand.cases.CloseOverlay.make({})),
+					)
+				: $.evolve({ dragging: Dragged.cases.Folder.make({ id }), folderIntent: null }),
 		EndedDragging: ($) =>
 			$.evolve({
 				dragging: null,

@@ -175,6 +175,22 @@ it("opens the folder from the header's stand-in under the card", () =>
 		}),
 	))
 
+it("goes once its folder is dragged from the header under it, which keeps its drag", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const { folder } = yield* readingFolder(browser)
+			yield* rest(app, folder)
+			expect(browser.state().overlay?._tag).toBe("FolderPreview")
+			// The overlay lets the header's presses through (`holeOf`), so the drag starts on the header itself.
+			yield* app.fire(header(folder), "dragstart")
+			yield* publish
+			expect(browser.state().overlay?._tag).not.toBe("FolderPreview")
+			yield* app.expect(Locator.attr("data-folder-header", folder)).toExist()
+			yield* app.fire(header(folder), "dragend")
+			yield* publish
+		}),
+	))
+
 it("doesn't open over a sidebar hidden while the pointer rested on the header", () =>
 	withBrowserPlay(({ app }, browser) =>
 		Effect.gen(function* () {
@@ -236,6 +252,8 @@ it("doesn't pop up after a click collapses an open folder, nor while a tab is dr
 			// Open, the pointer comes onto it and clicks it shut while it rests there.
 			yield* app.fire(header(folder), "mouseenter")
 			yield* app.fire(Locator.inside(header(folder), Locator.tag("button")), "click")
+			// The sidebar hears it shut before the rest is up.
+			yield* publish
 			yield* TestClock.adjust(PREVIEW.hoverMs + 100)
 			yield* publish
 			expect(browser.state().folders.find((each) => each.id === folder)?.collapsed).toBe(true)
@@ -251,6 +269,24 @@ it("doesn't pop up after a click collapses an open folder, nor while a tab is dr
 			yield* publish
 			yield* rest(app, folder)
 			expect(browser.state().overlay).toBeNull()
+		}),
+	))
+
+it("lists its tabs again when one held is shown while it is up, the last shown first", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const { folder, news, mail, docs } = yield* readingFolder(browser)
+			yield* rest(app, folder)
+			const order = () => {
+				const overlay = browser.state().overlay
+				return overlay?._tag === "FolderPreview" ? overlay.order : []
+			}
+			expect(order()).toEqual([docs, mail, news])
+			// News is shown (from a link, a shortcut): the same tabs, in another order.
+			yield* TestClock.adjust("10 millis")
+			browser.run({ _tag: "SelectTab", id: news })
+			yield* publish
+			expect(order()).toEqual([news, docs, mail])
 		}),
 	))
 

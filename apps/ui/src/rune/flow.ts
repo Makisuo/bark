@@ -94,9 +94,12 @@ const mount = (
 		const panel = view("overlay")
 		const overlay = surface()
 		const prefix = "surface " + panel.id + " "
+		/** What the overlay tells its native view (`hitTest`, `introPhase`, …), as written. */
+		const controls: Array<string> = []
 		const doc = runeDocument(
 			panel.id,
 			(line) => {
+				if (line.includes('"op":"control"')) controls.push(line)
 				// SAFETY: this is our own document's serialized surface patch.
 				if (!line.startsWith(prefix)) return
 				const patch: Patch = JSON.parse(line.slice(prefix.length))
@@ -133,7 +136,7 @@ const mount = (
 			/** Chromium's pages, with both engines in the window (`engines: ["Chromium", "WebKit"]`). */
 			chromium,
 			shell: { nodes: shell.nodes, input },
-			overlay: { nodes: overlay.nodes, doc },
+			overlay: { nodes: overlay.nodes, doc, controls },
 			capture: (name: string) => {
 				capture(name + "-shell", shell.nodes)
 				capture(name + "-overlay", overlay.nodes)

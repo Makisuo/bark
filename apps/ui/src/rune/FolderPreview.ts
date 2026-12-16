@@ -84,7 +84,7 @@ export function folderPreviewStyle(n: Node, a: Attrs, { height: h }: Size, state
 	if (has("fp-outside"))
 		Object.assign(a, { absolute: "1", left: "0", top: "0", width: "100%", height: "100%" })
 	if (has("fp-anchor")) {
-		// Over the folder's own header, which shows through it: it only takes the pointer and the click.
+		// Over the folder's own header, which shows through it and takes its presses (`holeOf`): it hears the pointer.
 		for (const key of BOX) delete a[key]
 		const anchor = overlay?.anchor
 		if (anchor !== undefined)

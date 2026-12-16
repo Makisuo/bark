@@ -41,8 +41,13 @@ final class SurfaceView: NSView {
   private var closed = false
   // A dismissed overlay can stay in the stack while its exit completes.
   private var passThrough = false
+  // Where presses go through to the view below while the surface is up: a folder preview's header,
+  // which the sidebar keeps, so a drag or a double-click there is the header's from its first press.
+  private var hole: NSRect?
   override func hitTest(_ point: NSPoint) -> NSView? {
-    passThrough ? nil : super.hitTest(point)
+    if passThrough { return nil }
+    if let hole, hole.contains(convert(point, from: superview)) { return nil }
+    return super.hitTest(point)
   }
   private var timer: DispatchWorkItem?
   private var link: SurfaceClock?
@@ -561,6 +566,8 @@ final class SurfaceView: NSView {
       }
       if action == "hitTest" {
         passThrough = cmd["data"] as? String == "pass"
+        let edges = (cmd["hole"] as? [Double]) ?? []
+        hole = edges.count == 4 ? NSRect(x: edges[0], y: edges[1], width: edges[2], height: edges[3]) : nil
         WindowTree.changed(window)
         window?.invalidateCursorRects(for: self)
         if !passThrough {

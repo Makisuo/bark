@@ -8,8 +8,10 @@
  *
  * It is drawn in the overlay's view while `BrowserState.overlay` is `FolderPreview`. That view covers the
  * sidebar too, so the header is stood in for here (`.fp-anchor`), where it keeps the card open under the
- * pointer and a click opens the folder, as the header's own would. Closed, the card fades away, then
- * tells the shell (`FinishedOverlayExit`).
+ * pointer. The native overlay lets presses there through to the header itself (`hitTest`'s hole in
+ * `rune/Document.ts`), so it is dragged, renamed and clicked as ever; where a host cannot, a click on the
+ * stand-in opens the folder as the header's would. Closed, the card fades away, then tells the shell
+ * (`FinishedOverlayExit`).
  */
 import { BrowserState, hasOverlay, ShellCommand, type Tab, TabId } from "@bark/protocol"
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"

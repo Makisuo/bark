@@ -61,3 +61,48 @@ it("previews a collapsed folder after a rest on its header, searches it, and ope
 			capture("preview-4-opened")
 		}),
 	))
+
+it("lets presses on the header through the overlay, so a folder is dragged from under its preview", () =>
+	runeFlow((flow) =>
+		Effect.gen(function* () {
+			const { browser, shell, overlay, action } = flow
+			const ids = ["https://news.example/", "https://mail.example/"].map((url) =>
+				browser.openTab(url, true, "Today"),
+			)
+			action("NewFolder")
+			yield* waitForPatch(() => expect(browser.state().folders).toHaveLength(1))
+			const folder = browser.state().folders[0]!.id
+			browser.run({ _tag: "RenameFolder", id: folder, name: "Reading" })
+			ids.forEach((id, index) => browser.run({ _tag: "MovePinnedTab", id, folder, index }))
+			browser.openTab("https://elsewhere.example/", true, "Today")
+			browser.run({ _tag: "ToggleFolderCollapsed", id: folder })
+			const header = yield* waitForPatch(() => {
+				const found = [...shell.nodes.values()].find((n) =>
+					n.attrs.class?.split(" ").includes("pinned-folder-header"),
+				)
+				if (!found) throw new Error("Missing folder header")
+				expect(browser.state().folders[0]?.collapsed).toBe(true)
+				return found.id
+			})
+			const rect = [8, 127, 244, 36] as const
+			expect(shell.input({ id: header, kind: "mouseenter", rect: [...rect] })).toBe(true)
+			yield* Effect.sleep(`${PREVIEW.hoverMs + 100} millis`)
+			yield* waitForPatch(() => expect(browser.state().overlay?._tag).toBe("FolderPreview"))
+			// The overlay takes the pointer, but for the header's own rectangle, which stays the sidebar's.
+			yield* waitForPatch(() => {
+				const last = overlay.controls.filter((line) => line.includes('"hitTest"')).at(-1)
+				expect(last === undefined ? undefined : JSON.parse(last)).toMatchObject({
+					data: "capture",
+					hole: [...rect],
+				})
+			})
+			// So a press and drag there is the header's: the folder's drag starts, and the card goes.
+			expect(shell.input({ id: header, kind: "dragstart" })).toBe(true)
+			yield* waitForPatch(() => expect(browser.state().overlay).toBeNull())
+			expect(shell.input({ id: header, kind: "dragend" })).toBe(true)
+			yield* waitForPatch(() => {
+				const last = overlay.controls.filter((line) => line.includes('"hitTest"')).at(-1)
+				expect(last === undefined ? undefined : JSON.parse(last)).toMatchObject({ data: "pass" })
+			})
+		}),
+	))
