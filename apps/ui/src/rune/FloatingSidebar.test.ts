@@ -65,3 +65,39 @@ it(
 	// Each capture renders a frame with the Rune binary, when `BARK_RUNE_CAPTURE` asks for them.
 	120_000,
 )
+
+it("leaves the sidebar hidden while the drag that hid it rests at the window's edge, and after it ends", () =>
+	runeFlow(({ browser, shell }) =>
+		Effect.gen(function* () {
+			const named = (name: string) =>
+				waitForPatch(() => {
+					const item = [...shell.nodes.values()].find((n) =>
+						String(n.attrs.class ?? "")
+							.split(" ")
+							.includes(name),
+					)
+					if (!item) throw new Error("Missing " + name)
+					return item.id
+				})
+			const edge = yield* named("sidebar-edge")
+			// The sidebar is drawn once its state is in, and the edge takes a drag from then.
+			yield* waitForPatch(() =>
+				expect([...shell.nodes.values()].some((n) => n.attrs.label === "Hide Sidebar")).toBe(true),
+			)
+			shell.input({ id: edge, kind: "resizeStart", at: 0 })
+			shell.input({ id: edge, kind: "resize", x: -400, at: 1000 })
+			yield* waitForPatch(() => expect(browser.state().sidebarVisible).toBe(false))
+			// The pointer, still pressed, comes to rest in the strip at the window's edge.
+			const strip = yield* named("edge-strip")
+			shell.input({ id: strip, kind: "mouseenter", x: 2, y: 300 })
+			yield* Effect.sleep("400 millis")
+			expect(browser.state().sidebarFloating).toBe(false)
+			shell.input({ id: edge, kind: "resizeEnd" })
+			yield* Effect.sleep("400 millis")
+			expect(browser.state().sidebarFloating).toBe(false)
+			// Leaving the edge and coming back to it brings the sidebar out as ever.
+			shell.input({ id: strip, kind: "mouseleave", x: 300, y: 300 })
+			shell.input({ id: strip, kind: "mouseenter", x: 2, y: 300 })
+			yield* waitForPatch(() => expect(browser.state().sidebarFloating).toBe(true))
+		}),
+	))
