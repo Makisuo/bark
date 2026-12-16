@@ -3187,6 +3187,13 @@ wrap_app! {
                 Some(&CefString::from("disable-features")),
                 Some(&CefString::from(DISABLED_FEATURES.join(",").as_str())),
             );
+            // The Chromium smoke run lists the switches Chromium starts with, as chrome://version does.
+            if std::env::var("BARK_TRIAL_SMOKE").as_deref() == Ok("1") {
+                eprintln!(
+                    "bark-chromium: command line {}",
+                    CefString::from(&line.command_line_string())
+                );
+            }
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
