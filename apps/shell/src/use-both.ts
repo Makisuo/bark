@@ -8,7 +8,7 @@
  * press that has not come back by then counts as kept. Pure, with the time handed in.
  */
 
-/** How long a page has to hand a press back before it counts as the page's. Cra measured Chromium's at well under. */
+/** How long a page has to hand a press back before it counts as the page's: Chromium's and WebKit's take far less. */
 export const USE_BOTH_ANSWER_MS = 500
 
 interface Press {

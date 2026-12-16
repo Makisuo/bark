@@ -2,7 +2,7 @@
  * The order the tab switcher (⌃⇥, Arc's `ModalItemSwitcher`) lists tabs in: the tab on screen first, then the
  * others by when each was last on screen, newest first. A split is one card, as recent as its newest pane, and
  * picking it goes back to the pane used last. Only this session's tabs count: one last shown before Bark started
- * stays out until it is shown again (Cra #1576, after Arc 1.177). Arc's help centre lists the five most recent.
+ * stays out until it is shown again (as in Arc 1.177). Arc's help centre lists the five most recent.
  *
  * Pure, with the time Bark started handed in, so it is tested without a browser.
  */
