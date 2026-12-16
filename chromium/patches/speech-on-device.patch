@@ -32,7 +32,7 @@ index a513b7e..37bbaf3 100644
  #include "components/soda/soda_util.h"
  #include "components/webapps/isolated_web_apps/url_loading/url_loader_factory.h"
  #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
-@@ -4677,6 +4679,53 @@ ChromeContentBrowserClient::GetOnDeviceSpeechRecognitionAvailabilityStatus(
+@@ -4677,6 +4679,54 @@ ChromeContentBrowserClient::GetOnDeviceSpeechRecognitionAvailabilityStatus(
        context, language, quality);
  }
  
@@ -48,7 +48,8 @@ index a513b7e..37bbaf3 100644
 +  // only a frame the person used, or one already allowed the microphone, may
 +  // start a download: one gesture is worth one. A private profile downloads
 +  // nothing, as Chromium keeps the languages asked for in local state.
-+  content::BrowserContext* context = frame ? frame->GetBrowserContext() : nullptr;
++  content::BrowserContext* context =
++      frame ? frame->GetBrowserContext() : nullptr;
 +  speech::SodaInstaller* installer = speech::SodaInstaller::GetInstance();
 +  PrefService* local_state = g_browser_process->local_state();
 +  if (!context || context->IsOffTheRecord() || !installer || !local_state ||
