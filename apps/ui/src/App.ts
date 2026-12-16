@@ -1238,7 +1238,9 @@ const AppNoDeps = AppDef.make({
 				$.model.dragging === null &&
 				$.model.renaming === null &&
 				$.model.renamingTab === null &&
-				$.model.browser?.overlay === null
+				$.model.browser?.overlay === null &&
+				// Hidden while the pointer rested (⌘S), the sidebar has no header to show it beside.
+				$.model.browser.sidebarVisible
 				? $.run(
 						HtmlCommand.measure(HoveredFolderHeader, (rect) =>
 							AppMessage.CompletedMeasureFolderHeader({ id, anchor: anchorOf(rect) }),

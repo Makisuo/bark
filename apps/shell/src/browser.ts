@@ -3115,7 +3115,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * else is over the page. It takes the keyboard, for its search field.
 		 */
 		const openFolderPreview = (id: FolderId, anchor: Rect) => {
-			if (overlay !== null) return
+			if (overlay !== null || !prefs.sidebarVisible) return
 			const folder = findFolder(profile.pinnedTree, id)
 			if (folder === undefined || !folder.collapsed) return
 			const held = pinnedTabsOf(folder.children)

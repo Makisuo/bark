@@ -174,3 +174,17 @@ it("opens the folder from the header's stand-in under the card", () =>
 			expect(browser.state().overlay).toBeNull()
 		}),
 	))
+
+it("doesn't open over a sidebar hidden while the pointer rested on the header", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const { folder } = yield* readingFolder(browser)
+			yield* app.fire(header(folder), "mouseenter")
+			yield* TestClock.adjust(PREVIEW.hoverMs - 100)
+			browser.runUserAction("ToggleSidebar", "Ui")
+			yield* publish
+			yield* TestClock.adjust(200)
+			yield* publish
+			expect(browser.state().overlay).toBeNull()
+		}),
+	))
