@@ -359,16 +359,19 @@ const commandFor = (item: PaletteItem, browser: BrowserState, split: boolean): S
 		tab.zone !== "Favorite" &&
 		(splitOf(browser.splits, tab.id)?.tabs.length ?? 1) < MAX_SPLIT_TABS
 	const mode = split && room ? "Split" : paletteModeOf(browser)
-	const open = (input: string) =>
+	/** `search`: a search picked, which Air Traffic Control leaves where it is (`OpenTab`'s `search`). */
+	const open = (input: string, search = false) =>
 		Match.value(mode).pipe(
 			Match.when("Split", () => ShellCommand.cases.SplitWithNewTab.make({ input })),
 			Match.when("CurrentTab", () =>
 				tab === undefined
-					? ShellCommand.cases.OpenTab.make({ input })
+					? ShellCommand.cases.OpenTab.make(search ? { input, search } : { input })
 					: ShellCommand.cases.NavigateTab.make({ id: tab.id, input }),
 			),
 			Match.when("LittleArc", () => ShellCommand.cases.OpenLittleArc.make({ input })),
-			Match.whenOr("NewTab", null, () => ShellCommand.cases.OpenTab.make({ input })),
+			Match.whenOr("NewTab", null, () =>
+				ShellCommand.cases.OpenTab.make(search ? { input, search } : { input }),
+			),
 			Match.exhaustive,
 		)
 	return PaletteItem.$match(item, {
@@ -380,9 +383,10 @@ const commandFor = (item: PaletteItem, browser: BrowserState, split: boolean): S
 				resolveInput(input, browser.searchEngine) === searchUrl(browser.searchEngine, input)
 					? input
 					: searchUrl(browser.searchEngine, input),
+				true,
 			),
 		Shortcut: ({ url }) => open(url),
-		SiteSearch: ({ url }) => open(url),
+		SiteSearch: ({ url }) => open(url, true),
 		SwitchTab: ({ tab: target }) =>
 			Match.value(target.zone === "Favorite" ? "NewTab" : mode).pipe(
 				Match.when("Split", () =>

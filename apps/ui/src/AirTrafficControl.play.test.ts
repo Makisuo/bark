@@ -431,3 +431,91 @@ it("keeps a redirect moved to another profile out of the first profile's history
 	)
 	return run()
 })
+
+it("leaves a search picked in the palette where it is, though the site it searches for has a route", () => {
+	const { run } = withLinks(({ play }, browser) =>
+		Effect.gen(function* () {
+			const { first } = yield* workProfile(browser)
+			const work = browser.state().profiles.find((each) => each.id !== first)!.id
+			routeTo(browser, "linear.app", work)
+			yield* publish
+			const address = HtmlLocator.role("combobox", { name: "Search or enter URL" })
+			// YouTube's site search, for a text that reads as the routed address.
+			browser.runUserAction("NewTab", "Ui")
+			yield* publish
+			yield* play.type(address, "yo")
+			yield* play.keydown(address, "Tab")
+			yield* play.type(address, "linear.app")
+			yield* play.keydown(address, "Enter")
+			yield* publish
+			expect(browser.state().activeProfileId).toBe(first)
+			expect(shownUrl(browser)).toMatch(/youtube\.com.*linear\.app/)
+		}),
+	)
+	return run()
+})
+
+it("stops watching a tab the person sends elsewhere, or moves Back or Forward in", () => {
+	const { inbox, run } = withLinks(({ memory }, browser) =>
+		Effect.gen(function* () {
+			const { first, work } = yield* workProfile(browser)
+			routeTo(browser, "linear.app", work)
+			inTabs(browser)
+			yield* publish
+			const stays = (url: string) =>
+				Effect.gen(function* () {
+					yield* publish
+					yield* publish
+					expect(browser.state().activeProfileId).toBe(first)
+					expect(shownUrl(browser)).toBe(url)
+				})
+			// Typed into the tab's address (⌘L): the person's, and what it lands on is too.
+			inbox.deliver("https://mail.example/typed-over")
+			yield* publishUntil(
+				"the tracker's tab",
+				() => shownUrl(browser) === "https://mail.example/typed-over",
+			)
+			const typed = browser.activeTabId()!
+			browser.run(
+				ShellCommand.cases.NavigateTab.make({ id: typed, input: "https://linear.app/acme/typed" }),
+			)
+			memory.emit({ _tag: "Commit", id: shownPage(browser), url: "https://linear.app/acme/typed" })
+			yield* stays("https://linear.app/acme/typed")
+			// A swipe back the host made itself, along the tab's history.
+			inbox.deliver("https://mail.example/swiped")
+			yield* publishUntil("the second tab", () => shownUrl(browser) === "https://mail.example/swiped")
+			memory.emit({
+				_tag: "Commit",
+				id: shownPage(browser),
+				url: "https://linear.app/acme/swiped",
+				entry: "Move",
+				by: -1,
+			})
+			yield* stays("https://linear.app/acme/swiped")
+		}),
+	)
+	return run()
+})
+
+it("matches a link from another app as the URL parser reads it, not as its text runs", () => {
+	const { inbox, run } = withLinks((_, browser) =>
+		Effect.gen(function* () {
+			const { first, work } = yield* workProfile(browser)
+			browser.run(ShellCommand.cases.RemoveLinkRoute.make({ id: "google-meet" }))
+			browser.run(
+				ShellCommand.cases.AddLinkRoute.make({
+					match: "Equals",
+					text: "meet.google.com",
+					destination: LinkDestination.cases.Profile.make({ id: work }),
+				}),
+			)
+			inTabs(browser)
+			yield* publish
+			// evil.example's page, by the parser: the backslash ends its host.
+			inbox.deliver("https://evil.example\\@meet.google.com")
+			yield* publishUntil("its tab", () => (shownUrl(browser) ?? "").includes("evil.example"))
+			expect(browser.state().activeProfileId).toBe(first)
+		}),
+	)
+	return run()
+})

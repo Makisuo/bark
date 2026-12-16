@@ -77,6 +77,10 @@ describe("linkRouteMatches", () => {
 			["日本語.jp", "xn--wgv71a119e.jp"],
 		] as const)
 			expect(linkRouteMatches(route("Equals", typed), `https://${ascii}/`)).toBe(true)
+		// A Japanese keyboard's full stop between labels is a dot.
+		expect(linkRouteMatches(route("Equals", "例え。テスト"), "https://xn--r8jz45g.xn--zckzah/")).toBe(
+			true,
+		)
 	})
 
 	it("takes a scheme only at the start of the text", () => {

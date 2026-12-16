@@ -5234,7 +5234,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					),
 					MenuItem.Separator(),
 					item("Actual Size", Math.round(contents.zoom() * 100) !== 100, () => zoomSite("Reset")),
-					item("Reload Without Cache", true, () => contents.reloadIgnoringCache()),
+					item("Reload Without Cache", true, () => {
+						stopWatchingRedirects(contents)
+						contents.reloadIgnoringCache()
+					}),
 					...(unsupported.includes("ViewSource")
 						? []
 						: [
@@ -5258,7 +5261,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					MenuItem.Action({
 						label: "Reload",
 						enabled: contents !== undefined,
-						run: () => contents?.reload(),
+						run: () => {
+							stopWatchingRedirects(contents)
+							contents?.reload()
+						},
 					}),
 					MenuItem.Action({ label: "Hide Sidebar", enabled: true, run: toggleSidebar }),
 				],
@@ -5985,7 +5991,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							publish()
 						}),
 					// Until the page names itself, a visit keeps the title and icon its URL had.
-					Navigated: ({ url }) =>
+					Navigated: ({ url, traversal }) =>
 						Effect.gen(function* () {
 							// A woken page that has committed draws soon; one that never says so shows anyway.
 							if (open.waking !== null)
@@ -5994,6 +6000,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 										Effect.andThen(Effect.sync(() => woke(open, view))),
 									),
 								)
+							// Back or Forward (a swipe) is the person's move, never a redirect's.
+							if (traversal === true) redirectWatches.delete(open)
 							// A redirect routed to another profile is that profile's visit, not this one's.
 							if (!routeRedirect(open, url)) remember(open, url, "", false)
 							// Media to go on with is for the page it was playing on.
@@ -7654,6 +7662,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const isRoutable = (id: ProfileId) => routableProfile(id) !== undefined
 
 		/**
+		 * The address as the URL parser reads it, which routes are matched against: `https://evil.example\@meet.google.com`
+		 * is evil.example's (`https://evil.example/@meet.google.com`), whatever its text says. As it is where it
+		 * does not parse, which no route then takes for a web address.
+		 */
+		const parsedHref = (url: string) => (URL.canParse(url) ? new URL(url).href : url)
+
+		/** Ends the redirect watch on the tab whose page `contents` is: the person moved it themselves. */
+		const stopWatchingRedirects = (contents: Page | undefined) => {
+			const id = contents === undefined ? undefined : tabIdOf(contents)
+			const open = id === undefined ? undefined : tabs.get(id)
+			if (open !== undefined) redirectWatches.delete(open)
+		}
+
+		/**
 		 * Watches a tab a link from another app or a typed address opened, on its way to its first page
 		 * (`routeRedirect`). Never a Private tab's.
 		 */
@@ -7680,8 +7702,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * matches, else the default, a Little Arc unless changed. A route to a profile gone, or Private, opens
 		 * in the most recent profile instead. A Little Arc is not watched for redirects.
 		 */
-		const openIncomingLink = (url: string) => {
+		const openIncomingLink = (link: string) => {
 			if (tearingDown()) return
+			// Matched and opened as the parser reads it, so the route and the page agree on the host.
+			const url = parsedHref(link)
 			Match.value(externalLinkDestination(linkRouting, url).destination).pipe(
 				Match.tagsExhaustive({
 					LittleArc: () => openLittleArc(url),
@@ -7704,7 +7728,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				redirectWatches.delete(open)
 				return false
 			}
-			const target = routedProfile(linkRouting.routes, url, open.profile.id, isRoutable)
+			const target = routedProfile(linkRouting.routes, parsedHref(url), open.profile.id, isRoutable)
 			const owner = target === null ? undefined : routableProfile(target)
 			if (owner === undefined || open.profile.private) return false
 			redirectWatches.delete(open)
@@ -7725,15 +7749,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/**
 		 * Opens what was typed or pasted in a new tab: an address, a search, or one of Bark's own pages. An
 		 * address a route sends to another profile opens there, as Arc's ⌘T does; never out of Private, and
-		 * never a search, though its own address names the site searched for.
+		 * never a search, typed (`resolvesToAddress`) or picked in the palette (`search`), though its own address
+		 * names the site searched for.
 		 */
-		const openInput = (input: string) => {
+		const openInput = (input: string, search = false) => {
 			if (openedSettingsPage(input)) return
 			const url = resolve(input)
 			if (routeToChromium(url)) return
-			if (profile.private || !resolvesToAddress(input, prefs.searchEngine))
+			if (profile.private || search || !resolvesToAddress(input, prefs.searchEngine))
 				return void openTab(profile, url, true, "Today")
-			const routed = routedProfile(linkRouting.routes, url, profile.id, isRoutable)
+			const routed = routedProfile(linkRouting.routes, parsedHref(url), profile.id, isRoutable)
 			const owner = routed === null ? undefined : routableProfile(routed)
 			if (owner !== undefined) return openRoutedTab(owner, url)
 			watchRedirects(openTab(profile, url, true, "Today"))
@@ -7771,7 +7796,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const run = (command: ShellCommand) =>
 			ShellCommand.match(command, {
-				OpenTab: ({ input }) => openInput(input),
+				OpenTab: ({ input, search }) => openInput(input, search === true),
 				OpenLittleArc: ({ input }) => {
 					closeIfShowing("Palette")
 					if (!openedSettingsPage(input)) openLittleArc(resolve(input))
@@ -7797,11 +7822,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ReloadTab: ({ id }) => {
 					const open = tabs.get(id)
 					const contents = open === undefined ? undefined : live(open)
+					stopWatchingRedirects(contents)
 					contents?.reload()
 				},
 				NavigateTab: ({ id, input }) => {
 					const open = tabs.get(id)
 					if (open === undefined || openedSettingsPage(input)) return
+					// Sent somewhere by the person: no longer on its way anywhere a redirect said.
+					redirectWatches.delete(open)
 					const url = resolve(input)
 					if (open.profile === profile && routeToChromium(url)) return
 					if (hybrid && engineOfTab(open) !== engineForAddress(open.profile, url))
@@ -9626,6 +9654,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			Match.value(id).pipe(
 				Match.whenOr("NewTab", "OpenLocation", "SplitView", "NewLittleArc", constVoid),
 				Match.orElse(() => closeIfShowing("Palette")),
+			)
+			// Back, Forward or a reload of the tab on screen is the person's, not a redirect's.
+			Match.value(id).pipe(
+				Match.whenOr(
+					"GoBack",
+					"GoForward",
+					"Reload",
+					"ReloadWithoutCache",
+					"ClearCacheAndReload",
+					() => stopWatchingRedirects(active()),
+				),
+				Match.orElse(constVoid),
 			)
 			actions[id](active(), reopenable)
 		}

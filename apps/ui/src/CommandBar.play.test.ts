@@ -127,7 +127,11 @@ it("searches a site in its own colour after its keyword and Tab, and gives the k
 			yield* play.expect(Locator.text("Search YouTube")).toExist()
 			yield* play.keydown(field, "Enter")
 			expect(shell.sent).toEqual([
-				{ _tag: "OpenTab", input: "https://www.youtube.com/results?search_query=lofi%20beats" },
+				{
+					_tag: "OpenTab",
+					input: "https://www.youtube.com/results?search_query=lofi%20beats",
+					search: true,
+				},
 			])
 		}),
 	))
@@ -427,7 +431,7 @@ it("asks before it shows the engine's suggestions, then lists them for the text 
 			yield* play.expect(Locator.text("green tea latte")).toExist()
 			yield* play.expect(Locator.text("green day")).toBeAbsent()
 			yield* play.click(Locator.text("green tea latte"))
-			expect(shell.sent.at(-1)).toEqual({ _tag: "OpenTab", input: "green tea latte" })
+			expect(shell.sent.at(-1)).toEqual({ _tag: "OpenTab", input: "green tea latte", search: true })
 		}),
 	))
 
@@ -460,6 +464,7 @@ it("searches an engine's suggestion that reads as an address rather than visitin
 			expect(shell.sent.at(-1)).toEqual({
 				_tag: "OpenTab",
 				input: "https://www.google.com/search?q=amazon.com",
+				search: true,
 			})
 		}),
 	))

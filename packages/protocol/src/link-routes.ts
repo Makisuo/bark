@@ -126,9 +126,12 @@ const punycode = (label: string) => {
  */
 const asciiHost = (host: string) =>
 	host
-		.split(".")
+		// The ideographic full stops a Japanese or Chinese keyboard types between labels are dots too.
+		.split(/[.\u3002\uff0e\uff61]/)
 		.map((label) =>
-			/^[\x00-\x7f]*$/.test(label) ? label : `xn--${punycode(label.normalize("NFC").toLowerCase())}`,
+			Array.from(label).every((char) => char.charCodeAt(0) < 0x80)
+				? label
+				: `xn--${punycode(label.normalize("NFC").toLowerCase())}`,
 		)
 		.join(".")
 

@@ -20,6 +20,7 @@ interface FakeEvent extends Held {
 	readonly pointerType?: string
 	readonly timeStamp?: number
 	readonly key?: string
+	readonly repeat?: boolean
 }
 /** How a click's press went, where it differs from the click: none, held otherwise, or long before. */
 interface Press {
@@ -124,8 +125,8 @@ const frame = ({ sub = false }: { readonly sub?: boolean } = {}) => {
 		key: (held: Held) => fire("window", "keydown", mouse(null, held)),
 		keyUp: (held: Held) => fire("window", "keyup", mouse(null, held)),
 		/** A person's key, as the engine makes it (trusted), or a script's. */
-		typed: (key: string, isTrusted = true) =>
-			fire("window", "keydown", { ...mouse(null), key, isTrusted }),
+		typed: (key: string, isTrusted = true, repeat = false) =>
+			fire("window", "keydown", { ...mouse(null), key, isTrusted, repeat }),
 		submit: () => fire("window", "submit", {}),
 		leave: () => fire("document", "mouseout", { relatedTarget: null }),
 		blur: () => fire("window", "blur", {}),
@@ -169,6 +170,8 @@ describe("installLinks", () => {
 		page.typed("a", false)
 		page.typed("Shift")
 		page.typed("Meta")
+		// Enter held from the palette repeats into the page it opened.
+		page.typed("Enter", true, true)
 		expect(page.payloads()).toEqual([])
 		page.typed("a")
 		page.typed("b")

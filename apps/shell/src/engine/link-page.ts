@@ -94,7 +94,8 @@ export const installLinks = () => (post: Post) => {
 	window.addEventListener(
 		"keydown",
 		(event) => {
-			if (event.isTrusted && !/^(Shift|Alt|Meta|Control)$/.test(event.key)) gesture()
+			// A key held down from the palette (Enter) repeats into the page it opened: not the person's.
+			if (event.isTrusted && !event.repeat && !/^(Shift|Alt|Meta|Control)$/.test(event.key)) gesture()
 		},
 		true,
 	)

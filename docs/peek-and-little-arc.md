@@ -33,14 +33,17 @@ profile, in a profile it names (which comes on screen), or in a Little Arc. The 
 no route matches opens where **Links from other apps open in** says: a Little Arc, or a new tab in the most recent
 profile. Bark starts with Arc's own route, `meet.google.com` to a tab, so a call gets a full window. An address typed
 in a new tab goes through the routes too, as Arc's ⌘T does, and moves only for a route to another profile; a search
-never does, though its address names the site searched for (`linear.app pricing`).
+never does, typed or picked in the palette (an engine's suggestion, a site search), though its address names the
+site searched for (`linear.app pricing`). A link is matched as the URL parser reads it:
+`https://evil.example\@meet.google.com` is evil.example's.
 
 A tab, not a Little Arc, that a link from another app or a typed address opened is watched for redirects: until its
 first page loads and for 2 seconds after (`LINK_REDIRECT_GRACE_MS`), 10 seconds at most from when it opened
 (`LINK_REDIRECT_LIMIT_MS`). A redirect on the way (a mail tracker's, `google.com/url?q=…`) to an address a route
 sends to another profile opens there anew and the tab goes, the window following a tab in front, and a toast saying
 "New Tab Created in Work" for one behind. The watch ends at once on a person's press or key in the page, a form sent
-there (said by Bark's link script, `link-page.ts`), and a load that failed: what the tab does then is the person's.
+there (said by Bark's link script, `link-page.ts`), an address typed into the tab, Back, Forward or a reload
+(a swipe too), and a load that failed: what the tab does then is the person's.
 A tab a redirect was moved to is not watched again, so one link moves at most once, and two routes that send each
 other's redirects back cannot pass a page between profiles. The address moved goes into the history of the profile
 it opened in, not the first. A page cannot change profiles, so the other loads the address again: a link that works

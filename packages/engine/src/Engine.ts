@@ -156,8 +156,11 @@ export type PageEvent = Data.TaggedEnum<{
 	DomReady: {}
 	/** `explicit` is false for a title the engine made up from the address. */
 	TitleChanged: { readonly title: string; readonly explicit: boolean }
-	/** The main frame went to a new document at `url`. */
-	Navigated: { readonly url: string }
+	/**
+	 * The main frame went to a new document at `url`. `traversal`: by moving along its history (Back or
+	 * Forward, a swipe), where the host can say.
+	 */
+	Navigated: { readonly url: string; readonly traversal?: boolean }
 	/** A frame moved within its document (a fragment, `pushState`, `replaceState`). */
 	NavigatedInPage: { readonly url: string; readonly mainFrame: boolean }
 	StartedNavigation: { readonly mainFrame: boolean; readonly sameDocument: boolean }

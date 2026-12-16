@@ -46,7 +46,11 @@ import { TabZone, GroupId } from "./tab.ts"
 import { AppIcon, WindowButton, AppMenu, HapticPattern } from "./state.ts"
 
 export const ShellCommand = Schema.TaggedUnion({
-	OpenTab: { input: Schema.String },
+	/**
+	 * Opens what was typed or picked in a new tab. `search`: the palette's pick was a search (an engine's
+	 * suggestion, a site search), which Air Traffic Control never routes, whatever its address names.
+	 */
+	OpenTab: { input: Schema.String, search: Schema.optionalKey(Schema.Boolean) },
 	/** Opens the typed address or search in a new Little Arc (⌥⌘N's palette). */
 	OpenLittleArc: { input: Schema.String },
 	/**
