@@ -4920,14 +4920,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * Brings over what the user chose from Arc, in this order: a profile for each chosen space that has
-		 * none (`spaceHomes`), in its name, emoji and Arc theme; the cookies, into each profile a space goes
-		 * to, so the tabs open signed in; the extensions, from the Web Store, into each of them; then Arc's
-		 * Favorites as Favorites of the profile on screen and each space's pinned tabs as Pinned of its own
-		 * profile, in the background, skipping what each already has. Each part that fails is a problem the
-		 * sheet lists; the rest still comes over.
-		 */
-		/**
 		 * Makes Arc's split views of the tabs an import added for them, in Arc's order, at most
 		 * `MAX_SPLIT_TABS` each; a split whose first pane is on screen (in a profile that had no tab) comes on
 		 * screen whole.
@@ -4954,6 +4946,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (panes.size > 0 && owner === profile) showTabs()
 		}
 
+		/**
+		 * Brings over what the user chose from Arc, in this order: a profile for each chosen space that has
+		 * none (`spaceHomes`), in its name, emoji and Arc theme; the cookies, into each profile a space goes
+		 * to, so the tabs open signed in; the extensions, from the Web Store, into each of them; then Arc's
+		 * Favorites as Favorites of the profile on screen, and each space's pinned tabs as Pinned and Today
+		 * tabs as Today of its own profile, in the background, skipping what each already has; last, Arc's
+		 * Archive into each profile's (`archiveHomes`). Each part that fails is a problem the sheet lists;
+		 * the rest still comes over.
+		 */
 		const importFromArc = (selection: ArcSelection) => {
 			const scanned = arcImport.progress()
 			if (!Predicate.isTagged(scanned, "Ready") || arcImport.importing() || profile.private) return

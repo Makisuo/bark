@@ -484,7 +484,10 @@ export const archiveHomes = (
 	for (const tab of archived) {
 		const home = tab.spaceId !== null && offered.has(tab.spaceId) ? tab.spaceId : null
 		if (home !== null && !picked.has(home)) continue
-		homes.set(home, [...(homes.get(home) ?? []), tab])
+		// Pushed in place: copying a bucket per tab is quadratic over 10,000 of them.
+		const bucket = homes.get(home)
+		if (bucket === undefined) homes.set(home, [tab])
+		else bucket.push(tab)
 	}
 	return homes
 }
