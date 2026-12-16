@@ -2661,7 +2661,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// The prompts never had the keyboard, so they leave it wherever it is (the page, or the sidebar), as
 			// does a folder preview that never took it.
 			const hadKeyboard =
-				menuTook || (Overlay.guards.FolderPreview(overlay) ? overlayKeyboard : !takesNoKeyboard(overlay))
+				menuTook ||
+				(Overlay.guards.FolderPreview(overlay) ? overlayKeyboard : !takesNoKeyboard(overlay))
 			overlay = null
 			overlayExiting = true
 			overlayDeadline.restart(deadline, Effect.sync(finishOverlayExit))
