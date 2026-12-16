@@ -27,13 +27,12 @@ export const offersTabScope = (query: string): boolean => query.trim() === TAB_S
  */
 export const offeredScope = (
 	query: string,
-	completionHost: string | null,
 	keywords: ReadonlyArray<SiteSearch>,
 	splitting = false,
 ): PaletteScope | null => {
 	if (query === "") return splitting ? null : PaletteScope.cases.Actions.make({})
 	if (offersTabScope(query)) return PaletteScope.cases.Tabs.make({})
-	const site = offeredSiteSearch(query, completionHost, keywords)
+	const site = offeredSiteSearch(query, keywords)
 	return site === null ? null : PaletteScope.cases.Site.make({ site })
 }
 
@@ -52,9 +51,3 @@ export const scopeName = (scope: PaletteScope): string =>
 		Actions: () => "Actions",
 		Site: ({ site }) => site.name,
 	})
-
-/** The host an address completes to, which may be one of Arc's sites: `null` for none. */
-export const hostOf = (url: string): string | null => {
-	const host = /^https?:\/\/([^/?#]+)/i.exec(url)?.[1]
-	return host === undefined ? null : host.toLowerCase().replace(/^www\./, "")
-}

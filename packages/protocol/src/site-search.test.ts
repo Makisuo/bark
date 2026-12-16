@@ -69,48 +69,39 @@ describe("siteSearchUrl", () => {
 
 describe("offeredSiteSearch", () => {
 	it("offers the site whose host the text begins", () => {
-		expect(offeredSiteSearch("twit", null, [])?.keyword).toBe("twitter.com")
-		expect(offeredSiteSearch("you", null, [])).toBe(youtube)
-		expect(offeredSiteSearch("www.you", null, [])).toBe(youtube)
-		expect(offeredSiteSearch("gm", null, [])).toBeNull()
-		expect(offeredSiteSearch("d", null, [])?.name).toBe("Google Drive")
-	})
-
-	// Bark keeps Tab for an inline completion to another site, so "twit" completing to twitch.tv offers no X.
-	it("offers only the site the text completes to, so Tab still takes a completion to another", () => {
-		expect(offeredSiteSearch("x", "x.com", [])?.keyword).toBe("x.com")
-		expect(offeredSiteSearch("d", "dropbox.com", [])?.name).toBe("Dropbox")
-		expect(offeredSiteSearch("you", "www.youtube.com", [])).toBe(youtube)
-		expect(offeredSiteSearch("twit", "twitch.tv", [])).toBeNull()
-		expect(offeredSiteSearch("g", "google.com", [])).toBeNull()
+		expect(offeredSiteSearch("twit", [])?.keyword).toBe("twitter.com")
+		expect(offeredSiteSearch("you", [])).toBe(youtube)
+		expect(offeredSiteSearch("www.you", [])).toBe(youtube)
+		expect(offeredSiteSearch("gm", [])).toBeNull()
+		expect(offeredSiteSearch("d", [])?.name).toBe("Google Drive")
 	})
 
 	it("takes a keyword typed out in full over Arc's sites", () => {
 		const yt = keyword("YT", "y", "https://yt.example/?q=%s")
-		expect(offeredSiteSearch("y", null, [yt])).toBe(yt)
-		expect(offeredSiteSearch("GH", null, [search])).toBe(search)
+		expect(offeredSiteSearch("y", [yt])).toBe(yt)
+		expect(offeredSiteSearch("GH", [search])).toBe(search)
 	})
 
 	it("offers a keyword the text only begins from two letters, after Arc's sites", () => {
 		const docs = keyword("Docs", "zdocs", "https://docs.example/?q=%s")
-		expect(offeredSiteSearch("z", null, [docs])).toBeNull()
-		expect(offeredSiteSearch("zd", null, [docs])).toBe(docs)
+		expect(offeredSiteSearch("z", [docs])).toBeNull()
+		expect(offeredSiteSearch("zd", [docs])).toBe(docs)
 	})
 
 	it("offers nothing for text with a space or a slash, or for nothing", () => {
-		expect(offeredSiteSearch("you tube", null, [])).toBeNull()
-		expect(offeredSiteSearch("youtube.com/feed", null, [])).toBeNull()
-		expect(offeredSiteSearch("  ", null, [])).toBeNull()
+		expect(offeredSiteSearch("you tube", [])).toBeNull()
+		expect(offeredSiteSearch("youtube.com/feed", [])).toBeNull()
+		expect(offeredSiteSearch("  ", [])).toBeNull()
 	})
 
 	// A keyword whose address takes no words takes no Tab.
 	it("never offers a shortcut", () => {
 		expect(takesWords(repo)).toBe(false)
-		expect(offeredSiteSearch("ghnotes", null, [repo, search])).toBeNull()
-		expect(offeredSiteSearch("gh", null, [repo, search])).toBe(search)
+		expect(offeredSiteSearch("ghcra", [repo, search])).toBeNull()
+		expect(offeredSiteSearch("gh", [repo, search])).toBe(search)
 		// Nor does a shortcut typed out in full fall through to one of Arc's sites it begins.
 		const corp = keyword("Corp git", "git", "https://git.corp.example/")
-		expect(offeredSiteSearch("git", null, [corp])).toBeNull()
+		expect(offeredSiteSearch("git", [corp])).toBeNull()
 	})
 })
 

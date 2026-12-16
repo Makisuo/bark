@@ -102,15 +102,12 @@ export const siteSearchUrl = (search: SiteSearch, words: string): string => {
 /**
  * The site search the typed text offers Tab for, as Arc and Chromium offer it, or `null`. One of the
  * user's keywords typed out in full wins, and one of their shortcuts typed out in full offers nothing.
- * Then, when the text completes inline to an address, only the site it completes to, if it is one of
- * Arc's: Tab is kept for taking a completion to any other site, as before (`g` completing to google.com
- * offers no GitHub; `twit` completing to twitch.tv offers no X). With no completion,
- * the first of Arc's sites whose host the text begins, then, from two letters, a keyword of the user's
- * it begins. Text with a space or a slash is an address or a search, never a keyword.
+ * Then the first of Arc's sites whose host the text begins, whatever the text completes to inline, as in
+ * Arc and Cra (`twit` offers X while it completes to twitch.tv), then, from two letters, a keyword of the
+ * user's it begins. Text with a space or a slash is an address or a search, never a keyword.
  */
 export const offeredSiteSearch = (
 	typed: string,
-	completionHost: string | null,
 	keywords: ReadonlyArray<SiteSearch>,
 	sites: ReadonlyArray<SiteSearch> = ARC_SITE_SEARCHES,
 ): SiteSearch | null => {
@@ -119,10 +116,6 @@ export const offeredSiteSearch = (
 	if (text === "") return null
 	const named = keywords.find((each) => keywordOf(each.keyword) === text)
 	if (named !== undefined) return takesWords(named) ? named : null
-	if (completionHost !== null) {
-		const host = keywordOf(completionHost)
-		return sites.find((each) => each.keyword === host && each.keyword.startsWith(text)) ?? null
-	}
 	const started = sites.find((each) => each.keyword.startsWith(text))
 	if (started !== undefined) return started
 	if (text.length < 2) return null

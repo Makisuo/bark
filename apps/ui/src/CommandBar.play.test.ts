@@ -282,7 +282,8 @@ it("switches with ⌥Return where a Favorite can't hold a split", () =>
 		}),
 	))
 
-it("takes Tab for the history's completion when it completes to a site that isn't the one its letters start", () =>
+// As in Arc and Cra, Tab narrows to the site before it takes a completion to another one.
+it("narrows to a site on Tab even while the history completes the text to another", () =>
 	run(
 		Effect.gen(function* () {
 			const { play, shell } = yield* mount
@@ -291,9 +292,10 @@ it("takes Tab for the history's completion when it completes to a site that isn'
 				{ url: "https://yogaworks.example/", title: "Yoga", favicon: null, lastVisit: 9, visits: 30 },
 			])
 			yield* play.type(field, "yo")
+			yield* play.expect(Locator.text("Search YouTube")).toExist()
 			yield* play.keydown(field, "Tab")
-			yield* play.expect(pill("YouTube")).toBeAbsent()
-			yield* play.expect(field).toHaveValue("yogaworks.example")
+			yield* play.expect(pill("YouTube")).toExist()
+			yield* play.expect(field).toHaveValue("")
 		}),
 	))
 

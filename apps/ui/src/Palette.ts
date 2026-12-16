@@ -41,7 +41,7 @@ import {
 	type PaletteSection,
 	paletteSections,
 } from "./results.ts"
-import { hostOf, offeredScope, PaletteScope, scopeHint, scopeName } from "./palette-scope.ts"
+import { offeredScope, PaletteScope, scopeHint, scopeName } from "./palette-scope.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
@@ -639,14 +639,7 @@ const fieldKey = (
  */
 const Field = (h: H, model: PaletteModel, browser: BrowserState, completion: Completion | null) => {
 	const offered =
-		model.scope === null
-			? offeredScope(
-					model.query,
-					completion === null ? null : hostOf(completion.url),
-					[],
-					paletteModeOf(browser) === "Split",
-				)
-			: null
+		model.scope === null ? offeredScope(model.query, [], paletteModeOf(browser) === "Split") : null
 	const hint = offered === null ? null : scopeHint(offered)
 	const scope = model.scope
 	return h.label.class("palette-field").children(

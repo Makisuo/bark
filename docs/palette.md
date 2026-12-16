@@ -29,15 +29,14 @@ saying what it searches (`apps/ui/src/palette-scope.ts`):
   search; words of dots alone in a site's path (Spotify, Maps) open its search without words, and in a
   query are searched as typed.
 
-Tab on a site's keyword narrows only when no inline completion is showing, or when the completion is
-that same site: `git` completing to github.com narrows to GitHub, but `yo` completing to a page of
-yogaworks.example takes the completion, where Arc would narrow to YouTube. Shift-Tab never narrows or
-completes, and → at the end still takes the completion. Of the user's own keywords, one typed out in full
-wins over Arc's sites. With no scope to narrow to and nothing to complete, Tab moves focus as in any
-field: in Split View (⌃⇧=), where the palette only adds pages, so on the empty field too. The Archive's
-search field keeps Tab and ⌃K for itself. Backspace on the empty field leaves the scope and gives back
-what was typed to enter it (`%`, or `you` for YouTube). Escape leaves the scope; the next Escape closes
-the palette.
+Tab on a site's keyword narrows before it takes an inline completion, as in Arc and Cra: `yo` narrows
+to YouTube even while the history completes it to yogaworks.example; → at the end still takes the
+completion. Shift-Tab never narrows or completes. Of the user's own keywords, one typed out in full wins
+over Arc's sites. With no scope to narrow to and nothing to complete, Tab moves focus as in any field:
+in Split View (⌃⇧=), where the palette only adds pages, so on the empty field too. The Archive's search
+field keeps Tab and ⌃K for itself. Backspace on the empty field leaves the scope and gives back what was
+typed to enter it (`%`, or `you` for YouTube). Escape leaves the scope; the next Escape closes the
+palette.
 
 ### Keys and ranking
 
