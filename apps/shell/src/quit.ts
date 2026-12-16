@@ -141,7 +141,8 @@ export const makeQuit = Effect.fnUntraced(function* ({
 	 */
 	const requestQuit = Effect.gen(function* () {
 		if (!confirmQuit() || tearingDown() || arriving() > 0) return desktop.quit()
-		if (askingToQuit) return
+		// A quit already letting the pages go is under way: it is not asked about again.
+		if (askingToQuit || lettingPagesGo) return
 		askingToQuit = true
 		window.show()
 		const { button, checked } = yield* desktop

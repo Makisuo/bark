@@ -3473,6 +3473,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (leaving === undefined) return
 			leavingForQuit.delete(open.id)
 			leaving.deadline?.interruptUnsafe()
+			pendingSwitches.delete(open)
 			closePage(open)
 			tabPersistence.changed(open.profile)
 			Deferred.doneUnsafe(leaving.went, Exit.succeed(true))
@@ -5545,7 +5546,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// What still waited on the page (a frame's document, to boost it) stops with its events.
 			watcher?.interruptUnsafe()
 			tabOfContents.delete(contents.id)
-			// Its page is gone, and with it what the page asked for and was allowed once.
+			// Its page is gone, and with it what the page asked for and was allowed once, and any question
+			// about it hanging.
+			stopAskingAboutHang(open.id)
 			prompts.forget(open.id)
 			open.problem = null
 			signIns.forget(open.id)
@@ -5562,7 +5565,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * belongs to the old engine. `swapped` runs once the new page is the tab's.
 		 */
 		const switchPage = (open: OpenTab, url: string, swapped?: () => void) => {
-			if (unloading.has(open.id)) return
+			if (unloading.has(open.id) || leavingForQuit.has(open.id)) return
 			const history = switchedHistory(historyOf(open), url)
 			// Only a page already on the site has the fresher sign-in to carry over the other engine's.
 			const carriesSignIn = sameSite(urlOf(open), url)

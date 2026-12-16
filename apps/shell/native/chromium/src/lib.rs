@@ -1252,10 +1252,11 @@ fn dispose(id: i64, unload: bool) {
                 if let Some(frame) = page.browser.main_frame() {
                     frame.load_url(Some(&CefString::from("about:blank")));
                 }
-            } else if unload && with(|state| state.closing.contains_key(&key)).unwrap_or(false) {
+            } else if !with(|state| state.closing.contains_key(&key)).unwrap_or(false) {
+                // Its answered questions already closed it (`forget_questions`): it is gone.
+            } else if unload {
                 // It runs its `beforeunload` and `unload`, and its view goes once Chromium closes it
-                // (`do_close`), or once it has had its time. One its answered questions already closed
-                // (`forget_questions`) is gone.
+                // (`do_close`), or once it has had its time.
                 with(|state| state.unloading.insert(key, page.browser.clone()));
                 if let Some(host) = page.browser.host() {
                     host.close_browser(0);
