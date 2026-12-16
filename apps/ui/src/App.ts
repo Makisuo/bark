@@ -892,6 +892,8 @@ const Sidebar = (h: H, model: AppModel) => {
 	const dragging = model.dragging !== null
 	const dragsTab = model.dragging?._tag === "Tab"
 	const addressInSidebar = browser?.addressBar === "Sidebar"
+	// Below Arc's least width for the whole top row, it keeps Back and Forward and a "…" (`NarrowNavButtons`).
+	const narrow = addressInSidebar && browser !== null && browser.sidebarWidth < SIDEBAR_NARROW_BELOW
 	const unified = browser?.addressBar === "Unified"
 	const floating = browser?.sidebarFloating === true
 	const aside = h.aside
@@ -913,7 +915,7 @@ const Sidebar = (h: H, model: AppModel) => {
 		// buttons hidden there is nothing here but navigation, and with the address on top the row is
 		// not drawn at all (`.app.no-window-buttons`), so the tabs move up.
 		!unified &&
-			h.div.class("titlebar").children(
+			h.div.class("titlebar", narrow && "narrow").children(
 				Match.value(browser?.windowButtons ?? "System").pipe(
 					Match.when("System", () => h.div.class("traffic-lights")),
 					Match.when("FullScreen", () => WindowButtons(h)),
@@ -922,7 +924,7 @@ const Sidebar = (h: H, model: AppModel) => {
 					Match.exhaustive,
 				),
 				addressInSidebar &&
-					(browser !== null && browser.sidebarWidth < SIDEBAR_NARROW_BELOW
+					(narrow
 						? [h.div.class("spacer"), ...NarrowNavButtons(h, browser)]
 						: [h.div.class("spacer"), ...NavButtons(h, browser), ReloadButton(h, model, "icon-button")]),
 			),
@@ -1526,7 +1528,7 @@ const AppNoDeps = AppDef.make({
 			const same = sameSlot($.model.dropSlot, slot)
 			if (same && $.model.edgeHold === null && $.model.dropProfile === null) return $.model
 			const next = $.evolve({ dropSlot: slot, edgeHold: null, dropProfile: null })
-			return same || $.model.dropSlot === null || slot === null
+			return same || $.model.dropSlot === null
 				? next
 				: next.run(send(ShellCommand.cases.PlayHaptic.make({ pattern: "Generic" })))
 		},

@@ -183,7 +183,6 @@ export const AppModel = Schema.Struct({
 	dragging: Schema.NullOr(Dragged),
 	/** Where the dragged tab would land, drawn as a line between tabs. */
 	dropSlot: Schema.NullOr(DropSlot),
-	/** The sidebar's width when its edge was pressed, while the edge is dragged. */
 	/** A drag of the sidebar's edge underway (`sidebar-resize.ts`). */
 	resize: Schema.NullOr(SidebarResize),
 	/** The split whose divider right of pane `index` is being dragged, and its shares when it was pressed. */

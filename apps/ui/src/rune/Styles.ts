@@ -638,7 +638,8 @@ export const compileStyles = ({
 		if (el.tag === "img" && inside("extension-action")) attrs.width = attrs.height = "16"
 		// `anchor`: its click says where it is, so the extension's popup hangs from it (`HtmlCommand.measure`
 		// has nothing else to read, and an unmeasured button would put the popup in the window's corner).
-		if (has("extension-action")) attrs.anchor = "1"
+		// The narrow sidebar's "…" opens its menu where it is, so its click says where that is.
+		if (has("extension-action") || has("navigation-more")) attrs.anchor = "1"
 		if (has("extension-badge"))
 			Object.assign(attrs, {
 				absolute: "1",
@@ -664,7 +665,9 @@ export const compileStyles = ({
 		// `.sidebar`: a veil over the see-through window, clear while the window is solid (`themePaint`).
 		if (has("sidebar")) attrs.fill = "window-veil"
 		// `.titlebar` is a flex row: in the narrowest sidebar the lights' room and the buttons all give.
-		if (inside("titlebar") && (has("traffic-lights") || has("icon-button"))) attrs.shrink = "1"
+		// A narrow sidebar's row keeps its three 28 point buttons whole: the lights' room gives instead.
+		if (inside("titlebar") && (has("traffic-lights") || (has("icon-button") && !inside("narrow"))))
+			attrs.shrink = "1"
 		// `.app::before`: with the top bar on, the bar and the page read as one floating card.
 		if (has("content") && top) attrs.card = `${CONTENT_INSET} ${inset} ${inset} ${square ? 0 : 10}`
 		if (has("address-not-secure")) {

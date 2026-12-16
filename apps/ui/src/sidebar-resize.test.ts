@@ -45,6 +45,37 @@ describe("a drag of the sidebar's edge, as Arc's", () => {
 		])
 	})
 
+	it("measures speed over a frame at least, so readings a frame takes together do not look fast", () => {
+		// A quarter point at a time, two of them microseconds apart: a slow drag that comes within 14 of 228
+		// at the last.
+		let resize = startResize(242, 0)
+		const outcomes: Array<ResizeOutcome> = []
+		for (const [translation, at] of [
+			[-0.25, 1000],
+			[-0.5, 1000.005],
+			[-0.75, 1000.01],
+		] as const) {
+			const step = stepResize(resize, translation, at)
+			resize = step.resize
+			outcomes.push(step.outcome)
+		}
+		expect(outcomes.at(-1)).toEqual({ _tag: "Width", width: 228 })
+	})
+
+	it("takes a reading that did not move the edge as no step, so a quick drag does not snap on it", () => {
+		const quick = stepResize(startResize(300, 0), -60, 100)
+		expect(quick.outcome).toEqual({ _tag: "Width", width: 240 })
+		const still = stepResize(quick.resize, -60, 101)
+		expect(still.outcome).toEqual({ _tag: "Width", width: 240 })
+		expect(still.resize).toBe(quick.resize)
+	})
+
+	it("does not tick for a drag that begins at 228 and stays near it", () => {
+		const start = startResize(228, 0)
+		expect(start.snapped).toBe(true)
+		expect(stepResize(start, 1, 1000).resize.snapped).toBe(true)
+	})
+
 	it("keeps the edge under the pointer, within 164 and 500", () => {
 		expect(trace(300, [100, 290, 520])).toEqual(sized([164, 290, 500]))
 	})

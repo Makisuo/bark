@@ -267,6 +267,9 @@ struct Tree {
     // just after, leaves the list to them.
     wheeled: Option<std::time::Instant>,
     dragging: bool,
+    // A drag of the sidebar's edge is held: the edge stays drawn while a drag under 82 hides the
+    // sidebar, so the same drag can bring it back.
+    resizing: bool,
     suppress_click: Option<Id>,
     // The field that had the keyboard when the pointer last moved over a `holdFocus` part.
     kept: Option<Id>,
@@ -825,7 +828,8 @@ impl Tree {
                         && !item.attrs.contains_key("words")
                         && (!child.attrs.contains_key("hidden")
                             || child.attrs.contains_key("layer")
-                            || (self.sidebar_left.is_some() && child.class("sidebar")))
+                            || (self.sidebar_left.is_some() && child.class("sidebar"))
+                            || (self.resizing && child.class("sidebar-edge")))
                         && !self.swapped_out(child)
                 })
                 .map(move |&n| {
@@ -1336,6 +1340,9 @@ impl Tree {
                 let listens = handles("keydown");
                 let option = attr("option").is_some();
                 let hold = attr("holdFocus").is_some();
+                // A press that acts as it goes down is never the end of a drag, which a drag's
+                // release would otherwise keep it from (`suppress_click`).
+                let on_down = class("tab-select") || class("favorite-select");
                 // A row that only listens for clicks is not a Tab stop in HTML either.
                 let stop = fields::tab_stop(&item.tag, attr("tabindex"), attr("option").is_some());
                 el = el
@@ -1654,16 +1661,27 @@ impl Tree {
             })
         } else if class("sidebar-edge") {
             el = el.cursor(Cursor::ResizeColumn).no_window_drag().on_drag(
-                move |_: &mut Tree, d, tx| {
+                move |s: &mut Tree, d, tx| {
                     let kind = match d.phase {
                         Phase::Down => "resizeStart",
                         Phase::Move => "resize",
                         Phase::Up => "resizeEnd",
                     };
-                    // When it was read, for the drag's speed: a slow one snaps to 228 (`sidebar-resize.ts`).
-                    let at = EPOCH.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.;
+                    s.resizing = !matches!(d.phase, Phase::Up);
+                    // When the pointer was read, for the drag's speed: a slow one snaps to 228
+                    // (`sidebar-resize.ts`). Moves a frame takes together keep their own times.
+                    let epoch = *EPOCH.get_or_init(std::time::Instant::now);
+                    let read = tx.input_time().unwrap_or_else(std::time::Instant::now);
+                    let at = read.saturating_duration_since(epoch).as_secs_f64() * 1000.;
+                    #[cfg(test)]
+                    s.sent.borrow_mut().push(format!("{kind} {id}"));
                     println!("event {}", json!({"id":id,"kind":kind,"x":d.dx,"at":at}));
-                    tx.live_only()
+                    // Let go, an edge the drag kept drawn while hidden is taken away.
+                    if matches!(d.phase, Phase::Up) {
+                        tx.instant()
+                    } else {
+                        tx.live_only()
+                    }
                 },
             )
         } else if let Some(source) = attr("dragSource")

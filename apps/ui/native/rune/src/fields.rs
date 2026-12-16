@@ -1182,6 +1182,60 @@ mod tests {
     }
 
     #[test]
+    fn a_drag_of_the_sidebars_edge_outlives_the_sidebar_hiding_under_it() {
+        use super::super::{Patch, Tree, view};
+        use rune::{Env, Runtime};
+        let node = |value: serde_json::Value| serde_json::from_value::<Item>(value).unwrap();
+        let edge = |hidden: bool| {
+            let mut item = node(serde_json::json!({"id":1,"tag":"div","children":[],
+                "attrs":{"class":"sidebar-edge","absolute":"1","left":"100","top":"0","width":"8",
+                    "height":"200"}}));
+            if hidden {
+                item.attrs.insert("hidden".into(), "1".into());
+            }
+            item
+        };
+        let mut tree = Tree::default();
+        tree.apply(Patch {
+            put: vec![
+                node(serde_json::json!({"id":0,"tag":"root","attrs":{},"children":[1]})),
+                edge(false),
+            ],
+            drop: vec![],
+        });
+        let mut rt = Runtime::new(tree, view, (320., 240.), Env::new(false, 2.));
+        rt.frame(1. / 60.);
+        let (x, y) = rt.find("1").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(1. / 60.);
+        for step in 1..=3 {
+            rt.pointer_move(x - 10. * step as f32, y);
+            rt.frame(1. / 60.);
+        }
+        // Dragged under 82: the sidebar hides, and its edge with it, while the button is held.
+        rt.update(move |tree, _| {
+            tree.receive(Patch {
+                put: vec![edge(true)],
+                drop: vec![],
+            })
+        });
+        rt.frame(1. / 60.);
+        rt.pointer_move(x + 40., y);
+        rt.frame(1. / 60.);
+        let held = std::mem::take(&mut *rt.state.sent.borrow_mut());
+        assert_eq!(held.first().map(String::as_str), Some("resizeStart 1"));
+        assert!(!held.iter().any(|e| e == "resizeEnd 1"), "{held:?}");
+        assert_eq!(held.last().map(String::as_str), Some("resize 1"));
+        rt.pointer_up(x + 40., y);
+        rt.frame(1. / 60.);
+        assert_eq!(*rt.state.sent.borrow(), ["resizeEnd 1"]);
+        // Let go, a hidden edge is gone again.
+        rt.frame(1. / 60.);
+        assert!(rt.find("1").is_none());
+    }
+
+    #[test]
     fn a_press_the_web_cancels_leaves_the_keyboard_in_the_field() {
         use super::super::{Patch, Tree, view};
         use rune::{Env, Runtime};

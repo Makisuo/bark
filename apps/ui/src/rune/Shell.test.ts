@@ -166,9 +166,15 @@ it('drops the sidebar toggle and Reload into a "…" below 212 points', () =>
 		expect(labels).not.toContain("Reload")
 		expect(labels).not.toContain("Hide Sidebar")
 		const more = narrow.put.find((i) => i.attrs.label === "More")!
-		narrow.input({ kind: "click", id: more.id, x: 120.4, y: 30 })
+		// Rune says where a part with an anchor was clicked by its rect, as it does for this one.
+		expect(more.attrs.anchor).toBe("1")
+		narrow.input({ kind: "click", id: more.id, rect: [150, 16, 28, 28] })
 		yield* Effect.sleep(30)
-		expect(narrow.shell.sent).toContainEqual({ _tag: "ShowNavigationMenu", x: 120, y: 30 })
+		expect(narrow.shell.sent).toContainEqual({ _tag: "ShowNavigationMenu", x: 164, y: 30 })
+		// Its buttons stay 28 point boxes however narrow: the lights' room gives instead.
+		const back = narrow.put.find((i) => i.attrs.label === "Back")!
+		expect(back.attrs.shrink).toBeUndefined()
+		expect(wide.put.find((i) => i.attrs.label === "Back")!.attrs.shrink).toBe("1")
 	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
 
 it("uses the source payload and the lower half of a tab as a drop after that tab", () =>

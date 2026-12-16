@@ -27,7 +27,7 @@ Dragging the sidebar's edge sizes it between 164 and 500 points, the edge stayin
 drag (under 50 points a second) that comes within 14 points of 228, Arc's width, snaps to it with a haptic
 tick; a quick one goes by. Dragged under 82 points the sidebar hides and keeps the width it had when the
 drag began, and dragged back out in the same drag it shows again. The first time, a toast says ⌘S shows and
-hides it. A double click on the edge gives 228. Below 212 points the top row has no room for all of its
+hides it. Below 212 points the top row has no room for all of its
 buttons: it shows Back and Forward and a "…" with Reload and Hide Sidebar.
 
 A tab is chosen as the button goes down, not on release, as Arc's is, so its page is on its way while the

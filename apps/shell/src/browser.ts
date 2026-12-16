@@ -149,7 +149,7 @@ import {
 	normalizeAddressBar,
 	pageTopOf,
 	SIDEBAR_ANIMATION_MS,
-	SIDEBAR_SNAP_WIDTH,
+	SIDEBAR_WIDTH,
 	type Scheme,
 	type ThemeColor,
 	type ThemeId,
@@ -2554,6 +2554,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				return
 			}
 			if (!prefs.sidebarVisible) return
+			// The edge goes where the pointer is, not where a show it brought back would take it.
+			stopAnimation()
 			// Saved once the drag ends (`endResize`).
 			prefs = { ...prefs, sidebarWidth: clampSidebarWidth(width) }
 			tabLeft = prefs.sidebarWidth
@@ -8384,9 +8386,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			PreviousProfile: () => stepProfile(-1),
 			ToggleSidebar: toggleSidebar,
 			SwitchAddressBar: switchAddressBar,
-			// A double click on the edge gives Arc's width, the one a drag snaps to.
 			ResetSidebarWidth: () => {
-				resize(SIDEBAR_SNAP_WIDTH)
+				resize(SIDEBAR_WIDTH)
 				saveLayout()
 			},
 			EditTheme: () => runFootAction("EditTheme"),

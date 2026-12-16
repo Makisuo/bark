@@ -15,6 +15,11 @@ const HIDE_BELOW = 82
 const SNAP_REACH = 14
 /** Points a second: a drag this fast or faster does not snap. */
 const SNAP_MAX_SPEED = 50
+/**
+ * The least time a speed is measured over, a frame at 120 Hz: readings a frame takes together come
+ * microseconds apart, which would make the slowest drag look fast.
+ */
+const SPEED_WINDOW_MS = 8
 
 export const SidebarResize = Schema.Struct({
 	/** The width when the drag began, which a drag that hides the sidebar keeps. */
@@ -38,7 +43,8 @@ export type ResizeOutcome = { readonly _tag: "Width"; readonly width: number } |
 export const startResize = (width: number, at: number): SidebarResize => ({
 	start: width,
 	canSnap: width >= SIDEBAR_SNAP_WIDTH,
-	snapped: false,
+	// Already at 228, it is held there without a tick of its own.
+	snapped: width === SIDEBAR_SNAP_WIDTH,
 	hidden: false,
 	proposed: width,
 	translation: 0,
@@ -54,8 +60,21 @@ export const stepResize = (
 	translation: number,
 	at: number,
 ): { readonly resize: SidebarResize; readonly outcome: ResizeOutcome } => {
-	const elapsed = (at - resize.at) / 1000
-	const speed = elapsed > 0 ? Math.abs(translation - resize.translation) / elapsed : 0
+	// A reading that did not move the edge (the pointer went only up or down) changes nothing.
+	if (translation === resize.translation)
+		return {
+			resize,
+			outcome: resize.hidden
+				? { _tag: "Hidden" }
+				: {
+						_tag: "Width",
+						width: resize.snapped
+							? SIDEBAR_SNAP_WIDTH
+							: Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, resize.proposed)),
+					},
+		}
+	const elapsed = Math.max(at - resize.at, SPEED_WINDOW_MS) / 1000
+	const speed = Math.abs(translation - resize.translation) / elapsed
 	const proposed = Math.round(resize.start + translation)
 	const moved = { ...resize, proposed, translation, at }
 	if (proposed < HIDE_BELOW)
