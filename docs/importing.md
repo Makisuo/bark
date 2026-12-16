@@ -26,16 +26,18 @@ over what is ticked, in this order:
 - Arc's split views come over as splits ([Split View](split-view.md)), in Pinned where Arc pinned them
   and in the folder they were in: their tabs in Arc's pane order, at the widths Arc kept for them
   (`itemWidthFactors`; Arc keeps only the first pane's on a split never resized, and the others share
-  what it leaves). Bark's splits sit side by side, so a split Arc stacked top to bottom comes over side by
-  side, and one with more than four panes keeps its first four, the rest pinned after it. A pane already
-  in the profile stays where it is and the rest make the split; a split left with one tab is that tab,
-  and one Arc kept with none is left out. Which pane had the focus in Arc is not kept: the import does not
-  change the tab on screen.
-- A pinned tab comes over at any address it can be opened at again, a `file:` page or an extension's page
-  too (`keepsImportedAddress` in `apps/shell/src/arc.ts`). Left out is what is no page to keep (a blank or
-  new tab page), what went with Arc (a `blob:` address, and Arc's own `arc:` pages, which open as nothing
-  in Bark), a `javascript:` bookmarklet (read as the URL parser reads it, so `java\nscript:` is one too), and
-  Bark's own `bark:` and `bark-…:` addresses, which another app's data may not open.
+  what it leaves; even widths when what it kept can't be read), none under a tenth of the width
+  (`splitSizes` in `apps/shell/src/arc.ts`). Bark's splits sit side by side, so a split Arc stacked top to
+  bottom comes over side by side, and one with more than four panes keeps its first four, the rest pinned
+  after it. A page open in two panes of one split comes twice, as Arc shows it. A pane already in the
+  profile stays where it is and the rest make the split; a split left with one tab is that tab, and one Arc
+  kept with none is left out. Which pane had the focus in Arc is not kept: the import does not change the
+  tab on screen.
+- A pinned tab comes over when it is a web page, a `file:` page or an extension's page
+  (`keepsImportedAddress` in `apps/shell/src/arc.ts`), read as the URL parser reads it. Every other address
+  stays behind: what went with Arc (a `blob:` or `filesystem:` address, Arc's own `arc:` pages, which open as
+  nothing in Bark), and what would run as a page Bark never chose to load (`data:`, `javascript:`,
+  `view-source:`, `chrome:` and `devtools:` pages, Bark's own `bark:` ones).
 
 The import keeps running if the sheet is closed; opening it again shows its progress.
 

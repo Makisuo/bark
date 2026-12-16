@@ -264,6 +264,46 @@ describe("Arc's split views", () => {
 		expect(splitSizes([-0.5, 1.5])).toEqual([0.5, 0.5])
 	})
 
+	it("give no pane less than a tenth of the width, the others making room in proportion", () => {
+		const rounded = (sizes: ReadonlyArray<number>) => sizes.map((size) => Number(size.toFixed(4)))
+		expect(rounded(splitSizes([0.999, null]))).toEqual([0.9, 0.1])
+		expect(rounded(splitSizes([0.02, 0.18, 0.8]))).toEqual([0.1, 0.1653, 0.7347])
+		expect(rounded(splitSizes([0.01, 0.01, 0.98]))).toEqual([0.1, 0.1, 0.8])
+	})
+
+	it("bring a URL open in two panes of one split twice, and still once elsewhere", () => {
+		const pane = (id: string, url: string) => ({
+			id,
+			url,
+			title: url,
+			favicon: null,
+			folders: [],
+			split: { id: "split", share: null },
+		})
+		const plan = importPlan(
+			{
+				favorites: [],
+				spaces: [
+					{
+						id: "work",
+						title: "Work",
+						icon: null,
+						colors: [],
+						pinned: [
+							pane("a", "https://same.example"),
+							pane("b", "https://same.example"),
+							{ id: "c", url: "https://same.example", title: "", favicon: null, folders: [] },
+						],
+					},
+				],
+			},
+			{ favorites: false, spaceIds: ["work"], cookies: false, extensionIds: [] },
+			() => new Set(),
+		)
+		expect(plan.spaces[0]?.pinned.map(({ id }) => id)).toEqual(["a", "b"])
+		expect(plan.skipped).toBe(1)
+	})
+
 	it("read a split Arc kept no widths for at even widths, and flatten a tab group into its tabs", () => {
 		const sidebar = (data: Readonly<Record<string, unknown>>) =>
 			JSON.stringify({
@@ -291,6 +331,11 @@ describe("Arc's split views", () => {
 			["https://a.example", { id: "group", share: null }],
 			["https://b.example", { id: "group", share: null }],
 		])
+		for (const splitView of [{ itemWidthFactors: {} }, { itemWidthFactors: "0.5" }, "kept oddly"])
+			expect(panes({ splitView })).toEqual([
+				["https://a.example", { id: "group", share: null }],
+				["https://b.example", { id: "group", share: null }],
+			])
 		expect(panes({ tabGroup: {} })).toEqual([
 			["https://a.example", undefined],
 			["https://b.example", undefined],
@@ -303,7 +348,7 @@ describe("keepsImportedAddress", () => {
 		"https://example.com/",
 		"file:///Users/fixture/notes.html",
 		"chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html",
-		"mailto:someone@example.com",
+		"HTTPS://EXAMPLE.COM/",
 		"http://newtab/",
 	])("keeps %s", (url) => expect(keepsImportedAddress(url)).toBe(true))
 
@@ -322,5 +367,15 @@ describe("keepsImportedAddress", () => {
 		"java\nscript:alert(1)",
 		"chrome://new-tab-page/",
 		"about:blank#top",
+		"data:text/html,<script>alert(1)</script>",
+		"DATA:text/html;base64,PHNjcmlwdD4=",
+		"vbscript:msgbox(1)",
+		"filesystem:https://example.com/temporary/a",
+		"view-source:https://example.com/",
+		"chrome://crash",
+		"chrome://gpucrash",
+		"devtools://devtools/bundled/inspector.html",
+		"mailto:someone@example.com",
+		"foo",
 	])("leaves out %j", (url) => expect(keepsImportedAddress(url)).toBe(false))
 })

@@ -44,6 +44,7 @@ it("imports Arc's pinned split views as splits at Arc's widths, and its file and
 				)
 				expect(pinned).not.toContain("blob:https://example.com/5b1e")
 				expect(pinned).not.toContain("arc://boosts")
+				expect(pinned.filter((url) => url.startsWith("data:"))).toEqual([])
 				yield* publish
 				// The pinned split is one row in the sidebar, as a split made in Bark is.
 				yield* app.expect(Locator.attr("aria-label", "Split View")).toExist()

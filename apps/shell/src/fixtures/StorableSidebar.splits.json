@@ -81,7 +81,8 @@
 							"work-file",
 							"work-ext",
 							"work-blob",
-							"work-arc"
+							"work-arc",
+							"work-data"
 						],
 						"isUnread": false,
 						"originatingDevice": "FIXTURE",
@@ -360,6 +361,24 @@
 							"tab": {
 								"savedURL": "arc://boosts",
 								"savedTitle": "Boosts",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-data",
+					{
+						"id": "work-data",
+						"title": null,
+						"parentID": "work-pinned",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "data:text/html,<script>document.title=1</script>",
+								"savedTitle": "A page made in place",
 								"savedMuteStatus": "allowAudio",
 								"timeLastActiveAt": 800000000.0
 							}
