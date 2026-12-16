@@ -85,7 +85,7 @@ Every `gap:` row is one. These are the ones the new checks met, left for the cha
   `Info.plist`, so it has no `NSCameraUsageDescription`. Without one macOS refuses the camera whatever the
   person answers, so Bark refuses the page before asking (`described` in `Icons.swift`), on screen or
   hidden. `checkPermissionPrompts` says so and goes on; in a hidden window WebKit may not answer at all. A
-  Mac with no camera, such as a CI runner, is still checked (`NotFoundError` with nothing asked). The
+  Mac with no camera, such as a CI runner, is still checked: the page is refused (Chromium says `NotFoundError`, WebKit `OverconstrainedError`) with nothing asked. The
   prompt itself is covered by a unit test for Chromium only.
 - **"Leave this page?"** A tab's close disposes its page at once: `close` in `portable/view.ts` drops its
   `askFirst`, so Chromium's `on_before_unload_dialog` never runs and the sheet never shows. The page's own

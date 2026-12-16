@@ -170,8 +170,11 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 		yield* until("the camera's prompt to go", () => browser.state().prompt === null)
 		yield* inPage("the page to hear it was refused", page, `window.barkCheckMedia==="NotAllowedError"`)
 		console.log("A page asking for the camera was asked about in Bark's prompt, and refused")
-	} else if (cameras === 0 && heard === "NotFoundError")
-		console.log("This Mac has no camera: the page was refused it before anything asked")
+	}
+	// With no camera Chromium says NotFoundError; WebKit says OverconstrainedError, finding no device that
+	// meets its default size.
+	else if (cameras === 0 && (heard === "NotFoundError" || heard === "OverconstrainedError"))
+		console.log(`This Mac has no camera: the page was refused it (${heard}) before anything asked`)
 	// Known gap (`docs/testing.md`): the smoke run's bare executable has no Info.plist to say what it uses
 	// the camera for, without which macOS refuses it whatever the person answers, so Bark refuses the page
 	// before asking (`described` in `Icons.swift`). In a hidden window WebKit may never answer at all.
