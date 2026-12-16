@@ -301,7 +301,7 @@ it("switches with ⌥Return where a Favorite can't hold a split", () =>
 		}),
 	))
 
-// As in Arc and Cra, Tab narrows to the site before it takes a completion to another one.
+// As in Arc, Tab narrows to the site before it takes a completion to another one.
 it("narrows to a site on Tab even while the history completes the text to another", () =>
 	run(
 		Effect.gen(function* () {
@@ -336,7 +336,7 @@ it("leaves Shift-Tab to the page: it neither narrows nor takes the completion", 
 		}),
 	))
 
-// Cra #779: Arc's Delete Suggestion, ⌥⌘⌫ on a visited page's row.
+// Arc's Delete Suggestion, ⌥⌘⌫ on a visited page's row.
 it("deletes the highlighted visited page from the history with ⌥⌘⌫, and nothing else", () =>
 	run(
 		Effect.gen(function* () {

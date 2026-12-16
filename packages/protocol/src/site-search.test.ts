@@ -104,7 +104,7 @@ describe("offeredSiteSearch", () => {
 	// A keyword whose address takes no words takes no Tab.
 	it("never offers a shortcut", () => {
 		expect(takesWords(repo)).toBe(false)
-		expect(offeredSiteSearch("ghcra", [repo, search])).toBeNull()
+		expect(offeredSiteSearch("ghnotes", [repo, search])).toBeNull()
 		expect(offeredSiteSearch("gh", [repo, search])).toBe(search)
 		// Nor does a shortcut typed out in full fall through to one of Arc's sites it begins.
 		const corp = keyword("Corp git", "git", "https://git.corp.example/")

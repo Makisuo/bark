@@ -790,7 +790,7 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 		})
 	})
 
-	// Cra #1580: Arc's command bar lists each extension as "Extension: <name>".
+	// Arc's command bar lists each extension as "Extension: <name>".
 	it("lists installed extensions among the commands", () => {
 		const state = {
 			...browser,

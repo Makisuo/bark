@@ -24,7 +24,7 @@ export type HistoryEntry = typeof HistoryEntry.Type
 export const History = Schema.Array(HistoryEntry)
 export type History = typeof History.Type
 
-/** How many pages a profile remembers, as many as Cra's command bar searches; the oldest go first. */
+/** How many pages a profile remembers, as many as the command bar searches; the oldest go first. */
 export const MAX_HISTORY = 5000
 
 /**

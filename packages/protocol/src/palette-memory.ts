@@ -1,6 +1,6 @@
 /**
  * What the command palette learns of a profile as it is used, as Arc's command bar keeps it
- * (`StorableCommandBarAdditionalRanking.json`, Cra's `RankingData`): the page picked for each typed text,
+ * (`StorableCommandBarAdditionalRanking.json`): the page picked for each typed text,
  * which then ranks first for it; the tabs switched to lately; and how often each action was run from the
  * palette. Saved per profile in `palette.json`; the Private profile learns nothing. It is sent to the
  * palette's view alone (`Channel.paletteMemory`), never in UI state, which agents read too. Pure.
@@ -35,7 +35,7 @@ export type PalettePick = typeof PalettePick.Type
 /** What a learned pick adds to its page's score for the text it was picked for, as in Arc. */
 export const LEARNED_PICK_BOOST = 150
 
-/** How many texts the palette remembers a pick for, as Cra; past it the oldest goes. */
+/** How many texts the palette remembers a pick for; past it the oldest goes. */
 export const PICKS_KEPT = 500
 
 /** How many switches to a tab are kept. */
@@ -95,7 +95,7 @@ export const keepSwitchesOf = (memory: PaletteMemory, open: ReadonlySet<string>)
 		: { ...memory, switches: Object.fromEntries(kept) }
 }
 
-/** How many of a tab's switches fall in the week before `now`, at most `SWITCHES_KEPT` (Cra's `recentSwitches`). */
+/** How many of a tab's switches fall in the week before `now`, at most `SWITCHES_KEPT`. */
 export const recentSwitches = (switches: ReadonlyArray<number> | undefined, now: number): number =>
 	switches === undefined ? 0 : switches.filter((at) => at > now - WEEK).length
 

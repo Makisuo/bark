@@ -476,7 +476,7 @@ const moveSelection = PaletteDef.update("MovedSelection", ($, { by }) => {
 
 /**
  * What picking the item teaches the palette, or `null`: the page picked for what was typed, which then
- * ranks first for it (Cra's `recordQuerySelection`), or an action run, which ranks higher the more it is.
+ * ranks first for it, or an action run, which ranks higher the more it is.
  * The address typed or completed inline is not learned: the text already says where it goes.
  */
 const lessonOf = (model: PaletteModel, index: number): ShellCommand | null => {

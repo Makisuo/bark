@@ -108,7 +108,7 @@ export const siteSearchUrl = (search: SiteSearch, words: string): string => {
  * The site search the typed text offers Tab for, as Arc and Chromium offer it, or `null`. One of the
  * user's keywords typed out in full wins, and one of their shortcuts typed out in full offers nothing.
  * Then the first of Arc's sites whose host the text begins, whatever the text completes to inline, as in
- * Arc and Cra (`twit` offers X while it completes to twitch.tv), then, from two letters, a keyword of the
+ * Arc (`twit` offers X while it completes to twitch.tv), then, from two letters, a keyword of the
  * user's it begins. Text with a space or a slash is an address or a search, never a keyword.
  */
 export const offeredSiteSearch = (

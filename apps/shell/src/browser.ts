@@ -6347,7 +6347,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (data.history) {
 				const before = owner.history
 				changeHistory(owner, forgetHistorySince(owner.history, since))
-				// What the palette learned to reach the pages cleared goes with them, as in Cra.
+				// What the palette learned to reach the pages cleared goes with them.
 				const kept = new Set(owner.history.map(({ url }) => url))
 				const gone = new Set(before.flatMap(({ url }) => (kept.has(url) ? [] : [url])))
 				changePalette(

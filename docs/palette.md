@@ -29,7 +29,7 @@ saying what it searches (`apps/ui/src/palette-scope.ts`):
   search; words of dots alone in a site's path (Spotify, Maps) open its search without words, and in a
   query are searched as typed.
 
-Tab on a site's keyword narrows before it takes an inline completion, as in Arc and Cra: `yo` narrows
+Tab on a site's keyword narrows before it takes an inline completion, as in Arc: `yo` narrows
 to YouTube even while the history completes it to yogaworks.example; → at the end still takes the
 completion. Shift-Tab never narrows or completes. Of the user's own keywords, one typed out in full wins
 over Arc's sites. With no scope to narrow to and nothing to complete, Tab moves focus as in any field:

@@ -1,4 +1,3 @@
-/** Ported from Cra's `CommandBarRankingTests` and `SuggestionDeletionTests`. */
 import { describe, expect, it } from "vitest"
 import {
 	actionUses,
@@ -30,7 +29,7 @@ describe("learned picks", () => {
 		expect(learnedFor(EMPTY_PALETTE_MEMORY, "constructor")).toBeUndefined()
 	})
 
-	// Cra: ImportedCommandBarPicks.cap, the oldest goes first.
+	// Past the cap, the oldest goes first.
 	it("keeps the last 500 texts", () => {
 		let memory = EMPTY_PALETTE_MEMORY
 		for (let n = 0; n <= PICKS_KEPT; n++) memory = learnPick(memory, `text ${n}`, `https://${n}.example/`)
@@ -50,7 +49,7 @@ describe("learned picks", () => {
 		expect(learnedFor(memory, "text 1")).toBeUndefined()
 	})
 
-	// Cra #779: a deleted suggestion is not boosted if it is visited again.
+	// A deleted suggestion is not boosted if it is visited again.
 	it("forgets the picks of a page deleted from the history", () => {
 		const memory = learnPick(
 			learnPick(EMPTY_PALETTE_MEMORY, "a", "https://a.example/"),

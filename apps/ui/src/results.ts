@@ -285,7 +285,7 @@ export interface PaletteContext {
 
 const UNSCOPED: PaletteContext = { now: null, scope: null, keywords: [], memory: EMPTY_PALETTE_MEMORY }
 
-/** What switching to a tab lately adds to it, for each switch in the last week (Cra's `recentSwitches`). */
+/** What switching to a tab lately adds to it, for each switch in the last week. */
 const SWITCH_BOOST = 3
 
 /** What each run of a command from the palette adds to it, up to `USES_COUNTED` runs. */
@@ -419,7 +419,7 @@ export const paletteSections = (
 	const learned = learnedFor(context.memory, text)
 	const taught = (url: string, score: number | null) =>
 		url === learned ? (score ?? 0) + LEARNED_PICK_BOOST : score
-	// A tab switched to often in the last week rises a little, as in Cra.
+	// A tab switched to often in the last week rises a little.
 	const switched = (tab: Tab, score: number | null) =>
 		score === null || context.now === null
 			? score
