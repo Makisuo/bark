@@ -1,0 +1,42 @@
+name: Engine updates
+
+# Hourly: does Bark's CEF have every security fix Chrome stable has shipped? apps/shell/scripts/engine-security.ts
+# reads the builds Mac stable serves, the CVEs in the Chrome Releases posts and Chromium's commit messages (commits
+# only), and when the engine lacks a fix or stable is newer, opens or updates one "Chromium engine update
+# available" issue naming the CVEs, their severity and the build to move to (docs/releasing.md, "Engine
+# security"). Building CEF itself does not run here: it takes the Mac that builds it (scripts/build-cef.sh).
+on:
+    schedule:
+        - cron: "23 * * * *"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    issues: write
+
+concurrency:
+    group: engine-updates
+    cancel-in-progress: false
+
+jobs:
+    check:
+        name: Compare the engine with Chrome stable's security fixes
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version-file: package.json
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
+            # Chromium's commit messages for the tags the check reads, kept between runs.
+            - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+              with:
+                  path: ~/.cache/bark/chromium-log.git
+                  key: chromium-log-${{ github.run_id }}
+                  restore-keys: chromium-log-
+            - name: Check for missing Chrome security fixes
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: bun apps/shell/scripts/engine-security.ts --issue

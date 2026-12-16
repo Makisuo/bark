@@ -29,6 +29,16 @@ step() { print -P "%F{yellow}==>%f $1" }
 
 [[ -z $NOTES_FILE || -f $NOTES_FILE ]] || { echo "no notes file at $NOTES_FILE" >&2; exit 1; }
 
+# A release ships an engine with every security fix Chrome stable has shipped: Chromium fixes security bugs only
+# in its newest builds (apps/shell/scripts/engine-security.ts, docs/releasing.md "Engine security"). Its report
+# names each fix the CEF in chromium/cef-build.json lacks and the build to move to. BARK_ALLOW_OLD_ENGINE=1
+# ships it anyway (an urgent fix while the new CEF is still building): say so in the release notes.
+if [[ ${BARK_ALLOW_OLD_ENGINE:-} != 1 ]]; then
+	step "Checking the engine for Chrome stable's security fixes"
+	bun apps/shell/scripts/engine-security.ts --check ||
+		{ echo "Release stopped: the engine lacks Chrome stable's security fixes (BARK_ALLOW_OLD_ENGINE=1 to ship it anyway)" >&2; exit 1; }
+fi
+
 # --- A dry run: pack the app here, at <version>, and put the version back ---------------------------
 if [[ ${1:-} == --dry-run ]]; then
 	shift

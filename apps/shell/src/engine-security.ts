@@ -1,0 +1,544 @@
+/**
+ * Does Bark's Chromium engine have every security fix Chrome stable has shipped? Chromium fixes security bugs
+ * only in its newest builds, so a release ships an engine that has them all (`scripts/release.sh`), and an
+ * hourly workflow opens an issue when it does not (`.github/workflows/engine-updates.yml`). The checker that
+ * reads the sources is `scripts/engine-security.ts`; this is what it decides, from what it read.
+ *
+ * Three public sources:
+ *  - Google's version history: the builds Mac stable is serving now (releases without an end time). Stable is
+ *    the newest build served to at least `WIDE` of Macs; below that are early rollouts and holdbacks.
+ *  - The Chrome Releases feed: each "Stable Channel Update for Desktop" post lists its security fixes as
+ *    "[reward][bug] Severity CVE-…: what".
+ *  - Chromium's commit messages: their Bug: lines, the main revision a fix landed at (Cr-Commit-Position, or
+ *    Cr-Original-Commit-Position on a merge) and where a branch left main (Cr-Branched-From).
+ *
+ * A post's fix is in the engine when the post's build is on the engine's branch and not newer than it, when a
+ * commit in the engine's tag names the bug, when the fix landed on main before the engine's branch left main,
+ * or when one of Bark's Chromium patches (`chromium/patches`) carries it: the patch's header, above its diff,
+ * keeps Chromium's Bug: line. Ported from Cra's `scripts/engine-security.py` (MIT), which learnt the hard way
+ * that comparing version numbers lets a fix through: an engine on a newer Beta took stable's critical fix
+ * (CVE-2026-134401) as old.
+ */
+import { Option, Schema } from "effect"
+
+/** A Chromium version, `158.0.8127.108`, as its four numbers. */
+export type Version = ReadonlyArray<number>
+
+export const parseVersion = (text: string): Version => text.split(".").map(Number)
+export const showVersion = (version: Version | undefined) => (version ? version.join(".") : "-")
+export const compare = (a: Version, b: Version) => {
+	for (let i = 0; i < Math.max(a.length, b.length); i++) {
+		const d = (a[i] ?? 0) - (b[i] ?? 0)
+		if (d !== 0) return d
+	}
+	return 0
+}
+const newest = (versions: ReadonlyArray<Version>) =>
+	versions.reduce<Version | undefined>((a, b) => (a === undefined || compare(b, a) > 0 ? b : a), undefined)
+/** A version's branch: its first three numbers (`158.0.8127`). */
+export const branchOf = (version: Version) => version.slice(0, 3)
+const sameBranch = (a: Version, b: Version) => compare(branchOf(a), branchOf(b)) === 0
+
+/** Posts older than this before the engine's own tag are not read: their fixes were on main long before it. */
+const WINDOW_MS = 21 * 24 * 3600 * 1000
+/** Stable is the newest build served to at least this share of Macs. */
+const WIDE = 0.1
+export const ISSUE_TITLE = "Chromium engine update available"
+const SEVERITIES = ["Critical", "High", "Medium", "Low"] as const
+type Severity = (typeof SEVERITIES)[number]
+
+export type FixStatus = "in the engine" | "missing" | "not verifiable"
+
+export interface Post {
+	readonly title: string
+	readonly published: Date
+	readonly url: string
+	readonly versions: ReadonlyArray<Version>
+	readonly fixes: ReadonlyArray<Fix>
+}
+
+export interface Fix {
+	readonly bug: string
+	readonly severity: Severity
+	readonly cve: string
+	readonly what: string
+	readonly inTheWild: boolean
+	readonly post: Pick<Post, "title" | "published" | "url" | "versions">
+}
+
+export interface AssessedFix extends Fix {
+	readonly status: FixStatus
+	/** The build of the engine's branch that has a missing fix, when one does. */
+	readonly fixedIn: Version | undefined
+	readonly why: string
+}
+
+export interface Commit {
+	readonly sha: string
+	readonly date: Date
+	readonly bugs: ReadonlySet<string>
+	readonly mainPosition: number | undefined
+	readonly branchedFrom: number | undefined
+}
+
+const postVersion = (post: Pick<Post, "versions">) => newest(post.versions) ?? []
+
+// BOUNDARY: the feed and version history as Google serves them; only what the check reads is decoded.
+const Text = Schema.Struct({ $t: Schema.String })
+const FeedJson = Schema.Struct({
+	feed: Schema.Struct({
+		entry: Schema.optional(
+			Schema.Array(
+				Schema.Struct({
+					title: Text,
+					published: Text,
+					content: Schema.optional(Text),
+					link: Schema.optional(
+						Schema.Array(
+							Schema.Struct({
+								rel: Schema.optional(Schema.String),
+								href: Schema.optional(Schema.String),
+							}),
+						),
+					),
+				}),
+			),
+		),
+	}),
+})
+const ReleasesJson = Schema.Struct({
+	releases: Schema.optional(
+		Schema.Array(
+			Schema.Struct({
+				version: Schema.String,
+				fraction: Schema.optional(Schema.Finite),
+				serving: Schema.optional(Schema.Struct({ endTime: Schema.optional(Schema.String) })),
+			}),
+		),
+	),
+})
+const decodeFeed = Schema.decodeUnknownOption(FeedJson)
+const decodeReleases = Schema.decodeUnknownOption(ReleasesJson)
+
+const entities = new Map([
+	["amp", "&"],
+	["lt", "<"],
+	["gt", ">"],
+	["quot", '"'],
+	["apos", "'"],
+	["nbsp", " "],
+])
+/** A post's HTML as lines of text. */
+export const textOf = (markup: string) =>
+	markup
+		.replace(/<br\s*\/?>|<\/(p|div|li|tr)>/gi, "\n")
+		.replace(/<[^>]+>/g, "")
+		.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, name: string) =>
+			name.startsWith("#x") || name.startsWith("#X")
+				? String.fromCodePoint(parseInt(name.slice(2), 16))
+				: name.startsWith("#")
+					? String.fromCodePoint(Number(name.slice(1)))
+					: (entities.get(name.toLowerCase()) ?? whole),
+		)
+		.replaceAll(" ", " ")
+		.split("\n")
+		.map((line) => line.replace(/[ \t]+/g, " ").trim())
+		.join("\n")
+
+/** Desktop stable posts with their versions and security fixes (not Extended Stable, ChromeOS, Beta or Dev). */
+export const parseFeed = (json: unknown): ReadonlyArray<Post> => {
+	const feed = decodeFeed(json)
+	if (Option.isNone(feed)) throw new Unreadable("Could not read the Chrome Releases feed: unexpected shape")
+	const posts: Post[] = []
+	for (const entry of feed.value.feed.entry ?? []) {
+		const title = entry.title.$t
+		if (!/\bStable\b.*\bDesktop\b/.test(title) || title.includes("Extended")) continue
+		const text = textOf(entry.content?.$t ?? "")
+		const head = text.split("Security Fixes")[0] ?? ""
+		const versions: Version[] = []
+		for (const [, full = "", more = ""] of head.matchAll(/\b(\d{2,4}\.\d+\.\d+\.\d+)((?:\/\.\d+)*)/g)) {
+			versions.push(parseVersion(full))
+			for (const [patch] of more.matchAll(/\d+/g))
+				versions.push([...branchOf(parseVersion(full)), Number(patch)])
+		}
+		if (versions.length === 0) continue
+		const post = {
+			title,
+			published: new Date(entry.published.$t),
+			url: entry.link?.find((link) => link.rel === "alternate")?.href ?? "",
+			versions: [...new Map(versions.map((each) => [showVersion(each), each])).values()],
+		}
+		const wild = new Set(
+			[...text.matchAll(/exploit for (CVE-\d{4}-\d+)[^\n.]*in the wild/g)].map((m) => m[1]),
+		)
+		const fixes: Fix[] = []
+		for (const [, bug = "", severity = "", cve = "", what = ""] of text.matchAll(
+			/\[[^\]\n]*\]\s*\[(\d+)\]\s*(Critical|High|Medium|Low)\s+(CVE-\d{4}-\d+)\s*:\s*(.+)/g,
+		)) {
+			fixes.push({
+				bug,
+				// SAFETY: the pattern's alternation is exactly SEVERITIES.
+				severity: severity as Severity,
+				cve,
+				what: (what.split(/\s+Reported by\b/)[0] ?? "").trim().replace(/\.$/, ""),
+				inTheWild: wild.has(cve),
+				post,
+			})
+		}
+		posts.push({ ...post, fixes })
+	}
+	return posts
+}
+
+/** (version, share of Macs) for each build Mac stable serves now. */
+export const parseServing = (json: unknown): ReadonlyArray<readonly [Version, number]> => {
+	const releases = decodeReleases(json)
+	if (Option.isNone(releases))
+		throw new Unreadable("Could not read Chrome's version history: unexpected shape")
+	const serving = (releases.value.releases ?? [])
+		.filter((release) => release.serving?.endTime === undefined)
+		.map((release) => [parseVersion(release.version), release.fraction ?? 0] as const)
+	if (serving.length === 0)
+		throw new Unreadable("Could not read Chrome's version history: no build is serving Mac stable")
+	return serving
+}
+
+/** The tags of `of`'s branch in `git ls-remote --tags` output. */
+export const parseTags = (text: string, of: Version): ReadonlyArray<Version> =>
+	[...new Set([...text.matchAll(/refs\/tags\/(\d+\.\d+\.\d+\.\d+)$/gm)].map((m) => m[1] ?? ""))]
+		.map(parseVersion)
+		.filter((tag) => sameBranch(tag, of))
+		.toSorted(compare)
+
+/** `git log --format=%H%x00%cI%x00%B%x1e` records, newest first. */
+export const parseLog = (text: string): ReadonlyArray<Commit> =>
+	text
+		.split("\x1e")
+		.map((record) => record.replace(/^\n+|\n+$/g, ""))
+		.filter((record) => record !== "")
+		.map((record) => {
+			const [sha = "", date = "", ...rest] = record.split("\0")
+			const body = rest.join("\0")
+			const bugs = new Set<string>()
+			for (const [, line = ""] of body.matchAll(/^[>\s]*(?:Bug|Fixed):\s*(.*)$/gim))
+				for (const token of line.split(/[,\s]+/)) {
+					const bug = /^(?:.*[/:])?(\d+)$/.exec(token)?.[1]
+					if (bug !== undefined) bugs.add(bug)
+				}
+			const main = /Cr-(?:Original-)?Commit-Position: refs\/heads\/main@\{#(\d+)\}/.exec(body)?.[1]
+			const branched = [...body.matchAll(/Cr-Branched-From: \w+-refs\/heads\/main@\{#(\d+)\}/g)].at(
+				-1,
+			)?.[1]
+			return {
+				sha,
+				date: new Date(date),
+				bugs,
+				mainPosition: main === undefined ? undefined : Number(main),
+				branchedFrom: branched === undefined ? undefined : Number(branched),
+			}
+		})
+
+/**
+ * Bug number -> the patch whose header (the lines above its diff) names it on a Bug: line. A patch carrying
+ * Chromium's own fix keeps the commit's Bug: line there, and counts as the fix in the engine.
+ */
+export const patchedBugs = (patches: ReadonlyArray<{ readonly name: string; readonly text: string }>) => {
+	const carried = new Map<string, string>()
+	for (const { name, text } of patches)
+		for (const line of text.split("\n")) {
+			if (/^(diff --git |--- |\+\+\+ |@@ )/.test(line)) break
+			const bugs = /^Bug:\s*(.+)$/.exec(line)?.[1]
+			if (bugs !== undefined)
+				for (const [bug] of bugs.matchAll(/\d+/g)) if (!carried.has(bug)) carried.set(bug, name)
+		}
+	return carried
+}
+
+/** A source could not be read. */
+export class Unreadable extends Error {}
+
+/** What the check reads, already parsed. `log` may fetch, so it is asked only for the tags it needs. */
+export interface Sources {
+	readonly serving: () => ReadonlyArray<readonly [Version, number]>
+	readonly posts: () => ReadonlyArray<Post>
+	readonly branchTags: (of: Version) => ReadonlyArray<Version>
+	readonly log: (of: Version) => ReadonlyArray<Commit>
+}
+
+export interface Report {
+	readonly engine: Version
+	readonly stable: Version
+	readonly fixes: ReadonlyArray<AssessedFix>
+	/** The build to move to, when one has every fix. */
+	readonly target: Version | undefined
+	readonly newestOnBranch: Version | undefined
+	/** A newer build on an early rollout to a few Macs, and its share. */
+	readonly early: readonly [Version, number] | undefined
+}
+
+export const openFixes = (report: Report) => report.fixes.filter((fix) => fix.status !== "in the engine")
+/** Whether the engine lacks a fix or is older than stable. */
+export const isBehind = (report: Report) =>
+	compare(report.stable, report.engine) > 0 || openFixes(report).length > 0
+
+export const assess = (
+	sources: Sources,
+	engine: Version,
+	patched: ReadonlyMap<string, string> = new Map(),
+): Report => {
+	const serving = sources.serving()
+	const stable =
+		newest(serving.filter(([, share]) => share >= WIDE).map(([v]) => v)) ??
+		newest(serving.map(([v]) => v)) ??
+		[]
+	const early = serving
+		.filter(([v]) => compare(v, stable) > 0)
+		.reduce<readonly [Version, number] | undefined>(
+			(a, b) => (a === undefined || compare(b[0], a[0]) > 0 ? b : a),
+			undefined,
+		)
+	const newestOnBranch = newest(sources.branchTags(engine).filter((tag) => compare(tag, engine) > 0))
+	const memo = new Map<string, ReadonlyArray<Commit>>()
+	const log = (of: Version) => {
+		const key = showVersion(of)
+		const known = memo.get(key)
+		if (known) return known
+		const read = sources.log(of)
+		memo.set(key, read)
+		return read
+	}
+	const fixes: AssessedFix[] = []
+	for (const post of sources.posts()) {
+		const version = postVersion(post)
+		if (sameBranch(version, engine)) {
+			// The engine's own branch: a build has every fix of the builds before it.
+			for (const fix of post.fixes)
+				fixes.push(
+					compare(engine, version) >= 0
+						? {
+								...fix,
+								status: "in the engine",
+								fixedIn: undefined,
+								why: `${showVersion(engine)} is on ${showVersion(version)}'s branch`,
+							}
+						: { ...fix, status: "missing", fixedIn: version, why: "" },
+				)
+			continue
+		}
+		const engineCommits = log(engine)
+		const engineDate = engineCommits[0]?.date ?? new Date(0)
+		const branchPoint = engineCommits.find((commit) => commit.branchedFrom !== undefined)?.branchedFrom
+		if (post.published.getTime() < engineDate.getTime() - WINDOW_MS) continue
+		for (const fix of post.fixes) {
+			const named = log(version).filter((commit) => commit.bugs.has(fix.bug))
+			// A commit that landed on main: its main revision says whether the engine's branch had left by then.
+			// Branch-only commits (a dependency roll merged into old branches) and fixes in other repositories
+			// (V8, Skia, ANGLE: no chromium/src commit names them) say nothing.
+			const landed = named.find((commit) => commit.mainPosition !== undefined)?.mainPosition
+			if (engineCommits.some((commit) => commit.bugs.has(fix.bug)))
+				fixes.push({
+					...fix,
+					status: "in the engine",
+					fixedIn: undefined,
+					why: `merged into ${showVersion(engine)}'s branch`,
+				})
+			else if (landed !== undefined && branchPoint !== undefined && landed <= branchPoint)
+				fixes.push({
+					...fix,
+					status: "in the engine",
+					fixedIn: undefined,
+					why: `landed on main at #${landed}, before the branch (#${branchPoint})`,
+				})
+			else if (landed !== undefined) {
+				const inNewest =
+					newestOnBranch && log(newestOnBranch).some((commit) => commit.bugs.has(fix.bug))
+				fixes.push({
+					...fix,
+					status: "missing",
+					why: "",
+					fixedIn: inNewest ? newestOnBranch : undefined,
+				})
+			} else {
+				const where = `${named.length > 0 ? "only in a branch-only commit of Chrome " : "no chromium/src commit of Chrome "}${showVersion(version)}'s branch names it`
+				fixes.push(
+					engineDate > post.published
+						? // Chromium merges such fixes into every branch it ships, and the engine was tagged after the post.
+							{
+								...fix,
+								status: "in the engine",
+								fixedIn: undefined,
+								why: `${where}; ${showVersion(engine)} was tagged after the post`,
+							}
+						: {
+								...fix,
+								status: "not verifiable",
+								fixedIn: undefined,
+								why: `${where} (V8, Skia, ANGLE, ICU… or before that branch)`,
+							},
+				)
+			}
+		}
+	}
+	const assessed = fixes.map((fix): AssessedFix => {
+		const patch = patched.get(fix.bug)
+		if (fix.status === "in the engine" || patch === undefined) return fix
+		return { ...fix, status: "in the engine", fixedIn: undefined, why: `Bark's patch ${patch}` }
+	})
+	let target: Version | undefined
+	if (compare(stable, engine) > 0) target = stable
+	else if (newestOnBranch && assessed.some((fix) => fix.status !== "in the engine")) {
+		const unverified = assessed
+			.filter((fix) => fix.status === "not verifiable")
+			.map((fix) => fix.post.published)
+		const lastUnverified = unverified.reduce((a, b) => Math.max(a, b.getTime()), 0)
+		const newestDate = log(newestOnBranch)[0]?.date.getTime() ?? 0
+		if (
+			assessed.every((fix) => fix.status !== "missing" || fix.fixedIn !== undefined) &&
+			(unverified.length === 0 || newestDate > lastUnverified)
+		)
+			target = newestOnBranch
+	}
+	return {
+		engine,
+		stable,
+		fixes: assessed,
+		target,
+		newestOnBranch,
+		early,
+	}
+}
+
+const servingText = (report: Report) =>
+	showVersion(report.stable) +
+	(report.early
+		? ` (${showVersion(report.early[0])} to ${Number((report.early[1] * 100).toPrecision(6))} % of Macs, an early rollout)`
+		: "")
+
+const worst = (fixes: ReadonlyArray<Fix>) =>
+	SEVERITIES.find((severity) => fixes.some((fix) => fix.severity === severity)) ?? ""
+
+export const summary = (report: Report) => {
+	const lines = [
+		`Engine: Chromium ${showVersion(report.engine)}`,
+		`Chrome stable for Mac (serving): ${servingText(report)}`,
+	]
+	if (report.fixes.length > 0) lines.push("Security fixes in Chrome stable posts:")
+	for (const fix of report.fixes)
+		lines.push(
+			`  ${fix.status.padEnd(15)} ${fix.severity.padEnd(8)} ${fix.cve} ${fix.what}` +
+				`${fix.inTheWild ? ", exploited in the wild" : ""}; Chrome ${showVersion(postVersion(fix.post))}` +
+				`${fix.fixedIn ? ` (in ${showVersion(fix.fixedIn)})` : ""}${fix.why ? `; ${fix.why}` : ""}`,
+		)
+	if (!isBehind(report)) lines.push("The engine is up to date.")
+	else if (report.target) lines.push(`The engine is behind: build Chromium ${showVersion(report.target)}.`)
+	else
+		lines.push(
+			`The engine is behind, and no build of its branch has the fix yet: watch for a newer ` +
+				`${showVersion(branchOf(report.engine))} tag, or move to Chrome stable ${showVersion(report.stable)}.`,
+		)
+	return lines.join("\n")
+}
+
+const issueKey = (report: Report) =>
+	`${showVersion(report.target)}|${showVersion(report.stable)}|${openFixes(report)
+		.map((fix) => `${fix.cve}=${fix.status}`)
+		.toSorted()
+		.join(",")}`
+
+export const issueTitle = (report: Report) => {
+	const fixes = openFixes(report)
+	if (fixes.length === 0) return ISSUE_TITLE
+	const cves =
+		fixes
+			.slice(0, 3)
+			.map((fix) => fix.cve)
+			.join(", ") + (fixes.length > 3 ? ` +${fixes.length - 3}` : "")
+	return `${ISSUE_TITLE}: ${cves} (${worst(fixes)}${fixes.some((fix) => fix.inTheWild) ? ", exploited in the wild" : ""})`
+}
+
+const day = (date: Date) =>
+	date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
+
+export const issueBody = (report: Report) => {
+	const fixes = openFixes(report)
+	const out = [
+		`Bark's CEF is built on Chromium \`${showVersion(report.engine)}\` (\`chromium/cef-build.json\`). ` +
+			`Chrome stable for macOS is serving ${servingText(report)}.`,
+	]
+	if (fixes.length > 0) {
+		out.push(
+			"",
+			`**The engine lacks ${fixes.length} security fix${fixes.length > 1 ? "es" : ""} Chrome stable has shipped:**`,
+			"",
+			"| Severity | CVE | What | Chrome post | In |",
+			"|---|---|---|---|---|",
+		)
+		for (const fix of fixes)
+			out.push(
+				`| ${fix.severity} | ${fix.cve}${fix.inTheWild ? " **(exploited in the wild)**" : ""} | ${fix.what} | ` +
+					`[${showVersion(postVersion(fix.post))}, ${day(fix.post.published)}](${fix.post.url}) | ` +
+					`${fix.fixedIn ? `\`${showVersion(fix.fixedIn)}\`` : fix.why || "no build of the branch yet"} |`,
+			)
+	}
+	if (report.target) {
+		const same = sameBranch(report.target, report.engine)
+		out.push(
+			"",
+			`Move to Chromium **\`${showVersion(report.target)}\`**: ${
+				same
+					? "a newer build of the same Chrome version, so the checkout is reused and Bark's patches should still apply"
+					: "a different Chrome version, so Bark's patches may need rebasing and the build compiles everything"
+			}. On the Mac that builds CEF (docs/chromium-embedder.md, "Building CEF"):`,
+			"",
+			"1. Find the CEF commit on Chromium " +
+				`\`${showVersion(report.target)}\` (CEF's branch \`${report.target[2] ?? ""}\`, or the Spotify CEF index), ` +
+				"and the `cef` crate release for that CEF version.",
+			"2. Set `CEF_BRANCH` and `CEF_COMMIT` in `scripts/build-cef.sh`, the crate in " +
+				"`apps/shell/native/chromium/Cargo.toml`, then run `scripts/build-cef.sh`.",
+			"3. `scripts/package-cef.sh --upload` under a new `cef-<cef>-bark.<n>` tag, which records " +
+				`\`"chromium": "${showVersion(report.target)}"\` in \`chromium/cef-build.json\`.`,
+			"4. Run the Chromium smoke run and the Rune flows on the packed app, commit, and release.",
+			"",
+			"A single fix can instead ride on the current build: carry Chromium's commit as a patch in " +
+				"`chromium/patches`, its header keeping the commit's `Bug:` line, and this check counts it.",
+		)
+	} else
+		out.push(
+			"",
+			`No build of the engine's branch (\`${showVersion(branchOf(report.engine))}\`) has every fix yet. ` +
+				`Watch for a newer tag, carry the fix as a patch, or move to Chrome stable \`${showVersion(report.stable)}\`.`,
+		)
+	out.push(
+		"",
+		"_Checked hourly by the Engine updates workflow (`bun apps/shell/scripts/engine-security.ts --issue`). This " +
+			"issue is updated, with a comment, when a new fix or build appears. Close it once a release ships the new " +
+			"engine._",
+		"",
+		`<!-- engine-security: ${issueKey(report)} -->`,
+	)
+	return out.join("\n")
+}
+
+/** What to do with the open issue (`undefined` when there is none): create it, update it (edit and comment), or nothing. */
+export const issueAction = (
+	existingBody: string | undefined,
+	report: Report,
+): "create" | "update" | "none" => {
+	if (!isBehind(report)) return "none"
+	if (existingBody === undefined) return "create"
+	return existingBody.includes(`<!-- engine-security: ${issueKey(report)} -->`) ? "none" : "update"
+}
+
+/** The comment an update adds: the CVEs the issue did not name yet, and the build to move to. */
+export const issueNews = (existingBody: string, report: Report) => {
+	const fresh = openFixes(report)
+		.filter((fix) => !existingBody.includes(fix.cve))
+		.map((fix) => `${fix.severity} ${fix.cve}`)
+	return (
+		(fresh.length > 0 ? `New security fix${fresh.length > 1 ? "es" : ""}: ${fresh.join(", ")}. ` : "") +
+		(report.target
+			? `Build Chromium \`${showVersion(report.target)}\`.`
+			: "No build of the branch has every fix yet.") +
+		" The steps above are updated."
+	)
+}

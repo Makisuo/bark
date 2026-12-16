@@ -41,12 +41,16 @@ print -P "%F{yellow}==>%f Packing ${ARCHIVE:t}" >&2
 # Fixed owner, so the archive says nothing of this Mac.
 tar -cJf $ARCHIVE --uid 0 --gid 0 --uname root --gname wheel -C $WORK "$FRAMEWORK"
 SHA256=$(shasum -a 256 $ARCHIVE | cut -d' ' -f1)
+# The Chromium the framework is built on, which the engine security check compares with Chrome stable's fixes.
+CHROMIUM=$(awk -F= '{ v[$1] = $2 } END { print v["MAJOR"] "." v["MINOR"] "." v["BUILD"] "." v["PATCH"] }' \
+	${BUILT:h:h:h}/chrome/VERSION)
 bun -e '
-	const [path, arch, sha256] = process.argv.slice(1)
+	const [path, arch, sha256, chromium] = process.argv.slice(1)
 	const manifest = await Bun.file(path).json()
+	manifest.chromium = chromium
 	manifest[arch] = { sha256 }
 	await Bun.write(path, JSON.stringify(manifest, null, "\t") + "\n")
-' $MANIFEST $ARCH $SHA256
+' $MANIFEST $ARCH $SHA256 $CHROMIUM
 echo "${ARCHIVE:t} $SHA256 ($(du -h $ARCHIVE | cut -f1))"
 
 [[ $UPLOAD == --upload ]] || exit 0
