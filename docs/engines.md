@@ -310,8 +310,8 @@ engine is an engine layer over its own channel of the line, made by the same `po
 composes the two (`hybridEngine`, which knows no line). Chromium is the browser's `Engine`, and WebKit the
 other engine of `EngineTrial`, so each site opens in the engine its rule names
 ([`site-engines.ts`](../apps/shell/src/site-engines.ts)). Streaming sites whose DRM plays at full quality
-only through FairPlay open in WebKit, and a site whose Widevine fails in a Chromium page moves there by
-itself ([Protected media in WebKit](media.md#protected-media-in-webkit)). Moving a site to the other engine moves its tab with it, and carries
+only through FairPlay open in WebKit, and a tab whose Widevine fails in a Chromium page asks whether to
+open it there ([Protected media in WebKit](media.md#protected-media-in-webkit)). Moving a site to the other engine moves its tab with it, and carries
 the site's cookies along. What concerns a profile's data (clearing it, its certificates, a mod's page menu)
 reaches both, and a site's zoom is the profile's in either: both engines' sessions of a profile share one map
 of sizes (`SiteZoomStore`), which goes once the last of them closes. With one engine there is no

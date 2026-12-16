@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest"
 import {
+	alwaysInWebKit,
+	alwaysSiteOf,
 	bothEngines,
 	defaultEngineOf,
 	engineOf,
 	isMixedSite,
-	movedToWebKit,
 	savedSiteEngines,
+	SITE_CHOICES_LIMIT,
 	siteOf,
 	toggledEngine,
-	widevineFailureMove,
+	widevineOffer,
 } from "./site-engines.ts"
 
 describe("Site engines", () => {
@@ -133,42 +135,53 @@ describe("Widevine that fails", () => {
 	const keptSubdomain = new Map([["soundcloud.com", "Chromium" as const]])
 
 	it.each([
-		["a site with no choice", new Map(), "https://soundcloud.com/a/b", false, "Move"],
-		["a subdomain's page, kept under its site", new Map(), "https://www.soundcloud.com/a", false, "Move"],
-		["the Private profile", new Map(), "https://soundcloud.com/a", true, "Stay"],
-		["a site the person took back to Chromium", kept, "https://kept.example/film", false, "Stay"],
-		["a subdomain of a site kept in Chromium", keptSubdomain, "https://m.soundcloud.com/", false, "Stay"],
+		["a site with no choice", new Map(), "https://soundcloud.com/a/b", false, "Always"],
+		["a subdomain's page", new Map(), "https://www.soundcloud.com/a", false, "Always"],
+		// The Private profile keeps nothing, so it is offered the page this time only.
+		["the Private profile", new Map(), "https://soundcloud.com/a", true, "Once"],
+		["a site the person took back to Chromium", kept, "https://kept.example/film", false, "None"],
+		["a subdomain of a site kept in Chromium", keptSubdomain, "https://m.soundcloud.com/", false, "None"],
 		// A page that came to a WebKit site in Chromium (a link, a redirect, a tab open before it moved).
-		["a site the person already moved", chosen, "https://chosen.example/film", false, "Switch"],
-		["a listed service", new Map(), "https://www.netflix.com/watch/1", false, "Switch"],
-		["Prime Video under Amazon", new Map(), "https://www.amazon.com/gp/video/x", false, "Switch"],
-		["Amazon's shop", new Map(), "https://www.amazon.com/dp/B0X", false, "Move"],
-		["YouTube, a mixed site", new Map(), "https://www.youtube.com/watch?v=1", false, "Stay"],
-		["YouTube Music, which is not mixed", new Map(), "https://music.youtube.com/", false, "Move"],
+		["a site the person already moved", chosen, "https://chosen.example/film", false, "Once"],
+		["a listed service", new Map(), "https://www.netflix.com/watch/1", false, "Once"],
+		["Prime Video under Amazon", new Map(), "https://www.amazon.com/gp/video/x", false, "Once"],
+		["Amazon's shop", new Map(), "https://www.amazon.com/dp/B0X", false, "Always"],
+		["YouTube, a mixed site", new Map(), "https://www.youtube.com/watch?v=1", false, "Once"],
+		["YouTube Music, which is not mixed", new Map(), "https://music.youtube.com/", false, "Always"],
 		[
 			"Fandango at Home, a mixed site",
 			new Map(),
 			"https://athome.fandango.com/content/browse/play/1",
 			false,
-			"Stay",
+			"Once",
 		],
-		["Fandango's ticket shop", new Map(), "https://www.fandango.com/", false, "Move"],
-		["a page that is no web page", new Map(), "file:///film.html", false, "Stay"],
-	] as const)("%s: %s", (_name, choices, url, inPrivate, move) => {
-		expect(widevineFailureMove(choices, url, { private: inPrivate })).toBe(move)
+		["Fandango's ticket shop", new Map(), "https://www.fandango.com/", false, "Always"],
+		["a page that is no web page", new Map(), "file:///film.html", false, "None"],
+	] as const)("%s: %s", (_name, choices, url, inPrivate, offer) => {
+		expect(widevineOffer(choices, url, { private: inPrivate })).toBe(offer)
 	})
 
-	it("moves the site to WebKit, every page of it", () => {
-		const moved = movedToWebKit(new Map(), "https://www.soundcloud.com/a/b")
+	it("keeps Always for the registrable domain, every page of it", () => {
+		expect(alwaysSiteOf("https://player.films.co.uk/watch")).toBe("films.co.uk")
+		expect(alwaysSiteOf("https://www.amazon.com/gp/video/x")).toBe("amazon.com/gp/video")
+		const moved = alwaysInWebKit(new Map(), "https://m.www.soundcloud.com/a/b")
+		expect([...moved.keys()]).toEqual(["soundcloud.com"])
 		expect(engineOf(moved, "https://soundcloud.com/", bothEngines)).toBe("WebKit")
+		expect(engineOf(moved, "https://api.soundcloud.com/", bothEngines)).toBe("WebKit")
 		expect(engineOf(moved, "https://example.com/", bothEngines)).toBe("Chromium")
-		// Taken back from Site Controls, it stays in Chromium.
+		// Taken back from Site Controls, it stays in Chromium and asks no more.
 		const back = toggledEngine(moved, "https://soundcloud.com/")
 		expect(engineOf(back, "https://soundcloud.com/", bothEngines)).toBe("Chromium")
-		expect(widevineFailureMove(back, "https://soundcloud.com/", { private: false })).toBe("Stay")
-		// Its subdomains go with it.
-		expect(engineOf(moved, "https://m.soundcloud.com/", bothEngines)).toBe("WebKit")
-		expect(engineOf(back, "https://m.soundcloud.com/", bothEngines)).toBe("Chromium")
+		expect(widevineOffer(back, "https://soundcloud.com/", { private: false })).toBe("None")
+	})
+
+	it("keeps at most so many choices, the oldest going first", () => {
+		let choices = new Map([["first.example", "Chromium" as const]]) as ReturnType<typeof alwaysInWebKit>
+		for (let site = 0; site < SITE_CHOICES_LIMIT; site++)
+			choices = alwaysInWebKit(choices, `https://site${site}.example/`)
+		expect(choices.size).toBe(SITE_CHOICES_LIMIT)
+		expect(choices.has("first.example")).toBe(false)
+		expect(choices.get(`site${SITE_CHOICES_LIMIT - 1}.example`)).toBe("WebKit")
 	})
 
 	it("knows the mixed sites", () => {

@@ -1,22 +1,35 @@
 import { runInNewContext } from "node:vm"
 import { describe, expect, it } from "vitest"
-import { ANSWER_WITHIN_MS, installWidevine, WIDEVINE_KEY_SYSTEMS } from "./widevine-page.ts"
+import { installWidevine, WIDEVINE_KEY_SYSTEMS } from "./widevine-page.ts"
 
 type Listener = (event: { readonly messageType?: string }) => void
 
+/** The errors a content decryption module's `update` rejects with, by name. */
+class DOMException extends Error {
+	constructor(
+		message: string,
+		override readonly name: string,
+	) {
+		super(message)
+	}
+}
+
 /**
  * A frame with just enough Encrypted Media Extensions for the script, running the same self-contained
- * source Chromium's pages get. A licence of "good" makes a usable key, any other is refused; timers run when
- * `later` says.
+ * source Chromium's pages get. A licence of "good" makes a usable key, "malformed" is refused as a
+ * `TypeError`, as Chromium refuses one the module cannot read, an empty response is a `TypeError` before the
+ * module, and any other licence the module refuses; a closed session refuses everything as
+ * `InvalidStateError`.
  */
 const frame = (keySystems: ReadonlyArray<string> = WIDEVINE_KEY_SYSTEMS) => {
-	const posts: Array<readonly [string, { readonly reason: string }]> = []
-	const timers: Array<{ readonly at: number; readonly run: () => void }> = []
-	let clock = 0
+	const posts: Array<readonly [string, { readonly reason: string; readonly origin: string }]> = []
 
 	class MediaKeySession {
 		readonly listeners = new Map<string, Array<Listener>>()
 		keyStatuses = new Map<string, string>()
+		/** The module's own promise from the last `update`, before the script's wrapper. */
+		native: Promise<void> | undefined
+		isClosed = false
 		#close: () => void = () => {}
 		readonly closed = new Promise<void>((resolve) => {
 			this.#close = resolve
@@ -27,26 +40,34 @@ const frame = (keySystems: ReadonlyArray<string> = WIDEVINE_KEY_SYSTEMS) => {
 		emit(type: string, event: { readonly messageType?: string } = {}) {
 			for (const listener of this.listeners.get(type) ?? []) listener(event)
 		}
-		/** The CDM asks for a licence, or for something else first (`individualization-request`). */
+		/** The module asks for a licence, or for something else first (`individualization-request`). */
 		request(messageType = "license-request") {
 			this.emit("message", { messageType })
 		}
-		update(licence: string) {
-			if (licence !== "good") return Promise.reject(new Error("refused"))
-			this.statuses("usable")
-			return Promise.resolve()
+		update(licence: string | Uint8Array) {
+			this.native = this.isClosed
+				? Promise.reject(new DOMException("closed", "InvalidStateError"))
+				: licence instanceof Uint8Array
+					? Promise.reject(new TypeError("The response parameter is empty."))
+					: licence === "good"
+						? Promise.resolve().then(() => this.statuses("usable"))
+						: licence === "malformed"
+							? Promise.reject(new TypeError("not a JSON Web Key Set"))
+							: Promise.reject(new DOMException("refused", "NotSupportedError"))
+			return this.native
 		}
 		statuses(...statuses: Array<string>) {
 			this.keyStatuses = new Map(statuses.map((status, index) => [String(index), status]))
 			this.emit("keystatuseschange")
 		}
 		close() {
+			this.isClosed = true
 			this.#close()
 			return this.closed
 		}
 	}
 	class MediaKeys {
-		createSession() {
+		createSession(_sessionType?: string) {
 			return new MediaKeySession()
 		}
 	}
@@ -61,24 +82,39 @@ const frame = (keySystems: ReadonlyArray<string> = WIDEVINE_KEY_SYSTEMS) => {
 			return Promise.resolve()
 		}
 	}
+	const natives = {
+		createSession: MediaKeys.prototype.createSession,
+		update: MediaKeySession.prototype.update,
+		close: MediaKeySession.prototype.close,
+	}
 	const context = {
 		MediaKeySystemAccess,
 		MediaKeys,
 		MediaKeySession,
 		HTMLMediaElement,
-		post: (channel: string, payload: { readonly reason: string }) => posts.push([channel, payload]),
-		setTimeout: (run: () => void, ms: number) => timers.push({ at: clock + ms, run }),
+		DOMException,
+		TypeError,
+		location: { origin: "https://films.example" },
+		post: (channel: string, payload: { readonly reason: string; readonly origin: string }) =>
+			posts.push([channel, payload]),
 	}
-	runInNewContext(
-		`(${installWidevine.toString()})(${JSON.stringify(keySystems)}, ${ANSWER_WITHIN_MS})(post)`,
-		context,
-	)
+	runInNewContext(`(${installWidevine.toString()})(${JSON.stringify(keySystems)})(post)`, context)
 	const settle = () => new Promise((resolve) => setImmediate(resolve))
 	return {
 		/** What the frame told the shell. */
 		posts,
 		reasons: () => posts.map(([, payload]) => payload.reason),
-		/** A player's keys of `keySystem`, given to an element unless `attached` is false, and a session. */
+		natives,
+		MediaKeys,
+		MediaKeySession,
+		/** A player's keys of `keySystem`, given to an element unless `attached` is false. */
+		keys: async (keySystem = "com.widevine.alpha", attached = true) => {
+			const element = new HTMLMediaElement()
+			const keys = await new MediaKeySystemAccess(keySystem).createMediaKeys()
+			if (attached) await element.setMediaKeys(keys)
+			return { element, keys }
+		},
+		/** A player's keys and one session of them. */
 		play: async (keySystem = "com.widevine.alpha", attached = true) => {
 			const element = new HTMLMediaElement()
 			const keys = await new MediaKeySystemAccess(keySystem).createMediaKeys()
@@ -87,26 +123,21 @@ const frame = (keySystems: ReadonlyArray<string> = WIDEVINE_KEY_SYSTEMS) => {
 			await settle()
 			return Object.assign(session, { element, keys })
 		},
-		later: async (ms: number) => {
-			clock += ms
-			for (const timer of timers.filter(({ at }) => at <= clock)) {
-				timers.splice(timers.indexOf(timer), 1)
-				timer.run()
-			}
-			await settle()
-		},
 		settle,
 	}
 }
 
+/** Waits for a promise the page would have handled, its rejection kept from failing the test. */
+const handled = (promise: Promise<void>) => promise.catch(() => {})
+
 describe("Widevine that fails, in a Chromium frame", () => {
-	it("tells of a licence refused", async () => {
+	it("tells of a licence the module refused, with the frame's origin", async () => {
 		const page = frame()
 		const session = await page.play()
 		session.request()
-		await session.update("not a licence").catch(() => {})
+		await handled(session.update("not a licence"))
 		await page.settle()
-		expect(page.posts).toEqual([["widevine", { reason: "Refused" }]])
+		expect(page.posts).toEqual([["widevine", { reason: "Refused", origin: "https://films.example" }]])
 	})
 
 	it("says nothing of a licence that works, or of keys only asked for", async () => {
@@ -114,122 +145,167 @@ describe("Widevine that fails, in a Chromium frame", () => {
 		const session = await page.play()
 		session.request()
 		await session.update("good")
-		await page.later(ANSWER_WITHIN_MS * 2)
 		await page.play("com.widevine.alpha", false)
 		expect(page.posts).toEqual([])
 	})
 
-	it("tells of keys that all came back unusable, and not of one usable among them", async () => {
+	// Finding 3: a licence server's 403, a block for the viewer's country or a dropped connection hands the
+	// module no licence at all.
+	it("says nothing of a licence request never answered, answered late, or closed unanswered", async () => {
 		const page = frame()
-		const restricted = await page.play()
-		restricted.statuses("output-restricted", "internal-error")
-		const someUsable = await page.play()
-		someUsable.statuses("output-restricted", "usable")
-		expect(page.reasons()).toEqual(["Restricted"])
-	})
-
-	it("tells of a licence request unanswered for ten seconds, and not of one answered in time", async () => {
-		const page = frame()
-		const unanswered = await page.play()
-		unanswered.request()
-		const answered = await page.play()
-		answered.request()
-		await page.later(ANSWER_WITHIN_MS - 1)
-		await answered.update("good")
+		const forbidden = await page.play()
+		forbidden.request()
+		const late = await page.play()
+		late.request()
+		await page.settle()
+		await late.update("good")
+		const dropped = await page.play()
+		dropped.request()
+		await dropped.close()
+		await page.settle()
 		expect(page.posts).toEqual([])
-		await page.later(1)
-		expect(page.reasons()).toEqual(["Unanswered"])
 	})
 
-	it("tells of a session the page closed before its licence came, as SoundCloud's player does", async () => {
+	// Finding 4: another title, a preview cut short or a player reloading closes the session itself.
+	it("says nothing of a session the page closed, even when its last licence is refused after", async () => {
 		const page = frame()
 		const session = await page.play()
 		session.request()
+		const answer = session.update("bad")
 		await session.close()
-		await page.settle()
-		await page.later(ANSWER_WITHIN_MS)
-		expect(page.reasons()).toEqual(["Closed"])
-	})
-
-	it("says nothing of a session closed unanswered once a licence worked in the frame: a track skipped", async () => {
-		const page = frame()
-		const first = await page.play()
-		first.request()
-		await first.update("good")
-		const skipped = await page.play()
-		skipped.request()
-		await skipped.close()
-		await page.settle()
-		expect(page.posts).toEqual([])
-	})
-
-	it("says nothing of keys no element plays", async () => {
-		const page = frame()
-		const session = await page.play("com.widevine.alpha", false)
-		session.request()
-		await session.update("bad").catch(() => {})
+		await handled(answer)
 		session.statuses("internal-error")
-		await page.later(ANSWER_WITHIN_MS)
-		expect(page.posts).toEqual([])
-	})
-
-	it("watches only Widevine", async () => {
-		const page = frame()
-		const session = await page.play("org.w3.clearkey")
-		session.request()
-		await session.update("bad").catch(() => {})
 		await page.settle()
 		expect(page.posts).toEqual([])
 	})
 
-	it("tells once a session", async () => {
+	// Finding 5: HDCP and one restricted session beside a usable one are not the module failing.
+	it("tells of every key of every session internal-error, and not of output-restricted or one usable", async () => {
 		const page = frame()
-		const session = await page.play()
-		session.request()
-		await session.update("bad").catch(() => {})
+		const hdcp = await page.play()
+		hdcp.statuses("output-restricted")
+		const { keys } = await page.keys()
+		const hd = keys.createSession()
+		const sd = keys.createSession()
+		sd.statuses("usable")
+		hd.statuses("internal-error")
 		await page.settle()
-		session.statuses("output-restricted")
-		await page.later(ANSWER_WITHIN_MS)
+		expect(page.posts).toEqual([])
+		const broken = await page.play()
+		broken.statuses("internal-error", "internal-error")
+		expect(page.reasons()).toEqual(["KeysFailed"])
+	})
+
+	it("waits for every open session of a playback before its keys count as failed", async () => {
+		const page = frame()
+		const { keys } = await page.keys()
+		const audio = keys.createSession()
+		const video = keys.createSession()
+		audio.statuses("internal-error")
+		expect(page.posts).toEqual([])
+		video.statuses("internal-error")
+		expect(page.reasons()).toEqual(["KeysFailed"])
+	})
+
+	// Finding 6: a session closed already, an empty response, and a refusal once a licence worked.
+	it("says nothing of InvalidStateError, an empty response, or a refusal after a licence worked", async () => {
+		const page = frame()
+		const closed = await page.play()
+		closed.request()
+		closed.isClosed = true
+		await handled(closed.update("good"))
+		const empty = await page.play()
+		empty.request()
+		await handled(empty.update(new Uint8Array(0)))
+		await page.settle()
+		expect(page.posts).toEqual([])
+		// A response the module cannot read is its refusal: Chromium tells of it as a TypeError.
+		const malformed = await page.play()
+		malformed.request()
+		await handled(malformed.update("malformed"))
+		await page.settle()
 		expect(page.reasons()).toEqual(["Refused"])
-	})
-
-	it("tells of SoundCloud's exact give-up: keys off the element, then the session closed", async () => {
-		const page = frame()
-		const session = await page.play()
-		session.request()
-		await session.element.setMediaKeys(null)
-		await session.close()
+		page.posts.length = 0
+		const working = await page.play()
+		working.request()
+		await working.update("good")
+		const next = await page.play()
+		next.request()
+		await handled(next.update("bad"))
 		await page.settle()
-		expect(page.reasons()).toEqual(["Closed"])
+		expect(page.posts).toEqual([])
 	})
 
-	it("counts keys given to an element after the session was made", async () => {
-		const page = frame()
-		const session = await page.play("com.widevine.alpha", false)
-		await session.element.setMediaKeys(session.keys)
-		session.request()
-		await session.update("bad").catch(() => {})
-		await page.settle()
-		expect(page.reasons()).toEqual(["Refused"])
-	})
-
-	it("takes no answered certificate for a licence: a refusal after it and a close still tell", async () => {
+	it("takes no answered certificate for a licence, nor a refused one for a failed licence", async () => {
 		const page = frame()
 		const session = await page.play()
 		session.request("individualization-request")
+		await handled(session.update("bad"))
 		await session.update("good")
 		session.request()
-		await session.close()
-		await page.settle()
-		expect(page.reasons()).toEqual(["Closed"])
-	})
-
-	it("watches the key systems it is given: Clear Key, for the smoke run", async () => {
-		const page = frame(["com.widevine", "org.w3.clearkey"])
-		const session = await page.play("org.w3.clearkey")
-		session.request()
-		await session.update("bad").catch(() => {})
+		await handled(session.update("bad"))
 		await page.settle()
 		expect(page.reasons()).toEqual(["Refused"])
+	})
+
+	it("says nothing of keys no element plays, and counts keys given to one after the session was made", async () => {
+		const page = frame()
+		const session = await page.play("com.widevine.alpha", false)
+		session.request()
+		await handled(session.update("bad"))
+		session.statuses("internal-error")
+		await page.settle()
+		expect(page.posts).toEqual([])
+		const later = await page.play("com.widevine.alpha", false)
+		await later.element.setMediaKeys(later.keys)
+		later.request()
+		await handled(later.update("bad"))
+		await page.settle()
+		expect(page.reasons()).toEqual(["Refused"])
+	})
+
+	it("tells once a playback", async () => {
+		const page = frame()
+		const session = await page.play()
+		session.request()
+		await handled(session.update("bad"))
+		await page.settle()
+		session.statuses("internal-error")
+		expect(page.reasons()).toEqual(["Refused"])
+	})
+
+	it("watches only Widevine, or the key systems it is given: Clear Key, for the smoke run", async () => {
+		const widevine = frame()
+		const clearKey = await widevine.play("org.w3.clearkey")
+		clearKey.request()
+		await handled(clearKey.update("bad"))
+		await widevine.settle()
+		expect(widevine.posts).toEqual([])
+		const smoke = frame(["com.widevine", "org.w3.clearkey"])
+		const session = await smoke.play("org.w3.clearkey")
+		session.request()
+		await handled(session.update("bad"))
+		await smoke.settle()
+		expect(smoke.reasons()).toEqual(["Refused"])
+	})
+
+	it("wraps the native functions as Proxies with their names, lengths and source text", () => {
+		const page = frame()
+		const wrapped = page.MediaKeys.prototype.createSession
+		expect(wrapped).not.toBe(page.natives.createSession)
+		expect(wrapped.name).toBe("createSession")
+		expect(wrapped.length).toBe(page.natives.createSession.length)
+		expect(Function.prototype.toString.call(wrapped)).toContain("[native code]")
+		expect(page.MediaKeySession.prototype.update.name).toBe("update")
+		expect(page.MediaKeySession.prototype.close.name).toBe("close")
+	})
+
+	it("gives the page a promise of its own from update, which rejects as the module's does", async () => {
+		const page = frame()
+		const session = await page.play()
+		session.request()
+		const answer = session.update("bad")
+		expect(answer).not.toBe(session.native)
+		await expect(answer).rejects.toMatchObject({ name: "NotSupportedError" })
 	})
 })

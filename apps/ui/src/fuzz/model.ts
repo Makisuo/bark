@@ -470,6 +470,7 @@ export const runModel = (actions: ReadonlyArray<Action>) => {
 						if (
 							before.overlay?._tag !== state.overlay._tag &&
 							state.overlay._tag !== "PermissionPrompt" &&
+							state.overlay._tag !== "EnginePrompt" &&
 							focused !== overlayView
 						)
 							fail(
@@ -566,7 +567,8 @@ export const runModel = (actions: ReadonlyArray<Action>) => {
 					closedOverlay =
 						before.overlay !== null &&
 						browser.state().overlay === null &&
-						before.overlay._tag !== "PermissionPrompt"
+						before.overlay._tag !== "PermissionPrompt" &&
+						before.overlay._tag !== "EnginePrompt"
 					const problems = check(action, before)
 					if (problems.length > 0)
 						return yield* new InvariantBroken({

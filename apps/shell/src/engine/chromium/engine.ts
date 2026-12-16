@@ -10,7 +10,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { installMedia } from "../media-page.ts"
 import { installSound } from "./sound-page.ts"
-import { ANSWER_WITHIN_MS, installWidevine, WIDEVINE_KEY_SYSTEMS } from "./widevine-page.ts"
+import { installWidevine, WIDEVINE_KEY_SYSTEMS } from "./widevine-page.ts"
 import type { NativeEngine } from "../portable/native.ts"
 import type { EngineHooks } from "../portable/platform.ts"
 import { chromiumDevTools } from "./devtools.ts"
@@ -130,13 +130,15 @@ const chromiumHooks: EngineHooks = {
 }
 
 /**
- * The key systems whose failures move a site to WebKit (`widevine-page.ts`): Widevine's, and those a test
- * run adds (`BARK_WIDEVINE_KEY_SYSTEMS=org.w3.clearkey`, which every Chromium has and whose licence a
- * fixture can refuse on purpose).
+ * The key systems whose failures offer WebKit (`widevine-page.ts`): Widevine's, and in a smoke run those it
+ * adds (`BARK_WIDEVINE_KEY_SYSTEMS=org.w3.clearkey`, which every Chromium has and whose licence a fixture
+ * can refuse on purpose). Anywhere else the variable is not read.
  */
 const watchedKeySystems = [
 	...WIDEVINE_KEY_SYSTEMS,
-	...(process.env.BARK_WIDEVINE_KEY_SYSTEMS ?? "").split(",").filter((keySystem) => keySystem !== ""),
+	...(process.env.BARK_TRIAL_SMOKE === "1" ? (process.env.BARK_WIDEVINE_KEY_SYSTEMS ?? "") : "")
+		.split(",")
+		.filter((keySystem) => keySystem !== ""),
 ]
 
 /**
@@ -145,7 +147,7 @@ const watchedKeySystems = [
  * world (`Runtime.addBinding`), with the binding taken before the page's own scripts run. It runs once a
  * document: `bark-chromium` runs it again in a document that came before it was installed.
  */
-const mediaScript = `(() => { const ran = Symbol.for("bark.mediaScript"); const send = window.__barkMedia; if (window[ran] || typeof send !== "function") return; window[ran] = true; const post = (channel, payload) => send(JSON.stringify({ channel, payload })); (${installSound.toString()})()(post); (${installWidevine.toString()})(${JSON.stringify(watchedKeySystems)}, ${ANSWER_WITHIN_MS})(post); (${installMedia.toString()})()(post) })()`
+const mediaScript = `(() => { const ran = Symbol.for("bark.mediaScript"); const send = window.__barkMedia; if (window[ran] || typeof send !== "function") return; window[ran] = true; const post = (channel, payload) => send(JSON.stringify({ channel, payload })); (${installSound.toString()})()(post); (${installWidevine.toString()})(${JSON.stringify(watchedKeySystems)})(post); (${installMedia.toString()})()(post) })()`
 
 /**
  * Chromium's pages: its DevTools, the site's camera, microphone and location asked of the browser, Picture

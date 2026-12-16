@@ -20,6 +20,8 @@ import { MediaAction } from "./media.ts"
 import { MenuId } from "./menu.ts"
 import {
 	Credentials,
+	EnginePromptAnswer,
+	EnginePromptId,
 	PaletteMode,
 	PermissionSetting,
 	PromptAnswer,
@@ -126,6 +128,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	AnswerPermissionPrompt: { id: PromptId, answer: PromptAnswer },
 	/** Answers the sign-in request `id` with what was typed, or cancels it with `null`. */
 	AnswerSignIn: { id: SignInId, credentials: Schema.NullOr(Credentials) },
+	/** Answers the question `id` whether to open a page in WebKit; the shell drops an answer to one gone. */
+	AnswerEnginePrompt: { id: EnginePromptId, answer: EnginePromptAnswer },
 	ToggleSiteMuted: {},
 	/** Mutes the tab, or lets it be heard again: its row's speaker, and the media player's. */
 	ToggleTabMuted: { id: TabId },

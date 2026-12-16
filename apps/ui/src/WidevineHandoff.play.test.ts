@@ -1,145 +1,338 @@
+import { type BrowserState, type EnginePromptAnswer, EnginePromptId, type TabId } from "@bark/protocol"
 import { Channel } from "@bark/protocol/channels"
 import { HtmlLocator } from "@effect/ui/html/testing"
+import { Locator } from "@effect/ui/testing"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
+import { sidebar } from "./rune/fixture.ts"
 import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
+import { mountOverlay, runPlay } from "./test-play.ts"
 
 const anchor = { x: 120, y: 20, width: 28, height: 28 }
 const engineRow = HtmlLocator.role("button", { name: /^WebKit/ })
-const toast = HtmlLocator.role("status")
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
+const prompt = HtmlLocator.role("alertdialog", { name: "Open in WebKit" })
 
-it("moves a site whose Widevine fails to WebKit, says so once, and takes it back from Site Controls", () =>
+type Browser = Parameters<Parameters<typeof withBrowserPlay>[0]>[1]
+type Memory = Parameters<Parameters<typeof withBrowserPlay>[0]>[0]["chromium"]
+
+/** What a page says on the binding: a failure's reason and the origin of the frame that saw it. */
+interface Word {
+	readonly reason: string
+	readonly origin: string
+}
+
+/** What a page in the tab says on the media player's binding, as any of its frames, or a forger, could. */
+const say = (browser: Browser, chromium: Memory, tab: TabId, payload: Word) => {
+	const page = browser.contentsOf(tab)
+	if (page === undefined) throw new Error("The tab has no page")
+	chromium.emit({ _tag: "Message", id: page.id, channel: Channel.widevine, payload })
+}
+const refused = (origin: string) => ({ reason: "Refused", origin })
+
+const engineOf = (state: BrowserState) => state.engineTrial?.current
+const asked = (browser: Browser) => browser.state().overlay?._tag === "EnginePrompt"
+
+/** Answers the question on screen as the prompt's buttons do. */
+const answer = (browser: Browser, reply: EnginePromptAnswer) => {
+	const question = browser.state().enginePrompt
+	if (question === undefined) throw new Error("Nothing is asked")
+	browser.run({ _tag: "AnswerEnginePrompt", id: question.id, answer: reply })
+}
+
+const opened = (browser: Browser, url: string, select = true) =>
+	Effect.gen(function* () {
+		const tab = browser.openTab(url, select, "Today")
+		yield* publishUntil(`${url}'s page`, () => browser.contentsOf(tab) !== undefined)
+		return tab
+	})
+
+it("asks before opening a page whose Widevine failed in WebKit, and moves nothing on a forged word", () =>
 	withBrowserPlay(
 		({ play, chromium }, browser) =>
 			Effect.gen(function* () {
-				const tab = browser.openTab("https://films.example/watch/1", true, "Today")
-				yield* publishUntil("the film's Chromium page", () => browser.contentsOf(tab) !== undefined)
-				expect(browser.state().engineTrial?.current).toBe("Chromium")
-				const failed = (payload: unknown) => {
-					const page = browser.contentsOf(tab)
-					if (page === undefined) throw new Error("The film's tab has no page")
-					chromium.emit({ _tag: "Message", id: page.id, channel: Channel.widevine, payload })
-				}
+				const tab = yield* opened(browser, "https://films.example/watch/1")
+				expect(engineOf(browser.state())).toBe("Chromium")
 
-				// What the page's own scripts could send on the binding is not a failure.
-				failed({ reason: "Nope" })
+				// What a page's own scripts send on the binding that is no failure asks nothing.
+				say(browser, chromium, tab, { reason: "Nope", origin: "https://films.example" })
 				yield* publish
-				expect(browser.state().engineTrial?.current).toBe("Chromium")
+				expect(browser.state().overlay).toBeNull()
 
-				failed({ reason: "Refused" })
-				yield* publishUntil(
-					"the move to WebKit",
-					() => browser.state().engineTrial?.current === "WebKit",
-				)
+				// A page with no protected media at all can say its Widevine failed: it is only asked about.
+				say(browser, chromium, tab, refused("https://films.example"))
+				yield* publishUntil("the question", () => asked(browser))
+				expect(engineOf(browser.state())).toBe("Chromium")
+				expect(browser.state().enginePrompt).toMatchObject({ site: "films.example", always: true })
+				yield* play.expect(prompt).toHaveText(/films\.example couldn't play in Chromium/)
+				// A click the page lures to where the card appears answers nothing at first.
+				yield* play.expect(button("Always for films.example")).toHaveAttribute("disabled")
+				yield* TestClock.adjust(500)
+				yield* play.click(button("Always for films.example"))
+				yield* publishUntil("the page in WebKit", () => engineOf(browser.state()) === "WebKit")
 				expect(browser.state().engineTrial?.siteEngine).toBe("WebKit")
 				expect(browser.state().tabs.find((each) => each.id === tab)?.url).toBe(
 					"https://films.example/watch/1",
 				)
-				yield* play.expect(toast).toHaveText(/Moved films\.example to WebKit/)
-				// It stays longer than a shortcut's toast, and then goes.
-				yield* TestClock.adjust("3 seconds")
+				yield* TestClock.adjust(1000)
 				yield* publish
-				expect(browser.state().toast?.kind).toBe("MovedToWebKit")
-				yield* TestClock.adjust("4 seconds")
-				yield* publish
-				expect(browser.state().toast).toBeNull()
+				expect(browser.state().overlay).toBeNull()
 
+				// Site Controls takes it back, and then the site keeps to Chromium without asking.
 				browser.run({ _tag: "OpenSiteControls", anchor })
 				yield* publish
 				yield* play.expect(engineRow).toHaveAttribute("aria-pressed", "true")
-				yield* play.expect(engineRow).toHaveText(/On/)
 				yield* play.click(engineRow)
 				yield* publishUntil(
-					"the move back to Chromium",
-					() => browser.state().engineTrial?.current === "Chromium",
+					"the page back in Chromium",
+					() => engineOf(browser.state()) === "Chromium",
 				)
-				yield* play.expect(engineRow).toHaveAttribute("aria-pressed", "false")
 				yield* play.keydown("document", "Escape")
+				yield* TestClock.adjust(1000)
 				yield* publish
-
-				// Taken back, the site stays in Chromium when its Widevine fails again, and nothing is said.
-				failed({ reason: "Closed" })
+				say(browser, chromium, tab, refused("https://films.example"))
 				yield* publish
 				yield* publish
-				expect(browser.state().engineTrial?.current).toBe("Chromium")
-				expect(browser.state().toast).toBeNull()
+				expect(browser.state().overlay).toBeNull()
 			}),
 		"Hybrid",
 	))
 
-it("moves nothing when a mixed site's Widevine fails", () =>
+it("opens the page once, or not now, and asks no more about the site until Bark restarts", () =>
 	withBrowserPlay(
 		({ chromium }, browser) =>
 			Effect.gen(function* () {
-				const tab = browser.openTab("https://www.youtube.com/watch?v=film", true, "Today")
-				yield* publishUntil("YouTube's Chromium page", () => browser.contentsOf(tab) !== undefined)
+				const first = yield* opened(browser, "https://music.example/track/1")
+				say(browser, chromium, first, refused("https://music.example"))
+				yield* publishUntil("the question", () => asked(browser))
+				answer(browser, "Once")
+				yield* publishUntil("the page in WebKit", () => engineOf(browser.state()) === "WebKit")
+				// Once keeps nothing: the site still opens in Chromium.
+				expect(browser.state().engineTrial?.siteEngine).toBe("Chromium")
+				const second = yield* opened(browser, "https://music.example/track/2")
+				expect(engineOf(browser.state())).toBe("Chromium")
+				say(browser, chromium, second, refused("https://music.example"))
+				yield* publishUntil("the question again", () => asked(browser))
+				answer(browser, "NotNow")
+				yield* publishUntil("no question", () => !asked(browser))
+				expect(engineOf(browser.state())).toBe("Chromium")
+				const third = yield* opened(browser, "https://music.example/track/3")
+				say(browser, chromium, third, refused("https://music.example"))
+				yield* publish
+				yield* publish
+				expect(browser.state().overlay).toBeNull()
+			}),
+		"Hybrid",
+	))
+
+it("offers a mixed site's page this time only, and goes on from where its media was", () =>
+	withBrowserPlay(
+		({ chromium, memory }, browser) =>
+			Effect.gen(function* () {
+				const tab = yield* opened(browser, "https://www.youtube.com/watch?v=film")
 				const page = browser.contentsOf(tab)
 				if (page === undefined) throw new Error("YouTube's tab has no page")
-				chromium.emit({
+				const report = {
+					title: "Film",
+					artist: "",
+					album: "",
+					artwork: null,
+					playing: false,
+					canPlay: true,
+					canPause: true,
+					canPrevious: false,
+					canNext: false,
+					position: 42,
+					duration: 6000,
+					rate: 1,
+					video: true,
+				}
+				chromium.emit({ _tag: "Message", id: page.id, channel: Channel.media, payload: report })
+				say(browser, chromium, tab, { reason: "KeysFailed", origin: "https://www.youtube.com" })
+				yield* publishUntil("the question", () => asked(browser))
+				expect(browser.state().enginePrompt).toMatchObject({ site: "youtube.com", always: false })
+				answer(browser, "Once")
+				yield* publishUntil("the page in WebKit", () => engineOf(browser.state()) === "WebKit")
+				expect(browser.state().engineTrial?.siteEngine).toBe("Chromium")
+				const inWebKit = browser.contentsOf(tab)
+				if (inWebKit === undefined) throw new Error("The tab has no page in WebKit")
+				memory.emit({
 					_tag: "Message",
-					id: page.id,
-					channel: Channel.widevine,
-					payload: { reason: "Restricted" },
+					id: inWebKit.id,
+					channel: Channel.media,
+					payload: { ...report, position: 0 },
 				})
 				yield* publish
+				expect(
+					memory.commands.some(
+						(command) =>
+							command.op === "mediaSeek" && command.id === inWebKit.id && command.value === 42,
+					),
+				).toBe(true)
+			}),
+		"Hybrid",
+	))
+
+it("keeps Always to the profile it was answered in, and the Private profile keeps nothing", () =>
+	withBrowserPlay(
+		({ chromium }, browser) =>
+			Effect.gen(function* () {
+				const first = yield* opened(browser, "https://films.example/watch/1")
+				say(browser, chromium, first, refused("https://films.example"))
+				yield* publishUntil("the question", () => asked(browser))
+				answer(browser, "Always")
+				yield* publishUntil("the page in WebKit", () => engineOf(browser.state()) === "WebKit")
+				const personal = browser.state().activeProfileId
+
+				browser.runUserAction("NewProfile", "Ui")
+				yield* publishUntil("another profile", () => browser.state().activeProfileId !== personal)
+				// The new profile's name and icon editor is over the page.
+				browser.run({ _tag: "CloseOverlay" })
 				yield* publish
+				const work = yield* opened(browser, "https://films.example/watch/work")
 				expect(browser.state().engineTrial).toMatchObject({
 					current: "Chromium",
 					siteEngine: "Chromium",
 				})
-				expect(browser.state().toast).toBeNull()
+				say(browser, chromium, work, refused("https://films.example"))
+				yield* publishUntil("the other profile's question", () => asked(browser))
+				expect(browser.state().enginePrompt?.always).toBe(true)
+				answer(browser, "NotNow")
+				yield* publish
+
+				browser.runUserAction("NewPrivateProfile", "Ui")
+				yield* publishUntil("the Private profile", () =>
+					browser.state().profiles.some((p) => p.private),
+				)
+				// It opens on its new tab palette.
+				browser.run({ _tag: "CloseOverlay" })
+				yield* publish
+				// A Private tab's page is kept from the test API: it is the last page Chromium was asked to make.
+				const pages = chromium.commands.length
+				browser.openTab("https://films.example/watch/secret", true, "Today")
+				yield* publishUntil("the private page", () =>
+					chromium.commands.slice(pages).some((command) => command.op === "create"),
+				)
+				const secret = chromium.commands.slice(pages).findLast((command) => command.op === "create")
+				if (secret?.op !== "create") throw new Error("The private tab has no page")
+				expect(engineOf(browser.state())).toBe("Chromium")
+				chromium.emit({
+					_tag: "Message",
+					id: secret.id,
+					channel: Channel.widevine,
+					payload: refused("https://films.example"),
+				})
+				yield* publishUntil("the Private profile's question", () => asked(browser))
+				expect(browser.state().enginePrompt?.always).toBe(false)
+				answer(browser, "Always")
+				yield* publishUntil(
+					"the private page in WebKit",
+					() => engineOf(browser.state()) === "WebKit",
+				)
+				// Opened this time only: the Private profile kept no choice.
+				browser.openTab("https://films.example/watch/2", true, "Today")
+				yield* publishUntil(
+					"the next private page in Chromium",
+					() => engineOf(browser.state()) === "Chromium",
+				)
+
+				browser.run({ _tag: "SelectProfile", id: personal })
+				yield* publish
+				yield* opened(browser, "https://films.example/watch/3")
+				expect(engineOf(browser.state())).toBe("WebKit")
 			}),
 		"Hybrid",
 	))
 
-it("moves a second Chromium tab of a site that already moved, without saying so again", () =>
+it("asks a tab in the background once it is shown, and waits for an overlay over it to close", () =>
 	withBrowserPlay(
-		({ play, chromium }, browser) =>
+		({ chromium }, browser) =>
 			Effect.gen(function* () {
-				const first = browser.openTab("https://music.example/track/1", true, "Today")
-				const second = browser.openTab("https://music.example/track/2", false, "Today")
-				yield* publishUntil(
-					"both Chromium pages",
-					() => browser.contentsOf(first) !== undefined && browser.contentsOf(second) !== undefined,
-				)
-				const failed = (tab: typeof first) => {
-					const page = browser.contentsOf(tab)
-					if (page === undefined) throw new Error("The tab has no page")
-					chromium.emit({
-						_tag: "Message",
-						id: page.id,
-						channel: Channel.widevine,
-						payload: { reason: "Closed" },
-					})
-				}
-				failed(first)
-				yield* publishUntil(
-					"the first tab in WebKit",
-					() => browser.state().engineTrial?.current === "WebKit",
-				)
-				expect(browser.state().toast?.kind).toBe("MovedToWebKit")
-				yield* TestClock.adjust("7 seconds")
+				const front = yield* opened(browser, "https://news.example/")
+				const behind = yield* opened(browser, "https://films.example/watch/1", false)
+				say(browser, chromium, behind, refused("https://films.example"))
 				yield* publish
-				// The second tab, still in Chromium, fails too: it goes to WebKit alone, and nothing is said.
-				browser.run({ _tag: "SelectTab", id: second })
 				yield* publish
-				expect(browser.state().engineTrial).toMatchObject({
-					current: "Chromium",
-					siteEngine: "WebKit",
-				})
-				// Site Controls says where the tab is, not where its site opens.
-				browser.run({ _tag: "OpenSiteControls", anchor })
+				expect(browser.state().overlay).toBeNull()
+				expect(browser.state().enginePrompt).toBeUndefined()
+				browser.run({ _tag: "SelectTab", id: behind })
+				yield* publishUntil("the question on the tab shown", () => asked(browser))
+				browser.run({ _tag: "SelectTab", id: front })
+				yield* publishUntil("no question over another tab", () => !asked(browser))
+
+				// A word while the find bar is over the tab waits for it to close.
+				const shown = yield* opened(browser, "https://films.example/watch/2")
+				browser.runUserAction("FindInPage", "Ui")
+				yield* publishUntil("the find bar", () => browser.state().overlay?._tag === "Find")
+				say(browser, chromium, shown, refused("https://films.example"))
 				yield* publish
-				yield* play.expect(engineRow).toHaveAttribute("aria-pressed", "false")
-				yield* play.keydown("document", "Escape")
 				yield* publish
-				failed(second)
-				yield* publishUntil(
-					"the second tab in WebKit",
-					() => browser.state().engineTrial?.current === "WebKit",
-				)
-				expect(browser.state().toast).toBeNull()
+				expect(browser.state().overlay?._tag).toBe("Find")
+				browser.run({ _tag: "CloseOverlay" })
+				yield* publishUntil("the question after the find bar", () => asked(browser))
+				expect(engineOf(browser.state())).toBe("Chromium")
 			}),
 		"Hybrid",
+	))
+
+it("asks nothing of a word from another site, or of a tab the person opened in Chromium", () =>
+	withBrowserPlay(
+		({ chromium }, browser) =>
+			Effect.gen(function* () {
+				const tab = yield* opened(browser, "https://films.example/watch/1")
+				// A frame of another site, or a word that comes after the tab left the site.
+				say(browser, chromium, tab, refused("https://ads.example"))
+				browser.run({ _tag: "NavigateTab", id: tab, input: "https://news.example/" })
+				yield* publishUntil(
+					"the tab on another site",
+					() =>
+						browser.state().tabs.find((each) => each.id === tab)?.url === "https://news.example/",
+				)
+				say(browser, chromium, tab, refused("https://films.example"))
+				yield* publish
+				yield* publish
+				expect(browser.state().overlay).toBeNull()
+
+				// Netflix opens in WebKit; the person puts this tab in Chromium on purpose.
+				const netflix = browser.openTab("https://www.netflix.com/watch/1", true, "Today")
+				yield* publishUntil("Netflix in WebKit", () => engineOf(browser.state()) === "WebKit")
+				browser.runUserAction("OpenInOtherEngine", "Ui")
+				yield* publishUntil("Netflix in Chromium", () => engineOf(browser.state()) === "Chromium")
+				say(browser, chromium, netflix, refused("https://www.netflix.com"))
+				yield* publish
+				yield* publish
+				expect(browser.state().overlay).toBeNull()
+			}),
+		"Hybrid",
+	))
+
+it("names the extensions that won't run in WebKit, and offers a mixed site this time only", () =>
+	runPlay(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mountOverlay
+			const asking = (staying: ReadonlyArray<string>, always = false): BrowserState => ({
+				...sidebar(1),
+				overlay: { _tag: "EnginePrompt" },
+				enginePrompt: { id: EnginePromptId.make("1"), site: "youtube.com", always, staying },
+			})
+			const frame = Locator.text("won't run there", { exact: false })
+			yield* shell.state(asking([]))
+			yield* play.expect(prompt).toHaveText(/youtube\.com couldn't play in Chromium/)
+			yield* play.expect(frame).toBeAbsent()
+			yield* play.expect(button(/^Always for/)).toBeAbsent()
+			yield* shell.state(asking(["1Password"]))
+			yield* play.expect(frame).toHaveText("1Password won't run there.")
+			yield* shell.state(asking(["1Password", "Grammarly"]))
+			yield* play.expect(frame).toHaveText("1Password and Grammarly won't run there.")
+			yield* shell.state(asking(["1Password", "Grammarly", "Honey", "Wappalyzer"], true))
+			yield* play.expect(frame).toHaveText("1Password, Grammarly and 2 more won't run there.")
+			yield* play.expect(button("Always for youtube.com")).toExist()
+			// Not Now, which opens nothing, is answered with Escape before the card's buttons are armed.
+			yield* play.expect(button("Not Now")).toHaveAttribute("disabled")
+			yield* play.keydown("document", "Escape")
+			expect(shell.sent).toEqual([
+				{ _tag: "AnswerEnginePrompt", id: EnginePromptId.make("1"), answer: "NotNow" },
+			])
+		}),
 	))

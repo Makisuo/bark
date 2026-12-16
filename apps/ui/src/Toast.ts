@@ -35,7 +35,7 @@ const ToastDef = Html.component({ name: "Toast", model: ToastModel, message: Toa
 type H = Component.Helper<typeof ToastDef>
 
 /** What a toast says, and its glyph; a Little Arc's toolbar says the same (`LittleArc.ts`). */
-export const wordsOf = ({ kind, zoom, site }: ToastState): { readonly glyph: Glyph; readonly text: string } =>
+export const wordsOf = ({ kind, zoom }: ToastState): { readonly glyph: Glyph; readonly text: string } =>
 	Match.value(kind).pipe(
 		Match.when("OpeningChromium", () => ({ glyph: "expand" as const, text: "Opening in Chromium…" })),
 		Match.when("OpeningWebKit", () => ({ glyph: "expand" as const, text: "Opening in WebKit…" })),
@@ -48,11 +48,6 @@ export const wordsOf = ({ kind, zoom, site }: ToastState): { readonly glyph: Gly
 		Match.when("ClearedCache", () => ({ glyph: "clear" as const, text: "Cleared Cache" })),
 		Match.when("SentFeedback", () => ({ glyph: "chat" as const, text: "Thanks, Feedback Sent" })),
 		Match.when("Zoomed", () => ({ glyph: "zoom" as const, text: `${zoom ?? 100}%` })),
-		Match.when("MovedToWebKit", () => ({
-			glyph: "switch" as const,
-			// Short, to fit the pill: Site Controls says the rest.
-			text: `Moved ${site ?? "this site"} to WebKit`,
-		})),
 		Match.when("WindowFailed", () => ({
 			glyph: "reload" as const,
 			text: "Something went wrong. Restart Bark to fix it",

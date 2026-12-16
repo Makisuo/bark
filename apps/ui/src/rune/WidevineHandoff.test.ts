@@ -5,10 +5,10 @@ import { runeFlow, waitForPatch } from "./flow.ts"
 
 const anchor = { x: 1120, y: 12, width: 28, height: 28 }
 
-// The whole move as the Rune host draws it: the film's page in Chromium, its Widevine failing, the tab in
-// WebKit with the toast, and Site Controls' WebKit row taking the site back. Each picture waits for what
-// it shows to be drawn.
-it("moves a site whose Widevine fails to WebKit and takes it back from Site Controls", () =>
+// The whole handoff as the Rune host draws it: the film's page in Chromium, its Widevine failing and the
+// tab asking whether to open it in WebKit, the page in WebKit once answered Always, and Site Controls'
+// WebKit row taking the site back. Each picture waits for what it shows to be drawn.
+it("asks to open a site whose Widevine fails in WebKit, and takes it back from Site Controls", () =>
 	runeFlow(
 		({ browser, chromium, shell, capture, click, control }) =>
 			Effect.gen(function* () {
@@ -29,25 +29,29 @@ it("moves a site whose Widevine fails to WebKit and takes it back from Site Cont
 					_tag: "Message",
 					id: page.id,
 					channel: Channel.widevine,
-					payload: { reason: "Refused" },
+					payload: { reason: "Refused", origin: "https://films.example" },
 				})
+				yield* waitForPatch(() => expect(browser.state().overlay?._tag).toBe("EnginePrompt"))
+				expect(browser.state().engineTrial?.current).toBe("Chromium")
+				yield* control("Always for films.example")
+				// Its buttons answer once the card has been up long enough to be read.
+				yield* Effect.sleep("600 millis")
+				capture("widevine-2-asked")
+				yield* click("Always for films.example")
 				yield* waitForPatch(() => {
 					expect(browser.state().engineTrial?.current).toBe("WebKit")
-					expect(browser.state().toast).toMatchObject({
-						kind: "MovedToWebKit",
-						site: "films.example",
-					})
+					expect(browser.state().overlay).toBeNull()
 				})
 				yield* drawn
-				capture("widevine-2-moved")
+				capture("widevine-3-webkit")
 				browser.run({ _tag: "OpenSiteControls", anchor })
 				yield* waitForPatch(() => expect(browser.state().overlay?._tag).toBe("SiteControls"))
 				yield* control("WebKit On")
-				capture("widevine-3-site-controls-on")
+				capture("widevine-4-site-controls-on")
 				yield* click("WebKit On")
 				yield* waitForPatch(() => expect(browser.state().engineTrial?.current).toBe("Chromium"))
 				yield* control("WebKit Off")
-				capture("widevine-4-site-controls-off")
+				capture("widevine-5-site-controls-off")
 			}),
 		{ engines: ["Chromium", "WebKit"] },
 	))

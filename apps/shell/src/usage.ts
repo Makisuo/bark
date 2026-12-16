@@ -52,6 +52,7 @@ const COUNTED = {
 	SubmitFeedback: true,
 	SetSitePermission: true,
 	AnswerPermissionPrompt: true,
+	AnswerEnginePrompt: true,
 	AnswerSignIn: false,
 	ToggleSiteMuted: true,
 	ToggleTabMuted: true,

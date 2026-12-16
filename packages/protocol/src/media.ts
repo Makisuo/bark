@@ -45,13 +45,16 @@ export const MediaReport = Schema.Struct({
 export type MediaReport = typeof MediaReport.Type
 
 /**
- * How Widevine failed in a frame of a Chromium page, once its keys went to a media element: its licence was
- * refused (`Refused`), every key came back unusable (`Restricted`), a licence request went unanswered
- * (`Unanswered`), or the page closed the session before any licence worked there (`Closed`).
+ * How Widevine's module failed a playback in a frame of a Chromium page, once its keys went to a media
+ * element: it refused the licence before any licence worked in the frame (`Refused`), or every key of every
+ * open session of the playback came back `internal-error` (`KeysFailed`).
  */
-export const WidevineFailureReason = Schema.Literals(["Refused", "Restricted", "Unanswered", "Closed"])
+export const WidevineFailureReason = Schema.Literals(["Refused", "KeysFailed"])
 export type WidevineFailureReason = typeof WidevineFailureReason.Type
 
-/** A Chromium page's word that its Widevine failed (`widevine-page.ts`), on `Channel.widevine`. */
-export const WidevineFailure = Schema.Struct({ reason: WidevineFailureReason })
+/**
+ * A Chromium page's word that its Widevine failed (`widevine-page.ts`), on `Channel.widevine`, with the
+ * origin of the frame that says so. Any page can say it: the shell only ever asks the person.
+ */
+export const WidevineFailure = Schema.Struct({ reason: WidevineFailureReason, origin: Schema.String })
 export type WidevineFailure = typeof WidevineFailure.Type

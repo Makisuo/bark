@@ -143,6 +143,11 @@ export const Overlay = Schema.TaggedUnion({
 	/** A site's or a proxy's request to sign in, under the address bar; `BrowserState.signIn` says who asks. */
 	SignIn: {},
 	/**
+	 * Whether to open a page whose protected media failed in Chromium in WebKit, under the address bar;
+	 * `BrowserState.enginePrompt` says for which site.
+	 */
+	EnginePrompt: {},
+	/**
 	 * A tab is being dragged from the sidebar, and the page's edges take it into Split View. Unlike the
 	 * others it covers only the page, not the sidebar where the drag may still land, and it never has the
 	 * keyboard. It goes at once when the drag ends.
@@ -221,6 +226,34 @@ export const SignInPrompt = Schema.Struct({
 export type SignInPrompt = typeof SignInPrompt.Type
 
 export const Credentials = Schema.Struct({ username: Schema.String, password: Schema.String })
+
+export const EnginePromptId = Schema.String.pipe(Schema.brand("EnginePromptId"))
+export type EnginePromptId = typeof EnginePromptId.Type
+
+/**
+ * The shown tab's protected media failed in Chromium (`widevine-page.ts`), and the shell asks whether to
+ * open the page in WebKit, whose FairPlay may play it.
+ */
+export const EnginePrompt = Schema.Struct({
+	id: EnginePromptId,
+	/** The site as the prompt names it, and as Always keeps it. */
+	site: Schema.String,
+	/**
+	 * Whether Always is offered: not in the Private profile, which keeps nothing, nor for a site whose other
+	 * pages play in Chromium (YouTube), nor for one that opens in WebKit already.
+	 */
+	always: Schema.Boolean,
+	/** The profile's extensions that do not run on WebKit pages, by name, which the prompt warns of. */
+	staying: Schema.Array(Schema.String),
+})
+export type EnginePrompt = typeof EnginePrompt.Type
+
+/**
+ * How the person answered: open this page in WebKit (`Once`), and the site's pages from now on in this
+ * profile (`Always`), or neither, and do not ask again for the site until Bark restarts (`NotNow`).
+ */
+export const EnginePromptAnswer = Schema.Literals(["Once", "Always", "NotNow"])
+export type EnginePromptAnswer = typeof EnginePromptAnswer.Type
 export type Credentials = typeof Credentials.Type
 
 const PERMISSION_WISHES = {

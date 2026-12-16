@@ -67,7 +67,7 @@ function play(answer) {
 			session.addEventListener("message", () => {
 				if (answer === "close") return v.setMediaKeys(null).then(() => session.close()).then(() => done("closed"))
 				if (!(answer in licences)) return done("asked")
-				session.update(new TextEncoder().encode(licences[answer])).then(() => done("licensed"), () => done("refused"))
+				session.update(new TextEncoder().encode(licences[answer])).then(() => done("licensed"), (error) => done("refused " + error.name))
 			})
 			session.generateRequest("keyids", new TextEncoder().encode(JSON.stringify({ kids: [kid] })))
 				.catch((error) => done("no request " + error.name))

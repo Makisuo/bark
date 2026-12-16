@@ -462,7 +462,7 @@ export function popoverStyle(
 
 	if (has("prompt-text")) Object.assign(a, { rich: "1", anywhere: "1" })
 	if (n.tag === "strong" && parent?.has("prompt-text")) a.weight = "700"
-	if (has("prompt-buttons")) a.columns = has("two") ? "2" : "3"
+	if (has("prompt-buttons")) a.columns = has("one") ? "1" : has("two") ? "2" : "3"
 	if (has("prompt-button") && has("primary")) {
 		Object.assign(a, { fill: "on", color: "on-glyph" })
 		delete a.hover

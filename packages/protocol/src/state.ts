@@ -15,7 +15,7 @@ import { AddressBarPlace } from "./sidebar.ts"
 import { ModView } from "./mod.ts"
 import { LiveFolder } from "./live-folders.ts"
 import { OpenMenu } from "./menu.ts"
-import { Overlay, PaletteMode, PermissionPrompt, SignInPrompt, Site } from "./site.ts"
+import { EnginePrompt, Overlay, PaletteMode, PermissionPrompt, SignInPrompt, Site } from "./site.ts"
 import { Scheme, Theme, ThemeId, WindowTranslucency } from "./theme.ts"
 import { TabId } from "./tab-id.ts"
 import { Toast } from "./toast.ts"
@@ -145,6 +145,12 @@ export const BrowserState = Schema.Struct({
 	 * `SignIn` overlay for it, before any permission prompt: the page shows nothing until it is answered.
 	 */
 	signIn: Schema.NullOr(SignInPrompt),
+	/**
+	 * The shown tab's question whether to open its page in WebKit, once its protected media failed in
+	 * Chromium; absent when it has none. The shell opens the `EnginePrompt` overlay for it when nothing
+	 * else is over the page.
+	 */
+	enginePrompt: Schema.optionalKey(EnginePrompt),
 	/** Present on a host that lacks some of what the UI offers, naming each (`HostFeature`). */
 	unsupported: Schema.optionalKey(Schema.Array(HostFeature)),
 	/**
