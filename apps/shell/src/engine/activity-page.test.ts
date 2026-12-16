@@ -54,7 +54,7 @@ const page = (top = true) => {
 	}
 	const location = { href: "https://mail.example/compose" }
 	const document = {
-		pictureInPictureElement: null as object | null,
+		pictureInPictureElement: null as object | null | undefined,
 		addEventListener: (type: string, listener: (event: unknown) => void) =>
 			listeners.set(type, [...(listeners.get(type) ?? []), listener]),
 	}
@@ -183,6 +183,13 @@ describe("the page's activity, as the shell asks it before a tab sleeps", () => 
 		const tab = page()
 		tab.document.pictureInPictureElement = {}
 		expect(tab.ask()).toEqual(["PictureInPicture"])
+	})
+
+	// WebKit's views have neither Picture in Picture API: absent says nothing, or no page would sleep.
+	it("takes a browser without Picture in Picture for a page not in it", () => {
+		const tab = page()
+		tab.document.pictureInPictureElement = undefined
+		expect(tab.ask()).toEqual([])
 	})
 
 	it("watches nothing in a frame inside the page, which is not asked", () => {

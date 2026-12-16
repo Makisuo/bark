@@ -1,4 +1,4 @@
-import { Deferred, Effect, Match, Option, Schema } from "effect"
+import { Deferred, Effect, type Fiber, Match, Option, Schema } from "effect"
 import { MediaAction, PageUse } from "@bark/protocol"
 import { Channel } from "@bark/protocol/channels"
 import {
@@ -166,10 +166,14 @@ export const makeView = (
 		Deferred.doneUnsafe(loaded, Effect.void)
 		bus.emit(PageEvent.StoppedLoading())
 	}
+	/** The page's "Leave site?" being asked of its owner (`Leave`), which ends with the page. */
+	let leaving: Fiber.Fiber<void> | undefined
 	/** The shell let the page go; with `unload`, the host first lets it run its `unload` (`PageClose`). */
 	const close = (unload = false) => {
 		if (closed) return
 		closed = true
+		leaving?.interruptUnsafe()
+		leaving = undefined
 		loading = false
 		Deferred.doneUnsafe(disposed, Effect.fail(new ViewFailed({ cause: "Page closed" })))
 		queued.length = 0
@@ -564,7 +568,8 @@ export const makeView = (
 				const ask = handlers.beforeUnload
 				const answer = (value: boolean) => send({ op: "leave", id, serial, value })
 				if (ask === undefined) return answer(false)
-				Effect.runFork(Effect.map(ask(), answer))
+				leaving?.interruptUnsafe()
+				leaving = Effect.runFork(Effect.map(ask(), answer))
 			},
 			Unresponsive: () => bus.emit(PageEvent.Unresponsive()),
 			Responsive: () => bus.emit(PageEvent.Responsive()),

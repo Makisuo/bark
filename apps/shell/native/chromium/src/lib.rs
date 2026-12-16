@@ -589,6 +589,9 @@ struct State {
     /// shell's id the page had and its view: kept, on a blank page, until their downloads end
     /// (`unpark`), as Chromium stops telling of a download once the browser it came from is gone.
     parked: HashMap<i32, (i64, Browser, Container)>,
+    /// Browsers running their `unload` as they close (`dispose` with `unload`), by CEF's identifier, until
+    /// they are gone or have had `UNLOAD_GIVE_UP_MS`: closed at once if Chromium shuts down first.
+    unloading: HashMap<i32, Browser>,
     /// The dialogs pages wait on, by the token Swift answers with, with the page that showed each.
     #[cfg(target_os = "macos")]
     dialogs: HashMap<u64, (i64, JsdialogCallback)>,
@@ -689,6 +692,18 @@ pub fn shutdown() {
     let parked: Vec<i32> = with(|state| state.parked.keys().copied().collect()).unwrap_or_default();
     for key in parked {
         unpark(key, true);
+    }
+    // No run loop turns for their time to be up: those still running their `unload` close now.
+    let unloading: Vec<(i32, Option<Container>)> = with(|state| {
+        state
+            .unloading
+            .keys()
+            .map(|key| (*key, state.closing.get(key).and_then(|(_, container)| *container)))
+            .collect()
+    })
+    .unwrap_or_default();
+    for (key, container) in unloading {
+        give_up_unloading(key, container);
     }
     extensions::shutdown();
     let sweepers: Vec<i64> =
@@ -1240,25 +1255,32 @@ fn dispose(id: i64, unload: bool) {
             } else if unload {
                 // It runs its `beforeunload` and `unload`, and its view goes once Chromium closes it
                 // (`do_close`), or once it has had its time.
+                with(|state| state.unloading.insert(key, page.browser.clone()));
                 if let Some(host) = page.browser.host() {
                     host.close_browser(0);
                 }
-                let (browser, container) = (page.browser.clone(), page.container);
-                later(
-                    UNLOAD_GIVE_UP_MS,
-                    Box::new(move || {
-                        let open = with(|state| state.closing.contains_key(&key)).unwrap_or(false);
-                        if open {
-                            close(&browser, key, Some(container));
-                        }
-                    }),
-                );
+                let container = page.container;
+                // Only the key is kept meanwhile: a browser gone sooner is not held on to.
+                later(UNLOAD_GIVE_UP_MS, Box::new(move || give_up_unloading(key, Some(container))));
             } else {
                 // Its view goes, which ends the browser whether or not Chromium asks (`do_close`).
                 close(&page.browser, key, Some(page.container));
             }
         }
         None => {}
+    }
+}
+
+/// The browser `key` had its time to run its `unload` (`dispose`), or Chromium shuts down: it closes now,
+/// if it is still closing.
+fn give_up_unloading(key: i32, container: Option<Container>) {
+    let browser = with(|state| {
+        let browser = state.unloading.remove(&key)?;
+        state.closing.contains_key(&key).then_some(browser)
+    })
+    .flatten();
+    if let Some(browser) = browser {
+        close(&browser, key, container);
     }
 }
 
@@ -4102,8 +4124,13 @@ wrap_life_span_handler! {
             let key = browser.identifier();
             let gone = with(|state| {
                 state.starting.retain(|(at, _)| *at != key);
+                state.unloading.remove(&key);
                 if let Some((id, container)) = state.closing.remove(&key) {
                     return Some((id, container, false));
+                }
+                // Kept for its downloads, and gone by itself (its page closed itself as it unloaded).
+                if let Some((id, _, container)) = state.parked.remove(&key) {
+                    return Some((id, Some(container), false));
                 }
                 // Gone without the shell letting it go.
                 let id = state.ids.remove(&key)?;
@@ -4244,7 +4271,11 @@ wrap_jsdialog_handler! {
             let Some(callback) = callback else { return 0 };
             // A page the shell let go runs its `unload` (`dispose`): it leaves, without asking, as Cra's does.
             let key = browser.as_ref().map(|browser| browser.identifier());
-            let let_go = with(|state| key.is_some_and(|key| state.closing.contains_key(&key))).unwrap_or(false);
+            // So does one kept for its downloads (`parked`), whose page goes for a blank one.
+            let let_go = with(|state| {
+                key.is_some_and(|key| state.closing.contains_key(&key) || state.parked.contains_key(&key))
+            })
+            .unwrap_or(false);
             if let_go {
                 callback.cont(1, Some(&CefString::from("")));
                 return 1;
@@ -4268,6 +4299,16 @@ wrap_jsdialog_handler! {
                 #[cfg(target_os = "macos")]
                 forget_dialogs(id);
                 forget_agent_dialogs(id);
+                // Chromium took its "Leave site?" away: the shell's answer settles nothing, and the page
+                // is no longer closing as a person closes it.
+                with(|state| {
+                    state.questions.retain(|_, (page, question)| {
+                        *page != id || !matches!(question, Question::Leave(_))
+                    });
+                    if let Some(page) = state.pages.get_mut(&id) {
+                        page.trying_close = false;
+                    }
+                });
             }
         }
     }
@@ -4711,6 +4752,10 @@ wrap_download_handler! {
                 Err(item) => {
                     if let Some(item) = item {
                         item.cancel();
+                    }
+                    // A browser kept for this download alone has nothing left to keep it.
+                    if let Some(browser) = browser {
+                        unpark(browser, false);
                     }
                     return 1;
                 }

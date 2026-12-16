@@ -20,7 +20,7 @@ import {
 type PageEvent = Extract<Event, { _tag: "Start" | "Commit" | "Crash" | "Failed" | "Certificate" }>
 type PageCapabilities = Pick<
 	PageTransportDefinition,
-	"isolatedWorlds" | "features" | "keepsPages" | "drive" | "automates"
+	"isolatedWorlds" | "features" | "keepsPages" | "drive" | "automates" | "asksToLeave"
 >
 
 /**

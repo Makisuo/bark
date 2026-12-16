@@ -106,6 +106,10 @@ export const makeQuit = Effect.fnUntraced(function* ({
 		if (pagesWent || tearingDown() || !hasLivePages()) return true
 		if (lettingPagesGo) return false
 		lettingPagesGo = true
+		// Pages that all went at once (none had anything to run) let this quit go on: a quit from within the
+		// guard would be a second one inside the first.
+		let within = true
+		let wentNow = false
 		void runFork(
 			letPagesGo.pipe(
 				Effect.map((went) => {
@@ -114,13 +118,15 @@ export const makeQuit = Effect.fnUntraced(function* ({
 						return
 					}
 					pagesWent = true
-					desktop.quit()
+					if (within) wentNow = true
+					else desktop.quit()
 				}),
 				Effect.ensuring(Effect.sync(() => (lettingPagesGo = false))),
 				Effect.withSpan("Browser.guardPages"),
 			),
 		)
-		return false
+		within = false
+		return wentNow
 	}
 
 	/**

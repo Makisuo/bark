@@ -680,12 +680,13 @@ page asks and `Close` when the page agrees, and the shell answers `leave`. On CE
 `close_browser(0)`, and `on_before_unload_dialog` turns the page's question into `Leave` instead of the
 sheet. A page that does not close within five seconds of `dispose` with `unload` is closed by force.
 The shell gives the page three seconds after the user's answer. Quit runs the same path for every live
-page (`letPagesGo` in [`quit.ts`](../apps/shell/src/quit.ts)) before the downloads question, and
-answering Stay calls the quit off.
+page (`letPagesGo` in [`quit.ts`](../apps/shell/src/quit.ts)) after the downloads question, and waits
+for a tab that was already closing; answering Stay to any page calls the quit off. A page that closes
+while its question waits has the question withdrawn (`Leave` ends with the page).
 
 A CEF browser that is downloading a file when its tab closes is parked: it loads `about:blank`, stays out
 of the window, and closes when the download ends or Bark quits, so the download keeps reporting progress
-and its file is renamed from `.partial` when it completes.
+and its file is renamed from `.part` when it completes.
 
 CEF reports a renderer that stops responding through `on_render_process_unresponsive`. The host emits
 `Unresponsive` and keeps the callback; the shell asks Wait or Kill Page and answers with `hang`
@@ -695,9 +696,10 @@ Bark's CDP session for the media script is such a client, so the [Chromium patch
 adds `DevToolsAgentHostClient::MayPauseRenderer`, which `CefDevToolsController` answers false. It takes
 effect with the next CEF build; an open DevTools window still suppresses the question.
 
-WebKit's `dispose` hides a view in or entering full screen or Picture in Picture and waits up to five
+WebKit's `dispose` hides a view that is in, entering or leaving full screen and waits up to five
 seconds for it to settle before removing it (`FullscreenClose`), because removing a DRM view mid
-transition crashes WebKit. On macOS 15, `closeAllMediaPresentations` keeps no reference to its completion
+transition crashes WebKit; a full screen one is first asked to close its media presentations, and its
+window is not restacked meanwhile (`holdsStack`). On macOS 15, `closeAllMediaPresentations` keeps no reference to its completion
 block, so Bark passes a block that lives for the whole process.
 
 Hosts may provide `Page.freezing` if

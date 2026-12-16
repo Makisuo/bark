@@ -3,6 +3,7 @@ import { Effect, Fiber } from "effect"
 import { constVoid } from "effect/Function"
 import { TestClock } from "effect/testing"
 import { expect, expectTypeOf, it } from "vitest"
+import { chromium } from "../chromium/engine.ts"
 import { nativeLine, type NativeEngine } from "./native.ts"
 import type { Event } from "./transport.ts"
 
@@ -29,6 +30,12 @@ it("keeps an engine's own capabilities and error codes", () => {
 	// An untagged line is the host's, never a page's.
 	host.receive(JSON.stringify(failure))
 	expect(heard).toEqual([failure])
+})
+
+// Without it a close drops the page, and neither beforeunload nor unload runs (`PageClose`).
+it("lets Chromium's pages run beforeunload and unload as they close", () => {
+	expect(onLine(chromium, constVoid).transport.asksToLeave).toBe(true)
+	expect(onLine(minimal, constVoid).transport.asksToLeave).toBeUndefined()
 })
 
 it("keeps privileged UI traffic off the native pipe, even for an existing UI id", () => {

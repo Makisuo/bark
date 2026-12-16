@@ -3294,7 +3294,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const closeAsking = (id: TabId, reopenable: boolean) => {
 			const open = tabs.get(id)
-			if (open === undefined || unloading.has(id)) return
+			if (open === undefined || unloading.has(id) || leavingForQuit.has(id)) return
 			const keeps = !pendingSwitches.has(open) && keepsPlace(id)
 			const contents = live(open)
 			if (contents === undefined) return keeps ? rest(open) : close(id, reopenable)
@@ -3324,6 +3324,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Ends a close its page let go of: a Favorite or Pinned tab rests, any other is closed. */
 		const finishClosing = (id: TabId) => {
+			settleClosing(id, true)
 			const open = tabs.get(id)
 			const resume = open && pendingSwitches.get(open)
 			if (open && resume) {
@@ -3425,7 +3426,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const askToLeave = (open: OpenTab) =>
 			leaveQuestions.withPermits(1)(
 				Effect.gen(function* () {
-					if (quitCalledOff && leavingForQuit.has(open.id)) return false
+					// Its tab closed, or its page went, while another page asked: nothing is left to ask about.
+					if (tabs.get(open.id) !== open || live(open) === undefined) return true
+					if (quitCalledOff && (leavingForQuit.has(open.id) || closingWaits.has(open.id)))
+						return false
 					if (!isShown(open.id) && !tearingDown()) select(open.id)
 					window.show()
 					const button = yield* desktop.ask(window, {
@@ -3439,6 +3443,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					return button === 0
 				}),
 			)
+
+		/**
+		 * What a quit waits on of a tab that was already closing as it began (`closeAsking`): `true` once the
+		 * tab closed, `false` if its page asked and the person said Stay.
+		 */
+		const closingWaits = new Map<TabId, Deferred.Deferred<boolean>>()
+		const settleClosing = (id: TabId, went: boolean) => {
+			const wait = closingWaits.get(id)
+			if (wait === undefined) return
+			closingWaits.delete(id)
+			Deferred.doneUnsafe(wait, Exit.succeed(went))
+		}
 
 		/**
 		 * The tabs whose page is going as Bark quits (`letPagesGoForQuit`), each with what says whether it went
@@ -3476,7 +3492,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const letPagesGoForQuit: Effect.Effect<boolean> = Effect.suspend(() => {
 			quitCalledOff = false
 			const pages = [...tabs.values()].filter(
-				(open) => live(open) !== undefined && !unloading.has(open.id) && !leavingForQuit.has(open.id),
+				(open) => live(open) !== undefined && !leavingForQuit.has(open.id),
 			)
 			return Effect.forEach(
 				pages,
@@ -3484,6 +3500,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					Effect.suspend(() => {
 						const contents = live(open)
 						if (contents === undefined) return Effect.succeed(true)
+						// Closing already, perhaps asking "Leave site?": the quit waits for that close.
+						if (unloading.has(open.id)) {
+							const wait = closingWaits.get(open.id) ?? Deferred.makeUnsafe<boolean>()
+							closingWaits.set(open.id, wait)
+							return Deferred.await(wait)
+						}
 						const went = Deferred.makeUnsafe<boolean>()
 						// Kept now, while the page can still say where it is: it sleeps once it has gone (`sleep`).
 						open.url = urlOf(open)
@@ -3574,7 +3596,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * a renderer reloads the page in a new one instead.
 		 */
 		const askAboutHang = (open: OpenTab, contents: Page) => {
-			if (hangQuestions.has(open.id) || !isShown(open.id) || tearingDown()) return
+			if (hangQuestions.has(open.id) || tearingDown()) return
+			// Gone from screen as it hung: Chromium is told to wait, and asks again if input finds it still stuck.
+			if (!isShown(open.id)) return contents.answerHang?.("Wait")
 			const title = titleOf(open)
 			const kills = contents.answerHang !== undefined
 			const question = desktop
@@ -3616,6 +3640,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (tearingDown()) return
 			const open = tabs.get(id)
 			if (open === undefined) return
+			settleClosing(id, true)
 			unloading.get(id)?.interruptUnsafe()
 			unloading.delete(id)
 			resting.delete(id)
@@ -4795,6 +4820,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							return true
 						}
 						// Stay: a close waiting on the page is called off, and so is a quit.
+						if (closingWaits.has(open.id)) {
+							quitCalledOff = true
+							settleClosing(open.id, false)
+						}
 						unloading.delete(open.id)
 						resting.delete(open.id)
 						pendingSwitches.delete(open)
@@ -5493,6 +5522,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const closePage = (open: OpenTab) => {
 			const { view, contents, watcher } = open
 			if (view === null || contents === null) return
+			// A page that goes while Bark quits has gone, however it went.
+			const leaving = leavingForQuit.get(open.id)
+			if (leaving !== undefined) {
+				leavingForQuit.delete(open.id)
+				leaving.deadline?.interruptUnsafe()
+				Deferred.doneUnsafe(leaving.went, Exit.succeed(true))
+			}
 			open.view = null
 			open.contents = null
 			open.watcher = null
@@ -5572,6 +5608,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					permissionsFor(open.profile.decisions, originOf(page.url())).Notifications === "Allow",
 			})
 
+		/** What keeps a tab from the Archive: not what only keeps its page from sleeping for now (its load). */
+		const keepsFromArchive = (reason: AwakeReason) => reason !== "Loading" && reason !== "Waking"
+
 		/** The tabs whose page is being asked what it is in the middle of (`askToLetGo`). */
 		const askingToLetGo = new Set<TabId>()
 
@@ -5582,11 +5621,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * for a while (`REFUSAL_BACKOFF`); any other is let go (`then`), unless it came on screen, or started
 		 * to be in use as the browser knows it, while it answered.
 		 */
-		const askToLetGo = (open: OpenTab, then: () => void) => {
+		const askToLetGo = (
+			open: OpenTab,
+			then: () => void,
+			keeps: (reason: AwakeReason) => boolean = () => true,
+		) => {
 			const contents = live(open)
 			if (contents === undefined || askingToLetGo.has(open.id)) return
 			const letGo = () => {
-				if (live(open) !== contents || isShown(open.id) || awakeOf(open, contents).length > 0) return
+				if (live(open) !== contents || isShown(open.id) || awakeOf(open, contents).some(keeps)) return
 				then()
 			}
 			if (contents.inUse === undefined) return letGo()
@@ -5595,10 +5638,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				contents.inUse.pipe(
 					Effect.option,
 					Effect.map((answer) => {
-						askingToLetGo.delete(open.id)
 						if (refusal(Option.getOrUndefined(answer)).length === 0) return letGo()
-						open.refusedAt = clock.currentTimeMillisUnsafe()
+						// A page that went meanwhile refused nothing.
+						if (live(open) === contents) open.refusedAt = clock.currentTimeMillisUnsafe()
 					}),
+					Effect.ensuring(Effect.sync(() => askingToLetGo.delete(open.id))),
 					Effect.withSpan("Browser.askToLetGo"),
 				),
 			)
@@ -5726,11 +5770,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					const refused = open.refusedAt !== null && now - open.refusedAt < REFUSAL_BACKOFF
 					// What only keeps a page from sleeping for now (its load) does not keep its tab from the Archive.
 					const busy =
-						refused ||
-						(contents !== undefined &&
-							awakeOf(open, contents).some(
-								(reason) => reason !== "Loading" && reason !== "Waking",
-							))
+						refused || (contents !== undefined && awakeOf(open, contents).some(keepsFromArchive))
 					const current = shown.has(id)
 					return archivable({ zone, current, busy, lastShown: open.lastShown }, after, now)
 						? [id]
@@ -5741,7 +5781,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					const open = tabs.get(id)
 					if (open === undefined) continue
 					if (live(open) === undefined) archive(owner, [id], "Archived", false)
-					else askToLetGo(open, () => archive(owner, [id], "Archived", false))
+					else askToLetGo(open, () => archive(owner, [id], "Archived", false), keepsFromArchive)
 				}
 			}
 		}

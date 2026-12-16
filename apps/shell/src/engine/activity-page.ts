@@ -153,9 +153,9 @@ export const installActivity = () => () => {
 
 	/** A video of the page's in Picture in Picture, or a document of its in a floating window. */
 	const picturing = () =>
-		document.pictureInPictureElement !== null ||
-		// WebKit has no Document Picture-in-Picture.
-		("documentPictureInPicture" in window && window.documentPictureInPicture.window !== null)
+		// Either is absent where the browser lacks it (WebKit's views lack both): absent is not in use.
+		document.pictureInPictureElement != null ||
+		("documentPictureInPicture" in window && window.documentPictureInPicture?.window != null)
 
 	Object.defineProperty(window, key, {
 		value: () => {

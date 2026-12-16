@@ -72,7 +72,7 @@ that saves or signs out on unload does so. Quitting asks the same of each such p
 it first: Stay calls the quit off and leaves Bark as it was, and Leave lets the quit continue. A page
 that does not finish unloading within three seconds is closed anyway.
 
-When a page stops responding, Bark asks whether to wait or to kill the page (on WebKit, to reload it).
+When a Chromium page stops responding while you look at it, Bark asks whether to wait or to kill the page.
 Waiting asks again if the page is still stuck later.
 
 The shell sends the UI the browser's state at most once a frame, and

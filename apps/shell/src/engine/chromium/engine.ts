@@ -165,6 +165,8 @@ export const chromium: NativeEngine<"Chromium"> = {
 	name: "Chromium",
 	isolatedWorlds: true,
 	keepsPages: false,
+	// A close runs the page's beforeunload and unload, and its question comes back as `Leave` (`lib.rs`).
+	asksToLeave: true,
 	hooks: chromiumHooks,
 	features: ["DevTools", "SitePermissions", "PictureInPicture", "ViewSource", "AutoDarkMode"],
 	drive: chromiumDevTools,

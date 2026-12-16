@@ -667,13 +667,16 @@ private var settling = [Int: FullscreenSettle]()
 private final class FullscreenSettle {
   let view: WKWebView
   let id: Int
+  /// The window the page was stacked in, whose restacking waits for the view to go (`holdsStack`).
+  let window: Int?
   var watch: NSKeyValueObservation?
   var askedToLeave = false
   var done = false
 
-  init(_ view: WKWebView, _ id: Int) {
+  init(_ view: WKWebView, _ id: Int, _ window: Int?) {
     self.view = view
     self.id = id
+    self.window = window
   }
 
   func step(giveUp: Bool) {
@@ -691,6 +694,8 @@ private final class FullscreenSettle {
       watch = nil
       view.removeFromSuperview()
       settling[id] = nil
+      // A restacking held for this view is done now, unless another page of the window still holds it.
+      if let window, !stackHeld(window, []) { heldStacks.removeValue(forKey: window)?() }
     }
   }
 }
@@ -702,13 +707,16 @@ extension Tab {
   func removeView() {
     if FullscreenClose(view.fullscreenState) == .removeNow { return view.removeFromSuperview() }
     view.isHidden = true
-    let settle = FullscreenSettle(view, id)
+    let settle = FullscreenSettle(view, id, host.window)
     settling[id] = settle
-    settle.watch = view.observe(\.fullscreenState, options: [.new]) { _, _ in
-      DispatchQueue.main.async { settle.step(giveUp: false) }
+    // `settling` keeps it until it is done; neither the observer nor the limit keeps it longer.
+    settle.watch = view.observe(\.fullscreenState, options: [.new]) { [weak settle] _, _ in
+      DispatchQueue.main.async { settle?.step(giveUp: false) }
     }
     settle.step(giveUp: false)
-    DispatchQueue.main.asyncAfter(deadline: .now() + fullscreenSettleLimit) { settle.step(giveUp: true) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + fullscreenSettleLimit) { [weak settle] in
+      settle?.step(giveUp: true)
+    }
   }
 }
 
@@ -732,15 +740,21 @@ func closeMediaPresentations(_ view: WKWebView) {
 
 /// Whether a window's `stack` waits for a page of its to leave full screen. It is kept, and done then.
 func holdsStack(_ window: Int, _ order: [Int], _ resume: @escaping () -> Void) -> Bool {
-  if pages.values.contains(where: {
-    $0.host.fullscreen && ($0.host.window == window || order.contains($0.id))
-  }) {
+  if stackHeld(window, order) {
     heldStacks[window] = resume
     return true
   }
   heldStacks[window] = nil
   for key in order { pages[key]?.host.window = window }
   return false
+}
+
+/// Whether a page of the window's, or one about to be stacked in it, is full screen, or a closed one's view
+/// still waits there for full screen to settle (`FullscreenSettle`): restacking would pull it out.
+private func stackHeld(_ window: Int, _ order: [Int]) -> Bool {
+  pages.values.contains(where: {
+    $0.host.fullscreen && ($0.host.window == window || order.contains($0.id))
+  }) || settling.values.contains(where: { $0.window == window })
 }
 
 // MARK: - Background

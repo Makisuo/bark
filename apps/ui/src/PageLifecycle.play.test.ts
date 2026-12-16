@@ -1,7 +1,7 @@
 import type { MessageBox } from "../../../packages/engine/src/Desktop.ts"
 import { ShellCommand, type TabId } from "@bark/protocol"
 import { HtmlLocator } from "@effect/ui/html/testing"
-import { Effect } from "effect"
+import { Deferred, Effect, Exit } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import type { Browser } from "../../shell/src/browser.ts"
@@ -113,11 +113,19 @@ it("keeps a page that does not answer whether it is in use awake", () =>
 		({ memory }, browser) =>
 			Effect.gen(function* () {
 				const [stuck] = yield* background(browser, "stuck.example")
-				memory.inUse.set(pageOf(browser, stuck!), "Silent")
+				const page = pageOf(browser, stuck!)
+				memory.inUse.set(page, "Silent")
 				yield* TestClock.adjust("6 minutes")
 				yield* TestClock.adjust("2 seconds")
 				yield* publish
 				expect(asleep(browser, stuck!)).toBe(false)
+				// Its silence counted as a refusal: it is not asked again for ten minutes, even once it answers.
+				memory.inUse.set(page, [])
+				yield* TestClock.adjust("8 minutes")
+				yield* publish
+				expect(asleep(browser, stuck!)).toBe(false)
+				yield* TestClock.adjust("3 minutes")
+				yield* publishUntil("the page that answers to sleep", () => asleep(browser, stuck!) === true)
 			}),
 		"Memory",
 		{ desktop: short },
@@ -229,6 +237,41 @@ it("quits only once each page ran its unload; Stay on Leave site? calls the quit
 			}),
 		"Memory",
 		{ desktop: host.desktop },
+	)
+})
+
+it("quits only once a tab already asking Leave site? is answered, and its Stay calls the quit off", () => {
+	const told: Array<boolean> = []
+	const answer = Deferred.makeUnsafe<number>()
+	const desktop = {
+		quits: { asked: () => true, answered: (going: boolean) => void told.push(going) },
+		askWithCheckbox: () => Effect.succeed({ button: 0, checked: false }),
+		ask: (_: unknown, box: MessageBox) =>
+			box.message === "Leave this site?" ? Deferred.await(answer) : Effect.succeed(0),
+	}
+	return withBrowserPlay(
+		({ app, memory }, browser) =>
+			Effect.gen(function* () {
+				const id = browser.openTab("https://discord.example/", true, "Today")
+				yield* publish
+				memory.asking.add(pageOf(browser, id))
+				yield* app.click(button("Close discord.example"))
+				yield* publish
+				// The question is up; the quit waits for it, past the time a page has to go, and does not go.
+				browser.requestQuit()
+				yield* TestClock.adjust("10 seconds")
+				yield* publish
+				expect(told).not.toContain(true)
+				expect(browser.state().tabs.some((tab) => tab.id === id)).toBe(true)
+				Deferred.doneUnsafe(answer, Exit.succeed(1))
+				yield* TestClock.adjust("10 seconds")
+				yield* publish
+				expect(told).not.toContain(true)
+				expect(browser.state().tabs.some((tab) => tab.id === id)).toBe(true)
+				expect(browser.contentsOf(id)?.isDestroyed()).toBe(false)
+			}),
+		"Memory",
+		{ desktop },
 	)
 })
 
