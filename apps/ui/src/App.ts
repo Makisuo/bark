@@ -853,6 +853,7 @@ const AppNoDeps = AppDef.make({
 		reloads: 0,
 		hoveringBucket: false,
 		hoveredFolder: null,
+		folderIntent: null,
 		selecting: null,
 		renaming: null,
 		folderName: null,
@@ -1198,7 +1199,7 @@ const AppNoDeps = AppDef.make({
 				: $.evolve({ dropSlot: slot, edgeHold: null, dropProfile: null }),
 		Dropped: dropped,
 		ClickedFolderHeader: ($, { id }) =>
-			$.run(send(ShellCommand.cases.ToggleFolderCollapsed.make({ id }))),
+			$.evolve({ folderIntent: null }).run(send(ShellCommand.cases.ToggleFolderCollapsed.make({ id }))),
 		RightClickedFolder: ($, { id, x, y }) =>
 			$.run(send(ShellCommand.cases.ShowFolderMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		// The shell starts the edit, as it does from the menu, so the next state keeps it going.
@@ -1225,7 +1226,9 @@ const AppNoDeps = AppDef.make({
 		CompletedMeasureBucket: ($, { anchor, expanded }) =>
 			$.run(send(ShellCommand.cases.OpenDownloads.make({ anchor, expanded }))),
 		EnteredFolderHeader: ($, { id }) =>
-			$.evolve({ hoveredFolder: id }).run(WaitForFolderPreview.make({})),
+			$.model.browser?.folders.find((each) => each.id === id)?.collapsed === true
+				? $.evolve({ hoveredFolder: id, folderIntent: id }).run(WaitForFolderPreview.make({}))
+				: $.evolve({ hoveredFolder: id, folderIntent: null }),
 		// Only the header the pointer is on: leaving another one, after coming onto this, changes nothing.
 		LeftFolderHeader: ($, { id }) =>
 			$.model.hoveredFolder === id ? $.evolve({ hoveredFolder: null }) : $.model,
@@ -1234,6 +1237,7 @@ const AppNoDeps = AppDef.make({
 			const id = $.model.hoveredFolder
 			const folder = $.model.browser?.folders.find((each) => each.id === id)
 			return id !== null &&
+				$.model.folderIntent === id &&
 				folder?.collapsed === true &&
 				$.model.dragging === null &&
 				$.model.renaming === null &&

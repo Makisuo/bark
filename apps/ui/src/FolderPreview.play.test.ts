@@ -6,7 +6,7 @@ import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import type { Browser } from "../../shell/src/browser.ts"
 import { PREVIEW } from "./folder-preview.ts"
-import { publish, withBrowserPlay } from "./test-browser-play.ts"
+import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
 
 const header = (id: FolderId) => Locator.attr("data-folder-header", id)
 const preview = HtmlLocator.role("dialog", { name: "Reading" })
@@ -186,5 +186,130 @@ it("doesn't open over a sidebar hidden while the pointer rested on the header", 
 			yield* TestClock.adjust(200)
 			yield* publish
 			expect(browser.state().overlay).toBeNull()
+		}),
+	))
+
+type Memory = Parameters<Parameters<typeof withBrowserPlay>[0]>[0]["memory"]
+/** The pages the shell has given the keyboard to since `from`, in the host's command log. */
+const focusedSince = (memory: Memory, from: number) =>
+	memory.commands.slice(from).flatMap((command) => (command.op === "focus" ? [command.id] : []))
+
+it("leaves the keyboard where it was until the pointer comes onto the card, and gives it back after", () =>
+	withBrowserPlay(({ app, play, memory }, browser) =>
+		Effect.gen(function* () {
+			const { folder } = yield* readingFolder(browser)
+			// Resting on the header while typing in the page: the keys stay with the page.
+			const before = memory.commands.length
+			yield* rest(app, folder)
+			expect(browser.state().overlay?._tag).toBe("FolderPreview")
+			expect(focusedSince(memory, before)).toEqual([])
+			// Closed without being used, it leaves the keyboard alone too.
+			yield* play.fire(Locator.attr("aria-label", "Open Reading"), "mouseleave")
+			yield* TestClock.adjust(200)
+			yield* publish
+			expect(browser.state().overlay).toBeNull()
+			expect(focusedSince(memory, before)).toEqual([])
+			yield* TestClock.adjust(200)
+			yield* publish
+
+			// On the card, it takes the keyboard, and its field has it; closed, the keyboard goes back.
+			yield* rest(app, folder)
+			const opened = memory.commands.length
+			yield* play.fire(preview, "mouseenter")
+			yield* publish
+			const took = focusedSince(memory, opened)
+			expect(took).toHaveLength(1)
+			yield* play.keydown(search, "Escape")
+			yield* publish
+			expect(browser.state().overlay).toBeNull()
+			expect(focusedSince(memory, opened)).toHaveLength(2)
+			expect(focusedSince(memory, opened)[1]).not.toBe(took[0])
+		}),
+	))
+
+it("doesn't pop up after a click collapses an open folder, nor while a tab is dragged or renamed", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const { folder, news } = yield* readingFolder(browser)
+			browser.run({ _tag: "ToggleFolderCollapsed", id: folder })
+			yield* publish
+			// Open, the pointer comes onto it and clicks it shut while it rests there.
+			yield* app.fire(header(folder), "mouseenter")
+			yield* app.fire(Locator.inside(header(folder), Locator.tag("button")), "click")
+			yield* TestClock.adjust(PREVIEW.hoverMs + 100)
+			yield* publish
+			expect(browser.state().folders.find((each) => each.id === folder)?.collapsed).toBe(true)
+			expect(browser.state().overlay).toBeNull()
+			// A drag going over it.
+			yield* app.fire(Locator.attr("data-tab", news), "dragstart")
+			yield* rest(app, folder)
+			expect(browser.state().overlay?._tag).not.toBe("FolderPreview")
+			yield* app.fire(Locator.attr("data-tab", news), "dragend")
+			yield* publish
+			// A tab's name being edited.
+			browser.run({ _tag: "EditTabName", id: news })
+			yield* publish
+			yield* rest(app, folder)
+			expect(browser.state().overlay).toBeNull()
+		}),
+	))
+
+it("goes with its folder once that is opened, emptied or gone, and lists the tabs it holds now", () =>
+	withBrowserPlay(({ app, play }, browser) =>
+		Effect.gen(function* () {
+			const { folder, news, mail, docs } = yield* readingFolder(browser)
+			yield* rest(app, folder)
+			// A tab put in it while it shows is listed; one taken out is not.
+			const more = browser.openTab("https://more.example/", false, "Today")
+			browser.run({ _tag: "MovePinnedTab", id: more, folder, index: 0 })
+			browser.run({ _tag: "MovePinnedTab", id: news, folder: null, index: 0 })
+			yield* publish
+			yield* play.expect(rows).toHaveCount(3)
+			yield* play.expect(Locator.inside(preview, Locator.text("more.example"))).toExist()
+			// Opened from elsewhere (the folder's menu, sync), it goes.
+			browser.run({ _tag: "ToggleFolderCollapsed", id: folder })
+			yield* publish
+			expect(browser.state().overlay).toBeNull()
+			browser.run({ _tag: "ToggleFolderCollapsed", id: folder })
+			yield* TestClock.adjust(200)
+			yield* publish
+			yield* app.fire(header(folder), "mouseleave")
+			yield* rest(app, folder)
+			expect(browser.state().overlay?._tag).toBe("FolderPreview")
+			// Emptied, it goes, and never says nothing matched a search it never had.
+			for (const id of [more, mail, docs])
+				browser.run({ _tag: "MovePinnedTab", id, folder: null, index: 0 })
+			yield* publish
+			expect(browser.state().overlay).toBeNull()
+			yield* play.expect(Locator.text("No tabs matching that search 🤔")).toBeAbsent()
+			// Gone with its profile's switch too.
+			browser.run({ _tag: "MovePinnedTab", id: docs, folder, index: 0 })
+			yield* TestClock.adjust(200)
+			yield* publish
+			yield* app.fire(header(folder), "mouseleave")
+			yield* rest(app, folder)
+			expect(browser.state().overlay?._tag).toBe("FolderPreview")
+			const first = browser.state().activeProfileId
+			browser.runUserAction("NewProfile", "Ui")
+			yield* publishUntil("the second profile", () => browser.state().profiles.length === 2)
+			expect(browser.state().activeProfileId).not.toBe(first)
+			expect(browser.state().overlay?._tag).not.toBe("FolderPreview")
+			browser.run({ _tag: "CloseOverlay" })
+			browser.run({ _tag: "SelectProfile", id: first })
+			yield* publish
+		}),
+	))
+
+it("keeps resting on a header when the pointer leaves another one it came from", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const { folder } = yield* readingFolder(browser)
+			const inner = browser.state().folders.find((each) => each.id !== folder)!.id
+			// The pointer comes onto this header before the one it came from says it left.
+			yield* app.fire(header(folder), "mouseenter")
+			yield* app.fire(header(inner), "mouseleave")
+			yield* TestClock.adjust(PREVIEW.hoverMs)
+			yield* publish
+			expect(browser.state().overlay).toMatchObject({ _tag: "FolderPreview", folder })
 		}),
 	))

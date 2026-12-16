@@ -176,6 +176,11 @@ export const AppModel = Schema.Struct({
 	/** The Pinned folder whose header the pointer is on, which previews it once it has rested there. */
 	hoveredFolder: Schema.NullOr(FolderId),
 	/**
+	 * The folder whose rest is being timed: only one collapsed when the pointer came onto it, and no longer
+	 * once its header is pressed, so a click that collapses an open folder does not pop its preview.
+	 */
+	folderIntent: Schema.NullOr(FolderId),
+	/**
 	 * The tab just clicked, drawn selected at once rather than a round trip to the shell later, until the
 	 * shell's state selects it too (or it is gone).
 	 */

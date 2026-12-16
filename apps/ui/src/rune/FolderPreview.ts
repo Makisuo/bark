@@ -119,7 +119,7 @@ export function folderPreviewStyle(n: Node, a: Attrs, { height: h }: Size, state
 		Object.assign(a, nativeStyle({ expand: true, height: PREVIEW.search, size: FIELD_SIZE }, false), {
 			"padding-top": String(FIELD_PAD),
 			"padding-bottom": String(FIELD_PAD),
-			autofocus: "1",
+			// No autofocus: the card takes the keyboard once the pointer comes onto it (`FolderPreview.ts`).
 			color: INK.text,
 			caret: INK.text,
 			placeholderInk: INK.muted,

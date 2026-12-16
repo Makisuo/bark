@@ -1507,6 +1507,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (tearingDown()) return
 			publishedAt = performance.now()
 			sendPageMenus()
+			settleFolderPreview()
 			const snapshot = state()
 			// The icons that state shows are kept; past the limits, the others may go (`favicons.ts`).
 			icons.settle()
@@ -2657,8 +2658,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const deadline = Overlay.guards.Intro(overlay) ? INTRO_EXIT_DEADLINE_MS : OVERLAY_EXIT_DEADLINE_MS
 			// Peek's page goes at once, while its frame fades in the overlay's view.
 			Overlay.matchOrElse(overlay, { Find: stopFinding, Peek: dropPeek }, constVoid)
-			// The prompt never had the keyboard, so it leaves it wherever it is (the page, or the sidebar).
-			const hadKeyboard = menuTook || !takesNoKeyboard(overlay)
+			// The prompts never had the keyboard, so they leave it wherever it is (the page, or the sidebar), as
+			// does a folder preview that never took it.
+			const hadKeyboard =
+				menuTook || (Overlay.guards.FolderPreview(overlay) ? overlayKeyboard : !takesNoKeyboard(overlay))
 			overlay = null
 			overlayExiting = true
 			overlayDeadline.restart(deadline, Effect.sync(finishOverlayExit))
@@ -3114,15 +3117,47 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Previews the collapsed folder beside the sidebar, its tabs the one last shown first, when nothing
 		 * else is over the page. It takes the keyboard, for its search field.
 		 */
+		/**
+		 * The tabs a preview of folder `id` lists, the one last shown first; none for a folder that is gone,
+		 * open, or empty, which has nothing to preview.
+		 */
+		const folderPreviewOrder = (id: FolderId): ReadonlyArray<TabId> | undefined => {
+			const folder = findFolder(profile.pinnedTree, id)
+			if (folder === undefined || !folder.collapsed) return undefined
+			const held = pinnedTabsOf(folder.children)
+			if (held.length === 0) return undefined
+			const shownAt = (tab: TabId) => tabs.get(tab)?.lastShown ?? 0
+			return held.toSorted((a, b) => shownAt(b) - shownAt(a))
+		}
+
 		const openFolderPreview = (id: FolderId, anchor: Rect) => {
 			if (overlay !== null || !prefs.sidebarVisible) return
-			const folder = findFolder(profile.pinnedTree, id)
-			if (folder === undefined || !folder.collapsed) return
-			const held = pinnedTabsOf(folder.children)
-			if (held.length === 0) return
-			const shownAt = (tab: TabId) => tabs.get(tab)?.lastShown ?? 0
-			const order = held.toSorted((a, b) => shownAt(b) - shownAt(a))
-			openOverlay(Overlay.cases.FolderPreview.make({ folder: id, anchor, order }))
+			const order = folderPreviewOrder(id)
+			// It leaves the keyboard where it is: a pointer resting on a folder must not take the typing.
+			if (order !== undefined)
+				openOverlay(Overlay.cases.FolderPreview.make({ folder: id, anchor, order }), false)
+		}
+
+		/**
+		 * The preview goes with its folder, once it is gone, opened or emptied, however that came (sync, ⌘W, the
+		 * folder's menu), and lists the tabs it holds now when they change.
+		 */
+		const settleFolderPreview = () => {
+			const preview = overlay
+			if (!Overlay.guards.FolderPreview(preview)) return
+			const order = folderPreviewOrder(preview.folder)
+			if (order === undefined) return closeOverlay()
+			const same =
+				order.length === preview.order.length && order.every((id) => preview.order.includes(id))
+			if (!same) overlay = Overlay.cases.FolderPreview.make({ ...preview, order })
+		}
+
+		/** The preview's card takes the keyboard, once the pointer is on it or its field is pressed. */
+		const takeOverlayKeyboard = () => {
+			if (!Overlay.guards.FolderPreview(overlay) || overlayKeyboard) return
+			overlayKeyboard = true
+			overlayView.page.focus()
+			publish()
 		}
 
 		/** Opens the site controls under their button, when there is a site to control. */
@@ -5918,6 +5953,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ImportFromChromium: ({ selection }) => importFromChromium(selection),
 				OpenDownloads: ({ anchor, expanded }) => openDownloads(anchor, expanded),
 				OpenFolderPreview: ({ id, anchor }) => openFolderPreview(id, anchor),
+				TakeOverlayKeyboard: takeOverlayKeyboard,
 				OpenDownload: ({ id }) => {
 					closeOverlay()
 					downloads.open(id)

@@ -1,9 +1,10 @@
 /**
  * A collapsed Pinned folder's preview, after Arc's: rest the pointer on the folder's header and a dark card
  * comes up beside the sidebar with every tab the folder holds, in its folders too, the one last shown
- * first, under a search field that already has the keyboard. Type to narrow them by title or address, the
- * arrows and Enter or a click open one, and Escape, a press outside or the pointer leaving both the header
- * and the card closes it. `folder-preview.ts` has its measures.
+ * first, under a search field. It leaves the keyboard where it was, so a pointer resting on a folder never
+ * takes the typing: the field has it once the pointer comes onto the card or presses the field. Type to
+ * narrow them by title or address, the arrows and Enter or a click open one, and Escape, a press outside or
+ * the pointer leaving both the header and the card closes it. `folder-preview.ts` has its measures.
  *
  * It is drawn in the overlay's view while `BrowserState.overlay` is `FolderPreview`. That view covers the
  * sidebar too, so the header is stood in for here (`.fp-anchor`), where it keeps the card open under the
@@ -37,6 +38,8 @@ const Point = Schema.Struct({ x: Schema.Finite, y: Schema.Finite })
 const FolderPreviewMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
 	EnteredPreview: {},
+	EnteredCard: {},
+	PressedQuery: {},
 	LeftPreview: {},
 	CompletedWaitToClose: {},
 	PressedOutside: {},
@@ -56,6 +59,8 @@ const FolderPreviewModel = Schema.Struct({
 	leaving: Schema.NullOr(BrowserState),
 	/** Whether the pointer is over the card or the folder's header, which keeps it open. */
 	hovered: Schema.Boolean,
+	/** Whether the card has taken the keyboard, which it does once the pointer comes onto it. */
+	keyboard: Schema.Boolean,
 	query: Schema.String,
 	/** The highlighted row among those that match, from the first; Enter opens it. */
 	highlighted: Schema.Int,
@@ -109,6 +114,11 @@ const rowsOf = (model: FolderPreviewModel): ReadonlyArray<Tab> => {
 
 const open = (id: TabId) => send(ShellCommand.cases.SelectTab.make({ id }))
 
+/** Whether the open card has yet to take the keyboard, which it does once. */
+const taking = (model: FolderPreviewModel) => !model.keyboard && openOf(model.browser) !== null
+const takeKeyboard = send(ShellCommand.cases.TakeOverlayKeyboard.make({}))
+const focusQuery = HtmlCommand.focus(QueryInput, silent)
+
 const PreviewRow = (h: H, tab: Tab, at: number, highlighted: boolean) =>
 	h.button
 		.ref(Row.at(String(at)))
@@ -125,7 +135,15 @@ const PreviewRow = (h: H, tab: Tab, at: number, highlighted: boolean) =>
 		.children(Favicon(h, tab), h.span.class("fp-title").children(titleOf(tab)))
 
 const FolderPreviewNoDeps = FolderPreviewDef.make({
-	init: () => ({ browser: null, leaving: null, hovered: true, query: "", highlighted: 0, pointer: null }),
+	init: () => ({
+		browser: null,
+		leaving: null,
+		hovered: true,
+		keyboard: false,
+		query: "",
+		highlighted: 0,
+		pointer: null,
+	}),
 	update: {
 		ChangedBrowserState: ($, { state }) => {
 			const was = openOf($.model.browser)
@@ -139,15 +157,16 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 						highlighted: Math.max(0, Math.min($.model.highlighted, count - 1)),
 					})
 				}
-				// Opened, because the pointer rests on the header: the first row lit, the field ready to type in.
+				// Opened, because the pointer rests on the header: the first row lit, the keyboard left where it is.
 				return $.evolve({
 					browser: state,
 					leaving: null,
 					hovered: true,
+					keyboard: false,
 					query: "",
 					highlighted: 0,
 					pointer: null,
-				}).run(HtmlCommand.focus(QueryInput, silent))
+				})
 			}
 			return was !== null
 				? $.evolve({ browser: state, leaving: $.model.browser }).run(
@@ -156,6 +175,13 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 				: $.evolve({ browser: state })
 		},
 		EnteredPreview: ($) => $.evolve({ hovered: true }),
+		// On the card, it takes the keyboard from wherever it was, once, and its field has it.
+		EnteredCard: ($) =>
+			taking($.model)
+				? $.evolve({ hovered: true, keyboard: true }).run(takeKeyboard).run(focusQuery)
+				: $.evolve({ hovered: true }),
+		PressedQuery: ($) =>
+			taking($.model) ? $.evolve({ keyboard: true }).run(takeKeyboard).run(focusQuery) : $.model,
 		LeftPreview: ($) => $.evolve({ hovered: false }).run(WaitToClose.make({})),
 		CompletedWaitToClose: ($) =>
 			openOf($.model.browser) !== null && !$.model.hovered ? $.run(closeOverlay) : $.model,
@@ -254,7 +280,7 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 				.class("folder-preview")
 				.attrs({ role: "dialog", "aria-label": name, "data-rows": String(rows.length) })
 				.attr("inert", leaving ? "" : undefined)
-				.on("mouseenter", FolderPreviewMessage.EnteredPreview())
+				.on("mouseenter", FolderPreviewMessage.EnteredCard())
 				.on("mouseleave", FolderPreviewMessage.LeftPreview())
 				.children(
 					h.div.class("fp-search").children(
@@ -275,6 +301,7 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 								autocomplete: "off",
 							})
 							.value(model.query)
+							.on("pointerdown", FolderPreviewMessage.PressedQuery())
 							.on("input", ({ value }) => FolderPreviewMessage.TypedQuery({ value }))
 							.on(
 								"keydown",
@@ -286,7 +313,8 @@ const FolderPreviewNoDeps = FolderPreviewDef.make({
 							),
 					),
 					rows.length === 0
-						? h.div.class("fp-empty").children("No tabs matching that search 🤔")
+						? model.query !== "" &&
+								h.div.class("fp-empty").children("No tabs matching that search 🤔")
 						: h.div
 								.class("fp-rows")
 								.attrs({ id: "fp-rows", role: "listbox", "aria-label": `Tabs in ${name}` })

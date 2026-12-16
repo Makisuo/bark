@@ -249,6 +249,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	 * is over the page. An open folder, or one with no tabs, has nothing to preview.
 	 */
 	OpenFolderPreview: { id: FolderId, anchor: Rect },
+	/**
+	 * The folder preview takes the keyboard, once the pointer is on its card or its field is pressed: it
+	 * opens leaving the keyboard where it was, so a pointer resting on a folder never takes the typing.
+	 */
+	TakeOverlayKeyboard: {},
 	/** Opens the downloaded file in its app, and closes the downloads. */
 	OpenDownload: { id: DownloadId },
 	/** Shows the downloaded file in the Finder. */
