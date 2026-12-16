@@ -808,6 +808,20 @@ describe("What a portable host cannot do", () => {
 			{ desktop: { drawsMenus: true } },
 		))
 
+	it("names Toggle Sidebar's own keys in the sidebar's tip, as the person bound them", () =>
+		withBrowser((browser) =>
+			Effect.sync(() => {
+				const hide = () => {
+					browser.run(ShellCommand.cases.BeginSidebarResize.make({}))
+					browser.run(ShellCommand.cases.HideSidebarByDrag.make({ width: 300 }))
+					browser.run(ShellCommand.cases.EndSidebarResize.make({}))
+				}
+				browser.run(ShellCommand.cases.SetShortcut.make({ id: "ToggleSidebar", keys: "⌃⌥⌘S" }))
+				hide()
+				expect(browser.state().toast).toMatchObject({ kind: "HidSidebar", keys: "⌃⌥⌘S" })
+			}),
+		))
+
 	it("keeps the sidebar's tip for a drag that hides it with no overlay over the window", () =>
 		withBrowser((browser) =>
 			Effect.sync(() => {

@@ -26,8 +26,8 @@ row under its header meanwhile.
 Dragging the sidebar's edge sizes it between 164 and 500 points, the edge staying under the pointer. A slow
 drag (under 50 points a second) that comes within 14 points of 228, Arc's width, snaps to it with a haptic
 tick, and holds there until the drag is 20 points past it; a quick one goes by. Dragged under 82 points the sidebar hides and keeps the width it had when the
-drag began, and dragged back out in the same drag it shows again. The first time, a toast says ⌘S shows and
-hides it. Below 212 points the top row has no room for all of its
+drag began, and dragged back out in the same drag it shows again. The first time, a toast says Toggle Sidebar's
+keys show and hide it (⌘S unless rebound in Settings ▸ Shortcuts; the View menu, with none). Below 212 points the top row has no room for all of its
 buttons: it shows Back and Forward and a "…" (More Navigation) with Reload and Hide Sidebar. The media
 player keeps one row of buttons there, and leaves Picture in Picture to the menu (⌥⌘P).
 

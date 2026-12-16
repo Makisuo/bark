@@ -34,6 +34,7 @@ import {
 	boundShortcuts,
 	NO_KEY_BINDINGS,
 	resetShortcut,
+	shortcutOf,
 	unbindableReason,
 	withPriority,
 	withShortcut,
@@ -2599,7 +2600,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// The first time a drag hides the sidebar, a tip says how to get it back; an overlay holds the
 			// toast back, and the tip with it till a drag it can show for.
 			if (hiddenByDrag && !prefs.sidebarVisible && !prefs.sidebarTipShown && overlay === null) {
-				showToast("HidSidebar")
+				// It names Toggle Sidebar's keys as the person bound them, or none if they took them away.
+				const keys = shortcutOf("ToggleSidebar", keyBindings)
+				showToast("HidSidebar", keys === null ? {} : { keys })
 				prefs = { ...prefs, sidebarTipShown: true }
 			}
 			hiddenByDrag = false
