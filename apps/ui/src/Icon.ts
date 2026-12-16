@@ -39,6 +39,7 @@ export type Glyph =
 	| "minus"
 	| "lock"
 	| "unlocked"
+	| "shield"
 	| "more"
 	| "brush"
 	| "import"

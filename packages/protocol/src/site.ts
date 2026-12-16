@@ -5,6 +5,7 @@
 import { Schema } from "effect"
 import { Boost } from "./boost.ts"
 import { FolderId } from "./folders.ts"
+import { SiteBlocking } from "./content-blocking.ts"
 import { ProfileId } from "./profile.ts"
 import { TabId } from "./tab-id.ts"
 
@@ -346,6 +347,8 @@ export const Site = Schema.Struct({
 	boostHost: Schema.NullOr(Schema.String),
 	/** The boost the page has, on or off, or `null` for none. */
 	boost: Schema.NullOr(Boost),
+	/** Ad and tracker blocking on the site, while it is on in Settings and the page is on the web. */
+	blocking: Schema.optionalKey(SiteBlocking),
 })
 export type Site = typeof Site.Type
 

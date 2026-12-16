@@ -48,6 +48,7 @@
 		"test": "vitest",
 		"test:once": "vitest run",
 		"knip": "knip",
+		"blocklist": "bun scripts/blocklist.ts",
 		"mod:pack": "bun scripts/pack-mod.ts",
 		"mod:check-swiftui": "bun scripts/check-mod-styles.ts",
 		"bench:rune": "bun run dev:rune --build-only && bun apps/ui/src/rune/bench.ts",

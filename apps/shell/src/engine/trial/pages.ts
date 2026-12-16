@@ -5,7 +5,7 @@ import { type AddressBarPlace, CONTENT_INSET, type Rect, ShellCommand } from "@b
 import { Browser } from "../../browser.ts"
 import { POPUP_GAP } from "../../extension-popup.ts"
 import { POPUP_CHECK_EXTENSION, POPUP_CHECK_SIZE } from "./extension-fixture.ts"
-import { CHECK_COOKIES, CHECK_LINK, CHECK_SIGN_IN, CHECK_SLOW, CHECK_WIDEVINE } from "./check.ts"
+import { CHECK_BLOCKING, CHECK_COOKIES, CHECK_LINK, CHECK_SIGN_IN, CHECK_SLOW, CHECK_WIDEVINE } from "./check.ts"
 import { SMOKE_SIGN_IN } from "./electron-fixture.ts"
 
 /**
@@ -933,6 +933,66 @@ export const checkEarlyPopup = Effect.fn("Trial.checkEarlyPopup")(function* (sit
 	console.log(
 		`${early} of ${EARLY_POPUP_TRIES} new tabs opened a window from script before their first page came`,
 	)
+})
+
+/**
+ * Bark's ad and tracker blocking, on the engine's own pages: the check site's blocking page loads a script
+ * from a host on the list (`CHECK_BLOCKING`), which the engine stops. An engine that counts what it blocks
+ * shows it in the site's controls. Pausing blocking on the site loads the page again, and the script with
+ * it; resuming blocks it again.
+ */
+export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(function* (page: Page) {
+	const browser = yield* Browser
+	const home = browser.activeTabId()
+	if (home === null) return yield* Effect.die("No tab is in front to come back to")
+	const until = (what: string, ready: () => boolean) =>
+		Effect.sync(ready).pipe(
+			Effect.repeat({ schedule: Schedule.spaced(30), until: Boolean }),
+			Effect.timeout("10 seconds"),
+			Effect.tapError(() => Effect.sync(() => console.error("Timed out waiting for", what))),
+		)
+	const url = new URL(CHECK_BLOCKING.page, page.url()).href
+	const id = browser.openTab(url, true, "Today")
+	yield* until("the blocking page", () => {
+		const made = browser.contentsOf(id)
+		return made !== undefined && made.url() === url && !made.isLoading()
+	})
+	const blocking = browser.contentsOf(id)
+	if (blocking === undefined) return yield* Effect.die("The blocking page has no tab")
+	/** What became of the page's tracker script, once the page knows. */
+	const tracker = (what: string) =>
+		blocking.run("window.barkTracker").pipe(
+			Effect.repeat({
+				schedule: Schedule.spaced(50),
+				until: (each) => each === "loaded" || each === "failed",
+			}),
+			Effect.timeout("10 seconds"),
+			Effect.tapError(() => Effect.sync(() => console.error("Timed out waiting for", what))),
+		)
+	const site = () => browser.state().site?.blocking
+	if ((yield* tracker("the blocked tracker")) !== "failed")
+		return yield* Effect.die("The tracker loaded with blocking on")
+	if (site()?.counted === true) yield* until("the count", () => (site()?.blocked ?? 0) >= 1)
+	console.log("The tracker was blocked, and the site's controls say", JSON.stringify(site()))
+
+	// The page's document before the toggle is marked, so only the reloaded page's answer counts.
+	const toggle = Effect.andThen(
+		blocking.run(`window.barkTracker="before"`),
+		Effect.sync(() => browser.run({ _tag: "ToggleSiteBlocking" })),
+	)
+	yield* toggle
+	yield* until("blocking to pause", () => site()?.on === false)
+	if ((yield* tracker("the tracker with blocking paused")) !== "loaded")
+		return yield* Effect.die("The tracker did not load with blocking paused on the site")
+	console.log("With blocking paused on the site, the tracker loaded")
+
+	yield* toggle
+	yield* until("blocking to resume", () => site()?.on === true)
+	if ((yield* tracker("the tracker blocked again")) !== "failed")
+		return yield* Effect.die("The tracker loaded after blocking resumed on the site")
+	browser.run(ShellCommand.cases.CloseTab.make({ id }))
+	browser.run(ShellCommand.cases.SelectTab.make({ id: home }))
+	yield* until("the check site's tab in front", () => browser.activeTabId() === home)
 })
 
 export const checkScrolledDraw = Effect.fn("Trial.checkScrolledDraw")(function* (page: Page) {

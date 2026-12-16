@@ -1,7 +1,8 @@
 import { DEFAULT_PROFILE_ID, DEFAULT_THEME_ID } from "@bark/protocol"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import { Effect } from "effect"
+import { Effect, Layer, Option } from "effect"
+import { BlockingLists } from "../../shell/src/blocking/content-blocking.ts"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { SearchSuggest } from "../../shell/src/search-suggest.ts"
@@ -465,3 +466,61 @@ it("clears recent history before all time, preserving unchecked downloads and an
 				}),
 		},
 	))
+
+it("turns ad and tracker blocking off and on and downloads an optional list from Privacy settings", () => {
+	const fetched: Array<string> = []
+	return withBrowserPlay(
+		({ play }, browser) =>
+			Effect.gen(function* () {
+				browser.runUserAction("ShowSettings", "Ui")
+				yield* publish
+				yield* play.click(tab("Privacy"))
+				const main = toggle("Block ads and trackers")
+				yield* play.expect(main).toHaveAttribute("aria-checked", "true")
+				expect(browser.state().contentBlocking.rules).toBeGreaterThan(20_000)
+				yield* play.expect(button("Update Now")).toBeDisabled()
+
+				yield* play.click(main)
+				yield* publishUntil("blocking off", () => !browser.state().contentBlocking.enabled)
+				yield* publish
+				yield* play.expect(main).toHaveAttribute("aria-checked", "false")
+				yield* play.expect(toggle("EasyPrivacy")).toBeAbsent()
+
+				yield* play.click(main)
+				yield* publishUntil("blocking on", () => browser.state().contentBlocking.enabled)
+				yield* publish
+				yield* play.click(toggle("EasyPrivacy"))
+				yield* publishUntil(
+					"the list",
+					() =>
+						!browser.state().contentBlocking.updating &&
+						browser.state().contentBlocking.rules > 22_000 &&
+						browser
+							.state()
+							.contentBlocking.subscriptions.find((each) => each.id === "easyprivacy")
+							?.rules === 2,
+				)
+				yield* publish
+				yield* play.expect(toggle("EasyPrivacy")).toHaveAttribute("aria-checked", "true")
+				yield* play.expect(Locator.text("2 rules.")).toExist()
+				yield* play.click(button("Update Now"))
+				yield* publishUntil("the update", () => fetched.length === 2)
+				expect(fetched).toEqual([
+					"https://easylist.to/easylist/easyprivacy.txt",
+					"https://easylist.to/easylist/easyprivacy.txt",
+				])
+			}),
+		"Memory",
+		{
+			services: {
+				blockingLists: Layer.succeed(BlockingLists, {
+					fetch: (url) =>
+						Effect.sync(() => {
+							fetched.push(url)
+							return Option.some("||tracker.example^\n||pixel.example^\n")
+						}),
+				}),
+			},
+		},
+	)
+})

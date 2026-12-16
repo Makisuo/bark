@@ -24,6 +24,7 @@ pub mod desktop;
 #[cfg(not(target_os = "macos"))]
 use desktop::*;
 
+mod blocking;
 mod extensions;
 mod popups;
 mod sound;
@@ -374,6 +375,8 @@ struct Page {
     /// The pictures asked of it after the one Chromium is taking (`capture`), or none while it takes none.
     /// Those still waiting when it goes are answered that they failed.
     captures: Option<VecDeque<(Rc<Pending>, Option<f64>)>>,
+    /// The identifier of the blocking script its documents run (`install_blocking`), while it has one.
+    blocking_script: Option<String>,
     _observer: Option<Registration>,
 }
 
@@ -912,6 +915,7 @@ fn apply(cmd: &Value, view: *mut c_void) {
             }
         }
         "dispose" => dispose(id, cmd.get("unload").and_then(Value::as_bool) == Some(true)),
+        "blocking" => set_blocking(cmd),
         "navigate" if with(|state| state.making.contains_key(&id)) == Some(true) => {
             // Sent somewhere before Chromium made it: it is made there, or goes there once made.
             let url = string(cmd, "url");
@@ -1136,6 +1140,7 @@ fn made(id: i64, browser: Browser) {
                     profile: making.profile,
                     external_answered: None,
                     captures: None,
+                    blocking_script: None,
                     _observer: observer,
                 },
             );
@@ -1568,7 +1573,7 @@ fn install_media(id: i64, script: String, next: Box<dyn FnOnce(i64)>) {
                                 id,
                                 "Page.addScriptToEvaluateOnNewDocument",
                                 json!({ "source": script }),
-                                Box::new(move |id, _| next(id)),
+                                Box::new(move |id, _| install_blocking(id, next)),
                             )
                         }),
                     )
@@ -1724,6 +1729,62 @@ fn isolated_said(id: i64, said: &str) {
             id,
             json!({ "channel": "bark:link", "payload": report }),
         )
+    }
+}
+
+thread_local! {
+    /// The script every page's documents run for Bark's ad and tracker blocking, or "" for none.
+    static BLOCKING_SCRIPT: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// The shell's ad and tracker blocking (`op: "blocking"`): its rules from now on, for every request, and
+/// its script for every page's next document.
+fn set_blocking(cmd: &Value) {
+    blocking::set(cmd);
+    let script = string(cmd, "script").unwrap_or_default();
+    let changed = BLOCKING_SCRIPT.with(|held| held.replace(script.clone()) != script);
+    if changed {
+        let ids: Vec<i64> = with(|state| state.pages.keys().copied().collect()).unwrap_or_default();
+        for id in ids {
+            install_blocking(id, Box::new(|_| {}));
+        }
+    }
+}
+
+/// Gives the page `id` the blocking script as it is now, in place of any it had; then `next`, whether or
+/// not the page took it. Its media player's script put the page's agent on already (`install_media`).
+fn install_blocking(id: i64, next: Box<dyn FnOnce(i64)>) {
+    let script = BLOCKING_SCRIPT.with(|held| held.borrow().clone());
+    let old = with(|state| state.pages.get_mut(&id).and_then(|page| page.blocking_script.take())).flatten();
+    let add = move |id: i64| {
+        if script.is_empty() {
+            return next(id);
+        }
+        devtools(
+            id,
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": script }),
+            Box::new(move |id, added| {
+                let identifier = added
+                    .ok()
+                    .and_then(|value| value.get("identifier").and_then(Value::as_str).map(str::to_owned));
+                with(|state| {
+                    if let Some(page) = state.pages.get_mut(&id) {
+                        page.blocking_script = identifier;
+                    }
+                });
+                next(id)
+            }),
+        )
+    };
+    match old {
+        Some(identifier) => devtools(
+            id,
+            "Page.removeScriptToEvaluateOnNewDocument",
+            json!({ "identifier": identifier }),
+            Box::new(move |id, _| add(id)),
+        ),
+        None => add(id),
     }
 }
 
@@ -4679,10 +4740,62 @@ fn elsewhere(disposition: WindowOpenDisposition) -> Option<&'static str> {
     }
 }
 
+wrap_resource_request_handler! {
+    struct BarkResources;
+
+    impl ResourceRequestHandler {
+        // On the network thread, before the request leaves: a request the rules block goes nowhere, and the
+        // page's count of what it had blocked goes up (`Blocked`). A page's own document always loads.
+        fn on_before_resource_load(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _callback: Option<&mut Callback>,
+        ) -> ReturnValue {
+            let (Some(browser), Some(request)) = (browser, request) else {
+                return ReturnValue::CONTINUE;
+            };
+            if request.resource_type() == ResourceType::MAIN_FRAME {
+                return ReturnValue::CONTINUE;
+            }
+            let url = CefString::from(&request.url()).to_string();
+            let page = browser
+                .main_frame()
+                .map(|frame| CefString::from(&frame.url()).to_string())
+                .unwrap_or_default();
+            if !blocking::blocks(&url, &page) {
+                return ReturnValue::CONTINUE;
+            }
+            let key = browser.identifier();
+            on_main(Box::new(move || {
+                if let Some(id) = with(|state| state.ids.get(&key).copied()).flatten() {
+                    emit("Blocked", id, json!({ "url": url }));
+                }
+            }));
+            ReturnValue::CANCEL
+        }
+    }
+}
+
 wrap_request_handler! {
     struct BarkRequests;
 
     impl RequestHandler {
+        fn resource_request_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _request: Option<&mut Request>,
+            _is_navigation: ::std::os::raw::c_int,
+            is_download: ::std::os::raw::c_int,
+            _request_initiator: Option<&CefString>,
+            _disable_default_handling: Option<&mut ::std::os::raw::c_int>,
+        ) -> Option<ResourceRequestHandler> {
+            // Nothing is asked of each request while blocking is off, nor of a download.
+            (blocking::active() && is_download == 0).then(BarkResources::new)
+        }
+
         fn on_open_urlfrom_tab(
             &self,
             browser: Option<&mut Browser>,

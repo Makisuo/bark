@@ -155,6 +155,7 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false } as never,
 	usageSharing: false,
 	usageAsked: true,
+	contentBlocking: { enabled: true, rules: 0, subscriptions: [], updating: false },
 	windowOpacity: 1,
 	windowTranslucency: "Live",
 	confirmQuit: true,

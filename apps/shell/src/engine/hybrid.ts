@@ -216,12 +216,18 @@ const hybridEngine = Layer.effectContext(
 				get widevine() {
 					return chromium.capabilities.widevine
 				},
+				// Chromium's pages count what they block; which engine a tab is in says whether it is counted.
+				countsBlocked: chromium.capabilities.countsBlocked ?? false,
 				unsupported: neither(
 					chromium.capabilities.unsupported ?? [],
 					webKit.capabilities.unsupported ?? [],
 				),
 			},
 			processesGone: Stream.merge(chromium.processesGone, webKit.processesGone),
+			setContentRules: (rules) => {
+				chromium.setContentRules?.(rules)
+				webKit.setContentRules?.(rules)
+			},
 			handleCertificates: (handlers) =>
 				Effect.all([chromium.handleCertificates(handlers), webKit.handleCertificates(handlers)], {
 					discard: true,

@@ -7,7 +7,7 @@ opacity, whether sites are darkened in Dark appearance ([Dark Mode](site-control
 pages), edit theme, on macOS the app icon, the active profile's theme and importing themes from Arc), Profiles (rename, switch, and
 each one's menu for its icon, colour and delete, plus [encrypted folder sync](sync.md)), Extensions (browse the [Bark Store](mods.md), manage mods, and, on a host that runs Chrome extensions,
 open the Chrome Web Store, paste a store link or id to install it, add a popular one in a click, pin or
-remove what is installed; the Rune app does not run them yet, so it has no Chrome tab there), Privacy (share anonymous
+remove what is installed; the Rune app does not run them yet, so it has no Chrome tab there), Privacy ([ad and tracker blocking](content-blocking.md) and its lists, share anonymous
 usage, privacy policy and clear browsing data), [Shortcuts](#shortcuts), Agents (agent control, connected agents, the `bark` command)
 and About (version, [updates and beta opt-in](updates.md), help). It keeps no settings of its own: each control sends the command its menu item or the sidebar
 already sends (installing is `InstallExtension`, which reports how it goes in `extensionInstall`), so it always shows what `BrowserState` says (`apps/ui/src/Settings.ts`).

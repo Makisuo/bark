@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { createServer, type ServerResponse } from "node:http"
 import { join } from "node:path"
+import { TRIAL_TRACKER } from "../../blocking/content-blocking.ts"
 
 /** A small file the check site sends to be kept, not shown, for the smoke tests to find in Downloads. */
 export const CHECK_FILE = {
@@ -97,6 +98,16 @@ const formFile = (body: string) => {
 	const match = /filename="([^"]*)"\r\n(?:[^\r\n]+\r\n)*\r\n([\s\S]*?)\r\n--/.exec(body)
 	return match ? `${match[1]}\n${match[2]}` : ""
 }
+/**
+ * The check site's page for Bark's ad and tracker blocking (`checkContentBlocking`): it loads a script from
+ * `tracker`, a host on the list a smoke run blocks (`TRIAL_TRACKER`), served by the check site itself. The
+ * script says it ran, and the page says when the script loaded or failed.
+ */
+export const CHECK_BLOCKING = { page: "/blocking", tracker: "/tracker.js", heading: "Blocking" } as const
+
+const blockingPage = (tracker: string) =>
+	`<title>${CHECK_BLOCKING.heading}</title><h1>${CHECK_BLOCKING.heading}</h1><script>window.barkTracker="waiting"</script>` +
+	`<script src="${tracker}" onerror="window.barkTracker='failed'"></script>`
 
 const html = (text: string) => text.replace(/[&<>"]/g, (each) => `&#${each.charCodeAt(0)};`)
 
@@ -196,6 +207,20 @@ export const serveCheck = (smoke: boolean) => {
 				"Cache-Control": "no-store",
 			})
 			response.end(CHECK_WIDEVINE.page)
+			return
+		}
+		const port = (request.socket.localPort ?? 0).toString()
+		if (request.url === CHECK_BLOCKING.page) {
+			response.writeHead(200, {
+				"Content-Type": "text/html; charset=utf-8",
+				"Cache-Control": "no-store",
+			})
+			response.end(blockingPage(`http://${TRIAL_TRACKER}:${port}${CHECK_BLOCKING.tracker}`))
+			return
+		}
+		if (request.url === CHECK_BLOCKING.tracker) {
+			response.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" })
+			response.end(`window.barkTracker="loaded"`)
 			return
 		}
 		if (request.url === CHECK_LINK.path) {

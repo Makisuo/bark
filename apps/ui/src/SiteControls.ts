@@ -34,6 +34,7 @@ import {
 	ShellCommand,
 	type Site,
 	type SiteDarkMode,
+	type SiteBlocking,
 	SITE_PERMISSIONS,
 	SitePermission,
 	supports,
@@ -74,6 +75,7 @@ const SiteControlsMessage = UiSchema.TaggedEnum({
 	ClickedSound: {},
 	ClickedEngine: {},
 	ClickedDarkMode: {},
+	ClickedSiteBlocking: {},
 	ClickedZoomOut: {},
 	ClickedZoomIn: {},
 	ClickedMore: { x: Schema.Finite, y: Schema.Finite },
@@ -252,6 +254,32 @@ const PermissionRow = (h: H, permission: SitePermission, site: Site) => {
 		.children(RowContent(h, PERMISSION_GLYPHS[permission], permission, SETTING_LABELS[setting]))
 }
 
+/** What the blocking row says: how many requests the page had blocked, where its engine counts them. */
+const siteBlockingState = (blocking: SiteBlocking): string =>
+	!blocking.on
+		? "Paused on this site"
+		: !blocking.counted
+			? "On"
+			: blocking.blocked === 1
+				? "1 blocked"
+				: `${blocking.blocked} blocked`
+
+/**
+ * Bark's own ad and tracker blocking on the site, while it is on in Settings: a switch that pauses it here,
+ * and reloads the page so what it blocked loads.
+ */
+const BlockingRow = (h: H, blocking: SiteBlocking) =>
+	h.button
+		.class("site-row", blocking.on && "on")
+		.attrs({
+			role: "switch",
+			"aria-checked": String(blocking.on),
+			"aria-label": "Block trackers on this site",
+			title: blocking.on ? `Allow trackers on ${blocking.host}` : `Block trackers on ${blocking.host}`,
+		})
+		.on("click", SiteControlsMessage.ClickedSiteBlocking())
+		.children(RowContent(h, "shield", "Block trackers", siteBlockingState(blocking)))
+
 /**
  * Which engine the tab's page is in, where both share the window: on for WebKit, whether the site is a
  * streaming service's, the person moved it, or its Widevine failed in Chromium and it moved by itself. A
@@ -280,6 +308,7 @@ const EngineRow = (h: H, browser: BrowserState) => {
 const Settings = (h: H, site: Site, browser: BrowserState) =>
 	h.section.children(
 		h.h2.class("site-heading").children("Settings"),
+		site.blocking !== undefined && BlockingRow(h, site.blocking),
 		SITE_PERMISSIONS.filter(
 			(permission) =>
 				permission === "Apps" ||
@@ -676,6 +705,7 @@ const SiteControlsNoDeps = SiteControlsDef.make({
 			)
 		},
 		ClickedDarkMode: ($) => $.run(send(ShellCommand.cases.ToggleSiteDarkMode.make({}))),
+		ClickedSiteBlocking: ($) => $.run(send(ShellCommand.cases.ToggleSiteBlocking.make({}))),
 		ClickedZoomOut: ($) => $.run(send(ShellCommand.cases.ZoomSite.make({ direction: "Out" }))),
 		ClickedZoomIn: ($) => $.run(send(ShellCommand.cases.ZoomSite.make({ direction: "In" }))),
 		ClickedMore: ($, { x, y }) =>

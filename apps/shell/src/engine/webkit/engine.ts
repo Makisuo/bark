@@ -3,10 +3,13 @@
  * a profile's store, what its pages do that a portable host's otherwise lack, and that it plays protected
  * media through FairPlay rather than Widevine.
  */
+import type { ContentRules } from "@bark/engine"
 import type { PageTransportDefinition } from "../portable/transport.ts"
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import type { EngineHooks } from "../portable/platform.ts"
+import { webKitLists } from "../../blocking/webkit-rules.ts"
 
 /**
  * The native website data store a profile keeps on disk: a UUID, as WebKit names its stores, the same each
@@ -50,11 +53,33 @@ const runtimeVersions = (): Readonly<Record<string, string>> => {
 }
 
 /**
- * WebKit's hooks: its own store names, the system's WebKit and Node for diagnostics, and no Widevine
- * (FairPlay needs no module of its own).
+ * The rules as WebKit's pages take them (`Pages.swift`): the content-blocker lists to compile, each written
+ * once to a file in the browser's folder under the identifier WebKit keeps its compiled list by, so the
+ * native side compiles only a list it has not kept, and reads no file for one it has.
+ */
+const webKitContentRules = (rules: ContentRules, root: string) => {
+	const folder = join(root, "content-blocking", "webkit")
+	const lists = webKitLists({ blocked: new Set(rules.blocked), allowed: new Set(rules.allowed) }).map(
+		({ id, json }) => {
+			const path = join(folder, `${id}.json`)
+			if (!existsSync(path)) {
+				mkdirSync(folder, { recursive: true })
+				writeFileSync(path, json)
+			}
+			return { id, path }
+		},
+	)
+	return { lists, paused: rules.paused, script: rules.script }
+}
+
+/**
+ * WebKit's hooks: its own store names, the system's WebKit and Node for diagnostics, no Widevine (FairPlay
+ * needs no module of its own), and its content-blocker lists, which do not say what they block.
  */
 export const webKitEngine: EngineHooks = {
 	storeIdOf,
 	widevine: "Unsupported",
 	runtimeVersions: runtimeVersions(),
+	contentRules: webKitContentRules,
+	countsBlocked: false,
 }

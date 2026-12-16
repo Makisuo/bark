@@ -6,6 +6,9 @@ Reader** and **uBlock Origin Lite** on WebKit pages of persistent profiles in th
 Settings shows support for each installed extension. For a Chromium-only extension, switch the
 site to Chromium using Bark’s site engine control.
 
+Bark's own [ad and tracker blocking](content-blocking.md) works on both engines, with or without
+extensions.
+
 See the [compatibility lab](extension-lab.md) for the top 100 Chrome extensions, per-feature
 results, and instructions to rerun the probes.
 

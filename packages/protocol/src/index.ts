@@ -9,6 +9,7 @@ export * from "./tab.ts"
 export * from "./state.ts"
 export * from "./browser-update.ts"
 export * from "./commands.ts"
+export { BlockingSubscription, ContentBlocking, SiteBlocking } from "./content-blocking.ts"
 
 export {
 	DEFAULT_SEARCH_ENGINE,

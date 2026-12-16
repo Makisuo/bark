@@ -57,6 +57,7 @@ import { checkDownloads } from "../engine/trial/downloads.ts"
 import { fuzzHost } from "../engine/trial/fuzz.ts"
 import { fuzzOptions } from "../engine/trial/fuzz-options.ts"
 import {
+	checkContentBlocking,
 	checkCookieSync,
 	checkEarlyPopup,
 	checkElectronSignIns,
@@ -681,6 +682,7 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 				)
 				yield* checkDownloads(page)
 				yield* checkAgent(page)
+				yield* checkContentBlocking(page)
 				// A press on a page needs the window ordered in, which a headless one is, clear; a hidden one
 				// (`BARK_WINDOW=hidden`) is not, whichever way the run's own input goes.
 				yield* checkPages(

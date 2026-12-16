@@ -146,6 +146,10 @@ const COUNTED = {
 	ShowAppMenu: true,
 	SetUsageSharing: false,
 	ShowPrivacyPolicy: false,
+	SetContentBlocking: true,
+	SetBlockingList: true,
+	UpdateBlockingLists: true,
+	ToggleSiteBlocking: true,
 	SetAddressBar: true,
 	// Sent at each step of the slider as it is dragged.
 	SetWindowOpacity: false,

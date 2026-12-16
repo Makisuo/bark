@@ -92,6 +92,8 @@ const chromiumHooks: EngineHooks = {
 	get widevine() {
 		return widevine
 	},
+	// Its resource request handler cancels what the rules block and says so (`bark-chromium`'s `blocking.rs`).
+	countsBlocked: true,
 	extensions: ({ options, handlers, root, request, createView, runFork }) => {
 		openers.set(options.profile, (url) => {
 			handlers.createTab(url, true)

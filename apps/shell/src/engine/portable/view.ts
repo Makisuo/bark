@@ -613,6 +613,9 @@ export const makeView = (
 			},
 			Maximized: () => {},
 			Resource: () => {},
+			Blocked: ({ url }) => {
+				if (profile !== null) bus.emit(PageEvent.RequestBlocked({ url }))
+			},
 			Result: () => {},
 			Shortcut: () => {},
 			ShortcutToPage: () => {},

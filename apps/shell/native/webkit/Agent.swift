@@ -533,13 +533,12 @@ private func emulate(_ id: Int, _ tab: Tab, _ cmd: Object) {
     }
   }
   if let agent = cmd["userAgent"] as? String { view.customUserAgent = agent.isEmpty ? nil : agent }
-  let scripts = view.configuration.userContentController
   if cmd["touch"] as? Bool == true {
-    scripts.addUserScript(
+    tab.addScript(
       WKUserScript(source: touchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
   }
   if cmd["scrollbars"] as? Bool == false {
-    scripts.addUserScript(
+    tab.addScript(
       WKUserScript(source: hiddenScrollbars, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
   }
   if cmd["transparent"] as? Bool == true { setDrawsBackground(view, false) }
@@ -604,7 +603,7 @@ private func scriptHost(_ id: Int, _ tab: Tab, _ serial: Int) {
   let scripts = tab.view.configuration.userContentController
   scripts.addScriptMessageHandler(handler, contentWorld: .page, name: "barkCall")
   scripts.add(handler, contentWorld: .page, name: "barkConsole")
-  scripts.addUserScript(
+  tab.addScript(
     WKUserScript(source: scriptBridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
   // Nothing loads: the script reaches Bark through `bark` and nowhere else.
   WKContentRuleListStore.default().compileContentRuleList(

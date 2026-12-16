@@ -6,6 +6,7 @@ import { ArchiveStore } from "./archive.ts"
 import { IncomingLinks, type LinkInbox } from "./links.ts"
 import { Updater } from "./updater.ts"
 import { Browser, StartUrl } from "./browser.ts"
+import { BlockingLists, ContentBlocking } from "./blocking/content-blocking.ts"
 import { CommandLineTool } from "./cli-install.ts"
 import { Feedback } from "./feedback.ts"
 import { GitHub } from "./github.ts"
@@ -29,6 +30,7 @@ const browserRuntime = ({
 	gitHub = GitHub.layer,
 	haptics = Haptics.layer,
 	searchSuggest = SearchSuggest.layer,
+	blockingLists = BlockingLists.layer,
 } = {}) =>
 	Browser.layer.pipe(
 		Layer.provide(ArchiveStore.layer),
@@ -42,6 +44,7 @@ const browserRuntime = ({
 				gitHub,
 				haptics,
 				searchSuggest,
+				ContentBlocking.layer.pipe(Layer.provide(blockingLists)),
 			),
 		),
 		Layer.provide(TelemetryExport),

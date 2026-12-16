@@ -208,3 +208,40 @@ it("turns off darkening sites in Dark appearance from Settings, and on again", (
 			}),
 		{ features: ["AutoDarkMode"] },
 	))
+
+it("counts what a Chromium page blocked in Site Controls, pauses blocking there, and shows it in Privacy", () =>
+	runeFlow(
+		({ browser, chromium, action, click, control, overlay, capture }) =>
+			Effect.gen(function* () {
+				const id = browser.openTab("https://news.example/story", true, "Today")
+				yield* waitForPatch(() =>
+					expect(browser.contentsOf(id)?.url()).toBe("https://news.example/story"),
+				)
+				const page = browser.contentsOf(id)!
+				browser.run({ _tag: "OpenSiteControls", anchor: { x: 650, y: 20, width: 28, height: 28 } })
+				for (const path of ["ads.js", "pixel.gif", "beacon"])
+					chromium.emit({ _tag: "Blocked", id: page.id, url: `https://ad.doubleclick.net/${path}` })
+				yield* waitForPatch(() => expect(browser.state().site?.blocking?.blocked).toBe(3))
+				const shows = (text: string) =>
+					waitForPatch(() =>
+						expect([...overlay.nodes.values()].map((node) => node.text)).toContain(text),
+					)
+				yield* shows("3 blocked")
+				capture("site-blocking-counted")
+				yield* click("Block trackers on this site")
+				yield* shows("Paused on this site")
+				capture("site-blocking-paused")
+				yield* click("Block trackers on this site")
+				// On again: the page's count shows where "Paused" was.
+				yield* waitForPatch(() =>
+					expect(
+						[...overlay.nodes.values()].some((node) => /^\d+ blocked$/.test(node.text ?? "")),
+					).toBe(true),
+				)
+				action("ShowSettings")
+				yield* click("Privacy")
+				yield* control("Block ads and trackers")
+				capture("settings-blocking")
+			}),
+		{ engines: ["Chromium"] },
+	))

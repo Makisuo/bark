@@ -97,6 +97,11 @@ type PageCommand =
 	  }
 	| PageAnswer
 	| DownloadCommand
+	/**
+	 * Bark's ad and tracker blocking for every page of the engine, from now on (`EngineHooks.contentRules`
+	 * gives the fields). Sent again with everything whenever anything of it changes.
+	 */
+	| ({ op: "blocking"; id: 0 } & Readonly<Record<string, unknown>>)
 
 /**
  * What the platform says to the host that draws the browser itself: its windows, the UI's own views, what
@@ -485,6 +490,8 @@ export const Event = Schema.TaggedUnion({
 	},
 	/** An agent's script (`run_code`) makes a request, `payload` as JSON, answered with `serial`. */
 	Call: { id, serial: Schema.Int, tag: Schema.String, payload: Schema.String },
+	/** The engine blocked a request of page `id`'s to `url` (`blocking`). */
+	Blocked: { id, url: Schema.String },
 	/** An agent's script logged something. */
 	Console: {
 		id,

@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
+import { BlockingLists } from "../../blocking/content-blocking.ts"
 import { Effect, FileSystem, Layer } from "effect"
 import { Engine, type EngineName, EngineTrial } from "@bark/engine"
 import { Desktop } from "@bark/engine/desktop"
@@ -80,6 +81,7 @@ export const memoryBrowser = (services?: Parameters<typeof developmentBrowser>[1
 		haptics: Layer.succeed(Haptics, { play: () => {} }),
 		// No test reaches a search engine: one that wants suggestions gives its own table.
 		searchSuggest: SearchSuggest.answering({}),
+		blockingLists: BlockingLists.offline,
 		electronSignIns: Layer.succeed(ElectronSignIns, { migrate: () => Effect.succeed([]) }),
 		feedback: Layer.succeed(Feedback, {
 			send: () => Effect.die(new Error("Provide a test feedback transport")),

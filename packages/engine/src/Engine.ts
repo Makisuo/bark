@@ -196,6 +196,8 @@ export type PageEvent = Data.TaggedEnum<{
 	 * person's press, which no script of the page can make (`Pressed`).
 	 */
 	MouseDown: { readonly keys?: PressKeys }
+	/** The engine blocked a request of the page's to `url` (`ContentRules`). */
+	RequestBlocked: { readonly url: string }
 	Focused: {}
 	EnteredFullScreen: {}
 	LeftFullScreen: {}
@@ -974,6 +976,18 @@ export interface ProcessGone {
 	readonly reason: string
 }
 
+/**
+ * What Bark's ad and tracker blocking asks of an engine's pages, every session's (`docs/content-blocking.md`):
+ * the domains whose requests are blocked and those let through whatever blocks them, the sites paused, and
+ * the script every frame runs before the page's own (hiding, scriptlets), or "" for none. Off, all are empty.
+ */
+export interface ContentRules {
+	readonly blocked: ReadonlyArray<string>
+	readonly allowed: ReadonlyArray<string>
+	readonly paused: ReadonlyArray<string>
+	readonly script: string
+}
+
 export interface EngineDefinition {
 	/** The engine's name and version, for the About panel. */
 	readonly version: string
@@ -992,6 +1006,11 @@ export interface EngineDefinition {
 	) => Effect.Effect<Session, never, Scope.Scope>
 	/** Answers certificate questions until the scope closes. */
 	readonly handleCertificates: (handlers: CertificateHandlers) => Effect.Effect<void, never, Scope.Scope>
+	/**
+	 * Blocks what `rules` say in every page from now on: requests at once, and the script from each page's
+	 * next document. Whether the engine counts what it blocks (`PageEvent.RequestBlocked`) is `countsBlocked`.
+	 */
+	readonly setContentRules?: (rules: ContentRules) => void
 }
 
 export interface EngineCapabilities {
@@ -999,6 +1018,8 @@ export interface EngineCapabilities {
 	readonly isolatedWorlds: boolean
 	readonly pictureInPicture: boolean
 	readonly widevine: "Unsupported" | "Pending" | "Ready"
+	/** Whether its pages say each request it blocks (`PageEvent.RequestBlocked`). */
+	readonly countsBlocked?: boolean
 	/** What else the UI offers of a page that this engine cannot do; the browser then leaves it out. */
 	readonly unsupported?: ReadonlyArray<HostFeature>
 }

@@ -387,6 +387,14 @@ export const ShellCommand = Schema.TaggedUnion({
 	SetUsageSharing: { enabled: Schema.Boolean },
 	/** Opens the privacy policy (`PRIVACY_URL`) in a Little Arc, over whatever is in front. */
 	ShowPrivacyPolicy: {},
+	/** Settings ▸ Privacy ▸ Block ads and trackers, for every profile and site. */
+	SetContentBlocking: { enabled: Schema.Boolean },
+	/** Turns one of the optional lists on, which downloads it, or off, which forgets its copy. */
+	SetBlockingList: { id: Schema.String, enabled: Schema.Boolean },
+	/** Downloads every optional list that is on again now. */
+	UpdateBlockingLists: {},
+	/** Pauses blocking on the active tab's site, or resumes it, and reloads the page. */
+	ToggleSiteBlocking: {},
 	/** Moves navigation and the address to `place` (`Unified` is ignored on macOS). */
 	SetAddressBar: { place: AddressBarPlace },
 	/** Makes the window's backdrop this solid; the shell clamps it (`clampWindowOpacity`). */

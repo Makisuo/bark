@@ -164,7 +164,12 @@ const mount = (
 
 /** A fresh browser, temporary profile and both Rune surfaces for one independent flow. */
 export const runeFlow = <E>(
-	steps: (flow: Effect.Success<ReturnType<typeof mount>>) => Effect.Effect<void, E>,
+	steps: (
+		/** `chromium` has Chromium's pages, with `engines: ["Chromium"]` or both engines. */
+		flow: Effect.Success<ReturnType<typeof mount>> & {
+			readonly chromium: ReturnType<typeof memoryEngine>
+		},
+	) => Effect.Effect<void, E>,
 	options?: Parameters<typeof withBrowser<E>>[1],
 ) =>
 	withBrowser(

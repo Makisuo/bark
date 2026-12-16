@@ -11,6 +11,7 @@ import { ActionId } from "./action-id.ts"
 import { ProfileId } from "./profile.ts"
 import { ArcImport } from "./arc.ts"
 import { ChromiumImport } from "./chromium.ts"
+import { ContentBlocking } from "./content-blocking.ts"
 import { Download } from "./downloads.ts"
 import { LinkPreview } from "./link-preview.ts"
 import { LittleArc, Peek } from "./links.ts"
@@ -271,6 +272,8 @@ export const BrowserState = Schema.Struct({
 	usageSharing: Schema.Boolean,
 	/** Whether the user has chosen whether to share usage, on the onboarding's welcome or in Settings. */
 	usageAsked: Schema.Boolean,
+	/** Bark's own ad and tracker blocking (Settings ▸ Privacy). */
+	contentBlocking: ContentBlocking,
 	/**
 	 * The toast over the bottom of the page, or `null`. It is only set while the overlay's view is fitted
 	 * to it (`toastBounds` in the shell), so an overlay that covers the window takes its place.

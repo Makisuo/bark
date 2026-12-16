@@ -11,6 +11,9 @@ the engine and zoom. The engine's row, where Chromium and WebKit share the windo
 page is WebKit's, and a press moves the site and the tab to the other engine; a site kept in WebKit after its
 Widevine failed is taken back to Chromium here, and stays there ([Protected media in
 WebKit](media.md#protected-media-in-webkit)).
+While [ad and tracker blocking](content-blocking.md) is on, **Block trackers** comes first in its Settings:
+it counts what a Chromium page blocked (a WebKit page shows only that it is on), and turning it off pauses
+blocking on the site and loads the page again.
 Its "…" opens the rest (clearing the site's data, resetting its permissions, actual size, reloading
 without the cache, the page's source) as a menu over the popover. Like a tab's and a folder's menu in the
 sidebar, it is Bark's own (`Menu.ts`), not the system's: the arrow keys, Home, End, Enter and Space move

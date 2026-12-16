@@ -112,6 +112,7 @@ const browser: BrowserState = {
 	defaultBrowserRoute: "Direct",
 	usageSharing: true,
 	usageAsked: true,
+	contentBlocking: { enabled: true, rules: 0, subscriptions: [], updating: false },
 	update: { version: "1.0.0", status: { _tag: "Idle" }, manual: false },
 	toast: null,
 	platform: "darwin",
