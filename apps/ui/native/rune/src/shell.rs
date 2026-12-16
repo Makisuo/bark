@@ -174,7 +174,8 @@ fn lights(track: El, middle: f32, back: bool, stops: [(f32, Color); 3]) -> El {
 /// it, and a soft bloom inside under each. The streaks light the pill's long edges; they do
 /// not follow its short rounded ends, which the bloom carries them across.
 fn shine(color: Color, radius: f32, corner: paint::Corner, reduced: bool) -> El {
-    let frame = corner.on(col().key("shine").absolute(0., 0.).w_full().h_full())
+    let frame = corner
+        .on(col().key("shine").absolute(0., 0.).w_full().h_full())
         .inert()
         .a11y_hidden();
     let frame = paint::hairline(frame, 1., color.alpha(0.14));
@@ -247,12 +248,12 @@ fn loading_bar(color: Color) -> El {
 /// `card`, "top right bottom radius": a frame out of flow that casts the page's shadow round
 /// parts that read as one card (`.app::before` round the top bar and the page). It starts at
 /// `left`, where the part's own content does.
-fn card(spec: &str, left: f32, dark: bool) -> El {
+fn card(spec: &str, left: f32, trailing: Option<f32>, dark: bool) -> El {
     let mut parts = spec.split(' ').map(|v| v.parse::<f32>().ok());
     let [top, right, bottom, radius] = std::array::from_fn(|_| parts.next().flatten());
     let frame = col()
         .key("card")
-        .pin(Some(left), top, right, bottom)
+        .pin(Some(left), top, trailing.or(right), bottom)
         .radius(radius.unwrap_or(0.))
         .fill(paint::CLEAR)
         .inert()
@@ -263,14 +264,14 @@ fn card(spec: &str, left: f32, dark: bool) -> El {
 pub(super) fn decorate(mut el: El, item: &Item, tree: &Tree, env: DrawEnv) -> El {
     let class = item.tokens("class");
     if let Some(spec) = item.attrs.get("card") {
-        let padding = || item.attrs.get("padding-left")?.parse::<f32>().ok();
-        // The page's left edge follows the sidebar while it slides.
-        let left = match tree.sidebar_left {
-            Some(x) if class("content") => x,
-            _ => padding().unwrap_or(0.),
-        };
+        let right = item.attrs.contains_key("dockRight");
+        let slide = tree.sidebar_width.filter(|_| class("content"));
+        let left = slide
+            .filter(|_| !right)
+            .or_else(|| item.attrs.get("padding-left")?.parse().ok())
+            .unwrap_or(0.);
         let dark = tree.palette.get("scheme").is_some_and(|s| s == "dark");
-        el = el.child(card(spec, left, dark));
+        el = el.child(card(spec, left, slide.filter(|_| right), dark));
     }
     let number = |key: &str| item.attrs.get(key)?.parse::<f32>().ok();
     let color = |key: &str| item.attrs.get(key).and_then(|v| tree.tint(v));

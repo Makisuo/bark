@@ -31,6 +31,69 @@ import { makeView } from "./view.ts"
 const decode = Schema.decodeUnknownSync(BrowserUpdate)
 
 describe("Browser on the portable host", () => {
+	it("cancels a pending reveal on exit and keeps the sidebar open across a brief pointer gap", () =>
+		withBrowser(
+			(browser) =>
+				Effect.gen(function* () {
+					browser.runUserAction("ToggleSidebar", "Ui")
+					browser.run(ShellCommand.cases.SetSidebarAutoHide.make({ enabled: true }))
+					browser.run(ShellCommand.cases.SetSidebarDelay.make({ ms: 500 }))
+					const hover = (inside: boolean) =>
+						browser.run(ShellCommand.cases.HoverSidebar.make({ inside }))
+					hover(true)
+					yield* TestClock.adjust(300)
+					hover(false)
+					hover(true)
+					yield* TestClock.adjust(499)
+					expect(browser.state().sidebarFloating).toBe(false)
+					yield* TestClock.adjust(1)
+					expect(browser.state().sidebarFloating).toBe(true)
+					hover(false)
+					yield* TestClock.adjust(100)
+					hover(true)
+					yield* TestClock.adjust(100)
+					expect(browser.state().sidebarFloating).toBe(true)
+					hover(false)
+					yield* TestClock.adjust(120)
+					expect(browser.state().sidebarFloating).toBe(false)
+				}),
+			{ runtime: memoryBrowser().pipe(Layer.provideMerge(TestClock.layer())) },
+		))
+	it.each(["Left", "Right"] as const)(
+		"floats on the %s without resizing the page, then docks in place",
+		(side) =>
+			withBrowser((browser, memory) =>
+				Effect.gen(function* () {
+					const { page } = yield* loadedTab(browser, "https://sidebar.example/")
+					const pageFrame = () =>
+						memory.commands.findLast((c) => c.op === "bounds" && c.id === page.id)
+					const toggle = () => browser.runUserAction("ToggleSidebar", "Ui")
+					const { width } = browser.window.contentSize()
+					const { sidebarWidth } = browser.state()
+					browser.run(ShellCommand.cases.SetSidebarSide.make({ side }))
+					toggle()
+					browser.run(ShellCommand.cases.SetSidebarDelay.make({ ms: 0 }))
+					const hover = ShellCommand.cases.HoverSidebar.make({ inside: true })
+					browser.run(hover)
+					expect(browser.state().sidebarFloating).toBe(false)
+					browser.run(ShellCommand.cases.SetSidebarAutoHide.make({ enabled: true }))
+					const whole = { x: 8, width: width - 16 }
+					expect(pageFrame()).toMatchObject({ rect: whole })
+					browser.run(hover)
+					const docked = { x: side === "Left" ? sidebarWidth : 8, width: width - sidebarWidth - 8 }
+					expect(pageFrame()).toMatchObject({
+						rect: whole,
+						clip: { x: docked.x - 8, width: docked.width },
+					})
+					toggle()
+					expect(pageFrame()).toMatchObject({ rect: docked })
+					expect(pageFrame()).not.toHaveProperty("clip")
+					toggle()
+					expect(browser.state()).toMatchObject({ sidebarVisible: false, sidebarFloating: true })
+					expect(pageFrame()).toMatchObject({ rect: whole, clip: { width: docked.width } })
+				}),
+			),
+	)
 	it.each(["linux", "win32"] as const)(
 		"keeps %s chrome separate from a single Chromium engine",
 		(platform) =>

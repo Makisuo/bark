@@ -582,7 +582,12 @@ export function settingsStyle(
 		const width = tight ? 74 : 86
 		const unified = preview.has("layout-Unified")
 		const at = (left: number, top: number, wide: number, tall?: number) => {
-			set({ absolute: "1", left: String(left), top: String(top), width: String(wide) })
+			set({
+				absolute: "1",
+				left: String(preview.has("sidebar-right") ? width - left - wide : left),
+				top: String(top),
+				width: String(wide),
+			})
 			if (tall !== undefined) a.height = String(tall)
 		}
 		if (has("settings-window-page")) at(26, unified ? 15 : 4, width - 30, unified ? 35 : 46)

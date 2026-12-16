@@ -45,10 +45,16 @@ const download = (id: string, state: Download["state"], receivedBytes: number, t
 
 it("hangs the theme editor by the page's foot and keeps it inside a short window", () => {
 	// `.te-popover`: `left: calc(var(--page-left) + 14px)`, `bottom: 16px`, 292 wide.
-	expect(editorBox(testBrowser, 900)).toEqual({ left: 274, top: 472, width: 292, height: 412 })
+	expect(editorBox(testBrowser, 900, 1200)).toEqual({ left: 274, top: 472, width: 292, height: 412 })
 	// `max-height: calc(100vh - 32px)`.
-	expect(editorBox(testBrowser, 300)).toMatchObject({ top: 16, height: 268 })
-	expect(editorBox({ ...testBrowser, sidebarVisible: false }, 900).left).toBe(22)
+	expect(editorBox(testBrowser, 300, 1200)).toMatchObject({ top: 16, height: 268 })
+	expect(editorBox({ ...testBrowser, sidebarVisible: false }, 900, 1200).left).toBe(22)
+	const right = editorBox(
+		{ ...testBrowser, sidebarSide: "Right", sidebarVisible: false, sidebarFloating: true },
+		900,
+		1200,
+	)
+	expect(right.left + right.width).toBe(1200 - testBrowser.sidebarWidth - 14)
 	// The dials' row: 292 less the popover's and the row's padding, the gap and the 60 dial.
 	expect(waveWidth()).toBe(184)
 })
@@ -114,7 +120,7 @@ it("draws the theme editor's handles, swatches and dials from the theme being ed
 	try {
 		await waitFor(() => expect(doc.find("te-popover")).toBeDefined())
 		const { named, inside } = projected(patches)
-		const box = editorBox(testBrowser, WINDOW.height)
+		const box = editorBox(testBrowser, WINDOW.height, WINDOW.width)
 		expect(named("te-popover")[0]?.attrs).toMatchObject({
 			left: String(box.left),
 			top: String(box.top),

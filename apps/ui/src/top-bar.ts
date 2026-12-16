@@ -58,13 +58,22 @@ export const isLight = (color: ThemeColor) => {
  * from, and the card sits detached at the page's top left.
  */
 export const addressAnchor = (
-	browser: Pick<BrowserState, "addressBar" | "sidebarVisible" | "sidebarWidth" | "windowButtons">,
+	browser: Pick<
+		BrowserState,
+		"addressBar" | "sidebarVisible" | "sidebarWidth" | "sidebarSide" | "sidebarFloating" | "windowButtons"
+	>,
 	windowWidth = 1200,
 ): { readonly x: number; readonly bottom: number; readonly detached: boolean } =>
 	Match.value(browser.addressBar).pipe(
 		Match.when("Sidebar", () =>
-			browser.sidebarVisible
-				? { ...SIDEBAR_ADDRESS_ANCHOR, detached: false }
+			browser.sidebarVisible || browser.sidebarFloating
+				? {
+						...SIDEBAR_ADDRESS_ANCHOR,
+						x:
+							SIDEBAR_ADDRESS_ANCHOR.x +
+							(browser.sidebarSide === "Right" ? windowWidth - browser.sidebarWidth : 0),
+						detached: false,
+					}
 				: { x: CONTENT_INSET + 40, bottom: -5, detached: true },
 		),
 		Match.when("Unified", () => ({
@@ -73,16 +82,17 @@ export const addressAnchor = (
 			detached: false,
 		})),
 		Match.when("TopBar", () => {
-			const left = browser.sidebarVisible
-				? browser.sidebarWidth + BAR_PADDING
-				: CONTENT_INSET +
-					Match.value(browser.windowButtons).pipe(
-						Match.when("System", () => BAR_PADDING_UNDER_LIGHTS),
-						Match.when("FullScreen", () => BAR_PADDING),
-						Match.when("Windows", () => BAR_PADDING + CAPTION_BUTTONS_WIDTH),
-						Match.when("Hidden", () => BAR_PADDING),
-						Match.exhaustive,
-					)
+			const left =
+				browser.sidebarVisible || browser.sidebarFloating
+					? (browser.sidebarSide === "Left" ? browser.sidebarWidth : CONTENT_INSET) + BAR_PADDING
+					: CONTENT_INSET +
+						Match.value(browser.windowButtons).pipe(
+							Match.when("System", () => BAR_PADDING_UNDER_LIGHTS),
+							Match.when("FullScreen", () => BAR_PADDING),
+							Match.when("Windows", () => BAR_PADDING + CAPTION_BUTTONS_WIDTH),
+							Match.when("Hidden", () => BAR_PADDING),
+							Match.exhaustive,
+						)
 			return {
 				x: left + BUTTONS_WIDTH + 32,
 				bottom: CONTENT_INSET + (TOP_BAR_HEIGHT + ADDRESS_HEIGHT) / 2,

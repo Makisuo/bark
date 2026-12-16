@@ -114,6 +114,31 @@ it("shows a shut select as its chosen option, and its list with the keyboard on 
 	}
 })
 
+it("locks auto-hide while docked and sends the full reveal delay after hiding", async () => {
+	const prefs = { sidebarAutoHide: true, sidebarDelay: 350 }
+	const { doc, patches, commands, state } = settings("General", prefs)
+	try {
+		const delay = () =>
+			projected(patches)
+				.tagged("input")
+				.find((item) => item.attrs.label === "Reveal delay")
+		await waitFor(() => expect(delay()?.attrs).toMatchObject({ range: "350", max: "500", disabled: "" }))
+		doc.input({ kind: "input", id: delay()!.id, value: "500" })
+		expect(commands).toHaveLength(0)
+		state({
+			...testBrowser,
+			...prefs,
+			sidebarVisible: false,
+			overlay: { _tag: "Settings", section: "General" },
+		})
+		await waitFor(() => expect(delay()?.attrs).not.toHaveProperty("disabled"))
+		doc.input({ kind: "input", id: delay()!.id, value: "500" })
+		await waitFor(() => expect(commands).toContainEqual({ _tag: "SetSidebarDelay", ms: 500 }))
+	} finally {
+		doc.dispose()
+	}
+})
+
 it("draws a range as Chromium's: an 8 point track 140 long under a 16 point thumb", async () => {
 	const { doc, patches } = settings("Appearance")
 	try {

@@ -79,7 +79,8 @@ type ChromeCommand =
 	/** The views of window `id`, back to front. */
 	| { op: "stack"; id: number; pages: number[] }
 	| { op: "frame"; id: number; rect: Rect }
-	| { op: "buttons" | "fullscreen" | "translucent"; id: number; value: boolean }
+	| { op: "buttons"; id: number; value: boolean; offsetX: number }
+	| { op: "fullscreen" | "translucent"; id: number; value: boolean }
 	| { op: "show" | "showInactive" | "close" | "minimize" | "maximize" | "focusWindow"; id: number }
 	| { op: "clipboard"; id: number; value: string }
 	| { op: "ui"; id: number; query: Readonly<Record<string, string>> }

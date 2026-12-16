@@ -145,7 +145,7 @@ export interface DesktopDefinition {
 	readonly resourcesPath: string
 	/** The host paints toast state above the page and lets pointer events pass through. */
 	readonly nativeToasts?: boolean
-	/** Drive the sidebar and page together. The callback returns the page's left edge in points. */
+	/** Drive the sidebar and page together. The callback returns the sidebar's exposed width in points. */
 	readonly animateSidebar?: (durationMs: number, move: (progress: number) => number) => () => void
 	readonly appearance: () => Scheme
 	readonly appearanceChanges: Stream.Stream<void>

@@ -487,7 +487,7 @@ const Sidebar = (h: H, model: AppModel) => {
 		h.aside
 			.class("sidebar", dragging && "dragging")
 			// Hidden, it slides away but stays in the page, out of reach of the pointer and the keyboard.
-			.prop("inert", browser?.sidebarVisible === false)
+			.prop("inert", browser?.sidebarVisible === false && !browser.sidebarFloating)
 			.children(
 				// Room for the traffic lights, or the sidebar's own in full screen, where macOS hides them, and
 				// off macOS, where the system's would sit over the page's top right; with
@@ -771,6 +771,7 @@ const AppNoDeps = AppDef.make({
 			$.run(send(ShellCommand.cases.ShowProfileMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		SwipedToProfile: ($, { id }) => $.run(send(ShellCommand.cases.SelectProfile.make({ id }))),
 		ClickedClearToday: ($) => $.run(runAction("ClearToday")),
+		HoveredSidebar: ($, { inside }) => $.run(send(ShellCommand.cases.HoverSidebar.make({ inside }))),
 		ClickedToggleSidebar: ($) => $.run(runAction("ToggleSidebar")),
 		PressedSidebarEdge: ($) =>
 			$.model.browser === null
@@ -781,7 +782,7 @@ const AppNoDeps = AppDef.make({
 		DraggedSidebarEdge: ($, { dx }) => {
 			const from = $.model.resizeFrom
 			if (from === null) return $.model
-			const width = clampSidebarWidth(from + dx)
+			const width = clampSidebarWidth(from + ($.model.browser?.sidebarSide === "Right" ? -dx : dx))
 			return width === $.model.browser?.sidebarWidth
 				? $.model
 				: $.run(send(ShellCommand.cases.ResizeSidebar.make({ width })))
@@ -909,11 +910,12 @@ const AppNoDeps = AppDef.make({
 	],
 	view: (h, model) => {
 		const { backdrop } = shownTheme(model.browser)
+		const right = model.browser?.sidebarSide === "Right"
 		return h.div
 			.class(
 				"app",
 				backdrop.scheme === "Dark" ? "theme-dark" : "theme-light",
-				model.browser?.sidebarVisible === false && "sidebar-hidden",
+				model.browser?.sidebarVisible === false && !model.browser.sidebarFloating && "sidebar-hidden",
 				model.browser !== null && model.browser.windowButtons !== "System" && "own-buttons",
 				model.browser?.windowButtons === "Hidden" && "no-window-buttons",
 				model.browser?.addressBar === "Sidebar" && "address-in-sidebar",
@@ -925,11 +927,7 @@ const AppNoDeps = AppDef.make({
 			.children(
 				model.browser?.addressBar === "TopBar" && TopBar(h, model),
 				model.browser?.addressBar === "Unified" && UnifiedBar(h, model),
-				Sidebar(h, model),
-				h.div
-					.class("sidebar-edge")
-					.attr("aria-hidden", "true")
-					.on("dblclick", AppMessage.DoubleClickedSidebarEdge()),
+				!right && Sidebar(h, model),
 				h.main
 					.class("content")
 					.children(
@@ -939,6 +937,19 @@ const AppNoDeps = AppDef.make({
 							EmptyPage(h, model.browser),
 						model.browser?.sidePanel != null && SidePanelCard(h, model.browser.sidePanel),
 					),
+				right && Sidebar(h, model),
+				h.div
+					.class("sidebar-edge", model.browser?.sidebarFloating && "floating")
+					.attr("aria-hidden", "true")
+					.on("dblclick", AppMessage.DoubleClickedSidebarEdge()),
+				model.browser?.sidebarAutoHide &&
+					h.div
+						.class("sidebar-hover")
+						.attr("aria-hidden", "true")
+						.on("mouseenter", AppMessage.HoveredSidebar({ inside: true }))
+						.on("mouseleave", AppMessage.HoveredSidebar({ inside: false })),
+				model.browser?.addressBar !== "Unified" &&
+					h.div.class("window-drag-strip").attr("aria-hidden", "true"),
 			)
 	},
 })

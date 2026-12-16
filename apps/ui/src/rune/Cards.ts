@@ -239,15 +239,22 @@ export const blurredDisc = (radius: number, sigma: number, distance: number) => 
 }
 
 /** Where the page starts, which the blank page covers and the popover hangs by (`--page-left`). */
-const pageLeft = (state: BrowserState) => (state.sidebarVisible ? state.sidebarWidth : CONTENT_INSET)
+const sidebarSpace = (state: BrowserState) =>
+	state.sidebarVisible || state.sidebarFloating ? state.sidebarWidth : CONTENT_INSET
 
 /**
  * The theme editor's popover in a window `h` tall: 14 into the page and 8 over its foot, as tall as
  * what it holds while the window has the room (`max-height: calc(100vh - 32px)`).
  */
-export const editorBox = (state: BrowserState, h: number) => {
+export const editorBox = (state: BrowserState, h: number, w: number) => {
 	const height = Math.max(1, Math.min(EDITOR_HEIGHT, h - 32))
-	return { left: pageLeft(state) + 14, top: h - CONTENT_INSET - 8 - height, width: EDITOR.width, height }
+	const gap = sidebarSpace(state) + 14
+	return {
+		left: state.sidebarSide === "Right" ? Math.max(CONTENT_INSET, w - gap - EDITOR.width) : gap,
+		top: h - CONTENT_INSET - 8 - height,
+		width: EDITOR.width,
+		height,
+	}
 }
 
 /** The wave's track: what the dials' row leaves beside the dial. */
@@ -495,9 +502,9 @@ function themeEditor(n: Node, a: Attrs, { width: w, height: h }: Size, state: Br
 	const parent = n.parent
 	const inner = EDITOR.width - 2 * EDITOR.padding
 	if (has("te-page-blank") && state) {
-		const left = pageLeft(state)
+		const left = state.sidebarSide === "Right" ? CONTENT_INSET : sidebarSpace(state)
 		const top = pageTopOf(state.addressBar)
-		const width = Math.max(1, w - left - CONTENT_INSET)
+		const width = Math.max(1, w - sidebarSpace(state) - CONTENT_INSET)
 		const { backdrop } = shownTheme(state)
 		const colors = blendedColors(backdrop)
 		// `--backdrop-solid` under a wash of white: one colour, where the window has a gradient.
@@ -545,7 +552,7 @@ function themeEditor(n: Node, a: Attrs, { width: w, height: h }: Size, state: Br
 	if (has("te-glow") || has("te-wave-track") || has("te-wave-line")) a.hidden = "1"
 	if (parent?.has("te-dial")) a.hidden = "1"
 	if (has("te-popover") && state) {
-		const box = editorBox(state, h)
+		const box = editorBox(state, h, w)
 		Object.assign(
 			a,
 			nativeStyle(
@@ -681,7 +688,7 @@ function downloads(n: Node, a: Attrs, { width: w, height: h }: Size, state: Brow
 		style({ shadow: "palette", width: box.width, height: box.height, radius: 16, gap: 0 })
 		Object.assign(a, {
 			absolute: "1",
-			left: String(box.left),
+			left: String(state?.sidebarSide === "Right" ? w - box.width - box.left : box.left),
 			top: String(box.top),
 			panel: "1",
 			clip: "1",

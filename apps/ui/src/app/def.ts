@@ -47,6 +47,7 @@ export const AppMessage = UiSchema.TaggedEnum({
 	SwipedToProfile: { id: ProfileId },
 	ClickedClearToday: {},
 	ClickedToggleSidebar: {},
+	HoveredSidebar: { inside: Schema.Boolean },
 	PressedSidebarEdge: {},
 	DraggedSidebarEdge: { dx: Schema.Finite },
 	ReleasedSidebarEdge: {},

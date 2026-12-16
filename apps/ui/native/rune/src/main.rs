@@ -197,7 +197,7 @@ struct Tree {
     grain: Option<Pixels>,
     pad: Option<(bool, Pixels)>,
     address_hover: bool,
-    sidebar_left: Option<f32>,
+    sidebar_width: Option<f32>,
     pointer: [f32; 2],
     pointed_row: Option<Id>,
     dial: Option<(f32, Option<f32>)>,
@@ -586,7 +586,7 @@ impl Tree {
                         && !item.attrs.contains_key("words")
                         && (!child.attrs.contains_key("hidden")
                             || child.attrs.contains_key("layer")
-                            || (self.sidebar_left.is_some() && child.class("sidebar")))
+                            || (self.sidebar_width.is_some() && child.class("sidebar")))
                         && !self.swapped_out(child)
                 })
                 .map(move |&n| {
@@ -954,13 +954,28 @@ impl Tree {
         {
             el = el.shrink().min_w(0.)
         }
-        if class("top-bar") || class("sidebar-edge") || class("unified-bar") {
-            let left = match self.sidebar_left {
-                Some(x) if class("top-bar") => Some(x),
-                Some(x) if class("sidebar-edge") => Some(x - 6.),
-                _ => number("left"),
-            };
-            el = el.pin(left, number("top"), number("right"), None);
+        let dock_right = attr("dockRight").is_some();
+        if class("top-bar")
+            || class("sidebar-edge")
+            || class("unified-bar")
+            || class("sidebar-hover")
+        {
+            let (mut left, mut right) = (number("left"), number("right"));
+            if let Some(width) = self.sidebar_width
+                && (class("top-bar") || class("sidebar-edge"))
+            {
+                let edge = if class("sidebar-edge") {
+                    width - 6.
+                } else {
+                    width
+                };
+                if dock_right {
+                    right = Some(edge);
+                } else {
+                    left = Some(edge);
+                }
+            }
+            el = el.pin(left, number("top"), right, None);
         }
         if let Some(opacity) = number("opacity") {
             // `hoverOpacity`: what it is drawn at while the pointer is on the hover group it
@@ -1437,23 +1452,30 @@ impl Tree {
             Some("end") => el.justify_end(),
             _ => el,
         };
-        if let Some(left) = self.sidebar_left
+        if let Some(width) = self.sidebar_width
             && class("sidebar")
         {
-            el = el
-                .absolute(left - number("width").unwrap_or(left), 0.)
-                .h_full();
+            let offset = Some(width - number("width").unwrap_or(width));
+            let (left, right) = if dock_right {
+                (None, offset)
+            } else {
+                (offset, None)
+            };
+            el = el.pin(left, Some(0.), right, None).h_full();
         }
-        // A field's padding is its editor's (`fields.rs`), so a press there lands in the text.
+        // A field's padding belongs to its editor.
         let pad = |key: &str| number(key).filter(|_| !fielded);
-        if let Some(left) = self.sidebar_left
-            && class("content")
+        let slide = self.sidebar_width.filter(|_| class("content"));
+        if let Some(x) = slide
+            .filter(|_| !dock_right)
+            .or_else(|| pad("padding-left"))
         {
-            el = el.pl(left)
-        } else if let Some(x) = pad("padding-left") {
             el = el.pl(x)
         }
-        if let Some(x) = pad("padding-right") {
+        if let Some(x) = slide
+            .filter(|_| dock_right)
+            .or_else(|| pad("padding-right"))
+        {
             el = el.pr(x)
         }
         if let Some(x) = pad("padding-top") {
@@ -1874,7 +1896,7 @@ fn main() {
                     Line::Lost(report) => println!("{report}"),
                     Line::Sidebar(left) => handle.update(move |tree, tx| {
                         tx.instant();
-                        tree.sidebar_left = left;
+                        tree.sidebar_width = left;
                     }),
                     Line::Click(id) => handle.update(move |tree, _| tree.click.set(Some(id))),
                     Line::Command(cmd) => handle.update_if(move |_, _tx| {

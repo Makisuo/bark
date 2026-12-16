@@ -6,6 +6,7 @@ import {
 	SIDE_PANEL_WIDTH,
 	SPLIT_GAP,
 	type WindowButtons,
+	type SidebarSide,
 } from "@bark/protocol"
 
 /**
@@ -29,17 +30,19 @@ export interface Bounds {
 	readonly height: number
 }
 
-/**
- * Where the active tab sits in a window of this content size when its left edge is at `left`: the
- * sidebar's width when it shows, the inset when it is hidden, and in between while it animates. Its top
- * is at `top`, under the top bar when there is one (`pageTopOf`).
- */
-export const tabBounds = (width: number, height: number, left: number, top: number): Bounds => {
-	const x = Math.round(left)
+/** Only the docked sidebar reserves space in the page viewport. */
+export const tabBounds = (
+	width: number,
+	height: number,
+	space: number,
+	top: number,
+	side: SidebarSide,
+): Bounds => {
+	const inset = Math.round(space)
 	return {
-		x,
+		x: side === "Left" ? inset : CONTENT_INSET,
 		y: top,
-		width: Math.max(0, width - x - CONTENT_INSET),
+		width: Math.max(0, width - inset - CONTENT_INSET),
 		height: Math.max(0, height - top - CONTENT_INSET),
 	}
 }
@@ -187,23 +190,18 @@ const lerpBounds = (from: Bounds, to: Bounds, t: number): Bounds => ({
 /**
  * A Little Arc part way (`t`, eased, from 0 to 1) through growing into the main window, as Arc's does on
  * Open in Bark: its content on screen goes from `from` to the main window's, `to`, and its page from its
- * place under the toolbar to the active tab's place there (left edge at `left`, top at `top`). At 1 the page is the
+ * place under the toolbar to the active tab's target bounds. At 1 the page is the
  * size and in the place it has as a tab, so moving it into the main window needs no new layout.
  */
 export const littleArcGrowth = (
 	from: Bounds,
 	to: Bounds,
 	toolbar: number,
-	left: number,
-	top: number,
+	target: Bounds,
 	t: number,
 ): { readonly window: Bounds; readonly page: Bounds } => ({
 	window: lerpBounds(from, to, t),
-	page: lerpBounds(
-		littleArcPageBounds(from.width, from.height, toolbar),
-		tabBounds(to.width, to.height, left, top),
-		t,
-	),
+	page: lerpBounds(littleArcPageBounds(from.width, from.height, toolbar), target, t),
 })
 
 /**
@@ -219,8 +217,7 @@ export const splitBounds = (area: Bounds, sizes: ReadonlyArray<number>): Array<B
 	}))
 
 /**
- * CSS's `cubic-bezier(x1, y1, x2, y2)` as a function of time in [0, 1], so the shell can move the tab on
- * the same curve as the sidebar's CSS transition. Solves for the curve's parameter by Newton's method,
+ * A cubic Bezier easing curve in [0, 1]. Solves for the curve's parameter by Newton's method,
  * with bisection when the slope is too flat.
  */
 export const cubicBezier = (x1: number, y1: number, x2: number, y2: number) => {
@@ -253,5 +250,5 @@ export const cubicBezier = (x1: number, y1: number, x2: number, y2: number) => {
 	}
 }
 
-/** The sidebar's show and hide curve: quick out of the gate, settling gently, as macOS moves panels. */
-export const sidebarEasing = cubicBezier(0.32, 0.72, 0, 1)
+/** Little Arc's growth curve: quick out of the gate, settling gently, as macOS moves panels. */
+export const littleArcEasing = cubicBezier(0.32, 0.72, 0, 1)

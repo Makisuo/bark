@@ -43,11 +43,11 @@ describe("cubicBezier", () => {
 
 describe("tabBounds", () => {
 	it("fills the window right of the left edge, inset on the other sides, and under the top bar", () => {
-		expect(tabBounds(1000, 600, 260, 42)).toEqual({ x: 260, y: 42, width: 732, height: 550 })
+		expect(tabBounds(1000, 600, 260, 42, "Left")).toEqual({ x: 260, y: 42, width: 732, height: 550 })
 	})
 
 	it("starts at the inset with no top bar", () => {
-		expect(tabBounds(1000, 600, 260, 8)).toEqual({ x: 260, y: 8, width: 732, height: 584 })
+		expect(tabBounds(1000, 600, 260, 8, "Left")).toEqual({ x: 260, y: 8, width: 732, height: 584 })
 	})
 })
 
@@ -138,21 +138,21 @@ describe("littleArcGrowth", () => {
 	const to = { x: 0, y: 40, width: 1400, height: 900 }
 
 	it("starts as the Little Arc is, its page under the toolbar", () => {
-		expect(littleArcGrowth(from, to, 40, 260, 42, 0)).toEqual({
+		expect(littleArcGrowth(from, to, 40, tabBounds(1400, 900, 260, 42, "Left"), 0)).toEqual({
 			window: from,
 			page: littleArcPageBounds(960, 700, 40),
 		})
 	})
 
 	it("ends over the main window, its page where the tab will be", () => {
-		expect(littleArcGrowth(from, to, 40, 260, 42, 1)).toEqual({
+		expect(littleArcGrowth(from, to, 40, tabBounds(1400, 900, 260, 42, "Left"), 1)).toEqual({
 			window: to,
-			page: tabBounds(1400, 900, 260, 42),
+			page: tabBounds(1400, 900, 260, 42, "Left"),
 		})
 	})
 
 	it("is in whole points part way", () => {
-		const { window, page } = littleArcGrowth(from, to, 40, 260, 42, 0.5)
+		const { window, page } = littleArcGrowth(from, to, 40, tabBounds(1400, 900, 260, 42, "Left"), 0.5)
 		expect(window).toEqual({ x: 200, y: 120, width: 1180, height: 800 })
 		expect(page).toEqual({ x: 134, y: 41, width: 1038, height: 751 })
 	})
@@ -160,7 +160,7 @@ describe("littleArcGrowth", () => {
 
 describe("splitBounds", () => {
 	it("lays the panes side by side across the page, a gap between each", () => {
-		const area = tabBounds(1000, 600, 260, 42)
+		const area = tabBounds(1000, 600, 260, 42, "Left")
 		expect(splitBounds(area, [0.5, 0.5])).toEqual([
 			{ x: 260, y: 42, width: 362, height: 550 },
 			{ x: 630, y: 42, width: 362, height: 550 },

@@ -1,6 +1,6 @@
 /**
  * The browser: one window holding the UI's view (full size, under everything), the active tab's view
- * (right of the sidebar), or the panes of its split side by side there (Split View), and, while one is
+ * (beside the sidebar), or the panes of its split side by side there (Split View), and, while one is
  * open, the overlay's view over both: the command palette, the site controls, or only around the find bar.
  * Each profile has a persistent session of its own, where its tabs live and Chrome extensions and the
  * Chrome Web Store are installed, and its own tabs, which stay open while another profile is on screen.
@@ -106,7 +106,8 @@ import {
 	TabId,
 	TabZone,
 	type AddressBarPlace,
-	CONTENT_INSET,
+	PAGE_RADIUS,
+	clampSidebarDelay,
 	clearedToday,
 	clampSidebarWidth,
 	clampWindowOpacity,
@@ -114,8 +115,6 @@ import {
 	DEFAULT_THEME_ID,
 	nextAddressBar,
 	normalizeAddressBar,
-	pageTopOf,
-	SIDEBAR_ANIMATION_MS,
 	SIDEBAR_WIDTH,
 	type Scheme,
 	type ThemeColor,
@@ -211,7 +210,13 @@ import {
 	SNAPSHOT_SCHEME,
 	snapshotName,
 } from "./snapshots.ts"
-import { littleArcGrowth, littleArcPageBounds, peekBounds, sidebarEasing, windowButtonsOf } from "./layout.ts"
+import {
+	littleArcGrowth,
+	littleArcPageBounds,
+	peekBounds,
+	littleArcEasing,
+	windowButtonsOf,
+} from "./layout.ts"
 import { makeBoostPages } from "./boost-pages.ts"
 import { makeLiveFolderSync } from "./live-folder-sync.ts"
 import { markdownLink } from "./markdown.ts"
@@ -288,6 +293,7 @@ import { type LifecycleTab, planTabLifecycle } from "./tab-lifecycle.ts"
 import { makeViewReconciler } from "./view-reconciler.ts"
 import { makeUiUpdates } from "./ui-updates.ts"
 import { makeTabPersistence } from "./tab-persistence.ts"
+import { makeSidebar } from "./sidebar.ts"
 import { makeTimer } from "./timers.ts"
 import { Updater } from "./updater.ts"
 import { Telemetry } from "./telemetry.ts"
@@ -700,11 +706,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** By icon, its main colour (`favicon-tint.ts`), or `undefined` while it is still being worked out. */
 		const tints = new Map<string, ThemeColor | null | undefined>()
 		/**
-		 * Whether the traffic lights show: with the sidebar, and over a top bar, which leaves them room.
-		 * With neither, Arc hides them, since they would sit over the page.
-		 */
-		const buttonsVisible = () => !drawnButtons && (prefs.sidebarVisible || prefs.addressBar !== "Sidebar")
-		/**
 		 * A profile's first launch opens on the intro, over everything from the window's first frame, and
 		 * the intro goes on into the onboarding. It is marked seen as it starts, so one that goes wrong is
 		 * not what every launch after it opens on.
@@ -743,9 +744,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let findRequests = 0
 		/** Shows a window still waiting for the intro's cover (`INTRO_START_DEADLINE_MS`). */
 		const introDeadline = yield* makeTimer
-		/** The active tab's left edge: the sidebar's width or the inset, and in between while animating. */
-		let tabLeft = prefs.sidebarVisible ? prefs.sidebarWidth : CONTENT_INSET
-		let cancelSidebar: (() => void) | undefined
 		/** The tab whose page is in its own full screen (a video's full screen button), filling the window. */
 		let fullScreenTab: TabId | null = null
 		/** Whether the window went full screen for that page, rather than already being so. */
@@ -1091,6 +1089,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			tabs: tabsOf(profile),
 			activeTabId: profile.activeTabId,
 			sidebarVisible: prefs.sidebarVisible,
+			sidebarSide: prefs.sidebarSide,
+			sidebarAutoHide: prefs.sidebarAutoHide,
+			sidebarDelay: prefs.sidebarDelay,
+			sidebarFloating: sidebar.floating(),
 			sidebarWidth: prefs.sidebarWidth,
 			addressBar: prefs.addressBar,
 			overlay,
@@ -1302,6 +1304,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (tearingDown()) return
 			publishedAt = performance.now()
 			sendPageMenus()
+			sidebar.dismiss()
 			const snapshot = state()
 			// The icons that state shows are kept; past the limits, the others may go (`favicons.ts`).
 			icons.settle()
@@ -1726,6 +1729,19 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const isShown = (id: TabId) => shownIdsOf(profile).includes(id)
 
+		const sidebar = yield* makeSidebar({
+			prefs: () => prefs,
+			desktop,
+			closing: tearingDown,
+			publish,
+			slide: (): void => views.slide(),
+			heldOpen: () =>
+				renamingTab !== null ||
+				renamingFolder !== null ||
+				extensionPopup !== undefined ||
+				overlayExiting ||
+				(overlay !== null && !Overlay.guards.Find(overlay)),
+		})
 		const views = makeViewReconciler(
 			window,
 			ui,
@@ -1745,7 +1761,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				splitDrop: Overlay.guards.SplitDrop(overlay),
 				findTab: finding?.tab ?? null,
 				cornerToast: toastInCorner,
-				left: tabLeft,
+				sidebar: sidebar.frame(),
+				drawnButtons,
 				addressBar: prefs.addressBar,
 			}),
 			{
@@ -1774,7 +1791,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			extensionPopup = undefined
 			if (before !== undefined && before.popup !== popup) before.popup.close()
 			const { view, anchor, alignment, size } = shown
-			view.setBorderRadius(10)
+			view.setBorderRadius(PAGE_RADIUS)
 			const bounds = popupBounds({ anchor, alignment, size, content: window.contentSize() })
 			view.setBounds(bounds)
 			extensionPopup = { popup, view, bounds }
@@ -1791,44 +1808,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			view.page.focus()
 		}
 
-		const stopAnimation = () => {
-			cancelSidebar?.()
-			cancelSidebar = undefined
-		}
-
-		/** A reversal starts at the last displayed position, even between display ticks. */
-		const animateTabLeft = (target: number) => {
-			stopAnimation()
-			const from = tabLeft
-			const move = (progress: number) => {
-				if (tearingDown()) {
-					stopAnimation()
-					return tabLeft
-				}
-				tabLeft = progress === 1 ? target : from + (target - from) * sidebarEasing(progress)
-				views.slide()
-				if (progress === 1) stopAnimation()
-				return tabLeft
-			}
-			if (desktop.prefersReducedMotion() || from === target) {
-				move(1)
-				return
-			}
-			if (desktop.animateSidebar) {
-				cancelSidebar = desktop.animateSidebar(SIDEBAR_ANIMATION_MS, move)
-				return
-			}
-			const start = performance.now()
-			const timer = setInterval(() => {
-				move(Math.min(1, (performance.now() - start) / SIDEBAR_ANIMATION_MS))
-			}, 1000 / 120)
-			cancelSidebar = () => clearInterval(timer)
-		}
-
 		/** Moves navigation and the address to `place`, clamping `Unified` off macOS. */
 		const setAddressBar = (place: AddressBarPlace) => {
 			if (!changeLayout({ addressBar: normalizeAddressBar(place, allowUnified) })) return
-			window.setButtonsVisible(buttonsVisible())
 			layout()
 			// The top bar takes the page's colour: the pages on screen are looked at again at once.
 			if (prefs.addressBar === "TopBar")
@@ -1840,21 +1822,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		const toggleSidebar = () => {
 			void changeLayout({ sidebarVisible: !prefs.sidebarVisible })
-			window.setButtonsVisible(buttonsVisible())
-			animateTabLeft(prefs.sidebarVisible ? prefs.sidebarWidth : CONTENT_INSET)
+			sidebar.toggle()
 		}
 
 		/**
 		 * A drag of the sidebar's edge stops a show or hide in progress. The page stays where it is in the
 		 * window's views: macOS sends the whole drag to the view it started in, the UI's, even over the page.
 		 */
-		const beginResize = () => stopAnimation()
+		const beginResize = () => {
+			sidebar.resize()
+			layout()
+		}
 
 		const resize = (width: number) => {
 			if (!prefs.sidebarVisible) return
 			// Saved once the drag ends (`endResize`).
 			prefs = { ...prefs, sidebarWidth: clampSidebarWidth(width) }
-			tabLeft = prefs.sidebarWidth
+			sidebar.resize()
 			layout()
 			publish()
 		}
@@ -2177,6 +2161,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (overlay !== null || !overlayExiting || tearingDown()) return
 			overlayDeadline.cancel()
 			overlayExiting = false
+			sidebar.dismiss()
 			arcImport.forget()
 			chromiumImport.forget()
 			// Lowered under the UI's view, it covers the window again, ready for the next overlay.
@@ -2784,7 +2769,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		// What runs on the system's timers, frame by frame or to a deadline, stops with the browser.
 		yield* Effect.addFinalizer(() =>
 			Effect.sync(() => {
-				stopAnimation()
+				sidebar.close()
 				for (const little of littleArcs.values()) clearInterval(little.growth)
 				for (const owner of sidePanels.keys()) closeSidePanel(owner)
 				for (const panel of modWindows.values()) if (!panel.window.isDestroyed()) panel.window.close()
@@ -3729,6 +3714,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const enterPageFullScreen = (open: OpenTab, view: View) => {
 			if (tearingDown() || !isShown(open.id)) return
 			fullScreenTab = open.id
+			sidebar.reset()
 			view.setBorderRadius(0)
 
 			if (!window.isFullScreen()) {
@@ -3742,7 +3728,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (fullScreenTab !== id) return
 			fullScreenTab = null
 			if (tearingDown()) return
-			tabs.get(id)?.view?.setBorderRadius(10)
+			tabs.get(id)?.view?.setBorderRadius(PAGE_RADIUS)
 			if (fullScreenForPage && window.isFullScreen()) window.setFullScreen(false)
 			fullScreenForPage = false
 			layout()
@@ -3846,7 +3832,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const attach = (open: OpenTab, view: View) => {
 			const owner = open.profile
-			view.setBorderRadius(10)
+			view.setBorderRadius(PAGE_RADIUS)
 			const contents = view.page
 			if (hybrid) {
 				if (hybrid.isChromium(view)) webKitTabs.delete(open)
@@ -4049,7 +4035,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** A page of `owner`'s for Peek or a Little Arc, which may become a tab's (`attach`). */
 		const loosePage = (owner: Profile) => {
 			const view = engine.createPageView(owner.session)
-			view.setBorderRadius(10)
+			view.setBorderRadius(PAGE_RADIUS)
 			return view
 		}
 
@@ -4065,7 +4051,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// With both engines in the window, the page opens in the engine its site does, as a tab would.
 			const webKit = hybrid !== undefined && engineForAddress(url) === "WebKit"
 			const view = webKit ? hybrid.createWebKit(owner.session) : engine.createPageView(owner.session)
-			view.setBorderRadius(10)
+			view.setBorderRadius(PAGE_RADIUS)
 			const contents = view.page
 			const current = () => peek?.view === view
 			contents.handle({
@@ -4153,7 +4139,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}
 			closeSidePanel(owner)
 			const view = engine.createPageView(owner.session)
-			view.setBorderRadius(10)
+			view.setBorderRadius(PAGE_RADIUS)
 			const contents = view.page
 			const current = () => sidePanels.get(owner)?.view === view
 			contents.handle({
@@ -4420,13 +4406,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				}
 				const progress = Math.min(1, (performance.now() - start) / LITTLE_ARC_GROW_MS)
 				// The main window is read each frame, and so is the tab's left edge: the sidebar may be sliding.
+				const to = window.contentBounds()
 				const { window: bounds, page } = littleArcGrowth(
 					from,
-					window.contentBounds(),
+					to,
 					LITTLE_ARC_TOOLBAR_HEIGHT,
-					tabLeft,
-					pageTopOf(prefs.addressBar),
-					sidebarEasing(progress),
+					views.geometry(to.width, to.height).page,
+					littleArcEasing(progress),
 				)
 				little.window.setContentBounds(bounds)
 				little.view.setBounds(page)
@@ -5189,6 +5175,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				ToggleExtensionPinned: ({ id }) => toggleExtensionPinned(id),
 				InstallExtension: ({ id }) => installExtensionFromSettings(id),
 				UninstallExtension: ({ id }) => profile.session.extensions.uninstall(id),
+				SetSidebarSide: ({ side }) => {
+					if (!changeLayout({ sidebarSide: side })) return
+					sidebar.reset()
+					layout()
+				},
+				SetSidebarAutoHide: ({ enabled }) => {
+					if (!changeLayout({ sidebarAutoHide: enabled })) return
+					sidebar.reset()
+					layout()
+				},
+				SetSidebarDelay: ({ ms }) => {
+					if (changeLayout({ sidebarDelay: clampSidebarDelay(ms) })) sidebar.delayChanged()
+				},
+				HoverSidebar: ({ inside }) => {
+					if (fullScreenTab === null) sidebar.hover(inside)
+				},
 				BeginSidebarResize: beginResize,
 				ResizeSidebar: ({ width }) => resize(width),
 				EndSidebarResize: endResize,
@@ -5981,13 +5983,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			window.activate()
 		})
 
-		window.setButtonsVisible(buttonsVisible())
 		// Saved while the pages still answer, before closing makes them unreadable.
 		window.beforeClose(() => {
 			tabPersistence.flush()
 			for (const each of profiles) each.mods.flush()
 			windowClosing = true
-			stopAnimation()
+			sidebar.close()
 			overlayDeadline.cancel()
 		})
 		/** Leaving Bark floats the video on screen, as leaving its tab does (`floatShownVideos`). */
@@ -6015,6 +6016,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						// Arc, a detached DevTools or the floating player itself taking the focus does not count;
 						// elsewhere, the focus going to no window of Bark's.
 						Blurred: () => {
+							sidebar.blur()
 							if (leftOnBlur)
 								setImmediate(() => {
 									if (!windowHost.hasFocus()) floatShownVideos()
@@ -6326,7 +6328,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				Match.orElse(() => false),
 			)
 			if (closing) return closeOverlay()
-			if (!prefs.sidebarVisible) toggleSidebar()
+			if (!sidebar.shown()) toggleSidebar()
 			Match.value(id).pipe(
 				Match.when("EditTheme", () => openOverlay(Overlay.cases.ThemeEditor.make({}))),
 				Match.when("ImportArcThemes", () => void runFork(importArcThemes)),

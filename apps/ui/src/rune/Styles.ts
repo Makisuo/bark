@@ -352,17 +352,21 @@ interface Computed {
 // every pointer move proportional to the number of open tabs.
 export const sidebarGeometry = (classes: readonly string[], attrs: Attributes, width = SIDEBAR_WIDTH) => {
 	if (classes.includes("sidebar")) attrs.width = String(width)
-	else if (classes.includes("top-bar")) attrs.left ??= String(width)
-	else if (classes.includes("sidebar-edge")) attrs.left = String(width - 6)
+	else if (classes.includes("sidebar-hover")) attrs.width ??= String(width)
+	else if (classes.includes("top-bar")) {
+		if (attrs.dockRight) attrs.right ??= String(width)
+		else attrs.left ??= String(width)
+	} else if (classes.includes("sidebar-edge")) attrs[attrs.dockRight ? "right" : "left"] = String(width - 6)
 	else if (classes.includes("spaces")) attrs.room = String(Math.max(0, width - 112))
 	else if (classes.includes("favorites")) attrs.columns = String(Math.max(1, Math.floor((width - 8) / 60)))
 	else return false
 	return true
 }
 export const styleEnvironment = (browser: BrowserState | null) => {
-	const hidden = browser?.sidebarVisible === false
+	const hidden = browser?.sidebarVisible === false && !browser.sidebarFloating
 	return {
 		hidden,
+		right: browser?.sidebarSide === "Right",
 		top: browser?.addressBar === "TopBar",
 		lights: hidden && browser?.windowButtons === "System",
 		light: shownTheme(browser).backdrop.scheme === "Light",
@@ -484,11 +488,15 @@ const modGlyph = (
 }
 export const compileStyles = ({
 	hidden,
+	right = false,
 	top,
 	lights,
 	// The scheme a window has before it knows its theme.
 	light = true,
-}: Omit<ReturnType<typeof styleEnvironment>, "light"> & { readonly light?: boolean }) => {
+}: Omit<ReturnType<typeof styleEnvironment>, "light" | "right"> & {
+	readonly light?: boolean
+	readonly right?: boolean
+}) => {
 	const root: Computed = { attrs: {}, classes: [], bar: false, inherited: [] }
 	const cache = new WeakMap<Computed, Map<string, Computed>>()
 	return (el: Element, parent: Computed = root): Computed => {
@@ -541,9 +549,9 @@ export const compileStyles = ({
 		if (has("content"))
 			recipe.inset = [
 				CONTENT_INSET + (top ? TOP_BAR_HEIGHT : 0),
+				hidden || !right ? CONTENT_INSET : 0,
 				CONTENT_INSET,
-				CONTENT_INSET,
-				hidden ? CONTENT_INSET : 0,
+				hidden || right ? CONTENT_INSET : 0,
 			]
 		// `.split-pane`: a page with no bar over it floats on the theme by itself. Under the top
 		// bar one card frames both (`card`, below), and each pane of a split frames itself (`Host`).
@@ -646,7 +654,8 @@ export const compileStyles = ({
 		// `.titlebar` is a flex row: in the narrowest sidebar the lights' room and the buttons all give.
 		if (inside("titlebar") && (has("traffic-lights") || has("icon-button"))) attrs.shrink = "1"
 		// `.app::before`: with the top bar on, the bar and the page read as one floating card.
-		if (has("content") && top) attrs.card = `${CONTENT_INSET} ${CONTENT_INSET} ${CONTENT_INSET} 10`
+		if (has("content") && top)
+			attrs.card = `${CONTENT_INSET} ${right && !hidden ? 0 : CONTENT_INSET} ${CONTENT_INSET} 10`
 		if (has("address-not-secure")) {
 			attrs.fill = (bar ? "bar-" : "ink-") + "warning-wash"
 			attrs.color = (bar ? "bar-" : "ink-") + "warning"
@@ -680,11 +689,27 @@ export const compileStyles = ({
 		if (editing) attrs.shadows = `0 0 0 2 ${bar ? "bar" : "ink"}-accent`
 		if (has("top-bar")) {
 			attrs.fill = "surface"
-			if (hidden) attrs.left = String(CONTENT_INSET)
-			attrs.top = attrs.right = String(CONTENT_INSET)
+			if (hidden) attrs.left = attrs.right = String(CONTENT_INSET)
+			attrs.top = attrs[right ? "left" : "right"] = String(CONTENT_INSET)
 		}
 
+		if (right && (has("sidebar") || has("sidebar-edge") || has("content") || has("top-bar")))
+			attrs.dockRight = "1"
+		if (has("sidebar-hover")) {
+			Object.assign(attrs, { absolute: "1", top: "0", height: "100%", [right ? "right" : "left"]: "0" })
+			if (hidden) attrs.width = String(CONTENT_INSET)
+		}
+		if (has("window-drag-strip"))
+			Object.assign(attrs, {
+				absolute: "1",
+				top: "0",
+				left: "0",
+				width: "100%",
+				height: String(CONTENT_INSET),
+				drag: "drag",
+			})
 		if (has("sidebar-edge")) {
+			if (has("floating")) attrs.hidden = "1"
 			attrs.top = "0"
 			attrs.height = "100%"
 			attrs.width = "6"

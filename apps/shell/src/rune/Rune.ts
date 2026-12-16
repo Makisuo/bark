@@ -364,31 +364,41 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 						...(!smoke &&
 							platform.holdsQuit && { quits: { asked: () => !unasked, answered: answerQuit } }),
 						prefersReducedMotion: () => reduceMotion,
-						...(platform.sidebarClock && {
-							animateSidebar(duration, move) {
-								const generation = ++slideId
-								const clock = (ms: number) =>
-									write(
-										JSON.stringify({
-											op: "sidebarClock",
-											id: windowId,
-											generation,
-											duration: ms,
-										}),
-									)
-								sidebarTick = (progress) => {
-									const left = move(progress)
-									if (progress < 1) write("sidebar " + left)
-								}
-								sidebarTick(0)
-								clock(duration)
+						animateSidebar(duration, move) {
+							const generation = ++slideId
+							const tick = (progress: number) => {
+								const width = move(progress)
+								if (progress < 1) write("sidebar " + width)
+							}
+							tick(0)
+							if (!platform.sidebarClock) {
+								const start = performance.now()
+								const timer = setInterval(
+									() => tick(Math.min(1, (performance.now() - start) / duration)),
+									1000 / 120,
+								)
 								return () => {
-									sidebarTick = undefined
-									clock(0)
+									clearInterval(timer)
 									write("sidebar end")
 								}
-							},
-						}),
+							}
+							const clock = (ms: number) =>
+								write(
+									JSON.stringify({
+										op: "sidebarClock",
+										id: windowId,
+										generation,
+										duration: ms,
+									}),
+								)
+							sidebarTick = tick
+							clock(duration)
+							return () => {
+								sidebarTick = undefined
+								clock(0)
+								write("sidebar end")
+							}
+						},
 						appearance: appearance.current,
 						appearanceChanges: appearance.changes,
 					},
@@ -746,6 +756,48 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 				shortcut("s", 1)
 				yield* wait(() => browser.state().sidebarVisible && !sidebarTick)
 				console.log("Native tab cycling, numbered selection, Find and sidebar reversal passed")
+				const edge = (x: number) =>
+					write(JSON.stringify({ op: "testHover", id: windowId, x, y: size.height / 2 }))
+				const original = browser.state()
+				shortcut("s", 1)
+				yield* wait(() => !browser.state().sidebarVisible && !sidebarTick)
+				browser.run(ShellCommand.cases.SetSidebarAutoHide.make({ enabled: true }))
+				browser.run(ShellCommand.cases.SetSidebarDelay.make({ ms: 0 }))
+				const width = yield* page.run("innerWidth")
+				for (const side of ["Right", "Left"] as const) {
+					browser.run(ShellCommand.cases.SetSidebarSide.make({ side }))
+					// The native view needs its first frame with the new hover region.
+					yield* Effect.sleep("100 millis")
+					edge(side === "Right" ? size.width - 3 : 3)
+					yield* wait(() => browser.state().sidebarFloating && !sidebarTick)
+					if ((yield* page.run("innerWidth")) !== width)
+						return yield* Effect.die("Floating sidebar resized the website")
+					const point = middle(newTab)
+					if (point.x > size.width / 2 !== (side === "Right"))
+						return yield* Effect.die("New Tab did not follow the sidebar")
+					edge(point.x)
+					const expected = (side === "Right" ? size.width - original.sidebarWidth : 0) + 18
+					if (
+						original.windowButtons === "System" &&
+						(yield* ask({ op: "testButtons", id: windowId })) !== expected
+					)
+						return yield* Effect.die("Traffic lights did not follow the " + side + " sidebar")
+					shortcut("s", 1)
+					yield* wait(() => browser.state().sidebarVisible && !sidebarTick)
+					shortcut("s", 1)
+					yield* wait(() => browser.state().sidebarFloating && !sidebarTick)
+					click(newTab)
+					yield* wait(() => browser.state().overlay?._tag === "Palette")
+					yield* dismiss()
+					edge(size.width / 2)
+					yield* wait(() => !browser.state().sidebarFloating && !sidebarTick)
+				}
+				browser.run(ShellCommand.cases.SetSidebarAutoHide.make({ enabled: false }))
+				browser.run(ShellCommand.cases.SetSidebarSide.make({ side: original.sidebarSide }))
+				browser.run(ShellCommand.cases.SetSidebarDelay.make({ ms: original.sidebarDelay }))
+				shortcut("s", 1)
+				yield* wait(() => browser.state().sidebarVisible && !sidebarTick)
+				console.log("Both floating sidebar edges accepted clicks without resizing the page")
 				browser.runUserAction("ZoomIn", "Ui")
 				yield* wait(() => toastProbe.includes("rise") || toastProbe.includes("reduced"))
 				const before = browser.state().toast

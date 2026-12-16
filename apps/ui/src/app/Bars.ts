@@ -152,7 +152,10 @@ export const TopBar = (h: H, model: AppModel) => {
 	const tab = activeTab(browser)
 	return h.header.class("top-bar").children(
 		// Off macOS with the sidebar hidden, the window's buttons come with the bar, as the lights stay.
-		browser?.windowButtons === "Windows" && !browser.sidebarVisible && CaptionButtons(h),
+		browser?.windowButtons === "Windows" &&
+			!browser.sidebarVisible &&
+			!browser.sidebarFloating &&
+			CaptionButtons(h),
 		...NavButtons(h, browser),
 		ReloadButton(h, model, "icon-button"),
 		Address(h, browser, "TopBar").children(AddressSite(h, tab, "TopBar"), AddressActions(h, model)),
