@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { Deferred, Effect, Layer, Option } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
 import type { memoryEngine } from "../engine/portable/memory.ts"
 import { memoryBrowser, withBrowser } from "../engine/portable/test-browser.ts"
 import { BlockingLists } from "./content-blocking.ts"
@@ -62,9 +63,15 @@ describe("content blocking", () => {
 					browser.run({ _tag: "SelectTab", id })
 					expect(browser.state().site?.blocking?.blocked).toBe(2)
 
+					const full = chromium.commands.filter((each) => each.op === "blocking").length
 					browser.run({ _tag: "ToggleSiteBlocking" })
 					yield* until(() => rulesIn(chromium)?.paused.includes("news.example") === true)
 					expect(browser.state().site?.blocking?.on).toBe(false)
+					// The pause alone went to the pages: no list or script again.
+					expect(chromium.commands.filter((each) => each.op === "blocking")).toHaveLength(full)
+					expect(chromium.commands.findLast((each) => each.op.startsWith("blocking"))?.op).toBe(
+						"blockingPaused",
+					)
 					// The page loads again without blocking, and its count starts over.
 					yield* until(() =>
 						chromium.commands.some((each) => each.op === "reload" && each.id === page.id),
@@ -225,10 +232,12 @@ describe("content blocking", () => {
 						(each) => each !== regular,
 					)
 					expect(rulesIn(chromium)?.byProfile[privateId ?? ""]).toEqual(["news.example"])
-					// Only a pause-only update went to the pages: no list or script again.
-					expect(chromium.commands.at(-1)?.op).not.toBe("blocking")
 					yield* Effect.sleep(50)
 					expect(saved()).not.toContain(privateId ?? "missing")
+					// Closing the Private window forgets its pauses; the other profile's stay.
+					browser.runUserAction("ClosePrivateProfile", "Ui")
+					yield* until(() => Object.keys(rulesIn(chromium)?.byProfile ?? {}).length === 1)
+					expect(rulesIn(chromium)?.byProfile[regular ?? ""]).toEqual(["news.example"])
 				}),
 			{ engines: ["Chromium"] },
 		))
@@ -263,4 +272,99 @@ describe("content blocking", () => {
 			},
 		)
 	})
+
+	it("downloads a list over HTTPS at every redirect, and no more than 20 MB of it", () => {
+		const asked: string[] = []
+		/** What the fake network answers each address with. */
+		const answers = new Map<string, () => Response>([
+			["https://lists.example/ok.txt", () => new Response(listOf("||tracker.example^"))],
+			[
+				"https://lists.example/moved.txt",
+				() =>
+					new Response(null, {
+						status: 302,
+						headers: { Location: "https://mirror.example/ok.txt" },
+					}),
+			],
+			["https://mirror.example/ok.txt", () => new Response(listOf("||mirror.example^"))],
+			[
+				"https://lists.example/clear.txt",
+				() =>
+					new Response(null, {
+						status: 302,
+						headers: { Location: "http://mirror.example/ok.txt" },
+					}),
+			],
+			[
+				"https://lists.example/loop.txt",
+				() => new Response(null, { status: 302, headers: { Location: "/loop.txt" } }),
+			],
+			[
+				"https://lists.example/huge.txt",
+				() =>
+					new Response(
+						new ReadableStream({
+							pull: (controller) => controller.enqueue(new Uint8Array(1024 * 1024).fill(33)),
+						}),
+					),
+			],
+			["https://lists.example/gone.txt", () => new Response("Not found", { status: 404 })],
+		])
+		const network = HttpClient.make((request) =>
+			Effect.sync(() => {
+				asked.push(request.url)
+				return HttpClientResponse.fromWeb(
+					request,
+					answers.get(request.url)?.() ?? new Response(listOf("||plain.example^")),
+				)
+			}),
+		)
+		return Effect.gen(function* () {
+			const lists = yield* BlockingLists
+			const text = (url: string) => lists.fetch(url).pipe(Effect.map(Option.getOrUndefined))
+			expect(yield* text("https://lists.example/ok.txt")).toContain("||tracker.example^")
+			expect(yield* text("https://lists.example/moved.txt")).toContain("||mirror.example^")
+			// A redirect to an address in the clear is never followed, nor is a list asked for in the clear.
+			expect(yield* text("https://lists.example/clear.txt")).toBeUndefined()
+			expect(yield* text("http://lists.example/ok.txt")).toBeUndefined()
+			expect(asked.some((each) => each.startsWith("http:"))).toBe(false)
+			expect(yield* text("https://lists.example/loop.txt")).toBeUndefined()
+			expect(asked.filter((each) => each.endsWith("/loop.txt"))).toHaveLength(6)
+			// A body that goes on past 20 MB is given up on, not read to its end.
+			expect(yield* text("https://lists.example/huge.txt")).toBeUndefined()
+			expect(yield* text("https://lists.example/gone.txt")).toBeUndefined()
+		}).pipe(
+			Effect.provide(
+				Layer.effect(BlockingLists, BlockingLists.make).pipe(
+					Layer.provide(Layer.succeed(HttpClient.HttpClient, network)),
+				),
+			),
+			Effect.runPromise,
+		)
+	})
+
+	it("gives the bundled list provisionally at launch while the copies are read, then all the lists", () =>
+		withBrowser(
+			(browser, _memory, _engine, _root, _desktop, chromium) =>
+				Effect.gen(function* () {
+					browser.run({ _tag: "SetBlockingList", id: "easyprivacy", enabled: true })
+					yield* until(() => rulesIn(chromium)?.blocked.has("tracker.example") === true)
+				}),
+			{
+				engines: ["Chromium"],
+				runtime: memoryBrowser({
+					blockingLists: Layer.succeed(BlockingLists, {
+						fetch: () => Effect.succeedSome(listOf("||tracker.example^")),
+					}),
+				}),
+				afterRestart: (_browser, _memory, _engine, _root, _desktop, chromium) =>
+					Effect.gen(function* () {
+						yield* until(() => rulesIn(chromium)?.blocked.has("tracker.example") === true)
+						const sent = chromium.commands.filter((each) => each.op === "blocking")
+						// The engine keeps what it made for the lists that follow (`ContentRules.provisional`).
+						expect(sent[0]).toMatchObject({ provisional: true })
+						expect(sent.at(-1)?.provisional).toBeUndefined()
+					}),
+			},
+		))
 })

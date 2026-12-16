@@ -1004,7 +1004,7 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 				)
 		})
 	const site = () => browser.state().site?.blocking
-	/** Its Service Worker's fetch of the tracker, which no page makes: "none" where it has no worker. */
+	/** Its Service Worker's fetch of the tracker, which no page makes: "none" if it could not register one. */
 	const worker = (what: string) =>
 		blocking.run("window.barkWorker").pipe(
 			Effect.repeat({ schedule: Schedule.spaced(50), until: (each) => each !== "waiting" }),
@@ -1022,8 +1022,9 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 					`A script redirected to the tracker ${String(redirected)}, not ${want}`,
 				)
 			const fetched = yield* worker("the Service Worker's fetch")
-			if (fetched.startsWith("none")) console.log("No Service Worker here:", fetched)
-			else if (fetched !== want)
+			if (fetched.startsWith("none"))
+				return yield* Effect.die(`The blocking page's Service Worker did not register: ${fetched}`)
+			if (fetched !== want)
 				return yield* Effect.die(`The Service Worker's fetch of the tracker ${fetched}, not ${want}`)
 		})
 	if ((yield* tracker("the blocked tracker")) !== "failed")

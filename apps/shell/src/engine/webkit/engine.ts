@@ -74,17 +74,19 @@ const webKitContentRules = (rules: ContentRules, root: string) => {
 		made.from.blocked === rules.blocked &&
 		made.from.allowed === rules.allowed &&
 		made.from.exceptions === rules.exceptions
-	const lists = same && made !== undefined ? made.lists : writeLists(rules, root)
+	const lists = same && made !== undefined ? made.lists : writeLists(rules, root, !rules.provisional)
 	made = { from: rules, root, lists }
 	return {
 		lists,
+		// Provisional rules leave other rules' compiled lists in WebKit's store (`Pages.swift`).
+		prune: !rules.provisional,
 		paused: rules.paused,
 		pageScript: rules.pageScript,
 		isolatedScript: rules.isolatedScript,
 	}
 }
 
-const writeLists = (rules: ContentRules, root: string) => {
+const writeLists = (rules: ContentRules, root: string, prune: boolean) => {
 	const folder = join(root, "content-blocking", "webkit")
 	const lists = webKitLists({
 		blocked: new Set(rules.blocked),
@@ -100,7 +102,9 @@ const writeLists = (rules: ContentRules, root: string) => {
 		}
 		return { id, path }
 	})
-	// The files of lists no longer given go, as WebKit's compiled copies of them do (`Pages.swift`).
+	// The files of lists no longer given go, as WebKit's compiled copies of them do (`Pages.swift`); not
+	// for provisional rules, whose files the rules that follow would make again.
+	if (!prune) return lists
 	const kept = new Set(lists.map(({ path }) => path))
 	for (const name of existsSync(folder) ? readdirSync(folder) : [])
 		if (!kept.has(join(folder, name))) rmSync(join(folder, name), { force: true })

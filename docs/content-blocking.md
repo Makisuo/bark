@@ -23,10 +23,13 @@ Settings ▸ Privacy can also download larger lists from their publishers: EasyL
 uBlock filters and uBlock filters – Quick fixes (`blocking/subscriptions.ts`). Each is off until turned on,
 and turning one on downloads it. Bark downloads a list again when its copy is a day old at launch (ten
 seconds after), or a week old while it runs, checking every six hours. **Update Now** downloads them all
-at once. A download goes over HTTPS only, at every redirect, and stops at 20 MB. It is taken only if it
+at once. A download goes over HTTPS only, and Bark follows its redirects itself (at most five), checking each
+address before asking for it. It stops reading past 20 MB. It is taken only if it
 reads as a list: not a web page, with at least one rule, and with a list's header (`[Adblock …]` or
 `! Title:`) or 1,000 rules. A list that cannot be downloaded, or whose download is no list, keeps the copy
-Bark has, and Settings says it failed. Copies are read after launch, off its way. Copies are kept
+Bark has, and Settings says it failed. Copies are read a second after launch, off its way. Until then the engines have the bundled list,
+marked provisional (`ContentRules.provisional`), so WebKit keeps the lists it compiled for all of them
+and does not compile them again when the copies' rules follow. Copies are kept
 in `content-blocking/lists/` in the app's data, and the settings are in `content-blocking.json`.
 
 The parser (`parseFilterList`) reads hosts files, plain domain lists, and Adblock Plus and uBlock Origin
@@ -35,10 +38,12 @@ filters:
 - `||host^` and `||host^$third-party` block, and `@@||host^` allows. A file-like name in a hosts file
   (`_chartbeat.js`) is no domain and is skipped.
 - `@@` exceptions with an address pattern (`@@||host/path^`, `*`, `|`), with `$domain=` naming the
-  sites they hold on (`~site` for one they don't), let those requests through. Type and party options
-  (`$script`, `$third-party`, …) are ignored, so an exception holds for every kind of request. An exception
-  with an option Bark does not know (`$csp`, `$removeparam`, …) or a regular expression is skipped, so it
-  lets nothing through that its authors did not mean.
+  sites they hold on (`~site` for one they don't), let those requests through. `$third-party` changes
+  nothing, as Bark blocks only what a page loads from another site. An exception narrowed to a kind of
+  request or a party Bark does not tell apart (`$script`, `$xmlhttprequest`, `$popup`, `$~third-party`,
+  `$1p`, …), with an option Bark does not know (`$csp`, `$removeparam`, …), or written as a regular
+  expression is skipped, so it lets nothing through that its authors did not mean. A page an exception
+  of that kind kept working may break; pausing the site loads it whole.
 - `@@||site^$document` exempts the site's pages from everything; `$elemhide` from hiding, and
   `$generichide` from the rules for every site.
 - `##selector` hides elements, everywhere or on the sites named before it. `#@#` shows them again on a
@@ -69,7 +74,8 @@ launch and again on every change. When only the paused sites changed, it sends t
   that the crate checks every request in, a page's and a Service Worker's or shared worker's alike, with
   the same rules as `verdictOf` (`native/chromium/src/blocking.rs`). It cancels a blocked request before it
   leaves (`OnBeforeResourceLoad`), and sends a redirect to a blocked address nowhere
-  (`OnResourceRedirect`). A worker's request is judged by the worker's origin. It skips main frames, so a
+  (`OnResourceRedirect` makes it `data:,`, which Chromium refuses to redirect to). A page redirected to
+  another site gets that site's scripts, or none if it is paused, before its document comes. A worker's request is judged by the worker's origin. It skips main frames, so a
   page itself is never blocked, and a browser extension's own pages. It tells the shell of each request a
   page had blocked (`Blocked`), so the site's controls count them. It needs no patch to CEF.
 - **WebKit.** The shell compiles the rules into `WKContentRuleList` JSON (`engine/webkit/content-rules.ts`). Each
@@ -147,10 +153,13 @@ then loads again, so what was blocked loads. Turning it on again blocks it again
 - `blocking/filters.test.ts`, `engine/webkit/content-rules.test.ts` and `blocking/subscriptions.test.ts` test the parser, the
   matcher, the WebKit lists and when lists are due.
 - `blocking/content-blocking.test.ts` runs the browser on the memory engine. It covers the rules Chromium
-  is given, the count per tab, pausing a site per profile (a Private one's never written), a download that
-  is no list, and turning blocking and a downloaded list on and off.
+  is given, the count per tab, pausing a site per profile (a Private one's never written, and forgotten
+  when its window closes), that a pause sends the paused sites alone, the provisional rules at launch, a
+  download that is no list, and turning blocking and a downloaded list on and off. A fake network checks
+  that a download is refused in the clear at any redirect, past five redirects, and past 20 MB.
 - `cargo test blocking` in `native/chromium` checks that the crate decides as the shell does, exceptions
-  and per-profile pauses included. CI runs it (`rune.yaml`).
+  and per-profile pauses included, and that a profile's request context gives every request, a worker's
+  too, the blocking handler. CI runs it (`rune.yaml`).
 - The Play tests `SiteControls.play.test.ts` and `SettingsJourneys.play.test.ts` cover the site toggle and
   its count, and Settings ▸ Privacy.
 - The smoke run (`BARK_RUNE_INPUT=offscreen bun run dev --smoke`) checks it on each engine's real pages.
@@ -158,6 +167,7 @@ then loads again, so what was blocked loads. Turning it on again blocks it again
   A smoke run adds that host to the list, with one page rule of each kind for the page's own site
   (`TRIAL_RULES` in `blocking/content-blocking.ts`). The page reports what came of its elements and scripts
   (`BLOCKING_PAGE_RESULTS` in `engine/trial/check.ts`). It also loads a script through a redirect to the
-  tracker, and its Service Worker fetches the tracker. With blocking on, the scripts and the fetch are
+  tracker, and its Service Worker fetches the tracker; a page that cannot register its worker fails the
+  check. With blocking on, the scripts and the fetch are
   blocked and the page rules apply. With the site paused, both load as written. Resuming blocks them again
   (`checkContentBlocking` in `engine/trial/pages.ts`).

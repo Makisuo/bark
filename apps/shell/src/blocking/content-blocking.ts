@@ -8,7 +8,7 @@ import { type ContentRules, Engine } from "@bark/engine"
 import { Desktop } from "@bark/engine/desktop"
 import type { ContentBlocking as ContentBlockingState } from "@bark/protocol"
 import { Clock, Context, Data, Effect, Layer, Option, PubSub, Schema, Semaphore, Stream } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
+import { FetchHttpClient, HttpClient, type HttpClientError, HttpClientResponse } from "effect/http"
 import { join } from "node:path"
 import { wholly } from "../recovery.ts"
 import { Storage } from "../storage.ts"
@@ -55,6 +55,8 @@ const TRIAL_RULES = [
 		"##+js(json-prune, tracker)",
 		"##+js(no-setTimeout-if, !/keep/)",
 		"##.bark-card:has-text(Sponsored)",
+		// A combinator after a procedural step: what is beside the element it picked.
+		"##.bark-card:has-text(News) + .bark-next",
 		"##.bark-wide:style(width: 7px !important)",
 		"##.bark-wide:style(height: 6px !important)",
 		'##:xpath(//p[@id="bark-x"])',
@@ -112,23 +114,37 @@ const listText = (response: HttpClientResponse.HttpClientResponse) =>
 		Effect.map(({ parts }) => new TextDecoder().decode(Buffer.concat(parts))),
 	)
 
-/** Downloads a list's text, over HTTPS at every hop; the service's seam for tests, which download nothing. */
+/** How many redirects a list's download follows. */
+const MAX_REDIRECTS = 5
+
+/**
+ * Downloads a list's text, over HTTPS at every hop; the service's seam for tests. Bark follows the
+ * redirects itself, so it checks each address before asking for it: a list is never fetched in the clear.
+ */
 export class BlockingLists extends Context.Service<BlockingLists>()("bark/BlockingLists", {
 	make: Effect.gen(function* () {
-		const http = (yield* HttpClient.HttpClient).pipe(
-			// Each hop, the redirects' too: a list is never fetched in the clear.
-			HttpClient.mapRequestEffect((request) =>
-				request.url.startsWith("https://")
-					? Effect.succeed(request)
-					: Effect.fail(new ListRefused({ reason: `not HTTPS: ${request.url}` })),
-			),
-			HttpClient.followRedirects(5),
-			HttpClient.filterStatusOk,
-			HttpClient.retryTransient({ times: 2 }),
-		)
+		const http = (yield* HttpClient.HttpClient).pipe(HttpClient.retryTransient({ times: 2 }))
+		const follow = (
+			url: string,
+			hops: number,
+		): Effect.Effect<
+			HttpClientResponse.HttpClientResponse,
+			HttpClientError.HttpClientError | ListRefused
+		> =>
+			Effect.gen(function* () {
+				if (!url.startsWith("https://"))
+					return yield* new ListRefused({ reason: `not HTTPS: ${url}` })
+				const response = yield* http.get(url)
+				if (response.status >= 200 && response.status < 300) return response
+				const to = response.headers["location"]
+				if (response.status < 300 || response.status >= 400 || to === undefined)
+					return yield* new ListRefused({ reason: `status ${response.status}` })
+				if (hops === 0) return yield* new ListRefused({ reason: `over ${MAX_REDIRECTS} redirects` })
+				return yield* follow(new URL(to, url).href, hops - 1)
+			})
 		return {
 			fetch: (url: string) =>
-				http.get(url).pipe(
+				follow(url, MAX_REDIRECTS).pipe(
 					Effect.flatMap(listText),
 					Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
 					Effect.timeout("60 seconds"),
@@ -208,7 +224,9 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 		const bundled = bundledList()
 		/** Each optional list's copy, read, by id: read after launch (`readCopies`), off its way. */
 		const copies = new Map<string, FilterList>()
-		/** A Private profile's pauses, by profile, which go when Bark quits. */
+		/** Whether the copies are still to be read: the rules until then are provisional. */
+		let reading = settings.lists.length > 0
+		/** A Private profile's pauses, by profile, which go when its window closes (`forgetPrivate`). */
 		const privatePaused = new Map<string, ReadonlyArray<string>>()
 		let updating = false
 		const changed = yield* PubSub.unbounded<void>()
@@ -250,7 +268,11 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 		/** The rules the engines are given now: none while blocking is off. */
 		const rules = (): ContentRules =>
 			enabled()
-				? { ...made, paused: { ...settings.paused, ...Object.fromEntries(privatePaused) } }
+				? {
+						...made,
+						paused: { ...settings.paused, ...Object.fromEntries(privatePaused) },
+						...(reading && { provisional: true }),
+					}
 				: OFF
 
 		const apply = () => {
@@ -342,16 +364,20 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 				const text = yield* storage.read(listFile(id))
 				if (text !== undefined && settings.lists.includes(id)) copies.set(id, parseFilterList(text))
 			}
-			if (copies.size === 0) return
+			const was = reading
+			reading = false
+			if (copies.size === 0 && !was) return
 			remerge()
 			apply()
 		})
 
-		// The bundled list from the start; the downloaded ones once read; then the lists that are due ten
-		// seconds after launch, and every few hours after that.
+		// The bundled list from the start, provisionally while there are copies to read; the downloaded ones
+		// once read, a moment after launch, as each takes a tenth of a second or two to parse; then the
+		// lists that are due ten seconds after launch, and every few hours after that.
 		apply()
 		yield* Effect.forkScoped(
 			readCopies.pipe(
+				Effect.delay("1 second"),
 				Effect.andThen(due("Launch").pipe(Effect.delay("10 seconds"))),
 				Effect.andThen(Effect.forever(due("Running").pipe(Effect.delay(CHECK_EVERY)))),
 			),
@@ -390,6 +416,10 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 			 * Pauses blocking in the profile on the page's site, with its subdomains, or resumes it there. A
 			 * Private profile's pause is not written.
 			 */
+			/** A Private profile closed: its pauses go with it. */
+			forgetPrivate: (id: string) => {
+				if (privatePaused.delete(id)) apply()
+			},
 			togglePaused: (profile: BlockingProfile, url: string) =>
 				Effect.suspend(() => {
 					const host = blockingHostOf(url)

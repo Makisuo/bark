@@ -803,7 +803,9 @@ final class Blocking {
       guard current == generation else { return }
       lists = found.compactMap { $0 }
       for tab in pages.values { tab.blockingChanged() }
-      // What an older run compiled and this one no longer uses goes, so WebKit keeps one copy.
+      // What an older run compiled and this one no longer uses goes, so WebKit keeps one copy; not for
+      // provisional rules (the bundled list's at launch), whose next rules use what an older run compiled.
+      guard cmd["prune"] as? Bool != false else { return }
       let kept = Set(wanted.map(\.0))
       store.getAvailableContentRuleListIdentifiers { identifiers in
         // A newer command may want one of them again.

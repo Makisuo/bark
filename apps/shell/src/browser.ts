@@ -7892,6 +7892,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const target = privateProfile()
 			if (target === undefined || tearingDown()) return
 			downloads.forgetPrivate(target.id)
+			blocking.forgetPrivate(target.id)
 			// What it did is not the user's to bring back with ⇧⌘T.
 			yield* retireProfile(target, publicProfile(), false)
 			yield* storage.removeDirectory(join(privateExtensionsRoot(userData), target.id))

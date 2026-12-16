@@ -207,34 +207,13 @@ const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
 	else list.push(value)
 }
 
-/** Options an exception may carry that do not narrow what it lets through for Bark: request types, parties. */
-const LOOSE_OPTIONS = new Set([
-	"third-party",
-	"3p",
-	"first-party",
-	"1p",
-	"strict3p",
-	"strict1p",
-	"script",
-	"image",
-	"stylesheet",
-	"css",
-	"object",
-	"xmlhttprequest",
-	"xhr",
-	"subdocument",
-	"frame",
-	"ping",
-	"beacon",
-	"websocket",
-	"webrtc",
-	"media",
-	"font",
-	"other",
-	"popup",
-	"match-case",
-	"important",
-])
+/**
+ * Options an exception may carry that do not narrow what it lets through, as Bark blocks: Bark blocks only
+ * what a page loads from another site, so `$third-party` holds for every request it would block. Any other
+ * type or party option (`$script`, `$popup`, `$~third-party`, `$1p`, …) narrows the exception to requests
+ * Bark cannot tell apart, so an exception with one is skipped rather than applied to everything.
+ */
+const LOOSE_OPTIONS = new Set(["third-party", "3p", "important"])
 
 /** What `$document`, `$elemhide` and `$generichide` (and their short names) exempt a site's pages from. */
 const PAGE_OPTIONS = new Map<string, PageException>([
@@ -278,7 +257,7 @@ const exceptionOf = (rule: string): ExceptionRule | null => {
 		}
 		const page = PAGE_OPTIONS.get(name)
 		if (page !== undefined) exempt.add(page)
-		else if (!LOOSE_OPTIONS.has(name.replace(/^~/, ""))) return null
+		else if (!LOOSE_OPTIONS.has(name)) return null
 	}
 	const host = /^\|\|([a-z0-9._-]+)\^?$/.exec(pattern)
 	const domain = host === null ? null : domainOf(host[1] ?? "")

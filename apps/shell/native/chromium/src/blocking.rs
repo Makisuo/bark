@@ -221,14 +221,18 @@ pub fn blocks(url: &str, page: &str, profile: &str) -> bool {
     })
 }
 
+/// The rules are the process's: a test that sets them holds this while it does.
+#[cfg(test)]
+pub static TEST_RULES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
-    // One test, as the rules are the process's.
     #[test]
     fn blocks_as_the_shell_does() {
+        let _rules = TEST_RULES.lock().unwrap_or_else(|held| held.into_inner());
         set(&json!({
             "blocked": ["tracker.test", "ads.test"],
             "allowed": ["safe.tracker.test"],

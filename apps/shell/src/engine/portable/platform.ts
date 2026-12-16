@@ -238,8 +238,9 @@ const portableEngine = (hooks: EngineHooks = {}, secondary = false) =>
 				transport.send({ op: "blocking", id: 0, ...(hooks.contentRules?.(rules, root) ?? rules) })
 			}
 			/**
-			 * The blocking rules given before the engine made a page, sent again with its first: a native side
-			 * that starts its engine with its first window may not have heard them.
+			 * The blocking rules given before the engine made a page, sent again in full with its first: a native
+			 * side that starts its engine with its first window may not have heard them, so the pause-only
+			 * update would not do.
 			 */
 			let rulesBeforePages: ContentRules | undefined
 			let madePage = false
@@ -251,7 +252,10 @@ const portableEngine = (hooks: EngineHooks = {}, secondary = false) =>
 			) => {
 				if (!madePage) {
 					madePage = true
-					if (rulesBeforePages !== undefined) sendRules(rulesBeforePages)
+					if (rulesBeforePages !== undefined) {
+						sent = undefined
+						sendRules(rulesBeforePages)
+					}
 					rulesBeforePages = undefined
 				}
 				const view: View = views.create(profile, {

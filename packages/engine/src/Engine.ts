@@ -1003,6 +1003,11 @@ export interface ContentRules {
 	readonly paused: Readonly<Record<string, ReadonlyArray<string>>>
 	readonly pageScript: string
 	readonly isolatedScript: string
+	/**
+	 * Rules given while others are being read (the downloaded lists' copies at launch), which follow soon:
+	 * the engine keeps what it made for other rules, so the ones that follow need not be made again.
+	 */
+	readonly provisional?: boolean
 }
 
 export interface EngineDefinition {

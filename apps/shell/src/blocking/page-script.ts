@@ -554,12 +554,11 @@ const installHiding = () => (helpers: PageHelpers, table: HidingTable) => {
 				try {
 					// After a combinator it looks inside or beside what was picked; otherwise it narrows it.
 					if (!/^\s|^[>+~]/.test(argument)) return element.matches(argument) ? [element] : []
-					element.setAttribute("data-bark-step", "")
-					try {
-						return [...document.querySelectorAll(`[data-bark-step]${argument}`)]
-					} finally {
-						element.removeAttribute("data-bark-step")
-					}
+					// From its parent, by its place there, so the page sees nothing written to its elements.
+					const parent = element.parentElement
+					if (parent === null) return []
+					const place = Array.prototype.indexOf.call(parent.children, element) + 1
+					return [...parent.querySelectorAll(`:scope > :nth-child(${place})${argument}`)]
 				} catch {
 					return []
 				}

@@ -4919,8 +4919,9 @@ fn blocked(browser: Option<&mut Browser>, url: &str, initiator: &str, profile: &
     true
 }
 
-/// Where a redirect to a blocked address goes instead: nowhere, as a `.invalid` name never resolves.
-const BLOCKED_REDIRECT: &str = "https://blocked.invalid/";
+/// Where a redirect to a blocked address goes instead: nowhere, as Chromium refuses to redirect a request
+/// to a `data:` address (`ERR_UNSAFE_REDIRECT`), with no lookup of any name.
+const BLOCKED_REDIRECT: &str = "data:,";
 
 wrap_resource_request_handler! {
     struct BarkResources {
@@ -4965,10 +4966,21 @@ wrap_resource_request_handler! {
             let (Some(request), Some(new_url)) = (request, new_url) else {
                 return;
             };
+            let url = new_url.to_string();
             if request.resource_type() == ResourceType::MAIN_FRAME {
+                // The page goes on to another site: its scripts are as that site's pause says, before its
+                // document comes.
+                if let Some(key) = browser.map(|browser| browser.identifier()) {
+                    on_main(Box::new(move || {
+                        let Some(id) = with(|state| state.ids.get(&key).copied()).flatten() else {
+                            return;
+                        };
+                        with(|state| state.pages.get_mut(&id).map(|page| page.navigating = Some(url.clone())));
+                        pause_blocking([(id, url)]);
+                    }));
+                }
                 return;
             }
-            let url = new_url.to_string();
             if blocked(browser, &url, &self.initiator, &self.profile) {
                 *new_url = CefString::from(BLOCKED_REDIRECT);
             }
@@ -5857,5 +5869,31 @@ mod agent_tests {
             None
         );
         assert_eq!(protocol_message(b"not json"), None);
+    }
+}
+
+#[cfg(test)]
+mod blocking_wiring {
+    use super::*;
+
+    // A profile's request context asks its handler of every request, a worker's with no page among them:
+    // the handler gives each the blocking one while blocking is on, and none for a download or while off.
+    // (`context` gives every profile's request context this handler; the smoke run's Service Worker check
+    // shows it on a real one.)
+    #[test]
+    fn a_profile_context_asks_blocking_of_every_request() {
+        let _rules = blocking::TEST_RULES.lock().unwrap_or_else(|held| held.into_inner());
+        // No initiator: making a CEF string needs CEF's library, which a test has none of.
+        let handler = BarkContext::new("default".into());
+        let ask = |download: i32| {
+            handler
+                .resource_request_handler(None, None, None, 0, download, None, None)
+                .is_some()
+        };
+        blocking::set(&serde_json::json!({ "blocked": ["tracker.test"] }));
+        assert!(ask(0));
+        assert!(!ask(1));
+        blocking::set(&serde_json::json!({ "blocked": [] }));
+        assert!(!ask(0));
     }
 }
