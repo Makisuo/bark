@@ -6316,6 +6316,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				.pipe(Scope.provide(scope))
 			const store = makeBrowserStore((changes) => {
 				settlePins(owner)
+				// The last pin gone, Pinned is no longer folded: the next one pinned shows.
+				if (
+					changes.pinsBefore !== undefined &&
+					owner.pinnedCollapsed &&
+					store.state.pinnedTree.length === 0
+				) {
+					owner.pinnedCollapsed = false
+					saveProfiles()
+				}
 				tabPersistence.changed(owner, changes)
 				publish()
 			})

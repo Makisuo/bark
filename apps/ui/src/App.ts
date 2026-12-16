@@ -461,10 +461,17 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	const collapsed = profile.pinnedCollapsed && pinnedRows.length > 0
 	const pinOnHeader = DropSlot.cases.Pinned.make({ folder: null, index: pinnedRows.length })
 	const headerSlot = collapsed ? pinOnHeader : topOfPinned
+	// A tab already pinned has nothing to gain there: carried over the folded name it lands nowhere.
+	const carried = model.dragging?._tag === "Tab" ? model.dragging.id : null
+	const carriesPin =
+		collapsed &&
+		carried !== null &&
+		model.browser?.tabs.some((tab) => tab.id === carried && tab.zone === "Pinned")
+	const takesPin = !carriesPin
 	// Collapsed Pinned is one place to drop: its open tab takes a drop as its header does, and shows no
 	// line for it.
 	const openPinned = collapsed
-		? OpenPinnedRow(h, pinnedRows, { ...pane, dropSlot: null }, pinOnHeader)
+		? OpenPinnedRow(h, pinnedRows, { ...pane, dropSlot: null }, takesPin ? pinOnHeader : undefined)
 		: undefined
 	// The line parts Pinned from Today, and carries Clear: with nothing pinned it stays while Clear has work.
 	const parted =
@@ -536,15 +543,21 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 						.class(
 							"profile-header",
 							collapsed && "collapsed",
-							collapsed && dragging && sameSlot(model.dropSlot, pinOnHeader) && "drop-pin",
+							collapsed &&
+								takesPin &&
+								dragging &&
+								sameSlot(model.dropSlot, pinOnHeader) &&
+								"drop-pin",
 						)
 						// A folder has nothing to gain on a collapsed name: only a tab is pinned there.
 						.dropTarget({
 							accepts: collapsed ? [TAB_DRAG] : [TAB_DRAG, FOLDER_DRAG],
 							dropEffect: "move",
 						})
-						.on("dragover", () => AppMessage.DraggedOver({ slot: headerSlot }))
-						.on("drop", ({ data }) => droppedOn(data, headerSlot))
+						.on("dragover", () =>
+							takesPin ? AppMessage.DraggedOver({ slot: headerSlot }) : undefined,
+						)
+						.on("drop", ({ data }) => (takesPin ? droppedOn(data, headerSlot) : undefined))
 						.attrs({
 							title:
 								pinnedRows.length === 0
@@ -554,8 +567,12 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 										: "Collapse Pinned Tabs",
 							"aria-expanded": pinnedRows.length === 0 ? undefined : String(!collapsed),
 						})
-						// With nothing pinned the shell has nothing to fold; a double-click still renames.
-						.on("click", AppMessage.ClickedProfileHeader({ id: profile.id }))
+						// With nothing pinned there is nothing to fold; a double-click still renames.
+						.on("click", () =>
+							pinnedRows.length > 0
+								? AppMessage.ClickedProfileHeader({ id: profile.id })
+								: undefined,
+						)
 						.on("dblclick", ({ x, y }) =>
 							AppMessage.DoubleClickedProfileName({ id: profile.id, x, y }),
 						)

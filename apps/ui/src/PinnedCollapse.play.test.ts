@@ -69,7 +69,7 @@ it("opens the name and icon editor from a double-click on the profile's name", (
 		}),
 	))
 
-it("renames on a double-click without folding Pinned on the way, and folds nothing with nothing pinned", () =>
+it("renames on a double-click without folding Pinned on the way", () =>
 	withBrowserPlay(({ app }, browser) =>
 		Effect.gen(function* () {
 			// A double-click is two clicks, then the double-click: neither click folds Pinned.
@@ -91,12 +91,64 @@ it("folds nothing for a profile with nothing pinned, so a first pin shows", () =
 	withBrowserPlay(({ app }, browser) =>
 		Effect.gen(function* () {
 			yield* publish
-			yield* clickHeader(app)
+			// Nothing pinned, nothing to fold: the click asks nothing of the shell.
+			yield* app.click(header)
+			yield* app.expectIgnored()
 			expect(collapsedOf(browser)).toBe(false)
 			browser.openTab("https://docs.example/", false, "Pinned")
 			yield* publish
 			yield* app.expect(header).toHaveAttribute("aria-expanded", "true")
 			yield* app.expect(button("docs.example")).toExist()
+		}),
+	))
+
+it("lets the fold go with the last pin, so the next one pinned shows", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const only = browser.openTab("https://docs.example/", true, "Pinned")
+			yield* publish
+			yield* clickHeader(app)
+			expect(collapsedOf(browser)).toBe(true)
+			browser.run({ _tag: "MoveTab", id: only, zone: "Today", index: 0 })
+			yield* publish
+			expect(collapsedOf(browser)).toBe(false)
+			browser.openTab("https://mail.example/", false, "Pinned")
+			yield* publish
+			yield* app.expect(header).toHaveAttribute("aria-expanded", "true")
+			yield* app.expect(button("mail.example")).toExist()
+		}),
+	))
+
+it("leaves the open pinned tab where it is when it is carried over the folded name and let go on itself", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const first = browser.openTab("https://docs.example/", true, "Pinned")
+			const second = browser.openTab("https://mail.example/", false, "Pinned")
+			browser.run({ _tag: "SelectTab", id: first })
+			yield* publish
+			yield* clickHeader(app)
+			const open = Locator.attr("data-tab", first)
+			yield* app.fire(open, "dragstart")
+			yield* publish
+			yield* app.fire(header, "dragover")
+			yield* app.expectIgnored()
+			yield* app.fire(open, "dragover")
+			yield* publish
+			yield* app.expect(Locator.attr("class", "profile-header collapsed drop-pin")).toBeAbsent()
+			yield* app.drop(open, { data: { [TAB_DRAG]: first } })
+			yield* publish
+			// Let go on the folded name, it lands nowhere either.
+			yield* app.fire(open, "dragstart")
+			yield* publish
+			yield* app.drop(header, { data: { [TAB_DRAG]: first } })
+			yield* app.expectIgnored()
+			yield* publish
+			expect(
+				browser
+					.state()
+					.tabs.filter((tab) => tab.zone === "Pinned")
+					.map(({ id }) => id),
+			).toEqual([first, second])
 		}),
 	))
 
