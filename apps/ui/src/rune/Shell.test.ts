@@ -55,7 +55,7 @@ it("patches only the changed rows and keeps presses bound across moves and remov
 		expect(removed.drop).toContain(button.id)
 		expect(press({ id: button.id, kind: "click" })).toBe(false)
 		expect(shell.sent).toEqual([
-			{ _tag: "SelectTab", id: first.id },
+			{ _tag: "SelectTab", id: first.id, pressed: true },
 			{ _tag: "CloseTab", id: first.id },
 		])
 	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
@@ -159,13 +159,13 @@ it('drops the sidebar toggle and Reload into a "…" below 212 points', () =>
 		expect(wide.put.map((i) => i.attrs.label)).toEqual(
 			expect.arrayContaining(["Hide Sidebar", "Back", "Forward", "Reload"]),
 		)
-		expect(wide.put.some((i) => i.attrs.label === "More")).toBe(false)
+		expect(wide.put.some((i) => i.attrs.label === "More Navigation")).toBe(false)
 		const narrow = yield* sidebarLabels(211)
 		const labels = narrow.put.map((i) => i.attrs.label)
-		expect(labels).toEqual(expect.arrayContaining(["Back", "Forward", "More"]))
+		expect(labels).toEqual(expect.arrayContaining(["Back", "Forward", "More Navigation"]))
 		expect(labels).not.toContain("Reload")
 		expect(labels).not.toContain("Hide Sidebar")
-		const more = narrow.put.find((i) => i.attrs.label === "More")!
+		const more = narrow.put.find((i) => i.attrs.label === "More Navigation")!
 		// Rune says where a part with an anchor was clicked by its rect, as it does for this one.
 		expect(more.attrs.anchor).toBe("1")
 		narrow.input({ kind: "click", id: more.id, rect: [150, 16, 28, 28] })
@@ -318,7 +318,7 @@ it("keeps paint changes at the root and rejects late presses inside a hidden sid
 		yield* shell.state(dark)
 		yield* Queue.take(patches)
 		expect(press({ id: button.id, kind: "click" })).toBe(true)
-		expect(shell.sent).toEqual([{ _tag: "SelectTab", id: state.tabs[1]!.id }])
+		expect(shell.sent).toEqual([{ _tag: "SelectTab", id: state.tabs[1]!.id, pressed: true }])
 	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
 
 it("only changes grain during a drag and refreshes the ink when the scheme changes with it", () =>

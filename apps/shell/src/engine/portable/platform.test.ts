@@ -827,6 +827,56 @@ describe("What a portable host cannot do", () => {
 			}),
 		))
 
+	it("starts each drag of the sidebar's edge afresh, though the last one never said it ended", () =>
+		withBrowser((browser) =>
+			Effect.sync(() => {
+				// A drag hides the sidebar, and its end is lost (the window lost the pointer).
+				browser.run(ShellCommand.cases.BeginSidebarResize.make({}))
+				browser.run(ShellCommand.cases.HideSidebarByDrag.make({ width: 300 }))
+				browser.runUserAction("ToggleSidebar", "Ui")
+				browser.runUserAction("ToggleSidebar", "Ui")
+				expect(browser.state().sidebarVisible).toBe(false)
+				// The next drag that reads a width does not show the sidebar hidden by ⌘S.
+				browser.run(ShellCommand.cases.BeginSidebarResize.make({}))
+				browser.run(ShellCommand.cases.ResizeSidebar.make({ width: 250 }))
+				browser.run(ShellCommand.cases.EndSidebarResize.make({}))
+				expect(browser.state().sidebarVisible).toBe(false)
+			}),
+		))
+
+	it("takes back a press's choice of a tab when the press becomes a drag of it", () =>
+		withBrowser((browser) =>
+			Effect.sync(() => {
+				const behind = browser.openTab("https://behind.example/", false, "Today")
+				const shown = browser.openTab("https://shown.example/", true, "Today")
+				const press = (id: typeof shown) =>
+					browser.run(ShellCommand.cases.SelectTab.make({ id, pressed: true }))
+				// Pressed and dragged to the page's edge: the page shown stays, and the edges offer Split View.
+				press(behind)
+				expect(browser.activeTabId()).toBe(behind)
+				browser.run(ShellCommand.cases.BeganTabDrag.make({ id: behind }))
+				expect(browser.activeTabId()).toBe(shown)
+				expect(browser.state().overlay).toMatchObject({ _tag: "SplitDrop", tab: behind })
+				browser.run(ShellCommand.cases.EndedTabDrag.make({}))
+				// Pressed and dragged to another place in the list: it moves, and the page shown stays.
+				press(behind)
+				browser.run(ShellCommand.cases.BeganTabDrag.make({ id: behind }))
+				browser.run(ShellCommand.cases.MoveTab.make({ id: behind, zone: "Today", index: 1 }))
+				browser.run(ShellCommand.cases.EndedTabDrag.make({}))
+				expect(browser.activeTabId()).toBe(shown)
+				// Pressed and let go: it is chosen, and stays chosen however the next drag goes.
+				press(behind)
+				expect(browser.activeTabId()).toBe(behind)
+				browser.run(ShellCommand.cases.BeganTabDrag.make({ id: shown }))
+				browser.run(ShellCommand.cases.EndedTabDrag.make({}))
+				expect(browser.activeTabId()).toBe(behind)
+				// A choice made otherwise, by the keyboard or the palette, is never taken back.
+				browser.run(ShellCommand.cases.SelectTab.make({ id: shown }))
+				browser.run(ShellCommand.cases.BeganTabDrag.make({ id: shown }))
+				expect(browser.activeTabId()).toBe(shown)
+			}),
+		))
+
 	it("gives a menu drawn over a peek the keyboard, and the page it back as the menu closes", () =>
 		withBrowser(
 			(browser, memory) =>

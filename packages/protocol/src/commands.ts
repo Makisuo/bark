@@ -47,8 +47,12 @@ export const ShellCommand = Schema.TaggedUnion({
 	OpenTab: { input: Schema.String },
 	/** Opens the typed address or search in a new Little Arc (⌥⌘N's palette). */
 	OpenLittleArc: { input: Schema.String },
-	/** Selects the tab, and its profile when that is not the active one. */
-	SelectTab: { id: TabId },
+	/**
+	 * Selects the tab, and its profile when that is not the active one. `pressed`: the sidebar chose it as
+	 * the button went down, so a drag of it that starts from the press takes the choice back
+	 * (`BeganTabDrag`).
+	 */
+	SelectTab: { id: TabId, pressed: Schema.optionalKey(Schema.Boolean) },
 	/**
 	 * Closes the tab. A Favorite or Pinned one keeps its place, as Arc's Close and Keep Pinned does: it
 	 * unloads and goes back to its pinned page.
@@ -354,7 +358,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	OpenLittleArcInWindow: { id: LittleArcId },
 	/**
 	 * A tab started being dragged in the sidebar: while it is, the page takes it at its edges to show it
-	 * in Split View beside what is there (`Overlay.SplitDrop`).
+	 * in Split View beside what is there (`Overlay.SplitDrop`). A press that chose the tab as it went down
+	 * is taken back first, so the page that showed before the press shows again.
 	 */
 	BeganTabDrag: { id: TabId },
 	/** The drag ended, dropped or not; the page's edges stop taking it. */

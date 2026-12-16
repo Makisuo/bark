@@ -17,16 +17,30 @@ const sized = (widths: ReadonlyArray<number>) => widths.map((width) => ({ _tag: 
 const hidden = { _tag: "Hidden" }
 
 describe("a drag of the sidebar's edge, as Arc's", () => {
-	it("snaps to 228 on the way down, from 14 above to 14 below", () => {
-		expect(trace(260, [258, 244, 242, 240, 230, 228, 220, 216, 214, 200])).toEqual(
-			sized([258, 244, 242, 228, 228, 228, 228, 228, 214, 200]),
+	it("snaps to 228 on the way down within 14 above, and lets go past 20 below", () => {
+		expect(trace(260, [258, 244, 242, 240, 230, 228, 220, 216, 214, 208, 207, 200])).toEqual(
+			sized([258, 244, 242, 228, 228, 228, 228, 228, 228, 228, 207, 200]),
 		)
 	})
 
-	it("snaps only once it reaches 228 on the way up", () => {
-		expect(trace(200, [201, 214, 215, 227, 228, 229, 241, 242, 250])).toEqual(
-			sized([201, 214, 215, 227, 228, 228, 228, 242, 250]),
+	it("snaps only once it reaches 228 on the way up, and lets go past 20 above", () => {
+		expect(trace(200, [201, 214, 215, 227, 228, 229, 241, 242, 248, 249, 250])).toEqual(
+			sized([201, 214, 215, 227, 228, 228, 228, 228, 228, 249, 250]),
 		)
+	})
+
+	it("holds a drag that wobbles about where the snap takes hold, with one tick", () => {
+		// Snapped, the pointer goes 15 past and back again, and again: Arc's 14 either way would let go
+		// and take hold each time, jumping 13 points and ticking.
+		let resize = startResize(260, 0)
+		let ticks = 0
+		for (const [i, width] of [240, 213, 241, 213, 241, 213].entries()) {
+			const step = stepResize(resize, width - 260, (i + 1) * 1000)
+			if (step.resize.snapped && !resize.snapped) ticks += 1
+			resize = step.resize
+			expect(step.outcome).toEqual({ _tag: "Width", width: 228 })
+		}
+		expect(ticks).toBe(1)
 	})
 
 	it("lets a quick drag go by without snapping", () => {

@@ -1226,6 +1226,63 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_pressed_with_command_or_shift_is_chosen_on_release_and_says_which() {
+        use super::super::{Patch, Tree, view};
+        use rune::{Env, Runtime};
+        let node = |value: serde_json::Value| serde_json::from_value::<Item>(value).unwrap();
+        let mut tree = Tree::default();
+        tree.apply(Patch {
+            put: vec![
+                node(serde_json::json!({"id":0,"tag":"root","attrs":{},"children":[2]})),
+                node(serde_json::json!({"id":2,"tag":"div","children":[1],
+                    "attrs":{"events":"dragstart"}})),
+                node(serde_json::json!({"id":1,"tag":"button","children":[],
+                    "attrs":{"events":"click","class":"tab-select","dragSource":"2","absolute":"1",
+                        "left":"10","top":"60","width":"120","height":"20"}})),
+            ],
+            drop: vec![],
+        });
+        let mut rt = Runtime::new(tree, view, (320., 240.), Env::new(false, 2.));
+        rt.frame(1. / 60.);
+        let (x, y) = rt.find("1").unwrap();
+        let hold = |rt: &mut Runtime<Tree>, mods: rune::Mods| {
+            rt.physical_input(rune::PhysicalInput::Modifiers(mods));
+        };
+        let take = |rt: &mut Runtime<Tree>| std::mem::take(&mut *rt.state.sent.borrow_mut());
+        for mods in [
+            rune::Mods { cmd: true, ..Default::default() },
+            rune::Mods { shift: true, ..Default::default() },
+        ] {
+            hold(&mut rt, mods);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(1. / 60.);
+            assert_eq!(take(&mut rt), Vec::<String>::new());
+            rt.pointer_up(x, y);
+            rt.frame(1. / 60.);
+            let held = if mods.cmd { "click 1 meta" } else { "click 1 shift" };
+            assert_eq!(take(&mut rt), vec![held.to_string()]);
+            // Dragged instead, it is not chosen at all.
+            rt.pointer_down(x, y);
+            rt.frame(1. / 60.);
+            rt.pointer_move(x + 30., y + 30.);
+            rt.frame(1. / 60.);
+            rt.pointer_up(x + 30., y + 30.);
+            rt.frame(1. / 60.);
+            assert!(!take(&mut rt).iter().any(|sent| sent.starts_with("click")));
+            rt.pointer_move(x, y);
+        }
+        // With nothing held it is chosen as the button goes down, as before.
+        hold(&mut rt, rune::Mods::default());
+        rt.pointer_down(x, y);
+        rt.frame(1. / 60.);
+        assert_eq!(take(&mut rt), vec!["click 1".to_string()]);
+        rt.pointer_up(x, y);
+        rt.frame(1. / 60.);
+        assert_eq!(take(&mut rt), Vec::<String>::new());
+    }
+
+    #[test]
     fn a_drag_of_the_sidebars_edge_outlives_the_sidebar_hiding_under_it() {
         use super::super::{Patch, Tree, view};
         use rune::{Env, Runtime};

@@ -710,9 +710,10 @@ export const runeHost = (
 		if (kind === "click") {
 			const tab = target.attrs.get("data-select-tab")
 			const profile = target.attrs.get("data-select-profile")
-			// A ⌘- or ⇧-click picks the tab rather than going to it (`picks.ts`): the UI decides.
+			// A ⌘- or ⇧-click picks the tab rather than going to it (`picks.ts`): the UI decides. A plain one comes
+			// as the button goes down (`press_on_down`): a drag that starts from the press takes it back.
 			if (tab !== undefined && !(meta || shift)) {
-				send(ShellCommand.cases.SelectTab.make({ id: TabId.make(tab) }))
+				send(ShellCommand.cases.SelectTab.make({ id: TabId.make(tab), pressed: true }))
 				handled = true
 			} else if (profile !== undefined) {
 				send(ShellCommand.cases.SelectProfile.make({ id: ProfileId.make(profile) }))

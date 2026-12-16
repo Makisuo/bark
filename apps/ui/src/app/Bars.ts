@@ -199,7 +199,7 @@ export const NarrowNavButtons = (h: H, browser: BrowserState | null) => {
 		IconButton(h, "forward", "Forward", AppMessage.ClickedForward()).disabled(tab?.canGoForward !== true),
 		h.button
 			.class("icon-button", "navigation-more")
-			.attrs({ "aria-label": "More", title: "More", "aria-haspopup": "menu" })
+			.attrs({ "aria-label": "More Navigation", title: "More", "aria-haspopup": "menu" })
 			.on("click", ({ x, y }) => AppMessage.ClickedNavigationMore({ x, y }))
 			.children(Icon(h, "more")),
 	]

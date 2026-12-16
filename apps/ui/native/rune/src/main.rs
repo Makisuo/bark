@@ -271,6 +271,11 @@ struct Tree {
     // sidebar, so the same drag can bring it back.
     resizing: bool,
     suppress_click: Option<Id>,
+    // The button the pointer went down on, while it is held: a press it runs is the pointer's.
+    down_on: Option<Id>,
+    // A tab or favorite pressed with ⌘ or ⇧ held, and those keys: chosen as the button comes up,
+    // not down, so the press can pick rows rather than switch to one.
+    held_press: Option<(Id, rune::Mods)>,
     // The field that had the keyboard when the pointer last moved over a `holdFocus` part.
     kept: Option<Id>,
     targets: RefCell<Vec<(Id, Rect)>>,
@@ -1340,14 +1345,21 @@ impl Tree {
                 let listens = handles("keydown");
                 let option = attr("option").is_some();
                 let hold = attr("holdFocus").is_some();
+                // A tab or favorite pressed with ⌘ or ⇧ waits for the button to come up, which only
+                // its drag sees (`held_press`); one that cannot be dragged is chosen at once.
+                let waits = (class("tab-select") || class("favorite-select"))
+                    && (attr("dragSource").is_some() || handles("dragstart"));
                 // A row that only listens for clicks is not a Tab stop in HTML either.
                 let stop = fields::tab_stop(&item.tag, attr("tabindex"), attr("option").is_some());
                 el = el
                     .focusable(stop.is_some())
                     .tab_index(stop.unwrap_or_default())
                     .on_press_tx(move |s: &mut Tree, tx| {
-                        if s.suppress_click.take() != Some(id) {
-                            s.activate_with(id, tx.mods())
+                        let mods = tx.mods();
+                        if waits && s.down_on == Some(id) && (mods.cmd || mods.shift) {
+                            s.held_press = Some((id, mods));
+                        } else if s.suppress_click.take() != Some(id) {
+                            s.activate_with(id, mods)
                         }
                         // The web cancelled this press's `mousedown`, so the field kept the
                         // keyboard. A Tab stop here took it at the press: hand it back.
@@ -1694,6 +1706,8 @@ impl Tree {
             el = el.on_drag(move |s: &mut Tree, d, tx| match d.phase {
                 Phase::Down => {
                     s.suppress_click = None;
+                    s.held_press = None;
+                    s.down_on = Some(id);
                     tx.live_only()
                 }
                 Phase::Move if !s.dragging && d.dx.hypot(d.dy) < 4. => tx.live_only(),
@@ -1708,6 +1722,8 @@ impl Tree {
                     }
                 }
                 Phase::Up if s.dragging => {
+                    s.down_on = None;
+                    s.held_press = None;
                     if !on_down {
                         s.suppress_click = Some(id);
                     }
@@ -1718,7 +1734,17 @@ impl Tree {
                     s.event(source, "dragend");
                     tx.instant()
                 }
-                Phase::Up => tx.live_only(),
+                Phase::Up => {
+                    s.down_on = None;
+                    // Let go where it went down, a press held for ⌘ or ⇧ chooses the tab now.
+                    if let Some((pressed, mods)) = s.held_press.take()
+                        && pressed == id
+                        && !d.cancelled()
+                    {
+                        s.activate_with(id, mods)
+                    }
+                    tx.live_only()
+                }
             })
         }
         el = match attr("align") {

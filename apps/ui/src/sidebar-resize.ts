@@ -4,15 +4,18 @@
  * - The width is the start width plus the drag, rounded, so the edge stays under the pointer, held within
  *   164–500.
  * - Under 82 the sidebar hides there and then. Dragged back over 82 while still held, it comes back at 164.
- * - It snaps to 228, the width where four 47 wide Favorites fit, and stays there until the drag is 14 past
- *   it either way. A drag that starts wider than 228 snaps as soon as it comes within 14; one that starts
- *   narrower snaps once it reaches 228. A drag at 50 a second or faster goes by without snapping.
+ * - It snaps to 228, the width where four 47 wide Favorites fit. A drag that starts wider than 228 snaps as
+ *   soon as it comes within 14; one that starts narrower snaps once it reaches 228. A drag at 50 a second
+ *   or faster goes by without snapping. Arc lets go 14 past it either way; Bark holds on to 20, so a
+ *   pointer wobbling at the edge of the snap does not jump 13 points and tick each time.
  */
 import { Schema } from "effect"
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_SNAP_WIDTH } from "@bark/protocol"
 
 const HIDE_BELOW = 82
 const SNAP_REACH = 14
+/** How far past 228 a snapped drag goes before it lets go. */
+const SNAP_RELEASE = 20
 /** Points a second: a drag this fast or faster does not snap. */
 const SNAP_MAX_SPEED = 50
 /**
@@ -108,8 +111,9 @@ export const stepResize = (
 		resize.proposed < SIDEBAR_SNAP_WIDTH !== proposed < SIDEBAR_SNAP_WIDTH ||
 		proposed === SIDEBAR_SNAP_WIDTH
 	const canSnap = resize.canSnap || crossed
-	const near = Math.abs(proposed - SIDEBAR_SNAP_WIDTH) < SNAP_REACH
-	const snapped = near && (resize.snapped || (canSnap && speed < SNAP_MAX_SPEED))
+	const off = Math.abs(proposed - SIDEBAR_SNAP_WIDTH)
+	const snapped =
+		(resize.snapped && off <= SNAP_RELEASE) || (off < SNAP_REACH && canSnap && speed < SNAP_MAX_SPEED)
 	return {
 		resize: { ...moved, canSnap, snapped, hidden: false },
 		outcome: {

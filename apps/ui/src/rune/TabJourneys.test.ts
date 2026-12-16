@@ -139,3 +139,28 @@ it("keeps the split when changing panes, resizes the pair and resets it on doubl
 			})
 		}),
 	))
+
+it("shows a tab pressed in the sidebar, and takes it back when the press drags it to the page's edge", () =>
+	runeFlow(({ browser, shell }) =>
+		Effect.gen(function* () {
+			const behind = browser.openTab("https://behind.example/", false, "Today")
+			const shown = browser.openTab("https://shown.example/", true, "Today")
+			const row = yield* waitForPatch(() => {
+				const found = [...shell.nodes.values()].find(
+					(n) => n.attrs.label === "behind.example" && n.attrs.dragSource !== undefined,
+				)
+				expect(found).toBeDefined()
+				return found!
+			})
+			// The press chooses it as the button goes down.
+			expect(shell.input({ id: row.id, kind: "click" })).toBe(true)
+			yield* waitForPatch(() => expect(browser.activeTabId()).toBe(behind))
+			// The same press, dragged: the page shown before it comes back, and its edges offer Split View.
+			shell.input({ id: Number(row.attrs.dragSource), kind: "dragstart" })
+			yield* waitForPatch(() => {
+				expect(browser.activeTabId()).toBe(shown)
+				expect(browser.state().overlay).toMatchObject({ _tag: "SplitDrop", tab: behind })
+			})
+			shell.input({ id: Number(row.attrs.dragSource), kind: "dragend" })
+		}),
+	))

@@ -2161,9 +2161,25 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * there is a page to split it with: the overlay's view lays drop targets over the page until the drag
 		 * ends. Favorites stay out of splits, and a page in its own full screen is left alone.
 		 */
+		/**
+		 * The tab a press in the sidebar chose as it went down, and the tab it replaced: until the next choice,
+		 * a drag of it from that press is a drag of a tab in the background, so it takes the choice back.
+		 */
+		let pressedChoice: { readonly id: TabId; readonly replaced: TabId } | null = null
+
+		const selectTab = (id: TabId, pressed: boolean) => {
+			const replaced = profile.activeTabId
+			const same = tabs.get(id)?.profile === profile
+			select(id)
+			pressedChoice = pressed && same && replaced !== null && replaced !== id ? { id, replaced } : null
+		}
+
 		const beginTabDrag = (id: TabId) => {
 			draggedFrom = tabs.get(id)?.profile ?? null
 			draggedTab = id
+			const choice = pressedChoice
+			pressedChoice = null
+			if (choice?.id === id && tabs.has(choice.replaced)) select(choice.replaced)
 			const shown = shownIdsOf(profile)
 			const anchor = shown[0]
 			if (overlay !== null || fullScreenTab !== null || anchor === undefined) return
@@ -2537,14 +2553,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			animateTabLeft(prefs.sidebarVisible ? prefs.sidebarWidth : hiddenLeft(window.isFullScreen()))
 		}
 
+		/** Whether this drag of the sidebar's edge hid the sidebar, which a drag back out shows again. */
+		let hiddenByDrag = false
+
 		/**
 		 * A drag of the sidebar's edge stops a show or hide in progress. The page stays where it is in the
 		 * window's views: macOS sends the whole drag to the view it started in, the UI's, even over the page.
+		 * It starts afresh, though the last drag's end never came.
 		 */
-		const beginResize = () => stopAnimation()
-
-		/** Whether this drag of the sidebar's edge hid the sidebar, which a drag back out shows again. */
-		let hiddenByDrag = false
+		const beginResize = () => {
+			hiddenByDrag = false
+			stopAnimation()
+		}
 
 		const resize = (width: number) => {
 			if (!prefs.sidebarVisible && hiddenByDrag) {
@@ -6789,7 +6809,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				RecordShortcut: ({ id }) => recordShortcut(id),
 				PointTabSwitcher: ({ index }) => pointSwitcher(index),
 				EndTabSwitcher: ({ go }) => endSwitcher(go),
-				SelectTab: ({ id }) => select(id),
+				SelectTab: ({ id, pressed }) => selectTab(id, pressed === true),
 				CloseTab: ({ id }) => closeAsking(id, true),
 				RemoveTab: ({ id }) => removeTab(id),
 				GoToPinnedPage: ({ id }) => goToPinnedPage(id),
