@@ -158,6 +158,8 @@ export const withoutSpareRenderer = (before: ReadonlyArray<string>, after: Reado
 export interface Observed {
 	/** Whether the process was still running when its checks ended. */
 	readonly aliveAtEnd: boolean
+	/** Whether the process was gone before it was asked to quit: in its checks, or while its helpers settled. */
+	readonly goneBeforeQuit: boolean
 	readonly crashReports: ReadonlyArray<string>
 	readonly faults: ReadonlyArray<string>
 	/** The stalls of each thread watched, by its name. */
@@ -179,7 +181,12 @@ export interface Observed {
 export const judge = (observed: Observed, budgets: Budgets) => {
 	const failures: Array<string> = []
 	const said: Array<string> = []
-	if (!observed.aliveAtEnd) failures.push("Bark was gone before its checks ended")
+	const { code, signal } = observed.exit
+	if (observed.goneBeforeQuit)
+		failures.push(
+			`Bark was gone ${observed.aliveAtEnd ? "while its helpers settled" : "before its checks ended"}, ` +
+				`with code ${code} and signal ${signal}`,
+		)
 	for (const report of observed.crashReports) failures.push(`New crash report: ${report}`)
 	for (const line of observed.faults) failures.push(`Fault in the log: ${line}`)
 	for (const [thread, stalls] of Object.entries(observed.stalls))
@@ -187,6 +194,8 @@ export const judge = (observed: Observed, budgets: Budgets) => {
 			(budgets.reportOnly ? said : failures).push(
 				`The ${thread} stalled for ${stalls.longestMs} ms, past its ${budgets.longestStallMs} ms budget`,
 			)
+	// A run gone before its quit has no helpers left to count, and no quit to judge: its going is the failure.
+	if (observed.goneBeforeQuit) return { failures, said }
 	const { helpers } = observed
 	if (helpers === undefined) failures.push("Bark's helper processes were not counted")
 	else if (helpers.after.length > helpers.before.length + budgets.extraHelpers) {
@@ -201,7 +210,6 @@ export const judge = (observed: Observed, budgets: Budgets) => {
 		)
 	}
 	if (observed.quitMs === undefined) failures.push(`Bark did not quit within ${budgets.quitMs} ms`)
-	else if (observed.exit.signal !== null || observed.exit.code !== 0)
-		failures.push(`Bark quit with code ${observed.exit.code} and signal ${observed.exit.signal}`)
+	else if (signal !== null || code !== 0) failures.push(`Bark quit with code ${code} and signal ${signal}`)
 	return { failures, said }
 }

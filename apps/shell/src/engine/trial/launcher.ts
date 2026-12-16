@@ -289,7 +289,8 @@ const run = async (engine: Engine) => {
 	let helpers: Observed["helpers"]
 	let quitMs: number | undefined
 	// The checks' tabs are closed: their helpers have this long to go, unless Bark goes first.
-	if (aliveAtEnd && !(await closesWithin(closed, budgets.helpersSettleMs))) {
+	const goneBeforeQuit = !aliveAtEnd || (await closesWithin(closed, budgets.helpersSettleMs))
+	if (!goneBeforeQuit) {
 		const after = countHelpers()
 		helpers =
 			helpersBefore === undefined
@@ -317,6 +318,7 @@ const run = async (engine: Engine) => {
 	if (!aliveAtEnd) console.error(`[${engine}] Bark Rune stopped unexpectedly`)
 	const observed: Observed = {
 		aliveAtEnd,
+		goneBeforeQuit,
 		crashReports: crashReportsSince(started, child.pid, seen),
 		faults: faultLines(lines, KNOWN_LINES),
 		stalls: checked ?? {},

@@ -50,15 +50,20 @@ describe("webKitCallbacks", () => {
   ) {}
   // func webViewWebContentProcessDidTerminate(_ view: WKWebView) {}
   /* func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {} */
-  let text = "func webViewDidFinishLoad("`
+  let text = "func webViewDidFinishLoad("
+  let script = """
+    s.replace('"', '')
+    """
+  let rules = #"[{"a":"b"}]"#
+  func webViewWebContentProcessDidTerminate(_ view: WKWebView) {}`
 		expect(webKitCallbacks(source)).toEqual([
 			"webView:decidePolicyFor:WKNavigationAction",
 			"webView:didFinish:WKNavigation",
 			"webView:navigationAction:WKNavigationAction",
-			"userContentController:didReceive:WKScriptMessage",
 			"userContentController:didReceive:replyHandler",
 			"webViewDidClose",
 			"downloadDidFinish",
+			"webViewWebContentProcessDidTerminate",
 			"_webView:requestGeolocationPermissionForFrame:decisionHandler:",
 		])
 	})
@@ -77,7 +82,7 @@ describe("problems", () => {
 		],
 		[
 			"apps/ui/src/Downloads.play.test.ts",
-			`it("cancels a partial download", () => {})\nit.skip("pauses", () => {})\ndescribe.skip("later", () => { it("resumes", () => {}) })\n// it("retries", () => {})`,
+			`it("cancels a partial download", () => {})\nit.skip("pauses", () => {})\ndescribe.skip("later", () => { it("resumes", () => {}) })\ndescribe("someday", () => { it.todo("syncs") })\n// it("retries", () => {})`,
 		],
 		["apps/shell/src/downloads.ts", `export const name = "cancels"`],
 	])
@@ -113,9 +118,9 @@ describe("problems", () => {
 		])
 	})
 
-	it("fails a test that is skipped, in a skipped describe, commented out, or in no test file", () => {
+	it("fails a test that is skipped, in a skipped describe, a describe of skipped tests, commented out, or in no test file", () => {
 		const rows = table(
-			...["pauses", "resumes", "retries"].map(
+			...["pauses", "resumes", "retries", "someday"].map(
 				(name) =>
 					`chromium\tFindHandler.on_find_result\tplay apps/ui/src/Downloads.play.test.ts::${name}\t-\tfind`,
 			),
@@ -126,8 +131,9 @@ describe("problems", () => {
 			'line 1: chromium FindHandler.on_find_result: no test that runs named "pauses" in apps/ui/src/Downloads.play.test.ts',
 			'line 2: chromium FindHandler.on_find_result: no test that runs named "resumes" in apps/ui/src/Downloads.play.test.ts',
 			'line 3: chromium FindHandler.on_find_result: no test that runs named "retries" in apps/ui/src/Downloads.play.test.ts',
-			"line 4: chromium JsdialogHandler.on_jsdialog: apps/shell/src/downloads.ts is no test file",
-			'line 5: webkit webViewDidClose: apps/shell/src/rune/Rune.ts logs no "Gone"',
+			'line 4: chromium FindHandler.on_find_result: no test that runs named "someday" in apps/ui/src/Downloads.play.test.ts',
+			"line 5: chromium JsdialogHandler.on_jsdialog: apps/shell/src/downloads.ts is no test file",
+			'line 6: webkit webViewDidClose: apps/shell/src/rune/Rune.ts logs no "Gone"',
 		])
 	})
 

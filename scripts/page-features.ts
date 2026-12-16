@@ -36,11 +36,12 @@ export interface Row {
 
 /**
  * Rust's or Swift's code without its comments, strings and characters, each blanked to spaces so the rest
- * keeps its place: block and line comments, raw strings (`r#"…"#`), strings and characters.
+ * keeps its place: block and line comments, Swift's multiline strings (`"""…"""`), raw strings (Rust's
+ * `r#"…"#`, Swift's `#"…"#`), strings and characters.
  */
 const codeOnly = (source: string) =>
 	source.replace(
-		/\/\*[\s\S]*?\*\/|\/\/[^\n]*|\br(#*)"[\s\S]*?"\1|'(?:\\.|[^'\\])'|"(?:\\.|[^"\\])*"/g,
+		/\/\*[\s\S]*?\*\/|\/\/[^\n]*|(#*)"""[\s\S]*?"""\1|\br(#*)"[\s\S]*?"\2|(#+)"[\s\S]*?"\3|'(?:\\.|[^'\\])'|"(?:\\.|[^"\\])*"/g,
 		(each) => each.replace(/[^\n]/g, " "),
 	)
 
@@ -76,12 +77,13 @@ export const webKitCallbacks = (text: string): ReadonlyArray<string> => {
 		/(?:@objc\(([^)]+)\)\s*)?func\s+(webView|download|userContentController)\s*\(\s*_\s+\w+\s*:\s*[\w!?]+\s*,\s*(\w+)(?:\s+\w+)?\s*:\s*([\w!?]+)/g,
 	)) {
 		const [, selector, name, label, type] = method
-		found.push(selector ?? `${name}:${label}:${(type ?? "").replace(/[!?]$/, "")}`)
+		// The script message handler that answers its page (`WKScriptMessageHandlerWithReply`) has the same
+		// first labels as the one that does not: its last label tells them apart.
+		const parameters = source.slice(method.index, source.indexOf("{", method.index))
+		if (name === "userContentController" && /\breplyHandler\s*:/.test(parameters))
+			found.push("userContentController:didReceive:replyHandler")
+		else found.push(selector ?? `${name}:${label}:${(type ?? "").replace(/[!?]$/, "")}`)
 	}
-	// The script message handler that answers its page (`WKScriptMessageHandlerWithReply`), apart from the
-	// one that does not, whose method has the same first labels.
-	for (const _ of source.matchAll(/func\s+userContentController\s*\([^)]*\breplyHandler\s*:/g))
-		found.push("userContentController:didReceive:replyHandler")
 	// A delegate method with no arguments but its object: `webViewDidClose(_:)`, `downloadDidFinish(_:)`.
 	for (const named of source.matchAll(/func\s+((?:webView|download)[A-Z]\w*)\s*\(/g))
 		if (named[1]) found.push(named[1])

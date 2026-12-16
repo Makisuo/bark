@@ -58,8 +58,8 @@ export const testNames = (node: Node) => {
 	return names && TESTS.has(names[0] ?? "") ? names : undefined
 }
 
-/** Why a test call, or one around it, does not run: `.skip`, `.todo` and the like; or nothing. */
-export const notRun = (node: Node, around: ReadonlyArray<Node>) => {
+/** Why a test call, or one around it, is skipped: `.skip`, `.todo` and the like; or nothing. */
+const skippedBy = (node: Node, around: ReadonlyArray<Node>) => {
 	for (const each of [...around, node]) {
 		const names = testNames(each)
 		const skipped = names?.find((name) => NOT_RUN.has(name))
@@ -67,6 +67,26 @@ export const notRun = (node: Node, around: ReadonlyArray<Node>) => {
 	}
 	return undefined
 }
+
+/** Whether a `describe` holds an `it` or `test` that runs. */
+const runsATest = (block: Node) => {
+	let runs = false
+	walk(block.arguments, (inner, around) => {
+		const names = testNames(inner)
+		if (names && names[0] !== "describe" && !skippedBy(inner, around)) runs = true
+	})
+	return runs
+}
+
+/**
+ * Why a test call does not run, or proves nothing: it, or one around it, is `.skip`, `.todo` and the like,
+ * or it is a `describe` whose every test is; or nothing.
+ */
+export const notRun = (node: Node, around: ReadonlyArray<Node>) =>
+	skippedBy(node, around) ??
+	(testNames(node)?.[0] === "describe" && !runsATest(node)
+		? "a `describe` with no test that runs"
+		: undefined)
 
 /** A string a test is named with: a plain literal, or a template with nothing in it. */
 export const literal = (node: unknown) => {

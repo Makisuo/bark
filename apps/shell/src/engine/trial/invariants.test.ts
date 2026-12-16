@@ -23,6 +23,7 @@ const helpers = (count: number, ...more: ReadonlyArray<string>) => [
 
 const clean: Observed = {
 	aliveAtEnd: true,
+	goneBeforeQuit: false,
 	crashReports: [],
 	faults: [],
 	stalls: { "shell's thread": { longestMs: 120, noticed: 0 } },
@@ -40,7 +41,6 @@ describe("judge", () => {
 		const { failures } = judge(
 			{
 				...clean,
-				aliveAtEnd: false,
 				crashReports: ["smoke-main-2026-12-16-101010.ips"],
 				faults: ["[chromium] fault: the sidebar's links disagree"],
 				helpers: { before: helpers(6), after: helpers(6, "Bark Helper (Renderer)", "Bark Helper") },
@@ -49,11 +49,28 @@ describe("judge", () => {
 			DEFAULT_BUDGETS,
 		)
 		expect(failures).toEqual([
-			"Bark was gone before its checks ended",
 			"New crash report: smoke-main-2026-12-16-101010.ips",
 			"Fault in the log: [chromium] fault: the sidebar's links disagree",
 			"8 helper processes 5000 ms after the tabs closed, 6 at the start: Bark Helper (Renderer), Bark Helper",
 			"Bark quit with code null and signal SIGKILL",
+		])
+	})
+
+	it("fails a run gone before it was asked to quit with how it went, and judges no quit it never had", () => {
+		const gone = {
+			...clean,
+			helpers: undefined,
+			quitMs: undefined,
+			exit: { code: null, signal: "SIGSEGV" },
+		}
+		expect(
+			[
+				{ ...gone, aliveAtEnd: false, goneBeforeQuit: true },
+				{ ...gone, goneBeforeQuit: true },
+			].map((observed) => judge(observed, DEFAULT_BUDGETS).failures),
+		).toEqual([
+			["Bark was gone before its checks ended, with code null and signal SIGSEGV"],
+			["Bark was gone while its helpers settled, with code null and signal SIGSEGV"],
 		])
 	})
 

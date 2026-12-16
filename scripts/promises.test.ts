@@ -86,6 +86,16 @@ describe("findPromises", () => {
 		)
 	})
 
+	it("refuses a tagged describe whose every test is skipped", () => {
+		const { problems } = findPromises(
+			file,
+			`// promise: #4\ndescribe("bookmarks", () => {\n\tit.skip("keeps them", () => {})\n\tit.todo("syncs them")\n})\n`,
+		)
+		expect(problems.map((each) => each.message)).toEqual([
+			"the test below `promise: #4` is a `describe` with no test that runs: a shipped promise runs as every test does",
+		])
+	})
+
 	it("refuses a constant that is no exported check", () => {
 		const { problems } = findPromises(file, `// promise: #4\nconst helper = 1\n`)
 		expect(problems.map((each) => each.message)).toEqual([
