@@ -22,6 +22,8 @@ const tab = (id: string, title: string, url = `https://${id}.example/`, name: st
 	snapshot: null,
 	certificateError: false,
 	name,
+	pin: null,
+	away: false,
 })
 
 const anchor = (y: number) => ({ x: 8, y, width: 200, height: 32 })
