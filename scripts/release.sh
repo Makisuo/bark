@@ -31,13 +31,22 @@ step() { print -P "%F{yellow}==>%f $1" }
 
 # A release ships an engine with every security fix Chrome stable has shipped: Chromium fixes security bugs only
 # in its newest builds (apps/shell/scripts/engine-security.ts, docs/releasing.md "Engine security"). Its report
-# names each fix the CEF in chromium/cef-build.json lacks and the build to move to. BARK_ALLOW_OLD_ENGINE=1
-# ships it anyway (an urgent fix while the new CEF is still building): say so in the release notes.
-if [[ ${BARK_ALLOW_OLD_ENGINE:-} != 1 ]]; then
-	step "Checking the engine for Chrome stable's security fixes"
-	bun apps/shell/scripts/engine-security.ts --check ||
-		{ echo "Release stopped: the engine lacks Chrome stable's security fixes (BARK_ALLOW_OLD_ENGINE=1 to ship it anyway)" >&2; exit 1; }
-fi
+# names each fix the CEF lacks and the build to move to. The Release workflow checks the branch it releases;
+# this says so before it starts. BARK_ALLOW_OLD_ENGINE=1 ships it anyway (an urgent fix while the new CEF is
+# still building), and the workflow too (allow_old_engine): say so in the release notes.
+engine_check() {
+	[[ ${BARK_ALLOW_OLD_ENGINE:-} != 1 ]] || return 0
+	step "Checking $1's engine for Chrome stable's security fixes"
+	local engine status=0
+	engine=$(git show "$1:chromium/cef-build.json" | bun -e 'console.log((await Bun.stdin.json()).chromium ?? "")') ||
+		{ echo "Could not read chromium/cef-build.json at $1" >&2; exit 1; }
+	BARK_ENGINE_CHROMIUM=$engine bun apps/shell/scripts/engine-security.ts --check || status=$?
+	case $status in
+		0) ;;
+		1) echo "Release stopped: the engine lacks Chrome stable's security fixes (BARK_ALLOW_OLD_ENGINE=1 to ship it anyway)" >&2; exit 1 ;;
+		*) echo "Release stopped: the engine could not be checked (see above; BARK_ALLOW_OLD_ENGINE=1 to ship it anyway)" >&2; exit 1 ;;
+	esac
+}
 
 # --- A dry run: pack the app here, at <version>, and put the version back ---------------------------
 if [[ ${1:-} == --dry-run ]]; then
@@ -47,6 +56,7 @@ if [[ ${1:-} == --dry-run ]]; then
 	trap 'mv -f "$BACKUP" apps/shell/package.json' EXIT
 	sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" apps/shell/package.json
 	(( $# == 0 )) || { echo $USAGE >&2; exit 1; }
+	engine_check HEAD
 	scripts/pack-rune.sh --dry-run
 	exit 0
 fi
@@ -67,9 +77,14 @@ gh auth status >/dev/null 2>&1 || { echo "gh is not signed in" >&2; exit 1; }
 gh release view $TAG -R $RELEASES_REPO >/dev/null 2>&1 && { echo "$RELEASES_REPO already has $TAG" >&2; exit 1; }
 bun apps/shell/scripts/update-feed.ts check "$VERSION" "$RELEASES_REPO"
 git ls-remote --exit-code --heads origin $REF >/dev/null || { echo "origin has no branch $REF" >&2; exit 1; }
+git fetch -q origin $REF
+engine_check FETCH_HEAD
 
 # --- Start the Release workflow -------------------------------------------------------------------
 step "Starting the Release workflow for $TAG, from origin/$REF"
+ALLOW_OLD_ENGINE=false
+[[ ${BARK_ALLOW_OLD_ENGINE:-} != 1 ]] || ALLOW_OLD_ENGINE=true
 gh workflow run release.yaml --ref $REF -f version=$VERSION -f beta=$BETA -f ref=$REF \
+	-f allow_old_engine=$ALLOW_OLD_ENGINE \
 	-f notes="$([[ -n $NOTES_FILE ]] && cat $NOTES_FILE)"
 step "Started. Follow it with: gh run watch \$(gh run list --workflow release.yaml -L 1 --json databaseId -q '.[0].databaseId')"

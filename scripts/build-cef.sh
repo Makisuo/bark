@@ -68,7 +68,11 @@ apply() {
 
 automate --no-build "$@"
 apply $SRC/cef $PATCHES/cef-bark-tabs.patch
-for patch in ${(f)"$(grep -v '^#' $PATCHES/series | grep .)"}; do
+# One patch a line (a name has no spaces): blank lines and `#` comments are skipped.
+while IFS= read -r patch || [[ -n $patch ]]; do
+	patch=${patch//[[:space:]]/}
+	[[ -z $patch || $patch == \#* ]] && continue
+	[[ -f $PATCHES/$patch ]] || { echo "chromium/patches/series names $patch, which is not there" >&2; exit 1; }
 	apply $SRC $PATCHES/$patch
-done
+done < $PATCHES/series
 automate --no-update --force-build "$@"

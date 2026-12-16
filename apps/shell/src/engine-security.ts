@@ -1,7 +1,7 @@
 /**
  * Does Bark's Chromium engine have every security fix Chrome stable has shipped? Chromium fixes security bugs
  * only in its newest builds, so a release ships an engine that has them all (`scripts/release.sh`), and an
- * hourly workflow opens an issue when it does not (`.github/workflows/engine-updates.yml`). The checker that
+ * hourly workflow opens an issue when it does not (`.github/workflows/engine-updates.yaml`). The checker that
  * reads the sources is `scripts/engine-security.ts`; this is what it decides, from what it read.
  *
  * Three public sources:
@@ -127,7 +127,17 @@ const entities = new Map([
 	["quot", '"'],
 	["apos", "'"],
 	["nbsp", " "],
+	["ndash", "–"],
+	["mdash", "—"],
+	["hellip", "…"],
+	["lsquo", "‘"],
+	["rsquo", "’"],
+	["ldquo", "“"],
+	["rdquo", "”"],
 ])
+/** The character a numeric reference names, or the reference as written when it names none. */
+const codePoint = (whole: string, code: number) =>
+	Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
 /** A post's HTML as lines of text. */
 const textOf = (markup: string) =>
 	markup
@@ -135,9 +145,9 @@ const textOf = (markup: string) =>
 		.replace(/<[^>]+>/g, "")
 		.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, name: string) =>
 			name.startsWith("#x") || name.startsWith("#X")
-				? String.fromCodePoint(parseInt(name.slice(2), 16))
+				? codePoint(whole, parseInt(name.slice(2), 16))
 				: name.startsWith("#")
-					? String.fromCodePoint(Number(name.slice(1)))
+					? codePoint(whole, Number(name.slice(1)))
 					: (entities.get(name.toLowerCase()) ?? whole),
 		)
 		.replaceAll(" ", " ")
@@ -391,10 +401,10 @@ export const assess = (
 			.filter((fix) => fix.status === "not verifiable")
 			.map((fix) => fix.post.published)
 		const lastUnverified = unverified.reduce((a, b) => Math.max(a, b.getTime()), 0)
-		const newestDate = log(newestOnBranch)[0]?.date.getTime() ?? 0
+		// The newest build's log is read only when a fix the engine may lack cannot be checked against it.
 		if (
 			assessed.every((fix) => fix.status !== "missing" || fix.fixedIn !== undefined) &&
-			(unverified.length === 0 || newestDate > lastUnverified)
+			(unverified.length === 0 || (log(newestOnBranch)[0]?.date.getTime() ?? 0) > lastUnverified)
 		)
 			target = newestOnBranch
 	}

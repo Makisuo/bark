@@ -29,6 +29,11 @@ VERSION=$(plutil -extract CFBundleShortVersionString raw "$BUILT/Resources/Info.
 	{ echo "$BUILT lacks Bark's patches (no bark_cef_tab_id)" >&2; exit 1; }
 MACHO=$(lipo -archs "$BUILT/Chromium Embedded Framework")
 [[ $MACHO == arm64 ]] || { echo "$BUILT is built for $MACHO" >&2; exit 1; }
+# The Chromium the framework is built on, which the engine security check compares with Chrome stable's fixes.
+CHROMIUM=$(awk -F= '{ v[$1] = $2 } END { print v["MAJOR"] "." v["MINOR"] "." v["BUILD"] "." v["PATCH"] }' \
+	${BUILT:h:h:h}/chrome/VERSION)
+[[ $CHROMIUM =~ '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' ]] ||
+	{ echo "no Chromium version in ${BUILT:h:h:h}/chrome/VERSION (read \"$CHROMIUM\")" >&2; exit 1; }
 
 WORK=$(mktemp -d)
 trap 'rm -rf $WORK' EXIT
@@ -41,9 +46,6 @@ print -P "%F{yellow}==>%f Packing ${ARCHIVE:t}" >&2
 # Fixed owner, so the archive says nothing of this Mac.
 tar -cJf $ARCHIVE --uid 0 --gid 0 --uname root --gname wheel -C $WORK "$FRAMEWORK"
 SHA256=$(shasum -a 256 $ARCHIVE | cut -d' ' -f1)
-# The Chromium the framework is built on, which the engine security check compares with Chrome stable's fixes.
-CHROMIUM=$(awk -F= '{ v[$1] = $2 } END { print v["MAJOR"] "." v["MINOR"] "." v["BUILD"] "." v["PATCH"] }' \
-	${BUILT:h:h:h}/chrome/VERSION)
 bun -e '
 	const [path, arch, sha256, chromium] = process.argv.slice(1)
 	const manifest = await Bun.file(path).json()

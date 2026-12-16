@@ -135,21 +135,23 @@ updates on and Google's other services off (`SWITCHES`, `DISABLED_FEATURES` and 
 
 On, as in Chrome:
 
-| What                                                                                                                        | How                                                                                                           | Without it                                                                |
-| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| CRLSet (`hfnkpimlhhgieaddgfemjhofmfblmnib`)                                                                                 | asked for at launch and every 5 hours                                                                         | a revoked certificate or key still passes                                 |
-| PKI metadata (`efniojlnjndmcbiieegkicadnoecjjef`): Certificate Transparency's log list, key pins, Chrome Root Store updates | the same                                                                                                      | CT-required certificates fail once the built-in log list is ten weeks old |
-| Safe Browsing's file type policies (`khaoiebndkojlmppeemjhbpbandiljpe`)                                                     | the same                                                                                                      | download warnings judge by the list the build shipped with                |
-| Safe Browsing's lists                                                                                                       | Chromium's own update, at most once a day, only with an API key ([Safe Browsing](releasing.md#safe-browsing)) | Bark ships no key yet, so none are fetched                                |
+| What                                                                                                                        | How                                                                                                    | Without it                                                                |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| CRLSet (`hfnkpimlhhgieaddgfemjhofmfblmnib`)                                                                                 | asked for at launch and every 5 hours                                                                  | a revoked certificate or key still passes                                 |
+| PKI metadata (`efniojlnjndmcbiieegkicadnoecjjef`): Certificate Transparency's log list, key pins, Chrome Root Store updates | the same                                                                                               | CT-required certificates fail once the built-in log list is ten weeks old |
+| Safe Browsing's file type policies (`khaoiebndkojlmppeemjhbpbandiljpe`)                                                     | the same                                                                                               | download warnings judge by the list the build shipped with                |
+| Safe Browsing's lists                                                                                                       | Chromium's own update, a day apart, only with an API key ([Safe Browsing](releasing.md#safe-browsing)) | Bark ships no key yet, so none are fetched                                |
 
-The updater asks for each by id (`security_components`), as it does for Widevine, one at a time (three asked at
-once came back with nothing for two), in the foreground until it is installed and in the background after, with
-no pings; its periodic check, which would fetch all 19 components, stays off. A first launch installed CRLSet
+The updater asks for each by id (`security_components`) once Widevine's request is done, one at a time (three
+asked at once came back with nothing for two), in the foreground until it is installed and in the background
+after, with no pings, again 30 minutes after a round in which one failed; its periodic check, which would fetch all 19 components, stays off. A first launch installed CRLSet
 10995, PKI metadata 1863 and file type policies 159.0.8152.0 within seconds (16 Dec 2026). `--disable-background-networking` is gone: in Chromium
 158 it is what stops Safe Browsing's list updates. Beyond those it held back only what is off another way
 (metrics, Translate), Chrome's own upgrade check (nothing to upgrade in CEF), updates of Web Store extensions
-(Bark installs them unpacked, which Chrome never updates: [Extensions](extensions.md)) and the intranet
-redirect probe (random host names asked of the Mac's own DNS server). `CertificateTransparencyComponentUpdater`
+(Bark installs them unpacked, which Chrome never updates: [Extensions](extensions.md)), the intranet
+redirect probe (random host names asked of the Mac's own DNS server) and the variations seed, which a
+Chromium not built as Chrome fetches only from a `--variations-server-url` Bark does not give. Chromium's
+network time queries are their own feature (`NetworkTimeServiceQuerying`), which the switch never held back. `CertificateTransparencyComponentUpdater`
 left `--disable-features` too: Chromium 158 has no such feature, and its CT log list comes with PKI metadata.
 
 Not yet off: the on-device model manifest (Optimization Guide, `ceofaddefefcbblgcgnibnonglccbfja`), which

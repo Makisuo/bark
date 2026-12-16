@@ -30,11 +30,15 @@ jobs:
                   bun-version-file: package.json
             - name: Install dependencies
               run: bun install --frozen-lockfile
-            # Chromium's commit messages for the tags the check reads, kept between runs.
+            # Chromium's commit messages for the tags the check reads, kept between runs: one cache a week,
+            # which a week's runs restore and the week's first saves (a cache is never overwritten).
+            - name: Name this week's cache
+              id: week
+              run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
             - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
               with:
                   path: ~/.cache/bark/chromium-log.git
-                  key: chromium-log-${{ github.run_id }}
+                  key: chromium-log-${{ steps.week.outputs.week }}
                   restore-keys: chromium-log-
             - name: Check for missing Chrome security fixes
               env:

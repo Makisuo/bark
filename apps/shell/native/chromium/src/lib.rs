@@ -3219,7 +3219,6 @@ wrap_browser_process_handler! {
                 apply(&cmd, std::ptr::null_mut());
             }
             widevine();
-            security_components(0);
         }
 
         // In Bark's build of CEF, the tabs Chrome opens itself in a window of Bark's (`tabs.rs`). Stock
@@ -3279,8 +3278,9 @@ const DISABLED_FEATURES: &[&str] = &[
 /// How the component updater runs (`--component-updater`): its periodic check, which would fetch every
 /// component Chromium registers (19 in CEF 158: models, Privacy Sandbox lists and the like), waits a year,
 /// so no session reaches it, and it sends Google no pings. Bark asks it only for what it wants, by id:
-/// Widevine (`widevine`) and the security components (`security_components`). One installed before
-/// registers as Chromium starts, without asking.
+/// Widevine (`widevine`) and, once Widevine's request is done, the security components
+/// (`security_components`), one request at a time. One installed before registers as Chromium starts,
+/// without asking.
 const ON_REQUEST: &str = "initial-delay=31536000,disable-pings";
 
 /// The components that keep Chromium's certificate checks and Safe Browsing current, as Chrome keeps them,
@@ -3298,6 +3298,22 @@ const SECURITY_COMPONENTS: &[(&str, &str)] = &[
 
 /// How often the security components are asked for again: Chrome's own check interval.
 const SECURITY_COMPONENTS_EVERY_MS: i64 = 5 * 3600 * 1000;
+
+/// How soon they are asked for again after a round in which one was not installed or failed to update.
+const SECURITY_COMPONENTS_RETRY_MS: i64 = 30 * 60 * 1000;
+
+/// Whether the security components have been started, which Widevine's request does once it is done.
+static SECURITY_STARTED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a request of this round of the security components failed.
+static SECURITY_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Starts the security components once, after Widevine's request: one request at a time to the updater.
+fn start_security_components() {
+    if !SECURITY_STARTED.swap(true, Ordering::AcqRel) {
+        later(0, Box::new(|| security_components(0)));
+    }
+}
 
 /// Asks the component updater for each security component once Chromium has registered them, then every
 /// `SECURITY_COMPONENTS_EVERY_MS`. A launch keeps what an earlier one installed and asks only to update it.
@@ -3319,6 +3335,7 @@ fn security_components(looked: u32) {
             Box::new(move || security_components(looked + 1)),
         );
     }
+    SECURITY_FAILED.store(false, Ordering::Release);
     security_component(0);
 }
 
@@ -3329,15 +3346,19 @@ fn security_component(index: usize) {
         return;
     }
     let Some(&(id, name)) = SECURITY_COMPONENTS.get(index) else {
-        return later(
-            SECURITY_COMPONENTS_EVERY_MS,
-            Box::new(|| security_components(WIDEVINE_LOOKS)),
-        );
+        let every = if SECURITY_FAILED.load(Ordering::Acquire) {
+            SECURITY_COMPONENTS_RETRY_MS
+        } else {
+            SECURITY_COMPONENTS_EVERY_MS
+        };
+        return later(every, Box::new(|| security_components(WIDEVINE_LOOKS)));
     };
-    let Some(component) = component_updater_get()
-        .and_then(|updater| updater.component_by_id(Some(&CefString::from(id))))
-    else {
+    let Some(updater) = component_updater_get() else {
+        return;
+    };
+    let Some(component) = updater.component_by_id(Some(&CefString::from(id))) else {
         eprintln!("Chromium registered no {name} component ({id})");
+        SECURITY_FAILED.store(true, Ordering::Release);
         return security_component(index + 1);
     };
     // Not yet installed, it is asked for as a person would (foreground), as Widevine is; an update after
@@ -3346,9 +3367,6 @@ fn security_component(index: usize) {
         sys::cef_component_update_priority_t::CEF_COMPONENT_UPDATE_PRIORITY_FOREGROUND
     } else {
         sys::cef_component_update_priority_t::CEF_COMPONENT_UPDATE_PRIORITY_BACKGROUND
-    };
-    let Some(updater) = component_updater_get() else {
-        return;
     };
     let mut done = BarkSecurityComponent::new(index);
     updater.update(
@@ -3372,18 +3390,27 @@ wrap_component_update_callback! {
     impl ComponentUpdateCallback {
         fn on_complete(&self, _component_id: Option<&CefString>, error: ComponentUpdateError) {
             let (id, name) = SECURITY_COMPONENTS[self.index];
+            let version = component_updater_get()
+                .and_then(|updater| updater.component_by_id(Some(&CefString::from(id))))
+                .and_then(|component| installed_version(&component));
+            let failed = !matches!(
+                error.as_ref(),
+                sys::cef_component_update_error_t::CEF_COMPONENT_UPDATE_ERROR_NONE
+            );
+            if version.is_none() || failed {
+                SECURITY_FAILED.store(true, Ordering::Release);
+            }
             // Read by the Chromium smoke run, which lists each with its version.
             if std::env::var("BARK_TRIAL_SMOKE").as_deref() == Ok("1") {
-                let version = component_updater_get()
-                    .and_then(|updater| updater.component_by_id(Some(&CefString::from(id))))
-                    .and_then(|component| installed_version(&component));
                 eprintln!(
                     "bark-chromium: security component {name} ({id}) {} ({:?})",
                     version.as_deref().unwrap_or("not installed"),
                     error.as_ref()
                 );
             }
-            security_component(self.index + 1);
+            // Asked from the updater's own callback, the next request would start inside this one.
+            let next = self.index + 1;
+            later(0, Box::new(move || security_component(next)));
         }
     }
 }
@@ -3392,10 +3419,7 @@ wrap_component_update_callback! {
 fn widevine_installed(updater: &ComponentUpdater) -> bool {
     updater
         .component_by_id(Some(&CefString::from(WIDEVINE)))
-        .is_some_and(|component| {
-            let version = CefString::from(&component.version()).to_string();
-            !version.is_empty() && version != "0.0.0.0"
-        })
+        .is_some_and(|component| installed_version(&component).is_some())
 }
 
 /// Tells the shell where Widevine is (`engine/chromium/engine.ts`): `Ready`, `Pending` while its CDM is
@@ -3423,6 +3447,7 @@ fn widevine_registered(looked: u32) {
         return;
     }
     let Some(updater) = component_updater_get() else {
+        start_security_components();
         return widevine_state("Unsupported");
     };
     if updater
@@ -3431,6 +3456,7 @@ fn widevine_registered(looked: u32) {
     {
         if looked >= WIDEVINE_LOOKS {
             eprintln!("Chromium registered no Widevine component");
+            start_security_components();
             return widevine_state("Unsupported");
         }
         return later(
@@ -3462,6 +3488,7 @@ wrap_component_update_callback! {
                 eprintln!("Widevine's CDM was not installed ({:?})", error.as_ref());
             }
             widevine_state(if installed { "Ready" } else { "Unsupported" });
+            start_security_components();
         }
     }
 }

@@ -1,10 +1,11 @@
-Bark: Safe Browsing's list updates only with a Google API key, at most once
-a day. Ported from Cra's safe-browsing-update-interval.patch (MIT).
+Bark: Safe Browsing's list updates only with a Google API key, a day apart.
+Ported from Cra's safe-browsing-update-interval.patch (MIT).
 
-Without a key (BarkGoogleAPIKey in Info.plist, which bark-rune hands Chromium as
-GOOGLE_API_KEY) Google refuses every update, so none is asked for. With one,
-every copy of Bark shares its daily quota, so updates are a day apart rather
-than Google's ~30 minutes (docs/releasing.md, "Safe Browsing").
+Without a key (BarkGoogleAPIKey in Info.plist, which Bark's launcher hands
+Chromium as GOOGLE_API_KEY) Google refuses every update, so none is asked for.
+With one, every copy of Bark shares its daily quota, so updates are a day apart
+rather than Google's ~30 minutes. A launch still asks once (docs/releasing.md,
+"Safe Browsing").
 
 diff --git a/chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc b/chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc
 index 85d8986..2a33e48 100644

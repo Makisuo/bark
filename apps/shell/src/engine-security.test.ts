@@ -4,6 +4,7 @@
  * tests, MIT). That day an engine on Beta 159.0.8154.13 lacked stable's critical CVE-2026-134401 (158.0.8127.88
  * and .89, 23 Nov), which a version comparison took as old; the fix reached the 159 branch in 159.0.8154.45.
  */
+import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -308,6 +309,42 @@ describe("parsing", () => {
 		expect(() => parseFeed({ entries: [] })).toThrow(Unreadable)
 		expect(() => parseServing({ releases: [] })).toThrow(/no build is serving/)
 	})
+
+	it("keeps a character reference that names no character as written", () => {
+		const [found] = parseFeed({
+			feed: {
+				entry: [
+					post("2026-11-23T00:00:00Z", "158.0.8127.89", [
+						[
+							1,
+							"High",
+							"CVE-2026-1",
+							"Use after free in &#99999999; and &#xFFFFFFFF; &mdash; Blink",
+						],
+					]),
+				],
+			},
+		})
+		expect(found?.fixes[0]?.what).toBe("Use after free in &#99999999; and &#xFFFFFFFF; — Blink")
+	})
+
+	it("does not read the newest build's log when every fix it would weigh is on the engine's branch", () => {
+		const read: string[] = []
+		const sources = fixture({
+			feed: [
+				post("2026-11-25T00:00:00Z", "159.0.8154.20", [
+					[7, "High", "CVE-2026-7", "Use after free in Blink"],
+				]),
+			],
+		})
+		const report = assess(
+			{ ...sources, log: (of) => (read.push(showVersion(of)), sources.log(of)) },
+			BETA,
+		)
+		expect(report.target).toEqual(report.newestOnBranch)
+		expect(report.fixes[0]?.fixedIn).toEqual(v("159.0.8154.20"))
+		expect(read).toEqual([])
+	})
 })
 
 describe("the issue", () => {
@@ -331,5 +368,44 @@ describe("the issue", () => {
 			"Move to Chromium **`159.0.8154.45`**: a newer build of the same Chrome version",
 		)
 		expect(body).toContain("scripts/build-cef.sh")
+	})
+})
+
+describe("the script", () => {
+	const script = join(import.meta.dirname, "../scripts/engine-security.ts")
+	const check = (engine: string, ...args: ReadonlyArray<string>) =>
+		spawnSync("bun", [script, ...args], {
+			encoding: "utf8",
+			env: { ...process.env, BARK_ENGINE_SECURITY_DATA: FIXTURES, BARK_ENGINE_CHROMIUM: engine },
+		})
+
+	it("stops a release on an engine that lacks a stable fix", () => {
+		const ran = check("159.0.8154.13", "--check")
+		expect(ran.stdout).toContain("missing         Critical CVE-2026-134401")
+		expect(ran.status).toBe(1)
+	})
+
+	it("lets a release through on an engine that has every fix", () => {
+		const ran = check("159.0.8154.45", "--check")
+		expect(ran.stdout).toContain("in the engine   Critical CVE-2026-134401")
+		expect(ran.status).toBe(0)
+	})
+
+	it("says it could not check, apart from a stale engine, when a source cannot be read", () => {
+		expect(check("nope", "--check").status).toBe(3)
+		const ran = spawnSync("bun", [script, "--check"], {
+			encoding: "utf8",
+			env: {
+				...process.env,
+				BARK_ENGINE_SECURITY_DATA: "/nonexistent",
+				BARK_ENGINE_CHROMIUM: "159.0.8154.13",
+			},
+		})
+		expect(ran.stderr).toContain("no stable-releases.json in /nonexistent")
+		expect(ran.status).toBe(3)
+	})
+
+	it("refuses a mode it does not know", () => {
+		expect(check("159.0.8154.13", "--chek").status).toBe(2)
 	})
 })

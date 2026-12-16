@@ -96,9 +96,13 @@ the engine was tagged after the post, and is "not verifiable" before then. It co
 numbers: Cra (whose check this is, ported) shipped an engine on a newer Beta that lacked stable's critical
 CVE-2026-134401, because 159 > 158.
 
-`scripts/release.sh` runs `--check` first and stops a release whose engine lacks a fix.
-`BARK_ALLOW_OLD_ENGINE=1` releases anyway (an urgent fix while the new CEF is still building); say so in the
-notes. Every hour the Engine updates workflow (`.github/workflows/engine-updates.yml`) runs it with `--issue`,
+`--check` exits 1 when the engine lacks a fix or is older than stable, and 3 when Google or Chromium's git
+could not be read (which says nothing of the engine). The Release workflow runs it on the branch it releases,
+before it tags, and stops; `scripts/release.sh` runs it first on `origin/<ref>`'s engine, so it says so before
+the workflow starts. `BARK_ALLOW_OLD_ENGINE=1 scripts/release.sh …` releases anyway (an urgent fix while the new
+CEF is still building), and passes the workflow `allow_old_engine`; say so in the notes.
+`BARK_ENGINE_SECURITY_DATA=<dir>` reads saved copies of Google's data and Chromium's tags and logs instead
+(`apps/shell/src/fixtures/engine-security`, which the script's test runs on). Every hour the Engine updates workflow (`.github/workflows/engine-updates.yaml`) runs it with `--issue`,
 which opens one "Chromium engine update available" issue naming the missing CVEs, their severity and the build
 to move to, and updates it (with a comment) when a new fix or build appears. Close it once a release ships the
 new CEF.
@@ -119,8 +123,10 @@ With a key, `BARK_GOOGLE_API_KEY=<key> scripts/pack-rune.sh` writes it to Info.p
 and the launcher hands it to Chromium as `GOOGLE_API_KEY` (one already set wins, for testing). Never commit
 it: it would be a repository secret of the Release workflow. The key ships inside the app, so anyone can read
 it: restrict it to the Safe Browsing API. Every copy of Bark then shares its quota (10,000 list updates a day),
-so Bark's build updates the lists at most once a day while it runs (the same patch; Chrome asks every ~30
-minutes), and a new phishing site can take up to a day to be blocked. The Safe Browsing API is for
+so Bark's build waits at least a day between updates while it runs (the same patch; Chrome asks every ~30
+minutes), and a new phishing site can take up to a day to be blocked. Each launch still asks once, a few
+minutes after it starts: before a key ships, port Cra's `safe-browsing-launch-update.patch`, which skips that
+when the lists on disk are less than a day old, or a Bark relaunched many times a day uses the quota up. The Safe Browsing API is for
 non-commercial use; Google's commercial service, Web Risk, has its own protocol, which Chromium would need
 patching for.
 
