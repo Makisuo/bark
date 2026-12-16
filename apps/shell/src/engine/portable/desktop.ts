@@ -50,6 +50,7 @@ export type HostDesktop = Partial<
 		| "floatsSidebar"
 		| "appearance"
 		| "appearanceChanges"
+		| "appearanceKnown"
 		| "nativeToasts"
 		| "animateSidebar"
 		| "animateFloatingSidebar"
@@ -165,6 +166,7 @@ export const portableDesktop = (host: HostDesktop = {}) =>
 				...(host.animateFloatingSidebar && { animateFloatingSidebar: host.animateFloatingSidebar }),
 				prefersReducedMotion: host.prefersReducedMotion ?? (() => false),
 				appearanceChanges: host.appearanceChanges ?? Stream.empty,
+				appearanceKnown: host.appearanceKnown ?? Effect.void,
 				resigned: resigned.stream,
 				popup: () => {},
 				...(host.drawsMenus !== undefined && { drawsMenus: host.drawsMenus }),

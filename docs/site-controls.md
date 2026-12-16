@@ -26,7 +26,9 @@ three states, and a press on the row moves it to the next:
   appearance and light in Light appearance, so the web follows the system as Bark's own theme can. Settings ▸
   Appearance ▸ **Darken sites in Dark appearance** (on by default, `darkenInDarkAppearance` in `layout.json`)
   turns that off, and then Auto is always light. Every page set to Auto is told again as the appearance or the
-  switch changes.
+  switch changes, a page on its way somewhere for where it is going. At launch the tabs Bark restores wait
+  (two seconds at most) for the window to say how the system looks, so an Auto site in Dark appearance does
+  not start light.
 - **On**: dark in both appearances.
 - **Off**: light in both appearances.
 

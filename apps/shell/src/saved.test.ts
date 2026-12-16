@@ -344,6 +344,17 @@ describe("savedDarkSites", () => {
 			new Map([["reader.example", "Dark"]]),
 		)
 	})
+
+	it("reads a site found in both lists, as only a hand-edited file has it, as set to Dark", () => {
+		expect(
+			savedDarkSites.read('{"sites":["reader.example"],"light":["reader.example","news.example"]}'),
+		).toEqual(
+			new Map([
+				["reader.example", "Dark"],
+				["news.example", "Light"],
+			]),
+		)
+	})
 })
 
 describe("savedHistory", () => {

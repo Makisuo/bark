@@ -452,6 +452,11 @@ const WAKING_DEADLINE_MS = 4_000
 const WAKING_AFTER_DOM_READY_MS = 250
 /** How long a tab left on screen waits after it loads to have its snapshot taken (`snapshots.ts`). */
 const SNAPSHOT_AFTER_LOAD_MS = 1_500
+/**
+ * The longest the tabs restored at launch wait for the window to say how the system looks
+ * (`Desktop.appearanceKnown`), which it does as it attaches: a window that is slower restores them anyway.
+ */
+const APPEARANCE_WAIT_MS = 2_000
 /** How long after a page loads or moves within itself its top edge is looked at, so what changed has drawn. */
 const EDGE_SAMPLE_DELAY_MS = 120
 /** How often the top edge of the pages on screen is looked at again, for changes no event tells of. */
@@ -4344,10 +4349,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (contents?.setAutoDarkMode === undefined || site === null) return
 			const owner = ownerOf(contents)
 			const against: DarkSiteSetting = autoIsDark() ? "Light" : "Dark"
-			const setting = Match.value(darkModeSettingOf(owner, site)).pipe(
+			// Auto, then `against`, then the other one, then Auto again.
+			const setting: SiteDarkMode = Match.value(darkModeSettingOf(owner, site)).pipe(
 				Match.when("Auto", () => against),
-				Match.when(against, () => (against === "Dark" ? "Light" : "Dark")),
-				Match.orElse(() => "Auto" as const),
+				Match.when("Dark", () => (against === "Dark" ? "Light" : "Auto")),
+				Match.when("Light", () => (against === "Light" ? "Dark" : "Auto")),
+				Match.exhaustive,
 			)
 			const next = new Map(owner.darkSites)
 			if (setting === "Auto") next.delete(site)
@@ -7966,6 +7973,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			desktop.nativeToasts ? { ...OVERLAY_QUERY, nativeToasts: "1" } : OVERLAY_QUERY,
 		)
 
+		// A site set to Auto is drawn dark in Dark appearance from its first frame, rather than starting light
+		// until the window's first report re-tells it.
+		yield* Effect.timeoutOption(desktop.appearanceKnown, APPEARANCE_WAIT_MS)
 		const incomplete = new Set<ProfileId>()
 		for (const each of profiles) {
 			if (!(yield* tabPersistence.restore(each))) incomplete.add(each.id)

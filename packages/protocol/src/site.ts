@@ -332,8 +332,10 @@ export const Site = Schema.Struct({
 	permissions: SitePermissions,
 	muted: Schema.Boolean,
 	/**
-	 * Whether the engine draws the site's pages dark (`AutoDarkMode`), kept for its `boostHostOf` site, or
-	 * `null` for a page that cannot be: one with no site, or a page of an engine that cannot (WebKit's).
+	 * Whether the engine draws the page dark now (`AutoDarkMode`): its `boostHostOf` site set to Dark, or
+	 * set to Auto while the system is in Dark appearance and Settings darkens sites then
+	 * (`darkenInDarkAppearance`). `null` for a page that cannot be: one with no site, or a page of an engine
+	 * that cannot (WebKit's).
 	 */
 	darkMode: Schema.NullOr(Schema.Boolean),
 	/** What the site is set to (`SiteDarkMode`), or `null` where `darkMode` is. */

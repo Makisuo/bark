@@ -927,7 +927,7 @@ const Appearance = (h: H, browser: BrowserState) => {
 				Row(
 					h,
 					"Darken sites in Dark appearance",
-					"While your Mac is in Dark appearance, draws dark the sites you have not set in their site controls.",
+					`While your ${isMac(browser) ? "Mac" : "system"} is in Dark appearance, draws dark the sites you have not set in their site controls.`,
 					Switch(
 						h,
 						"Darken sites in Dark appearance",

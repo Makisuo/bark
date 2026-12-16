@@ -162,6 +162,12 @@ export interface DesktopDefinition {
 	readonly animateFloatingSidebar?: (durationMs: number, move: (progress: number) => number) => () => void
 	readonly appearance: () => Scheme
 	readonly appearanceChanges: Stream.Stream<void>
+	/**
+	 * Done once `appearance` is what the system says rather than a guess (the window's first report), so
+	 * the browser can wait for it before it loads the tabs it restores: a site drawn dark in Dark
+	 * appearance would otherwise start light.
+	 */
+	readonly appearanceKnown: Effect.Effect<void>
 	/** Whether the system asks for less motion (Reduce Motion in macOS's Accessibility settings). */
 	readonly prefersReducedMotion: () => boolean
 	/** The app stopped being the active one (another app, or hidden). */

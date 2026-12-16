@@ -1023,6 +1023,41 @@ describe("A portable view's messages", () => {
 		])
 	})
 
+	it("tells a page whether to draw dark for where the shell is sending it, not where it is, nor a new page for no address", () => {
+		const memory = memoryEngine()
+		const { view, receive } = makeView(
+			{ ...memory.transport, features: ["AutoDarkMode"] },
+			3,
+			"default",
+			() => {},
+			() => {},
+		)
+		receive({ _tag: "Ready", id: 3 })
+		const told = () =>
+			memory.commands.flatMap((each) => (each.op === "autoDark" && each.id === 3 ? [each.value] : []))
+		const dark = new Set(["https://reader.example/"])
+		const rule = (address: string) => dark.has(address)
+		// A new page has no address yet: nothing to tell until it is sent somewhere.
+		view.page.setAutoDarkMode?.(rule)
+		expect(told()).toEqual([])
+		view.page.load("https://reader.example/")
+		expect(told()).toEqual([true])
+		// Told again before the page is there: for where it is going.
+		view.page.setAutoDarkMode?.(rule)
+		expect(told()).toEqual([true, true])
+		receive({ _tag: "Commit", id: 3, url: "https://reader.example/" })
+		receive({ _tag: "Finish", id: 3 })
+		// Leaving for a site that is not dark, told again on the way: not dark.
+		view.page.load("https://other.example/")
+		view.page.setAutoDarkMode?.(rule)
+		expect(told().slice(-2)).toEqual([false, false])
+		receive({ _tag: "Commit", id: 3, url: "https://other.example/" })
+		// There, it is told for where it is.
+		dark.add("https://other.example/")
+		view.page.setAutoDarkMode?.(rule)
+		expect(told().at(-1)).toBe(true)
+	})
+
 	it("runs the media player's buttons in a web page, and sends it nothing else", () => {
 		const memory = memoryEngine()
 		const page = makeView(
@@ -2355,6 +2390,92 @@ describe("What a portable host's page asks the browser", () => {
 						const other = yield* loadedTab(browser, "https://other.example/again")
 						expect(site(browser)).toMatchObject({ darkMode: false, darkModeSetting: "Light" })
 						expect(darkness(memory, other.page)).toMatchObject({ value: false })
+					}),
+			},
+		)
+	})
+
+	it("draws Peek and a Little Arc of a site set to Auto dark as the system goes dark, and light again", () => {
+		const system = systemAppearance()
+		system.report("Light")
+		return withBrowser(
+			(browser, memory) =>
+				Effect.gen(function* () {
+					const darkness = (id: number) =>
+						memory.commands.findLast((each) => each.op === "autoDark" && each.id === id)
+					const toldOf = (id: number, dark: boolean) =>
+						until(() => {
+							const last = darkness(id)
+							return last !== undefined && "value" in last && last.value === dark
+						})
+					const created = () => memory.commands.findLast((each) => each.op === "create")!.id
+					const pinned = browser.contentsOf(browser.openTab("https://a.example/", true, "Pinned"))!
+					yield* until(() => pinned.url() === "https://a.example/")
+					memory.emit({
+						_tag: "Open",
+						id: pinned.id,
+						url: "https://reader.example/peeked",
+						disposition: "ForegroundTab",
+					})
+					yield* until(() => browser.state().peek?.loading === false)
+					const peeked = created()
+					const main = memory.commands.find((each) => each.op === "window")!
+					memory.emit({ _tag: "Shortcut", id: main.id, key: "⌃⌥⌘N" })
+					yield* until(() => browser.state().littleArcs[0]?.loading === false)
+					const little = created()
+					expect(darkness(peeked)).toMatchObject({ value: false })
+					expect(darkness(little)).toMatchObject({ value: false })
+					system.report("Dark")
+					yield* toldOf(peeked, true)
+					yield* toldOf(little, true)
+					system.report("Light")
+					yield* toldOf(peeked, false)
+					yield* toldOf(little, false)
+				}),
+			{
+				features: ["AutoDarkMode"],
+				desktop: { appearance: system.current, appearanceChanges: system.changes },
+			},
+		)
+	})
+
+	it("restores tabs of a site set to Auto only once the window has said how the system looks", () => {
+		let system = systemAppearance()
+		system.report("Light")
+		return withBrowser(
+			(browser) =>
+				Effect.gen(function* () {
+					yield* loadedTab(browser, "https://reader.example/")
+					// The next run's window has not reported yet, and will say Dark.
+					system = systemAppearance()
+				}),
+			{
+				features: ["AutoDarkMode"],
+				desktop: {
+					appearance: () => system.current(),
+					appearanceChanges: Stream.suspend(() => system.changes),
+					appearanceKnown: Effect.suspend(() => {
+						setTimeout(() => system.report("Dark"), 20)
+						return system.known
+					}),
+				},
+				afterRestart: (browser, memory) =>
+					Effect.gen(function* () {
+						const kept = browser
+							.state()
+							.tabs.find((tab) => tab.url === "https://reader.example/")!
+						browser.select(kept.id)
+						const woken = browser.contentsOf(kept.id)!
+						yield* until(() =>
+							memory.commands.some(
+								(each) => each.op === "navigate" && each.id === Number(woken.id),
+							),
+						)
+						// The first it is told, before it is sent anywhere, is the system's Dark.
+						const first = memory.commands.find(
+							(each) => each.op === "autoDark" && each.id === Number(woken.id),
+						)
+						expect(first).toMatchObject({ value: true })
 					}),
 			},
 		)

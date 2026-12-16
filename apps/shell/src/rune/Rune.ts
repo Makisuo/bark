@@ -420,6 +420,7 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 						}),
 						appearance: appearance.current,
 						appearanceChanges: appearance.changes,
+						appearanceKnown: appearance.known,
 					},
 				}),
 			),

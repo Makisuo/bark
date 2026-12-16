@@ -134,6 +134,12 @@ export const makeView = (
 	let asked = false
 	/** Which addresses its profile draws dark (`setAutoDarkMode`), for a host that can. */
 	let darkAt: ((address: string) => boolean) | undefined
+	/**
+	 * Where the shell last sent the page, until it is there (`Commit`) or the load ends: told again whether
+	 * to darken, the page is told for where it is going, not for the page it is leaving, nor (a new tab) for
+	 * no address at all.
+	 */
+	let going: string | undefined
 	let findId = 0
 	let loaded = Deferred.makeUnsafe<void>()
 	/** Does `say` once the host has the view, or now if it has; nothing once it is gone. */
@@ -164,6 +170,7 @@ export const makeView = (
 	const settled = () => {
 		loading = false
 		asked = false
+		going = undefined
 		Deferred.doneUnsafe(loaded, Effect.void)
 		bus.emit(PageEvent.StoppedLoading())
 	}
@@ -194,6 +201,7 @@ export const makeView = (
 		target = index
 		loading = true
 		asked = true
+		going = next
 		// Before the load starts, so a dark site's first frame is drawn dark.
 		darken(next)
 		send({
@@ -292,7 +300,7 @@ export const makeView = (
 		...(transport.features?.includes("AutoDarkMode") === true && {
 			setAutoDarkMode: (rule: (address: string) => boolean) => {
 				darkAt = rule
-				darken(url)
+				darken(going ?? url)
 			},
 		}),
 		zoom: () => zoom,
@@ -450,6 +458,7 @@ export const makeView = (
 			// how; one that cannot say went to a new entry.
 			Commit: (event) => {
 				url = event.url
+				going = undefined
 				if (event.pid !== undefined) pid = event.pid
 				title = ""
 				history =
