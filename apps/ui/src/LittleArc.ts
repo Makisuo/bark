@@ -14,6 +14,7 @@ import {
 	LittleArcId,
 	type LittleArcNavigation,
 	ShellCommand,
+	shortcutOf,
 	Toast,
 } from "@bark/protocol"
 import { Component, Subscription, UiSchema } from "@effect/ui"
@@ -140,7 +141,11 @@ const Toolbar = (h: H, browser: BrowserState, page: LittleArcPage, said: Toast |
 				h.span
 					.class("little-arc-keys")
 					.attr("aria-hidden", "true")
-					.children(shortcutKeys("⌘O", mac).map((key) => h.kbd.children(key))),
+					.children(
+						shortcutKeys(shortcutOf("OpenInTab", browser.keyBindings) ?? "", mac).map((key) =>
+							h.kbd.children(key),
+						),
+					),
 			),
 	)
 }

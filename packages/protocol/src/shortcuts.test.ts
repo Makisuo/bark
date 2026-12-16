@@ -64,6 +64,19 @@ describe("rebinding", () => {
 		expect(shortcutOf("CopyUrl", reset)).toBeNull()
 	})
 
+	it("takes its keys back on reset from an action listed after it, which is left without", () => {
+		const taken = withShortcut(NO_KEY_BINDINGS, "FindNext", "⌘F")
+		expect(shortcutOf("FindInPage", taken)).toBeNull()
+		const reset = resetShortcut(taken, "FindInPage")
+		expect(reset.keys).toEqual({ FindNext: null })
+		expect(actionOnKeys("⌘F", reset)).toBe("FindInPage")
+		expect(boundShortcuts(reset).filter((each) => each.keys === "⌘F")).toHaveLength(1)
+		// An action with no keys of its own that took them keeps no change once they go back.
+		const folder = withShortcut(NO_KEY_BINDINGS, "NewFolder", "⌘F")
+		expect(resetShortcut(folder, "FindInPage").keys).toEqual({})
+		expect(shortcutChanged("NewFolder", resetShortcut(folder, "FindInPage"))).toBe(false)
+	})
+
 	it("refuses keys without ⌘ or ⌃, chords of several keys and the system's", () => {
 		expect(unbindableReason("⌘E")).toBeNull()
 		expect(unbindableReason("⌃⇧K")).toBeNull()
@@ -71,6 +84,10 @@ describe("rebinding", () => {
 		expect(unbindableReason("⌘")).toBe("Press a key with ⌘ or ⌃.")
 		expect(unbindableReason("⌘Q")).toBe("⌘Q is reserved by the system.")
 		expect(unbindableReason("⌘1")).toBe("⌘1 is reserved by the system.")
+		expect(unbindableReason("⌘⌥H")).toBe("⌥⌘H is reserved by the system.")
+		expect(unbindableReason("⌃`")).toBe("⌃` is reserved by the system.")
+		expect(unbindableReason("⌘\u{1b}")).toBe("Press a key with ⌘ or ⌃.")
+		expect(unbindableReason("⌘\r")).toBe("Press a key with ⌘ or ⌃.")
 	})
 
 	it("drops saved bindings for actions this Bark lacks or keys it cannot bind", () => {
@@ -96,6 +113,9 @@ describe("searching shortcuts by keys", () => {
 		expect(chordOfQuery("⇧⌘K")).toBe("⇧⌘K")
 		expect(chordOfQuery("ctrl tab")).toBe("⌃⇥")
 		expect(chordOfQuery("option command down")).toBe("⌥⌘↓")
+		expect(chordOfQuery("cmd++")).toBe("⌘+")
+		expect(chordOfQuery("⌘+")).toBe("⌘+")
+		expect(chordOfQuery("command plus")).toBe("⌘+")
 		expect(chordOfQuery("command")).toBeNull()
 		expect(chordOfQuery("e")).toBeNull()
 		expect(chordOfQuery("command e f")).toBeNull()

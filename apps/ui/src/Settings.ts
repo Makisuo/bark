@@ -1793,6 +1793,9 @@ const Privacy = (h: H, browser: BrowserState, model: SettingsModel) => [
 
 const isPriority = Schema.is(ShortcutPriority)
 
+/** Stops Settings ▸ Shortcuts listening for keys. */
+const stopListening = send(ShellCommand.cases.RecordShortcut.make({ id: null }))
+
 /**
  * One action's row: its keys, which a click listens for anew (the next keys pressed become its, Delete takes them
  * away, Escape keeps them), who gets them first while a website has the keyboard, and a reset once changed.
@@ -2012,7 +2015,9 @@ const About = (h: H, browser: BrowserState) => [
 		Row(
 			h,
 			"Keyboard shortcuts",
-			`Press ${shortcutText("⌘/", isMac(browser))} to search all shortcuts.`,
+			shortcutOf("ShowShortcuts", browser.keyBindings) === null
+				? "Search all shortcuts."
+				: `Press ${shortcutText(shortcutOf("ShowShortcuts", browser.keyBindings) ?? "", isMac(browser))} to search all shortcuts.`,
 			ActionButton(h, browser, "ShowShortcuts", "Show"),
 		),
 		Row(
@@ -2184,10 +2189,15 @@ export const SettingsNoDeps = SettingsDef.make({
 			)
 			return save === null ? next : next.run(save)
 		},
-		ClickedSection: ($, { section }) => $.evolve({ section }),
+		// Another section, or typing in the search, stops listening for keys: they are the field's, or nothing's.
+		ClickedSection: ($, { section }) =>
+			$.model.browser?.recordingShortcut == null
+				? $.evolve({ section })
+				: $.evolve({ section }).run(stopListening),
 		PressedSectionKey: ($, { key }) => {
 			const section = steppedSection($.model.section, key === "ArrowDown" ? 1 : -1, $.model.browser)
-			return $.evolve({ section }).run(HtmlCommand.focus(SectionTab.at(section), silent))
+			const moved = $.evolve({ section }).run(HtmlCommand.focus(SectionTab.at(section), silent))
+			return $.model.browser?.recordingShortcut == null ? moved : moved.run(stopListening)
 		},
 		ClickedAction: ($, { id }) => $.run(runAction(id)),
 		ClickedAddressBar: ($, { place }) =>
@@ -2293,7 +2303,10 @@ export const SettingsNoDeps = SettingsDef.make({
 		ClickedUsageSharing: ($, { enabled }) =>
 			$.run(send(ShellCommand.cases.SetUsageSharing.make({ enabled }))),
 		ClickedPrivacyPolicy: ($) => $.run(send(ShellCommand.cases.ShowPrivacyPolicy.make({}))),
-		UpdatedShortcutQuery: ($, { value }) => $.evolve({ shortcutQuery: value }),
+		UpdatedShortcutQuery: ($, { value }) =>
+			$.model.browser?.recordingShortcut == null
+				? $.evolve({ shortcutQuery: value })
+				: $.evolve({ shortcutQuery: value }).run(stopListening),
 		// A second click on the keys being listened for stops listening.
 		ClickedRecordShortcut: ($, { id }) =>
 			$.run(

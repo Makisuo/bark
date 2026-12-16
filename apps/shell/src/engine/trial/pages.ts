@@ -1093,7 +1093,10 @@ export const checkPageKeys = Effect.fn("Trial.checkPageKeys")(function* (
 			Effect.flatMap((said) =>
 				said.includes(expected)
 					? Effect.void
-					: Effect.die(`The page never heard ${what}: it heard ${said.join(", ") || "nothing"}`),
+					: Effect.die(
+							`The page never heard ${what}: it heard ${said.join(", ") || "nothing"}` +
+								` (overlay ${browser.state().overlay?._tag ?? "none"}, page in front ${browser.activeTabId() === home})`,
+						),
 			),
 		)
 	const siteKeys = (when: string) =>
@@ -1175,10 +1178,12 @@ export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* 
 	yield* until("the kept-keys tab", () => browser.activeTabId() === id)
 	const kept = browser.contentsOf(id)
 	if (kept === undefined) return yield* Effect.die("The kept-keys tab has no page")
+	// Loaded: the check site, not the blank page a new tab starts on.
+	yield* until("the kept-keys tab to load", () => kept.url() === page.url() && !kept.isLoading())
 	yield* kept
-		.run("document.readyState")
+		.run(`document.body!==null`)
 		.pipe(
-			Effect.repeat({ schedule: Schedule.spaced(50), until: (state) => state === "complete" }),
+			Effect.repeat({ schedule: Schedule.spaced(50), until: (ready) => ready === true }),
 			Effect.timeout("10 seconds"),
 		)
 	// The page keeps ⌘F, ⌘P, ⌘W and ⌘Q, as an editor does, and writes down each it kept.

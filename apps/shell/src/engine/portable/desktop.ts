@@ -172,6 +172,7 @@ export const portableDesktop = (host: HostDesktop = {}) =>
 					...(chrome.uiDevTools ? [] : (["UiDevTools"] as const)),
 					...(host.setDockIcon ? [] : DESKTOP_LIMITS),
 					...(host.quits ? [] : (["QuitConfirmation"] as const)),
+					...(host.readText ? [] : (["ReadClipboard"] as const)),
 					...(host.unsupported ?? []),
 				],
 				popupAppMenu: () => {},

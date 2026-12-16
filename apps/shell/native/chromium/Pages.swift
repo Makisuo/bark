@@ -47,6 +47,14 @@ public func chromiumInstall(_ command: ChromiumCommand) {
 private var handlingSendEvent = false
 
 /// Whether the app says what it uses `permission` for, as a WebKit page's asking does (`described`).
+/// A key Chromium's page left unused (CEF's `OnKeyEvent`): Bark's shortcut for it runs now, if it has one.
+@_cdecl("bark_chromium_unhandled_key")
+public func chromiumUnhandledKey(_ event: UnsafeMutableRawPointer?) -> Bool {
+  guard let event else { return false }
+  let key = Unmanaged<NSEvent>.fromOpaque(event).takeUnretainedValue()
+  return key.type == .keyDown && pageLeftKey(key)
+}
+
 @_cdecl("bark_chromium_described")
 public func chromiumDescribed(_ permission: UnsafePointer<CChar>) -> Bool {
   described(String(cString: permission))

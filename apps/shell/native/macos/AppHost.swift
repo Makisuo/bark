@@ -245,8 +245,8 @@ private let systemKeys: Set<String> = ["⌘Q", "⌘H", "⌥⌘H", "⌘M"]
 ///
 /// A page that has the keyboard hears a key first unless the key is Bark's before the page (Prefer Bark, the
 /// numbered keys, the system's own), or it is a Use Both key the page kept the last press of. Every other key
-/// the page leaves comes back through the menu bar (`KeyMenu` in `Menu.swift`), as Chromium and WebKit hand an
-/// unused key to the main menu, and Bark runs it then: so ⌘F finds in Google Docs, and ⌘Z undoes on a canvas.
+/// the page leaves comes back from its engine (`afterPage`), and Bark runs it then: so ⌘F finds in Google Docs,
+/// and ⌘Z undoes on a canvas.
 private func beforePage(_ event: NSEvent, window id: Int) -> Bool {
   guard let binding = binding(event) else {
     if recording.contains(id), event.keyCode == 53 || event.keyCode == 51 {
@@ -275,8 +275,9 @@ private func beforePage(_ event: NSEvent, window id: Int) -> Bool {
   return run(binding, window: id)
 }
 
-/// A key a page had and left (`KeyMenu`): Bark runs its shortcut when the window has one for it.
-func afterPage(_ event: NSEvent) -> Bool {
+/// A key a page had and left, as each engine hands it back (CEF's `OnKeyEvent`, `bark_chromium_unhandled_key`;
+/// WebKit's second `performKeyEquivalent:`, `PageWebView`): Bark runs its shortcut when the window has one.
+private func afterPage(_ event: NSEvent) -> Bool {
   guard let id = event.window === content.window ? mainId : secondaryId(event.window),
     let binding = binding(event), !recording.contains(id),
     let keys = shortcuts[id], keys.all.contains(binding)
@@ -288,6 +289,7 @@ func afterPage(_ event: NSEvent) -> Bool {
 public func startHost(ui: any RendererHost, pages: any PageHost) {
   renderer = ui
   pageHost = pages
+  pageLeftKey = afterPage
   // Another app became the active one, or Bark was hidden: a video playing on screen floats on.
   _ = NotificationCenter.default.addObserver(
     forName: NSApplication.didResignActiveNotification, object: nil, queue: .main

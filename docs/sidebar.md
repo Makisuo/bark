@@ -28,10 +28,12 @@ tab at that place (⌘9 to the last), and ⌃1 to ⌃9 to the profile at that pl
 reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s source and ⌘P prints. ⌘/ (or Help ▸ Keyboard Shortcuts) lists them all, searchable.
 
 As in Arc, ⌥⌘↓ and ⌥⌘↑ go to the next and previous tab, ⇧⌘K clears Today, ⌥⌘V opens what the clipboard holds
-in a new tab (a link, or a search for anything else), and ⌥⌘N opens a Little Arc. ⌃⇥ is the **tab switcher**:
+in a new tab (a link, or a search for anything else; macOS only for now, as Rune cannot read the clipboard on
+Windows and Linux), and ⌥⌘N opens a Little Arc. ⌃⇥ is the **tab switcher**:
 a tap goes back to the tab used before, and held, ⌃ shows the five most recent tabs of this session as cards
 (a split is one card), newest first. ⌃⇥ again moves on, ⌃⇧⇥ or ⌃` back, both wrapping; letting go of ⌃
-goes to the card picked, Escape stays put, and the pointer picks a card by hovering and goes with a click
+goes to the card picked, Escape stays put (Tabs ▸ Recent Tabs, the palette, or keys without ⌃ go to the
+most recent tab at once), and the pointer picks a card by hovering and goes with a click
 (`apps/shell/src/recent-tabs.ts`, `apps/ui/src/TabSwitcher.ts`). New Folder has no key, as in Arc.
 
 ### The hidden sidebar comes out at the window's edge
@@ -74,7 +76,8 @@ the numbered ⌘1 to ⌘9 and ⌃1 to ⌃9, and by default the shortcuts for tab
 ⌘W, ⇧⌘T, ⌘S, ⌃⇥, ⌥⌘↓ and their kind; `PREFER_BARK_BY_DEFAULT` in `packages/protocol/src/shortcuts.ts`).
 Each shortcut's priority can be changed in [Settings ▸ Shortcuts](settings.md#shortcuts): **Prefer Bark**,
 **Prefer Websites**, or **Use Both**, which gives the page the first press and, when the page keeps it,
-says "Press ⌘W again to Close Tab" and takes the next press for Bark (`apps/shell/src/use-both.ts`). How
+says "Press ⌘W again to Close Tab" and takes the next press for Bark (`apps/shell/src/use-both.ts`); in a Little
+Arc, where the toast has nowhere to show, a press the page kept stays the page's. How
 each engine hands keys back is in [Engines](engines.md#keyboard-shortcuts). An extension's own `commands`
 shortcuts would come before the page too, but Bark does not run extension commands yet
 ([Extensions](extensions.md)).

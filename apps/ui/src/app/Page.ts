@@ -3,7 +3,7 @@
  * over it, so this shows only where they leave room. That is the window's themed backdrop, a blank page
  * with no tab, the dividers and ring of a split, and a tab's page that could not load or is waking.
  */
-import { BrowserState, type PageProblem, type SidePanel, splitOf, type Tab } from "@bark/protocol"
+import { BrowserState, type PageProblem, type SidePanel, shortcutOf, splitOf, type Tab } from "@bark/protocol"
 import { Icon, Mark } from "../Icon.ts"
 import { isMac, shortcutKeys } from "../keys.ts"
 import { problemText } from "../page-problem.ts"
@@ -30,7 +30,11 @@ export const EmptyPage = (h: H, browser: BrowserState) => {
 					h.span
 						.class("empty-search-keys")
 						.attr("aria-hidden", "true")
-						.children(shortcutKeys("⌘T", mac).map((key) => h.kbd.children(key))),
+						.children(
+							shortcutKeys(shortcutOf("NewTab", browser.keyBindings) ?? "", mac).map((key) =>
+								h.kbd.children(key),
+							),
+						),
 				),
 			browser.closedTabs > 0 &&
 				h.button
@@ -42,7 +46,12 @@ export const EmptyPage = (h: H, browser: BrowserState) => {
 						h.span
 							.class("empty-search-keys")
 							.attr("aria-hidden", "true")
-							.children(shortcutKeys("⇧⌘T", mac).map((key) => h.kbd.children(key))),
+							.children(
+								shortcutKeys(
+									shortcutOf("ReopenClosedTab", browser.keyBindings) ?? "",
+									mac,
+								).map((key) => h.kbd.children(key)),
+							),
 					),
 		),
 	)

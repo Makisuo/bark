@@ -1,5 +1,9 @@
 import AppKit
 
+/// Runs Bark's shortcut for a key a page had and left unused, as its engine hands it back (CEF's `OnKeyEvent`,
+/// WebKit's second `performKeyEquivalent:`): `true` when Bark ran one. The desktop sets it (`afterPage`).
+public var pageLeftKey: (NSEvent) -> Bool = { _ in false }
+
 /// The window stacks opaque page views alongside its own UI. Only the engine knows their concrete type.
 public protocol PageHost {
   func processIds() -> Set<Int>

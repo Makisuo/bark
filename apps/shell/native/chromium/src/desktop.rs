@@ -247,6 +247,8 @@ fn page_key(event: &KeyEvent) -> Option<(String, bool, bool, bool)> {
         188 => ",".into(),
         191 => "/".into(),
         192 => "`".into(),
+        219 => "[".into(),
+        221 => "]".into(),
         n @ (48..=57 | 65..=90) => char::from(n as u8).to_string(),
         _ => return None,
     };
@@ -269,12 +271,13 @@ wrap_keyboard_handler! {
         fn on_pre_key_event(&self, _browser:Option<&mut Browser>,event:Option<&KeyEvent>,_native:Option<&mut NativeEvent>,_shortcut:Option<&mut i32>)->i32 {
             let Some(event)=event.filter(|e|e.type_==KeyEventType::RAWKEYDOWN) else {return 0};
             let Some((key, ctrl, shift, alt)) = page_key(event) else {return 0};
-            bark_desktop::shortcut_at(bark_desktop::Phase::BeforePage, &key, ctrl, shift, alt).into()
+            let repeat = event.modifiers & sys::cef_event_flags_t::CEF_EVENTFLAG_IS_REPEAT.0 as u32 != 0;
+            bark_desktop::shortcut_at(bark_desktop::Phase::BeforePage, &key, ctrl, shift, alt, repeat).into()
         }
         fn on_key_event(&self, _browser:Option<&mut Browser>,event:Option<&KeyEvent>,_native:Option<&mut NativeEvent>)->i32 {
             let Some(event)=event.filter(|e|e.type_==KeyEventType::RAWKEYDOWN) else {return 0};
             let Some((key, ctrl, shift, alt)) = page_key(event) else {return 0};
-            bark_desktop::shortcut_at(bark_desktop::Phase::AfterPage, &key, ctrl, shift, alt).into()
+            bark_desktop::shortcut_at(bark_desktop::Phase::AfterPage, &key, ctrl, shift, alt, false).into()
         }
     }
 }

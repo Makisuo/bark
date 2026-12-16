@@ -113,17 +113,23 @@ export const chordOf = (keys: string): { readonly modifiers: string; readonly ke
 }
 
 /**
- * Keys no action may take: what the system's own menu items keep (Quit, Hide, Minimize), and the numbered
- * keys that go to a tab or a profile.
+ * Keys no action may take: what the system's own menu items keep (Quit, Hide, Minimize), the numbered keys
+ * that go to a tab or a profile, and the keys Bark keeps for itself (⌃` steps the tab switcher back, ⌃⌥⌘N
+ * opens the page in a Little Arc).
  */
 const SYSTEM_KEYS: ReadonlySet<string> = new Set([
 	"⌘Q",
 	"⌘H",
 	"⌥⌘H",
 	"⌘M",
+	"⌃`",
+	"⌃⌥⌘N",
 	...Array.from({ length: 9 }, (_, n) => `⌘${n + 1}`),
 	...Array.from({ length: 9 }, (_, n) => `⌃${n + 1}`),
 ])
+
+/** Keys that type nothing a shortcut could show: control characters (⌘Escape, ⌘Return) and AppKit's function keys. */
+const UNPRINTABLE = /[\u0000-\u001f\u007f\uf700-\uf8ff]/
 
 /**
  * Why these keys cannot be a shortcut, or `null` when they can: a shortcut holds ⌘ or ⌃ and one key, so typing
@@ -131,9 +137,9 @@ const SYSTEM_KEYS: ReadonlySet<string> = new Set([
  */
 export const unbindableReason = (keys: string): string | null => {
 	const { modifiers, key } = chordOf(keys)
-	if (key === "" || Array.from(key).length !== 1) return "Press a key with ⌘ or ⌃."
+	if (key === "" || Array.from(key).length !== 1 || UNPRINTABLE.test(key)) return "Press a key with ⌘ or ⌃."
 	if (!modifiers.includes("⌘") && !modifiers.includes("⌃")) return "Shortcuts need ⌘ or ⌃."
-	if (SYSTEM_KEYS.has(keys)) return `${keys} is reserved by the system.`
+	if (SYSTEM_KEYS.has(modifiers + key)) return `${modifiers + key} is reserved by the system.`
 	return null
 }
 
@@ -166,14 +172,15 @@ export const withPriority = (
 	}
 }
 
-/** The action back to Bark's keys and priority. */
+/**
+ * The action back to Bark's keys and priority. Its default keys come back to it from whichever action took
+ * them, wherever that action is in `ACTIONS`, as `withShortcut` moves keys.
+ */
 export const resetShortcut = (bindings: KeyBindings, id: ActionId): KeyBindings => {
-	const keys = without(bindings.keys, id)
 	const priorities = without(bindings.priorities, id)
-	// Its default keys come back to it from whichever action took them.
 	const taken = actionOf(id).shortcut
-	const holder = taken === null ? undefined : actionOnKeys(taken, { keys, priorities })
-	return { keys: holder !== undefined && holder !== id ? { ...keys, [holder]: null } : keys, priorities }
+	if (taken === null) return { keys: without(bindings.keys, id), priorities }
+	return withShortcut({ keys: bindings.keys, priorities }, id, taken)
 }
 
 const isActionId = Schema.is(ActionId)
@@ -224,9 +231,10 @@ const KEY_WORDS: ReadonlyMap<string, string> = new Map([
 export const chordOfQuery = (query: string): string | null => {
 	const held = new Set<string>()
 	let key: string | null = null
+	// A plus joins keys (`cmd+shift+k`) unless it is the key itself (`cmd++`, `⌘+`).
 	for (const word of query
 		.toLowerCase()
-		.split(/[\s+]+/)
+		.split(/\s+|\+(?=.)/)
 		.filter((each) => each !== "")) {
 		const modifier = MODIFIER_WORDS.get(word)
 		if (modifier !== undefined) {

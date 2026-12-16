@@ -123,6 +123,7 @@ const ACTION_NEEDS = new Map<ActionId, HostFeature>([
 	["CheckForUpdates", "Updates"],
 	["RestartToUpdate", "Updates"],
 	["AddExtension", "Extensions"],
+	["PasteAndGo", "ReadClipboard"],
 ])
 
 /**

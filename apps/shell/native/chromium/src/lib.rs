@@ -3750,6 +3750,8 @@ wrap_client! {
     impl Client {
         #[cfg(not(target_os="macos"))]
         fn keyboard_handler(&self) -> Option<KeyboardHandler> {Some(desktop::keyboard())}
+        #[cfg(target_os="macos")]
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {Some(macos::PageKeys::new())}
 
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(self.handlers.display.clone())

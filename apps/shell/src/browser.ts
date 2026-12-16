@@ -580,6 +580,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const clock = yield* Clock.Clock
 		/** When this session began: the tab switcher lists only tabs shown since (`recent-tabs.ts`). */
 		const launchedAt = clock.currentTimeMillisUnsafe()
+		/**
+		 * The tabs on screen or opened since launch, which the tab switcher lists (`recent-tabs.ts`): a tab
+		 * restored at launch is given the time it was restored, so its `lastShown` cannot say.
+		 */
+		const sessionTabs = new Set<TabId>()
 		const feedback = yield* Feedback
 		const commandLineTool = yield* CommandLineTool
 		const storage = yield* Storage
@@ -691,6 +696,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * The window's shortcuts, by their keys: the user's (`keyBindings`), each with who gets it first while a
 		 * page has the keyboard, and in the main window the numbered keys, which are always Bark's.
 		 */
+		/** The keys of the shortcut running now, while it runs: the tab switcher stays only while ⌃ is held. */
+		let pressing: string | null = null
 		const shortcutsFor = (role: WindowOptions["role"]) => {
 			const keys = new Map<string, WindowShortcut>()
 			const bind = (key: string, priority: WindowShortcut["priority"], run: () => void) =>
@@ -700,7 +707,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					run: () => {
 						// A Use Both press the page handed back, or the one offered after it kept the last.
 						presses = pageLeft(presses, key)
-						if (shortcutsReady) run()
+						if (!shortcutsReady) return
+						pressing = key
+						try {
+							run()
+						} finally {
+							pressing = null
+						}
 					},
 				})
 			if (role === "main") {
@@ -753,6 +766,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							presses = answer.presses
 							const id = actionOnKeys(keys, keyBindings)
 							if (!answer.kept || id === undefined || target.isDestroyed()) return
+							// The toast that says to press again shows in the main window, with nothing over it: a
+							// press kept in a Little Arc, or under an overlay, stays the page's with nothing offered.
+							if (target !== window || overlay !== null) return
 							target.offerShortcut(keys, TOAST_MS)
 							showToast("PressAgain", { keys, title: actionOf(id).title.replace(/…$/, "") })
 						}),
@@ -906,6 +922,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let toastInCorner = false
 		/** Hides the toast once it has shown long enough, then lowers its view once its exit is over. */
 		const toastTimer = yield* makeTimer
+		/**
+		 * The tab switcher (⌃⇥) while ⌃ is held: the tabs it goes through (`recent-tabs.ts`), the card selected,
+		 * and whether its panel shows yet. A tap switches before it does.
+		 */
+		let switcher: { tabs: ReadonlyArray<TabId>; index: number; shown: boolean } | null = null
+		const switcherTimer = yield* makeTimer
+		/** Forgets the switcher without going anywhere: another overlay or profile took its place. */
+		const dropSwitcher = () => {
+			switcher = null
+			switcherTimer.cancel()
+		}
 		/**
 		 * The find bar's search while it is open: the tab it searches, the text it last searched for (empty
 		 * before the first), and Chromium's id for that request, whose `found-in-page` answers count.
@@ -2302,6 +2329,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					tab.lastShown = tab.shownAt = clock.currentTimeMillisUnsafe()
 					tab.unseen = false
 					tab.refusedAt = null
+					sessionTabs.add(tab.id)
 					tabPersistence.changed(tab.profile)
 					if (autoPictured.delete(tab.id)) void runFork(exitPictureInPicture(view.page))
 				},
@@ -2488,6 +2516,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			profile.dispatch({ _tag: "Select", id })
 			open.lastShown = open.shownAt = clock.currentTimeMillisUnsafe()
 			open.unseen = false
+			sessionTabs.add(id)
 			profile.session.extensions.tabSelected(contents)
 			// A request the pane made while another had the focus is asked now.
 			syncPrompt()
@@ -2698,8 +2727,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const selectProfile = (next: Profile) => {
 			if (next === profile) return
-			// Peek floats over a tab of the profile on screen, and a folder's preview by its folder: both go with it.
+			// Peek floats over a tab of the profile on screen, and a folder's preview by its folder: both go with it,
+			// as does the tab switcher's list.
 			closeIfShowing("Peek", "FolderPreview")
+			dropSwitcher()
+			closeIfShowing("TabSwitcher")
 			dismissExtensionPopup()
 			showProfile(next)
 			// A tab dragged over to another profile can't be split with its pages: the page's edges go, once
@@ -2750,6 +2782,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (!find && Overlay.guards.Find(overlay)) stopFinding()
 			if (!Overlay.guards.Peek(next)) dropPeek()
 			if (!Overlay.guards.Palette(next)) stopSuggesting()
+			if (!Overlay.guards.TabSwitcher(next)) dropSwitcher()
+			if (!Overlay.guards.Settings(next)) stopRecording()
 			// Another overlay takes the menu's place, or the place of the popover it was opened from; one that
 			// leaves the keyboard where it is leaves it where it was before the menu.
 			if (!Overlay.guards.Menu(next) && dropMenu() && !focus) giveBackKeyboard()
@@ -4789,6 +4823,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const openTab = (owner: Profile, url: string, activate: boolean, zone: TabZone): OpenTab => {
 			const open = addTab(owner, zone, { url })
+			sessionTabs.add(open.id)
 			if (activate || (owner.activeTabId === null && owner === profile)) select(open.id)
 			else {
 				// Another profile's first tab is the one it shows when it comes on screen.
@@ -7791,12 +7826,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		// Links from other apps, the one that launched Bark first, each in a Little Arc of its own.
 		incomingLinks.take(openLittleArc)
 
-		/**
-		 * The tab switcher (⌃⇥) while ⌃ is held: the tabs it goes through (`recent-tabs.ts`), the card selected,
-		 * and whether its panel shows yet. A tap switches before it does.
-		 */
-		let switcher: { tabs: ReadonlyArray<TabId>; index: number; shown: boolean } | null = null
-		const switcherTimer = yield* makeTimer
 		const switcherOverlay = () =>
 			switcher === null
 				? null
@@ -7807,8 +7836,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			switcher = { ...switcher, shown: true }
 			openOverlay(next)
 		}
-		/** ⌃⇥ (`by` 1) or ⌃⇧⇥ (-1): opens the switcher on the next card, or moves it on. */
+		/**
+		 * ⌃⇥ (`by` 1) or ⌃⇧⇥ (-1): opens the switcher on the next card, or moves it on. Only keys with ⌃ hold it
+		 * open (the window says when ⌃ is let go); the menu, the palette or keys without ⌃ go to the card at once.
+		 */
 		const stepSwitcher = (by: number) => {
+			const held = pressing?.startsWith("⌃") === true
 			if (switcher === null) {
 				const current = profile.activeTabId
 				const cards = recentTabs(
@@ -7816,7 +7849,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						const split = splitWith(placed.id)?.id
 						return {
 							id: placed.id,
-							lastShown: tabs.get(placed.id)?.lastShown,
+							lastShown: sessionTabs.has(placed.id)
+								? tabs.get(placed.id)?.lastShown
+								: undefined,
 							...(split !== undefined && { split }),
 						}
 					}),
@@ -7824,7 +7859,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					launchedAt,
 				)
 				if (cards.length < 2) return
-				switcher = { tabs: cards, index: stepCard(0, by, cards.length), shown: false }
+				const index = stepCard(0, by, cards.length)
+				const target = cards[index]
+				if (!held) return target === undefined ? undefined : select(target)
+				switcher = { tabs: cards, index, shown: false }
 				switcherTimer.restart(TAB_SWITCHER_SHOW_MS, Effect.sync(showSwitcher))
 				return
 			}

@@ -209,9 +209,10 @@ AppKit matches only the keys registered for that window.
 A key pressed while a page has the keyboard reaches Bark twice: before the page and, if the page left it
 alone, after. Before the page, the AppKit keyboard monitor takes only ⌘Q, ⌘H and ⌘M (run by the menu, as
 macOS would), the numbered keys and the window's Prefer Bark shortcuts; everything else goes to the page.
-A key the page did not use comes back to the menu bar: Chromium hands an unused key to the main menu's
-`performKeyEquivalent:`, and WebKit re-sends it to the app. The main menu (`KeyMenu` in
-[Menu.swift](../apps/shell/native/macos/Menu.swift)) runs the shortcut then. A Use Both key goes to the page
+A key the page did not use comes back from its engine, and Bark runs the shortcut then (`afterPage` in
+[AppHost.swift](../apps/shell/native/macos/AppHost.swift)): Chromium hands it to CEF's `OnKeyEvent`
+([macos.rs](../apps/shell/native/chromium/src/macos.rs)), and WebKit offers it to the page's view's
+`performKeyEquivalent:` a second time (`PageWebView` in [Pages.swift](../apps/shell/native/webkit/Pages.swift)). A Use Both key goes to the page
 and says so (`ShortcutToPage`); if it does not come back within half a second, the page kept it, and the
 shell offers the window the next press (`offerShortcut`), taken before the page while the toast shows. On
 Windows and Linux, CEF's `on_pre_key_event` and `on_key_event` are the two places

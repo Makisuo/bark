@@ -113,6 +113,8 @@ export const HostFeature = Schema.Literals([
 	"AppIcon",
 	"Updates",
 	"Extensions",
+	/** Reading the clipboard's text, which Paste and Go (⌥⌘V) opens. */
+	"ReadClipboard",
 ])
 export type HostFeature = typeof HostFeature.Type
 

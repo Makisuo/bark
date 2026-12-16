@@ -154,7 +154,9 @@ it("rebinds a shortcut from the keys pressed, keeps it after a restart and finds
 					// Delete while listening leaves it without keys; Reset brings Bark's back.
 					yield* play.click(button("Find shortcut"))
 					yield* publish
-					const win = memory.commands.find((c) => c.op === "window")!
+					const win = memory.commands.findLast(
+						(c) => c.op === "window" && "role" in c && c.role === "main",
+					)!
 					memory.emit({ _tag: "Keys", id: win.id, key: "⌫" })
 					yield* publish
 					expect(browser.state().keyBindings.keys).toEqual({ FindInPage: null })
@@ -207,4 +209,79 @@ it("gives a Use Both shortcut to the page first and to Bark when pressed again a
 			expect(memory.commands.filter((c) => c.op === "offerShortcut")).toHaveLength(offers)
 			expect(browser.state().toast?.kind).not.toBe("PressAgain")
 		}),
+	))
+
+it("goes straight to the tab before from the menu, with no switcher to let go of", () =>
+	withBrowserPlay(({ play }, browser) =>
+		Effect.gen(function* () {
+			const before = browser.openTab("https://before.example/", true, "Today")
+			yield* publish
+			browser.openTab("https://after.example/", true, "Today")
+			yield* publish
+			browser.runUserAction("RecentTab", "Menu")
+			yield* TestClock.adjust(200)
+			yield* publish
+			expect(browser.activeTabId()).toBe(before)
+			yield* play.expect(switcher).toBeAbsent()
+			expect(browser.state().overlay).toBeNull()
+		}),
+	))
+
+it("stops listening for keys when another overlay takes Settings' place", () =>
+	withBrowserPlay(({ play, memory }, browser) =>
+		Effect.gen(function* () {
+			browser.runUserAction("ShowSettings", "Ui")
+			yield* publish
+			yield* play.click(HtmlLocator.role("tab", { name: "Shortcuts" }))
+			yield* publish
+			yield* play.click(button("Find shortcut"))
+			yield* publish
+			expect(browser.state().recordingShortcut).toBe("FindInPage")
+			browser.runUserAction("ShowShortcuts", "Menu")
+			yield* publish
+			expect(browser.state().overlay?._tag).toBe("Shortcuts")
+			expect(browser.state().recordingShortcut).toBeNull()
+			expect(memory.commands.findLast((c) => c.op === "recordKeys")).toMatchObject({ value: false })
+			const win = memory.commands.find((c) => c.op === "window")!
+			memory.emit({ _tag: "Keys", id: win.id, key: "⌫" })
+			yield* publish
+			expect(browser.state().keyBindings.keys).toEqual({})
+		}),
+	))
+
+it("leaves tabs restored at launch out of the switcher until they are shown again", () =>
+	withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				browser.openTab("https://first.example/", true, "Today")
+				yield* publish
+				browser.openTab("https://second.example/", true, "Today")
+				yield* publish
+				browser.openTab("https://third.example/", true, "Today")
+				yield* publish
+			}),
+		"Memory",
+		{
+			afterRestart: ({ play, memory }, browser) =>
+				Effect.gen(function* () {
+					const win = memory.commands.findLast(
+						(c) => c.op === "window" && "role" in c && c.role === "main",
+					)!
+					memory.emit({ _tag: "Shortcut", id: win.id, key: "⌃⇥" })
+					yield* TestClock.adjust(200)
+					yield* publish
+					// Tabs nobody has looked at since launch have no card, however recent they were before.
+					const overlay = browser.state().overlay
+					const cards = overlay !== null && overlay._tag === "TabSwitcher" ? overlay.tabs : []
+					const restored = browser
+						.state()
+						.tabs.filter(
+							(tab) => tab.url.includes("first.example") || tab.url.includes("second.example"),
+						)
+						.map((tab) => tab.id)
+					expect(restored).toHaveLength(2)
+					expect(cards.filter((id) => restored.includes(id))).toEqual([])
+					yield* play.expect(card("first.example")).toBeAbsent()
+				}),
+		},
 	))

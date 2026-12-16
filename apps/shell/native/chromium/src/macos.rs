@@ -87,6 +87,8 @@ unsafe extern "C" {
     pub(super) fn objc_autoreleasePoolPush() -> *mut c_void;
     pub(super) fn objc_autoreleasePoolPop(pool: *mut c_void);
 
+    /// Runs Bark's shortcut for a key the page left unused, the `NSEvent` CEF hands `OnKeyEvent` (`Pages.swift`).
+    fn bark_chromium_unhandled_key(event: *mut c_void) -> bool;
     /// Whether the app says what it uses a permission for (`Pages.swift`).
     pub(super) fn bark_chromium_described(permission: *const c_char) -> bool;
     /// The name of the app that opens a link, copied with `strdup`, or null.
@@ -293,5 +295,20 @@ pub(super) fn shutdown_work() {
         let pool = objc_autoreleasePoolPush();
         do_message_loop_work();
         objc_autoreleasePoolPop(pool);
+    }
+}
+
+// A page's key comes back from Chromium when the page left it unused (`OnKeyEvent`), and Bark runs the shortcut
+// it let the page have first (Prefer Websites, Use Both), as Chrome does: so ⌘F finds in Google Docs and ⌘P
+// opens VS Code's quick open. Bark's own keys were taken before the page (`beforePage` in `AppHost.swift`).
+wrap_keyboard_handler! {
+    pub(super) struct PageKeys;
+    impl KeyboardHandler {
+        fn on_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, os_event: *mut u8) -> i32 {
+            if event.is_none_or(|e| e.type_ != KeyEventType::RAWKEYDOWN) || os_event.is_null() {
+                return 0;
+            }
+            (unsafe { bark_chromium_unhandled_key(os_event.cast()) }).into()
+        }
     }
 }

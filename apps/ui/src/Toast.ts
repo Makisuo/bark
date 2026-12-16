@@ -17,6 +17,7 @@ import { Html } from "@effect/ui/html"
 import { Match, Schema, Stream } from "effect"
 import { type Glyph, Icon } from "./Icon.ts"
 import { TOAST_EXIT_MS, WaitForExit, waitForExit } from "./overlay-exit.ts"
+import { isMac, shortcutText } from "./keys.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 
 const ToastMessage = UiSchema.TaggedEnum({
@@ -34,13 +35,14 @@ type ToastModel = typeof ToastModel.Type
 const ToastDef = Html.component({ name: "Toast", model: ToastModel, message: ToastMessage })
 type H = Component.Helper<typeof ToastDef>
 
-/** What a toast says, and its glyph; a Little Arc's toolbar says the same (`LittleArc.ts`). */
-export const wordsOf = ({
-	kind,
-	zoom,
-	keys,
-	title,
-}: ToastState): { readonly glyph: Glyph; readonly text: string } =>
+/**
+ * What a toast says, and its glyph; a Little Arc's toolbar says the same (`LittleArc.ts`). Keys are written as
+ * the platform writes them (`mac`): ⌘W on macOS, Ctrl+W elsewhere.
+ */
+export const wordsOf = (
+	{ kind, zoom, keys, title }: ToastState,
+	mac = true,
+): { readonly glyph: Glyph; readonly text: string } =>
 	Match.value(kind).pipe(
 		Match.when("OpeningChromium", () => ({ glyph: "expand" as const, text: "Opening in Chromium…" })),
 		Match.when("OpeningWebKit", () => ({ glyph: "expand" as const, text: "Opening in WebKit…" })),
@@ -57,7 +59,7 @@ export const wordsOf = ({
 		// A Use Both shortcut the page kept: its next press is Bark's while this shows.
 		Match.when("PressAgain", () => ({
 			glyph: "key" as const,
-			text: `Press ${keys ?? ""} again to ${title ?? ""}`,
+			text: `Press ${shortcutText(keys ?? "", mac)} again to ${title ?? ""}`,
 		})),
 		Match.when("WindowFailed", () => ({
 			glyph: "reload" as const,
@@ -125,7 +127,7 @@ const ToastNoDeps = ToastDef.make({
 		const browser = open ? model.browser : model.leaving
 		const toast: ToastState | null = browser?.toast ?? null
 		if (browser === null || toast === null) return h.div.class("toast-layer")
-		const { glyph, text } = wordsOf(toast)
+		const { glyph, text } = wordsOf(toast, isMac(browser))
 		const zoom = toast.kind === "Zoomed"
 		// Zoom says a state and Press Again asks for a key, rather than saying a deed: neither has the check.
 		const deed = !zoom && toast.kind !== "PressAgain"

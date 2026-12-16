@@ -264,7 +264,8 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 				text,
 				glyph,
 				dark: paint.scheme === "dark",
-				failed: toast.kind === "WindowFailed",
+				// No tick on a toast that says something failed, or that asks for a key (Use Both's).
+				failed: toast.kind === "WindowFailed" || toast.kind === "PressAgain",
 				ink: paint["ink-text"],
 				muted: paint["ink-muted"],
 				accent: paint["ink-accent"],

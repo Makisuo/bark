@@ -17,14 +17,14 @@ the current profile’s theme. Use the arrow keys to change a selection, includi
 
 ## Shortcuts
 
-Settings ▸ Shortcuts lists every action Bark has, in the keyboard sheet's sections, with its keys. Click the
+Settings ▸ Shortcuts lists the actions of the keyboard sheet (⌘/), in its sections, with their keys, and those that have none yet. Click the
 keys to change them: the next keys pressed with ⌘ or ⌃ become the action's (keys another action had move
 to this one, which is left without), Delete leaves it without any, and Escape keeps what it had. ⌘Q, ⌘H, ⌘M
-and the numbered keys stay the system's and Bark's. Each action's menu picks who gets its keys first while
+the numbered keys, ⌃`and ⌃⌥⌘N stay the system's and Bark's. Switching section, typing in the search or another overlay opening stops listening. Each action's menu picks who gets its keys first while
 a website has the keyboard (Prefer Bark, Prefer Websites or Use Both; see [the sidebar](sidebar.md#keyboard-shortcuts-and-websites)),
 and Reset brings back Bark's keys and priority. The search finds an action by its name or by its keys
 spelled out: “command e”, “cmd+shift+k” and “⇧⌘K” each find that shortcut and no other. What changed is
-kept in `keybindings.json` beside the other settings, and the app menu, the palette, the keyboard sheet
+kept in`keybindings.json` beside the other settings, and the app menu, the palette, the keyboard sheet
 and every window take it at once (`packages/protocol/src/shortcuts.ts`).
 
 ## Window buttons

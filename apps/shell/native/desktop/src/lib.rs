@@ -92,6 +92,8 @@ pub fn detach(id: i64) {
     });
     SHORTCUTS.with_borrow_mut(|s| {
         s.keys.remove(&id);
+        s.offered.remove(&id);
+        s.recording.retain(|each| *each != id);
     });
 }
 pub fn focus(id: i64) {
@@ -247,12 +249,13 @@ pub enum Phase {
 /// The action registry uses Command as its portable primary modifier. Only
 /// intercept bindings registered by the shell, so text editing stays native.
 pub fn shortcut(key: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
-    shortcut_at(Phase::Ui, key, ctrl, shift, alt)
+    shortcut_at(Phase::Ui, key, ctrl, shift, alt, false)
 }
 
 /// A key at `phase`: whether Bark took it. A page hears a Prefer Websites key first, and a Use Both key's
 /// first press; Bark takes what the page leaves (`AfterPage`) and every other key before the page.
-pub fn shortcut_at(phase: Phase, key: &str, ctrl: bool, shift: bool, alt: bool) -> bool {
+/// A held key's repeats of a Use Both key stay the page's: only a fresh press counts.
+pub fn shortcut_at(phase: Phase, key: &str, ctrl: bool, shift: bool, alt: bool, repeat: bool) -> bool {
     let recording = SHORTCUTS.with_borrow(|s| s.active.filter(|id| s.recording.contains(id)));
     if let Some(id) = recording {
         if phase == Phase::AfterPage {
@@ -290,6 +293,9 @@ pub fn shortcut_at(phase: Phase, key: &str, ctrl: bool, shift: bool, alt: bool) 
         }
         let page_first = keys.page_first.contains(&binding);
         let use_both = keys.use_both.contains(&binding);
+        if phase == Phase::BeforePage && use_both && repeat {
+            return false;
+        }
         if phase == Phase::BeforePage && use_both {
             let offered = s.offered.get(&id).is_some_and(|(key, until)| {
                 *key == binding && std::time::Instant::now() <= *until

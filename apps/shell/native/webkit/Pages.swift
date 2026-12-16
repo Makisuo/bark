@@ -82,6 +82,22 @@ final class PageWebView: WKWebView {
     keyDown?(event)
     super.keyDown(with: event)
   }
+  /// The ⌘ key WebKit is offering the page. WebKit offers it again once the page has left it unused, and
+  /// that second offer is Bark's to run (`afterPage`): a Prefer Websites or Use Both shortcut.
+  private weak var offered: NSEvent?
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    // AppKit offers a key equivalent to every view in the window: only the page with the keyboard counts.
+    guard event.type == .keyDown, window?.firstResponder === self, !isHiddenOrHasHiddenAncestor else {
+      return super.performKeyEquivalent(with: event)
+    }
+    if let offered, offered === event {
+      self.offered = nil
+      if pageLeftKey(event) { return true }
+      return super.performKeyEquivalent(with: event)
+    }
+    offered = event
+    return super.performKeyEquivalent(with: event)
+  }
   /// The keyboard arriving in the page, by a click or by Tab, so the pane of a split it is in
   /// becomes the focused one (`PageEvent.Focused`).
   var focused: (() -> Void)?
