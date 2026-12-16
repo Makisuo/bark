@@ -19,6 +19,7 @@
  * that comparing version numbers lets a fix through: an engine on a newer Beta took stable's critical fix
  * (CVE-2026-134401) as old.
  */
+import { createHash } from "node:crypto"
 import { Option, Schema } from "effect"
 
 /** A Chromium version, `158.0.8127.108`, as its four numbers. */
@@ -287,9 +288,52 @@ export interface Report {
 }
 
 const openFixes = (report: Report) => report.fixes.filter((fix) => fix.status !== "in the engine")
-/** Whether the engine lacks a fix or is older than stable. */
+/** Whether the engine lacks a fix or is older than stable: what the Engine updates issue is opened for. */
 export const isBehind = (report: Report) =>
 	compare(report.stable, report.engine) > 0 || openFixes(report).length > 0
+
+const SERIOUS: ReadonlySet<Severity> = new Set(["Critical", "High"])
+/**
+ * The fixes that stop a release: a Critical or High fix the engine lacks, or that cannot be verified. An
+ * engine older than stable that lacks none, a newer milestone still rolling out, or a Medium or Low fix
+ * open the issue but let a release go, so that shipping on an old engine (`allow_old_engine`) stays rare.
+ */
+const blockingFixes = (report: Report) => openFixes(report).filter((fix) => SERIOUS.has(fix.severity))
+export const blocksRelease = (report: Report) => blockingFixes(report).length > 0
+
+/**
+ * The main revisions of `revisions` (a fix's, from a stable build's log) that a build of the engine's branch
+ * lacks: each must have landed before the branch left main (`branchPoint`) or been merged into it
+ * (`commits`, that build's log, by the main revision its message quotes). A merge naming the bug whose
+ * message quotes no main revision stands for one revision it cannot be matched to.
+ */
+const lacking = (
+	revisions: ReadonlyArray<number>,
+	commits: ReadonlyArray<Commit>,
+	branchPoint: number | undefined,
+	bug: string,
+) => {
+	const merged = commits.filter((commit) => commit.bugs.has(bug))
+	const quoted = new Set(
+		merged.flatMap((commit) => (commit.mainPosition === undefined ? [] : [commit.mainPosition])),
+	)
+	const unquoted = merged.filter((commit) => commit.mainPosition === undefined).length
+	return revisions
+		.filter(
+			(revision) => !(branchPoint !== undefined && revision <= branchPoint) && !quoted.has(revision),
+		)
+		.slice(unquoted)
+}
+
+const landedWhy = (revisions: ReadonlyArray<number>, branchPoint: number | undefined, engine: string) => {
+	const before = revisions.filter((revision) => branchPoint !== undefined && revision <= branchPoint)
+	const shown = revisions.map((revision) => `#${revision}`).join(", ")
+	if (before.length === revisions.length)
+		return `landed on main at ${shown}, before the branch (#${branchPoint ?? ""})`
+	return before.length === 0
+		? `merged into ${engine}'s branch`
+		: `main commits ${shown} landed before the branch (#${branchPoint ?? ""}) or were merged into it`
+}
 
 export const assess = (
 	sources: Sources,
@@ -341,32 +385,43 @@ export const assess = (
 		if (post.published.getTime() < engineDate.getTime() - WINDOW_MS) continue
 		for (const fix of post.fixes) {
 			const named = log(version).filter((commit) => commit.bugs.has(fix.bug))
-			// A commit that landed on main: its main revision says whether the engine's branch had left by then.
-			// Branch-only commits (a dependency roll merged into old branches) and fixes in other repositories
-			// (V8, Skia, ANGLE: no chromium/src commit names them) say nothing.
-			const landed = named.find((commit) => commit.mainPosition !== undefined)?.mainPosition
-			if (engineCommits.some((commit) => commit.bugs.has(fix.bug)))
+			// The commits that landed on main: their main revisions say whether the engine's branch had left by
+			// then. A fix can take several, or be reverted and landed again, and needs every one. Branch-only
+			// commits (a dependency roll merged into old branches) and fixes in other repositories (V8, Skia,
+			// ANGLE: no chromium/src commit names them) say nothing.
+			const revisions = [
+				...new Set(
+					named.flatMap((commit) =>
+						commit.mainPosition === undefined ? [] : [commit.mainPosition],
+					),
+				),
+			].toSorted((a, b) => a - b)
+			if (revisions.length > 0) {
+				const lacks = lacking(revisions, engineCommits, branchPoint, fix.bug)
+				if (lacks.length === 0)
+					fixes.push({
+						...fix,
+						status: "in the engine",
+						fixedIn: undefined,
+						why: landedWhy(revisions, branchPoint, showVersion(engine)),
+					})
+				else
+					fixes.push({
+						...fix,
+						status: "missing",
+						why: "",
+						fixedIn:
+							newestOnBranch &&
+							lacking(revisions, log(newestOnBranch), branchPoint, fix.bug).length === 0
+								? newestOnBranch
+								: undefined,
+					})
+			} else if (engineCommits.some((commit) => commit.bugs.has(fix.bug))) {
 				fixes.push({
 					...fix,
 					status: "in the engine",
 					fixedIn: undefined,
 					why: `merged into ${showVersion(engine)}'s branch`,
-				})
-			else if (landed !== undefined && branchPoint !== undefined && landed <= branchPoint)
-				fixes.push({
-					...fix,
-					status: "in the engine",
-					fixedIn: undefined,
-					why: `landed on main at #${landed}, before the branch (#${branchPoint})`,
-				})
-			else if (landed !== undefined) {
-				const inNewest =
-					newestOnBranch && log(newestOnBranch).some((commit) => commit.bugs.has(fix.bug))
-				fixes.push({
-					...fix,
-					status: "missing",
-					why: "",
-					fixedIn: inNewest ? newestOnBranch : undefined,
 				})
 			} else {
 				const where = `${named.length > 0 ? "only in a branch-only commit of Chrome " : "no chromium/src commit of Chrome "}${showVersion(version)}'s branch names it`
@@ -439,6 +494,8 @@ export const summary = (report: Report) => {
 				`${fix.inTheWild ? ", exploited in the wild" : ""}; Chrome ${showVersion(postVersion(fix.post))}` +
 				`${fix.fixedIn ? ` (in ${showVersion(fix.fixedIn)})` : ""}${fix.why ? `; ${fix.why}` : ""}`,
 		)
+	if (isBehind(report) && !blocksRelease(report))
+		lines.push("Releases go on: the engine lacks no Critical or High fix.")
 	if (!isBehind(report)) lines.push("The engine is up to date.")
 	else if (report.target) lines.push(`The engine is behind: build Chromium ${showVersion(report.target)}.`)
 	else
@@ -449,11 +506,25 @@ export const summary = (report: Report) => {
 	return lines.join("\n")
 }
 
+/** What the issue says, as a short hash: it changes when the build to move to, stable or an open fix does. */
 const issueKey = (report: Report) =>
-	`${showVersion(report.target)}|${showVersion(report.stable)}|${openFixes(report)
-		.map((fix) => `${fix.cve}=${fix.status}`)
-		.toSorted()
-		.join(",")}`
+	createHash("sha256")
+		.update(
+			`${showVersion(report.target)}|${showVersion(report.stable)}|${openFixes(report)
+				.map((fix) => `${fix.cve}=${fix.status}`)
+				.toSorted()
+				.join(",")}`,
+		)
+		.digest("hex")
+		.slice(0, 16)
+
+/** GitHub refuses an issue or comment body longer than this. */
+export const BODY_LIMIT = 65_536
+/** The rows the table shows at most: Critical and High fixes, the worst first. */
+const ROWS = 100
+const RELEASES = "https://chromereleases.googleblog.com/search/label/Stable%20updates"
+/** The open fixes' CVEs, kept in the issue so an update says which are new however short the table. */
+const CVES = /<!-- engine-security-cves: ([^>]*) -->/
 
 export const issueTitle = (report: Report) => {
 	const fixes = openFixes(report)
@@ -469,27 +540,53 @@ export const issueTitle = (report: Report) => {
 const day = (date: Date) =>
 	date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
 
-export const issueBody = (report: Report) => {
+/** The issue's body, its table showing at most `rows` Critical and High fixes. */
+const issueBodyRows = (report: Report, rows: number): string => {
 	const fixes = openFixes(report)
-	const out = [
-		`Bark's CEF is built on Chromium \`${showVersion(report.engine)}\` (\`chromium/cef-build.json\`). ` +
-			`Chrome stable for macOS is serving ${servingText(report)}.`,
-	]
-	if (fixes.length > 0) {
-		out.push(
-			"",
-			`**The engine lacks ${fixes.length} security fix${fixes.length > 1 ? "es" : ""} Chrome stable has shipped:**`,
-			"",
-			"| Severity | CVE | What | Chrome post | In |",
-			"|---|---|---|---|---|",
-		)
-		for (const fix of fixes)
-			out.push(
-				`| ${fix.severity} | ${fix.cve}${fix.inTheWild ? " **(exploited in the wild)**" : ""} | ${fix.what} | ` +
-					`[${showVersion(postVersion(fix.post))}, ${day(fix.post.published)}](${fix.post.url}) | ` +
-					`${fix.fixedIn ? `\`${showVersion(fix.fixedIn)}\`` : fix.why || "no build of the branch yet"} |`,
+	const serious = fixes
+		.filter((fix) => SERIOUS.has(fix.severity))
+		.toSorted((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity))
+	const row = (fix: AssessedFix) =>
+		`| ${fix.severity} | ${fix.cve}${fix.inTheWild ? " **(exploited in the wild)**" : ""} | ${fix.what} | ` +
+		`[${showVersion(postVersion(fix.post))}, ${day(fix.post.published)}](${fix.post.url}) | ` +
+		`${fix.fixedIn ? `\`${showVersion(fix.fixedIn)}\`` : fix.why || "no build of the branch yet"} |`
+	const write = () => {
+		const out = [
+			`Bark's CEF is built on Chromium \`${showVersion(report.engine)}\` (\`chromium/cef-build.json\`). ` +
+				`Chrome stable for macOS is serving ${servingText(report)}.`,
+		]
+		if (fixes.length > 0) {
+			const counts = SEVERITIES.map(
+				(severity) => [severity, fixes.filter((fix) => fix.severity === severity).length] as const,
 			)
+				.filter(([, count]) => count > 0)
+				.map(([severity, count]) => `${count} ${severity}`)
+				.join(", ")
+			out.push(
+				"",
+				`**The engine lacks ${fixes.length} security fix${fixes.length > 1 ? "es" : ""} Chrome stable has shipped** (${counts})` +
+					(blocksRelease(report)
+						? ", and releases stop until it has the Critical and High ones."
+						: ". None is Critical or High, so releases go on."),
+			)
+			if (serious.length > 0)
+				out.push(
+					"",
+					"| Severity | CVE | What | Chrome post | In |",
+					"|---|---|---|---|---|",
+					...serious.slice(0, rows).map(row),
+				)
+			const unlisted = fixes.length - Math.min(rows, serious.length)
+			if (unlisted > 0)
+				out.push(
+					"",
+					`${unlisted} more ${serious.length > rows ? "" : "Medium and Low "}fix${unlisted > 1 ? "es are" : " is"} not listed here: ` +
+						`\`bun apps/shell/scripts/engine-security.ts\` lists every one, and [Chrome Releases](${RELEASES}) has their posts.`,
+				)
+		}
+		return out
 	}
+	const out = write()
 	if (report.target) {
 		const same = sameBranch(report.target, report.engine)
 		out.push(
@@ -525,9 +622,15 @@ export const issueBody = (report: Report) => {
 			"engine._",
 		"",
 		`<!-- engine-security: ${issueKey(report)} -->`,
+		`<!-- engine-security-cves: ${fixes.map((fix) => fix.cve).join(" ")} -->`,
 	)
-	return out.join("\n")
+	const body = out.join("\n")
+	// A table too long for GitHub gives up rows until it fits.
+	if (body.length <= BODY_LIMIT || rows === 0) return body
+	return issueBodyRows(report, Math.floor(rows / 2))
 }
+
+export const issueBody = (report: Report) => issueBodyRows(report, ROWS)
 
 /** What to do with the open issue (`undefined` when there is none): create it, update it (edit and comment), or nothing. */
 export const issueAction = (
@@ -541,11 +644,16 @@ export const issueAction = (
 
 /** The comment an update adds: the CVEs the issue did not name yet, and the build to move to. */
 export const issueNews = (existingBody: string, report: Report) => {
+	const listed = CVES.exec(existingBody)?.[1]?.split(" ")
 	const fresh = openFixes(report)
-		.filter((fix) => !existingBody.includes(fix.cve))
-		.map((fix) => `${fix.severity} ${fix.cve}`)
+		.filter((fix) => !(listed ? listed.includes(fix.cve) : existingBody.includes(fix.cve)))
+		.toSorted((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity))
+	const named = fresh.slice(0, 20).map((fix) => `${fix.severity} ${fix.cve}`)
+	const more = fresh.length - named.length
 	return (
-		(fresh.length > 0 ? `New security fix${fresh.length > 1 ? "es" : ""}: ${fresh.join(", ")}. ` : "") +
+		(fresh.length > 0
+			? `New security fix${fresh.length > 1 ? "es" : ""}: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}. `
+			: "") +
 		(report.target
 			? `Build Chromium \`${showVersion(report.target)}\`.`
 			: "No build of the branch has every fix yet.") +

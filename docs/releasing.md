@@ -79,33 +79,38 @@ version than the crate downloaded.
 ## Engine security
 
 Chromium fixes security bugs only in its newest builds, so a release ships a CEF built on a Chromium with
-every security fix Chrome stable has shipped:
+every Critical and High security fix Chrome stable has shipped:
 
 ```sh
 bun apps/shell/scripts/engine-security.ts           # the engine, Chrome stable and each recent fix
-bun apps/shell/scripts/engine-security.ts --check   # exits 1 when the engine lacks one (scripts/release.sh)
+bun apps/shell/scripts/engine-security.ts --check   # exits 1 when it lacks a Critical or High one (scripts/release.sh)
 ```
 
 It reads the builds Mac stable is serving (Google's version history; stable is the newest build at least
 10 % of Macs get, so an early rollout is not taken for it), the security fixes each "Stable Channel Update for
 Desktop" post on Chrome Releases lists, and Chromium's commit messages for the tags involved (commits only,
-cached in `~/.cache/bark/chromium-log.git`). A fix is in the engine when the post's build is on the engine's
-branch and not newer than it, when a commit of the engine's tag names its bug, when it landed on Chromium's
-main before the engine's branch left it, or when a patch in `chromium/patches/series` carries Chromium's commit
+cached in `~/.cache/bark/chromium-log.git`). Blogger's feed gives the newest 50 posts, about four weeks of
+stable, beta, dev and ChromeOS updates, so a fix posted before then is not read: an engine that old is behind
+stable anyway. A fix is in the engine when the post's build is on the engine's branch and not newer than it, or,
+when the post's build is on another branch, when every main revision of its commits there (a fix can take
+several, or be reverted and landed again) either landed before the engine's branch left main or was merged into
+the engine's tag; a fix with no main revision counts when a commit of the engine's tag names its bug. A patch in
+`chromium/patches/series` counts too when it carries Chromium's commit
 with its `Bug:` line kept in the header. A fix outside `chromium/src` (V8, Skia, ANGLE, Dawn) is counted when
 the engine was tagged after the post, and is "not verifiable" before then. It compares fixes, not version
 numbers: Cra (whose check this is, ported) shipped an engine on a newer Beta that lacked stable's critical
 CVE-2026-134401, because 159 > 158.
 
-`--check` exits 1 when the engine lacks a fix or is older than stable, and 3 when Google or Chromium's git
-could not be read (which says nothing of the engine). The Release workflow runs it on the branch it releases,
+`--check` exits 1 when the engine lacks a Critical or High fix or cannot be shown to have one, and 3 when Google
+or Chromium's git could not be read (which says nothing of the engine). A missing Medium or Low fix, an engine
+only older than stable, or a newer build on an early rollout opens the issue below but lets a release go. The Release workflow runs it on the branch it releases,
 before it tags, and stops; `scripts/release.sh` runs it first on `origin/<ref>`'s engine, so it says so before
 the workflow starts. `BARK_ALLOW_OLD_ENGINE=1 scripts/release.sh …` releases anyway (an urgent fix while the new
-CEF is still building), and passes the workflow `allow_old_engine`; say so in the notes.
+CEF is still building), and passes the workflow `allow_old_engine`, which adds a line saying so to the release notes.
 `BARK_ENGINE_SECURITY_DATA=<dir>` reads saved copies of Google's data and Chromium's tags and logs instead
 (`apps/shell/src/fixtures/engine-security`, which the script's test runs on). Every hour the Engine updates workflow (`.github/workflows/engine-updates.yaml`) runs it with `--issue`,
-which opens one "Chromium engine update available" issue naming the missing CVEs, their severity and the build
-to move to, and updates it (with a comment) when a new fix or build appears. Close it once a release ships the
+which opens one "Chromium engine update available" issue naming the missing CVEs (a table of the Critical and
+High ones, counts of the rest, within GitHub's 65,536-character limit), their severity and the build to move to, and updates it (with a comment) when a new fix or build appears. Close it once a release ships the
 new CEF.
 
 To move: build CEF at the commit of its branch on that Chromium (`CEF_BRANCH`, `CEF_COMMIT` in

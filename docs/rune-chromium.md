@@ -142,27 +142,36 @@ On, as in Chrome:
 | Safe Browsing's file type policies (`khaoiebndkojlmppeemjhbpbandiljpe`)                                                     | the same                                                                                               | download warnings judge by the list the build shipped with                |
 | Safe Browsing's lists                                                                                                       | Chromium's own update, a day apart, only with an API key ([Safe Browsing](releasing.md#safe-browsing)) | Bark ships no key yet, so none are fetched                                |
 
-The updater asks for each by id (`security_components`) once Widevine's request is done, one at a time (three
+The updater asks for each by id (`security_components`) once Widevine's request is done (or after two minutes, if it never is), one at a time (three
 asked at once came back with nothing for two), in the foreground until it is installed and in the background
 after, with no pings, again 30 minutes after a round in which one failed; its periodic check, which would fetch all 19 components, stays off. A first launch installed CRLSet
 10995, PKI metadata 1863 and file type policies 159.0.8152.0 within seconds (16 Dec 2026). `--disable-background-networking` is gone: in Chromium
-158 it is what stops Safe Browsing's list updates. Beyond those it held back only what is off another way
-(metrics, Translate), Chrome's own upgrade check (nothing to upgrade in CEF), updates of Web Store extensions
-(Bark installs them unpacked, which Chrome never updates: [Extensions](extensions.md)), the intranet
-redirect probe (random host names asked of the Mac's own DNS server) and the variations seed, which a
-Chromium not built as Chrome fetches only from a `--variations-server-url` Bark does not give. Chromium's
-network time queries are their own feature (`NetworkTimeServiceQuerying`), which the switch never held back. `CertificateTransparencyComponentUpdater`
-left `--disable-features` too: Chromium 158 has no such feature, and its CT log list comes with PKI metadata.
+158 it is what stops Safe Browsing's list updates. What else it held back stays off without it:
+
+- Translate's language list, fetched from Google: Translate is off by its own setting (below).
+- UMA uploads: `metrics-recording-only`.
+- Updates of Web Store extensions: Bark installs extensions unpacked, and Chrome's updater skips every
+  location but the Web Store's and policy's ([Extensions](extensions.md)).
+- The intranet redirect probe (random host names asked of the Mac's own DNS server): off by default since
+  Chromium 97.
+- Chrome's upgrade detector: compiled only into Google Chrome, and there is nothing to upgrade in CEF.
+- The variations seed, which a Chromium not built as Chrome fetches only from a `--variations-server-url`
+  Bark does not give.
+  Chromium's
+  network time queries are their own feature (`NetworkTimeServiceQuerying`), which the switch never held back. `CertificateTransparencyComponentUpdater`
+  left `--disable-features` too: Chromium 158 has no such feature, and its CT log list comes with PKI metadata.
 
 Not yet off: the on-device model manifest (Optimization Guide, `ceofaddefefcbblgcgnibnonglccbfja`), which
 Chromium asks the updater for itself as it starts, whatever Bark's switches say.
 
-Off: Chrome Sync, Domain Reliability's reports, UMA uploads (`metrics-recording-only`), Translate,
-optimization hints and their models, Media Router's device discovery, Autofill's server queries, the
+Off: Chrome Sync, Domain Reliability's reports, UMA uploads (`metrics-recording-only`), Translate (Chrome's
+own `translate.enabled` setting, set on every profile as it starts: Chromium 158 has no `Translate` feature for
+`--disable-features` to turn off, and ignores one it does not know), optimization hints and their models, Media Router's device discovery, Autofill's server queries, the
 first-run and default-browser prompts.
 
 The Chromium smoke run (`BARK_TRIAL_SMOKE=1`) prints each security component's version once its update
-finishes (`bark-chromium: security component …`).
+finishes (`bark-chromium: security component …`), and Translate's setting as Chromium holds it
+(`bark-chromium: preference translate.enabled Some(false) …`).
 
 ## Stage 5: extensions and agents
 

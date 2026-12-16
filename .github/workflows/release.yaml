@@ -43,7 +43,7 @@ on:
                 required: false
                 default: main
             allow_old_engine:
-                description: Release even though the engine lacks a security fix Chrome stable has shipped (say so in the notes)
+                description: Release even though the engine lacks a Critical or High security fix Chrome stable has shipped (the notes say so)
                 type: boolean
                 default: false
 
@@ -58,6 +58,8 @@ env:
     BETA: ${{ inputs.beta }}
     TITLE: Bark ${{ inputs.version }}${{ inputs.beta && ' Beta' || '' }}
     RELEASES_REPO: Makisuo/bark-releases
+    # Added to the notes of a release made past the engine security check (docs/releasing.md, "Engine security").
+    OLD_ENGINE_NOTE: "${{ inputs.allow_old_engine && 'This release was made without the engine security check (`allow_old_engine`): its Chromium may lack a Critical or High security fix Chrome stable has shipped.' || '' }}"
     REF: ${{ inputs.ref || 'main' }}
 
 jobs:
@@ -198,6 +200,7 @@ jobs:
                   BARK_RELEASES_REPO: ${{ env.RELEASES_REPO }}
                   NOTES: ${{ inputs.notes }}
               run: |
+                  [[ -z $OLD_ENGINE_NOTE ]] || NOTES+=${NOTES:+$'\n\n'}$OLD_ENGINE_NOTE
                   printf '%s' "$NOTES" > $RUNNER_TEMP/notes.md
                   BARK_RELEASE_NOTES_FILE=$RUNNER_TEMP/notes.md scripts/pack-rune.sh
             - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -251,6 +254,7 @@ jobs:
                   NOTES: ${{ inputs.notes }}
               run: |
                   ls -la release
+                  [[ -z $OLD_ENGINE_NOTE ]] || NOTES+=${NOTES:+$'\n\n'}$OLD_ENGINE_NOTE
                   BODY="Bark $VERSION for Mac (Apple Silicon, macOS 13+, signed and notarized). Open the DMG and drag Bark to Applications; it updates itself after that. SHA256SUMS lists every file's SHA-256."
                   [[ -z $NOTES ]] || BODY+=$'\n\n'"$NOTES"
                   if [[ $BETA == true ]]; then
@@ -264,5 +268,6 @@ jobs:
                   NOTES: ${{ inputs.notes }}
               run: |
                   BODY="Downloads are on [bark-releases](https://github.com/$RELEASES_REPO/releases/tag/$TAG)."
+                  [[ -z $OLD_ENGINE_NOTE ]] || NOTES+=${NOTES:+$'\n\n'}$OLD_ENGINE_NOTE
                   [[ -z $NOTES ]] || BODY="$NOTES"$'\n\n'"$BODY"
                   gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --prerelease="$BETA" --title "$TITLE" --notes "$BODY"

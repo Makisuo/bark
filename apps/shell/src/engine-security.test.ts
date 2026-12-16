@@ -11,6 +11,8 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
 	assess,
+	BODY_LIMIT,
+	blocksRelease,
 	isBehind,
 	issueAction,
 	issueBody,
@@ -23,6 +25,7 @@ import {
 	parseVersion,
 	patchedBugs,
 	showVersion,
+	type Report,
 	type Sources,
 	summary,
 	Unreadable,
@@ -170,6 +173,44 @@ describe("an engine on another branch", () => {
 		expect(statuses(sources, BETA)).toEqual(["in the engine"])
 	})
 
+	/** Bug 111 fixed in a 158 post by a commit for each of `positions`; the engine's log merges `merged`. */
+	const landedTwice = (positions: ReadonlyArray<number>, merged: ReadonlyArray<number>) =>
+		landedAt(0, {
+			"158.0.8127.89": positions
+				.map((position, i) =>
+					commit(
+						String(i + 1).repeat(40),
+						"2026-11-21T19:00:00-08:00",
+						`Fix it, part ${i + 1}\n\nBug: 111\nCr-Original-Commit-Position: refs/heads/main@{#${position}}\n`,
+					),
+				)
+				.join(""),
+			"159.0.8154.13":
+				merged
+					.map((position, i) =>
+						commit(
+							String.fromCharCode(99 + i).repeat(40),
+							"2026-11-17T14:58:27-08:00",
+							`[M159] Fix it\n\nBug: 111\nCr-Original-Commit-Position: refs/heads/main@{#${position}}\n`,
+						),
+					)
+					.join("") +
+				commit("f".repeat(40), "2026-11-01T00:00:00-08:00", `Branch\n\n${BRANCHED}\n`),
+		})
+
+	it("lacks a fix of two commits when only the one before the branch is in it", () => {
+		expect(statuses(landedTwice([1739000, 1750000], []), BETA)).toEqual(["missing"])
+		expect(statuses(landedTwice([1739000, 1750000], [1750000]), BETA)).toEqual(["in the engine"])
+	})
+
+	it("lacks a relanded fix when only the reverted landing was merged", () => {
+		expect(statuses(landedTwice([1745000, 1750000], [1745000]), BETA)).toEqual(["missing"])
+		const both = assess(landedTwice([1745000, 1750000], [1745000, 1750000]), BETA)
+		expect(both.fixes.map((fix) => [fix.status, fix.why])).toEqual([
+			["in the engine", "merged into 159.0.8154.13's branch"],
+		])
+	})
+
 	it("counts a fix outside chromium/src when the engine was tagged after the post", () => {
 		const sources = fixture({
 			feed: [
@@ -290,6 +331,50 @@ describe("a newer stable", () => {
 	})
 })
 
+describe("a release", () => {
+	const missing = (severity: string, cve = "CVE-2026-1") =>
+		fixture({
+			feed: [
+				post("2026-11-25T00:00:00Z", "159.0.8154.20", [
+					[7, severity, cve, "Use after free in Blink"],
+				]),
+			],
+		})
+
+	it("stops for a Critical or High fix the engine lacks", () => {
+		expect(blocksRelease(assess(missing("High"), BETA))).toBe(true)
+		expect(blocksRelease(assess(fixture(), BETA))).toBe(true)
+	})
+
+	it("goes on when only a Medium or Low fix is missing, though the issue opens", () => {
+		for (const severity of ["Medium", "Low"]) {
+			const report = assess(missing(severity), BETA)
+			expect([isBehind(report), blocksRelease(report)]).toEqual([true, false])
+			expect(summary(report)).toContain("Releases go on: the engine lacks no Critical or High fix.")
+		}
+	})
+
+	it("goes on when stable is only newer, or a newer build is rolling out early", () => {
+		const report = assess(fixture({ feed: [] }), v("157.0.8103.79"))
+		expect([isBehind(report), blocksRelease(report)]).toEqual([true, false])
+		expect(blocksRelease(assess(fixture(), v("159.0.8154.45")))).toBe(false)
+	})
+
+	it("stops for a High fix that cannot be verified", () => {
+		const sources = fixture({
+			feed: [
+				post("2026-11-25T00:00:00Z", "158.0.8127.108", [
+					[42, "High", "CVE-2026-42", "Heap overflow in V8"],
+				]),
+			],
+			logs: { "158.0.8127.108": "" },
+		})
+		const report = assess(sources, BETA)
+		expect(report.fixes.map((fix) => fix.status)).toEqual(["not verifiable"])
+		expect(blocksRelease(report)).toBe(true)
+	})
+})
+
 describe("parsing", () => {
 	it("reads a post's versions and fixes, and skips ChromeOS, Extended Stable and Dev posts", () => {
 		const posts = parseFeed(JSON.parse(read("feed.json")))
@@ -354,12 +439,41 @@ describe("the issue", () => {
 		const body = issueBody(report)
 		expect(issueAction(undefined, report)).toBe("create")
 		expect(issueAction(body, report)).toBe("none")
-		const stale = body.replaceAll("CVE-2026-134401", "CVE-2026-1")
+		// The issue as an older check wrote it: another fix open, so another key.
+		const stale = body
+			.replaceAll("CVE-2026-134401", "CVE-2026-1")
+			.replace(/<!-- engine-security: \w+ -->/, "<!-- engine-security: 0123456789abcdef -->")
 		expect(issueAction(stale, report)).toBe("update")
 		expect(issueNews(stale, report)).toBe(
 			"New security fix: Critical CVE-2026-134401. Build Chromium `159.0.8154.45`. The steps above are updated.",
 		)
 		expect(issueAction(undefined, assess(fixture(), v("159.0.8154.45")))).toBe("none")
+	})
+
+	it("fits GitHub's limit however many fixes the engine lacks, and names only the serious ones", () => {
+		const base = assess(fixture(), BETA)
+		const [first] = base.fixes
+		if (first === undefined) throw new Error("the fixture has a fix")
+		const severities = ["Critical", "High", "Medium", "Low"] as const
+		const report: Report = {
+			...base,
+			fixes: Array.from({ length: 3000 }, (_, i) => ({
+				...first,
+				bug: String(i),
+				cve: `CVE-2026-${100000 + i}`,
+				severity: severities[i % 4] ?? "Low",
+				what: "Use after free in a part of Chromium with a long name ".repeat(3),
+			})),
+		}
+		const body = issueBody(report)
+		expect(body.length).toBeLessThanOrEqual(BODY_LIMIT)
+		expect(body).toContain("(750 Critical, 750 High, 750 Medium, 750 Low)")
+		expect(body).not.toContain("| Medium |")
+		expect(body).toMatch(/\d+ more fixes are not listed here/)
+		expect(body).toContain("<!-- engine-security-cves: CVE-2026-100000 ")
+		const news = issueNews(issueBody(base), report)
+		expect(news.length).toBeLessThan(1000)
+		expect(news).toContain(", and 2980 more.")
 	})
 
 	it("says how to move Bark's CEF to the build", () => {

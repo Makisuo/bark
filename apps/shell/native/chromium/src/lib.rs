@@ -768,6 +768,47 @@ wrap_completion_callback! {
 /// How long CEF's work goes on after the last page closed, for what the pages held to be let go.
 const SETTLE_MS: u64 = 150;
 
+/// Chromium's profile preferences Bark sets on every request context, which a switch or feature cannot.
+/// `translate.enabled`: Chromium 158 has no `Translate` feature to turn off, so Translate's offer and the
+/// language list it fetches from Google are turned off as Chrome's own setting does.
+const PROFILE_PREFS: &[(&str, bool)] = &[("translate.enabled", false)];
+
+/// Sets `PROFILE_PREFS` on a request context once it is up: set before, Chromium refuses them.
+fn set_profile_prefs(context: &RequestContext, which: &str) {
+    for &(name, on) in PROFILE_PREFS {
+        let key = CefString::from(name);
+        let Some(mut value) = value_create() else {
+            continue;
+        };
+        value.set_bool(i32::from(on));
+        // Made from "", not `default()`: a default `CefString` reaches CEF as a null pointer, and CEF refuses
+        // the call without setting anything.
+        let mut error = CefString::from("");
+        if context.set_preference(Some(&key), Some(&mut value), Some(&mut error)) == 0 {
+            eprintln!("Chromium did not take {name} for {which}: {error}");
+        }
+        // Read by the Chromium smoke run, which shows the preference as Chromium holds it.
+        if std::env::var("BARK_TRIAL_SMOKE").as_deref() == Ok("1") {
+            let held = context
+                .preference(Some(&key))
+                .map(|value| value.bool() != 0);
+            eprintln!("bark-chromium: preference {name} {held:?} ({which})");
+        }
+    }
+}
+
+wrap_request_context_handler! {
+    struct BarkPrefs;
+
+    impl RequestContextHandler {
+        fn on_request_context_initialized(&self, request_context: Option<&mut RequestContext>) {
+            if let Some(context) = request_context {
+                set_profile_prefs(context, "a profile");
+            }
+        }
+    }
+}
+
 /// The profile's request context: on disk under its `store` for a persistent profile, in memory otherwise.
 fn context(state: &mut State, profile: &str, store: Option<&str>) -> Option<RequestContext> {
     if let Some(found) = state.contexts.get(profile) {
@@ -781,7 +822,8 @@ fn context(state: &mut State, profile: &str, store: Option<&str>) -> Option<Requ
         persist_session_cookies: 1,
         ..Default::default()
     };
-    let made = request_context_create_context(Some(&settings), None)?;
+    let mut prefs = BarkPrefs::new();
+    let made = request_context_create_context(Some(&settings), Some(&mut prefs))?;
     state.contexts.insert(profile.into(), made.clone());
     let file = store.map(|store| state.root.join(store).join(ORIGINS_FILE));
     state
@@ -3220,6 +3262,10 @@ wrap_browser_process_handler! {
             for cmd in held {
                 apply(&cmd, std::ptr::null_mut());
             }
+            // The global context, which Chrome's own windows and a page with no profile of Bark's use.
+            if let Some(global) = request_context_get_global_context() {
+                set_profile_prefs(&global, "the global context");
+            }
             widevine();
         }
 
@@ -3243,11 +3289,17 @@ const WIDEVINE: &str = "oimompecagnajdejgnnjijobebaeigek";
 /// calls to Google a browser of Bark's does not make, and Chrome's own prompts it has no place for.
 ///
 /// `disable-background-networking` is not among them: in Chromium 158 it is what stops Safe Browsing's list
-/// updates (`chrome_sb_protocol_config_provider.cc`). Beyond those it holds back only what Bark turns off
-/// another way (metrics: `metrics-recording-only`; Translate: `DISABLED_FEATURES`), Chrome's own upgrade
-/// check (nothing to upgrade in CEF), updates of Web Store extensions (Bark installs them unpacked, which
-/// Chrome never updates: docs/extensions.md) and the intranet redirect probe (random host names asked of the
-/// Mac's own DNS server, nothing sent to Google).
+/// updates (`chrome_sb_protocol_config_provider.cc`). What else it held back in 158 stays off without it:
+///
+/// - Translate's language list: Translate is off by `PROFILE_PREFS` (`translate.enabled`).
+/// - Metrics uploads: `metrics-recording-only`.
+/// - Web Store extension updates: Bark installs extensions unpacked, and the updater skips every location
+///   but the Web Store's and policy's (`Manifest::IsAutoUpdateableLocation`; docs/extensions.md).
+/// - The intranet redirect probe: off by default since Chromium 97 (`IntranetRedirectorBehavior`), and it
+///   asks only the Mac's own DNS server.
+/// - The upgrade detector's checks: compiled only into Google Chrome (`enable_update_notifications`).
+/// - Variations (field trials): an unbranded build like CEF's has no server to fetch them from unless
+///   `--variations-server-url` names one.
 const SWITCHES: &[&str] = &[
     // Domain Reliability: reports of failed requests to Google's own sites, sent to Google.
     "disable-domain-reliability",
@@ -3264,8 +3316,6 @@ const SWITCHES: &[&str] = &[
 
 /// Chromium's features Bark turns off (`--disable-features`).
 const DISABLED_FEATURES: &[&str] = &[
-    // Google Translate's bar and its calls to Google.
-    "Translate",
     // Optimization hints and the models they download from Google.
     "OptimizationHints",
     // Casting (Cast, DIAL), which looks for devices on the network.
@@ -3445,6 +3495,11 @@ fn widevine() {
 const WIDEVINE_LOOK_MS: i64 = 250;
 const WIDEVINE_LOOKS: u32 = 120;
 
+/// How long the security components wait for Widevine's request before they start without it.
+const WIDEVINE_WAIT_MS: i64 = 2 * 60 * 1000;
+// A request that never completes holds the security components back less than a failed round would.
+const _: () = assert!(WIDEVINE_WAIT_MS > 0 && WIDEVINE_WAIT_MS < SECURITY_COMPONENTS_RETRY_MS);
+
 /// Asks for Widevine's CDM once Chromium has registered its components, which it does a moment after its
 /// context is up: asked before, the updater does not know it.
 fn widevine_registered(looked: u32) {
@@ -3473,6 +3528,8 @@ fn widevine_registered(looked: u32) {
     if widevine_installed(&updater) {
         widevine_state("Ready");
     }
+    // A request that never completes still lets the security components start.
+    later(WIDEVINE_WAIT_MS, Box::new(start_security_components));
     let mut done = BarkWidevine::new();
     updater.update(
         Some(&CefString::from(WIDEVINE)),
@@ -4642,8 +4699,9 @@ wrap_dev_tools_message_observer! {
 #[cfg(test)]
 mod tests {
     use super::{
-        DISABLED_FEATURES, Flow, ON_REQUEST, SECURITY_COMPONENTS, SWITCHES, Step, Trail,
-        certificate_error, host_of, level, main_frame_site, origin_of, same_site, sent_to, step,
+        DISABLED_FEATURES, Flow, ON_REQUEST, PROFILE_PREFS, SECURITY_COMPONENTS, SWITCHES, Step,
+        Trail, certificate_error, host_of, level, main_frame_site, origin_of, same_site, sent_to,
+        step,
     };
     use serde_json::json;
 
@@ -4664,7 +4722,6 @@ mod tests {
             assert!(SWITCHES.contains(&switch), "{switch}");
         }
         for feature in [
-            "Translate",
             "OptimizationHints",
             "MediaRouter",
             "AutofillServerCommunication",
@@ -4675,12 +4732,16 @@ mod tests {
         assert!(
             ON_REQUEST.contains("initial-delay=31536000") && ON_REQUEST.contains("disable-pings")
         );
+        // Chromium 158 has no `Translate` feature, and ignores a feature it does not know: Translate is
+        // off by Chrome's own setting, which the smoke run reads back from Chromium.
+        assert!(PROFILE_PREFS.contains(&("translate.enabled", false)));
     }
 
     #[test]
     fn a_feature_chromium_158_has_no_more_is_not_named() {
         // Gone from Chromium: its CT log list comes with PKI metadata, which Bark now keeps current.
         assert!(!DISABLED_FEATURES.contains(&"CertificateTransparencyComponentUpdater"));
+        assert!(!DISABLED_FEATURES.contains(&"Translate"));
     }
 
     #[test]

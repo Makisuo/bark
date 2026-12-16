@@ -29,11 +29,11 @@ step() { print -P "%F{yellow}==>%f $1" }
 
 [[ -z $NOTES_FILE || -f $NOTES_FILE ]] || { echo "no notes file at $NOTES_FILE" >&2; exit 1; }
 
-# A release ships an engine with every security fix Chrome stable has shipped: Chromium fixes security bugs only
-# in its newest builds (apps/shell/scripts/engine-security.ts, docs/releasing.md "Engine security"). Its report
+# A release ships an engine with every Critical and High security fix Chrome stable has shipped: Chromium fixes
+# security bugs only in its newest builds (apps/shell/scripts/engine-security.ts, docs/releasing.md "Engine security"). Its report
 # names each fix the CEF lacks and the build to move to. The Release workflow checks the branch it releases;
 # this says so before it starts. BARK_ALLOW_OLD_ENGINE=1 ships it anyway (an urgent fix while the new CEF is
-# still building), and the workflow too (allow_old_engine): say so in the release notes.
+# still building), and the workflow too (allow_old_engine), whose release notes then say so.
 #   engine_check <what> [<commit>]: the engine chromium/cef-build.json names at <commit>, or in the working tree
 #   (what a dry run packs). The patches are this checkout's either way; the workflow checks the branch's own.
 engine_check() {
@@ -49,7 +49,7 @@ engine_check() {
 		checked=$?
 	case $checked in
 		0) ;;
-		1) echo "Release stopped: the engine lacks Chrome stable's security fixes (BARK_ALLOW_OLD_ENGINE=1 to ship it anyway)" >&2; exit 1 ;;
+		1) echo "Release stopped: the engine lacks a Critical or High fix Chrome stable has shipped (BARK_ALLOW_OLD_ENGINE=1 to ship it anyway)" >&2; exit 1 ;;
 		*) echo "Release stopped: the engine could not be checked (see above; BARK_ALLOW_OLD_ENGINE=1 to ship it anyway)" >&2; exit 1 ;;
 	esac
 }

@@ -24,7 +24,7 @@ import { join } from "node:path"
 import {
 	assess,
 	ISSUE_TITLE,
-	isBehind,
+	blocksRelease,
 	issueAction,
 	issueBody,
 	issueNews,
@@ -201,7 +201,7 @@ try {
 		patchedBugs(carried),
 	)
 	console.log(summary(report))
-	if (mode === "--check" && isBehind(report)) process.exit(1)
+	if (mode === "--check" && blocksRelease(report)) process.exit(1)
 	if (mode === "--issue") {
 		const found = decodeIssues(
 			gh(
