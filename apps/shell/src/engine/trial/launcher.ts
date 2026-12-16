@@ -89,17 +89,22 @@ const readHeader = Schema.decodeUnknownOption(Schema.fromJsonString(ReportHeader
  * The crash reports written since `since` by the run's process `root` and the processes under it: the
  * native process (`bark-rune`) and Chromium's helpers. Another Bark running beside it is not this run's.
  */
-const crashReportsSince = (since: number, root: number | undefined) => {
+const crashReportsSince = (since: number, root: number | undefined, seen: Iterable<number> = []) => {
 	if (process.platform !== "darwin" || root === undefined || !existsSync(REPORTS)) return []
 	// A report is a line of JSON about the report, then the report as JSON.
-	const reports = readdirSync(REPORTS)
-		.filter((name) => name.endsWith(".ips") && statSync(join(REPORTS, name)).mtimeMs >= since)
-		.flatMap((name) => {
+	const reports = readdirSync(REPORTS).flatMap((name) => {
+		try {
+			if (!name.endsWith(".ips") || statSync(join(REPORTS, name)).mtimeMs < since) return []
 			const body = readFileSync(join(REPORTS, name), "utf8")
 			const header = Option.getOrUndefined(readHeader(body.slice(body.indexOf("\n") + 1)))
 			return header ? [{ name, ...header }] : []
-		})
-	const ours = new Set([root])
+		} catch {
+			// Gone, or not this user's to read, since it was listed: not a report of this run's.
+			return []
+		}
+	})
+	// The processes seen under the run too: a helper that crashes has a living parent, with no report.
+	const ours = new Set([root, ...seen])
 	const found = new Set<string>()
 	// Each pass takes the reports of processes under one already found.
 	for (let grew = true; grew;) {
@@ -162,11 +167,31 @@ const helpersOf = (pid: number | undefined) =>
 				pid,
 			)
 
-// BOUNDARY: what the run reports of its stalls, over its IPC channel.
-const isChecked = (value: unknown): value is { readonly checked: Readonly<Record<string, Stalls>> } =>
-	typeof value === "object" && value !== null && "checked" in value && typeof value.checked === "object"
+/** What the run reports of its stalls when its checks end (`reportChecked`). */
+const Checked = Schema.Struct({
+	checked: Schema.Record(
+		Schema.String,
+		Schema.Struct({ longestMs: Schema.Finite, noticed: Schema.Finite }),
+	),
+})
+const readChecked = Schema.decodeUnknownOption(Checked)
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+/** Waits `ms`, or less once `cancel` is called: a timer left running would hold the launcher open. */
+const sleep = (ms: number) => {
+	let timer: ReturnType<typeof setTimeout> | undefined
+	const done = new Promise<void>((resolve) => {
+		timer = setTimeout(resolve, ms)
+	})
+	return { done, cancel: () => clearTimeout(timer) }
+}
+
+/** Races `closed` with a wait of `ms`: whether the process closed first. The wait is cleared either way. */
+const closesWithin = async (closed: Promise<unknown>, ms: number) => {
+	const wait = sleep(ms)
+	const first = await Promise.race([closed.then(() => true), wait.done.then(() => false)])
+	wait.cancel()
+	return first
+}
 
 /** One smoke run: whether it passed. */
 const run = async (engine: Engine) => {
@@ -211,10 +236,15 @@ const run = async (engine: Engine) => {
 	void closed.then(() => {
 		exited = true
 	})
-	const countHelpers = () =>
-		helpersOf(child.pid)
+	/** Every process seen under the run, for the crash reports of those that are gone. */
+	const seen = new Set<number>()
+	const countHelpers = () => {
+		const helpers = helpersOf(child.pid)
+		for (const each of helpers) seen.add(each.pid)
+		return helpers
 			.map((each) => each.name)
 			.filter((name) => !LASTING_HELPERS.some((lasting) => lasting.test(name)))
+	}
 	let ready = false
 	let helpersBefore: ReadonlyArray<string> | undefined
 	let checked: Readonly<Record<string, Stalls>> | undefined
@@ -227,11 +257,15 @@ const run = async (engine: Engine) => {
 		if (value === "ready" && !ready) {
 			ready = true
 			child.send(address)
-		} else if (value === "checking") helpersBefore = countHelpers()
-		else if (isChecked(value)) {
-			checked = value.checked
-			ended?.()
-		}
+		} else if (value === "checking") {
+			helpersBefore = countHelpers()
+			// The checks wait for the count, so no page of theirs is counted as one Bark started with.
+			child.send("counted")
+		} else
+			Option.map(readChecked(value), (each) => {
+				checked = each.checked
+				ended?.()
+			})
 	})
 	child.on("error", (error) => console.error(`[${engine}] Bark Rune`, error))
 	// A fuzz run (`fuzz.ts`) has no checks to end: it passes if it quits by itself with nothing crashed.
@@ -254,9 +288,8 @@ const run = async (engine: Engine) => {
 	const aliveAtEnd = checked !== undefined && !exited
 	let helpers: Observed["helpers"]
 	let quitMs: number | undefined
-	if (aliveAtEnd) {
-		// The checks' tabs are closed: their helpers have this long to go.
-		await sleep(budgets.helpersSettleMs)
+	// The checks' tabs are closed: their helpers have this long to go, unless Bark goes first.
+	if (aliveAtEnd && !(await closesWithin(closed, budgets.helpersSettleMs))) {
 		const after = countHelpers()
 		helpers =
 			helpersBefore === undefined
@@ -264,21 +297,27 @@ const run = async (engine: Engine) => {
 				: { before: helpersBefore, after: withoutSpareRenderer(helpersBefore, after) }
 		const asked = performance.now()
 		child.send("quit")
-		const quit = await Promise.race([closed.then(() => true), sleep(budgets.quitMs).then(() => false)])
-		if (quit) quitMs = Math.round(performance.now() - asked)
-		else child.kill("SIGKILL")
+		if (await closesWithin(closed, budgets.quitMs)) quitMs = Math.round(performance.now() - asked)
+		else {
+			// A hung quit is ended with everything under it, which would otherwise outlive the trial.
+			for (const each of helpersOf(child.pid)) {
+				try {
+					process.kill(each.pid, "SIGKILL")
+				} catch {
+					// Gone meanwhile.
+				}
+			}
+			child.kill("SIGKILL")
+		}
 	}
 	const exit = await closed
 	children.delete(child)
 	rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
 	if (stopping) return false
-	if (!aliveAtEnd) {
-		console.error(`[${engine}] Bark Rune stopped unexpectedly`)
-		return false
-	}
+	if (!aliveAtEnd) console.error(`[${engine}] Bark Rune stopped unexpectedly`)
 	const observed: Observed = {
 		aliveAtEnd,
-		crashReports: crashReportsSince(started, child.pid),
+		crashReports: crashReportsSince(started, child.pid, seen),
 		faults: faultLines(lines, KNOWN_LINES),
 		stalls: checked ?? {},
 		helpers,

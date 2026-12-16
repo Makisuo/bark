@@ -137,8 +137,8 @@ const chooseAndUpload = Effect.fnUntraced(function* (
 /**
  * `getUserMedia` asks before the page has the camera, in Bark's own prompt over the page, and a refusal
  * reaches the page as one (`NotAllowedError`). A Mac with no camera refuses before anything asks, as
- * Chrome and Safari do, and that is said. `Notification.requestPermission` answers, and asks nothing:
- * Bark shows no site's notifications yet (`tests/page-features.tsv`).
+ * Chrome and Safari do, and that is said. `Notification.requestPermission` answers denied, and asks
+ * nothing: Bark shows no site's notifications yet (`tests/page-features.tsv`).
  */
 export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(function* (page: Page) {
 	const browser = yield* Browser
@@ -172,11 +172,13 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 		console.log("A page asking for the camera was asked about in Bark's prompt, and refused")
 	} else if (cameras === 0 && heard === "NotFoundError")
 		console.log("This Mac has no camera: the page was refused it before anything asked")
-	// Known gap (`docs/testing.md`): in the smoke run's build and a hidden window, neither engine reaches
-	// Bark's prompt. Chromium refuses the page at once; WebKit refuses it, or never answers.
-	else if (hidden && (heard === "NotAllowedError" || heard === undefined))
+	// Known gap (`docs/testing.md`): the smoke run's bare executable has no Info.plist to say what it uses
+	// the camera for, without which macOS refuses it whatever the person answers, so Bark refuses the page
+	// before asking (`described` in `Icons.swift`). In a hidden window WebKit may never answer at all.
+	else if (heard === "NotAllowedError" || (hidden && heard === undefined))
 		console.log(
-			`${String(heading)} did not ask about the camera in a hidden window (${String(heard)}): not checked`,
+			`${String(heading)} gave the page no camera without asking (${String(heard)}): the smoke build says ` +
+				"nothing of the camera in an Info.plist, so the prompt is not checked",
 		)
 	else
 		return yield* Effect.die(
@@ -194,7 +196,9 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 			Effect.sync(() => console.error("Notification.requestPermission never answered")),
 		),
 	)
-	if (!["denied", "default", "absent"].includes(String(answer)) || browser.state().prompt !== null)
+	// Chromium's page is refused (`on_show_permission_prompt`); WebKit's is refused, or has no Notification.
+	const refused = heading === "Chromium" ? ["denied"] : ["denied", "absent"]
+	if (!refused.includes(String(answer)) || browser.state().prompt !== null)
 		return yield* Effect.die(
 			`Notifications answered ${String(answer)} with ${JSON.stringify(browser.state().prompt)}`,
 		)
@@ -202,9 +206,10 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 })
 
 /**
- * A page that asks before it is left (`beforeunload`) is asked, and its tab still closes: the smoke run's
- * sheets are answered with their first button, Leave (`Dialogs.swift`). The page tells the check site it
- * was asked (`CHECK_BEACON`), which is how the check knows its handler ran.
+ * A page that asks before it is left (`beforeunload`) has its handler run as its tab closes, and the tab
+ * still closes. The page tells the check site its handler ran (`CHECK_BEACON`). Bark's "Leave this page?"
+ * is not reached: a tab's close disposes its page at once (`close` in `portable/view.ts` drops its
+ * `askFirst`), a known gap (`docs/testing.md`).
  */
 export const checkLeavePage = Effect.fn("Trial.checkLeavePage")(function* (page: Page) {
 	const browser = yield* Browser
@@ -231,9 +236,14 @@ export const checkLeavePage = Effect.fn("Trial.checkLeavePage")(function* (page:
 	})
 	if (home !== null) browser.run(ShellCommand.cases.SelectTab.make({ id: home }))
 	yield* until("the check site in front", () => browser.activeTabId() === home)
-	const heard = yield* settled(page, `fetch(${JSON.stringify(CHECK_BEACON)}).then((r)=>r.text())`)
-	const asked = typeof heard === "string" && heard.split("\n").includes(token)
-	if (asked) return console.log("A page that asks before it is left was asked, and its tab closed")
+	// The beacon is sent as the page goes, and may reach the check site a moment after the tab is gone.
+	const asked = yield* settled(page, `fetch(${JSON.stringify(CHECK_BEACON)}).then((r)=>r.text())`).pipe(
+		Effect.map((heard) => typeof heard === "string" && heard.split("\n").includes(token)),
+		Effect.repeat({ schedule: Schedule.spaced(100), until: (each) => each }),
+		Effect.timeout("3 seconds"),
+		Effect.orElseSucceed(() => false),
+	)
+	if (asked) return console.log("A page that asks before it is left ran its handler, and its tab closed")
 	// Known gap (`docs/testing.md`): WebKit has no public delegate for beforeunload, and closes the tab.
 	const heading = yield* page.run("document.querySelector('h1').textContent")
 	if (heading !== "WebKit") return yield* Effect.die("The page was closed without its beforeunload")

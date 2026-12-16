@@ -24,7 +24,8 @@
  */
 import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
-import { parseSync } from "oxc-parser"
+import { fileURLToPath } from "node:url"
+import { isNode, literal, type Node, notRun, parse, type Span, testNames, walk } from "./ast.ts"
 
 /** An issue (`#12`, `feedback#2`, `bark#70`) or a crash ID (`crash-closed-tab-twice`). */
 const ID = /^(?:(?:feedback|bark)?#\d+|crash-[a-z0-9]+(?:-[a-z0-9]+)*)$/
@@ -44,80 +45,43 @@ export interface Problem {
 	readonly message: string
 }
 
-interface Span {
-	readonly start: number
-	readonly end: number
+interface Statement {
+	readonly node: Node
+	/** The nodes around it, outermost first. */
+	readonly around: ReadonlyArray<Node>
 }
-
-interface Node extends Span {
-	readonly type: string
-	readonly [key: string]: unknown
-}
-
-// BOUNDARY: oxc's AST is plain JSON; each node is told apart by `type` before its fields are read.
-const isNode = (value: unknown): value is Node =>
-	typeof value === "object" && value !== null && "type" in value && typeof value.type === "string"
 
 /** The statements of a file, each block's too, in source order. */
-const statements = (root: Node) => {
-	const found: Array<Node> = []
-	const visit = (value: unknown) => {
-		if (Array.isArray(value)) return value.forEach(visit)
-		if (!isNode(value)) return
-		if (/(Statement|Declaration)$/.test(value.type) && value.type !== "BlockStatement") found.push(value)
-		for (const [key, child] of Object.entries(value)) if (key !== "type") visit(child)
-	}
-	visit(root)
-	return found.sort((a, b) => a.start - b.start)
-}
-
-/** The callee's names, root first: `it.effect(…)` is `["it", "effect"]`; a call of a call is none. */
-const calleeNames = (callee: unknown): ReadonlyArray<string> | undefined => {
-	if (!isNode(callee)) return undefined
-	if (callee.type === "Identifier" && typeof callee.name === "string") return [callee.name]
-	if (callee.type === "MemberExpression" && isNode(callee.property)) {
-		const root = calleeNames(callee.object)
-		const name = callee.property.name
-		return root && typeof name === "string" ? [...root, name] : undefined
-	}
-	return undefined
-}
-
-const TESTS = new Set(["it", "test", "describe"])
-/** What makes a test not run, or run and not count: a promise must run. */
-const NOT_RUN = new Set(["skip", "todo", "only", "skipIf", "runIf", "fails"])
-
-/** A string a test is named with: a plain literal, or a template with nothing in it. */
-const literal = (node: unknown) => {
-	if (!isNode(node)) return undefined
-	if (node.type === "Literal" && typeof node.value === "string") return node.value
-	if (node.type === "TemplateLiteral" && Array.isArray(node.expressions) && node.expressions.length === 0) {
-		const [quasi] = Array.isArray(node.quasis) ? node.quasis : []
-		return isNode(quasi) && isNode(quasi.value) && typeof quasi.value.cooked === "string"
-			? quasi.value.cooked
-			: undefined
-	}
-	return undefined
+const statements = (root: unknown) => {
+	const found: Array<Statement> = []
+	walk(root, (node, around) => {
+		if (/(Statement|Declaration)$/.test(node.type) && node.type !== "BlockStatement")
+			found.push({ node, around })
+	})
+	return found.sort((a, b) => a.node.start - b.node.start)
 }
 
 type Named = { readonly name: string } | { readonly problem: string }
 
 /** The test a statement is, by name, or why it is none a promise can be. */
-const named = (statement: Node): Named => {
-	if (statement.type === "ExportNamedDeclaration" && isNode(statement.declaration))
-		return named(statement.declaration)
-	if (statement.type === "VariableDeclaration" && Array.isArray(statement.declarations)) {
-		const [first] = statement.declarations
-		if (isNode(first) && isNode(first.id) && typeof first.id.name === "string")
-			return { name: first.id.name }
+const named = ({ node: statement, around }: Statement): Named => {
+	if (statement.type === "ExportNamedDeclaration" && isNode(statement.declaration)) {
+		const declaration = statement.declaration
+		if (declaration.type === "VariableDeclaration" && Array.isArray(declaration.declarations)) {
+			const [first] = declaration.declarations
+			if (isNode(first) && isNode(first.id) && typeof first.id.name === "string")
+				return { name: first.id.name }
+		}
+		return { problem: "is not an exported check (`export const checkSomething = …`)" }
 	}
+	if (statement.type === "VariableDeclaration")
+		return { problem: "is not exported: a check is `export const`" }
 	if (statement.type === "ExpressionStatement" && isNode(statement.expression)) {
 		const call = statement.expression
 		if (call.type !== "CallExpression") return { problem: "is not a test" }
-		const names = calleeNames(call.callee)
-		if (!names || !TESTS.has(names[0] ?? "")) return { problem: "is not an it, test or describe" }
-		const skipped = names.find((name) => NOT_RUN.has(name))
-		if (skipped) return { problem: `is \`.${skipped}\`: a shipped promise runs as every test does` }
+		if (!testNames(call)) return { problem: "is not an it, test or describe" }
+		const skipped = notRun(call, around)
+		if (skipped) return { problem: `is ${skipped}: a shipped promise runs as every test does` }
 		const [first] = Array.isArray(call.arguments) ? call.arguments : []
 		const name = literal(first)
 		return name === undefined ? { problem: "has no literal name" } : { name }
@@ -125,23 +89,41 @@ const named = (statement: Node): Named => {
 	return { problem: "is not a test or a check" }
 }
 
-/** The code with its comments taken out and its whitespace collapsed, hashed. */
-const digest = (source: string, span: Span, comments: ReadonlyArray<Span>) => {
+/**
+ * The code, hashed: its comments taken out and its whitespace collapsed, and its strings, templates and
+ * regular expressions kept to the letter, so a change of a string's spaces is a change.
+ */
+const digest = (source: string, statement: Node, comments: ReadonlyArray<Span>) => {
+	const literals: Array<Span> = []
+	walk(statement, (node) => {
+		if (node.type === "Literal" || node.type === "TemplateElement") literals.push(node)
+	})
+	const cuts = [
+		...comments
+			.filter((each) => each.start >= statement.start && each.end <= statement.end)
+			.map((each) => ({ ...each, kept: false })),
+		...literals.map((each) => ({ start: each.start, end: each.end, kept: true })),
+	].sort((a, b) => a.start - b.start)
 	let code = ""
-	let at = span.start
-	for (const comment of comments) {
-		if (comment.start < span.start || comment.end > span.end) continue
-		code += source.slice(at, comment.start) + " "
-		at = comment.end
+	const kept: Array<string> = []
+	let at = statement.start
+	for (const cut of cuts) {
+		if (cut.start < at) continue
+		code += source.slice(at, cut.start) + (cut.kept ? " $L " : " ")
+		if (cut.kept) kept.push(source.slice(cut.start, cut.end))
+		at = cut.end
 	}
-	code += source.slice(at, span.end)
+	code += source.slice(at, statement.end)
 	// A space is kept only between two words, where taking it out would join them.
 	const normal = code
 		.split(/\s+/)
 		.filter(Boolean)
 		.join(" ")
 		.replace(/(?<![\w$]) | (?![\w$])/g, "")
-	return createHash("sha256").update(normal).digest("hex").slice(0, 12)
+	return createHash("sha256")
+		.update(normal + "\n" + JSON.stringify(kept))
+		.digest("hex")
+		.slice(0, 12)
 }
 
 /** Whether the span holds only whitespace and comments. */
@@ -159,7 +141,7 @@ const blank = (source: string, span: Span, comments: ReadonlyArray<Span>) => {
 export const findPromises = (file: string, source: string) => {
 	const promises: Array<Pinned> = []
 	const problems: Array<Problem> = []
-	const parsed = parseSync(file, source)
+	const parsed = parse(file, source)
 	const comments: ReadonlyArray<Span & { readonly value: string }> = parsed.comments
 	const all = statements(parsed.program)
 	for (const comment of comments) {
@@ -175,8 +157,8 @@ export const findPromises = (file: string, source: string) => {
 			continue
 		}
 		// The statement right below: only whitespace and other comments between.
-		const next = all.find((statement) => statement.start >= comment.end)
-		if (!next || !blank(source, { start: comment.end, end: next.start }, comments)) {
+		const next = all.find((statement) => statement.node.start >= comment.end)
+		if (!next || !blank(source, { start: comment.end, end: next.node.start }, comments)) {
 			problems.push({ file, message: `a \`promise:\` line with no test right below it` })
 			continue
 		}
@@ -185,7 +167,7 @@ export const findPromises = (file: string, source: string) => {
 			problems.push({ file, message: `the test below \`promise:${mark[1]}\` ${test.problem}` })
 			continue
 		}
-		const hash = digest(source, next, comments)
+		const hash = digest(source, next.node, comments)
 		for (const id of ids) promises.push({ id, test: `${file}::${test.name}`, hash })
 	}
 	return { promises, problems }
@@ -233,9 +215,13 @@ export const compare = (locked: ReadonlyArray<Pinned>, now: ReadonlyArray<Pinned
 const LOCK = "tests/promises.lock"
 
 if (import.meta.main) {
-	const root = new URL("../", import.meta.url).pathname
-	process.chdir(root)
+	process.chdir(fileURLToPath(new URL("../", import.meta.url)))
 	const listed = Bun.spawnSync(["git", "ls-files", "--cached", "--others", "--exclude-standard"])
+	// No list of files would find no promise, and `--update` would empty the lock.
+	if (!listed.success) {
+		console.error("promises: git ls-files failed:", listed.stderr.toString())
+		process.exit(1)
+	}
 	const files = listed.stdout
 		.toString()
 		.split("\n")

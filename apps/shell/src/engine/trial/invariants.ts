@@ -63,12 +63,12 @@ const addStall = (stalls: Stalls, waitedMs: number): Stalls => ({
 
 /**
  * Watches a thread until the scope closes: every `everyMs` it is asked something (`probe`), and how much
- * longer than asked it took to answer is a stall. The process's own thread is asked nothing: a tick that
- * comes late was kept from running. The clock is Effect's, so a test moves it.
+ * longer than `expectedMs` it took to answer is a stall. Each answer is one wait, counted once. The clock
+ * is Effect's, so a test moves it.
  */
 export const watchStalls = <E>(
 	probe: Effect.Effect<unknown, E>,
-	everyMs = 100,
+	{ everyMs = 100, expectedMs = 0 }: { readonly everyMs?: number; readonly expectedMs?: number } = {},
 ): Effect.Effect<
 	{ readonly read: Effect.Effect<Stalls>; readonly stop: Effect.Effect<void> },
 	never,
@@ -80,21 +80,20 @@ export const watchStalls = <E>(
 			const asked = yield* Clock.currentTimeMillis
 			yield* probe
 			const answered = yield* Clock.currentTimeMillis
-			yield* Ref.update(seen, (stalls) => addStall(stalls, answered - asked))
+			yield* Ref.update(seen, (stalls) => addStall(stalls, Math.max(0, answered - asked - expectedMs)))
 		})
-		const loop = Effect.gen(function* () {
-			let last = yield* Clock.currentTimeMillis
-			yield* Effect.gen(function* () {
-				yield* once
-				const now = yield* Clock.currentTimeMillis
-				// A tick late past its period was kept from running by whatever held the thread.
-				yield* Ref.update(seen, (stalls) => addStall(stalls, Math.max(0, now - last - everyMs)))
-				last = now
-			}).pipe(Effect.repeat(Schedule.spaced(everyMs)))
-		})
-		const fiber = yield* Effect.forkScoped(loop.pipe(Effect.ignore))
+		const fiber = yield* Effect.forkScoped(
+			once.pipe(Effect.repeat(Schedule.spaced(everyMs)), Effect.ignore),
+		)
 		return { read: Ref.get(seen), stop: Fiber.interrupt(fiber) }
 	})
+
+/**
+ * Watches the process's own thread: a timer of `everyMs` that fires late was kept from running by
+ * whatever held the thread, and how late it was is the stall.
+ */
+export const watchLateness = (everyMs = 100) =>
+	watchStalls(Effect.sleep(everyMs), { everyMs: 0, expectedMs: everyMs })
 
 /**
  * What the run said that it should never say: a line with `fault` or `error` in it, other than those
@@ -106,18 +105,16 @@ export const faultLines = (lines: ReadonlyArray<string>, allowed: ReadonlyArray<
 export interface Process {
 	readonly pid: number
 	readonly parent: number
-	/** The executable's name, which macOS names its crash reports for. */
-	readonly executable: string
 	/** The executable's name, and Chromium's kind of helper where it says (`bark-rune renderer`). */
 	readonly name: string
 }
 
-/** A process's executable and name from its command line, with `--type` and `--utility-sub-type`. */
-const namesOf = (args: string) => {
+/** A process's name from its command line: its executable's, with `--type` and `--utility-sub-type`. */
+const nameOf = (args: string) => {
 	const executable = args.split(" --")[0]?.split("/").pop() ?? args
 	const type = /--type=(\S+)/.exec(args)?.[1]
 	const utility = /--utility-sub-type=(\S+)/.exec(args)?.[1]
-	return { executable, name: [executable, type, utility].filter(Boolean).join(" ") }
+	return [executable, type, utility].filter(Boolean).join(" ")
 }
 
 /** `ps -A -o pid=,ppid=,args=`, read. */
@@ -125,7 +122,7 @@ export const readProcesses = (ps: string): ReadonlyArray<Process> =>
 	ps.split("\n").flatMap((line) => {
 		const match = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line)
 		return match?.[1] && match[2] && match[3]
-			? [{ pid: Number(match[1]), parent: Number(match[2]), ...namesOf(match[3]) }]
+			? [{ pid: Number(match[1]), parent: Number(match[2]), name: nameOf(match[3]) }]
 			: []
 	})
 

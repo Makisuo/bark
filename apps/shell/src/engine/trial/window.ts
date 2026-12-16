@@ -39,8 +39,21 @@ export interface Checked {
 	readonly checked: Readonly<Record<string, Stalls>>
 }
 
-/** Tells the launcher the checks start: it counts Bark's helper processes as they are now. */
-export const reportChecking = Effect.sync(() => process.send?.("checking"))
+/**
+ * Tells the launcher the checks start, and waits while it counts Bark's helper processes as they are now,
+ * so none a check starts is counted with them.
+ */
+export const reportChecking: Effect.Effect<void> = Effect.callback<void>((resume) => {
+	// BOUNDARY: the launcher says only "counted" here.
+	const counted = (value: unknown) => {
+		if (value === "counted") resume(Effect.void)
+	}
+	process.on("message", counted)
+	process.send?.("checking")
+	// Run without a launcher: nothing will count.
+	if (!process.send) resume(Effect.void)
+	return Effect.sync(() => process.off("message", counted))
+})
 
 /**
  * Tells the launcher the checks ended, with their tabs closed, and how the run's threads stalled; then

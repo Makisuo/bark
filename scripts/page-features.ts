@@ -22,6 +22,8 @@
  */
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { calledNames, runningTests, strings } from "./ast.ts"
 
 export interface Row {
 	readonly engine: string
@@ -32,9 +34,15 @@ export interface Row {
 	readonly line: number
 }
 
-/** Rust's code without its strings, characters and comments, each blanked to spaces so the rest keeps its place. */
+/**
+ * Rust's or Swift's code without its comments, strings and characters, each blanked to spaces so the rest
+ * keeps its place: block and line comments, raw strings (`r#"…"#`), strings and characters.
+ */
 const codeOnly = (source: string) =>
-	source.replace(/\/\/[^\n]*|'(?:\\.|[^'\\])'|"(?:\\.|[^"\\])*"/g, (each) => " ".repeat(each.length))
+	source.replace(
+		/\/\*[\s\S]*?\*\/|\/\/[^\n]*|\br(#*)"[\s\S]*?"\1|'(?:\\.|[^'\\])'|"(?:\\.|[^"\\])*"/g,
+		(each) => each.replace(/[^\n]/g, " "),
+	)
 
 /** The callbacks of each CEF handler a Rust file implements, as `LoadHandler.on_load_start`. */
 export const cefCallbacks = (source: string): ReadonlyArray<string> => {
@@ -60,7 +68,9 @@ export const cefCallbacks = (source: string): ReadonlyArray<string> => {
  * (`_webView:contextMenuDidCreateDownload:`), else by the method, its second label and that label's type
  * (`webView:decidePolicyFor:WKNavigationAction`).
  */
-export const webKitCallbacks = (source: string): ReadonlyArray<string> => {
+export const webKitCallbacks = (text: string): ReadonlyArray<string> => {
+	// The selectors are in the code, not in a string: what is commented out is not implemented.
+	const source = codeOnly(text)
 	const found: Array<string> = []
 	for (const method of source.matchAll(
 		/(?:@objc\(([^)]+)\)\s*)?func\s+(webView|download|userContentController)\s*\(\s*_\s+\w+\s*:\s*[\w!?]+\s*,\s*(\w+)(?:\s+\w+)?\s*:\s*([\w!?]+)/g,
@@ -68,8 +78,13 @@ export const webKitCallbacks = (source: string): ReadonlyArray<string> => {
 		const [, selector, name, label, type] = method
 		found.push(selector ?? `${name}:${label}:${(type ?? "").replace(/[!?]$/, "")}`)
 	}
-	// A delegate method with no arguments but the view: `webViewDidClose(_:)`.
-	for (const named of source.matchAll(/func\s+(webView[A-Z]\w*)\s*\(/g)) if (named[1]) found.push(named[1])
+	// The script message handler that answers its page (`WKScriptMessageHandlerWithReply`), apart from the
+	// one that does not, whose method has the same first labels.
+	for (const _ of source.matchAll(/func\s+userContentController\s*\([^)]*\breplyHandler\s*:/g))
+		found.push("userContentController:didReceive:replyHandler")
+	// A delegate method with no arguments but its object: `webViewDidClose(_:)`, `downloadDidFinish(_:)`.
+	for (const named of source.matchAll(/func\s+((?:webView|download)[A-Z]\w*)\s*\(/g))
+		if (named[1]) found.push(named[1])
 	// A private selector named on a method of another name.
 	for (const named of source.matchAll(/@objc\((_webView:[^)]+)\)\s*func\s+(?!webView\b)\w+/g))
 		if (named[1]) found.push(named[1])
@@ -131,6 +146,7 @@ export const problems = (rows: ReadonlyArray<Row>, sources: Sources) => {
 }
 
 const TRIAL = "apps/shell/src/engine/trial"
+const RUNE = "apps/shell/src/rune/Rune.ts"
 const TRIAL_FILES = ["agent.ts", "downloads.ts", "pages.ts", "features.ts"]
 
 /** Why a test a row names is not there, or nothing when it is. */
@@ -138,18 +154,20 @@ const missingTest = (test: string, read: Sources["read"]) => {
 	const [kind = "", reference = ""] = test.split(/\s+(.*)/s)
 	if (kind === "trial") {
 		const defined = TRIAL_FILES.some((file) =>
-			new RegExp(`export const ${reference}\\b`).test(read(`${TRIAL}/${file}`) ?? ""),
+			new RegExp(`export const ${reference.replace(/\W/g, "\\$&")}\\b`).test(
+				read(`${TRIAL}/${file}`) ?? "",
+			),
 		)
 		if (!defined) return `no trial check ${reference} in ${TRIAL}`
 		// A check nothing runs proves nothing.
-		if (!new RegExp(`\\b${reference}\\(`).test(read("apps/shell/src/rune/Rune.ts") ?? ""))
+		if (!calledNames(RUNE, read(RUNE) ?? "").has(reference))
 			return `the trial check ${reference} is not run by apps/shell/src/rune/Rune.ts`
 		return undefined
 	}
 	if (kind === "smoke") {
 		const said = /^"(.+)"$/.exec(reference)?.[1]
 		if (!said) return `smoke ${reference} names no step: quote what it logs`
-		if (!(read("apps/shell/src/rune/Rune.ts") ?? "").includes(said))
+		if (!strings(RUNE, read(RUNE) ?? "").some((each) => each.includes(said)))
 			return `apps/shell/src/rune/Rune.ts logs no "${said}"`
 		return undefined
 	}
@@ -158,8 +176,10 @@ const missingTest = (test: string, read: Sources["read"]) => {
 		const source = read(file)
 		if (source === undefined) return `no file ${file}`
 		if (kind === "play" && !file.endsWith(".play.test.ts")) return `${file} is no Play test`
-		if (!name || !source.includes(JSON.stringify(name).slice(1, -1)))
-			return `no test named "${name}" in ${file}`
+		if (!/\.test\.ts$/.test(file)) return `${file} is no test file`
+		// A test skipped, or in a `describe` skipped, proves nothing.
+		if (!name || !runningTests(file, source).has(name))
+			return `no test that runs named "${name}" in ${file}`
 		return undefined
 	}
 	return `\`${test}\` is not \`trial\`, \`smoke\`, \`play\`, \`rune\` or \`unit\` with a test`
@@ -168,7 +188,7 @@ const missingTest = (test: string, read: Sources["read"]) => {
 const TABLE = "tests/page-features.tsv"
 
 if (import.meta.main) {
-	process.chdir(new URL("../", import.meta.url).pathname)
+	process.chdir(fileURLToPath(new URL("../", import.meta.url)))
 	const filesIn = (dir: string, suffix: string) =>
 		readdirSync(dir)
 			.filter((file) => file.endsWith(suffix))

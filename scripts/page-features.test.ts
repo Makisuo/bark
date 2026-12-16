@@ -17,6 +17,8 @@ wrap_jsdialog_handler! {
             let text = "fn not_a_callback() {";
             1
         }
+        /* fn commented_out(&self) { */
+        let raw = r#"fn not_either() { "#;
         fn on_before_unload_dialog(&self) -> c_int { 1 }
     }
 }`
@@ -40,12 +42,23 @@ describe("webKitCallbacks", () => {
   ) {}
   func webViewDidClose(_ view: WKWebView) {}
   @objc(_webView:requestGeolocationPermissionForFrame:decisionHandler:)
-  func geolocation(_ view: WKWebView, frame: WKFrameInfo) {}`
+  func geolocation(_ view: WKWebView, frame: WKFrameInfo) {}
+  func downloadDidFinish(_ download: WKDownload) {}
+  func userContentController(
+    _ controller: WKUserContentController, didReceive message: WKScriptMessage,
+    replyHandler: @escaping (Any?, String?) -> Void
+  ) {}
+  // func webViewWebContentProcessDidTerminate(_ view: WKWebView) {}
+  /* func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {} */
+  let text = "func webViewDidFinishLoad("`
 		expect(webKitCallbacks(source)).toEqual([
 			"webView:decidePolicyFor:WKNavigationAction",
 			"webView:didFinish:WKNavigation",
 			"webView:navigationAction:WKNavigationAction",
+			"userContentController:didReceive:WKScriptMessage",
+			"userContentController:didReceive:replyHandler",
 			"webViewDidClose",
+			"downloadDidFinish",
 			"_webView:requestGeolocationPermissionForFrame:decisionHandler:",
 		])
 	})
@@ -58,8 +71,15 @@ describe("problems", () => {
 			"apps/shell/src/engine/trial/features.ts",
 			`export const checkUnrun = Effect.fn("Trial.checkUnrun")`,
 		],
-		["apps/shell/src/rune/Rune.ts", `yield* checkPages(page)\nconsole.log("Popup closed from script")`],
-		["apps/ui/src/Downloads.play.test.ts", `it("cancels a partial download", () => {})`],
+		[
+			"apps/shell/src/rune/Rune.ts",
+			`yield* checkPages(page)\n// yield* checkUnrun(page)\nconsole.log("Popup closed from script")\n// console.log("Gone")`,
+		],
+		[
+			"apps/ui/src/Downloads.play.test.ts",
+			`it("cancels a partial download", () => {})\nit.skip("pauses", () => {})\ndescribe.skip("later", () => { it("resumes", () => {}) })\n// it("retries", () => {})`,
+		],
+		["apps/shell/src/downloads.ts", `export const name = "cancels"`],
 	])
 	const sources = {
 		implemented: new Map([
@@ -88,8 +108,26 @@ describe("problems", () => {
 		)
 		expect(problems(rows, sources)).toEqual([
 			"line 1: chromium JsdialogHandler.on_jsdialog: the trial check checkUnrun is not run by apps/shell/src/rune/Rune.ts",
-			'line 2: chromium FindHandler.on_find_result: no test named "finds" in apps/ui/src/Downloads.play.test.ts',
+			'line 2: chromium FindHandler.on_find_result: no test that runs named "finds" in apps/ui/src/Downloads.play.test.ts',
 			"webkit webViewDidClose is implemented but has no row in tests/page-features.tsv",
+		])
+	})
+
+	it("fails a test that is skipped, in a skipped describe, commented out, or in no test file", () => {
+		const rows = table(
+			...["pauses", "resumes", "retries"].map(
+				(name) =>
+					`chromium\tFindHandler.on_find_result\tplay apps/ui/src/Downloads.play.test.ts::${name}\t-\tfind`,
+			),
+			"chromium\tJsdialogHandler.on_jsdialog\tunit apps/shell/src/downloads.ts::cancels\t-\talert",
+			'webkit\twebViewDidClose\tsmoke "Gone"\thidden\twindow.close()',
+		)
+		expect(problems(rows, sources).filter((each) => !each.includes("two rows"))).toEqual([
+			'line 1: chromium FindHandler.on_find_result: no test that runs named "pauses" in apps/ui/src/Downloads.play.test.ts',
+			'line 2: chromium FindHandler.on_find_result: no test that runs named "resumes" in apps/ui/src/Downloads.play.test.ts',
+			'line 3: chromium FindHandler.on_find_result: no test that runs named "retries" in apps/ui/src/Downloads.play.test.ts',
+			"line 4: chromium JsdialogHandler.on_jsdialog: apps/shell/src/downloads.ts is no test file",
+			'line 5: webkit webViewDidClose: apps/shell/src/rune/Rune.ts logs no "Gone"',
 		])
 	})
 

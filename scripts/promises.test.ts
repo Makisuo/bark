@@ -31,6 +31,22 @@ describe("findPromises", () => {
 		expect(changed?.hash).not.toBe(plain?.hash)
 	})
 
+	it("hashes a string's, a template's and a regular expression's spaces as they are", () => {
+		const hash = (body: string) => findPromises(file, tagged(body)).promises[0]?.hash
+		expect(hash(`expect(x).toBe("a: b")`)).not.toBe(hash(`expect(x).toBe("a:b")`))
+		expect(hash("expect(x).toBe(`a  b`)")).not.toBe(hash("expect(x).toBe(`a b`)"))
+		expect(hash("expect(x).toMatch(/a b/)")).not.toBe(hash("expect(x).toMatch(/ab/)"))
+		expect(hash(`expect(x).toBe( "a b" )`)).toBe(hash(`expect(x).toBe("a b")`))
+	})
+
+	it("names a test from a template with nothing in it", () => {
+		const source = tagged("").replace(`"keeps the account's bookmarks"`, "`keeps bookmarks`")
+		expect(findPromises(file, source)).toEqual({
+			promises: [{ id: "feedback#2", test: `${file}::keeps bookmarks`, hash: expect.any(String) }],
+			problems: [],
+		})
+	})
+
 	it("pins a trial check by its name", () => {
 		const source = `// promise: crash-pointer-move\nexport const checkPointer = Effect.fn("Trial.checkPointer")(function* () {})\n`
 		expect(findPromises(file, source).promises.map((each) => each.test)).toEqual([
@@ -45,6 +61,36 @@ describe("findPromises", () => {
 		const orphan = findPromises(file, `it("a", () => {\n\t// promise: #4\n})\n`).problems
 		expect([wrong, skipped, untagged, orphan].map((each) => each.length)).toEqual([1, 1, 0, 1])
 		expect(skipped[0]?.message).toContain(".skip")
+	})
+
+	it("refuses a test in a skipped describe, and one skipped by a condition", () => {
+		const inSkipped = findPromises(
+			file,
+			`describe.skip("bookmarks", () => {\n\t// promise: #4\n\tit("keeps them", () => {})\n})\n`,
+		).problems
+		const curried = findPromises(file, `// promise: #4\nit.skipIf(ci)("keeps them", () => {})\n`).problems
+		const inCurried = findPromises(
+			file,
+			`describe.skipIf(ci)("bookmarks", () => {\n\t// promise: #4\n\tit("keeps them", () => {})\n})\n`,
+		).problems
+		expect([inSkipped, curried, inCurried].map((each) => each.map((problem) => problem.message))).toEqual(
+			[
+				[
+					"the test below `promise: #4` is inside a `.skip`: a shipped promise runs as every test does",
+				],
+				["the test below `promise: #4` is .skipIf: a shipped promise runs as every test does"],
+				[
+					"the test below `promise: #4` is inside a `.skipIf`: a shipped promise runs as every test does",
+				],
+			],
+		)
+	})
+
+	it("refuses a constant that is no exported check", () => {
+		const { problems } = findPromises(file, `// promise: #4\nconst helper = 1\n`)
+		expect(problems.map((each) => each.message)).toEqual([
+			"the test below `promise: #4` is not exported: a check is `export const`",
+		])
 	})
 })
 

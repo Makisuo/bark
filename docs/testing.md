@@ -70,7 +70,8 @@ users found broken and Bark's trial did not check yet:
 - `checkFileUpload` chooses a file for an `<input type=file>` as agent control does
   (`DOM.setFileInputFiles`). The page reads it and uploads it to the check site in a form.
 - `checkPermissionPrompts` has a page ask for the camera and refuses it in Bark's prompt. The page must hear
-  `NotAllowedError`. It also checks that `Notification.requestPermission` answers without asking anything.
+  `NotAllowedError`. It also checks that `Notification.requestPermission` answers denied without asking
+  anything.
 - `checkLeavePage` closes a tab whose page asks before it is left (`beforeunload`). The page's handler must
   run, and the tab must still close.
 
@@ -80,17 +81,22 @@ users found broken and Bark's trial did not check yet:
 
 Every `gap:` row is one. These are the ones the new checks met, left for the changes that own them:
 
-- **The camera in a hidden window.** In the smoke run's build, neither engine reaches Bark's prompt for
-  `getUserMedia`. Chromium refuses the page at once (`NotAllowedError`, "Permission denied"), and WebKit
-  refuses it or never answers. `checkPermissionPrompts` says so and goes on. A Mac with no camera, such as a
-  CI runner, is still checked (`NotFoundError` with nothing asked), and so is any window on screen.
+- **The camera prompt in the smoke build.** The smoke run's `bark-rune` is a bare executable with no
+  `Info.plist`, so it has no `NSCameraUsageDescription`. Without one macOS refuses the camera whatever the
+  person answers, so Bark refuses the page before asking (`described` in `Icons.swift`), on screen or
+  hidden. `checkPermissionPrompts` says so and goes on; in a hidden window WebKit may not answer at all. A
+  Mac with no camera, such as a CI runner, is still checked (`NotFoundError` with nothing asked). The
+  prompt itself is covered by a unit test for Chromium only.
+- **"Leave this page?"** A tab's close disposes its page at once: `close` in `portable/view.ts` drops its
+  `askFirst`, so Chromium's `on_before_unload_dialog` never runs and the sheet never shows. The page's own
+  handler does run, which `checkLeavePage` checks, with the tab still closing.
 - **`window.print()`** isn't implemented for WebKit (`_webView:printFrame:…`). In Chromium it opens CEF's own
   panel, which needs a visible window and a person.
 - **"Page Unresponsive"** (`on_render_process_unresponsive`) isn't implemented.
 - **WebKit's `beforeunload`.** WebKit has no public delegate for it, so a WebKit tab closes without asking
   and the page's handler never runs. `checkLeavePage` still requires the tab to close, and says the rest
   wasn't checked.
-- **Notifications** are refused in Chromium, and WebKit's pages have no `Notification`.
+- **Notifications** are refused without asking, in both engines.
 
 ## Scenario invariants
 

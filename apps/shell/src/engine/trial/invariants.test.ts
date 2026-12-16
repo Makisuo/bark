@@ -9,6 +9,7 @@ import {
 	judge,
 	readBudgets,
 	readProcesses,
+	watchLateness,
 	watchStalls,
 	withoutSpareRenderer,
 } from "./invariants.ts"
@@ -152,7 +153,7 @@ describe("watchStalls", () => {
 					let held = 0
 					// The probe answers once the clock has moved as far as the thread is held.
 					const probe = Effect.suspend(() => (held > 0 ? Effect.sleep(held) : Effect.void))
-					const watch = yield* watchStalls(probe, 100)
+					const watch = yield* watchStalls(probe, { everyMs: 100 })
 					yield* TestClock.adjust(300)
 					held = 800
 					const late = yield* Effect.forkChild(TestClock.adjust(1000))
@@ -160,8 +161,20 @@ describe("watchStalls", () => {
 					held = 0
 					yield* TestClock.adjust(300)
 					const stalls = yield* watch.read
-					expect(stalls.longestMs).toBe(800)
-					expect(stalls.noticed).toBeGreaterThanOrEqual(1)
+					// One wait of 800 ms, counted once.
+					expect(stalls).toEqual({ longestMs: 800, noticed: 1 })
+					yield* watch.stop
+				}),
+			).pipe(Effect.provide(TestClock.layer())),
+		))
+
+	it("counts a timer that fires late as the thread's stall, and one on time as none", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const watch = yield* watchLateness(100)
+					yield* TestClock.adjust(1000)
+					expect(yield* watch.read).toEqual({ longestMs: 0, noticed: 0 })
 					yield* watch.stop
 				}),
 			).pipe(Effect.provide(TestClock.layer())),

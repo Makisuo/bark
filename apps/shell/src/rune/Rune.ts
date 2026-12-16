@@ -44,7 +44,7 @@ import { RunePlatform } from "./Platform.ts"
 import { acceptPages, reportChecked, reportChecking, smoke } from "../engine/trial/window.ts"
 import { headless } from "../env.ts"
 import { checkFileUpload, checkLeavePage, checkPermissionPrompts } from "../engine/trial/features.ts"
-import { watchStalls } from "../engine/trial/invariants.ts"
+import { watchLateness, watchStalls } from "../engine/trial/invariants.ts"
 import { checkAgent } from "../engine/trial/agent.ts"
 import { checkDownloads } from "../engine/trial/downloads.ts"
 import { fuzzHost } from "../engine/trial/fuzz.ts"
@@ -633,7 +633,7 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 				// From here every check runs against the scenario's invariants (`invariants.ts`): the launcher
 				// counts Bark's helpers now, and both main threads are watched for stalls until the checks end.
 				yield* reportChecking
-				const shellStalls = yield* watchStalls(Effect.void)
+				const shellStalls = yield* watchLateness()
 				const nativeStalls = yield* watchStalls(
 					ask({ op: "testDrawn", id: windowId, page: 0 }).pipe(Effect.ignore),
 				)
