@@ -67,11 +67,15 @@ it("loads the page in the tab Peek came from on a ⌘-click of Open in Tab, and 
 		Effect.gen(function* () {
 			const pinned = browser.openTab("https://mail.example/inbox", true, "Pinned")
 			yield* publish
+			const before = pageOf(browser, pinned)
 			yield* opensTab(views, browser, pinned, "https://docs.example/plan")
 			yield* publishUntil("Peek", () => peeking(browser) !== null)
 			yield* views.play.fire(openInTab, "click", clickWith(true))
 			yield* publishUntil("Peek closed", () => peeking(browser) === null)
 			expect(browser.state().activeTabId).toBe(pinned)
+			// Its own page loads it, history and all: not a new page in its place.
+			expect(pageOf(browser, pinned)).toBe(before)
+			expect(browser.contentsOf(pinned)?.isDestroyed()).toBe(false)
 			expect(
 				views.memory.commands.some(
 					(cmd) =>
@@ -107,11 +111,14 @@ it("closes a tab a link opened on Back, once its page has nothing behind it, and
 			expect(browser.state().activeTabId).toBe(story)
 			browser.runUserAction("GoBack", "Ui")
 			yield* publishUntil("the referrer", () => browser.state().activeTabId === source)
-			expect(tabUrls(browser)).not.toContain("https://story.example/1")
+			yield* publishUntil(
+				"the story's tab closed",
+				() => !tabUrls(browser).includes("https://story.example/1"),
+			)
 		}),
 	))
 
-it("keeps Back to its own profile, and leaves a Pinned tab open", () =>
+it("has no Back to a referrer moved to another profile, nor on a Pinned tab", () =>
 	withBrowserPlay(
 		(views, browser) =>
 			Effect.gen(function* () {
@@ -166,3 +173,54 @@ it("keeps Back to its own profile, and leaves a Pinned tab open", () =>
 		"Memory",
 		{ desktop: { ask: () => Effect.succeed(0) } },
 	))
+
+it("shows the referrer at once, waking no tab in between, and lets a page with a draft ask to stay", () => {
+	let leave = false
+	const questions: Array<string> = []
+	return withBrowserPlay(
+		(views, browser) =>
+			Effect.gen(function* () {
+				const source = browser.openTab("https://news.example/", true, "Today")
+				const behind = browser.openTab("https://behind.example/", false, "Today")
+				yield* publish
+				yield* opensTab(views, browser, source, "https://story.example/draft")
+				yield* publishUntil(
+					"the story's tab",
+					() => shown(browser)?.url === "https://story.example/draft",
+				)
+				const story = browser.state().activeTabId!
+				const asleepBefore = browser.state().tabs.find((tab) => tab.id === behind)?.asleep
+				const selected: Array<TabId | null> = []
+				// The page has a draft: it asks before it goes.
+				views.memory.asking.add(Number(pageOf(browser, story)))
+				browser.runUserAction("GoBack", "Ui")
+				selected.push(browser.state().activeTabId)
+				yield* publishUntil("Leave site?", () => questions.includes("Leave this site?"))
+				yield* publish
+				// Stay: the tab is kept, and shown again for the question.
+				expect(selected).toEqual([source])
+				expect(browser.state().activeTabId).toBe(story)
+				expect(tabUrls(browser)).toContain("https://story.example/draft")
+				leave = true
+				browser.runUserAction("GoBack", "Ui")
+				selected.push(browser.state().activeTabId)
+				yield* publishUntil(
+					"the story's tab closed",
+					() => !tabUrls(browser).includes("https://story.example/draft"),
+				)
+				expect(selected).toEqual([source, source])
+				expect(browser.state().activeTabId).toBe(source)
+				expect(browser.state().tabs.find((tab) => tab.id === behind)?.asleep).toBe(asleepBefore)
+			}),
+		"Memory",
+		{
+			desktop: {
+				ask: (_: unknown, box: { readonly message: string }) =>
+					Effect.sync(() => {
+						questions.push(box.message)
+						return leave ? 0 : 1
+					}),
+			},
+		},
+	)
+})

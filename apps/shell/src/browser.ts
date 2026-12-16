@@ -1240,11 +1240,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				tint: zone === "Favorite" ? tintOf(open) : null,
 				color: open.color,
 				loading: contents?.isLoading() ?? false,
-				canGoBack:
-					backStepOf(
-						open,
-						contents?.canGoBack() ?? (open.history !== null && open.history.index > 0),
-					) !== "None",
+				canGoBack: backStepOf(open, pageCanGoBack(open)) !== "None",
 				canGoForward:
 					contents?.canGoForward() ??
 					(open.history !== null && open.history.index < open.history.entries.length - 1),
@@ -3299,6 +3295,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const openers = new Map<TabId, TabId>()
 
 		/**
+		 * The tabs Back is closing to their referrer (`goBackIn`), by the tab to show as they go: a page that
+		 * asked to stay was shown again for its question, and on Leave its referrer comes back, not the next tab.
+		 */
+		const backingTo = new Map<TabId, TabId>()
+
+		/**
 		 * The tab a link opened this one from, while it is open in the same profile: Back returns there once the
 		 * page has nothing behind it. Never another profile's, so nothing crosses into or out of Private.
 		 */
@@ -3310,6 +3312,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				: undefined
 		}
 
+		/**
+		 * Whether the tab's page has an entry behind it: the live page's word, or, while a woken page is still
+		 * restoring (when it says it has none) or asleep, the history kept for it.
+		 */
+		const pageCanGoBack = (open: OpenTab) =>
+			live(open)?.canGoBack() === true || ((open.committed ?? open.history)?.index ?? 0) > 0
+
 		/** What Back does on the tab (`backStep`): its page's own history, its referrer, or nothing. */
 		const backStepOf = (open: OpenTab, canGoBack: boolean) =>
 			backStep({
@@ -3319,16 +3328,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				inSplit: splitWith(open.id) !== undefined,
 			})
 
-		/** Back on the tab: its page goes back, or the tab closes to the one its link was clicked in. */
-		const goBackIn = (open: OpenTab) => {
-			const contents = live(open)
-			Match.value(backStepOf(open, contents?.canGoBack() ?? false)).pipe(
-				Match.when("History", () => contents?.goBack()),
+		/**
+		 * Back on the tab: its page goes back, or the tab closes to the one its link was clicked in. The referrer
+		 * is shown first, so no other tab is woken in between, and the page may still ask to stay ("Leave
+		 * site?"), as for ⌘W; `reopenable` as `close` has it.
+		 */
+		const goBackIn = (open: OpenTab, reopenable: boolean) => {
+			Match.value(backStepOf(open, pageCanGoBack(open))).pipe(
+				Match.when("History", () => live(open)?.goBack()),
 				Match.when("Referrer", () => {
 					const referrer = referrerOf(open)
 					if (referrer === undefined) return
-					close(open.id, true)
 					select(referrer.id)
+					backingTo.set(open.id, referrer.id)
+					closeAsking(open.id, reopenable)
 				}),
 				Match.when("None", () => undefined),
 				Match.exhaustive,
@@ -4552,6 +4565,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (tearingDown()) return
 			const open = tabs.get(id)
 			if (open === undefined) return
+			// Closed by Back while on screen, after its page asked: its referrer is shown, not the next tab.
+			const back = backingTo.get(id)
+			backingTo.delete(id)
+			if (
+				back !== undefined &&
+				open.profile === profile &&
+				profile.activeTabId === id &&
+				referrerOf(open)?.id === back
+			)
+				select(back)
 			settleClosing(id, true)
 			unloading.get(id)?.interruptUnsafe()
 			unloading.delete(id)
@@ -5875,6 +5898,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						unloading.delete(open.id)
 						resting.delete(open.id)
 						pendingSwitches.delete(open)
+						backingTo.delete(open.id)
 						// The page stays in Chromium: its media goes on there.
 						resumeAt.delete(open.id)
 						if (quitting !== undefined) {
@@ -6321,7 +6345,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				return void peekToTab()
 			closeOverlay()
 			select(source.id)
-			wake(source).page.load(url)
+			// The source's own page, if it is awake, loads it: its history and state go on.
+			const page = live(source) ?? wake(source).page
+			page.load(url)
 		}
 
 		/** The Little Arc whose window has the keyboard, if one does. */
@@ -9308,10 +9334,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const page = tab ?? (shown === undefined ? undefined : wake(shown).page)
 				if (page !== undefined) clearCache(profile, page)
 			},
-			GoBack: (tab) => {
+			GoBack: (tab, reopenable) => {
 				const id = tab === undefined ? undefined : tabIdOf(tab)
 				const open = id === undefined ? undefined : tabs.get(id)
-				if (open !== undefined) goBackIn(open)
+				if (open !== undefined) goBackIn(open, reopenable)
 				else tab?.goBack()
 			},
 			GoForward: (tab) => tab?.goForward(),

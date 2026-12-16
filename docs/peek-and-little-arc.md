@@ -14,7 +14,8 @@ well: WebKit cannot hold a key back from the page, as Chromium can.
 
 **Back to the link's tab.** A Today tab a link opened (a new-tab link, or a page kept from Peek) remembers
 the tab the link was in. Once its page has nothing behind it, Back closes it and shows that tab again, as in
-Arc, and the Back button stays lit for it. Only while that tab is open in the same profile: a tab moved to
+Arc, and the Back button stays lit for it. That tab is shown first, so no other wakes in between, and a page with
+a draft still asks "Leave this site?" as for ⌘W: Stay keeps it, Leave goes back to the link's tab. Only while that tab is open in the same profile: a tab moved to
 another profile is a new tab there, so nothing leads across profiles or into or out of the Private one. A
 Pinned tab, a Favorite and a tab in Split View keep Back to their page's own history.
 
