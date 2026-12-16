@@ -86,7 +86,7 @@ export const nextStepOf = (current: OnboardingStep, facts: OnboardingFacts): Onb
 
 /** What the onboarding offers of Arc: three things to tick, where the sheet has every space and extension. */
 export interface ArcParts {
-	/** Arc's Favorites and every space's pinned tabs. */
+	/** Arc's Favorites, every space's pinned and Today tabs, and its Archive. */
 	readonly tabs: boolean
 	readonly signIns: boolean
 	readonly extensions: boolean
@@ -96,21 +96,29 @@ export interface ArcParts {
 export const leftOf = (parts: ArcParts, library: ArcLibrary): ArcLeft => ({
 	leftFavorites: !parts.tabs,
 	leftSpaces: parts.tabs ? [] : library.spaces.map((space) => space.id),
+	leftArchive: !parts.tabs,
 	leftCookies: !parts.signIns,
 	leftExtensions: parts.extensions ? [] : installableOf(library).map((extension) => extension.id),
 })
 
 const pinnedOf = (library: ArcLibrary) => library.spaces.flatMap((space) => space.pinned)
+const todayOf = (library: ArcLibrary) => library.spaces.flatMap((space) => space.today)
 
-/** Arc's tabs as a few to show: its Favorites first, then what is pinned. */
-export const arcTabsOf = (library: ArcLibrary) => [...library.favorites, ...pinnedOf(library)]
+/** Arc's tabs as a few to show: its Favorites first, then what is pinned, then Today's. */
+export const arcTabsOf = (library: ArcLibrary) => [
+	...library.favorites,
+	...pinnedOf(library),
+	...todayOf(library),
+]
 
-/** What the tabs' row says there is: "12 favorites and 54 pinned tabs". */
+/** What the tabs' row says there is: "12 favorites, 54 pinned tabs and 9 Today tabs". */
 export const tabsLineOf = (library: ArcLibrary) =>
 	listOf(
 		[
 			library.favorites.length > 0 ? plural(library.favorites.length, "favorite", "favorites") : "",
 			pinnedOf(library).length > 0 ? plural(pinnedOf(library).length, "pinned tab", "pinned tabs") : "",
+			todayOf(library).length > 0 ? plural(todayOf(library).length, "Today tab", "Today tabs") : "",
+			library.archived > 0 ? plural(library.archived, "archived tab", "archived tabs") : "",
 		].filter((part) => part !== ""),
 		" and ",
 	)

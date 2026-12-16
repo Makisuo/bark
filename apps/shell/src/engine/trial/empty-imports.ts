@@ -14,6 +14,7 @@ export const emptyImports = {
 		directory: Effect.succeedNone,
 		sidebarFile: Effect.succeedNone,
 		readLibrary: () => Effect.succeed(ArcImport.cases.NotFound.make({})),
+		readArchive: Effect.succeed({ tabs: [], faviconFor: () => null }),
 		importCookies: () => Effect.succeed(0),
 	}),
 	chromium: Layer.succeed(Chromium, {

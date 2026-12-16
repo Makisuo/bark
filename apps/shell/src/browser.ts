@@ -157,13 +157,13 @@ import { popupBounds } from "./extension-popup.ts"
 import { providerTarget, withProviderState } from "./mod-provider.ts"
 import { makeModHost, savedMods } from "./mods.ts"
 import { pageMods, savedBoosts } from "./boosts.ts"
-import { importPlan, spaceHomes, splitSizes } from "./arc.ts"
+import { archiveHomes, importPlan, spaceHomes, splitSizes } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
 import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
 import { Chromium } from "./chromium-import.ts"
 import { ElectronSignIns } from "./electron-sign-ins.ts"
 import { DOCK_ICONS_DIR, dockIconFile } from "./app-icon.ts"
-import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
+import { ARCHIVE_CHECK_MS, ARCHIVE_LIMIT, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { buildMenu } from "./bark-menus.ts"
 import {
 	extensionsPathOf,
@@ -3712,8 +3712,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Adds a saved or imported Favorite or Pinned tab asleep, with the title and icon it came with, until
 		 * it is selected. The first tab of a profile with none is the one it shows, and wakes if it is on screen.
 		 */
-		const addSleepingTab = (owner: Profile, zone: TabZone, page: SleepingTab): TabId => {
-			const open = addTab(owner, zone, page)
+		const addSleepingTab = (owner: Profile, zone: TabZone, page: SleepingTab, index?: number): TabId => {
+			const open = addTab(owner, zone, page, index)
 			if (owner.activeTabId === null && owner === profile) select(open.id)
 			else {
 				if (owner.activeTabId === null) owner.dispatch({ _tag: "Select", id: open.id })
@@ -4923,6 +4923,33 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * profile, in the background, skipping what each already has. Each part that fails is a problem the
 		 * sheet lists; the rest still comes over.
 		 */
+		/**
+		 * Makes Arc's split views of the tabs an import added for them, in Arc's order, at most
+		 * `MAX_SPLIT_TABS` each; a split whose first pane is on screen (in a profile that had no tab) comes on
+		 * screen whole.
+		 */
+		const joinArcSplits = (owner: Profile, added: ReadonlyArray<{ tab: TabId; item: ArcItem }>) => {
+			const panes = new Map<string, Array<{ tab: TabId; share: number | null }>>()
+			for (const { tab, item } of added)
+				if (item.split !== undefined)
+					panes.set(item.split.id, [
+						...(panes.get(item.split.id) ?? []),
+						{ tab, share: item.split.share },
+					])
+			for (const each of panes.values()) {
+				const shown = each.slice(0, MAX_SPLIT_TABS)
+				owner.dispatch({
+					_tag: "Join",
+					split: {
+						id: SplitId.make(randomUUID()),
+						tabs: shown.map(({ tab }) => tab),
+						sizes: splitSizes(shown.map(({ share }) => share)),
+					},
+				})
+			}
+			if (panes.size > 0 && owner === profile) showTabs()
+		}
+
 		const importFromArc = (selection: ArcSelection) => {
 			const scanned = arcImport.progress()
 			if (!Predicate.isTagged(scanned, "Ready") || arcImport.importing() || profile.private) return
@@ -4931,7 +4958,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// another is switched to meanwhile.
 			const target = profile
 			const chosen = library.spaces.filter(
-				(space) => selection.spaceIds.includes(space.id) && space.pinned.length > 0,
+				(space) =>
+					selection.spaceIds.includes(space.id) &&
+					(space.pinned.length > 0 || space.today.length > 0),
 			)
 			const homes = spaceHomes(
 				chosen,
@@ -4960,7 +4989,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					0,
 				) +
 				newSpaces.length * extensionsChosen.length +
-				1
+				1 +
+				(selection.archive ? 1 : 0)
 			let finished = 0
 			const progress = (step: ArcImportStep) =>
 				arcImport.setProgress(ArcImport.cases.Importing.make({ step, finished, total }))
@@ -5055,6 +5085,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				)
 				let favorites = 0
 				let pinned = 0
+				let today = 0
 				// The window closing, or a profile deleted, while the cookies and extensions came over leaves
 				// nowhere to add its tabs.
 				if (!tearingDown()) {
@@ -5064,12 +5095,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					}
 					// Arc's folders come over as folders, each made when its first tab comes.
 					const folders = new Map<string, FolderId>()
-					for (const { space, pinned: items } of plan.spaces) {
+					for (const { space, pinned: items, today: todayItems } of plan.spaces) {
 						const owner = homeOf(space.id)
 						if (!profiles.includes(owner)) continue
-						// Arc's split views come over as splits of the panes that came, in Arc's order.
-						const panes = new Map<string, Array<{ tab: TabId; share: number | null }>>()
-						for (const item of items) {
+						const added = items.map((item) => {
 							const tab = addSleepingTab(owner, "Pinned", item)
 							owner.dispatch({
 								_tag: "SetPinned",
@@ -5077,33 +5106,41 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 									FolderId.make(randomUUID()),
 								),
 							})
-							if (item.split !== undefined)
-								panes.set(item.split.id, [
-									...(panes.get(item.split.id) ?? []),
-									{ tab, share: item.split.share },
-								])
-						}
-						for (const each of panes.values()) {
-							const shown = each.slice(0, MAX_SPLIT_TABS)
-							owner.dispatch({
-								_tag: "Join",
-								split: {
-									id: SplitId.make(randomUUID()),
-									tabs: shown.map(({ tab }) => tab),
-									sizes: splitSizes(shown.map(({ share }) => share)),
-								},
-							})
-						}
-						// A split's first pane may be on screen already (a profile that had no tab): the rest
-						// of the split comes on screen with it.
-						if (panes.size > 0 && owner === profile) showTabs()
+							return { tab, item }
+						})
+						// Today's come after the profile's own, in Arc's order.
+						const todays = todayItems.map((item) => ({
+							tab: addSleepingTab(owner, "Today", item, Infinity),
+							item,
+						}))
+						joinArcSplits(owner, [...added, ...todays])
 						pinned += items.length
+						today += todayItems.length
+					}
+				}
+				let archived = 0
+				if (selection.archive && !tearingDown()) {
+					finished += 1
+					progress("Archive")
+					const { tabs: arcArchived, faviconFor } = yield* arc.readArchive
+					const chosenIds = chosen.map(({ id }) => id)
+					for (const [spaceId, entries] of archiveHomes(arcArchived, library.spaces, chosenIds)) {
+						const owner = spaceId === null ? target : homeOf(spaceId)
+						if (!profiles.includes(owner)) continue
+						archived += yield* archiveStore.bring(
+							owner.id,
+							entries
+								.slice(0, ARCHIVE_LIMIT)
+								.map((entry) => ({ ...entry, favicon: faviconFor(entry.id) })),
+						)
 					}
 				}
 				arcImport.setProgress(
 					ArcImport.cases.Done.make({
 						favorites,
 						pinned,
+						today,
+						archived,
 						profiles: made.size,
 						skipped: plan.skipped,
 						cookies,

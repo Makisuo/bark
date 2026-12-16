@@ -3,7 +3,7 @@
 ## Importing from Arc
 
 File → Import from Arc… (or the palette) opens a sheet over the page, in the same overlay view. It reads
-Arc's sidebar (`StorableSidebar.json`) and its Chromium profile (`User Data/Default`) without changing
+Arc's sidebar (`StorableSidebar.json`), its Archive (`StorableArchiveItems.json`) and its Chromium profile (`User Data/Default`) without changing
 anything in Arc. On a Mac they are in `~/Library/Application Support/Arc`. Arc for Windows is a packaged
 app, so there they are in its package's folder, `%LOCALAPPDATA%\Packages\TheBrowserCompany.Arc_…\LocalCache\Local\Arc`,
 or in `%LOCALAPPDATA%\Arc` for some installs (`arcDirectoriesOf` in `apps/shell/src/places.ts`); its file
@@ -23,6 +23,18 @@ over what is ticked, in this order:
   by default as in Arc, after what is already pinned; URLs a profile already has are skipped, and a folder
   none of whose tabs came over is not made. Cookies (and extensions, where they run) are installed into every target profile.
   Arc's live folders are left out.
+- Each chosen space's Today tabs as Today tabs of the same profile, asleep, after the profile's own and in
+  Arc's order. A space with only Today tabs can be chosen too. A Today tab whose address the profile
+  already has (its pinned tabs included) is skipped, and a Today split comes over as a split. Their time
+  before the Archive counts from the import, not from when Arc last showed them.
+- Arc's Archive, ticked by itself under "Also from Arc": the newest 10,000 of its archived tabs
+  (`ARC_ARCHIVE_LIMIT`), each into the Archive of the profile its space went to (`archiveHomes` in
+  `apps/shell/src/arc.ts`), with when Arc archived it, so they sit among the profile's own by date. Arc's
+  automatically archived tabs count as archived, the ones the user archived as cleared. A tab of a space left
+  unticked stays in Arc; one of a space Arc no longer has, or that Arc did not say, goes to the profile on
+  screen. Bark's Archive keeps 500 tabs a profile ([The Archive](archive.md)), so past that only the newest
+  of the two together stay; an address in both is kept once, as the one archived last. The Archive is read
+  again when the import starts, so the sheet carries only how many there are.
 - Arc's split views come over as splits ([Split View](split-view.md)), in Pinned where Arc pinned them
   and in the folder they were in: their tabs in Arc's pane order, at the widths Arc kept for them
   (`itemWidthFactors`; Arc keeps only the first pane's on a split never resized, and the others share

@@ -3,13 +3,14 @@
  * (`Onboarding.ts`) both say it: what there is a choice about, what a choice sends the shell, and the
  * words for the import under way and done.
  */
-import type { ArcImport, ArcImportStep, ArcLibrary, ArcSelection } from "@bark/protocol"
+import type { ArcImport, ArcImportStep, ArcLibrary, ArcSelection, ArcSpace } from "@bark/protocol"
 
 /** Everything comes along unless it is left behind, so a choice is kept as what was left. */
 export interface ArcLeft {
 	readonly leftFavorites: boolean
 	/** The ids of the spaces left behind. */
 	readonly leftSpaces: ReadonlyArray<string>
+	readonly leftArchive: boolean
 	readonly leftCookies: boolean
 	/** The ids of the extensions left behind. */
 	readonly leftExtensions: ReadonlyArray<string>
@@ -23,15 +24,19 @@ export const installableOf = (library: ArcLibrary) =>
 export const signInsOf = (library: ArcLibrary) =>
 	library.cookies !== null && library.cookies.count > 0 ? library.cookies : null
 
+/** How many tabs a space brings: its pinned tabs and its Today tabs. */
+export const spaceTabsOf = (space: ArcSpace) => space.pinned.length + space.today.length
+
 /**
- * What Import sends: a space with nothing pinned has nothing to bring, ticked or not, nor do cookies Arc
- * does not have or an extension Bark has already.
+ * What Import sends: a space with no tabs has nothing to bring, ticked or not, nor does an Archive Arc
+ * keeps nothing in, cookies Arc does not have or an extension Bark has already.
  */
 export const selectionOf = (left: ArcLeft, library: ArcLibrary): ArcSelection => ({
 	favorites: !left.leftFavorites && library.favorites.length > 0,
 	spaceIds: library.spaces
-		.filter((space) => space.pinned.length > 0 && !left.leftSpaces.includes(space.id))
+		.filter((space) => spaceTabsOf(space) > 0 && !left.leftSpaces.includes(space.id))
 		.map((space) => space.id),
+	archive: !left.leftArchive && library.archived > 0,
 	cookies: !left.leftCookies && signInsOf(library) !== null,
 	extensionIds: installableOf(library)
 		.filter((extension) => !left.leftExtensions.includes(extension.id))
@@ -41,7 +46,8 @@ export const selectionOf = (left: ArcLeft, library: ArcLibrary): ArcSelection =>
 /** Arc is there, with nothing in it that Bark could bring over. */
 export const isEmpty = (library: ArcLibrary) =>
 	library.favorites.length === 0 &&
-	library.spaces.every((space) => space.pinned.length === 0) &&
+	library.spaces.every((space) => spaceTabsOf(space) === 0) &&
+	library.archived === 0 &&
 	signInsOf(library) === null &&
 	installableOf(library).length === 0
 
@@ -49,10 +55,13 @@ const tabCountOf = (selection: ArcSelection, library: ArcLibrary) =>
 	(selection.favorites ? library.favorites.length : 0) +
 	library.spaces
 		.filter((space) => selection.spaceIds.includes(space.id))
-		.reduce((count, space) => count + space.pinned.length, 0)
+		.reduce((count, space) => count + spaceTabsOf(space), 0)
 
 export const isNothing = (selection: ArcSelection, library: ArcLibrary) =>
-	tabCountOf(selection, library) === 0 && !selection.cookies && selection.extensionIds.length === 0
+	tabCountOf(selection, library) === 0 &&
+	!selection.archive &&
+	!selection.cookies &&
+	selection.extensionIds.length === 0
 
 export const numeral = (count: number) => count.toLocaleString("en-US")
 
@@ -63,12 +72,13 @@ export const plural = (count: number, one: string, many: string) =>
 export const listOf = (parts: ReadonlyArray<string>, last: string) =>
 	parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")}${last}${parts.at(-1) ?? ""}`
 
-/** What the cedar button says it will do: "Import 54 Tabs, 4 Extensions & Sign-ins". */
+/** What the cedar button says it will do: "Import 54 Tabs, the Archive, 4 Extensions & Sign-ins". */
 export const importLabelOf = (selection: ArcSelection, library: ArcLibrary) => {
 	const tabs = tabCountOf(selection, library)
 	const extensions = selection.extensionIds.length
 	const parts = [
 		tabs > 0 ? plural(tabs, "Tab", "Tabs") : "",
+		selection.archive ? "the Archive" : "",
 		extensions > 0 ? plural(extensions, "Extension", "Extensions") : "",
 		selection.cookies ? "Sign-ins" : "",
 	].filter((part) => part !== "")
@@ -80,6 +90,7 @@ export const STEP_LINES = {
 	Cookies: "Bringing your sign-ins over…",
 	Extensions: "Installing extensions from the Chrome Web Store…",
 	Tabs: "Opening your tabs…",
+	Archive: "Filing your archived tabs…",
 } satisfies Record<ArcImportStep, string>
 
 export type ArcDone = Extract<ArcImport, { readonly _tag: "Done" }>
@@ -100,6 +111,8 @@ const brought = (count: number, one: string, many: string): ArcBrought => ({
 export const broughtOf = ({
 	favorites,
 	pinned,
+	today,
+	archived,
 	profiles,
 	extensions,
 	cookies,
@@ -107,6 +120,8 @@ export const broughtOf = ({
 	[
 		brought(favorites, "favorite", "favorites"),
 		brought(pinned, "pinned tab", "pinned tabs"),
+		brought(today, "Today tab", "Today tabs"),
+		brought(archived, "archived tab", "archived tabs"),
 		brought(profiles, "new profile", "new profiles"),
 		brought(extensions, "extension", "extensions"),
 		brought(cookies, "cookie", "cookies"),

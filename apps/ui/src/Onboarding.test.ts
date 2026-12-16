@@ -27,9 +27,10 @@ const item = (id: string, title: string): ArcItem => ({
 
 const library: ArcLibrary = {
 	favorites: [item("f1", "Mail")],
-	spaces: [{ id: "work", title: "Work", icon: null, colors: [], pinned: [item("p1", "Docs")] }],
+	spaces: [{ id: "work", title: "Work", icon: null, colors: [], pinned: [item("p1", "Docs")], today: [] }],
 	cookies: { count: 40, sites: 7 },
 	extensions: [{ id: "reader", name: "Dark Reader", icon: null, installed: false }],
+	archived: 0,
 }
 
 const browser = (arcImport: ArcImport | null, defaultBrowser: boolean): BrowserState => ({
@@ -123,6 +124,7 @@ describe("Onboarding", () => {
 						selection: {
 							favorites: true,
 							spaceIds: ["work"],
+							archive: false,
 							cookies: false,
 							extensionIds: ["reader"],
 						},

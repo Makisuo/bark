@@ -58,6 +58,7 @@ export {
 	DEFAULT_ARCHIVE_AFTER,
 } from "./archive.ts"
 export {
+	ARC_ARCHIVE_LIMIT,
 	ArcCookies,
 	ArcExtension,
 	ArcFolder,

@@ -1,0 +1,125 @@
+{
+	"items": [
+		{
+			"sidebarItem": {
+				"id": "a1",
+				"title": null,
+				"childrenIds": [],
+				"createdAt": 800000000.0,
+				"data": {
+					"tab": {
+						"savedURL": "https://example.com/old/work",
+						"savedTitle": "Old work page"
+					}
+				}
+			},
+			"reason": "auto",
+			"archivedAt": 799990000.0,
+			"source": {
+				"space": {
+					"_0": "work"
+				}
+			}
+		},
+		{
+			"sidebarItem": {
+				"id": "a2",
+				"title": null,
+				"childrenIds": [],
+				"createdAt": 800000000.0,
+				"data": {
+					"tab": {
+						"savedURL": "https://example.com/old/home",
+						"savedTitle": "Old home page"
+					}
+				}
+			},
+			"reason": "manual",
+			"archivedAt": 799995000.0,
+			"source": {
+				"space": {
+					"_0": "home"
+				}
+			}
+		},
+		{
+			"sidebarItem": {
+				"id": "a3",
+				"title": null,
+				"childrenIds": [],
+				"createdAt": 800000000.0,
+				"data": {
+					"tab": {
+						"savedURL": "https://example.com/old/elsewhere",
+						"savedTitle": "From a deleted space"
+					}
+				}
+			},
+			"reason": "auto",
+			"archivedAt": 799980000.0,
+			"source": {
+				"space": {
+					"_0": "gone"
+				}
+			}
+		},
+		{
+			"sidebarItem": {
+				"id": "a4",
+				"title": null,
+				"childrenIds": [],
+				"createdAt": 800000000.0,
+				"data": {
+					"tab": {
+						"savedURL": "https://example.com/old/nowhere",
+						"savedTitle": "No space said"
+					}
+				}
+			},
+			"reason": "manual",
+			"archivedAt": 799970000.0
+		},
+		{
+			"sidebarItem": {
+				"id": "a5",
+				"title": null,
+				"childrenIds": [],
+				"createdAt": 800000000.0,
+				"data": {
+					"tab": {
+						"savedURL": "data:text/html,<p>made in place</p>",
+						"savedTitle": "A page made in place"
+					}
+				}
+			},
+			"reason": "auto",
+			"archivedAt": 799999000.0,
+			"source": {
+				"space": {
+					"_0": "work"
+				}
+			}
+		},
+		{
+			"sidebarItem": {
+				"id": "a6",
+				"title": null,
+				"childrenIds": [],
+				"createdAt": 800000000.0,
+				"data": {
+					"tab": {
+						"savedURL": "about:blank",
+						"savedTitle": "Blank"
+					}
+				}
+			},
+			"reason": "manual",
+			"archivedAt": 799999500.0,
+			"source": {
+				"space": {
+					"_0": "work"
+				}
+			}
+		}
+	]
+}

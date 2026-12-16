@@ -10,6 +10,7 @@ import {
 	ArchiveStore,
 	savedArchive,
 	withArchived,
+	withImported,
 	worthKeeping,
 } from "./archive.ts"
 import { Storage } from "./storage.ts"
@@ -62,6 +63,35 @@ describe("withArchived", () => {
 		expect(after).toHaveLength(ARCHIVE_LIMIT)
 		expect(after[0]?.id).toBe("fresh")
 		expect(after.at(-1)?.id).toBe(`e${ARCHIVE_LIMIT - 2}`)
+	})
+})
+
+describe("withImported", () => {
+	const at = (id: string, url: string, archivedAt: number) => ({ ...entry(id, url), archivedAt })
+
+	it("files another browser's tabs among the profile's by when each was archived", () => {
+		const own = [at("own-new", "https://new.example", 30), at("own-old", "https://old.example", 10)]
+		const after = withImported(own, [
+			at("arc-mid", "https://mid.example", 20),
+			at("arc-oldest", "https://x.example", 5),
+		])
+		expect(after.map(({ id }) => id)).toEqual(["own-new", "arc-mid", "own-old", "arc-oldest"])
+	})
+
+	it("keeps an address in both once, as the one archived last", () => {
+		const own = [at("own", "https://a.example", 10)]
+		expect(withImported(own, [at("arc", "https://a.example", 20)]).map(({ id }) => id)).toEqual(["arc"])
+		expect(withImported(own, [at("arc", "https://a.example", 5)]).map(({ id }) => id)).toEqual(["own"])
+	})
+
+	it("keeps the newest when there are more than the Archive holds", () => {
+		const imported = Array.from({ length: ARCHIVE_LIMIT + 20 }, (_, n) =>
+			at(`i${n}`, `https://${n}.example`, n),
+		)
+		const after = withImported([], imported)
+		expect(after).toHaveLength(ARCHIVE_LIMIT)
+		expect(after[0]?.id).toBe(`i${ARCHIVE_LIMIT + 19}`)
+		expect(after.at(-1)?.id).toBe("i20")
 	})
 })
 
@@ -162,5 +192,41 @@ describe("ArchiveStore", () => {
 		expect(Option.getOrUndefined(taken)?.url).toBe("https://a.example")
 		expect(Option.isNone(again)).toBe(true)
 		expect(left.tabs).toEqual([])
+	})
+
+	it("brings another browser's archived tabs in by their own times, and says how many it kept", async () => {
+		const [kept, tabs] = await withStore((store, _storage, directory) =>
+			Effect.gen(function* () {
+				yield* store.open(profile, directory)
+				yield* store.add(
+					profile,
+					[{ url: "https://own.example", title: "Own", favicon: null }],
+					"Archived",
+				)
+				const kept = yield* store.bring(profile, [
+					{
+						url: "https://arc.example",
+						title: "Arc",
+						favicon: "data:,",
+						archivedAt: 500,
+						reason: "Cleared",
+					},
+					{
+						url: "https://own.example",
+						title: "Older",
+						favicon: null,
+						archivedAt: 1,
+						reason: "Archived",
+					},
+					{ url: "about:blank", title: "", favicon: null, archivedAt: 600, reason: "Archived" },
+				])
+				return [kept, store.of(profile).tabs] as const
+			}),
+		)
+		expect(kept).toBe(1)
+		expect(tabs).toMatchObject([
+			{ url: "https://own.example", title: "Own", archivedAt: 1_000_000 },
+			{ url: "https://arc.example", title: "Arc", favicon: null, archivedAt: 500, reason: "Cleared" },
+		])
 	})
 })

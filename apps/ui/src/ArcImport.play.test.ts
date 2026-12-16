@@ -2,7 +2,7 @@ import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
-import { ARC_SPLITS, arcFrom } from "../../shell/src/engine/trial/arc-fixture.ts"
+import { ARC_SPLITS, ARC_TODAY, arcFrom } from "../../shell/src/engine/trial/arc-fixture.ts"
 import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
 
 it("imports Arc's pinned split views as splits at Arc's widths, and its file and extension pages", () =>
@@ -63,7 +63,13 @@ it("wakes every pane of an imported split that lands on screen in a profile with
 				yield* publishUntil("Arc's library", () => browser.state().arcImport?._tag === "Ready")
 				browser.run({
 					_tag: "ImportFromArc",
-					selection: { favorites: false, spaceIds: ["work"], cookies: false, extensionIds: [] },
+					selection: {
+						favorites: false,
+						spaceIds: ["work"],
+						archive: false,
+						cookies: false,
+						extensionIds: [],
+					},
 				})
 				yield* publishUntil("the import", () => browser.state().arcImport?._tag === "Done")
 				const state = browser.state()
@@ -76,4 +82,84 @@ it("wakes every pane of an imported split that lands on screen in a profile with
 			}),
 		"Memory",
 		{ services: { arc: arcFrom(ARC_SPLITS) } },
+	))
+
+it("imports Arc's Today tabs after the profile's own, a Today split as a split, and its Archive by space", () =>
+	withBrowserPlay(
+		({ app, play }, browser) =>
+			Effect.gen(function* () {
+				const own = browser
+					.state()
+					.tabs.filter((tab) => tab.zone === "Today")
+					.map((tab) => tab.id)
+				browser.runUserAction("ImportFromArc", "Ui")
+				yield* publishUntil("Arc's library", () => browser.state().arcImport?._tag === "Ready")
+				yield* play
+					.expect(HtmlLocator.role("button", { name: /^Archive/ }))
+					.toHaveAttribute("aria-pressed", "true")
+				yield* play.click(HtmlLocator.role("button", { name: /^Import 7 Tabs & the Archive/ }))
+				yield* publishUntil("the import", () => browser.state().arcImport?._tag === "Done")
+				// Work goes to the profile on screen, Home to a new one; Work's Today copy of its pinned Board is
+				// skipped, and the blob: tab never came.
+				expect(browser.state().arcImport).toMatchObject({
+					pinned: 1,
+					today: 5,
+					archived: 4,
+					profiles: 1,
+					skipped: 1,
+				})
+				const state = browser.state()
+				const today = state.tabs.filter((tab) => tab.zone === "Today")
+				expect(today.slice(0, own.length).map((tab) => tab.id)).toEqual(own)
+				expect(today.slice(own.length).map((tab) => [tab.url, tab.asleep])).toEqual([
+					["https://example.com/standup", true],
+					["https://example.com/review/42", true],
+					["https://example.com/design", true],
+					["https://example.com/spec", true],
+				])
+				const urlOf = (id: string) => state.tabs.find((tab) => tab.id === id)?.url
+				expect(
+					state.splits.map(({ tabs, sizes }) => [
+						tabs.map(urlOf),
+						sizes.map((size) => Number(size.toFixed(2))),
+					]),
+				).toEqual([
+					[
+						["https://example.com/design", "https://example.com/spec"],
+						[0.6, 0.4],
+					],
+				])
+				// The profile on screen has Work's archived tab and those of no space Arc still has; Home's went
+				// with Home.
+				browser.runUserAction("ShowArchive", "Ui")
+				yield* publishUntil("the Archive", () => browser.state().archive.tabs.length > 0)
+				expect(browser.state().archive.tabs.map(({ url, reason }) => [url, reason])).toEqual([
+					["https://example.com/old/work", "Archived"],
+					["https://example.com/old/elsewhere", "Archived"],
+					["https://example.com/old/nowhere", "Cleared"],
+				])
+				yield* app.expect(HtmlLocator.role("button", { name: "Standup notes" })).toExist()
+			}),
+		"Memory",
+		{ services: { arc: arcFrom(ARC_TODAY.sidebar, ARC_TODAY.archive) } },
+	))
+
+it("leaves Arc's Archive in Arc when its card is unticked", () =>
+	withBrowserPlay(
+		({ play }, browser) =>
+			Effect.gen(function* () {
+				browser.runUserAction("ImportFromArc", "Ui")
+				yield* publishUntil("Arc's library", () => browser.state().arcImport?._tag === "Ready")
+				const archive = HtmlLocator.role("button", { name: /^Archive/ })
+				yield* play.click(archive)
+				yield* play.expect(archive).toHaveAttribute("aria-pressed", "false")
+				yield* play.click(HtmlLocator.role("button", { name: /^Import 7 Tabs(?! &)/ }))
+				yield* publishUntil("the import", () => browser.state().arcImport?._tag === "Done")
+				expect(browser.state().arcImport).toMatchObject({ today: 5, archived: 0 })
+				browser.runUserAction("ShowArchive", "Ui")
+				yield* publish
+				expect(browser.state().archive.tabs).toEqual([])
+			}),
+		"Memory",
+		{ services: { arc: arcFrom(ARC_TODAY.sidebar, ARC_TODAY.archive) } },
 	))

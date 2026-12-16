@@ -71,6 +71,22 @@ export const withArchived = (
 	return [...fresh, ...tabs.filter(({ url }) => !urls.has(url))].slice(0, ARCHIVE_LIMIT)
 }
 
+/**
+ * The Archive with tabs archived elsewhere (another browser's) among its own, newest first by when each
+ * was archived. A URL in both is kept once, as the one archived last; past `ARCHIVE_LIMIT` the oldest go.
+ */
+export const withImported = (
+	tabs: ReadonlyArray<ArchivedTab>,
+	imported: ReadonlyArray<ArchivedTab>,
+): Array<ArchivedTab> => {
+	const latest = new Map<string, ArchivedTab>()
+	for (const tab of [...tabs, ...imported]) {
+		const known = latest.get(tab.url)
+		if (known === undefined || tab.archivedAt > known.archivedAt) latest.set(tab.url, tab)
+	}
+	return [...latest.values()].toSorted((a, b) => b.archivedAt - a.archivedAt).slice(0, ARCHIVE_LIMIT)
+}
+
 /** A page with no icon of its own can report the empty `data:,`, which would draw as a broken image. */
 export const iconWorthKeeping = (favicon: string | null) =>
 	favicon === null || favicon === "data:," ? null : favicon
@@ -167,6 +183,31 @@ export class ArchiveStore extends Context.Service<ArchiveStore>()("bark/ArchiveS
 					tabs: withArchived(archive.tabs, added),
 				}))
 			}),
+			/**
+			 * Puts tabs archived in another browser among the profile's, by when each was archived, and says
+			 * how many of them it kept: none already there as newer, nor past the Archive's limit.
+			 */
+			bring: (
+				profile: ProfileId,
+				tabs: ReadonlyArray<
+					ArchivingTab & { readonly archivedAt: number; readonly reason: ArchiveReason }
+				>,
+			) =>
+				Effect.suspend(() => {
+					const imported = tabs.filter(worthKeeping).map((tab): ArchivedTab => ({
+						...tab,
+						favicon: iconWorthKeeping(tab.favicon),
+						id: ArchivedTabId.make(randomUUID()),
+					}))
+					if (imported.length === 0 || !archives.has(profile)) return Effect.succeed(0)
+					const ids = new Set(imported.map(({ id }) => id))
+					let kept = 0
+					return change(profile, (archive) => {
+						const next = withImported(archive.tabs, imported)
+						kept = next.filter(({ id }) => ids.has(id)).length
+						return { ...archive, tabs: next }
+					}).pipe(Effect.map(() => kept))
+				}),
 			/** Takes the tab out of the Archive to be restored, if it is there. */
 			take: (profile: ProfileId, id: ArchivedTabId) =>
 				Effect.suspend(() => {

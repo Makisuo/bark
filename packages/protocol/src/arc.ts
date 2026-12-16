@@ -54,6 +54,8 @@ export const ArcSpace = Schema.Struct({
 	/** Its theme's colors as `#rrggbb`, one for a flat theme and more for a gradient; may be empty. */
 	colors: Schema.Array(Schema.String),
 	pinned: Schema.Array(ArcItem),
+	/** Its Today tabs (Arc's "unpinned" container), which come over as Today tabs with its pinned ones. */
+	today: Schema.Array(ArcItem),
 })
 export type ArcSpace = typeof ArcSpace.Type
 
@@ -80,10 +82,18 @@ export const ArcLibrary = Schema.Struct({
 	/** Arc's cookies, or `null` when it has none Bark could read. Reading their values asks the Keychain. */
 	cookies: Schema.NullOr(ArcCookies),
 	extensions: Schema.Array(ArcExtension),
+	/**
+	 * How many of Arc's archived tabs could come over (the newest `ARC_ARCHIVE_LIMIT`). The tabs themselves
+	 * stay with the shell, which reads them again when they are brought, so the state stays small.
+	 */
+	archived: Schema.Int,
 })
 export type ArcLibrary = typeof ArcLibrary.Type
 
-export const ArcImportStep = Schema.Literals(["Cookies", "Extensions", "Tabs"])
+/** The most of Arc's archived tabs an import reads, the newest first: as many as Cra's Archive keeps. */
+export const ARC_ARCHIVE_LIMIT = 10_000
+
+export const ArcImportStep = Schema.Literals(["Cookies", "Extensions", "Tabs", "Archive"])
 export type ArcImportStep = typeof ArcImportStep.Type
 
 /**
@@ -97,7 +107,7 @@ export const ArcImport = Schema.TaggedUnion({
 	Ready: { library: ArcLibrary },
 	/**
 	 * Bringing it over, in order: cookies (macOS may be asking for the Keychain meanwhile), extensions
-	 * one by one from the Web Store, then tabs. `finished` of `total` steps are done, one per extension.
+	 * one by one from the Web Store, then tabs, then the Archive. `finished` of `total` steps are done, one per extension.
 	 */
 	Importing: { step: ArcImportStep, finished: Schema.Int, total: Schema.Int },
 	/**
@@ -109,6 +119,9 @@ export const ArcImport = Schema.TaggedUnion({
 	Done: {
 		favorites: Schema.Int,
 		pinned: Schema.Int,
+		today: Schema.Int,
+		/** How many of Arc's archived tabs went into a profile's Archive. */
+		archived: Schema.Int,
 		profiles: Schema.Int,
 		skipped: Schema.Int,
 		cookies: Schema.Int,
@@ -118,11 +131,12 @@ export const ArcImport = Schema.TaggedUnion({
 })
 export type ArcImport = typeof ArcImport.Type
 
-/** What the user chose in the sheet: the Favorites or not, the spaces whose pinned tabs to bring, the
- * cookies or not, and the extensions to install. */
+/** What the user chose in the sheet: the Favorites or not, the spaces whose pinned and Today tabs to
+ * bring, Arc's Archive or not, the cookies or not, and the extensions to install. */
 export const ArcSelection = Schema.Struct({
 	favorites: Schema.Boolean,
 	spaceIds: Schema.Array(Schema.String),
+	archive: Schema.Boolean,
 	cookies: Schema.Boolean,
 	extensionIds: Schema.Array(Schema.String),
 })

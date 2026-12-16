@@ -38,6 +38,7 @@ import {
 	plural,
 	selectionOf,
 	signInsOf,
+	spaceTabsOf,
 	skippedLineOf,
 	STEP_LINES,
 } from "./arc-library.ts"
@@ -64,6 +65,7 @@ const ArcImportMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState },
 	ClickedFavorites: {},
 	ClickedSpace: { id: Schema.String },
+	ClickedArchive: {},
 	ClickedSignIns: {},
 	ClickedExtensions: {},
 	ClickedExtension: { id: Schema.String },
@@ -86,8 +88,9 @@ const ArcImportModel = Schema.Struct({
 	leaving: Schema.NullOr(BrowserState),
 	/** Everything comes along unless it is unticked, so the sheet keeps what was: whether the Favorites were, */
 	leftFavorites: Schema.Boolean,
-	/** and the ids of the spaces that were. */
+	/** the ids of the spaces that were, whether the Archive was, */
 	leftSpaces: Schema.Array(Schema.String),
+	leftArchive: Schema.Boolean,
 	/** whether the sign-ins were, and the ids of the extensions that were. */
 	leftCookies: Schema.Boolean,
 	leftExtensions: Schema.Array(Schema.String),
@@ -170,12 +173,13 @@ const glowOf = (model: ArcImportModel, library: ArcLibrary | null) => {
 		library === null
 			? []
 			: library.spaces
-					.filter((space) => space.pinned.length > 0 && !model.leftSpaces.includes(space.id))
+					.filter((space) => spaceTabsOf(space) > 0 && !model.leftSpaces.includes(space.id))
 					.flatMap((space) => space.colors.filter((color) => HEX_COLOR.test(color)).slice(0, 2))
 	return [...new Set(chosen), ...BARK_COLORS].slice(0, 4)
 }
 
 const SIGN_IN_COLORS = ["#2f8f7b", "#8fd0a2"] as const
+const ARCHIVE_COLORS = ["#8a6d4b", "#d2b48c"] as const
 const EXTENSION_COLORS = ["#5867d8", "#a48df0"] as const
 
 const FAVORITE_TILES = 12
@@ -203,7 +207,7 @@ const FavoritesCard = (h: H, model: ArcImportModel, favorites: ReadonlyArray<Arc
 		)
 
 const SpaceCard = (h: H, model: ArcImportModel, space: ArcSpace) => {
-	const empty = space.pinned.length === 0
+	const empty = spaceTabsOf(space) === 0
 	const colors = colorsOf(space)
 	const folders = folderCountOf(space)
 	const paper = colors.ink === DARK_INK ? "white" : "black"
@@ -233,17 +237,49 @@ const SpaceCard = (h: H, model: ArcImportModel, space: ArcSpace) => {
 						.class("arc-card-meta")
 						.children(
 							empty
-								? "Nothing pinned"
+								? "No tabs"
 								: [
-										plural(space.pinned.length, "pinned tab", "pinned tabs"),
-										folders > 0 && ` · ${plural(folders, "folder", "folders")}`,
-									],
+										space.pinned.length > 0
+											? plural(space.pinned.length, "pinned tab", "pinned tabs")
+											: "",
+										folders > 0 ? plural(folders, "folder", "folders") : "",
+										space.today.length > 0
+											? plural(space.today.length, "Today tab", "Today tabs")
+											: "",
+									]
+										.filter((part) => part !== "")
+										.join(" · "),
 						),
 				),
-			Tiles(h, space.pinned, SPACE_TILES, "arc"),
+			Tiles(h, [...space.pinned, ...space.today], SPACE_TILES, "arc"),
 			Tick(h),
 		)
 }
+
+/** Arc's Archive: its archived tabs, which go to the Archive of the profile their space goes to. */
+const ArchiveCard = (h: H, model: ArcImportModel, archived: number) =>
+	tinted(
+		h.button
+			.key("archive")
+			.class("arc-card arc-archive")
+			.attrs({ type: "button", "aria-pressed": String(!model.leftArchive) }),
+		ARCHIVE_COLORS,
+	)
+		.on("click", ArcImportMessage.ClickedArchive())
+		.children(
+			h.span.class("arc-swatch").children(Icon(h, "archive")),
+			h.span
+				.class("arc-card-text")
+				.children(
+					h.span.class("arc-card-title").children("Archive"),
+					h.span
+						.class("arc-card-meta")
+						.children(
+							`${plural(archived, "archived tab", "archived tabs")}, to find again later`,
+						),
+				),
+			Tick(h),
+		)
 
 const SignInsCard = (h: H, model: ArcImportModel, sites: number) =>
 	tinted(
@@ -380,8 +416,9 @@ const Ready = (h: H, model: ArcImportModel, library: ArcLibrary) => {
 				library.favorites.length > 0 && FavoritesCard(h, model, library.favorites),
 				library.spaces.length > 0 && h.h2.key("spaces").class("arc-label").children("Spaces"),
 				library.spaces.map((space) => SpaceCard(h, model, space)),
-				(signIns !== null || library.extensions.length > 0) &&
+				(library.archived > 0 || signIns !== null || library.extensions.length > 0) &&
 					h.h2.key("profile").class("arc-label").children("Also from Arc"),
+				library.archived > 0 && ArchiveCard(h, model, library.archived),
 				signIns !== null && SignInsCard(h, model, signIns.sites),
 				library.extensions.length > 0 && ExtensionsCard(h, model, library.extensions),
 			),
@@ -547,6 +584,7 @@ const changedBrowserState = ArcImportDef.update("ChangedBrowserState", ($, { sta
 			leaving: null,
 			leftFavorites: false,
 			leftSpaces: [],
+			leftArchive: false,
 			leftCookies: false,
 			leftExtensions: [],
 			importing: false,
@@ -578,6 +616,7 @@ const ArcImportNoDeps = ArcImportDef.make({
 		leaving: null,
 		leftFavorites: false,
 		leftSpaces: [],
+		leftArchive: false,
 		leftCookies: false,
 		leftExtensions: [],
 		importing: false,
@@ -592,6 +631,7 @@ const ArcImportNoDeps = ArcImportDef.make({
 						leftSpaces: (left) =>
 							left.includes(id) ? left.filter((each) => each !== id) : [...left, id],
 					}),
+		ClickedArchive: ($) => ($.model.importing ? $.model : $.evolve({ leftArchive: (left) => !left })),
 		ClickedSignIns: ($) => ($.model.importing ? $.model : $.evolve({ leftCookies: (left) => !left })),
 		ClickedExtensions: ($) => {
 			const library = libraryOf($.model.browser)

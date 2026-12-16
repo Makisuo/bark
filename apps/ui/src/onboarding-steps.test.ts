@@ -31,22 +31,26 @@ const library: ArcLibrary = {
 			icon: null,
 			colors: [],
 			pinned: [item("p1", "Docs"), item("p2", "Board")],
+			today: [],
 		},
-		{ id: "bare", title: "Bare", icon: null, colors: [], pinned: [] },
+		{ id: "bare", title: "Bare", icon: null, colors: [], pinned: [], today: [] },
 	],
 	cookies: { count: 40, sites: 7 },
 	extensions: [
 		{ id: "reader", name: "Dark Reader", icon: null, installed: false },
 		{ id: "vault", name: "Bitwarden", icon: null, installed: true },
 	],
+	archived: 25,
 }
 
-const nothing: ArcLibrary = { favorites: [], spaces: [], cookies: null, extensions: [] }
+const nothing: ArcLibrary = { favorites: [], spaces: [], cookies: null, extensions: [], archived: 0 }
 
 const done = (counts: Partial<ArcDone>): ArcDone => ({
 	_tag: "Done",
 	favorites: 0,
 	pinned: 0,
+	today: 0,
+	archived: 0,
 	profiles: 0,
 	skipped: 0,
 	cookies: 0,
@@ -124,10 +128,11 @@ describe("what the Arc step brings", () => {
 		expect(selection).toEqual({
 			favorites: true,
 			spaceIds: ["work"],
+			archive: true,
 			cookies: true,
 			extensionIds: ["reader"],
 		})
-		expect(importLabelOf(selection, library)).toBe("Import 3 Tabs, 1 Extension & Sign-ins")
+		expect(importLabelOf(selection, library)).toBe("Import 3 Tabs, the Archive, 1 Extension & Sign-ins")
 	})
 
 	it("leaves the Favorites and every space behind with the tabs", () => {
@@ -135,13 +140,19 @@ describe("what the Arc step brings", () => {
 			leftOf({ tabs: false, signIns: true, extensions: false }, library),
 			library,
 		)
-		expect(selection).toEqual({ favorites: false, spaceIds: [], cookies: true, extensionIds: [] })
+		expect(selection).toEqual({
+			favorites: false,
+			spaceIds: [],
+			archive: false,
+			cookies: true,
+			extensionIds: [],
+		})
 		expect(importLabelOf(selection, library)).toBe("Import Sign-ins")
 	})
 
 	it("says how many tabs there are, Favorites first", () => {
-		expect(tabsLineOf(library)).toBe("1 favorite and 2 pinned tabs")
-		expect(tabsLineOf({ ...library, favorites: [] })).toBe("2 pinned tabs")
+		expect(tabsLineOf(library)).toBe("1 favorite, 2 pinned tabs and 25 archived tabs")
+		expect(tabsLineOf({ ...library, favorites: [], archived: 0 })).toBe("2 pinned tabs")
 		expect(arcTabsOf(library).map(({ id }) => id)).toEqual(["f1", "p1", "p2"])
 	})
 })
