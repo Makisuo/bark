@@ -44,7 +44,8 @@ it("narrows to this profile's tabs with % and Tab, and leaves them with Escape",
 		{ pins: 3 },
 	))
 
-it("moves the highlight with ⌃J", () =>
+// ⌃J is Arc's on macOS alone: elsewhere Ctrl+letters are the app's own shortcuts (`palette-keys.ts`).
+it.runIf(process.platform === "darwin")("moves the highlight with ⌃J", () =>
 	runeFlow(
 		(flow) =>
 			Effect.gen(function* () {
@@ -64,7 +65,8 @@ it("moves the highlight with ⌃J", () =>
 				flow.capture("03-ctrl-j-moves")
 			}),
 		{ pins: 3 },
-	))
+	),
+)
 
 it("searches a site in its colour after its keyword and Tab", () =>
 	runeFlow(
