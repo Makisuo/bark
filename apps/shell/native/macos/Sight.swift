@@ -22,7 +22,13 @@ enum Sight {
   /// The `Sight` event's fields for `window`: whether it is on screen, whether Bark is hidden, its frame,
   /// the windows in front of it (front last), and the displays' frames.
   static func of(_ window: NSWindow) -> Object {
-    let number = CGWindowID(window.windowNumber)
+    // A window the window server has no number for yet (never ordered in) or any more is off screen.
+    guard window.windowNumber > 0, let number = CGWindowID(exactly: window.windowNumber) else {
+      return [
+        "onScreen": false, "hidden": NSApp.isHidden || hiding, "frame": rect(.zero), "inFront": [],
+        "displays": [],
+      ]
+    }
     let pid = Int(ProcessInfo.processInfo.processIdentifier)
     let own = (CGWindowListCopyWindowInfo([.optionIncludingWindow], number) as? [Object])?.first
     let above = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], number) as? [Object] ?? []
@@ -71,6 +77,8 @@ enum PictureInPictureCycle {
     ) { note in
       guard let window = note.object as? NSWindow, !isBarks(window), isPictureInPicture(window)
       else { return }
+      // The two are exclusive: AppKit refuses a window with both.
+      window.collectionBehavior.remove(.participatesInCycle)
       window.collectionBehavior.insert(.ignoresCycle)
       window.isExcludedFromWindowsMenu = true
     }

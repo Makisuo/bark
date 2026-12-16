@@ -156,6 +156,29 @@ it("keeps the video in its page when Bark is hidden with ⌘H", () =>
 		macOS,
 	))
 
+it("stops looking once Bark is back, and floats the video when the window server never answers", () =>
+	withBrowserPlay(
+		({ memory }, browser) =>
+			Effect.gen(function* () {
+				const pages = videoPages(memory)
+				const { page, window } = yield* playingVideo(memory, browser)
+				yield* leaveBark(memory, window)
+				// Back in Bark before the next look: no more looks, nothing floats.
+				memory.emit({ _tag: "Key", id: window, active: true })
+				yield* publish
+				yield* TestClock.adjust("6 seconds")
+				expect(looks(memory, window)).toBe(1)
+				expect(pages.floated()).toBe(0)
+				// Left again, and the look goes unanswered: the window is taken to be out of sight.
+				yield* leaveBark(memory, window)
+				expect(looks(memory, window)).toBe(2)
+				yield* TestClock.adjust("1 second")
+				yield* publishUntil("the video floating", () => pages.floated(page) === 1)
+			}),
+		"Memory",
+		macOS,
+	))
+
 // A minimized window is out of sight.
 it("floats the video of a window sent to the Dock, and takes it back on return", () =>
 	withBrowserPlay(
@@ -215,7 +238,7 @@ it("keeps one video in Picture in Picture across engines, and leaves Chromium's 
 						_tag: "Message",
 						id: pageOf(browser, id),
 						channel: Channel.frameMedia,
-						payload: { lasting: true, pictureInPicture },
+						payload: { frame: "player", lasting: true, pictureInPicture },
 					})
 				floats(film, true)
 				yield* publish
