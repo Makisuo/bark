@@ -6314,17 +6314,19 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					},
 				)
 				.pipe(Scope.provide(scope))
+			// Whether Pinned had anything in it at the last change. It starts empty, so restoring the tabs at
+			// launch keeps a saved fold.
+			let hadPinned = false
 			const store = makeBrowserStore((changes) => {
 				settlePins(owner)
-				// The last pin gone, Pinned is no longer folded: the next one pinned shows.
-				if (
-					changes.pinsBefore !== undefined &&
-					owner.pinnedCollapsed &&
-					store.state.pinnedTree.length === 0
-				) {
+				// Pinned emptied, by any way out (Today, Favorites, the Archive, a folder deleted), is no longer
+				// folded: the next one pinned shows.
+				const hasPinned = store.state.pinnedTree.length > 0
+				if (hadPinned && !hasPinned && owner.pinnedCollapsed) {
 					owner.pinnedCollapsed = false
 					saveProfiles()
 				}
+				hadPinned = hasPinned
 				tabPersistence.changed(owner, changes)
 				publish()
 			})

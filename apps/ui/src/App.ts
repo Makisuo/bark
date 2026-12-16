@@ -463,11 +463,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	const headerSlot = collapsed ? pinOnHeader : topOfPinned
 	// A tab already pinned has nothing to gain there: carried over the folded name it lands nowhere.
 	const carried = model.dragging?._tag === "Tab" ? model.dragging.id : null
-	const carriesPin =
-		collapsed &&
-		carried !== null &&
-		model.browser?.tabs.some((tab) => tab.id === carried && tab.zone === "Pinned")
-	const takesPin = !carriesPin
+	const takesPin = !(collapsed && carried !== null && pinned.some((tab) => tab.id === carried))
 	// Collapsed Pinned is one place to drop: its open tab takes a drop as its header does, and shows no
 	// line for it.
 	const openPinned = collapsed
@@ -551,7 +547,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 						)
 						// A folder has nothing to gain on a collapsed name: only a tab is pinned there.
 						.dropTarget({
-							accepts: collapsed ? [TAB_DRAG] : [TAB_DRAG, FOLDER_DRAG],
+							accepts: collapsed ? (takesPin ? [TAB_DRAG] : []) : [TAB_DRAG, FOLDER_DRAG],
 							dropEffect: "move",
 						})
 						.on("dragover", () =>

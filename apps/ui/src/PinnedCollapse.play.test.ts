@@ -5,7 +5,7 @@
  */
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import { Effect } from "effect"
+import { Effect, Exit } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { TAB_DRAG } from "./SplitDrop.ts"
@@ -112,6 +112,14 @@ it("lets the fold go with the last pin, so the next one pinned shows", () =>
 			browser.run({ _tag: "MoveTab", id: only, zone: "Today", index: 0 })
 			yield* publish
 			expect(collapsedOf(browser)).toBe(false)
+			// Out to Favorites, it goes too.
+			browser.run({ _tag: "MoveTab", id: only, zone: "Pinned", index: 0 })
+			yield* publish
+			yield* clickHeader(app)
+			expect(collapsedOf(browser)).toBe(true)
+			browser.run({ _tag: "MoveTab", id: only, zone: "Favorite", index: 0 })
+			yield* publish
+			expect(collapsedOf(browser)).toBe(false)
 			browser.openTab("https://mail.example/", false, "Pinned")
 			yield* publish
 			yield* app.expect(header).toHaveAttribute("aria-expanded", "true")
@@ -137,11 +145,11 @@ it("leaves the open pinned tab where it is when it is carried over the folded na
 			yield* app.expect(Locator.attr("class", "profile-header collapsed drop-pin")).toBeAbsent()
 			yield* app.drop(open, { data: { [TAB_DRAG]: first } })
 			yield* publish
-			// Let go on the folded name, it lands nowhere either.
+			// The folded name does not take it at all.
 			yield* app.fire(open, "dragstart")
 			yield* publish
-			yield* app.drop(header, { data: { [TAB_DRAG]: first } })
-			yield* app.expectIgnored()
+			const refused = yield* Effect.exit(app.drop(header, { data: { [TAB_DRAG]: first } }))
+			expect(Exit.isFailure(refused) && String(refused.cause)).toContain("accepts")
 			yield* publish
 			expect(
 				browser
