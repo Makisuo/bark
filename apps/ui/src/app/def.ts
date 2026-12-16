@@ -204,6 +204,8 @@ export const AppModel = Schema.Struct({
 	 * drag has gone over to another profile, whose picks they are not.
 	 */
 	dragPicks: Schema.Array(TabId),
+	/** The profile a dragged tab came from: its icon takes no drop, and its tabs fold only with their own. */
+	dragFrom: Schema.NullOr(ProfileId),
 	/** The sidebar edge a dragged tab is held at, which goes to the profile beside it after `EDGE_HOLD_MS`. */
 	edgeHold: Schema.NullOr(Schema.Literals(["Previous", "Next"])),
 	/** The profile's icon a dragged tab is over, which lights to say a drop there moves it. */

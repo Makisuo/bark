@@ -202,6 +202,8 @@ export interface Pane {
 	readonly splits: ReadonlyArray<Split>
 	/** The tabs picked with ⌘/⇧-click, in the active pane, drawn lit as the open one is. */
 	readonly picks: ReadonlyArray<TabId>
+	/** Whether the tab being dragged folds onto a Pinned tab it is held over (`slotOnPinnedTab`). */
+	readonly folds: boolean
 }
 
 /**
@@ -302,17 +304,13 @@ export const PinnedTabRow = (
 	pane: Pane,
 ) => {
 	const drop = pinnedDropClass(pane.dropSlot, folder, index, index === count - 1, tab.id)
-	const folds = !carriesPicks(pane)
+	const folds = pane.folds
 	return keptPinned(tab.id, tab, [...rowDeps(tab, pane, drop, index), folder, pane.dragging, folds], () =>
 		TabRowOf(h, tab, pane, drop, (box) =>
 			slotOnPinnedTab(tab, folder, index, fractionOf(box), pane.dragging, folds),
 		),
 	)
 }
-
-/** Whether the drag carries several picked tabs, which go in a row rather than folding into a folder. */
-const carriesPicks = (pane: Pane) =>
-	pane.dragging?._tag === "Tab" && pane.picks.length > 1 && pane.picks.includes(pane.dragging.id)
 
 const TabRowOf = (h: H, tab: Tab, pane: Pane, drop: string | false, slotAt: (box: Box) => DropSlot) =>
 	DraggableTab(

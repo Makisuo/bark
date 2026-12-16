@@ -281,6 +281,7 @@ const dropped = AppDef.update("Dropped", ($, { item, slot }) => {
 		dragging: null,
 		dropSlot: null,
 		dragPicks: [],
+		dragFrom: null,
 		edgeHold: null,
 		dropProfile: null,
 	})
@@ -415,6 +416,8 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		driving: model.browser?.agent.driving ?? [],
 		splits: model.browser?.splits ?? [],
 		picks: active ? model.picks.ids : [],
+		// One tab dragged within its own profile folds onto another; picks, or a tab from elsewhere, land beside.
+		folds: model.dragPicks.length < 2 && model.dragFrom === profile.id,
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
 	// The profile's name, just above Pinned, takes a drop as the top of Pinned: a tab carried up past the
@@ -728,9 +731,9 @@ const Sidebar = (h: H, model: AppModel) => {
 									model.dropProfile === each.id,
 									// Nothing goes into or out of the Private profile.
 									dragsTab &&
-										index !== activeIndex &&
+										each.id !== model.dragFrom &&
 										!each.private &&
-										profiles[activeIndex]?.private !== true,
+										profiles.find((from) => from.id === model.dragFrom)?.private !== true,
 								),
 							),
 						),
@@ -829,6 +832,7 @@ const AppNoDeps = AppDef.make({
 		pinHover: null,
 		picks: NO_PICKS,
 		dragPicks: [],
+		dragFrom: null,
 		edgeHold: null,
 		dropProfile: null,
 	}),
@@ -866,7 +870,9 @@ const AppNoDeps = AppDef.make({
 						dragging: null,
 						dropSlot: null,
 						dragPicks: [],
+						dragFrom: null,
 						edgeHold: null,
+						dropProfile: null,
 					})
 				: $.evolve({ browser: state, selecting, pinHover, picks })
 			const arranged =
@@ -1035,6 +1041,7 @@ const AppNoDeps = AppDef.make({
 				dragging: null,
 				dropSlot: null,
 				dragPicks: [],
+				dragFrom: null,
 				edgeHold: null,
 				dropProfile: null,
 			}).run(
@@ -1117,6 +1124,7 @@ const AppNoDeps = AppDef.make({
 			$.evolve({
 				dragging: Dragged.cases.Tab.make({ id }),
 				dragPicks: pickedWith($.model.picks, pickOrder($.model.browser), id) ?? [],
+				dragFrom: $.model.browser?.activeProfileId ?? null,
 			}).run(send(ShellCommand.cases.BeganTabDrag.make({ id }))),
 		StartedDraggingFolder: ($, { id }) => $.evolve({ dragging: Dragged.cases.Folder.make({ id }) }),
 		EndedDragging: ($) =>
@@ -1124,6 +1132,7 @@ const AppNoDeps = AppDef.make({
 				dragging: null,
 				dropSlot: null,
 				dragPicks: [],
+				dragFrom: null,
 				edgeHold: null,
 				dropProfile: null,
 			}).run(send(ShellCommand.cases.EndedTabDrag.make({}))),

@@ -169,3 +169,28 @@ it("lights only an icon a dragged tab can go to, and lets it go dark over the pr
 			yield* app.expect(icon(second.name)).toHaveAttribute("class", /^((?!drop-into).)*$/)
 		}),
 	))
+
+it("keeps the icon of the profile a tab came from dark once the drag goes over, and lands it beside a Pinned tab there rather than folding", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const { first, second } = yield* twoProfiles(browser)
+			const own = browser.state().profiles.find((each) => each.id === first)!.name
+			browser.run({ _tag: "SelectProfile", id: second.id })
+			const there = browser.openTab("https://there.example/", true, "Pinned")
+			browser.run({ _tag: "SelectProfile", id: first })
+			const id = browser.openTab("https://mail.example/", true, "Today")
+			yield* publish
+			yield* app.fire(row(id), "dragstart")
+			yield* app.fire(Locator.attr("data-edge", "Next"), "dragover")
+			yield* TestClock.adjust(EDGE_HOLD_MS)
+			yield* publish
+			expect(browser.state().activeProfileId).toBe(second.id)
+			yield* app.fire(icon(own), "dragover")
+			yield* publish
+			yield* app.expect(icon(own)).toHaveAttribute("class", /^((?!drop-into).)*$/)
+			// Held over the middle of one of this profile's Pinned tabs, it goes beside it, not into a folder.
+			yield* app.fire(row(there), "dragover", { x: 20, y: 18, width: 240, height: 40 })
+			yield* publish
+			yield* app.expect(row(there)).toHaveAttribute("class", /^(?!.*drop-onto).*drop-before/)
+		}),
+	))
