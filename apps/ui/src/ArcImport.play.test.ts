@@ -206,3 +206,39 @@ it("brings nothing twice when imported again, nor a Today tab cleared into the A
 		"Memory",
 		{ services: { arc: arcFrom(ARC_TODAY.sidebar, ARC_TODAY.archive) } },
 	))
+
+it("counts on the sheet only the archived tabs a profile near its 500 has room for, and files just those", () =>
+	withBrowserPlay(
+		({ play }, browser) =>
+			Effect.gen(function* () {
+				// Clear Today keeps the tab on screen, so 498 of them go to the Archive.
+				for (let n = 0; n < 499; n++) browser.openTab(`https://own${n}.example/`, true, "Today")
+				yield* publish
+				browser.runUserAction("ClearToday", "Ui")
+				browser.runUserAction("ShowArchive", "Ui")
+				yield* publishUntil("Today cleared", () => browser.state().archive.tabs.length === 498)
+				const own = browser.state().archive.tabs.map(({ url }) => url)
+				browser.run({ _tag: "CloseOverlay" })
+				yield* publish
+				browser.runUserAction("ImportFromArc", "Ui")
+				yield* publishUntil("Arc's library", () => browser.state().arcImport?._tag === "Ready")
+				// The profile on screen has room for 2 of its 5, and Home's 1 goes to a new profile.
+				yield* play
+					.expect(HtmlLocator.role("button", { name: /^Archive.*3 archived tabs/ }))
+					.toHaveAttribute("aria-pressed", "true")
+				yield* play.click(HtmlLocator.role("button", { name: /^Import 7 Tabs & the Archive/ }))
+				yield* publishUntil("the import", () => browser.state().arcImport?._tag === "Done")
+				expect(browser.state().arcImport).toMatchObject({ archived: 3 })
+				browser.run({ _tag: "CloseOverlay" })
+				browser.runUserAction("ShowArchive", "Ui")
+				yield* publishUntil("the Archive", () => browser.state().archive.tabs.length === 500)
+				const urls = browser.state().archive.tabs.map(({ url }) => url)
+				expect(urls).toEqual(expect.arrayContaining(own))
+				expect(urls.filter((url) => !own.includes(url))).toEqual([
+					"https://example.com/old/work",
+					"https://example.com/old/elsewhere",
+				])
+			}),
+		"Memory",
+		{ services: { arc: arcFrom(ARC_TODAY.sidebar, ARC_TODAY.archive) } },
+	))

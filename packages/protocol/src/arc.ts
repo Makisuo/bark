@@ -88,14 +88,19 @@ export const ArcLibrary = Schema.Struct({
 	cookies: Schema.NullOr(ArcCookies),
 	extensions: Schema.Array(ArcExtension),
 	/**
-	 * How many of Arc's archived tabs could come over (the newest `ARC_ARCHIVE_LIMIT`). The tabs themselves
-	 * stay with the shell, which reads them again when they are brought, so the state stays small.
+	 * How many of Arc's archived tabs would land if every space came over: of the newest `ARC_ARCHIVE_LIMIT`
+	 * Arc has, each address once, into the room each profile's Archive has left (500 tabs a profile). The
+	 * tabs themselves stay with the shell, which reads them again when they are brought, so the state stays
+	 * small.
 	 */
 	archived: Schema.Int,
 })
 export type ArcLibrary = typeof ArcLibrary.Type
 
-/** The most of Arc's archived tabs an import reads, the newest first: as many as Cra's Archive keeps. */
+/**
+ * The most of Arc's archived tabs an import reads, the newest first. Bark's Archive keeps 500 tabs a
+ * profile, so at most that many land in each; reading more lets those of each space find their profile.
+ */
 export const ARC_ARCHIVE_LIMIT = 10_000
 
 export const ArcImportStep = Schema.Literals(["Cookies", "Extensions", "Tabs", "Archive"])

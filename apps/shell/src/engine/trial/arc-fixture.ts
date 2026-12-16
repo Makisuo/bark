@@ -38,7 +38,7 @@ export const arcFrom = (sidebar: string, archive?: string) =>
 						...library,
 						cookies: null,
 						extensions: [],
-						archived: archiveOf(archive).length,
+						archived: 0,
 					},
 				})
 			}),

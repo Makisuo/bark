@@ -35,7 +35,8 @@ over what is ticked, in this order:
   archived. A tab of a space left unticked stays in Arc; one of a space Arc no longer has, of a Little Arc
   window, or whose place Arc did not say, goes to the profile on screen. An entry dated before 2001 or
   after now (give or take a day), or whose address is longer than 8,192 characters, is left out; titles
-  are cut at 1,000 characters, and icons over 8 KB are dropped.
+  are cut at 1,000 characters, and an archived tab's icon over 8 KB is dropped (a pinned or Today tab's
+  over 32 KB, as a site's touch icon can be 16 KB).
 - The import never lets a profile's own archived tabs go for Arc's. Bark's Archive keeps 500 tabs a
   profile ([The Archive](archive.md)): Arc's fill only the room left, newest first, and an address the
   profile has archived is kept as its own (`importable` in `apps/shell/src/archive.ts`). The sheet counts

@@ -161,20 +161,21 @@ import { popupBounds } from "./extension-popup.ts"
 import { providerTarget, withProviderState } from "./mod-provider.ts"
 import { makeModHost, savedMods } from "./mods.ts"
 import { pageMods, savedBoosts } from "./boosts.ts"
-import { type ArcArchived, archiveHomes, importPlan, latestArchived, spaceHomes, splitSizes } from "./arc.ts"
+import {
+	type ArcArchived,
+	archiveHomes,
+	archiveLanding,
+	importPlan,
+	latestArchived,
+	spaceHomes,
+	splitSizes,
+} from "./arc.ts"
 import { Arc } from "./arc-import.ts"
 import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
 import { Chromium } from "./chromium-import.ts"
 import { ElectronSignIns } from "./electron-sign-ins.ts"
 import { DOCK_ICONS_DIR, dockIconFile } from "./app-icon.ts"
-import {
-	ARCHIVE_CHECK_MS,
-	ARCHIVE_LIMIT,
-	archivable,
-	ArchiveStore,
-	type ArchivingTab,
-	importable,
-} from "./archive.ts"
+import { ARCHIVE_CHECK_MS, ARCHIVE_LIMIT, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { buildMenu } from "./bark-menus.ts"
 import { atPin, historyGoingTo, pinIn, pinOf, pinOnPage, previousTab } from "./pinned-page.ts"
 import {
@@ -793,37 +794,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let profile!: Profile
 		/** The last profile on screen that was not the Private one, which `publicProfile` falls back to. */
 		let lastPublic: ProfileId = savedProfiles.active
-		/**
-		 * How many of Arc's archived tabs an import of every space it offers would file: each profile they go
-		 * to (`spaceHomes`, `archiveHomes`; a new one for a space no profile is named after) takes only the
-		 * addresses it lacks, and only into the room its Archive has left (`importable`).
-		 */
-		const arcArchiveLanding = (library: ArcLibrary, archived: ReadonlyArray<ArcArchived>) => {
-			const offered = library.spaces.filter((space) => space.pinned.length + space.today.length > 0)
-			const homes = spaceHomes(
-				offered,
-				profiles.filter((each) => !each.private),
-				profile,
-			)
-			const byHome = new Map<Profile | string, Array<ArcArchived>>()
-			for (const [spaceId, entries] of archiveHomes(
-				archived,
-				offered,
-				offered.map(({ id }) => id),
-			)) {
-				const home = spaceId === null ? profile : (homes.get(spaceId) ?? spaceId)
-				const bucket = byHome.get(home)
-				if (bucket === undefined) byHome.set(home, [...entries])
-				else bucket.push(...entries)
-			}
-			let landing = 0
-			for (const [home, entries] of byHome)
-				landing += importable(
-					typeof home === "string" ? [] : archiveStore.of(home.id).tabs,
-					entries,
-				).length
-			return landing
-		}
 		/** The import from Arc, its sheet and the onboarding's step (`imports.ts`). */
 		const arcImport = yield* makeImportSheet<ArcImport>({
 			tag: "ArcImport",
@@ -840,10 +810,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					library: {
 						...library,
 						extensions: engine.capabilities.extensions ? library.extensions : [],
-						archived:
-							library.archived === 0
-								? 0
-								: arcArchiveLanding(library, (yield* arc.readArchive).tabs),
+						archived: archiveLanding(
+							library.spaces,
+							(yield* arc.readArchive).tabs,
+							profiles,
+							profile,
+							(each) => archiveStore.of(each.id).tabs,
+						),
 					},
 				})
 			}),

@@ -20,6 +20,7 @@ import {
 /** What Arc's sidebar file holds; the profile adds the cookies and extensions (`arc-import.ts`). */
 export type ArcSidebar = Pick<ArcLibrary, "favorites" | "spaces">
 import { Option, Schema } from "effect"
+import { importable } from "./archive.ts"
 
 const Json = Schema.Record(Schema.String, Schema.Unknown)
 const decodeJson = Schema.decodeUnknownOption(Json)
@@ -512,4 +513,41 @@ export const latestArchived = (archived: ReadonlyArray<ArcArchived>, limit: numb
 		.toSorted((a, b) => b.archivedAt - a.archivedAt)
 		.filter(({ url }) => !seen.has(url) && (seen.add(url), true))
 		.slice(0, limit)
+}
+
+/**
+ * How many of Arc's archived tabs an import of every space it offers would file, as the sheet counts
+ * them: each profile they go to (`spaceHomes`, `archiveHomes`; a new one for a space no profile is named
+ * after) takes only the addresses it lacks, and only into the room its Archive has left (`importable`,
+ * from `archiveOf`). Nothing comes over into the Private profile, so with it on screen none would.
+ */
+export const archiveLanding = <P extends { readonly name: string; readonly private: boolean }>(
+	spaces: ReadonlyArray<ArcSpace>,
+	archived: ReadonlyArray<ArcArchived>,
+	profiles: ReadonlyArray<P>,
+	current: P,
+	archiveOf: (profile: P) => ReadonlyArray<{ readonly url: string }>,
+): number => {
+	if (current.private) return 0
+	const offered = spaces.filter((space) => space.pinned.length + space.today.length > 0)
+	const homes = spaceHomes(
+		offered,
+		profiles.filter((each) => !each.private),
+		current,
+	)
+	const byHome = new Map<P | string, Array<ArcArchived>>()
+	for (const [spaceId, entries] of archiveHomes(
+		archived,
+		offered,
+		offered.map(({ id }) => id),
+	)) {
+		const home = spaceId === null ? current : (homes.get(spaceId) ?? spaceId)
+		const bucket = byHome.get(home)
+		if (bucket === undefined) byHome.set(home, [...entries])
+		else bucket.push(...entries)
+	}
+	let landing = 0
+	for (const [home, entries] of byHome)
+		landing += importable(typeof home === "string" ? [] : archiveOf(home), entries).length
+	return landing
 }
