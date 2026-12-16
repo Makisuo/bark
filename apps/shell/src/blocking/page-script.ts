@@ -53,6 +53,8 @@ const installBlocking = () => (table: BlockingTable) => {
 	// What Bark's own code here uses, taken before the page's first line or a scriptlet replaces it. Each
 	// scriptlet that wraps a function wraps the one there as it runs, so two rules of a kind both apply.
 	const { defineProperty, getOwnPropertyDescriptor, getPrototypeOf } = Object
+	/** The properties `along` watches until the page sets them, by object and name, with what each waits for. */
+	const watching = new WeakMap<PageObject, Map<string, Array<(value: PageObject) => void>>>()
 	const nativeTimeout = window.setTimeout
 	const nativeListen = EventTarget.prototype.addEventListener
 	const listen = (target: EventTarget, event: string, listener: () => void) =>
@@ -73,7 +75,8 @@ const installBlocking = () => (table: BlockingTable) => {
 				const pattern = new RegExp(regex[1] ?? "", (regex[2] ?? "").replace("g", ""))
 				test = (value) => pattern.test(value)
 			} catch {
-				test = () => false
+				// A pattern the engine cannot read matches nothing, negated or not.
+				return () => false
 			}
 		}
 		return (value: string) => test(value) !== negated
@@ -119,18 +122,29 @@ const installBlocking = () => (table: BlockingTable) => {
 			along(current, rest, reached)
 			return
 		}
+		const next = (value: PageObject) => along(value, rest, reached)
+		// Two rules on one property not set yet (`a.b`, `a.c`) share its watch, so neither undoes the other.
+		const waiting = watching.get(owner)?.get(name)
+		if (waiting !== undefined) {
+			waiting.push(next)
+			return
+		}
+		const each = [next]
 		let value = current
 		try {
 			defineProperty(owner, name, {
 				configurable: true,
 				enumerable: true,
 				get: () => value,
-				set: (next: unknown) => {
-					value = next
-					if (next !== null && (typeof next === "object" || typeof next === "function"))
-						along(next, rest, reached)
+				set: (set: unknown) => {
+					value = set
+					if (set !== null && (typeof set === "object" || typeof set === "function"))
+						for (const go of each) go(set)
 				},
 			})
+			const names = watching.get(owner) ?? new Map<string, Array<(value: PageObject) => void>>()
+			names.set(name, each)
+			watching.set(owner, names)
 		} catch {}
 	}
 
@@ -248,13 +262,14 @@ const installBlocking = () => (table: BlockingTable) => {
 					try {
 						defineProperty(owner, name, {
 							configurable: true,
-							get: () => {
+							// The object read through, which is not `owner` when the rule names a prototype.
+							get(this: unknown) {
 								check()
-								return descriptor?.get === undefined ? value : descriptor.get.call(owner)
+								return descriptor?.get === undefined ? value : descriptor.get.call(this)
 							},
-							set: (next: unknown) => {
+							set(this: unknown, next: unknown) {
 								check()
-								if (descriptor?.set !== undefined) descriptor.set.call(owner, next)
+								if (descriptor?.set !== undefined) descriptor.set.call(this, next)
 								else value = next
 							},
 						})
@@ -446,8 +461,12 @@ const installBlocking = () => (table: BlockingTable) => {
 					for (let step = 0; step < count && at !== null; step++) at = at.parentElement
 					return at === null ? [] : [at]
 				}
-				const found = element.parentElement?.closest(argument)
-				return found === null || found === undefined ? [] : [found]
+				try {
+					const found = element.parentElement?.closest(argument)
+					return found === null || found === undefined ? [] : [found]
+				} catch {
+					return []
+				}
 			})
 		}
 		if (operator === "min-text-length")
@@ -494,11 +513,11 @@ const installBlocking = () => (table: BlockingTable) => {
 	}
 	const rules = procedural.flatMap((text) => {
 		const compiled = compile(text)
-		return compiled === null ? [] : [compiled]
+		// Each rule keeps what it did, so two rules on one element (two `:style`s) both apply.
+		return compiled === null ? [] : [{ ...compiled, hidden: new WeakSet<Element>() }]
 	})
-	const hidden = new WeakSet<Element>()
 	onElements(() => {
-		for (const { base, steps } of rules) {
+		for (const { base, steps, hidden } of rules) {
 			let elements: ReadonlyArray<Element>
 			try {
 				elements = [...document.querySelectorAll(base)]
@@ -538,12 +557,15 @@ export const blockingScript = (list: FilterList, paused: ReadonlyArray<string>):
 		list.procedural.size === 0
 	)
 		return ""
+	// What every site keeps (`#@#`, under `*`) is hidden nowhere, by a rule for every site or for one.
+	const everywhere = new Set(list.shownOn.get("*"))
+	const kept = (selectors: ReadonlyArray<string>) =>
+		selectors.filter((selector) => !everywhere.has(selector))
 	const table: BlockingTable = {
 		p: paused,
-		// What every site keeps (`#@#`, under `*`) is hidden nowhere.
-		g: list.hidden.filter((selector) => !(list.shownOn.get("*") ?? []).includes(selector)),
-		h: recordOf(list.hiddenOn),
-		x: recordOf(list.shownOn),
+		g: kept(list.hidden),
+		h: Object.fromEntries([...list.hiddenOn].map(([site, selectors]) => [site, kept(selectors)])),
+		x: Object.fromEntries([...list.shownOn].filter(([site]) => site !== "*")),
 		j: recordOf(list.scriptlets),
 		q: recordOf(list.procedural),
 	}

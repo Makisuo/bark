@@ -148,12 +148,25 @@ describe("filter lists", () => {
 	})
 
 	it("takes a hosts file's `##` headings for comments, and a generic `#@#` for every site", () => {
-		const list = parseFilterList(["## Ads", "#### ####", "##.ad", "#@#.ad", "##.banner"].join("\n"))
+		const list = parseFilterList(
+			["## Ads", "#### ####", "### heading", "##.ad", "#@#.ad", "##.banner", "news.example##.ad"].join(
+				"\n",
+			),
+		)
 		expect(list.hidden).toEqual([".ad", ".banner"])
 		expect(list.shownOn.get("*")).toEqual([".ad"])
 		const script = blockingScript(list, [])
 		expect(script).toContain('"g":[".banner"]')
-		expect(script).not.toContain('"g":[".ad"')
+		// The generic exception keeps `.ad` on a site that hides it too, and goes no further than that.
+		expect(script).toContain('"h":{"news.example":[]}')
+		expect(script).toContain('"x":{}')
+	})
+
+	it("reads `###id` and `#@##id` as hiding an id and keeping it, not as comments", () => {
+		const list = parseFilterList(["###ad-banner", "#@##ad-banner", "###sidebar-ad"].join("\n"))
+		expect(list.hidden).toEqual(["#ad-banner", "#sidebar-ad"])
+		expect(list.shownOn.get("*")).toEqual(["#ad-banner"])
+		expect(blockingScript(list, [])).toContain('"g":["#sidebar-ad"]')
 	})
 
 	it("keeps `:style` and `:xpath` rules for the page script", () => {

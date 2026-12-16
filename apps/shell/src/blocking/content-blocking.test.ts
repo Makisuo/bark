@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Effect, Layer } from "effect"
+import { Deferred, Effect, Layer, Option } from "effect"
 import type { memoryEngine } from "../engine/portable/memory.ts"
 import { memoryBrowser, withBrowser } from "../engine/portable/test-browser.ts"
 import { BlockingLists } from "./content-blocking.ts"
@@ -135,6 +135,52 @@ describe("content blocking", () => {
 					blockingLists: Layer.succeed(BlockingLists, {
 						fetch: () =>
 							online ? Effect.succeedSome("||tracker.example^\n") : Effect.succeedNone,
+					}),
+				}),
+			},
+		)
+	})
+
+	it("shows a list turned on while another downloads, and keeps nothing of one turned off mid-download", () => {
+		const held = Deferred.makeUnsafe<void>()
+		const find = <A extends { readonly id: string }>(subscriptions: ReadonlyArray<A>, id: string) =>
+			subscriptions.find((each) => each.id === id)
+		return withBrowser(
+			(browser, _memory, _engine, _root, _desktop, chromium) =>
+				Effect.gen(function* () {
+					const lists = () => browser.state().contentBlocking.subscriptions
+					browser.run({ _tag: "SetBlockingList", id: "easylist", enabled: true })
+					yield* until(() => browser.state().contentBlocking.updating)
+					browser.run({ _tag: "SetBlockingList", id: "easyprivacy", enabled: true })
+					// On in Settings at once, though EasyList's download holds the next one back.
+					yield* until(() => find(lists(), "easyprivacy")?.enabled === true).pipe(
+						Effect.timeout("2 seconds"),
+					)
+					browser.run({ _tag: "SetBlockingList", id: "easylist", enabled: false })
+					yield* until(() => find(lists(), "easylist")?.enabled === false)
+					yield* Deferred.succeed(held, undefined)
+					yield* until(
+						() =>
+							!browser.state().contentBlocking.updating &&
+							find(lists(), "easyprivacy")?.updatedAt !== null,
+					)
+					expect(find(lists(), "easylist")).toMatchObject({
+						enabled: false,
+						rules: null,
+						updatedAt: null,
+					})
+					expect(find(lists(), "easyprivacy")).toMatchObject({ enabled: true, rules: 1 })
+					expect(rulesIn(chromium)?.blocked.has("easylist.example")).toBe(false)
+					expect(rulesIn(chromium)?.blocked.has("easyprivacy.example")).toBe(true)
+				}),
+			{
+				engines: ["Chromium"],
+				runtime: memoryBrowser({
+					blockingLists: Layer.succeed(BlockingLists, {
+						fetch: (url) =>
+							url.includes("easylist.txt")
+								? Effect.as(Deferred.await(held), Option.some("||easylist.example^\n"))
+								: Effect.succeedSome("||easyprivacy.example^\n"),
 					}),
 				}),
 			},

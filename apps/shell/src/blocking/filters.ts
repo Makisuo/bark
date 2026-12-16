@@ -185,8 +185,8 @@ export const parseFilterList = (text: string): FilterList => {
 		const cosmetic = COSMETIC.exec(line)
 		if (cosmetic !== null) {
 			const [, sitesText = "", exception, kind, body = ""] = cosmetic
-			// A hosts file's `## Section` or `#### ####` is a comment, not a selector.
-			if (sitesText === "" && /^[\s#]/.test(body)) continue
+			// A hosts file's `## Section` or `#### ####` is a comment, not a selector; `###id` is one.
+			if (sitesText === "" && exception === "" && kind === "#" && /^(\s|#+(\s|$))/.test(body)) continue
 			const sites = sitesText
 				.split(",")
 				.map((site) => site.trim().toLowerCase())

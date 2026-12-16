@@ -122,6 +122,9 @@ export const BLOCKING_PAGE_RESULTS = {
 		sponsored: false,
 		news: true,
 		width: "7px",
+		height: "6px",
+		siteKept: true,
+		root: "false,false",
 		xpath: false,
 		firefox: true,
 		else: false,
@@ -137,6 +140,9 @@ export const BLOCKING_PAGE_RESULTS = {
 		sponsored: true,
 		news: true,
 		width: "auto",
+		height: "auto",
+		siteKept: true,
+		root: "true,true",
 		xpath: true,
 		firefox: true,
 		else: true,
@@ -154,18 +160,24 @@ const blockingPage = (
 <script src="${tracker}" onerror="window.barkTracker='failed'"></script>
 <div class="bark-ad">ad</div><div class="bark-kept">kept</div><div class="bark-everywhere">everywhere</div>
 <div class="bark-card" id="bark-sponsored">Sponsored</div><div class="bark-card" id="bark-news">News</div>
-<div class="bark-wide">wide</div><p id="bark-x">x</p>
+<div class="bark-wide">wide</div><p id="bark-x">x</p><div class="bark-site-kept">kept on the site</div>
+<div><span class="bark-up">up</span></div>
 <div class="bark-firefox">firefox</div><div class="bark-else">else</div>
 <script>
 const parsed = JSON.parse('{"ad":1,"tracker":2,"keep":3}')
+window.barkRoot = { a: true, b: true }
 setTimeout(function other() { window.barkOther = true }, 0)
 setTimeout(function keepTimer() { window.barkKeptTimer = true }, 0)
 setTimeout(function keepChecking() {
 	const shown = (selector) => getComputedStyle(document.querySelector(selector)).display !== "none"
-	const wide = document.querySelector(".bark-wide").style.width
+	const style = document.querySelector(".bark-wide").style
+	const wide = style.width
+	const high = style.height
 	window.barkPage = JSON.stringify({
 		ad: shown(".bark-ad"), kept: shown(".bark-kept"), everywhere: shown(".bark-everywhere"),
 		sponsored: shown("#bark-sponsored"), news: shown("#bark-news"), width: wide === "" ? "auto" : wide,
+		height: high === "" ? "auto" : high, siteKept: shown(".bark-site-kept"),
+		root: window.barkRoot.a + "," + window.barkRoot.b,
 		xpath: shown("#bark-x"), firefox: shown(".bark-firefox"), else: shown(".bark-else"),
 		flag: window.barkFlag.on, parsed: Object.keys(parsed).join(","), other: window.barkOther === true,
 		keptTimer: window.barkKeptTimer === true,

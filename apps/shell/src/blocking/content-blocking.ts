@@ -39,16 +39,23 @@ export const TRIAL_SITE = "bark-blocking.localhost"
 const TRIAL_RULES = [
 	"##.bark-everywhere",
 	"#@#.bark-everywhere",
+	"#@#.bark-site-kept",
 	...[
+		// A selector `closest` cannot read, before the rules after it.
+		"##.bark-up:upward(>>)",
 		"##.bark-ad",
+		"##.bark-site-kept",
 		"##.bark-kept",
 		"#@#.bark-kept",
 		"##+js(set-constant, barkFlag.on, false)",
+		"##+js(set-constant, barkRoot.a, false)",
+		"##+js(set-constant, barkRoot.b, false)",
 		"##+js(json-prune, ad)",
 		"##+js(json-prune, tracker)",
 		"##+js(no-setTimeout-if, !/keep/)",
 		"##.bark-card:has-text(Sponsored)",
 		"##.bark-wide:style(width: 7px !important)",
+		"##.bark-wide:style(height: 6px !important)",
 		'##:xpath(//p[@id="bark-x"])',
 	].map((rule) => TRIAL_SITE + rule),
 	"!#if env_firefox",
@@ -217,6 +224,11 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 						continue
 					}
 					yield* storage.write(listFile(id), text.value)
+					// Or turned off while it was written: its file goes, as `setList` removed it before.
+					if (!settings.lists.includes(id)) {
+						yield* storage.remove(listFile(id))
+						continue
+					}
 					copies.set(id, parseFilterList(text.value))
 					failed.delete(id)
 					const now = yield* Clock.currentTimeMillis
@@ -244,7 +256,8 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 					? download(
 							dueSubscriptions(
 								settings.lists,
-								new Map(Object.entries(settings.fetched)),
+								// A list whose file is gone is due, however recently it was fetched.
+								new Map(Object.entries(settings.fetched).filter(([id]) => copies.has(id))),
 								now,
 								when,
 							),
@@ -303,7 +316,8 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 					if (!BLOCKING_SUBSCRIPTIONS.some((each) => each.id === id)) return
 					if (on === settings.lists.includes(id)) return
 					if (on) {
-						yield* keep({ ...settings, lists: [...settings.lists, id] })
+						// Settings shows the list on at once, while another list may still be downloading.
+						yield* change({ ...settings, lists: [...settings.lists, id] })
 						yield* download([id])
 						return
 					}

@@ -30,13 +30,14 @@ filters:
 
 - `||host^` and `||host^$third-party` block, and `@@||host^` allows.
 - `##selector` hides elements, everywhere or on the sites named before it. `#@#` shows them again on a
-  site, or everywhere when it names none.
+  site, or everywhere when it names none, overriding a site's own `##` for the same selector.
 - `##+js(name, …)` runs a scriptlet.
 - `#?#`, `:has-text(…)`, `:upward(…)`, `:matches-css(…)`, `:xpath(…)`, `:remove()` and `:style(…)` are
-  procedural rules. `:style` gives the element the rule's declarations instead of hiding it.
+  procedural rules. `:style` gives the element the rule's declarations instead of hiding it, and several rules on one
+  element all apply. A rule whose selector the engine cannot read is skipped alone.
 - `!#if` blocks, with `!#else`, `!`, `&&`, `||` and brackets, are read as uBlock Origin reads them on
   desktop Chromium: `env_chromium`, `ext_ublock` and `cap_user_stylesheet` hold, and nothing else does.
-- A hosts file's `## Heading` lines are comments.
+- A hosts file's `## Heading` and `#### ####` lines are comments; `###id` hides an id.
 
 Rules it cannot honour (path patterns, most `$` options, regular expressions) are skipped and counted.
 
@@ -77,8 +78,9 @@ The scriptlets it knows:
 - `remove-class`
 
 It also accepts their uBlock aliases. Others are skipped. A scriptlet that wraps a function (`JSON.parse`,
-`setTimeout`, `fetch`, `addEventListener`) wraps the one already there, so two rules of a kind both apply. Trusted Types scriptlets and `replace-node-text`
-are not ported.
+`setTimeout`, `fetch`, `addEventListener`) wraps the one already there, so two rules of a kind both apply.
+Rules on properties of one object the page has not made yet (`a.b` and `a.c`) wait for it together. Trusted
+Types scriptlets and `replace-node-text` are not ported.
 
 ### Where the engines differ
 
