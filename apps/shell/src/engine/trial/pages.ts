@@ -1051,6 +1051,19 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 	yield* pageIs("Paused")
 	console.log("With blocking paused on the site, the tracker loaded and the page's rules did not apply")
 
+	// From another site, redirected to the paused one: its document runs no blocking scripts either.
+	const hop = new URL(CHECK_BLOCKING.hop, page.url())
+	yield* blocking.run(`window.barkPage=undefined`)
+	blocking.load(hop.href)
+	yield* until(
+		"the redirect back to the paused site",
+		() => blocking.url() === url && !blocking.isLoading(),
+	)
+	if ((yield* tracker("the tracker after the redirect")) !== "loaded")
+		return yield* Effect.die("The tracker did not load on the paused site reached by a redirect")
+	yield* pageIs("Paused")
+	console.log("A redirect from another site to the paused one gave its page no blocking scripts")
+
 	yield* toggle
 	yield* until("blocking to resume", () => site()?.on === true)
 	if ((yield* tracker("the tracker blocked again")) !== "failed")

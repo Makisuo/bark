@@ -806,7 +806,8 @@ final class Blocking {
       // What an older run compiled and this one no longer uses goes, so WebKit keeps one copy; not for
       // provisional rules (the bundled list's at launch), whose next rules use what an older run compiled.
       guard cmd["prune"] as? Bool != false else { return }
-      let kept = Set(wanted.map(\.0))
+      // The provisional rules' lists stay too, for the next launch's provisional rules.
+      let kept = Set(wanted.map(\.0)).union(cmd["keep"] as? [String] ?? [])
       store.getAvailableContentRuleListIdentifiers { identifiers in
         // A newer command may want one of them again.
         guard current == self.generation else { return }

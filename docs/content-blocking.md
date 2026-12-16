@@ -29,7 +29,8 @@ reads as a list: not a web page, with at least one rule, and with a list's heade
 `! Title:`) or 1,000 rules. A list that cannot be downloaded, or whose download is no list, keeps the copy
 Bark has, and Settings says it failed. Copies are read a second after launch, off its way. Until then the engines have the bundled list,
 marked provisional (`ContentRules.provisional`), so WebKit keeps the lists it compiled for all of them
-and does not compile them again when the copies' rules follow. Copies are kept
+and does not compile them again when the copies' rules follow. The rules that follow keep the provisional
+lists too, so the next launch finds both written and compiled. Copies are kept
 in `content-blocking/lists/` in the app's data, and the settings are in `content-blocking.json`.
 
 The parser (`parseFilterList`) reads hosts files, plain domain lists, and Adblock Plus and uBlock Origin
@@ -38,12 +39,15 @@ filters:
 - `||host^` and `||host^$third-party` block, and `@@||host^` allows. A file-like name in a hosts file
   (`_chartbeat.js`) is no domain and is skipped.
 - `@@` exceptions with an address pattern (`@@||host/path^`, `*`, `|`), with `$domain=` naming the
-  sites they hold on (`~site` for one they don't), let those requests through. `$third-party` changes
-  nothing, as Bark blocks only what a page loads from another site. An exception narrowed to a kind of
-  request or a party Bark does not tell apart (`$script`, `$xmlhttprequest`, `$popup`, `$~third-party`,
-  `$1p`, …), with an option Bark does not know (`$csp`, `$removeparam`, …), or written as a regular
-  expression is skipped, so it lets nothing through that its authors did not mean. A page an exception
-  of that kind kept working may break; pausing the site loads it whole.
+  sites they hold on (`~site` for one they don't), let those requests through. `$third-party` is taken
+  as holding always, as Bark blocks only what a page loads from another site; that is close, not exact, as
+  Bark counts a request as the page's own by the listed domain, not the registrable one. Bark does not tell
+  a request's kind or party apart, so an exception narrowed to one (`$script`, `$xmlhttprequest`,
+  `$object`, `$popup`, `$~third-party`, `$1p`, …) holds for every kind when its address or the sites it
+  names keep it narrow (`@@||ads.example/v1/player$xmlhttprequest,domain=example.com`). One that names a
+  whole host and no sites (`@@||ads.example^$popup`) would let that host through everywhere, so it is
+  skipped. An exception with an option Bark does not know (`$csp`, `$removeparam`, …), or written as a
+  regular expression, is skipped too.
 - `@@||site^$document` exempts the site's pages from everything; `$elemhide` from hiding, and
   `$generichide` from the rules for every site.
 - `##selector` hides elements, everywhere or on the sites named before it. `#@#` shows them again on a
@@ -74,8 +78,11 @@ launch and again on every change. When only the paused sites changed, it sends t
   that the crate checks every request in, a page's and a Service Worker's or shared worker's alike, with
   the same rules as `verdictOf` (`native/chromium/src/blocking.rs`). It cancels a blocked request before it
   leaves (`OnBeforeResourceLoad`), and sends a redirect to a blocked address nowhere
-  (`OnResourceRedirect` makes it `data:,`, which Chromium refuses to redirect to). A page redirected to
-  another site gets that site's scripts, or none if it is paused, before its document comes. A worker's request is judged by the worker's origin. It skips main frames, so a
+  (`OnResourceRedirect` makes it `data:,`, which Chromium refuses to redirect to). A navigation to a site
+  whose pause is not what the page's scripts were given for, a redirect's included, is held until the
+  scripts change, then made again, so no document of a paused site runs them. A page's first document, a
+  step Back or Forward and a form sent are not held: their scripts change as they go, before their
+  response comes, as a rule. A worker's request is judged by the worker's origin. It skips main frames, so a
   page itself is never blocked, and a browser extension's own pages. It tells the shell of each request a
   page had blocked (`Blocked`), so the site's controls count them. It needs no patch to CEF.
 - **WebKit.** The shell compiles the rules into `WKContentRuleList` JSON (`engine/webkit/content-rules.ts`). Each
@@ -168,6 +175,7 @@ then loads again, so what was blocked loads. Turning it on again blocks it again
   (`TRIAL_RULES` in `blocking/content-blocking.ts`). The page reports what came of its elements and scripts
   (`BLOCKING_PAGE_RESULTS` in `engine/trial/check.ts`). It also loads a script through a redirect to the
   tracker, and its Service Worker fetches the tracker; a page that cannot register its worker fails the
-  check. With blocking on, the scripts and the fetch are
+  check. It goes from another site through a redirect to the paused one, and checks that page ran no
+  blocking scripts. With blocking on, the scripts and the fetch are
   blocked and the page rules apply. With the site paused, both load as written. Resuming blocks them again
   (`checkContentBlocking` in `engine/trial/pages.ts`).

@@ -221,38 +221,43 @@ describe("filter lists", () => {
 		expect(list.skipped).toBe(4)
 	})
 
-	it("skips an exception narrowed to a kind of request or a party Bark cannot tell apart", () => {
-		// Lines of the optional lists' kind: each lets a domain through only for popups, its own pages, or
-		// one kind of request, and would let it through everywhere if its option were dropped.
+	it("keeps an exception narrowed to a kind of request by its address or sites, and skips a whole host's", () => {
+		// Lines from the optional lists. Bark cannot tell a request's kind or party, so it lets the first three
+		// through for every kind, as their addresses and sites keep them narrow; the last ones, dropped to
+		// a whole host, would let it through everywhere, so they are skipped.
 		const list = parseFilterList(
 			[
+				"||fwmrm.net^",
+				"||ads.roblox.com^",
+				"||imasdk.googleapis.com^",
 				"||ads.google.com^",
 				"||ads.twitter.com^",
 				"||ads.pinterest.com^",
-				"||analytics.amplitude.com^",
-				"||identity.mparticle.com^",
 				"||ads.taboola.com^",
+				"@@||adm.fwmrm.net^*/videoadrenderer.$object,domain=cnbc.com|nbcnews.com",
+				"@@||ads.roblox.com/v1/sponsored-pages$xmlhttprequest,domain=roblox.com",
+				"@@||imasdk.googleapis.com/js/sdkloader/ima3.js$script,domain=media.oadts.com",
 				"@@||ads.google.com^$popup",
 				"@@||ads.twitter.com^$~third-party",
 				"@@||ads.pinterest.com^$1p",
-				"@@||analytics.amplitude.com^$xmlhttprequest,domain=amplitude.com",
-				"@@||identity.mparticle.com^$first-party",
-				"@@||ads.taboola.com^$script,image",
+				"@@||ads.taboola.com^$script,image,domain=~example.com",
 			].join("\n"),
 		)
-		for (const host of [
-			"ads.google.com",
-			"ads.twitter.com",
-			"ads.pinterest.com",
-			"analytics.amplitude.com",
-			"identity.mparticle.com",
-			"ads.taboola.com",
-		])
-			expect(verdictOf(list, new Set(), `https://${host}/x.js`, "https://www.amplitude.com/")).toBe(
-				"Blocked",
-			)
-		expect(list.allowed.size + list.exceptions.length).toBe(0)
-		expect(list.skipped).toBe(6)
+		const verdict = (url: string, on: string) => verdictOf(list, new Set(), url, on)
+		const fwmrm = "https://adm.fwmrm.net/p/cnbc_live/videoadrenderer.swf"
+		expect(verdict(fwmrm, "https://www.cnbc.com/video")).toBe("Excepted")
+		expect(verdict(fwmrm, page)).toBe("Blocked")
+		const roblox = "https://ads.roblox.com/v1/sponsored-pages?x=1"
+		expect(verdict(roblox, "https://www.roblox.com/home")).toBe("Excepted")
+		expect(verdict("https://ads.roblox.com/v1/other", "https://www.roblox.com/home")).toBe("Blocked")
+		const ima = "https://imasdk.googleapis.com/js/sdkloader/ima3.js"
+		expect(verdict(ima, "https://media.oadts.com/player")).toBe("Excepted")
+		expect(verdict(ima, page)).toBe("Blocked")
+		for (const host of ["ads.google.com", "ads.twitter.com", "ads.pinterest.com", "ads.taboola.com"])
+			expect(verdict(`https://${host}/x.js`, page)).toBe("Blocked")
+		expect(list.allowed.size).toBe(0)
+		expect(list.exceptions).toHaveLength(3)
+		expect(list.skipped).toBe(4)
 	})
 
 	it("exempts a site's pages from everything, from hiding, or from hiding for every site", () => {

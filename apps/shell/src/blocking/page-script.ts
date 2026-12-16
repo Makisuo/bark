@@ -549,20 +549,60 @@ const installHiding = () => (helpers: PageHelpers, table: HidingTable) => {
 					return []
 				}
 			})
-		if (operator === "css")
-			return elements.flatMap((element) => {
+		if (operator === "css") {
+			/**
+			 * What `selector`, starting with a combinator, picks from `from`: inside it (` `, `>`) by a query
+			 * scoped to it, beside it (`+`, `~`) by a walk along its siblings, then on from those. Nothing is
+			 * written to the page's elements, and each step costs what it picks.
+			 */
+			const from = (element: Element, selector: string): ReadonlyArray<Element> => {
+				const rest = selector.trimStart()
+				const combinator = /^[>+~]/.test(rest) ? rest.charAt(0) : " "
+				if (combinator === " " || combinator === ">")
+					return [...element.querySelectorAll(`:scope ${rest}`)]
+				const after = rest.slice(1).trimStart()
+				// The first compound selector: up to a combinator outside brackets, parentheses and quotes.
+				let depth = 0
+				let quote = ""
+				let end = after.length
+				for (let at = 0; at < after.length; at++) {
+					const char = after.charAt(at)
+					if (quote !== "") {
+						if (char === "\\") at++
+						else if (char === quote) quote = ""
+					} else if (char === '"' || char === "'") quote = char
+					else if (char === "(" || char === "[") depth++
+					else if (char === ")" || char === "]") depth--
+					else if (depth === 0 && /[\s>+~]/.test(char)) {
+						end = at
+						break
+					}
+				}
+				const compound = after.slice(0, end)
+				const remainder = after.slice(end)
+				const beside: Element[] = []
+				for (
+					let sibling = element.nextElementSibling;
+					sibling !== null;
+					sibling = combinator === "+" ? null : sibling.nextElementSibling
+				)
+					if (sibling.matches(compound)) beside.push(sibling)
+				return remainder.trim() === "" ? beside : beside.flatMap((each) => from(each, remainder))
+			}
+			const picked = elements.flatMap((element) => {
 				try {
 					// After a combinator it looks inside or beside what was picked; otherwise it narrows it.
-					if (!/^\s|^[>+~]/.test(argument)) return element.matches(argument) ? [element] : []
-					// From its parent, by its place there, so the page sees nothing written to its elements.
-					const parent = element.parentElement
-					if (parent === null) return []
-					const place = Array.prototype.indexOf.call(parent.children, element) + 1
-					return [...parent.querySelectorAll(`:scope > :nth-child(${place})${argument}`)]
+					return /^\s|^[>+~]/.test(argument)
+						? from(element, argument)
+						: element.matches(argument)
+							? [element]
+							: []
 				} catch {
 					return []
 				}
 			})
+			return [...new Set(picked)]
+		}
 		return elements
 	}
 	const rules = procedural.flatMap((text) => {

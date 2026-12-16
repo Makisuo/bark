@@ -57,6 +57,7 @@ const TRIAL_RULES = [
 		"##.bark-card:has-text(Sponsored)",
 		// A combinator after a procedural step: what is beside the element it picked.
 		"##.bark-card:has-text(News) + .bark-next",
+		"##.bark-card:has-text(Sponsored) ~ .bark-later > .bark-inner",
 		"##.bark-wide:style(width: 7px !important)",
 		"##.bark-wide:style(height: 6px !important)",
 		'##:xpath(//p[@id="bark-x"])',
@@ -140,7 +141,12 @@ export class BlockingLists extends Context.Service<BlockingLists>()("bark/Blocki
 				if (response.status < 300 || response.status >= 400 || to === undefined)
 					return yield* new ListRefused({ reason: `status ${response.status}` })
 				if (hops === 0) return yield* new ListRefused({ reason: `over ${MAX_REDIRECTS} redirects` })
-				return yield* follow(new URL(to, url).href, hops - 1)
+				// A redirect to no address (`https://[`) is refused, not let throw.
+				const next = yield* Effect.try({
+					try: () => new URL(to, url).href,
+					catch: () => new ListRefused({ reason: `a redirect to no address: ${to}` }),
+				})
+				return yield* follow(next, hops - 1)
 			})
 		return {
 			fetch: (url: string) =>

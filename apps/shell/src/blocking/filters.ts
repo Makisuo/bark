@@ -209,11 +209,45 @@ const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
 
 /**
  * Options an exception may carry that do not narrow what it lets through, as Bark blocks: Bark blocks only
- * what a page loads from another site, so `$third-party` holds for every request it would block. Any other
- * type or party option (`$script`, `$popup`, `$~third-party`, `$1p`, …) narrows the exception to requests
- * Bark cannot tell apart, so an exception with one is skipped rather than applied to everything.
+ * what a page loads from another site, so `$third-party` holds for nearly every request it would block. (Bark
+ * counts a request as its page's own by the listed domain, not the registrable one, so this is close, not
+ * exact.)
  */
 const LOOSE_OPTIONS = new Set(["third-party", "3p", "important"])
+
+/**
+ * Options that narrow an exception to a kind of request or a party Bark does not tell apart. Bark lets the
+ * exception through for every kind when an address or the sites it names keep it narrow, and skips it when
+ * dropping the option would let a whole host through everywhere (`@@||ads.example^$popup`).
+ */
+const NARROWING_OPTIONS = new Set([
+	"~third-party",
+	"~3p",
+	"first-party",
+	"1p",
+	"~first-party",
+	"~1p",
+	"strict3p",
+	"strict1p",
+	"script",
+	"image",
+	"stylesheet",
+	"css",
+	"object",
+	"xmlhttprequest",
+	"xhr",
+	"subdocument",
+	"frame",
+	"ping",
+	"beacon",
+	"websocket",
+	"webrtc",
+	"media",
+	"font",
+	"other",
+	"popup",
+	"match-case",
+])
 
 /** What `$document`, `$elemhide` and `$generichide` (and their short names) exempt a site's pages from. */
 const PAGE_OPTIONS = new Map<string, PageException>([
@@ -242,6 +276,7 @@ const exceptionOf = (rule: string): ExceptionRule | null => {
 	const domains: string[] = []
 	const notDomains: string[] = []
 	const exempt = new Set<PageException>()
+	let narrowed = false
 	for (const option of options) {
 		const name = option.trim().toLowerCase()
 		const sites = /^(?:domain|from)=(.*)$/.exec(name)
@@ -257,6 +292,7 @@ const exceptionOf = (rule: string): ExceptionRule | null => {
 		}
 		const page = PAGE_OPTIONS.get(name)
 		if (page !== undefined) exempt.add(page)
+		else if (NARROWING_OPTIONS.has(name) || NARROWING_OPTIONS.has(name.replace(/^~/, ""))) narrowed = true
 		else if (!LOOSE_OPTIONS.has(name)) return null
 	}
 	const host = /^\|\|([a-z0-9._-]+)\^?$/.exec(pattern)
@@ -265,6 +301,8 @@ const exceptionOf = (rule: string): ExceptionRule | null => {
 		return domain === null || domains.length + notDomains.length > 0
 			? null
 			: { _tag: "Page", site: domain, exempt }
+	// A whole host for one kind of request would be the whole host for every kind, everywhere.
+	if (narrowed && domain !== null && domains.length === 0) return null
 	if (domain !== null && domains.length + notDomains.length === 0) return { _tag: "Domain", domain }
 	return pattern === "" ? null : { _tag: "Address", exception: { pattern, domains, notDomains } }
 }

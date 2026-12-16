@@ -1791,6 +1791,36 @@ fn pause_blocking(pages: impl IntoIterator<Item = (i64, String)>) {
     }
 }
 
+/// Whether the page's scripts are to change for a document at `url`: its site's pause in the page's profile
+/// is not what the scripts it has now were given for.
+fn blocking_changes(id: i64, url: &str) -> bool {
+    with(|state| {
+        state
+            .pages
+            .get(&id)
+            .is_some_and(|page| blocking::paused(&page.profile, url) != page.blocking_off)
+    }) == Some(true)
+}
+
+/// Changes the page's scripts for a document at `url`, then sends its main frame there.
+fn pause_blocking_then(id: i64, url: String) {
+    with(|state| {
+        state.pages.get_mut(&id).map(|page| {
+            page.blocking_off = blocking::paused(&page.profile, &url);
+        })
+    });
+    install_blocking(
+        id,
+        false,
+        Box::new(move |id| {
+            let browser = with(|state| state.pages.get(&id).map(|page| page.browser.clone())).flatten();
+            if let Some(frame) = browser.and_then(|browser| browser.main_frame()) {
+                frame.load_url(Some(&CefString::from(url.as_str())));
+            }
+        }),
+    );
+}
+
 /// The pages and where each shows, or goes.
 fn page_urls() -> Vec<(i64, String)> {
     with(|state| {
@@ -4967,18 +4997,8 @@ wrap_resource_request_handler! {
                 return;
             };
             let url = new_url.to_string();
+            // A main frame's redirect is the page's own navigation (`on_before_browse`, `is_redirect`).
             if request.resource_type() == ResourceType::MAIN_FRAME {
-                // The page goes on to another site: its scripts are as that site's pause says, before its
-                // document comes.
-                if let Some(key) = browser.map(|browser| browser.identifier()) {
-                    on_main(Box::new(move || {
-                        let Some(id) = with(|state| state.ids.get(&key).copied()).flatten() else {
-                            return;
-                        };
-                        with(|state| state.pages.get_mut(&id).map(|page| page.navigating = Some(url.clone())));
-                        pause_blocking([(id, url)]);
-                    }));
-                }
                 return;
             }
             if blocked(browser, &url, &self.initiator, &self.profile) {
@@ -5106,10 +5126,27 @@ wrap_request_handler! {
                     with(|state| {
                         state.pages.get_mut(&id).map(|page| page.navigating = Some(url.clone()))
                     });
-                    // Its next document runs the blocking scripts only on a site its profile did not
-                    // pause: they change before the document commits, as its response is still to come.
-                    if blocking::active() {
-                        pause_blocking([(id, url.clone())]);
+                    // Its next document runs the blocking scripts only on a site its profile did not pause,
+                    // a redirect's (`is_redirect`) as well as the first address's.
+                    if blocking::active() && blocking_changes(id, &url) {
+                        let kind = sys::cef_transition_type_t::from(request.transition_type()) as u32;
+                        let moved = kind & sys::cef_transition_type_t::TT_FORWARD_BACK_FLAG as u32 != 0;
+                        let method = CefString::from(&request.method()).to_string();
+                        let first = with(|state| state.pages.get(&id).map(|page| page.commits == 0))
+                            .flatten()
+                            != Some(false);
+                        if first || moved || !method.eq_ignore_ascii_case("GET") {
+                            // A page's first document, which DevTools answers only once it has started
+                            // (`install_blocking`), a step Back or Forward, or a form sent, is not held or
+                            // made again: its scripts change as it goes, before its response comes, as a
+                            // rule.
+                            pause_blocking([(id, url.clone())]);
+                            return 0;
+                        }
+                        // Otherwise it waits for its scripts to change, and goes there then, so no document of
+                        // a paused site runs them, nor one of a site that is not paused runs without.
+                        pause_blocking_then(id, url);
+                        return 1;
                     }
                 }
                 return 0;

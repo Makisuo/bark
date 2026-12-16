@@ -62,6 +62,12 @@ let made:
 	| undefined
 
 /**
+ * The lists of the last provisional rules (the bundled list's, at launch), which later rules keep: the next
+ * launch gives them again, and finds them written and compiled.
+ */
+let provisional: ReadonlyArray<{ readonly id: string; readonly path: string }> = []
+
+/**
  * The rules as WebKit's pages take them (`Pages.swift`): the content-blocker lists to compile, each written
  * once to a file in the browser's folder under the identifier WebKit keeps its compiled list by, so the
  * native side compiles only a list it has not kept, and reads no file for one it has. A pause alone keeps
@@ -74,19 +80,30 @@ const webKitContentRules = (rules: ContentRules, root: string) => {
 		made.from.blocked === rules.blocked &&
 		made.from.allowed === rules.allowed &&
 		made.from.exceptions === rules.exceptions
-	const lists = same && made !== undefined ? made.lists : writeLists(rules, root, !rules.provisional)
+	const lists =
+		same && made !== undefined
+			? made.lists
+			: writeLists(rules, root, rules.provisional ? undefined : provisional)
 	made = { from: rules, root, lists }
+	if (rules.provisional) provisional = lists
 	return {
 		lists,
-		// Provisional rules leave other rules' compiled lists in WebKit's store (`Pages.swift`).
+		// Provisional rules leave other rules' compiled lists in WebKit's store (`Pages.swift`), and later
+		// rules leave the provisional ones'.
 		prune: !rules.provisional,
+		keep: rules.provisional ? [] : provisional.map(({ id }) => id),
 		paused: rules.paused,
 		pageScript: rules.pageScript,
 		isolatedScript: rules.isolatedScript,
 	}
 }
 
-const writeLists = (rules: ContentRules, root: string, prune: boolean) => {
+/** Writes the rules' lists; then, unless `keep` is undefined, removes every other file but `keep`'s. */
+const writeLists = (
+	rules: ContentRules,
+	root: string,
+	keep: ReadonlyArray<{ readonly path: string }> | undefined,
+) => {
 	const folder = join(root, "content-blocking", "webkit")
 	const lists = webKitLists({
 		blocked: new Set(rules.blocked),
@@ -104,8 +121,8 @@ const writeLists = (rules: ContentRules, root: string, prune: boolean) => {
 	})
 	// The files of lists no longer given go, as WebKit's compiled copies of them do (`Pages.swift`); not
 	// for provisional rules, whose files the rules that follow would make again.
-	if (!prune) return lists
-	const kept = new Set(lists.map(({ path }) => path))
+	if (keep === undefined) return lists
+	const kept = new Set([...lists, ...keep].map(({ path }) => path))
 	for (const name of existsSync(folder) ? readdirSync(folder) : [])
 		if (!kept.has(join(folder, name))) rmSync(join(folder, name), { force: true })
 	return lists

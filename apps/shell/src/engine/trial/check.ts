@@ -111,6 +111,8 @@ export const CHECK_BLOCKING = {
 	redirect: "/blocking-redirect.js",
 	redirected: "/tracker-redirected.js",
 	worker: "/blocking-worker.js",
+	/** An address on the check site's own host that redirects the page to the blocking page's site. */
+	hop: "/blocking-hop",
 	heading: "Blocking",
 } as const
 
@@ -126,6 +128,7 @@ export const BLOCKING_PAGE_RESULTS = {
 		sponsored: false,
 		news: true,
 		next: false,
+		inner: false,
 		width: "7px",
 		height: "6px",
 		siteKept: true,
@@ -145,6 +148,7 @@ export const BLOCKING_PAGE_RESULTS = {
 		sponsored: true,
 		news: true,
 		next: true,
+		inner: true,
 		width: "auto",
 		height: "auto",
 		siteKept: true,
@@ -179,7 +183,7 @@ else navigator.serviceWorker.register("${CHECK_BLOCKING.worker}").then(() => nav
 </script>
 <div class="bark-ad">ad</div><div class="bark-kept">kept</div><div class="bark-everywhere">everywhere</div>
 <div class="bark-card" id="bark-sponsored">Sponsored</div><div class="bark-card" id="bark-news">News</div>
-<div class="bark-next">next</div>
+<div class="bark-next">next</div><div class="bark-later"><span class="bark-inner">inner</span></div>
 <div class="bark-wide">wide</div><p id="bark-x">x</p><div class="bark-site-kept">kept on the site</div>
 <div><span class="bark-up">up</span></div>
 <div class="bark-firefox">firefox</div><div class="bark-else">else</div>
@@ -195,7 +199,7 @@ setTimeout(function keepChecking() {
 	const high = style.height
 	window.barkPage = JSON.stringify({
 		ad: shown(".bark-ad"), kept: shown(".bark-kept"), everywhere: shown(".bark-everywhere"),
-		sponsored: shown("#bark-sponsored"), news: shown("#bark-news"), next: shown(".bark-next"), width: wide === "" ? "auto" : wide,
+		sponsored: shown("#bark-sponsored"), news: shown("#bark-news"), next: shown(".bark-next"), inner: shown(".bark-inner"), width: wide === "" ? "auto" : wide,
 		height: high === "" ? "auto" : high, siteKept: shown(".bark-site-kept"),
 		root: window.barkRoot.a + "," + window.barkRoot.b,
 		xpath: shown("#bark-x"), firefox: shown(".bark-firefox"), else: shown(".bark-else"),
@@ -321,6 +325,14 @@ export const serveCheck = (smoke: boolean) => {
 				"Access-Control-Allow-Origin": "*",
 			})
 			response.end(`window.barkTracker="loaded"`)
+			return
+		}
+		if (request.url === CHECK_BLOCKING.hop) {
+			response.writeHead(302, {
+				Location: `http://${CHECK_BLOCKING.host}:${port}${CHECK_BLOCKING.page}`,
+				"Cache-Control": "no-store",
+			})
+			response.end()
 			return
 		}
 		if (request.url === CHECK_BLOCKING.redirect) {

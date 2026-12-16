@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { Deferred, Effect, Layer, Option } from "effect"
-import { HttpClient, HttpClientResponse } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import type { memoryEngine } from "../engine/portable/memory.ts"
 import { memoryBrowser, withBrowser } from "../engine/portable/test-browser.ts"
 import { BlockingLists } from "./content-blocking.ts"
@@ -309,10 +309,18 @@ describe("content blocking", () => {
 					),
 			],
 			["https://lists.example/gone.txt", () => new Response("Not found", { status: 404 })],
+			[
+				"https://lists.example/broken.txt",
+				() => new Response(null, { status: 302, headers: { Location: "https://[" } }),
+			],
 		])
+		/** How each request asked `fetch` to treat a redirect: Bark's own following needs "manual". */
+		const redirects = new Set<string | undefined>()
 		const network = HttpClient.make((request) =>
-			Effect.sync(() => {
+			Effect.gen(function* () {
 				asked.push(request.url)
+				const init = yield* Effect.serviceOption(FetchHttpClient.RequestInit)
+				redirects.add(Option.getOrUndefined(init)?.redirect)
 				return HttpClientResponse.fromWeb(
 					request,
 					answers.get(request.url)?.() ?? new Response(listOf("||plain.example^")),
@@ -333,6 +341,10 @@ describe("content blocking", () => {
 			// A body that goes on past 20 MB is given up on, not read to its end.
 			expect(yield* text("https://lists.example/huge.txt")).toBeUndefined()
 			expect(yield* text("https://lists.example/gone.txt")).toBeUndefined()
+			// A redirect to no address fails the download, and the next one goes on.
+			expect(yield* text("https://lists.example/broken.txt")).toBeUndefined()
+			expect(yield* text("https://lists.example/ok.txt")).toContain("||tracker.example^")
+			expect([...redirects]).toEqual(["manual"])
 		}).pipe(
 			Effect.provide(
 				Layer.effect(BlockingLists, BlockingLists.make).pipe(
@@ -366,5 +378,21 @@ describe("content blocking", () => {
 						expect(sent.at(-1)?.provisional).toBeUndefined()
 					}),
 			},
+		))
+
+	it("gives a native side that heard the rules before its first page all of them again with it", () =>
+		withBrowser(
+			(browser, _memory, _engine, _root, _desktop, chromium) =>
+				Effect.gen(function* () {
+					const id = browser.openTab("https://news.example/", true, "Today")
+					yield* until(() => browser.contentsOf(id) !== undefined)
+					const first = chromium.commands.findIndex((each) => each.op === "create")
+					const before = chromium.commands.slice(0, first).map((each) => each.op)
+					// The rules at launch, then the same rules in full as the first page is made: a pause-only
+					// update would tell a side that never heard them nothing.
+					expect(before.filter((op) => op === "blocking")).toHaveLength(2)
+					expect(before).not.toContain("blockingPaused")
+				}),
+			{ engines: ["Chromium"] },
 		))
 })
