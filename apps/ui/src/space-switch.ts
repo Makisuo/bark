@@ -4,6 +4,7 @@
  * passed in, so both are tested without a clock. The numbers are Arc's, as Cra measured them
  * (docs/arc-reverse-engineering.md in Cra, "Shift + wheel switches spaces").
  */
+import { Match } from "effect"
 
 /** The points Rune moves for one line of a notched wheel on macOS (`LINE_POINTS`). */
 export const WHEEL_LINE_POINTS = 40
@@ -63,4 +64,9 @@ export type SidebarEdge = "Previous" | "Next"
 export const EDGE_HOLD_MS = 500
 
 /** The step a held edge makes. */
-export const edgeStep = (edge: SidebarEdge): -1 | 1 => (edge === "Next" ? 1 : -1)
+export const edgeStep = (edge: SidebarEdge): -1 | 1 =>
+	Match.value(edge).pipe(
+		Match.when("Previous", () => -1 as const),
+		Match.when("Next", () => 1 as const),
+		Match.exhaustive,
+	)

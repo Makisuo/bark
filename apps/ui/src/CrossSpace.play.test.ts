@@ -131,9 +131,12 @@ it("goes over to the next profile while a dragged tab is held at the sidebar's e
 				yield* TestClock.adjust(EDGE_HOLD_MS)
 				yield* publish
 				expect(browser.state().activeProfileId).toBe(second.id)
+				// The last profile has no edge to page on past it, only the one back.
 				yield* app.expect(previous).toExist()
+				yield* app.expect(next).toBeAbsent()
+				yield* app.expect(previous).toHaveAttribute("class", /^sidebar-edge-drop previous/)
 
-				yield* app.drop(next, { data: { [TAB_DRAG]: a } })
+				yield* app.drop(previous, { data: { [TAB_DRAG]: a } })
 				yield* publishUntil("the moved tabs", () =>
 					tabsOf(browser, second.id).includes("https://a.example/"),
 				)
@@ -148,3 +151,21 @@ it("goes over to the next profile while a dragged tab is held at the sidebar's e
 		{ desktop: answering(0, asked) },
 	)
 })
+
+it("lights only an icon a dragged tab can go to, and lets it go dark over the profile's own", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const { first, second } = yield* twoProfiles(browser)
+			const own = browser.state().profiles.find((each) => each.id === first)!.name
+			const id = browser.openTab("https://mail.example/", true, "Today")
+			yield* publish
+			yield* app.fire(row(id), "dragstart")
+			yield* publish
+			yield* app.fire(icon(second.name), "dragover")
+			yield* publish
+			yield* app.expect(icon(second.name)).toHaveAttribute("class", /drop-into/)
+			yield* app.fire(icon(own), "dragover")
+			yield* publish
+			yield* app.expect(icon(second.name)).toHaveAttribute("class", /^((?!drop-into).)*$/)
+		}),
+	))

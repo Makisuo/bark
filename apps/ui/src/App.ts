@@ -242,6 +242,16 @@ const profileStepped = (browser: BrowserState | null, step: number) => {
 	return index === null ? undefined : profiles[index]
 }
 
+/**
+ * Whether a tab held at `edge` goes over to a profile: there is one beside the profile on screen that way, and
+ * neither is the Private one, which keeps its tabs to itself.
+ */
+const pagesTo = (browser: BrowserState | null, edge: SidebarEdge) => {
+	const here = browser?.profiles.find((each) => each.id === browser.activeProfileId)
+	const next = profileStepped(browser, edgeStep(edge))
+	return here !== undefined && next !== undefined && !here.private && !next.private
+}
+
 /** A ⌘- or ⇧-click on a tab: it picks the row, or, on a row that cannot be picked, selects it as a click. */
 const pickedTab = (mode: PickMode) =>
 	AppDef.update(
@@ -576,9 +586,12 @@ const ProfileButton = (
 		.on("contextmenu", ({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }), {
 			preventDefault: true,
 		})
-		// While a tab is dragged, another profile's icon takes it there (asking first: `MoveTabsToProfile`).
-		.dropTarget({ accepts: accepts ? [TAB_DRAG] : [], dropEffect: "move" })
-		.on("dragover", () => (accepts ? AppMessage.DraggedOverProfile({ id: profile.id }) : undefined))
+		// While a tab is dragged, another profile's icon takes it there (asking first: `MoveTabsToProfile`). This
+		// one's, or the Private one's, cannot: over it the icon left goes dark again, as over nothing.
+		.dropTarget({ accepts: [TAB_DRAG], dropEffect: "move" })
+		.on("dragover", () =>
+			accepts ? AppMessage.DraggedOverProfile({ id: profile.id }) : AppMessage.DraggedOverNothing(),
+		)
 		.on("drop", ({ data }) => {
 			const tab = data[TAB_DRAG]
 			return accepts && tab !== undefined
@@ -595,7 +608,7 @@ const ProfileButton = (
 const SidebarEdgeDrop = (h: H, edge: SidebarEdge, held: SidebarEdge | null) =>
 	h.div
 		.key(`edge-${edge}`)
-		.class("sidebar-edge-drop", edge === "Previous" ? "previous" : "next", held === edge && "held")
+		.class("sidebar-edge-drop", edge.toLowerCase(), held === edge && "held")
 		.attr("aria-hidden", "true")
 		.attr("data-edge", edge)
 		.dropTarget({ accepts: [TAB_DRAG], dropEffect: "move" })
@@ -684,9 +697,8 @@ const Sidebar = (h: H, model: AppModel) => {
 						),
 					// A dragged tab held at either side edge goes over to the profile beside it.
 					dragsTab &&
-						profiles.length > 1 &&
-						(["Previous", "Next"] as const).map((edge) =>
-							SidebarEdgeDrop(h, edge, model.edgeHold),
+						(["Previous", "Next"] as const).flatMap((edge) =>
+							pagesTo(browser, edge) ? [SidebarEdgeDrop(h, edge, model.edgeHold)] : [],
 						),
 				),
 				AgentBar(h, model),
@@ -1001,10 +1013,10 @@ const AppNoDeps = AppDef.make({
 		CompletedWaitAtSidebarEdge: ($) => {
 			const edge = $.model.edgeHold
 			const next =
-				edge === null || $.model.dragging === null
+				edge === null || $.model.dragging === null || !pagesTo($.model.browser, edge)
 					? undefined
 					: profileStepped($.model.browser, edgeStep(edge))
-			// Past the first or last profile there is nowhere to go, as for a swipe.
+			// Past the first or last profile there is nowhere to go, as for a swipe, nor to or from Private.
 			if (next === undefined) return $.model
 			return $.run(send(ShellCommand.cases.SelectProfile.make({ id: next.id }))).run(
 				WaitAtSidebarEdge.make({}),

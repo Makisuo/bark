@@ -76,7 +76,7 @@ it("goes over to the next profile while a dragged tab is held at the sidebar's e
 				capture("edge-1-next-profile")
 				const landed = yield* nodeWith(
 					flow,
-					(attrs) => attrs.class?.startsWith("sidebar-edge-drop next") === true,
+					(attrs) => attrs.class?.startsWith("sidebar-edge-drop previous") === true,
 				)
 				expect(shell.input({ id: landed, kind: "drop", x: 2, y: 200 })).toBe(true)
 				yield* waitForPatch(() => {
