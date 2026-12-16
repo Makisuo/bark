@@ -2,13 +2,11 @@ import { TabId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
 import { inOrder, keptPicks, NO_PICKS, pick, pickedWith } from "./picks.ts"
 
-const [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map((id) => TabId.make(id)) as [
-	TabId,
-	TabId,
-	TabId,
-	TabId,
-	TabId,
-]
+const a = TabId.make("a")
+const b = TabId.make("b")
+const c = TabId.make("c")
+const d = TabId.make("d")
+const e = TabId.make("e")
 const order = [a, b, c, d, e]
 
 describe("picks", () => {
@@ -24,6 +22,19 @@ describe("picks", () => {
 		expect(pick(NO_PICKS, order, b, d, "Range").ids).toEqual([b, c, d])
 		const toggled = pick(NO_PICKS, order, a, e, "Toggle")
 		expect(inOrder(pick(toggled, order, a, c, "Range"), order)).toEqual([a, c, d, e])
+	})
+
+	it("ends the picks when the last is ⌘-clicked away, so the next ⇧-click starts from the open tab", () => {
+		const one = { ids: [b], anchor: b }
+		expect(pick(one, order, b, b, "Toggle")).toEqual(NO_PICKS)
+		expect(pick(NO_PICKS, order, d, c, "Range").ids).toEqual([d, c])
+	})
+
+	it("ranges from the first ⇧-clicked row when the open tab cannot be picked", () => {
+		const favorite = TabId.make("favorite")
+		const first = pick(NO_PICKS, order, favorite, b, "Range")
+		expect(first).toEqual({ ids: [b], anchor: b })
+		expect(inOrder(pick(first, order, favorite, d, "Range"), order)).toEqual([b, c, d])
 	})
 
 	it("leaves rows it cannot pick, such as a Favorite, alone", () => {

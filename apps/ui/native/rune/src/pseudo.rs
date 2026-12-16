@@ -664,6 +664,28 @@ mod tests {
     }
 
     #[test]
+    fn a_click_says_which_modifier_keys_were_held_for_picking_tabs() {
+        let mut rt = window(vec![
+            node(serde_json::json!({"id":0,"tag":"root","attrs":{},"children":[1]})),
+            node(serde_json::json!({"id":1,"tag":"button","children":[],
+                "attrs":{"events":"click","width":"120","height":"32"}})),
+        ]);
+        let click = |rt: &mut Runtime<Tree>, mods: Mods| {
+            rt.physical_input(rune::PhysicalInput::Modifiers(mods));
+            let (x, y) = rt.find("1").unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1. / 60.);
+            std::mem::take(&mut *rt.state.sent.borrow_mut())
+        };
+        assert_eq!(click(&mut rt, Mods::default()), ["click 1"]);
+        let cmd = Mods { cmd: true, ..Mods::default() };
+        assert_eq!(click(&mut rt, cmd), ["click 1 meta"]);
+        let shift = Mods { shift: true, ..Mods::default() };
+        assert_eq!(click(&mut rt, shift), ["click 1 shift"]);
+    }
+
+    #[test]
     fn a_typed_character_reaches_the_document_unless_a_field_takes_it() {
         let mut rt = window(vec![
             node(serde_json::json!({"id":0,"tag":"root","attrs":{},"children":[1, 2]})),

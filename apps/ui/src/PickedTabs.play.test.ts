@@ -131,3 +131,80 @@ it("opens one menu for the picks: Copy Links, New Folder, Split View and Archive
 			expect(left).toEqual(expect.arrayContaining([b, d]))
 		}),
 	))
+
+/** Pinned tabs `a` to `d`, in that order, with `a` on screen. */
+const fourPinned = (browser: Parameters<Parameters<typeof withBrowserPlay>[0]>[1]) =>
+	Effect.gen(function* () {
+		const ids = ["a", "b", "c", "d"].map((name) =>
+			browser.openTab(`https://${name}.example/`, true, "Today"),
+		)
+		ids.forEach((id, index) => browser.run({ _tag: "MovePinnedTab", id, folder: null, index }))
+		browser.run({ _tag: "SelectTab", id: ids[0]! })
+		yield* publish
+		return ids as ReadonlyArray<TabId>
+	})
+
+const pinnedOrder = (browser: Parameters<Parameters<typeof withBrowserPlay>[0]>[1]) =>
+	browser
+		.state()
+		.tabs.filter((tab) => tab.zone === "Pinned")
+		.map((tab) => tab.id)
+
+it("brings picks apart in Pinned together when they are dropped where the first one is", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const [a, b, c, d] = yield* fourPinned(browser)
+			// a is open, so ⌘-clicking c picks a and c.
+			yield* app.fire(button("c.example"), "click", { meta: true })
+			yield* publish
+			yield* app.fire(row(c!), "dragstart")
+			yield* publish
+			// The top quarter of a's row: before a, where the first pick already is.
+			yield* app.drop(row(a!), { data: { [TAB_DRAG]: c! }, height: 40, y: 4 })
+			yield* publish
+			expect(pinnedOrder(browser)).toEqual([a, c, b, d])
+		}),
+	))
+
+it("moves picks dropped on the middle of a Pinned tab to its place, and makes no folder", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const [a, b, c, d] = yield* fourPinned(browser)
+			yield* app.fire(button("b.example"), "click", { meta: true })
+			yield* publish
+			yield* app.fire(row(b!), "dragstart")
+			yield* publish
+			yield* app.drop(row(d!), { data: { [TAB_DRAG]: b! }, height: 40, y: 20 })
+			yield* publish
+			expect(browser.state().folders).toEqual([])
+			expect(pinnedOrder(browser)).toEqual([c, a, b, d])
+			// Dropped on one of their own, they stay.
+			yield* app.fire(row(b!), "dragstart")
+			yield* publish
+			yield* app.drop(row(a!), { data: { [TAB_DRAG]: b! }, height: 40, y: 20 })
+			yield* publish
+			expect(browser.state().folders).toEqual([])
+			expect(pinnedOrder(browser)).toEqual([c, a, b, d])
+		}),
+	))
+
+it("lets the picks go when a ⌘-clicked row cannot be picked, such as a split's tab", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const [a, b, c, d] = yield* fourPinned(browser)
+			yield* app.fire(button("b.example"), "click", { meta: true })
+			yield* publish
+			yield* app.expect(row(b!)).toHaveAttribute("data-picked", "true")
+			// c and d go into a split; c's part of the split row is ⌘-clicked.
+			browser.run({ _tag: "SelectTab", id: c! })
+			browser.run({ _tag: "SplitWithTab", id: d!, side: "Right" })
+			yield* publish
+			const split = browser.state().splits[0]
+			expect(split?.tabs).toContain(c)
+			const other = split!.tabs.find((id) => id !== browser.activeTabId())!
+			yield* app.fire(Locator.attr("data-select-tab", other), "click", { meta: true })
+			yield* publish
+			expect(browser.activeTabId()).toBe(other)
+			for (const id of [a, b]) yield* app.expect(row(id!)).toHaveAttribute("data-picked", false)
+		}),
+	))

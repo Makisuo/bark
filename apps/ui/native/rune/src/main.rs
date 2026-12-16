@@ -459,17 +459,19 @@ impl Tree {
     }
     // A handler can outlive its node by one patch, so look the node up again.
     fn activate(&self, id: Id) {
+        self.activate_with(id, rune::Mods::default());
+    }
+
+    // A press with the modifier keys held as it landed: ⌘- and ⇧-click pick sidebar tabs.
+    fn activate_with(&self, id: Id, mods: rune::Mods) {
         let Some(node) = self.nodes.get(&id) else {
             return;
         };
-        self.event(
-            id,
-            if node.attrs.contains_key("toggle") {
-                "change"
-            } else {
-                "click"
-            },
-        );
+        if node.attrs.contains_key("toggle") {
+            self.event(id, "change");
+        } else {
+            self.event_with(id, "click", Some(mods));
+        }
     }
 
     // What a component asks of one of its parts: focus, select, reveal or blur it.
@@ -515,8 +517,18 @@ impl Tree {
         );
     }
     fn event(&self, id: Id, kind: &str) {
+        self.event_with(id, kind, None);
+    }
+
+    fn event_with(&self, id: Id, kind: &str, mods: Option<rune::Mods>) {
         let rect = self.anchors.get(&id).map(Live::get);
         let mut event = json!({"surface":self.surface,"id":id,"kind":kind});
+        if let Some(mods) = mods {
+            event["shift"] = json!(mods.shift);
+            event["meta"] = json!(mods.cmd);
+            event["alt"] = json!(mods.alt);
+            event["ctrl"] = json!(mods.ctrl);
+        }
         if kind == "mouseenter" {
             event["x"] = json!(self.pointer[0]);
             event["y"] = json!(self.pointer[1]);
@@ -525,7 +537,12 @@ impl Tree {
             event["rect"] = json!(rect)
         }
         #[cfg(test)]
-        self.sent.borrow_mut().push(format!("{kind} {id}"));
+        {
+            let held = mods.unwrap_or_default();
+            let meta = if held.cmd { " meta" } else { "" };
+            let shift = if held.shift { " shift" } else { "" };
+            self.sent.borrow_mut().push(format!("{kind} {id}{meta}{shift}"));
+        }
         println!("event {event}");
     }
 
@@ -1103,7 +1120,7 @@ impl Tree {
                     .tab_index(stop.unwrap_or_default())
                     .on_press_tx(move |s: &mut Tree, tx| {
                         if s.suppress_click.take() != Some(id) {
-                            s.activate(id)
+                            s.activate_with(id, tx.mods())
                         }
                         // The web cancelled this press's `mousedown`, so the field kept the
                         // keyboard. A Tab stop here took it at the press: hand it back.

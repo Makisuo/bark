@@ -34,6 +34,7 @@ import {
 	ShellCommand,
 	type PinnedFolder,
 	type Tab,
+	type TabGroup,
 	TabId,
 	TabZone,
 	type UpdateState,
@@ -45,8 +46,17 @@ import { Effect, Layer, Match, Option, Stream } from "effect"
 import { Favicon, type Glyph, Icon, ProfileMark } from "./Icon.ts"
 import { CHECK_MS } from "./motion.ts"
 import { silent } from "./overlay-exit.ts"
-import { Dragged, DropSlot, pinnedIndex, type PinnedRow, pinnedTree, sameSlot, shownTabs } from "./pinned.ts"
-import { keptPicks, NO_PICKS, pick, pickedWith } from "./picks.ts"
+import {
+	Dragged,
+	DropSlot,
+	pinnedIndex,
+	pinnedPlaceOf,
+	type PinnedRow,
+	pinnedTree,
+	sameSlot,
+	shownTabs,
+} from "./pinned.ts"
+import { keptPicks, NO_PICKS, pick, type PickMode, pickedWith } from "./picks.ts"
 import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { SELECTING_MS, selectsAhead, stillSelecting, withActive } from "./selection.ts"
@@ -172,24 +182,54 @@ const activePinned = (browser: BrowserState | null): ReadonlyArray<PinnedRow> =>
 			)
 
 /**
- * The rows ⌘/⇧-click can pick, in the sidebar's order: the shown Pinned tabs and the Today tabs of the profile
- * on screen, without a split's (a split's row draws no picks).
+ * The Today tabs as the sidebar draws them: each group's tabs together where its first one is, and none of a
+ * collapsed group's.
+ */
+const shownToday = (browser: BrowserState): ReadonlyArray<Tab> => {
+	const today = inZone(browser, "Today")
+	const groupOf = new Map<TabId, TabGroup>()
+	for (const group of browser.groups)
+		for (const id of group.tabs) if (!groupOf.has(id)) groupOf.set(id, group)
+	const drawn = new Set<TabGroup>()
+	return today.flatMap((tab) => {
+		const group = groupOf.get(tab.id)
+		if (group === undefined) return [tab]
+		if (drawn.has(group)) return []
+		drawn.add(group)
+		return group.collapsed ? [] : today.filter((each) => groupOf.get(each.id) === group)
+	})
+}
+
+/**
+ * The rows ⌘/⇧-click can pick, in the sidebar's order: the shown Pinned and Today tabs of the profile on
+ * screen, without a split's (a split's row draws no picks).
  */
 const pickOrder = (browser: BrowserState | null): ReadonlyArray<TabId> => {
 	if (browser === null) return []
 	const split = new Set(browser.splits.flatMap((each) => each.tabs))
-	return [...shownTabs(activePinned(browser)), ...inZone(browser, "Today")].flatMap((tab) =>
+	return [...shownTabs(activePinned(browser)), ...shownToday(browser)].flatMap((tab) =>
 		split.has(tab.id) ? [] : [tab.id],
 	)
 }
 
 /** A ⌘- or ⇧-click on a tab: it picks the row, or, on a row that cannot be picked, selects it as a click. */
-const pickedTab = (mode: "Toggle" | "Range") =>
-	AppDef.update(mode === "Toggle" ? "CommandClickedTab" : "ShiftClickedTab", ($, { id }) => {
-		const order = pickOrder($.model.browser)
-		if (!order.includes(id)) return $.run(send(ShellCommand.cases.SelectTab.make({ id })))
-		return $.evolve({ picks: pick($.model.picks, order, $.model.browser?.activeTabId ?? null, id, mode) })
-	})
+const pickedTab = (mode: PickMode) =>
+	AppDef.update(
+		Match.value(mode).pipe(
+			Match.when("Toggle", () => "CommandClickedTab" as const),
+			Match.when("Range", () => "ShiftClickedTab" as const),
+			Match.exhaustive,
+		),
+		($, { id }) => {
+			const order = pickOrder($.model.browser)
+			// A Favorite or a split's tab goes on screen as a click would, and the picks end as they do then.
+			if (!order.includes(id))
+				return $.evolve({ picks: NO_PICKS }).run(send(ShellCommand.cases.SelectTab.make({ id })))
+			return $.evolve({
+				picks: pick($.model.picks, order, $.model.browser?.activeTabId ?? null, id, mode),
+			})
+		},
+	)
 
 /**
  * A dropped tab lands before the tab at `slot.index` in its zone or folder. The shell counts that index
@@ -213,6 +253,12 @@ const dropped = AppDef.update("Dropped", ($, { item, slot }) => {
 						: ShellCommand.cases.MovePinnedTab.make({ id: item.id, folder, index, picks }),
 				)
 			: send(ShellCommand.cases.MoveFolder.make({ id: item.id, parent: folder, index }))
+	const toPinned = (folder: FolderId | null, index: number) => {
+		// A split's tab moves the split, as one.
+		const moving = item._tag === "Tab" ? withSplits(picks ?? [item.id]) : [item.id]
+		const at = pinnedIndex(activePinned($.model.browser), folder, index, moving)
+		return at === null ? cleared : cleared.run(moveTo(folder, at))
+	}
 	return Match.valueTags(slot, {
 		Zone: ({ zone, index }) => {
 			if (item._tag === "Folder") return cleared
@@ -224,7 +270,8 @@ const dropped = AppDef.update("Dropped", ($, { item, slot }) => {
 				picks === undefined ? lone : zone === "Favorite" ? picks : withSplits(picks)
 			const from = tabs.findIndex((tab) => moving.includes(tab.id))
 			const at = tabs.slice(0, index).filter((tab) => !moving.includes(tab.id)).length
-			const inPlace = tabs.slice(from, from + moving.length).every((tab, i) => tab.id === moving[i])
+			const there = tabs.slice(from, from + moving.length)
+			const inPlace = there.length === moving.length && there.every((tab, i) => tab.id === moving[i])
 			if (from === at && from !== -1 && inPlace) return cleared
 			const moved = { id: item.id, zone, index: at }
 			return cleared.run(
@@ -235,16 +282,16 @@ const dropped = AppDef.update("Dropped", ($, { item, slot }) => {
 				),
 			)
 		},
-		Pinned: ({ folder, index }) => {
-			// A split's tab moves the split, as one.
-			const moving = item._tag === "Tab" ? withSplits(picks ?? [item.id]) : [item.id]
-			const at = pinnedIndex(activePinned($.model.browser), folder, index, moving)
-			return at === null ? cleared : cleared.run(moveTo(folder, at))
+		Pinned: ({ folder, index }) => toPinned(folder, index),
+		Onto: ({ tab }) => {
+			if (item._tag !== "Tab" || item.id === tab) return cleared
+			if (picks === undefined)
+				return cleared.run(send(ShellCommand.cases.CreateFolder.make({ at: tab, add: item.id })))
+			// Picks dropped on a tab go where it is, together; on one of their own they stay.
+			if (picks.includes(tab)) return cleared
+			const place = pinnedPlaceOf(activePinned($.model.browser), tab)
+			return place === undefined ? cleared : toPinned(place.folder, place.index)
 		},
-		Onto: ({ tab }) =>
-			item._tag === "Tab" && item.id !== tab
-				? cleared.run(send(ShellCommand.cases.CreateFolder.make({ at: tab, add: item.id })))
-				: cleared,
 		Into: ({ folder }) => (item.id === folder ? cleared : cleared.run(moveTo(folder, 0))),
 	})
 })

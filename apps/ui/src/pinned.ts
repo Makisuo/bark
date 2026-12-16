@@ -145,7 +145,26 @@ export const pinnedIndex = (
 	const children = childrenOf(rows, folder) ?? []
 	const from = children.findIndex((row) => moving.includes(rowId(row)))
 	const at = children.slice(0, index).filter((row) => !moving.includes(rowId(row))).length
-	return from === at ? null : at
+	// They stay only when every one of them is already there, together: picks from elsewhere still move.
+	const together = children.slice(from, from + moving.length).map(rowId)
+	const inPlace =
+		from !== -1 && together.length === moving.length && moving.every((id) => together.includes(id))
+	return from === at && inPlace ? null : at
+}
+
+/** Where the Pinned tab `id` is: its folder (`null` at the top of Pinned) and its place among its siblings. */
+export const pinnedPlaceOf = (
+	rows: ReadonlyArray<PinnedRow>,
+	id: TabId,
+	folder: FolderId | null = null,
+): { readonly folder: FolderId | null; readonly index: number } | undefined => {
+	for (const [index, row] of rows.entries()) {
+		if (row._tag === "Tab" && row.tab.id === id) return { folder, index }
+		if (row._tag !== "Folder") continue
+		const found = pinnedPlaceOf(row.children, id, row.folder.id)
+		if (found !== undefined) return found
+	}
+	return undefined
 }
 
 /**

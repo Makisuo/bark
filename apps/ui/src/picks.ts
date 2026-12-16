@@ -7,6 +7,7 @@
  * draws no picks, as in Cra), so a menu row that moves, splits or archives them ends them with no word back.
  */
 import type { TabId } from "@bark/protocol"
+import { Match } from "effect"
 
 export interface Picks {
 	/** The picked tabs, in the order they were picked; `inOrder` puts them in the sidebar's. */
@@ -16,6 +17,9 @@ export interface Picks {
 }
 
 export const NO_PICKS: Picks = { ids: [], anchor: null }
+
+/** A ⌘-click toggles one row; a ⇧-click adds every row from the anchor to it. */
+export type PickMode = "Toggle" | "Range"
 
 /**
  * What a ⌘-click (`"Toggle"`) or a ⇧-click (`"Range"`) on `id` picks, among the rows `order` lists in the
@@ -27,21 +31,25 @@ export const pick = (
 	order: ReadonlyArray<TabId>,
 	open: TabId | null,
 	id: TabId,
-	mode: "Toggle" | "Range",
+	mode: PickMode,
 ): Picks => {
 	if (!order.includes(id)) return picks
 	const start = picks.ids.length === 0 && open !== null && order.includes(open) ? [open] : picks.ids
-	if (mode === "Range") {
-		const from = order.indexOf(picks.anchor ?? open ?? id)
-		const to = order.indexOf(id)
-		if (from === -1) return { ids: [...new Set([...start, id])], anchor: picks.anchor }
-		const run = order.slice(Math.min(from, to), Math.max(from, to) + 1)
-		return { ids: [...new Set([...start, ...run])], anchor: picks.anchor ?? open }
-	}
-	return {
-		ids: start.includes(id) ? start.filter((each) => each !== id) : [...start, id],
-		anchor: id,
-	}
+	return Match.value(mode).pipe(
+		Match.when("Range", () => {
+			// From the anchor, or the open tab; with neither among the rows, the row clicked is the next anchor.
+			const anchor = [picks.anchor, open].find((each) => each !== null && order.includes(each)) ?? id
+			const from = order.indexOf(anchor)
+			const to = order.indexOf(id)
+			const run = order.slice(Math.min(from, to), Math.max(from, to) + 1)
+			return { ids: [...new Set([...start, ...run])], anchor }
+		}),
+		Match.when("Toggle", () => {
+			const ids = start.includes(id) ? start.filter((each) => each !== id) : [...start, id]
+			return ids.length === 0 ? NO_PICKS : { ids, anchor: id }
+		}),
+		Match.exhaustive,
+	)
 }
 
 /** The picks still in `order`: a tab closed, archived, moved to another profile or put in a split is let go. */

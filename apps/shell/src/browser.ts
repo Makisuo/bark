@@ -3814,7 +3814,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					MenuItem.Action({
 						label: "Duplicate",
 						run: () => {
-							for (const open of picked) openTab(owner, urlOf(open), false, "Today")
+							// Each goes to the top of Today, so the last goes first and they keep their order.
+							for (const open of picked.toReversed())
+								openTab(owner, urlOf(open), false, "Today")
 						},
 					}),
 					...(others.length === 0

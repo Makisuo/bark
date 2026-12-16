@@ -458,7 +458,7 @@ const SplitPart = (h: H, tab: Tab, pane: Pane) =>
 				"aria-current": tab.id === pane.activeTabId ? "page" : undefined,
 			})
 			.attr("data-select-tab", tab.id)
-			.on("click", AppMessage.ClickedTab({ id: tab.id }))
+			.on("click", clickedTab(tab.id))
 			.children(
 				Favicon(h, tab),
 				h.span.class("tab-title").children(titleOf(tab)),
