@@ -238,11 +238,14 @@ export const parseArcSidebar = (
 				const url = tab.value.savedURL ?? ""
 				if (!keepsImportedAddress(url)) return []
 				const title = child.title ?? tab.value.savedTitle ?? ""
+				const saved = tab.value.savedTitle
 				return [
 					{
 						id: child.id,
 						url,
 						title: title === "" ? url : title,
+						// Arc's `savedURL` is its pinned page, so the tab is pinned there, with that page's title.
+						...(saved !== undefined && saved !== "" && { pinnedTitle: saved }),
 						favicon: faviconFor(child.id),
 						folders,
 					},

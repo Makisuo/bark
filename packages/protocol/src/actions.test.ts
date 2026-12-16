@@ -43,6 +43,8 @@ const tab = (id: string, overrides: Partial<Tab>): Tab => ({
 	snapshot: null,
 	certificateError: false,
 	name: null,
+	pin: null,
+	away: false,
 	...overrides,
 })
 

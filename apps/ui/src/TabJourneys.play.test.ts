@@ -66,7 +66,7 @@ it("renames a pinned tab on Enter or blur, cancels on Escape and restores its pa
 					yield* publish
 					yield* app.expect(field).toBeAbsent()
 					yield* app.expect(button(after)).toHaveAttribute("aria-current", "page")
-					yield* app.expect(button("Close " + after)).toExist()
+					yield* app.expect(button("Close " + after + " and Keep It Pinned")).toExist()
 					expect(browser.state().tabs.find((t) => t.id === id)?.name).toBe(
 						after === "work.example" ? null : after,
 					)

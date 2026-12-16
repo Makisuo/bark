@@ -45,8 +45,8 @@ it("sizes a tab row from its rule and takes the close button out of it until it 
 		color: "ink-muted",
 		hoverColor: "ink-text",
 	})
-	const unpin = compute(part("tab-close removes", "button"), row)
-	expect(compute(part("close-morph", "span"), unpin).attrs.glyph).toBe("close-level")
+	const keep = compute(part("tab-close keeps", "button"), row)
+	expect(compute(part("close-morph", "span"), keep).attrs.glyph).toBe("close-level")
 	const sound = compute(part("tab-sound", "button"), row)
 	expect(sound.attrs).toMatchObject({ width: "22", height: "22", radius: "6" })
 	expect(compute(part("icon icon-sound", "span"), sound).attrs).toMatchObject({ width: "14", height: "14" })

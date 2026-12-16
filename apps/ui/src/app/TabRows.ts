@@ -7,6 +7,7 @@ import { tinted, AgentOrb } from "../presentation.ts"
 import {
 	FolderId,
 	GroupId,
+	type PinnedPage,
 	type Split,
 	SplitId,
 	splitOf,
@@ -180,6 +181,8 @@ export interface Pane {
 	/** The tab whose name is being edited, in the active pane, and the name typed so far. */
 	readonly renamingTab: TabId | null
 	readonly tabName: string | null
+	/** The Pinned tab whose way back to its pinned page the pointer is on, in the active pane. */
+	readonly pinHover: TabId | null
 	/** The tabs agents are acting on, which are marked. */
 	readonly driving: ReadonlyArray<TabId>
 	/** Every split, each drawn as one row where its first tab is. */
@@ -196,6 +199,7 @@ const rowDeps = (tab: Tab, pane: Pane, drop: string | false, index: number) => [
 	index,
 	tab.id === pane.activeTabId,
 	tab.id === pane.renamingTab && `edit:${pane.tabName ?? ""}`,
+	tab.id === pane.pinHover,
 	drivenOf(pane, tab),
 	drop,
 ]
@@ -308,45 +312,95 @@ const TabRowOf = (h: H, tab: Tab, pane: Pane, drop: string | false, slotAt: (box
 			: TabRowContent(h, tab, pane)),
 	)
 
-/** A tab row's button, with its icon and title, its speaker, and its close button. */
+/**
+ * What a tab row's close button does, as Arc's (RE § "Closing and pinned tabs, recorded"): a Pinned tab
+ * that is open, or away from its pinned page, is closed and kept, back on that page (a −); any other
+ * Pinned tab goes to the Archive (an ✕); a Today tab closes.
+ */
+const closeOf = (tab: Tab, active: boolean): "Keep" | "Archive" | "Close" =>
+	tab.zone !== "Pinned" ? "Close" : active || tab.away ? "Keep" : "Archive"
+
+/**
+ * A tab row's button, with its icon and title, its speaker, and its close button. A Pinned tab away from
+ * its pinned page shows its icon, a slash and the page it is on, and its icon goes back (`PinHome`).
+ */
 const TabRowContent = (h: H, tab: Tab, pane: Pane) => {
-	// Closing a Pinned tab puts it to sleep where it is; then, as in Arc, its × folds into a − that unpins it.
-	const removes = tab.zone === "Pinned" && tab.asleep
+	const active = tab.id === pane.activeTabId
+	const pin = tab.zone === "Pinned" && tab.away ? tab.pin : null
+	const homing = pin !== null && pane.pinHover === tab.id
+	const close = closeOf(tab, active)
+	const title = titleOf(tab)
 	return [
+		pin !== null && PinHome(h, tab, pin, homing),
 		h.button
-			.class("tab-select")
-			.attrs({ title: tab.url, "aria-current": tab.id === pane.activeTabId ? "page" : undefined })
+			.class("tab-select", pin !== null && "away")
+			.attrs({ title: tab.url, "aria-current": active ? "page" : undefined })
 			.attr("data-select-tab", tab.id)
 			.on("click", AppMessage.ClickedTab({ id: tab.id }))
 			.on("dblclick", () =>
 				tab.zone === "Pinned" ? AppMessage.DoubleClickedTab({ id: tab.id }) : undefined,
 			)
 			.children(
-				Favicon(h, tab),
-				h.span.class("tab-title").children(titleOf(tab)),
+				pin === null && Favicon(h, tab),
+				homing
+					? h.span
+							.class("tab-text")
+							.children(
+								h.span.class("tab-title").children(title),
+								h.span.class("tab-subtitle").children("Back to Pinned URL"),
+							)
+					: h.span.class("tab-title").children(title),
 				drivenOf(pane, tab) && AgentMark(h),
 			),
 		TabSound(h, tab),
-		h.button
-			.class("tab-close", removes && "removes")
-			.attrs({
-				"aria-label": removes ? `Unpin ${titleOf(tab)}` : `Close ${titleOf(tab)}`,
-				title: removes ? "Unpin Tab" : "Close Tab",
-			})
-			.on(
-				"click",
-				removes
-					? AppMessage.ClickedRemoveTab({ id: tab.id })
-					: AppMessage.ClickedCloseTab({ id: tab.id }),
-			)
-			.children(
-				h.span
-					.class("close-morph")
-					.attr("aria-hidden", "true")
-					.children(h.span.class("close-bar"), h.span.class("close-bar")),
-			),
+		// While the pointer is on the way back, the row's close button steps aside, as Arc's does.
+		!homing &&
+			h.button
+				.class("tab-close", close === "Keep" && "keeps")
+				.attrs(
+					Match.value(close).pipe(
+						Match.when("Keep", () => ({
+							"aria-label": `Close ${title} and Keep It Pinned`,
+							title: active ? "Close and Keep Pinned ⌘W" : "Close and Keep Pinned",
+						})),
+						Match.when("Archive", () => ({
+							"aria-label": `Archive ${title}`,
+							title: "Archive This Tab",
+						})),
+						Match.when("Close", () => ({ "aria-label": `Close ${title}`, title: "Close Tab" })),
+						Match.exhaustive,
+					),
+				)
+				.on(
+					"click",
+					close === "Archive"
+						? AppMessage.ClickedRemoveTab({ id: tab.id })
+						: AppMessage.ClickedCloseTab({ id: tab.id }),
+				)
+				.children(
+					h.span
+						.class("close-morph")
+						.attr("aria-hidden", "true")
+						.children(h.span.class("close-bar"), h.span.class("close-bar")),
+				),
 	]
 }
+
+/**
+ * The way back on the row of a Pinned tab away from its pinned page: the page's icon and a slash. Under
+ * the pointer it shows the pinned page's icon instead, and a click takes the tab back there.
+ */
+const PinHome = (h: H, tab: Tab, pin: PinnedPage, hovered: boolean) =>
+	h.button
+		.class("tab-home", hovered && "hovered")
+		.attrs({
+			"aria-label": `Back to Pinned URL: ${pin.title === "" ? pin.url : pin.title}`,
+			title: pin.url,
+		})
+		.on("click", AppMessage.ClickedPinHome({ id: tab.id }))
+		.on("mouseenter", AppMessage.EnteredPinHome({ id: tab.id }))
+		.on("mouseleave", AppMessage.LeftPinHome({ id: tab.id }))
+		.children(Favicon(h, hovered ? pin : tab), Icon(h, "slash"))
 
 /** The speaker on a row whose page is making sound, or is muted: a click mutes it, or lets it be heard. */
 const TabSound = (h: H, tab: Tab) =>

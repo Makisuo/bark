@@ -27,6 +27,7 @@ import type { HostWindow, Page, PageHistory, Session, View } from "@bark/engine"
 import type { Decision } from "./permissions.ts"
 import type { BrowserAction, SidebarState } from "@bark/browser-state"
 import { savedLiveFolders, savedPinnedExtensions } from "./saved.ts"
+import type { Pin } from "./pinned-page.ts"
 
 /**
  * A profile while the browser runs: its session with its extensions, its tabs in the sidebar's order,
@@ -138,6 +139,16 @@ export interface OpenTab {
 	 * Pinned; `null` for none.
 	 */
 	name: string | null
+	/**
+	 * The page a Favorite or Pinned tab is pinned to (`pinned-page.ts`), which closing it goes back to;
+	 * `null` for a Today tab. A tab coming into Favorites or Pinned is pinned to the page it is on.
+	 */
+	pin: Pin | null
+	/**
+	 * Set while its page loads its pinned page, so the page that load comes to rest on counts as home
+	 * (`Pin.landed`) when the pin redirects.
+	 */
+	homing: boolean
 	/** Its history when it was put to sleep, or `null` for a tab that has not had a page yet. */
 	history: History | null
 	/**
@@ -202,6 +213,8 @@ export interface SleepingTab {
 	readonly title?: string | undefined
 	readonly favicon?: string | null | undefined
 	readonly name?: string | undefined
+	/** The page it is pinned to, when it is a Favorite or Pinned tab that was saved or imported with one. */
+	readonly pin?: Pin | undefined
 }
 
 /** The page in Peek, floating over `opener`, the Favorite or Pinned tab whose link opened it. */

@@ -75,6 +75,7 @@ describe("parseArcSidebar", () => {
 				id: "fav",
 				url: "https://mail.example",
 				title: "Saved fav",
+				pinnedTitle: "Saved fav",
 				favicon: "data:image/png;base64,AA==",
 				folders: [],
 			},
@@ -95,6 +96,15 @@ describe("parseArcSidebar", () => {
 			},
 			{ url: "https://mail.example", title: "Saved loose", folders: [] },
 		])
+	})
+
+	it("keeps Arc's pinned page for each tab: its saved URL, and its saved title under a renamed one", () => {
+		const spec = library?.spaces[0]?.pinned[0]
+		expect(spec).toMatchObject({
+			url: "https://spec.example",
+			title: "The spec",
+			pinnedTitle: "Saved spec",
+		})
 	})
 
 	it("reads a space's name, emoji and gradient, and names an unnamed one", () => {

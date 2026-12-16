@@ -709,6 +709,7 @@ export const compileStyles = ({
 			const own = tabGlyph(part)
 			if (own?.glyph) attrs.glyph = own.glyph
 			if (own?.size) attrs.width = attrs.height = String(own.size)
+			if (own?.height) attrs.height = String(own.height)
 			if (own?.ink) attrs.color = own.ink
 			const mod = modGlyph(inside, has("icon-key"))
 			if (mod) {

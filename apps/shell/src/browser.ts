@@ -100,6 +100,7 @@ import {
 	recordVisit,
 	MAX_SPLIT_TABS,
 	SplitId,
+	splitOf,
 	type SplitSide,
 	ShellCommand,
 	type Tab,
@@ -165,6 +166,7 @@ import { ElectronSignIns } from "./electron-sign-ins.ts"
 import { DOCK_ICONS_DIR, dockIconFile } from "./app-icon.ts"
 import { ARCHIVE_CHECK_MS, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { buildMenu } from "./bark-menus.ts"
+import { atPin, historyGoingTo, pinIn, pinOf, pinOnPage, previousTab } from "./pinned-page.ts"
 import {
 	extensionsPathOf,
 	historyOf,
@@ -884,6 +886,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				snapshot: open.waking?.snapshot ?? null,
 				certificateError: certificateErrorOf(urlOf(open)),
 				name: nameOf(open, zone),
+				pin:
+					zone === "Today" || open.pin === null
+						? null
+						: {
+								url: open.pin.url,
+								title: open.pin.title,
+								favicon: iconUrl(open.pin.favicon, open.profile.session),
+							},
+				away: zone !== "Today" && !atPin(open.pin, urlOf(open)),
 			}
 		}
 
@@ -2859,9 +2870,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			resting.delete(id)
 			const owner = open.profile
 			const wasActive = owner.activeTabId === id
+			const split = splitOf(owner.splits, id)
 			owner.dispatch({ _tag: "Close", id, keep: true })
-			const nextActive = owner.activeTabId
+			// As in Arc, the tab used before it shows; a split's other tab stays on screen.
+			const nextActive =
+				wasActive && split === undefined
+					? (previousTab(candidatesOf(owner), id) ?? owner.activeTabId)
+					: owner.activeTabId
 			closePage(open)
+			goHome(open)
 			if (peek?.opener === id) closeIfShowing("Peek")
 			if (wasActive) {
 				if (nextActive !== null && owner === profile) select(nextActive)
@@ -2872,6 +2889,51 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			} else if (owner === profile) layout()
 			syncPrompt()
 			publish()
+		}
+
+		/** What `previousTab` chooses from: the profile's tabs, whether each has a page, and when each showed. */
+		const candidatesOf = (owner: Profile) =>
+			owner.order.flatMap(({ id, zone }) => {
+				const open = tabs.get(id)
+				return open === undefined
+					? []
+					: [{ id, zone, awake: live(open) !== undefined, lastShown: open.lastShown }]
+			})
+
+		/**
+		 * Takes a closed Favorite or Pinned tab back to its pinned page, with the title and icon it had there,
+		 * as Arc's Close and Keep Pinned does: it wakes there, with no Back.
+		 */
+		const goHome = (open: OpenTab) => {
+			const { pin } = open
+			if (pin === null || placeOf(open.id)?.zone === "Today") return
+			open.url = pin.url
+			open.title = pin.title
+			open.favicon = pin.favicon
+			open.history = null
+			open.committed = null
+			open.visited = null
+			if (hybrid) {
+				if (engineForAddress(pin.url) === "WebKit") webKitTabs.add(open)
+				else webKitTabs.delete(open)
+			}
+			tabPersistence.changed(open.profile)
+		}
+
+		/** Brings each tab's pin in step with its zone: pinned to the page it is on as it comes into Pinned. */
+		const settlePins = (owner: Profile) => {
+			for (const { id, zone } of owner.order) {
+				const open = tabs.get(id)
+				if (open === undefined) continue
+				const pin = pinIn(zone, open.pin, () => ({
+					url: urlOf(open),
+					title: titleOf(open),
+					favicon: open.favicon,
+				}))
+				if (pin === open.pin) continue
+				open.pin = pin
+				open.homing = false
+			}
 		}
 
 		/** Asks whether to leave a page whose `beforeunload` wants to stay; `true` to leave. */
@@ -3567,7 +3629,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					...folderItems,
 					...(placed.zone === "Today"
 						? []
-						: [MenuItem.Action({ label: "Rename Tab…", run: () => renameTabLater(id) })]),
+						: [
+								MenuItem.Action({ label: "Rename Tab…", run: () => renameTabLater(id) }),
+								// As Cra's flat row beside Rename…: the page it is on becomes the one it goes back to.
+								MenuItem.Action({
+									label: "Replace Pinned URL with Current",
+									enabled: !atPin(open.pin, urlOf(open)),
+									run: () => {
+										open.pin = pinOf({
+											url: urlOf(open),
+											title: titleOf(open),
+											favicon: open.favicon,
+										})
+										tabPersistence.changed(open.profile)
+										publish()
+									},
+								}),
+							]),
 					MenuItem.Separator(),
 					MenuItem.Action({ label: "Copy Link", run: () => desktop.writeText(urlOf(open)) }),
 					MenuItem.Action({
@@ -3600,6 +3678,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const before = open.committed
 			open.visited = url
 			open.url = url
+			// Loading its pinned page came to rest here: a pin that redirects is still home on this page.
+			if (open.homing && !inPage && open.pin !== null) {
+				open.homing = false
+				open.pin = { ...open.pin, landed: url === open.pin.url ? null : url }
+			}
 			tabPersistence.changed(open.profile)
 			open.committed = historyOf(open)
 			// A rewrite in place keeps Back and Forward as they were; a new page within it (`pushState`, a
@@ -3675,6 +3758,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				title: page.title ?? "",
 				favicon: page.favicon ?? null,
 				name: zone === "Today" ? null : (page.name ?? null),
+				pin: zone === "Today" ? null : (page.pin ?? null),
+				homing: false,
 				history: null,
 				committed: null,
 				visited: null,
@@ -3764,6 +3849,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Until its page commits, the history it wakes with is the one it closes with.
 			if (history !== null) open.committed = history
 			const url = history?.entries[history.index]?.url ?? open.url
+			// A tab waking on its pinned page counts where that load comes to rest as home.
+			open.homing = open.pin !== null && url === open.pin.url
 			const load = () => {
 				if (open.view !== view || view.page.isDestroyed()) return
 				if (history === null) view.page.load(url)
@@ -3937,6 +4024,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					TitleChanged: ({ title, explicit }) =>
 						Effect.sync(() => {
 							open.title = title
+							// A tab pinned before its page named itself takes the name, while it is still there.
+							if (explicit)
+								open.pin = pinOnPage(open.pin, { url: urlOf(open), title, favicon: null })
 							tabPersistence.cosmetic(owner)
 							// A title the engine made up from the address is not the page's name.
 							if (explicit) describePage(owner, { url: contents.url(), title, favicon: null })
@@ -4018,6 +4108,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					FaviconsChanged: ({ favicons }) =>
 						Effect.sync(() => {
 							open.favicon = favicons[0] ?? null
+							open.pin = pinOnPage(open.pin, {
+								url: urlOf(open),
+								title: "",
+								favicon: open.favicon,
+							})
 							tabPersistence.cosmetic(owner)
 							describePage(owner, { url: contents.url(), title: "", favicon: open.favicon })
 							publish()
@@ -4702,6 +4797,37 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				void runFork(archiveStore.add(owner.id, leaving, reason).pipe(Effect.andThen(publishState)))
 		}
 
+		/** The ✕ on a Pinned row: the tab goes to the Archive, out of Pinned, as Arc's Archive this tab. */
+		const removeTab = (id: TabId) => {
+			const open = tabs.get(id)
+			if (open !== undefined) archive(open.profile, [id], "Archived", true)
+		}
+
+		/**
+		 * Back to Pinned URL: a Favorite or Pinned tab that left its pinned page goes there, as a new page
+		 * Back leaves again, and shows. One there already just shows.
+		 */
+		const goToPinnedPage = (id: TabId) => {
+			const open = tabs.get(id)
+			if (open === undefined || open.pin === null || placeOf(id)?.zone === "Today") return
+			const { pin } = open
+			if (!atPin(pin, urlOf(open))) {
+				if (hybrid && engineOfTab(open) !== engineForAddress(pin.url)) switchPage(open, pin.url)
+				else if (open.view === null) {
+					// It wakes there, with the page it was on behind it.
+					open.history = historyGoingTo(historyOf(open), pin.url, pin.title)
+					open.url = pin.url
+					open.title = pin.title
+					open.favicon = pin.favicon
+					tabPersistence.changed(open.profile)
+				} else {
+					open.homing = true
+					open.view.page.load(pin.url)
+				}
+			}
+			select(id)
+		}
+
 		/** The Archive keeps its own deadline, including time a Today tab spent asleep. */
 		const archiveIdleTabs = () => {
 			if (tearingDown()) return
@@ -4923,6 +5049,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * profile, in the background, skipping what each already has. Each part that fails is a problem the
 		 * sheet lists; the rest still comes over.
 		 */
+		/** An Arc tab as it sleeps here: pinned to Arc's pinned page for it, with that page's title. */
+		const pinnedFromArc = (item: ArcItem): SleepingTab => ({
+			...item,
+			pin: {
+				url: item.url,
+				title: item.pinnedTitle ?? item.title,
+				favicon: item.favicon,
+				landed: null,
+			},
+		})
+
 		const importFromArc = (selection: ArcSelection) => {
 			const scanned = arcImport.progress()
 			if (!Predicate.isTagged(scanned, "Ready") || arcImport.importing() || profile.private) return
@@ -5059,7 +5196,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				// nowhere to add its tabs.
 				if (!tearingDown()) {
 					if (profiles.includes(target)) {
-						for (const item of plan.favorites) addSleepingTab(target, "Favorite", item)
+						for (const item of plan.favorites)
+							addSleepingTab(target, "Favorite", pinnedFromArc(item))
 						favorites = plan.favorites.length
 					}
 					// Arc's folders come over as folders, each made when its first tab comes.
@@ -5070,7 +5208,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						// Arc's split views come over as splits of the panes that came, in Arc's order.
 						const panes = new Map<string, Array<{ tab: TabId; share: number | null }>>()
 						for (const item of items) {
-							const tab = addSleepingTab(owner, "Pinned", item)
+							const tab = addSleepingTab(owner, "Pinned", pinnedFromArc(item))
 							owner.dispatch({
 								_tag: "SetPinned",
 								tree: placeInPath(owner.pinnedTree, tab, item.folders, folders, () =>
@@ -5124,7 +5262,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				SelectTab: ({ id }) => select(id),
 				CloseTab: ({ id }) => closeAsking(id, true),
-				RemoveTab: ({ id }) => close(id, true),
+				RemoveTab: ({ id }) => removeTab(id),
+				GoToPinnedPage: ({ id }) => goToPinnedPage(id),
 				ReloadTab: ({ id }) => {
 					const open = tabs.get(id)
 					const contents = open === undefined ? undefined : live(open)
@@ -5582,6 +5721,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				)
 				.pipe(Scope.provide(scope))
 			const store = makeBrowserStore((changes) => {
+				settlePins(owner)
 				tabPersistence.changed(owner, changes)
 				publish()
 			})

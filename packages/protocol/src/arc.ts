@@ -34,6 +34,11 @@ export const ArcItem = Schema.Struct({
 	url: Schema.String,
 	title: Schema.String,
 	/**
+	 * The title of Arc's pinned page for it (`savedTitle`), when Arc kept one: its pin's title in Bark, where
+	 * `title` may be the name it was given in Arc.
+	 */
+	pinnedTitle: Schema.optionalKey(Schema.String),
+	/**
 	 * Its icon from Arc's favicon cache as a `data:image/png` URL, or `null` when Arc has none. The UI
 	 * gets a `bark-icon:` URL the shell serves it at instead.
 	 */

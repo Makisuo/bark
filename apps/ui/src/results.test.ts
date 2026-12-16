@@ -34,6 +34,8 @@ const tab = (id: string, title: string, url: string): Tab => ({
 	snapshot: null,
 	certificateError: false,
 	name: null,
+	pin: null,
+	away: false,
 })
 
 const tabs = [

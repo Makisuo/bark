@@ -37,6 +37,8 @@ export const sidebar = (count: number) => {
 			snapshot: null,
 			certificateError: false,
 			name: null,
+			pin: null,
+			away: false,
 		})),
 	}
 	return selected(state, "0")

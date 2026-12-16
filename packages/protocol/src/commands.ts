@@ -41,9 +41,15 @@ export const ShellCommand = Schema.TaggedUnion({
 	OpenTab: { input: Schema.String },
 	/** Selects the tab, and its profile when that is not the active one. */
 	SelectTab: { id: TabId },
+	/**
+	 * Closes the tab. A Favorite or Pinned one keeps its place, as Arc's Close and Keep Pinned does: it
+	 * unloads and goes back to its pinned page.
+	 */
 	CloseTab: { id: TabId },
-	/** Takes the tab away for good, a Favorite or Pinned one too, as Arc's minus on a closed Pinned tab does. */
+	/** Takes the tab away for good into the Archive, a Favorite or Pinned one too (Arc's ✕ on a Pinned row). */
 	RemoveTab: { id: TabId },
+	/** Takes a Favorite or Pinned tab that left its pinned page back there, and shows it ("Back to Pinned URL"). */
+	GoToPinnedPage: { id: TabId },
 	/** Loads the tab's page again: Try Again on a page that could not load, or Reload on one that crashed. */
 	ReloadTab: { id: TabId },
 	NavigateTab: { id: TabId, input: Schema.String },

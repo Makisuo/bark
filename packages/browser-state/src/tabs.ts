@@ -141,7 +141,7 @@ const SavedGroup = Schema.Struct({
 /**
  * A tab, saved to `sidebar.json` so it comes back on the next launch, as Arc's do. It comes back asleep,
  * so it keeps the title and icon the sidebar shows until it is visited; a file from before they were kept
- * has neither. It keeps its Back and Forward too (`history`), and wakes where it was in them. A Pinned
+ * has neither. A Favorite or Pinned tab keeps the page it is pinned to (`pin`). It keeps its Back and Forward too (`history`), and wakes where it was in them. A Pinned
  * tab in a folder names the folder (`pinned.ts`); one in a split, Pinned or Today, names the split with
  * its share of the width, and a Today tab in a group names the group, so each comes back as one. A Today
  * tab keeps when it was last on screen, so a relaunch does not reset how long it has to go before the
@@ -155,6 +155,19 @@ export const SavedTab = Schema.Struct({
 	favicon: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	/** The name a Favorite or Pinned tab was given (Rename Tab…), shown in place of its title. */
 	name: Schema.optionalKey(Schema.String),
+	/**
+	 * The page a Favorite or Pinned tab is pinned to, which closing it goes back to, with the title and icon
+	 * it had there; `landed` is where a pin that redirects came to rest. A file from before pins has none:
+	 * the tab is pinned to the page it was saved on.
+	 */
+	pin: Schema.optionalKey(
+		Schema.Struct({
+			url: Schema.String,
+			title: Schema.String,
+			favicon: Schema.NullOr(Schema.String),
+			landed: Schema.optionalKey(Schema.String),
+		}),
+	),
 	folder: Schema.optionalKey(Schema.String),
 	split: Schema.optionalKey(Schema.Struct({ id: Schema.String, size: Schema.Finite })),
 	group: Schema.optionalKey(SavedGroup),

@@ -32,6 +32,8 @@ const tab = (id: string, folder: string | null = null): Tab => ({
 	snapshot: null,
 	certificateError: false,
 	name: null,
+	pin: null,
+	away: false,
 })
 
 const folder = (id: string, parent: string | null, at: number, collapsed = false): PinnedFolder => ({

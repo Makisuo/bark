@@ -278,6 +278,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		folderName: model.folderName,
 		renamingTab: active ? model.renamingTab : null,
 		tabName: model.tabName,
+		pinHover: active ? model.pinHover : null,
 		driving: model.browser?.agent.driving ?? [],
 		splits: model.browser?.splits ?? [],
 	}
@@ -641,6 +642,7 @@ const AppNoDeps = AppDef.make({
 		renamingTab: null,
 		tabName: null,
 		renamedTab: null,
+		pinHover: null,
 	}),
 	update: {
 		// A new profile on screen slides in with its pane instead.
@@ -748,6 +750,11 @@ const AppNoDeps = AppDef.make({
 		},
 		ClickedCloseTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
 		ClickedRemoveTab: ($, { id }) => $.run(send(ShellCommand.cases.RemoveTab.make({ id }))),
+		// Back home, the icon is no longer a way back: its row stops showing one.
+		ClickedPinHome: ($, { id }) =>
+			$.evolve({ pinHover: null }).run(send(ShellCommand.cases.GoToPinnedPage.make({ id }))),
+		EnteredPinHome: ($, { id }) => $.evolve({ pinHover: id }),
+		LeftPinHome: ($, { id }) => ($.model.pinHover === id ? $.evolve({ pinHover: null }) : $.model),
 		ClickedTabSound: ($, { id }) => $.run(send(ShellCommand.cases.ToggleTabMuted.make({ id }))),
 		MiddleClickedTab: ($, { id }) => $.run(send(ShellCommand.cases.CloseTab.make({ id }))),
 		RightClickedTab: ($, { id, x, y }) =>

@@ -81,6 +81,11 @@ export const tabRecipes = {
 	tab: { ...row, hover: "hover" },
 	"tab-select": { ...select, inset: [0, 4, 0, 10] },
 	"tab-title": { expand: true },
+	// Arc's away row: the icon, 4 points, a 4 by 15 slash, 5 points, then the title. The icon and slash
+	// are one button, the way back to the pinned page, filled under the pointer.
+	"tab-home": { layout: "row", gap: 4, fullHeight: true, inset: [0, 0, 0, 10], radius: 9, hover: "hover" },
+	"tab-text": { layout: "column", expand: true, gap: 1 },
+	"tab-subtitle": { foreground: "muted", size: 11 },
 	"tab-rename": { layout: "row", gap: 10, expand: true, height: 38, inset: [0, 6, 0, 10] },
 	"tab-name-input": field,
 	"tab-close": { ...button, width: 24, height: 24, margin: [0, 6, 0, 0], radius: 6, reveal: true },
@@ -294,6 +299,7 @@ export const styleTab = ({ tag, has, inside, closest }: Part, recipe: Recipe) =>
 		recipe.inset = [7, 7, 10, 7]
 		recipe.margin = [-7, -7, 0, -7]
 	}
+	if (has("tab-select") && has("away")) recipe.inset = [0, 4, 0, 5]
 	if (has("tab-select") && inside("split-part")) {
 		recipe.gap = 8
 		recipe.inset = [0, 2, 0, 10]
@@ -437,9 +443,17 @@ export const tabGlyph = ({
 	inside,
 	closest,
 	light,
-}: Part): { glyph?: string; size?: number; ink?: string } | undefined => {
-	// `.close-bar`: two bars crossed, and level on a row whose button unpins it (`.removes`).
-	if (has("close-morph")) return { glyph: inside("removes") ? "close-level" : "close-bars", size: 14 }
+}: Part): { glyph?: string; size?: number; height?: number; ink?: string } | undefined => {
+	// `.close-bar`: two bars crossed, and level on a row whose button keeps it pinned (`.keeps`).
+	if (has("close-morph")) return { glyph: inside("keeps") ? "close-level" : "close-bars", size: 14 }
+	// Arc's `TabCellSlash`: black at 30% on light, white at 30% on dark. Under the pointer the way back
+	// shows the pinned page's icon alone; the slash keeps its room so the title stays put.
+	if (has("icon-slash"))
+		return {
+			size: 4,
+			height: 15,
+			ink: closest("tab-home", 1)?.includes("hovered") ? "#00000000" : "ink-text@0.3",
+		}
 	if (inside("tab-close") || inside("tab-sound")) return { size: 14 }
 	if (inside("clear")) return { size: 12 }
 	if (inside("new-tab")) return { glyph: "new-tab-icon-plus" }

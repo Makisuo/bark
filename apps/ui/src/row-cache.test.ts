@@ -23,6 +23,8 @@ const tab = (overrides: Partial<Tab> = {}): Tab => ({
 	snapshot: null,
 	certificateError: false,
 	name: null,
+	pin: null,
+	away: false,
 	...overrides,
 })
 
@@ -36,6 +38,15 @@ describe("sameTab", () => {
 		expect(sameTab(tab(), tab({ loading: true }))).toBe(false)
 		expect(sameTab(tab(), tab({ favicon: "bark-icon:1" }))).toBe(false)
 		expect(sameTab(tab(), tab({ tint: hexOf({ r: 29, g: 155, b: 240 }) }))).toBe(false)
+	})
+
+	it("fails when a Pinned tab moves away from its pinned page, or its pin changes", () => {
+		const pin = { url: "https://pin.example/", title: "Pin", favicon: null }
+		expect(sameTab(tab({ pin }), tab({ pin: { ...pin } }))).toBe(true)
+		expect(sameTab(tab({ pin }), tab({ pin, away: true }))).toBe(false)
+		expect(sameTab(tab({ pin }), tab({ pin: { ...pin, url: "https://other.example/" } }))).toBe(false)
+		expect(sameTab(tab({ pin }), tab({ pin: { ...pin, title: "Renamed" } }))).toBe(false)
+		expect(sameTab(tab(), tab({ pin }))).toBe(false)
 	})
 })
 
