@@ -3395,6 +3395,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** The engine's suggestions being fetched for the palette's last text, which a newer one stops. */
 		let suggesting: Fiber.Fiber<void> | null = null
+		/** How long the palette's text must stay as it is before the engine is asked about it. */
+		const SUGGEST_AFTER = "200 millis"
 		/** Counts the asks, so an answer to one a newer ask replaced is never sent. */
 		let suggestAsk = 0
 
@@ -3423,8 +3425,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const engine = prefs.searchEngine
 			if (!sendsForSuggestions(text, engine)) return
 			const page = overlayView.page
+			// Asked only once typing settles: each key stops the wait before it, so a word typed, or a paste
+			// fixed straight after, is one request rather than one a key.
 			suggesting = runFork(
-				searchSuggest.suggest(engine, text).pipe(
+				Effect.sleep(SUGGEST_AFTER).pipe(
+					Effect.andThen(searchSuggest.suggest(engine, text)),
 					Effect.map((suggestions) => {
 						if (
 							ask === suggestAsk &&
@@ -6345,11 +6350,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const clearBrowsingData = (owner: Profile, data: BrowsingData) => {
 			const since = clearedSince(data.range, clock.currentTimeMillisUnsafe())
 			if (data.history) {
-				const before = owner.history
 				changeHistory(owner, forgetHistorySince(owner.history, since))
-				// What the palette learned to reach the pages cleared goes with them.
+				// What the palette learned keeps only pages still in the history: a pick, which isn't dated,
+				// to a page cleared, or to one the history no longer has, goes. Switches, by tab and only of
+				// tabs still open, and how often each action ran, name no page and stay.
 				const kept = new Set(owner.history.map(({ url }) => url))
-				const gone = new Set(before.flatMap(({ url }) => (kept.has(url) ? [] : [url])))
+				const gone = new Set(owner.palette.picks.flatMap(({ url }) => (kept.has(url) ? [] : [url])))
 				changePalette(
 					owner,
 					data.range === "AllTime"

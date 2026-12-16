@@ -59,11 +59,18 @@ from the engine's OpenSearch suggestion address, with no cookies, waiting at mos
 the palette's view alone the answer (`Channel.searchSuggestions`), never `BrowserState`; a newer text
 stops the fetch for an older one, and an answer for another text is not shown. Google, DuckDuckGo, Bing,
 Brave Search and Ecosia suggest; Kagi's needs its sign-in, Perplexity has none, and a custom engine's is
-unknown, so those ask nothing and show none. Nothing is asked for an address or what passes for one
-(`localhost:3000`, `example.com/doc`, `javascript:…`), a shortcut's keyword, in a scope, in Split View or in
-the Private profile (`asksSuggestionsFor`); the shell checks this again for whatever the palette asks, and
-sends an answer only if no newer text was asked for and the engine and profile are the same. Another
-profile's or engine's suggestions are dropped, and the palette opens without any.
+unknown, so those ask nothing and show none. The shell asks once the text has stayed the same for 200 ms,
+so a word typed is one request, not one a key. Nothing is asked for an address or what passes for one
+(`localhost:3000`, `example.com/doc`, `x.com?token=…`, `intranet/page`, `//host`, `[::1]:3000`,
+`javascript:…`), a path (`/etc/passwd`, `~/notes`, `\\server\share`), a key or token (`ghp_…`, `sk-…`, a
+long mix of letters and digits), a card's number, an email, a text of more than 100 characters, a
+shortcut's keyword, in a scope, in Split View or in the Private profile (`asksSuggestionsFor`); better a
+search goes without suggestions than such a text leaves. The shell checks this again for whatever the
+palette asks, and sends an answer only if no newer text was asked for and the engine and profile are the
+same. Another profile's or engine's suggestions are dropped, and the palette opens without any. A
+suggestion is always a search: one that reads as an address (`amazon.com`) searches for it rather than
+visiting it, and one longer than 200 characters is dropped. The request goes out as Bark's own do (its
+updates), through any `HTTPS_PROXY` set for Bark, not through the pages' network.
 
 ### Keys and ranking
 
@@ -97,7 +104,10 @@ the last week rises by 3 for each of its last ten switches. An action run from t
 each run, up to ten, and the Actions scope lists the most run first with nothing typed. Each profile keeps
 this in `palette.json`, written at most every two seconds; the Private profile learns nothing. Like the
 history, it is sent to the palette's view alone (`Channel.paletteMemory`), never in `BrowserState`.
-Deleting a page from the history, or clearing it, forgets the picks that led to it.
+Deleting a page from the history forgets the picks that led to it. Clearing the history, over any range,
+keeps only picks to pages still in it: picks aren't dated, so one to a page the history no longer has
+goes too. Clearing it all time writes `palette.json` at once with `history.json`. Switches, which name a
+tab rather than a page and are kept only for open tabs, and action counts stay.
 
 Installed extensions are listed among the commands as "Extension: ‹name›"; Enter runs the extension's
 button, opening its popup under its row when clicked and under the field on Return.

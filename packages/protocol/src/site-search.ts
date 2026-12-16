@@ -63,9 +63,12 @@ export const ARC_SITE_SEARCHES: ReadonlyArray<SiteSearch> = [
 /**
  * An http or https address with a host, and a port of digits if any, and no sign-in part (`user@`) that
  * could pass for another site. A backslash, which an address reads as a slash (`https://\/%s`), is no part
- * of a host.
+ * of a host, nor is a `%`: neither `%s`, which would let the words choose the host, nor an escape (`%09`).
  */
-const ADDRESS = /^https?:\/\/([^\s/?#@\\:[\]]+|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[/?#]\S*)?$/i
+const ADDRESS = /^https?:\/\/([^\s/?#@\\:[\]%]+|\[[0-9a-f:.]+\])(?::(\d{1,5}))?(?:[/?#]\S*)?$/i
+
+/** The highest port an address can name. */
+const MAX_PORT = 65_535
 
 /**
  * Whether `template` can be a site search: an http or https address, with any `%s` after its host, so
@@ -73,8 +76,8 @@ const ADDRESS = /^https?:\/\/([^\s/?#@\\:[\]]+|\[[0-9a-f:.]+\])(?::\d{1,5})?(?:[
  * or open what was typed.
  */
 export const isSiteSearchTemplate = (template: string): boolean => {
-	const host = ADDRESS.exec(template.trim())?.[1]
-	return host !== undefined && !host.includes("%s")
+	const [, host, port] = ADDRESS.exec(template.trim()) ?? []
+	return host !== undefined && (port === undefined || Number(port) <= MAX_PORT)
 }
 
 /** Whether the search takes the typed words: its address has `%s`. One that does not is a shortcut. */

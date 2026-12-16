@@ -59,6 +59,14 @@ const prepare = (text: string): Prepared => {
 	return made
 }
 
+/**
+ * Works out each text's characters and word starts ahead of the first key, so it does not wait on a
+ * full history's: the palette warms its cache with the history as the history arrives.
+ */
+export const warmFuzzy = (texts: Iterable<string>): void => {
+	for (const text of texts) prepare(text)
+}
+
 /** A query as it is matched: its characters lowercased without spaces, and them joined. */
 interface Needle {
 	readonly query: string

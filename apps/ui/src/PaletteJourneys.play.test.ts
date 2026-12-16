@@ -4,11 +4,13 @@
  */
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import { Effect } from "effect"
+import type { SearchEngine } from "@bark/protocol"
+import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
+import { SearchSuggest } from "../../shell/src/search-suggest.ts"
 import { PALETTE_EXIT_MS } from "./overlay-exit.ts"
-import { publish, withBrowserPlay } from "./test-browser-play.ts"
+import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
 
 const address = HtmlLocator.role("combobox", { name: "Search or enter URL" })
 const result = (site: string) => HtmlLocator.role("option", { name: new RegExp(site) })
@@ -56,3 +58,53 @@ it("ranks the page picked for a text first after a restart, and ⌥⌘⌫ delete
 				}),
 		},
 	))
+
+/** The texts the shell asked the engine about, answering `amazon.com` for each. */
+const recordingSuggest = () => {
+	const asked: Array<string> = []
+	const layer = Layer.succeed(SearchSuggest, {
+		suggest: (_engine: SearchEngine, text: string) =>
+			Effect.sync(() => {
+				asked.push(text)
+				return ["amazon.com"]
+			}),
+	})
+	return { asked, layer }
+}
+
+it("asks the engine once typing settles, and never from the Private profile", () => {
+	const { asked, layer } = recordingSuggest()
+	return withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				browser.run({ _tag: "SetSearchSuggestions", mode: "On" })
+				browser.runUserAction("NewTab", "Ui")
+				yield* publish
+				// What the palette asks on each key, sent to the shell as the field changes.
+				for (const text of ["a", "am", "ama", "amaz"]) {
+					browser.run({ _tag: "SuggestSearches", text })
+					yield* TestClock.adjust("50 millis")
+				}
+				expect(asked).toEqual([])
+				yield* TestClock.adjust("200 millis")
+				yield* publish
+				expect(asked).toEqual(["amaz"])
+				browser.run({ _tag: "CloseOverlay" })
+				// A new Private profile opens on the palette.
+				browser.runUserAction("NewPrivateProfile", "Ui")
+				yield* publishUntil("the Private profile's palette", () => {
+					const state = browser.state()
+					return (
+						state.profiles.find(({ id }) => id === state.activeProfileId)?.private === true &&
+						state.overlay?._tag === "Palette"
+					)
+				})
+				browser.run({ _tag: "SuggestSearches", text: "private words" })
+				yield* TestClock.adjust("1 second")
+				yield* publish
+				expect(asked).toEqual(["amaz"])
+			}),
+		"Memory",
+		{ services: { searchSuggest: layer } },
+	)
+})

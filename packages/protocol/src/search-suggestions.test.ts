@@ -51,6 +51,7 @@ describe("suggestionsFrom", () => {
 		["a record", { suggestions: ["tea"] }],
 		["no list", ["tea"]],
 		["a list of another kind", ["tea", "tea pot"]],
+		["only a suggestion past 200 characters", ["tea", [`tea ${"x".repeat(200)}`]]],
 	])("reads %s as none", (_, answer) => {
 		expect(suggestionsFrom(answer, "tea")).toEqual([])
 	})
@@ -72,7 +73,33 @@ describe("asksSuggestionsFor", () => {
 		["javascript:alert(1)", false],
 		["data:text/html,<b>hi</b>", false],
 		["mail", false],
-		["x".repeat(201), false],
+		["x".repeat(101), false],
+		// Keys, tokens, card numbers and emails.
+		["ghp_16C7e42F292c6912E7710c838347Ae178B4a", false],
+		["sk-ant-api03-abcdefghijklmnop", false],
+		["4111 1111 1111 1111", false],
+		["4111-1111-1111-1111", false],
+		["bob@example.com", false],
+		["Zm9vYmFyYmF6cXV4cXV1eGNvcmdl", false],
+		["9f86d081884c7d659a2feaa0c55ad015", false],
+		// Places in other forms than an address Return opens.
+		["x.com?token=secret", false],
+		["intranet/page?token=abc", false],
+		["wiki/Secret_Project", false],
+		["example.com/a b?token=abc", false],
+		["//example.com/doc", false],
+		["https//example.com/doc", false],
+		["[::1]:3000", false],
+		["intranet:8080", false],
+		["~/secret", false],
+		["/etc/passwd", false],
+		["\\\\fileserver\\share", false],
+		["java\tscript:alert(1)", false],
+		// Searches that only look a little like those still go.
+		["what is c# for?", true],
+		["meeting at 10:30", true],
+		["supercalifragilisticexpialidocious", true],
+		["iphone 15 pro", true],
 	])("%s is sent: %s", (text, sent) => {
 		expect(asksSuggestionsFor(text, google, [mail])).toBe(sent)
 	})

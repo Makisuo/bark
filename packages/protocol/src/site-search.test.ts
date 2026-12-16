@@ -146,6 +146,9 @@ describe("isSiteSearchTemplate", () => {
 		["https://\\/%s", false],
 		["https://example.com\\%s", false],
 		["https://example.com:abc/%s", false],
+		["https://example.com:99999/%s", false],
+		["https://example.com:8443/?q=%s", true],
+		["https://exa%09mple.com/%s", false],
 	])("%s is a template: %s", (template, valid) => {
 		expect(isSiteSearchTemplate(template)).toBe(valid)
 	})

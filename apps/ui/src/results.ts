@@ -37,7 +37,7 @@ import {
 	type Tab,
 } from "@bark/protocol"
 import { Data, Match } from "effect"
-import { fuzzyScore, PREFIX_BONUS } from "./fuzzy.ts"
+import { fuzzyScore, PREFIX_BONUS, warmFuzzy } from "./fuzzy.ts"
 import { dedupeKeys, keptRows } from "./palette-dedupe.ts"
 import { rankActionScope, rankTabScope, recencyBoost } from "./palette-ranking.ts"
 import type { PaletteScope } from "./palette-scope.ts"
@@ -297,8 +297,18 @@ const usesOf = (memory: PaletteMemory, item: Command) =>
 	item._tag === "RunAction" ? actionUses(memory, item.action.id) : 0
 
 /** The tab's or page's title or address, as well as the text matches either. */
-const pageScore = (text: string, page: { readonly title: string; readonly url: string }) =>
-	best(fuzzyScore(text, page.title === "" ? page.url : page.title), fuzzyScore(text, bareUrl(page.url)))
+/** The texts a page is matched on: its title, or its address without one, and its bare address. */
+const pageTexts = (page: { readonly title: string; readonly url: string }) =>
+	[page.title === "" ? page.url : page.title, bareUrl(page.url)] as const
+
+/** Prepares the history's texts for matching before the first key (`warmFuzzy`). */
+export const warmHistory = (history: ReadonlyArray<{ readonly title: string; readonly url: string }>) =>
+	warmFuzzy(history.flatMap(pageTexts))
+
+const pageScore = (text: string, page: { readonly title: string; readonly url: string }) => {
+	const [title, address] = pageTexts(page)
+	return best(fuzzyScore(text, title), fuzzyScore(text, address))
+}
 
 /** How long ago `at` was, or `null` without a clock or a time; 0 is a tab not seen since launch. */
 const ageOf = (now: number | null, at: number | undefined) =>

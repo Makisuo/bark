@@ -27,7 +27,9 @@ import {
 	PaletteMemory,
 	PalettePick,
 	privateOnScreen,
+	resolveInput,
 	searchEngineLabel,
+	searchUrl,
 	ShellCommand,
 	splitOf,
 } from "@bark/protocol"
@@ -46,6 +48,7 @@ import {
 	PaletteItem,
 	type PaletteSection,
 	paletteSections,
+	warmHistory,
 } from "./results.ts"
 import { offeredScope, PaletteScope, scopeHint, scopeName } from "./palette-scope.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
@@ -352,7 +355,14 @@ const commandFor = (item: PaletteItem, browser: BrowserState, split: boolean): S
 		)
 	return PaletteItem.$match(item, {
 		Go: ({ input }) => open(input),
-		Search: ({ input }) => open(input),
+		// A search stays a search: an engine's suggestion that reads as an address (`amazon.com`) is searched
+		// for, never visited.
+		Search: ({ input }) =>
+			open(
+				resolveInput(input, browser.searchEngine) === searchUrl(browser.searchEngine, input)
+					? input
+					: searchUrl(browser.searchEngine, input),
+			),
 		Shortcut: ({ url }) => open(url),
 		SiteSearch: ({ url }) => open(url),
 		SwitchTab: ({ tab: target }) =>
@@ -967,6 +977,8 @@ export const PaletteNoDeps = PaletteDef.make({
 		Subscription.make(
 			"history",
 			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.histories)).pipe(
+				// Its texts are prepared as it arrives, so the first key doesn't wait on a full history's.
+				Stream.tap((history) => Effect.sync(() => warmHistory(history))),
 				Stream.map((history) => PaletteMessage.ChangedHistory({ history })),
 			),
 		),

@@ -294,7 +294,10 @@ it("shows the engine's suggestions once they are turned on from the palette, and
 				yield* play.type(address, "green tea")
 				yield* play.click(Locator.text("Show suggestions from Google"))
 				yield* publishUntil("suggestions on", () => browser.state().searchSuggestions === "On")
-				// The palette sees them on and asks; the shell's answer comes on a channel of its own.
+				// The palette sees them on and asks once typing settles; the shell's answer comes on a channel
+				// of its own.
+				yield* publish
+				yield* TestClock.adjust("200 millis")
 				yield* publish
 				yield* publish
 				yield* play.expect(Locator.text("green tea latte")).toExist()

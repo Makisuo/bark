@@ -449,6 +449,21 @@ it("keeps a row highlighted when answering the notice with Return takes its rows
 		}),
 	))
 
+it("searches an engine's suggestion that reads as an address rather than visiting it", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser({ searchSuggestions: "On" }))
+			yield* play.type(field, "amaz")
+			yield* shell.suggestions({ text: "amaz", suggestions: ["amazon.com"] })
+			yield* play.click(Locator.text("amazon.com"))
+			expect(shell.sent.at(-1)).toEqual({
+				_tag: "OpenTab",
+				input: "https://www.google.com/search?q=amazon.com",
+			})
+		}),
+	))
+
 it("never sends an address, or what passes for one, for suggestions", () =>
 	run(
 		Effect.gen(function* () {
