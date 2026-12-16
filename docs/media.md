@@ -21,11 +21,15 @@ Bark itself floats the video on screen only once its window is out of sight, as 
 another app becomes the active one, the shell asks the window server what of the window still shows
 (`HostWindow.sight`, answered by `Sight.swift`) and decides in `picture-in-picture.ts`: the window is out of
 sight when other apps' windows cover all of it but strips narrower than 12 points, or when it is off screen.
-The Dock, Notification Centre, the menu bar and other overlays from the Dock's layer up cover nothing, nor
+Only the display holding most of the window counts: with separate Spaces per display, macOS's default, a
+window overhanging another display is drawn on its own display only. The Dock, Notification Centre, the menu bar and other overlays from the Dock's layer up cover nothing, nor
 do Bark's own windows. So clicking the Finder on a second display, ⌘F's find bar, or a small window such as
 Messages over Bark leaves the video in its page. The app taking over may order its window in front a
-moment later, so the window is looked at again at 0.3, 0.8, 1.6, 3 and 5 seconds until it is the key
-window again. Minimizing the window floats the video; hiding Bark with ⌘H does not. Coming back to the
+moment later, so the window is looked at again at 0.3, 0.8, 1.6, 3 and 5 seconds, and then every 5
+seconds while a tab on screen plays, until it is the key window again: an app that shows its window late,
+or one gone to later over Bark, covers it then. Another app becoming the active one, or the Space changing,
+while Bark is not active starts the looks afresh. A look the window server does not answer within a second
+is looked at again, and two unanswered in a row float the video. Minimizing the window floats the video; hiding Bark with ⌘H does not. Coming back to the
 window takes the video back.
 
 One video floats at a time, whichever engine plays it: when a tab's video goes into Picture in Picture, a

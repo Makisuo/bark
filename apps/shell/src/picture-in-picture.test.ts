@@ -54,6 +54,13 @@ describe("outOfSight", () => {
 		expect(outOfSight(sight([app(display)]))).toBe(true)
 	})
 
+	// With separate Spaces per display, macOS draws a window only on the display holding most of it.
+	it("counts only the display holding most of a window that overhangs another", () => {
+		const straddling = { x: 200, y: 33, width: 1728, height: 1084 }
+		expect(outOfSight(sight([app(display)], { frame: straddling }))).toBe(true)
+		expect(outOfSight(sight([app(second)], { frame: straddling }))).toBe(false)
+	})
+
 	it("calls it out of sight when apps' windows cover it between them", () => {
 		const left = app({ x: 0, y: 0, width: 900, height: 1117 })
 		const right = app({ x: 900, y: 0, width: 828, height: 1117 }, { owner: "Terminal" })
@@ -106,17 +113,18 @@ describe("outOfSight", () => {
 
 describe("floatsOnLook", () => {
 	it("floats the video of a window out of sight", () => {
-		expect(floatsOnLook(sight([app(display)]))).toBe(true)
-		expect(floatsOnLook(sight([]))).toBe(false)
+		expect(floatsOnLook(sight([app(display)]), false)).toBe(true)
+		expect(floatsOnLook(sight([]), false)).toBe(false)
 	})
 
 	// Hiding Bark takes its window off screen, but is not leaving the tab.
 	it("leaves the video alone when Bark is hidden", () => {
-		expect(floatsOnLook(sight([], { onScreen: false, hidden: true }))).toBe(false)
+		expect(floatsOnLook(sight([], { onScreen: false, hidden: true }), true)).toBe(false)
 	})
 
-	it("floats as before where the host could not say", () => {
-		expect(floatsOnLook(null)).toBe(true)
+	it("looks again once the window server does not answer, and floats on a second look unanswered", () => {
+		expect(floatsOnLook(null, false)).toBe(false)
+		expect(floatsOnLook(null, true)).toBe(true)
 	})
 })
 

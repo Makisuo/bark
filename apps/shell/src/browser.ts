@@ -255,7 +255,14 @@ import {
 	togglePictureInPicture,
 } from "./media.ts"
 import { framesMedia, isPlaying, nowPlayingOf, playingTabs } from "./now-playing.ts"
-import { floatsOnLeaving, floatsOnLook, type Leaving, LOOKS_MS, othersToLand } from "./picture-in-picture.ts"
+import {
+	floatsOnLeaving,
+	floatsOnLook,
+	type Leaving,
+	LOOK_AGAIN_MS,
+	LOOKS_MS,
+	othersToLand,
+} from "./picture-in-picture.ts"
 import { tintOfIcon } from "./favicon-tint.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
 import {
@@ -2609,8 +2616,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Bark stopped being the active app: its video floats only once the window is out of sight
 		 * (`floatsOnLook`). Clicking the Finder on another display, ⌘F's find bar or a small window over Bark
 		 * leaves it in sight, and hiding Bark (⌘H) is not leaving it. The app taking over may order its window
-		 * in front a moment later, so the window is looked at again (`LOOKS_MS`) until it is key again, out of
-		 * sight, or Bark is hidden. A host that cannot be asked floats it as soon as Bark is left.
+		 * in front a moment later, so the window is looked at again (`LOOKS_MS`), and then every
+		 * `LOOK_AGAIN_MS` while a tab on screen plays, until it is key again, out of sight, or Bark is hidden:
+		 * an app shown late, or one gone to later over Bark, covers it then. The host says `Resigned` again
+		 * when another app becomes the active one or the Space changes, which starts the looks afresh. A host
+		 * that cannot be asked floats it as soon as Bark is left.
 		 */
 		const lookAfterResigning = () => {
 			const sight = window.sight
@@ -2619,15 +2629,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			looks = runFork(
 				Effect.gen(function* () {
 					let waited = 0
-					for (const at of LOOKS_MS) {
-						yield* Effect.sleep(at - waited)
-						waited = at
+					let unanswered = false
+					for (let look = 0; ; look++) {
+						const at = LOOKS_MS[look]
+						yield* Effect.sleep(at === undefined ? LOOK_AGAIN_MS : at - waited)
+						if (at !== undefined) waited = at
 						if (tearingDown() || windowHost.hasFocus()) return
-						const seen = Option.getOrNull(yield* sight())
+						// Past the first looks, only while a tab on screen plays: nothing would float otherwise.
+						if (at === undefined && !shownTabs().some((each) => live(each)?.isAudible() === true))
+							continue
+						const answer = yield* sight()
 						// Back in a window of Bark's while the window server answered: nothing was left.
 						if (tearingDown() || windowHost.hasFocus()) return
-						if (floatsOnLook(seen)) return floatShownVideos()
+						const seen = Option.getOrNull(answer)
+						if (floatsOnLook(seen, unanswered)) return floatShownVideos()
 						if (seen?.hidden === true) return
+						unanswered = seen === null
 					}
 				}),
 			)

@@ -64,14 +64,25 @@ const subtract = (rect: Rect, cut: Rect): ReadonlyArray<Rect> => {
 	].filter(wide)
 }
 
-/** The parts of the window on the displays, without slivers; all of it when no displays are given. */
-const onDisplays = (frame: Rect, displays: ReadonlyArray<Rect>): ReadonlyArray<Rect> =>
-	displays.length === 0
-		? [frame]
-		: displays.flatMap((display) => {
-				const part = intersection(frame, display)
-				return part !== null && wide(part) ? [part] : []
-			})
+const area = (rect: Rect) => rect.width * rect.height
+
+/**
+ * The part of the window on its display, the one holding most of it, without slivers; all of it when no
+ * displays are given. With "Displays have separate Spaces" (macOS's default), a window overhanging another
+ * display is drawn on its own display only.
+ */
+const onDisplays = (frame: Rect, displays: ReadonlyArray<Rect>): ReadonlyArray<Rect> => {
+	if (displays.length === 0) return [frame]
+	const parts = displays.flatMap((display) => {
+		const part = intersection(frame, display)
+		return part === null ? [] : [part]
+	})
+	const most = parts.reduce<Rect | null>(
+		(best, part) => (best === null || area(part) > area(best) ? part : best),
+		null,
+	)
+	return most !== null && wide(most) ? [most] : []
+}
 
 /** The parts of the window a person can see: on a display, and under no other app's window. */
 export const leftInSight = (sight: WindowSight): ReadonlyArray<Rect> =>
@@ -91,11 +102,12 @@ export const outOfSight = (sight: WindowSight) => !sight.onScreen || leftInSight
 
 /**
  * Whether a look at the window, after Bark stopped being the active app, floats its video: the window is
- * not the key one again, Bark is not hidden (⌘H), and the window is out of sight. A host that could not say
- * (`null`) is taken at its word that Bark was left, as before the window server could be asked.
+ * not the key one again, Bark is not hidden (⌘H), and the window is out of sight. A look the window server
+ * did not answer in time (`null`) is looked at again; a second one unanswered in a row is taken as Bark
+ * left, as before the window server could be asked.
  */
-export const floatsOnLook = (sight: WindowSight | null) =>
-	sight === null || (!sight.hidden && outOfSight(sight))
+export const floatsOnLook = (sight: WindowSight | null, unansweredBefore: boolean) =>
+	sight === null ? unansweredBefore : !sight.hidden && outOfSight(sight)
 
 /**
  * When the window is looked at again after Bark stopped being the active app, in milliseconds since: the
@@ -104,6 +116,13 @@ export const floatsOnLook = (sight: WindowSight | null) =>
  * sight.
  */
 export const LOOKS_MS: ReadonlyArray<number> = [0, 300, 800, 1600, 3000, 5000]
+
+/**
+ * After `LOOKS_MS`, how often the window is looked at again while Bark is still not the active app and a
+ * tab on screen plays: an app that shows its window late, or one gone to over Bark later without Bark
+ * hearing of it, still covers it.
+ */
+export const LOOK_AGAIN_MS = 5000
 
 /**
  * Whether a tab's video in Picture in Picture, played by `engine`, goes back into its page when another
