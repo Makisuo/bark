@@ -3323,8 +3323,14 @@ const DISABLED_FEATURES: &[&str] = &[
     // Autofill's form-type queries to Google.
     "AutofillServerCommunication",
     // `AperitifHelpers` would run Chromium's processes from helper apps of another set of names ("bark-rune
-    // Helper (Aperitif …)") than the ones CEF lays out and Bark.app has.
+    // Helper (Aperitif …)") than the ones CEF lays out and Bark.app has, which link the framework at launch
+    // rather than load it (docs/rune-chromium.md, "Memory").
     "AperitifHelpers",
+    // A hidden tab keeps its last frame in GPU memory for an instant switch back: about 21 MB for a
+    // 1440×900 window on a Retina display, up to 59 MB for a full-screen 5K one. Chromium keeps five, and
+    // ten when memory is plentiful; Bark keeps five, as Cra does (75 MB less GPU memory at 20 tabs in
+    // Cra's measurements).
+    "ScalableFrameEviction",
 ];
 
 /// How the component updater runs (`--component-updater`): its periodic check, which would fetch every
@@ -4735,6 +4741,11 @@ mod tests {
         // Chromium 158 has no `Translate` feature, and ignores a feature it does not know: Translate is
         // off by Chrome's own setting, which the smoke run reads back from Chromium.
         assert!(PROFILE_PREFS.contains(&("translate.enabled", false)));
+    }
+
+    #[test]
+    fn hidden_tabs_keep_five_frames() {
+        assert!(DISABLED_FEATURES.contains(&"ScalableFrameEviction"));
     }
 
     #[test]
