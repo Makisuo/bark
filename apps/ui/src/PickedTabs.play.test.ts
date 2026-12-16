@@ -248,6 +248,61 @@ it("archives picks without waking the sleeping ones on the way", () =>
 		}),
 	))
 
+it("moves picks to another profile without waking the sleeping ones here", () =>
+	withBrowserPlay(
+		({ app, play, memory }, browser) =>
+			Effect.gen(function* () {
+				const first = browser.state().activeProfileId
+				browser.runUserAction("NewProfile", "Ui")
+				yield* publishUntil("the second profile", () => browser.state().profiles.length === 2)
+				browser.run({ _tag: "CloseOverlay" })
+				const second = browser.state().profiles.find((each) => each.id !== first)!
+				browser.run({ _tag: "SelectProfile", id: first })
+				const [a, b, c] = ["a", "b", "c"].map((name) =>
+					browser.openTab(`https://${name}.example/`, true, "Pinned"),
+				)
+				const here = memory.commands.findLast((cmd) => cmd.op === "create")
+				expect(here?.op).toBe("create")
+				// b and c closed: Pinned, but asleep, with no page.
+				for (const id of [b!, c!]) {
+					browser.run({ _tag: "SelectTab", id })
+					browser.run({ _tag: "CloseTab", id })
+				}
+				browser.run({ _tag: "SelectTab", id: a! })
+				yield* publishUntil("b and c asleep", () =>
+					browser
+						.state()
+						.tabs.filter((tab) => tab.id === b || tab.id === c)
+						.every((tab) => tab.asleep),
+				)
+				// a is open, so ⌘-clicking b and c picks all three.
+				yield* app.fire(button("b.example"), "click", { meta: true })
+				yield* app.fire(button("c.example"), "click", { meta: true })
+				yield* publish
+				yield* app.fire(button("c.example"), "contextmenu", { x: 40, y: 120 })
+				yield* publish
+				const before = memory.commands.length
+				yield* play.click(item("Move to"))
+				yield* play.click(item(second.name))
+				yield* publish
+				// SAFETY: `here` was checked to be a create command above.
+				const profile = (here as Extract<typeof here, { op: "create" }>).profile
+				const woken = memory.commands
+					.slice(before)
+					.filter((cmd) => cmd.op === "create" && cmd.profile === profile)
+				expect(woken).toEqual([])
+				const there = browser.state().profiles.find((each) => each.id === second.id)?.tabs ?? []
+				expect(there.map((tab) => tab.url).filter((url) => /[abc]\.example/.test(url))).toHaveLength(
+					3,
+				)
+				expect(browser.state().activeProfileId).toBe(first)
+				expect(browser.state().tabs.map((tab) => tab.id)).not.toContain(a)
+			}),
+		"Memory",
+		// Moving to another profile may ask first; the answer is Move.
+		{ desktop: { ask: () => Effect.succeed(0) } },
+	))
+
 /** The labels of the open menu's rows, and whether each can be chosen. */
 const menuRows = (browser: Parameters<Parameters<typeof withBrowserPlay>[0]>[1]) =>
 	(browser.state().menu?.items ?? []).flatMap((row) =>
