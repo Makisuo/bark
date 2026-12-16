@@ -89,6 +89,17 @@ describe("dropping", () => {
 		)
 	})
 
+	it("never folds a drag that can't fold, such as several picked tabs, onto a tab", () => {
+		const target = tab("a", "Work")
+		const work = FolderId.make("Work")
+		expect(slotOnPinnedTab(target, work, 0, 0.4, dragging, false)).toEqual(
+			DropSlot.cases.Pinned.make({ folder: work, index: 0 }),
+		)
+		expect(slotOnPinnedTab(target, work, 0, 0.6, dragging, false)).toEqual(
+			DropSlot.cases.Pinned.make({ folder: work, index: 1 }),
+		)
+	})
+
 	it("never folds a folder onto a tab", () => {
 		const moving = Dragged.cases.Folder.make({ id: FolderId.make("Docs") })
 		expect(slotOnPinnedTab(tab("d"), null, 1, 0.5, moving)._tag).toBe("Pinned")

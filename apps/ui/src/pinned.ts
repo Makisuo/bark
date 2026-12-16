@@ -82,7 +82,8 @@ export type Dragged = typeof Dragged.Type
 /**
  * Where a drag over a Pinned tab's row lands, by how far down the row the pointer is (0 to 1): its top
  * quarter is before it, its bottom quarter after it, and the middle on it, which folds the two tabs into a
- * folder as Arc does. A folder never lands on a tab, so for one the row splits in half.
+ * folder as Arc does. A folder never lands on a tab, and neither does a drag that can't fold (several picked
+ * tabs), so for those the row splits in half.
  */
 export const slotOnPinnedTab = (
 	tab: Tab,
@@ -90,8 +91,9 @@ export const slotOnPinnedTab = (
 	index: number,
 	fraction: number,
 	dragging: Dragged | null,
+	folds = true,
 ): DropSlot => {
-	const onto = dragging?._tag === "Tab" && dragging.id !== tab.id
+	const onto = folds && dragging?._tag === "Tab" && dragging.id !== tab.id
 	if (!onto) return DropSlot.cases.Pinned.make({ folder, index: fraction < 0.5 ? index : index + 1 })
 	if (fraction < 0.25) return DropSlot.cases.Pinned.make({ folder, index })
 	if (fraction > 0.75) return DropSlot.cases.Pinned.make({ folder, index: index + 1 })

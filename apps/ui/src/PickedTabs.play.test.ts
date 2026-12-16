@@ -166,7 +166,7 @@ it("brings picks apart in Pinned together when they are dropped where the first 
 		}),
 	))
 
-it("moves picks dropped on the middle of a Pinned tab to its place, and makes no folder", () =>
+it("moves picks dropped on a Pinned tab beside it, and neither rings it nor makes a folder", () =>
 	withBrowserPlay(({ app }, browser) =>
 		Effect.gen(function* () {
 			const [a, b, c, d] = yield* fourPinned(browser)
@@ -174,14 +174,18 @@ it("moves picks dropped on the middle of a Pinned tab to its place, and makes no
 			yield* publish
 			yield* app.fire(row(b!), "dragstart")
 			yield* publish
-			yield* app.drop(row(d!), { data: { [TAB_DRAG]: b! }, height: 40, y: 20 })
+			// Just above the middle of d's row: a single tab would fold into d here, picks go before it.
+			yield* app.fire(row(d!), "dragover", { x: 20, y: 18, width: 240, height: 40 })
+			yield* publish
+			yield* app.expect(row(d!)).toHaveAttribute("class", /^(?!.*drop-onto).*drop-before/)
+			yield* app.drop(row(d!), { data: { [TAB_DRAG]: b! }, height: 40, y: 18 })
 			yield* publish
 			expect(browser.state().folders).toEqual([])
 			expect(pinnedOrder(browser)).toEqual([c, a, b, d])
 			// Dropped on one of their own, they stay.
 			yield* app.fire(row(b!), "dragstart")
 			yield* publish
-			yield* app.drop(row(a!), { data: { [TAB_DRAG]: b! }, height: 40, y: 20 })
+			yield* app.drop(row(a!), { data: { [TAB_DRAG]: b! }, height: 40, y: 18 })
 			yield* publish
 			expect(browser.state().folders).toEqual([])
 			expect(pinnedOrder(browser)).toEqual([c, a, b, d])
