@@ -565,7 +565,7 @@ const issueBodyRows = (report: Report, rows: number): string => {
 				"",
 				`**The engine lacks ${fixes.length} security fix${fixes.length > 1 ? "es" : ""} Chrome stable has shipped** (${counts})` +
 					(blocksRelease(report)
-						? ", and releases stop until it has the Critical and High ones."
+						? ". A release stops on it until it has the Critical and High ones, unless it is made with the old-engine override, which is on until Bark's CEF is rebuilt."
 						: ". None is Critical or High, so releases go on."),
 			)
 			if (serious.length > 0)

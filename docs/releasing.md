@@ -110,7 +110,7 @@ which passes it on) a failure lets the release through, and the release notes ge
 the check. **That is the default for now**: Bark's CEF lacks Critical and High fixes until it is rebuilt on a newer
 Chromium. The change that moves `chromium/cef-build.json` to that build turns the default off again (`default:
 false` in `.github/workflows/release.yaml`, `BARK_ALLOW_OLD_ENGINE:-0` in `scripts/release.sh`), so a failure
-stops the release unless `BARK_ALLOW_OLD_ENGINE=1` is given.
+stops the release unless `BARK_ALLOW_OLD_ENGINE=1` is given (`true` and `yes` count too; anything else is off).
 `BARK_ENGINE_SECURITY_DATA=<dir>` reads saved copies of Google's data and Chromium's tags and logs instead
 (`apps/shell/src/fixtures/engine-security`, which the script's test runs on). Every hour the Engine updates workflow (`.github/workflows/engine-updates.yaml`) runs it with `--issue`,
 which opens one "Chromium engine update available" issue naming the missing CVEs (a table of the Critical and

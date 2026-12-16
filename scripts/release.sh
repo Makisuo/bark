@@ -34,8 +34,10 @@ step() { print -P "%F{yellow}==>%f $1" }
 # names each fix the CEF lacks and the build to move to. The Release workflow checks the branch it releases;
 # this says so before it starts. With BARK_ALLOW_OLD_ENGINE=1 (the default until Bark's CEF is rebuilt on a
 # Chromium with those fixes; the engine bump sets it to 0) it prints its report and ships anyway, and so does the
-# workflow (allow_old_engine), whose release notes then say so. BARK_ALLOW_OLD_ENGINE=0 stops on a failure.
+# workflow (allow_old_engine), whose release notes then say so. 1, true and yes turn it on, in any case;
+# anything else (0, false, no) stops on a failure.
 BARK_ALLOW_OLD_ENGINE=${BARK_ALLOW_OLD_ENGINE:-1}
+allow_old_engine() { [[ ${BARK_ALLOW_OLD_ENGINE:l} == (1|true|yes) ]] }
 #   engine_check <what> [<commit>]: the engine chromium/cef-build.json names at <commit>, or in the working tree
 #   (what a dry run packs). The patches are this checkout's either way; the workflow checks the branch's own.
 engine_check() {
@@ -49,8 +51,8 @@ engine_check() {
 	BARK_ENGINE_CHROMIUM=${engine:-${BARK_ENGINE_CHROMIUM:-}} bun apps/shell/scripts/engine-security.ts --check ||
 		checked=$?
 	(( checked == 0 )) && return 0
-	if [[ $BARK_ALLOW_OLD_ENGINE == 1 ]]; then
-		step "Releasing anyway (BARK_ALLOW_OLD_ENGINE=1): the release notes will say the engine check failed"
+	if allow_old_engine; then
+		step "Releasing anyway (BARK_ALLOW_OLD_ENGINE=$BARK_ALLOW_OLD_ENGINE): the release notes will say the engine check failed"
 		return 0
 	fi
 	case $checked in
@@ -94,7 +96,7 @@ engine_check origin/$REF FETCH_HEAD
 # --- Start the Release workflow -------------------------------------------------------------------
 step "Starting the Release workflow for $TAG, from origin/$REF"
 ALLOW_OLD_ENGINE=false
-[[ $BARK_ALLOW_OLD_ENGINE != 1 ]] || ALLOW_OLD_ENGINE=true
+if allow_old_engine; then ALLOW_OLD_ENGINE=true; fi
 gh workflow run release.yaml --ref $REF -f version=$VERSION -f beta=$BETA -f ref=$REF \
 	-f allow_old_engine=$ALLOW_OLD_ENGINE \
 	-f notes="$([[ -n $NOTES_FILE ]] && cat $NOTES_FILE)"

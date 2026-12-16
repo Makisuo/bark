@@ -2,9 +2,11 @@
  * Does Bark's Chromium engine have every security fix Chrome stable has shipped (`src/engine-security.ts`)?
  *
  *   bun apps/shell/scripts/engine-security.ts           prints the engine, Chrome stable and each recent fix
- *   bun apps/shell/scripts/engine-security.ts --check   exits 1 when the engine lacks a fix or is older than
- *                                                        stable, 3 when a source could not be read
- *                                                        (scripts/release.sh, .github/workflows/release.yaml)
+ *   bun apps/shell/scripts/engine-security.ts --check   exits 1 when the engine lacks a Critical or High fix
+ *                                                        Chrome stable has shipped, or cannot be shown to have
+ *                                                        one, and 3 when it could not check at all; a missing
+ *                                                        Medium or Low fix, or an engine only older than stable,
+ *                                                        exits 0 (scripts/release.sh, .github/workflows/release.yaml)
  *   bun apps/shell/scripts/engine-security.ts --issue   when it does, opens or updates one "Chromium engine
  *                                                        update available" issue naming the CVEs and the build to
  *                                                        move to (hourly, .github/workflows/engine-updates.yaml)
