@@ -5,10 +5,11 @@
 //! the list. The scroll covers most of the way in its first frame and is still after about 0.22 s.
 use rune::Spring;
 
-/// Arc's scroll to the open row: most of the way in the first frames and still after about 0.22 s.
-/// A critically damped spring is within half a point of a row's scroll after about four of its
-/// responses.
-pub(super) const FOLLOW: Spring = Spring::new(0.055, 0.);
+/// Arc's scroll to the open row, still after about 0.22 s. Rune's spring takes SwiftUI's response
+/// (ω = 2π / response): critically damped, a 250 point scroll is within half a point of its end
+/// after 0.22 s on a 0.16 s response, and Rune lets it come to rest there. A spring starts slower
+/// than Arc's curve, which covers most of the way in its first frames.
+pub(super) const FOLLOW: Spring = Spring::new(0.16, 0.);
 
 /// The list's scroll offset that shows the whole row from `top` to `bottom` (content points, y
 /// down) in a viewport `shown` tall now scrolled to `offset`, out of the `max` it scrolls: as
@@ -141,20 +142,24 @@ mod tests {
         let list = top(&rt, 1);
         assert_eq!(top(&rt, 3), list);
         open(&mut rt, 3, 15);
-        advance(&mut rt, 3);
+        // Two frames before it starts: one lays the row out, the next hears where.
+        advance(&mut rt, 2);
+        let start = top(&rt, 15);
+        // A tenth of a second in, it is on its way and not there yet.
+        advance(&mut rt, 12);
         let early = top(&rt, 15);
-        // Still by about 0.22 s, as Arc's: 26 frames at 120 Hz, and a frame to start.
-        advance(&mut rt, 24);
+        assert!(early < start - 1., "{early} has not left {start}");
+        // Still by about 0.22 s, as Arc's: 27 frames at 120 Hz.
+        advance(&mut rt, 15);
         // It lands on the bottom edge, no further.
         let landed = top(&rt, 15) + 36. - (list + 220.);
         assert!(
             landed.abs() < 1.,
             "row 15 ends {landed} from the list's foot"
         );
-        // It glides: on its way after a few frames, not there yet.
         assert!(
             early > top(&rt, 15) + 1.,
-            "{early} is already where it lands"
+            "{early} is already where it lands a tenth of a second in"
         );
     }
 
@@ -327,6 +332,28 @@ mod tests {
         assert!(
             landed.abs() < 1.,
             "row 20 ends {landed} from the list's foot"
+        );
+        // A tab opened behind the page while it is away is the one it shows when it is back.
+        let put = vec![sidebar(true)];
+        rt.update(move |tree, _| tree.receive(Patch { put, drop: vec![] }));
+        rt.update(|_, tx| tx.scroll_to("1", 0., 0.));
+        advance(&mut rt, 60);
+        let put = vec![item(22, &[("height", "36"), ("followBehind", "1")], &[])];
+        rt.update(move |tree, tx| {
+            tree.receive(Patch { put, drop: vec![] });
+            tree.follow_focus(tx);
+        });
+        advance(&mut rt, 60);
+        let put = vec![sidebar(false)];
+        rt.update(move |tree, tx| {
+            tree.receive(Patch { put, drop: vec![] });
+            tree.follow_focus(tx);
+        });
+        advance(&mut rt, 60);
+        let landed = top(&rt, 22) + 36. - (list + 220.);
+        assert!(
+            landed.abs() < 1.,
+            "row 22 ends {landed} from the list's foot"
         );
     }
 

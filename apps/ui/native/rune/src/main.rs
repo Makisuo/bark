@@ -460,7 +460,10 @@ impl Tree {
                     .nodes
                     .get(&item.id)
                     .is_some_and(|was| was.attrs.contains_key("hidden"))
-                && let Some(open) = self.follow
+                && let Some(open) = self
+                    .follow_target
+                    .filter(|row| [self.follow, self.behind].contains(&Some(*row)))
+                    .or(self.follow)
             {
                 self.aim_follow(open);
             }

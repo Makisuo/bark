@@ -1333,7 +1333,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * it closes or moves to another profile, it is forgotten, and coming back to the tab it was opened
 		 * from does not bring it back.
 		 */
-		const behindNow = () => {
+		const forgetStaleBehind = () => {
 			if (
 				openedBehind !== null &&
 				(openedBehind.under !== profile ||
@@ -1341,7 +1341,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					!profile.order.some((placed) => placed.id === openedBehind?.id))
 			)
 				openedBehind = null
-			return openedBehind?.id ?? null
 		}
 
 		const state = (): BrowserState => ({
@@ -1372,7 +1371,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			),
 			tabs: tabsOf(profile),
 			activeTabId: profile.activeTabId,
-			openedBehind: behindNow(),
+			openedBehind: openedBehind?.id ?? null,
 			sidebarVisible: prefs.sidebarVisible,
 			sidebarWidth: prefs.sidebarWidth,
 			addressBar: prefs.addressBar,
@@ -1645,11 +1644,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const publishState = Effect.sync(sendState)
 
 		/** Sends the state to the UI once whatever else is changing now has changed too. */
-		const publish = () =>
-			publishing.startIfIdle(
+		const publish = () => {
+			// At each change, not only each send: a tab chosen and left again before the next send
+			// has still moved on from the one opened behind.
+			forgetStaleBehind()
+			return publishing.startIfIdle(
 				Math.max(0, PUBLISH_INTERVAL_MS - (performance.now() - publishedAt)),
 				publishState,
 			)
+		}
 
 		/** The groups as the sidebar shows them: with the tabs still open, in its order, none empty. */
 		const groupsShown = (): Array<TabGroup> =>
