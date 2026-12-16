@@ -29,7 +29,25 @@ export type ViewCommand =
 	| { op: "navigate"; id: number; url: string; offset?: number; state?: string }
 	/** `fromOrigin` loads the page again from its server, past what the cache holds of it. */
 	| { op: "reload"; id: number; fromOrigin?: boolean }
-	| { op: "dispose" | "focus" | "print" | "devtools"; id: number }
+	| { op: "focus" | "print" | "devtools"; id: number }
+	/**
+	 * The shell let the page go. With `unload`, on a host that can, the page first runs its `beforeunload`
+	 * (answered Leave, never asked) and its `unload`, for a few seconds at most, before it goes; the shell
+	 * is done with it at once either way (`PageClose`).
+	 */
+	| { op: "dispose"; id: number; unload?: boolean }
+	/**
+	 * Closes the page as a person closing it does: its `beforeunload` may ask to stay (`Leave`). A page that
+	 * may go says `Close`, as one that called `window.close()` does, and the shell then disposes of it.
+	 */
+	| { op: "tryClose"; id: number }
+	/**
+	 * The answer to `Unresponsive`: wait for the page, which is reported again if it still hangs, or `kill`
+	 * its renderer, which then goes as a crash does (`Crash`).
+	 */
+	| { op: "hang"; id: number; kill: boolean }
+	/** The answer to `Leave`, which the page's owner gives: whether the page goes (`true`), or stays. */
+	| { op: "leave"; id: number; serial: number; value: boolean }
 	/** The file leaves the view under the pointer, whose button is down, for the Finder or another app. */
 	| { op: "dragFile"; id: number; value: string }
 	| { op: "find"; id: number; text: string; backwards: boolean; request: number }
@@ -242,6 +260,18 @@ export const Event = Schema.TaggedUnion({
 	 * where the host can say.
 	 */
 	Crash: { id, reason: Schema.optional(Schema.Literals(["crashed", "oom", "killed"])) },
+	/**
+	 * The page's renderer has stopped answering input (Chromium's hang monitor), and waits for `hang`. It is
+	 * said again after a `hang` that waited, while the page still hangs.
+	 */
+	Unresponsive: { id },
+	/** A page that stopped answering answers again. */
+	Responsive: { id },
+	/**
+	 * The page's `beforeunload` asks to stay as it closes (`tryClose`): "Leave site?". The close waits for
+	 * `leave` with this `serial`.
+	 */
+	Leave: { id, serial: Schema.Int },
 	Focus: { id },
 	/**
 	 * The page asks for `url` in a tab or a window, and stays where it is. `disposition` is where, by how
@@ -423,6 +453,11 @@ export interface PageTransportDefinition {
 	 * a page restored from the history that page gave to come back the same.
 	 */
 	readonly keepsPages?: boolean
+	/**
+	 * Whether the host runs a page's `beforeunload` as the shell closes it (`tryClose`, `Leave`) and its
+	 * `unload` as it lets it go (`dispose` with `unload`). Without it a page closes at once.
+	 */
+	readonly asksToLeave?: boolean
 	/**
 	 * What the host's pages do of what a portable host otherwise lacks (`PAGE_FEATURES`):
 	 * its developer tools, `view-source:` pages, asking before a page uses the camera or the location, and

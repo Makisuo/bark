@@ -1,6 +1,7 @@
 /**
  * Quitting: ⌘Q asks first unless Settings says not to, and any quit that would cancel downloads still
- * arriving asks about them, however it came.
+ * arriving asks about them, however it came. Then each page runs its `beforeunload` and `unload`, as in
+ * Chrome, and one that asks to stay ("Leave site?") can call the quit off.
  */
 import { Effect } from "effect"
 import { Desktop } from "@bark/engine/desktop"
@@ -19,6 +20,13 @@ export interface QuitOptions {
 	readonly stopConfirmingQuit: () => void
 	/** Whether the Private profile is open, whose tabs close for good. */
 	readonly hasPrivateProfile: () => boolean
+	/**
+	 * Lets each live page run its `beforeunload` and `unload`, asking where one asks to stay: `true` once
+	 * every page went, `false` when the person chose to stay on one.
+	 */
+	readonly letPagesGo: Effect.Effect<boolean>
+	/** Whether any page is live, with a `beforeunload` and `unload` to run (`letPagesGo`). */
+	readonly hasLivePages: () => boolean
 }
 
 export const makeQuit = Effect.fnUntraced(function* ({
@@ -28,6 +36,8 @@ export const makeQuit = Effect.fnUntraced(function* ({
 	confirmQuit,
 	stopConfirmingQuit,
 	hasPrivateProfile,
+	letPagesGo,
+	hasLivePages,
 }: QuitOptions) {
 	const desktop = yield* Desktop
 	const runFork = Effect.runForkWith(yield* Effect.context<never>())
@@ -82,6 +92,37 @@ export const makeQuit = Effect.fnUntraced(function* ({
 		return false
 	}
 
+	/** Whether every page went (`letPagesGo`), so the quit goes on without letting them go again. */
+	let pagesWent = false
+	/** Whether the pages are being let go, so another quit meanwhile waits for that. */
+	let lettingPagesGo = false
+
+	/**
+	 * A quit, or the window closing, first lets each page run its `beforeunload` and `unload` (`letPagesGo`),
+	 * then quits again. A page whose "Leave site?" is answered Stay calls the quit off: Bark stays as it was,
+	 * and a later quit asks about downloads and pages again.
+	 */
+	const guardPages = () => {
+		if (pagesWent || tearingDown() || !hasLivePages()) return true
+		if (lettingPagesGo) return false
+		lettingPagesGo = true
+		void runFork(
+			letPagesGo.pipe(
+				Effect.map((went) => {
+					if (!went) {
+						quitWithDownloads = false
+						return
+					}
+					pagesWent = true
+					desktop.quit()
+				}),
+				Effect.ensuring(Effect.sync(() => (lettingPagesGo = false))),
+				Effect.withSpan("Browser.guardPages"),
+			),
+		)
+		return false
+	}
+
 	/**
 	 * ⌘Q: as in Arc and Dia, asks first unless told not to, so a slip of the finger beside ⌘W does not
 	 * close every window. Quitting from the Dock, on logout or for an update does not ask, unless downloads
@@ -114,5 +155,5 @@ export const makeQuit = Effect.fnUntraced(function* ({
 		desktop.quit()
 	}).pipe(Effect.withSpan("Browser.requestQuit"))
 
-	return { afterAskingAboutDownloads, guardDownloads, requestQuit }
+	return { afterAskingAboutDownloads, guardDownloads, guardPages, requestQuit }
 })

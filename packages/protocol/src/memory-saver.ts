@@ -27,3 +27,19 @@ export const memorySaverDescription = (mode: MemorySaver): string =>
 		Match.when("Maximum", () => "Tabs sleep after 30 minutes, and fewer stay open at once."),
 		Match.exhaustive,
 	)
+
+/**
+ * What a page says it is in the middle of, which would be lost if its tab went to sleep: text typed into
+ * it and not sent, its own `onbeforeunload`, a call (even with the camera and microphone off), the
+ * camera, microphone or screen, a device it opened (USB, HID, serial, Bluetooth), or a video in Picture
+ * in Picture. The page's script reports it (`activity-page.ts`), and the shell decodes it with this.
+ */
+export const PageUse = Schema.Literals([
+	"Typed",
+	"BeforeUnload",
+	"Call",
+	"Capture",
+	"Device",
+	"PictureInPicture",
+])
+export type PageUse = typeof PageUse.Type

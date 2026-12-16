@@ -1,5 +1,5 @@
 import type { SystemMemory } from "@bark/engine/desktop"
-import { DEFAULT_MEMORY_SAVER, type MemorySaver, type TabId } from "@bark/protocol"
+import { DEFAULT_MEMORY_SAVER, type MemorySaver, type PageUse, type TabId } from "@bark/protocol"
 import { Match } from "effect"
 
 const MINUTE = 60_000
@@ -9,12 +9,66 @@ const MIB = 1024 ** 2
 /** What a page is taken to hold when the host cannot measure it, as Chrome takes it. */
 const UNMEASURED = 80 * MIB
 
+/**
+ * Why a page stays awake. What the browser knows of it: an agent drives it, it is closing, loading or
+ * waking, it plays or is heard, its developer tools are open, or its site may show notifications (so Slack
+ * and Gmail keep notifying). And what the page itself says it is in the middle of (`PageUse`), which the
+ * browser asks just before it would sleep (`Page.inUse`).
+ */
+export type AwakeReason =
+	| "Driven"
+	| "Closing"
+	| "Loading"
+	| "Waking"
+	| "Playing"
+	| "DevTools"
+	| "Notifications"
+	| PageUse
+
+/** What the browser knows of a page, of which `awakeReasons` says what keeps it awake. */
+export interface AwakeSignals {
+	readonly driven: boolean
+	readonly closing: boolean
+	readonly loading: boolean
+	readonly waking: boolean
+	/** Its media plays, or the page is heard. */
+	readonly playing: boolean
+	readonly devTools: boolean
+	/** A video of it is in Picture in Picture, as the host last said. */
+	readonly pictured: boolean
+	/** Its site is allowed to show notifications. */
+	readonly notifications: boolean
+}
+
+/** Why the page stays awake, by what the browser knows of it; none when it may sleep. */
+export const awakeReasons = (signals: AwakeSignals): ReadonlyArray<AwakeReason> => {
+	const reasons: Array<AwakeReason> = []
+	if (signals.driven) reasons.push("Driven")
+	if (signals.closing) reasons.push("Closing")
+	if (signals.loading) reasons.push("Loading")
+	if (signals.waking) reasons.push("Waking")
+	if (signals.playing) reasons.push("Playing")
+	if (signals.devTools) reasons.push("DevTools")
+	if (signals.pictured) reasons.push("PictureInPicture")
+	if (signals.notifications) reasons.push("Notifications")
+	return reasons
+}
+
+/**
+ * How long a page that would not sleep is left before it is asked again, as Cra leaves it: what kept it
+ * awake (a draft, a call) seldom ends within the minute between passes. Showing the tab forgets it.
+ */
+export const REFUSAL_BACKOFF = 10 * MINUTE
+
 /** Live pages share one budget across profiles. Frozen pages still own their renderers. */
 export interface LifecycleTab {
 	readonly id: TabId
 	readonly state: "Active" | "Background" | "Frozen" | "Sleeping"
 	readonly lastShown: number
-	readonly busy: boolean
+	/** Why it stays awake (`awakeReasons`): a page with any is never put to sleep, and a frozen one resumes. */
+	readonly awake: ReadonlyArray<AwakeReason>
+	/** When the page last said it was in use as it was about to sleep (`REFUSAL_BACKOFF`). */
+	readonly refusedAt?: number
 	readonly canFreeze: boolean
 	/** Its share of its renderer's memory in bytes, or `undefined` when the host cannot measure it. */
 	readonly memory?: number
@@ -78,7 +132,8 @@ export const sleepOrder = (tabs: ReadonlyArray<LifecycleTab>): ReadonlyArray<Lif
 /**
  * Sleep pages down to budget, heaviest and least recently shown first (`sleepOrder`), and those past their
  * idle deadline. A page inside the budget can freeze sooner on hosts that support it. Resuming protected
- * pages is urgent and never consumes the pass's reclamation allowance.
+ * pages is urgent and never consumes the pass's reclamation allowance. A page that refused to sleep is
+ * left out until `REFUSAL_BACKOFF` has passed, and is not counted against the pass's limit.
  */
 export const planTabLifecycle = (
 	tabs: ReadonlyArray<LifecycleTab>,
@@ -96,9 +151,10 @@ export const planTabLifecycle = (
 		if (tab.state === "Sleeping") continue
 		live++
 		if (tab.state === "Active") continue
-		if (tab.busy) {
+		if (tab.awake.length > 0) {
 			if (tab.state === "Frozen") resume.push(tab.id)
-		} else if (now - tab.lastShown >= grace) eligible.push(tab)
+		} else if (tab.refusedAt !== undefined && now - tab.refusedAt < REFUSAL_BACKOFF) continue
+		else if (now - tab.lastShown >= grace) eligible.push(tab)
 	}
 	for (const tab of sleepOrder(eligible)) {
 		if (sleep.length + freeze.length >= limit) break
@@ -107,3 +163,10 @@ export const planTabLifecycle = (
 	}
 	return { sleep, freeze, resume }
 }
+
+/**
+ * Why the page would not sleep, by its answer to `Page.inUse`: what it is in the middle of, or `NoReply`
+ * for a page that did not answer (stuck, or its script failed), which is not slept either, as in Cra.
+ */
+export const refusal = (answer: ReadonlyArray<PageUse> | undefined): ReadonlyArray<PageUse | "NoReply"> =>
+	answer === undefined ? ["NoReply"] : answer

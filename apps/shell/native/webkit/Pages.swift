@@ -341,7 +341,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     title = nil
     view.navigationDelegate = nil
     view.stopLoading()
-    view.removeFromSuperview()
+    removeView()
   }
   /// What a page says of its media (`media-page.ts`), as `Message` on the shell's channel for it: a report
   /// from the main frame only, and that a video went back to its tab from any. The page's own script can

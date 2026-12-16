@@ -266,7 +266,7 @@ describe("Browser on the portable host", () => {
 						...view,
 						page: {
 							...page,
-							isInUse: () => page.url().includes("draft.example"),
+							inUse: Effect.sync(() => (page.url().includes("draft.example") ? ["Typed"] : [])),
 							isDevToolsOpen: () => page.url().includes("inspect.example"),
 							freezing: {
 								isFrozen: () => frozen.has(page.id),
@@ -304,6 +304,8 @@ describe("Browser on the portable host", () => {
 					browser.setAgent({ clients: 1, driving: [driven] })
 					available = 0
 					yield* TestClock.adjust("1 minute")
+					// Each page is asked what it is in the middle of before it sleeps.
+					yield* Effect.yieldNow
 					expect(page.isDestroyed()).toBe(true)
 					const tabs = browser.state().tabs
 					for (const id of [draft, inspect, driven, left, right])
@@ -342,7 +344,9 @@ describe("Browser on the portable host", () => {
 					browser.openTab("https://unrelated.example/", true, "Today")
 					browser.close(first!.id)
 					browser.close(second!.id)
+					// Its pages run their `unload` first (`guardPages`), and then the browser quits, saving.
 					browser.window.close()
+					yield* until(() => existsSync(join(root, savedHistory.name)))
 					const visits = savedHistory.read(readFileSync(join(root, savedHistory.name), "utf8"))
 					expect(visits.some((visit) => visit.url === "https://changed.example/")).toBe(true)
 					const previous = savedTabs.read(readFileSync(join(root, "pinned-recovery.json"), "utf8"))
@@ -645,7 +649,7 @@ describe("Browser on the portable host", () => {
 		))
 })
 
-it("closes a stuck page only once its unload deadline expires", () => {
+it("closes a page that does not answer its beforeunload only once its unload deadline expires", () => {
 	const runtime = memoryBrowser().pipe(
 		Layer.updateService(Engine, (engine) => ({
 			...engine,
@@ -655,8 +659,9 @@ it("closes a stuck page only once its unload deadline expires", () => {
 					...view,
 					page: {
 						...view.page,
-						close: (askFirst) => {
-							if (!askFirst) view.page.close()
+						// A stuck page never says whether it may go.
+						close: (how) => {
+							if (how !== "Ask") view.page.close(how)
 						},
 					},
 				}
@@ -670,7 +675,7 @@ it("closes a stuck page only once its unload deadline expires", () => {
 				const id = browser.openTab("https://stuck.example/", true, "Today")
 				const page = browser.contentsOf(id)!
 				browser.run(ShellCommand.cases.CloseTab.make({ id }))
-				yield* TestClock.adjust(999)
+				yield* TestClock.adjust(2_999)
 				expect(page.isDestroyed()).toBe(false)
 				expect(browser.activeTabId()).toBe(id)
 				yield* TestClock.adjust(1)
@@ -1368,6 +1373,15 @@ describe("A portable host's quit", () => {
 		Effect.gen(function* () {
 			while (told.at(-1) !== "true") yield* Effect.sleep(1)
 		})
+	/**
+	 * Closes the tabs the browser opened with, so no page is left to run its `unload` before a quit
+	 * (`guardPages`), which these leave out to see the host's quit alone.
+	 */
+	const withoutPages = (browser: Browser["Service"]) =>
+		Effect.gen(function* () {
+			for (const { id } of browser.state().tabs) browser.run(ShellCommand.cases.CloseTab.make({ id }))
+			yield* until(() => browser.state().tabs.length === 0)
+		})
 
 	it("asks before quitting only where the host sends its quits here", async () => {
 		const lacks = (desktop?: ReturnType<typeof routed>["desktop"]) => {
@@ -1387,8 +1401,9 @@ describe("A portable host's quit", () => {
 	it("stops at a guard, then tells who started, saves and holds, and goes once", () => {
 		const { told, desktop: host } = routed()
 		return withBrowser(
-			(_browser, _memory, _engine, _root, desktop) =>
+			(browser, _memory, _engine, _root, desktop) =>
 				Effect.gen(function* () {
+					yield* withoutPages(browser)
 					let allowed = false
 					desktop.guardQuit(() => {
 						told.push("guard")
@@ -1423,8 +1438,9 @@ describe("A portable host's quit", () => {
 	it("answers a quit that comes while the last one holds as that one goes", () => {
 		const { told, desktop: host } = routed()
 		return withBrowser(
-			(_browser, _memory, _engine, _root, desktop) =>
+			(browser, _memory, _engine, _root, desktop) =>
 				Effect.gen(function* () {
+					yield* withoutPages(browser)
 					const release = yield* Deferred.make<void>()
 					desktop.beforeQuit(() => told.push("before"))
 					desktop.holdQuit(Deferred.await(release))
@@ -1443,8 +1459,9 @@ describe("A portable host's quit", () => {
 	it("is gone only once what the quit holds for is done", () => {
 		const { told, desktop: host } = routed()
 		return withBrowser(
-			(_browser, _memory, _engine, _root, desktop) =>
+			(browser, _memory, _engine, _root, desktop) =>
 				Effect.gen(function* () {
+					yield* withoutPages(browser)
 					const release = yield* Deferred.make<void>()
 					desktop.holdQuit(
 						Effect.andThen(

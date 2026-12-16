@@ -156,6 +156,7 @@ fn busy() -> bool {
             !state.pages.is_empty()
                 || !state.making.is_empty()
                 || !state.closing.is_empty()
+                || !state.parked.is_empty()
                 || !state.downloads.is_empty()
                 || !state.held.is_empty()
                 || !state.sweepers.is_empty()
@@ -352,6 +353,12 @@ struct Page {
     navigated: bool,
     /// Whether it asked to close (`window.close()`), which is said to the shell once.
     close_asked: bool,
+    /// The shell closes it as a person would (`tryClose`): a `beforeunload` that asks to stay asks the
+    /// shell (`Leave`), and the close, once the page may go, is said as `Close`.
+    trying_close: bool,
+    /// What Chromium waits on while the page hangs (`Unresponsive`), until the shell answers (`hang`) or
+    /// the page answers again.
+    unresponsive: Option<UnresponsiveProcessCallback>,
     /// The search the shell last asked of it.
     find: Search,
     /// The isolated worlds made in its document, by the shell's number for each.
@@ -402,6 +409,8 @@ enum Question {
     /// A prompt, with CEF's id for it, which it names when the prompt is gone without an answer.
     Prompt(PermissionPromptCallback, u64),
     External(String),
+    /// "Leave site?" as the shell closes the page (`tryClose`): `true` leaves.
+    Leave(JsdialogCallback),
 }
 
 /// What a download does next, done once the state is let go, since CEF may call back into it.
@@ -519,6 +528,9 @@ struct Download {
     /// The shell was told of it (`Download`), and is told how it ends.
     announced: bool,
     profile: String,
+    /// The browser it came from, by CEF's identifier: one the shell lets go meanwhile is kept until it
+    /// ends (`parked`).
+    browser: Option<i32>,
 }
 
 fn run_steps(steps: Vec<DownloadStep>) {
@@ -573,6 +585,10 @@ struct State {
     /// The sweepers made, by their id (`SWEEPERS`), until they close.
     sweepers: HashMap<i64, Sweeper>,
     next_sweeper: i64,
+    /// Browsers the shell let go while a download of theirs was arriving, by CEF's identifier, with the
+    /// shell's id the page had and its view: kept, on a blank page, until their downloads end
+    /// (`unpark`), as Chromium stops telling of a download once the browser it came from is gone.
+    parked: HashMap<i32, (i64, Browser, Container)>,
     /// The dialogs pages wait on, by the token Swift answers with, with the page that showed each.
     #[cfg(target_os = "macos")]
     dialogs: HashMap<u64, (i64, JsdialogCallback)>,
@@ -668,7 +684,11 @@ pub fn shutdown() {
     })
     .unwrap_or_default();
     for id in ids {
-        dispose(id);
+        dispose(id, false);
+    }
+    let parked: Vec<i32> = with(|state| state.parked.keys().copied().collect()).unwrap_or_default();
+    for key in parked {
+        unpark(key, true);
     }
     extensions::shutdown();
     let sweepers: Vec<i64> =
@@ -863,7 +883,7 @@ fn apply(cmd: &Value, view: *mut c_void) {
             };
             download_command(op, cmd, download)
         }
-        "credentials" | "trust" | "external" | "permission" => {
+        "credentials" | "trust" | "external" | "permission" | "leave" => {
             if let Some(serial) = serial {
                 answer(op, cmd, id, serial)
             }
@@ -873,7 +893,7 @@ fn apply(cmd: &Value, view: *mut c_void) {
                 retire(&profile)
             }
         }
-        "dispose" => dispose(id),
+        "dispose" => dispose(id, cmd.get("unload").and_then(Value::as_bool) == Some(true)),
         "navigate" if with(|state| state.making.contains_key(&id)) == Some(true) => {
             // Sent somewhere before Chromium made it: it is made there, or goes there once made.
             let url = string(cmd, "url");
@@ -1090,6 +1110,8 @@ fn made(id: i64, browser: Browser) {
                     navigating: None,
                     navigated: sent,
                     close_asked: false,
+                    trying_close: false,
+                    unresponsive: None,
                     find: Search::default(),
                     worlds: HashMap::new(),
                     profile: making.profile,
@@ -1158,12 +1180,19 @@ fn made(id: i64, browser: Browser) {
     }
 }
 
+/// How long a page the shell let go may take over its `beforeunload` and `unload` (`dispose` with
+/// `unload`) before it is closed without them, as Cra gives one.
+const UNLOAD_GIVE_UP_MS: i64 = 5000;
+
 /// The shell let the page `id` go: one not made yet is never made, and one made closes. Whatever it
-/// waited on is answered, now, as refused.
-fn dispose(id: i64) {
+/// waited on is answered, now, as refused. With `unload` the page first runs its `beforeunload` (answered
+/// Leave, never asked: `on_before_unload_dialog`) and its `unload`, for `UNLOAD_GIVE_UP_MS` at most, so
+/// what a site saves as it closes is saved. One with a download arriving is kept until it ends (`parked`).
+fn dispose(id: i64, unload: bool) {
     enum Gone {
         Queued(Container),
         Live(Box<Page>),
+        Parked(Box<Page>),
     }
     let gone = with(|state| {
         if let Some(making) = state.making.get_mut(&id) {
@@ -1181,30 +1210,73 @@ fn dispose(id: i64) {
         let key = page.browser.identifier();
         state.ids.remove(&key);
         state.starting.retain(|(at, _)| *at != key);
+        if state.downloads.values().any(|download| download.browser == Some(key)) {
+            state.parked.insert(key, (id, page.browser.clone(), page.container));
+            return Some(Gone::Parked(Box::new(page)));
+        }
         state.closing.insert(key, (id, Some(page.container)));
         Some(Gone::Live(Box::new(page)))
     })
     .flatten();
     match gone {
         Some(Gone::Queued(container)) => release(id, container),
-        Some(Gone::Live(page)) => {
+        Some(Gone::Live(page) | Gone::Parked(page)) => {
             forget_questions(id);
             #[cfg(target_os = "macos")]
             forget_dialogs(id);
             sound::forget(id);
             // The windows it opened close with it, as a WebKit page's do.
             popups::close_of(Some(id));
-            for (asked, then) in take_answers(page.browser.identifier()) {
+            let key = page.browser.identifier();
+            for (asked, then) in take_answers(key) {
                 then(asked, Err("The page closed".into()));
             }
-            // Its view goes, which ends the browser whether or not Chromium asks (`do_close`).
-            close(
-                &page.browser,
-                page.browser.identifier(),
-                Some(page.container),
-            );
+            let parked = with(|state| state.parked.contains_key(&key)).unwrap_or(false);
+            if parked {
+                // Its page goes, running its `unload`, and the browser stays for its downloads.
+                if let Some(frame) = page.browser.main_frame() {
+                    frame.load_url(Some(&CefString::from("about:blank")));
+                }
+            } else if unload {
+                // It runs its `beforeunload` and `unload`, and its view goes once Chromium closes it
+                // (`do_close`), or once it has had its time.
+                if let Some(host) = page.browser.host() {
+                    host.close_browser(0);
+                }
+                let (browser, container) = (page.browser.clone(), page.container);
+                later(
+                    UNLOAD_GIVE_UP_MS,
+                    Box::new(move || {
+                        let open = with(|state| state.closing.contains_key(&key)).unwrap_or(false);
+                        if open {
+                            close(&browser, key, Some(container));
+                        }
+                    }),
+                );
+            } else {
+                // Its view goes, which ends the browser whether or not Chromium asks (`do_close`).
+                close(&page.browser, key, Some(page.container));
+            }
         }
         None => {}
+    }
+}
+
+/// The browser `key`, kept for its downloads (`parked`), closes once none of them is arriving, or now
+/// with `now` (Chromium shuts down).
+fn unpark(key: i32, now: bool) {
+    let found = with(|state| {
+        let arriving = state.downloads.values().any(|download| download.browser == Some(key));
+        if arriving && !now {
+            return None;
+        }
+        let (id, browser, container) = state.parked.remove(&key)?;
+        state.closing.insert(key, (id, Some(container)));
+        Some((browser, container))
+    })
+    .flatten();
+    if let Some((browser, container)) = found {
+        close(&browser, key, Some(container));
     }
 }
 
@@ -1239,6 +1311,32 @@ fn level(factor: f64) -> f64 {
 fn page_command(op: &str, cmd: &Value, id: i64, serial: Option<i64>, browser: &Browser) {
     let host = browser.host();
     match op {
+        // Closed as a person closes it: Chromium runs its `beforeunload`, which may ask to stay
+        // (`on_before_unload_dialog`), then its `unload`, and says the page may go (`do_close`), which the
+        // shell hears as `Close`.
+        "tryClose" => {
+            with(|state| {
+                state.pages.get_mut(&id).map(|page| {
+                    page.trying_close = true;
+                    page.close_asked = false;
+                })
+            });
+            if let Some(host) = host {
+                host.close_browser(0)
+            }
+        }
+        // The shell's answer to `Unresponsive`: Chromium gives the page longer, and says so again if it
+        // still hangs, or ends its renderer, which then goes as a crash does.
+        "hang" => {
+            let waiting = with(|state| state.pages.get_mut(&id)?.unresponsive.take()).flatten();
+            if let Some(callback) = waiting {
+                if cmd.get("kill").and_then(Value::as_bool) == Some(true) {
+                    callback.terminate()
+                } else {
+                    callback.wait()
+                }
+            }
+        }
         "navigate" => {
             let url = string(cmd, "url").unwrap_or_default();
             let offset = cmd.get("offset").and_then(Value::as_i64).unwrap_or(0);
@@ -2534,6 +2632,13 @@ fn answer(op: &str, cmd: &Value, id: i64, serial: i64) {
                 _ => callback.cancel(),
             }
         }
+        ("leave", Question::Leave(callback)) => {
+            // Stay: the page is the shell's again, and a later close asks afresh.
+            if !allowed {
+                with(|state| state.pages.get_mut(&id).map(|page| page.trying_close = false));
+            }
+            callback.cont(allowed.into(), Some(&CefString::from("")))
+        }
         ("trust", Question::Trust(callback)) => {
             if allowed {
                 callback.cont()
@@ -2603,6 +2708,8 @@ fn forget_questions(id: i64) {
             Question::Media(callback, _) => callback.cancel(),
             Question::Prompt(callback, _) => callback.cont(PermissionRequestResult::DENY),
             Question::External(_) => {}
+            // The page goes anyway.
+            Question::Leave(callback) => callback.cont(1, Some(&CefString::from(""))),
         }
     }
 }
@@ -2851,15 +2958,19 @@ fn cancel_download(key: u32) {
         let steps = download.flow.cancel();
         let unheard = !download.flow.placed && download.flow.item.is_none();
         let announced = download.announced;
+        let browser = download.browser;
         if unheard {
             state.downloads.remove(&key);
             state.ended.insert(key);
         }
-        Some((steps, unheard && announced))
+        Some((steps, unheard && announced, browser.filter(|_| unheard)))
     })
     .flatten();
-    let Some((steps, ended)) = found else { return };
+    let Some((steps, ended, browser)) = found else { return };
     run_steps(steps);
+    if let Some(browser) = browser {
+        unpark(browser, false);
+    }
     if ended {
         emit(
             "DownloadDone",
@@ -4130,7 +4241,21 @@ wrap_jsdialog_handler! {
             _is_reload: ::std::os::raw::c_int,
             callback: Option<&mut JsdialogCallback>,
         ) -> ::std::os::raw::c_int {
-            let (Some(id), Some(callback)) = (popups::dialog_owner(browser), callback) else { return 0 };
+            let Some(callback) = callback else { return 0 };
+            // A page the shell let go runs its `unload` (`dispose`): it leaves, without asking, as Cra's does.
+            let key = browser.as_ref().map(|browser| browser.identifier());
+            let let_go = with(|state| key.is_some_and(|key| state.closing.contains_key(&key))).unwrap_or(false);
+            if let_go {
+                callback.cont(1, Some(&CefString::from("")));
+                return 1;
+            }
+            let Some(id) = popups::dialog_owner(browser) else { return 0 };
+            // The shell closes it as a person would (`tryClose`): the shell asks, and calls its close off on Stay.
+            let closing = with(|state| state.pages.get(&id).is_some_and(|page| page.trying_close)).unwrap_or(false);
+            if closing {
+                ask("Leave", id, Question::Leave(callback.clone()), json!({}));
+                return 1;
+            }
             // Browsers no longer show a page's own words here.
             if !agent_dialog(id, "leave", "", "", "", callback) {
                 dialog(id, "leave", "", "", "", callback.clone());
@@ -4282,7 +4407,31 @@ wrap_request_handler! {
             _error_string: Option<&CefString>,
         ) {
             if let Some(id) = page_of(browser) {
+                with(|state| state.pages.get_mut(&id).map(|page| page.unresponsive = None));
                 emit("Crash", id, json!({}));
+            }
+        }
+
+        // Chromium's hang monitor: the page has not answered input for a while. The shell asks whether
+        // to wait or kill it ("Page Unresponsive"), and Chromium waits for the answer (`hang`). Chromium
+        // says nothing while a debugger is attached to the page, which this process's own DevTools
+        // session counts as without Bark's build of it (`docs/engines.md`).
+        fn on_render_process_unresponsive(
+            &self,
+            browser: Option<&mut Browser>,
+            callback: Option<&mut UnresponsiveProcessCallback>,
+        ) -> ::std::os::raw::c_int {
+            let (Some(id), Some(callback)) = (shown_page(browser), callback) else { return 0 };
+            with(|state| state.pages.get_mut(&id).map(|page| page.unresponsive = Some(callback.clone())));
+            emit("Unresponsive", id, json!({}));
+            1
+        }
+
+        fn on_render_process_responsive(&self, browser: Option<&mut Browser>) {
+            let Some(id) = page_of(browser) else { return };
+            let waited = with(|state| state.pages.get_mut(&id)?.unresponsive.take()).flatten();
+            if waited.is_some() {
+                emit("Responsive", id, json!({}));
             }
         }
 
@@ -4552,6 +4701,7 @@ wrap_download_handler! {
                 let download = state.downloads.entry(key).or_default();
                 download.announced = true;
                 download.profile = profile.clone();
+                download.browser = browser;
                 let steps = download.flow.before(callback.clone());
                 Ok((page, profile, shell, steps))
             })
@@ -4584,12 +4734,13 @@ wrap_download_handler! {
 
         fn on_download_updated(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             download_item: Option<&mut DownloadItem>,
             callback: Option<&mut DownloadItemCallback>,
         ) {
             let Some(item) = download_item else { return };
             let key = item.id();
+            let from = browser.map(|browser| browser.identifier());
             let callback = callback.map(|callback| callback.clone());
             let ended = if item.is_complete() == 1 {
                 Some("Completed")
@@ -4607,24 +4758,30 @@ wrap_download_handler! {
                 }
                 // The first word of it may come before `on_before_download`.
                 let download = state.downloads.entry(key).or_default();
+                download.browser = download.browser.or(from);
                 let steps = callback
                     .clone()
                     .map(|callback| download.flow.item(callback))
                     .unwrap_or_default();
                 let (announced, cancelled) = (download.announced, download.flow.cancelled);
+                let browser = download.browser;
                 if ended.is_some() {
                     state.downloads.remove(&key);
                     state.ended.insert(key);
                 }
-                Ok((steps, announced, cancelled))
+                Ok((steps, announced, cancelled, browser))
             });
-            let (steps, announced, cancelled) = match found {
+            let (steps, announced, cancelled, browser) = match found {
                 Some(Ok(found)) => found,
                 Some(Err(Some(going))) => return going.cancel(),
                 _ => return,
             };
             run_steps(steps);
             beat();
+            // The browser it came from, which the shell let go, may close now it has ended.
+            if let (Some(browser), Some(_)) = (browser, ended) {
+                unpark(browser, false);
+            }
             if !announced {
                 return;
             }

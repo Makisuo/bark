@@ -61,6 +61,7 @@ export {
 	MemorySaver,
 	memorySaverDescription,
 	memorySaverLabel,
+	PageUse,
 } from "./memory-saver.ts"
 export {
 	Archive,

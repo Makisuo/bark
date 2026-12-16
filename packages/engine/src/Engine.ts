@@ -18,6 +18,7 @@ import type {
 	Credentials,
 	HostFeature,
 	ModProvider,
+	PageUse,
 	ProfileId,
 	Rect,
 	SitePermission,
@@ -211,9 +212,23 @@ export interface PageHandlers {
 	readonly openWindow?: (url: string, disposition: OpenDisposition) => "Allow" | "Deny"
 	/** A key pressed in the page; `true` takes it from the page. */
 	readonly keyDown?: (key: string) => boolean
-	/** The page's `beforeunload` asks to stay; `true` leaves anyway. */
-	readonly beforeUnload?: () => boolean
+	/**
+	 * The page's `beforeunload` asks to stay ("Leave site?") as it closes (`close("Ask")`): `true` leaves
+	 * anyway, `false` keeps the page. The person is asked, so it is an `Effect`.
+	 */
+	readonly beforeUnload?: () => Effect.Effect<boolean>
 }
+
+/**
+ * How a page closes:
+ * - `Now`: at once, running none of the page's handlers.
+ * - `Unload`: at once for its owner, while the engine lets the page run its `beforeunload` (answered
+ *   Leave, never asked) and `unload` before it goes, for a little while at most. What a site saves as it
+ *   closes is saved: Discord puts back its sign-in.
+ * - `Ask`: as a person closing it: its `beforeunload` may ask to stay (`PageHandlers.beforeUnload`), and
+ *   the page is destroyed once it may go.
+ */
+export type PageClose = "Now" | "Unload" | "Ask"
 
 /** The engine's DevTools protocol for a page, where it has one: Chromium's CDP. */
 export interface DevTools {
@@ -255,8 +270,16 @@ export interface Page {
 	readonly title: () => string
 	readonly isLoading: () => boolean
 	readonly isAudible: () => boolean
-	/** Additional activity that precludes automatic suspension, such as capture or unsaved edits. */
-	readonly isInUse?: () => boolean
+	/**
+	 * Asks the page what it is in the middle of that sleeping it would lose (`PageUse`), on hosts that run
+	 * the page's activity script (`activity-page.ts`). It fails when the page does not answer.
+	 */
+	readonly inUse?: Effect.Effect<ReadonlyArray<PageUse>, ScriptFailed>
+	/**
+	 * Answers the page's `Unresponsive`, on hosts that can: `Wait` gives it longer (and it is reported again
+	 * if it still hangs), `Kill` ends its renderer, which then goes as a crash does (`RendererGone`).
+	 */
+	readonly answerHang?: (answer: "Wait" | "Kill") => void
 	/** The OS process its page renders in, on hosts that can say, to weigh its memory (`Desktop.processMemory`). */
 	readonly processId?: () => number | undefined
 	/**
@@ -300,8 +323,8 @@ export interface Page {
 	readonly forceReload: () => void
 
 	readonly focus: () => void
-	/** Closes the page; with `askFirst`, its `beforeunload` is asked first (`PageHandlers.beforeUnload`). */
-	readonly close: (askFirst?: boolean) => void
+	/** Closes the page, `Now` unless told otherwise (`PageClose`). */
+	readonly close: (how?: PageClose) => void
 	/** Whether the engine slows it while it is out of sight. */
 	readonly setBackgroundThrottling: (throttled: boolean) => void
 	/** Sends a message to the page's preload: the UI's bridge, or the media preload. */

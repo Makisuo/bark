@@ -1,6 +1,16 @@
 import { TabId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { type LifecycleTab, lifecyclePolicy, planTabLifecycle, sleepOrder } from "./tab-lifecycle.ts"
+import {
+	type AwakeReason,
+	type AwakeSignals,
+	awakeReasons,
+	type LifecycleTab,
+	lifecyclePolicy,
+	planTabLifecycle,
+	REFUSAL_BACKOFF,
+	refusal,
+	sleepOrder,
+} from "./tab-lifecycle.ts"
 
 const minute = 60_000
 const now = 300 * minute
@@ -13,7 +23,7 @@ const tab = (id: string, minutes: number, overrides?: Partial<LifecycleTab>): Li
 	id: TabId.make(id),
 	state: "Background",
 	lastShown: now - minutes * minute,
-	busy: false,
+	awake: [],
 	canFreeze: false,
 	...overrides,
 })
@@ -48,7 +58,7 @@ describe("tab lifecycle", () => {
 	it("counts protected and frozen pages, excludes sleepers and stops at budget", () => {
 		const tabs = [
 			tab("active", 200, { state: "Active" }),
-			tab("busy", 200, { busy: true }),
+			tab("busy", 200, { awake: ["Playing"] }),
 			tab("cold", 2, { state: "Frozen" }),
 			tab("warm", 1),
 			tab("gone", 200, { state: "Sleeping" }),
@@ -73,7 +83,7 @@ describe("tab lifecycle", () => {
 			tab("freeze", 10, { canFreeze: true }),
 			tab("next", 6, { canFreeze: true }),
 			tab("recent", 1, { canFreeze: true }),
-			tab("resume", 150, { state: "Frozen", busy: true, canFreeze: true }),
+			tab("resume", 150, { state: "Frozen", awake: ["Call"], canFreeze: true }),
 		]
 		expect(planTabLifecycle(tabs, now)).toEqual({
 			sleep: ["discard"],
@@ -122,5 +132,81 @@ describe("tab lifecycle", () => {
 			tab("big", 30, { memory: 200 * mib }),
 		]
 		expect(sleepOrder(tabs).map((each) => each.id)).toEqual(["big", "unknown", "small"])
+	})
+
+	const reasons: ReadonlyArray<AwakeReason> = [
+		"Driven",
+		"Closing",
+		"Loading",
+		"Waking",
+		"Playing",
+		"DevTools",
+		"Notifications",
+		"Typed",
+		"BeforeUnload",
+		"Call",
+		"Capture",
+		"Device",
+		"PictureInPicture",
+	]
+	it.each(reasons)("keeps a page awake, however long unseen and however short of memory: %s", (reason) => {
+		const tabs = [tab("kept", 600, { awake: [reason] }), tab("idle", 600)]
+		expect(planTabLifecycle(tabs, now).sleep).toEqual(["idle"])
+		expect(planTabLifecycle(tabs, now, critical).sleep).toEqual(["idle"])
+		expect(planTabLifecycle(tabs, now, critical, "Maximum").sleep).toEqual(["idle"])
+		// A frozen page with a reason to be awake resumes, without taking an idle page's place in the pass.
+		const frozen = [
+			tab("kept", 600, { awake: [reason], state: "Frozen", canFreeze: true }),
+			tab("idle", 600),
+		]
+		expect(planTabLifecycle(frozen, now)).toEqual({ sleep: ["idle"], freeze: [], resume: ["kept"] })
+	})
+
+	const quiet: AwakeSignals = {
+		driven: false,
+		closing: false,
+		loading: false,
+		waking: false,
+		playing: false,
+		devTools: false,
+		pictured: false,
+		notifications: false,
+	}
+	it.each([
+		["driven", "Driven"],
+		["closing", "Closing"],
+		["loading", "Loading"],
+		["waking", "Waking"],
+		["playing", "Playing"],
+		["devTools", "DevTools"],
+		["pictured", "PictureInPicture"],
+		["notifications", "Notifications"],
+	] as const)("says why the browser keeps a page awake: %s is %s", (signal, reason) => {
+		expect(awakeReasons(quiet)).toEqual([])
+		expect(awakeReasons({ ...quiet, [signal]: true })).toEqual([reason])
+	})
+
+	it("takes a page that does not answer as one in use, and its answer as it gives it", () => {
+		expect(refusal(undefined)).toEqual(["NoReply"])
+		expect(refusal([])).toEqual([])
+		expect(refusal(["Typed", "Call"])).toEqual(["Typed", "Call"])
+	})
+
+	it("asks a page that refused to sleep again only once the backoff has passed, to the millisecond", () => {
+		const refusedAt = now - minute
+		const tabs = [tab("refused", 600, { refusedAt }), tab("idle", 600)]
+		expect(planTabLifecycle(tabs, now).sleep).toEqual(["idle"])
+		expect(planTabLifecycle(tabs, refusedAt + REFUSAL_BACKOFF - 1).sleep).toEqual(["idle"])
+		expect(planTabLifecycle(tabs, refusedAt + REFUSAL_BACKOFF).sleep).toEqual(["refused", "idle"])
+		// It does not use up the pass: the next two pages still go.
+		const many = [tab("refused", 600, { refusedAt }), tab("a", 600), tab("b", 600), tab("c", 600)]
+		expect(planTabLifecycle(many, now).sleep).toEqual(["a", "b"])
+	})
+
+	it("asks a page unseen for its idle time, and not a minute sooner", () => {
+		// 16 GB at Balanced sleeps a page unseen for two hours.
+		const mid = { total: 16 * gib }
+		expect(planTabLifecycle([tab("seen", 119)], now, mid).sleep).toEqual([])
+		expect(planTabLifecycle([tab("seen", 120)], now, mid).sleep).toEqual(["seen"])
 	})
 })

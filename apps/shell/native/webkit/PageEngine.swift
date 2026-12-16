@@ -639,6 +639,97 @@ extension Tab {
   }
 }
 
+// MARK: - Closing in full screen
+
+/// What a page that closes does about WebKit's full screen, by its `fullscreenState`, as Cra's does: one
+/// on its way in or out waits for WebKit to settle, one in full screen is taken out of it first, and any
+/// other goes at once. Taking the view away while WebKit moves it between windows crashes WebKit
+/// (`WebFullScreenManagerProxy::beganEnterFullScreen`).
+enum FullscreenClose: Equatable {
+  case removeNow, wait, leave
+
+  init(_ state: WKWebView.FullscreenState) {
+    switch state {
+    case .enteringFullscreen, .exitingFullscreen: self = .wait
+    case .inFullscreen: self = .leave
+    default: self = .removeNow
+    }
+  }
+}
+
+/// The longest a closed page waits for WebKit's full screen to settle before its view goes anyway.
+let fullscreenSettleLimit: TimeInterval = 5
+
+/// The closed pages whose view waits for WebKit's full screen to settle, by the page's id.
+private var settling = [Int: FullscreenSettle]()
+
+/// A closed page's view, taken away once WebKit's full screen lets it go (`FullscreenClose`).
+private final class FullscreenSettle {
+  let view: WKWebView
+  let id: Int
+  var watch: NSKeyValueObservation?
+  var askedToLeave = false
+  var done = false
+
+  init(_ view: WKWebView, _ id: Int) {
+    self.view = view
+    self.id = id
+  }
+
+  func step(giveUp: Bool) {
+    guard !done else { return }
+    switch giveUp ? .removeNow : FullscreenClose(view.fullscreenState) {
+    case .wait: return
+    case .leave:
+      if !askedToLeave {
+        askedToLeave = true
+        closeMediaPresentations(view)
+      }
+    case .removeNow:
+      done = true
+      watch?.invalidate()
+      watch = nil
+      view.removeFromSuperview()
+      settling[id] = nil
+    }
+  }
+}
+
+extension Tab {
+  /// Takes the closed page's view away, at once unless WebKit's full screen has it (`FullscreenClose`):
+  /// then the view is hidden where it is, and goes once full screen settles, or after
+  /// `fullscreenSettleLimit` at the latest.
+  func removeView() {
+    if FullscreenClose(view.fullscreenState) == .removeNow { return view.removeFromSuperview() }
+    view.isHidden = true
+    let settle = FullscreenSettle(view, id)
+    settling[id] = settle
+    settle.watch = view.observe(\.fullscreenState, options: [.new]) { _, _ in
+      DispatchQueue.main.async { settle.step(giveUp: false) }
+    }
+    settle.step(giveUp: false)
+    DispatchQueue.main.asyncAfter(deadline: .now() + fullscreenSettleLimit) { settle.step(giveUp: true) }
+  }
+}
+
+/// What `closeAllMediaPresentations` is given to call once done. macOS 15's WebKit keeps it without
+/// retaining it and calls it later, as Picture in Picture closes or the view goes: a block made for one
+/// call would be freed by then. This one lives as long as the app.
+private let presentationsClosed: @convention(block) () -> Void = {}
+
+/// Ends the page's full screen and Picture in Picture, handing WebKit the block that outlives the call.
+/// The method is called through its own implementation, so Swift passes that block as it is rather than
+/// wrapping it in a new one.
+func closeMediaPresentations(_ view: WKWebView) {
+  let selector = NSSelectorFromString("closeAllMediaPresentationsWithCompletionHandler:")
+  guard let method = class_getInstanceMethod(type(of: view), selector) else { return }
+  typealias Close = @convention(c) (AnyObject, Selector, AnyObject?) -> Void
+  // SAFETY: the method's implementation has this C signature (`self`, `_cmd`, a block), and the block
+  // passed is an Objective-C object that lives as long as the app.
+  let close = unsafeBitCast(method_getImplementation(method), to: Close.self)
+  close(view, selector, unsafeBitCast(presentationsClosed, to: AnyObject.self))
+}
+
 /// Whether a window's `stack` waits for a page of its to leave full screen. It is kept, and done then.
 func holdsStack(_ window: Int, _ order: [Int], _ resume: @escaping () -> Void) -> Bool {
   if pages.values.contains(where: {

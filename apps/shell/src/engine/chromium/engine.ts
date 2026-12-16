@@ -9,6 +9,7 @@ import { Option, Schema } from "effect"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { installMedia } from "../media-page.ts"
+import { installActivity } from "../activity-page.ts"
 import { installSound } from "./sound-page.ts"
 import { installWidevine, WIDEVINE_KEY_SYSTEMS } from "./widevine-page.ts"
 import type { NativeEngine } from "../portable/native.ts"
@@ -144,10 +145,11 @@ const watchedKeySystems = [
 /**
  * The sidebar's media player in the page (`media-page.ts`), whether the page is heard (`sound-page.ts`)
  * and whether its Widevine fails (`widevine-page.ts`), told through the binding Chromium gives the page's
- * world (`Runtime.addBinding`), with the binding taken before the page's own scripts run. It runs once a
+ * world (`Runtime.addBinding`), with the binding taken before the page's own scripts run; and what the page
+ * is in the middle of, which the shell asks before it sleeps (`activity-page.ts`). It runs once a
  * document: `bark-chromium` runs it again in a document that came before it was installed.
  */
-const mediaScript = `(() => { const ran = Symbol.for("bark.mediaScript"); const send = window.__barkMedia; if (window[ran] || typeof send !== "function") return; window[ran] = true; const post = (channel, payload) => send(JSON.stringify({ channel, payload })); (${installSound.toString()})()(post); (${installWidevine.toString()})(${JSON.stringify(watchedKeySystems)})(post); (${installMedia.toString()})()(post) })()`
+const mediaScript = `(() => { const ran = Symbol.for("bark.mediaScript"); const send = window.__barkMedia; if (window[ran] || typeof send !== "function") return; window[ran] = true; const post = (channel, payload) => send(JSON.stringify({ channel, payload })); (${installSound.toString()})()(post); (${installWidevine.toString()})(${JSON.stringify(watchedKeySystems)})(post); (${installMedia.toString()})()(post); (${installActivity.toString()})()() })()`
 
 /**
  * Chromium's pages: its DevTools, the site's camera, microphone and location asked of the browser, Picture

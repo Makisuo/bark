@@ -11,6 +11,9 @@ Bark asks again before it opens one. A download that waits for an answer (this o
 agent drives) arrives as `Unconfirmed <id>.crdownload`, as Chrome's does, since a small file can arrive
 whole before anyone answers: kept, it takes its own name; discarded, it is deleted.
 
+Closing the tab a download came from, or the tab going to sleep, does not stop the download: on
+Chromium the tab's browser stays open out of sight until the download ends.
+
 A download that was cancelled or cut off (by a dropped connection, or by quitting) has Retry in the
 bucket and in its menu, which downloads it again in the profile it came from and puts it back at the
 top. Quitting with downloads in progress cancels them, so Bark asks first ("2 downloads are in progress.

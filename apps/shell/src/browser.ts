@@ -156,6 +156,7 @@ import {
 import {
 	Clock,
 	Context,
+	Deferred,
 	Effect,
 	Exit,
 	Fiber,
@@ -330,7 +331,14 @@ import {
 	selectTheme,
 	setActiveThemeMode,
 } from "./themes.ts"
-import { type LifecycleTab, planTabLifecycle } from "./tab-lifecycle.ts"
+import {
+	type AwakeReason,
+	awakeReasons,
+	type LifecycleTab,
+	planTabLifecycle,
+	REFUSAL_BACKOFF,
+	refusal,
+} from "./tab-lifecycle.ts"
 import { makeViewReconciler } from "./view-reconciler.ts"
 import { makeUiUpdates } from "./ui-updates.ts"
 import { makeTabPersistence } from "./tab-persistence.ts"
@@ -393,8 +401,11 @@ const OVERLAY_QUERY = { view: "overlay" }
  * cannot keep the page from being clicked.
  */
 const OVERLAY_EXIT_DEADLINE_MS = 500
-/** How long a closing page's `beforeunload` may take before the tab closes anyway. */
-const UNLOAD_DEADLINE_MS = 1_000
+/**
+ * How long a closing page's `beforeunload` may take to answer, or to go once the person said Leave, before
+ * the tab closes anyway, as Cra gives it. A page that asks "Leave site?" waits for the person.
+ */
+const UNLOAD_DEADLINE_MS = 3_000
 
 /**
  * A woken tab's page is drawn over its snapshot with a clear background, so the snapshot shows until the
@@ -1547,13 +1558,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (file !== null && desktop.setDockIcon(join(dockIcons, file))) dockIconChanged = true
 		}
 
-		const { afterAskingAboutDownloads, guardDownloads, requestQuit } = yield* makeQuit({
+		const { afterAskingAboutDownloads, guardDownloads, guardPages, requestQuit } = yield* makeQuit({
 			window,
 			arriving: () => downloads.arriving(),
 			tearingDown,
 			confirmQuit: () => prefs.confirmQuit,
 			stopConfirmingQuit: () => void changeLayout({ confirmQuit: false }),
 			hasPrivateProfile: () => profiles.some((each) => each.private),
+			letPagesGo: Effect.suspend(() => letPagesGoForQuit),
+			hasLivePages: () => [...tabs.values()].some((open) => live(open) !== undefined),
 		})
 
 		const publishing = yield* makeTimer
@@ -2158,6 +2171,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					view.page.freezing?.resume()
 					tab.lastShown = tab.shownAt = clock.currentTimeMillisUnsafe()
 					tab.unseen = false
+					tab.refusedAt = null
 					tabPersistence.changed(tab.profile)
 					if (autoPictured.delete(tab.id)) void runFork(exitPictureInPicture(view.page))
 				},
@@ -3293,19 +3307,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				tabPersistence.changed(open.profile)
 				resting.add(id)
 			}
-			unloading.set(
-				id,
-				runFork(
-					Effect.sleep(UNLOAD_DEADLINE_MS).pipe(
-						Effect.map(() => {
-							unloading.delete(id)
-							finishClosing(id)
-						}),
-					),
+			unloading.set(id, unloadDeadline(id))
+			contents.close("Ask")
+		}
+
+		/** What closes the tab `id` anyway once its page has had `UNLOAD_DEADLINE_MS` to go (`closeAsking`). */
+		const unloadDeadline = (id: TabId) =>
+			runFork(
+				Effect.sleep(UNLOAD_DEADLINE_MS).pipe(
+					Effect.map(() => {
+						unloading.delete(id)
+						finishClosing(id)
+					}),
 				),
 			)
-			contents.close(true)
-		}
 
 		/** Ends a close its page let go of: a Favorite or Pinned tab rests, any other is closed. */
 		const finishClosing = (id: TabId) => {
@@ -3399,16 +3414,92 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			}
 		}
 
-		/** Asks whether to leave a page whose `beforeunload` wants to stay; `true` to leave. */
-		const askToLeave = () =>
-			desktop.askNow(window, {
-				kind: "Question",
-				message: "Leave this site?",
-				detail: "Changes you made may not be saved.",
-				buttons: ["Leave", "Stay"],
-				defaultButton: 0,
-				cancelButton: 1,
-			}) === 0
+		/** One "Leave site?" at a time over the window: several pages may ask as Bark quits. */
+		const leaveQuestions = Semaphore.makeUnsafe(1)
+
+		/**
+		 * Asks whether to leave a page whose `beforeunload` wants to stay; `true` to leave. Its tab is shown
+		 * first, so the person sees which page asks. Once a quit is called off, the pages still waiting to ask
+		 * stay without asking.
+		 */
+		const askToLeave = (open: OpenTab) =>
+			leaveQuestions.withPermits(1)(
+				Effect.gen(function* () {
+					if (quitCalledOff && leavingForQuit.has(open.id)) return false
+					if (!isShown(open.id) && !tearingDown()) select(open.id)
+					window.show()
+					const button = yield* desktop.ask(window, {
+						kind: "Question",
+						message: "Leave this site?",
+						detail: "Changes you made may not be saved.",
+						buttons: ["Leave", "Stay"],
+						defaultButton: 0,
+						cancelButton: 1,
+					})
+					return button === 0
+				}),
+			)
+
+		/**
+		 * The tabs whose page is going as Bark quits (`letPagesGoForQuit`), each with what says whether it went
+		 * (`true`) or stayed, and the deadline that lets it go anyway.
+		 */
+		const leavingForQuit = new Map<
+			TabId,
+			{ readonly went: Deferred.Deferred<boolean>; deadline: Fiber.Fiber<void> | undefined }
+		>()
+		/** Whether a page asked to stay as Bark quit, and the person said Stay. */
+		let quitCalledOff = false
+
+		/** The tab's page went as Bark quits, or had its time: it sleeps, as it was when it went. */
+		const wentForQuit = (open: OpenTab) => {
+			const leaving = leavingForQuit.get(open.id)
+			if (leaving === undefined) return
+			leavingForQuit.delete(open.id)
+			leaving.deadline?.interruptUnsafe()
+			closePage(open)
+			tabPersistence.changed(open.profile)
+			Deferred.doneUnsafe(leaving.went, Exit.succeed(true))
+			publish()
+		}
+
+		/** What lets the tab's page go as Bark quits once it has had `UNLOAD_DEADLINE_MS` to answer. */
+		const quitDeadline = (open: OpenTab) =>
+			runFork(Effect.sleep(UNLOAD_DEADLINE_MS).pipe(Effect.map(() => wentForQuit(open))))
+
+		/**
+		 * Before Bark quits, each live page runs its `beforeunload` and `unload`, as Chrome's do: what a site
+		 * saves as it closes is saved (Discord puts back its sign-in). A page that asks to stay asks ("Leave
+		 * site?"), and Stay calls the quit off: Bark goes on as it was, but for the pages that had already
+		 * gone, which sleep as they were. `true` once every page went.
+		 */
+		const letPagesGoForQuit: Effect.Effect<boolean> = Effect.suspend(() => {
+			quitCalledOff = false
+			const pages = [...tabs.values()].filter(
+				(open) => live(open) !== undefined && !unloading.has(open.id) && !leavingForQuit.has(open.id),
+			)
+			return Effect.forEach(
+				pages,
+				(open) =>
+					Effect.suspend(() => {
+						const contents = live(open)
+						if (contents === undefined) return Effect.succeed(true)
+						const went = Deferred.makeUnsafe<boolean>()
+						// Kept now, while the page can still say where it is: it sleeps once it has gone (`sleep`).
+						open.url = urlOf(open)
+						open.title = titleOf(open)
+						open.history = historyOf(open)
+						leavingForQuit.set(open.id, { went, deadline: quitDeadline(open) })
+						contents.freezing?.resume()
+						contents.close("Ask")
+						return Deferred.await(went)
+					}),
+				{ concurrency: "unbounded" },
+			).pipe(
+				Effect.map((went) => went.every(Boolean)),
+				Effect.withSpan("Browser.letPagesGoForQuit"),
+			)
+		})
 
 		/** The "isn't responding" question showing for a tab, by tab, which goes once its page answers again. */
 		const hangQuestions = new Map<TabId, Fiber.Fiber<void>>()
@@ -3476,28 +3567,37 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * A page on screen that stopped answering asks whether to wait or reload it, as Chrome does. Chromium
-		 * only notices a page hang when it is sent input, so a tab in the background is never asked about.
+		 * A page on screen that stopped answering asks whether to wait for it or kill it, as Chrome's "Page
+		 * Unresponsive" does. Chromium only notices a page hang when it is sent input, so a tab in the
+		 * background is never asked about. Wait gives it longer, and it is asked about again if it still hangs;
+		 * Kill Page ends its renderer, and the tab shows the page crashed, with Reload. A host that cannot end
+		 * a renderer reloads the page in a new one instead.
 		 */
 		const askAboutHang = (open: OpenTab, contents: Page) => {
 			if (hangQuestions.has(open.id) || !isShown(open.id) || tearingDown()) return
 			const title = titleOf(open)
+			const kills = contents.answerHang !== undefined
 			const question = desktop
 				.ask(window, {
 					kind: "Warning",
 					message: "This page isn't responding",
-					detail: `${title === "" ? "The page" : `“${title}”`} has stopped responding. You can wait for it, or reload it.`,
-					buttons: ["Wait", "Reload"],
+					detail: `${title === "" ? "The page" : `“${title}”`} has stopped responding. You can wait for it, or ${kills ? "kill it" : "reload it"}.`,
+					buttons: ["Wait", kills ? "Kill Page" : "Reload"],
 					defaultButton: 0,
 					cancelButton: 0,
 				})
 				.pipe(
 					Effect.map((button) => {
-						if (button === 1 && open.contents === contents) contents.forceReload()
+						if (open.contents !== contents) return
+						const kill = button === 1
+						if (contents.answerHang !== undefined) contents.answerHang(kill ? "Kill" : "Wait")
+						else if (kill) contents.forceReload()
 					}),
 					Effect.ensuring(Effect.sync(() => hangQuestions.delete(open.id))),
 				)
-			hangQuestions.set(open.id, runFork(question))
+			const asking = runFork(question)
+			// One answered at once is over already, and must not keep the next hang from being asked about.
+			if (asking.pollUnsafe() === undefined) hangQuestions.set(open.id, asking)
 		}
 
 		/** Takes the question away: the page answers again, crashed, or is gone. */
@@ -4465,6 +4565,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				lastShown: clock.currentTimeMillisUnsafe(),
 				unseen: false,
 				shownAt: null,
+				refusedAt: null,
 				heardAt: null,
 				media: null,
 				mediaAt: 0,
@@ -4680,18 +4781,32 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					answerPrompt(request.id, "Dismiss")
 					return true
 				},
-				// A page's "Leave site?" (`beforeunload`).
-				beforeUnload: () => {
-					if (askToLeave()) return true
-					// Stay: a close waiting on the page is called off.
-					unloading.get(open.id)?.interruptUnsafe()
-					unloading.delete(open.id)
-					resting.delete(open.id)
-					pendingSwitches.delete(open)
-					// The page stays in Chromium: its media goes on there.
-					resumeAt.delete(open.id)
-					return false
-				},
+				// A page's "Leave site?" (`beforeunload`), as it closes or as Bark quits.
+				beforeUnload: () =>
+					Effect.gen(function* () {
+						// The page asks: its close waits for the person, however long they take.
+						unloading.get(open.id)?.interruptUnsafe()
+						const quitting = leavingForQuit.get(open.id)
+						quitting?.deadline?.interruptUnsafe()
+						if (yield* askToLeave(open)) {
+							// It goes now; one whose `unload` then hangs is closed anyway.
+							if (unloading.has(open.id)) unloading.set(open.id, unloadDeadline(open.id))
+							if (quitting !== undefined) quitting.deadline = quitDeadline(open)
+							return true
+						}
+						// Stay: a close waiting on the page is called off, and so is a quit.
+						unloading.delete(open.id)
+						resting.delete(open.id)
+						pendingSwitches.delete(open)
+						// The page stays in Chromium: its media goes on there.
+						resumeAt.delete(open.id)
+						if (quitting !== undefined) {
+							quitCalledOff = true
+							leavingForQuit.delete(open.id)
+							Deferred.doneUnsafe(quitting.went, Exit.succeed(false))
+						}
+						return false
+					}),
 			})
 
 			const handle = (event: PageEvent): Effect.Effect<void> =>
@@ -4844,7 +4959,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					Destroyed: () =>
 						Effect.sync(() => {
 							stopAskingAboutHang(open.id)
-							if (open.contents === contents) finishClosing(open.id)
+							if (open.contents !== contents) return
+							// It went as Bark quits: it sleeps where it is.
+							if (leavingForQuit.has(open.id)) wentForQuit(open)
+							else finishClosing(open.id)
 						}),
 				})
 			open.watcher = watch(contents, handle)
@@ -5392,7 +5510,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			autoPictured.delete(open.id)
 			views.detach(view)
 			open.profile.session.extensions.tabRemoved(contents)
-			if (!contents.isDestroyed()) contents.close()
+			// What the site saves as it goes is saved: the page runs its `unload` as it leaves.
+			if (!contents.isDestroyed()) contents.close("Unload")
 		}
 
 		/**
@@ -5434,16 +5553,56 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			closePage(open)
 		}
 
-		/** A page in use is spared by both automatic sleep and the Archive. */
-		const inUse = (open: OpenTab, page: Page) =>
-			isDriven(open.id) ||
-			unloading.has(open.id) ||
-			open.media?.playing === true ||
-			page.isAudible() ||
-			page.isDevToolsOpen() ||
-			Option.exists(page.devTools, (client) => client.isAttached()) ||
-			// Prefer the host's live PiP signal. The auto-return flag can outlast a closed player.
-			(page.isInUse?.() ?? autoPictured.has(open.id))
+		/**
+		 * Why the tab's page stays awake, by what the browser knows of it; both automatic sleep and the Archive
+		 * spare such a page. What the page itself is in the middle of is asked just before (`askToLetGo`).
+		 */
+		const awakeOf = (open: OpenTab, page: Page): ReadonlyArray<AwakeReason> =>
+			awakeReasons({
+				driven: isDriven(open.id),
+				closing: unloading.has(open.id) || leavingForQuit.has(open.id),
+				loading: page.isLoading(),
+				waking: open.waking !== null,
+				playing: open.media?.playing === true || page.isAudible(),
+				devTools:
+					page.isDevToolsOpen() || Option.exists(page.devTools, (client) => client.isAttached()),
+				pictured: autoPictured.has(open.id),
+				// Slack and Gmail keep notifying while they are awake.
+				notifications:
+					permissionsFor(open.profile.decisions, originOf(page.url())).Notifications === "Allow",
+			})
+
+		/** The tabs whose page is being asked what it is in the middle of (`askToLetGo`). */
+		const askingToLetGo = new Set<TabId>()
+
+		/**
+		 * Asks the tab's page, just before it would sleep or go to the Archive, what it is in the middle of
+		 * (`Page.inUse`), as Cra asks: typed text, its own `onbeforeunload`, a call, capture, a device or
+		 * Picture in Picture. A page in the middle of any, or that does not answer, is kept and not asked again
+		 * for a while (`REFUSAL_BACKOFF`); any other is let go (`then`), unless it came on screen, or started
+		 * to be in use as the browser knows it, while it answered.
+		 */
+		const askToLetGo = (open: OpenTab, then: () => void) => {
+			const contents = live(open)
+			if (contents === undefined || askingToLetGo.has(open.id)) return
+			const letGo = () => {
+				if (live(open) !== contents || isShown(open.id) || awakeOf(open, contents).length > 0) return
+				then()
+			}
+			if (contents.inUse === undefined) return letGo()
+			askingToLetGo.add(open.id)
+			void runFork(
+				contents.inUse.pipe(
+					Effect.option,
+					Effect.map((answer) => {
+						askingToLetGo.delete(open.id)
+						if (refusal(Option.getOrUndefined(answer)).length === 0) return letGo()
+						open.refusedAt = clock.currentTimeMillisUnsafe()
+					}),
+					Effect.withSpan("Browser.askToLetGo"),
+				),
+			)
+		}
 
 		const manageTabs = () => {
 			if (tearingDown()) return
@@ -5466,7 +5625,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					id: open.id,
 					state: active ? "Active" : page.freezing?.isFrozen() ? "Frozen" : "Background",
 					lastShown: open.lastShown,
-					busy: !active && (open.waking !== null || page.isLoading() || inUse(open, page)),
+					awake: active ? [] : awakeOf(open, page),
+					refusedAt: open.refusedAt ?? undefined,
 					canFreeze: page.freezing !== undefined,
 					memory: shareOf(pid),
 				}
@@ -5481,9 +5641,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			for (const id of plan.freeze) tabs.get(id)?.contents?.freezing?.freeze()
 			for (const id of plan.sleep) {
 				const open = tabs.get(id)
-				if (open) sleep(open)
+				if (open)
+					askToLetGo(open, () => {
+						sleep(open)
+						publish()
+					})
 			}
-			if (plan.sleep.length > 0) publish()
 		}
 
 		/** What the Archive keeps of a tab: where it was, and the title and icon it showed. */
@@ -5560,14 +5723,26 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					const open = tabs.get(id)
 					if (open === undefined) return []
 					const contents = live(open)
-					const busy = contents !== undefined && inUse(open, contents)
+					const refused = open.refusedAt !== null && now - open.refusedAt < REFUSAL_BACKOFF
+					// What only keeps a page from sleeping for now (its load) does not keep its tab from the Archive.
+					const busy =
+						refused ||
+						(contents !== undefined &&
+							awakeOf(open, contents).some(
+								(reason) => reason !== "Loading" && reason !== "Waking",
+							))
 					const current = shown.has(id)
 					return archivable({ zone, current, busy, lastShown: open.lastShown }, after, now)
 						? [id]
 						: []
 				})
-				// The user did not close them, so ⇧⌘T leaves them be.
-				if (idle.length > 0) archive(owner, idle, "Archived", false)
+				// The user did not close them, so ⇧⌘T leaves them be. A live page is asked first, as sleep asks.
+				for (const id of idle) {
+					const open = tabs.get(id)
+					if (open === undefined) continue
+					if (live(open) === undefined) archive(owner, [id], "Archived", false)
+					else askToLetGo(open, () => archive(owner, [id], "Archived", false))
+				}
 			}
 		}
 
@@ -7300,7 +7475,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		// The live folders are read at once, then again every few minutes, for as long as the browser runs.
 		yield* fetchLiveFolders.pipe(Effect.repeat(Schedule.spaced(LIVE_FOLDER_REFRESH)), Effect.forkScoped)
 		desktop.guardQuit(guardDownloads)
+		desktop.guardQuit(guardPages)
 		window.guardClose(guardDownloads)
+		window.guardClose(guardPages)
 		// A change saved on a delay is written before the browser quits.
 		desktop.beforeQuit(() => {
 			tabPersistence.flush()

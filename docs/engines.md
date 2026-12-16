@@ -662,7 +662,45 @@ how long ago it was shown is added to its rank by memory, and the lowest total g
 working set when pages share one (on Rune, the footprint of the WebKit process the page draws in). A host that cannot measure a page is taken to hold 80 MiB, as Chrome
 assumes.
 
-`Page.isInUse` reports additional activity the host can observe. Hosts may provide `Page.freezing` if
+`Page.inUse` asks the page itself, through a probe the [media script](../apps/shell/src/engine/activity-page.ts)
+installs in the main frame, which of the uses in `PageUse` it has: typed text (trusted input and change
+events on the field that still holds a changed value), its own `onbeforeunload` (a listener added with
+`addEventListener` does not count, as in Chrome's discard rules), a connected `RTCPeerConnection`, live
+capture tracks, an open device, or Picture in Picture. The shell adds what it knows itself (driven,
+closing, loading, playing, developer tools, notification permission) to make each tab's `awake`
+reasons. `planTabLifecycle` never sleeps a tab with reasons and resumes a frozen one. A probe that says
+in use, fails or takes longer than two seconds is a refusal (`refusal`), which `refusedAt` holds off for
+`REFUSAL_BACKOFF` (ten minutes); showing the tab clears it.
+
+`Page.close` takes how to close: `"Now"` drops the page, `"Unload"` runs its unload handlers first (and
+answers any leave question Leave), and `"Ask"` runs `beforeunload` and lets the page ask
+(`PageHandlers.beforeUnload`, an Effect that resolves to whether to leave). A portable host that can do
+this declares `asksToLeave`: the shell sends `tryClose`, the host emits `Leave` with a serial when the
+page asks and `Close` when the page agrees, and the shell answers `leave`. On CEF, `tryClose` is
+`close_browser(0)`, and `on_before_unload_dialog` turns the page's question into `Leave` instead of the
+sheet. A page that does not close within five seconds of `dispose` with `unload` is closed by force.
+The shell gives the page three seconds after the user's answer. Quit runs the same path for every live
+page (`letPagesGo` in [`quit.ts`](../apps/shell/src/quit.ts)) before the downloads question, and
+answering Stay calls the quit off.
+
+A CEF browser that is downloading a file when its tab closes is parked: it loads `about:blank`, stays out
+of the window, and closes when the download ends or Bark quits, so the download keeps reporting progress
+and its file is renamed from `.partial` when it completes.
+
+CEF reports a renderer that stops responding through `on_render_process_unresponsive`. The host emits
+`Unresponsive` and keeps the callback; the shell asks Wait or Kill Page and answers with `hang`
+(`Page.answerHang`), and `Responsive` withdraws the question. Chromium treats a page with any DevTools
+client attached as paused at a breakpoint and does not report it (`ShouldIgnoreUnresponsiveRenderer`).
+Bark's CDP session for the media script is such a client, so the [Chromium patch](../chromium/patches)
+adds `DevToolsAgentHostClient::MayPauseRenderer`, which `CefDevToolsController` answers false. It takes
+effect with the next CEF build; an open DevTools window still suppresses the question.
+
+WebKit's `dispose` hides a view in or entering full screen or Picture in Picture and waits up to five
+seconds for it to settle before removing it (`FullscreenClose`), because removing a DRM view mid
+transition crashes WebKit. On macOS 15, `closeAllMediaPresentations` keeps no reference to its completion
+block, so Bark passes a block that lives for the whole process.
+
+Hosts may provide `Page.freezing` if
 they can safely suspend a background page in place and resume it synchronously. A frozen page still
 counts toward the live budget. Sleeping releases the page and keeps its history, independent of the
 profile's Archive deadline.

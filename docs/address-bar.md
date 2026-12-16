@@ -53,10 +53,27 @@ least recently, weighing the two as Firefox does, so one heavy page goes before 
 Under memory pressure, in any mode, it puts pages to sleep sooner. Selecting a sleeping tab restores its
 history and shows the last snapshot while the page loads.
 
-Every pane in a profile's current split stays awake, as do tabs an agent is driving. Bark also protects
-pages when it detects playback, capture, Picture in Picture, open developer tools or unsaved edits.
-A trusted edit keeps the document awake until navigation, even if the site saves it in place.
-The check sends no form contents to the browser process.
+Every pane in a profile's current split stays awake, as do tabs an agent is driving. Bark also keeps a
+page awake while it is in use: while it plays, captures your screen, camera or microphone, has a call
+connected (even muted), holds a USB, HID, serial or Bluetooth device open, shows Picture in Picture or has
+developer tools open; while you have typed into it; while it sets its own `onbeforeunload` to keep you
+from losing work; and while its site may send you notifications (as Slack or Gmail do), because a
+sleeping page cannot. A trusted edit keeps the document awake until navigation, even if the site saves it
+in place. The check sends no form contents to the browser process.
+
+Bark asks a page whether it is in use just before it sleeps it, and again before archiving it. A page that
+says it is, or does not answer within two seconds, is left awake and not asked again for ten minutes,
+unless you show it in between. A page put to sleep runs its unload handlers first, as when you close it,
+and any question it asks about leaving is answered Leave.
+
+Closing a tab whose page asks before you leave (Discord, a form with unsaved changes) shows that question
+as "Leave this site?". Stay keeps the tab open; Leave closes it after the page has unloaded, so a site
+that saves or signs out on unload does so. Quitting asks the same of each such page in turn, selecting
+it first: Stay calls the quit off and leaves Bark as it was, and Leave lets the quit continue. A page
+that does not finish unloading within three seconds is closed anyway.
+
+When a page stops responding, Bark asks whether to wait or to kill the page (on WebKit, to reload it).
+Waiting asks again if the page is still stuck later.
 
 The shell sends the UI the browser's state at most once a frame, and
 serves inline (`data:`) icons at short `bark-icon:` URLs instead of sending them every time. It keeps up to

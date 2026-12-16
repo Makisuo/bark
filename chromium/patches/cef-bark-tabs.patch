@@ -1933,3 +1933,15 @@ index 7d7968972..1a527e04b 100644
  
    window_info_.view = CAST_NSVIEW_TO_CEF_WINDOW_HANDLE(browser_view);
  
+diff --git a/libcef/browser/devtools/devtools_controller.h b/libcef/browser/devtools/devtools_controller.h
+--- a/libcef/browser/devtools/devtools_controller.h
++++ b/libcef/browser/devtools/devtools_controller.h
+@@ -66,6 +66,8 @@ class CefDevToolsController : public content::DevToolsAgentHostClient {
+   void AgentHostClosed(content::DevToolsAgentHost* agent_host) override;
+   void DispatchProtocolMessage(content::DevToolsAgentHost* agent_host,
+                                base::span<const uint8_t> message) override;
++  // Bark: this client never pauses the page, so hung renderers are reported.
++  bool MayPauseRenderer() override { return false; }
+ 
+   bool EnsureAgentHost();
+ 

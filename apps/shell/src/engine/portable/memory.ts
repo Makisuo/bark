@@ -3,6 +3,7 @@ import type { CookieDetails } from "@bark/engine"
 import { Effect, Match } from "effect"
 import { appendFileSync, writeFileSync } from "node:fs"
 import { cookieKey } from "../cookies.ts"
+import { IN_USE_PROBE } from "../activity-page.ts"
 import { type Command, type Event, RequestFailed, type Transport } from "./transport.ts"
 
 /** A download the memory host carries: what is to arrive of it, and where it was told to write it. */
@@ -26,6 +27,19 @@ export const memoryEngine = () => {
 	/** Each profile's cookies, as a native store would keep them. */
 	const jars = new Map<string, Array<CookieDetails>>()
 	let delayed = false
+	/**
+	 * What each page answers the shell's question of what it is in the middle of (`IN_USE_PROBE`), as a
+	 * test sets it: names, or `Silent` for a page that never answers. A page not set is in the middle of
+	 * nothing.
+	 */
+	const inUse = new Map<number, ReadonlyArray<string> | "Silent">()
+	/** The pages whose `beforeunload` asks to stay as they close, as a test sets them. */
+	const asking = new Set<number>()
+	/** The pages that ran their `unload` as they were let go (`dispose` with `unload`), in order. */
+	const unloaded: Array<number> = []
+	let leaves = 0
+	/** Each "Leave site?" waiting for its answer, by serial, with the page it is of. */
+	const leaving = new Map<number, number>()
 	const emit = (event: Event) => {
 		for (const listener of listeners) listener(event)
 	}
@@ -87,6 +101,7 @@ export const memoryEngine = () => {
 	const transport: Transport = {
 		name: "Memory",
 		isolatedWorlds: false,
+		asksToLeave: true,
 		listen: (listener) => {
 			listeners.add(listener)
 			return () => {
@@ -101,7 +116,23 @@ export const memoryEngine = () => {
 				live.add(id)
 				if (!delayed) emit({ _tag: "Ready", id })
 			}
-			if (command.op === "dispose") live.delete(id)
+			if (command.op === "dispose") {
+				if (command.unload === true && live.has(id)) unloaded.push(id)
+				live.delete(id)
+			}
+			// A page asked to close goes at once, or asks to stay first; a host says each after the command.
+			if (command.op === "tryClose" && live.has(id))
+				queueMicrotask(() => {
+					if (!live.has(id)) return
+					if (!asking.has(id)) return emit({ _tag: "Close", id })
+					leaves++
+					leaving.set(leaves, id)
+					emit({ _tag: "Leave", id, serial: leaves })
+				})
+			if (command.op === "leave" && leaving.get(command.serial) === id) {
+				leaving.delete(command.serial)
+				if (command.value && live.has(id)) queueMicrotask(() => emit({ _tag: "Close", id }))
+			}
 			hearOfDownload(command)
 			if (command.op === "navigate" || command.op === "ui") {
 				const url =
@@ -120,6 +151,10 @@ export const memoryEngine = () => {
 			}
 		},
 		request: (request) => {
+			if (request.op === "script" && request.code === IN_USE_PROBE) {
+				const answer = inUse.get(request.id) ?? []
+				return answer === "Silent" ? Effect.never : Effect.succeed(answer)
+			}
 			if (request.op === "script")
 				return Effect.fail(new RequestFailed({ cause: "No JavaScript runtime in the memory engine" }))
 			if (request.op === "cookies") return Effect.succeed(jars.get(request.profile) ?? [])
@@ -188,6 +223,9 @@ export const memoryEngine = () => {
 		jars,
 		emit,
 		live,
+		inUse,
+		asking,
+		unloaded,
 		delayViews: () => {
 			delayed = true
 		},

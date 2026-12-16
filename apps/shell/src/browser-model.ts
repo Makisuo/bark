@@ -204,6 +204,12 @@ export interface OpenTab {
 	 */
 	shownAt: number | null
 	/**
+	 * When its page last said, as it was about to sleep or go to the Archive, that it was in the middle of
+	 * something (`Page.inUse`), or `null`: it is not asked again for a while (`REFUSAL_BACKOFF`), or until
+	 * it is shown.
+	 */
+	refusedAt: number | null
+	/**
 	 * When its page last made sound, or `null` when it has not since it loaded: such a tab is one the
 	 * sidebar's media player can show (`now-playing.ts`).
 	 */

@@ -3,6 +3,7 @@ import { Option, Schema } from "effect"
 import { securityKeyDevice, securityKeys, securityKeysAvailable } from "../webauthn/host.ts"
 import { installSecurityKeys } from "../webauthn/page.ts"
 import { installMedia } from "../media-page.ts"
+import { installActivity } from "../activity-page.ts"
 import type { NativeEngine } from "../portable/native.ts"
 import { webKitDevTools } from "./devtools.ts"
 import { extensionBadge, webKitExtensions } from "./extensions.ts"
@@ -16,8 +17,11 @@ const keyRequest = Schema.TaggedStruct("SecurityKey", {
 })
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(keyRequest))
 const keyScript = `(${installSecurityKeys.toString()})()(request => window.webkit.messageHandlers.securityKey.postMessage(request))`
-/** The page's own handle on its handler, taken before the page's scripts can replace `window.webkit`. */
-const mediaScript = `(() => { const handler = window.webkit.messageHandlers.barkMedia; (${installMedia.toString()})()((channel, payload) => handler.postMessage({ channel, payload })) })()`
+/**
+ * The page's own handle on its handler, taken before the page's scripts can replace `window.webkit`; and
+ * what the page is in the middle of, which the shell asks before it sleeps (`activity-page.ts`).
+ */
+const mediaScript = `(() => { const handler = window.webkit.messageHandlers.barkMedia; (${installMedia.toString()})()((channel, payload) => handler.postMessage({ channel, payload })); (${installActivity.toString()})()() })()`
 
 /** Only this adapter knows what WebKit implements and how it reports native failures. */
 export const webKit: NativeEngine<"WebKit"> = {
