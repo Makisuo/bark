@@ -1074,7 +1074,7 @@ export interface WindowHostDefinition {
 	readonly focusedWindow: () => HostWindow | undefined
 }
 export class WindowHost extends Context.Service<WindowHost, WindowHostDefinition>()("bark/WindowHost") {}
-export type UiRole = "main" | "overlay" | "little" | "mod"
+export type UiRole = "main" | "overlay" | "little" | "littleMenu" | "mod"
 export interface UiHostDefinition {
 	/**
 	 * A view for the browser's own UI: transparent, with the UI's bridge, in the UI's own session. It stays

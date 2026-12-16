@@ -1,66 +1,17 @@
-import { type LinkKeys, NO_LINK_KEYS, type TabZone } from "@bark/protocol"
+import { NO_LINK_KEYS } from "@bark/protocol"
 import { Channel } from "@bark/protocol/channels"
 import { Locator } from "@effect/ui/testing"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
-import type { Browser } from "../../shell/src/browser.ts"
+import { forge, loaded, say } from "./link-play.ts"
 import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
-
-type Views = Parameters<Parameters<typeof withBrowserPlay>[0]>[0]
-
-/** What a page's link script says (`link-page.ts`) with no press before it: a page's own script can say it. */
-const forge =
-	(views: Views, page: number) =>
-	(_tag: "Hover" | "Click", url: string, keys: Partial<LinkKeys> = {}) =>
-		Effect.gen(function* () {
-			views.memory.emit({
-				_tag: "Message",
-				id: page,
-				channel: Channel.link,
-				payload: { _tag, url, keys: { ...NO_LINK_KEYS, ...keys } },
-			})
-			yield* publish
-		})
-
-/** A person's press on the page, with the keys they hold, which only the host says (`Pressed`). */
-const press =
-	(views: Views, page: number) =>
-	(keys: Partial<LinkKeys> = {}) =>
-		Effect.sync(() => views.memory.emit({ _tag: "Pressed", id: page, ...NO_LINK_KEYS, ...keys }))
-
-/**
- * What a page says through its link script (`link-page.ts`): a link under the pointer, or a click, which
- * a person's press on the page begins.
- */
-const say =
-	(views: Views, page: number) =>
-	(_tag: "Hover" | "Click", url: string, keys: Partial<LinkKeys> = {}) =>
-		Effect.gen(function* () {
-			if (_tag === "Click") yield* press(views, page)(keys)
-			yield* forge(views, page)(_tag, url, keys)
-		})
 
 const capsule = Locator.attr("class", "link-preview")
 /** How far apart a page's modified clicks must be to be answered (`MODIFIED_CLICK_GAP_MS`). */
 const CLICK_GAP = 1_000
 /** How long after a press a page's click still counts (`PRESS_TO_CLICK_MS`). */
 const PRESS_TO_CLICK = 2_000
-
-/**
- * Opens a tab and waits for its page to go to its address, the Private profile's too, which agents cannot
- * see: a page says nothing of its links before its document.
- */
-const loaded = (views: Views, browser: Browser["Service"], url: string, zone: TabZone = "Today") =>
-	Effect.gen(function* () {
-		const tab = browser.openTab(url, true, zone)
-		const navigated = () =>
-			views.memory.commands.findLast((cmd) => cmd.op === "navigate" && cmd.url === url)
-		yield* publishUntil(url, () => navigated() !== undefined)
-		yield* publish
-		const page = navigated()!.id
-		return { tab, page, link: say(views, page), forged: forge(views, page), press: press(views, page) }
-	})
 
 it("shows the link under the pointer at the page's bottom left, without its scheme", () =>
 	withBrowserPlay((views, browser) =>

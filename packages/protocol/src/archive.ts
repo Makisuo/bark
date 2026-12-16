@@ -35,6 +35,42 @@ export const archiveAfterLabel = (after: ArchiveAfter): string =>
 		Match.exhaustive,
 	)
 
+/**
+ * How long a Little Arc may be left alone before it is closed, its page kept in the Archive, as Arc's
+ * Settings ▸ Links ▸ "Archive Little Arcs after": 1, 6 (Arc's default) or 12 hours.
+ */
+export const LittleArcArchiveAfter = Schema.Literals(["1Hour", "6Hours", "12Hours"])
+export type LittleArcArchiveAfter = typeof LittleArcArchiveAfter.Type
+
+export const LITTLE_ARC_ARCHIVE_AFTER: ReadonlyArray<LittleArcArchiveAfter> = LittleArcArchiveAfter.literals
+export const DEFAULT_LITTLE_ARC_ARCHIVE_AFTER: LittleArcArchiveAfter = "6Hours"
+
+export const littleArcArchiveAfterMs = (after: LittleArcArchiveAfter): number =>
+	Match.value(after).pipe(
+		Match.when("1Hour", () => HOUR_MS),
+		Match.when("6Hours", () => 6 * HOUR_MS),
+		Match.when("12Hours", () => 12 * HOUR_MS),
+		Match.exhaustive,
+	)
+
+export const littleArcArchiveAfterLabel = (after: LittleArcArchiveAfter): string =>
+	Match.value(after).pipe(
+		Match.when("1Hour", () => "1 hour"),
+		Match.when("6Hours", () => "6 hours"),
+		Match.when("12Hours", () => "12 hours"),
+		Match.exhaustive,
+	)
+
+/**
+ * Whether a Little Arc last used at `lastUsed` is archived at `now`: left alone for `after`. The one with
+ * the keyboard is in use, however long it has been.
+ */
+export const littleArcExpired = (
+	{ lastUsed, focused }: { readonly lastUsed: number; readonly focused: boolean },
+	after: LittleArcArchiveAfter,
+	now: number,
+) => !focused && now - lastUsed >= littleArcArchiveAfterMs(after)
+
 /** Why the tab is in the Archive: left unseen (`Archived`), or swept away with Clear Today (`Cleared`). */
 export const ArchiveReason = Schema.Literals(["Archived", "Cleared"])
 export type ArchiveReason = typeof ArchiveReason.Type
@@ -54,6 +90,8 @@ export type ArchivedTab = typeof ArchivedTab.Type
 /** The active profile's Archive, as the UI sees it. */
 export const Archive = Schema.Struct({
 	after: ArchiveAfter,
+	/** How long the profile's Little Arcs may be left alone. */
+	littleAfter: LittleArcArchiveAfter,
 	/**
 	 * Newest first. Only sent while the Archive or the command palette is open, the two that show it, so
 	 * the state the shell sends on every change stays small the rest of the time.

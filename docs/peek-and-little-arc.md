@@ -25,6 +25,18 @@ page on disk it opens with Bark, such as `open page.html`), from the command lin
 link that launches Bark is caught before the app is ready (`apps/shell/src/links.ts`). Windows hands a link
 over on the command line too, after `--`, so a link can never pass for one of Chromium's switches.
 
+Its ⌄ beside Open in Bark, or ⇧⌘O, opens **Open in**, a menu over the page's top right corner, as in Arc:
+"Search Spaces…" over a row for each profile but Private, the Little Arc's own first, then the rest in the
+sidebar's order (`littleMoveRows`). Typing keeps the rows whose name has it, or says No results; the arrows
+move the highlight, Enter or a click moves the page, and Escape closes the menu. Its own profile takes the
+page as it is, as Open in Bark does. Another profile cannot take a page that holds its own profile's
+cookies, so it loads the link anew in a Today tab there and comes on screen: the link the Little Arc
+opened, unless the page has gone on from it, since a sign-in's redirect in between would mean nothing to
+the other profile (`littleMoveAddress`). A link the page opens that asks for a tab in front (target=_blank,
+`window.open` without features) loads in the Little Arc itself, as does a ⇧-click, and a ⌘-click opens a
+tab behind in the main window. A Little Arc left alone is archived after 6 hours, as in Arc, or the 1 or
+12 Settings offers, with its page kept in the Archive; the one with the keyboard never is.
+
 **Make Bark the Default Browser** (File menu or the palette) registers Bark for http and https; macOS asks
 to confirm. A packaged app declares both schemes in its `Info.plist`. The development executable cannot register
 itself, so Bark opens Desktop & Dock instead.

@@ -6,6 +6,7 @@ import { PALETTE_EXIT_MS } from "../overlay-exit.ts"
 import { INTRO_BEATS } from "../introBeats.ts"
 import { IntroSound } from "../IntroSound.ts"
 import { LittleArc } from "../LittleArc.ts"
+import { LittleMoveMenu } from "../LittleMoveMenu.ts"
 import { ModWindow } from "../ModWindow.ts"
 import { Overlay } from "../Overlay.ts"
 import { bridgeFrom, ShellBridge, type BarkPreload } from "../ShellBridge.ts"
@@ -226,7 +227,7 @@ export function runeDocument(
 									: undefined,
 						)
 				} else if (measure && state === null) control("measure", view ?? "")
-				if (view === "little") {
+				if (view === "little" || view === "little-menu") {
 					const profile = next.littleArcs.find((a) => a.id === name)?.profile
 					const owner = next.profiles.find((p) => p.id === profile)
 					state = owner ? { ...next, themeId: owner.themeId } : next
@@ -236,6 +237,8 @@ export function runeDocument(
 				yield* Effect.sync(start)
 				if (view === "little")
 					yield* Renderer.mount(LittleArc, { id: LittleArcId.make(name) }, host.root)
+				else if (view === "little-menu")
+					yield* Renderer.mount(LittleMoveMenu, { id: LittleArcId.make(name) }, host.root)
 				else if (view === "mod")
 					yield* Renderer.mount(ModWindow, { id: name, command: query.command ?? "" }, host.root)
 				else if (view === "overlay")

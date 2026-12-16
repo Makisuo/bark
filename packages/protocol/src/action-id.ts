@@ -10,6 +10,7 @@ export const ActionId = Schema.Literals([
 	"CopyUrl",
 	"CopyMarkdownUrl",
 	"OpenInTab",
+	"OpenLittleArcIn",
 	"OpenInOtherEngine",
 	"ToggleSiteEngine",
 	"Reload",

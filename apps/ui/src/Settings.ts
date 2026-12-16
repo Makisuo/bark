@@ -25,6 +25,9 @@ import {
 	memorySaverLabel,
 	ArchiveAfter,
 	archiveAfterLabel,
+	LITTLE_ARC_ARCHIVE_AFTER,
+	LittleArcArchiveAfter,
+	littleArcArchiveAfterLabel,
 	BrowserState,
 	hasOverlay,
 	BrowsingData,
@@ -209,6 +212,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedAction: { id: ActionId },
 	ClickedAddressBar: { place: AddressBarPlace },
 	ClickedArchiveAfter: { after: ArchiveAfter },
+	ClickedLittleArcArchiveAfter: { after: LittleArcArchiveAfter },
 	ClickedMemorySaver: { mode: MemorySaver },
 	ClickedTheme: { id: ThemeId },
 	ClickedDeleteTheme: { id: ThemeId },
@@ -732,6 +736,21 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 					ARCHIVE_AFTER.map((after) => ({ value: after, label: archiveAfterLabel(after) })),
 					browser.archive.after,
 					(after) => SettingsMessage.ClickedArchiveAfter({ after }),
+				),
+			),
+			Row(
+				h,
+				"Archive Little Arcs after",
+				"A Little Arc left alone this long closes, its page kept in the Archive.",
+				Segmented(
+					h,
+					"Archive Little Arcs after",
+					LITTLE_ARC_ARCHIVE_AFTER.map((after) => ({
+						value: after,
+						label: littleArcArchiveAfterLabel(after),
+					})),
+					browser.archive.littleAfter,
+					(after) => SettingsMessage.ClickedLittleArcArchiveAfter({ after }),
 				),
 			),
 			Row(
@@ -2302,6 +2321,8 @@ export const SettingsNoDeps = SettingsDef.make({
 				: $.run(send(ShellCommand.cases.SetAddressBar.make({ place }))),
 		ClickedArchiveAfter: ($, { after }) =>
 			$.run(send(ShellCommand.cases.SetArchiveAfter.make({ after }))),
+		ClickedLittleArcArchiveAfter: ($, { after }) =>
+			$.run(send(ShellCommand.cases.SetLittleArcArchiveAfter.make({ after }))),
 		ClickedMemorySaver: ($, { mode }) =>
 			$.model.browser?.memorySaver === mode
 				? $.model

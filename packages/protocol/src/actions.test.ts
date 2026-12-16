@@ -88,7 +88,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	groups: [],
 	mods: [],
 	liveFolders: [],
-	archive: { after: "12Hours", tabs: [] },
+	archive: { after: "12Hours", littleAfter: "6Hours", tabs: [] },
 	closedTabs: 0,
 	folders: [],
 	renamingFolder: null,

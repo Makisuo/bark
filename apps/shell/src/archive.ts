@@ -1,7 +1,7 @@
 /**
  * Each profile's Archive (`@bark/protocol`'s `archive.ts`): the Today tabs it archived after they went
  * unseen, and those Clear Today swept away, kept in `archive.json` in the profile with how long a tab may
- * go unseen there. It is a store of its own, apart from the sidebar's tabs and the browser's history: the
+ * go unseen there, and how long its Little Arcs may be left alone. It is a store of its own, apart from the sidebar's tabs and the browser's history: the
  * browser hands it tabs and asks for them back.
  *
  * The rules (what may be archived, what the file holds, how it is capped) are pure, so they are tested
@@ -15,6 +15,8 @@ import {
 	ArchivedTabId,
 	type ArchiveReason,
 	DEFAULT_ARCHIVE_AFTER,
+	DEFAULT_LITTLE_ARC_ARCHIVE_AFTER,
+	LittleArcArchiveAfter,
 	type ProfileId,
 	type TabZone,
 } from "@bark/protocol"
@@ -98,20 +100,33 @@ export const withImported = (
 export const iconWorthKeeping = (favicon: string | null) =>
 	favicon === null || favicon === "data:," ? null : favicon
 
-const SavedArchive = Schema.Struct({ after: ArchiveAfter, tabs: Schema.Array(ArchivedTab) })
+const SavedArchive = Schema.Struct({
+	after: ArchiveAfter,
+	littleAfter: LittleArcArchiveAfter,
+	tabs: Schema.Array(ArchivedTab),
+})
 const ArchiveJson = Schema.fromJsonString(SavedArchive)
 /**
  * The file read entry by entry: one this build cannot read (written by a later one, say) is dropped
  * rather than taking the rest of the Archive with it, and a setting it cannot read is the default.
  */
 const LooseArchiveJson = Schema.fromJsonString(
-	Schema.Struct({ after: Schema.optionalKey(Schema.Unknown), tabs: Schema.Array(Schema.Unknown) }),
+	Schema.Struct({
+		after: Schema.optionalKey(Schema.Unknown),
+		littleAfter: Schema.optionalKey(Schema.Unknown),
+		tabs: Schema.Array(Schema.Unknown),
+	}),
 )
 const decodeLooseArchive = Schema.decodeUnknownOption(LooseArchiveJson)
 const decodeAfter = Schema.decodeUnknownOption(ArchiveAfter)
+const decodeLittleAfter = Schema.decodeUnknownOption(LittleArcArchiveAfter)
 const decodeTab = Schema.decodeUnknownOption(ArchivedTab)
 
-const NO_ARCHIVE: Archive = { after: DEFAULT_ARCHIVE_AFTER, tabs: [] }
+const NO_ARCHIVE: Archive = {
+	after: DEFAULT_ARCHIVE_AFTER,
+	littleAfter: DEFAULT_LITTLE_ARC_ARCHIVE_AFTER,
+	tabs: [],
+}
 
 /** A profile's `archive.json`: a missing file, or one that is not what this writes, reads as empty. */
 export const savedArchive = {
@@ -119,16 +134,21 @@ export const savedArchive = {
 	read: (text: string | undefined): Archive =>
 		Option.match(decodeLooseArchive(text), {
 			onNone: () => NO_ARCHIVE,
-			onSome: ({ after, tabs }) => ({
+			onSome: ({ after, littleAfter, tabs }) => ({
 				after: Option.getOrElse(decodeAfter(after), () => DEFAULT_ARCHIVE_AFTER),
+				littleAfter: Option.getOrElse(
+					decodeLittleAfter(littleAfter),
+					() => DEFAULT_LITTLE_ARC_ARCHIVE_AFTER,
+				),
 				tabs: tabs.flatMap((tab) => Option.toArray(decodeTab(tab))).slice(0, ARCHIVE_LIMIT),
 			}),
 		}),
 	readable: (text: string): Readable =>
 		Option.match(decodeLooseArchive(text), {
 			onNone: (): Readable => "Unreadable",
-			onSome: ({ after, tabs }) =>
+			onSome: ({ after, littleAfter, tabs }) =>
 				(after === undefined || Option.isSome(decodeAfter(after))) &&
+				(littleAfter === undefined || Option.isSome(decodeLittleAfter(littleAfter))) &&
 				tabs.every((tab) => Option.isSome(decodeTab(tab)))
 					? "Whole"
 					: "Partial",
@@ -232,6 +252,8 @@ export class ArchiveStore extends Context.Service<ArchiveStore>()("bark/ArchiveS
 				})),
 			setAfter: (profile: ProfileId, after: ArchiveAfter) =>
 				change(profile, (archive) => ({ ...archive, after })),
+			setLittleAfter: (profile: ProfileId, littleAfter: LittleArcArchiveAfter) =>
+				change(profile, (archive) => ({ ...archive, littleAfter })),
 			/** Lets go of a deleted profile's Archive; its file goes with the profile's directory. */
 			close: (profile: ProfileId) => void archives.delete(profile),
 		}

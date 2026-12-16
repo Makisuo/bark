@@ -1,5 +1,13 @@
 import { waitFor } from "./wait-for.ts"
-import { type BrowserState, LITTLE_ARC_TOOLBAR_HEIGHT, PEEK_HEADER_HEIGHT } from "@bark/protocol"
+import {
+	type BrowserState,
+	LITTLE_ARC_TOOLBAR_HEIGHT,
+	LITTLE_MOVE_MENU_HEADER,
+	LITTLE_MOVE_MENU_ROW,
+	LITTLE_MOVE_MENU_WIDTH,
+	PEEK_HEADER_HEIGHT,
+	ProfileId,
+} from "@bark/protocol"
 import { expect, it } from "vitest"
 import { testBrowser } from "../test-shell.ts"
 import { documentFixture, littleState } from "./fixture.ts"
@@ -113,3 +121,32 @@ it.each([
 		}
 	},
 )
+
+it("draws a Little Arc's Open in menu as Arc's card: 46 tall rows with a 26 tile, its own profile first", async () => {
+	const work = { ...testBrowser.profiles[0]!, id: ProfileId.make("work"), name: "Work" }
+	const state: BrowserState = {
+		...littleState,
+		profiles: [...testBrowser.profiles, work],
+		littleArcs: littleState.littleArcs.map((little) => ({ ...little, move: { search: "" } })),
+	}
+	const { doc, patches } = documentFixture("view=little-menu&id=first", state)
+	try {
+		doc.resize({
+			width: LITTLE_MOVE_MENU_WIDTH,
+			height: LITTLE_MOVE_MENU_HEADER + 2 * LITTLE_MOVE_MENU_ROW,
+		})
+		await waitFor(() => expect(doc.find("little-move-row")).toBeDefined())
+		const drawn = (name: string) => projected(patches).get(doc.find(name)!)!.attrs
+		expect(drawn("little-move")).toMatchObject({ width: String(LITTLE_MOVE_MENU_WIDTH), radius: "12" })
+		expect(drawn("little-move-search")).toMatchObject({ height: String(LITTLE_MOVE_MENU_HEADER) })
+		expect(drawn("little-move-row")).toMatchObject({
+			height: String(LITTLE_MOVE_MENU_ROW),
+			"padding-left": "10",
+		})
+		expect(drawn("little-move-tile")).toMatchObject({ width: "26", height: "26", radius: "6" })
+		// The Little Arc's own profile is the first row, the one Enter picks.
+		expect(drawn("little-move-row").fill).toBe("tile-hover")
+	} finally {
+		doc.dispose()
+	}
+})

@@ -31,6 +31,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "OpenInOtherEngine", title: "Open in Other Browser Engine", shortcut: null },
 	{ id: "ToggleSiteEngine", title: "Change Site Engine", shortcut: null },
 	{ id: "OpenInTab", title: "Open in Tab", shortcut: "⌘O" },
+	{ id: "OpenLittleArcIn", title: "Open in…", shortcut: "⇧⌘O" },
 	{ id: "Reload", title: "Reload", shortcut: "⌘R" },
 	{ id: "ReloadWithoutCache", title: "Reload Without Cache", shortcut: "⇧⌘R" },
 	{ id: "ClearCache", title: "Clear Cache", shortcut: null },
@@ -254,6 +255,8 @@ const availableNow = (id: ActionId, state: BrowserState): boolean => {
 			Match.when("RestartToUpdate", () => UpdateStatus.guards.Ready(state.update.status)),
 		)
 		.pipe(
+			// A Little Arc's own, which it answers before this is asked.
+			Match.when("OpenLittleArcIn", () => false),
 			// Nothing installed while the Private profile is open would stay.
 			Match.when("AddExtension", () => !inPrivate),
 			Match.when(

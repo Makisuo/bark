@@ -4,7 +4,7 @@ import { ActionId } from "./actions.ts"
 import { SearchEngine } from "./address.ts"
 import { SearchSuggestions } from "./search-suggestions.ts"
 import { SiteSearch } from "./site-search.ts"
-import { ArchiveAfter, ArchivedTabId } from "./archive.ts"
+import { ArchiveAfter, ArchivedTabId, LittleArcArchiveAfter } from "./archive.ts"
 import { MemorySaver } from "./memory-saver.ts"
 import { ShortcutPriority } from "./key-bindings.ts"
 import { ThemeMode } from "./color.ts"
@@ -347,6 +347,7 @@ export const ShellCommand = Schema.TaggedUnion({
 	ForgetArchivedTab: { id: ArchivedTabId },
 	/** Sets how long the active profile's Today tabs may go unseen before they are archived. */
 	SetArchiveAfter: { after: ArchiveAfter },
+	SetLittleArcArchiveAfter: { after: LittleArcArchiveAfter },
 	/** Keeps the page in Peek as a Today tab, selected, and closes Peek. */
 	OpenPeekInTab: {},
 	/** Closes the side panel on screen (its header's close button). */
@@ -356,6 +357,12 @@ export const ShellCommand = Schema.TaggedUnion({
 	CopyLittleArcUrl: { id: LittleArcId },
 	/** Moves a Little Arc's page into the main window as a Today tab, selected, and closes the Little Arc. */
 	OpenLittleArcInWindow: { id: LittleArcId },
+	/** Opens or closes a Little Arc's "Open in" menu (its ⌄, ⇧⌘O). */
+	ShowLittleArcMove: { id: LittleArcId, shown: Schema.Boolean },
+	/** What is typed in the menu's search, which picks the rows and so the menu's height. */
+	SearchLittleArcMove: { id: LittleArcId, search: Schema.String },
+	/** Moves the Little Arc's page into the profile's Today tabs in the main window. */
+	MoveLittleArc: { id: LittleArcId, profile: ProfileId },
 	/**
 	 * A tab started being dragged in the sidebar: while it is, the page takes it at its edges to show it
 	 * in Split View beside what is there (`Overlay.SplitDrop`). A press that chose the tab as it went down

@@ -74,6 +74,12 @@ export {
 	ArchivedTabId,
 	ArchiveReason,
 	DEFAULT_ARCHIVE_AFTER,
+	DEFAULT_LITTLE_ARC_ARCHIVE_AFTER,
+	LITTLE_ARC_ARCHIVE_AFTER,
+	LittleArcArchiveAfter,
+	littleArcArchiveAfterLabel,
+	littleArcArchiveAfterMs,
+	littleArcExpired,
 } from "./archive.ts"
 export {
 	ARC_ARCHIVE_LIMIT,
@@ -388,3 +394,15 @@ export {
 	parseMod,
 } from "./mod.ts"
 export { SyncRequest, SyncStatus, SyncPassphrase } from "./sync.ts"
+export {
+	LITTLE_MOVE_MENU_EMPTY,
+	LITTLE_MOVE_MENU_HEADER,
+	LITTLE_MOVE_MENU_INSET,
+	LITTLE_MOVE_MENU_LIST_MAX,
+	LITTLE_MOVE_MENU_ROW,
+	LITTLE_MOVE_MENU_WIDTH,
+	littleLoadsInPlace,
+	littleMoveAddress,
+	littleMoveListHeight,
+	littleMoveRows,
+} from "./little-arc.ts"

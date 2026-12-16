@@ -39,6 +39,7 @@ const LittleArcMessage = UiSchema.TaggedEnum({
 	ClickedReload: {},
 	ClickedCopyLink: {},
 	ClickedOpenInBark: {},
+	ClickedOpenIn: {},
 })
 
 const LittleArcModel = Schema.Struct({
@@ -128,6 +129,18 @@ const Toolbar = (h: H, browser: BrowserState, page: LittleArcPage, said: Toast |
 				Icon(h, page.toast?.kind === "CopiedUrl" ? "check" : "link"),
 				page.toast?.kind === "CopiedUrl" && Spark(h),
 			),
+		// Arc's "Open in ▸": another space, chosen from a menu over the page (`LittleMoveMenu.ts`).
+		h.button
+			.class("icon-button", page.move !== null && "active")
+			.attrs({
+				title: "Open in…",
+				"aria-label": "Open in…",
+				"aria-haspopup": "menu",
+				"aria-expanded": page.move !== null ? "true" : "false",
+				"aria-keyshortcuts": mac ? "Shift+Meta+O" : "Shift+Control+O",
+			})
+			.on("click", LittleArcMessage.ClickedOpenIn())
+			.children(Icon(h, "chevron-down")),
 		h.button
 			.class("little-arc-open")
 			.attrs({
@@ -176,6 +189,15 @@ export const LittleArc = LittleArcDef.make({
 		ClickedCopyLink: ($) => $.run(send(ShellCommand.cases.CopyLittleArcUrl.make({ id: $.props.id }))),
 		ClickedOpenInBark: ($) =>
 			$.run(send(ShellCommand.cases.OpenLittleArcInWindow.make({ id: $.props.id }))),
+		ClickedOpenIn: ($) => {
+			const page = $.model.browser?.littleArcs.find((each) => each.id === $.props.id)
+			if (page === undefined) return $.model
+			return $.run(
+				send(
+					ShellCommand.cases.ShowLittleArcMove.make({ id: $.props.id, shown: page.move === null }),
+				),
+			)
+		},
 	},
 	subscriptions: () => [
 		Subscription.make(

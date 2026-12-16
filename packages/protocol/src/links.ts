@@ -39,6 +39,8 @@ export const LittleArc = Schema.Struct({
 	canGoForward: Schema.Boolean,
 	/** What a shortcut or button just did there, said in its toolbar for a moment, or `null`. */
 	toast: Schema.NullOr(Toast),
+	/** Its "Open in" menu (⇧⌘O) with what is typed in its search, while it is open. */
+	move: Schema.NullOr(Schema.Struct({ search: Schema.String })),
 })
 export type LittleArc = typeof LittleArc.Type
 

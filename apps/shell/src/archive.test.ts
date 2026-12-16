@@ -120,25 +120,46 @@ describe("withImported", () => {
 
 describe("savedArchive", () => {
 	it("reads a missing or foreign file as an empty Archive that archives after 12 hours", () => {
-		expect(savedArchive.read(undefined)).toEqual({ after: "12Hours", tabs: [] })
-		expect(savedArchive.read('{"tabs":"nope"}')).toEqual({ after: "12Hours", tabs: [] })
+		expect(savedArchive.read(undefined)).toEqual({ after: "12Hours", littleAfter: "6Hours", tabs: [] })
+		expect(savedArchive.read('{"tabs":"nope"}')).toEqual({
+			after: "12Hours",
+			littleAfter: "6Hours",
+			tabs: [],
+		})
+	})
+
+	it("reads a file from before Little Arcs were archived as archiving them after 6 hours", () => {
+		const text = JSON.stringify({ after: "7Days", tabs: [] })
+		expect(savedArchive.read(text)).toEqual({ after: "7Days", littleAfter: "6Hours", tabs: [] })
+		expect(savedArchive.readable(text)).toBe("Whole")
+		expect(savedArchive.read(JSON.stringify({ littleAfter: "Never", tabs: [] })).littleAfter).toBe(
+			"6Hours",
+		)
 	})
 
 	it("drops an entry it cannot read and keeps the rest", () => {
 		const good = entry("a", "https://a.example")
 		const text = JSON.stringify({ after: "Forever", tabs: [{ ...good, reason: "Later" }, good] })
-		expect(savedArchive.read(text)).toEqual({ after: "12Hours", tabs: [good] })
+		expect(savedArchive.read(text)).toEqual({ after: "12Hours", littleAfter: "6Hours", tabs: [good] })
 		expect(savedArchive.readable(text)).toBe("Partial")
 	})
 
 	it("tells a file read whole from one that cannot be read at all", () => {
-		const whole = savedArchive.write({ after: "7Days", tabs: [entry("a", "https://a.example")] })
+		const whole = savedArchive.write({
+			after: "7Days",
+			littleAfter: "1Hour",
+			tabs: [entry("a", "https://a.example")],
+		})
 		expect(savedArchive.readable(whole)).toBe("Whole")
 		expect(savedArchive.readable('{"tabs":"nope"}')).toBe("Unreadable")
 	})
 
 	it("reads back what it wrote", () => {
-		const archive = { after: "7Days", tabs: [entry("a", "https://a.example")] } as const
+		const archive = {
+			after: "7Days",
+			littleAfter: "12Hours",
+			tabs: [entry("a", "https://a.example")],
+		} as const
 		expect(savedArchive.read(savedArchive.write(archive))).toEqual(archive)
 	})
 })

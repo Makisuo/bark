@@ -257,6 +257,7 @@ it("pops a mod command out of a Little Arc window as a detached window for the a
 						canGoBack: false,
 						canGoForward: false,
 						toast: null,
+						move: null,
 					},
 				],
 			})

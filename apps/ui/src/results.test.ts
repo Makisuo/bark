@@ -95,7 +95,7 @@ const browser: BrowserState = {
 	groups: [],
 	mods: [],
 	liveFolders: [],
-	archive: { after: "12Hours", tabs: [] },
+	archive: { after: "12Hours", littleAfter: "6Hours", tabs: [] },
 	closedTabs: 0,
 	folders: [],
 	renamingFolder: null,
@@ -327,6 +327,7 @@ describe("archived tabs in the palette", () => {
 		...browser,
 		archive: {
 			after: "12Hours",
+			littleAfter: "6Hours",
 			tabs: [
 				archived("a", "Effect Docs", "https://effect.website/docs"),
 				archived("b", "Arc Browser", "https://arc.net/"),

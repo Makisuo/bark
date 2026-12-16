@@ -61,6 +61,7 @@ it("shows the Archive's forget button on the highlighted row and its chosen inte
 		...testBrowser,
 		archive: {
 			after: "7Days",
+			littleAfter: "6Hours",
 			tabs: ["first", "second"].map((title) => ({
 				title,
 				id: ArchivedTabId.make(title),

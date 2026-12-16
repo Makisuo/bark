@@ -20,6 +20,7 @@ it("replays the latest state to a new toolbar and targets only its own window", 
 				canGoBack: true,
 				canGoForward: false,
 				toast: null,
+				move: null,
 			}
 			yield* shell.state({
 				...testBrowser,
@@ -55,6 +56,7 @@ it("updates Little Arc navigation and announces a copied link only in the owning
 				canGoBack: false,
 				canGoForward: false,
 				toast: null,
+				move: null,
 			}
 			const play = yield* HtmlPlay.make(LittleArc, { id })
 			yield* shell.state({ ...testBrowser, littleArcs: [page] })

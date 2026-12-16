@@ -302,6 +302,16 @@ export interface LittleArcWindow {
 	watcher?: Fiber.Fiber<void>
 	/** While it grows into the main window (Open in Bark), what moves it each frame. */
 	growth?: ReturnType<typeof setInterval>
+	/** When it was last in use (opened, focused, left, or its page went somewhere), in ms since the epoch. */
+	lastUsed: number
+	/** Closed for being left alone too long: nothing gets the keyboard back for it. */
+	archived?: boolean
+	/** The link it opened, which another profile loads anew (`littleMoveAddress`). */
+	readonly opened: string
+	/** Its "Open in" menu, with what is typed in its search, while it is open. */
+	move: { search: string } | null
+	/** The menu's own view, over the page, made the first time the menu opens. */
+	menu?: View
 }
 
 /**

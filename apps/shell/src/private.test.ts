@@ -109,7 +109,7 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 	],
 	mods: [],
 	liveFolders: [],
-	archive: { after: "12Hours", tabs: [] },
+	archive: { after: "12Hours", littleAfter: "6Hours", tabs: [] },
 	closedTabs: 2,
 	folders: [
 		{
@@ -149,6 +149,7 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 			canGoBack: false,
 			canGoForward: false,
 			toast: null,
+			move: null,
 		},
 	],
 	defaultBrowser: true,

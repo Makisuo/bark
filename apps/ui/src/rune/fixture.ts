@@ -65,6 +65,7 @@ export const littleState = {
 		canGoBack: true,
 		canGoForward: false,
 		toast: null,
+		move: null,
 	})),
 }
 
