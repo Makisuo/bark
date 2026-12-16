@@ -194,10 +194,11 @@ Of Chromium's memory policies, Bark has one so far:
   framework, and CEF builds no `libaperitif.dylib`. Turning it on in Bark takes a CEF build that ships
   `libaperitif.dylib` in the framework, a helper (`apps/shell/native/chromium/helper`) linked against it and
   the framework, helper apps of the Aperitif names with their install names rewritten, and a new signing pass:
-  a change to how every process of Bark.app enters its sandbox, so it is its own piece of work.
+  a change to how every process of Bark.app enters its sandbox. It stays deferred (decided 16 Dec 2026).
 
-What was not measured: a hidden window's pages draw no frames, so the frame cap changes nothing in the
-headless runs agents may use. To measure it, alternate a build with and without the switch
+Not measured, and not to be measured in a window on screen (decided 16 Dec 2026): a hidden window's pages draw
+no frames, so the frame cap changes nothing in a headless run, and the five frames ship on Chromium's own
+reckoning of their size. Anyone measuring it by hand on their own Mac can alternate a build with and without the switch
 (`BARK_CEF_FRAMEWORK` names a local CEF build), open 20 tabs of one page in a window on screen, switch
 through each, wait a minute, and sum the footprint of Bark's GPU processes (`footprint -p`); count a
 difference only when the min–max ranges of the runs do not overlap.
