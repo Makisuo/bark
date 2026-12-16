@@ -32,6 +32,8 @@ describe("siteSearchUrl", () => {
 		],
 		["https://open.spotify.com/search/%s", "..", "https://open.spotify.com/search/"],
 		["https://open.spotify.com/search/%s", "...", "https://open.spotify.com/search/"],
+		// In a query, dots are words like any other (Fable's re-check of #91).
+		["https://github.com/search?q=%s", "..", "https://github.com/search?q=.."],
 		["https://open.spotify.com/search/%s", "a..b", "https://open.spotify.com/search/a..b"],
 		["https://github.com/%s", "a b?c#d%e:f", "https://github.com/a%20b%3Fc%23d%25e%3Af"],
 		["https://github.com/%s", "æ", "https://github.com/%C3%A6"],

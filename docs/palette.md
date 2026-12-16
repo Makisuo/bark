@@ -26,7 +26,8 @@ saying what it searches (`apps/ui/src/palette-scope.ts`):
   from Arc's list (`you` offers YouTube, `twit` X, `gm` nothing) and the field's end says "Search
   YouTube ⇥". Arc's list and colours are in `packages/protocol/src/site-search.ts`. The words are
   escaped whole wherever they land in the site's address, a slash too, so `AC/DC` on Spotify is one
-  search; words of dots alone open the site's search without words.
+  search; words of dots alone in a site's path (Spotify, Maps) open its search without words, and in a
+  query are searched as typed.
 
 Tab on a site's keyword narrows only when no inline completion is showing, or when the completion is
 that same site: `git` completing to github.com narrows to GitHub, but `yo` completing to a page of
@@ -52,7 +53,8 @@ titles (GitHub, YouTube, Figma, Notion, Google Docs and Maps, Gmail, Slack, Line
 so are rows with the same host and title. The Archive's and the history's rows of a page fold into an
 open tab's, which ranks with the best score among them, so Enter switches to it instead of opening the
 page again; an archived tab's row stays over the history's. Every open tab keeps a row of its own, two on
-one page or two untitled documents too. The active tab, which is not listed, keeps its own page out of
+one page or two untitled documents too. A row folded into an open tab claims nothing more for it, so
+another page sharing only the folded row's title stays listed. The active tab, which is not listed, keeps its own page out of
 the Archive and the history by its address alone, not its title. Rows without a title are not matched
 by title. A page or tab seen lately rises (`apps/ui/src/palette-ranking.ts`): one seen in the last ten
 minutes, the last hour, day or week by 30, 22, 14 and 7. A Pinned tab or Favorite restored at launch

@@ -280,3 +280,29 @@ it("pins a tab imported from Arc to Arc's pinned page, with that page's title", 
 		"Memory",
 		{ services: { arc } },
 	))
+
+// Fable's re-check of #91: a Pinned tab restored at launch counts as not seen in the palette until shown.
+it("counts a Pinned tab restored at launch as unseen until it is shown, then by when it was", () =>
+	withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				browser.openTab(PIN, false, "Pinned")
+				browser.openTab(AWAY, true, "Today")
+				yield* publish
+			}),
+		"Memory",
+		{
+			afterRestart: (_, browser) =>
+				Effect.gen(function* () {
+					yield* publish
+					const pinned = () => browser.state().tabs.find((each) => each.zone === "Pinned")
+					// The test clock starts again at 0 with each launch, so 0 here is also when it was restored; what
+					// tells them apart is that showing it gives it a time, which a tab left unseen would not.
+					expect(pinned()?.lastShown).toBe(0)
+					const id = pinned()?.id
+					if (id === undefined) throw new Error("No Pinned tab after the relaunch")
+					browser.run({ _tag: "SelectTab", id })
+					yield* publishUntil("the pinned tab shown", () => (pinned()?.lastShown ?? 0) > 0)
+				}),
+		},
+	))

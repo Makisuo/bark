@@ -40,6 +40,11 @@ it("narrows to this profile's tabs with % and Tab, and leaves them with Escape",
 				flow.capture("02-tabs-scope")
 				yield* flow.press(FIELD, "Escape")
 				yield* waitForPatch(() => expect(pill()).toBeUndefined())
+				// Escape left the scope, not the palette: it is still open, on its field, for another Escape.
+				expect(parts("palette-layer")[0]?.attrs.class).toContain("open")
+				expect(flow.browser.state().overlay?._tag).toBe("Palette")
+				yield* flow.press(FIELD, "Escape")
+				yield* waitForPatch(() => expect(flow.browser.state().overlay).toBeNull())
 			}),
 		{ pins: 3 },
 	))

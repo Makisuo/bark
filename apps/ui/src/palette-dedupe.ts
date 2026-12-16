@@ -102,6 +102,9 @@ export const keptRows = (rows: ReadonlyArray<DedupeRow>): Array<Kept> => {
 			held.score = Math.max(held.score, row.score)
 			held.first = Math.min(held.first, index)
 		}
+		// A row folded into an open tab claims nothing more for it: the tab is its page, by the keys the tab
+		// gave, so another page of the history that only shares a key with the folded row stays a row.
+		if (into !== undefined && rows[held.index]?.tab === true) continue
 		for (const key of row.keys) if (!byKey.has(key)) byKey.set(key, group)
 	}
 	return groups.toSorted((a, b) => a.first - b.first).map(({ index, score }) => ({ index, score }))

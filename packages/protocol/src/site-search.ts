@@ -84,15 +84,17 @@ const keywordOf = (text: string) =>
 
 /**
  * The address a search for `words` opens, the words escaped whole wherever they land: in a path a slash
- * would make more segments (`AC/DC` on Spotify), so it is escaped too. Words of dots alone, which an
- * address reads as `.` and `..` however they are escaped, open the site's search without words. A lone
- * surrogate, which cannot be escaped, becomes U+FFFD.
+ * would make more segments (`AC/DC` on Spotify), so it is escaped too. Words of dots alone in a path,
+ * which an address reads as `.` and `..` however they are escaped, open the site's search without words;
+ * in a query they are searched as typed. A lone surrogate, which cannot be escaped, becomes U+FFFD.
  */
 export const siteSearchUrl = (search: SiteSearch, words: string): string => {
 	const template = search.template.trim()
 	if (!template.includes("%s")) return template
 	const text = wellFormed(words.trim())
-	const encoded = /^\.+$/.test(text) ? "" : encodeURIComponent(text)
+	const query = template.search(/[?#]/)
+	const inPath = query === -1 || template.indexOf("%s") < query
+	const encoded = inPath && /^\.+$/.test(text) ? "" : encodeURIComponent(text)
 	// A function, so a `$` in the words (`$&`, `$'`) is not read as a replacement pattern.
 	return template.replaceAll("%s", () => encoded)
 }

@@ -558,28 +558,37 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 		expect(ids("pull requests")).toEqual(["6", "7"])
 	})
 
-	it("keeps a visited page of the active tab's title that is another page", () => {
-		const active = tab("1", "Untitled document", "https://docs.google.com/document/d/AAA")
-		const state = { ...browser, tabs: [active, ...tabs.slice(1)] }
-		const history: Array<HistoryEntry> = [
-			{
-				url: "https://docs.google.com/document/d/BBB",
-				title: "Untitled document",
-				favicon: null,
-				lastVisit: 2,
-			},
-			{
-				url: "https://docs.google.com/document/d/AAA",
-				title: "Untitled document",
-				favicon: null,
-				lastVisit: 1,
-			},
-		]
-		const visited = paletteSections(state, history, "untitled").find((each) => each.title === "History")
-		expect(visited?.items.map((item) => (item._tag === "OpenHistory" ? item.entry.url : ""))).toEqual([
-			"https://docs.google.com/document/d/BBB",
-		])
-	})
+	// Fable's re-check of #91: the history comes newest first, so the active tab's own page often leads it.
+	it.each([
+		["the other page", 2, 1],
+		["the active tab's page", 1, 2],
+	])(
+		"keeps a visited page of the active tab's title that is another page, %s visited last",
+		(_, other, own) => {
+			const active = tab("1", "Untitled document", "https://docs.google.com/document/d/AAA")
+			const state = { ...browser, tabs: [active, ...tabs.slice(1)] }
+			const history: Array<HistoryEntry> = [
+				{
+					url: "https://docs.google.com/document/d/BBB",
+					title: "Untitled document",
+					favicon: null,
+					lastVisit: other,
+				},
+				{
+					url: "https://docs.google.com/document/d/AAA",
+					title: "Untitled document",
+					favicon: null,
+					lastVisit: own,
+				},
+			].toSorted((a, b) => b.lastVisit - a.lastVisit)
+			const visited = paletteSections(state, history, "untitled").find(
+				(each) => each.title === "History",
+			)
+			expect(visited?.items.map((item) => (item._tag === "OpenHistory" ? item.entry.url : ""))).toEqual(
+				["https://docs.google.com/document/d/BBB"],
+			)
+		},
+	)
 
 	it("keeps two untitled tabs on a site whose pages share titles apart", () => {
 		const a = tab("4", "", "https://github.com/org/repo-a")

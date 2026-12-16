@@ -88,13 +88,19 @@ describe("keptRows", () => {
 		expect(keptRows(docs).map(({ index }) => index)).toEqual([0, 1])
 	})
 
-	it("folds the history into an archived tab, and both into an open one, by their order", () => {
-		const rows = [
+	it("folds the history into an archived tab, and into an open one only by the open tab's own keys", () => {
+		const archived = [
 			{ keys: ["a"], score: 10, priority: PAGE },
-			{ keys: ["a", "b"], score: 20, priority: 1 },
-			{ keys: ["b"], score: 30, priority: TAB, tab: true },
+			{ keys: ["a"], score: 20, priority: 1 },
 		]
-		expect(keptRows(rows)).toEqual([{ index: 2, score: 30 }])
+		expect(keptRows(archived)).toEqual([{ index: 1, score: 20 }])
+		// The archived row folds into the tab by "b"; the history's row shares only "a" with it, which the
+		// tab never claimed, so it is another page (Fable's re-check of #91).
+		const rows = [...archived.slice(0, 1), { keys: ["a", "b"], score: 20, priority: 1 }]
+		expect(keptRows([...rows, { keys: ["b"], score: 30, priority: TAB, tab: true }])).toEqual([
+			{ index: 0, score: 10 },
+			{ index: 2, score: 30 },
+		])
 	})
 
 	it("joins rows that share a key with each of two others into one page", () => {
@@ -104,6 +110,20 @@ describe("keptRows", () => {
 			{ keys: ["a", "b"], score: 3, priority: TAB, tab: true },
 		]
 		expect(keptRows(rows)).toEqual([{ index: 2, score: 3 }])
+	})
+
+	// Fable's re-check of #91: the active tab claims its page by address alone, and the history's row of that
+	// page, folded into it, must not claim the page's title for it.
+	it.each([
+		["the tab's page newest", ["a", "b"]],
+		["the other page newest", ["b", "a"]],
+	])("keeps another page of the tab's page's title, with %s", (_, newest) => {
+		const page = (id: string) => ({ keys: [`url:${id}`, "title:Untitled"], score: 1, priority: PAGE })
+		const rows = [...newest.map(page), { keys: ["url:a"], score: 1, priority: TAB, tab: true }]
+		const kept = keptRows(rows).map(({ index }) => index)
+		expect(kept).toContain(2)
+		expect(kept).toContain(newest.indexOf("b"))
+		expect(kept).toHaveLength(2)
 	})
 
 	it("keeps nothing of nothing", () => {
