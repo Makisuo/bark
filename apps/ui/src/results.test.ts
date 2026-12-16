@@ -125,6 +125,7 @@ const browser: BrowserState = {
 	betaUpdates: false,
 	searchEngine: { _tag: "Google" },
 	siteSearches: [],
+	linkRouting: { routes: [], fallback: { _tag: "LittleArc" } },
 	searchSuggestions: "Ask",
 	appIcon: "Default",
 	keyBindings: { keys: {}, priorities: {} },

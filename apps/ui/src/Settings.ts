@@ -52,6 +52,12 @@ import {
 	ProfileId,
 	isSearchTemplate,
 	addedSiteSearch,
+	keptLinkRouteText,
+	LinkDestination,
+	type LinkRoute,
+	LinkRouteMatch,
+	linkRouteMatchLabel,
+	MAX_LINK_ROUTES,
 	keptSiteSearch,
 	MAX_SITE_SEARCHES,
 	searchEngineLabel,
@@ -257,6 +263,13 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	UpdatedSearchTemplate: { value: Schema.String },
 	UpdatedKeywordDraft: { field: Schema.Literals(["name", "keyword", "template"]), value: Schema.String },
 	ClickedAddKeyword: {},
+	UpdatedRouteText: { value: Schema.String },
+	ClickedRouteMatch: { match: LinkRouteMatch },
+	ClickedRouteDestination: { to: Schema.String },
+	ClickedAddRoute: {},
+	ClickedRemoveRoute: { id: Schema.String },
+	ClickedMoveRoute: { id: Schema.String, up: Schema.Boolean },
+	ClickedLinkFallback: { to: Schema.String },
 	ClickedSearchSuggestions: { on: Schema.Boolean },
 	ClickedRemoveKeyword: { keyword: Schema.String },
 	ClickedSaveSearchTemplate: {},
@@ -300,6 +313,11 @@ const SettingsModel = Schema.Struct({
 	searchDraft: Schema.NullOr(Schema.String),
 	/** A site search or shortcut being added, by its name, keyword and address. */
 	keywordDraft: Schema.Struct({ name: Schema.String, keyword: Schema.String, template: Schema.String }),
+	/**
+	 * An Air Traffic Control route being added: how it matches, its text, and where it sends a link (`to`:
+	 * `MostRecent`, `LittleArc` or a profile's id).
+	 */
+	routeDraft: Schema.Struct({ match: LinkRouteMatch, text: Schema.String, to: Schema.String }),
 	/** What Clear Browsing Data will forget, chosen before it is confirmed. */
 	clearing: BrowsingData,
 	clearStep: ClearStep,
@@ -487,6 +505,136 @@ const SearchRows = (h: H, browser: BrowserState, model: SettingsModel) => {
 }
 
 const EMPTY_KEYWORD = { name: "", keyword: "", template: "" }
+
+const EMPTY_ROUTE = { match: "Contains" as const, text: "", to: "MostRecent" }
+
+/** A route's destination as the draft names it: `MostRecent`, `LittleArc`, or a profile's id. */
+const destinationOf = (to: string): LinkDestination =>
+	to === "MostRecent"
+		? LinkDestination.cases.MostRecent.make({})
+		: to === "LittleArc"
+			? LinkDestination.cases.LittleArc.make({})
+			: LinkDestination.cases.Profile.make({ id: ProfileId.make(to) })
+
+/** The profiles a route can send links to: every one but Private, which a route never opens. */
+const routeProfiles = (browser: BrowserState) => browser.profiles.filter((each) => !each.private)
+
+/** Where a route sends links, in words: a profile gone is the most recent one, as the shell routes it. */
+const destinationName = (browser: BrowserState, destination: LinkDestination) =>
+	Match.value(destination).pipe(
+		Match.tagsExhaustive({
+			MostRecent: () => "Most recent profile",
+			LittleArc: () => "Little Arc",
+			Profile: ({ id }) =>
+				routeProfiles(browser).find((each) => each.id === id)?.name ?? "Most recent profile",
+		}),
+	)
+
+/**
+ * Air Traffic Control, as in Arc: where links from other apps open by default, the routes that send some
+ * elsewhere by their address, checked from the top, and a row that adds one at the bottom.
+ */
+const LinkRows = (h: H, browser: BrowserState, model: SettingsModel): Array<Child> => {
+	const { routes, fallback } = browser.linkRouting
+	const draft = model.routeDraft
+	// A profile picked in the draft and since deleted, or made Private, is no choice.
+	const to =
+		draft.to === "MostRecent" ||
+		draft.to === "LittleArc" ||
+		routeProfiles(browser).some((each) => each.id === draft.to)
+			? draft.to
+			: "MostRecent"
+	const full = routes.length >= MAX_LINK_ROUTES
+	const destinations: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
+		{ value: "MostRecent", label: "Most recent" },
+		...routeProfiles(browser).map((each) => ({ value: each.id, label: each.name })),
+		{ value: "LittleArc", label: "Little Arc" },
+	]
+	const routeRow = (route: LinkRoute, index: number) =>
+		Row(
+			h,
+			`${linkRouteMatchLabel(route.match)} “${route.text}”`,
+			`Opens in ${destinationName(browser, route.destination)}`,
+			[
+				h.button
+					.class("settings-icon-button")
+					.disabled(index === 0)
+					.attrs({ "aria-label": `Move ${route.text} up`, title: "Move up" })
+					.on("click", SettingsMessage.ClickedMoveRoute({ id: route.id, up: true }))
+					.children(Icon(h, "chevron-up")),
+				h.button
+					.class("settings-icon-button")
+					.disabled(index === routes.length - 1)
+					.attrs({ "aria-label": `Move ${route.text} down`, title: "Move down" })
+					.on("click", SettingsMessage.ClickedMoveRoute({ id: route.id, up: false }))
+					.children(Icon(h, "chevron-down")),
+				h.button
+					.class("settings-button")
+					.attr("aria-label", `Remove ${route.text}`)
+					.on("click", SettingsMessage.ClickedRemoveRoute({ id: route.id }))
+					.children("Remove"),
+			],
+		)
+	return [
+		Row(
+			h,
+			"Links from other apps open in",
+			"Unless a route below says otherwise.",
+			Segmented(
+				h,
+				"Links from other apps open in",
+				[
+					{ value: "LittleArc", label: "Little Arc" },
+					{ value: "MostRecent", label: "A new tab" },
+				],
+				fallback._tag === "LittleArc" ? "LittleArc" : "MostRecent",
+				(to) => SettingsMessage.ClickedLinkFallback({ to }),
+			),
+		),
+		...routes.map(routeRow),
+		h.div.class("settings-row", "settings-search-template").children(
+			Segmented(
+				h,
+				"New route matches",
+				LinkRouteMatch.literals.map((match) => ({ value: match, label: linkRouteMatchLabel(match) })),
+				draft.match,
+				(match) => SettingsMessage.ClickedRouteMatch({ match }),
+			),
+			h.div.class("settings-store-field").children(
+				Icon(h, "link"),
+				h.input
+					.attrs({
+						type: "text",
+						"aria-label": "New route address",
+						placeholder: "meet.google.com",
+						spellcheck: "false",
+						autocomplete: "off",
+					})
+					.value(draft.text)
+					.on("input", ({ value }) => SettingsMessage.UpdatedRouteText({ value }))
+					.on("keydown", ({ key, composing }) =>
+						key === "Enter" && !composing ? SettingsMessage.ClickedAddRoute() : undefined,
+					),
+				h.button
+					.class("settings-button", "primary")
+					.disabled(full || keptLinkRouteText(draft.text) === null)
+					.on("click", SettingsMessage.ClickedAddRoute())
+					.children("Add Route"),
+			),
+			Segmented(h, "New route opens in", destinations, to, (value) =>
+				SettingsMessage.ClickedRouteDestination({ to: value }),
+			),
+			h.p
+				.class("settings-store-note", full && "tone-error")
+				.attr("role", "status")
+				.children(
+					full
+						? `There’s room for ${MAX_LINK_ROUTES} routes; remove one to add another.`
+						: "Routes are checked from the top: the first that matches a link from another app, or an address typed in a new tab, says where it opens.",
+				),
+		),
+	]
+}
 
 /**
  * The keyword being added as it would be kept, or `null` while it cannot be (`keptSiteSearch`) or there is
@@ -725,6 +873,10 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 			]),
 			WindowButtonsRow(h, browser),
 		]),
+		// Air Traffic Control: the Private profile opens no links from other apps, nor routes what it types.
+		activeProfileOf(browser)?.private === true
+			? null
+			: Group(h, "Air Traffic Control", LinkRows(h, browser, model)),
 		Group(h, "Tabs and windows", [
 			Row(
 				h,
@@ -2256,6 +2408,7 @@ export const SettingsNoDeps = SettingsDef.make({
 		removing: null,
 		searchDraft: null,
 		keywordDraft: EMPTY_KEYWORD,
+		routeDraft: EMPTY_ROUTE,
 		clearing: DEFAULT_BROWSING_DATA,
 		clearStep: "Choosing" as const,
 		shortcutQuery: "",
@@ -2474,6 +2627,27 @@ export const SettingsNoDeps = SettingsDef.make({
 						send(ShellCommand.cases.AddSiteSearch.make({ search })),
 					)
 		},
+		UpdatedRouteText: ($, { value }) => $.evolve({ routeDraft: { ...$.model.routeDraft, text: value } }),
+		ClickedRouteMatch: ($, { match }) => $.evolve({ routeDraft: { ...$.model.routeDraft, match } }),
+		ClickedRouteDestination: ($, { to }) => $.evolve({ routeDraft: { ...$.model.routeDraft, to } }),
+		ClickedAddRoute: ($) => {
+			const { match, text, to } = $.model.routeDraft
+			const kept = keptLinkRouteText(text)
+			if (kept === null) return $.model
+			return $.evolve({ routeDraft: { ...EMPTY_ROUTE, match, to } }).run(
+				send(
+					ShellCommand.cases.AddLinkRoute.make({
+						match,
+						text: kept,
+						destination: destinationOf(to),
+					}),
+				),
+			)
+		},
+		ClickedRemoveRoute: ($, { id }) => $.run(send(ShellCommand.cases.RemoveLinkRoute.make({ id }))),
+		ClickedMoveRoute: ($, { id, up }) => $.run(send(ShellCommand.cases.MoveLinkRoute.make({ id, up }))),
+		ClickedLinkFallback: ($, { to }) =>
+			$.run(send(ShellCommand.cases.SetLinkRouteFallback.make({ destination: destinationOf(to) }))),
 		ClickedSearchSuggestions: ($, { on }) =>
 			$.run(send(ShellCommand.cases.SetSearchSuggestions.make({ mode: on ? "On" : "Off" }))),
 		ClickedRemoveKeyword: ($, { keyword }) =>

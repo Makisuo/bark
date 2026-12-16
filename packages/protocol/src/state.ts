@@ -4,6 +4,7 @@ import { SyncStatus } from "./sync.ts"
 import { SearchEngine } from "./address.ts"
 import { SearchSuggestions } from "./search-suggestions.ts"
 import { SiteSearch } from "./site-search.ts"
+import { LinkRouting } from "./link-routes.ts"
 import { Archive } from "./archive.ts"
 import { MemorySaver } from "./memory-saver.ts"
 import { KeyBindings } from "./key-bindings.ts"
@@ -303,6 +304,8 @@ export const BrowserState = Schema.Struct({
 	 * of Arc's own sites (`ARC_SITE_SEARCHES`).
 	 */
 	siteSearches: Schema.Array(SiteSearch),
+	/** Air Traffic Control: where links from other apps open, by their address (Settings ▸ General ▸ Links). */
+	linkRouting: LinkRouting,
 	/** Whether the palette shows the search engine's suggestions, which it asks before it first does. */
 	searchSuggestions: SearchSuggestions,
 	/** Bark's icon in the Dock, on macOS (Settings ▸ Appearance). */

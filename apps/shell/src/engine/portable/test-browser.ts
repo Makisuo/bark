@@ -71,23 +71,34 @@ export const volatileProfiles = Layer.effect(
 ).pipe(Layer.provide(Storage.layer))
 
 /** Keep local profiles, credentials and OS integrations out of portable tests. */
-export const memoryBrowser = (services?: Parameters<typeof developmentBrowser>[1]) =>
-	developmentBrowser("about:blank", {
-		...emptyImports,
-		gitHub: Layer.succeed(GitHub, { pullRequests: Effect.succeed([]), lookAgain: Effect.succeed(false) }),
-		commandLineTool: Layer.succeed(CommandLineTool, {
-			install: () => Effect.die(new Error("Provide a test CLI installer")),
-		}),
-		haptics: Layer.succeed(Haptics, { play: () => {} }),
-		// No test reaches a search engine: one that wants suggestions gives its own table.
-		searchSuggest: SearchSuggest.answering({}),
-		blockingLists: BlockingLists.offline,
-		electronSignIns: Layer.succeed(ElectronSignIns, { migrate: () => Effect.succeed([]) }),
-		feedback: Layer.succeed(Feedback, {
-			send: () => Effect.die(new Error("Provide a test feedback transport")),
-		}),
-		...services,
-	})
+export const memoryBrowser = (
+	services?: Parameters<typeof developmentBrowser>[1],
+	/** Where a test hands the browser links from other apps (`linkInbox`); none arrive otherwise. */
+	links?: Parameters<typeof developmentBrowser>[2],
+) =>
+	developmentBrowser(
+		"about:blank",
+		{
+			...emptyImports,
+			gitHub: Layer.succeed(GitHub, {
+				pullRequests: Effect.succeed([]),
+				lookAgain: Effect.succeed(false),
+			}),
+			commandLineTool: Layer.succeed(CommandLineTool, {
+				install: () => Effect.die(new Error("Provide a test CLI installer")),
+			}),
+			haptics: Layer.succeed(Haptics, { play: () => {} }),
+			// No test reaches a search engine: one that wants suggestions gives its own table.
+			searchSuggest: SearchSuggest.answering({}),
+			blockingLists: BlockingLists.offline,
+			electronSignIns: Layer.succeed(ElectronSignIns, { migrate: () => Effect.succeed([]) }),
+			feedback: Layer.succeed(Feedback, {
+				send: () => Effect.die(new Error("Provide a test feedback transport")),
+			}),
+			...services,
+		},
+		links,
+	)
 
 type BrowserCheck<E> = (
 	browser: Browser["Service"],

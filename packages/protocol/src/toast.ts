@@ -28,6 +28,11 @@ export const ToastKind = Schema.Literals([
 	 * `title`. The next press is Bark's while it shows.
 	 */
 	"PressAgain",
+	/**
+	 * Air Traffic Control sent a tab to a profile not on screen (`title`, its name), as a redirect did on its
+	 * way: "New Tab Created in Work", as Arc says it.
+	 */
+	"RoutedTab",
 ])
 export type ToastKind = typeof ToastKind.Type
 

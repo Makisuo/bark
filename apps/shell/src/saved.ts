@@ -16,6 +16,11 @@ import {
 	HistoryEntry,
 	isSearchTemplate,
 	addedSiteSearch,
+	DEFAULT_LINK_ROUTING,
+	LinkDestination,
+	LinkRoute,
+	LinkRouting,
+	MAX_LINK_ROUTES,
 	KeyBindings,
 	knownBindings,
 	NO_KEY_BINDINGS,
@@ -32,7 +37,7 @@ import {
 import { AGENT_CHOICE_FILE, AgentChoiceJson, agentControlOn } from "@bark/control/paths"
 import { Option, Schema } from "effect"
 import { SavedLiveFolder, SavedLiveFolders } from "./live-folders.ts"
-import { listOf, wholly } from "./recovery.ts"
+import { entryWise, listOf, wholly } from "./recovery.ts"
 import { MAX_CLOSED_TABS, SavedClosedTab, SavedTabs, SavedTabsEntry } from "@bark/browser-state/tabs"
 import { NO_SAVED_THEMES, normalize, SavedThemes } from "./themes.ts"
 
@@ -400,4 +405,40 @@ export const savedHistory = {
 	read: (text: string | undefined): ReadonlyArray<HistoryEntry> => history.read(text),
 	readable: history.readable,
 	write: Schema.encodeSync(Schema.fromJsonString(Schema.Array(HistoryEntry))),
+}
+
+const LinkRoutingJson = Schema.fromJsonString(LinkRouting)
+/** Read route by route, so one this Bark cannot read (a later one's) is dropped rather than all of them. */
+const decodeLooseLinkRouting = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({ routes: Schema.Array(Schema.Unknown), fallback: Schema.optionalKey(Schema.Unknown) }),
+	),
+)
+const decodeLinkRoute = Schema.decodeUnknownOption(LinkRoute)
+const decodeLinkDestination = Schema.decodeUnknownOption(LinkDestination)
+
+/**
+ * Air Traffic Control's routes (Settings ▸ General ▸ Links), for every profile. Before any is saved, Arc's
+ * own: Google Meet in a tab, the rest in a Little Arc; once saved, a route removed stays removed.
+ */
+export const savedLinkRouting = {
+	name: "link-routes.json",
+	read: (text: string | undefined): LinkRouting =>
+		Option.match(decodeLooseLinkRouting(text), {
+			onNone: () => DEFAULT_LINK_ROUTING,
+			onSome: ({ routes, fallback }) => ({
+				routes: routes
+					.flatMap((route) => Option.toArray(decodeLinkRoute(route)))
+					.slice(0, MAX_LINK_ROUTES),
+				fallback: Option.getOrElse(
+					decodeLinkDestination(fallback),
+					() => DEFAULT_LINK_ROUTING.fallback,
+				),
+			}),
+		}),
+	readable: entryWise(
+		(text) => Option.map(decodeLooseLinkRouting(text), ({ routes }) => routes),
+		(route) => Option.isSome(decodeLinkRoute(route)),
+	),
+	write: Schema.encodeSync(LinkRoutingJson),
 }

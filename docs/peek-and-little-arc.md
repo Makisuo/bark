@@ -23,8 +23,24 @@ Pinned tab, a Favorite and a tab in Split View keep Back to their page's own his
 search in a Little Arc of its own, or goes to an open tab picked from the list. A Little Arc opens in the profile
 shown before the Private one, so ⌥⌘N does nothing while the Private profile is on screen.
 
-Links from other apps open in **Little Arc**: a small window of its own, in the profile on screen, which
-comes forward alone, leaving the main window where it was, with
+Links from other apps open in **Little Arc** unless **Air Traffic Control** says otherwise, as in Arc. Settings ▸
+General ▸ Air Traffic Control keeps routes, checked from the top: each matches a link that **Contains** its text or
+**Is equal to** it (host and path; the query, fragment and a trailing slash don't count), with case, the scheme and
+a leading `www.` ignored on both sides, and opens it in a tab in the most recent profile, in a profile it names
+(which comes on screen), or in a Little Arc. The first route that matches wins; a link no route matches opens where
+**Links from other apps open in** says: a Little Arc, or a new tab in the most recent profile. Bark starts with
+Arc's own route, `meet.google.com` to a tab, so a call gets a full window. An address typed in a new tab goes
+through the routes too, as Arc's ⌘T does, and moves only for a route to another profile. A tab a link from another
+app or a typed address opened is watched until its first page loads and for 2 seconds after
+(`LINK_REDIRECT_GRACE_MS`): a redirect on the way (a mail tracker's, `google.com/url?q=…`) to an address a route
+sends to another profile opens there anew and the tab goes, the window following a tab in front, and a toast
+saying "New Tab Created in Work" for one behind. A page cannot change profiles, so the other loads the address
+again. A route never names the Private profile: Settings doesn't offer it, a route or default that names it is not
+kept, a link from another app never opens there, and what is typed there stays there. The rules are pure
+(`@bark/protocol`'s `link-routes.ts`); the routes are kept in `link-routes.json`, for every profile.
+
+A Little Arc is a small window of its own, in the profile on screen, which comes forward alone, leaving the
+main window where it was, with
 Back, Forward, Reload, the page's title, Copy Link and **Open in Bark**, which moves the page into the
 main window as a Today tab; so do ⌘O and making the window big (its green button, or a double-click on its
 title bar). ⌘W, ⌘R, ⌘[ and ⇧⌘C act on its page, and a copied link (⇧⌘C, ⌥⇧⌘C or Copy Link) is said in the

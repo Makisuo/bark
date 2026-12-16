@@ -175,6 +175,10 @@ const COUNTED = {
 	// Sent with each pick in the palette, which is counted by what it runs.
 	RememberPalettePick: false,
 	OpenLittleArc: true,
+	AddLinkRoute: true,
+	RemoveLinkRoute: true,
+	MoveLinkRoute: true,
+	SetLinkRouteFallback: true,
 	SetShortcut: true,
 	SetShortcutPriority: true,
 	ResetShortcut: true,

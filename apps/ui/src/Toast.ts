@@ -75,6 +75,10 @@ export const wordsOf = (
 			glyph: "key" as const,
 			text: `Press ${shortcutText(keys ?? "", mac)} again to ${title ?? ""}`,
 		})),
+		Match.when("RoutedTab", () => ({
+			glyph: "new-tab" as const,
+			text: `New Tab Created in ${title ?? ""}`,
+		})),
 		Match.when("WindowFailed", () => ({
 			glyph: "reload" as const,
 			text: "Something went wrong. Restart Bark to fix it",

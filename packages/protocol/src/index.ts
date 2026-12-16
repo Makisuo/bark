@@ -429,3 +429,20 @@ export {
 	littleMoveRows,
 } from "./little-arc.ts"
 export { type BackStep, backStep } from "./back-to-referrer.ts"
+export {
+	DEFAULT_LINK_ROUTING,
+	externalLinkDestination,
+	GOOGLE_MEET_ROUTE,
+	keptLinkRouteText,
+	LINK_REDIRECT_GRACE_MS,
+	LinkDestination,
+	type LinkRedirectWatch,
+	LinkRoute,
+	LinkRouteMatch,
+	linkRouteMatchLabel,
+	LinkRouting,
+	MAX_LINK_ROUTE_TEXT,
+	MAX_LINK_ROUTES,
+	routedProfile,
+	stillRedirecting,
+} from "./link-routes.ts"
