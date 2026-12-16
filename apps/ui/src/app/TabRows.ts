@@ -206,6 +206,8 @@ export interface Pane {
 	readonly folds: boolean
 	/** The folder whose header the pointer is on, which is measured for its preview. */
 	readonly hoveredFolder: FolderId | null
+	/** The last tab a link opened behind the page, whose row the list brings into view. */
+	readonly openedBehind: TabId | null
 }
 
 /**
@@ -218,6 +220,7 @@ const rowDeps = (tab: Tab, pane: Pane, drop: string | false, index: number) => [
 	index,
 	tab.id === pane.activeTabId,
 	pane.picks.includes(tab.id),
+	tab.id === pane.openedBehind,
 	tab.id === pane.renamingTab && `edit:${pane.tabName ?? ""}`,
 	tab.id === pane.pinHover,
 	drivenOf(pane, tab),
@@ -335,6 +338,7 @@ const TabRowOf = (h: H, tab: Tab, pane: Pane, drop: string | false, slotAt: (box
 				"tab",
 				tab.id === pane.activeTabId && "active",
 				pane.picks.includes(tab.id) && "picked",
+				tab.id === pane.openedBehind && "behind",
 				drivenOf(pane, tab) && "driven",
 				tab.loading && "loading",
 				drop,

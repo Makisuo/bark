@@ -34,3 +34,25 @@ it("refreshes a pinned tab's accessible actions after a rename and a reset with 
 			expect(shell.sent.at(-1)).toMatchObject({ id: tab.id })
 		}),
 	))
+
+it("draws the New Tab row as the open one while ⌘T's bar is open, and gives the tab back after", () =>
+	runPlay(
+		Effect.gen(function* () {
+			const shell = yield* TestShell
+			const play = yield* HtmlPlay.make(App, {})
+			const state = sidebar(2)
+			const open = HtmlLocator.role("button", { name: state.tabs[0]!.title })
+			const newTab = HtmlLocator.role("button", { name: "New Tab" })
+			yield* shell.state(state)
+			yield* TestHost.settle
+			yield* play.expect(open).toHaveAttribute("aria-current", "page")
+			yield* play.expect(newTab).toHaveAttribute("class", "new-tab")
+			yield* shell.state({ ...state, overlay: { _tag: "Palette", mode: "NewTab" } })
+			yield* TestHost.settle
+			yield* play.expect(newTab).toHaveAttribute("class", "new-tab opening")
+			yield* play.expect(open).toHaveAttribute("aria-current", false)
+			yield* shell.state(state)
+			yield* TestHost.settle
+			yield* play.expect(open).toHaveAttribute("aria-current", "page")
+		}),
+	))

@@ -154,7 +154,11 @@ function project(
 		// `.mod-list .mod-row + .mod-row`.
 		if (index > 0) attrs["margin-top"] = "3"
 	}
-	if (sidebarGeometry(node.style?.classes ?? [], attrs, width) || node.has("split-pane")) geometry.add(node)
+	if (
+		sidebarGeometry(node.style?.classes ?? [], attrs, width, node.children.length) ||
+		node.has("split-pane")
+	)
+		geometry.add(node)
 	else geometry.delete(node)
 	if (node.has("split-pane") && node.parent && shares) {
 		const index = node.parent.children.filter((c) => c.has("split-pane")).indexOf(node)

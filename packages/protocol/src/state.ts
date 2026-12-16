@@ -125,6 +125,11 @@ export const BrowserState = Schema.Struct({
 	activeProfileId: ProfileId,
 	tabs: Schema.Array(Tab),
 	activeTabId: Schema.NullOr(TabId),
+	/**
+	 * The last tab a link opened behind the page (⌘-click, middle click) in the profile on screen. The
+	 * sidebar brings its row into view, as Arc does, when it changes.
+	 */
+	openedBehind: Schema.optionalKey(Schema.NullOr(TabId)),
 	mods: Schema.Array(ModView),
 	extensions: Schema.Array(Extension),
 	/** The extension Settings is installing, or the last one it could not, or `null`. */

@@ -694,6 +694,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const overlayView = uiHost.createUiView("overlay")
 		window.addView(overlayView, 0)
 
+		/** The last tab a link opened behind the page in the profile on screen (`BrowserState.openedBehind`). */
+		let openedBehind: TabId | null = null
 		/** Every profile's tabs. */
 		const tabs = new Map<TabId, OpenTab>()
 		/** The tab each page is, by its id. */
@@ -1346,6 +1348,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			),
 			tabs: tabsOf(profile),
 			activeTabId: profile.activeTabId,
+			openedBehind,
 			sidebarVisible: prefs.sidebarVisible,
 			sidebarWidth: prefs.sidebarWidth,
 			addressBar: prefs.addressBar,
@@ -4488,6 +4491,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			else {
 				// Another profile's first tab is the one it shows when it comes on screen.
 				if (owner.activeTabId === null) owner.dispatch({ _tag: "Select", id: open.id })
+				// The sidebar shows a tab opened behind the page, as Arc's does.
+				else if (owner === profile) openedBehind = open.id
 				wake(open)
 				publish()
 			}

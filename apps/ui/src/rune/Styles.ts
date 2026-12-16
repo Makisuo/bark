@@ -9,6 +9,7 @@ import {
 	TOP_BAR_HEIGHT,
 } from "@bark/protocol"
 import { activeTab } from "../tabs.ts"
+import { sidebarFavoritesColumns } from "../favorites-grid.ts"
 import {
 	shownTheme,
 	shownWindowOpacity,
@@ -350,12 +351,18 @@ interface Computed {
 }
 // Resize patches only touch the width-dependent boxes. Descent through tab rows would make
 // every pointer move proportional to the number of open tabs.
-export const sidebarGeometry = (classes: readonly string[], attrs: Attributes, width = SIDEBAR_WIDTH) => {
+export const sidebarGeometry = (
+	classes: readonly string[],
+	attrs: Attributes,
+	width = SIDEBAR_WIDTH,
+	children = 0,
+) => {
 	if (classes.includes("sidebar")) attrs.width = String(width)
 	else if (classes.includes("top-bar")) attrs.left ??= String(width)
 	else if (classes.includes("sidebar-edge")) attrs.left = String(width - 6)
 	else if (classes.includes("spaces")) attrs.room = String(Math.max(0, width - 112))
-	else if (classes.includes("favorites")) attrs.columns = String(Math.max(1, Math.floor((width - 8) / 60)))
+	// As many columns as keep a tile 47 wide, then as few as keep the rows even (`favorites-grid.ts`).
+	else if (classes.includes("favorites")) attrs.columns = String(sidebarFavoritesColumns(children, width))
 	else return false
 	return true
 }

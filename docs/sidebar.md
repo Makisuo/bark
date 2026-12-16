@@ -9,6 +9,16 @@ its menu (or by double-clicking a Pinned tab), shown in place of its page's titl
 `sidebar.json` (`name`); Enter keeps it, Escape the old one, and an empty name goes back to the page's
 title, as does moving the tab to Today. Drag the sidebar's edge to resize it (double-click for the default width).
 
+Favorites sit in a grid as Arc lays them out: as many columns, up to four, as keep a tile at least 47
+points wide, then as few as need no more rows, so the rows come out even. Five go 3 + 2, seven 4 + 3, and
+four in a narrow sidebar 2 × 2. A short last row starts at the left, and the icons are 16 points.
+
+The list follows the open tab. When another row becomes the open one, by ⌘T, ⌘1 to ⌘9, the next or
+previous tab or a click, the list scrolls just far enough to show the whole row, over about 0.22 seconds.
+A row already in view never moves the list. A tab a link opens behind the page (⌘-click) is brought into
+view the same way, and the tab you were on stays open. While ⌘T's bar is open, the New Tab row is drawn
+as the open one, and the tab on screen gets its fill back when the bar closes.
+
 ### Picking several tabs
 
 As in Arc, ⌘-click a Pinned or Today tab to pick it as well as the open one, and ⇧-click to pick every row

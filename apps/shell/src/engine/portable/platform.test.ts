@@ -1523,6 +1523,9 @@ describe("What a portable host's page asks the browser", () => {
 				})
 				expect(tabs()).toContain("https://a.example/behind")
 				expect(browser.activeTabId()).toBe(id)
+				// The sidebar is told, so it brings the new row into view as Arc's does.
+				const behind = browser.state().tabs.find((tab) => tab.url === "https://a.example/behind")
+				expect(browser.state().openedBehind).toBe(behind?.id)
 				memory.emit({
 					_tag: "Open",
 					id: page.id,

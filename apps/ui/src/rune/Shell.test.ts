@@ -370,3 +370,72 @@ it("falls back to a tab's first character whole, an emoji or a flag included", (
 		const patch = yield* Queue.take(patches)
 		expect(patch.put.flatMap((item) => item.attrs.monogram ?? [])).toEqual(["🇩🇪", "👩‍💻", "É"])
 	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
+
+it("lays Favorites out as Arc does: even rows of tiles at least 47 wide", () =>
+	Effect.gen(function* () {
+		const shell = yield* TestShell
+		const patches = yield* Queue.unbounded<Patch>()
+		yield* mountShell((p) => Queue.offerUnsafe(patches, p))
+		yield* Queue.take(patches)
+		const favorites = (count: number, width: number) => {
+			const state = sidebar(count + 1)
+			return withSelection(
+				{
+					...state,
+					sidebarWidth: width,
+					tabs: state.tabs.map((tab, i) =>
+						i < count ? { ...tab, zone: "Favorite" as const } : tab,
+					),
+				},
+				String(count),
+			)
+		}
+		const columns = (put: Patch["put"]) => put.find((i) => i.attrs.class === "favorites")?.attrs.columns
+		yield* shell.state(favorites(5, 347))
+		// Five go 3 + 2, not 4 + 1.
+		expect(columns((yield* Queue.take(patches)).put)).toBe("3")
+		yield* shell.state(favorites(7, 347))
+		expect(columns((yield* Queue.take(patches)).put)).toBe("4")
+		yield* shell.state(favorites(4, 200))
+		expect(columns((yield* Queue.take(patches)).put)).toBe("2")
+	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
+
+it("marks the open row for the list to bring into view, and New Tab while ⌘T's bar is open", () =>
+	Effect.gen(function* () {
+		const shell = yield* TestShell
+		const patches = yield* Queue.unbounded<Patch>()
+		yield* mountShell((p) => Queue.offerUnsafe(patches, p))
+		yield* Queue.take(patches)
+		const nodes = new Map<number, Patch["put"][number]>()
+		const take = Effect.map(Queue.take(patches), (patch) => {
+			for (const id of patch.drop) nodes.delete(id)
+			for (const item of patch.put) nodes.set(item.id, item)
+		})
+		const followed = () =>
+			[...nodes.values()].filter((i) => i.attrs.follow === "1").map((i) => i.attrs.class)
+		const state = sidebar(60)
+		yield* shell.state(state)
+		yield* take
+		expect([...nodes.values()].filter((i) => i.attrs.followList === "1")).toHaveLength(1)
+		expect(followed()).toEqual(["tab active"])
+		const row = (title: string) =>
+			[...nodes.values()].find(
+				(i) => i.tag === "li" && nodes.get(i.children[0]!)?.attrs.label === title,
+			)
+		yield* shell.state(withSelection(state, "45"))
+		yield* take
+		expect(row("Document 45")?.attrs.follow).toBe("1")
+		expect(row("Document 0")?.attrs.follow).toBeUndefined()
+		// A tab opened behind the page is brought into view too, and the open row stays open.
+		yield* shell.state({ ...withSelection(state, "45"), openedBehind: state.tabs[50]!.id })
+		yield* take
+		expect(row("Document 50")?.attrs.followBehind).toBe("1")
+		expect(row("Document 45")?.attrs.follow).toBe("1")
+		yield* shell.state({
+			...withSelection(state, "45"),
+			openedBehind: state.tabs[50]!.id,
+			overlay: { _tag: "Palette", mode: "NewTab" },
+		})
+		yield* take
+		expect(followed()).toEqual(["new-tab opening"])
+	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))

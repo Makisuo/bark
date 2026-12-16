@@ -138,8 +138,9 @@ it("draws a Favorite's tile in its icon's colour, and in the theme's accent with
 	const green = tile("favorite tinted active", "#22aa55")
 	expect(green.attrs.metal).toMatch(/^2 14 2 #[0-9a-f]{8}$/)
 	expect(green.attrs.metal).not.toBe(tile("favorite tinted active", "#2255cc").attrs.metal)
+	// Arc's tiles hold a 16 icon.
 	expect(compute(part("favicon", "img"), open).attrs).toMatchObject({
-		width: "20",
+		width: "16",
 		radius: "5",
 		scale: "1.08",
 	})
@@ -201,8 +202,10 @@ it("ends the divider's line under Clear and pins Clear past its end", () => {
 	const fresh = compute(part("new-tab", "button"))
 	expect(fresh.attrs).toMatchObject({ height: "38", color: "ink-muted", hoverColor: "ink-text" })
 	expect(compute(part("icon icon-plus", "span"), fresh).attrs.glyph).toBe("new-tab-icon-plus")
+	// While ⌘T's bar is open it is drawn as the open row, as Arc draws it.
 	expect(compute(part("new-tab opening", "button")).attrs).toMatchObject({
-		fill: "ink-hover",
+		fill: "ink-card",
+		shadow: "card",
 		color: "ink-text",
 	})
 })

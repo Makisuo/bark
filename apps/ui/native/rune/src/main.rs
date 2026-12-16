@@ -18,6 +18,7 @@ mod pseudo;
 mod rate;
 #[cfg(target_os = "macos")]
 mod reader;
+mod reveal;
 mod select;
 mod shell;
 #[cfg(target_os = "macos")]
@@ -231,6 +232,17 @@ struct Tree {
     refocusing: bool,
     held: Vec<(String, u32)>,
     anchors: HashMap<Id, Rect>,
+    // The open row (`follow`), and whether the sidebar's list has yet to bring it into view
+    // (`reveal.rs`). Where that row and its list were laid out, and how far the list is scrolled.
+    follow: Option<Id>,
+    // The last row of a tab opened behind the page, and the row the list is to bring into view.
+    behind: Option<Id>,
+    follow_target: Option<Id>,
+    follow_due: bool,
+    // Set by the patch: the frame that lays it out comes before the one that may act on it.
+    follow_wait: bool,
+    follow_row: Option<(Id, [f32; 4])>,
+    follow_scroll: std::rc::Rc<std::cell::Cell<rune::ScrollPos>>,
     dragging: bool,
     suppress_click: Option<Id>,
     // The field that had the keyboard when the pointer last moved over a `holdFocus` part.
@@ -280,6 +292,7 @@ impl Tree {
             self.lengths.remove(&id);
             self.anchors.remove(&id);
         }
+        let mut opened = false;
         for mut item in patch.put {
             if item.class("intro") && item.attrs.contains_key("hidden") {
                 self.intro = None;
@@ -360,6 +373,9 @@ impl Tree {
                 }
             }
             if item.attrs.contains_key("anchor")
+                || item.attrs.contains_key("follow")
+                || item.attrs.contains_key("followList")
+                || item.attrs.contains_key("followBehind")
                 || item.attrs.contains_key("range")
                 || item.class("te-pad")
                 || item.class("new-button")
@@ -406,9 +422,43 @@ impl Tree {
             {
                 self.closed.push(item.id);
             }
+            // Another row became the open one: the list brings it into view once it is laid out.
+            // A tab opened behind the page does too, unless the open row changed with it.
+            if item.attrs.contains_key("follow") && self.follow != Some(item.id) {
+                self.follow = Some(item.id);
+                self.aim_follow(item.id);
+                opened = true;
+            } else if item.attrs.contains_key("followBehind") && self.behind != Some(item.id) {
+                self.behind = Some(item.id);
+                if !opened {
+                    self.aim_follow(item.id);
+                }
+            }
             item.version = self.revision;
             self.nodes.insert(item.id, item);
         }
+    }
+
+    /// Makes `row` the one the list brings into view. What was known of where it is goes: a virtual
+    /// row scrolled off since keeps the place it was last drawn, and the frame that draws it now, if
+    /// any, says again.
+    fn aim_follow(&mut self, row: Id) {
+        self.follow_target = Some(row);
+        self.follow_due = !self.dragging;
+        self.follow_wait = true;
+        self.follow_row = None;
+        if let Some(rect) = self.anchors.get(&row) {
+            rect.set([0.; 4]);
+        }
+    }
+
+    /// Whether `part` is `id` or holds it.
+    fn holds(&self, part: Id, id: Id) -> bool {
+        part == id
+            || self
+                .nodes
+                .get(&part)
+                .is_some_and(|n| n.children.iter().any(|c| self.holds(*c, id)))
     }
 
     // A roving group keeps its one Tab stop on the selected part. When the keyboard is
@@ -429,6 +479,63 @@ impl Tree {
         if let Some(next) = next {
             tx.focus(next.to_string(), tx.focus_visible());
         }
+        // The next frame's `poll` brings a new open row into view from this patch's layout.
+        if self.follow_due {
+            tx.wake_after(std::time::Duration::ZERO)
+        }
+    }
+
+    /// Scrolls the sidebar's list just far enough to show the whole open row, on Arc's 0.22 s
+    /// curve, from the frame after the patch that opened it: that patch's frame lays it out, and
+    /// lands at once. A row that has no layout then, a virtual row far off, jumps into view.
+    pub(crate) fn reveal_open_row(&mut self, tx: &mut rune::Tx) -> bool {
+        let Some(row) = self.follow_target.filter(|_| self.follow_due) else {
+            return false;
+        };
+        if std::mem::take(&mut self.follow_wait) {
+            tx.wake_after(std::time::Duration::ZERO);
+            return false;
+        }
+        if self.dragging {
+            self.follow_due = false;
+            return false;
+        }
+        // Where layout put it when it moved, else where it was drawn: a row that only became the
+        // open one reports no new layout.
+        let drawn = |id: Id| self.anchors.get(&id).map(Live::get).filter(|r| r[3] > 0.);
+        let laid = self
+            .follow_row
+            .filter(|(id, _)| *id == row)
+            .map(|(_, r)| r)
+            .or_else(|| drawn(row));
+        let list = self
+            .nodes
+            .values()
+            .find(|n| {
+                n.attrs.contains_key("followList") && n.children.iter().any(|c| self.holds(*c, row))
+            })
+            .map(|n| n.id);
+        let (Some([_, y, _, h]), Some((list, [_, top, _, height]))) =
+            (laid, list.and_then(|list| Some((list, drawn(list)?))))
+        else {
+            self.follow_due = false;
+            tx.scroll_into_view(row.to_string());
+            return true;
+        };
+        self.follow_due = false;
+        let at = self.follow_scroll.get();
+        let shown = if at.viewport[1] > 0. {
+            at.viewport[1]
+        } else {
+            height
+        };
+        let start = y - top + at.offset[1];
+        let Some(to) = reveal::origin(start, start + h, at.offset[1], shown, at.max[1]) else {
+            return false;
+        };
+        tx.animated();
+        tx.scroll_to_with(list.to_string(), 0., to, reveal::FOLLOW);
+        true
     }
 
     // The options a select shows beside `id`: all of them when open, its choice when closed.
@@ -847,6 +954,17 @@ impl Tree {
         }
         if let Some(bounds) = target.as_ref().or_else(|| self.anchors.get(&id)) {
             el = el.drawn_rect_into(bounds);
+        }
+        // The open row and the list that shows it say where they are laid out (`reveal.rs`).
+        if attr("follow").is_some() || attr("followBehind").is_some() {
+            el = el.on_layout_tx(move |s: &mut Tree, rect, tx| {
+                s.follow_row = Some((id, rect));
+                tx.live_only();
+            });
+        }
+        if attr("followList").is_some() {
+            let at = self.follow_scroll.clone();
+            el = el.on_scroll_offset(move |pos| at.set(pos));
         }
         if let Some(image) = &item.gradient {
             if !class("ob-window") && !class("ob-swatch") && item.wash(1.).is_none() {

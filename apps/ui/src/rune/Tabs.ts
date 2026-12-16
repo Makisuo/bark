@@ -280,7 +280,7 @@ export const styleTab = ({ tag, has, inside, closest }: Part, recipe: Recipe) =>
 	}
 	if (has("favicon")) {
 		const tile = inside("favorite-select")
-		recipe.width = recipe.height = tile ? 20 : 16
+		recipe.width = recipe.height = 16
 		recipe.radius = tile ? 5 : 4
 		recipe.align = recipe.justify = "center"
 		// An icon that cannot be read falls back to its letter, on the same tile.
@@ -317,9 +317,12 @@ export const styleTab = ({ tag, has, inside, closest }: Part, recipe: Recipe) =>
 		recipe.width = recipe.height = 20
 		recipe.margin = [0, 4, 0, 0]
 	}
+	// While ⌘T's bar is open the New Tab row is the open one: the selected tab's fill, shadow and ink.
 	if (has("new-tab") && has("opening")) {
-		recipe.background = "hover"
+		recipe.background = "card"
+		recipe.shadow = "card"
 		recipe.foreground = "text"
+		delete recipe.hover
 	}
 	if (has("profile-header") && has("private")) {
 		delete recipe.hover
@@ -353,6 +356,18 @@ export const dressTab = ({ tag, classes, has, inside, closest, tint, light }: Pa
 	// While a tab is held over a collapsed name, the chevron shows.
 	if (has("profile-chevron") && closest("profile-header", 1)?.includes("drop-pin")) delete attrs.reveal
 	if (has("tab-group-name") || has("live-folder-name")) attrs.shrink = "1"
+
+	// The open row of the profile on screen, and the list that shows it: when another row becomes
+	// the open one the list scrolls just far enough to show it (`reveal.rs`).
+	if (
+		((has("tab") && has("active")) || (has("new-tab") && has("opening"))) &&
+		closest("profile-pane", 16)?.includes("active")
+	)
+		attrs.follow = "1"
+	// A tab a link opened behind the page: its row comes into view too, the open row staying open.
+	else if (has("tab") && has("behind") && closest("profile-pane", 16)?.includes("active"))
+		attrs.followBehind = "1"
+	if (has("tab-scroll") && closest("profile-pane", 1)?.includes("active")) attrs.followList = "1"
 
 	const favorite = has("favorite") ? undefined : closest("favorite", 2)
 	if (has("favorite")) {
