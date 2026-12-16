@@ -97,6 +97,9 @@ export const portableDesktop = (host: HostDesktop = {}) =>
 			const quitGuards: Array<() => boolean | "Later"> = []
 			/** A guard answered `"Later"`: the host's quit is held, not refused, until it quits or calls it off. */
 			let waiting = false
+			/** A guard is being asked, and released the quit while it was (`releaseQuit`): it is refused. */
+			let guarding = false
+			let releasedWhileGuarding = false
 			const beforeQuit: Array<() => void> = []
 			const willQuit: Array<() => void> = []
 			const held: Array<Effect.Effect<void>> = []
@@ -113,7 +116,11 @@ export const portableDesktop = (host: HostDesktop = {}) =>
 				// every quit to ask a question nothing shows.
 				if (quits?.asked())
 					for (const guard of quitGuards) {
-						const answer = guard()
+						guarding = true
+						releasedWhileGuarding = false
+						const asked = guard()
+						guarding = false
+						const answer = releasedWhileGuarding && asked === "Later" ? false : asked
 						if (answer === true) continue
 						// Refused: the host is told now. Held: it waits, as a logout waits, keeping its own limit.
 						waiting = answer === "Later"
@@ -184,7 +191,8 @@ export const portableDesktop = (host: HostDesktop = {}) =>
 				...(host.memory && { memory: host.memory }),
 				...(host.processMemory && { processMemory: host.processMemory }),
 				guardQuit: (guard) => void quitGuards.push(guard),
-				callOffQuit: () => {
+				releaseQuit: () => {
+					if (guarding) releasedWhileGuarding = true
 					if (!waiting || quitting) return
 					waiting = false
 					host.quits?.answered(false)

@@ -688,8 +688,10 @@ The shell gives the page three seconds after the user's answer. Quit runs the sa
 page (`letPagesGo` in [`quit.ts`](../apps/shell/src/quit.ts)) after the downloads question, and waits
 for a tab that was already closing; answering Stay to any page calls the quit off. Meanwhile the page
 guard answers the quit `"Later"` (`Desktop.guardQuit`), so a quit the host holds (a logout, a restart or
-the Dock's Quit, held for at most five seconds in `AppHost.swift`) stays held: it is answered yes once the
-pages are gone, and no only when a page asked and the user chose Stay (`Desktop.callOffQuit`). A page that closes
+the Dock's Quit, held for at most five seconds in `AppHost.swift`) stays held while pages go without
+asking, and is answered yes once they are gone. A page that asks "Leave this site?", or one already asking
+as the quit begins, lets the host's quit go first (`Desktop.releaseQuit`, as the downloads question does),
+so the question never has a deadline under it; Leave then quits Bark itself, and Stay keeps it. A page that closes
 while its question waits has the question withdrawn (`Leave` ends with the page).
 
 A CEF browser that is downloading a file when its tab closes is parked: it loads `about:blank`, stays out

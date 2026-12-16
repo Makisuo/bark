@@ -3426,6 +3426,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * first, so the person sees which page asks. Once a quit is called off, the pages still waiting to ask
 		 * stay without asking.
 		 */
+		/** Whether "Leave this site?" is showing (`askToLeave`). */
+		let askingToLeave = false
 		const askToLeave = (open: OpenTab) =>
 			leaveQuestions.withPermits(1)(
 				Effect.gen(function* () {
@@ -3435,14 +3437,20 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						return false
 					if (!isShown(open.id) && !tearingDown()) select(open.id)
 					window.show()
-					const button = yield* desktop.ask(window, {
-						kind: "Question",
-						message: "Leave this site?",
-						detail: "Changes you made may not be saved.",
-						buttons: ["Leave", "Stay"],
-						defaultButton: 0,
-						cancelButton: 1,
-					})
+					// A quit the host holds (a logout) waits five seconds at most: it is let go before the question,
+					// which may take longer, and Bark quits itself once the person says Leave.
+					askingToLeave = true
+					desktop.releaseQuit()
+					const button = yield* desktop
+						.ask(window, {
+							kind: "Question",
+							message: "Leave this site?",
+							detail: "Changes you made may not be saved.",
+							buttons: ["Leave", "Stay"],
+							defaultButton: 0,
+							cancelButton: 1,
+						})
+						.pipe(Effect.ensuring(Effect.sync(() => (askingToLeave = false))))
 					return button === 0
 				}),
 			)
@@ -3495,6 +3503,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 */
 		const letPagesGoForQuit: Effect.Effect<boolean> = Effect.suspend(() => {
 			quitCalledOff = false
+			// A question already showing may take longer than a quit the host holds waits for it.
+			if (askingToLeave) desktop.releaseQuit()
 			const pages = [...tabs.values()].filter(
 				(open) => live(open) !== undefined && !leavingForQuit.has(open.id),
 			)
