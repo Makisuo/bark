@@ -56,11 +56,11 @@ it("draws the site dark from its row, and has no row where the engine cannot", (
 		Effect.gen(function* () {
 			const { play, shell } = yield* mountOverlay
 			yield* shell.state(controls)
-			yield* play.expect(button(/^Dark Mode.*Off/)).toExist()
+			yield* play.expect(button(/^Dark Mode.*Off/)).toHaveAttribute("aria-pressed", "false")
 			yield* play.click(button(/^Dark Mode/))
 			expect(shell.sent).toEqual([{ _tag: "ToggleSiteDarkMode" }])
 			yield* shell.state({ ...controls, site: { ...site, darkMode: true } })
-			yield* play.expect(button(/^Dark Mode.*On/)).toExist()
+			yield* play.expect(button(/^Dark Mode.*On/)).toHaveAttribute("aria-pressed", "true")
 			// A WebKit page, or one that is no site's.
 			yield* shell.state({ ...controls, site: { ...site, darkMode: null } })
 			yield* play.expect(button(/^Dark Mode/)).toBeAbsent()

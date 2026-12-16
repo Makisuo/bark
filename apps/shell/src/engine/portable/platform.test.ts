@@ -1940,6 +1940,14 @@ describe("What a portable host's page asks the browser", () => {
 			memory.commands.filter((each) => each.op === "autoDark" && each.id === Number(page.id))
 		const darkness = (memory: ReturnType<typeof memoryEngine>, page: Page) => told(memory, page).at(-1)
 		const site = (browser: Browser["Service"]) => browser.state().site?.darkMode
+		/** What `page` was first told of being drawn dark, so long as that came before it was sent anywhere. */
+		const toldFirst = (memory: ReturnType<typeof memoryEngine>, page: Page) => {
+			const at = (op: string) =>
+				memory.commands.findIndex((each) => each.op === op && each.id === Number(page.id))
+			return at("autoDark") !== -1 && at("autoDark") < at("navigate")
+				? told(memory, page)[0]
+				: undefined
+		}
 		return withBrowser(
 			(browser, memory) =>
 				Effect.gen(function* () {
@@ -1955,6 +1963,11 @@ describe("What a portable host's page asks the browser", () => {
 					expect(darkness(memory, second.page)).toMatchObject({ value: true })
 					expect(darkness(memory, first.page)).toMatchObject({ value: true })
 					expect(darkness(memory, other.page)).toMatchObject({ value: false })
+					// A new tab on the site is dark from its first frame: told before it is sent there.
+					const third = browser.contentsOf(
+						browser.openTab("https://reader.example/new", true, "Today"),
+					)!
+					expect(toldFirst(memory, third)).toMatchObject({ value: true })
 					// A dark tab that goes to another site is drawn as that site draws itself.
 					memory.emit({ _tag: "Commit", id: first.page.id, url: "https://other.example/more" })
 					yield* until(() => {
@@ -1972,6 +1985,18 @@ describe("What a portable host's page asks the browser", () => {
 				features: ["AutoDarkMode"],
 				afterRestart: (browser, memory) =>
 					Effect.gen(function* () {
+						// A tab kept from before wakes dark, told before its page is sent anywhere.
+						const kept = browser
+							.state()
+							.tabs.find((tab) => tab.url === "https://www.reader.example/two")!
+						browser.select(kept.id)
+						const woken = browser.contentsOf(kept.id)!
+						yield* until(() =>
+							memory.commands.some(
+								(each) => each.op === "navigate" && each.id === Number(woken.id),
+							),
+						)
+						expect(toldFirst(memory, woken)).toMatchObject({ value: true })
 						const again = yield* loadedTab(browser, "https://reader.example/three")
 						expect(darkness(memory, again.page)).toMatchObject({ value: true })
 						expect(site(browser)).toBe(true)
@@ -1993,6 +2018,12 @@ describe("What a portable host's page asks the browser", () => {
 					const darkness = (id: number) =>
 						memory.commands.findLast((each) => each.op === "autoDark" && each.id === id)
 					const created = () => memory.commands.findLast((each) => each.op === "create")!.id
+					/** Whether the page with engine id `id` was first sent `first` before it was first sent `then`. */
+					const before = (id: number, first: string, then: string) => {
+						const at = (op: string) =>
+							memory.commands.findIndex((each) => each.op === op && each.id === id)
+						return at(first) !== -1 && at(first) < at(then)
+					}
 					yield* loadedTab(browser, "https://reader.example/")
 					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
 					// A pinned tab's link to another site opens in Peek, drawn as its site is kept.
@@ -2006,20 +2037,23 @@ describe("What a portable host's page asks the browser", () => {
 					})
 					yield* until(() => browser.state().peek !== null)
 					const peeked = created()
-					yield* until(() => told(peeked) > 0)
+					// Told before its load starts, so its first frame is dark.
 					expect(darkness(peeked)).toMatchObject({ value: true })
+					expect(before(peeked, "autoDark", "navigate")).toBe(true)
+					yield* until(() => browser.state().peek?.loading === false)
 					// Peek goes to the pinned tab's site, which is not dark.
-					const before = told(peeked)
+					const sent = told(peeked)
 					memory.emit({ _tag: "Commit", id: peeked, url: "https://a.example/more" })
-					yield* until(() => told(peeked) > before)
+					yield* until(() => told(peeked) > sent)
 					expect(darkness(peeked)).toMatchObject({ value: false })
 					// A Little Arc opens on the page in front.
 					const main = memory.commands.find((each) => each.op === "window")!
 					memory.emit({ _tag: "Shortcut", id: main.id, key: "⌃⌥⌘N" })
 					yield* until(() => browser.state().littleArcs.length === 1)
 					const little = created()
-					yield* until(() => told(little) > 0)
 					expect(darkness(little)).toMatchObject({ value: false })
+					expect(before(little, "autoDark", "navigate")).toBe(true)
+					yield* until(() => browser.state().littleArcs[0]?.loading === false)
 					// Turned on for the site in front, its tab, Peek and Little Arc are told at once.
 					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
 					expect(darkness(Number(pinned.id))).toMatchObject({ value: true })

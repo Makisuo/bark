@@ -996,10 +996,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return site !== null && owner.darkSites.has(site)
 		}
 
-		/** Tells the page whether to be drawn dark, as its site is kept in `owner`; nothing before it has an address. */
-		const darken = (owner: Profile, contents: Page) => {
-			if (contents.url() !== "") contents.setAutoDarkMode?.(isDark(owner, contents.url()))
-		}
+		/**
+		 * Gives the page `owner`'s sites drawn dark, which it is told of before each load it is sent on (so a
+		 * dark site's first frame is dark) and at each commit, and is told again of where it is now.
+		 */
+		const darken = (owner: Profile, contents: Page) =>
+			contents.setAutoDarkMode?.((address) => isDark(owner, address))
 
 		/** Whether the page is drawn dark, or `null` when it cannot be: it has no site, or its engine cannot. */
 		const darkModeOf = (contents: Page) =>
@@ -3667,8 +3669,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * Draws the active tab's site dark, or as it draws itself again, in every tab of the profile that shows
-		 * it. A page keeps what it was told as it navigates, and is told again when it comes to another site.
+		 * Draws the active tab's site dark, or as it draws itself again, in every page of the profile that shows
+		 * it now. Every other page asks the profile's sites (`darken`) before each load and as each commits.
 		 */
 		const toggleSiteDarkMode = () => {
 			const contents = active()
@@ -3688,8 +3690,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				peek?.owner === owner ? peek.view.page : undefined,
 			]
 			for (const page of pages)
-				if (page !== undefined && boostHostOf(page.url()) === site)
-					page.setAutoDarkMode?.(next.has(site))
+				if (page !== undefined && boostHostOf(page.url()) === site) darken(owner, page)
 			publish()
 		}
 
@@ -4542,7 +4543,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							remember(open, url, "", false)
 							// Media to go on with is for the page it was playing on.
 							if (resumeAt.get(open.id)?.url !== url) resumeAt.delete(open.id)
-							contents.setAutoDarkMode?.(isDark(owner, url))
 							// A new document: the last one's requests and its Allow Once go with it.
 							prompts.forget(open.id)
 							syncPrompt()
@@ -4647,6 +4647,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const loosePage = (owner: Profile) => {
 			const view = engine.createPageView(owner.session)
 			view.setBorderRadius(10)
+			darken(owner, view.page)
 			return view
 		}
 
@@ -4687,10 +4688,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							StartedLoading: publish,
 							StoppedLoading: publish,
 							TitleChanged: publish,
-							Navigated: () => {
-								darken(owner, contents)
-								publish()
-							},
+							Navigated: publish,
 							NavigatedInPage: publish,
 							OpenedWindow: ({ popup }) => void windowOpeners.set(popup.id, opener),
 							ContextMenu: ({ request }) => {
@@ -4716,6 +4714,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				),
 			)
 			peek = { owner, view, opener, watcher }
+			darken(owner, contents)
 			openOverlay(Overlay.cases.Peek.make({}), false)
 			contents.focus()
 			// Its site's cookies synced with the profile's store first, as a tab's are when it opens.
@@ -4968,10 +4967,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							StartedLoading: publish,
 							StoppedLoading: publish,
 							TitleChanged: publish,
-							Navigated: () => {
-								darken(owner, contents)
-								publish()
-							},
+							Navigated: publish,
 							NavigatedInPage: publish,
 							FaviconsChanged: ({ favicons }) => {
 								little.favicon = favicons[0] ?? null

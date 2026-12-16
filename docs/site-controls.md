@@ -22,11 +22,25 @@ Dark Mode draws the site's pages dark, as Chrome's own dark mode for web content
 light page's colours and images itself, and leaves a page that is dark already as it is. It is kept for the
 site (its host without `www.`, as a [boost](boosts.md) is) in `dark-sites.json` in the profile, so every tab
 of the site is drawn dark at once and stays so after a restart; the Private profile keeps it until it closes.
-It is Chromium's `Emulation.setAutoDarkModeOverride`, set through each page's DevTools session, which keeps it
-for whatever the page loads next until the page goes to another site. A page that changes site draws its
-first frame before it is told, so a light site after a dark one can flash dark for a frame. WebKit has no
-such mode, so a WebKit page (in a site that opens in WebKit) and a page that is no site's have no Dark Mode
-row; a boost's Dark colours (a filter over the page) work in both engines.
+It is Chromium's `Emulation.setAutoDarkModeOverride`, set through each page's DevTools session. A page is
+told before each load Bark sends it on (a new tab, a tab waking or restored, Peek, a Little Arc, a site
+moved from WebKit), so a dark site's first frame is dark; where the page goes by itself (a link, a redirect)
+is known only as it commits, so a light site after a dark one can flash dark for a frame, and the other way
+round. The row is the site's setting: a page the call failed for (its renderer gone) is told again at its next
+load. WebKit has no such mode, so a WebKit page (in a site that opens in WebKit) and a page that is no site's
+have no Dark Mode row; a boost's Dark colours (a filter over the page) work in both engines. A boost's Dark
+colours on a site also drawn dark undo each other more or less (a dark page inverted is light again), so use
+one or the other.
+
+What stays light:
+
+- **Another site's frames in the page** (an embedded video, a map, a sign-in button). Chromium draws a
+  cross-site frame in its own process with its own DevTools target, and the override goes to the page's own
+  target only. Reaching them takes auto-attaching to every frame target of a dark page and pausing each one
+  until it is told, which agent control also turns on and off for the page it drives; that is left for later,
+  with a CEF to try it on.
+- **Windows a page opens** (an OAuth sign-in, a payment sheet). Chromium makes them itself, outside the
+  shell's pages, and they are mostly another site's anyway; each draws as it draws itself.
 
 When a site asks for one of those that is still Ask, Bark holds the request and asks, as Arc does: a card
 hangs from the address bar (at the page's top left while it is in the hidden sidebar) with Block, Allow Once and

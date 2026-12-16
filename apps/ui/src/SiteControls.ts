@@ -283,6 +283,7 @@ const Settings = (h: H, site: Site, browser: BrowserState) =>
 		site.darkMode !== null &&
 			h.button
 				.class("site-row", site.darkMode && "on")
+				.attrs({ "aria-pressed": String(site.darkMode) })
 				.on("click", SiteControlsMessage.ClickedDarkMode())
 				.children(
 					RowContent(h, site.darkMode ? "moon" : "sun", "Dark Mode", site.darkMode ? "On" : "Off"),
