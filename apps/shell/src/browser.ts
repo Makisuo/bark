@@ -996,6 +996,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return site !== null && owner.darkSites.has(site)
 		}
 
+		/** Tells the page whether to be drawn dark, as its site is kept in `owner`; nothing before it has an address. */
+		const darken = (owner: Profile, contents: Page) => {
+			if (contents.url() !== "") contents.setAutoDarkMode?.(isDark(owner, contents.url()))
+		}
+
 		/** Whether the page is drawn dark, or `null` when it cannot be: it has no site, or its engine cannot. */
 		const darkModeOf = (contents: Page) =>
 			contents.setAutoDarkMode === undefined || boostHostOf(contents.url()) === null
@@ -3674,11 +3679,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (!next.delete(site)) next.add(site)
 			owner.darkSites = next
 			if (!owner.private) write(darkSitesFile(owner), savedDarkSites.write(next))
-			for (const open of tabs.values()) {
-				const page = open.profile === owner ? live(open) : undefined
+			// Its tabs (split panes among them), its Little Arcs and its Peek.
+			const pages = [
+				...[...tabs.values()].map((open) => (open.profile === owner ? live(open) : undefined)),
+				...[...littleArcs.values()].map((little) =>
+					little.owner === owner ? little.view.page : undefined,
+				),
+				peek?.owner === owner ? peek.view.page : undefined,
+			]
+			for (const page of pages)
 				if (page !== undefined && boostHostOf(page.url()) === site)
 					page.setAutoDarkMode?.(next.has(site))
-			}
 			publish()
 		}
 
@@ -4435,6 +4446,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 			// A page from Peek or a Little Arc was visited before it was a tab's.
 			if (contents.url() !== "") remember(open, contents.url(), contents.title(), false)
+			// It may have come to its site before the site was drawn dark, or in another profile's window.
+			darken(owner, contents)
 
 			contents.handle({
 				// A popup with window features (OAuth sign-in, a payment sheet) stays a real window, so
@@ -4674,7 +4687,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							StartedLoading: publish,
 							StoppedLoading: publish,
 							TitleChanged: publish,
-							Navigated: publish,
+							Navigated: () => {
+								darken(owner, contents)
+								publish()
+							},
 							NavigatedInPage: publish,
 							OpenedWindow: ({ popup }) => void windowOpeners.set(popup.id, opener),
 							ContextMenu: ({ request }) => {
@@ -4952,7 +4968,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							StartedLoading: publish,
 							StoppedLoading: publish,
 							TitleChanged: publish,
-							Navigated: publish,
+							Navigated: () => {
+								darken(owner, contents)
+								publish()
+							},
 							NavigatedInPage: publish,
 							FaviconsChanged: ({ favicons }) => {
 								little.favicon = favicons[0] ?? null

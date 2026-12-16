@@ -1935,26 +1935,38 @@ describe("What a portable host's page asks the browser", () => {
 		))
 
 	it("draws a site dark in each of its tabs and keeps it so, on an engine that can", () => {
-		/** What the host last told `page` of being drawn dark. */
-		const darkness = (memory: ReturnType<typeof memoryEngine>, page: Page) =>
-			memory.commands.findLast((each) => each.op === "autoDark" && each.id === Number(page.id))
+		/** What the host last told `page` of being drawn dark, and how often it has been told. */
+		const told = (memory: ReturnType<typeof memoryEngine>, page: Page) =>
+			memory.commands.filter((each) => each.op === "autoDark" && each.id === Number(page.id))
+		const darkness = (memory: ReturnType<typeof memoryEngine>, page: Page) => told(memory, page).at(-1)
 		const site = (browser: Browser["Service"]) => browser.state().site?.darkMode
 		return withBrowser(
 			(browser, memory) =>
 				Effect.gen(function* () {
 					const first = yield* loadedTab(browser, "https://reader.example/one")
+					expect(darkness(memory, first.page)).toMatchObject({ value: false })
+					const other = yield* loadedTab(browser, "https://other.example/")
+					// www. is the same site; the tab in front is the one the site controls are for.
+					const second = yield* loadedTab(browser, "https://www.reader.example/two")
 					expect(site(browser)).toBe(false)
 					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
-					expect(darkness(memory, first.page)).toMatchObject({ value: true })
 					expect(site(browser)).toBe(true)
-					// Another page of the site, in another tab, comes dark; www. is the same site.
-					const second = yield* loadedTab(browser, "https://www.reader.example/two")
+					// Every tab of the site at once, and no other site's.
 					expect(darkness(memory, second.page)).toMatchObject({ value: true })
-					expect(site(browser)).toBe(true)
-					// Another site is drawn as it draws itself, and nothing is said to its page.
-					const other = yield* loadedTab(browser, "https://other.example/")
-					expect(darkness(memory, other.page)).toBeUndefined()
-					expect(site(browser)).toBe(false)
+					expect(darkness(memory, first.page)).toMatchObject({ value: true })
+					expect(darkness(memory, other.page)).toMatchObject({ value: false })
+					// A dark tab that goes to another site is drawn as that site draws itself.
+					memory.emit({ _tag: "Commit", id: first.page.id, url: "https://other.example/more" })
+					yield* until(() => {
+						const last = darkness(memory, first.page)
+						return last !== undefined && "value" in last && last.value === false
+					})
+					// A page whose renderer crashed is told again as it loads anew.
+					const before = told(memory, second.page).length
+					memory.emit({ _tag: "Crash", id: second.page.id })
+					memory.emit({ _tag: "Commit", id: second.page.id, url: "https://www.reader.example/two" })
+					yield* until(() => told(memory, second.page).length > before)
+					expect(darkness(memory, second.page)).toMatchObject({ value: true })
 				}),
 			{
 				features: ["AutoDarkMode"],

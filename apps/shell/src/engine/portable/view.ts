@@ -105,8 +105,6 @@ export const makeView = (
 	let closed = false
 	let loading = false
 	let muted = false
-	/** What the page was last told of being drawn dark (`setAutoDarkMode`): only a change is sent. */
-	let autoDark = false
 	let audible = false
 	/** An element of the page is full screen, as its host last said (`FullScreen`). */
 	let fullScreen = false
@@ -264,11 +262,9 @@ export const makeView = (
 			send({ op: "mute", id, value })
 		},
 		...(transport.features?.includes("AutoDarkMode") === true && {
-			setAutoDarkMode: (value: boolean) => {
-				if (value === autoDark) return
-				autoDark = value
-				send({ op: "autoDark", id, value })
-			},
+			// Said each time, not only on a change: a renderer that crashed, or a call that failed while it was
+			// gone, would otherwise leave the page as it was with nothing to say so.
+			setAutoDarkMode: (value: boolean) => send({ op: "autoDark", id, value }),
 		}),
 		zoom: () => zoom,
 		setZoom: (value) => {
