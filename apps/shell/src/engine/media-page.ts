@@ -80,7 +80,7 @@ export const installMedia = () => (post: Post) => {
 			floating = floatingNow
 			say()
 		}
-		const FRAME_EVENTS = ["play", "durationchange", "volumechange", "emptied"]
+		const FRAME_EVENTS = ["play", "durationchange", "volumechange"]
 		const keep = (element: HTMLMediaElement) => {
 			if (played.delete(element)) return void played.add(element)
 			played.add(element)
@@ -212,6 +212,8 @@ export const installMedia = () => (post: Post) => {
 	/** An element whose media is unloaded holds nothing to play again; it comes back if it plays. */
 	function emptied(this: HTMLMediaElement) {
 		forget(this)
+		// What it loads next (a chime after a song) is weighed afresh.
+		heardLasting.delete(this)
 		changed()
 	}
 	/** Keeps the element, last, and lets go of the oldest past a few, so a page's sound effects aren't held. */

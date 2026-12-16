@@ -339,6 +339,21 @@ describe("The media page script", () => {
 		expect(posts.at(-1)).toMatchObject(["media", { lasting: true }])
 	})
 
+	it("weighs an element afresh when it loads a chime after a song", async () => {
+		const { posts, audio } = page()
+		const sound = audio()
+		sound.duration = 200
+		await sound.play()
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { lasting: true }])
+		sound.pause()
+		sound.emit("emptied")
+		sound.duration = 1.2
+		await sound.play()
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { lasting: false }])
+	})
+
 	it("says a video went back to its tab only when it left Picture in Picture still playing", async () => {
 		const { posts, document, video, fire, later } = page(false)
 		const shown = video()
