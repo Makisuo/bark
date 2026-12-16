@@ -56,6 +56,7 @@ import {
 	sameSlot,
 	shownTabs,
 } from "./pinned.ts"
+import { PREVIEW } from "./folder-preview.ts"
 import { keptPicks, NO_PICKS, pick, type PickMode, pickedWith } from "./picks.ts"
 import { EDGE_HOLD_MS, edgeStep, type SidebarEdge, steppedIndex } from "./space-switch.ts"
 import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
@@ -71,6 +72,7 @@ import {
 	AppMessage,
 	AppModel,
 	BucketButton,
+	HoveredFolderHeader,
 	FOLDER_DRAG,
 	FolderNameInput,
 	type H,
@@ -135,6 +137,19 @@ class WaitForHoverIntent extends Command.Service<WaitForHoverIntent>()("bucket/W
 	static readonly layer = this.toLayer(
 		Effect.succeed(() =>
 			Effect.sleep(HOVER_INTENT_MS).pipe(Effect.as(AppMessage.CompletedHoverIntent())),
+		),
+	)
+}
+
+/** Waits out the pointer's rest on a collapsed folder's header (`PREVIEW.hoverMs`) before previewing it. */
+class WaitForFolderPreview extends Command.Service<WaitForFolderPreview>()("folders/WaitForFolderPreview", {
+	args: {},
+	success: AppMessage,
+	mode: "switch",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(() =>
+			Effect.sleep(PREVIEW.hoverMs).pipe(Effect.as(AppMessage.CompletedFolderHoverIntent())),
 		),
 	)
 }
@@ -418,6 +433,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 		picks: active ? model.picks.ids : [],
 		// One tab dragged within its own profile folds onto another; picks, or a tab from elsewhere, land beside.
 		folds: model.dragPicks.length < 2 && model.dragFrom === profile.id,
+		hoveredFolder: active ? model.hoveredFolder : null,
 	}
 	const palette = active && model.browser !== null ? paletteModeOf(model.browser) : null
 	// The profile's name, just above Pinned, takes a drop as the top of Pinned: a tab carried up past the
@@ -836,6 +852,7 @@ const AppNoDeps = AppDef.make({
 		copiedLink: false,
 		reloads: 0,
 		hoveringBucket: false,
+		hoveredFolder: null,
 		selecting: null,
 		renaming: null,
 		folderName: null,
@@ -1207,6 +1224,29 @@ const AppNoDeps = AppDef.make({
 		ClickedFeedback: ($) => $.run(runAction("SendFeedback")),
 		CompletedMeasureBucket: ($, { anchor, expanded }) =>
 			$.run(send(ShellCommand.cases.OpenDownloads.make({ anchor, expanded }))),
+		EnteredFolderHeader: ($, { id }) =>
+			$.evolve({ hoveredFolder: id }).run(WaitForFolderPreview.make({})),
+		LeftFolderHeader: ($) => $.evolve({ hoveredFolder: null }),
+		// Only a collapsed folder previews, and not while something is dragged or over the page.
+		CompletedFolderHoverIntent: ($) => {
+			const id = $.model.hoveredFolder
+			const folder = $.model.browser?.folders.find((each) => each.id === id)
+			return id !== null &&
+				folder?.collapsed === true &&
+				$.model.dragging === null &&
+				$.model.renaming === null &&
+				$.model.browser?.overlay === null
+				? $.run(
+						HtmlCommand.measure(HoveredFolderHeader, (rect) =>
+							AppMessage.CompletedMeasureFolderHeader({ id, anchor: anchorOf(rect) }),
+						),
+					)
+				: $.model
+		},
+		CompletedMeasureFolderHeader: ($, { id, anchor }) =>
+			anchor === null || $.model.hoveredFolder !== id
+				? $.model
+				: $.run(send(ShellCommand.cases.OpenFolderPreview.make({ id, anchor }))),
 	},
 	subscriptions: ({ model }) => [
 		// Escape lets the picks go, wherever the keyboard is in the sidebar.
@@ -1262,6 +1302,7 @@ export const App = AppNoDeps.pipe(
 		Layer.mergeAll(
 			WaitAfterCopy.layer,
 			WaitForHoverIntent.layer,
+			WaitForFolderPreview.layer,
 			WaitAtSidebarEdge.layer,
 			ExpireSelecting.layer,
 			SendShellCommand.layer,

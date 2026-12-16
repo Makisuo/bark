@@ -204,6 +204,8 @@ export interface Pane {
 	readonly picks: ReadonlyArray<TabId>
 	/** Whether the tab being dragged folds onto a Pinned tab it is held over (`slotOnPinnedTab`). */
 	readonly folds: boolean
+	/** The folder whose header the pointer is on, which is measured for its preview. */
+	readonly hoveredFolder: FolderId | null
 }
 
 /**

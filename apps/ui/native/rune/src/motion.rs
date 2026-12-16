@@ -152,6 +152,11 @@ impl Item {
         } else if has("new-menu") {
             let from = pivot().unwrap_or((0.9, 1.));
             (pose(0.85, from, 0.), enters(260., 160.), pose(0.9, from, 0.), leaves(140.))
+        } else if has("folder-preview") {
+            // Arc's folder preview: up from 0.85 about the folder's header as it fades in over 90ms,
+            // and out over 80ms.
+            let from = pivot().unwrap_or((0., 0.5));
+            (pose(0.85, from, 0.), enters(90., 90.), FADE, leaves(80.))
         } else if has("bark-menu") || self.attrs.contains_key("actions") {
             (pose(0.96, (0., 0.), 0.), enters(180., 120.), FADE, leaves(120.))
         } else if has("dl-card") {

@@ -15,7 +15,7 @@ import { Match } from "effect"
 import { Icon } from "../Icon.ts"
 import { activeWithin, DropSlot, type PinnedRow, slotOnFolder } from "../pinned.ts"
 import { TAB_DRAG } from "../SplitDrop.ts"
-import { AppMessage, FOLDER_DRAG, FolderNameInput, type H } from "./def.ts"
+import { AppMessage, FOLDER_DRAG, FolderNameInput, type H, HoveredFolderHeader } from "./def.ts"
 import {
 	type Box,
 	droppedOn,
@@ -124,6 +124,22 @@ function FolderView(
 ): Row {
 	const into = pane.dropSlot?._tag === "Into" && pane.dropSlot.folder === folder.id
 	const slotAt = (box: Box) => slotOnFolder(folder, index, fractionOf(box))
+	const header = h.div
+		.class("pinned-folder-header", into && "drop-into")
+		.attr("data-folder-header", folder.id)
+		.draggable({ [FOLDER_DRAG]: folder.id }, { effectAllowed: "move" })
+		.on("dragstart", AppMessage.StartedDraggingFolder({ id: folder.id }))
+		.on("dragend", AppMessage.EndedDragging())
+		.dropTarget({ accepts: [TAB_DRAG, FOLDER_DRAG], dropEffect: "move" })
+		.on("dragover", (box) => AppMessage.DraggedOver({ slot: slotAt(box) }))
+		.on("drop", (box) => droppedOn(box.data, slotAt(box)))
+		.on("contextmenu", ({ x, y }) => AppMessage.RightClickedFolder({ id: folder.id, x, y }), {
+			preventDefault: true,
+		})
+		// Resting on a collapsed folder previews what it holds (`FolderPreview.ts`).
+		.on("mouseenter", AppMessage.EnteredFolderHeader({ id: folder.id }))
+		.on("mouseleave", AppMessage.LeftFolderHeader())
+		.children(FolderHeading(h, folder, pane))
 	return h.li
 		.key(`folder:${folder.id}`)
 		.class(
@@ -132,18 +148,7 @@ function FolderView(
 			pinnedDropClass(pane.dropSlot, folder.parent, index, index === count - 1, folder.id),
 		)
 		.children(
-			h.div
-				.class("pinned-folder-header", into && "drop-into")
-				.draggable({ [FOLDER_DRAG]: folder.id }, { effectAllowed: "move" })
-				.on("dragstart", AppMessage.StartedDraggingFolder({ id: folder.id }))
-				.on("dragend", AppMessage.EndedDragging())
-				.dropTarget({ accepts: [TAB_DRAG, FOLDER_DRAG], dropEffect: "move" })
-				.on("dragover", (box) => AppMessage.DraggedOver({ slot: slotAt(box) }))
-				.on("drop", (box) => droppedOn(box.data, slotAt(box)))
-				.on("contextmenu", ({ x, y }) => AppMessage.RightClickedFolder({ id: folder.id, x, y }), {
-					preventDefault: true,
-				})
-				.children(FolderHeading(h, folder, pane)),
+			pane.hoveredFolder === folder.id ? header.ref(HoveredFolderHeader) : header,
 			// What it holds stays drawn while it is collapsed, folded to nothing, so it opens and closes
 			// in place. Folded, it takes no pointer or keyboard, and none of it glides or takes a drop.
 			h.div

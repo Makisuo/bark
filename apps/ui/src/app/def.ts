@@ -119,6 +119,10 @@ export const AppMessage = UiSchema.TaggedEnum({
 	ClickedBucket: {},
 	ClickedFeedback: {},
 	CompletedMeasureBucket: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
+	EnteredFolderHeader: { id: FolderId },
+	LeftFolderHeader: {},
+	CompletedFolderHoverIntent: {},
+	CompletedMeasureFolderHeader: { id: FolderId, anchor: Schema.NullOr(Rect) },
 	PressedSplitDivider: { id: SplitId, index: Schema.Int },
 	DraggedSplitDivider: { dx: Schema.Finite, room: Schema.Finite },
 	ReleasedSplitDivider: {},
@@ -169,6 +173,8 @@ export const AppModel = Schema.Struct({
 	reloads: Schema.Int,
 	/** Whether the pointer is on the bucket, which peeks at the downloads once it has rested there. */
 	hoveringBucket: Schema.Boolean,
+	/** The Pinned folder whose header the pointer is on, which previews it once it has rested there. */
+	hoveredFolder: Schema.NullOr(FolderId),
 	/**
 	 * The tab just clicked, drawn selected at once rather than a round trip to the shell later, until the
 	 * shell's state selects it too (or it is gone).
@@ -220,3 +226,6 @@ export type H = Component.Helper<typeof AppDef>
 
 /** The downloads' bucket at the sidebar's foot, where the downloads peek out from. */
 export const BucketButton = Html.ref("App.bucket", "button")
+
+/** The header of the folder the pointer is on (`hoveredFolder`), where its preview opens from. */
+export const HoveredFolderHeader = Html.ref("App.folderHeader", "div")

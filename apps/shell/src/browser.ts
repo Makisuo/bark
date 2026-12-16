@@ -3108,6 +3108,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			openOverlay(Overlay.cases.Downloads.make({ anchor: anchor ?? open?.anchor ?? null, expanded }))
 		}
 
+		/**
+		 * Previews the collapsed folder beside the sidebar, its tabs the one last shown first, when nothing
+		 * else is over the page. It takes the keyboard, for its search field.
+		 */
+		const openFolderPreview = (id: FolderId, anchor: Rect) => {
+			if (overlay !== null) return
+			const folder = findFolder(profile.pinnedTree, id)
+			if (folder === undefined || !folder.collapsed) return
+			const held = pinnedTabsOf(folder.children)
+			if (held.length === 0) return
+			const shownAt = (tab: TabId) => tabs.get(tab)?.lastShown ?? 0
+			const order = held.toSorted((a, b) => shownAt(b) - shownAt(a))
+			openOverlay(Overlay.cases.FolderPreview.make({ folder: id, anchor, order }))
+		}
+
 		/** Opens the site controls under their button, when there is a site to control. */
 		const openSiteControls = (anchor: Rect) =>
 			active() === undefined
@@ -5900,6 +5915,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				OpenChromiumImport: openChromiumImport,
 				ImportFromChromium: ({ selection }) => importFromChromium(selection),
 				OpenDownloads: ({ anchor, expanded }) => openDownloads(anchor, expanded),
+				OpenFolderPreview: ({ id, anchor }) => openFolderPreview(id, anchor),
 				OpenDownload: ({ id }) => {
 					closeOverlay()
 					downloads.open(id)

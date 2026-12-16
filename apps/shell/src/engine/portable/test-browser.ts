@@ -202,4 +202,10 @@ export const withBrowser = <E>(
 						),
 					)
 		}
-	}).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.timeout("4 seconds"), Effect.runPromise)
+	}).pipe(
+		Effect.scoped,
+		Effect.provide(NodeServices.layer),
+		// A Rune flow that captures its frames (`BARK_RUNE_CAPTURE`) renders each one natively as it goes.
+		Effect.timeout(process.env.BARK_RUNE_CAPTURE ? "60 seconds" : "4 seconds"),
+		Effect.runPromise,
+	)

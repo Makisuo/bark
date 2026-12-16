@@ -4,6 +4,7 @@
  */
 import { Schema } from "effect"
 import { Boost } from "./boost.ts"
+import { FolderId } from "./folders.ts"
 import { ProfileId } from "./profile.ts"
 import { TabId } from "./tab-id.ts"
 
@@ -99,6 +100,12 @@ export const Overlay = Schema.TaggedUnion({
 	/** The sheet that imports from Chrome and its kind (`BrowserState.chromiumImport` says how far it is). */
 	ChromiumImport: {},
 	Downloads: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
+	/**
+	 * A collapsed Pinned folder's preview, as Arc's: a dark card beside the sidebar, by the folder's header
+	 * at `anchor`, listing every tab the folder holds, in its folders too. `order` is those tabs, the one
+	 * last shown first. It opens on a hover and goes once the pointer has left both the header and it.
+	 */
+	FolderPreview: { folder: FolderId, anchor: Rect, order: Schema.Array(TabId) },
 	/** The profile's Archive (`archive.ts`): its archived and cleared tabs, to search and restore. */
 	Archive: {},
 	/** Every keyboard shortcut, by what it acts on (⌘/), searchable as the Archive is. */

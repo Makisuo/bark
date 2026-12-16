@@ -332,6 +332,8 @@ export const styleTab = ({ tag, has, inside, closest }: Part, recipe: Recipe) =>
 export const dressTab = ({ tag, classes, has, inside, closest, tint, light }: Part, attrs: Attributes) => {
 	const ink = (role: string) => "ink-" + role
 	if (tag === "text" && inside("tab-title")) attrs.fade = "16"
+	// A folder's header says where it is when the pointer comes onto it, for its preview to open beside.
+	if (has("pinned-folder-header")) attrs.anchor = "1"
 	// `.private-note`: `margin-left: auto`.
 	if (has("profile-header-name") && closest("profile-header", 1)?.includes("private")) attrs.grow = "1"
 	if (has("tab-group-name") || has("live-folder-name")) attrs.shrink = "1"

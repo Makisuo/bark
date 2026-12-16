@@ -30,6 +30,8 @@ export const ICON_PICKER_EXIT_MS = 150
 export const THEME_EDITOR_EXIT_MS = 150
 /** `.dl-layer.leaving`: the downloads card's. */
 export const DOWNLOADS_EXIT_MS = 160
+/** `.fp-layer.leaving`: the folder preview's, which fades in 80ms. */
+export const FOLDER_PREVIEW_EXIT_MS = 90
 /** `.toast-layer.leaving`. */
 export const TOAST_EXIT_MS = 160
 /** `.arc-layer.leaving`: the Arc import sheet's, which the Chromium import sheet borrows. */

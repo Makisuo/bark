@@ -3,6 +3,7 @@ import { sheetStyle } from "./Sheets.ts"
 import { pageStyle } from "./SettingsPages.ts"
 import { popoverStyle } from "./Popovers.ts"
 import { cardStyle } from "./Cards.ts"
+import { folderPreviewStyle } from "./FolderPreview.ts"
 import { settingsStyle } from "./Settings.ts"
 import { splitDragStyle } from "./SplitDrag.ts"
 import { welcomeStyle } from "./Welcome.ts"
@@ -80,6 +81,7 @@ export function panelStyle(n: Node, a: Record<string, string>, size: Size, state
 	sheetStyle(n, a, size)
 	popoverStyle(n, a, size, state)
 	cardStyle(n, a, size, state)
+	folderPreviewStyle(n, a, size, state)
 	peekLittleStyle(n, a, size, state)
 	pageStyle(n, a, size)
 	// CSS hands colour and font down the tree. A part keeps what a recipe of its own set and

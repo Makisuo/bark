@@ -93,6 +93,7 @@ const COUNTED = {
 	OpenChromiumImport: true,
 	ImportFromChromium: true,
 	OpenDownloads: true,
+	OpenFolderPreview: true,
 	OpenDownload: true,
 	RevealDownload: true,
 	CancelDownload: true,

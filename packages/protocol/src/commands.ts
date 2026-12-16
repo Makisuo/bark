@@ -244,6 +244,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	 * already are, it closes them. A peek never takes the keyboard from the page.
 	 */
 	OpenDownloads: { anchor: Schema.NullOr(Rect), expanded: Schema.Boolean },
+	/**
+	 * Previews the collapsed folder by its header at `anchor` (`Overlay.FolderPreview`), while nothing else
+	 * is over the page. An open folder, or one with no tabs, has nothing to preview.
+	 */
+	OpenFolderPreview: { id: FolderId, anchor: Rect },
 	/** Opens the downloaded file in its app, and closes the downloads. */
 	OpenDownload: { id: DownloadId },
 	/** Shows the downloaded file in the Finder. */

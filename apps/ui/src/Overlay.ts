@@ -1,7 +1,7 @@
 /**
  * What the overlay's view shows: the shell lays this page over the window, transparent, while
  * `BrowserState.overlay` is set (`apps/shell/src/browser.ts`): the palette, the site controls, the theme
- * editor, a profile's name and icon editor, the plus menu, the browser's own menus (a tab's, a folder's, the site controls' "…"), the Arc import sheet and the one for Chrome and its kind, the Archive, the keyboard shortcuts, the feedback sheet, Settings, the downloads,
+ * editor, a profile's name and icon editor, the plus menu, the browser's own menus (a tab's, a folder's, the site controls' "…"), the Arc import sheet and the one for Chrome and its kind, the Archive, the keyboard shortcuts, the feedback sheet, Settings, the downloads, a collapsed folder's preview,
  * the find bar, the intro, Peek's frame, a site's permission prompt or its request to sign in, the question whether to open a page in WebKit, or the page's edges taking a dragged
  * tab into Split View, and a toast at the page's foot. Each draws itself only while it is the one that is open, so the page under them
  * shows through everywhere else.
@@ -15,6 +15,7 @@ import { Downloads } from "./Downloads.ts"
 import { EnginePrompt } from "./EnginePrompt.ts"
 import { Feedback } from "./Feedback.ts"
 import { FindBar } from "./FindBar.ts"
+import { FolderPreview } from "./FolderPreview.ts"
 import { Intro } from "./Intro.ts"
 import { Menu } from "./Menu.ts"
 import { NewMenu } from "./NewMenu.ts"
@@ -54,6 +55,7 @@ export const Overlay = Html.component({
 				Feedback(h, {}),
 				Settings(h, {}),
 				Downloads(h, {}),
+				FolderPreview(h, {}),
 				FindBar(h, {}),
 				Intro(h, {}),
 				Peek(h, {}),

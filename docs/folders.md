@@ -18,6 +18,23 @@ Folder**. A folder's menu has Rename, Collapse or Expand, New Folder Inside, **R
 (its tabs and folders take its place) and **Delete Folder and Its Tabs**. Pinning a tab with ⌘D puts it at
 the end of Pinned, outside any folder.
 
+### Previewing a collapsed folder
+
+Rest the pointer on a collapsed folder's row for 0.45 s and, as in Arc, a dark card fades in beside the
+sidebar (90 ms, growing from 85% about the row): every tab the folder holds, those in its folders too, the
+one shown most recently first, under a search field that already has the keyboard. Typing narrows the rows
+by title or address ("No tabs matching that search 🤔" when none match). The first row is lit; the arrows
+move the light, and Enter or a click opens that tab. Escape, a press outside, or the pointer leaving both
+the row and the card closes it, and a click on the row under it opens the folder. An open folder, or one
+with nothing in it, has no preview. Passing over a row on the way elsewhere shows nothing.
+
+The card is 240 points wide, 4 right of the sidebar, centred on the folder's row and kept 18 inside the
+window. It is 53 points plus 45 a row tall, up to 320, past which its rows scroll
+(`apps/ui/src/folder-preview.ts`). The sidebar sends `OpenFolderPreview` with the row's place once the
+pointer has rested there; the shell orders the folder's tabs by when each was last shown and opens the
+`FolderPreview` overlay (`apps/ui/src/FolderPreview.ts`), which draws the card and stands in for the row
+under it.
+
 The shell keeps each profile's Pinned section as a tree (`packages/browser-state/src/pinned.ts`); the sidebar's flat
 order of tabs follows it, and the UI gets each Pinned tab's folder and each folder's place among its
 parent's children, and builds the tree back (`apps/ui/src/pinned.ts`). Folders are saved with the Pinned
