@@ -1,5 +1,5 @@
 /**
- * One drag of the sidebar's edge, as Arc 1.17x runs it (measured by Cra on an offline Arc, issue #287):
+ * One drag of the sidebar's edge, as Arc 1.17x runs it (measured on an offline Arc):
  *
  * - The width is the start width plus the drag, rounded, so the edge stays under the pointer, held within
  *   164–500.

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 import { type ResizeOutcome, startResize, stepResize } from "./sidebar-resize.ts"
 
 /**
- * A drag of the sidebar's edge through `widths`, one reading every `interval` ms, against Arc's as Cra read
- * it step by step from an offline Arc (issue #287). Each step moves 1–14 points, so 100 ms apart is slow.
+ * A drag of the sidebar's edge through `widths`, one reading every `interval` ms, against Arc's as read
+ * step by step from an offline Arc. Each step moves 1–14 points, so 100 ms apart is slow.
  */
 const trace = (from: number, widths: ReadonlyArray<number>, interval = 1000) => {
 	let resize = startResize(from, 0)

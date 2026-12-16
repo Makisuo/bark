@@ -3,7 +3,7 @@ import { Match, Schema } from "effect"
 
 /** The sidebar's width in CSS pixels until the user resizes it: the active tab sits to its right. */
 export const SIDEBAR_WIDTH = 260
-/** Arc's range for a drag of the sidebar's edge (Arc 1.17x, read by Cra from its binary). */
+/** Arc's range for a drag of the sidebar's edge (Arc 1.17x, read from its binary). */
 export const SIDEBAR_MIN_WIDTH = 164
 export const SIDEBAR_MAX_WIDTH = 500
 /**
