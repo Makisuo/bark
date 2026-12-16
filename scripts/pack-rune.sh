@@ -31,6 +31,8 @@
 #                                    the USB security key helper, widget.js, the intro's sound and grain.
 #   Contents/Resources/dock-icons/   the app icons' pictures for the Dock; Resources/bark, the command line
 #                                    tool; Bark.icns and Assets.car, the app's icon.
+#   Contents/Resources/NOTICE-blocking.md
+#                                    the licences and attribution of the blocking lists the app carries.
 #
 # With EVS_ACCOUNT_NAME and EVS_PASSWD (a castlabs EVS account, docs/releasing.md) it first VMP-signs
 # Chromium for Widevine, with castlabs' Python client (python3). Signs with BARK_SIGN_IDENTITY, or the
@@ -202,6 +204,7 @@ cp -R $DIST/dock-icons $C/Resources/dock-icons
 cp $WORK/cli/bark $C/Resources/bark
 ! cmp -s $C/MacOS/Bark $C/Resources/bark || { echo "the launcher is the command line tool" >&2; exit 1; }
 cp $WORK/icon/Bark.icns $WORK/icon/Assets.car $C/Resources/
+cp apps/shell/src/blocking/NOTICE.md $C/Resources/NOTICE-blocking.md
 # Nothing in the app may name a file on the Mac that built it. (The helpers are one file, checked once:
 # otool takes "bark-rune Helper (GPU)" for a member of an archive.)
 for binary in $C/MacOS/* $C/Frameworks/*.dylib "$C/Frameworks/bark-rune Helper.app/Contents/MacOS/bark-rune Helper"; do

@@ -470,6 +470,7 @@ dependencies = [
  "bark-desktop",
  "base64 0.22.1",
  "cef",
+ "regex",
  "serde_json",
  "sha2",
 ]

@@ -6,8 +6,8 @@ trackers turns it off for every site, and a site's controls pause it for that si
 
 ## What it blocks
 
-A request is blocked when its host, or a domain above it, is on a list, unless an exception (`@@||host^`)
-allows it. Pages always load: only what a page asks for from another site is blocked. A request to a
+A request is blocked when its host, or a domain above it, is on a list, unless an exception allows it.
+Pages always load: only what a page asks for from another site is blocked. A request to a
 listed domain from a page under the same listed domain is the site's own and loads. So `ads.example` can
 use its own scripts while every other site is stopped from loading them (`verdictOf` in
 `blocking/filters.ts`).
@@ -16,51 +16,84 @@ Bark ships one list in the app (`blocking/bundled-list.ts`): about 22,500 domain
 [AdAway's hosts file](https://github.com/AdAway/adaway.github.io) and
 [Anudeep's ad servers](https://github.com/anudeepND/blacklist). Both are pinned to a commit, and
 `bun scripts/blocklist.ts` makes the file again. Their licences and attribution are in
-`apps/shell/src/blocking/NOTICE.md`. The bundled list is domains only, so it gives pages no script.
+`apps/shell/src/blocking/NOTICE.md`, which the app carries as `Resources/NOTICE-blocking.md`. The
+bundled list is domains only, so it gives pages no script.
 
 Settings ▸ Privacy can also download larger lists from their publishers: EasyList, EasyPrivacy,
 uBlock filters and uBlock filters – Quick fixes (`blocking/subscriptions.ts`). Each is off until turned on,
 and turning one on downloads it. Bark downloads a list again when its copy is a day old at launch (ten
 seconds after), or a week old while it runs, checking every six hours. **Update Now** downloads them all
-at once. A list that cannot be downloaded keeps the copy Bark has, and Settings says so. Copies are kept
+at once. A download goes over HTTPS only, at every redirect, and stops at 20 MB. It is taken only if it
+reads as a list: not a web page, with at least one rule, and with a list's header (`[Adblock …]` or
+`! Title:`) or 1,000 rules. A list that cannot be downloaded, or whose download is no list, keeps the copy
+Bark has, and Settings says it failed. Copies are read after launch, off its way. Copies are kept
 in `content-blocking/lists/` in the app's data, and the settings are in `content-blocking.json`.
 
 The parser (`parseFilterList`) reads hosts files, plain domain lists, and Adblock Plus and uBlock Origin
 filters:
 
-- `||host^` and `||host^$third-party` block, and `@@||host^` allows.
+- `||host^` and `||host^$third-party` block, and `@@||host^` allows. A file-like name in a hosts file
+  (`_chartbeat.js`) is no domain and is skipped.
+- `@@` exceptions with an address pattern (`@@||host/path^`, `*`, `|`), with `$domain=` naming the
+  sites they hold on (`~site` for one they don't), let those requests through. Type and party options
+  (`$script`, `$third-party`, …) are ignored, so an exception holds for every kind of request. An exception
+  with an option Bark does not know (`$csp`, `$removeparam`, …) or a regular expression is skipped, so it
+  lets nothing through that its authors did not mean.
+- `@@||site^$document` exempts the site's pages from everything; `$elemhide` from hiding, and
+  `$generichide` from the rules for every site.
 - `##selector` hides elements, everywhere or on the sites named before it. `#@#` shows them again on a
   site, or everywhere when it names none, overriding a site's own `##` for the same selector.
 - `##+js(name, …)` runs a scriptlet.
 - `#?#`, `:has-text(…)`, `:upward(…)`, `:matches-css(…)`, `:xpath(…)`, `:remove()` and `:style(…)` are
   procedural rules. `:style` gives the element the rule's declarations instead of hiding it, and several rules on one
   element all apply. A rule whose selector the engine cannot read is skipped alone.
-- `!#if` blocks, with `!#else`, `!`, `&&`, `||` and brackets, are read as uBlock Origin reads them on
-  desktop Chromium: `env_chromium`, `ext_ublock` and `cap_user_stylesheet` hold, and nothing else does.
+- `!#if` blocks, with `!#else`, `!`, `&&`, `||` and brackets, are read for each engine as uBlock Origin
+  reads them there: `env_chromium` holds on Chromium and `env_safari` on WebKit, with `ext_ublock` and
+  `cap_user_stylesheet` on both, and nothing else does. A hiding rule or scriptlet that only one engine
+  reads goes to that engine's pages alone. Network rules are read as on Chromium, for both.
+- `:has-text(…)` and other procedural steps need a selector before them (`.card:has-text(…)`); a bare one
+  would test every element and is skipped.
 - A hosts file's `## Heading` and `#### ####` lines are comments; `###id` hides an id.
 
-Rules it cannot honour (path patterns, most `$` options, regular expressions) are skipped and counted.
+Rules it cannot honour (blocking path patterns, most `$` options, regular expressions) are skipped and
+counted.
 
 ## How each engine blocks
 
 The shell gives the engine the merged rules (`Engine.setContentRules`): the blocked and allowed domains,
-the hosts where blocking is paused, and the script every page runs at the start. It does this at launch and
-again on every change.
+the exceptions, the sites each profile paused, and the two scripts pages run at the start. It does this at
+launch and again on every change. When only the paused sites changed, it sends those alone
+(`blockingPaused`), so no list or script is sent, compiled or added again.
 
-- **Chromium.** The crate checks each request in CEF's resource request handler (`OnBeforeResourceLoad`,
-  `native/chromium/src/blocking.rs`), with the same rules as `verdictOf`, and cancels it. It skips main
-  frames, so a page itself is never blocked. It tells the shell of each blocked request (`Blocked`), so
-  the site's controls count them. It needs no patch to CEF.
+- **Chromium.** Each profile's request context has a handler (`BarkContext` in `native/chromium/src/lib.rs`)
+  that the crate checks every request in, a page's and a Service Worker's or shared worker's alike, with
+  the same rules as `verdictOf` (`native/chromium/src/blocking.rs`). It cancels a blocked request before it
+  leaves (`OnBeforeResourceLoad`), and sends a redirect to a blocked address nowhere
+  (`OnResourceRedirect`). A worker's request is judged by the worker's origin. It skips main frames, so a
+  page itself is never blocked, and a browser extension's own pages. It tells the shell of each request a
+  page had blocked (`Blocked`), so the site's controls count them. It needs no patch to CEF.
 - **WebKit.** The shell compiles the rules into `WKContentRuleList` JSON (`engine/webkit/content-rules.ts`). Each
   list has at most 70,000 rules, and every split list ends with all the exceptions
   (`ignore-previous-rules`). Each list is named by a hash of its rules and kept compiled in WebKit's own
   store, so Bark compiles a list once and looks it up at each launch after. Lists no longer used are
-  removed. A page whose site is paused gets no lists. WebKit does not say what a content blocker stopped,
-  so a WebKit site's controls say blocking is on without a count.
+  removed. Exceptions with a pattern become `ignore-previous-rules` with `if-domain` or `unless-domain`.
+  A page whose site is paused in its tab's profile gets no lists and no scripts. WebKit does not say what
+  a content blocker stopped, so a WebKit site's controls say blocking is on without a count.
 
-Cosmetic rules, scriptlets and procedural rules run in one script that both engines add to every frame
-from the start of the document (`blocking/page-script.ts`). A frame whose own site or top site is paused does nothing. With only the bundled
-list there are no such rules, and pages are given no script.
+Cosmetic rules, scriptlets and procedural rules run in two scripts that both engines add to every frame
+from the start of the document (`blocking/page-script.ts`):
+
+- **Scriptlets** run in the page's own world, as they change what its scripts see. The script carries
+  only the sites that have scriptlets, and runs those of the frame's own site.
+- **Hiding and procedural rules** run in a world of Bark's (a `WKContentWorld` on WebKit, a DevTools
+  `worldName` on Chromium), so the page's scripts cannot read its rules. The rules for every site are one
+  stylesheet, made once per document; a site's own come from an index looked up by host, so a frame reads
+  only its own.
+
+Neither script carries the sites paused: an engine gives a paused site's pages no scripts. On WebKit Bark
+takes out only its own scripts when they change, so a browser extension's content scripts stay
+(`_removeUserScript:`, or every script and then Bark's own again where WebKit has no such call). With only
+the bundled list there are no such rules, and pages are given no script.
 
 The scriptlets it knows:
 
@@ -88,6 +121,13 @@ Types scriptlets and `replace-node-text` are not ported.
   tracker subdomain of the page's own site (`metrics.news.example` on `www.news.example`) is blocked on
   Chromium and loads on WebKit.
 - **Popup windows.** A WebKit popup window keeps the lists its opener had when it opened.
+- **WebSockets.** Neither engine's check covers a WebSocket (`ws:`, `wss:`): CEF asks the request handler
+  nothing of one, and the WebKit lists do not name the scheme.
+- **What a page can see.** The hiding stylesheet is adopted into the document (`adoptedStyleSheets`), so
+  the page can see that a sheet is there and what it hides, though not the rules for other sites.
+- **A site.** A pause covers the site's registrable domain and its subdomains, as Bark guesses it without
+  the public suffix list (`siteOf` in `link-sites.ts`): `news.example.co.uk` is right, but a host under a
+  suffix it does not know pauses on its last two labels.
 - **A new Chromium tab's first page.** Chromium adds the page script over DevTools, which answers only once
   the tab's first page has a renderer. So on that first page the script runs as soon as it is added, after
   the page's own first scripts: hiding, procedural rules and `set-constant` still apply, but scriptlets that
@@ -98,7 +138,8 @@ Types scriptlets and `replace-node-text` are not ported.
 
 While blocking is on, the site's controls have **Block trackers** first under Settings. On Chromium it
 counts what the tab's page blocked; the count starts again when the tab goes to a new document. Turning it
-off pauses blocking on the site's host for every tab, and keeps that in `content-blocking.json`. The page
+off pauses blocking on the site, its subdomains with it, for every tab in the profile. A profile's pauses
+are kept in `content-blocking.json`; a Private window's are kept in memory alone and go when it does. The page
 then loads again, so what was blocked loads. Turning it on again blocks it again.
 
 ## Checks
@@ -106,14 +147,17 @@ then loads again, so what was blocked loads. Turning it on again blocks it again
 - `blocking/filters.test.ts`, `engine/webkit/content-rules.test.ts` and `blocking/subscriptions.test.ts` test the parser, the
   matcher, the WebKit lists and when lists are due.
 - `blocking/content-blocking.test.ts` runs the browser on the memory engine. It covers the rules Chromium
-  is given, the count per tab, pausing a site, and turning blocking and a downloaded list on and off.
-- `cargo test blocking` in `native/chromium` checks that the crate decides as the shell does.
+  is given, the count per tab, pausing a site per profile (a Private one's never written), a download that
+  is no list, and turning blocking and a downloaded list on and off.
+- `cargo test blocking` in `native/chromium` checks that the crate decides as the shell does, exceptions
+  and per-profile pauses included. CI runs it (`rune.yaml`).
 - The Play tests `SiteControls.play.test.ts` and `SettingsJourneys.play.test.ts` cover the site toggle and
   its count, and Settings ▸ Privacy.
 - The smoke run (`BARK_RUNE_INPUT=offscreen bun run dev --smoke`) checks it on each engine's real pages.
   The check site's blocking page, on `bark-blocking.localhost`, loads a script from `bark-tracker.localhost`.
   A smoke run adds that host to the list, with one page rule of each kind for the page's own site
   (`TRIAL_RULES` in `blocking/content-blocking.ts`). The page reports what came of its elements and scripts
-  (`BLOCKING_PAGE_RESULTS` in `engine/trial/check.ts`). With blocking on, the script is blocked and the page
-  rules apply. With the site paused, both load as written. Resuming blocks them again
+  (`BLOCKING_PAGE_RESULTS` in `engine/trial/check.ts`). It also loads a script through a redirect to the
+  tracker, and its Service Worker fetches the tracker. With blocking on, the scripts and the fetch are
+  blocked and the page rules apply. With the site paused, both load as written. Resuming blocks them again
   (`checkContentBlocking` in `engine/trial/pages.ts`).

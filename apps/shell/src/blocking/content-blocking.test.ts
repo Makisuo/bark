@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { Deferred, Effect, Layer, Option } from "effect"
 import type { memoryEngine } from "../engine/portable/memory.ts"
@@ -9,17 +11,25 @@ const until = (ready: () => boolean) =>
 		while (!ready()) yield* Effect.sleep(1)
 	})
 
-/** The last rules the shell gave the engine's pages. */
+/** A list as its authors publish it: a header, then its rules. */
+const listOf = (...rules: ReadonlyArray<string>) => ["! Title: A list", ...rules, ""].join("\n")
+
+/**
+ * The last rules the shell gave the engine's pages, with the sites paused in every profile: the last
+ * `blocking`, or a `blockingPaused` after it, which changes the paused sites alone.
+ */
 const rulesIn = (pages: ReturnType<typeof memoryEngine>) => {
 	const last = pages.commands.findLast((each) => each.op === "blocking")
-	return last === undefined
-		? undefined
-		: {
-				// SAFETY: the shell sends each list as an array of host names (`ContentRules`).
-				blocked: new Set(last.blocked as ReadonlyArray<string>),
-				// SAFETY: as above.
-				paused: last.paused as ReadonlyArray<string>,
-			}
+	if (last === undefined) return undefined
+	const pause = pages.commands.findLast((each) => each.op === "blocking" || each.op === "blockingPaused")
+	// SAFETY: the shell sends the paused sites by profile, each an array of sites (`ContentRules`).
+	const paused = (pause ?? last).paused as Readonly<Record<string, ReadonlyArray<string>>>
+	return {
+		// SAFETY: the shell sends each list as an array of host names (`ContentRules`).
+		blocked: new Set(last.blocked as ReadonlyArray<string>),
+		paused: Object.values(paused).flat(),
+		byProfile: paused,
+	}
 }
 
 describe("content blocking", () => {
@@ -89,7 +99,7 @@ describe("content blocking", () => {
 				engines: ["Chromium"],
 				runtime: memoryBrowser({
 					blockingLists: Layer.succeed(BlockingLists, {
-						fetch: () => Effect.succeedSome("! a list\n||tracker.example^\n"),
+						fetch: () => Effect.succeedSome(listOf("||tracker.example^")),
 					}),
 				}),
 			},
@@ -134,7 +144,7 @@ describe("content blocking", () => {
 				runtime: memoryBrowser({
 					blockingLists: Layer.succeed(BlockingLists, {
 						fetch: () =>
-							online ? Effect.succeedSome("||tracker.example^\n") : Effect.succeedNone,
+							online ? Effect.succeedSome(listOf("||tracker.example^")) : Effect.succeedNone,
 					}),
 				}),
 			},
@@ -179,9 +189,76 @@ describe("content blocking", () => {
 					blockingLists: Layer.succeed(BlockingLists, {
 						fetch: (url) =>
 							url.includes("easylist.txt")
-								? Effect.as(Deferred.await(held), Option.some("||easylist.example^\n"))
-								: Effect.succeedSome("||easyprivacy.example^\n"),
+								? Effect.as(Deferred.await(held), Option.some(listOf("||easylist.example^")))
+								: Effect.succeedSome(listOf("||easyprivacy.example^")),
 					}),
+				}),
+			},
+		)
+	})
+
+	it("pauses a site in one profile, with its subdomains, and keeps a Private window's pause out of the file", () =>
+		withBrowser(
+			(browser, _memory, _engine, _root, desktop, chromium) =>
+				Effect.gen(function* () {
+					const file = join(desktop.path("userData"), "content-blocking.json")
+					const saved = () => (existsSync(file) ? readFileSync(file, "utf8") : "")
+					yield* until(() => rulesIn(chromium) !== undefined)
+					const id = browser.openTab("https://www.news.example/story", true, "Today")
+					yield* until(() => browser.contentsOf(id)?.url() === "https://www.news.example/story")
+					browser.run({ _tag: "ToggleSiteBlocking" })
+					yield* until(() => rulesIn(chromium)?.paused.includes("news.example") === true)
+					yield* until(() => saved().includes("news.example"))
+					const [regular] = Object.keys(rulesIn(chromium)?.byProfile ?? {})
+
+					browser.runUserAction("NewPrivateProfile", "Ui")
+					yield* until(() => browser.privateOnScreen())
+					// A Private tab's page is not the test's to see: its site is.
+					browser.openTab("https://live.news.example/", true, "Today")
+					yield* until(() => browser.state().site?.blocking?.host === "live.news.example")
+					// The other profile's pause is not this one's.
+					expect(browser.state().site?.blocking?.on).toBe(true)
+					browser.run({ _tag: "ToggleSiteBlocking" })
+					yield* until(() => Object.keys(rulesIn(chromium)?.byProfile ?? {}).length === 2)
+					expect(browser.state().site?.blocking?.on).toBe(false)
+					const privateId = Object.keys(rulesIn(chromium)?.byProfile ?? {}).find(
+						(each) => each !== regular,
+					)
+					expect(rulesIn(chromium)?.byProfile[privateId ?? ""]).toEqual(["news.example"])
+					// Only a pause-only update went to the pages: no list or script again.
+					expect(chromium.commands.at(-1)?.op).not.toBe("blocking")
+					yield* Effect.sleep(50)
+					expect(saved()).not.toContain(privateId ?? "missing")
+				}),
+			{ engines: ["Chromium"] },
+		))
+
+	it("keeps a list's copy when a download is no list, and shows it failed", () => {
+		let text = listOf("||tracker.example^")
+		return withBrowser(
+			(browser, _memory, _engine, _root, _desktop, chromium) =>
+				Effect.gen(function* () {
+					const easyList = () =>
+						browser.state().contentBlocking.subscriptions.find((each) => each.id === "easylist")
+					browser.run({ _tag: "SetBlockingList", id: "easylist", enabled: true })
+					yield* until(() => easyList()?.rules === 1 && !browser.state().contentBlocking.updating)
+					// A captive portal's page, then a list without its header that is too short to be one.
+					for (const wrong of ["<!doctype html><title>Sign in</title>", "||other.example^\n"]) {
+						text = wrong
+						browser.run({ _tag: "UpdateBlockingLists" })
+						yield* until(() => easyList()?.failed === true)
+						expect(easyList()).toMatchObject({ rules: 1 })
+						expect(rulesIn(chromium)?.blocked.has("tracker.example")).toBe(true)
+						expect(rulesIn(chromium)?.blocked.has("other.example")).toBe(false)
+						text = listOf("||tracker.example^")
+						browser.run({ _tag: "UpdateBlockingLists" })
+						yield* until(() => easyList()?.failed === false)
+					}
+				}),
+			{
+				engines: ["Chromium"],
+				runtime: memoryBrowser({
+					blockingLists: Layer.succeed(BlockingLists, { fetch: () => Effect.succeedSome(text) }),
 				}),
 			},
 		)

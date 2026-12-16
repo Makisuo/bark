@@ -100,13 +100,17 @@ const formFile = (body: string) => {
 }
 /**
  * The check site's page for Bark's ad and tracker blocking (`checkContentBlocking`): it loads a script from
- * `tracker`, a host on the list a smoke run blocks (`TRIAL_TRACKER`), served by the check site itself. The
- * script says it ran, and the page says when the script loaded or failed.
+ * `tracker`, a host on the list a smoke run blocks (`TRIAL_TRACKER`), served by the check site itself, and
+ * another through `redirect`, an address on its own site that sends it on to the tracker. Its Service
+ * Worker (`worker`) fetches the tracker too, a request no page makes. Each says whether it loaded.
  */
 export const CHECK_BLOCKING = {
 	page: "/blocking",
 	host: TRIAL_SITE,
 	tracker: "/tracker.js",
+	redirect: "/blocking-redirect.js",
+	redirected: "/tracker-redirected.js",
+	worker: "/blocking-worker.js",
 	heading: "Blocking",
 } as const
 
@@ -158,6 +162,19 @@ const blockingPage = (
 ) => `<title>${CHECK_BLOCKING.heading}</title><h1>${CHECK_BLOCKING.heading}</h1>
 <script>window.barkTracker="waiting";window.barkFlag={on:true}</script>
 <script src="${tracker}" onerror="window.barkTracker='failed'"></script>
+<script>window.barkRedirect="waiting"</script>
+<script src="${CHECK_BLOCKING.redirect}" onerror="window.barkRedirect='failed'"></script>
+<script>
+window.barkWorker = "waiting"
+if (!("serviceWorker" in navigator)) window.barkWorker = "none"
+else navigator.serviceWorker.register("${CHECK_BLOCKING.worker}").then(() => navigator.serviceWorker.ready)
+	.then((registration) => new Promise((done) => {
+		const channel = new MessageChannel()
+		channel.port1.onmessage = (event) => done(event.data)
+		registration.active.postMessage("${tracker}", [channel.port2])
+	}))
+	.then((said) => { window.barkWorker = said }, (error) => { window.barkWorker = "none " + error.name })
+</script>
 <div class="bark-ad">ad</div><div class="bark-kept">kept</div><div class="bark-everywhere">everywhere</div>
 <div class="bark-card" id="bark-sponsored">Sponsored</div><div class="bark-card" id="bark-news">News</div>
 <div class="bark-wide">wide</div><p id="bark-x">x</p><div class="bark-site-kept">kept on the site</div>
@@ -295,8 +312,38 @@ export const serveCheck = (smoke: boolean) => {
 			return
 		}
 		if (request.url === CHECK_BLOCKING.tracker) {
-			response.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" })
+			response.writeHead(200, {
+				"Content-Type": "text/javascript",
+				"Cache-Control": "no-store",
+				"Access-Control-Allow-Origin": "*",
+			})
 			response.end(`window.barkTracker="loaded"`)
+			return
+		}
+		if (request.url === CHECK_BLOCKING.redirect) {
+			response.writeHead(302, {
+				Location: `http://${TRIAL_TRACKER}:${port}${CHECK_BLOCKING.redirected}`,
+				"Cache-Control": "no-store",
+			})
+			response.end()
+			return
+		}
+		if (request.url === CHECK_BLOCKING.redirected) {
+			response.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" })
+			response.end(`window.barkRedirect="loaded"`)
+			return
+		}
+		if (request.url === CHECK_BLOCKING.worker) {
+			response.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" })
+			// Asked for an address, it says whether a fetch of it came back.
+			response.end(`self.addEventListener("install", () => self.skipWaiting())
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()))
+self.addEventListener("message", (event) => {
+	fetch(event.data, { cache: "no-store" }).then(
+		() => event.ports[0].postMessage("loaded"),
+		() => event.ports[0].postMessage("failed"),
+	)
+})`)
 			return
 		}
 		if (request.url === CHECK_LINK.path) {

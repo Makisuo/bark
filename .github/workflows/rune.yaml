@@ -73,6 +73,8 @@ jobs:
               run: bun run lab:extensions --test-only
             - name: Rust tests
               run: cargo test --release --locked --target-dir apps/shell/dist/rune --manifest-path apps/ui/native/rune/Cargo.toml
+            - name: Chromium blocking matches the shell's
+              run: cargo test --release --locked --target-dir apps/shell/dist/rune --manifest-path apps/shell/native/chromium/Cargo.toml blocking
             - name: Gestures
               run: bun apps/ui/src/rune/gestures.ts
             - name: Widgets

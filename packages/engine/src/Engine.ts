@@ -977,15 +977,32 @@ export interface ProcessGone {
 }
 
 /**
+ * An exception that lets a request through by its address, on the pages of the sites it names: `pattern`
+ * as filter lists write it (`||` a host and its subdomains, `|` an end, `*`, `^`), "" for every address.
+ */
+export interface ContentException {
+	readonly pattern: string
+	/** The sites, with their subdomains, whose pages it holds on; none for every site. */
+	readonly domains: ReadonlyArray<string>
+	readonly notDomains: ReadonlyArray<string>
+}
+
+/**
  * What Bark's ad and tracker blocking asks of an engine's pages, every session's (`docs/content-blocking.md`):
- * the domains whose requests are blocked and those let through whatever blocks them, the sites paused, and
- * the script every frame runs before the page's own (hiding, scriptlets), or "" for none. Off, all are empty.
+ * the domains whose requests are blocked, those let through whatever blocks them and the addresses
+ * exceptions let through; each profile's paused sites (with their subdomains), whose pages the engine
+ * neither blocks nor gives the scripts; and the two scripts every frame runs before the page's own, or ""
+ * for none: the scriptlets, in the page's world, and hiding, in a world of the engine's own. Off, all are
+ * empty.
  */
 export interface ContentRules {
 	readonly blocked: ReadonlyArray<string>
 	readonly allowed: ReadonlyArray<string>
-	readonly paused: ReadonlyArray<string>
-	readonly script: string
+	readonly exceptions: ReadonlyArray<ContentException>
+	/** Paused sites, by profile id. */
+	readonly paused: Readonly<Record<string, ReadonlyArray<string>>>
+	readonly pageScript: string
+	readonly isolatedScript: string
 }
 
 export interface EngineDefinition {

@@ -970,9 +970,9 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 	})
 	const blocking = browser.contentsOf(id)
 	if (blocking === undefined) return yield* Effect.die("The blocking page has no tab")
-	/** What became of the page's tracker script, once the page knows. */
-	const tracker = (what: string) =>
-		blocking.run("window.barkTracker").pipe(
+	/** What became of the page's tracker script (or the one it was redirected to), once the page knows. */
+	const tracker = (what: string, name = "barkTracker") =>
+		blocking.run(`window.${name}`).pipe(
 			Effect.repeat({
 				schedule: Schedule.spaced(50),
 				until: (each) => each === "loaded" || each === "failed",
@@ -1004,8 +1004,32 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 				)
 		})
 	const site = () => browser.state().site?.blocking
+	/** Its Service Worker's fetch of the tracker, which no page makes: "none" where it has no worker. */
+	const worker = (what: string) =>
+		blocking.run("window.barkWorker").pipe(
+			Effect.repeat({ schedule: Schedule.spaced(50), until: (each) => each !== "waiting" }),
+			Effect.timeout("10 seconds"),
+			Effect.tapError(() => Effect.sync(() => console.error("Timed out waiting for", what))),
+			Effect.map(String),
+		)
+	/** The redirected script and the worker's fetch: both blocked with blocking on, both loaded paused. */
+	const others = (on: boolean) =>
+		Effect.gen(function* () {
+			const want = on ? "failed" : "loaded"
+			const redirected = yield* tracker("the redirected tracker", "barkRedirect")
+			if (redirected !== want)
+				return yield* Effect.die(
+					`A script redirected to the tracker ${String(redirected)}, not ${want}`,
+				)
+			const fetched = yield* worker("the Service Worker's fetch")
+			if (fetched.startsWith("none")) console.log("No Service Worker here:", fetched)
+			else if (fetched !== want)
+				return yield* Effect.die(`The Service Worker's fetch of the tracker ${fetched}, not ${want}`)
+		})
 	if ((yield* tracker("the blocked tracker")) !== "failed")
 		return yield* Effect.die("The tracker loaded with blocking on")
+	yield* others(true)
+	console.log("A redirect to the tracker and a Service Worker's fetch of it were blocked too")
 	yield* pageIs("On", false)
 	console.log("Hiding, scriptlets and procedural rules applied to the page")
 	if (site()?.counted === true) yield* until("the count", () => (site()?.blocked ?? 0) >= 1)
@@ -1013,13 +1037,16 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 
 	// The page's document before the toggle is marked, so only the reloaded page's answer counts.
 	const toggle = Effect.andThen(
-		blocking.run(`window.barkTracker="before";window.barkPage=undefined`),
+		blocking.run(
+			`window.barkTracker="before";window.barkRedirect="before";window.barkWorker="waiting";window.barkPage=undefined`,
+		),
 		Effect.sync(() => browser.run({ _tag: "ToggleSiteBlocking" })),
 	)
 	yield* toggle
 	yield* until("blocking to pause", () => site()?.on === false)
 	if ((yield* tracker("the tracker with blocking paused")) !== "loaded")
 		return yield* Effect.die("The tracker did not load with blocking paused on the site")
+	yield* others(false)
 	yield* pageIs("Paused")
 	console.log("With blocking paused on the site, the tracker loaded and the page's rules did not apply")
 
@@ -1027,6 +1054,7 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 	yield* until("blocking to resume", () => site()?.on === true)
 	if ((yield* tracker("the tracker blocked again")) !== "failed")
 		return yield* Effect.die("The tracker loaded after blocking resumed on the site")
+	yield* others(true)
 	yield* pageIs("On")
 	browser.run(ShellCommand.cases.CloseTab.make({ id }))
 	browser.run(ShellCommand.cases.SelectTab.make({ id: home }))

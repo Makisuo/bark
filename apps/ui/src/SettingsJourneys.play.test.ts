@@ -517,7 +517,7 @@ it("turns ad and tracker blocking off and on and downloads an optional list from
 					fetch: (url) =>
 						Effect.sync(() => {
 							fetched.push(url)
-							return Option.some("||tracker.example^\n||pixel.example^\n")
+							return Option.some("! Title: A list\n||tracker.example^\n||pixel.example^\n")
 						}),
 				}),
 			},

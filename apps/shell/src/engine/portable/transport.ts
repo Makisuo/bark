@@ -102,6 +102,8 @@ type PageCommand =
 	 * gives the fields). Sent again with everything whenever anything of it changes.
 	 */
 	| ({ op: "blocking"; id: 0 } & Readonly<Record<string, unknown>>)
+	/** The paused sites alone, by profile, when nothing else of the blocking changed. */
+	| { op: "blockingPaused"; id: 0; paused: Readonly<Record<string, ReadonlyArray<string>>> }
 
 /**
  * What the platform says to the host that draws the browser itself: its windows, the UI's own views, what

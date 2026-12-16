@@ -216,8 +216,27 @@ const portableEngine = (hooks: EngineHooks = {}, secondary = false) =>
 				},
 				() => certificates,
 			)
-			const sendRules = (rules: ContentRules) =>
+			/** The rules the native side last heard in full. */
+			let sent: ContentRules | undefined
+			/**
+			 * The rules for every page; only the paused sites when they alone changed (`ContentBlocking` keeps
+			 * the same lists and scripts), so a pause sends no list or script again.
+			 */
+			const sendRules = (rules: ContentRules) => {
+				const pausedAlone =
+					sent !== undefined &&
+					sent.blocked === rules.blocked &&
+					sent.allowed === rules.allowed &&
+					sent.exceptions === rules.exceptions &&
+					sent.pageScript === rules.pageScript &&
+					sent.isolatedScript === rules.isolatedScript
+				if (pausedAlone) {
+					transport.send({ op: "blockingPaused", id: 0, paused: rules.paused })
+					return
+				}
+				sent = rules
 				transport.send({ op: "blocking", id: 0, ...(hooks.contentRules?.(rules, root) ?? rules) })
+			}
 			/**
 			 * The blocking rules given before the engine made a page, sent again with its first: a native side
 			 * that starts its engine with its first window may not have heard them.

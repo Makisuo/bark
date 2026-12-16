@@ -223,9 +223,13 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
   private let mediaScript: String?
   /// Bark's isolated world's script (`isolated-page.ts`), given as it is made.
   private let isolatedScript: String?
-  /// The host whose blocking its content-blocker lists are set for (`blockLoads`), and those lists.
+  /// The profile it is in, whose paused sites are its.
+  private let profile: String
+  /// The host whose blocking its content-blocker lists and scripts are set for (`blockLoads`), those
+  /// lists, and those scripts.
   private var blockingHost: String?
   private var blockingLists = [WKContentRuleList]()
+  private var blockingScripts = [WKUserScript]()
   /// Scripts agent control gives its documents (`Agent.swift`), kept when it sets its own again.
   private var addedScripts = [WKUserScript]()
   init(
@@ -233,6 +237,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     _ isolatedScript: String?, _ extensions: Bool
   ) {
     self.id = id
+    self.profile = profile
     self.keyScript = keyScript
     self.mediaScript = mediaScript
     self.isolatedScript = isolatedScript
@@ -282,6 +287,7 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
       config.userContentController.add(self, contentWorld: isolatedWorld, name: "barkIsolated")
     }
     addScripts()
+    blockLoads(nil)
     // Escape closes what Bark lays over the page (Peek, a permission prompt), as it does over Chromium's.
     page.keyDown = { [weak self] event in
       if let self, event.keyCode == 53 { engineLine.emit("KeyDown", self.id, ["key": "Escape"]) }
@@ -341,11 +347,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     }
     watchSound()
   }
-  /// Its documents' scripts from the start, the blocking script as it is now among them. A document
-  /// already loaded keeps the ones it ran.
+  /// Its own documents' scripts from the start, as it is made. A browser extension's content scripts go in
+  /// the same controller (`ExtensionHost`), so it removes none but its blocking scripts after.
   func addScripts() {
     let controller = view.configuration.userContentController
-    controller.removeAllUserScripts()
     if let keyScript {
       controller.addUserScript(
         WKUserScript(source: keyScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -378,30 +383,45 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
           in: isolatedWorld))
     }
     for script in addedScripts { controller.addUserScript(script) }
-    // Hiding and scriptlets (`page-script.ts`), in the page's world, where what they change is.
-    if !Blocking.shared.script.isEmpty {
-      controller.addUserScript(
-        WKUserScript(
-          source: Blocking.shared.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+  }
+  /// Its documents' blocking scripts from the next on (`page-script.ts`): none on a paused site. The
+  /// scriptlets run in the page's world, where what they change is; the hiding in Bark's own, where the
+  /// page sees none of its rules. A document already loaded keeps the ones it ran.
+  private func setBlockingScripts(paused: Bool) {
+    let controller = view.configuration.userContentController
+    let wanted = paused ? [] : Blocking.shared.scripts
+    guard wanted != blockingScripts else { return }
+    let remove = Selector(("_removeUserScript:"))
+    if controller.responds(to: remove) {
+      for script in blockingScripts { controller.perform(remove, with: script) }
+    } else {
+      // No way to take out one script: all go, and its own come back.
+      controller.removeAllUserScripts()
+      addScripts()
     }
+    blockingScripts = wanted
+    for script in wanted { controller.addUserScript(script) }
   }
   /// A script for its documents from the start, beside its own.
   func addScript(_ script: WKUserScript) {
     addedScripts.append(script)
     view.configuration.userContentController.addUserScript(script)
   }
-  /// Sets its content-blocker lists for a page on `host`: none for a site the person paused. Lists
-  /// others gave it (agent control's script host) stay.
+  /// Sets its content-blocker lists and scripts for a page on `host`: none for a site its profile paused,
+  /// or a site under it. Lists others gave it (agent control's script host) stay.
   func blockLoads(_ host: String?) {
     blockingHost = host
+    let paused = host.map { Blocking.shared.isPaused(profile, $0) } == true
+    setBlockingScripts(paused: paused)
     let controller = view.configuration.userContentController
+    let lists = paused ? [] : Blocking.shared.lists
+    guard lists != blockingLists else { return }
     for list in blockingLists { controller.remove(list) }
-    blockingLists = host.map { Blocking.shared.paused.contains($0) } == true ? [] : Blocking.shared.lists
+    blockingLists = lists
     for list in blockingLists { controller.add(list) }
   }
   /// The blocking changed: the lists from now on, and the scripts from the next document.
   func blockingChanged() {
-    addScripts()
     blockLoads(blockingHost ?? view.url?.host?.lowercased())
   }
   func answerKey(_ serial: Int? = nil, _ value: String = "null") {
@@ -697,22 +717,57 @@ var pages = [Int: Tab]()
 
 /// Bark's ad and tracker blocking on WebKit's pages (`docs/content-blocking.md`): the shell's content-
 /// blocker lists, compiled once and kept by WebKit between launches under their identifiers, the sites
-/// paused, and the script every frame runs from the start.
+/// paused in each profile, and the scripts every frame runs from the start.
 final class Blocking {
   static let shared = Blocking()
   private(set) var lists = [WKContentRuleList]()
-  private(set) var paused = Set<String>()
-  private(set) var script = ""
+  /// The sites paused, by profile.
+  private var paused = [String: Set<String>]()
+  private(set) var scripts = [WKUserScript]()
+  /// The world the hiding script runs in, apart from the page's own scripts.
+  private let world = WKContentWorld.world(name: "Bark blocking")
   /// Each `blocking` command, so a slower compile of an older one never replaces a newer one's lists.
   private var generation = 0
   private let prefix = "bark-blocking-"
 
+  /// Whether the profile paused blocking on `host`, or a site it is under.
+  func isPaused(_ profile: String, _ host: String) -> Bool {
+    guard let sites = paused[profile] else { return false }
+    var at = Substring(host.lowercased())
+    while true {
+      if sites.contains(String(at)) { return true }
+      guard let dot = at.firstIndex(of: ".") else { return false }
+      at = at[at.index(after: dot)...]
+    }
+  }
+
+  private func readPaused(_ cmd: Object) {
+    let byProfile = cmd["paused"] as? [String: [String]] ?? [:]
+    paused = byProfile.mapValues { Set($0.map { $0.lowercased() }) }
+  }
+
+  /// The sites paused changed, and nothing else (`blockingPaused`): no list compiles again.
+  func applyPaused(_ cmd: Object) {
+    readPaused(cmd)
+    for tab in pages.values { tab.blockingChanged() }
+  }
+
   func apply(_ cmd: Object) {
     generation += 1
     let current = generation
-    paused = Set((cmd["paused"] as? [String] ?? []).map { $0.lowercased() })
-    script = cmd["script"] as? String ?? ""
-    // The script and the sites paused hold from now, so a page reloaded at once (pausing a site) has
+    readPaused(cmd)
+    let page = cmd["pageScript"] as? String ?? ""
+    let isolated = cmd["isolatedScript"] as? String ?? ""
+    scripts =
+      (page.isEmpty
+        ? []
+        : [WKUserScript(source: page, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)])
+      + (isolated.isEmpty
+        ? []
+        : [
+          WKUserScript(source: isolated, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
+        ])
+    // The scripts and the sites paused hold from now, so a page reloaded at once (pausing a site) has
     // them; the lists follow once they are compiled.
     for tab in pages.values { tab.blockingChanged() }
     let wanted = (cmd["lists"] as? [Object] ?? []).compactMap { list -> (String, String)? in
@@ -1315,6 +1370,7 @@ private func apply(_ cmd: Object) {
     engineLine.emit("Ready", id)
   case "securityKey": tab?.answerKey(serial, cmd["value"] as? String ?? "null")
   case "blocking": Blocking.shared.apply(cmd)
+  case "blockingPaused": Blocking.shared.applyPaused(cmd)
   case "mediaAction": if let action = cmd["value"] as? String { tab?.mediaAction(action) }
   case "mediaSeek": if let seconds = (cmd["value"] as? NSNumber)?.doubleValue { tab?.mediaSeek(seconds) }
   case "dispose":

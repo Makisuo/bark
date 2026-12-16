@@ -52,30 +52,59 @@ const runtimeVersions = (): Readonly<Record<string, string>> => {
 	return { ...(webkit !== undefined && { webkit }), node: process.versions.node }
 }
 
+/** The lists last made, kept while the domains and exceptions they were made of are the same arrays. */
+let made:
+	| {
+			readonly from: ContentRules
+			readonly root: string
+			readonly lists: ReadonlyArray<{ readonly id: string; readonly path: string }>
+	  }
+	| undefined
+
 /**
  * The rules as WebKit's pages take them (`Pages.swift`): the content-blocker lists to compile, each written
  * once to a file in the browser's folder under the identifier WebKit keeps its compiled list by, so the
- * native side compiles only a list it has not kept, and reads no file for one it has.
+ * native side compiles only a list it has not kept, and reads no file for one it has. A pause alone keeps
+ * the same arrays (`ContentBlocking`), so the lists are not made again for it.
  */
 const webKitContentRules = (rules: ContentRules, root: string) => {
+	const same =
+		made !== undefined &&
+		made.root === root &&
+		made.from.blocked === rules.blocked &&
+		made.from.allowed === rules.allowed &&
+		made.from.exceptions === rules.exceptions
+	const lists = same && made !== undefined ? made.lists : writeLists(rules, root)
+	made = { from: rules, root, lists }
+	return {
+		lists,
+		paused: rules.paused,
+		pageScript: rules.pageScript,
+		isolatedScript: rules.isolatedScript,
+	}
+}
+
+const writeLists = (rules: ContentRules, root: string) => {
 	const folder = join(root, "content-blocking", "webkit")
-	const lists = webKitLists({ blocked: new Set(rules.blocked), allowed: new Set(rules.allowed) }).map(
-		({ id, json }) => {
-			const path = join(folder, `${id}.json`)
-			if (!existsSync(path)) {
-				mkdirSync(folder, { recursive: true })
-				// Whole or not at all: a file cut short by a crash would be read as the list from then on.
-				writeFileSync(`${path}.part`, json)
-				renameSync(`${path}.part`, path)
-			}
-			return { id, path }
-		},
-	)
+	const lists = webKitLists({
+		blocked: new Set(rules.blocked),
+		allowed: new Set(rules.allowed),
+		exceptions: rules.exceptions,
+	}).map(({ id, json }) => {
+		const path = join(folder, `${id}.json`)
+		if (!existsSync(path)) {
+			mkdirSync(folder, { recursive: true })
+			// Whole or not at all: a file cut short by a crash would be read as the list from then on.
+			writeFileSync(`${path}.part`, json)
+			renameSync(`${path}.part`, path)
+		}
+		return { id, path }
+	})
 	// The files of lists no longer given go, as WebKit's compiled copies of them do (`Pages.swift`).
 	const kept = new Set(lists.map(({ path }) => path))
 	for (const name of existsSync(folder) ? readdirSync(folder) : [])
 		if (!kept.has(join(folder, name))) rmSync(join(folder, name), { force: true })
-	return { lists, paused: rules.paused, script: rules.script }
+	return lists
 }
 
 /**

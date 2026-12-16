@@ -1,63 +1,85 @@
 /**
- * What a list does inside a page: hiding (`##`), Bark's own scriptlets (`##+js`) and procedural hiding
- * (`#?#`), as one script each engine runs in every frame's own world before the page's scripts (Chromium's
- * `Page.addScriptToEvaluateOnNewDocument`, WebKit's `WKUserScript`). Written for Bark (MIT, like the rest of
- * it): it shares only the scriptlets' names and argument conventions with the filter lists that call them.
+ * What a list does inside a page, as two scripts each engine runs in every frame before the page's own
+ * (Chromium's `Page.addScriptToEvaluateOnNewDocument`, WebKit's `WKUserScript`). Written for Bark (MIT, like
+ * the rest of it): it shares only the scriptlets' names and argument conventions with the filter lists.
  *
- * The script carries the rules of every site, and looks up its frame's own by host (and each parent), so a
- * page of a site with none of them pays a few lookups. A frame of a paused site, or in a page of one, runs
- * none of it. A scriptlet that fails is skipped, and the rest run.
+ * - The scriptlets (`##+js`) change the page's own functions and properties, so they run in its world.
+ * - Hiding (`##`) and procedural hiding (`#?#`) run in a world of Bark's own, where the page cannot read
+ *   the rules or change Bark's code.
+ *
+ * Neither carries which sites the person paused: the engine leaves both out of a paused site's pages. Each
+ * carries the rules of every site as one text, which a frame searches for its own host (and each parent)
+ * and reads only what it finds, so a page of a site with no rules pays a few searches. Hiding for every site
+ * is one stylesheet a frame makes at once. A scriptlet that fails is skipped, and the rest run.
  *
  * SAFETY-FILE: the scriptlets replace the page's own properties and functions, whose types the page chose:
  * every assertion here is about a value of the page's, checked where it is used.
  */
-import type { FilterList, ScriptletCall } from "./filters.ts"
+import type { FilterList, PageException, ScriptletCall } from "./filters.ts"
 
-/** The rules the page script carries, keyed by site, in short names to keep every frame's copy small. */
-interface BlockingTable {
-	/** Paused sites. */
-	readonly p: ReadonlyArray<string>
-	/** Selectors hidden everywhere. */
-	readonly g: ReadonlyArray<string>
-	/** Selectors hidden on a site. */
-	readonly h: Readonly<Record<string, ReadonlyArray<string>>>
-	/** Selectors a site keeps. */
-	readonly x: Readonly<Record<string, ReadonlyArray<string>>>
-	/** Scriptlets a site runs. */
-	readonly j: Readonly<Record<string, ReadonlyArray<ScriptletCall>>>
-	/** Procedural selectors a site runs. */
-	readonly q: Readonly<Record<string, ReadonlyArray<string>>>
+/** What a site's entry says, in short names to keep every frame's copy small. */
+interface SiteRules {
+	/** Scriptlets it runs. */
+	readonly j?: ReadonlyArray<ScriptletCall>
+	/** Selectors hidden on it. */
+	readonly h?: ReadonlyArray<string>
+	/** Selectors it keeps, of those hidden everywhere. */
+	readonly x?: ReadonlyArray<string>
+	/** Procedural selectors it runs. */
+	readonly q?: ReadonlyArray<string>
+	/** Exempt from everything (`$document`). */
+	readonly d?: 1
+	/** Exempt from hiding (`$elemhide`). */
+	readonly e?: 1
+	/** Exempt from hiding for every site (`$generichide`). */
+	readonly n?: 1
+}
+
+/**
+ * The rules of every site as one text: `\u0001site\u0002{json}` after one another, which a frame searches
+ * for its keys. A key for one engine alone is after its name (`webkit:site`).
+ */
+type SiteIndex = string
+
+interface HidingTable {
+	/** Selectors hidden on every site, one a line, and those for Chromium alone and for WebKit alone. */
+	readonly g: string
+	readonly c: string
+	readonly w: string
+	readonly i: SiteIndex
 }
 
 /** An object of the page's (its window, or one its scripts made), whose properties the scriptlets watch or replace. */
 interface PageObject extends Object {}
 
-/** Each engine installs this function by source at document start. Keep it self-contained. */
-const installBlocking = () => (table: BlockingTable) => {
-	const ancestors = location.ancestorOrigins
-	const top =
-		ancestors !== undefined && ancestors.length > 0 ? ancestors[ancestors.length - 1] : location.href
-	// Not `URL.parse`, which the WebKit of macOS 14 does not have.
-	let topHost = location.hostname.toLowerCase()
-	try {
-		topHost = new URL(top ?? "").hostname.toLowerCase()
-	} catch {}
-	const host = location.hostname.toLowerCase()
-	if (host === "" || table.p.includes(topHost) || table.p.includes(host)) return
-	const labels = host.split(".")
-	const keys = labels.map((_, index) => labels.slice(index).join("."))
-	const gather = <A>(map: Readonly<Record<string, ReadonlyArray<A>>>) =>
-		keys.flatMap((key) => (Object.prototype.hasOwnProperty.call(map, key) ? (map[key] ?? []) : []))
-
-	// What Bark's own code here uses, taken before the page's first line or a scriptlet replaces it. Each
-	// scriptlet that wraps a function wraps the one there as it runs, so two rules of a kind both apply.
-	const { defineProperty, getOwnPropertyDescriptor, getPrototypeOf } = Object
-	/** The properties `along` watches until the page sets them, by object and name, with what each waits for. */
-	const watching = new WeakMap<PageObject, Map<string, Array<(value: PageObject) => void>>>()
+/** What both scripts use, by source before each one's own code. Keep it self-contained. */
+const pageHelpers = () => {
+	// Taken before the page's first line or a scriptlet replaces them.
+	const parse = JSON.parse
 	const nativeTimeout = window.setTimeout
 	const nativeListen = EventTarget.prototype.addEventListener
 	const listen = (target: EventTarget, event: string, listener: () => void) =>
 		nativeListen.call(target, event, listener, { once: true })
+	const engine = navigator.vendor.startsWith("Apple") ? "webkit" : "chromium"
+
+	/** The entries for the frame's host and each parent, and those for its engine alone. */
+	const siteRules = (index: SiteIndex): ReadonlyArray<SiteRules> => {
+		const host = location.hostname.toLowerCase()
+		if (host === "") return []
+		const labels = host.split(".")
+		const found: SiteRules[] = []
+		for (const [at] of labels.entries())
+			for (const key of [labels.slice(at).join("."), `${engine}:${labels.slice(at).join(".")}`]) {
+				const start = index.indexOf(`\u0001${key}\u0002`)
+				if (start < 0) continue
+				const from = start + key.length + 2
+				const end = index.indexOf("\u0001", from)
+				try {
+					found.push(parse(end < 0 ? index.slice(from) : index.slice(from, end)))
+				} catch {}
+			}
+		return found
+	}
 
 	/**
 	 * A needle as lists write it: `/regex/flags`, or text the value includes; a scriptlet's may start with
@@ -80,6 +102,50 @@ const installBlocking = () => (table: BlockingTable) => {
 		}
 		return (value: string) => test(value) !== negated
 	}
+
+	/** Runs `work` once the document has its elements, and again as the page adds more. */
+	const onElements = (work: () => void) => {
+		const run = () => {
+			try {
+				work()
+			} catch {}
+		}
+		let queued = false
+		const observer = new MutationObserver(() => {
+			if (queued) return
+			queued = true
+			nativeTimeout(() => {
+				queued = false
+				run()
+			}, 50)
+		})
+		const start = () => {
+			run()
+			// Elements added or taken away, and their text: not every attribute the page changes.
+			observer.observe(document.documentElement, {
+				childList: true,
+				subtree: true,
+				characterData: true,
+			})
+		}
+		if (document.readyState === "loading") listen(document, "DOMContentLoaded", start)
+		else start()
+	}
+
+	return { engine, listen, siteRules, needle, onElements }
+}
+
+type PageHelpers = ReturnType<typeof pageHelpers>
+
+/** The scriptlets, in the page's world. Each engine installs it by source at document start. */
+const installScriptlets = () => (helpers: PageHelpers, index: SiteIndex) => {
+	const { needle, onElements } = helpers
+	const rules = helpers.siteRules(index)
+	if (rules.some((rule) => rule.d === 1)) return
+	// Each scriptlet that wraps a function wraps the one there as it runs, so two rules of a kind both apply.
+	const { defineProperty, getOwnPropertyDescriptor, getPrototypeOf } = Object
+	/** The properties `along` watches until the page sets them, by object and name, with what each waits for. */
+	const watching = new WeakMap<PageObject, Map<string, Array<(value: PageObject) => void>>>()
 
 	/** The values `set-constant` gives, by the names lists use for them, each made fresh for each use. */
 	// BOUNDARY: a value of the page's own (its JSON, a property it sets), as the page shaped it.
@@ -181,31 +247,6 @@ const installBlocking = () => (table: BlockingTable) => {
 			return value
 		for (const path of paths.split(/\s+/)) prune(value, path)
 		return value
-	}
-
-	/** Runs `work` once the document has its elements, and again as the page adds more. */
-	const onElements = (work: () => void) => {
-		const run = () => {
-			try {
-				work()
-			} catch {}
-		}
-		let queued = false
-		const observer = new MutationObserver((records) => {
-			// Bark's own mark on an element it looks beside (`data-bark-step`) changes nothing of the page's.
-			if (queued || records.every((record) => record.attributeName === "data-bark-step")) return
-			queued = true
-			nativeTimeout(() => {
-				queued = false
-				run()
-			}, 50)
-		})
-		const start = () => {
-			run()
-			observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true })
-		}
-		if (document.readyState === "loading") listen(document, "DOMContentLoaded", start)
-		else start()
 	}
 
 	const abort = () => {
@@ -374,24 +415,38 @@ const installBlocking = () => (table: BlockingTable) => {
 			rc: "remove-class",
 		}),
 	)
-	for (const [name, ...args] of gather(table.j)) {
+	for (const [name, ...args] of rules.flatMap((rule) => rule.j ?? [])) {
 		const run = scriptlets.get(aliases.get(name) ?? name)
 		if (run === undefined) continue
 		try {
 			run(...args)
 		} catch {}
 	}
+}
 
-	// Hiding: one rule each, so a selector the engine cannot read costs that rule alone.
-	const shown = new Set(gather(table.x))
-	const selectors = [...table.g, ...gather(table.h)].filter((selector) => !shown.has(selector))
+/** Hiding and procedural hiding, in Bark's own world. Each engine installs it by source at document start. */
+const installHiding = () => (helpers: PageHelpers, table: HidingTable) => {
+	const { needle, onElements, listen } = helpers
+	const sites = helpers.siteRules(table.i)
+	if (sites.some((rule) => rule.d === 1 || rule.e === 1)) return
+	// One stylesheet, made at once: each rule's selectors in `:is()`, which leaves out one the engine cannot
+	// read rather than its whole rule.
+	const shown = new Set(sites.flatMap((rule) => rule.x ?? []))
+	const generic =
+		sites.some((rule) => rule.n === 1) || table.g + table.c + table.w === ""
+			? []
+			: `${table.g}\n${helpers.engine === "webkit" ? table.w : table.c}`.split("\n")
+	const selectors = [...generic, ...sites.flatMap((rule) => rule.h ?? [])].filter(
+		(selector) => selector !== "" && !shown.has(selector),
+	)
 	if (selectors.length > 0) {
+		const css: string[] = []
+		for (let at = 0; at < selectors.length; at += 200)
+			css.push(`:is(${selectors.slice(at, at + 200).join(",")}){display:none!important}`)
 		const sheet = new CSSStyleSheet()
-		for (const selector of selectors) {
-			try {
-				sheet.insertRule(`${selector}{display:none!important}`, sheet.cssRules.length)
-			} catch {}
-		}
+		try {
+			sheet.replaceSync(css.join("\n"))
+		} catch {}
 		const adopt = () => {
 			if (!document.adoptedStyleSheets.includes(sheet))
 				document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
@@ -401,7 +456,7 @@ const installBlocking = () => (table: BlockingTable) => {
 	}
 
 	// Procedural hiding: a base selector, then operators, each narrowing or moving what it picked.
-	const procedural = gather(table.q)
+	const procedural = sites.flatMap((rule) => rule.q ?? [])
 	if (procedural.length === 0) return
 	const OPERATORS =
 		/:(has-text|contains|-abp-contains|-abp-has|has|upward|nth-ancestor|min-text-length|matches-css|xpath|remove|style)\(/
@@ -432,9 +487,10 @@ const installBlocking = () => (table: BlockingTable) => {
 			steps.push([found[1] ?? "", rest.slice(found[0].length, end)])
 			rest = rest.slice(end + 1)
 		}
-		// An `:xpath` with no selector before it looks from the root, not from every element.
-		const empty = base.trim() === ""
-		return { base: empty ? (steps[0]?.[0] === "xpath" ? ":root" : "*") : base, steps }
+		// An `:xpath` with no selector before it looks from the root. Any other operator needs a selector
+		// before it: `:has-text(Ad)` alone would hide the page that has the text.
+		if (base.trim() !== "") return { base, steps }
+		return steps[0]?.[0] === "xpath" ? { base: ":root", steps } : null
 	}
 	const select = (elements: ReadonlyArray<Element>, [operator, argument]: Step): ReadonlyArray<Element> => {
 		if (operator === "has-text" || operator === "contains" || operator === "-abp-contains") {
@@ -542,31 +598,68 @@ const installBlocking = () => (table: BlockingTable) => {
 	})
 }
 
-const recordOf = <A>(map: ReadonlyMap<string, ReadonlyArray<A>>) => Object.fromEntries(map)
+/** A selector that cannot end the stylesheet's rule early, nor start another. */
+const safeSelector = (selector: string) => !/[{};]/.test(selector)
+
+/** The sites' entries as one text (`SiteIndex`), each a JSON object with no control character in it. */
+const siteIndex = (entries: ReadonlyMap<string, SiteRules>): SiteIndex =>
+	[...entries].map(([site, rules]) => `\u0001${site}\u0002${JSON.stringify(rules)}`).join("")
+
+/** The page's two scripts: the scriptlets, in its world, and hiding, in Bark's own. "" for none. */
+export interface BlockingScripts {
+	readonly page: string
+	readonly isolated: string
+}
 
 /**
- * The page script for the lists, with the sites paused; empty when the lists do nothing in a page, so a
- * domain list alone costs a page nothing.
+ * The scripts for the lists. Each is empty when the lists do nothing of its kind in a page, so a domain
+ * list alone costs a page nothing.
  */
-export const blockingScript = (list: FilterList, paused: ReadonlyArray<string>): string => {
-	if (
-		list.hidden.length === 0 &&
-		list.hiddenOn.size === 0 &&
-		list.scriptlets.size === 0 &&
-		list.procedural.size === 0
-	)
-		return ""
+export const blockingScripts = (list: FilterList): BlockingScripts => {
+	const flags = (exempt: ReadonlySet<PageException>): SiteRules => ({
+		...(exempt.has("Document") && { d: 1 }),
+		...(exempt.has("Hiding") && { e: 1 }),
+		...(exempt.has("GenericHiding") && { n: 1 }),
+	})
+	const scriptlets = new Map<string, SiteRules>()
+	for (const [site, calls] of list.scriptlets) scriptlets.set(site, { j: calls })
+	for (const [site, exempt] of list.pageExceptions)
+		if (exempt.has("Document")) scriptlets.set(site, { ...scriptlets.get(site), d: 1 })
 	// What every site keeps (`#@#`, under `*`) is hidden nowhere, by a rule for every site or for one.
-	const everywhere = new Set(list.shownOn.get("*"))
-	const kept = (selectors: ReadonlyArray<string>) =>
-		selectors.filter((selector) => !everywhere.has(selector))
-	const table: BlockingTable = {
-		p: paused,
-		g: kept(list.hidden),
-		h: Object.fromEntries([...list.hiddenOn].map(([site, selectors]) => [site, kept(selectors)])),
-		x: Object.fromEntries([...list.shownOn].filter(([site]) => site !== "*")),
-		j: recordOf(list.scriptlets),
-		q: recordOf(list.procedural),
+	const keptEverywhere = (engine: string) =>
+		new Set([...(list.shownOn.get("*") ?? []), ...(list.shownOn.get(`${engine}*`) ?? [])])
+	const generic = (selectors: ReadonlyArray<string>, engine = "") =>
+		selectors
+			.filter((selector) => safeSelector(selector) && !keptEverywhere(engine).has(selector))
+			.join("\n")
+	const hiding = new Map<string, SiteRules>()
+	const entry = (site: string) => hiding.get(site) ?? {}
+	for (const [site, selectors] of list.hiddenOn) {
+		if (site === "*" || site.endsWith(":*")) continue
+		const engine = site.includes(":") ? `${site.split(":")[0]}:` : ""
+		const kept = keptEverywhere(engine)
+		const hidden = selectors.filter((selector) => safeSelector(selector) && !kept.has(selector))
+		if (hidden.length > 0) hiding.set(site, { ...entry(site), h: hidden })
 	}
-	return `(${installBlocking.toString()})()(${JSON.stringify(table)})`
+	for (const [site, selectors] of list.shownOn)
+		if (site !== "*" && !site.endsWith(":*")) hiding.set(site, { ...entry(site), x: selectors })
+	for (const [site, selectors] of list.procedural) hiding.set(site, { ...entry(site), q: selectors })
+	for (const [site, exempt] of list.pageExceptions) hiding.set(site, { ...entry(site), ...flags(exempt) })
+	const table: HidingTable = {
+		g: generic(list.hidden),
+		c: generic(list.hiddenOn.get("chromium:*") ?? [], "chromium:"),
+		w: generic(list.hiddenOn.get("webkit:*") ?? [], "webkit:"),
+		i: siteIndex(hiding),
+	}
+	const helpers = `(${pageHelpers.toString()})()`
+	return {
+		page:
+			list.scriptlets.size === 0
+				? ""
+				: `(${installScriptlets.toString()})()(${helpers},${JSON.stringify(siteIndex(scriptlets))})`,
+		isolated:
+			table.g + table.c + table.w === "" && list.hiddenOn.size + list.procedural.size === 0
+				? ""
+				: `(${installHiding.toString()})()(${helpers},${JSON.stringify(table)})`,
+	}
 }

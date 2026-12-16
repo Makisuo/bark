@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { BUNDLED_DOMAINS } from "./bundled-list.ts"
 import { mergeLists, parseFilterList, ruleCount, verdictOf } from "./filters.ts"
-import { blockingScript } from "./page-script.ts"
+import { blockingScripts } from "./page-script.ts"
 
 const page = "https://news.example/article"
 
@@ -52,8 +52,18 @@ describe("filter lists", () => {
 			verdictOf(list, new Set(), "https://cdn.tracker.test/app.js", "https://www.tracker.test/"),
 		).toBe("FirstParty")
 		expect(verdictOf(list, new Set(["news.example"]), "https://tracker.test/p.gif", page)).toBe("Paused")
-		// A pause is for the exact host.
-		expect(verdictOf(list, new Set(["example"]), "https://tracker.test/p.gif", page)).toBe("Blocked")
+		// A paused site's subdomains are paused too, and no other site.
+		expect(
+			verdictOf(
+				list,
+				new Set(["news.example"]),
+				"https://tracker.test/p.gif",
+				"https://m.news.example/",
+			),
+		).toBe("Paused")
+		expect(verdictOf(list, new Set(["other.example"]), "https://tracker.test/p.gif", page)).toBe(
+			"Blocked",
+		)
 	})
 
 	it("keeps hiding, scriptlets and procedural rules per site, and counts what it cannot apply", () => {
@@ -80,7 +90,7 @@ describe("filter lists", () => {
 		expect(list.hidden).toEqual([".ad-banner"])
 		expect(list.hiddenOn.get("news.example")).toEqual([".sponsored"])
 		expect(list.hiddenOn.get("blog.example")).toEqual([".sponsored"])
-		expect(list.hiddenOn.get("chromium.example")).toEqual([".chromium-only"])
+		expect(list.hiddenOn.get("chromium:chromium.example")).toEqual([".chromium-only"])
 		expect(list.hiddenOn.has("firefox.example")).toBe(false)
 		expect(list.shownOn.get("news.example")).toEqual([".ad-banner"])
 		expect(list.scriptlets.get("youtube.com")).toEqual([
@@ -155,18 +165,17 @@ describe("filter lists", () => {
 		)
 		expect(list.hidden).toEqual([".ad", ".banner"])
 		expect(list.shownOn.get("*")).toEqual([".ad"])
-		const script = blockingScript(list, [])
-		expect(script).toContain('"g":[".banner"]')
-		// The generic exception keeps `.ad` on a site that hides it too, and goes no further than that.
-		expect(script).toContain('"h":{"news.example":[]}')
-		expect(script).toContain('"x":{}')
+		const { isolated } = blockingScripts(list)
+		expect(isolated).toContain('"g":".banner"')
+		// The generic exception keeps `.ad` on a site that hides it too, so that site has nothing left.
+		expect(isolated).toContain('"i":""')
 	})
 
 	it("reads `###id` and `#@##id` as hiding an id and keeping it, not as comments", () => {
 		const list = parseFilterList(["###ad-banner", "#@##ad-banner", "###sidebar-ad"].join("\n"))
 		expect(list.hidden).toEqual(["#ad-banner", "#sidebar-ad"])
 		expect(list.shownOn.get("*")).toEqual(["#ad-banner"])
-		expect(blockingScript(list, [])).toContain('"g":["#sidebar-ad"]')
+		expect(blockingScripts(list).isolated).toContain('"g":"#sidebar-ad"')
 	})
 
 	it("keeps `:style` and `:xpath` rules for the page script", () => {
@@ -180,5 +189,86 @@ describe("filter lists", () => {
 			"body:style(overflow: auto !important)",
 			':xpath(//div[@id="ad"])',
 		])
+	})
+
+	it("lets through what an exception names on the sites it names, as a list's authors exempted them", () => {
+		const list = parseFilterList(
+			[
+				"||imasdk.googleapis.com^",
+				"||ads.example^",
+				"@@||imasdk.googleapis.com/js/sdkloader/ima3.js$script,domain=bbc.com|tubi.tv|~sport.bbc.com",
+				"@@||ads.example/*/player^$xmlhttprequest",
+				"@@||ads.example^$csp=script-src 'none'",
+				"@@||ads.example^$domain=example.*",
+				"@@/banner/*$removeparam",
+			].join("\n"),
+		)
+		const ima = "https://imasdk.googleapis.com/js/sdkloader/ima3.js"
+		expect(verdictOf(list, new Set(), ima, "https://www.bbc.com/news")).toBe("Excepted")
+		expect(verdictOf(list, new Set(), ima, "https://tubi.tv/movies")).toBe("Excepted")
+		expect(verdictOf(list, new Set(), ima, "https://sport.bbc.com/")).toBe("Blocked")
+		expect(verdictOf(list, new Set(), ima, page)).toBe("Blocked")
+		expect(
+			verdictOf(list, new Set(), "https://imasdk.googleapis.com/pal.js", "https://www.bbc.com/"),
+		).toBe("Blocked")
+		expect(verdictOf(list, new Set(), "https://cdn.ads.example/v2/player?id=1", page)).toBe("Excepted")
+		expect(verdictOf(list, new Set(), "https://cdn.ads.example/v2/players", page)).toBe("Blocked")
+		// An exception for something other than loading, or on sites Bark cannot read, lets nothing through.
+		expect(verdictOf(list, new Set(), "https://ads.example/x.js", page)).toBe("Blocked")
+		expect(list.skipped).toBe(3)
+	})
+
+	it("exempts a site's pages from everything, from hiding, or from hiding for every site", () => {
+		const list = parseFilterList(
+			[
+				"||tracker.test^",
+				"@@||player.example^$document",
+				"@@||shop.example^$elemhide",
+				"@@||blog.example^$generichide",
+				"@@||mixed.example^$generichide,domain=other.example",
+			].join("\n"),
+		)
+		expect(list.pageExceptions.get("player.example")).toEqual(new Set(["Document"]))
+		expect(list.pageExceptions.get("shop.example")).toEqual(new Set(["Hiding"]))
+		expect(list.pageExceptions.get("blog.example")).toEqual(new Set(["GenericHiding"]))
+		expect(list.pageExceptions.has("mixed.example")).toBe(false)
+		expect(verdictOf(list, new Set(), "https://tracker.test/p.js", "https://www.player.example/")).toBe(
+			"Excepted",
+		)
+		expect(verdictOf(list, new Set(), "https://tracker.test/p.js", "https://shop.example/")).toBe(
+			"Blocked",
+		)
+	})
+
+	it("keeps a hiding or scriptlet rule for one engine to that engine", () => {
+		const list = parseFilterList(
+			[
+				"!#if env_safari",
+				"news.example##.safari-ad",
+				"##.safari-everywhere",
+				"safari-network.example",
+				"!#else",
+				"news.example##+js(set-constant, other, 1)",
+				"!#endif",
+				"!#if env_chromium",
+				"news.example##.chromium-ad",
+				"!#endif",
+				"news.example##.both",
+			].join("\n"),
+		)
+		expect(list.hiddenOn.get("webkit:news.example")).toEqual([".safari-ad"])
+		expect(list.hiddenOn.get("webkit:*")).toEqual([".safari-everywhere"])
+		expect(list.hiddenOn.get("chromium:news.example")).toEqual([".chromium-ad"])
+		expect(list.hiddenOn.get("news.example")).toEqual([".both"])
+		expect(list.scriptlets.get("chromium:news.example")).toEqual([["set-constant", "other", "1"]])
+		// Network rules are read as Chromium reads them.
+		expect(list.blocked.has("safari-network.example")).toBe(false)
+	})
+
+	it("takes no file name in a hosts file for a domain", () => {
+		const list = parseFilterList(
+			["_chartbeat.js", "0.0.0.0 ads.example widget.css", "pixel.example"].join("\n"),
+		)
+		expect([...list.blocked]).toEqual(["pixel.example"])
 	})
 })

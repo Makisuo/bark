@@ -1321,7 +1321,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				hybrid !== undefined
 					? view !== null && view !== undefined && hybrid.isChromium(view)
 					: engine.capabilities.countsBlocked === true
-			return { host, on: !blocking.isPaused(host), blocked: blockedCounts.get(tab) ?? 0, counted }
+			const on = !blocking.isPaused(ownerOf(contents), url)
+			return { host, on, blocked: blockedCounts.get(tab) ?? 0, counted }
 		}
 
 		const siteOf = (contents: Page): Site => {
@@ -4574,7 +4575,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const host = contents === undefined ? null : blockingHostOf(contents.url())
 			if (contents === undefined || host === null) return
 			runFork(
-				blocking.togglePaused(host).pipe(
+				blocking.togglePaused(ownerOf(contents), contents.url()).pipe(
 					Effect.andThen(
 						Effect.sync(() => {
 							if (!contents.isDestroyed()) contents.reload()

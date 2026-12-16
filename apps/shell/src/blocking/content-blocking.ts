@@ -1,20 +1,21 @@
 /**
- * Bark's own ad and tracker blocking (`docs/content-blocking.md`): whether it is on, the sites paused, the
- * optional lists and their downloaded copies, kept for every profile in `content-blocking.json` in the
- * browser's folder, and the rules made of them, which every engine's pages are given (`Engine.setContentRules`)
- * as it starts and again whenever any of it changes.
+ * Bark's own ad and tracker blocking (`docs/content-blocking.md`): whether it is on, each profile's paused
+ * sites, the optional lists and their downloaded copies, kept in `content-blocking.json` in the browser's
+ * folder (a Private profile's pauses in memory alone), and the rules made of them, which every engine's
+ * pages are given (`Engine.setContentRules`) as it starts and again whenever any of it changes.
  */
 import { type ContentRules, Engine } from "@bark/engine"
 import { Desktop } from "@bark/engine/desktop"
 import type { ContentBlocking as ContentBlockingState } from "@bark/protocol"
-import { Clock, Context, Effect, Layer, Option, PubSub, Schema, Semaphore, Stream } from "effect"
-import { FetchHttpClient, HttpClient } from "effect/http"
+import { Clock, Context, Data, Effect, Layer, Option, PubSub, Schema, Semaphore, Stream } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import { join } from "node:path"
 import { wholly } from "../recovery.ts"
 import { Storage } from "../storage.ts"
 import { BUNDLED_DOMAINS } from "./bundled-list.ts"
-import { EMPTY_LIST, type FilterList, mergeLists, parseFilterList, ruleCount } from "./filters.ts"
-import { blockingScript } from "./page-script.ts"
+import { siteOf } from "../link-sites.ts"
+import { EMPTY_LIST, type FilterList, listedIn, mergeLists, parseFilterList, ruleCount } from "./filters.ts"
+import { blockingScripts } from "./page-script.ts"
 import { BLOCKING_SUBSCRIPTIONS, CHECK_EVERY, dueSubscriptions } from "./subscriptions.ts"
 
 /**
@@ -69,8 +70,8 @@ const SettingsJson = Schema.fromJsonString(
 	Schema.Struct({
 		/** Missing until the person chooses: `BLOCKING_ON_BY_DEFAULT`. */
 		enabled: Schema.optionalKey(Schema.Boolean),
-		/** Hosts whose pages are not blocked. */
-		paused: Schema.Array(Schema.String),
+		/** The sites, with their subdomains, whose pages are not blocked, by profile. */
+		paused: Schema.Record(Schema.String, Schema.Array(Schema.String)),
 		/** The optional lists that are on, by id. */
 		lists: Schema.Array(Schema.String),
 		/** When each list's copy was downloaded, in ms since the epoch. */
@@ -82,9 +83,9 @@ const SettingsJson = Schema.fromJsonString(
 type Settings = typeof SettingsJson.Type
 const decodeSettings = Schema.decodeUnknownOption(SettingsJson)
 const encodeSettings = Schema.encodeSync(SettingsJson)
-const NO_SETTINGS: Settings = { paused: [], lists: [], fetched: {} }
+const NO_SETTINGS: Settings = { paused: {}, lists: [], fetched: {} }
 
-/** `content-blocking.json`, in the browser's folder: one for every profile, so a pause holds in each. */
+/** `content-blocking.json`, in the browser's folder: one for every profile, with each one's pauses. */
 const savedContentBlocking = {
 	name: "content-blocking.json",
 	read: (text: string | undefined): Settings => Option.getOrElse(decodeSettings(text), () => NO_SETTINGS),
@@ -92,17 +93,44 @@ const savedContentBlocking = {
 	write: encodeSettings,
 }
 
-/** Downloads a list's text; the service's seam for tests, which download nothing. */
+/** A list's download that Bark does not take: not over HTTPS, or too large. */
+class ListRefused extends Data.TaggedError("ListRefused")<{ readonly reason: string }> {}
+
+/** The most a list may be: the largest Bark offers is a few megabytes. */
+const MAX_LIST_BYTES = 20 * 1024 * 1024
+
+/** A list's body, read as it arrives and given up on past `MAX_LIST_BYTES`. */
+const listText = (response: HttpClientResponse.HttpClientResponse) =>
+	response.stream.pipe(
+		Stream.runFoldEffect(
+			() => ({ size: 0, parts: new Array<Uint8Array>() }),
+			(read, part) =>
+				read.size + part.length > MAX_LIST_BYTES
+					? Effect.fail(new ListRefused({ reason: `over ${MAX_LIST_BYTES} bytes` }))
+					: Effect.succeed({ size: read.size + part.length, parts: [...read.parts, part] }),
+		),
+		Effect.map(({ parts }) => new TextDecoder().decode(Buffer.concat(parts))),
+	)
+
+/** Downloads a list's text, over HTTPS at every hop; the service's seam for tests, which download nothing. */
 export class BlockingLists extends Context.Service<BlockingLists>()("bark/BlockingLists", {
 	make: Effect.gen(function* () {
 		const http = (yield* HttpClient.HttpClient).pipe(
+			// Each hop, the redirects' too: a list is never fetched in the clear.
+			HttpClient.mapRequestEffect((request) =>
+				request.url.startsWith("https://")
+					? Effect.succeed(request)
+					: Effect.fail(new ListRefused({ reason: `not HTTPS: ${request.url}` })),
+			),
+			HttpClient.followRedirects(5),
 			HttpClient.filterStatusOk,
 			HttpClient.retryTransient({ times: 2 }),
 		)
 		return {
 			fetch: (url: string) =>
 				http.get(url).pipe(
-					Effect.flatMap((response) => response.text),
+					Effect.flatMap(listText),
+					Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
 					Effect.timeout("60 seconds"),
 					Effect.asSome,
 					Effect.catch((error) =>
@@ -118,6 +146,25 @@ export class BlockingLists extends Context.Service<BlockingLists>()("bark/Blocki
 	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(FetchHttpClient.layer))
 	/** Lists that never download, for a host under test. */
 	static readonly offline = Layer.succeed(this, { fetch: () => Effect.succeedNone })
+}
+
+/**
+ * Whether a download reads as a filter list: not a web page (an error page served with 200), with rules,
+ * and with a list's header or too many rules to be anything else.
+ */
+const readsAsList = (text: string, list: FilterList) => {
+	const rules = ruleCount(list)
+	return (
+		!/^\s*</.test(text) &&
+		rules > 0 &&
+		(/^\s*(\[Adblock|! Title:)/m.test(text.slice(0, 4096)) || rules >= 1000)
+	)
+}
+
+/** The profile a page is in, as blocking keeps its pauses: a Private one's are never written. */
+interface BlockingProfile {
+	readonly id: string
+	readonly private: boolean
 }
 
 /** The page's host, where it is a site blocking applies to; `null` for any other page. */
@@ -159,32 +206,52 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 			yield* storage.load(settingsFile, savedContentBlocking.readable),
 		)
 		const bundled = bundledList()
-		/** Each optional list's copy, read, by id. */
+		/** Each optional list's copy, read, by id: read after launch (`readCopies`), off its way. */
 		const copies = new Map<string, FilterList>()
-		for (const id of settings.lists) {
-			const text = yield* storage.read(listFile(id))
-			if (text !== undefined) copies.set(id, parseFilterList(text))
-		}
+		/** A Private profile's pauses, by profile, which go when Bark quits. */
+		const privatePaused = new Map<string, ReadonlyArray<string>>()
 		let updating = false
 		const changed = yield* PubSub.unbounded<void>()
 
 		const enabled = () => settings.enabled ?? BLOCKING_ON_BY_DEFAULT
 		let merged: FilterList = EMPTY_LIST
+		/** What the engines are given of the lists, made once for each change of them, not of a pause. */
+		let made: Omit<ContentRules, "paused"> = {
+			blocked: [],
+			allowed: [],
+			exceptions: [],
+			pageScript: "",
+			isolatedScript: "",
+		}
 		const remerge = () => {
 			merged = mergeLists([bundled, ...settings.lists.flatMap((id) => copies.get(id) ?? [])])
+			const scripts = blockingScripts(merged)
+			made = {
+				blocked: [...merged.blocked],
+				allowed: [...merged.allowed],
+				exceptions: merged.exceptions,
+				pageScript: scripts.page,
+				isolatedScript: scripts.isolated,
+			}
 		}
 		remerge()
+		const OFF: ContentRules = {
+			blocked: [],
+			allowed: [],
+			exceptions: [],
+			paused: {},
+			pageScript: "",
+			isolatedScript: "",
+		}
+
+		const pausedIn = (profile: BlockingProfile) =>
+			(profile.private ? privatePaused.get(profile.id) : settings.paused[profile.id]) ?? []
 
 		/** The rules the engines are given now: none while blocking is off. */
 		const rules = (): ContentRules =>
 			enabled()
-				? {
-						blocked: [...merged.blocked],
-						allowed: [...merged.allowed],
-						paused: settings.paused,
-						script: blockingScript(merged, settings.paused),
-					}
-				: { blocked: [], allowed: [], paused: [], script: "" }
+				? { ...made, paused: { ...settings.paused, ...Object.fromEntries(privatePaused) } }
+				: OFF
 
 		const apply = () => {
 			engine.setContentRules?.(rules())
@@ -219,7 +286,9 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 					// A list turned off while it downloaded is not kept.
 					if (!settings.lists.includes(id)) continue
 					const failed = new Set(settings.failed ?? [])
-					if (Option.isNone(text)) {
+					const list = Option.map(text, parseFilterList)
+					// What does not read as a list (an error page, nothing) keeps the copy before it.
+					if (Option.isNone(text) || Option.isNone(list) || !readsAsList(text.value, list.value)) {
 						failed.add(id)
 						yield* keep({ ...settings, failed: [...failed] })
 						continue
@@ -230,7 +299,7 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 						yield* storage.remove(listFile(id))
 						continue
 					}
-					copies.set(id, parseFilterList(text.value))
+					copies.set(id, list.value)
 					failed.delete(id)
 					const now = yield* Clock.currentTimeMillis
 					yield* keep({
@@ -266,12 +335,24 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 					: Effect.void,
 			)
 
-		// What every page runs from the start, then the lists that are due ten seconds after launch, and
-		// every few hours after that.
+		/** The downloaded lists' copies, read one at a time after launch, and given to the pages once read. */
+		const readCopies = Effect.gen(function* () {
+			for (const id of settings.lists) {
+				yield* Effect.yieldNow
+				const text = yield* storage.read(listFile(id))
+				if (text !== undefined && settings.lists.includes(id)) copies.set(id, parseFilterList(text))
+			}
+			if (copies.size === 0) return
+			remerge()
+			apply()
+		})
+
+		// The bundled list from the start; the downloaded ones once read; then the lists that are due ten
+		// seconds after launch, and every few hours after that.
 		apply()
 		yield* Effect.forkScoped(
-			due("Launch").pipe(
-				Effect.delay("10 seconds"),
+			readCopies.pipe(
+				Effect.andThen(due("Launch").pipe(Effect.delay("10 seconds"))),
 				Effect.andThen(Effect.forever(due("Running").pipe(Effect.delay(CHECK_EVERY)))),
 			),
 		)
@@ -296,21 +377,35 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 			}),
 			/** Whether blocking is on, and not paused on the page's site. */
 			isOn: enabled,
-			isPaused: (host: string) => settings.paused.includes(host),
+			/** Whether the profile paused blocking on the page's site, or a site it is under. */
+			isPaused: (profile: BlockingProfile, url: string) => {
+				const host = blockingHostOf(url)
+				return host !== null && listedIn(new Set(pausedIn(profile)), host) !== undefined
+			},
 			/** Something of the above changed. */
 			changes: Stream.fromPubSub(changed),
 			setEnabled: (on: boolean) =>
 				Effect.suspend(() => (on === enabled() ? Effect.void : change({ ...settings, enabled: on }))),
-			/** Pauses blocking on the host, or resumes it. */
-			togglePaused: (host: string) =>
-				Effect.suspend(() =>
-					change({
-						...settings,
-						paused: settings.paused.includes(host)
-							? settings.paused.filter((each) => each !== host)
-							: [...settings.paused, host],
-					}),
-				),
+			/**
+			 * Pauses blocking in the profile on the page's site, with its subdomains, or resumes it there. A
+			 * Private profile's pause is not written.
+			 */
+			togglePaused: (profile: BlockingProfile, url: string) =>
+				Effect.suspend(() => {
+					const host = blockingHostOf(url)
+					if (host === null) return Effect.void
+					const paused = pausedIn(profile)
+					const on = listedIn(new Set(paused), host)
+					const next =
+						on === undefined
+							? [...paused, siteOf(url) ?? host]
+							: paused.filter((each) => each !== on)
+					if (!profile.private)
+						return change({ ...settings, paused: { ...settings.paused, [profile.id]: next } })
+					privatePaused.set(profile.id, next)
+					apply()
+					return Effect.void
+				}),
 			/** Turns an optional list on, which downloads it, or off, which forgets its copy. */
 			setList: (id: string, on: boolean) =>
 				Effect.gen(function* () {
