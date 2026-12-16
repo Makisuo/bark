@@ -2555,6 +2555,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const find = Overlay.guards.Find(next)
 			if (!find && Overlay.guards.Find(overlay)) stopFinding()
 			if (!Overlay.guards.Peek(next)) dropPeek()
+			if (!Overlay.guards.Palette(next)) stopSuggesting()
 			// Another overlay takes the menu's place, or the place of the popover it was opened from; one that
 			// leaves the keyboard where it is leaves it where it was before the menu.
 			if (!Overlay.guards.Menu(next) && dropMenu() && !focus) giveBackKeyboard()
@@ -2713,7 +2714,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const menuTook = dropMenu()
 			const deadline = Overlay.guards.Intro(overlay) ? INTRO_EXIT_DEADLINE_MS : OVERLAY_EXIT_DEADLINE_MS
 			// Peek's page goes at once, while its frame fades in the overlay's view.
-			Overlay.matchOrElse(overlay, { Find: stopFinding, Peek: dropPeek }, constVoid)
+			Overlay.matchOrElse(
+				overlay,
+				{ Find: stopFinding, Peek: dropPeek, Palette: stopSuggesting },
+				constVoid,
+			)
 			// The prompts never had the keyboard, so they leave it wherever it is (the page, or the sidebar), as
 			// does a folder preview that never took it.
 			const hadKeyboard =
@@ -3400,6 +3405,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Counts the asks, so an answer to one a newer ask replaced is never sent. */
 		let suggestAsk = 0
 
+		/** Stops the ask for suggestions waiting or under way, as a newer text or the palette closing does. */
+		function stopSuggesting() {
+			suggestAsk++
+			if (suggesting !== null) void runFork(Fiber.interrupt(suggesting))
+			suggesting = null
+		}
+
 		/**
 		 * Whether the palette may send `text` to the engine: suggestions are on, the palette is open to add a
 		 * tab (not beside the page) on a profile that isn't Private, and `text` is a search, not an address
@@ -3419,23 +3431,26 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * asking.
 		 */
 		const suggestSearches = (text: string) => {
-			if (suggesting !== null) void runFork(Fiber.interrupt(suggesting))
-			suggesting = null
-			const ask = ++suggestAsk
+			stopSuggesting()
+			const ask = suggestAsk
 			const engine = prefs.searchEngine
 			if (!sendsForSuggestions(text, engine)) return
 			const page = overlayView.page
+			/** Whether this ask still stands: no newer one, the same engine, and the text still may go. */
+			const stands = () =>
+				ask === suggestAsk && prefs.searchEngine === engine && sendsForSuggestions(text, engine)
 			// Asked only once typing settles: each key stops the wait before it, so a word typed, or a paste
-			// fixed straight after, is one request rather than one a key.
+			// fixed straight after, is one request rather than one a key. After the wait it is checked again:
+			// the palette may have closed, or its text turned private or empty (`SuggestSearches` with `""`).
 			suggesting = runFork(
 				Effect.sleep(SUGGEST_AFTER).pipe(
-					Effect.andThen(searchSuggest.suggest(engine, text)),
+					Effect.andThen(
+						Effect.suspend(() =>
+							stands() ? searchSuggest.suggest(engine, text) : Effect.succeed(null),
+						),
+					),
 					Effect.map((suggestions) => {
-						if (
-							ask === suggestAsk &&
-							prefs.searchEngine === engine &&
-							sendsForSuggestions(text, engine)
-						)
+						if (suggestions !== null && stands())
 							page.send(
 								Channel.searchSuggestions,
 								encodeSuggestedSearches({ text, suggestions }),

@@ -296,7 +296,6 @@ const USES_COUNTED = 10
 const usesOf = (memory: PaletteMemory, item: Command) =>
 	item._tag === "RunAction" ? actionUses(memory, item.action.id) : 0
 
-/** The tab's or page's title or address, as well as the text matches either. */
 /** The texts a page is matched on: its title, or its address without one, and its bare address. */
 const pageTexts = (page: { readonly title: string; readonly url: string }) =>
 	[page.title === "" ? page.url : page.title, bareUrl(page.url)] as const
@@ -305,6 +304,7 @@ const pageTexts = (page: { readonly title: string; readonly url: string }) =>
 export const warmHistory = (history: ReadonlyArray<{ readonly title: string; readonly url: string }>) =>
 	warmFuzzy(history.flatMap(pageTexts))
 
+/** The tab's or page's title or address, as well as the text matches either. */
 const pageScore = (text: string, page: { readonly title: string; readonly url: string }) => {
 	const [title, address] = pageTexts(page)
 	return best(fuzzyScore(text, title), fuzzyScore(text, address))

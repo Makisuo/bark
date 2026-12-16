@@ -108,3 +108,36 @@ it("asks the engine once typing settles, and never from the Private profile", ()
 		{ services: { searchSuggest: layer } },
 	)
 })
+
+it("drops an ask still waiting when the text turns private, is cleared, or the palette closes", () => {
+	const { asked, layer } = recordingSuggest()
+	return withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				browser.run({ _tag: "SetSearchSuggestions", mode: "On" })
+				browser.runUserAction("NewTab", "Ui")
+				yield* publish
+				// What the palette sends for a text it may not send on: an empty one.
+				for (const [first, then] of [
+					["4111 1111 111", ""],
+					["intranet", ""],
+					["secret project", ""],
+				] as const) {
+					browser.run({ _tag: "SuggestSearches", text: first })
+					yield* TestClock.adjust("50 millis")
+					browser.run({ _tag: "SuggestSearches", text: then })
+					yield* TestClock.adjust("1 second")
+					yield* publish
+				}
+				expect(asked).toEqual([])
+				browser.run({ _tag: "SuggestSearches", text: "secret project" })
+				yield* TestClock.adjust("50 millis")
+				browser.run({ _tag: "CloseOverlay" })
+				yield* TestClock.adjust("1 second")
+				yield* publish
+				expect(asked).toEqual([])
+			}),
+		"Memory",
+		{ services: { searchSuggest: layer } },
+	)
+})

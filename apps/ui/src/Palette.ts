@@ -222,19 +222,26 @@ const shownOf = (model: PaletteModel): BrowserState | null =>
 const NO_SUGGESTIONS = { text: "", suggestions: [] }
 
 /**
- * The shell asked for the engine's suggestions for `text`, once the user turned them on: narrowed to a
- * scope, opening beside the page, on the Private profile, or for an address or a shortcut
- * (`asksSuggestionsFor`), none are asked for.
+ * What the shell is told of the text as it changes, once the user turned suggestions on: the text, to ask
+ * the engine about once typing settles, when it may be sent (`asksSuggestionsFor`); otherwise an empty
+ * text, which stops any ask still waiting, so a text that turned private, or was cleared, is never sent.
+ * Narrowed to a scope or opening beside the page, nothing is asked; the Private profile tells it nothing.
  */
 const askSuggestions = (browser: BrowserState | null, scope: PaletteScope | null, text: string) =>
-	browser === null ||
-	browser.searchSuggestions !== "On" ||
-	scope !== null ||
-	paletteModeOf(browser) === "Split" ||
-	privateOnScreen(browser) ||
-	!asksSuggestionsFor(text, browser.searchEngine, browser.siteSearches)
+	browser === null || browser.searchSuggestions !== "On" || privateOnScreen(browser)
 		? []
-		: [send(ShellCommand.cases.SuggestSearches.make({ text }))]
+		: [
+				send(
+					ShellCommand.cases.SuggestSearches.make({
+						text:
+							scope === null &&
+							paletteModeOf(browser) !== "Split" &&
+							asksSuggestionsFor(text, browser.searchEngine, browser.siteSearches)
+								? text
+								: "",
+					}),
+				),
+			]
 
 const EXITED = {
 	leaving: null,

@@ -60,12 +60,18 @@ the palette's view alone the answer (`Channel.searchSuggestions`), never `Browse
 stops the fetch for an older one, and an answer for another text is not shown. Google, DuckDuckGo, Bing,
 Brave Search and Ecosia suggest; Kagi's needs its sign-in, Perplexity has none, and a custom engine's is
 unknown, so those ask nothing and show none. The shell asks once the text has stayed the same for 200 ms,
-so a word typed is one request, not one a key. Nothing is asked for an address or what passes for one
-(`localhost:3000`, `example.com/doc`, `x.com?token=…`, `intranet/page`, `//host`, `[::1]:3000`,
-`javascript:…`), a path (`/etc/passwd`, `~/notes`, `\\server\share`), a key or token (`ghp_…`, `sk-…`, a
-long mix of letters and digits), a card's number, an email, a text of more than 100 characters, a
-shortcut's keyword, in a scope, in Split View or in the Private profile (`asksSuggestionsFor`); better a
-search goes without suggestions than such a text leaves. The shell checks this again for whatever the
+so a word typed is one request, not one a key. The palette tells the shell of every change: a text that
+may not be sent goes as an empty one, which stops an ask still waiting, as closing the palette does, and
+the shell checks the text again after the wait, before it asks. Nothing is asked for an address or what
+passes for one (`localhost:3000`, `example.com/doc`, `x.com?token=…`, `intranet/page`, `//host`,
+`[::1]:3000`, `2001:db8::1`, `javascript:…`), escaped or not (`localhost%3A3000`), a path (`/etc/passwd`,
+`~/notes`, `\\server\share`), a key or token (`ghp_…`, `sk-…`, `sk_live_…`, a long mix of letters and
+digits), a secret by name (`token=…`, `password=…`), a card's number, an email, characters that aren't
+seen (a zero-width space, a right-to-left override), a text of more than 100 characters, a shortcut's
+keyword, in a scope, in Split View or in the Private profile (`asksSuggestionsFor`). The text is judged as
+NFKC makes it, so fullwidth `ｌｏｃａｌｈｏｓｔ` or `＠` count as what they stand for. Two short words with a
+slash (`24/7`, `tcp/ip`) and a single word (`intranet`), which can't be told from a search, still go;
+better a search goes without suggestions than a text like the others leaves. The shell checks this again for whatever the
 palette asks, and sends an answer only if no newer text was asked for and the engine and profile are the
 same. Another profile's or engine's suggestions are dropped, and the palette opens without any. A
 suggestion is always a search: one that reads as an address (`amazon.com`) searches for it rather than

@@ -471,9 +471,26 @@ it("never sends an address, or what passes for one, for suggestions", () =>
 			yield* shell.state(browser({ searchSuggestions: "On" }))
 			yield* play.type(field, "localhost:3000/admin?token=secret")
 			yield* play.expect(highlighted("localhost:3000/admin?token=secret")).toExist()
-			expect(shell.sent).toEqual([])
+			// It tells the shell only that nothing may be asked, which stops an ask still waiting.
+			expect(shell.sent).toEqual([{ _tag: "SuggestSearches", text: "" }])
 		}),
 	))
+
+it.each([
+	["4111 1111 111", "4111 1111 1111 1111"],
+	["intranet", "intranet/payroll"],
+])("stops the ask for %s once the text turns private as %s", (first, then) =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser({ searchSuggestions: "On" }))
+			yield* play.type(field, first)
+			expect(shell.sent.at(-1)).toEqual({ _tag: "SuggestSearches", text: first })
+			yield* play.type(field, then)
+			expect(shell.sent.at(-1)).toEqual({ _tag: "SuggestSearches", text: "" })
+		}),
+	),
+)
 
 it("never asks for suggestions in the Private profile", () =>
 	run(

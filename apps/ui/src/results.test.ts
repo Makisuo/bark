@@ -13,8 +13,8 @@ import {
 	type Tab,
 	TabId,
 } from "@bark/protocol"
-import { availableParallelism, loadavg } from "node:os"
 import { describe, expect, it } from "vitest"
+import { fuzzyTextsWorked } from "./fuzzy.ts"
 import { PaletteScope } from "./palette-scope.ts"
 import {
 	archiveMatches,
@@ -814,25 +814,21 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 
 describe("a full history", () => {
 	// A full history's first key once took over half a second, its texts all worked out on it; the palette
-	// now works them out as the history arrives (`warmHistory`), and each key after takes milliseconds.
-	// A time budget means nothing on a machine busier than it has cores, so it is checked only on one that
-	// isn't.
-	it.skipIf((loadavg()[0] ?? 0) > availableParallelism())(
-		"ranks 5,000 pages within a key's time once the history is warmed",
-		() => {
-			const history: Array<HistoryEntry> = Array.from({ length: MAX_HISTORY }, (_, n) => ({
-				url: `https://site-${n}.example/articles/${n}/a-page-about-${n % 97}`,
-				title: `Article ${n}: notes on topic ${n % 97}`,
-				favicon: null,
-				lastVisit: n,
-			}))
-			warmHistory(history)
-			const context = { now: MAX_HISTORY, scope: null, keywords: [], memory: EMPTY_PALETTE_MEMORY }
-			const started = performance.now()
-			for (const query of ["a", "ar", "art", "arti"])
-				paletteSections(browser, history, query, null, context)
-			// Four keys, where the first alone used to take 560 ms cold; a key is due in well under 100 ms.
-			expect(performance.now() - started).toBeLessThan(400)
-		},
-	)
+	// now works them out as the history arrives (`warmHistory`), so no key works out a page's text.
+	it("works out none of 5,000 pages' texts on a key once the history is warmed", () => {
+		const history: Array<HistoryEntry> = Array.from({ length: MAX_HISTORY }, (_, n) => ({
+			url: `https://site-${n}.example/articles/${n}/a-page-about-${n % 97}`,
+			title: `Article ${n}: notes on topic ${n % 97}`,
+			favicon: null,
+			lastVisit: n,
+		}))
+		const context = { now: MAX_HISTORY, scope: null, keywords: [], memory: EMPTY_PALETTE_MEMORY }
+		// The tabs and the actions, which the history doesn't bring, are worked out on the first key.
+		paletteSections(browser, [], "a", null, context)
+		warmHistory(history)
+		const before = fuzzyTextsWorked()
+		for (const query of ["a", "ar", "art", "arti"])
+			paletteSections(browser, history, query, null, context)
+		expect(fuzzyTextsWorked()).toBe(before)
+	})
 })

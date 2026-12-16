@@ -43,10 +43,16 @@ interface Prepared {
  */
 const KEPT = 16_384
 const prepared = new Map<string, Prepared>()
+/** How many texts were worked out rather than found kept, so a test can tell a key waited on none. */
+let worked = 0
+
+/** How many texts have been worked out, not found in the cache, since the palette loaded. */
+export const fuzzyTextsWorked = (): number => worked
 
 const prepare = (text: string): Prepared => {
 	const kept = prepared.get(text)
 	if (kept !== undefined) return kept
+	worked++
 	const characters = Array.from(text)
 	const lower = characters.map((character) => character.toLowerCase())
 	const own = Float64Array.from(

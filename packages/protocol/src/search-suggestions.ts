@@ -56,16 +56,35 @@ const SCHEME_FIRST = /^[a-z][a-z0-9+.-]*:\S/i
 /** A control character (a tab, a newline): no search typed has one, and it can hide a scheme. */
 const CONTROL = /\p{Cc}/u
 
+/** A format character, unseen as it is typed: a zero-width space or join, or a right-to-left override. */
+const FORMAT = /\p{Cf}/u
+
+/** A percent escape (`%3A`, `%2F`): typed into a search box, it is an address or a path pasted escaped. */
+const ESCAPE = /%[0-9a-f]{2}/i
+
 /**
  * A word that reads as a place rather than words: a path from the root, home or a share (`/etc/passwd`,
- * `~/notes`, `\\server\share`, `//host/x`); a sign-in or an email (`@`); a bracketed host (`[::1]`); a
- * slash, or a `?` or `#` with more after it, inside it (`intranet/page`, `x.com?token=…`); or a name with a
- * port or a scheme's colon (`intranet:8080`, `https//`).
+ * `~/notes`, `\\server\share`, `//host/x`); a sign-in or an email (`@`); a bracketed host (`[::1]`); a `?`
+ * or `#` with more after it (`x.com?token=…`); or a name with a port or a scheme's colon (`intranet:8080`,
+ * `https//`). A slash inside a word is a place too, unless both sides are short words (`PATH_WORDS`).
  */
-const PLACE = /^[/~\\]|[@[\]\\]|\S\/|[?#]\S|^[\w.-]*[a-z][\w.-]*:(?:\d|\/)/iu
+const PLACE = /^[/~\\]|[@[\]\\]|[?#]\S|^[\w.-]*[a-z][\w.-]*:(?:\d|\/)/iu
 
-/** A key or token by its maker's prefix: GitHub's, OpenAI's and Anthropic's, Slack's, AWS's, Google's, GitLab's. */
-const KEY_PREFIX = /^(?:gh[opsur]_|github_pat_|sk-|xox[abeprs]-|AKIA|ASIA|AIza|glpat-)/i
+/** A word that is two short words with a slash between (`24/7`, `a/b`, `tcp/ip`), not a path. */
+const PATH_WORDS = /^\w{1,4}\/\w{1,4}$/u
+
+/** An address of IPv6, unbracketed: hex digits with two colons or more (`::1`, `2001:db8::1`). */
+const IPV6 = /^[0-9a-f]*:[0-9a-f]*:[0-9a-f:.]*$/i
+
+/** A secret given its name, as an address or a file does (`token=…`, `password=…`). */
+const ASSIGNED = /(?:pass(?:word|wd)?|pwd|key|token|secret|auth)=/i
+
+/**
+ * A key or token by its maker's prefix: GitHub's, OpenAI's and Anthropic's, Stripe's, Slack's, AWS's,
+ * Google's, GitLab's.
+ */
+const KEY_PREFIX =
+	/^(?:gh[opsur]_|github_pat_|sk-|[spr]k_(?:live|test)_|rk_|xox[abeprs]-|AKIA|ASIA|AIza|glpat-)/i
 
 /**
  * A word that reads as a secret: a known key's prefix, or 20 or more characters of letters, digits and
@@ -76,31 +95,40 @@ const isSecretLike = (word: string) =>
 	KEY_PREFIX.test(word) ||
 	(/^[\w+/=-]{20,}$/.test(word) && (/\d/.test(word) || /[A-Z]/.test(word.slice(1))))
 
-/** Twelve digits or more in a run, spaces or dashes between: a card's or an account's number. */
-const CARD_LIKE = /(?:\d[ -]?){12,}/
+/** A word that reads as a place: `PLACE`, a slash between more than short words, or an IPv6 address. */
+const isPlaceLike = (word: string) =>
+	PLACE.test(word) || (word.includes("/") && !PATH_WORDS.test(word)) || IPV6.test(word)
+
+/** Twelve digits or more in a run, spaces of any kind or dashes between: a card's or an account's number. */
+const CARD_LIKE = /(?:\d[\s-]?){12,}/u
 
 /**
- * Whether `text` reads as private rather than a search: an address or a path in any form, a key or a
- * token, a card's number, or an email. Better a search goes without suggestions than such a text leaves.
+ * Whether `text`, already normalized (NFKC), reads as private rather than a search: an address or a path
+ * in any form, escaped or not, a key or a token, a secret given by name, a card's number, or an email; or
+ * it hides characters that aren't seen. Better a search goes without suggestions than such a text leaves.
  */
 const readsAsPrivate = (text: string) =>
 	CONTROL.test(text) ||
+	FORMAT.test(text) ||
+	ESCAPE.test(text) ||
 	CARD_LIKE.test(text) ||
-	text.split(/\s+/).some((word) => PLACE.test(word) || isSecretLike(word))
+	text.split(/\s+/).some((word) => isPlaceLike(word) || isSecretLike(word) || ASSIGNED.test(word))
 
 /**
  * Whether `text` may be sent to the engine for suggestions: the engine has them (`suggestionsUrl`), the
  * text, neither empty nor longer than `MAX_SUGGESTED_TEXT`, is searched for, as Return would, and reads as
  * no secret (`readsAsPrivate`). An address (`localhost:3000`, `https://intranet.example/doc?token=…`), what
  * passes for one, the name of a shortcut, a scheme searched only because it cannot be opened, a path, a
- * key, a card's number or an email is never sent.
+ * key, a card's number or an email is never sent. It is judged as NFKC makes it, so fullwidth letters
+ * (`ｌｏｃａｌｈｏｓｔ`) and signs (`＠`) count as the ones they stand for. A single word ("intranet") can't be
+ * told from a search, and goes.
  */
 export const asksSuggestionsFor = (
 	text: string,
 	engine: SearchEngine,
 	keywords: ReadonlyArray<SiteSearch>,
 ): boolean => {
-	const words = text.trim()
+	const words = text.normalize("NFKC").trim()
 	return (
 		suggestionsUrl(engine, words) !== null &&
 		!SCHEME_FIRST.test(words) &&
