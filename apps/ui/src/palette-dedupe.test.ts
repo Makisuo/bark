@@ -42,7 +42,7 @@ describe("keptRows", () => {
 		const rows = [
 			row("https://www.youtube.com/", "YouTube", 128),
 			{ keys: ["https://youtube.com/feed"], score: 72, priority: PAGE },
-			row("https://youtube.com", "YouTube", 100, TAB),
+			{ ...row("https://youtube.com", "YouTube", 100, TAB), tab: true },
 		]
 		expect(keptRows(rows)).toEqual([
 			{ index: 2, score: 128 },
@@ -56,30 +56,52 @@ describe("keptRows", () => {
 			row("https://semrush.com/projects/", "Semrush nowww variant", 110),
 			row("https://www.semrush.com/projects", "Semrush noslash variant", 105),
 			row("https://www.semrush.com/analytics/", "Semrush analytics control", 90),
-			row("https://www.semrush.com/projects/", "Semrush", 100, TAB),
+			{ ...row("https://www.semrush.com/projects/", "Semrush", 100, TAB), tab: true },
 		]
 		expect(keptRows(rows).map(({ index }) => index)).toEqual([3, 2])
 	})
 
-	it("keeps the best row otherwise, and of two open tabs the better one", () => {
+	it("keeps the best of rows of one priority", () => {
 		const pages = [
 			{ keys: ["a"], score: 60, priority: PAGE },
 			{ keys: ["a"], score: 80, priority: PAGE },
 		]
 		expect(keptRows(pages).map(({ index }) => index)).toEqual([1])
+	})
+
+	// Fable's review of #91: two tabs on one page (after Duplicate), or two untitled Google Docs, are two
+	// rows; the page in the history folds into the first.
+	it("keeps every open tab, however much two of them share", () => {
 		const tabs = [
-			{ keys: ["a"], score: 90, priority: TAB },
-			{ keys: ["a"], score: 95, priority: TAB },
+			{ keys: ["a"], score: 90, priority: TAB, tab: true },
+			{ keys: ["a"], score: 95, priority: TAB, tab: true },
 			{ keys: ["a"], score: 99, priority: PAGE },
 		]
-		expect(keptRows(tabs)).toEqual([{ index: 1, score: 99 }])
+		expect(keptRows(tabs)).toEqual([
+			{ index: 0, score: 99 },
+			{ index: 1, score: 95 },
+		])
+		const docs = [
+			row("https://docs.google.com/document/d/AAA", "Untitled document", 50, TAB),
+			row("https://docs.google.com/document/d/BBB", "Untitled document", 50, TAB),
+		].map((each) => ({ ...each, tab: true }))
+		expect(keptRows(docs).map(({ index }) => index)).toEqual([0, 1])
+	})
+
+	it("folds the history into an archived tab, and both into an open one, by their order", () => {
+		const rows = [
+			{ keys: ["a"], score: 10, priority: PAGE },
+			{ keys: ["a", "b"], score: 20, priority: 1 },
+			{ keys: ["b"], score: 30, priority: TAB, tab: true },
+		]
+		expect(keptRows(rows)).toEqual([{ index: 2, score: 30 }])
 	})
 
 	it("joins rows that share a key with each of two others into one page", () => {
 		const rows = [
 			{ keys: ["a"], score: 1, priority: PAGE },
 			{ keys: ["b"], score: 2, priority: PAGE },
-			{ keys: ["a", "b"], score: 3, priority: TAB },
+			{ keys: ["a", "b"], score: 3, priority: TAB, tab: true },
 		]
 		expect(keptRows(rows)).toEqual([{ index: 2, score: 3 }])
 	})

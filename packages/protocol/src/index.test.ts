@@ -82,6 +82,11 @@ describe("searchUrl", () => {
 		expect(searchUrl(engine, "x y")).toBe("https://example.com/s?q=x%20y&echo=x%20y")
 	})
 
+	// Fable's review of #91: a lone surrogate, pasted or cut in half, threw from encodeURIComponent.
+	it("searches text with a lone surrogate, as U+FFFD", () => {
+		expect(searchUrl(SearchEngine.cases.Google.make({}), "a\uD800")).toBe(googled("a\uFFFD"))
+	})
+
 	it("searches Google with a custom template that cannot search", () => {
 		const engine = SearchEngine.cases.Custom.make({ template: "javascript:alert('%s')" })
 		expect(searchUrl(engine, "x")).toBe(googled("x"))

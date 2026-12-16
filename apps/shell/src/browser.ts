@@ -923,7 +923,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								favicon: iconUrl(open.pin.favicon, open.profile.session),
 							},
 				away: zone !== "Today" && !atPin(open.pin, urlOf(open)),
-				lastShown: open.lastShown,
+				// A Favorite or Pinned tab not seen since launch is listed by the palette as never seen (0).
+				lastShown: open.unseen ? 0 : open.lastShown,
 			}
 		}
 
@@ -1479,6 +1480,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const tab = tabs.get(each)
 				if (tab === undefined || zone !== "Today" || placeOf(each)?.zone === "Today") continue
 				tab.lastShown = clock.currentTimeMillisUnsafe()
+				tab.unseen = false
 				tab.name = null
 				if (renamingTab === each) renamingTab = null
 			}
@@ -1844,6 +1846,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					const view = tab.view ?? wake(tab)
 					view.page.freezing?.resume()
 					tab.lastShown = clock.currentTimeMillisUnsafe()
+					tab.unseen = false
 					tabPersistence.changed(tab.profile)
 					if (autoPictured.delete(tab.id)) void runFork(exitPictureInPicture(view.page))
 				},
@@ -1991,6 +1994,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (finding?.tab !== id) closeIfShowing("Find")
 			profile.dispatch({ _tag: "Select", id })
 			open.lastShown = clock.currentTimeMillisUnsafe()
+			open.unseen = false
 			profile.session.extensions.tabSelected(contents)
 			// A request the pane made while another had the focus is asked now.
 			syncPrompt()
@@ -2043,6 +2047,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** Takes the tab off the screen; it was last seen now. */
 		const hide = (shown: OpenTab) => {
 			shown.lastShown = clock.currentTimeMillisUnsafe()
+			shown.unseen = false
 			tabPersistence.changed(shown.profile)
 			const contents = live(shown)
 			if (contents !== undefined) {
@@ -3958,6 +3963,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				committed: null,
 				visited: null,
 				lastShown: clock.currentTimeMillisUnsafe(),
+				unseen: false,
 				heardAt: null,
 				media: null,
 				mediaAt: 0,

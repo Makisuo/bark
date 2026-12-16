@@ -236,9 +236,11 @@ function partStyle(
 	}
 	if (n.tag === "input" && get("role") === "combobox") {
 		a.navigate = "1"
-		// The palette's own field takes Tab and ⌃J/K/N/P (`fields.rs`), and reports where it is with its keys,
-		// where an extension's popup hangs from; the Archive's search keeps Tab for moving focus.
+		// The palette's own field takes ⌃J/K/N/P (`fields.rs`), and Tab while it offers a scope to narrow to,
+		// and reports where it is with its keys, where an extension's popup hangs from; the Archive's search
+		// keeps Tab for moving focus.
 		if (n.parent?.has("palette-input")) Object.assign(a, { palette: "1", anchor: "1" })
+		if (get("data-scope")) a.scope = "1"
 		const suffix = get("data-completion")
 		if (suffix) a.completion = suffix
 	}

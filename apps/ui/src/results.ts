@@ -388,13 +388,15 @@ export const paletteSections = (
 	// An archived tab comes back as a tab of its own, not beside the page.
 	const archive = splitting ? [] : browser.archive.tabs
 	const rows = [
-		// The active tab, which is not listed, keeps its page from the Archive and the history but gives
-		// way to another open tab on it, which is.
-		// Pages are matched on their own titles: an untitled tab's address or a name the user gave is no title.
+		// Each open tab is a row of its own. The active tab, which is not listed, keeps its own page from the
+		// Archive and the history, by its address alone: another document of the same title is another
+		// page. Pages are matched on their own titles: an untitled tab's address or a name the user gave is
+		// no title.
 		...open.map((tab) => ({
-			keys: dedupeKeys(tab.url, tab.title),
+			keys: dedupeKeys(tab.url, offered.has(tab.id) ? tab.title : ""),
 			score: lifted(pageScore(text, { title: titleOf(tab), url: tab.url }), tab.lastShown) ?? -Infinity,
 			priority: offered.has(tab.id) ? 3 : 2,
+			tab: true,
 		})),
 		...archive.map((tab) => ({
 			keys: dedupeKeys(tab.url, tab.title),

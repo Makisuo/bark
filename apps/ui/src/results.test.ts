@@ -490,15 +490,16 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 		expect(items).not.toContain("Open Location")
 	})
 
-	it("searches the site, keeping slashes in its path, in a site's scope", () => {
-		const site = { name: "GitHub", keyword: "ghp", template: "https://github.com/%s", color: null }
-		const [section] = scoped(PaletteScope.cases.Site.make({ site }), "VictorKildahl/cra")
+	it("searches the site, the words escaped whole, in a site's scope", () => {
+		const site = {
+			name: "Spotify",
+			keyword: "sp",
+			template: "https://open.spotify.com/search/%s",
+			color: null,
+		}
+		const [section] = scoped(PaletteScope.cases.Site.make({ site }), "AC/DC")
 		expect(section?.items).toEqual([
-			PaletteItem.SiteSearch({
-				site,
-				input: "VictorKildahl/cra",
-				url: "https://github.com/VictorKildahl/cra",
-			}),
+			PaletteItem.SiteSearch({ site, input: "AC/DC", url: "https://open.spotify.com/search/AC%2FDC" }),
 		])
 		expect(scoped(PaletteScope.cases.Site.make({ site }), "")).toEqual([])
 	})
@@ -539,6 +540,45 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 		const titled = (title: string) => sections.find((each) => each.title === title)?.items.map(label)
 		expect(titled("Open Tabs")).toEqual(["Pull requests"])
 		expect(titled("History")).toBeUndefined()
+	})
+
+	// Fable's review of #91: tabs the palette folded together could not be reached from it.
+	it("lists two open documents of one title, and two tabs on one page, each", () => {
+		const docs = [
+			tab("4", "Untitled document", "https://docs.google.com/document/d/AAA"),
+			tab("5", "Untitled document", "https://docs.google.com/document/d/BBB"),
+			tab("6", "Pull requests", "https://github.com/pulls"),
+			tab("7", "Pull requests", "https://github.com/pulls"),
+		]
+		const ids = (query: string) =>
+			paletteSections({ ...browser, tabs: [...tabs, ...docs] }, [], query)
+				.find((each) => each.title === "Open Tabs")
+				?.items.map((item) => (item._tag === "SwitchTab" ? item.tab.id : ""))
+		expect(ids("untitled")).toEqual(["4", "5"])
+		expect(ids("pull requests")).toEqual(["6", "7"])
+	})
+
+	it("keeps a visited page of the active tab's title that is another page", () => {
+		const active = tab("1", "Untitled document", "https://docs.google.com/document/d/AAA")
+		const state = { ...browser, tabs: [active, ...tabs.slice(1)] }
+		const history: Array<HistoryEntry> = [
+			{
+				url: "https://docs.google.com/document/d/BBB",
+				title: "Untitled document",
+				favicon: null,
+				lastVisit: 2,
+			},
+			{
+				url: "https://docs.google.com/document/d/AAA",
+				title: "Untitled document",
+				favicon: null,
+				lastVisit: 1,
+			},
+		]
+		const visited = paletteSections(state, history, "untitled").find((each) => each.title === "History")
+		expect(visited?.items.map((item) => (item._tag === "OpenHistory" ? item.entry.url : ""))).toEqual([
+			"https://docs.google.com/document/d/BBB",
+		])
 	})
 
 	it("keeps two untitled tabs on a site whose pages share titles apart", () => {

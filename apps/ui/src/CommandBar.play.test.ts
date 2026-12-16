@@ -109,7 +109,7 @@ it("searches a site in its own colour after its keyword and Tab, and gives the k
 			// Backspace on the empty field leaves the scope with its keyword typed again.
 			yield* play.keydown(field, "Backspace", { selectionStart: 0, selectionEnd: 0 })
 			yield* play.expect(pill("YouTube")).toBeAbsent()
-			yield* play.expect(field).toHaveValue("youtube.com")
+			yield* play.expect(field).toHaveValue("you")
 			yield* play.keydown(field, "Tab")
 			yield* play.type(field, "lofi beats")
 			yield* play.expect(Locator.text("Search YouTube")).toExist()

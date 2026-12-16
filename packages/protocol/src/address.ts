@@ -75,7 +75,11 @@ export const searchEngineLabel = (engine: SearchEngine): string =>
 
 /** Where a search for `text` goes with `engine`. */
 export const searchUrl = (engine: SearchEngine, text: string): string =>
-	templateOf(engine).replaceAll("%s", encodeURIComponent(text.trim()))
+	templateOf(engine).replaceAll("%s", () => encodeURIComponent(wellFormed(text.trim())))
+
+/** `text` with each lone surrogate, which `encodeURIComponent` throws on, as U+FFFD. */
+export const wellFormed = (text: string): string =>
+	text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD")
 
 /**
  * Script in an address, which a typed or pasted one must never run: `javascript://x%0Aalert(1)` reads as

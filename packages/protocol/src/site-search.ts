@@ -5,6 +5,7 @@
  * out in full, Return opens its address. Pure, so it is tested without a browser.
  */
 import { Schema } from "effect"
+import { wellFormed } from "./address.ts"
 
 export const SiteSearch = Schema.Struct({
 	/** As the hint and the pill say it: "Search YouTube". */
@@ -82,31 +83,17 @@ const keywordOf = (text: string) =>
 		.replace(/^www\./, "")
 
 /**
- * What Chromium's path escaping keeps (`base::EscapePath`): printable ASCII but for space and
- * `"#%:<>?[\]^\`{|}`, so a slash stays a slash.
- */
-const KEPT_IN_PATH = /[!$&'()*+,\-./0-9;=@A-Z_a-z~]/
-
-const encodePath = (words: string) =>
-	Array.from(words, (character) =>
-		KEPT_IN_PATH.test(character) ? character : encodeURIComponent(character),
-	).join("")
-
-/**
- * The address a search for `words` opens. Words that land in the address's path keep their slashes, as in
- * Chromium (`github.com/%s` with `owner/repo` opens the repository); in the query or the fragment they are
- * escaped whole.
+ * The address a search for `words` opens, the words escaped whole wherever they land: in a path a slash
+ * would make more segments (`AC/DC` on Spotify), so it is escaped too. Words of dots alone, which an
+ * address reads as `.` and `..` however they are escaped, open the site's search without words. A lone
+ * surrogate, which cannot be escaped, becomes U+FFFD.
  */
 export const siteSearchUrl = (search: SiteSearch, words: string): string => {
 	const template = search.template.trim()
-	const at = template.indexOf("%s")
-	if (at === -1) return template
-	const before = template.slice(0, at)
-	const afterScheme = before.slice(before.indexOf("://") + 3)
-	const inPath = afterScheme.includes("/") && !before.includes("?") && !before.includes("#")
-	const text = words.trim()
-	const encoded = inPath ? encodePath(text) : encodeURIComponent(text)
-	// A function, so a `$` the words keep in a path (`$&`, `$'`) is not read as a replacement pattern.
+	if (!template.includes("%s")) return template
+	const text = wellFormed(words.trim())
+	const encoded = /^\.+$/.test(text) ? "" : encodeURIComponent(text)
+	// A function, so a `$` in the words (`$&`, `$'`) is not read as a replacement pattern.
 	return template.replaceAll("%s", () => encoded)
 }
 

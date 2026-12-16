@@ -52,13 +52,18 @@ pub(super) fn handled(node: &Item, edit: &TextEdit, e: &KeyEvent) -> Option<&'st
     // Archive's search moves focus with Tab and edits with ⌃K as any field does.
     let palette = node.attrs.contains_key("palette");
     let unmodified = plain && palette;
-    let control = e.mods.ctrl && !e.mods.shift && !e.mods.cmd && !e.mods.alt;
+    // A scope to narrow to (`%`, a site's keyword, or nothing typed for the actions); without one, Tab
+    // moves focus as in any field.
+    let narrows = unmodified && node.attrs.contains_key("scope");
+    // macOS's text keys; on Windows and Linux Ctrl+N and Ctrl+P are the app's own shortcuts.
+    let control =
+        cfg!(target_os = "macos") && e.mods.ctrl && !e.mods.shift && !e.mods.cmd && !e.mods.alt;
     match &e.key {
         Key::Up if navigate => Some("ArrowUp"),
         Key::Down if navigate => Some("ArrowDown"),
-        // The palette's Tab narrows it (`%`, a site's keyword, or nothing typed for its actions) when
-        // nothing completes, and Backspace on its empty field leaves what it narrowed to.
-        Key::Tab if complete || unmodified => Some("Tab"),
+        // The palette's Tab narrows it, or takes what completes, and Backspace on its empty field leaves
+        // what it narrowed to.
+        Key::Tab if complete || narrows => Some("Tab"),
         Key::Backspace if unmodified && edit.text.is_empty() => Some("Backspace"),
         // ⌃J ⌃N down and ⌃K ⌃P up, as Arc's command bar: AppKit may send the letter or its control code.
         Key::Text(text) if palette && control => selection_key(text),
@@ -696,7 +701,7 @@ mod tests {
 
     #[test]
     fn the_palette_field_hands_its_scope_and_selection_keys_to_the_page() {
-        let attrs = json!({"value":"","navigate":"1","palette":"1","width":"200","height":"24"});
+        let attrs = json!({"value":"","navigate":"1","palette":"1","scope":"1","width":"200","height":"24"});
         let mut rt = planted("input", attrs, (0.5, 0.5));
         let ctrl = |text: &str| KeyEvent {
             key: Key::Text(text.into()),
@@ -713,10 +718,17 @@ mod tests {
         }
         let sent = std::mem::take(&mut *rt.state.values.borrow_mut());
         let keys: Vec<_> = sent.iter().filter(|line| line.starts_with("keydown")).collect();
-        assert_eq!(
-            keys,
-            ["keydown 1 Tab", "keydown 1 Backspace", "keydown 1 j", "keydown 1 k", "keydown 1 n", "keydown 1 p"]
-        );
+        // ⌃J ⌃K ⌃N ⌃P are macOS's; elsewhere they are the app's own shortcuts.
+        let selection: &[&str] = if cfg!(target_os = "macos") {
+            &["keydown 1 j", "keydown 1 k", "keydown 1 n", "keydown 1 p"]
+        } else {
+            &[]
+        };
+        let expected: Vec<&str> = ["keydown 1 Tab", "keydown 1 Backspace"]
+            .into_iter()
+            .chain(selection.iter().copied())
+            .collect();
+        assert_eq!(keys, expected);
         // With text in it, Backspace deletes as usual and ⌃ with another letter stays with the field.
         press(&mut rt, key(Key::Text("a".into())));
         press(&mut rt, key(Key::Backspace));
@@ -746,6 +758,16 @@ mod tests {
         let sent = std::mem::take(&mut *rt.state.values.borrow_mut());
         let keys: Vec<_> = sent.iter().filter(|line| line.starts_with("keydown")).collect();
         assert_eq!(keys, ["keydown 1 ArrowDown"]);
+    }
+
+    #[test]
+    fn the_palette_field_leaves_tab_to_focus_with_no_scope_to_narrow_to() {
+        // Split View's empty field, or text that offers no scope and completes to nothing.
+        let attrs = json!({"value":"","navigate":"1","palette":"1","width":"200","height":"24"});
+        let mut rt = planted("input", attrs, (0.5, 0.5));
+        press(&mut rt, key(Key::Tab));
+        let sent = std::mem::take(&mut *rt.state.values.borrow_mut());
+        assert!(sent.iter().all(|line| !line.starts_with("keydown")), "{sent:?}");
     }
 
     #[test]

@@ -21,9 +21,18 @@ const search = keyword("GitHub", "gh", "https://github.com/search?q=%s")
 const youtube = ARC_SITE_SEARCHES.find((each) => each.name === "YouTube")
 
 describe("siteSearchUrl", () => {
-	// Cra #1777: Chromium escapes words in the path as a path, so a slash stays a slash.
+	// Fable's review of #91: a slash kept in a path made more segments (AC/DC on Spotify, 1/2 Main St on
+	// Maps) and `..` went up the site, so words are escaped whole wherever they land.
 	it.each([
-		["https://github.com/%s", "VictorKildahl/cra", "https://github.com/VictorKildahl/cra"],
+		["https://open.spotify.com/search/%s", "AC/DC", "https://open.spotify.com/search/AC%2FDC"],
+		[
+			"https://www.google.com/maps/search/%s",
+			"1/2 main st",
+			"https://www.google.com/maps/search/1%2F2%20main%20st",
+		],
+		["https://open.spotify.com/search/%s", "..", "https://open.spotify.com/search/"],
+		["https://open.spotify.com/search/%s", "...", "https://open.spotify.com/search/"],
+		["https://open.spotify.com/search/%s", "a..b", "https://open.spotify.com/search/a..b"],
 		["https://github.com/%s", "a b?c#d%e:f", "https://github.com/a%20b%3Fc%23d%25e%3Af"],
 		["https://github.com/%s", "æ", "https://github.com/%C3%A6"],
 		[
@@ -37,14 +46,20 @@ describe("siteSearchUrl", () => {
 			"a&b",
 			"https://www.youtube.com/results?search_query=a%26b",
 		],
+		// A lone surrogate, which cannot be escaped, becomes U+FFFD rather than throwing.
+		[
+			"https://www.youtube.com/results?search_query=%s",
+			"a\uD800",
+			"https://www.youtube.com/results?search_query=a%EF%BF%BD",
+		],
 	])("%s with %s opens %s", (template, words, url) => {
 		expect(siteSearchUrl(keyword("Site", "s", template), words)).toBe(url)
 	})
 
-	// The words go in as they are: a `$` they keep in a path is no replacement pattern.
+	// A `$` in the words is no replacement pattern.
 	it.each([
-		["https://open.spotify.com/search/%s", "A$$AP", "https://open.spotify.com/search/A$$AP"],
-		["https://example.com/%s/docs", "a$'b$&", "https://example.com/a$'b$&/docs"],
+		["https://open.spotify.com/search/%s", "A$$AP", "https://open.spotify.com/search/A%24%24AP"],
+		["https://example.com/%s/docs", "a$'b$&", "https://example.com/a%24'b%24%26/docs"],
 	])("%s with %s opens %s", (template, words, url) => {
 		expect(siteSearchUrl(keyword("Site", "s", template), words)).toBe(url)
 	})

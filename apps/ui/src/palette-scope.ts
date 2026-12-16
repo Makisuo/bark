@@ -54,14 +54,6 @@ export const scopeName = (scope: PaletteScope): string =>
 		Site: ({ site }) => site.name,
 	})
 
-/** What Backspace on the empty field gives back on leaving the scope: what was typed to enter it. */
-export const textBeforeScope = (scope: PaletteScope): string =>
-	Match.valueTags(scope, {
-		Tabs: () => TAB_SCOPE_TRIGGER,
-		Actions: () => "",
-		Site: ({ site }) => site.keyword,
-	})
-
 /** The host an address completes to, which may be one of Arc's sites: `null` for none. */
 export const hostOf = (url: string): string | null => {
 	const host = /^https?:\/\/([^/?#]+)/i.exec(url)?.[1]

@@ -24,36 +24,40 @@ saying what it searches (`apps/ui/src/palette-scope.ts`):
   shortcuts, minus New Tab and Open Location, which would only open the palette again.
 - **A site's keyword then Tab** searches that site, with a pill in its colour: the text names a site
   from Arc's list (`you` offers YouTube, `twit` X, `gm` nothing) and the field's end says "Search
-  YouTube ⇥". Arc's list and colours are in `packages/protocol/src/site-search.ts`. Words that land in
-  the site's path keep their slashes (`github.com/%s` with `owner/repo` opens the repository); in its
-  query they are escaped. A keyword whose address has no `%s` is a shortcut: typed out alone, Enter
-  opens its address, and Tab does not narrow to it.
+  YouTube ⇥". Arc's list and colours are in `packages/protocol/src/site-search.ts`. The words are
+  escaped whole wherever they land in the site's address, a slash too, so `AC/DC` on Spotify is one
+  search; words of dots alone open the site's search without words.
 
 Tab on a site's keyword narrows only when no inline completion is showing, or when the completion is
 that same site: `git` completing to github.com narrows to GitHub, but `yo` completing to a page of
 yogaworks.example takes the completion, where Arc would narrow to YouTube. Shift-Tab never narrows or
 completes, and → at the end still takes the completion. Of the user's own keywords, one typed out in full
-wins over Arc's sites. In Split View (⌃⇧=) Tab on the empty field does nothing, as the palette only adds
-pages there. The Archive's search field keeps Tab and ⌃K for itself. Backspace on the empty field leaves
-the scope and gives back what was typed to enter it (`%`, or the site's keyword). Escape leaves the
-scope; the next Escape closes the palette.
+wins over Arc's sites. With no scope to narrow to and nothing to complete, Tab moves focus as in any
+field: in Split View (⌃⇧=), where the palette only adds pages, so on the empty field too. The Archive's
+search field keeps Tab and ⌃K for itself. Backspace on the empty field leaves the scope and gives back
+what was typed to enter it (`%`, or `you` for YouTube). Escape leaves the scope; the next Escape closes
+the palette.
 
 ### Keys and ranking
 
-↓ and ↑, and as in Arc ⌃J and ⌃N (down) and ⌃K and ⌃P (up), move the highlight; in the field ⌃K
-would otherwise delete to the end of the line (`apps/ui/src/palette-keys.ts`). ⌥Return opens the
+↓ and ↑, and on macOS as in Arc ⌃J and ⌃N (down) and ⌃K and ⌃P (up), move the highlight; in the field
+⌃K would otherwise delete to the end of the line (`apps/ui/src/palette-keys.ts`). On Windows and Linux
+Ctrl+N and Ctrl+P are the app's own shortcuts, so only the arrows move it. ⌥Return opens the
 highlighted page or tab beside the active one in Split View instead of where the palette would open it;
 beside a Favorite, or with a split already full, there is no room, and it opens or switches as Return does.
 
 Each page is listed once (`apps/ui/src/palette-dedupe.ts`, from Arc's `dedupByTitleAndHostList`): rows
 whose addresses match without `www.` and a trailing slash are one page, and on sites whose pages share
 titles (GitHub, YouTube, Figma, Notion, Google Docs and Maps, Gmail, Slack, Linear, Zoom, Google Cloud)
-so are rows with the same host and title. Of these the open tab's row stays, with the best score among
-them, so Enter switches to it instead of opening the page again, and of two open tabs the one not on
-screen; an archived tab's stays over the history's. Rows without a title are not matched by title. A page or tab seen lately rises (`apps/ui/src/palette-ranking.ts`): one seen in the last ten
+so are rows with the same host and title. The Archive's and the history's rows of a page fold into an
+open tab's, which ranks with the best score among them, so Enter switches to it instead of opening the
+page again; an archived tab's row stays over the history's. Every open tab keeps a row of its own, two on
+one page or two untitled documents too. The active tab, which is not listed, keeps its own page out of
+the Archive and the history by its address alone, not its title. Rows without a title are not matched
+by title. A page or tab seen lately rises (`apps/ui/src/palette-ranking.ts`): one seen in the last ten
 minutes, the last hour, day or week by 30, 22, 14 and 7. A Pinned tab or Favorite restored at launch
-counts as not seen until it is shown. Everything the palette lists is the active
-profile's: its tabs, its Archive and its history.
+counts as not seen until it is shown, which changes nothing of when it sleeps or is archived. Everything
+the palette lists is the active profile's: its tabs, its Archive and its history.
 
 Installed extensions are listed among the commands as "Extension: ‹name›"; Enter runs the extension's
 button, opening its popup under its row when clicked and under the field on Return.

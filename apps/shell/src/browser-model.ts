@@ -167,6 +167,11 @@ export interface OpenTab {
 	 */
 	lastShown: number
 	/**
+	 * A Favorite or Pinned tab restored at launch and not on screen since, which the palette lists after
+	 * the tabs that were. Its `lastShown` stays as it was, for sleep and archiving.
+	 */
+	unseen: boolean
+	/**
 	 * When its page last made sound, or `null` when it has not since it loaded: such a tab is one the
 	 * sidebar's media player can show (`now-playing.ts`).
 	 */

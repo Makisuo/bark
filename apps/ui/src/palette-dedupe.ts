@@ -55,8 +55,13 @@ export const dedupeKeys = (url: string, title: string): ReadonlyArray<string> =>
 export interface DedupeRow {
 	readonly keys: ReadonlyArray<string>
 	readonly score: number
-	/** Which row of a page stays: the highest, then the best score. An open tab outranks the rest. */
+	/** Which row a page folds into: the highest, then the best score. An open tab outranks the rest. */
 	readonly priority: number
+	/**
+	 * An open tab, which is a row of its own however much it shares with another tab (two tabs on one page,
+	 * or two untitled documents, are two rows): only the Archive's and the history's rows fold into it.
+	 */
+	readonly tab?: boolean
 }
 
 export interface Kept {
@@ -68,54 +73,36 @@ export interface Kept {
 
 /**
  * The rows kept, as indices into `rows`, with the score each now ranks with, in the order of the first
- * row of each page. Rows that share any key are one page; of them the highest priority wins, then the best
- * score.
+ * row of each. Every open tab is kept. A row that shares a key with a row of higher priority folds into
+ * it, the first open tab first; rows of one priority that share a key are one, the best score kept.
  */
 export const keptRows = (rows: ReadonlyArray<DedupeRow>): Array<Kept> => {
-	const parent = rows.map((_, index) => index)
-	const root = (index: number): number => {
-		let at = index
-		while (parent[at] !== at) {
-			const up = parent[at] ?? at
-			parent[at] = parent[up] ?? up
-			at = up
-		}
-		return at
-	}
+	const groups: Array<{ index: number; score: number; first: number }> = []
 	const byKey = new Map<string, number>()
-	for (const [index, row] of rows.entries()) {
-		for (const key of row.keys) {
-			const other = byKey.get(key)
-			if (other === undefined) {
-				byKey.set(key, index)
-				continue
-			}
-			const a = root(index)
-			const b = root(other)
-			if (a !== b) parent[Math.max(a, b)] = Math.min(a, b)
+	const order = rows
+		.map((_, index) => index)
+		.toSorted((a, b) => (rows[b]?.priority ?? 0) - (rows[a]?.priority ?? 0))
+	for (const index of order) {
+		const row = rows[index]
+		if (row === undefined) continue
+		const into =
+			row.tab === true ? undefined : row.keys.map((key) => byKey.get(key)).find((g) => g !== undefined)
+		const group = into ?? groups.push({ index, score: row.score, first: index }) - 1
+		const held = groups[group]
+		if (held === undefined) continue
+		if (into !== undefined) {
+			const kept = rows[held.index]
+			if (
+				kept !== undefined &&
+				kept.tab !== true &&
+				kept.priority === row.priority &&
+				row.score > kept.score
+			)
+				held.index = index
+			held.score = Math.max(held.score, row.score)
+			held.first = Math.min(held.first, index)
 		}
+		for (const key of row.keys) if (!byKey.has(key)) byKey.set(key, group)
 	}
-	const best = new Map<number, Kept>()
-	const order: Array<number> = []
-	for (const [index, row] of rows.entries()) {
-		const group = root(index)
-		const held = best.get(group)
-		if (held === undefined) {
-			best.set(group, { index, score: row.score })
-			order.push(group)
-			continue
-		}
-		const current = rows[held.index]
-		const wins =
-			current === undefined
-				? true
-				: row.priority !== current.priority
-					? row.priority > current.priority
-					: row.score > current.score
-		best.set(group, { index: wins ? index : held.index, score: Math.max(held.score, row.score) })
-	}
-	return order.flatMap((group) => {
-		const kept = best.get(group)
-		return kept === undefined ? [] : [kept]
-	})
+	return groups.toSorted((a, b) => a.first - b.first).map(({ index, score }) => ({ index, score }))
 }

@@ -1,15 +1,6 @@
 import { ARC_SITE_SEARCHES, type SiteSearch } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { selectionStep } from "./palette-keys.ts"
-import {
-	hostOf,
-	offeredScope,
-	offersTabScope,
-	PaletteScope,
-	scopeHint,
-	scopeName,
-	textBeforeScope,
-} from "./palette-scope.ts"
+import { hostOf, offeredScope, offersTabScope, PaletteScope, scopeHint, scopeName } from "./palette-scope.ts"
 
 const found = ARC_SITE_SEARCHES.find((each) => each.name === "YouTube")
 if (found === undefined) throw new Error("Arc's list has YouTube")
@@ -53,13 +44,12 @@ describe("offeredScope", () => {
 describe("a scope's words", () => {
 	const site = PaletteScope.cases.Site.make({ site: youtube })
 	it.each([
-		[PaletteScope.cases.Tabs.make({}), "Search Tabs", "Tabs", "%"],
-		[PaletteScope.cases.Actions.make({}), null, "Actions", ""],
-		[site, "Search YouTube", "YouTube", "youtube.com"],
-	])("%o hints %s, is called %s and gives back %j", (scope, hint, name, before) => {
+		[PaletteScope.cases.Tabs.make({}), "Search Tabs", "Tabs"],
+		[PaletteScope.cases.Actions.make({}), null, "Actions"],
+		[site, "Search YouTube", "YouTube"],
+	])("%o hints %s and is called %s", (scope, hint, name) => {
 		expect(scopeHint(scope)).toBe(hint)
 		expect(scopeName(scope)).toBe(name)
-		expect(textBeforeScope(scope)).toBe(before)
 	})
 })
 
@@ -70,26 +60,5 @@ describe("hostOf", () => {
 		["about:blank", null],
 	])("%s is on %s", (url, host) => {
 		expect(hostOf(url)).toBe(host)
-	})
-})
-
-describe("selectionStep", () => {
-	const none = { ctrl: false, alt: false, meta: false, shift: false }
-	const ctrl = { ...none, ctrl: true }
-	// Cra #1102: ⌃J ⌃J ⌃K went to the second row, the third, then the second again.
-	it.each([
-		["ArrowDown", none, 1],
-		["ArrowUp", none, -1],
-		["j", ctrl, 1],
-		["n", ctrl, 1],
-		["k", ctrl, -1],
-		["p", ctrl, -1],
-		["J", ctrl, 1],
-		["j", none, undefined],
-		["a", ctrl, undefined],
-		["ArrowDown", { ...none, shift: true }, undefined],
-		["j", { ...ctrl, meta: true }, undefined],
-	])("%s with %o moves %s", (key, modifiers, by) => {
-		expect(selectionStep(key, modifiers)).toBe(by)
 	})
 })

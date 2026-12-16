@@ -41,7 +41,7 @@ import {
 	type PaletteSection,
 	paletteSections,
 } from "./results.ts"
-import { hostOf, offeredScope, PaletteScope, scopeHint, scopeName, textBeforeScope } from "./palette-scope.ts"
+import { hostOf, offeredScope, PaletteScope, scopeHint, scopeName } from "./palette-scope.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
@@ -95,6 +95,8 @@ const PaletteModel = Schema.Struct({
 	query: Schema.String,
 	/** What the palette is narrowed to (`%` Tab, Tab, or a site's keyword and Tab), or `null`. */
 	scope: Schema.NullOr(PaletteScope),
+	/** What was typed when the scope was entered (`%`, `you`), which Backspace on its empty field gives back. */
+	typedBeforeScope: Schema.String,
 	/**
 	 * Whether the query may complete inline: after typing, not after deleting, as in Chrome, so a
 	 * completion can be backed out of.
@@ -204,6 +206,7 @@ const EXITED = {
 	leaving: null,
 	query: "",
 	scope: null,
+	typedBeforeScope: "",
 	completing: false,
 	highlighted: 0,
 	pointer: null,
@@ -357,6 +360,7 @@ const changedBrowserState = PaletteDef.update("ChangedBrowserState", ($, { state
 		leaving: null,
 		query: mode === "CurrentTab" ? (activeTab(state)?.url ?? "") : "",
 		scope: null,
+		typedBeforeScope: "",
 		completing: false,
 		highlighted: 0,
 		pointer: null,
@@ -610,12 +614,12 @@ const fieldKey = (
 ) => {
 	const { key, composing, selectionStart, selectionEnd } = event
 	if (composing) return undefined
-	const by = selectionStep(key, event)
+	const by = selectionStep(key, event, isMac(model.browser))
 	if (by !== undefined) return PaletteMessage.MovedSelection({ by })
 	if (model.scope !== null) {
 		// Backspace on the empty field leaves the scope, giving back what entered it; Escape leaves it too.
 		if (key === "Backspace" && model.query === "" && selectionEnd === 0)
-			return PaletteMessage.LeftScope({ text: textBeforeScope(model.scope) })
+			return PaletteMessage.LeftScope({ text: model.typedBeforeScope })
 		if (key === "Escape") return PaletteMessage.LeftScope({ text: "" })
 	}
 	const plain = !event.shift && !event.ctrl && !event.alt && !event.meta
@@ -678,6 +682,8 @@ const Field = (h: H, model: PaletteModel, browser: BrowserState, completion: Com
 						type: "text",
 						role: "combobox",
 						"data-completion": completion?.text.slice(model.query.length),
+						// Tab narrows to it; with no scope to narrow to, Tab moves focus as in any field.
+						"data-scope": offered === null ? undefined : offered._tag,
 						"aria-label": "Search or enter URL",
 						"aria-autocomplete": "list",
 						"aria-expanded": "true",
@@ -717,6 +723,7 @@ export const PaletteNoDeps = PaletteDef.make({
 		now: 0,
 		query: "",
 		scope: null,
+		typedBeforeScope: "",
 		completing: false,
 		highlighted: 0,
 		pointer: null,
@@ -735,7 +742,14 @@ export const PaletteNoDeps = PaletteDef.make({
 		PressedKey: pressedKey,
 		MovedSelection: moveSelection,
 		EnteredScope: ($, { scope }) =>
-			$.evolve({ scope, query: "", completing: false, highlighted: 0, pointer: null }),
+			$.evolve({
+				scope,
+				typedBeforeScope: $.model.query,
+				query: "",
+				completing: false,
+				highlighted: 0,
+				pointer: null,
+			}),
 		LeftScope: ($, { text }) =>
 			$.evolve({ scope: null, query: text, completing: false, highlighted: 0, pointer: null }),
 		CompletedMeasureExtension: ($, { id, anchor }) =>
