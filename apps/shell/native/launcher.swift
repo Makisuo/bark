@@ -40,6 +40,14 @@ final class Launcher: NSObject, NSApplicationDelegate {
     var environment = ProcessInfo.processInfo.environment
     environment["BARK_LAUNCH_LINKS"] = links.joined(separator: "\n")
     environment["BARK_LAUNCH_LINKS_STDIN"] = "1"
+    // Safe Browsing's list updates need a Google API key, which Chromium reads from the environment in an
+    // unbranded build. A release carries Bark's in Info.plist (`BarkGoogleAPIKey`, docs/releasing.md "Safe
+    // Browsing"); one already set wins, for testing. Without one Bark's Chromium asks for no list updates.
+    if environment["GOOGLE_API_KEY"] == nil,
+      let key = Bundle.main.object(forInfoDictionaryKey: "BarkGoogleAPIKey") as? String, !key.isEmpty
+    {
+      environment["GOOGLE_API_KEY"] = key
+    }
     let process = Process()
     process.executableURL = contents.appendingPathComponent("Resources/app/bark-shell")
     // Arguments given to the app (`open --args`, or this run from a terminal) go to the shell, which

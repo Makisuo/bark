@@ -227,6 +227,9 @@ plist "Add :CFBundleIconFile string Bark"
 plist "Add :CFBundleIconName string Bark"
 plist "Add :LSMinimumSystemVersion string $MINIMUM_MACOS"
 plist "Add :LSApplicationCategoryType string public.app-category.productivity"
+# Safe Browsing's Google API key (docs/releasing.md, "Safe Browsing"): the launcher hands it to Chromium. Without
+# one Bark's Chromium asks Google for no list updates. Never committed: a secret of the release's own.
+[[ -z ${BARK_GOOGLE_API_KEY:-} ]] || plist "Add :BarkGoogleAPIKey string $BARK_GOOGLE_API_KEY"
 plist "Add :NSHighResolutionCapable bool true"
 plist "Add :NSSupportsAutomaticGraphicsSwitching bool true"
 plist "Add :NSHumanReadableCopyright string Bark is MIT licensed."

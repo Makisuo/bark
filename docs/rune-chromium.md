@@ -97,15 +97,15 @@ the same steps pack from the `cef` crate's x86_64 download.
 ## Stage 4: Widevine (done, with two limits)
 
 CEF ships no Widevine CDM, but CEF 158 is built with Widevine and Chromium's component updater, which
-fetches Google's CDM. `bark-chromium` lets the updater fetch that one component and nothing else. Its
-periodic check, which would ask Google for every component Chromium registers (19 in CEF 158: certificate
-revocation lists, Safe Browsing's and Privacy Sandbox's lists, models and so on), waits a year, so no session
-reaches it, and it sends Google no pings (`--component-updater=initial-delay=31536000,disable-pings`). Once
-Chromium has registered its components, a moment after its context is up, it asks for Widevine alone
-(`CefComponentUpdater::Update`, its id `oimompecagnajdejgnnjijobebaeigek`). The first launch downloads the
-CDM into the Chromium folder's `WidevineCdm` in about 10 seconds. Later launches register it as Chromium
-starts, and ask again only to update it. Every other component stays at version 0.0.0.0, not downloaded.
-Only the Privacy Sandbox list CEF carries in the framework is installed.
+fetches Google's CDM. `bark-chromium` lets the updater fetch the components it names and nothing else: this
+one and the [security components](#googles-services-and-security-updates). Its periodic check, which would ask
+Google for every component Chromium registers (19 in CEF 158: models, Privacy Sandbox's lists and so on), waits
+a year, so no session reaches it, and it sends Google no pings
+(`--component-updater=initial-delay=31536000,disable-pings`). Once Chromium has registered its components, a
+moment after its context is up, it asks for Widevine (`CefComponentUpdater::Update`, its id
+`oimompecagnajdejgnnjijobebaeigek`). The first launch downloads the CDM into the Chromium folder's
+`WidevineCdm` in about 10 seconds. Later launches register it as Chromium starts, and ask again only to update
+it. The components no one asks for stay at version 0.0.0.0, not downloaded.
 
 The engine says where Widevine is (`EngineCapabilities.widevine`): `Pending` until Chromium says, `Ready`
 once the CDM is installed, `Unsupported` when it could not be fetched (offline, say). A page loaded before
@@ -126,6 +126,41 @@ The two limits:
   release signs Bark.app with castlabs' EVS when it has an account for it
   ([VMP for Widevine](releasing.md#vmp-for-widevine)). Without one, Widevine plays at L3 alone, and sites
   may lower its quality or refuse it.
+
+## Google's services and security updates
+
+Chromium keeps a browser's security current with data Google pushes between releases. Bark keeps those
+updates on and Google's other services off (`SWITCHES`, `DISABLED_FEATURES` and `SECURITY_COMPONENTS` in
+`apps/shell/native/chromium/src/lib.rs`, each switch commented there).
+
+On, as in Chrome:
+
+| What                                                                                                                        | How                                                                                                           | Without it                                                                |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| CRLSet (`hfnkpimlhhgieaddgfemjhofmfblmnib`)                                                                                 | asked for at launch and every 5 hours                                                                         | a revoked certificate or key still passes                                 |
+| PKI metadata (`efniojlnjndmcbiieegkicadnoecjjef`): Certificate Transparency's log list, key pins, Chrome Root Store updates | the same                                                                                                      | CT-required certificates fail once the built-in log list is ten weeks old |
+| Safe Browsing's file type policies (`khaoiebndkojlmppeemjhbpbandiljpe`)                                                     | the same                                                                                                      | download warnings judge by the list the build shipped with                |
+| Safe Browsing's lists                                                                                                       | Chromium's own update, at most once a day, only with an API key ([Safe Browsing](releasing.md#safe-browsing)) | Bark ships no key yet, so none are fetched                                |
+
+The updater asks for each by id (`security_components`), as it does for Widevine, one at a time (three asked at
+once came back with nothing for two), in the foreground until it is installed and in the background after, with
+no pings; its periodic check, which would fetch all 19 components, stays off. A first launch installed CRLSet
+10995, PKI metadata 1863 and file type policies 159.0.8152.0 within seconds (16 Dec 2026). `--disable-background-networking` is gone: in Chromium
+158 it is what stops Safe Browsing's list updates. Beyond those it held back only what is off another way
+(metrics, Translate), Chrome's own upgrade check (nothing to upgrade in CEF), updates of Web Store extensions
+(Bark installs them unpacked, which Chrome never updates: [Extensions](extensions.md)) and the intranet
+redirect probe (random host names asked of the Mac's own DNS server). `CertificateTransparencyComponentUpdater`
+left `--disable-features` too: Chromium 158 has no such feature, and its CT log list comes with PKI metadata.
+
+Not yet off: the on-device model manifest (Optimization Guide, `ceofaddefefcbblgcgnibnonglccbfja`), which
+Chromium asks the updater for itself as it starts, whatever Bark's switches say.
+
+Off: Chrome Sync, Domain Reliability's reports, UMA uploads (`metrics-recording-only`), Translate,
+optimization hints and their models, Media Router's device discovery, Autofill's server queries, the
+first-run and default-browser prompts.
+
+The Chromium smoke run (`BARK_TRIAL_SMOKE=1`) prints each security component's version once its update
+finishes (`bark-chromium: security component …`).
 
 ## Stage 5: extensions and agents
 

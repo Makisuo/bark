@@ -11,8 +11,8 @@
 # Bump CEF_COMMIT (from the crate's cef_version.h, CEF_COMMIT_HASH) whenever the `cef` crate moves.
 #
 # Bark's patches (chromium/patches) go on after CEF's own: cef-bark-tabs.patch to the CEF checkout, which
-# makes Bark's pages Chrome's own tabs (docs/chromium-embedder.md), and chromium-bark.patch to Chromium. So
-# CEF is first checked out and patched without building, then built as it stands.
+# makes Bark's pages Chrome's own tabs (docs/chromium-embedder.md), and the ones chromium/patches/series lists
+# to Chromium, in its order. So CEF is first checked out and patched without building, then built as it stands.
 #
 # Codecs: proprietary_codecs + ffmpeg_branding=Chrome add H.264 and AAC. FFmpeg is linked into the
 # framework, as in Chrome: is_component_ffmpeg (a separate libffmpeg.dylib) breaks CEF's build, whose V8
@@ -68,5 +68,7 @@ apply() {
 
 automate --no-build "$@"
 apply $SRC/cef $PATCHES/cef-bark-tabs.patch
-apply $SRC $PATCHES/chromium-bark.patch
+for patch in ${(f)"$(grep -v '^#' $PATCHES/series | grep .)"}; do
+	apply $SRC $PATCHES/$patch
+done
 automate --no-update --force-build "$@"

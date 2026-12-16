@@ -1,0 +1,5 @@
+# Bark's patches to Chromium (src/), applied in this order by scripts/build-cef.sh after cef-bark-tabs.patch
+# (which goes to CEF's checkout). A patch that carries Chromium's own security fix keeps the commit's Bug: line
+# in its header, above the diff: the engine security check (apps/shell/scripts/engine-security.ts) counts it.
+chromium-bark.patch
+safe-browsing.patch

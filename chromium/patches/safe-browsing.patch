@@ -1,0 +1,57 @@
+Bark: Safe Browsing's list updates only with a Google API key, at most once
+a day. Ported from Cra's safe-browsing-update-interval.patch (MIT).
+
+Without a key (BarkGoogleAPIKey in Info.plist, which bark-rune hands Chromium as
+GOOGLE_API_KEY) Google refuses every update, so none is asked for. With one,
+every copy of Bark shares its daily quota, so updates are a day apart rather
+than Google's ~30 minutes (docs/releasing.md, "Safe Browsing").
+
+diff --git a/chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc b/chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc
+index 85d8986..2a33e48 100644
+--- a/chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc
++++ b/chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc
+@@ -10,6 +10,7 @@
+ #include "build/branding_buildflags.h"
+ #include "chrome/common/chrome_switches.h"
+ #include "components/safe_browsing/core/browser/db/sb_protocol_config.h"
++#include "google_apis/google_api_keys.h"
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include "chrome/install_static/install_util.h"
+@@ -45,7 +46,10 @@ SBProtocolConfig GetSBProtocolConfig() {
+   base::CommandLine* cmdline = base::CommandLine::ForCurrentProcess();
+   return ::safe_browsing::GetSBProtocolConfig(
+       GetProtocolConfigClientName(),
+-      cmdline->HasSwitch(::switches::kDisableBackgroundNetworking));
++      cmdline->HasSwitch(::switches::kDisableBackgroundNetworking) ||
++          // Bark: without a Google API key (BarkGoogleAPIKey in Info.plist)
++          // Google refuses every list update, so none is asked for.
++          !google_apis::HasAPIKeyConfigured());
+ }
+ 
+ }  // namespace safe_browsing
+diff --git a/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc b/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc
+index b1072e8..92e63d4 100644
+--- a/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc
++++ b/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "components/safe_browsing/core/browser/db/v4_update_protocol_manager.h"
+ 
++#include <algorithm>
++
+ #include "base/base64url.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+@@ -185,6 +187,11 @@ bool V4UpdateProtocolManager::ParseUpdateResponse(
+     }
+     next_update_interval_ = base::Seconds(minimum_wait_duration_seconds);
+   }
++  // Bark: every copy of Bark shares one API key's daily quota (10,000 list
++  // updates), so after a successful update the next waits at least a day.
++  // Google asks for ~30 minutes, a minimum. A new phishing site can take up
++  // to a day to be blocked.
++  next_update_interval_ = std::max(next_update_interval_, base::Hours(24));
+ 
+   for (ListUpdateResponse& list_update_response :
+        *response.mutable_list_update_responses()) {

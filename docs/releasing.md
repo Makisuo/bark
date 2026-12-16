@@ -55,15 +55,17 @@ against it, but the app carries [Bark's build of it](#barks-build-of-cef) when t
 
 ## Bark's build of CEF
 
-Stock CEF has no H.264 or AAC, and none of Bark's patches (`chromium/patches`), which make Bark's pages
-Chrome's own tabs, so extensions work in full ([Extensions](extensions.md)). `scripts/build-cef.sh`
+Stock CEF has no H.264 or AAC, and none of Bark's patches (`chromium/patches`: `cef-bark-tabs.patch` to CEF,
+which makes Bark's pages Chrome's own tabs so extensions work in full ([Extensions](extensions.md)), and the
+patches to Chromium that `chromium/patches/series` lists, in its order). `scripts/build-cef.sh`
 builds CEF with both, at the commit the `cef` crate ships ([Chromium embedder](chromium-embedder.md)), and
 
 ```sh
 scripts/package-cef.sh --upload
 ```
 
-packs its framework, flat as stock CEF's is, as `bark-cef-<cef>-arm64.tar.xz`, records its SHA-256 in
+packs its framework, flat as stock CEF's is, as `bark-cef-<cef>-arm64.tar.xz`, records its SHA-256 and the
+Chromium it is built on (`chromium`, which the [engine security check](#engine-security) reads) in
 `chromium/cef-build.json` and puts it on the release of this repo that the manifest's `tag` names. Commit the
 manifest. `scripts/pack-rune.sh` (so the Release workflow, and a dry run) packs that framework in place of
 the stock one (`scripts/fetch-cef.sh`, which checks its SHA-256, that its version is the stock one's and
@@ -72,6 +74,57 @@ that it has the patches); when the manifest has no build, it packs the stock one
 are never replaced, so an old release can be packed again as it was. When the `cef` crate moves, build,
 package and upload the new version before releasing: `scripts/fetch-cef.sh` refuses a build of another
 version than the crate downloaded.
+
+## Engine security
+
+Chromium fixes security bugs only in its newest builds, so a release ships a CEF built on a Chromium with
+every security fix Chrome stable has shipped:
+
+```sh
+bun apps/shell/scripts/engine-security.ts           # the engine, Chrome stable and each recent fix
+bun apps/shell/scripts/engine-security.ts --check   # exits 1 when the engine lacks one (scripts/release.sh)
+```
+
+It reads the builds Mac stable is serving (Google's version history; stable is the newest build at least
+10 % of Macs get, so an early rollout is not taken for it), the security fixes each "Stable Channel Update for
+Desktop" post on Chrome Releases lists, and Chromium's commit messages for the tags involved (commits only,
+cached in `~/.cache/bark/chromium-log.git`). A fix is in the engine when the post's build is on the engine's
+branch and not newer than it, when a commit of the engine's tag names its bug, when it landed on Chromium's
+main before the engine's branch left it, or when a patch in `chromium/patches/series` carries Chromium's commit
+with its `Bug:` line kept in the header. A fix outside `chromium/src` (V8, Skia, ANGLE, Dawn) is counted when
+the engine was tagged after the post, and is "not verifiable" before then. It compares fixes, not version
+numbers: Cra (whose check this is, ported) shipped an engine on a newer Beta that lacked stable's critical
+CVE-2026-134401, because 159 > 158.
+
+`scripts/release.sh` runs `--check` first and stops a release whose engine lacks a fix.
+`BARK_ALLOW_OLD_ENGINE=1` releases anyway (an urgent fix while the new CEF is still building); say so in the
+notes. Every hour the Engine updates workflow (`.github/workflows/engine-updates.yml`) runs it with `--issue`,
+which opens one "Chromium engine update available" issue naming the missing CVEs, their severity and the build
+to move to, and updates it (with a comment) when a new fix or build appears. Close it once a release ships the
+new CEF.
+
+To move: build CEF at the commit of its branch on that Chromium (`CEF_BRANCH`, `CEF_COMMIT` in
+`scripts/build-cef.sh`), with the `cef` crate release for that CEF version, then `scripts/package-cef.sh
+--upload` under a new tag. A single fix can instead ride on the current build as a patch.
+
+## Safe Browsing
+
+Chromium's phishing, malware and unwanted-download lists come from Google's Safe Browsing API, which needs an
+API key. Bark ships none yet: without one Bark's Chromium asks Google for no list updates
+(`chromium/patches/safe-browsing.patch`), so Safe Browsing has only what it keeps locally, and dangerous pages
+load without a warning. Its file type policies (which downloads are dangerous) still update, as a component
+([Chromium in Rune](rune-chromium.md#googles-services-and-security-updates)).
+
+With a key, `BARK_GOOGLE_API_KEY=<key> scripts/pack-rune.sh` writes it to Info.plist as `BarkGoogleAPIKey`,
+and the launcher hands it to Chromium as `GOOGLE_API_KEY` (one already set wins, for testing). Never commit
+it: it would be a repository secret of the Release workflow. The key ships inside the app, so anyone can read
+it: restrict it to the Safe Browsing API. Every copy of Bark then shares its quota (10,000 list updates a day),
+so Bark's build updates the lists at most once a day while it runs (the same patch; Chrome asks every ~30
+minutes), and a new phishing site can take up to a day to be blocked. The Safe Browsing API is for
+non-commercial use; Google's commercial service, Web Risk, has its own protocol, which Chromium would need
+patching for.
+
+## Trying a packed app
 
 Try a packed app with a profile of its own, so it neither takes nor changes the one in Application Support,
 and quit any installed Bark first (both are `dev.bark.browser` to macOS):
