@@ -681,6 +681,25 @@ it("closes a stuck page only once its unload deadline expires", () => {
 	)
 })
 
+// promise: crash-closed-tab-twice
+it("closes a tab whose page closed itself, and takes a close that arrives after as nothing", () =>
+	withBrowser((browser) =>
+		Effect.gen(function* () {
+			const first = yield* loadedTab(browser, "https://a.example/")
+			const second = yield* loadedTab(browser, "https://b.example/")
+			// The page's own `window.close()`, then Bark's close of the same tab, as the extensions ask.
+			second.page.close()
+			yield* until(() => !browser.state().tabs.some((tab) => tab.id === second.id))
+			const before = browser.state().tabs
+			browser.run(ShellCommand.cases.CloseTab.make({ id: second.id }))
+			// And an agent's close, which goes straight to the tab's close.
+			browser.close(second.id)
+			yield* Effect.yieldNow
+			expect(browser.state().tabs).toEqual(before)
+			expect(browser.activeTabId()).toBe(first.id)
+		}),
+	))
+
 describe("What a portable host cannot do", () => {
 	it("is in its state with what its host adds, so none of it is offered or run", () =>
 		withBrowser((browser) =>

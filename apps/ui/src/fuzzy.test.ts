@@ -67,6 +67,9 @@ describe("fuzzyScore", () => {
 		fuzzyScore("nt", "Print")
 		fuzzyScore("x", "Open New Tab")
 		expect(fuzzyScore("nt", "Open New Tab")).toBe(first)
+		// Each text is its own, however much it shares with one scored before it.
+		expect(fuzzyScore("x", "Open Xcode")).not.toBeNull()
+		expect(fuzzyScore("x", "Open Bookmarks")).toBeNull()
 	})
 
 	// promise: feedback#1

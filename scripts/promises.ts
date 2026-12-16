@@ -24,6 +24,7 @@
  */
 import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
+import { dirname, join, normalize } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isNode, literal, type Node, notRun, parse, type Span, testNames, walk } from "./ast.ts"
 
@@ -31,7 +32,7 @@ import { isNode, literal, type Node, notRun, parse, type Span, testNames, walk }
 const ID = /^(?:(?:feedback|bark)?#\d+|crash-[a-z0-9]+(?:-[a-z0-9]+)*)$/
 const MARK = /^\s*promise:(.*)$/
 /** Where the tests live: tracked TypeScript under the apps and packages. */
-const SOURCES = /^(apps|packages)\/.*\.ts$/
+const SOURCES = /^(apps|packages)\/.*\.tsx?$/
 
 export interface Pinned {
 	readonly id: string
@@ -90,10 +91,10 @@ const named = ({ node: statement, around }: Statement): Named => {
 }
 
 /**
- * The code, hashed: its comments taken out and its whitespace collapsed, and its strings, templates and
- * regular expressions kept to the letter, so a change of a string's spaces is a change.
+ * The code as it is hashed: its comments taken out and its whitespace collapsed, and its strings, templates
+ * and regular expressions kept to the letter, so a change of a string's spaces is a change.
  */
-const digest = (source: string, statement: Node, comments: ReadonlyArray<Span>) => {
+const normalized = (source: string, statement: Node, comments: ReadonlyArray<Span>) => {
 	const literals: Array<Span> = []
 	walk(statement, (node) => {
 		if (node.type === "Literal" || node.type === "TemplateElement") literals.push(node)
@@ -120,10 +121,127 @@ const digest = (source: string, statement: Node, comments: ReadonlyArray<Span>) 
 		.filter(Boolean)
 		.join(" ")
 		.replace(/(?<![\w$]) | (?![\w$])/g, "")
-	return createHash("sha256")
-		.update(normal + "\n" + JSON.stringify(kept))
-		.digest("hex")
-		.slice(0, 12)
+	return normal + "\n" + JSON.stringify(kept)
+}
+
+/** What a test is read with beside its own file: the repository's files, and each one's text. */
+export interface Context {
+	readonly files: ReadonlyArray<string>
+	readonly read: (file: string) => string | undefined
+}
+
+const NO_CONTEXT: Context = { files: [], read: () => undefined }
+
+/** The names a declaration's pattern binds: `a`, `{ a, b: c }`, `[a, ...rest]`. */
+const bound = (pattern: unknown): ReadonlyArray<string> => {
+	const names: Array<string> = []
+	walk(pattern, (node, around) => {
+		// A key of an object pattern, or a default's value, binds nothing.
+		const parent = around.at(-1)
+		if (node.type !== "Identifier" || typeof node.name !== "string") return
+		if (parent?.type === "Property" && parent.key === node && parent.value !== node) return
+		if (parent?.type === "AssignmentPattern" && parent.right === node) return
+		names.push(node.name)
+	})
+	return names
+}
+
+interface Declared {
+	readonly node: Node
+	/** The block or program it is declared in: what it is seen from. */
+	readonly scope: Span
+}
+
+/** Every declaration of the file, by the names it binds. */
+const declarationsOf = (program: Node) => {
+	const found = new Map<string, Array<Declared>>()
+	walk(program, (node, around) => {
+		const names =
+			node.type === "VariableDeclarator"
+				? bound(node.id)
+				: (node.type === "FunctionDeclaration" || node.type === "ClassDeclaration") && isNode(node.id)
+					? bound(node.id)
+					: []
+		if (names.length === 0) return
+		const scope =
+			[...around].reverse().find((each) => /^(Program|BlockStatement|StaticBlock)$/.test(each.type)) ??
+			program
+		// A variable's whole statement, so `const a = 1, b = a` is read as written.
+		const statement = node.type === "VariableDeclarator" ? (around.at(-1) ?? node) : node
+		for (const name of names) found.set(name, [...(found.get(name) ?? []), { node: statement, scope }])
+	})
+	return found
+}
+
+/** The names a node reads. */
+const readNames = (node: Node) => {
+	const names = new Set<string>()
+	walk(node, (each) => {
+		if (each.type === "Identifier" && typeof each.name === "string") names.add(each.name)
+	})
+	return names
+}
+
+const inside = (inner: Span, outer: Span) => inner.start >= outer.start && inner.end <= outer.end
+
+/**
+ * What a pinned test depends on in its own file, beside itself: each declaration it reads that is seen
+ * from it (a helper, a fixture's value, a `describe`'s constant), and theirs in turn, in source order.
+ */
+const supportOf = (statement: Node, program: Node) => {
+	const declared = declarationsOf(program)
+	const taken = new Set<Node>()
+	const queue: Array<Node> = [statement]
+	for (let reader = queue.shift(); reader !== undefined; reader = queue.shift())
+		for (const name of readNames(reader))
+			for (const { node, scope } of declared.get(name) ?? [])
+				if (!taken.has(node) && !inside(node, statement) && inside(reader, scope)) {
+					taken.add(node)
+					queue.push(node)
+				}
+	return [...taken].sort((a, b) => a.start - b.start)
+}
+
+/**
+ * The files a test and what it reads name by a string, as a fixture is: one beside the test, or one
+ * whose path ends with the name, under the repository's files.
+ */
+const fixturesOf = (file: string, nodes: ReadonlyArray<Node>, { files }: Context) => {
+	const named = new Set<string>()
+	for (const node of nodes)
+		walk(node, (each) => {
+			if (
+				each.type === "Literal" &&
+				typeof each.value === "string" &&
+				/^[\w./-]+\.\w+$/.test(each.value)
+			)
+				named.add(each.value)
+		})
+	const found = new Set<string>()
+	for (const name of named) {
+		const beside = normalize(join(dirname(file), name))
+		for (const each of files)
+			if (each !== file && (each === beside || each.endsWith("/" + name.replace(/^\.\//, ""))))
+				found.add(each)
+	}
+	return [...found].sort()
+}
+
+/** A pinned test's hash: its code, the code it reads in its file, and the fixtures they name. */
+const digest = (
+	file: string,
+	source: string,
+	statement: Node,
+	program: Node,
+	comments: ReadonlyArray<Span>,
+	context: Context,
+) => {
+	const support = supportOf(statement, program)
+	const hash = createHash("sha256").update(normalized(source, statement, comments))
+	for (const node of support) hash.update("\n--\n" + normalized(source, node, comments))
+	for (const fixture of fixturesOf(file, [statement, ...support], context))
+		hash.update(`\n-- ${fixture}\n` + (context.read(fixture) ?? "(missing)"))
+	return hash.digest("hex").slice(0, 12)
 }
 
 /** Whether the span holds only whitespace and comments. */
@@ -138,7 +256,7 @@ const blank = (source: string, span: Span, comments: ReadonlyArray<Span>) => {
 }
 
 /** Each promise a file tags, and whatever tag names nothing it can pin. */
-export const findPromises = (file: string, source: string) => {
+export const findPromises = (file: string, source: string, context: Context = NO_CONTEXT) => {
 	const promises: Array<Pinned> = []
 	const problems: Array<Problem> = []
 	const parsed = parse(file, source)
@@ -167,9 +285,18 @@ export const findPromises = (file: string, source: string) => {
 			problems.push({ file, message: `the test below \`promise:${mark[1]}\` ${test.problem}` })
 			continue
 		}
-		const hash = digest(source, next.node, comments)
+		const hash = digest(file, source, next.node, parsed.program, comments, context)
 		for (const id of ids) promises.push({ id, test: `${file}::${test.name}`, hash })
 	}
+	// One `.only` in the file runs it alone, and none of the pinned tests beside it.
+	if (promises.length > 0)
+		walk(parsed.program, (node) => {
+			if (testNames(node)?.includes("only"))
+				problems.push({
+					file,
+					message: "has an `.only`, which keeps the pinned tests beside it from running",
+				})
+		})
 	return { promises, problems }
 }
 
@@ -225,10 +352,18 @@ if (import.meta.main) {
 	const files = listed.stdout
 		.toString()
 		.split("\n")
-		.filter((file) => SOURCES.test(file) && !file.includes("/node_modules/"))
+		.filter((file) => file !== "" && !file.includes("node_modules/"))
+	const read = (file: string) => {
+		try {
+			return readFileSync(file, "utf8")
+		} catch {
+			return undefined
+		}
+	}
+	const context: Context = { files, read }
 	const promises: Array<Pinned> = []
 	const problems: Array<Problem> = []
-	for (const file of files) {
+	for (const file of files.filter((each) => /\.tsx?$/.test(each))) {
 		const source = (() => {
 			try {
 				return readFileSync(file, "utf8")
@@ -238,7 +373,16 @@ if (import.meta.main) {
 			}
 		})()
 		if (!source.includes("promise:")) continue
-		const found = findPromises(file, source)
+		const found = findPromises(file, source, context)
+		// The lock reads the apps' and packages' tests: a tag anywhere else would pin nothing anyone checks.
+		if (!SOURCES.test(file)) {
+			if (found.promises.length > 0 || found.problems.length > 0)
+				problems.push({
+					file,
+					message: "tags a promise outside apps/ and packages/, which the lock reads",
+				})
+			continue
+		}
 		promises.push(...found.promises)
 		problems.push(...found.problems)
 	}

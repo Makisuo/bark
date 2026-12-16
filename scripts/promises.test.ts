@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { compare, findPromises, readLock, writeLock } from "./promises.ts"
+import { compare, type Context, findPromises, readLock, writeLock } from "./promises.ts"
 
 const file = "apps/ui/src/example.test.ts"
 
@@ -93,6 +93,37 @@ describe("findPromises", () => {
 		)
 		expect(problems.map((each) => each.message)).toEqual([
 			"the test below `promise: #4` is a `describe` with no test that runs: a shipped promise runs as every test does",
+		])
+	})
+
+	it("hashes what the test reads in its file, and the fixtures it names, and nothing else", () => {
+		const source = (helper: string, other: string) => `import { it } from "vitest"
+const order = ${helper}
+const unrelated = 1
+const load = (name: string) => readFileSync(join(FIXTURES, name), "utf8")
+// promise: #4
+it("keeps the order", () => {
+	expect(load("Bookmarks.json")).toBe(order)
+})
+it("another", () => { ${other} })
+`
+		const fixtures = (content: string): Context => ({
+			files: ["apps/ui/src/fixtures/Bookmarks.json", "apps/ui/src/fixtures/Other.json"],
+			read: (name) => (name.endsWith("Bookmarks.json") ? content : "other"),
+		})
+		const hash = (helper: string, other: string, content: string) =>
+			findPromises(file, source(helper, other), fixtures(content)).promises[0]?.hash
+		const plain = hash("[1, 2]", "", "{}")
+		expect(hash("[2, 1]", "", "{}")).not.toBe(plain)
+		expect(hash("[1, 2]", "", '{"a":1}')).not.toBe(plain)
+		expect(hash("[1, 2]", "expect(2).toBe(2)", "{}")).toBe(plain)
+		expect(hash("[1, 2]", "", "{}")).toBe(plain)
+	})
+
+	it("refuses a file whose other test is `.only`, which would keep the pinned one from running", () => {
+		const { problems } = findPromises(file, tagged("") + `it.only("alone", () => {})\n`)
+		expect(problems.map((each) => each.message)).toEqual([
+			"has an `.only`, which keeps the pinned tests beside it from running",
 		])
 	})
 

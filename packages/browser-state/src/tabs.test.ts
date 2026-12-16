@@ -143,6 +143,11 @@ describe("withoutTab", () => {
 		const twice = withoutTab(once.order, once.activeTabId, TabId.make("b"))
 		expect(twice.order).toEqual(once.order)
 		expect(twice.activeTabId).toBe("c")
+		// A close of the active tab that arrives once it is gone keeps it active, not the tab at no place.
+		expect(withoutTab(order, TabId.make("z"), TabId.make("z"))).toEqual({
+			order,
+			activeTabId: "z",
+		})
 	})
 })
 
