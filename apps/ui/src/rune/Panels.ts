@@ -261,6 +261,7 @@ function partStyle(
 			if (type === "range") {
 				a.range = get("value") ?? "0"
 				a.min = get("min") ?? "0"
+				a.max = get("max") ?? "100"
 				a.step = get("step") ?? "1"
 			} else {
 				const palette = n.parent?.has("palette-input")

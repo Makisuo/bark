@@ -1214,11 +1214,12 @@ impl Tree {
                 tx.live_only()
             })
         }
-        let minimum = number("min").unwrap_or(0.).clamp(0., 99.);
+        let maximum = number("max").unwrap_or(100.).max(1.);
+        let minimum = number("min").unwrap_or(0.).clamp(0., maximum - 1.);
         let step = number("step").unwrap_or(5.).max(1.);
         if let Some(value) = number("range")
             && attr("disabled").is_some()
-            && let Some(track) = item.slider_track(self, (value - minimum) / (100. - minimum))
+            && let Some(track) = item.slider_track(self, (value - minimum) / (maximum - minimum))
         {
             // A disabled slider still shows where it is set.
             el = el.child(track);
@@ -1226,7 +1227,7 @@ impl Tree {
         if let Some(value) = number("range")
             && attr("disabled").is_none()
         {
-            let percent = ((value - minimum) * 100. / (100. - minimum)).clamp(0., 100.);
+            let percent = ((value - minimum) * 100. / (maximum - minimum)).clamp(0., 100.);
             let ink = self
                 .palette
                 .get("ink-accent")
@@ -1257,16 +1258,16 @@ impl Tree {
             el = el
                 .label(attr("label").unwrap_or_default())
                 // The arrow keys, and a reader's increment and decrement: a step each way.
-                .range_value(f64::from(value), f64::from(minimum), 100.)
+                .range_value(f64::from(value), f64::from(minimum), f64::from(maximum))
                 .range_step(f64::from(step))
                 .on_step(move |s: &mut Tree, steps, tx| {
-                    let next = (value + steps as f32 * step).clamp(minimum, 100.);
+                    let next = (value + steps as f32 * step).clamp(minimum, maximum);
                     s.event_value(id, "input", &next.to_string());
                     tx.live_only();
                 })
                 // Home and End: its ends, as a range input's.
                 .on_step_limit(move |s: &mut Tree, end, tx| {
-                    let next = if end { 100. } else { minimum };
+                    let next = if end { maximum } else { minimum };
                     if next != value {
                         s.event_value(id, "input", &next.to_string());
                     }
@@ -1373,8 +1374,8 @@ impl Tree {
                         json!({"surface":s.surface,"id":id,"kind":kind,"x":a,"y":b})
                     );
                 } else {
-                    let value = minimum + (((100. - minimum) * a) / step).round() * step;
-                    s.event_value(id, "input", &value.min(100.).to_string())
+                    let value = minimum + (((maximum - minimum) * a) / step).round() * step;
+                    s.event_value(id, "input", &value.min(maximum).to_string())
                 }
                 tx.live_only()
             })

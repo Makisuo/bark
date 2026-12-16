@@ -1010,6 +1010,37 @@ mod tests {
     }
 
     #[test]
+    fn dragging_a_delay_slider_reaches_its_configured_maximum() {
+        use super::super::{Patch, Tree, view};
+        use rune::{Env, Runtime};
+        let mut tree = Tree::default();
+        tree.apply(Patch {
+            put: serde_json::from_value(json!([
+                {"id":0,"tag":"root","attrs":{},"children":[1]},
+                {"id":1,"tag":"input","children":[],"attrs":{
+                    "range":"150","max":"500","step":"1","width":"200","height":"40"
+                }}
+            ])).unwrap(),
+            drop: vec![],
+        });
+        let mut rt = Runtime::new(tree, view, (320., 240.), Env::new(false, 2.));
+        settle(&mut rt);
+        let [left, top, width, height] = rect(&rt, "1");
+        let (x, y) = (left + width / 2., top + height / 2.);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        settle(&mut rt);
+        rt.pointer_move(left + width, y);
+        settle(&mut rt);
+        rt.pointer_up(left + width, y);
+        settle(&mut rt);
+        assert_eq!(
+            rt.state.values.borrow().last().map(String::as_str),
+            Some("input 1 500")
+        );
+    }
+
+    #[test]
     fn a_slider_dropped_while_it_is_dragged_lets_the_drag_end_quietly() {
         use super::super::{Patch, Tree, view};
         use rune::{Env, Runtime};
