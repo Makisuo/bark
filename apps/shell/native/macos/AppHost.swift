@@ -280,7 +280,7 @@ private func beforePage(_ event: NSEvent, window id: Int) -> Bool {
 }
 
 /// A key a page had and left, as each engine hands it back (CEF's `OnKeyEvent`, `bark_chromium_unhandled_key`;
-/// WebKit's second `performKeyEquivalent:`, `PageWebView`): Bark runs its shortcut when the window has one.
+/// WebKit's second offer of it to `PageWebView`): Bark runs its shortcut when the window has one.
 private func afterPage(_ event: NSEvent) -> Bool {
   guard let id = event.window === content.window ? mainId : secondaryId(event.window),
     let binding = binding(event), !recording.contains(id),

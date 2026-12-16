@@ -79,6 +79,9 @@ func makeCookie(_ details: [String: Any]) -> HTTPCookie? {
 final class PageWebView: WKWebView {
   var keyDown: ((NSEvent) -> Void)?
   override func keyDown(with event: NSEvent) {
+    // A ⌘ or ⌃ key the page left can come back as a key down WebKit sends again: Bark's to run.
+    if offeredAgain(event) { return }
+    if let key = pressed(event) { offered = key }
     keyDown?(event)
     super.keyDown(with: event)
   }
@@ -86,22 +89,32 @@ final class PageWebView: WKWebView {
   /// again once the page has left it unused, and that second offer is Bark's to run (`afterPage`): a Prefer
   /// Websites or Use Both shortcut. The second offer may come as another event, so it is matched by value.
   private var offered: (time: TimeInterval, code: UInt16, flags: UInt)?
+  /// Whether the page has the keyboard: it, or a view of WebKit's inside it, is the first responder.
+  private var hasKeys: Bool {
+    guard let responder = window?.firstResponder as? NSView else { return false }
+    return responder === self || responder.isDescendant(of: self)
+  }
+  /// The key as `offered` notes it, when it is a ⌘ or ⌃ key for the page with the keyboard.
+  private func pressed(_ event: NSEvent) -> (time: TimeInterval, code: UInt16, flags: UInt)? {
+    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    guard event.type == .keyDown, !flags.intersection([.command, .control]).isEmpty, hasKeys,
+      !isHiddenOrHasHiddenAncestor
+    else { return nil }
+    return (time: event.timestamp, code: event.keyCode, flags: flags.rawValue)
+  }
+  /// The second offer of a key the page had, which Bark runs (`afterPage`). Whether Bark took it.
+  private func offeredAgain(_ event: NSEvent) -> Bool {
+    guard let key = pressed(event), let offered, offered == key else { return false }
+    self.offered = nil
+    return pageLeftKey(event)
+  }
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     // AppKit offers a key equivalent to every view in the window: only the page with the keyboard counts.
-    guard event.type == .keyDown, window?.firstResponder === self, !isHiddenOrHasHiddenAncestor else {
-      return super.performKeyEquivalent(with: event)
-    }
-    let pressed = (
-      time: event.timestamp, code: event.keyCode,
-      flags: event.modifierFlags.intersection(.deviceIndependentFlagsMask).rawValue
-    )
-    if let offered, offered == pressed {
-      self.offered = nil
-      if pageLeftKey(event) { return true }
-      return super.performKeyEquivalent(with: event)
-    }
-    offered = pressed
-    return super.performKeyEquivalent(with: event)
+    if offeredAgain(event) { return true }
+    let took = super.performKeyEquivalent(with: event)
+    // Taken by WebKit, the key went to the page: a second offer is the page leaving it.
+    if took, let key = pressed(event) { offered = key }
+    return took
   }
   /// The keyboard arriving in the page, by a click or by Tab, so the pane of a split it is in
   /// becomes the focused one (`PageEvent.Focused`).

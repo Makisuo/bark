@@ -1,7 +1,6 @@
 import { inflateSync } from "node:zlib"
 import { type Duration, Effect, Option, Schedule } from "effect"
 import { Engine, type Page } from "@bark/engine"
-import { Desktop } from "@bark/engine/desktop"
 import { type AddressBarPlace, CONTENT_INSET, type Rect, ShellCommand } from "@bark/protocol"
 import { Browser } from "../../browser.ts"
 import { POPUP_GAP } from "../../extension-popup.ts"
@@ -1155,7 +1154,7 @@ export const checkPageKeys = Effect.fn("Trial.checkPageKeys")(function* (
  * A page's own use of Bark's keys wins, as in Chrome: a page that keeps ⌘F and ⌘P (Google Docs' find, VS
  * Code's quick open) has them, and Bark's find bar stays shut. Bark only acts on a Prefer Websites key the page
  * left alone: without the page's handler, ⌘F opens Bark's find bar. The keys that manage Bark itself are
- * Bark's whatever the page does: ⌘W closes the tab, and ⌘Q asks to quit (held here, so the run goes on).
+ * Bark's whatever the page does: ⌘W closes the tab.
  *
  * The check runs in a tab of its own, the check site again, which its ⌘W closes.
  */
@@ -1165,7 +1164,6 @@ export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* 
 	type: PageKey,
 ) {
 	const browser = yield* Browser
-	const desktop = yield* Desktop
 	const home = browser.activeTabId()
 	const count = browser.state().tabs.length
 	const until = (what: string, ready: () => boolean) =>
@@ -1226,21 +1224,8 @@ export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* 
 	click(kept, 80, 40)
 	yield* Effect.sleep(200)
 
-	// ⌘Q is Bark's before the page: it asks to quit, which the check holds.
-	let quitAsked = false
-	let holdQuit = true
-	desktop.guardQuit(() => {
-		if (!holdQuit) return true
-		quitAsked = true
-		return false
-	})
-	type("q", 12, "⌘")
-	console.log("Pressing ⌘Q, which the check holds")
-	yield* until("⌘Q to ask to quit", () => quitAsked)
-	holdQuit = false
-	console.log("⌘Q asked to quit though the page would keep it")
-
-	// ⌘W closes the tab, though the page would keep it.
+	// ⌘W, Bark's before the page, closes the tab though the page would keep it. (⌘Q goes to the menu the same
+	// way, but a smoke run has no quit to hold: it would end the run.)
 	type("w", 13, "⌘")
 	yield* until("⌘W to close the tab", () => browser.state().tabs.length === count)
 	if (home !== null && browser.activeTabId() !== home)
@@ -1248,6 +1233,6 @@ export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* 
 	yield* until("the check site to be in front again", () => browser.activeTabId() === home)
 	console.log(
 		"A page that kept ⌘F and ⌘P had them and Bark's find bar stayed shut; left alone ⌘F was Bark's;",
-		"⌘Q and ⌘W stayed Bark's",
+		"⌘W stayed Bark's",
 	)
 })
