@@ -107,7 +107,7 @@ const mount = (
 			},
 			panel.send,
 		)
-		const stop = [Channel.state, Channel.history].map((channel) =>
+		const stop = [Channel.state, Channel.history, Channel.paletteMemory].map((channel) =>
 			panel.listen(channel, (payload) => doc.message(channel, payload)),
 		)
 		yield* Effect.addFinalizer(() =>

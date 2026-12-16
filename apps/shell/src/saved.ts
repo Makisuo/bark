@@ -12,9 +12,11 @@ import {
 	clampWindowOpacity,
 	DEFAULT_MEMORY_SAVER,
 	DEFAULT_SEARCH_ENGINE,
+	EMPTY_PALETTE_MEMORY,
 	HistoryEntry,
 	isSearchTemplate,
 	MemorySaver,
+	PaletteMemory,
 	SearchEngine,
 	type LiveFolder,
 	SIDEBAR_WIDTH,
@@ -274,6 +276,18 @@ export const savedDarkSites = {
 }
 
 const history = listOf(Schema.decodeUnknownOption(HistoryEntry))
+
+const PaletteMemoryJson = Schema.fromJsonString(PaletteMemory)
+const decodePaletteMemory = Schema.decodeUnknownOption(PaletteMemoryJson)
+
+/** What a profile's palette learned (`@bark/protocol`'s `palette-memory.ts`); none until it learns. */
+export const savedPaletteMemory = {
+	name: "palette.json",
+	read: (text: string | undefined): PaletteMemory =>
+		Option.getOrElse(decodePaletteMemory(text), () => EMPTY_PALETTE_MEMORY),
+	readable: wholly(decodePaletteMemory),
+	write: Schema.encodeSync(PaletteMemoryJson),
+}
 
 /** A profile's browsing history, newest first (`@bark/protocol`'s `history.ts`). */
 export const savedHistory = {

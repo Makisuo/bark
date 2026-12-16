@@ -5,6 +5,7 @@ import {
 	type BrowserState,
 	DEFAULT_PROFILE_ID,
 	DEFAULT_THEME_ID,
+	EMPTY_PALETTE_MEMORY,
 	ONE_PASSWORD_MOD,
 	PRESET_THEMES,
 	SplitId,
@@ -475,7 +476,12 @@ describe("Bark mod commands", () => {
 
 describe("the command bar's scopes, dedupe and ranking", () => {
 	const scoped = (scope: PaletteScope, query: string, state: BrowserState = browser) =>
-		paletteSections(state, [], query, null, { now: null, scope, keywords: [] })
+		paletteSections(state, [], query, null, {
+			now: null,
+			scope,
+			keywords: [],
+			memory: EMPTY_PALETTE_MEMORY,
+		})
 
 	it("lists only this profile's other tabs in the Tabs scope", () => {
 		const sections = scoped(PaletteScope.cases.Tabs.make({}), "")
@@ -517,6 +523,7 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 			now: null,
 			scope: null,
 			keywords: [repo],
+			memory: EMPTY_PALETTE_MEMORY,
 		})
 		expect(first?.items[0]).toEqual(
 			PaletteItem.Shortcut({ site: repo, url: "https://github.com/example/notes" }),
@@ -525,6 +532,7 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 			now: null,
 			scope: null,
 			keywords: [repo],
+			memory: EMPTY_PALETTE_MEMORY,
 		})
 		expect(words?.items[0]?._tag).toBe("Search")
 	})
@@ -610,7 +618,12 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 		const unseen = { ...tab("4", "Guide", "https://a.example/guide"), lastShown: 0 }
 		const never = tab("5", "Guide", "https://b.example/guide")
 		const state = { ...browser, tabs: [...tabs, never, unseen] }
-		const sections = paletteSections(state, [], "guide", null, { now: 1_000, scope: null, keywords: [] })
+		const sections = paletteSections(state, [], "guide", null, {
+			now: 1_000,
+			scope: null,
+			keywords: [],
+			memory: EMPTY_PALETTE_MEMORY,
+		})
 		const open = sections.find((each) => each.title === "Open Tabs")?.items
 		expect(open?.map((item) => (item._tag === "SwitchTab" ? item.tab.id : ""))).toEqual(["5", "4"])
 	})
@@ -621,7 +634,12 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 			{ url: "https://old.example/guide", title: "Guide", favicon: null, lastVisit: 0 },
 			{ url: "https://new.example/guide", title: "Guide", favicon: null, lastVisit: now - 60_000 },
 		]
-		const sections = paletteSections(browser, history, "guide", null, { now, scope: null, keywords: [] })
+		const sections = paletteSections(browser, history, "guide", null, {
+			now,
+			scope: null,
+			keywords: [],
+			memory: EMPTY_PALETTE_MEMORY,
+		})
 		const visited = sections.find((each) => each.title === "History")?.items
 		expect(visited?.map((item) => (item._tag === "OpenHistory" ? item.entry.url : ""))).toEqual([
 			"https://new.example/guide",
@@ -629,7 +647,95 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 		])
 	})
 
-	// Arc's command bar lists each extension as "Extension: <name>".
+	describe("what it learned", () => {
+		const now = 30 * 86_400_000
+		const history: Array<HistoryEntry> = [
+			{ url: "https://old.example/guide", title: "Guide", favicon: null, lastVisit: 0 },
+			{ url: "https://new.example/guide", title: "Guide", favicon: null, lastVisit: now - 60_000 },
+		]
+		const learned = (memory: Partial<typeof EMPTY_PALETTE_MEMORY>) => ({
+			now,
+			scope: null,
+			keywords: [],
+			memory: { ...EMPTY_PALETTE_MEMORY, ...memory },
+		})
+		const urls = (items: ReadonlyArray<PaletteItem> | undefined) =>
+			items?.map((item) => (item._tag === "OpenHistory" ? item.entry.url : ""))
+
+		it("puts the page picked for the text before, its section first, so Enter opens it", () => {
+			const sections = paletteSections(
+				browser,
+				history,
+				" Guide",
+				null,
+				learned({ picks: { guide: "https://old.example/guide" } }),
+			)
+			expect(sections[0]?.title).toBe("History")
+			expect(urls(sections[0]?.items)).toEqual([
+				"https://old.example/guide",
+				"https://new.example/guide",
+			])
+			expect(sections[1]?.title).toBe("Search")
+		})
+
+		it("offers the page picked for the text even when the text does not match it", () => {
+			const sections = paletteSections(
+				browser,
+				history,
+				"gd",
+				null,
+				learned({ picks: { gd: "https://old.example/guide" } }),
+			)
+			expect(urls(sections[0]?.items)?.[0]).toBe("https://old.example/guide")
+		})
+
+		it("leaves Enter to the inline completion the text plainly asks for", () => {
+			const completion = { text: "guide", url: "https://guide.example/" }
+			const sections = paletteSections(
+				browser,
+				history,
+				"guide",
+				completion,
+				learned({ picks: { guide: "https://old.example/guide" } }),
+			)
+			expect(sections[0]?.title).toBe("Go to")
+			expect(urls(sections.find((each) => each.title === "History")?.items)?.[0]).toBe(
+				"https://old.example/guide",
+			)
+		})
+
+		it("lifts a tab switched to often in the last week over an equal one", () => {
+			const a = tab("4", "Guide", "https://a.example/guide")
+			const b = tab("5", "Guide", "https://b.example/guide")
+			const state = { ...browser, tabs: [...tabs, a, b] }
+			const order = (switches: Record<string, Array<number>>) =>
+				paletteSections(state, [], "guide", null, learned({ switches }))
+					.find((each) => each.title === "Open Tabs")
+					?.items.map((item) => (item._tag === "SwitchTab" ? item.tab.id : ""))
+			expect(order({})).toEqual(["4", "5"])
+			expect(order({ "5": [now - 1_000, now - 2_000] })).toEqual(["5", "4"])
+			// Switches more than a week ago count for nothing.
+			expect(order({ "5": [0, 1_000] })).toEqual(["4", "5"])
+		})
+
+		it("lifts a command run often from the palette, in the Commands and in the Actions scope", () => {
+			const commands = (
+				query: string,
+				actions: Record<string, number>,
+				scope: PaletteScope | null = null,
+			) =>
+				paletteSections(browser, [], query, null, { ...learned({ actions }), scope })
+					.flatMap((section) => section.items)
+					.flatMap((item) => (item._tag === "RunAction" ? [item.action.id] : []))
+			expect(commands("zoom", {})[0]).toBe("ZoomIn")
+			expect(commands("zoom", { ZoomOut: 3 })[0]).toBe("ZoomOut")
+			const scoped = commands("", { Print: 2, ZoomOut: 5 }, PaletteScope.cases.Actions.make({}))
+			expect(scoped[0]).toBe("ZoomOut")
+			expect(scoped[1]).toBe("Print")
+		})
+	})
+
+	// Cra #1580: Arc's command bar lists each extension as "Extension: <name>".
 	it("lists installed extensions among the commands", () => {
 		const state = {
 			...browser,

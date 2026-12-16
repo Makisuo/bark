@@ -99,6 +99,13 @@ import {
 	clearedSince,
 	forgetHistorySince,
 	forgetPage,
+	forgetPicksOf,
+	keepSwitchesOf,
+	learnPick,
+	noteActionUse,
+	noteSwitch,
+	PaletteMemory,
+	PalettePick,
 	type Site,
 	type SitePermission,
 	type ZoomDirection,
@@ -269,6 +276,7 @@ import {
 	savedAgent,
 	savedDarkSites,
 	savedHistory,
+	savedPaletteMemory,
 	savedIntro,
 	savedLayout,
 	savedLiveFolders,
@@ -458,6 +466,7 @@ const WEB_STORE_URL = "https://chromewebstore.google.com/category/extensions"
 const PREINSTALL = (process.env.BARK_EXTENSIONS ?? "").split(",").filter((id) => id !== "")
 
 const encodeHistory = Schema.encodeSync(HistorySchema)
+const encodePaletteMemory = Schema.encodeSync(PaletteMemory)
 const decodeCommand = Schema.decodeUnknownOption(ShellCommand)
 const showsArchive = Overlay.isAnyOf(["Archive", "Palette"])
 const leavesPageFocused = Overlay.isAnyOf(["PermissionPrompt", "EnginePrompt", "SplitDrop"])
@@ -1524,6 +1533,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		let publishedAt = 0
 		/** The history the palette's view has, by identity: each change makes a new one. */
 		let sentHistory: ReadonlyArray<HistoryEntry> | null = null
+		/** What the palette learned, as its view has it, by identity. */
+		let sentPalette: PaletteMemory | null = null
 
 		const updates = makeUiUpdates()
 		const sendState = () => {
@@ -1540,6 +1551,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (Overlay.guards.Palette(overlay) && sentHistory !== profile.history) {
 				sentHistory = profile.history
 				overlayView.page.send(Channel.history, encodeHistory(profile.history))
+			}
+			if (Overlay.guards.Palette(overlay) && sentPalette !== profile.palette) {
+				sentPalette = profile.palette
+				overlayView.page.send(Channel.paletteMemory, encodePaletteMemory(profile.palette))
 			}
 			const recipients = new Map<Profile, Page[]>([[profile, [ui.page, overlayView.page]]])
 			const add = (owner: Profile, page: Page) => {
@@ -2237,6 +2252,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const fullContents = full === undefined ? undefined : live(full)
 			if (fullContents !== undefined) void runFork(exitPageFullScreen(fullContents))
 			if (profile !== next.profile) showProfile(next.profile)
+			if (profile.activeTabId !== id) noteTabSwitch(profile, id)
 			profile.dispatch({ _tag: "Select", id })
 			showTabs()
 			const view = next.view ?? wake(next)
@@ -4217,6 +4233,24 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			tabPersistence.historyChanged(owner)
 		}
 
+		/** What the profile's palette learned, which the Private profile does not learn at all. */
+		const changePalette = (owner: Profile, palette: PaletteMemory) => {
+			if (palette === owner.palette || owner.private) return
+			owner.palette = palette
+			tabPersistence.paletteChanged(owner)
+		}
+
+		/** The tab was switched to now; the palette ranks a tab switched to often lately higher. */
+		const noteTabSwitch = (owner: Profile, id: TabId) => {
+			const open = new Set(
+				[...tabs.values()].filter((each) => each.profile === owner).map((each) => each.id),
+			)
+			changePalette(
+				owner,
+				keepSwitchesOf(noteSwitch(owner.palette, id, clock.currentTimeMillisUnsafe()), open),
+			)
+		}
+
 		/**
 		 * The tab's page went to `url` now, named `title` ("" until it names itself). A page that rewrote its
 		 * address in place, as a map or a video's time does, takes the place of the visit before it.
@@ -6173,7 +6207,19 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					if (changeLayout({ appIcon: icon })) showAppIcon()
 				},
 				ClearBrowsingData: ({ data }) => clearBrowsingData(profile, data),
-				DeleteHistoryEntry: ({ url }) => changeHistory(profile, forgetPage(profile.history, url)),
+				DeleteHistoryEntry: ({ url }) => {
+					changeHistory(profile, forgetPage(profile.history, url))
+					// Nor is the page boosted for what was typed to reach it, if it is visited again.
+					changePalette(profile, forgetPicksOf(profile.palette, new Set([url])))
+				},
+				RememberPalettePick: ({ typed, pick }) =>
+					changePalette(
+						profile,
+						PalettePick.match(pick, {
+							Page: ({ url }) => learnPick(profile.palette, typed, url),
+							Action: ({ id }) => noteActionUse(profile.palette, id),
+						}),
+					),
 			})
 
 		const {
@@ -6222,7 +6268,17 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const clearBrowsingData = (owner: Profile, data: BrowsingData) => {
 			const since = clearedSince(data.range, clock.currentTimeMillisUnsafe())
 			if (data.history) {
+				const before = owner.history
 				changeHistory(owner, forgetHistorySince(owner.history, since))
+				// What the palette learned to reach the pages cleared goes with them, as in Cra.
+				const kept = new Set(owner.history.map(({ url }) => url))
+				const gone = new Set(before.flatMap(({ url }) => (kept.has(url) ? [] : [url])))
+				changePalette(
+					owner,
+					data.range === "AllTime"
+						? { ...owner.palette, picks: {} }
+						: forgetPicksOf(owner.palette, gone),
+				)
 				if (data.range === "AllTime") {
 					owner.dispatch({ _tag: "ForgetClosed" })
 					for (const open of tabs.values()) {
@@ -6388,6 +6444,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				scope,
 				liveFolders: saved.liveFolders,
 				history: saved.history,
+				palette: saved.palette,
 				pinned: Option.getOrElse(saved.pinned, (): ReadonlySet<string> => new Set()),
 				decisions: saved.decisions,
 				mods: yield* makeModHost({
@@ -6478,6 +6535,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				),
 				history: savedHistory.read(
 					yield* storage.load(join(dir, savedHistory.name), savedHistory.readable),
+				),
+				palette: savedPaletteMemory.read(
+					yield* storage.load(join(dir, savedPaletteMemory.name), savedPaletteMemory.readable),
 				),
 				mods: savedMods.read(yield* storage.load(join(dir, savedMods.name), savedMods.readable)),
 				boosts: savedBoosts.read(

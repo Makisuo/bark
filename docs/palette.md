@@ -60,19 +60,31 @@ minutes, the last hour, day or week by 30, 22, 14 and 7. A Pinned tab or Favorit
 counts as not seen until it is shown, which changes nothing of when it sleeps or is archived. Everything
 the palette lists is the active profile's: its tabs, its Archive and its history.
 
+The palette learns as it is used, as Arc's command bar does (`packages/protocol/src/palette-memory.ts`).
+The page picked for a text, from the open tabs, the Archive or the history, ranks 150 higher for that text
+next time, matched or not, and its section goes above the typed text so Enter opens it; an inline
+completion or a keyword's shortcut keeps Enter. Only the last pick for each text is kept, for 500 texts.
+An address typed or completed is not learned, as the text already says where it goes. A tab switched to in
+the last week rises by 3 for each of its last ten switches. An action run from the palette rises by 2 for
+each run, up to ten, and the Actions scope lists the most run first with nothing typed. Each profile keeps
+this in `palette.json`, written at most every two seconds; the Private profile learns nothing. Like the
+history, it is sent to the palette's view alone (`Channel.paletteMemory`), never in `BrowserState`.
+Deleting a page from the history, or clearing it, forgets the picks that led to it.
+
 Installed extensions are listed among the commands as "Extension: ‹name›"; Enter runs the extension's
 button, opening its popup under its row when clicked and under the field on Return.
 
 ## History and closed tabs
 
 Each profile keeps its browsing history in `history.json`: every web page (`http:` and `https:`) it
-visited, once each, with its title, icon and last visit, newest first, up to a thousand. A page that
+visited, once each, with its title, icon and last visit, newest first, up to 5,000. A page that
 rewrites its address in place (`history.replaceState`, as a map or a video's time does) stays one entry. Typing in the palette
 finds them under History, below the open tabs, leaving out pages a tab is already on. The history is not
 part of `BrowserState`, which agents read too: the shell sends it on a channel of its own
 (`Channel.history`) to the palette's view alone, while the palette is open and only when it changed. It is
 written at most every two seconds, and at once when the browser quits. Inline (`data:`) icons are not
-kept.
+kept. ⌥⌘⌫ on a highlighted History row deletes that page from the history at once, as Arc's Delete
+Suggestion does; on any other row it does nothing.
 
 **Clear Browsing Data…** (⇧⌘⌫, the Bark menu or the palette) opens Settings ▸ Privacy, which clears the
 active profile's browsing: its history from the last hour, today, the last 7 days or all time; cookies and

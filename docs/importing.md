@@ -79,7 +79,7 @@ history, and the user picks one, with its bookmarks, its history or both. Nothin
   of a profile signed in to a Google account while `Bookmarks` stays empty. A bookmark file that is there
   but cannot be read is not counted as none: the sheet shows the Bookmarks card greyed out with why.
 - **History** joins the profile's own (`mergeHistory` in `packages/protocol/src/history.ts`), so the
-  palette suggests and completes the sites the user visits from the first day: the 1,000 pages visited
+  palette suggests and completes the sites the user visits from the first day: the 5,000 pages visited
   last, each with its visit count. A page Bark knows keeps its title, and takes the later visit and the
   higher count of the two.
 

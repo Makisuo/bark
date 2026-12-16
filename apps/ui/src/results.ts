@@ -12,13 +12,19 @@ import {
 	actionAvailable,
 	type ActionId,
 	actionTitle,
+	actionUses,
 	type ArchivedTab,
 	type BrowserState,
 	type Extension,
 	type History,
+	EMPTY_PALETTE_MEMORY,
 	keywordShortcut,
+	LEARNED_PICK_BOOST,
+	learnedFor,
+	type PaletteMemory,
 	paletteModeOf,
 	providerControl,
+	recentSwitches,
 	resolveInput,
 	searchUrl,
 	type SiteSearch,
@@ -262,9 +268,22 @@ export interface PaletteContext {
 	readonly scope: PaletteScope | null
 	/** The user's site searches and shortcuts, which their keywords name. */
 	readonly keywords: ReadonlyArray<SiteSearch>
+	/** What the palette learned of the profile: the page picked for a text, tabs switched to, actions run. */
+	readonly memory: PaletteMemory
 }
 
-const UNSCOPED: PaletteContext = { now: null, scope: null, keywords: [] }
+const UNSCOPED: PaletteContext = { now: null, scope: null, keywords: [], memory: EMPTY_PALETTE_MEMORY }
+
+/** What switching to a tab lately adds to it, for each switch in the last week (Cra's `recentSwitches`). */
+const SWITCH_BOOST = 3
+
+/** What each run of a command from the palette adds to it, up to `USES_COUNTED` runs. */
+const USE_BOOST = 2
+const USES_COUNTED = 10
+
+/** How often a command was run from the palette; extensions are not counted. */
+const usesOf = (memory: PaletteMemory, item: Command) =>
+	item._tag === "RunAction" ? actionUses(memory, item.action.id) : 0
 
 /** The tab's or page's title or address, as well as the text matches either. */
 const pageScore = (text: string, page: { readonly title: string; readonly url: string }) =>
@@ -284,6 +303,7 @@ const scopedSections = (
 	others: ReadonlyArray<Tab>,
 	actions: ReadonlyArray<Extract<PaletteItem, { _tag: "RunAction" }>>,
 	extensions: ReadonlyArray<Extract<PaletteItem, { _tag: "RunExtension" }>>,
+	memory: PaletteMemory,
 ): Array<PaletteSection> =>
 	Match.valueTags(scope, {
 		Tabs: () =>
@@ -306,7 +326,7 @@ const scopedSections = (
 					[
 						...actions.filter(({ action }) => !REOPENS_THE_PALETTE.has(action.id)),
 						...extensions,
-					].map((item) => ({ item, score: nameScore(text, item), uses: 0 })),
+					].map((item) => ({ item, score: nameScore(text, item), uses: usesOf(memory, item) })),
 					text !== "",
 				),
 			),
@@ -360,7 +380,9 @@ export const paletteSections = (
 	const extensions = splitting
 		? []
 		: browser.extensions.map((extension) => PaletteItem.RunExtension({ extension }))
-	if (context.scope !== null) return scopedSections(text, context.scope, others, actions, extensions)
+	if (context.scope !== null) {
+		return scopedSections(text, context.scope, others, actions, extensions, context.memory)
+	}
 	const suggestions = [
 		...section(
 			"Open Tabs",
@@ -381,6 +403,16 @@ export const paletteSections = (
 	const lately = (at: number | undefined) => recencyBoost(ageOf(context.now, at))
 	const lifted = (score: number | null, at: number | undefined) =>
 		score === null ? null : score + lately(at)
+	// The page picked for this text before ranks first for it, as in Arc, matched or not; it is the page
+	// the text stands for.
+	const learned = learnedFor(context.memory, text)
+	const taught = (url: string, score: number | null) =>
+		url === learned ? (score ?? 0) + LEARNED_PICK_BOOST : score
+	// A tab switched to often in the last week rises a little, as in Cra.
+	const switched = (tab: Tab, score: number | null) =>
+		score === null || context.now === null
+			? score
+			: score + recentSwitches(context.memory.switches[tab.id], context.now) * SWITCH_BOOST
 	// Every open tab, the active one too, keeps its page's row from the Archive and the history, so Enter
 	// switches to it; one the text does not match still takes the row of its page that the text does.
 	const offered = new Set(others.map((tab) => tab.id))
@@ -394,18 +426,25 @@ export const paletteSections = (
 		// no title.
 		...open.map((tab) => ({
 			keys: dedupeKeys(tab.url, offered.has(tab.id) ? tab.title : ""),
-			score: lifted(pageScore(text, { title: titleOf(tab), url: tab.url }), tab.lastShown) ?? -Infinity,
+			score:
+				taught(
+					tab.url,
+					switched(
+						tab,
+						lifted(pageScore(text, { title: titleOf(tab), url: tab.url }), tab.lastShown),
+					),
+				) ?? -Infinity,
 			priority: offered.has(tab.id) ? 3 : 2,
 			tab: true,
 		})),
 		...archive.map((tab) => ({
 			keys: dedupeKeys(tab.url, tab.title),
-			score: pageScore(text, { title: titleOf(tab), url: tab.url }) ?? -Infinity,
+			score: taught(tab.url, pageScore(text, { title: titleOf(tab), url: tab.url })) ?? -Infinity,
 			priority: 1,
 		})),
 		...history.map((entry) => ({
 			keys: dedupeKeys(entry.url, entry.title),
-			score: lifted(pageScore(text, entry), entry.lastVisit) ?? -Infinity,
+			score: taught(entry.url, lifted(pageScore(text, entry), entry.lastVisit)) ?? -Infinity,
 			priority: 0,
 		})),
 	]
@@ -431,9 +470,13 @@ export const paletteSections = (
 	tabs.sort(byScore)
 	archived.sort(byScore)
 	visited.sort(byScore)
-	const matched: Array<Ranked<Command>> = ranked<Command>([...actions, ...extensions], (item) =>
-		nameScore(text, item),
-	)
+	// A command run often from the palette rises a little, capped so a habit cannot bury a name typed out.
+	const matched: Array<Ranked<Command>> = ranked<Command>([...actions, ...extensions], (item) => {
+		const score = nameScore(text, item)
+		return score === null
+			? null
+			: score + Math.min(usesOf(context.memory, item), USES_COUNTED) * USE_BOOST
+	})
 	const shortcut = keywordShortcut(text, context.keywords)
 	const typed =
 		shortcut !== null
@@ -449,6 +492,8 @@ export const paletteSections = (
 					title: "Go to",
 					items: [PaletteItem.Go({ input: completion.text, url: completion.url }), typed],
 				}
+	const learnedFirst = (sections: Array<PaletteSection>) =>
+		withLearnedFirst(sections, learned, completion !== null || typed._tag === "Shortcut")
 	// A mod can never take Enter away from a search or a built-in action.
 	const modLinks = splitting
 		? []
@@ -522,19 +567,44 @@ export const paletteSections = (
 		!NEVER_PROMOTED.has(top.action.id) &&
 		namesCommand(text, top.title)
 	) {
-		return [...commands, goTo, ...pages.map(({ section: each }) => each)]
+		return learnedFirst([...commands, goTo, ...pages.map(({ section: each }) => each)])
 	}
 	// The pages keep their order, so a section does not jump about under the highlight as more is typed;
 	// the commands go above the first that matches less well, ahead of pages that barely match.
 	const commandScore = matched[0]?.score ?? -Infinity
 	const before = pages.findIndex(({ top: score }) => score < commandScore)
 	const at = before === -1 ? pages.length : before
-	return [
+	return learnedFirst([
 		goTo,
 		...pages.slice(0, at).map(({ section: each }) => each),
 		...commands,
 		...pages.slice(at).map(({ section: each }) => each),
-	]
+	])
+}
+
+/** The address a page row opens, or `null` for another row. */
+const pageUrl = (item: PaletteItem): string | null =>
+	item._tag === "SwitchTab" || item._tag === "RestoreTab"
+		? item.tab.url
+		: item._tag === "OpenHistory"
+			? item.entry.url
+			: null
+
+/**
+ * The sections with the one the page learned for the text heads moved to the top, so Enter opens it, as in
+ * Arc. An inline completion or a keyword's shortcut keeps Enter, as either is what the text plainly says.
+ */
+const withLearnedFirst = (
+	sections: Array<PaletteSection>,
+	learned: string | undefined,
+	keepsEnter: boolean,
+): Array<PaletteSection> => {
+	if (learned === undefined || keepsEnter) return sections
+	const at = sections.findIndex(({ items }) => items[0] !== undefined && pageUrl(items[0]) === learned)
+	const head = sections[at]
+	return at <= 0 || head === undefined
+		? sections
+		: [head, ...sections.slice(0, at), ...sections.slice(at + 1)]
 }
 
 /** Whether the query, spaces aside, begins the name and covers at least half its letters. */

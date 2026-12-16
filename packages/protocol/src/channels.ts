@@ -25,6 +25,8 @@ export const Channel = {
 	widevine: "bark:widevine",
 	/** The active profile's browsing history, to the command palette's view while it is open. */
 	history: "bark:history",
+	/** What the palette learned of the active profile (`PaletteMemory`), to its view while it is open. */
+	paletteMemory: "bark:palette-memory",
 	/**
 	 * An extension's worker or page asking, synchronously, whether a tab is the active one of its window and
 	 * which window that is (`TabActivity`), from the extensions' preload.

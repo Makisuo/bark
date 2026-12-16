@@ -96,7 +96,14 @@ it("renders incoming history and chooses a result by keyboard", () =>
 			yield* play.expect(Locator.text("Documentation guide")).toExist()
 			yield* play.keydown(field, "ArrowDown")
 			yield* play.keydown(field, "Enter")
-			expect(shell.sent).toEqual([{ _tag: "OpenTab", input: "https://example.org/docs" }])
+			expect(shell.sent).toEqual([
+				{
+					_tag: "RememberPalettePick",
+					typed: "documentation",
+					pick: { _tag: "Page", url: "https://example.org/docs" },
+				},
+				{ _tag: "OpenTab", input: "https://example.org/docs" },
+			])
 		}),
 	))
 

@@ -2,7 +2,7 @@
  * The command bar's Arc parity: scopes (`%` Tab, Tab, a site's keyword and Tab), the keys that move its
  * highlight, ⌥Return into Split View, one row per page, and installed extensions as rows.
  */
-import { type BrowserState, type Tab, TabId } from "@bark/protocol"
+import { type BrowserState, EMPTY_PALETTE_MEMORY, type Tab, TabId } from "@bark/protocol"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect } from "effect"
@@ -78,7 +78,15 @@ it("narrows to this profile's tabs with % and Tab, the one seen last first, and 
 			yield* play.expect(highlighted("Old notes")).toExist()
 			yield* play.expect(Locator.text("Recent mail")).toBeAbsent()
 			yield* play.keydown(field, "Enter")
-			expect(shell.sent).toEqual([{ _tag: "SelectTab", id: "1" }])
+			// It learns the tab picked for the text, which then ranks first for it.
+			expect(shell.sent).toEqual([
+				{
+					_tag: "RememberPalettePick",
+					typed: "notes",
+					pick: { _tag: "Page", url: "https://notes.example/" },
+				},
+				{ _tag: "SelectTab", id: "1" },
+			])
 		}),
 	))
 
@@ -93,7 +101,11 @@ it("narrows to the actions with Tab on the empty field and runs one with Enter",
 			yield* play.type(field, "reload")
 			yield* play.expect(highlighted("Reload")).toExist()
 			yield* play.keydown(field, "Enter")
-			expect(shell.sent).toEqual([{ _tag: "RunAction", id: "Reload" }])
+			// It counts the run, so an action used often rises.
+			expect(shell.sent).toEqual([
+				{ _tag: "RememberPalettePick", typed: "reload", pick: { _tag: "Action", id: "Reload" } },
+				{ _tag: "RunAction", id: "Reload" },
+			])
 		}),
 	))
 
@@ -198,7 +210,14 @@ it("keeps the open tab's row over the history's www and trailing-slash copies of
 			yield* play.expect(Locator.text("Switch to Tab")).toExist()
 			yield* play.keydown(field, "ArrowDown")
 			yield* play.keydown(field, "Enter")
-			expect(shell.sent).toEqual([{ _tag: "SelectTab", id: "4" }])
+			expect(shell.sent).toEqual([
+				{
+					_tag: "RememberPalettePick",
+					typed: "bark docs",
+					pick: { _tag: "Page", url: "https://bark.example/docs" },
+				},
+				{ _tag: "SelectTab", id: "4" },
+			])
 		}),
 	))
 
@@ -340,5 +359,51 @@ it("deletes the highlighted visited page from the history with ⌥⌘⌫, and no
 			yield* play.expect(highlighted("Bread recipe")).toExist()
 			yield* play.expect(field).toHaveValue("recipe")
 			expect(shell.sent).toEqual([{ _tag: "DeleteHistoryEntry", url: "https://recipes.example/soup" }])
+		}),
+	))
+
+it("puts the page picked for the text before first, so Enter opens it again, as Arc learns", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser())
+			yield* shell.history([
+				{ url: "https://soup.example/", title: "Soup recipe", favicon: null, lastVisit: 9 },
+				{ url: "https://bread.example/", title: "Bread recipe", favicon: null, lastVisit: 8 },
+			])
+			yield* play.type(field, "recipe")
+			// Nothing learned, Enter searches the text.
+			yield* play.expect(highlighted("recipe")).toExist()
+			yield* play.expect(highlighted("Bread recipe")).toBeAbsent()
+			yield* shell.paletteMemory({
+				...EMPTY_PALETTE_MEMORY,
+				picks: { recipe: "https://bread.example/" },
+			})
+			yield* play.expect(highlighted("Bread recipe")).toExist()
+			const titles = ["Bread recipe", "Soup recipe"]
+			expect(order(play.root.text(), titles)).toEqual(titles)
+			yield* play.keydown(field, "Enter")
+			expect(shell.sent).toEqual([
+				{
+					_tag: "RememberPalettePick",
+					typed: "recipe",
+					pick: { _tag: "Page", url: "https://bread.example/" },
+				},
+				{ _tag: "OpenTab", input: "https://bread.example/" },
+			])
+		}),
+	))
+
+it("lists the actions run most from the palette first in the Actions scope", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser())
+			yield* shell.paletteMemory({ ...EMPTY_PALETTE_MEMORY, actions: { Print: 2, ZoomOut: 5 } })
+			yield* play.keydown(field, "Tab")
+			yield* play.expect(pill("Actions")).toExist()
+			const titles = ["Zoom Out", "Print…", "Close Tab"]
+			expect(order(play.root.text(), titles)).toEqual(titles)
+			yield* play.expect(highlighted("Zoom Out")).toExist()
 		}),
 	))

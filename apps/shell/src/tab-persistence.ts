@@ -24,7 +24,7 @@ import {
 	urlOf,
 } from "./browser-model.ts"
 import { savedOfTree, treeOfSaved } from "@bark/browser-state/pinned"
-import { savedClosedTabs, savedHistory, savedTabs } from "./saved.ts"
+import { savedClosedTabs, savedHistory, savedPaletteMemory, savedTabs } from "./saved.ts"
 import { type makeSnapshots, SNAPSHOT_DIR, unusedSnapshots } from "./snapshots.ts"
 import { Storage } from "./storage.ts"
 import { isSavedTab, type SavedClosedTab, type SavedTab, trimHistory } from "@bark/browser-state/tabs"
@@ -143,6 +143,13 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			present,
 			2000,
 		)
+		const palette = yield* makeSessionWriter(
+			storage,
+			join(owner.dir, savedPaletteMemory.name),
+			() => savedPaletteMemory.write(owner.palette),
+			present,
+			2000,
+		)
 		const sidebar = yield* makeSessionWriter(
 			storage,
 			join(owner.dir, savedTabs.name),
@@ -168,7 +175,7 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			recoveryText = sidebarText(before, true)
 			recovery.changed()
 		}
-		return { sidebar, closed, history, recovery, preserve }
+		return { sidebar, closed, history, palette, recovery, preserve }
 	})
 	const writers = new WeakMap<Profile, Effect.Success<ReturnType<typeof makeWriters>>>()
 	const register = Effect.fnUntraced(function* (owner: Profile) {
@@ -188,6 +195,7 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			files?.sidebar.flush()
 			files?.closed.flush()
 			if (files?.history.pending()) files.history.flush()
+			if (files?.palette.pending()) files.palette.flush()
 		}
 	}
 
@@ -292,6 +300,7 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 		),
 		changed,
 		historyChanged: (owner: Profile) => writers.get(owner)?.history.changed(),
+		paletteChanged: (owner: Profile) => writers.get(owner)?.palette.changed(),
 		cosmetic: (owner: Profile) => {
 			if (!restoring && !tearingDown()) writers.get(owner)?.sidebar.changed(true)
 		},

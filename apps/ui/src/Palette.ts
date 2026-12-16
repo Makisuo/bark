@@ -15,11 +15,14 @@ import { styled } from "./presentation.ts"
 import {
 	type ActionId,
 	BrowserState,
+	EMPTY_PALETTE_MEMORY,
 	hasOverlay,
 	History,
 	MAX_SPLIT_TABS,
 	paletteModeOf,
 	modCommand,
+	PaletteMemory,
+	PalettePick,
 	privateOnScreen,
 	searchEngineLabel,
 	ShellCommand,
@@ -66,6 +69,7 @@ const Anchor = Schema.Struct({
 const PaletteMessage = UiSchema.TaggedEnum({
 	ChangedBrowserState: { state: BrowserState, now: Schema.Finite },
 	ChangedHistory: { history: History },
+	ChangedPaletteMemory: { memory: PaletteMemory },
 	UpdatedQuery: { value: Schema.String, inputType: Schema.String },
 	AcceptedCompletion: {},
 	/** `alt`: ⌥Return, which opens the result beside the page in Split View. */
@@ -92,6 +96,8 @@ const PaletteModel = Schema.Struct({
 	leaving: Schema.NullOr(BrowserState),
 	/** The profile's history, which the shell sends while the palette is open. */
 	history: History,
+	/** What the palette learned of the profile (picks, switches, actions run), sent with the history. */
+	memory: PaletteMemory,
 	/** When the browser last changed, in ms since the epoch: pages seen lately rank higher. */
 	now: Schema.Finite,
 	query: Schema.String,
@@ -226,6 +232,7 @@ const sectionsCache = new WeakMap<
 		now: number
 		completing: boolean
 		history: History
+		memory: PaletteMemory
 		scope: PaletteScope | null
 		completion: Completion | null
 		sections: Array<PaletteSection>
@@ -241,6 +248,7 @@ const resultsOf = (model: PaletteModel) => {
 		cached.now === model.now &&
 		cached.completing === model.completing &&
 		cached.history === model.history &&
+		cached.memory === model.memory &&
 		cached.scope === model.scope
 	) {
 		return cached
@@ -255,12 +263,14 @@ const resultsOf = (model: PaletteModel) => {
 		now: model.now,
 		scope: model.scope,
 		keywords: [],
+		memory: model.memory,
 	})
 	const results = {
 		query: model.query,
 		now: model.now,
 		completing: model.completing,
 		history: model.history,
+		memory: model.memory,
 		scope: model.scope,
 		completion,
 		sections,
@@ -410,10 +420,56 @@ const moveSelection = PaletteDef.update("MovedSelection", ($, { by }) => {
 	)
 })
 
+/**
+ * What picking the item teaches the palette, or `null`: the page picked for what was typed, which then
+ * ranks first for it (Cra's `recordQuerySelection`), or an action run, which ranks higher the more it is.
+ * The address typed or completed inline is not learned: the text already says where it goes.
+ */
+const lessonOf = (model: PaletteModel, index: number): ShellCommand | null => {
+	const item = itemsOf(model)[index]
+	if (item === undefined) return null
+	const typed = model.query
+	const page = (url: string) =>
+		typed.trim() === ""
+			? null
+			: ShellCommand.cases.RememberPalettePick.make({
+					typed,
+					pick: PalettePick.cases.Page.make({ url }),
+				})
+	return Match.value(item).pipe(
+		Match.tagsExhaustive({
+			Go: () => null,
+			OpenHistory: ({ entry }) => page(entry.url),
+			SwitchTab: ({ tab }) => page(tab.url),
+			RestoreTab: ({ tab }) => page(tab.url),
+			RunAction: ({ action }) =>
+				ShellCommand.cases.RememberPalettePick.make({
+					typed,
+					pick: PalettePick.cases.Action.make({ id: action.id }),
+				}),
+			Search: () => null,
+			Shortcut: () => null,
+			SiteSearch: () => null,
+			ModProvider: () => null,
+			ModView: () => null,
+			ModCommand: () => null,
+			RunExtension: () => null,
+		}),
+	)
+}
+
+/** Picks the item and tells the shell what the pick taught the palette. */
+const picked = (model: PaletteModel, index: number, split = false, clicked = false) => {
+	const command = pick(model, index, split, clicked)
+	if (command === undefined) return undefined
+	const lesson = lessonOf(model, index)
+	return lesson === null ? [command] : [send(lesson), command]
+}
+
 const pressedKey = PaletteDef.update("PressedKey", ($, { key, alt }) => {
 	if (key === "Escape") return $.run(closeOverlay)
-	const command = pick($.model, $.model.highlighted, alt)
-	return command === undefined ? $.model : $.run(command)
+	const commands = picked($.model, $.model.highlighted, alt)
+	return commands === undefined ? $.model : $.run(...commands)
 })
 
 const HANDLED_KEYS = new Set(["Enter", "Escape"])
@@ -733,6 +789,7 @@ export const PaletteNoDeps = PaletteDef.make({
 		browser: null,
 		leaving: null,
 		history: [],
+		memory: EMPTY_PALETTE_MEMORY,
 		now: 0,
 		query: "",
 		scope: null,
@@ -744,6 +801,7 @@ export const PaletteNoDeps = PaletteDef.make({
 	update: {
 		ChangedBrowserState: changedBrowserState,
 		ChangedHistory: ($, { history }) => $.evolve({ history }),
+		ChangedPaletteMemory: ($, { memory }) => $.evolve({ memory }),
 		UpdatedQuery: ($, { value, inputType }) =>
 			$.evolve({ query: value, completing: !inputType.startsWith("delete"), highlighted: 0 }),
 		AcceptedCompletion: ($) => {
@@ -785,8 +843,8 @@ export const PaletteNoDeps = PaletteDef.make({
 				? $.model
 				: $.evolve({ highlighted: index, pointer: at }),
 		ClickedResult: ($, { index }) => {
-			const command = pick($.model, index, false, true)
-			return command === undefined ? $.model : $.run(command)
+			const commands = picked($.model, index, false, true)
+			return commands === undefined ? $.model : $.run(...commands)
 		},
 		BackMod: ($) => $.run(send(ShellCommand.cases.BackModCommand.make({}))),
 		DetachMod: ($) => {
@@ -834,6 +892,12 @@ export const PaletteNoDeps = PaletteDef.make({
 			"history",
 			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.histories)).pipe(
 				Stream.map((history) => PaletteMessage.ChangedHistory({ history })),
+			),
+		),
+		Subscription.make(
+			"paletteMemory",
+			Stream.unwrap(ShellBridge.useSync((bridge) => bridge.paletteMemories)).pipe(
+				Stream.map((memory) => PaletteMessage.ChangedPaletteMemory({ memory })),
 			),
 		),
 	],

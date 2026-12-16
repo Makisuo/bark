@@ -137,6 +137,20 @@ export {
 	mergeHistory,
 	recordVisit,
 } from "./history.ts"
+export {
+	actionUses,
+	EMPTY_PALETTE_MEMORY,
+	forgetPicksOf,
+	keepSwitchesOf,
+	LEARNED_PICK_BOOST,
+	learnedFor,
+	learnPick,
+	noteActionUse,
+	noteSwitch,
+	PaletteMemory,
+	PalettePick,
+	recentSwitches,
+} from "./palette-memory.ts"
 export { FOLDER_NAME_MAX, FolderId, NEW_FOLDER_NAME, PinnedFolder } from "./folders.ts"
 export {
 	clearedToday,

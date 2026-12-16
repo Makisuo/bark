@@ -6,7 +6,9 @@ import {
 	type Boost,
 	type ExtensionInstall,
 	DEFAULT_PROFILE_ID,
+	EMPTY_PALETTE_MEMORY,
 	type HistoryEntry,
+	type PaletteMemory,
 	type LiveFolder,
 	type LittleArcId,
 	type MediaReport,
@@ -77,6 +79,8 @@ export interface Profile extends SidebarState {
 	liveFolders: Array<Omit<LiveFolder, "profile">>
 	/** The pages it visited, newest first, saved to `history.json`. */
 	history: ReadonlyArray<HistoryEntry>
+	/** What its palette learned: picks, switches and actions run, saved to `palette.json`. */
+	palette: PaletteMemory
 	/**
 	 * The tab `extensions.tabAdded` is registering. The extensions activate every tab they are given and
 	 * call back `selectTab`, which would select background tabs; `openTab` decides that instead.
@@ -108,6 +112,7 @@ export interface SavedProfile {
 	readonly pinned: Option.Option<ReadonlySet<string>>
 	readonly decisions: ReadonlyArray<Decision>
 	readonly history: ReadonlyArray<HistoryEntry>
+	readonly palette: PaletteMemory
 	readonly mods: ReadonlyArray<SavedMod>
 	readonly boosts: ReadonlyArray<Boost>
 	readonly siteEngines: SiteEngines
@@ -120,6 +125,7 @@ export const NOTHING_SAVED: SavedProfile = {
 	pinned: Option.some(new Set()),
 	decisions: [],
 	history: [],
+	palette: EMPTY_PALETTE_MEMORY,
 	boosts: [],
 	darkSites: new Set(),
 	mods: [],

@@ -18,6 +18,7 @@ import { ModManifest, ModSurface } from "./mod.ts"
 import { LiveFolderId } from "./live-folders.ts"
 import { MediaAction } from "./media.ts"
 import { MenuId } from "./menu.ts"
+import { PalettePick } from "./palette-memory.ts"
 import {
 	Credentials,
 	EnginePromptAnswer,
@@ -380,6 +381,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	 * (⌥⌘⌫ on a visited page's row) asks, with what the palette learned for it.
 	 */
 	DeleteHistoryEntry: { url: Schema.String },
+	/**
+	 * What a pick in the palette taught it, for the active profile: the page picked for `typed`, which
+	 * then ranks first for it, or an action run, which ranks higher the more it is.
+	 */
+	RememberPalettePick: { typed: Schema.String, pick: PalettePick },
 })
 export type ShellCommand = typeof ShellCommand.Type
 

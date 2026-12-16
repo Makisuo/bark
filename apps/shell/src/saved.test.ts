@@ -1,4 +1,4 @@
-import { LiveFolderId, MIN_WINDOW_OPACITY, SIDEBAR_WIDTH } from "@bark/protocol"
+import { EMPTY_PALETTE_MEMORY, LiveFolderId, MIN_WINDOW_OPACITY, SIDEBAR_WIDTH } from "@bark/protocol"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {
@@ -9,6 +9,7 @@ import {
 	savedIntro,
 	savedLayout,
 	savedLiveFolders,
+	savedPaletteMemory,
 	savedPinnedExtensions,
 	savedTabs,
 	savedTelemetry,
@@ -113,6 +114,19 @@ describe("savedLayout", () => {
 			savedLayout.write({ sidebarWidth: SIDEBAR_WIDTH, sidebarVisible: true, windowOpacity: 0 }),
 		)
 		expect(windowOpacity).toBe(MIN_WINDOW_OPACITY)
+	})
+})
+
+describe("savedPaletteMemory", () => {
+	it("reads a missing or damaged file as nothing learned, and what was learned back as it was written", () => {
+		expect(savedPaletteMemory.read(undefined)).toEqual(EMPTY_PALETTE_MEMORY)
+		expect(savedPaletteMemory.read("{ not json")).toEqual(EMPTY_PALETTE_MEMORY)
+		const memory = {
+			picks: { gh: "https://github.com/" },
+			switches: { "tab-1": [1, 2] },
+			actions: { Reload: 3 },
+		}
+		expect(savedPaletteMemory.read(savedPaletteMemory.write(memory))).toEqual(memory)
 	})
 })
 

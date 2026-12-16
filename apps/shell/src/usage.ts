@@ -150,6 +150,8 @@ const COUNTED = {
 	SetAppIcon: true,
 	ClearBrowsingData: true,
 	DeleteHistoryEntry: true,
+	// Sent with each pick in the palette, which is counted by what it runs.
+	RememberPalettePick: false,
 } satisfies Record<ShellCommand["_tag"], boolean>
 
 /** The fixed words a command carries that say what was chosen; nothing the user typed or a page's. */

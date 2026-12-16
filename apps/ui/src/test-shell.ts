@@ -2,6 +2,7 @@
 import {
 	type BrowserState,
 	type History,
+	type PaletteMemory,
 	DEFAULT_PROFILE_ID,
 	DEFAULT_THEME_ID,
 	PRESET_THEMES,
@@ -96,6 +97,7 @@ export class TestShell extends Context.Service<TestShell>()("test/Shell", {
 			const operations: Array<SyncRequest["_tag"]> = []
 			const states = yield* PubSub.unbounded<BrowserState>({ replay: 1 })
 			const histories = yield* PubSub.unbounded<History>()
+			const memories = yield* PubSub.unbounded<PaletteMemory>()
 			const sendNow = (command: ShellCommand) => {
 				sent.push(command)
 			}
@@ -104,9 +106,11 @@ export class TestShell extends Context.Service<TestShell>()("test/Shell", {
 				operations,
 				state: (state: BrowserState) => PubSub.publish(states, state),
 				history: (history: History) => PubSub.publish(histories, history),
+				paletteMemory: (memory: PaletteMemory) => PubSub.publish(memories, memory),
 				bridge: ShellBridge.of({
 					states: Stream.fromPubSub(states),
 					histories: Stream.fromPubSub(histories),
+					paletteMemories: Stream.fromPubSub(memories),
 					// Never retain passphrases in a test log.
 					sync: (request) => {
 						operations.push(request._tag)

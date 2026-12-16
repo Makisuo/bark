@@ -4,6 +4,7 @@ import {
 	BrowserUpdate,
 	applyBrowserUpdate,
 	History,
+	PaletteMemory,
 	ShellCommand,
 	type SyncRequest,
 } from "@bark/protocol"
@@ -26,10 +27,13 @@ export interface BarkPreload {
 	readonly send: (command: typeof ShellCommand.Encoded) => void
 	readonly onState: (listener: (state: unknown) => void) => () => void
 	readonly onHistory: (listener: (history: unknown) => void) => () => void
+	/** The palette's memory (`Channel.paletteMemory`); a view with no palette has none. */
+	readonly onPaletteMemory?: (listener: (memory: unknown) => void) => () => void
 }
 
 const decodeUpdate = Schema.decodeUnknownOption(BrowserUpdate)
 const decodeHistory = Schema.decodeUnknownOption(History)
+const decodePaletteMemory = Schema.decodeUnknownOption(PaletteMemory)
 const encodeCommand = Schema.encodeSync(ShellCommand)
 
 const fromChannel = <A>(
@@ -107,6 +111,10 @@ export const bridgeFrom = (preload: BarkPreload, onSnapshot?: (state: BrowserSta
 		sync: (request: SyncRequest) => preload.sync?.(request),
 		// The shell sends it while the palette is open, so it needs no asking.
 		histories: fromChannel(preload.onHistory, decodeHistory, () => undefined),
+		paletteMemories:
+			preload.onPaletteMemory === undefined
+				? Stream.empty
+				: fromChannel(preload.onPaletteMemory, decodePaletteMemory, () => undefined),
 		send: (command: ShellCommand) => Effect.sync(() => preload.send(encodeCommand(command))),
 		/**
 		 * Sends the command now, from inside a DOM event's own task. A Command's fiber starts in a later
