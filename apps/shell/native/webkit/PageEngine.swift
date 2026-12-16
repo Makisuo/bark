@@ -641,7 +641,7 @@ extension Tab {
 
 // MARK: - Closing in full screen
 
-/// What a page that closes does about WebKit's full screen, by its `fullscreenState`, as Cra's does: one
+/// What a page that closes does about WebKit's full screen, by its `fullscreenState`: one
 /// on its way in or out waits for WebKit to settle, one in full screen is taken out of it first, and any
 /// other goes at once. Taking the view away while WebKit moves it between windows crashes WebKit
 /// (`WebFullScreenManagerProxy::beganEnterFullScreen`).

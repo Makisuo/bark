@@ -1196,7 +1196,7 @@ fn made(id: i64, browser: Browser) {
 }
 
 /// How long a page the shell let go may take over its `beforeunload` and `unload` (`dispose` with
-/// `unload`) before it is closed without them, as Cra gives one.
+/// `unload`) before it is closed without them.
 const UNLOAD_GIVE_UP_MS: i64 = 5000;
 
 /// The shell let the page `id` go: one not made yet is never made, and one made closes. Whatever it
@@ -4272,7 +4272,7 @@ wrap_jsdialog_handler! {
             callback: Option<&mut JsdialogCallback>,
         ) -> ::std::os::raw::c_int {
             let Some(callback) = callback else { return 0 };
-            // A page the shell let go runs its `unload` (`dispose`): it leaves, without asking, as Cra's does.
+            // A page the shell let go runs its `unload` (`dispose`): it leaves without asking.
             let key = browser.as_ref().map(|browser| browser.identifier());
             // So does one kept for its downloads (`parked`), whose page goes for a blank one.
             let let_go = with(|state| {

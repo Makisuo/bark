@@ -406,7 +406,7 @@ const OVERLAY_QUERY = { view: "overlay" }
 const OVERLAY_EXIT_DEADLINE_MS = 500
 /**
  * How long a closing page's `beforeunload` may take to answer, or to go once the person said Leave, before
- * the tab closes anyway, as Cra gives it. A page that asks "Leave site?" waits for the person.
+ * the tab closes anyway. A page that asks "Leave site?" waits for the person.
  */
 const UNLOAD_DEADLINE_MS = 3_000
 
@@ -5639,7 +5639,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/**
 		 * Asks the tab's page, just before it would sleep or go to the Archive, what it is in the middle of
-		 * (`Page.inUse`), as Cra asks: typed text, its own `onbeforeunload`, a call, capture, a device or
+		 * (`Page.inUse`): typed text, its own `onbeforeunload`, a call, capture, a device or
 		 * Picture in Picture. A page in the middle of any, or that does not answer in time, is kept and not asked again
 		 * for a while (`REFUSAL_BACKOFF`); any other is let go (`then`), unless it came on screen, or started
 		 * to be in use as the browser knows it, while it answered.

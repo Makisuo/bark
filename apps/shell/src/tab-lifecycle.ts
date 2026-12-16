@@ -55,7 +55,7 @@ export const awakeReasons = (signals: AwakeSignals): ReadonlyArray<AwakeReason> 
 }
 
 /**
- * How long a page that would not sleep is left before it is asked again, as Cra leaves it: what kept it
+ * How long a page that would not sleep is left before it is asked again: what kept it
  * awake (a draft, a call) seldom ends within the minute between passes. Showing the tab forgets it.
  */
 export const REFUSAL_BACKOFF = 10 * MINUTE
@@ -208,7 +208,7 @@ export const planTabLifecycle = (
 
 /**
  * Why the page would not sleep, by its answer to `Page.inUse`: what it is in the middle of, or `NoReply`
- * for a page that did not answer in time (it is stuck), which is not slept either, as in Cra. A page that
+ * for a page that did not answer in time (it is stuck), which is not slept either. A page that
  * could not be asked (its renderer went, or its script failed) answers nothing, and may sleep.
  */
 export const refusal = (answer: ReadonlyArray<PageUse> | undefined): ReadonlyArray<PageUse | "NoReply"> =>

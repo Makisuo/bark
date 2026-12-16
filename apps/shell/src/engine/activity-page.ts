@@ -3,7 +3,7 @@
  * `tab-lifecycle.ts`): text typed into it and not sent, a call, the camera, microphone or screen, a device
  * it opened, or a video in Picture in Picture. Each engine runs `installActivity` in the main frame's own
  * world before the page's scripts (with the media player's, `media-page.ts`), and asks with `IN_USE_PROBE`
- * just before the tab would sleep or go to the Archive, as Cra asks its pages.
+ * just before the tab would sleep or go to the Archive.
  *
  * Nothing the page holds crosses to the shell: the answer is a few names (`PageUse`), which the shell
  * decodes. A page can answer what it likes, which only keeps itself awake, or lets itself sleep.
@@ -44,7 +44,7 @@ export const installActivity = () => () => {
 	if (Object.hasOwn(window, key)) return
 
 	/**
-	 * What the person typed into, with the address it was typed at. Only a trusted edit counts, as in Cra:
+	 * What the person typed into, with the address it was typed at. Only a trusted edit counts:
 	 * what a script fills in is the page's own, and text sent by a navigation (the address changed) is gone.
 	 */
 	const typed = new Map<Element, string>()
@@ -183,7 +183,7 @@ export const installActivity = () => () => {
 
 /**
  * What the shell runs in a page's main frame to ask what it is in the middle of: what `installActivity`
- * says, and whether the page set its own `onbeforeunload`, as Cra asks. A listener added for
+ * says, and whether the page set its own `onbeforeunload`. A listener added for
  * `beforeunload` does not count: nearly every framework adds one.
  */
 export const IN_USE_PROBE = `(() => {
