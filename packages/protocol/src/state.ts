@@ -247,10 +247,10 @@ export const BrowserState = Schema.Struct({
 	confirmQuit: Schema.Boolean,
 	/** How eagerly background tabs sleep to free memory (Settings ▸ General). */
 	memorySaver: MemorySaver,
-	/** Where the address field searches what is not an address (Settings ▸ General). */
-	searchEngine: SearchEngine,
 	/** Keyword-triggered site search shortcuts (keyword + Space/Tab in the palette), as in Arc and Chrome. */
 	siteSearches: Schema.optionalKey(Schema.Array(SiteSearch)),
+	/** Where the address field searches what is not an address (Settings ▸ General). */
+	searchEngine: SearchEngine,
 	/** Bark's icon in the Dock, on macOS (Settings ▸ Appearance). */
 	appIcon: AppIcon,
 })

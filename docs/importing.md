@@ -26,34 +26,6 @@ over what is ticked, in this order:
 
 The import keeps running if the sheet is closed; opening it again shows its progress.
 
-## Importing from Chrome
-
-Most people come from Chrome, so File → Import Bookmarks and History… (or the palette, Settings ▸
-General, or the plus menu) opens a sheet like Arc's for Chrome and the browsers built like it: Chrome, Edge,
-Brave, Vivaldi and Chromium, and Arc's own Chromium profile for its history. The shell looks where each
-keeps its profiles on macOS, Windows and Linux (`chromiumHomesOf` in `apps/shell/src/places.ts`, the
-Flatpak and Snap folders on Linux too), lists each profile `Local State` names that has bookmarks or a
-history, and the user picks one, with its bookmarks, its history or both. Nothing in the browser changes.
-
-- **Bookmarks** become Pinned tabs, asleep as Arc's do, in one folder named after the browser ("Imported
-  from Chrome"), collapsed, at the end of Pinned: what is on the bookmarks bar at its top, as the bar shows
-  them, and Other Bookmarks and Mobile Bookmarks as folders in it, with the bookmarks' own folders inside
-  (`placeBookmarks` in `apps/shell/src/chromium.ts`). Favorites are left as they are. Each address comes
-  once, an address the profile has a tab on already is skipped, and a bookmarklet or a `chrome:` page is
-  left out. Their icons come from the browser's `Favicons`. They are read from both of the profile's
-  bookmark files (`BOOKMARK_FILES`): `Bookmarks`, and `AccountBookmarks`, where Chrome keeps the bookmarks
-  of a profile signed in to a Google account while `Bookmarks` stays empty. A bookmark file that is there
-  but cannot be read is not counted as none: the sheet shows the Bookmarks card greyed out with why.
-- **History** joins the profile's own (`mergeHistory` in `packages/protocol/src/history.ts`), so the
-  palette suggests and completes the sites the user visits from the first day: the 1,000 pages visited
-  last, each with its visit count. A page Bark knows keeps its title, and takes the later visit and the
-  higher count of the two.
-
-Importing again adds only what is new: bookmarks go in the folders an earlier import made, and the history
-merges to the same thing. Chrome keeps `History` and `Favicons` as SQLite databases it locks while it runs,
-so each is copied to a temporary folder and read there with `node:sqlite`, then the copy goes. Passwords,
-cookies and extensions are not brought over.
-
 ## Refresh Arc site searches
 
 From the repository root, preview the active shortcuts from every Arc profile on this Mac.
@@ -85,3 +57,31 @@ field clears it. The badge and selection use the destination's color, an optiona
 `#rrggbb` `color` in `site-searches.json`, or a matching tab's icon tint. Custom profiles,
 including runs with a temporary `BARK_PROFILE_DIR`, read their own file. Only the standard
 installed macOS profile seeds a missing file from Arc's Default profile on launch.
+
+## Importing from Chrome
+
+Most people come from Chrome, so File → Import Bookmarks and History… (or the palette, Settings ▸
+General, or the plus menu) opens a sheet like Arc's for Chrome and the browsers built like it: Chrome, Edge,
+Brave, Vivaldi and Chromium, and Arc's own Chromium profile for its history. The shell looks where each
+keeps its profiles on macOS, Windows and Linux (`chromiumHomesOf` in `apps/shell/src/places.ts`, the
+Flatpak and Snap folders on Linux too), lists each profile `Local State` names that has bookmarks or a
+history, and the user picks one, with its bookmarks, its history or both. Nothing in the browser changes.
+
+- **Bookmarks** become Pinned tabs, asleep as Arc's do, in one folder named after the browser ("Imported
+  from Chrome"), collapsed, at the end of Pinned: what is on the bookmarks bar at its top, as the bar shows
+  them, and Other Bookmarks and Mobile Bookmarks as folders in it, with the bookmarks' own folders inside
+  (`placeBookmarks` in `apps/shell/src/chromium.ts`). Favorites are left as they are. Each address comes
+  once, an address the profile has a tab on already is skipped, and a bookmarklet or a `chrome:` page is
+  left out. Their icons come from the browser's `Favicons`. They are read from both of the profile's
+  bookmark files (`BOOKMARK_FILES`): `Bookmarks`, and `AccountBookmarks`, where Chrome keeps the bookmarks
+  of a profile signed in to a Google account while `Bookmarks` stays empty. A bookmark file that is there
+  but cannot be read is not counted as none: the sheet shows the Bookmarks card greyed out with why.
+- **History** joins the profile's own (`mergeHistory` in `packages/protocol/src/history.ts`), so the
+  palette suggests and completes the sites the user visits from the first day: the 1,000 pages visited
+  last, each with its visit count. A page Bark knows keeps its title, and takes the later visit and the
+  higher count of the two.
+
+Importing again adds only what is new: bookmarks go in the folders an earlier import made, and the history
+merges to the same thing. Chrome keeps `History` and `Favicons` as SQLite databases it locks while it runs,
+so each is copied to a temporary folder and read there with `node:sqlite`, then the copy goes. Passwords,
+cookies and extensions are not brought over.

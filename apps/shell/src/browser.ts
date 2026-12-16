@@ -235,8 +235,8 @@ import {
 	withSetting,
 } from "./permissions.ts"
 import { makePrompts } from "./prompts.ts"
-import { loadSiteSearches } from "./site-searches.ts"
 import { makeSignIns } from "./sign-ins.ts"
+import { loadSiteSearches } from "./site-searches.ts"
 import { agentView, privateProfileId, privateProfileMeta, savedProfilesOf } from "./private.ts"
 import {
 	encodeSavedProfiles,
@@ -511,6 +511,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		desktop.holdQuit(FiberSet.awaitEmpty(pendingWrites))
 		const write = (file: string, text: string) => void save(storage.save(file, text))
 		const userData = desktop.path("userData")
+		const siteSearches = loadSiteSearches(userData)
 		/** What this host cannot do of what the UI offers. It does not change while Bark runs. */
 		const unsupported: ReadonlyArray<HostFeature> = [
 			...new Set<HostFeature>([
@@ -520,7 +521,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				...(desktop.unsupported ?? []),
 			]),
 		]
-		const siteSearches = loadSiteSearches(userData)
 		const windowMode = yield* windowModeOf(process.env)
 		/** Shows a window as `BARK_WINDOW` says: in front, behind the current app, or not at all. */
 		const showIn = (target: HostWindow) =>
@@ -1120,6 +1120,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			appearance: appearance(),
 			arcImport: shownArcImport(arcImport.progress()),
 			chromiumImport: chromiumImport.progress(),
+			siteSearches,
 			groups: groupsShown(),
 			liveFolders: profiles.flatMap((each) =>
 				each.liveFolders.map((folder) => ({ ...folder, profile: each.id })),
@@ -1148,7 +1149,6 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			confirmQuit: prefs.confirmQuit,
 			memorySaver: prefs.memorySaver,
 			searchEngine: prefs.searchEngine,
-			siteSearches,
 			appIcon: prefs.appIcon,
 			toast: overlayFits === "Toast" ? toast : null,
 			platform: desktop.platform,
