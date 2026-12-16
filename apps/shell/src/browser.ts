@@ -2572,8 +2572,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		const endResize = () => {
-			// The first time a drag hides the sidebar, a tip says how to get it back.
-			if (hiddenByDrag && !prefs.sidebarVisible && !prefs.sidebarTipShown) {
+			// The first time a drag hides the sidebar, a tip says how to get it back; an overlay holds the
+			// toast back, and the tip with it till a drag it can show for.
+			if (hiddenByDrag && !prefs.sidebarVisible && !prefs.sidebarTipShown && overlay === null) {
 				showToast("HidSidebar")
 				prefs = { ...prefs, sidebarTipShown: true }
 			}

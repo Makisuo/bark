@@ -17,7 +17,8 @@ const SNAP_REACH = 14
 const SNAP_MAX_SPEED = 50
 /**
  * The least time a speed is measured over, a frame at 120 Hz: readings a frame takes together come
- * microseconds apart, which would make the slowest drag look fast.
+ * microseconds apart, which would make the slowest drag look fast, and a fast pointer's readings each move
+ * the edge so little that the quickest drag would look slow.
  */
 const SPEED_WINDOW_MS = 8
 
@@ -30,9 +31,15 @@ export const SidebarResize = Schema.Struct({
 	/** Whether the drag has hidden the sidebar. */
 	hidden: Schema.Boolean,
 	proposed: Schema.Finite,
-	/** The last drag reading and when it came (the press, at first), in milliseconds, for the drag's speed. */
+	/** The last drag reading. */
 	translation: Schema.Finite,
-	at: Schema.Finite,
+	/**
+	 * The reading the speed is next measured from and when it came (the press, at first), in milliseconds,
+	 * and the speed last measured, in points a second: null until a reading comes a window after the press.
+	 */
+	sampleTranslation: Schema.Finite,
+	sampleAt: Schema.Finite,
+	speed: Schema.NullOr(Schema.Finite),
 })
 export type SidebarResize = typeof SidebarResize.Type
 
@@ -48,12 +55,14 @@ export const startResize = (width: number, at: number): SidebarResize => ({
 	hidden: false,
 	proposed: width,
 	translation: 0,
-	at,
+	sampleTranslation: 0,
+	sampleAt: at,
+	speed: null,
 })
 
 /**
  * The drag `translation` points from where it started (+ wider), read at `at` milliseconds. The speed is
- * the change since the last reading.
+ * measured over at least `SPEED_WINDOW_MS`, and a drag not yet measured counts as too quick to snap.
  */
 export const stepResize = (
 	resize: SidebarResize,
@@ -73,10 +82,18 @@ export const stepResize = (
 							: Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, resize.proposed)),
 					},
 		}
-	const elapsed = Math.max(at - resize.at, SPEED_WINDOW_MS) / 1000
-	const speed = Math.abs(translation - resize.translation) / elapsed
+	const elapsed = at - resize.sampleAt
+	const sample =
+		elapsed >= SPEED_WINDOW_MS
+			? {
+					sampleTranslation: translation,
+					sampleAt: at,
+					speed: Math.abs(translation - resize.sampleTranslation) / (elapsed / 1000),
+				}
+			: {}
 	const proposed = Math.round(resize.start + translation)
-	const moved = { ...resize, proposed, translation, at }
+	const moved = { ...resize, ...sample, proposed, translation }
+	const speed = moved.speed ?? Infinity
 	if (proposed < HIDE_BELOW)
 		return { resize: { ...moved, snapped: false, hidden: true }, outcome: { _tag: "Hidden" } }
 	// Reaching the snap width from the narrow side arms the snap.

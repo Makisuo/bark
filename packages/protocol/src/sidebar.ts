@@ -7,8 +7,8 @@ export const SIDEBAR_WIDTH = 260
 export const SIDEBAR_MIN_WIDTH = 164
 export const SIDEBAR_MAX_WIDTH = 500
 /**
- * The width a slow drag of the edge snaps to and a double click on it gives: where four 47 wide Favorites
- * fit (8 + 4 × 47 + 3 × 8 + 8), Arc's own.
+ * The width a slow drag of the edge snaps to: where four 47 wide Favorites fit (8 + 4 × 47 + 3 × 8 + 8),
+ * Arc's own.
  */
 export const SIDEBAR_SNAP_WIDTH = 228
 /** Under this width the header's buttons are ← → ••• in 28 boxes, with no sidebar toggle, as Arc's. */

@@ -808,6 +808,25 @@ describe("What a portable host cannot do", () => {
 			{ desktop: { drawsMenus: true } },
 		))
 
+	it("keeps the sidebar's tip for a drag that hides it with no overlay over the window", () =>
+		withBrowser((browser) =>
+			Effect.sync(() => {
+				const hide = () => {
+					browser.run(ShellCommand.cases.BeginSidebarResize.make({}))
+					browser.run(ShellCommand.cases.HideSidebarByDrag.make({ width: 300 }))
+					browser.run(ShellCommand.cases.EndSidebarResize.make({}))
+				}
+				browser.runUserAction("ShowSettings", "Ui")
+				hide()
+				expect(browser.state().toast).toBeNull()
+				browser.run(ShellCommand.cases.CloseOverlay.make({}))
+				browser.run(ShellCommand.cases.FinishedOverlayExit.make({}))
+				browser.runUserAction("ToggleSidebar", "Ui")
+				hide()
+				expect(browser.state().toast?.kind).toBe("HidSidebar")
+			}),
+		))
+
 	it("gives a menu drawn over a peek the keyboard, and the page it back as the menu closes", () =>
 		withBrowser(
 			(browser, memory) =>

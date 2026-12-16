@@ -1340,9 +1340,6 @@ impl Tree {
                 let listens = handles("keydown");
                 let option = attr("option").is_some();
                 let hold = attr("holdFocus").is_some();
-                // A press that acts as it goes down is never the end of a drag, which a drag's
-                // release would otherwise keep it from (`suppress_click`).
-                let on_down = class("tab-select") || class("favorite-select");
                 // A row that only listens for clicks is not a Tab stop in HTML either.
                 let stop = fields::tab_stop(&item.tag, attr("tabindex"), attr("option").is_some());
                 el = el
@@ -1670,8 +1667,9 @@ impl Tree {
                     s.resizing = !matches!(d.phase, Phase::Up);
                     // When the pointer was read, for the drag's speed: a slow one snaps to 228
                     // (`sidebar-resize.ts`). Moves a frame takes together keep their own times.
-                    let epoch = *EPOCH.get_or_init(std::time::Instant::now);
                     let read = tx.input_time().unwrap_or_else(std::time::Instant::now);
+                    // The first reading starts the clock, so none comes before it.
+                    let epoch = *EPOCH.get_or_init(|| read);
                     let at = read.saturating_duration_since(epoch).as_secs_f64() * 1000.;
                     #[cfg(test)]
                     s.sent.borrow_mut().push(format!("{kind} {id}"));

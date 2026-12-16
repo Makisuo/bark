@@ -62,6 +62,18 @@ describe("a drag of the sidebar's edge, as Arc's", () => {
 		expect(outcomes.at(-1)).toEqual({ _tag: "Width", width: 228 })
 	})
 
+	it("reads a quick drag from a fast pointer as quick, though each reading moves the edge only a little", () => {
+		// A 500 Hz pointer: 0.3 of a point every 2 ms is 150 a second, from 240 down past 228 to 220.
+		let resize = startResize(240, 0)
+		const held: Array<number> = []
+		for (let i = 1; i <= 66; i++) {
+			const step = stepResize(resize, -0.3 * i, 2 * i)
+			resize = step.resize
+			if (resize.snapped) held.push(i)
+		}
+		expect(held).toEqual([])
+	})
+
 	it("takes a reading that did not move the edge as no step, so a quick drag does not snap on it", () => {
 		const quick = stepResize(startResize(300, 0), -60, 100)
 		expect(quick.outcome).toEqual({ _tag: "Width", width: 240 })

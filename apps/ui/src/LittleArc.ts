@@ -67,8 +67,8 @@ const Favicon = (h: H, page: LittleArcPage) =>
 				.children(firstGlyph(page.title || displayAddress(page.url)))
 		: h.img.class("favicon").attrs({ src: page.favicon, alt: "" })
 
-const Said = (h: H, toast: Toast) => {
-	const { glyph, text } = wordsOf(toast)
+const Said = (h: H, toast: Toast, mac: boolean) => {
+	const { glyph, text } = wordsOf(toast, mac)
 	// Keyed by the toast, so the same words again rise again.
 	return h.div
 		.key(String(toast.id))
@@ -80,7 +80,7 @@ const Said = (h: H, toast: Toast) => {
  * The page's title and site, and over them what the toolbar says. The two share the place and fade across
  * each other (`.little-arc-site.saying` in `styles.css`); the one out of sight is hidden from readers too.
  */
-const Site = (h: H, page: LittleArcPage, said: Toast | null) =>
+const Site = (h: H, page: LittleArcPage, said: Toast | null, mac: boolean) =>
 	h.div.class("little-arc-site", page.toast !== null && "saying").children(
 		h.div
 			.class("little-arc-page")
@@ -93,7 +93,7 @@ const Site = (h: H, page: LittleArcPage, said: Toast | null) =>
 		h.div
 			.class("little-arc-said")
 			.attrs({ role: "status", "aria-live": "polite" })
-			.children(said !== null && Said(h, said)),
+			.children(said !== null && Said(h, said, mac)),
 	)
 
 const Toolbar = (h: H, browser: BrowserState, page: LittleArcPage, said: Toast | null) => {
@@ -118,7 +118,7 @@ const Toolbar = (h: H, browser: BrowserState, page: LittleArcPage, said: Toast |
 			.attrs({ title: "Reload", "aria-label": "Reload" })
 			.on("click", LittleArcMessage.ClickedReload())
 			.children(Icon(h, "reload")),
-		Site(h, page, said),
+		Site(h, page, said, mac),
 		ModStrip(h, browser, "littleArc", (id, command) => LittleArcMessage.ClickedMod({ id, command })),
 		h.button
 			.class("icon-button")

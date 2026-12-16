@@ -1182,6 +1182,44 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_dragged_and_let_go_is_chosen_at_the_next_press() {
+        use super::super::{Patch, Tree, view};
+        use rune::{Env, Runtime};
+        let node = |value: serde_json::Value| serde_json::from_value::<Item>(value).unwrap();
+        let mut tree = Tree::default();
+        tree.apply(Patch {
+            put: vec![
+                node(serde_json::json!({"id":0,"tag":"root","attrs":{},"children":[2]})),
+                node(serde_json::json!({"id":2,"tag":"div","children":[1],
+                    "attrs":{"events":"dragstart"}})),
+                node(serde_json::json!({"id":1,"tag":"button","children":[],
+                    "attrs":{"events":"click","class":"tab-select","dragSource":"2","absolute":"1",
+                        "left":"10","top":"60","width":"120","height":"20"}})),
+            ],
+            drop: vec![],
+        });
+        let mut rt = Runtime::new(tree, view, (320., 240.), Env::new(false, 2.));
+        rt.frame(1. / 60.);
+        let (x, y) = rt.find("1").unwrap();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(1. / 60.);
+        rt.pointer_move(x + 30., y + 30.);
+        rt.frame(1. / 60.);
+        rt.pointer_up(x + 30., y + 30.);
+        rt.frame(1. / 60.);
+        rt.state.sent.borrow_mut().clear();
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.frame(1. / 60.);
+        let clicks: Vec<String> = std::mem::take(&mut *rt.state.sent.borrow_mut())
+            .into_iter()
+            .filter(|sent| sent.starts_with("click"))
+            .collect();
+        assert_eq!(clicks, vec!["click 1".to_string()]);
+    }
+
+    #[test]
     fn a_drag_of_the_sidebars_edge_outlives_the_sidebar_hiding_under_it() {
         use super::super::{Patch, Tree, view};
         use rune::{Env, Runtime};

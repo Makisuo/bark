@@ -63,7 +63,7 @@ export const wordsOf = (
 		Match.when("HidSidebar", () => ({
 			glyph: "sidebar" as const,
 			// Arc says "You can use ⌘S to easily show and hide your Sidebar!", which overflows the toast.
-			text: "⌘S shows and hides the Sidebar",
+			text: `${shortcutText("⌘S", mac)} shows and hides the Sidebar`,
 		})),
 		Match.when("Zoomed", () => ({ glyph: "zoom" as const, text: `${zoom ?? 100}%` })),
 		// A Use Both shortcut the page kept: its next press is Bark's while this shows.
