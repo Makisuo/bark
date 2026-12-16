@@ -23,6 +23,16 @@ it("piles the media players at the sidebar's foot on an opaque card", () => {
 	// Picture in Picture and mute keep to the card's edges, out of the row the track buttons are centred in.
 	expect(attrs("media-controls", "button.media-button start").pin).toBe("0 0 - -")
 	expect(attrs("media-controls", "button.media-button end").pin).toBe("- 0 0 -")
+	// In a sidebar too narrow for both, the track buttons give mute its room rather than sit under the
+	// card's middle: at 164, 128 points inside the card hold 34 for it and the three 30 point buttons.
+	expect(
+		attrs("sidebar", "media-stack", "media-player playing", "media-controls")["padding-right"],
+	).toBeUndefined()
+	expect(
+		attrs("sidebar narrow-sidebar", "media-stack", "media-player playing", "media-controls")[
+			"padding-right"
+		],
+	).toBe("34")
 	expect(attrs("media-controls", "button.media-button primary")).toMatchObject({
 		width: "30",
 		radius: "15",

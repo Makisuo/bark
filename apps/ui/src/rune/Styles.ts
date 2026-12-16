@@ -597,7 +597,7 @@ export const compileStyles = ({
 			classes.push("mod-refresh")
 		}
 		if (el.tag === "button" && has("mod-row")) recipe.hover = "hover"
-		const spot = { tag: el.tag, has, inside, top, ink: bar ? "bar-" : "ink-" }
+		const spot = { tag: el.tag, has, inside, closest, top, ink: bar ? "bar-" : "ink-" }
 		styleFoot(spot, recipe)
 		stylePage(spot, recipe)
 		const handed = footContext(spot)

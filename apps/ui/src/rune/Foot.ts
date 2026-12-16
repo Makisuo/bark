@@ -13,6 +13,8 @@ export interface Part {
 	readonly has: (name: string) => boolean
 	/** Whether its parent has the class. */
 	readonly inside: (name: string) => boolean
+	/** The classes of the nearest of its `levels` ancestors that has `name`. */
+	readonly closest: (name: string, levels: number) => ReadonlyArray<string> | undefined
 	/** Whether the address is in the top bar, which then frames the page. */
 	readonly top: boolean
 	/** The role prefix of what the part is drawn on: `bar-` on the page's colour, `ink-` on the theme's. */
@@ -115,7 +117,10 @@ export const footRecipes = {
 } satisfies Record<string, ShellStyle>
 
 /** The part's own recipe, where its state or where it sits changes the rule. */
-export const styleFoot = ({ tag, has, inside }: Part, recipe: Recipe) => {
+export const styleFoot = ({ tag, has, inside, closest }: Part, recipe: Recipe) => {
+	// A sidebar under 212 (`.narrow-sidebar`) has no room for the track buttons under the card's middle
+	// and mute at its edge: they give mute its room instead.
+	if (has("media-controls") && closest("narrow-sidebar", 16)) recipe.inset = [0, 34, 0, 0]
 	// `.update-bar.ready`: Restart to Update is a card to press.
 	if (has("update-bar") && has("ready"))
 		Object.assign(recipe, {

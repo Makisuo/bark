@@ -897,7 +897,12 @@ const Sidebar = (h: H, model: AppModel) => {
 	const unified = browser?.addressBar === "Unified"
 	const floating = browser?.sidebarFloating === true
 	const aside = h.aside
-		.class("sidebar", dragging && "dragging", floating && "floating")
+		.class(
+			"sidebar",
+			dragging && "dragging",
+			floating && "floating",
+			browser !== null && browser.sidebarWidth < SIDEBAR_NARROW_BELOW && "narrow-sidebar",
+		)
 		// Hidden, it slides away but stays in the page, out of reach of the pointer and the keyboard, until
 		// the pointer at the window's edge brings it out over the page (`EdgeZones`), which it then keeps out.
 		.prop("inert", browser?.sidebarVisible === false && !floating)
