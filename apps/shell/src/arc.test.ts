@@ -654,6 +654,23 @@ describe("Arc's Today tabs and Archive", () => {
 			expect(landing(personal, () => [{ url: "https://example.com/old/work" }])).toBe(5)
 		})
 
+		it("counts against the Archive of the profile each space goes to, and an address once in it", () => {
+			const home = { name: "Home", private: false }
+			// Home's 1 goes to the Home profile, whose Archive is full.
+			expect(landing(personal, (profile) => (profile === home ? own(500) : []), [personal, home])).toBe(
+				5,
+			)
+			// One address archived from Work and again from no space lands once on screen.
+			const work = archive?.find(({ id }) => id === "a1")
+			if (sidebar === null || archive === null || work === undefined)
+				throw new Error("the fixtures did not parse")
+			const twice = [
+				...archive,
+				{ ...work, id: "again", spaceId: null, archivedAt: work.archivedAt - 1 },
+			]
+			expect(archiveLanding(sidebar.spaces, twice, [personal], personal, () => [])).toBe(6)
+		})
+
 		it("counts none with the Private profile on screen, and never sends a space to it", () => {
 			const privateOne = { name: "Private", private: true }
 			expect(landing(privateOne, () => [])).toBe(0)

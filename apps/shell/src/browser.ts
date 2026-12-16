@@ -810,13 +810,16 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					library: {
 						...library,
 						extensions: engine.capabilities.extensions ? library.extensions : [],
-						archived: archiveLanding(
-							library.spaces,
-							(yield* arc.readArchive).tabs,
-							profiles,
-							profile,
-							(each) => archiveStore.of(each.id).tabs,
-						),
+						// Nothing comes over into the Private profile, so its Archive is not even read.
+						archived: profile.private
+							? 0
+							: archiveLanding(
+									library.spaces,
+									(yield* arc.readArchive).tabs,
+									profiles,
+									profile,
+									(each) => archiveStore.of(each.id).tabs,
+								),
 					},
 				})
 			}),

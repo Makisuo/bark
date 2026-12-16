@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { arcFavicon, MAX_ARCHIVED_ICON_BYTES, MAX_SIDEBAR_ICON_BYTES } from "./arc-import.ts"
+import { archivedFavicon, sidebarFavicon } from "./arc-import.ts"
 
-describe("arcFavicon", () => {
+describe("Arc's icons", () => {
 	/** An Arc folder whose `cache` has an icon of `size` bytes for each id given. */
 	const arcWith = (cache: string, icons: Record<string, number>) => {
 		const dir = mkdtempSync(join(tmpdir(), "bark-arc-icons-"))
@@ -19,10 +19,10 @@ describe("arcFavicon", () => {
 		const dir = arcWith("SidebarItemsFaviconCache", {
 			small: 600,
 			touch: 16_500,
-			huge: MAX_SIDEBAR_ICON_BYTES + 1,
+			huge: 32 * 1024 + 1,
 		})
 		try {
-			const icon = arcFavicon(dir, "SidebarItemsFaviconCache", MAX_SIDEBAR_ICON_BYTES)
+			const icon = sidebarFavicon(dir)
 			expect(icon("small")).toMatch(/^data:image\/png;base64,/)
 			expect(icon("touch")).toMatch(/^data:image\/png;base64,/)
 			expect(icon("huge")).toBeNull()
@@ -34,11 +34,11 @@ describe("arcFavicon", () => {
 
 	it("keeps an archived tab's icon only up to the Archive's smaller cap", () => {
 		const dir = arcWith("ArchiveItemsFaviconCache", {
-			small: MAX_ARCHIVED_ICON_BYTES,
+			small: 8 * 1024,
 			touch: 16_500,
 		})
 		try {
-			const icon = arcFavicon(dir, "ArchiveItemsFaviconCache", MAX_ARCHIVED_ICON_BYTES)
+			const icon = archivedFavicon(dir)
 			expect(icon("small")).toMatch(/^data:image\/png;base64,/)
 			expect(icon("touch")).toBeNull()
 		} finally {
