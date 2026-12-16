@@ -112,6 +112,21 @@ pub fn paused(profile: &str, url: &str) -> bool {
         .is_some_and(|sites| listed(sites, &host).is_some())
 }
 
+/// The sites the profile paused blocking on, in order: what its pages' blocking scripts are made to skip
+/// (`lib.rs`, `blocking_scripts`).
+pub fn paused_sites(profile: &str) -> Vec<String> {
+    let Ok(held) = PAUSED.read() else {
+        return Vec::new();
+    };
+    let mut sites: Vec<String> = held
+        .as_ref()
+        .and_then(|paused| paused.get(profile))
+        .map(|sites| sites.iter().cloned().collect())
+        .unwrap_or_default();
+    sites.sort();
+    sites
+}
+
 /// The host of a web address, lower case, or none for any other.
 fn host_of(url: &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;

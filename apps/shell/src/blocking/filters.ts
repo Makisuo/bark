@@ -225,8 +225,6 @@ const NARROWING_OPTIONS = new Set([
 	"~3p",
 	"first-party",
 	"1p",
-	"~first-party",
-	"~1p",
 	"strict3p",
 	"strict1p",
 	"script",
@@ -265,6 +263,17 @@ type ExceptionRule =
 	| { readonly _tag: "Page"; readonly site: string; readonly exempt: ReadonlySet<PageException> }
 
 /**
+ * The path an address pattern names after its host (`||ads.example/player/` → `player`), or `null` when it
+ * names no host (`*`, `|http`, `^`) or nothing past one (`||ads.example^*`, `||ads.example/`).
+ */
+const pathOf = (pattern: string): string | null => {
+	const host = /^(?:\|\||\|?[a-z][a-z0-9+.-]*:\/\/)[a-z0-9._-]+/.exec(pattern)
+	if (host === null) return null
+	const path = pattern.slice(host[0].length).replace(/^[\^/*|]+|[\^/*|]+$/g, "")
+	return path === "" ? null : path
+}
+
+/**
  * An exception's rule (after `@@`), or `null` for one Bark does not apply: a regular expression, an option
  * that changes something other than whether a request loads (`$csp`, `$removeparam`), or sites it cannot read.
  */
@@ -301,8 +310,9 @@ const exceptionOf = (rule: string): ExceptionRule | null => {
 		return domain === null || domains.length + notDomains.length > 0
 			? null
 			: { _tag: "Page", site: domain, exempt }
-	// A whole host for one kind of request would be the whole host for every kind, everywhere.
-	if (narrowed && domain !== null && domains.length === 0) return null
+	// A whole host for one kind of request would be the whole host for every kind, everywhere; and one for
+	// every address, more still. Without sites to keep it narrow, it must name a host and a path on it.
+	if (narrowed && domains.length === 0 && pathOf(pattern) === null) return null
 	if (domain !== null && domains.length + notDomains.length === 0) return { _tag: "Domain", domain }
 	return pattern === "" ? null : { _tag: "Address", exception: { pattern, domains, notDomains } }
 }

@@ -260,6 +260,28 @@ describe("filter lists", () => {
 		expect(list.skipped).toBe(4)
 	})
 
+	it("skips a narrowed exception without sites that names no path, and keeps one that does", () => {
+		const list = parseFilterList(
+			[
+				"||ads.example^",
+				"||tracker.test^",
+				"@@||ads.example/*$popup",
+				"@@||ads.example^*$script",
+				"@@||ads.example/$script",
+				"@@*$script",
+				"@@|http$image",
+				"@@^$~third-party",
+				"@@||ads.example/player/sdk.js$script",
+			].join("\n"),
+		)
+		const verdict = (url: string) => verdictOf(list, new Set(), url, page)
+		expect(verdict("https://ads.example/x.js")).toBe("Blocked")
+		expect(verdict("https://tracker.test/p.js")).toBe("Blocked")
+		expect(verdict("https://ads.example/player/sdk.js")).toBe("Excepted")
+		expect(list.exceptions).toHaveLength(1)
+		expect(list.skipped).toBe(6)
+	})
+
 	it("exempts a site's pages from everything, from hiding, or from hiding for every site", () => {
 		const list = parseFilterList(
 			[

@@ -44,9 +44,10 @@ filters:
   Bark counts a request as the page's own by the listed domain, not the registrable one. Bark does not tell
   a request's kind or party apart, so an exception narrowed to one (`$script`, `$xmlhttprequest`,
   `$object`, `$popup`, `$~third-party`, `$1p`, …) holds for every kind when its address or the sites it
-  names keep it narrow (`@@||ads.example/v1/player$xmlhttprequest,domain=example.com`). One that names a
-  whole host and no sites (`@@||ads.example^$popup`) would let that host through everywhere, so it is
-  skipped. An exception with an option Bark does not know (`$csp`, `$removeparam`, …), or written as a
+  names keep it narrow (`@@||ads.example/v1/player$xmlhttprequest,domain=example.com`). One with no sites
+  must name a host and a path on it: one for a whole host (`@@||ads.example^$popup`,
+  `@@||ads.example/*$script`) or for every address (`@@*$script`, `@@|http$image`) would let it all through
+  everywhere, so it is skipped. An exception with an option Bark does not know (`$csp`, `$removeparam`, …), or written as a
   regular expression, is skipped too.
 - `@@||site^$document` exempts the site's pages from everything; `$elemhide` from hiding, and
   `$generichide` from the rules for every site.
@@ -78,11 +79,12 @@ launch and again on every change. When only the paused sites changed, it sends t
   that the crate checks every request in, a page's and a Service Worker's or shared worker's alike, with
   the same rules as `verdictOf` (`native/chromium/src/blocking.rs`). It cancels a blocked request before it
   leaves (`OnBeforeResourceLoad`), and sends a redirect to a blocked address nowhere
-  (`OnResourceRedirect` makes it `data:,`, which Chromium refuses to redirect to). A navigation to a site
-  whose pause is not what the page's scripts were given for, a redirect's included, is held until the
-  scripts change, then made again, so no document of a paused site runs them. A page's first document, a
-  step Back or Forward and a form sent are not held: their scripts change as they go, before their
-  response comes, as a rule. A worker's request is judged by the worker's origin. It skips main frames, so a
+  (`OnResourceRedirect` makes it `data:,`, which Chromium refuses to redirect to). Every page has both
+  scripts, made for the sites its profile paused: each checks first whether its document's page (the top
+  one's, by the frame's ancestors' origins) is on a paused site, and does nothing if so. The sites stay in
+  the script's own scope, out of the page's reach. A page's scripts are made again only when the scripts
+  or its profile's paused sites change, and the reload pausing asks for waits for them; a navigation is
+  never held. A worker's request is judged by the worker's origin. It skips main frames, so a
   page itself is never blocked, and a browser extension's own pages. It tells the shell of each request a
   page had blocked (`Blocked`), so the site's controls count them. It needs no patch to CEF.
 - **WebKit.** The shell compiles the rules into `WKContentRuleList` JSON (`engine/webkit/content-rules.ts`). Each

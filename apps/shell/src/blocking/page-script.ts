@@ -551,33 +551,44 @@ const installHiding = () => (helpers: PageHelpers, table: HidingTable) => {
 			})
 		if (operator === "css") {
 			/**
+			 * Where in `selector` the first character `stop` matches lies, outside brackets, parentheses, quotes
+			 * and escapes, or its length for none.
+			 */
+			const outside = (selector: string, stop: RegExp): number => {
+				let depth = 0
+				let quote = ""
+				for (let at = 0; at < selector.length; at++) {
+					const char = selector.charAt(at)
+					if (char === "\\") at++
+					else if (quote !== "") {
+						if (char === quote) quote = ""
+					} else if (char === '"' || char === "'") quote = char
+					else if (char === "(" || char === "[") depth++
+					else if (char === ")" || char === "]") depth--
+					else if (depth === 0 && stop.test(char)) return at
+				}
+				return selector.length
+			}
+			/**
 			 * What `selector`, starting with a combinator, picks from `from`: inside it (` `, `>`) by a query
-			 * scoped to it, beside it (`+`, `~`) by a walk along its siblings, then on from those. Nothing is
-			 * written to the page's elements, and each step costs what it picks.
+			 * scoped to it, beside it (`+`, `~`) by a walk along its siblings, then on from those; each of a
+			 * list (`+ .a, .b`) on its own. Nothing is written to the page's elements, and each step costs
+			 * what it picks.
 			 */
 			const from = (element: Element, selector: string): ReadonlyArray<Element> => {
+				const comma = outside(selector, /,/)
+				if (comma < selector.length)
+					return [
+						...from(element, selector.slice(0, comma)),
+						...from(element, selector.slice(comma + 1)),
+					]
 				const rest = selector.trimStart()
 				const combinator = /^[>+~]/.test(rest) ? rest.charAt(0) : " "
 				if (combinator === " " || combinator === ">")
 					return [...element.querySelectorAll(`:scope ${rest}`)]
 				const after = rest.slice(1).trimStart()
 				// The first compound selector: up to a combinator outside brackets, parentheses and quotes.
-				let depth = 0
-				let quote = ""
-				let end = after.length
-				for (let at = 0; at < after.length; at++) {
-					const char = after.charAt(at)
-					if (quote !== "") {
-						if (char === "\\") at++
-						else if (char === quote) quote = ""
-					} else if (char === '"' || char === "'") quote = char
-					else if (char === "(" || char === "[") depth++
-					else if (char === ")" || char === "]") depth--
-					else if (depth === 0 && /[\s>+~]/.test(char)) {
-						end = at
-						break
-					}
-				}
+				const end = outside(after, /[\s>+~]/)
 				const compound = after.slice(0, end)
 				const remainder = after.slice(end)
 				const beside: Element[] = []
