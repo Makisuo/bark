@@ -13,6 +13,9 @@ Markdown link) and says so in a toast at the page's foot, ⇧⌘2 copies a scree
 tab at that place (⌘9 to the last), and ⌃1 to ⌃9 to the profile at that place. As in Arc and Chrome, ⇧⌘R
 reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s source and ⌘P prints. ⌘/ (or Help ▸ Keyboard Shortcuts) lists them all, searchable.
 
+The speaker beside a tab’s icon mutes it without selecting the tab. A static outline marks
+the active Favorite. While a page loads, a thin progress indicator runs under its address.
+
 ## Across launches
 
 Quitting, relaunching or updating brings the window back as it was: every tab, Favorite, Pinned and
