@@ -45,9 +45,9 @@ import {
 	paletteSections,
 } from "./results.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
-import { searchColors } from "./site-search-color.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
+import { searchColors } from "./site-search-color.ts"
 import {
 	closeOverlay,
 	finishExit,
