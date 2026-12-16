@@ -33,8 +33,9 @@ over what is ticked, in this order:
   change the tab on screen.
 - A tab comes over whatever its address: a `file:` page, an extension's page or one of Arc's own pages too
   (`keepsImportedAddress` in `apps/shell/src/arc.ts`). Left out is what is no page to keep (a blank or new
-  tab page), a `blob:` address, which went with Arc, a `javascript:` bookmarklet, and Bark's own `bark:`
-  addresses, which another app's data may not open.
+  tab page), a `blob:` address, which went with Arc, a `javascript:` bookmarklet (read as the URL parser
+  reads it, so `java\nscript:` is one too), and Bark's own `bark:` and `bark-…:` addresses, which another app's
+  data may not open.
 
 The import keeps running if the sheet is closed; opening it again shows its progress.
 

@@ -5094,6 +5094,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								},
 							})
 						}
+						// A split's first pane may be on screen already (a profile that had no tab): the rest
+						// of the split comes on screen with it.
+						if (panes.size > 0 && owner === profile) showTabs()
 						pinned += items.length
 					}
 				}

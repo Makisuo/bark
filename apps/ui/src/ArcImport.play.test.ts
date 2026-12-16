@@ -50,3 +50,28 @@ it("imports Arc's pinned split views as splits at Arc's widths, and its file and
 		"Memory",
 		{ services: { arc: arcFrom(ARC_SPLITS) } },
 	))
+
+it("wakes every pane of an imported split that lands on screen in a profile with no tabs", () =>
+	withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				for (const { id } of browser.state().tabs) browser.run({ _tag: "CloseTab", id })
+				yield* publishUntil("an empty profile", () => browser.state().tabs.length === 0)
+				browser.runUserAction("ImportFromArc", "Ui")
+				yield* publishUntil("Arc's library", () => browser.state().arcImport?._tag === "Ready")
+				browser.run({
+					_tag: "ImportFromArc",
+					selection: { favorites: false, spaceIds: ["work"], cookies: false, extensionIds: [] },
+				})
+				yield* publishUntil("the import", () => browser.state().arcImport?._tag === "Done")
+				const state = browser.state()
+				const [split] = state.splits
+				expect(split?.tabs).toContain(state.activeTabId)
+				expect(state.tabs.filter((tab) => split?.tabs.includes(tab.id))).toMatchObject([
+					{ url: "https://example.com/docs", asleep: false },
+					{ url: "https://example.com/tracker", asleep: false },
+				])
+			}),
+		"Memory",
+		{ services: { arc: arcFrom(ARC_SPLITS) } },
+	))

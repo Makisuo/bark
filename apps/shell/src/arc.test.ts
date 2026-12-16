@@ -260,6 +260,41 @@ describe("Arc's split views", () => {
 		expect(splitSizes([null, null])).toEqual([0.5, 0.5])
 		expect(splitSizes([1.2, null])).toEqual([0.5, 0.5])
 		expect(splitSizes([2, 6])).toEqual([0.25, 0.75])
+		expect(splitSizes([0, 0.5])).toEqual([0.5, 0.5])
+		expect(splitSizes([-0.5, 1.5])).toEqual([0.5, 0.5])
+	})
+
+	it("read a split Arc kept no widths for at even widths, and flatten a tab group into its tabs", () => {
+		const sidebar = (data: Readonly<Record<string, unknown>>) =>
+			JSON.stringify({
+				sidebar: {
+					containers: [
+						{
+							spaces: ["s", { id: "s", containerIDs: ["pinned", "p"] }],
+							items: [
+								...container("p", ["group"]),
+								"group",
+								{ id: "group", title: null, childrenIds: ["a", "b"], data },
+								...tab("a", "https://a.example"),
+								...tab("b", "https://b.example"),
+							],
+						},
+					],
+				},
+			})
+		const panes = (data: Readonly<Record<string, unknown>>) =>
+			parseArcSidebar(sidebar(data), () => null)?.spaces[0]?.pinned.map(({ url, split }) => [
+				url,
+				split,
+			])
+		expect(panes({ splitView: { itemWidthFactors: null, focusItemID: null } })).toEqual([
+			["https://a.example", { id: "group", share: null }],
+			["https://b.example", { id: "group", share: null }],
+		])
+		expect(panes({ tabGroup: {} })).toEqual([
+			["https://a.example", undefined],
+			["https://b.example", undefined],
+		])
 	})
 })
 
@@ -270,6 +305,7 @@ describe("keepsImportedAddress", () => {
 		"chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html",
 		"arc://boosts",
 		"mailto:someone@example.com",
+		"http://newtab/",
 	])("keeps %s", (url) => expect(keepsImportedAddress(url)).toBe(true))
 
 	it.each([
@@ -280,5 +316,10 @@ describe("keepsImportedAddress", () => {
 		"blob:https://example.com/5b1e",
 		"javascript:alert(1)",
 		"bark://settings",
+		"bark-widget://runtime/",
+		"\u0001bark://settings",
+		"java\nscript:alert(1)",
+		"chrome://new-tab-page/",
+		"about:blank#top",
 	])("leaves out %j", (url) => expect(keepsImportedAddress(url)).toBe(false))
 })

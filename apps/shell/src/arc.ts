@@ -36,7 +36,7 @@ const decodeList = Schema.decodeUnknownOption(
 )
 
 const decodeSplitView = Schema.decodeUnknownOption(
-	Schema.Struct({ itemWidthFactors: Schema.optionalKey(Schema.Array(Schema.Unknown)) }),
+	Schema.Struct({ itemWidthFactors: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Unknown))) }),
 )
 
 const Space = Schema.Struct({
@@ -128,13 +128,17 @@ const colorsOf = (info: unknown): ReadonlyArray<string> => {
  * Bark's own `bark:` addresses, which an import, being another app's data, may not open.
  */
 export const keepsImportedAddress = (url: string): boolean => {
-	const address = url.trim().toLowerCase()
-	if (address === "" || address === "about:blank" || address === "about:newtab" || address === "about:home")
-		return false
-	if (/^(blob|javascript|bark|bark-icon):/.test(address)) return false
-	const page = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/.exec(address)
-	// A browser's new tab page: chrome://newtab/, opera://startpage.
-	return page === null || !["newtab", "startpage", "startpageshared"].includes(page[1] ?? "")
+	// As the URL parser reads it (`parsedText` in `packages/protocol/src/address.ts`): `java\nscript:` is
+	// `javascript:`.
+	// oxlint-disable-next-line eslint/no-control-regex -- WHATWG URL trimming strips C0 controls (U+0000..U+0020).
+	const trimmed = url.replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\n\r]/g, "")
+	const address = trimmed.toLowerCase()
+	if (address === "" || /^about:(blank|newtab|home)([?#]|$)/.test(address)) return false
+	if (/^(blob|javascript|bark(-[a-z]+)?):/.test(address)) return false
+	const page = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)/.exec(address)
+	if (page === null || page[1] === "http" || page[1] === "https") return true
+	// A browser's own new tab page: chrome://newtab/, chrome://new-tab-page/, opera://startpage.
+	return !["newtab", "new-tab-page", "startpage", "startpageshared"].includes(page[2] ?? "")
 }
 
 /** The shares Arc keeps of a split's panes (`itemWidthFactors`), alternating a pane's id with its share. */
@@ -154,14 +158,17 @@ const sharesOf = (factors: ReadonlyArray<unknown>): ReadonlyMap<string, number> 
  * the panes Arc kept no share for split what the others leave evenly; with nothing sensible kept, even.
  */
 export const splitSizes = (shares: ReadonlyArray<number | null>): Array<number> => {
-	const known = shares.filter((share): share is number => share !== null)
+	const usable = shares.map((share) =>
+		share !== null && Number.isFinite(share) && share > 0 ? share : null,
+	)
+	const known = usable.filter((share): share is number => share !== null)
 	const missing = shares.length - known.length
 	const total = known.reduce((sum, share) => sum + share, 0)
 	if (shares.length === 0) return []
 	if (known.length === 0 || (missing > 0 && total >= 1) || (missing === 0 && total <= 0))
 		return shares.map(() => 1 / shares.length)
 	const rest = missing === 0 ? 0 : (1 - total) / missing
-	const filled = shares.map((share) => share ?? rest)
+	const filled = usable.map((share) => share ?? rest)
 	const sum = filled.reduce((acc, share) => acc + share, 0)
 	return filled.map((share) => share / sum)
 }
