@@ -200,6 +200,9 @@ function project(
 	node.live = said.live
 	Object.assign(attrs, said.attrs)
 	if (node.attrs.has("inert")) attrs.inert = "1"
+	// The open row names its tab (New Tab's row, while ⌘T's bar is open, has none), so the same tab
+	// moving to another row, as its folder opens or shuts, is no new row for the list to show.
+	if (attrs.follow !== undefined) attrs.follow = node.attrs.get("data-tab") ?? "new-tab"
 	if (
 		node.parent?.events?.handlers.dragstart &&
 		(node.has("tab-select") ||

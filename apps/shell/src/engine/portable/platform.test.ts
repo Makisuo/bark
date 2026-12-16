@@ -1559,6 +1559,10 @@ describe("What a portable host's page asks the browser", () => {
 				browser.run(ShellCommand.cases.SelectTab.make({ id }))
 				expect(browser.activeTabId()).toBe(id)
 				expect(browser.state().openedBehind).toBeNull()
+				// A tab an agent or an extension opens behind is not the person's, so the sidebar stays put.
+				browser.openTab("https://agent.example/", false, "Today")
+				expect(browser.activeTabId()).toBe(id)
+				expect(browser.state().openedBehind).toBeNull()
 			}),
 		))
 

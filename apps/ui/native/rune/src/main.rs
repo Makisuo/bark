@@ -245,6 +245,16 @@ struct Tree {
     // With how far the list was scrolled as layout put it there, which a glide moves on from.
     follow_row: Option<(Id, [f32; 4], f32)>,
     follow_scroll: std::rc::Rc<std::cell::Cell<rune::ScrollPos>>,
+    // The tab the open row is the row of (`follow`'s value): the same tab moving to another row,
+    // as a folder opens or shuts, is not a new open row.
+    follow_tab: Option<String>,
+    // Whether the sidebar is hidden, and whether a row it was to bring into view came while it was:
+    // shown again, it brings that one in, and moves for nothing else.
+    sidebar_hidden: bool,
+    missed: bool,
+    // When the person last scrolled the list with the wheel or trackpad: a row opened as they do, or
+    // just after, leaves the list to them.
+    wheeled: Option<std::time::Instant>,
     dragging: bool,
     suppress_click: Option<Id>,
     // The field that had the keyboard when the pointer last moved over a `holdFocus` part.
@@ -265,6 +275,9 @@ struct Tree {
     // What a part draws over the whole window while it is open: a select's menu.
     floats: RefCell<Vec<El>>,
 }
+
+/// How long after the person last scrolled the sidebar's list it may move on its own again.
+const WHEEL_QUIET_MS: u64 = 600;
 
 impl Tree {
     /// A snapshot is the whole tree: what it leaves out is gone, as the patches that were lost
@@ -304,7 +317,9 @@ impl Tree {
                 self.follow_due = false;
             }
         }
-        let mut opened = false;
+        let mut opened: Option<(Id, String)> = None;
+        let mut behind_opened: Option<Id> = None;
+        let mut sidebar_change: Option<bool> = None;
         for mut item in patch.put {
             if item.class("intro") && item.attrs.contains_key("hidden") {
                 self.intro = None;
@@ -453,34 +468,57 @@ impl Tree {
             if (unfollowed || unbehind) && self.follow_target == Some(item.id) {
                 self.follow_due = false;
             }
-            // A sidebar shown again shows the open row, which may have changed while it was away.
-            if item.class("sidebar")
-                && !item.attrs.contains_key("hidden")
-                && self
-                    .nodes
-                    .get(&item.id)
-                    .is_some_and(|was| was.attrs.contains_key("hidden"))
-                && let Some(open) = self
-                    .follow_target
-                    .filter(|row| [self.follow, self.behind].contains(&Some(*row)))
-                    .or(self.follow)
-            {
-                self.aim_follow(open);
+            if item.class("sidebar") && item.attrs.contains_key("hidden") != self.sidebar_hidden {
+                sidebar_change = Some(item.attrs.contains_key("hidden"));
             }
             // Another row became the open one: the list brings it into view once it is laid out.
             // A tab opened behind the page does too, unless the open row changed with it.
-            if item.attrs.contains_key("follow") && self.follow != Some(item.id) {
+            if let Some(tab) = item.attrs.get("follow")
+                && self.follow != Some(item.id)
+            {
                 self.follow = Some(item.id);
-                self.aim_follow(item.id);
-                opened = true;
+                opened = Some((item.id, tab.clone()));
             } else if item.attrs.contains_key("followBehind") && self.behind != Some(item.id) {
                 self.behind = Some(item.id);
-                if !opened {
-                    self.aim_follow(item.id);
-                }
+                behind_opened = Some(item.id);
             }
             item.version = self.revision;
             self.nodes.insert(item.id, item);
+        }
+        if let Some(hidden) = sidebar_change {
+            self.sidebar_hidden = hidden;
+        }
+        match opened {
+            // The open tab's row is another node now (its folder opened or shut): where the list was
+            // to bring it in, it brings in that node; otherwise it stays.
+            Some((row, tab)) if self.follow_tab.as_ref() == Some(&tab) => {
+                if self.follow_due {
+                    self.follow_target = Some(row);
+                }
+                self.follow_tab = Some(tab);
+            }
+            Some((row, tab)) => {
+                self.aim_follow(row);
+                self.follow_tab = Some(tab);
+            }
+            None => {
+                if self.follow.is_none() {
+                    self.follow_tab = None;
+                }
+                if let Some(row) = behind_opened {
+                    self.aim_follow(row);
+                }
+            }
+        }
+        // Shown again after a row opened while it was away, it brings that row in; else it stays.
+        if sidebar_change == Some(false)
+            && std::mem::take(&mut self.missed)
+            && let Some(open) = self
+                .follow_target
+                .filter(|row| [self.follow, self.behind].contains(&Some(*row)))
+                .or(self.follow)
+        {
+            self.aim_follow(open);
         }
     }
 
@@ -488,6 +526,7 @@ impl Tree {
     /// row scrolled off since keeps the place it was last drawn, and the frame that draws it now, if
     /// any, says again.
     fn aim_follow(&mut self, row: Id) {
+        self.missed |= self.sidebar_hidden;
         self.follow_target = Some(row);
         self.follow_due = !self.dragging;
         self.follow_wait = 2;
@@ -542,7 +581,12 @@ impl Tree {
             tx.wake_after(std::time::Duration::ZERO);
             return false;
         }
-        if self.dragging {
+        // Not while the person drags in the sidebar, nor while they scroll the list, or just after.
+        if self.dragging
+            || self
+                .wheeled
+                .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(WHEEL_QUIET_MS))
+        {
             self.follow_due = false;
             return false;
         }
@@ -1486,9 +1530,10 @@ impl Tree {
             }
         }
         if class("profile-viewport") || class("tab-scroll") {
-            el = el.on_wheel(move |_: &mut Tree, w, tx| {
+            el = el.on_wheel(move |s: &mut Tree, w, tx| {
                 tx.live_only();
                 let Some((x, y)) = sideways(w.dx, w.dy, w.precise, w.mods.shift) else {
+                    s.wheeled = Some(std::time::Instant::now());
                     return false;
                 };
                 println!(

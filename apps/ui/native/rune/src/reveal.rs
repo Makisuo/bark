@@ -85,12 +85,15 @@ mod tests {
     }
     const ROWS: std::ops::Range<u64> = 3..23;
     fn row(id: u64, open: bool) -> Item {
-        let attrs: &[(&str, &str)] = if open {
-            &[("height", "36"), ("follow", "1")]
-        } else {
-            &[("height", "36")]
-        };
-        item(id, attrs, &[])
+        row_of(id, open.then_some(id))
+    }
+    // A row, the open one when it is the row of tab `open` (`follow` names the tab, not the row).
+    fn row_of(id: u64, open: Option<u64>) -> Item {
+        let mut row = item(id, &[("height", "36")], &[]);
+        if let Some(tab) = open {
+            row.attrs.insert("follow".into(), format!("tab-{tab}"));
+        }
+        row
     }
     // A list 220 tall of twenty 36 tall rows, the first open.
     fn sidebar() -> Runtime<Tree> {
@@ -146,11 +149,11 @@ mod tests {
         advance(&mut rt, 2);
         let start = top(&rt, 15);
         // A tenth of a second in, it is on its way and not there yet.
-        advance(&mut rt, 12);
+        advance(&mut rt, 10);
         let early = top(&rt, 15);
         assert!(early < start - 1., "{early} has not left {start}");
         // Still by about 0.22 s, as Arc's: 27 frames at 120 Hz.
-        advance(&mut rt, 15);
+        advance(&mut rt, 17);
         // It lands on the bottom edge, no further.
         let landed = top(&rt, 15) + 36. - (list + 220.);
         assert!(
@@ -394,6 +397,113 @@ mod tests {
         assert!(
             landed.abs() < 1.,
             "row 50 ends {landed} from the list's foot"
+        );
+    }
+
+    #[test]
+    fn the_open_tab_moving_to_another_row_leaves_the_list_where_it_is() {
+        // A shut folder shows its open tab under its header (row 3); opened, the tab's own row in the
+        // folder (row 20, far down) is the open one. It is the same tab: the list stays.
+        let mut rt = sidebar();
+        let list = top(&rt, 1);
+        let put = vec![row(3, false), row_of(20, Some(3))];
+        rt.update(move |tree, tx| {
+            tree.receive(Patch { put, drop: vec![] });
+            tree.follow_focus(tx);
+        });
+        advance(&mut rt, 60);
+        assert!(
+            (top(&rt, 3) - list).abs() < 1.,
+            "the list moved {}",
+            list - top(&rt, 3)
+        );
+        assert_eq!(rt.state.follow, Some(20));
+        // And shut again, back under the header.
+        let put = vec![row_of(20, None), row(3, true)];
+        rt.update(move |tree, tx| {
+            tree.receive(Patch { put, drop: vec![] });
+            tree.follow_focus(tx);
+        });
+        advance(&mut rt, 60);
+        assert!((top(&rt, 3) - list).abs() < 1.);
+        // Another tab opened is news as ever.
+        open(&mut rt, 3, 15);
+        advance(&mut rt, 60);
+        let landed = top(&rt, 15) + 36. - (list + 220.);
+        assert!(
+            landed.abs() < 1.,
+            "row 15 ends {landed} from the list's foot"
+        );
+    }
+
+    #[test]
+    fn a_sidebar_hidden_and_shown_again_with_nothing_new_stays_where_it_was_left() {
+        let mut put = vec![
+            item(0, &[], &[2]),
+            item(2, &[("class", "sidebar"), ("height", "240")], &[1]),
+            item(
+                1,
+                &[
+                    ("class", "tab-scroll"),
+                    ("followList", "1"),
+                    ("height", "220"),
+                ],
+                &ROWS.collect::<Vec<_>>(),
+            ),
+        ];
+        put.extend(ROWS.map(|id| row(id, id == 3)));
+        let mut tree = Tree::default();
+        tree.apply(Patch { put, drop: vec![] });
+        let mut rt = Runtime::new(tree, crate::view, (320., 240.), Env::new(true, 2.));
+        rt.poll = Some(crate::motion::poll);
+        rt.frame(0.);
+        advance(&mut rt, 60);
+        let list = top(&rt, 1);
+        // A tab opened behind comes into view, and the person scrolls back up.
+        let put = vec![item(22, &[("height", "36"), ("followBehind", "1")], &[])];
+        rt.update(move |tree, tx| {
+            tree.receive(Patch { put, drop: vec![] });
+            tree.follow_focus(tx);
+        });
+        advance(&mut rt, 60);
+        rt.update(|_, tx| tx.scroll_to("1", 0., 0.));
+        advance(&mut rt, 60);
+        assert!((top(&rt, 3) - list).abs() < 1.);
+        // ⌘S twice: nothing opened while it was away, so nothing is brought back into view.
+        for hidden in [true, false] {
+            let mut attrs = vec![("class", "sidebar"), ("height", "240")];
+            if hidden {
+                attrs.push(("hidden", "1"));
+            }
+            let put = vec![item(2, &attrs, &[1])];
+            rt.update(move |tree, tx| {
+                tree.receive(Patch { put, drop: vec![] });
+                tree.follow_focus(tx);
+            });
+            advance(&mut rt, 60);
+        }
+        assert!(
+            (top(&rt, 3) - list).abs() < 1.,
+            "the list moved {}",
+            list - top(&rt, 3)
+        );
+    }
+
+    #[test]
+    fn a_row_opened_as_the_person_scrolls_the_list_leaves_the_list_to_them() {
+        let mut rt = sidebar();
+        let list = top(&rt, 1);
+        let (x, y) = (40., list + 100.);
+        rt.pointer_move(x, y);
+        rt.wheel_event(rune::WheelEvent::new(0., -20.).at(x, y).precise(true));
+        advance(&mut rt, 30);
+        let scrolled = top(&rt, 3);
+        open(&mut rt, 3, 20);
+        advance(&mut rt, 60);
+        assert!(
+            (top(&rt, 3) - scrolled).abs() < 1.,
+            "the list moved {} under the wheel",
+            scrolled - top(&rt, 3)
         );
     }
 }

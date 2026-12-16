@@ -1592,6 +1592,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const updates = makeUiUpdates()
 		const sendState = () => {
 			if (tearingDown()) return
+			// A send that did not come through `publish` (the archive's) says no stale tab behind either.
+			forgetStaleBehind()
 			publishedAt = performance.now()
 			sendPageMenus()
 			settleFolderPreview()
@@ -3667,7 +3669,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				items.push(
 					MenuItem.Action({
 						label: "Open Link in New Tab",
-						run: () => void openTab(owner, params.linkUrl, false, "Today"),
+						run: () => void openLink(owner, params.linkUrl, false),
 					}),
 					MenuItem.Separator(),
 				)
@@ -4518,10 +4520,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			else {
 				// Another profile's first tab is the one it shows when it comes on screen.
 				if (owner.activeTabId === null) owner.dispatch({ _tag: "Select", id: open.id })
-				// The sidebar shows a tab opened behind the page, as Arc's does.
-				else if (owner === profile)
-					openedBehind = { id: open.id, under: owner, from: owner.activeTabId }
 				wake(open)
+				publish()
+			}
+			return open
+		}
+
+		/**
+		 * Opens a link the person pressed for in a tab (⌘-click, a middle click, Open Link in New Tab). One
+		 * opened behind the page the sidebar brings into view, as Arc's does; one an agent or an extension
+		 * opens behind is not news, so the list stays where the person left it.
+		 */
+		const openLink = (owner: Profile, url: string, activate: boolean): OpenTab => {
+			const open = openTab(owner, url, activate, "Today")
+			const from = owner.activeTabId
+			if (!activate && owner === profile && from !== null && from !== open.id) {
+				openedBehind = { id: open.id, under: owner, from }
 				publish()
 			}
 			return open
@@ -4700,7 +4714,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						openPeek(owner, target, open.id)
 						return "Deny"
 					}
-					const opened = openTab(owner, target, disposition !== "BackgroundTab", "Today")
+					const opened = openLink(owner, target, disposition !== "BackgroundTab")
 					openers.set(opened.id, open.id)
 					return "Deny"
 				},
@@ -4911,7 +4925,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				openWindow: (target, disposition) => {
 					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
-					const opened = openTab(owner, target, disposition !== "BackgroundTab", "Today")
+					const opened = openLink(owner, target, disposition !== "BackgroundTab")
 					openers.set(opened.id, opener)
 					return "Deny"
 				},
@@ -5006,7 +5020,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				openWindow: (target, disposition) => {
 					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
-					openTab(owner, target, disposition !== "BackgroundTab", "Today")
+					openLink(owner, target, disposition !== "BackgroundTab")
 					return "Deny"
 				},
 			})
@@ -5193,7 +5207,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					if (!opensFromPage(target)) return "Deny"
 					if (disposition === "NewWindow") return "Allow"
 					const activate = disposition !== "BackgroundTab"
-					openTab(owner, target, activate, "Today")
+					openLink(owner, target, activate)
 					if (activate) window.focus()
 					return "Deny"
 				},

@@ -361,13 +361,15 @@ export const dressTab = ({ tag, classes, has, inside, closest, tint, light }: Pa
 	// the open one the list scrolls just far enough to show it (`reveal.rs`). One row is: not the
 	// copy a shut folder keeps folded away (the row under its header is the one shown), nor a live
 	// folder's item for the same page. Folders nest without end, so the pane is looked for far up.
-	const shown =
+	// The mark's value is the tab's, which the host fills in (`Host.ts`). Only a tab's row or New Tab's
+	// asks how far up its pane is, which a long list's every part would otherwise.
+	const shown = () =>
 		closest("profile-pane", 256)?.includes("active") === true &&
 		!has("live-folder-item") &&
 		closest("folded", 256) === undefined
-	if (shown && ((has("tab") && has("active")) || (has("new-tab") && has("opening")))) attrs.follow = "1"
+	if (((has("tab") && has("active")) || (has("new-tab") && has("opening"))) && shown()) attrs.follow = "1"
 	// A tab a link opened behind the page: its row comes into view too, the open row staying open.
-	else if (shown && has("tab") && has("behind")) attrs.followBehind = "1"
+	else if (has("tab") && has("behind") && shown()) attrs.followBehind = "1"
 	if (has("tab-scroll") && closest("profile-pane", 1)?.includes("active")) attrs.followList = "1"
 
 	const favorite = has("favorite") ? undefined : closest("favorite", 2)

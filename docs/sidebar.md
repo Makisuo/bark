@@ -15,10 +15,13 @@ four in a narrow sidebar 2 × 2. A short last row starts at the left, and the ic
 
 The list follows the open tab. When another row becomes the open one, by ⌘T, ⌘1 to ⌘9, the next or
 previous tab or a click, the list scrolls just far enough to show the whole row, over about 0.22 seconds.
-A row already in view never moves the list. A tab a link opens behind the page (⌘-click) is brought into
-view the same way, and the tab you were on stays open. While ⌘T's bar is open, the New Tab row is drawn
-as the open one, and the tab on screen gets its fill back when the bar closes. A pinned folder that is shut
-keeps the open tab's row under its header meanwhile.
+A row already in view never moves the list, nor does the open tab's row moving as its folder opens or
+shuts. A tab you open behind the page (⌘-click, a middle click, Open Link in New Tab) is brought into view
+the same way, and the tab you were on stays open; one an agent or an extension opens behind is not. While
+you scroll the list, and for a moment after, it is left to you. A sidebar hidden and shown again brings in
+only a row opened while it was away. While ⌘T's bar is open, the New Tab row is drawn as the open one, and
+the tab on screen gets its fill back when the bar closes. A pinned folder that is shut keeps the open tab's
+row under its header meanwhile.
 
 ### Picking several tabs
 

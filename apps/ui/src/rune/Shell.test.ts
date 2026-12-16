@@ -412,7 +412,9 @@ it("marks one open row when a shut folder holds the open tab, and keeps its row 
 			for (const item of patch.put) nodes.set(item.id, item)
 		})
 		const followed = () =>
-			[...nodes.values()].filter((i) => i.attrs.follow === "1").map((i) => i.attrs.class)
+			[...nodes.values()]
+				.filter((i) => i.attrs.follow !== undefined)
+				.map((i) => [i.attrs.class, i.attrs.follow])
 		const base = sidebar(4)
 		const folder = FolderId.make("f")
 		const state = withSelection(
@@ -436,13 +438,22 @@ it("marks one open row when a shut folder holds the open tab, and keeps its row 
 		)
 		yield* shell.state(state)
 		yield* take
-		// The row under the shut folder's header, not the copy folded away inside it.
-		expect(followed()).toEqual(["tab active"])
+		// The row under the shut folder's header, not the copy folded away inside it. The mark names the
+		// tab, so the host knows the same tab's row in the opened folder for the same open row.
+		const open = state.tabs[1]!.id
+		expect(followed()).toEqual([["tab active", open]])
 		const under = [...nodes.values()].filter((i) => i.attrs.label === "Document 1")
 		expect(under).toHaveLength(2)
+		const unfolded = { ...state, folders: state.folders.map((f) => ({ ...f, collapsed: false })) }
+		yield* shell.state(unfolded)
+		yield* take
+		expect(followed()).toEqual([["tab active", open]])
+		yield* shell.state(state)
+		yield* take
+		expect(followed()).toEqual([["tab active", open]])
 		yield* shell.state({ ...state, overlay: { _tag: "Palette", mode: "NewTab" } })
 		yield* take
-		expect(followed()).toEqual(["new-tab opening"])
+		expect(followed()).toEqual([["new-tab opening", "new-tab"]])
 		expect([...nodes.values()].filter((i) => i.attrs.label === "Document 1")).toHaveLength(2)
 	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
 
@@ -458,30 +469,32 @@ it("marks the open row for the list to bring into view, and New Tab while ⌘T's
 			for (const item of patch.put) nodes.set(item.id, item)
 		})
 		const followed = () =>
-			[...nodes.values()].filter((i) => i.attrs.follow === "1").map((i) => i.attrs.class)
+			[...nodes.values()]
+				.filter((i) => i.attrs.follow !== undefined)
+				.map((i) => [i.attrs.class, i.attrs.follow])
 		const state = sidebar(60)
 		yield* shell.state(state)
 		yield* take
 		expect([...nodes.values()].filter((i) => i.attrs.followList === "1")).toHaveLength(1)
-		expect(followed()).toEqual(["tab active"])
+		expect(followed()).toEqual([["tab active", state.tabs[0]!.id]])
 		const row = (title: string) =>
 			[...nodes.values()].find(
 				(i) => i.tag === "li" && nodes.get(i.children[0]!)?.attrs.label === title,
 			)
 		yield* shell.state(withSelection(state, "45"))
 		yield* take
-		expect(row("Document 45")?.attrs.follow).toBe("1")
+		expect(row("Document 45")?.attrs.follow).toBe(state.tabs[45]!.id)
 		expect(row("Document 0")?.attrs.follow).toBeUndefined()
 		// A tab opened behind the page is brought into view too, and the open row stays open.
 		yield* shell.state({ ...withSelection(state, "45"), openedBehind: state.tabs[50]!.id })
 		yield* take
 		expect(row("Document 50")?.attrs.followBehind).toBe("1")
-		expect(row("Document 45")?.attrs.follow).toBe("1")
+		expect(row("Document 45")?.attrs.follow).toBe(state.tabs[45]!.id)
 		yield* shell.state({
 			...withSelection(state, "45"),
 			openedBehind: state.tabs[50]!.id,
 			overlay: { _tag: "Palette", mode: "NewTab" },
 		})
 		yield* take
-		expect(followed()).toEqual(["new-tab opening"])
+		expect(followed()).toEqual([["new-tab opening", "new-tab"]])
 	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
