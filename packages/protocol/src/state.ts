@@ -249,6 +249,8 @@ export const BrowserState = Schema.Struct({
 	memorySaver: MemorySaver,
 	/** Where the address field searches what is not an address (Settings ▸ General). */
 	searchEngine: SearchEngine,
+	/** macOS action overrides, including aliases. Missing follows ACTIONS, an empty array unbinds. */
+	shortcuts: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
 	/** Bark's icon in the Dock, on macOS (Settings ▸ Appearance). */
 	appIcon: AppIcon,
 })
