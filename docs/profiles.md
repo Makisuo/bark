@@ -19,10 +19,12 @@ at the sidebar's left or right edge while dragging: after half a second the prev
 in, and then the one after it for each half second more, so the tab can be dropped anywhere in its list. A
 profile's sign-ins and site data are its own and a page cannot take them along, so Bark asks first, every
 time: **Move** opens the page there, signed in as that profile is, and closes it here (⇧⌘T does not bring it
-back); **Cancel** leaves it where it was. Picked tabs go together. What does not come along is said in the question: a tab in Split View goes without the tabs
-beside it, and a name given in Bark or a folder stays behind (a tab lands in Today, or in Pinned where it
-was dropped). A tab let go on the edge before the next profile has slid in stays where it was. Nothing goes
-into or out of the Private profile. Click a profile's name at the top of its pane to rename it or change its icon,
+back); **Cancel** leaves it where it was. Picked tabs go together. What does not come along is said in the
+question: a tab in Split View goes without the tabs beside it, and a name given in Bark or a folder stays
+behind (a tab lands in Today, a Pinned tab or Favorite too, or in Pinned where it was dropped). A tab let go
+on the edge before the next profile has slid in stays where it was. Nothing goes into or out of the Private
+profile.
+Click a profile's name at the top of its pane to rename it or change its icon,
 and the active profile's icon to edit its theme; right-click either for the profile's menu (name and icon,
 theme, delete). The plus by the icons turns into a cross and opens a menu above it, as in Arc's: New Profile (in the next preset theme no profile has), Edit Theme…, Import from Arc…, Import Bookmarks and History… and New Tab; the arrow keys and Enter work in it, and the plus, Escape or a press outside closes it. The
 list is `profiles.json`; the default profile keeps its files where they always were, and every other one

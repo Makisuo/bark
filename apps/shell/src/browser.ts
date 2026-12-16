@@ -1496,12 +1496,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * Moves the tabs to `target`, another profile, once the person says so. A tab cannot change sessions,
 		 * and each profile keeps its own sign-ins, so its page opens in `target` and is closed here, signed in
 		 * as `target` is or not at all. Bark asks first, every time, since its spaces are its profiles.
-		 * Nothing goes into or out of the Private profile, whose pages are kept nowhere. `land` places the tabs, which open at the top of `target`'s Today.
+		 * Nothing goes into or out of the Private profile, whose pages are kept nowhere.
+		 * The tabs open at the top of `target`'s Today; `land` follows, and `placed` says it puts them
+		 * somewhere of its own.
 		 */
 		const moveAcross = (
 			ids: ReadonlyArray<TabId>,
 			target: Profile,
 			land: (moved: ReadonlyArray<TabId>) => void = () => {},
+			placed = false,
 		) => {
 			const leaving = ids.flatMap((id) => {
 				const open = tabs.get(id)
@@ -1522,9 +1525,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const placeLeft = leaving.some(
 				(open) => open.name !== null || (parentOf(open.profile.pinnedTree, open.id) ?? null) !== null,
 			)
+			// A Pinned tab or a Favorite moved by a menu or onto an icon goes into Today there.
+			const unpinned = !placed && leaving.some((open) => placeOf(open.id)?.zone !== "Today")
 			const left = [
-				splitLeft && " The tabs beside it in Split View stay here.",
+				splitLeft &&
+					(leaving.length === 1
+						? " The tabs beside it in Split View stay here."
+						: " The tabs beside them in Split View stay here."),
 				placeLeft && " Names given in Bark and folders stay behind.",
+				unpinned && " Pinned tabs and Favorites go into Today there.",
 			]
 				.filter((each) => each !== false)
 				.join("")
@@ -1575,13 +1584,18 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				: [id]
 			// Dropped in the profile on screen after the drag went over to it (held at the sidebar's edge).
 			if (owner !== profile)
-				return moveAcross(moving, profile, (moved) => {
-					const target = tabs.get(moved[0] ?? id)?.profile
-					if (target === undefined) return
-					target.dispatch({ _tag: "Move", ids: moved, zone, index })
-					if (target === profile) showTabs()
-					publish()
-				})
+				return moveAcross(
+					moving,
+					profile,
+					(moved) => {
+						const target = tabs.get(moved[0] ?? id)?.profile
+						if (target === undefined) return
+						target.dispatch({ _tag: "Move", ids: moved, zone, index })
+						if (target === profile) showTabs()
+						publish()
+					},
+					true,
+				)
 			for (const each of moving) {
 				// A Favorite or Pinned tab put in Today starts its time there now, not when it was last seen,
 				// and goes back to its page's title.
@@ -1631,7 +1645,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (owner !== profile) {
 				const target = profile
 				if (folder !== null && findFolder(target.pinnedTree, folder) === undefined) return
-				return moveAcross(chosen, target, (moved) => pinInto(target, moved, folder, index))
+				return moveAcross(chosen, target, (moved) => pinInto(target, moved, folder, index), true)
 			}
 			pinInto(owner, chosen, folder, index)
 		}

@@ -345,3 +345,134 @@ it("moves nothing when the tab closes while the question is up, nor into or out 
 		},
 	)
 })
+
+it("moves nothing into a profile deleted while the question is up", () => {
+	const asked: Array<MessageBox> = []
+	return withBrowserPlay(
+		({ play }, browser) =>
+			Effect.gen(function* () {
+				const { first, second } = yield* twoProfiles(browser)
+				const id = browser.openTab("https://staying.example/", true, "Today")
+				yield* publish
+				browser.run({ _tag: "MoveTabsToProfile", ids: [id], profile: second.id })
+				yield* publish
+				// The profile is deleted before the move is answered.
+				browser.run({ _tag: "ShowProfileMenu", id: second.id, x: 40, y: 400 })
+				yield* publish
+				yield* play.click(HtmlLocator.role("menuitem", { name: "Delete Profile…" }))
+				yield* publishUntil("the profile deleted", () => browser.state().profiles.length === 1)
+				yield* TestClock.adjust("1 minute")
+				yield* publish
+				expect(asked.map((box) => box.message)).toEqual([
+					`Move “staying.example” to ${second.name}?`,
+					`Delete “${second.name}”?`,
+				])
+				expect(browser.state().activeProfileId).toBe(first)
+				expect(browser.state().tabs.some((tab) => tab.id === id)).toBe(true)
+			}),
+		"Memory",
+		{
+			desktop: {
+				drawsMenus: true,
+				// The move waits to be answered; the delete is answered at once.
+				ask: (_: unknown, box: MessageBox) =>
+					Effect.sync(() => asked.push(box)).pipe(
+						Effect.andThen(
+							box.message.startsWith("Move") ? Effect.sleep("1 minute") : Effect.void,
+						),
+						Effect.as(0),
+					),
+			},
+		},
+	)
+})
+
+it("moves nothing out of the Private profile, even after another profile's tab", () => {
+	const asked: Array<MessageBox> = []
+	return withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				const { first, second } = yield* twoProfiles(browser)
+				browser.runUserAction("NewPrivateProfile", "Ui")
+				yield* publishUntil("the Private profile", () =>
+					browser.state().profiles.some((each) => each.private),
+				)
+				const hidden = browser.openTab("https://hidden.example/", true, "Today")
+				browser.run({ _tag: "SelectProfile", id: second.id })
+				const other = browser.openTab("https://other.example/", true, "Today")
+				yield* publish
+				browser.run({ _tag: "MoveTabsToProfile", ids: [other, hidden], profile: first })
+				yield* publish
+				expect(asked).toEqual([])
+				expect(tabsOf(browser, first)).not.toContain("https://hidden.example/")
+				expect(tabsOf(browser, first)).not.toContain("https://other.example/")
+				expect(tabsOf(browser, second.id)).toContain("https://other.example/")
+			}),
+		"Memory",
+		{ desktop: answering(0, asked) },
+	)
+})
+
+it("lets go of a drag's profile once the tab drops on the page's edge or closes", () =>
+	withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				const { first } = yield* twoProfiles(browser)
+				browser.runUserAction("NewProfile", "Ui")
+				yield* publishUntil("the third profile", () => browser.state().profiles.length === 3)
+				browser.run({ _tag: "CloseOverlay" })
+				const third = browser.state().profiles[2]!
+				browser.run({ _tag: "SelectProfile", id: first })
+				const split = browser.openTab("https://split.example/", false, "Today")
+				const closing = browser.openTab("https://closing.example/", false, "Today")
+				browser.openTab("https://shown.example/", true, "Today")
+				yield* publish
+				// Two profiles away, the first's rows are kept only while one of its tabs is dragged.
+				const keptFar = () => {
+					browser.run({ _tag: "SelectProfile", id: third.id })
+					const kept = browser.state().profiles.find((each) => each.id === first)?.tabs.length ?? 0
+					browser.run({ _tag: "SelectProfile", id: first })
+					return kept > 0
+				}
+				expect(keptFar()).toBe(false)
+				browser.run({ _tag: "BeganTabDrag", id: split })
+				expect(keptFar()).toBe(true)
+				// Dropped on the page's edge: its `dragend` may never come.
+				browser.run({ _tag: "SplitWithTab", id: split, side: "Right" })
+				yield* publish
+				expect(keptFar()).toBe(false)
+
+				browser.run({ _tag: "BeganTabDrag", id: closing })
+				browser.run({ _tag: "CloseTab", id: closing })
+				yield* publish
+				expect(keptFar()).toBe(false)
+			}),
+		"Memory",
+	))
+
+it("says in the question what stays behind and where Pinned tabs go", () => {
+	const asked: Array<MessageBox> = []
+	return withBrowserPlay(
+		(_, browser) =>
+			Effect.gen(function* () {
+				const { second } = yield* twoProfiles(browser)
+				const pinned = browser.openTab("https://pinned.example/", false, "Pinned")
+				const beside = browser.openTab("https://beside.example/", false, "Today")
+				const going = browser.openTab("https://going.example/", true, "Today")
+				browser.run({ _tag: "SplitWithTab", id: beside, side: "Right" })
+				yield* publish
+				browser.run({ _tag: "MoveTabsToProfile", ids: [going], profile: second.id })
+				browser.run({ _tag: "MoveTabsToProfile", ids: [going, pinned], profile: second.id })
+				browser.run({ _tag: "MoveTabsToProfile", ids: [pinned], profile: second.id })
+				yield* publish
+				const tail = (box: MessageBox | undefined) => box?.detail?.replace(/^.*comes along\./, "")
+				expect(asked.map(tail)).toEqual([
+					" The tabs beside it in Split View stay here.",
+					" The tabs beside them in Split View stay here. Pinned tabs and Favorites go into Today there.",
+					" Pinned tabs and Favorites go into Today there.",
+				])
+			}),
+		"Memory",
+		{ desktop: answering(1, asked) },
+	)
+})

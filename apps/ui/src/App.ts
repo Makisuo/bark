@@ -604,15 +604,11 @@ const ProfileButton = (
 		.children(ProfileMark(h, profile))
 
 /**
- * A thin strip down the sidebar's left (`Previous`) or right (`Next`) edge, there while a tab is dragged: held
- * there, the tab goes over to the profile beside it, as in Arc. The rows stop short of it, so a drag along
- * the list never pages. Dropped on, the tab lands at the end of Today.
- */
-/**
- * A side edge of the sidebar while a tab is dragged: held there, the drag goes over to the profile beside
- * it (`CompletedWaitAtSidebarEdge`). Dropped there once it has gone over, the tab lands at the end of
- * Today; dropped before, in the profile it came from, it lands nowhere and keeps its place, since the strip
- * says nothing of where in that profile it should go.
+ * A thin strip down the sidebar's left (`Previous`) or right (`Next`) edge, there while a tab is dragged:
+ * held there, the tab goes over to the profile beside it (`CompletedWaitAtSidebarEdge`), as in Arc. The rows
+ * stop short of it, so a drag along the list never pages. Dropped there once it has gone over, the tab lands
+ * at the end of Today; dropped before, in the profile it came from, it lands nowhere and keeps its place,
+ * since the strip says nothing of where in that profile it should go.
  */
 const SidebarEdgeDrop = (h: H, edge: SidebarEdge, held: SidebarEdge | null, away: boolean) =>
 	h.div
