@@ -12,7 +12,8 @@ the profile's cookie store before it loads ([Updates](updates.md)). Escape in a 
 well: WebKit cannot hold a key back from the page, as Chromium can.
 
 ⌥⌘N opens a new Little Arc, as in Arc: the command bar opens to say where, and Enter opens the address or
-search in a Little Arc of its own, or goes to an open tab picked from the list.
+search in a Little Arc of its own, or goes to an open tab picked from the list. A Little Arc opens in the profile
+shown before the Private one, so ⌥⌘N does nothing while the Private profile is on screen.
 
 Links from other apps open in **Little Arc**: a small window of its own, in the profile on screen, with
 Back, Forward, Reload, the page's title, Copy Link and **Open in Bark**, which moves the page into the

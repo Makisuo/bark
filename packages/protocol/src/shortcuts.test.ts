@@ -101,6 +101,14 @@ describe("rebinding", () => {
 		})
 	})
 
+	it("writes saved keys as Bark does and leaves a default the user gave away with the action they chose", () => {
+		const saved = { keys: { FindInPage: "⌘⌥e", NewFolder: "⇧⌘C" }, priorities: {} }
+		const known = knownBindings(saved)
+		expect(known.keys).toEqual({ FindInPage: "⌥⌘E", NewFolder: "⇧⌘C", CopyUrl: null })
+		expect(actionOnKeys("⇧⌘C", known)).toBe("NewFolder")
+		expect(shortcutOf("CopyUrl", known)).toBeNull()
+	})
+
 	it("orders modifiers as macOS writes them", () => {
 		expect(chordOf("⌘⇧⌥K")).toEqual({ modifiers: "⌥⇧⌘", key: "K" })
 	})

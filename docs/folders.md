@@ -3,7 +3,7 @@
 ## Folders
 
 As in Arc, Pinned tabs can sit in folders, and folders in folders, in any order with the tabs. Make one
-with **New Folder** (⌥⌘N, the plus menu, the Tabs menu or the palette), which goes at the top of Pinned; with
+with **New Folder** (the plus menu, the Tabs menu or the palette; it has no keys unless you give it some in Settings ▸ Shortcuts), which goes at the top of Pinned; with
 **Add to New Folder** in a tab's menu, which takes the tab's place; or by dropping one tab on the middle of
 another, which folds the two into a folder where the second one was. A new folder's name is selected to
 type over: Enter keeps it, Escape keeps the old one. Double-click a folder, or right-click it and choose

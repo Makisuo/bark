@@ -714,6 +714,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						} finally {
 							pressing = null
 						}
+						// The press the toast asked for is done: it no longer says to press again.
+						if (toast?.kind === "PressAgain" && toast.keys === key) hideToast()
 					},
 				})
 			if (role === "main") {
@@ -2783,7 +2785,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (!Overlay.guards.Peek(next)) dropPeek()
 			if (!Overlay.guards.Palette(next)) stopSuggesting()
 			if (!Overlay.guards.TabSwitcher(next)) dropSwitcher()
-			if (!Overlay.guards.Settings(next)) stopRecording()
+			// Settings opened at another section (Clear Browsing Data…) leaves Shortcuts, and its listening, too.
+			if (!Overlay.guards.Settings(next) || (next.section !== null && next.section !== "Shortcuts"))
+				stopRecording()
 			// Another overlay takes the menu's place, or the place of the popover it was opened from; one that
 			// leaves the keyboard where it is leaves it where it was before the menu.
 			if (!Overlay.guards.Menu(next) && dropMenu() && !focus) giveBackKeyboard()
@@ -2946,7 +2950,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// Peek's page goes at once, while its frame fades in the overlay's view.
 			Overlay.matchOrElse(
 				overlay,
-				{ Find: stopFinding, Peek: dropPeek, Palette: stopSuggesting },
+				{ Find: stopFinding, Peek: dropPeek, Palette: stopSuggesting, TabSwitcher: dropSwitcher },
 				constVoid,
 			)
 			// The prompts never had the keyboard, so they leave it wherever it is (the page, or the sidebar), as

@@ -239,8 +239,11 @@ describe("actionAvailable", () => {
 			"ShowArchive",
 			"AddExtension",
 			"NewPullRequestsFolder",
+			// A Little Arc opens in the profile shown before, so it would not be private.
+			"NewLittleArc",
 		] as const)
 			expect(actionAvailable(id, inPrivate)).toBe(false)
+		expect(actionAvailable("NewLittleArc", beside)).toBe(true)
 	})
 
 	it("names the destination engine and offers site routing only from a supported host", () => {

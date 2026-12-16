@@ -143,11 +143,18 @@ export const unbindableReason = (keys: string): string | null => {
 	return null
 }
 
+/** The keys as the native side names them: modifiers in macOS's order, then the key, a letter in capitals. */
+const canonicalKeys = (keys: string) => {
+	const { modifiers, key } = chordOf(keys)
+	return modifiers + key.toUpperCase()
+}
+
 /**
  * The bindings with `keys` on `id`, or with none for `null`. Keys another action had move to this one, as
  * Arc's do, and that action is left without. Keys that are the default again stop counting as a change.
  */
-export const withShortcut = (bindings: KeyBindings, id: ActionId, keys: string | null): KeyBindings => {
+export const withShortcut = (bindings: KeyBindings, id: ActionId, pressed: string | null): KeyBindings => {
+	const keys = pressed === null ? null : canonicalKeys(pressed)
 	const holder = keys === null ? undefined : actionOnKeys(keys, bindings)
 	const moved = holder !== undefined && holder !== id ? holder : undefined
 	const kept = Object.entries(bindings.keys).filter(([each]) => each !== id && each !== moved)
@@ -185,15 +192,22 @@ export const resetShortcut = (bindings: KeyBindings, id: ActionId): KeyBindings 
 
 const isActionId = Schema.is(ActionId)
 
-/** What a saved file holds, less what this Bark has no action for or cannot bind. */
-export const knownBindings = (bindings: KeyBindings): KeyBindings => ({
-	keys: Object.fromEntries(
-		Object.entries(bindings.keys).filter(
-			([id, keys]) => isActionId(id) && (keys === null || unbindableReason(keys) === null),
-		),
-	),
-	priorities: Object.fromEntries(Object.entries(bindings.priorities).filter(([id]) => isActionId(id))),
-})
+/**
+ * What a saved file holds, less what this Bark has no action for or cannot bind, each binding made again as
+ * `withShortcut` makes it: keys written another way are Bark's way, and keys this Bark gives an action by
+ * default that the user gave another are that other's alone.
+ */
+export const knownBindings = (bindings: KeyBindings): KeyBindings =>
+	Object.entries(bindings.keys)
+		.flatMap(([id, keys]) =>
+			isActionId(id) && (keys === null || unbindableReason(keys) === null) ? [{ id, keys }] : [],
+		)
+		.reduce((known, { id, keys }) => withShortcut(known, id, keys), {
+			keys: {},
+			priorities: Object.fromEntries(
+				Object.entries(bindings.priorities).filter(([id]) => isActionId(id)),
+			),
+		})
 
 const MODIFIER_WORDS: ReadonlyMap<string, string> = new Map([
 	["command", "⌘"],

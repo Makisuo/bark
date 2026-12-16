@@ -195,6 +195,8 @@ it("gives a Use Both shortcut to the page first and to Bark when pressed again a
 			memory.emit({ _tag: "Shortcut", id: win.id, key: "⌘W" })
 			yield* publish
 			expect(browser.state().tabs.some((t) => t.id === kept)).toBe(false)
+			// Done as asked, the toast no longer asks.
+			expect(browser.state().toast?.kind).not.toBe("PressAgain")
 
 			// The page handed the press back: Bark closes the tab at once and offers nothing.
 			const left = browser.openTab("https://left.example/", true, "Today")
@@ -267,21 +269,67 @@ it("leaves tabs restored at launch out of the switcher until they are shown agai
 					const win = memory.commands.findLast(
 						(c) => c.op === "window" && "role" in c && c.role === "main",
 					)!
-					memory.emit({ _tag: "Shortcut", id: win.id, key: "⌃⇥" })
+					const press = () => memory.emit({ _tag: "Shortcut", id: win.id, key: "⌃⇥" })
+					const release = () => memory.emit({ _tag: "ControlReleased", id: win.id })
+					/** The switcher's cards, or none when it has nothing to switch to. */
+					const shown = () => {
+						const overlay = browser.state().overlay
+						return overlay !== null && overlay._tag === "TabSwitcher" ? overlay.tabs : []
+					}
+					const [first, second] = ["first.example", "second.example"].map(
+						(host) => browser.state().tabs.find((tab) => tab.url.includes(host))!.id,
+					)
+					// Tabs nobody has looked at since launch have no card, however recent they were before.
+					press()
 					yield* TestClock.adjust(200)
 					yield* publish
-					// Tabs nobody has looked at since launch have no card, however recent they were before.
-					const overlay = browser.state().overlay
-					const cards = overlay !== null && overlay._tag === "TabSwitcher" ? overlay.tabs : []
-					const restored = browser
-						.state()
-						.tabs.filter(
-							(tab) => tab.url.includes("first.example") || tab.url.includes("second.example"),
-						)
-						.map((tab) => tab.id)
-					expect(restored).toHaveLength(2)
-					expect(cards.filter((id) => restored.includes(id))).toEqual([])
+					expect(shown()).not.toContain(first)
+					expect(shown()).not.toContain(second)
 					yield* play.expect(card("first.example")).toBeAbsent()
+					release()
+					yield* publish
+
+					// Shown again, one has its card back; the other still has none.
+					browser.run({ _tag: "SelectTab", id: first! })
+					yield* publish
+					const front = browser.state().tabs.find((tab) => tab.url.includes("third.example"))!.id
+					browser.run({ _tag: "SelectTab", id: front })
+					yield* publish
+					press()
+					yield* TestClock.adjust(200)
+					yield* publish
+					expect(shown()).toContain(first)
+					expect(shown()).not.toContain(second)
+					release()
+					yield* publish
+					expect(browser.activeTabId()).toBe(first)
 				}),
 		},
+	))
+
+it("stops listening for keys when Settings goes to another section or the search is pressed", () =>
+	withBrowserPlay(({ play }, browser) =>
+		Effect.gen(function* () {
+			const listen = Effect.gen(function* () {
+				browser.runUserAction("ShowSettings", "Ui")
+				yield* publish
+				yield* play.click(HtmlLocator.role("tab", { name: "Shortcuts" }))
+				yield* publish
+				yield* play.click(button("Find shortcut"))
+				yield* publish
+				expect(browser.state().recordingShortcut).toBe("FindInPage")
+			})
+			yield* listen
+			browser.runUserAction("ClearBrowsingData", "Menu")
+			yield* publish
+			expect(browser.state().overlay).toMatchObject({ _tag: "Settings", section: "Privacy" })
+			expect(browser.state().recordingShortcut).toBeNull()
+
+			browser.run({ _tag: "CloseOverlay" })
+			yield* publish
+			yield* listen
+			yield* play.fire(field("Search shortcuts"), "pointerdown")
+			yield* publish
+			expect(browser.state().recordingShortcut).toBeNull()
+		}),
 	))

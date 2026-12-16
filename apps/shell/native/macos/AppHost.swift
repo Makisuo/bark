@@ -217,8 +217,12 @@ private func binding(_ event: NSEvent) -> String? {
 /// Runs the window's shortcut for the key, when it has one: the shell decides what it does.
 private func run(_ binding: String, window id: Int) -> Bool {
   guard shortcuts[id]?.all.contains(binding) == true else { return false }
-  if binding.hasPrefix("⌃") { controlHeldFor = id }
   emit("Shortcut", id, ["key": binding])
+  if binding.hasPrefix("⌃") {
+    // A key the page left comes back after the page has looked at it, maybe after ⌃ was let go: then the
+    // switcher it opens is let go at once, as a tap.
+    if NSEvent.modifierFlags.contains(.control) { controlHeldFor = id } else { emit("ControlReleased", id) }
+  }
   return true
 }
 

@@ -166,9 +166,10 @@ const availableNow = (id: ActionId, state: BrowserState): boolean => {
 				"NewFolder",
 				"ManageExtensions",
 				"PasteAndGo",
-				"NewLittleArc",
 				() => true,
 			),
+			// A Little Arc opens in the profile shown before the Private one, so none is offered from it.
+			Match.when("NewLittleArc", () => !inPrivate),
 			Match.whenOr(
 				"CloseTab",
 				"DuplicateTab",

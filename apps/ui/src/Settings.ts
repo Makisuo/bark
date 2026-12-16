@@ -82,7 +82,7 @@ import { isMac, shortcutText } from "./keys.ts"
 import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { RadioButton, SheetClose, Shortcut } from "./SheetControls.ts"
 import { SyncSettings } from "./SyncSettings.ts"
-import { type ShortcutRow, shortcutMatches } from "./shortcut-list.ts"
+import { shortcutMatches } from "./shortcut-list.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { firstGlyph } from "./tabs.ts"
 import { shownTheme } from "./theme.ts"
@@ -257,6 +257,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedConfirmClear: {},
 	ClickedCancelClear: {},
 	ChangedWindowOpacity: { opacity: Schema.Finite },
+	PressedShortcutSearch: {},
 	UpdatedShortcutQuery: { value: Schema.String },
 	ClickedRecordShortcut: { id: ActionId },
 	ChangedShortcutPriority: { id: ActionId, priority: Schema.String },
@@ -1800,7 +1801,7 @@ const stopListening = send(ShellCommand.cases.RecordShortcut.make({ id: null }))
  * One action's row: its keys, which a click listens for anew (the next keys pressed become its, Delete takes them
  * away, Escape keeps them), who gets them first while a website has the keyboard, and a reset once changed.
  */
-const ShortcutRowView = (h: H, browser: BrowserState, row: ShortcutRow, id: ActionId) => {
+const ShortcutRowView = (h: H, browser: BrowserState, title: string, id: ActionId) => {
 	const mac = isMac(browser)
 	const listening = browser.recordingShortcut === id
 	const keys = shortcutOf(id, browser.keyBindings)
@@ -1812,7 +1813,7 @@ const ShortcutRowView = (h: H, browser: BrowserState, row: ShortcutRow, id: Acti
 			h.div
 				.class("settings-row-text")
 				.children(
-					h.span.class("settings-row-label").children(row.title),
+					h.span.class("settings-row-label").children(title),
 					listening &&
 						h.span
 							.class("settings-row-detail")
@@ -1823,14 +1824,14 @@ const ShortcutRowView = (h: H, browser: BrowserState, row: ShortcutRow, id: Acti
 				h.button
 					.class("settings-button", "settings-shortcut-keys", listening && "primary")
 					.attrs({
-						"aria-label": `${row.title} shortcut`,
+						"aria-label": `${title} shortcut`,
 						"aria-pressed": String(listening),
 					})
 					.on("click", SettingsMessage.ClickedRecordShortcut({ id }))
 					.children(listening ? "Type Shortcut…" : keys === null ? "None" : Shortcut(h, keys, mac)),
 				h.select
 					.class("settings-select", "settings-shortcut-priority")
-					.attr("aria-label", `${row.title} priority`)
+					.attr("aria-label", `${title} priority`)
 					.attr("title", shortcutPriorityDescription(priority))
 					.disabled(keys === null)
 					.value(priority)
@@ -1848,7 +1849,7 @@ const ShortcutRowView = (h: H, browser: BrowserState, row: ShortcutRow, id: Acti
 				shortcutChanged(id, browser.keyBindings) &&
 					h.button
 						.class("settings-button")
-						.attr("aria-label", `Reset ${row.title} shortcut`)
+						.attr("aria-label", `Reset ${title} shortcut`)
 						.on("click", SettingsMessage.ClickedResetShortcut({ id }))
 						.children("Reset"),
 			),
@@ -1860,7 +1861,13 @@ const ShortcutRowView = (h: H, browser: BrowserState, row: ShortcutRow, id: Acti
  * keyboard. The search finds an action by its name or its keys spelled out ("command e" finds ⌘E).
  */
 const Shortcuts = (h: H, browser: BrowserState, model: SettingsModel) => {
-	const sections = shortcutMatches(model.shortcutQuery, browser, true)
+	// Only the actions' rows: a section left with only the numbered keys, which none can change, goes too.
+	const sections = shortcutMatches(model.shortcutQuery, browser, true).flatMap((section) => {
+		const rows = section.rows.flatMap(({ action, title }) =>
+			action === undefined ? [] : [{ action, title }],
+		)
+		return rows.length === 0 ? [] : [{ title: section.title, rows }]
+	})
 	const changed =
 		Object.keys(browser.keyBindings.keys).length + Object.keys(browser.keyBindings.priorities).length
 	return [
@@ -1880,6 +1887,8 @@ const Shortcuts = (h: H, browser: BrowserState, model: SettingsModel) => {
 					autocomplete: "off",
 				})
 				.value(model.shortcutQuery)
+				// Back in the search, keys are for it: Delete edits the search, not the shortcut listened for.
+				.on("pointerdown", SettingsMessage.PressedShortcutSearch())
 				.on("input", ({ value }) => SettingsMessage.UpdatedShortcutQuery({ value })),
 		),
 		...(sections.length === 0
@@ -1888,9 +1897,7 @@ const Shortcuts = (h: H, browser: BrowserState, model: SettingsModel) => {
 					Group(
 						h,
 						section.title,
-						section.rows.flatMap((row) =>
-							row.action === undefined ? [] : [ShortcutRowView(h, browser, row, row.action)],
-						),
+						section.rows.map((row) => ShortcutRowView(h, browser, row.title, row.action)),
 					),
 				)),
 		Group(h, null, [
@@ -2303,6 +2310,8 @@ export const SettingsNoDeps = SettingsDef.make({
 		ClickedUsageSharing: ($, { enabled }) =>
 			$.run(send(ShellCommand.cases.SetUsageSharing.make({ enabled }))),
 		ClickedPrivacyPolicy: ($) => $.run(send(ShellCommand.cases.ShowPrivacyPolicy.make({}))),
+		PressedShortcutSearch: ($) =>
+			$.model.browser?.recordingShortcut == null ? $.evolve({}) : $.run(stopListening),
 		UpdatedShortcutQuery: ($, { value }) =>
 			$.model.browser?.recordingShortcut == null
 				? $.evolve({ shortcutQuery: value })
