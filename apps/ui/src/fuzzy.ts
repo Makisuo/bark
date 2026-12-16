@@ -36,8 +36,12 @@ interface Prepared {
 	readonly compact: string
 }
 
-/** Past this many texts kept, the cache starts over rather than holding on to pages long gone. */
-const KEPT = 8192
+/**
+ * Past this many texts kept, the cache starts over rather than holding on to pages long gone. A full
+ * history (`MAX_HISTORY`, 5,000 pages: a title and an address each), the tabs and the actions fit: at
+ * 8,192 it started over on every key, and a keystroke took four times as long.
+ */
+const KEPT = 16_384
 const prepared = new Map<string, Prepared>()
 
 const prepare = (text: string): Prepared => {
