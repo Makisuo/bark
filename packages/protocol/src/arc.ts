@@ -16,6 +16,17 @@ export const ArcFolder = Schema.Struct({
 })
 export type ArcFolder = typeof ArcFolder.Type
 
+/**
+ * A tab's place in one of Arc's split views (`splitView` in Arc's file), which comes over as a Bark split:
+ * the split's Arc id, shared by its panes, which follow one another in Arc's pane order, and this pane's
+ * share of the width, or `null` where Arc kept none (it keeps only the first's on a split never resized).
+ */
+export const ArcSplitPane = Schema.Struct({
+	id: Schema.String,
+	share: Schema.NullOr(Schema.Finite),
+})
+export type ArcSplitPane = typeof ArcSplitPane.Type
+
 /** A tab saved in Arc's sidebar: a Favorite, or a pinned tab in a space, perhaps inside a folder. */
 export const ArcItem = Schema.Struct({
 	/** Arc's id for it, unique across the library. */
@@ -29,6 +40,8 @@ export const ArcItem = Schema.Struct({
 	favicon: Schema.NullOr(Schema.String),
 	/** The folders it sits in, outermost first (Work, then Docs), empty at the top level. */
 	folders: Schema.Array(ArcFolder),
+	/** The split view it is a pane of, when it is one. */
+	split: Schema.optionalKey(ArcSplitPane),
 })
 export type ArcItem = typeof ArcItem.Type
 

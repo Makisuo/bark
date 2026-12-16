@@ -46,6 +46,7 @@ export type BrowserAction =
 	| { _tag: "SetPinned"; tree: PinnedTree; pin?: ReadonlyArray<TabId> }
 	| { _tag: "SyncPins"; tree: PinnedTree; removed: ReadonlySet<TabId> }
 	| { _tag: "Split"; id: TabId; side: SplitSide; splitId: SplitId }
+	| { _tag: "Join"; split: Split }
 	| { _tag: "Separate"; id: SplitId }
 	| { _tag: "Resize"; id: SplitId; sizes: ReadonlyArray<number> }
 	| { _tag: "Group"; joining: ReadonlyArray<TabId>; members: ReadonlyArray<TabId> }
@@ -198,6 +199,34 @@ const splitTab = (profile: Draft, { id, side, splitId }: Extract<BrowserAction, 
 	if (zone === "Pinned") placeSplitInTree(profile, next, first)
 	settlePinned(profile)
 }
+/**
+ * Makes a split of tabs already in the sidebar, as an import brings one over: in their order, at their
+ * shares, where the first of them is. Only tabs of one zone that is not Favorites, in no split yet, and
+ * two to `MAX_SPLIT_TABS` of them, make one.
+ */
+const joinTabs = (owner: Draft, { split }: Extract<BrowserAction, { _tag: "Join" }>) => {
+	const zones = new Set(split.tabs.map((id) => zoneOf(owner, id)))
+	const [zone] = zones
+	const first = split.tabs[0]
+	if (
+		first === undefined ||
+		zone === undefined ||
+		zone === "Favorite" ||
+		zones.size !== 1 ||
+		new Set(split.tabs).size !== split.tabs.length ||
+		split.tabs.length < 2 ||
+		split.tabs.length > MAX_SPLIT_TABS ||
+		owner.splits.some((each) => each.id === split.id || each.tabs.some((id) => split.tabs.includes(id)))
+	)
+		return
+	owner.splits = [
+		...owner.splits,
+		{ id: split.id, tabs: split.tabs, sizes: normalSizes(split.sizes, split.tabs.length) },
+	]
+	owner.order = gatherTabs(owner.order, split.tabs, zone, first, withZone)
+	if (zone === "Pinned") placeSplitInTree(owner, split.tabs, first)
+	settlePinned(owner)
+}
 const groupTabs = (owner: Draft, { joining, members }: Extract<BrowserAction, { _tag: "Group" }>) => {
 	for (const tab of joining) leaveSplit(owner, tab)
 	const today = () => owner.order.filter((placed) => placed.zone === "Today")
@@ -240,6 +269,7 @@ export const reduce = (state: SidebarState, action: BrowserAction): SidebarState
 			next.activeTabId ??= next.order[0]?.id ?? null
 		}),
 		Match.tag("Split", (a) => splitTab(next, a)),
+		Match.tag("Join", (a) => joinTabs(next, a)),
 		Match.tag("Separate", ({ id }) => {
 			if (state.splits.some((split) => split.id === id))
 				next.splits = state.splits.filter((split) => split.id !== id)

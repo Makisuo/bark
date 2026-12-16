@@ -1,0 +1,372 @@
+{
+	"version": 1,
+	"sidebar": {
+		"containers": [
+			{
+				"global": {}
+			},
+			{
+				"topAppsContainerIDs": [
+					{
+						"default": true
+					},
+					"fav"
+				],
+				"spaces": [
+					"work",
+					{
+						"id": "work",
+						"title": "Work",
+						"profile": {
+							"default": true
+						},
+						"containerIDs": ["pinned", "work-pinned", "unpinned", "work-today"],
+						"customInfo": {
+							"iconType": {
+								"emoji_v2": "💼"
+							}
+						}
+					}
+				],
+				"items": [
+					"fav",
+					{
+						"id": "fav",
+						"title": null,
+						"parentID": null,
+						"childrenIds": ["fav-1"],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"itemContainer": {
+								"containerType": {
+									"topApps": {
+										"_0": {
+											"default": true
+										}
+									}
+								}
+							}
+						}
+					},
+					"fav-1",
+					{
+						"id": "fav-1",
+						"title": null,
+						"parentID": "fav",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "https://example.com/mail",
+								"savedTitle": "Mail",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-pinned",
+					{
+						"id": "work-pinned",
+						"title": null,
+						"parentID": null,
+						"childrenIds": [
+							"work-split",
+							"work-folder",
+							"work-zombie",
+							"work-lonely",
+							"work-file",
+							"work-ext",
+							"work-blob"
+						],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"itemContainer": {
+								"containerType": {
+									"spaceItems": {
+										"_0": "work"
+									}
+								}
+							}
+						}
+					},
+					"work-split",
+					{
+						"id": "work-split",
+						"title": null,
+						"parentID": "work-pinned",
+						"childrenIds": ["work-s1", "work-s2"],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"splitView": {
+								"itemWidthFactors": ["work-s1", 0.3835, "work-s2", 0.6165],
+								"layoutOrientation": "horizontal",
+								"focusItemID": "work-s2",
+								"timeLastActiveAt": 800000000.0,
+								"customInfo": null
+							}
+						}
+					},
+					"work-s1",
+					{
+						"id": "work-s1",
+						"title": null,
+						"parentID": "work-split",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "https://example.com/docs",
+								"savedTitle": "Docs",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-s2",
+					{
+						"id": "work-s2",
+						"title": null,
+						"parentID": "work-split",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "https://example.com/tracker",
+								"savedTitle": "Tracker",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-folder",
+					{
+						"id": "work-folder",
+						"title": "Projects",
+						"parentID": "work-pinned",
+						"childrenIds": ["work-vsplit"],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"list": {}
+						}
+					},
+					"work-vsplit",
+					{
+						"id": "work-vsplit",
+						"title": null,
+						"parentID": "work-folder",
+						"childrenIds": ["work-v1", "work-v2", "work-v3"],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"splitView": {
+								"itemWidthFactors": ["work-v1", 0.5],
+								"layoutOrientation": "vertical",
+								"focusItemID": "work-v1",
+								"timeLastActiveAt": 800000000.0,
+								"customInfo": null
+							}
+						}
+					},
+					"work-v1",
+					{
+						"id": "work-v1",
+						"title": null,
+						"parentID": "work-vsplit",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "https://example.com/board",
+								"savedTitle": "Board",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-v2",
+					{
+						"id": "work-v2",
+						"title": null,
+						"parentID": "work-vsplit",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "https://example.com/specs",
+								"savedTitle": "Specs",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-v3",
+					{
+						"id": "work-v3",
+						"title": null,
+						"parentID": "work-vsplit",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "https://example.com/chat",
+								"savedTitle": "Chat",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-zombie",
+					{
+						"id": "work-zombie",
+						"title": null,
+						"parentID": "work-pinned",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"splitView": {
+								"itemWidthFactors": [],
+								"layoutOrientation": "horizontal",
+								"focusItemID": null,
+								"timeLastActiveAt": 800000000.0,
+								"customInfo": null
+							}
+						}
+					},
+					"work-lonely",
+					{
+						"id": "work-lonely",
+						"title": null,
+						"parentID": "work-pinned",
+						"childrenIds": ["work-l1"],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"splitView": {
+								"itemWidthFactors": ["work-l1", 1.0],
+								"layoutOrientation": "horizontal",
+								"focusItemID": null,
+								"timeLastActiveAt": 800000000.0,
+								"customInfo": null
+							}
+						}
+					},
+					"work-l1",
+					{
+						"id": "work-l1",
+						"title": null,
+						"parentID": "work-lonely",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "https://example.com/alone",
+								"savedTitle": "Alone",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-file",
+					{
+						"id": "work-file",
+						"title": null,
+						"parentID": "work-pinned",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "file:///Users/fixture/notes.html",
+								"savedTitle": "Notes on disk",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-ext",
+					{
+						"id": "work-ext",
+						"title": null,
+						"parentID": "work-pinned",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html",
+								"savedTitle": "Extension options",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-blob",
+					{
+						"id": "work-blob",
+						"title": null,
+						"parentID": "work-pinned",
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"tab": {
+								"savedURL": "blob:https://example.com/5b1e",
+								"savedTitle": "A download preview",
+								"savedMuteStatus": "allowAudio",
+								"timeLastActiveAt": 800000000.0
+							}
+						}
+					},
+					"work-today",
+					{
+						"id": "work-today",
+						"title": null,
+						"parentID": null,
+						"childrenIds": [],
+						"isUnread": false,
+						"originatingDevice": "FIXTURE",
+						"createdAt": 800000000.0,
+						"data": {
+							"itemContainer": {
+								"containerType": {
+									"spaceItems": {
+										"_0": "work"
+									}
+								}
+							}
+						}
+					}
+				]
+			}
+		]
+	}
+}

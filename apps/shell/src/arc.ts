@@ -35,6 +35,10 @@ const decodeList = Schema.decodeUnknownOption(
 	Schema.Struct({ automaticLiveFolderData: Schema.optionalKey(Schema.Unknown) }),
 )
 
+const decodeSplitView = Schema.decodeUnknownOption(
+	Schema.Struct({ itemWidthFactors: Schema.optionalKey(Schema.Array(Schema.Unknown)) }),
+)
+
 const Space = Schema.Struct({
 	id: Schema.String,
 	title: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -116,8 +120,51 @@ const colorsOf = (info: unknown): ReadonlyArray<string> => {
 	return Option.toArray(midTone).map(hexOf)
 }
 
-/** What a web page can be opened from; Arc also saves notes, easels and its own pages, which Bark cannot. */
-const isWebUrl = (url: string) => /^https?:\/\//i.test(url)
+/**
+ * Whether a tab saved at `url` comes over: any address it can be opened at again, web or not (a `file:`
+ * page, an extension's page, Arc's own `arc:` pages, which open as nothing until visited). Left out is
+ * what was never a page to keep (nothing, a blank or new tab page), what died with the browser that made
+ * it (`blob:`), a bookmarklet (`javascript:`, which would run in whatever page it opened over), and
+ * Bark's own `bark:` addresses, which an import, being another app's data, may not open.
+ */
+export const keepsImportedAddress = (url: string): boolean => {
+	const address = url.trim().toLowerCase()
+	if (address === "" || address === "about:blank" || address === "about:newtab" || address === "about:home")
+		return false
+	if (/^(blob|javascript|bark|bark-icon):/.test(address)) return false
+	const page = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/.exec(address)
+	// A browser's new tab page: chrome://newtab/, opera://startpage.
+	return page === null || !["newtab", "startpage", "startpageshared"].includes(page[1] ?? "")
+}
+
+/** The shares Arc keeps of a split's panes (`itemWidthFactors`), alternating a pane's id with its share. */
+const sharesOf = (factors: ReadonlyArray<unknown>): ReadonlyMap<string, number> => {
+	const shares = new Map<string, number>()
+	for (let at = 0; at + 1 < factors.length; at += 2) {
+		const id = factors[at]
+		const share = factors[at + 1]
+		if (typeof id === "string" && typeof share === "number" && Number.isFinite(share) && share > 0)
+			shares.set(id, share)
+	}
+	return shares
+}
+
+/**
+ * A split's panes' shares of the width, adding up to 1, from what Arc kept of each (`null` for none):
+ * the panes Arc kept no share for split what the others leave evenly; with nothing sensible kept, even.
+ */
+export const splitSizes = (shares: ReadonlyArray<number | null>): Array<number> => {
+	const known = shares.filter((share): share is number => share !== null)
+	const missing = shares.length - known.length
+	const total = known.reduce((sum, share) => sum + share, 0)
+	if (shares.length === 0) return []
+	if (known.length === 0 || (missing > 0 && total >= 1) || (missing === 0 && total <= 0))
+		return shares.map(() => 1 / shares.length)
+	const rest = missing === 0 ? 0 : (1 - total) / missing
+	const filled = shares.map((share) => share ?? rest)
+	const sum = filled.reduce((acc, share) => acc + share, 0)
+	return filled.map((share) => share / sum)
+}
 
 /**
  * The library in Arc's sidebar file, or `null` when the text is not one. `faviconFor` gives an item's
@@ -159,7 +206,7 @@ export const parseArcSidebar = (
 			const tab = decodeTab(child.data["tab"])
 			if (Option.isSome(tab)) {
 				const url = tab.value.savedURL ?? ""
-				if (!isWebUrl(url)) return []
+				if (!keepsImportedAddress(url)) return []
 				const title = child.title ?? tab.value.savedTitle ?? ""
 				return [
 					{
@@ -170,6 +217,18 @@ export const parseArcSidebar = (
 						folders,
 					},
 				]
+			}
+			// A split view is a row of its tabs, its panes in Arc's order; a split left with one tab is that
+			// tab, and one Arc kept with none is nothing.
+			const splitView = decodeSplitView(child.data["splitView"])
+			if (Option.isSome(splitView) || child.data["tabGroup"] !== undefined) {
+				const panes = tabsUnder(child.id, folders, seen)
+				if (Option.isNone(splitView) || panes.length < 2) return panes
+				const shares = sharesOf(splitView.value.itemWidthFactors ?? [])
+				return panes.map((pane) => ({
+					...pane,
+					split: { id: child.id, share: shares.get(pane.id) ?? null },
+				}))
 			}
 			const list = decodeList(child.data["list"])
 			// A live folder (GitHub pull requests, issues) is filled by Arc from a feed, not saved by the user.

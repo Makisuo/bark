@@ -23,6 +23,18 @@ over what is ticked, in this order:
   by default as in Arc, after what is already pinned; URLs a profile already has are skipped, and a folder
   none of whose tabs came over is not made. Cookies (and extensions, where they run) are installed into every target profile.
   Arc's live folders are left out.
+- Arc's split views come over as splits ([Split View](split-view.md)), in Pinned where Arc pinned them
+  and in the folder they were in: their tabs in Arc's pane order, at the widths Arc kept for them
+  (`itemWidthFactors`; Arc keeps only the first pane's on a split never resized, and the others share
+  what it leaves). Bark's splits sit side by side, so a split Arc stacked top to bottom comes over side by
+  side, and one with more than four panes keeps its first four, the rest pinned after it. A pane already
+  in the profile stays where it is and the rest make the split; a split left with one tab is that tab,
+  and one Arc kept with none is left out. Which pane had the focus in Arc is not kept: the import does not
+  change the tab on screen.
+- A tab comes over whatever its address: a `file:` page, an extension's page or one of Arc's own pages too
+  (`keepsImportedAddress` in `apps/shell/src/arc.ts`). Left out is what is no page to keep (a blank or new
+  tab page), a `blob:` address, which went with Arc, a `javascript:` bookmarklet, and Bark's own `bark:`
+  addresses, which another app's data may not open.
 
 The import keeps running if the sheet is closed; opening it again shows its progress.
 

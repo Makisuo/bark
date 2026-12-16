@@ -68,4 +68,29 @@ describe("Profile browser state", () => {
 		expect(store.state.activeTabId).toBe(second)
 		expect(store.state.closed).toHaveLength(0)
 	})
+	it("joins pinned tabs in a folder into a split at their shares, without changing the selection", () => {
+		const { store } = seeded()
+		const docs = FolderId.make("docs")
+		store.dispatch({
+			_tag: "SetPinned",
+			tree: [folderNode(docs, "Docs", [tabNode(second), tabNode(third)])],
+			pin: [second, third],
+		})
+		store.dispatch({ _tag: "Join", split: { id: splitId, tabs: [second, third], sizes: [0.38, 0.62] } })
+		expect(store.state.splits).toEqual([{ id: splitId, tabs: [second, third], sizes: [0.38, 0.62] }])
+		expect(store.state.pinnedTree).toEqual([folderNode(docs, "Docs", [tabNode(second), tabNode(third)])])
+		expect(store.state.activeTabId).toBe(first)
+	})
+	it("makes no split of Favorites, of one tab, of tabs in two zones or of a tab in a split already", () => {
+		const { store } = seeded()
+		store.dispatch({ _tag: "Move", id: second, zone: "Favorite", index: 0 })
+		const join = (tabs: ReadonlyArray<TabId>, id = splitId) =>
+			store.dispatch({ _tag: "Join", split: { id, tabs, sizes: tabs.map(() => 1) } })
+		expect(join([first, second])).toBe(false)
+		expect(join([first])).toBe(false)
+		store.dispatch({ _tag: "Move", id: second, zone: "Today", index: Infinity })
+		expect(join([first, third])).toBe(true)
+		expect(join([second, third], SplitId.make("other"))).toBe(false)
+		expect(store.state.splits).toEqual([{ id: splitId, tabs: [first, third], sizes: [0.5, 0.5] }])
+	})
 })

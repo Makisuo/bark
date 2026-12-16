@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { FolderId, TabId } from "@bark/protocol"
-import { importPlan, parseArcSidebar, spaceHomes } from "./arc.ts"
+import { importPlan, keepsImportedAddress, parseArcSidebar, spaceHomes, splitSizes } from "./arc.ts"
 import { type PinnedTree, placeInPath } from "@bark/browser-state/pinned"
 
 const tab = (id: string, url: string, title: string | null = null) => [
@@ -57,7 +57,7 @@ const file = JSON.stringify({
 					...tab("spec", "https://spec.example", "The spec"),
 					...list("inner", "Drafts", ["draft"]),
 					...tab("draft", "https://draft.example"),
-					...tab("note", "arc://note/1"),
+					...tab("note", "about:blank"),
 					...tab("loose", "https://mail.example"),
 					...container("home-pinned", []),
 				],
@@ -81,7 +81,7 @@ describe("parseArcSidebar", () => {
 		])
 	})
 
-	it("gives each tab the folders it is in, keeps renamed titles, and drops live folders and pages not on the web", () => {
+	it("gives each tab the folders it is in, keeps renamed titles, and drops live folders and blank pages", () => {
 		const work = library?.spaces[0]
 		expect(work?.pinned.map(({ url, title, folders }) => ({ url, title, folders }))).toEqual([
 			{ url: "https://spec.example", title: "The spec", folders: [{ id: "docs", name: "Docs" }] },
@@ -233,4 +233,52 @@ describe("Arc for Windows' sidebar", () => {
 			["Saved news", []],
 		])
 	})
+})
+
+describe("Arc's split views", () => {
+	const text = readFileSync(join(import.meta.dirname, "fixtures", "StorableSidebar.splits.json"), "utf8")
+	const pinned = parseArcSidebar(text, () => null)?.spaces[0]?.pinned ?? []
+
+	it("come over as their panes in Arc's order, each marked with its split and its share", () => {
+		expect(
+			pinned.map(({ url, split, folders }) => [url, split, folders.map(({ name }) => name)]),
+		).toEqual([
+			["https://example.com/docs", { id: "work-split", share: 0.3835 }, []],
+			["https://example.com/tracker", { id: "work-split", share: 0.6165 }, []],
+			["https://example.com/board", { id: "work-vsplit", share: 0.5 }, ["Projects"]],
+			["https://example.com/specs", { id: "work-vsplit", share: null }, ["Projects"]],
+			["https://example.com/chat", { id: "work-vsplit", share: null }, ["Projects"]],
+			["https://example.com/alone", undefined, []],
+			["file:///Users/fixture/notes.html", undefined, []],
+			["chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html", undefined, []],
+		])
+	})
+
+	it("give the panes Arc kept no share for what the others leave, evenly", () => {
+		expect(splitSizes([0.3835, 0.6165])).toEqual([0.3835, 0.6165])
+		expect(splitSizes([0.5, null, null])).toEqual([0.5, 0.25, 0.25])
+		expect(splitSizes([null, null])).toEqual([0.5, 0.5])
+		expect(splitSizes([1.2, null])).toEqual([0.5, 0.5])
+		expect(splitSizes([2, 6])).toEqual([0.25, 0.75])
+	})
+})
+
+describe("keepsImportedAddress", () => {
+	it.each([
+		"https://example.com/",
+		"file:///Users/fixture/notes.html",
+		"chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html",
+		"arc://boosts",
+		"mailto:someone@example.com",
+	])("keeps %s", (url) => expect(keepsImportedAddress(url)).toBe(true))
+
+	it.each([
+		"",
+		" about:blank ",
+		"about:newtab",
+		"chrome://newtab/",
+		"blob:https://example.com/5b1e",
+		"javascript:alert(1)",
+		"bark://settings",
+	])("leaves out %j", (url) => expect(keepsImportedAddress(url)).toBe(false))
 })

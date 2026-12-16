@@ -25,7 +25,8 @@ tab's menu) makes them rows of their own again; closing a pane closes that tab o
   into a folder or a zone, whichever of its tabs was moved, and a tab an agent adds to a group leaves its
   split. A Pinned split is saved with
   `sidebar.json` (each tab carries its split's id and its share of the width) and comes back as one, as a Today
-  split does; a Today split goes with Clear.
+  split does; a Today split goes with Clear. Importing from Arc brings its pinned split views over as splits
+  ([Importing](importing.md#importing-from-arc)).
 
 The shell keeps each profile's splits and lays the panes out (`splitBounds` in `apps/shell/src/layout.ts`,
 from `paneSpans` in `packages/protocol/src/split.ts`, which the UI's divider and ring use too). Dropping on
