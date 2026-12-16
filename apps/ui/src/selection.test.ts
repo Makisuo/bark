@@ -109,6 +109,7 @@ const browser = (tabs: ReadonlyArray<Tab>, overrides: Partial<BrowserState>): Br
 	appIcon: "Default",
 	keyBindings: { keys: {}, priorities: {} },
 	recordingShortcut: null,
+	darkenInDarkAppearance: true,
 	...overrides,
 })
 

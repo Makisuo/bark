@@ -42,6 +42,7 @@ describe("addressAnchor", () => {
 		appIcon: "Default",
 		keyBindings: { keys: {}, priorities: {} },
 		recordingShortcut: null,
+		darkenInDarkAppearance: true,
 	} as const
 
 	it("hangs from the top bar's address, after the sidebar and the four buttons", () => {

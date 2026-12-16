@@ -45,24 +45,30 @@ const site = {
 	permissions: { Camera: "Ask", Microphone: "Ask", Location: "Ask", Notifications: "Ask", Apps: "Ask" },
 	muted: false,
 	darkMode: false,
+	darkModeSetting: "Auto",
 	zoom: 100,
 	boostHost: boost.host,
 	boost,
 } satisfies NonNullable<BrowserState["site"]>
 const controls: BrowserState = { ...sidebar(1), overlay: { _tag: "SiteControls", anchor }, site }
 
-it("draws the site dark from its row, and has no row where the engine cannot", () =>
+it("draws the site dark from its row, says whether it follows the system, and has no row where the engine cannot", () =>
 	runPlay(
 		Effect.gen(function* () {
 			const { play, shell } = yield* mountOverlay
 			yield* shell.state(controls)
-			yield* play.expect(button(/^Dark Mode.*Off/)).toHaveAttribute("aria-pressed", "false")
+			yield* play.expect(button(/^Dark Mode.*Auto \(off\)/)).toHaveAttribute("aria-pressed", "false")
 			yield* play.click(button(/^Dark Mode/))
 			expect(shell.sent).toEqual([{ _tag: "ToggleSiteDarkMode" }])
-			yield* shell.state({ ...controls, site: { ...site, darkMode: true } })
-			yield* play.expect(button(/^Dark Mode.*On/)).toHaveAttribute("aria-pressed", "true")
+			yield* shell.state({ ...controls, site: { ...site, darkMode: true, darkModeSetting: "Dark" } })
+			yield* play.expect(button(/^Dark ModeOn$/)).toHaveAttribute("aria-pressed", "true")
+			yield* shell.state({ ...controls, site: { ...site, darkMode: false, darkModeSetting: "Light" } })
+			yield* play.expect(button(/^Dark ModeOff$/)).toHaveAttribute("aria-pressed", "false")
+			// Auto in Dark appearance.
+			yield* shell.state({ ...controls, site: { ...site, darkMode: true, darkModeSetting: "Auto" } })
+			yield* play.expect(button(/^Dark Mode.*Auto \(on\)/)).toHaveAttribute("aria-pressed", "true")
 			// A WebKit page, or one that is no site's.
-			yield* shell.state({ ...controls, site: { ...site, darkMode: null } })
+			yield* shell.state({ ...controls, site: { ...site, darkMode: null, darkModeSetting: null } })
 			yield* play.expect(button(/^Dark Mode/)).toBeAbsent()
 		}),
 	))
@@ -79,18 +85,26 @@ it("keeps a site dark in the browser once its row is pressed, and not another si
 						yield* publish
 					})
 				yield* open("https://reader.example/")
-				yield* play.click(button(/^Dark Mode.*Off/))
+				yield* play.click(button(/^Dark Mode.*Auto \(off\)/))
 				yield* publish
-				expect(browser.state().site?.darkMode).toBe(true)
-				yield* play.expect(button(/^Dark Mode.*On/)).toExist()
+				expect(browser.state().site).toMatchObject({ darkMode: true, darkModeSetting: "Dark" })
+				yield* play.expect(button(/^Dark ModeOn$/)).toExist()
 				yield* play.keydown("document", "Escape")
 				yield* publish
 				yield* open("https://other.example/")
-				yield* play.expect(button(/^Dark Mode.*Off/)).toExist()
+				yield* play.expect(button(/^Dark Mode.*Auto \(off\)/)).toExist()
 				yield* play.keydown("document", "Escape")
 				yield* publish
 				yield* open("https://reader.example/later")
-				yield* play.expect(button(/^Dark Mode.*On/)).toExist()
+				yield* play.expect(button(/^Dark ModeOn$/)).toExist()
+				// Then Light, then Auto again.
+				yield* play.click(button(/^Dark Mode/))
+				yield* publish
+				yield* play.expect(button(/^Dark ModeOff$/)).toExist()
+				yield* play.click(button(/^Dark Mode/))
+				yield* publish
+				yield* play.expect(button(/^Dark Mode.*Auto \(off\)/)).toExist()
+				expect(browser.state().site?.darkModeSetting).toBe("Auto")
 			}),
 		"Memory",
 		{ features: ["AutoDarkMode"] },

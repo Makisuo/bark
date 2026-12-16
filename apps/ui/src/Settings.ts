@@ -244,6 +244,7 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedPrivacyPolicy: {},
 	ClickedConfirmQuit: { confirm: Schema.Boolean },
 	ClickedWindowButtonsShown: { shown: Schema.Boolean },
+	ClickedDarkenInDarkAppearance: { enabled: Schema.Boolean },
 	ChangedSearchEngine: { name: Schema.String },
 	UpdatedSearchTemplate: { value: Schema.String },
 	UpdatedKeywordDraft: { field: Schema.Literals(["name", "keyword", "template"]), value: Schema.String },
@@ -922,6 +923,20 @@ const Appearance = (h: H, browser: BrowserState) => {
 				),
 			),
 			Row(h, "Window opacity", windowOpacityDetail(browser), WindowOpacity(h, browser)),
+			supports(browser, "AutoDarkMode") &&
+				Row(
+					h,
+					"Darken sites in Dark appearance",
+					"While your Mac is in Dark appearance, draws dark the sites you have not set in their site controls.",
+					Switch(
+						h,
+						"Darken sites in Dark appearance",
+						browser.darkenInDarkAppearance,
+						SettingsMessage.ClickedDarkenInDarkAppearance({
+							enabled: !browser.darkenInDarkAppearance,
+						}),
+					),
+				),
 			Row(
 				h,
 				"Edit theme",
@@ -2333,6 +2348,8 @@ export const SettingsNoDeps = SettingsDef.make({
 		ClickedResetShortcut: ($, { id }) => $.run(send(ShellCommand.cases.ResetShortcut.make({ id }))),
 		ClickedConfirmQuit: ($, { confirm }) =>
 			$.run(send(ShellCommand.cases.SetConfirmQuit.make({ confirm }))),
+		ClickedDarkenInDarkAppearance: ($, { enabled }) =>
+			$.run(send(ShellCommand.cases.SetDarkenInDarkAppearance.make({ enabled }))),
 		ClickedWindowButtonsShown: ($, { shown }) =>
 			$.run(send(ShellCommand.cases.SetWindowButtonsShown.make({ shown }))),
 		ChangedSearchEngine: ($, { name }) => {

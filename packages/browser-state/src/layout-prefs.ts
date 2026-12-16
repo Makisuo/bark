@@ -2,8 +2,8 @@
  * What the user chose about the window's layout and its settings, kept across launches in `layout.json`
  * (`saved.ts`): the sidebar's width and whether it shows, where the address bar is, how solid the window
  * is, whether ⌘Q asks, how eagerly tabs sleep, where the address field searches and the keywords that
- * search a site, whether the drawn window buttons show, and the
- * Dock's icon.
+ * search a site, whether the drawn window buttons show, the Dock's icon, and whether sites set to Auto are
+ * darkened in Dark appearance.
  */
 import {
 	type AddressBarPlace,
@@ -40,6 +40,11 @@ export interface LayoutPrefs {
 	readonly windowButtonsShown: boolean
 	/** Bark's icon in the Dock, on macOS (Settings ▸ Appearance). */
 	readonly appIcon: AppIcon
+	/**
+	 * Whether a site set to Auto in its site controls is drawn dark while the system is in Dark appearance
+	 * (Settings ▸ Appearance).
+	 */
+	readonly darkenInDarkAppearance: boolean
 }
 
 /** Whether two search engines search in the same place. */
@@ -66,7 +71,8 @@ const same = (a: LayoutPrefs, b: LayoutPrefs) =>
 		JSON.stringify(a.siteSearches) === JSON.stringify(b.siteSearches)) &&
 	a.searchSuggestions === b.searchSuggestions &&
 	a.windowButtonsShown === b.windowButtonsShown &&
-	a.appIcon === b.appIcon
+	a.appIcon === b.appIcon &&
+	a.darkenInDarkAppearance === b.darkenInDarkAppearance
 
 /** The prefs with `patch` applied, or `undefined` when it changes none of them. */
 export const changedLayout = (prefs: LayoutPrefs, patch: Partial<LayoutPrefs>): LayoutPrefs | undefined => {

@@ -296,6 +296,7 @@ export {
 	SignInId,
 	SignInPrompt,
 	Site,
+	SiteDarkMode,
 	SITE_PERMISSIONS,
 	SitePermission,
 	SitePermissions,

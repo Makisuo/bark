@@ -14,6 +14,7 @@ const prefs: LayoutPrefs = {
 	searchSuggestions: "Ask",
 	windowButtonsShown: true,
 	appIcon: "Default",
+	darkenInDarkAppearance: true,
 }
 
 describe("changedLayout", () => {

@@ -165,6 +165,7 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 	appIcon: "Default",
 	keyBindings: { keys: {}, priorities: {} },
 	recordingShortcut: null,
+	darkenInDarkAppearance: true,
 	toast: null,
 	platform: "darwin",
 	revealLabel: "Show in Finder",

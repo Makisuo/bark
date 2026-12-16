@@ -3,7 +3,8 @@
 **Settings…** (⌘, or the Bark menu) opens a sheet over the page with its sections down the side: General
 (default browser, where the address bar goes, the sidebar, off macOS whether the window's buttons show, the search engine, how long Today tabs wait for the Archive, [Memory Saver](address-bar.md), whether ⌘Q
 asks before quitting, import from Arc and from Chrome and its kind), Appearance (light, dark or auto, window
-opacity, edit theme, on macOS the app icon, the active profile's theme and importing themes from Arc), Profiles (rename, switch, and
+opacity, whether sites are darkened in Dark appearance ([Dark Mode](site-controls.md), where Chromium draws
+pages), edit theme, on macOS the app icon, the active profile's theme and importing themes from Arc), Profiles (rename, switch, and
 each one's menu for its icon, colour and delete, plus [encrypted folder sync](sync.md)), Extensions (browse the [Bark Store](mods.md), manage mods, and, on a host that runs Chrome extensions,
 open the Chrome Web Store, paste a store link or id to install it, add a popular one in a click, pin or
 remove what is installed; the Rune app does not run them yet, so it has no Chrome tab there), Privacy (share anonymous

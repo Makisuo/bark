@@ -19,9 +19,22 @@ Rune shell, whose document hears only the named keys), and Escape, a press outsi
 focus close it. A menu taller than the window scrolls, and follows the row the keys reach.
 
 Dark Mode draws the site's pages dark, as Chrome's own dark mode for web contents does: Chromium darkens a
-light page's colours and images itself, and leaves a page that is dark already as it is. It is kept for the
-site (its host without `www.`, as a [boost](boosts.md) is) in `dark-sites.json` in the profile, so every tab
-of the site is drawn dark at once and stays so after a restart; the Private profile keeps it until it closes.
+light page's colours and images itself, and leaves a page that is dark already as it is. A site is in one of
+three states, and a press on the row moves it to the next:
+
+- **Auto** (a site never set, and the row says "Auto (on)" or "Auto (off)"): dark while macOS is in Dark
+  appearance and light in Light appearance, so the web follows the system as Bark's own theme can. Settings ▸
+  Appearance ▸ **Darken sites in Dark appearance** (on by default, `darkenInDarkAppearance` in `layout.json`)
+  turns that off, and then Auto is always light. Every page set to Auto is told again as the appearance or the
+  switch changes.
+- **On**: dark in both appearances.
+- **Off**: light in both appearances.
+
+From Auto, a press goes to the opposite of what Auto draws now (On in Light appearance, Off in Dark), then to
+the other, then back to Auto. On and Off are kept for the site (its host without `www.`, as a
+[boost](boosts.md) is) in `dark-sites.json` in the profile (`sites` for On, `light` for Off; a file from
+before Off reads as its sites On), so every tab of the site follows at once and stays so after a restart; the
+Private profile keeps them until it closes.
 It is Chromium's `Emulation.setAutoDarkModeOverride`, set through each page's DevTools session. A page is
 told before each load Bark sends it on (a new tab, a tab waking or restored, Peek, a Little Arc, a site
 moved from WebKit), so a dark site's first frame is dark; where the page goes by itself (a link, a redirect)

@@ -27,6 +27,7 @@ import {
 	type LiveFolder,
 	SIDEBAR_WIDTH,
 	SiteSearch,
+	type SiteDarkMode,
 } from "@bark/protocol"
 import { AGENT_CHOICE_FILE, AgentChoiceJson, agentControlOn } from "@bark/control/paths"
 import { Option, Schema } from "effect"
@@ -68,6 +69,8 @@ const LayoutJson = Schema.fromJsonString(
 		 * to Bark's own rather than losing the rest of the layout. Missing from a layout saved before: Bark's.
 		 */
 		appIcon: Schema.optionalKey(Schema.String),
+		/** Missing from a layout saved before the choice: sites set to Auto are darkened in Dark appearance. */
+		darkenInDarkAppearance: Schema.optionalKey(Schema.Boolean),
 	}),
 )
 const decodeLayout = Schema.decodeUnknownOption(LayoutJson)
@@ -123,6 +126,7 @@ export const savedLayout = {
 				searchSuggestions: "Ask" as const,
 				windowButtonsShown: true,
 				appIcon: DEFAULT_APP_ICON,
+				darkenInDarkAppearance: true,
 			}),
 			onSome: (layout) => ({
 				...layout,
@@ -146,6 +150,7 @@ export const savedLayout = {
 					layout.appIcon !== undefined && isAppIcon(layout.appIcon)
 						? layout.appIcon
 						: DEFAULT_APP_ICON,
+				darkenInDarkAppearance: layout.darkenInDarkAppearance ?? true,
 			}),
 		}),
 	readable: wholly(decodeLayout),
@@ -333,20 +338,42 @@ export const savedPinnedExtensions = {
 	write: (pinned: ReadonlySet<string>) => encodePinnedExtensions({ pinned: [...pinned] }),
 }
 
-const DarkSitesJson = Schema.fromJsonString(Schema.Struct({ sites: Schema.Array(Schema.String) }))
+const DarkSitesJson = Schema.fromJsonString(
+	Schema.Struct({
+		/** The sites set to Dark. */
+		sites: Schema.Array(Schema.String),
+		/** The sites set to Light. Missing from a file saved before a site could be: none. */
+		light: Schema.optionalKey(Schema.Array(Schema.String)),
+	}),
+)
 const decodeDarkSites = Schema.decodeUnknownOption(DarkSitesJson)
 const encodeDarkSites = Schema.encodeSync(DarkSitesJson)
 
+/** What a site is set to in its site controls, where it is not `Auto` (`SiteDarkMode`). */
+export type DarkSiteSetting = Exclude<SiteDarkMode, "Auto">
+
 /**
- * The sites a profile has drawn dark in the site controls (`AutoDarkMode`), each as `boostHostOf` names it.
- * A profile that never saved any, or whose file does not read, has none.
+ * The sites a profile has set to Dark or Light in the site controls (`AutoDarkMode`), each as `boostHostOf`
+ * names it; every other site is `Auto`. A profile that never saved any, or whose file does not read, has
+ * none. A site in both lists is Dark.
  */
 export const savedDarkSites = {
 	name: "dark-sites.json",
-	read: (text: string | undefined): ReadonlySet<string> =>
-		new Set(Option.match(decodeDarkSites(text), { onNone: () => [], onSome: ({ sites }) => sites })),
+	read: (text: string | undefined): ReadonlyMap<string, DarkSiteSetting> =>
+		Option.match(decodeDarkSites(text), {
+			onNone: () => new Map(),
+			onSome: ({ sites, light = [] }) =>
+				new Map<string, DarkSiteSetting>([
+					...light.map((site) => [site, "Light"] as const),
+					...sites.map((site) => [site, "Dark"] as const),
+				]),
+		}),
 	readable: wholly(decodeDarkSites),
-	write: (sites: ReadonlySet<string>) => encodeDarkSites({ sites: [...sites].toSorted() }),
+	write: (settings: ReadonlyMap<string, DarkSiteSetting>) => {
+		const set = (setting: DarkSiteSetting) =>
+			[...settings].flatMap(([site, each]) => (each === setting ? [site] : [])).toSorted()
+		return encodeDarkSites({ sites: set("Dark"), light: set("Light") })
+	},
 }
 
 const history = listOf(Schema.decodeUnknownOption(HistoryEntry))

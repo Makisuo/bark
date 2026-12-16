@@ -33,6 +33,7 @@ import {
 	Rect,
 	ShellCommand,
 	type Site,
+	type SiteDarkMode,
 	SITE_PERMISSIONS,
 	SitePermission,
 	supports,
@@ -220,6 +221,18 @@ const SETTING_LABELS = {
 	Block: "Blocked",
 } satisfies Record<PermissionSetting, string>
 
+/**
+ * What the Dark Mode row says of its site: On or Off where the site is set, and Auto, with what it draws
+ * now, where it follows the system's appearance (Settings ▸ Appearance ▸ Darken sites in Dark appearance).
+ */
+const darkModeLabel = (setting: SiteDarkMode, dark: boolean) =>
+	Match.value(setting).pipe(
+		Match.when("Dark", () => "On"),
+		Match.when("Light", () => "Off"),
+		Match.when("Auto", () => (dark ? "Auto (on)" : "Auto (off)")),
+		Match.exhaustive,
+	)
+
 const RowContent = (h: H, glyph: Glyph, title: string, state: string) => [
 	h.span.class("site-row-icon").children(Icon(h, glyph)),
 	h.span
@@ -286,7 +299,12 @@ const Settings = (h: H, site: Site, browser: BrowserState) =>
 				.attrs({ "aria-pressed": String(site.darkMode) })
 				.on("click", SiteControlsMessage.ClickedDarkMode())
 				.children(
-					RowContent(h, site.darkMode ? "moon" : "sun", "Dark Mode", site.darkMode ? "On" : "Off"),
+					RowContent(
+						h,
+						site.darkMode ? "moon" : "sun",
+						"Dark Mode",
+						darkModeLabel(site.darkModeSetting ?? "Auto", site.darkMode),
+					),
 				),
 		EngineRow(h, browser),
 		h.div.class("site-row", site.zoom !== 100 && "on").children(

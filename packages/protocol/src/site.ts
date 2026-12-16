@@ -317,6 +317,14 @@ export const SitePermissions = Schema.Struct({
 })
 export type SitePermissions = typeof SitePermissions.Type
 
+/**
+ * How a site is drawn by an engine that can draw it dark (`AutoDarkMode`): `Dark` and `Light` in every
+ * appearance, as chosen in its site controls, or `Auto`, dark while the system is in Dark appearance if
+ * Settings ▸ Appearance ▸ Darken sites in Dark appearance is on.
+ */
+export const SiteDarkMode = Schema.Literals(["Auto", "Dark", "Light"])
+export type SiteDarkMode = typeof SiteDarkMode.Type
+
 /** The active tab's site, as the site controls show it. */
 export const Site = Schema.Struct({
 	/** The origin permissions are kept for, or `null` for a page that has none (`about:blank`, a file). */
@@ -328,6 +336,8 @@ export const Site = Schema.Struct({
 	 * `null` for a page that cannot be: one with no site, or a page of an engine that cannot (WebKit's).
 	 */
 	darkMode: Schema.NullOr(Schema.Boolean),
+	/** What the site is set to (`SiteDarkMode`), or `null` where `darkMode` is. */
+	darkModeSetting: Schema.NullOr(SiteDarkMode),
 	/** The page's zoom in percent. */
 	zoom: Schema.Int,
 	/** The site a new boost would be for (`boostHostOf`), or `null` for a page that cannot be boosted. */

@@ -211,6 +211,46 @@ it("can hide and restore drawn window buttons but leaves system controls alone",
 		}),
 	))
 
+it("darkens sites in Dark appearance from Settings, where the engine can draw a site dark", () =>
+	runPlay(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mountOverlay
+			const settings = { ...testBrowser, overlay: { _tag: "Settings", section: "Appearance" } } as const
+			const darken = toggle("Darken sites in Dark appearance")
+			yield* shell.state(settings)
+			yield* play.expect(darken).toHaveAttribute("aria-checked", "true")
+			yield* play.click(darken)
+			yield* shell.state({ ...settings, darkenInDarkAppearance: false })
+			yield* play.expect(darken).toHaveAttribute("aria-checked", "false")
+			yield* play.click(darken)
+			expect(shell.sent).toEqual([
+				{ _tag: "SetDarkenInDarkAppearance", enabled: false },
+				{ _tag: "SetDarkenInDarkAppearance", enabled: true },
+			])
+			// WebKit alone draws no site dark.
+			yield* shell.state({ ...settings, unsupported: ["AutoDarkMode"] })
+			yield* play.expect(darken).toBeAbsent()
+		}),
+	))
+
+it("keeps Darken sites in Dark appearance off in the browser once it is turned off", () =>
+	withBrowserPlay(
+		({ play }, browser) =>
+			Effect.gen(function* () {
+				browser.runUserAction("ShowSettings", "Ui")
+				yield* publish
+				yield* play.click(tab("Appearance"))
+				const darken = toggle("Darken sites in Dark appearance")
+				yield* play.expect(darken).toHaveAttribute("aria-checked", "true")
+				yield* play.click(darken)
+				yield* publish
+				expect(browser.state().darkenInDarkAppearance).toBe(false)
+				yield* play.expect(darken).toHaveAttribute("aria-checked", "false")
+			}),
+		"Memory",
+		{ features: ["AutoDarkMode"] },
+	))
+
 it("uses the saved custom engine for an encoded palette search", () =>
 	withBrowserPlay(({ app, play }, browser) =>
 		Effect.gen(function* () {

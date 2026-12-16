@@ -125,16 +125,16 @@ it.each(["Memory", "Hybrid"] as const)(
 		),
 )
 
-it("draws a site dark from the site controls and keeps it for the site", () =>
+it("draws a site dark from the site controls and keeps it for the site, from Auto to On, Off and Auto again", () =>
 	runeFlow(
 		({ browser, click, overlay, capture }) =>
 			Effect.gen(function* () {
-				/** The Dark Mode row's label, which says whether it is on. */
-				const darkRow = (state: "On" | "Off") =>
+				/** The Dark Mode row's label, which says what the site is set to and whether it is drawn dark. */
+				const darkRow = (state: "On" | "Off" | "Auto (on)" | "Auto (off)") =>
 					waitForPatch(() => {
 						const labels = [...overlay.nodes.values()].map((node) => node.attrs.label ?? "")
 						const label = labels.find(
-							(each) => each.startsWith("Dark Mode") && each.includes(state),
+							(each) => each.startsWith("Dark Mode") && each.endsWith(state),
 						)
 						if (label === undefined)
 							throw new Error(
@@ -152,21 +152,59 @@ it("draws a site dark from the site controls and keeps it for the site", () =>
 						yield* waitForPatch(() => expect(browser.state().overlay?._tag).toBe("SiteControls"))
 					})
 				yield* open("https://reader.example/")
-				const off = yield* darkRow("Off")
-				capture("dark-mode-1-off")
-				yield* click(off)
+				// Set to nothing: Auto, which is light in Light appearance.
+				const auto = yield* darkRow("Auto (off)")
+				capture("dark-mode-1-auto")
+				yield* click(auto)
 				yield* waitForPatch(() => expect(browser.state().site?.darkMode).toBe(true))
 				yield* darkRow("On")
 				capture("dark-mode-2-on")
 				browser.run({ _tag: "CloseOverlay" })
 				yield* open("https://other.example/")
 				yield* waitForPatch(() => expect(browser.state().site?.darkMode).toBe(false))
-				yield* darkRow("Off")
+				yield* darkRow("Auto (off)")
 				capture("dark-mode-3-other-site")
 				browser.run({ _tag: "CloseOverlay" })
 				yield* open("https://reader.example/later")
 				yield* waitForPatch(() => expect(browser.state().site?.darkMode).toBe(true))
-				yield* darkRow("On")
+				// Then Off, which stays light in Dark appearance too, and back to Auto.
+				yield* click(yield* darkRow("On"))
+				yield* waitForPatch(() => expect(browser.state().site?.darkModeSetting).toBe("Light"))
+				const off = yield* darkRow("Off")
+				capture("dark-mode-4-off")
+				yield* click(off)
+				yield* waitForPatch(() => expect(browser.state().site?.darkModeSetting).toBe("Auto"))
+				yield* darkRow("Auto (off)")
+			}),
+		{ features: ["AutoDarkMode"] },
+	))
+
+it("turns off darkening sites in Dark appearance from Settings, and on again", () =>
+	runeFlow(
+		({ browser, action, click, overlay, capture }) =>
+			Effect.gen(function* () {
+				const label = "Darken sites in Dark appearance"
+				/** Waits until the switch is drawn `on`: its knob at the end (`settings-switch` in `Settings.ts`). */
+				const drawn = (on: boolean) =>
+					waitForPatch(() =>
+						expect(
+							[...overlay.nodes.values()].some(
+								(node) => node.attrs.label === label && (node.attrs.justify === "end") === on,
+							),
+						).toBe(true),
+					)
+				action("ShowSettings")
+				yield* click("Appearance")
+				yield* drawn(true)
+				expect(browser.state().darkenInDarkAppearance).toBe(true)
+				capture("dark-appearance-1-on")
+				yield* click(label)
+				yield* waitForPatch(() => expect(browser.state().darkenInDarkAppearance).toBe(false))
+				yield* drawn(false)
+				capture("dark-appearance-2-off")
+				yield* click(label)
+				yield* waitForPatch(() => expect(browser.state().darkenInDarkAppearance).toBe(true))
+				yield* drawn(true)
 			}),
 		{ features: ["AutoDarkMode"] },
 	))

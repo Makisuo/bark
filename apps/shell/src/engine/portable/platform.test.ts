@@ -25,6 +25,7 @@ import { openMenuLink } from "../../menu-link.ts"
 import { memoryEngine } from "./memory.ts"
 import { storeIdOf } from "../webkit/engine.ts"
 import { memoryBrowser, withBrowser } from "./test-browser.ts"
+import { systemAppearance } from "../../rune/Appearance.ts"
 import { Event } from "./transport.ts"
 import { makeView } from "./view.ts"
 
@@ -2280,6 +2281,84 @@ describe("What a portable host's page asks the browser", () => {
 				}),
 			{ features: ["AutoDarkMode"] },
 		))
+
+	it("draws a site set to Auto dark only in Dark appearance, unless Settings says not, and one set to Dark or Light as it is set", () => {
+		const system = systemAppearance()
+		system.report("Light")
+		const darkness = (memory: ReturnType<typeof memoryEngine>, page: Page) =>
+			memory.commands.filter((each) => each.op === "autoDark" && each.id === Number(page.id)).at(-1)
+		/** Waits until the host was last told `dark` of `page`. */
+		const toldOf = (memory: ReturnType<typeof memoryEngine>, page: Page, dark: boolean) =>
+			until(() => {
+				const last = darkness(memory, page)
+				return last !== undefined && "value" in last && last.value === dark
+			})
+		const site = (browser: Browser["Service"]) => browser.state().site
+		return withBrowser(
+			(browser, memory) =>
+				Effect.gen(function* () {
+					const other = yield* loadedTab(browser, "https://other.example/")
+					const reader = yield* loadedTab(browser, "https://reader.example/")
+					expect(site(browser)).toMatchObject({ darkMode: false, darkModeSetting: "Auto" })
+					expect(browser.state().darkenInDarkAppearance).toBe(true)
+					// The system goes dark: every site set to Auto with it.
+					system.report("Dark")
+					yield* toldOf(memory, reader.page, true)
+					yield* toldOf(memory, other.page, true)
+					expect(site(browser)).toMatchObject({ darkMode: true, darkModeSetting: "Auto" })
+					// Settings ▸ Appearance turns that off, and on again.
+					browser.run(ShellCommand.cases.SetDarkenInDarkAppearance.make({ enabled: false }))
+					expect(browser.state().darkenInDarkAppearance).toBe(false)
+					yield* toldOf(memory, reader.page, false)
+					yield* toldOf(memory, other.page, false)
+					browser.run(ShellCommand.cases.SetDarkenInDarkAppearance.make({ enabled: true }))
+					yield* toldOf(memory, reader.page, true)
+					// The row: from Auto (dark now) to Light, to Dark, and back to Auto.
+					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+					expect(site(browser)).toMatchObject({ darkMode: false, darkModeSetting: "Light" })
+					yield* toldOf(memory, reader.page, false)
+					expect(darkness(memory, other.page)).toMatchObject({ value: true })
+					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+					expect(site(browser)).toMatchObject({ darkMode: true, darkModeSetting: "Dark" })
+					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+					expect(site(browser)).toMatchObject({ darkMode: true, darkModeSetting: "Auto" })
+					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+					expect(site(browser)).toMatchObject({ darkModeSetting: "Dark" })
+					// A site set to Dark stays dark in Light appearance; one set to Auto does not.
+					system.report("Light")
+					yield* toldOf(memory, other.page, false)
+					expect(darkness(memory, reader.page)).toMatchObject({ value: true })
+					expect(site(browser)).toMatchObject({ darkMode: true, darkModeSetting: "Dark" })
+					// From Auto in Light appearance, the row goes to Dark first.
+					browser.select(other.id)
+					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+					expect(site(browser)).toMatchObject({ darkMode: true, darkModeSetting: "Dark" })
+					browser.run(ShellCommand.cases.ToggleSiteDarkMode.make({}))
+					expect(site(browser)).toMatchObject({ darkMode: false, darkModeSetting: "Light" })
+					// A site set to Light stays light in Dark appearance.
+					system.report("Dark")
+					yield* until(() => browser.state().site?.darkMode === false)
+					expect(darkness(memory, other.page)).toMatchObject({ value: false })
+					browser.run(ShellCommand.cases.SetDarkenInDarkAppearance.make({ enabled: false }))
+				}),
+			{
+				features: ["AutoDarkMode"],
+				desktop: { appearance: system.current, appearanceChanges: system.changes },
+				afterRestart: (browser, memory) =>
+					Effect.gen(function* () {
+						// The switch and both sites' settings are kept.
+						expect(browser.state().darkenInDarkAppearance).toBe(false)
+						const reader = yield* loadedTab(browser, "https://reader.example/again")
+						expect(site(browser)).toMatchObject({ darkMode: true, darkModeSetting: "Dark" })
+						expect(darkness(memory, reader.page)).toMatchObject({ value: true })
+						const other = yield* loadedTab(browser, "https://other.example/again")
+						expect(site(browser)).toMatchObject({ darkMode: false, darkModeSetting: "Light" })
+						expect(darkness(memory, other.page)).toMatchObject({ value: false })
+					}),
+			},
+		)
+	})
 
 	it("offers no dark mode on an engine that cannot draw a page dark", () =>
 		withBrowser((browser, memory) =>

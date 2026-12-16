@@ -305,6 +305,11 @@ export const BrowserState = Schema.Struct({
 	keyBindings: KeyBindings,
 	/** The action whose new keys Settings ▸ Shortcuts is listening for, or `null`. */
 	recordingShortcut: Schema.NullOr(ActionId),
+	/**
+	 * Whether a site set to `Auto` in its site controls is drawn dark while the system is in Dark appearance
+	 * (Settings ▸ Appearance), on an engine that can (`AutoDarkMode`).
+	 */
+	darkenInDarkAppearance: Schema.Boolean,
 })
 export type BrowserState = typeof BrowserState.Type
 

@@ -157,7 +157,10 @@ export const ShellCommand = Schema.TaggedUnion({
 	/** Answers the question `id` whether to open a page in WebKit; the shell drops an answer to one gone. */
 	AnswerEnginePrompt: { id: EnginePromptId, answer: EnginePromptAnswer },
 	ToggleSiteMuted: {},
-	/** Draws the active tab's site dark, or as it draws itself again, in every tab of the profile. */
+	/**
+	 * Sets the active tab's site to the next of `SiteDarkMode`, in every page of the profile: from `Auto` to
+	 * the opposite of what `Auto` draws now, then the other, then `Auto` again.
+	 */
 	ToggleSiteDarkMode: {},
 	/** Mutes the tab, or lets it be heard again: its row's speaker, and the media player's. */
 	ToggleTabMuted: { id: TabId },
@@ -377,6 +380,8 @@ export const ShellCommand = Schema.TaggedUnion({
 	SetConfirmQuit: { confirm: Schema.Boolean },
 	/** How eagerly background tabs sleep to free memory. */
 	SetMemorySaver: { mode: MemorySaver },
+	/** Whether a site set to `Auto` is drawn dark while the system is in Dark appearance. */
+	SetDarkenInDarkAppearance: { enabled: Schema.Boolean },
 	/** Whether to include beta releases in update checks. */
 	SetBetaUpdates: { enabled: Schema.Boolean },
 	/** Off macOS, whether the sidebar draws the window's minimize, maximize and close. */

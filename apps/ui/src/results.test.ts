@@ -127,6 +127,7 @@ const browser: BrowserState = {
 	appIcon: "Default",
 	keyBindings: { keys: {}, priorities: {} },
 	recordingShortcut: null,
+	darkenInDarkAppearance: true,
 }
 
 const archived = (id: string, title: string, url: string): ArchivedTab => ({

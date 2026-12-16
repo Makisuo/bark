@@ -28,7 +28,7 @@ import { savedBoosts } from "./boosts.ts"
 import type { HostWindow, Page, PageHistory, Session, View } from "@bark/engine"
 import type { Decision } from "./permissions.ts"
 import type { BrowserAction, SidebarState } from "@bark/browser-state"
-import { savedDarkSites, savedLiveFolders, savedPinnedExtensions } from "./saved.ts"
+import { type DarkSiteSetting, savedDarkSites, savedLiveFolders, savedPinnedExtensions } from "./saved.ts"
 import type { Pin } from "./pinned-page.ts"
 import { noSiteEngines, type SiteEngines } from "./site-engines.ts"
 
@@ -75,8 +75,8 @@ export interface Profile extends SidebarState {
 	 * own `site-engines.json`. The Private profile's are its own and in memory only.
 	 */
 	siteEngines: SiteEngines
-	/** The sites whose pages the engine draws dark (`savedDarkSites`). */
-	darkSites: ReadonlySet<string>
+	/** The sites set to Dark or Light in their site controls (`savedDarkSites`); every other one is Auto. */
+	darkSites: ReadonlyMap<string, DarkSiteSetting>
 	/** Its live folders, above its Pinned tabs, in the sidebar's order. */
 	liveFolders: Array<Omit<LiveFolder, "profile">>
 	/** The pages it visited, newest first, saved to `history.json`. */
@@ -118,7 +118,7 @@ export interface SavedProfile {
 	readonly mods: ReadonlyArray<SavedMod>
 	readonly boosts: ReadonlyArray<Boost>
 	readonly siteEngines: SiteEngines
-	readonly darkSites: ReadonlySet<string>
+	readonly darkSites: ReadonlyMap<string, DarkSiteSetting>
 }
 
 /** What the Private profile starts with: nothing. */
@@ -129,7 +129,7 @@ export const NOTHING_SAVED: SavedProfile = {
 	history: [],
 	palette: EMPTY_PALETTE_MEMORY,
 	boosts: [],
-	darkSites: new Set(),
+	darkSites: new Map(),
 	mods: [],
 	siteEngines: noSiteEngines,
 }

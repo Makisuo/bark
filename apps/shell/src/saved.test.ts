@@ -31,6 +31,7 @@ describe("savedLayout", () => {
 			searchSuggestions: "Ask",
 			windowButtonsShown: true,
 			appIcon: "Default",
+			darkenInDarkAppearance: true,
 		}
 		expect(savedLayout.read(undefined)).toEqual(first)
 		expect(savedLayout.read(undefined, "Unified").addressBar).toBe("Unified")
@@ -54,6 +55,7 @@ describe("savedLayout", () => {
 			searchSuggestions: "On",
 			windowButtonsShown: false,
 			appIcon: "GoldOnyx",
+			darkenInDarkAppearance: false,
 		} as const
 		expect(savedLayout.read(savedLayout.write(layout))).toEqual(layout)
 		const unified = { ...layout, addressBar: "Unified" } as const
@@ -326,11 +328,21 @@ describe("savedPinnedExtensions", () => {
 })
 
 describe("savedDarkSites", () => {
-	it("reads back the sites, and a missing or unreadable file as none", () => {
-		const sites = new Set(["reader.example", "news.example"])
-		expect(savedDarkSites.read(savedDarkSites.write(sites))).toEqual(sites)
-		expect(savedDarkSites.read(undefined)).toEqual(new Set())
-		expect(savedDarkSites.read("{ not json")).toEqual(new Set())
+	it("reads back the sites set to Dark and to Light, and a missing or unreadable file as none", () => {
+		const sites = new Map([
+			["reader.example", "Dark"],
+			["news.example", "Light"],
+			["docs.example", "Dark"],
+		] as const)
+		expect(savedDarkSites.read(savedDarkSites.write(sites))).toEqual(new Map(sites))
+		expect(savedDarkSites.read(undefined)).toEqual(new Map())
+		expect(savedDarkSites.read("{ not json")).toEqual(new Map())
+	})
+
+	it("reads a file saved before a site could be set to Light as its sites set to Dark", () => {
+		expect(savedDarkSites.read('{"sites":["reader.example"]}')).toEqual(
+			new Map([["reader.example", "Dark"]]),
+		)
 	})
 })
 
