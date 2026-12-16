@@ -8,8 +8,9 @@ import { Locator } from "@effect/ui/testing"
 import { Effect, Exit } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
+import { FOLDER_DRAG } from "./app/def.ts"
 import { TAB_DRAG } from "./SplitDrop.ts"
-import { publish, withBrowserPlay } from "./test-browser-play.ts"
+import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 // The profile's name at the top of its pane, not its button in the bottom bar.
@@ -18,7 +19,7 @@ const header = Locator.inside(Locator.attr("class", "profile-pane active"), butt
 const clickHeader = (app: { readonly click: (at: typeof header) => Effect.Effect<void, unknown> }) =>
 	Effect.gen(function* () {
 		yield* app.click(header)
-		yield* TestClock.adjust("300 millis")
+		yield* TestClock.adjust("500 millis")
 		yield* publish
 	})
 const collapsedOf = (browser: {
@@ -247,5 +248,131 @@ it("keeps the open pinned tab's split whole under a collapsed name", () =>
 			yield* app.expect(button(/^left\.example/)).toExist()
 			yield* app.expect(button(/^right\.example/)).toExist()
 			yield* app.expect(button(/^other\.example/)).toBeAbsent()
+		}),
+	))
+
+it("renames on a slow double-click, the second click 350 ms after the first, without folding Pinned", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			browser.openTab("https://docs.example/", true, "Pinned")
+			yield* publish
+			// Rune pairs clicks up to half a second apart, as macOS does.
+			yield* app.click(header)
+			yield* TestClock.adjust("350 millis")
+			yield* publish
+			expect(collapsedOf(browser)).toBe(false)
+			yield* app.click(header)
+			yield* app.fire(header, "dblclick", { x: 40, y: 90 })
+			yield* TestClock.adjust("1 second")
+			yield* publish
+			expect(browser.state().overlay?._tag).toBe("EditProfile")
+			expect(collapsedOf(browser)).toBe(false)
+		}),
+	))
+
+it("folds nothing under the editor on a triple-click", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			browser.openTab("https://docs.example/", true, "Pinned")
+			yield* publish
+			yield* app.click(header)
+			yield* app.click(header)
+			yield* app.fire(header, "dblclick", { x: 40, y: 90 })
+			yield* app.click(header)
+			yield* TestClock.adjust("1 second")
+			yield* publish
+			expect(browser.state().overlay?._tag).toBe("EditProfile")
+			expect(collapsedOf(browser)).toBe(false)
+		}),
+	))
+
+it("folds Pinned at once from Return, and back on a second Return, and renames from F2 or ⌘Return", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			browser.openTab("https://docs.example/", true, "Pinned")
+			yield* publish
+			yield* app.expect(header).toHaveAttribute("aria-keyshortcuts", "F2 Meta+Enter")
+			yield* app.keydown(header, "Enter")
+			yield* publish
+			expect(collapsedOf(browser)).toBe(true)
+			yield* app.keydown(header, "Enter")
+			yield* publish
+			expect(collapsedOf(browser)).toBe(false)
+			yield* app.keydown(header, "F2")
+			yield* publish
+			expect(browser.state().overlay?._tag).toBe("EditProfile")
+			browser.run({ _tag: "CloseOverlay" })
+			yield* publish
+			yield* app.keydown(header, "Enter", { meta: true })
+			yield* publish
+			expect(browser.state().overlay?._tag).toBe("EditProfile")
+			expect(collapsedOf(browser)).toBe(false)
+		}),
+	))
+
+it("renames from Return on a name with nothing pinned", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			yield* publish
+			yield* app.keydown(header, "Enter")
+			yield* publish
+			expect(browser.state().overlay?._tag).toBe("EditProfile")
+			expect(collapsedOf(browser)).toBe(false)
+		}),
+	))
+
+it("folds only the profile it is asked of, and never the Private profile", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			browser.openTab("https://docs.example/", true, "Pinned")
+			yield* publish
+			const personal = browser.state().profiles[0]!.id
+			browser.runUserAction("NewProfile", "Ui")
+			yield* publishUntil("second profile", () => browser.state().profiles.length === 2)
+			const work = browser.state().profiles.find((each) => each.id !== personal && !each.private)!.id
+			browser.openTab("https://work.example/", true, "Pinned")
+			yield* publish
+			browser.run({ _tag: "TogglePinnedCollapsed", id: work })
+			yield* publish
+			const folded = (id: typeof work) => browser.state().profiles.find((each) => each.id === id)
+			expect(folded(work)?.pinnedCollapsed).toBe(true)
+			expect(folded(personal)?.pinnedCollapsed).toBe(false)
+
+			browser.runUserAction("NewPrivateProfile", "Ui")
+			yield* publishUntil("private profile", () =>
+				browser.state().profiles.some((each) => each.private),
+			)
+			const secret = browser.state().profiles.find((each) => each.private)!
+			browser.openTab("https://private.example/", true, "Pinned")
+			yield* publish
+			browser.run({ _tag: "TogglePinnedCollapsed", id: secret.id })
+			yield* publish
+			expect(folded(secret.id)?.pinnedCollapsed).toBe(false)
+			yield* app.expect(header).toBeAbsent()
+		}),
+	))
+
+it("pins a Favorite dropped on the collapsed name, and refuses a folder there", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const pinned = browser.openTab("https://docs.example/", true, "Pinned")
+			const favorite = browser.openTab("https://mail.example/", false, "Favorite")
+			yield* publish
+			yield* clickHeader(app)
+			expect(collapsedOf(browser)).toBe(true)
+			yield* app.fire(Locator.attr("data-tab", favorite), "dragstart")
+			yield* publish
+			yield* app.drop(header, { data: { [TAB_DRAG]: favorite } })
+			yield* publish
+			expect(
+				browser
+					.state()
+					.tabs.filter((tab) => tab.zone === "Pinned")
+					.map(({ id }) => id),
+			).toEqual([pinned, favorite])
+			expect(collapsedOf(browser)).toBe(true)
+			// A folder has nothing to gain on a collapsed name.
+			const refused = yield* Effect.exit(app.drop(header, { data: { [FOLDER_DRAG]: "folder" } }))
+			expect(Exit.isFailure(refused) && String(refused.cause)).toContain("accepts")
 		}),
 	))

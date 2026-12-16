@@ -55,6 +55,9 @@ export const AppMessage = UiSchema.TaggedEnum({
 	ClickedProfileHeader: { id: ProfileId },
 	DoubleClickedProfileName: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
 	CompletedHeaderClick: {},
+	PressedEnterOnProfileHeader: { id: ProfileId },
+	PressedRenameOnProfileHeader: { id: ProfileId },
+	CompletedMeasureProfileHeader: { id: ProfileId, anchor: Schema.NullOr(Rect) },
 	SwipedToProfile: { id: ProfileId },
 	/** A mouse wheel turned sideways, or with Shift, over the sidebar went past a line (`space-switch.ts`). */
 	TurnedWheelToProfile: { id: ProfileId },
@@ -139,6 +142,8 @@ export type AppMessage = typeof AppMessage.Type
 export const SiteControlsButton = Html.ref("App.siteControls", "button")
 
 export const NewMenuButton = Html.ref("App.newMenu", "button")
+/** A profile's name above its Pinned tabs, which the name and icon editor stands beside. */
+export const profileHeaderButton = (id: string) => Html.ref(`App.profileHeader.${id}`, "button")
 
 /**
  * The unified top bar's menus, each opened under its own button, and the one button for all of them. A ref
@@ -224,10 +229,11 @@ export const AppModel = Schema.Struct({
 	/** The profile's icon a dragged tab is over, which lights to say a drop there moves it. */
 	dropProfile: Schema.NullOr(ProfileId),
 	/**
-	 * The profile whose header was clicked once a moment ago: it folds Pinned once no second click makes the
-	 * click a double-click, which renames it instead.
+	 * The profile whose header was clicked a moment ago. A lone click (`quiet` false) folds Pinned once no
+	 * second click has made it a double-click; after a second click or a double-click (`quiet` true) more
+	 * clicks are ignored for as long, so a triple-click does not fold Pinned under the name editor.
 	 */
-	headerClick: Schema.NullOr(ProfileId),
+	headerClick: Schema.NullOr(Schema.Struct({ id: ProfileId, quiet: Schema.Boolean })),
 })
 
 export type AppModel = typeof AppModel.Type

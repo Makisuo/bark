@@ -78,6 +78,7 @@ import {
 	FolderNameInput,
 	type H,
 	NewMenuButton,
+	profileHeaderButton,
 	pinnedExtensionButton,
 	SiteControlsButton,
 	TabNameInput,
@@ -169,8 +170,12 @@ class WaitAtSidebarEdge extends Command.Service<WaitAtSidebarEdge>()("tabs/WaitA
 	)
 }
 
-/** How long a click on a profile's header waits for a second one, which makes it a double-click. */
-const DOUBLE_CLICK_MS = 300
+/**
+ * How long a click on a profile's header waits for a second one, which makes it a double-click: the
+ * interval Rune pairs clicks within (its runtime's `double_click_interval`, 0.5 s, as macOS's default), so
+ * no double-click the host reports is taken for a click first.
+ */
+const DOUBLE_CLICK_MS = 500
 
 /** Waits out a double-click on a profile's header (`DOUBLE_CLICK_MS`). */
 class WaitForDoubleClick extends Command.Service<WaitForDoubleClick>()("profile/WaitForDoubleClick", {
@@ -536,6 +541,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 						)
 				: h.button
 						.key("header")
+						.ref(profileHeaderButton(profile.id))
 						.class(
 							"profile-header",
 							collapsed && "collapsed",
@@ -557,17 +563,34 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 						.attrs({
 							title:
 								pinnedRows.length === 0
-									? `Double-click to rename ${profile.name}`
+									? `Double-click or press F2 to rename ${profile.name}`
 									: collapsed
 										? "Show Pinned Tabs"
 										: "Collapse Pinned Tabs",
 							"aria-expanded": pinnedRows.length === 0 ? undefined : String(!collapsed),
+							"aria-keyshortcuts": "F2 Meta+Enter",
 						})
 						// With nothing pinned there is nothing to fold; a double-click still renames.
 						.on("click", () =>
 							pinnedRows.length > 0
 								? AppMessage.ClickedProfileHeader({ id: profile.id })
 								: undefined,
+						)
+						// From the keyboard nothing waits for a second press: Return or Space folds Pinned at
+						// once (or, with nothing pinned, renames), and F2 or ⌘Return renames.
+						.on(
+							"keydown",
+							({ key, meta, ctrl, alt, shift, composing }) =>
+								composing || ctrl || alt || shift
+									? undefined
+									: key === "F2" || (meta && key === "Enter")
+										? AppMessage.PressedRenameOnProfileHeader({ id: profile.id })
+										: !meta && (key === "Enter" || key === " ")
+											? pinnedRows.length > 0
+												? AppMessage.PressedEnterOnProfileHeader({ id: profile.id })
+												: AppMessage.PressedRenameOnProfileHeader({ id: profile.id })
+											: undefined,
+							{ preventDefault: true },
 						)
 						.on("dblclick", ({ x, y }) =>
 							AppMessage.DoubleClickedProfileName({ id: profile.id, x, y }),
@@ -1105,19 +1128,43 @@ const AppNoDeps = AppDef.make({
 			anchor === null ? $.model : $.run(send(ShellCommand.cases.ShowNewMenu.make({ anchor }))),
 		// As a click on a space's name in Arc: its Pinned section folds away under it, or shows again.
 		// It waits out a double-click first, so a double-click renames without folding Pinned on the way.
-		ClickedProfileHeader: ($, { id }) =>
-			$.model.headerClick === id
-				? $.evolve({ headerClick: null })
-				: $.evolve({ headerClick: id }).run(WaitForDoubleClick.make({})),
-		CompletedHeaderClick: ($) =>
-			$.model.headerClick === null
-				? $.model
-				: $.evolve({ headerClick: null }).run(
-						send(ShellCommand.cases.TogglePinnedCollapsed.make({ id: $.model.headerClick })),
-					),
+		ClickedProfileHeader: ($, { id }) => {
+			const last = $.model.headerClick
+			if (last?.quiet) return $.model
+			// A second click is a double-click's: nothing folds, and the clicks after it are let go.
+			if (last?.id === id) return $.evolve({ headerClick: { id, quiet: true } })
+			return $.evolve({ headerClick: { id, quiet: false } }).run(WaitForDoubleClick.make({}))
+		},
+		CompletedHeaderClick: ($) => {
+			const last = $.model.headerClick
+			if (last === null) return $.model
+			const settled = $.evolve({ headerClick: null })
+			return last.quiet
+				? settled
+				: settled.run(send(ShellCommand.cases.TogglePinnedCollapsed.make({ id: last.id })))
+		},
 		DoubleClickedProfileName: ($, { id, x, y }) =>
-			$.evolve({ headerClick: null }).run(
-				send(ShellCommand.cases.EditProfile.make({ id, x: Math.round(x), y: Math.round(y) })),
+			$.evolve({ headerClick: { id, quiet: true } })
+				.run(WaitForDoubleClick.make({}))
+				.run(send(ShellCommand.cases.EditProfile.make({ id, x: Math.round(x), y: Math.round(y) }))),
+		PressedEnterOnProfileHeader: ($, { id }) =>
+			$.evolve({ headerClick: null }).run(send(ShellCommand.cases.TogglePinnedCollapsed.make({ id }))),
+		// The editor stands beside the name, so the shell is told where the name is.
+		PressedRenameOnProfileHeader: ($, { id }) =>
+			$.run(
+				HtmlCommand.measure(profileHeaderButton(id), (rect) =>
+					AppMessage.CompletedMeasureProfileHeader({ id, anchor: anchorOf(rect) }),
+				),
+			),
+		CompletedMeasureProfileHeader: ($, { id, anchor }) =>
+			$.run(
+				send(
+					ShellCommand.cases.EditProfile.make({
+						id,
+						x: Math.round(anchor === null ? 0 : anchor.x + anchor.width / 2),
+						y: Math.round(anchor === null ? 0 : anchor.y + anchor.height),
+					}),
+				),
 			),
 		RightClickedProfile: ($, { id, x, y }) =>
 			$.run(send(ShellCommand.cases.ShowProfileMenu.make({ id, x: Math.round(x), y: Math.round(y) }))),
