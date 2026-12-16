@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { BUNDLED_DOMAINS } from "./bundled-list.ts"
 import { mergeLists, parseFilterList, ruleCount, verdictOf } from "./filters.ts"
+import { blockingScript } from "./page-script.ts"
 
 const page = "https://news.example/article"
 
@@ -116,5 +117,55 @@ describe("filter lists", () => {
 		expect(lines).toHaveLength(bundled.blocked.size)
 		expect(lines.every((each) => bundled.blocked.has(each))).toBe(true)
 		expect(bundled.allowed.size + bundled.hidden.length + bundled.scriptlets.size).toBe(0)
+	})
+
+	it("reads `!#if` blocks as uBlock Origin does on Chromium, with `!#else`, `!` and `&&`", () => {
+		const list = parseFilterList(
+			[
+				"!#if env_firefox",
+				"firefox.example",
+				"!#else",
+				"chromium.example",
+				"!#endif",
+				"!#if !env_chromium",
+				"not-chromium.example",
+				"!#endif",
+				"!#if env_chromium && env_mobile",
+				"mobile.example",
+				"!#endif",
+				"!#if env_chromium && !env_mobile",
+				"desktop.example",
+				"!#if env_safari",
+				"nested-safari.example",
+				"!#endif",
+				"!#endif",
+				"!#if (env_firefox || env_chromium)",
+				"either.example",
+				"!#endif",
+			].join("\n"),
+		)
+		expect([...list.blocked].sort()).toEqual(["chromium.example", "desktop.example", "either.example"])
+	})
+
+	it("takes a hosts file's `##` headings for comments, and a generic `#@#` for every site", () => {
+		const list = parseFilterList(["## Ads", "#### ####", "##.ad", "#@#.ad", "##.banner"].join("\n"))
+		expect(list.hidden).toEqual([".ad", ".banner"])
+		expect(list.shownOn.get("*")).toEqual([".ad"])
+		const script = blockingScript(list, [])
+		expect(script).toContain('"g":[".banner"]')
+		expect(script).not.toContain('"g":[".ad"')
+	})
+
+	it("keeps `:style` and `:xpath` rules for the page script", () => {
+		const list = parseFilterList(
+			[
+				"site.example##body:style(overflow: auto !important)",
+				'site.example##:xpath(//div[@id="ad"])',
+			].join("\n"),
+		)
+		expect(list.procedural.get("site.example")).toEqual([
+			"body:style(overflow: auto !important)",
+			':xpath(//div[@id="ad"])',
+		])
 	})
 })

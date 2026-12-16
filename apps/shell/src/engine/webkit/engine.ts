@@ -6,7 +6,7 @@
 import type { ContentRules } from "@bark/engine"
 import type { PageTransportDefinition } from "../portable/transport.ts"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { EngineHooks } from "../portable/platform.ts"
 import { webKitLists } from "../../blocking/webkit-rules.ts"
@@ -64,11 +64,17 @@ const webKitContentRules = (rules: ContentRules, root: string) => {
 			const path = join(folder, `${id}.json`)
 			if (!existsSync(path)) {
 				mkdirSync(folder, { recursive: true })
-				writeFileSync(path, json)
+				// Whole or not at all: a file cut short by a crash would be read as the list from then on.
+				writeFileSync(`${path}.part`, json)
+				renameSync(`${path}.part`, path)
 			}
 			return { id, path }
 		},
 	)
+	// The files of lists no longer given go, as WebKit's compiled copies of them do (`Pages.swift`).
+	const kept = new Set(lists.map(({ path }) => path))
+	for (const name of existsSync(folder) ? readdirSync(folder) : [])
+		if (!kept.has(join(folder, name))) rmSync(join(folder, name), { force: true })
 	return { lists, paused: rules.paused, script: rules.script }
 }
 

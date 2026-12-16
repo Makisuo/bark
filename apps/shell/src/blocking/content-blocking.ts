@@ -7,8 +7,8 @@
 import { type ContentRules, Engine } from "@bark/engine"
 import { Desktop } from "@bark/engine/desktop"
 import type { ContentBlocking as ContentBlockingState } from "@bark/protocol"
-import { Clock, Context, Effect, Layer, Option, PubSub, Schedule, Schema, Stream } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
+import { Clock, Context, Effect, Layer, Option, PubSub, Schema, Semaphore, Stream } from "effect"
+import { FetchHttpClient, HttpClient } from "effect/http"
 import { join } from "node:path"
 import { wholly } from "../recovery.ts"
 import { Storage } from "../storage.ts"
@@ -28,6 +28,35 @@ const BLOCKING_ON_BY_DEFAULT = true
  * this machine, so the run checks blocking without the network (`engine/trial/pages.ts`).
  */
 export const TRIAL_TRACKER = "bark-tracker.localhost"
+
+/** The site of the smoke run's blocking page, which the rules below apply to and nothing else. */
+export const TRIAL_SITE = "bark-blocking.localhost"
+
+/**
+ * Rules the smoke run adds for its blocking page, one of each kind the page script applies, so each engine
+ * runs them in a real page (`checkContentBlocking`).
+ */
+const TRIAL_RULES = [
+	"##.bark-everywhere",
+	"#@#.bark-everywhere",
+	...[
+		"##.bark-ad",
+		"##.bark-kept",
+		"#@#.bark-kept",
+		"##+js(set-constant, barkFlag.on, false)",
+		"##+js(json-prune, ad)",
+		"##+js(json-prune, tracker)",
+		"##+js(no-setTimeout-if, !/keep/)",
+		"##.bark-card:has-text(Sponsored)",
+		"##.bark-wide:style(width: 7px !important)",
+		'##:xpath(//p[@id="bark-x"])',
+	].map((rule) => TRIAL_SITE + rule),
+	"!#if env_firefox",
+	`${TRIAL_SITE}##.bark-firefox`,
+	"!#else",
+	`${TRIAL_SITE}##.bark-else`,
+	"!#endif",
+].join("\n")
 
 const SettingsJson = Schema.fromJsonString(
 	Schema.Struct({
@@ -97,14 +126,18 @@ export const blockingHostOf = (url: string): string | null => {
  * needs none of the filter parser.
  */
 let bundledRead: FilterList | undefined
-const bundledList = () =>
-	(bundledRead ??= {
+const bundledList = () => {
+	if (bundledRead !== undefined) return bundledRead
+	const domains: FilterList = {
 		...EMPTY_LIST,
-		blocked: new Set([
-			...BUNDLED_DOMAINS.split("\n").filter((each) => each !== ""),
-			...(process.env.BARK_TRIAL_SMOKE === "1" ? [TRIAL_TRACKER] : []),
-		]),
-	})
+		blocked: new Set(BUNDLED_DOMAINS.split("\n").filter((each) => each !== "")),
+	}
+	bundledRead =
+		process.env.BARK_TRIAL_SMOKE === "1"
+			? mergeLists([domains, parseFilterList(`${TRIAL_TRACKER}\n${TRIAL_RULES}`)])
+			: domains
+	return bundledRead
+}
 
 export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/ContentBlocking", {
 	make: Effect.gen(function* () {
@@ -162,6 +195,8 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 				return keep(next)
 			})
 
+		/** One download at a time: each reads and writes the settings as the last one left them. */
+		const downloading = yield* Semaphore.make(1)
 		/** Downloads the lists, each keeping its copy before when it cannot be downloaded. */
 		const download = (ids: ReadonlyArray<string>) =>
 			Effect.gen(function* () {
@@ -169,24 +204,28 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 				updating = true
 				PubSub.publishUnsafe(changed, undefined)
 				yield* storage.makeDirectory(join(folder, "lists"))
-				const fetched = { ...settings.fetched }
-				const failed = new Set(settings.failed ?? [])
 				for (const id of ids) {
 					const subscription = BLOCKING_SUBSCRIPTIONS.find((each) => each.id === id)
 					if (subscription === undefined) continue
 					const text = yield* lists.fetch(subscription.url)
 					// A list turned off while it downloaded is not kept.
 					if (!settings.lists.includes(id)) continue
+					const failed = new Set(settings.failed ?? [])
 					if (Option.isNone(text)) {
 						failed.add(id)
+						yield* keep({ ...settings, failed: [...failed] })
 						continue
 					}
 					yield* storage.write(listFile(id), text.value)
 					copies.set(id, parseFilterList(text.value))
-					fetched[id] = yield* Clock.currentTimeMillis
 					failed.delete(id)
+					const now = yield* Clock.currentTimeMillis
+					yield* keep({
+						...settings,
+						fetched: { ...settings.fetched, [id]: now },
+						failed: [...failed],
+					})
 				}
-				yield* keep({ ...settings, fetched, failed: [...failed] })
 				remerge()
 			}).pipe(
 				Effect.ensuring(
@@ -195,21 +234,31 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 						apply()
 					}),
 				),
+				downloading.withPermits(1),
 			)
 
+		/** The lists due now, while blocking is on: none are downloaded while it is off. */
 		const due = (when: "Launch" | "Running") =>
 			Effect.flatMap(Clock.currentTimeMillis, (now) =>
-				download(
-					dueSubscriptions(settings.lists, new Map(Object.entries(settings.fetched)), now, when),
-				),
+				enabled()
+					? download(
+							dueSubscriptions(
+								settings.lists,
+								new Map(Object.entries(settings.fetched)),
+								now,
+								when,
+							),
+						)
+					: Effect.void,
 			)
 
-		// What every page runs from the start, then the lists that are due, now and every few hours.
+		// What every page runs from the start, then the lists that are due ten seconds after launch, and
+		// every few hours after that.
 		apply()
 		yield* Effect.forkScoped(
 			due("Launch").pipe(
-				Effect.andThen(Effect.repeat(due("Running"), Schedule.spaced(CHECK_EVERY))),
 				Effect.delay("10 seconds"),
+				Effect.andThen(Effect.forever(due("Running").pipe(Effect.delay(CHECK_EVERY)))),
 			),
 		)
 

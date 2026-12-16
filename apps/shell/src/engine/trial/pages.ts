@@ -5,7 +5,15 @@ import { type AddressBarPlace, CONTENT_INSET, type Rect, ShellCommand } from "@b
 import { Browser } from "../../browser.ts"
 import { POPUP_GAP } from "../../extension-popup.ts"
 import { POPUP_CHECK_EXTENSION, POPUP_CHECK_SIZE } from "./extension-fixture.ts"
-import { CHECK_BLOCKING, CHECK_COOKIES, CHECK_LINK, CHECK_SIGN_IN, CHECK_SLOW, CHECK_WIDEVINE } from "./check.ts"
+import {
+	BLOCKING_PAGE_RESULTS,
+	CHECK_BLOCKING,
+	CHECK_COOKIES,
+	CHECK_LINK,
+	CHECK_SIGN_IN,
+	CHECK_SLOW,
+	CHECK_WIDEVINE,
+} from "./check.ts"
 import { SMOKE_SIGN_IN } from "./electron-fixture.ts"
 
 /**
@@ -951,7 +959,10 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 			Effect.timeout("10 seconds"),
 			Effect.tapError(() => Effect.sync(() => console.error("Timed out waiting for", what))),
 		)
-	const url = new URL(CHECK_BLOCKING.page, page.url()).href
+	// On a site of its own, which the smoke run's page rules name (`TRIAL_SITE`) and no other check is on.
+	const address = new URL(CHECK_BLOCKING.page, page.url())
+	address.hostname = CHECK_BLOCKING.host
+	const url = address.href
 	const id = browser.openTab(url, true, "Today")
 	yield* until("the blocking page", () => {
 		const made = browser.contentsOf(id)
@@ -969,27 +980,54 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 			Effect.timeout("10 seconds"),
 			Effect.tapError(() => Effect.sync(() => console.error("Timed out waiting for", what))),
 		)
+	/**
+	 * What the page's elements and scripts came to (`BLOCKING_PAGE_RESULTS`), against what `when` expects.
+	 * A new Chromium page's first document runs the script only once it has started (`install_blocking`),
+	 * after the page's own first calls: there, what scriptlets do to those is not asked (`timed`).
+	 */
+	const pageIs = (when: keyof typeof BLOCKING_PAGE_RESULTS, timed = true) =>
+		Effect.gen(function* () {
+			const said = yield* blocking.run("window.barkPage").pipe(
+				Effect.repeat({ schedule: Schedule.spaced(50), until: (each) => typeof each === "string" }),
+				Effect.timeout("10 seconds"),
+				Effect.tapError(() =>
+					Effect.sync(() => console.error("Timed out waiting for the page's rules")),
+				),
+			)
+			const untimed = (key: string, value: unknown) =>
+				timed || (key !== "parsed" && key !== "other") ? value : undefined
+			const got = JSON.stringify(JSON.parse(String(said)), untimed)
+			const expected = JSON.stringify(BLOCKING_PAGE_RESULTS[when], untimed)
+			if (got !== expected)
+				return yield* Effect.die(
+					`With blocking ${when}, the page's rules came to ${String(said)}, not ${expected}`,
+				)
+		})
 	const site = () => browser.state().site?.blocking
 	if ((yield* tracker("the blocked tracker")) !== "failed")
 		return yield* Effect.die("The tracker loaded with blocking on")
+	yield* pageIs("On", false)
+	console.log("Hiding, scriptlets and procedural rules applied to the page")
 	if (site()?.counted === true) yield* until("the count", () => (site()?.blocked ?? 0) >= 1)
 	console.log("The tracker was blocked, and the site's controls say", JSON.stringify(site()))
 
 	// The page's document before the toggle is marked, so only the reloaded page's answer counts.
 	const toggle = Effect.andThen(
-		blocking.run(`window.barkTracker="before"`),
+		blocking.run(`window.barkTracker="before";window.barkPage=undefined`),
 		Effect.sync(() => browser.run({ _tag: "ToggleSiteBlocking" })),
 	)
 	yield* toggle
 	yield* until("blocking to pause", () => site()?.on === false)
 	if ((yield* tracker("the tracker with blocking paused")) !== "loaded")
 		return yield* Effect.die("The tracker did not load with blocking paused on the site")
-	console.log("With blocking paused on the site, the tracker loaded")
+	yield* pageIs("Paused")
+	console.log("With blocking paused on the site, the tracker loaded and the page's rules did not apply")
 
 	yield* toggle
 	yield* until("blocking to resume", () => site()?.on === true)
 	if ((yield* tracker("the tracker blocked again")) !== "failed")
 		return yield* Effect.die("The tracker loaded after blocking resumed on the site")
+	yield* pageIs("On")
 	browser.run(ShellCommand.cases.CloseTab.make({ id }))
 	browser.run(ShellCommand.cases.SelectTab.make({ id: home }))
 	yield* until("the check site's tab in front", () => browser.activeTabId() === home)

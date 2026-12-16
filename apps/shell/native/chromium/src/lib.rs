@@ -377,6 +377,14 @@ struct Page {
     captures: Option<VecDeque<(Rc<Pending>, Option<f64>)>>,
     /// The identifier of the blocking script its documents run (`install_blocking`), while it has one.
     blocking_script: Option<String>,
+    /// Whether it is changing that script now, and whether the script changed again meanwhile: one change
+    /// at a time, so none is added twice or left behind.
+    blocking_busy: bool,
+    blocking_again: bool,
+    /// A reload asked for while it changed the script (`fromOrigin` or not), made once the new one is in:
+    /// pausing blocking on a site reloads the page, which must run without the script.
+    blocking_reload: Option<bool>,
+
     _observer: Option<Registration>,
 }
 
@@ -1141,6 +1149,9 @@ fn made(id: i64, browser: Browser) {
                     external_answered: None,
                     captures: None,
                     blocking_script: None,
+                    blocking_busy: false,
+                    blocking_again: false,
+                    blocking_reload: None,
                     _observer: observer,
                 },
             );
@@ -1169,6 +1180,14 @@ fn made(id: i64, browser: Browser) {
                     frame.load_url(Some(&CefString::from(url.as_str())));
                 }
             };
+            // Its first page runs the scripts too: it loads once they are in.
+            let then: Box<dyn FnOnce(i64)> = Box::new(move |id| {
+                let browser =
+                    with(|state| state.pages.get(&id).map(|page| page.browser.clone())).flatten();
+                if let Some(browser) = browser {
+                    load(&browser)
+                }
+            });
             match media {
                 // Its first page runs the script too: it loads once the script is in. A page made at its
                 // address has its first document before then, as Chromium puts a page's agent in only with
@@ -1184,14 +1203,9 @@ fn made(id: i64, browser: Browser) {
                             id,
                             isolated,
                             Box::new(move |id| {
-                                let found = with(|state| {
-                                    state
-                                        .pages
-                                        .get(&id)
-                                        .map(|page| (page.browser.clone(), page.commits > 0))
-                                })
-                                .flatten();
-                                let Some((browser, committed)) = found else {
+                                let committed =
+                                    with(|state| state.pages.get(&id).map(|page| page.commits > 0)).flatten();
+                                let Some(committed) = committed else {
                                     return;
                                 };
                                 if committed && !popup {
@@ -1205,12 +1219,19 @@ fn made(id: i64, browser: Browser) {
                                         run_isolated(id, isolated);
                                     }
                                 }
-                                load(&browser)
+                                then(id)
                             }),
                         )
                     }),
                 ),
-                None => load(&browser),
+                // No media script, but the blocking script still runs in its documents.
+                None if !blocking_script().is_empty() => devtools(
+                    id,
+                    "Page.enable",
+                    json!({}),
+                    Box::new(move |id, _| install_blocking(id, true, then)),
+                ),
+                None => then(id),
             }
         }
         // Closed once CEF is done making it: it goes on with the browser after `on_after_created`.
@@ -1407,10 +1428,21 @@ fn page_command(op: &str, cmd: &Value, id: i64, serial: Option<i64>, browser: &B
             }
         }
         "reload" => {
-            if cmd.get("fromOrigin").and_then(Value::as_bool) == Some(true) {
-                browser.reload_ignore_cache()
-            } else {
-                browser.reload()
+            let from_origin = cmd.get("fromOrigin").and_then(Value::as_bool) == Some(true);
+            let held = with(|state| {
+                state.pages.get_mut(&id).is_some_and(|page| {
+                    if page.blocking_busy {
+                        page.blocking_reload = Some(from_origin);
+                    }
+                    page.blocking_busy
+                })
+            }) == Some(true);
+            if !held {
+                if from_origin {
+                    browser.reload_ignore_cache()
+                } else {
+                    browser.reload()
+                }
             }
         }
         "focus" => {
@@ -1573,7 +1605,7 @@ fn install_media(id: i64, script: String, next: Box<dyn FnOnce(i64)>) {
                                 id,
                                 "Page.addScriptToEvaluateOnNewDocument",
                                 json!({ "source": script }),
-                                Box::new(move |id, _| install_blocking(id, next)),
+                                Box::new(move |id, _| install_blocking(id, true, next)),
                             )
                         }),
                     )
@@ -1732,9 +1764,12 @@ fn isolated_said(id: i64, said: &str) {
     }
 }
 
-thread_local! {
-    /// The script every page's documents run for Bark's ad and tracker blocking, or "" for none.
-    static BLOCKING_SCRIPT: RefCell<String> = const { RefCell::new(String::new()) };
+/// The script every page's documents run for Bark's ad and tracker blocking, or "" for none: one for the
+/// process, whichever thread the shell's command came in on.
+static BLOCKING_SCRIPT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn blocking_script() -> String {
+    BLOCKING_SCRIPT.lock().map(|held| held.clone()).unwrap_or_default()
 }
 
 /// The shell's ad and tracker blocking (`op: "blocking"`): its rules from now on, for every request, and
@@ -1742,38 +1777,75 @@ thread_local! {
 fn set_blocking(cmd: &Value) {
     blocking::set(cmd);
     let script = string(cmd, "script").unwrap_or_default();
-    let changed = BLOCKING_SCRIPT.with(|held| held.replace(script.clone()) != script);
+    let changed = BLOCKING_SCRIPT
+        .lock()
+        .map(|mut held| std::mem::replace(&mut *held, script.clone()) != script)
+        .unwrap_or(false);
     if changed {
         let ids: Vec<i64> = with(|state| state.pages.keys().copied().collect()).unwrap_or_default();
         for id in ids {
-            install_blocking(id, Box::new(|_| {}));
+            install_blocking(id, false, Box::new(|_| {}));
         }
     }
 }
 
 /// Gives the page `id` the blocking script as it is now, in place of any it had; then `next`, whether or
 /// not the page took it. Its media player's script put the page's agent on already (`install_media`).
-fn install_blocking(id: i64, next: Box<dyn FnOnce(i64)>) {
-    let script = BLOCKING_SCRIPT.with(|held| held.borrow().clone());
+///
+/// `now` also runs it in the documents the page has, for a page's first: Chromium makes a new page's
+/// renderer only for its first navigation, and answers its agent only then, so the first document has
+/// started before the script is in.
+fn install_blocking(id: i64, now: bool, next: Box<dyn FnOnce(i64)>) {
+    // A change under way takes this one up when it is done.
+    let busy = with(|state| {
+        state.pages.get_mut(&id).map(|page| {
+            if page.blocking_busy {
+                page.blocking_again = true;
+            }
+            std::mem::replace(&mut page.blocking_busy, true)
+        })
+    })
+    .flatten();
+    if busy != Some(false) {
+        return next(id);
+    }
+    let script = blocking_script();
     let old = with(|state| state.pages.get_mut(&id).and_then(|page| page.blocking_script.take())).flatten();
+    let done = move |id: i64, identifier: Option<String>| {
+        let after = with(|state| {
+            state.pages.get_mut(&id).map(|page| {
+                page.blocking_script = identifier;
+                page.blocking_busy = false;
+                let again = std::mem::take(&mut page.blocking_again);
+                (again, page.blocking_reload.take(), page.browser.clone())
+            })
+        })
+        .flatten();
+        next(id);
+        let Some((again, reload, browser)) = after else { return };
+        if again {
+            // The script changed again: the reload waits for that one too.
+            with(|state| state.pages.get_mut(&id).map(|page| page.blocking_reload = reload));
+            install_blocking(id, false, Box::new(|_| {}));
+        } else if reload == Some(true) {
+            browser.reload_ignore_cache()
+        } else if reload == Some(false) {
+            browser.reload()
+        }
+    };
     let add = move |id: i64| {
         if script.is_empty() {
-            return next(id);
+            return done(id, None);
         }
         devtools(
             id,
             "Page.addScriptToEvaluateOnNewDocument",
-            json!({ "source": script }),
+            json!({ "source": script, "runImmediately": now }),
             Box::new(move |id, added| {
                 let identifier = added
                     .ok()
                     .and_then(|value| value.get("identifier").and_then(Value::as_str).map(str::to_owned));
-                with(|state| {
-                    if let Some(page) = state.pages.get_mut(&id) {
-                        page.blocking_script = identifier;
-                    }
-                });
-                next(id)
+                done(id, identifier)
             }),
         )
     };

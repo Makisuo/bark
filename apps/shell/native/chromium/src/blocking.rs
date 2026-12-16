@@ -94,8 +94,11 @@ pub fn blocks(url: &str, page: &str) -> bool {
         if rules.paused.contains(page) {
             return false;
         }
-        let own = HashSet::from([domain.to_owned()]);
-        if listed(&own, page).is_some() {
+        // The page's own site, under the same listed domain, loads it (no allocation on the IO thread).
+        if page
+            .strip_suffix(domain)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+        {
             return false;
         }
     }

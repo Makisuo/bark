@@ -579,10 +579,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
       decisionHandler(.cancel)
       return
     }
-    if action.targetFrame?.isMainFrame == true {
+    let mainFrame = action.targetFrame?.isMainFrame == true
+    if mainFrame {
       host.navigating = siteKey(url.host ?? "", url.port, secure: url.scheme != "http")
-      // What the page loads is blocked as its site's blocking says, before it asks for any of it.
-      blockLoads(url.host?.lowercased())
     }
     if let policy = pagePolicy(id, webView, action) {
       decisionHandler(policy)
@@ -594,7 +593,12 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
       // A link with the `download` attribute: its file is kept, whatever it is.
       decisionHandler(.download)
     } else {
-      beforeNavigating(id, action) { decisionHandler($0 ? .allow : .cancel) }
+      beforeNavigating(id, action) { [weak self] go in
+        // What the page loads is blocked as its new site's blocking says, before it asks for any of it;
+        // a navigation that does not go on leaves the page's own as they were.
+        if go, mainFrame { self?.blockLoads(url.host?.lowercased()) }
+        decisionHandler(go ? .allow : .cancel)
+      }
     }
   }
   /// Tells the shell where the page is now, if it moved within its document. Whether it had.
@@ -666,7 +670,11 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
   func webView(
     _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
     withError error: Error
-  ) { fail(error) }
+  ) {
+    // The page stays where it was, and so does its site's blocking.
+    blockLoads(view.url?.host?.lowercased())
+    fail(error)
+  }
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { terminated("crashed") }
   /// The same, with why (`WKProcessTerminationReason`), which WebKit asks instead of the method
   /// above wherever it has this one: over its memory or its processor's limit, ended by Bark, or a crash.
@@ -704,6 +712,9 @@ final class Blocking {
     let current = generation
     paused = Set((cmd["paused"] as? [String] ?? []).map { $0.lowercased() })
     script = cmd["script"] as? String ?? ""
+    // The script and the sites paused hold from now, so a page reloaded at once (pausing a site) has
+    // them; the lists follow once they are compiled.
+    for tab in pages.values { tab.blockingChanged() }
     let wanted = (cmd["lists"] as? [Object] ?? []).compactMap { list -> (String, String)? in
       guard let id = list["id"] as? String, let path = list["path"] as? String else { return nil }
       return (id, path)
@@ -740,6 +751,8 @@ final class Blocking {
       // What an older run compiled and this one no longer uses goes, so WebKit keeps one copy.
       let kept = Set(wanted.map(\.0))
       store.getAvailableContentRuleListIdentifiers { identifiers in
+        // A newer command may want one of them again.
+        guard current == self.generation else { return }
         for id in identifiers ?? [] where id.hasPrefix(self.prefix) && !kept.contains(id) {
           store.removeContentRuleList(forIdentifier: id) { _ in }
         }

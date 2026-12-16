@@ -26,7 +26,7 @@ export interface FilterList {
 	readonly hidden: ReadonlyArray<string>
 	/** Selectors hidden on a site and its subdomains, by site. */
 	readonly hiddenOn: ReadonlyMap<string, ReadonlyArray<string>>
-	/** Selectors a site keeps showing, by site. */
+	/** Selectors a site keeps showing, by site; `*` for those every site keeps. */
 	readonly shownOn: ReadonlyMap<string, ReadonlyArray<string>>
 	/** The scriptlets each site runs. */
 	readonly scriptlets: ReadonlyMap<string, ReadonlyArray<ScriptletCall>>
@@ -101,6 +101,42 @@ const scriptletOf = (body: string): ScriptletCall | null => {
 const PROCEDURAL =
 	/:(?:has-text|contains|-abp-contains|-abp-has|upward|nth-ancestor|min-text-length|matches-css|xpath|remove)\(/
 
+/** What `!#if` conditions are true for Bark: uBlock Origin's list syntax, on a Chromium-like desktop. */
+const TRUE_TOKENS = new Set(["env_chromium", "ext_ublock", "cap_user_stylesheet"])
+
+/** An `!#if` condition (`env_chromium && !env_mobile`, with `||` and brackets), as uBlock Origin reads it. */
+const conditionHolds = (condition: string): boolean => {
+	const tokens = condition.match(/!|&&|\|\||\(|\)|[A-Za-z0-9_]+/g) ?? []
+	let at = 0
+	const any = (): boolean => {
+		let value = all()
+		while (tokens[at] === "||") {
+			at++
+			value = all() || value
+		}
+		return value
+	}
+	const all = (): boolean => {
+		let value = one()
+		while (tokens[at] === "&&") {
+			at++
+			value = one() && value
+		}
+		return value
+	}
+	const one = (): boolean => {
+		const token = tokens[at++]
+		if (token === "!") return !one()
+		if (token === "(") {
+			const value = any()
+			if (tokens[at] === ")") at++
+			return value
+		}
+		return token !== undefined && TRUE_TOKENS.has(token)
+	}
+	return tokens.length > 0 && any()
+}
+
 const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
 	const list = map.get(key)
 	if (list === undefined) map.set(key, [value])
@@ -120,25 +156,26 @@ export const parseFilterList = (text: string): FilterList => {
 	const scriptlets = new Map<string, ScriptletCall[]>()
 	const procedural = new Map<string, string[]>()
 	let skipped = 0
-	/** How deep in `!#if` blocks the reader is, and from which depth on it skips. */
-	let depth = 0
-	let skipFrom: number | null = null
+	/** The `!#if` blocks the reader is in: whether each holds, and whether the one around it is read. */
+	const blocks: Array<{ readonly outer: boolean; holds: boolean }> = []
+	const reading = () => blocks.every((block) => block.outer && block.holds)
 	for (const raw of text.split(/\r?\n/)) {
 		const line = raw.trim()
 		if (line.startsWith("!#if")) {
-			depth++
-			const condition = line.slice(4).trim()
-			const ours = /env_chromium|env_safari|cap_html_filtering|!env_firefox|!env_mobile/.test(condition)
-			if (skipFrom === null && !ours && !/^!/.test(condition)) skipFrom = depth
+			blocks.push({ outer: reading(), holds: conditionHolds(line.slice(4)) })
+			continue
+		}
+		if (line.startsWith("!#else")) {
+			const block = blocks.at(-1)
+			if (block !== undefined) block.holds = !block.holds
 			continue
 		}
 		if (line.startsWith("!#endif")) {
-			if (skipFrom === depth) skipFrom = null
-			depth = Math.max(0, depth - 1)
+			blocks.pop()
 			continue
 		}
 		if (
-			skipFrom !== null ||
+			!reading() ||
 			line === "" ||
 			line.startsWith("!") ||
 			(line.startsWith("#") && !COSMETIC.test(line)) ||
@@ -148,6 +185,8 @@ export const parseFilterList = (text: string): FilterList => {
 		const cosmetic = COSMETIC.exec(line)
 		if (cosmetic !== null) {
 			const [, sitesText = "", exception, kind, body = ""] = cosmetic
+			// A hosts file's `## Section` or `#### ####` is a comment, not a selector.
+			if (sitesText === "" && /^[\s#]/.test(body)) continue
 			const sites = sitesText
 				.split(",")
 				.map((site) => site.trim().toLowerCase())
@@ -169,7 +208,9 @@ export const parseFilterList = (text: string): FilterList => {
 					else for (const site of sites) push(procedural, site, body)
 					continue
 				}
-				if (exception === "@") for (const site of sites) push(shownOn, site, body)
+				// A generic exception (`#@#.ad`) is kept under `*`, for every site.
+				if (exception === "@")
+					for (const site of sites.length === 0 ? ["*"] : sites) push(shownOn, site, body)
 				else if (sites.length === 0) hidden.push(body)
 				else for (const site of sites) push(hiddenOn, site, body)
 				continue

@@ -94,4 +94,50 @@ describe("content blocking", () => {
 				}),
 			},
 		))
+
+	it("keeps a list's copy when its update fails, keeps two lists' downloads apart, and forgets one turned off", () => {
+		let online = true
+		const easyList = <A extends { readonly id: string }>(subscriptions: ReadonlyArray<A>, id: string) =>
+			subscriptions.find((each) => each.id === id)
+		return withBrowser(
+			(browser, _memory, _engine, _root, _desktop, chromium) =>
+				Effect.gen(function* () {
+					const lists = () => browser.state().contentBlocking.subscriptions
+					// Two turned on at once: each keeps its own download time.
+					browser.run({ _tag: "SetBlockingList", id: "easylist", enabled: true })
+					browser.run({ _tag: "SetBlockingList", id: "easyprivacy", enabled: true })
+					yield* until(
+						() =>
+							!browser.state().contentBlocking.updating &&
+							lists().filter((each) => each.updatedAt !== null).length === 2,
+					)
+					const fetched = easyList(lists(), "easylist")
+					online = false
+					browser.run({ _tag: "UpdateBlockingLists" })
+					yield* until(() => lists().every((each) => !each.enabled || each.failed))
+					expect(easyList(lists(), "easylist")).toMatchObject({ rules: 1, failed: true })
+					expect(easyList(lists(), "easylist")).toMatchObject({ updatedAt: fetched?.updatedAt })
+					expect(rulesIn(chromium)?.blocked.has("tracker.example")).toBe(true)
+
+					browser.run({ _tag: "SetBlockingList", id: "easylist", enabled: false })
+					yield* until(() => easyList(lists(), "easylist")?.rules === null)
+					expect(easyList(lists(), "easylist")).toMatchObject({
+						rules: null,
+						updatedAt: null,
+						failed: false,
+					})
+					// EasyPrivacy's copy still blocks what both lists did.
+					expect(rulesIn(chromium)?.blocked.has("tracker.example")).toBe(true)
+				}),
+			{
+				engines: ["Chromium"],
+				runtime: memoryBrowser({
+					blockingLists: Layer.succeed(BlockingLists, {
+						fetch: () =>
+							online ? Effect.succeedSome("||tracker.example^\n") : Effect.succeedNone,
+					}),
+				}),
+			},
+		)
+	})
 })

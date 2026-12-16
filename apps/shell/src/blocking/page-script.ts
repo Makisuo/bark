@@ -38,7 +38,11 @@ const installBlocking = () => (table: BlockingTable) => {
 	const ancestors = location.ancestorOrigins
 	const top =
 		ancestors !== undefined && ancestors.length > 0 ? ancestors[ancestors.length - 1] : location.href
-	const topHost = (URL.parse(top ?? "")?.hostname ?? location.hostname).toLowerCase()
+	// Not `URL.parse`, which the WebKit of macOS 14 does not have.
+	let topHost = location.hostname.toLowerCase()
+	try {
+		topHost = new URL(top ?? "").hostname.toLowerCase()
+	} catch {}
 	const host = location.hostname.toLowerCase()
 	if (host === "" || table.p.includes(topHost) || table.p.includes(host)) return
 	const labels = host.split(".")
@@ -46,29 +50,33 @@ const installBlocking = () => (table: BlockingTable) => {
 	const gather = <A>(map: Readonly<Record<string, ReadonlyArray<A>>>) =>
 		keys.flatMap((key) => (Object.prototype.hasOwnProperty.call(map, key) ? (map[key] ?? []) : []))
 
-	// What the page can replace before a scriptlet runs again, taken before its first line.
-	const { defineProperty, getOwnPropertyDescriptor } = Object
-	const parseJson = JSON.parse
+	// What Bark's own code here uses, taken before the page's first line or a scriptlet replaces it. Each
+	// scriptlet that wraps a function wraps the one there as it runs, so two rules of a kind both apply.
+	const { defineProperty, getOwnPropertyDescriptor, getPrototypeOf } = Object
 	const nativeTimeout = window.setTimeout
-	const nativeInterval = window.setInterval
-	const nativeFetch = window.fetch
 	const nativeListen = EventTarget.prototype.addEventListener
+	const listen = (target: EventTarget, event: string, listener: () => void) =>
+		nativeListen.call(target, event, listener, { once: true })
 
-	/** A needle as lists write it: `/regex/flags`, or text the value includes. An empty one matches all. */
-	const needle = (text: string | undefined) => {
-		const source = text ?? ""
+	/**
+	 * A needle as lists write it: `/regex/flags`, or text the value includes; a scriptlet's may start with
+	 * `!` to match what does not. An empty one matches all.
+	 */
+	const needle = (text: string | undefined, negatable = true) => {
+		const whole = text ?? ""
+		const negated = negatable && whole.startsWith("!")
+		const source = negated ? whole.slice(1) : whole
 		const regex = /^\/(.+)\/([gimsu]*)$/.exec(source)
+		let test = (value: string) => source === "" || value.includes(source)
 		if (regex !== null) {
 			try {
 				const pattern = new RegExp(regex[1] ?? "", (regex[2] ?? "").replace("g", ""))
-				return (value: string) => pattern.test(value)
+				test = (value) => pattern.test(value)
 			} catch {
-				return () => false
+				test = () => false
 			}
 		}
-		const negated = source.startsWith("!")
-		const plain = negated ? source.slice(1) : source
-		return (value: string) => (plain === "" || value.includes(plain)) !== negated
+		return (value: string) => test(value) !== negated
 	}
 
 	/** The values `set-constant` gives, by the names lists use for them, each made fresh for each use. */
@@ -170,8 +178,9 @@ const installBlocking = () => (table: BlockingTable) => {
 			} catch {}
 		}
 		let queued = false
-		const observer = new MutationObserver(() => {
-			if (queued) return
+		const observer = new MutationObserver((records) => {
+			// Bark's own mark on an element it looks beside (`data-bark-step`) changes nothing of the page's.
+			if (queued || records.every((record) => record.attributeName === "data-bark-step")) return
 			queued = true
 			nativeTimeout(() => {
 				queued = false
@@ -182,8 +191,7 @@ const installBlocking = () => (table: BlockingTable) => {
 			run()
 			observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true })
 		}
-		if (document.readyState === "loading")
-			document.addEventListener("DOMContentLoaded", start, { once: true })
+		if (document.readyState === "loading") listen(document, "DOMContentLoaded", start)
 		else start()
 	}
 
@@ -220,7 +228,13 @@ const installBlocking = () => (table: BlockingTable) => {
 			"abort-current-script": (chain = "", search = "") => {
 				const matches = needle(search)
 				along(window, chain, (owner, name) => {
-					const descriptor = getOwnPropertyDescriptor(owner, name)
+					// The accessor may be the prototype's (`document.cookie`): the page's own still works through it.
+					let holder: PageObject | null = owner
+					let descriptor = getOwnPropertyDescriptor(owner, name)
+					while (descriptor === undefined && holder !== null) {
+						holder = getPrototypeOf(holder)
+						if (holder !== null) descriptor = getOwnPropertyDescriptor(holder, name)
+					}
 					let value =
 						descriptor?.get === undefined ? (owner as Record<string, unknown>)[name] : undefined
 					const check = () => {
@@ -248,12 +262,13 @@ const installBlocking = () => (table: BlockingTable) => {
 				})
 			},
 			"json-prune": (paths = "", required = "") => {
+				const parse = JSON.parse
 				JSON.parse = function (
 					this: unknown,
 					text: string,
 					reviver?: (key: string, value: unknown) => unknown,
 				) {
-					return pruneAll(parseJson.call(JSON, text, reviver), paths, required)
+					return pruneAll(parse.call(JSON, text, reviver), paths, required)
 				} as typeof JSON.parse
 				const json = Response.prototype.json
 				Response.prototype.json = function (this: Response) {
@@ -262,32 +277,34 @@ const installBlocking = () => (table: BlockingTable) => {
 			},
 			"no-setTimeout-if": (search = "", delay = "") => {
 				const matches = needle(search)
+				const timeout = window.setTimeout
 				window.setTimeout = function (
 					handler: TimerHandler,
-					timeout?: number,
+					wait?: number,
 					...rest: ReadonlyArray<unknown>
 				) {
-					const text = String(handler)
-					if (matches(text) && (delay === "" || String(timeout) === delay))
-						return nativeTimeout(() => {}, timeout)
-					return nativeTimeout(handler, timeout, ...rest)
+					if (matches(String(handler)) && (delay === "" || String(wait) === delay))
+						return timeout(() => {}, wait)
+					return timeout(handler, wait, ...rest)
 				} as typeof window.setTimeout
 			},
 			"no-setInterval-if": (search = "", delay = "") => {
 				const matches = needle(search)
+				const interval = window.setInterval
 				window.setInterval = function (
 					handler: TimerHandler,
-					timeout?: number,
+					wait?: number,
 					...rest: ReadonlyArray<unknown>
 				) {
-					if (matches(String(handler)) && (delay === "" || String(timeout) === delay))
-						return nativeInterval(() => {}, 2_147_483_647)
-					return nativeInterval(handler, timeout, ...rest)
+					if (matches(String(handler)) && (delay === "" || String(wait) === delay))
+						return interval(() => {}, 2_147_483_647)
+					return interval(handler, wait, ...rest)
 				} as typeof window.setInterval
 			},
 			"addEventListener-defuser": (type = "", search = "") => {
 				const typeMatches = needle(type)
 				const matches = needle(search)
+				const add = EventTarget.prototype.addEventListener
 				EventTarget.prototype.addEventListener = function (
 					this: EventTarget,
 					event: string,
@@ -295,15 +312,16 @@ const installBlocking = () => (table: BlockingTable) => {
 					options?: boolean | AddEventListenerOptions,
 				) {
 					if (typeMatches(event) && matches(String(listener))) return
-					nativeListen.call(this, event, listener, options)
+					add.call(this, event, listener, options)
 				}
 			},
 			"no-fetch-if": (search = "") => {
 				const matches = needle(search)
+				const fetch = window.fetch
 				window.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
 					const url = input instanceof Request ? input.url : String(input)
 					if (matches(url)) return Promise.resolve(new Response("", { status: 200 }))
-					return nativeFetch.call(window, input, init)
+					return fetch.call(window, input, init)
 				} as typeof window.fetch
 			},
 			"remove-attr": (names = "", selector = "") => {
@@ -365,14 +383,14 @@ const installBlocking = () => (table: BlockingTable) => {
 				document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
 		}
 		adopt()
-		document.addEventListener("DOMContentLoaded", adopt, { once: true })
+		listen(document, "DOMContentLoaded", adopt)
 	}
 
 	// Procedural hiding: a base selector, then operators, each narrowing or moving what it picked.
 	const procedural = gather(table.q)
 	if (procedural.length === 0) return
 	const OPERATORS =
-		/:(has-text|contains|-abp-contains|-abp-has|has|upward|nth-ancestor|min-text-length|matches-css|remove|style)\(/
+		/:(has-text|contains|-abp-contains|-abp-has|has|upward|nth-ancestor|min-text-length|matches-css|xpath|remove|style)\(/
 	type Step = readonly [operator: string, argument: string]
 	/** `div.a:has-text(Ad):upward(2)` → `div.a`, `[["has-text", "Ad"], ["upward", "2"]]`. */
 	const compile = (text: string): { readonly base: string; readonly steps: ReadonlyArray<Step> } | null => {
@@ -400,11 +418,13 @@ const installBlocking = () => (table: BlockingTable) => {
 			steps.push([found[1] ?? "", rest.slice(found[0].length, end)])
 			rest = rest.slice(end + 1)
 		}
-		return { base: base.trim() === "" ? "*" : base, steps }
+		// An `:xpath` with no selector before it looks from the root, not from every element.
+		const empty = base.trim() === ""
+		return { base: empty ? (steps[0]?.[0] === "xpath" ? ":root" : "*") : base, steps }
 	}
 	const select = (elements: ReadonlyArray<Element>, [operator, argument]: Step): ReadonlyArray<Element> => {
 		if (operator === "has-text" || operator === "contains" || operator === "-abp-contains") {
-			const matches = needle(argument.replace(/^(['"])(.*)\1$/s, "$2"))
+			const matches = needle(argument.replace(/^(['"])(.*)\1$/s, "$2"), false)
 			return elements.filter((element) => matches(element.textContent ?? ""))
 		}
 		if (operator === "has" || operator === "-abp-has")
@@ -439,10 +459,33 @@ const installBlocking = () => (table: BlockingTable) => {
 				matches(getComputedStyle(element).getPropertyValue(property.trim())),
 			)
 		}
+		if (operator === "xpath")
+			return elements.flatMap((element) => {
+				try {
+					const found = document.evaluate(
+						argument,
+						element,
+						null,
+						XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,
+					)
+					return Array.from({ length: found.snapshotLength }, (_, index) =>
+						found.snapshotItem(index),
+					).filter((node): node is Element => node instanceof Element)
+				} catch {
+					return []
+				}
+			})
 		if (operator === "css")
 			return elements.flatMap((element) => {
 				try {
-					return [...element.querySelectorAll(`:scope${argument}`)]
+					// After a combinator it looks inside or beside what was picked; otherwise it narrows it.
+					if (!/^\s|^[>+~]/.test(argument)) return element.matches(argument) ? [element] : []
+					element.setAttribute("data-bark-step", "")
+					try {
+						return [...document.querySelectorAll(`[data-bark-step]${argument}`)]
+					} finally {
+						element.removeAttribute("data-bark-step")
+					}
 				} catch {
 					return []
 				}
@@ -467,7 +510,12 @@ const installBlocking = () => (table: BlockingTable) => {
 			for (const step of narrowing) elements = select(elements, step)
 			for (const element of elements) {
 				if (action?.[0] === "remove") element.remove()
-				else if (!hidden.has(element) && element instanceof HTMLElement) {
+				else if (hidden.has(element) || !(element instanceof HTMLElement)) continue
+				else if (action?.[0] === "style") {
+					// `:style(…)` gives the element the rule's own declarations, in place of hiding it.
+					hidden.add(element)
+					element.style.cssText = `${element.style.cssText};${action[1]}`
+				} else {
 					hidden.add(element)
 					element.style.setProperty("display", "none", "important")
 				}
@@ -492,7 +540,8 @@ export const blockingScript = (list: FilterList, paused: ReadonlyArray<string>):
 		return ""
 	const table: BlockingTable = {
 		p: paused,
-		g: list.hidden,
+		// What every site keeps (`#@#`, under `*`) is hidden nowhere.
+		g: list.hidden.filter((selector) => !(list.shownOn.get("*") ?? []).includes(selector)),
 		h: recordOf(list.hiddenOn),
 		x: recordOf(list.shownOn),
 		j: recordOf(list.scriptlets),
