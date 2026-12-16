@@ -498,7 +498,7 @@ const partRowsOf = (model: OnboardingModel, library: ArcLibrary): ReadonlyArray<
 	const signIns = signInsOf(library)
 	const extensions = installableOf(library)
 	const rows: ReadonlyArray<PartRow | false> = [
-		tabs.length > 0 && {
+		(tabs.length > 0 || library.archived > 0) && {
 			part: "Tabs",
 			glyph: "star",
 			title: "Tabs",

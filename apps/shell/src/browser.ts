@@ -157,7 +157,7 @@ import { popupBounds } from "./extension-popup.ts"
 import { providerTarget, withProviderState } from "./mod-provider.ts"
 import { makeModHost, savedMods } from "./mods.ts"
 import { pageMods, savedBoosts } from "./boosts.ts"
-import { archiveHomes, importPlan, spaceHomes, splitSizes } from "./arc.ts"
+import { type ArcArchived, archiveHomes, importPlan, latestArchived, spaceHomes, splitSizes } from "./arc.ts"
 import { Arc } from "./arc-import.ts"
 import { bookmarksPlan, placeBookmarks } from "./chromium.ts"
 import { Chromium } from "./chromium-import.ts"
@@ -1230,7 +1230,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			return {
 				...library,
 				favorites: library.favorites.map(item),
-				spaces: library.spaces.map((space) => ({ ...space, pinned: space.pinned.map(item) })),
+				spaces: library.spaces.map((space) => ({
+					...space,
+					pinned: space.pinned.map(item),
+					today: space.today.map(item),
+				})),
 				extensions: library.extensions.map((each) => ({
 					...each,
 					icon: iconUrl(each.icon, profile.session),
@@ -5124,16 +5128,22 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					progress("Archive")
 					const { tabs: arcArchived, faviconFor } = yield* arc.readArchive
 					const chosenIds = chosen.map(({ id }) => id)
+					// Two spaces can go to one profile, and those of no space go to the profile on screen with
+					// the first: each profile takes its newest, once each, in one go.
+					const byOwner = new Map<Profile, Array<ArcArchived>>()
 					for (const [spaceId, entries] of archiveHomes(arcArchived, library.spaces, chosenIds)) {
 						const owner = spaceId === null ? target : homeOf(spaceId)
-						if (!profiles.includes(owner)) continue
+						if (profiles.includes(owner))
+							byOwner.set(owner, [...(byOwner.get(owner) ?? []), ...entries])
+					}
+					for (const [owner, entries] of byOwner)
 						archived += yield* archiveStore.bring(
 							owner.id,
-							entries
-								.slice(0, ARCHIVE_LIMIT)
-								.map((entry) => ({ ...entry, favicon: faviconFor(entry.id) })),
+							latestArchived(entries, ARCHIVE_LIMIT).map((entry) => ({
+								...entry,
+								favicon: faviconFor(entry.id),
+							})),
 						)
-					}
 				}
 				arcImport.setProgress(
 					ArcImport.cases.Done.make({

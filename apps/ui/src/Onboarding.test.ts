@@ -137,6 +137,34 @@ describe("Onboarding", () => {
 			}),
 		))
 
+	it("offers Arc's Archive when it is all Arc has left", () =>
+		onboarding(({ root, says, press, sent }) =>
+			Effect.gen(function* () {
+				const archiveOnly: ArcLibrary = {
+					favorites: [],
+					spaces: [],
+					cookies: { count: 0, sites: 0 },
+					extensions: [],
+					archived: 12,
+				}
+				yield* says(browser({ _tag: "Ready", library: archiveOnly }, true))
+				yield* press("Get Started")
+				expect(root.model()?.step).toBe("Arc")
+				expect(root.text()).toContain("12 archived tabs")
+				yield* press("Import the Archive")
+				expect(sent.at(-1)).toEqual({
+					_tag: "ImportFromArc",
+					selection: {
+						favorites: false,
+						spaceIds: [],
+						archive: true,
+						cookies: false,
+						extensionIds: [],
+					},
+				})
+			}),
+		))
+
 	it("says what is shared, and sends the user's answer only as they go on from the welcome", () =>
 		onboarding(({ root, says, press, sent }) =>
 			Effect.gen(function* () {

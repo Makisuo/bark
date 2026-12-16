@@ -447,12 +447,15 @@ export const parseArcArchive = (text: string): ReadonlyArray<ArcArchived> | null
 			const { savedURL: url, savedTitle } = sidebarItem.data.tab
 			if (!keepsImportedAddress(url)) return []
 			const title = sidebarItem.title ?? savedTitle ?? ""
+			const at = APPLE_EPOCH_MS + archivedAt * 1000
+			// A time past what a date can hold says nothing of when.
+			if (!Number.isFinite(at)) return []
 			return [
 				{
 					id: sidebarItem.id,
 					url,
 					title: title === "" ? url : title,
-					archivedAt: APPLE_EPOCH_MS + archivedAt * 1000,
+					archivedAt: at,
 					reason: reason === "auto" ? "Archived" : "Cleared",
 					spaceId: Option.getOrNull(decodeSource(source).pipe(Option.map(({ space }) => space._0))),
 				},
@@ -464,21 +467,33 @@ export const parseArcArchive = (text: string): ReadonlyArray<ArcArchived> | null
 
 /**
  * Where Arc's archived tabs go: each into the Archive of the profile its space goes to, when that space
- * was chosen (by its id), and one Arc did not say the space of, or of a space Arc no longer has, into the
- * profile on screen (`null`). A tab of a space left behind stays behind with it.
+ * was chosen (by its id), and one Arc did not say the space of, or of a space the sheet could not offer
+ * (one Arc no longer has, or one with no tabs left, all of them archived), into the profile on screen
+ * (`null`). A tab of a space left unticked stays behind with it.
  */
 export const archiveHomes = (
 	archived: ReadonlyArray<ArcArchived>,
-	spaces: ReadonlyArray<Pick<ArcSpace, "id">>,
+	spaces: ReadonlyArray<Pick<ArcSpace, "id" | "pinned" | "today">>,
 	chosen: ReadonlyArray<string>,
 ): ReadonlyMap<string | null, ReadonlyArray<ArcArchived>> => {
-	const known = new Set(spaces.map(({ id }) => id))
+	const offered = new Set(
+		spaces.filter((space) => space.pinned.length + space.today.length > 0).map(({ id }) => id),
+	)
 	const picked = new Set(chosen)
 	const homes = new Map<string | null, Array<ArcArchived>>()
 	for (const tab of archived) {
-		const home = tab.spaceId !== null && known.has(tab.spaceId) ? tab.spaceId : null
+		const home = tab.spaceId !== null && offered.has(tab.spaceId) ? tab.spaceId : null
 		if (home !== null && !picked.has(home)) continue
 		homes.set(home, [...(homes.get(home) ?? []), tab])
 	}
 	return homes
+}
+
+/** The newest `limit` archived tabs of different addresses, newest first: Arc's log keeps one page many times. */
+export const latestArchived = (archived: ReadonlyArray<ArcArchived>, limit: number): Array<ArcArchived> => {
+	const seen = new Set<string>()
+	return archived
+		.toSorted((a, b) => b.archivedAt - a.archivedAt)
+		.filter(({ url }) => !seen.has(url) && (seen.add(url), true))
+		.slice(0, limit)
 }
