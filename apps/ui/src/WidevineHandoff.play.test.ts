@@ -41,7 +41,7 @@ const answer = (browser: Browser, reply: EnginePromptAnswer) => {
 	browser.run({ _tag: "AnswerEnginePrompt", id: question.id, answer: reply })
 }
 
-/** A film's report of its media, `position` seconds in. */
+/** A film's report of its media (`MediaReport`), `position` seconds in. */
 const film = (position: number) => ({
 	title: "Film",
 	artist: "",
@@ -56,6 +56,8 @@ const film = (position: number) => ({
 	duration: 6000,
 	rate: 1,
 	video: true,
+	lasting: true,
+	pictureInPicture: false,
 })
 
 const opened = (browser: Browser, url: string, select = true) =>
@@ -150,22 +152,7 @@ it("offers a mixed site's page this time only, and goes on from where its media 
 				const tab = yield* opened(browser, "https://www.youtube.com/watch?v=film")
 				const page = browser.contentsOf(tab)
 				if (page === undefined) throw new Error("YouTube's tab has no page")
-				const report = {
-					title: "Film",
-					artist: "",
-					album: "",
-					artwork: null,
-					playing: false,
-					canPlay: true,
-					canPause: true,
-					canPrevious: false,
-					canNext: false,
-					position: 42,
-					duration: 6000,
-					rate: 1,
-					video: true,
-				}
-				chromium.emit({ _tag: "Message", id: page.id, channel: Channel.media, payload: report })
+				chromium.emit({ _tag: "Message", id: page.id, channel: Channel.media, payload: film(42) })
 				say(browser, chromium, tab, { reason: "KeysFailed", origin: "https://www.youtube.com" })
 				yield* publishUntil("the question", () => asked(browser))
 				expect(browser.state().enginePrompt).toMatchObject({ site: "youtube.com", always: false })
@@ -174,12 +161,7 @@ it("offers a mixed site's page this time only, and goes on from where its media 
 				expect(browser.state().engineTrial?.siteEngine).toBe("Chromium")
 				const inWebKit = browser.contentsOf(tab)
 				if (inWebKit === undefined) throw new Error("The tab has no page in WebKit")
-				memory.emit({
-					_tag: "Message",
-					id: inWebKit.id,
-					channel: Channel.media,
-					payload: { ...report, position: 0 },
-				})
+				memory.emit({ _tag: "Message", id: inWebKit.id, channel: Channel.media, payload: film(0) })
 				yield* publish
 				expect(
 					memory.commands.some(
