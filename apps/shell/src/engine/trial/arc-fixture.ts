@@ -3,11 +3,11 @@ import { ArcImport } from "@bark/protocol"
 import { Effect, Layer } from "effect"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { parseArcSidebar } from "../../shell/src/arc.ts"
-import { Arc } from "../../shell/src/arc-import.ts"
+import { parseArcSidebar } from "../../arc.ts"
+import { Arc } from "../../arc-import.ts"
 
 /** A Work space with pinned split views: one at the top, one stacked in a folder, and lone pages. */
-export const ARC_SPLITS = join(import.meta.dirname, "../../shell/src/fixtures/StorableSidebar.splits.json")
+export const ARC_SPLITS = join(import.meta.dirname, "../../fixtures/StorableSidebar.splits.json")
 
 /** Arc with `fixture` as its sidebar, no cookies and no extensions; it never asks the Keychain. */
 export const arcFrom = (fixture: string) =>

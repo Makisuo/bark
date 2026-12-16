@@ -2,7 +2,7 @@ import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect } from "effect"
 import { expect, it } from "vitest"
-import { ARC_SPLITS, arcFrom } from "./test-arc.ts"
+import { ARC_SPLITS, arcFrom } from "../../shell/src/engine/trial/arc-fixture.ts"
 import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
 
 it("imports Arc's pinned split views as splits at Arc's widths, and its file and extension pages", () =>

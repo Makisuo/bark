@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 import { Effect } from "effect"
 import { memoryBrowser } from "../../../shell/src/engine/portable/test-browser.ts"
-import { ARC_SPLITS, arcFrom } from "../test-arc.ts"
+import { ARC_SPLITS, arcFrom } from "../../../shell/src/engine/trial/arc-fixture.ts"
 import { runeFlow, waitForPatch } from "./flow.ts"
 
 it("imports Arc's pinned split views as one split row each in the sidebar", () =>
