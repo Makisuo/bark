@@ -104,9 +104,13 @@ CVE-2026-134401.
 `--check` exits 1 when the engine lacks a Critical or High fix or cannot be shown to have one, and 3 when Google
 or Chromium's git could not be read (which says nothing of the engine). A missing Medium or Low fix, an engine
 only older than stable, or a newer build on an early rollout opens the issue below but lets a release go. The Release workflow runs it on the branch it releases,
-before it tags, and stops; `scripts/release.sh` runs it first on `origin/<ref>`'s engine, so it says so before
-the workflow starts. `BARK_ALLOW_OLD_ENGINE=1 scripts/release.sh …` releases anyway (an urgent fix while the new
-CEF is still building), and passes the workflow `allow_old_engine`, which adds a line saying so to the release notes.
+before it tags; `scripts/release.sh` runs it first on `origin/<ref>`'s engine, so it says so before the workflow
+starts. Both always print the report. With `allow_old_engine` (`BARK_ALLOW_OLD_ENGINE=1` for `scripts/release.sh`,
+which passes it on) a failure lets the release through, and the release notes get a line saying it was made past
+the check. **That is the default for now**: Bark's CEF lacks Critical and High fixes until it is rebuilt on a newer
+Chromium. The change that moves `chromium/cef-build.json` to that build turns the default off again (`default:
+false` in `.github/workflows/release.yaml`, `BARK_ALLOW_OLD_ENGINE:-0` in `scripts/release.sh`), so a failure
+stops the release unless `BARK_ALLOW_OLD_ENGINE=1` is given.
 `BARK_ENGINE_SECURITY_DATA=<dir>` reads saved copies of Google's data and Chromium's tags and logs instead
 (`apps/shell/src/fixtures/engine-security`, which the script's test runs on). Every hour the Engine updates workflow (`.github/workflows/engine-updates.yaml`) runs it with `--issue`,
 which opens one "Chromium engine update available" issue naming the missing CVEs (a table of the Critical and
@@ -120,7 +124,7 @@ To move: build CEF at the commit of its branch on that Chromium (`CEF_BRANCH`, `
 ## Safe Browsing
 
 Chromium's phishing, malware and unwanted-download lists come from Google's Safe Browsing API, which needs an
-API key. Bark ships none yet: without one Bark's Chromium asks Google for no list updates
+API key. Bark ships none for now (decided 16 Dec 2026; the follow-up below comes first): without one Bark's Chromium asks Google for no list updates
 (`chromium/patches/safe-browsing.patch`), so Safe Browsing has only what it keeps locally, and dangerous pages
 load without a warning. Its file type policies (which downloads are dangerous) still update, as a component
 ([Chromium in Rune](rune-chromium.md#googles-services-and-security-updates)).
@@ -131,8 +135,9 @@ it: it is the Release workflow's `BARK_GOOGLE_API_KEY` secret. The key ships ins
 it: restrict it to the Safe Browsing API. Every copy of Bark then shares its quota (10,000 list updates a day),
 so Bark's build waits at least a day between updates while it runs (the same patch; Chrome asks every ~30
 minutes), and a new phishing site can take up to a day to be blocked. Each launch still asks once, a few
-minutes after it starts: before a key ships, add a patch that skips that
-when the lists on disk are less than a day old, or a Bark relaunched many times a day uses the quota up. The Safe Browsing API is for
+minutes after it starts. **Follow-up before a key ships:** a patch that skips that launch update while the lists
+on disk are less than a day old; without it a Bark relaunched many times a day uses the quota up. The key's
+plumbing (`BARK_GOOGLE_API_KEY`, `BarkGoogleAPIKey`, the launcher) stays in place, unset. The Safe Browsing API is for
 non-commercial use; Google's commercial service, Web Risk, has its own protocol, which Chromium would need
 patching for.
 

@@ -161,12 +161,14 @@ after, with no pings, again 30 minutes after a round in which one failed; its pe
   network time queries are their own feature (`NetworkTimeServiceQuerying`), which the switch never held back. `CertificateTransparencyComponentUpdater`
   left `--disable-features` too: Chromium 158 has no such feature, and its CT log list comes with PKI metadata.
 
-Not yet off: the on-device model manifest (Optimization Guide, `ceofaddefefcbblgcgnibnonglccbfja`), which
-Chromium asks the updater for itself as it starts, whatever Bark's switches say.
+The on-device model manifest (Optimization Guide, `ceofaddefefcbblgcgnibnonglccbfja`), which Chromium asks the
+updater for itself as it starts, whatever Bark's switches say, is off by `optimization-guide-manifest.patch`: the
+request waits for a `BarkOnDeviceModelManifest` feature that is off. With no manifest no on-device model is
+offered or downloaded. Like every patch, it takes effect in a CEF built with it.
 
 Off: Chrome Sync, Domain Reliability's reports, UMA uploads (`metrics-recording-only`), Translate (Chrome's
 own `translate.enabled` setting, set on every profile as it starts: Chromium 158 has no `Translate` feature for
-`--disable-features` to turn off, and ignores one it does not know), optimization hints and their models, Media Router's device discovery, Autofill's server queries, the
+`--disable-features` to turn off, and ignores one it does not know), optimization hints and their models, the on-device model manifest (in a CEF built with its patch), Media Router's device discovery, Autofill's server queries, the
 first-run and default-browser prompts.
 
 The Chromium smoke run (`BARK_TRIAL_SMOKE=1`) prints each security component's version once its update

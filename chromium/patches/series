@@ -3,3 +3,4 @@
 # in its header, above the diff: the engine security check (apps/shell/scripts/engine-security.ts) counts it.
 chromium-bark.patch
 safe-browsing.patch
+optimization-guide-manifest.patch

@@ -1,0 +1,38 @@
+Bark: ask Google for no on-device model manifest (Optimization Guide).
+
+Chromium registers the "Optimization Guide On DeviceModels Manifest" component
+(ceofaddefefcbblgcgnibnonglccbfja) and asks the updater for it as soon as the
+on-device model service listens for a manifest, whatever Bark's switches say and
+whether or not on-device AI is on. Bark does not offer Chrome's on-device AI, so
+the request is held behind a feature of its own, off by default
+(--enable-features=BarkOnDeviceModelManifest turns it back on). With no
+manifest, the asset manager knows of no model and downloads none.
+
+diff --git a/chrome/browser/component_updater/optimization_guide_on_device_model_installer.cc b/chrome/browser/component_updater/optimization_guide_on_device_model_installer.cc
+index ee59bb3..0a565b3 100644
+--- a/chrome/browser/component_updater/optimization_guide_on_device_model_installer.cc
++++ b/chrome/browser/component_updater/optimization_guide_on_device_model_installer.cc
+@@ -96,6 +96,13 @@ constexpr uint8_t kManifestPublicKeySHA256[32] = {
+     0xfa, 0x5d, 0xd4, 0x55, 0xf7, 0x95, 0x88, 0xff, 0xfd, 0x8a};
+ static_assert(std::size(kManifestPublicKeySHA256) == crypto::hash::kSha256Size);
+ 
++// Bark: whether the on-device model manifest is asked of Google. Chromium
++// registers and fetches it as soon as anything listens for it, whether or not
++// on-device AI is on; off, no model is offered or downloaded either.
++BASE_FEATURE(kBarkOnDeviceModelManifest,
++             "BarkOnDeviceModelManifest",
++             base::FEATURE_DISABLED_BY_DEFAULT);
++
+ BASE_FEATURE(kModelManifestChannelFeature,
+              "ModelManifestChannel",
+              base::FEATURE_DISABLED_BY_DEFAULT);
+@@ -533,7 +540,8 @@ class ManifestAssetManagerDelegateImpl final
+       return;
+     }
+     manifest_registered_ = true;
+-    if (!g_browser_process) {
++    if (!g_browser_process ||
++        !base::FeatureList::IsEnabled(kBarkOnDeviceModelManifest)) {
+       return;
+     }
+ 
