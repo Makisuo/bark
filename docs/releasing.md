@@ -98,8 +98,8 @@ the engine's tag; a fix with no main revision counts when a commit of the engine
 `chromium/patches/series` counts too when it carries Chromium's commit
 with its `Bug:` line kept in the header. A fix outside `chromium/src` (V8, Skia, ANGLE, Dawn) is counted when
 the engine was tagged after the post, and is "not verifiable" before then. It compares fixes, not version
-numbers: Cra (whose check this is, ported) shipped an engine on a newer Beta that lacked stable's critical
-CVE-2026-134401, because 159 > 158.
+numbers: by version, an engine on the newer Beta 159 would pass while lacking stable 158's critical
+CVE-2026-134401.
 
 `--check` exits 1 when the engine lacks a Critical or High fix or cannot be shown to have one, and 3 when Google
 or Chromium's git could not be read (which says nothing of the engine). A missing Medium or Low fix, an engine
@@ -131,7 +131,7 @@ it: it is the Release workflow's `BARK_GOOGLE_API_KEY` secret. The key ships ins
 it: restrict it to the Safe Browsing API. Every copy of Bark then shares its quota (10,000 list updates a day),
 so Bark's build waits at least a day between updates while it runs (the same patch; Chrome asks every ~30
 minutes), and a new phishing site can take up to a day to be blocked. Each launch still asks once, a few
-minutes after it starts: before a key ships, port Cra's `safe-browsing-launch-update.patch`, which skips that
+minutes after it starts: before a key ships, add a patch that skips that
 when the lists on disk are less than a day old, or a Bark relaunched many times a day uses the quota up. The Safe Browsing API is for
 non-commercial use; Google's commercial service, Web Risk, has its own protocol, which Chromium would need
 patching for.

@@ -1,7 +1,6 @@
 /**
  * The engine security check on Google's version history and the Chrome Releases feed as they stood on 24 Nov
- * 2026, and Chromium's real commit messages for the tags involved (`fixtures/engine-security`, from Cra's
- * tests, MIT). That day an engine on Beta 159.0.8154.13 lacked stable's critical CVE-2026-134401 (158.0.8127.88
+ * 2026, and Chromium's real commit messages for the tags involved (`fixtures/engine-security`). That day an engine on Beta 159.0.8154.13 lacked stable's critical CVE-2026-134401 (158.0.8127.88
  * and .89, 23 Nov), which a version comparison took as old; the fix reached the 159 branch in 159.0.8154.45.
  */
 import { spawnSync } from "node:child_process"

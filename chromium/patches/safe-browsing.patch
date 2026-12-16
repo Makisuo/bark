@@ -1,5 +1,4 @@
 Bark: Safe Browsing's list updates only with a Google API key, a day apart.
-Ported from Cra's safe-browsing-update-interval.patch (MIT).
 
 Without a key (BarkGoogleAPIKey in Info.plist, which Bark's launcher hands
 Chromium as GOOGLE_API_KEY) Google refuses every update, so none is asked for.

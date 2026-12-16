@@ -15,9 +15,8 @@
  * A post's fix is in the engine when the post's build is on the engine's branch and not newer than it, when a
  * commit in the engine's tag names the bug, when the fix landed on main before the engine's branch left main,
  * or when one of Bark's Chromium patches (`chromium/patches`) carries it: the patch's header, above its diff,
- * keeps Chromium's Bug: line. Ported from Cra's `scripts/engine-security.py` (MIT), which learnt the hard way
- * that comparing version numbers lets a fix through: an engine on a newer Beta took stable's critical fix
- * (CVE-2026-134401) as old.
+ * keeps Chromium's Bug: line. It compares fixes, not version numbers, which let a fix through: an engine on a
+ * newer Beta takes stable's critical fix (CVE-2026-134401) as old.
  */
 import { createHash } from "node:crypto"
 import { Option, Schema } from "effect"
