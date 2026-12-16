@@ -490,7 +490,7 @@ mod tests {
     }
 
     #[test]
-    fn a_row_opened_as_the_person_scrolls_the_list_leaves_the_list_to_them() {
+    fn a_row_opened_as_the_person_scrolls_comes_in_once_they_stop() {
         let mut rt = sidebar();
         let list = top(&rt, 1);
         let (x, y) = (40., list + 100.);
@@ -499,11 +499,40 @@ mod tests {
         advance(&mut rt, 30);
         let scrolled = top(&rt, 3);
         open(&mut rt, 3, 20);
-        advance(&mut rt, 60);
+        // While the wheel is fresh (0.6 s), the list is theirs.
+        advance(&mut rt, 36);
         assert!(
             (top(&rt, 3) - scrolled).abs() < 1.,
             "the list moved {} under the wheel",
             scrolled - top(&rt, 3)
+        );
+        // Then the row they opened (⌘1–9 right after a scroll) comes in, to the list's bottom edge.
+        advance(&mut rt, 60);
+        let bottom = top(&rt, 20) + 36.;
+        assert!(
+            (bottom - (list + 220.)).abs() < 1.,
+            "the open row ends at {bottom}, not the list's bottom edge {}",
+            list + 220.
+        );
+    }
+
+    #[test]
+    fn a_row_on_its_way_in_keeps_coming_when_its_tab_moves_to_another_row() {
+        // Tab 20 opened; before its glide starts, its folder re-draws it as row 21, the old row
+        // first in the patch. It is the same tab, still to be brought in: the list brings in row 21.
+        let mut rt = sidebar();
+        let list = top(&rt, 1);
+        open(&mut rt, 3, 20);
+        let put = vec![row_of(20, None), row_of(21, Some(20))];
+        rt.update(move |tree, tx| {
+            tree.receive(Patch { put, drop: vec![] });
+            tree.follow_focus(tx);
+        });
+        advance(&mut rt, 60);
+        let landed = top(&rt, 21) + 36. - (list + 220.);
+        assert!(
+            landed.abs() < 1.,
+            "row 21 ends {landed} from the list's bottom edge"
         );
     }
 }

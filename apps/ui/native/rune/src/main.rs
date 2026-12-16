@@ -263,9 +263,9 @@ struct Tree {
     // shown again, it brings that one in, and moves for nothing else.
     sidebar_hidden: bool,
     missed: bool,
-    // When the person last scrolled the list with the wheel or trackpad: a row opened as they do, or
-    // just after, leaves the list to them.
-    wheeled: Option<std::time::Instant>,
+    // When the person last scrolled the list with the wheel or trackpad, on the window's clock
+    // (`Tx::clock`): a row opened as they do, or just after, waits for them to stop.
+    wheeled: Option<f64>,
     dragging: bool,
     // A drag of the sidebar's edge is held: the edge stays drawn while a drag under 82 hides the
     // sidebar, so the same drag can bring it back.
@@ -295,8 +295,8 @@ struct Tree {
     floats: RefCell<Vec<El>>,
 }
 
-/// How long after the person last scrolled the sidebar's list it may move on its own again.
-const WHEEL_QUIET_MS: u64 = 600;
+/// How long after the person last scrolled the sidebar's list it may move on its own again, in seconds.
+const WHEEL_QUIET: f64 = 0.6;
 
 impl Tree {
     /// A snapshot is the whole tree: what it leaves out is gone, as the patches that were lost
@@ -339,6 +339,10 @@ impl Tree {
         let mut opened: Option<(Id, String)> = None;
         let mut behind_opened: Option<Id> = None;
         let mut sidebar_change: Option<bool> = None;
+        // Whether the open row was on its way into view as the patch came: its tab moving to another
+        // row in it (the old row let go first, or the new one taken first) keeps it coming.
+        let coming =
+            self.follow_due && self.follow_target.is_some() && self.follow_target == self.follow;
         for mut item in patch.put {
             if item.class("intro") && item.attrs.contains_key("hidden") {
                 self.intro = None;
@@ -511,8 +515,9 @@ impl Tree {
             // The open tab's row is another node now (its folder opened or shut): where the list was
             // to bring it in, it brings in that node; otherwise it stays.
             Some((row, tab)) if self.follow_tab.as_ref() == Some(&tab) => {
-                if self.follow_due {
+                if self.follow_due || coming {
                     self.follow_target = Some(row);
+                    self.follow_due = true;
                 }
                 self.follow_tab = Some(tab);
             }
@@ -600,13 +605,17 @@ impl Tree {
             tx.wake_after(std::time::Duration::ZERO);
             return false;
         }
-        // Not while the person drags in the sidebar, nor while they scroll the list, or just after.
-        if self.dragging
-            || self
-                .wheeled
-                .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(WHEEL_QUIET_MS))
-        {
+        // Not while the person drags in the sidebar.
+        if self.dragging {
             self.follow_due = false;
+            return false;
+        }
+        // Nor while they scroll the list, or just after: it comes in once they have stopped, as a
+        // row opened by ⌘1–9 right after a scroll should.
+        if let Some(quiet) = self.wheeled.map(|at| at + WHEEL_QUIET)
+            && tx.clock() < quiet
+        {
+            tx.wake_at(quiet);
             return false;
         }
         // Where layout put it when it moved, else where it was drawn: a row that only became the
@@ -1582,7 +1591,7 @@ impl Tree {
             el = el.on_wheel(move |s: &mut Tree, w, tx| {
                 tx.live_only();
                 let Some((x, y)) = sideways(w.dx, w.dy, w.precise, w.mods.shift) else {
-                    s.wheeled = Some(std::time::Instant::now());
+                    s.wheeled = Some(tx.clock());
                     return false;
                 };
                 println!(
