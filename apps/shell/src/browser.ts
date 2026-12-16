@@ -3777,7 +3777,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * The menu on a tab that is one of several picked with ⌘/⇧-click, as Arc's (Cra's PickedTabsMenu):
+		 * The menu on a tab that is one of several picked with ⌘/⇧-click, as Arc's:
 		 * every row acts on all the picks in the clicked tab's profile, in sidebar order. Open in Split View
 		 * shows while none of them is in a split already and dims past four panes; Favorites stay out of it.
 		 */

@@ -4,7 +4,7 @@
  *
  * The picks are the UI's own: the shell never hears of them until they are dragged or their menu opens. They
  * end with a plain click or Escape, and lose any tab that leaves the list or goes into a split (a split's row
- * draws no picks, as in Cra), so a menu row that moves, splits or archives them ends them with no word back.
+ * draws no picks), so a menu row that moves, splits or archives them ends them with no word back.
  */
 import type { TabId } from "@bark/protocol"
 import { Match } from "effect"
