@@ -655,7 +655,9 @@ const AppNoDeps = AppDef.make({
 			const dropped = hasOverlay($.model.browser, "SplitDrop") && !hasOverlay(state, "SplitDrop")
 			// The way back to a pinned page goes with the page it led from, its `mouseleave` with it.
 			const pinHover =
-				$.model.pinHover !== null && state.tabs.some((tab) => tab.id === $.model.pinHover && tab.away)
+				$.model.pinHover !== null &&
+				state.renamingTab !== $.model.pinHover &&
+				state.tabs.some((tab) => tab.id === $.model.pinHover && tab.zone === "Pinned" && tab.away)
 					? $.model.pinHover
 					: null
 			const evolved = dropped

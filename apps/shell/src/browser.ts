@@ -2859,8 +2859,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		/**
-		 * Puts a closed Favorite or Pinned tab to sleep where it is, and shows the tab after it in its place,
-		 * as closing it would.
+		 * Puts a closed Favorite or Pinned tab to sleep where it is, back on its pinned page, and shows the tab
+		 * used before it (or none), as Arc's Close and Keep Pinned does.
 		 */
 		const rest = (open: OpenTab) => {
 			const id = open.id
