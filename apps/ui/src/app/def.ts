@@ -44,6 +44,7 @@ export const AppMessage = UiSchema.TaggedEnum({
 	CompletedMeasureNew: { anchor: Schema.NullOr(Rect) },
 	RightClickedProfile: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
 	ClickedProfileName: { id: ProfileId, x: Schema.Finite, y: Schema.Finite },
+	ClickedTogglePinned: { id: ProfileId },
 	SwipedToProfile: { id: ProfileId },
 	ClickedClearToday: {},
 	ClickedToggleSidebar: {},

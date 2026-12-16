@@ -13,6 +13,10 @@ Markdown link) and says so in a toast at the page's foot, ⇧⌘2 copies a scree
 tab at that place (⌘9 to the last), and ⌃1 to ⌃9 to the profile at that place. As in Arc and Chrome, ⇧⌘R
 reloads without the cache, ⌘+, ⌘- and ⌘0 zoom, ⌥⌘U views the page’s source and ⌘P prints. ⌘/ (or Help ▸ Keyboard Shortcuts) lists them all, searchable.
 
+Click the profile name above Pinned to fold its tabs and folders. Click it again to expand them.
+Each profile remembers its choice. Dragging a tab keeps the section folded. Drop on the name
+to pin it at the top. The adjacent … button opens the profile menu.
+
 ## Across launches
 
 Quitting, relaunching or updating brings the window back as it was: every tab, Favorite, Pinned and

@@ -151,6 +151,7 @@ export const Profile = Schema.Struct({
 	/** The theme the window shows while it is the active profile, one of `BrowserState.themes`. */
 	themeId: ThemeId,
 	icon: ProfileIcon,
+	pinnedCollapsed: Schema.optionalKey(Schema.Boolean),
 	/**
 	 * Its tabs in the sidebar's order: Favorites, then Pinned, then Today, for the profiles beside the
 	 * active one, which a swipe brings into view. Empty for the rest, and for the active one, whose tabs

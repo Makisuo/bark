@@ -63,6 +63,7 @@ export const ShellCommand = Schema.TaggedUnion({
 	CreateFolder: { at: TabId, add: TabId },
 	/** Shows only the folder's header, or what it holds again. */
 	ToggleFolderCollapsed: { id: FolderId },
+	TogglePinnedSection: { id: ProfileId },
 	/** Names the folder and stops editing its name; a name that is only spaces leaves it as it was. */
 	RenameFolder: { id: FolderId, name: Schema.String },
 	/** Opens the folder's menu (rename, new folder in it, remove) at `x`, `y`, where it was right-clicked. */

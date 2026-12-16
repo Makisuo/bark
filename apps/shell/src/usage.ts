@@ -33,6 +33,7 @@ const COUNTED = {
 	MoveFolder: false,
 	CreateFolder: true,
 	ToggleFolderCollapsed: false,
+	TogglePinnedSection: false,
 	RenameFolder: false,
 	ShowFolderMenu: false,
 	EditFolderName: false,

@@ -225,3 +225,17 @@ describe("agentView", () => {
 		expect(agentView(without, { tabs: new Set(), downloads: new Set() })).toBe(without)
 	})
 })
+
+it("remembers a folded section per profile without saving private state", () => {
+	const saved = savedProfilesOf(
+		[
+			{ ...meta(DEFAULT_PROFILE_ID, "Personal"), pinnedCollapsed: true },
+			{ ...meta(work, "Work"), pinnedCollapsed: false },
+			{ ...privateProfileMeta(privateId), private: true, pinnedCollapsed: true },
+		],
+		work,
+		work,
+	)
+	const profiles = readProfiles(encodeSavedProfiles(saved), DEFAULT_THEME_ID).profiles
+	expect(profiles.map((profile) => profile.pinnedCollapsed)).toEqual([true, false])
+})

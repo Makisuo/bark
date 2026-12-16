@@ -81,3 +81,36 @@ it("keeps the split when changing panes, resizes the pair and resets it on doubl
 			})
 		}),
 	))
+
+it("folds Pinned independently of the profile menu and keeps it folded during a drag", () =>
+	runeFlow(
+		({ browser, clickShell, shell, capture }) =>
+			Effect.gen(function* () {
+				browser.openTab("https://kept.example/", true, "Pinned")
+				browser.openTab("https://today.example/", true, "Today")
+				const find = (label: string) => [...shell.nodes.values()].find((n) => n.attrs.label === label)
+				yield* waitForPatch(() => expect(find("kept.example")).toBeDefined())
+				yield* clickShell("Collapse Pinned")
+				yield* waitForPatch(() => {
+					expect(find("Expand Pinned")).toBeDefined()
+					expect(find("kept.example")).toBeUndefined()
+					expect(browser.state().profiles[0]?.pinnedCollapsed).toBe(true)
+				})
+				const row = [...shell.nodes.values()].find((n) => n.attrs.virtual)!.children[0]!
+				expect(shell.input({ id: row, kind: "dragstart" })).toBe(true)
+				yield* waitForPatch(() =>
+					expect(
+						[...shell.nodes.values()].some((n) => n.attrs.class === "favorites-zone empty"),
+					).toBe(true),
+				)
+				expect(find("kept.example")).toBeUndefined()
+				expect(shell.input({ id: row, kind: "dragend" })).toBe(true)
+				capture("pinned-folded")
+				yield* clickShell("Expand Pinned")
+				yield* waitForPatch(() => expect(find("kept.example")).toBeDefined())
+				yield* clickShell("Settings for " + browser.state().profiles[0]!.name)
+				yield* waitForPatch(() => expect(browser.state().menu).not.toBeNull())
+				expect(browser.state().profiles[0]?.pinnedCollapsed).toBe(false)
+			}),
+		{ desktop: { drawsMenus: true } },
+	))

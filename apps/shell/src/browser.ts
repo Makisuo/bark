@@ -1075,6 +1075,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				name: each.name,
 				themeId: each.themeId,
 				icon: each.icon,
+				...(each.pinnedCollapsed !== undefined && { pinnedCollapsed: each.pinnedCollapsed }),
 				// Only the profiles next to the active one can be swiped into view; the rest skip the work. The
 				// active one's tabs are `tabs`.
 				tabs:
@@ -5132,6 +5133,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				MoveFolder: ({ id, parent, index }) => moveFolder(id, parent, index),
 				CreateFolder: ({ at, add }) => createFolderAt(at, add),
 				ToggleFolderCollapsed: ({ id }) => toggleFolderCollapsed(id),
+				TogglePinnedSection: ({ id }) => {
+					if (profile.private || profile.id !== id) return
+					profile.pinnedCollapsed = !profile.pinnedCollapsed
+					saveProfiles()
+					publish()
+				},
 				RenameFolder: ({ id, name }) => renameFolder(id, name),
 				ShowFolderMenu: ({ id, x, y }) => folderMenu(id, x, y),
 				EditFolderName: ({ id }) => {
@@ -5461,7 +5468,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * installs the Web Store and loads its extensions.
 		 */
 		const makeProfile = Effect.fn("Browser.makeProfile")(function* (
-			{ id, name, themeId, icon }: ProfileMeta,
+			{ id, name, themeId, icon, pinnedCollapsed }: ProfileMeta,
 			saved: SavedProfile,
 			isPrivate = false,
 		) {
@@ -5586,6 +5593,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				name,
 				themeId,
 				icon,
+				...(pinnedCollapsed !== undefined && { pinnedCollapsed }),
 				dir,
 				session: profileSession,
 				extensionInstall: null,

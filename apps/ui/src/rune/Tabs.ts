@@ -36,6 +36,8 @@ const button: ShellStyle = {
 }
 
 export const tabRecipes = {
+	"profile-header-row": { layout: "row", height: 34, gap: 2 },
+	"profile-options": { ...button, width: 28, height: 28, radius: 8 },
 	"profile-header": {
 		layout: "row",
 		height: 32,
@@ -309,6 +311,7 @@ export const styleTab = ({ tag, has, inside, closest }: Part, recipe: Recipe) =>
 		recipe.background = "hover"
 		recipe.foreground = "text"
 	}
+	if (has("profile-header") && inside("profile-header-row")) recipe.expand = true
 	if (has("profile-header") && has("private")) {
 		delete recipe.hover
 		delete recipe.hoverForeground

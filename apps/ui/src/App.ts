@@ -285,6 +285,10 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	// The profile's name, just above Pinned, takes a drop as the top of Pinned: a tab carried up past the
 	// first row, a folder's header above all, still lands first.
 	const topOfPinned = DropSlot.cases.Pinned.make({ folder: null, index: 0 })
+	const canFold = !profile.private && (pinnedRows.length > 0 || folders.length > 0)
+	// A new folder needs its name field even if the rest of Pinned is folded.
+	const editing = active && (model.renaming !== null || pinned.some((tab) => tab.id === model.renamingTab))
+	const folded = canFold && profile.pinnedCollapsed === true && !editing
 	// The line parts Pinned from Today, and carries Clear: with nothing pinned it stays while Clear has work.
 	const parted =
 		pinnedRows.length > 0 ||
@@ -350,37 +354,67 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 							h.span.class("profile-header-name").children(profile.name),
 							h.span.class("private-note").children("Nothing is kept"),
 						)
-				: h.button
+				: h.div
 						.key("header")
-						.class("profile-header")
+						.class("profile-header-row")
 						.dropTarget({ accepts: [TAB_DRAG, FOLDER_DRAG], dropEffect: "move" })
 						.on("dragover", () => AppMessage.DraggedOver({ slot: topOfPinned }))
 						.on("drop", ({ data }) => droppedOn(data, topOfPinned))
-						.attrs({
-							title: `Rename ${profile.name} or Change Its Icon`,
-							"aria-haspopup": "dialog",
-						})
-						.on("click", ({ x, y }) => AppMessage.ClickedProfileName({ id: profile.id, x, y }))
 						.on(
 							"contextmenu",
 							({ x, y }) => AppMessage.RightClickedProfile({ id: profile.id, x, y }),
 							{ preventDefault: true },
 						)
 						.children(
-							ProfileMark(h, profile),
-							h.span.class("profile-header-name").children(profile.name),
+							canFold
+								? h.button
+										.class("profile-header", "profile-pinned-toggle")
+										.attrs({
+											"aria-label": folded ? "Expand Pinned" : "Collapse Pinned",
+											"aria-expanded": String(!folded),
+										})
+										.on("click", AppMessage.ClickedTogglePinned({ id: profile.id }))
+										.children(
+											Icon(h, folded ? "chevron-right" : "chevron-down"),
+											h.span.class("profile-header-name").children(profile.name),
+										)
+								: h.button
+										.class("profile-header")
+										.attrs({
+											title: `Rename ${profile.name} or Change Its Icon`,
+											"aria-haspopup": "dialog",
+										})
+										.on("click", ({ x, y }) =>
+											AppMessage.ClickedProfileName({ id: profile.id, x, y }),
+										)
+										.children(
+											ProfileMark(h, profile),
+											h.span.class("profile-header-name").children(profile.name),
+										),
+							h.button
+								.class("profile-options")
+								.attrs({
+									"aria-label": `Settings for ${profile.name}`,
+									"aria-haspopup": "menu",
+								})
+								.on("click", ({ x, y }) =>
+									AppMessage.RightClickedProfile({ id: profile.id, x, y }),
+								)
+								.children(Icon(h, "more")),
 						),
 			h.div
 				.key("tabs")
 				.class("tab-scroll")
 				.children(
 					SidebarMods(h, profile.id, mods, "abovePins"),
-					folders.length > 0 &&
+					!folded &&
+						folders.length > 0 &&
 						h.div
 							.key("live")
 							.class("live-folders")
 							.children(folders.map((folder) => LiveFolderView(h, folder, activeUrl))),
-					(pinnedRows.length > 0 || dragging) &&
+					!folded &&
+						(pinnedRows.length > 0 || dragging) &&
 						DropZone(
 							h.div.key("pinned").class("pinned-zone", pinnedRows.length === 0 && "empty"),
 							DropSlot.cases.Pinned.make({ folder: null, index: pinnedRows.length }),
@@ -765,6 +799,7 @@ const AppNoDeps = AppDef.make({
 			),
 		CompletedMeasureNew: ($, { anchor }) =>
 			anchor === null ? $.model : $.run(send(ShellCommand.cases.ShowNewMenu.make({ anchor }))),
+		ClickedTogglePinned: ($, { id }) => $.run(send(ShellCommand.cases.TogglePinnedSection.make({ id }))),
 		ClickedProfileName: ($, { id, x, y }) =>
 			$.run(send(ShellCommand.cases.EditProfile.make({ id, x: Math.round(x), y: Math.round(y) }))),
 		RightClickedProfile: ($, { id, x, y }) =>

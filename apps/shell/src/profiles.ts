@@ -14,6 +14,7 @@ export const ProfileMeta = Schema.Struct({
 	name: Schema.String,
 	themeId: ThemeId,
 	icon: ProfileIcon,
+	pinnedCollapsed: Schema.optionalKey(Schema.Boolean),
 })
 export type ProfileMeta = typeof ProfileMeta.Type
 
