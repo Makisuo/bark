@@ -3,6 +3,16 @@ import { Effect } from "effect"
 import { PREVIEW } from "../folder-preview.ts"
 import { runeFlow, waitForPatch } from "./flow.ts"
 
+/** Whether some node of the surface has every one of the classes. */
+const hasClasses = (
+	nodes: ReadonlyMap<number, { readonly attrs: { readonly class?: string } }>,
+	...names: ReadonlyArray<string>
+) =>
+	[...nodes.values()].some((n) => {
+		const classes = n.attrs.class?.split(" ") ?? []
+		return names.every((name) => classes.includes(name))
+	})
+
 it("previews a collapsed folder after a rest on its header, searches it, and opens a row", () =>
 	runeFlow((flow) =>
 		Effect.gen(function* () {
@@ -24,7 +34,8 @@ it("previews a collapsed folder after a rest on its header, searches it, and ope
 					n.attrs.class?.split(" ").includes("pinned-folder-header"),
 				)
 				if (!found) throw new Error("Missing folder header")
-				expect(browser.state().folders[0]?.collapsed).toBe(true)
+				// The sidebar's own state, which decides whether a rest previews, has it collapsed too.
+				expect(hasClasses(shell.nodes, "pinned-folder", "collapsed")).toBe(true)
 				return found.id
 			})
 			capture("preview-0-collapsed")
@@ -81,7 +92,8 @@ it("lets presses on the header through the overlay, so a folder is dragged from 
 					n.attrs.class?.split(" ").includes("pinned-folder-header"),
 				)
 				if (!found) throw new Error("Missing folder header")
-				expect(browser.state().folders[0]?.collapsed).toBe(true)
+				// The sidebar's own state, which decides whether a rest previews, has it collapsed too.
+				expect(hasClasses(shell.nodes, "pinned-folder", "collapsed")).toBe(true)
 				return found.id
 			})
 			const rect = [8, 127, 244, 36] as const
