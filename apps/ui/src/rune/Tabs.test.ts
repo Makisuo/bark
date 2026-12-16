@@ -293,3 +293,28 @@ it("keeps the profile's name muted until hovered, and the Private one still", ()
 	expect(compute(part("profile-header-name", "span"), quiet).attrs.grow).toBe("1")
 	expect(compute(part("private-note", "span"), quiet).attrs).toMatchObject({ size: "11", weight: "550" })
 })
+
+it("draws a pinned tab's way back as Arc's slash beside its icon, and hides the slash under the pointer", () => {
+	const compute = compileStyles(environment)
+	const row = compute(part("tab active", "li"))
+	const home = compute(part("tab-home", "button"), row)
+	expect(home.attrs).toMatchObject({ gap: "4", "padding-left": "10", hover: "ink-hover" })
+	const slash = compute(part("icon icon-slash", "span"), home)
+	expect(slash.attrs).toMatchObject({ glyph: "icon-slash", width: "4", height: "15", color: "ink-text" })
+	expect(slash.attrs.opacity).toBeUndefined()
+	const hovered = compute(part("tab-home hovered", "button"), row)
+	expect(compute(part("icon icon-slash", "span"), hovered).attrs.opacity).toBe("0")
+	// The title starts 5 after the slash.
+	expect(compute(part("tab-select away", "button"), row).attrs["padding-left"]).toBe("5")
+})
+
+it("stacks a pinned tab's title over Back to Pinned URL rather than laying one on the other", () => {
+	const compute = compileStyles(environment)
+	const text = compute(part("tab-text", "span"), compute(part("tab-select away", "button")))
+	expect(text.attrs.axis).toBe("column")
+	expect(compute(part("tab-title", "span"), text).attrs.grow).toBeUndefined()
+	expect(compute(part("tab-subtitle", "span"), text).attrs).toMatchObject({
+		size: "11",
+		color: "ink-muted",
+	})
+})

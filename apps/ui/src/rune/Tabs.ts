@@ -300,6 +300,8 @@ export const styleTab = ({ tag, has, inside, closest }: Part, recipe: Recipe) =>
 		recipe.margin = [-7, -7, 0, -7]
 	}
 	if (has("tab-select") && has("away")) recipe.inset = [0, 4, 0, 5]
+	// Over "Back to Pinned URL" the title takes its own line's height, not the column's.
+	if (has("tab-title") && inside("tab-text")) delete recipe.expand
 	if (has("tab-select") && inside("split-part")) {
 		recipe.gap = 8
 		recipe.inset = [0, 2, 0, 10]
@@ -396,6 +398,9 @@ export const dressTab = ({ tag, classes, has, inside, closest, tint, light }: Pa
 	if (has("tab-group")) attrs.before = `0 6 - 6 3 - 1.5 ${groupColor(classes)}`
 	if (has("tab-group-dot")) attrs.fill = groupColor(closest("tab-group", 3) ?? [])
 	if (has("tab-agent")) attrs.justify = "center"
+	// Under the pointer the way back shows the pinned page's icon alone; the slash keeps its room, so the
+	// title stays put.
+	if (has("icon-slash") && closest("tab-home", 1)?.includes("hovered")) attrs.opacity = "0"
 	// A ring of light at the orb's edge, which the web draws with a shader: its core a point wide,
 	// the glow falling off to both sides, and the whole of it breathing.
 	if (has("agent-orb")) {
@@ -446,14 +451,9 @@ export const tabGlyph = ({
 }: Part): { glyph?: string; size?: number; height?: number; ink?: string } | undefined => {
 	// `.close-bar`: two bars crossed, and level on a row whose button keeps it pinned (`.keeps`).
 	if (has("close-morph")) return { glyph: inside("keeps") ? "close-level" : "close-bars", size: 14 }
-	// Arc's `TabCellSlash`: black at 30% on light, white at 30% on dark. Under the pointer the way back
-	// shows the pinned page's icon alone; the slash keeps its room so the title stays put.
-	if (has("icon-slash"))
-		return {
-			size: 4,
-			height: 15,
-			ink: closest("tab-home", 1)?.includes("hovered") ? "#00000000" : "ink-text@0.3",
-		}
+	// Arc's `TabCellSlash`: the text's ink at 30% (the glyph's own `stroke-opacity`), black on light and
+	// white on dark.
+	if (has("icon-slash")) return { size: 4, height: 15, ink: "ink-text" }
 	if (inside("tab-close") || inside("tab-sound")) return { size: 14 }
 	if (inside("clear")) return { size: 12 }
 	if (inside("new-tab")) return { glyph: "new-tab-icon-plus" }
