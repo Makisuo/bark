@@ -54,6 +54,61 @@ it("pins a tab to its page, shows a slash once it moves away, and takes it back 
 		}),
 	))
 
+it("stays home on its pinned page with a fragment, or a route the app puts on it as it starts", () =>
+	withBrowserPlay(({ app, memory }, browser) =>
+		Effect.gen(function* () {
+			const id = browser.openTab(PIN, true, "Pinned")
+			yield* publish
+			const page = browser.contentsOf(id)!
+			const tab = () => browser.state().tabs.find((each) => each.id === id)
+			const home = button("Back to Pinned URL: pin.example")
+			// A place on the page, as Gmail's `#inbox`, is the page.
+			memory.emit({ _tag: "InPage", id: page.id, url: `${PIN}#inbox`, entry: "Push" })
+			yield* publishUntil("the fragment", () => tab()?.url === `${PIN}#inbox`)
+			expect(tab()).toMatchObject({ away: false })
+			yield* app.expect(home).toBeAbsent()
+
+			// The app rewrites its address to its own route as it starts (`replaceState`): still home.
+			memory.emit({ _tag: "InPage", id: page.id, url: `${PIN}home`, entry: "Replace" })
+			yield* publishUntil("the app's route", () => tab()?.url === `${PIN}home`)
+			expect(tab()).toMatchObject({ away: false, pin: { url: PIN } })
+			yield* app.expect(home).toBeAbsent()
+
+			// Once it has settled, a move within the page is the person's: the tab is away.
+			yield* TestClock.adjust("4 seconds")
+			memory.emit({ _tag: "InPage", id: page.id, url: `${PIN}settings`, entry: "Push" })
+			yield* publishUntil("the settings", () => tab()?.url === `${PIN}settings`)
+			expect(tab()).toMatchObject({ away: true })
+			yield* app.expect(home).toExist()
+			// The app's route is home still.
+			memory.emit({ _tag: "InPage", id: page.id, url: `${PIN}home`, entry: "Push" })
+			yield* publishUntil("home again", () => tab()?.url === `${PIN}home`)
+			expect(tab()).toMatchObject({ away: false })
+		}),
+	))
+
+it("keeps a pinned tab's pin when ⇧⌘T brings it back", () =>
+	withBrowserPlay(({ app }, browser) =>
+		Effect.gen(function* () {
+			const id = browser.openTab(PIN, true, "Pinned")
+			yield* publish
+			yield* browser.contentsOf(id)!.loadAndWait(AWAY)
+			yield* publish
+			browser.run({ _tag: "RemoveTab", id })
+			yield* publishUntil("the removed tab", () => !browser.state().tabs.some((each) => each.id === id))
+			browser.runUserAction("ReopenClosedTab", "Ui")
+			yield* publishUntil("the reopened tab", () =>
+				browser.state().tabs.some((each) => each.zone === "Pinned" && each.url === AWAY),
+			)
+			expect(browser.state().tabs.find((each) => each.zone === "Pinned")).toMatchObject({
+				url: AWAY,
+				pin: { url: PIN, title: "pin.example" },
+				away: true,
+			})
+			yield* app.expect(button("Back to Pinned URL: pin.example")).toExist()
+		}),
+	))
+
 it("closes the open pinned tab back to its pinned page, keeps it, and shows the tab used before it", () =>
 	withBrowserPlay(({ app }, browser) =>
 		Effect.gen(function* () {
@@ -93,6 +148,24 @@ it("closes the open pinned tab back to its pinned page, keeps it, and shows the 
 			// It wakes on its pinned page.
 			yield* app.click(button("pin.example"))
 			yield* publishUntil("the woken pin", () => browser.contentsOf(id)?.url() === PIN)
+		}),
+	))
+
+it("passes over a tab opened in the background and never shown when it closes a pinned tab", () =>
+	withBrowserPlay((_, browser) =>
+		Effect.gen(function* () {
+			const shown = browser.openTab("https://shown.example/", true, "Today")
+			yield* TestClock.adjust("1 second")
+			const id = browser.openTab(PIN, true, "Pinned")
+			yield* TestClock.adjust("1 second")
+			// A link opened in the background: newer than `shown`, but never on screen.
+			const background = browser.openTab("https://background.example/", false, "Today")
+			yield* publish
+			expect(browser.activeTabId()).toBe(id)
+			browser.run({ _tag: "CloseTab", id })
+			yield* publishUntil("the kept pin", () => browser.activeTabId() !== id)
+			expect(browser.activeTabId()).toBe(shown)
+			expect(browser.activeTabId()).not.toBe(background)
 		}),
 	))
 

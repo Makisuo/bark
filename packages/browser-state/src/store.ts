@@ -29,6 +29,13 @@ interface ClosedTab {
 	readonly zone: TabZone
 	readonly index: number
 	readonly history: SavedHistory | null
+	/** A closed Favorite or Pinned tab's pin (`landed` `null` when it came to rest on its page). */
+	readonly pin?: {
+		readonly url: string
+		readonly title: string
+		readonly favicon: string | null
+		readonly landed: string | null
+	} | null
 }
 
 export interface SidebarState {

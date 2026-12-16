@@ -27,9 +27,20 @@ import { savedOfTree, treeOfSaved } from "@bark/browser-state/pinned"
 import { savedClosedTabs, savedHistory, savedTabs } from "./saved.ts"
 import { type makeSnapshots, SNAPSHOT_DIR, unusedSnapshots } from "./snapshots.ts"
 import { Storage } from "./storage.ts"
-import { isSavedTab, type SavedClosedTab, type SavedTab, trimHistory } from "@bark/browser-state/tabs"
+import {
+	isSavedTab,
+	type SavedClosedTab,
+	type SavedPin,
+	type SavedTab,
+	trimHistory,
+} from "@bark/browser-state/tabs"
 import { makeSessionWriter } from "./session-writes.ts"
+import type { Pin } from "./pinned-page.ts"
 import type { ChangeSet, SidebarState } from "@bark/browser-state"
+
+/** A pin as the files keep it: `landed` only when the pin redirected somewhere else. */
+const savedPinOf = ({ url, title, favicon, landed }: Pin): SavedPin =>
+	landed === null ? { url, title, favicon } : { url, title, favicon, landed }
 
 export interface TabPersistenceOptions {
 	/** Every profile; the Private one's tabs are kept in memory alone. */
@@ -82,13 +93,7 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			const name = nameOf(open, zone)
 			if (name !== null) tab = { ...tab, name }
 			// A Favorite or Pinned tab comes back pinned to the same page, wherever it was.
-			if (zone !== "Today" && open.pin !== null) {
-				const { url, title, favicon, landed } = open.pin
-				tab = {
-					...tab,
-					pin: landed === null ? { url, title, favicon } : { url, title, favicon, landed },
-				}
-			}
+			if (zone !== "Today" && open.pin !== null) tab = { ...tab, pin: savedPinOf(open.pin) }
 			// Back and Forward come back too; a tab on its first page has nothing more to keep.
 			const history = pinsOnly ? null : historyOf(open)
 			const trimmed = history === null || history.entries.length < 2 ? undefined : trimHistory(history)
@@ -122,10 +127,11 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 	}
 	const closedText = (each: Profile) =>
 		savedClosedTabs.write(
-			each.closed.map(({ url, title, favicon, zone, index, history }) => {
+			each.closed.map(({ url, title, favicon, zone, index, history, pin }) => {
 				let tab: SavedClosedTab = { url, zone, index }
 				if (title !== undefined) tab = { ...tab, title }
 				if (favicon !== undefined) tab = { ...tab, favicon }
+				if (pin !== undefined && pin !== null) tab = { ...tab, pin: savedPinOf(pin) }
 				const trimmed = history === null ? undefined : trimHistory(history)
 				if (trimmed !== undefined) tab = { ...tab, history: trimmed }
 				return tab
@@ -264,9 +270,10 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 		const closed = savedClosedTabs.read(
 			yield* storage.load(join(each.dir, savedClosedTabs.name), savedClosedTabs.readable),
 		)
-		const restoredClosed = closed.map(({ history, ...tab }) => ({
+		const restoredClosed = closed.map(({ history, pin, ...tab }) => ({
 			...tab,
 			history: history === undefined ? null : { entries: [...history.entries], index: history.index },
+			pin: pin === undefined ? null : { ...pin, landed: pin.landed ?? null },
 		}))
 		writers.get(each)?.closed.restored(savedClosedTabs.write(closed))
 		each.dispatch({

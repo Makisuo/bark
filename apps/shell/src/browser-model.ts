@@ -159,6 +159,12 @@ export interface OpenTab {
 	 * (`Pin.landed`) when the pin redirects.
 	 */
 	homing: boolean
+	/**
+	 * Until when (clock millis) a move within the document it landed on home keeps the tab home: an app
+	 * that puts its own route or fragment on its address as it starts (`#inbox`, `/` to `/home`) is still on
+	 * its pinned page. `0` once that time is past or it was never home.
+	 */
+	homeUntil: number
 	/** Its history when it was put to sleep, or `null` for a tab that has not had a page yet. */
 	history: History | null
 	/**
@@ -181,6 +187,11 @@ export interface OpenTab {
 	 * the tabs that were. Its `lastShown` stays as it was, for sleep and archiving.
 	 */
 	unseen: boolean
+	/**
+	 * When it was last on screen, or `null` if it never has been: unlike `lastShown`, opening it in the
+	 * background does not count, so the tab "used before" one closed is one that was used.
+	 */
+	shownAt: number | null
 	/**
 	 * When its page last made sound, or `null` when it has not since it loaded: such a tab is one the
 	 * sidebar's media player can show (`now-playing.ts`).
@@ -229,7 +240,7 @@ export interface SleepingTab {
 	readonly favicon?: string | null | undefined
 	readonly name?: string | undefined
 	/** The page it is pinned to, when it is a Favorite or Pinned tab that was saved or imported with one. */
-	readonly pin?: Pin | undefined
+	readonly pin?: Pin | null | undefined
 }
 
 /** The page in Peek, floating over `opener`, the Favorite or Pinned tab whose link opened it. */

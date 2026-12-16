@@ -33,7 +33,11 @@ As in Arc, a Favorite or Pinned tab remembers the page it was pinned to: its add
 icon it had there (`pin` in `sidebar.json`). A tab is pinned to the page it is on when it comes into
 Favorites or Pinned; moved to Today, it lets the pin go. A tab saved before Bark kept pins is pinned to
 the page it was saved on, and one imported from Arc to Arc's own pinned page (its `savedURL`). A pin that
-redirects (a sign-in page, `example.com` to `www.example.com`) counts the page it lands on as home.
+redirects (a sign-in page, `example.com` to `www.example.com`) counts the page it lands on as home, but
+takes its title and icon only from its own site, so a sign-in page elsewhere does not rename it. A
+fragment (`#inbox`) is a place on the pinned page, not another page, and so is a route the app puts on its
+address within three seconds of loading it (`replaceState` or `pushState` from `/` to `/home`). ⇧⌘T brings
+back a removed Pinned tab still pinned to its page.
 
 - **Away from its page.** Once a Pinned tab leaves its pinned page, its row shows the page's icon, a
   slash (4 × 15 pt, 30 % ink) and the title of the page it is on. The icon and slash are the way back:
@@ -44,8 +48,8 @@ redirects (a sign-in page, `example.com` to `www.example.com`) counts the page i
   **−** ("Close and Keep Pinned", with ⌘W on the open one). It unloads the tab and takes it back to its
   pinned page, title and icon too, with no Back. Closed while open, the tab used before it shows (a
   Favorite or Pinned tab that was closed is passed over), not the one next to it; with none left, no tab
-  shows. ⌘W, Close Tab in its
-  menu and a middle click do the same, and so does ⌘W on a Favorite.
+  shows. ⌘W, Close Tab in its menu and a middle click do the same, and so does ⌘W on a Favorite. Only
+  tabs that were on screen count as used: one opened in the background and never shown is passed over.
 - **Archive.** On any other Pinned tab (in the background on its pinned page, loaded or not) the button is
   an **✕** ("Archive This Tab"): the tab goes to the [Archive](archive.md), out of Pinned.
 - **Unpinning** stays its own act, as in Arc: **Unpin Tab** in its menu, ⌘D, or dragging it out of Pinned.

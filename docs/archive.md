@@ -2,9 +2,10 @@
 
 As in Arc, Today tabs are not kept forever. A Today tab left unseen for 12 hours goes to the profile's
 Archive, asleep or not. Tabs a profile shows and pages [in use](address-bar.md) are exempt from automatic
-archiving. Clear Today sends its tabs there too. How long a tab may go unseen is chosen per
-profile, in the Archive itself: 12 hours (Arc's default), 24 hours, 7 days or 30 days. The time counts
-while the Mac sleeps, and the tabs are checked once a minute. Favorites and Pinned tabs are never archived on their own; the ✕ on a Pinned row archives that tab ([The sidebar](sidebar.md#pinned-tabs-and-their-pages)).
+archiving. Clear Today sends its tabs there too. How long a tab may go unseen is chosen per profile, in
+the Archive itself: 12 hours (Arc's default), 24 hours, 7 days or 30 days. The time counts while the Mac
+sleeps, and the tabs are checked once a minute. Favorites and Pinned tabs are never archived on their
+own; the ✕ on a Pinned row archives that tab ([The sidebar](sidebar.md#pinned-tabs-and-their-pages)).
 
 **Archive** (the Archive menu or the palette) opens it over the page, newest first: type to search titles and
 addresses, click a tab or press Enter to open it again as a Today tab (which takes it out of the Archive),

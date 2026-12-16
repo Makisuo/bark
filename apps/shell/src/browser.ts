@@ -183,7 +183,16 @@ import { ElectronSignIns } from "./electron-sign-ins.ts"
 import { DOCK_ICONS_DIR, dockIconFile } from "./app-icon.ts"
 import { ARCHIVE_CHECK_MS, ARCHIVE_LIMIT, archivable, ArchiveStore, type ArchivingTab } from "./archive.ts"
 import { buildMenu } from "./bark-menus.ts"
-import { atPin, historyGoingTo, pinIn, pinOf, pinOnPage, previousTab } from "./pinned-page.ts"
+import {
+	atPin,
+	historyGoingTo,
+	pinIn,
+	pinOf,
+	pinOnPage,
+	previousTab,
+	samePage,
+	SETTLING_HOME_MS,
+} from "./pinned-page.ts"
 import {
 	extensionsPathOf,
 	historyOf,
@@ -2092,7 +2101,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				show: (tab) => {
 					const view = tab.view ?? wake(tab)
 					view.page.freezing?.resume()
-					tab.lastShown = clock.currentTimeMillisUnsafe()
+					tab.lastShown = tab.shownAt = clock.currentTimeMillisUnsafe()
 					tab.unseen = false
 					tabPersistence.changed(tab.profile)
 					if (autoPictured.delete(tab.id)) void runFork(exitPictureInPicture(view.page))
@@ -2242,7 +2251,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (open === undefined || contents === undefined) return
 			if (finding?.tab !== id) closeIfShowing("Find")
 			profile.dispatch({ _tag: "Select", id })
-			open.lastShown = clock.currentTimeMillisUnsafe()
+			open.lastShown = open.shownAt = clock.currentTimeMillisUnsafe()
 			open.unseen = false
 			profile.session.extensions.tabSelected(contents)
 			// A request the pane made while another had the focus is asked now.
@@ -2295,7 +2304,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/** Takes the tab off the screen; it was last seen now. */
 		const hide = (shown: OpenTab) => {
-			shown.lastShown = clock.currentTimeMillisUnsafe()
+			shown.lastShown = shown.shownAt = clock.currentTimeMillisUnsafe()
 			shown.unseen = false
 			tabPersistence.changed(shown.profile)
 			const contents = live(shown)
@@ -3290,7 +3299,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				const open = tabs.get(id)
 				return open === undefined
 					? []
-					: [{ id, zone, awake: live(open) !== undefined, lastShown: open.lastShown }]
+					: [{ id, zone, awake: live(open) !== undefined, shownAt: open.shownAt }]
 			})
 
 		/**
@@ -3402,6 +3411,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								title: titleOf(open),
 								favicon: open.favicon,
 								history: historyOf(open),
+								pin: open.pin,
 							}
 						: undefined,
 			})
@@ -4183,11 +4193,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const before = open.committed
 			open.visited = url
 			open.url = url
-			// Loading its pinned page came to rest here: a pin that redirects is still home on this page.
-			if (open.homing && !inPage && open.pin !== null) {
+			const now = clock.currentTimeMillisUnsafe()
+			if (!inPage) {
+				// Loading its pinned page came to rest here: a pin that redirects is still home on this page.
+				if (open.homing && open.pin !== null)
+					open.pin = { ...open.pin, landed: samePage(url, open.pin.url) ? null : url }
 				open.homing = false
-				open.pin = { ...open.pin, landed: url === open.pin.url ? null : url }
-			}
+				open.homeUntil = open.pin !== null && atPin(open.pin, url) ? now + SETTLING_HOME_MS : 0
+			} else if (
+				open.pin !== null &&
+				now <= open.homeUntil &&
+				previous !== null &&
+				atPin(open.pin, previous)
+			)
+				// The app put its own route on the address as it started (`replaceState`): still home.
+				open.pin = { ...open.pin, landed: samePage(url, open.pin.url) ? null : url }
 			tabPersistence.changed(open.profile)
 			open.committed = historyOf(open)
 			// A rewrite in place keeps Back and Forward as they were; a new page within it (`pushState`, a
@@ -4265,11 +4285,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				name: zone === "Today" ? null : (page.name ?? null),
 				pin: zone === "Today" ? null : (page.pin ?? null),
 				homing: false,
+				homeUntil: 0,
 				history: null,
 				committed: null,
 				visited: null,
 				lastShown: clock.currentTimeMillisUnsafe(),
 				unseen: false,
+				shownAt: null,
 				heardAt: null,
 				media: null,
 				mediaAt: 0,

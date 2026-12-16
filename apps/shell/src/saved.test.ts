@@ -215,6 +215,16 @@ describe("savedClosedTabs", () => {
 				favicon: null,
 				history: { entries: [{ url: "https://a.example/0", title: "A" }], index: 0 },
 			},
+			{
+				...closed(1),
+				zone: "Pinned" as const,
+				pin: {
+					url: "https://a.example/",
+					title: "Home",
+					favicon: null,
+					landed: "https://a.example/in",
+				},
+			},
 		]
 		expect(savedClosedTabs.read(undefined)).toEqual([])
 		expect(savedClosedTabs.read(savedClosedTabs.write(tabs))).toEqual(tabs)
