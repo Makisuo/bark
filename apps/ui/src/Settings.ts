@@ -526,7 +526,7 @@ const KeywordRows = (h: H, browser: BrowserState, model: SettingsModel): Array<C
 				.attr("role", "status")
 				.children(
 					draft.template.trim() !== "" && kept === null
-						? browser.siteSearches.length >= MAX_SITE_SEARCHES
+						? keptSiteSearch({ ...draft, color: null }) !== null
 							? `There’s room for ${MAX_SITE_SEARCHES} keywords; remove one to add another.`
 							: "Use one word without / or % and an http or https address, with any %s after the site’s name."
 						: "Type the keyword in the command bar and press Tab to search the site; an address without %s opens on Return.",

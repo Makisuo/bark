@@ -26,6 +26,7 @@ import {
 	privateOnScreen,
 	providerControl,
 	recentSwitches,
+	asksSuggestionsFor,
 	switchesOf,
 	resolveInput,
 	searchEngineLabel,
@@ -506,28 +507,28 @@ export const paletteSections = (
 	// The engine's suggestions go last, below what Bark has of its own; until the user answers, the notice
 	// asking for them stands in their place.
 	const engineSuggestions =
-		splitting || typed._tag !== "Search"
+		// Only for what would be sent: a search, on an engine that suggests, never on Private or beside the
+		// page (`asksSuggestionsFor`).
+		splitting ||
+		typed._tag !== "Search" ||
+		privateOnScreen(browser) ||
+		!asksSuggestionsFor(text, browser.searchEngine, context.keywords)
 			? []
 			: section(
 					"Search suggestions",
 					Match.value(browser.searchSuggestions).pipe(
 						Match.when("On", () =>
-							(suggestsSearches(browser.searchEngine) && !privateOnScreen(browser)
-								? (context.suggestions ?? [])
-								: []
-							)
+							(context.suggestions ?? [])
 								.filter((each) => each.toLowerCase() !== text.toLowerCase())
 								.map((input) => PaletteItem.Search({ input })),
 						),
 						Match.when("Ask", () =>
-							suggestsSearches(browser.searchEngine) && !privateOnScreen(browser)
-								? (["On", "Off"] as const).map((answer) =>
-										PaletteItem.SuggestionsNotice({
-											answer,
-											engine: searchEngineLabel(browser.searchEngine),
-										}),
-									)
-								: [],
+							(["On", "Off"] as const).map((answer) =>
+								PaletteItem.SuggestionsNotice({
+									answer,
+									engine: searchEngineLabel(browser.searchEngine),
+								}),
+							),
 						),
 						Match.when("Off", () => []),
 						Match.exhaustive,

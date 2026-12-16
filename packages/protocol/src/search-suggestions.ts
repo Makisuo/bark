@@ -18,29 +18,6 @@ export const MAX_SEARCH_SUGGESTIONS = 5
 /** The longest text sent for suggestions; past it, an engine has little to add. */
 const MAX_SUGGESTED_TEXT = 200
 
-/** A scheme at the text's start (`javascript:alert`, `data:text`), which a search box would not be sent. */
-const SCHEME_FIRST = /^[a-z][a-z0-9+.-]*:\S/i
-
-/**
- * Whether `text` may be sent to the engine for suggestions: it is searched for, as Return would. An
- * address (`localhost:3000`, `https://intranet.example/doc?token=…`), what passes for one, the name of a
- * shortcut, or a scheme searched only because it cannot be opened, is never sent.
- */
-export const asksSuggestionsFor = (
-	text: string,
-	engine: SearchEngine,
-	keywords: ReadonlyArray<SiteSearch>,
-): boolean => {
-	const words = text.trim()
-	return (
-		words !== "" &&
-		words.length <= MAX_SUGGESTED_TEXT &&
-		!SCHEME_FIRST.test(words) &&
-		keywordShortcut(words, keywords) === null &&
-		resolveInput(words, engine) === searchUrl(engine, words)
-	)
-}
-
 /**
  * Where the engine suggests searches for `text`, answering in OpenSearch's form (`[text, [suggestion…]]`),
  * or `null` for an engine with no such address: Kagi's needs its sign-in, Perplexity has none, and the
@@ -66,6 +43,29 @@ export const suggestionsUrl = (engine: SearchEngine, text: string): string | nul
 
 /** Whether the engine suggests searches at all. */
 export const suggestsSearches = (engine: SearchEngine): boolean => suggestionsUrl(engine, "a") !== null
+
+/** A scheme at the text's start (`javascript:alert`, `data:text`), which a search box would not be sent. */
+const SCHEME_FIRST = /^[a-z][a-z0-9+.-]*:\S/i
+
+/**
+ * Whether `text` may be sent to the engine for suggestions: the engine has them (`suggestionsUrl`), and
+ * the text, neither empty nor too long, is searched for, as Return would. An
+ * address (`localhost:3000`, `https://intranet.example/doc?token=…`), what passes for one, the name of a
+ * shortcut, or a scheme searched only because it cannot be opened, is never sent.
+ */
+export const asksSuggestionsFor = (
+	text: string,
+	engine: SearchEngine,
+	keywords: ReadonlyArray<SiteSearch>,
+): boolean => {
+	const words = text.trim()
+	return (
+		suggestionsUrl(engine, words) !== null &&
+		!SCHEME_FIRST.test(words) &&
+		keywordShortcut(words, keywords) === null &&
+		resolveInput(words, engine) === searchUrl(engine, words)
+	)
+}
 
 const OpenSearchAnswer = Schema.Tuple([Schema.String, Schema.Array(Schema.Unknown)])
 const decodeAnswer = Schema.decodeUnknownOption(OpenSearchAnswer)

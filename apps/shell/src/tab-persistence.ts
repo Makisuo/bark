@@ -309,9 +309,13 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			const files = writers.get(owner)
 			if (files)
 				void runFork(
-					Effect.all([files.sidebar.save, files.closed.save, files.history.save], {
-						discard: true,
-					}),
+					// The palette's picks too: clearing the history forgets the picks that led to it at once.
+					Effect.all(
+						[files.sidebar.save, files.closed.save, files.history.save, files.palette.save],
+						{
+							discard: true,
+						},
+					),
 				)
 		},
 		restore,

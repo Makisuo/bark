@@ -776,6 +776,7 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 		it.each([
 			["off", { searchSuggestions: "Off" }, "green tea"],
 			["for an address", {}, "example.com"],
+			["nor asks for a scheme it would not send", {}, "javascript:alert(1)"],
 			["for an engine with none", { searchEngine: { _tag: "Kagi" } }, "green tea"],
 			[
 				"for an engine with none, once on with another",
