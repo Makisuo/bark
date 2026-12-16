@@ -1,8 +1,8 @@
 /**
  * Going to the next or previous profile (Arc's spaces) other than by the trackpad's swipe (`swipe.ts`): a mouse
  * wheel turned sideways, or with Shift, and a dragged tab held at the sidebar's side edge. Pure, with the time
- * passed in, so both are tested without a clock. The numbers are Arc's, as Cra measured them
- * (docs/arc-reverse-engineering.md in Cra, "Shift + wheel switches spaces").
+ * passed in, so both are tested without a clock. The numbers are Arc's: more than one line of travel, and a
+ * quarter of a second before the next switch.
  */
 import { Match } from "effect"
 
@@ -59,7 +59,7 @@ export type SidebarEdge = "Previous" | "Next"
 
 /**
  * How long a dragged tab stays at the sidebar's side edge before the profile beside it comes in, and again for
- * each one after that while it stays (Cra's `SidebarEdgeDrag.delay`, the space icon's wait).
+ * each one after that while it stays.
  */
 export const EDGE_HOLD_MS = 500
 

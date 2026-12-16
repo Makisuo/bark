@@ -17,10 +17,9 @@ A tab goes to another profile from its menu's **Move to Profile ▸** (several p
 dropping it on that profile's icon in the bottom bar, which lights as the tab comes over it, or by holding it
 at the sidebar's left or right edge while dragging: after half a second the previous or next profile slides
 in, and then the one after it for each half second more, so the tab can be dropped anywhere in its list. A
-profile's sign-ins and site data are its own and a page cannot take them along, so Bark asks first, as Cra
-asks before a tab goes into a space on another profile: **Move** opens the page there, signed in as that
-profile is, and closes it here (⇧⌘T does not bring it back); **Cancel** leaves it where it was. Picked tabs
-go together. What does not come along is said in the question: a tab in Split View goes without the tabs
+profile's sign-ins and site data are its own and a page cannot take them along, so Bark asks first, every
+time: **Move** opens the page there, signed in as that profile is, and closes it here (⇧⌘T does not bring it
+back); **Cancel** leaves it where it was. Picked tabs go together. What does not come along is said in the question: a tab in Split View goes without the tabs
 beside it, and a name given in Bark or a folder stays behind (a tab lands in Today, or in Pinned where it
 was dropped). A tab let go on the edge before the next profile has slid in stays where it was. Nothing goes
 into or out of the Private profile. Click a profile's name at the top of its pane to rename it or change its icon,

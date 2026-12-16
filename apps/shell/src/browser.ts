@@ -1495,9 +1495,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/**
 		 * Moves the tabs to `target`, another profile, once the person says so. A tab cannot change sessions,
 		 * and each profile keeps its own sign-ins, so its page opens in `target` and is closed here, signed in
-		 * as `target` is or not at all: as Cra asks before a tab goes into a space on another profile, Bark asks
-		 * first, every time, since its spaces are its profiles. Nothing goes into or out of the Private profile,
-		 * whose pages are kept nowhere. `land` places the tabs, which open at the top of `target`'s Today.
+		 * as `target` is or not at all. Bark asks first, every time, since its spaces are its profiles.
+		 * Nothing goes into or out of the Private profile, whose pages are kept nowhere. `land` places the tabs, which open at the top of `target`'s Today.
 		 */
 		const moveAcross = (
 			ids: ReadonlyArray<TabId>,

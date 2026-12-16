@@ -1585,7 +1585,7 @@ fn open_url(_: &mut Tree, url: &str, _: &mut rune::Tx) {
 // in the tree took and leave them unconsumed, so Rune still scrolls and moves focus.
 /// The travel a wheel turn gives the sidebar's profile paging, or `None` for one that scrolls the list:
 /// a sideways turn, or a notched wheel's vertical lines with Shift held, which page too even where macOS
-/// left them vertical (Cra #925). `precise` tells a trackpad's swipe from a wheel's lines.
+/// left them vertical. `precise` tells a trackpad's swipe from a wheel's lines.
 fn sideways(dx: f32, dy: f32, precise: bool, shift: bool) -> Option<(f32, f32)> {
     let shifted = !precise && shift && dx == 0. && dy != 0.;
     if dx.abs() <= dy.abs() && !shifted {
