@@ -21,6 +21,7 @@ export const emptyImports = {
 		scan: Effect.succeed(ChromiumImport.cases.Ready.make({ profiles: [] })),
 		readBookmarks: () => Effect.succeed([]),
 		readHistory: () => Effect.succeed([]),
+		readSiteSearches: () => Effect.succeed([]),
 	}),
 	electronSignIns: ElectronSignIns.answering(
 		Effect.succeed({ _tag: "Read", password: SMOKE_SAFE_STORAGE }),

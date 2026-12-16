@@ -4,7 +4,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { faviconRowsIn, historyRowsIn, scanHomes } from "./chromium-import.ts"
+import { faviconRowsIn, historyRowsIn, keywordRowsIn, scanHomes } from "./chromium-import.ts"
+import { siteSearchesFromChromium } from "@bark/protocol"
 import { historyOf } from "./chromium.ts"
 import { chromiumHomesOf } from "./places.ts"
 
@@ -124,6 +125,32 @@ describe("historyRowsIn", () => {
 		expect(historyOf(historyRowsIn(history))).toEqual([
 			{ url: "https://b.example/", title: "B", favicon: null, lastVisit: 1_704_067_202_000, visits: 1 },
 			{ url: "https://a.example/", title: "A", favicon: null, lastVisit: 1_704_067_200_000, visits: 4 },
+		])
+	})
+})
+
+describe("keywordRowsIn", () => {
+	it("reads the keyword engines turned on, most used first, as site searches", () => {
+		const webData = new DatabaseSync(":memory:")
+		webData.exec(`CREATE TABLE keywords (id INTEGER PRIMARY KEY, short_name VARCHAR NOT NULL,
+			keyword VARCHAR NOT NULL, url VARCHAR NOT NULL, usage_count INTEGER DEFAULT 0 NOT NULL,
+			is_active INTEGER DEFAULT 0)`)
+		const insert = webData.prepare(
+			"INSERT INTO keywords (short_name, keyword, url, usage_count, is_active) VALUES (?, ?, ?, ?, ?)",
+		)
+		insert.run("Google", "google.com", "{google:baseURL}search?q={searchTerms}&{google:RLZ}", 3, 1)
+		insert.run("Docs", "rd", "https://docs.example/search?q={searchTerms}", 9, 1)
+		insert.run("Found on a visit", "found.example", "https://found.example/?q={searchTerms}", 0, 0)
+		insert.run("Turned off", "off", "https://off.example/?q={searchTerms}", 0, 2)
+		insert.run("Tabs", "@tabs", "chrome://tabs/?q={searchTerms}", 0, 1)
+		expect(siteSearchesFromChromium(keywordRowsIn(webData))).toEqual([
+			{ name: "Docs", keyword: "rd", template: "https://docs.example/search?q=%s", color: null },
+			{
+				name: "Google",
+				keyword: "google.com",
+				template: "https://www.google.com/search?q=%s",
+				color: null,
+			},
 		])
 	})
 })

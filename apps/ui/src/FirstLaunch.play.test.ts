@@ -29,6 +29,7 @@ const chromium = Layer.succeed(Chromium, {
 	} as const),
 	readBookmarks: (id) => Effect.succeed(id === "work" ? [bookmark] : []),
 	readHistory: () => Effect.die(new Error("History was unchecked")),
+	readSiteSearches: () => Effect.die(new Error("History was unchecked")),
 })
 
 it("imports only the chosen bookmarks on first launch and opens the sidebar with the chosen theme", () =>

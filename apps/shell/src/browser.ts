@@ -98,8 +98,11 @@ import {
 	type BrowsingData,
 	clearedSince,
 	forgetHistorySince,
+	addedSiteSearch,
 	forgetPage,
 	forgetPicksOf,
+	joinedSiteSearches,
+	removedSiteSearch,
 	keepSwitchesOf,
 	learnPick,
 	noteActionUse,
@@ -1379,6 +1382,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			confirmQuit: prefs.confirmQuit,
 			memorySaver: prefs.memorySaver,
 			searchEngine: prefs.searchEngine,
+			siteSearches: prefs.siteSearches,
 			appIcon: prefs.appIcon,
 			toast: overlayFits === "Toast" ? toast : null,
 			platform: desktop.platform,
@@ -5630,6 +5634,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						changeHistory(target, mergeHistory(target.history, imported))
 						history = target.history.filter(({ url }) => !before.has(url)).length
 					}
+					// The keywords that search sites come with the history, joining the user's own: one they
+					// already have a search for keeps theirs.
+					const keywords = yield* chromium.readSiteSearches(source.id)
+					if (present())
+						void changeLayout({ siteSearches: joinedSiteSearches(prefs.siteSearches, keywords) })
 				}
 				chromiumImport.setProgress(
 					ChromiumImport.cases.Done.make({
@@ -6202,6 +6211,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					const kept = keptSearchEngine(engine)
 					if (kept !== undefined) void changeLayout({ searchEngine: kept })
 				},
+				AddSiteSearch: ({ search }) => {
+					const siteSearches = addedSiteSearch(prefs.siteSearches, search)
+					if (siteSearches !== null) void changeLayout({ siteSearches })
+				},
+				RemoveSiteSearch: ({ keyword }) =>
+					void changeLayout({ siteSearches: removedSiteSearch(prefs.siteSearches, keyword) }),
 				SetAppIcon: ({ icon }) => {
 					if (unsupported.includes("AppIcon")) return
 					if (changeLayout({ appIcon: icon })) showAppIcon()

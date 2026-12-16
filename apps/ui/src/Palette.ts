@@ -262,7 +262,7 @@ const resultsOf = (model: PaletteModel) => {
 	const sections = paletteSections(shown, model.history, model.query, completion, {
 		now: model.now,
 		scope: model.scope,
-		keywords: [],
+		keywords: shown.siteSearches,
 		memory: model.memory,
 	})
 	const results = {
@@ -715,7 +715,9 @@ const fieldKey = (
  */
 const Field = (h: H, model: PaletteModel, browser: BrowserState, completion: Completion | null) => {
 	const offered =
-		model.scope === null ? offeredScope(model.query, [], paletteModeOf(browser) === "Split") : null
+		model.scope === null
+			? offeredScope(model.query, browser.siteSearches, paletteModeOf(browser) === "Split")
+			: null
 	const hint = offered === null ? null : scopeHint(offered)
 	const scope = model.scope
 	return h.label.class("palette-field").children(

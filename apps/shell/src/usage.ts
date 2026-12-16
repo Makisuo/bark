@@ -147,6 +147,8 @@ const COUNTED = {
 	SetBetaUpdates: false,
 	SetWindowButtonsShown: true,
 	SetSearchEngine: true,
+	AddSiteSearch: true,
+	RemoveSiteSearch: true,
 	SetAppIcon: true,
 	ClearBrowsingData: true,
 	DeleteHistoryEntry: true,

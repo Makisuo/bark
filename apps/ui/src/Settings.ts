@@ -47,6 +47,8 @@ import {
 	type Profile,
 	ProfileId,
 	isSearchTemplate,
+	keptSiteSearch,
+	takesWords,
 	SEARCH_ENGINES,
 	SearchEngine,
 	SettingsSection,
@@ -231,6 +233,9 @@ const SettingsMessage = UiSchema.TaggedEnum({
 	ClickedWindowButtonsShown: { shown: Schema.Boolean },
 	ChangedSearchEngine: { name: Schema.String },
 	UpdatedSearchTemplate: { value: Schema.String },
+	UpdatedKeywordDraft: { field: Schema.Literals(["name", "keyword", "template"]), value: Schema.String },
+	ClickedAddKeyword: {},
+	ClickedRemoveKeyword: { keyword: Schema.String },
 	ClickedSaveSearchTemplate: {},
 	ClickedClearRange: { range: ClearRange },
 	ClickedClearKind: { kind: ClearKind },
@@ -263,6 +268,8 @@ const SettingsModel = Schema.Struct({
 	removing: Schema.NullOr(Schema.String),
 	/** A custom search's template as it is being typed, saved with Return or Save; `null` while not. */
 	searchDraft: Schema.NullOr(Schema.String),
+	/** A site search or shortcut being added, by its name, keyword and address. */
+	keywordDraft: Schema.Struct({ name: Schema.String, keyword: Schema.String, template: Schema.String }),
 	/** What Clear Browsing Data will forget, chosen before it is confirmed. */
 	clearing: BrowsingData,
 	clearStep: ClearStep,
@@ -449,6 +456,70 @@ const SearchRows = (h: H, browser: BrowserState, model: SettingsModel) => {
 	]
 }
 
+const EMPTY_KEYWORD = { name: "", keyword: "", template: "" }
+
+/** The keyword being added as it would be kept, or `null` while it cannot be (`keptSiteSearch`). */
+const draftedKeyword = (model: SettingsModel) => keptSiteSearch({ ...model.keywordDraft, color: null })
+
+/**
+ * The user's keywords, as Arc's and Chromium's site searches: each typed in the palette and Tab searches
+ * its site, or, for an address without `%s`, typed out and Return opens it. Then a row adding one.
+ */
+const KeywordRows = (h: H, browser: BrowserState, model: SettingsModel): Array<Child> => {
+	const draft = model.keywordDraft
+	const kept = draftedKeyword(model)
+	const field = (name: "name" | "keyword" | "template", label: string, placeholder: string) =>
+		h.input
+			.attrs({
+				type: "text",
+				"aria-label": label,
+				placeholder,
+				spellcheck: "false",
+				autocomplete: "off",
+			})
+			.value(draft[name])
+			.on("input", ({ value }) => SettingsMessage.UpdatedKeywordDraft({ field: name, value }))
+			.on("keydown", ({ key, composing }) =>
+				key === "Enter" && !composing ? SettingsMessage.ClickedAddKeyword() : undefined,
+			)
+	const replacing = kept !== null && browser.siteSearches.some((each) => each.keyword === kept.keyword)
+	return [
+		...browser.siteSearches.map((search) =>
+			Row(
+				h,
+				`${search.keyword} — ${search.name}`,
+				takesWords(search) ? `Searches ${search.template}` : `Opens ${search.template}`,
+				h.button
+					.class("settings-button")
+					.attr("aria-label", `Remove ${search.keyword}`)
+					.on("click", SettingsMessage.ClickedRemoveKeyword({ keyword: search.keyword }))
+					.children("Remove"),
+			),
+		),
+		h.div.class("settings-row", "settings-search-template").children(
+			h.label.class("settings-store-field").children(
+				Icon(h, "search"),
+				field("keyword", "Keyword", "yt"),
+				field("name", "Keyword name", "YouTube"),
+				field("template", "Keyword address", "https://www.youtube.com/results?search_query=%s"),
+				h.button
+					.class("settings-button", "primary")
+					.disabled(kept === null)
+					.on("click", SettingsMessage.ClickedAddKeyword())
+					.children(replacing ? "Replace" : "Add"),
+			),
+			h.p
+				.class("settings-store-note", draft.template.trim() !== "" && kept === null && "tone-error")
+				.attr("role", "status")
+				.children(
+					draft.template.trim() !== "" && kept === null
+						? "Use one word and an http or https address, with any %s after the site’s name."
+						: "Type the keyword in the command bar and press Tab to search the site; an address without %s opens on Return.",
+				),
+		),
+	]
+}
+
 /**
  * What the window buttons' row says, off macOS, where Bark draws them: where they are, or what to use in
  * their place. It applies at once; the window itself does not change.
@@ -565,6 +636,7 @@ const General = (h: H, browser: BrowserState, model: SettingsModel) => {
 						)),
 			...SearchRows(h, browser, model),
 		]),
+		Group(h, "Site search keywords", KeywordRows(h, browser, model)),
 		Group(h, "Layout", [
 			Row(
 				h,
@@ -1903,6 +1975,7 @@ export const SettingsNoDeps = SettingsDef.make({
 		...storeDefaults,
 		removing: null,
 		searchDraft: null,
+		keywordDraft: EMPTY_KEYWORD,
 		clearing: DEFAULT_BROWSING_DATA,
 		clearStep: "Choosing" as const,
 	}),
@@ -2076,6 +2149,18 @@ export const SettingsNoDeps = SettingsDef.make({
 			)
 		},
 		UpdatedSearchTemplate: ($, { value }) => $.evolve({ searchDraft: value }),
+		UpdatedKeywordDraft: ($, { field, value }) =>
+			$.evolve({ keywordDraft: { ...$.model.keywordDraft, [field]: value } }),
+		ClickedAddKeyword: ($) => {
+			const search = draftedKeyword($.model)
+			return search === null
+				? $.model
+				: $.evolve({ keywordDraft: EMPTY_KEYWORD }).run(
+						send(ShellCommand.cases.AddSiteSearch.make({ search })),
+					)
+		},
+		ClickedRemoveKeyword: ($, { keyword }) =>
+			$.run(send(ShellCommand.cases.RemoveSiteSearch.make({ keyword }))),
 		ClickedSaveSearchTemplate: ($) => {
 			const save = saveTemplate($.model)
 			return save === null ? $.model : $.evolve({ searchDraft: null }).run(save)

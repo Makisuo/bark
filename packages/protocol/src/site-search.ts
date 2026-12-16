@@ -132,3 +132,92 @@ export const keywordShortcut = (typed: string, keywords: ReadonlyArray<SiteSearc
 	if (text === "" || /\s/.test(text)) return null
 	return keywords.find((each) => !takesWords(each) && keywordOf(each.keyword) === text) ?? null
 }
+
+/** How many site searches and shortcuts the user keeps; past it, adding one does nothing. */
+export const MAX_SITE_SEARCHES = 500
+
+/**
+ * The site search as it is kept, or `null` for one that cannot be: a keyword of one word, without `www.`;
+ * an http or https address with any `%s` after its host (`isSiteSearchTemplate`); its name, or its
+ * address's host without one. Its colour, `#RRGGBB` or none.
+ */
+export const keptSiteSearch = (search: SiteSearch): SiteSearch | null => {
+	const keyword = keywordOf(search.keyword)
+	const template = search.template.trim()
+	if (keyword === "" || /\s/.test(keyword) || !isSiteSearchTemplate(template)) return null
+	const host = ADDRESS.exec(template)?.[1]?.toLowerCase() ?? keyword
+	const color = search.color !== null && /^#[0-9a-f]{6}$/i.test(search.color) ? search.color : null
+	return { name: search.name.trim() === "" ? host : search.name.trim(), keyword, template, color }
+}
+
+/**
+ * The user's site searches with `search` kept in them, taking the place of one of its keyword, or `null`
+ * when it cannot be kept or there is no room.
+ */
+export const addedSiteSearch = (
+	searches: ReadonlyArray<SiteSearch>,
+	search: SiteSearch,
+): ReadonlyArray<SiteSearch> | null => {
+	const kept = keptSiteSearch(search)
+	if (kept === null) return null
+	const at = searches.findIndex((each) => keywordOf(each.keyword) === kept.keyword)
+	if (at !== -1) return searches.with(at, kept)
+	return searches.length >= MAX_SITE_SEARCHES ? null : [...searches, kept]
+}
+
+/** The user's site searches without the one of `keyword`. */
+export const removedSiteSearch = (
+	searches: ReadonlyArray<SiteSearch>,
+	keyword: string,
+): ReadonlyArray<SiteSearch> => searches.filter((each) => keywordOf(each.keyword) !== keywordOf(keyword))
+
+/**
+ * A Chromium keyword engine's address (`keywords.url` in its `Web Data`) as a site search's, or `null`
+ * for one that is no web address (after artile's `normalizeChromiumSearchTemplate`, PR #57).
+ * `{searchTerms}` becomes `%s`, Google's base address Google's, and other `{…}` parameters go.
+ */
+export const chromiumSearchTemplate = (raw: string): string | null => {
+	const template = raw
+		.trim()
+		.replaceAll("{google:baseURL}", "https://www.google.com/")
+		.replaceAll("{searchTerms}", "%s")
+		.replaceAll("{yandex:searchPath}", "search/")
+		.replace(/\{[a-zA-Z0-9_:-]+\}/g, "")
+		.replace(/([?&])&+/g, "$1")
+		.replace(/[?&]ie=$/i, "")
+		.replace(/[?&]+$/, "")
+	return isSiteSearchTemplate(template) && !template.includes("\\") ? template : null
+}
+
+/** A row of a Chromium profile's `keywords` table. */
+export interface ChromiumKeyword {
+	readonly name: string
+	readonly keyword: string
+	readonly url: string
+}
+
+/**
+ * Chromium's keyword engines as site searches, the first of each keyword: those whose keyword is a word
+ * and whose address is a web address. Its `@` scopes (`@tabs`, `@history`) are the palette's own.
+ */
+export const siteSearchesFromChromium = (rows: ReadonlyArray<ChromiumKeyword>): Array<SiteSearch> => {
+	const seen = new Set<string>()
+	return rows.flatMap((row) => {
+		const template = chromiumSearchTemplate(row.url)
+		if (template === null || row.keyword.trim().startsWith("@")) return []
+		const kept = keptSiteSearch({ name: row.name, keyword: row.keyword, template, color: null })
+		if (kept === null || seen.has(kept.keyword)) return []
+		seen.add(kept.keyword)
+		return [kept]
+	})
+}
+
+/** The user's site searches with those imported whose keyword they have no search for yet. */
+export const joinedSiteSearches = (
+	searches: ReadonlyArray<SiteSearch>,
+	imported: ReadonlyArray<SiteSearch>,
+): ReadonlyArray<SiteSearch> => {
+	const known = new Set(searches.map((each) => keywordOf(each.keyword)))
+	const added = imported.filter((each) => !known.has(keywordOf(each.keyword)))
+	return [...searches, ...added].slice(0, Math.max(searches.length, MAX_SITE_SEARCHES))
+}

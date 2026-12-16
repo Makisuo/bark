@@ -15,11 +15,13 @@ import {
 	EMPTY_PALETTE_MEMORY,
 	HistoryEntry,
 	isSearchTemplate,
+	keptSiteSearch,
 	MemorySaver,
 	PaletteMemory,
 	SearchEngine,
 	type LiveFolder,
 	SIDEBAR_WIDTH,
+	SiteSearch,
 } from "@bark/protocol"
 import { AGENT_CHOICE_FILE, AgentChoiceJson, agentControlOn } from "@bark/control/paths"
 import { Option, Schema } from "effect"
@@ -47,6 +49,8 @@ const LayoutJson = Schema.fromJsonString(
 		betaUpdates: Schema.optionalKey(Schema.Boolean),
 		/** Missing from a layout saved before the search engine could be chosen: Google. */
 		searchEngine: Schema.optionalKey(SearchEngine),
+		/** Missing from a layout saved before keywords could be added: none. */
+		siteSearches: Schema.optionalKey(Schema.Array(SiteSearch)),
 		/** Off macOS, whether the sidebar draws the window's buttons. Missing from a layout saved before: it does. */
 		windowButtonsShown: Schema.optionalKey(Schema.Boolean),
 		/**
@@ -88,6 +92,7 @@ export const savedLayout = {
 				memorySaver: DEFAULT_MEMORY_SAVER,
 				betaUpdates: false,
 				searchEngine: DEFAULT_SEARCH_ENGINE,
+				siteSearches: [],
 				windowButtonsShown: true,
 				appIcon: DEFAULT_APP_ICON,
 			}),
@@ -103,6 +108,8 @@ export const savedLayout = {
 						: DEFAULT_MEMORY_SAVER,
 				betaUpdates: layout.betaUpdates ?? false,
 				searchEngine: searchEngineOf(layout.searchEngine),
+				// Each kept as `AddSiteSearch` keeps it, so one edited by hand to search another host goes.
+				siteSearches: (layout.siteSearches ?? []).flatMap((each) => keptSiteSearch(each) ?? []),
 				windowButtonsShown: layout.windowButtonsShown ?? true,
 				appIcon:
 					layout.appIcon !== undefined && isAppIcon(layout.appIcon)

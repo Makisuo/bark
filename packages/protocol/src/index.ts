@@ -21,11 +21,17 @@ export {
 	searchUrl,
 } from "./address.ts"
 export {
+	addedSiteSearch,
 	ARC_SITE_SEARCHES,
+	type ChromiumKeyword,
 	isSiteSearchTemplate,
+	joinedSiteSearches,
+	keptSiteSearch,
 	keywordShortcut,
 	offeredSiteSearch,
+	removedSiteSearch,
 	SiteSearch,
+	siteSearchesFromChromium,
 	siteSearchUrl,
 	takesWords,
 } from "./site-search.ts"

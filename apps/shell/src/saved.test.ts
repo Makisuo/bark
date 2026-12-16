@@ -26,6 +26,7 @@ describe("savedLayout", () => {
 			memorySaver: "Balanced",
 			betaUpdates: false,
 			searchEngine: { _tag: "Google" },
+			siteSearches: [],
 			windowButtonsShown: true,
 			appIcon: "Default",
 		}
@@ -45,6 +46,9 @@ describe("savedLayout", () => {
 			memorySaver: "Maximum",
 			betaUpdates: true,
 			searchEngine: { _tag: "Custom", template: "https://example.com/?q=%s" },
+			siteSearches: [
+				{ name: "Docs", keyword: "rd", template: "https://docs.example/?q=%s", color: null },
+			],
 			windowButtonsShown: false,
 			appIcon: "GoldOnyx",
 		} as const
@@ -96,6 +100,19 @@ describe("savedLayout", () => {
 			searchEngine: { _tag: "Custom", template: "javascript:alert('%s')" },
 		})
 		expect(savedLayout.read(text).searchEngine).toEqual({ _tag: "Google" })
+	})
+
+	it("drops a keyword edited by hand to search inside a site's host, and keeps the rest", () => {
+		const docs = { name: "Docs", keyword: "rd", template: "https://docs.example/?q=%s", color: null }
+		const text = savedLayout.write({
+			sidebarWidth: 300,
+			sidebarVisible: true,
+			siteSearches: [docs, { ...docs, keyword: "evil", template: "https://docs.example%s" }],
+		})
+		expect(savedLayout.read(text).siteSearches).toEqual([docs])
+		expect(
+			savedLayout.read(savedLayout.write({ sidebarWidth: 300, sidebarVisible: true })).siteSearches,
+		).toEqual([])
 	})
 
 	it("saves memory as usual for a layout saved before Memory Saver, or with a mode this Bark does not know", () => {

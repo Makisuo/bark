@@ -4,7 +4,15 @@
  * changed. Its databases are locked while it runs, so each is read from a copy, which goes once it is.
  * `browser.ts` shows what is found and does the importing.
  */
-import { ChromiumImport, type ChromiumBrowser, type ChromiumProfile, type HistoryEntry } from "@bark/protocol"
+import {
+	ChromiumImport,
+	type ChromiumBrowser,
+	type ChromiumKeyword,
+	type ChromiumProfile,
+	type HistoryEntry,
+	type SiteSearch,
+	siteSearchesFromChromium,
+} from "@bark/protocol"
 import { Context, Data, Effect, FileSystem, Layer, Option, Schema } from "effect"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { homedir } from "node:os"
@@ -69,6 +77,29 @@ export const faviconRowsIn = (
 		.prepare(FAVICONS_QUERY)
 		.all(JSON.stringify(urls))
 		.flatMap((row) => Option.toArray(decodeFaviconRow(row)))
+
+const KeywordRow = Schema.Struct({ name: Schema.String, keyword: Schema.String, url: Schema.String })
+const decodeKeywordRow = Schema.decodeUnknownOption(KeywordRow)
+
+/**
+ * BOUNDARY: the keyword engines of the browser's `Web Data` the user turned on, most used first, as SQLite
+ * gives them (after artile's Arc import, PR #57). Those it found on sites the user never chose
+ * (`is_active` 0) and those turned off (2) stay behind.
+ */
+export const keywordRowsIn = (database: DatabaseSync): ReadonlyArray<ChromiumKeyword> => {
+	const columns = new Set(
+		database
+			.prepare("PRAGMA table_info(keywords)")
+			.all()
+			.map((row) => row.name),
+	)
+	const active = columns.has("is_active") ? "WHERE is_active = 1" : ""
+	const order = columns.has("usage_count") ? "ORDER BY usage_count DESC, id" : "ORDER BY id"
+	return database
+		.prepare(`SELECT short_name AS name, keyword, url FROM keywords ${active} ${order}`)
+		.all()
+		.flatMap((row) => Option.toArray(decodeKeywordRow(row)))
+}
 
 /**
  * The text of each of the profile's bookmark files there is (`BOOKMARK_FILES`), `null` for one that is
@@ -217,7 +248,19 @@ export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 			)
 		})
 
-		return { scan, readBookmarks, readHistory }
+		/**
+		 * The profile's keyword engines as site searches (`siteSearchesFromChromium`); none when its
+		 * `Web Data` cannot be read, which leaves the rest of the import as it is.
+		 */
+		const readSiteSearches = Effect.fn("Chromium.readSiteSearches")(function* (id: string) {
+			const { dir } = yield* profileOf(id)
+			return yield* readDatabase(join(dir, "Web Data"), keywordRowsIn).pipe(
+				Effect.map((rows): ReadonlyArray<SiteSearch> => siteSearchesFromChromium(rows)),
+				Effect.orElseSucceed((): ReadonlyArray<SiteSearch> => []),
+			)
+		})
+
+		return { scan, readBookmarks, readHistory, readSiteSearches }
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(NodeServices.layer))

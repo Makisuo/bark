@@ -38,6 +38,14 @@ field keeps Tab and ⌃K for itself. Backspace on the empty field leaves the sco
 typed to enter it (`%`, or `you` for YouTube). Escape leaves the scope; the next Escape closes the
 palette.
 
+The user's own keywords are in Settings ▸ General ▸ Site search keywords: a word, a name and an address,
+kept in `layout.json` for every profile. An address with `%s` is a site search, which the keyword and Tab
+narrow to; one without is a shortcut, whose keyword typed out alone opens it on Return. Only an http or
+https address is kept, with any `%s` after its host: `https://example.com%s` or `https://%s/x` would let the
+typed words choose another site (`keptSiteSearch`). Importing a Chrome-family profile's history, Arc's
+too, brings its keyword engines along (after artile's import in #57): those the user turned on, most used
+first, each keyword the user has none for yet.
+
 ### Keys and ranking
 
 ↓ and ↑, and on macOS as in Arc ⌃J and ⌃N (down) and ⌃K and ⌃P (up), move the highlight; in the field

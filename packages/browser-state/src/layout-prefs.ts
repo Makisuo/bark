@@ -1,7 +1,8 @@
 /**
  * What the user chose about the window's layout and its settings, kept across launches in `layout.json`
  * (`saved.ts`): the sidebar's width and whether it shows, where the address bar is, how solid the window
- * is, whether ⌘Q asks, how eagerly tabs sleep, where the address field searches, whether the drawn window buttons show, and the
+ * is, whether ⌘Q asks, how eagerly tabs sleep, where the address field searches and the keywords that
+ * search a site, whether the drawn window buttons show, and the
  * Dock's icon.
  */
 import {
@@ -10,6 +11,7 @@ import {
 	isSearchTemplate,
 	type MemorySaver,
 	type SearchEngine,
+	type SiteSearch,
 } from "@bark/protocol"
 
 export interface LayoutPrefs {
@@ -26,6 +28,8 @@ export interface LayoutPrefs {
 	readonly betaUpdates: boolean
 	/** Where the address field searches what is not an address (Settings ▸ General). */
 	readonly searchEngine: SearchEngine
+	/** The user's site searches and shortcuts, which the palette's keywords name (Settings ▸ General). */
+	readonly siteSearches: ReadonlyArray<SiteSearch>
 	/**
 	 * Whether the UI shows the buttons it draws (Settings ▸ General), which a tiling window manager's user
 	 * does without: its keys move, resize and close the window.
@@ -55,6 +59,8 @@ const same = (a: LayoutPrefs, b: LayoutPrefs) =>
 	a.memorySaver === b.memorySaver &&
 	a.betaUpdates === b.betaUpdates &&
 	sameSearchEngine(a.searchEngine, b.searchEngine) &&
+	(a.siteSearches === b.siteSearches ||
+		JSON.stringify(a.siteSearches) === JSON.stringify(b.siteSearches)) &&
 	a.windowButtonsShown === b.windowButtonsShown &&
 	a.appIcon === b.appIcon
 

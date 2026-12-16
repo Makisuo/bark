@@ -2,6 +2,7 @@
 import { Schema } from "effect"
 import { ActionId } from "./actions.ts"
 import { SearchEngine } from "./address.ts"
+import { SiteSearch } from "./site-search.ts"
 import { ArchiveAfter, ArchivedTabId } from "./archive.ts"
 import { MemorySaver } from "./memory-saver.ts"
 import { ThemeMode } from "./color.ts"
@@ -369,6 +370,13 @@ export const ShellCommand = Schema.TaggedUnion({
 	SetWindowButtonsShown: { shown: Schema.Boolean },
 	/** Searches with `engine` from now on; a `Custom` one that is not a search template is ignored. */
 	SetSearchEngine: { engine: SearchEngine },
+	/**
+	 * Keeps a site search or shortcut of the user's (Settings ▸ General), in place of one of its keyword; one
+	 * whose address is not http or https, or whose `%s` is in its host, is not kept (`addedSiteSearch`).
+	 */
+	AddSiteSearch: { search: SiteSearch },
+	/** Forgets the user's site search or shortcut of `keyword`. */
+	RemoveSiteSearch: { keyword: Schema.String },
 	/** On macOS, shows `icon` in the Dock from now on, and at every launch. */
 	SetAppIcon: { icon: AppIcon },
 	/**

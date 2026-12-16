@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest"
 import {
 	ARC_SITE_SEARCHES,
+	addedSiteSearch,
+	chromiumSearchTemplate,
 	isSiteSearchTemplate,
+	joinedSiteSearches,
+	keptSiteSearch,
+	MAX_SITE_SEARCHES,
+	removedSiteSearch,
+	siteSearchesFromChromium,
 	keywordShortcut,
 	offeredSiteSearch,
 	type SiteSearch,
@@ -129,9 +136,81 @@ describe("isSiteSearchTemplate", () => {
 		["javascript:alert('%s')", false],
 		["data:text/html,%s", false],
 		["https://%s.example/", false],
+		// The words would run on into the host, so `evil.example` typed opens example.comevil.example.
+		["https://example.com%s", false],
+		["https://%s/x", false],
+		["https://example.com:%s/", false],
 		["https://user@bank.example/?q=%s", false],
 		["github.com/%s", false],
 	])("%s is a template: %s", (template, valid) => {
 		expect(isSiteSearchTemplate(template)).toBe(valid)
+	})
+})
+
+describe("the user's keywords", () => {
+	const docs = keyword("Docs", "rd", "https://docs.example/?q=%s")
+
+	it("keeps a keyword of one word with a web address, named by its host when unnamed", () => {
+		expect(keptSiteSearch(keyword("", " WWW.Rd ", " https://Docs.example/?q=%s "))).toEqual({
+			name: "docs.example",
+			keyword: "rd",
+			template: "https://Docs.example/?q=%s",
+			color: null,
+		})
+		expect(keptSiteSearch({ ...docs, color: "red" })?.color).toBeNull()
+		expect(keptSiteSearch({ ...docs, color: "#1DB954" })?.color).toBe("#1DB954")
+	})
+
+	it.each([
+		["two words", "r d", "https://docs.example/?q=%s"],
+		["no keyword", " ", "https://docs.example/?q=%s"],
+		["words in the host", "rd", "https://docs.example%s"],
+		["a host of words", "rd", "https://%s/x"],
+		["another scheme", "rd", "javascript:alert('%s')"],
+	])("keeps no keyword with %s", (_, word, template) => {
+		expect(keptSiteSearch(keyword("Docs", word, template))).toBeNull()
+		expect(addedSiteSearch([docs], keyword("Docs", word, template))).toBeNull()
+	})
+
+	it("replaces the search of the same keyword in its place, and removes one by its keyword", () => {
+		const other = keyword("Other", "ot", "https://other.example/")
+		const changed = keyword("Docs 2", "RD", "https://docs2.example/?q=%s")
+		expect(addedSiteSearch([docs, other], changed)?.map(({ name }) => name)).toEqual(["Docs 2", "Other"])
+		expect(removedSiteSearch([docs, other], "RD")).toEqual([other])
+	})
+
+	it("adds none past the most kept", () => {
+		const full = Array.from({ length: MAX_SITE_SEARCHES }, (_, at) =>
+			keyword(`S${at}`, `s${at}`, "https://s.example/?q=%s"),
+		)
+		expect(addedSiteSearch(full, keyword("New", "new", "https://new.example/?q=%s"))).toBeNull()
+	})
+
+	it("turns Chromium's keyword addresses into site searches, and leaves what is no web address", () => {
+		expect(
+			chromiumSearchTemplate(
+				"{google:baseURL}search?q={searchTerms}&{google:RLZ}{google:originalQueryForSuggestion}",
+			),
+		).toBe("https://www.google.com/search?q=%s")
+		expect(chromiumSearchTemplate("https://yandex.ru/{yandex:searchPath}?text={searchTerms}")).toBe(
+			"https://yandex.ru/search/?text=%s",
+		)
+		expect(chromiumSearchTemplate("chrome://bookmarks/?q={searchTerms}")).toBeNull()
+		expect(chromiumSearchTemplate("https://{searchTerms}.example/")).toBeNull()
+		expect(
+			siteSearchesFromChromium([
+				{ name: "Docs", keyword: "rd", url: "https://docs.example/?q={searchTerms}" },
+				{ name: "Docs again", keyword: "RD", url: "https://other.example/?q={searchTerms}" },
+				{ name: "History", keyword: "@history", url: "https://history.example/?q={searchTerms}" },
+			]),
+		).toEqual([docs])
+	})
+
+	it("joins imported keywords to the user's, keeping the user's of the same keyword", () => {
+		const imported = [
+			keyword("Theirs", "rd", "https://theirs.example/?q=%s"),
+			keyword("New", "nw", "https://n.example/"),
+		]
+		expect(joinedSiteSearches([docs], imported).map(({ name }) => name)).toEqual(["Docs", "New"])
 	})
 })

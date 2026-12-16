@@ -73,6 +73,7 @@ export const testBrowser: BrowserState = {
 	memorySaver: "Balanced",
 	betaUpdates: false,
 	searchEngine: { _tag: "Google" },
+	siteSearches: [],
 	appIcon: "Default",
 }
 
