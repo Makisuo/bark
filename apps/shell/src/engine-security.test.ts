@@ -5,7 +5,7 @@
  * and .89, 23 Nov), which a version comparison took as old; the fix reached the 159 branch in 159.0.8154.45.
  */
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -409,12 +409,20 @@ describe("the script", () => {
 	it("says it could not check, not that the engine is behind, when something else stops it", () => {
 		const broken = mkdtempSync(join(tmpdir(), "engine-security-"))
 		cpSync(FIXTURES, broken, { recursive: true })
-		writeFileSync(join(broken, "feed.json"), "{ not json")
-		const ran = spawnSync("bun", [script, "--check"], {
-			encoding: "utf8",
-			env: { ...process.env, BARK_ENGINE_SECURITY_DATA: broken, BARK_ENGINE_CHROMIUM: "159.0.8154.13" },
-		})
-		expect(ran.status).toBe(3)
+		try {
+			writeFileSync(join(broken, "feed.json"), "{ not json")
+			const ran = spawnSync("bun", [script, "--check"], {
+				encoding: "utf8",
+				env: {
+					...process.env,
+					BARK_ENGINE_SECURITY_DATA: broken,
+					BARK_ENGINE_CHROMIUM: "159.0.8154.13",
+				},
+			})
+			expect(ran.status).toBe(3)
+		} finally {
+			rmSync(broken, { recursive: true, force: true })
+		}
 	})
 
 	it("refuses a mode it does not know", () => {

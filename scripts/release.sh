@@ -41,8 +41,9 @@ engine_check() {
 	step "Checking $1's engine for Chrome stable's security fixes"
 	local engine= checked=0
 	if [[ -n ${2:-} ]]; then
-		engine=$(git show "$2:chromium/cef-build.json" | bun -e 'console.log((await Bun.stdin.json()).chromium ?? "")') ||
-			{ echo "Could not read chromium/cef-build.json at $1" >&2; exit 1; }
+		# A manifest that names no Chromium stops the release: an empty one would check this checkout's.
+		engine=$(git show "$2:chromium/cef-build.json" | bun -e 'const { chromium } = await Bun.stdin.json(); if (typeof chromium !== "string" || chromium === "") process.exit(1); console.log(chromium)') ||
+			{ echo "Release stopped: chromium/cef-build.json at $1 names no Chromium version" >&2; exit 1; }
 	fi
 	BARK_ENGINE_CHROMIUM=${engine:-${BARK_ENGINE_CHROMIUM:-}} bun apps/shell/scripts/engine-security.ts --check ||
 		checked=$?

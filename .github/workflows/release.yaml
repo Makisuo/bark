@@ -114,7 +114,9 @@ jobs:
                   TAGGED: ${{ steps.check.outputs.tagged }}
               run: |
                   if [[ $TAGGED == true ]]; then
-                    export BARK_ENGINE_CHROMIUM=$(git show "$TAG:chromium/cef-build.json" | bun -e 'console.log((await Bun.stdin.json()).chromium ?? "")')
+                    # Read apart from export, so a tag whose manifest names no Chromium fails the step.
+                    engine=$(git show "$TAG:chromium/cef-build.json" | bun -e 'const { chromium } = await Bun.stdin.json(); if (typeof chromium !== "string" || chromium === "") process.exit(1); console.log(chromium)')
+                    export BARK_ENGINE_CHROMIUM=$engine
                   fi
                   bun apps/shell/scripts/engine-security.ts --check
             - name: Bump the version and tag it

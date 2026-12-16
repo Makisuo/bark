@@ -3488,6 +3488,9 @@ wrap_component_update_callback! {
 
     impl ComponentUpdateCallback {
         fn on_complete(&self, _component_id: Option<&CefString>, error: ComponentUpdateError) {
+            if SHUT.load(Ordering::Acquire) {
+                return;
+            }
             let installed = component_updater_get().is_some_and(|updater| widevine_installed(&updater));
             if !installed {
                 eprintln!("Widevine's CDM was not installed ({:?})", error.as_ref());
