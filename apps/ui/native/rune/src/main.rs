@@ -1622,12 +1622,20 @@ fn sideways(dx: f32, dy: f32, precise: bool, shift: bool) -> Option<(f32, f32)> 
     Some(if shifted { (-dy, 0.) } else { (-dx, -dy) })
 }
 
-fn unhandled_key(tree: &mut Tree, e: &rune::KeyEvent, _: &mut rune::Tx) -> bool {
+fn unhandled_key(tree: &mut Tree, e: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     if let Some(name) = fields::document_key(e) {
+        // A shortcut names the key as printed on it, as a page's key code does: Shift+Ctrl+2 is
+        // ⇧⌘2 (Ctrl standing for ⌘ here), not the ⇧⌘@ the layout types.
         #[cfg(not(target_os = "macos"))]
-        if bark_desktop::shortcut(name, e.mods.ctrl, e.mods.shift, e.mods.alt) {
-            return true;
+        {
+            let base = e.mods.shift.then(|| tx.key_base()).flatten().map(String::from);
+            let key = base.as_deref().unwrap_or(name);
+            if bark_desktop::shortcut(key, e.mods.ctrl, e.mods.shift, e.mods.alt) {
+                return true;
+            }
         }
+        #[cfg(target_os = "macos")]
+        let _ = tx;
         tree.key(0, name, e.mods);
     }
     false
