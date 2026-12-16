@@ -3328,8 +3328,8 @@ const DISABLED_FEATURES: &[&str] = &[
     "AperitifHelpers",
     // A hidden tab keeps its last frame in GPU memory for an instant switch back: about 21 MB for a
     // 1440×900 window on a Retina display, up to 59 MB for a full-screen 5K one. Chromium keeps five, and
-    // ten when memory is plentiful; Bark keeps five, as Cra does (75 MB less GPU memory at 20 tabs in
-    // Cra's measurements).
+    // ten when memory is plentiful; Bark keeps five (not yet measured in Bark: docs/rune-chromium.md,
+    // "Memory").
     "ScalableFrameEviction",
 ];
 
