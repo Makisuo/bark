@@ -211,8 +211,11 @@ Fixes Bark carries in Chromium (`chromium/patches/series`), ported from Cra (MIT
   audio to Google's speech service, which takes an API key Google gives no other browser, so every `start()`
   failed with `network`. Pages get Chromium's on-device recognizer instead (SODA, as if they had asked for
   `processLocally`), with no fallback to Google's service, even for a page that asked for one: no audio leaves
-  the Mac. A language pack not yet on the Mac starts downloading at the first `start()` (or a page's check of
-  whether a language is available), which still fails, and serves the next.
+  the Mac. A frame not allowed to recognize on device (an iframe without the `on-device-speech-recognition`
+  permission) gets `service-not-allowed`. A language pack not yet on the Mac starts downloading at the first
+  `start()` (or a page's check of whether a language is available), which still fails, and serves the next. A
+  private profile downloads none, since Chromium keeps the languages asked for in its local state; it uses the
+  packs already there.
 - **A crash a page could cause** (`service-worker-bfcache-evict.patch`). A service worker posting a message
   to a client in the back/forward cache that another version of it controls evicted that client through the
   wrong version, which tripped a `CHECK` and took the browser down. The client is evicted through its
