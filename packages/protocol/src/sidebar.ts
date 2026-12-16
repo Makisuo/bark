@@ -1,7 +1,13 @@
 /** The sidebar's measures, which the shell lays the active tab out by and the UI draws the sidebar by. */
 import { Match, Schema } from "effect"
 
-/** The sidebar's width in CSS pixels until the user resizes it: the active tab sits to its right. */
+export const SidebarSide = Schema.Literals(["Left", "Right"])
+export type SidebarSide = typeof SidebarSide.Type
+
+export const SIDEBAR_MAX_DELAY = 500
+export const clampSidebarDelay = (ms: number) => Math.round(Math.max(0, Math.min(ms, SIDEBAR_MAX_DELAY)))
+
+/** The sidebar's width in CSS pixels until the user resizes it: the active tab sits beside it. */
 export const SIDEBAR_WIDTH = 260
 export const SIDEBAR_MIN_WIDTH = 200
 export const SIDEBAR_MAX_WIDTH = 440
@@ -9,10 +15,13 @@ export const SIDEBAR_MAX_WIDTH = 440
 export const clampSidebarWidth = (width: number) =>
 	Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, width)))
 
-/** How long showing or hiding the sidebar takes; the UI's CSS and the shell's tab animation share it. */
+/** The native sidebar and page share a clock and easing curve. */
 export const SIDEBAR_ANIMATION_MS = 260
+export const SIDEBAR_EASING = [0.36, 0.1, 0.23, 1] as const
 /** The gap around the active tab, so the window's background frames it. */
 export const CONTENT_INSET = 8
+/** Radius of the page, including its exposed corners when the sidebar floats. */
+export const PAGE_RADIUS = 10
 /**
  * The top bar's height: navigation and the address, as Dia's, on top of the page and in its colour, so
  * the two read as one card. It starts at the page's inset from the window's top, and the page under it.

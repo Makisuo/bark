@@ -4,6 +4,9 @@ import { changedLayout, keptSearchEngine, type LayoutPrefs } from "./layout-pref
 const prefs: LayoutPrefs = {
 	sidebarWidth: 260,
 	sidebarVisible: true,
+	sidebarSide: "Left",
+	sidebarAutoHide: false,
+	sidebarDelay: 150,
 	addressBar: "Sidebar",
 	windowOpacity: 1,
 	confirmQuit: true,

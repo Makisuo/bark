@@ -1,11 +1,7 @@
-/**
- * What the user chose about the window's layout and its settings, kept across launches in `layout.json`
- * (`saved.ts`): the sidebar's width and whether it shows, where the address bar is, how solid the window
- * is, whether ⌘Q asks, how eagerly tabs sleep, where the address field searches, whether the drawn window buttons show, and the
- * Dock's icon.
- */
+/** Window preferences kept across launches in `layout.json` (`saved.ts`). */
 import {
 	type AddressBarPlace,
+	type SidebarSide,
 	type AppIcon,
 	isSearchTemplate,
 	type MemorySaver,
@@ -15,6 +11,9 @@ import {
 export interface LayoutPrefs {
 	readonly sidebarWidth: number
 	readonly sidebarVisible: boolean
+	readonly sidebarSide: SidebarSide
+	readonly sidebarAutoHide: boolean
+	readonly sidebarDelay: number
 	readonly addressBar: AddressBarPlace
 	/** How solid the window's backdrop is (Settings ▸ Appearance); below 1 the desktop shows through. */
 	readonly windowOpacity: number
@@ -49,6 +48,9 @@ export const keptSearchEngine = (engine: SearchEngine): SearchEngine | undefined
 const same = (a: LayoutPrefs, b: LayoutPrefs) =>
 	a.sidebarWidth === b.sidebarWidth &&
 	a.sidebarVisible === b.sidebarVisible &&
+	a.sidebarSide === b.sidebarSide &&
+	a.sidebarAutoHide === b.sidebarAutoHide &&
+	a.sidebarDelay === b.sidebarDelay &&
 	a.addressBar === b.addressBar &&
 	a.windowOpacity === b.windowOpacity &&
 	a.confirmQuit === b.confirmQuit &&
