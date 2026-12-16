@@ -1687,7 +1687,10 @@ impl Tree {
             .or_else(|| handles("dragstart").then_some(id))
         {
             // Rune captures the innermost press target. Forward a real drag to the row
-            // that owns it, keeping short movements as clicks on its button.
+            // that owns it, keeping short movements as clicks on its button. A button that
+            // acts as it goes down has no release click to keep from the drag's end, and a
+            // reader's press or Space, which come with no mouse-down, would find it in the way.
+            let on_down = class("tab-select") || class("favorite-select");
             el = el.on_drag(move |s: &mut Tree, d, tx| match d.phase {
                 Phase::Down => {
                     s.suppress_click = None;
@@ -1705,7 +1708,9 @@ impl Tree {
                     }
                 }
                 Phase::Up if s.dragging => {
-                    s.suppress_click = Some(id);
+                    if !on_down {
+                        s.suppress_click = Some(id);
+                    }
                     if !d.cancelled() {
                         s.drop_at("drop", d.window_point())
                     }

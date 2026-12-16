@@ -93,7 +93,14 @@ export const stepResize = (
 			: {}
 	const proposed = Math.round(resize.start + translation)
 	const moved = { ...resize, ...sample, proposed, translation }
-	const speed = moved.speed ?? Infinity
+	// Within a window the last speed stands, unless the edge has gone further since its start than that
+	// speed would take it over a whole window: a flick on the heels of a slow reading is quick.
+	const speed = Math.max(
+		moved.speed ?? Infinity,
+		elapsed < SPEED_WINDOW_MS
+			? Math.abs(translation - resize.sampleTranslation) / (SPEED_WINDOW_MS / 1000)
+			: 0,
+	)
 	if (proposed < HIDE_BELOW)
 		return { resize: { ...moved, snapped: false, hidden: true }, outcome: { _tag: "Hidden" } }
 	// Reaching the snap width from the narrow side arms the snap.

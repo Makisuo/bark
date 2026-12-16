@@ -665,8 +665,11 @@ export const compileStyles = ({
 		// `.sidebar`: a veil over the see-through window, clear while the window is solid (`themePaint`).
 		if (has("sidebar")) attrs.fill = "window-veil"
 		// `.titlebar` is a flex row: in the narrowest sidebar the lights' room and the buttons all give.
-		// A narrow sidebar's row keeps its three 28 point buttons whole: the lights' room gives instead.
-		if (inside("titlebar") && (has("traffic-lights") || (has("icon-button") && !inside("narrow"))))
+		// A narrow sidebar's row gives neither: the lights, the system's at 18 or the drawn ones, end 64 in,
+		// and with no gaps they and three 28 point buttons fit the least sidebar, 148 inside.
+		if (has("titlebar") && has("narrow")) attrs.gap = "0"
+		if (has("traffic-lights") && inside("narrow")) attrs.width = "64"
+		else if (inside("titlebar") && !inside("narrow") && (has("traffic-lights") || has("icon-button")))
 			attrs.shrink = "1"
 		// `.app::before`: with the top bar on, the bar and the page read as one floating card.
 		if (has("content") && top) attrs.card = `${CONTENT_INSET} ${inset} ${inset} ${square ? 0 : 10}`

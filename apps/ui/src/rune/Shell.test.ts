@@ -175,6 +175,13 @@ it('drops the sidebar toggle and Reload into a "…" below 212 points', () =>
 		const back = narrow.put.find((i) => i.attrs.label === "Back")!
 		expect(back.attrs.shrink).toBeUndefined()
 		expect(wide.put.find((i) => i.attrs.label === "Back")!.attrs.shrink).toBe("1")
+		// The lights keep their whole room, which the system's or the drawn ones fill to 64 points in, and
+		// the row's gaps go: at 164, 148 points inside, the lights and three buttons just fit.
+		const row = narrow.put.find((i) => i.attrs.class?.split(" ").includes("titlebar"))!
+		expect(row.attrs.gap).toBe("0")
+		const lights = narrow.put.find((i) => i.attrs.class === "traffic-lights")!
+		expect(lights.attrs).toMatchObject({ width: "64" })
+		expect(lights.attrs.shrink).toBeUndefined()
 	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
 
 it("uses the source payload and the lower half of a tab as a drop after that tab", () =>

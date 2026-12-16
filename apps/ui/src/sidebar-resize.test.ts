@@ -46,14 +46,14 @@ describe("a drag of the sidebar's edge, as Arc's", () => {
 	})
 
 	it("measures speed over a frame at least, so readings a frame takes together do not look fast", () => {
-		// A quarter point at a time, two of them microseconds apart: a slow drag that comes within 14 of 228
-		// at the last.
-		let resize = startResize(242, 0)
+		// A tenth of a point at a time, two of them microseconds apart: a slow drag that comes within 14 of
+		// 228 at the last.
+		let resize = startResize(241, 0)
 		const outcomes: Array<ResizeOutcome> = []
 		for (const [translation, at] of [
-			[-0.25, 1000],
-			[-0.5, 1000.005],
-			[-0.75, 1000.01],
+			[-0.1, 1000],
+			[-0.2, 1000.005],
+			[-0.3, 1000.01],
 		] as const) {
 			const step = stepResize(resize, translation, at)
 			resize = step.resize
@@ -72,6 +72,13 @@ describe("a drag of the sidebar's edge, as Arc's", () => {
 			if (resize.snapped) held.push(i)
 		}
 		expect(held).toEqual([])
+	})
+
+	it("reads a flick that comes on the heels of a slow reading as quick", () => {
+		// 20 a second down to 243, then 15 points in 4 ms, to 228.
+		const slow = stepResize(startResize(260, 0), -17, 850)
+		const flick = stepResize(slow.resize, -32, 854)
+		expect(flick.resize.snapped).toBe(false)
 	})
 
 	it("takes a reading that did not move the edge as no step, so a quick drag does not snap on it", () => {

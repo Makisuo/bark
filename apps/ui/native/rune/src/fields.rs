@@ -1182,7 +1182,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_dragged_and_let_go_is_chosen_at_the_next_press() {
+    fn a_tab_dragged_and_let_go_is_chosen_at_the_next_press_or_a_readers() {
         use super::super::{Patch, Tree, view};
         use rune::{Env, Runtime};
         let node = |value: serde_json::Value| serde_json::from_value::<Item>(value).unwrap();
@@ -1208,15 +1208,21 @@ mod tests {
         rt.frame(1. / 60.);
         rt.pointer_up(x + 30., y + 30.);
         rt.frame(1. / 60.);
-        rt.state.sent.borrow_mut().clear();
+        let clicks = |rt: &mut Runtime<Tree>| -> Vec<String> {
+            std::mem::take(&mut *rt.state.sent.borrow_mut())
+                .into_iter()
+                .filter(|sent| sent.starts_with("click"))
+                .collect()
+        };
+        clicks(&mut rt);
+        // A reader's press comes with no mouse-down, so nothing the drag left may stand in its way.
+        assert!(rt.accessibility_action("1", rune::accesskit::Action::Click, None));
+        rt.frame(1. / 60.);
+        assert_eq!(clicks(&mut rt), vec!["click 1".to_string()]);
         rt.pointer_move(x, y);
         rt.pointer_down(x, y);
         rt.frame(1. / 60.);
-        let clicks: Vec<String> = std::mem::take(&mut *rt.state.sent.borrow_mut())
-            .into_iter()
-            .filter(|sent| sent.starts_with("click"))
-            .collect();
-        assert_eq!(clicks, vec!["click 1".to_string()]);
+        assert_eq!(clicks(&mut rt), vec!["click 1".to_string()]);
     }
 
     #[test]
