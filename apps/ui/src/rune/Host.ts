@@ -42,6 +42,7 @@ export const Input = Schema.Struct({
 		"input",
 		"keydown",
 		"blur",
+		"focus",
 		"dragstart",
 		"dragenter",
 		"dragleave",

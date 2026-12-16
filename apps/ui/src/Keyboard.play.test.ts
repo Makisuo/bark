@@ -331,5 +331,16 @@ it("stops listening for keys when Settings goes to another section or the search
 			yield* play.fire(field("Search shortcuts"), "pointerdown")
 			yield* publish
 			expect(browser.state().recordingShortcut).toBeNull()
+			// Focus reaching the search by any way, and a reset of the keys listened for, stop it too.
+			yield* play.click(button("Find shortcut"))
+			yield* publish
+			yield* play.fire(field("Search shortcuts"), "focus")
+			yield* publish
+			expect(browser.state().recordingShortcut).toBeNull()
+			yield* play.click(button("Find shortcut"))
+			yield* publish
+			browser.run({ _tag: "ResetShortcut", id: "FindInPage" })
+			yield* publish
+			expect(browser.state().recordingShortcut).toBeNull()
 		}),
 	))

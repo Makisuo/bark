@@ -1909,11 +1909,18 @@ fn main() {
             .edits
             .iter()
             .find_map(|(&id, edit)| edit.focused.then_some(id));
-        if let Some(previous) = rt.state.focused.replace(focused)
+        let previous = rt.state.focused.replace(focused);
+        if let Some(previous) = previous
             && Some(previous) != focused
             && rt.state.edits.contains_key(&previous)
         {
             rt.state.event(previous, "blur")
+        }
+        // A field that has just taken the keyboard, by a click or by Tab.
+        if let Some(now) = focused
+            && previous != Some(now)
+        {
+            rt.state.event(now, "focus")
         }
         if bench && drawn != rt.state.revision {
             drawn = rt.state.revision;

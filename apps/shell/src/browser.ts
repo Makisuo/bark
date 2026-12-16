@@ -6516,8 +6516,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				SetShortcutPriority: ({ id, priority }) =>
 					changeKeyBindings(withPriority(keyBindings, id, priority)),
-				ResetShortcut: ({ id }) =>
-					changeKeyBindings(id === null ? NO_KEY_BINDINGS : resetShortcut(keyBindings, id)),
+				ResetShortcut: ({ id }) => {
+					// Reset while listening for the keys being reset: they are Bark's again, and nothing listens.
+					if (id === null || id === recording) stopRecording()
+					changeKeyBindings(id === null ? NO_KEY_BINDINGS : resetShortcut(keyBindings, id))
+				},
 				RecordShortcut: ({ id }) => recordShortcut(id),
 				PointTabSwitcher: ({ index }) => pointSwitcher(index),
 				EndTabSwitcher: ({ go }) => endSwitcher(go),

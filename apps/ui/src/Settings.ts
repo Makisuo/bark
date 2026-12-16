@@ -1889,6 +1889,7 @@ const Shortcuts = (h: H, browser: BrowserState, model: SettingsModel) => {
 				.value(model.shortcutQuery)
 				// Back in the search, keys are for it: Delete edits the search, not the shortcut listened for.
 				.on("pointerdown", SettingsMessage.PressedShortcutSearch())
+				.on("focus", SettingsMessage.PressedShortcutSearch())
 				.on("input", ({ value }) => SettingsMessage.UpdatedShortcutQuery({ value })),
 		),
 		...(sections.length === 0

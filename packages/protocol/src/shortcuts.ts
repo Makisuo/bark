@@ -136,7 +136,9 @@ const UNPRINTABLE = /[\u0000-\u001f\u007f\uf700-\uf8ff]/
  * stays typing, and leaves the system's keys alone.
  */
 export const unbindableReason = (keys: string): string | null => {
-	const { modifiers, key } = chordOf(keys)
+	const { modifiers, key: written } = chordOf(keys)
+	// `⌘q` is ⌘Q, as `withShortcut` keeps it.
+	const key = written.toUpperCase()
 	if (key === "" || Array.from(key).length !== 1 || UNPRINTABLE.test(key)) return "Press a key with ⌘ or ⌃."
 	if (!modifiers.includes("⌘") && !modifiers.includes("⌃")) return "Shortcuts need ⌘ or ⌃."
 	if (SYSTEM_KEYS.has(modifiers + key)) return `${modifiers + key} is reserved by the system.`

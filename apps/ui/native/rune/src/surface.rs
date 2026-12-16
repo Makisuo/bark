@@ -295,11 +295,18 @@ pub unsafe extern "C" fn drive(
                 rt.state.edits.iter().find_map(|(&k, e)| {
                     (e.focused && rt.find(&k.to_string()).is_some()).then_some(k)
                 });
-            if let Some(last) = rt.state.focused.replace(focused)
+            let previous = rt.state.focused.replace(focused);
+            if let Some(last) = previous
                 && Some(last) != focused
                 && rt.state.edits.contains_key(&last)
             {
                 rt.state.event(last, "blur")
+            }
+            // A field that has just taken the keyboard, by a click or by Tab.
+            if let Some(now) = focused
+                && previous != Some(now)
+            {
+                rt.state.event(now, "focus")
             }
             // The frame applied the focus the document asked for: the keys pressed since go there.
             if rt.state.refocusing && stepped {

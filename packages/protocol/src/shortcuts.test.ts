@@ -85,6 +85,8 @@ describe("rebinding", () => {
 		expect(unbindableReason("⌘Q")).toBe("⌘Q is reserved by the system.")
 		expect(unbindableReason("⌘1")).toBe("⌘1 is reserved by the system.")
 		expect(unbindableReason("⌘⌥H")).toBe("⌥⌘H is reserved by the system.")
+		expect(unbindableReason("⌘q")).toBe("⌘Q is reserved by the system.")
+		expect(unbindableReason("⌃⌥⌘n")).toBe("⌃⌥⌘N is reserved by the system.")
 		expect(unbindableReason("⌃`")).toBe("⌃` is reserved by the system.")
 		expect(unbindableReason("⌘\u{1b}")).toBe("Press a key with ⌘ or ⌃.")
 		expect(unbindableReason("⌘\r")).toBe("Press a key with ⌘ or ⌃.")
