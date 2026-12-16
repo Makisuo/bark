@@ -95,7 +95,7 @@ export const portableDesktop = (host: HostDesktop = {}) =>
 			})
 			yield* Effect.addFinalizer(() => Effect.sync(stop))
 			const quitGuards: Array<() => boolean | "Later"> = []
-			/** A guard answered `"Later"`: the host's quit is held, not refused, until it quits or calls it off. */
+			/** A guard answered `"Later"`: the host's quit is held, not refused, until it quits or is let go (`releaseQuit`). */
 			let waiting = false
 			/** A guard is being asked, and released the quit while it was (`releaseQuit`): it is refused. */
 			let guarding = false

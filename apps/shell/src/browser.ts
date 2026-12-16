@@ -1570,6 +1570,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			hasPrivateProfile: () => profiles.some((each) => each.private),
 			letPagesGo: Effect.suspend(() => letPagesGoForQuit),
 			hasLivePages: () => [...tabs.values()].some((open) => live(open) !== undefined),
+			askingToLeave: () => askingToLeave,
 		})
 
 		const publishing = yield* makeTimer

@@ -27,6 +27,8 @@ export interface QuitOptions {
 	readonly letPagesGo: Effect.Effect<boolean>
 	/** Whether any page is live, with a `beforeunload` and `unload` to run (`letPagesGo`). */
 	readonly hasLivePages: () => boolean
+	/** Whether a page's "Leave this site?" is showing, which may take longer than a held quit waits. */
+	readonly askingToLeave: () => boolean
 }
 
 export const makeQuit = Effect.fnUntraced(function* ({
@@ -38,6 +40,7 @@ export const makeQuit = Effect.fnUntraced(function* ({
 	hasPrivateProfile,
 	letPagesGo,
 	hasLivePages,
+	askingToLeave,
 }: QuitOptions) {
 	const desktop = yield* Desktop
 	const runFork = Effect.runForkWith(yield* Effect.context<never>())
@@ -111,7 +114,9 @@ export const makeQuit = Effect.fnUntraced(function* ({
 	 */
 	const guardPages = (): boolean | "Later" => {
 		if (pagesWent || tearingDown() || !hasLivePages()) return true
-		if (lettingPagesGo) return "Later"
+		// Another quit while the pages go waits for them, but not under a question: the host is told no now,
+		// as it was for the first, and the pages, once gone, quit Bark.
+		if (lettingPagesGo) return askingToLeave() ? false : "Later"
 		lettingPagesGo = true
 		// Pages that all went at once (none had anything to run) let this quit go on: a quit from within the
 		// guard would be a second one inside the first.

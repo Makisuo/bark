@@ -163,7 +163,8 @@ export interface DesktopDefinition {
 	/**
 	 * Tells a host holding the quit a guard answered `"Later"` no, now: before a question the person may take
 	 * longer over than the host waits (a logout is called off, as any question about quitting calls it off),
-	 * or because the quit is off. A guard that goes on quits again itself (`quit`). Nothing is held: nothing.
+	 * or because the quit is off. A guard that goes on quits again itself (`quit`). With no quit held, it does
+	 * nothing.
 	 */
 	readonly releaseQuit: () => void
 	/** Called as the app starts to quit, before its windows close. */

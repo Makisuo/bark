@@ -1510,6 +1510,59 @@ describe("A portable host's quit", () => {
 		)
 	})
 
+	it("lets a second held quit go at once while Leave this site? is still showing, and quits on Leave", () => {
+		const answer = Deferred.makeUnsafe<void>()
+		const host = loggingOut(0, answer)
+		return withBrowser(
+			(browser, memory, _engine, _root, desktop) =>
+				Effect.gen(function* () {
+					yield* until(
+						() =>
+							browser.activeTabId() !== null &&
+							browser.contentsOf(browser.activeTabId()!) !== undefined,
+					)
+					memory.asking.add(shownPage(browser))
+					host.quit(desktop)
+					yield* until(() => host.asked.length > 0 && host.told.length > 0)
+					expect(host.told).toEqual(["false"])
+					// The Dock's Quit, or a logout, again with the question open: it is not held under it either.
+					host.quit(desktop)
+					expect(host.told).toEqual(["false", "false"])
+					Deferred.doneUnsafe(answer, Exit.void)
+					yield* settled(host.told)
+					expect(host.told).toEqual(["false", "false", "true"])
+					expect(host.asked).toEqual(["Leave this site?"])
+				}),
+			{ desktop: host.desktop },
+		)
+	})
+
+	it("lets each held quit go at once while a closing tab's Leave this site? is showing", () => {
+		const answer = Deferred.makeUnsafe<void>()
+		const host = loggingOut(0, answer)
+		return withBrowser(
+			(browser, memory, _engine, _root, desktop) =>
+				Effect.gen(function* () {
+					yield* until(
+						() =>
+							browser.activeTabId() !== null &&
+							browser.contentsOf(browser.activeTabId()!) !== undefined,
+					)
+					memory.asking.add(shownPage(browser))
+					browser.run(ShellCommand.cases.CloseTab.make({ id: browser.activeTabId()! }))
+					yield* until(() => host.asked.length > 0)
+					host.quit(desktop)
+					expect(host.told).toEqual(["false"])
+					host.quit(desktop)
+					expect(host.told).toEqual(["false", "false"])
+					Deferred.doneUnsafe(answer, Exit.void)
+					yield* settled(host.told)
+					expect(host.told).toEqual(["false", "false", "true"])
+				}),
+			{ desktop: host.desktop },
+		)
+	})
+
 	it("asks before quitting only where the host sends its quits here", async () => {
 		const lacks = (desktop?: ReturnType<typeof routed>["desktop"]) => {
 			let found: ReadonlyArray<string> = []
