@@ -462,7 +462,7 @@ const ProfilePane = (h: H, model: AppModel, profile: Profile, active: boolean) =
 	// first row, a folder's header above all, still lands first.
 	const topOfPinned = DropSlot.cases.Pinned.make({ folder: null, index: 0 })
 	// Collapsed under the name, Pinned shows only its open tab, and the name takes a dropped tab as the
-	// last of Pinned, as Arc's collapsed space name does (Cra's `CollapsedPinnedDrop`).
+	// last of Pinned, as Arc's collapsed space name does.
 	const collapsed = profile.pinnedCollapsed && pinnedRows.length > 0
 	const pinOnHeader = DropSlot.cases.Pinned.make({ folder: null, index: pinnedRows.length })
 	const headerSlot = collapsed ? pinOnHeader : topOfPinned

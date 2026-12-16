@@ -1,7 +1,7 @@
 /**
- * The page a Favorite or Pinned tab is pinned to, as Arc keeps it (Cra's `savedURL`, RE § "A pinned tab
- * away from its page"): where the tab goes back to when it is closed, and what its row shows while it is
- * somewhere else. Pure, so it is tested without the browser.
+ * The page a Favorite or Pinned tab is pinned to, as in Arc (its `savedURL`): where the tab goes back to
+ * when it is closed, and what its row shows while it is somewhere else. Pure, so it is tested without the
+ * browser.
  */
 import type { TabId, TabZone } from "@bark/protocol"
 import type { History } from "./browser-model.ts"

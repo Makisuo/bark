@@ -4048,7 +4048,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						? []
 						: [
 								MenuItem.Action({ label: "Rename Tab…", run: () => renameTabLater(id) }),
-								// As Cra's flat row beside Rename…: the page it is on becomes the one it goes back to.
+								// A row of its own beside Rename…, as in Arc: the page it is on becomes the
+								// one it goes back to.
 								MenuItem.Action({
 									label: "Replace Pinned URL with Current",
 									enabled: !atPin(open.pin, urlOf(open)),
