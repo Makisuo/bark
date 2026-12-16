@@ -42,7 +42,7 @@ export const MediaReport = Schema.Struct({
 	/** Whether what it plays is a video, which Picture in Picture can float. */
 	video: Schema.Boolean,
 	/**
-	 * Whether the page plays something a player is for (`FrameMedia.lasting`), or set its session's
+	 * Whether the page played something a player is for (`FrameMedia.lasting`), or set its session's
 	 * metadata. A ding or a page's Web Audio alone is not, and makes no player.
 	 */
 	lasting: Schema.Boolean,
@@ -72,9 +72,11 @@ export type WidevineFailure = typeof WidevineFailure.Type
  * Picture in Picture. Its title and buttons stay the frame's; the player shows the tab.
  */
 export const FrameMedia = Schema.Struct({
+	/** The frame's own name for itself, apart from every other frame's of the page. */
+	frame: Schema.String.check(Schema.isMaxLength(64)),
 	/**
-	 * A media element that played whose media lasts longer than 5 seconds, or has no end (a stream), as
-	 * Chrome's media session counts one: a notification's chime does not.
+	 * A media element that played with sound whose media lasts longer than 5 seconds, or has no end (a
+	 * stream), as Chrome's media session counts one: a notification's chime does not, nor a muted clip.
 	 */
 	lasting: Schema.Boolean,
 	pictureInPicture: Schema.Boolean,

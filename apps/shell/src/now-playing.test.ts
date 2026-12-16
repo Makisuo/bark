@@ -1,6 +1,7 @@
 import { type MediaReport, TabId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
 import {
+	framesMedia,
 	hasPlayer,
 	isPlaying,
 	type MediaTab,
@@ -108,6 +109,19 @@ describe("isPlaying", () => {
 		expect(isPlaying({ audible: true, media: null })).toBe(true)
 		expect(isPlaying({ audible: false, media: { ...report, playing: true } })).toBe(true)
 		expect(isPlaying({ audible: false, media: report })).toBe(false)
+	})
+})
+
+describe("framesMedia", () => {
+	it("keeps one frame's player when another frame of the page has none", () => {
+		const player = { frame: "player", lasting: true, pictureInPicture: false }
+		const ad = { frame: "ad", lasting: false, pictureInPicture: false }
+		expect(framesMedia([player, ad])).toEqual({ lasting: true, pictureInPicture: false })
+		expect(framesMedia([ad, { ...player, pictureInPicture: true }])).toEqual({
+			lasting: true,
+			pictureInPicture: true,
+		})
+		expect(framesMedia([])).toBeNull()
 	})
 })
 

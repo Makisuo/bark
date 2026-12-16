@@ -6,7 +6,8 @@ the artwork or the title to go to the tab. It shows the tab heard most recently,
 one that was paused, and stays for a paused tab until the tab loads another page, sleeps or closes.
 
 Only media a player is for makes one, as Chrome's media controls count it: a media
-element longer than 5 seconds, or with no end (a stream), or a Media Session the page named. A chat's
+element longer than 5 seconds, or with no end (a stream), that has played with sound, or a Media Session
+the page named. A muted clip looping in a header makes none until it is unmuted. A chat's
 chime or a calendar's ding is shorter, and a game's Web Audio reports no media at all: they light the
 tab's speaker but make no player, so nothing stays behind once they stop. A tab whose video is in
 Picture in Picture has no player while it floats, and has it back when the video returns to the page.
@@ -26,7 +27,11 @@ elements that make sound (a muted clip looping in a header is left alone); previ
 page's own, so they are dimmed without one. Artwork shows only from `http(s)` URLs. Media playing in a frame
 of another site (a YouTube player embedded in an article) says only whether it plays media a player is for
 and whether its video floats (`FrameMedia`, on `bark:frame-media`), so the player shows the tab, and plays
-and pauses the media in every frame.
+and pauses the media in every frame. Each frame names itself, so an ad's frame with nothing to play takes
+nothing from the player's, and a frame that goes away says so. A page whose renderer crashed has no player.
+On Chromium the media script runs only in frames of the page's own process: a frame of another site,
+isolated in a process of its own, says nothing, as it is heard nothing on Chromium either (its sound
+comes from the same script), so such an embed makes no player there.
 
 **Pause All Media**, in the command bar and the View menu, pauses what plays in every tab Bark has loaded,
 in every profile, through the page's own pause where it has one (Arc has none). It pauses

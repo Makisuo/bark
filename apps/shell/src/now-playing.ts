@@ -19,8 +19,24 @@ export interface MediaTab {
 	readonly media: MediaReport | null
 	/** When `media` came, in milliseconds since the epoch. */
 	readonly mediaAt: number
-	/** What a frame inside its page said of its media (an embedded player), or `null` when none said anything. */
-	readonly frameMedia: FrameMedia | null
+	/** What the frames inside its page say of their media together (`framesMedia`), or `null` when none did. */
+	readonly frameMedia: Pick<FrameMedia, "lasting" | "pictureInPicture"> | null
+}
+
+/**
+ * What the frames inside a page say together, from each one's last report: a player when any plays one, and
+ * floating when any frame's video floats. `null` when none says anything now.
+ */
+export const framesMedia = (
+	frames: Iterable<FrameMedia>,
+): Pick<FrameMedia, "lasting" | "pictureInPicture"> | null => {
+	const all = [...frames]
+	return all.length === 0
+		? null
+		: {
+				lasting: all.some((each) => each.lasting),
+				pictureInPicture: all.some((each) => each.pictureInPicture),
+			}
 }
 
 /**

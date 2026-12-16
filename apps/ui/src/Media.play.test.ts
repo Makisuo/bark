@@ -85,7 +85,7 @@ it("keeps a player embedded from another site, and leaves it out while its video
 					_tag: "Message",
 					id: page,
 					channel: Channel.frameMedia,
-					payload: { lasting: true, pictureInPicture },
+					payload: { frame: "player", lasting: true, pictureInPicture },
 				})
 			memory.emit({ _tag: "Audio", id: page, audible: true })
 			frame(false)
@@ -97,6 +97,33 @@ it("keeps a player embedded from another site, and leaves it out while its video
 			frame(false)
 			yield* publish
 			yield* app.expect(player("news.example")).toExist()
+			// An ad's frame on the same page, with no player of its own, takes nothing from the player's.
+			memory.emit({
+				_tag: "Message",
+				id: page,
+				channel: Channel.frameMedia,
+				payload: { frame: "ad", lasting: false, pictureInPicture: false },
+			})
+			yield* publish
+			yield* app.expect(player("news.example")).toExist()
+		}),
+	))
+
+it("drops the player of a page whose renderer crashed", () =>
+	withBrowserPlay(({ app, memory }, browser) =>
+		Effect.gen(function* () {
+			const music = browser.openTab("https://music.example/", false, "Today")
+			browser.openTab("https://work.example/", true, "Today")
+			yield* publish
+			const page = pageOf(browser, music)
+			memory.emit({ _tag: "Audio", id: page, audible: true })
+			memory.emit({ _tag: "Message", id: page, channel: Channel.media, payload: report("Song") })
+			yield* publish
+			yield* app.expect(player("Song")).toExist()
+			memory.emit({ _tag: "Crash", id: page })
+			yield* publish
+			expect(browser.state().nowPlaying).toEqual([])
+			yield* app.expect(player("Song")).toBeAbsent()
 		}),
 	))
 

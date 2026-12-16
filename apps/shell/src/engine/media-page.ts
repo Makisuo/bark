@@ -49,30 +49,47 @@ export const installMedia = () => (post: Post) => {
 	)
 
 	/**
-	 * Media a player is for, as Chrome's media controls count it: longer than 5 s (`FrameMedia.lasting`), or
-	 * with no end, as a stream. A chat's chime is shorter; media not loaded yet says when its length comes.
+	 * Media a player is for, as Chrome's media session counts it: longer than 5 s (`FrameMedia.lasting`), or
+	 * with no end, as a stream, and heard: a muted clip looping in a page's header is not one. A chat's chime
+	 * is shorter; media not loaded yet says when its length comes. Once heard, it stays one while paused.
 	 */
-	const lasts = (element: HTMLMediaElement) => element.duration > 5
+	const heardLasting = new WeakSet<HTMLMediaElement>()
+	const lasting = (element: HTMLMediaElement) => {
+		if (element.duration > 5 && !element.paused && !element.muted && element.volume > 0)
+			heardLasting.add(element)
+		return heardLasting.has(element)
+	}
 	const inPictureInPicture = () => document.pictureInPictureElement != null
 
 	// A frame inside the page says only whether it plays something a player is for, and whether its video is
 	// in Picture in Picture: a player embedded from another site has its tab's card, with the tab's title.
+	// Each frame says it under a name of its own, so two frames' reports stand apart, and takes it back as its
+	// document goes.
 	if (window !== window.top) {
+		const frame = Math.random().toString(36).slice(2) + performance.now().toString(36)
+		/** The media elements of the frame that played, oldest first, a few at most. */
 		const played = new Set<HTMLMediaElement>()
-		let lasting = false
+		let wasLasting = false
 		let floating = false
+		const say = () => post("frameMedia", { frame, lasting: wasLasting, pictureInPicture: floating })
 		const tell = () => {
-			const lastingNow = lasting || [...played].some(lasts)
+			const lastingNow = wasLasting || [...played].some(lasting)
 			const floatingNow = inPictureInPicture()
-			if (lastingNow === lasting && floatingNow === floating) return
-			lasting = lastingNow
+			if (lastingNow === wasLasting && floatingNow === floating) return
+			wasLasting = lastingNow
 			floating = floatingNow
-			post("frameMedia", { lasting, pictureInPicture: floating })
+			say()
 		}
+		const FRAME_EVENTS = ["play", "durationchange", "volumechange", "emptied"]
 		const keep = (element: HTMLMediaElement) => {
-			if (played.has(element) || played.size >= 16) return
+			if (played.delete(element)) return void played.add(element)
 			played.add(element)
-			element.addEventListener("durationchange", tell)
+			for (const type of FRAME_EVENTS) element.addEventListener(type, tell)
+			for (const oldest of played) {
+				if (played.size <= 16) break
+				played.delete(oldest)
+				for (const type of FRAME_EVENTS) oldest.removeEventListener(type, tell)
+			}
 		}
 		document.addEventListener(
 			"play",
@@ -85,10 +102,20 @@ export const installMedia = () => (post: Post) => {
 		const playFrame = HTMLMediaElement.prototype.play
 		HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
 			keep(this)
-			return playFrame.call(this)
+			const playing = playFrame.call(this)
+			// An element out of the document (`new Audio()`) says nothing to the document's listener.
+			queueMicrotask(tell)
+			return playing
 		}
 		for (const type of ["enterpictureinpicture", "leavepictureinpicture"])
 			document.addEventListener(type, tell, true)
+		// The frame's document goes (it navigates, or the page takes the frame away): its report goes with it.
+		window.addEventListener("pagehide", () => {
+			if (!wasLasting && !floating) return
+			wasLasting = false
+			floating = false
+			say()
+		})
 		return
 	}
 	const session = navigator.mediaSession
@@ -142,7 +169,7 @@ export const installMedia = () => (post: Post) => {
 		return {
 			...timing(),
 			video: current() instanceof HTMLVideoElement,
-			lasting: known.some(lasts) || metadata != null,
+			lasting: known.some(lasting) || metadata != null,
 			pictureInPicture: inPictureInPicture(),
 			title: metadata?.title ?? "",
 			artist: metadata?.artist ?? "",
@@ -167,7 +194,16 @@ export const installMedia = () => (post: Post) => {
 	}
 
 	// Where it is and how long it runs change with these; `timeupdate` is not one, as the player counts on.
-	const EVENTS = ["play", "pause", "ended", "seeked", "ratechange", "durationchange", "loadedmetadata"]
+	const EVENTS = [
+		"play",
+		"pause",
+		"ended",
+		"seeked",
+		"ratechange",
+		"durationchange",
+		"loadedmetadata",
+		"volumechange",
+	]
 	const forget = (element: HTMLMediaElement) => {
 		elements.delete(element)
 		for (const type of EVENTS) element.removeEventListener(type, changed)

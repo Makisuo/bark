@@ -219,8 +219,8 @@ export interface OpenTab {
 	media: MediaReport | null
 	/** When `media` came, in wall-clock milliseconds: where it says the media was is where it was then. */
 	mediaAt: number
-	/** What a frame inside its page last said of its media (an embedded player), or `null` when none did. */
-	frameMedia: FrameMedia | null
+	/** What each frame inside its page last said of its media (an embedded player), by the frame's name. */
+	readonly frameMedia: Map<string, FrameMedia>
 	/** Why its page could not load or went, which the UI draws in its place; `null` while all is well. */
 	problem: PageProblem | null
 	/**

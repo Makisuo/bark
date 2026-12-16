@@ -5,6 +5,13 @@ import { installMedia } from "./media-page.ts"
 
 type Listener = (event: { readonly target: unknown }) => void
 
+/** The page's window, as the media script uses it: its events, its top, and the hooks it hangs on it. */
+interface PageWindow {
+	addEventListener: (type: string, listener: () => void) => void
+	top?: unknown
+	[hook: symbol]: unknown
+}
+
 /**
  * A page with just enough of the DOM for the script: media elements, a Media Session and Picture in
  * Picture's events, running the same self-contained source WebKit injects. Timers run when `later` says.
@@ -38,7 +45,8 @@ const page = (top = true) => {
 			)
 		}
 		emit(type: string) {
-			fire(type, this)
+			// An element in no document (`new Audio()`) tells only its own listeners.
+			if (this.isConnected) fire(type, this)
 			for (const listener of this.listeners.get(type) ?? []) listener.call(this)
 		}
 		play() {
@@ -83,7 +91,11 @@ const page = (top = true) => {
 	}
 	const session = new MediaSession()
 	const document = new Document()
-	const window: Record<PropertyKey, unknown> = {}
+	const windowListeners = new Map<string, Array<() => void>>()
+	const window: PageWindow = {
+		addEventListener: (type, listener) =>
+			void windowListeners.set(type, [...(windowListeners.get(type) ?? []), listener]),
+	}
 	window.top = top ? window : {}
 	runInNewContext(`(${installMedia.toString()})()(post)`, {
 		window,
@@ -119,6 +131,9 @@ const page = (top = true) => {
 		later,
 		fire,
 		exits: () => exits,
+		leave: () => {
+			for (const listener of windowListeners.get("pagehide") ?? []) listener()
+		},
 		audio: () => new HTMLMediaElement(),
 		video: () => new HTMLVideoElement(),
 	}
@@ -268,7 +283,7 @@ describe("The media page script", () => {
 	})
 
 	it("says of a frame inside the page only whether it plays a player's media, and floats it", async () => {
-		const { posts, session, document, audio, video, fire } = page(false)
+		const { posts, session, document, audio, video, fire, leave } = page(false)
 		session.playbackState = "playing"
 		session.metadata = { title: "Not the frame's to say" }
 		await audio().play()
@@ -278,13 +293,50 @@ describe("The media page script", () => {
 		await film.play()
 		film.duration = 240
 		film.emit("durationchange")
-		expect(posts).toEqual([["frameMedia", { lasting: true, pictureInPicture: false }]])
+		expect(posts).toEqual([
+			["frameMedia", { frame: expect.any(String), lasting: true, pictureInPicture: false }],
+		])
 		document.pictureInPictureElement = film
 		fire("enterpictureinpicture", film)
-		expect(posts.at(-1)).toEqual(["frameMedia", { lasting: true, pictureInPicture: true }])
+		expect(posts.at(-1)).toMatchObject(["frameMedia", { lasting: true, pictureInPicture: true }])
 		// Nothing new: nothing said again.
 		await film.play()
+		await settle()
 		expect(posts).toHaveLength(2)
+		// The frame's document goes, and its report with it.
+		leave()
+		expect(posts.at(-1)).toMatchObject(["frameMedia", { lasting: false, pictureInPicture: false }])
+	})
+
+	it("hears a song a frame plays out of its document", async () => {
+		const { posts, audio } = page(false)
+		const song = audio()
+		song.duration = 200
+		song.isConnected = false
+		await song.play()
+		await settle()
+		expect(posts).toEqual([
+			["frameMedia", { frame: expect.any(String), lasting: true, pictureInPicture: false }],
+		])
+	})
+
+	// A muted clip looping in a page's header is no player, and a chime beside it must not make one.
+	it("calls a muted looping clip no lasting media until it is heard", async () => {
+		const { posts, video } = page()
+		const clip = video()
+		clip.duration = 15
+		clip.muted = true
+		await clip.play()
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { lasting: false }])
+		clip.muted = false
+		clip.emit("volumechange")
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { lasting: true }])
+		// Paused, it was heard: still a player.
+		clip.pause()
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { lasting: true }])
 	})
 
 	it("says a video went back to its tab only when it left Picture in Picture still playing", async () => {

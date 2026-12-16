@@ -254,7 +254,7 @@ import {
 	playMedia,
 	togglePictureInPicture,
 } from "./media.ts"
-import { isPlaying, nowPlayingOf, playingTabs } from "./now-playing.ts"
+import { framesMedia, isPlaying, nowPlayingOf, playingTabs } from "./now-playing.ts"
 import { tintOfIcon } from "./favicon-tint.ts"
 import { ICON_SCHEME, makeIcons } from "./favicons.ts"
 import {
@@ -1192,7 +1192,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 									heardAt: open.heardAt,
 									media: open.media,
 									mediaAt: open.mediaAt,
-									frameMedia: open.frameMedia,
+									frameMedia: framesMedia(open.frameMedia.values()),
 								},
 							]
 				}),
@@ -4874,7 +4874,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				heardAt: null,
 				media: null,
 				mediaAt: 0,
-				frameMedia: null,
+				frameMedia: new Map(),
 				problem: null,
 				waking: null,
 				color: null,
@@ -5201,7 +5201,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							// A new document starts with no media of its own: the old one's report goes, and the
 							// player with it.
 							open.media = null
-							open.frameMedia = null
+							open.frameMedia.clear()
 							open.heardAt = contents.isAudible() ? performance.now() : null
 							publish()
 						}),
@@ -5257,6 +5257,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							}
 							// The engine leaves a crashed page blank; the UI says so, with Reload, in its place.
 							woke(open, view)
+							// What it played went with its renderer: no player, nothing to pause, nothing floating.
+							open.media = null
+							open.frameMedia.clear()
+							open.heardAt = null
 							if (crashed && !contents.isDestroyed())
 								setProblem(open, PageProblem.cases.Crashed.make({}))
 						}),
@@ -5841,7 +5845,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			open.watcher = null
 			open.heardAt = null
 			open.media = null
-			open.frameMedia = null
+			open.frameMedia.clear()
 			open.waking = null
 			// What still waited on the page (a frame's document, to boost it) stops with its events.
 			watcher?.interruptUnsafe()
@@ -7602,7 +7606,11 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (open === undefined) return
 			const report = decodeFrameMedia(payload)
 			if (Option.isNone(report)) return
-			open.frameMedia = report.value
+			const said = report.value
+			// A frame with nothing to say any more (its document went) leaves the tab's report.
+			if (!said.lasting && !said.pictureInPicture) open.frameMedia.delete(said.frame)
+			else if (open.frameMedia.has(said.frame) || open.frameMedia.size < 16)
+				open.frameMedia.set(said.frame, said)
 			publish()
 		})
 		// The Picture in Picture player's back-to-tab button, from any frame of the tab (`media-page.ts`):
