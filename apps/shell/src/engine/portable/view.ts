@@ -380,13 +380,13 @@ export const makeView = (
 		frames: () => (closed ? [] : [frame]),
 		run: (code, mode) => run(code, undefined, mode),
 		runIsolated: (world, code) => run(code, world),
-		runInFrames: (code) =>
+		runInFrames: (code, gesture) =>
 			request({
 				op: "script",
 				id,
 				code: code.trim().replace(/;+$/, ""),
 				frames: true,
-				gesture: true,
+				gesture,
 			}).pipe(
 				Effect.mapError((cause) => new ScriptFailed({ cause })),
 				// BOUNDARY: the host answers a list, one result a frame; anything else ran nowhere.

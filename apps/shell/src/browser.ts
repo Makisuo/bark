@@ -560,9 +560,6 @@ const LIFECYCLE_CHECK_MS = 60 * 1000
 /** The longest name a profile can have: past it the bottom bar's tooltips and menus get unwieldy. */
 const PROFILE_NAME_MAX = 40
 
-/** How long Pause All Media waits for a page's pause to answer before its toast counts it as paused nothing. */
-const PAUSE_ALL_WAIT = "2 seconds"
-
 export class Browser extends Context.Service<Browser>()("bark/Browser", {
 	make: Effect.gen(function* () {
 		const engine = yield* Engine
@@ -4302,7 +4299,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * profile, and in the Little Arcs and Peek, through the page's own pause where it has one and in every
 		 * frame of it. It pauses and never plays: nothing resumes later, sleeping tabs are not woken to be
 		 * paused, and no tab is selected. The toast counts the pages that had something to pause: a game's Web
-		 * Audio has nothing a pause reaches. It shows once every page answered, or `PAUSE_ALL_WAIT` passed,
+		 * Audio has nothing a pause reaches. It shows once every page answered, or `FRAMES_WAIT` passed (`media.ts`),
 		 * and, as every toast, not under an overlay such as Peek, whose page is paused all the same.
 		 */
 		const pauseAllMedia = () => {
@@ -4325,15 +4322,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					[...reported, ...loose],
 					({ contents, media }) => {
 						contents.freezing?.resume()
-						// The page's own pause, or its script's, which reaches media out of the document too.
-						contents.send(Channel.mediaAction, "Pause")
-						// A page whose script never answers (it hangs) paused nothing the toast can count.
+						// Each frame's media first, so what the main frame plays is counted before the page's own
+						// pause stops it; then that pause, or its script's, which reaches media out of the document
+						// too. A page whose frames never answer (it hangs) paused nothing the toast can count.
 						return pauseMedia(contents).pipe(
-							Effect.timeoutOption(PAUSE_ALL_WAIT),
-							Effect.map(
-								(inFrames) =>
-									Option.getOrElse(inFrames, () => false) || media?.playing === true,
-							),
+							Effect.map((inFrames) => inFrames || media?.playing === true),
+							Effect.ensuring(Effect.sync(() => contents.send(Channel.mediaAction, "Pause"))),
 						)
 					},
 					{ concurrency: "unbounded" },

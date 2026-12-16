@@ -1724,7 +1724,7 @@ fn script(id: i64, serial: i64, cmd: &Value) {
     let world = cmd.get("world").and_then(Value::as_i64);
     let pending = Rc::new(Pending::new(serial));
     if cmd.get("frames").and_then(Value::as_bool) == Some(true) {
-        return script_in_frames(id, code, pending);
+        return script_in_frames(id, code, gesture, pending);
     }
     let run = move |id: i64, context: Option<i64>, pending: Rc<Pending>| {
         let mut params = json!({
@@ -1796,10 +1796,11 @@ fn script(id: i64, serial: i64, cmd: &Value) {
 
 /// Runs `code`, an expression, in every frame of the page in its process, each in an isolated world of
 /// Bark's own (the page's scripts can neither call it nor see what it keeps, and Chromium gives a frame the
-/// same world each time it is named), as if the person had clicked. Answers a list, one result a frame, or
+/// same world each time it is named), as if the person had clicked only with `gesture`: a pause gives no
+/// frame the activation a popup or a play needs. Answers a list, one result a frame, or
 /// `null` where it could not run. A frame of another site in a process of its own is not in the page's
 /// frame tree, and is not reached.
-fn script_in_frames(id: i64, code: String, pending: Rc<Pending>) {
+fn script_in_frames(id: i64, code: String, gesture: bool, pending: Rc<Pending>) {
     devtools(
         id,
         "Page.getFrameTree",
@@ -1842,7 +1843,7 @@ fn script_in_frames(id: i64, code: String, pending: Rc<Pending>) {
                                 "expression": code,
                                 "contextId": context,
                                 "returnByValue": true,
-                                "userGesture": true,
+                                "userGesture": gesture,
                                 "awaitPromise": true,
                             }),
                             Box::new(move |_, result| done(evaluated(result).unwrap_or(Value::Null))),

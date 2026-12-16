@@ -179,8 +179,9 @@ type Request =
 			gesture?: boolean
 			awaitPromise?: boolean
 			/**
-			 * Runs `code` in every frame the host reaches, in a world of its own apart from the page's, as
-			 * `gesture` does, and answers a list: each frame's result, or `null` where it could not run.
+			 * Runs `code` in every frame the host reaches, in a world of its own apart from the page's, waiting
+			 * for its promise, as a click only with `gesture`, and answers a list: each frame's result, or
+			 * `null` where it could not run.
 			 */
 			frames?: boolean
 	  }

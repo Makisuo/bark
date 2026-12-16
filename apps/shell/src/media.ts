@@ -8,7 +8,7 @@
  * (`media-page.ts` calls the page's own when it has one): in each frame the engine reaches, in a world of
  * Bark's own, so the page can neither ask it of a frame inside it nor see the answer.
  */
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import type { Page } from "@bark/engine"
 
 /** The page's largest video: a playing one before a paused one, and only one Picture in Picture allows. */
@@ -110,14 +110,19 @@ export const exitPictureInPicture = (contents: Page) => inFrames(contents, EXIT)
 
 export const exitPageFullScreen = (contents: Page) => inFrames(contents, EXIT_FULL_SCREEN)
 
+/** How long a page's frames have to answer a pause or a play: one that hangs did nothing. */
+const FRAMES_WAIT = "2 seconds"
+
 /**
  * Runs the script in every frame the engine reaches, and says whether any frame said `done`: one answer a
- * frame, given by the host, so a frame cannot answer for another or twice. A page that cannot run it did
- * nothing.
+ * frame, given by the host, so a frame cannot answer for another or twice. A page that cannot run it, or
+ * has not answered in `FRAMES_WAIT`, did nothing.
  */
-const inEachFrame = (contents: Page, script: string, done: string) =>
-	contents.runInFrames(script).pipe(
+const inEachFrame = (contents: Page, script: string, done: string, gesture: boolean) =>
+	contents.runInFrames(script, gesture).pipe(
 		Effect.map((results) => results.includes(done)),
+		Effect.timeoutOption(FRAMES_WAIT),
+		Effect.map((did) => Option.getOrElse(did, () => false)),
 		Effect.orElseSucceed(() => false),
 	)
 
@@ -125,7 +130,7 @@ const inEachFrame = (contents: Page, script: string, done: string) =>
  * The player's pause for a page that does not handle it, and Pause All Media's: the media elements making
  * sound in every frame the engine reaches. Says whether it paused any.
  */
-export const pauseMedia = (contents: Page) => inEachFrame(contents, PAUSE_IN_FRAME, "Paused")
+export const pauseMedia = (contents: Page) => inEachFrame(contents, PAUSE_IN_FRAME, "Paused", false)
 
 /**
  * The player's play for a page that does not handle it: what `pauseMedia` paused, in every frame. With
@@ -133,7 +138,7 @@ export const pauseMedia = (contents: Page) => inEachFrame(contents, PAUSE_IN_FRA
  * that has one.
  */
 export const playMedia = (contents: Page, guess: boolean) =>
-	inEachFrame(contents, PLAY_IN_FRAME, "Played").pipe(
+	inEachFrame(contents, PLAY_IN_FRAME, "Played", true).pipe(
 		Effect.flatMap((played) =>
 			played || !guess ? Effect.void : Effect.asVoid(inFrames(contents, PLAY_STARTED)),
 		),

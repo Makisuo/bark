@@ -167,6 +167,8 @@ const page = (top = true) => {
 		leave: () => {
 			for (const listener of windowListeners.get("pagehide") ?? []) listener({})
 		},
+		/** How many listeners the script gave the window for `type`. */
+		listening: (type: string) => windowListeners.get(type)?.length ?? 0,
 		window,
 		audio: () => new HTMLMediaElement(),
 		video: () => new HTMLVideoElement(),
@@ -399,16 +401,12 @@ describe("The media page script", () => {
 		const film = embed.video()
 		film.duration = 600
 		await film.play()
+		// No entry point on the page, and no ear for messages in the frame: nothing a page posts is heard.
 		expect(article.window[Symbol.for("bark.frames")]).toBeUndefined()
-		for (const action of ["pause", "play"])
-			for (const kind of ["bark:media-relay", "bark:media"])
-				embed.window.postMessage?.({ [kind]: "ask", ask: "forged", action })
+		expect([article.listening("message"), embed.listening("message")]).toEqual([0, 0])
+		embed.window.postMessage?.({ "bark:media-relay": "ask", ask: "forged", action: "pause" })
 		await settle()
 		expect(film.paused).toBe(false)
-		film.pause()
-		embed.window.postMessage?.({ "bark:media-relay": "ask", ask: "forged", action: "play" })
-		await settle()
-		expect(film.paused).toBe(true)
 	})
 
 	// Fable's review of #89: a frame weighed its media only up to the first lasting one, so a video heard

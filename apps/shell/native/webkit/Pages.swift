@@ -271,7 +271,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
       WKUserScript(
         source: """
           (() => {
-            const name = crypto.randomUUID()
+            // Not crypto.randomUUID, which an http: page has none of.
+            const name = [...crypto.getRandomValues(new Uint32Array(4))].map((n) => n.toString(36)).join("-")
             const say = (state) => window.webkit.messageHandlers.barkFrames.postMessage({ name, state })
             say("new")
             addEventListener("pageshow", (event) => { if (event.persisted) say("back") })
@@ -385,6 +386,10 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
       forName: "barkMedia", contentWorld: .page)
     view.configuration.userContentController.removeScriptMessageHandler(
       forName: "securityKey", contentWorld: .page)
+    // The controller keeps its handlers, and this tab with them, until they are taken away.
+    view.configuration.userContentController.removeScriptMessageHandler(
+      forName: "barkFrames", contentWorld: framesWorld)
+    frames.removeAll()
     popups.closeAll()
     keepPage(id, view)
     host.watching = nil
@@ -441,26 +446,36 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
       return
     }
     if state == "new", message.frameInfo.isMainFrame { frames.removeAll() }
-    // A page that makes frames without end keeps the newest few hundred.
+    // A page that makes frames without end: past the first 256 standing, a new one is not run in.
     if frames.count >= 256, frames[name] == nil { return }
     frames[name] = message.frameInfo
   }
   /// Runs `code`, an expression, in every frame of the page, in `framesWorld`, as if the person had clicked,
   /// and gives each frame's result, or `NSNull` where it could not run: one answer a frame.
+  /// WebKit runs every script an app runs as if the person had clicked: there is no running it in a frame
+  /// without. A frame that has not answered in three seconds answers `NSNull`, so it always replies.
   func runFrames(_ code: String, _ done: @escaping ([Any]) -> Void) {
     let each = Array(frames.values)
     if each.isEmpty { return done([]) }
     var results = [Any](repeating: NSNull(), count: each.count)
     var left = each.count
+    var replied = false
+    let reply = {
+      if replied { return }
+      replied = true
+      done(results)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: reply)
     for (index, frame) in each.enumerated() {
       view.callAsyncJavaScript(
         "return (\n\(code)\n)", arguments: [:], in: frame, in: framesWorld
       ) { result in
+        if replied { return }
         if case .success(let value) = result, JSONSerialization.isValidJSONObject([value]) {
           results[index] = value
         }
         left -= 1
-        if left == 0 { done(results) }
+        if left == 0 { reply() }
       }
     }
   }
@@ -582,6 +597,8 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
   }
   private func terminated(_ reason: String) {
     answerKey()
+    // The page's frames went with its process; the next documents name themselves again.
+    frames.removeAll()
     provisional = false
     travelling = false
     load = .none

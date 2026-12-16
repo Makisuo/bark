@@ -52,7 +52,6 @@ it("makes no player for a chat's chime or Web Audio, and one for a song left pla
 		Effect.gen(function* () {
 			const chat = browser.openTab("https://chat.example/", false, "Today")
 			const game = browser.openTab("https://game.example/", false, "Today")
-			const arcade = browser.openTab("https://arcade.example/", false, "Today")
 			const music = browser.openTab("https://music.example/", false, "Today")
 			browser.openTab("https://work.example/", true, "Today")
 			yield* publish
@@ -158,10 +157,13 @@ it("pauses every page that plays from the command bar, a Little Arc's too, and c
 			const gamePage = pageOf(browser, game)
 			// What each page's frames answer the pause, one word a frame as the host gives them: the article's
 			// player plays in the frame inside it, beside a silent ad's frame inside that one; the Little Arc's
-			// video is in its own document; a game's Web Audio has no media element a pause reaches.
+			// video is in its own document, which the page's own pause stops first if it comes first; a game's
+			// Web Audio has no media element a pause reaches.
+			const pausedByPage = (id: number) =>
+				memory.commands.some((each) => each.op === "mediaAction" && each.id === id)
 			memory.answerScripts(({ id, code, frames }) => {
 				if (frames !== true || code !== PAUSE_IN_FRAME) return null
-				if (id === little) return ["Paused"]
+				if (id === little) return pausedByPage(little) ? ["None"] : ["Paused"]
 				if (id === articlePage) return ["None", "Paused", "None"]
 				return ["None", "None"]
 			})
@@ -306,6 +308,17 @@ it("plays again what the pause paused in a page's frames, and guesses only when 
 			expect(
 				memory.scripts.filter((each) => each.id === page && each.code === PLAY_IN_FRAME),
 			).toHaveLength(1)
+			// Only the play runs as a click: a pause gives no ad's frame the activation a popup needs.
+			expect(
+				memory.scripts.flatMap((each) =>
+					each.id === page && each.frames === true
+						? [[each.code === PLAY_IN_FRAME, each.gesture]]
+						: [],
+				),
+			).toEqual([
+				[false, false],
+				[true, true],
+			])
 			expect(guesses()).toEqual([])
 			// Nothing the pause kept: the largest media that had started, in the page itself.
 			kept = false

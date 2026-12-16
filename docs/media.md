@@ -30,7 +30,8 @@ and whether its video floats (`FrameMedia`, on `bark:frame-media`), so the playe
 itself, in a world of Bark's own apart from the page's (`Page.runInFrames`; a `WKContentWorld` on WebKit,
 an isolated world a frame on Chromium): each frame pauses what of its media sounds, or plays again what it
 paused, and the engine gives one answer a frame. The page cannot ask a frame inside it to pause or play,
-nor learn what one did. That world sees the frame's document, not the page's scripts, so a sound a frame
+nor learn what one did. Only the play runs as the person's click on Chromium, so a pause gives no ad's
+frame the activation a popup needs; WebKit runs every script an app runs in a frame as a click. That world sees the frame's document, not the page's scripts, so a sound a frame
 plays out of its document (`new Audio()`) is not paused there; the main frame's is, by the media script.
 Each frame names itself, so an ad's frame with nothing to play takes
 nothing from the player's, and a frame that goes away says so. A page whose renderer crashed has no player.
@@ -44,8 +45,10 @@ and the pause, in every frame.
 in every profile, and in the Little Arcs and Peek, through the page's own pause where it has one and in
 each frame of the page the engine reaches (above; Arc has none). It pauses and never plays: nothing resumes later,
 sleeping tabs are not woken to be paused, and no tab is selected. A toast says how many pages it paused,
-counting each page once, and only those with something a pause reaches (a game's Web Audio has none,
-and a page that does not answer in two seconds counts as none), or that nothing is playing. As every toast, it does not show under
+counting each page once: one whose frames paused something, or that said it was playing media (its
+player), whether or not its frames answer in two seconds. A game's Web Audio has nothing a pause reaches,
+and counts as none. With none, it says that nothing is playing. Each frame is paused before the page's
+own pause, so what the main frame plays is counted, a Little Arc's or Peek's too. As every toast, it does not show under
 an overlay such as Peek, whose page is paused all the same. A song keeps its player however many short sounds the page plays after it: the page forgets
 sounds past the last 16 it played, the short ones first.
 
