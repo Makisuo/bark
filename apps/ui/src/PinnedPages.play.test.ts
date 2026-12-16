@@ -96,6 +96,29 @@ it("closes the open pinned tab back to its pinned page, keeps it, and shows the 
 		}),
 	))
 
+it("closes the last open pinned tab to no tab, rather than waking one closed before it", () =>
+	withBrowserPlay((_, browser) =>
+		Effect.gen(function* () {
+			const first = browser.openTab("https://first.example/", true, "Pinned")
+			const second = browser.openTab("https://second.example/", true, "Pinned")
+			yield* publish
+			for (const { id } of browser.state().tabs.filter((each) => each.zone === "Today"))
+				browser.run({ _tag: "CloseTab", id })
+			browser.run({ _tag: "SelectTab", id: first })
+			yield* publish
+			const tab = (id: typeof first) => browser.state().tabs.find((each) => each.id === id)
+			browser.run({ _tag: "CloseTab", id: first })
+			yield* publishUntil("the first pin closed", () => tab(first)?.asleep === true)
+			expect(browser.activeTabId()).toBe(second)
+
+			// Arc passes over pinned tabs that were closed, so nothing is left to show.
+			browser.run({ _tag: "CloseTab", id: second })
+			yield* publishUntil("the second pin closed", () => tab(second)?.asleep === true)
+			expect(browser.activeTabId()).toBeNull()
+			expect(tab(first)).toMatchObject({ zone: "Pinned", asleep: true })
+		}),
+	))
+
 it("keeps a background pinned tab that moved away and archives one on its page", () =>
 	withBrowserPlay(({ app }, browser) =>
 		Effect.gen(function* () {
@@ -144,7 +167,9 @@ it("replaces the pinned URL with the page the tab is on from its menu", () =>
 			yield* publish
 			yield* browser.contentsOf(id)!.loadAndWait(AWAY)
 			yield* publish
-			yield* app.fire(button("away.example"), "contextmenu", { x: 40, y: 120 })
+			// The pointer is on the way back as the menu takes it away, and never says it left.
+			yield* app.fire(button("Back to Pinned URL: pin.example"), "mouseenter")
+			yield* app.fire(button(/^away\.example/), "contextmenu", { x: 40, y: 120 })
 			yield* publish
 			yield* play.click(HtmlLocator.role("menuitem", { name: "Replace Pinned URL with Current" }))
 			yield* publish
@@ -153,6 +178,11 @@ it("replaces the pinned URL with the page the tab is on from its menu", () =>
 				away: false,
 			})
 			yield* app.expect(button(/^Back to Pinned URL/)).toBeAbsent()
+			// Away again, the row is not drawn as if the pointer were still on it.
+			yield* browser.contentsOf(id)!.loadAndWait(PIN)
+			yield* publish
+			yield* app.expect(button("Back to Pinned URL: away.example")).toExist()
+			yield* app.expect(Locator.text("Back to Pinned URL")).toBeAbsent()
 		}),
 	))
 

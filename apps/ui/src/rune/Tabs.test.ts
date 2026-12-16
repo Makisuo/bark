@@ -300,8 +300,16 @@ it("draws a pinned tab's way back as Arc's slash beside its icon, and hides the 
 	const home = compute(part("tab-home", "button"), row)
 	expect(home.attrs).toMatchObject({ gap: "4", "padding-left": "10", hover: "ink-hover" })
 	const slash = compute(part("icon icon-slash", "span"), home)
-	expect(slash.attrs).toMatchObject({ glyph: "icon-slash", width: "4", height: "15", color: "ink-text" })
-	expect(slash.attrs.opacity).toBeUndefined()
+	// Drawn square, as every glyph is, with all but its middle 4 points given back: 4 by 15 in the row.
+	expect(slash.attrs).toMatchObject({
+		glyph: "icon-slash",
+		width: "15",
+		height: "15",
+		color: "ink-text",
+		opacity: "0.3",
+		"margin-left": "-5.5",
+		"margin-right": "-5.5",
+	})
 	const hovered = compute(part("tab-home hovered", "button"), row)
 	expect(compute(part("icon icon-slash", "span"), hovered).attrs.opacity).toBe("0")
 	// The title starts 5 after the slash.

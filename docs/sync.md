@@ -27,10 +27,11 @@ data you want to keep. Bark cannot recover a lost passphrase.
 ## What travels
 
 - Public profile names, icons and theme selections, plus custom and imported themes.
-- Pinned HTTP and HTTPS addresses and user-assigned names, ordinary nested folders, their order
-  and collapsed state. Bark skips embedded usernames and passwords and common authentication
-  parameters. Addresses and user-entered names can still contain sensitive information. Avoid
-  pinning secret links on a connected device.
+- Pinned HTTP and HTTPS addresses (each tab's pinned page, not where it has gone since) and
+  user-assigned names, ordinary nested folders, their order and collapsed state. Bark skips
+  embedded usernames and passwords and common authentication parameters. Addresses and
+  user-entered names can still contain sensitive information. Avoid pinning secret links on a
+  connected device.
 - Address bar position and whether Bark asks before quitting. Unsupported positions use the
   device's available layout.
 

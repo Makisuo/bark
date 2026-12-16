@@ -100,7 +100,6 @@ import {
 	recordVisit,
 	MAX_SPLIT_TABS,
 	SplitId,
-	splitOf,
 	type SplitSide,
 	ShellCommand,
 	type Tab,
@@ -2870,13 +2869,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			resting.delete(id)
 			const owner = open.profile
 			const wasActive = owner.activeTabId === id
-			const split = splitOf(owner.splits, id)
-			owner.dispatch({ _tag: "Close", id, keep: true })
-			// As in Arc, the tab used before it shows; a split's other tab stays on screen.
-			const nextActive =
-				wasActive && split === undefined
-					? (previousTab(candidatesOf(owner), id) ?? owner.activeTabId)
-					: owner.activeTabId
+			// As in Arc, the tab used before it shows, or none; a split's other tab stays on screen.
+			owner.dispatch({
+				_tag: "Close",
+				id,
+				keep: true,
+				next: previousTab(candidatesOf(owner), id) ?? null,
+			})
+			const nextActive = owner.activeTabId
 			closePage(open)
 			goHome(open)
 			if (peek?.opener === id) closeIfShowing("Peek")
@@ -3641,6 +3641,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 											title: titleOf(open),
 											favicon: open.favicon,
 										})
+										open.homing = false
 										tabPersistence.changed(open.profile)
 										publish()
 									},
@@ -4081,6 +4082,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					// Nothing to say of a load that was stopped, or became a download.
 					LoadFailed: ({ code, description, mainFrame, aborted }) =>
 						Effect.sync(() => {
+							// A load home that failed, was stopped or gave way to another came to rest nowhere.
+							if (mainFrame) open.homing = false
 							if (mainFrame && !aborted) {
 								woke(open, view)
 								setProblem(open, PageProblem.cases.LoadFailed.make({ code, description }))
@@ -4815,7 +4818,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (hybrid && engineOfTab(open) !== engineForAddress(pin.url)) switchPage(open, pin.url)
 				else if (open.view === null) {
 					// It wakes there, with the page it was on behind it.
-					open.history = historyGoingTo(historyOf(open), pin.url, pin.title)
+					open.history = historyGoingTo(
+						historyOf(open) ?? {
+							entries: [{ url: urlOf(open), title: titleOf(open) }],
+							index: 0,
+						},
+						pin.url,
+						pin.title,
+					)
 					open.url = pin.url
 					open.title = pin.title
 					open.favicon = pin.favicon
@@ -5282,6 +5292,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						open.history = null
 						wake(open).page.focus()
 					} else {
+						// Sent elsewhere, it is no longer on its way home; sent home, it is.
+						open.homing = open.pin !== null && url === open.pin.url
 						open.view.page.load(url)
 						open.view.page.focus()
 					}

@@ -653,9 +653,14 @@ const AppNoDeps = AppDef.make({
 			// A drop on the page's edge can take the dragged row away before its `dragend` comes, which then
 			// never does: the drag is over once the edges stop taking it.
 			const dropped = hasOverlay($.model.browser, "SplitDrop") && !hasOverlay(state, "SplitDrop")
+			// The way back to a pinned page goes with the page it led from, its `mouseleave` with it.
+			const pinHover =
+				$.model.pinHover !== null && state.tabs.some((tab) => tab.id === $.model.pinHover && tab.away)
+					? $.model.pinHover
+					: null
 			const evolved = dropped
-				? $.evolve({ browser: state, selecting, dragging: null, dropSlot: null })
-				: $.evolve({ browser: state, selecting })
+				? $.evolve({ browser: state, selecting, pinHover, dragging: null, dropSlot: null })
+				: $.evolve({ browser: state, selecting, pinHover })
 			const arranged =
 				$.model.browser !== null &&
 				$.model.browser.activeProfileId === state.activeProfileId &&

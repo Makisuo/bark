@@ -29,11 +29,13 @@ redirects (a sign-in page, `example.com` to `www.example.com`) counts the page i
 - **Close and Keep Pinned.** On the open Pinned tab, and on one away from its page, the close button is a
   **−** ("Close and Keep Pinned", with ⌘W on the open one). It unloads the tab and takes it back to its
   pinned page, title and icon too, with no Back. Closed while open, the tab used before it shows (a
-  Favorite or Pinned tab that was closed is passed over), not the one next to it. ⌘W, Close Tab in its
+  Favorite or Pinned tab that was closed is passed over), not the one next to it; with none left, no tab
+  shows. ⌘W, Close Tab in its
   menu and a middle click do the same, and so does ⌘W on a Favorite.
 - **Archive.** On any other Pinned tab (in the background on its pinned page, loaded or not) the button is
   an **✕** ("Archive This Tab"): the tab goes to the [Archive](archive.md), out of Pinned.
 - **Unpinning** stays its own act, as in Arc: **Unpin Tab** in its menu, ⌘D, or dragging it out of Pinned.
+- **Sync.** [Bark Sync](sync.md) shares a Pinned tab as its pinned page, not the page it is on.
 
 ## Across launches
 
