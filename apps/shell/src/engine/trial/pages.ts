@@ -24,7 +24,7 @@ export type PageClick = (
 	page: Page,
 	x: number,
 	y: number,
-	keys?: { readonly command?: boolean; readonly shift?: boolean },
+	keys?: { readonly command?: boolean; readonly shift?: boolean; readonly option?: boolean },
 ) => void
 
 /**
@@ -300,7 +300,8 @@ export const checkWidevineHandoff = Effect.fn("Trial.checkWidevineHandoff")(func
  * What a page asks of the browser around it, on `page`, which shows the check site in the tab in front:
  * full screen, a counted search, its dialogs, signing in, a link for another app, going Back and Forward
  * by itself, its media told to the player and back-to-tab, whether it is heard, a link pressed with ⌘, with
- * ⇧⌘ and with ⇧ (Peek, which a click the page says itself does not open), and, in WebKit, Web Audio heard. The page and the tabs are left as they were.
+ * ⇧⌘, with ⇧ (Peek, which a click the page says itself does not open) and with ⌥ (Split View), and, in
+ * WebKit, Web Audio heard. The page and the tabs are left as they were.
  *
  * `click` is absent where the window is not on screen: nothing can be pressed there.
  */
@@ -600,7 +601,7 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 	// given a second first: a Chromium page may feel one later than a quarter of a second, and a ⌘-click
 	// pressed again opened a second tab after the first was closed, in front of the next check.
 	const press = (
-		keys?: { readonly command: boolean; readonly shift: boolean },
+		keys?: { readonly command: boolean; readonly shift: boolean; readonly option?: boolean },
 		done: () => boolean = () => false,
 	) => {
 		const felt = Effect.suspend(() =>
@@ -678,6 +679,45 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 	console.log(
 		"A ⇧-click the page said itself, just after a person's ⇧ press, opened nothing; a person's opened Peek",
 	)
+
+	// A link dropped at the page's edge opens in Split View only from Bark's isolated world
+	// (`split-link-page.ts`): one the page says on its own line, as a script of its could, opens nothing.
+	const forgedDrop = yield* page.run(
+		`(()=>{const m={channel:"splitLink",payload:{_tag:"Drop",url:${JSON.stringify(opened)},x:0,y:0,width:1,height:1}};if(typeof window.__barkMedia==="function"){window.__barkMedia(JSON.stringify(m));return true}const line=window.webkit?.messageHandlers?.barkMedia;if(line){line.postMessage(m);return true}return false})()`,
+	)
+	if (forgedDrop !== true) return yield* Effect.die("The page had no line of its own to say a drop on")
+	yield* Effect.sleep(500)
+	if (others().length > 0 || browser.state().splits.length > 0)
+		return yield* Effect.die("A drop the page said itself opened a pane in Split View")
+	console.log("A drop the page said itself on its own line opened nothing")
+
+	// ⌥-click opens its link in Split View beside the page, where both engines would download it: Bark's
+	// isolated world takes the click behind the person's press (`link-page.ts`), and the shell opens it.
+	yield* page.run(
+		`(()=>{document.getElementById("bark-check-press")?.remove();const a=document.createElement("a");a.id="bark-check-press";a.href=${JSON.stringify(opened)};a.style.cssText=${JSON.stringify(TARGET)};a.addEventListener("click",()=>{window.barkCheckPress=true});document.body.appendChild(a);return true})()`,
+	)
+	const downloads = browser.state().downloads.length
+	const split = () => {
+		const [other] = others()
+		return (
+			other !== undefined &&
+			home !== undefined &&
+			browser.state().splits.some((each) => each.tabs.includes(home) && each.tabs.includes(other.id))
+		)
+	}
+	// A page has one modified click answered a second (`MODIFIED_CLICK_GAP_MS`): the ⇧-click above was one.
+	yield* Effect.sleep(1_200)
+	yield* press({ command: false, shift: false, option: true }, split)
+	yield* until("⌥-click to open its link in Split View", split)
+	if (browser.state().downloads.length !== downloads)
+		return yield* Effect.die("⌥-click downloaded its link as well as opening it in Split View")
+	if (others().length !== 1)
+		return yield* Effect.die(`⌥-click opened ${others().length} tabs for its link, not one`)
+	yield* unmoved
+	for (const other of others()) browser.run(ShellCommand.cases.CloseTab.make({ id: other.id }))
+	if (home !== undefined) browser.run(ShellCommand.cases.SelectTab.make({ id: home }))
+	yield* settled
+	console.log("⌥-click opened its link in Split View beside the page, and downloaded nothing")
 
 	// Web Audio is heard by WebKit alone: CEF says a page plays only to an `AudioHandler`, which takes the
 	// sound from the speakers, and Chromium's pages say only what their media elements play

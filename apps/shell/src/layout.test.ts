@@ -8,6 +8,7 @@ import {
 	peekBounds,
 	sidePanelBounds,
 	splitBounds,
+	splitRoom,
 	tabBounds,
 	toastBounds,
 	zoomToastBounds,
@@ -161,9 +162,19 @@ describe("littleArcGrowth", () => {
 describe("splitBounds", () => {
 	it("lays the panes side by side across the page, a gap between each", () => {
 		const area = tabBounds(1000, 600, 260, 42)
-		expect(splitBounds(area, [0.5, 0.5])).toEqual([
+		expect(splitBounds(area, [0.5, 0.5], "Horizontal")).toEqual([
 			{ x: 260, y: 42, width: 362, height: 550 },
 			{ x: 630, y: 42, width: 362, height: 550 },
 		])
+	})
+
+	it("stacks a vertical split's panes down the page, a gap between each", () => {
+		const area = tabBounds(1000, 600, 260, 42)
+		expect(splitBounds(area, [0.5, 0.5], "Vertical")).toEqual([
+			{ x: 260, y: 42, width: 732, height: 271 },
+			{ x: 260, y: 321, width: 732, height: 271 },
+		])
+		expect(splitRoom(area, 2, "Vertical")).toBe(542)
+		expect(splitRoom(area, 2, "Horizontal")).toBe(724)
 	})
 })

@@ -407,3 +407,30 @@ it("shows a hovered address only as the URL parser writes it", () =>
 			expect(browser.state().linkPreview?.url).toBe("https://xn--bcher-kva.example/%E2%80%AEtxt.exe")
 		}),
 	))
+
+// The capsule sits in the bottom left corner of the pane the link is in, a stacked split's lower pane too.
+it("shows the link preview in the pane it is over, in a stacked split", () =>
+	withBrowserPlay((views, browser) =>
+		Effect.gen(function* () {
+			const below = yield* loaded(views, browser, "https://below.example/")
+			const above = yield* loaded(views, browser, "https://above.example/")
+			browser.run({ _tag: "SplitWithTab", id: below.tab, side: "Right" })
+			browser.runUserAction("FlipSplit", "Ui")
+			yield* publish
+			expect(browser.state().splits[0]).toMatchObject({
+				tabs: [above.tab, below.tab],
+				orientation: "Vertical",
+			})
+			yield* above.link("Hover", "https://top.example/")
+			const top = browser.state().linkPreview?.frame
+			yield* below.link("Hover", "https://bottom.example/")
+			const bottom = browser.state().linkPreview?.frame
+			expect(top).toBeDefined()
+			expect(bottom).toBeDefined()
+			if (top === undefined || bottom === undefined) return
+			// One above the other, as wide as each other, not side by side.
+			expect(bottom.x).toBe(top.x)
+			expect(bottom.width).toBe(top.width)
+			expect(bottom.y).toBeGreaterThanOrEqual(top.y + top.height)
+		}),
+	))

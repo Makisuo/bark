@@ -12,8 +12,15 @@ import type { Input, Patch } from "./Host.ts"
 import { mountShell } from "./Shell.ts"
 import { waitFor } from "./wait-for.ts"
 
+/**
+ * Each capture renders both surfaces in the Rune host, which holds up the flow for a while: with
+ * `BARK_RUNE_CAPTURE` set a flow and each of its waits have longer.
+ */
+const capturing = () => Boolean(process.env.BARK_RUNE_CAPTURE)
+
 /** Keep Vitest's assertion diagnostics while the Rune patch arrives. */
-export const waitForPatch = <A>(check: () => A) => Effect.promise(() => waitFor(check))
+export const waitForPatch = <A>(check: () => A) =>
+	Effect.promise(() => waitFor(check, capturing() ? { timeout: 30_000 } : undefined))
 
 type Outgoing = Parameters<Parameters<typeof runeDocument>[2]>
 type Item = Patch["put"][number]
@@ -175,5 +182,5 @@ export const runeFlow = <E>(
 	withBrowser(
 		(browser, memory, _engine, _root, _desktop, chromium) =>
 			mount(browser, memory, chromium).pipe(Effect.flatMap(steps), Effect.scoped),
-		options,
+		capturing() ? { timeout: "2 minutes", ...options } : options,
 	)

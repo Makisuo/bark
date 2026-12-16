@@ -8,6 +8,7 @@ import {
 	MAX_SPLIT_TABS,
 	normalSizes,
 	SplitId,
+	type SplitOrientation,
 	type TabGroup,
 	TabId,
 	type TabZone,
@@ -105,7 +106,7 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			const split = each.splits.find((candidate) => candidate.tabs.includes(id))
 			const size = split?.sizes[split.tabs.indexOf(id)]
 			if (zone !== "Favorite" && split !== undefined && size !== undefined)
-				tab = { ...tab, split: { id: split.id, size } }
+				tab = { ...tab, split: { id: split.id, size, orientation: split.orientation } }
 			// So does a group, which holds Today tabs alone.
 			const group = zone === "Today" ? groupOf(id) : undefined
 			if (group !== undefined) {
@@ -229,7 +230,10 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			snapshotNames.filter((name) => !unused.includes(name)),
 		)
 		for (const name of unused) void runFork(storage.remove(join(snapshotDir, name)))
-		const splits = new Map<string, { tabs: Array<TabId>; sizes: Array<number> }>()
+		const splits = new Map<
+			string,
+			{ tabs: Array<TabId>; sizes: Array<number>; orientation: SplitOrientation }
+		>()
 		/** The tab the profile showed when it was saved, or else its first: the one it shows again. */
 		let first: TabId | undefined
 		let marked: TabId | undefined
@@ -267,7 +271,11 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			}
 			// A split comes back as one, its tabs in the order they were saved. Favorites are never in one.
 			if (entry.split !== undefined && entry.zone !== "Favorite" && entry.group === undefined) {
-				const split = splits.get(entry.split.id) ?? { tabs: [], sizes: [] }
+				const split = splits.get(entry.split.id) ?? {
+					tabs: [],
+					sizes: [],
+					orientation: entry.split.orientation ?? "Horizontal",
+				}
 				split.tabs.push(tab)
 				split.sizes.push(entry.split.size)
 				splits.set(entry.split.id, split)
@@ -277,7 +285,9 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 		const restoredSplits = [...splits].flatMap(([id, split]) => {
 			const kept = split.tabs.slice(0, MAX_SPLIT_TABS)
 			const sizes = normalSizes(split.sizes.slice(0, kept.length), kept.length)
-			return kept.length < 2 ? [] : [{ id: SplitId.make(id), tabs: kept, sizes }]
+			return kept.length < 2
+				? []
+				: [{ id: SplitId.make(id), tabs: kept, sizes, orientation: split.orientation }]
 		})
 		writers.get(each)?.sidebar.restored(savedTabs.write(saved))
 		const closed = savedClosedTabs.read(

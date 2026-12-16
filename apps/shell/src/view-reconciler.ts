@@ -135,7 +135,7 @@ export const makeViewReconciler = (
 	const place = (scene: Scene, whole: boolean) => {
 		const { width, height } = window.contentSize()
 		const { page, panel } = geometry(scene, width, height)
-		const panes = scene.split ? splitBounds(page, scene.split.sizes) : [page]
+		const panes = scene.split ? splitBounds(page, scene.split.sizes, scene.split.orientation) : [page]
 		const pane = (id: TabId | null) => panes[scene.shown.findIndex((tab) => tab.id === id)] ?? page
 		const frame = { x: 0, y: 0, width, height }
 		if (whole) {

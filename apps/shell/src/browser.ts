@@ -149,8 +149,15 @@ import {
 	type HostFeature,
 	mergeHistory,
 	recordVisit,
+	expandedSizes,
+	flipped,
 	MAX_SPLIT_TABS,
+	paneMinimum,
+	linkDropTarget,
+	SplitDropTarget,
 	SplitId,
+	SplitLink,
+	type SplitOrientation,
 	type SplitSide,
 	ShellCommand,
 	type Tab,
@@ -184,6 +191,7 @@ import {
 	Context,
 	Deferred,
 	Effect,
+	Equal,
 	Exit,
 	Fiber,
 	FiberSet,
@@ -264,6 +272,7 @@ import { Feedback } from "./feedback.ts"
 import { changedLayout, keptSearchEngine, type LayoutPrefs } from "@bark/browser-state/layout-prefs"
 import { Haptics } from "./haptics.ts"
 import { LIVE_FOLDER_REFRESH } from "./live-folders.ts"
+import { splitLinksAllowed } from "./engine/split-link-page.ts"
 import {
 	autoPictureInPicture,
 	exitPageFullScreen,
@@ -299,6 +308,7 @@ import {
 	sidebarEasing,
 	squarePage,
 	splitBounds,
+	splitRoom,
 	windowButtonsOf,
 } from "./layout.ts"
 import { makeBoostPages } from "./boost-pages.ts"
@@ -497,6 +507,9 @@ const SNAPSHOT_DEADLINE_MS = 1_000
 const PAGE_BACKGROUND = "#ffffff"
 const CLEAR_BACKGROUND = "#00000000"
 
+/** The least time between two dropped links opening panes in a window; the page's script waits a little longer. */
+const SPLIT_LINK_GAP_MS = 1_000
+
 /** How long a toast shows, and how long its exit (`.toast-layer.leaving`) has before its view goes. */
 const TOAST_MS = 2000
 const TOAST_EXIT_MS = 200
@@ -587,6 +600,7 @@ const decodeMediaReport = Schema.decodeUnknownOption(MediaReport)
 const decodeWidevineFailure = Schema.decodeUnknownOption(WidevineFailure)
 const decodeFrameMedia = Schema.decodeUnknownOption(FrameMedia)
 const decodeLinkReport = Schema.decodeUnknownOption(LinkReport)
+const decodeSplitLink = Schema.decodeUnknownOption(SplitLink)
 
 /** Where the rendered Dock icons are: beside the shell's bundle (`dist/`), or in the packed app's Resources. */
 const dockIconsIn = (packaged: boolean, resourcesPath: string) =>
@@ -734,6 +748,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			/^https:\/\//i.test(url) && URL.canParse(url) && untrustedHosts.has(new URL(url).host)
 		// Window hosts only match keys. Bark decides what each window can do and handles the action.
 		let shortcutsReady = false
+		/**
+		 * Whether a split is on screen, so the window takes the keys that act on its panes (⌃⇧1 to ⌃⇧4, Close
+		 * Split View Pane's ⌃⇧−). With none they reach the page, whose own they may be (a spreadsheet's number
+		 * formats, an editor's Go Forward).
+		 */
+		let splitKeysBound = false
 		const selectTabAt = (index: number) => {
 			const placed = profile.order.at(index)
 			if (placed !== undefined) select(placed.id)
@@ -785,6 +805,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					bind("⌘" + n, "Always", () => selectTabAt(n === 9 ? -1 : n - 1))
 					bind("⌃" + n, "Always", () => selectProfileAt(n - 1))
 				}
+				// A split's panes, only while one is on screen: otherwise the keys are the page's.
+				if (splitKeysBound)
+					for (let n = 1; n <= MAX_SPLIT_TABS; n++)
+						bind("⌃⇧" + n, "PreferBark", () => focusPaneAt(n - 1))
 				bind("⌃⌥⌘N", "PreferBark", () => {
 					const url = active()?.url()
 					if (!profile.private && url && /^https?:/.test(url)) openLittleArc(url)
@@ -794,6 +818,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				if (!actionSupported(id, { unsupported })) continue
 				if (role === "mod" && id !== "CloseTab") continue
 				if (role === "little" && !littleArcShortcuts.has(id)) continue
+				if (id === "CloseSplitPane" && !splitKeysBound) continue
 				bind(key, priority, () => runUserAction(id, "Ui", true))
 			}
 			// While the switcher is open, the key above Tab steps it back, as in macOS's ⌘⇥ switcher and Arc's.
@@ -1835,7 +1860,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const frame =
 				tab === fullScreenTab
 					? { x: 0, y: 0, width, height }
-					: ((split === undefined ? [page] : splitBounds(page, split.sizes))[at] ?? page)
+					: ((split === undefined ? [page] : splitBounds(page, split.sizes, split.orientation))[
+							at
+						] ?? page)
 			return { url, click: modifiedClickOf(tab, url, keys), frame }
 		}
 		/**
@@ -1867,9 +1894,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			Match.value(linkClickOf(url, keys, linkPlacesOf(id))).pipe(
 				Match.when("Peek", () => openPeek(owner, url, id)),
 				Match.when("LittleArc", () => openLittleArc(url)),
+				// A new pane at the end of the split, focused, as Arc's ⌥-click opens one.
 				Match.when("SplitView", () => {
 					if (profile.activeTabId !== id) select(id)
-					splitWithNewTab(url)
+					splitWithUrl(url, null)
 				}),
 				Match.orElse(() => void openTab(owner, url, true, "Today")),
 			)
@@ -2006,6 +2034,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			publishedAt = performance.now()
 			sendPageMenus()
 			settleFolderPreview()
+			tellSplitLinks()
+			bindSplitKeys()
 			const snapshot = state()
 			// The icons that state shows are kept; past the limits, the others may go (`favicons.ts`).
 			icons.settle()
@@ -2321,18 +2351,109 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (profile.dispatch({ _tag: "Split", id, side, splitId: SplitId.make(randomUUID()) })) select(id)
 		}
 
-		/** Opens the typed address or search in a new tab at the right of the active tab's split. */
-		const splitWithNewTab = (input: string) => {
-			if (openedSettingsPage(input)) return
+		/**
+		 * Opens `url` in a new tab in Split View with the page on screen, focused: at `at` among its panes,
+		 * or at the end of the split as Arc puts a new pane, whichever pane has the focus. With nothing to
+		 * split, or no room, it is a new tab like any other.
+		 */
+		const splitWithUrl = (
+			url: string,
+			at: { readonly index: number; readonly orientation: SplitOrientation } | null,
+		) => {
 			const anchor = profile.activeTabId
 			const zone = anchor === null ? undefined : placeOf(anchor)?.zone
-			const full = anchor !== null && (splitWith(anchor)?.tabs.length ?? 1) >= MAX_SPLIT_TABS
-			// With nothing to split, or no room, it is a new tab like any other.
-			if (zone === undefined || zone === "Favorite" || full) {
-				openTab(profile, resolve(input), true, "Today")
+			const split = anchor === null ? undefined : splitWith(anchor)
+			if (zone === undefined || zone === "Favorite" || (split?.tabs.length ?? 1) >= MAX_SPLIT_TABS) {
+				openTab(profile, url, true, "Today")
 				return
 			}
-			splitWithTab(addTab(profile, zone, { url: resolve(input) }).id, "Right")
+			const id = addTab(profile, zone, { url }).id
+			const index = at?.index ?? Infinity
+			const orientation = at?.orientation ?? split?.orientation ?? "Horizontal"
+			if (
+				profile.dispatch({
+					_tag: "SplitAt",
+					id,
+					index,
+					orientation,
+					splitId: SplitId.make(randomUUID()),
+				})
+			)
+				select(id)
+		}
+
+		/** Opens the typed address or search in a new tab at the end of the active tab's split. */
+		const splitWithNewTab = (input: string) => {
+			if (!openedSettingsPage(input)) splitWithUrl(resolve(input), null)
+		}
+
+		/**
+		 * Whether the tab's page can take a dropped link into Split View now: it is on screen with nothing over
+		 * it and no page full screen, in a zone that splits and in a split with room. Elsewhere the page keeps
+		 * its drops (`split-link-page.ts`).
+		 */
+		const splitLinksFit = (id: TabId) =>
+			overlay === null &&
+			!overlayExiting &&
+			fullScreenTab === null &&
+			isShown(id) &&
+			placeOf(id)?.zone !== "Favorite" &&
+			(splitWith(id)?.tabs.length ?? 1) < MAX_SPLIT_TABS
+		/**
+		 * When a dropped link last opened a pane in the window: one a second at most, whichever page asks, so
+		 * the pane a page opens cannot ask at once for the next.
+		 */
+		let lastSplitLink = Number.NEGATIVE_INFINITY
+		/** What each tab's page was last told of `splitLinksFit`, and its page then; a new document is told again. */
+		const splitLinksTold = new Map<TabId, { readonly page: unknown; readonly fits: boolean }>()
+		const tellSplitLinks = () => {
+			for (const [id, open] of tabs) {
+				const contents = live(open)
+				const told = splitLinksTold.get(id)
+				if (contents === undefined) {
+					splitLinksTold.delete(id)
+					continue
+				}
+				const fits = splitLinksFit(id)
+				// A page not told yet keeps its drops, as one told it cannot split.
+				if (told === undefined ? !fits : told.page === contents && told.fits === fits) continue
+				splitLinksTold.set(id, { page: contents, fits })
+				void runFork(contents.run(splitLinksAllowed(fits)).pipe(Effect.ignore))
+			}
+			for (const id of splitLinksTold.keys()) if (!tabs.has(id)) splitLinksTold.delete(id)
+		}
+
+		/**
+		 * A link dropped at the edge of the tab `from`'s page (`split-link-page.ts`), opening in Split View
+		 * where the drop lands. The page is focused first, as the drop on it would have done.
+		 *
+		 * Only Bark's isolated world in the page's main frame says this, after a person's drop; still, a page
+		 * only ever adds panes to its own split, at most one a second in the window: with no room left, or in
+		 * a Favorite, which takes no split, it opens nothing, and a page can never open tabs of its own this
+		 * way.
+		 */
+		const openLinkInSplit = (from: TabId, { url, ...dropped }: SplitLink) => {
+			if (!splitLinksFit(from) || !/^https?:\/\//i.test(url)) return
+			const now = clock.currentTimeMillisUnsafe()
+			if (now - lastSplitLink < SPLIT_LINK_GAP_MS) return
+			const split = splitWith(from)
+			const { width, height } = window.contentSize()
+			const { page } = views.geometry(width, height)
+			const target = linkDropTarget(
+				{
+					width: page.width,
+					height: page.height,
+					sizes: split?.sizes ?? [1],
+					orientation: split?.orientation ?? "Horizontal",
+					full: false,
+				},
+				(split?.tabs ?? [from]).indexOf(from),
+				dropped,
+			)
+			if (target === undefined) return
+			lastSplitLink = now
+			focusPane(from)
+			splitWithUrl(url, target)
 		}
 
 		/** Ends the split: its tabs are rows of their own again, and the focused one stays on screen. */
@@ -2345,6 +2466,94 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		const resizeSplit = (id: SplitId, sizes: ReadonlyArray<number>) => {
 			for (const owner of profiles) owner.dispatch({ _tag: "Resize", id, sizes })
 			layout()
+			publish()
+		}
+
+		/** The split on screen, which the focused pane is in, if the page shows one. */
+		const shownSplit = () => (profile.activeTabId === null ? undefined : splitWith(profile.activeTabId))
+
+		/** Flip Split View: the panes side by side become stacked top to bottom, or back. */
+		const flipSplit = () => {
+			const split = shownSplit()
+			if (split === undefined) return
+			profile.dispatch({ _tag: "Orient", id: split.id, orientation: flipped(split.orientation) })
+			layout()
+			publish()
+		}
+
+		/**
+		 * Expand Current Split, as Arc's: the focused pane takes everything the others leave, and they keep
+		 * the shortest a pane can be. It is kept as the split's shares, so a drag on a divider or a
+		 * double-click on one takes the split out of it.
+		 */
+		const expandSplitPane = () => {
+			const split = shownSplit()
+			const focused = profile.activeTabId
+			if (split === undefined || focused === null) return
+			const { width, height } = window.contentSize()
+			const room = splitRoom(views.geometry(width, height).page, split.tabs.length, split.orientation)
+			const index = split.tabs.indexOf(focused)
+			const count = split.tabs.length
+			resizeSplit(split.id, expandedSizes(count, index, room, paneMinimum(room, count)))
+		}
+
+		/**
+		 * Close Split View Pane (⌃⇧−): the focused pane's tab closes like any tab, and the split keeps the
+		 * others. A Pinned tab stays pinned and only leaves the split, since closing it would only rest it.
+		 */
+		const closeSplitPane = () => {
+			const focused = profile.activeTabId
+			if (focused === null || shownSplit() === undefined) return
+			if (placeOf(focused)?.zone !== "Pinned") return closeAsking(focused, true)
+			// Its neighbour takes the focus, and the keyboard with it.
+			profile.dispatch({ _tag: "Leave", id: focused })
+			const neighbour = profile.activeTabId
+			if (neighbour !== null) select(neighbour)
+		}
+
+		/**
+		 * What a split tab's menu offers to swap it with, as in Arc's pane menu: Swap Panes in a split of two,
+		 * else a Swap With submenu of the other panes in order.
+		 */
+		const swapItems = (id: TabId, members: ReadonlyArray<TabId>): Array<MenuItem> => {
+			const others = members.filter((tab) => tab !== id)
+			const [only] = others
+			if (only === undefined || !members.includes(id)) return []
+			if (others.length === 1)
+				return [MenuItem.Action({ label: "Swap Panes", run: () => swapPanes(id, only) })]
+			return [
+				MenuItem.Submenu({
+					label: "Swap With",
+					items: others.map((other) => {
+						const open = tabs.get(other)
+						return MenuItem.Action({
+							label: open === undefined ? "Pane" : titleOf(open),
+							run: () => swapPanes(id, other),
+						})
+					}),
+				}),
+			]
+		}
+
+		/** The main window takes the split's keys as a split comes on screen, and gives them back as it goes. */
+		const bindSplitKeys = () => {
+			const bound = shownSplit() !== undefined
+			if (bound === splitKeysBound) return
+			splitKeysBound = bound
+			window.setShortcuts(shortcutsFor("main"))
+		}
+
+		/** ⌃⇧1 to ⌃⇧4: focuses the split's pane at that place, as Arc's do, its page taking the keyboard. */
+		const focusPaneAt = (index: number) => {
+			const id = shownSplit()?.tabs[index]
+			if (id !== undefined) select(id)
+		}
+
+		/** Swap Panes: two panes of a split trade places, each keeping the other's share of the split. */
+		const swapPanes = (a: TabId, b: TabId) => {
+			const owner = tabs.get(a)?.profile
+			if (owner === undefined || !owner.dispatch({ _tag: "Swap", a, b })) return
+			if (owner === profile) layout()
 			publish()
 		}
 
@@ -2381,7 +2590,34 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			if (overlay !== null || fullScreenTab !== null || anchor === undefined) return
 			if (tabs.get(id)?.profile !== profile || (shown.length === 1 && anchor === id)) return
 			if (placeOf(id)?.zone === "Favorite" || placeOf(anchor)?.zone === "Favorite") return
-			openOverlay(Overlay.cases.SplitDrop.make({ tab: id }), false)
+			openOverlay(Overlay.cases.SplitDrop.make({ tab: id, target: null }), false)
+		}
+
+		/** Where the dragged tab would land now, which the page shows; only a change is published. */
+		const hoverSplitDrop = (target: SplitDropTarget | null) => {
+			if (!Overlay.guards.SplitDrop(overlay) || Equal.equals(overlay.target, target)) return
+			overlay = Overlay.cases.SplitDrop.make({ tab: overlay.tab, target })
+			publish()
+		}
+
+		/**
+		 * The dragged tab was let go on the page: a new pane where the drop opened one, or in the place of
+		 * the pane it was let go on, which goes back to the sidebar. Either way it is focused.
+		 */
+		const dropInSplit = (id: TabId, target: SplitDropTarget) => {
+			endTabDrag()
+			const done = SplitDropTarget.match(target, {
+				Insert: ({ index, orientation }) =>
+					profile.dispatch({
+						_tag: "SplitAt",
+						id,
+						index,
+						orientation,
+						splitId: SplitId.make(randomUUID()),
+					}),
+				Replace: ({ index }) => profile.dispatch({ _tag: "Replace", id, index }),
+			})
+			if (done) select(id)
 		}
 
 		/** The drag is over: the drop targets go at once, with no exit to play. */
@@ -5042,6 +5278,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 								label: "Separate Split View",
 								run: () => separateSplit(open.profile, split.id),
 							}),
+							...swapItems(id, split.tabs),
 						]),
 			]
 			showMenu(
@@ -5665,6 +5902,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 							}
 							// A new document has blocked nothing yet.
 							blockedCounts.delete(open.id)
+							// The new document's page has not been told whether it can split.
+							splitLinksTold.delete(open.id)
+							publish()
 							// A new document: the last one's requests and its Allow Once go with it.
 							prompts.forget(open.id)
 							syncPrompt()
@@ -7048,6 +7288,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 						id: SplitId.make(randomUUID()),
 						tabs: shown.map(({ tab }) => tab),
 						sizes: splitSizes(shown.map(({ share }) => share)),
+						// The plan keeps no direction of Arc's yet: its splits come side by side.
+						orientation: "Horizontal",
 					},
 				})
 			}
@@ -7585,6 +7827,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					forgetDrag()
 					endTabDrag()
 				},
+				HoverSplitDrop: ({ target }) => hoverSplitDrop(target),
+				DropInSplit: ({ id, target }) => dropInSplit(id, target),
 				SplitWithTab: ({ id, side }) => splitWithTab(id, side),
 				SplitWithNewTab: ({ input }) => splitWithNewTab(input),
 				ResizeSplit: ({ id, sizes }) => resizeSplit(id, sizes),
@@ -8472,6 +8716,14 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 			})
 		})
+		// BOUNDARY: a tab's page asking for a link dropped at its edge to open in Split View
+		// (`split-link-page.ts`), decoded before use.
+		yield* onMessages(Channel.splitLink, ({ page, payload }) => {
+			const id = tabIdOf(page)
+			const link = decodeSplitLink(payload)
+			if (id === undefined || !tabs.has(id) || tearingDown() || Option.isNone(link)) return
+			openLinkInSplit(id, link.value)
+		})
 		// The Picture in Picture player's back-to-tab button, from any frame of the tab (`media-page.ts`):
 		// WebKit only puts the video back in its page, so its tab is selected and Bark comes forward.
 		yield* onMessages(Channel.backToTab, ({ page }) => {
@@ -9073,9 +9325,12 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			// ⌃⇧=: the palette picks what opens beside the page, a new tab or an open one.
 			SplitView: () => openPalette("Split"),
 			SeparateSplit: () => {
-				const split = profile.activeTabId === null ? undefined : splitWith(profile.activeTabId)
+				const split = shownSplit()
 				if (split !== undefined) separateSplit(profile, split.id)
 			},
+			FlipSplit: flipSplit,
+			ExpandSplitPane: expandSplitPane,
+			CloseSplitPane: closeSplitPane,
 			ZoomIn: () => zoomShown("In"),
 			ZoomOut: () => zoomShown("Out"),
 			ActualSize: () => zoomShown("Reset"),

@@ -331,7 +331,10 @@ pub(super) fn decorate(mut el: El, item: &Item, tree: &Tree, env: DrawEnv) -> El
         }
     } else if class("split-drop-preview") || (class("split-pane") && class("focused")) {
         if let Some(color) = tree.palette.get("focus").and_then(|v| hex(v)) {
-            el = if class("split-drop-preview") {
+            el = if class("split-drop-preview") && class("replace") {
+                // A pane the drop would take the place of: a ring round it, as Arc's.
+                el.outline(2., -2., color)
+            } else if class("split-drop-preview") {
                 el.fill(color.alpha(0.22)).outline(2., -2., color)
             } else {
                 // `.split-pane.focused::before`: 2 wide, 3 clear of the pane.

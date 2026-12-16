@@ -327,6 +327,7 @@ private func testClick(_ view: ChromiumView, _ cmd: Object) {
   var keys: NSEvent.ModifierFlags = []
   if cmd["command"] as? Bool == true { keys.insert(.command) }
   if cmd["shift"] as? Bool == true { keys.insert(.shift) }
+  if cmd["option"] as? Bool == true { keys.insert(.option) }
   let event = { (type: NSEvent.EventType) in
     NSEvent.mouseEvent(
       with: type, location: location, modifierFlags: keys,

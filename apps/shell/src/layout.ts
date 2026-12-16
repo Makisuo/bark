@@ -1,4 +1,6 @@
+import { Match } from "effect"
 import {
+	alongSplit,
 	CONTENT_INSET,
 	LINK_PREVIEW_HEIGHT,
 	LINK_PREVIEW_INSET,
@@ -10,6 +12,7 @@ import {
 	SIDE_PANEL_HEADER_HEIGHT,
 	SIDE_PANEL_WIDTH,
 	SPLIT_GAP,
+	type SplitOrientation,
 	type WindowButtons,
 } from "@bark/protocol"
 
@@ -253,16 +256,38 @@ export const littleArcGrowth = (
 })
 
 /**
- * Where each pane of a split sits in the page's `area`, left to right, by its share of the width: the
- * same boxes the UI draws the dividers and the focused pane's ring between (`.split-panes`).
+ * Where each pane of a split sits in the page's `area`, by its share of the length: left to right in a
+ * `Horizontal` split, top to bottom in a `Vertical` one. The same boxes the UI draws the dividers and the
+ * focused pane's ring between (`.split-panes`).
  */
-export const splitBounds = (area: Bounds, sizes: ReadonlyArray<number>): Array<Bounds> =>
-	paneSpans(area.x, area.width, sizes, SPLIT_GAP).map(({ x, width }) => ({
-		x,
-		y: area.y,
-		width,
-		height: area.height,
-	}))
+export const splitBounds = (
+	area: Bounds,
+	sizes: ReadonlyArray<number>,
+	orientation: SplitOrientation,
+): Array<Bounds> =>
+	Match.value(orientation).pipe(
+		Match.when("Horizontal", () =>
+			paneSpans(area.x, area.width, sizes, SPLIT_GAP).map(({ x, width }) => ({
+				x,
+				y: area.y,
+				width,
+				height: area.height,
+			})),
+		),
+		Match.when("Vertical", () =>
+			paneSpans(area.y, area.height, sizes, SPLIT_GAP).map(({ x: y, width: height }) => ({
+				x: area.x,
+				y,
+				width: area.width,
+				height,
+			})),
+		),
+		Match.exhaustive,
+	)
+
+/** The length a split's panes share along it in the page's `area`: its width or height, less the gaps. */
+export const splitRoom = (area: Bounds, count: number, orientation: SplitOrientation): number =>
+	Math.max(0, alongSplit(orientation, area.width, area.height) - SPLIT_GAP * Math.max(0, count - 1))
 
 /**
  * CSS's `cubic-bezier(x1, y1, x2, y2)` as a function of time in [0, 1], so the shell can move the tab on

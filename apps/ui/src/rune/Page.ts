@@ -78,6 +78,12 @@ export const pageRecipes = {
 
 /** The part's own recipe, where its state or where it sits changes the rule. */
 export const stylePage = ({ tag, has, inside, top }: Part, recipe: Recipe) => {
+	// `.split-panes.vertical`: a stacked split, its panes top to bottom with a divider across each gap.
+	if (has("split-panes") && has("vertical")) recipe.layout = "column"
+	if (has("split-divider") && inside("vertical")) {
+		delete recipe.width
+		recipe.height = SPLIT_GAP
+	}
 	// With no page-coloured bar over it the start page is a card of its own, framed on the theme.
 	if (has("empty-page")) {
 		recipe.corners = "round"
@@ -99,7 +105,7 @@ export const stylePage = ({ tag, has, inside, top }: Part, recipe: Recipe) => {
 /** What a recipe cannot say: mixes of the ink, places out of flow, and motion. */
 export const dressPage = ({ tag, has, inside, ink }: Part, attrs: Attributes) => {
 	// `.split-divider::after`: a grip in the middle of the gap, shown under the pointer.
-	if (has("split-divider")) attrs.grip = "2 36 ink-muted"
+	if (has("split-divider")) attrs.grip = inside("vertical") ? "36 2 ink-muted" : "2 36 ink-muted"
 	if (has("split-drop-full")) attrs.pin = "0 0 0 0"
 	// A pill round one line of the 13 point face at the root's 1.3, padded by 8 and 14.
 	if (tag === "text" && inside("split-drop-full"))

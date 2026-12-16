@@ -360,7 +360,12 @@ describe("actionAvailable", () => {
 
 	it("keeps the tab in front and the rest of its split when clearing Today", () => {
 		const tabs = [tab("a", {}), tab("b", {}), tab("c", {}), tab("d", { zone: "Pinned" })]
-		const split = { id: SplitId.make("s"), tabs: [TabId.make("a"), TabId.make("b")], sizes: [0.5, 0.5] }
+		const split = {
+			id: SplitId.make("s"),
+			tabs: [TabId.make("a"), TabId.make("b")],
+			sizes: [0.5, 0.5],
+			orientation: "Horizontal" as const,
+		}
 		expect(clearedToday(tabs, [], TabId.make("a")).map((each) => each.id)).toEqual(["b", "c"])
 		expect(clearedToday(tabs, [split], TabId.make("a")).map((each) => each.id)).toEqual(["c"])
 		expect(clearedToday(tabs, [], TabId.make("d")).map((each) => each.id)).toEqual(["a", "b", "c"])
@@ -378,6 +383,7 @@ describe("actionAvailable", () => {
 			id: SplitId.make("s"),
 			tabs: members,
 			sizes: evenSizes(members.length),
+			orientation: "Horizontal" as const,
 		})
 		expect(actionAvailable("SplitView", browser(tabs, {}))).toBe(true)
 		expect(actionAvailable("SplitView", browser(tabs, { splits: [split(ids.slice(0, 3))] }))).toBe(true)
@@ -387,7 +393,12 @@ describe("actionAvailable", () => {
 
 	it("separates only a split the active tab is in", () => {
 		const tabs = [tab("a", {}), tab("b", {}), tab("c", {})]
-		const split = { id: SplitId.make("s"), tabs: [TabId.make("b"), TabId.make("c")], sizes: [0.5, 0.5] }
+		const split = {
+			id: SplitId.make("s"),
+			tabs: [TabId.make("b"), TabId.make("c")],
+			sizes: [0.5, 0.5],
+			orientation: "Horizontal" as const,
+		}
 		expect(actionAvailable("SeparateSplit", browser(tabs, { splits: [split] }))).toBe(false)
 		expect(
 			actionAvailable(

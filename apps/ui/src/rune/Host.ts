@@ -60,6 +60,7 @@ export const Input = Schema.Struct({
 	width: Schema.optional(Schema.Finite),
 	/** When the host read the input, in milliseconds on its own clock: a drag's speed. */
 	at: Schema.optional(Schema.Finite),
+	height: Schema.optional(Schema.Finite),
 	x: Schema.optional(Schema.Finite),
 	y: Schema.optional(Schema.Finite),
 	rect: Schema.optional(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite])),
@@ -176,7 +177,11 @@ function project(
 		// `.split-pane:not(:only-child)`: each pane of a split floats on the theme by itself.
 		attrs.shadow = "page"
 	}
-	if (node.has("split-divider") && node.parent) attrs.panes = String(node.parent.id)
+	if (node.has("split-divider") && node.parent) {
+		attrs.panes = String(node.parent.id)
+		// A stacked split's divider lies across the page and moves up and down.
+		if (node.parent.has("vertical")) attrs.splitAxis = "y"
+	}
 	if (node.has("bucket") && node.has("busy")) attrs.arc = bucketRing(node.attrs.get("data-progress"))
 
 	for (const name of ["class", "title", "disabled", "draggable", "value", "tabindex"]) {

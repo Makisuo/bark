@@ -143,6 +143,8 @@ const COUNTED = {
 	MoveLittleArc: true,
 	BeganTabDrag: false,
 	EndedTabDrag: false,
+	HoverSplitDrop: false,
+	DropInSplit: true,
 	SplitWithTab: true,
 	SplitWithNewTab: true,
 	ResizeSplit: false,

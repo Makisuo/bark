@@ -27,6 +27,8 @@ export const Channel = {
 	widevine: "bark:widevine",
 	/** A page saying which link is under the pointer, or which it clicked with ⇧ or ⌥ (`LinkReport`). */
 	link: "bark:link",
+	/** A link a person dropped at a tab's page's edge, to open in Split View (`SplitLink`), from Bark's isolated world. */
+	splitLink: "bark:split-link",
 	/** The active profile's browsing history, to the command palette's view while it is open. */
 	history: "bark:history",
 	/** What the palette learned of the active profile (`PaletteMemory`), to its view while it is open. */

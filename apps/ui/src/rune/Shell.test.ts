@@ -1,5 +1,13 @@
 import { waitFor } from "./wait-for.ts"
-import { backdropOf, FolderId, ProfileId, SplitId } from "@bark/protocol"
+import {
+	backdropOf,
+	type BrowserState,
+	FolderId,
+	ProfileId,
+	SPLIT_GAP,
+	SplitDropTarget,
+	SplitId,
+} from "@bark/protocol"
 import { Effect, Queue } from "effect"
 import { expect, it, vi } from "vitest"
 import { TestShell, testShell } from "../test-shell.ts"
@@ -268,7 +276,12 @@ it("commits profile swipes and resizes only the adjoining panes of a split", () 
 			tabs: [],
 			activeTabId: null,
 		}
-		const split = { id: SplitId.make("s"), tabs: state.tabs.map((t) => t.id), sizes: [0.3, 0.3, 0.4] }
+		const split = {
+			id: SplitId.make("s"),
+			tabs: state.tabs.map((t) => t.id),
+			sizes: [0.3, 0.3, 0.4],
+			orientation: "Horizontal" as const,
+		}
 		yield* shell.state({ ...state, profiles: [...state.profiles, other], splits: [split] })
 		const { put } = yield* Queue.take(patches)
 		const id = put.filter((i) => i.attrs.class === "split-divider")[1]!.id
@@ -293,6 +306,41 @@ it("commits profile swipes and resizes only the adjoining panes of a split", () 
 			_tag: "ResizeSplit",
 			id: split.id,
 			sizes: [0.3, expect.closeTo(0.35), expect.closeTo(0.35)],
+		})
+	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
+
+it("stacks a vertical split's panes and resizes them along its height", () =>
+	Effect.gen(function* () {
+		const shell = yield* TestShell
+		const patches = yield* Queue.unbounded<Patch>()
+		const input = yield* mountShell((p) => Queue.offerUnsafe(patches, p))
+		yield* Queue.take(patches)
+		const state = sidebar(2)
+		const split = {
+			id: SplitId.make("s"),
+			tabs: state.tabs.map((t) => t.id),
+			sizes: [0.5, 0.5],
+			orientation: "Vertical" as const,
+		}
+		yield* shell.state({ ...state, splits: [split] })
+		const { put } = yield* Queue.take(patches)
+		expect(put.find((i) => i.attrs.class === "split-panes vertical")?.attrs.axis).toBe("column")
+		const divider = put.find((i) => i.attrs.class === "split-divider")!
+		expect(divider.attrs).toMatchObject({
+			splitAxis: "y",
+			height: String(SPLIT_GAP),
+			grip: "36 2 ink-muted",
+		})
+		input({ kind: "splitStart", id: divider.id })
+		// Across the page counts for nothing; down it, a tenth of what the two panes share.
+		const room = 620 - SPLIT_GAP
+		input({ kind: "split", id: divider.id, x: 300, y: room / 10, width: 1000, height: 620 })
+		input({ kind: "splitEnd", id: divider.id })
+		yield* Effect.sleep(30)
+		expect(shell.sent).toContainEqual({
+			_tag: "ResizeSplit",
+			id: split.id,
+			sizes: [expect.closeTo(0.6), expect.closeTo(0.4)],
 		})
 	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
 
@@ -348,49 +396,60 @@ it("only changes grain during a drag and refreshes the ink when the scheme chang
 		expect(switched.put[0]?.attrs["ink-text"]).not.toBe(first.attrs["ink-text"])
 	}).pipe(Effect.scoped, Effect.provide(testShell()), Effect.timeout("3 seconds"), Effect.runPromise))
 
-it("previews the hovered split edge, clears on exit and sends only a valid edge drop", async () => {
+it("routes the page's drag to where it would land, telling the shell only of changes", () => {
 	const base = sidebar(5)
 	const tab = base.tabs[4]!.id
-	const state = { ...base, overlay: { _tag: "SplitDrop" as const, tab } }
-	const { doc, patches } = documentFixture("view=overlay", state)
+	let state: BrowserState = { ...base, overlay: { _tag: "SplitDrop" as const, tab, target: null } }
 	const send = vi.fn()
-	const route = splitDrag(
-		() => doc,
-		() => state,
-		send,
-	)
-	const motion = (x: number, kind: "dragover" | "drop" = "dragover") =>
-		route({ id: 42, kind, value: "split-panes", x, rect: [260, 8, 1440, 900] })
+	const route = splitDrag(() => state, send)
+	const rect: [number, number, number, number] = [260, 8, 1000, 600]
+	const motion = (x: number, y: number, kind: "dragover" | "drop" = "dragover") =>
+		route({ id: 42, kind, value: "split-panes", x, y, rect })
+	const bottom = SplitDropTarget.cases.Insert.make({ index: 1, orientation: "Vertical" })
+	motion(500, 580)
+	motion(510, 585)
+	expect(send.mock.calls).toEqual([[{ _tag: "HoverSplitDrop", target: bottom }]])
+	state = { ...state, overlay: { _tag: "SplitDrop", tab, target: bottom } }
+	// Next to the sidebar the drag is still the sidebar's.
+	motion(10, 300)
+	expect(send).toHaveBeenLastCalledWith({ _tag: "HoverSplitDrop", target: null })
+	motion(500, 580, "drop")
+	expect(send).toHaveBeenLastCalledWith({ _tag: "DropInSplit", id: tab, target: bottom })
+	state = {
+		...state,
+		splits: [
+			{
+				id: SplitId.make("full"),
+				tabs: base.tabs.slice(0, 4).map((t) => t.id),
+				sizes: [0.25, 0.25, 0.25, 0.25],
+				orientation: "Horizontal" as const,
+			},
+		],
+	}
+	const calls = send.mock.calls.length
+	motion(45, 300, "drop")
+	expect(send).toHaveBeenCalledTimes(calls)
+})
+
+it("lays the drop preview where the drop would land over the page", () => {
+	const base = sidebar(2)
+	const target = SplitDropTarget.cases.Insert.make({ index: 0, orientation: "Vertical" })
+	const state: BrowserState = { ...base, overlay: { _tag: "SplitDrop", tab: base.tabs[1]!.id, target } }
+	const { doc, patches } = documentFixture("view=overlay", state)
 	try {
-		await waitFor(() => expect(doc.find("split-drop-left")).toBeDefined())
-		motion(1)
-		await waitFor(() => expect(doc.find("split-drop-preview")).toBeDefined())
-		const preview = () =>
-			patches
+		return waitFor(() => {
+			const preview = patches
 				.flatMap((p) => {
 					const patch: Patch = JSON.parse(p)
 					return patch.put
 				})
 				.findLast((item) => item.attrs.class?.includes("split-drop-preview"))
-		expect(preview()?.attrs).toMatchObject({ left: "0", width: "720", height: "900" })
-		motion(1200)
-		await waitFor(() => expect(preview()?.attrs.left).toBe("720"))
-		motion(720)
-		await waitFor(() => expect(doc.find("split-drop-preview")).toBeUndefined())
-		motion(720, "drop")
-		motion(1300, "drop")
-		expect(send).toHaveBeenCalledExactlyOnceWith({ _tag: "SplitWithTab", id: tab, side: "Right" })
-		state.splits = [
-			{
-				id: SplitId.make("full"),
-				tabs: base.tabs.slice(0, 4).map((t) => t.id),
-				sizes: [0.25, 0.25, 0.25, 0.25],
-			},
-		]
-		motion(1, "drop")
-		expect(send).toHaveBeenCalledTimes(1)
-	} finally {
+			expect(preview?.attrs).toMatchObject({ left: "0", top: "0", radius: "10" })
+			expect(Number(preview?.attrs.height)).toBeLessThan(Number(preview?.attrs.width))
+		}).finally(() => doc.dispose())
+	} catch (error) {
 		doc.dispose()
+		throw error
 	}
 })
 

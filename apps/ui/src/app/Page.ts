@@ -94,7 +94,7 @@ const PageWakingView = (h: H, tab: Tab) =>
 
 /**
  * The page's place, laid out as the shell lays the tabs over it (`paneSpans`): the active tab, or its
- * split's panes side by side. Between a split's panes, a divider in each gap that drags to resize the
+ * split's panes, side by side or, in a vertical split, stacked top to bottom. Between a split's panes, a divider in each gap that drags to resize the
  * panes beside it (double-click to even them out), and a ring round the focused pane, in the gap round
  * it. A pane whose page could not load or crashed shows why, and one whose page is loading again shows
  * what it last looked like.
@@ -103,7 +103,7 @@ export const PagePanes = (h: H, browser: BrowserState) => {
 	const split = splitOf(browser.splits, browser.activeTabId)
 	const shown = split?.tabs ?? (browser.activeTabId === null ? [] : [browser.activeTabId])
 	if (shown.length === 0) return null
-	return h.div.class("split-panes").children(
+	return h.div.class("split-panes", split?.orientation === "Vertical" && "vertical").children(
 		shown.flatMap((id, index) => {
 			const tab = browser.tabs.find((each) => each.id === id)
 			return [

@@ -8,6 +8,7 @@ import { FolderId } from "./folders.ts"
 import { SiteBlocking } from "./content-blocking.ts"
 import { ProfileId } from "./profile.ts"
 import { TabId } from "./tab-id.ts"
+import { SplitDropTarget } from "./split-drop.ts"
 
 /** A box in the window, in CSS pixels. */
 export const Rect = Schema.Struct({
@@ -163,11 +164,12 @@ export const Overlay = Schema.TaggedUnion({
 	 */
 	EnginePrompt: {},
 	/**
-	 * A tab is being dragged from the sidebar, and the page's edges take it into Split View. Unlike the
-	 * others it covers only the page, not the sidebar where the drag may still land, and it never has the
-	 * keyboard. It goes at once when the drag ends.
+	 * A tab is being dragged from the sidebar, and the page takes it into Split View (`split-drop.ts`):
+	 * `target` is where it would land if let go now, which the page shows. Unlike the others it covers
+	 * only the page, not the sidebar where the drag may still land, and it never has the keyboard. It
+	 * goes at once when the drag ends.
 	 */
-	SplitDrop: { tab: TabId },
+	SplitDrop: { tab: TabId, target: Schema.NullOr(SplitDropTarget) },
 })
 export type Overlay = typeof Overlay.Type
 

@@ -16,6 +16,65 @@ const seeded = () => {
 	return { store, changes }
 }
 describe("Profile browser state", () => {
+	it("splits a lone page the way its drop edge says, and inserts or replaces panes by place", () => {
+		const { store } = seeded()
+		const fourth = TabId.make("d")
+		store.dispatch({ _tag: "Insert", id: fourth, zone: "Today", index: Infinity })
+		// A drop on a lone page's top stacks the new pane above it.
+		store.dispatch({ _tag: "SplitAt", id: second, index: 0, orientation: "Vertical", splitId })
+		expect(store.state.splits[0]).toMatchObject({ tabs: [second, first], orientation: "Vertical" })
+		// A split keeps its direction, and a drop between two panes lands between them.
+		store.dispatch({ _tag: "SplitAt", id: third, index: 1, orientation: "Horizontal", splitId })
+		expect(store.state.splits[0]).toMatchObject({ tabs: [second, third, first], orientation: "Vertical" })
+		// A pane moved further along lands where it was dropped.
+		store.dispatch({ _tag: "SplitAt", id: second, index: 3, orientation: "Vertical", splitId })
+		expect(store.state.splits[0]?.tabs).toEqual([third, first, second])
+		store.dispatch({ _tag: "Resize", id: splitId, sizes: [0.5, 0.3, 0.2] })
+		// A tab dropped on a pane's middle takes its place and share; that pane is a tab of its own again.
+		expect(store.dispatch({ _tag: "Replace", id: fourth, index: 1 })).toBe(true)
+		expect(store.state.splits[0]).toMatchObject({ tabs: [third, fourth, second], sizes: [0.5, 0.3, 0.2] })
+		expect(store.state.order.map((placed) => placed.id)).toEqual([third, fourth, second, first])
+		// The shell focuses the tab dropped in; a pane dropped on another's middle trades places with it.
+		store.dispatch({ _tag: "Select", id: fourth })
+		store.dispatch({ _tag: "Replace", id: second, index: 0 })
+		expect(store.state.splits[0]?.tabs).toEqual([second, fourth, third])
+		expect(store.dispatch({ _tag: "Replace", id: second, index: 9 })).toBe(false)
+	})
+
+	it("flips a split's orientation and keeps it as tabs join, leave and swap", () => {
+		const { store } = seeded()
+		store.dispatch({ _tag: "Split", id: second, side: "Right", splitId })
+		expect(store.state.splits[0]?.orientation).toBe("Horizontal")
+		expect(store.dispatch({ _tag: "Orient", id: splitId, orientation: "Vertical" })).toBe(true)
+		expect(store.dispatch({ _tag: "Orient", id: splitId, orientation: "Vertical" })).toBe(false)
+		store.dispatch({ _tag: "Split", id: third, side: "Right", splitId: SplitId.make("other") })
+		expect(store.state.splits).toEqual([
+			{
+				id: splitId,
+				tabs: [first, second, third],
+				sizes: [1 / 3, 1 / 3, 1 / 3],
+				orientation: "Vertical",
+			},
+		])
+		store.dispatch({ _tag: "Resize", id: splitId, sizes: [0.5, 0.3, 0.2] })
+		expect(store.dispatch({ _tag: "Swap", a: first, b: third })).toBe(true)
+		// The places keep their shares; the pages trade them.
+		expect(store.state.splits[0]).toMatchObject({
+			tabs: [third, second, first],
+			sizes: [0.5, 0.3, 0.2],
+			orientation: "Vertical",
+		})
+		expect(store.state.order.map((placed) => placed.id)).toEqual([third, second, first])
+		expect(store.dispatch({ _tag: "Swap", a: first, b: TabId.make("elsewhere") })).toBe(false)
+		store.dispatch({ _tag: "Select", id: second })
+		store.dispatch({ _tag: "Leave", id: second })
+		expect(store.state.splits[0]).toMatchObject({ tabs: [third, first], orientation: "Vertical" })
+		// The focused pane left, so its neighbour has the focus and the split stays on screen.
+		expect(store.state.activeTabId).toBe(first)
+		store.dispatch({ _tag: "Leave", id: first })
+		expect(store.state.splits).toEqual([])
+	})
+
 	it("ignores stale selections and split sizes without changing the revision", () => {
 		const { store, changes } = seeded()
 		const initial = store.state
@@ -76,8 +135,19 @@ describe("Profile browser state", () => {
 			tree: [folderNode(docs, "Docs", [tabNode(second), tabNode(third)])],
 			pin: [second, third],
 		})
-		store.dispatch({ _tag: "Join", split: { id: splitId, tabs: [second, third], sizes: [0.38, 0.62] } })
-		expect(store.state.splits).toEqual([{ id: splitId, tabs: [second, third], sizes: [0.38, 0.62] }])
+		store.dispatch({
+			_tag: "Join",
+			split: {
+				id: splitId,
+				tabs: [second, third],
+				sizes: [0.38, 0.62],
+				orientation: "Vertical",
+			},
+		})
+		// A stacked split comes over stacked.
+		expect(store.state.splits).toEqual([
+			{ id: splitId, tabs: [second, third], sizes: [0.38, 0.62], orientation: "Vertical" },
+		])
 		expect(store.state.pinnedTree).toEqual([folderNode(docs, "Docs", [tabNode(second), tabNode(third)])])
 		expect(store.state.activeTabId).toBe(first)
 	})
@@ -85,13 +155,18 @@ describe("Profile browser state", () => {
 		const { store } = seeded()
 		store.dispatch({ _tag: "Move", ids: [second], zone: "Favorite", index: 0 })
 		const join = (tabs: ReadonlyArray<TabId>, id = splitId) =>
-			store.dispatch({ _tag: "Join", split: { id, tabs, sizes: tabs.map(() => 1) } })
+			store.dispatch({
+				_tag: "Join",
+				split: { id, tabs, sizes: tabs.map(() => 1), orientation: "Horizontal" },
+			})
 		expect(join([first, second])).toBe(false)
 		expect(join([first])).toBe(false)
 		store.dispatch({ _tag: "Move", ids: [second], zone: "Today", index: Infinity })
 		expect(join([first, third])).toBe(true)
 		expect(join([second, third], SplitId.make("other"))).toBe(false)
-		expect(store.state.splits).toEqual([{ id: splitId, tabs: [first, third], sizes: [0.5, 0.5] }])
+		expect(store.state.splits).toEqual([
+			{ id: splitId, tabs: [first, third], sizes: [0.5, 0.5], orientation: "Horizontal" },
+		])
 		const more = ["d", "e"].map((id) => TabId.make(id))
 		for (const id of more) store.dispatch({ _tag: "Insert", id, zone: "Today", index: Infinity })
 		expect(join(more)).toBe(false)

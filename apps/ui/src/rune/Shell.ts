@@ -79,13 +79,17 @@ export const mountShell = (write: (patch: Patch) => void, widgetDir?: string | L
 				else if (!split || index < 0) return false
 				else if (event.kind === "splitStart")
 					root.send(AppMessage.PressedSplitDivider({ id: split.id, index }))
-				else if (event.kind === "split")
+				else if (event.kind === "split") {
+					// A stacked split's dividers move up and down, along its height.
+					const vertical = split.orientation === "Vertical"
+					const length = (vertical ? event.height : event.width) ?? 0
 					root.send(
 						AppMessage.DraggedSplitDivider({
-							dx: event.x ?? 0,
-							room: Math.max(1, (event.width ?? 0) - (split.tabs.length - 1) * SPLIT_GAP),
+							dx: (vertical ? event.y : event.x) ?? 0,
+							room: Math.max(1, length - (split.tabs.length - 1) * SPLIT_GAP),
 						}),
 					)
+				}
 				return true
 			}
 			if (event.kind === "resizeStart")

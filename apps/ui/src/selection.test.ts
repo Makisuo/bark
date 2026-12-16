@@ -130,7 +130,12 @@ describe("selectsAhead", () => {
 	})
 
 	it("leaves a split, the one clicked into or the one on screen, to the shell", () => {
-		const split = { id: SplitId.make("s"), tabs: [id("b"), id("c")], sizes: evenSizes(2) }
+		const split = {
+			id: SplitId.make("s"),
+			tabs: [id("b"), id("c")],
+			sizes: evenSizes(2),
+			orientation: "Horizontal" as const,
+		}
 		expect(selectsAhead(browser([a!, b!, c!], { splits: [split] }), id("b"))).toBe(false)
 		const onScreen = browser([a!, b!, c!], { splits: [split], activeTabId: id("b") })
 		expect(selectsAhead(onScreen, id("a"))).toBe(false)

@@ -22,8 +22,8 @@ import {
 	FolderId,
 	isActive,
 	dragDivider,
+	paneMinimum,
 	evenSizes,
-	MIN_PANE_WIDTH,
 	paletteModeOf,
 	splitOf,
 	supports,
@@ -1511,7 +1511,8 @@ const AppNoDeps = AppDef.make({
 		DraggedSplitDivider: ($, { dx, room }) => {
 			const resizing = $.model.splitResize
 			if (resizing === null) return $.model
-			const sizes = dragDivider(resizing.from, resizing.index, dx / room, MIN_PANE_WIDTH / room)
+			const min = paneMinimum(room, resizing.from.length)
+			const sizes = dragDivider(resizing.from, resizing.index, dx / room, min / room)
 			return $.run(send(ShellCommand.cases.ResizeSplit.make({ id: resizing.id, sizes })))
 		},
 		ReleasedSplitDivider: ($) => $.evolve({ splitResize: null }),

@@ -1604,7 +1604,13 @@ impl Tree {
         if class("split-divider")
             && let Some(panes) = attr("panes").and_then(|v| v.parse::<Id>().ok())
         {
-            el = el.cursor(Cursor::ResizeColumn).no_window_drag().on_drag(
+            // A stacked split's divider lies across the page and drags up and down.
+            let cursor = if attr("splitAxis") == Some("y") {
+                Cursor::ResizeRow
+            } else {
+                Cursor::ResizeColumn
+            };
+            el = el.cursor(cursor).no_window_drag().on_drag(
                 move |tree: &mut Tree, d, tx| {
                     let kind = match d.phase {
                         Phase::Down => "splitStart",
@@ -1612,9 +1618,10 @@ impl Tree {
                         Phase::Up => "splitEnd",
                     };
                     if let Some(bounds) = tree.anchors.get(&panes) {
+                        let [_, _, width, height] = bounds.get();
                         println!(
                             "event {}",
-                            json!({"id":id,"kind":kind,"x":d.dx,"width":bounds.get()[2]})
+                            json!({"id":id,"kind":kind,"x":d.dx,"y":d.dy,"width":width,"height":height})
                         )
                     }
                     tx.live_only()

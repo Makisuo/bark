@@ -102,7 +102,12 @@ const sample = Effect.gen(function* () {
 				...state,
 				tabs,
 				splits: [
-					{ id: SplitId.make("s"), tabs: [TabId.make("4"), TabId.make("5")], sizes: [0.5, 0.5] },
+					{
+						id: SplitId.make("s"),
+						tabs: [TabId.make("4"), TabId.make("5")],
+						sizes: [0.5, 0.5],
+						orientation: "Horizontal" as const,
+					},
 				],
 			},
 			"4",

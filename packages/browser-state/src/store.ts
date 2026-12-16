@@ -5,7 +5,9 @@ import {
 	normalSizes,
 	type Split,
 	type SplitId,
+	type SplitOrientation,
 	type SplitSide,
+	swappedTabs,
 	type TabId,
 	type TabZone,
 	withoutPane,
@@ -58,8 +60,13 @@ export type BrowserAction =
 	| { _tag: "SyncPins"; tree: PinnedTree; removed: ReadonlySet<TabId> }
 	| { _tag: "Split"; id: TabId; side: SplitSide; splitId: SplitId }
 	| { _tag: "Join"; split: Split }
+	| { _tag: "SplitAt"; id: TabId; index: number; orientation: SplitOrientation; splitId: SplitId }
+	| { _tag: "Replace"; id: TabId; index: number }
 	| { _tag: "Separate"; id: SplitId }
 	| { _tag: "Resize"; id: SplitId; sizes: ReadonlyArray<number> }
+	| { _tag: "Orient"; id: SplitId; orientation: SplitOrientation }
+	| { _tag: "Swap"; a: TabId; b: TabId }
+	| { _tag: "Leave"; id: TabId }
 	| { _tag: "Group"; joining: ReadonlyArray<TabId>; members: ReadonlyArray<TabId> }
 	/** `next`, when given, is what shows in place of a closing active tab that is not in a split. */
 	| { _tag: "Close"; id: TabId; keep: boolean; closed?: ClosedTab; next?: TabId | null }
@@ -143,6 +150,12 @@ const placeSplitInTree = (owner: Draft, members: ReadonlyArray<TabId>, lead: Tab
 	owner.order = settled.order
 }
 
+/** The pane that takes the focus when `id` leaves its split: the next one, or the one before the last. */
+const neighbourIn = (split: Split | undefined, id: TabId) => {
+	const neighbours = split?.tabs.filter((tab) => tab !== id) ?? []
+	return neighbours[Math.min(split?.tabs.indexOf(id) ?? 0, neighbours.length - 1)]
+}
+
 /** Takes the tab out of its split; a split left with one tab is no more. */
 const leaveSplit = (owner: Draft, id: TabId) => {
 	const split = owner.splits.find((each) => each.tabs.includes(id))
@@ -187,7 +200,15 @@ const move = (owner: Draft, { ids, zone, index }: Extract<BrowserAction, { _tag:
 		placeSplitInTree(owner, together, lead)
 	settlePinned(owner)
 }
-const splitTab = (profile: Draft, { id, side, splitId }: Extract<BrowserAction, { _tag: "Split" }>) => {
+/**
+ * Shows `id` in Split View with the active tab: a new pane at `index` among the panes on screen (the end
+ * for `Infinity`), joining the active tab's split or making one laid out `orientation` with it. A split
+ * keeps its own orientation. The tab leaves any other split; already in this one, it moves to `index`.
+ */
+const splitTab = (
+	profile: Draft,
+	{ id, index, orientation, splitId }: Extract<BrowserAction, { _tag: "SplitAt" }>,
+) => {
 	const anchor = profile.activeTabId
 	if (anchor === null) return
 	const zone = zoneOf(profile, anchor)
@@ -203,24 +224,60 @@ const splitTab = (profile: Draft, { id, side, splitId }: Extract<BrowserAction, 
 	const others = members.filter((tab) => tab !== id)
 	const first = others[0]
 	if (first === undefined) return
-	const reordering = others.length < members.length
+	const from = members.indexOf(id)
+	const reordering = from >= 0
 	if (!reordering && members.length >= MAX_SPLIT_TABS) return
 	if (!reordering) leaveSplit(profile, id)
-	const next = side === "Left" ? [id, ...others] : [...others, id]
+	// The place among the others: past the tab's own place, one less.
+	const at = Math.min(others.length, Math.max(0, reordering && index > from ? index - 1 : index))
+	const next = [...others.slice(0, at), id, ...others.slice(at)]
 	const shareOf = (tab: TabId) => current?.sizes[current.tabs.indexOf(tab)] ?? 0
 	const split: Split = {
 		id: current?.id ?? splitId,
 		tabs: next,
 		sizes: reordering ? normalSizes(next.map(shareOf), next.length) : evenSizes(next.length),
+		orientation: current?.orientation ?? orientation,
 	}
 	profile.splits =
 		current === undefined
 			? [...profile.splits, split]
 			: profile.splits.map((each) => (each === current ? split : each))
-	profile.order = gatherTabs(profile.order, next, zone, first, withZone)
-	if (zone === "Pinned") placeSplitInTree(profile, next, first)
-	settlePinned(profile)
+	gatherSplit(profile, next, zone, first)
 }
+
+/** Keeps a split's tabs one row in the sidebar, in its order, where its tab `at` is. */
+const gatherSplit = (owner: Draft, members: ReadonlyArray<TabId>, zone: TabZone, at: TabId) => {
+	owner.order = gatherTabs(owner.order, members, zone, at, withZone)
+	if (zone === "Pinned") placeSplitInTree(owner, members, at)
+	settlePinned(owner)
+}
+
+/**
+ * The tab takes the place of the pane at `index` of the split on screen, which goes back to the sidebar
+ * as a tab of its own; the place keeps its share. A tab already in the split trades places with it.
+ */
+const replacePane = (profile: Draft, { id, index }: Extract<BrowserAction, { _tag: "Replace" }>) => {
+	const anchor = profile.activeTabId
+	const current = anchor === null ? undefined : profile.splits.find((split) => split.tabs.includes(anchor))
+	const replaced = current?.tabs[index]
+	const zone = anchor === null ? undefined : zoneOf(profile, anchor)
+	const joining = zoneOf(profile, id)
+	if (current === undefined || replaced === undefined || replaced === id || zone === undefined) return
+	if (joining === undefined || joining === "Favorite") return
+	if (current.tabs.includes(id)) {
+		const tabs = swappedTabs(current.tabs, id, replaced)
+		if (tabs === undefined) return
+		profile.splits = profile.splits.map((split) => (split === current ? { ...split, tabs } : split))
+		gatherSplit(profile, tabs, zone, replaced)
+		return
+	}
+	leaveSplit(profile, id)
+	const tabs = current.tabs.map((tab) => (tab === replaced ? id : tab))
+	const stayed = current.tabs.find((tab) => tab !== replaced)
+	profile.splits = profile.splits.map((split) => (split.id === current.id ? { ...split, tabs } : split))
+	if (stayed !== undefined) gatherSplit(profile, tabs, zone, stayed)
+}
+
 /**
  * Makes a split of tabs already in the sidebar, as an import brings one over: in their order, at their
  * shares, where the first of them is. Only tabs of one zone that is not Favorites, in no split yet, and
@@ -243,12 +300,16 @@ const joinTabs = (owner: Draft, { split }: Extract<BrowserAction, { _tag: "Join"
 		return
 	owner.splits = [
 		...owner.splits,
-		{ id: split.id, tabs: split.tabs, sizes: normalSizes(split.sizes, split.tabs.length) },
+		{
+			id: split.id,
+			tabs: split.tabs,
+			sizes: normalSizes(split.sizes, split.tabs.length),
+			orientation: split.orientation,
+		},
 	]
-	owner.order = gatherTabs(owner.order, split.tabs, zone, first, withZone)
-	if (zone === "Pinned") placeSplitInTree(owner, split.tabs, first)
-	settlePinned(owner)
+	gatherSplit(owner, split.tabs, zone, first)
 }
+
 const groupTabs = (owner: Draft, { joining, members }: Extract<BrowserAction, { _tag: "Group" }>) => {
 	for (const tab of joining) leaveSplit(owner, tab)
 	const today = () => owner.order.filter((placed) => placed.zone === "Today")
@@ -290,8 +351,18 @@ export const reduce = (state: SidebarState, action: BrowserAction): SidebarState
 			settlePinned(next)
 			next.activeTabId ??= next.order[0]?.id ?? null
 		}),
-		Match.tag("Split", (a) => splitTab(next, a)),
 		Match.tag("Join", (a) => joinTabs(next, a)),
+		Match.tag("Split", ({ id, side, splitId }) =>
+			splitTab(next, {
+				_tag: "SplitAt",
+				id,
+				index: side === "Left" ? 0 : Infinity,
+				orientation: "Horizontal",
+				splitId,
+			}),
+		),
+		Match.tag("SplitAt", (a) => splitTab(next, a)),
+		Match.tag("Replace", (a) => replacePane(next, a)),
 		Match.tag("Separate", ({ id }) => {
 			if (state.splits.some((split) => split.id === id))
 				next.splits = state.splits.filter((split) => split.id !== id)
@@ -302,6 +373,28 @@ export const reduce = (state: SidebarState, action: BrowserAction): SidebarState
 			next.splits = state.splits.map((split) =>
 				split === target ? { ...split, sizes: normalSizes(sizes, sizes.length) } : split,
 			)
+		}),
+		Match.tag("Orient", ({ id, orientation }) => {
+			if (state.splits.some((split) => split.id === id && split.orientation !== orientation))
+				next.splits = state.splits.map((split) =>
+					split.id === id ? { ...split, orientation } : split,
+				)
+		}),
+		Match.tag("Swap", ({ a, b }) => {
+			const target = state.splits.find((split) => split.tabs.includes(a))
+			const tabs = target === undefined ? undefined : swappedTabs(target.tabs, a, b)
+			if (target === undefined || tabs === undefined) return
+			next.splits = state.splits.map((split) => (split === target ? { ...split, tabs } : split))
+			// The split stays one row, its tabs in their new order.
+			const zone = zoneOf(state, a)
+			if (zone !== undefined) gatherSplit(next, tabs, zone, a)
+		}),
+		Match.tag("Leave", ({ id }) => {
+			const split = state.splits.find((each) => each.tabs.includes(id))
+			leaveSplit(next, id)
+			settlePinned(next)
+			// The focused pane leaving hands the focus to its neighbour, so the split stays on screen.
+			if (state.activeTabId === id) next.activeTabId = neighbourIn(split, id) ?? id
 		}),
 		Match.tag("Group", (a) => groupTabs(next, a)),
 		Match.tag("Close", ({ id, keep, closed, next: shown }) => {
@@ -314,12 +407,8 @@ export const reduce = (state: SidebarState, action: BrowserAction): SidebarState
 			}
 			leaveSplit(next, id)
 			if (!keep) settlePinned(next)
-			if (state.activeTabId === id) {
-				const neighbours = split?.tabs.filter((tab) => tab !== id) ?? []
-				next.activeTabId =
-					neighbours[Math.min(split?.tabs.indexOf(id) ?? 0, neighbours.length - 1)] ??
-					(shown === undefined ? after.activeTabId : shown)
-			}
+			if (state.activeTabId === id)
+				next.activeTabId = neighbourIn(split, id) ?? (shown === undefined ? after.activeTabId : shown)
 		}),
 		Match.tag("Reopen", ({ id }) => {
 			const closed = state.closed.at(-1)

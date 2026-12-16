@@ -3,7 +3,7 @@ import { Schema } from "effect"
 import { ProfileIcon, ProfileId } from "./profile.ts"
 import { FolderId } from "./folders.ts"
 import { ThemeColor, ThemeId } from "./theme.ts"
-import { SplitId } from "./split.ts"
+import { SplitId, SplitOrientation } from "./split.ts"
 import { TabId } from "./tab-id.ts"
 
 /**
@@ -229,15 +229,16 @@ export const TabGroup = Schema.Struct({
 export type TabGroup = typeof TabGroup.Type
 
 /**
- * Tabs shown side by side in Split View (`split.ts`), left to right, with each one's share of the width
- * the panes have between them (the page's less the gaps), adding up to 1. Its tabs are one profile's, in
- * one zone (Pinned or Today, never Favorites), next to each other in the sidebar, which draws them as one
- * row where the first of them is.
+ * Tabs shown together in Split View (`split.ts`), side by side left to right or stacked top to bottom as
+ * `orientation` says, with each one's share of the length the panes have between them (the page's less
+ * the gaps), adding up to 1. Its tabs are one profile's, in one zone (Pinned or Today, never Favorites),
+ * next to each other in the sidebar, which draws them as one row where the first of them is.
  */
 export const Split = Schema.Struct({
 	id: SplitId,
 	tabs: Schema.Array(TabId),
 	sizes: Schema.Array(Schema.Finite),
+	orientation: SplitOrientation,
 })
 export type Split = typeof Split.Type
 

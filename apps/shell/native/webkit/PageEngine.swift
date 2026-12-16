@@ -936,6 +936,7 @@ extension Tab {
     var keys: NSEvent.ModifierFlags = []
     if cmd["command"] as? Bool == true { keys.insert(.command) }
     if cmd["shift"] as? Bool == true { keys.insert(.shift) }
+    if cmd["option"] as? Bool == true { keys.insert(.option) }
     // Bark not the active app (a headless run is never): AppKit takes a press on its window only to bring
     // it in front, unless the view under the press takes a first one, which WebKit's does not. The view
     // AppKit's hit test finds there has the press then, so what covers the page still takes it from it.

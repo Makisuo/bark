@@ -2,7 +2,7 @@
  * The sidebar's order of tabs: one list, grouped by zone, Favorites first, then Pinned, then Today. These
  * are pure so the shell's bookkeeping can be tested without Electron.
  */
-import { GroupColor, type TabId, TabZone } from "@bark/protocol"
+import { GroupColor, SplitOrientation, type TabId, TabZone } from "@bark/protocol"
 import { Schema } from "effect"
 import { SavedFolder } from "./pinned.ts"
 
@@ -174,7 +174,17 @@ export const SavedTab = Schema.Struct({
 	 */
 	pin: Schema.optionalKey(SavedPin),
 	folder: Schema.optionalKey(Schema.String),
-	split: Schema.optionalKey(Schema.Struct({ id: Schema.String, size: Schema.Finite })),
+	/**
+	 * The split the tab is a pane of: its id, the tab's share of the split's length, and which way the
+	 * split's panes sit (absent in files saved before splits could stack, which were all side by side).
+	 */
+	split: Schema.optionalKey(
+		Schema.Struct({
+			id: Schema.String,
+			size: Schema.Finite,
+			orientation: Schema.optionalKey(SplitOrientation),
+		}),
+	),
 	group: Schema.optionalKey(SavedGroup),
 	history: Schema.optionalKey(SavedHistory),
 	lastShown: Schema.optionalKey(Schema.Finite),

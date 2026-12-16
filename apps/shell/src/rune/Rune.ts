@@ -485,7 +485,6 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 						openLink: openMenuLink(browser, incoming.deliver),
 						menuAction: (id) => browser.runUserAction(id, "Menu"),
 						routeSplitDrag: splitDrag(
-							() => (overlayId === undefined ? undefined : documents.get(overlayId)),
 							() => browser.state(),
 							(command) => browser.run(command),
 						),

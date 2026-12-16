@@ -143,6 +143,9 @@ const KEYWORDS = new Map<ActionId, ReadonlyArray<string>>([
 	["NewFolder", ["group"]],
 	["SplitView", ["split screen"]],
 	["SeparateSplit", ["unsplit"]],
+	["FlipSplit", ["rotate split", "vertical split", "horizontal split", "stack panes", "orientation"]],
+	["ExpandSplitPane", ["maximize pane", "focus pane", "bigger"]],
+	["CloseSplitPane", ["close pane"]],
 	["CheckForUpdates", ["upgrade", "version"]],
 	["RestartToUpdate", ["upgrade", "relaunch"]],
 	["AddExtension", ["install extension", "web store", "plugin", "add-on"]],
@@ -175,6 +178,7 @@ const NEVER_PROMOTED: ReadonlySet<ActionId> = new Set([
 	"MakeDefaultBrowser",
 	"RestartToUpdate",
 	"SeparateSplit",
+	"CloseSplitPane",
 ])
 
 interface Ranked<A> {

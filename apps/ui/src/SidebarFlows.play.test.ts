@@ -1,4 +1,4 @@
-import { SplitId } from "@bark/protocol"
+import { SplitDropTarget, SplitId } from "@bark/protocol"
 import { sidebar } from "./rune/fixture.ts"
 import { mountOverlay, runPlay } from "./test-play.ts"
 import { HtmlLocator } from "@effect/ui/html/testing"
@@ -24,11 +24,17 @@ it("keeps the active split and pinned tabs when clearing Today, then restores a 
 
 			yield* app.fire(Locator.attr("data-tab", dragged), "dragstart")
 			yield* publish
-			const leftEdge = Locator.attr("class", "split-drop-edge left")
-			yield* play.drop(leftEdge, { data: { [TAB_DRAG]: dragged } })
+			const surface = Locator.attr("class", "split-drop-surface")
+			yield* play.drop(surface, {
+				data: { [TAB_DRAG]: dragged },
+				x: 80,
+				y: 300,
+				width: 1000,
+				height: 600,
+			})
 			yield* publish
 			expect(browser.state().splits[0]?.tabs).toEqual([dragged, active])
-			yield* play.expect(leftEdge).toBeAbsent()
+			yield* play.expect(surface).toBeAbsent()
 
 			yield* app
 				.expect(HtmlLocator.role("button", { name: "dragged.example" }))
@@ -117,33 +123,49 @@ it("closes a pinned folder tab and keeps it, then archives it from the sleeping 
 		}),
 	))
 
-it("previews the right split edge, clears it on leave and rejects a fifth pane", () =>
+it("previews where a drop lands, clears it on leave and only replaces a pane of a full split", () =>
 	runPlay(
 		Effect.gen(function* () {
 			const { play, shell } = yield* mountOverlay
 			const base = sidebar(5)
 			const dragged = base.tabs[4]!.id
-			const state = { ...base, overlay: { _tag: "SplitDrop" as const, tab: dragged } }
+			const right = SplitDropTarget.cases.Insert.make({ index: 1, orientation: "Horizontal" })
+			const state = { ...base, overlay: { _tag: "SplitDrop" as const, tab: dragged, target: null } }
 			yield* shell.state(state)
-			const edge = Locator.attr("class", "split-drop-edge right")
-			const preview = Locator.attr("class", "split-drop-preview right")
-			yield* play.fire(edge, "dragenter")
-			yield* play.expect(preview).toExist()
-			yield* play.fire(Locator.attr("class", "split-drop-edge right over"), "dragleave")
-			yield* play.expect(preview).toBeAbsent()
-			yield* play.drop(edge, { data: { [TAB_DRAG]: dragged } })
-			expect(shell.sent).toEqual([{ _tag: "SplitWithTab", id: dragged, side: "Right" }])
-			yield* shell.state({
+			const surface = Locator.attr("class", "split-drop-surface")
+			const page = { width: 1000, height: 600 }
+			yield* play.fire(surface, "dragover", { x: 950, y: 300, ...page })
+			expect(shell.sent).toEqual([{ _tag: "HoverSplitDrop", target: right }])
+			yield* shell.state({ ...state, overlay: { ...state.overlay, target: right } })
+			yield* play.expect(Locator.attr("class", "split-drop-preview insert")).toExist()
+			yield* play.fire(surface, "dragleave")
+			expect(shell.sent.at(-1)).toEqual({ _tag: "HoverSplitDrop", target: null })
+			yield* play.drop(surface, { data: { [TAB_DRAG]: dragged }, x: 950, y: 300, ...page })
+			expect(shell.sent.at(-1)).toEqual({ _tag: "DropInSplit", id: dragged, target: right })
+
+			const full = {
 				...state,
 				splits: [
 					{
 						id: SplitId.make("full"),
 						tabs: base.tabs.slice(0, 4).map((t) => t.id),
 						sizes: [0.25, 0.25, 0.25, 0.25],
+						orientation: "Horizontal" as const,
 					},
 				],
-			})
-			yield* play.expect(edge).toBeAbsent()
+			}
+			yield* shell.state(full)
 			yield* play.expect(Locator.text("Split View shows up to 4 tabs")).toExist()
+			// A pane's end would open a fifth pane, which a full split refuses.
+			const sent = shell.sent.length
+			yield* play.fire(surface, "dragover", { x: 45, y: 300, ...page })
+			expect(shell.sent).toHaveLength(sent)
+			// Its middle takes the pane's place.
+			const first = SplitDropTarget.cases.Replace.make({ index: 0 })
+			yield* play.fire(surface, "dragover", { x: 125, y: 300, ...page })
+			expect(shell.sent.at(-1)).toEqual({ _tag: "HoverSplitDrop", target: first })
+			yield* shell.state({ ...full, overlay: { ...full.overlay, target: first } })
+			yield* play.expect(Locator.attr("class", "split-drop-preview replace")).toExist()
+			yield* play.expect(Locator.text("Split View shows up to 4 tabs")).toBeAbsent()
 		}),
 	))

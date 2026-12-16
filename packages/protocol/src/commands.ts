@@ -39,6 +39,7 @@ import { BrowsingData } from "./browsing-data.ts"
 import { FeedbackKind } from "./feedback.ts"
 import { Backdrop, ThemeId } from "./theme.ts"
 import { SplitId, SplitSide } from "./split.ts"
+import { SplitDropTarget } from "./split-drop.ts"
 import { TabId } from "./tab-id.ts"
 import { TabZone, GroupId } from "./tab.ts"
 import { AppIcon, WindowButton, AppMenu, HapticPattern } from "./state.ts"
@@ -371,6 +372,13 @@ export const ShellCommand = Schema.TaggedUnion({
 	BeganTabDrag: { id: TabId },
 	/** The drag ended, dropped or not; the page's edges stop taking it. */
 	EndedTabDrag: {},
+	/** Where the dragged tab would land in Split View if let go now, which the page shows; `null` for nowhere. */
+	HoverSplitDrop: { target: Schema.NullOr(SplitDropTarget) },
+	/**
+	 * The dragged tab was let go on the page: it opens a pane there or takes a pane's place
+	 * (`split-drop.ts`), and is focused.
+	 */
+	DropInSplit: { id: TabId, target: SplitDropTarget },
 	/**
 	 * Shows the tab in Split View with the active tab, at the page's `side`: joining the active tab's split,
 	 * or making one with it. The tab leaves any split it was in, and is focused.

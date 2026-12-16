@@ -1,7 +1,7 @@
 /**
  * What the keyboard shortcuts sheet (`Shortcuts.ts`, ⌘/) and Settings ▸ Shortcuts list: every action that has a
  * shortcut, by what it acts on, with the user's keys (`shortcutOf`), and the numbered ones the app menu adds (⌘1
- * to ⌘9, ⌃1 to ⌃9), which are not actions.
+ * to ⌘9, ⌃1 to ⌃9) and a split's panes (⌃⇧1 to ⌃⇧4), which are not actions.
  */
 import {
 	type ActionId,
@@ -51,6 +51,8 @@ const LAYOUT: ReadonlyArray<{ readonly title: string; readonly entries: Readonly
 			"SplitView",
 			"NewLittleArc",
 			"OpenLittleArcIn",
+			"CloseSplitPane",
+			{ title: "Go to Split View Pane 1 to 4", keys: ["⌃", "⇧", "1–4"] },
 		],
 	},
 	{

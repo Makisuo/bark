@@ -4,7 +4,7 @@
  * active tab, so the address bar, the site controls and every action act on it. Pure, so the shell and
  * the UI lay the panes out the same way and both are tested without a window.
  */
-import { Schema } from "effect"
+import { Match, Schema } from "effect"
 import type { Split, TabId, TabZone } from "./index.ts"
 import { CONTENT_INSET } from "./sidebar.ts"
 
@@ -17,12 +17,45 @@ export const MAX_SPLIT_TABS = 4
 /** The gap between two panes, where their divider is: the same as the gap round the page. */
 export const SPLIT_GAP = CONTENT_INSET
 
-/** The narrowest a pane can be dragged, in CSS pixels. */
-export const MIN_PANE_WIDTH = 240
+/**
+ * The shortest a pane can be along its split, in CSS pixels: Arc's `minimumPaneWidth`, 220 pt, which is
+ * also what Expand Current Split leaves the other panes (Arc 1.172.2, measured in windows 1200 and 1728
+ * wide).
+ */
+export const MIN_PANE_LENGTH = 220
+
+/**
+ * The shortest a pane can be in a split of `count` panes sharing `room` (their length less the gaps):
+ * Arc's `MIN_PANE_LENGTH` wherever every pane fits it, else half an even share, so a split with no room
+ * for Arc's minimum (four panes stacked in a window 860 tall) can still be dragged and expanded.
+ */
+export const paneMinimum = (room: number, count: number): number =>
+	count < 1 || room <= 0 || MIN_PANE_LENGTH * count <= room ? MIN_PANE_LENGTH : room / count / 2
 
 /** Which edge of the page a tab dropped on it joins the split at. */
 export const SplitSide = Schema.Literals(["Left", "Right"])
 export type SplitSide = typeof SplitSide.Type
+
+/**
+ * Which way a split's panes sit, as Arc's `layoutOrientation`: side by side (`Horizontal`, dividers
+ * dragged left and right) or stacked top to bottom (`Vertical`).
+ */
+export const SplitOrientation = Schema.Literals(["Horizontal", "Vertical"])
+export type SplitOrientation = typeof SplitOrientation.Type
+
+/** `horizontal` for a split side by side, `vertical` for one stacked: a length or a coordinate along it. */
+export const alongSplit = <A>(orientation: SplitOrientation, horizontal: A, vertical: A): A => {
+	const along = { Horizontal: horizontal, Vertical: vertical } satisfies Record<SplitOrientation, A>
+	return along[orientation]
+}
+
+/** The other orientation: Flip Split View. */
+export const flipped = (orientation: SplitOrientation): SplitOrientation =>
+	Match.value(orientation).pipe(
+		Match.when("Horizontal", (): SplitOrientation => "Vertical"),
+		Match.when("Vertical", (): SplitOrientation => "Horizontal"),
+		Match.exhaustive,
+	)
 
 /** `count` equal shares. */
 export const evenSizes = (count: number): Array<number> =>
@@ -63,6 +96,29 @@ export const dragDivider = (
 	const highest = Math.max(0, right - min)
 	const moved = Math.min(highest, Math.max(lowest, delta))
 	return sizes.map((size, at) => (at === index ? left + moved : at === index + 1 ? right - moved : size))
+}
+
+/**
+ * Arc's Expand Current Split: the pane at `index` takes everything the others leave, and each other pane
+ * keeps only `min` of the `room` the panes share (its length less the gaps). With no room for that, the
+ * shares are even. A second Expand changes nothing, and expanding another pane swaps them.
+ */
+export const expandedSizes = (count: number, index: number, room: number, min: number): Array<number> => {
+	if (count < 2 || index < 0 || index >= count || room <= 0 || min * count >= room) return evenSizes(count)
+	const other = min / room
+	return Array.from({ length: count }, (_, at) => (at === index ? 1 - other * (count - 1) : other))
+}
+
+/**
+ * The split's tabs with `a` and `b` in each other's place, as Arc's Swap Panes: the places keep their
+ * shares, so a 70 | 30 split swapped is still 70 | 30 with the pages the other way round. `undefined`
+ * when either is not one of its tabs, or they are the same tab.
+ */
+export const swappedTabs = <T>(tabs: ReadonlyArray<T>, a: T, b: T): Array<T> | undefined => {
+	const i = tabs.indexOf(a)
+	const j = tabs.indexOf(b)
+	if (a === b || i < 0 || j < 0) return undefined
+	return tabs.map((tab, at) => (at === i ? b : at === j ? a : tab))
 }
 
 export interface Span {

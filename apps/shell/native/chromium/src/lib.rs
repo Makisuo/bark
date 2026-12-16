@@ -1736,7 +1736,9 @@ fn run_isolated(id: i64, script: String) {
 }
 
 /// What Bark's isolated world said (`isolated-page.ts`): the link under the pointer, or a click Bark
-/// answers itself (`link-page.ts`), as the page's `Message` on the shell's channel for it.
+/// answers itself (`link-page.ts`), or a link a person dropped at the page's edge for Split View
+/// (`split-link-page.ts`, which says it from the main frame alone), as the page's `Message` on the shell's
+/// channel for it.
 fn isolated_said(id: i64, said: &str) {
     if said.len() > MEDIA_REPORT_LIMIT {
         return;
@@ -1744,14 +1746,16 @@ fn isolated_said(id: i64, said: &str) {
     let Ok(said) = serde_json::from_str::<Value>(said) else {
         return;
     };
-    if said.get("channel").and_then(Value::as_str) != Some("link") {
-        return;
-    }
+    let channel = match said.get("channel").and_then(Value::as_str) {
+        Some("link") => "bark:link",
+        Some("splitLink") => "bark:split-link",
+        _ => return,
+    };
     if let Some(report) = said.get("payload").filter(|report| report.is_object()) {
         emit(
             "Message",
             id,
-            json!({ "channel": "bark:link", "payload": report }),
+            json!({ "channel": channel, "payload": report }),
         )
     }
 }

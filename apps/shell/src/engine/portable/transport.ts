@@ -506,9 +506,9 @@ export type Event = typeof Event.Type
 export class RequestFailed extends Data.TaggedError("RequestFailed")<{ readonly cause: unknown }> {}
 
 /**
- * Page scripts can report media, a frame's too, request a return to their tab and say their Widevine
- * failed; and Bark's isolated world says which link is under the pointer (`link`). Other messages belong
- * to the UI.
+ * Page scripts can report media, a frame's too, request a return to their tab, say their Widevine failed
+ * and ask for a link dropped at their edge in Split View (`splitLink`); and Bark's isolated world says which
+ * link is under the pointer (`link`). Other messages belong to the UI.
  */
 export const PAGE_CHANNELS: ReadonlySet<string> = new Set([
 	Channel.media,
@@ -516,6 +516,7 @@ export const PAGE_CHANNELS: ReadonlySet<string> = new Set([
 	Channel.backToTab,
 	Channel.widevine,
 	Channel.link,
+	Channel.splitLink,
 ])
 export const PAGE_FEATURES = [
 	"DevTools",

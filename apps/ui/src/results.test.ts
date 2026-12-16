@@ -261,7 +261,14 @@ describe("paletteSections", () => {
 			...browser,
 			tabs: [...tabs, { ...tab("4", "Favorite", "https://example.com/"), zone: "Favorite" }],
 			overlay: { _tag: "Palette", mode: "Split" },
-			splits: [{ id: SplitId.make("s"), tabs: [TabId.make("1"), TabId.make("2")], sizes: [0.5, 0.5] }],
+			splits: [
+				{
+					id: SplitId.make("s"),
+					tabs: [TabId.make("1"), TabId.make("2")],
+					sizes: [0.5, 0.5],
+					orientation: "Horizontal" as const,
+				},
+			],
 		}
 		const sections = paletteSections(splitting, [], "")
 		expect(sections.map((section) => section.title)).toEqual(["Open Tabs"])

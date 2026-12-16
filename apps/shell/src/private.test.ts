@@ -131,7 +131,14 @@ const state = (active: ProfileId, personal: Tab, hidden: Tab): BrowserState => (
 	],
 	renamingFolder: null,
 	renamingTab: null,
-	splits: [{ id: SplitId.make("s1"), tabs: [hidden.id, TabId.make("p2")], sizes: [0.5, 0.5] }],
+	splits: [
+		{
+			id: SplitId.make("s1"),
+			tabs: [hidden.id, TabId.make("p2")],
+			sizes: [0.5, 0.5],
+			orientation: "Horizontal" as const,
+		},
+	],
 	agent: { enabled: true, clients: 0, driving: [] },
 	nowPlaying: [],
 	peek: null,

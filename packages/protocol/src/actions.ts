@@ -11,6 +11,7 @@ import { clearedToday, MAX_SPLIT_TABS } from "./split.ts"
 import { ActionId } from "./action-id.ts"
 
 export { ActionId }
+import { splitOf } from "./tab.ts"
 
 export interface Action {
 	readonly id: ActionId
@@ -89,6 +90,9 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "NewFolder", title: "New Folder", shortcut: null },
 	{ id: "SplitView", title: "Split View with New Tab", shortcut: "⌃⇧=" },
 	{ id: "SeparateSplit", title: "Separate Split View", shortcut: null },
+	{ id: "FlipSplit", title: "Flip Split View", shortcut: null },
+	{ id: "ExpandSplitPane", title: "Expand Current Split", shortcut: null },
+	{ id: "CloseSplitPane", title: "Close Split View Pane", shortcut: "⌃⇧-" },
 	{ id: "CheckForUpdates", title: "Check for Updates…", shortcut: null },
 	{ id: "RestartToUpdate", title: "Restart to Update", shortcut: null },
 	{ id: "AddExtension", title: "Add Chrome Extension…", shortcut: null },
@@ -231,7 +235,13 @@ const availableNow = (id: ActionId, state: BrowserState): boolean => {
 					tab.zone !== "Favorite" &&
 					splitTabsOf(state, tab).length < MAX_SPLIT_TABS,
 			),
-			Match.when("SeparateSplit", () => tab !== undefined && splitTabsOf(state, tab).length > 1),
+			Match.whenOr(
+				"SeparateSplit",
+				"FlipSplit",
+				"ExpandSplitPane",
+				"CloseSplitPane",
+				() => tab !== undefined && splitTabsOf(state, tab).length > 1,
+			),
 			Match.when("GoBack", () => tab?.canGoBack === true),
 			Match.when("GoForward", () => tab?.canGoForward === true),
 			Match.whenOr(
@@ -309,6 +319,15 @@ export const actionTitle = Match.fn((action: Action, _state: BrowserState) => ac
 	),
 	Match.when("ToggleAgentControl", (_id, _action, state) =>
 		state.agent.enabled ? "Turn Off Agent Control" : "Turn On Agent Control",
+	),
+	// As Arc's toolbar names it: the way the split will sit once flipped.
+	Match.when("FlipSplit", (_id, action, state) =>
+		Match.value(splitOf(state.splits, state.activeTabId)?.orientation).pipe(
+			Match.when("Horizontal", () => "Flip to Vertical Split View"),
+			Match.when("Vertical", () => "Flip to Horizontal Split View"),
+			Match.when(undefined, () => action.title),
+			Match.exhaustive,
+		),
 	),
 	Match.orElse((_, action) => action.title),
 )

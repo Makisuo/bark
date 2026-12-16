@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { BlockingLists } from "../../blocking/content-blocking.ts"
-import { Effect, FileSystem, Layer } from "effect"
+import { type Duration, Effect, FileSystem, Layer } from "effect"
 import { Engine, type EngineName, EngineTrial } from "@bark/engine"
 import { Desktop } from "@bark/engine/desktop"
 import type { History } from "@bark/protocol"
@@ -127,6 +127,8 @@ export const withBrowser = <E>(
 		/** What the host's pages do of what the platform otherwise lacks (`Transport.features`). */
 		features?: Transport["features"]
 		uiDevTools?: boolean
+		/** How long the whole check may take: a flow that renders captures between its steps takes longer. */
+		timeout?: Duration.Input
 	} = {},
 ) =>
 	Effect.gen(function* () {
@@ -211,6 +213,6 @@ export const withBrowser = <E>(
 		Effect.scoped,
 		Effect.provide(NodeServices.layer),
 		// A Rune flow that captures its frames (`BARK_RUNE_CAPTURE`) renders each one natively as it goes.
-		Effect.timeout(process.env.BARK_RUNE_CAPTURE ? "60 seconds" : "4 seconds"),
+		Effect.timeout(options.timeout ?? (process.env.BARK_RUNE_CAPTURE ? "60 seconds" : "4 seconds")),
 		Effect.runPromise,
 	)
