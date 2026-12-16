@@ -1,7 +1,7 @@
 /**
  * What a page asks of its browser that Cra found broken in its own runs and Bark's trial did not yet
  * check (`tests/page-features.tsv`): a file input's upload, the camera, notifications, and a page that
- * asks before it is left. Each runs on the check site's page in either engine, in a hidden window as in a
+ * asks before it is left. Each runs on the check site's page in either engine, headless or hidden as in a
  * shown one, and leaves the window as it found it.
  */
 import { randomUUID } from "node:crypto"
@@ -12,6 +12,7 @@ import { Effect, Option, Schedule, Schema } from "effect"
 import type { DevTools, Page } from "@bark/engine"
 import { ShellCommand } from "@bark/protocol"
 import { Browser } from "../../browser.ts"
+import { headless } from "../../env.ts"
 import { CHECK_BEACON, CHECK_UPLOAD } from "./check.ts"
 
 const Tree = Schema.Struct({ frameTree: Schema.Struct({ frame: Schema.Struct({ id: Schema.String }) }) })
@@ -163,7 +164,8 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 		// Neither asked nor answered: judged below.
 		Effect.orElseSucceed(() => undefined),
 	)
-	const hidden = process.env.BARK_WINDOW === "hidden"
+	// A window no one sees: hidden (`BARK_WINDOW=hidden`), or a headless run's (`BARK_HEADLESS=1`).
+	const unseen = headless || process.env.BARK_WINDOW === "hidden"
 	const prompt = browser.state().prompt
 	if (prompt && camera()) {
 		browser.run(ShellCommand.cases.AnswerPermissionPrompt.make({ id: prompt.id, answer: "Dismiss" }))
@@ -177,8 +179,8 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 		console.log(`This Mac has no camera: the page was refused it (${heard}) before anything asked`)
 	// Known gap (`docs/testing.md`): the smoke run's bare executable has no Info.plist to say what it uses
 	// the camera for, without which macOS refuses it whatever the person answers, so Bark refuses the page
-	// before asking (`described` in `Icons.swift`). In a hidden window WebKit may never answer at all.
-	else if (heard === "NotAllowedError" || (hidden && heard === undefined))
+	// before asking (`described` in `Icons.swift`). In a window no one sees WebKit may never answer at all.
+	else if (heard === "NotAllowedError" || (unseen && heard === undefined))
 		console.log(
 			`${String(heading)} gave the page no camera without asking (${String(heard)}): the smoke build says ` +
 				"nothing of the camera in an Info.plist, so the prompt is not checked",

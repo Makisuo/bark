@@ -14,9 +14,9 @@
  *     n/a: why                               nothing a page does reaches it, or nothing Bark shows
  *
  * Several tests are separated by `;`. A row may also name a callback Bark could implement but does not yet.
- * Its `runs` column says whether the trial checks it in a hidden window (`hidden`, as CI and
- * `BARK_RUNE_INPUT=offscreen` run) or only in one on screen (`visible`), or `-` for a row the trial does not
- * check.
+ * Its `runs` column says whether the trial checks it in a window no one sees (`hidden`: a headless smoke
+ * run, as CI and agents run it, or `BARK_WINDOW=hidden`) or only in one on screen (`visible`), or `-` for a
+ * row the trial does not check.
  * `bun run check:page-features` fails when an implemented callback has no row, or a row names a test that
  * is not there.
  */

@@ -53,8 +53,9 @@ not yet. Each row names what covers the callback:
 | `gap: why`             | known to need a test, or behaviour another change adds                  |
 | `n/a: why`             | nothing a page does reaches it, or nothing Bark shows                   |
 
-The `runs` column says whether the trial checks the callback in a hidden window (`hidden`, as CI and
-`BARK_RUNE_INPUT=offscreen` run) or only in a window on screen (`visible`). Rows with no trial check say
+The `runs` column says whether the trial checks the callback in a window no one sees (`hidden`: a
+headless smoke run, as CI and agents run it, or `BARK_WINDOW=hidden`) or only in a window on screen
+(`visible`). Rows with no trial check say
 `-`. [`scripts/page-features.ts`](../scripts/page-features.ts) fails, in CI and in
 `bun run check:page-features`, when:
 
@@ -84,7 +85,7 @@ Every `gap:` row is one. These are the ones the new checks met, left for the cha
 - **The camera prompt in the smoke build.** The smoke run's `bark-rune` is a bare executable with no
   `Info.plist`, so it has no `NSCameraUsageDescription`. Without one macOS refuses the camera whatever the
   person answers, so Bark refuses the page before asking (`described` in `Icons.swift`), on screen or
-  hidden. `checkPermissionPrompts` says so and goes on; in a hidden window WebKit may not answer at all. A
+  hidden. `checkPermissionPrompts` says so and goes on; in a window no one sees WebKit may not answer at all. A
   Mac with no camera, such as a CI runner, is still checked: the page is refused (Chromium says `NotFoundError`, WebKit `OverconstrainedError`) with nothing asked. The
   prompt itself is covered by a unit test for Chromium only.
 - **"Leave this page?"** A tab's close disposes its page at once: `close` in `portable/view.ts` drops its
