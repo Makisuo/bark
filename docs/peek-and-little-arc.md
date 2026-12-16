@@ -1,15 +1,22 @@
 # Peek and Little Arc
 
-As in Arc, a link from a Favorite or Pinned tab that opens a new tab on another site opens in **Peek**
-instead: the page floats in a card over the tab, under a dim. Escape, a press outside the card or ⌘W closes
-it; **Open in Tab** (⌘O) keeps the page, history and all, as a Today tab. Links within the same site
-(subdomains count: `mail.google.com` and `docs.google.com` are one site), ⌘-clicks, popups and tabs an agent
-drives open as they always did. The page is a view of its own over the overlay view, which draws the card's frame. A page in Peek
+As in Arc, a link from a Favorite or Pinned tab that opens a new tab (`target=_blank`, or `window.open`
+without window features) opens in **Peek** instead, on another site or its own: the page floats in a card
+over the tab, under a dim. Escape, a press outside the card or ⌘W closes it; **Open in Tab** (⌘O) keeps the
+page, history and all, as a Today tab, and a ⌘-click on it loads the page in the Favorite or Pinned tab Peek
+came from instead. A blank page a script fills in later, ⌘-clicks, popups and tabs an agent drives open as
+they always did. The page is a view of its own over the overlay view, which draws the card's frame. A page in Peek
 whose renderer crashes would leave the card blank, so it becomes a Today tab instead, which says it
 crashed, with Reload. Where WebKit shares the window with Chromium (macOS beta builds), Peek's page opens
 in the engine its site does, as a tab would ([Engines](engines.md)), and its site's cookies are synced with
 the profile's cookie store before it loads ([Updates](updates.md)). Escape in a WebKit page closes Peek too, though the page sees the key as
 well: WebKit cannot hold a key back from the page, as Chromium can.
+
+**Back to the link's tab.** A Today tab a link opened (a new-tab link, or a page kept from Peek) remembers
+the tab the link was in. Once its page has nothing behind it, Back closes it and shows that tab again, as in
+Arc, and the Back button stays lit for it. Only while that tab is open in the same profile: a tab moved to
+another profile is a new tab there, so nothing leads across profiles or into or out of the Private one. A
+Pinned tab, a Favorite and a tab in Split View keep Back to their page's own history.
 
 ⌥⌘N opens a new Little Arc, as in Arc: the command bar opens to say where, and Enter opens the address or
 search in a Little Arc of its own, or goes to an open tab picked from the list. A Little Arc opens in the profile
@@ -79,8 +86,8 @@ click will do instead, the whole address bright and the rest dim:
 ⌃ makes any click the page's menu, so it says nothing. Where a tab has no place for the click, Bark still
 answers it, with a tab in front, and says so ("Open … in a new tab and focus it"): ⇧ in the Private
 profile, which has neither Peek nor Little Arc (there ⌥⌘ is Split View), and ⌥ over a Favorite, which is
-never in a split, or in a split that has all four of its tabs. A Favorite's or Pinned tab's links to another
-site float in Peek, so over one ⇧⌘ says Peek. Only web links (http and https) are named; a `mailto:` link
+never in a split, or in a split that has all four of its tabs. A Favorite's or Pinned tab's new-tab links
+float in Peek, so over one ⇧⌘ says Peek. Only web links (http and https) are named; a `mailto:` link
 shows as it is, and links inside a shadow root or an SVG are found too. The capsule hides while anything is
 over the page (the command bar, Peek, a menu), while a toast is in the overlay's view, and when another tab
 is shown. A ⇧, ⌥ or ⌥⌘ click in Peek, a Little Arc or a side panel opens a tab, as their links that open

@@ -24,7 +24,8 @@ const PeekMessage = UiSchema.TaggedEnum({
 	PressedOutside: {},
 	PressedEscape: {},
 	ClickedClose: {},
-	ClickedOpenInTab: {},
+	/** `inSourceTab`: ⌘-clicked (Ctrl off macOS), so the tab Peek came from loads the page. */
+	ClickedOpenInTab: { inSourceTab: Schema.Boolean },
 	CompletedWaitForExit: {},
 })
 
@@ -42,30 +43,26 @@ type H = Component.Helper<typeof PeekDef>
 const pageOf = (browser: BrowserState | null): PeekPage | null =>
 	hasOverlay(browser, "Peek") ? browser.peek : null
 
-const openInTab = send(ShellCommand.cases.OpenPeekInTab.make({}))
-
 const Header = (h: H, page: PeekPage) => {
 	const address = displayAddress(page.url)
-	return h.div
-		.class("peek-header")
-		.children(
-			h.div
-				.class("peek-heading")
-				.children(
-					h.span.class("peek-title").children(page.title === "" ? address : page.title),
-					page.title !== "" && h.span.class("peek-address").children(address),
-				),
-			h.button
-				.class("peek-open")
-				.attr("title", "Open in a new tab")
-				.on("click", PeekMessage.ClickedOpenInTab())
-				.children(Icon(h, "expand"), h.span("Open in Tab")),
-			h.button
-				.class("icon-button", "peek-close")
-				.attrs({ title: "Close", "aria-label": "Close" })
-				.on("click", PeekMessage.ClickedClose())
-				.children(Icon(h, "close")),
-		)
+	return h.div.class("peek-header").children(
+		h.div
+			.class("peek-heading")
+			.children(
+				h.span.class("peek-title").children(page.title === "" ? address : page.title),
+				page.title !== "" && h.span.class("peek-address").children(address),
+			),
+		h.button
+			.class("peek-open")
+			.attr("title", "Open in a new tab, or ⌘-click to open it in this tab")
+			.on("click", ({ meta, ctrl }) => PeekMessage.ClickedOpenInTab({ inSourceTab: meta || ctrl }))
+			.children(Icon(h, "expand"), h.span("Open in Tab")),
+		h.button
+			.class("icon-button", "peek-close")
+			.attrs({ title: "Close", "aria-label": "Close" })
+			.on("click", PeekMessage.ClickedClose())
+			.children(Icon(h, "close")),
+	)
 }
 
 const PeekNoDeps = PeekDef.make({
@@ -86,7 +83,8 @@ const PeekNoDeps = PeekDef.make({
 		},
 		PressedEscape: ($) => $.run(closeOverlay),
 		ClickedClose: ($) => $.run(closeOverlay),
-		ClickedOpenInTab: ($) => $.run(openInTab),
+		ClickedOpenInTab: ($, { inSourceTab }) =>
+			$.run(send(ShellCommand.cases.OpenPeekInTab.make(inSourceTab ? { inSourceTab } : {}))),
 		CompletedWaitForExit: ($) =>
 			$.model.leaving === null ? $.model : $.evolve({ leaving: null }).run(finishExit),
 	},

@@ -428,3 +428,4 @@ export {
 	littleMoveListHeight,
 	littleMoveRows,
 } from "./little-arc.ts"
+export { type BackStep, backStep } from "./back-to-referrer.ts"

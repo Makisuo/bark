@@ -350,7 +350,11 @@ export const ShellCommand = Schema.TaggedUnion({
 	SetArchiveAfter: { after: ArchiveAfter },
 	SetLittleArcArchiveAfter: { after: LittleArcArchiveAfter },
 	/** Keeps the page in Peek as a Today tab, selected, and closes Peek. */
-	OpenPeekInTab: {},
+	/**
+	 * Keeps the page in Peek as a Today tab. `inSourceTab` (a ⌘-click on Open in Tab): the tab Peek came from
+	 * loads it instead.
+	 */
+	OpenPeekInTab: { inSourceTab: Schema.optionalKey(Schema.Boolean) },
 	/** Closes the side panel on screen (its header's close button). */
 	CloseSidePanel: {},
 	/** Goes back, forward or reloads in a Little Arc window. */
