@@ -1,4 +1,4 @@
-Bark: Web Speech recognition on this Mac. Ported from Cra's speech-on-device.patch (MIT).
+Bark: Web Speech recognition on this Mac.
 
 Chromium sends a page's audio to Google's speech service, which needs an API key
 Google doesn't give other browsers, so every SpeechRecognition.start() failed

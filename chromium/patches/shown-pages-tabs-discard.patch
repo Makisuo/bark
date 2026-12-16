@@ -1,5 +1,4 @@
-Bark: an extension does not discard a page that is on screen. Ported from Cra's
-cra-shown-pages-tabs-discard.patch (MIT).
+Bark: an extension does not discard a page that is on screen.
 
 Every page of a Bark window is a tab of its Browser (cef-bark-tabs.patch), and
 only the focused one is Chrome's active tab. A tab manager that skips the active
@@ -19,7 +18,7 @@ index fa19033..f336020 100644
 +    // Bark: every page Bark shows is a tab of its window's Browser
 +    // (cef-bark-tabs.patch), and only the focused one is its active tab, so a
 +    // tab manager that skips the active tab discarded a split view's other
-+    // pane or Little Arc's page, which then stayed white (Cra #811). A page on
++    // pane or Little Arc's page, which then stayed white. A page on
 +    // screen, even covered, isn't discarded, nor is a hidden one whose video
 +    // or document plays in Picture in Picture; any other hidden one still is,
 +    // and loads again when it's shown, as in Chrome.

@@ -205,7 +205,7 @@ difference only when the min–max ranges of the runs do not overlap.
 
 ## Engine fixes
 
-Fixes Bark carries in Chromium (`chromium/patches/series`), ported from Cra (MIT), each explained in its header:
+Fixes Bark carries in Chromium (`chromium/patches/series`), each explained in its header:
 
 - **Speech recognition on this Mac** (`speech-on-device.patch`). Chromium sends a page's `SpeechRecognition`
   audio to Google's speech service, which takes an API key Google gives no other browser, so every `start()`

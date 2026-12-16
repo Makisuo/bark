@@ -1,5 +1,4 @@
 Bark: evict a back/forward cached service worker client through its controller.
-Ported from Cra's cra-service-worker-bfcache-evict.patch (MIT).
 
 PostMessageToClient() from a version other than the client's controller (an
 installing update, or a worker with another scope) evicted a cached client
@@ -17,8 +16,8 @@ index 92559b9..da5256c 100644
 +  // Bark: a cached client is in its controller's |bfcached_controllee_map_|,
 +  // and PostMessageToClient() can come from another version (an installing
 +  // update, a worker with another scope) that never had it there, which
-+  // CHECKed in RemoveControlleeFromBackForwardCacheMap()
-+  // (Cra's crash-sw-postmessage-bfcache). The controller evicts it, so its maps and
++  // CHECKed in RemoveControlleeFromBackForwardCacheMap() and brought the
++  // browser down. The controller evicts it, so its maps and
 +  // |controllees_to_be_evicted_| stay right for Uncontrol().
 +  ServiceWorkerVersion* controller = controllee->controller();
 +  if (!controller) {
