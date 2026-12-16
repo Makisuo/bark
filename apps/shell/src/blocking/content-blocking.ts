@@ -84,7 +84,7 @@ const decodeSettings = Schema.decodeUnknownOption(SettingsJson)
 const encodeSettings = Schema.encodeSync(SettingsJson)
 const NO_SETTINGS: Settings = { paused: [], lists: [], fetched: {} }
 
-/** `content-blocking.json`, in the browser's folder: one for every profile, as Cra keeps its pauses. */
+/** `content-blocking.json`, in the browser's folder: one for every profile, so a pause holds in each. */
 const savedContentBlocking = {
 	name: "content-blocking.json",
 	read: (text: string | undefined): Settings => Option.getOrElse(decodeSettings(text), () => NO_SETTINGS),

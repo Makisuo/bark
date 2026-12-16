@@ -2,8 +2,7 @@
  * What a list does inside a page: hiding (`##`), Bark's own scriptlets (`##+js`) and procedural hiding
  * (`#?#`), as one script each engine runs in every frame's own world before the page's scripts (Chromium's
  * `Page.addScriptToEvaluateOnNewDocument`, WebKit's `WKUserScript`). Written for Bark (MIT, like the rest of
- * it), after Cra's `scriptlets.js` and `procedural.js` (MIT): it shares only the scriptlets' names and
- * argument conventions with the filter lists that call them.
+ * it): it shares only the scriptlets' names and argument conventions with the filter lists that call them.
  *
  * The script carries the rules of every site, and looks up its frame's own by host (and each parent), so a
  * page of a site with none of them pays a few lookups. A frame of a paused site, or in a page of one, runs

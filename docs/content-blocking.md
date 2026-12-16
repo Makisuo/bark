@@ -1,6 +1,6 @@
 # Ad and tracker blocking
 
-Bark blocks requests to ad and tracker domains on both engines, as Cra does. It is on from the first launch
+Bark blocks requests to ad and tracker domains on both engines. It is on from the first launch
 (`BLOCKING_ON_BY_DEFAULT` in `apps/shell/src/blocking/content-blocking.ts`). Settings ▸ Privacy ▸ Ads and
 trackers turns it off for every site, and a site's controls pause it for that site alone.
 
@@ -59,8 +59,7 @@ again on every change.
   so a WebKit site's controls say blocking is on without a count.
 
 Cosmetic rules, scriptlets and procedural rules run in one script that both engines add to every frame
-from the start of the document (`blocking/page-script.ts`). It is written after Cra's `scriptlets.js` and
-`procedural.js` (MIT). A frame whose own site or top site is paused does nothing. With only the bundled
+from the start of the document (`blocking/page-script.ts`). A frame whose own site or top site is paused does nothing. With only the bundled
 list there are no such rules, and pages are given no script.
 
 The scriptlets it knows:

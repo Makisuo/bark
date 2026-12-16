@@ -1,7 +1,7 @@
 /**
  * The lists' domains as WebKit content-blocker rules (`WKContentRuleList`), which WebKit compiles once and
  * keeps between launches under the identifier each list is given here. WebKit refuses a list of more than
- * 150,000 rules, so the rules are split into lists of at most `MAX_RULES` (as Cra does), each ending with
+ * 150,000 rules, so the rules are split into lists of at most `MAX_RULES`, each ending with
  * every exception: an exception (`ignore-previous-rules`) only lets through what its own list blocked.
  *
  * Blocking is for third-party loads only (WebKit's `load-type`), as a page on the listed site itself loads

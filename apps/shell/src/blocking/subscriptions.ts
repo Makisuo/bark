@@ -1,7 +1,7 @@
 /**
  * The optional lists Settings ▸ Privacy offers, which Bark downloads rather than bundles (their licences are
  * in `NOTICE.md`), and when each is downloaded again. Pure, with the time given, so the schedule is tested
- * without a clock: as Cra does, a launch fetches every list that is on and missing or a day old, and while
+ * without a clock: a launch fetches every list that is on and missing or a day old, and while
  * Bark runs it looks every six hours for one missing or a week old. A failed download keeps the copy before it.
  */
 

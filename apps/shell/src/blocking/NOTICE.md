@@ -42,9 +42,7 @@ attribution is at the top of `bundled-list.ts`, which the compiled shell keeps.
 
 ## The scriptlets and procedural hiding
 
-`page-script.ts` is Bark's own code, under Bark's MIT license. It follows the design of Cra's
-`resources/blocklist/scriptlets.js` and `procedural.js` (<https://github.com/VictorKildahl/cra>, MIT
-License, Copyright (c) 2026 Victor Kildahl). It shares only the scriptlet names, the procedural operator
+`page-script.ts` is Bark's own code, under Bark's MIT license. It shares only the scriptlet names, the procedural operator
 names and their argument conventions with uBlock Origin, AdGuard and Adblock Plus. Their filter lists use
 these names, and Bark copies none of their code.
 
