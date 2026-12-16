@@ -1327,6 +1327,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			draggedFrom = null
 			draggedTab = null
 		}
+
+		/**
+		 * The tab opened behind the page, while it is still news: once another tab or profile is opened, or
+		 * it closes or moves to another profile, it is forgotten, and coming back to the tab it was opened
+		 * from does not bring it back.
+		 */
+		const behindNow = () => {
+			if (
+				openedBehind !== null &&
+				(openedBehind.under !== profile ||
+					openedBehind.from !== profile.activeTabId ||
+					!profile.order.some((placed) => placed.id === openedBehind?.id))
+			)
+				openedBehind = null
+			return openedBehind?.id ?? null
+		}
+
 		const state = (): BrowserState => ({
 			...trialState(),
 			sync: profile.private ? undefined : syncStatus,
@@ -1355,13 +1372,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			),
 			tabs: tabsOf(profile),
 			activeTabId: profile.activeTabId,
-			openedBehind:
-				openedBehind !== null &&
-				openedBehind.under === profile &&
-				openedBehind.from === profile.activeTabId &&
-				tabs.has(openedBehind.id)
-					? openedBehind.id
-					: null,
+			openedBehind: behindNow(),
 			sidebarVisible: prefs.sidebarVisible,
 			sidebarWidth: prefs.sidebarWidth,
 			addressBar: prefs.addressBar,

@@ -79,6 +79,18 @@ it("lights a picked row short of the open tab's card", () => {
 	expect(compute(part("tab", "li")).attrs.fill).toBeUndefined()
 })
 
+it("marks one open row for the list to show: not a live folder's item, nor a shut folder's hidden copy", () => {
+	const compute = compileStyles(environment)
+	const list = (...parts: ReadonlyArray<ReturnType<typeof part>>) =>
+		nested(compute, part("profile-pane active"), part("tab-scroll"), ...parts).attrs.follow
+	expect(list(part("tab active", "li"))).toBe("1")
+	expect(list(part("tab live-folder-item active", "li"))).toBeUndefined()
+	expect(list(part("pinned-folder-body folded"), part("tab active", "li"))).toBeUndefined()
+	expect(list(part("pinned-folder-body"), part("tab active", "li"))).toBe("1")
+	// Another profile's pane, swiped beside the one on screen, has no open row to show.
+	expect(nested(compute, part("profile-pane"), part("tab active", "li")).attrs.follow).toBeUndefined()
+})
+
 it("shows a press on a row's button over the row's hover, and none on the open tab's card", () => {
 	const compute = compileStyles(environment)
 	const pressed = "ink-pressed@0.48|ink-pressed@0.35"

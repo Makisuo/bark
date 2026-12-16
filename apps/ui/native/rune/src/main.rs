@@ -242,7 +242,8 @@ struct Tree {
     // Frames to wait from the patch: one lays it out, and the next hears where layout put a
     // row that moved before its `poll` may act on it.
     follow_wait: u8,
-    follow_row: Option<(Id, [f32; 4])>,
+    // With how far the list was scrolled as layout put it there, which a glide moves on from.
+    follow_row: Option<(Id, [f32; 4], f32)>,
     follow_scroll: std::rc::Rc<std::cell::Cell<rune::ScrollPos>>,
     dragging: bool,
     suppress_click: Option<Id>,
@@ -435,11 +436,33 @@ impl Tree {
             }
             // A row that stops being the open one (a Favorite was opened, or ⌘T's bar) is one to
             // show again when it is next.
-            if self.follow == Some(item.id) && !item.attrs.contains_key("follow") {
+            let stops = |key: &str, mark: Option<Id>| {
+                mark == Some(item.id) && !item.attrs.contains_key(key)
+            };
+            let (unfollowed, unbehind) = (
+                stops("follow", self.follow),
+                stops("followBehind", self.behind),
+            );
+            if unfollowed {
                 self.follow = None;
             }
-            if self.behind == Some(item.id) && !item.attrs.contains_key("followBehind") {
+            if unbehind {
                 self.behind = None;
+            }
+            // Nor is it to be brought into view any more, if it was on its way.
+            if (unfollowed || unbehind) && self.follow_target == Some(item.id) {
+                self.follow_due = false;
+            }
+            // A sidebar shown again shows the open row, which may have changed while it was away.
+            if item.class("sidebar")
+                && !item.attrs.contains_key("hidden")
+                && self
+                    .nodes
+                    .get(&item.id)
+                    .is_some_and(|was| was.attrs.contains_key("hidden"))
+                && let Some(open) = self.follow
+            {
+                self.aim_follow(open);
             }
             // Another row became the open one: the list brings it into view once it is laid out.
             // A tab opened behind the page does too, unless the open row changed with it.
@@ -523,11 +546,12 @@ impl Tree {
         // Where layout put it when it moved, else where it was drawn: a row that only became the
         // open one reports no new layout.
         let drawn = |id: Id| self.anchors.get(&id).map(Live::get).filter(|r| r[3] > 0.);
+        let at = self.follow_scroll.get();
         let laid = self
             .follow_row
-            .filter(|(id, _)| *id == row)
-            .map(|(_, r)| r)
-            .or_else(|| drawn(row));
+            .filter(|(id, _, _)| *id == row)
+            .map(|(_, r, scrolled)| (r, scrolled))
+            .or_else(|| drawn(row).map(|r| (r, at.offset[1])));
         let list = self
             .nodes
             .values()
@@ -535,7 +559,7 @@ impl Tree {
                 n.attrs.contains_key("followList") && n.children.iter().any(|c| self.holds(*c, row))
             })
             .map(|n| n.id);
-        let (Some([_, y, _, h]), Some((list, [_, top, _, height]))) =
+        let (Some(([_, y, _, h], scrolled)), Some((list, [_, top, _, height]))) =
             (laid, list.and_then(|list| Some((list, drawn(list)?))))
         else {
             self.follow_due = false;
@@ -543,13 +567,12 @@ impl Tree {
             return true;
         };
         self.follow_due = false;
-        let at = self.follow_scroll.get();
         let shown = if at.viewport[1] > 0. {
             at.viewport[1]
         } else {
             height
         };
-        let start = y - top + at.offset[1];
+        let start = y - top + scrolled;
         let Some(to) = reveal::origin(start, start + h, at.offset[1], shown, at.max[1]) else {
             return false;
         };
@@ -979,7 +1002,7 @@ impl Tree {
         if attr("follow").is_some() || attr("followBehind").is_some() {
             el = el.on_layout_tx(move |s: &mut Tree, rect, tx| {
                 if s.follow_target == Some(id) {
-                    s.follow_row = Some((id, rect));
+                    s.follow_row = Some((id, rect, s.follow_scroll.get().offset[1]));
                 }
                 tx.live_only();
             });

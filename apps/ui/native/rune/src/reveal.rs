@@ -251,6 +251,86 @@ mod tests {
     }
 
     #[test]
+    fn a_row_opened_while_the_list_still_glides_lands_where_it_should() {
+        let mut rt = sidebar();
+        let list = top(&rt, 1);
+        open(&mut rt, 3, 22);
+        // ⌘1 while the list is still on its way down to row 22.
+        advance(&mut rt, 6);
+        open(&mut rt, 22, 3);
+        advance(&mut rt, 60);
+        assert!(
+            (top(&rt, 3) - list).abs() < 1.,
+            "row 3 ends {} from the list's top",
+            top(&rt, 3) - list
+        );
+    }
+
+    #[test]
+    fn a_row_that_stops_being_open_before_its_glide_is_not_brought_in() {
+        let mut rt = sidebar();
+        let list = top(&rt, 1);
+        open(&mut rt, 3, 20);
+        // A Favorite opens on the next frame: no row in the list is the open one.
+        advance(&mut rt, 1);
+        let put = vec![row(20, false)];
+        rt.update(move |tree, tx| {
+            tree.receive(Patch { put, drop: vec![] });
+            tree.follow_focus(tx);
+        });
+        advance(&mut rt, 60);
+        assert!((top(&rt, 3) - list).abs() < 1.);
+    }
+
+    #[test]
+    fn a_hidden_sidebar_shows_the_row_opened_while_it_was_away() {
+        let mut put = vec![
+            item(0, &[], &[2]),
+            item(2, &[("class", "sidebar"), ("height", "240")], &[1]),
+            item(
+                1,
+                &[
+                    ("class", "tab-scroll"),
+                    ("followList", "1"),
+                    ("height", "220"),
+                ],
+                &ROWS.collect::<Vec<_>>(),
+            ),
+        ];
+        put.extend(ROWS.map(|id| row(id, id == 3)));
+        let mut tree = Tree::default();
+        tree.apply(Patch { put, drop: vec![] });
+        let mut rt = Runtime::new(tree, crate::view, (320., 240.), Env::new(true, 2.));
+        rt.poll = Some(crate::motion::poll);
+        rt.frame(0.);
+        advance(&mut rt, 60);
+        let list = top(&rt, 1);
+        let sidebar = |hidden: bool| {
+            let mut attrs = vec![("class", "sidebar"), ("height", "240")];
+            if hidden {
+                attrs.push(("hidden", "1"));
+            }
+            item(2, &attrs, &[1])
+        };
+        let put = vec![sidebar(true)];
+        rt.update(move |tree, _| tree.receive(Patch { put, drop: vec![] }));
+        advance(&mut rt, 10);
+        open(&mut rt, 3, 20);
+        advance(&mut rt, 60);
+        let put = vec![sidebar(false)];
+        rt.update(move |tree, tx| {
+            tree.receive(Patch { put, drop: vec![] });
+            tree.follow_focus(tx);
+        });
+        advance(&mut rt, 60);
+        let landed = top(&rt, 20) + 36. - (list + 220.);
+        assert!(
+            landed.abs() < 1.,
+            "row 20 ends {landed} from the list's foot"
+        );
+    }
+
+    #[test]
     fn a_virtual_row_scrolled_off_and_back_is_found_where_it_is_now() {
         // Sixty rows: the list mounts only those near the viewport.
         let rows: Vec<u64> = (3..63).collect();
