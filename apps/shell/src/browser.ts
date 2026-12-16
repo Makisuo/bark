@@ -1158,6 +1158,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		}
 
 		let syncStatus: SyncStatus | undefined
+		/** The profile a tab being dragged in the sidebar came from, from `BeganTabDrag` to `EndedTabDrag`. */
+		let draggedFrom: Profile | null = null
 		const state = (): BrowserState => ({
 			...trialState(),
 			sync: profile.private ? undefined : syncStatus,
@@ -1167,9 +1169,13 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				themeId: each.themeId,
 				icon: each.icon,
 				// Only the profiles next to the active one can be swiped into view; the rest skip the work. The
-				// active one's tabs are `tabs`.
+				// active one's tabs are `tabs`. A dragged tab's own profile keeps its rows however far the drag
+				// pages, or the row carrying the drag would go and the drag with it.
 				tabs:
-					each !== profile && Math.abs(index - profiles.indexOf(profile)) <= 1 ? tabsOf(each) : [],
+					each !== profile &&
+					(Math.abs(index - profiles.indexOf(profile)) <= 1 || each === draggedFrom)
+						? tabsOf(each)
+						: [],
 				activeTabId: each.activeTabId,
 				private: each.private,
 			})),
@@ -1696,6 +1702,7 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		 * ends. Favorites stay out of splits, and a page in its own full screen is left alone.
 		 */
 		const beginTabDrag = (id: TabId) => {
+			draggedFrom = tabs.get(id)?.profile ?? null
 			const shown = shownIdsOf(profile)
 			const anchor = shown[0]
 			if (overlay !== null || fullScreenTab !== null || anchor === undefined) return
@@ -5839,7 +5846,10 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 				},
 				OpenLittleArcInWindow: ({ id }) => openLittleArcInWindow(id),
 				BeganTabDrag: ({ id }) => beginTabDrag(id),
-				EndedTabDrag: endTabDrag,
+				EndedTabDrag: () => {
+					draggedFrom = null
+					endTabDrag()
+				},
 				SplitWithTab: ({ id, side }) => splitWithTab(id, side),
 				SplitWithNewTab: ({ input }) => splitWithNewTab(input),
 				ResizeSplit: ({ id, sizes }) => resizeSplit(id, sizes),

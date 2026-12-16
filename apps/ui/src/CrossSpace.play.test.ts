@@ -194,3 +194,36 @@ it("keeps the icon of the profile a tab came from dark once the drag goes over, 
 			yield* app.expect(row(there)).toHaveAttribute("class", /^(?!.*drop-onto).*drop-before/)
 		}),
 	))
+
+it("keeps the dragged row, and so the drag, however many profiles a held edge pages across", () => {
+	const asked: Array<MessageBox> = []
+	return withBrowserPlay(
+		({ app }, browser) =>
+			Effect.gen(function* () {
+				const { first } = yield* twoProfiles(browser)
+				browser.runUserAction("NewProfile", "Ui")
+				yield* publishUntil("the third profile", () => browser.state().profiles.length === 3)
+				browser.run({ _tag: "CloseOverlay" })
+				const third = browser.state().profiles[2]!
+				browser.run({ _tag: "SelectProfile", id: first })
+				const id = browser.openTab("https://far.example/", true, "Today")
+				yield* publish
+				yield* app.fire(row(id), "dragstart")
+				yield* app.fire(Locator.attr("data-edge", "Next"), "dragover")
+				yield* TestClock.adjust(EDGE_HOLD_MS)
+				yield* publish
+				yield* TestClock.adjust(EDGE_HOLD_MS)
+				yield* publish
+				expect(browser.state().activeProfileId).toBe(third.id)
+				// Two profiles away, the row the drag started on is still there to carry it.
+				yield* app.expect(row(id)).toExist()
+				yield* app.drop(Locator.attr("data-edge", "Previous"), { data: { [TAB_DRAG]: id } })
+				yield* publishUntil("the moved tab", () =>
+					tabsOf(browser, third.id).includes("https://far.example/"),
+				)
+				expect(asked.map((box) => box.message)).toEqual([`Move “far.example” to ${third.name}?`])
+			}),
+		"Memory",
+		{ desktop: answering(0, asked) },
+	)
+})

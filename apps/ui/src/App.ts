@@ -1022,8 +1022,9 @@ const AppNoDeps = AppDef.make({
 				edge === null || $.model.dragging === null || !pagesTo($.model.browser, edge)
 					? undefined
 					: profileStepped($.model.browser, edgeStep(edge))
-			// Past the first or last profile there is nowhere to go, as for a swipe, nor to or from Private.
-			if (next === undefined) return $.model
+			// Past the first or last profile there is nowhere to go, as for a swipe, nor to or from Private: the
+			// hold ends, so the edge is not lit when the drag comes back to a profile it pages from.
+			if (next === undefined) return edge === null ? $.model : $.evolve({ edgeHold: null })
 			return $.run(send(ShellCommand.cases.SelectProfile.make({ id: next.id }))).run(
 				WaitAtSidebarEdge.make({}),
 			)
