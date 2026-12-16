@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { favoritesColumns, sidebarFavoritesColumns } from "./favorites-grid.ts"
 
-// Arc's widths are the sidebar's (Cra's `FavoritesLayoutTests`, from Arc's accessibility frames). The grid
+// Arc's widths are the sidebar's (measured from Arc's accessibility frames). The grid
 // is 16 narrower.
 describe("the Favorites grid's columns, as Arc measures", () => {
 	// Arc 1.170, 29 Oct 2026: four favorites at each sidebar width.

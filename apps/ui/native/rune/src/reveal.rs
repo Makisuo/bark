@@ -1,4 +1,4 @@
-//! The sidebar follows the open row, as Arc's does (Arc 1.171, measured by Cra: AX row frames
+//! The sidebar follows the open row, as Arc's does (measured in Arc 1.171: AX row frames
 //! sampled every 4 ms and 120 fps recordings). When another row becomes the open one, by ⌘T, ⌘1–9,
 //! Next Tab or a click, the list scrolls just far enough to show the whole row: a row above the
 //! viewport lands on its top edge, one below on its bottom edge. A row already in view never moves
@@ -34,7 +34,7 @@ pub(super) fn origin(top: f32, bottom: f32, offset: f32, shown: f32, max: f32) -
 mod tests {
     use super::origin;
 
-    // Arc's 41 pt row pitch and an 899 pt viewport, as Cra measured them.
+    // Arc's 41 pt row pitch and an 899 pt viewport, as measured in Arc.
     #[test]
     fn a_row_in_view_never_moves_the_list() {
         assert_eq!(origin(100., 141., 0., 899., 2000.), None);

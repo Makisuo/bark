@@ -1,5 +1,5 @@
 /**
- * How many Favorites sit side by side, as Arc lays them out (Arc 1.170–1.171, measured by Cra from Arc's
+ * How many Favorites sit side by side, as Arc lays them out (Arc 1.170–1.171, measured from Arc's
  * accessibility frames: 1–9 favorites at sidebar widths 100–347).
  *
  * The grid takes the most columns, up to four, that keep a tile at least 47 wide. Then it takes the fewest
