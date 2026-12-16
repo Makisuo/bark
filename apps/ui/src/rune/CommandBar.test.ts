@@ -5,6 +5,8 @@
  */
 import { Effect } from "effect"
 import { expect, it } from "vitest"
+import { memoryBrowser } from "../../../shell/src/engine/portable/test-browser.ts"
+import { SearchSuggest } from "../../../shell/src/search-suggest.ts"
 import { runeFlow, waitForPatch } from "./flow.ts"
 
 const FIELD = "Search or enter URL"
@@ -18,6 +20,16 @@ const helpers = ({ overlay, action }: Flow) => {
 		parts,
 		pill: () => parts("palette-scope-pill")[0]?.attrs,
 		highlighted: () => parts("highlighted")[0]?.attrs.label ?? "",
+		/** Clicks the result row whose words include `text`. */
+		clickRow: (text: string) =>
+			Effect.gen(function* () {
+				const row = yield* waitForPatch(() => {
+					const found = parts("palette-row").find((each) => each.attrs.label?.includes(text))
+					if (found === undefined) throw new Error("No row of " + text)
+					return found
+				})
+				expect(overlay.doc.input({ id: row.id, kind: "click" })).toBe(true)
+			}),
 		open: () =>
 			Effect.gen(function* () {
 				action("NewTab")
@@ -111,4 +123,92 @@ it("narrows to the actions with Tab on the empty field", () =>
 				flow.capture("06-actions-scope")
 			}),
 		{ pins: 1 },
+	))
+
+it("asks before it shows the engine's suggestions, then lists them", () =>
+	runeFlow(
+		(flow) =>
+			Effect.gen(function* () {
+				const { parts, open, clickRow } = helpers(flow)
+				const rows = () => parts("palette-row").map((row) => row.attrs.label ?? "")
+				yield* open()
+				yield* flow.fill(FIELD, "green tea")
+				yield* waitForPatch(() => expect(rows().join(" ")).toContain("Show suggestions from Google"))
+				flow.capture("07-suggestions-notice")
+				yield* clickRow("Show suggestions from Google")
+				yield* waitForPatch(() => expect(rows().join(" ")).toContain("green tea latte"))
+				flow.capture("08-suggestions")
+			}),
+		{
+			pins: 1,
+			runtime: memoryBrowser({
+				searchSuggest: SearchSuggest.answering({
+					"green tea": ["green tea latte", "green tea benefits"],
+				}),
+			}),
+		},
+	))
+
+it("searches a keyword added in Settings after it and Tab", () =>
+	runeFlow(
+		(flow) =>
+			Effect.gen(function* () {
+				const { pill, open, parts } = helpers(flow)
+				flow.action("ShowSettings")
+				yield* flow.fill("Keyword", "bug")
+				yield* flow.fill("Keyword name", "Bugs")
+				yield* flow.fill("Keyword address", "https://bugs.example/?q=%s")
+				yield* flow.click("Add")
+				yield* waitForPatch(() => expect(flow.browser.state().siteSearches).toHaveLength(1))
+				yield* flow.control("Remove bug")
+				flow.capture("09-settings-keyword")
+				yield* open()
+				yield* flow.fill(FIELD, "bug")
+				yield* flow.press(FIELD, "Tab")
+				yield* waitForPatch(() => expect(pill()).toBeDefined())
+				yield* flow.fill(FIELD, "crash on launch")
+				yield* waitForPatch(() => expect(parts("palette-row")).toHaveLength(1))
+				flow.capture("10-keyword-search")
+			}),
+		{ pins: 1 },
+	))
+
+it("puts the page picked for the text first, and deletes it with ⌥⌘⌫", () =>
+	runeFlow(
+		(flow) =>
+			Effect.gen(function* () {
+				const { parts, highlighted, open, clickRow } = helpers(flow)
+				const rows = () => parts("palette-row").map((row) => row.attrs.label ?? "")
+				yield* open()
+				yield* flow.fill(FIELD, "recipe")
+				yield* waitForPatch(() => expect(rows().join(" ")).toContain("Bread recipe"))
+				yield* clickRow("Bread recipe")
+				yield* waitForPatch(() => expect(flow.browser.state().overlay).toBeNull())
+				const opened = flow.browser.state().activeTabId
+				if (opened !== null) flow.browser.run({ _tag: "CloseTab", id: opened })
+				yield* open()
+				yield* flow.fill(FIELD, "recipe")
+				// Visited again, the page keeps the title the test engine gives it: its address.
+				yield* waitForPatch(() => expect(highlighted()).toContain("bread.example"))
+				flow.capture("11-learned-pick")
+				const id = yield* flow.control(FIELD)
+				expect(
+					flow.overlay.doc.input({
+						id,
+						kind: "keydown",
+						value: "Backspace",
+						alt: true,
+						meta: true,
+					}),
+				).toBe(true)
+				yield* waitForPatch(() => expect(rows().join(" ")).not.toContain("bread.example"))
+				flow.capture("12-deleted")
+			}),
+		{
+			pins: 1,
+			history: [
+				{ url: "https://soup.example/", title: "Soup recipe", favicon: null, lastVisit: 9 },
+				{ url: "https://bread.example/", title: "Bread recipe", favicon: null, lastVisit: 8 },
+			],
+		},
 	))

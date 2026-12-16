@@ -607,9 +607,7 @@ const ItemContent = (h: H, item: PaletteItem, browser: BrowserState) => {
 				? [
 						Icon(h, "search"),
 						h.span.class("palette-title").children(`Show suggestions from ${engine}`),
-						h.span
-							.class("palette-detail")
-							.children(`What you type here is sent to ${engine} as you type it.`),
+						h.span.class("palette-detail").children(`Sends what you type to ${engine}.`),
 						h.span.class("palette-hint").children("Turn On"),
 					]
 				: [
