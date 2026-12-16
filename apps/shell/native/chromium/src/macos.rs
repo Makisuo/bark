@@ -248,6 +248,10 @@ pub(super) fn release(id: i64, container: Container) {
     unsafe { bark_chromium_release(id, container.0) }
 }
 
+/// A browser kept for its downloads (`parked`) is already off screen: its container left the window as the
+/// shell let it go (`dispose` in `Pages.swift`).
+pub(super) fn hide_parked(_: &Container) {}
+
 /// Ends a browser by taking its view away, as its close asks (`do_close`).
 pub(super) fn teardown(container: Container) {
     // SAFETY: on the main thread, with a container Rust still holds.

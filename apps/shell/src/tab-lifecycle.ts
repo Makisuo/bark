@@ -60,6 +60,28 @@ export const awakeReasons = (signals: AwakeSignals): ReadonlyArray<AwakeReason> 
  */
 export const REFUSAL_BACKOFF = 10 * MINUTE
 
+/**
+ * What keeps a page awake only for so long: what the page says of itself (its own `onbeforeunload`, which
+ * a site can set and never clear) and its site's notification permission. Typed text, a call, capture, a
+ * device, Picture in Picture and what the browser itself sees always keep it.
+ */
+const SOFT_AWAKE: ReadonlySet<AwakeReason | "NoReply"> = new Set(["BeforeUnload", "Notifications"])
+
+/** How long a page kept awake by soft reasons alone (`SOFT_AWAKE`) may go unshown before they no longer hold. */
+export const SOFT_AWAKE_LIMIT = 4 * 60 * MINUTE
+
+/**
+ * The reasons that still keep a page awake: under memory pressure (`lifecyclePolicy`'s `pressed`), or once
+ * the page has gone unshown, so untouched, for `SOFT_AWAKE_LIMIT`, its soft reasons (`SOFT_AWAKE`) no longer
+ * do.
+ */
+export const holding = <R extends AwakeReason | "NoReply">(
+	reasons: ReadonlyArray<R>,
+	pressed: boolean,
+	unshownFor: number,
+): ReadonlyArray<R> =>
+	pressed || unshownFor >= SOFT_AWAKE_LIMIT ? reasons.filter((reason) => !SOFT_AWAKE.has(reason)) : reasons
+
 /** Live pages share one budget across profiles. Frozen pages still own their renderers. */
 export interface LifecycleTab {
 	readonly id: TabId
@@ -78,7 +100,7 @@ export interface LifecycleTab {
  * Default to a mid-sized machine if the host has no reading. Capacity sets the usual working set,
  * while low headroom shortens the grace period and raises the limit on work in one pass. Cap the
  * pressure thresholds in bytes so a large machine with several GiB available is left alone. Memory
- * pressure applies in every mode; the mode sets what happens without it: `Off` sleeps nothing, `Balanced`
+ * pressure applies in every mode (`pressed`); the mode sets what happens without it: `Off` sleeps nothing, `Balanced`
  * keeps about 1.5 pages per GiB for an hour or two, and `Maximum` keeps half as many for half an hour.
  */
 export const lifecyclePolicy = (memory?: SystemMemory, saver: MemorySaver = DEFAULT_MEMORY_SAVER) => {
@@ -88,20 +110,39 @@ export const lifecyclePolicy = (memory?: SystemMemory, saver: MemorySaver = DEFA
 	const headroom = available !== undefined && available >= 0 ? available : Infinity
 	const budget = Math.min(48, Math.max(6, Math.round((1.5 * total) / GIB)))
 	if (headroom <= Math.min(GIB, total * 0.05))
-		return { budget: Math.max(2, Math.floor(budget / 4)), grace: MINUTE, idle: 5 * MINUTE, limit: 6 }
+		return {
+			budget: Math.max(2, Math.floor(budget / 4)),
+			grace: MINUTE,
+			idle: 5 * MINUTE,
+			limit: 6,
+			pressed: true,
+		}
 	if (headroom <= Math.min(2 * GIB, total * 0.12))
-		return { budget: Math.floor(budget / 2), grace: 2 * MINUTE, idle: 20 * MINUTE, limit: 4 }
+		return {
+			budget: Math.floor(budget / 2),
+			grace: 2 * MINUTE,
+			idle: 20 * MINUTE,
+			limit: 4,
+			pressed: true,
+		}
 	return Match.value(saver).pipe(
-		Match.when("Off", () => ({ budget: Infinity, grace: 5 * MINUTE, idle: Infinity, limit: 2 })),
+		Match.when("Off", () => ({
+			budget: Infinity,
+			grace: 5 * MINUTE,
+			idle: Infinity,
+			limit: 2,
+			pressed: false,
+		})),
 		Match.when("Balanced", () => {
 			const idle = total <= 4 * GIB ? 30 : total >= 16 * GIB ? 120 : 60
-			return { budget, grace: 5 * MINUTE, idle: idle * MINUTE, limit: 2 }
+			return { budget, grace: 5 * MINUTE, idle: idle * MINUTE, limit: 2, pressed: false }
 		}),
 		Match.when("Maximum", () => ({
 			budget: Math.max(4, Math.floor(budget / 2)),
 			grace: 2 * MINUTE,
 			idle: 30 * MINUTE,
 			limit: 4,
+			pressed: false,
 		})),
 		Match.exhaustive,
 	)
@@ -132,7 +173,8 @@ export const sleepOrder = (tabs: ReadonlyArray<LifecycleTab>): ReadonlyArray<Lif
 /**
  * Sleep pages down to budget, heaviest and least recently shown first (`sleepOrder`), and those past their
  * idle deadline. A page inside the budget can freeze sooner on hosts that support it. Resuming protected
- * pages is urgent and never consumes the pass's reclamation allowance. A page that refused to sleep is
+ * pages is urgent and never consumes the pass's reclamation allowance. What a page says of itself gives way
+ * to memory pressure and to long disuse (`holding`). A page that refused to sleep is
  * left out until `REFUSAL_BACKOFF` has passed, and is not counted against the pass's limit.
  */
 export const planTabLifecycle = (
@@ -141,7 +183,7 @@ export const planTabLifecycle = (
 	memory?: SystemMemory,
 	saver: MemorySaver = DEFAULT_MEMORY_SAVER,
 ) => {
-	const { budget, grace, idle, limit } = lifecyclePolicy(memory, saver)
+	const { budget, grace, idle, limit, pressed } = lifecyclePolicy(memory, saver)
 	const sleep: Array<TabId> = []
 	const freeze: Array<TabId> = []
 	const resume: Array<TabId> = []
@@ -151,7 +193,7 @@ export const planTabLifecycle = (
 		if (tab.state === "Sleeping") continue
 		live++
 		if (tab.state === "Active") continue
-		if (tab.awake.length > 0) {
+		if (holding(tab.awake, pressed, now - tab.lastShown).length > 0) {
 			if (tab.state === "Frozen") resume.push(tab.id)
 		} else if (tab.refusedAt !== undefined && now - tab.refusedAt < REFUSAL_BACKOFF) continue
 		else if (now - tab.lastShown >= grace) eligible.push(tab)
@@ -166,7 +208,8 @@ export const planTabLifecycle = (
 
 /**
  * Why the page would not sleep, by its answer to `Page.inUse`: what it is in the middle of, or `NoReply`
- * for a page that did not answer (stuck, or its script failed), which is not slept either, as in Cra.
+ * for a page that did not answer in time (it is stuck), which is not slept either, as in Cra. A page that
+ * could not be asked (its renderer went, or its script failed) answers nothing, and may sleep.
  */
 export const refusal = (answer: ReadonlyArray<PageUse> | undefined): ReadonlyArray<PageUse | "NoReply"> =>
 	answer === undefined ? ["NoReply"] : answer

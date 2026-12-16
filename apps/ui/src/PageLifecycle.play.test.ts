@@ -47,7 +47,7 @@ const quittingHost = (answer: (box: MessageBox) => number) => {
 	}
 }
 
-it("sleeps an unseen tab but keeps one awake with a draft, a call, a device or notifications", () =>
+it("keeps a tab with a draft, a call or a device awake when short of memory, but not its own say or notifications", () =>
 	withBrowserPlay(
 		({ memory }, browser) =>
 			Effect.gen(function* () {
@@ -79,11 +79,51 @@ it("sleeps an unseen tab but keeps one awake with a draft, a call, a device or n
 				yield* publish
 				yield* TestClock.adjust("6 minutes")
 				yield* publishUntil("the idle tab to sleep", () => asleep(browser, idle!) === true)
-				for (const kept of [draft, call, device, chat, own])
-					expect(asleep(browser, kept!)).toBe(false)
+				// What a site says of itself gives way to memory pressure: an onbeforeunload set and never cleared
+				// would keep it awake for good.
+				yield* TestClock.adjust("2 minutes")
+				yield* publishUntil(
+					"the pages kept only by their own say to sleep",
+					() => asleep(browser, chat!) === true && asleep(browser, own!) === true,
+				)
+				for (const kept of [draft, call, device]) expect(asleep(browser, kept!)).toBe(false)
 			}),
 		"Memory",
 		{ desktop: short },
+	))
+
+/** A 4 GB Mac with room to spare, which sleeps a page unseen for half an hour (`lifecyclePolicy`). */
+const roomy = { memory: () => ({ total: 4 * 1024 ** 3, available: 3 * 1024 ** 3 }) }
+
+it("keeps a tab awake by its own onbeforeunload or notifications past its idle time when memory is ample", () =>
+	withBrowserPlay(
+		({ memory }, browser) =>
+			Effect.gen(function* () {
+				const [idle, chat, own] = yield* background(
+					browser,
+					"idle.example",
+					"chat.example",
+					"own.example",
+				)
+				memory.inUse.set(pageOf(browser, own!), ["BeforeUnload"])
+				browser.select(chat!)
+				yield* publish
+				browser.run(
+					ShellCommand.cases.SetSitePermission.make({
+						permission: "Notifications",
+						setting: "Allow",
+					}),
+				)
+				browser.openTab("https://front.example/", true, "Today")
+				yield* publish
+				yield* TestClock.adjust("31 minutes")
+				yield* publishUntil("the idle tab to sleep", () => asleep(browser, idle!) === true)
+				expect(asleep(browser, chat!)).toBe(false)
+				expect(asleep(browser, own!)).toBe(false)
+				// Four hours unseen, they no longer hold it (`holding`, in `tab-lifecycle.test.ts`).
+			}),
+		"Memory",
+		{ desktop: roomy },
 	))
 
 it("asks a page that would not sleep again only after ten minutes, and sleeps it once it is done", () =>
@@ -126,6 +166,22 @@ it("keeps a page that does not answer whether it is in use awake", () =>
 				expect(asleep(browser, stuck!)).toBe(false)
 				yield* TestClock.adjust("3 minutes")
 				yield* publishUntil("the page that answers to sleep", () => asleep(browser, stuck!) === true)
+			}),
+		"Memory",
+		{ desktop: short },
+	))
+
+it("sleeps a page whose script fails as it is asked, which has nothing to lose", () =>
+	withBrowserPlay(
+		({ memory }, browser) =>
+			Effect.gen(function* () {
+				const [broken] = yield* background(browser, "broken.example")
+				memory.inUse.set(pageOf(browser, broken!), "Fails")
+				yield* TestClock.adjust("6 minutes")
+				yield* publishUntil(
+					"the page whose script fails to sleep",
+					() => asleep(browser, broken!) === true,
+				)
 			}),
 		"Memory",
 		{ desktop: short },

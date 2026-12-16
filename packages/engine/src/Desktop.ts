@@ -155,9 +155,13 @@ export interface DesktopDefinition {
 	readonly resigned: Stream.Stream<void>
 	/**
 	 * Asked first as the app starts to quit, however it was asked to (⌘Q, the Dock, logging out): `false`
-	 * stops the quit before anything else hears of it. A quit on a signal does not ask.
+	 * stops the quit before anything else hears of it. `"Later"` holds it, as the host holds a logout's,
+	 * while the guard finishes on its own: it quits again (`quit`) or calls the quit off (`callOffQuit`).
+	 * A quit on a signal does not ask.
 	 */
-	readonly guardQuit: (guard: () => boolean) => void
+	readonly guardQuit: (guard: () => boolean | "Later") => void
+	/** A guard that answered `"Later"` stops the quit after all: the host, which waited, is told so. */
+	readonly callOffQuit: () => void
 	/** Called as the app starts to quit, before its windows close. */
 	readonly beforeQuit: (listener: () => void) => void
 	/** Called once the app's windows are closed and it is about to quit. */

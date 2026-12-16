@@ -76,6 +76,7 @@ import {
 	type OpenMenu,
 	Overlay,
 	type PaletteMode,
+	type PageUse,
 	type PermissionPrompt,
 	type EnginePrompt,
 	type EnginePromptAnswer,
@@ -334,7 +335,9 @@ import {
 import {
 	type AwakeReason,
 	awakeReasons,
+	holding,
 	type LifecycleTab,
+	lifecyclePolicy,
 	planTabLifecycle,
 	REFUSAL_BACKOFF,
 	refusal,
@@ -5621,13 +5624,23 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		/** What keeps a tab from the Archive: not what only keeps its page from sleeping for now (its load). */
 		const keepsFromArchive = (reason: AwakeReason) => reason !== "Loading" && reason !== "Waking"
 
+		/** What still holds the tab's page awake now: its soft reasons give way to pressure and disuse (`holding`). */
+		const holdsFor =
+			(open: OpenTab) =>
+			<R extends AwakeReason | "NoReply">(reasons: ReadonlyArray<R>) =>
+				holding(
+					reasons,
+					lifecyclePolicy(desktop.memory?.(), prefs.memorySaver).pressed,
+					clock.currentTimeMillisUnsafe() - open.lastShown,
+				)
+
 		/** The tabs whose page is being asked what it is in the middle of (`askToLetGo`). */
 		const askingToLetGo = new Set<TabId>()
 
 		/**
 		 * Asks the tab's page, just before it would sleep or go to the Archive, what it is in the middle of
 		 * (`Page.inUse`), as Cra asks: typed text, its own `onbeforeunload`, a call, capture, a device or
-		 * Picture in Picture. A page in the middle of any, or that does not answer, is kept and not asked again
+		 * Picture in Picture. A page in the middle of any, or that does not answer in time, is kept and not asked again
 		 * for a while (`REFUSAL_BACKOFF`); any other is let go (`then`), unless it came on screen, or started
 		 * to be in use as the browser knows it, while it answered.
 		 */
@@ -5638,17 +5651,21 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		) => {
 			const contents = live(open)
 			if (contents === undefined || askingToLetGo.has(open.id)) return
+			const holds = holdsFor(open)
 			const letGo = () => {
-				if (live(open) !== contents || isShown(open.id) || awakeOf(open, contents).some(keeps)) return
+				if (live(open) !== contents || isShown(open.id) || holds(awakeOf(open, contents)).some(keeps))
+					return
 				then()
 			}
 			if (contents.inUse === undefined) return letGo()
 			askingToLetGo.add(open.id)
 			void runFork(
 				contents.inUse.pipe(
+					// A page that cannot be asked (its renderer went, or its script failed) holds nothing to lose.
+					Effect.catchTag("ScriptFailed", () => Effect.succeed<ReadonlyArray<PageUse>>([])),
 					Effect.option,
 					Effect.map((answer) => {
-						if (refusal(Option.getOrUndefined(answer)).length === 0) return letGo()
+						if (holds(refusal(Option.getOrUndefined(answer))).length === 0) return letGo()
 						// A page that went meanwhile refused nothing.
 						if (live(open) === contents) open.refusedAt = clock.currentTimeMillisUnsafe()
 					}),
@@ -5780,7 +5797,9 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 					const refused = open.refusedAt !== null && now - open.refusedAt < REFUSAL_BACKOFF
 					// What only keeps a page from sleeping for now (its load) does not keep its tab from the Archive.
 					const busy =
-						refused || (contents !== undefined && awakeOf(open, contents).some(keepsFromArchive))
+						refused ||
+						(contents !== undefined &&
+							holdsFor(open)(awakeOf(open, contents)).some(keepsFromArchive))
 					const current = shown.has(id)
 					return archivable({ zone, current, busy, lastShown: open.lastShown }, after, now)
 						? [id]
@@ -7537,7 +7556,8 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 		desktop.guardQuit(guardDownloads)
 		desktop.guardQuit(guardPages)
 		window.guardClose(guardDownloads)
-		window.guardClose(guardPages)
+		// The window stays while its pages go; once they have, the quit closes it.
+		window.guardClose(() => guardPages() === true)
 		// A change saved on a delay is written before the browser quits.
 		desktop.beforeQuit(() => {
 			tabPersistence.flush()

@@ -104,12 +104,13 @@ export const makeQuit = Effect.fnUntraced(function* ({
 
 	/**
 	 * A quit, or the window closing, first lets each page run its `beforeunload` and `unload` (`letPagesGo`),
-	 * then quits again. A page whose "Leave site?" is answered Stay calls the quit off: Bark stays as it was,
-	 * and a later quit asks about downloads and pages again.
+	 * then quits again. Meanwhile the quit is held (`"Later"`), not refused: a logout or restart waits for it,
+	 * within the host's own limit. A page whose "Leave site?" is answered Stay calls the quit off
+	 * (`callOffQuit`): Bark stays as it was, and a later quit asks about downloads and pages again.
 	 */
-	const guardPages = () => {
+	const guardPages = (): boolean | "Later" => {
 		if (pagesWent || tearingDown() || !hasLivePages()) return true
-		if (lettingPagesGo) return false
+		if (lettingPagesGo) return "Later"
 		lettingPagesGo = true
 		// Pages that all went at once (none had anything to run) let this quit go on: a quit from within the
 		// guard would be a second one inside the first.
@@ -119,7 +120,9 @@ export const makeQuit = Effect.fnUntraced(function* ({
 			letPagesGo.pipe(
 				Effect.map((went) => {
 					if (!went) {
+						// Stay: the quit is off, and a host that held it (a logout) is told so.
 						quitWithDownloads = false
+						desktop.callOffQuit()
 						return
 					}
 					pagesWent = true
@@ -131,7 +134,7 @@ export const makeQuit = Effect.fnUntraced(function* ({
 			),
 		)
 		within = false
-		return wentNow
+		return wentNow || "Later"
 	}
 
 	/**

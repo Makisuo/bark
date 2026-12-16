@@ -121,6 +121,11 @@ pub(super) fn container() -> *mut c_void {
 pub(super) fn teardown(view: Container) {
     bark_desktop::hide(view.0 as usize)
 }
+/// Takes the view of a browser kept for its downloads (`parked`) off screen: it is not torn down, which
+/// would end the browser and its downloads with it.
+pub(super) fn hide_parked(view: &Container) {
+    bark_desktop::hide(view.0 as usize)
+}
 pub(super) fn release(id: i64, view: Container) {
     bark_desktop::remove(id, view.0 as usize)
 }

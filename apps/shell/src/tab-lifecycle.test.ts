@@ -5,10 +5,12 @@ import {
 	type AwakeSignals,
 	awakeReasons,
 	type LifecycleTab,
+	holding,
 	lifecyclePolicy,
 	planTabLifecycle,
 	REFUSAL_BACKOFF,
 	refusal,
+	SOFT_AWAKE_LIMIT,
 	sleepOrder,
 } from "./tab-lifecycle.ts"
 
@@ -141,9 +143,7 @@ describe("tab lifecycle", () => {
 		"Waking",
 		"Playing",
 		"DevTools",
-		"Notifications",
 		"Typed",
-		"BeforeUnload",
 		"Call",
 		"Capture",
 		"Device",
@@ -201,6 +201,23 @@ describe("tab lifecycle", () => {
 		// It does not use up the pass: the next two pages still go.
 		const many = [tab("refused", 600, { refusedAt }), tab("a", 600), tab("b", 600), tab("c", 600)]
 		expect(planTabLifecycle(many, now).sleep).toEqual(["a", "b"])
+	})
+
+	it("lets what a page says of itself give way to memory pressure and four hours unseen, never a call", () => {
+		const soft = ["BeforeUnload", "Notifications"] as const
+		expect(holding(soft, false, SOFT_AWAKE_LIMIT - 1)).toEqual(soft)
+		expect(holding(soft, false, SOFT_AWAKE_LIMIT)).toEqual([])
+		expect(holding(soft, true, 0)).toEqual([])
+		expect(holding(["Typed", "Call", "Capture", "NoReply", "BeforeUnload"], true, Infinity)).toEqual([
+			"Typed",
+			"Call",
+			"Capture",
+			"NoReply",
+		])
+		const critical = { total: 8 * gib, available: 0.25 * gib }
+		const chat = [tab("chat", 200, { awake: ["Notifications"] })]
+		expect(planTabLifecycle(chat, now).sleep).toEqual([])
+		expect(planTabLifecycle(chat, now, critical).sleep).toEqual(["chat"])
 	})
 
 	it("asks a page unseen for its idle time, and not a minute sooner", () => {

@@ -1383,6 +1383,88 @@ describe("A portable host's quit", () => {
 			yield* until(() => browser.state().tabs.length === 0)
 		})
 
+	/**
+	 * A host that holds its quits as a logout's (`AppHost.swift`) and answers "Leave this site?" with
+	 * `button`: what it was told, and what it was asked.
+	 */
+	const loggingOut = (button: number) => {
+		const { told, desktop } = routed()
+		const asked: Array<string> = []
+		const ask = (_: unknown, box: { readonly message: string }) =>
+			Effect.sync(() => {
+				asked.push(box.message)
+				return button
+			})
+		return { told, asked, desktop: { ...desktop, ask } }
+	}
+	/** The page of the tab on screen, which the memory engine numbers. */
+	const shownPage = (browser: Browser["Service"]) => Number(browser.contentsOf(browser.activeTabId()!)!.id)
+
+	// A logout held while pages unload, and refused only where the person says Stay: a refusal cancels it.
+	it("holds a logout while a live page unloads, and lets it go once, unasked", () => {
+		const host = loggingOut(1)
+		return withBrowser(
+			(browser, memory, _engine, _root, desktop) =>
+				Effect.gen(function* () {
+					yield* until(
+						() =>
+							browser.activeTabId() !== null &&
+							browser.contentsOf(browser.activeTabId()!) !== undefined,
+					)
+					const page = shownPage(browser)
+					desktop.quit()
+					yield* settled(host.told)
+					expect(host.told).toEqual(["true"])
+					expect(host.asked).toEqual([])
+					expect(memory.commands.some((cmd) => cmd.op === "tryClose" && cmd.id === page)).toBe(true)
+				}),
+			{ desktop: host.desktop },
+		)
+	})
+
+	it("lets a logout go once a page that asks is answered Leave", () => {
+		const host = loggingOut(0)
+		return withBrowser(
+			(browser, memory, _engine, _root, desktop) =>
+				Effect.gen(function* () {
+					yield* until(
+						() =>
+							browser.activeTabId() !== null &&
+							browser.contentsOf(browser.activeTabId()!) !== undefined,
+					)
+					memory.asking.add(shownPage(browser))
+					desktop.quit()
+					yield* settled(host.told)
+					expect(host.told).toEqual(["true"])
+					expect(host.asked).toEqual(["Leave this site?"])
+				}),
+			{ desktop: host.desktop },
+		)
+	})
+
+	it("refuses a logout only once a page that asks is answered Stay, and keeps the page", () => {
+		const host = loggingOut(1)
+		return withBrowser(
+			(browser, memory, _engine, _root, desktop) =>
+				Effect.gen(function* () {
+					yield* until(
+						() =>
+							browser.activeTabId() !== null &&
+							browser.contentsOf(browser.activeTabId()!) !== undefined,
+					)
+					const id = browser.activeTabId()!
+					memory.asking.add(shownPage(browser))
+					desktop.quit()
+					yield* until(() => host.told.length > 0)
+					yield* Effect.sleep(5)
+					expect(host.told).toEqual(["false"])
+					expect(host.asked).toEqual(["Leave this site?"])
+					expect(browser.contentsOf(id)?.isDestroyed()).toBe(false)
+				}),
+			{ desktop: host.desktop },
+		)
+	})
+
 	it("asks before quitting only where the host sends its quits here", async () => {
 		const lacks = (desktop?: ReturnType<typeof routed>["desktop"]) => {
 			let found: ReadonlyArray<string> = []

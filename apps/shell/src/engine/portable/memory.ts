@@ -29,10 +29,10 @@ export const memoryEngine = () => {
 	let delayed = false
 	/**
 	 * What each page answers the shell's question of what it is in the middle of (`IN_USE_PROBE`), as a
-	 * test sets it: names, or `Silent` for a page that never answers. A page not set is in the middle of
+	 * test sets it: names, `Silent` for a page that never answers, or `Fails` for one whose script fails. A page not set is in the middle of
 	 * nothing.
 	 */
-	const inUse = new Map<number, ReadonlyArray<string> | "Silent">()
+	const inUse = new Map<number, ReadonlyArray<string> | "Silent" | "Fails">()
 	/** The pages whose `beforeunload` asks to stay as they close, as a test sets them. */
 	const asking = new Set<number>()
 	/** The pages that ran their `unload` as they were let go (`dispose` with `unload`), in order. */
@@ -153,6 +153,8 @@ export const memoryEngine = () => {
 		request: (request) => {
 			if (request.op === "script" && request.code === IN_USE_PROBE) {
 				const answer = inUse.get(request.id) ?? []
+				if (answer === "Fails")
+					return Effect.fail(new RequestFailed({ cause: "The page's script failed" }))
 				return answer === "Silent" ? Effect.never : Effect.succeed(answer)
 			}
 			if (request.op === "script")

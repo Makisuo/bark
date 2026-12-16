@@ -65,6 +65,7 @@ const page = (top = true) => {
 		HTMLTextAreaElement,
 		HTMLSelectElement,
 		RTCPeerConnection,
+		webkitRTCPeerConnection: RTCPeerConnection,
 		MediaDevices,
 		USBDevice,
 		WeakRef,
@@ -159,6 +160,14 @@ describe("the page's activity, as the shell asks it before a tab sleeps", () => 
 		expect(tab.ask()).toEqual(["Call"])
 		call.connectionState = "closed"
 		expect(tab.ask()).toEqual([])
+	})
+
+	it("counts a call made by WebKit's old name, which stays the same class", () => {
+		const tab = page()
+		expect(runInContext("webkitRTCPeerConnection === RTCPeerConnection", tab.context)).toBe(true)
+		const call = tab.make<{ connectionState: string }>("webkitRTCPeerConnection")
+		call.connectionState = "connected"
+		expect(tab.ask()).toEqual(["Call"])
 	})
 
 	it("counts the camera or microphone while a track it gave is live", async () => {

@@ -88,6 +88,9 @@ interface HistoryEntry {
 
 export class ViewFailed extends Data.TaggedError("ViewFailed")<{ readonly cause: unknown }> {}
 export class ScriptFailed extends Data.TaggedError("ScriptFailed")<{ readonly cause: unknown }> {}
+
+/** The page did not answer in time: it is stuck, unlike one whose script failed (`ScriptFailed`). */
+export class PageSilent extends Data.TaggedError("PageSilent")<{}> {}
 export class CaptureFailed extends Data.TaggedError("CaptureFailed")<{ readonly cause: unknown }> {}
 export class SessionFailed extends Data.TaggedError("SessionFailed")<{ readonly cause: unknown }> {}
 export class ExtensionInstallFailed extends Data.TaggedError("ExtensionInstallFailed")<{
@@ -272,9 +275,10 @@ export interface Page {
 	readonly isAudible: () => boolean
 	/**
 	 * Asks the page what it is in the middle of that sleeping it would lose (`PageUse`), on hosts that run
-	 * the page's activity script (`activity-page.ts`). It fails when the page does not answer.
+	 * the page's activity script (`activity-page.ts`). It fails with `PageSilent` when the page does not answer
+	 * in time, and with `ScriptFailed` when it cannot be asked (its renderer is gone, or its script failed).
 	 */
-	readonly inUse?: Effect.Effect<ReadonlyArray<PageUse>, ScriptFailed>
+	readonly inUse?: Effect.Effect<ReadonlyArray<PageUse>, ScriptFailed | PageSilent>
 	/**
 	 * Answers the page's `Unresponsive`, on hosts that can: `Wait` gives it longer (and it is reported again
 	 * if it still hangs), `Kill` ends its renderer, which then goes as a crash does (`RendererGone`).

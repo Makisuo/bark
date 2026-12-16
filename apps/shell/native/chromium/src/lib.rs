@@ -1248,7 +1248,8 @@ fn dispose(id: i64, unload: bool) {
             }
             let parked = with(|state| state.parked.contains_key(&key)).unwrap_or(false);
             if parked {
-                // Its page goes, running its `unload`, and the browser stays for its downloads.
+                // Its page goes, running its `unload`, and the browser stays, out of sight, for its downloads.
+                hide_parked(&page.container);
                 if let Some(frame) = page.browser.main_frame() {
                     frame.load_url(Some(&CefString::from("about:blank")));
                 }

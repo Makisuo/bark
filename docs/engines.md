@@ -665,12 +665,17 @@ assumes.
 `Page.inUse` asks the page itself, through a probe the [media script](../apps/shell/src/engine/activity-page.ts)
 installs in the main frame, which of the uses in `PageUse` it has: typed text (trusted input and change
 events on the field that still holds a changed value), its own `onbeforeunload` (a listener added with
-`addEventListener` does not count, as in Chrome's discard rules), a connected `RTCPeerConnection`, live
+`addEventListener` does not count, as in Chrome's discard rules), a connected `RTCPeerConnection` (made by
+that name or `webkitRTCPeerConnection`), live
 capture tracks, an open device, or Picture in Picture. The shell adds what it knows itself (driven,
 closing, loading, playing, developer tools, notification permission) to make each tab's `awake`
-reasons. `planTabLifecycle` never sleeps a tab with reasons and resumes a frozen one. A probe that says
-in use, fails or takes longer than two seconds is a refusal (`refusal`), which `refusedAt` holds off for
-`REFUSAL_BACKOFF` (ten minutes); showing the tab clears it.
+reasons. `planTabLifecycle` never sleeps a tab with reasons and resumes a frozen one. Its own
+`onbeforeunload` and notification permission, which a site can set and never clear, give way under memory
+pressure and once the tab has gone unshown for four hours (`holding`, `SOFT_AWAKE_LIMIT`); typed text,
+calls, capture and what the browser sees never do. A probe that says in use or takes longer than two
+seconds (`PageSilent`) is a refusal (`refusal`), which `refusedAt` holds off for `REFUSAL_BACKOFF` (ten
+minutes); showing the tab clears it. A probe that fails (`ScriptFailed`: the renderer went, or the script
+threw) answers nothing in use, and the page may sleep.
 
 `Page.close` takes how to close: `"Now"` drops the page, `"Unload"` runs its unload handlers first (and
 answers any leave question Leave), and `"Ask"` runs `beforeunload` and lets the page ask
@@ -681,11 +686,14 @@ page asks and `Close` when the page agrees, and the shell answers `leave`. Chrom
 sheet. A page that does not close within five seconds of `dispose` with `unload` is closed by force.
 The shell gives the page three seconds after the user's answer. Quit runs the same path for every live
 page (`letPagesGo` in [`quit.ts`](../apps/shell/src/quit.ts)) after the downloads question, and waits
-for a tab that was already closing; answering Stay to any page calls the quit off. A page that closes
+for a tab that was already closing; answering Stay to any page calls the quit off. Meanwhile the page
+guard answers the quit `"Later"` (`Desktop.guardQuit`), so a quit the host holds (a logout, a restart or
+the Dock's Quit, held for at most five seconds in `AppHost.swift`) stays held: it is answered yes once the
+pages are gone, and no only when a page asked and the user chose Stay (`Desktop.callOffQuit`). A page that closes
 while its question waits has the question withdrawn (`Leave` ends with the page).
 
 A CEF browser that is downloading a file when its tab closes is parked: it loads `about:blank`, stays out
-of the window, and closes when the download ends or Bark quits, so the download keeps reporting progress
+of the window (its view hidden, not torn down, which would end the browser), and closes when the download ends or Bark quits, so the download keeps reporting progress
 and its file is renamed from `.part` when it completes.
 
 CEF reports a renderer that stops responding through `on_render_process_unresponsive`. The host emits

@@ -31,6 +31,8 @@ declare global {
 		readonly HIDDevice?: DeviceClass
 		readonly SerialPort?: DeviceClass
 		readonly BluetoothRemoteGATTServer?: DeviceClass
+		/** WebKit's and Chromium's old name for `RTCPeerConnection`. */
+		webkitRTCPeerConnection?: typeof RTCPeerConnection
 	}
 }
 
@@ -96,15 +98,24 @@ export const installActivity = () => () => {
 	 * leaves it so, as a muted call is still a call.
 	 */
 	const calls = watched<RTCPeerConnection>()
-	const Connection = window.RTCPeerConnection
-	if (typeof Connection === "function")
-		window.RTCPeerConnection = new Proxy(Connection, {
-			construct: (target, args: ConstructorParameters<typeof RTCPeerConnection>, newTarget) => {
-				const connection: RTCPeerConnection = Reflect.construct(target, args, newTarget)
-				calls.add(connection)
-				return connection
-			},
-		})
+	// Older call code makes its connection by WebKit's old name, which is the same class: both are watched,
+	// and stay the same class.
+	const watching = new Map<typeof RTCPeerConnection, typeof RTCPeerConnection>()
+	for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection"] as const) {
+		const Connection = window[name]
+		if (typeof Connection !== "function") continue
+		const watcher =
+			watching.get(Connection) ??
+			new Proxy(Connection, {
+				construct: (target, args: ConstructorParameters<typeof RTCPeerConnection>, newTarget) => {
+					const connection: RTCPeerConnection = Reflect.construct(target, args, newTarget)
+					calls.add(connection)
+					return connection
+				},
+			})
+		watching.set(Connection, watcher)
+		window[name] = watcher
+	}
 	const calling = () =>
 		calls.some(
 			(connection) =>

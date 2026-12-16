@@ -11,6 +11,7 @@ import {
 	type PageHandlers,
 	type PageHistory,
 	PageId,
+	PageSilent,
 	type PageMessage,
 	ScriptFailed,
 	type View,
@@ -348,7 +349,7 @@ export const makeView = (
 		inUse: Effect.suspend(() => run(IN_USE_PROBE)).pipe(
 			Effect.timeoutOrElse({
 				duration: PROBE_TIMEOUT,
-				orElse: () => Effect.fail(new ScriptFailed({ cause: "The page did not answer" })),
+				orElse: () => Effect.fail(new PageSilent()),
 			}),
 			Effect.flatMap((answer) =>
 				Option.match(decodeUses(answer), {
