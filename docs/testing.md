@@ -1,8 +1,8 @@
 # Keeping fixes fixed
 
-Three checks keep a regression from reaching people a second time. They are Bark's versions of the ones
-[Cra](https://github.com/VictorKildahl/cra) runs: a lock on the tests that prove a fix, a table of every
-way a page reaches its browser, and invariants that every trial run must still meet at its end.
+Three checks keep a regression from reaching people a second time: a lock on the tests that prove a fix,
+a table of every way a page reaches its browser, and invariants that every trial run must still meet at
+its end.
 [CONTRIBUTING.md](../CONTRIBUTING.md#rules-for-tests) has the rules the tests follow.
 
 ## Promises
@@ -34,7 +34,7 @@ comments and whitespace left out. [`scripts/promises.ts`](../scripts/promises.ts
 
 When a fix's behaviour is meant to change, run `bun run check:promises --update`, and say in the commit
 which issue's behaviour changes and why. Without the lock, a fix's test can be rewritten to match a
-regression and every suite stays green. Cra's #155 came back to its reporter that way.
+regression and every suite stays green, and the bug comes back to the person who reported it.
 
 ## Page features
 
@@ -81,8 +81,8 @@ It reads the code, not the run: that a test really drives the callback it names 
 
 `bun scripts/page-features.ts --list` prints every callback the engines implement.
 
-The trial checks in [`trial/features.ts`](../apps/shell/src/engine/trial/features.ts) cover what Cra's
-users found broken and Bark's trial did not check yet:
+The trial checks in [`trial/features.ts`](../apps/shell/src/engine/trial/features.ts) cover what pages
+ask of a browser that people often find broken, and Bark's trial did not check yet:
 
 - `checkFileUpload` chooses a file for an `<input type=file>` as agent control does
   (`DOM.setFileInputFiles`). The page reads it and uploads it to the check site in a form.

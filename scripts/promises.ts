@@ -20,7 +20,7 @@
  *
  * Regenerate only when the promise itself changes, and say in the commit which issue's behaviour changes
  * and why. Without the lock, a fix's test can be rewritten to match a regression and every suite stays
- * green (Cra's #155, rewritten in its 0.1.30, came back to its reporter).
+ * green, and the bug comes back to the person who reported it.
  */
 import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"

@@ -15,7 +15,7 @@ chromium	FindHandler.on_find_result	trial checkPages	hidden	Find in page: its co
 chromium	FocusHandler.on_got_focus	trial checkPageKeys	hidden	a page taking the keyboard from a click
 chromium	JsdialogHandler.on_before_unload_dialog	gap: a tab's close disposes its page at once (portable view.ts drops close's askFirst), so the dialog never shows; checkLeavePage checks only that the page's handler runs and its tab goes	-	"Leave this page?" before a page that asks (beforeunload) is closed
 chromium	JsdialogHandler.on_jsdialog	trial checkPages; trial checkAgent	hidden	alert, confirm and prompt, as a sheet over the window
-chromium	JsdialogHandler.on_reset_dialog_state	gap: no check navigates or closes a page while its dialog shows (Cra's dialog-closed-frame-gone)	-	a page's dialogs dropped as it goes
+chromium	JsdialogHandler.on_reset_dialog_state	gap: no check navigates or closes a page while its dialog shows	-	a page's dialogs dropped as it goes
 chromium	KeyboardHandler.on_pre_key_event	gap: Linux and Windows only, where no trial check types a key yet; macOS takes keys in AppKit (checkPageKeys)	-	a key before the page sees it: Bark's shortcuts
 chromium	LifeSpanHandler.do_close	trial checkLeavePage; smoke "Popup was a window that kept its opener, told it, and closed from script"	hidden	a tab or a popup closing, window.close()
 chromium	LifeSpanHandler.on_after_created	smoke "The window drew the tab in front, a tab made behind and the one switched back to"	hidden	a page made, in front or behind
@@ -33,7 +33,7 @@ chromium	RequestHandler.on_before_browse	trial checkPages; trial checkCookieSync
 chromium	RequestHandler.on_certificate_error	unit apps/shell/src/engine/hybrid.test.ts::asks about an untrusted certificate in either engine, and answers each once on its own line	unit	a site whose certificate is not trusted: Bark asks before going on
 chromium	RequestHandler.on_open_urlfrom_tab	trial checkPages	visible	⌘-click and ⇧⌘-click on a link: a tab behind or in front
 chromium	RequestHandler.on_render_process_terminated	unit apps/shell/src/engine/portable/platform.test.ts::queues work until ready, handles crashes, and never resurrects a closed page	unit	a page's process crashed or was killed: Bark's problem page
-chromium	RequestHandler.on_render_process_unresponsive	gap: not implemented; a page whose script never ends shows nothing (Cra's page-hung)	-	"Page Unresponsive"
+chromium	RequestHandler.on_render_process_unresponsive	gap: not implemented; a page whose script never ends shows nothing	-	"Page Unresponsive"
 chromium	PrintHandler.on_print_dialog	gap: not implemented; window.print() opens CEF's own panel, which needs a visible window and a person	-	window.print()
 chromium	ContextMenuHandler.run_context_menu	gap: not implemented; a page's right click is Chromium's own menu with Bark's items (PageMenu)	-	a right click in a page
 chromium	AudioHandler.on_audio_stream_started	n/a: not implemented; an AudioHandler takes the sound from the speakers; Bark hears media elements instead (docs/rune-chromium.md)	-	Web Audio and media playing

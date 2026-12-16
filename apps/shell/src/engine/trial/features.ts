@@ -1,6 +1,6 @@
 /**
- * What a page asks of its browser that Cra found broken in its own runs and Bark's trial did not yet
- * check (`tests/page-features.tsv`): a file input's upload, the camera, notifications, and a page that
+ * What a page asks of its browser that browsers often get wrong and Bark's trial did not yet check
+ * (`tests/page-features.tsv`): a file input's upload, the camera, notifications, and a page that
  * asks before it is left. Each runs on the check site's page in either engine, headless or hidden as in a
  * shown one, and leaves the window as it found it.
  */
