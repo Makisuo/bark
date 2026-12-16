@@ -17,7 +17,7 @@
  * (`BARK_RUNE_INPUT=offscreen`, the default); `BARK_RUNE_INPUT=appkit` sends it through AppKit instead,
  * as events made in the process, which a headless window takes too.
  */
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { Option, Schema } from "effect"
 import { homedir, tmpdir } from "node:os"
@@ -27,6 +27,17 @@ import type { Readable } from "node:stream"
 import { serveCheck } from "./check.ts"
 import { writeElectronFixture } from "./electron-fixture.ts"
 import { writeExtensionFixture } from "./extension-fixture.ts"
+import {
+	type Budgets,
+	descendants,
+	faultLines,
+	judge,
+	type Observed,
+	readBudgets,
+	readProcesses,
+	type Stalls,
+	withoutSpareRenderer,
+} from "./invariants.ts"
 
 /** An engine's run, by its tag. */
 type Engine = string
@@ -54,10 +65,13 @@ const stop = () => {
 }
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, stop)
 
-/** Each line a run writes, marked with its engine. */
-const mark = (from: Readable | null, engine: Engine, to: NodeJS.WriteStream) => {
+/** Each line a run writes, marked with its engine, and kept in `lines`. */
+const mark = (from: Readable | null, engine: Engine, to: NodeJS.WriteStream, lines: Array<string>) => {
 	if (!from) return
-	createInterface({ input: from }).on("line", (line) => to.write(`[${engine}] ${line}\n`))
+	createInterface({ input: from }).on("line", (line) => {
+		lines.push(line)
+		to.write(`[${engine}] ${line}\n`)
+	})
 }
 
 /** Where macOS writes a crashed process's report. */
@@ -106,6 +120,54 @@ const crashReportsSince = (since: number, root: number | undefined) => {
 	return [...found]
 }
 
+/** The scenario invariants' budgets (`invariants.ts`), `BARK_TRIAL_*` in the environment. */
+const budgets: Budgets = readBudgets(process.env)
+
+/**
+ * Lines with `error` in them that say nothing is wrong, each with why. Chromium logs these itself on every
+ * run; anything else of Chromium's, and any line of Bark's, fails the run.
+ */
+const KNOWN_LINES: ReadonlyArray<RegExp> = [
+	// The sandbox asks to be a background process, which a bundled app's helper may not be.
+	/:ERROR:sandbox\/mac\/system_services\.cc\(?\d*\)?:?\d*\] SetApplicationIsDaemon/,
+	// Chromium lowering a background helper's priority, which macOS refuses a process it did not launch.
+	/:ERROR:base\/process\/process_mac\.cc\(?\d*\)?:?\d*\] task_policy_set TASK_(CATEGORY|SUPPRESSION)_POLICY/,
+	// Chrome's in-product help, which CEF's browser never initialises.
+	/:ERROR:chrome\/browser\/ui\/views\/user_education\/.*IPH will not be shown/,
+]
+
+/**
+ * Chromium's services a page starts and Chromium keeps for the next, not for the page: they are left out of
+ * the helpers counted, each with why.
+ */
+const LASTING_HELPERS: ReadonlyArray<RegExp> = [
+	// Started by the first page that plays sound, and kept for the browser's life.
+	/ utility audio\.mojom\.AudioService$/,
+	// Started by the first page that asks for a camera, and kept for the next.
+	/ utility video_capture\.mojom\.VideoCaptureService$/,
+]
+
+/** Bark's helper processes: every process the run's process started, and theirs. */
+const helpersOf = (pid: number | undefined) =>
+	pid === undefined
+		? []
+		: descendants(
+				readProcesses(
+					execFileSync("/bin/ps", ["-A", "-o", "pid=,ppid=,args="], {
+						encoding: "utf8",
+						// Every process's whole command line: far past the default 1 MB on a busy Mac.
+						maxBuffer: 64 * 1024 * 1024,
+					}),
+				),
+				pid,
+			)
+
+// BOUNDARY: what the run reports of its stalls, over its IPC channel.
+const isChecked = (value: unknown): value is { readonly checked: Readonly<Record<string, Stalls>> } =>
+	typeof value === "object" && value !== null && "checked" in value && typeof value.checked === "object"
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
 /** One smoke run: whether it passed. */
 const run = async (engine: Engine) => {
 	const address = await serveCheck(true)
@@ -119,6 +181,7 @@ const run = async (engine: Engine) => {
 	console.log(`[${engine}] Starting Bark Rune`)
 	// The shell as it ships, compiled ahead of time (`scripts/rune.ts`), with a channel for the check site.
 	const shell = join(import.meta.dirname, process.platform === "win32" ? "smoke-main.exe" : "smoke-main")
+	const started = Date.now()
 	const child = spawn(shell, [], {
 		stdio: ["pipe", "pipe", "pipe", "ipc"],
 		env: {
@@ -138,37 +201,108 @@ const run = async (engine: Engine) => {
 		},
 	})
 	children.add(child)
-	mark(child.stdout, engine, process.stdout)
-	mark(child.stderr, engine, process.stderr)
+	const lines: Array<string> = []
+	mark(child.stdout, engine, process.stdout, lines)
+	mark(child.stderr, engine, process.stderr, lines)
+	const closed = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
+		child.once("close", (code, signal) => resolve({ code, signal })),
+	)
+	let exited = false
+	void closed.then(() => {
+		exited = true
+	})
+	const countHelpers = () =>
+		helpersOf(child.pid)
+			.map((each) => each.name)
+			.filter((name) => !LASTING_HELPERS.some((lasting) => lasting.test(name)))
 	let ready = false
-	// BOUNDARY: accept a readiness signal from the browser process.
+	let helpersBefore: ReadonlyArray<string> | undefined
+	let checked: Readonly<Record<string, Stalls>> | undefined
+	let ended: (() => void) | undefined
+	const end = new Promise<void>((resolve) => {
+		ended = resolve
+	})
+	// BOUNDARY: accept a readiness signal, and the checks' start and end, from the browser process.
 	child.on("message", (value: unknown) => {
-		if (value !== "ready" || ready) return
-		ready = true
-		child.send(address)
+		if (value === "ready" && !ready) {
+			ready = true
+			child.send(address)
+		} else if (value === "checking") helpersBefore = countHelpers()
+		else if (isChecked(value)) {
+			checked = value.checked
+			ended?.()
+		}
 	})
 	child.on("error", (error) => console.error(`[${engine}] Bark Rune`, error))
-	const started = Date.now()
-	const code = await new Promise<number | null>((resolve) => child.once("close", resolve))
-	children.delete(child)
-	rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
-	// A fuzz run passes only if no process of Bark's crashed meanwhile, a helper of Chromium's included,
-	// which may go without stopping the run.
-	const crashes = fuzzing ? crashReportsSince(started, child.pid) : []
-	if (crashes.length > 0) {
-		console.error(`[${engine}] Crash reports were written during the run:`, crashes.join(", "))
+	// A fuzz run (`fuzz.ts`) has no checks to end: it passes if it quits by itself with nothing crashed.
+	if (fuzzing) {
+		const { code } = await closed
+		children.delete(child)
+		rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+		// A helper of Chromium's may crash without stopping the run.
+		const crashes = crashReportsSince(started, child.pid)
+		if (crashes.length > 0) {
+			console.error(`[${engine}] Crash reports were written during the run:`, crashes.join(", "))
+			return false
+		}
+		if (code === 0 || stopping) return code === 0
+		console.error(`[${engine}] Bark Rune stopped unexpectedly`)
 		return false
 	}
-	if (code === 0 || stopping) return code === 0
-	console.error(`[${engine}] Bark Rune stopped unexpectedly`)
-	return false
+	// The checks end, or the run goes first.
+	await Promise.race([end, closed])
+	const aliveAtEnd = checked !== undefined && !exited
+	let helpers: Observed["helpers"]
+	let quitMs: number | undefined
+	if (aliveAtEnd) {
+		// The checks' tabs are closed: their helpers have this long to go.
+		await sleep(budgets.helpersSettleMs)
+		const after = countHelpers()
+		helpers =
+			helpersBefore === undefined
+				? undefined
+				: { before: helpersBefore, after: withoutSpareRenderer(helpersBefore, after) }
+		const asked = performance.now()
+		child.send("quit")
+		const quit = await Promise.race([closed.then(() => true), sleep(budgets.quitMs).then(() => false)])
+		if (quit) quitMs = Math.round(performance.now() - asked)
+		else child.kill("SIGKILL")
+	}
+	const exit = await closed
+	children.delete(child)
+	rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+	if (stopping) return false
+	if (!aliveAtEnd) {
+		console.error(`[${engine}] Bark Rune stopped unexpectedly`)
+		return false
+	}
+	const observed: Observed = {
+		aliveAtEnd,
+		crashReports: crashReportsSince(started, child.pid),
+		faults: faultLines(lines, KNOWN_LINES),
+		stalls: checked ?? {},
+		helpers,
+		quitMs,
+		exit,
+	}
+	const { failures, said } = judge(observed, budgets)
+	const stalls = Object.entries(observed.stalls)
+		.map(([thread, each]) => `${thread} ${each.longestMs} ms at most, ${each.noticed} over 250 ms`)
+		.join("; ")
+	console.log(
+		`[${engine}] Invariants: stalls ${stalls}; helpers ${helpers?.before.length} then ${helpers?.after.length};` +
+			(quitMs === undefined ? " no quit in time" : ` quit in ${quitMs} ms`),
+	)
+	for (const each of said) console.log(`[${engine}] Over budget (reported only): ${each}`)
+	for (const each of failures) console.error(`[${engine}] Invariant broken: ${each}`)
+	return failures.length === 0
 }
 
 /** A fuzz run's minutes (`fuzz.ts`), on top of the first launch each engine's run makes. */
 const fuzzMinutes = Number(process.env.BARK_FUZZ_MINUTES ?? 0) || 0
 const fuzzing = process.env.BARK_FUZZ_SEED !== undefined
 // Each engine runs every check in about a minute here and up to three on a release runner, slower than the PR's.
-const limit = (150_000 + fuzzMinutes * 60_000) * engines.length
+const limit = (150_000 + fuzzMinutes * 60_000 + budgets.helpersSettleMs + budgets.quitMs) * engines.length
 setTimeout(() => {
 	console.error("Engine trial timed out")
 	stop()

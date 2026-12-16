@@ -3,6 +3,7 @@ import { Effect } from "effect"
 import { Browser } from "../../browser.ts"
 import { headless } from "../../env.ts"
 import { webAddress } from "../../web-address.ts"
+import type { Stalls } from "./invariants.ts"
 
 export const smoke = process.env.BARK_TRIAL_SMOKE === "1"
 
@@ -31,4 +32,30 @@ export const acceptPages = (initialUrl?: string) =>
 			() => Effect.sync(() => process.off("message", receive)),
 		)
 		process.send?.("ready")
+	})
+
+/** What a smoke run tells its launcher of its stalls once its checks end (`invariants.ts`). */
+export interface Checked {
+	readonly checked: Readonly<Record<string, Stalls>>
+}
+
+/** Tells the launcher the checks start: it counts Bark's helper processes as they are now. */
+export const reportChecking = Effect.sync(() => process.send?.("checking"))
+
+/**
+ * Tells the launcher the checks ended, with their tabs closed, and how the run's threads stalled; then
+ * waits for it to count Bark's helpers and say to quit (`launcher.ts`).
+ */
+export const reportChecked = (stalls: Checked["checked"]): Effect.Effect<void> =>
+	Effect.callback<void>((resume) => {
+		// BOUNDARY: the launcher says only "quit" here.
+		const quit = (value: unknown) => {
+			if (value === "quit") resume(Effect.void)
+		}
+		process.on("message", quit)
+		const checked: Checked = { checked: stalls }
+		process.send?.(checked)
+		// Run without a launcher: nothing will say to quit.
+		if (!process.send) resume(Effect.void)
+		return Effect.sync(() => process.off("message", quit))
 	})

@@ -22,6 +22,11 @@ jobs:
               run: bun install --frozen-lockfile
             - name: Browser, renderer and engine boundaries
               run: bun run check:engine
+            # Tests that prove a shipped fix are unchanged, or changed on purpose (docs/testing.md).
+            - name: Promises
+              run: bun run check:promises
+            - name: Page features
+              run: bun run check:page-features
             - name: Type check
               run: bun run typecheck
             - name: Format

@@ -137,6 +137,7 @@ describe("withoutTab", () => {
 		expect(after.activeTabId).toBeNull()
 	})
 
+	// promise: crash-closed-tab-twice
 	it("changes nothing when the tab is already gone, so closing twice is harmless", () => {
 		const once = withoutTab(order, TabId.make("b"), TabId.make("b"))
 		const twice = withoutTab(once.order, once.activeTabId, TabId.make("b"))

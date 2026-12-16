@@ -83,6 +83,21 @@ function engine() { return "userAgentData" in navigator ? "Chromium" : "WebKit" 
 </script>`,
 } as const
 
+/** Where the check site takes a form's file (`checkFileUpload`), and answers with its name and content. */
+export const CHECK_UPLOAD = "/upload"
+
+/**
+ * Where a page tells the check site something as it goes (`navigator.sendBeacon`, `checkLeavePage`): a
+ * POST records its query, and a GET answers with every query recorded, a line each.
+ */
+export const CHECK_BEACON = "/beacon"
+
+/** The name and content of the first file a multipart form carries, or nothing. */
+const formFile = (body: string) => {
+	const match = /filename="([^"]*)"\r\n(?:[^\r\n]+\r\n)*\r\n([\s\S]*?)\r\n--/.exec(body)
+	return match ? `${match[1]}\n${match[2]}` : ""
+}
+
 const html = (text: string) => text.replace(/[&<>"]/g, (each) => `&#${each.charCodeAt(0)};`)
 
 /** Answers one of the cookie pages, or says it is none. */
@@ -117,7 +132,30 @@ const cookiePage = (url: URL, cookies: string, response: ServerResponse): boolea
 // preview can run outside the checkout, with no server left after the trial exits.
 export const serveCheck = (smoke: boolean) => {
 	const page = readFileSync(join(import.meta.dirname, "check.html"))
+	const beacons: Array<string> = []
 	const server = createServer((request, response) => {
+		const url = new URL(request.url ?? "/", "http://check/")
+		if (url.pathname === CHECK_UPLOAD && request.method === "POST") {
+			const chunks: Array<Buffer> = []
+			request.on("data", (chunk: Buffer) => chunks.push(chunk))
+			request.on("end", () => {
+				response.writeHead(200, {
+					"Content-Type": "text/plain; charset=utf-8",
+					"Cache-Control": "no-store",
+				})
+				response.end(formFile(Buffer.concat(chunks).toString("utf8")))
+			})
+			return
+		}
+		if (url.pathname === CHECK_BEACON) {
+			if (request.method === "POST") beacons.push(url.search.slice(1))
+			response.writeHead(200, {
+				"Content-Type": "text/plain; charset=utf-8",
+				"Cache-Control": "no-store",
+			})
+			response.end(request.method === "POST" ? "" : beacons.join("\n"))
+			return
+		}
 		if (
 			request.url?.startsWith("/cookie/") &&
 			cookiePage(new URL(request.url, "http://check/"), request.headers.cookie ?? "", response)

@@ -266,6 +266,7 @@ describe("paletteSections", () => {
 		expect(titled("", "History")).toEqual([])
 	})
 
+	// promise: feedback#1
 	it("finds the best pages of a full history as each letter is typed", () => {
 		const full: Array<HistoryEntry> = Array.from({ length: 1000 }, (_, at) => ({
 			url: `https://example.com/page/${at}`,

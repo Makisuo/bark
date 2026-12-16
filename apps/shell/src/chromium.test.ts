@@ -63,6 +63,7 @@ describe("parseBookmarks", () => {
 })
 
 describe("bookmarksOfFiles", () => {
+	// promise: feedback#2
 	it("brings the account's bookmarks into the same folders as the local ones", () => {
 		const { bookmarks, unreadable } = bookmarksOfFiles(
 			[fixture("Bookmarks.linux.json"), fixture("AccountBookmarks.json")],

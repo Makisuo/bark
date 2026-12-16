@@ -41,8 +41,10 @@ import type { ChromeTransportDefinition } from "../engine/portable/transport.ts"
 import { openMenuLink } from "../menu-link.ts"
 import { NativeBridge } from "./NativeBridge.ts"
 import { RunePlatform } from "./Platform.ts"
-import { acceptPages, smoke } from "../engine/trial/window.ts"
+import { acceptPages, reportChecked, reportChecking, smoke } from "../engine/trial/window.ts"
 import { headless } from "../env.ts"
+import { checkFileUpload, checkLeavePage, checkPermissionPrompts } from "../engine/trial/features.ts"
+import { watchStalls } from "../engine/trial/invariants.ts"
 import { checkAgent } from "../engine/trial/agent.ts"
 import { checkDownloads } from "../engine/trial/downloads.ts"
 import { fuzzHost } from "../engine/trial/fuzz.ts"
@@ -628,6 +630,13 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 						fuzzing,
 					)
 				}
+				// From here every check runs against the scenario's invariants (`invariants.ts`): the launcher
+				// counts Bark's helpers now, and both main threads are watched for stalls until the checks end.
+				yield* reportChecking
+				const shellStalls = yield* watchStalls(Effect.void)
+				const nativeStalls = yield* watchStalls(
+					ask({ op: "testDrawn", id: windowId, page: 0 }).pipe(Effect.ignore),
+				)
 				yield* checkDownloads(page)
 				yield* checkAgent(page)
 				// A press on a page needs the window ordered in, which a headless one is, clear; a hidden one
@@ -659,6 +668,10 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 						write(JSON.stringify({ op: "testClick", id: target.id, x, y, ...pressedIn(target) })),
 					typeKey,
 				)
+				// What a page asks of its browser beyond the checks above, after the keys, whose page has the keyboard from its own click (`tests/page-features.tsv`).
+				yield* checkFileUpload(page)
+				yield* checkPermissionPrompts(page)
+				yield* checkLeavePage(page)
 				yield* checkScrolledDraw(page)
 				yield* checkElectronSignIns(page)
 				// With both engines in the window, the cookies they share through the profile's store.
@@ -1174,6 +1187,21 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 				yield* completed(4)
 				browser.run({ _tag: "RemoveMod", ...focus })
 				console.log("Detached native mod window updated shared state")
+				// The checks' tabs close, leaving the one the run started with, for the launcher to see Bark's
+				// helpers go back to as many as then.
+				const kept =
+					browser.state().tabs.find((tab) => tab.id === id) ??
+					browser.state().tabs.find((tab) => tab.url === page.url())
+				for (const tab of browser.state().tabs)
+					if (tab.id !== kept?.id) browser.run(ShellCommand.cases.CloseTab.make({ id: tab.id }))
+				// A pinned tab stays listed once closed, asleep: its page is what goes.
+				yield* wait(() => browser.state().tabs.every((tab) => tab.id === kept?.id || tab.asleep))
+				yield* shellStalls.stop
+				yield* nativeStalls.stop
+				yield* reportChecked({
+					"shell's main thread": yield* shellStalls.read,
+					"native main thread": yield* nativeStalls.read,
+				})
 			}
 		}).pipe(
 			// What fails once the browser is up is reported as its own errors are (`telemetry.ts`).

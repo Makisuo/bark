@@ -50,6 +50,7 @@ describe("scanHomes", () => {
 		expect(profiles).toEqual([{ name: "Person 1", bookmarks: 2, bookmarksProblem: null, history: true }])
 	})
 
+	// promise: feedback#2
 	it("counts the bookmarks Chrome keeps in the signed-in account (AccountBookmarks), not only the local ones", async () => {
 		const profiles = await scanLinuxHome({
 			"Local State": LINUX_LOCAL_STATE,

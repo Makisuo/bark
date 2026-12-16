@@ -26,6 +26,8 @@ Found a security problem? Don't open an issue: report it privately, as [SECURITY
     bun run format:check
     bun run test:once
     bun run knip
+    bun run check:promises
+    bun run check:page-features
     ```
 
 4. Keep a pull request to one change, and say in it what it changes for someone using Bark and how you tried
@@ -68,6 +70,30 @@ that interaction on changes. Press `r` to rerun manually or `q` to quit. The com
 - For AppKit event routing and native page behavior, extend the Rune smoke run
   ([`rune/Rune.ts`](apps/shell/src/rune/Rune.ts) and [`engine/trial`](apps/shell/src/engine/trial)). Run
   `bun run test:rune:native` on macOS. It uses a disposable profile.
+
+## Rules for tests
+
+[Keeping fixes fixed](docs/testing.md) explains the checks behind these rules.
+
+- **Every bug fix ships with a test, written first and seen failing.** Write the test before the fix and run
+  it against the code as it was. A test that never failed may not test the bug. Say in the pull request that
+  you saw it fail.
+- **Tag the test that proves a closed issue's fix** with `// promise: #12` (an issue on bark-releases),
+  `feedback#2`, `bark#70`, or `crash-a-few-words` for a crash fixed without an issue. Then run
+  `bun run check:promises --update`. From then on the test can't change without the lock changing too. When
+  it must change, regenerate the lock and say in the commit which issue's behaviour changes and why.
+- **No sleeps or wall-clock time in decisions.** Code that decides by time takes Effect's `Clock`, or a
+  clock it is given, and its tests move a `TestClock`, as `planTabLifecycle` and `trial/invariants.ts` do. A
+  test waits for the state it needs, never for a while. Only an outside process the test can't see into may
+  be polled, as the trial polls a page.
+- **Every importer gets made-up test data in the other browser's format.** An importer for Arc, Chrome,
+  Safari or Firefox is tested against fixtures written in that browser's own shape, never a real profile:
+  see `apps/shell/src/fixtures`.
+- **Flaky tests are fixed or deleted, never retried.** A test that passes only sometimes is waiting on time.
+  Inject the clock, or wait for the state, or remove it. Don't add retries, longer timeouts or `.skip`.
+- **A new way a page reaches its browser gets a row.** A new CEF handler callback or WebKit delegate method
+  needs a row in `tests/page-features.tsv` naming its test, or `gap:` or `n/a:` with why. `bun run
+  check:page-features` fails without one.
 
 ## License
 
