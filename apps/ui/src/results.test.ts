@@ -541,6 +541,30 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 		expect(titled("History")).toBeUndefined()
 	})
 
+	it("keeps two untitled tabs on a site whose pages share titles apart", () => {
+		const a = tab("4", "", "https://github.com/org/repo-a")
+		const b = tab("5", "", "https://github.com/org/repo-b")
+		const sections = paletteSections({ ...browser, tabs: [...tabs, a, b] }, [], "repo")
+		const open = sections.find((each) => each.title === "Open Tabs")?.items
+		expect(open?.map((item) => (item._tag === "SwitchTab" ? item.tab.id : ""))).toEqual(["4", "5"])
+	})
+
+	it("lists another open tab on the active tab's page", () => {
+		const copy = tab("4", "Effect UI", "https://github.com/Effect-TS/ui")
+		const sections = paletteSections({ ...browser, tabs: [...tabs, copy] }, [], "effect ui")
+		const open = sections.find((each) => each.title === "Open Tabs")?.items
+		expect(open?.map((item) => (item._tag === "SwitchTab" ? item.tab.id : ""))).toEqual(["4"])
+	})
+
+	it("gives a tab restored at launch and not seen since no recency lift", () => {
+		const unseen = { ...tab("4", "Guide", "https://a.example/guide"), lastShown: 0 }
+		const never = tab("5", "Guide", "https://b.example/guide")
+		const state = { ...browser, tabs: [...tabs, never, unseen] }
+		const sections = paletteSections(state, [], "guide", null, { now: 1_000, scope: null, keywords: [] })
+		const open = sections.find((each) => each.title === "Open Tabs")?.items
+		expect(open?.map((item) => (item._tag === "SwitchTab" ? item.tab.id : ""))).toEqual(["5", "4"])
+	})
+
 	it("lets a page visited lately outrank an equal match visited long ago", () => {
 		const now = 30 * 86_400_000
 		const history: Array<HistoryEntry> = [

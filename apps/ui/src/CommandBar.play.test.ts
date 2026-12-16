@@ -294,3 +294,19 @@ it("takes Tab for the history's completion when it completes to a site that isn'
 			yield* play.expect(field).toHaveValue("yogaworks.example")
 		}),
 	))
+
+it("leaves Shift-Tab to the page: it neither narrows nor takes the completion", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			yield* shell.state(browser())
+			yield* shell.history([
+				{ url: "https://yogaworks.example/", title: "Yoga", favicon: null, lastVisit: 9, visits: 30 },
+			])
+			yield* play.type(field, "yo")
+			yield* play.keydown(field, "Tab", { shift: true })
+			yield* play.expectIgnored()
+			yield* play.expect(pill("YouTube")).toBeAbsent()
+			yield* play.expect(field).toHaveValue("yo")
+		}),
+	))

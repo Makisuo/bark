@@ -270,9 +270,9 @@ const UNSCOPED: PaletteContext = { now: null, scope: null, keywords: [] }
 const pageScore = (text: string, page: { readonly title: string; readonly url: string }) =>
 	best(fuzzyScore(text, page.title === "" ? page.url : page.title), fuzzyScore(text, bareUrl(page.url)))
 
-/** How long ago `at` was, or `null` without a clock or a time. */
+/** How long ago `at` was, or `null` without a clock or a time; 0 is a tab not seen since launch. */
 const ageOf = (now: number | null, at: number | undefined) =>
-	now === null || at === undefined ? null : Math.max(0, now - at)
+	now === null || at === undefined || at === 0 ? null : Math.max(0, now - at)
 
 /** Actions that only open the palette it is already in: Arc's Actions scope leaves them out. */
 const REOPENS_THE_PALETTE: ReadonlySet<ActionId> = new Set(["NewTab", "OpenLocation"])
@@ -390,13 +390,14 @@ export const paletteSections = (
 	const rows = [
 		// The active tab, which is not listed, keeps its page from the Archive and the history but gives
 		// way to another open tab on it, which is.
+		// Pages are matched on their own titles: an untitled tab's address or a name the user gave is no title.
 		...open.map((tab) => ({
-			keys: dedupeKeys(tab.url, titleOf(tab)),
+			keys: dedupeKeys(tab.url, tab.title),
 			score: lifted(pageScore(text, { title: titleOf(tab), url: tab.url }), tab.lastShown) ?? -Infinity,
 			priority: offered.has(tab.id) ? 3 : 2,
 		})),
 		...archive.map((tab) => ({
-			keys: dedupeKeys(tab.url, titleOf(tab)),
+			keys: dedupeKeys(tab.url, tab.title),
 			score: pageScore(text, { title: titleOf(tab), url: tab.url }) ?? -Infinity,
 			priority: 1,
 		})),

@@ -218,6 +218,7 @@ const sectionsCache = new WeakMap<
 	BrowserState,
 	{
 		query: string
+		now: number
 		completing: boolean
 		history: History
 		scope: PaletteScope | null
@@ -232,6 +233,7 @@ const resultsOf = (model: PaletteModel) => {
 	const cached = sectionsCache.get(shown)
 	if (
 		cached?.query === model.query &&
+		cached.now === model.now &&
 		cached.completing === model.completing &&
 		cached.history === model.history &&
 		cached.scope === model.scope
@@ -251,6 +253,7 @@ const resultsOf = (model: PaletteModel) => {
 	})
 	const results = {
 		query: model.query,
+		now: model.now,
 		completing: model.completing,
 		history: model.history,
 		scope: model.scope,
