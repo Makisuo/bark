@@ -4296,18 +4296,44 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 
 		/**
 		 * Pause All Media (not in Arc): pauses what plays in every tab Bark has loaded, in every
-		 * profile, through the page's own pause where it has one. It pauses and never plays: nothing resumes
-		 * later, sleeping tabs are not woken to be paused, and no tab is selected. The toast says how many.
+		 * profile, and in the Little Arcs and Peek, through the page's own pause where it has one and in every
+		 * frame of it. It pauses and never plays: nothing resumes later, sleeping tabs are not woken to be
+		 * paused, and no tab is selected. The toast counts the pages that had something to pause: a game's Web
+		 * Audio has nothing a pause reaches.
 		 */
 		const pauseAllMedia = () => {
-			const playing = [...tabs.values()].filter((open) => {
+			const pageOf = (view: View) => (view.page.isDestroyed() ? undefined : view.page)
+			const reported = [...tabs.values()].flatMap((open) => {
 				const contents = live(open)
-				return (
-					contents !== undefined && isPlaying({ audible: contents.isAudible(), media: open.media })
-				)
+				return contents !== undefined &&
+					isPlaying({ audible: contents.isAudible(), media: open.media })
+					? [{ contents, media: open.media }]
+					: []
 			})
-			for (const open of playing) controlMedia(open.id, "Pause")
-			showToast("PausedMedia", { count: playing.length })
+			const loose = [
+				...[...littleArcs.values()].map((little) => pageOf(little.view)),
+				peek === null ? undefined : pageOf(peek.view),
+			].flatMap((contents) =>
+				contents !== undefined && contents.isAudible() ? [{ contents, media: null }] : [],
+			)
+			void runFork(
+				Effect.forEach(
+					[...reported, ...loose],
+					({ contents, media }) => {
+						contents.freezing?.resume()
+						// The page's own pause, or its script's, which reaches media out of the document too.
+						contents.send(Channel.mediaAction, "Pause")
+						return pauseMedia(contents).pipe(
+							Effect.map((inFrames) => inFrames || media?.playing === true),
+						)
+					},
+					{ concurrency: "unbounded" },
+				).pipe(
+					Effect.map((paused) =>
+						showToast("PausedMedia", { count: paused.filter(Boolean).length }),
+					),
+				),
+			)
 		}
 
 		/** The media player's progress bar and skips: through the page's `seekto` handler, or on its media. */
@@ -7609,8 +7635,15 @@ export class Browser extends Context.Service<Browser>()("bark/Browser", {
 			const said = report.value
 			// A frame with nothing to say any more (its document went) leaves the tab's report.
 			if (!said.lasting && !said.pictureInPicture) open.frameMedia.delete(said.frame)
-			else if (open.frameMedia.has(said.frame) || open.frameMedia.size < 16)
+			else {
+				// The latest frames, a few at most: a frame says only what changed, so a newcomer is not dropped.
+				open.frameMedia.delete(said.frame)
 				open.frameMedia.set(said.frame, said)
+				for (const oldest of open.frameMedia.keys()) {
+					if (open.frameMedia.size <= 16) break
+					open.frameMedia.delete(oldest)
+				}
+			}
 			publish()
 		})
 		// The Picture in Picture player's back-to-tab button, from any frame of the tab (`media-page.ts`):

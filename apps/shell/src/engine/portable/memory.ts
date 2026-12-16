@@ -19,6 +19,9 @@ interface Carried {
  * Deterministic peer of the portable host. No DOM, network, or native processes. Its downloads are real
  * files, of the bytes a test names, written as far as the test says.
  */
+/** A script the shell runs in a page (`Request`'s `script`). */
+type PageScript = Extract<Parameters<Transport["request"]>[0], { op: "script" }>
+
 export const memoryEngine = () => {
 	const commands: Command[] = []
 	const messages = new Set<(command: Extract<Command, { op: "message" }>) => void>()
@@ -40,6 +43,10 @@ export const memoryEngine = () => {
 	let leaves = 0
 	/** Each "Leave site?" waiting for its answer, by serial, with the page it is of. */
 	const leaving = new Map<number, number>()
+	/** The scripts the shell ran in pages, in order: Picture in Picture's and the player's (`media.ts`). */
+	const scripts: Array<PageScript> = []
+	/** What a page's script gives back, where a test says; without one, the engine has no JavaScript. */
+	let runScript: ((script: PageScript) => unknown) | undefined
 	const emit = (event: Event) => {
 		for (const listener of listeners) listener(event)
 	}
@@ -157,8 +164,13 @@ export const memoryEngine = () => {
 					return Effect.fail(new RequestFailed({ cause: "The page's script failed" }))
 				return answer === "Silent" ? Effect.never : Effect.succeed(answer)
 			}
-			if (request.op === "script")
-				return Effect.fail(new RequestFailed({ cause: "No JavaScript runtime in the memory engine" }))
+			if (request.op === "script") {
+				scripts.push(request)
+				const answer = runScript
+				return answer === undefined
+					? Effect.fail(new RequestFailed({ cause: "No JavaScript runtime in the memory engine" }))
+					: Effect.sync(() => answer(request))
+			}
 			if (request.op === "cookies") return Effect.succeed(jars.get(request.profile) ?? [])
 			// No extensions in memory: none listed, and none loads.
 			if (request.op === "extensions")
@@ -230,6 +242,11 @@ export const memoryEngine = () => {
 		unloaded,
 		delayViews: () => {
 			delayed = true
+		},
+		scripts,
+		/** Answers the pages' scripts with `answer` from now on, as a page with a JavaScript runtime would. */
+		answerScripts: (answer: (script: PageScript) => unknown) => {
+			runScript = answer
 		},
 	}
 }

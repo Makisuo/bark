@@ -34,9 +34,12 @@ isolated in a process of its own, says nothing, as it is heard nothing on Chromi
 comes from the same script), so such an embed makes no player there.
 
 **Pause All Media**, in the command bar and the View menu, pauses what plays in every tab Bark has loaded,
-in every profile, through the page's own pause where it has one (Arc has none). It pauses
-and never plays: nothing resumes later, sleeping tabs are not woken to be paused, and no tab is selected.
-A toast says how many tabs it paused, or that nothing is playing.
+in every profile, and in the Little Arcs and Peek, through the page's own pause where it has one and in
+every frame of the page (Arc has none). It pauses and never plays: nothing resumes later,
+sleeping tabs are not woken to be paused, and no tab is selected. A toast says how many pages it paused,
+counting only those with something a pause reaches (a game's Web Audio has none), or that nothing is
+playing. A song keeps its player however many short sounds the page plays after it: the page forgets
+sounds past the last 16 it played, the short ones first.
 
 Protected video uses DRM. Chromium pages play Widevine (`EngineCapabilities.widevine`): CEF ships no CDM,
 so `bark-chromium` lets Chromium's component updater fetch Google's Widevine CDM, and nothing else, into

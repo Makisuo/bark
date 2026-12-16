@@ -339,6 +339,35 @@ describe("The media page script", () => {
 		expect(posts.at(-1)).toMatchObject(["media", { lasting: true }])
 	})
 
+	it("keeps a song still playing a player past the chimes played after it", async () => {
+		const { posts, audio } = page()
+		const song = audio()
+		song.duration = 180
+		await song.play()
+		for (let n = 0; n < 16; n++) {
+			const chime = audio()
+			chime.duration = 1
+			chime.isConnected = false
+			await chime.play()
+			chime.pause()
+		}
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["media", { lasting: true, playing: true }])
+	})
+
+	it("weighs a frame's element afresh when it loads a chime after a song", async () => {
+		const { posts, audio } = page(false)
+		const sound = audio()
+		sound.duration = 200
+		await sound.play()
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["frameMedia", { lasting: true }])
+		sound.pause()
+		sound.emit("emptied")
+		await settle()
+		expect(posts.at(-1)).toMatchObject(["frameMedia", { lasting: false }])
+	})
+
 	it("weighs an element afresh when it loads a chime after a song", async () => {
 		const { posts, audio } = page()
 		const sound = audio()

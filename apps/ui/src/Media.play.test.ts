@@ -44,6 +44,7 @@ it("makes no player for a chat's chime or Web Audio, and one for a song left pla
 		Effect.gen(function* () {
 			const chat = browser.openTab("https://chat.example/", false, "Today")
 			const game = browser.openTab("https://game.example/", false, "Today")
+			const arcade = browser.openTab("https://arcade.example/", false, "Today")
 			const music = browser.openTab("https://music.example/", false, "Today")
 			browser.openTab("https://work.example/", true, "Today")
 			yield* publish
@@ -127,17 +128,35 @@ it("drops the player of a page whose renderer crashed", () =>
 		}),
 	))
 
-// Cra's Pause All Media (`MediaPause.swift`, #438): every tab that plays, in every profile, and a toast.
-it("pauses every tab that plays from the command bar, and says how many", () =>
+// Pause All Media: every page that plays, in every profile, and a toast.
+it("pauses every page that plays from the command bar, a Little Arc's too, and counts what it paused", () =>
 	withBrowserPlay(({ app, play, memory }, browser) =>
 		Effect.gen(function* () {
 			const radio = browser.openTab("https://radio.example/", false, "Today")
 			const film = browser.openTab("https://film.example/", false, "Today")
+			const article = browser.openTab("https://news.example/", false, "Today")
+			const game = browser.openTab("https://game.example/", false, "Today")
+			const arcade = browser.openTab("https://arcade.example/", false, "Today")
 			const quiet = browser.openTab("https://quiet.example/", false, "Today")
 			browser.openTab("https://work.example/", true, "Today")
 			yield* publish
+			browser.run({ _tag: "ShowPrivacyPolicy" })
+			yield* publish
+			const little = memory.commands.findLast((each) => each.op === "navigate")?.id
+			if (little === undefined) throw new Error("No Little Arc page")
 			const radioPage = pageOf(browser, radio)
 			const filmPage = pageOf(browser, film)
+			const articlePage = pageOf(browser, article)
+			const gamePage = pageOf(browser, game)
+			// Pages answer the pause in their frames: the article's embedded player and the Little Arc's
+			// video pause; a game's Web Audio has no media element to pause.
+			memory.answerScripts(({ id, code }) =>
+				code.includes("bark.paused") &&
+				!code.includes(".play(") &&
+				(id === articlePage || id === little)
+					? "Paused"
+					: "None",
+			)
 			memory.emit({ _tag: "Audio", id: radioPage, audible: true })
 			memory.emit({
 				_tag: "Message",
@@ -145,9 +164,19 @@ it("pauses every tab that plays from the command bar, and says how many", () =>
 				channel: Channel.media,
 				payload: report("Live", { canPause: true }),
 			})
-			// A page with no pause handler of its own: its media elements are paused for it.
+			// A page with no pause handler of its own: its script pauses its media elements.
 			memory.emit({ _tag: "Audio", id: filmPage, audible: true })
 			memory.emit({ _tag: "Message", id: filmPage, channel: Channel.media, payload: report("Film") })
+			memory.emit({ _tag: "Audio", id: articlePage, audible: true })
+			memory.emit({
+				_tag: "Message",
+				id: articlePage,
+				channel: Channel.frameMedia,
+				payload: { frame: "player", lasting: true, pictureInPicture: false },
+			})
+			memory.emit({ _tag: "Audio", id: gamePage, audible: true })
+			memory.emit({ _tag: "Audio", id: pageOf(browser, arcade), audible: true })
+			memory.emit({ _tag: "Audio", id: little, audible: true })
 			yield* publish
 			yield* app.click(HtmlLocator.role("button", { name: "New Tab" }))
 			yield* publish
@@ -156,15 +185,23 @@ it("pauses every tab that plays from the command bar, and says how many", () =>
 			yield* publish
 			yield* play.keydown(field, "Enter")
 			yield* publish
-			const paused = memory.commands.filter((each) => each.op === "mediaAction")
+			const paused = memory.commands.flatMap((each) => (each.op === "mediaAction" ? [each.id] : []))
 			expect(paused).toEqual([
-				{ op: "mediaAction", id: radioPage, value: "pause" },
-				{ op: "mediaAction", id: filmPage, value: "pause" },
+				radioPage,
+				filmPage,
+				articlePage,
+				gamePage,
+				pageOf(browser, arcade),
+				little,
 			])
-			expect(paused.some((each) => each.id === pageOf(browser, quiet))).toBe(false)
-			// The toast rises once the command bar has gone.
+			expect(paused).not.toContain(pageOf(browser, quiet))
+			// Frames are paused too, even where the page has its own pause.
+			const inFrames = (id: number) =>
+				memory.scripts.some((each) => each.id === id && each.code.includes("bark.paused"))
+			expect(inFrames(radioPage)).toBe(true)
+			// The toast rises once the command bar has gone, counting what had something to pause.
 			yield* TestClock.adjust(PALETTE_EXIT_MS)
 			yield* publish
-			yield* play.expect(Locator.text("Paused 2 Tabs")).toExist()
+			yield* play.expect(Locator.text("Paused 4 Tabs")).toExist()
 		}),
 	))
