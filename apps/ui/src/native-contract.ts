@@ -12,6 +12,7 @@
 export const NativeClass = {
 	address: "address",
 	addressButton: "address-button",
+	addressPalette: "address-palette",
 	app: "app",
 	appMenu: "app-menu",
 	arcScrim: "arc-scrim",
@@ -22,6 +23,7 @@ export const NativeClass = {
 	barkMenuRow: "bark-menu-row",
 	bucket: "bucket",
 	close: "close",
+	commandPalette: "command-palette",
 	content: "content",
 	copied: "copied",
 	dark: "dark",

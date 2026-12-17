@@ -384,6 +384,9 @@ const nameScore: (text: string, item: Command) => number | null = (text, item) =
 /** An extension's row, as Arc words it. */
 export const extensionTitle = (extension: Extension): string => `Extension: ${extension.name}`
 
+// The empty bar offers the tabs a person is most likely to return to: awake ones in Today first.
+const tabPriority = (tab: Tab) => (tab.asleep ? 2 : 0) + (tab.zone === "Today" ? 0 : 1)
+
 export const paletteSections = (
 	browser: BrowserState,
 	history: History,
@@ -410,6 +413,25 @@ export const paletteSections = (
 	if (context.scope !== null) {
 		return scopedSections(text, context.scope, others, actions, extensions, context.memory)
 	}
+	const current = browser.tabs.find((tab) => tab.id === browser.activeTabId)
+	const editing = paletteModeOf(browser) === "CurrentTab" && !!current && text === current.url
+	if (editing || (text === "" && paletteModeOf(browser) === "NewTab")) {
+		const recent = others.toSorted((a, b) => tabPriority(a) - tabPriority(b)).slice(0, editing ? 3 : 4)
+		const feedback = actions.find(({ action }) => action.id === "SendFeedback")
+		return [
+			...section("Go to", editing ? [PaletteItem.Go({ input: text, url: text })] : []),
+			...section(
+				"Open Tabs",
+				recent.map((tab) => PaletteItem.SwitchTab({ tab })),
+			),
+			...section(
+				"Suggestions",
+				feedback
+					? [PaletteItem.RunAction({ action: feedback.action, title: "Contact the Team" })]
+					: [],
+			),
+		]
+	}
 	const suggestions = [
 		...section(
 			"Open Tabs",
@@ -421,7 +443,6 @@ export const paletteSections = (
 		),
 	]
 	if (text === "") return suggestions
-	const current = browser.tabs.find((tab) => tab.id === browser.activeTabId)
 	// Cmd+L starts on the active tab's own address: until it is edited, the suggestions follow it.
 	if (text === current?.url) {
 		return [{ title: "Go to", items: [PaletteItem.Go({ input: text, url: text })] }, ...suggestions]

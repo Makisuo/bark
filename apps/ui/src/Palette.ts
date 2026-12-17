@@ -52,7 +52,7 @@ import {
 	warmHistory,
 } from "./results.ts"
 import { offeredScope, PaletteScope, scopeHint, scopeName } from "./palette-scope.ts"
-import { send, SendShellCommand } from "./SendShellCommand.ts"
+import { runAction, send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
 import { activeTab, displayAddress, titleOf } from "./tabs.ts"
 import {
@@ -94,6 +94,7 @@ const PaletteMessage = UiSchema.TaggedEnum({
 	HoveredResult: { index: Schema.Int, at: Point },
 	ClickedResult: { index: Schema.Int },
 	PressedOutside: {},
+	ClickedShortcuts: {},
 	BackMod: {},
 	DetachMod: {},
 	CompletedWaitForExit: {},
@@ -977,6 +978,7 @@ export const PaletteNoDeps = PaletteDef.make({
 				),
 			)
 		},
+		ClickedShortcuts: ($) => (isOpen($.model) ? $.run(runAction("ShowShortcuts")) : $.model),
 		PressedOutside: ($) => {
 			if (isOpen($.model)) return $.run(closeOverlay)
 			// A press while it fades is meant for the page: the exit ends now, so the next one lands.
@@ -1030,6 +1032,12 @@ export const PaletteNoDeps = PaletteDef.make({
 		const browser = shownOf(model)
 		const open = isOpen(model)
 		const route = hasOverlay(browser, "Palette") ? browser.overlay.mod : undefined
+		const address =
+			browser !== null &&
+			!route &&
+			browser.addressBar === "Sidebar" &&
+			browser.sidebarVisible &&
+			paletteModeOf(browser) === "CurrentTab"
 		const completion = open && !route ? completionOf(model) : null
 		return h.div
 			.class(NativeClass.paletteLayer, open ? "open" : model.leaving !== null && NativeClass.leaving)
@@ -1039,7 +1047,11 @@ export const PaletteNoDeps = PaletteDef.make({
 						.class(NativeClass.paletteBackdrop)
 						.on("pointerdown", PaletteMessage.PressedOutside()),
 					h.div
-						.class(NativeClass.palette)
+						.class(
+							NativeClass.palette,
+							!route && NativeClass.commandPalette,
+							address && NativeClass.addressPalette,
+						)
 						.attrs({ role: "dialog", "aria-label": "Command Bar" })
 						.attr("inert", open ? undefined : "")
 						.children(
@@ -1047,6 +1059,15 @@ export const PaletteNoDeps = PaletteDef.make({
 								? CommandView(h, browser, route, open)
 								: [
 										Field(h, model, browser, completion),
+										h.button
+											.class("palette-info")
+											.attrs({
+												type: "button",
+												"aria-label": "Keyboard Shortcuts",
+												title: "Keyboard Shortcuts",
+											})
+											.on("click", PaletteMessage.ClickedShortcuts())
+											.children(Icon(h, "info")),
 										open &&
 											!model.query &&
 											model.scope === null &&

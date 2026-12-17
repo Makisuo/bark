@@ -6,6 +6,7 @@
 pub mod cls {
     pub const ADDRESS: &str = "address";
     pub const ADDRESS_BUTTON: &str = "address-button";
+    pub const ADDRESS_PALETTE: &str = "address-palette";
     pub const APP: &str = "app";
     pub const APP_MENU: &str = "app-menu";
     pub const ARC_SCRIM: &str = "arc-scrim";
@@ -16,6 +17,7 @@ pub mod cls {
     pub const BARK_MENU_ROW: &str = "bark-menu-row";
     pub const BUCKET: &str = "bucket";
     pub const CLOSE: &str = "close";
+    pub const COMMAND_PALETTE: &str = "command-palette";
     pub const CONTENT: &str = "content";
     pub const COPIED: &str = "copied";
     pub const DARK: &str = "dark";

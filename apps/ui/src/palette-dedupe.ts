@@ -31,13 +31,46 @@ const parse = (url: string): URL | null => {
 	}
 }
 
-/** The address rows are compared by: its host lowercased and without `www.`, its path without a trailing slash. */
+/**
+ * The fields Google adds to a search's address to say where it came from. Two searches that differ only by
+ * them are one search; accounts (`authuser`), modes (`udm`) and filters (`tbs`) keep them apart.
+ */
+const GOOGLE_ATTRIBUTION: ReadonlyArray<string> = [
+	"source",
+	"sourceid",
+	"client",
+	"ei",
+	"ved",
+	"oq",
+	"gs_lcrp",
+	"sclient",
+	"sca_esv",
+	"gs_lp",
+	"iflsig",
+	"uact",
+	"gs_lcp",
+]
+
+/** A Google search's query without its attribution fields, in a fixed order; any other query as it is. */
+const comparableSearch = (host: string, parsed: URL): string => {
+	if (host !== "google.com" || parsed.pathname !== "/search" || !parsed.searchParams.get("q"))
+		return parsed.search
+	const params = new URLSearchParams(parsed.searchParams)
+	for (const key of GOOGLE_ATTRIBUTION) params.delete(key)
+	params.sort()
+	return "?" + params.toString()
+}
+
+/**
+ * The address rows are compared by: its host lowercased and without `www.`, its path without a trailing
+ * slash, and its query, less the fields a Google search adds to say where it came from.
+ */
 export const comparableUrl = (url: string): string => {
 	const parsed = parse(url)
 	if (parsed === null || parsed.host === "") return url
 	const host = parsed.host.toLowerCase().replace(/^www\./, "")
 	const path = parsed.pathname.endsWith("/") ? parsed.pathname.slice(0, -1) : parsed.pathname
-	return `${parsed.protocol}//${host}${path}${parsed.search}${parsed.hash}`
+	return `${parsed.protocol}//${host}${path}${comparableSearch(host, parsed)}${parsed.hash}`
 }
 
 /** The keys a row is matched to others by: its page, and on a site in the list its host and title too. */

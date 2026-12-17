@@ -2,6 +2,7 @@ import type { BrowserState } from "@bark/protocol"
 import { sheetStyle } from "./Sheets.ts"
 import { pageStyle } from "./SettingsPages.ts"
 import { popoverStyle } from "./Popovers.ts"
+import { commandBarStyle } from "./CommandBar.ts"
 import { cardStyle } from "./Cards.ts"
 import { folderPreviewStyle } from "./FolderPreview.ts"
 import { settingsStyle } from "./Settings.ts"
@@ -66,7 +67,16 @@ group("palette-keys", { ...row, gap: 3 })
 group("palette-scope-hint", { ...row, gap: 6, foreground: "muted", size: 13 })
 group("palette-scope-pill", { ...row, height: 24, inset: [0, 8, 0, 8], radius: 6, size: 13, weight: 600 })
 // The plus menu, from the `.new-menu-*` rules: always dark, whatever the theme's scheme.
-group("new-menu-row", { ...row, gap: 12, height: 38, inset: [0, 10, 0, 10], radius: 9, weight: 600 })
+const NEW_MENU_ROW = 32
+group("new-menu-row", {
+	...row,
+	gap: 8,
+	height: NEW_MENU_ROW,
+	inset: [0, 7, 0, 7],
+	radius: 7,
+	weight: 500,
+	tracking: -0.13,
+})
 group("new-menu-shortcut", { ...row, gap: 3, weight: 500 })
 group("mod-titlebar", row)
 
@@ -141,6 +151,7 @@ function partStyle(n: Node, a: Attributes, size: Size, state: BrowserState | nul
 	cascade(PARTS, partOf(n, size, state, true), a)
 	const plain = partOf(n, size, state, false)
 	cascade(PALETTE, plain, a)
+	commandBarStyle(n, a, w, h)
 	cascade(NEW_MENU, plain, a)
 }
 
@@ -277,15 +288,22 @@ const PARTS: ReadonlyArray<Rule<PanelPart, Attributes>> = [
 		const overlay = state?.overlay
 		const anchor = overlay && "anchor" in overlay ? overlay.anchor : null
 		const middle = anchor ? anchor.x + anchor.width / 2 : 0
-		const height = 12 + n.children.reduce((sum, c) => sum + (c.tag === "hr" ? 11 : 38), 0)
-		const left = Math.max(8, Math.min(middle + 22 - NEW_MENU_WIDTH, w - NEW_MENU_WIDTH - 8))
-		const top = (anchor?.y ?? h) - 12 - height
-		style(a, { width: NEW_MENU_WIDTH, height, radius: 14, padding: 6, gap: 0, shadow: "new-menu" })
+		const rows = n.children.find((child) => child.has("new-menu-scroll"))?.children ?? []
+		const content = 12 + rows.reduce((sum, c) => sum + (c.tag === "hr" ? 11 : NEW_MENU_ROW), 0)
+		// Kept 8 inside the window: a short window scrolls the rows rather than cutting them off.
+		const bottom = Math.min(h - 8, anchor?.y ?? h) - 12
+		const height = Math.max(1, Math.min(content, bottom - 8))
+		const width = Math.max(1, Math.min(NEW_MENU_WIDTH, w - 16))
+		const left = Math.max(8, Math.min(middle + 22 - width, w - width - 8))
+		const top = Math.max(8, bottom - height)
+		// The arrow stays clear of the rounded corners.
+		const arrow = Math.max(18, Math.min(width - 18, middle - left))
+		style(a, { width, height, radius: 14, padding: 6, gap: 0, shadow: "new-menu" })
 		Object.assign(a, { panel: "1", fill: "new-menu", color: NEW_MENU_TEXT })
 		at(a, left, top)
 		// A 12 point square on its corner, 5 below the card, over the plus.
-		a.arrow = numberRow("arrow", [middle - left - 6, height - 7])
-		pivot(a, middle, top + height + 8)
+		a.arrow = numberRow("arrow", [arrow - 6, height - 7])
+		pivot(a, left + arrow, top + height + 8)
 	}),
 	part("input[role=combobox]", { navigate: "1" }),
 	// The palette's own field takes ⌃J/K/N/P (`fields.rs`), and Tab while it offers a scope to narrow to,
@@ -411,6 +429,9 @@ const NEW_MENU: ReadonlyArray<Rule<PanelPart, Attributes>> = [
 		Object.assign(a, nativeStyle({ height: 1, margin: [5, 10, 5, 10] }, false), { fill: "#ffffff1f" }),
 	),
 	part(".new-menu-shortcut", { color: NEW_MENU_TEXT + "e6" }),
+	// The rows scroll when the window is too short for all of them.
+	part(".new-menu-scroll", { scroll: "1", shrink: "1" }),
+	part(".new-menu-row > .icon", { width: "16", height: "16" }),
 	part(".new-menu-row", (_, a) => {
 		delete a.hover
 		a.press = "new-menu-press"

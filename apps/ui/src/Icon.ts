@@ -17,6 +17,7 @@ export type Glyph =
 	| "close"
 	| "clear"
 	| "search"
+	| "info"
 	| "globe"
 	| "pin"
 	| "star"
