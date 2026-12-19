@@ -1,5 +1,5 @@
 /** A page: reading it, and acting on its elements. */
-import { nothingFound } from "@bark/control"
+import { diffSnapshots, nothingFound } from "@bark/control"
 import { Console, Effect, FileSystem, Option } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { resolve } from "node:path"
@@ -26,10 +26,18 @@ export const pageCommands = {
 				Flag.withDescription("Show link targets"),
 				Flag.withDefault(false),
 			),
+			diff: Flag.String("diff").pipe(
+				Flag.withDescription("Compare against a previous snapshot file and print only what changed"),
+				Flag.optional,
+			),
 			output,
 		},
-		({ interactive, compact, depth, ref: subtree, urls, output: file }) =>
+		({ interactive, compact, depth, ref: subtree, urls, diff: diffFile, output: file }) =>
 			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const previous = Option.isSome(diffFile)
+					? yield* fs.readFileString(diffFile.value)
+					: undefined
 				const snapshot = yield* run((client, tab) =>
 					client("snapshot", {
 						...tab,
@@ -40,9 +48,12 @@ export const pageCommands = {
 						ref: optional(subtree),
 					}),
 				)
+				if (Option.isSome(file)) yield* fs.writeFileString(file.value, snapshot.snapshot)
+				if (previous !== undefined) {
+					const diff = diffSnapshots(previous, snapshot.snapshot)
+					return yield* print({ ...snapshot, diff }, () => diff.text)
+				}
 				if (Option.isNone(file)) return yield* printSnapshot(snapshot)
-				const fs = yield* FileSystem.FileSystem
-				yield* fs.writeFileString(file.value, snapshot.snapshot)
 				yield* Console.log(resolve(file.value))
 			}),
 	).pipe(Command.withDescription("The page's elements, with refs to act on")),

@@ -522,3 +522,4 @@ export {
 	ToolGroup,
 	untrusted,
 } from "./commands.ts"
+export { diffSnapshots, type SnapshotDiff, type SnapshotDiffOptions } from "./diff.ts"
