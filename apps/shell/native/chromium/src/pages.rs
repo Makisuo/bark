@@ -310,6 +310,10 @@ pub(crate) fn made(id: i64, browser: Browser) {
                     dark_override: false,
                     attaching: false,
                     frames: HashSet::new(),
+                    icon_commit: None,
+                    icon_pending: None,
+                    icon_early_tried: None,
+                    icon_url: None,
                     _observer: observer,
                 },
             );
