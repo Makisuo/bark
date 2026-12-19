@@ -27,6 +27,7 @@ import { boostCommands } from "./commands/boosts.ts"
 import { pageCommands } from "./commands/page.ts"
 import { shotCommands } from "./commands/shots.ts"
 import { codeCommands } from "./commands/code.ts"
+import { skillsCommand } from "./commands/skills.ts"
 
 /** One command per request: the CLI half of the contract `COMMANDS` is for MCP. */
 const COMMAND_FOR = {
@@ -93,7 +94,9 @@ const launchCommand = Command.make(
 		}),
 ).pipe(Command.withDescription("Start Bark and wait for its control socket"))
 
-const cli = bark.pipe(Command.withSubcommands([...Object.values(COMMAND_FOR), mcp, launchCommand]))
+const cli = bark.pipe(
+	Command.withSubcommands([...Object.values(COMMAND_FOR), mcp, launchCommand, skillsCommand]),
+)
 
 Command.run(cli, { version: VERSION }).pipe(
 	Effect.catchTag("ControlError", (error) =>
