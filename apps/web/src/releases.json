@@ -1,6 +1,20 @@
 {
-	"stable": "0.2.0",
+	"stable": "0.2.3",
 	"releases": [
+		{
+			"version": "0.2.3",
+			"title": "A new welcome, and a faster Bark",
+			"published": "2026-12-22T00:55:34Z",
+			"beta": false,
+			"notes": "### A new welcome\n\nBark opens with a full-screen welcome and guided setup, drawn natively. Picking a theme tints the whole welcome with that gradient as you go. See it again from **Help → Welcome to Bark**.\n\n### Highlights\n\n- The sidebar slides to a profile however you switch to it: by its icon, a shortcut, the Profiles menu or the mouse wheel.\n- Links pasted together into the command bar open in a new Pinned folder.\n- Auto-archiving of inactive tabs can now be turned off with a new **Never** option.\n- Error pages have a themed illustration and a clearer retry button.\n- Settings → About links to the Bark website and the GitHub repository.\n- **What's new** opens the release notes for your version.\n\n### Faster and lighter\n\n- Searching and opening History is much faster when you have a lot of it, and Bark does less work at launch with many saved tabs.\n- Scrolling and typing are smoother: pages run less script work while you scroll and type.\n- The ring around an open Favorite now comes to rest after a few seconds, so a quiet window stops drawing.\n- The command bar gives graphics memory back after it closes.\n- Content blocking applies cosmetic rules faster and rejects malformed filter CSS.\n\n### Fixes\n\n- ⌘T and sidebar menus keep working after **Restart to Update**.\n- Extension popups grow to fit their content while they are open.\n- Split View previews and drops from sidebar tabs stay in step over Chromium pages.\n- Stacked Arc splits stay vertical when imported.\n- Removing a collapsed folder keeps the folders inside it collapsed.\n- Favicons show up sooner, and failed lookups are retried.\n\nThis release was made past the engine security check (`allow_old_engine`): its Chromium lacks a Critical or High security fix Chrome stable has shipped, or the check could not tell."
+		},
+		{
+			"version": "0.2.1",
+			"title": "Bark opens with a full-screen welcome and guided setup, drawn natively.",
+			"published": "2026-12-21T18:22:26Z",
+			"beta": true,
+			"notes": "### A new welcome\n\nBark opens with a full-screen welcome and guided setup, drawn natively. Picking a theme tints the whole welcome with that gradient as you go.\n\n### Highlights\n\n- Links pasted together into the sidebar open in a new Pinned folder.\n- Auto-archiving of inactive tabs can now be turned off with a new **Never** option.\n- Error pages have a themed illustration and a clearer retry button.\n- Settings → About links to the Bark website and the GitHub repository.\n- **What's new** opens the release notes for your version.\n\n### Fixes\n\n- Scrolling and typing are smoother: pages run less script work while you scroll and type.\n- Extension popups resize to follow their content while they are open.\n- Split-view previews and drops from sidebar tabs stay in step over Chromium pages.\n- Stacked Arc splits stay vertical when imported.\n- Removing a collapsed folder keeps the folders inside it collapsed.\n- Favicons show up sooner, and failed lookups are retried.\n- Content blocking applies cosmetic rules faster and rejects malformed filter CSS.\n\nThis release was made past the engine security check (`allow_old_engine`): its Chromium lacks a Critical or High security fix Chrome stable has shipped, or the check could not tell."
+		},
 		{
 			"version": "0.2.0",
 			"title": "Bark goes native on Mac",
