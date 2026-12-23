@@ -1965,3 +1965,17 @@ export const checkLinkMenu = Effect.fn("Trial.checkLinkMenu")(function* (
 	yield* page.run(`document.getElementById("bark-link-menu").remove(),true`)
 	console.log("A link's menu opened it in Split View, beside its page, and offered a Little Arc")
 })
+
+/** Picks a mod's command, `item`, in the page's own menu, where it is under Bark mods in either engine. */
+export const pickModItem = Effect.fn("Trial.pickModItem")(function* (
+	page: Page,
+	click: PageClick,
+	menus: Menus,
+	inside: boolean,
+	item: string,
+) {
+	const items = yield* menuAt(page, click, menus, inside, item)
+	if (!items.includes("Bark mods") || !items.includes(item))
+		return yield* Effect.die(`The page's menu had no ${item} under Bark mods: ${items.join(", ")}`)
+	console.log("A mod's command was in the page's menu, under Bark mods")
+})

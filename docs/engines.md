@@ -459,10 +459,11 @@ stopped load) is ended from `isLoading`, so no tab spins for ever.
   [`Desktop.swift`](../apps/shell/native/macos/Desktop.swift)).
 - A page's renderer that crashes, or that WebKit ends for its memory, is said as `Engine.processesGone`
   (its reason from `_webView:webContentProcessDidTerminateWithReason:`), and the tab offers to reload.
-- A mod's commands for the page's menu (`contextMenu` in its manifest) are added to WebKit's own menu,
+- A mod's commands for the page's menu (`contextMenu` in its manifest) are added to the engine's own menu,
   under Bark mods, where what they are for is under the pointer: a link, an image or a selection
-  (`PageMenus` in [`PageEngine.swift`](../apps/shell/native/webkit/PageEngine.swift), `Session.setPageMenu`).
-  WebKit's menu opens with no time to ask the shell, so each profile's items wait in the native process.
+  (`PageMenus` in [`PageEngine.swift`](../apps/shell/native/webkit/PageEngine.swift), and in
+  [`macos.rs`](../apps/shell/native/chromium/src/macos.rs) for Chromium, `Session.setPageMenu`).
+  The menu opens with no time to ask the shell, so each profile's items wait in the native process.
 - A link that launches Bark reaches the shell from the app's launcher
   ([`Launcher.swift`](../apps/shell/native/macos/Launcher.swift)): those it heard before the shell started in
   `BARK_LAUNCH_LINKS`, and any after down the shell's standard input, until the window's process takes

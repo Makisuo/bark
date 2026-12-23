@@ -49,6 +49,7 @@ import {
 	type Menus,
 	type PageClick,
 	type PageKey,
+	pickModItem,
 } from "../engine/trial/pages.ts"
 import { acceptPages, reportChecked, reportChecking } from "../engine/trial/window.ts"
 import { SmokeSeam, type SmokeLaunch, type SmokeProbe } from "../rune/SmokeSeam.ts"
@@ -1101,12 +1102,22 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		)
 		yield* drawn(front())
 		console.log("Open in Bark made the linked Little Arc's page the front tab")
-		browser.run({ _tag: "OpenModCommand", ...focus, command: "sessions", detach: true })
 		const detached = () =>
 			[...launch.documents()].find(
 				([, doc]) => doc !== overlay && doc.find("Set completed sessions to 4") !== undefined,
 			)?.[0]
-		yield* until(() => detached() !== undefined)
+		// The page's menu opens the mod's window, and the command goes to the window it opened.
+		const menuPage = front()
+		if (menuPage === undefined) return yield* Effect.die("No page is in front to open a menu on")
+		yield* pickModItem(
+			menuPage,
+			pageClick,
+			menus,
+			pagesName === "Chromium",
+			"Focus tracker · Track focus sessions",
+		)
+		yield* until(() => detached() !== undefined, "the mod's window, from the page's menu")
+		browser.run({ _tag: "OpenModCommand", ...focus, command: "sessions", detach: true })
 		const mod = detached()
 		if (mod !== undefined) pressIn(mod).click("Set completed sessions to 4")
 		yield* completed(4)
