@@ -227,4 +227,33 @@ mod tests {
             2
         );
     }
+
+    /// AppKit shows the panels' underlays once the GPU is done with their frame, which the frame itself signals.
+    #[test]
+    fn a_frame_with_panels_says_when_it_is_drawn() {
+        unsafe extern "C" {
+            fn bark_fence_check() -> bool;
+        }
+        // The main window's tree: it has the glass that is not shown in a transaction.
+        let mut tree = Tree { glass_enabled: true, ..Tree::default() };
+        let paint = |id: u64, left: u64| {
+            json!({"id": id, "tag": "div", "attrs": {"absolute": "1", "left": left.to_string(), "width": "80",
+                "height": "40", "fill": "#00ff00"}, "children": []})
+        };
+        let patch = json!({"put": [
+            {"id": 0, "tag": "root", "attrs": {}, "children": [1, 2]},
+            paint(1, 0), {"id": 2, "tag": "div", "attrs": {"material": "glass", "materialVariant": "regular",
+                "width": "100", "height": "60", "radius": "12", "absolute": "1", "left": "15", "top": "25"}, "children": [3]},
+            paint(3, 10)
+        ], "drop": []});
+        tree.apply(serde_json::from_value(patch).unwrap());
+        let mut host = crate::lost_gpu::host(tree, false);
+        host.runtime_mut().track_marks = true;
+        for _ in 0..3 {
+            host.runtime_mut().invalidate();
+            assert!(host.frame().drew);
+            // SAFETY: reads what the frame above left, and waits for the GPU no longer than a tenth of a second.
+            assert!(unsafe { bark_fence_check() }, "nobody is told that the panels are drawn");
+        }
+    }
 }

@@ -2,7 +2,6 @@ import AppKit
 
 /// A view that draws its own parts, and lights them under the pointer, over Rune's view.
 protocol PointerCover: NSView {}
-extension SurfaceView: PointerCover {}
 
 /// Where a pointer move over Rune's view goes, when it reaches the relay.
 enum PointerRoute: Equatable {
@@ -14,11 +13,25 @@ enum PointerRoute: Equatable {
   case leave
 }
 
+/// The class of `object` whose method for `question` is not the one it inherits, below `root`: Rune's own, under
+/// any that key-value observing put over it since.
+func implementer(of question: Selector, for object: NSObject, under root: AnyClass) -> AnyClass? {
+  var type: AnyClass? = object_getClass(object)
+  while let each = type, each !== root, let parent = class_getSuperclass(each) {
+    if class_getMethodImplementation(each, question) != class_getMethodImplementation(parent, question) {
+      return each
+    }
+    type = parent
+  }
+  return nil
+}
+
 /// What Rune's view hears of the pointer. Its own tracking area tells it of every move over the window, those
 /// over a menu or a sheet among them, and knows nothing of the surfaces: the rows under one lit up as the
 /// pointer went over it. The relay takes that area's place with one of its own, which AppKit fills with every
 /// move and every exit whoever has the keyboard and whichever window is key, and hands on those that are for
-/// what Rune draws. One over a surface that took the keyboard, or with another window key, it makes a leave.
+/// what Rune draws. One over a surface that took the keyboard, or with another window key, it makes a leave,
+/// and keeps Rune's window from handing on (`listen`).
 final class PointerRelay: NSResponder {
   private weak var shell: NSView?
   // A leave already sent: Rune's pointer stays away until it is over Rune's view again.
@@ -40,7 +53,26 @@ final class PointerRelay: NSResponder {
       NSTrackingArea(
         rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
         owner: relay, userInfo: nil))
+    if let window = shell.window { relay.listen(to: window) }
     return relay
+  }
+
+  /// Rune's window gives its view every move it is sent while something else has the keyboard, after AppKit
+  /// has given it to whatever is under the pointer. One over a surface stops at AppKit.
+  private func listen(to window: NSWindow) {
+    let send = #selector(NSWindow.sendEvent(_:))
+    guard let type = implementer(of: send, for: window, under: NSWindow.self),
+      let method = class_getInstanceMethod(type, send),
+      let plain = class_getMethodImplementation(NSWindow.self, send)
+    else { return }
+    typealias Send = @convention(c) (NSWindow, Selector, NSEvent) -> Void
+    // SAFETY: `sendEvent:` takes an event and returns nothing, in `NSWindow` and in what overrides it.
+    let (own, appKit) = unsafeBitCast((method_getImplementation(method), plain), to: (Send, Send).self)
+    let sent: @convention(block) (NSWindow, NSEvent) -> Void = { [weak self] window, event in
+      let covered = event.type == .mouseMoved && self?.route(of: event, in: window) == .leave
+      (covered ? appKit : own)(window, send, event)
+    }
+    class_replaceMethod(type, send, imp_implementationWithBlock(sent), method_getTypeEncoding(method))
   }
 
   private init(_ shell: NSView) {
@@ -62,16 +94,21 @@ final class PointerRelay: NSResponder {
     return .move
   }
 
-  override func mouseMoved(with event: NSEvent) {
-    guard let shell, let window = shell.window, event.window === window else { return }
+  /// Where a move in `window` goes. None in a window that is not the relay's.
+  private func route(of event: NSEvent, in window: NSWindow) -> PointerRoute? {
+    guard let shell, shell.window === window else { return nil }
     let at = shell.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
-    let route = Self.route(
-      shell: shell, responder: window.firstResponder, key: isKey(window), hit: shell.hitTest(at))
+    return Self.route(shell: shell, responder: window.firstResponder, key: isKey(window), hit: shell.hitTest(at))
+  }
+
+  override func mouseMoved(with event: NSEvent) {
+    guard let window = event.window, let route = route(of: event, in: window) else { return }
     switch route {
-    case .heard, .move:
+    case .heard: away = false
+    case .move:
       away = false
       relayed = event
-      shell.mouseMoved(with: event)
+      shell?.mouseMoved(with: event)
     case .leave: leave(event)
     }
   }

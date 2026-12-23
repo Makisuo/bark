@@ -231,11 +231,12 @@ export const spoken = (part: Part, find: (id: string) => Part | undefined): Spok
 		fromContent = true
 	}
 	if (label === undefined && role === "listitem") {
-		// Rune names a list item by everything in it, which for a row of controls, or a folder of
-		// rows, is all of their names run together. The row is named for its first control: as
-		// `row`, since `label` is how a control is found by name and the row is not the control.
+		// Rune leaves a list item without a name, and a reader then says only "group". A row is named
+		// for its first control, since for a folder of rows everything in it is all of their names run
+		// together, and a row with no control for its words. The name goes as `row`: `label` is how a
+		// control is found by name, and the row is not the control.
 		const first = firstControl(part)
-		const name = first && (first.attrs.get("aria-label") ?? tidy(wordsIn(first, [])))
+		const name = first?.attrs.get("aria-label") ?? tidy(wordsIn(first ?? part, []))
 		if (name) attrs.row = name
 		fromContent = true
 	}

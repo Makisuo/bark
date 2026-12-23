@@ -26,6 +26,10 @@ raw-window-handle = "0.6"
 # Chromium pages beside WebKit's (`apps/shell/native/chromium`), in a build that asks for them.
 bark-chromium = { path = "../../../shell/native/chromium", optional = true }
 
+[dev-dependencies]
+# What the window's own compiler makes of a theme's shader, in each graphics card's language (`src/shader.rs`).
+rune-wgsl = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a" }
+
 [features]
 web = []
 # Chromium pages are Bark's default. `--no-default-features` builds WebKit alone.
@@ -68,8 +72,8 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24
 	"ico",
 	"animated",
 ] }
-# Reads a theme's shader before the window's own compiler does (`src/shader/check.rs`).
-naga = { version = "30.0.2", default-features = false, features = ["wgsl-in"] }
+# Reads a theme's shader, and writes it out again for the window's own compiler (`src/shader/check.rs`).
+naga = { version = "30.0.2", default-features = false, features = ["wgsl-in", "wgsl-out"] }
 
 [target.'cfg(not(any(target_os = "macos", target_arch = "wasm32")))'.dependencies]
 bark-desktop = { path = "../../../shell/native/desktop" }

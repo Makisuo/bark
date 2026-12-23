@@ -4,7 +4,10 @@ import AppKit
 @main
 struct GlassPillCheck {
   static func main() {
-    if #available(macOS 26.0, *) { checkPanel() }
+    if #available(macOS 26.0, *) {
+      checkPanel()
+      checkFence()
+    }
     let pill = GlassPill(frame: .zero)
     let label = NSTextField(labelWithString: "Copied URL")
     pill.content.addSubview(label)
@@ -79,5 +82,49 @@ struct GlassPillCheck {
       precondition(backing.cornerRadius == 12 && backing.layer?.zPosition == -0.5)
       precondition(backing.appearance?.name == (dark ? .darkAqua : .aqua))
     }
+  }
+
+  /// A frame the GPU is long over is waited for once: those after it hold the main thread no longer, and once
+  /// it is done one more is asked for, whose panels are drawn over what is there now.
+  @available(macOS 26.0, *)
+  private static func checkFence() {
+    guard let device = MTLCreateSystemDefaultDevice() else { return }
+    let host = NSView(frame: NSRect(x: 0, y: 0, width: 80, height: 60))
+    let panel = PanelGlass()
+    var asked = 0
+    panel.redraw = { asked += 1 }
+    precondition(panel.nextFence(device: device, transaction: true) == nil)
+
+    /// Draws a panel over earlier paint, as `bark_underlay`, `bark_underlay_fence` and `bark_glass` do. The
+    /// value its frame is to signal, and how long the main thread was held for it.
+    func frame(done: Bool) -> (event: MTLSharedEvent, value: UInt64, held: Double) {
+      precondition(panel.acquire(key: 1, device: device, size: host.bounds.size, srgb: false) != nil)
+      guard let fence = panel.nextFence(device: device, transaction: false) else { fatalError("No fence") }
+      if done { fence.event.signaledValue = fence.value }
+      let start = CACurrentMediaTime()
+      panel.show(in: host, key: 1, frame: host.bounds, radius: 0, alpha: 1, dark: true, shell: false)
+      return (fence.event, fence.value, CACurrentMediaTime() - start)
+    }
+    let first = frame(done: true)
+    let late = frame(done: false)
+    precondition(late.event === first.event && late.value > first.value, "An event a frame")
+    precondition(late.held > 0.05, "Shown before the GPU drew it")
+    let after = (0..<8).map { _ in frame(done: false).held }
+    precondition(after.reduce(0, +) < 0.4, "Each frame after a late one waits as well: \(after)")
+    precondition(asked == 0)
+
+    late.event.signaledValue = late.value + 8
+    let limit = Date(timeIntervalSinceNow: 5)
+    while asked == 0, Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    precondition(asked == 1, "The panels stay as they were before the late frame")
+    let again = frame(done: false)
+    precondition(again.held > 0.05, "None is waited for again")
+    // The GPU stays behind: the next is asked for later, and not as soon as this one is done.
+    again.event.signaledValue = again.value
+    let asking = CACurrentMediaTime()
+    while asked == 1, CACurrentMediaTime() < asking + 5 {
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    precondition(asked == 2 && CACurrentMediaTime() - asking > 0.8, "Asked \(asked) times")
   }
 }

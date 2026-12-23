@@ -87,7 +87,7 @@ private final class CanvasView: NSView {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-final class SurfaceView: NSView {
+final class SurfaceView: NSView, PointerCover {
   let glass = PanelGlass()
   /// A smoke run's (`smokeRun` in `Headless.swift`).
   private static let smoke = smokeRun
@@ -148,6 +148,7 @@ final class SurfaceView: NSView {
     call(.create, 1, 1)
     _ = ask(.attach)
     updateMotion()
+    glass.redraw = { [weak self] in self?.invalidate() }
   }
   required init?(coder: NSCoder) { nil }
 

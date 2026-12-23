@@ -1,6 +1,6 @@
 //! What a theme's shader must pass to be let in (`shader.rs`), read with naga. The website builds without
 //! it: its window wears only Bark's own themes.
-use super::{PURSE, Problem, SIGNATURE, helpers, price};
+use super::{PURSE, Problem, SIGNATURE, TOO_DEEP, helpers, price};
 use std::fmt::Write as _;
 
 /// Steps a point may cost besides, with each loop taken once.
@@ -163,68 +163,24 @@ fn functions<'a>(
     module.functions.iter().map(|(at, function)| (function, &info[at])).chain(entries)
 }
 
-/// How many values `base[..]` picks from, where it is known.
-fn length(base: naga::Handle<naga::Expression>, module: &naga::Module, info: &naga::valid::FunctionInfo) -> Option<u32> {
-    match info[base].ty.inner_with(&module.types).indexable_length(module) {
-        Ok(naga::proc::IndexableLength::Known(length)) if length > 0 => Some(length),
-        _ => None,
-    }
-}
-
 /// How many values `base[..]` picks from, where `index` is worked out as the shader runs; none for the rest.
 fn picked(expression: &naga::Expression, module: &naga::Module, info: &naga::valid::FunctionInfo) -> Option<(naga::Handle<naga::Expression>, Option<u32>)> {
     let naga::Expression::Access { base, index } = *expression else { return None };
-    Some((index, length(base, module, info)))
+    let length = match info[base].ty.inner_with(&module.types).indexable_length(module) {
+        Ok(naga::proc::IndexableLength::Known(length)) if length > 0 => Some(length),
+        _ => None,
+    };
+    Some((index, length))
 }
 
-/// What is written between each pair of square brackets, which WGSL has for indexes alone, by where it begins
-/// and ends. None if they do not pair up.
-fn indexes(wgsl: &str) -> Option<Vec<(usize, usize)>> {
-    let bytes = wgsl.as_bytes();
-    let (mut open, mut found, mut at) = (Vec::new(), Vec::new(), 0);
-    while at < bytes.len() {
-        match &bytes[at..] {
-            // Bark's own, after the shader: a theme's are gone by now (`without_comments`).
-            [b'/', b'/', ..] => {
-                let rest = &wgsl[at..];
-                at += rest.find(['\n', '\r']).unwrap_or(rest.len());
-                continue;
-            }
-            [b'[', ..] => open.push(at + 1),
-            [b']', ..] => found.push((open.pop()?, at)),
-            _ => {}
-        }
-        at += 1;
-    }
-    open.is_empty().then_some(found)
-}
-
-/// Whether an index is a whole number as it stands, which is the same one to every compiler.
-fn plain(index: &str) -> bool {
-    let digits = index.trim().trim_end_matches(['u', 'i']);
-    !digits.is_empty() && digits.bytes().all(|digit| digit.is_ascii_digit())
-}
-
-/// `wgsl` with every index but a plain number held to the last value there is. Rune's shader compiler leaves
-/// them as they are, and one past the end reads, or writes, whatever of the graphics card's memory is there. One
-/// naga worked out beforehand is held as well: the graphics card works it out again, and may round it up to
-/// the next. It adds no line.
+/// `wgsl` with every such index held to the last value there is. Rune's shader compiler leaves them as they
+/// are, and one past the end reads, or writes, whatever of the graphics card's memory is there. It adds no line.
 fn held(wgsl: &str, module: &naga::Module, info: &naga::valid::ModuleInfo) -> Option<String> {
     let mut added = std::collections::BTreeMap::new();
     for (function, info) in functions(module, info) {
         for (at, expression) in function.expressions.iter() {
-            let span = function.expressions.get_span(at).to_range();
-            let length = match *expression {
-                naga::Expression::Access { base, .. } => length(base, module, info),
-                // `value.x` and `value[2]` are both this.
-                naga::Expression::AccessIndex { base, .. }
-                    if span.clone().and_then(|span| wgsl.get(span)).is_some_and(|text| text.ends_with(']')) =>
-                {
-                    length(base, module, info)
-                }
-                _ => continue,
-            };
-            let span = span?;
+            let Some((_, length)) = picked(expression, module, info) else { continue };
+            let span = function.expressions.get_span(at).to_range()?;
             let close = span.end.checked_sub(1)?;
             let mut depth = 0;
             // Back over what is in brackets of its own, to the one this index opens with.
@@ -232,16 +188,9 @@ fn held(wgsl: &str, module: &naga::Module, info: &naga::valid::ModuleInfo) -> Op
                 depth += i32::from(c == ']') - i32::from(c == '[');
                 (depth == 0).then_some(span.start + at)
             })?;
-            if plain(wgsl.get(open + 1..close)?) {
-                continue;
-            }
             added.insert(open + 1, "min(u32(".to_owned());
             added.insert(close, format!("), {}u)", length? - 1));
         }
-    }
-    // One that naga did away with, as in a constant's own value, is nowhere above.
-    if !indexes(wgsl)?.iter().all(|&(from, to)| added.contains_key(&from) || wgsl.get(from..to).is_some_and(plain)) {
-        return None;
     }
     let mut out = String::with_capacity(wgsl.len() + 24 * added.len());
     let mut copied = 0;
@@ -312,6 +261,66 @@ fn unknown(module: &naga::Module, info: &naga::valid::ModuleInfo) -> Option<naga
             found.then(|| function.expressions.get_span(at))
         })
     })
+}
+
+/// Takes the shader's own names off everything in a module, for the writer to give each thing one that nothing
+/// else has. Bark's start with `bark_`, which a shader cannot write, and stay.
+fn unnamed(module: &mut naga::Module) {
+    fn rename(name: &mut Option<String>, to: &str) {
+        if name.as_deref().is_some_and(|name| !name.starts_with("bark_")) {
+            *name = Some(to.to_owned());
+        }
+    }
+    let kinds: Vec<_> = module.types.iter().filter(|(_, ty)| ty.name.is_some()).map(|(at, ty)| (at, ty.clone())).collect();
+    for (at, mut ty) in kinds {
+        // Two of a kind are one to the arena, unless their names differ.
+        ty.name = Some(format!("bark_kind_{}", at.index()));
+        if let naga::TypeInner::Struct { members, .. } = &mut ty.inner {
+            members.iter_mut().for_each(|member| rename(&mut member.name, "part"));
+        }
+        module.types.replace(at, ty);
+    }
+    module.constants.iter_mut().for_each(|(_, constant)| rename(&mut constant.name, "fixed"));
+    module.global_variables.iter_mut().for_each(|(_, var)| rename(&mut var.name, "kept"));
+    module.functions.iter_mut().for_each(|(_, function)| rename(&mut function.name, "work"));
+    let entries = module.entry_points.iter_mut().map(|entry| &mut entry.function);
+    for function in module.functions.iter_mut().map(|(_, function)| function).chain(entries) {
+        function.arguments.iter_mut().for_each(|argument| rename(&mut argument.name, "given"));
+        function.local_variables.iter_mut().for_each(|(_, var)| rename(&mut var.name, "room"));
+        function.named_expressions.values_mut().for_each(|name| "value".clone_into(name));
+    }
+}
+
+/// Has the writer write a `let` that is a plain number as one. By itself it puts the number wherever the name
+/// was, and WGSL refuses a sum of plain numbers that is too large, which one of `let`s may be.
+fn told(module: &mut naga::Module) {
+    use naga::Expression;
+    let entries = module.entry_points.iter_mut().map(|entry| &mut entry.function);
+    for function in module.functions.iter_mut().map(|(_, function)| function).chain(entries) {
+        let plain = |at: &naga::Handle<Expression>| {
+            matches!(function.expressions[*at], Expression::Literal(_) | Expression::Constant(_) | Expression::ZeroValue(_))
+        };
+        let lets = function.named_expressions.keys().copied().filter(plain);
+        let lets = lets.map(|at| naga::Statement::Emit(naga::Range::new_from_bounds(at, at))).collect();
+        function.body.splice(0..0, naga::Block::from_vec(lets));
+    }
+}
+
+/// A checked shader as naga understood it, for Rune's compiler to read. What a theme wrote never gets there:
+/// Rune copies it into the graphics card's language as it stands, where the length of an array is worked out
+/// again, and may round to another, and where `var a = a[7];` reads the new `a`. Here every length and
+/// constant is a plain number, and no two things share a name.
+fn rewritten(wgsl: &str) -> Option<String> {
+    let mut module = parse(wgsl).ok()?;
+    unnamed(&mut module);
+    let info = validate(&module).ok()?;
+    told(&mut module);
+    let out = naga::back::wgsl::write_string(&module, &info, naga::back::wgsl::WriterFlags::empty()).ok()?;
+    // What is drawn is what was checked: the window's own device takes a shader that is not valid as a
+    // reason to end.
+    let module = parse(&out).ok()?;
+    let info = validate(&module).ok()?;
+    all_held(&module, &info).then_some(out)
 }
 
 fn parse(wgsl: &str) -> Result<naga::Module, naga::front::wgsl::ParseError> {
@@ -385,11 +394,6 @@ pub(super) fn admit(draft: &str, loops: usize, lines: u32) -> Result<String, Pro
             format!("too much work for each point: about {most} steps, where {MOST_WORK} may be taken"),
         ));
     }
-    // What is drawn is what was checked: the window's own device takes a shader that is not valid as a
-    // reason to end.
-    let wgsl = priced(draft, &turns);
-    match parse(&wgsl).map(|module| validate(&module).is_ok()) {
-        Ok(true) => Ok(wgsl),
-        _ => Err(Problem::new(None, "a loop is written in a way Bark cannot limit")),
-    }
+    // It comes out with more brackets than it went in with, and may have too many now.
+    rewritten(&priced(draft, &turns)).ok_or_else(|| Problem::new(None, TOO_DEEP))
 }

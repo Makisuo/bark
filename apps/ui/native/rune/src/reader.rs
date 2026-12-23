@@ -27,6 +27,8 @@ type Asked = Rc<RefCell<Vec<ActionRequest>>>;
 struct Reader {
     adapter: Adapter,
     link: AccessibilityLink,
+    /// Whether a client has asked anything yet.
+    heard: bool,
     /// What a reader asked of a part since the last frame.
     asked: Asked,
     /// Notifications of the last update, posted once nothing of the surface is borrowed.
@@ -75,14 +77,15 @@ pub unsafe extern "C" fn read(id: i32, ask: i32, view: *mut c_void, x: f64, y: f
             // SAFETY: the caller's `view`, which the adapter only holds weakly.
             let adapter = unsafe { Adapter::new(view, false, Requests(id, Rc::clone(&asked))) };
             let link = AccessibilityLink::new();
-            let reader = Reader { adapter, link, asked, raise: Vec::new() };
+            let reader = Reader { adapter, link, heard: false, asked, raise: Vec::new() };
             readers.insert(id, reader);
             return null_mut();
         }
         let Some(reader) = readers.get_mut(&id) else {
             return null_mut();
         };
-        let Reader { adapter, link, .. } = reader;
+        let Reader { adapter, link, heard, .. } = reader;
+        *heard = true;
         super::surface::with_runtime(id, |rt| {
             let mut asking = Asking { link, rt };
             match ask {
@@ -118,6 +121,11 @@ fn run(rt: &mut Runtime<Tree>, requests: Vec<ActionRequest>) {
 pub(super) fn act(id: i32, rt: &mut Runtime<Tree>) {
     let asked = READERS.with_borrow(|readers| readers.get(&id).map(|reader| reader.asked.take()));
     run(rt, asked.unwrap_or_default())
+}
+
+/// Whether a client reads the surface.
+pub(super) fn listening(id: i32) -> bool {
+    READERS.with_borrow(|readers| readers.get(&id).is_some_and(|reader| reader.heard))
 }
 
 /// After a frame: what it changed, for the clients that listen.

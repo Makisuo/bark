@@ -60,13 +60,13 @@ it("carries Tessera’s glass capsules to AppKit and leaves dismissal commands p
 const RUNE = join(import.meta.dirname, "../../../ui/native/rune")
 const WEBKIT = join(import.meta.dirname, "../../native/webkit")
 
-const checkNative = (source: string, check: string, native = RUNE) => {
+const checkNative = (sources: string | ReadonlyArray<string>, check: string, native = RUNE) => {
 	const dir = mkdtempSync(join(tmpdir(), "bark-rune-"))
 	try {
 		const program = join(dir, "check")
 		execFileSync("swiftc", [
 			"-parse-as-library",
-			join(native, source),
+			...[sources].flat().map((source) => join(native, source)),
 			join(native, "tests", check),
 			"-o",
 			program,
@@ -80,6 +80,18 @@ const checkNative = (source: string, check: string, native = RUNE) => {
 it.runIf(process.platform === "darwin")(
 	"resizes native glass and switches to accessible fills in place",
 	() => checkNative("GlassPill.swift", "GlassPillCheck.swift"),
+	30000,
+)
+
+it.runIf(process.platform === "darwin")(
+	"keeps the pointer over a menu that has the keyboard from the rows under it, as the window hears each move",
+	() => checkNative("Pointer.swift", "PointerCheck.swift"),
+	30000,
+)
+
+it.runIf(process.platform === "darwin")(
+	"tells a screen reader of the row under a point, and not of the box or the clear surface it is in",
+	() => checkNative(["Pointer.swift", "WindowTree.swift"], "WindowTreeCheck.swift"),
 	30000,
 )
 

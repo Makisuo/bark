@@ -210,7 +210,11 @@ public typealias RuneCaptureCallback =
 public typealias RuneCapture =
   @convention(c) (UnsafeMutableRawPointer?, RuneCaptureCallback) -> Void
 
-private let sidebarGlass = PanelGlass()
+private let sidebarGlass = {
+  let glass = PanelGlass()
+  glass.redraw = { _ = driver(0, nil, SurfaceOp.frame.rawValue, 0, 0, 0, nil) }
+  return glass
+}()
 
 private func panelGlass(_ id: Int32) -> PanelGlass? {
   id == 0 ? sidebarGlass : surfaces[Int(id)]?.glass
@@ -238,6 +242,10 @@ public func underlayFence(
   value.pointee = fence.value
   return UnsafeRawPointer(Unmanaged.passUnretained(fence.event as AnyObject).toOpaque())
 }
+
+/// For `cargo test`: whether the GPU says that it has drawn the window's latest underlays.
+@_cdecl("bark_fence_check")
+public func fenceCheck() -> Bool { sidebarGlass.fence != nil && sidebarGlass.underlaysDrawn(within: 10_000) }
 
 // Rune reports its presented rect in points, including the scale and offset during a transition.
 @_cdecl("bark_glass")

@@ -332,10 +332,10 @@ it("names a row for its first control instead of everything in it", () => {
 	expect(said.fromContent).toBe(true)
 	expect(spoken(row.children[0]!, none).fromContent).toBe(true)
 	expect(spoken(el("div", { role: "dialog", "aria-label": "Settings" }), none).fromContent).toBe(false)
-	// A row of words has no control to be named for: the native side reads its words.
+	// A row of words has no control to be named for: it is named for them.
 	const words = el("li", {}, "No open pull requests")
 	el("ul", {}, words)
-	expect(say(words)).toEqual({ role: "listitem" })
+	expect(say(words)).toEqual({ role: "listitem", row: "No open pull requests" })
 })
 
 type Item = Patch["put"][number]

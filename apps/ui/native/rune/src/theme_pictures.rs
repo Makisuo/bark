@@ -174,6 +174,25 @@ mod tests {
     }
 
     #[test]
+    fn an_array_is_as_long_on_the_graphics_card_as_it_was_when_checked() {
+        let mut wrong = Vec::new();
+        for past in [
+            // Four long, or one where the sum is rounded as the graphics card rounds it.
+            "struct S { a: array<f32, (i32(16777217.) - 16777216) * 3 + 1>, b: f32 }
+            fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f { var s: S; s.a[1] = 1.; return vec2f(s.b, 0.); }",
+            // The `a` a new one is made of is the one before it.
+            "fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {
+                var a = vec4f(3., 4., 5., 6.);
+                { var a: vec2f = vec2f(a.w, a.z); return vec2f(abs(a.x - 6.), 0.); }
+            }",
+        ] {
+            let picture = drawn(&answer(&mut None, &json!({"look": look(json!({"texture": "custom", "shader": past}))})));
+            wrong.extend((picture.get_pixel(240, 580).0 != [0xff, 0x8a, 0x5c, 255]).then_some(past));
+        }
+        assert_eq!(wrong, [""; 0]);
+    }
+
+    #[test]
     fn every_starter_is_drawn_and_no_two_alike() {
         let protocol = include_str!("../../../../../packages/protocol/src/shader.ts");
         let starters: Vec<_> = protocol.split("shader: `").skip(1).map(|rest| rest.split('`').next().unwrap()).collect();
@@ -194,6 +213,8 @@ mod tests {
         let mut studio = None;
         let mesh = answer(&mut studio, &json!({"look": look(json!({"texture": "mesh"}))}));
         for deep in [
+            // As deep as naga follows, and deeper.
+            format!("return vec2f(t{}, p.y);", "+t".repeat(140)),
             format!("return vec2f(t{}, p.y);", "+t".repeat(390)),
             format!("return vec2f(f32({}i32(t)), p.y);", "~".repeat(390)),
             format!("let a = t > 1.; if a {{}} {} return p;", "else if a{}".repeat(530)),

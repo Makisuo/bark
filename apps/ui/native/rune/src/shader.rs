@@ -28,6 +28,8 @@ const PURSE: u64 = 40_000;
 /// Signs a statement may have, commas aside: no sum or run of `!`s is nested deeper than it has signs, and
 /// naga follows one with a call for each until the thread has no stack left.
 const DENSEST: usize = 400;
+/// Why one that is valid is not drawn: Rune's shader compiler follows 128 brackets in one another.
+const TOO_DEEP: &str = "the graphics card cannot build it: try shorter sums and less nesting";
 /// Sliders a shader has at most (`MAX_SHADER_SLIDERS`): the uniform's room.
 pub const KNOBS: usize = 8;
 
@@ -386,7 +388,7 @@ pub fn problem(source: &str) -> Option<Problem> {
     let place = shelf.place(source);
     match &shelf.places[usize::from(place)].1 {
         Ok(shader) if shader.program.failed() => {
-            Some(Problem::new(None, "the graphics card cannot build it: try shorter sums and less nesting"))
+            Some(Problem::new(None, TOO_DEEP))
         }
         Ok(_) => None,
         Err(problem) => Some(problem.clone()),
@@ -496,7 +498,7 @@ fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {
             "var i = 0; loop { i++; continuing { break if i < 0; } } return p;",
         ] {
             let (program, _) = built(&shade(body)).unwrap_or_else(|error| panic!("{body}: {error:?}"));
-            assert_eq!(program.wgsl.matches("bark_work -= ").count(), 1, "{body}");
+            assert_eq!(program.wgsl.matches("bark_work = (").count(), 1, "{body}");
             assert_eq!(prices(&program).len(), 1, "{body}: a loop has no price");
         }
     }
@@ -505,24 +507,99 @@ fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {
     fn an_index_is_held_to_its_array() {
         for (body, held) in [
             ("var a: array<f32, 4>; let i = i32(p.x * 9.); a[i] = 1.; return vec2f(a[i + 1], 0.);", 2),
-            ("var a: array<array<f32, 3>, 2>; let i = u32(t); a[i][(i * 2u)] += 1.; return vec2f(a[1][i], 0.);", 3),
+            ("var a: array<array<f32, 3>, 2>; let i = u32(t); a[i][(i * 2u)] += 1.; return vec2f(a[1][i], 0.);", 5),
             ("let a = array(3, 0, 2); return vec2f(p[a[a[i32(t)]]], 0.);", 3),
             ("var m = mat2x2f(p, p); m[i32(t)][ 1 ] = 2.; let q = &m; return (*q)[u32(t)];", 2),
             ("let a = array(1., 2., 3.); /* a[t] */ return vec2f(a[2u], p[ 1 ]); // a[", 0),
-            // Known before it is drawn, to naga: the graphics card works it out again, and rounds this one to 3.
-            ("let a = array(1., 2., 3.); return vec2f(a[i32(2.9999999999)], 0.);", 1),
-            ("const N = 3; var a: array<array<f32, 3>, 2>; return vec2f(a[N - 2][N - 1], p[N - 2]);", 3),
+            // Known before it is drawn, and written as the number it is.
+            ("let a = array(1., 2., 3.); return vec2f(a[i32(2.9999999999)], 0.);", 0),
+            ("const N = 3; var a: array<array<f32, 3>, 2>; return vec2f(a[N - 2][N - 1], p[N - 2]);", 0),
         ] {
             let (program, _) = built(&shade(body)).unwrap_or_else(|error| panic!("{body}: {error:?}"));
             assert_eq!(program.wgsl.matches("[min(u32(").count(), held, "{}", program.wgsl);
         }
-        // Worked out in a constant's own value, where nothing says how long the array was.
-        let away = format!("const A = array(1., 2., 3.)[i32(2.9999999999)];\n{}", shade("return vec2f(A, 0.);"));
-        assert!(refused(&away).message.contains("index"));
+        // The graphics card would round this one to 3, past the end.
+        let known = format!("const A = array(1., 2., 3.)[i32(2.9999999999)];\n{}", shade("return vec2f(A, 0.);"));
+        let (program, _) = built(&known).unwrap();
+        assert!(program.wgsl.contains("(3f, 0f)") && !program.wgsl.contains("2.99"), "{}", program.wgsl);
         // `min` is its own here, and holds nothing.
         let own = "fn min(a: u32, b: u32) -> u32 { return 9u; }";
         let body = "let a = array(1., 2.); return vec2f(a[i32(t)], 0.);";
         assert!(refused(&format!("{own}\n{}", shade(body))).message.contains("index"));
+    }
+
+    /// The length of each array in a SPIR-V module.
+    fn lengths(spirv: &[u32]) -> Vec<u32> {
+        let (mut constants, mut found, mut at) = (std::collections::HashMap::new(), Vec::new(), 5);
+        while at < spirv.len() {
+            match spirv[at] & 0xffff {
+                43 => _ = constants.insert(spirv[at + 2], spirv[at + 3]),
+                28 => found.push(constants[&spirv[at + 3]]),
+                _ => {}
+            }
+            at += (spirv[at] >> 16) as usize;
+        }
+        found
+    }
+
+    /// Rune writes what it is given into each language as it stands: what naga made of a length, or of a name
+    /// used twice, has to be in the text.
+    #[test]
+    fn no_graphics_card_is_left_a_length_or_a_name_to_work_out() {
+        let sum = "(i32(16777217.) - 16777216) * 12 + 1";
+        let point = "p: vec2f, t: f32, aspect: f32";
+        for source in [
+            format!("fn shade({point}) -> vec2f {{ var a: array<f32, {sum}>; a[i32(t)] = 1.; return vec2f(a[12], a[i32(t)]); }}"),
+            format!("struct S {{ a: array<f32, {sum}>, b: f32 }}
+                fn shade({point}) -> vec2f {{ var s: S; s.a[3] = 0.; return vec2f(s.b, s.a[u32(t)]); }}"),
+            format!("const N = {sum}; alias A = array<f32, N>; var<private> v: A;
+                fn same(a: A) -> A {{ return a; }}
+                fn shade({point}) -> vec2f {{ let b = same(v); return vec2f(b[12], b[i32(t)]); }}"),
+            format!("fn shade({point}) -> vec2f {{ let i = u32(t); var a: array<f32, 13>;
+                {{ var a: array<f32, 2> = array<f32, 2>(a[i], a[7]); return vec2f(a[0], a[1]); }} }}"),
+            format!("const a = array<f32, 13>(); fn shade({point}) -> vec2f {{ let i = u32(t);
+                let a: array<f32, 2> = array<f32, 2>(a[i], a[7]);
+                for (var p: vec3f = vec3f(p[1], a[i], p[0]); p.x < 2.; p.x += 1.) {{ }}
+                return vec2f(a[1], a[i]); }}"),
+            // The names Rune gives what it may not call by its own.
+            format!("fn shade({point}) -> vec2f {{ let i = u32(t); var half: array<f32, 13>;
+                {{ var _r_half: array<f32, 2> = array<f32, 2>(half[i], 0.); return vec2f(_r_half[0], half[1]); }} }}"),
+        ] {
+            let (program, _) = built(&source).unwrap_or_else(|problem| panic!("{source}: {problem:?}"));
+            let mut last = "";
+            let mut named = std::collections::HashSet::new();
+            for (word, _, _) in words(&program.wgsl).filter(|(word, _, _)| !matches!(*word, "private" | "uniform")) {
+                if word == "fn" {
+                    // Numbered over again in each function, by what they name.
+                    named.retain(|name: &&str| !name.starts_with("_e"));
+                }
+                assert!(!matches!(last, "var" | "let" | "const" | "fn") || named.insert(word), "`{word}` twice in {}", program.wgsl);
+                last = word;
+            }
+            let fs = || Some("fs".to_owned());
+            let metal = rune_wgsl::compile_to_msl(&program.wgsl, &rune_wgsl::MslOptions { entry_point: fs(), ..Default::default() });
+            let metal = metal.unwrap().source;
+            assert!(metal.contains("array<float, 13>") && !metal.contains("16777216"), "{metal}");
+            let hlsl = rune_wgsl::compile_to_hlsl(&program.wgsl, &rune_wgsl::HlslOptions { entry_point: fs(), ..Default::default() });
+            let hlsl = hlsl.unwrap().source;
+            assert!(hlsl.contains("[13]") && !hlsl.contains("16777216"), "{hlsl}");
+            let spirv = rune_wgsl::compile_to_spv(&program.wgsl, &rune_wgsl::SpvOptions { entry_point: fs(), ..Default::default() });
+            let lengths = lengths(&spirv.unwrap());
+            assert!(lengths.contains(&13) && lengths.iter().all(|length| [2, 13].contains(length)), "{lengths:?}");
+        }
+    }
+
+    #[test]
+    fn a_let_that_is_a_plain_number_may_be_too_large_to_work_out() {
+        for body in [
+            "let seed = 2654435769u; let turned = (seed << 13u) | (seed >> 19u); return vec2f(f32(u32(p.x) ^ turned), 0.);",
+            "let far = 1e20; var best = far * far; best = min(best, p.x); return vec2f(best, 0.);",
+            "const FAR = 1e20; let far = FAR; let none = vec2f(); return vec2f(far * far, 1. / none.x);",
+            "let low = 1.; let high = 0.; return vec2f(clamp(p.x, low, high), sqrt(high - low));",
+            "for (var i = 0; i < 3; i++) { let zero = 0.; if 1. / zero > p.x { return p; } } return p;",
+        ] {
+            built(&shade(body)).unwrap_or_else(|problem| panic!("{body}: {problem:?}"));
+        }
     }
 
     #[test]
@@ -563,7 +640,7 @@ fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {
             shade("for (var i = 0u; i < 4000000000u; i++) { } return p;")
         );
         let (program, _) = built(&source).unwrap();
-        assert_eq!(program.wgsl.matches("4000000000u").count(), 3);
+        assert_eq!(program.wgsl.matches("4000000000u").count(), 2);
         assert_eq!(prices(&program).len(), 1);
         // A turn dearer than any number a price could be.
         let source = format!("{}{}", doubling(40), shade("for (;;) { break; } return p;"));
