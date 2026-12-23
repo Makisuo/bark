@@ -59,8 +59,11 @@ fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {
 A shader may come from an agent or a synced theme, so Bark checks each before it draws it
 ([`shader.rs`](../apps/ui/native/rune/src/shader.rs)). It holds only functions, constants and private variables,
 in at most 6000 characters, and reaches nothing of the graphics card's but its own numbers. Its loops stop once a
-point has taken about 40,000 steps in them, and one that does too much besides is refused. Where a saved one is
-refused, Mesh is drawn in its place.
+point has taken about 40,000 steps in them, and one that does too much besides is refused. An index past the end
+of an array reads its last value. Rune compiles the shader, and does not know a few of WGSL's functions: those on
+the bits of a whole number (`countOneBits`, `extractBits` and the like), the `pack` and `unpack` ones, `modf`,
+`frexp`, `faceForward`, `dot` of whole numbers, and the `Fine` and `Coarse` derivatives. A shader that calls one is
+refused, with its line. Where a saved one is refused, Mesh is drawn in its place.
 
 ## From an agent
 
