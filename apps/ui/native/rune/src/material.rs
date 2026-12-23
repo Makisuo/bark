@@ -134,8 +134,9 @@ pub(crate) fn draw(f: &mut Frame<'_, Tree>, clear: [f32; 4], hook: &mut EffectHo
 }
 
 // AppKit presents the underlays itself, which it may do only once Metal knows of the passes drawn
-// into them. Rune waits for that when its own layer presents in a transaction; for any other frame
-// AppKit hands an event for this frame's work to signal, and gives up on it if the GPU has gone.
+// into them. Rune waits for that when its own layer presents in a transaction. For any other frame, as
+// each of the main window's, AppKit hands an event for this frame's work to signal, and gives up on it if
+// the GPU has gone.
 fn fence(f: &mut Frame<'_, Tree>) {
     let Some(device) = gpu::metal::raw_device(f.device) else {
         return;

@@ -6,7 +6,7 @@ extension SurfaceView: PointerCover {}
 
 /// Where a pointer move over Rune's view goes, when it reaches the relay.
 enum PointerRoute: Equatable {
-  /// Rune's view is the key window's first responder and AppKit gave it the move already.
+  /// Rune's view has the keyboard in the key window, and hears every move, one over a surface too.
   case heard
   /// Rune's view hears the move: the pointer is on it, or on a page in its stack.
   case move
@@ -14,13 +14,11 @@ enum PointerRoute: Equatable {
   case leave
 }
 
-/// Rune's view hears the pointer move only as the first responder of the key window: AppKit
-/// sends a mouse-moved event to whichever view holds the keyboard, and only in the key window. A page or
-/// a surface has the keyboard whenever it was clicked or focused, and another window is key whenever an
-/// extension's popup, a panel or another app is in front: from then on nothing Rune draws followed the
-/// pointer, so a row stayed lit where the pointer had been while AppKit's tooltip showed where it was.
-/// The relay owns a tracking area of its own over Rune's view, which AppKit fills with every move and
-/// every exit whoever has the keyboard and whichever window is key, and hands on each one Rune would miss.
+/// What Rune's view hears of the pointer. Its own tracking area tells it of every move over the window, those
+/// over a menu or a sheet among them, and knows nothing of the surfaces: the rows under one lit up as the
+/// pointer went over it. The relay takes that area's place with one of its own, which AppKit fills with every
+/// move and every exit whoever has the keyboard and whichever window is key, and hands on those that are for
+/// what Rune draws. One over a surface that took the keyboard, or with another window key, it makes a leave.
 final class PointerRelay: NSResponder {
   private weak var shell: NSView?
   // A leave already sent: Rune's pointer stays away until it is over Rune's view again.
@@ -34,6 +32,9 @@ final class PointerRelay: NSResponder {
   @discardableResult
   static func install(on shell: NSView) -> PointerRelay {
     let relay = PointerRelay(shell)
+    for area in shell.trackingAreas where area.owner === shell && area.options.contains(.mouseMoved) {
+      shell.removeTrackingArea(area)
+    }
     // Kept alive by the tracking area, which the view keeps as long as it lives.
     shell.addTrackingArea(
       NSTrackingArea(
@@ -67,8 +68,7 @@ final class PointerRelay: NSResponder {
     let route = Self.route(
       shell: shell, responder: window.firstResponder, key: isKey(window), hit: shell.hitTest(at))
     switch route {
-    case .heard: away = false
-    case .move:
+    case .heard, .move:
       away = false
       relayed = event
       shell.mouseMoved(with: event)
@@ -104,7 +104,11 @@ public func pointerCheck() -> Int32 {
   stack.addSubview(page)
   stack.addSubview(cover)
   cover.addSubview(part)
+  // Rune's own, which would tell it of the moves over a surface as well.
+  shell.addTrackingArea(
+    NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: shell, userInfo: nil))
   let relay = PointerRelay.install(on: shell)
+  if shell.trackingAreas.contains(where: { $0.owner === shell }) { return 101 }
   let cases: [(NSResponder?, Bool, NSView?, PointerRoute)] = [
     (shell, true, shell, .heard),
     // Rune's view has the keyboard, but a popup, a panel or another app is key: AppKit gives it no move.

@@ -4,7 +4,7 @@ import AppKit
 // A screen reader's way to what AppKit stacks over Rune's window view.
 //
 // Rune's view answers for its own tree, then lists whatever AppKit finds in its subviews, and its
-// hit test looks at no subview. It cannot know that a sheet hides what is under it, or which of
+// hit test finds nothing in them. It cannot know that a sheet hides what is under it, or which of
 // its subviews are only drawn. So a page (an engine view) and a surface (an overlay, a Little
 // Arc's toolbar or a mod's window, each drawn by a Rune runtime of its own) would not be in the
 // window for VoiceOver as they are for the eye and the pointer.

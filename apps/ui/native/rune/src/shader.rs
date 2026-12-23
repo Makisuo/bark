@@ -508,11 +508,17 @@ fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {
             ("var a: array<array<f32, 3>, 2>; let i = u32(t); a[i][(i * 2u)] += 1.; return vec2f(a[1][i], 0.);", 3),
             ("let a = array(3, 0, 2); return vec2f(p[a[a[i32(t)]]], 0.);", 3),
             ("var m = mat2x2f(p, p); m[i32(t)][ 1 ] = 2.; let q = &m; return (*q)[u32(t)];", 2),
-            ("const N = 2; let a = array(1., 2., 3.); return vec2f(a[N], p[1]);", 0),
+            ("let a = array(1., 2., 3.); /* a[t] */ return vec2f(a[2u], p[ 1 ]); // a[", 0),
+            // Known before it is drawn, to naga: the graphics card works it out again, and rounds this one to 3.
+            ("let a = array(1., 2., 3.); return vec2f(a[i32(2.9999999999)], 0.);", 1),
+            ("const N = 3; var a: array<array<f32, 3>, 2>; return vec2f(a[N - 2][N - 1], p[N - 2]);", 3),
         ] {
             let (program, _) = built(&shade(body)).unwrap_or_else(|error| panic!("{body}: {error:?}"));
             assert_eq!(program.wgsl.matches("[min(u32(").count(), held, "{}", program.wgsl);
         }
+        // Worked out in a constant's own value, where nothing says how long the array was.
+        let away = format!("const A = array(1., 2., 3.)[i32(2.9999999999)];\n{}", shade("return vec2f(A, 0.);"));
+        assert!(refused(&away).message.contains("index"));
         // `min` is its own here, and holds nothing.
         let own = "fn min(a: u32, b: u32) -> u32 { return 9u; }";
         let body = "let a = array(1., 2.); return vec2f(a[i32(t)], 0.);";

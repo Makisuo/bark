@@ -110,7 +110,8 @@ fn stand_in() {
 }
 
 /// A surface with a theme's texture, which is drawn with buffers and pipelines of Bark's own.
-fn surface() -> LayerHost<Tree> {
+/// `glass` presents it as a surface with glass is, in step with AppKit's views (`Surface.swift`).
+fn surface(glass: bool) -> LayerHost<Tree> {
     let mut tree = Tree { surface: 1, ..Tree::default() };
     let look = json!({"class": "app", "width": "100%", "height": "100%", "texture": "mesh", "fill": "#ff8a5c",
         "middle": "#c04b8f", "end": "#3b2a8c", "scheme": "dark", "grain": "0"});
@@ -124,38 +125,49 @@ fn surface() -> LayerHost<Tree> {
     // SAFETY: a layer nobody lets go, in no window, on the thread that draws it.
     unsafe {
         let layer = ask(objc_getClass(c"CAMetalLayer".as_ptr()), c"new");
+        let set: unsafe extern "C" fn(Id, Sel, bool) = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        set(layer, sel_registerName(c"setPresentsWithTransaction:".as_ptr()), glass);
         LayerHost::from_core_animation_layer(layer, &spec, tree, (240., 160.), 2., false, Arc::new(|| {}))
     }
     .expect("a Metal surface")
     .with_compositor(super::metal::Metal::default())
 }
 
-/// Draws until `enough` frames did, or for three seconds. How many did, and how long the longest call took.
-fn draw(host: &mut LayerHost<Tree>, enough: usize) -> (usize, Duration) {
+/// Draws until `enough` frames did, or for three seconds. How many did, and how long each call took.
+fn draw(host: &mut LayerHost<Tree>, enough: usize) -> (usize, Vec<Duration>) {
     let began = Instant::now();
-    let (mut drawn, mut longest) = (0, Duration::ZERO);
+    let (mut drawn, mut calls) = (0, Vec::new());
     while drawn < enough && began.elapsed() < Duration::from_secs(3) {
         host.runtime_mut().invalidate();
         let call = Instant::now();
         drawn += usize::from(host.frame().drew);
-        longest = longest.max(call.elapsed());
+        calls.push(call.elapsed());
         std::thread::sleep(Duration::from_millis(4));
     }
-    (drawn, longest)
+    (drawn, calls)
+}
+
+/// Turns down the queue of a surface that draws. How many of the next frames held the window for long.
+fn held(glass: bool) -> usize {
+    let mut host = surface(glass);
+    assert_eq!(draw(&mut host, 8).0, 8, "a surface draws");
+    assert!(host.runtime_mut().instances.iter().any(super::texture::marked), "with Bark's own texture");
+
+    REFUSED.set(QUEUES.take());
+    TURNED_DOWN.set(0);
+    let (drawn, calls) = draw(&mut host, 30);
+    assert!(TURNED_DOWN.get() > 0, "nothing was refused");
+    let refused = REFUSED.take();
+    let anew = QUEUES.take().into_iter().any(|queue| !refused.contains(&queue));
+    let held = calls.iter().filter(|call| **call > Duration::from_millis(500)).count();
+    assert!(drawn == 30 && anew, "{drawn} drawn, {held} held the window, a new queue: {anew}");
+    held
 }
 
 #[test]
 fn a_surface_whose_frames_macos_refuses_neither_waits_for_them_nor_stays_dark() {
     stand_in();
-    let mut host = surface();
-    assert_eq!(draw(&mut host, 8).0, 8, "a surface draws");
-    assert!(host.runtime_mut().instances.iter().any(super::texture::marked), "with Bark's own texture");
-
-    REFUSED.set(QUEUES.take());
-    let (drawn, longest) = draw(&mut host, 30);
-    assert!(TURNED_DOWN.get() > 0, "nothing was refused");
-    assert!(longest < Duration::from_millis(500), "a frame held the window for {longest:?}, {drawn} drawn");
-    assert_eq!(drawn, 30);
-    let refused = REFUSED.take();
-    assert!(QUEUES.with_borrow(|queues| queues.iter().any(|queue| !refused.contains(queue))), "it never began anew");
+    assert_eq!(held(false), 0);
+    // Rune waits a second for a frame AppKit is to show in step with its views. Only the first: it begins anew.
+    assert!(held(true) <= 1);
 }
