@@ -63,8 +63,8 @@ point has taken about 40,000 steps in them, and one that does too much besides i
 of an array reads its last value. Rune compiles the shader, and does not know a few of WGSL's functions: those on
 the bits of a whole number (`countOneBits`, `extractBits` and the like), the `pack` and `unpack` ones, `modf`,
 `frexp`, `faceForward`, `dot` of whole numbers, and the `Fine` and `Coarse` derivatives. A shader that calls one is
-refused, with its line. So is one nested too deep for the graphics card to build, as a sum of some 120 terms or a
-chain of 40 `else if`s is. Where a saved one is refused, Mesh is drawn in its place.
+refused, with its line. So is one nested too deep for the graphics card to build, as a sum of 130 terms or a
+chain of 45 `else if`s is. Where a saved one is refused, Mesh is drawn in its place.
 
 ## From an agent
 

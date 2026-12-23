@@ -111,6 +111,8 @@ final class PanelGlass {
   private var late: UInt64?
   /// How many frames waited for in a row were late.
   private var misses = 0
+  /// How often an underlay was shown, for the smoke run (`testGlass`).
+  private(set) var shown = 0
   /// Asks for a frame, on the main thread, when a late one is done: its picture was not shown.
   var redraw: () -> Void = {}
   private var views: [UInt64: NSView] = [:]
@@ -134,7 +136,7 @@ final class PanelGlass {
     if transaction { return nil }
     if signal?.device !== device {
       signal = device.makeSharedEvent().map { (device, $0) }
-      late = nil
+      (late, misses) = (nil, 0)
     }
     guard let event = signal?.event else { return nil }
     issued = max(event.signaledValue, issued) + 1
@@ -147,8 +149,10 @@ final class PanelGlass {
     if let drawn { return drawn }
     guard let fence, let event = signal?.event else { return true }
     guard late == nil else {
-      drawn = event.signaledValue >= fence
-      return drawn == true
+      let done = event.signaledValue >= fence
+      drawn = done
+      if done { misses = 0 }
+      return done
     }
     let done = event.wait(untilSignaledValue: fence, timeoutMS: limit)
     drawn = done
@@ -156,11 +160,13 @@ final class PanelGlass {
     guard !done else { return true }
     late = fence
     event.notify(Self.listener, atValue: fence) { [weak self] _, _ in
-      guard let self, late == fence else { return }
-      late = nil
-      // While the GPU stays behind, the frames asked for here would hold the main thread one after another.
-      guard misses > 1 else { return redraw() }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.redraw() }
+      // While the GPU stays behind, waiting for one frame after another would hold the main thread for good.
+      let rest = self?.misses ?? 0 > 1 ? 1.0 : 0
+      DispatchQueue.main.asyncAfter(deadline: .now() + rest) {
+        guard let self, self.late == fence else { return }
+        self.late = nil
+        self.redraw()
+      }
     }
     return false
   }
@@ -197,7 +203,10 @@ final class PanelGlass {
         if shell { view.layer?.zPosition = -0.75 }
       }
       // Rune has submitted both passes: include this presentation in the same transaction.
-      if underlaysDrawn() { drawable.present() }
+      if underlaysDrawn() {
+        drawable.present()
+        shown += 1
+      }
       view.next = nil
     } else {
       underlays.removeValue(forKey: key)?.removeFromSuperview()

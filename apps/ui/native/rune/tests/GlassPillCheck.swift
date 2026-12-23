@@ -122,6 +122,10 @@ struct GlassPillCheck {
     // The GPU stays behind: the next is asked for later, and not as soon as this one is done.
     again.event.signaledValue = again.value
     let asking = CACurrentMediaTime()
+    // Nor is one drawn until then for something else, as the pointer goes over a row, waited for.
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+    let between = (0..<3).map { _ in frame(done: false).held }
+    precondition(asked == 1 && between.reduce(0, +) < 0.05, "Held between two late frames: \(between)")
     while asked == 1, CACurrentMediaTime() < asking + 5 {
       RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
     }

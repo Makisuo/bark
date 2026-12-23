@@ -60,6 +60,30 @@ pub(super) fn present_glass(rt: &rune::Runtime<Tree>) {
     });
 }
 
+/// For tests: `host` as the surface `id` that `drive` draws, until this goes.
+#[cfg(test)]
+pub(crate) struct Adopted(i32);
+
+#[cfg(test)]
+impl Adopted {
+    pub(crate) fn new(id: i32, host: LayerHost<Tree>) -> Adopted {
+        SURFACES.with_borrow_mut(|hosts| hosts.insert(id, host));
+        Adopted(id)
+    }
+
+    pub(crate) fn drive(&self, op: Op) -> f64 {
+        // SAFETY: a surface of this thread's, for an op that takes no text.
+        unsafe { drive(self.0, std::ptr::null_mut(), op as i32, 0., 0., 2., std::ptr::null()) }
+    }
+}
+
+#[cfg(test)]
+impl Drop for Adopted {
+    fn drop(&mut self) {
+        SURFACES.with_borrow_mut(|hosts| hosts.remove(&self.0));
+    }
+}
+
 // Asks `SurfaceView` for a frame, from any thread.
 pub(super) fn wake(id: i32) {
     // SAFETY: bark_wake schedules an invalidation on the main queue.

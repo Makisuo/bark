@@ -522,7 +522,19 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 				if (zone() !== moved) return yield* Effect.die("⌘Z in a page's field moved a sidebar tab too")
 				yield* page.run(`document.getElementById("bark-undo").remove(), true`)
 				typeKey("z", 6, "⌘")
-				yield* until(() => zone() === before, "⌘Z outside the field to undo the move")
+				// Timed out once in GitHub's WebKit run, which did not say where the press had gone.
+				yield* until(() => zone() === before, "⌘Z outside the field to undo the move").pipe(
+					Effect.tapError(() =>
+						ask({ op: "testMenus", id: windowId }).pipe(
+							Effect.map((said) =>
+								console.error(
+									`The page kept ${JSON.stringify(answers)}, and the host says ${JSON.stringify(said)}`,
+								),
+							),
+							Effect.ignore,
+						),
+					),
+				)
 			}).pipe(Effect.scoped)
 			yield* checkUndoTyping
 			console.log("⌘Z in a page's field left the sidebar alone, and outside it undid the move")
@@ -674,6 +686,32 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 				axAnswers.delete(serial)
 				return answer
 			})
+		// The sidebar over the page is a panel in the window's own tree. Once it rests, a frame asked for as after
+		// a late one still draws what the panel lies over, and AppKit shows it.
+		const Panels = Schema.Struct({ enabled: Schema.Boolean, shown: Schema.Finite })
+		const panels = (redraw: boolean) =>
+			ax({ op: "testGlass", redraw }).pipe(
+				Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Panels))),
+				Effect.orDie,
+			)
+		if ((yield* panels(false)).enabled) {
+			const settled = Effect.gen(function* () {
+				const { shown } = yield* panels(false)
+				yield* Effect.sleep(300)
+				return { shown, rests: shown > 0 && (yield* panels(false)).shown === shown }
+			}).pipe(Effect.repeat({ until: (now) => now.rests }), Effect.timeout(PATIENCE))
+			browser.run(ShellCommand.cases.RunAction.make({ id: "ToggleSidebar" }))
+			browser.run(ShellCommand.cases.ShowFloatingSidebar.make({}))
+			const before = yield* settled
+			yield* panels(true)
+			yield* panels(false).pipe(
+				Effect.repeat({ schedule: Schedule.spaced(30), until: (now) => now.shown > before.shown }),
+				Effect.timeout(PATIENCE),
+			)
+			browser.run(ShellCommand.cases.RunAction.make({ id: "ToggleSidebar" }))
+			yield* until(() => browser.state().sidebarVisible && !browser.state().sidebarFloating)
+			console.log("What the floating sidebar's glass lies over was drawn again when asked for")
+		}
 		/** Reads `window` until a reader meets what `check` asks: a tree follows its frame. */
 		const meets = (check: (now: Reading) => void, window = windowId) =>
 			ax({ op: "axRead", id: window }).pipe(

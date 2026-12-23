@@ -155,8 +155,31 @@ fn fence(f: &mut Frame<'_, Tree>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::surface::{Adopted, Op};
     use rune::{Env, Runtime};
     use serde_json::json;
+
+    unsafe extern "C" {
+        /// The number of the latest frame with panels, once the GPU is done with it, or 0.
+        fn bark_fence_check() -> u64;
+    }
+
+    /// The main window's tree, which has the glass that is not shown in a transaction, with a panel over paint.
+    fn panelled() -> Tree {
+        let mut tree = Tree { glass_enabled: true, ..Tree::default() };
+        let paint = |id: u64, left: u64| {
+            json!({"id": id, "tag": "div", "attrs": {"absolute": "1", "left": left.to_string(), "width": "80",
+                "height": "40", "fill": "#00ff00"}, "children": []})
+        };
+        let patch = json!({"put": [
+            {"id": 0, "tag": "root", "attrs": {}, "children": [1, 2]},
+            paint(1, 0), {"id": 2, "tag": "div", "attrs": {"material": "glass", "materialVariant": "regular",
+                "width": "100", "height": "60", "radius": "12", "absolute": "1", "left": "15", "top": "25"}, "children": [3]},
+            paint(3, 10)
+        ], "drop": []});
+        tree.apply(serde_json::from_value(patch).unwrap());
+        tree
+    }
 
     #[test]
     fn glass_splits_at_whole_fading_scopes_and_clips_their_contents() {
@@ -231,29 +254,31 @@ mod tests {
     /// AppKit shows the panels' underlays once the GPU is done with their frame, which the frame itself signals.
     #[test]
     fn a_frame_with_panels_says_when_it_is_drawn() {
-        unsafe extern "C" {
-            fn bark_fence_check() -> bool;
-        }
-        // The main window's tree: it has the glass that is not shown in a transaction.
-        let mut tree = Tree { glass_enabled: true, ..Tree::default() };
-        let paint = |id: u64, left: u64| {
-            json!({"id": id, "tag": "div", "attrs": {"absolute": "1", "left": left.to_string(), "width": "80",
-                "height": "40", "fill": "#00ff00"}, "children": []})
-        };
-        let patch = json!({"put": [
-            {"id": 0, "tag": "root", "attrs": {}, "children": [1, 2]},
-            paint(1, 0), {"id": 2, "tag": "div", "attrs": {"material": "glass", "materialVariant": "regular",
-                "width": "100", "height": "60", "radius": "12", "absolute": "1", "left": "15", "top": "25"}, "children": [3]},
-            paint(3, 10)
-        ], "drop": []});
-        tree.apply(serde_json::from_value(patch).unwrap());
-        let mut host = crate::lost_gpu::host(tree, false);
+        let mut host = crate::lost_gpu::host(panelled(), false);
         host.runtime_mut().track_marks = true;
         for _ in 0..3 {
             host.runtime_mut().invalidate();
             assert!(host.frame().drew);
-            // SAFETY: reads what the frame above left, and waits for the GPU no longer than a tenth of a second.
-            assert!(unsafe { bark_fence_check() }, "nobody is told that the panels are drawn");
+            // SAFETY: reads what the frame above left, and waits for the GPU until it is done.
+            assert_ne!(unsafe { bark_fence_check() }, 0, "nobody is told that the panels are drawn");
         }
+    }
+
+    /// A late frame's panels show what was there before it. The frame asked for once it is done has nothing new
+    /// to draw, and is drawn all the same, panels and all.
+    #[test]
+    fn a_frame_asked_for_again_draws_the_panels_of_a_surface_at_rest() {
+        let mut host = crate::lost_gpu::host(panelled(), false);
+        host.runtime_mut().track_marks = true;
+        // AppKit counts the frames of the main window's glass, which is what the tree says it is of.
+        let surface = Adopted::new(9001, host);
+        let rested = (0..500).any(|_| surface.drive(Op::Frame) == -1.);
+        assert!(rested, "the surface never rests");
+        // SAFETY: reads what the latest frame left, and waits for the GPU until it is done.
+        let drawn = || unsafe { bark_fence_check() };
+        let last = drawn();
+        assert_ne!(last, 0, "nothing was drawn");
+        surface.drive(Op::Frame);
+        assert_eq!(drawn(), last + 1, "the panels stay as they were before the late frame");
     }
 }

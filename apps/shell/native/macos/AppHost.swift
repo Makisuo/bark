@@ -466,6 +466,7 @@ private let keysHandledCode: UInt16 = 0xFFFF
 // Do not hand page or session commands to the renderer.
 private let rendererCommands: Set<String> = [
   "surface", "sidebarClock", "floatingSidebar", "toast", "linkPreview", "focusShell", "axRead", "axAct", "testHover",
+  "testGlass",
 ]
 private let profileCommands =
   smokeRun && ProcessInfo.processInfo.environment["BARK_RUNE_MOTION_RUNS"] != nil
@@ -588,7 +589,9 @@ public func command(_ json: UnsafePointer<CChar>) {
     return
   }
   if op == "testMenus" && smokeRun {
-    reply(cmd["serial"] as? Int ?? 0, ["count": menusOpened, "active": NSApp.isActive])
+    let keyboard = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing"
+    reply(
+      cmd["serial"] as? Int ?? 0, ["count": menusOpened, "active": NSApp.isActive, "keyboard": keyboard])
     return
   }
   // Answered once AppKit has handed on every key `testKey` queued before it, and Bark's shortcuts have

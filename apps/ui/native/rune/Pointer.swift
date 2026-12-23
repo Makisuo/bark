@@ -148,6 +148,9 @@ public func pointerCheck() -> Int32 {
   if shell.trackingAreas.contains(where: { $0.owner === shell }) { return 101 }
   let cases: [(NSResponder?, Bool, NSView?, PointerRoute)] = [
     (shell, true, shell, .heard),
+    // One over a surface that left it the keyboard (the downloads shown on hover) too. Accepted: the row
+    // under the surface may light up, as it always did.
+    (shell, true, part, .heard),
     // Rune's view has the keyboard, but a popup, a panel or another app is key: AppKit gives it no move.
     (shell, false, shell, .move),
     (shell, false, page, .move),

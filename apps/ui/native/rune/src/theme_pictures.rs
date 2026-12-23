@@ -206,6 +206,22 @@ mod tests {
         assert_eq!(seen.len(), starters.len());
     }
 
+    /// What `docs/themes.md` and `SHADER_GUIDE` say of how deep a shader may nest.
+    #[test]
+    fn a_shader_may_nest_as_deep_as_it_is_told() {
+        let chain = |links: usize| {
+            let links: String = (0..links).map(|n| format!("else if p.x > {n}. {{ a = {n}.; }}\n")).collect();
+            format!("fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {{ var a = 0.;\nif t > 1. {{ a = 1.; }}\n{links} return vec2f(a, p.y); }}")
+        };
+        let sum = |terms: usize| format!("fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {{ return vec2f(t{}, p.y); }}", "+t".repeat(terms - 1));
+        let mut studio = None;
+        for (shader, fine) in [(chain(30), true), (chain(45), false), (sum(100), true), (sum(130), false)] {
+            let look = look(json!({"texture": "custom", "shader": shader}));
+            let answer = answer(&mut studio, &json!({"shader": shader, "look": look}));
+            assert_eq!(answer["problem"] == Value::Null, fine, "{shader}: {}", answer["problem"]);
+        }
+    }
+
     #[test]
     fn a_shader_the_graphics_card_cannot_build_is_a_problem_and_draws_as_mesh() {
         // Valid, and with more brackets in one another than Metal's compiler follows.

@@ -243,9 +243,9 @@ public func underlayFence(
   return UnsafeRawPointer(Unmanaged.passUnretained(fence.event as AnyObject).toOpaque())
 }
 
-/// For `cargo test`: whether the GPU says that it has drawn the window's latest underlays.
+/// For `cargo test`: the window's latest frame with underlays, once the GPU says that it has drawn them, or 0.
 @_cdecl("bark_fence_check")
-public func fenceCheck() -> Bool { sidebarGlass.fence != nil && sidebarGlass.underlaysDrawn(within: 10_000) }
+public func fenceCheck() -> UInt64 { sidebarGlass.underlaysDrawn(within: 10_000) ? sidebarGlass.fence ?? 0 : 0 }
 
 // Rune reports its presented rect in points, including the scale and offset during a transition.
 @_cdecl("bark_glass")
@@ -404,6 +404,7 @@ private struct RuneRenderer: RendererHost {
       linkPreview.update(cmd)
     case "focusShell": window.makeFirstResponder(content.superview)
     case "testHover": testHover(cmd, window)
+    case "testGlass": testGlass(cmd)
     case "axRead", "axAct": _ = smokeReader(op, cmd, window)
     default:
       surfaces[id]?.receive(op, cmd)
@@ -448,6 +449,14 @@ public func click(_ id: Int32, _ x: Float, _ y: Float) {
 /// key window's first responder only. Rune's view holds the keyboard meanwhile, and the window is taken
 /// for one that is not key, as whenever a popup, a panel or another app is in front. Says whether Rune's
 /// view heard it, so that what it draws under the pointer follows the pointer.
+/// How often the smoke run's window has shown what its panels lie over. With `redraw` it is first asked for a
+/// frame, as when a late one is done. Answered as a reader's question is.
+private func testGlass(_ cmd: Object) {
+  guard smokeRun else { return }
+  if cmd["redraw"] as? Bool == true { sidebarGlass.redraw() }
+  writeLine("ax \(cmd["serial"] as? Int ?? 0) {\"enabled\":\(PanelGlass.enabled),\"shown\":\(sidebarGlass.shown)}")
+}
+
 private func testHover(_ cmd: Object, _ window: NSWindow) {
   guard smokeRun, let relay = pointerRelay,
     let shell = content.superview

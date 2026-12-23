@@ -106,8 +106,9 @@ enum WindowTree {
 
   /// What is under a point of the screen in the toast and the views over the shell, topmost first, and
   /// whether the shell is there to ask when nothing is. A surface is clear wherever it draws
-  /// no part: there it answers with its tree's root, which alone has no identifier, and the
-  /// view under it is asked. A sheet's root is the answer when nothing under it can be reached.
+  /// no part: there it answers with its tree's root, and the view under it is asked. A sheet's
+  /// root is the answer when nothing under it can be reached. The root has no identifier, as some
+  /// parts have none (a menu button's words), but is in what the view is in, and those in a part.
   private static func element(at screen: NSPoint) -> (over: AnyObject?, shell: Bool) {
     guard let stack, let window = stack.window else { return (nil, true) }
     let point = stack.convert(window.convertPoint(fromScreen: screen), from: nil)
@@ -117,7 +118,9 @@ enum WindowTree {
     for view in views.reversed() where view.frame.contains(point) {
       let hit = view.accessibilityHitTest(screen) as AnyObject?
       guard view is SurfaceView else { return (hit, under) }
-      if (hit as? NSAccessibilityProtocol)?.accessibilityIdentifier() != nil { return (hit, under) }
+      let part = hit as? NSAccessibilityProtocol
+      let root = part?.accessibilityParent() as AnyObject? === view.accessibilityParent() as AnyObject?
+      if part?.accessibilityIdentifier() != nil || !root { return (hit, under) }
       clear = clear ?? hit
     }
     return (under ? nil : clear, under)
