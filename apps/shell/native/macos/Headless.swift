@@ -21,6 +21,10 @@ public let headless = ProcessInfo.processInfo.environment["BARK_HEADLESS"] == "1
 /// else turns them on, and a run without it ignores them.
 public let smokeRun = ProcessInfo.processInfo.environment["BARK_TRIAL_SMOKE"] == "1"
 
+/// Takes a menu Bark pops up in a smoke run while it is not the active app, when AppKit shows none
+/// (`NSMenu.popUp` returns at once): the run's checks read it, and pick from it, as they do a menu shown.
+public var unshownMenu: ((NSMenu) -> Void)?
+
 /// Makes this process headless, if it is, before AppKit starts: called first in `main` (`main.rs`).
 @_cdecl("bark_headless")
 public func installHeadless() {

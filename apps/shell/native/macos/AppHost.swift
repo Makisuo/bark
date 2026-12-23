@@ -190,6 +190,17 @@ private final class DesktopHost {
   var mainId: Int?
   /// How many menus have opened in a smoke run, which shuts each as it opens (`testMenus`).
   var menusOpened = 0
+  /// The last one's items, those within others too, and the title of the item the next one is to have picked.
+  var menuTitles = [String]()
+  var menuPick: String?
+  func opened(_ menu: NSMenu) {
+    let items = menuItems(menu)
+    menusOpened += 1
+    menuTitles = items.map(\.title)
+    guard let item = items.first(where: { $0.title == menuPick }), let owner = item.menu else { return }
+    menuPick = nil
+    owner.performActionForItem(at: owner.index(of: item))
+  }
   var shortcuts = [Int: WindowKeys]()
   /// The Use Both key the page kept, whose next press until then is Bark's (`offerShortcut`).
   var offered = [Int: (key: String, until: TimeInterval)]()
@@ -334,6 +345,11 @@ private final class DesktopHost {
 /// The application's desktop, set once by `startHost`, before Rune hands on any command.
 private var desktop: DesktopHost?
 
+/// A menu's items and those within them, but for its separators.
+private func menuItems(_ menu: NSMenu) -> [NSMenuItem] {
+  menu.items.filter { !$0.isSeparatorItem }.flatMap { [$0] + ($0.submenu.map(menuItems) ?? []) }
+}
+
 // A smoke run's ops in `command` read these by their old global names.
 private var menusOpened: Int { desktop?.menusOpened ?? 0 }
 private var keysHandledAsked: [Int] {
@@ -386,15 +402,16 @@ public func startHost(ui: any RendererHost, pages: any PageHost) {
   ) { _ in emit("Resigned", 0) }
   // A smoke run's menu (a page's, on a right-click) is counted and shut: open, it would hold the run.
   if smokeRun {
+    unshownMenu = host.opened
     _ = NotificationCenter.default.addObserver(
       forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil
     ) { note in
       guard let menu = note.object as? NSMenu, menu !== NSApp.mainMenu else { return }
-      host.menusOpened += 1
       // Asked to go before its loop runs, a menu stays: it is asked again, in that loop, until it goes.
       // AppKit says when the menu has ended its tracking, but not that it is in the loop that would
       // hear a cancel, so it is asked every 50 ms until the end comes.
       var open = true
+      var counted = false
       let ended = NotificationCenter.default.addObserver(
         forName: NSMenu.didEndTrackingNotification, object: menu, queue: nil
       ) { _ in open = false }
@@ -404,6 +421,9 @@ public func startHost(ui: any RendererHost, pages: any PageHost) {
           NotificationCenter.default.removeObserver(ended)
           return
         }
+        // Read now rather than as it begins: WebKit has Bark put its rows in only then.
+        if !counted { host.opened(menu) }
+        counted = true
         menu.cancelTrackingWithoutAnimation()
       }
       RunLoop.main.add(timer, forMode: .common)
@@ -588,7 +608,10 @@ public func command(_ json: UnsafePointer<CChar>) {
     return
   }
   if op == "testMenus" && smokeRun {
-    reply(cmd["serial"] as? Int ?? 0, ["count": menusOpened, "active": NSApp.isActive])
+    if let pick = cmd["pick"] as? String { desktop?.menuPick = pick }
+    reply(
+      cmd["serial"] as? Int ?? 0,
+      ["count": menusOpened, "active": NSApp.isActive, "items": desktop?.menuTitles ?? []])
     return
   }
   // Answered once AppKit has handed on every key `testKey` queued before it, and Bark's shortcuts have

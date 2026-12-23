@@ -832,12 +832,64 @@ fn menu_items(model: &MenuModel) -> Vec<Value> {
         .collect()
 }
 
+/// Chrome's command for View Page Source (`chrome/app/chrome_command_ids.h`).
+const VIEW_SOURCE: i32 = 35002;
+
+/// Chrome's rows that need a part of Chrome's window which Bark has none of. The first three crash the
+/// browser once picked, or may; the rest do nothing, or not what they say.
+const UNUSABLE: [i32; 10] = [
+    50127, // Search This Image with Image Search
+    50134, // Search This Video with Image Search
+    50174, // Search This Tab with Image Search
+    50101, // Open Link in New Window, a bare window with no address
+    50102, // Open Link in Incognito Window
+    50111, // Open Link in Split View, which makes a tab behind
+    50164, // Language Settings
+    50169, // Open in Reading Mode
+    51034, // Create QR Code
+    52999, // Import Passwords
+];
+
 // `drawn`: whether the menus are a page's in Bark's window, which Bark draws; a popup's Chromium draws.
 wrap_context_menu_handler! {
     struct PageMenus {
         drawn: bool,
     }
     impl ContextMenuHandler {
+        /// Chrome's rows for the menu, before it is shown: those Bark cannot do go.
+        fn on_before_context_menu(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _params: Option<&mut ContextMenuParams>,
+            model: Option<&mut MenuModel>,
+        ) {
+            let (true, Some(model)) = (self.drawn, model) else {
+                return;
+            };
+            for command in UNUSABLE {
+                model.remove(command);
+            }
+        }
+        /// A row picked: one Bark answers goes to the shell (`openMenuLink`), and any other is Chrome's.
+        /// Chrome's View Page Source opens nothing here, so it is the shell's too.
+        fn on_context_menu_command(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            command_id: i32,
+            _event_flags: EventFlags,
+        ) -> i32 {
+            let (Some(id), Some(params)) = (page_of(browser), params) else {
+                return 0;
+            };
+            if command_id != VIEW_SOURCE {
+                return 0;
+            }
+            say(&format!("link source {id} {}", text(&CefString::from(&params.page_url()))));
+            1
+        }
         /// A right-click's menu, Chrome's own (Back, Reload, Copy, Inspect), drawn by Bark: Chrome draws it
         /// in a window of its own, which a page in Bark's window has none of, and no menu opened.
         fn run_context_menu(

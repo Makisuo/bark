@@ -45,6 +45,7 @@ import {
 	checkWidevine,
 	checkWidevineHandoff,
 	type KeptKeysUnchecked,
+	type Menus,
 	type PageClick,
 	type PageKey,
 } from "../engine/trial/pages.ts"
@@ -541,19 +542,22 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			(target, x, y) =>
 				write(JSON.stringify({ op: "testMove", id: target.id, x, y, ...pressedIn(target) })),
 		)
-		/** How many menus have opened, and whether Bark is the active app (`testMenus`). */
-		const menusOpened = ask({ op: "testMenus", id: windowId }).pipe(
-			Effect.map((said) => {
-				const reply = typeof said === "object" && said !== null ? said : {}
-				return {
-					count: "count" in reply && typeof reply.count === "number" ? reply.count : 0,
-					active: !("active" in reply) || reply.active !== false,
-				}
-			}),
-			Effect.orDie,
-		)
+		/** What the run's menus have done, and whether Bark is the active app (`testMenus`). */
+		const menus: Menus = (pick) =>
+			ask({ op: "testMenus", id: windowId, ...(pick !== undefined && { pick }) }).pipe(
+				Effect.map((said) => {
+					const reply = typeof said === "object" && said !== null ? said : {}
+					return {
+						count: "count" in reply && typeof reply.count === "number" ? reply.count : 0,
+						active: !("active" in reply) || reply.active !== false,
+						items: "items" in reply && Array.isArray(reply.items) ? reply.items.map(String) : [],
+					}
+				}),
+				Effect.orDie,
+			)
+		const menusOpened = menus()
 		// A right-click opens the page's menu, and a tab's; neither needs the window key.
-		yield* checkPageMenu(page, pageClick, menusOpened, pagesName === "Chromium")
+		yield* checkPageMenu(page, pageClick, menus, pagesName === "Chromium")
 		// A site's shortcuts reach its page, and Bark's stay Bark's, typed as a person types them. The page is
 		// clicked in a hidden window too: AppKit hands it a press however the window is shown.
 		const clickPage: PageClick = (target, x, y) => pageClick(target, x, y)

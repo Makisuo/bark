@@ -23,6 +23,7 @@ describe("the native process's lines", () => {
 			page: 4,
 			address: "https://example.com/a b",
 		})
+		expect(read("link source 4 https://example.com/")).toMatchObject({ _tag: "Link", place: "source" })
 		expect(read("motion reduce")).toEqual({ _tag: "Motion", reduce: true })
 		expect(read("motion full")).toEqual({ _tag: "Motion", reduce: false })
 		expect(read('ax 7 {"shell":[]}')).toEqual({ _tag: "Ax", serial: 7, answer: '{"shell":[]}' })

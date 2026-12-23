@@ -542,6 +542,10 @@ Natively, CEF runs in Rune's run loop with an external message pump.
   a persistent profile, and in memory for a private one.
 - Back and Forward are Chromium's, and each commit and move within a document says how it stepped along
   them, as WebKit's do.
+- A page's menu is Chrome's own, drawn by Bark. Rows that need a part of Chrome's window go before it shows
+  (`UNUSABLE` in [`macos.rs`](../apps/shell/native/chromium/src/macos.rs)): Image Search crashed the browser,
+  and Reading Mode, a QR code and an Incognito window did nothing. View Page Source is the shell's.
+  `checkPageMenu` knows every row left, so one a new Chromium brings fails the smoke run until it is tried.
 - A script's value, an isolated world and a picture of the page go through the DevTools protocol, which
   the browser process speaks without code of Bark's in the renderer. Each message's answer is waited for
   by the browser it went to; when that browser's agent detaches, what it owed is taken at once and failed,

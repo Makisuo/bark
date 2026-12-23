@@ -3687,6 +3687,20 @@ describe("What a portable host's page asks the browser", () => {
 			{ features: ["AutoDarkMode"] },
 		))
 
+	it("shows a page's source in a tab in front, chosen in the page's menu, and only the web's", () =>
+		withBrowser((browser) =>
+			Effect.gen(function* () {
+				const { page } = yield* loadedTab(browser, "https://a.example/")
+				const open = openMenuLink(browser, () => {})
+				open("source", page.id, "https://a.example/")
+				const source = browser.state().tabs.find((tab) => tab.id === browser.activeTabId())
+				expect(source?.url).toBe("view-source:https://a.example/")
+				const count = browser.state().tabs.length
+				open("source", page.id, "file:///etc/hosts")
+				expect(browser.state().tabs).toHaveLength(count)
+			}),
+		))
+
 	it("opens a link chosen in the page's menu beside its tab, or in a Little Arc", () =>
 		withBrowser((browser) =>
 			Effect.gen(function* () {

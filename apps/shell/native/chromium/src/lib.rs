@@ -384,9 +384,13 @@ fn emit(tag: &str, id: i64, mut fields: Value) {
         map.insert("id".into(), id.into());
         map.insert("engine".into(), "chromium".into());
     }
+    say(&fields.to_string());
+}
+
+/// Writes a line to the shell, whole.
+fn say(line: &str) {
     #[cfg(all(target_os = "macos", not(test)))]
     {
-        let line = fields.to_string();
         // SAFETY: `line` lives for the duration of the synchronous write under Swift's stdout lock.
         unsafe { bark_stdout_write_line(line.as_ptr(), line.len()) };
     }
@@ -394,7 +398,7 @@ fn emit(tag: &str, id: i64, mut fields: Value) {
     {
         use std::io::Write;
         let mut out = std::io::stdout().lock();
-        let _ = writeln!(out, "{fields}");
+        let _ = writeln!(out, "{line}");
         let _ = out.flush();
     }
 }

@@ -42,7 +42,9 @@ chromium	ResourceRequestHandler.on_resource_redirect	gap: no check has an allowe
 chromium	RequestContextHandler.on_request_context_initialized	trial checkContentBlocking	hidden	a profile's pages made: its preferences set
 chromium	RequestContextHandler.resource_request_handler	trial checkContentBlocking	hidden	every request of a profile's while blocking is on: given to the blocking rules
 chromium	PrintHandler.on_print_dialog	gap: not implemented; window.print() opens CEF's own panel, which needs a visible window and a person	-	window.print()
-chromium	ContextMenuHandler.run_context_menu	trial checkPageMenu	visible	a right click in a page: Chrome's own menu (Back, Reload, Copy, Inspect), drawn by Bark as an NSMenu (Chromium drops a right press while Bark is not the active app)
+chromium	ContextMenuHandler.on_before_context_menu	trial checkPageMenu	hidden	a right click in a page: Chrome's rows that Bark cannot do taken out
+chromium	ContextMenuHandler.on_context_menu_command	trial checkPageMenu	hidden	a row picked in a page's menu: View Page Source is the shell's
+chromium	ContextMenuHandler.run_context_menu	trial checkPageMenu	hidden	a right click in a page: Chrome's own menu (Back, Reload, Copy, Inspect), drawn by Bark as an NSMenu (AppKit pops up none while Bark is not the active app, so a headless run reads the menu Bark made)
 chromium	AudioHandler.on_audio_stream_started	n/a: not implemented; an AudioHandler takes the sound from the speakers; Bark hears media elements instead (docs/rune-chromium.md)	-	Web Audio and media playing
 webkit	_webView:contextMenuDidCreateDownload:	gap: no check downloads from a page's menu (Download Linked File)	-	a download started from the page's own menu
 webkit	_webView:requestGeolocationPermissionForFrame:decisionHandler:	gap: no check asks for the location	-	the location before macOS 27

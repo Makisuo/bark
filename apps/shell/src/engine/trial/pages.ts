@@ -1780,35 +1780,131 @@ export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* 
 	)
 })
 
-/** How many menus have opened in the run, and whether Bark is the active app (`testMenus`). */
+/** How many menus have opened in the run, whether Bark is the active app, and the last menu's items (`testMenus`). */
 export interface MenusOpened {
 	readonly count: number
 	readonly active: boolean
+	readonly items: ReadonlyArray<string>
 }
+
+/** What the run's menus have done, once the next to open is told to pick the item titled `pick`, if any. */
+export type Menus = (pick?: string) => Effect.Effect<MenusOpened>
+
+/**
+ * A right-click on a Chromium page as agent control sends one, through the page's DevTools: Chromium's view
+ * drops AppKit's in a window that is not key, as a headless run's is with Bark never the active app.
+ */
+const rightClickInside = Effect.fn("Trial.rightClickInside")(function* (page: Page, x: number, y: number) {
+	if (Option.isNone(page.devTools)) return yield* Effect.die("The page has no DevTools to press it with")
+	const client = page.devTools.value
+	yield* client.attach
+	yield* Effect.forEach(["mouseMoved", "mousePressed", "mouseReleased"] as const, (type) =>
+		client.send("Input.dispatchMouseEvent", {
+			type,
+			x,
+			y,
+			...(type !== "mouseMoved" && { button: "right", clickCount: 1 }),
+		}),
+	)
+	client.detach()
+}, Effect.orDie)
+
+/** Right-clicks a page at a point until a menu opens, and says what the menu had. */
+const menuAt = Effect.fn("Trial.menuAt")(function* (
+	page: Page,
+	click: PageClick,
+	menus: Menus,
+	inside: boolean,
+	pick?: string,
+) {
+	const before = yield* menus(pick)
+	if (inside) yield* rightClickInside(page, 80, 40)
+	else click(page, 80, 40, { right: true })
+	const after = yield* menus().pipe(
+		Effect.delay("50 millis"),
+		Effect.repeat({ until: (now) => now.count > before.count, times: 100 }),
+	)
+	if (after.count === before.count) return yield* Effect.die("A right-click on the page opened no menu")
+	return after.items
+})
+
+/**
+ * What Chromium's menu has in Bark, over nothing and over a picture. Any other row fails the check: Chrome's
+ * rows that lean on its own window do nothing here, and its Image Search crashed the browser, so one a new
+ * Chromium brings is tried, then named here or taken out (`UNUSABLE` in `bark-chromium`'s `macos.rs`).
+ */
+const CHROMIUM_MENUS = [
+	{
+		over: "nothing",
+		html: "",
+		items: ["Back", "Forward", "Reload", "Save As…", "Print…", "View Page Source", "Inspect"],
+	},
+	{
+		over: "a picture",
+		html: `<img width=160 height=80 src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">`,
+		items: ["Open Image in New Tab", "Save Image As…", "Copy Image", "Copy Image Address", "Inspect"],
+	},
+] as const
+
+/** Chromium's menus have the rows that work in Bark and no others, and View Page Source opens the source. */
+const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
+	page: Page,
+	click: PageClick,
+	menus: Menus,
+) {
+	const browser = yield* Browser
+	const home = browser.activeTabId()
+	if (home === null) return yield* Effect.die("The check site is not the tab in front")
+	for (const { over, html, items } of CHROMIUM_MENUS) {
+		yield* page.run(
+			`(()=>{const d=document.createElement("div");d.id="bark-menu";d.style.cssText=${JSON.stringify(TARGET)};d.innerHTML=${JSON.stringify(html)};document.body.append(d);return true})()`,
+		)
+		const shown = yield* menuAt(page, click, menus, true)
+		yield* page.run(`document.getElementById("bark-menu").remove(),true`)
+		if (shown.join() !== items.join())
+			return yield* Effect.die(
+				`The menu over ${over} had other rows than Bark knows: ${shown.join(", ")}`,
+			)
+	}
+	yield* page.run(
+		`(()=>{const d=document.createElement("div");d.id="bark-menu";d.style.cssText=${JSON.stringify(TARGET)};document.body.append(d);return true})()`,
+	)
+	yield* menuAt(page, click, menus, true, "View Page Source")
+	yield* page.run(`document.getElementById("bark-menu").remove(),true`)
+	const waitFor = (ready: () => boolean) =>
+		Effect.sync(ready).pipe(Effect.delay("50 millis"), Effect.repeat({ until: Boolean, times: 100 }))
+	const source = () =>
+		browser.state().tabs.find((tab) => tab.id !== home && tab.id === browser.activeTabId())
+	const sourcePage = () => {
+		const tab = source()
+		return tab === undefined ? undefined : browser.contentsOf(tab.id)
+	}
+	yield* waitFor(() => sourcePage()?.isLoading() === false)
+	const opened = source()
+	const shown = sourcePage()
+	if (opened === undefined || shown === undefined)
+		return yield* Effect.die("View Page Source in the page's menu opened nothing")
+	// Chromium gives a source page the address of the page itself: only what it draws, a line to each row, says.
+	if ((yield* shown.run(`document.querySelector(".line-number") !== null`)) !== true)
+		return yield* Effect.die("View Page Source in the page's menu opened a page that is not its source")
+	browser.run(ShellCommand.cases.CloseTab.make({ id: opened.id }))
+	yield* waitFor(() => browser.activeTabId() === home && source() === undefined)
+})
 
 /**
  * A right-click on a page opens the page's menu (Back, Reload, Copy, Inspect), as in Chrome or Safari, in
- * either engine. The press goes through AppKit as a person's does; the host shuts each menu as it opens and
- * counts it (`testMenus`), which `menus` reads. Chromium's view drops a press in a window that is not key,
- * as a headless run's is with Bark never the active app, so `dropsInactive` says the engine's page cannot
- * be pressed there and its menu goes unchecked.
+ * either engine. The host shuts each menu as it opens and counts it (`testMenus`), which `menus` reads.
+ * `inside` presses the page through its DevTools rather than AppKit (`rightClickInside`).
  */
 export const checkPageMenu = Effect.fn("Trial.checkPageMenu")(function* (
 	page: Page,
 	click: PageClick,
-	menus: Effect.Effect<MenusOpened>,
-	dropsInactive: boolean,
+	menus: Menus,
+	inside: boolean,
 ) {
-	const before = yield* menus
-	click(page, 80, 40, { right: true })
-	const after = yield* menus.pipe(
-		Effect.delay("50 millis"),
-		Effect.repeat({ until: (now) => now.count > before.count, times: 100 }),
-	)
-	if (after.count > before.count) console.log("A right-click on the page opened its menu")
-	else if (dropsInactive && !after.active)
-		console.log("The page's right-click menu went unchecked: Bark is not the active app")
-	else return yield* Effect.die("A right-click on the page opened no menu")
+	if (inside) yield* checkChromiumMenus(page, click, menus)
+	else yield* menuAt(page, click, menus, inside)
+	console.log("A right-click on the page opened its menu")
 	// A tab's, as its row's right-click asks for it (`RightClickedTab`): Bark's own menu, over the window.
 	const browser = yield* Browser
 	const tab = browser.activeTabId()
