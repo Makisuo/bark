@@ -89,7 +89,7 @@ const listenToPages = Effect.fn("Browser.listenToPages")(function* () {
 	const { engineAsks } = yield* PageLifecycle
 	const { floatingVideos, littleArcs, modWindows, pagePlaying, handleLinkMessage } = yield* SecondaryWindows
 	const { resetPage } = yield* StateProjection
-	const { run } = yield* CommandDispatcher
+	const { run, shortcuts } = yield* CommandDispatcher
 	const telemetry = yield* Telemetry
 	const fromUi = ({ page: sender, fromUiDocument }: PageMessage) =>
 		fromUiDocument &&
@@ -181,8 +181,10 @@ const listenToPages = Effect.fn("Browser.listenToPages")(function* () {
 		publish()
 	})
 
-	// BOUNDARY: link hover, gesture and modified-click reports from injected page scripts.
-	yield* onMessages(Channel.link, ({ page, payload }) => handleLinkMessage(page, payload))
+	// BOUNDARY: link hover, gesture, Undo and modified-click reports from injected page scripts.
+	yield* onMessages(Channel.link, ({ page, payload }) =>
+		handleLinkMessage(page, payload, shortcuts.pageAnsweredUndo),
+	)
 	yield* onMessages(Channel.splitLink, splitView.receiveLink)
 	yield* onMessages(Channel.backToTab, ({ page }) => {
 		const id = tabIdOf(page)

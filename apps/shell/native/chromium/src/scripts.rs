@@ -7,21 +7,65 @@ pub(crate) const MEDIA_BINDING: &str = "__barkMedia";
 /// The longest media report the shell is given, as WebKit's pages give it.
 pub(crate) const MEDIA_REPORT_LIMIT: usize = 65536;
 
-/// Gives the page `id` the media player's script, in every document from its next on, with the binding it
-/// speaks through; then `next`, whether or not the page took it. Pipelined on the page's CDP session (which
-/// executes messages in FIFO order) so tab creation avoids waiting on four sequential round-trips.
-pub(crate) fn install_media(id: i64, script: String, next: Box<dyn FnOnce(i64)>) {
+/// Does `then` at the last of the `parts` calls to what it gives back.
+pub(crate) fn once_all(parts: usize, then: Box<dyn FnOnce(i64)>) -> Rc<dyn Fn(i64)> {
+    let left = Cell::new(parts);
+    let then = Cell::new(Some(then));
+    Rc::new(move |id| {
+        left.set(left.get().saturating_sub(1));
+        if left.get() == 0
+            && let Some(then) = then.take()
+        {
+            then(id)
+        }
+    })
+}
+
+/// Gives a new page `id` the scripts its documents run: the media player's (`media`) with the binding it
+/// speaks through, Bark's isolated world's (`isolated`), and blocking's.
+///
+/// None waits for another's answer, and all are sent before the page goes anywhere (the shell sends it only
+/// once it hears `Ready`). Chromium answers a new page only once its first navigation gives it a renderer, but
+/// runs what it was sent before that navigation, in order, before the navigation's document. A script sent
+/// later, once another was answered or once the navigation started, misses that document. So does a change to
+/// blocking's scripts between here and that document: the old ones can be taken out only once Chromium has
+/// answered with their identifiers, so the change is in the next document.
+///
+/// A first document can still come before them: a page made at its address has one already, and a document
+/// whose `Cross-Origin-Opener-Policy` gives it another process starts before Chromium moves the page's agent
+/// there. So they run at once in the documents the page has too (`runImmediately`), but for a `popup`'s: its own
+/// script, before the media player's, is not run again.
+pub(crate) fn install_scripts(id: i64, media: Option<String>, isolated: Option<String>, popup: bool) {
     // Chromium puts a binding in a document, and runs a document's scripts, only for an agent that has the
     // page's runtime and page domains on.
-    fire_devtools(id, "Runtime.enable", json!({}));
-    fire_devtools(id, "Runtime.addBinding", json!({ "name": MEDIA_BINDING }));
-    fire_devtools(id, "Page.enable", json!({}));
-    devtools(
-        id,
-        "Page.addScriptToEvaluateOnNewDocument",
-        json!({ "source": script }),
-        Box::new(move |id, _| install_blocking(id, true, next)),
-    );
+    if let Some(media) = media {
+        fire_devtools(id, "Runtime.enable", json!({}));
+        fire_devtools(id, "Runtime.addBinding", json!({ "name": MEDIA_BINDING }));
+        fire_devtools(id, "Page.enable", json!({}));
+        // A document that came before the agent told it of no `Page.frameNavigated` (`isolated_contexts`).
+        devtools(
+            id,
+            "Page.getFrameTree",
+            json!({}),
+            Box::new(|id, tree| {
+                if let Ok(tree) = tree
+                    && let Some(frame) = tree.pointer("/frameTree/frame/id").and_then(Value::as_str)
+                {
+                    set_main_frame(id, frame.to_owned())
+                }
+            }),
+        );
+        fire_devtools(
+            id,
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({ "source": media, "runImmediately": !popup }),
+        );
+        install_isolated(id, isolated, !popup);
+    } else {
+        // No media script, but the blocking scripts still run in its documents.
+        fire_devtools(id, "Page.enable", json!({}));
+    }
+    install_blocking(id, true);
 }
 
 /// The binding Bark's isolated world tells the shell through (`isolated-page.ts`): Chromium gives it to
@@ -120,69 +164,27 @@ pub(crate) fn is_main_frame_context(id: i64, called: Option<i64>) -> Option<bool
 }
 
 /// Gives the page `id` Bark's isolated world in every document from its next on, its script, and the
-/// binding that world alone has; then `next`, whether or not the page took them. Only the page's main
+/// binding that world alone has; `now` puts them in the documents the page has too. Only the page's main
 /// target hears it: a cross-origin frame Chromium puts in a process of its own has none of it.
-pub(crate) fn install_isolated(id: i64, script: Option<String>, next: Box<dyn FnOnce(i64)>) {
+fn install_isolated(id: i64, script: Option<String>, now: bool) {
     let Some(script) = script else {
-        return next(id);
+        return;
     };
     // A click the shell won't answer stays the engine's.
     #[cfg(not(target_os = "macos"))]
     if !hears_presses() {
-        return next(id);
+        return;
     }
-    // `install_media` already enabled Runtime and Page on this page's session; pipeline the isolated
-    // binding and preload script in one round-trip.
+    // The page's runtime and page domains are on already (`install_scripts`).
     fire_devtools(
         id,
         "Runtime.addBinding",
         json!({ "name": ISOLATED_BINDING, "executionContextName": ISOLATED_WORLD }),
     );
-    devtools(
+    fire_devtools(
         id,
         "Page.addScriptToEvaluateOnNewDocument",
-        json!({ "source": script, "worldName": ISOLATED_WORLD }),
-        Box::new(move |id, _| next(id)),
-    );
-}
-
-/// Runs Bark's isolated world's script in the page's document that came before it was installed, in that
-/// world of its main frame.
-pub(crate) fn run_isolated(id: i64, script: String) {
-    devtools(
-        id,
-        "Page.getFrameTree",
-        json!({}),
-        Box::new(move |id, tree| {
-            let Some(frame) = tree
-                .ok()
-                .and_then(|tree| tree.pointer("/frameTree/frame/id").cloned())
-            else {
-                return;
-            };
-            if let Some(frame_id) = frame.as_str() {
-                set_main_frame(id, frame_id.to_owned());
-            }
-            devtools(
-                id,
-                "Page.createIsolatedWorld",
-                json!({ "frameId": frame, "worldName": ISOLATED_WORLD }),
-                Box::new(move |id, made| {
-                    let Some(context) = made
-                        .ok()
-                        .and_then(|made| made.get("executionContextId").and_then(Value::as_i64))
-                    else {
-                        return;
-                    };
-                    devtools(
-                        id,
-                        "Runtime.evaluate",
-                        json!({ "expression": script, "contextId": context }),
-                        Box::new(|_, _| {}),
-                    );
-                }),
-            )
-        }),
+        json!({ "source": script, "worldName": ISOLATED_WORLD, "runImmediately": now }),
     );
 }
 
@@ -270,7 +272,7 @@ pub(crate) fn refresh_blocking(all: bool) {
     })
     .unwrap_or_default();
     for id in ids {
-        install_blocking(id, false, Box::new(|_| {}));
+        install_blocking(id, false);
     }
 }
 
@@ -298,13 +300,11 @@ pub(crate) fn set_blocking_paused(cmd: &Value) {
 }
 
 /// Gives the page `id` the blocking scripts as they are now, made for its profile's paused sites, in place
-/// of any it had; then `next`, whether or not the page took them. Its media player's script put the page's agent on
-/// already (`install_media`).
+/// of any it had. The page's agent is on already (`install_scripts`).
 ///
-/// `now` also runs them in the documents the page has, for a page's first: Chromium makes a new page's
-/// renderer only for its first navigation, and answers its agent only then, so the first document has
-/// started before the scripts are in.
-pub(crate) fn install_blocking(id: i64, now: bool, next: Box<dyn FnOnce(i64)>) {
+/// `now` also runs them in the documents the page has, for a new page, whose first document may have started
+/// before the scripts are in (`install_scripts`).
+pub(crate) fn install_blocking(id: i64, now: bool) {
     // A change under way takes this one up when it is done.
     let busy = with(|state| {
         state.pages.get_mut(&id).map(|page| {
@@ -316,7 +316,7 @@ pub(crate) fn install_blocking(id: i64, now: bool, next: Box<dyn FnOnce(i64)>) {
     })
     .flatten();
     if busy != Some(false) {
-        return next(id);
+        return;
     }
     let Some((old, paused)) = with(|state| {
         state.pages.get_mut(&id).map(|page| {
@@ -325,7 +325,7 @@ pub(crate) fn install_blocking(id: i64, now: bool, next: Box<dyn FnOnce(i64)>) {
         })
     })
     .flatten() else {
-        return next(id);
+        return;
     };
     let scripts = blocking_scripts(&paused);
     let done = move |id: i64, identifiers: Vec<String>| {
@@ -338,69 +338,77 @@ pub(crate) fn install_blocking(id: i64, now: bool, next: Box<dyn FnOnce(i64)>) {
             })
         })
         .flatten();
-        next(id);
         let Some((again, reload, browser)) = after else { return };
         if again {
             // The scripts changed again: the reload waits for those too.
             with(|state| state.pages.get_mut(&id).map(|page| page.blocking_reload = reload));
-            install_blocking(id, false, Box::new(|_| {}));
+            install_blocking(id, false);
         } else if reload == Some(true) {
             browser.reload_ignore_cache()
         } else if reload == Some(false) {
             browser.reload()
         }
     };
-    remove_scripts(
+    // Taken out and put in within one run of messages, which the page does in order; done once each is
+    // answered, so a reload held for the change finds the old scripts gone, with none in their place too.
+    let added = Rc::new(RefCell::new(Vec::new()));
+    let took = added.clone();
+    let answered = once_all(old.len() + 1, Box::new(move |id| done(id, took.take())));
+    for identifier in old {
+        let answered = answered.clone();
+        devtools(
+            id,
+            "Page.removeScriptToEvaluateOnNewDocument",
+            json!({ "identifier": identifier }),
+            Box::new(move |id, _| answered(id)),
+        );
+    }
+    add_scripts(
         id,
-        old,
-        Box::new(move |id| add_scripts(id, scripts, now, Vec::new(), Box::new(done))),
+        scripts,
+        now,
+        Box::new(move |id, identifiers| {
+            added.replace(identifiers);
+            answered(id)
+        }),
     );
 }
 
-/// Takes the scripts `identifiers` out of the page's next documents, one after another; then `next`.
-pub(crate) fn remove_scripts(id: i64, mut identifiers: Vec<String>, next: Box<dyn FnOnce(i64)>) {
-    let Some(identifier) = identifiers.pop() else {
-        return next(id);
-    };
-    devtools(
-        id,
-        "Page.removeScriptToEvaluateOnNewDocument",
-        json!({ "identifier": identifier }),
-        Box::new(move |id, _| remove_scripts(id, identifiers, next)),
-    )
-}
-
-/// Puts `scripts` in the page's next documents, each in its world, one after another; then `done` with
-/// the identifier of each it took.
+/// Puts `scripts` in the page's next documents, each in its world, all sent at once and run in this order;
+/// then `done` with the identifier of each it took.
 pub(crate) fn add_scripts(
     id: i64,
-    mut scripts: Vec<(String, Option<&'static str>)>,
+    scripts: Vec<(String, Option<&'static str>)>,
     now: bool,
-    mut added: Vec<String>,
     done: Box<dyn FnOnce(i64, Vec<String>)>,
 ) {
     if scripts.is_empty() {
-        return done(id, added);
+        return done(id, Vec::new());
     }
-    let (source, world) = scripts.remove(0);
-    let mut params = json!({ "source": source, "runImmediately": now });
-    if let Some(world) = world {
-        params["worldName"] = json!(world);
+    let added = Rc::new(RefCell::new(vec![None; scripts.len()]));
+    let took = added.clone();
+    let answered = once_all(
+        scripts.len(),
+        Box::new(move |id| done(id, took.take().into_iter().flatten().collect())),
+    );
+    for (at, (source, world)) in scripts.into_iter().enumerate() {
+        let mut params = json!({ "source": source, "runImmediately": now });
+        if let Some(world) = world {
+            params["worldName"] = json!(world);
+        }
+        let (added, answered) = (added.clone(), answered.clone());
+        devtools(
+            id,
+            "Page.addScriptToEvaluateOnNewDocument",
+            params,
+            Box::new(move |id, answer| {
+                added.borrow_mut()[at] = answer
+                    .ok()
+                    .and_then(|value| value.get("identifier").and_then(Value::as_str).map(str::to_owned));
+                answered(id)
+            }),
+        );
     }
-    devtools(
-        id,
-        "Page.addScriptToEvaluateOnNewDocument",
-        params,
-        Box::new(move |id, answer| {
-            if let Some(identifier) = answer
-                .ok()
-                .and_then(|value| value.get("identifier").and_then(Value::as_str).map(str::to_owned))
-            {
-                added.push(identifier);
-            }
-            add_scripts(id, scripts, now, added, done)
-        }),
-    )
 }
 
 /// What the media player's script said, as the page's `Message` on the channel it names. The page's own
@@ -521,7 +529,6 @@ fn install_session(id: i64, source: String, pending: Pending, token: u64) {
         id,
         vec![(source, Some("bark-tab-storage"))],
         false,
-        Vec::new(),
         Box::new(move |id, mut scripts| {
             let Some(script) = scripts.pop() else {
                 finish_session_install(id, Ok(Value::Null));

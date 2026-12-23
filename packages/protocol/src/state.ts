@@ -91,6 +91,7 @@ export type DefaultBrowserRoute = typeof DefaultBrowserRoute.Type
  * What a host may be unable to do, each offered somewhere in the UI. A host names the ones it lacks
  * (`BrowserState.unsupported`) and the UI then leaves them out, rather than show a control that does nothing.
  *
+ * - `SidebarUndo`: undoing closes and moves in the current profile.
  * - `DevTools`: the page inspector.
  * - `UiDevTools`: an inspector for the browser UI, independent of the page engine.
  * - `ViewSource`: `view-source:` pages.
@@ -107,6 +108,7 @@ export type DefaultBrowserRoute = typeof DefaultBrowserRoute.Type
  * - `Extensions`: Chrome extensions: adding them, their buttons, and bringing them over from Arc.
  */
 export const HostFeature = Schema.Literals([
+	"SidebarUndo",
 	"DevTools",
 	/** Running a Boost script in an isolated page context. */
 	"BoostJavaScript",
@@ -268,6 +270,8 @@ export const BrowserState = Schema.Struct({
 	archive: Archive,
 	/** How many of the active profile's closed tabs ⇧⌘T can bring back (`ReopenClosedTab`). */
 	closedTabs: Schema.Int,
+	/** A move or manual close in the current profile can be undone this session. */
+	canUndoSidebar: Schema.optionalKey(Schema.Boolean),
 	/** Every profile's Pinned folders, each before what it holds (`folders.ts`). */
 	folders: Schema.Array(PinnedFolder),
 	/** The folder whose name the sidebar is editing: a new one, or one chosen to rename. */

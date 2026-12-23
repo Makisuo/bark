@@ -493,6 +493,16 @@ public struct ChromiumPages: PageHost {
   public func processIds() -> Set<Int> { [] }
   public func view(_ id: Int) -> NSView? { chromiumViews[id] }
   public func isPage(_ view: NSView) -> Bool { view is ChromiumView }
+  /// A restored tab can get focus before its renderer exists. Move focus off the CEF
+  /// container before sending Undo directly to the responder (`focusPage`).
+  public func settleKeyboard(_ window: NSWindow?) {
+    guard let responder = window?.firstResponder as? NSView,
+      let page = sequence(first: responder, next: \.superview).first(where: { $0 is ChromiumView })
+        as? ChromiumView,
+      NSStringFromClass(type(of: responder)) != "RenderWidgetHostViewCocoa"
+    else { return }
+    _ = focusPage(page)
+  }
   public func receive(_ command: Object) { chromiumPage(command) }
   public func receive(_ command: Object, line: Data) { chromiumPage(command, line: line) }
   public func deferStack(_ window: Int, pages: [Int], resume: @escaping () -> Void) -> Bool { false }

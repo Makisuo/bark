@@ -360,23 +360,29 @@ pub fn shortcut_at(phase: Phase, key: &str, ctrl: bool, shift: bool, alt: bool, 
         }
         let page_first = keys.page_first.contains(&binding);
         let use_both = keys.use_both.contains(&binding);
+        // Chromium can return Ctrl+Z through OnKeyEvent as well as the isolated
+        // page script. Only the script knows whether the key was in an editor.
+        let undo = binding == "⌘Z";
+        if phase == Phase::AfterPage && undo {
+            return false;
+        }
         if phase == Phase::BeforePage && use_both && repeat {
             return false;
         }
-        if phase == Phase::BeforePage && use_both {
-            let offered = s.offered.get(&id).is_some_and(|(key, until)| {
+        if phase == Phase::BeforePage && (use_both || page_first) {
+            let offered = use_both && s.offered.get(&id).is_some_and(|(key, until)| {
                 *key == binding && std::time::Instant::now() <= *until
             });
             if !offered {
-                println!(
-                    "{}",
-                    serde_json::json!({"_tag":"ShortcutToPage","id":id,"key":binding})
-                );
+                if use_both || undo {
+                    println!(
+                        "{}",
+                        serde_json::json!({"_tag":"ShortcutToPage","id":id,"key":binding})
+                    );
+                }
                 return false;
             }
             s.offered.remove(&id);
-        } else if phase == Phase::BeforePage && page_first {
-            return false;
         } else if phase == Phase::AfterPage && !page_first && !use_both {
             // Taken before the page, so the page had it because it was not one of Bark's.
             return false;
@@ -413,4 +419,29 @@ fn binding_of(key: &str, shift: bool, alt: bool) -> String {
         other => binding.push_str(&other.to_uppercase()),
     }
     binding
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ctrl_z_uses_one_answer_from_the_page() {
+        activate(1);
+        let press = |phase| shortcut_at(phase, "z", true, false, false, false);
+        for priority in ["pageFirst", "useBoth"] {
+            shortcuts(1, &serde_json::json!({"shortcuts":["⌘Z"], (priority):["⌘Z"]}));
+            assert!(!press(Phase::BeforePage));
+            // The isolated script answers. CEF's unhandled-key callback must not undo again.
+            assert!(!press(Phase::AfterPage));
+            assert!(press(Phase::Ui));
+        }
+        offer(1, "⌘Z".into(), 5_000);
+        assert!(press(Phase::BeforePage));
+        shortcuts(1, &serde_json::json!({"shortcuts":["⌘Z"]}));
+        assert!(press(Phase::BeforePage));
+        shortcuts(1, &serde_json::json!({"shortcuts":[]}));
+        assert!(!press(Phase::BeforePage));
+        assert!(!press(Phase::Ui));
+    }
 }

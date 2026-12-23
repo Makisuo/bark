@@ -96,6 +96,15 @@ describe("rebinding", () => {
 		expect(unbindableReason("⌘\r")).toBe("Press a key with ⌘ or ⌃.")
 	})
 
+	it("reserves ⌘Z for sidebar Undo and keeps the other editing keys off it", () => {
+		expect(unbindableReason("⌘z", "UndoSidebar")).toBeNull()
+		expect(unbindableReason("⌘Z", "CloseTab")).toBe("⌘Z is for editing text.")
+		expect(unbindableReason("⇧⌘Z", "UndoSidebar")).toBe("⇧⌘Z is for editing text.")
+		const saved = knownBindings({ keys: { UndoSidebar: null, CloseTab: "⌘Z" }, priorities: {} })
+		expect(actionOnKeys("⌘Z", saved)).toBeUndefined()
+		expect(actionOnKeys("⌘Z", resetShortcut(saved, "UndoSidebar"))).toBe("UndoSidebar")
+	})
+
 	it("drops saved bindings for actions this Bark lacks or keys it cannot bind", () => {
 		const saved = {
 			keys: { FindInPage: "⌘E", Gone: "⌘G", CopyUrl: "E", Print: null },

@@ -40,6 +40,11 @@ public func installHeadless() {
     to: { (_: NSApplication, _: NSApplication.ActivationPolicy) in
       callPolicy(.accessory)
     } as SetPolicy)
+  // Every window from the moment it is made, however it is ordered in later: AppKit orders in an
+  // app-modal alert or panel by private calls none of the swaps below hear (`NSApp.runModal`, CEF's
+  // own dialogs).
+  swapInit(#selector(NSWindow.init(contentRect:styleMask:backing:defer:)))
+  swapInitOnScreen(#selector(NSWindow.init(contentRect:styleMask:backing:defer:screen:)))
   // Every window, as it is ordered in and whatever it is: the main window, a popup, a sheet, a panel.
   swapOrder(#selector(NSWindow.orderFront(_:)))
   swapOrder(#selector(NSWindow.orderBack(_:)))
@@ -96,6 +101,46 @@ public func installHeadless() {
           + Thread.callStackSymbols.joined(separator: "\n") + "\n").utf8))
     NSApp.deactivate()
   }
+  // A window none of the above hid, or one that waits on a person, is said (`sweepWindows`).
+  for name in [
+    NSApplication.didUpdateNotification, NSWindow.didChangeOcclusionStateNotification,
+    NSWindow.didBecomeKeyNotification,
+  ] {
+    _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+      sweepWindows()
+    }
+  }
+}
+
+/// The windows `sweepWindows` has spoken of, by number: each is said once.
+private var told = Set<Int>()
+
+/// Hides any window on screen that a person could see or click, and says so; says too when one is
+/// app-modal, which in a headless run nobody can answer. Bark's own questions are sheets, so either is a
+/// bug, and the smoke run fails on both lines (`intrudersIn` in `trial/invariants.ts`).
+private func sweepWindows() {
+  for window in NSApp?.windows ?? [] where window.isVisible {
+    let shown = window.alphaValue > 0 || !window.ignoresMouseEvents
+    guard shown || window === NSApp.modalWindow else { continue }
+    conceal(window)
+    guard told.insert(window.windowNumber).inserted else { continue }
+    let what = shown ? "a window a person could see or click" : "an app-modal window nobody can answer"
+    let makers = objc_getAssociatedObject(window, &madeBy) as? [NSNumber] ?? []
+    FileHandle.standardError.write(
+      Data(
+        ("Headless: \(what) came up: \(type(of: window)), made by\n"
+          + symbols(makers).joined(separator: "\n") + "\n").utf8))
+  }
+}
+
+/// The key each window keeps the return addresses of its maker under, named only if it is spoken of.
+private var madeBy: UInt8 = 0
+
+private func symbols(_ addresses: [NSNumber]) -> [String] {
+  var frames = addresses.map { UnsafeMutableRawPointer(bitPattern: $0.uintValue) }
+  guard let names = backtrace_symbols(&frames, Int32(frames.count)) else { return [] }
+  defer { free(names) }
+  return (0..<frames.count).compactMap { names[$0].map { String(cString: $0) } }
 }
 
 private typealias ActivateWith = @convention(block) (NSApplication, Bool) -> Void
@@ -139,6 +184,53 @@ func swap<Block>(_ type: AnyClass, _ selector: Selector, to block: Block) {
   } else {
     originals[key] = method_setImplementation(method, replacement)
   }
+}
+
+// An initializer takes over the reference it is called with and gives one back, which Swift's own counting
+// of a block's arguments would get wrong: both go through as plain pointers.
+private typealias MakeWindow =
+  @convention(block) (UnsafeMutableRawPointer, NSRect, UInt, UInt, ObjCBool) -> UnsafeMutableRawPointer?
+private typealias MakeWindowOnScreen =
+  @convention(block) (UnsafeMutableRawPointer, NSRect, UInt, UInt, ObjCBool, UnsafeMutableRawPointer?)
+  -> UnsafeMutableRawPointer?
+
+private func swapInit(_ selector: Selector) {
+  swap(
+    NSWindow.self, selector,
+    to: { window, frame, style, backing, wait in
+      typealias Call = @convention(c) (
+        UnsafeMutableRawPointer, Selector, NSRect, UInt, UInt, ObjCBool
+      ) -> UnsafeMutableRawPointer?
+      return made(
+        unsafeBitCast(original(NSWindow.self, selector), to: Call.self)(
+          window, selector, frame, style, backing, wait))
+    } as MakeWindow)
+}
+
+private func swapInitOnScreen(_ selector: Selector) {
+  swap(
+    NSWindow.self, selector,
+    to: { window, frame, style, backing, wait, screen in
+      typealias Call = @convention(c) (
+        UnsafeMutableRawPointer, Selector, NSRect, UInt, UInt, ObjCBool, UnsafeMutableRawPointer?
+      ) -> UnsafeMutableRawPointer?
+      return made(
+        unsafeBitCast(original(NSWindow.self, selector), to: Call.self)(
+          window, selector, frame, style, backing, wait, screen))
+    } as MakeWindowOnScreen)
+}
+
+/// Clears a window just made and passes clicks through it, before anything can order it in, and keeps who
+/// made it. A subclass is not done initializing itself yet, so nothing it may override is called
+/// (`conceal` does the rest as it is ordered in).
+private func made(_ pointer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
+  guard let pointer else { return nil }
+  let window = Unmanaged<NSWindow>.fromOpaque(pointer).takeUnretainedValue()
+  setAlpha(window, 0)
+  setIgnores(window, true)
+  objc_setAssociatedObject(
+    window, &madeBy, Thread.callStackReturnAddresses, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+  return pointer
 }
 
 private func swapOrder(_ selector: Selector) {

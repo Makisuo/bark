@@ -193,6 +193,8 @@ private final class DesktopHost {
   var shortcuts = [Int: WindowKeys]()
   /// The Use Both key the page kept, whose next press until then is Bark's (`offerShortcut`).
   var offered = [Int: (key: String, until: TimeInterval)]()
+  /// When the newest ⌘Z offered to a page was pressed (`beforePage`).
+  var undoOffered: TimeInterval?
   /// The windows listening for keys to bind (`recordKeys`): a key there is reported, and does nothing else.
   var recording = Set<Int>()
   /// A shortcut that holds ⌃ ran (⌃⇥): letting ⌃ go says so, and the tab switcher goes where it is.
@@ -244,9 +246,9 @@ private final class DesktopHost {
   /// A key before anything else has it (the keyboard monitor). `true` when Bark took it.
   ///
   /// A page that has the keyboard hears a key first unless the key is Bark's before the page (Prefer Bark,
-  /// the numbered keys, the system's own), or it is a Use Both key the page kept the last press of. Every
-  /// other key the page leaves comes back from its engine (`afterPage`), and Bark runs it then: so ⌘F finds
-  /// in Google Docs, and ⌘Z undoes on a canvas.
+  /// the numbered keys, the system's own), or it is a Use Both key the page kept the last press of.
+  /// The engine returns unused keys through `afterPage`. For ⌘Z the shell asks the page script because
+  /// only it can tell whether an editor had focus or the site cancelled the key.
   func beforePage(_ event: NSEvent, window id: Int) -> Bool {
     guard let binding = binding(event) else {
       if recording.contains(id), event.keyCode == 53 || event.keyCode == 51 {
@@ -259,16 +261,39 @@ private final class DesktopHost {
       emit("Keys", id, ["key": binding])
       return true
     }
-    guard pageHasKeys(event.window) else { return run(binding, window: id) }
+    if binding == "⌘Z", shortcuts[id]?.all.contains(binding) == true {
+      pageHost.settleKeyboard(event.window)
+      // WebKit sends a key the page left through the app again, so it comes back here, perhaps after a
+      // newer press or with the keyboard on its way to another tab. The shell has heard of it: only the Edit
+      // menu's Undo is next for it, in the page.
+      if let last = undoOffered, event.timestamp <= last { return !pageHasKeys(event.window) }
+    }
+    guard pageHasKeys(event.window) else {
+      // Keep Undo on the responder chain for Rune fields and native text editors.
+      if binding == "⌘Z", let target = event.window?.firstResponder,
+        (target as? TextEditingSurface)?.hasField ?? (target is NSTextInputClient)
+      { return false }
+      return run(binding, window: id)
+    }
     if systemKeys.contains(binding) { return NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false }
     guard let keys = shortcuts[id], keys.all.contains(binding) else { return false }
-    if keys.pageFirst.contains(binding) { return false }
+    // The Edit menu can consume ⌘Z without ever asking the page. Send it to the renderer
+    // directly. Bark's isolated world reports an unused press after DOM dispatch (link-page.ts).
+    func offerUndo() -> Bool {
+      guard binding == "⌘Z", let responder = event.window?.firstResponder else { return false }
+      undoOffered = event.timestamp
+      emit("ShortcutToPage", id, ["key": binding])
+      responder.keyDown(with: event)
+      return true
+    }
+    if keys.pageFirst.contains(binding) { return offerUndo() }
     if keys.useBoth.contains(binding) {
       if event.isARepeat { return false }
       if let offer = offered[id], offer.key == binding, ProcessInfo.processInfo.systemUptime <= offer.until {
         offered[id] = nil
         return run(binding, window: id)
       }
+      if binding == "⌘Z" { return offerUndo() }
       emit("ShortcutToPage", id, ["key": binding])
       return false
     }
@@ -283,6 +308,8 @@ private final class DesktopHost {
     guard let id = id(of: event.window), let binding = binding(event), !recording.contains(id),
       let keys = shortcuts[id], keys.all.contains(binding)
     else { return AppMenu.shared.editKey(event) }
+    // Sidebar Undo is already pending in the shell. Only text Undo belongs on this path.
+    if binding == "⌘Z" { return AppMenu.shared.editKey(event) }
     if keys.useBoth.contains(binding) { offered[id] = nil }
     return run(binding, window: id)
   }
@@ -545,6 +572,19 @@ public func command(_ json: UnsafePointer<CChar>) {
         NSApp.postEvent(event, atStart: false)
       }
     }
+    return
+  }
+  // The last ⌘Z a page had, handed back while no page has the keyboard, as WebKit can between two tabs.
+  if op == "testUndoAgain" && smokeRun, let desktop, let last = desktop.undoOffered,
+    let event = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: .command, timestamp: last,
+      windowNumber: window.windowNumber, context: nil, characters: "z", charactersIgnoringModifiers: "z",
+      isARepeat: false, keyCode: 6)
+  {
+    let had = window.firstResponder
+    window.makeFirstResponder(nil)
+    _ = desktop.beforePage(event, window: cmd["id"] as? Int ?? 0)
+    window.makeFirstResponder(had)
     return
   }
   if op == "testMenus" && smokeRun {

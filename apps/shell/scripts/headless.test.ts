@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { intrudersIn } from "../src/engine/trial/invariants.ts"
 import { announce, launchMode } from "./headless.ts"
 
 describe("launchMode", () => {
@@ -47,28 +48,44 @@ describe("launchMode", () => {
 	})
 })
 
-it.runIf(process.platform === "darwin")(
-	"orders a headless window in without asking AppKit to make it key",
-	() => {
-		const dir = mkdtempSync(join(tmpdir(), "bark-headless-"))
-		try {
-			const mac = join(import.meta.dirname, "../native/macos")
-			const check = join(dir, "check")
-			execFileSync("swiftc", [
-				"-parse-as-library",
-				join(mac, "Headless.swift"),
-				join(mac, "tests/HeadlessCheck.swift"),
-				"-o",
-				check,
-			])
-			const order = execFileSync(check, [], {
-				encoding: "utf8",
-				env: { ...process.env, BARK_HEADLESS: "1" },
-			})
-			expect(order.trim()).toBe("front")
-		} finally {
-			rmSync(dir, { recursive: true, force: true })
+describe.runIf(process.platform === "darwin")("a headless process's windows", () => {
+	let dir = ""
+	let check = ""
+	beforeAll(() => {
+		dir = mkdtempSync(join(tmpdir(), "bark-headless-"))
+		check = join(dir, "check")
+		const mac = join(import.meta.dirname, "../native/macos")
+		const sources = [join(mac, "Headless.swift"), join(mac, "tests/HeadlessCheck.swift")]
+		execFileSync("swiftc", ["-parse-as-library", ...sources, "-o", check])
+	}, 120_000)
+	afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+	/** What one of the check's cases printed, and what the native side said meanwhile, stacks left out. */
+	const run = (what: string) => {
+		const ran = spawnSync(check, [what], {
+			encoding: "utf8",
+			env: { ...process.env, BARK_HEADLESS: "1" },
+		})
+		expect(ran.status).toBe(0)
+		return {
+			printed: ran.stdout.trim().split("\n"),
+			said: ran.stderr.split("\n").filter((line) => line.startsWith("Headless: ")),
 		}
-	},
-	30_000,
-)
+	}
+
+	it("are ordered in without asking AppKit to make them key", () => {
+		expect(run("key").printed).toEqual(["front"])
+	}, 30_000)
+
+	it("are clear and click-through when app-modal, as an alert of CEF's own is, and said", () => {
+		const { printed, said } = run("modal")
+		expect(printed).toEqual(["alert 0.0 true", "modal true 0.0 true"])
+		expect(intrudersIn(said)).toEqual(["an app-modal window nobody can answer came up: Unseen"])
+	}, 30_000)
+
+	it("are hidden again, and said once, when something shows one", () => {
+		const { printed, said } = run("shown")
+		expect(printed).toEqual(["before 1.0", "after 0.0 true"])
+		expect(intrudersIn(said)).toEqual(["a window a person could see or click came up: Unseen"])
+	}, 30_000)
+})

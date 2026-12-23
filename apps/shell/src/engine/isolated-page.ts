@@ -16,7 +16,10 @@ import { installLinks } from "./link-page.ts"
 import { splitLinkScript } from "./split-link-page.ts"
 
 /** Each script of this world, as a call with `post(channel, payload)` in scope. */
-const installers = [`(${installLinks.toString()})()(post)`, splitLinkScript("post", LINK_EDGE_BAND)]
+const installers = [
+	`(${installLinks.toString()})(${process.platform === "darwin"})(post)`,
+	splitLinkScript("post", LINK_EDGE_BAND),
+]
 
 /** The world's scripts, saying what they say through `line`, a function of `(channel, payload)`. */
 export const isolatedScript = (line: string, extra: ReadonlyArray<string> = []) =>
