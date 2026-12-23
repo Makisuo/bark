@@ -127,12 +127,13 @@ impl Tree {
     }
 }
 
-/// Hands the shell a link another app opened with Bark, as an `open-url` line, which it opens in a
-/// Little Arc (`linkFromOtherApp` in `links.ts`). One line each: a link that would break it is no link.
+/// Hands the shell a link another app opened with Bark, as an `open-url` line with the app it came from
+/// (`Links` in `Desktop.swift`), which it opens in a Little Arc (`linkFromOtherApp` in `links.ts`).
 #[cfg(target_os = "macos")]
 pub(crate) fn open_url(_: &mut Tree, url: &str, _: &mut rune::Tx) {
-    if !url.is_empty() && !url.contains(['\n', '\r']) {
-        write_line(&format!("open-url {url}"));
+    if let Ok(url) = std::ffi::CString::new(url) {
+        // SAFETY: the string is live for the call, on the main thread, where Rune hands links over.
+        unsafe { crate::bark_open_url(url.as_ptr()) };
     }
 }
 

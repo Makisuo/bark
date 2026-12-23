@@ -5,10 +5,16 @@ import type { Readable } from "node:stream"
 import { pathToFileURL } from "node:url"
 import { isWebLink } from "./link-sites.ts"
 
+/**
+ * Takes a link from outside. `from` is the app in front as it came, as the host names it, where the host can
+ * say and it is not Bark: the one to give the focus back to (`Desktop.giveFocusBack`).
+ */
+type TakeLink = (url: string, from?: string) => void
+
 /** The links from outside, kept until the browser takes them, then handed to it as they come. */
 export interface LinkInbox {
 	/** Gives every link that came so far to `handle`, and each one after it. */
-	readonly take: (handle: (url: string) => void) => void
+	readonly take: (handle: TakeLink) => void
 }
 
 /** The links from outside, for the browser. */
@@ -20,35 +26,39 @@ export class IncomingLinks extends Context.Service<IncomingLinks, LinkInbox>()("
  * An inbox a host fills as links arrive (`deliver`), which may be before the browser exists: macOS sends
  * the link that launched the app as it finishes launching. They wait until the browser takes them.
  */
-export const linkInbox = (): LinkInbox & { readonly deliver: (url: string) => void } => {
-	const waiting: Array<string> = []
-	let handler: ((url: string) => void) | null = null
+export const linkInbox = (): LinkInbox & { readonly deliver: TakeLink } => {
+	const waiting: Array<Parameters<TakeLink>> = []
+	let handler: TakeLink | null = null
 	return {
-		deliver: (url) => {
-			if (handler === null) waiting.push(url)
-			else handler(url)
+		deliver: (...link) => {
+			if (handler === null) waiting.push(link)
+			else handler(...link)
 		},
 		take: (handle) => {
 			handler = handle
-			for (const url of waiting.splice(0)) handle(url)
+			for (const link of waiting.splice(0)) handle(...link)
 		},
 	}
 }
 
+/** A native host's line for a link: the app it came from, where the host says, then what opens it. */
+const LINK_LINE = /^(?:from (\S+) )?open-(url|file) (.*)$/
+
+/** Whether a native host's line hands over a link, one that is taken (`linkFromOtherApp`) or not. */
+export const isLinkLine = (line: string) => LINK_LINE.test(line)
+
 /**
  * The link another app handed a native host, from the line it says so with: `open-url` and an address,
  * when Bark is the default browser (only a web link is taken), or `open-file` and a path, a web page on
- * disk the system opens with the browser. `undefined` for any other line, or a link that is neither.
+ * disk the system opens with the browser. Before either, `from` and the app that was in front, when it was
+ * not Bark (`SourceApp.swift`). `undefined` for any other line, or a link that is neither.
  */
-export const linkFromOtherApp = (line: string): string | undefined => {
-	if (line.startsWith("open-url ")) {
-		const url = line.slice("open-url ".length)
-		return isWebLink(url) ? url : undefined
-	}
-	if (line.startsWith("open-file ")) {
-		const path = line.slice("open-file ".length)
-		return isAbsolute(path) ? pathToFileURL(path).href : undefined
-	}
+export const linkFromOtherApp = (
+	line: string,
+): { readonly url: string; readonly from: string | undefined } | undefined => {
+	const [, from, kind, value = ""] = LINK_LINE.exec(line) ?? []
+	if (kind === "url") return isWebLink(value) ? { url: value, from } : undefined
+	if (kind === "file") return isAbsolute(value) ? { url: pathToFileURL(value).href, from } : undefined
 	return undefined
 }
 
@@ -57,8 +67,8 @@ export const linkFromOtherApp = (line: string): string | undefined => {
  * them, until it ends: the app's launcher's, which heard them after the shell had started
  * (`native/launcher.swift`).
  */
-export const followLaunchLinks = (input: Readable, deliver: (url: string) => void) =>
+export const followLaunchLinks = (input: Readable, deliver: TakeLink) =>
 	createInterface({ input }).on("line", (line) => {
 		const link = linkFromOtherApp(line)
-		if (link !== undefined) deliver(link)
+		if (link !== undefined) deliver(link.url, link.from)
 	})

@@ -40,9 +40,11 @@ export const portableWindows = Layer.effect(
 		})
 		yield* Effect.addFinalizer(() => Effect.sync(stop))
 		let focused: HostWindow | undefined
+		const focusing: Array<(window: HostWindow) => void> = []
 		return WindowHost.of({
 			focusedWindow: () => focused,
 			hasFocus: () => focused !== undefined,
+			onFocused: (listener) => void focusing.push(listener),
 			createWindow: (options) => {
 				const id = views.nextId()
 				const bus = events<WindowEvent>()
@@ -153,8 +155,10 @@ export const portableWindows = Layer.effect(
 					{
 						Close: close,
 						Key: ({ active }) => {
-							if (active) focused = host
-							else if (focused === host) focused = undefined
+							if (active) {
+								focused = host
+								for (const listener of focusing) listener(host)
+							} else if (focused === host) focused = undefined
 							bus.emit(active ? WindowEvent.Focused() : WindowEvent.Blurred())
 						},
 						Maximized: () => bus.emit(WindowEvent.Maximized()),

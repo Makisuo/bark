@@ -99,6 +99,13 @@ export interface DesktopDefinition {
 	 * or there is no frame to keep (the window is hidden, or full screen).
 	 */
 	readonly holdFrame?: (dir: string) => Effect.Effect<boolean>
+	/**
+	 * Gives the focus back to `app`, the app in front as a link of its came in (`LinkInbox`), as the window
+	 * the link opened is about to close; Bark's other windows stay where they are. The host does it only
+	 * while Bark is the active app, `app` still runs and the person went to no other app since. Only macOS's
+	 * host can.
+	 */
+	readonly giveFocusBack?: (app: string) => void
 	/** Shows the menu at the pointer, or at `x`, `y` in `window`. */
 	readonly popup: (items: ReadonlyArray<MenuItem>, window?: HostWindow, x?: number, y?: number) => void
 	/**

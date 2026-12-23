@@ -108,6 +108,7 @@ unsafe extern "C" {
     fn bark_window_drew();
     fn bark_hold(dir: *const c_char) -> i32;
     fn bark_listen_links();
+    fn bark_open_url(url: *const c_char);
     fn bark_headless();
     fn bark_own_app() -> i32;
     fn bark_launch() -> !;

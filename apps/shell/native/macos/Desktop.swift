@@ -444,7 +444,8 @@ private func makeDefaultBrowser(_ serial: Int) {
 // one that launched Bark as it finishes launching, before the window and well before the browser: each
 // goes to the shell as it comes (`open-file`), which keeps it until the browser takes it. A link another
 // app opens while Bark is the default browser (`kAEGetURL`) is Rune's to hear (`open_url` in `main.rs`):
-// Rune takes away any other handler of it once its windows have started.
+// Rune takes away any other handler of it once its windows have started. Both name the app the link came
+// from (`SourceApp`).
 
 /// The pages on disk Bark opens as a browser: what its bundle says it views (`CFBundleDocumentTypes`).
 private let webPageExtensions: Set<String> = ["html", "htm", "xhtml", "xht", "shtml"]
@@ -452,10 +453,10 @@ private let webPageExtensions: Set<String> = ["html", "htm", "xhtml", "xht", "sh
 private final class Links: NSObject {
   static let shared = Links()
 
-  private func say(_ kind: String, _ value: String) {
+  func say(_ kind: String, _ value: String) {
     // One line each: a path that would break it is no page.
     guard !value.isEmpty, !value.contains(where: { $0 == "\n" || $0 == "\r" }) else { return }
-    writeLine("\(kind) \(value)")
+    writeLine(SourceApp.line("\(kind) \(value)"))
   }
 
   @objc func openDocuments(
@@ -473,6 +474,10 @@ private final class Links: NSObject {
   }
 }
 
+/// Hands the shell a link another app opened with Bark, from Rune's handler (`open_url` in `input.rs`).
+@_cdecl("bark_open_url")
+public func openUrl(_ url: UnsafePointer<CChar>) { Links.shared.say("open-url", String(cString: url)) }
+
 /// Listens for web pages on disk opened with Bark from the moment AppKit can deliver them. Called before
 /// the app runs: AppKit puts its own handlers in place as it starts to finish launching, and this replaces
 /// its one then, before the event that launched Bark is read.
@@ -481,6 +486,7 @@ public func listenForLinks() {
   _ = NotificationCenter.default.addObserver(
     forName: NSApplication.willFinishLaunchingNotification, object: nil, queue: nil
   ) { _ in
+    SourceApp.follow()
     NSAppleEventManager.shared().setEventHandler(
       Links.shared, andSelector: #selector(Links.openDocuments(_:withReplyEvent:)),
       forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
@@ -738,6 +744,7 @@ public func desktopService(
     if let value, let view = source { dragFile(value, from: view) }
   case "dockProgress": showDockProgress(cmd)
   case "dockIcon": if let value { showDockIcon(value) }
+  case "giveFocusBack": if let value { SourceApp.giveBack(value) }
   case "isDefaultBrowser": reply(serial, isDefaultBrowser())
   case "makeDefaultBrowser": makeDefaultBrowser(serial)
   case "downloadFinished":

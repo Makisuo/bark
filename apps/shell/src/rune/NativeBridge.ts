@@ -10,7 +10,7 @@ import type { ProcessExit } from "../engine/process.ts"
 import type { ChromeTransportDefinition, Event, RequestFailed } from "../engine/portable/transport.ts"
 import { nativeProcess } from "../engine/portable/process.ts"
 import type { EngineLine, NativeEngine } from "../engine/portable/native.ts"
-import { linkFromOtherApp } from "../links.ts"
+import { isLinkLine, linkFromOtherApp } from "../links.ts"
 import { parseLine, type RuneLine } from "@bark/ui/rune/Lines"
 import { CrashReports } from "./Supervisor.ts"
 import { RuneHandoff } from "./Handoff.ts"
@@ -54,13 +54,9 @@ export class NativeBridge extends Context.Service<NativeBridge, NativeBridgeDefi
 				binary,
 				"rune",
 				(line) => {
-					const opened = linkFromOtherApp(line)
-					if (
-						opened !== undefined ||
-						line.startsWith("open-url ") ||
-						line.startsWith("open-file ")
-					) {
-						if (opened !== undefined) incoming.deliver(opened)
+					if (isLinkLine(line)) {
+						const opened = linkFromOtherApp(line)
+						if (opened !== undefined) incoming.deliver(opened.url, opened.from)
 						return true
 					}
 					return Option.match(parseLine(line), {

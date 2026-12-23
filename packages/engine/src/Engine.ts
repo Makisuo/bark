@@ -1216,6 +1216,8 @@ export interface WindowHostDefinition {
 	readonly hasFocus: () => boolean
 	/** The browser's window that has the keyboard, if one does. */
 	readonly focusedWindow: () => HostWindow | undefined
+	/** Called as a window of the browser's takes the keyboard, at once, in the order they take it. */
+	readonly onFocused: (listener: (window: HostWindow) => void) => void
 }
 export class WindowHost extends Context.Service<WindowHost, WindowHostDefinition>()("bark/WindowHost") {}
 export type UiRole = "main" | "overlay" | "little" | "littleMenu" | "littlePrompt" | "mod"

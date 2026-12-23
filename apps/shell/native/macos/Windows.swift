@@ -157,7 +157,8 @@ public func windowCommand(_ op: String, _ id: Int, _ cmd: Object) -> Bool {
     activateApp()
   case "showInactive": window?.orderBack(nil)
   case "focusWindow": window?.makeKey()
-  case "close": windows.removeValue(forKey: id)?.window.close()
+  case "close":
+    if let closed = windows.removeValue(forKey: id)?.window { SourceApp.close(closed) }
   case "fullscreen":
     if let window { setFullScreen(window, value) }
   case "minimize": window?.miniaturize(nil)

@@ -427,6 +427,8 @@ stopped load) is ended from `isLoading`, so no tab spins for ever.
   arrive as Apple events and open in a Little Arc. Rune hears the link (`open_url` in
   [`main.rs`](../apps/ui/native/rune/src/main.rs)): it takes away any other handler of links once its
   windows have started. The web page is `Links` in [`Desktop.swift`](../apps/shell/native/macos/Desktop.swift).
+  Each comes with the app it was opened from, which has the focus back once the Little Arc closes
+  ([Peek and Little Arc](peek-and-little-arc.md)).
   Make Default Browser asks the system from
   an app bundle, and opens the settings from the bare executable.
 - The app icon chosen in Settings shows in the Dock (`dock-icons`, rendered beside the bundle).

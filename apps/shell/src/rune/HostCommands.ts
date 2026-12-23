@@ -21,6 +21,7 @@ export const HostCommand = Schema.Union([
 	Schema.Struct({ op: Schema.Literal("surface"), id, role: uiRole }),
 	Schema.Struct({ op: Schema.Literal("focusShell"), id }),
 	Schema.Struct({ op: Schema.Literal("dockIcon"), id: Schema.Literal(0), value: Schema.String }),
+	Schema.Struct({ op: Schema.Literal("giveFocusBack"), id: Schema.Literal(0), value: Schema.String }),
 	Schema.Struct({
 		op: Schema.Literal("linkPreview"),
 		material,

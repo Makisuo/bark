@@ -48,7 +48,7 @@ describe("launchMode", () => {
 })
 
 it.runIf(process.platform === "darwin")(
-	"orders a headless window in without asking AppKit to make it key",
+	"orders a headless window in without asking AppKit to make it key, and makes no app active",
 	() => {
 		const dir = mkdtempSync(join(tmpdir(), "bark-headless-"))
 		try {
@@ -57,6 +57,7 @@ it.runIf(process.platform === "darwin")(
 			execFileSync("swiftc", [
 				"-parse-as-library",
 				join(mac, "Headless.swift"),
+				join(mac, "SourceApp.swift"),
 				join(mac, "tests/HeadlessCheck.swift"),
 				"-o",
 				check,
