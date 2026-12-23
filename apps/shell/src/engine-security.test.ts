@@ -174,6 +174,120 @@ describe("an engine on another branch", () => {
 		expect(statuses(sources, BETA)).toEqual(["in the engine"])
 	})
 
+	// As Chromium merged CVE-2026-153111 into 160: the merge names the change's bugs, not the post's.
+	it("has a fix cherry-picked into its branch under another bug, until the branch reverts it", () => {
+		const quoting = (sha: string, subject: string, note: string) =>
+			commit(
+				sha.repeat(40),
+				"2026-11-17T14:58:27-08:00",
+				`${subject}\n\n${note}\n> Bug: 999\n> Cr-Commit-Position: refs/heads/main@{#1750000}\n\n` +
+					`(cherry picked from commit ${"b".repeat(40)})\n\nBug: 999\n${BRANCHED}\n`,
+			)
+		const pick = quoting("c", "[M159] Fix it", "Original change's description:")
+		const engine = (log: string) => statuses(landedAt(1750000, { "159.0.8154.13": log }), BETA)
+		expect(engine(pick)).toEqual(["in the engine"])
+		expect(engine(pick.replaceAll("1750000", "1750001"))).toEqual(["missing"])
+		// A revert quotes the revision it takes out, and may itself be a cherry-pick.
+		expect(engine(quoting("d", '[M159] Revert "Fix it"', "Original change's description:"))).toEqual([
+			"missing",
+		])
+		const revert = commit(
+			"d".repeat(40),
+			"2026-11-18T14:58:27-08:00",
+			`Revert "[M159] Fix it"\n\nThis reverts commit ${"c".repeat(40)}.\n\nBug: 999\n${BRANCHED}\n`,
+		)
+		expect(engine(revert + pick)).toEqual(["missing"])
+		// Main's own revert, picked into the branch, names main's commit and not the branch's pick of it.
+		const picked = quoting("e", '[M159] Revert "Fix it"', `This reverts commit ${"b".repeat(40)}.`)
+		expect(engine(picked + pick)).toEqual(["missing"])
+		// The subject may say where it goes first, and the revert may be quoted with the rest of its message.
+		const merge = quoting(
+			"e",
+			'Merge to M159: Revert "Fix it"',
+			`> This reverts commit ${"b".repeat(40)}.`,
+		)
+		expect(engine(merge + pick)).toEqual(["missing"])
+	})
+
+	it("lacks a merged fix the branch reverted under the post's bug, until it is relanded", () => {
+		const on159 = (sha: string, body: string) =>
+			commit(sha.repeat(40), "2026-11-18T14:58:27-08:00", `${body}\n\nBug: 111\n${BRANCHED}\n`)
+		const position = "Cr-Original-Commit-Position: refs/heads/main@{#1750000}"
+		const pick = on159("c", `[M159] Fix it\n\n${position}`)
+		const quoted = `Original change's description:\n> Fix it\n> ${position}`
+		const revert = on159(
+			"d",
+			`Revert "[M159] Fix it"\n\nThis reverts commit ${"c".repeat(40)}.\n\n${quoted}`,
+		)
+		const again = on159(
+			"e",
+			`Reland "[M159] Fix it"\n\nThis reverts commit ${"d".repeat(40)}.\n\n${quoted}`,
+		)
+		const engine = (log: string) => statuses(landedAt(1750000, { "159.0.8154.13": log }), BETA)
+		expect(engine(pick)).toEqual(["in the engine"])
+		expect(engine(revert + pick)).toEqual(["missing"])
+		expect(engine(again + revert + pick)).toEqual(["in the engine"])
+		// A third time over, however it is written, takes it out again.
+		for (const subject of ['Revert "Revert "Revert "[M159] Fix it"""', 'Revert^3 "[M159] Fix it"']) {
+			const third = on159("f", `${subject}\n\nThis reverts commit ${"e".repeat(40)}.\n\n${quoted}`)
+			expect(engine(third + again + revert + pick)).toEqual(["missing"])
+		}
+		// A revert that does not say what it takes out is held to have taken the fix.
+		expect(engine(on159("d", 'Revert "[M159] Fix it"') + pick)).toEqual(["missing"])
+	})
+
+	// As Chromium 160's branch took out main's #1750348, of bug 513824372.
+	it("lacks a fix from before the branch that the branch itself reverted", () => {
+		const revert = (position: number) =>
+			commit(
+				"d".repeat(40),
+				"2026-11-18T14:58:27-08:00",
+				`[M159] Revert "Fix it"\n\nOriginal change's description:\n> Revert "Fix it"\n>\n` +
+					`> This reverts commit ${"b".repeat(40)}.\n>\n> > Fix it\n> > Cr-Commit-Position: refs/heads/main@{#${position}}\n` +
+					`>\n> Cr-Commit-Position: refs/heads/main@{#1760000}\n\n` +
+					`(cherry picked from commit ${"e".repeat(40)})\n\nBug: 111\n${BRANCHED}\n`,
+			)
+		const engine = (log: string) => statuses(landedAt(1739000, { "159.0.8154.13": log }), BETA)
+		expect(engine(revert(1739001))).toEqual(["in the engine"])
+		expect(engine(revert(1739000))).toEqual(["missing"])
+		const picked = (body: string) =>
+			commit(
+				"d".repeat(40),
+				"2026-11-18T14:58:27-08:00",
+				`[M159] Revert "Fix it"\n\n${body}\n\n(cherry picked from commit ${"e".repeat(40)})\n\nBug: 111\n${BRANCHED}\n`,
+			)
+		// As e477470b does: the only revision it gives is that of what it takes out.
+		const says = `This reverts commit ${"b".repeat(40)}.`
+		const only = (position: number) =>
+			picked(`${says}\n\n> Fix it\n> Cr-Commit-Position: refs/heads/main@{#${position}}`)
+		expect(engine(only(1739000))).toEqual(["missing"])
+		// As 893e6fbb does: it gives its own alone. It may have taken the fix out, unless it is the fix.
+		const alone = picked(`> ${says}\n>\n> Cr-Commit-Position: refs/heads/main@{#1760000}`)
+		expect(engine(alone)).toEqual(["missing"])
+		expect(statuses(landedAt(1760000, { "159.0.8154.13": alone }), BETA)).toEqual(["in the engine"])
+		// What it took out is in the log, which gives the revision the revert leaves out.
+		const landing = (position: number) =>
+			commit(
+				"b".repeat(40),
+				"2026-10-01T14:58:27-08:00",
+				`Fix it\n\nBug: 999\nCr-Commit-Position: refs/heads/main@{#${position}}\n`,
+			)
+		expect(engine(alone + landing(1739000))).toEqual(["missing"])
+		expect(engine(alone + landing(1739001))).toEqual(["in the engine"])
+	})
+
+	it("takes a reland for its own landing on main, not for the first one it quotes", () => {
+		const relanded = landedAt(0, {
+			"158.0.8127.89": commit(
+				"a".repeat(40),
+				"2026-11-21T19:00:00-08:00",
+				'Reland "Fix it"\n\n> Fix it\n> Cr-Commit-Position: refs/heads/main@{#1739000}\n\nBug: 111\n' +
+					"Cr-Original-Commit-Position: refs/heads/main@{#1750000}\n",
+			),
+		})
+		expect(statuses(relanded, BETA)).toEqual(["missing"])
+	})
+
 	/** Bug 111 fixed in a 158 post by a commit for each of `positions`; the engine's log merges `merged`. */
 	const landedTwice = (positions: ReadonlyArray<number>, merged: ReadonlyArray<number>) =>
 		landedAt(0, {

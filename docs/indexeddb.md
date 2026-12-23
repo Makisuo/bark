@@ -6,10 +6,10 @@ with shared records, start with a separate Chromium build and a disposable profi
 
 ## Chromium
 
-Bark [pins CEF 158.0.7 with Chromium 158.0.8127.108](../chromium/cef-build.json).
+Bark [pins CEF 160.1.0 with Chromium 160.0.8195.82](../chromium/cef-build.json).
 The [patch series](../chromium/patches/series) is applied by
 [the CEF build](../scripts/build-cef.sh). None of the current patches installs a database provider.
-The following links use that Chromium revision.
+The following links use Chromium 158.0.8127.108, which this was assessed on.
 
 - [BucketContext::InitBackingStore](https://github.com/chromium/chromium/blob/158.0.8127.108/content/browser/indexed_db/instance/bucket_context.cc#L1101-L1244)
   opens a store for a bucket. The SQLite and LevelDB paths make this the first place to try

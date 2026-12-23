@@ -564,8 +564,8 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 	// WebKit makes its active match the page's selection; Chromium marks it without selecting it.
 	if (heading === "WebKit" && (yield* page.run("getSelection().toString().toLowerCase()")) !== "engine")
 		return yield* Effect.die("Find did not select its match in the page")
-	// Matches far below the fold: stepping to each must bring it into view, as WebKit does itself and
-	// Chromium, which finds a match without scrolling to it, is told to.
+	// Matches far below the fold: stepping to each must bring it into view, as WebKit and Chromium 160 do
+	// themselves and an older Chromium, which finds a match without scrolling to it, is told to.
 	const far = 4
 	yield* page.run(
 		`(()=>{const d=document.createElement("div");d.id="bark-find-far";d.style.cssText="position:absolute;top:2000px;left:0";` +

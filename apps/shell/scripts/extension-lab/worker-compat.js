@@ -51,9 +51,10 @@ function installWorkerAdapter(
 		"blocking responseHeaders extraHeaders securityInfo securityInfoRawDer",
 	)
 	constants(requests, "OnAuthRequiredOptions", "responseHeaders blocking asyncBlocking extraHeaders")
-	for (const name of ["OnResponseStartedOptions", "OnBeforeRedirectOptions", "OnCompletedOptions"]) {
+	for (const name of ["OnResponseStartedOptions", "OnBeforeRedirectOptions"]) {
 		constants(requests, name, "responseHeaders extraHeaders")
 	}
+	constants(requests, "OnCompletedOptions", "responseHeaders extraHeaders securityInfo securityInfoRawDer")
 	constants(requests, "OnErrorOccurredOptions", "extraHeaders")
 
 	// An extension may pass this native method as a callback. WebKit loses the

@@ -1,0 +1,29 @@
+Bark: CEF patches Chromium once, before Bark's patches.
+
+CEF's build applies its patches again each time and skips one that is in
+already, which it tells by undoing it. Some of Bark's patches change the lines
+beside CEF's, so CEF no longer finds its own and stops the build.
+scripts/build-cef.sh applies CEF's patches itself, then Bark's, and sets
+BARK_CEF_PATCHED for the build.
+
+Upstream-Status: Inappropriate (the order of Bark's own build)
+Owner: bark-chromium
+Remove-When: Bark's patches to Chromium no longer touch what CEF's do, or CEF applies an embedder's patches after its own
+
+diff --git a/tools/gclient_hook.py b/tools/gclient_hook.py
+index 4a0c39f05..ee2780d79 100644
+--- a/tools/gclient_hook.py
++++ b/tools/gclient_hook.py
+@@ -34,8 +34,10 @@ cmd = [sys.executable, 'tools/version_manager.py', '-u', '--fast-check']
+ RunAction(cef_dir, cmd)
+ 
+ print("\nPatching build configuration and source files for CEF...")
+-cmd = [sys.executable, 'tools/patcher.py']
+-RunAction(cef_dir, cmd)
++# Bark: scripts/build-cef.sh has applied them already, before Bark's own.
++if not 'BARK_CEF_PATCHED' in os.environ:
++  cmd = [sys.executable, 'tools/patcher.py']
++  RunAction(cef_dir, cmd)
+ 
+ if platform == 'linux' and 'CEF_INSTALL_SYSROOT' in os.environ:
+   for arch in os.environ['CEF_INSTALL_SYSROOT'].split(','):

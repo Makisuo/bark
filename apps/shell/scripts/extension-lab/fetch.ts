@@ -9,7 +9,7 @@ import ranking from "./top100.json"
 const output = resolve(process.argv[2] ?? "dist/extension-lab")
 const packages = join(output, "packages")
 await mkdir(packages, { recursive: true })
-const version = "158.0.8127.108"
+const version = "160.0.8195.82"
 const queue = ranking.slice()
 if (
 	ranking.length !== 100 ||

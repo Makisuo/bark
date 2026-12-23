@@ -79,6 +79,14 @@ export interface Commit {
 	readonly bugs: ReadonlySet<string>
 	readonly mainPosition: number | undefined
 	readonly branchedFrom: number | undefined
+	/** The commit on main it is a cherry-pick of. */
+	readonly pickedFrom: string | undefined
+	/** The commits its message says it reverts. */
+	readonly reverts: ReadonlyArray<string>
+	/** It takes a change out, and is no reland, which may be the revert of a revert. */
+	readonly isRevert: boolean
+	/** The main revisions of what a revert takes out, as its message quotes them. */
+	readonly undoes: ReadonlyArray<number>
 }
 
 const postVersion = (post: Pick<Post, "versions">) => newest(post.versions) ?? []
@@ -220,6 +228,34 @@ export const parseTags = (text: string, of: Version): ReadonlyArray<Version> =>
 		.filter((tag) => sameBranch(tag, of))
 		.toSorted(compare)
 
+/** What `pattern` captures on the lines of `body`, and how deep (`>`) each is quoted. */
+const quotedLines = (body: string, pattern: string) =>
+	[...body.matchAll(new RegExp(`^([> \\t]*)${pattern}`, "gm"))].map(([, quotes = "", value = ""]) => ({
+		depth: quotes.replace(/[^>]/g, "").length,
+		value,
+	}))
+
+/**
+ * Those quoted least: a message quotes the message of the change it picks, relands or reverts below or above
+ * its own words, and its own say what it is.
+ */
+const leastQuoted = (lines: ReturnType<typeof quotedLines>) => {
+	const least = Math.min(...lines.map((each) => each.depth))
+	return lines.filter((each) => each.depth === least).map((each) => each.value)
+}
+
+/** `[M159] Merge to M159: ` before a subject. */
+const TAG = /^(?:\[[^\]]*\]|Merge[^:\n]*:)\s*/i
+const untagged = (subject: string): string => {
+	const rest = subject.replace(TAG, "")
+	return rest === subject ? subject : untagged(rest)
+}
+/** How many times over a subject reverts: `Revert "Revert "Fix it""` and `Revert^2 "Fix it"` do so twice. */
+const revertsOver = (subject: string): number => {
+	const [all, times = "1"] = /^Revert(?:\^(\d+))?\s+"/i.exec(untagged(subject)) ?? []
+	return all === undefined ? 0 : Number(times) + revertsOver(untagged(subject).slice(all.length))
+}
+
 /** `git log --format=%H%x00%cI%x00%B%x1e` records, newest first. */
 export const parseLog = (text: string): ReadonlyArray<Commit> =>
 	text
@@ -235,7 +271,26 @@ export const parseLog = (text: string): ReadonlyArray<Commit> =>
 					const bug = /^(?:.*[/:])?(\d+)$/.exec(token)?.[1]
 					if (bug !== undefined) bugs.add(bug)
 				}
-			const main = /Cr-(?:Original-)?Commit-Position: refs\/heads\/main@\{#(\d+)\}/.exec(body)?.[1]
+			const positions = quotedLines(
+				body,
+				String.raw`Cr-(?:Original-)?Commit-Position: refs/heads/main@\{#(\d+)\}`,
+			)
+			const says = quotedLines(body, "This reverts commit ([0-9a-f]{40})")
+			const reverts = leastQuoted(says)
+			const pickedFrom = /^\(cherry picked from commit ([0-9a-f]{40})\)$/m.exec(body)?.[1]
+			const subject = body.trimStart()
+			const times = revertsOver(subject)
+			const isRevert =
+				times > 0 ? times % 2 === 1 : reverts.length > 0 && !/^Reland\b/i.test(untagged(subject))
+			// A revert's own revision is quoted no deeper than its words that it reverts, or, without them, than the
+			// least in a pick from main. What is quoted deeper is that of what it takes out.
+			const own =
+				says.length > 0
+					? Math.min(...says.map((each) => each.depth))
+					: pickedFrom === undefined
+						? 0
+						: Math.min(...positions.map((each) => each.depth))
+			const main = leastQuoted(isRevert ? positions.filter((each) => each.depth <= own) : positions)[0]
 			const branched = [...body.matchAll(/Cr-Branched-From: \w+-refs\/heads\/main@\{#(\d+)\}/g)].at(
 				-1,
 			)?.[1]
@@ -243,6 +298,10 @@ export const parseLog = (text: string): ReadonlyArray<Commit> =>
 				sha,
 				date: new Date(date),
 				bugs,
+				pickedFrom,
+				reverts,
+				isRevert,
+				undoes: isRevert ? leastQuoted(positions.filter((each) => each.depth > own)).map(Number) : [],
 				mainPosition: main === undefined ? undefined : Number(main),
 				branchedFrom: branched === undefined ? undefined : Number(branched),
 			}
@@ -328,8 +387,10 @@ export const blocksRelease = (report: Report) => blockingFixes(report).length > 
 /**
  * The main revisions of `revisions` (a fix's, from a stable build's log) that a build of the engine's branch
  * lacks: each must have landed before the branch left main (`branchPoint`) or been merged into it
- * (`commits`, that build's log, by the main revision its message quotes). A merge naming the bug whose
- * message quotes no main revision stands for one revision it cannot be matched to.
+ * (`commits`, that build's log, by the main revision its message quotes). A merge names the bugs of the change
+ * on main, not always the security bug the post lists, so a clean cherry-pick of the revision counts whatever
+ * bug it names. None of them counts once the branch reverted it, nor does the revert, which names the bug too.
+ * A merge naming the bug whose message quotes no main revision stands for one revision it cannot be matched to.
  */
 const lacking = (
 	revisions: ReadonlyArray<number>,
@@ -337,16 +398,83 @@ const lacking = (
 	branchPoint: number | undefined,
 	bug: string,
 ) => {
-	const merged = commits.filter((commit) => commit.bugs.has(bug))
+	const { merged, picks, undone, untold } = standingFor(commits, bug, revisions)
 	const quoted = new Set(
-		merged.flatMap((commit) => (commit.mainPosition === undefined ? [] : [commit.mainPosition])),
+		[...merged, ...picks].flatMap((commit) =>
+			commit.mainPosition === undefined ? [] : [commit.mainPosition],
+		),
 	)
 	const unquoted = merged.filter((commit) => commit.mainPosition === undefined).length
-	return revisions
-		.filter(
-			(revision) => !(branchPoint !== undefined && revision <= branchPoint) && !quoted.has(revision),
-		)
-		.slice(unquoted)
+	const before = (revision: number) =>
+		branchPoint !== undefined && revision <= branchPoint && !undone.has(revision) && !untold
+	return revisions.filter((revision) => !before(revision) && !quoted.has(revision)).slice(unquoted)
+}
+
+/**
+ * What of a build's log (`commits`) no later commit took out: the merges naming `bug`, the picks of any bug,
+ * the main revisions the branch's own reverts took out, and whether one naming the bug does not tell which it
+ * took out (`untold`): a revert whose own revision is among the fix's (`revisions`) is the fix.
+ */
+const standingFor = (commits: ReadonlyArray<Commit>, bug: string, revisions: ReadonlyArray<number>) => {
+	// A revert made on the branch names the pick; one picked from main names the commit the pick was made of.
+	const among = (shas: ReadonlySet<string>, { sha, pickedFrom }: Commit) =>
+		shas.has(sha) || (pickedFrom !== undefined && shas.has(pickedFrom))
+	// Newest first, so a revert that was itself reverted is known before it is read.
+	const reverted = new Set<string>()
+	for (const commit of commits)
+		if (!among(reverted, commit)) for (const sha of commit.reverts) reverted.add(sha)
+	const standing = commits.filter((commit) => !among(reverted, commit))
+	// A revert may be a fix itself, so one naming the bug counts, but not when it took a merge of the fix out. One
+	// that does not say what it took out is held to have taken out every merge of the bug.
+	const landings = new Set(
+		commits
+			.filter((commit) => !commit.isRevert && commit.bugs.has(bug))
+			.flatMap(({ sha, pickedFrom }) => (pickedFrom === undefined ? [sha] : [sha, pickedFrom])),
+	)
+	const unsaid = standing.some(
+		(commit) => commit.isRevert && commit.reverts.length === 0 && commit.bugs.has(bug),
+	)
+	// Main's own reverts from before the branch are in the log too, and their relands with them.
+	// A revert that leaves out the revision of what it took out still names the commit, whose revision the log
+	// gives when it reaches back that far.
+	const logged = new Map(commits.map((commit) => [commit.sha, commit]))
+	const revisionOf = (sha: string) => {
+		const commit = logged.get(sha)
+		return commit?.branchedFrom !== undefined || commit?.mainPosition === undefined
+			? []
+			: [commit.mainPosition]
+	}
+	const undone = new Set(
+		standing.flatMap((commit) =>
+			commit.branchedFrom === undefined
+				? []
+				: [...commit.undoes, ...(commit.isRevert ? commit.reverts.flatMap(revisionOf) : [])],
+		),
+	)
+	const untold = standing.some(
+		(commit) =>
+			commit.isRevert &&
+			commit.branchedFrom !== undefined &&
+			commit.bugs.has(bug) &&
+			commit.undoes.length === 0 &&
+			!commit.reverts.some((sha) => logged.has(sha) || landings.has(sha)) &&
+			!(commit.mainPosition !== undefined && revisions.includes(commit.mainPosition)),
+	)
+	return {
+		merged: standing.filter(
+			(commit) =>
+				commit.bugs.has(bug) &&
+				!unsaid &&
+				!(commit.isRevert && commit.mainPosition === undefined) &&
+				!(commit.isRevert && commit.reverts.some((sha) => landings.has(sha))),
+		),
+		picks: standing.filter(
+			(commit) =>
+				commit.pickedFrom !== undefined && !commit.isRevert && !(unsaid && commit.bugs.has(bug)),
+		),
+		undone,
+		untold,
+	}
 }
 
 const landedWhy = (revisions: ReadonlyArray<number>, branchPoint: number | undefined, engine: string) => {
@@ -440,7 +568,7 @@ export const assess = (
 								? newestOnBranch
 								: undefined,
 					})
-			} else if (engineCommits.some((commit) => commit.bugs.has(fix.bug))) {
+			} else if (standingFor(engineCommits, fix.bug, []).merged.some((commit) => !commit.isRevert)) {
 				fixes.push({
 					...fix,
 					status: "in the engine",

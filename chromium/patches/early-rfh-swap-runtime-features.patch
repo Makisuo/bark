@@ -8,9 +8,10 @@ Owner: bark-chromium
 Remove-When: Fix lands in Chromium upstream milestone
 
 diff --git a/content/browser/renderer_host/render_frame_host_manager.cc b/content/browser/renderer_host/render_frame_host_manager.cc
+index 6e7bb2a..902ed7b 100644
 --- a/content/browser/renderer_host/render_frame_host_manager.cc
 +++ b/content/browser/renderer_host/render_frame_host_manager.cc
-@@ -1875,6 +1875,20 @@ void RenderFrameHostManager::PerformEarlyRenderFrameHostSwapIfNeeded(
+@@ -1889,6 +1889,20 @@ void RenderFrameHostManager::PerformEarlyRenderFrameHostSwapIfNeeded(
    request->SetAssociatedRFHType(
        NavigationRequest::AssociatedRenderFrameHostType::CURRENT);
  

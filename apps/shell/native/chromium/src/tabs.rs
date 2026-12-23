@@ -68,6 +68,27 @@ fn symbol(handle: *mut c_void, name: &CStr) -> Option<*mut c_void> {
     (!symbol.is_null()).then_some(symbol)
 }
 
+/// Whether Chromium `major` brings a match it found into view itself, as Chromium 160 does and 158 does not.
+fn scrolls_to_match(major: c_int) -> bool {
+    major >= 160
+}
+
+/// Whether the Chromium that runs does: the `cef` crate may be for an older one, and Bark's own scroll after
+/// Chromium's would go past the match.
+pub(crate) fn brings_match_into_view() -> bool {
+    static BRINGS: OnceLock<bool> = OnceLock::new();
+    *BRINGS.get_or_init(|| {
+        let Some(version) = library().and_then(|handle| symbol(handle, c"cef_version_info")) else {
+            return false;
+        };
+        // SAFETY: CEF's own function of this signature (`cef_version_info.h`).
+        let version =
+            unsafe { std::mem::transmute::<*mut c_void, extern "C" fn(c_int) -> c_int>(version) };
+        // CHROME_VERSION_MAJOR.
+        scrolls_to_match(version(4))
+    })
+}
+
 type Changed = extern "C" fn(extension: *const c_char, browser: c_int);
 type RunAction = extern "C" fn(c_int, *const c_char, *mut *mut c_char) -> c_int;
 type ActionState = extern "C" fn(c_int, *const c_char) -> *mut c_char;

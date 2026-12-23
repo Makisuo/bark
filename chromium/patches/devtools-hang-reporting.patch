@@ -9,9 +9,10 @@ Owner: bark-chromium
 Remove-When: Chromium checks whether a pausing debugger or breakpoint is active in ShouldIgnoreUnresponsiveRenderer
 
 diff --git a/content/browser/devtools/devtools_agent_host_impl.cc b/content/browser/devtools/devtools_agent_host_impl.cc
+index 444b49c..b35d6d7 100644
 --- a/content/browser/devtools/devtools_agent_host_impl.cc
 +++ b/content/browser/devtools/devtools_agent_host_impl.cc
-@@ -380,6 +380,14 @@ bool DevToolsAgentHostImpl::IsAttached() {
+@@ -381,6 +381,14 @@ bool DevToolsAgentHostImpl::IsAttached() {
    return !sessions_.empty();
  }
  
@@ -27,6 +28,7 @@ diff --git a/content/browser/devtools/devtools_agent_host_impl.cc b/content/brow
                                             int x,
                                             int y) {}
 diff --git a/content/browser/devtools/devtools_agent_host_impl.h b/content/browser/devtools/devtools_agent_host_impl.h
+index 2fdc6a0..217745d 100644
 --- a/content/browser/devtools/devtools_agent_host_impl.h
 +++ b/content/browser/devtools/devtools_agent_host_impl.h
 @@ -49,6 +49,8 @@ class CONTENT_EXPORT DevToolsAgentHostImpl : public DevToolsAgentHost {
@@ -39,9 +41,10 @@ diff --git a/content/browser/devtools/devtools_agent_host_impl.h b/content/brows
    std::string GetId() override;
    std::string CreateIOStreamFromData(
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
+index 8761b89..764112a 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
-@@ -289,6 +289,15 @@ bool RenderFrameDevToolsAgentHost::IsDebuggerAttached(
+@@ -297,6 +297,15 @@ bool RenderFrameDevToolsAgentHost::IsDebuggerAttached(
    return host && host->IsAttached();
  }
  
@@ -57,10 +60,25 @@ diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/cont
  // static
  void RenderFrameDevToolsAgentHost::AddAllAgentHosts(
      DevToolsAgentHost::List* result) {
+diff --git a/content/browser/devtools/render_frame_devtools_agent_host.h b/content/browser/devtools/render_frame_devtools_agent_host.h
+index 9ca91b4..cf12f3b 100644
+--- a/content/browser/devtools/render_frame_devtools_agent_host.h
++++ b/content/browser/devtools/render_frame_devtools_agent_host.h
+@@ -44,6 +44,9 @@ class CONTENT_EXPORT RenderFrameDevToolsAgentHost
+   static bool WasEverAttachedToAnyFrame();
+ 
+   static bool IsDebuggerAttached(WebContents* web_contents);
++  // Bark: whether a client that may pause the renderer is attached
++  // (DevToolsAgentHostClient::MayPauseRenderer), as a person at a debugger is.
++  static bool IsPausingDebuggerAttached(WebContents* web_contents);
+ 
+   static void AddAllAgentHosts(DevToolsAgentHost::List* result);
+ 
 diff --git a/content/browser/devtools/web_contents_devtools_agent_host.cc b/content/browser/devtools/web_contents_devtools_agent_host.cc
+index 1f685d8..e2fe18f 100644
 --- a/content/browser/devtools/web_contents_devtools_agent_host.cc
 +++ b/content/browser/devtools/web_contents_devtools_agent_host.cc
-@@ -157,6 +157,13 @@ bool WebContentsDevToolsAgentHost::IsDebuggerAttached(
+@@ -201,6 +201,13 @@ bool WebContentsDevToolsAgentHost::IsDebuggerAttached(
    return host && host->IsAttached();
  }
  
@@ -74,49 +92,8 @@ diff --git a/content/browser/devtools/web_contents_devtools_agent_host.cc b/cont
  // static
  void WebContentsDevToolsAgentHost::AddAllAgentHosts(
      DevToolsAgentHost::List* result) {
-diff --git a/content/public/browser/devtools_agent_host_client.cc b/content/public/browser/devtools_agent_host_client.cc
---- a/content/public/browser/devtools_agent_host_client.cc
-+++ b/content/public/browser/devtools_agent_host_client.cc
-@@ -30,6 +30,10 @@ bool DevToolsAgentHostClient::MayWriteLocalFiles() {
-   return true;
- }
- 
-+bool DevToolsAgentHostClient::MayPauseRenderer() {
-+  return true;
-+}
-+
- bool DevToolsAgentHostClient::UsesBinaryProtocol() {
-   return false;
- }
-diff --git a/content/public/browser/devtools_agent_host_client.h b/content/public/browser/devtools_agent_host_client.h
---- a/content/public/browser/devtools_agent_host_client.h
-+++ b/content/public/browser/devtools_agent_host_client.h
-@@ -57,6 +57,11 @@ class CONTENT_EXPORT DevToolsAgentHostClient {
-   // manipulate browser altogether.
-   virtual bool IsTrusted();
- 
-+  // Returns true if the client may pause the renderer, as a person at a
-+  // debugger can. A host whose clients cannot is not treated as a debugger
-+  // attached, so its hung renderer is still reported.
-+  virtual bool MayPauseRenderer();
-+
-   // Returns true if the client is allowed to read local files over the
-   // protocol. Example would be exposing file content to the page under debug.
-   virtual bool MayReadLocalFiles();
-diff --git a/content/browser/devtools/render_frame_devtools_agent_host.h b/content/browser/devtools/render_frame_devtools_agent_host.h
---- a/content/browser/devtools/render_frame_devtools_agent_host.h
-+++ b/content/browser/devtools/render_frame_devtools_agent_host.h
-@@ -44,6 +44,9 @@ class CONTENT_EXPORT RenderFrameDevToolsAgentHost
-   static bool WasEverAttachedToAnyFrame();
- 
-   static bool IsDebuggerAttached(WebContents* web_contents);
-+  // Bark: whether a client that may pause the renderer is attached
-+  // (DevToolsAgentHostClient::MayPauseRenderer), as a person at a debugger is.
-+  static bool IsPausingDebuggerAttached(WebContents* web_contents);
- 
-   static void AddAllAgentHosts(DevToolsAgentHost::List* result);
- 
 diff --git a/content/browser/devtools/web_contents_devtools_agent_host.h b/content/browser/devtools/web_contents_devtools_agent_host.h
+index 0d23c53..0e663c2 100644
 --- a/content/browser/devtools/web_contents_devtools_agent_host.h
 +++ b/content/browser/devtools/web_contents_devtools_agent_host.h
 @@ -27,6 +27,9 @@ class CONTENT_EXPORT WebContentsDevToolsAgentHost
@@ -130,6 +107,7 @@ diff --git a/content/browser/devtools/web_contents_devtools_agent_host.h b/conte
    WebContentsDevToolsAgentHost(const WebContentsDevToolsAgentHost&) = delete;
    WebContentsDevToolsAgentHost& operator=(const WebContentsDevToolsAgentHost&) =
 diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+index b8beecf..f3b4621 100644
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
 @@ -78,6 +78,7 @@
@@ -140,7 +118,7 @@ diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser
  #include "content/browser/display_cutout/display_cutout_host_impl.h"
  #include "content/browser/dom_storage/dom_storage_context_wrapper.h"
  #include "content/browser/dom_storage/session_storage_namespace_handle_impl.h"
-@@ -6545,7 +6546,12 @@ bool WebContentsImpl::ShouldIgnoreUnresponsiveRenderer() {
+@@ -6713,7 +6714,12 @@ bool WebContentsImpl::ShouldIgnoreUnresponsiveRenderer() {
  
    // TODO(pfeldman): Fix this to only return true if the renderer is *actually*
    // sitting on a breakpoint. https://crbug.com/684202
@@ -154,3 +132,34 @@ diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser
  }
  
  ui::AXMode WebContentsImpl::GetAccessibilityMode() {
+diff --git a/content/public/browser/devtools_agent_host_client.cc b/content/public/browser/devtools_agent_host_client.cc
+index b65a1ef..5bca7e0 100644
+--- a/content/public/browser/devtools_agent_host_client.cc
++++ b/content/public/browser/devtools_agent_host_client.cc
+@@ -34,6 +34,10 @@ bool DevToolsAgentHostClient::MayWriteLocalFiles() {
+   return true;
+ }
+ 
++bool DevToolsAgentHostClient::MayPauseRenderer() {
++  return true;
++}
++
+ bool DevToolsAgentHostClient::UsesBinaryProtocol() {
+   return false;
+ }
+diff --git a/content/public/browser/devtools_agent_host_client.h b/content/public/browser/devtools_agent_host_client.h
+index 9c574a8..c7f937f 100644
+--- a/content/public/browser/devtools_agent_host_client.h
++++ b/content/public/browser/devtools_agent_host_client.h
+@@ -64,6 +64,11 @@ class CONTENT_EXPORT DevToolsAgentHostClient {
+   // manipulate browser altogether.
+   virtual bool IsTrusted();
+ 
++  // Returns true if the client may pause the renderer, as a person at a
++  // debugger can. A host whose clients cannot is not treated as a debugger
++  // attached, so its hung renderer is still reported.
++  virtual bool MayPauseRenderer();
++
+   // Returns true if the client is allowed to read local files over the
+   // protocol. Example would be exposing file content to the page under debug.
+   virtual bool MayReadLocalFiles();

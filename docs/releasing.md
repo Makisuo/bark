@@ -60,7 +60,8 @@ against it, but the app carries [Bark's build of it](#barks-build-of-cef) when t
 Stock CEF has no H.264 or AAC, and none of Bark's patches (`chromium/patches`: `cef-series` to CEF,
 which makes Bark's pages Chrome's own tabs so extensions work in full ([Extensions](extensions.md)), and the
 patches to Chromium that `chromium/patches/series` lists, in its order). `scripts/build-cef.sh`
-builds CEF with both, at the commit the `cef` crate ships ([Chromium embedder](chromium-embedder.md)), and
+builds CEF with both, at the commit and on the Chromium the manifest names
+([Chromium embedder](chromium-embedder.md)), and
 
 ```sh
 scripts/package-cef.sh --upload
@@ -70,12 +71,13 @@ packs its framework, flat as stock CEF's is, as `bark-cef-<cef>-arm64.tar.xz`, r
 Chromium it is built on (`chromium`, which the [engine security check](#engine-security) reads) in
 `chromium/cef-build.json` and puts it on the release of this repo that the manifest's `tag` names. Commit the
 manifest. `scripts/pack-rune.sh` (so the Release workflow, and a dry run) packs that framework in place of
-the stock one (`scripts/fetch-cef.sh`, which checks its SHA-256, that its version is the stock one's and
-that it has the patches); when the manifest has no build, it packs the stock one and warns.
+the stock one (`scripts/fetch-cef.sh`, which checks its SHA-256, that it is the version the manifest names, that
+the stock one is the `cef` crate's and that it has the patches); when the manifest has no build, it packs the
+stock one and warns.
 `BARK_CEF=stock` packs the stock one anyway. A build of other patches goes under a new tag: a tag's files
-are never replaced, so an old release can be packed again as it was. When the `cef` crate moves, build,
-package and upload the new version before releasing: `scripts/fetch-cef.sh` refuses a build of another
-version than the crate downloaded.
+are never replaced, so an old release can be packed again as it was. When the manifest moves to another CEF,
+build, package and upload it before releasing. The `cef` crate may stay on an older CEF, whose API the new one
+still has ([Chromium embedder](chromium-embedder.md#building-cef-with-codecs)); the manifest's `crate` says so.
 
 ## Engine security
 
@@ -95,7 +97,8 @@ stable, beta, dev and ChromeOS updates, so a fix posted before then is not read:
 stable anyway. A fix is in the engine when the post's build is on the engine's branch and not newer than it, or,
 when the post's build is on another branch, when every main revision of its commits there (a fix can take
 several, or be reverted and landed again) either landed before the engine's branch left main or was merged into
-the engine's tag; a fix with no main revision counts when a commit of the engine's tag names its bug. A patch in
+the engine's tag; a fix with no main revision counts when a commit of the engine's tag names its bug. A merge
+counts by the main revision it was cherry-picked from, whatever bug it names, until the branch reverts it. A patch in
 `chromium/patches/series` counts too when it carries Chromium's commit
 with its `Bug:` line kept in the header. A fix outside `chromium/src` (V8, Skia, ANGLE, Dawn) is counted when
 the engine was tagged after the post, and is "not verifiable" before then. It compares fixes, not version
@@ -108,19 +111,19 @@ only older than stable, or a newer build on an early rollout opens the issue bel
 before it tags; `scripts/release.sh` runs it first on `origin/<ref>`'s engine, so it says so before the workflow
 starts. Both always print the report. With `allow_old_engine` (`BARK_ALLOW_OLD_ENGINE=1` for `scripts/release.sh`,
 which passes it on) a failure lets the release through, and the release notes get a line saying it was made past
-the check. **That is the default for now**: Bark's CEF lacks Critical and High fixes until it is rebuilt on a newer
-Chromium. The change that moves `chromium/cef-build.json` to that build turns the default off again (`default:
-false` in `.github/workflows/release.yaml`, `BARK_ALLOW_OLD_ENGINE:-0` in `scripts/release.sh`), so a failure
-stops the release unless `BARK_ALLOW_OLD_ENGINE=1` is given (`true` and `yes` count too; anything else is off).
+the check. It is off by default, so a failure stops the release unless `BARK_ALLOW_OLD_ENGINE=1` is given (`true`
+and `yes` count too; anything else is off).
 `BARK_ENGINE_SECURITY_DATA=<dir>` reads saved copies of Google's data and Chromium's tags and logs instead
 (`apps/shell/src/fixtures/engine-security`, which the script's test runs on). Every hour the Engine updates workflow (`.github/workflows/engine-updates.yaml`) runs it with `--issue`,
 which opens one "Chromium engine update available" issue naming the missing CVEs (a table of the Critical and
 High ones, counts of the rest, within GitHub's 65,536-character limit), their severity and the build to move to, and updates it (with a comment) when a new fix or build appears. Close it once a release ships the
 new CEF.
 
-To move: build CEF at the commit of its branch on that Chromium (`cefBranch` and `cefCommit` in
-`chromium/cef-build.json`), with the `cef` crate release for that CEF version, then `scripts/package-cef.sh
---upload` under a new tag. A single fix can instead ride on the current build as a patch.
+To move: name the CEF branch for that Chromium in `chromium/cef-build.json` (`cefBranch`, `cefCommit`), and the
+Chromium tag itself (`chromiumCheckout`) when CEF's own pin is older; CEF has a branch for some Chromium
+branches only, so a fix may mean the next milestone. Take the `cef` crate release for that CEF, or keep the older
+crate and name it in `crate`. Then rebase the patches, `scripts/build-cef.sh` and `scripts/package-cef.sh --upload` under a
+new tag. A single fix can instead ride on the current build as a patch.
 
 ## Safe Browsing
 
@@ -165,7 +168,7 @@ Contents/
                                 by bark-shell (`BARK_RUNE_NATIVE=1`)
   Frameworks/libBarkNative.dylib  its Swift half
   Frameworks/Chromium Embedded Framework.framework
-                                Chromium (CEF 158), which Bark loads at run time
+                                Chromium (CEF 160), which Bark loads at run time
   Frameworks/Bark Helper.app, Bark Helper (GPU).app, (Renderer).app, (Plugin).app, (Alerts).app
                                 Chromium's other processes, one small executable in each
                                 (apps/shell/native/chromium/helper)
@@ -205,8 +208,7 @@ framework and its `Libraries/` are signed too, before the helpers.
 Chromium finds the helpers by the name of the executable that starts it (CEF's rule), which is why they are
 `Bark Helper`: Chromium takes a renderer's helper, and the GPU process's when SwiftShader may run,
 from that name by adding ` (Renderer)` or ` (GPU)`, and a path given to it instead would run every kind
-from one helper. `bark-chromium` turns off Chromium's `AperitifHelpers`, which would look for a further set
-(`Bark Helper (Aperitif …)`) that CEF does not lay out. Each helper enters Chromium's sandbox before it
+from one helper. Each helper enters Chromium's sandbox before it
 loads the framework (`libcef_sandbox.dylib`), and is `LSUIElement`, so none shows in the Dock. In Bark.app
 Chromium keeps its cookie key in the login keychain as "Bark Chromium Safe Storage". An item the signed app
 made it reads without asking, also after an update (the item trusts the Developer ID and `dev.bark.browser`'s

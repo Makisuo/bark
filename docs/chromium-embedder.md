@@ -87,18 +87,33 @@ or if the patches reach well beyond the UI layer. Then the fallback is the hones
 ## Building CEF with codecs
 
 `scripts/build-cef.sh` builds CEF at the branch and commit `chromium/cef-build.json` names (`cefBranch`,
-`cefCommit`), matching what the `cef` crate ships, with `proprietary_codecs` and `ffmpeg_branding=Chrome`,
+`cefCommit`), with `proprietary_codecs` and `ffmpeg_branding=Chrome`,
 with FFmpeg linked into the framework as in Chrome. FFmpeg as its own library (`is_component_ffmpeg`, as
 Electron ships it) breaks CEF's build: the V8 snapshot generator it builds and runs cannot find
 `libffmpeg.dylib`. It leaves a minimal distribution in `binary_distrib`, laid out as the one the crate
 downloads, which goes in `dist/rune/cef` in its place, and writes a build provenance stamp
 (`bark-cef-provenance.json`) beside the framework so `scripts/package-cef.sh` refuses to package stale or
-uncompiled patch edits. Bump `cefBranch` and `cefCommit` in `chromium/cef-build.json` whenever the crate
-moves.
+uncompiled patch edits.
+
+Two fields let the engine move ahead of CEF's own releases and of the crate's:
+
+- `chromiumCheckout` is the Chromium tag to build on when CEF's branch pins an older build of the same
+  Chromium branch: the pin lacks the security fixes merged into the branch since. Without it the build is on
+  CEF's pin.
+- `crate` names the CEF release the `cef` crate is generated from (`cef`), the API version it asks for (`api`,
+  its `CEF_API_VERSION_LAST`) and that version's hash on macOS (`apiHash`), when the crate has no release for the
+  CEF built. CEF keeps its C API stable per [API version](https://github.com/chromiumembedded/cef/blob/master/docs/api_versioning.md),
+  so a crate asking for 15800 runs on CEF 160 as long as CEF 160 gives 15800 the same hash. `package-cef.sh`
+  asks the framework it packs, and refuses it on another hash. Drop the field when the crate moves to the CEF
+  built.
+
+A checkout holds one Chromium. CEF's `automate-git.py` deletes `chromium/src`, every build in it included, to
+move it to another, so `build-cef.sh` stops when the checkout has a different one: give each Chromium its own
+`BARK_CEF_ROOT`.
 
 `scripts/check-cef-versions.sh`, which CI runs, fails when the `cef` crate's version (each `Cargo.toml` and
 `Cargo.lock`), the CEF and Chromium it is built for, `chromium/cef-build.json` (`cefBranch`, `cefCommit`,
-and `patchesSha256` format) and `chromium/patches/` (`cef-series`, `series`, no orphan patches, and patch
+`chromiumCheckout`, `crate` and `patchesSha256` format) and `chromium/patches/` (`cef-series`, `series`, no orphan patches, and patch
 metadata headers) disagree; when `chromium/patches/` has unbuilt edits that differ from `patchesSha256`,
 it emits a warning, while `scripts/package-cef.sh` rejects packaging until rebuilt and
 `apps/shell/scripts/engine-security.ts` refuses to credit unbuilt `Bug:` headers.

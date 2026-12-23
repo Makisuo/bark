@@ -572,8 +572,9 @@ struct Search {
     /// Whether it was stepped to its first match: Chromium counts a page that is not in the key window
     /// without making any match the active one.
     stepped: bool,
-    /// Where the active match is in the page's viewport, as (top, bottom) in pixels as Chromium last said:
-    /// it finds the match but leaves the page where it is, so the shell scrolls to it.
+    /// Where the active match is in the page's viewport, as (top, bottom) in pixels as Chromium last said,
+    /// for a Chromium that leaves the page where it is, so the shell scrolls to the match
+    /// (`tabs::brings_match_into_view`).
     rect: Option<(i32, i32)>,
 }
 
@@ -959,7 +960,7 @@ mod tests {
 
     #[test]
     fn safe_browsing_lists_are_not_held_back() {
-        // In Chromium 158 `disable-background-networking` is what stops Safe Browsing's list updates.
+        // In Chromium 160 `disable-background-networking` is what stops Safe Browsing's list updates.
         assert!(!SWITCHES.contains(&"disable-background-networking"));
         assert!(!DISABLED_FEATURES.iter().any(|f| f.contains("SafeBrowsing")));
     }
@@ -984,7 +985,7 @@ mod tests {
         assert!(
             ON_REQUEST.contains("initial-delay=31536000") && ON_REQUEST.contains("disable-pings")
         );
-        // Chromium 158 has no `Translate` feature, and ignores a feature it does not know: Translate is
+        // Chromium 160 has no `Translate` feature, and ignores a feature it does not know: Translate is
         // off by Chrome's own setting, which the smoke run reads back from Chromium.
         assert!(PROFILE_PREFS.contains(&("translate.enabled", false)));
     }
@@ -995,10 +996,12 @@ mod tests {
     }
 
     #[test]
-    fn a_feature_chromium_158_has_no_more_is_not_named() {
+    fn a_feature_chromium_has_no_more_is_not_named() {
         // Gone from Chromium: its CT log list comes with PKI metadata, which Bark now keeps current.
         assert!(!DISABLED_FEATURES.contains(&"CertificateTransparencyComponentUpdater"));
         assert!(!DISABLED_FEATURES.contains(&"Translate"));
+        // Chromium 160 always starts its processes from the helper apps CEF lays out.
+        assert!(!DISABLED_FEATURES.contains(&"AperitifHelpers"));
     }
 
     #[test]

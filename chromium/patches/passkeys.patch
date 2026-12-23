@@ -5,6 +5,7 @@ above and move with it, and sets Chrome's Touch ID keychain access group to matc
 signed keychain-access-groups entitlement (S6GNBR7Z39.dev.bark.browser.webauthn).
 Gives Chrome's iCloud Keychain authenticator that AppKit window too: Chrome takes a page's window from
 its views::Widget, which Bark's has none of, and leaves the authenticator out when there is no window.
+Tells Chromium's check of a dialog's parent (InitModalType, which crashes from Chromium 163 on) of that window.
 
 Upstream-Status: Inappropriate (Bark macOS AppKit embedder window parenting and Bark keychain group)
 Owner: bark-chromium
@@ -13,7 +14,7 @@ Remove-When: CEF hosts macOS web-modal dialogs over external AppKit windows and 
 diff --git a/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc b/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
 --- a/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
 +++ b/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
-@@ -1418,11 +1418,13 @@ void ChromeAuthenticatorRequestDelegate::ConfigureNSWindow(
+@@ -1532,11 +1532,13 @@ void ChromeAuthenticatorRequestDelegate::ConfigureNSWindow(
    // into a new profile does not. Thus the NSWindow is fetched more directly.
    const views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
        web_contents->GetNativeView());
@@ -33,9 +34,10 @@ diff --git a/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc b/
  }
  void ChromeAuthenticatorRequestDelegate::ConfigureICloudKeychain(
 diff --git a/chrome/browser/webauthn/chrome_web_authentication_delegate.cc b/chrome/browser/webauthn/chrome_web_authentication_delegate.cc
+index b446fbb..2d13716 100644
 --- a/chrome/browser/webauthn/chrome_web_authentication_delegate.cc
 +++ b/chrome/browser/webauthn/chrome_web_authentication_delegate.cc
-@@ -391,8 +391,9 @@
+@@ -393,8 +393,9 @@ void ChromeWebAuthenticationDelegate::UpdateUserPasskeys(
  ChromeWebAuthenticationDelegate::TouchIdAuthenticatorConfig
  ChromeWebAuthenticationDelegate::TouchIdAuthenticatorConfigForProfile(
      Profile* profile) {
@@ -48,9 +50,10 @@ diff --git a/chrome/browser/webauthn/chrome_web_authentication_delegate.cc b/chr
    std::string metadata_secret = profile->GetPrefs()->GetString(
        webauthn::pref_names::kWebAuthnTouchIdMetadataSecretPrefName);
 diff --git a/components/constrained_window/constrained_window_views.cc b/components/constrained_window/constrained_window_views.cc
+index e2dd855..fb8a3b6 100644
 --- a/components/constrained_window/constrained_window_views.cc
 +++ b/components/constrained_window/constrained_window_views.cc
-@@ -162,7 +162,16 @@
+@@ -162,7 +162,16 @@ void UpdateModalDialogPosition(views::Widget* widget,
    // ConstrainedWindowSheetController instance.
    if (!host_widget) {
  #if BUILDFLAG(IS_MAC)
@@ -69,6 +72,7 @@ diff --git a/components/constrained_window/constrained_window_views.cc b/compone
      // Set the bounds here instead of relying on the default behavior of
      // DesktopWindowTreeHostPlatform::CenterWindow which incorrectly centers
 diff --git a/ui/views/widget/native_widget_mac.mm b/ui/views/widget/native_widget_mac.mm
+index 3d13d47..86aa629 100644
 --- a/ui/views/widget/native_widget_mac.mm
 +++ b/ui/views/widget/native_widget_mac.mm
 @@ -8,6 +8,7 @@
@@ -79,7 +83,7 @@ diff --git a/ui/views/widget/native_widget_mac.mm b/ui/views/widget/native_widge
  #include <optional>
  #include <utility>
  #include <vector>
-@@ -136,6 +137,53 @@
+@@ -140,6 +141,53 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
    }
  };
  
@@ -133,7 +137,7 @@ diff --git a/ui/views/widget/native_widget_mac.mm b/ui/views/widget/native_widge
  ////////////////////////////////////////////////////////////////////////////////
  // NativeWidgetMac:
  
-@@ -146,6 +192,8 @@
+@@ -150,6 +198,8 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
        ns_window_host_(new NativeWidgetMacNSWindowHost(this)) {}
  
  NativeWidgetMac::~NativeWidgetMac() {
@@ -142,7 +146,7 @@ diff --git a/ui/views/widget/native_widget_mac.mm b/ui/views/widget/native_widge
    if (ownership_ == Widget::InitParams::NATIVE_WIDGET_OWNS_WIDGET) {
      owned_delegate_.reset();
    } else {
-@@ -327,6 +375,11 @@
+@@ -331,6 +381,11 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
    }
  
    ns_window_host_->SetParent(parent_host);
@@ -154,7 +158,7 @@ diff --git a/ui/views/widget/native_widget_mac.mm b/ui/views/widget/native_widge
    ns_window_host_->InitWindow(params,
                                ConvertBoundsToScreenIfNeeded(params.bounds));
  
-@@ -419,6 +472,18 @@
+@@ -425,6 +480,18 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
    }
  
    child_window_host->SetParent(new_parent_window_host);
@@ -173,7 +177,20 @@ diff --git a/ui/views/widget/native_widget_mac.mm b/ui/views/widget/native_widge
  
    // And now, notify them that they have a brand new parent.
    for (Widget* widget : widgets) {
-@@ -755,12 +820,14 @@
+@@ -598,6 +665,12 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
+     return;
+   }
+ 
++  // Bark: a dialog over an embedder's AppKit window has that for its parent
++  // (`AttachExternalParentIfVisible`), and no NativeWidgetMacNSWindowHost.
++  if (ExternalParentWindows().contains(this)) {
++    return;
++  }
++
+   // System modal windows not implemented (or used) on Mac.
+   CHECK_NE(ui::mojom::ModalType::kSystem, modal_type,
+            base::NotFatalUntil::M163);
+@@ -763,12 +836,14 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
  }
  
  void NativeWidgetMac::Close() {
@@ -188,7 +205,7 @@ diff --git a/ui/views/widget/native_widget_mac.mm b/ui/views/widget/native_widge
    if (ns_window_host_) {
      ns_window_host_->CloseWindowNow();
    }
-@@ -799,6 +866,7 @@
+@@ -807,6 +882,7 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
                         : WindowVisibilityState::kShowInactive;
    }
    GetNSWindowHost()->SetVisibilityState(window_state);
@@ -196,7 +213,7 @@ diff --git a/ui/views/widget/native_widget_mac.mm b/ui/views/widget/native_widge
  
    // Ignore the SetInitialFocus() result. BridgedContentView should get
    // firstResponder status regardless.
-@@ -809,6 +877,7 @@
+@@ -817,6 +893,7 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
    if (!GetNSWindowHost()) {
      return;
    }

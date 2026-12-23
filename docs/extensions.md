@@ -53,9 +53,9 @@ results, and instructions to rerun the probes.
 
 ## Chromium
 
-Bark uses CEF 158 (Chromium 158.0.8127.108). The sections below describe the Chromium runtime.
+Bark uses CEF 160 (Chromium 160.0.8195.82). The sections below describe the Chromium runtime.
 
-## What CEF 158 has
+## What CEF has
 
 CEF removed its own extension API (`CefRequestContext::LoadExtension`, `cef_extension.h`) when it went
 to Chrome's runtime. Its headers and the `cef` crate have nothing for extensions now. Chrome's own

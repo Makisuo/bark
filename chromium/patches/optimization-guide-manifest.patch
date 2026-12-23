@@ -13,10 +13,10 @@ Owner: bark-chromium
 Remove-When: Confirmed disabled via Chromium feature flags without registering ceofaddefefcbblgcgnibnonglccbfja
 
 diff --git a/chrome/browser/component_updater/optimization_guide_on_device_model_installer.cc b/chrome/browser/component_updater/optimization_guide_on_device_model_installer.cc
-index ee59bb3..0a565b3 100644
+index c9358b7..598ba3a 100644
 --- a/chrome/browser/component_updater/optimization_guide_on_device_model_installer.cc
 +++ b/chrome/browser/component_updater/optimization_guide_on_device_model_installer.cc
-@@ -96,6 +96,13 @@ constexpr uint8_t kManifestPublicKeySHA256[32] = {
+@@ -98,6 +98,13 @@ constexpr uint8_t kManifestPublicKeySHA256[32] = {
      0xfa, 0x5d, 0xd4, 0x55, 0xf7, 0x95, 0x88, 0xff, 0xfd, 0x8a};
  static_assert(std::size(kManifestPublicKeySHA256) == crypto::hash::kSha256Size);
  
@@ -30,12 +30,12 @@ index ee59bb3..0a565b3 100644
  BASE_FEATURE(kModelManifestChannelFeature,
               "ModelManifestChannel",
               base::FEATURE_DISABLED_BY_DEFAULT);
-@@ -533,7 +540,8 @@ class ManifestAssetManagerDelegateImpl final
-       return;
-     }
-     manifest_registered_ = true;
--    if (!g_browser_process) {
-+    if (!g_browser_process ||
+@@ -443,7 +450,8 @@ class ManifestProviderImpl final : public optimization_guide::ManifestProvider {
+ 
+  private:
+   void MaybeRegisterManifestComponent() {
+-    if (manifest_registered_ || !g_browser_process) {
++    if (manifest_registered_ || !g_browser_process ||
 +        !base::FeatureList::IsEnabled(kBarkOnDeviceModelManifest)) {
        return;
      }

@@ -7,8 +7,9 @@
 # downloaded, with a warning. BARK_CEF=stock packs the stock one anyway.
 #
 # Bark's builds are assets of a release on this repo (the manifest's tag, made by scripts/package-cef.sh),
-# each checked against the SHA-256 the manifest records and against the stock framework's version, since
-# bark-rune is built against the crate's headers. They are kept in apps/shell/dist/cef-builds, by SHA-256.
+# each checked against the SHA-256 and the version the manifest records. bark-rune is built against the crate's
+# headers, so the stock framework must be the one the manifest names for the crate (`crate.cef`, or `cef` when
+# the crate is of the same CEF); scripts/package-cef.sh checked that the build has the crate's API. They are kept in apps/shell/dist/cef-builds, by SHA-256.
 set -euo pipefail
 
 STOCK=${1:?usage: scripts/fetch-cef.sh <stock framework>}
@@ -28,16 +29,16 @@ stock() {
 }
 
 [[ ${BARK_CEF:-} == stock ]] && stock "BARK_CEF=stock"
-read -r CEF TAG SHA256 < <(bun -e '
+read -r CEF CRATE_CEF TAG SHA256 < <(bun -e '
 	const manifest = await Bun.file(process.argv[1]).json()
-	console.log(manifest.cef, manifest.tag, manifest[process.argv[2]]?.sha256 ?? "")
+	console.log(manifest.cef, manifest.crate?.cef ?? manifest.cef, manifest.tag, manifest[process.argv[2]]?.sha256 ?? "")
 ' $MANIFEST $ARCH)
 [[ -n $SHA256 ]] || stock "chromium/cef-build.json has no build for $ARCH"
 
 version() { plutil -extract CFBundleShortVersionString raw "$1/Resources/Info.plist" }
 STOCK_VERSION=$(version $STOCK)
-[[ $STOCK_VERSION == $CEF.* ]] || {
-	echo "the cef crate downloaded CEF $STOCK_VERSION, but chromium/cef-build.json is for $CEF: build and package CEF $STOCK_VERSION (scripts/build-cef.sh, scripts/package-cef.sh)" >&2
+[[ $STOCK_VERSION == $CRATE_CEF.* ]] || {
+	echo "the cef crate downloaded CEF $STOCK_VERSION, but chromium/cef-build.json is for a crate of $CRATE_CEF: name the crate's CEF and API there (docs/chromium-embedder.md)" >&2
 	exit 1
 }
 
@@ -58,7 +59,7 @@ if [[ ! -d "$CACHE/$FRAMEWORK" ]]; then
 	mv $WORK/out $CACHE
 fi
 BUILT=$(version "$CACHE/$FRAMEWORK")
-[[ $BUILT == $STOCK_VERSION ]] || { echo "Bark's CEF build is $BUILT, the stock framework $STOCK_VERSION" >&2; exit 1; }
+[[ $BUILT == $CEF.* ]] || { echo "Bark's CEF build is $BUILT, not chromium/cef-build.json's $CEF" >&2; exit 1; }
 SYMBOLS=$(nm -gU "$CACHE/$FRAMEWORK/Chromium Embedded Framework")
 for sym in _bark_cef_run_action _bark_cef_extensions _bark_pip_set_player; do
 	[[ $SYMBOLS == *"$sym"* ]] ||

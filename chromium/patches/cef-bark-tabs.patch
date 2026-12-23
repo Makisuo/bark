@@ -6,7 +6,7 @@ Owner: bark-chromium
 Remove-When: CEF supports CEF_RUNTIME_STYLE_CHROME with a macOS parent_view and extension actions, or Bark adopts a dedicated embedder
 
 diff --git a/BUILD.gn b/BUILD.gn
-index 4d5ed330a..7379d2d6b 100644
+index 6d35ca6..6b20280 100644
 --- a/BUILD.gn
 +++ b/BUILD.gn
 @@ -1133,6 +1133,12 @@ source_set("libcef_static") {
@@ -23,7 +23,7 @@ index 4d5ed330a..7379d2d6b 100644
        "libcef/browser/chrome/chrome_web_contents_view_delegate_cef_mac.mm",
        "libcef/browser/input_event_utils_mac.mm",
 diff --git a/libcef/browser/browser_host_create.cc b/libcef/browser/browser_host_create.cc
-index 1d1f4b424..8ab9bc4c5 100644
+index 1d1f4b4..8ab9bc4 100644
 --- a/libcef/browser/browser_host_create.cc
 +++ b/libcef/browser/browser_host_create.cc
 @@ -217,6 +217,16 @@ void CefBrowserCreateParams::InitWindowInfo(CefWindowInfo* window_info,
@@ -58,7 +58,7 @@ index 1d1f4b424..8ab9bc4c5 100644
    }
  #endif
 diff --git a/libcef/browser/browser_platform_delegate_create.cc b/libcef/browser/browser_platform_delegate_create.cc
-index b2f30ae0a..71a93e67b 100644
+index b2f30ae..71a93e6 100644
 --- a/libcef/browser/browser_platform_delegate_create.cc
 +++ b/libcef/browser/browser_platform_delegate_create.cc
 @@ -82,9 +82,16 @@ std::unique_ptr<CefBrowserPlatformDelegate> CefBrowserPlatformDelegate::Create(
@@ -80,7 +80,7 @@ index b2f30ae0a..71a93e67b 100644
        // CefWindowInfo is not used in this case.
 diff --git a/libcef/browser/chrome/bark/bark_api.mm b/libcef/browser/chrome/bark/bark_api.mm
 new file mode 100644
-index 000000000..2d64a215b
+index 0000000..2d64a21
 --- /dev/null
 +++ b/libcef/browser/chrome/bark/bark_api.mm
 @@ -0,0 +1,376 @@
@@ -462,10 +462,10 @@ index 000000000..2d64a215b
 +}  // extern "C"
 diff --git a/libcef/browser/chrome/bark/bark_autofill_bubble_handler.h b/libcef/browser/chrome/bark/bark_autofill_bubble_handler.h
 new file mode 100644
-index 000000000..640bee6f8
+index 0000000..f46de93
 --- /dev/null
 +++ b/libcef/browser/chrome/bark/bark_autofill_bubble_handler.h
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,123 @@
 +// Copyright 2026 Bark. Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
 +
@@ -518,7 +518,8 @@ index 000000000..640bee6f8
 +  }
 +  AutofillBubbleBase* ShowAddressSignInPromo(
 +      content::WebContents* web_contents,
-+      const AutofillProfile& autofill_profile) override {
++      const AutofillProfile& autofill_profile,
++      base::OnceClosure on_bubble_closed_callback) override {
 +    return nullptr;
 +  }
 +  AutofillBubbleBase* ShowUpdateAddressProfileBubble(
@@ -590,9 +591,10 @@ index 000000000..640bee6f8
 +#endif  // CEF_LIBCEF_BROWSER_CHROME_BARK_BARK_AUTOFILL_BUBBLE_HANDLER_H_
 diff --git a/libcef/browser/chrome/bark/bark_browser_window.h b/libcef/browser/chrome/bark/bark_browser_window.h
 new file mode 100644
+index 0000000..5ff58aa
 --- /dev/null
 +++ b/libcef/browser/chrome/bark/bark_browser_window.h
-@@ -0,0 +1,318 @@
+@@ -0,0 +1,319 @@
 +// Copyright 2026 Bark. Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
 +
@@ -710,7 +712,8 @@ new file mode 100644
 +  void FocusToolbar() override {}
 +  void ToolbarSizeChanged(bool is_animating) override {}
 +  void TabDraggingStatusChanged(bool is_dragging) override {}
-+  void LinkOpeningFromGesture(WindowOpenDisposition disposition) override {}
++  void LinkOpeningFromGesture(
++      ui::mojom::WindowOpenDisposition disposition) override {}
 +  void FocusAppMenu() override {}
 +  void ShowAppMenu() override {}
 +  void PreHandleDragUpdate(const content::DropData& drop_data,
@@ -765,7 +768,7 @@ new file mode 100644
 +      const SurveyStringData& product_specific_string_data) override {}
 +  void ShowIncognitoClearBrowsingDataDialog() override {}
 +  void ShowIncognitoHistoryDisclaimerDialog() override {}
-+  ExclusiveAccessContext* GetExclusiveAccessContext() override;
++  ExclusiveAccessContext* GetEmbedderExclusiveAccessContext() override;
 +  std::string GetWorkspace() const override;
 +  bool IsVisibleOnAllWorkspaces() const override;
 +  void ShowEmojiPanel() override {}
@@ -913,9 +916,10 @@ new file mode 100644
 +#endif  // CEF_LIBCEF_BROWSER_CHROME_BARK_BARK_BROWSER_WINDOW_H_
 diff --git a/libcef/browser/chrome/bark/bark_browser_window.mm b/libcef/browser/chrome/bark/bark_browser_window.mm
 new file mode 100644
+index 0000000..e1dcebc
 --- /dev/null
 +++ b/libcef/browser/chrome/bark/bark_browser_window.mm
-@@ -0,0 +1,661 @@
+@@ -0,0 +1,662 @@
 +// Copyright 2026 Bark. Use of this source code is governed by a BSD-style
 +// license that can be found in the LICENSE file.
 +
@@ -1331,7 +1335,8 @@ new file mode 100644
 +  return &modal_dialog_host_;
 +}
 +
-+ExclusiveAccessContext* BarkBrowserWindow::GetExclusiveAccessContext() {
++ExclusiveAccessContext*
++BarkBrowserWindow::GetEmbedderExclusiveAccessContext() {
 +  return &exclusive_access_;
 +}
 +
@@ -1579,7 +1584,7 @@ new file mode 100644
 +}  // namespace bark
 diff --git a/libcef/browser/chrome/bark/bark_tabs.h b/libcef/browser/chrome/bark/bark_tabs.h
 new file mode 100644
-index 000000000..123355610
+index 0000000..1233556
 --- /dev/null
 +++ b/libcef/browser/chrome/bark/bark_tabs.h
 @@ -0,0 +1,55 @@
@@ -1640,7 +1645,7 @@ index 000000000..123355610
 +#endif  // CEF_LIBCEF_BROWSER_CHROME_BARK_BARK_TABS_H_
 diff --git a/libcef/browser/chrome/bark/bark_tabs.mm b/libcef/browser/chrome/bark/bark_tabs.mm
 new file mode 100644
-index 000000000..62b968060
+index 0000000..62b9680
 --- /dev/null
 +++ b/libcef/browser/chrome/bark/bark_tabs.mm
 @@ -0,0 +1,257 @@
@@ -1902,7 +1907,7 @@ index 000000000..62b968060
 +
 +}  // namespace bark
 diff --git a/libcef/browser/chrome/chrome_browser_delegate.cc b/libcef/browser/chrome/chrome_browser_delegate.cc
-index d1a4f47e0..cce512c07 100644
+index d1a4f47..cce512c 100644
 --- a/libcef/browser/chrome/chrome_browser_delegate.cc
 +++ b/libcef/browser/chrome/chrome_browser_delegate.cc
 @@ -2,6 +2,7 @@
@@ -1960,7 +1965,7 @@ index d1a4f47e0..cce512c07 100644
                      request_context_impl);
  }
 diff --git a/libcef/browser/chrome/chrome_browser_host_impl.cc b/libcef/browser/chrome/chrome_browser_host_impl.cc
-index 959d90d3d..ab87a14f1 100644
+index 959d90d..ab87a14 100644
 --- a/libcef/browser/chrome/chrome_browser_host_impl.cc
 +++ b/libcef/browser/chrome/chrome_browser_host_impl.cc
 @@ -2,11 +2,13 @@
@@ -2006,7 +2011,7 @@ index 959d90d3d..ab87a14f1 100644
    params.request_context = request_context();
    params.browser_view = GetBrowserView();
 diff --git a/libcef/browser/native/browser_platform_delegate_native_mac.mm b/libcef/browser/native/browser_platform_delegate_native_mac.mm
-index 7d7968972..1a527e04b 100644
+index 7d79689..1a527e0 100644
 --- a/libcef/browser/native/browser_platform_delegate_native_mac.mm
 +++ b/libcef/browser/native/browser_platform_delegate_native_mac.mm
 @@ -16,6 +16,8 @@

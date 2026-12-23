@@ -729,7 +729,7 @@ wrap_find_handler! {
                 if moved {
                     search.active = active_match_ordinal;
                     search.rect = selection_rect
-                        .filter(|rect| rect.height > 0)
+                        .filter(|rect| rect.height > 0 && !tabs::brings_match_into_view())
                         .map(|rect| (rect.y, rect.y + rect.height));
                 }
                 if final_update == 1 {

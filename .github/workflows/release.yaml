@@ -43,9 +43,9 @@ on:
                 required: false
                 default: main
             allow_old_engine:
-                description: Release even though the engine lacks a Critical or High security fix Chrome stable has shipped (the check still runs, and the notes say so). On until Bark's CEF is rebuilt on a Chromium with them; the engine bump turns it off.
+                description: Release even though the engine lacks a Critical or High security fix Chrome stable has shipped (the check still runs, and the notes say so).
                 type: boolean
-                default: true
+                default: false
 
 concurrency: release
 

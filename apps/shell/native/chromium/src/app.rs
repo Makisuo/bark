@@ -111,8 +111,8 @@ pub(crate) const WIDEVINE: &str = "oimompecagnajdejgnnjijobebaeigek";
 /// Chromium's switches in Bark (docs/rune-chromium.md, "Google's services and security updates"): the
 /// calls to Google a browser of Bark's does not make, and Chrome's own prompts it has no place for.
 ///
-/// `disable-background-networking` is not among them: in Chromium 158 it is what stops Safe Browsing's list
-/// updates (`chrome_sb_protocol_config_provider.cc`). What else it held back in 158 stays off without it:
+/// `disable-background-networking` is not among them: in Chromium 160 it is what stops Safe Browsing's list
+/// updates (`safe_browsing/db/chrome_sb_protocol_config_provider.cc`). What else it held back stays off without it:
 ///
 /// - Translate's language list: Translate is off by `PROFILE_PREFS` (`translate.enabled`).
 /// - Metrics uploads: `metrics-recording-only`.
@@ -145,10 +145,6 @@ pub(crate) const DISABLED_FEATURES: &[&str] = &[
     "MediaRouter",
     // Autofill's form-type queries to Google.
     "AutofillServerCommunication",
-    // `AperitifHelpers` would run Chromium's processes from helper apps of another set of names ("bark-rune
-    // Helper (Aperitif …)") than the ones CEF lays out and Bark.app has, which link the framework at launch
-    // rather than load it (docs/rune-chromium.md, "Memory").
-    "AperitifHelpers",
     // A hidden tab keeps its last frame in GPU memory for an instant switch back: about 21 MB for a
     // 1440×900 window on a Retina display, up to 59 MB for a full-screen 5K one. Chromium keeps five, and
     // ten when memory is plentiful; Bark keeps five (not yet measured in Bark: docs/rune-chromium.md,
