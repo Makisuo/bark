@@ -3687,6 +3687,19 @@ describe("What a portable host's page asks the browser", () => {
 			{ features: ["AutoDarkMode"] },
 		))
 
+	it("says a tab's link was copied, chosen in the tab's own menu", () =>
+		withBrowser((browser) =>
+			Effect.gen(function* () {
+				const { id } = yield* loadedTab(browser, "https://a.example/")
+				browser.run(ShellCommand.cases.ShowTabMenu.make({ id, x: 20, y: 20 }))
+				const menu = browser.state().menu
+				const item = menu?.items.find((each) => each._tag === "Action" && each.label === "Copy Link")
+				if (menu === null || item?._tag !== "Action") throw new Error("Missing Copy Link")
+				browser.run(ShellCommand.cases.ChooseMenuItem.make({ menu: menu.id, item: item.id }))
+				yield* until(() => browser.state().toast?.kind === "CopiedUrl")
+			}),
+		))
+
 	it("shows a page's source in a tab in front, chosen in the page's menu, and only the web's", () =>
 		withBrowser((browser) =>
 			Effect.gen(function* () {

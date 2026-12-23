@@ -285,6 +285,11 @@ export const makeTabMenus = ({
 		)
 	}
 
+	const copyLink = (url: string) => {
+		copy(url)
+		showToast("CopiedUrl")
+	}
+
 	/** The tab's own menu, from a right click in the sidebar: where it lives, and the usual actions. */
 	const tabMenu = (id: TabId, x: number, y: number) => {
 		const placed = placeOf(id)
@@ -324,7 +329,7 @@ export const makeTabMenus = ({
 							]
 						: []),
 					MenuItem.Separator(),
-					MenuItem.Action({ label: "Copy Link", run: () => copy(url) }),
+					MenuItem.Action({ label: "Copy Link", run: () => copyLink(url) }),
 					MenuItem.Action({
 						label: "Duplicate",
 						run: () => void openTab(current(), url, true, "Today"),
@@ -478,7 +483,7 @@ export const makeTabMenus = ({
 							}),
 						]),
 				MenuItem.Separator(),
-				MenuItem.Action({ label: "Copy Link", run: () => copy(urlOf(open)) }),
+				MenuItem.Action({ label: "Copy Link", run: () => copyLink(urlOf(open)) }),
 				MenuItem.Action({
 					label: "Duplicate",
 					run: () => void openTab(open.profile, urlOf(open), true, "Today"),
