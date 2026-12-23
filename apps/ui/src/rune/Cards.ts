@@ -742,7 +742,9 @@ function downloadsStyle(n: Node, a: Attrs, { width: w, height: h }: Size, state:
 
 	if (has("dl-tile")) a.width = String(tileColumns(card().width).width)
 	if (parent?.has("dl-card") && parent.has("big")) Object.assign(a, { enter: "80", enterBy: "6" })
-	if (parent?.has("dl-card") && parent.has("peek")) a.still = "1"
+	// The peek's wrapper (`bark.downloadsPeek`) fills the card, so the pointer is on it all over.
+	if (has("dl-peek-body")) a.grow = "1"
+	if ((parent?.has("dl-card") && parent.has("peek")) || parent?.has("dl-peek-body")) a.still = "1"
 	if (has("dl-open")) {
 		if (tile) style({ gap: 8, align: "stretch" })
 		else style({ layout: "row", gap: 11, expand: true })
