@@ -160,8 +160,8 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 		// Neither asked nor answered: judged below.
 		Effect.orElseSucceed(() => undefined),
 	)
-	// A window no one sees: hidden (`BARK_WINDOW=hidden`), or a headless run's (`BARK_HEADLESS=1`).
-	const unseen = headless || process.env.BARK_WINDOW === "hidden"
+	// A headless run answers macOS itself (`Headless.swift`); a hidden window's leaves it to the person.
+	const macAsks = !headless && process.env.BARK_WINDOW === "hidden"
 	const prompt = browser.state().prompt
 	if (prompt && camera()) {
 		browser.run(ShellCommand.cases.AnswerPermissionPrompt.make({ id: prompt.id, answer: "Dismiss" }))
@@ -173,12 +173,10 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 	// meets its default size.
 	else if (cameras === 0 && (heard === "NotFoundError" || heard === "OverconstrainedError"))
 		console.log(`This Mac has no camera: the page was refused it (${heard}) before anything asked`)
-	// Known gap (`docs/testing.md`): in a window no one sees, WebKit never calls Bark's delegate
-	// (`requestMediaCapturePermissionFor`), so the page hears nothing.
-	else if (heading === "WebKit" && unseen && heard === undefined)
-		console.log(
-			"WebKit never asked about the camera in a window no one sees, so its prompt is not checked",
-		)
+	// WebKit asks macOS before Bark's delegate (`requestMediaCapturePermissionFor`), and macOS the person,
+	// until when the page hears nothing.
+	else if (heading === "WebKit" && macAsks && heard === undefined)
+		console.log("macOS asks the person about the camera first, so WebKit's prompt is not checked")
 	else
 		return yield* Effect.die(
 			`The camera was never asked about: ${String(cameras)} cameras, the page heard ${String(heard)}`,

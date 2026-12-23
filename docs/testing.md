@@ -105,13 +105,14 @@ ask of a browser that people often find broken, and Bark's trial did not check y
 
 Every `gap:` row is one. These are the ones the new checks met, left for the changes that own them:
 
-- **WebKit's camera prompt in a window no one sees.** The smoke build says why it wants the camera, as
-  Bark.app does: `apps/ui/native/rune/Info.plist` is linked into `bark-rune`. It also runs as its own app
-  (`BARK_OWN_APP=1`, `OwnApp.swift`), so macOS asks Bark about the camera, not the app the run was started
-  from. Chromium's page reaches Bark's prompt, and `checkPermissionPrompts` refuses it there. In a window
-  no one sees, WebKit never calls Bark's delegate, so the check says so and goes on. A Mac with no
-  camera, such as a CI runner, is still checked: the page is refused with nothing asked (Chromium says
-  `NotFoundError`, WebKit `OverconstrainedError`).
+- **macOS's own question about the camera.** The smoke build says why it wants the camera, as Bark.app does:
+  `apps/ui/native/rune/Info.plist` is linked into `bark-rune`. It also runs as its own app (`BARK_OWN_APP=1`,
+  `OwnApp.swift`), so macOS asks Bark about the camera, not the app the run was started from. WebKit asks
+  macOS before it calls Bark's delegate, and macOS asks the person, again for each new build. A headless run
+  answers for macOS (`Headless.swift`), so nothing shows, WebKit goes on to Bark's prompt, and
+  `checkPermissionPrompts` refuses it there in both engines. A run in a hidden window leaves macOS's question
+  to the person, says so and goes on. A Mac with no camera, such as a CI runner, is still checked: the page
+  is refused with nothing asked (Chromium says `NotFoundError`, WebKit `OverconstrainedError`).
 - **`window.print()`** isn't implemented for WebKit (`_webView:printFrame:…`). In Chromium it opens CEF's own
   panel, which needs a visible window and a person.
 - **"Page Unresponsive"** (`on_render_process_unresponsive`) isn't implemented.

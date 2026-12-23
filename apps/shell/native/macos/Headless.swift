@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import ObjectiveC
 
@@ -94,6 +95,18 @@ public func installHeadless() {
     to: { (_: NSWorkspace, urls: [URL]) in
       FileHandle.standardError.write(Data("Headless: not showing \(urls) in Finder\n".utf8))
     } as Reveal)
+  // WebKit asks macOS for the camera or the microphone before it asks Bark, and macOS asks the person, again
+  // for each new build. It goes straight on to Bark, whose prompt the run answers itself.
+  if let device: AnyClass = object_getClass(AVCaptureDevice.self) {
+    swap(
+      device, #selector(AVCaptureDevice.authorizationStatus(for:)),
+      to: { (_: AnyClass, _: NSString) in AVAuthorizationStatus.authorized.rawValue } as MediaStatus)
+    swap(
+      device, #selector(AVCaptureDevice.requestAccess(for:completionHandler:)),
+      to: { (_: AnyClass, _: NSString, answer: @escaping @convention(block) (ObjCBool) -> Void) in
+        answer(true)
+      } as MediaRequest)
+  }
   // `NSApplication.shared` is left alone here: Chromium makes the app of its own class first.
   // A way to the front none of the above closes (the system's own) is given back at once, and said.
   _ = NotificationCenter.default.addObserver(
@@ -169,6 +182,9 @@ private typealias SetAlpha = @convention(block) (NSWindow, CGFloat) -> Void
 private typealias SetFlag = @convention(block) (NSWindow, Bool) -> Void
 private typealias OpenURL = @convention(block) (NSWorkspace, URL) -> Bool
 private typealias Reveal = @convention(block) (NSWorkspace, [URL]) -> Void
+private typealias MediaStatus = @convention(block) (AnyClass, NSString) -> Int
+private typealias MediaRequest =
+  @convention(block) (AnyClass, NSString, @escaping @convention(block) (ObjCBool) -> Void) -> Void
 private typealias PopUp = @convention(block) (NSMenu, NSMenuItem?, NSPoint, NSView?) -> Bool
 
 private struct SwizzleKey: Hashable {

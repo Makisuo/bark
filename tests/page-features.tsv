@@ -67,7 +67,7 @@ webkit	webView:didStartProvisionalNavigation:WKNavigation	trial checkPages	hidde
 webkit	webView:navigationAction:WKNavigationAction	gap: no check downloads a link with a download attribute	-	<a download>: a link kept as a file
 webkit	webView:navigationResponse:WKNavigationResponse	trial checkDownloads	hidden	a response kept as a download
 webkit	webView:requestGeolocationPermissionFor:WKSecurityOrigin	gap: no check asks for the location	-	the location, from macOS 27
-webkit	webView:requestMediaCapturePermissionFor:WKSecurityOrigin	gap: in a window no one sees WebKit never calls it, so checkPermissionPrompts reaches Bark's prompt only in a visible run	-	getUserMedia: the camera and the microphone, asked in Bark's prompt
+webkit	webView:requestMediaCapturePermissionFor:WKSecurityOrigin	trial checkPermissionPrompts	hidden	getUserMedia: the camera and the microphone, asked in Bark's prompt
 webkit	webView:runJavaScriptAlertPanelWithMessage:String	trial checkPages	hidden	alert(), as a sheet over the window
 webkit	webView:runJavaScriptConfirmPanelWithMessage:String	trial checkPages; trial checkAgent	hidden	confirm(), as a sheet over the window
 webkit	webView:runJavaScriptTextInputPanelWithPrompt:String	trial checkPages	hidden	prompt(), as a sheet over the window
