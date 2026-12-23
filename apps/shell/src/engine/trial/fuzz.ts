@@ -274,9 +274,18 @@ export const fuzzHost = Effect.fn("Trial.fuzzHost")(function* (
 					: { said: "opened", broken: "The " + browser.state().overlay?._tag + " did not close" }
 			}),
 		SwitchEngine: () =>
-			Effect.sync(() => {
+			Effect.gen(function* () {
 				browser.runUserAction("ToggleSiteEngine", "Ui")
-				return ok(String(browser.state().engineTrial?.current))
+				// The site's rule changes at once, but the tab's page only once its storage was read and its
+				// `unload` ran. Until then the old page is in front, and would go in the middle of the next step.
+				const trial = () => browser.state().engineTrial
+				// A page of no site's (`siteEngine` is null) has no rule to change, and stays.
+				const landed = () => (trial()?.siteEngine ?? trial()?.current) === trial()?.current
+				const switched = yield* until(landed, "10 seconds")
+				const said = String(trial()?.current)
+				return switched
+					? ok(said)
+					: { said, broken: "The tab in front did not go to " + trial()?.siteEngine }
 			}),
 		Popup: () =>
 			Effect.gen(function* () {

@@ -67,10 +67,18 @@ A failure is shrunk to its fewest steps and printed with a line that replays it:
 bun run fuzz                                   # the CI seeds (1, 2, 3) and one new seed, logged
 BARK_FUZZ_SEED=1234 bun run fuzz               # one seed
 BARK_FUZZ_SEED=1234 BARK_FUZZ_RUNS=300 BARK_FUZZ_STEPS=60 bun run fuzz
-BARK_FUZZ_REPLAY='[0,"1",1129,…]' bun run fuzz # the exact failure a report printed
+BARK_FUZZ_STEPS=60 BARK_FUZZ_REPLAY='[0,"1",1129,…]' bun run fuzz # the exact failure a report printed
 bun run fuzz:long                              # 1500 sequences of 60 steps, as at night
 BARK_FUZZ_TRACE=1 BARK_FUZZ_REPLAY='…' bun run fuzz # the browser after each step, to read a repro by
 ```
+
+A replay's token counts from sequences of at most `BARK_FUZZ_STEPS` steps, so it is only the same failure with
+the same limit, which the report prints: one from a night's run (60) replayed without it takes other steps, and
+most often passes.
+
+A step ends once the disk has answered all it asked for (`fuzz/disk.ts`). Profiles are kept in memory, but a new
+one's directory is still made on the real disk, whose answer comes in real time and not the test's: a check made
+before it saw another browser than one made after, and a seed gave two results.
 
 The window's own Close button is left out of the presses (it quits, as ⌘Q does), and a Private profile's
 pages are hidden from the model as they are from agents (`contentsOf`), so its checks on those pages are
@@ -173,6 +181,25 @@ Found when the model fuzzer took on presses anywhere, page events, every action 
   woken or reopened that has not committed: a Pinned tab closed and kept, then duplicated, opened a tab to
   `""`. They read the tab's own address now.
 - Renaming the current tab in the sidebar took `aria-current` off its row.
+
+Found by the nights of 17 to 23 December 2026:
+
+- A page whose title is only white space (`<title>&nbsp;</title>`) gave its Favorite's tile, and its row and
+  palette result, no name: seeds 328542800, 1675390118, 1636490710 and 754606931. Such a title is now none
+  (`titleFrom`), and the page's address names it.
+- "The palette is open but its field is not in the overlay's document" (seed 912927480) was the fuzzer's: New
+  Profile run as an action opened the palette whenever the disk had made the profile's directory, sometimes in
+  the last frame before the check. The next frame drew the field. Steps wait for the disk now (above).
+- "The page did not scroll" (seeds 1233954921, 1836623219, 192341825, 1548093542 and 1456263992, in Chromium):
+  Bark makes a tab's page at once but sends it to its address only once its site's cookies and storage are in,
+  and until then the page said it was not loading. The fuzzer put its bands in the empty document, and the
+  site's own took their place. So did an agent's wait for a load end at once. The page is loading from the start
+  now (`Page.expectLoad`). A fast Mac hardly ever shows it; a check site that answers up to 1.5 seconds late did
+  within a minute.
+- "No such page" and "Page closed" from a scrolled page's picture (seeds 1985122970 and 61996730) were the host
+  fuzzer's: a site's switch to the other engine changes the tab's page only once its storage was read and its
+  `unload` ran, and the next step took the old page, which then went. The step waits for the switch now, and
+  fails when it never comes.
 
 Not yet fuzzed: extension popups in the real host, drags, downloads, permission prompts and sign-ins,
 and anything that needs a shown window.
