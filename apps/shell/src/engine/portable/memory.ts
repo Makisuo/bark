@@ -35,6 +35,7 @@ export const memoryEngine = () => {
 	/** Each profile's cookies, as a native store would keep them. */
 	const jars = new Map<string, Array<CookieDetails>>()
 	let delayed = false
+	let cookiesTake = 0
 	/**
 	 * What each page answers the shell's question of what it is in the middle of (`IN_USE_PROBE`), as a
 	 * test sets it: names, `Silent` for a page that never answers, or `Fails` for one whose script fails. A page not set is in the middle of
@@ -193,7 +194,10 @@ export const memoryEngine = () => {
 							return answered === NO_ANSWER ? Effect.never : Effect.succeed(answered)
 						})
 			}
-			if (request.op === "cookies") return Effect.succeed(jars.get(request.profile) ?? [])
+			if (request.op === "cookies") {
+				const read = Effect.sync(() => jars.get(request.profile) ?? [])
+				return cookiesTake === 0 ? read : Effect.delay(read, cookiesTake)
+			}
 			// No extensions in memory: none listed, and none loads.
 			if (request.op === "extensions")
 				return Match.value(request).pipe(
@@ -279,6 +283,10 @@ export const memoryEngine = () => {
 		asking,
 		busy,
 		unloaded,
+		/** Has the store take `ms` to read its cookies from now on, as a native one takes a moment. */
+		delayCookies: (ms: number) => {
+			cookiesTake = ms
+		},
 		delayViews: () => {
 			delayed = true
 		},

@@ -79,6 +79,17 @@ describe("A portable view's history", () => {
 		])
 	})
 
+	it("takes a title of nothing but white space for none", () => {
+		const { page, lands } = walked()
+		lands("https://b.example/", " \u00a0\t", "Push")
+		expect(page.title()).toBe("")
+		expect(page.history().entries.at(-1)).toEqual({ url: "https://b.example/", title: "" })
+		lands("https://b.example/1", "\u200b\u3164", "Push")
+		expect(page.title()).toBe("")
+		lands("https://b.example/2", " Two ", "Push")
+		expect(page.title()).toBe(" Two ")
+	})
+
 	it("stops at its end when the host moves further than it has entries", () => {
 		const { page, lands } = walked()
 		lands(A, "a", "Move", -5)
@@ -279,4 +290,139 @@ describe("A portable view's full screen", () => {
 				PageEvent.LeftFullScreen(),
 			])
 		}).pipe(Effect.runPromise))
+})
+
+describe("A portable view whose load is coming", () => {
+	it("is loading from when the load is said to come until it ends", () => {
+		const { page, hear, sent } = opened()
+		const send = page.expectLoad()
+		expect(page.isLoading()).toBe(true)
+		// The empty document the page was made with ended: the load that is coming has not.
+		hear({ _tag: "Finish", id: 1 })
+		expect(page.isLoading()).toBe(true)
+		send(() => page.load(A))
+		expect(sent("navigate").map((each) => each.op === "navigate" && each.url)).toEqual([A])
+		hear({ _tag: "Start", id: 1 }, { _tag: "Commit", id: 1, url: A, entry: "Push" })
+		expect(page.isLoading()).toBe(true)
+		hear({ _tag: "Finish", id: 1 })
+		expect(page.isLoading()).toBe(false)
+	})
+
+	it("is not taken from where it went meanwhile, by the shell or by itself", () => {
+		const shell = opened()
+		const late = shell.page.expectLoad()
+		shell.page.load(B)
+		late(() => shell.page.load(A))
+		expect(shell.sent("navigate").map((each) => each.op === "navigate" && each.url)).toEqual([B])
+
+		const itself = opened()
+		const later = itself.page.expectLoad()
+		itself.lands(B, "b", "Push")
+		later(() => itself.page.load(A))
+		expect(itself.sent("navigate")).toEqual([])
+	})
+
+	it("is done loading when its owner lets the load go", () => {
+		const { page, sent } = opened()
+		page.expectLoad()(() => {})
+		expect([page.isLoading(), sent("navigate")]).toEqual([false, []])
+	})
+
+	it("goes nowhere once stopped, and says it stopped", () => {
+		const { page, sent } = opened()
+		const send = page.expectLoad()
+		page.stop()
+		expect(page.isLoading()).toBe(false)
+		send(() => page.load(A))
+		expect([sent("navigate"), sent("stop"), page.isLoading()]).toEqual([[], [], false])
+	})
+
+	it.each(["reload", "reloadIgnoringCache"] as const)(
+		"goes where it was going on %s after a stop, whether or not the load was ready",
+		(reload) => {
+			const ready = opened()
+			const send = ready.page.expectLoad()
+			ready.page.stop()
+			send(() => ready.page.load(A))
+			ready.page[reload]()
+			expect(ready.sent("navigate")).toMatchObject([{ url: A }])
+			expect([ready.sent("reload"), ready.page.isLoading()]).toEqual([[], true])
+
+			const early = opened()
+			const later = early.page.expectLoad()
+			early.page.stop()
+			early.page[reload]()
+			expect([early.sent("reload"), early.page.isLoading()]).toEqual([[], true])
+			later(() => early.page.load(A))
+			expect(early.sent("navigate")).toMatchObject([{ url: A }])
+		},
+	)
+
+	it("keeps the load that is coming through a reload", () => {
+		const { page, sent } = opened()
+		const send = page.expectLoad()
+		page.reload()
+		expect(sent("reload")).toEqual([])
+		send(() => page.load(A))
+		expect(sent("navigate")).toMatchObject([{ url: A }])
+	})
+
+	it("reloads the page it is on once it went somewhere after a stop", () => {
+		const { page, lands, sent } = opened()
+		const send = page.expectLoad()
+		page.stop()
+		send(() => page.load(A))
+		lands(B, "b", "Push")
+		page.reload()
+		expect([sent("navigate"), sent("reload").length]).toEqual([[], 1])
+	})
+
+	it("is still on its way after its empty page crashed or failed", () => {
+		for (const event of [
+			{ _tag: "Crash", id: 1 },
+			{ _tag: "Failed", id: 1, message: "Aborted" },
+		] satisfies ReadonlyArray<Event>) {
+			const { page, hear, sent } = opened()
+			const send = page.expectLoad()
+			hear(event)
+			expect(page.isLoading()).toBe(true)
+			send(() => page.load(A))
+			expect(sent("navigate")).toMatchObject([{ url: A }])
+		}
+	})
+
+	it("takes only the last of two loads that are coming", () => {
+		const { page, sent } = opened()
+		const first = page.expectLoad()
+		const second = page.expectLoad()
+		first(() => page.load(A))
+		expect([sent("navigate"), page.isLoading()]).toEqual([[], true])
+		second(() => page.load(B))
+		expect(sent("navigate")).toMatchObject([{ url: B }])
+	})
+
+	it("goes nowhere once closed", () => {
+		const { page, sent } = opened()
+		const send = page.expectLoad()
+		page.close()
+		send(() => page.load(A))
+		expect([sent("navigate"), page.isLoading()]).toEqual([[], false])
+	})
+
+	it("stays closed when it is reloaded after a stop", () => {
+		const { page } = opened()
+		page.expectLoad()
+		page.stop()
+		page.close()
+		page.reload()
+		expect(page.isLoading()).toBe(false)
+	})
+
+	it("keeps the load that is coming through a forced reload", () => {
+		const { page, sent } = opened()
+		const send = page.expectLoad()
+		page.forceReload()
+		send(() => page.load(A))
+		expect(sent("navigate")).toMatchObject([{ url: A }])
+	})
 })

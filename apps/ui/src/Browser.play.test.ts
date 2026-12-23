@@ -7,6 +7,7 @@ import { Locator } from "@effect/ui/testing"
 import { SHARED_DRAG } from "./app/def.ts"
 import { TAB_DRAG } from "./SplitDrop.ts"
 import { PALETTE_EXIT_MS, THEME_EDITOR_EXIT_MS } from "./overlay-exit.ts"
+import { savedTabs } from "../../shell/src/saved.ts"
 import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
 
 it("starts onboarding on a fresh profile and skips only the build on a key press", () =>
@@ -537,4 +538,67 @@ it("names the next tab and site engines independently in General settings", () =
 			}),
 		"Memory",
 		{ engines: ["Text", "Reader", "Canvas"] },
+	))
+
+it("names a Favorite whose page's title is only white space by its address", () =>
+	withBrowserPlay(({ app, memory }, browser) =>
+		Effect.gen(function* () {
+			const id = browser.openTab("https://blank.example/", true, "Favorite")
+			yield* publish
+			const page = browser.contentsOf(id)
+			if (page === undefined) return yield* Effect.die(new Error("The Favorite has no page"))
+			memory.emit({ _tag: "Title", id: page.id, title: "Blank" })
+			yield* publish
+			yield* app.expect(HtmlLocator.role("button", { name: "Blank" })).toExist()
+			// `<title>&nbsp;</title>`: a tile named so is one a screen reader has nothing to say for.
+			memory.emit({ _tag: "Title", id: page.id, title: "\u00a0" })
+			yield* publish
+			yield* app.expect(HtmlLocator.role("button", { name: "blank.example" })).toExist()
+		}),
+	))
+
+it("names a Favorite saved with a blank title by its address while it sleeps", () =>
+	withBrowserPlay(
+		({ app }, browser) =>
+			Effect.gen(function* () {
+				yield* publish
+				const saved = browser.state().tabs.find((tab) => tab.url === "https://blank.example/")
+				expect(saved?.id).not.toBe(browser.state().activeTabId)
+				yield* app.expect(HtmlLocator.role("button", { name: "blank.example" })).toExist()
+			}),
+		"Memory",
+		{
+			files: {
+				[savedTabs.name]: savedTabs.write(
+					["front", "blank"].map((name) => ({
+						zone: "Favorite",
+						url: `https://${name}.example/`,
+						title: "\u00a0",
+						favicon: null,
+						pin: { url: `https://${name}.example/`, title: "\u00a0", favicon: null },
+					})),
+				),
+			},
+		},
+	))
+
+it("shows a new tab loading while its site's cookies are still on their way to its engine", () =>
+	withBrowserPlay(
+		({ memory, chromium }, browser) =>
+			Effect.gen(function* () {
+				for (const engine of [memory, chromium]) engine.delayCookies(200)
+				// Opened in WebKit by its site's rule: the page is made at once, and sent there with the cookies.
+				const id = browser.openTab("https://www.netflix.com/", true, "Today")
+				const page = browser.contentsOf(id)
+				if (page === undefined) return yield* Effect.die(new Error("The tab has no page"))
+				const sent = () =>
+					memory.commands.some((each) => each.op === "navigate" && each.id === page.id)
+				expect([sent(), page.isLoading()]).toEqual([false, true])
+				expect(browser.state().tabs.find((tab) => tab.id === id)?.loading).toBe(true)
+				yield* TestClock.adjust("3 seconds")
+				yield* publish
+				expect(sent()).toBe(true)
+				expect(browser.state().tabs.find((tab) => tab.id === id)?.loading).toBe(false)
+			}),
+		"Hybrid",
 	))
