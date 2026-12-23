@@ -96,6 +96,8 @@ const withSource = (steps: Steps) => {
 		"Memory",
 		{
 			runtime: memoryBrowser({ storage: volatileProfiles }, inbox),
+			// Open in Bark moves the page at once, rather than growing on the display's time.
+			desktop: { prefersReducedMotion: () => true },
 		},
 	)
 }
