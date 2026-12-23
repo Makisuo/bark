@@ -167,6 +167,15 @@ describe.runIf(process.platform === "darwin")(
 				spawnSync("git", ["-C", repo, "commit", "-q", "-m", "init"])
 			}
 			initRepo(src, ["chr-a.txt", "chr-b.txt"])
+			// CEF's own patches and what applies them, which here only says that it ran.
+			mkdirSync(join(cef, "patch/patches"), { recursive: true })
+			mkdirSync(join(cef, "tools"))
+			writeFileSync(join(cef, "patch/patch.cfg"), "patches = []\n")
+			writeFileSync(join(cef, "patch/patches/own.patch"), "own\n")
+			writeFileSync(
+				join(cef, "tools/patcher.py"),
+				`import os\nsrc = ${JSON.stringify(src)}\nchromium = open(os.path.join(src, "chr-a.txt")).read()\nopen(os.path.join(src, "patched.log"), "a").write(chromium)\n`,
+			)
 			initRepo(cef, ["cef-a.txt", "cef-b.txt"])
 			const cefCommit = spawnSync("git", ["-C", cef, "rev-parse", "HEAD"], {
 				encoding: "utf8",
@@ -411,6 +420,47 @@ done
 					for (const checkout of [own, cef])
 						expect(readFileSync(join(checkout, "cef-a.txt"), "utf8")).toBe("new-cef-a\n")
 				}
+			} finally {
+				rmSync(dir, { recursive: true, force: true })
+			}
+		})
+
+		it("has CEF patch Chromium before Bark does, once, and stops when CEF's patches change under Bark's", () => {
+			const { dir, manifestPath } = makeTempWorkspace()
+			try {
+				const cefRoot = join(dir, "cef-root")
+				const { src, cef, cefCommit } = initFakeCheckouts(cefRoot)
+				setManifestCommit(manifestPath, cefCommit)
+				const { script } = makeMockAutomate(dir, cefRoot)
+				const told = join(dir, "told.log")
+				writeFileSync(
+					script,
+					`${readFileSync(script, "utf8")}print -r -- "\${BARK_CEF_PATCHED:-}" >> "${told}"\n`,
+				)
+				const build = () =>
+					spawnSync("zsh", [join(ROOT, "scripts/build-cef.sh")], {
+						encoding: "utf8",
+						env: {
+							...process.env,
+							BARK_REPO_ROOT: dir,
+							BARK_CEF_ROOT: cefRoot,
+							BARK_CEF_AUTOMATE: script,
+						},
+					})
+				for (const _again of [1, 2]) {
+					const built = build()
+					expect(built.status, built.stderr).toBe(0)
+				}
+				// Once over two builds, and it found Chromium as it was before Bark's patches.
+				expect(readFileSync(join(src, "patched.log"), "utf8")).toBe("old\n")
+				expect(readFileSync(join(src, "chr-a.txt"), "utf8")).toBe("new-chr-a\n")
+				// Each build syncs, then compiles, and only the compile is told that CEF's patches are in.
+				expect(readFileSync(told, "utf8")).toBe("\n1\n\n1\n")
+
+				writeFileSync(join(cef, "patch/patches/own.patch"), "changed\n")
+				const changed = build()
+				expect(changed.status).toBe(1)
+				expect(changed.stderr).toContain("on other patches of CEF's than")
 			} finally {
 				rmSync(dir, { recursive: true, force: true })
 			}

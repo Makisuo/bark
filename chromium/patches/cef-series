@@ -1,5 +1,6 @@
 # Bark's patches to CEF (src/cef/), applied in this order by scripts/build-cef.sh before series.
 # One named cef-fit-* goes on first, before CEF patches Chromium: it changes CEF's own patches.
 cef-fit-chromium.patch
+cef-patch-once.patch
 cef-bark-tabs.patch
 cef-devtools-hang-reporting.patch

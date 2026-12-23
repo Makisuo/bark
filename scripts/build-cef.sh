@@ -16,11 +16,13 @@
 # The `cef` crate may be older than this CEF, as long as CEF still has its API (`crate` in the manifest,
 # docs/chromium-embedder.md): scripts/check-cef-versions.sh, which CI runs, fails until they agree.
 #
-# Bark's patches (chromium/patches) go on after CEF's own: `cef-series` to the CEF checkout (`src/cef`),
-# which makes Bark's pages Chrome's own tabs (docs/chromium-embedder.md), and `series` to Chromium (`src`),
-# in order. Both series are validated and preflight-checked before mutating either checkout, and after a
-# successful build a provenance stamp (`bark-cef-provenance.json`) is written beside the built framework so
-# `scripts/package-cef.sh` refuses to package stale or uncompiled patch edits.
+# Bark's patches (chromium/patches): `cef-series` goes to the CEF checkout (`src/cef`), which makes Bark's
+# pages Chrome's own tabs (docs/chromium-embedder.md), and `series` to Chromium (`src`), in order. Both lists
+# are validated before anything is touched, and each is checked to apply whole before any of it is applied.
+# Some of `series` changes lines beside CEF's own patches, so this script has CEF patch Chromium first, once,
+# and tells CEF's build not to again (cef-patch-once.patch). `bark-cef-patched` in Chromium's checkout says
+# which CEF patches it has. After a successful build a provenance stamp (`bark-cef-provenance.json`) is written
+# beside the built framework so `scripts/package-cef.sh` refuses to package stale or uncompiled patch edits.
 #
 # A `cef-fit-*` patch of `cef-series` goes on first, to CEF's own checkout ($BARK_CEF_ROOT/cef/cef), before
 # automate-git copies it into Chromium's: it moves CEF's own patches to `chromiumCheckout` where they do not
@@ -215,8 +217,21 @@ if [[ $ACTUAL_CEF_COMMIT != "$CEF_COMMIT" ]]; then
 	exit 1
 fi
 check_patches "$SRC/cef" "${CEF_PATCHES[@]}"
-check_patches "$SRC" "${CHROMIUM_PATCHES[@]}"
 apply_patches "$SRC/cef" "${CEF_PATCHES[@]}"
+CEF_PATCHED=$SRC/bark-cef-patched
+CEF_PATCHED_WITH=$(cat "$SRC/cef/patch/patch.cfg" "$SRC/cef/patch/patches/"*.patch | shasum -a 256 | cut -d' ' -f1)
+if [[ ! -f $CEF_PATCHED || $(<"$CEF_PATCHED") != "$CEF_PATCHED_WITH" ]]; then
+	for name in "${CHROMIUM_PATCHES[@]}"; do
+		if git -C "$SRC" apply --reverse --check "$PATCH_SNAPSHOT/$name" 2>/dev/null; then
+			echo "scripts/build-cef.sh: $SRC has Bark's $name on other patches of CEF's than $SRC/cef has: move $ROOT/cef/chromium away to sync afresh" >&2
+			exit 1
+		fi
+	done
+	python3 "$SRC/cef/tools/patcher.py"
+	echo "$CEF_PATCHED_WITH" > "$CEF_PATCHED"
+fi
+export BARK_CEF_PATCHED=1
+check_patches "$SRC" "${CHROMIUM_PATCHES[@]}"
 apply_patches "$SRC" "${CHROMIUM_PATCHES[@]}"
 # Remove stale provenance AND the previous framework executable before compiling so a skipped or
 # aborted build can never leave a pre-existing binary behind to be stamped with new patch provenance.
