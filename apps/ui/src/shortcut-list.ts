@@ -38,6 +38,7 @@ const LAYOUT: ReadonlyArray<{ readonly title: string; readonly entries: Readonly
 			"OpenLocation",
 			"CloseTab",
 			"ReopenClosedTab",
+			"UndoSidebar",
 			"RecentTab",
 			"RecentTabBackward",
 			"NextTab",

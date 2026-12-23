@@ -6,6 +6,7 @@ export const ActionId = Schema.Literals([
 	"OpenLocation",
 	"CloseTab",
 	"ReopenClosedTab",
+	"UndoSidebar",
 	"DuplicateTab",
 	"CopyUrl",
 	"CopyMarkdownUrl",

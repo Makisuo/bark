@@ -178,6 +178,7 @@ export class WorkspaceProjection extends Context.Service<WorkspaceProjection>()(
 					),
 					archive: archiveShown(),
 					closedTabs: cur.closed.length,
+					canUndoSidebar: tabStore.canUndoSidebar(),
 					folders: pinned.flatMap((each) => each.folders),
 					renamingFolder: pinnedFolders.renaming(),
 					renamingTab: tabStore.renamingTab(),

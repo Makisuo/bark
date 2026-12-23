@@ -62,6 +62,79 @@ it("keeps a menu's rows as the pointer moves the highlight, so a press and its r
 	}
 })
 
+const withSubmenu: BrowserState = {
+	...testBrowser,
+	overlay: { _tag: "Menu" },
+	menu: {
+		id: MenuId.make(8),
+		label: "Tab",
+		x: 120,
+		y: 80,
+		viewport: { width: 900, height: 600 },
+		items: [
+			action(1, "Copy Link"),
+			{ _tag: "Submenu", label: "Move to Folder", enabled: true, items: [action(2, "Reading")] },
+			action(3, "Duplicate"),
+		],
+	},
+}
+
+/** What a menu with a submenu has drawn after `patches`: its parts by class, a row by label, and the root's ids. */
+function menuParts(patches: readonly string[]) {
+	const all = [...projected(patches).values()]
+	const items = (name: string) => all.filter((item) => item.attrs.class?.split(" ").includes(name))
+	const row = (label: string) => items("bark-menu-row").find((item) => item.attrs.label === label)
+	const root = () => [
+		items("bark-menu").find((item) => !item.attrs.class?.includes("submenu"))?.id,
+		row("Copy Link")?.id,
+		row("Move to Folder")?.id,
+		row("Duplicate")?.id,
+	]
+	return { items, row, root }
+}
+
+it("keeps a menu's columns as a submenu opens and closes, so none of them appears anew", async () => {
+	const { doc, patches } = documentFixture("view=overlay", withSubmenu)
+	try {
+		const menu = () => menuParts(patches)
+		await waitFor(() => expect(menu().items("bark-menu-row")).toHaveLength(3))
+		const before = menu().root()
+		doc.input({ id: menu().row("Move to Folder")!.id, kind: "pointerenter" })
+		await waitFor(() => expect(menu().items("bark-menu")).toHaveLength(2))
+		expect(menu().root()).toEqual(before)
+		doc.input({ id: menu().row("Duplicate")!.id, kind: "pointerenter" })
+		await waitFor(() => expect(menu().items("bark-menu")).toHaveLength(1))
+		expect(menu().root()).toEqual(before)
+	} finally {
+		doc.dispose()
+	}
+})
+
+it("keeps a menu's root column as it closes with a submenu open, so only its exit plays", async () => {
+	const { doc, patches, commands, state } = documentFixture("view=overlay", withSubmenu)
+	try {
+		const menu = () => menuParts(patches)
+		await waitFor(() => expect(menu().items("bark-menu-row")).toHaveLength(3))
+		doc.input({ id: menu().row("Move to Folder")!.id, kind: "pointerenter" })
+		await waitFor(() => expect(menu().items("bark-menu")).toHaveLength(2))
+		const before = menu().root()
+		const open = patches.length
+		state(testBrowser)
+		await waitFor(() =>
+			expect(commands).toContainEqual(expect.objectContaining({ _tag: "FinishedOverlayExit" })),
+		)
+		// The exit is over by now, so read the menu as it was drawn when it started to leave.
+		const leaving = patches
+			.map((_, at) => menuParts(patches.slice(0, at + 1)))
+			.slice(open)
+			.find((drawn) => drawn.items("bark-menu-layer")[0]?.attrs.class?.includes("leaving"))
+		expect(leaving?.items("bark-menu")).toHaveLength(1)
+		expect(leaving?.root()).toEqual(before)
+	} finally {
+		doc.dispose()
+	}
+})
+
 it("keeps the New menu's rows as the pointer moves the highlight, so clicking a row runs its action", async () => {
 	const { doc, patches, commands } = documentFixture("view=overlay", {
 		...testBrowser,

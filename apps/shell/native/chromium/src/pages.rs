@@ -253,10 +253,17 @@ pub(crate) fn submit(id: i64) {
 
 /// What became of a page Chromium made.
 pub(crate) enum Made {
-    /// The shell's from now on, with where it was sent while Chromium made it, the media player's script
-    /// it runs in every document and Bark's isolated world's (`isolated-page.ts`), when the shell gave
-    /// them, and whether it is an extension's popup.
-    Live(Option<String>, Option<String>, Option<String>, bool),
+    /// The shell's from now on.
+    Live {
+        /// Where it was sent while Chromium made it.
+        url: Option<String>,
+        /// The media player's script it runs in every document, when the shell gave it.
+        media: Option<String>,
+        /// Bark's isolated world's (`isolated-page.ts`), when the shell gave it.
+        isolated: Option<String>,
+        /// Whether it is an extension's popup.
+        popup: bool,
+    },
     Close(Option<View>),
 }
 
@@ -315,12 +322,12 @@ pub(crate) fn made(id: i64, browser: Browser) {
                     _observer: observer,
                 },
             );
-            Made::Live(
-                making.url,
-                making.media_script,
-                making.isolated_script,
-                making.popup,
-            )
+            Made::Live {
+                url: making.url,
+                media: making.media_script,
+                isolated: making.isolated_script,
+                popup: making.popup,
+            }
         }
         making => {
             let container = making.map(|making| making.container);
@@ -330,68 +337,19 @@ pub(crate) fn made(id: i64, browser: Browser) {
         }
     });
     match outcome {
-        Some(Made::Live(url, media, isolated, popup)) => {
+        Some(Made::Live {
+            url,
+            media,
+            isolated,
+            popup,
+        }) => {
             #[cfg(not(target_os = "macos"))]
             desktop::created(id, &browser);
             emit("Ready", id, json!({}));
             tabs::watch_actions(key, action_changed);
-            let load = move |browser: &Browser| {
-                if let (Some(url), Some(frame)) = (url, browser.main_frame()) {
-                    frame.load_url(Some(&CefString::from(url.as_str())));
-                }
-            };
-            // Its first page runs the scripts too: it loads once they are in.
-            let then: Box<dyn FnOnce(i64)> = Box::new(move |id| {
-                let browser =
-                    with(|state| state.pages.get(&id).map(|page| page.browser.clone())).flatten();
-                if let Some(browser) = browser {
-                    load(&browser)
-                }
-            });
-            match media {
-                // Its first page runs the script too: it loads once the script is in. A page made at its
-                // address has its first document before then, as Chromium puts a page's agent in only with
-                // a document: the script runs in that document too, so a tab opened at a site reports its
-                // media and says when its Widevine fails. The script runs once a document, so one that ran
-                // it already is left be. A popup's own script, before the media player's, is not run again.
-                Some(script) => install_media(
-                    id,
-                    script.clone(),
-                    Box::new(move |id| {
-                        let isolated_first = isolated.clone();
-                        install_isolated(
-                            id,
-                            isolated,
-                            Box::new(move |id| {
-                                let committed =
-                                    with(|state| state.pages.get(&id).map(|page| page.commits > 0)).flatten();
-                                let Some(committed) = committed else {
-                                    return;
-                                };
-                                if committed && !popup {
-                                    devtools(
-                                        id,
-                                        "Runtime.evaluate",
-                                        json!({ "expression": script }),
-                                        Box::new(|_, _| {}),
-                                    );
-                                    if let Some(isolated) = isolated_first {
-                                        run_isolated(id, isolated);
-                                    }
-                                }
-                                then(id)
-                            }),
-                        )
-                    }),
-                ),
-                // No media script, but the blocking script still runs in its documents.
-                None if !blocking_scripts(&[]).is_empty() => devtools(
-                    id,
-                    "Page.enable",
-                    json!({}),
-                    Box::new(move |id, _| install_blocking(id, true, then)),
-                ),
-                None => then(id),
+            install_scripts(id, media, isolated, popup);
+            if let (Some(url), Some(frame)) = (url, browser.main_frame()) {
+                frame.load_url(Some(&CefString::from(url.as_str())));
             }
         }
         // Closed once CEF is done making it: it goes on with the browser after `on_after_created`.
@@ -641,10 +599,14 @@ pub(crate) fn page_command(envelope: &Envelope, browser: &Browser) {
             let from_origin = *from_origin;
             let held = with(|state| {
                 state.pages.get_mut(&id).is_some_and(|page| {
-                    if page.blocking_busy {
+                    // A new page's first scripts are in before any document of its (`install_scripts`), and
+                    // answered only once it has one: a server slow to answer must not hold the reload too. A
+                    // change since (`blocking_again`) does hold it: the shell reloads the page it paused.
+                    let changing = page.blocking_busy && (page.blocking_again || page.commits > 0);
+                    if changing {
                         page.blocking_reload = Some(from_origin);
                     }
-                    page.blocking_busy
+                    changing
                 })
             }) == Some(true);
             if !held {

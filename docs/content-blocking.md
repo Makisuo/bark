@@ -101,8 +101,8 @@ launch and again on every change. When only the paused sites changed, it sends t
   A page whose site is paused in its tab's profile gets no lists and no scripts. WebKit does not say what
   a content blocker stopped, so a WebKit site's controls say blocking is on without a count.
 
-Cosmetic rules, scriptlets and procedural rules run in two scripts that both engines add to every frame
-from the start of the document (`blocking/page-script.ts`):
+Cosmetic rules, scriptlets and procedural rules run in two scripts that both engines add to the page and its
+frames from the start of the document (`blocking/page-script.ts`):
 
 - **Scriptlets** run in the page's own world, as they change what its scripts see. The script carries
   only the sites that have scriptlets, and runs those of the frame's own site.
@@ -113,6 +113,14 @@ from the start of the document (`blocking/page-script.ts`):
   only its own. Procedural rules run once when the document is ready. Bark groups later text and
   element changes into 50 ms intervals and checks again after at most three intervals, even when the
   page keeps changing.
+
+Chromium is given them over DevTools, which answers for a new tab only once the tab's first page has a
+renderer. So `install_scripts` ([scripts.rs](../apps/shell/native/chromium/src/scripts.rs)) sends a new
+tab all its scripts at once, waiting on no answer, before the tab is sent to its address. The first page
+then runs them at document start, as every later one does, but for the cases under [Where the engines
+differ](#where-the-engines-differ). The hiding script is about a megabyte with EasyList and EasyPrivacy
+on. The browser process spends about 20 ms of its UI thread taking the message in (measured on Apple
+Silicon), and a new tab's first request waits for that.
 
 Neither script carries the sites paused: an engine gives a paused site's pages no scripts. On WebKit Bark
 takes out only its own scripts when they change, so a browser extension's content scripts stay
@@ -144,6 +152,17 @@ Types scriptlets and `replace-node-text` are not ported.
   For the bundled list Chromium counts a page as first-party only when it is under the listed domain. So a listed
   tracker subdomain of the page's own site (`metrics.news.example` on `www.news.example`) is blocked on
   Chromium and loads on WebKit. Subscription rules on Chromium use Brave’s domain resolver.
+- **A new Chromium tab's first page with an opener policy.** A `Cross-Origin-Opener-Policy` header can move
+  the page to another process as it commits, and Chromium moves DevTools there only after. When that is a
+  new tab's first page, the page and media scripts run as soon as they arrive, after the page's own first
+  scripts: hiding, procedural rules and `set-constant` still apply, but scriptlets that wrap a function
+  (`json-prune`, `no-setTimeout-if`, `abort-on-property-read`, …) miss the calls made before them.
+- **A change while a new Chromium tab waits for its first page.** The tab's scripts are already sent, so a
+  site paused from another tab, or a list updated, reaches its second document. Requests follow the change at
+  once.
+- **Cross-site frames.** Chromium draws a frame from another site in a process of its own, which has none of
+  the page's DevTools scripts: hiding rules, scriptlets and procedural rules do not apply in it. Its requests
+  are checked like any other. WebKit runs the scripts in every frame.
 - **Popup windows.** A WebKit popup window keeps the lists its opener had when it opened.
 - **WebSockets.** Neither engine's check covers a WebSocket (`ws:`, `wss:`): CEF asks the request handler
   nothing of one, and the WebKit lists do not name the scheme.
@@ -152,11 +171,6 @@ Types scriptlets and `replace-node-text` are not ported.
 - **A site.** A pause covers the site's registrable domain and its subdomains, as Bark guesses it without
   the public suffix list (`siteOf` in `link-sites.ts`): `news.example.co.uk` is right, but a host under a
   suffix it does not know pauses on its last two labels.
-- **A new Chromium tab's first page.** Chromium adds the page script over DevTools, which answers only once
-  the tab's first page has a renderer. So on that first page the script runs as soon as it is added, after
-  the page's own first scripts: hiding, procedural rules and `set-constant` still apply, but scriptlets that
-  wrap a function (`json-prune`, `no-setTimeout-if`, `abort-on-property-read`, …) miss the calls made before
-  it. Every later page in the tab runs it at document start. The media script has the same gap.
 
 ## Site controls
 
@@ -187,7 +201,7 @@ then loads again, so what was blocked loads. Turning it on again blocks it again
   (`BLOCKING_PAGE_RESULTS` in `engine/trial/check.ts`). It also loads a script through a redirect to the
   tracker, and its Service Worker fetches the tracker; a page that cannot register its worker fails the
   check. It goes from another site through a redirect to the paused one, and checks that page ran no
-  blocking scripts. With blocking on, the scripts and the fetch are
-  blocked and the page rules apply. With the site paused, both load as written. Resuming blocks them again
+  blocking scripts. With blocking on, the scripts and the fetch are blocked and the page rules apply, from
+  the new tab's first script on. With the site paused, both load as written. Resuming blocks them again
   (`checkContentBlocking` in `engine/trial/pages.ts`). On Chromium the trial also checks
   `/ads/cbr.js$script` against a script and a fetch of the same URL on the page's own host.

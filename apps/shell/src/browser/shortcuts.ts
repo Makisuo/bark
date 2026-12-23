@@ -4,7 +4,7 @@
  * for an action's new keys. The shortcuts and the action listened for are in cells, so changing them sends
  * the UI the state.
  */
-import type { HostWindow, WindowOptions, WindowShortcut } from "@bark/engine"
+import type { HostWindow, Page, WindowOptions, WindowShortcut } from "@bark/engine"
 import {
 	type ActionId,
 	actionOf,
@@ -21,7 +21,14 @@ import {
 	withShortcut,
 } from "@bark/protocol"
 import { Effect, type Fiber } from "effect"
-import { NO_PRESSES, pageKept, pageLeft, pressedToPage, USE_BOTH_ANSWER_MS } from "../use-both.ts"
+import {
+	NO_PRESSES,
+	pageKept,
+	pageLeft,
+	pressedToPage,
+	UNDO_HEARD_MS,
+	USE_BOTH_ANSWER_MS,
+} from "../use-both.ts"
 import type { Cell } from "./cell.ts"
 import type { CommandHandlers } from "./commands.ts"
 
@@ -59,6 +66,14 @@ export interface ShortcutsOptions {
 	readonly runFork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>
 	/** The main window. */
 	readonly window: () => HostWindow
+	readonly undoTarget: () =>
+		| {
+				readonly page: Page
+				/** A closed tab that came back a moment ago: nothing in it is the person's to undo yet. */
+				readonly broughtBack: boolean
+				readonly current: () => boolean
+		  }
+		| undefined
 	/** The Little Arcs' and the mods' windows. */
 	readonly littleWindows: () => Iterable<HostWindow>
 	readonly modWindows: () => Iterable<HostWindow>
@@ -100,6 +115,57 @@ export const makeShortcuts = (options: ShortcutsOptions) => {
 	/** What Use Both remembers between presses (`use-both.ts`). */
 	let presses = NO_PRESSES
 
+	// Only a native press can trigger Undo. Match reports in order per page, even
+	// if a previous press has already brought a different tab to the front.
+	interface PendingUndo {
+		readonly page: Page["id"]
+		/** Pressed before the tab had a page that hears keys, or anything of the person's to undo. */
+		readonly early: boolean
+		/** Whether it may still undo: the same profile, and nothing new to undo since. */
+		readonly current: () => boolean
+		readonly run: () => void
+	}
+	const pendingUndos: Array<PendingUndo> = []
+	const settle = (press: PendingUndo, undo: boolean) => {
+		const index = pendingUndos.indexOf(press)
+		if (index < 0) return
+		pendingUndos.splice(index, 1)
+		if (undo) press.run()
+	}
+	const pageAnsweredUndo = (page: Page, kept: boolean) => {
+		// A page that has just arrived may not have heard the presses made before it, so its answer is for
+		// one made since, when there is one. A press that can no longer undo takes no answer from one that can.
+		const all = pendingUndos.filter((each) => each.page === page.id)
+		const current = all.filter((each) => each.current())
+		const presses = current.length > 0 ? current : all
+		const press = presses.find((each) => !each.early) ?? presses[0]
+		if (press) settle(press, !kept)
+	}
+	const offerUndo = (run: () => void) => {
+		const target = options.undoTarget()
+		if (!target) return
+		// Only a tab with no document of its own yet, or one brought back a moment ago, gets a fallback:
+		// Chromium drops the keys a page is sent before it first draws. On any other page, loading or not,
+		// silence can mean the key was kept: by a busy editor, or in a frame without Bark's script.
+		const url = target.page.url()
+		const early = !url || url === "about:blank" || target.broughtBack
+		const press = {
+			page: target.page.id,
+			early,
+			current: target.current,
+			run: () => {
+				if (target.current()) run()
+			},
+		}
+		pendingUndos.push(press)
+		// A loaded page's answer may be a while on its way: the host can hold up the key, the answer or both.
+		options.runFork(
+			Effect.sleep(early ? USE_BOTH_ANSWER_MS : UNDO_HEARD_MS).pipe(
+				Effect.andThen(Effect.sync(() => settle(press, early))),
+			),
+		)
+	}
+
 	/**
 	 * A Use Both press went to the page in `target`. If it has not come back by `USE_BOTH_ANSWER_MS`, the page
 	 * kept it: the next press while the toast shows is Bark's ("Press ⌘W again to Close Tab").
@@ -137,7 +203,10 @@ export const makeShortcuts = (options: ShortcutsOptions) => {
 		const bind = (key: string, priority: WindowShortcut["priority"], run: () => void) =>
 			keys.set(key, {
 				priority,
-				toPage: (target) => pressedForPage(target, key),
+				toPage: (target) => {
+					if (key === "⌘Z" && role === "main") offerUndo(() => keys.get(key)?.run())
+					if (priority === "UseBoth") pressedForPage(target, key)
+				},
 				run: () => {
 					// A Use Both press the page handed back, or the one offered after it kept the last.
 					presses = pageLeft(presses, key)
@@ -189,6 +258,7 @@ export const makeShortcuts = (options: ShortcutsOptions) => {
 
 	/** Keeps and applies the user's shortcuts. */
 	const change = (next: KeyBindings) => {
+		pendingUndos.length = 0
 		bindings.set(next)
 		options.save(next)
 		refresh()
@@ -209,7 +279,7 @@ export const makeShortcuts = (options: ShortcutsOptions) => {
 		const id = recording.get()
 		if (id === null) return
 		if (keys === "⎋") return stopRecording()
-		if (keys !== "⌫" && unbindableReason(keys) !== null) return
+		if (keys !== "⌫" && unbindableReason(keys, id) !== null) return
 		stopRecording()
 		change(withShortcut(bindings.get(), id, keys === "⌫" ? null : keys))
 	}
@@ -226,7 +296,7 @@ export const makeShortcuts = (options: ShortcutsOptions) => {
 		"SetShortcut" | "SetShortcutPriority" | "ResetShortcut" | "RecordShortcut"
 	> = {
 		SetShortcut: ({ id, keys }) => {
-			if (keys === null || unbindableReason(keys) === null)
+			if (keys === null || unbindableReason(keys, id) === null)
 				change(withShortcut(bindings.get(), id, keys))
 		},
 		SetShortcutPriority: ({ id, priority }) => change(withPriority(bindings.get(), id, priority)),
@@ -241,6 +311,8 @@ export const makeShortcuts = (options: ShortcutsOptions) => {
 	return {
 		/** The user's shortcuts, as the state shows them. */
 		current: bindings.get,
+		/** Bark's page script answered the ⌘Z offered to the page in front (`offerUndo`). */
+		pageAnsweredUndo,
 		/** The action listened for, as the state shows it. */
 		recording: recording.get,
 		/** The keys of the shortcut running now. */

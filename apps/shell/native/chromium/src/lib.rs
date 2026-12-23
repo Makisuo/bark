@@ -950,10 +950,12 @@ pub use lifecycle::shutdown;
 mod tests {
     use super::{
         DISABLED_FEATURES, Flow, ON_REQUEST, PROFILE_PREFS, SECURITY_COMPONENTS, SWITCHES, Step,
-        Trail, certificate_error, host_of, level, main_frame_site, origin_of, same_site, sent_to,
-        step,
+        Trail, certificate_error, host_of, level, main_frame_site, once_all, origin_of, same_site,
+        sent_to, step,
     };
     use serde_json::json;
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     #[test]
     fn safe_browsing_lists_are_not_held_back() {
@@ -1010,6 +1012,20 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn work_sent_together_is_done_once_at_the_last_answer() {
+        let ran = Rc::new(RefCell::new(Vec::new()));
+        let seen = ran.clone();
+        let answered = once_all(3, Box::new(move |id| seen.borrow_mut().push(id)));
+        answered(7);
+        answered(7);
+        assert!(ran.borrow().is_empty());
+        answered(7);
+        assert_eq!(*ran.borrow(), [7]);
+        answered(7);
+        assert_eq!(*ran.borrow(), [7]);
     }
 
     #[test]

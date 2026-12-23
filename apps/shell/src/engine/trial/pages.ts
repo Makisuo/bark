@@ -364,7 +364,7 @@ export const checkWidevineHandoff = Effect.fn("Trial.checkWidevineHandoff")(func
 		)
 	const inChromium = yield* loaded("Chromium")
 	if (inChromium === undefined) return yield* Effect.die("The player's tab has no page")
-	// The tab was made at the player, whose first document has the media script once it is in.
+	// Its first document has the media script.
 	yield* inChromium.run(`typeof window[Symbol.for("bark.mediaScript")]`).pipe(
 		Effect.repeat({ schedule: Schedule.spaced(50), until: (kind) => kind === "boolean" }),
 		Effect.timeout("15 seconds"),
@@ -1280,11 +1280,10 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 			Effect.tapError(() => Effect.sync(() => console.error("Timed out waiting for", what))),
 		)
 	/**
-	 * What the page's elements and scripts came to (`BLOCKING_PAGE_RESULTS`), against what `when` expects.
-	 * A new Chromium page's first document runs the script only once it has started (`install_blocking`),
-	 * after the page's own first calls: there, what scriptlets do to those is not asked (`timed`).
+	 * What the page's elements and scripts came to (`BLOCKING_PAGE_RESULTS`), against what `when` expects: in
+	 * a new tab's first document as in any later one (`install_scripts`).
 	 */
-	const pageIs = (when: keyof typeof BLOCKING_PAGE_RESULTS, timed = true) =>
+	const pageIs = (when: keyof typeof BLOCKING_PAGE_RESULTS) =>
 		Effect.gen(function* () {
 			const said = yield* blocking.run("window.barkPage").pipe(
 				Effect.repeat({ schedule: Schedule.spaced(50), until: (each) => typeof each === "string" }),
@@ -1293,11 +1292,8 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 					Effect.sync(() => console.error("Timed out waiting for the page's rules")),
 				),
 			)
-			const untimed = (key: string, value: unknown) =>
-				timed || (key !== "parsed" && key !== "other") ? value : undefined
-			const got = JSON.stringify(JSON.parse(String(said)), untimed)
-			const expected = JSON.stringify(BLOCKING_PAGE_RESULTS[when], untimed)
-			if (got !== expected)
+			const expected = JSON.stringify(BLOCKING_PAGE_RESULTS[when])
+			if (said !== expected)
 				return yield* Effect.die(
 					`With blocking ${when}, the page's rules came to ${String(said)}, not ${expected}`,
 				)
@@ -1340,7 +1336,7 @@ export const checkContentBlocking = Effect.fn("Trial.checkContentBlocking")(func
 		return yield* Effect.die("The tracker loaded with blocking on")
 	yield* others(true)
 	console.log("A redirect to the tracker and a Service Worker's fetch of it were blocked too")
-	yield* pageIs("On", false)
+	yield* pageIs("On")
 	console.log("Hiding, scriptlets and procedural rules applied to the page")
 	if (site()?.counted === true) yield* until("the count", () => (site()?.blocked ?? 0) >= 1)
 	console.log("The tracker was blocked, and the site's controls say", JSON.stringify(site()))
@@ -1729,9 +1725,9 @@ export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* 
 			Effect.repeat({ schedule: Schedule.spaced(50), until: (ready) => ready === true }),
 			Effect.timeout("10 seconds"),
 		)
-	// The page keeps ⌘F, ⌘P, ⌘W and ⌘Q, as an editor does, and writes down each it kept.
+	// The page keeps ⌘Z, ⌘F, ⌘P, ⌘W and ⌘Q, as an editor does, and writes down each it kept.
 	yield* kept.run(
-		`(()=>{window.barkKept=[];window.barkKeeps=true;addEventListener("keydown",(e)=>{if(window.barkKeeps&&e.metaKey&&["f","p","w","q"].includes(e.key)){e.preventDefault();window.barkKept.push(e.key)}},true);const d=document.createElement("div");d.style.cssText=${JSON.stringify(TARGET)};document.body.appendChild(d);return true})()`,
+		`(()=>{window.barkKept=[];window.barkKeeps=true;addEventListener("keydown",(e)=>{if(window.barkKeeps&&e.metaKey&&["f","p","w","q","z"].includes(e.key)){e.preventDefault();window.barkKept.push(e.key)}},true);const d=document.createElement("div");d.style.cssText=${JSON.stringify(TARGET)};document.body.appendChild(d);return true})()`,
 	)
 	const keptKeys = kept
 		.run(`window.barkKept.join("")`)
@@ -1750,15 +1746,21 @@ export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* 
 			),
 		)
 
-	if (skip.kept !== undefined) console.log("⌘F and ⌘P a page keeps went unchecked:", skip.kept)
+	if (skip.kept !== undefined) console.log("⌘Z, ⌘F and ⌘P a page keeps went unchecked:", skip.kept)
 	else {
+		// An editor's Undo must leave the sidebar move alone.
+		browser.move(id, "Pinned", 0)
+		yield* keptUntil("⌘Z", "z", () => type("z", 6, "⌘"))
 		yield* keptUntil("⌘F", "f", () => type("f", 3, "⌘"))
 		yield* keptUntil("⌘P", "p", () => type("p", 35, "⌘"))
 		// Long enough for a key the page handed back to have reached Bark's menu.
 		yield* Effect.sleep(300)
+		if (browser.state().tabs.find((tab) => tab.id === id)?.zone !== "Pinned")
+			return yield* Effect.die("Bark undid a sidebar move for a ⌘Z the page kept")
+		browser.move(id, "Today", 0)
 		if (browser.state().overlay !== null)
 			return yield* Effect.die("Bark opened its find bar for a ⌘F the page kept")
-		console.log("The page kept ⌘F and ⌘P, and Bark's find bar stayed shut")
+		console.log("The page kept ⌘Z, ⌘F and ⌘P, and Bark's find bar stayed shut")
 	}
 
 	// Left alone, the same key is Bark's.

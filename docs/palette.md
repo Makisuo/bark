@@ -163,3 +163,12 @@ Arc: in its zone and at its place there, with Back and Forward as they were, res
 wakes (`navigationHistory.restore`). Each profile remembers its last 25 closed tabs across launches in
 `closed-tabs.json` (in memory only for the Private profile). Tabs agents close, tabs moved to another profile
 and Today tabs archived for being left unseen are left out; cleared ones are not.
+
+[Undo Sidebar Action](settings.md#shortcuts) reverses the most recent tab close, manual archive or tab move
+in the current profile. Press ⌘Z on macOS or Ctrl+Z on Windows and Linux. Undo selects a single restored
+tab. When it restores several tabs from Clear Today or Archive Tabs Below, the current tab stays in front.
+
+Undo and Reopen Closed Tab (⇧⌘T or Ctrl+Shift+T) share the same 25 closed tabs. Once either shortcut
+restores a tab, the other can't reopen it again. A Pinned tab closed in this session returns to its
+folder with the name it was given. Undo leaves the Archive intact and only covers the current session.
+After a restart, use Reopen Closed Tab.

@@ -27,6 +27,7 @@ export const ACTIONS: ReadonlyArray<Action> = [
 	{ id: "OpenLocation", title: "Open Location…", shortcut: "⌘L" },
 	{ id: "CloseTab", title: "Close Tab", shortcut: "⌘W" },
 	{ id: "ReopenClosedTab", title: "Reopen Closed Tab", shortcut: "⇧⌘T" },
+	{ id: "UndoSidebar", title: "Undo Sidebar Action", shortcut: "⌘Z" },
 	{ id: "DuplicateTab", title: "Duplicate Tab", shortcut: null },
 	{ id: "CopyUrl", title: "Copy URL", shortcut: "⇧⌘C" },
 	{ id: "CopyMarkdownUrl", title: "Copy URL as Markdown", shortcut: "⌥⇧⌘C" },
@@ -132,6 +133,7 @@ export const privateOnScreen = (state: BrowserState): boolean =>
 
 /** The actions that are nothing without something a host may lack (`HostFeature`). */
 const ACTION_NEEDS = new Map<ActionId, HostFeature>([
+	["UndoSidebar", "SidebarUndo"],
 	["OpenDevTools", "DevTools"],
 	["OpenUiDevTools", "UiDevTools"],
 	["ViewSource", "ViewSource"],
@@ -226,6 +228,7 @@ const availableNow = (id: ActionId, state: BrowserState): boolean => {
 					state.engineTrial?.nextSite != null &&
 					state.engineTrial.origin !== null,
 			),
+			Match.when("UndoSidebar", () => state.canUndoSidebar === true),
 			Match.when("ReopenClosedTab", () => state.closedTabs > 0),
 			Match.when("ClosePrivateProfile", () => state.profiles.some((each) => each.private)),
 			// The Private profile keeps nothing: no Archive, no theme of its own, nothing brought in from Arc,
@@ -271,13 +274,13 @@ const availableNow = (id: ActionId, state: BrowserState): boolean => {
 				() => clearedToday(state.tabs, state.splits, state.activeTabId).length > 0,
 			),
 			Match.when("MakeDefaultBrowser", () => !state.defaultBrowser),
+		)
+		.pipe(
 			// A check the user started already says how it goes at the sidebar's foot; a quiet one running is
 			// joined, and from then on says how it goes too. With an update ready, checking shows the sidebar,
 			// where Restart to Update is.
 			Match.when("CheckForUpdates", () => !(state.update.manual && updateBusy(state.update.status))),
 			Match.when("RestartToUpdate", () => UpdateStatus.guards.Ready(state.update.status)),
-		)
-		.pipe(
 			// A Little Arc's own, which it answers before this is asked.
 			Match.when("OpenLittleArcIn", () => false),
 			// Peek's page, which these act on while it is shown.

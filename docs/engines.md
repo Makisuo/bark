@@ -377,6 +377,30 @@ Windows and Linux, CEF's `on_pre_key_event` and `on_key_event` are the two place
 records keys (`recordKeys`), the window sends every ⌘ or ⌃ chord, Escape and Delete to the shell and runs
 none. ⌃'s release after a ⌃ shortcut (`ControlReleased`) lets the tab switcher go.
 
+When a page has priority for Undo, the host tells the shell about the press (`ShortcutToPage`).
+On macOS the keyboard monitor sends ⌘Z directly to the renderer because the Edit menu can take it
+even when there is no text to undo. On Windows and Linux, the desktop host lets Chromium deliver
+Ctrl+Z. The [isolated script](../apps/shell/src/engine/link-page.ts) checks the editing target during
+dispatch and reports whether the site cancelled the key after its handlers run. The usual return
+path through `afterPage` or `on_key_event` must not trigger a second sidebar Undo. WebKit also sends an
+unused key through the app again, sometimes while no page has the keyboard, as a tab comes back. The monitor
+knows a ⌘Z it has offered by its time and never runs it for Bark (`beforePage`).
+
+Each report settles the oldest pending press for that page, after any made before the page could hear
+keys. A quick sequence of presses can restore several tabs even as focus moves between them. Switching
+profiles or making a new undoable change prevents an earlier press from acting on the new history.
+Such a press also takes no report from a newer one.
+
+The shell falls back to sidebar Undo after 500 ms without a report in two cases, where there is nothing in
+the page to undo. Either the tab had no document of its own when the key was pressed (a blank tab, or one
+whose first page has yet to commit), or it is a closed tab that came back less than two seconds before:
+Chromium drops the keys a page is sent before it first draws. On any other page silence can mean the key was
+kept: an editor might be slow to respond, and Chromium runs a cross-origin frame without the isolated
+script. There the shell waits six seconds for a report, then drops the press: the key and the report both pass
+through the host, whose main thread can stop for a second at a time on a busy machine. The script reports as
+the press ends, after every handler the site had when it began. Only when the site stopped the press on its
+way does the report wait for the next task, and then it comes within two seconds of the key or not at all.
+
 Embedded editors send marked text and selections through Rune's
 input method support. A display link advances the sidebar and page together, starting a reversal
 from the current position. Reduce Motion applies the final position immediately.

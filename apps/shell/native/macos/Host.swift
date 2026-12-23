@@ -21,9 +21,12 @@ public protocol PageHost {
   /// Captures `view` in-process without Screen Recording permission, returning `true` when this engine
   /// owns `view` and will invoke `done` once on the main thread.
   func captureView(_ view: NSView, done: @escaping (CGImage?) -> Void) -> Bool
+  /// Give a newly attached renderer focus if its container still holds the keyboard.
+  func settleKeyboard(_ window: NSWindow?)
 }
 
 extension PageHost {
+  public func settleKeyboard(_ window: NSWindow?) {}
   public func receive(_ command: Object, line: Data) { receive(command) }
   public func captureView(_ view: NSView, done: @escaping (CGImage?) -> Void) -> Bool { false }
 }
@@ -39,6 +42,11 @@ public func pressKeys(_ keys: NSEvent.ModifierFlags) -> Object {
     "shift": keys.contains(.shift), "alt": keys.contains(.option), "meta": keys.contains(.command),
     "ctrl": keys.contains(.control),
   ]
+}
+
+/// A renderer surface may have the keyboard without editing text.
+public protocol TextEditingSurface: NSView {
+  var hasField: Bool { get }
 }
 
 public protocol FileDragView: NSView {
@@ -179,6 +187,7 @@ public struct EnginePages: PageHost {
     engines.lazy.compactMap { $0.pages.view(id) }.first
   }
   public func isPage(_ view: NSView) -> Bool { engines.contains { $0.pages.isPage(view) } }
+  public func settleKeyboard(_ window: NSWindow?) { engines.forEach { $0.pages.settleKeyboard(window) } }
   public func receive(_ command: Object) {
     let tag = command["engine"] as? String
     engines.first { $0.tag == tag }?.pages.receive(command)

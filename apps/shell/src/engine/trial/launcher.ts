@@ -29,9 +29,12 @@ import { serveCheck } from "./check.ts"
 import { writeElectronFixture } from "./electron-fixture.ts"
 import { writeExtensionFixture } from "./extension-fixture.ts"
 import {
+	activationsIn,
 	type Budgets,
+	disturbances,
 	faultLines,
 	helpersUnder,
+	intrudersIn,
 	judge,
 	kindsOf,
 	leftover,
@@ -64,6 +67,9 @@ const stop = () => {
 	stopping = true
 	process.exitCode = 1
 	for (const child of children) child.kill()
+	// One that cannot quit, as when a window nobody can answer holds its main thread, is ended, so what it
+	// said is still judged. The timer holds nothing open: a run still going does.
+	setTimeout(() => children.forEach(endAll), budgets.quitMs).unref()
 }
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, stop)
 
@@ -241,6 +247,18 @@ const closesWithin = async (closed: Promise<unknown>, ms: number) => {
 	return first
 }
 
+/** Ends a run that will not quit, with everything under it, which would otherwise outlive the trial. */
+const endAll = (child: ReturnType<typeof spawn>) => {
+	for (const each of helpersOf(child.pid)) {
+		try {
+			process.kill(each.pid, "SIGKILL")
+		} catch {
+			// Gone meanwhile.
+		}
+	}
+	child.kill("SIGKILL")
+}
+
 /** One smoke run: whether it passed. */
 const run = async (engine: Engine) => {
 	const address = await serveCheck(true)
@@ -380,27 +398,24 @@ const run = async (engine: Engine) => {
 		child.send("quit")
 		if (await closesWithin(closed, budgets.quitMs)) quitMs = Math.round(performance.now() - asked)
 		else {
-			// A hung quit is ended with everything under it, which would otherwise outlive the trial.
-			for (const each of helpersOf(child.pid)) {
-				try {
-					process.kill(each.pid, "SIGKILL")
-				} catch {
-					// Gone meanwhile.
-				}
-			}
-			child.kill("SIGKILL")
+			endAll(child)
 		}
 	}
 	const exit = await closed
 	children.delete(child)
 	rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
-	if (stopping) return false
+	const disturbed = { activations: activationsIn(lines), intruders: intrudersIn(lines) }
+	if (stopping) {
+		for (const each of disturbances(disturbed)) console.error(`[${engine}] Invariant broken: ${each}`)
+		return false
+	}
 	if (!aliveAtEnd) console.error(`[${engine}] Bark Rune stopped unexpectedly`)
 	const observed: Observed = {
 		aliveAtEnd,
 		goneBeforeQuit,
 		crashReports: crashReportsSince(started, child.pid, seen),
 		faults: faultLines(lines, KNOWN_LINES),
+		...disturbed,
 		stalls: checked ?? {},
 		helpers,
 		quitMs,

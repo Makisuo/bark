@@ -606,7 +606,6 @@ final class SurfaceView: NSView {
     // A Control combination is a key binding, except while composing, when it is the input
     // method's: Control-K and its neighbours pick the kana's script.
     let composing = hasMarkedText() && !mods.contains(.command)
-    let hasField = !closed && textStateDriver(Int32(id), nil, nil, nil, nil, nil)
     if (composing || mods.intersection([.command, .control]).isEmpty) && hasField {
       commandKey = false
       interpretKeyEvents([event])
@@ -829,4 +828,6 @@ extension SurfaceView: NSTextInputClient {
   }
 }
 
-extension SurfaceView: FileDragView {}
+extension SurfaceView: FileDragView, TextEditingSurface {
+  var hasField: Bool { !closed && textStateDriver(Int32(id), nil, nil, nil, nil, nil) }
+}

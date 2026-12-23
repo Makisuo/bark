@@ -229,7 +229,7 @@ export const makeDemo = (
 				site: page ? current.controls.read(page, isDark) : null,
 				extensions: current.session.extensions.list(page?.url ?? ""),
 				closedTabs: current.session.closed.length,
-				unsupported: ["DevTools", "WebNotifications", "BoostJavaScript"],
+				unsupported: ["SidebarUndo", "DevTools", "WebNotifications", "BoostJavaScript"],
 				toast,
 				menu,
 				sidebarWidth: width(),

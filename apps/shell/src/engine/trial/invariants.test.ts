@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest"
 import { Effect, Fiber } from "effect"
 import { TestClock } from "effect/testing"
 import {
+	activationsIn,
 	DEFAULT_BUDGETS,
 	type Observed,
 	descendants,
 	faultLines,
 	helpersUnder,
+	intrudersIn,
 	leftover,
 	judge,
 	readBudgets,
@@ -27,6 +29,8 @@ const clean: Observed = {
 	goneBeforeQuit: false,
 	crashReports: [],
 	faults: [],
+	activations: 0,
+	intruders: [],
 	stalls: { "shell's thread": { longestMs: 120, noticed: 0 } },
 	helpers: { before: helpers(6), after: helpers(6) },
 	quitMs: 1800,
@@ -76,6 +80,31 @@ describe("judge", () => {
 		).toEqual([
 			["Bark was gone before its checks ended, with code null and signal SIGSEGV"],
 			["Bark was gone while its helpers settled, with code null and signal SIGSEGV"],
+		])
+	})
+
+	it("fails a headless run that was made the active app, by what it said", () => {
+		const activations = activationsIn([
+			"A page asking for the camera was asked about in Bark's prompt, and refused",
+			"Headless: Bark was made the active app; giving it back",
+			"0   libBarkNative.dylib  BarkHost.installHeadless",
+			"The page's right-click menu went unchecked: Bark is not the active app",
+		])
+		expect(judge({ ...clean, activations }, DEFAULT_BUDGETS).failures).toEqual([
+			"A headless Bark was made the active app, 1 time(s): its log has the stack of each",
+		])
+	})
+
+	it("fails a headless run that put up a window a person could see, or one that waits on them", () => {
+		const intruders = intrudersIn([
+			"Headless: an app-modal window nobody can answer came up: _NSAlertPanel, made by",
+			"0   libBarkNative.dylib  BarkHost.made",
+			"Headless: a window a person could see or click came up: NSPanel, made by",
+			"Headless: not opening mailto:someone@example.com",
+		])
+		expect(judge({ ...clean, intruders }, DEFAULT_BUDGETS).failures).toEqual([
+			"In a headless run an app-modal window nobody can answer came up: _NSAlertPanel: its log has the stack that made it",
+			"In a headless run a window a person could see or click came up: NSPanel: its log has the stack that made it",
 		])
 	})
 
