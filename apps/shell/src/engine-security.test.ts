@@ -265,6 +265,15 @@ describe("an engine on another branch", () => {
 		const alone = picked(`> ${says}\n>\n> Cr-Commit-Position: refs/heads/main@{#1760000}`)
 		expect(engine(alone)).toEqual(["missing"])
 		expect(statuses(landedAt(1760000, { "159.0.8154.13": alone }), BETA)).toEqual(["in the engine"])
+		// What it took out is in the log, which gives the revision the revert leaves out.
+		const landing = (position: number) =>
+			commit(
+				"b".repeat(40),
+				"2026-10-01T14:58:27-08:00",
+				`Fix it\n\nBug: 999\nCr-Commit-Position: refs/heads/main@{#${position}}\n`,
+			)
+		expect(engine(alone + landing(1739000))).toEqual(["missing"])
+		expect(engine(alone + landing(1739001))).toEqual(["in the engine"])
 	})
 
 	it("takes a reland for its own landing on main, not for the first one it quotes", () => {

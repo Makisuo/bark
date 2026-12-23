@@ -435,10 +435,22 @@ const standingFor = (commits: ReadonlyArray<Commit>, bug: string, revisions: Rea
 		(commit) => commit.isRevert && commit.reverts.length === 0 && commit.bugs.has(bug),
 	)
 	// Main's own reverts from before the branch are in the log too, and their relands with them.
+	// A revert that leaves out the revision of what it took out still names the commit, whose revision the log
+	// gives when it reaches back that far.
+	const logged = new Map(commits.map((commit) => [commit.sha, commit]))
+	const revisionOf = (sha: string) => {
+		const commit = logged.get(sha)
+		return commit?.branchedFrom !== undefined || commit?.mainPosition === undefined
+			? []
+			: [commit.mainPosition]
+	}
 	const undone = new Set(
-		standing.flatMap((commit) => (commit.branchedFrom === undefined ? [] : commit.undoes)),
+		standing.flatMap((commit) =>
+			commit.branchedFrom === undefined
+				? []
+				: [...commit.undoes, ...(commit.isRevert ? commit.reverts.flatMap(revisionOf) : [])],
+		),
 	)
-	const logged = new Set(commits.map((commit) => commit.sha))
 	const untold = standing.some(
 		(commit) =>
 			commit.isRevert &&
