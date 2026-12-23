@@ -3700,6 +3700,26 @@ describe("What a portable host's page asks the browser", () => {
 			}),
 		))
 
+	it("mutes a tab that has made no sound yet from its own menu, and lets it be heard again", () =>
+		withBrowser((browser) =>
+			Effect.gen(function* () {
+				const { id, page } = yield* loadedTab(browser, "https://a.example/")
+				const choose = (label: string) => {
+					browser.run(ShellCommand.cases.ShowTabMenu.make({ id, x: 20, y: 20 }))
+					const menu = browser.state().menu
+					const item = menu?.items.find((each) => each._tag === "Action" && each.label === label)
+					if (menu === null || item?._tag !== "Action") throw new Error(`Missing ${label}`)
+					browser.run(ShellCommand.cases.ChooseMenuItem.make({ menu: menu.id, item: item.id }))
+				}
+				const muted = () => browser.state().tabs.find((tab) => tab.id === id)?.muted
+				expect(page.isAudible()).toBe(false)
+				choose("Mute Tab")
+				yield* until(() => muted() === true)
+				choose("Unmute Tab")
+				yield* until(() => muted() === false)
+			}),
+		))
+
 	it("shows a page's source in a tab in front, chosen in the page's menu, and only the web's", () =>
 		withBrowser((browser) =>
 			Effect.gen(function* () {

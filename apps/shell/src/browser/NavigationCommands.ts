@@ -150,6 +150,7 @@ export class NavigationCommands extends Context.Service<NavigationCommands>()(
 				clearSiteData,
 				savePermissions: (next) => sitePermissions.save(next),
 				zoomSite,
+				setMuted: setSiteMuted,
 				stopWatchingRedirects: (contents) => linkRouting.stopWatchingPage(contents),
 				toggleSidebar: () => sidebar.toggle(),
 			})
