@@ -218,6 +218,28 @@ started it by that identifier, matched against the app the person allowed in 1Pa
 Browser. (Bark 0.1.40 and earlier signed it as `bark-rune`, so the first update past them may ask
 once for the keychain item.) The bare executable of a workspace run uses a stand-in key instead.
 
+## Apple's browser passkey capability
+
+Passkeys from iCloud Keychain and Apple Passwords need the managed capability
+[`com.apple.developer.web-browser.public-key-credential`](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential).
+macOS kills an app at launch that claims it without a provisioning profile that grants it, so
+`scripts/profile-entitlements.sh` (run by `scripts/pack-rune.sh`) claims it only when
+`apps/shell/macos/Bark.provisionprofile` does, and the pack says which. To turn it on:
+
+1. The Account Holder of an **organization's** Apple Developer account asks for it with
+   [Apple's form](https://developer.apple.com/contact/request/macos-browsers-passkeys/). Apple does not take
+   the request from an individual membership.
+2. Once granted, enable it on the `dev.bark.browser` App ID, generate the Developer ID profile again with the
+   same Developer ID Application certificate, and replace `apps/shell/macos/Bark.provisionprofile`. Check that
+   `security cms -D -i apps/shell/macos/Bark.provisionprofile` lists it under `Entitlements`.
+3. Rebuild CEF if `chromium/cef-build.json` names one from before `passkeys.patch` gave Chrome's iCloud
+   Keychain authenticator Bark's window ([Passkeys in Chromium](engines.md#passkeys-in-chromium)).
+4. Run `scripts/release.sh <version> --dry-run`, which starts the signed app once to prove macOS accepts the
+   profile, then sign in with a synced passkey in a Chromium tab and in a WebKit one.
+
+Another team than `S6GNBR7Z39` also means a new keychain group in `passkeys.patch`, and passkeys saved with
+local Touch ID under the old one are lost.
+
 ## VMP for Widevine
 
 Chromium's pages play Widevine's protected media with Google's CDM, which Chromium's component updater

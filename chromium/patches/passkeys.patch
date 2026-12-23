@@ -3,11 +3,35 @@ Positions macOS ModalType::kChild web-modal dialogs in screen coordinates when h
 embedder's AppKit window, attaches them as AppKit child windows of that NSWindow so they stay
 above and move with it, and sets Chrome's Touch ID keychain access group to match Bark.app's
 signed keychain-access-groups entitlement (S6GNBR7Z39.dev.bark.browser.webauthn).
+Gives Chrome's iCloud Keychain authenticator that AppKit window too: Chrome takes a page's window from
+its views::Widget, which Bark's has none of, and leaves the authenticator out when there is no window.
 
 Upstream-Status: Inappropriate (Bark macOS AppKit embedder window parenting and Bark keychain group)
 Owner: bark-chromium
-Remove-When: CEF hosts macOS web-modal dialogs over external AppKit windows and reads the Touch ID keychain group from the host app's entitlements
+Remove-When: CEF hosts macOS web-modal dialogs over external AppKit windows and reads the Touch ID keychain group from the host app's entitlements, and Chrome's ConfigureNSWindow takes a window with no views::Widget
 
+diff --git a/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc b/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
+--- a/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
++++ b/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
+@@ -1418,11 +1418,13 @@ void ChromeAuthenticatorRequestDelegate::ConfigureNSWindow(
+   // into a new profile does not. Thus the NSWindow is fetched more directly.
+   const views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
+       web_contents->GetNativeView());
+-  if (widget) {
+-    const gfx::NativeWindow window = widget->GetNativeWindow();
+-    if (window) {
+-      discovery_factory->set_nswindow(window);
+-    }
++  // Bark: an embedder's AppKit window has no views::Widget, and without a window
++  // the factory leaves iCloud Keychain out. Use the window the page is in.
++  const gfx::NativeWindow window = widget
++                                       ? widget->GetNativeWindow()
++                                       : web_contents->GetTopLevelNativeWindow();
++  if (window) {
++    discovery_factory->set_nswindow(window);
+   }
+ }
+ void ChromeAuthenticatorRequestDelegate::ConfigureICloudKeychain(
 diff --git a/chrome/browser/webauthn/chrome_web_authentication_delegate.cc b/chrome/browser/webauthn/chrome_web_authentication_delegate.cc
 index b446fbb..2d13716 100644
 --- a/chrome/browser/webauthn/chrome_web_authentication_delegate.cc

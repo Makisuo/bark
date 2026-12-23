@@ -61,8 +61,8 @@ jobs:
               with:
                   components: clippy
                   target-paths: apps/shell/dist/rune/release
-            - name: macOS update installer, headless window ordering and surface drawing
-              run: bun run test:once apps/shell/src/macos/Updater.test.ts apps/shell/scripts/headless.test.ts apps/shell/src/rune/HostCommands.test.ts
+            - name: macOS update installer, signing entitlements, headless window ordering and surface drawing
+              run: bun run test:once scripts/profile-entitlements.test.ts apps/shell/src/macos/Updater.test.ts apps/shell/scripts/headless.test.ts apps/shell/src/rune/HostCommands.test.ts
             - name: Build Rune
               id: build
               working-directory: apps/shell

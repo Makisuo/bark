@@ -870,11 +870,14 @@ above and move with it, and sets Chrome's Touch ID keychain group to `S6GNBR7Z39
   `apps/shell/macos/Bark.provisionprofile` and signs `Bark.app` (whose single `CFBundleExecutable`,
   `Contents/MacOS/Bark`, runs both the launcher and Rune/Chromium so macOS AMFI honors the profile) with
   `keychain-access-groups: ["S6GNBR7Z39.dev.bark.browser.webauthn"]`.
-- **iCloud Keychain / Apple Passwords passkeys** additionally require Apple's managed browser capability
-  `com.apple.developer.web-browser.public-key-credential` (checked at runtime by Chromium's
-  `device/fido/mac/icloud_keychain_sys.mm` and by macOS for WebKit). Once Apple grants it on `dev.bark.browser`
-  and `apps/shell/macos/Bark.provisionprofile` is regenerated, `scripts/pack-rune.sh` detects the capability in
-  the profile and adds the entitlement automatically.
+- **iCloud Keychain / Apple Passwords passkeys** do not work yet. They need both of these:
+    - Apple's managed capability `com.apple.developer.web-browser.public-key-credential`, which Chromium
+      (`device/fido/mac/icloud_keychain_sys.mm`) looks for in the running app
+      ([how to get it](releasing.md#apples-browser-passkey-capability)).
+    - A CEF built with the `ConfigureNSWindow` change in `passkeys.patch`. Chrome gives its iCloud Keychain
+      authenticator the window of the page's `views::Widget`, and leaves the authenticator out when there is
+      none, as in Bark's AppKit window. The patch gives it the window the page is in. It takes effect when the
+      framework is rebuilt.
 
 `bun run dev --smoke` checks that a local passkey request on `localhost` opens and aborts cleanly.
 A visible run (`--visible`) also offers the phone (`hybrid`) transport. Discovery can leave a Chromium
