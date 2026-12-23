@@ -250,6 +250,21 @@ describe("an engine on another branch", () => {
 		const engine = (log: string) => statuses(landedAt(1739000, { "159.0.8154.13": log }), BETA)
 		expect(engine(revert(1739001))).toEqual(["in the engine"])
 		expect(engine(revert(1739000))).toEqual(["missing"])
+		const picked = (body: string) =>
+			commit(
+				"d".repeat(40),
+				"2026-11-18T14:58:27-08:00",
+				`[M159] Revert "Fix it"\n\n${body}\n\n(cherry picked from commit ${"e".repeat(40)})\n\nBug: 111\n${BRANCHED}\n`,
+			)
+		// As e477470b does: the only revision it gives is that of what it takes out.
+		const says = `This reverts commit ${"b".repeat(40)}.`
+		const only = (position: number) =>
+			picked(`${says}\n\n> Fix it\n> Cr-Commit-Position: refs/heads/main@{#${position}}`)
+		expect(engine(only(1739000))).toEqual(["missing"])
+		// As 893e6fbb does: it gives its own alone. It may have taken the fix out, unless it is the fix.
+		const alone = picked(`> ${says}\n>\n> Cr-Commit-Position: refs/heads/main@{#1760000}`)
+		expect(engine(alone)).toEqual(["missing"])
+		expect(statuses(landedAt(1760000, { "159.0.8154.13": alone }), BETA)).toEqual(["in the engine"])
 	})
 
 	it("takes a reland for its own landing on main, not for the first one it quotes", () => {
