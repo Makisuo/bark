@@ -1,6 +1,7 @@
 # Chrome extensions
 
-Install once from the Chrome Web Store in Settings → Extensions → Chrome. Bark owns the
+Install once from the Chrome Web Store in Settings → Extensions → Chrome, or with the store's own
+"Add to Chrome" button in a Chromium tab. Bark owns the
 profile’s installed list and supplies packages to each runtime. On macOS 15.4 and later, Bark also runs **Dark
 Reader** and **uBlock Origin Lite** on WebKit pages of persistent profiles, including WebKit-only builds.
 Settings shows each installed package and its availability in every engine. The address bar,
@@ -98,6 +99,21 @@ answers itself (`on_file_dialog`). The shell asks with `op: "extensions"` and on
   talk to an extension know it by. The store's signatures (`_metadata/`) are left out, as Chrome
   refuses them in an unpacked folder. Settings installs by id or store address; the Arc import installs
   Arc's store extensions this way.
+- **The store's "Add to Chrome" button.** Once Chrome's part of the button has run, its installer
+  downloads the package from the update service through the download manager, from the store's tab, and
+  installs the file once it is whole. CEF hands that download to Bark as any other, and Chrome's install
+  would keep the extension out of Bark's list, so Bark cancels it (`webStoreInstallOf` in
+  `content/extension-packages.ts`) and installs the extension the store page is about as Settings does,
+  asking first, into the profile of the tab: a Private profile's goes in `Private Extensions/<id>/`. It is
+  never in Downloads, and a failure is told in a message, as the store page has nothing of Bark's to show
+  it. Chrome asks its own question first, then Bark its own. Chrome's installer is told its download was
+  cancelled, whatever the person answers, and the store page leaves its button busy until it is reloaded.
+  A click for an extension Bark already has, or is still asking about, does nothing more. Only a download
+  Chrome's installer asked for counts, which the host tells by its request's referrer: the store, which no
+  other site's page can name (`asks_to_install` in `native/chromium/src/downloads.rs`). The tab's address
+  is not enough, as another site can start a download and then send its tab to the store. A link to the
+  update service, anywhere, downloads a `.crx` file, and so does the button in a window the store's page
+  was opened in as a popup.
 - **Starting.** Chrome remembers what it loaded. As a profile starts, the shell loads any folder in
   its `Extensions` that Chrome lost, and the lender's for the Private profile.
 - **Listing and removing.** Bark reads names and versions from validated package folders.
@@ -194,9 +210,9 @@ In a dev run of the Rune app (CEF 158.0.7):
   an extension that scripts the page or reads its contents through `activeTab` alone is refused, unless
   it has host permission for the site.
 - **What Chrome draws.** Badges, `action.setIcon`, `action.setPopup` (the manifest's popup is shown),
-  `contextMenus` items, the side panel (`chrome.sidePanel`), install prompts from the Web Store's own
-  "Add to Chrome" button and Chrome's extension error log. Bark lists no menu items, no side panels and no
-  logs for Chromium.
+  `contextMenus` items, the side panel (`chrome.sidePanel`), Chrome's own install prompt for the Web
+  Store's "Add to Chrome" button and Chrome's extension error log. Bark lists no menu items, no side
+  panels and no logs for Chromium.
 - **`tabs.query` outside a popup.** A service worker that queries tabs sees only the keeper's hidden
   page; tab events never fire for Bark's tabs. Extensions that track tabs from their worker (tab
   managers, session savers) do not work.

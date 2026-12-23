@@ -255,6 +255,60 @@ it("closes the last open pinned tab to no tab, rather than waking one closed bef
 		}),
 	))
 
+it("closes the last Today tab to no tab, rather than opening a pinned tab that was closed", () =>
+	withBrowserPlay((_, browser) =>
+		Effect.gen(function* () {
+			const pins = ["https://first.example/", "https://second.example/"].map((url) =>
+				browser.openTab(url, true, "Pinned"),
+			)
+			yield* publish
+			const tab = (id: (typeof pins)[number]) => browser.state().tabs.find((each) => each.id === id)
+			for (const id of pins) browser.run({ _tag: "CloseTab", id })
+			yield* publishUntil("both pins closed", () => pins.every((id) => tab(id)?.asleep === true))
+			for (const { id } of browser.state().tabs.filter((each) => each.zone === "Today"))
+				browser.run({ _tag: "CloseTab", id })
+			const last = browser.openTab("https://today.example/", true, "Today")
+			yield* publishUntil(
+				"one Today tab",
+				() => browser.state().tabs.filter((each) => each.zone === "Today").length === 1,
+			)
+			expect(browser.activeTabId()).toBe(last)
+
+			browser.runUserAction("CloseTab", "Ui")
+			yield* publishUntil("the last tab closed", () => tab(last) === undefined)
+			expect(browser.activeTabId()).toBeNull()
+			for (const id of pins) expect(tab(id)).toMatchObject({ zone: "Pinned", asleep: true })
+		}),
+	))
+
+it("closes the last Today tab to the open pinned tab used before it", () =>
+	withBrowserPlay((_, browser) =>
+		Effect.gen(function* () {
+			const used = browser.openTab("https://used.example/", true, "Pinned")
+			const lowest = browser.openTab("https://lowest.example/", true, "Pinned")
+			yield* TestClock.adjust("1 second")
+			browser.run({ _tag: "SelectTab", id: used })
+			yield* TestClock.adjust("1 second")
+			for (const { id } of browser.state().tabs.filter((each) => each.zone === "Today"))
+				browser.run({ _tag: "CloseTab", id })
+			const last = browser.openTab("https://today.example/", true, "Today")
+			yield* publishUntil(
+				"one Today tab",
+				() => browser.state().tabs.filter((each) => each.zone === "Today").length === 1,
+			)
+			expect(
+				browser
+					.state()
+					.tabs.filter((each) => each.zone === "Pinned")
+					.at(-1)?.id,
+			).toBe(lowest)
+
+			browser.run({ _tag: "CloseTab", id: last })
+			yield* publishUntil("the last tab closed", () => browser.activeTabId() !== last)
+			expect(browser.activeTabId()).toBe(used)
+		}),
+	))
+
 it("keeps a background pinned tab that moved away and archives one on its page", () =>
 	withBrowserPlay(({ app }, browser) =>
 		Effect.gen(function* () {

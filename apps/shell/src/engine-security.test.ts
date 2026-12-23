@@ -197,6 +197,9 @@ describe("an engine on another branch", () => {
 			`Revert "[M159] Fix it"\n\nThis reverts commit ${"c".repeat(40)}.\n\nBug: 999\n${BRANCHED}\n`,
 		)
 		expect(engine(revert + pick)).toEqual(["missing"])
+		// Main's own revert, picked into the branch, names main's commit and not the branch's pick of it.
+		const picked = quoting("e", '[M159] Revert "Fix it"', `This reverts commit ${"b".repeat(40)}.`)
+		expect(engine(picked + pick)).toEqual(["missing"])
 	})
 
 	/** Bug 111 fixed in a 158 post by a commit for each of `positions`; the engine's log merges `merged`. */

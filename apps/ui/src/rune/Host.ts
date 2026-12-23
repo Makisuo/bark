@@ -440,6 +440,8 @@ export const runeHost = (
 	let whole = false
 	const commit = () => {
 		const state = browser()
+		const view = surface?.view?.()
+		const littlePopup = view === "little-menu" || view === "little-prompt"
 		if (surface && !Equal.equals(anchor, state?.overlay ?? null)) {
 			anchor = state?.overlay ?? null
 			refresh()
@@ -615,7 +617,12 @@ export const runeHost = (
 				tabLists.add(node)
 				if (glide !== undefined) Object.assign(item.attrs, { glide: String(glide) })
 			} else tabLists.delete(node)
-			if (
+			// Little Arc mounts the card directly. Its root supplies the same colour
+			// roles as the main overlay, with no fill behind the card.
+			if (littlePopup && node === root) {
+				const { fill: _, ...palette } = paint
+				Object.assign(item.attrs, palette, { class: NativeClass.overlay })
+			} else if (
 				node.has(NativeClass.app) ||
 				node.has(NativeClass.littleArc) ||
 				node.has(NativeClass.modWindow) ||
@@ -631,7 +638,7 @@ export const runeHost = (
 			if (surface && !node.widget) {
 				const size = surface.size()
 				if (node.has(NativeClass.splitDropCard)) splitCard = node
-				panelStyle(node, item.attrs, size, state, surface.view?.(), splitPointer)
+				panelStyle(node, item.attrs, size, state, view, splitPointer)
 			}
 			// A select is named for its setting and says its choice as its value, whatever its
 			// recipe draws from: the name a reader hears is this module's to give.
@@ -654,6 +661,7 @@ export const runeHost = (
 		if (nextDerived !== syncedDerived) {
 			syncedDerived = nextDerived
 			Object.assign(paint, evaluateDerivedPalette(paint))
+			if (littlePopup) dirty.add(root)
 			for (const child of root.children) {
 				if (
 					child.has(NativeClass.app) ||

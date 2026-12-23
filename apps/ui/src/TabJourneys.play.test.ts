@@ -5,7 +5,7 @@ import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { expect, it } from "vitest"
 import { FOLDER_DRAG } from "./app/def.ts"
-import { PALETTE_EXIT_MS } from "./overlay-exit.ts"
+import { MENU_EXIT_MS, PALETTE_EXIT_MS } from "./overlay-exit.ts"
 import { TAB_DRAG } from "./SplitDrop.ts"
 import { publish, publishUntil, withBrowserPlay } from "./test-browser-play.ts"
 
@@ -342,4 +342,73 @@ it("restores a closed tab in its original slot only in the profile that closed i
 			yield* publish
 			expect(browser.activeTabId()).toBe(second)
 		}),
+	))
+
+it("opens Bark's website and its GitHub repository in new tabs from Help and the palette", () =>
+	withBrowserPlay(
+		({ play }, browser) =>
+			Effect.gen(function* () {
+				const opened = () => {
+					const { tabs, activeTabId } = browser.state()
+					return { count: tabs.length, url: tabs.find((tab) => tab.id === activeTabId)?.url }
+				}
+				browser.openTab("https://first.example/", true, "Today")
+				yield* publish
+				const before = opened().count
+				const choose = (name: string) =>
+					Effect.gen(function* () {
+						browser.run({ _tag: "ShowAppMenu", menu: "Help", x: 40, y: 30 })
+						yield* publish
+						yield* play.click(HtmlLocator.role("menuitem", { name }))
+						yield* publish
+						yield* TestClock.adjust(MENU_EXIT_MS)
+					})
+				yield* choose("Bark Website")
+				expect(opened()).toEqual({ count: before + 1, url: "https://barkbrowser.com" })
+				// Over Settings too, which makes way for the page.
+				browser.runUserAction("ShowSettings", "Ui")
+				yield* publish
+				yield* choose("Bark on GitHub")
+				expect(browser.state().overlay).toBeNull()
+				expect(opened()).toEqual({ count: before + 2, url: "https://github.com/Makisuo/bark" })
+
+				// Someone who never opens the menus finds them by typing.
+				const pick = (text: string, name: RegExp) =>
+					Effect.gen(function* () {
+						browser.runUserAction("NewTab", "Ui")
+						yield* publish
+						yield* play.type(HtmlLocator.role("combobox", { name: "Search or enter URL" }), text)
+						yield* play.click(HtmlLocator.role("option", { name }))
+						yield* publish
+						yield* TestClock.adjust(PALETTE_EXIT_MS)
+					})
+				yield* pick("website", /Bark Website/)
+				expect(opened()).toEqual({ count: before + 3, url: "https://barkbrowser.com" })
+				yield* pick("github", /Bark on GitHub/)
+				expect(opened()).toEqual({ count: before + 4, url: "https://github.com/Makisuo/bark" })
+
+				// A report being written is kept, and so is the page it is about: the new tab opens behind.
+				const front = browser.activeTabId()
+				const title = HtmlLocator.role("textbox", { name: "Title" })
+				browser.runUserAction("SendFeedback", "Ui")
+				yield* publish
+				yield* play.type(title, "Crash on launch")
+				yield* choose("Bark Website")
+				yield* play.expect(title).toHaveValue("Crash on launch")
+				expect(browser.activeTabId()).toBe(front)
+				expect(browser.state().tabs).toHaveLength(before + 5)
+				browser.runUserAction("SendFeedback", "Ui")
+				yield* publish
+
+				// The welcome goes on too.
+				browser.runUserAction("ShowOnboarding", "Ui")
+				yield* publish
+				browser.runUserAction("OpenSourceCode", "Menu")
+				yield* publish
+				expect(browser.state().overlay?._tag).toBe("Intro")
+				expect(browser.activeTabId()).toBe(front)
+				expect(browser.state().tabs).toHaveLength(before + 6)
+			}),
+		"Memory",
+		{ desktop: { drawsMenus: true } },
 	))

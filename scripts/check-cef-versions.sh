@@ -63,6 +63,8 @@ CHROMIUM_BUILD=$(cut -d. -f3 <<<"$CHROMIUM")
 	fail "chromium/cef-build.json: cefBranch $BRANCH does not match Chromium $CHROMIUM (branch $CHROMIUM_BUILD)"
 [[ -z $CHROMIUM_CHECKOUT || $(cut -d. -f3 <<<"$CHROMIUM_CHECKOUT") == "$BRANCH" ]] ||
 	fail "chromium/cef-build.json: chromiumCheckout $CHROMIUM_CHECKOUT is not on cefBranch $BRANCH"
+[[ -z $CHROMIUM_CHECKOUT || $CHROMIUM_CHECKOUT == "$CHROMIUM" ]] ||
+	fail "chromium/cef-build.json: the packaged CEF is Chromium $CHROMIUM, not chromiumCheckout $CHROMIUM_CHECKOUT: build and package it"
 if [[ $CRATE_CEF != "$CEF" ]]; then
 	[[ $CRATE_API =~ ^[0-9]+$ && $CRATE_API_HASH =~ ^[0-9a-f]{40}$ ]] ||
 		fail "chromium/cef-build.json: a crate of another CEF ($CRATE_CEF) needs crate.api and crate.apiHash"

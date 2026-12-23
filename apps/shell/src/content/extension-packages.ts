@@ -1,6 +1,8 @@
 /** Bark owns package identity, installation and removal. Runtime availability is per page engine. */
 import {
+	type Download,
 	ExtensionInstallFailed,
+	type Page,
 	type SessionHandlers,
 	type ExtensionRuntime,
 	type ExtensionPackage,
@@ -22,10 +24,48 @@ const storeVersion = "160.0.8195.82"
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
 
+/** The Web Store's update service, which answers with a package or sends it on to one. */
+const updateService = "https://clients2.google.com/service/update2/crx"
+
 /** The Web Store's address of a package, for the Chrome version Bark's is. */
 const packageUrl = (id: string, chromeVersion: string) =>
-	"https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx2,crx3" +
+	`${updateService}?response=redirect&acceptformat=crx2,crx3` +
 	`&prodversion=${chromeVersion}&x=${encodeURIComponent(`id=${id}&uc`)}`
+
+/**
+ * The extension the Web Store's "Add to Chrome" button asked for, when `download` is Chrome's installer
+ * fetching it, or `undefined` for any other download.
+ *
+ * Chrome's installer (`WebstoreInstaller`) downloads the package from the update service through the
+ * download manager, from the store's tab, and installs the file once it is whole. CEF hands that download to
+ * Bark as any other, and Chrome's own install would keep the extension out of Bark's catalog, so Bark
+ * cancels it and installs the extension itself. Only a download the engine says Chrome's installer asked for
+ * counts (`installer`), never one a page started: the tab's address alone proves nothing, as another site can
+ * start one and send its tab to the store before it is heard of. A link to the update service downloads a
+ * `.crx` file, as it does in Chrome.
+ *
+ * The installer fetches an extension's shared modules (`import` in its manifest) before the extension, each
+ * by its own id. The page names the extension the person asked for, so that is the one installed; on a store
+ * page that names none, it is the one Chrome's installer was asked for, which is what Chrome would have
+ * installed. The page is the tab's as the download starts: one that left the store meanwhile downloads a
+ * file. Either way Bark asks first, with what the signed package asks for (`approveInstall`).
+ */
+export const webStoreInstallOf = (download: {
+	readonly originalUrl: Download["originalUrl"]
+	readonly installer: Download["installer"]
+	readonly page: Pick<Page, "url" | "isDestroyed"> | undefined
+}) => {
+	if (!download.installer) return undefined
+	const url = URL.parse(download.originalUrl)
+	if (url === null || `${url.origin}${url.pathname}` !== updateService) return undefined
+	const requested = new URLSearchParams(url.searchParams.get("x") ?? "").get("id")
+	if (requested === null || !packageId(requested)) return undefined
+	const page = download.page
+	const store = page === undefined || page.isDestroyed() ? null : URL.parse(page.url())
+	if (store?.protocol !== "https:" || store.hostname !== "chromewebstore.google.com") return undefined
+	// An extension's page is `/detail/<name>/<id>`.
+	return /^\/detail\/(?:[^/]+\/)?([a-p]{32})(?:\/|$)/.exec(store.pathname)?.[1] ?? requested
+}
 
 // BOUNDARY: a file of the extension's, or `undefined` when it has none there.
 const readText = (path: string) => {

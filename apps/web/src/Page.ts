@@ -2,18 +2,55 @@
  * The hero is prerendered with the photographed window. Its interactive replacement
  * loads separately, leaving the theme swatches usable even if it never loads.
  */
-import { Command, Component, Head, UiSchema } from "@effect/ui"
+import { Command, Component, UiSchema } from "@effect/ui"
 import { Html, HtmlHead } from "@effect/ui/html"
 import { Effect, Layer, Match, Schema } from "effect"
 import { macDownloads } from "./downloads.ts"
 import { type Glyph, Icon, Mark } from "./Icon.ts"
 import { ASSET_NAMES, releasePath, RELEASES_PATH, SITE_URL } from "./release.ts"
 import { stable } from "./releases.json"
-import { Footer, GitHubLink, siteIcons } from "./Site.ts"
+import { Footer, GitHubLink, pageHead, SHARE_IMAGE, SOURCE_URL } from "./Site.ts"
 import { AskShot, StopShot, TabsShot, ThemeName, THEMES, windowUrl, WindowShot } from "./Shots.ts"
 
+/** "Bark" alone is many things, so the title has the name people search for. */
+const TITLE = "Bark Browser · For you and your agents"
 const DESCRIPTION =
 	"Bark is an Arc-style browser for Mac with agent control built in. Agents work in tabs of their own, signed in as you, while you carry on in yours."
+
+/**
+ * The site and the app as schema.org has them, for search engines: the names people look for Bark by, and
+ * what it is, runs on and costs. It says only what the page or the releases do.
+ */
+const ABOUT_BARK = {
+	"@context": "https://schema.org",
+	"@graph": [
+		{
+			"@type": "WebSite",
+			"@id": `${SITE_URL}#website`,
+			name: "Bark",
+			alternateName: ["Bark Browser", "barkbrowser.com"],
+			url: SITE_URL,
+		},
+		{
+			"@type": "SoftwareApplication",
+			"@id": `${SITE_URL}#app`,
+			name: "Bark",
+			alternateName: "Bark Browser",
+			description: DESCRIPTION,
+			url: SITE_URL,
+			image: SHARE_IMAGE,
+			applicationCategory: "BrowserApplication",
+			operatingSystem: "macOS 13 or later",
+			processorRequirements: "Apple silicon",
+			softwareVersion: stable,
+			releaseNotes: `${SITE_URL}${releasePath(stable)}`,
+			downloadUrl: macDownloads(ASSET_NAMES).primary.href,
+			license: `${SOURCE_URL}/blob/main/LICENSE`,
+			sameAs: SOURCE_URL,
+			offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+		},
+	],
+}
 
 /** What gives Claude Code Bark's tools, as Install Command Line Tool… offers it. */
 const CONNECT_COMMAND = "claude mcp add bark -- bark mcp"
@@ -418,7 +455,7 @@ const Browser = <M>(h: Html.H<M>) =>
 						h.p
 							.class("lead")
 							.children(
-								"A sidebar of tabs instead of a strip of them, and the habits that came with it. Built on Chromium, so the web works.",
+								"A sidebar of tabs instead of a strip of them, and the habits that came with it. Built on Chromium, so the web works. Ad and tracker blocking is on from the start, with EasyList and EasyPrivacy.",
 							),
 					),
 				h.div.class("glassworks").children(
@@ -493,20 +530,8 @@ const PageNoDeps = PageDef.make({
 		CompletedWaitBeforeReset: ($) => $.evolve({ copy: "Idle" }),
 	},
 	head: () => [
-		Head.title("Bark · A browser for you and your agents"),
-		HtmlHead.lang("en"),
-		HtmlHead.meta({ name: "description", content: DESCRIPTION }),
-		HtmlHead.meta({ property: "og:title", content: "Bark · A browser for you and your agents" }),
-		HtmlHead.meta({ property: "og:description", content: DESCRIPTION }),
-		HtmlHead.meta({ property: "og:type", content: "website" }),
-		HtmlHead.meta({ property: "og:url", content: SITE_URL }),
-		// The hero, as a link to the page is pictured where it is shared (`public/og.jpg`).
-		HtmlHead.meta({ property: "og:image", content: `${SITE_URL}og.jpg` }),
-		HtmlHead.meta({ property: "og:image:width", content: "1200" }),
-		HtmlHead.meta({ property: "og:image:height", content: "630" }),
-		HtmlHead.meta({ name: "twitter:card", content: "summary_large_image" }),
-		HtmlHead.link({ rel: "canonical", href: SITE_URL }),
-		...siteIcons(),
+		...pageHead({ title: TITLE, description: DESCRIPTION, url: SITE_URL }),
+		HtmlHead.jsonLd(ABOUT_BARK),
 		// The window the hero opens on, asked for before the page's own markup is read.
 		HtmlHead.link({
 			key: "window-light",

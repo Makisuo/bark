@@ -100,6 +100,8 @@ interface ProfileRegistryHooks {
 		source?: EngineName,
 	) => void
 	readonly approveExtensionInstall?: (request: ExtensionInstallRequest) => Effect.Effect<boolean>
+	/** The Web Store's button in a page of `owner`'s asked for the extension `id`. */
+	readonly installExtensionFromStore?: (owner: Profile, id: string) => void
 	readonly extensionPopupOpened?: (
 		session: Session,
 		popup: ExtensionPopup,
@@ -141,6 +143,7 @@ interface MutableProfileHooks {
 	removeExtensionTab: (page: Page) => void
 	createExtensionWindow: (owner: Profile, urls: ReadonlyArray<string>, source?: EngineName) => void
 	approveExtensionInstall: (request: ExtensionInstallRequest) => Effect.Effect<boolean>
+	installExtensionFromStore: (owner: Profile, id: string) => void
 	extensionPopupOpened: (
 		session: Session,
 		popup: ExtensionPopup,
@@ -316,6 +319,7 @@ export class ProfileRegistry extends Context.Service<ProfileRegistry>()("bark/br
 			removeExtensionTab: () => {},
 			createExtensionWindow: () => {},
 			approveExtensionInstall: () => Effect.succeed(false),
+			installExtensionFromStore: () => {},
 			extensionPopupOpened: () => {},
 			extensionsChanged: () => {},
 			sidePanelRequest: () => {},
@@ -343,6 +347,7 @@ export class ProfileRegistry extends Context.Service<ProfileRegistry>()("bark/br
 			"removeExtensionTab",
 			"createExtensionWindow",
 			"approveExtensionInstall",
+			"installExtensionFromStore",
 			"extensionPopupOpened",
 			"extensionsChanged",
 			"sidePanelRequest",
@@ -371,6 +376,8 @@ export class ProfileRegistry extends Context.Service<ProfileRegistry>()("bark/br
 			if (next.removeExtensionTab) hooks.removeExtensionTab = next.removeExtensionTab
 			if (next.createExtensionWindow) hooks.createExtensionWindow = next.createExtensionWindow
 			if (next.approveExtensionInstall) hooks.approveExtensionInstall = next.approveExtensionInstall
+			if (next.installExtensionFromStore)
+				hooks.installExtensionFromStore = next.installExtensionFromStore
 			if (next.extensionPopupOpened) hooks.extensionPopupOpened = next.extensionPopupOpened
 			if (next.extensionsChanged) hooks.extensionsChanged = next.extensionsChanged
 			if (next.sidePanelRequest) hooks.sidePanelRequest = next.sidePanelRequest
@@ -459,6 +466,7 @@ export class ProfileRegistry extends Context.Service<ProfileRegistry>()("bark/br
 							removeTab: (page) => hooks.removeExtensionTab(page),
 							createWindow: (urls, source) => hooks.createExtensionWindow(owner, urls, source),
 							approveInstall: (request) => hooks.approveExtensionInstall(request),
+							requestInstall: (extension) => hooks.installExtensionFromStore(owner, extension),
 						},
 					},
 				)

@@ -2,7 +2,7 @@
  * Chrome extensions, Bark mods, Boosts, and live folders: owns `makeBoostPages`, `makeLiveFolderSync`,
  * extension pinning/install/approval/activation, and mod page context menus.
  */
-import type { ExtensionAction, ExtensionInstallRequest, PageMenu } from "@bark/engine"
+import type { ExtensionAction, ExtensionInstallFailed, ExtensionInstallRequest, PageMenu } from "@bark/engine"
 import { Desktop } from "@bark/engine/desktop"
 import { installWarnings } from "@bark/engine/extension-manifest"
 import { boostFor, ExtensionInstall, modCommand, Overlay } from "@bark/protocol"
@@ -132,6 +132,10 @@ export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 
 			const toggleExtensionPinned = (id: string) => setExtensionPinned(id, !current().pinned.has(id))
 
+			/** What went wrong installing an extension, in words. */
+			const installFailure = ({ cause }: ExtensionInstallFailed) =>
+				cause instanceof Error ? cause.message : String(cause)
+
 			const installExtensionFromSettings = (id: string) => {
 				const owner = current()
 				if (
@@ -145,16 +149,42 @@ export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 					owner.session.extensions.install(id, { ask: true }).pipe(
 						Effect.match({
 							onSuccess: (): ExtensionInstall | null => null,
-							onFailure: ({ cause }): ExtensionInstall | null =>
-								ExtensionInstall.cases.Failed.make({
-									id,
-									message: cause instanceof Error ? cause.message : String(cause),
-								}),
+							onFailure: (error): ExtensionInstall | null =>
+								ExtensionInstall.cases.Failed.make({ id, message: installFailure(error) }),
 						}),
 						Effect.map((next) => {
 							owner.extensionInstall = next
 							if (!tearingDown()) publish()
 						}),
+					),
+				)
+			}
+
+			/**
+			 * The extensions each profile's Web Store button is installing, until Bark has asked and told any
+			 * failure: another click meanwhile does nothing.
+			 */
+			const installingFromStore = new WeakMap<Profile, Set<string>>()
+
+			/**
+			 * Installs what the Web Store's button asked for in a page of `owner`'s, asking first as Settings does.
+			 * Settings' own install state is left alone: a failure is told at once, as the store page that asked
+			 * has nothing of Bark's to show it.
+			 */
+			const installExtensionFromStore = (owner: Profile, id: string) => {
+				const installing = installingFromStore.get(owner) ?? new Set<string>()
+				if (installing.has(id) || owner.session.extensions.has(id)) return
+				installingFromStore.set(owner, installing.add(id))
+				void runFork(
+					owner.session.extensions.install(id, { ask: true }).pipe(
+						Effect.asVoid,
+						Effect.catch((error) =>
+							// A profile closed meanwhile, or the browser quitting, has nobody to tell.
+							tearingDown() || !profiles.includes(owner)
+								? Effect.void
+								: Effect.asVoid(notify("Could not add the extension", installFailure(error))),
+						),
+						Effect.ensuring(Effect.sync(() => installing.delete(id))),
 					),
 				)
 			}
@@ -292,6 +322,7 @@ export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 			profileRegistry.registerHooks({
 				onModsContentChanged: boostPages.updatePages,
 				approveExtensionInstall,
+				installExtensionFromStore,
 			})
 
 			return {

@@ -1,6 +1,15 @@
 import { TabId } from "@bark/protocol"
 import { describe, expect, it } from "vitest"
-import { atPin, historyGoingTo, pinIn, pinOf, pinOnPage, previousTab, samePage } from "./pinned-page.ts"
+import {
+	atPin,
+	historyGoingTo,
+	pinIn,
+	pinOf,
+	pinOnPage,
+	previousTab,
+	samePage,
+	tabAfterClosing,
+} from "./pinned-page.ts"
 
 const page = { url: "https://mail.example/inbox", title: "Inbox", favicon: "https://mail.example/icon.png" }
 
@@ -101,5 +110,38 @@ describe("previousTab", () => {
 		]
 		expect(previousTab(candidates, id("closing"))).toBe("used")
 		expect(previousTab([candidates[0]!, candidates[1]!], id("closing"))).toBe("never-shown")
+	})
+})
+
+describe("tabAfterClosing", () => {
+	const id = TabId.make
+	const pin = (name: string, awake: boolean, shownAt: number) => ({
+		id: id(name),
+		zone: "Pinned" as const,
+		awake,
+		shownAt,
+	})
+	const today = (name: string, shownAt: number) => ({
+		id: id(name),
+		zone: "Today" as const,
+		awake: false,
+		shownAt,
+	})
+	it("picks the Today tab at the closed one's place, or the one above it, whenever it was used", () => {
+		const candidates = [pin("open-pin", true, 90), today("a", 10), today("b", 50), today("c", 20)]
+		expect(tabAfterClosing(candidates, id("b"))).toBe("c")
+		expect(tabAfterClosing(candidates, id("c"))).toBe("b")
+	})
+	it("picks the open pinned tab used last once no Today tab is left", () => {
+		const candidates = [
+			pin("used", true, 30),
+			pin("open", true, 20),
+			pin("closed", false, 40),
+			today("last", 50),
+		]
+		expect(tabAfterClosing(candidates, id("last"))).toBe("used")
+	})
+	it("picks none when every pinned tab left is closed", () => {
+		expect(tabAfterClosing([pin("closed", false, 40), today("last", 50)], id("last"))).toBeNull()
 	})
 })

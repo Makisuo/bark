@@ -98,6 +98,8 @@ export const makeDownloads = (
 		const item: Download = {
 			page: event.page === undefined ? undefined : pageOf(event.page),
 			url: event.url,
+			originalUrl: event.original ?? event.url,
+			installer: event.installer === true,
 			suggestedName: fileName(event.name),
 			events: bus.stream,
 			saveTo: (to) => {

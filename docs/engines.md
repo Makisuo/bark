@@ -66,6 +66,12 @@ Chromium. Native child window placement, stacking and focus live in
 [bark-desktop](../apps/shell/native/desktop/src/lib.rs). Both Rune and Chromium use that
 library without importing each other's window implementations.
 
+On X11 and XWayland, Rune uses the SHAPE extension to limit each popup window to the
+panels it draws. An input-only window underneath catches outside clicks so dismissing a
+menu leaves the page untouched. SHAPE clips pixels without blending them, so translucent
+backdrops and outer shadows are omitted. To check stacking, capture the whole X display
+under Xvfb; a single Rune surface capture cannot show the page behind it.
+
 ## Ownership
 
 - Bark owns tabs, profiles, permissions, window roles and shortcut behavior. It uses

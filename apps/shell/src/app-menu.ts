@@ -300,6 +300,9 @@ export const appMenuOf = (state: BrowserState): ReadonlyArray<NativeMenu> => {
 				separator,
 				...item("ShowOnboarding"),
 				...item("PlayIntro"),
+				separator,
+				...item("OpenWebsite"),
+				...item("OpenSourceCode"),
 			],
 		},
 	]

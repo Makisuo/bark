@@ -12,11 +12,11 @@
  * shorter retention; the section "Where it goes" says it is not settled.
  * TODO(owner): a private address for deletion requests, if GitHub issues should not be the only one.
  */
-import { Head, type View } from "@effect/ui"
-import { Html, HtmlHead } from "@effect/ui/html"
+import type { View } from "@effect/ui"
+import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { ISSUES_URL, PRIVACY_PATH, RELEASES_URL, SITE_URL } from "./release.ts"
-import { Footer, SiteNav, HOME_PATH, siteIcons } from "./Site.ts"
+import { Footer, SiteNav, HOME_PATH, pageHead } from "./Site.ts"
 
 const TITLE = "Privacy · Bark"
 const DESCRIPTION =
@@ -226,20 +226,6 @@ const Policy = <M>(h: Html.H<M>) =>
 export const Privacy = PrivacyDef.make({
 	init: () => ({}),
 	update: {},
-	head: () => [
-		Head.title(TITLE),
-		HtmlHead.lang("en"),
-		HtmlHead.meta({ name: "description", content: DESCRIPTION }),
-		HtmlHead.meta({ property: "og:title", content: TITLE }),
-		HtmlHead.meta({ property: "og:description", content: DESCRIPTION }),
-		HtmlHead.meta({ property: "og:type", content: "website" }),
-		HtmlHead.meta({ property: "og:url", content: `${SITE_URL}${PRIVACY_PATH}` }),
-		HtmlHead.meta({ property: "og:image", content: `${SITE_URL}og.jpg` }),
-		HtmlHead.meta({ property: "og:image:width", content: "1200" }),
-		HtmlHead.meta({ property: "og:image:height", content: "630" }),
-		HtmlHead.meta({ name: "twitter:card", content: "summary_large_image" }),
-		HtmlHead.link({ rel: "canonical", href: `${SITE_URL}${PRIVACY_PATH}` }),
-		...siteIcons(),
-	],
+	head: () => pageHead({ title: TITLE, description: DESCRIPTION, url: `${SITE_URL}${PRIVACY_PATH}` }),
 	view: (h) => h.div.class("site").children(SiteNav(h), h.main.children(Policy(h)), Footer(h, HOME_PATH)),
 })

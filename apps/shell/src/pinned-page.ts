@@ -3,6 +3,7 @@
  * when it is closed, and what its row shows while it is somewhere else. Pure, so it is tested without the
  * browser.
  */
+import { withoutTab } from "@bark/browser-state/tabs"
 import type { TabId, TabZone } from "@bark/protocol"
 import type { History } from "./browser-model.ts"
 
@@ -88,7 +89,7 @@ export const historyGoingTo = (history: History | null, url: string, title: stri
 	return { entries, index: entries.length - 1 }
 }
 
-/** A tab that could be shown in place of one closed and kept pinned. */
+/** A tab that could be shown in place of one that closes. */
 export interface Candidate {
 	readonly id: TabId
 	readonly zone: TabZone
@@ -111,4 +112,15 @@ export const previousTab = (candidates: ReadonlyArray<Candidate>, closing: TabId
 		if (best === undefined || (each.shownAt ?? -1) > (best.shownAt ?? -1)) best = each
 	}
 	return best?.id
+}
+
+/**
+ * The tab shown when the open tab is closed and taken out of the sidebar: the Today tab at its place, or the
+ * one above it. With no Today tab there it is the tab used before (`previousTab`), so closing the last Today
+ * tab does not open a Favorite or Pinned tab that was closed. `null` when nothing is left open.
+ */
+export const tabAfterClosing = (candidates: ReadonlyArray<Candidate>, closing: TabId): TabId | null => {
+	const beside = withoutTab(candidates, closing, closing).activeTabId
+	const isToday = candidates.some((each) => each.id === beside && each.zone === "Today")
+	return isToday ? beside : (previousTab(candidates, closing) ?? null)
 }

@@ -149,6 +149,8 @@ removed Pinned tab still pinned to its page.
   Favorite or Pinned tab that was closed is passed over), not the one next to it; with none left, no tab
   shows. ⌘W, Close Tab in its menu and a middle click do the same, and so does ⌘W on a Favorite. Only
   tabs that were on screen count as used: one opened in the background and never shown is passed over.
+- **Closing the last Today tab** does not open a Favorite or Pinned tab that was closed either: the open one
+  used last shows, or, with none open, no tab.
 - **Archive.** On any other Pinned tab (in the background on its pinned page, loaded or not) the button is
   an **✕** ("Archive This Tab"): the tab goes to the [Archive](archive.md), out of Pinned.
 - **Unpinning** stays its own act, as in Arc: **Unpin Tab** in its menu, ⌘D, or dragging it out of Pinned.

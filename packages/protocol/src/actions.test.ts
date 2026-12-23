@@ -159,6 +159,8 @@ describe("actionAvailable", () => {
 				"ShowOnboarding",
 				"ShowShortcuts",
 				"SendFeedback",
+				"OpenWebsite",
+				"OpenSourceCode",
 				"ShowSettings",
 				"ClearBrowsingData",
 				"ClearCache",

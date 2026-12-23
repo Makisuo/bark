@@ -10,7 +10,14 @@
  * downloads it when it is newer than the running version, checks its code signature against the running
  * app's, and installs it when Bark quits.
  */
-import { type UpdatedCard, type UpdatedCardRow, updateBusy, type UpdateState } from "@bark/protocol"
+import {
+	SOURCE_URL,
+	type UpdatedCard,
+	type UpdatedCardRow,
+	updateBusy,
+	type UpdateState,
+	WEBSITE_URL,
+} from "@bark/protocol"
 import { Match, Schema } from "effect"
 
 /** Where Bark's releases are published (`.github/workflows/release.yaml`). */
@@ -119,14 +126,11 @@ export const updatedCardOf = (
 		? null
 		: { version: prefs.updatedCard, rows: prefs.starAsked ? ["WhatsNew"] : ["WhatsNew", "Star"] }
 
-/** Bark's source, which Star on GitHub opens. */
-const REPOSITORY = "https://github.com/Makisuo/bark"
-
 /** Where a row of the card goes: the release's page on Bark's site, or Bark's repository. */
 export const updatedCardUrl = (row: UpdatedCardRow, version: string) =>
 	Match.value(row).pipe(
-		Match.when("WhatsNew", () => `https://barkbrowser.com/releases/${version}`),
-		Match.when("Star", () => REPOSITORY),
+		Match.when("WhatsNew", () => `${WEBSITE_URL}/releases/${version}`),
+		Match.when("Star", () => SOURCE_URL),
 		Match.exhaustive,
 	)
 

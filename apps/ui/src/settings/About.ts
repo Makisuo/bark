@@ -4,10 +4,12 @@ import {
 	BrowserState,
 	ShellCommand,
 	shortcutOf,
+	SOURCE_URL,
 	supports,
 	updateBusy,
 	type UpdateState,
 	UpdateStatus,
+	WEBSITE_URL,
 } from "@bark/protocol"
 import { Component, UiSchema } from "@effect/ui"
 import { Schema } from "effect"
@@ -51,10 +53,7 @@ export const AboutSettings = barkScreen({
 				$.run(
 					send(
 						ShellCommand.cases.OpenLittleArc.make({
-							input:
-								site === "Website"
-									? "https://barkbrowser.com"
-									: "https://github.com/Makisuo/bark",
+							input: site === "Website" ? WEBSITE_URL : SOURCE_URL,
 						}),
 					),
 				),
