@@ -994,6 +994,8 @@ mod tests {
         // Gone from Chromium: its CT log list comes with PKI metadata, which Bark now keeps current.
         assert!(!DISABLED_FEATURES.contains(&"CertificateTransparencyComponentUpdater"));
         assert!(!DISABLED_FEATURES.contains(&"Translate"));
+        // Chromium 160 always starts its processes from the helper apps CEF lays out.
+        assert!(!DISABLED_FEATURES.contains(&"AperitifHelpers"));
     }
 
     #[test]

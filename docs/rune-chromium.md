@@ -198,8 +198,8 @@ Of Chromium's memory policies, Bark has one so far:
   `fetch` or upload). Bark's own sleep (Memory Saver, [Settings](settings.md)) is what frees background tabs.
 - **Aperitif helpers: not yet.** Chrome's newer helper apps ("… Helper (Aperitif …)") link the framework at
   launch instead of loading it with `dlopen`, so its 12 MB `__DATA_CONST` stays clean and shared in every page,
-  GPU and utility process. CEF turns the feature off on purpose
-  (`chrome_main_delegate_cef.cc`): its helpers enter the sandbox through `libcef_sandbox` before loading the
+  GPU and utility process. Chromium 160 has no switch for them any more and starts its processes from the
+  helpers of the usual names, as CEF lays them out: CEF's helpers enter the sandbox through `libcef_sandbox` before loading the
   framework, and CEF builds no `libaperitif.dylib`. Turning it on in Bark takes a CEF build that ships
   `libaperitif.dylib` in the framework, a helper (`apps/shell/native/chromium/helper`) linked against it and
   the framework, helper apps of the Aperitif names with their install names rewritten, and a new signing pass:

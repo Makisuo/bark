@@ -98,7 +98,8 @@ stable anyway. A fix is in the engine when the post's build is on the engine's b
 when the post's build is on another branch, when every main revision of its commits there (a fix can take
 several, or be reverted and landed again) either landed before the engine's branch left main or was merged into
 the engine's tag; a fix with no main revision counts when a commit of the engine's tag names its bug. A merge
-counts by the main revision it was cherry-picked from, whatever bug it names, until the branch reverts it. A patch in
+counts by the main revision it was cherry-picked from, whatever bug it names, until the branch reverts it (a merge that names the post's own bug counts even when it
+was reverted since: read the branch's log when a revert names a Critical or High bug). A patch in
 `chromium/patches/series` counts too when it carries Chromium's commit
 with its `Bug:` line kept in the header. A fix outside `chromium/src` (V8, Skia, ANGLE, Dawn) is counted when
 the engine was tagged after the post, and is "not verifiable" before then. It compares fixes, not version
@@ -206,8 +207,7 @@ framework and its `Libraries/` are signed too, before the helpers.
 Chromium finds the helpers by the name of the executable that starts it (CEF's rule), which is why they are
 `Bark Helper`: Chromium takes a renderer's helper, and the GPU process's when SwiftShader may run,
 from that name by adding ` (Renderer)` or ` (GPU)`, and a path given to it instead would run every kind
-from one helper. `bark-chromium` turns off Chromium's `AperitifHelpers`, which would look for a further set
-(`Bark Helper (Aperitif …)`) that CEF does not lay out. Each helper enters Chromium's sandbox before it
+from one helper. Each helper enters Chromium's sandbox before it
 loads the framework (`libcef_sandbox.dylib`), and is `LSUIElement`, so none shows in the Dock. In Bark.app
 Chromium keeps its cookie key in the login keychain as "Bark Chromium Safe Storage". An item the signed app
 made it reads without asking, also after an update (the item trusts the Developer ID and `dev.bark.browser`'s

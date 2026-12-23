@@ -79,8 +79,8 @@ export interface Commit {
 	readonly bugs: ReadonlySet<string>
 	readonly mainPosition: number | undefined
 	readonly branchedFrom: number | undefined
-	/** A clean cherry-pick of a commit on main (never a revert, which quotes the original's revision too). */
-	readonly pick: boolean
+	/** The commit on main a clean cherry-pick is of (never a revert's, which quotes the original's revision too). */
+	readonly pickedFrom: string | undefined
 	/** The commits its message says it reverts. */
 	readonly reverts: ReadonlyArray<string>
 }
@@ -247,9 +247,9 @@ export const parseLog = (text: string): ReadonlyArray<Commit> =>
 				sha,
 				date: new Date(date),
 				bugs,
-				pick:
-					/^\(cherry picked from commit [0-9a-f]{40}\)$/m.test(body) &&
-					!/^(?:\[[^\]]*\]\s*)*Revert\b/i.test(body.trimStart()),
+				pickedFrom: /^(?:\[[^\]]*\]\s*)*Revert\b/i.test(body.trimStart())
+					? undefined
+					: /^\(cherry picked from commit ([0-9a-f]{40})\)$/m.exec(body)?.[1],
 				reverts: [...body.matchAll(/^This reverts commit ([0-9a-f]{40})/gm)].map((m) => m[1] ?? ""),
 				mainPosition: main === undefined ? undefined : Number(main),
 				branchedFrom: branched === undefined ? undefined : Number(branched),
@@ -349,7 +349,11 @@ const lacking = (
 ) => {
 	const merged = commits.filter((commit) => commit.bugs.has(bug))
 	const reverted = new Set(commits.flatMap((commit) => commit.reverts))
-	const picks = commits.filter((commit) => commit.pick && !reverted.has(commit.sha))
+	// A revert made on the branch names the pick; one picked from main names the commit the pick was made of.
+	const picks = commits.filter(
+		(commit) =>
+			commit.pickedFrom !== undefined && !reverted.has(commit.sha) && !reverted.has(commit.pickedFrom),
+	)
 	const quoted = new Set(
 		[...merged, ...picks].flatMap((commit) =>
 			commit.mainPosition === undefined ? [] : [commit.mainPosition],

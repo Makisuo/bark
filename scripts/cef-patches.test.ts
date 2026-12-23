@@ -347,6 +347,75 @@ done
 			}
 		})
 
+		it("puts a cef-fit patch on CEF's own checkout before automate-git reads it, and refuses a flag that would undo it", () => {
+			const { dir, patchesDir, manifestPath } = makeTempWorkspace()
+			try {
+				const cefRoot = join(dir, "cef-root")
+				const { src, cef } = initFakeCheckouts(cefRoot)
+				const git = (...args: ReadonlyArray<string>) =>
+					spawnSync("git", args, { encoding: "utf8" }).stdout.trim()
+				const own = join(cefRoot, "cef/cef")
+				git("clone", "-q", cef, own)
+				const cefCommit = git("-C", own, "rev-parse", "HEAD")
+				setManifestCommit(manifestPath, cefCommit)
+				// A checkout left at another commit, with an edit of an older patch, and its copy in Chromium's.
+				git(
+					"-C",
+					own,
+					"-c",
+					"user.name=T",
+					"-c",
+					"user.email=t@bark.invalid",
+					"commit",
+					"-qm",
+					"x",
+					"--allow-empty",
+				)
+				writeFileSync(join(own, "cef-a.txt"), "older\n")
+				writeFileSync(
+					join(patchesDir, "cef-fit-a.patch"),
+					readFileSync(join(patchesDir, "cef-a.patch"), "utf8"),
+				)
+				writeFileSync(join(patchesDir, "cef-series"), "cef-fit-a.patch\ncef-b.patch\n")
+				rmSync(join(patchesDir, "cef-a.patch"))
+
+				const { script, logFile } = makeMockAutomate(dir, cefRoot)
+				// What automate-git does with a CEF checkout it finds: copies it into Chromium's when it is not there.
+				writeFileSync(
+					script,
+					readFileSync(script, "utf8").replace(
+						"set -euo pipefail\n",
+						`set -euo pipefail\n[[ -d "${src}/cef" ]] || cp -R "${own}" "${src}/cef"\n`,
+					),
+				)
+				const build = (...flags: ReadonlyArray<string>) =>
+					spawnSync("zsh", [join(ROOT, "scripts/build-cef.sh"), ...flags], {
+						encoding: "utf8",
+						env: {
+							...process.env,
+							BARK_REPO_ROOT: dir,
+							BARK_CEF_ROOT: cefRoot,
+							BARK_CEF_AUTOMATE: script,
+						},
+					})
+
+				const forced = build("--force-update")
+				expect(forced.status).toBe(2)
+				expect(forced.stderr).toContain("--force-update undoes cef-fit-a.patch")
+				expect(existsSync(logFile)).toBe(false)
+
+				for (const _again of [1, 2]) {
+					const built = build()
+					expect(built.status, built.stderr).toBe(0)
+					expect(built.stdout).toContain("Already applied: cef-fit-a.patch")
+					for (const checkout of [own, cef])
+						expect(readFileSync(join(checkout, "cef-a.txt"), "utf8")).toBe("new-cef-a\n")
+				}
+			} finally {
+				rmSync(dir, { recursive: true, force: true })
+			}
+		})
+
 		it("packages a CEF newer than the crate only when it has the crate's API, and only of the manifest's Chromium", () => {
 			const { dir, manifestPath } = makeTempWorkspace()
 			try {

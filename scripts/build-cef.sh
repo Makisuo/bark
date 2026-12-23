@@ -22,6 +22,11 @@
 # successful build a provenance stamp (`bark-cef-provenance.json`) is written beside the built framework so
 # `scripts/package-cef.sh` refuses to package stale or uncompiled patch edits.
 #
+# A `cef-fit-*` patch of `cef-series` goes on first, to CEF's own checkout ($BARK_CEF_ROOT/cef/cef), before
+# automate-git copies it into Chromium's: it moves CEF's own patches to `chromiumCheckout` where they do not
+# fit it, and names that Chromium as the one CEF is for, so automate-git leaves its patches as they are.
+# --force-update and --force-clean would put CEF's own back, so with such a patch they are refused.
+#
 # Codecs: proprietary_codecs + ffmpeg_branding=Chrome add H.264 and AAC. FFmpeg is linked into the
 # framework, as in Chrome: is_component_ffmpeg (a separate libffmpeg.dylib) breaks CEF's build, whose V8
 # snapshot generator then cannot find the library. What LGPL asks of that, and the patents behind H.264 and
@@ -85,9 +90,10 @@ done
 APPLIED_PATCHES_SHA=$(bun "$CEF_PATCHES_HELPER" hash "$PATCH_SNAPSHOT")
 cef_series_output=$(bun "$CEF_PATCHES_HELPER" list "$PATCH_SNAPSHOT" cef-series)
 chromium_series_output=$(bun "$CEF_PATCHES_HELPER" list "$PATCH_SNAPSHOT" series)
-typeset -a CEF_PATCHES CHROMIUM_PATCHES
+typeset -a CEF_FIT_PATCHES CEF_PATCHES CHROMIUM_PATCHES
 CEF_PATCHES=(${(f)cef_series_output})
 CHROMIUM_PATCHES=(${(f)chromium_series_output})
+CEF_FIT_PATCHES=(${(M)CEF_PATCHES:#cef-fit-*})
 
 mkdir -p "$ROOT/cef"
 if [[ -z ${BARK_CEF_AUTOMATE:-} ]]; then
@@ -184,6 +190,24 @@ apply_patches() {
 	done
 }
 
+CEF_DIR=$ROOT/cef/cef
+if (( ${#CEF_FIT_PATCHES} > 0 )); then
+	for flag in "${SYNC_FLAGS[@]}"; do
+		if [[ $flag == --force-update || $flag == --force-clean ]]; then
+			echo "scripts/build-cef.sh: $flag undoes ${CEF_FIT_PATCHES[*]}: move $ROOT/cef/chromium away to sync afresh" >&2
+			exit 2
+		fi
+	done
+	[[ -d $CEF_DIR ]] || git clone https://github.com/chromiumembedded/cef.git "$CEF_DIR"
+	# automate-git makes src/cef again only when it moves CEF itself, which is done here before it looks.
+	if [[ $(git -C "$CEF_DIR" rev-parse HEAD) != "$CEF_COMMIT" ]]; then
+		git -C "$CEF_DIR" cat-file -e "$CEF_COMMIT^{commit}" 2>/dev/null || git -C "$CEF_DIR" fetch origin
+		rm -rf "$SRC/cef"
+	fi
+	git -C "$CEF_DIR" checkout --quiet --force "$CEF_COMMIT"
+	check_patches "$CEF_DIR" "${CEF_FIT_PATCHES[@]}"
+	apply_patches "$CEF_DIR" "${CEF_FIT_PATCHES[@]}"
+fi
 automate --no-build "${SYNC_FLAGS[@]}"
 ACTUAL_CEF_COMMIT=$(git -C "$SRC/cef" rev-parse HEAD)
 if [[ $ACTUAL_CEF_COMMIT != "$CEF_COMMIT" ]]; then

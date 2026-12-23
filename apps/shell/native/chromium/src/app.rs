@@ -145,10 +145,6 @@ pub(crate) const DISABLED_FEATURES: &[&str] = &[
     "MediaRouter",
     // Autofill's form-type queries to Google.
     "AutofillServerCommunication",
-    // `AperitifHelpers` would run Chromium's processes from helper apps of another set of names ("bark-rune
-    // Helper (Aperitif …)") than the ones CEF lays out and Bark.app has, which link the framework at launch
-    // rather than load it (docs/rune-chromium.md, "Memory").
-    "AperitifHelpers",
     // A hidden tab keeps its last frame in GPU memory for an instant switch back: about 21 MB for a
     // 1440×900 window on a Retina display, up to 59 MB for a full-screen 5K one. Chromium keeps five, and
     // ten when memory is plentiful; Bark keeps five (not yet measured in Bark: docs/rune-chromium.md,
