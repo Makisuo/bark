@@ -32,11 +32,10 @@ step() { print -P "%F{yellow}==>%f $1" }
 # A release ships an engine with every Critical and High security fix Chrome stable has shipped: Chromium fixes
 # security bugs only in its newest builds (apps/shell/scripts/engine-security.ts, docs/releasing.md "Engine security"). Its report
 # names each fix the CEF lacks and the build to move to. The Release workflow checks the branch it releases;
-# this says so before it starts. With BARK_ALLOW_OLD_ENGINE=1 (the default until Bark's CEF is rebuilt on a
-# Chromium with those fixes; the engine bump sets it to 0) it prints its report and ships anyway, and so does the
-# workflow (allow_old_engine), whose release notes then say so. 1, true and yes turn it on, in any case;
-# anything else (0, false, no) stops on a failure.
-BARK_ALLOW_OLD_ENGINE=${BARK_ALLOW_OLD_ENGINE:-1}
+# this says so before it starts. With BARK_ALLOW_OLD_ENGINE=1 it prints its report and ships anyway, and so does
+# the workflow (allow_old_engine), whose release notes then say so. 1, true and yes turn it on, in any case;
+# anything else (unset, 0, false, no) stops on a failure.
+BARK_ALLOW_OLD_ENGINE=${BARK_ALLOW_OLD_ENGINE:-0}
 allow_old_engine() { [[ ${BARK_ALLOW_OLD_ENGINE:l} == (1|true|yes) ]] }
 #   engine_check <what> [<commit>]: the engine and verified patches at <commit> (via BARK_ENGINE_REF),
 #   or in the working tree (what a dry run packs).

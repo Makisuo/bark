@@ -4,7 +4,9 @@
 #
 #   - the `cef` crate's exact version in each Cargo.toml that depends on it, and in each Cargo.lock;
 #   - the CEF version the crate is built for (its +metadata, and CEF_VERSION in its bindings) and
-#     chromium/cef-build.json's `cef`, `chromium`, `cefBranch`, `cefCommit` and `tag`;
+#     chromium/cef-build.json's `cef`, `chromium`, `cefBranch`, `cefCommit` and `tag`; or, when Bark's CEF is
+#     newer than any crate, the manifest's `crate`: the CEF the crate is for and its API version, which
+#     scripts/package-cef.sh checks the built framework still has (`apiHash`);
 #   - chromium/patches/cef-series and chromium/patches/series: every listed patch exists, no duplicate
 #     entries, no orphan *.patch files, and every patch carries `Upstream-Status:` and `Owner:` metadata
 #     headers above its first `diff --git` line;
@@ -46,6 +48,11 @@ BRANCH=$(jq -r '.cefBranch // empty' "$MANIFEST")
 COMMIT=$(jq -r '.cefCommit // empty' "$MANIFEST")
 TAG=$(jq -r '.tag // empty' "$MANIFEST")
 PATCHES_SHA=$(jq -r '.patchesSha256 // empty' "$MANIFEST")
+CHROMIUM_CHECKOUT=$(jq -r '.chromiumCheckout // empty' "$MANIFEST")
+# The CEF the `cef` crate is for: Bark's own, unless `crate` names an older one whose API it still has.
+CRATE_CEF=$(jq -r '.crate.cef // .cef // empty' "$MANIFEST")
+CRATE_API=$(jq -r '.crate.api // empty' "$MANIFEST")
+CRATE_API_HASH=$(jq -r '.crate.apiHash // empty' "$MANIFEST")
 
 [[ -n $CEF && -n $CHROMIUM && -n $TAG ]] || fail "chromium/cef-build.json: missing cef, chromium or tag"
 [[ $TAG == "cef-$CEF-"* ]] || fail "chromium/cef-build.json: tag $TAG is not for CEF $CEF (cef-$CEF-…)"
@@ -54,6 +61,14 @@ PATCHES_SHA=$(jq -r '.patchesSha256 // empty' "$MANIFEST")
 CHROMIUM_BUILD=$(cut -d. -f3 <<<"$CHROMIUM")
 [[ $BRANCH == "$CHROMIUM_BUILD" ]] ||
 	fail "chromium/cef-build.json: cefBranch $BRANCH does not match Chromium $CHROMIUM (branch $CHROMIUM_BUILD)"
+[[ -z $CHROMIUM_CHECKOUT || $(cut -d. -f3 <<<"$CHROMIUM_CHECKOUT") == "$BRANCH" ]] ||
+	fail "chromium/cef-build.json: chromiumCheckout $CHROMIUM_CHECKOUT is not on cefBranch $BRANCH"
+if [[ $CRATE_CEF != "$CEF" ]]; then
+	[[ $CRATE_API =~ ^[0-9]+$ && $CRATE_API_HASH =~ ^[0-9a-f]{40}$ ]] ||
+		fail "chromium/cef-build.json: a crate of another CEF ($CRATE_CEF) needs crate.api and crate.apiHash"
+	((${CRATE_CEF%%.*} <= ${CEF%%.*})) ||
+		fail "chromium/cef-build.json: the cef crate is for CEF $CRATE_CEF, newer than Bark's $CEF"
+fi
 [[ $PATCHES_SHA =~ ^[0-9a-f]{64}$ ]] ||
 	fail "chromium/cef-build.json: patchesSha256 must be a 64-char hex SHA-256"
 
@@ -157,7 +172,7 @@ for crate in "${CRATES[@]}"; do
 done
 [[ -n $CRATE ]] || { echo "error: no Cargo.toml names the cef crate" >&2; exit 1; }
 
-# Each lockfile that has the crate locks it, and cef-dll-sys, at that version, built for CEF $CEF.
+# Each lockfile that has the crate locks it, and cef-dll-sys, at that version, built for CEF $CRATE_CEF.
 while IFS= read -r lock; do
 	for package in cef cef-dll-sys; do
 		locked=$(awk -v name="$package" '
@@ -167,8 +182,8 @@ while IFS= read -r lock; do
 		' "$lock")
 		[[ -z $locked ]] && continue
 		while IFS= read -r version; do
-			[[ $version == "$CRATE+$CEF" ]] ||
-				fail "${lock#"$ROOT"/}: $package $version, not $CRATE+$CEF (Cargo.toml's =$CRATE, chromium/cef-build.json's CEF $CEF)"
+			[[ $version == "$CRATE+$CRATE_CEF" ]] ||
+				fail "${lock#"$ROOT"/}: $package $version, not $CRATE+$CRATE_CEF (Cargo.toml's =$CRATE, chromium/cef-build.json's CEF $CRATE_CEF)"
 		done <<<"$locked"
 	done
 done < <(find "$ROOT/apps" -name Cargo.lock -not -path '*/target/*' -not -path '*/node_modules/*')
@@ -180,14 +195,20 @@ if ((failures > 0)); then
 	exit 1
 fi
 SYS_TOML=$(cargo metadata --format-version 1 --locked --manifest-path "$ROOT/${CRATES[0]}/Cargo.toml" |
-	jq -r --arg v "$CRATE+$CEF" '.packages[] | select(.name == "cef-dll-sys" and .version == $v) | .manifest_path')
+	jq -r --arg v "$CRATE+$CRATE_CEF" '.packages[] | select(.name == "cef-dll-sys" and .version == $v) | .manifest_path')
 if [[ -z $SYS_TOML ]]; then
-	fail "cargo metadata has no cef-dll-sys $CRATE+$CEF"
+	fail "cargo metadata has no cef-dll-sys $CRATE+$CRATE_CEF"
 else
 	BINDINGS=$(dirname "$SYS_TOML")/src/bindings/aarch64_apple_darwin.rs
 	CEF_VERSION=$(sed -n 's/^pub const CEF_VERSION: [^=]*= b"\([^"\\]*\).*/\1/p' "$BINDINGS")
-	expected_prefix="$CEF+g"
-	if [[ $CEF_VERSION != "$expected_prefix"*"+chromium-$CHROMIUM" ]]; then
+	expected_prefix="$CRATE_CEF+g"
+	API_LAST=$(sed -n 's/^pub const CEF_API_VERSION_LAST: i32 = \([0-9]*\);.*/\1/p' "$BINDINGS")
+	if [[ $CRATE_CEF != "$CEF" ]]; then
+		[[ $CEF_VERSION == "$expected_prefix"* ]] ||
+			fail "the cef crate $CRATE is built for CEF ${CEF_VERSION:-?}, chromium/cef-build.json's crate says $CRATE_CEF"
+		[[ $API_LAST == "$CRATE_API" ]] ||
+			fail "the cef crate $CRATE uses CEF API ${API_LAST:-?}, chromium/cef-build.json's crate says $CRATE_API"
+	elif [[ $CEF_VERSION != "$expected_prefix"*"+chromium-$CHROMIUM" ]]; then
 		fail "the cef crate $CRATE is built for CEF ${CEF_VERSION:-?}, chromium/cef-build.json says $CEF on Chromium $CHROMIUM"
 	else
 		short=${CEF_VERSION#"$expected_prefix"}
@@ -201,4 +222,4 @@ if ((failures > 0)); then
 	echo "$failures CEF version mismatch(es)" >&2
 	exit 1
 fi
-echo "CEF versions agree: cef crate =$CRATE, CEF $CEF (${COMMIT:0:7}, branch $BRANCH), Chromium $CHROMIUM, build $TAG (${#listed_patches[@]} patches)"
+echo "CEF versions agree: cef crate =$CRATE (CEF $CRATE_CEF${CRATE_API:+, API $CRATE_API}), CEF $CEF (${COMMIT:0:7}, branch $BRANCH), Chromium $CHROMIUM, build $TAG (${#listed_patches[@]} patches)"

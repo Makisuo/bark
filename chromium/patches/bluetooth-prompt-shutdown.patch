@@ -10,9 +10,10 @@ Owner: bark-chromium
 Remove-When: Chromium no longer joins a pending macOS Bluetooth permission request at shutdown
 
 diff --git a/device/bluetooth/bluetooth_adapter_mac.mm b/device/bluetooth/bluetooth_adapter_mac.mm
+index d73f8e5..5525d4d 100644
 --- a/device/bluetooth/bluetooth_adapter_mac.mm
 +++ b/device/bluetooth/bluetooth_adapter_mac.mm
-@@ -414,7 +414,10 @@ void BluetoothAdapterMac::TriggerSystemPermissionPrompt() {
+@@ -414,7 +414,10 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
    // system API might block on user interaction with the prompt if the Bluetooth
    // system permission is undetermined.
    base::ThreadPool::PostTask(

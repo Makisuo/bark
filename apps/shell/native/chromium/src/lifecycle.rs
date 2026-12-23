@@ -198,7 +198,7 @@ const SHUTDOWN_IDLE_MS: u64 = 10;
 pub(crate) const SETTLE_MS: u64 = 150;
 
 /// Chromium's profile preferences Bark sets on every request context, which a switch or feature cannot.
-/// `translate.enabled`: Chromium 158 has no `Translate` feature to turn off, so Translate's offer and the
+/// `translate.enabled`: Chromium 160 has no `Translate` feature to turn off, so Translate's offer and the
 /// language list it fetches from Google are turned off as Chrome's own setting does.
 pub(crate) const PROFILE_PREFS: &[(&str, bool)] = &[("translate.enabled", false)];
 

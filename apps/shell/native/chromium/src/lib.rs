@@ -954,7 +954,7 @@ mod tests {
 
     #[test]
     fn safe_browsing_lists_are_not_held_back() {
-        // In Chromium 158 `disable-background-networking` is what stops Safe Browsing's list updates.
+        // In Chromium 160 `disable-background-networking` is what stops Safe Browsing's list updates.
         assert!(!SWITCHES.contains(&"disable-background-networking"));
         assert!(!DISABLED_FEATURES.iter().any(|f| f.contains("SafeBrowsing")));
     }
@@ -979,7 +979,7 @@ mod tests {
         assert!(
             ON_REQUEST.contains("initial-delay=31536000") && ON_REQUEST.contains("disable-pings")
         );
-        // Chromium 158 has no `Translate` feature, and ignores a feature it does not know: Translate is
+        // Chromium 160 has no `Translate` feature, and ignores a feature it does not know: Translate is
         // off by Chrome's own setting, which the smoke run reads back from Chromium.
         assert!(PROFILE_PREFS.contains(&("translate.enabled", false)));
     }
@@ -990,7 +990,7 @@ mod tests {
     }
 
     #[test]
-    fn a_feature_chromium_158_has_no_more_is_not_named() {
+    fn a_feature_chromium_has_no_more_is_not_named() {
         // Gone from Chromium: its CT log list comes with PKI metadata, which Bark now keeps current.
         assert!(!DISABLED_FEATURES.contains(&"CertificateTransparencyComponentUpdater"));
         assert!(!DISABLED_FEATURES.contains(&"Translate"));

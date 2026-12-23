@@ -10,10 +10,10 @@ Upstream-Status: Inappropriate (Bark quota/no-key policy; !HasAPIKeyConfigured c
 Owner: bark-chromium
 Remove-When: Replaced by runtime config in app.rs when no key is set and a Safe Browsing proxy if/when a key ships
 
-diff --git a/chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc b/chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc
-index 85d8986..2a33e48 100644
---- a/chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc
-+++ b/chrome/browser/safe_browsing/chrome_sb_protocol_config_provider.cc
+diff --git a/chrome/browser/safe_browsing/db/chrome_sb_protocol_config_provider.cc b/chrome/browser/safe_browsing/db/chrome_sb_protocol_config_provider.cc
+index 73add26..c37b5a5 100644
+--- a/chrome/browser/safe_browsing/db/chrome_sb_protocol_config_provider.cc
++++ b/chrome/browser/safe_browsing/db/chrome_sb_protocol_config_provider.cc
 @@ -10,6 +10,7 @@
  #include "build/branding_buildflags.h"
  #include "chrome/common/chrome_switches.h"
@@ -35,7 +35,7 @@ index 85d8986..2a33e48 100644
  
  }  // namespace safe_browsing
 diff --git a/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc b/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc
-index b1072e8..92e63d4 100644
+index f0aaa2e..7aba875 100644
 --- a/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc
 +++ b/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc
 @@ -4,6 +4,8 @@
@@ -47,7 +47,7 @@ index b1072e8..92e63d4 100644
  #include "base/base64url.h"
  #include "base/metrics/histogram_functions.h"
  #include "base/metrics/histogram_macros.h"
-@@ -185,6 +187,11 @@ bool V4UpdateProtocolManager::ParseUpdateResponse(
+@@ -184,6 +186,11 @@ bool V4UpdateProtocolManager::ParseUpdateResponse(
      }
      next_update_interval_ = base::Seconds(minimum_wait_duration_seconds);
    }
@@ -59,3 +59,26 @@ index b1072e8..92e63d4 100644
  
    for (ListUpdateResponse& list_update_response :
         *response.mutable_list_update_responses()) {
+diff --git a/components/safe_browsing/core/browser/db/v5_update_protocol_manager.cc b/components/safe_browsing/core/browser/db/v5_update_protocol_manager.cc
+index 44ed62f..b0add35 100644
+--- a/components/safe_browsing/core/browser/db/v5_update_protocol_manager.cc
++++ b/components/safe_browsing/core/browser/db/v5_update_protocol_manager.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "components/safe_browsing/core/browser/db/v5_update_protocol_manager.h"
+ 
++#include <algorithm>
+ #include <optional>
+ #include <utility>
+ 
+@@ -262,7 +263,9 @@ void V5UpdateProtocolManager::OnURLLoaderComplete(
+   if (result.has_value()) {
+     // Set the next update interval based on the minimum wait duration
+     // across lists.
+-    next_update_interval_ = result.value().minimum_wait_duration;
++    // Bark: a day apart at least, as in V4UpdateProtocolManager.
++    next_update_interval_ =
++        std::max(result.value().minimum_wait_duration, base::Hours(24));
+     // The caller should update its state now based on the parsed response.
+     // The callback must call `ScheduleNextUpdate()` at the end to resume
+     // downloading updates.

@@ -79,6 +79,10 @@ export interface Commit {
 	readonly bugs: ReadonlySet<string>
 	readonly mainPosition: number | undefined
 	readonly branchedFrom: number | undefined
+	/** A clean cherry-pick of a commit on main (never a revert, which quotes the original's revision too). */
+	readonly pick: boolean
+	/** The commits its message says it reverts. */
+	readonly reverts: ReadonlyArray<string>
 }
 
 const postVersion = (post: Pick<Post, "versions">) => newest(post.versions) ?? []
@@ -243,6 +247,10 @@ export const parseLog = (text: string): ReadonlyArray<Commit> =>
 				sha,
 				date: new Date(date),
 				bugs,
+				pick:
+					/^\(cherry picked from commit [0-9a-f]{40}\)$/m.test(body) &&
+					!/^(?:\[[^\]]*\]\s*)*Revert\b/i.test(body.trimStart()),
+				reverts: [...body.matchAll(/^This reverts commit ([0-9a-f]{40})/gm)].map((m) => m[1] ?? ""),
 				mainPosition: main === undefined ? undefined : Number(main),
 				branchedFrom: branched === undefined ? undefined : Number(branched),
 			}
@@ -328,8 +336,10 @@ export const blocksRelease = (report: Report) => blockingFixes(report).length > 
 /**
  * The main revisions of `revisions` (a fix's, from a stable build's log) that a build of the engine's branch
  * lacks: each must have landed before the branch left main (`branchPoint`) or been merged into it
- * (`commits`, that build's log, by the main revision its message quotes). A merge naming the bug whose
- * message quotes no main revision stands for one revision it cannot be matched to.
+ * (`commits`, that build's log, by the main revision its message quotes). A merge names the bugs of the change
+ * on main, not always the security bug the post lists, so a clean cherry-pick of the revision counts whatever
+ * bug it names, unless the branch reverted it. A merge naming the bug whose message quotes no main revision
+ * stands for one revision it cannot be matched to.
  */
 const lacking = (
 	revisions: ReadonlyArray<number>,
@@ -338,8 +348,12 @@ const lacking = (
 	bug: string,
 ) => {
 	const merged = commits.filter((commit) => commit.bugs.has(bug))
+	const reverted = new Set(commits.flatMap((commit) => commit.reverts))
+	const picks = commits.filter((commit) => commit.pick && !reverted.has(commit.sha))
 	const quoted = new Set(
-		merged.flatMap((commit) => (commit.mainPosition === undefined ? [] : [commit.mainPosition])),
+		[...merged, ...picks].flatMap((commit) =>
+			commit.mainPosition === undefined ? [] : [commit.mainPosition],
+		),
 	)
 	const unquoted = merged.filter((commit) => commit.mainPosition === undefined).length
 	return revisions

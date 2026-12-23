@@ -174,6 +174,31 @@ describe("an engine on another branch", () => {
 		expect(statuses(sources, BETA)).toEqual(["in the engine"])
 	})
 
+	// As Chromium merged CVE-2026-153111 into 160: the merge names the change's bugs, not the post's.
+	it("has a fix cherry-picked into its branch under another bug, until the branch reverts it", () => {
+		const quoting = (sha: string, subject: string, note: string) =>
+			commit(
+				sha.repeat(40),
+				"2026-11-17T14:58:27-08:00",
+				`${subject}\n\n${note}\n> Bug: 999\n> Cr-Commit-Position: refs/heads/main@{#1750000}\n\n` +
+					`(cherry picked from commit ${"b".repeat(40)})\n\nBug: 999\n${BRANCHED}\n`,
+			)
+		const pick = quoting("c", "[M159] Fix it", "Original change's description:")
+		const engine = (log: string) => statuses(landedAt(1750000, { "159.0.8154.13": log }), BETA)
+		expect(engine(pick)).toEqual(["in the engine"])
+		expect(engine(pick.replaceAll("1750000", "1750001"))).toEqual(["missing"])
+		// A revert quotes the revision it takes out, and may itself be a cherry-pick.
+		expect(engine(quoting("d", '[M159] Revert "Fix it"', "Original change's description:"))).toEqual([
+			"missing",
+		])
+		const revert = commit(
+			"d".repeat(40),
+			"2026-11-18T14:58:27-08:00",
+			`Revert "[M159] Fix it"\n\nThis reverts commit ${"c".repeat(40)}.\n\nBug: 999\n${BRANCHED}\n`,
+		)
+		expect(engine(revert + pick)).toEqual(["missing"])
+	})
+
 	/** Bug 111 fixed in a 158 post by a commit for each of `positions`; the engine's log merges `merged`. */
 	const landedTwice = (positions: ReadonlyArray<number>, merged: ReadonlyArray<number>) =>
 		landedAt(0, {

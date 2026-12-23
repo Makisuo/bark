@@ -22,6 +22,8 @@ import {
 
 const ROOT = join(import.meta.dirname, "..")
 const COMMIT = "89004482e7003e635a6178275ac8c294c1512103"
+/** What the mock framework answers for the one CEF API version it has, 15700. */
+const MOCK_API_HASH = "a".repeat(40)
 
 const makeTempWorkspace = () => {
 	const dir = mkdtempSync(join(tmpdir(), "bark-cef-patches-"))
@@ -183,7 +185,8 @@ describe.runIf(process.platform === "darwin")(
 			const cSrc = join(dir, "stub.c")
 			writeFileSync(
 				cSrc,
-				"void bark_cef_run_action(void) {}\nvoid bark_cef_extensions(void) {}\nvoid bark_pip_set_player(void) {}\n",
+				"void bark_cef_run_action(void) {}\nvoid bark_cef_extensions(void) {}\nvoid bark_pip_set_player(void) {}\n" +
+					`const char* cef_api_hash(int version, int entry) { return version == 15700 ? "${MOCK_API_HASH}" : 0; }\n`,
 			)
 			const outDir = join(cefRoot, "cef/chromium/src/out/Release_GN_arm64")
 			const fw = join(outDir, "Chromium Embedded Framework.framework")
@@ -297,6 +300,93 @@ done
 				})
 				expect(noProv.status).not.toBe(0)
 				expect(noProv.stderr).toContain("Missing CEF build provenance")
+			} finally {
+				rmSync(dir, { recursive: true, force: true })
+			}
+		})
+
+		const editManifest = (manifestPath: string, fields: Record<string, unknown>) => {
+			const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
+			writeFileSync(manifestPath, JSON.stringify({ ...manifest, ...fields }, null, "\t") + "\n")
+		}
+
+		it("builds on the manifest's Chromium, and never moves a checkout of another one, which automate-git would delete", () => {
+			const { dir, manifestPath } = makeTempWorkspace()
+			try {
+				const cefRoot = join(dir, "cef-root")
+				const { src, cefCommit } = initFakeCheckouts(cefRoot)
+				const { script, logFile } = makeMockAutomate(dir, cefRoot)
+				const build = () =>
+					spawnSync("zsh", [join(ROOT, "scripts/build-cef.sh")], {
+						encoding: "utf8",
+						env: {
+							...process.env,
+							BARK_REPO_ROOT: dir,
+							BARK_CEF_ROOT: cefRoot,
+							BARK_CEF_AUTOMATE: script,
+						},
+					})
+
+				editManifest(manifestPath, { cefCommit, chromiumCheckout: "160.0.8195.82" })
+				const other = build()
+				expect(other.status).toBe(1)
+				expect(other.stderr).toContain("is Chromium 158.0.8127.108, not 160.0.8195.82")
+				// Neither synced nor patched.
+				expect(existsSync(logFile)).toBe(false)
+				expect(readFileSync(join(src, "chr-a.txt"), "utf8")).toBe("old\n")
+
+				editManifest(manifestPath, { chromiumCheckout: "158.0.8127.108" })
+				const same = build()
+				expect(same.status, same.stderr).toBe(0)
+				const calls = readFileSync(logFile, "utf8").trim().split("\n")
+				expect(calls).toHaveLength(2)
+				for (const call of calls)
+					expect(call).toContain("--chromium-checkout=refs/tags/158.0.8127.108")
+			} finally {
+				rmSync(dir, { recursive: true, force: true })
+			}
+		})
+
+		it("packages a CEF newer than the crate only when it has the crate's API, and only of the manifest's Chromium", () => {
+			const { dir, manifestPath } = makeTempWorkspace()
+			try {
+				const cefRoot = join(dir, "cef-root")
+				const { cefCommit } = initFakeCheckouts(cefRoot)
+				const { script } = makeMockAutomate(dir, cefRoot)
+				const env = {
+					...process.env,
+					BARK_REPO_ROOT: dir,
+					BARK_CEF_ROOT: cefRoot,
+					BARK_CEF_AUTOMATE: script,
+				}
+				const run = (name: string) =>
+					spawnSync("zsh", [join(ROOT, "scripts", name)], { encoding: "utf8", env })
+				const crate = { cef: "157.0.1", api: 15700, apiHash: MOCK_API_HASH }
+
+				editManifest(manifestPath, { cefCommit, crate })
+				const built = run("build-cef.sh")
+				expect(built.status, built.stderr).toBe(0)
+				const packed = run("package-cef.sh")
+				expect(packed.status, packed.stderr).toBe(0)
+
+				// Its hash for the API version is not the crate's: the API changed.
+				editManifest(manifestPath, { crate: { ...crate, apiHash: "b".repeat(40) } })
+				const changed = run("package-cef.sh")
+				expect(changed.status).toBe(1)
+				expect(changed.stderr).toContain("the crate cannot run on it")
+
+				// It no longer has the API version at all.
+				editManifest(manifestPath, { crate: { ...crate, api: 13300 } })
+				const gone = run("package-cef.sh")
+				expect(gone.status).toBe(1)
+				expect(gone.stderr).toContain('has hash "" for CEF API 13300')
+
+				editManifest(manifestPath, { crate, chromiumCheckout: "158.0.8127.200" })
+				const older = run("package-cef.sh")
+				expect(older.status).toBe(1)
+				expect(older.stderr).toContain(
+					"is Chromium 158.0.8127.108, chromium/cef-build.json asks for 158.0.8127.200",
+				)
 			} finally {
 				rmSync(dir, { recursive: true, force: true })
 			}

@@ -8,7 +8,6 @@ early-rfh-swap-runtime-features.patch
 safe-browsing.patch
 optimization-guide-manifest.patch
 speech-on-device.patch
-service-worker-bfcache-evict.patch
 shown-pages-tabs-discard.patch
 picture-in-picture.patch
 passkeys.patch

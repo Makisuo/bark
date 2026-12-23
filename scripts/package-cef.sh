@@ -36,12 +36,17 @@ if [[ -d $BUILT/Versions ]]; then
 	fi
 fi
 
-read -r CEF TAG < <(bun -e 'const m = await Bun.file(process.argv[1]).json(); console.log(m.cef, m.tag)' "$MANIFEST")
+read -r CEF TAG CHROMIUM_CHECKOUT CEF_API CEF_API_HASH < <(bun -e '
+	const m = await Bun.file(process.argv[1]).json()
+	console.log(m.cef, m.tag, m.chromiumCheckout ?? "-", m.crate?.api ?? "-", m.crate?.apiHash ?? "-")
+' "$MANIFEST")
 # The Chromium the framework is built on, which the engine security check compares with Chrome stable's fixes.
 CHROMIUM=$(awk -F= '{ v[$1] = $2 } END { print v["MAJOR"] "." v["MINOR"] "." v["BUILD"] "." v["PATCH"] }' \
 	"${BUILT:h:h:h}/chrome/VERSION")
 [[ $CHROMIUM =~ '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' ]] ||
 	{ echo "no Chromium version in ${BUILT:h:h:h}/chrome/VERSION (read \"$CHROMIUM\")" >&2; exit 1; }
+[[ $CHROMIUM_CHECKOUT == - || $CHROMIUM_CHECKOUT == "$CHROMIUM" ]] ||
+	{ echo "$BUILT is Chromium $CHROMIUM, chromium/cef-build.json asks for $CHROMIUM_CHECKOUT" >&2; exit 1; }
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -64,6 +69,18 @@ for sym in _bark_cef_run_action _bark_cef_extensions _bark_pip_set_player; do
 done
 MACHO=$(lipo -archs "$STAGED_BINARY")
 [[ $MACHO == arm64 ]] || { echo "$BUILT is built for $MACHO" >&2; exit 1; }
+# An older `cef` crate runs on this CEF only when CEF still has the crate's API, unchanged: CEF gives each API
+# version a hash of its declarations, asked of the framework itself.
+if [[ $CEF_API != - ]]; then
+	API_HASH=$(bun -e '
+		import { dlopen } from "bun:ffi"
+		const [framework, version] = process.argv.slice(1)
+		const cef = dlopen(framework, { cef_api_hash: { args: ["i32", "i32"], returns: "cstring" } })
+		console.log(String(cef.symbols.cef_api_hash(Number(version), 0) ?? ""))
+	' "$STAGED_BINARY" "$CEF_API")
+	[[ $API_HASH == "$CEF_API_HASH" ]] ||
+		{ echo "$BUILT has hash \"$API_HASH\" for CEF API $CEF_API, not the cef crate's $CEF_API_HASH: the crate cannot run on it" >&2; exit 1; }
+fi
 
 # Verify provenance written by scripts/build-cef.sh against the exact staged binary and current patch tree.
 PATCHES_SHA256=$(bun "$CEF_PATCHES_HELPER" verify-provenance \

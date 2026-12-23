@@ -9,8 +9,12 @@
 # sync that was cut short, say.
 #
 # BARK_CEF_ROOT (default ~/Developer/bark-chromium) holds depot_tools and the checkout: about 120 GB. The minimal distribution lands in $BARK_CEF_ROOT/cef/chromium/src/cef/binary_distrib.
-# Bump `cefBranch` and `cefCommit` in chromium/cef-build.json whenever the `cef` crate moves:
-# scripts/check-cef-versions.sh, which CI runs, fails until they agree.
+# `chromiumCheckout` in chromium/cef-build.json is the Chromium tag to build on, when it is newer than the one
+# CEF's commit asks for (Chrome's security fixes reach a branch before CEF moves to them). automate-git moves a
+# checkout to another Chromium by deleting it with every build in it, so this script stops instead: give each
+# Chromium a BARK_CEF_ROOT of its own.
+# The `cef` crate may be older than this CEF, as long as CEF still has its API (`crate` in the manifest,
+# docs/chromium-embedder.md): scripts/check-cef-versions.sh, which CI runs, fails until they agree.
 #
 # Bark's patches (chromium/patches) go on after CEF's own: `cef-series` to the CEF checkout (`src/cef`),
 # which makes Bark's pages Chrome's own tabs (docs/chromium-embedder.md), and `series` to Chromium (`src`),
@@ -29,11 +33,11 @@ SCRIPT_ROOT=${0:A:h:h}
 CEF_PATCHES_HELPER=$SCRIPT_ROOT/scripts/cef-patches.ts
 MANIFEST=$REPO_ROOT/chromium/cef-build.json
 PATCHES=$REPO_ROOT/chromium/patches
-read -r CEF_BRANCH CEF_COMMIT < <(
+read -r CEF_BRANCH CEF_COMMIT CHROMIUM_CHECKOUT < <(
 	bun -e '
 		const m = await Bun.file(process.argv[1]).json()
 		if (!m.cefBranch || !m.cefCommit) process.exit(1)
-		console.log(m.cefBranch, m.cefCommit)
+		console.log(m.cefBranch, m.cefCommit, m.chromiumCheckout ?? "")
 	' "$MANIFEST"
 )
 ROOT=${BARK_CEF_ROOT:-$HOME/Developer/bark-chromium}
@@ -97,6 +101,18 @@ export CEF_USE_GN=1
 export GN_DEFINES="is_official_build=true proprietary_codecs=true ffmpeg_branding=Chrome"
 export CEF_ARCHIVE_FORMAT=tar.bz2
 
+typeset -a CHECKOUT_FLAGS
+if [[ -n $CHROMIUM_CHECKOUT ]]; then
+	CHECKOUT_FLAGS=("--chromium-checkout=refs/tags/$CHROMIUM_CHECKOUT")
+	if [[ -f $SRC/chrome/VERSION ]]; then
+		PRESENT=$(awk -F= '{ v[$1] = $2 } END { print v["MAJOR"] "." v["MINOR"] "." v["BUILD"] "." v["PATCH"] }' "$SRC/chrome/VERSION")
+		if [[ $PRESENT != "$CHROMIUM_CHECKOUT" ]]; then
+			echo "scripts/build-cef.sh: $SRC is Chromium $PRESENT, not $CHROMIUM_CHECKOUT: moving it would delete it and its builds. Set BARK_CEF_ROOT to a new folder" >&2
+			exit 1
+		fi
+	fi
+fi
+
 automate() {
 	if [[ -n ${BARK_CEF_AUTOMATE:-} ]]; then
 		"$BARK_CEF_AUTOMATE" \
@@ -104,6 +120,7 @@ automate() {
 			--depot-tools-dir="$ROOT/depot_tools" \
 			--branch="$CEF_BRANCH" \
 			--checkout="$CEF_COMMIT" \
+			"${CHECKOUT_FLAGS[@]}" \
 			"$ARCH_FLAG" \
 			--minimal-distrib-only \
 			--no-debug-build \
@@ -118,6 +135,7 @@ automate() {
 			--depot-tools-dir="$ROOT/depot_tools" \
 			--branch="$CEF_BRANCH" \
 			--checkout="$CEF_COMMIT" \
+			"${CHECKOUT_FLAGS[@]}" \
 			"$ARCH_FLAG" \
 			--minimal-distrib-only \
 			--no-debug-build \

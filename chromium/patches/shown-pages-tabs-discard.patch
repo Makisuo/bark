@@ -12,10 +12,10 @@ Owner: bark-chromium
 Remove-When: Upstream chrome.tabs.discard protects visible non-active panes and PiP tabs, or Bark drops cef-bark-tabs.patch
 
 diff --git a/chrome/browser/extensions/api/tabs/tabs_api.cc b/chrome/browser/extensions/api/tabs/tabs_api.cc
-index fa19033..f336020 100644
+index 9d517ac..4bbb36c 100644
 --- a/chrome/browser/extensions/api/tabs/tabs_api.cc
 +++ b/chrome/browser/extensions/api/tabs/tabs_api.cc
-@@ -3096,6 +3096,20 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
+@@ -3215,6 +3215,20 @@ ExtensionFunction::ResponseAction TabsDiscardFunction::Run() {
      TabListInterface* tab_list = TabListInterface::From(browser_window);
      CHECK(tab_list);
  

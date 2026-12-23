@@ -146,7 +146,7 @@ The updater asks for each by id (`security_components`) once Widevine's request 
 asked at once came back with nothing for two), in the foreground until it is installed and in the background
 after, with no pings, again 30 minutes after a round in which one failed; its periodic check, which would fetch all 19 components, stays off. A first launch installed CRLSet
 10995, PKI metadata 1863 and file type policies 159.0.8152.0 within seconds (16 Dec 2026). `--disable-background-networking` is gone: in Chromium
-158 it is what stops Safe Browsing's list updates. What else it held back stays off without it:
+160 it is what stops Safe Browsing's list updates. What else it held back stays off without it:
 
 - Translate's language list, fetched from Google: Translate is off by its own setting (below).
 - UMA uploads: `metrics-recording-only`.
@@ -159,7 +159,7 @@ after, with no pings, again 30 minutes after a round in which one failed; its pe
   Bark does not give.
   Chromium's
   network time queries are their own feature (`NetworkTimeServiceQuerying`), which the switch never held back. `CertificateTransparencyComponentUpdater`
-  left `--disable-features` too: Chromium 158 has no such feature, and its CT log list comes with PKI metadata.
+  left `--disable-features` too: Chromium 160 has no such feature, and its CT log list comes with PKI metadata.
 
 The on-device model manifest (Optimization Guide, `ceofaddefefcbblgcgnibnonglccbfja`), which Chromium asks the
 updater for itself as it starts, whatever Bark's switches say, is off by `optimization-guide-manifest.patch`: the
@@ -167,7 +167,7 @@ request waits for a `BarkOnDeviceModelManifest` feature that is off. With no man
 offered or downloaded. Like every patch, it takes effect in a CEF built with it.
 
 Off: Chrome Sync, Domain Reliability's reports, UMA uploads (`metrics-recording-only`), Translate (Chrome's
-own `translate.enabled` setting, set on every profile as it starts: Chromium 158 has no `Translate` feature for
+own `translate.enabled` setting, set on every profile as it starts: Chromium 160 has no `Translate` feature for
 `--disable-features` to turn off, and ignores one it does not know), optimization hints and their models, the on-device model manifest (in a CEF built with its patch), Media Router's device discovery, Autofill's server queries, the
 first-run and default-browser prompts.
 

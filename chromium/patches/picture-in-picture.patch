@@ -12,7 +12,7 @@ Owner: bark-chromium
 Remove-When: Bark uses Chromium's native PiP window or Chromium adds a macOS AVKit PiP delegate
 
 diff --git a/chrome/browser/ui/views/overlay/BUILD.gn b/chrome/browser/ui/views/overlay/BUILD.gn
-index 0827decae3..a027352b57 100644
+index 25bc7a6..08379c9 100644
 --- a/chrome/browser/ui/views/overlay/BUILD.gn
 +++ b/chrome/browser/ui/views/overlay/BUILD.gn
 @@ -85,8 +85,20 @@ source_set("impl") {
@@ -40,7 +40,7 @@ index 0827decae3..a027352b57 100644
  
 diff --git a/chrome/browser/ui/views/overlay/bark_picture_in_picture.h b/chrome/browser/ui/views/overlay/bark_picture_in_picture.h
 new file mode 100644
-index 0000000000..eec018fa74
+index 0000000..eec018f
 --- /dev/null
 +++ b/chrome/browser/ui/views/overlay/bark_picture_in_picture.h
 @@ -0,0 +1,93 @@
@@ -139,7 +139,7 @@ index 0000000000..eec018fa74
 +#endif  // CHROME_BROWSER_UI_VIEWS_OVERLAY_BARK_PICTURE_IN_PICTURE_H_
 diff --git a/chrome/browser/ui/views/overlay/bark_video_overlay_window.h b/chrome/browser/ui/views/overlay/bark_video_overlay_window.h
 new file mode 100644
-index 0000000000..5cf49c7bc0
+index 0000000..5cf49c7
 --- /dev/null
 +++ b/chrome/browser/ui/views/overlay/bark_video_overlay_window.h
 @@ -0,0 +1,131 @@
@@ -276,7 +276,7 @@ index 0000000000..5cf49c7bc0
 +#endif  // CHROME_BROWSER_UI_VIEWS_OVERLAY_BARK_VIDEO_OVERLAY_WINDOW_H_
 diff --git a/chrome/browser/ui/views/overlay/bark_video_overlay_window.mm b/chrome/browser/ui/views/overlay/bark_video_overlay_window.mm
 new file mode 100644
-index 0000000000..120e6b95f7
+index 0000000..120e6b9
 --- /dev/null
 +++ b/chrome/browser/ui/views/overlay/bark_video_overlay_window.mm
 @@ -0,0 +1,464 @@
@@ -745,7 +745,7 @@ index 0000000000..120e6b95f7
 +  BarkVideoOverlayWindow::Command(session, command, value);
 +}
 diff --git a/chrome/browser/ui/views/overlay/video_overlay_window_views.cc b/chrome/browser/ui/views/overlay/video_overlay_window_views.cc
-index a20b96209b..82de416e57 100644
+index b402f16..279ee92 100644
 --- a/chrome/browser/ui/views/overlay/video_overlay_window_views.cc
 +++ b/chrome/browser/ui/views/overlay/video_overlay_window_views.cc
 @@ -4,6 +4,8 @@
@@ -757,7 +757,7 @@ index a20b96209b..82de416e57 100644
  #include <memory>
  #include <string>
  
-@@ -423,6 +425,10 @@ std::unique_ptr<VideoOverlayWindowViews> VideoOverlayWindowViews::Create(
+@@ -448,6 +450,10 @@ std::unique_ptr<VideoOverlayWindowViews> VideoOverlayWindowViews::Create(
  // static
  std::unique_ptr<content::VideoOverlayWindow> CreateVideoOverlayWindow(
      content::VideoPictureInPictureWindowController* controller) {
@@ -768,7 +768,7 @@ index a20b96209b..82de416e57 100644
    return VideoOverlayWindowViews::Create(controller);
  }
  
-@@ -1736,11 +1742,18 @@ void VideoOverlayWindowViews::ShowInactive() {
+@@ -1790,11 +1796,18 @@ void VideoOverlayWindowViews::ShowInactive() {
  #if BUILDFLAG(IS_WIN)
    views::Widget::ShowInactive();
  #else
@@ -792,10 +792,10 @@ index a20b96209b..82de416e57 100644
  
    views::Widget::SetVisibleOnAllWorkspaces(true);
 diff --git a/chrome/browser/ui/views/overlay/video_overlay_window_views.h b/chrome/browser/ui/views/overlay/video_overlay_window_views.h
-index 222a5167b5..baa212a917 100644
+index b3c0a61..e69ccb6 100644
 --- a/chrome/browser/ui/views/overlay/video_overlay_window_views.h
 +++ b/chrome/browser/ui/views/overlay/video_overlay_window_views.h
-@@ -170,6 +170,11 @@ class VideoOverlayWindowViews : public content::VideoOverlayWindow,
+@@ -177,6 +177,11 @@ class VideoOverlayWindowViews : public content::VideoOverlayWindow,
  
    gfx::Size& GetNaturalSize();
  
@@ -807,7 +807,7 @@ index 222a5167b5..baa212a917 100644
    // Shows the controls on a gesture tap if they are not already shown. Returns
    // true if the controls were shown.
    bool ShowControlsForGestureIfNecessary(ui::GestureEvent* event);
-@@ -423,6 +428,9 @@ class VideoOverlayWindowViews : public content::VideoOverlayWindow,
+@@ -435,6 +440,9 @@ class VideoOverlayWindowViews : public content::VideoOverlayWindow,
    // components has been initialized.
    bool has_been_shown_ = false;
  

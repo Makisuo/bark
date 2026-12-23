@@ -18,7 +18,7 @@ import { extensionIdOf, readCrx, readZip } from "./crx.ts"
 const internal = "mphnednlfgfjienimfdonhkgjdfemfkf"
 const packageId = (id: string) => /^[a-p]{32}$/.test(id) && id !== internal
 // The format compatibility target for the Chrome Web Store source.
-const storeVersion = "158.0.8127.108"
+const storeVersion = "160.0.8195.82"
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
 

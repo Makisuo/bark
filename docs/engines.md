@@ -443,9 +443,9 @@ stopped load) is ended from `isLoading`, so no tab spins for ever.
 ### Pages in Chromium
 
 Bark builds Chromium into the native process through the [Chromium Embedded Framework](https://github.com/chromiumembedded/cef)
-(CEF 158, by the [`cef`](https://crates.io/crates/cef) crate). The first build downloads it into
-`apps/shell/dist/rune/cef` (about 150 MB, 500 MB unpacked), and [the build](../apps/shell/scripts/rune.ts)
-puts the framework in `dist/rune/Frameworks`, as an app bundle has it. Chromium is the Rune crate's default
+(CEF 160, by the [`cef`](https://crates.io/crates/cef) crate for CEF 158, whose API it keeps). The first build
+downloads stock CEF 158 into `apps/shell/dist/rune/cef` (about 150 MB, 500 MB unpacked), and
+[the build](../apps/shell/scripts/rune.ts) puts the framework in `dist/rune/Frameworks`, as an app bundle has it. Chromium is the Rune crate's default
 feature, and `.cargo/config.toml` keeps every Cargo run's download in that one folder, which CI caches.
 `BARK_CHROMIUM=0` builds WebKit alone (`--no-default-features`), and its smoke run checks WebKit alone.
 
