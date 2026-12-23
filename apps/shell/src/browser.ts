@@ -487,7 +487,12 @@ const acceptRequests = Effect.fn("Browser.acceptRequests")(function* (flush: () 
 	// as it does later, rather than losing both to it. They open all the same if it never shows.
 	yield* windowShown.pipe(
 		Effect.timeoutOption(WINDOW_SHOWN_WAIT),
-		Effect.andThen(Effect.sync(() => incomingLinks.take(linkRouting.openIncomingLink))),
+		Effect.andThen(
+			Effect.acquireRelease(
+				Effect.sync(() => incomingLinks.take(linkRouting.openIncomingLink)),
+				(stop) => Effect.sync(stop),
+			),
+		),
 		Effect.forkScoped,
 	)
 

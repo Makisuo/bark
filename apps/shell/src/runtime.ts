@@ -68,7 +68,7 @@ type UpdaterNeeds =
 export const developmentBrowser = (
 	url = "about:blank",
 	services?: Parameters<typeof browserRuntime>[0],
-	links: LinkInbox = { take: () => {} },
+	links: LinkInbox = { take: () => () => {} },
 	updater: Layer.Layer<Updater, never, UpdaterNeeds> = Updater.development,
 ) =>
 	browserRuntime(services).pipe(

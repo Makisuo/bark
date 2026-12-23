@@ -106,6 +106,8 @@ public func barkLaunch() -> Never {
   let delegate = LauncherDelegate()
   launcherDelegate = delegate
   app.delegate = delegate
+  // Which app is in front is followed from here on, should macOS bring this one forward before the link comes.
+  SourceApp.follow()
   app.run()
   exit(0)
 }

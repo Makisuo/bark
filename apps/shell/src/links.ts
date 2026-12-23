@@ -13,8 +13,11 @@ type TakeLink = (url: string, from?: string) => void
 
 /** The links from outside, kept until the browser takes them, then handed to it as they come. */
 export interface LinkInbox {
-	/** Gives every link that came so far to `handle`, and each one after it. */
-	readonly take: (handle: TakeLink) => void
+	/**
+	 * Gives every link that came so far to `handle`, and each one after it, until the function it returns is
+	 * called: links then wait for the next to take them, as while Bark's window starts again.
+	 */
+	readonly take: (handle: TakeLink) => () => void
 }
 
 /** The links from outside, for the browser. */
@@ -37,12 +40,15 @@ export const linkInbox = (): LinkInbox & { readonly deliver: TakeLink } => {
 		take: (handle) => {
 			handler = handle
 			for (const link of waiting.splice(0)) handle(...link)
+			return () => {
+				if (handler === handle) handler = null
+			}
 		},
 	}
 }
 
 /** A native host's line for a link: the app it came from, where the host says, then what opens it. */
-const LINK_LINE = /^(?:from (\S+) )?open-(url|file) (.*)$/
+const LINK_LINE = /^(?:from (\S+) )?open-(url|file) (.*)$/s
 
 /** Whether a native host's line hands over a link, one that is taken (`linkFromOtherApp`) or not. */
 export const isLinkLine = (line: string) => LINK_LINE.test(line)

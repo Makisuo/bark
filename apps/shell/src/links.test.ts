@@ -28,6 +28,22 @@ describe("Links from other apps", () => {
 		])
 	})
 
+	it("wait again once the browser that took them has gone, for the next one", () => {
+		const inbox = linkInbox()
+		const first: Array<string> = []
+		const second: Array<string> = []
+		const stop = inbox.take((url) => first.push(url))
+		inbox.deliver("https://a.example/")
+		stop()
+		inbox.deliver("https://b.example/", "501:1")
+		inbox.take((url) => second.push(url))
+		// The first one's end, said late, takes nothing from the second.
+		stop()
+		inbox.deliver("https://c.example/")
+		expect(first).toEqual(["https://a.example/"])
+		expect(second).toEqual(["https://b.example/", "https://c.example/"])
+	})
+
 	it("are web links and web pages on disk, and nothing else", () => {
 		expect(linkFromOtherApp("open-url https://a.example/path?q=1")).toEqual({
 			url: "https://a.example/path?q=1",
@@ -56,6 +72,10 @@ describe("Links from other apps", () => {
 		// A refused link is still a link's line: nothing else reads it.
 		expect(isLinkLine("from 501:1 open-url javascript:alert(1)")).toBe(true)
 		expect(isLinkLine("open-file relative.html")).toBe(true)
+		// A file's name may hold any character but a line's end, those a pattern's dot leaves out among them.
+		expect(linkFromOtherApp("open-file /tmp/a\u2028b.html")?.url).toBe(
+			pathToFileURL("/tmp/a\u2028b.html").href,
+		)
 		expect(isLinkLine("motion reduce")).toBe(false)
 	})
 })
