@@ -157,7 +157,7 @@ BARK_PROFILE_DIR=$(mktemp -d) release/Bark-0.2.0-arm64.app/Contents/MacOS/Bark
 Contents/
   Info.plist                    dev.bark.browser; http and https links; HTML and XHTML files (Viewer);
                                 what macOS says when a page asks for the camera, microphone, location
-                                or Bluetooth
+                                or Bluetooth, or is on the local network
   embedded.provisionprofile     the Developer ID profile (apps/shell/macos/Bark.provisionprofile) for
                                 Touch ID passkeys' keychain group and Apple's passkey capability
   MacOS/Bark                    the bundle executable: runs the launcher (apps/shell/native/macos/Launcher.swift)
@@ -181,7 +181,9 @@ The app is about 566 MB on disk and its update zip about 231 MB (arm64), of whic
 
 Bark is two processes: the shell, a Bun executable compiled ahead of time (`apps/shell/scripts/rune.ts`), and the native window (`Contents/MacOS/Bark` with `BARK_RUNE_NATIVE=1`) it starts and keeps
 up, starting it again if it crashes. When macOS opens `Contents/MacOS/Bark` directly, it runs the launcher (`Launcher.swift`), which takes the link or file that
-opened Bark, hands it to the shell (`BARK_LAUNCH_LINKS`), and leaves once the window's process is up. The shell knows it runs from an app when
+opened Bark, hands it to the shell (`BARK_LAUNCH_LINKS`), and leaves once the window's process is up. macOS would hold the window to the launcher, and refuse it the
+local network once the launcher had gone, whatever the person allowed: so the shell starts it with
+`BARK_OWN_APP=1`, and it becomes its own app first (`OwnApp.swift`). The shell knows it runs from an app when
 it is `Bark.app/Contents/Resources/app/bark-shell`, and then reads the version `scripts/rune.ts` baked in,
 reports usage when the person agreed to, keeps its profile in `~/Library/Application Support/Bark` and
 updates itself.

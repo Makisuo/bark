@@ -109,7 +109,7 @@ unsafe extern "C" {
     fn bark_hold(dir: *const c_char) -> i32;
     fn bark_listen_links();
     fn bark_headless();
-    fn bark_own_app() -> i32;
+    fn bark_own_app();
     fn bark_launch() -> !;
     #[cfg(not(test))]
     fn bark_stdout_write_line(bytes: *const u8, len: usize);
@@ -156,15 +156,12 @@ fn main() {
         #[cfg(not(all(feature = "chromium", target_os = "macos")))]
         std::process::exit(0);
     }
-    // A smoke run's Bark, started again as its own app (`OwnApp.swift`): this process only waits for it.
+    // The window's process, started again in place as its own app when asked (`OwnApp.swift`).
     #[cfg(target_os = "macos")]
-    {
-        // SAFETY: first in `main`, before this process starts any thread.
-        let code = unsafe { bark_own_app() };
-        if code >= 0 {
-            std::process::exit(code);
-        }
-    }
+    // SAFETY: first in `main`, before this process starts any thread.
+    unsafe {
+        bark_own_app()
+    };
     // The offscreen tools (`--fixture`, `--stream`, `BARK_RUNE_REPLAY`): Rune's layout, gestures and
     // frames replayed with no window, for the tests, the smoke run's input and the benchmark. Only a
     // build with the `offscreen` feature has them (`scripts/rune.ts`); the app Bark ships does not,

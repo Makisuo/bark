@@ -69,6 +69,8 @@ export const macPlatform = Layer.effect(
 				supportsSight: true,
 			},
 			packaged,
+			// The app's launcher goes once the window is up, and macOS would hold the window to it (`OwnApp.swift`).
+			...(packaged && { nativeEnvironment: { BARK_OWN_APP: "1" } }),
 			profile: {
 				directory: macProfile(packaged !== undefined),
 				check: checkProfile,

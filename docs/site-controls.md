@@ -96,6 +96,10 @@ often ends: the tool listens on `127.0.0.1` and the sign-in page sends it the an
 frame, which Chromium holds until the site is allowed. A plain redirect or form to the tool's address is a
 navigation and needs no permission. WebKit pages do not ask.
 
+macOS has a permission of its own for the local network (System Settings ▸ Privacy & Security ▸ Local
+Network), which it asks for the first time Bark opens an address there, one typed included. Without it no page
+on the network loads, whatever a site is allowed here.
+
 Bark's decisions are the only ones kept. Chromium would remember every answer given to its prompt and never
 ask again, so Bark clears what Chromium kept for Local network, and the embargo it puts on a prompt ignored
 often, at startup and after every answer (`forget_chromium_answers` in `native/chromium/src/lifecycle.rs`).

@@ -44,7 +44,7 @@ export class NativeBridge extends Context.Service<NativeBridge, NativeBridgeDefi
 	static readonly layer = Layer.effect(
 		NativeBridge,
 		Effect.gen(function* () {
-			const { binary, incoming } = yield* RunePlatform
+			const { binary, incoming, nativeEnvironment } = yield* RunePlatform
 			const reports = yield* CrashReports
 			const handoff = (yield* RuneHandoff).take()
 			const { directory } = yield* ProfileLock
@@ -84,6 +84,7 @@ export class NativeBridge extends Context.Service<NativeBridge, NativeBridgeDefi
 					// can say anything to it.
 					BARK_WINDOW_FILE: join(directory, "window.json"),
 					...(handoff !== undefined && { BARK_HANDOFF: handoff }),
+					...nativeEnvironment,
 				},
 			)
 			return NativeBridge.of({

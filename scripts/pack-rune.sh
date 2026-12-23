@@ -266,6 +266,8 @@ plist "Add :NSMicrophoneUsageDescription string A website you visit in Bark want
 plist "Add :NSLocationWhenInUseUsageDescription string A website you visit in Bark wants to know your location."
 plist "Add :NSLocationUsageDescription string A website you visit in Bark wants to know your location."
 plist "Add :NSBluetoothAlwaysUsageDescription string A website you visit in Bark wants to use Bluetooth to sign in with a passkey on another device."
+# What macOS says when it asks whether Bark may reach the local network, the first time a page there is opened.
+plist "Add :NSLocalNetworkUsageDescription string Bark opens websites and devices on your local network, such as your router, when you visit them."
 # Pages load from anywhere, as in any browser.
 plist "Add :NSAppTransportSecurity dict"
 plist "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true"

@@ -32,6 +32,8 @@ export class RunePlatform extends Context.Service<
 	RunePlatform,
 	{
 		readonly binary: string
+		/** What the native process is told in its environment each time it starts, besides what every host's is. */
+		readonly nativeEnvironment?: Readonly<Record<string, string>>
 		readonly incoming: ReturnType<typeof linkInbox>
 		readonly capabilities: PlatformCapabilities
 		readonly profile: {
