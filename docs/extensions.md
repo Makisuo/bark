@@ -178,8 +178,9 @@ Chrome's click, showing `example.com` without `popup-script.ts`, and its badge s
 check by hand: 1Password's popup (an agent is not let open a password manager) and moving a tab between
 two Bark windows.
 
-Still missing with the patch: `contextMenus` items, the side panel, keyboard `commands`, and the button's
-own menu.
+An extension's `contextMenus` items are in the page's menu, and it hears which was picked and in which tab.
+
+Still missing with the patch: the side panel, keyboard `commands`, and the button's own menu.
 
 ## Checked
 
