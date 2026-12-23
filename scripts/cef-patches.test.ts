@@ -214,9 +214,12 @@ for arg in "$@"; do
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>158.0.7.0</string></dict></plist>
 PLIST
-    ln -sfn "A" "${fw}/Versions/Current"
-    ln -sfn "Versions/Current/Chromium Embedded Framework" "${fw}/Chromium Embedded Framework"
-    ln -sfn "Versions/Current/Resources" "${fw}/Resources"
+    # As Chromium's build does, only the first time.
+    if [[ ! -L "${fw}/Versions/Current" ]]; then
+      ln -sfn "A" "${fw}/Versions/Current"
+      ln -sfn "Versions/Current/Chromium Embedded Framework" "${fw}/Chromium Embedded Framework"
+      ln -sfn "Versions/Current/Resources" "${fw}/Resources"
+    fi
   fi
 done
 `,
@@ -646,6 +649,7 @@ done
 					env,
 				})
 				expect(cleanBuild.status, cleanBuild.stderr).toBe(0)
+				expect(existsSync(join(fw, "Chromium Embedded Framework"))).toBe(true)
 
 				// 1. Versions/Current pointing to another directory -> rejected.
 				mkdirSync(join(fw, "Versions/B"), { recursive: true })

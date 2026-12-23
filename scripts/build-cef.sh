@@ -235,8 +235,10 @@ export BARK_CEF_PATCHED=1
 check_patches "$SRC" "${CHROMIUM_PATCHES[@]}"
 apply_patches "$SRC" "${CHROMIUM_PATCHES[@]}"
 # Remove stale provenance AND the previous framework executable before compiling so a skipped or
-# aborted build can never leave a pre-existing binary behind to be stamped with new patch provenance.
-rm -f "$PROVENANCE" "$BUILT_BINARY" "$BUILT/Chromium Embedded Framework"
+# aborted build can never leave a pre-existing binary behind to be stamped with new patch provenance. The link
+# to it beside Versions stays: a build that only links again does not make it anew, and nothing could load the
+# framework without it.
+rm -f "$PROVENANCE" "$BUILT_BINARY"
 automate --no-update --force-build "${BUILD_FLAGS[@]}"
 if [[ ! -f $BUILT_BINARY || -L $BUILT_BINARY ]]; then
 	echo "scripts/build-cef.sh: build did not produce a fresh framework binary at $BUILT_BINARY" >&2
