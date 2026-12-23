@@ -124,6 +124,24 @@ it("filters imported visits by title, domain, inclusive local dates and visibili
 		}),
 	))
 
+it("names a visit whose title is blank by its site", () =>
+	withBrowserPlay(({ play }, browser, root) =>
+		Effect.gen(function* () {
+			seedVisits(root, [
+				{
+					key: "blank",
+					title: "\u200b",
+					url: "https://blank.example/page",
+					source: "Arc",
+					us: 1700000000000000,
+					hidden: false,
+				},
+			])
+			yield* showHistory(browser)
+			yield* play.expect(historyButton("Remove visit to blank.example")).toExist()
+		}),
+	))
+
 it("pages through repeated visits and returns to the preceding page after removing the last one", () =>
 	withBrowserPlay(({ play }, browser, root) =>
 		Effect.gen(function* () {
