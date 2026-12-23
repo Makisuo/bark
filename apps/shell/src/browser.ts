@@ -60,6 +60,8 @@ export const StartUrl = Context.Reference<string>("bark/StartUrl", {
 
 const OVERLAY_QUERY = { view: "overlay" }
 const APPEARANCE_WAIT_MS = 2_000
+/** How long the links that launched Bark wait for its window, should its UI never load. */
+const WINDOW_SHOWN_WAIT = "10 seconds"
 const EDGE_CHECK_MS = 1_000
 const INTRO_START_DEADLINE_MS = 2_000
 
@@ -482,8 +484,9 @@ const acceptRequests = Effect.fn("Browser.acceptRequests")(function* (flush: () 
 	if (current().order.length === 0) openTab(current(), yield* StartUrl, true, "Today")
 	if (introduces) imports.rescan()
 	// The links that launched Bark wait for its window, so a Little Arc opens in front of it, with the keyboard,
-	// as it does later, rather than losing both to it.
+	// as it does later, rather than losing both to it. They open all the same if it never shows.
 	yield* windowShown.pipe(
+		Effect.timeoutOption(WINDOW_SHOWN_WAIT),
 		Effect.andThen(Effect.sync(() => incomingLinks.take(linkRouting.openIncomingLink))),
 		Effect.forkScoped,
 	)

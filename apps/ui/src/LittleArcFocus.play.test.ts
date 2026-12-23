@@ -9,8 +9,8 @@ import type { Views } from "./link-play.ts"
 import { publish, publishUntil, sleepThrough, withBrowserPlay } from "./test-browser-play.ts"
 
 // The app a Little Arc's link came from gets the focus back once the Little Arc closes. The shell says when
-// (`giveFocusBack`), to a stand-in for the macOS host here; whether that app is still there to go back to is the host's to
-// say (`SourceApp.swift`, `source-app.test.ts`).
+// (`giveFocusBack`), to a stand-in for the macOS host here; whether that app is still there to go back to is
+// the host's to say (`SourceApp.swift`, `source-app.test.ts`).
 
 const MAIL = "501:1"
 const CHAT = "502:1"
