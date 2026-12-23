@@ -28,6 +28,12 @@ wrap_app! {
                     "disable-backgrounding-occluded-windows",
                 )));
             }
+            // Chromium fades its own dialogs in (a passkey's, an extension's permissions) by telling the
+            // window server, past the alpha a headless run holds its windows at (`Headless.swift`), so a
+            // person saw them. Without the fade a dialog keeps the window's own alpha.
+            if std::env::var("BARK_HEADLESS").as_deref() == Ok("1") {
+                line.append_switch(Some(&CefString::from("disable-modal-animations")));
+            }
             line.append_switch_with_value(
                 Some(&CefString::from("component-updater")),
                 Some(&CefString::from(ON_REQUEST)),

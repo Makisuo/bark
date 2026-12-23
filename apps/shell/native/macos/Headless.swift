@@ -124,7 +124,7 @@ private var told = Set<Int>()
 /// bug, and the smoke run fails on both lines (`intrudersIn` in `trial/invariants.ts`).
 private func sweepWindows() {
   for window in NSApp?.windows ?? [] where window.isVisible {
-    let shown = window.alphaValue > 0 || !window.ignoresMouseEvents
+    let shown = window.alphaValue > 0 || !window.ignoresMouseEvents || fadedIn(window)
     guard shown || window === NSApp.modalWindow else { continue }
     conceal(window)
     guard told.insert(window.windowNumber).inserted else { continue }
@@ -135,6 +135,14 @@ private func sweepWindows() {
         ("Headless: \(what) came up: \(type(of: window)), made by\n"
           + symbols(makers).joined(separator: "\n") + "\n").utf8))
   }
+}
+
+/// Whether the window server shows a window that AppKit holds clear: Chromium fades its
+/// dialogs in by telling the server itself, unless told not to (`disable-modal-animations`, `app.rs`).
+private func fadedIn(_ window: NSWindow) -> Bool {
+  let said = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(window.windowNumber))
+  let alpha = (said as? [[String: Any]])?.first?[kCGWindowAlpha as String] as? Double
+  return (alpha ?? 0) > 0
 }
 
 /// The key each window keeps the return addresses of its maker under, named only if it is spoken of.
