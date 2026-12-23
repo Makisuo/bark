@@ -74,6 +74,9 @@ pub(crate) enum Command {
     AutoDark {
         dark: bool,
     },
+    MayFreeze {
+        may: bool,
+    },
     Find {
         text: String,
         backwards: bool,
@@ -422,6 +425,9 @@ fn command(op: &str, f: &Fields) -> Read<Command> {
         },
         "autoDark" => Command::AutoDark {
             dark: f.boolean("value")?,
+        },
+        "mayFreeze" => Command::MayFreeze {
+            may: f.boolean("value")?,
         },
         "find" => Command::Find {
             text: f.string("text")?,

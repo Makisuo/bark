@@ -5,6 +5,7 @@
 {"op":"visible","id":1,"value":true,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"mute","id":1,"value":false,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"autoDark","id":1,"value":true,"root":"/bark/Chromium","engine":"chromium"}
+{"op":"mayFreeze","id":1,"value":true,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"radius","id":1,"value":8,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"zoom","id":1,"value":1.25,"root":"/bark/Chromium","engine":"chromium"}
 {"op":"background","id":1,"value":"#ffffff","root":"/bark/Chromium","engine":"chromium"}

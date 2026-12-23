@@ -186,16 +186,38 @@ most 250 ms late there. A CEF patch that asked for those too would let the heart
 
 ## Memory
 
-Of Chromium's memory policies, Bark has one so far:
+What Bark does with Chromium's memory policies:
 
 - **Five frames in total per browser, not ten.** A hidden tab keeps its last frame in GPU memory for an
   instant switch back: about 21 MB for a 1440×900 window on a Retina display, up to 59 MB for a full-screen 5K
   one. Chromium keeps five such frames in total per browser and doubles that when memory is plentiful
   (`ScalableFrameEviction`); Bark turns the doubling off.
-- **Freezing background tabs: not yet** ([#113](https://github.com/Makisuo/bark/issues/113)). Chromium's
-  `InfiniteTabsFreezing` is off in Chrome itself, freezes a tab with no grace period once five are more recent,
-  and knows nothing of what Bark keeps running (a tab an agent drives, media playing muted, an outstanding
-  `fetch` or upload). Bark's own sleep (Memory Saver, [Settings](settings.md)) is what frees background tabs.
+- **Freezing background tabs: built, and off** ([#113](https://github.com/Makisuo/bark/issues/113)). Start Bark
+  with `BARK_TAB_FREEZING=1`, on a CEF with `tab-freezing.patch` and `cef-tab-freezing.patch`, to turn it on. A
+  frozen page runs no script and no timer but for five seconds a minute; it keeps its memory, so it is processor
+  time and wakeups it saves, and Bark's own sleep (Memory Saver, [Settings](settings.md)) is still what frees
+  memory. Chromium's `InfiniteTabsFreezing`, which is off in Chrome itself, picks the pages. A page freezes only
+  when all of these hold:
+    - Bark let it go (`mayFreeze`, `bark_cef_hold_awake`). Bark lets go of a tab five minutes after it was last
+      shown (one minute when memory is short), by the rules it puts tabs to sleep by (`tab-lifecycle.ts`): never
+      one an agent drives, that loads, is heard, is inspected or in Picture in Picture, nor one whose site may
+      show notifications. It takes a tab back before it shows it, before an agent drives it and as it starts to
+      play. Chromium holds every page Bark never spoke of: Little Arc, popups, an agent's own pages.
+    - It is not among the five tabs used last, and was hidden for five minutes. `InfiniteTabsFreezing` alone has
+      no such grace period.
+    - It has no WebSocket, WebTransport or unfinished request (`fetch`, XHR, server-sent events, an upload), nor
+      has one of its frames or dedicated workers, and had none in the last minute. A page that opened a WebSocket
+      counts until it goes to another address, so one whose connection dropped can open it again.
+    - It plays no media, muted media included, and has none in Picture in Picture.
+    - Chromium itself has nothing against it: capture, a call, a Web Lock, a USB or Bluetooth device, typed text.
+
+    Chromium's discarding of frozen pages whose memory grows stays off with it: it asks the page nothing.
+    A CEF without the patches cannot keep a page awake for Bark, so freezing stays off there whatever is asked.
+    `BARK_TAB_FREEZING=quick` shortens the waits to seconds, for the smoke run's check (`checkFreezing`):
+    `BARK_TAB_FREEZING=quick bun run dev --smoke`. The policy's unit tests are in the patch (`BarkTabFreezingTest`).
+    **Before it is on by default:** measure what it saves (processor time and wakeups of a profile with twenty
+    tabs over ten minutes, with and without it), and use it for some days with chat, mail and music tabs open.
+
 - **Aperitif helpers: not yet.** Chrome's newer helper apps ("… Helper (Aperitif …)") link the framework at
   launch instead of loading it with `dlopen`, so its 12 MB `__DATA_CONST` stays clean and shared in every page,
   GPU and utility process. CEF turns the feature off on purpose

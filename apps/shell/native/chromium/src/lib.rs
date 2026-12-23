@@ -946,7 +946,7 @@ pub use lifecycle::shutdown;
 #[cfg(test)]
 mod tests {
     use super::{
-        DISABLED_FEATURES, Flow, ON_REQUEST, PROFILE_PREFS, SECURITY_COMPONENTS, SWITCHES, Step,
+        DISABLED_FEATURES, Flow, Freezing, ON_REQUEST, PROFILE_PREFS, SECURITY_COMPONENTS, SWITCHES, Step,
         Trail, certificate_error, host_of, level, main_frame_site, origin_of, same_site, sent_to,
         step,
     };
@@ -987,6 +987,34 @@ mod tests {
     #[test]
     fn hidden_tabs_keep_five_frames() {
         assert!(DISABLED_FEATURES.contains(&"ScalableFrameEviction"));
+    }
+
+    #[test]
+    fn tabs_freeze_only_when_asked_in_a_cef_that_can_keep_them_awake() {
+        for asked in [None, Some(""), Some("0"), Some("true")] {
+            assert_eq!(Freezing::asked(asked, true), Freezing::Off, "{asked:?}");
+        }
+        for asked in ["1", "quick"] {
+            assert_eq!(Freezing::asked(Some(asked), false), Freezing::Off);
+        }
+        assert_eq!(Freezing::asked(Some("1"), true), Freezing::On);
+        assert_eq!(Freezing::asked(Some("quick"), true), Freezing::Quick);
+
+        assert_eq!(Freezing::Off.enabled_features(), None);
+        assert_eq!(
+            Freezing::Off.disabled_features(),
+            DISABLED_FEATURES.join(",")
+        );
+        for on in [Freezing::On, Freezing::Quick] {
+            // Never Chromium's own policy without Bark's part of it.
+            let enabled = on.enabled_features().unwrap_or_default();
+            assert!(enabled.contains("InfiniteTabsFreezing") && enabled.contains("BarkTabFreezing"));
+            assert!(!enabled.contains(char::is_whitespace), "{enabled}");
+            assert!(
+                on.disabled_features()
+                    .contains("DiscardFrozenBrowsingInstancesWithGrowingPMF")
+            );
+        }
     }
 
     #[test]

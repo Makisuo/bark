@@ -1,0 +1,51 @@
+Bark: the shell says which pages Chromium may freeze.
+
+`bark_cef_hold_awake` keeps a page awake or lets it go, for tab-freezing.patch
+in Chromium. Bark's native host looks for the symbol, so a framework built
+without it leaves tab freezing off.
+
+Upstream-Status: Inappropriate (Bark's C ABI, bark_api.mm; needs tab-freezing.patch)
+Owner: bark-chromium
+Remove-When: tab-freezing.patch goes, or CEF gives an embedder a say in which pages are frozen
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 6b202805b..5016b446b 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -1006,6 +1006,7 @@ source_set("libcef_static") {
+     "//components/network_session_configurator/common",
+     "//components/pdf/browser",
+     "//components/pdf/renderer",
++    "//components/performance_manager",
+     "//components/plugins/renderer",
+     "//components/pref_registry",
+     "//components/printing/browser",
+diff --git a/libcef/browser/chrome/bark/bark_api.mm b/libcef/browser/chrome/bark/bark_api.mm
+index 2d64a215b..d71bf5642 100644
+--- a/libcef/browser/chrome/bark/bark_api.mm
++++ b/libcef/browser/chrome/bark/bark_api.mm
+@@ -29,6 +29,7 @@
+ #include "chrome/browser/extensions/extension_util.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/common/pref_names.h"
++#include "components/performance_manager/public/freezing/freezing.h"
+ #include "components/prefs/pref_service.h"
+ #include "chrome/browser/extensions/extension_action_runner.h"
+ #include "components/sessions/content/session_tab_helper.h"
+@@ -185,6 +186,16 @@ CEF_EXPORT int bark_cef_tab_id(int browser_id) {
+   return sessions::SessionTabHelper::IdForTab(contents).id();
+ }
+ 
++// Keeps the page of `browser_id` awake (`held`), or lets Chromium freeze it as
++// Chrome does a background tab (tab-freezing.patch). Every page is kept awake
++// until it is let go. Returns 0 when there is no such page, or tab freezing is
++// off (`BarkTabFreezing`).
++CEF_EXPORT int bark_cef_hold_awake(int browser_id, int held) {
++  auto* contents = ContentsOf(browser_id);
++  return contents && performance_manager::freezing::SetHeldByEmbedder(
++                         contents, held != 0);
++}
++
+ // Clicks the toolbar button of `extension_id` over the tab of `browser_id`, as
+ // Chrome's toolbar does: the extension is given the tab (`activeTab`) and, with
+ // no popup, told of the click (`action.onClicked`). Returns 1 with the popup's

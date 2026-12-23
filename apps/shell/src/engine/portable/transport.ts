@@ -95,6 +95,8 @@ const agentValue: Schema.Codec<AgentValue> = Schema.Union([
 const viewCommands = [
 	Schema.Struct({ op: Schema.Literal("bounds"), id, rect: Rect }),
 	Schema.Struct({ op: Schema.Literals(["visible", "mute", "autoDark"]), id, value: Schema.Boolean }),
+	/** Whether the engine may freeze the page while it is hidden (`Page.freezing`). It may not until told. */
+	Schema.Struct({ op: Schema.Literal("mayFreeze"), id, value: Schema.Boolean }),
 	Schema.Struct({ op: Schema.Literals(["radius", "zoom"]), id, value: Schema.Finite }),
 	Schema.Struct({ op: Schema.Literal("background"), id, value: Schema.String }),
 	Schema.Struct({ op: Schema.Literal("message"), id, channel: Schema.String, payload: Schema.Unknown }),
@@ -757,10 +759,11 @@ export interface PageTransportDefinition {
 	readonly downloadsWithoutPage?: boolean
 	/**
 	 * What the host's pages do of what a portable host otherwise lacks (`PAGE_FEATURES`):
-	 * its developer tools, `view-source:` pages, asking before a page uses the camera or the location, and
-	 * Picture in Picture.
+	 * its developer tools, `view-source:` pages, asking before a page uses the camera or the location and
+	 * Picture in Picture. `Freezing` is the shell's alone, which the UI is never told a host lacks: it may
+	 * let the engine freeze a page nobody looks at (`mayFreeze`).
 	 */
-	readonly features?: ReadonlyArray<(typeof PAGE_FEATURES)[number]>
+	readonly features?: ReadonlyArray<(typeof PAGE_FEATURES)[number] | "Freezing">
 	readonly send: (command: PageCommand) => void
 	// BOUNDARY: a script's return value is decoded by the caller.
 	readonly request: (request: Request) => Effect.Effect<unknown, RequestFailed>

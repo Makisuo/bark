@@ -674,6 +674,8 @@ pub(crate) fn page_command(envelope: &Envelope, browser: &Browser) {
         // light documents and their frames in other processes (`set_auto_dark`). When the document
         // already paints a dark surface (`dark-page.ts`), the override backs off (`set_native_dark`).
         Command::AutoDark { dark } => set_auto_dark(id, *dark),
+        // Every page is held awake until the shell lets it go (`app.rs`, `Freezing`).
+        Command::MayFreeze { may } => tabs::hold_awake(browser.identifier(), !may),
         Command::Mute { muted } => {
             if let Some(host) = host {
                 host.set_audio_muted((*muted).into())

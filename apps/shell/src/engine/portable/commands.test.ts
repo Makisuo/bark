@@ -55,6 +55,7 @@ const commands = {
 	visible: [{ op: "visible", id: 1, value: true }],
 	mute: [{ op: "mute", id: 1, value: false }],
 	autoDark: [{ op: "autoDark", id: 1, value: true }],
+	mayFreeze: [{ op: "mayFreeze", id: 1, value: true }],
 	radius: [{ op: "radius", id: 1, value: 8 }],
 	zoom: [{ op: "zoom", id: 1, value: 1.25 }],
 	background: [{ op: "background", id: 1, value: "#ffffff" }],
