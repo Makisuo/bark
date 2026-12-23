@@ -40,6 +40,7 @@ const item = (n: number, extra: Partial<LiveFolderItem> = {}): LiveFolderItem =>
 	number: n,
 	role: "Author",
 	draft: false,
+	failing: false,
 	...extra,
 })
 

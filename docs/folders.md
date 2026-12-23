@@ -57,8 +57,9 @@ holds, and every tab or folder inside one names it in `folder`. A file from befo
 
 As in Arc, a live folder sits above the Pinned tabs and fills itself. **New Pull Requests Folder** (the
 plus menu, the Tabs menu or the palette) adds one listing your open pull requests on GitHub: review
-requests first (their glyph in the accent), then your own (green; drafts dimmed). Click one to open it,
-or go to the tab already on it; click the header to collapse it, right-click for Refresh and Remove.
+requests first (their glyph in the accent), then your own (green; drafts dimmed; red when their checks fail,
+which the row's tooltip says too). Click one to open it, or go to the tab already on it; click the header to
+collapse it, right-click for Refresh and Remove.
 It is read at launch, every three minutes, and when the window comes back after a minute away.
 It signs in as the GitHub CLI does: `GH_TOKEN` or `GITHUB_TOKEN`, else `gh auth token`. Without one
 the folder shows a key, which looks again and otherwise says to run `gh auth login`. The folders are

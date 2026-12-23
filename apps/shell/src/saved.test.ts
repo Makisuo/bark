@@ -321,6 +321,7 @@ describe("savedLiveFolders", () => {
 					number: 1,
 					role: "Author" as const,
 					draft: false,
+					failing: false,
 				},
 			],
 		}
