@@ -31,6 +31,7 @@ import { watchLateness, watchStalls } from "../engine/trial/invariants.ts"
 import {
 	checkContentBlocking,
 	checkCookieSync,
+	checkDevices,
 	checkEarlyPopup,
 	checkElectronSignIns,
 	checkExtensionPopup,
@@ -608,6 +609,8 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			yield* checkWidevine(page.url())
 			yield* until(() => browser.activeTabId() === id && browser.state().tabs.length === tabs)
 			yield* checkPasskeys(page.url())
+			yield* until(() => browser.activeTabId() === id && browser.state().tabs.length === tabs)
+			yield* checkDevices(page.url())
 			yield* until(() => browser.activeTabId() === id && browser.state().tabs.length === tabs)
 			if (browser.state().engineTrial?.sameWindow === true) {
 				yield* checkWidevineHandoff(page.url())

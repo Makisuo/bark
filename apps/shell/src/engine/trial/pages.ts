@@ -334,6 +334,46 @@ export const checkPasskeys = Effect.fn("Trial.checkPasskeys")(function* (address
 	console.log("A passkey sign-in in Chromium settled without crashing:", said)
 })
 
+/** What a page calls to be given a device. Bluetooth is left out: macOS may ask the person about it first. */
+const DEVICE_REQUESTS = {
+	USB: "navigator.usb.requestDevice({filters:[]})",
+	Serial: "navigator.serial.requestPort()",
+	HID: "navigator.hid.requestDevice({filters:[]})",
+}
+
+/**
+ * A page that asks for a USB, serial or HID device in Chromium, as a click would, is refused. Chrome's
+ * chooser, which hangs from Chrome's own window, took the browser down.
+ */
+export const checkDevices = Effect.fn("Trial.checkDevices")(function* (address: string) {
+	const browser = yield* Browser
+	const url = address.replace("//127.0.0.1:", "//localhost:")
+	const front = browser.activeTabId()
+	const tab = browser.openTab(url, true, "Today")
+	const page = browser.contentsOf(tab)
+	if (!page) return yield* Effect.die("The tab to ask for devices in has no page")
+	yield* Effect.sync(() => page.url() === url && !page.isLoading()).pipe(
+		Effect.repeat({ schedule: Schedule.spaced(50), until: Boolean }),
+		Effect.timeout("10 seconds"),
+	)
+	for (const [name, request] of Object.entries(DEVICE_REQUESTS)) {
+		const said = yield* page
+			.run(`${request}.then((given)=>"given "+[given].flat().length,(error)=>error.name)`, true)
+			.pipe(
+				Effect.timeoutOrElse({
+					duration: "5 seconds",
+					orElse: () => Effect.succeed("no answer in 5 seconds"),
+				}),
+			)
+		// HID answers a refusal with no devices, the others with the error for a chooser dismissed.
+		if (said !== "NotFoundError" && said !== "given 0")
+			return yield* Effect.die(`A page asking for a ${name} device got ${String(said)}`)
+	}
+	browser.run(ShellCommand.cases.CloseTab.make({ id: tab }))
+	if (front !== null) browser.run(ShellCommand.cases.SelectTab.make({ id: front }))
+	console.log("A page asking for a USB, serial or HID device was refused")
+})
+
 /**
  * A site whose Widevine fails is offered WebKit (`widevine-page.ts`), with both engines in the window: a tab
  * of the check site's player (`CHECK_WIDEVINE`), in Chromium, plays Clear Key, which the run watches as

@@ -114,7 +114,7 @@ cannot open a tab on a file, a script, a `data:` page or the browser's own pages
 site can ask Chromium for is refused without a word, as Chrome refuses what it has no prompt for
 (reading the clipboard, MIDI, idle detection, window placement, storage access), except what Chrome
 grants anyway: full screen, locking the pointer or the keyboard, writing to the clipboard, protected
-video, and what a chooser asks about (screen sharing, devices, a file picked to save to). An extension's
+video, and what a chooser asks about (screen sharing, a file picked to save to). An extension's
 own pages may read the clipboard when its manifest asks to (`clipboardRead`). The lists are in
 `apps/shell/src/permissions.ts`.
 
@@ -122,11 +122,12 @@ A server or proxy that asks to sign in (HTTP authentication) gets the same card,
 password, before any permission prompt and with the keyboard: Enter signs in, Escape or a press outside
 cancels. A tab in the background is asked when it is shown, and one that closes, sleeps or crashes cancels.
 Sharing the screen uses macOS's own picker (macOS 15 and later), and otherwise a menu of the screens and
-windows; WebHID, WebUSB, Web Serial and Web Bluetooth offer the devices found in a menu, and dismissing it
-connects none. A page whose certificate is not trusted asks whether to go back or visit anyway, and a
-certificate visited anyway is trusted for its host until Bark quits, which shows as Not Secure (see the
-[address bar](address-bar.md)); a site that asks for a client
-certificate gets the one chosen, or none.
+windows. A page that asks for a device (WebHID, WebUSB, Web Serial or Web Bluetooth) is given none, as if
+its chooser had been dismissed: Chrome's chooser hangs from Chrome's own window, and opening it in Bark's
+crashed the browser (`REFUSED_DEVICES` in `native/chromium/src/lifecycle.rs`). A page whose certificate is
+not trusted asks whether to go back or visit anyway, and a certificate visited anyway is trusted for its
+host until Bark quits, which shows as Not Secure (see the [address bar](address-bar.md)); a site that asks
+for a client certificate gets the one chosen, or none.
 
 A page that could not load (offline, a name that does not resolve, a refused connection) or whose renderer
 crashed is taken off the screen, and Bark draws why in its place, in a split's pane too, with Try Again or
