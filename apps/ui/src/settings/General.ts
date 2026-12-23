@@ -653,7 +653,7 @@ const General = (h: H, browser: BrowserState, model: GeneralModel): Array<Child>
 			TsRow(
 				h,
 				"Bookmarks and history",
-				"Import from Chrome, Edge, Brave, Vivaldi or Chromium. Bookmarks become pinned tabs.",
+				"Import from Chrome, Edge, Brave, Vivaldi, Dia or Chromium. Bookmarks become pinned tabs.",
 				ActionButton(h, browser, "ImportBookmarks", "Import…"),
 			),
 			TsRow(

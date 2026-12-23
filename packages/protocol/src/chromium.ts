@@ -1,12 +1,20 @@
 /**
- * Importing from Chrome and the browsers built like it (Brave, Edge, Vivaldi, Chromium and Arc's own
- * Chromium profile): what the shell finds of each on this computer and shows in the import sheet, and how
+ * Importing from Chrome and the browsers built like it (Brave, Edge, Vivaldi, Dia, Chromium and Arc's
+ * own Chromium profile): what the shell finds of each on this computer and shows in the import sheet, and how
  * far the import has come. Bookmarks come over as Pinned tabs, asleep, in one folder named after the
  * browser; the browsing history joins the profile's own, so the palette knows the sites from the start.
  */
 import { Schema } from "effect"
 
-export const ChromiumBrowser = Schema.Literals(["Chrome", "Edge", "Brave", "Vivaldi", "Chromium", "Arc"])
+export const ChromiumBrowser = Schema.Literals([
+	"Chrome",
+	"Edge",
+	"Brave",
+	"Vivaldi",
+	"Dia",
+	"Chromium",
+	"Arc",
+])
 export type ChromiumBrowser = typeof ChromiumBrowser.Type
 
 /** One profile of a browser, as that browser names it ("Person 1", "Work"). */

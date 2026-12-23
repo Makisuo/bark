@@ -21,6 +21,14 @@ describe("chromiumHomesOf", () => {
 		])
 	})
 
+	it("finds Dia's profiles in its User Data on macOS, the only place it has a build Bark knows", () => {
+		const diaOf = (platform: NodeJS.Platform, places: typeof mac) =>
+			chromiumHomesOf(platform, places).find((home) => home.browser === "Dia")?.userData
+		expect(diaOf("darwin", mac)).toBe("/Users/ada/Library/Application Support/Dia/User Data")
+		expect(diaOf("win32", windows)).toBeUndefined()
+		expect(diaOf("linux", linux)).toBeUndefined()
+	})
+
 	it("reads XDG_CONFIG_HOME on Linux", () => {
 		const homes = chromiumHomesOf("linux", placesFrom({ XDG_CONFIG_HOME: "/cfg" }, "/home/ada"))
 		expect(homes.find((home) => home.browser === "Brave")?.userData).toBe(

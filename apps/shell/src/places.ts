@@ -41,6 +41,7 @@ export const chromiumHomesOf = (platform: NodeJS.Platform, places: Places): Read
 			home("Edge", posix.join(support, "Microsoft Edge")),
 			home("Brave", posix.join(support, "BraveSoftware", "Brave-Browser")),
 			home("Vivaldi", posix.join(support, "Vivaldi")),
+			home("Dia", posix.join(support, "Dia", "User Data")),
 			home("Chromium", posix.join(support, "Chromium")),
 		]
 	}

@@ -1,5 +1,5 @@
 /**
- * The sheet that brings Chrome and its kind over (Edge, Brave, Vivaldi, Chromium, and Arc's history): the
+ * The sheet that brings Chrome and its kind over (Edge, Brave, Vivaldi, Dia, Chromium, and Arc's history): the
  * user picks one profile of the browsers found here, and its bookmarks, its history or both. It is drawn
  * in the overlay's view while `BrowserState.overlay` is `ChromiumImport`, and `BrowserState.chromiumImport`
  * says how far the import is. The shell looks for the browsers and does the importing, so the sheet only
@@ -104,6 +104,7 @@ const colorsOf = (browser: ChromiumBrowser) =>
 		Match.when("Edge", () => ({ from: "#0c59a4", to: "#2bc4e2" })),
 		Match.when("Brave", () => ({ from: "#fb542b", to: "#ff8a3d" })),
 		Match.when("Vivaldi", () => ({ from: "#ef3939", to: "#ff7a6b" })),
+		Match.when("Dia", () => ({ from: "#f5b80f", to: "#ffd75e" })),
 		Match.when("Chromium", () => ({ from: "#5b8def", to: "#a3c2ff" })),
 		Match.when("Arc", () => ({ from: "#ff5060", to: "#5b5bd6" })),
 		Match.exhaustive,
@@ -175,7 +176,7 @@ const viewProps = (model: ChromiumImportModel) => {
 			header: {
 				doneEmblem: false,
 				title: "Looking for your browsers…",
-				detail: "Chrome, Edge, Brave, Vivaldi and Chromium.",
+				detail: "Chrome, Edge, Brave, Vivaldi, Dia and Chromium.",
 				summary: null,
 				skipped: null,
 				reason: null,
@@ -197,7 +198,7 @@ const viewProps = (model: ChromiumImportModel) => {
 					header: {
 						doneEmblem: false,
 						title: "No other browser here",
-						detail: "Bark looked for Chrome, Edge, Brave, Vivaldi and Chromium on this computer and found no bookmarks or history to bring over.",
+						detail: "Bark looked for Chrome, Edge, Brave, Vivaldi, Dia and Chromium on this computer and found no bookmarks or history to bring over.",
 						summary: null,
 						skipped: null,
 						reason: null,

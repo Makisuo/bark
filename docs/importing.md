@@ -72,7 +72,7 @@ The import keeps running if the sheet is closed; opening it again shows its prog
 
 Most people come from Chrome, so File → Import Bookmarks and History… (or the palette, Settings ▸
 General, or the plus menu) opens a sheet like Arc's for Chrome and the browsers built like it: Chrome, Edge,
-Brave, Vivaldi and Chromium, and Arc's own Chromium profile for its history. The shell looks where each
+Brave, Vivaldi, Dia (on a Mac) and Chromium, and Arc's own Chromium profile for its history. The shell looks where each
 keeps its profiles on macOS, Windows and Linux (`chromiumHomesOf` in `apps/shell/src/places.ts`, the
 Flatpak and Snap folders on Linux too), lists each profile `Local State` names that has bookmarks or a
 history, and the user picks one, with its bookmarks, its history or both. Nothing in the browser changes.

@@ -54,7 +54,7 @@ const SETTINGS = {
 			words: "quit confirm warn",
 			shown: (browser) => supports(browser, "QuitConfirmation"),
 		},
-		{ title: "Bookmarks and history", words: "import chrome edge brave vivaldi chromium" },
+		{ title: "Bookmarks and history", words: "import chrome edge brave vivaldi dia chromium" },
 		{ title: "Import from Arc", words: "spaces" },
 	],
 	Appearance: [
