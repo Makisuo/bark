@@ -36,6 +36,7 @@ import {
 	checkExtensionPopup,
 	checkPageKeptKeys,
 	checkPageKeys,
+	checkLinkMenu,
 	checkPageMenu,
 	checkPages,
 	checkPasskeys,
@@ -556,8 +557,9 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 				Effect.orDie,
 			)
 		const menusOpened = menus()
-		// A right-click opens the page's menu, and a tab's; neither needs the window key.
+		// A right-click opens the page's menu, a link's and a tab's; none needs the window key.
 		yield* checkPageMenu(page, pageClick, menus, pagesName === "Chromium")
+		yield* checkLinkMenu(page, pageClick, menus, pagesName === "Chromium")
 		// A site's shortcuts reach its page, and Bark's stay Bark's, typed as a person types them. The page is
 		// clicked in a hidden window too: AppKit hands it a press however the window is shown.
 		const clickPage: PageClick = (target, x, y) => pageClick(target, x, y)

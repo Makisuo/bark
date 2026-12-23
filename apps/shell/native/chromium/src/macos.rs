@@ -832,8 +832,12 @@ fn menu_items(model: &MenuModel) -> Vec<Value> {
         .collect()
 }
 
-/// Chrome's command for View Page Source (`chrome/app/chrome_command_ids.h`).
+/// Chrome's commands in a page's menu (`chrome/app/chrome_command_ids.h`).
 const VIEW_SOURCE: i32 = 35002;
+const OPEN_LINK_NEW_TAB: i32 = 50100;
+/// Bark's own, in the range CEF leaves an app (`MENU_ID_USER_FIRST`).
+const OPEN_LINK_SPLIT: i32 = 26500;
+const OPEN_LINK_LITTLE: i32 = 26501;
 
 /// Chrome's rows that need a part of Chrome's window which Bark has none of. The first three crash the
 /// browser once picked, or may; the rest do nothing, or not what they say.
@@ -850,25 +854,37 @@ const UNUSABLE: [i32; 10] = [
     52999, // Import Passwords
 ];
 
+/// Whether Bark can open the link of a menu somewhere of its own: the web's only, as `openMenuLink` takes.
+fn web_link(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
 // `drawn`: whether the menus are a page's in Bark's window, which Bark draws; a popup's Chromium draws.
 wrap_context_menu_handler! {
     struct PageMenus {
         drawn: bool,
     }
     impl ContextMenuHandler {
-        /// Chrome's rows for the menu, before it is shown: those Bark cannot do go.
+        /// Chrome's rows for the menu, before it is shown: those Bark cannot do go, and a link gets
+        /// Bark's places for one, as in WebKit's menu (`LinkMenu` in `PageEngine.swift`).
         fn on_before_context_menu(
             &self,
             _browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
-            _params: Option<&mut ContextMenuParams>,
+            params: Option<&mut ContextMenuParams>,
             model: Option<&mut MenuModel>,
         ) {
-            let (true, Some(model)) = (self.drawn, model) else {
+            let (true, Some(params), Some(model)) = (self.drawn, params, model) else {
                 return;
             };
             for command in UNUSABLE {
                 model.remove(command);
+            }
+            let tab = model.index_of(OPEN_LINK_NEW_TAB);
+            if tab >= 0 && web_link(&text(&CefString::from(&params.link_url()))) {
+                let after = tab as usize + 1;
+                model.insert_item_at(after, OPEN_LINK_SPLIT, Some(&"Open Link in Split View".into()));
+                model.insert_item_at(after + 1, OPEN_LINK_LITTLE, Some(&"Open Link in Little Arc".into()));
             }
         }
         /// A row picked: one Bark answers goes to the shell (`openMenuLink`), and any other is Chrome's.
@@ -884,10 +900,13 @@ wrap_context_menu_handler! {
             let (Some(id), Some(params)) = (page_of(browser), params) else {
                 return 0;
             };
-            if command_id != VIEW_SOURCE {
-                return 0;
-            }
-            say(&format!("link source {id} {}", text(&CefString::from(&params.page_url()))));
+            let (place, url) = match command_id {
+                OPEN_LINK_SPLIT => ("split", params.link_url()),
+                OPEN_LINK_LITTLE => ("little", params.link_url()),
+                VIEW_SOURCE => ("source", params.page_url()),
+                _ => return 0,
+            };
+            say(&format!("link {place} {id} {}", text(&CefString::from(&url))));
             1
         }
         /// A right-click's menu, Chrome's own (Back, Reload, Copy, Inspect), drawn by Bark: Chrome draws it

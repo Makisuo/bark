@@ -1923,3 +1923,45 @@ export const checkPageMenu = Effect.fn("Trial.checkPageMenu")(function* (
 	if (!closed) return yield* Effect.die("A tab's right-click menu never closed")
 	console.log("A right-click on a tab opened the tab's menu")
 })
+
+/** What a link's menu has for the places only Bark has, whichever engine draws the page. */
+const LINK_ITEMS = ["Open Link in New Tab", "Open Link in Split View", "Open Link in Little Arc"]
+
+/**
+ * A right-click on a link offers Split View and a Little Arc beside a new tab, in either engine, and the
+ * split it opens is the page's own with the link beside it.
+ */
+export const checkLinkMenu = Effect.fn("Trial.checkLinkMenu")(function* (
+	page: Page,
+	click: PageClick,
+	menus: Menus,
+	inside: boolean,
+) {
+	const browser = yield* Browser
+	const home = browser.activeTabId()
+	if (home === null) return yield* Effect.die("The check site is not the tab in front")
+	const link = new URL(CHECK_LINK.path, page.url()).href
+	yield* page.run(
+		`(()=>{const a=document.createElement("a");a.id="bark-link-menu";a.href=${JSON.stringify(link)};a.style.cssText=${JSON.stringify(TARGET)};document.body.append(a);return true})()`,
+	)
+	const items = yield* menuAt(page, click, menus, inside, "Open Link in Split View")
+	const missing = LINK_ITEMS.filter((item) => !items.includes(item))
+	if (missing.length > 0)
+		return yield* Effect.die(`A link's menu had no ${missing.join(", ")}: ${items.join(", ")}`)
+	const beside = () => browser.state().tabs.find((tab) => tab.url === link)
+	yield* Effect.sync(() => beside() !== undefined).pipe(
+		Effect.delay("50 millis"),
+		Effect.repeat({ until: Boolean, times: 100 }),
+	)
+	const opened = beside()
+	const split = browser.state().splits.find((each) => opened !== undefined && each.tabs.includes(opened.id))
+	if (opened === undefined || split === undefined || !split.tabs.includes(home))
+		return yield* Effect.die("Open Link in Split View did not open the link beside its page")
+	browser.run(ShellCommand.cases.CloseTab.make({ id: opened.id }))
+	yield* Effect.sync(() => browser.activeTabId() === home && beside() === undefined).pipe(
+		Effect.delay("50 millis"),
+		Effect.repeat({ until: Boolean, times: 100 }),
+	)
+	yield* page.run(`document.getElementById("bark-link-menu").remove(),true`)
+	console.log("A link's menu opened it in Split View, beside its page, and offered a Little Arc")
+})
