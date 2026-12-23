@@ -13,7 +13,7 @@ Remove-When: CEF hosts macOS web-modal dialogs over external AppKit windows and 
 diff --git a/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc b/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
 --- a/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
 +++ b/chrome/browser/webauthn/chrome_authenticator_request_delegate.cc
-@@ -1418,11 +1418,13 @@ void ChromeAuthenticatorRequestDelegate::ConfigureNSWindow(
+@@ -1532,11 +1532,13 @@ void ChromeAuthenticatorRequestDelegate::ConfigureNSWindow(
    // into a new profile does not. Thus the NSWindow is fetched more directly.
    const views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
        web_contents->GetNativeView());
