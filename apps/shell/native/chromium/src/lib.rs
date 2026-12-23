@@ -1013,10 +1013,10 @@ mod tests {
             let enabled = on.enabled_features().unwrap_or_default();
             assert!(enabled.contains("InfiniteTabsFreezing") && enabled.contains("BarkTabFreezing"));
             assert!(!enabled.contains(char::is_whitespace), "{enabled}");
-            assert!(
-                on.disabled_features()
-                    .contains("DiscardFrozenBrowsingInstancesWithGrowingPMF")
-            );
+            let disabled = on.disabled_features();
+            assert!(disabled.contains("DiscardFrozenBrowsingInstancesWithGrowingPMF"));
+            // With it Blink no longer says that a page has a request on its way, and the page would freeze.
+            assert!(disabled.contains("LoadingTasksUnfreezable"));
         }
     }
 

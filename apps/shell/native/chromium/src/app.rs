@@ -207,12 +207,20 @@ impl Freezing {
         }
     }
 
-    /// `--disable-features`: `DISABLED_FEATURES`, and with freezing on Chromium's discarding of a frozen
-    /// page whose memory grows, which would reload it without asking what it holds, as Bark's sleep asks.
+    /// `--disable-features`: `DISABLED_FEATURES`, and with freezing on two more.
+    ///
+    /// - `DiscardFrozenBrowsingInstancesWithGrowingPMF` discards a frozen page whose memory grows, which would
+    ///   reload it without asking what it holds, as Bark's sleep asks.
+    /// - `LoadingTasksUnfreezable` keeps a page with a request on its way in the back/forward cache, and so
+    ///   has Blink (`resource_loader.cc`) no longer say that a page has one. `tab-freezing.patch` hears of
+    ///   requests only from that, so with it a page would freeze in the middle of an answer or an upload.
     pub(crate) fn disabled_features(self) -> String {
         let mut disabled = DISABLED_FEATURES.to_vec();
         if self != Self::Off {
-            disabled.push("DiscardFrozenBrowsingInstancesWithGrowingPMF");
+            disabled.extend([
+                "DiscardFrozenBrowsingInstancesWithGrowingPMF",
+                "LoadingTasksUnfreezable",
+            ]);
         }
         disabled.join(",")
     }

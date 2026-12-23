@@ -683,7 +683,7 @@ diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/b
 index 4c578ba..70a4027 100644
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
-@@ -6681,9 +6681,52 @@ void RenderFrameHostImpl::DidChangeBackForwardCacheDisablingFeatures(
+@@ -6681,9 +6681,53 @@ void RenderFrameHostImpl::DidChangeBackForwardCacheDisablingFeatures(
      BackForwardCacheBlockingDetails details) {
    renderer_reported_bfcache_blocking_details_ = std::move(details);
  
@@ -693,11 +693,12 @@ index 4c578ba..70a4027 100644
  
 +void RenderFrameHostImpl::BarkUpdateLiveConnection() {
 +  using Feature = blink::scheduler::WebSchedulerTrackedFeature;
-+  // Blink reports these whether or not the back/forward cache is on. A freeze
-+  // fails an open WebSocket (`DOMWebSocket::ContextLifecycleStateChanged`) and
-+  // holds back what a request brings: server-sent events, a streamed or long
-+  // polled answer, the next chunk of an upload. The sticky features stay until
-+  // the document goes, so a page whose socket dropped can open it again.
++  // Blink reports the requests only with `LoadingTasksUnfreezable` off, which
++  // Bark turns off with tab freezing (`app.rs`). A freeze fails an open
++  // WebSocket (`DOMWebSocket::ContextLifecycleStateChanged`) and holds back what
++  // a request brings: server-sent events, a streamed or long polled answer, the
++  // next chunk of an upload. The sticky features stay until the document goes,
++  // so a page whose socket dropped can open it again.
 +  static constexpr BackForwardCacheDisablingFeatures kLive = {
 +      Feature::kWebSocket,
 +      Feature::kWebSocketSticky,
@@ -736,7 +737,7 @@ index 4c578ba..70a4027 100644
  void RenderFrameHostImpl::RecordBackForwardCacheDisablingReason(
      BackForwardCacheDisablingFeature feature) {
    ++browser_reported_bfcache_disabling_features_counts_[feature];
-@@ -17616,6 +17659,7 @@ void RenderFrameHostImpl::DidCommitNewDocument(
+@@ -17616,6 +17660,7 @@ void RenderFrameHostImpl::DidCommitNewDocument(
  
    renderer_reported_bfcache_blocking_details_.clear();
    browser_reported_bfcache_disabling_features_counts_.clear();

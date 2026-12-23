@@ -211,7 +211,9 @@ What Bark does with Chromium's memory policies:
     - It plays no media, muted media included, and has none in Picture in Picture.
     - Chromium itself has nothing against it: capture, a call, a Web Lock, a USB or Bluetooth device, typed text.
 
-    Chromium's discarding of frozen pages whose memory grows stays off with it: it asks the page nothing.
+    Chromium's discarding of frozen pages whose memory grows stays off with it: it asks the page nothing. So does
+    `LoadingTasksUnfreezable`, without which Blink says that a page has an unfinished request; the price is that
+    such a page, once left for another address, is loaded again on Back instead of kept in the back/forward cache.
     A CEF without the patches cannot keep a page awake for Bark, so freezing stays off there whatever is asked.
     `BARK_TAB_FREEZING=quick` shortens the waits to seconds, for the smoke run's check (`checkFreezing`):
     `BARK_TAB_FREEZING=quick bun run dev --smoke`. The policy's unit tests are in the patch (`BarkTabFreezingTest`).
