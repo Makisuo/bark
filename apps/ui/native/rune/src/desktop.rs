@@ -1,7 +1,7 @@
 //! The native desktop side of ChromeTransport. Page commands are routed by
 //! engine tag before looking at window or document IDs.
 use super::*;
-use rune::{AppHandle, WindowHandle, WindowSpec};
+use rune::{AppHandle, WindowHandle, WindowOptions, WindowSpec};
 use serde_json::{Value, json};
 #[cfg(target_os = "windows")]
 use super::{
@@ -55,12 +55,11 @@ fn secondary(id: i32, cmd: &Value) -> Secondary {
             }
         });
     let app_handle = app.handle();
+    let mut options = WindowOptions::default();
+    options.visible = false;
+    options.min_size = Some(minimum);
     let spec = WindowSpec::from_app(format!("window-{id}"), app)
-        .options(WindowOptions {
-            visible: false,
-            min_size: Some(minimum),
-            ..Default::default()
-        })
+        .options(options)
         .on_created(move |window| {
             window
                 .with_raw_handle(|h| bark_desktop::window(id.into(), Some(h.as_raw())))
@@ -157,12 +156,10 @@ pub(super) fn reopen(app: App<Tree>) -> App<Tree> {
         height: height as u32,
         reached,
     });
-    app.window_options(WindowOptions {
-        position: Some((place.x, place.y)),
-        physical_size: Some((place.width, place.height)),
-        ..WindowOptions::default()
-    })
-    .maximized(place.maximized)
+    let mut options = WindowOptions::default();
+    options.position = Some((place.x, place.y));
+    options.physical_size = Some((place.width, place.height));
+    app.window_options(options).maximized(place.maximized)
 }
 
 /// Looks at where the main window is. Minimized or full screen it is nowhere to reopen, and keeps the last.
@@ -231,7 +228,7 @@ pub(super) fn title_strip(tree: &Tree, press: impl Fn(&mut Tree) + 'static) -> O
             .key("title-strip")
             .pin(Some(0.), Some(0.), Some(0.), None)
             .h(height)
-            .on_press_tx(move |tree: &mut Tree, tx| {
+            .on_press(move |tree: &mut Tree, tx: &mut rune::Tx| {
                 if !std::mem::take(&mut tree.window_moved) {
                     press(tree)
                 }
@@ -467,14 +464,13 @@ fn document(id: i32, role: Option<&str>) -> Document {
             });
         });
     }
+    let mut options = WindowOptions::default();
+    options.borderless = true;
+    options.transparent = false;
+    options.min_size = Some((0., 0.));
+    options.visible = false;
     let spec = WindowSpec::from_app(format!("surface-{id}"), app)
-        .options(WindowOptions {
-            borderless: true,
-            transparent: false,
-            min_size: Some((0., 0.)),
-            visible: false,
-            ..Default::default()
-        })
+        .options(options)
         .on_created(move |w| {
             let child = w
                 .with_raw_handle(|h| bark_desktop::adopt(parent, h.as_raw()))

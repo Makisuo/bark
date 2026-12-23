@@ -19,6 +19,8 @@ mod images;
 mod input;
 mod intro;
 mod layout;
+#[cfg(all(test, target_os = "macos"))]
+mod lost_gpu;
 #[cfg(target_os = "macos")]
 mod material;
 mod metal;
@@ -58,7 +60,7 @@ use layout::{DrawEnv, FAMILIES, Glyph, SMOOTHING, view};
 use raw_window_handle::RawWindowHandle;
 use rune::ImageCache;
 use rune::Live;
-use rune::{App, AppSpec, Chrome, WindowOptions};
+use rune::{App, AppSpec, Chrome};
 use rustc_hash::FxHashMap as HashMap;
 use std::cell::RefCell;
 #[cfg(target_os = "macos")]
@@ -78,12 +80,16 @@ static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new
 #[cfg(target_os = "macos")]
 static MAIN_HANDLE: std::sync::OnceLock<rune::AppHandle<Tree>> = std::sync::OnceLock::new();
 
+/// Has the main window draw a frame, of what it shows already. False before there is one.
+#[cfg(target_os = "macos")]
+fn draw_main() -> bool {
+    MAIN_HANDLE.get().map(|handle| handle.update(|_, _| {})).is_some()
+}
+
 #[cfg(target_os = "macos")]
 extern "C" fn capture_main_ui(context: *mut c_void, done: metal::CaptureCallback) {
     metal::request_capture(context, done);
-    if let Some(handle) = MAIN_HANDLE.get() {
-        handle.update(|_, _| {});
-    } else {
+    if !draw_main() {
         metal::fail_captures();
     }
 }
@@ -330,10 +336,7 @@ fn main() {
         .args(args)
         // A clear window, so a theme drawn under full strength (`windowOpacity`) lets the
         // desktop through, blurred by the vibrancy `Window.swift` puts behind Rune's layer.
-        .window_options(WindowOptions {
-            transparent: cfg!(target_os = "macos"),
-            ..WindowOptions::default()
-        });
+        .transparent(cfg!(target_os = "macos"));
     // Where it was last time, in place of the size above.
     #[cfg(target_os = "windows")]
     let app = desktop::reopen(app);

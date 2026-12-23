@@ -180,7 +180,7 @@ public func chromiumOpen(_ url: UnsafePointer<CChar>) {
 private var chromiumAppReady = false
 
 /// Gives Rune's `NSApp` what Chromium asks of the app it runs in: `CefAppProtocol`, whose methods say
-/// whether an event is being sent, and a `sendEvent:` that says so. The class is winit's, so its methods
+/// whether an event is being sent, and a `sendEvent:` that says so. The class is AppKit's, so its methods
 /// are added as it runs rather than by subclassing it.
 @_cdecl("bark_chromium_app")
 public func chromiumApp() {

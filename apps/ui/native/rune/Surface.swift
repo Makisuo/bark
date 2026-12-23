@@ -87,12 +87,14 @@ private final class CanvasView: NSView {
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-final class SurfaceView: NSView {
+final class SurfaceView: NSView, PointerCover {
   let glass = PanelGlass()
   /// A smoke run's (`smokeRun` in `Headless.swift`).
   private static let smoke = smokeRun
   let id: Int
   private let metal = SurfaceLayer()
+  /// Whether Rune's frames wait for the transaction they are in (`PanelGlass.nextFence`).
+  var presentsWithTransaction: Bool { metal.presentsWithTransaction }
   private var pending = false
   private var configuredSize = CGSize.zero
   private var configuredScale: CGFloat?
@@ -146,6 +148,7 @@ final class SurfaceView: NSView {
     call(.create, 1, 1)
     _ = ask(.attach)
     updateMotion()
+    glass.redraw = { [weak self] in self?.invalidate() }
   }
   required init?(coder: NSCoder) { nil }
 
@@ -531,7 +534,7 @@ final class SurfaceView: NSView {
   override func rightMouseUp(with event: NSEvent) { pointer(.rightUp, event) }
 
   // Both axes, in points from a trackpad and in lines from a notched wheel, with where the
-  // gesture is, as winit reads a scroll for Rune's own window: a fling's momentum begins and
+  // gesture is, as Rune reads a scroll for its own window: a fling's momentum begins and
   // ends like the fingers do, so a horizontal scroller keeps its axis and the edges give.
   override func scrollWheel(with event: NSEvent) {
     guard !closed else { return }

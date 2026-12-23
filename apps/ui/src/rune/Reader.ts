@@ -6,7 +6,7 @@
  */
 import { Schema } from "effect"
 
-/** One element: an AppKit view, a part of a Rune tree (`AccessKitNode`), or a page. */
+/** One element: an AppKit view, a part of a Rune tree (`RuneA11yNode`), or a page. */
 export interface Part {
 	/** The Objective-C class that answered. */
 	readonly type: string
@@ -91,7 +91,7 @@ export const reading = (heard: Heard) => {
 		for (const child of part.children ?? []) walk(child, owner)
 	}
 	for (const part of heard.children) walk(part, part.surface)
-	const drawn = (part: Met) => part.type === "AccessKitNode"
+	const drawn = (part: Met) => part.type === "RuneA11yNode"
 	const shell = met.filter((part) => drawn(part) && part.owner === undefined)
 	const pages = met.filter((part) => part.page === true)
 	/** What was met, in short, for a failed check to say: the surface, role, node and name of each. */

@@ -5,7 +5,7 @@ import { Heard, nameOf, type Part, reading } from "./Reader.ts"
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(Heard))
 const frame = [100, 100, 800, 600]
 const node = (id: number, role: string, more: Partial<Part> = {}): Part => ({
-	type: "AccessKitNode",
+	type: "RuneA11yNode",
 	id: String(id),
 	role,
 	frame: [120, 120, 200, 24],

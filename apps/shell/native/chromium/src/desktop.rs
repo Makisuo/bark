@@ -261,7 +261,7 @@ pub fn command(cmd: &Value) {
 }
 
 /// X11 input and configure notifications reach CEF through the GLib main
-/// context. winit's X11 loop does not iterate it for us.
+/// context. Rune's X11 loop does not iterate it for us.
 #[cfg(target_os = "linux")]
 pub(super) fn drain_events() {
     #[link(name = "libglib-2.0.so.0", kind = "dylib", modifiers = "+verbatim")]

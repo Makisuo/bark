@@ -3,6 +3,7 @@
 use crate::{Tree, paint};
 use rune::{Cx, El, Runtime};
 use rune::render::{Instance, Kind};
+use std::collections::HashMap;
 use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_4};
 
 // The window has no alpha, so what fades in it fades over the colour the frame is cleared to, which is the
@@ -55,6 +56,7 @@ pub(super) fn shape(rt: &Runtime<Tree>) -> Vec<[i32; 4]> {
     let mut layers = Vec::new();
     let mut panels: Vec<Bounds> = Vec::new();
     let mut boxes = Vec::new();
+    let mut pages = HashMap::new();
     for paint in &rt.instances {
         let kind = match paint.kind() {
             Some(Kind::LayerEnd) => {
@@ -106,7 +108,7 @@ pub(super) fn shape(rt: &Runtime<Tree>) -> Vec<[i32; 4]> {
             continue;
         }
         if kind == Kind::Image {
-            image_rows(rt, paint, bounds, &mut boxes);
+            image_rows(rt, paint, bounds, &mut pages, &mut boxes);
         } else if diamond && w == h {
             tip(paint.rect, [l, t, r, b], &mut boxes);
         } else {
@@ -158,11 +160,15 @@ fn image_rows(
     rt: &Runtime<Tree>,
     paint: &Instance,
     [left, top, right, bottom]: Bounds,
+    pages: &mut HashMap<usize, Vec<u8>>,
     boxes: &mut Vec<[i32; 4]>,
 ) {
-    let Some(page) = rt.images.pages.get(paint.params[0] as usize) else {
+    let page = paint.params[0] as usize;
+    let Some(width) = rt.images.pages.get(page).map(|page| page.width as usize) else {
         return;
     };
+    // A copy, once for all of a frame's images: the atlas lets its own pixels go once the GPU has them.
+    let pixels = pages.entry(page).or_insert_with(|| rt.images.read_page_rgba(page));
     let [x, y, w, h] = paint.rect;
     let [u, v, tw, th] = paint.uv;
     if tw < 1. || th < 1. {
@@ -172,8 +178,8 @@ fn image_rows(
         let ty = (v + ((row as f32 + 0.5 - y) * th / h).clamp(0., th - 1.)) as usize;
         let visible = |col: &i32| {
             let tx = (u + ((*col as f32 + 0.5 - x) * tw / w).clamp(0., tw - 1.)) as usize;
-            page.data
-                .get((ty * page.width as usize + tx) * 4 + 3)
+            pixels
+                .get((ty * width + tx) * 4 + 3)
                 .is_some_and(|&a| a >= 128)
         };
         let mut cols = left..right;
@@ -262,7 +268,7 @@ mod tests {
             "class":"overlay","sheet":"#ffffff","sheet-end":"#eeeeee"
         }}],"drop":[]});
         let rt = overlay(patch, 1.);
-        assert_eq!(rt.clear_color(), [1.; 4]);
+        assert_eq!(rt.clear_color().map(|c| (c * 255.).round()), [255.; 4]);
         assert!(shape(&rt).is_empty(), "the colour itself is no panel");
     }
 }

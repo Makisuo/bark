@@ -2,7 +2,7 @@
 // on its main thread. The image loader can ask for a new frame from a worker.
 use super::contract::cls;
 use super::{AppSpec, HashMap, ImageCache, RefCell, Tree, backdrop, c_char, c_void, view};
-use rune::{Cursor, GesturePhase, Key, KeyEvent, Mods, WheelEvent, embed::LayerHost};
+use rune::{Cursor, GesturePhase, Key, KeyEvent, Mods, WheelEvent, embed::{LayerHost, LayerHostOptions}};
 use std::ffi::{CStr, CString};
 use std::sync::Arc;
 
@@ -58,6 +58,30 @@ pub(super) fn present_glass(rt: &rune::Runtime<Tree>) {
         unsafe { bark_glass(tree.surface, glass.id, x, y, w, h, radius, alpha, dark || glass.dark) }
         pose.is_some()
     });
+}
+
+/// For tests: `host` as the surface `id` that `drive` draws, until this goes.
+#[cfg(test)]
+pub(crate) struct Adopted(i32);
+
+#[cfg(test)]
+impl Adopted {
+    pub(crate) fn new(id: i32, host: LayerHost<Tree>) -> Adopted {
+        SURFACES.with_borrow_mut(|hosts| hosts.insert(id, host));
+        Adopted(id)
+    }
+
+    pub(crate) fn drive(&self, op: Op) -> f64 {
+        // SAFETY: a surface of this thread's, for an op that takes no text.
+        unsafe { drive(self.0, std::ptr::null_mut(), op as i32, 0., 0., 2., std::ptr::null()) }
+    }
+}
+
+#[cfg(test)]
+impl Drop for Adopted {
+    fn drop(&mut self) {
+        SURFACES.with_borrow_mut(|hosts| hosts.remove(&self.0));
+    }
 }
 
 // Asks `SurfaceView` for a frame, from any thread.
@@ -392,6 +416,10 @@ pub unsafe extern "C" fn drive(
         }
         return -1.;
     }
+    if op == Op::Frame && id == 0 {
+        super::draw_main();
+        return -1.;
+    }
     let data = if data.is_null() {
         ""
     } else {
@@ -430,11 +458,13 @@ pub unsafe extern "C" fn drive(
             };
             // SAFETY: SurfaceView creates and disposes its host around the CAMetalLayer lifetime.
             let mut host = unsafe {
-                LayerHost::from_core_animation_layer(layer, &spec, tree, (x, y), scale, false, wake)
+                LayerHost::from_core_animation_layer_with_options(
+                    layer, &spec, tree, (x, y), scale, false, wake,
+                    LayerHostOptions::new().transparent(true),
+                )
             }
             .expect("Rune Metal surface")
             .with_compositor(super::metal::Metal::default());
-            host.runtime_mut().transparent = true;
             host.runtime_mut().set_font_smoothing(super::SMOOTHING);
             // The first embedded runtime is the long-lived overlay. Resolve
             // common fallback families before a user's first composed edit.
@@ -490,7 +520,7 @@ pub unsafe extern "C" fn drive(
             if frame.drew {
                 present_glass(rt);
             }
-            let stepped = step_covered(rt, frame.drew);
+            let stepped = step_covered(rt, frame.drew, super::reader::listening(id));
             super::reader::sync(id, rt);
             if let Some(text) = copied(rt) {
                 // SAFETY: Swift copies the string into the pasteboard before it returns.
@@ -636,20 +666,25 @@ fn control(rt: &mut rune::Runtime<Tree>, op: &str, data: &str) {
     rt.update(|tree, tx| tree.control(tx, op, data));
 }
 
-// Steps a surface that got no drawable (its window covered, or the screen locked: wgpu hands none
+// Steps a surface that got no drawable (its window covered, or the screen locked: Rune hands none
 // out then) while keys wait for a move of the keyboard. Rune lays out and moves the keyboard without
 // drawing, so they go where it went: released on a frame that moved nothing, Escape in a palette
-// just opened went to the document instead of its field, and the palette stayed open. Says whether
-// the runtime stepped.
-fn step_covered(rt: &mut rune::Runtime<Tree>, drew: bool) -> bool {
+// just opened went to the document instead of its field, and the palette stayed open. What changed is
+// laid out for a reader as well, who has no need to see the window: Rune does that for its own windows
+// alone, and one was read the sheet before the one that is open. Says whether the runtime stepped.
+fn step_covered(rt: &mut rune::Runtime<Tree>, drew: bool, read: bool) -> bool {
     if drew {
         return true;
     }
-    if rt.state.held.is_empty() {
-        return false;
+    if !rt.state.held.is_empty() {
+        rt.frame(MISSED_RETRY);
+        return true;
     }
-    rt.frame(MISSED_RETRY);
-    true
+    let behind = read && rt.needs_commit();
+    if behind {
+        rt.frame(0.);
+    }
+    behind
 }
 
 // A key the surface's view hands on: to the document for the keys the shell answers itself (Escape
@@ -943,14 +978,43 @@ mod tests {
             })
         });
         control(&mut rt, "focus", "1");
-        assert!(!step_covered(&mut rt, false), "nothing waits: no step");
+        assert!(!step_covered(&mut rt, false, false), "nothing waits: no step");
         assert!(!rt.state.edits[&1].focused);
         key(&mut rt, "Escape", 0);
-        assert!(step_covered(&mut rt, false));
+        assert!(step_covered(&mut rt, false, false));
         assert!(rt.state.edits[&1].focused);
         release(&mut rt);
         rt.frame(1. / 60.);
         assert_eq!(*rt.state.values.borrow(), ["keydown 1 Escape"]);
+    }
+
+    #[test]
+    fn a_covered_surface_is_read_as_it_is_now() {
+        use rune::{Env, Runtime};
+        let sheet = |label: &str| {
+            let put = serde_json::json!([
+                {"id":0,"tag":"root","attrs":{},"children":[1]},
+                {"id":1,"tag":"div","children":[],"attrs":{"role":"button","label":label,"events":"click",
+                    "width":"200","height":"24"}},
+            ]);
+            super::super::Patch { put: serde_json::from_value(put).unwrap(), drop: vec![] }
+        };
+        let mut tree = Tree::default();
+        tree.apply(sheet("Site Controls"));
+        let mut rt = Runtime::new(tree, view, (320., 240.), Env::new(false, 2.));
+        rt.frame(1. / 60.);
+        let mut link = rune::AccessibilityLink::new();
+        link.activate();
+        let mut read = |rt: &mut Runtime<Tree>| {
+            let update = link.service(rt, "")?;
+            update.nodes.iter().find_map(|(_, node)| node.label().map(str::to_owned))
+        };
+        assert_eq!(read(&mut rt).as_deref(), Some("Site Controls"));
+        rt.update(|tree, _| tree.apply(sheet("Settings")));
+        assert!(!step_covered(&mut rt, false, false), "nobody reads it: no step");
+        assert!(step_covered(&mut rt, false, true));
+        assert_eq!(read(&mut rt).as_deref(), Some("Settings"));
+        assert!(!step_covered(&mut rt, false, true), "nothing new: no step");
     }
 
     #[test]

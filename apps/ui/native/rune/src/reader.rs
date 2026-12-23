@@ -1,12 +1,12 @@
-//! A surface's parts for assistive technology. Rune gives its own window an AccessKit adapter,
-//! which takes over the accessibility methods of winit's view. A surface is a view of Bark's
+//! A surface's parts for assistive technology. Rune gives its own window an adapter (`rune_a11y`),
+//! which answers the accessibility methods of its view. A surface is a view of Bark's
 //! with a runtime and no Rune window, so Rune gives it none and VoiceOver saw nothing in it: no
 //! palette, no Settings, no menu. Here a surface gets the same adapter, fed the tree its runtime
 //! builds from the same parts (`a11y.rs`), and `SurfaceView` answers AppKit from it
 //! (`Reader.swift`).
 use super::Tree;
-use accesskit_macos::{Adapter, NSPoint, QueuedEvents};
-use rune::accesskit::{ActionHandler, ActionRequest, ActivationHandler, TreeUpdate};
+use rune::rune_a11y::macos::{Adapter, NSPoint, QueuedEvents};
+use rune::rune_a11y::{ActionHandler, ActionRequest, ActivationHandler, TreeUpdate};
 use rune::{AccessibilityLink, Runtime};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -27,6 +27,8 @@ type Asked = Rc<RefCell<Vec<ActionRequest>>>;
 struct Reader {
     adapter: Adapter,
     link: AccessibilityLink,
+    /// Whether a client has asked anything yet.
+    heard: bool,
     /// What a reader asked of a part since the last frame.
     asked: Asked,
     /// Notifications of the last update, posted once nothing of the surface is borrowed.
@@ -75,14 +77,15 @@ pub unsafe extern "C" fn read(id: i32, ask: i32, view: *mut c_void, x: f64, y: f
             // SAFETY: the caller's `view`, which the adapter only holds weakly.
             let adapter = unsafe { Adapter::new(view, false, Requests(id, Rc::clone(&asked))) };
             let link = AccessibilityLink::new();
-            let reader = Reader { adapter, link, asked, raise: Vec::new() };
+            let reader = Reader { adapter, link, heard: false, asked, raise: Vec::new() };
             readers.insert(id, reader);
             return null_mut();
         }
         let Some(reader) = readers.get_mut(&id) else {
             return null_mut();
         };
-        let Reader { adapter, link, .. } = reader;
+        let Reader { adapter, link, heard, .. } = reader;
+        *heard = true;
         super::surface::with_runtime(id, |rt| {
             let mut asking = Asking { link, rt };
             match ask {
@@ -96,7 +99,7 @@ pub unsafe extern "C" fn read(id: i32, ask: i32, view: *mut c_void, x: f64, y: f
 }
 
 /// Runs `requests` through the handlers a press or a key reaches, in the frame that follows.
-/// AccessKit names a part by its node and Rune takes an action by the part's key.
+/// The tree names a part by its node and Rune takes an action by the part's key.
 fn run(rt: &mut Runtime<Tree>, requests: Vec<ActionRequest>) {
     if requests.is_empty() {
         return;
@@ -118,6 +121,11 @@ fn run(rt: &mut Runtime<Tree>, requests: Vec<ActionRequest>) {
 pub(super) fn act(id: i32, rt: &mut Runtime<Tree>) {
     let asked = READERS.with_borrow(|readers| readers.get(&id).map(|reader| reader.asked.take()));
     run(rt, asked.unwrap_or_default())
+}
+
+/// Whether a client reads the surface.
+pub(super) fn listening(id: i32) -> bool {
+    READERS.with_borrow(|readers| readers.get(&id).is_some_and(|reader| reader.heard))
 }
 
 /// After a frame: what it changed, for the clients that listen.
@@ -168,7 +176,7 @@ mod tests {
     use super::super::{Patch, view};
     use super::*;
     use rune::Env;
-    use rune::accesskit::{Action, ActionData, NodeId, Role, TreeId};
+    use rune::rune_a11y::{Action, ActionData, NodeId, Role, TreeId};
     use serde_json::json;
 
     fn palette() -> Runtime<Tree> {
@@ -199,7 +207,7 @@ mod tests {
     }
 
     fn node(update: &TreeUpdate, key: &str) -> NodeId {
-        let keyed = |(_, node): &&(NodeId, rune::accesskit::Node)| node.author_id() == Some(key);
+        let keyed = |(_, node): &&(NodeId, rune::rune_a11y::Node)| node.author_id() == Some(key);
         update.nodes.iter().find(keyed).expect("a node of that key").0
     }
 
@@ -242,7 +250,7 @@ mod tests {
         let next = link.service(&mut rt, "").expect("what changed");
         assert!(next.tree.is_none() && next.nodes.len() < first.nodes.len());
         let renamed = node(&next, "4");
-        let label = |(id, node): &(NodeId, rune::accesskit::Node)| {
+        let label = |(id, node): &(NodeId, rune::rune_a11y::Node)| {
             (*id == renamed).then(|| node.label().map(str::to_owned))?
         };
         assert_eq!(next.nodes.iter().find_map(label).as_deref(), Some("Reload Tab"));

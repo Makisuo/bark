@@ -74,6 +74,7 @@ fn main() {
     println!("cargo:rerun-if-changed={host}");
     for file in [
         "Window", "Intro", "GlassPill", "Toast", "LinkPreview", "Surface", "Frames", "Orb", "Reader", "Pointer",
+        "WindowTree",
     ] {
         println!("cargo:rerun-if-changed={file}.swift");
     }

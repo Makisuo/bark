@@ -494,7 +494,7 @@ Chromium is an engine as WebKit is ([Add an engine](#add-an-engine)), in pieces 
   variants ([`helper`](../apps/shell/native/chromium/helper/src/main.rs); [What is in
   Bark.app](releasing.md#what-is-in-barkapp)).
   It reaches the window only through the `@_cdecl` functions of `BarkChromium`, and Rune has no access to
-  its commands. `NSApp` is given `CefAppProtocol`'s methods at runtime, since the class is winit's.
+  its commands. `NSApp` is given `CefAppProtocol`'s methods at runtime, since the class is AppKit's own.
 - The icon fetcher and the check of what the app says it uses a permission for are in `BarkHost`
   ([`Icons.swift`](../apps/shell/native/macos/Icons.swift)), so each engine's module uses them without
   importing the other.

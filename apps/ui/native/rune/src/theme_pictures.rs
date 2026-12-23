@@ -160,12 +160,77 @@ mod tests {
     }
 
     #[test]
+    fn an_index_past_the_end_reads_the_last_value() {
+        let past = "fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {
+            var a = array<f32, 4>(1., 1., 1., 0.);
+            let i = i32(p.x * 90.) - 9;
+            a[i + 900] = 0.;
+            return vec2f(a[i + 90], a[i - 900]);
+        }";
+        let picture = drawn(&answer(&mut None, &json!({"shader": past, "look": look(json!({"texture": "custom", "shader": past}))})));
+        for x in [2, 60, 120, 240] {
+            assert_eq!(picture.get_pixel(x, 580).0, [0xff, 0x8a, 0x5c, 255], "{x}");
+        }
+    }
+
+    #[test]
+    fn an_array_is_as_long_on_the_graphics_card_as_it_was_when_checked() {
+        let mut wrong = Vec::new();
+        for past in [
+            // Four long, or one where the sum is rounded as the graphics card rounds it.
+            "struct S { a: array<f32, (i32(16777217.) - 16777216) * 3 + 1>, b: f32 }
+            fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f { var s: S; s.a[1] = 1.; return vec2f(s.b, 0.); }",
+            // The `a` a new one is made of is the one before it.
+            "fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {
+                var a = vec4f(3., 4., 5., 6.);
+                { var a: vec2f = vec2f(a.w, a.z); return vec2f(abs(a.x - 6.), 0.); }
+            }",
+        ] {
+            let picture = drawn(&answer(&mut None, &json!({"look": look(json!({"texture": "custom", "shader": past}))})));
+            wrong.extend((picture.get_pixel(240, 580).0 != [0xff, 0x8a, 0x5c, 255]).then_some(past));
+        }
+        assert_eq!(wrong, [""; 0]);
+    }
+
+    #[test]
+    fn every_starter_is_drawn_and_no_two_alike() {
+        let protocol = include_str!("../../../../../packages/protocol/src/shader.ts");
+        let starters: Vec<_> = protocol.split("shader: `").skip(1).map(|rest| rest.split('`').next().unwrap()).collect();
+        let mut studio = None;
+        let mut seen = std::collections::HashSet::new();
+        for starter in &starters {
+            let answer = answer(&mut studio, &json!({"shader": starter, "look": look(json!({"texture": "custom", "shader": starter}))}));
+            assert_eq!(answer["problem"], Value::Null, "{starter}");
+            seen.insert(drawn(&answer).into_raw());
+        }
+        assert_eq!(seen.len(), starters.len());
+    }
+
+    /// What `docs/themes.md` and `SHADER_GUIDE` say of how deep a shader may nest.
+    #[test]
+    fn a_shader_may_nest_as_deep_as_it_is_told() {
+        let chain = |links: usize| {
+            let links: String = (0..links).map(|n| format!("else if p.x > {n}. {{ a = {n}.; }}\n")).collect();
+            format!("fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {{ var a = 0.;\nif t > 1. {{ a = 1.; }}\n{links} return vec2f(a, p.y); }}")
+        };
+        let sum = |terms: usize| format!("fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {{ return vec2f(t{}, p.y); }}", "+t".repeat(terms - 1));
+        let mut studio = None;
+        for (shader, fine) in [(chain(30), true), (chain(45), false), (sum(100), true), (sum(130), false)] {
+            let look = look(json!({"texture": "custom", "shader": shader}));
+            let answer = answer(&mut studio, &json!({"shader": shader, "look": look}));
+            assert_eq!(answer["problem"] == Value::Null, fine, "{shader}: {}", answer["problem"]);
+        }
+    }
+
+    #[test]
     fn a_shader_the_graphics_card_cannot_build_is_a_problem_and_draws_as_mesh() {
         // Valid, and with more brackets in one another than Metal's compiler follows.
         let shade = |lines: String| format!("fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {{\n{lines}\n}}");
         let mut studio = None;
         let mesh = answer(&mut studio, &json!({"look": look(json!({"texture": "mesh"}))}));
         for deep in [
+            // As deep as naga follows, and deeper.
+            format!("return vec2f(t{}, p.y);", "+t".repeat(140)),
             format!("return vec2f(t{}, p.y);", "+t".repeat(390)),
             format!("return vec2f(f32({}i32(t)), p.y);", "~".repeat(390)),
             format!("let a = t > 1.; if a {{}} {} return p;", "else if a{}".repeat(530)),

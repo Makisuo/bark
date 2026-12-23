@@ -109,6 +109,10 @@ final class ToastSurface: NSView {
   private var anchor: NSView?
   private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  // To a reader the toast is its pill, and not all of the page it is over.
+  override func accessibilityFrame() -> NSRect {
+    window?.convertToScreen(convert(pill.frame, to: nil)) ?? .zero
+  }
 
   /// Where the pill grows from and shrinks to: its foot, or for the zoom readout, which drops
   /// from the page's top right corner, that corner.

@@ -59,14 +59,50 @@ it("carries Tessera’s glass capsules to AppKit and leaves dismissal commands p
 
 const RUNE = join(import.meta.dirname, "../../../ui/native/rune")
 const WEBKIT = join(import.meta.dirname, "../../native/webkit")
+const MACOS = join(import.meta.dirname, "../../native/macos")
 
-const checkNative = (source: string, check: string, native = RUNE) => {
+/** The module the renderer imports, `BarkHost`, as `build.sh` puts it together. */
+const HOST = [
+	"Host",
+	"Inspector",
+	"Commands",
+	"Icons",
+	"Dialogs",
+	"Headless",
+	"OwnApp",
+	"Handoff",
+	"Launcher",
+	"PictureInPicture",
+].map((file) => join(MACOS, `${file}.swift`))
+
+/** Compiles `sources` with a check of theirs and runs it. `host` is for a source that imports `BarkHost`. */
+const checkNative = (
+	sources: string | ReadonlyArray<string>,
+	check: string,
+	native = RUNE,
+	{ host = false } = {},
+) => {
 	const dir = mkdtempSync(join(tmpdir(), "bark-rune-"))
 	try {
 		const program = join(dir, "check")
+		if (host)
+			execFileSync("swiftc", [
+				"-parse-as-library",
+				"-emit-library",
+				"-static",
+				"-emit-module",
+				"-module-name",
+				"BarkHost",
+				"-emit-module-path",
+				join(dir, "BarkHost.swiftmodule"),
+				"-o",
+				join(dir, "libBarkHost.a"),
+				...HOST,
+			])
 		execFileSync("swiftc", [
 			"-parse-as-library",
-			join(native, source),
+			...(host ? ["-I", dir, "-L", dir, "-lBarkHost"] : []),
+			...[sources].flat().map((source) => join(native, source)),
 			join(native, "tests", check),
 			"-o",
 			program,
@@ -80,6 +116,24 @@ const checkNative = (source: string, check: string, native = RUNE) => {
 it.runIf(process.platform === "darwin")(
 	"resizes native glass and switches to accessible fills in place",
 	() => checkNative("GlassPill.swift", "GlassPillCheck.swift"),
+	30000,
+)
+
+it.runIf(process.platform === "darwin")(
+	"keeps the pointer over a menu that has the keyboard from the rows under it, as the window hears each move",
+	() => checkNative("Pointer.swift", "PointerCheck.swift"),
+	30000,
+)
+
+it.runIf(process.platform === "darwin")(
+	"tells a screen reader of the row under a point, and not of the box or the clear surface it is in",
+	() =>
+		checkNative(
+			["Pointer.swift", "GlassPill.swift", "Frames.swift", "Toast.swift", "WindowTree.swift"],
+			"WindowTreeCheck.swift",
+			RUNE,
+			{ host: true },
+		),
 	30000,
 )
 

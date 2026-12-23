@@ -74,7 +74,7 @@ impl Tree {
             )
             .focusable(true)
             .no_window_drag()
-            .on_press_tx(move |s: &mut Tree, tx| {
+            .on_press(move |s: &mut Tree, tx: &mut rune::Tx| {
                 if let Some(chosen) = chosen {
                     s.activate(chosen)
                 }
@@ -152,7 +152,7 @@ impl Tree {
             .key(format!("{id}-away"))
             .pin(Some(0.), Some(0.), Some(0.), Some(0.))
             .a11y_hidden()
-            .on_press_tx(move |s: &mut Tree, tx| {
+            .on_press(move |s: &mut Tree, tx: &mut rune::Tx| {
                 s.key(id, "Escape", rune::Mods::default());
                 tx.live_only()
             });

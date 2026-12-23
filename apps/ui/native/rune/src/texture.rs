@@ -12,7 +12,8 @@ use super::contract::cls;
 use super::shader::{self, KNOBS, Program, Shader};
 use super::{Item, Tree};
 use rune::compose::{DeviceKey, Frame};
-use rune::render::{CLIP_WGSL, EffectSite, Instance, KIND_EFFECT};
+use rune::gpu;
+use rune::render::{CLIP_WGSL, EffectSite, Instance, KIND_EFFECT, OFFSCREEN_FORMAT_LINEAR};
 use rune::{El, col, color::hex};
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -32,7 +33,7 @@ const SMALL: f32 = 80.;
 const SIDEBAR: f32 = 125.;
 /// `grainOpacity` (`theme.ts`) of full grain, which the `grain` attribute is a share of.
 const FULL_GRAIN: f32 = 0.55;
-const FIELD: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+const FIELD: gpu::TextureFormat = gpu::TextureFormat::Rg16Float;
 
 const SHADER: &str = concat!(
     include_str!("shapes.wgsl"),
@@ -242,8 +243,8 @@ impl Shape {
 
 struct Field {
     shape: Shape,
-    view: wgpu::TextureView,
-    group: wgpu::BindGroup,
+    view: gpu::TextureView,
+    group: gpu::BindGroup,
     seen: bool,
 }
 
@@ -253,50 +254,54 @@ const STRIDE: u64 = 256;
 const OWN: usize = 8;
 
 struct Gpu {
-    module: wgpu::ShaderModule,
-    layout: wgpu::PipelineLayout,
-    pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    uniforms: wgpu::BindGroupLayout,
-    pictures: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
-    field: wgpu::RenderPipeline,
+    module: gpu::ShaderModule,
+    layout: gpu::PipelineLayout,
+    pipelines: Vec<(gpu::TextureFormat, gpu::RenderPipeline)>,
+    uniforms: gpu::BindGroupLayout,
+    /// Of `shader::PASS`, which every picture of shapes is drawn with. Spelled out: Rune's Metal binds
+    /// nothing to a pipeline left to work out its own.
+    shape: gpu::BindGroupLayout,
+    shape_layout: gpu::PipelineLayout,
+    pictures: gpu::BindGroupLayout,
+    sampler: gpu::Sampler,
+    field: gpu::RenderPipeline,
     /// The passes of themes' own shaders, the one drawn last at the end.
-    own: Vec<(Arc<Program>, wgpu::RenderPipeline)>,
+    own: Vec<(Arc<Program>, gpu::RenderPipeline)>,
     fields: Vec<Field>,
     /// Room for so many slots, a `STRIDE` each, and what each was last told.
-    buffer: Option<(u64, wgpu::Buffer, wgpu::BindGroup)>,
+    buffer: Option<(u64, gpu::Buffer, gpu::BindGroup)>,
     told: Vec<[[f32; 4]; 8]>,
 }
 
-fn module(device: &wgpu::Device, source: String) -> wgpu::ShaderModule {
-    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+fn module(device: &gpu::Device, source: String) -> gpu::ShaderModule {
+    device.create_shader_module(gpu::ShaderModuleDescriptor {
         label: Some("theme texture"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
+        source: gpu::ShaderSource::Wgsl(source.into()),
     })
 }
 
 fn pipeline(
-    device: &wgpu::Device,
-    layout: Option<&wgpu::PipelineLayout>,
-    module: &wgpu::ShaderModule,
-    target: wgpu::ColorTargetState,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    device: &gpu::Device,
+    layout: &gpu::PipelineLayout,
+    module: &gpu::ShaderModule,
+    target: gpu::ColorTargetState,
+) -> gpu::RenderPipeline {
+    device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
         label: Some("theme texture"),
-        layout,
-        vertex: wgpu::VertexState {
+        layout: Some(layout),
+        vertex: gpu::VertexState {
             module,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
             buffers: &[],
         },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleStrip,
+        primitive: gpu::PrimitiveState {
+            topology: gpu::PrimitiveTopology::TriangleStrip,
             ..Default::default()
         },
         depth_stencil: None,
         multisample: Default::default(),
-        fragment: Some(wgpu::FragmentState {
+        fragment: Some(gpu::FragmentState {
             module,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
@@ -308,14 +313,16 @@ fn pipeline(
 }
 
 impl Gpu {
-    fn new(device: &wgpu::Device) -> Self {
-        let entries = |entries: &[wgpu::BindGroupLayoutEntry]| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    fn new(device: &gpu::Device) -> Self {
+        // Rune's own shaders come compiled: it asks to be told of an app that writes its own.
+        gpu::register_wgsl_compiler();
+        let entries = |entries: &[gpu::BindGroupLayoutEntry]| {
+            device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
                 label: Some("theme texture"),
                 entries,
             })
         };
-        let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
+        let entry = |binding, visibility, ty| gpu::BindGroupLayoutEntry {
             binding,
             visibility,
             ty,
@@ -323,32 +330,46 @@ impl Gpu {
         };
         let uniforms = entries(&[entry(
             0,
-            wgpu::ShaderStages::VERTEX_FRAGMENT,
-            wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
+            gpu::ShaderStages::VERTEX_FRAGMENT,
+            gpu::BindingType::Buffer {
+                ty: gpu::BufferBindingType::Uniform,
                 has_dynamic_offset: true,
-                min_binding_size: wgpu::BufferSize::new(SIZE),
+                min_binding_size: gpu::BufferSize::new(SIZE),
             },
         )]);
         let pictures = entries(&[
             entry(
                 0,
-                wgpu::ShaderStages::FRAGMENT,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
+                gpu::ShaderStages::FRAGMENT,
+                gpu::BindingType::Texture {
+                    sample_type: gpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: gpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
             ),
             entry(
                 1,
-                wgpu::ShaderStages::FRAGMENT,
-                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                gpu::ShaderStages::FRAGMENT,
+                gpu::BindingType::Sampler(gpu::SamplerBindingType::Filtering),
             ),
         ]);
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = device.create_pipeline_layout(&gpu::PipelineLayoutDescriptor {
             label: Some("theme texture"),
             bind_group_layouts: &[Some(&uniforms), Some(&pictures)],
+            immediate_size: 0,
+        });
+        let shape = entries(&[entry(
+            0,
+            gpu::ShaderStages::FRAGMENT,
+            gpu::BindingType::Buffer {
+                ty: gpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+        )]);
+        let shape_layout = device.create_pipeline_layout(&gpu::PipelineLayoutDescriptor {
+            label: Some("theme texture shapes"),
+            bind_group_layouts: &[Some(&shape)],
             immediate_size: 0,
         });
         Self {
@@ -357,13 +378,15 @@ impl Gpu {
             pipelines: Vec::new(),
             uniforms,
             pictures,
-            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+            sampler: device.create_sampler(&gpu::SamplerDescriptor {
                 label: Some("theme texture"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
+                mag_filter: gpu::FilterMode::Linear,
+                min_filter: gpu::FilterMode::Linear,
                 ..Default::default()
             }),
-            field: pipeline(device, None, &module(device, field_shader()), FIELD.into()),
+            field: pipeline(device, &shape_layout, &module(device, field_shader()), FIELD.into()),
+            shape,
+            shape_layout,
             own: Vec::new(),
             fields: Vec::new(),
             buffer: None,
@@ -371,26 +394,26 @@ impl Gpu {
         }
     }
 
-    fn reserve(&mut self, device: &wgpu::Device, slots: u64) {
+    fn reserve(&mut self, device: &gpu::Device, slots: u64) {
         if self.buffer.as_ref().is_some_and(|(room, ..)| *room >= slots) {
             return;
         }
         let room = slots.next_power_of_two().max(4);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = device.create_buffer(&gpu::BufferDescriptor {
             label: Some("theme texture"),
             size: room * STRIDE,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&gpu::BindGroupDescriptor {
             label: Some("theme texture"),
             layout: &self.uniforms,
-            entries: &[wgpu::BindGroupEntry {
+            entries: &[gpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                resource: gpu::BindingResource::Buffer(gpu::BufferBinding {
                     buffer: &buffer,
                     offset: 0,
-                    size: wgpu::BufferSize::new(SIZE),
+                    size: gpu::BufferSize::new(SIZE),
                 }),
             }],
         });
@@ -401,7 +424,7 @@ impl Gpu {
     /// The pass that draws `program`'s shapes, built the first time; none when the graphics card's compiler
     /// turns it down, as it may a valid one with more brackets than it can follow. Rune's device ends the
     /// window over that, and nobody's theme is worth one.
-    fn own(&mut self, device: &wgpu::Device, program: &Arc<Program>) -> Option<wgpu::RenderPipeline> {
+    fn own(&mut self, device: &gpu::Device, program: &Arc<Program>) -> Option<gpu::RenderPipeline> {
         if program.failed() {
             return None;
         }
@@ -411,7 +434,10 @@ impl Gpu {
                 if self.own.len() == OWN {
                     self.own.remove(0);
                 }
-                let build = || pipeline(device, None, &module(device, program.wgsl.clone()), FIELD.into());
+                let build = || {
+                    let module = module(device, program.wgsl.clone());
+                    pipeline(device, &self.shape_layout, &module, FIELD.into())
+                };
                 let Ok(built) = catch_unwind(AssertUnwindSafe(build)) else {
                     program.fails();
                     return None;
@@ -427,11 +453,11 @@ impl Gpu {
     /// The picture of `shape`, drawn into `encoder` if none is kept; by a theme's `own` shader if it has one.
     fn shapes(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        encoder: &mut gpu::CommandEncoder,
         shape: Shape,
-        own: Option<(&Shader, wgpu::RenderPipeline)>,
+        own: Option<(&Shader, gpu::RenderPipeline)>,
     ) -> usize {
         if let Some(at) = self.fields.iter().position(|field| field.shape == shape) {
             self.fields[at].seen = true;
@@ -444,28 +470,28 @@ impl Gpu {
         let at = self.fields.iter().position(spare).unwrap_or_else(|| {
             let [width, height] = shape.texels;
             let view = device
-                .create_texture(&wgpu::TextureDescriptor {
+                .create_texture(&gpu::TextureDescriptor {
                     label: Some("theme texture"),
-                    size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                    size: gpu::Extent3d { width, height, depth_or_array_layers: 1 },
                     mip_level_count: 1,
                     sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
+                    dimension: gpu::TextureDimension::D2,
                     format: FIELD,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    usage: gpu::TextureUsages::RENDER_ATTACHMENT | gpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
                 })
-                .create_view(&wgpu::TextureViewDescriptor::default());
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                .create_view(&gpu::TextureViewDescriptor::default());
+            let group = device.create_bind_group(&gpu::BindGroupDescriptor {
                 label: Some("theme texture"),
                 layout: &self.pictures,
                 entries: &[
-                    wgpu::BindGroupEntry {
+                    gpu::BindGroupEntry {
                         binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&view),
+                        resource: gpu::BindingResource::TextureView(&view),
                     },
-                    wgpu::BindGroupEntry {
+                    gpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        resource: gpu::BindingResource::Sampler(&self.sampler),
                     },
                 ],
             });
@@ -486,27 +512,27 @@ impl Gpu {
         let (knobs, pipe) =
             own.map_or_else(|| ([0.; KNOBS], self.field.clone()), |(shader, pipe)| (shader.knobs, pipe));
         words.extend(knobs);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = device.create_buffer(&gpu::BufferDescriptor {
             label: Some("theme texture shapes"),
             size: words.len() as u64 * 4,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         queue.write_buffer(&buffer, 0, &words.iter().flat_map(|v: &f32| v.to_le_bytes()).collect::<Vec<u8>>());
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&gpu::BindGroupDescriptor {
             label: Some("theme texture shapes"),
-            layout: &pipe.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+            layout: &self.shape,
+            entries: &[gpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
         });
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
             label: Some("theme texture shapes"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[Some(gpu::RenderPassColorAttachment {
                 view: &self.fields[at].view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
+                ops: gpu::Operations {
+                    load: gpu::LoadOp::Clear(gpu::Color::TRANSPARENT),
+                    store: gpu::StoreOp::Store,
                 },
             })],
             ..Default::default()
@@ -520,9 +546,9 @@ impl Gpu {
     /// The picture of a part's shapes, by its place in `fields`.
     fn look(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        encoder: &mut gpu::CommandEncoder,
         Part { look, size, scale, time }: Part,
     ) -> usize {
         let shader = shader::of(look.kind);
@@ -536,21 +562,21 @@ impl Gpu {
     /// Draws `site`'s look there, over the shapes of `fields[field]`, told what it needs in `slot`.
     fn draw(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        pass: &mut wgpu::RenderPass<'_>,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        pass: &mut gpu::RenderPass<'_>,
         site: &Site,
         slot: usize,
         field: usize,
     ) {
         let look = site.look;
         let pipe = self.pipelines.iter().position(|(format, _)| *format == site.format).unwrap_or_else(|| {
-            let target = wgpu::ColorTargetState {
+            let target = gpu::ColorTargetState {
                 format: site.format,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
+                blend: Some(gpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: gpu::ColorWrites::ALL,
             };
-            let made = pipeline(device, Some(&self.layout), &self.module, target);
+            let made = pipeline(device, &self.layout, &self.module, target);
             self.pipelines.push((site.format, made));
             self.pipelines.len() - 1
         });
@@ -613,8 +639,8 @@ impl Studio {
     /// A look at rest, `w` by `h` points and as many pixels, as RGBA.
     pub fn picture(&mut self, look: Look, w: u32, h: u32) -> Vec<u8> {
         let rune::render::Gpu { device, queue, .. } = &self.on;
-        let target = rune::render::Offscreen::new(device, w, h);
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let target = rune::render::Offscreen::with_format(device, w, h, OFFSCREEN_FORMAT_LINEAR);
+        let mut encoder = device.create_command_encoder(&gpu::CommandEncoderDescriptor::default());
         let size = [w as f32, h as f32];
         for field in &mut self.gpu.fields {
             field.seen = false;
@@ -622,15 +648,15 @@ impl Studio {
         let field = self.gpu.look(device, queue, &mut encoder, Part { look, size, scale: 1., time: REST });
         self.gpu.reserve(device, 1);
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
                 label: Some("theme picture"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                color_attachments: &[Some(gpu::RenderPassColorAttachment {
                     view: &target.view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
+                    ops: gpu::Operations {
+                        load: gpu::LoadOp::Clear(gpu::Color::BLACK),
+                        store: gpu::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
@@ -644,7 +670,7 @@ impl Studio {
                 origin: [0.; 2],
                 size,
                 scale: 1.,
-                format: rune::render::OFFSCREEN_FORMAT,
+                format: OFFSCREEN_FORMAT_LINEAR,
                 srgb_blend: false,
             };
             self.gpu.draw(device, queue, &mut pass, &site, 0, field);
@@ -726,9 +752,9 @@ impl Textures {
     /// Draws the texture of `site`, if it is a slot of one.
     pub fn draw(
         &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        pass: &mut wgpu::RenderPass<'_>,
+        device: &gpu::Device,
+        queue: &gpu::Queue,
+        pass: &mut gpu::RenderPass<'_>,
         site: &EffectSite<'_>,
     ) {
         let Some(slot) = self.slots.iter().position(|(index, _)| *index == site.index) else {
@@ -768,7 +794,7 @@ struct Site {
     origin: [f32; 2],
     size: [f32; 2],
     scale: f32,
-    format: wgpu::TextureFormat,
+    format: gpu::TextureFormat,
     srgb_blend: bool,
 }
 
@@ -811,10 +837,10 @@ mod tests {
     #[test]
     fn the_shaders_are_valid_wgsl() {
         for source in [format!("{CLIP_WGSL}\n{SHADER}"), field_shader()] {
-            let module = wgpu::naga::front::wgsl::parse_str(&source).expect("the texture's WGSL parses");
-            wgpu::naga::valid::Validator::new(
-                wgpu::naga::valid::ValidationFlags::all(),
-                wgpu::naga::valid::Capabilities::empty(),
+            let module = naga::front::wgsl::parse_str(&source).expect("the texture's WGSL parses");
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::empty(),
             )
             .validate(&module)
             .expect("the texture's WGSL validates");

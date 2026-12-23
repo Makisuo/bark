@@ -1,6 +1,6 @@
 //! What assistive technology is told about each part. The host works out the role, name and
 //! states the DOM and ARIA give a part on the web (`Semantics.ts`) and sends them as attributes.
-//! This hands them to Rune, whose AccessKit tree is what VoiceOver reads.
+//! This hands them to Rune, whose accessibility tree is what VoiceOver reads.
 use super::contract::cls;
 use super::contract::rows as forms;
 use super::{HashMap, Id, Item, fields, rows};
@@ -237,6 +237,11 @@ mod tests {
     use rune::{Env, Runtime};
     use serde_json::{Value, json};
 
+    /// The tree Rune tells a reader, in the JSON the checks here read.
+    fn said(rt: &Runtime<Tree>) -> Value {
+        serde_json::from_str(&rt.accessibility_json().to_string()).unwrap()
+    }
+
     fn tree(parts: Value) -> Value {
         let mut tree = Tree::default();
         tree.apply(Patch {
@@ -245,7 +250,7 @@ mod tests {
         });
         let mut rt = Runtime::new(tree, view, (320., 240.), Env::new(false, 2.));
         rt.frame(1. / 60.);
-        rt.accessibility_json()
+        said(&rt)
     }
 
     // Every node a reader meets, in order: "role name [states]".
@@ -372,9 +377,9 @@ mod tests {
             lines,
             [
                 "list name=Themes setSize=2",
-                "list-item name=Dawn position=1",
+                "list-item position=1",
                 "label name=Dawn",
-                "list-item name=Dusk position=2",
+                "list-item position=2",
                 "label name=Dusk",
                 "status name=2 of 7 [live-polite]",
                 "label name=2 of 7",
@@ -399,7 +404,7 @@ mod tests {
         let mut rt = Runtime::new(tree, view, (320., 240.), Env::new(false, 2.));
         rt.frame(1. / 60.);
         let mut lines = Vec::new();
-        outline(&rt.accessibility_json(), &mut lines);
+        outline(&said(&rt), &mut lines);
         assert_eq!(
             lines,
             [
@@ -436,8 +441,8 @@ mod tests {
                 "image name=Preview of Dawn",
                 "region name=Colors",
                 "button name=Colour 1",
-                "region name=Appearance setSize=1",
-                "radio-button name=Dark position=1 [checked]",
+                "region name=Appearance",
+                "radio-button name=Dark position=1 setSize=1 [checked]",
             ]
         );
     }
@@ -487,7 +492,7 @@ mod tests {
         rt.frame(1. / 60.);
         let read = |rt: &mut Runtime<Tree>| {
             let mut lines = Vec::new();
-            outline(&rt.accessibility_json(), &mut lines);
+            outline(&said(rt), &mut lines);
             lines
         };
         assert_eq!(read(&mut rt), ["button name=Close"]);
@@ -518,11 +523,11 @@ mod tests {
         let mut rt = Runtime::new(tree, view, (320., 240.), Env::new(false, 2.));
         rt.frame(1. / 60.);
         let mut lines = Vec::new();
-        outline(&rt.accessibility_json(), &mut lines);
+        outline(&said(&rt), &mut lines);
         assert_eq!(lines, ["slider name=Window opacity value=60% range=60.0/40.0/100.0"]);
-        assert!(rt.accessibility_action("1", rune::accesskit::Action::Increment, None));
+        assert!(rt.accessibility_action("1", rune::rune_a11y::Action::Increment, None));
         rt.frame(1. / 60.);
-        assert!(rt.accessibility_action("1", rune::accesskit::Action::Decrement, None));
+        assert!(rt.accessibility_action("1", rune::rune_a11y::Action::Decrement, None));
         rt.frame(1. / 60.);
         assert_eq!(*rt.state.values.borrow(), ["input 1 65", "input 1 55"]);
     }

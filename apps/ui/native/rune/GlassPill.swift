@@ -99,7 +99,22 @@ final class PanelGlass {
   }
 
   private var underlays: [UInt64: Underlay] = [:]
-  var encoded: MTLCommandBuffer?
+  /// What each frame signals as the GPU is done with it, and the device it is of, which it does not tell itself.
+  private var signal: (device: MTLDevice, event: MTLSharedEvent)?
+  private var issued: UInt64 = 0
+  /// What `signal` reaches when the GPU has drawn the latest underlays. Nil when nothing need wait.
+  private(set) var fence: UInt64?
+  /// Whether the GPU has drawn the latest underlays, asked once a frame however many there are. A frame not
+  /// drawn in time keeps the picture before it, and the main thread moving.
+  private var drawn: Bool?
+  /// The frame that was not. No other is waited for until it is done.
+  private var late: UInt64?
+  /// How many frames waited for in a row were late.
+  private var misses = 0
+  /// How often an underlay was shown, for the smoke run (`testGlass`).
+  private(set) var shown = 0
+  /// Asks for a frame, on the main thread, when a late one is done: its picture was not shown.
+  var redraw: () -> Void = {}
   private var views: [UInt64: NSView] = [:]
 
   func acquire(key: UInt64, device: MTLDevice, size: CGSize, srgb: Bool) -> MTLTexture? {
@@ -114,6 +129,48 @@ final class PanelGlass {
     underlays[key] = view
     return texture
   }
+  /// The event the frame being encoded signals when it is drawn, or nil when Rune presents it in a
+  /// transaction, as a surface's with glass: that waits for scheduling by itself.
+  func nextFence(device: MTLDevice, transaction: Bool) -> (event: MTLSharedEvent, value: UInt64)? {
+    (fence, drawn) = (nil, nil)
+    if transaction { return nil }
+    if signal?.device !== device {
+      signal = device.makeSharedEvent().map { (device, $0) }
+      (late, misses) = (nil, 0)
+    }
+    guard let event = signal?.event else { return nil }
+    issued = max(event.signaledValue, issued) + 1
+    fence = issued
+    return (event, issued)
+  }
+
+  /// Whether the frame's underlays can be shown, once the GPU has drawn them or is taking too long.
+  func underlaysDrawn(within limit: UInt64 = 100) -> Bool {
+    if let drawn { return drawn }
+    guard let fence, let event = signal?.event else { return true }
+    guard late == nil else {
+      let done = event.signaledValue >= fence
+      drawn = done
+      if done { misses = 0 }
+      return done
+    }
+    let done = event.wait(untilSignaledValue: fence, timeoutMS: limit)
+    drawn = done
+    misses = done ? 0 : misses + 1
+    guard !done else { return true }
+    late = fence
+    event.notify(Self.listener, atValue: fence) { [weak self] _, _ in
+      // While the GPU stays behind, waiting for one frame after another would hold the main thread for good.
+      let rest = self?.misses ?? 0 > 1 ? 1.0 : 0
+      DispatchQueue.main.asyncAfter(deadline: .now() + rest) {
+        guard let self, self.late == fence else { return }
+        self.late = nil
+        self.redraw()
+      }
+    }
+    return false
+  }
+  private static let listener = MTLSharedEventListener(dispatchQueue: .main)
   var visible: Bool { !views.isEmpty }
 
   func show(
@@ -135,7 +192,7 @@ final class PanelGlass {
       // Each submenu goes above its parent, below the shared Metal canvas.
       let front = parent.subviews.last { $0 is Backing }
       parent.addSubview(glass, positioned: front == nil ? .below : .above, relativeTo: front)
-      // Between the window's vibrancy (-1) and winit's Metal layer (0).
+      // Between the window's vibrancy (-1) and Rune's Metal layer (0).
       if shell { glass.layer?.zPosition = -0.5 }
       views[key] = glass
     }
@@ -145,11 +202,11 @@ final class PanelGlass {
         parent.addSubview(view, positioned: .below, relativeTo: glass)
         if shell { view.layer?.zPosition = -0.75 }
       }
-      // Rune has submitted both passes. As with the main drawable, wait only
-      // for scheduling, then include this presentation in the same transaction.
-      encoded?.waitUntilScheduled()
-      encoded = nil
-      drawable.present()
+      // Rune has submitted both passes: include this presentation in the same transaction.
+      if underlaysDrawn() {
+        drawable.present()
+        shown += 1
+      }
       view.next = nil
     } else {
       underlays.removeValue(forKey: key)?.removeFromSuperview()

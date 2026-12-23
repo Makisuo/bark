@@ -1,6 +1,6 @@
 import AppKit
 
-// Restart to Update shows its progress in a window of the Bark that is about to quit, and winit closes every
+// Restart to Update shows its progress in a window of the Bark that is about to quit, and Rune closes every
 // window of the app as its loop ends. Closing must not release the window a second time: with
 // `NSZombieEnabled`, the pool that drains after it traps on the extra release. Headless: nothing is shown.
 @main

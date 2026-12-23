@@ -2,7 +2,7 @@ import AppKit
 import BarkHost
 
 /// Applies the shell's `fullScreenable` flag to a window's collection behavior: macOS 26 refuses
-/// native full screen unless `.fullScreenPrimary` is explicitly set (winit leaves it at 0).
+/// native full screen unless `.fullScreenPrimary` is explicitly set (Rune leaves it at 0).
 func fullScreenBehavior(
   _ current: NSWindow.CollectionBehavior, fullScreenable: Bool
 ) -> NSWindow.CollectionBehavior {

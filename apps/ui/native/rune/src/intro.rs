@@ -751,7 +751,7 @@ impl Scene {
                             .inert(),
                     )
                     .press_on_down()
-                    .on_press_tx(move |s: &mut Tree, tx| {
+                    .on_press(move |s: &mut Tree, tx: &mut rune::Tx| {
                         s.event(id, "pointerdown");
                         tx.live_only()
                     });
@@ -861,7 +861,7 @@ impl Scene {
             );
         }
         if self.building() {
-            page = page.press_on_down().on_press_tx(move |s: &mut Tree, tx| {
+            page = page.press_on_down().on_press(move |s: &mut Tree, tx: &mut rune::Tx| {
                 s.event(id, "pointerdown");
                 tx.live_only()
             })
