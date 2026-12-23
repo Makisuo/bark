@@ -4,10 +4,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
 
-// The host's half of a Little Arc giving the focus back (`SourceApp.swift`), which activates nothing here. The
-// shell's half is in `LittleArcFocus.play.test.ts`.
+// The host's half of a Little Arc giving the focus back (`SourceApp.swift`), its rules alone: giving
+// the focus back for real is left to a person's check. The shell's half is in `LittleArcFocus.play.test.ts`.
 it.runIf(process.platform === "darwin")(
-	"names the app a link came from, and gives nothing back to one that quit or that the person left",
+	"names the app a link came from, and says when it may have the focus back: not once it quit or the person left it",
 	() => {
 		const dir = mkdtempSync(join(tmpdir(), "bark-source-app-"))
 		try {

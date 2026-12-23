@@ -10,7 +10,7 @@ struct SourceAppCheck {
     // A link from the app in front, and the person still behind it.
     var fronts = FrontApps()
     fronts.otherCame(mail, regular: true)
-    precondition(fronts.linkCame(front: mail, isBark: false, at: 10) == mail)
+    precondition(fronts.linkCame(front: mail, regular: true, isBark: false, at: 10) == mail)
     fronts.barkCame(at: 10.1)
     precondition(fronts.stillBehind(mail))
     // A visit to the app and back changes nothing; one to another app does, for good.
@@ -21,21 +21,29 @@ struct SourceAppCheck {
     fronts.barkCame(at: 30)
     precondition(!fronts.stillBehind(mail))
     // A link while the person is in Bark is from no app, and changes nothing.
-    precondition(fronts.linkCame(front: "500:1", isBark: true, at: 40) == nil)
+    precondition(fronts.linkCame(front: "500:1", regular: true, isBark: true, at: 40) == nil)
     precondition(fronts.stillBehind(chat))
 
     // macOS brought Bark forward before it handed it the link, with word of that or not yet.
     fronts.otherCame(mail, regular: true)
-    precondition(fronts.linkCame(front: "500:1", isBark: true, at: 50) == mail)
+    precondition(fronts.linkCame(front: "500:1", regular: true, isBark: true, at: 50) == mail)
     fronts.barkCame(at: 50)
-    precondition(fronts.linkCame(front: "500:1", isBark: true, at: 50.2) == mail)
+    precondition(fronts.linkCame(front: "500:1", regular: true, isBark: true, at: 50.2) == mail)
 
-    // A menu bar app's link goes back to it; a panel that came in front for a moment is no app gone to.
-    precondition(fronts.linkCame(front: chat, isBark: false, at: 60) == chat)
-    precondition(fronts.stillBehind(chat))
+    // A menu bar app's link has none to go back to, whichever way macOS brought Bark forward; and what came in
+    // front for a moment is no app gone to.
+    precondition(fronts.linkCame(front: "503:1", regular: false, isBark: false, at: 60) == nil)
     fronts.otherCame("503:1", regular: false)
+    precondition(fronts.linkCame(front: "500:1", regular: true, isBark: true, at: 61) == nil)
     fronts.barkCame(at: 61)
-    precondition(fronts.stillBehind(chat))
+    precondition(fronts.stillBehind(mail))
+
+    // Never in a headless run, with another app active, or with another window of Bark's key.
+    precondition(fronts.gives(to: mail, headless: false, active: true, keyElsewhere: false))
+    precondition(!fronts.gives(to: mail, headless: true, active: true, keyElsewhere: false))
+    precondition(!fronts.gives(to: mail, headless: false, active: false, keyElsewhere: false))
+    precondition(!fronts.gives(to: mail, headless: false, active: true, keyElsewhere: true))
+    precondition(!fronts.gives(to: chat, headless: false, active: true, keyElsewhere: false))
 
     // Bark started by the link: the launcher's process noted the app, and this one has seen none.
     precondition(FrontApps().stillBehind(mail))

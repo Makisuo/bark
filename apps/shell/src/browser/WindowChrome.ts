@@ -14,7 +14,7 @@ import {
 	type TabId,
 	type ThemeColor,
 } from "@bark/protocol"
-import { Context, Effect, Layer, Match } from "effect"
+import { Context, Deferred, Effect, Layer, Match } from "effect"
 import { join } from "node:path"
 import { ICON_SCHEME, makeIcons } from "../favicons.ts"
 import { makeSnapshots, SNAPSHOT_DIR, SNAPSHOT_SCHEME } from "../snapshots.ts"
@@ -253,10 +253,12 @@ export class WindowChrome extends Context.Service<WindowChrome>()("bark/browser/
 
 		/** Whether the window was shown, which happens once: when the UI has loaded, or the intro is up. */
 		let windowShown = false
+		const shown = yield* Deferred.make<void>()
 		const showWindow = () => {
 			if (windowShown) return
 			windowShown = true
 			showIn(window)
+			Deferred.doneUnsafe(shown, Effect.void)
 		}
 
 		/** The intro's cover is up: a window that waited for it shows, and a key pressed now skips it. */
@@ -346,6 +348,8 @@ export class WindowChrome extends Context.Service<WindowChrome>()("bark/browser/
 			menus,
 			introDeadline,
 			showWindow,
+			/** Done once the window was first shown, as Bark starts. */
+			windowShown: Deferred.await(shown),
 			startedIntro,
 			openPalette,
 			openedSettingsPage,

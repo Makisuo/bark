@@ -8,8 +8,8 @@ import { linkInbox } from "../../shell/src/links.ts"
 import type { Views } from "./link-play.ts"
 import { publish, publishUntil, sleepThrough, withBrowserPlay } from "./test-browser-play.ts"
 
-// The app a Little Arc's link came from gets the focus back once the Little Arc closes. The shell says when,
-// to a stand-in for the macOS host here; whether that app is still there to go back to is the host's to
+// The app a Little Arc's link came from gets the focus back once the Little Arc closes. The shell says when
+// (`giveFocusBack`), to a stand-in for the macOS host here; whether that app is still there to go back to is the host's to
 // say (`SourceApp.swift`, `source-app.test.ts`).
 
 const MAIL = "501:1"
@@ -25,7 +25,7 @@ type Steps = (at: {
 	readonly views: Views
 	readonly browser: Browser["Service"]
 	/** The apps the host was asked to give the focus back to, in order. */
-	readonly given: ReadonlyArray<string>
+	readonly given: () => ReadonlyArray<string>
 	/** A window takes the keyboard from whichever had it, as AppKit says it: the last one's loss first. */
 	readonly focus: (window: number) => Step
 	/** Bark's windows lose the keyboard: another app is in front, or nothing of Bark's is. */
@@ -39,9 +39,11 @@ type Steps = (at: {
 	readonly main: () => number
 }) => Step
 
-const withSource = (steps: Steps, options: { readonly host?: "macOS" | "Other" } = {}) => {
+const givenIn = (views: Views) => () =>
+	views.memory.commands.flatMap((cmd) => (cmd.op === "giveFocusBack" ? [cmd.app] : []))
+
+const withSource = (steps: Steps) => {
 	const inbox = linkInbox()
-	const given: Array<string> = []
 	return withBrowserPlay(
 		(views, browser) => {
 			const { memory } = views
@@ -82,7 +84,7 @@ const withSource = (steps: Steps, options: { readonly host?: "macOS" | "Other" }
 			return steps({
 				views,
 				browser,
-				given,
+				given: givenIn(views),
 				focus,
 				blur,
 				deliver: inbox.deliver,
@@ -94,9 +96,6 @@ const withSource = (steps: Steps, options: { readonly host?: "macOS" | "Other" }
 		"Memory",
 		{
 			runtime: memoryBrowser({ storage: volatileProfiles }, inbox),
-			...(options.host !== "Other" && {
-				desktop: { giveFocusBack: (app: string) => void given.push(app) },
-			}),
 		},
 	)
 }
@@ -108,16 +107,15 @@ it("gives the focus back to the link's app as the Little Arc's close button clos
 	withSource(({ views, browser, given, open }) =>
 		Effect.gen(function* () {
 			const window = yield* open("https://example.com/read", MAIL)
-			let givenAtClose: ReadonlyArray<string> = []
-			views.memory.onCommand((cmd) => {
-				if (cmd.op === "close" && cmd.id === window) givenAtClose = [...given]
-			})
-			expect(given).toEqual([])
+			expect(given()).toEqual([])
 			views.memory.emit({ _tag: "Close", id: window })
 			yield* gone(browser)
-			expect(given).toEqual([MAIL])
+			expect(given()).toEqual([MAIL])
 			// The host hears it first: once the window is gone, macOS would put Bark's main window in front.
-			expect(givenAtClose).toEqual([MAIL])
+			const said = views.memory.commands.filter(
+				(cmd) => (cmd.op === "giveFocusBack" || cmd.op === "close") && cmd.id === window,
+			)
+			expect(said.map((cmd) => cmd.op)).toEqual(["giveFocusBack", "close"])
 		}),
 	))
 
@@ -127,7 +125,7 @@ it("gives the focus back on ⌘W", () =>
 			yield* open("https://example.com/read", MAIL)
 			browser.runUserAction("CloseTab", "Menu")
 			yield* gone(browser)
-			expect(given).toEqual([MAIL])
+			expect(given()).toEqual([MAIL])
 		}),
 	))
 
@@ -140,11 +138,11 @@ it("gives the focus back as the page closes itself", () =>
 			)!
 			views.memory.emit({ _tag: "Close", id: page.id })
 			yield* gone(browser)
-			expect(given).toEqual([MAIL])
+			expect(given()).toEqual([MAIL])
 		}),
 	))
 
-it("gives the focus back as the archive closes it, no other window of Bark's having taken the keyboard", () =>
+it("asks for the focus to go back as the archive closes it, no other window of Bark's having taken the keyboard", () =>
 	withSource(({ browser, given, open, blur }) =>
 		Effect.gen(function* () {
 			browser.run(ShellCommand.cases.SetLittleArcArchiveAfter.make({ after: "1Hour" }))
@@ -153,7 +151,7 @@ it("gives the focus back as the archive closes it, no other window of Bark's hav
 			yield* sleepThrough(HOUR)
 			yield* TestClock.adjust(SWEEP)
 			yield* gone(browser)
-			expect(given).toEqual([MAIL])
+			expect(given()).toEqual([MAIL])
 		}),
 	))
 
@@ -164,16 +162,16 @@ it("gives the focus back though the main window had the keyboard as Bark came fo
 			yield* open("https://example.com/read", MAIL)
 			browser.runUserAction("CloseTab", "Menu")
 			yield* gone(browser)
-			expect(given).toEqual([MAIL])
+			expect(given()).toEqual([MAIL])
 		}),
 	))
 
 it("gives the focus back though macOS made the main window key as it brought Bark forward for the link", () => {
 	const inbox = linkInbox()
-	const given: Array<string> = []
 	return withBrowserPlay(
-		({ memory }, browser) =>
+		(views, browser) =>
 			Effect.gen(function* () {
+				const { memory } = views
 				const window = (role: "main" | "little") =>
 					memory.commands.findLast((cmd) => cmd.op === "window" && cmd.role === role)
 				inbox.deliver("https://example.com/read", MAIL)
@@ -187,13 +185,34 @@ it("gives the focus back though macOS made the main window key as it brought Bar
 				yield* publish
 				browser.runUserAction("CloseTab", "Menu")
 				yield* gone(browser)
-				expect(given).toEqual([MAIL])
+				expect(givenIn(views)()).toEqual([MAIL])
 			}),
 		"Memory",
-		{
-			runtime: memoryBrowser({ storage: volatileProfiles }, inbox),
-			desktop: { giveFocusBack: (app) => void given.push(app) },
-		},
+		{ runtime: memoryBrowser({ storage: volatileProfiles }, inbox) },
+	)
+})
+
+it("gives the focus back for the link that launched Bark, whose Little Arc opens in front of the main window", () => {
+	const inbox = linkInbox()
+	inbox.deliver("https://example.com/read", MAIL)
+	return withBrowserPlay(
+		(views, browser) =>
+			Effect.gen(function* () {
+				const { commands, emit } = views.memory
+				const window = (role: "main" | "little") =>
+					commands.find((cmd) => cmd.op === "window" && cmd.role === role)?.id
+				const shown = () => commands.flatMap((cmd) => (cmd.op === "show" ? [cmd.id] : []))
+				yield* publishUntil("the Little Arc", () => shown().includes(window("little") ?? -1))
+				expect(shown()).toEqual([window("main"), window("little")])
+				// The keyboard goes as the windows were shown.
+				for (const id of shown()) emit({ _tag: "Key", id, active: true })
+				yield* publish
+				browser.runUserAction("CloseTab", "Menu")
+				yield* gone(browser)
+				expect(givenIn(views)()).toEqual([MAIL])
+			}),
+		"Memory",
+		{ runtime: memoryBrowser({ storage: volatileProfiles }, inbox) },
 	)
 })
 
@@ -217,7 +236,7 @@ it("gives the focus back after a visit to the app and back, and after a tab open
 			)
 			browser.runUserAction("CloseTab", "Menu")
 			yield* gone(browser)
-			expect(given).toEqual([MAIL])
+			expect(given()).toEqual([MAIL])
 		}),
 	))
 
@@ -229,7 +248,7 @@ it("keeps the focus in Bark once its main window took the keyboard, though the L
 			yield* focus(window)
 			browser.runUserAction("CloseTab", "Menu")
 			yield* gone(browser)
-			expect(given).toEqual([])
+			expect(given()).toEqual([])
 		}),
 	))
 
@@ -242,7 +261,7 @@ it("keeps the focus in Bark as the archive closes a Little Arc left for the main
 			yield* sleepThrough(HOUR)
 			yield* TestClock.adjust(SWEEP)
 			yield* gone(browser)
-			expect(given).toEqual([])
+			expect(given()).toEqual([])
 		}),
 	))
 
@@ -259,7 +278,7 @@ it("keeps the focus in Bark as Open in Bark or ⌘O moves the page into the main
 			expect(browser.state().tabs.map((tab) => tab.url)).toEqual(
 				expect.arrayContaining(["https://example.com/button", "https://example.com/keys"]),
 			)
-			expect(given).toEqual([])
+			expect(given()).toEqual([])
 		}),
 	))
 
@@ -277,7 +296,7 @@ it("keeps the focus in Bark as Open in moves the page to another profile", () =>
 			browser.run(ShellCommand.cases.MoveLittleArc.make({ id, profile: other }))
 			yield* gone(browser)
 			expect(browser.state().activeProfileId).toBe(other)
-			expect(given).toEqual([])
+			expect(given()).toEqual([])
 		}),
 	))
 
@@ -289,17 +308,17 @@ it("gives each of several Little Arcs' own app the focus back, but not from one 
 			yield* open("https://example.com/chat", CHAT)
 			browser.runUserAction("CloseTab", "Menu")
 			yield* gone(browser, 1)
-			expect(given).toEqual([CHAT])
+			expect(given()).toEqual([CHAT])
 			// The first Little Arc lost the keyboard to the second: closing it stays in Bark.
 			yield* focus(mail)
 			browser.runUserAction("CloseTab", "Menu")
 			yield* gone(browser)
-			expect(given).toEqual([CHAT])
+			expect(given()).toEqual([CHAT])
 			// A new one starts afresh.
 			yield* open("https://example.com/again", MAIL)
 			browser.runUserAction("CloseTab", "Menu")
 			yield* gone(browser)
-			expect(given).toEqual([CHAT, MAIL])
+			expect(given()).toEqual([CHAT, MAIL])
 		}),
 	))
 
@@ -317,7 +336,7 @@ it("gives nothing back for a Little Arc Bark opened itself, nor for a link whose
 			yield* open("https://example.com/menu")
 			browser.runUserAction("CloseTab", "Menu")
 			yield* gone(browser, 1)
-			expect(given).toEqual([])
+			expect(given()).toEqual([])
 		}),
 	))
 
@@ -337,7 +356,7 @@ it("gives nothing back for a link that opens in the main window, its tab closed"
 			browser.runUserAction("CloseTab", "Menu")
 			yield* publishUntil("the tab closed", () => !linked())
 			expect(little()).toBeUndefined()
-			expect(given).toEqual([])
+			expect(given()).toEqual([])
 		}),
 	))
 
@@ -348,18 +367,6 @@ it("gives nothing back for a Little Arc that never had the keyboard, as in an ag
 			yield* publishUntil("the Little Arc", () => little() !== undefined)
 			views.memory.emit({ _tag: "Close", id: little()! })
 			yield* gone(browser)
-			expect(given).toEqual([])
+			expect(given()).toEqual([])
 		}),
-	))
-
-it("closes a Little Arc as before where the host gives no focus back, as Windows' and Linux's do not", () =>
-	withSource(
-		({ browser, given, open }) =>
-			Effect.gen(function* () {
-				yield* open("https://example.com/read", MAIL)
-				browser.runUserAction("CloseTab", "Menu")
-				yield* gone(browser)
-				expect(given).toEqual([])
-			}),
-		{ host: "Other" },
 	))

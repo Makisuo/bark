@@ -71,17 +71,20 @@ nothing back when:
 
 - the page was kept: Open in Bark, ⌘O, the green button, or Open in, to any profile;
 - another window of Bark's took the keyboard from the Little Arc, the main one or another Little Arc, even if
-  the person came back to it since;
+  the person came back to it since, or one has it as the Little Arc closes (a page's popup);
 - Bark opened the Little Arc itself (⌥⌘N, a link in a page, Bark's own links), or the link came while the
   person was in Bark;
-- the person is in another app as it closes, or has been in one other than the link's since, or that app quit.
+- the person is in another app as it closes, which is how the archive finds most, or has been in one other
+  than the link's since, or that app quit;
+- the link came from an app with no Dock icon, which may have no window left to go back to.
 
 Each of several Little Arcs keeps its own app. A link that opens as a tab gives nothing back. The host notes
 the app in front as the link comes in, by its process and when that started, and hands it over with the link
 (`from`, `links.ts`). The shell says when the focus goes back (`LittleArcWindow.source`,
-`Desktop.giveFocusBack`), and the host checks what only it knows and does it
+`HostWindow.giveFocusBack`), and the host checks what only it knows and does it
 ([`SourceApp.swift`](../apps/shell/native/macos/SourceApp.swift)). A headless run never activates an app. On
-Windows and Linux closing a Little Arc leaves the focus to the system.
+Windows and Linux closing a Little Arc leaves the focus to the system. A link that launches Bark opens once
+the main window is shown, so its Little Arc is in front of it.
 
 Its ⌄ beside Open in Bark, or ⇧⌘O, opens **Open in**, a menu over the page's top right corner, as in Arc:
 "Search Spaces…" over a row for each profile but Private, the Little Arc's own first, then the rest in the

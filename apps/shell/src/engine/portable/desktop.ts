@@ -80,7 +80,6 @@ export type HostDesktop = Partial<
 		| "processMemory"
 		| "downloadFinished"
 		| "holdFrame"
-		| "giveFocusBack"
 	>
 > & {
 	readonly downloads?: string
@@ -249,7 +248,6 @@ export const portableDesktop = (host: HostDesktop = {}) =>
 				...(host.memory && { memory: host.memory }),
 				...(host.processMemory && { processMemory: host.processMemory }),
 				...(host.holdFrame && { holdFrame: host.holdFrame }),
-				...(host.giveFocusBack && { giveFocusBack: host.giveFocusBack }),
 				guardQuit: (guard) => void quitGuards.push(guard),
 				releaseQuit: () => {
 					if (guarding) releasedWhileGuarding = true

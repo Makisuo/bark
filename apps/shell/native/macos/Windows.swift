@@ -157,6 +157,8 @@ public func windowCommand(_ op: String, _ id: Int, _ cmd: Object) -> Bool {
     activateApp()
   case "showInactive": window?.orderBack(nil)
   case "focusWindow": window?.makeKey()
+  case "giveFocusBack":
+    if let window, let app = cmd["app"] as? String { SourceApp.giveBack(app, from: window) }
   case "close":
     if let closed = windows.removeValue(forKey: id)?.window { SourceApp.close(closed) }
   case "fullscreen":

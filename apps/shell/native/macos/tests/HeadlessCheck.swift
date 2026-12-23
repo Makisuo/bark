@@ -45,8 +45,6 @@ struct HeadlessCheck {
     if #available(macOS 14, *) {
       precondition(!NSRunningApplication.current.activate(from: .current, options: []))
     }
-    guard let own = SourceApp.name(getpid()) else { fatalError("No name for this process") }
-    SourceApp.giveBack(own)
     window.makeKeyAndOrderFront(nil)
     print(orders.joined(separator: ","))
     precondition(!window.isVisible && !window.isKeyWindow)

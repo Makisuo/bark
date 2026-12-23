@@ -9,8 +9,9 @@
 // before that process could hand it on: so this takes it, as an app, and passes it to the shell
 // (`BARK_LAUNCH_LINKS`, one `open-url` or `open-file` line each, with the app it came from: `SourceApp`).
 // One that arrives after the shell has started goes down a pipe that is the shell's standard input
-// (`BARK_LAUNCH_LINKS_STDIN`). It shows nothing, and goes once the window's process has taken over as Bark (or after a while, if it never
-// does), so links after that go there; what it wrote stays in the pipe for the shell to read.
+// (`BARK_LAUNCH_LINKS_STDIN`). It shows nothing, and goes once the window's process has taken over as
+// Bark (or after a while, if it never does), so links after that go there; what it wrote stays in the
+// pipe for the shell to read.
 import AppKit
 
 /// How long the launcher waits for the window's process before exiting anyway.

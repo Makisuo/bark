@@ -14,16 +14,17 @@ struct FrontApps {
   /// may make Bark active before it hands it the link.
   static let bringsForward: TimeInterval = 1
 
-  /// The last app in front that was not Bark.
+  /// The app in front just before Bark, if it is one to go back to: an app with a Dock icon. A menu bar app may
+  /// have no window left to take the focus.
   private var before: String?
-  /// The app the person was last in: an app with a Dock icon as it comes in front, or a link's own as the link
-  /// comes in. What else comes in front for a moment (a password's panel, the lock screen) is no app gone to.
+  /// The app the person was last in. What comes in front for a moment without a Dock icon (a password's panel,
+  /// the lock screen) is no app gone to.
   private var last: String?
   /// When Bark came in front, until another app does.
   private var barkSince: TimeInterval?
 
   mutating func otherCame(_ app: String?, regular: Bool) {
-    before = app
+    before = regular ? app : nil
     if regular { last = app }
     barkSince = nil
   }
@@ -31,11 +32,12 @@ struct FrontApps {
   mutating func barkCame(at now: TimeInterval) { barkSince = now }
 
   /// The app a link that comes in now is from: the one in front, or, if that is Bark, the one before it when
-  /// the link is what brought Bark forward. None for a link that comes while the person is in Bark.
-  mutating func linkCame(front: String?, isBark: Bool, at now: TimeInterval) -> String? {
+  /// the link is what brought Bark forward. None for a link that comes while the person is in Bark, nor from
+  /// an app with no Dock icon.
+  mutating func linkCame(front: String?, regular: Bool, isBark: Bool, at now: TimeInterval) -> String? {
     let source: String?
     if !isBark {
-      source = front
+      source = regular ? front : nil
     } else if let barkSince, now - barkSince > Self.bringsForward {
       source = nil
     } else {
@@ -48,13 +50,21 @@ struct FrontApps {
   /// Whether the person has gone to no other app since they were in `app`, as far as Bark saw: a Bark just
   /// started by a link has seen none.
   func stillBehind(_ app: String) -> Bool { last == nil || last == app }
+
+  /// Whether `app` gets the focus back as a Little Arc of its closes: never in a headless run, which makes no
+  /// app active (`Headless.swift`), nor while the person is in another app, or in another window of Bark's
+  /// (`keyElsewhere`), one the shell cannot see among them: a page's popup, the Web Inspector.
+  func gives(to app: String, headless: Bool, active: Bool, keyElsewhere: Bool) -> Bool {
+    !headless && active && !keyElsewhere && stillBehind(app)
+  }
 }
 
 public enum SourceApp {
   private static var fronts = FrontApps()
 
-  /// Whether the focus is on its way to another app, Bark still being the active one.
-  private static var leaving = false
+  /// The window about to close while the focus is on its way to its app, Bark still being the active one; and
+  /// what closes it then, once it was asked to.
+  private static var leaving: (window: NSWindow, close: (() -> Void)?)?
 
   /// The app's name to the shell: its process, and when that started, in microseconds, so that another
   /// process given the same number later is not taken for it, by the launcher's process or by this one.
@@ -81,7 +91,8 @@ public enum SourceApp {
 
   private static func came(_ app: NSRunningApplication) {
     if isBark(app) { return fronts.barkCame(at: ProcessInfo.processInfo.systemUptime) }
-    fronts.otherCame(name(app.processIdentifier), regular: app.activationPolicy == .regular)
+    fronts.otherCame(
+      name(app.processIdentifier), regular: app.activationPolicy == .regular)
   }
 
   /// Follows which app is in front, from before Bark first is.
@@ -92,6 +103,10 @@ public enum SourceApp {
     ) { note in
       if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { came(app) }
     }
+    // Bark's own turn, said by AppKit too, sooner or later than the workspace says it.
+    _ = NotificationCenter.default.addObserver(
+      forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+    ) { _ in fronts.barkCame(at: ProcessInfo.processInfo.systemUptime) }
   }
 
   /// The line that hands the shell a link (`open-url` or `open-file`), with the app it came from. Asked as
@@ -99,17 +114,21 @@ public enum SourceApp {
   public static func line(_ link: String) -> String {
     let front = NSWorkspace.shared.frontmostApplication
     let source = fronts.linkCame(
-      front: front.flatMap { name($0.processIdentifier) }, isBark: front.map(isBark) ?? false,
+      front: front.flatMap { name($0.processIdentifier) }, regular: front?.activationPolicy == .regular,
+      isBark: front.map(isBark) ?? false,
       at: ProcessInfo.processInfo.systemUptime)
     return source.map { "from \($0) \(link)" } ?? link
   }
 
-  /// Gives the focus back to the app `name` names, whose windows alone come forward. Nothing in a headless run,
-  /// which never activates an app (`Headless.swift`); nor once the person is in another app, or went to one
-  /// since, or the app has quit.
-  public static func giveBack(_ name: String) {
-    guard !headless, NSApp.isActive, fronts.stillBehind(name), let pid = process(name),
-      let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated
+  /// Gives the focus back to the app `name` names, whose windows alone come forward, as `window`, the Little Arc
+  /// its link opened, is about to close: if it may (`FrontApps.gives`), and the app has not quit.
+  public static func giveBack(_ name: String, from window: NSWindow) {
+    let key = NSApp.keyWindow
+    guard
+      fronts.gives(
+        to: name, headless: headless, active: NSApp.isActive,
+        keyElsewhere: key != nil && key !== window && key?.sheetParent !== window),
+      let pid = process(name), let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated
     else { return }
     let given: Bool
     if #available(macOS 14, *) {
@@ -120,32 +139,36 @@ public enum SourceApp {
       given = app.activate(options: .activateIgnoringOtherApps)
     }
     guard given else { return }
-    leaving = true
+    left()
+    leaving = (window, nil)
     var token: NSObjectProtocol?
-    let left = {
-      leaving = false
-      if let observer = token { NotificationCenter.default.removeObserver(observer) }
+    let done = {
+      guard let observer = token else { return }
+      NotificationCenter.default.removeObserver(observer)
       token = nil
-      let closing = waiting
-      waiting = []
-      for close in closing { close() }
+      if leaving?.window === window { left() }
     }
     token = NotificationCenter.default.addObserver(
       forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
-    ) { _ in left() }
+    ) { _ in done() }
     // An app that does not take the focus after all leaves Bark active, and its window closes all the same.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if token != nil { left() } }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { done() }
   }
 
-  private static var waiting: [() -> Void] = []
+  /// The focus has gone, or is not going: the window that waited on it closes.
+  private static func left() {
+    let close = leaving?.close
+    leaving = nil
+    close?()
+  }
 
-  /// Closes `window`: at once, or, while the focus is on its way to another app, out of sight at once and
-  /// closed when it has gone. AppKit makes another window of the active app key as its key window closes,
-  /// which would bring Bark's main window in front of the others.
+  /// Closes `window`: at once, or, while the focus is on its way to its app, out of sight at once and closed
+  /// when it has gone. AppKit makes another window of the active app key as its key window closes, which would
+  /// bring Bark's main window in front of the other apps'.
   public static func close(_ window: NSWindow) {
-    guard leaving else { return window.close() }
+    guard leaving?.window === window else { return window.close() }
     window.alphaValue = 0
     window.ignoresMouseEvents = true
-    waiting.append { window.close() }
+    leaving?.close = { window.close() }
   }
 }

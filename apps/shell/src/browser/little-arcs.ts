@@ -241,7 +241,7 @@ export const makeLittleArcs = (options: LittleArcsOptions) => {
 		// Before the window goes: macOS would bring another of Bark's forward in its place.
 		littleWindow.beforeClose(() => {
 			if (little.source !== null && little.focused && !tearingDown())
-				desktop.giveFocusBack?.(little.source)
+				littleWindow.giveFocusBack(little.source)
 		})
 		runFork(
 			forEachEvent(

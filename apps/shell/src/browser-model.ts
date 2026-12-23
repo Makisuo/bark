@@ -361,7 +361,7 @@ export interface LittleArcWindow {
 	readonly opened: string
 	/**
 	 * The app its link came from, as the host names it, which gets the focus back as it closes
-	 * (`Desktop.giveFocusBack`). `null` for one Bark opened itself, and once the person is in Bark to stay:
+	 * (`HostWindow.giveFocusBack`). `null` for one Bark opened itself, and once the person is in Bark to stay:
 	 * another window of Bark's took the keyboard from this one, or its page moves into the main window.
 	 */
 	source: string | null

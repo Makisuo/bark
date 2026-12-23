@@ -57,7 +57,6 @@ it.runIf(process.platform === "darwin")(
 			execFileSync("swiftc", [
 				"-parse-as-library",
 				join(mac, "Headless.swift"),
-				join(mac, "SourceApp.swift"),
 				join(mac, "tests/HeadlessCheck.swift"),
 				"-o",
 				check,

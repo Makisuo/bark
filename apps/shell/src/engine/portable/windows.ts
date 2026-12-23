@@ -78,6 +78,7 @@ export const portableWindows = Layer.effect(
 					events: bus.stream,
 					guardClose: (fn) => guards.push(fn),
 					beforeClose: (fn) => closing.push(fn),
+					giveFocusBack: (app) => chrome.send({ op: "giveFocusBack", id, app }),
 					onResize: (fn) => resizing.push(fn),
 					addView: (view, index) => {
 						const at = shown.indexOf(view)

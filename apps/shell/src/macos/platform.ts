@@ -133,11 +133,6 @@ export const macPlatform = Layer.effect(
 								orElse: () => Effect.succeed(false),
 							}),
 						),
-					// Said for a headless run too, whose native process gives nothing the focus (`SourceApp.swift`).
-					giveFocusBack: (app) => {
-						const line = encodeHostCommand({ op: "giveFocusBack", id: 0, value: app })
-						if (line !== undefined) write(line)
-					},
 					setDockIcon: (path) => {
 						if (!existsSync(path)) return false
 						const line = encodeHostCommand({ op: "dockIcon", id: 0, value: path })

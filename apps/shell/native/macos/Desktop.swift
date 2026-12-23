@@ -744,7 +744,6 @@ public func desktopService(
     if let value, let view = source { dragFile(value, from: view) }
   case "dockProgress": showDockProgress(cmd)
   case "dockIcon": if let value { showDockIcon(value) }
-  case "giveFocusBack": if let value { SourceApp.giveBack(value) }
   case "isDefaultBrowser": reply(serial, isDefaultBrowser())
   case "makeDefaultBrowser": makeDefaultBrowser(serial)
   case "downloadFinished":

@@ -465,7 +465,7 @@ const startMaintenance = Effect.fn("Browser.startMaintenance")(function* () {
 
 const acceptRequests = Effect.fn("Browser.acceptRequests")(function* (flush: () => void) {
 	const desktop = yield* Desktop
-	const { window } = yield* WindowChrome
+	const { window, windowShown } = yield* WindowChrome
 	const { shortcuts, guardDownloads, guardPages } = yield* CommandDispatcher
 	const { openTab } = yield* TabStore
 	const { current } = yield* ProfileRegistry
@@ -481,7 +481,12 @@ const acceptRequests = Effect.fn("Browser.acceptRequests")(function* (flush: () 
 
 	if (current().order.length === 0) openTab(current(), yield* StartUrl, true, "Today")
 	if (introduces) imports.rescan()
-	incomingLinks.take(linkRouting.openIncomingLink)
+	// The links that launched Bark wait for its window, so a Little Arc opens in front of it, with the keyboard,
+	// as it does later, rather than losing both to it.
+	yield* windowShown.pipe(
+		Effect.andThen(Effect.sync(() => incomingLinks.take(linkRouting.openIncomingLink))),
+		Effect.forkScoped,
+	)
 
 	shortcuts.ready()
 })

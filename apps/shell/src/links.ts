@@ -7,7 +7,7 @@ import { isWebLink } from "./link-sites.ts"
 
 /**
  * Takes a link from outside. `from` is the app in front as it came, as the host names it, where the host can
- * say and it is not Bark: the one to give the focus back to (`Desktop.giveFocusBack`).
+ * say and it is not Bark: the one to give the focus back to (`HostWindow.giveFocusBack`).
  */
 type TakeLink = (url: string, from?: string) => void
 
