@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import BarkHost
 
 // One application per native process. The entry point supplies both implementations (`startHost`), and
@@ -612,6 +613,14 @@ public func command(_ json: UnsafePointer<CChar>) {
     reply(
       cmd["serial"] as? Int ?? 0,
       ["count": menusOpened, "active": NSApp.isActive, "items": desktop?.menuTitles ?? []])
+    return
+  }
+  // The text of what a page last printed, once.
+  if op == "testPrinted" && smokeRun {
+    reply(
+      cmd["serial"] as? Int ?? 0,
+      unshownPrint.flatMap { PDFDocument(data: $0)?.string } ?? NSNull())
+    unshownPrint = nil
     return
   }
   // Answered once AppKit has handed on every key `testKey` queued before it, and Bark's shortcuts have

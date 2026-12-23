@@ -1657,12 +1657,7 @@ private func apply(_ cmd: Object) {
       }
     }
   case "print":
-    // WebKit's print view has no size of its own and prints blank pages without one, and its
-    // operation only ends when it is run as a sheet: a page is drawn in another process.
-    guard let view, let window = view.window else { return }
-    let operation = view.printOperation(with: NSPrintInfo.shared)
-    operation.view?.frame = view.bounds
-    operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    if let view { printPage(view) }
   default: transfers.command(op, cmd)
   }
 }

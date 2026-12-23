@@ -47,18 +47,24 @@ public final class PageDialogs {
     return mainFrame ? "\(who) says" : "An embedded page at \(who) says"
   }
 
+  /// Whether the page may put up another sheet now, a print's among them: not past its burst. One that is not
+  /// a dialog here says when it ended (`ended`).
+  public func mayAsk() -> Bool {
+    let now = CACurrentMediaTime()
+    let pressing = showing != nil || !waiting.isEmpty || now - lastEnded < pause
+    streak = pressing ? streak + 1 : 1
+    if streak > burst { lastEnded = now }
+    return streak <= burst
+  }
+
+  public func ended() { lastEnded = CACurrentMediaTime() }
+
   public func ask(
     _ view: NSView, title: String, _ message: String, buttons: [String],
     field: NSTextField? = nil, _ done: @escaping (Bool) -> Void
   ) {
-    let now = CACurrentMediaTime()
-    let pressing = showing != nil || !waiting.isEmpty || now - lastEnded < pause
-    streak = pressing ? streak + 1 : 1
-    if streak > burst {
-      // Dismissed as a person would: an alert is done, a question is "Cancel", a prompt is `null`.
-      lastEnded = now
-      return done(false)
-    }
+    // Dismissed as a person would: an alert is done, a question is "Cancel", a prompt is `null`.
+    guard mayAsk() else { return done(false) }
     let alert = NSAlert()
     alert.messageText = title
     // A page can say as much as it likes. The sheet's buttons have to stay on screen.
@@ -83,7 +89,7 @@ public final class PageDialogs {
     showing = dialog
     dialog.alert.beginSheetModal(for: window) { [weak self] response in
       self?.showing = nil
-      self?.lastEnded = CACurrentMediaTime()
+      self?.ended()
       dialog.done(response == .alertFirstButtonReturn)
       self?.advance()
     }

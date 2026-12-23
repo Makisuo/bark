@@ -113,8 +113,8 @@ Every `gap:` row is one. These are the ones the new checks met, left for the cha
   `checkPermissionPrompts` refuses it there in both engines. A run in a hidden window leaves macOS's question
   to the person, says so and goes on. A Mac with no camera, such as a CI runner, is still checked: the page
   is refused with nothing asked (Chromium says `NotFoundError`, WebKit `OverconstrainedError`).
-- **`window.print()`** isn't implemented for WebKit (`_webView:printFrame:…`). In Chromium it opens CEF's own
-  panel, which needs a visible window and a person.
+- **`window.print()`** in Chromium opens CEF's own panel, which needs a visible window and a person.
+  (`checkPrint` covers WebKit's, which a headless run prints to a file.)
 - **"Page Unresponsive"** (`on_render_process_unresponsive`) isn't implemented.
 - **WebKit's `beforeunload`.** WebKit has no public delegate for it, so a WebKit tab closes without asking
   and the page's handler never runs. `checkLeavePage` still requires the tab to close, and says the rest

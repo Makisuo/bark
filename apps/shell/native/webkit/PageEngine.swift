@@ -533,6 +533,13 @@ enum WebKitPrivate {
     return target.perform(selector)?.takeUnretainedValue()
   }
 
+  /// Calls a private method of two objects that returns one it does not own
+  /// (`_printOperationWithPrintInfo:forFrame:`).
+  static func object(_ target: NSObject, _ name: String, _ first: AnyObject, _ second: AnyObject) -> AnyObject? {
+    guard answers(target, name) else { return nil }
+    return target.perform(NSSelectorFromString(name), with: first, with: second)?.takeUnretainedValue()
+  }
+
   /// Calls a zero-argument private method (`connect`, `close`) by IMP. Returns whether the selector existed.
   @discardableResult
   static func callVoid(_ target: NSObject, _ name: String) -> Bool {

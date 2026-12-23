@@ -23,7 +23,12 @@ import { appDirectory } from "../app-directory.ts"
 import { Browser } from "../browser.ts"
 import { checkAgent } from "../engine/trial/agent.ts"
 import { checkDownloads } from "../engine/trial/downloads.ts"
-import { checkFileUpload, checkLeavePage, checkPermissionPrompts } from "../engine/trial/features.ts"
+import {
+	checkFileUpload,
+	checkLeavePage,
+	checkPermissionPrompts,
+	checkPrint,
+} from "../engine/trial/features.ts"
 import { checkFreezing } from "../engine/trial/freezing.ts"
 import { fuzzHost } from "../engine/trial/fuzz.ts"
 import { fuzzOptions } from "../engine/trial/fuzz-options.ts"
@@ -598,6 +603,15 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		// What a page asks of its browser beyond the checks above, after the keys, whose page has the
 		// keyboard from its own click (`tests/page-features.tsv`).
 		yield* checkFileUpload(page)
+		// Chromium's print panel is CEF's own, which needs a person.
+		if (pagesName === "WebKit")
+			yield* checkPrint(
+				page,
+				ask({ op: "testPrinted", id: windowId }).pipe(
+					Effect.map((said) => (typeof said === "string" ? said : undefined)),
+					Effect.orDie,
+				),
+			)
 		yield* checkPermissionPrompts(page)
 		yield* checkLeavePage(page)
 		yield* checkScrolledDraw(page)

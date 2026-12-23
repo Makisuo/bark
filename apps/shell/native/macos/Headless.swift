@@ -26,6 +26,9 @@ public let smokeRun = ProcessInfo.processInfo.environment["BARK_TRIAL_SMOKE"] ==
 /// (`NSMenu.popUp` returns at once): the run's checks read it, and pick from it, as they do a menu shown.
 public var unshownMenu: ((NSMenu) -> Void)?
 
+/// The PDF a headless run's last print came to, in place of the panel nobody is there for.
+public var unshownPrint: Data?
+
 /// Makes this process headless, if it is, before AppKit starts: called first in `main` (`main.rs`).
 @_cdecl("bark_headless")
 public func installHeadless() {

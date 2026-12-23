@@ -75,7 +75,7 @@ webkit	webView:runOpenPanelWith:WKOpenPanelParameters	trial checkFileUpload; uni
 webkit	webView:start:WKURLSchemeTask	gap: no check opens a page's source (view-source:)	-	Bark's view-source: pages
 webkit	webView:stop:WKURLSchemeTask	gap: no check opens a page's source (view-source:)	-	a view-source: page stopped
 webkit	webViewDidClose	smoke "Popup was a window that kept its opener, told it, and closed from script"	hidden	window.close()
-webkit	_webView:printFrame:pdfFirstPageSize:completionHandler:	gap: not implemented; window.print() does nothing in WebKit, and printing needs a visible window and a person	-	window.print()
+webkit	_webView:printFrame:pdfFirstPageSize:completionHandler:	trial checkPrint	hidden	window.print(): the frame that asks, printed
 webkit	_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:	gap: not implemented; a WebKit tab closes without asking, and checkLeavePage says so	-	"Leave this page?" (beforeunload)
 webkit	_webView:requestNotificationPermissionForSecurityOrigin:decisionHandler:	gap: not implemented; WebKit answers a page denied without asking (checkPermissionPrompts)	-	Notification.requestPermission
 webkit	webViewWebContentProcessDidTerminate	unit apps/shell/src/engine/portable/platform.test.ts::queues work until ready, handles crashes, and never resurrects a closed page	unit	a page's process crashed (before macOS has the reason), and a download's carrier page lost

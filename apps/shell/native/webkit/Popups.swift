@@ -166,6 +166,20 @@ final class PagePopups: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDe
     }
   }
 
+  /// A page's own Print button (`window.print()`), whose script waits until the person is done with it. The
+  /// frame that asked is what prints: a receipt is often in one of its own. A page that asks again and again
+  /// is stopped as one that keeps alerting is, and nobody is there to print a page an agent works in.
+  @objc(_webView:printFrame:pdfFirstPageSize:completionHandler:)
+  func printFrame(
+    _ view: WKWebView, frame: NSObject, pdfFirstPageSize: CGSize, completionHandler: @escaping () -> Void
+  ) {
+    guard !agentWorks(id, view), dialogs.mayAsk() else { return completionHandler() }
+    printPage(view, frame: frame) { [dialogs] in
+      dialogs.ended()
+      completionHandler()
+    }
+  }
+
   // The camera, the microphone and the location, which the site's settings or its tab's prompt
   // answer (`askPermission`), for the page and the windows it opened alike.
 
