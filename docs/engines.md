@@ -545,8 +545,9 @@ Natively, CEF runs in Rune's run loop with an external message pump.
   them, as WebKit's do.
 - A page's menu is Chrome's own, drawn by Bark. Rows that need a part of Chrome's window go before it shows
   (`UNUSABLE` in [`macos.rs`](../apps/shell/native/chromium/src/macos.rs)): Image Search crashed the browser,
-  and Reading Mode, a QR code and an Incognito window did nothing. View Page Source is the shell's.
-  `checkPageMenu` knows every row left, so one a new Chromium brings fails the smoke run until it is tried.
+  and Reading Mode, a QR code and an Incognito window did nothing. View Page Source and View Frame Source are
+  the shell's. `checkPageMenu` knows the rows over a page, a frame, a picture, a video, a link, a text field and
+  selected words, so one a new Chromium brings there fails the smoke run until it is tried.
 - A link's menu has **Open Link in Split View** and **Open Link in Little Arc** where Chrome has its own Split
   View and a new window, as WebKit's menu does. The shell opens both (`openMenuLink`).
 - A script's value, an isolated world and a picture of the page go through the DevTools protocol, which

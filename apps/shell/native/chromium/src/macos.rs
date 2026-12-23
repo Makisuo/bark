@@ -836,6 +836,7 @@ fn menu_items(model: &MenuModel) -> Vec<Value> {
 
 /// Chrome's commands in a page's menu (`chrome/app/chrome_command_ids.h`).
 const VIEW_SOURCE: i32 = 35002;
+const VIEW_FRAME_SOURCE: i32 = 50181;
 const OPEN_LINK_NEW_TAB: i32 = 50100;
 /// Bark's own, in the range CEF leaves an app (`MENU_ID_USER_FIRST`).
 const OPEN_LINK_SPLIT: i32 = 26500;
@@ -936,6 +937,10 @@ wrap_context_menu_handler! {
             for command in UNUSABLE {
                 model.remove(command);
             }
+            // The shell shows the source of a web address only, and a frame may have none (`srcdoc`).
+            if !web_link(&text(&CefString::from(&params.frame_url()))) {
+                model.remove(VIEW_FRAME_SOURCE);
+            }
             let tab = model.index_of(OPEN_LINK_NEW_TAB);
             if tab >= 0 && web_link(&text(&CefString::from(&params.link_url()))) {
                 let after = tab as usize + 1;
@@ -947,7 +952,7 @@ wrap_context_menu_handler! {
             }
         }
         /// A row picked: one Bark answers goes to the shell (`openMenuLink`), and any other is Chrome's.
-        /// Chrome's View Page Source opens nothing here, so it is the shell's too.
+        /// Chrome's View Page Source and View Frame Source open nothing here, so they are the shell's too.
         fn on_context_menu_command(
             &self,
             browser: Option<&mut Browser>,
@@ -970,6 +975,7 @@ wrap_context_menu_handler! {
                 OPEN_LINK_SPLIT => ("split", params.link_url()),
                 OPEN_LINK_LITTLE => ("little", params.link_url()),
                 VIEW_SOURCE => ("source", params.page_url()),
+                VIEW_FRAME_SOURCE => ("source", params.frame_url()),
                 _ => return 0,
             };
             say(&format!("link {place} {id} {}", text(&CefString::from(&url))));

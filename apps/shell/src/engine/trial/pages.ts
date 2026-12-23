@@ -1875,12 +1875,26 @@ const menuAt = Effect.fn("Trial.menuAt")(function* (
 	return after.items
 })
 
+/** What a link's menu has for the places only Bark has, whichever engine draws the page. */
+const LINK_ITEMS = ["Open Link in New Tab", "Open Link in Split View", "Open Link in Little Arc"]
+
+/** Fills what is right-clicked (`TARGET`). */
+const FILLED = "width:160px;height:80px;border:0"
+/** A frame of the site's own with nothing in it to right-click but itself. */
+const EMPTY_FRAME = `<iframe style="${FILLED}" src="/" onload="this.contentDocument.body.textContent='';window.barkFrameReady=true"></iframe>`
+
 /**
- * What Chromium's menu has in Bark, over nothing and over a picture. Any other row fails the check: Chrome's
+ * What Chromium's menu has in Bark, over each thing a page has. Any other row fails the check: Chrome's
  * rows that lean on its own window do nothing here, and its Image Search crashed the browser, so one a new
  * Chromium brings is tried, then named here or taken out (`UNUSABLE` in `bark-chromium`'s `macos.rs`).
  */
-const CHROMIUM_MENUS = [
+const CHROMIUM_MENUS: ReadonlyArray<{
+	readonly over: string
+	readonly html: string
+	readonly items: ReadonlyArray<string>
+	/** Whether what is there is selected first. */
+	readonly selected?: boolean
+}> = [
 	{
 		over: "nothing",
 		html: "",
@@ -1891,7 +1905,91 @@ const CHROMIUM_MENUS = [
 		html: `<img width=160 height=80 src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">`,
 		items: ["Open Image in New Tab", "Save Image As…", "Copy Image", "Copy Image Address", "Inspect"],
 	},
-] as const
+	{
+		over: "a frame",
+		html: EMPTY_FRAME,
+		items: [
+			"Back",
+			"Forward",
+			"Reload",
+			"Save As…",
+			"Print…",
+			"View Page Source",
+			"View Frame Source",
+			"Reload Frame",
+			"Inspect",
+		],
+	},
+	{
+		over: "a frame with no address",
+		html: `<iframe style="${FILLED}" srcdoc=""></iframe>`,
+		items: [
+			"Back",
+			"Forward",
+			"Reload",
+			"Save As…",
+			"Print…",
+			"View Page Source",
+			"Reload Frame",
+			"Inspect",
+		],
+	},
+	{
+		over: "selected words",
+		html: `<span style="font-size:60px">Barks</span>`,
+		selected: true,
+		items: [
+			"Look Up “Barks”",
+			"Copy",
+			"Copy Link to Highlight",
+			"Search Google for “Barks”",
+			"Print…",
+			"Inspect",
+			"Speech",
+			"Start Speaking",
+			"Stop Speaking",
+		],
+	},
+	{
+		over: "a text field",
+		html: `<input style="${FILLED}">`,
+		items: [
+			"Emoji & Symbols",
+			"Undo",
+			"Redo",
+			"Cut",
+			"Copy",
+			"Paste",
+			"Paste and Match Style",
+			"Select All",
+			"Writing Direction",
+			"Default",
+			"Left to Right",
+			"Right to Left",
+			"Inspect",
+		],
+	},
+	{
+		over: "a video",
+		html: `<video controls style="${FILLED}" src="/none.mp4"></video>`,
+		items: [
+			"Loop",
+			"Show All Controls",
+			"Open Video in New Tab",
+			"Save Video Frame As…",
+			"Save Video As…",
+			"Copy Video Frame",
+			"Copy Video Address",
+			"Picture in Picture",
+			"Inspect",
+		],
+	},
+	{
+		over: "a link",
+		html: `<a href="/" style="display:block;${FILLED}"></a>`,
+		items: [...LINK_ITEMS, "Save Link As…", "Copy Link Address", "Inspect"],
+	},
+]
 
 /** Chromium's menus have the rows that work in Bark and no others, and View Page Source opens the source. */
 const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
@@ -1902,22 +2000,30 @@ const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
 	const browser = yield* Browser
 	const home = browser.activeTabId()
 	if (home === null) return yield* Effect.die("The check site is not the tab in front")
-	for (const { over, html, items } of CHROMIUM_MENUS) {
-		yield* page.run(
-			`(()=>{const d=document.createElement("div");d.id="bark-menu";d.style.cssText=${JSON.stringify(TARGET)};d.innerHTML=${JSON.stringify(html)};document.body.append(d);return true})()`,
-		)
-		const shown = yield* menuAt(page, click, menus, true)
-		yield* page.run(`document.getElementById("bark-menu").remove(),true`)
-		if (shown.join() !== items.join())
+	/** Puts `html` where a right-click lands, whole, while `use` runs. */
+	const over = <A, E>(html: string, selected: boolean, use: Effect.Effect<A, E>) =>
+		Effect.gen(function* () {
+			yield* page.run(
+				`(()=>{window.barkFrameReady=false;const d=document.createElement("div");d.id="bark-menu";d.style.cssText=${JSON.stringify(TARGET)};d.innerHTML=${JSON.stringify(html)};document.body.append(d);if(${selected})getSelection().selectAllChildren(d);return true})()`,
+			)
+			if (html === EMPTY_FRAME)
+				yield* page
+					.run("window.barkFrameReady")
+					.pipe(
+						Effect.delay("50 millis"),
+						Effect.repeat({ until: (ready) => ready === true, times: 100 }),
+					)
+			const used = yield* use
+			yield* page.run(`document.getElementById("bark-menu").remove(),true`)
+			return used
+		})
+	for (const menu of CHROMIUM_MENUS) {
+		const shown = yield* over(menu.html, menu.selected === true, menuAt(page, click, menus, true))
+		if (shown.join() !== menu.items.join())
 			return yield* Effect.die(
-				`The menu over ${over} had other rows than Bark knows: ${shown.join(", ")}`,
+				`The menu over ${menu.over} had other rows than Bark knows: ${shown.join(", ")}`,
 			)
 	}
-	yield* page.run(
-		`(()=>{const d=document.createElement("div");d.id="bark-menu";d.style.cssText=${JSON.stringify(TARGET)};document.body.append(d);return true})()`,
-	)
-	yield* menuAt(page, click, menus, true, "View Page Source")
-	yield* page.run(`document.getElementById("bark-menu").remove(),true`)
 	const waitFor = (ready: () => boolean) =>
 		Effect.sync(ready).pipe(Effect.delay("50 millis"), Effect.repeat({ until: Boolean, times: 100 }))
 	const source = () =>
@@ -1926,16 +2032,21 @@ const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
 		const tab = source()
 		return tab === undefined ? undefined : browser.contentsOf(tab.id)
 	}
-	yield* waitFor(() => sourcePage()?.isLoading() === false)
-	const opened = source()
-	const shown = sourcePage()
-	if (opened === undefined || shown === undefined)
-		return yield* Effect.die("View Page Source in the page's menu opened nothing")
-	// Chromium gives a source page the address of the page itself: only what it draws, a line to each row, says.
-	if ((yield* shown.run(`document.querySelector(".line-number") !== null`)) !== true)
-		return yield* Effect.die("View Page Source in the page's menu opened a page that is not its source")
-	browser.run(ShellCommand.cases.CloseTab.make({ id: opened.id }))
-	yield* waitFor(() => browser.activeTabId() === home && source() === undefined)
+	for (const [row, html] of [
+		["View Page Source", ""],
+		["View Frame Source", EMPTY_FRAME],
+	] as const) {
+		yield* over(html, false, menuAt(page, click, menus, true, row))
+		yield* waitFor(() => sourcePage()?.isLoading() === false)
+		const opened = source()
+		const shown = sourcePage()
+		if (opened === undefined || shown === undefined) return yield* Effect.die(`${row} opened nothing`)
+		// Chromium gives a source page the address of the page itself: only what it draws, a line to each row, says.
+		if ((yield* shown.run(`document.querySelector(".line-number") !== null`)) !== true)
+			return yield* Effect.die(`${row} opened a page that is not a source`)
+		browser.run(ShellCommand.cases.CloseTab.make({ id: opened.id }))
+		yield* waitFor(() => browser.activeTabId() === home && source() === undefined)
+	}
 })
 
 /**
@@ -1970,9 +2081,6 @@ export const checkPageMenu = Effect.fn("Trial.checkPageMenu")(function* (
 	if (!closed) return yield* Effect.die("A tab's right-click menu never closed")
 	console.log("A right-click on a tab opened the tab's menu")
 })
-
-/** What a link's menu has for the places only Bark has, whichever engine draws the page. */
-const LINK_ITEMS = ["Open Link in New Tab", "Open Link in Split View", "Open Link in Little Arc"]
 
 /**
  * A right-click on a link offers Split View and a Little Arc beside a new tab, in either engine, and the
