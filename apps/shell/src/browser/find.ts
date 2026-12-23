@@ -34,8 +34,8 @@ interface Found {
 
 /**
  * Scrolls the page's own scroller to a match that lies out of view (`top` and `bottom` are its place in
- * the viewport, in the page's CSS pixels), to a third of the way down. Chromium finds a match without
- * scrolling to it; WebKit selects it, and scrolls itself.
+ * the viewport, in the page's CSS pixels), to a third of the way down. Chromium before 160 finds a match
+ * without scrolling to it. Chromium 160 and WebKit scroll themselves, and say no place.
  */
 const scrollToMatch = ({ top, bottom }: { readonly top: number; readonly bottom: number }) =>
 	`(()=>{const h=innerHeight;if(${top}<0||${bottom}>h)scrollBy({top:${top}-h/3,behavior:"instant"})})()`

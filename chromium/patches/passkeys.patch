@@ -5,6 +5,7 @@ above and move with it, and sets Chrome's Touch ID keychain access group to matc
 signed keychain-access-groups entitlement (S6GNBR7Z39.dev.bark.browser.webauthn).
 Gives Chrome's iCloud Keychain authenticator that AppKit window too: Chrome takes a page's window from
 its views::Widget, which Bark's has none of, and leaves the authenticator out when there is no window.
+Tells Chromium's check of a dialog's parent (InitModalType, which crashes from Chromium 163 on) of that window.
 
 Upstream-Status: Inappropriate (Bark macOS AppKit embedder window parenting and Bark keychain group)
 Owner: bark-chromium
@@ -71,7 +72,7 @@ index e2dd855..fb8a3b6 100644
      // Set the bounds here instead of relying on the default behavior of
      // DesktopWindowTreeHostPlatform::CenterWindow which incorrectly centers
 diff --git a/ui/views/widget/native_widget_mac.mm b/ui/views/widget/native_widget_mac.mm
-index 3d13d47..fefabba 100644
+index 3d13d47..86aa629 100644
 --- a/ui/views/widget/native_widget_mac.mm
 +++ b/ui/views/widget/native_widget_mac.mm
 @@ -8,6 +8,7 @@
@@ -176,7 +177,20 @@ index 3d13d47..fefabba 100644
  
    // And now, notify them that they have a brand new parent.
    for (Widget* widget : widgets) {
-@@ -763,12 +830,14 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
+@@ -598,6 +665,12 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
+     return;
+   }
+ 
++  // Bark: a dialog over an embedder's AppKit window has that for its parent
++  // (`AttachExternalParentIfVisible`), and no NativeWidgetMacNSWindowHost.
++  if (ExternalParentWindows().contains(this)) {
++    return;
++  }
++
+   // System modal windows not implemented (or used) on Mac.
+   CHECK_NE(ui::mojom::ModalType::kSystem, modal_type,
+            base::NotFatalUntil::M163);
+@@ -763,12 +836,14 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
  }
  
  void NativeWidgetMac::Close() {
@@ -191,7 +205,7 @@ index 3d13d47..fefabba 100644
    if (ns_window_host_) {
      ns_window_host_->CloseWindowNow();
    }
-@@ -807,6 +876,7 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
+@@ -807,6 +882,7 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
                         : WindowVisibilityState::kShowInactive;
    }
    GetNSWindowHost()->SetVisibilityState(window_state);
@@ -199,7 +213,7 @@ index 3d13d47..fefabba 100644
  
    // Ignore the SetInitialFocus() result. BridgedContentView should get
    // firstResponder status regardless.
-@@ -817,6 +887,7 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
+@@ -817,6 +893,7 @@ void OnDidChangeFocus(View* focused_before, View* focused_now) override {
    if (!GetNSWindowHost()) {
      return;
    }

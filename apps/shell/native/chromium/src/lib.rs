@@ -572,8 +572,9 @@ struct Search {
     /// Whether it was stepped to its first match: Chromium counts a page that is not in the key window
     /// without making any match the active one.
     stepped: bool,
-    /// Where the active match is in the page's viewport, as (top, bottom) in pixels as Chromium last said:
-    /// it finds the match but leaves the page where it is, so the shell scrolls to it.
+    /// Where the active match is in the page's viewport, as (top, bottom) in pixels as Chromium last said,
+    /// for a Chromium that leaves the page where it is, so the shell scrolls to the match
+    /// (`tabs::brings_match_into_view`).
     rect: Option<(i32, i32)>,
 }
 
