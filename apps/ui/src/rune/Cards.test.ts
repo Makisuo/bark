@@ -209,7 +209,9 @@ it("lays the downloads peek out as rows and grows it into tiles that fade in", a
 		})
 		expect(Number(card?.attrs.top) + Number(card?.attrs.height)).toBe(WINDOW.height - 46)
 		// Nothing fades the peek's parts out when the big view takes their place.
-		expect(peek.inside(card).every((part) => part?.attrs.still === "1")).toBe(true)
+		const [body] = peek.inside(card)
+		expect(body?.attrs).toMatchObject({ grow: "1", still: "1" })
+		expect(peek.inside(body).map((part) => part?.attrs.still)).toEqual(["1", "1"])
 		expect(peek.named("dl-row")[0]?.attrs).toMatchObject({ height: "56", radius: "12" })
 		// A known share fills the bar and the ring; an unknown one slides and turns.
 		const [known, unknown] = peek.named("dl-bar")

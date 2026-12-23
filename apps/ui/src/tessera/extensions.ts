@@ -143,6 +143,18 @@ export const DownloadsBucket = UI.extension({
 	platforms: ["web"],
 })
 
+/** The Downloads peek's rows and footer, which keep it open while the pointer is on them. */
+export const DownloadsPeek = UI.extension({
+	name: "bark.downloadsPeek",
+	content: "elements",
+	props: Schema.Struct({}),
+	events: {
+		enter: Schema.Struct({}),
+		leave: Schema.Struct({}),
+	},
+	platforms: ["web"],
+})
+
 /** One download entry (row in Peek, tile in Big): native file drag, context menu, thumbnail ring & progress bar. */
 export const DownloadEntry = UI.extension({
 	name: "bark.downloadEntry",
@@ -580,6 +592,23 @@ export const extensions = new Map<string, Drawn>([
 							(decoded.value.meta === true || decoded.value.ctrl === true)
 						return fire("press", { inSourceTab }, onMessage)
 					},
+				})
+				return { node, set: () => {} }
+			},
+		},
+	],
+	[
+		DownloadsPeek.name,
+		{
+			create: (kit, fire) => {
+				const node = kit.el("div", {
+					class: "dl-peek-body",
+					role: "group",
+					"aria-label": "Recent downloads",
+				})
+				kit.on(node, {
+					pointerenter: () => fire("enter", {}),
+					pointerleave: () => fire("leave", {}),
 				})
 				return { node, set: () => {} }
 			},
