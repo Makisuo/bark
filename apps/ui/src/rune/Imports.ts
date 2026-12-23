@@ -575,6 +575,8 @@ export function importStyle(n: Node, a: Attrs, w: number, h: number, state: Brow
 		}
 	// The sign-ins' promise wraps beside its lock when the card is too narrow for one line.
 	if (n.tag === "text" && inside("arc-privacy")) Object.assign(a, { wrap: "1", grow: "1" })
+	// The footer's note takes a second line in the room its buttons leave.
+	else if (n.tag === "text" && inside("arc-note")) Object.assign(a, { wrap: "1", width: "100%" })
 	// Text that wraps fills the part it is in, unless it is balanced, which is as wide as its lines.
 	else if (n.tag === "text" && a.wrap && !a.balance) a.width = "100%"
 	return true
