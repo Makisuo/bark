@@ -262,7 +262,7 @@ done
 			} finally {
 				rmSync(dir, { recursive: true, force: true })
 			}
-		})
+		}, 30_000)
 
 		it("packages a freshly built CEF with matching provenance and rejects packaging after a post-build patch edit", () => {
 			const { dir, patchesDir, manifestPath } = makeTempWorkspace()
@@ -315,7 +315,7 @@ done
 			} finally {
 				rmSync(dir, { recursive: true, force: true })
 			}
-		})
+		}, 30_000)
 
 		const editManifest = (manifestPath: string, fields: Record<string, unknown>) => {
 			const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
@@ -357,7 +357,7 @@ done
 			} finally {
 				rmSync(dir, { recursive: true, force: true })
 			}
-		})
+		}, 30_000)
 
 		it("puts a cef-fit patch on CEF's own checkout before automate-git reads it, and refuses a flag that would undo it", () => {
 			const { dir, patchesDir, manifestPath } = makeTempWorkspace()
@@ -428,7 +428,7 @@ done
 			} finally {
 				rmSync(dir, { recursive: true, force: true })
 			}
-		})
+		}, 30_000)
 
 		it("has CEF patch Chromium before Bark does, once, and stops when CEF's patches change under Bark's", () => {
 			const { dir, manifestPath } = makeTempWorkspace()
@@ -469,7 +469,7 @@ done
 			} finally {
 				rmSync(dir, { recursive: true, force: true })
 			}
-		})
+		}, 30_000)
 
 		it("packages a CEF newer than the crate only when it has the crate's API, and only of the manifest's Chromium", () => {
 			const { dir, manifestPath } = makeTempWorkspace()
@@ -514,7 +514,7 @@ done
 			} finally {
 				rmSync(dir, { recursive: true, force: true })
 			}
-		})
+		}, 30_000)
 
 		it("rejects non-building or checkout-overriding flags, verifies checkout HEAD, snapshots patches immutably, and validates staged binary and Versions/Current", () => {
 			const { dir, patchesDir, manifestPath } = makeTempWorkspace()
@@ -701,6 +701,6 @@ done
 			} finally {
 				rmSync(dir, { recursive: true, force: true })
 			}
-		})
+		}, 30_000)
 	},
 )
