@@ -1,7 +1,7 @@
 /**
- * Chrome and its kind as the import reads them from disk (`chromium.ts` makes sense of what is read): the
- * profiles there are, a profile's bookmarks with their icons, and its history. Nothing in the browser is
- * changed. Its databases are locked while it runs, so each is read from a copy, which goes once it is.
+ * Chrome and its kind, and Firefox, as the import reads them from disk (`chromium.ts` and `firefox.ts` make
+ * sense of what is read): the profiles there are, a profile's bookmarks with their icons, and its history.
+ * Nothing in the browser is changed. Its databases are locked while it runs, so each is read from a copy, which goes once it is.
  * `browser.ts` shows what is found and does the importing.
  */
 import {
@@ -15,7 +15,7 @@ import {
 import { Context, Data, Effect, FileSystem, Layer, Option, Schema } from "effect"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { homedir } from "node:os"
-import { basename, join } from "node:path"
+import { basename, isAbsolute, join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { chromiumVisits } from "./chromium-visits.ts"
 import { Arc } from "./arc-import.ts"
@@ -28,7 +28,8 @@ import {
 	HistoryRow,
 	profilesOf,
 } from "./chromium.ts"
-import { type ChromiumHome, chromiumHomesOf, placesFrom } from "./places.ts"
+import { FIREFOX_FAVICONS_QUERY, firefoxBookmarksIn, firefoxProfilesOf, firefoxVisits } from "./firefox.ts"
+import { type ChromiumHome, chromiumHomesOf, firefoxHomesOf, placesFrom } from "./places.ts"
 
 /** Something the import could not bring over, said as the sheet shows it. */
 class ChromiumImportProblem extends Data.TaggedError("ChromiumImportProblem")<{
@@ -40,6 +41,9 @@ interface FoundProfile {
 	readonly browser: ChromiumBrowser
 	readonly dir: string
 }
+
+/** Firefox's bookmarks and visits. */
+const PLACES = "places.sqlite"
 
 const HISTORY_QUERY = `
 	SELECT url, title, visit_count, last_visit_time / 1000 AS last_visit
@@ -63,13 +67,14 @@ export const historyRowsIn = (database: DatabaseSync): ReadonlyArray<HistoryRow>
 		.all()
 		.flatMap((row) => Option.toArray(decodeHistoryRow(row)))
 
-/** BOUNDARY: the rows of the browser's `Favicons` for the pages at `urls`, as SQLite gives them. */
+/** BOUNDARY: the rows of the browser's icons for the pages at `urls`, as SQLite gives them. */
 export const faviconRowsIn = (
 	database: DatabaseSync,
 	urls: ReadonlyArray<string>,
+	query = FAVICONS_QUERY,
 ): ReadonlyArray<FaviconRow> =>
 	database
-		.prepare(FAVICONS_QUERY)
+		.prepare(query)
 		.all(JSON.stringify(urls))
 		.flatMap((row) => Option.toArray(decodeFaviconRow(row)))
 
@@ -116,6 +121,23 @@ const readBookmarkFilesWith = (fs: FileSystem.FileSystem) => (profileDir: string
 		)
 	}).pipe(Effect.map((texts) => texts.flat()))
 
+/** Reads the database at `file` from a copy of it, which goes once it is read. */
+const readDatabaseWith =
+	(fs: FileSystem.FileSystem) =>
+	<A>(file: string, read: (database: DatabaseSync) => A) =>
+		Effect.gen(function* () {
+			const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "bark-import-" })
+			const copy = join(temporary, basename(file))
+			yield* fs.copyFile(file, copy)
+			for (const suffix of ["-wal", "-shm", "-journal"])
+				yield* fs.copyFile(`${file}${suffix}`, `${copy}${suffix}`).pipe(Effect.ignore)
+			const database = yield* Effect.acquireRelease(
+				Effect.try(() => new DatabaseSync(copy, { readOnly: true })),
+				(opened) => Effect.sync(() => opened.close()),
+			)
+			return yield* Effect.try(() => read(database))
+		}).pipe(Effect.scoped)
+
 /** What the sheet says of a profile whose bookmarks are there but could not be read. */
 const unreadableBookmarks = (browser: ChromiumBrowser) => `Couldn't read ${browser}'s bookmarks file.`
 
@@ -156,6 +178,38 @@ export const scanHomes = Effect.fn("Chromium.scanHomes")(function* (homes: Reado
 	return { profiles, found: found satisfies ReadonlyMap<string, FoundProfile> }
 })
 
+/** The profiles of Firefox in each of `homes` that have bookmarks or a history, as `scanHomes` gives Chrome's. */
+export const scanFirefox = Effect.fn("Chromium.scanFirefox")(function* (homes: ReadonlyArray<string>) {
+	const fs = yield* FileSystem.FileSystem
+	const found = new Map<string, FoundProfile>()
+	const profiles: Array<ChromiumProfile> = []
+	for (const home of homes) {
+		const list = yield* fs.readFileString(join(home, "profiles.ini")).pipe(Effect.orElseSucceed(() => ""))
+		for (const { path, relative, name } of firefoxProfilesOf(list)) {
+			const dir = relative || !isAbsolute(path) ? join(home, path) : path
+			const file = join(dir, PLACES)
+			if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) continue
+			const read = yield* readDatabaseWith(fs)(file, (database) => ({
+				bookmarks: firefoxBookmarksIn(database).length,
+				history: !firefoxVisits(database, dir).next().done,
+			})).pipe(Effect.option)
+			const { bookmarks, history } = Option.getOrElse(read, () => ({ bookmarks: 0, history: false }))
+			if (Option.isSome(read) && bookmarks === 0 && !history) continue
+			const id = `Firefox:${dir}`
+			found.set(id, { browser: "Firefox", dir })
+			profiles.push({
+				id,
+				browser: "Firefox",
+				name,
+				bookmarks,
+				bookmarksProblem: Option.isNone(read) ? unreadableBookmarks("Firefox") : null,
+				history,
+			})
+		}
+	}
+	return { profiles, found: found satisfies ReadonlyMap<string, FoundProfile> }
+})
+
 export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 	make: Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
@@ -172,30 +226,20 @@ export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 			return [...chromiumHomesOf(process.platform, places), ...arcHome]
 		})
 
-		/** Reads the database at `file` from a copy of it, which goes once it is read. */
-		const readDatabase = <A>(file: string, read: (database: DatabaseSync) => A) =>
-			Effect.gen(function* () {
-				const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "bark-import-" })
-				const copy = join(temporary, basename(file))
-				yield* fs.copyFile(file, copy)
-				for (const suffix of ["-wal", "-shm", "-journal"])
-					yield* fs.copyFile(`${file}${suffix}`, `${copy}${suffix}`).pipe(Effect.ignore)
-				const database = yield* Effect.acquireRelease(
-					Effect.try(() => new DatabaseSync(copy, { readOnly: true })),
-					(opened) => Effect.sync(() => opened.close()),
-				)
-				return yield* Effect.try(() => read(database))
-			}).pipe(Effect.scoped)
+		const readDatabase = readDatabaseWith(fs)
 
 		/**
 		 * Every profile of every such browser here that has bookmarks or a history. What the sheet sends
 		 * back names one of these, and nothing else is read.
 		 */
 		const scan = Effect.gen(function* () {
-			const { profiles, found: scanned } = yield* scanHomes(yield* homes)
+			const chromium = yield* scanHomes(yield* homes)
+			const firefox = yield* scanFirefox(firefoxHomesOf(process.platform, places))
 			found.clear()
-			for (const [id, profile] of scanned) found.set(id, profile)
-			return ChromiumImport.cases.Ready.make({ profiles })
+			for (const [id, profile] of [...chromium.found, ...firefox.found]) found.set(id, profile)
+			return ChromiumImport.cases.Ready.make({
+				profiles: [...chromium.profiles, ...firefox.profiles],
+			})
 		}).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.withSpan("Chromium.scan"))
 
 		const profileOf = (id: string) =>
@@ -211,17 +255,26 @@ export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 		 */
 		const readBookmarks = Effect.fn("Chromium.readBookmarks")(function* (id: string) {
 			const { browser, dir } = yield* profileOf(id)
-			const { bookmarks, unreadable } = bookmarksOfFiles(yield* readBookmarkFilesWith(fs)(dir), browser)
+			const firefox = browser === "Firefox"
+			const { bookmarks, unreadable } = firefox
+				? yield* readDatabase(join(dir, PLACES), firefoxBookmarksIn).pipe(
+						Effect.map((read) => ({ bookmarks: read, unreadable: false })),
+						Effect.orElseSucceed(() => ({ bookmarks: [], unreadable: true })),
+					)
+				: bookmarksOfFiles(yield* readBookmarkFilesWith(fs)(dir), browser)
 			// One file read and another not still brings what was read; with none read it is a problem.
 			if (unreadable && bookmarks.length === 0)
 				return yield* new ChromiumImportProblem({ message: unreadableBookmarks(browser) })
-			const icons = yield* readDatabase(join(dir, "Favicons"), (database) =>
-				faviconsOf(
-					faviconRowsIn(
-						database,
-						bookmarks.map((bookmark) => bookmark.url),
+			const icons = yield* readDatabase(
+				join(dir, firefox ? "favicons.sqlite" : "Favicons"),
+				(database) =>
+					faviconsOf(
+						faviconRowsIn(
+							database,
+							bookmarks.map((bookmark) => bookmark.url),
+							firefox ? FIREFOX_FAVICONS_QUERY : FAVICONS_QUERY,
+						),
 					),
-				),
 			).pipe(Effect.orElseSucceed((): ReadonlyMap<string, string> => new Map()))
 			return bookmarks.map((bookmark): Bookmark => ({
 				...bookmark,
@@ -232,9 +285,13 @@ export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 		/** Individual visits, with a stable import key for each source record. */
 		const readHistory = Effect.fn("Chromium.readHistory")(function* (id: string) {
 			const { browser, dir } = yield* profileOf(id)
-			return yield* readDatabase(join(dir, "History"), (db) => [
-				...chromiumVisits(db, browser, basename(dir)),
-			]).pipe(
+			const read =
+				browser === "Firefox"
+					? readDatabase(join(dir, PLACES), (db) => [...firefoxVisits(db, basename(dir))])
+					: readDatabase(join(dir, "History"), (db) => [
+							...chromiumVisits(db, browser, basename(dir)),
+						])
+			return yield* read.pipe(
 				Effect.mapError(
 					() =>
 						new ChromiumImportProblem({

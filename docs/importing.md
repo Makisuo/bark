@@ -68,10 +68,10 @@ when importing neither. A newly created Favorites-only profile receives neither.
 
 The import keeps running if the sheet is closed; opening it again shows its progress.
 
-## Importing from Chrome
+## Importing from Chrome or Firefox
 
 Most people come from Chrome, so File → Import Bookmarks and History… (or the palette, Settings ▸
-General, or the plus menu) opens a sheet like Arc's for Chrome and the browsers built like it: Chrome, Edge,
+General, or the plus menu) opens a sheet like Arc's for [Firefox](#firefox), Chrome and the browsers built like it: Chrome, Edge,
 Brave, Vivaldi, Dia (on a Mac) and Chromium, and Arc's own Chromium profile for its history. The shell looks where each
 keeps its profiles on macOS, Windows and Linux (`chromiumHomesOf` in `apps/shell/src/places.ts`, the
 Flatpak and Snap folders on Linux too), lists each profile `Local State` names that has bookmarks or a
@@ -98,3 +98,11 @@ Importing again adds only what is new: bookmarks go in the folders an earlier im
 merges to the same thing. Chrome keeps `History` and `Favicons` as SQLite databases it locks while it runs,
 so each is copied to a temporary folder and read there with `node:sqlite`, then the copy goes. Passwords,
 cookies and extensions are not brought over.
+
+### Firefox
+
+Firefox's profiles are those its `profiles.ini` names (`firefoxHomesOf` in `apps/shell/src/places.ts`), the one
+it opens with first. Its bookmarks and visits are in `places.sqlite` and its icons in `favicons.sqlite`, read from
+copies too (`apps/shell/src/firefox.ts`). They come over as Chrome's do: the bookmarks toolbar at the top of
+"Imported from Firefox", and Bookmarks Menu, Other Bookmarks and Mobile Bookmarks as folders in it. Tags and
+saved searches are left out, and so are its search keywords.

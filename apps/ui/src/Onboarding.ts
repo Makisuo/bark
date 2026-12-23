@@ -612,7 +612,7 @@ const viewProps = (model: OnboardingModel) => {
 				...base,
 				stepKey,
 				title: "Looking for Chrome…",
-				detail: "Finding your bookmarks and history in Chrome, Edge, Brave and the like.",
+				detail: "Finding your bookmarks and history in Chrome, Firefox, Edge and the like.",
 				blocks: [{ _tag: "Skeleton" as const, count: 2 }],
 				footer: footer(true),
 			})
