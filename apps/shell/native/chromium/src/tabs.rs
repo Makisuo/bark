@@ -93,6 +93,7 @@ type Changed = extern "C" fn(extension: *const c_char, browser: c_int);
 type RunAction = extern "C" fn(c_int, *const c_char, *mut *mut c_char) -> c_int;
 type ActionState = extern "C" fn(c_int, *const c_char) -> *mut c_char;
 type WatchActions = extern "C" fn(c_int, Changed);
+type HoldAwake = extern "C" fn(browser: c_int, held: c_int) -> c_int;
 type Free = extern "C" fn(*mut c_char);
 type Answered = extern "C" fn(serial: i64, listed: *const c_char, error: *const c_char);
 type AskExtensions =
@@ -105,6 +106,8 @@ struct Api {
     free: Free,
     /// `bark_cef_extensions`, which a build of the patch before it has not got.
     extensions: Option<AskExtensions>,
+    /// `bark_cef_hold_awake`, of a build whose freezing asks Bark first (`cef-tab-freezing.patch`).
+    hold_awake: Option<HoldAwake>,
 }
 
 /// The patch's entry points, once the framework is loaded; `None` in stock CEF.
@@ -128,6 +131,8 @@ fn api() -> Option<&'static Api> {
                 free: std::mem::transmute::<*mut c_void, Free>(find(c"bark_cef_free")?),
                 extensions: find(c"bark_cef_extensions")
                     .map(|symbol| std::mem::transmute::<*mut c_void, AskExtensions>(symbol)),
+                hold_awake: find(c"bark_cef_hold_awake")
+                    .map(|symbol| std::mem::transmute::<*mut c_void, HoldAwake>(symbol)),
             })
         }
     })
@@ -137,6 +142,19 @@ fn api() -> Option<&'static Api> {
 /// Whether pages are Chrome's tabs: the framework has Bark's patch.
 pub(crate) fn available() -> bool {
     api().is_some()
+}
+
+/// Whether the framework can keep a page from freezing for Bark, which it must before any may freeze.
+pub(crate) fn can_hold_awake() -> bool {
+    api().is_some_and(|api| api.hold_awake.is_some())
+}
+
+/// Has Chromium keep the page of browser `browser` awake, or lets it freeze the page while it is hidden.
+/// Without freezing every page is awake, and this does nothing.
+pub(crate) fn hold_awake(browser: i32, held: bool) {
+    if let Some(hold) = api().and_then(|api| api.hold_awake) {
+        hold(browser, held.into());
+    }
 }
 
 /// The string the patch gave, freed.

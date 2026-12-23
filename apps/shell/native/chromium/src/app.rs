@@ -44,12 +44,31 @@ wrap_app! {
             {
                 line.append_switch(Some(&CefString::from("use-mock-keychain")));
             }
+            // Chromium hands its features on to its other processes itself.
+            let freezing = if browser {
+                Freezing::asked(
+                    std::env::var("BARK_TAB_FREEZING").ok().as_deref(),
+                    tabs::can_hold_awake(),
+                )
+            } else {
+                Freezing::Off
+            };
             line.append_switch_with_value(
                 Some(&CefString::from("disable-features")),
-                Some(&CefString::from(DISABLED_FEATURES.join(",").as_str())),
+                Some(&CefString::from(freezing.disabled_features().as_str())),
             );
+            if let Some(enabled) = freezing.enabled_features() {
+                line.append_switch_with_value(
+                    Some(&CefString::from("enable-features")),
+                    Some(&CefString::from(enabled)),
+                );
+            }
             // The Chromium smoke run lists the switches Chromium starts with, as chrome://version does.
             if browser && crate::smoke_run() {
+                eprintln!(
+                    "bark-chromium: tab freezing {freezing:?}; this CEF {} keep a page awake for Bark",
+                    if tabs::can_hold_awake() { "can" } else { "cannot" }
+                );
                 eprintln!(
                     "bark-chromium: command line {}",
                     CefString::from(&line.command_line_string())
@@ -151,6 +170,61 @@ pub(crate) const DISABLED_FEATURES: &[&str] = &[
     // "Memory").
     "ScalableFrameEviction",
 ];
+
+/// Whether Chromium freezes hidden pages: their timers and scripts stop, and run for a few seconds each
+/// minute (docs/rune-chromium.md, "Memory"). Off unless `BARK_TAB_FREEZING` asks for it, and in a CEF that
+/// cannot keep a page awake for Bark (`tabs::can_hold_awake`), which would freeze one an agent drives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Freezing {
+    Off,
+    /// `BARK_TAB_FREEZING=1`: Chromium's own waits.
+    On,
+    /// `BARK_TAB_FREEZING=quick`: waits of a second or two and no tab spared for its recent use, for a check.
+    Quick,
+}
+
+impl Freezing {
+    pub(crate) fn asked(asked: Option<&str>, can_hold_awake: bool) -> Self {
+        match asked {
+            Some("1") if can_hold_awake => Self::On,
+            Some("quick") if can_hold_awake => Self::Quick,
+            _ => Self::Off,
+        }
+    }
+
+    /// `--enable-features`. `InfiniteTabsFreezing` freezes hidden tabs past the five used last. With
+    /// `BarkTabFreezing` (`tab-freezing.patch`) it does so only to a page the shell let go
+    /// (`tabs::hold_awake`), hidden for five minutes, with no live connection or request in the last one.
+    pub(crate) fn enabled_features(self) -> Option<&'static str> {
+        match self {
+            Self::Off => None,
+            Self::On => Some("InfiniteTabsFreezing,BarkTabFreezing"),
+            Self::Quick => Some(
+                "InfiniteTabsFreezing:num_protected_tabs/0,\
+                 BarkTabFreezing:live_connection_protection_time/1s,\
+                 CPUMeasurementInFreezingPolicy:freezing_visible_protection_time/1s",
+            ),
+        }
+    }
+
+    /// `--disable-features`: `DISABLED_FEATURES`, and with freezing on two more.
+    ///
+    /// - `DiscardFrozenBrowsingInstancesWithGrowingPMF` discards a frozen page whose memory grows, which would
+    ///   reload it without asking what it holds, as Bark's sleep asks.
+    /// - `LoadingTasksUnfreezable` keeps a page with a request on its way in the back/forward cache, and so
+    ///   has Blink (`resource_loader.cc`) no longer say that a page has one. `tab-freezing.patch` hears of
+    ///   requests only from that, so with it a page would freeze in the middle of an answer or an upload.
+    pub(crate) fn disabled_features(self) -> String {
+        let mut disabled = DISABLED_FEATURES.to_vec();
+        if self != Self::Off {
+            disabled.extend([
+                "DiscardFrozenBrowsingInstancesWithGrowingPMF",
+                "LoadingTasksUnfreezable",
+            ]);
+        }
+        disabled.join(",")
+    }
+}
 
 /// How the component updater runs (`--component-updater`): its periodic check, which would fetch every
 /// component Chromium registers (19 in CEF 158: models, Privacy Sandbox lists and the like), waits a year,

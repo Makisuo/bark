@@ -21,7 +21,7 @@ import {
 } from "@bark/protocol"
 import { Context, Effect, Layer, Option, Predicate, Schedule, Schema, Stream } from "effect"
 import { ContentBlocking } from "./blocking/content-blocking.ts"
-import { live, type Profile } from "./browser-model.ts"
+import { live, type Profile, thaw } from "./browser-model.ts"
 import { AgentControl } from "./browser/AgentControl.ts"
 import { ApplicationCommands } from "./browser/ApplicationCommands.ts"
 import { BrowserHistory } from "./browser/BrowserHistory.ts"
@@ -145,6 +145,8 @@ const listenToPages = Effect.fn("Browser.listenToPages")(function* () {
 		const floatedBefore = floatingVideos.floatingNow(open)
 		open.media = report.value
 		open.mediaAt = clock.currentTimeMillisUnsafe()
+		// A page let freeze that starts to play is in use now, not at the next pass (`manage`).
+		if (report.value.playing) thaw(page)
 		engineAsks.mediaReported(open, report.value)
 		floatingVideos.keepOne(open, floatedBefore)
 		publish()

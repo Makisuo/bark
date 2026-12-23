@@ -156,11 +156,32 @@ automate() {
 	fi
 }
 
+# The named patches as one stream, which git applies, or undoes, as the stack they are: a patch may build on the
+# files of one before it, and alone neither goes on without that one nor comes off once another is on top.
+patch_stream() {
+	local name
+	for name in "$@"; do cat "$PATCH_SNAPSHOT/$name"; done
+}
+
+# Prints how many of the patches, from the first on, `dir` already has.
+count_applied() {
+	local dir=$1
+	shift
+	local -i count
+	for ((count = $#; count > 0; count--)); do
+		patch_stream "${@[1,count]}" | git -C "$dir" apply --reverse --check 2>/dev/null && break
+	done
+	echo $count
+}
+
 # Preflights every patch from the immutable snapshot against `dir`: passes if already applied or applies cleanly.
 check_patches() {
 	local dir=$1
 	shift
 	local name patch
+	shift "$(count_applied "$dir" "$@")"
+	(( $# > 0 )) || return 0
+	patch_stream "$@" | git -C "$dir" apply --check 2>/dev/null && return 0
 	for name in "$@"; do
 		[[ -z $name ]] && continue
 		patch=$PATCH_SNAPSHOT/$name
@@ -181,6 +202,9 @@ apply_patches() {
 	local dir=$1
 	shift
 	local name patch
+	local -i applied=$(count_applied "$dir" "$@")
+	for name in "${@[1,applied]}"; do echo "Already applied: $name"; done
+	shift $applied
 	for name in "$@"; do
 		[[ -z $name ]] && continue
 		patch=$PATCH_SNAPSHOT/$name

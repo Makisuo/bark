@@ -177,6 +177,13 @@ const linkScript = isolatedScript(
 )
 
 /**
+ * Whether Chromium is to freeze hidden pages the shell lets it (docs/rune-chromium.md, "Memory"): off unless
+ * `BARK_TAB_FREEZING` is `1`, or `quick`, with waits of seconds for a check. `bark-chromium` reads it too
+ * (`app.rs`), and leaves freezing off in a CEF that cannot keep a page awake for the shell.
+ */
+export const freezes = (asked: string | undefined) => asked === "1" || asked === "quick"
+
+/**
  * Chromium's pages: its DevTools, the site's camera, microphone and location asked of the browser, Picture
  * in Picture, and `view-source:` pages, which Chromium shows itself. A window a page opens with a size
  * keeps its opener, in a window beside the browser's (`popups.rs`); an element shown full screen fills
@@ -190,7 +197,14 @@ export const chromium: NativeEngine<"Chromium"> = {
 	name: "Chromium",
 	isolatedWorlds: true,
 	keepsPages: false,
-	features: ["DevTools", "SitePermissions", "PictureInPicture", "ViewSource", "AutoDarkMode"],
+	features: [
+		"DevTools",
+		"SitePermissions",
+		"PictureInPicture",
+		"ViewSource",
+		"AutoDarkMode",
+		...(freezes(process.env.BARK_TAB_FREEZING) ? (["Freezing"] as const) : []),
+	],
 	drive: chromiumDevTools,
 	// Every command and request names the folder Chromium keeps its data in (`bark-chromium`).
 	fields: (root) => ({ root: chromiumRoot(root) }),

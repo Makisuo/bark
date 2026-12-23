@@ -353,6 +353,82 @@ describe("Browser on the portable host", () => {
 			{ runtime },
 		)
 	})
+	it("lets the engine freeze a page left for five minutes, and never one an agent drives or that plays", () =>
+		withBrowser(
+			(browser, memory) =>
+				Effect.gen(function* () {
+					// `until` sleeps on the test's clock, which stands still here.
+					const soon = Effect.fnUntraced(function* (ready: () => boolean) {
+						while (!ready()) yield* Effect.yieldNow
+					})
+					const open = (site: string) => {
+						const tab = browser.openTab(`https://${site}.example/`, true, "Today")
+						const page = browser.contentsOf(tab)!
+						return { tab, id: Number(page.id), loaded: soon(() => !page.isLoading()) }
+					}
+					/** What the engine was told of the page, in order: whether it may freeze it. */
+					const told = (id: number) =>
+						memory.commands.flatMap((each) =>
+							each.op === "mayFreeze" && each.id === id ? [each.value] : [],
+						)
+					const playing = (id: number, is: boolean) =>
+						memory.emit({
+							_tag: "Message",
+							id,
+							channel: Channel.media,
+							payload: {
+								title: "",
+								artist: "",
+								album: "",
+								artwork: null,
+								playing: is,
+								canPlay: false,
+								canPause: false,
+								canPrevious: false,
+								canNext: false,
+								position: 0,
+								duration: null,
+								rate: 1,
+								video: false,
+								lasting: false,
+								pictureInPicture: false,
+							},
+						})
+					const quiet = open("quiet")
+					const driven = open("driven")
+					const player = open("player")
+					open("shown")
+					browser.setAgent({ clients: 1, driving: [driven.tab] })
+					yield* player.loaded
+					playing(player.id, true)
+					yield* Effect.yieldNow
+
+					// Chrome's grace period: nothing is let go before five minutes out of sight.
+					yield* TestClock.adjust("4 minutes")
+					expect(memory.commands.some((each) => each.op === "mayFreeze")).toBe(false)
+					yield* TestClock.adjust("2 minutes")
+					expect(told(quiet.id)).toEqual([true])
+					yield* TestClock.adjust("10 minutes")
+					expect(told(driven.id)).toEqual([])
+					expect(told(player.id)).toEqual([])
+					// Told once, not at every pass.
+					expect(told(quiet.id)).toEqual([true])
+
+					// It starts to play as the engine lets it run for a moment: taken back at once.
+					playing(quiet.id, true)
+					yield* soon(() => told(quiet.id).length === 2)
+					expect(told(quiet.id)).toEqual([true, false])
+
+					// Its media stopped, it may freeze again, and an agent that takes it over wakes it first.
+					playing(quiet.id, false)
+					yield* Effect.yieldNow
+					yield* TestClock.adjust("1 minute")
+					expect(told(quiet.id)).toEqual([true, false, true])
+					browser.setAgent({ clients: 1, driving: [driven.tab, quiet.tab] })
+					expect(told(quiet.id)).toEqual([true, false, true, false])
+				}),
+			{ features: ["Freezing"], runtime: memoryBrowser().pipe(Layer.provideMerge(TestClock.layer())) },
+		))
 	it("keeps all pins before a batch of removals, without Today or navigation history", () =>
 		withBrowser(
 			(browser, _memory, _engine, root) =>

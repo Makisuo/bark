@@ -4,3 +4,4 @@ cef-fit-chromium.patch
 cef-patch-once.patch
 cef-bark-tabs.patch
 cef-devtools-hang-reporting.patch
+cef-tab-freezing.patch

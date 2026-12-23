@@ -9,9 +9,9 @@
 		"api": 15800,
 		"apiHash": "ef54ab815fa59ca460eb89037ac5fbab8c2f6299"
 	},
-	"tag": "cef-160.1.0-bark.1",
-	"patchesSha256": "7e56b7869858af1c4eed2b3255c2c7d7128f3aeb8f0a900465349a89481b6abf",
+	"tag": "cef-160.1.0-bark.2",
+	"patchesSha256": "972d32dc8e4bfd5e7b772704f73a370125539bfcdbddd309f2aac11912ecae63",
 	"arm64": {
-		"sha256": "c6df73913a9623c55d2ffa011570fca4bfaa8d931fbc081e87c6714615fe2f2c"
+		"sha256": "0d5f18cc3f65001bd880ba5369ac69a8538ef765c3508509988ebb6cd7a6a8ff"
 	}
 }

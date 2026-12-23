@@ -430,6 +430,43 @@ done
 			}
 		}, 30_000)
 
+		it("puts a patch on the files of one before it, on a fresh checkout and on one that has both", () => {
+			const { dir, patchesDir, manifestPath } = makeTempWorkspace()
+			try {
+				const cefRoot = join(dir, "cef-root")
+				const { cef, cefCommit } = initFakeCheckouts(cefRoot)
+				setManifestCommit(manifestPath, cefCommit)
+				const head = "Bark: x.\n\nUpstream-Status: Inappropriate (test)\nOwner: bark-chromium\n\n"
+				writeFileSync(
+					join(patchesDir, "cef-b.patch"),
+					`${head}diff --git a/made.txt b/made.txt\nnew file mode 100644\n--- /dev/null\n+++ b/made.txt\n@@ -0,0 +1 @@\n+made\n`,
+				)
+				writeFileSync(
+					join(patchesDir, "cef-c.patch"),
+					`${head}diff --git a/made.txt b/made.txt\n--- a/made.txt\n+++ b/made.txt\n@@ -1 +1 @@\n-made\n+changed\n`,
+				)
+				writeFileSync(join(patchesDir, "cef-series"), "cef-a.patch\ncef-b.patch\ncef-c.patch\n")
+				const { script } = makeMockAutomate(dir, cefRoot)
+				for (const said of ["Applied", "Already applied"]) {
+					const built = spawnSync("zsh", [join(ROOT, "scripts/build-cef.sh")], {
+						encoding: "utf8",
+						env: {
+							...process.env,
+							BARK_REPO_ROOT: dir,
+							BARK_CEF_ROOT: cefRoot,
+							BARK_CEF_AUTOMATE: script,
+						},
+					})
+					expect(built.status, built.stderr).toBe(0)
+					for (const name of ["cef-a", "cef-b", "cef-c", "chr-a", "chr-b"])
+						expect(built.stdout).toContain(`${said}: ${name}.patch`)
+					expect(readFileSync(join(cef, "made.txt"), "utf8")).toBe("changed\n")
+				}
+			} finally {
+				rmSync(dir, { recursive: true, force: true })
+			}
+		}, 30_000)
+
 		it("has CEF patch Chromium before Bark does, once, and stops when CEF's patches change under Bark's", () => {
 			const { dir, manifestPath } = makeTempWorkspace()
 			try {

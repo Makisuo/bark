@@ -12,3 +12,4 @@ shown-pages-tabs-discard.patch
 picture-in-picture.patch
 passkeys.patch
 bluetooth-prompt-shutdown.patch
+tab-freezing.patch

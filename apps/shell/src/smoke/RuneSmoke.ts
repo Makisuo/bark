@@ -24,6 +24,7 @@ import { Browser } from "../browser.ts"
 import { checkAgent } from "../engine/trial/agent.ts"
 import { checkDownloads } from "../engine/trial/downloads.ts"
 import { checkFileUpload, checkLeavePage, checkPermissionPrompts } from "../engine/trial/features.ts"
+import { checkFreezing } from "../engine/trial/freezing.ts"
 import { fuzzHost } from "../engine/trial/fuzz.ts"
 import { fuzzOptions } from "../engine/trial/fuzz-options.ts"
 import { watchLateness, watchStalls } from "../engine/trial/invariants.ts"
@@ -983,6 +984,8 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		if (pagesName === "Chromium") {
 			yield* checkRendererGone(opener.url())
 			yield* checkEarlyPopup(opener.url())
+			// Only with waits short enough for a check, which nobody would browse with (`app.rs`).
+			if (process.env.BARK_TAB_FREEZING === "quick") yield* checkFreezing(opener.url())
 		}
 		browser.run({ _tag: "MoveTab", id: moved, zone: "Pinned", index: 0 })
 		// A pinned tab's link to another site floats in Peek: the move lands before the click does.

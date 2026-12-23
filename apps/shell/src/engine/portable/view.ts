@@ -116,6 +116,8 @@ export const makeView = (
 	let loading = false
 	let muted = false
 	let audible = false
+	/** Whether the engine may freeze the page, as it was last told (`mayFreeze`). */
+	let mayFreeze = false
 	/** An element of the page is full screen, as its host last said (`FullScreen`). */
 	let fullScreen = false
 	let inspecting = false
@@ -150,6 +152,11 @@ export const makeView = (
 		else queued.push(say)
 	}
 	const send = (command: ViewCommand) => later(() => transport.send(command))
+	const letFreeze = (may: boolean) => {
+		if (may === mayFreeze) return
+		mayFreeze = may
+		send({ op: "mayFreeze", id, value: may })
+	}
 	/**
 	 * Tells the host whether to draw the page dark at `address`. Said each time, not only on a change: a
 	 * renderer that crashed, or a call that failed while it was gone, would otherwise leave the page as it was.
@@ -306,8 +313,16 @@ export const makeView = (
 						darken(going ?? url)
 					})
 				: Option.none(),
-		// No portable host suspends a page in place yet.
-		freezing: Option.none(),
+		// The engine freezes the page, once the shell lets it (`mayFreeze`), when nothing it knows of the page
+		// is against it: `isFrozen` is whether it may, so a page the shell needs is taken back in time.
+		freezing:
+			transport.features?.includes("Freezing") === true
+				? Option.some({
+						isFrozen: () => mayFreeze,
+						freeze: () => letFreeze(true),
+						resume: () => letFreeze(false),
+					})
+				: Option.none(),
 		zoom: () => zoom,
 		setZoom: (value) => {
 			zoom = value

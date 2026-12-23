@@ -1,0 +1,813 @@
+Bark: background tabs freeze as Chrome's do, but for the ones in use.
+
+Chromium can freeze every tab but the five used last (`InfiniteTabsFreezing`),
+and thaws each for five seconds a minute. Bark turns that on only when it is
+asked to (docs/rune-chromium.md, "Memory"), with a feature of its own,
+`BarkTabFreezing`, that keeps awake what Chromium would freeze and a person
+would miss:
+
+- any page Bark has not let go (`kHeldByEmbedder`,
+  `performance_manager::freezing::SetHeldByEmbedder`), so one an agent drives
+  or a page Bark forgot to speak of is never frozen;
+- a page with a WebSocket, a WebTransport or a request that is not done, also
+  from its frames and dedicated workers, and for a minute after the last one
+  (`kLiveConnection`). A frozen page answers no ping, so its server hangs up;
+- a page that plays media, muted too, which a freeze pauses (`kPlayingMedia`),
+  or that is in Picture in Picture (`kPictureInPicture`);
+- a page left less than five minutes ago (`kRecentlyVisible`), which
+  `InfiniteTabsFreezing` alone does not spare.
+
+With the feature off, as it is unless asked, Chromium's freezing is unchanged.
+
+Upstream-Status: Inappropriate (an embedder's policy; the live connection reason is upstreamable)
+Owner: bark-chromium
+Remove-When: InfiniteTabsFreezing spares tabs with live connections and media itself and an embedder can hold a page awake
+
+diff --git a/components/performance_manager/features.cc b/components/performance_manager/features.cc
+index ccee804..d98d193 100644
+--- a/components/performance_manager/features.cc
++++ b/components/performance_manager/features.cc
+@@ -267,6 +267,14 @@ BASE_FEATURE_PARAM(base::TimeDelta,
+                    "unfreeze_duration",
+                    base::Seconds(5));
+ 
++BASE_FEATURE(kBarkTabFreezing, base::FEATURE_DISABLED_BY_DEFAULT);
++
++BASE_FEATURE_PARAM(base::TimeDelta,
++                   kBarkTabFreezing_LiveConnectionProtectionTime,
++                   &kBarkTabFreezing,
++                   "live_connection_protection_time",
++                   base::Minutes(1));
++
+ BASE_FEATURE(kInfiniteTabsFreezingOnMemoryPressure,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+diff --git a/components/performance_manager/freezing/cannot_freeze_reason.cc b/components/performance_manager/freezing/cannot_freeze_reason.cc
+index e3306c5..e9e84a2 100644
+--- a/components/performance_manager/freezing/cannot_freeze_reason.cc
++++ b/components/performance_manager/freezing/cannot_freeze_reason.cc
+@@ -56,6 +56,14 @@ const char* CannotFreezeReasonToString(CannotFreezeReason reason) {
+       return "most recently used";
+     case CannotFreezeReason::kWebUI:
+       return "WebUI";
++    case CannotFreezeReason::kHeldByEmbedder:
++      return "held by the embedder";
++    case CannotFreezeReason::kLiveConnection:
++      return "live connection";
++    case CannotFreezeReason::kPlayingMedia:
++      return "playing media";
++    case CannotFreezeReason::kPictureInPicture:
++      return "in Picture in Picture";
+   }
+   NOTREACHED();
+ }
+diff --git a/components/performance_manager/freezing/freezing.cc b/components/performance_manager/freezing/freezing.cc
+index aa74b41..85f49ab 100644
+--- a/components/performance_manager/freezing/freezing.cc
++++ b/components/performance_manager/freezing/freezing.cc
+@@ -5,7 +5,9 @@
+ #include "components/performance_manager/public/freezing/freezing.h"
+ 
+ #include "base/check_deref.h"
++#include "base/feature_list.h"
+ #include "components/performance_manager/freezing/freezing_policy.h"
++#include "components/performance_manager/public/features.h"
+ #include "components/performance_manager/public/performance_manager.h"
+ 
+ namespace performance_manager::freezing {
+@@ -43,6 +45,22 @@ CanFreezeDetails GetCanFreezeDetailsForPageNode(const PageNode* page_node) {
+   return freezing_policy->GetCanFreezeDetails(page_node);
+ }
+ 
++bool SetHeldByEmbedder(content::WebContents* web_contents, bool held) {
++  if (!base::FeatureList::IsEnabled(features::kBarkTabFreezing) ||
++      !PerformanceManager::IsAvailable()) {
++    return false;
++  }
++  auto page_node =
++      PerformanceManager::GetPrimaryPageNodeForWebContents(web_contents);
++  auto* freezing_policy =
++      PerformanceManager::GetGraph()->GetRegisteredObjectAs<FreezingPolicy>();
++  if (!page_node || !freezing_policy) {
++    return false;
++  }
++  freezing_policy->SetHeldByEmbedder(page_node.get(), held);
++  return true;
++}
++
+ void SetFreezingEnabledByUser(bool enabled) {
+   if (!PerformanceManager::IsAvailable()) {
+     return;
+diff --git a/components/performance_manager/freezing/freezing_policy.cc b/components/performance_manager/freezing/freezing_policy.cc
+index d294f87..3aa34ef 100644
+--- a/components/performance_manager/freezing/freezing_policy.cc
++++ b/components/performance_manager/freezing/freezing_policy.cc
+@@ -196,6 +196,12 @@ struct FreezingPolicy::PageFreezingState
+ 
+   // Timer for periodic unfreezing.
+   base::OneShotTimer periodic_unfreeze_timer;
++
++  // Bark: the page's frames that hold a live connection.
++  base::flat_set<raw_ptr<const FrameNode>> frames_with_live_connection;
++
++  // Bark: timer to remove `CannotFreezeReason::kLiveConnection`.
++  base::OneShotTimer live_connection_timer;
+ };
+ 
+ class FreezingPolicy::CanFreezePerTypeTracker {
+@@ -303,6 +309,63 @@ void FreezingPolicy::SetFreezingEnabledByUser(bool enabled) {
+   UpdateAllPagesFrozenState(now);
+ }
+ 
++void FreezingPolicy::SetReason(const PageNode* page_node,
++                               CannotFreezeReason reason,
++                               bool add) {
++  if (base::FeatureList::IsEnabled(features::kBarkTabFreezing) &&
++      GetFreezingState(page_node).cannot_freeze_reasons.Has(reason) != add) {
++    OnCannotFreezeReasonChange(page_node, add, reason);
++  }
++}
++
++void FreezingPolicy::SetHeldByEmbedder(const PageNode* page_node, bool held) {
++  SetReason(page_node, CannotFreezeReason::kHeldByEmbedder, held);
++}
++
++void FreezingPolicy::SetPlaysMedia(const PageNode* page_node, bool plays) {
++  SetReason(page_node, CannotFreezeReason::kPlayingMedia, plays);
++}
++
++void FreezingPolicy::OnHasPictureInPictureChanged(const PageNode* page_node) {
++  SetReason(page_node, CannotFreezeReason::kPictureInPicture,
++            page_node->HasPictureInPicture());
++}
++
++void FreezingPolicy::SetFrameHasLiveConnection(const FrameNode* frame_node,
++                                               bool live) {
++  if (!base::FeatureList::IsEnabled(features::kBarkTabFreezing)) {
++    return;
++  }
++  const PageNode* page_node = frame_node->GetPageNode();
++  auto& frames = GetFreezingState(page_node).frames_with_live_connection;
++  if (live) {
++    frames.insert(frame_node);
++  } else {
++    frames.erase(frame_node);
++  }
++  UpdateLiveConnection(page_node);
++}
++
++void FreezingPolicy::UpdateLiveConnection(const PageNode* page_node) {
++  auto& state = GetFreezingState(page_node);
++  if (!state.frames_with_live_connection.empty()) {
++    state.live_connection_timer.Stop();
++    SetReason(page_node, CannotFreezeReason::kLiveConnection, /*add=*/true);
++  } else if (state.cannot_freeze_reasons.Has(
++                 CannotFreezeReason::kLiveConnection) &&
++             !state.live_connection_timer.IsRunning()) {
++    state.live_connection_timer.Start(
++        FROM_HERE,
++        features::kBarkTabFreezing_LiveConnectionProtectionTime.Get(),
++        base::BindOnce(
++            &FreezingPolicy::SetReason, base::Unretained(this),
++            // Safe because the `PageFreezingState` and the timer are deleted
++            // before `page_node` is.
++            base::Unretained(page_node), CannotFreezeReason::kLiveConnection,
++            /*add=*/false));
++  }
++}
++
+ void FreezingPolicy::AddFreezeVote(PageNode* page_node) {
+   int prev_num_freeze_votes = GetFreezingState(page_node).num_freeze_votes++;
+   // A browsing instance may be frozen if there is at least one freeze vote.
+@@ -354,7 +417,10 @@ CannotFreezeReasonSet FreezingPolicy::CannotFreezeReasonsForType(
+     // `kInfiniteTabsFreezing_NumProtectedTabs` unfrozen. To keep that promise
+     // even after the tab strip is traversed (e.g. by a user looking for a tab),
+     // ignore `CannotFreezeReason::kRecentlyVisible`.
+-    reasons.Remove(CannotFreezeReason::kRecentlyVisible);
++    // Bark: a tab left a moment ago is not frozen, as with other types.
++    if (!base::FeatureList::IsEnabled(features::kBarkTabFreezing)) {
++      reasons.Remove(CannotFreezeReason::kRecentlyVisible);
++    }
+   } else {
+     reasons.Remove(CannotFreezeReason::kMostRecentlyUsed);
+   }
+@@ -601,6 +667,17 @@ void FreezingPolicy::OnPageNodeAdded(const PageNode* page_node) {
+         CannotFreezeReason::kOptedOut);
+   }
+ 
++  // Bark: held until the embedder lets it go, so one it has not heard of or
++  // forgot is never frozen.
++  if (base::FeatureList::IsEnabled(features::kBarkTabFreezing)) {
++    page_freezing_state.cannot_freeze_reasons.Put(
++        CannotFreezeReason::kHeldByEmbedder);
++    if (page_node->HasPictureInPicture()) {
++      page_freezing_state.cannot_freeze_reasons.Put(
++          CannotFreezeReason::kPictureInPicture);
++    }
++  }
++
+   DCHECK(!page_node->HasFreezingOriginTrialOptOut());
+   DCHECK(!page_node->UsesWebRTC());
+   DCHECK(!page_node->GetNotificationPermissionStatus().has_value());
+@@ -890,6 +967,13 @@ void FreezingPolicy::OnFrameNodeRemoved(
+     const PageNode* previous_page_node,
+     const ProcessNode* previous_process_node,
+     const FrameNode* previous_parent_or_outer_document_or_embedder) {
++  // Bark: a frame that goes takes its connections with it. This only starts the
++  // timer, so the browsing instances below are looked at as they were.
++  if (GetFreezingState(previous_page_node)
++          .frames_with_live_connection.erase(frame_node)) {
++    UpdateLiveConnection(previous_page_node);
++  }
++
+   if (!frame_node->IsMainFrame()) {
+     return;
+   }
+diff --git a/components/performance_manager/freezing/freezing_policy.h b/components/performance_manager/freezing/freezing_policy.h
+index 640c05c..266829d 100644
+--- a/components/performance_manager/freezing/freezing_policy.h
++++ b/components/performance_manager/freezing/freezing_policy.h
+@@ -124,6 +124,16 @@ class FreezingPolicy : public PageNodeObserver,
+   // Invoked when tab freezing is enabled or disabled by user settings.
+   void SetFreezingEnabledByUser(bool enabled);
+ 
++  // Bark: holds `page_node` awake or lets it go (`freezing::SetHeldByEmbedder`).
++  void SetHeldByEmbedder(const PageNode* page_node, bool held);
++
++  // Bark: the page started to play media, or none of it plays any more.
++  void SetPlaysMedia(const PageNode* page_node, bool plays);
++
++  // Bark: a frame started or stopped holding a live connection. Its page is not
++  // frozen while one does, nor for a while after.
++  void SetFrameHasLiveConnection(const FrameNode* frame_node, bool live);
++
+   // Add or remove a freezing vote for `page_node`. A browsing instance is
+   // frozen if all its pages have a freezing vote and none have a
+   // `CannotFreezeReason`.
+@@ -217,6 +227,15 @@ class FreezingPolicy : public PageNodeObserver,
+                                   bool add,
+                                   freezing::CannotFreezeReason reason);
+ 
++  // Bark: adds or removes one of Bark's reasons, unless it is as asked already.
++  void SetReason(const PageNode* page_node,
++                 freezing::CannotFreezeReason reason,
++                 bool add);
++
++  // Bark: adds `CannotFreezeReason::kLiveConnection` to a page with a live
++  // connection, and starts the timer that removes it once there is none.
++  void UpdateLiveConnection(const PageNode* page_node);
++
+   // Returns the union of `CannotFreezeReason`s applicable to pages associated
+   // with `browsing_instance_state`.
+   freezing::CannotFreezeReasonSet GetCannotFreezeReasons(
+@@ -247,6 +266,7 @@ class FreezingPolicy : public PageNodeObserver,
+                              const GURL& previous_url) override;
+   void OnLoadingStateChanged(const PageNode* page_node,
+                              PageNode::LoadingState previous_state) override;
++  void OnHasPictureInPictureChanged(const PageNode* page_node) override;
+ 
+   // FrameNodeObserver implementation:
+   void OnFrameNodeAdded(const FrameNode* frame_node) override;
+diff --git a/components/performance_manager/freezing/freezing_policy_unittest.cc b/components/performance_manager/freezing/freezing_policy_unittest.cc
+index 9bd6493..e021f3a 100644
+--- a/components/performance_manager/freezing/freezing_policy_unittest.cc
++++ b/components/performance_manager/freezing/freezing_policy_unittest.cc
+@@ -2259,6 +2259,63 @@ class InfiniteTabsFreezingTest : public InfiniteTabsFreezingTestBase {
+   base::test::ScopedFeatureList feature_list_;
+ };
+ 
++// Bark: tests of "infinite tabs" as Bark turns it on. Each page is held by the
++// embedder until the test lets it go.
++class BarkTabFreezingTest : public InfiniteTabsFreezingTestBase {
++ protected:
++  BarkTabFreezingTest() {
++    feature_list_.InitWithFeatures(
++        {features::kInfiniteTabsFreezing, features::kBarkTabFreezing},
++        {features::kInfiniteTabsFreezingOnMemoryPressure,
++         features::kDisablePeriodicUnfreezeOnCriticalMemoryPressure});
++  }
++
++  void OnGraphCreated(GraphImpl* graph) override {
++    InfiniteTabsFreezingTestBase::OnGraphCreated(graph);
++    std::tie(page_node_, frame_node_) =
++        CreatePageAndFrameWithBrowsingInstanceId(kBrowsingInstanceA);
++    AdvanceClock(base::Milliseconds(1));
++    // As many tabs as are protected are more recent than `page_node_`.
++    for (auto& page : pages_) {
++      page->SetIsVisible(true);
++      page->SetIsVisible(false);
++      AdvanceClock(base::Milliseconds(1));
++    }
++  }
++
++  PageNodeImpl* page_node() { return page_node_.get(); }
++  FrameNodeImpl* frame_node() { return frame_node_.get(); }
++
++  void ExpectReasons(CannotFreezeReasonSet reasons,
++                     const base::Location& location = base::Location::Current()) {
++    ExpectCannotFreezeReasons(page_node(), FreezingType::kInfiniteTabs,
++                              ::testing::Eq(reasons), location);
++  }
++
++  // Expects the page to be frozen within `delay`, and not a moment before.
++  void ExpectFreezesAfter(base::TimeDelta delay) {
++    AdvanceClock(delay - base::Milliseconds(1));
++    VerifyFreezerExpectations();
++    // It may first have to come out of a periodic unfreeze.
++    EXPECT_CALL(*freezer(), MaybeFreezePageNode(page_node()))
++        .Times(::testing::AtLeast(1));
++    EXPECT_CALL(*freezer(), UnfreezePageNode(page_node()))
++        .Times(::testing::AnyNumber());
++    AdvanceClock(base::Milliseconds(1) +
++                 features::kInfiniteTabsFreezing_UnfreezeDuration.Get());
++    VerifyFreezerExpectations();
++  }
++
++  const base::TimeDelta kProtection =
++      features::kBarkTabFreezing_LiveConnectionProtectionTime.Get();
++
++  TestNodeWrapper<PageNodeImpl> page_node_;
++  TestNodeWrapper<FrameNodeImpl> frame_node_;
++
++ private:
++  base::test::ScopedFeatureList feature_list_;
++};
++
+ class InfiniteTabsFreezingDisabledTest : public InfiniteTabsFreezingTestBase {
+  protected:
+   InfiniteTabsFreezingDisabledTest() {
+@@ -2423,6 +2480,172 @@ class InfiniteTabsFreezingOnMemoryPressureInvertedLowRamUnfreezeThresholdTest
+ 
+ }  // namespace
+ 
++// A page the embedder needs (one an agent drives, or being inspected) is held, as
++// is one it never spoke of.
++TEST_F(BarkTabFreezingTest, HeldUntilTheEmbedderLetsItGo) {
++  ExpectReasons({CannotFreezeReason::kHeldByEmbedder});
++  AdvanceClock(base::Hours(1));
++  VerifyFreezerExpectations();
++
++  // Letting it go twice is letting it go once.
++  EXPECT_CALL(*freezer(), MaybeFreezePageNode(page_node()));
++  policy()->SetHeldByEmbedder(page_node(), false);
++  policy()->SetHeldByEmbedder(page_node(), false);
++  VerifyFreezerExpectations();
++  ExpectReasons({});
++
++  // It wakes as it is needed again, and stays awake.
++  EXPECT_CALL(*freezer(), UnfreezePageNode(page_node()));
++  policy()->SetHeldByEmbedder(page_node(), true);
++  VerifyFreezerExpectations();
++  AdvanceClock(base::Hours(1));
++  VerifyFreezerExpectations();
++}
++
++// The five tabs used last stay awake although the embedder let them go.
++TEST_F(BarkTabFreezingTest, SparesTheMostRecentlyUsed) {
++  AdvanceClock(features::kFreezingVisibleProtectionTime.Get());
++  for (auto& page : pages_) {
++    policy()->SetHeldByEmbedder(page.get(), false);
++    ExpectCannotFreezeReasons(page.get(), FreezingType::kInfiniteTabs,
++                              ElementsAre(CannotFreezeReason::kMostRecentlyUsed));
++  }
++  VerifyFreezerExpectations();
++}
++
++// A tab left a moment ago keeps Chrome's protection, however many tabs were used
++// since.
++TEST_F(BarkTabFreezingTest, KeepsTheGracePeriod) {
++  page_node()->SetIsVisible(true);
++  page_node()->SetIsVisible(false);
++  for (auto& page : pages_) {
++    page->SetIsVisible(true);
++    page->SetIsVisible(false);
++  }
++  policy()->SetHeldByEmbedder(page_node(), false);
++  ExpectReasons({CannotFreezeReason::kRecentlyVisible});
++  VerifyFreezerExpectations();
++
++  ExpectFreezesAfter(features::kFreezingVisibleProtectionTime.Get());
++  ExpectReasons({});
++}
++
++// A page waiting for a request (a streamed answer, an upload) is not frozen, nor
++// in the pause before its next one.
++TEST_F(BarkTabFreezingTest, OutstandingRequest) {
++  policy()->SetFrameHasLiveConnection(frame_node(), true);
++  policy()->SetHeldByEmbedder(page_node(), false);
++  ExpectReasons({CannotFreezeReason::kLiveConnection});
++  AdvanceClock(base::Hours(1));
++  VerifyFreezerExpectations();
++
++  // The next request comes before the protection ends.
++  policy()->SetFrameHasLiveConnection(frame_node(), false);
++  AdvanceClock(kProtection / 2);
++  policy()->SetFrameHasLiveConnection(frame_node(), true);
++  AdvanceClock(kProtection * 2);
++  VerifyFreezerExpectations();
++
++  policy()->SetFrameHasLiveConnection(frame_node(), false);
++  ExpectReasons({CannotFreezeReason::kLiveConnection});
++  ExpectFreezesAfter(kProtection);
++  ExpectReasons({});
++}
++
++// A request made as the page is let run for a moment wakes it until it is done.
++TEST_F(BarkTabFreezingTest, RequestWhenFrozen) {
++  EXPECT_CALL(*freezer(), MaybeFreezePageNode(page_node()));
++  policy()->SetHeldByEmbedder(page_node(), false);
++  VerifyFreezerExpectations();
++
++  EXPECT_CALL(*freezer(), UnfreezePageNode(page_node()));
++  policy()->SetFrameHasLiveConnection(frame_node(), true);
++  VerifyFreezerExpectations();
++  AdvanceClock(base::Hours(1));
++  VerifyFreezerExpectations();
++}
++
++// Media that plays keeps the page awake however quiet it is: these are told of
++// it apart from `kAudible`.
++TEST_F(BarkTabFreezingTest, PlayingMedia) {
++  policy()->SetPlaysMedia(page_node(), true);
++  policy()->SetHeldByEmbedder(page_node(), false);
++  ExpectReasons({CannotFreezeReason::kPlayingMedia});
++  AdvanceClock(base::Hours(1));
++  VerifyFreezerExpectations();
++
++  EXPECT_CALL(*freezer(), MaybeFreezePageNode(page_node()));
++  policy()->SetPlaysMedia(page_node(), false);
++  VerifyFreezerExpectations();
++  ExpectReasons({});
++}
++
++TEST_F(BarkTabFreezingTest, PictureInPicture) {
++  page_node()->SetHasPictureInPicture(true);
++  policy()->SetHeldByEmbedder(page_node(), false);
++  ExpectReasons({CannotFreezeReason::kPictureInPicture});
++  AdvanceClock(base::Hours(1));
++  VerifyFreezerExpectations();
++
++  EXPECT_CALL(*freezer(), MaybeFreezePageNode(page_node()));
++  page_node()->SetHasPictureInPicture(false);
++  VerifyFreezerExpectations();
++}
++
++// A connection of a frame in the page counts, until the frame goes.
++TEST_F(BarkTabFreezingTest, ConnectionOfASubframe) {
++  auto subframe = CreateFrameNodeAutoId(process_node(), page_node(),
++                                        frame_node(), kBrowsingInstanceA);
++  policy()->SetFrameHasLiveConnection(frame_node(), true);
++  policy()->SetFrameHasLiveConnection(subframe.get(), true);
++  policy()->SetHeldByEmbedder(page_node(), false);
++
++  policy()->SetFrameHasLiveConnection(frame_node(), false);
++  AdvanceClock(kProtection * 2);
++  ExpectReasons({CannotFreezeReason::kLiveConnection});
++  VerifyFreezerExpectations();
++
++  subframe.reset();
++  ExpectFreezesAfter(kProtection);
++}
++
++// A page is awake while another of its browsing instance is held.
++TEST_F(BarkTabFreezingTest, ConnectedPageIsHeld) {
++  auto [opened, opened_frame] =
++      CreatePageAndFrameWithBrowsingInstanceId(kBrowsingInstanceA);
++  policy()->SetHeldByEmbedder(page_node(), false);
++  AdvanceClock(base::Hours(1));
++  VerifyFreezerExpectations();
++  ExpectReasons({});
++  ExpectConnectedCannotFreezeReasons(
++      page_node(), FreezingType::kInfiniteTabs,
++      ::testing::Contains(CannotFreezeReason::kHeldByEmbedder));
++
++  // It freezes as the other page goes, which was all that held it.
++  EXPECT_CALL(*freezer(), MaybeFreezePageNode(page_node()));
++  opened_frame.reset();
++  opened.reset();
++  VerifyFreezerExpectations();
++}
++
++// Without Bark's feature the policy is Chromium's.
++TEST_F(InfiniteTabsFreezingTest, BarkTabFreezingOff) {
++  EXPECT_FALSE(FreezingPolicy::CannotFreezeReasonsForType(
++                   FreezingType::kInfiniteTabs)
++                   .Has(CannotFreezeReason::kRecentlyVisible));
++  // `page` takes the place of the oldest of the five, which freezes.
++  EXPECT_CALL(*freezer(), MaybeFreezePageNode(pages_[0].get()));
++  auto [page, frame] =
++      CreatePageAndFrameWithBrowsingInstanceId(kBrowsingInstanceA);
++  VerifyFreezerExpectations();
++  policy()->SetFrameHasLiveConnection(frame.get(), true);
++  policy()->SetPlaysMedia(page.get(), true);
++  policy()->SetHeldByEmbedder(page.get(), true);
++  page->SetHasPictureInPicture(true);
++  ExpectCannotFreezeReasons(page.get(), FreezingType::kInfiniteTabs,
++                            ElementsAre(CannotFreezeReason::kMostRecentlyUsed));
++}
++
+ TEST_F(InfiniteTabsFreezingDisabledTest, DoesNotFreezeOrStartUnfreezeTimer) {
+   auto [page, frame] =
+       CreatePageAndFrameWithBrowsingInstanceId(kBrowsingInstanceA);
+diff --git a/components/performance_manager/performance_manager_feature_observer_client.cc b/components/performance_manager/performance_manager_feature_observer_client.cc
+index eb9f5ef..ca46157 100644
+--- a/components/performance_manager/performance_manager_feature_observer_client.cc
++++ b/components/performance_manager/performance_manager_feature_observer_client.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "components/performance_manager/performance_manager_feature_observer_client.h"
+ 
++#include "components/performance_manager/freezing/freezing_policy.h"
+ #include "components/performance_manager/graph/frame_node_impl.h"
+ #include "components/performance_manager/performance_manager_impl.h"
+ #include "components/performance_manager/public/graph/process_node.h"
+@@ -30,6 +31,12 @@ void OnChangeNodeUsing(content::GlobalRenderFrameHostId id,
+     case blink::mojom::ObservedFeatureType::kBlockingIndexedDBLock:
+       frame_node->SetIsHoldingBlockingIndexedDBLock(is_using);
+       return;
++
++    case blink::mojom::ObservedFeatureType::kBarkLiveConnection:
++      if (auto* policy = FreezingPolicy::GetFromGraph(graph)) {
++        policy->SetFrameHasLiveConnection(frame_node, is_using);
++      }
++      return;
+   }
+ 
+   NOTREACHED();
+diff --git a/components/performance_manager/performance_manager_tab_helper.cc b/components/performance_manager/performance_manager_tab_helper.cc
+index c8451d1..ec4797d 100644
+--- a/components/performance_manager/performance_manager_tab_helper.cc
++++ b/components/performance_manager/performance_manager_tab_helper.cc
+@@ -15,6 +15,7 @@
+ #include "base/supports_user_data.h"
+ #include "base/time/time.h"
+ #include "components/guest_view/buildflags/buildflags.h"
++#include "components/performance_manager/freezing/freezing_policy.h"
+ #include "components/performance_manager/graph/frame_node_impl.h"
+ #include "components/performance_manager/graph/graph_impl.h"
+ #include "components/performance_manager/graph/graph_impl_operations.h"
+@@ -671,6 +672,30 @@ void PerformanceManagerTabHelper::DidUpdateFaviconURL(
+   page_node_->OnFaviconUpdated(reason);
+ }
+ 
++void PerformanceManagerTabHelper::MediaStartedPlaying(
++    const MediaPlayerInfo& video_type,
++    const content::MediaPlayerId& id) {
++  bark_playing_.insert(id);
++  BarkMediaChanged();
++}
++
++void PerformanceManagerTabHelper::MediaStoppedPlaying(
++    const MediaPlayerInfo& video_type,
++    const content::MediaPlayerId& id,
++    content::WebContentsObserver::MediaStoppedReason reason) {
++  bark_playing_.erase(id);
++  BarkMediaChanged();
++}
++
++void PerformanceManagerTabHelper::BarkMediaChanged() {
++  if (!page_node_) {
++    return;
++  }
++  if (auto* policy = FreezingPolicy::GetFromGraph(page_node_->GetGraph())) {
++    policy->SetPlaysMedia(page_node_.get(), !bark_playing_.empty());
++  }
++}
++
+ void PerformanceManagerTabHelper::MediaPictureInPictureChanged(
+     bool is_picture_in_picture) {
+   page_node_->SetHasPictureInPicture(is_picture_in_picture);
+diff --git a/components/performance_manager/performance_manager_tab_helper.h b/components/performance_manager/performance_manager_tab_helper.h
+index c3d5bdc..cadffd4 100644
+--- a/components/performance_manager/performance_manager_tab_helper.h
++++ b/components/performance_manager/performance_manager_tab_helper.h
+@@ -8,6 +8,7 @@
+ #include <map>
+ #include <memory>
+ #include <optional>
++#include <set>
+ #include <vector>
+ 
+ #include "base/gtest_prod_util.h"
+@@ -15,6 +16,7 @@
+ #include "base/observer_list.h"
+ #include "components/performance_manager/graph/page_node_impl.h"
+ #include "components/performance_manager/public/mojom/coordination_unit.mojom-forward.h"
++#include "content/public/browser/media_player_id.h"
+ #include "content/public/browser/permission_controller.h"
+ #include "content/public/browser/permission_result.h"
+ #include "content/public/browser/web_contents_observer.h"
+@@ -108,6 +110,12 @@ class PerformanceManagerTabHelper
+       const std::vector<blink::mojom::FaviconURLPtr>& candidates,
+       blink::mojom::FaviconUpdateReason reason) override;
+   void MediaPictureInPictureChanged(bool is_picture_in_picture) override;
++  void MediaStartedPlaying(const MediaPlayerInfo& video_type,
++                           const content::MediaPlayerId& id) override;
++  void MediaStoppedPlaying(
++      const MediaPlayerInfo& video_type,
++      const content::MediaPlayerId& id,
++      content::WebContentsObserver::MediaStoppedReason reason) override;
+   void OnWebContentsFocused(
+       content::RenderWidgetHost* render_widget_host) override;
+   void OnWebContentsLostFocus(
+@@ -164,6 +172,12 @@ class PerformanceManagerTabHelper
+   FrameNodeImpl* GetExistingFrameNode(
+       content::RenderFrameHost* render_frame_host) const;
+ 
++  // Bark: tells the freezing policy whether the page plays media.
++  void BarkMediaChanged();
++
++  // Bark: the players that play, muted or silent ones too.
++  std::set<content::MediaPlayerId> bark_playing_;
++
+   // The actual page node.
+   std::unique_ptr<PageNodeImpl> page_node_;
+ 
+diff --git a/components/performance_manager/public/features.h b/components/performance_manager/public/features.h
+index f1de241..19a5d68 100644
+--- a/components/performance_manager/public/features.h
++++ b/components/performance_manager/public/features.h
+@@ -225,6 +225,17 @@ BASE_DECLARE_FEATURE_PARAM(base::TimeDelta,
+ BASE_DECLARE_FEATURE_PARAM(base::TimeDelta,
+                            kInfiniteTabsFreezing_UnfreezeDuration);
+ 
++// Bark: changes "infinite tabs" freezing to what Bark needs of it. A page is held
++// awake until the embedder lets it go (`freezing::SetHeldByEmbedder`), a page with
++// a live connection is never frozen, and a tab keeps Chrome's protection after it
++// was visible (`kFreezingVisibleProtectionTime`).
++BASE_DECLARE_FEATURE(kBarkTabFreezing);
++
++// How long a page stays protected once its last live connection is done, so that
++// one between two requests (a poll, the chunks of an upload) is not frozen.
++BASE_DECLARE_FEATURE_PARAM(base::TimeDelta,
++                           kBarkTabFreezing_LiveConnectionProtectionTime);
++
+ // If enabled, eligible tabs may be frozen on Windows if the system is under
+ // memory pressure. A tab is eligible if it would be freezable by the
+ // kInfiniteTabsFreezing policy.
+diff --git a/components/performance_manager/public/freezing/cannot_freeze_reason.h b/components/performance_manager/public/freezing/cannot_freeze_reason.h
+index e48b752..4f730f1 100644
+--- a/components/performance_manager/public/freezing/cannot_freeze_reason.h
++++ b/components/performance_manager/public/freezing/cannot_freeze_reason.h
+@@ -39,7 +39,17 @@ enum class CannotFreezeReason {
+   kOptedOut,
+   kMostRecentlyUsed,
+   kWebUI,
+-  kMax = kWebUI,  // Upper bound for EnumSet.
++  // Bark: the embedder has not let the page go (`SetHeldByEmbedder`).
++  kHeldByEmbedder,
++  // Bark: the page holds a WebSocket or WebTransport connection or a request
++  // that is not done, or did a moment ago.
++  kLiveConnection,
++  // Bark: the page plays media, muted or silent too, which a freeze pauses.
++  kPlayingMedia,
++  // Bark: a video of the page is in Picture in Picture, or the page has a
++  // document in one.
++  kPictureInPicture,
++  kMax = kPictureInPicture,  // Upper bound for EnumSet.
+ };
+ 
+ using CannotFreezeReasonSet = base::EnumSet<CannotFreezeReason,
+diff --git a/components/performance_manager/public/freezing/freezing.h b/components/performance_manager/public/freezing/freezing.h
+index 9badbb8..fa3aad7 100644
+--- a/components/performance_manager/public/freezing/freezing.h
++++ b/components/performance_manager/public/freezing/freezing.h
+@@ -108,6 +108,12 @@ struct CanFreezeDetails {
+ // frozen and why.
+ CanFreezeDetails GetCanFreezeDetailsForPageNode(const PageNode* page_node);
+ 
++// Bark: whether the embedder needs the page to keep running. With
++// `features::kBarkTabFreezing` on, every page is held from when it is made until
++// the embedder lets it go, and is never frozen while it is; with it off this
++// does nothing. Returns whether the page is held or let go as asked.
++bool SetHeldByEmbedder(content::WebContents* web_contents, bool held);
++
+ // Sets whether background tab freezing is enabled by user settings.
+ void SetFreezingEnabledByUser(bool enabled);
+ 
+diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
+index 4c578ba..70a4027 100644
+--- a/content/browser/renderer_host/render_frame_host_impl.cc
++++ b/content/browser/renderer_host/render_frame_host_impl.cc
+@@ -6681,9 +6681,53 @@ void RenderFrameHostImpl::DidChangeBackForwardCacheDisablingFeatures(
+     BackForwardCacheBlockingDetails details) {
+   renderer_reported_bfcache_blocking_details_ = std::move(details);
+ 
++  BarkUpdateLiveConnection();
+   MaybeEvictFromBackForwardCache();
+ }
+ 
++void RenderFrameHostImpl::BarkUpdateLiveConnection() {
++  using Feature = blink::scheduler::WebSchedulerTrackedFeature;
++  // Blink reports the requests only with `LoadingTasksUnfreezable` off, which
++  // Bark turns off with tab freezing (`app.rs`). A freeze fails an open
++  // WebSocket (`DOMWebSocket::ContextLifecycleStateChanged`) and holds back what
++  // a request brings: server-sent events, a streamed or long polled answer, the
++  // next chunk of an upload. The sticky features stay until the document goes,
++  // so a page whose socket dropped can open it again.
++  static constexpr BackForwardCacheDisablingFeatures kLive = {
++      Feature::kWebSocket,
++      Feature::kWebSocketSticky,
++      Feature::kWebTransport,
++      Feature::kWebTransportSticky,
++      Feature::kOutstandingNetworkRequestFetch,
++      Feature::kOutstandingNetworkRequestXHR,
++      Feature::kOutstandingNetworkRequestOthers,
++  };
++  BackForwardCacheDisablingFeatures features;
++  for (const auto& details : renderer_reported_bfcache_blocking_details_) {
++    features.Put(details->feature);
++  }
++  if (const auto* workers =
++          DedicatedWorkerHostsForDocument::GetForCurrentDocument(this)) {
++    features.PutAll(workers->GetBackForwardCacheDisablingFeatures());
++  }
++  const bool live = features.HasAny(kLive);
++  if (live == bark_has_live_connection_) {
++    return;
++  }
++  bark_has_live_connection_ = live;
++  auto* client = GetContentClient()->browser()->GetFeatureObserverClient();
++  if (!client) {
++    return;
++  }
++  if (live) {
++    client->OnStartUsing(
++        GetGlobalId(), blink::mojom::ObservedFeatureType::kBarkLiveConnection);
++  } else {
++    client->OnStopUsing(
++        GetGlobalId(), blink::mojom::ObservedFeatureType::kBarkLiveConnection);
++  }
++}
++
+ void RenderFrameHostImpl::RecordBackForwardCacheDisablingReason(
+     BackForwardCacheDisablingFeature feature) {
+   ++browser_reported_bfcache_disabling_features_counts_[feature];
+@@ -17616,6 +17660,7 @@ void RenderFrameHostImpl::DidCommitNewDocument(
+ 
+   renderer_reported_bfcache_blocking_details_.clear();
+   browser_reported_bfcache_disabling_features_counts_.clear();
++  BarkUpdateLiveConnection();
+   holding_blocking_idb_lock_count_ = 0;
+ 
+   TakeNewDocumentPropertiesFromNavigation(navigation_request);
+diff --git a/content/browser/renderer_host/render_frame_host_impl.h b/content/browser/renderer_host/render_frame_host_impl.h
+index 72e9f39..465210a 100644
+--- a/content/browser/renderer_host/render_frame_host_impl.h
++++ b/content/browser/renderer_host/render_frame_host_impl.h
+@@ -2778,6 +2778,10 @@ class CONTENT_EXPORT RenderFrameHostImpl
+   // and ineligible for caching.
+   void MaybeEvictFromBackForwardCache();
+ 
++  // Bark: tells the feature observer (tab freezing) when the document, or a
++  // dedicated worker of it, starts or stops holding a live connection.
++  void BarkUpdateLiveConnection();
++
+   // Returns a filter that should be associated with all AssociatedReceivers for
+   // this frame. |interface_name| is used for logging purposes and must be valid
+   // for the entire program duration.
+@@ -5154,6 +5158,9 @@ class CONTENT_EXPORT RenderFrameHostImpl
+   // destroyed while their renderers persist.
+   BackForwardCacheBlockingDetails renderer_reported_bfcache_blocking_details_;
+ 
++  // Bark: what `BarkUpdateLiveConnection` last told the feature observer.
++  bool bark_has_live_connection_ = false;
++
+   // Count the usage of BackForwardCacheDisablingFeature.
+   base::flat_map<BackForwardCacheDisablingFeature, int>
+       browser_reported_bfcache_disabling_features_counts_;
+diff --git a/content/browser/worker_host/dedicated_worker_host.cc b/content/browser/worker_host/dedicated_worker_host.cc
+index c0311ab..106fcd0 100644
+--- a/content/browser/worker_host/dedicated_worker_host.cc
++++ b/content/browser/worker_host/dedicated_worker_host.cc
+@@ -224,6 +224,7 @@ DedicatedWorkerHost::~DedicatedWorkerHost() {
+     DedicatedWorkerHostsForDocument::GetOrCreateForCurrentDocument(
+         ancestor_render_frame_host)
+         ->Remove(weak_factory_.GetSafeRef());
++    ancestor_render_frame_host->BarkUpdateLiveConnection();
+   }
+ 
+   if (auto* lock_manager = GetStoragePartitionImpl()->GetLockManager()) {
+@@ -1439,6 +1440,7 @@ void DedicatedWorkerHost::DidChangeBackForwardCacheDisablingFeatures(
+     return;
+   }
+   bfcache_blocking_details_ = std::move(details);
++  ancestor_render_frame_host->BarkUpdateLiveConnection();
+   ancestor_render_frame_host->MaybeEvictFromBackForwardCache();
+ }
+ 
+diff --git a/third_party/blink/public/mojom/feature_observer/feature_observer.mojom b/third_party/blink/public/mojom/feature_observer/feature_observer.mojom
+index 634f44b..2d89d4b 100644
+--- a/third_party/blink/public/mojom/feature_observer/feature_observer.mojom
++++ b/third_party/blink/public/mojom/feature_observer/feature_observer.mojom
+@@ -7,6 +7,10 @@ module blink.mojom;
+ enum ObservedFeatureType {
+   kWebLock = 0,
+   kBlockingIndexedDBLock,
++  // Bark: a WebSocket or WebTransport the document opened, or a request of it
++  // that is not done. Reported by the browser process alone
++  // (`RenderFrameHostImpl::BarkUpdateLiveConnection`).
++  kBarkLiveConnection,
+ };
+ 
+ // An interface tied to the lifetime of a feature's usage.
