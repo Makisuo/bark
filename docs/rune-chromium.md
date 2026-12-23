@@ -230,10 +230,6 @@ Fixes Bark carries in Chromium (`chromium/patches/series`), each explained in it
   uninstall timer), since Chromium keeps both in its local state; it uses the packs already there. **To verify
   on the first build with it:** Chromium gives SODA `google_apis::GetSodaAPIKey()`, which is `dummytoken` in a
   build without Google API keys, as Bark's is; if SODA refuses that, recognition does not work at all.
-- **A crash a page could cause** (`service-worker-bfcache-evict.patch`). A service worker posting a message
-  to a client in the back/forward cache that another version of it controls evicted that client through the
-  wrong version, which tripped a `CHECK` and took the browser down. The client is evicted through its
-  controller, and a client no version controls any more is only evicted.
 - **A page on screen is not discarded** (`shown-pages-tabs-discard.patch`). Every page of a Bark window is a
   tab of its Chrome window and only the focused one is Chrome's active tab, so a tab manager extension that
   spares the active tab (`chrome.tabs.discard`) discarded the other pane of a split, or Little Arc's page,
