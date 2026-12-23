@@ -466,7 +466,7 @@ export interface WindowShortcut {
 	readonly run: () => void
 	readonly priority: ShortcutPriority | "Always"
 	/**
-	 * A Use Both press went to the page first. If the page leaves it, `run` follows; if not, the browser may
+	 * A Use Both press or macOS Undo went to the page first. If a Use Both key stays there, the browser may
 	 * offer the window the next press (`offerShortcut`). Called as the press goes, before `run` can be.
 	 */
 	readonly toPage?: (window: HostWindow) => void

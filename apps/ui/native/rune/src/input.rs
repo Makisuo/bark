@@ -150,6 +150,17 @@ pub(crate) fn sideways(dx: f32, dy: f32, precise: bool, shift: bool) -> Option<(
 }
 
 pub(crate) fn unhandled_key(tree: &mut Tree, e: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    // Rune delivers Ctrl+letter as Command, outside the document's text keys.
+    // A focused editor has already consumed Ctrl+Z, even with no edits to undo.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    if let rune::Key::Command(letter) = e.key {
+        return bark_desktop::shortcut(
+            letter.encode_utf8(&mut [0; 4]),
+            e.mods.ctrl,
+            e.mods.shift,
+            e.mods.alt,
+        );
+    }
     if let Some(name) = fields::document_key(e) {
         // A shortcut names the key as printed on it, as a page's key code does: Shift+Ctrl+2 is
         // ⇧⌘2 (Ctrl standing for ⌘ here), not the ⇧⌘@ the layout types.

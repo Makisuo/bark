@@ -142,6 +142,7 @@ const GLYPHS = {
 	OpenLocation: "search",
 	CloseTab: "close",
 	ReopenClosedTab: "reopen",
+	UndoSidebar: "reopen",
 	DuplicateTab: "duplicate",
 	CopyUrl: "link",
 	CopyMarkdownUrl: "link",

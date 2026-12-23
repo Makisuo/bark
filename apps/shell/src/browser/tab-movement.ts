@@ -8,6 +8,7 @@ import type { Placed } from "@bark/browser-state/tabs"
 import type { TabId, TabZone } from "@bark/protocol"
 import { randomUUID } from "node:crypto"
 import { type OpenTab, type Profile, type SleepingTab, titleOf, urlOf } from "../browser-model.ts"
+import type { TrackMove } from "./sidebar-undo.ts"
 
 export interface PressedChoice {
 	readonly id: TabId
@@ -17,6 +18,7 @@ export interface PressedChoice {
 }
 
 interface MovementOptions {
+	readonly trackMove: TrackMove
 	readonly tabs: ReadonlyMap<TabId, OpenTab>
 	readonly profiles: ReadonlyArray<Profile>
 	readonly current: () => Profile
@@ -64,6 +66,7 @@ export const makeTabMovement = ({
 	confirm,
 	clearRename,
 	rememberPress,
+	trackMove,
 	addTab,
 	openTab,
 	select,
@@ -179,7 +182,7 @@ export const makeTabMovement = ({
 				},
 				true,
 			)
-		moveWithin(owner, moving, zone, index)
+		trackMove(owner, moving, zone, () => moveWithin(owner, moving, zone, index))
 	}
 
 	const endShared = (open: OpenTab, closeIt: (id: TabId) => void) => {

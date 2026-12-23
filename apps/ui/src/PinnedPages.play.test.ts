@@ -281,6 +281,36 @@ it("closes the last Today tab to no tab, rather than opening a pinned tab that w
 		}),
 	))
 
+it("brings the last tab back in front with ⌘Z from No tabs open, and leaves a closed pinned tab closed", () =>
+	withBrowserPlay(
+		({ app, memory }, browser) =>
+			Effect.gen(function* () {
+				const win = memory.commands.find((cmd) => cmd.op === "window" && cmd.role === "main")!
+				const pin = browser.openTab(PIN, true, "Pinned")
+				yield* publish
+				const tab = (id: typeof pin) => browser.state().tabs.find((each) => each.id === id)
+				browser.run({ _tag: "CloseTab", id: pin })
+				yield* publishUntil("the pin closed", () => tab(pin)?.asleep === true)
+				for (const { id } of browser.state().tabs.filter((each) => each.zone === "Today"))
+					browser.run({ _tag: "CloseTab", id })
+				browser.openTab(AWAY, true, "Today")
+				const today = () => browser.state().tabs.filter((each) => each.zone === "Today")
+				yield* publishUntil("one Today tab", () => today().length === 1)
+				// The tab it brings back closes and comes back like the first.
+				for (const _ of ["first", "again"]) {
+					browser.runUserAction("CloseTab", "Ui")
+					yield* publishUntil("the last tab closed", () => today().length === 0)
+					yield* app.expect(Locator.text("No tabs open")).toExist()
+					memory.emit({ _tag: "Shortcut", id: win.id, key: "⌘Z" })
+					yield* publishUntil("the tab back", () => today().length === 1)
+					expect(today()[0]).toMatchObject({ id: browser.activeTabId(), url: AWAY })
+					expect(tab(pin)).toMatchObject({ zone: "Pinned", asleep: true })
+				}
+			}),
+		"Memory",
+		{ desktop: { platform: "darwin" } },
+	))
+
 it("closes the last Today tab to the open pinned tab used before it", () =>
 	withBrowserPlay((_, browser) =>
 		Effect.gen(function* () {

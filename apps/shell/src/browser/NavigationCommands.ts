@@ -77,6 +77,7 @@ export class NavigationCommands extends Context.Service<NavigationCommands>()(
 				openTab,
 				addSleepingTab,
 				reopenClosedTab,
+				undoSidebar,
 				moveAcross,
 				move,
 				moveWithin,
@@ -215,6 +216,7 @@ export class NavigationCommands extends Context.Service<NavigationCommands>()(
 					if (activeId !== null) closeAsking(activeId, reopenable)
 				},
 				ReopenClosedTab: reopenClosedTab,
+				UndoSidebar: undoSidebar,
 				OpenInTab: () => peekCard.openPeekInTab(),
 				OpenLittleArcIn: () => undefined,
 				OpenInOtherEngine: () => {

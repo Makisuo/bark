@@ -715,6 +715,37 @@ mod tests {
         assert_eq!(rt.state.edits[&1].text, "ayefgh");
     }
 
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[test]
+    fn ctrl_z_reaches_the_sidebar_only_outside_a_field() {
+        let attrs = json!({"label":"Find in page","value":"","width":"200","height":"24"});
+        let mut rt = planted("input", attrs, (0.5, 0.5));
+        bark_desktop::activate(1);
+        bark_desktop::shortcuts(1, &json!({"shortcuts":["⌘Z"], "pageFirst":["⌘Z"]}));
+        rt.on_key = Some(|tree, event, tx| {
+            let taken = super::super::unhandled_key(tree, event, tx);
+            if taken {
+                tree.values.borrow_mut().push("shortcut".into());
+            }
+            taken
+        });
+        let undo = || {
+            let mut event = command('z');
+            event.mods.ctrl = true;
+            event
+        };
+        press(&mut rt, key(Key::Text("x".into())));
+        assert_eq!(rt.state.edits[&1].text, "x");
+        press(&mut rt, undo());
+        assert_eq!(rt.state.edits[&1].text, "");
+        press(&mut rt, undo());
+        assert!(rt.state.values.borrow().is_empty());
+        rt.update(|_, tx| tx.blur());
+        settle(&mut rt);
+        press(&mut rt, undo());
+        assert_eq!(*rt.state.values.borrow(), ["shortcut"]);
+    }
+
     #[test]
     fn the_palette_field_hands_its_scope_and_selection_keys_to_the_page() {
         let attrs = json!({"value":"","navigate":"1","palette":"1","scope":"1","width":"200","height":"24"});

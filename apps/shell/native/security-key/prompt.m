@@ -13,7 +13,11 @@ static NSAlert *alert(NSString *title, NSString *message) {
     return dialog;
 }
 
+// Asked first, before any key is touched: a headless run (`Headless.swift`), which must not show this or
+// take the person's keyboard, is answered as cancelled.
 int chooseKey(const char *origin, bool create, bool other) {
+    const char *headless = getenv("BARK_HEADLESS");
+    if (headless && strcmp(headless, "1") == 0) return 0;
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     [NSApp finishLaunching];

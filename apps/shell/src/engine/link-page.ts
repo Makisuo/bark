@@ -2,7 +2,8 @@
  * The page's side of Arc's link preview and modified clicks (`link-preview.ts` in `@bark/protocol`): a
  * script each engine runs in every frame before the page's own, in Bark's isolated world
  * (`isolated-page.ts`), whose line to the shell the page's own scripts cannot reach. It tells the shell
- * which link is under the pointer and which keys are held, that a person typed or sent a form there, and hands it the clicks Bark answers itself:
+ * which link is under the pointer and which keys are held, whether the site left Undo unused,
+ * and that a person typed or sent a form there. It hands the shell the clicks Bark answers itself:
  * ⇧ (Peek), ⌥ (Split View) and ⌥⌘ (Little Arc). Chromium would open a window for a ⇧-click and download a
  * ⌥-click's link, and WebKit likewise, so those clicks are kept from the page's engine once the page has
  * left them alone. It takes only a mouse's click whose press it saw on the same link, held the same, a
@@ -18,9 +19,11 @@
 type Post = (channel: "link", payload: unknown) => void
 
 /** Each engine installs this function by source at document start. Keep it self-contained. */
-export const installLinks = () => (post: Post) => {
+export const installLinks = (mac: boolean) => (post: Post) => {
 	/** A longer address is not worth a preview: a `data:` link, say. */
 	const LONGEST = 2048
+	/** How long the page has, once it hears a ⌘Z, to say whether it was used (`UNDO_ANSWER_MS`). */
+	const UNDO_ANSWER = 2000
 	/** How long after its press a click is still Bark's; the shell waits a little longer for its word. */
 	const PRESS_TO_CLICK = 1000
 	/** Whether this is the page's top frame, not an iframe's: a Little Arc loads only its links in place. */
@@ -128,6 +131,48 @@ export const installLinks = () => (post: Post) => {
 	window.addEventListener(
 		"keydown",
 		(event) => {
+			// Capture the editing target during dispatch, while composedPath() is available.
+			// Read defaultPrevented only once the site's handlers have run.
+			if (
+				event.isTrusted &&
+				event.metaKey === mac &&
+				event.ctrlKey === !mac &&
+				!event.altKey &&
+				!event.shiftKey &&
+				event.key.toLowerCase() === "z"
+			) {
+				const editing =
+					event.isComposing ||
+					event
+						.composedPath()
+						.some(
+							(target) =>
+								editable(target) ||
+								(target instanceof HTMLElement &&
+									(target.tagName === "INPUT" || target.tagName === "TEXTAREA")),
+						)
+				// Timed from here, not from the press: the key may have waited on the host, which the shell allows for.
+				const heard = performance.now()
+				let answered = false
+				const answer = () => {
+					if (answered) return
+					answered = true
+					post("link", { _tag: "Undo", kept: editing || event.defaultPrevented })
+				}
+				// Added as the press goes out, so it comes after every handler the site had by then, and in the
+				// same task: a timer in a busy page can come seconds later, too late to answer. A handler the site
+				// adds to the window during this very press comes after it, and is not heard.
+				const last = (each: Event) => {
+					if (each === event) answer()
+				}
+				window.addEventListener("keydown", last)
+				// A site that stopped the press on its way leaves the answer to the next task.
+				window.setTimeout(() => {
+					window.removeEventListener("keydown", last)
+					// Too late: the shell may have given up on this press, and the answer would settle the next one.
+					if (performance.now() - heard < UNDO_ANSWER) answer()
+				}, 0)
+			}
 			// A key held down from the palette (Enter) repeats into the page it opened: not the person's.
 			if (
 				!gestured &&

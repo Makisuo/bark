@@ -140,13 +140,15 @@ const UNPRINTABLE = /[\u0000-\u001f\u007f\uf700-\uf8ff]/
  * Why these keys cannot be a shortcut, or `null` when they can: a shortcut holds ⌘ or ⌃ and one key, so typing
  * stays typing, and leaves the system's keys alone.
  */
-export const unbindableReason = (keys: string): string | null => {
+export const unbindableReason = (keys: string, id?: ActionId): string | null => {
 	const { modifiers, key: written } = chordOf(keys)
 	// `⌘q` is ⌘Q, as `withShortcut` keeps it.
 	const key = written.toUpperCase()
 	if (key === "" || Array.from(key).length !== 1 || UNPRINTABLE.test(key)) return "Press a key with ⌘ or ⌃."
 	if (!modifiers.includes("⌘") && !modifiers.includes("⌃")) return "Shortcuts need ⌘ or ⌃."
 	if (SYSTEM_KEYS.has(modifiers + key)) return `${modifiers + key} is reserved by the system.`
+	// Only sidebar Undo defers to text fields on its default editing chord.
+	if (id === "UndoSidebar" && modifiers + key === "⌘Z") return null
 	if (EDITING_KEYS.has(modifiers + key)) return `${modifiers + key} is for editing text.`
 	return null
 }
@@ -208,7 +210,7 @@ const isActionId = Schema.is(ActionId)
 export const knownBindings = (bindings: KeyBindings): KeyBindings =>
 	Object.entries(bindings.keys)
 		.flatMap(([id, keys]) =>
-			isActionId(id) && (keys === null || unbindableReason(keys) === null) ? [{ id, keys }] : [],
+			isActionId(id) && (keys === null || unbindableReason(keys, id) === null) ? [{ id, keys }] : [],
 		)
 		.reduce((known, { id, keys }) => withShortcut(known, id, keys), {
 			keys: {},

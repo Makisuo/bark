@@ -119,10 +119,12 @@ export const CHECK_BLOCKING = {
 
 /**
  * What the blocking page's elements and scripts came to, as it reports it in `window.barkPage` (JSON): what
- * the trial's rules (`TRIAL_RULES`) do with blocking on, and what the page does with it paused.
+ * the trial's rules (`TRIAL_RULES`) do with blocking on, and what the page does with it paused. `early` is
+ * what its first script saw: an element a rule hides, and what a scriptlet left of an object it parsed.
  */
 export const BLOCKING_PAGE_RESULTS = {
 	On: {
+		early: "hidden keep",
 		ad: false,
 		kept: true,
 		everywhere: true,
@@ -143,6 +145,7 @@ export const BLOCKING_PAGE_RESULTS = {
 		keptTimer: true,
 	},
 	Paused: {
+		early: "shown ad,keep",
 		ad: true,
 		kept: true,
 		everywhere: true,
@@ -166,7 +169,11 @@ export const BLOCKING_PAGE_RESULTS = {
 
 const blockingPage = (
 	tracker: string,
-) => `<title>${CHECK_BLOCKING.heading}</title><h1>${CHECK_BLOCKING.heading}</h1>
+) => `<title>${CHECK_BLOCKING.heading}</title><i class="bark-ad"></i><script>
+// Before any request the page makes: what was in place as its document started.
+window.barkEarly = (getComputedStyle(document.querySelector("i.bark-ad")).display === "none" ? "hidden " : "shown ")
+	+ Object.keys(JSON.parse('{"ad":1,"keep":3}')).join(",")
+</script><h1>${CHECK_BLOCKING.heading}</h1>
 <script>window.barkTracker="waiting";window.barkFlag={on:true}</script>
 <script src="${tracker}" onerror="window.barkTracker='failed'"></script>
 <script>window.barkTyped="waiting"</script>
@@ -201,7 +208,7 @@ setTimeout(function keepChecking() {
 	const wide = style.width
 	const high = style.height
 	window.barkPage = JSON.stringify({
-		ad: shown(".bark-ad"), kept: shown(".bark-kept"), everywhere: shown(".bark-everywhere"),
+		early: window.barkEarly, ad: shown("div.bark-ad"), kept: shown(".bark-kept"), everywhere: shown(".bark-everywhere"),
 		sponsored: shown("#bark-sponsored"), news: shown("#bark-news"), next: shown(".bark-next"), inner: shown(".bark-inner"), width: wide === "" ? "auto" : wide,
 		height: high === "" ? "auto" : high, siteKept: shown(".bark-site-kept"),
 		root: window.barkRoot.a + "," + window.barkRoot.b,
