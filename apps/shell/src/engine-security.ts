@@ -275,15 +275,22 @@ export const parseLog = (text: string): ReadonlyArray<Commit> =>
 				body,
 				String.raw`Cr-(?:Original-)?Commit-Position: refs/heads/main@\{#(\d+)\}`,
 			)
-			const main = leastQuoted(positions)[0]
-			const reverts = leastQuoted(quotedLines(body, "This reverts commit ([0-9a-f]{40})"))
+			const says = quotedLines(body, "This reverts commit ([0-9a-f]{40})")
+			const reverts = leastQuoted(says)
 			const pickedFrom = /^\(cherry picked from commit ([0-9a-f]{40})\)$/m.exec(body)?.[1]
 			const subject = body.trimStart()
 			const times = revertsOver(subject)
 			const isRevert =
 				times > 0 ? times % 2 === 1 : reverts.length > 0 && !/^Reland\b/i.test(untagged(subject))
-			// A revert picked from main gives its own revision first, and quotes that of what it takes out deeper.
-			const own = pickedFrom === undefined ? 0 : Math.min(...positions.map((each) => each.depth))
+			// A revert's own revision is quoted no deeper than its words that it reverts, or, without them, than the
+			// least in a pick from main. What is quoted deeper is that of what it takes out.
+			const own =
+				says.length > 0
+					? Math.min(...says.map((each) => each.depth))
+					: pickedFrom === undefined
+						? 0
+						: Math.min(...positions.map((each) => each.depth))
+			const main = leastQuoted(isRevert ? positions.filter((each) => each.depth <= own) : positions)[0]
 			const branched = [...body.matchAll(/Cr-Branched-From: \w+-refs\/heads\/main@\{#(\d+)\}/g)].at(
 				-1,
 			)?.[1]
@@ -391,7 +398,7 @@ const lacking = (
 	branchPoint: number | undefined,
 	bug: string,
 ) => {
-	const { merged, picks, undone } = standingFor(commits, bug)
+	const { merged, picks, undone, untold } = standingFor(commits, bug, revisions)
 	const quoted = new Set(
 		[...merged, ...picks].flatMap((commit) =>
 			commit.mainPosition === undefined ? [] : [commit.mainPosition],
@@ -399,15 +406,16 @@ const lacking = (
 	)
 	const unquoted = merged.filter((commit) => commit.mainPosition === undefined).length
 	const before = (revision: number) =>
-		branchPoint !== undefined && revision <= branchPoint && !undone.has(revision)
+		branchPoint !== undefined && revision <= branchPoint && !undone.has(revision) && !untold
 	return revisions.filter((revision) => !before(revision) && !quoted.has(revision)).slice(unquoted)
 }
 
 /**
  * What of a build's log (`commits`) no later commit took out: the merges naming `bug`, the picks of any bug,
- * and the main revisions the branch's own reverts took out.
+ * the main revisions the branch's own reverts took out, and whether one naming the bug does not tell which it
+ * took out (`untold`): a revert whose own revision is among the fix's (`revisions`) is the fix.
  */
-const standingFor = (commits: ReadonlyArray<Commit>, bug: string) => {
+const standingFor = (commits: ReadonlyArray<Commit>, bug: string, revisions: ReadonlyArray<number>) => {
 	// A revert made on the branch names the pick; one picked from main names the commit the pick was made of.
 	const among = (shas: ReadonlySet<string>, { sha, pickedFrom }: Commit) =>
 		shas.has(sha) || (pickedFrom !== undefined && shas.has(pickedFrom))
@@ -430,11 +438,22 @@ const standingFor = (commits: ReadonlyArray<Commit>, bug: string) => {
 	const undone = new Set(
 		standing.flatMap((commit) => (commit.branchedFrom === undefined ? [] : commit.undoes)),
 	)
+	const logged = new Set(commits.map((commit) => commit.sha))
+	const untold = standing.some(
+		(commit) =>
+			commit.isRevert &&
+			commit.branchedFrom !== undefined &&
+			commit.bugs.has(bug) &&
+			commit.undoes.length === 0 &&
+			!commit.reverts.some((sha) => logged.has(sha) || landings.has(sha)) &&
+			!(commit.mainPosition !== undefined && revisions.includes(commit.mainPosition)),
+	)
 	return {
 		merged: standing.filter(
 			(commit) =>
 				commit.bugs.has(bug) &&
 				!unsaid &&
+				!(commit.isRevert && commit.mainPosition === undefined) &&
 				!(commit.isRevert && commit.reverts.some((sha) => landings.has(sha))),
 		),
 		picks: standing.filter(
@@ -442,6 +461,7 @@ const standingFor = (commits: ReadonlyArray<Commit>, bug: string) => {
 				commit.pickedFrom !== undefined && !commit.isRevert && !(unsaid && commit.bugs.has(bug)),
 		),
 		undone,
+		untold,
 	}
 }
 
@@ -536,7 +556,7 @@ export const assess = (
 								? newestOnBranch
 								: undefined,
 					})
-			} else if (standingFor(engineCommits, fix.bug).merged.some((commit) => !commit.isRevert)) {
+			} else if (standingFor(engineCommits, fix.bug, []).merged.some((commit) => !commit.isRevert)) {
 				fixes.push({
 					...fix,
 					status: "in the engine",
