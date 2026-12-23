@@ -158,11 +158,15 @@ mod tests {
     use crate::surface::{Adopted, Op};
     use rune::{Env, Runtime};
     use serde_json::json;
+    use std::sync::{Mutex, PoisonError};
 
     unsafe extern "C" {
         /// The number of the latest frame with panels, once the GPU is done with it, or 0.
         fn bark_fence_check() -> u64;
     }
+
+    /// The window has one glass, which AppKit's thread alone draws with: the tests that do take turns.
+    static GLASS: Mutex<()> = Mutex::new(());
 
     /// The main window's tree, which has the glass that is not shown in a transaction, with a panel over paint.
     fn panelled() -> Tree {
@@ -254,6 +258,7 @@ mod tests {
     /// AppKit shows the panels' underlays once the GPU is done with their frame, which the frame itself signals.
     #[test]
     fn a_frame_with_panels_says_when_it_is_drawn() {
+        let _turn = GLASS.lock().unwrap_or_else(PoisonError::into_inner);
         let mut host = crate::lost_gpu::host(panelled(), false);
         host.runtime_mut().track_marks = true;
         for _ in 0..3 {
@@ -268,6 +273,7 @@ mod tests {
     /// to draw, and is drawn all the same, panels and all.
     #[test]
     fn a_frame_asked_for_again_draws_the_panels_of_a_surface_at_rest() {
+        let _turn = GLASS.lock().unwrap_or_else(PoisonError::into_inner);
         let mut host = crate::lost_gpu::host(panelled(), false);
         host.runtime_mut().track_marks = true;
         // AppKit counts the frames of the main window's glass, which is what the tree says it is of.
