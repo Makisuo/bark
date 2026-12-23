@@ -153,6 +153,116 @@ impl Work<'_> {
     }
 }
 
+/// Each function of a module, those the graphics card enters by last, with what naga found of it.
+fn functions<'a>(
+    module: &'a naga::Module,
+    info: &'a naga::valid::ModuleInfo,
+) -> impl Iterator<Item = (&'a naga::Function, &'a naga::valid::FunctionInfo)> {
+    let entries = module.entry_points.iter().enumerate();
+    let entries = entries.map(|(at, entry)| (&entry.function, info.get_entry_point(at)));
+    module.functions.iter().map(|(at, function)| (function, &info[at])).chain(entries)
+}
+
+/// How many values `base[..]` picks from, where `index` is worked out as the shader runs; none for the rest.
+fn picked(expression: &naga::Expression, module: &naga::Module, info: &naga::valid::FunctionInfo) -> Option<(naga::Handle<naga::Expression>, Option<u32>)> {
+    let naga::Expression::Access { base, index } = *expression else { return None };
+    let length = match info[base].ty.inner_with(&module.types).indexable_length(module) {
+        Ok(naga::proc::IndexableLength::Known(length)) if length > 0 => Some(length),
+        _ => None,
+    };
+    Some((index, length))
+}
+
+/// `wgsl` with every such index held to the last value there is. Rune's shader compiler leaves them as they
+/// are, and one past the end reads, or writes, whatever of the graphics card's memory is there. It adds no line.
+fn held(wgsl: &str, module: &naga::Module, info: &naga::valid::ModuleInfo) -> Option<String> {
+    let mut added = std::collections::BTreeMap::new();
+    for (function, info) in functions(module, info) {
+        for (at, expression) in function.expressions.iter() {
+            let Some((_, length)) = picked(expression, module, info) else { continue };
+            let span = function.expressions.get_span(at).to_range()?;
+            let close = span.end.checked_sub(1)?;
+            let mut depth = 0;
+            // Back over what is in brackets of its own, to the one this index opens with.
+            let open = wgsl.get(span.clone())?.char_indices().rev().find_map(|(at, c)| {
+                depth += i32::from(c == ']') - i32::from(c == '[');
+                (depth == 0).then_some(span.start + at)
+            })?;
+            added.insert(open + 1, "min(u32(".to_owned());
+            added.insert(close, format!("), {}u)", length? - 1));
+        }
+    }
+    let mut out = String::with_capacity(wgsl.len() + 24 * added.len());
+    let mut copied = 0;
+    for (at, text) in added {
+        out.push_str(wgsl.get(copied..at)?);
+        out.push_str(&text);
+        copied = at;
+    }
+    out.push_str(wgsl.get(copied..)?);
+    Some(out)
+}
+
+/// Whether `held` reached every index, and `min` is WGSL's own and no function the shader calls that.
+fn all_held(module: &naga::Module, info: &naga::valid::ModuleInfo) -> bool {
+    use naga::{Expression, Literal, MathFunction};
+    functions(module, info).all(|(function, info)| {
+        function.expressions.iter().filter_map(|(_, each)| picked(each, module, info)).all(|(index, length)| {
+            let Expression::Math { fun: MathFunction::Min, arg1: Some(last), .. } = function.expressions[index] else {
+                return false;
+            };
+            matches!((&function.expressions[last], length), (Expression::Literal(Literal::U32(last)), Some(length)) if *last < length)
+        })
+    })
+}
+
+/// Where a shader calls what Rune's shader compiler has no word for in Metal's language, if it does.
+fn unknown(module: &naga::Module, info: &naga::valid::ModuleInfo) -> Option<naga::Span> {
+    use naga::{DerivativeControl, Expression, MathFunction as Math, ScalarKind};
+    functions(module, info).find_map(|(function, info)| {
+        function.expressions.iter().find_map(|(at, expression)| {
+            let found = match *expression {
+                Expression::Derivative { ctrl, .. } => ctrl != DerivativeControl::None,
+                Expression::Math { fun: Math::Dot, arg, .. } => {
+                    info[arg].ty.inner_with(&module.types).scalar_kind() != Some(ScalarKind::Float)
+                }
+                Expression::Math { fun, .. } => matches!(
+                    fun,
+                    Math::Modf
+                        | Math::Frexp
+                        | Math::FaceForward
+                        | Math::CountTrailingZeros
+                        | Math::CountLeadingZeros
+                        | Math::CountOneBits
+                        | Math::ReverseBits
+                        | Math::ExtractBits
+                        | Math::InsertBits
+                        | Math::FirstTrailingBit
+                        | Math::FirstLeadingBit
+                        | Math::Dot4I8Packed
+                        | Math::Dot4U8Packed
+                        | Math::Pack4x8snorm
+                        | Math::Pack4x8unorm
+                        | Math::Pack2x16snorm
+                        | Math::Pack2x16unorm
+                        | Math::Pack4xI8
+                        | Math::Pack4xU8
+                        | Math::Pack4xI8Clamp
+                        | Math::Pack4xU8Clamp
+                        | Math::Unpack4x8snorm
+                        | Math::Unpack4x8unorm
+                        | Math::Unpack2x16snorm
+                        | Math::Unpack2x16unorm
+                        | Math::Unpack4xI8
+                        | Math::Unpack4xU8
+                ),
+                _ => false,
+            };
+            found.then(|| function.expressions.get_span(at))
+        })
+    })
+}
+
 fn parse(wgsl: &str) -> Result<naga::Module, naga::front::wgsl::ParseError> {
     naga::front::wgsl::parse_str(wgsl)
 }
@@ -202,6 +312,18 @@ pub(super) fn admit(draft: &str, loops: usize, lines: u32) -> Result<String, Pro
         }
         Problem::new(at(line), message)
     })?;
+    if let Some(span) = unknown(&module, &info) {
+        let called = span.to_range().and_then(|span| wgsl.get(span)).and_then(|call| call.split('(').next());
+        let what = called.map_or("a function here".to_owned(), |name| format!("`{}`", name.trim()));
+        return Err(Problem::new(at(Some(span.location(wgsl).line_number)), format!("Bark cannot draw with {what}")));
+    }
+    let reach = || Problem::new(None, "an index is written in a way Bark cannot hold to its array");
+    let draft = &held(draft, &module, &info).ok_or_else(reach)?;
+    let module = parse(&priced(draft, &vec![1; loops])).map_err(|_| reach())?;
+    let info = validate(&module).map_err(|_| reach())?;
+    if !all_held(&module, &info) {
+        return Err(reach());
+    }
     // A loop this did not find would run for as long as it liked.
     let Some((most, turns)) = Work::of(&module, &info, loops) else {
         return Err(Problem::new(None, "a loop is written in a way Bark cannot limit"));

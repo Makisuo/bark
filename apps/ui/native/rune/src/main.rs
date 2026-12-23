@@ -19,6 +19,8 @@ mod images;
 mod input;
 mod intro;
 mod layout;
+#[cfg(all(test, target_os = "macos"))]
+mod lost_gpu;
 #[cfg(target_os = "macos")]
 mod material;
 mod metal;

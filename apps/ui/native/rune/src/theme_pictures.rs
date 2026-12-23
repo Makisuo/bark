@@ -160,6 +160,34 @@ mod tests {
     }
 
     #[test]
+    fn an_index_past_the_end_reads_the_last_value() {
+        let past = "fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {
+            var a = array<f32, 4>(1., 1., 1., 0.);
+            let i = i32(p.x * 90.) - 9;
+            a[i + 900] = 0.;
+            return vec2f(a[i + 90], a[i - 900]);
+        }";
+        let picture = drawn(&answer(&mut None, &json!({"shader": past, "look": look(json!({"texture": "custom", "shader": past}))})));
+        for x in [2, 60, 120, 240] {
+            assert_eq!(picture.get_pixel(x, 580).0, [0xff, 0x8a, 0x5c, 255], "{x}");
+        }
+    }
+
+    #[test]
+    fn every_starter_is_drawn_and_no_two_alike() {
+        let protocol = include_str!("../../../../../packages/protocol/src/shader.ts");
+        let starters: Vec<_> = protocol.split("shader: `").skip(1).map(|rest| rest.split('`').next().unwrap()).collect();
+        let mut studio = None;
+        let mut seen = std::collections::HashSet::new();
+        for starter in &starters {
+            let answer = answer(&mut studio, &json!({"shader": starter, "look": look(json!({"texture": "custom", "shader": starter}))}));
+            assert_eq!(answer["problem"], Value::Null, "{starter}");
+            seen.insert(drawn(&answer).into_raw());
+        }
+        assert_eq!(seen.len(), starters.len());
+    }
+
+    #[test]
     fn a_shader_the_graphics_card_cannot_build_is_a_problem_and_draws_as_mesh() {
         // Valid, and with more brackets in one another than Metal's compiler follows.
         let shade = |lines: String| format!("fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {{\n{lines}\n}}");

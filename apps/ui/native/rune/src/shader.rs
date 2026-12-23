@@ -12,7 +12,7 @@
 //! window down: it must pass naga's validator, reach nothing of the GPU's but its own numbers, and have a
 //! limit on its work. Every turn of a loop starts by paying what its body costs out of a purse of `PURSE` a
 //! point has in all, which ends a loop that never would; and what the code costs with each loop taken once
-//! has to be under `MOST_WORK`. The graphics card's own compiler has the last word (`Program::fails`).
+//! has to be under `MOST_WORK`. An index worked out as it runs is held to its array. The graphics card's own compiler has the last word (`Program::fails`).
 //! A shader that does not get in is drawn as Mesh.
 use serde::Serialize;
 use std::collections::VecDeque;
@@ -499,6 +499,39 @@ fn shade(p: vec2f, t: f32, aspect: f32) -> vec2f {
             assert_eq!(program.wgsl.matches("bark_work -= ").count(), 1, "{body}");
             assert_eq!(prices(&program).len(), 1, "{body}: a loop has no price");
         }
+    }
+
+    #[test]
+    fn an_index_is_held_to_its_array() {
+        for (body, held) in [
+            ("var a: array<f32, 4>; let i = i32(p.x * 9.); a[i] = 1.; return vec2f(a[i + 1], 0.);", 2),
+            ("var a: array<array<f32, 3>, 2>; let i = u32(t); a[i][(i * 2u)] += 1.; return vec2f(a[1][i], 0.);", 3),
+            ("let a = array(3, 0, 2); return vec2f(p[a[a[i32(t)]]], 0.);", 3),
+            ("var m = mat2x2f(p, p); m[i32(t)][ 1 ] = 2.; let q = &m; return (*q)[u32(t)];", 2),
+            ("const N = 2; let a = array(1., 2., 3.); return vec2f(a[N], p[1]);", 0),
+        ] {
+            let (program, _) = built(&shade(body)).unwrap_or_else(|error| panic!("{body}: {error:?}"));
+            assert_eq!(program.wgsl.matches("[min(u32(").count(), held, "{}", program.wgsl);
+        }
+        // `min` is its own here, and holds nothing.
+        let own = "fn min(a: u32, b: u32) -> u32 { return 9u; }";
+        let body = "let a = array(1., 2.); return vec2f(a[i32(t)], 0.);";
+        assert!(refused(&format!("{own}\n{}", shade(body))).message.contains("index"));
+    }
+
+    #[test]
+    fn a_function_rune_cannot_compile_is_named_with_its_line() {
+        for (body, name) in [
+            ("let a = 1u;\nreturn vec2f(f32(countOneBits(a)), 0.);", "`countOneBits`"),
+            ("let a = 1u;\nreturn unpack4x8unorm(a).xy;", "`unpack4x8unorm`"),
+            ("let a = vec2i(p);\nreturn vec2f(f32(dot(a, a)), 0.);", "`dot`"),
+            ("let a = p.x;\nreturn vec2f(dpdxFine(a), 0.);", "`dpdxFine`"),
+        ] {
+            let problem = refused(&shade(body));
+            assert_eq!(problem.line, Some(3), "{body}: {problem:?}");
+            assert!(problem.message.contains(name), "{problem:?}");
+        }
+        built(&shade("return vec2f(dot(p, p), dpdx(p.x));")).unwrap();
     }
 
     #[test]

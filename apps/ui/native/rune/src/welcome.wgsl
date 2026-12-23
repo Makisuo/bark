@@ -1,5 +1,10 @@
 fn glow(d: f32) -> f32 { return exp2(-d*d); }
 
+// `#rrggbb` as a number. Rune's compiler has no word for `unpack4x8unorm` in Metal's language.
+fn unpacked(color: f32) -> vec3f {
+    return vec3f((vec3<u32>(u32(color)) >> vec3<u32>(16u, 8u, 0u)) & vec3<u32>(255u)) / 255.;
+}
+
 // Warm silk with a narrow illuminated edge and a much softer violet penumbra.
 fn ribbon(d: f32, width: f32, focus: f32) -> vec3f {
     let q = d / width;
@@ -43,8 +48,8 @@ fn welcome(pixel: vec2f) -> vec4f {
     light += vec3f(.18, .067, .035) * glow(radius*4.) * glow((t-1.82)*.83);
     // Keep the settled curve in place as the picker changes the two ends of the light.
     if (u.shape.x > 0.) {
-        let start = unpack4x8unorm(u32(u.shape.x)).zyx;
-        let end = unpack4x8unorm(u32(u.shape.y)).zyx;
+        let start = unpacked(u.shape.x);
+        let end = unpacked(u.shape.y);
         let tint = mix(start, end, smoothstep(.06, .48, x));
         let intensity = max(light.r, max(light.g, light.b));
         light = mix(tint, vec3f(1.), smoothstep(.57, .88, light.g) * .68) * intensity
