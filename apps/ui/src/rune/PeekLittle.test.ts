@@ -27,6 +27,14 @@ function projected(patches: readonly string[]) {
 	return items
 }
 
+/** A Little Arc's popup has no overlay around it, so its root gives its card the theme's colours, and no fill. */
+const expectThemedRoot = (patches: readonly string[]) => {
+	const root = [...projected(patches).values()].find((item) => item.tag === "root")!.attrs
+	expect(root).toMatchObject({ class: "overlay", scheme: "light" })
+	for (const role of ["sheet", "sheet-end", "ink-text", "tile-hover"]) expect(root[role]).toMatch(/^#/)
+	expect(root.fill).toBeUndefined()
+}
+
 const peeking = (loading: boolean): BrowserState => ({
 	...testBrowser,
 	overlay: { _tag: "Peek" },
@@ -160,6 +168,7 @@ it("draws a Little Arc's Open in menu as Arc's card: 46 tall rows with a 26 tile
 		expect(drawn("little-move-tile")).toMatchObject({ width: "26", height: "26", radius: "6" })
 		// The Little Arc's own profile is the first row, the one Enter picks.
 		expect(drawn("little-move-row").fill).toBe("tile-hover")
+		expectThemedRoot(patches)
 	} finally {
 		doc.dispose()
 	}
@@ -184,6 +193,8 @@ it("draws a Little Arc's permission prompt as the main window's card, centred at
 		doc.resize({ width: 960, height: 700 })
 		await waitFor(() => expect(doc.find("prompt-popover")).toBeDefined())
 		const drawn = (name: string) => projected(patches).get(doc.find(name)!)!.attrs
+		expect(drawn("prompt-layer")).toMatchObject({ width: "100%", height: "100%" })
+		expectThemedRoot(patches)
 		expect(drawn("prompt-popover")).toMatchObject({
 			width: "320",
 			left: String((960 - 320) / 2),

@@ -312,14 +312,6 @@ pub(super) fn breaks(item: &Item, text: El) -> El {
     }
 }
 
-/// The focused field's caret line as Rune last laid it out, in window points, and the scale
-/// it is drawn at.
-#[derive(Clone, Copy, Default)]
-pub(super) struct Caret {
-    pub field: Option<Id>,
-    pub scale: f32,
-}
-
 // The system face's ascent and descent in ems. Chromium rounds each to a whole pixel.
 const ASCENT: f32 = 0.952;
 const DESCENT: f32 = 0.241;
@@ -557,13 +549,12 @@ impl Tree {
     /// Where the caret of the field `id` is drawn inside the part keyed `base`, once both
     /// have been laid out. A selection hides it, as in a native field.
     fn caret_mark(&self, id: Id, edit: &TextEdit, base: &str, size: f32) -> Option<[f32; 4]> {
-        let at = self.caret_of.get();
         let ranged = edit.anchor != edit.focus && !edit.is_composing();
-        if at.field != Some(id) || !edit.focused || ranged {
+        if self.caret_of.get() != Some(id) || !edit.focused || ranged {
             return None;
         }
         let [left, top, ..] = rune::memo::window_layout(base)?;
-        let [x, y, w, h] = caret_box(self.caret.get(), size, at.scale);
+        let [x, y, w, h] = caret_box(self.caret.get(), size, self.scale.get());
         Some([x - left, y - top, w, h])
     }
 

@@ -55,7 +55,7 @@ const extensionPackage: Schema.Codec<ExtensionPackage> = Schema.Struct({
 	path: Schema.String,
 })
 const pageMenuContext: Schema.Codec<PageMenuContext> = Schema.Literals(["page", "link", "selection", "image"])
-const uiRole: Schema.Codec<UiRole> = Schema.Literals([
+export const uiRole: Schema.Codec<UiRole> = Schema.Literals([
 	"main",
 	"overlay",
 	"little",
@@ -643,13 +643,17 @@ export const Event = Schema.TaggedUnion({
 	 * A download started, and waits to hear where it goes (`downloadTo`) or that it is not wanted
 	 * (`downloadCancel`); nothing of it arrives before. Its `id` is its own, apart from the pages' and
 	 * windows'. `profile` is whose store it is in, and `page` the page it came from: none for one the shell
-	 * started. `total` is its size in bytes, where the server said.
+	 * started. `total` is its size in bytes, where the server said. `original` is the address it was asked
+	 * for, when a redirect brought it from there to `url`. `installer` says Chrome's installer asked for it,
+	 * for the Web Store's button in `page`, which no other site's page can pass for.
 	 */
 	Download: {
 		id,
 		profile: Schema.String,
 		page: Schema.optional(Schema.Int),
 		url: Schema.String,
+		original: Schema.optional(Schema.String),
+		installer: Schema.optional(Schema.Boolean),
 		name: Schema.String,
 		total: Schema.optional(Schema.Finite),
 	},

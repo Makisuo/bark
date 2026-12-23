@@ -15,6 +15,7 @@ import { Context, Effect, FiberSet, Layer, Option, Schema, Stream } from "effect
 import { join } from "node:path"
 import { ProfileStore } from "./profile-store.ts"
 import { profileSiteData } from "./site-data.ts"
+import { webStoreInstallOf } from "./extension-packages.ts"
 import { profileCookies } from "./profile-cookies.ts"
 import { profileExtensions } from "./profile-extensions.ts"
 
@@ -194,6 +195,16 @@ export const composeEngines = <E, R, P>(
 						for (const [name, engine] of engines) {
 							const session = yield* engine.createSession(options, {
 								...handlers,
+								// The Web Store's button installs through the profile's catalog, which this layer
+								// owns, never as a download. Only Chromium's pages have the button; any engine's
+								// download is asked, as the answer depends on nothing of the engine's.
+								download: (item) => {
+									const extension = webStoreInstallOf(item)
+									if (extension === undefined) return handlers.download(item)
+									// Unplaced, it would be cancelled anyway: this says so for every engine.
+									item.cancel()
+									handlers.extensions.requestInstall(extension)
+								},
 								extensions: {
 									...handlers.extensions,
 									createTab: (url, active) =>

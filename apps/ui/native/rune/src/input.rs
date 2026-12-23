@@ -86,6 +86,15 @@ impl Tree {
             json!({"surface":self.surface,"id":id,"kind":kind,"value":value})
         ));
     }
+    pub(crate) fn context_menu(&self, id: Id, x: f32, y: f32) {
+        #[cfg(test)]
+        self.sent.borrow_mut().push(format!("contextmenu {id}"));
+        write_line(&format!(
+            "event {}",
+            json!({"surface":self.surface,"id":id,"kind":"contextmenu","x":x,"y":y})
+        ));
+    }
+
     pub(crate) fn event(&self, id: Id, kind: &str) {
         self.event_with(id, kind, None);
     }

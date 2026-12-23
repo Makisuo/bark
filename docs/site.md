@@ -45,6 +45,10 @@ user lets it and where that goes, written from the shell's `usage.ts`, `telemetr
 `consent.ts`, and the events proxy, so it changes when they do. The app's welcome and Settings ▸ Privacy
 open it. It is rendered into `dist/privacy.html` with the styles and without the script, as nothing on it
 is touched; the footer links it, the changelog (the releases) and support (the releases repo's issues).
+Every page a search engine may list takes its title, description, canonical address and sharing tags from
+`pageHead` (`src/Site.ts`). The landing page adds structured data (`ABOUT_BARK` in `src/Page.ts`): the site's
+name, and Bark as a free Mac browser at its latest stable version. `src/Search.test.ts` checks them, so keep
+what they say to what the page and the code do. The pages for a missing address are `noindex`.
 `public/` also has `robots.txt` and the PNG icons for what does not take `favicon.svg`,
 drawn from `assets/brand` by `scripts/icons.sh`.
 

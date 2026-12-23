@@ -53,6 +53,8 @@ export const ActionId = Schema.Literals([
 	"ShowOnboarding",
 	"ShowShortcuts",
 	"SendFeedback",
+	"OpenWebsite",
+	"OpenSourceCode",
 	"ShowSettings",
 	"ClearBrowsingData",
 	"ToggleFullScreen",

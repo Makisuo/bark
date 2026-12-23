@@ -1,14 +1,152 @@
 use raw_window_handle::RawWindowHandle;
-use std::cell::OnceCell;
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::HashMap,
+};
 use x11rb::{
     COPY_FROM_PARENT,
     connection::Connection,
-    protocol::{Event, xinput, xproto::*},
+    protocol::{
+        Event,
+        shape::{self, ConnectionExt as _},
+        xinput,
+        xproto::*,
+    },
     rust_connection::RustConnection,
 };
 
-thread_local! {static DISPLAY: OnceCell<(RustConnection,u32)> = const { OnceCell::new() };}
-thread_local! {static PRESS: std::cell::RefCell<Option<crate::Press>> = const { std::cell::RefCell::new(None) };}
+thread_local! {
+    static DISPLAY: OnceCell<(RustConnection, u32)> = const { OnceCell::new() };
+    static BACKDROPS: RefCell<HashMap<usize, Window>> = RefCell::default();
+    static PRESS: RefCell<Option<crate::Press>> = const { RefCell::new(None) };
+}
+
+// X11 clips input as well as paint to a window's bounding shape. Keep an invisible
+// sibling immediately below the shaped popup so outside presses never reach a page.
+pub fn overlay(parent: usize, outside: impl Fn(f32, f32, bool) + Send + 'static) {
+    // Listen independently of Chromium's message pump, which stops on an empty tab.
+    let Ok((listener, _)) = x11rb::connect(None) else {
+        return;
+    };
+    let Ok(id) = listener.generate_id() else {
+        return;
+    };
+    let mask = EventMask::BUTTON_PRESS | EventMask::STRUCTURE_NOTIFY;
+    let created = listener
+        .create_window(
+            0,
+            id,
+            root() as u32,
+            0,
+            0,
+            1,
+            1,
+            0,
+            WindowClass::INPUT_ONLY,
+            COPY_FROM_PARENT,
+            // Motion, which the wheel's smooth scrolling comes as too, would go up to the main window,
+            // whose sidebar would light up and scroll under an open menu.
+            &CreateWindowAux::new()
+                .event_mask(mask)
+                .do_not_propogate_mask(EventMask::POINTER_MOTION),
+        )
+        .is_ok_and(|cookie| cookie.check().is_ok());
+    if !created
+        || !display(|c, _| {
+            c.shape_rectangles(
+                shape::SO::SET,
+                shape::SK::BOUNDING,
+                ClipOrdering::UNSORTED,
+                parent as u32,
+                0,
+                0,
+                &[WAKE_PIXEL],
+            )
+            .is_ok_and(|cookie| cookie.check().is_ok())
+        })
+    {
+        return;
+    }
+    BACKDROPS.with_borrow_mut(|windows| windows.insert(parent, id));
+    std::thread::spawn(move || {
+        while let Ok(event) = listener.wait_for_event() {
+            match event {
+                Event::ButtonPress(press) if matches!(press.detail, 1 | 3) => outside(
+                    press.event_x.into(),
+                    press.event_y.into(),
+                    press.detail == 3,
+                ),
+                Event::DestroyNotify(_) => break,
+                _ => (),
+            }
+        }
+    });
+}
+
+fn backdrop(parent: usize) -> Option<Window> {
+    BACKDROPS.with_borrow(|windows| windows.get(&parent).copied())
+}
+
+// A folder preview leaves the folder header to the sidebar. Reset the input
+// region before cutting out its new position, including after a scale change.
+pub(super) fn input_hole(parent: usize, hole: Option<[i32; 4]>) {
+    let Some(id) = backdrop(parent) else { return };
+    display(|c, _| {
+        let _ = c.shape_mask(shape::SO::SET, shape::SK::INPUT, id, 0, 0, x11rb::NONE);
+        if let Some(rect) = hole {
+            let _ = c.shape_rectangles(
+                shape::SO::SUBTRACT,
+                shape::SK::INPUT,
+                ClipOrdering::UNSORTED,
+                id,
+                0,
+                0,
+                &[rectangle(rect)],
+            );
+        }
+    });
+}
+
+fn rectangle([x, y, w, h]: [i32; 4]) -> Rectangle {
+    Rectangle {
+        x: x as i16,
+        y: y as i16,
+        width: w as u16,
+        height: h as u16,
+    }
+}
+
+// A fully clipped window gets VisibilityFullyObscured and stops drawing.
+// Leave one pixel exposed until Rune presents the first popup frame.
+const WAKE_PIXEL: Rectangle = Rectangle {
+    x: 0,
+    y: 0,
+    width: 1,
+    height: 1,
+};
+
+pub fn shape_overlay(parent: usize, boxes: &[[i32; 4]]) {
+    if backdrop(parent).is_none() {
+        return;
+    }
+    let rectangles: Vec<_> = boxes.iter().copied().map(rectangle).collect();
+    display(|c, _| {
+        let _ = c.shape_rectangles(
+            shape::SO::SET,
+            shape::SK::BOUNDING,
+            ClipOrdering::UNSORTED,
+            parent as u32,
+            0,
+            0,
+            if rectangles.is_empty() {
+                &[WAKE_PIXEL]
+            } else {
+                &rectangles
+            },
+        );
+    });
+}
+
 /// Asks the X server for every press of a mouse button as it happens (XInput 2's raw events on the root,
 /// which come whoever has the pointer grabbed): Chromium's windows take the presses on its pages
 /// themselves, on a connection of their own. False on a server without XInput 2.1.
@@ -91,6 +229,9 @@ pub fn root() -> usize {
 }
 pub fn reparent(child: usize, parent: usize) {
     display(|c, _| {
+        if let Some(id) = backdrop(child) {
+            let _ = c.reparent_window(id, parent as u32, 0, 0);
+        }
         if let Ok(cookie) = c.reparent_window(child as u32, parent as u32, 0, 0) {
             let _ = cookie.check();
         }
@@ -134,11 +275,17 @@ pub fn container() -> usize {
 }
 pub fn hide(id: usize) {
     display(|c, _| {
+        if let Some(backdrop) = backdrop(id) {
+            let _ = c.unmap_window(backdrop);
+        }
         let _ = c.unmap_window(id as u32);
     })
 }
 pub fn destroy(id: usize) {
     display(|c, _| {
+        if let Some(backdrop) = BACKDROPS.with_borrow_mut(|windows| windows.remove(&id)) {
+            let _ = c.destroy_window(backdrop);
+        }
         let _ = c.destroy_window(id as u32);
     })
 }
@@ -146,7 +293,12 @@ pub fn place(parent: usize, child: usize, x: i32, y: i32, w: i32, h: i32) {
     display(|c, _| {
         let size = ConfigureWindowAux::new().width(w as u32).height(h as u32);
         let _ = c.configure_window(child as u32, &size);
-        let _ = c.configure_window(parent as u32, &size.x(x).y(y).stack_mode(StackMode::ABOVE));
+        let placement = size.x(x).y(y).stack_mode(StackMode::ABOVE);
+        if let Some(id) = backdrop(parent) {
+            let _ = c.configure_window(id, &placement);
+            let _ = c.map_window(id);
+        }
+        let _ = c.configure_window(parent as u32, &placement);
         let _ = c.map_window(parent as u32);
     })
 }

@@ -284,7 +284,7 @@ pub(super) fn marks(
 // The web rounds every corner as a squircle (`corner-shape: squircle`, the superellipse
 // x⁴ + y⁴ = r⁴), which cuts far less off a corner than a circle of the same radius. Apple's
 // continuous curve at this share of the CSS radius follows it to within 0.6% of that radius.
-const SQUIRCLE: f32 = 0.56;
+pub(super) const SQUIRCLE: f32 = 0.56;
 // `border-radius: 999px`: a pill, however tall it turns out.
 const PILL: f32 = 500.;
 

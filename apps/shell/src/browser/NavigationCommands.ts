@@ -1,7 +1,15 @@
 /** Tab menus and navigation share the same selection, routing and close policy. */
 import type { Page } from "@bark/engine"
 import { Desktop } from "@bark/engine/desktop"
-import { cleanUrl, clearedToday, linksIn, MAX_PASTED_LINKS } from "@bark/protocol"
+import {
+	cleanUrl,
+	clearedToday,
+	linksIn,
+	MAX_PASTED_LINKS,
+	Overlay,
+	SOURCE_URL,
+	WEBSITE_URL,
+} from "@bark/protocol"
 import { Context, Effect, Layer, Match, Option, Schema } from "effect"
 import { live, type Profile, titleOf, urlOf } from "../browser-model.ts"
 import { markdownLink } from "../markdown.ts"
@@ -186,6 +194,19 @@ export class NavigationCommands extends Context.Service<NavigationCommands>()(
 				return open === undefined ? tab.url() : urlOf(open)
 			}
 
+			/**
+			 * Opens a page about Bark in a new tab, with Settings or another sheet out of its way. An unsent
+			 * report and the welcome stay, and the page opens behind the tab on screen: a report is sent with a
+			 * picture of that one.
+			 */
+			const openOwnPage = (url: string) => {
+				const shown = overlays.current()
+				if (Overlay.guards.Feedback(shown) || Overlay.guards.Intro(shown))
+					return void openTab(current(), url, false, "Today")
+				overlays.close()
+				linkRouting.openInput(url)
+			}
+
 			const actions = {
 				NewTab: () => openPalette("NewTab"),
 				OpenLocation: () => openPalette("CurrentTab"),
@@ -292,6 +313,8 @@ export class NavigationCommands extends Context.Service<NavigationCommands>()(
 						openTab(current(), `view-source:${tab.url()}`, true, "Today")
 				},
 				Print: (tab) => tab?.print(),
+				OpenWebsite: () => openOwnPage(WEBSITE_URL),
+				OpenSourceCode: () => openOwnPage(SOURCE_URL),
 			} satisfies Partial<ActionHandlers>
 			const commands = {
 				OpenLinksInFolder: ({ urls }) => openLinksInFolder(urls),

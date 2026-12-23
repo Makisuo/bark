@@ -1867,6 +1867,89 @@ describe("A portable host's downloads", () => {
 			}),
 		))
 
+	describe("from the Web Store's own button", () => {
+		const onePassword = "aeblfdkhhhdcdjpifhhbdiojplfjncoa"
+		const storePage = `https://chromewebstore.google.com/detail/1password/${onePassword}`
+		// Chrome's installer asks the update service, which sends it on to the package.
+		const installer =
+			"https://clients2.google.com/service/update2/crx?response=redirect&prodversion=158.0.8127.108" +
+			`&acceptformat=crx3&x=${encodeURIComponent(`id=${onePassword}&installsource=ondemand&uc`)}`
+		const blob =
+			"https://clients2.googleusercontent.com/crx/blobs/AQ/AEBLFDKHHHDCDJPIFHHBDIOJPLFJNCOA.crx"
+
+		it("are cancelled and handed to Bark's installer, which tells why it could not add one", () => {
+			const asked: Array<{ readonly message: string; readonly detail: string | undefined }> = []
+			const answer = Deferred.makeUnsafe<number>()
+			return withBrowser(
+				(browser, memory) =>
+					Effect.gen(function* () {
+						const tab = browser.openTab(storePage, true, "Today")
+						yield* Effect.yieldNow
+						const page = browser.contentsOf(tab)!
+						const click = () =>
+							memory.downloads.start({
+								profile: browser.session().profile,
+								page: page.id,
+								url: blob,
+								original: installer,
+								installer: true,
+							})
+						const cancelled = (download: number) =>
+							memory.commands.some(
+								(each) => each.op === "downloadCancel" && each.download === download,
+							)
+						const first = click()
+						expect(cancelled(first)).toBe(true)
+						// The portable engine installs nothing: its failure is told, and held open here.
+						while (asked.length === 0) yield* Effect.sleep(1)
+						// Clicked again while Bark still tells of the first: cancelled, and nothing more is asked.
+						expect(cancelled(click())).toBe(true)
+						expect(placed(memory)).toEqual([])
+						expect(browser.state().downloads).toEqual([])
+						expect(browser.state().extensionInstall).toBeNull()
+						expect(asked).toHaveLength(1)
+						Deferred.doneUnsafe(answer, Effect.succeed(0))
+						// Once told, the guard lets go, and a click tries again: a second question, never a third.
+						yield* Effect.yieldNow
+						expect(cancelled(click())).toBe(true)
+						while (asked.length < 2) yield* Effect.sleep(1)
+						const failed = {
+							message: "Could not add the extension",
+							detail: "Extensions unavailable",
+						}
+						expect(asked).toEqual([failed, failed])
+					}),
+				{
+					desktop: {
+						ask: (_, box) => {
+							asked.push({ message: box.message, detail: box.detail })
+							return Deferred.await(answer)
+						},
+					},
+				},
+			)
+		})
+
+		it("download as a file when a page asked for them, though its tab shows the store by then", () =>
+			withBrowser((browser, memory, _engine, root) =>
+				Effect.gen(function* () {
+					const tab = browser.openTab(storePage, true, "Today")
+					yield* Effect.yieldNow
+					memory.downloads.start({
+						profile: browser.session().profile,
+						page: browser.contentsOf(tab)!.id,
+						url: blob,
+						original: installer,
+						name: "1password.crx",
+					})
+					expect(placed(memory)).toMatchObject([
+						{ path: join(root, "Downloads", "1password.crx") + ".part" },
+					])
+					expect(browser.state().downloads).toMatchObject([{ name: "1password.crx", url: blob }])
+				}),
+			))
+	})
+
 	it("say so when opened after their file is gone, and show the folder from their menu", () => {
 		const opened: Array<string> = []
 		const revealed: Array<string> = []
@@ -2150,6 +2233,19 @@ describe("A portable host's downloads", () => {
 				expect(readFileSync(join(root, "evil.sh"), "utf8")).toBe(url)
 				memory.downloads.start({ profile: "default", url, name: ".." })
 				expect(items[1]!.suggestedName).toBe("download")
+			}),
+		))
+
+	it("say where they were asked for, when a redirect brought them elsewhere", () =>
+		withBrowser((_browser, _memory, _engine, root) =>
+			Effect.sync(() => {
+				const { memory, items } = carrying(root)
+				memory.downloads.start({ profile: "default", url })
+				memory.downloads.start({ profile: "default", url, original: "https://short.example/notes" })
+				expect(items.map((item) => [item.url, item.originalUrl])).toEqual([
+					[url, url],
+					[url, "https://short.example/notes"],
+				])
 			}),
 		))
 

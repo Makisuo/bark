@@ -4,7 +4,6 @@
  * (`closeAsking` / `letPagesGoForQuit`), hangs, untrusted/client certificates, device/display/pairing
  * choosers, context menus, snapshots, edge colour sampling, favicon tints, and page fullscreen.
  */
-import { withoutTab } from "@bark/browser-state/tabs"
 import {
 	type DeviceRequest,
 	type DisplayRequest,
@@ -33,7 +32,7 @@ import { historyOf, live, type OpenTab, type Profile, urlOf } from "../browser-m
 import { tintOfIcon } from "../favicon-tint.ts"
 import { isWebLink, opensFromPage, sameSite } from "../link-sites.ts"
 import { edgeColorOf, PAGE_EDGE_HEIGHT } from "../page-color.ts"
-import { pinOnPage, previousTab, samePage } from "../pinned-page.ts"
+import { pinOnPage, previousTab, samePage, tabAfterClosing } from "../pinned-page.ts"
 import { nextEngine, toggledEngine } from "../site-engines.ts"
 import { keepsSnapshot, SNAPSHOT_DIR, SNAPSHOT_MAX_WIDTH, snapshotName } from "../snapshots.ts"
 import { Storage } from "../storage.ts"
@@ -171,7 +170,6 @@ export class PageLifecycle extends Context.Service<PageLifecycle>()("bark/browse
 			active,
 			splitWith,
 			isShown,
-			shownOrder,
 			candidatesOf,
 			keepsPlace,
 			goHome,
@@ -614,9 +612,7 @@ export class PageLifecycle extends Context.Service<PageLifecycle>()("bark/browse
 			const owner = open.profile
 			if (splitWith(open.id) !== undefined) return
 			if (owner.activeTabId === open.id) {
-				const next = keeps
-					? previousTab(candidatesOf(owner), open.id)
-					: withoutTab(shownOrder(owner), owner.activeTabId, open.id).activeTabId
+				const next = (keeps ? previousTab : tabAfterClosing)(candidatesOf(owner), open.id)
 				if (next === undefined || next === null) return
 				if (!keeps) departing.add(open.id)
 				if (owner === current()) select(next)

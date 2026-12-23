@@ -364,7 +364,7 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 				if (cmd.role === "little") toolbarId = id
 				if (cmd.role === "main") main = id
 				else {
-					sendHost({ op: "surface", id })
+					sendHost({ op: "surface", id, role: cmd.role })
 					documents.set(
 						id,
 						runeDocument(

@@ -21,6 +21,8 @@ fails says nothing and tries again later.
 
 **Settings → About → Bark online** opens the [website](https://barkbrowser.com) or
 [GitHub repository](https://github.com/Makisuo/bark) in a Little Arc, even after the update card is gone.
+**Help → Bark Website** and **Help → Bark on GitHub** open them in a new tab, and so does typing
+"website" or "github" in the palette.
 
 ## Beta updates
 

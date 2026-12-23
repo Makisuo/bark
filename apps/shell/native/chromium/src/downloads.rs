@@ -52,6 +52,27 @@ pub(crate) fn start_download(envelope: &Envelope) {
     host.start_download(Some(&CefString::from(url.as_str())));
 }
 
+/// Whether a download's request (`is_download`) is Chrome's installer's, for the Web Store's "Add to
+/// Chrome" button: it is the one that comes from the store (`referrer`). A page's referrer is its own
+/// address or none, whatever it asks for, so no other site can say so. The download's page cannot tell them
+/// apart: it is the one the tab shows by the time the download is heard of, not the one that asked.
+pub(crate) fn asks_to_install(url: &str, referrer: &str) -> bool {
+    url.starts_with("https://clients2.google.com/service/update2/crx?")
+        && referrer.starts_with("https://chromewebstore.google.com/")
+}
+
+/// Whether the download of `original` that `browser` starts is one Chrome's installer asked for there, whose
+/// request (`State::installing`) is then done with.
+pub(crate) fn take_installer(
+    installing: &mut Vec<(i32, String)>,
+    browser: Option<i32>,
+    original: &str,
+) -> bool {
+    let asked = installing.len();
+    installing.retain(|(at, url)| Some(*at) != browser || url != original);
+    installing.len() < asked
+}
+
 /// Where the ids of downloads that never began start: past every id Chromium gives one, which counts up
 /// from 1 for the process.
 pub(crate) const REFUSED_DOWNLOADS: i64 = 1 << 31;
@@ -110,5 +131,36 @@ pub(crate) fn download_command(download: i64, to: Option<String>, pause: Option<
 pub(crate) fn cancel_download_command(download: i64) {
     if let Ok(key) = u32::try_from(download) {
         cancel_download(key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PACKAGE: &str =
+        "https://clients2.google.com/service/update2/crx?response=redirect&x=id%3Dabc%26uc";
+
+    #[test]
+    fn only_a_package_asked_for_from_the_store_is_an_install() {
+        let store = "https://chromewebstore.google.com/";
+        assert!(asks_to_install(PACKAGE, store));
+        assert!(!asks_to_install(PACKAGE, "https://evil.example/"));
+        assert!(!asks_to_install(PACKAGE, ""));
+        assert!(!asks_to_install(
+            PACKAGE,
+            "https://chromewebstore.google.com.evil.example/"
+        ));
+        assert!(!asks_to_install("https://files.example/a.crx", store));
+    }
+
+    #[test]
+    fn an_install_is_one_browsers_and_one_downloads() {
+        let mut installing = vec![(1, PACKAGE.to_string())];
+        assert!(!take_installer(&mut installing, Some(2), PACKAGE));
+        assert!(!take_installer(&mut installing, None, PACKAGE));
+        assert!(!take_installer(&mut installing, Some(1), "https://files.example/a.crx"));
+        assert!(take_installer(&mut installing, Some(1), PACKAGE));
+        assert!(!take_installer(&mut installing, Some(1), PACKAGE));
     }
 }

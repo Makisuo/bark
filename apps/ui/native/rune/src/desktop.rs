@@ -363,28 +363,37 @@ pub(super) fn frame(rt: &rune::Runtime<Tree>) {
     }
 }
 
-fn document(id: i32) -> Document {
-    let parent = bark_desktop::container();
-    bark_desktop::register(id.into(), parent);
-    let mut spec = AppSpec::new("Bark", (1., 1.), Tree::default, |tree, cx| {
+fn shaped(role: Option<&str>) -> bool {
+    cfg!(target_os = "linux") && matches!(role, Some("overlay" | "littleMenu" | "littlePrompt"))
+}
+
+fn document_spec(overlay: bool) -> AppSpec<Tree> {
+    let mut spec = AppSpec::new("Bark", (1., 1.), Tree::default, view);
+    #[cfg(target_os = "linux")]
+    if overlay {
+        spec.view = desktop_overlay::view;
+    }
+    if !overlay {
         // Child surfaces are opaque even without a compositing window manager.
-        let root = view(tree, cx);
-        let root = match (tree.tint("sheet"), tree.tint("sheet-end")) {
-            (Some(start), Some(end)) => root.gradient(start, end),
-            _ => root,
+        spec.view = |tree, cx| {
+            let root = view(tree, cx);
+            let root = match (tree.tint("sheet"), tree.tint("sheet-end")) {
+                (Some(start), Some(end)) => root.gradient(start, end),
+                _ => root,
+            };
+            #[cfg(target_os = "windows")]
+            if let Some(captions) = &tree.captions {
+                let ink = tree
+                    .intro
+                    .as_ref()
+                    .and_then(crate::intro::Scene::caption_ink)
+                    .or_else(|| tree.palette_color("ink-text"))
+                    .unwrap_or(rune::Color::WHITE);
+                return root.child(captions.view(ink, cx.env().scale));
+            }
+            root
         };
-        #[cfg(target_os = "windows")]
-        if let Some(captions) = &tree.captions {
-            let ink = tree
-                .intro
-                .as_ref()
-                .and_then(crate::intro::Scene::caption_ink)
-                .or_else(|| tree.palette_color("ink-text"))
-                .unwrap_or(rune::Color::WHITE);
-            return root.child(captions.view(ink, cx.env().scale));
-        }
-        root
-    });
+    }
     spec.families = FAMILIES;
     spec.on_key = Some(unhandled_key);
     spec.poll = Some(|tree, now, tx| {
@@ -404,7 +413,17 @@ fn document(id: i32) -> Document {
         tree.images = Some(ImageCache::new(wake));
         tree.grain = Some(backdrop::grain());
     });
+    spec
+}
+
+fn document(id: i32, role: Option<&str>) -> Document {
+    let parent = bark_desktop::container();
+    bark_desktop::register(id.into(), parent);
+    let overlay = shaped(role);
+    let spec = document_spec(overlay);
     let mut cover = false;
+    #[cfg(target_os = "linux")]
+    let mut shape = Vec::new();
     let app = App::new(spec)
         .args(Vec::new())
         .init(move || Tree {
@@ -419,6 +438,14 @@ fn document(id: i32) -> Document {
             }
         })
         .on_frame_drawn(move |rt| {
+            #[cfg(target_os = "linux")]
+            if overlay {
+                let boxes = desktop_overlay::shape(rt);
+                if shape != boxes {
+                    bark_desktop::shape_overlay(parent, &boxes);
+                    shape = boxes;
+                }
+            }
             let shown = rt
                 .state
                 .intro
@@ -430,6 +457,16 @@ fn document(id: i32) -> Document {
             cover = shown;
         });
     let handle = app.handle();
+    #[cfg(target_os = "linux")]
+    if overlay {
+        let app = handle.clone();
+        bark_desktop::overlay(parent, move |x, y, secondary| {
+            app.update_if(move |tree, _| {
+                desktop_overlay::outside_press(tree, x, y, secondary);
+                false
+            });
+        });
+    }
     let spec = WindowSpec::from_app(format!("surface-{id}"), app)
         .options(WindowOptions {
             borderless: true,
@@ -511,7 +548,8 @@ pub(super) fn command(line: &std::ffi::CStr, tx: &mut rune::Tx) {
             }
         }
         "surface" => DOCUMENTS.with_borrow_mut(|docs| {
-            docs.entry(id).or_insert_with(|| document(id));
+            docs.entry(id)
+                .or_insert_with(|| document(id, cmd["role"].as_str()));
         }),
         "dispose" => DOCUMENTS.with_borrow_mut(|docs| {
             if let Some(doc) = docs.remove(&id) {

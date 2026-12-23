@@ -430,6 +430,7 @@ pub(crate) fn dispose(id: i64, unload: bool) {
         let key = page.browser.identifier();
         state.ids.remove(&key);
         state.starting.retain(|(at, _)| *at != key);
+        state.installing.retain(|(at, _)| *at != key);
         // The container waits with the browser, and the page keeps its handle.
         let container = page.container.take();
         let view = container.as_ref().map(Container::view);

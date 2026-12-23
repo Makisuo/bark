@@ -4,7 +4,9 @@ import {
 	PageEvent,
 	SessionFailed,
 	type CookieDetails,
+	type Download,
 	type EngineName,
+	type EngineSessionHandlers,
 	type Page,
 	type SessionHandlers,
 	type View,
@@ -20,7 +22,12 @@ import { CookieKey, ProfileStore } from "./profile-store.ts"
 
 // A non-native provider can supply a session without Rune, CDP, an extension
 // implementation or even a cookie API. No native transport is constructed here.
-const provider = (name: string, clear: Effect.Effect<void, SessionFailed>) => ({
+const provider = (
+	name: string,
+	clear: Effect.Effect<void, SessionFailed>,
+	/** Hears what the composed session gives the provider's. */
+	heard?: (handlers: EngineSessionHandlers) => void,
+) => ({
 	name,
 	layer: Layer.succeed(PageEngine, {
 		name,
@@ -43,8 +50,9 @@ const provider = (name: string, clear: Effect.Effect<void, SessionFailed>) => ({
 		createPageView: () => {
 			throw new Error("No page requested in a session test")
 		},
-		createSession: ({ profile }) =>
-			Effect.succeed({
+		createSession: ({ profile }, handlers) => {
+			heard?.(handlers)
+			return Effect.succeed({
 				profile,
 				ready: Effect.void,
 				clearCache: clear,
@@ -52,7 +60,8 @@ const provider = (name: string, clear: Effect.Effect<void, SessionFailed>) => ({
 				clearData: () => clear,
 				download: () => {},
 				setPageMenu: Option.none(),
-			}),
+			})
+		},
 	}),
 })
 
@@ -109,6 +118,59 @@ it("owns profile data without a native jar and clears all providers even when on
 		expect(yield* Effect.isFailure(work.clearSiteData)).toBe(true)
 		expect(cleared).toEqual(["Text", "Reader", "Canvas"])
 		expect(yield* work.cookies).toEqual([])
+	}).pipe(Effect.scoped, Effect.provide(layer), Effect.runPromise)
+})
+
+it("hands the Web Store's installer to the profile's catalog, and every other download to its owner", () => {
+	const onePassword = "aeblfdkhhhdcdjpifhhbdiojplfjncoa"
+	const installer =
+		"https://clients2.google.com/service/update2/crx?response=redirect" +
+		`&x=${encodeURIComponent(`id=${onePassword}&installsource=ondemand&uc`)}`
+	const given: Array<EngineSessionHandlers> = []
+	const downloaded: Array<string> = []
+	const requested: Array<string> = []
+	const cancelled: Array<string> = []
+	const download = (url: string, originalUrl: string, page: string, installer: boolean): Download =>
+		// SAFETY: composeEngines reads only these of a download, and cancels it.
+		({
+			url,
+			originalUrl,
+			installer,
+			page: { url: () => page, isDestroyed: () => false },
+			cancel: () => void cancelled.push(url),
+		}) as unknown as Download
+	const layer = composeEngines(
+		[provider("Text", Effect.void, (handlers) => given.push(handlers))],
+		Effect.succeed(false),
+	).pipe(Layer.provide(ProfileStore.layer), Layer.provide(CookieKey.fixed(new Uint8Array(32))))
+	return Effect.gen(function* () {
+		const engine = yield* Engine
+		yield* engine.createSession(
+			{
+				profile: ProfileId.make("work"),
+				profilePath: "",
+				storage: "Memory",
+				extensionsPath: undefined,
+				borrowedExtensionsPath: undefined,
+				preinstall: [],
+			},
+			// SAFETY: a session without extensions asks nothing else of its handlers here.
+			{
+				download: (item: Download) => void downloaded.push(item.url),
+				extensions: { requestInstall: (id: string) => void requested.push(id) },
+			} as unknown as SessionHandlers,
+		)
+		const [handlers] = given
+		const blob = "https://clients2.googleusercontent.com/crx/blobs/AQ/1password.crx"
+		const storePage = `https://chromewebstore.google.com/detail/1password/${onePassword}`
+		const notes = "https://files.example/notes.txt"
+		handlers!.download(download(blob, installer, storePage, true))
+		// A page asked for this one, whatever its tab shows by now.
+		handlers!.download(download(blob, installer, storePage, false))
+		handlers!.download(download(notes, notes, "", false))
+		expect(requested).toEqual([onePassword])
+		expect(cancelled).toEqual([blob])
+		expect(downloaded).toEqual([blob, notes])
 	}).pipe(Effect.scoped, Effect.provide(layer), Effect.runPromise)
 })
 

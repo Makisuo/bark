@@ -1,11 +1,11 @@
-import { Head, type View } from "@effect/ui"
-import { Html, HtmlHead } from "@effect/ui/html"
+import type { View } from "@effect/ui"
+import { Html } from "@effect/ui/html"
 import { Schema } from "effect"
 import { marked, type Token, type Tokens } from "marked"
 import { Icon, Mark } from "./Icon.ts"
 import { releasePath, RELEASES_PATH, RELEASES_URL, SITE_URL } from "./release.ts"
 import archiveData from "./releases.json" with { type: "json" }
-import { Footer, SiteNav, HOME_PATH, siteIcons } from "./Site.ts"
+import { Footer, SiteNav, HOME_PATH, pageHead } from "./Site.ts"
 
 const { releases, stable } = archiveData
 type Release = (typeof releases)[number]
@@ -179,18 +179,7 @@ export const releasePage = (release?: Release) => {
 	return ReleaseDef.make({
 		init: () => ({}),
 		update: {},
-		head: () => [
-			Head.title(title),
-			HtmlHead.lang("en"),
-			HtmlHead.meta({ name: "description", content: description }),
-			HtmlHead.meta({ property: "og:title", content: title }),
-			HtmlHead.meta({ property: "og:description", content: description }),
-			HtmlHead.meta({ property: "og:type", content: release ? "article" : "website" }),
-			HtmlHead.meta({ property: "og:url", content: url }),
-			HtmlHead.meta({ property: "og:image", content: `${SITE_URL}og.jpg` }),
-			HtmlHead.link({ rel: "canonical", href: url }),
-			...siteIcons(),
-		],
+		head: () => pageHead({ title, description, url, type: release ? "article" : "website" }),
 		view: (h) =>
 			h.div
 				.class("site")

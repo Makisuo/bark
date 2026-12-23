@@ -4,7 +4,7 @@
  * `AppHost.swift`, `Window.swift`, and `Desktop.swift` instead of ad-hoc `JSON.stringify` literals.
  */
 import { Exit, Schema } from "effect"
-import { ChromeCommand } from "../engine/portable/transport.ts"
+import { ChromeCommand, uiRole } from "../engine/portable/transport.ts"
 
 const id = Schema.Int
 const material = Schema.optional(Schema.Literal("glass"))
@@ -18,7 +18,7 @@ export const HostCommand = Schema.Union([
 	}),
 	Schema.Struct({ op: Schema.Literal("terminate"), id, value: Schema.Boolean }),
 	Schema.Struct({ op: Schema.Literal("scheme"), id, dark: Schema.Boolean }),
-	Schema.Struct({ op: Schema.Literal("surface"), id }),
+	Schema.Struct({ op: Schema.Literal("surface"), id, role: uiRole }),
 	Schema.Struct({ op: Schema.Literal("focusShell"), id }),
 	Schema.Struct({ op: Schema.Literal("dockIcon"), id: Schema.Literal(0), value: Schema.String }),
 	Schema.Struct({

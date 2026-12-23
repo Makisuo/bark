@@ -8,7 +8,7 @@ mod native;
 #[path = "win32.rs"]
 mod native;
 #[cfg(target_os = "linux")]
-pub use native::poll_presses;
+pub use native::{overlay, poll_presses, shape_overlay};
 pub use native::{adopt, attach, container, hide, open_link};
 #[cfg(target_os = "windows")]
 pub use native::{popup, popup_close, popup_fullscreen, popup_title, room};
@@ -49,6 +49,8 @@ struct Placement {
     rect: [f64; 4],
     visible: bool,
     pass: bool,
+    #[cfg(target_os = "linux")]
+    hole: Option<[f64; 4]>,
 }
 impl Layout {
     fn arrange(&mut self) {
@@ -73,11 +75,14 @@ impl Layout {
                     native::reparent(page.parent, handle);
                     page.frame = handle;
                 }
-                let [x, y, w, h] = page
-                    .rect
-                    .map(|n| (n * frame.scale.unwrap_or(1.)).round() as i32);
+                let pixels = |n: f64| (n * frame.scale.unwrap_or(1.)).round() as i32;
+                let [x, y, w, h] = page.rect.map(pixels);
                 if let Some(child) = page.child.filter(|_| w > 0 && h > 0) {
                     native::place(page.parent, child, x, y, w, h);
+                    #[cfg(target_os = "linux")]
+                    if let Some(hole) = page.hole {
+                        native::input_hole(page.parent, Some(hole.map(pixels)));
+                    }
                     if self.focus == Some(*id) {
                         self.focus = None;
                         native::focus(child)
@@ -191,6 +196,8 @@ pub fn register(id: i64, parent: usize) {
             rect: [0.; 4],
             visible: true,
             pass: false,
+            #[cfg(target_os = "linux")]
+            hole: None,
         });
     });
 }
@@ -207,7 +214,15 @@ pub fn change(id: i64, cmd: &Value) {
     LAYOUT.with_borrow_mut(|l| {
         if let Some(page) = l.pages.get_mut(&id) {
             if cmd["action"] == "hitTest" {
-                page.pass = cmd["data"] == "pass"
+                page.pass = cmd["data"] == "pass";
+                #[cfg(target_os = "linux")]
+                {
+                    let hole = serde_json::from_value(cmd["hole"].clone()).ok();
+                    if page.hole.is_some() && hole.is_none() {
+                        native::input_hole(page.parent, None);
+                    }
+                    page.hole = hole;
+                }
             } else if cmd["op"] == "visible" {
                 page.visible = cmd["value"] == true
             } else {

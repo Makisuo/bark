@@ -38,7 +38,8 @@ pub(crate) struct Tree {
     // Each field's length when its last change settled: `maxlength` cuts only what is added.
     pub(crate) lengths: HashMap<Id, usize>,
     pub(crate) caret: std::cell::Cell<[f32; 4]>,
-    pub(crate) caret_of: std::cell::Cell<fields::Caret>,
+    pub(crate) caret_of: std::cell::Cell<Option<Id>>,
+    pub(crate) scale: std::cell::Cell<f32>,
     pub(crate) glyphs: RefCell<HashMap<String, Vec<Glyph>>>,
     pub(crate) palette: HashMap<String, String>,
     pub(crate) palette_colors: HashMap<String, rune::Color>,
@@ -112,6 +113,8 @@ pub(crate) struct Tree {
     pub(crate) kept: Option<Id>,
     // Drop targets in drawing order, with their live bounds and the window inset they accept.
     pub(crate) targets: RefCell<Vec<(Id, Rect, f32)>>,
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) backdrops: RefCell<Vec<(Id, Rect)>>,
     pub(crate) revision: usize,
     pub(crate) replay: std::collections::VecDeque<(f64, Patch)>,
     // A tab's parts (`matched`) a patch just brought, which may fly in: what they draw outside their

@@ -189,6 +189,8 @@ const GLYPHS = {
 	ShowOnboarding: "sparkle",
 	ShowShortcuts: "sliders",
 	SendFeedback: "chat",
+	OpenWebsite: "globe",
+	OpenSourceCode: "code",
 	ShowSettings: "gear",
 	ClearBrowsingData: "clear",
 	ToggleFullScreen: "expand",

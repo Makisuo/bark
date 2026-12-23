@@ -87,6 +87,8 @@ export function panelStyle(
 	} else if (view === "little-menu") {
 		littleMoveStyle(n, a, size, state)
 	} else if (view === "little-prompt") {
+		// Without the main overlay wrapper the prompt must size its own backdrop.
+		if (n.has("prompt-layer")) full(a)
 		popoverStyle(n, a, size, state, littlePromptHang(size.width))
 	} else if (view !== "mod") {
 		if (!switcherStyle(n, a, size)) {

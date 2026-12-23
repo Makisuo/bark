@@ -81,20 +81,30 @@ impl Tree {
                 .get("ink-text")
                 .map_or("#222222", String::as_str)
         };
+        let bounds = || {
+            self.anchors
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| Live::new([0.; 4]))
+        };
         // The first move and release can precede the drag's first layout. The page already
         // tracks its drawn bounds for the dividers, so keep that target ready at rest too.
         let target = if (self.dragging || class(cls::SPLIT_PANES)) && item.drop_value().is_some() {
-            let bounds = self
-                .anchors
-                .get(&id)
-                .cloned()
-                .unwrap_or_else(|| Live::new([0.; 4]));
+            let bounds = bounds();
             let inset = number("dropInset").unwrap_or(0.);
             self.targets.borrow_mut().push((id, bounds.clone(), inset));
             Some(bounds)
         } else {
             None
         };
+        #[cfg(any(target_os = "linux", test))]
+        let target = target.or_else(|| {
+            (self.surface != 0 && fields::backdrop(item)).then(|| {
+                let bounds = bounds();
+                self.backdrops.borrow_mut().push((id, bounds.clone()));
+                bounds
+            })
+        });
         if class(cls::INTRO)
             && let Some(scene) = &self.intro
         {
@@ -837,12 +847,7 @@ impl Tree {
         }
         if handles("contextmenu") {
             el = el.on_secondary_press(move |s: &mut Tree, p, tx| {
-                #[cfg(test)]
-                s.sent.borrow_mut().push(format!("contextmenu {id}"));
-                write_line(&format!(
-                    "event {}",
-                    json!({"surface":s.surface,"id":id,"kind":"contextmenu","x":p.x,"y":p.y})
-                ));
+                s.context_menu(id, p.x, p.y);
                 tx.live_only()
             })
         }
@@ -1271,10 +1276,10 @@ pub(crate) fn view(tree: &Tree, cx: &mut Cx<Tree>) -> El {
     if let Some((_, line)) = caret {
         tree.caret.set(line);
     }
-    tree.caret_of.set(fields::Caret {
-        field: caret.map(|(id, _)| id),
-        scale: cx.env().scale,
-    });
+    tree.caret_of.set(caret.map(|(id, _)| id));
+    tree.scale.set(cx.env().scale);
+    #[cfg(any(target_os = "linux", test))]
+    tree.backdrops.borrow_mut().clear();
     #[cfg(feature = "settings-player")]
     tree.settings.borrow_mut().sample(tree, cx);
     tree.targets.borrow_mut().clear();

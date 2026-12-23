@@ -537,5 +537,11 @@ export const ShellCommand = Schema.TaggedUnion({
 })
 export type ShellCommand = typeof ShellCommand.Type
 
+/** Bark's site. Help and Settings ▸ About open it. */
+export const WEBSITE_URL = "https://barkbrowser.com"
+
+/** Bark's source, which Help, Settings ▸ About and Star on GitHub open. */
+export const SOURCE_URL = "https://github.com/Makisuo/bark"
+
 /** What Bark shares and keeps, on its site; the onboarding's welcome and Settings ▸ Privacy link to it. */
-export const PRIVACY_URL = "https://barkbrowser.com/privacy"
+export const PRIVACY_URL = `${WEBSITE_URL}/privacy`
