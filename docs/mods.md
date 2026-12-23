@@ -62,8 +62,8 @@ bark unmod news.hacker
 
 ## Use 1Password
 
-The 1Password shortcut needs Chrome extensions, which the Rune app does not run yet
-([the plan](rune-extensions-and-agents.md)). The 1Password shortcut is separate from the Bark Store. Open **Settings → Extensions → Chrome → Add shortcut…** and choose **Add mod**.
+The 1Password shortcut is separate from the Bark Store, and works in Chromium tabs, where Bark runs
+[Chrome extensions](extensions.md). Open **Settings → Extensions → Chrome → Add shortcut…** and choose **Add mod**.
 If the official extension is missing, choose **Install 1Password** in the sidebar and review the
 extension permissions. If it's already in this profile, the button reads **Open 1Password**.
 You can also search for 1Password in the palette and select the result under **Bark mods**.
