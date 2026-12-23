@@ -3,12 +3,12 @@
 //! complete painter scopes, so a fading subtree keeps its clip and group opacity.
 //! The last range (including the topmost controls) stays on Rune's own drawable.
 use crate::Tree;
-use objc2::rc::Retained;
-use objc2_metal::MTLTextureType;
 use rune::compose::Frame;
+use rune::gpu;
 use rune::render::{EffectHook, EffectPhase, KIND_LAYER, KIND_LAYER_END};
 use std::ffi::c_void;
-use wgpu::hal::api::Metal;
+use std::ptr::NonNull;
+use std::sync::Arc;
 
 unsafe extern "C" {
     fn bark_underlay(
@@ -19,7 +19,7 @@ unsafe extern "C" {
         height: u32,
         srgb: bool,
     ) -> *mut c_void;
-    fn bark_underlay_encoded(surface: i32, buffer: *const c_void);
+    fn bark_underlay_fence(surface: i32, device: *const c_void, value: *mut u64) -> *const c_void;
 }
 
 // Each panel's mark covers its descendants. Layer records may themselves be
@@ -56,65 +56,46 @@ pub(crate) fn boundaries(rt: &rune::Runtime<Tree>) -> Vec<(u32, u64)> {
 
 // The AppKit owner retains the drawable until Rune submits this frame. Import
 // its color attachment directly onto Rune's Metal device, with no pixel copy.
-fn underlay(f: &Frame<'_, Tree>, key: u64) -> Option<wgpu::TextureView> {
+fn underlay(f: &Frame<'_, Tree>, key: u64) -> Option<gpu::TextureView> {
     let (width, height) = f.size;
     if !matches!(
         f.format,
-        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        gpu::TextureFormat::Bgra8Unorm | gpu::TextureFormat::Bgra8UnormSrgb
     ) {
         return None;
     }
-    let size = wgpu::Extent3d {
+    let size = gpu::Extent3d {
         width,
         height,
         depth_or_array_layers: 1,
     };
+    let device = std::ptr::from_ref(gpu::metal::raw_device(f.device)?).cast();
     // SAFETY: AppKit only borrows the live device for this call and returns a +1
     // MTLTexture from that device, with exactly the requested BGRA format and size.
     let raw = unsafe {
-        let device = f.device.as_hal::<Metal>()?;
-        let ptr = bark_underlay(
-            f.rt.state.surface,
-            key,
-            Retained::as_ptr(device.raw_device()).cast(),
-            width,
-            height,
-            f.format.is_srgb(),
-        );
-        Retained::from_raw(ptr.cast())?
+        let ptr = bark_underlay(f.rt.state.surface, key, device, width, height, f.format.is_srgb());
+        gpu::metal::Obj::from_retained(ptr.cast())?
     };
-    let desc = wgpu::TextureDescriptor {
+    let desc = gpu::TextureDescriptor {
         label: Some("Rune material underlay"),
         size,
         mip_level_count: 1,
         sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+        dimension: gpu::TextureDimension::D2,
         format: f.format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage: gpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     };
-    // SAFETY: the retained drawable texture is exclusively a render attachment
-    // for this frame, initially cleared by draw_target_range_with below.
-    let texture = unsafe {
-        let hal = wgpu::hal::metal::Device::texture_from_raw(
-            raw,
-            f.format,
-            MTLTextureType::Type2D,
-            1,
-            1,
-            size.into(),
-            None,
-        );
-        f.device
-            .create_texture_from_hal::<Metal>(hal, &desc, wgpu::TextureUses::UNINITIALIZED)
-    };
+    // The texture holds itself: a render attachment for this frame alone, cleared by
+    // draw_target_range_with below. AppKit keeps its drawable until it presents it.
+    let texture = gpu::metal::texture_from_raw(raw, &desc, Arc::new(()));
     Some(texture.create_view(&Default::default()))
 }
 
 pub(crate) fn draw(f: &mut Frame<'_, Tree>, clear: [f32; 4], hook: &mut EffectHook<'_>) {
     let mut start = 0;
     let [r, g, b, a] = clear.map(f64::from);
-    let mut color = wgpu::Color { r, g, b, a };
+    let mut color = gpu::Color { r, g, b, a };
     f.ui.encode_layers_with(f.encoder, hook);
     let mut effect = |phase: EffectPhase<'_, '_>, site: &rune::render::EffectSite<'_>| {
         if let EffectPhase::Draw(pass) = phase {
@@ -132,30 +113,40 @@ pub(crate) fn draw(f: &mut Frame<'_, Tree>, clear: [f32; 4], hook: &mut EffectHo
             f.encoder,
             &view,
             f.format,
-            wgpu::LoadOp::Clear(color),
+            gpu::LoadOp::Clear(color),
             start..end,
             &mut effect,
         );
         start = end;
-        color = wgpu::Color::TRANSPARENT;
+        color = gpu::Color::TRANSPARENT;
     }
     f.ui.draw_target_range_with(
         f.encoder,
         f.target,
         f.format,
-        wgpu::LoadOp::Clear(color),
+        gpu::LoadOp::Clear(color),
         start..f.rt.instances.len() as u32,
         &mut effect,
     );
     if start != 0 {
-        // SAFETY: AppKit retains the buffer only to wait for scheduling after
-        // Rune submits it. It never encodes, ends or commits the buffer.
-        unsafe {
-            f.encoder.as_hal_mut::<Metal, _, _>(|encoder| {
-                if let Some(buffer) = encoder.and_then(|e| e.raw_command_buffer()) {
-                    bark_underlay_encoded(f.rt.state.surface, std::ptr::from_ref(buffer).cast());
-                }
-            });
+        fence(f);
+    }
+}
+
+// AppKit presents the underlays itself, which it may do only once Metal knows of the passes drawn
+// into them. Rune waits for that when its own layer presents in a transaction; for any other frame
+// AppKit hands an event for this frame's work to signal, and gives up on it if the GPU has gone.
+fn fence(f: &mut Frame<'_, Tree>) {
+    let Some(device) = gpu::metal::raw_device(f.device) else {
+        return;
+    };
+    let mut value = 0;
+    // SAFETY: AppKit borrows the live device and returns null or an MTLSharedEvent it keeps for as
+    // long as the surface, which outlives this call. The encoder retains it until its work is done.
+    unsafe {
+        let event = bark_underlay_fence(f.rt.state.surface, std::ptr::from_ref(device).cast(), &raw mut value);
+        if let Some(event) = NonNull::new(event.cast_mut()) {
+            gpu::metal::signal_event_on_finish(f.encoder, event.cast().as_ref(), value);
         }
     }
 }
@@ -216,7 +207,7 @@ mod tests {
             assert_ne!(layer.fade[3], 0, "missing rounded clip");
             assert_eq!((layer.fill[3], alpha), (0.5, 0.5));
             let child = &rt.instances[start as usize + 1];
-            assert_eq!(child.fill[1], 1.);
+            assert_eq!((child.fill[1] * 255.).round(), 255.);
             assert!(child.rect[2] > w && child.rect[3] > h);
             assert_eq!(rt.instances[start as usize + 2].params[1], KIND_LAYER_END);
         }

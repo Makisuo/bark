@@ -2,7 +2,7 @@
 // on its main thread. The image loader can ask for a new frame from a worker.
 use super::contract::cls;
 use super::{AppSpec, HashMap, ImageCache, RefCell, Tree, backdrop, c_char, c_void, view};
-use rune::{Cursor, GesturePhase, Key, KeyEvent, Mods, WheelEvent, embed::LayerHost};
+use rune::{Cursor, GesturePhase, Key, KeyEvent, Mods, WheelEvent, embed::{LayerHost, LayerHostOptions}};
 use std::ffi::{CStr, CString};
 use std::sync::Arc;
 
@@ -430,11 +430,13 @@ pub unsafe extern "C" fn drive(
             };
             // SAFETY: SurfaceView creates and disposes its host around the CAMetalLayer lifetime.
             let mut host = unsafe {
-                LayerHost::from_core_animation_layer(layer, &spec, tree, (x, y), scale, false, wake)
+                LayerHost::from_core_animation_layer_with_options(
+                    layer, &spec, tree, (x, y), scale, false, wake,
+                    LayerHostOptions::new().transparent(true),
+                )
             }
             .expect("Rune Metal surface")
             .with_compositor(super::metal::Metal::default());
-            host.runtime_mut().transparent = true;
             host.runtime_mut().set_font_smoothing(super::SMOOTHING);
             // The first embedded runtime is the long-lived overlay. Resolve
             // common fallback families before a user's first composed edit.

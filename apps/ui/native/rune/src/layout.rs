@@ -148,7 +148,7 @@ impl Tree {
                     let over = covered.replace(covered.get() || fields::backdrop(node));
                     Some(if over && !fields::pressable(node) {
                         child
-                            .on_press_tx(|_: &mut Tree, tx| tx.live_only())
+                            .on_press(|_: &mut Tree, tx: &mut rune::Tx| tx.live_only())
                             .on_secondary_press(|_: &mut Tree, _, tx| tx.live_only())
                     } else {
                         child
@@ -725,7 +725,7 @@ impl Tree {
             el = el.cursor(cursor)
         }
         if handles("pointerdown") && !class(cls::TE_PAD) {
-            el = el.press_on_down().on_press_tx(move |s: &mut Tree, tx| {
+            el = el.press_on_down().on_press(move |s: &mut Tree, tx: &mut rune::Tx| {
                 s.event(id, "pointerdown");
                 tx.live_only()
             })
@@ -758,7 +758,7 @@ impl Tree {
                 el = el
                     .focusable(stop.is_some())
                     .tab_index(stop.unwrap_or_default())
-                    .on_press_tx(move |s: &mut Tree, tx| {
+                    .on_press(move |s: &mut Tree, tx: &mut rune::Tx| {
                         let mods = tx.mods();
                         if waits && s.down_on == Some(id) && (mods.cmd || mods.shift || in_picks) {
                             s.held_press = Some((id, mods));
@@ -840,7 +840,7 @@ impl Tree {
             el = el.focusable(true).tab_index(order);
         }
         if handles("dblclick") {
-            el = el.on_double_press_tx(move |s: &mut Tree, tx| {
+            el = el.on_double_press(move |s: &mut Tree, tx: &mut rune::Tx| {
                 s.event(id, "dblclick");
                 tx.live_only()
             })
@@ -852,7 +852,7 @@ impl Tree {
             })
         }
         if handles("mouseup") {
-            el = el.on_middle_press(move |s: &mut Tree, tx| {
+            el = el.on_middle_press(move |s: &mut Tree, tx: &mut rune::Tx| {
                 s.event(id, "mouseup");
                 tx.live_only()
             })

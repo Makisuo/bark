@@ -5,8 +5,8 @@
 //! builds from the same parts (`a11y.rs`), and `SurfaceView` answers AppKit from it
 //! (`Reader.swift`).
 use super::Tree;
-use accesskit_macos::{Adapter, NSPoint, QueuedEvents};
-use rune::accesskit::{ActionHandler, ActionRequest, ActivationHandler, TreeUpdate};
+use rune::rune_a11y::macos::{Adapter, NSPoint, QueuedEvents};
+use rune::rune_a11y::{ActionHandler, ActionRequest, ActivationHandler, TreeUpdate};
 use rune::{AccessibilityLink, Runtime};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -168,7 +168,7 @@ mod tests {
     use super::super::{Patch, view};
     use super::*;
     use rune::Env;
-    use rune::accesskit::{Action, ActionData, NodeId, Role, TreeId};
+    use rune::rune_a11y::{Action, ActionData, NodeId, Role, TreeId};
     use serde_json::json;
 
     fn palette() -> Runtime<Tree> {
@@ -199,7 +199,7 @@ mod tests {
     }
 
     fn node(update: &TreeUpdate, key: &str) -> NodeId {
-        let keyed = |(_, node): &&(NodeId, rune::accesskit::Node)| node.author_id() == Some(key);
+        let keyed = |(_, node): &&(NodeId, rune::rune_a11y::Node)| node.author_id() == Some(key);
         update.nodes.iter().find(keyed).expect("a node of that key").0
     }
 
@@ -242,7 +242,7 @@ mod tests {
         let next = link.service(&mut rt, "").expect("what changed");
         assert!(next.tree.is_none() && next.nodes.len() < first.nodes.len());
         let renamed = node(&next, "4");
-        let label = |(id, node): &(NodeId, rune::accesskit::Node)| {
+        let label = |(id, node): &(NodeId, rune::rune_a11y::Node)| {
             (*id == renamed).then(|| node.label().map(str::to_owned))?
         };
         assert_eq!(next.nodes.iter().find_map(label).as_deref(), Some("Reload Tab"));

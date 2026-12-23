@@ -2,7 +2,6 @@
 //! it: its window wears only Bark's own themes.
 use super::{PURSE, Problem, SIGNATURE, helpers, price};
 use std::fmt::Write as _;
-use wgpu::naga;
 
 /// Steps a point may cost besides, with each loop taken once.
 const MOST_WORK: u64 = 40_000;

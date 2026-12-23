@@ -93,6 +93,8 @@ final class SurfaceView: NSView {
   private static let smoke = smokeRun
   let id: Int
   private let metal = SurfaceLayer()
+  /// Whether Rune's frames wait for the transaction they are in (`PanelGlass.nextFence`).
+  var presentsWithTransaction: Bool { metal.presentsWithTransaction }
   private var pending = false
   private var configuredSize = CGSize.zero
   private var configuredScale: CGFloat?

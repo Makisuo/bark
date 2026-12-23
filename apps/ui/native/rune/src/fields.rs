@@ -538,7 +538,7 @@ impl Tree {
             );
         // Under its last line a text area is still the field: the caret goes to the end.
         let key = id.to_string();
-        frame.child(lines).on_press_tx(move |s: &mut Tree, tx| {
+        frame.child(lines).on_press(move |s: &mut Tree, tx: &mut rune::Tx| {
             if let Some(edit) = s.edits.get_mut(&id) {
                 edit.set_caret(edit.text.len());
             }
@@ -1240,7 +1240,7 @@ mod tests {
         };
         clicks(&mut rt);
         // A reader's press comes with no mouse-down, so nothing the drag left may stand in its way.
-        assert!(rt.accessibility_action("1", rune::accesskit::Action::Click, None));
+        assert!(rt.accessibility_action("1", rune::rune_a11y::Action::Click, None));
         rt.frame(1. / 60.);
         assert_eq!(clicks(&mut rt), vec!["click 1".to_string()]);
         rt.pointer_move(x, y);

@@ -13,6 +13,7 @@
 //! covered, or motion reduced.
 use super::texture::{TEXTURE, Textures};
 use rune::compose::{Compositor, DeviceKey, Frame};
+use rune::gpu;
 use rune::render::{CLIP_WGSL, EffectSite, KIND_EFFECT};
 #[cfg(target_os = "macos")]
 use std::ffi::c_void;
@@ -224,37 +225,39 @@ fn glint(t: f32) -> f32 {
 /// What the compositor made on one device.
 struct Gpu {
     key: DeviceKey,
-    layout: wgpu::BindGroupLayout,
-    pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    module: wgpu::ShaderModule,
-    pipeline_layout: wgpu::PipelineLayout,
+    layout: gpu::BindGroupLayout,
+    pipelines: Vec<(gpu::TextureFormat, gpu::RenderPipeline)>,
+    module: gpu::ShaderModule,
+    pipeline_layout: gpu::PipelineLayout,
     /// One `STRIDE` per ring a frame draws, and its binding.
-    buffer: Option<(u64, wgpu::Buffer, wgpu::BindGroup)>,
+    buffer: Option<(u64, gpu::Buffer, gpu::BindGroup)>,
 }
 
 impl Gpu {
-    fn new(device: &wgpu::Device, key: DeviceKey) -> Gpu {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    fn new(device: &gpu::Device, key: DeviceKey) -> Gpu {
+        // As a theme's textures do (`texture.rs`): Rune compiles no other shader than its own unasked.
+        gpu::register_wgsl_compiler();
+        let layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
             label: Some("metal ring"),
-            entries: &[wgpu::BindGroupLayoutEntry {
+            entries: &[gpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
+                visibility: gpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: gpu::BindingType::Buffer {
+                    ty: gpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
-                    min_binding_size: wgpu::BufferSize::new(SIZE),
+                    min_binding_size: gpu::BufferSize::new(SIZE),
                 },
                 count: None,
             }],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let pipeline_layout = device.create_pipeline_layout(&gpu::PipelineLayoutDescriptor {
             label: Some("metal ring"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.create_shader_module(gpu::ShaderModuleDescriptor {
             label: Some("metal ring"),
-            source: wgpu::ShaderSource::Wgsl(format!("{CLIP_WGSL}\n{SHADER}").into()),
+            source: gpu::ShaderSource::Wgsl(format!("{CLIP_WGSL}\n{SHADER}").into()),
         });
         Gpu {
             key,
@@ -267,7 +270,7 @@ impl Gpu {
     }
 
     /// Room for `rings` draws this frame.
-    fn reserve(&mut self, device: &wgpu::Device, rings: u64) {
+    fn reserve(&mut self, device: &gpu::Device, rings: u64) {
         if self
             .buffer
             .as_ref()
@@ -276,54 +279,54 @@ impl Gpu {
             return;
         }
         let room = rings.next_power_of_two().max(4);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = device.create_buffer(&gpu::BufferDescriptor {
             label: Some("metal ring"),
             size: room * STRIDE,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = device.create_bind_group(&gpu::BindGroupDescriptor {
             label: Some("metal ring"),
             layout: &self.layout,
-            entries: &[wgpu::BindGroupEntry {
+            entries: &[gpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                resource: gpu::BindingResource::Buffer(gpu::BufferBinding {
                     buffer: &buffer,
                     offset: 0,
-                    size: wgpu::BufferSize::new(SIZE),
+                    size: gpu::BufferSize::new(SIZE),
                 }),
             }],
         });
         self.buffer = Some((room, buffer, group));
     }
 
-    fn pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> usize {
+    fn pipeline(&mut self, device: &gpu::Device, format: gpu::TextureFormat) -> usize {
         if let Some(at) = self.pipelines.iter().position(|(f, _)| *f == format) {
             return at;
         }
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline = device.create_render_pipeline(&gpu::RenderPipelineDescriptor {
             label: Some("metal ring"),
             layout: Some(&self.pipeline_layout),
-            vertex: wgpu::VertexState {
+            vertex: gpu::VertexState {
                 module: &self.module,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
+            primitive: gpu::PrimitiveState {
+                topology: gpu::PrimitiveTopology::TriangleStrip,
                 ..Default::default()
             },
             depth_stencil: None,
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            fragment: Some(gpu::FragmentState {
                 module: &self.module,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
+                targets: &[Some(gpu::ColorTargetState {
                     format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    blend: Some(gpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: gpu::ColorWrites::ALL,
                 })],
             }),
             multiview_mask: None,
@@ -390,6 +393,12 @@ fn phase(from: f32, clock: f64) -> f32 {
 }
 
 impl Compositor<crate::Tree> for Metal {
+    /// Rune lost the device, or let it go: what was made on it is no use on the next one.
+    fn release_gpu(&mut self) {
+        self.gpu = None;
+        self.textures = Textures::default();
+    }
+
     fn render(&mut self, f: &mut Frame<'_, crate::Tree>) {
         let rings =
             f.rt.instances
@@ -434,7 +443,7 @@ impl Compositor<crate::Tree> for Metal {
             let (reduced, clock) = (f.rt.reduced_motion, f.rt.clock);
             let mut next = 0u64;
             let textures = &mut self.textures;
-            let mut draw_ring = |pass: &mut wgpu::RenderPass<'_>, site: &EffectSite<'_>| {
+            let mut draw_ring = |pass: &mut gpu::RenderPass<'_>, site: &EffectSite<'_>| {
                 if site.mark == TEXTURE {
                     return textures.draw(device, queue, pass, site);
                 }
@@ -511,7 +520,7 @@ impl Compositor<crate::Tree> for Metal {
                 let captured = self.capture_frame(f, rings, clear);
                 let bgra = matches!(
                     f.format,
-                    wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+                    gpu::TextureFormat::Bgra8Unorm | gpu::TextureFormat::Bgra8UnormSrgb
                 );
                 for (ctx, done) in waiters {
                     match &captured {
@@ -549,24 +558,24 @@ impl Metal {
         if w == 0 || h == 0 {
             return None;
         }
-        let texture = f.device.create_texture(&wgpu::TextureDescriptor {
+        let texture = f.device.create_texture(&gpu::TextureDescriptor {
             label: Some("handoff capture"),
-            size: wgpu::Extent3d {
+            size: gpu::Extent3d {
                 width: w,
                 height: h,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+            dimension: gpu::TextureDimension::D2,
             format: f.format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: gpu::TextureUsages::RENDER_ATTACHMENT | gpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let view = texture.create_view(&gpu::TextureViewDescriptor::default());
         let mut encoder = f
             .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            .create_command_encoder(&gpu::CommandEncoderDescriptor {
                 label: Some("handoff capture"),
             });
         if rings == 0 {
@@ -598,31 +607,31 @@ impl Metal {
             );
         }
         let row_bytes = w.checked_mul(4)?;
-        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let align = gpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let padded = row_bytes.div_ceil(align) * align;
         let total = u64::from(padded).checked_mul(u64::from(h))?;
-        let staging = f.device.create_buffer(&wgpu::BufferDescriptor {
+        let staging = f.device.create_buffer(&gpu::BufferDescriptor {
             label: Some("handoff staging"),
             size: total,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            usage: gpu::BufferUsages::COPY_DST | gpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
+            gpu::TexelCopyTextureInfo {
                 texture: &texture,
                 mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
+                origin: gpu::Origin3d::ZERO,
+                aspect: gpu::TextureAspect::All,
             },
-            wgpu::TexelCopyBufferInfo {
+            gpu::TexelCopyBufferInfo {
                 buffer: &staging,
-                layout: wgpu::TexelCopyBufferLayout {
+                layout: gpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(padded),
                     rows_per_image: Some(h),
                 },
             },
-            wgpu::Extent3d {
+            gpu::Extent3d {
                 width: w,
                 height: h,
                 depth_or_array_layers: 1,
@@ -631,10 +640,10 @@ impl Metal {
         f.queue.submit(Some(encoder.finish()));
         let slice = staging.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |res| {
+        slice.map_async(gpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        let _ = f.device.poll(wgpu::PollType::wait_indefinitely());
+        let _ = f.device.poll(gpu::PollType::wait_indefinitely());
         rx.recv().ok()?.ok()?;
         let mapped = slice.get_mapped_range().ok()?;
         let mut pixels = Vec::with_capacity((row_bytes as usize) * (h as usize));
@@ -672,10 +681,10 @@ mod tests {
     #[test]
     fn the_ring_and_welcome_shader_is_valid_wgsl() {
         let source = format!("{}\n{}", super::CLIP_WGSL, super::SHADER);
-        let module = wgpu::naga::front::wgsl::parse_str(&source).expect("the ring's WGSL parses");
-        wgpu::naga::valid::Validator::new(
-            wgpu::naga::valid::ValidationFlags::all(),
-            wgpu::naga::valid::Capabilities::empty(),
+        let module = naga::front::wgsl::parse_str(&source).expect("the ring's WGSL parses");
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
         )
         .validate(&module)
         .expect("the ring's WGSL validates");

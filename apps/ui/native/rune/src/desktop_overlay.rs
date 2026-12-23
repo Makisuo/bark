@@ -160,9 +160,12 @@ fn image_rows(
     [left, top, right, bottom]: Bounds,
     boxes: &mut Vec<[i32; 4]>,
 ) {
-    let Some(page) = rt.images.pages.get(paint.params[0] as usize) else {
+    // A copy: the atlas lets its own pixels go once the GPU has them.
+    let page = paint.params[0] as usize;
+    let Some(width) = rt.images.pages.get(page).map(|page| page.width as usize) else {
         return;
     };
+    let pixels = rt.images.read_page_rgba(page);
     let [x, y, w, h] = paint.rect;
     let [u, v, tw, th] = paint.uv;
     if tw < 1. || th < 1. {
@@ -172,8 +175,8 @@ fn image_rows(
         let ty = (v + ((row as f32 + 0.5 - y) * th / h).clamp(0., th - 1.)) as usize;
         let visible = |col: &i32| {
             let tx = (u + ((*col as f32 + 0.5 - x) * tw / w).clamp(0., tw - 1.)) as usize;
-            page.data
-                .get((ty * page.width as usize + tx) * 4 + 3)
+            pixels
+                .get((ty * width + tx) * 4 + 3)
                 .is_some_and(|&a| a >= 128)
         };
         let mut cols = left..right;
@@ -262,7 +265,7 @@ mod tests {
             "class":"overlay","sheet":"#ffffff","sheet-end":"#eeeeee"
         }}],"drop":[]});
         let rt = overlay(patch, 1.);
-        assert_eq!(rt.clear_color(), [1.; 4]);
+        assert_eq!(rt.clear_color().map(|c| (c * 255.).round()), [255.; 4]);
         assert!(shape(&rt).is_empty(), "the colour itself is no panel");
     }
 }

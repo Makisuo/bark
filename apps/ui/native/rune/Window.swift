@@ -227,9 +227,16 @@ public func acquireUnderlay(
   return Unmanaged.passRetained(texture as AnyObject).toOpaque()
 }
 
-@_cdecl("bark_underlay_encoded")
-public func underlayEncoded(_ id: Int32, _ buffer: UnsafeRawPointer) {
-  panelGlass(id)?.encoded = Unmanaged<AnyObject>.fromOpaque(buffer).takeUnretainedValue() as? MTLCommandBuffer
+@_cdecl("bark_underlay_fence")
+public func underlayFence(
+  _ id: Int32, _ device: UnsafeRawPointer, _ value: UnsafeMutablePointer<UInt64>
+) -> UnsafeRawPointer? {
+  let transaction = id != 0 && surfaces[Int(id)]?.presentsWithTransaction == true
+  guard let gpu = Unmanaged<AnyObject>.fromOpaque(device).takeUnretainedValue() as? MTLDevice,
+    let fence = panelGlass(id)?.nextFence(device: gpu, transaction: transaction)
+  else { return nil }
+  value.pointee = fence.value
+  return UnsafeRawPointer(Unmanaged.passUnretained(fence.event as AnyObject).toOpaque())
 }
 
 // Rune reports its presented rect in points, including the scale and offset during a transition.

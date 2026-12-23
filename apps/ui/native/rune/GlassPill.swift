@@ -99,7 +99,9 @@ final class PanelGlass {
   }
 
   private var underlays: [UInt64: Underlay] = [:]
-  var encoded: MTLCommandBuffer?
+  private var event: MTLSharedEvent?
+  /// What `event` reaches when the GPU has drawn the latest underlays. Nil when nothing need wait.
+  private var fence: UInt64?
   private var views: [UInt64: NSView] = [:]
 
   func acquire(key: UInt64, device: MTLDevice, size: CGSize, srgb: Bool) -> MTLTexture? {
@@ -114,6 +116,19 @@ final class PanelGlass {
     underlays[key] = view
     return texture
   }
+  /// The event the frame being encoded signals when it is drawn, or nil when Rune presents it in a
+  /// transaction: that waits for scheduling by itself.
+  func nextFence(device: MTLDevice, transaction: Bool) -> (event: MTLSharedEvent, value: UInt64)? {
+    fence = nil
+    if transaction { return nil }
+    if event?.device !== device { event = device.makeSharedEvent() }
+    guard let event else { return nil }
+    let value = max(event.signaledValue, issued) + 1
+    issued = value
+    fence = value
+    return (event, value)
+  }
+  private var issued: UInt64 = 0
   var visible: Bool { !views.isEmpty }
 
   func show(
@@ -135,7 +150,7 @@ final class PanelGlass {
       // Each submenu goes above its parent, below the shared Metal canvas.
       let front = parent.subviews.last { $0 is Backing }
       parent.addSubview(glass, positioned: front == nil ? .below : .above, relativeTo: front)
-      // Between the window's vibrancy (-1) and winit's Metal layer (0).
+      // Between the window's vibrancy (-1) and Rune's Metal layer (0).
       if shell { glass.layer?.zPosition = -0.5 }
       views[key] = glass
     }
@@ -145,11 +160,10 @@ final class PanelGlass {
         parent.addSubview(view, positioned: .below, relativeTo: glass)
         if shell { view.layer?.zPosition = -0.75 }
       }
-      // Rune has submitted both passes. As with the main drawable, wait only
-      // for scheduling, then include this presentation in the same transaction.
-      encoded?.waitUntilScheduled()
-      encoded = nil
-      drawable.present()
+      // Rune has submitted both passes: include this presentation in the same transaction. A frame
+      // the GPU never finishes keeps the picture before it, and the main thread moving.
+      let drawn = fence.map { event?.wait(untilSignaledValue: $0, timeoutMS: 100) ?? false } ?? true
+      if drawn { drawable.present() }
       view.next = nil
     } else {
       underlays.removeValue(forKey: key)?.removeFromSuperview()

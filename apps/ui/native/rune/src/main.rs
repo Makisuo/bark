@@ -58,7 +58,7 @@ use layout::{DrawEnv, FAMILIES, Glyph, SMOOTHING, view};
 use raw_window_handle::RawWindowHandle;
 use rune::ImageCache;
 use rune::Live;
-use rune::{App, AppSpec, Chrome, WindowOptions};
+use rune::{App, AppSpec, Chrome};
 use rustc_hash::FxHashMap as HashMap;
 use std::cell::RefCell;
 #[cfg(target_os = "macos")]
@@ -330,10 +330,7 @@ fn main() {
         .args(args)
         // A clear window, so a theme drawn under full strength (`windowOpacity`) lets the
         // desktop through, blurred by the vibrancy `Window.swift` puts behind Rune's layer.
-        .window_options(WindowOptions {
-            transparent: cfg!(target_os = "macos"),
-            ..WindowOptions::default()
-        });
+        .transparent(cfg!(target_os = "macos"));
     // Where it was last time, in place of the size above.
     #[cfg(target_os = "windows")]
     let app = desktop::reopen(app);
