@@ -336,7 +336,7 @@ index 9bd6493..e021f3a 100644
  class InfiniteTabsFreezingDisabledTest : public InfiniteTabsFreezingTestBase {
   protected:
    InfiniteTabsFreezingDisabledTest() {
-@@ -2423,6 +2480,166 @@ class InfiniteTabsFreezingOnMemoryPressureInvertedLowRamUnfreezeThresholdTest
+@@ -2423,6 +2480,172 @@ class InfiniteTabsFreezingOnMemoryPressureInvertedLowRamUnfreezeThresholdTest
  
  }  // namespace
  
@@ -480,6 +480,12 @@ index 9bd6493..e021f3a 100644
 +  ExpectConnectedCannotFreezeReasons(
 +      page_node(), FreezingType::kInfiniteTabs,
 +      ::testing::Contains(CannotFreezeReason::kHeldByEmbedder));
++
++  // It freezes as the other page goes, which was all that held it.
++  EXPECT_CALL(*freezer(), MaybeFreezePageNode(page_node()));
++  opened_frame.reset();
++  opened.reset();
++  VerifyFreezerExpectations();
 +}
 +
 +// Without Bark's feature the policy is Chromium's.
