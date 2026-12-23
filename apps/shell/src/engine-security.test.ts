@@ -200,6 +200,45 @@ describe("an engine on another branch", () => {
 		// Main's own revert, picked into the branch, names main's commit and not the branch's pick of it.
 		const picked = quoting("e", '[M159] Revert "Fix it"', `This reverts commit ${"b".repeat(40)}.`)
 		expect(engine(picked + pick)).toEqual(["missing"])
+		// The subject may say where it goes first, and the revert may be quoted with the rest of its message.
+		const merge = quoting(
+			"e",
+			'Merge to M159: Revert "Fix it"',
+			`> This reverts commit ${"b".repeat(40)}.`,
+		)
+		expect(engine(merge + pick)).toEqual(["missing"])
+	})
+
+	it("lacks a merged fix the branch reverted under the post's bug, until it is relanded", () => {
+		const on159 = (sha: string, body: string) =>
+			commit(sha.repeat(40), "2026-11-18T14:58:27-08:00", `${body}\n\nBug: 111\n${BRANCHED}\n`)
+		const position = "Cr-Original-Commit-Position: refs/heads/main@{#1750000}"
+		const pick = on159("c", `[M159] Fix it\n\n${position}`)
+		const quoted = `Original change's description:\n> Fix it\n> ${position}`
+		const revert = on159(
+			"d",
+			`Revert "[M159] Fix it"\n\nThis reverts commit ${"c".repeat(40)}.\n\n${quoted}`,
+		)
+		const again = on159(
+			"e",
+			`Reland "[M159] Fix it"\n\nThis reverts commit ${"d".repeat(40)}.\n\n${quoted}`,
+		)
+		const engine = (log: string) => statuses(landedAt(1750000, { "159.0.8154.13": log }), BETA)
+		expect(engine(pick)).toEqual(["in the engine"])
+		expect(engine(revert + pick)).toEqual(["missing"])
+		expect(engine(again + revert + pick)).toEqual(["in the engine"])
+	})
+
+	it("takes a reland for its own landing on main, not for the first one it quotes", () => {
+		const relanded = landedAt(0, {
+			"158.0.8127.89": commit(
+				"a".repeat(40),
+				"2026-11-21T19:00:00-08:00",
+				'Reland "Fix it"\n\n> Fix it\n> Cr-Commit-Position: refs/heads/main@{#1739000}\n\nBug: 111\n' +
+					"Cr-Original-Commit-Position: refs/heads/main@{#1750000}\n",
+			),
+		})
+		expect(statuses(relanded, BETA)).toEqual(["missing"])
 	})
 
 	/** Bug 111 fixed in a 158 post by a commit for each of `positions`; the engine's log merges `merged`. */

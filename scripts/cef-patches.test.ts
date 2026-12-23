@@ -408,10 +408,12 @@ done
 						},
 					})
 
-				const forced = build("--force-update")
-				expect(forced.status).toBe(2)
-				expect(forced.stderr).toContain("--force-update undoes cef-fit-a.patch")
-				expect(existsSync(logFile)).toBe(false)
+				for (const flag of ["--force-update", "--force-clean", "--force-patch-update"]) {
+					const forced = build(flag)
+					expect(forced.status).toBe(2)
+					expect(forced.stderr).toContain(`${flag} undoes cef-fit-a.patch`)
+					expect(existsSync(logFile)).toBe(false)
+				}
 
 				for (const _again of [1, 2]) {
 					const built = build()

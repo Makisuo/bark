@@ -5,8 +5,8 @@
 #
 #   scripts/build-cef.sh [automate-git flags…]
 #
-# For Apple Silicon, the only Mac Bark is for. Flags go to CEF's automate-git.py: --force-update after a
-# sync that was cut short, say.
+# For Apple Silicon, the only Mac Bark is for. Flags go to CEF's automate-git.py. A build that was cut short goes
+# on where it stopped; after a sync that was cut short, move $BARK_CEF_ROOT/cef/chromium away first.
 #
 # BARK_CEF_ROOT (default ~/Developer/bark-chromium) holds depot_tools and the checkout: about 120 GB. The minimal distribution lands in $BARK_CEF_ROOT/cef/chromium/src/cef/binary_distrib.
 # `chromiumCheckout` in chromium/cef-build.json is the Chromium tag to build on, when it is newer than the one
@@ -27,7 +27,8 @@
 # A `cef-fit-*` patch of `cef-series` goes on first, to CEF's own checkout ($BARK_CEF_ROOT/cef/cef), before
 # automate-git copies it into Chromium's: it moves CEF's own patches to `chromiumCheckout` where they do not
 # fit it, and names that Chromium as the one CEF is for, so automate-git leaves its patches as they are.
-# --force-update and --force-clean would put CEF's own back, so with such a patch they are refused.
+# --force-update and --force-clean would put CEF's own back, and --force-patch-update would take Bark's changes
+# out of the files CEF patches too, so with such a patch they are refused.
 #
 # Codecs: proprietary_codecs + ffmpeg_branding=Chrome add H.264 and AAC. FFmpeg is linked into the
 # framework, as in Chrome: is_component_ffmpeg (a separate libffmpeg.dylib) breaks CEF's build, whose V8
@@ -195,7 +196,7 @@ apply_patches() {
 CEF_DIR=$ROOT/cef/cef
 if (( ${#CEF_FIT_PATCHES} > 0 )); then
 	for flag in "${SYNC_FLAGS[@]}"; do
-		if [[ $flag == --force-update || $flag == --force-clean ]]; then
+		if [[ $flag == (--force-update|--force-clean|--force-patch-update) ]]; then
 			echo "scripts/build-cef.sh: $flag undoes ${CEF_FIT_PATCHES[*]}: move $ROOT/cef/chromium away to sync afresh" >&2
 			exit 2
 		fi

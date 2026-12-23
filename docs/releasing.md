@@ -98,8 +98,7 @@ stable anyway. A fix is in the engine when the post's build is on the engine's b
 when the post's build is on another branch, when every main revision of its commits there (a fix can take
 several, or be reverted and landed again) either landed before the engine's branch left main or was merged into
 the engine's tag; a fix with no main revision counts when a commit of the engine's tag names its bug. A merge
-counts by the main revision it was cherry-picked from, whatever bug it names, until the branch reverts it (a merge that names the post's own bug counts even when it
-was reverted since: read the branch's log when a revert names a Critical or High bug). A patch in
+counts by the main revision it was cherry-picked from, whatever bug it names, until the branch reverts it. A patch in
 `chromium/patches/series` counts too when it carries Chromium's commit
 with its `Bug:` line kept in the header. A fix outside `chromium/src` (V8, Skia, ANGLE, Dawn) is counted when
 the engine was tagged after the post, and is "not verifiable" before then. It compares fixes, not version
