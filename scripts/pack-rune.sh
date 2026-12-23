@@ -113,6 +113,8 @@ mkdir -p $ROOT/release
 
 # --- Build ---------------------------------------------------------------------------------------
 step "Building $VERSION for $ARCH"
+# What ships is the published framework, never a local one being tried (apps/shell/scripts/rune.ts).
+unset BARK_CEF_FRAMEWORK
 (cd apps/shell && bun run build >/dev/null)
 DIST=apps/shell/dist/rune
 RUNE=$DIST/release/bark-rune
@@ -122,13 +124,12 @@ for helper in widget haptics; do lipo $DIST/$helper -verify_arch $MACHO_ARCH; do
 cargo build --locked --release --quiet --manifest-path apps/shell/native/chromium/helper/Cargo.toml \
 	--target $TRIPLE --target-dir $DIST
 CHROMIUM_HELPER=$DIST/$TRIPLE/release/bark-chromium-helper
-# The framework the shell's build linked bark-rune against: Frameworks/ in dist/rune points at it.
+# The framework to pack, which the shell's build chose and checked (scripts/fetch-cef.sh) and Frameworks/ in
+# dist/rune points at: Bark's build of it, with the codecs and Bark's patches (chromium/cef-build.json), or the
+# stock one, with a warning, when there is none. bark-rune finds what the patches add at run time.
 CEF_FRAMEWORK="$DIST/Frameworks/Chromium Embedded Framework.framework"
 [[ -d $CEF_FRAMEWORK ]] || { echo "the shell's build left no Chromium Embedded Framework (is BARK_CHROMIUM=0 set?)" >&2; exit 1; }
 CEF_FRAMEWORK=${CEF_FRAMEWORK:A}
-# Bark's build of it, with the codecs and Bark's patches, in its place (chromium/cef-build.json), or this
-# one, with a warning, when there is none. bark-rune finds what the patches add at run time.
-CEF_FRAMEWORK=$(scripts/fetch-cef.sh $CEF_FRAMEWORK)
 # The USB security key helper's PIN prompt (apps/shell/src/engine/webauthn/host.ts).
 cargo build --locked --release --quiet --manifest-path apps/shell/native/security-key/Cargo.toml \
 	--target $TRIPLE --target-dir apps/shell/dist/keys
