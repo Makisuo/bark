@@ -173,6 +173,22 @@ it("keeps a peek open on reentry and closes only after the pointer stays away", 
 		}),
 	))
 
+it("keeps a peek open while the pointer is over its card", () =>
+	runPlay(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mountOverlay
+			yield* shell.state(peek)
+			const card = HtmlLocator.role("group", { name: "Recent downloads" })
+			yield* play.fire(button("Downloads"), "pointerleave")
+			yield* play.fire(card, "pointerenter")
+			yield* TestClock.adjust(1000)
+			expect(shell.sent).toEqual([])
+			yield* play.fire(card, "pointerleave")
+			yield* TestClock.adjust(220)
+			expect(shell.sent).toEqual([{ _tag: "CloseOverlay" }])
+		}),
+	))
+
 it("keeps an expanded bucket at its anchor past the peek's pending close", () =>
 	runPlay(
 		Effect.gen(function* () {

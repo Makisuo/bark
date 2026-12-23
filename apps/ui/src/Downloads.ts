@@ -30,7 +30,7 @@ import { detailOf, kindOf } from "./download-text.ts"
 import { closeOverlay, DOWNLOADS_EXIT_MS, finishExit, WaitForExit, waitForExit } from "./overlay-exit.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
-import { DownloadEntry, DownloadsBucket } from "./tessera/extensions.ts"
+import { DownloadEntry, DownloadsBucket, DownloadsPeek } from "./tessera/extensions.ts"
 
 /** How many the peek shows; the big view shows them all. */
 const PEEK_COUNT = 5
@@ -284,7 +284,17 @@ const DownloadsNoDeps = DownloadsDef.make({
 			.width(open.expanded ? "regular" : "auto")
 			.title("Downloads")
 			.on("dismiss", () => DownloadsMessage.PressedOutside())
-			.children(...(peek ? Peek(h, browser, model.now) : Big(h, browser, model.now)))
+			.children(
+				...(peek
+					? [
+							h
+								.extension(DownloadsPeek, {})
+								.on("enter", () => DownloadsMessage.EnteredCard())
+								.on("leave", () => DownloadsMessage.LeftCard())
+								.children(...Peek(h, browser, model.now)),
+						]
+					: Big(h, browser, model.now)),
+			)
 		return open.anchor === null
 			? base
 			: base.anchor(
