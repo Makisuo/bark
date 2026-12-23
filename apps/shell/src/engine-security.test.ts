@@ -227,6 +227,29 @@ describe("an engine on another branch", () => {
 		expect(engine(pick)).toEqual(["in the engine"])
 		expect(engine(revert + pick)).toEqual(["missing"])
 		expect(engine(again + revert + pick)).toEqual(["in the engine"])
+		// A third time over, however it is written, takes it out again.
+		for (const subject of ['Revert "Revert "Revert "[M159] Fix it"""', 'Revert^3 "[M159] Fix it"']) {
+			const third = on159("f", `${subject}\n\nThis reverts commit ${"e".repeat(40)}.\n\n${quoted}`)
+			expect(engine(third + again + revert + pick)).toEqual(["missing"])
+		}
+		// A revert that does not say what it takes out is held to have taken the fix.
+		expect(engine(on159("d", 'Revert "[M159] Fix it"') + pick)).toEqual(["missing"])
+	})
+
+	// As Chromium 160's branch took out main's #1750348, of bug 513824372.
+	it("lacks a fix from before the branch that the branch itself reverted", () => {
+		const revert = (position: number) =>
+			commit(
+				"d".repeat(40),
+				"2026-11-18T14:58:27-08:00",
+				`[M159] Revert "Fix it"\n\nOriginal change's description:\n> Revert "Fix it"\n>\n` +
+					`> This reverts commit ${"b".repeat(40)}.\n>\n> > Fix it\n> > Cr-Commit-Position: refs/heads/main@{#${position}}\n` +
+					`>\n> Cr-Commit-Position: refs/heads/main@{#1760000}\n\n` +
+					`(cherry picked from commit ${"e".repeat(40)})\n\nBug: 111\n${BRANCHED}\n`,
+			)
+		const engine = (log: string) => statuses(landedAt(1739000, { "159.0.8154.13": log }), BETA)
+		expect(engine(revert(1739001))).toEqual(["in the engine"])
+		expect(engine(revert(1739000))).toEqual(["missing"])
 	})
 
 	it("takes a reland for its own landing on main, not for the first one it quotes", () => {
