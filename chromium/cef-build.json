@@ -1,6 +1,6 @@
 {
 	"cef": "160.1.0",
-	"chromium": "158.0.8127.108",
+	"chromium": "160.0.8195.82",
 	"chromiumCheckout": "160.0.8195.82",
 	"cefBranch": "8195",
 	"cefCommit": "2ac1e63c992fa2987abb5eb247cd9a2c794cd526",
@@ -10,8 +10,8 @@
 		"apiHash": "ef54ab815fa59ca460eb89037ac5fbab8c2f6299"
 	},
 	"tag": "cef-160.1.0-bark.1",
-	"patchesSha256": "ccd7faea64ba8238fef0461c26716bd49701045312ed2ec1ceed1aa8624f6a0d",
+	"patchesSha256": "7e56b7869858af1c4eed2b3255c2c7d7128f3aeb8f0a900465349a89481b6abf",
 	"arm64": {
-		"sha256": "772111fc515ba88965c66db7692bf9b12123daa6ee33b20dac43a6075fa1b0c6"
+		"sha256": "c6df73913a9623c55d2ffa011570fca4bfaa8d931fbc081e87c6714615fe2f2c"
 	}
 }
