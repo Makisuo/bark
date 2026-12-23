@@ -1,6 +1,6 @@
 //! What assistive technology is told about each part. The host works out the role, name and
 //! states the DOM and ARIA give a part on the web (`Semantics.ts`) and sends them as attributes.
-//! This hands them to Rune, whose AccessKit tree is what VoiceOver reads.
+//! This hands them to Rune, whose accessibility tree is what VoiceOver reads.
 use super::contract::cls;
 use super::contract::rows as forms;
 use super::{HashMap, Id, Item, fields, rows};
@@ -492,7 +492,7 @@ mod tests {
         rt.frame(1. / 60.);
         let read = |rt: &mut Runtime<Tree>| {
             let mut lines = Vec::new();
-            outline(&said(&rt), &mut lines);
+            outline(&said(rt), &mut lines);
             lines
         };
         assert_eq!(read(&mut rt), ["button name=Close"]);

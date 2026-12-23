@@ -179,7 +179,7 @@ describe.runIf(process.platform === "darwin")("the update's installer", () => {
 			expect(existsSync(off.dir)).toBe(false)
 		}, 60_000)
 
-		// winit closes every window as the app quits, the update's own among them, which crashed the old Bark
+		// Rune closes every window as the app quits, the update's own among them, which crashed the old Bark
 		// in the middle of the restart. A window released twice is a message to a zombie.
 		it("quits with the update's status on the window", () => {
 			const check = compiled("ProgressCheck")

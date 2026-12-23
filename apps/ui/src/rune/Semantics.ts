@@ -1,7 +1,7 @@
 /**
  * What assistive technology is told about one part. The web renderer gets this from the DOM and the
  * ARIA attributes the components set. Rune has neither, so the host works out the same role, name
- * and states here and sends them with the part, for the native side to hand to AccessKit.
+ * and states here and sends them with the part, for the native side to hand to Rune.
  */
 
 import { numberRow } from "./Wire.ts"

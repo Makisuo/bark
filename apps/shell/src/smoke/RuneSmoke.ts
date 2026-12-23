@@ -769,7 +769,7 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			now.modal(surface)
 			now.part(surface, field, { role: "AXTextField", name: "Search or enter URL" })
 			// The field keeps the keyboard. While it highlights a row it names that row as its active
-			// descendant, and AccessKit then says the row is focused, as a browser does for a combobox, so
+			// descendant, and Rune then says the row is focused, as a browser does for a combobox, so
 			// that a reader speaks each row the arrow keys reach.
 			const focused = now.of(surface).find((each) => each.id === now.focused?.id)
 			if (focused?.id !== String(field) && !(focused?.role === "AXStaticText" && focused.selected))

@@ -638,7 +638,7 @@ fn control(rt: &mut rune::Runtime<Tree>, op: &str, data: &str) {
     rt.update(|tree, tx| tree.control(tx, op, data));
 }
 
-// Steps a surface that got no drawable (its window covered, or the screen locked: wgpu hands none
+// Steps a surface that got no drawable (its window covered, or the screen locked: Rune hands none
 // out then) while keys wait for a move of the keyboard. Rune lays out and moves the keyboard without
 // drawing, so they go where it went: released on a frame that moved nothing, Escape in a palette
 // just opened went to the document instead of its field, and the palette stayed open. Says whether

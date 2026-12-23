@@ -14,7 +14,7 @@ enum PointerRoute: Equatable {
   case leave
 }
 
-/// Rune's view (winit's) hears the pointer move only as the first responder of the key window: AppKit
+/// Rune's view hears the pointer move only as the first responder of the key window: AppKit
 /// sends a mouse-moved event to whichever view holds the keyboard, and only in the key window. A page or
 /// a surface has the keyboard whenever it was clicked or focused, and another window is key whenever an
 /// extension's popup, a panel or another app is in front: from then on nothing Rune draws followed the
@@ -76,7 +76,7 @@ final class PointerRelay: NSResponder {
     }
   }
 
-  // The pointer left the window. winit's own tracking rectangle says so only in the key window.
+  // The pointer left the window. Rune's own tracking rectangle says so only in the key window.
   override func mouseExited(with event: NSEvent) {
     guard let shell, let window = shell.window, event.window === window else { return }
     leave(event)

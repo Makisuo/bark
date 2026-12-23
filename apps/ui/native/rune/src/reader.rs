@@ -1,5 +1,5 @@
-//! A surface's parts for assistive technology. Rune gives its own window an AccessKit adapter,
-//! which takes over the accessibility methods of winit's view. A surface is a view of Bark's
+//! A surface's parts for assistive technology. Rune gives its own window an adapter (`rune_a11y`),
+//! which answers the accessibility methods of its view. A surface is a view of Bark's
 //! with a runtime and no Rune window, so Rune gives it none and VoiceOver saw nothing in it: no
 //! palette, no Settings, no menu. Here a surface gets the same adapter, fed the tree its runtime
 //! builds from the same parts (`a11y.rs`), and `SurfaceView` answers AppKit from it
@@ -96,7 +96,7 @@ pub unsafe extern "C" fn read(id: i32, ask: i32, view: *mut c_void, x: f64, y: f
 }
 
 /// Runs `requests` through the handlers a press or a key reaches, in the frame that follows.
-/// AccessKit names a part by its node and Rune takes an action by the part's key.
+/// The tree names a part by its node and Rune takes an action by the part's key.
 fn run(rt: &mut Runtime<Tree>, requests: Vec<ActionRequest>) {
     if requests.is_empty() {
         return;

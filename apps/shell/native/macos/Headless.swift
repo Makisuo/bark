@@ -26,7 +26,7 @@ public let smokeRun = ProcessInfo.processInfo.environment["BARK_TRIAL_SMOKE"] ==
 public func installHeadless() {
   guard headless else { return }
   let app: AnyClass = NSApplication.self
-  // Every activation, whoever asks for it: winit at launch, a window shown, Chromium, an alert.
+  // Every activation, whoever asks for it: Rune at launch, a window shown, Chromium, an alert.
   swap(app, #selector(NSApplication.activate(ignoringOtherApps:)), to: { _, _ in } as ActivateWith)
   // `activate()`, from macOS 14.
   swap(app, NSSelectorFromString("activate"), to: { _ in } as Activate)

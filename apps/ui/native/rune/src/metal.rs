@@ -690,6 +690,15 @@ mod tests {
         .expect("the ring's WGSL validates");
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_graphics_card_builds_the_ring_and_welcome_shader() {
+        // Rune's own compiler takes it from here, and panics on a built-in it does not know.
+        let on = rune::render::Gpu::headless();
+        let mut gpu = super::Gpu::new(&on.device, super::DeviceKey::next());
+        assert_eq!(gpu.pipeline(&on.device, rune::render::OFFSCREEN_FORMAT_LINEAR), 0);
+    }
+
     #[test]
     fn a_turning_ring_wakes_its_window_at_its_pace_and_lets_it_rest_between() {
         let mut rt = ringed();

@@ -533,7 +533,7 @@ final class SurfaceView: NSView {
   override func rightMouseUp(with event: NSEvent) { pointer(.rightUp, event) }
 
   // Both axes, in points from a trackpad and in lines from a notched wheel, with where the
-  // gesture is, as winit reads a scroll for Rune's own window: a fling's momentum begins and
+  // gesture is, as Rune reads a scroll for its own window: a fling's momentum begins and
   // ends like the fingers do, so a horizontal scroller keeps its axis and the edges give.
   override func scrollWheel(with event: NSEvent) {
     guard !closed else { return }

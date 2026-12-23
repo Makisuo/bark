@@ -83,7 +83,9 @@ required-features = ["windows-bootstrap"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # The browser's own text and image calls, which Rune leaves out unless asked.
-rune = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a", default-features = false, features = ["web-browser"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "6e57ad774e94b3409cd24ba138678b43e7e9ff5a", default-features = false, features = [
+	"web-browser",
+] }
 wasm-bindgen = "=0.2.130"
 js-sys = "0.3"
 

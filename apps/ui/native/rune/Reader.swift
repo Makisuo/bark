@@ -3,10 +3,11 @@ import AppKit
 
 // A screen reader's way to what AppKit stacks over Rune's window view.
 //
-// Rune's view answers for its own tree alone: AccessKit replaces its `accessibilityChildren` and
-// its hit test, and neither looks at a subview. So a page (an engine view) and a surface (an
-// overlay, a Little Arc's toolbar or a mod's window, each drawn by a Rune runtime of its own)
-// were in the window for the eye and the pointer, and not for VoiceOver.
+// Rune's view answers for its own tree, then lists whatever AppKit finds in its subviews, and its
+// hit test looks at no subview. It cannot know that a sheet hides what is under it, or which of
+// its subviews are only drawn. So a page (an engine view) and a surface (an overlay, a Little
+// Arc's toolbar or a mod's window, each drawn by a Rune runtime of its own) would not be in the
+// window for VoiceOver as they are for the eye and the pointer.
 //
 // A surface answers AppKit from the tree Rust keeps of it (`reader.rs`), and `WindowTree` puts
 // its parts, and each page, among the window's.
@@ -47,24 +48,27 @@ enum WindowTree {
   /// `shell` is Rune's view, `stack` the view that holds the pages and surfaces over it.
   static func install(shell: NSView, stack: NSView, toast: NSView) {
     guard self.shell == nil else { return }
-    // The class AccessKit made for the view, under those Rune and key-value observing put over
-    // it since (for the traffic lights, for drops), none of which answers for accessibility.
-    var type: AnyClass? = object_getClass(shell)
-    while let name = type.map({ NSStringFromClass($0) }), !name.hasPrefix("AccessKitSubclassOf") {
-      type = class_getSuperclass(type)
-    }
-    // Without AccessKit the view answers as any view does, subviews included.
-    guard let type else { return }
+    let children = #selector(NSView.accessibilityChildren)
+    // Rune's class for the view, under any that key-value observing put over it since: the one
+    // whose answer is its own. A view that answers as every view does has no tree to add to.
+    guard let type = answering(children, for: shell) else { return }
     (self.shell, self.stack, self.toast) = (shell, stack, toast)
 
-    let children = #selector(NSView.accessibilityChildren)
-    if let method = class_getInstanceMethod(type, children) {
+    if let method = class_getInstanceMethod(type, children),
+      let plain = class_getMethodImplementation(NSView.self, children)
+    {
       typealias Answer = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>?
       // SAFETY: `accessibilityChildren` takes no argument and returns an autoreleased array.
       let own = unsafeBitCast(method_getImplementation(method), to: Answer.self)
+      // SAFETY: as above, and `NSView`'s own answers for any view.
+      let subviews = unsafeBitCast(plain, to: Answer.self)
       let all: @convention(block) (AnyObject) -> NSArray? = { view in
         let parts = own(view, children)?.takeUnretainedValue() as? [Any] ?? []
-        return (view === WindowTree.shell ? elements(over: parts) : parts) as NSArray
+        guard view === WindowTree.shell, Thread.isMainThread else { return parts as NSArray }
+        // Rune puts what AppKit finds in the subviews after its own parts. `elements` says which
+        // of those a reader can reach, and in what order.
+        let native = subviews(view, children)?.takeUnretainedValue() as? [Any] ?? []
+        return elements(over: parts.dropLast(native.count)) as NSArray
       }
       class_replaceMethod(
         type, children, imp_implementationWithBlock(all), method_getTypeEncoding(method))
@@ -83,6 +87,20 @@ enum WindowTree {
       }
       class_replaceMethod(type, hit, imp_implementationWithBlock(top), method_getTypeEncoding(method))
     }
+  }
+
+  /// The class of `view` whose method for `question` is not the one it inherits, below `NSView`.
+  private static func answering(_ question: Selector, for view: NSView) -> AnyClass? {
+    var type: AnyClass? = object_getClass(view)
+    while let each = type, each !== NSView.self, let parent = class_getSuperclass(each) {
+      if class_getMethodImplementation(each, question)
+        != class_getMethodImplementation(parent, question)
+      {
+        return each
+      }
+      type = parent
+    }
+    return nil
   }
 
   /// The views over the shell that can be reached, bottom first, and whether the shell under
@@ -110,10 +128,9 @@ enum WindowTree {
     return (views.reversed(), true)
   }
 
-  private static func elements(over shell: [Any]) -> [Any] {
-    guard Thread.isMainThread else { return shell }
+  private static func elements(over shell: ArraySlice<Any>) -> [Any] {
     let (views, under) = reachable()
-    var all = under ? shell : []
+    var all = under ? Array(shell) : []
     // A surface is no element itself, and a page is one: each gives what a reader stops on.
     all += NSAccessibility.unignoredChildren(from: views)
     if under, let toast, !toast.isHidden { all.append(toast) }

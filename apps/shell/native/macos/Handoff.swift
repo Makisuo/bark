@@ -375,7 +375,7 @@ public enum Handoff {
     view.layer = container
     view.wantsLayer = true
     let progress = NSWindow(contentRect: parent.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-    // winit closes every window as the app quits. Swift owns this one: a close that also released it
+    // Rune closes every window as the app quits. Swift owns this one: a close that also released it
     // crashed the old Bark in the middle of the restart, before Chromium had written the profile out.
     progress.isReleasedWhenClosed = false
     progress.isRestorable = false
@@ -820,7 +820,7 @@ public enum Handoff {
   }
 }
 
-/// A Bark an update opened starts beside the one it replaces, which is still in front: winit makes every app
+/// A Bark an update opened starts beside the one it replaces, which is still in front: Rune makes every app
 /// active as it launches, whatever it opens. Nothing does until it takes over (`Handoff.staysBehind`), nor is it
 /// in the Dock, which would show a second Bark and might leave it apart from the one kept there.
 /// Called before AppKit starts (`main.rs`).

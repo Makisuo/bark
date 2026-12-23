@@ -5,8 +5,8 @@ import BarkHost
 // everything the desktop keeps for them lives in its `DesktopHost`.
 
 // Leaving is the browser's to decide: it may have downloads to ask about, "Quit Bark?" to ask
-// first, and state to save. Rune's window and app delegates are winit's, which close and quit at
-// once, and they stay the delegates: winit looks its own up. So the two methods that decide are
+// first, and state to save. Rune's window and app delegates close and quit at once, and they
+// stay the delegates: Rune looks its own up. So the two methods that decide are
 // replaced on their classes, and give way to the originals once the browser has agreed.
 private enum Leaving {
   /// The browser closed the main window (`close`): its delegate lets that close through.
@@ -144,7 +144,7 @@ private enum Vibrancy {
   static func follow() { view?.appearance = themeAppearance }
 }
 
-// winit centres a new window on the screen its first frame falls on, the primary display, which
+// Rune centres a new window on the screen its first frame falls on, the primary display, which
 // need not be the one in use: Bark opened from the Dock on a second display came up on the other,
 // out of sight. It opens on the screen the pointer is on instead, and inside what that screen
 // leaves free of the menu bar and the Dock.
@@ -671,7 +671,7 @@ public func command(_ json: UnsafePointer<CChar>) {
   }
   if op == "window" && cmd["role"] as? String == "main" {
     host.mainId = id
-    // winit leaves collectionBehavior at default (0), which on macOS 26 refuses native full screen
+    // Rune leaves collectionBehavior at default (0), which on macOS 26 refuses native full screen
     // and disables the green button's full-screen action unless `.fullScreenPrimary` is set.
     window.collectionBehavior = fullScreenBehavior(
       window.collectionBehavior, fullScreenable: cmd["fullScreenable"] as? Bool != false)
