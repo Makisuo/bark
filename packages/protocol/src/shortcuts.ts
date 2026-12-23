@@ -96,6 +96,28 @@ export const boundShortcuts = (bindings: KeyBindings): ReadonlyArray<BoundShortc
 export const actionOnKeys = (keys: string, bindings: KeyBindings): ActionId | undefined =>
 	ACTIONS.find(({ id }) => shortcutOf(id, bindings) === keys)?.id
 
+/** What moves the caret in a text field, or deletes, with any modifier: ⌘← goes to the line's start. */
+const CARET_KEYS: ReadonlySet<string> = new Set(["←", "→", "↑", "↓", "⌫"])
+
+/**
+ * The extensions' buttons that have keys now, by their keys. The keys are the ones an extension's manifest asks
+ * for, so Bark's own actions, the keys no shortcut may take, the ones that move the caret or delete, and the
+ * extension listed first come before it.
+ */
+export const extensionShortcuts = <Each extends { readonly shortcut?: string }>(
+	extensions: ReadonlyArray<Each>,
+	bindings: KeyBindings,
+): ReadonlyMap<string, Each> => {
+	const taken = new Map<string, Each>()
+	for (const extension of extensions) {
+		const keys = extension.shortcut
+		if (keys === undefined || taken.has(keys) || unbindableReason(keys) !== null) continue
+		if (CARET_KEYS.has(chordOf(keys).key)) continue
+		if (actionOnKeys(keys, bindings) === undefined) taken.set(keys, extension)
+	}
+	return taken
+}
+
 const MODIFIERS = "⌃⌥⇧⌘"
 
 /** Splits `⌥⇧⌘C` into its modifiers, in macOS's order, and its key. */
@@ -245,6 +267,7 @@ const KEY_WORDS: ReadonlyMap<string, string> = new Map([
 	["plus", "+"],
 	["minus", "-"],
 	["comma", ","],
+	["period", "."],
 	["slash", "/"],
 ])
 

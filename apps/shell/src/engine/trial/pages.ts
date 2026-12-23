@@ -1465,6 +1465,7 @@ export const checkScrolledDraw = Effect.fn("Trial.checkScrolledDraw")(function* 
 export const checkExtensionPopup = Effect.fn("Trial.checkExtensionPopup")(function* (
 	button: () => number,
 	press: (part: number) => void,
+	type: PageKey,
 ) {
 	const engine = yield* Engine
 	if (!engine.capabilities.extensions) {
@@ -1550,6 +1551,12 @@ export const checkExtensionPopup = Effect.fn("Trial.checkExtensionPopup")(functi
 	browser.run(ShellCommand.cases.ToggleExtensionPinned.make({ id }))
 	yield* until("the button to go", () => extension()?.pinned === false)
 	console.log("An extension's popup hung below its button, inside the window, in each address bar")
+	// Its keys click it too, with no button on screen.
+	type("X", 7, "⇧⌘", "x")
+	yield* until("the extension's keys to open its popup", () => browser.extensionPopupBounds() !== undefined)
+	type("X", 7, "⇧⌘", "x")
+	yield* until("its keys to close the popup", () => browser.extensionPopupBounds() === undefined)
+	console.log("An extension's own keys opened its popup and closed it")
 })
 
 /**

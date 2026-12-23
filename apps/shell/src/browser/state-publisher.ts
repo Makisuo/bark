@@ -27,6 +27,8 @@ interface PublisherOptions {
 	readonly modWindows: ReadonlyMap<Page, ModWindowPanel>
 	readonly paletteOpen: () => boolean
 	readonly prepare: () => void
+	/** The state about to be sent: what the window itself keeps of it follows here. */
+	readonly built: (state: BrowserState) => void
 	readonly settleIcons: () => void
 	readonly notifyChange: () => void
 }
@@ -63,6 +65,7 @@ export const makeStatePublisher = ({
 	modWindows,
 	paletteOpen,
 	prepare,
+	built,
 	settleIcons,
 	notifyChange,
 }: PublisherOptions) => {
@@ -74,6 +77,7 @@ export const makeStatePublisher = ({
 		const cur = current()
 		prepare()
 		const snapshot = state()
+		built(snapshot)
 		settleIcons()
 
 		if (paletteOpen() && sentHistory !== cur.history) {

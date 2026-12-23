@@ -180,7 +180,13 @@ two Bark windows.
 
 An extension's `contextMenus` items are in the page's menu, and it hears which was picked and in which tab.
 
-Still missing with the patch: the side panel, keyboard `commands`, and the button's own menu.
+The keys an extension's manifest asks for its button (`commands._execute_action`) click it,
+pinned or not, while the tab's engine runs the extension, and the palette shows them beside it. A Bark action on
+the same keys keeps them, and so does the extension installed first; keys without ⌘ or ⌃, and those with an arrow
+or Delete, are left to typing.
+
+Still missing with the patch: the side panel, an extension's other keyboard `commands`, changing its keys, and the
+button's own menu.
 
 ## Checked
 
@@ -206,7 +212,7 @@ In a dev run of the Rune app (CEF 158.0.7):
 
 - **A button without a popup.** `action.onClicked` is sent by Chrome's toolbar, and there is no API to
   send it; such a button says so when clicked. So do the extension's own toolbar menu and its keyboard
-  shortcuts (`commands`).
+  shortcuts (`commands`) but the button's.
 - **`activeTab`.** Bark's button grants nothing. A popup that declares it is told the active tab's address and title, but
   an extension that scripts the page or reads its contents through `activeTab` alone is refused, unless
   it has host permission for the site.

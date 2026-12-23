@@ -4,6 +4,7 @@
  * permissions. A permission Chrome does not warn about says nothing; one this does not know is named as
  * it is. The browser asks the person with it, and an engine names and draws an extension with it.
  */
+import { chordOfQuery } from "@bark/protocol"
 import { Option, Predicate, Schema } from "effect"
 
 const Manifest = Schema.Struct({
@@ -253,4 +254,25 @@ export const manifestIcon = (manifest: unknown, size: number): string | null => 
 		iconOfSet(action?.default_icon, size) ??
 		iconOfSet(browser_action?.default_icon, size)
 	return file === undefined ? null : file.replace(/^\/+/, "")
+}
+
+const Keys = Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.String)])
+const decodeCommands = Schema.decodeUnknownOption(
+	Schema.Struct({
+		commands: Schema.Struct({ _execute_action: Schema.Struct({ suggested_key: Keys }) }),
+	}),
+)
+
+/**
+ * The keys the extension asks for its button (`commands._execute_action`) on `platform`, as Bark writes them
+ * (`⇧⌘X`), or `null` when it asks for none. As in Chrome, its `Ctrl` is ⌘ on a Mac, whose Control is `MacCtrl`;
+ * elsewhere ⌘ is how Bark writes Ctrl, and there is neither a Command nor a `MacCtrl`.
+ */
+export const manifestShortcut = (manifest: unknown, platform: "mac" | "windows" | "linux"): string | null => {
+	const decoded = decodeCommands(manifest)
+	if (Option.isNone(decoded)) return null
+	const asked = decoded.value.commands._execute_action.suggested_key
+	const keys = typeof asked === "string" ? asked : (asked[platform] ?? asked["default"])
+	if (keys === undefined || (platform !== "mac" && /\b(?:MacCtrl|Command)\b/.test(keys))) return null
+	return chordOfQuery(keys.replace(/\bCtrl\b/g, "Command").replace(/\bMacCtrl\b/g, "Control"))
 }

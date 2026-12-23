@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { installWarnings, manifestIcon, manifestName, nameLocales } from "./ExtensionManifest.ts"
+import {
+	installWarnings,
+	manifestIcon,
+	manifestName,
+	manifestShortcut,
+	nameLocales,
+} from "./ExtensionManifest.ts"
 
 describe("installWarnings", () => {
 	it("says an extension that runs everywhere can read and change everything, once", () => {
@@ -173,5 +179,36 @@ describe("manifestIcon", () => {
 	it("gives none for a manifest without icons", () => {
 		expect(manifestIcon({ name: "Plain" }, 32)).toBeNull()
 		expect(manifestIcon(null, 32)).toBeNull()
+	})
+})
+
+describe("manifestShortcut", () => {
+	const asking = (suggested_key: unknown, platform: "mac" | "windows" | "linux" = "mac") =>
+		manifestShortcut(
+			{ commands: { _execute_action: { suggested_key }, lock: { description: "Lock" } } },
+			platform,
+		)
+
+	it("reads the keys a Mac has, where Ctrl is ⌘ and MacCtrl is ⌃", () => {
+		expect(asking({ default: "Ctrl+Shift+Y", mac: "Command+Shift+U" })).toBe("⇧⌘U")
+		expect(asking({ default: "Ctrl+Shift+X" })).toBe("⇧⌘X")
+		expect(asking({ default: "Alt+Shift+L", mac: "MacCtrl+Shift+L" })).toBe("⌃⇧L")
+		expect(asking("Ctrl+Period")).toBe("⌘.")
+	})
+
+	it("reads another system's own keys, and none only a Mac has", () => {
+		const keys = { default: "Ctrl+Shift+Y", mac: "Command+Shift+U", linux: "Ctrl+Shift+E" }
+		expect(asking(keys, "windows")).toBe("⇧⌘Y")
+		expect(asking(keys, "linux")).toBe("⇧⌘E")
+		expect(asking({ default: "MacCtrl+Shift+L" }, "windows")).toBeNull()
+	})
+
+	it("gives none for a button without keys, or keys it cannot read", () => {
+		expect(asking({ windows: "Ctrl+Shift+X" })).toBeNull()
+		expect(asking({ default: "MediaPlayPause" })).toBeNull()
+		expect(
+			manifestShortcut({ commands: { lock: { suggested_key: { default: "Ctrl+L" } } } }, "mac"),
+		).toBeNull()
+		expect(manifestShortcut({ name: "Plain" }, "mac")).toBeNull()
 	})
 })

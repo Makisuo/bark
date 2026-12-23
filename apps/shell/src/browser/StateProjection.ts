@@ -17,12 +17,14 @@ interface StateProjectionHooks {
 	readonly keyBindings?: () => KeyBindings
 	readonly recordingShortcut?: () => ActionId | null
 	readonly bindSplitKeys?: () => void
+	readonly bindExtensionKeys?: (state: BrowserState) => void
 }
 
 interface MutableProjectionHooks {
 	keyBindings: () => KeyBindings
 	recordingShortcut: () => ActionId | null
 	bindSplitKeys: () => void
+	bindExtensionKeys: (state: BrowserState) => void
 }
 
 export class StateProjection extends Context.Service<StateProjection>()("bark/browser/StateProjection", {
@@ -54,11 +56,13 @@ export class StateProjection extends Context.Service<StateProjection>()("bark/br
 			keyBindings: () => NO_KEY_BINDINGS,
 			recordingShortcut: () => null,
 			bindSplitKeys: () => {},
+			bindExtensionKeys: () => {},
 		}
 		const REQUIRED_HOOKS: ReadonlyArray<keyof StateProjectionHooks> = [
 			"keyBindings",
 			"recordingShortcut",
 			"bindSplitKeys",
+			"bindExtensionKeys",
 		]
 		const registered = new Set<string>()
 		const registerHooks = (next: StateProjectionHooks) => {
@@ -66,6 +70,7 @@ export class StateProjection extends Context.Service<StateProjection>()("bark/br
 			if (next.keyBindings) hooks.keyBindings = next.keyBindings
 			if (next.recordingShortcut) hooks.recordingShortcut = next.recordingShortcut
 			if (next.bindSplitKeys) hooks.bindSplitKeys = next.bindSplitKeys
+			if (next.bindExtensionKeys) hooks.bindExtensionKeys = next.bindExtensionKeys
 		}
 		const verifyHooks = () => {
 			const missing = REQUIRED_HOOKS.filter((name) => !registered.has(name))
@@ -119,6 +124,7 @@ export class StateProjection extends Context.Service<StateProjection>()("bark/br
 				hooks.bindSplitKeys()
 				runtime.markPublished()
 			},
+			built: (snapshot) => hooks.bindExtensionKeys(snapshot),
 			settleIcons: icons.settle,
 			notifyChange: runtime.notifyChange,
 		})

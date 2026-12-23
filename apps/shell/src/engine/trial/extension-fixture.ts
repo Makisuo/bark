@@ -2,7 +2,7 @@
  * The smoke run's extension: one with a popup about the size of 1Password's (600 by 450), unpacked in
  * the throwaway profile's extensions folder before Bark starts, so that Chromium loads it as the profile's
  * extensions start (`extensionPackages`). `checkExtensionPopup` pins it and opens its popup from
- * the button.
+ * the button, and from the keys it asks for (⇧⌘X).
  */
 import { createHash, generateKeyPairSync } from "node:crypto"
 import { mkdirSync, writeFileSync } from "node:fs"
@@ -41,6 +41,7 @@ export const writeExtensionFixture = (profile: string) => {
 			version: "1.0",
 			key: publicKey.toString("base64"),
 			action: { default_popup: "popup.html", default_title: POPUP_CHECK_EXTENSION },
+			commands: { _execute_action: { suggested_key: { default: "Ctrl+Shift+X" } } },
 		}),
 	)
 	writeFileSync(

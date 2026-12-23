@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { webStoreInstallOf as installOf } from "./extension-packages.ts"
+import { asInstalled, webStoreInstallOf as installOf } from "./extension-packages.ts"
 
 const onePassword = "aeblfdkhhhdcdjpifhhbdiojplfjncoa"
 const sharedModule = "nmmhkkegccagdldgiimedpiccmgmieda"
@@ -83,5 +83,17 @@ describe("webStoreInstallOf", () => {
 			pageAt("about:blank"),
 		])
 			expect(webStoreInstallOf({ originalUrl, page })).toBeUndefined()
+	})
+})
+
+describe("asInstalled", () => {
+	it("puts the first installed first, and one order on those that say no time", () => {
+		const folders = [
+			{ id: "c", made: 0 },
+			{ id: "a", made: 20 },
+			{ id: "d", made: 10 },
+			{ id: "b", made: 0 },
+		]
+		expect(asInstalled(folders)).toEqual(["b", "c", "d", "a"])
 	})
 })

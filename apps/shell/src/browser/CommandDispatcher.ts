@@ -30,6 +30,7 @@ const bindActions = Effect.fn("Browser.bindActions")(function* (
 	actions: ActionHandlers,
 	runPageAction: NavigationCommands["Service"]["runPageAction"],
 	quit: () => void,
+	openExtension: (id: string) => void,
 ) {
 	const { unsupported, clock, runFork, cell, publish } = yield* BrowserRuntime
 	const { savedBindings, saveKeyBindings, prefs, changeLayout } = yield* BrowserPrefs
@@ -115,6 +116,7 @@ const bindActions = Effect.fn("Browser.bindActions")(function* (
 			if (!current().private && url && /^https?:/.test(url)) littleArcWindows.openLittleArc(url)
 		},
 		runAction: (id) => runUserAction(id, "Ui", true),
+		openExtension,
 		switcherOpen: () => switcher.isOpen(),
 		askingAgain: (keys) => toasts.current()?.kind === "PressAgain" && toasts.current()?.keys === keys,
 		hideToast: () => toasts.hide(),
@@ -143,6 +145,7 @@ const bindActions = Effect.fn("Browser.bindActions")(function* (
 		keyBindings: shortcuts.current,
 		recordingShortcut: shortcuts.recording,
 		bindSplitKeys: shortcuts.bindSplitKeys,
+		bindExtensionKeys: shortcuts.bindExtensionKeys,
 	})
 
 	const commands = {
@@ -212,6 +215,7 @@ export class CommandDispatcher extends Context.Service<CommandDispatcher>()(
 				actions,
 				navigation.runPageAction,
 				() => void runFork(app.requestQuit),
+				extensions.openExtension,
 			)
 
 			const handlers = {

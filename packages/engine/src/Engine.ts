@@ -760,6 +760,8 @@ interface ExtensionInfo {
 	readonly id: string
 	readonly name: string
 	readonly version: string
+	/** The keys its manifest asks for its button, as `⇧⌘X`. */
+	readonly shortcut?: string
 }
 
 /** The text on an extension's button, and its colour as CSS gives one. */

@@ -7,15 +7,18 @@
 import type { HostWindow, Page, WindowOptions, WindowShortcut } from "@bark/engine"
 import {
 	type ActionId,
+	type BrowserState,
 	actionOf,
 	actionOnKeys,
 	actionSupported,
 	boundShortcuts,
+	extensionShortcuts,
 	type HostFeature,
 	type KeyBindings,
 	MAX_SPLIT_TABS,
 	NO_KEY_BINDINGS,
 	resetShortcut,
+	runnableExtensions,
 	unbindableReason,
 	withPriority,
 	withShortcut,
@@ -88,6 +91,8 @@ export interface ShortcutsOptions {
 	/** ⌃⌥⌘N: the page on screen in a Little Arc. */
 	readonly openInLittleArc: () => void
 	readonly runAction: (id: ActionId) => void
+	/** Clicks the extension's button. */
+	readonly openExtension: (id: string) => void
 	/** Whether the tab switcher is open, which takes ⌃` while it is. */
 	readonly switcherOpen: () => boolean
 	/** The toast now asks for `keys` to be pressed again. */
@@ -110,6 +115,8 @@ export const makeShortcuts = (options: ShortcutsOptions) => {
 	 * formats, an editor's Go Forward).
 	 */
 	let splitKeysBound = false
+	/** The keys that click an extension's button, and whose: only one the page in front can run has any. */
+	let extensionKeys: ReadonlyArray<readonly [keys: string, id: string]> = []
 	/** The keys of the shortcut running now, while it runs: the tab switcher stays only while ⌃ is held. */
 	let pressing: string | null = null
 	/** What Use Both remembers between presses (`use-both.ts`). */
@@ -239,6 +246,10 @@ export const makeShortcuts = (options: ShortcutsOptions) => {
 			if (splitShortcuts.has(id) && !splitKeysBound) continue
 			bind(key, priority, () => options.runAction(id))
 		}
+		// As in Chrome, an extension hears its keys before the page does.
+		if (role === "main")
+			for (const [key, id] of extensionKeys)
+				if (!keys.has(key)) bind(key, "PreferBark", () => options.openExtension(id))
 		// While the switcher is open, the key above Tab steps it back, as in macOS's ⌘⇥ switcher and Arc's.
 		// Otherwise it stays the page's: ⌃` opens VS Code for the Web's terminal.
 		if (role === "main" && options.switcherOpen())
@@ -292,6 +303,16 @@ export const makeShortcuts = (options: ShortcutsOptions) => {
 		mainKeys()
 	}
 
+	/** The main window takes the keys of the extensions the state shows, and gives back those that went. */
+	const bindExtensionKeys = (state: BrowserState) => {
+		const next = [...extensionShortcuts(runnableExtensions(state), state.keyBindings)].map(
+			([keys, { id }]) => [keys, id] as const,
+		)
+		if (next.join() === extensionKeys.join()) return
+		extensionKeys = next
+		mainKeys()
+	}
+
 	const commands: CommandHandlers<
 		"SetShortcut" | "SetShortcutPriority" | "ResetShortcut" | "RecordShortcut"
 	> = {
@@ -327,6 +348,7 @@ export const makeShortcuts = (options: ShortcutsOptions) => {
 		stopRecording,
 		recorded,
 		bindSplitKeys,
+		bindExtensionKeys,
 		commands,
 	}
 }

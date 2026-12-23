@@ -5,6 +5,7 @@ import {
 	boundShortcuts,
 	chordOf,
 	chordOfQuery,
+	extensionShortcuts,
 	knownBindings,
 	priorityOf,
 	resetShortcut,
@@ -149,5 +150,30 @@ describe("searching shortcuts by keys", () => {
 		expect(shortcutMatchesQuery("command e", "Copy", "⇧⌘E")).toBe(false)
 		expect(shortcutMatchesQuery("new tab", "New Tab", "⌘T")).toBe(true)
 		expect(shortcutMatchesQuery("command e", "Find", null)).toBe(false)
+	})
+})
+
+describe("extensionShortcuts", () => {
+	const asks = (id: string, shortcut?: string) => ({ id, ...(shortcut !== undefined && { shortcut }) })
+	const holders = (
+		extensions: ReadonlyArray<{ readonly id: string; readonly shortcut?: string }>,
+		bindings = NO_KEY_BINDINGS,
+	) => [...extensionShortcuts(extensions, bindings)].map(([keys, { id }]) => [keys, id])
+
+	it("gives each extension the keys it asks for, and the first of two that ask for the same", () => {
+		expect(holders([asks("a", "⇧⌘X"), asks("b"), asks("c", "⇧⌘X"), asks("d", "⌃.")])).toEqual([
+			["⇧⌘X", "a"],
+			["⌃.", "d"],
+		])
+	})
+
+	it("leaves Bark's own keys, the system's and typing alone", () => {
+		expect(holders([asks("a", "⌘T"), asks("b", "⌘Q"), asks("c", "⌘C"), asks("d", "⌥P")])).toEqual([])
+		expect(holders([asks("a", "⌘←"), asks("b", "⇧⌘↑"), asks("c", "⌃⌫")])).toEqual([])
+	})
+
+	it("gives way to an action the user puts on the keys, and takes keys they freed", () => {
+		const moved = withShortcut(NO_KEY_BINDINGS, "NewTab", "⇧⌘X")
+		expect(holders([asks("a", "⇧⌘X"), asks("b", "⌘T")], moved)).toEqual([["⌘T", "b"]])
 	})
 })

@@ -883,7 +883,7 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		yield* until(() => browser.state().overlay === null)
 		yield* meets((now) => now.closed(surface))
 		console.log("Nested menu, site controls and Settings passed, for a screen reader too")
-		yield* checkExtensionPopup(() => extensionButton, click)
+		yield* checkExtensionPopup(() => extensionButton, click, typeKey)
 		browser.runUserAction("EditTheme", "Ui")
 		yield* check("te-popover")
 		const previous = grain

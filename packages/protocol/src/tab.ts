@@ -161,6 +161,8 @@ export const Extension = Schema.Struct({
 	badge: Schema.optionalKey(Schema.Struct({ text: Schema.String, color: Schema.String })),
 	/** Its button's picture, as a `data:` URL, when its manifest names a PNG of one. */
 	icon: Schema.optionalKey(Schema.String),
+	/** The keys its manifest asks for its button (`_execute_action`), as `⇧⌘X`; `extensionShortcuts` says who has them. */
+	shortcut: Schema.optionalKey(Schema.String),
 })
 export type Extension = typeof Extension.Type
 
