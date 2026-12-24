@@ -1883,6 +1883,38 @@ const FILLED = "width:160px;height:80px;border:0"
 /** A frame of the site's own with nothing in it to right-click but itself. */
 const EMPTY_FRAME = `<iframe style="${FILLED}" src="/" onload="this.contentDocument.body.textContent='';window.barkFrameReady=true"></iframe>`
 
+const FIELD_ITEMS = [
+	"Emoji & Symbols",
+	"Undo",
+	"Redo",
+	"Cut",
+	"Copy",
+	"Paste",
+	"Paste and Match Style",
+	"Select All",
+	"Writing Direction",
+	"Default",
+	"Left to Right",
+	"Right to Left",
+	"Inspect",
+]
+const ADD_TO_DICTIONARY = "Add to Dictionary"
+/** What a misspelled word's menu has after the words suggested for it, which are the Mac's to choose. */
+const MISSPELLED_ITEMS = [
+	ADD_TO_DICTIONARY,
+	"Search Google for “Wrongg”",
+	"Look Up “Wrongg”",
+	"Undo",
+	"Redo",
+	"Cut",
+	"Copy",
+	"Paste",
+	"Inspect",
+	"Speech",
+	"Start Speaking",
+	"Stop Speaking",
+]
+
 /**
  * What Chromium's menu has in Bark, over each thing a page has. Any other row fails the check: Chrome's
  * rows that lean on its own window do nothing here, and its Image Search crashed the browser, so one a new
@@ -1953,21 +1985,12 @@ const CHROMIUM_MENUS: ReadonlyArray<{
 	{
 		over: "a text field",
 		html: `<input style="${FILLED}">`,
-		items: [
-			"Emoji & Symbols",
-			"Undo",
-			"Redo",
-			"Cut",
-			"Copy",
-			"Paste",
-			"Paste and Match Style",
-			"Select All",
-			"Writing Direction",
-			"Default",
-			"Left to Right",
-			"Right to Left",
-			"Inspect",
-		],
+		items: FIELD_ITEMS,
+	},
+	{
+		over: "a password field",
+		html: `<form><input type="password" autocomplete="current-password" style="${FILLED}"></form>`,
+		items: FIELD_ITEMS,
 	},
 	{
 		over: "a video",
@@ -2024,6 +2047,35 @@ const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
 				`The menu over ${menu.over} had other rows than Bark knows: ${shown.join(", ")}`,
 			)
 	}
+	// A word is checked once it is typed, and a moment after, so the menu is asked for until it is.
+	yield* over(
+		`<textarea spellcheck="true" style="${FILLED};font-size:60px"></textarea>`,
+		false,
+		Effect.gen(function* () {
+			yield* page.run(
+				`(()=>{document.querySelector("#bark-menu textarea").focus();return document.execCommand("insertText",false,"Wrongg ")})()`,
+			)
+			const checked = yield* menuAt(page, click, menus, true).pipe(
+				Effect.delay("200 millis"),
+				Effect.repeat({ until: (rows) => rows.includes(ADD_TO_DICTIONARY), times: 20 }),
+			)
+			const at = checked.indexOf(ADD_TO_DICTIONARY)
+			const [suggested] = checked
+			if (suggested === undefined || at < 1 || checked.slice(at).join() !== MISSPELLED_ITEMS.join())
+				return yield* Effect.die(
+					`The menu over a misspelled word had other rows than Bark knows: ${checked.join(", ")}`,
+				)
+			yield* menuAt(page, click, menus, true, suggested)
+			const written = yield* page
+				.run(`document.querySelector("#bark-menu textarea").value`)
+				.pipe(
+					Effect.delay("50 millis"),
+					Effect.repeat({ until: (value) => value === `${suggested} `, times: 100 }),
+				)
+			if (written !== `${suggested} `)
+				return yield* Effect.die(`The word suggested was not written: ${String(written)}`)
+		}),
+	)
 	const waitFor = (ready: () => boolean) =>
 		Effect.sync(ready).pipe(Effect.delay("50 millis"), Effect.repeat({ until: Boolean, times: 100 }))
 	const source = () =>

@@ -847,7 +847,7 @@ const SHELL_ITEM: i32 = 26503;
 
 /// Chrome's rows that need a part of Chrome's window which Bark has none of. The first three crash the
 /// browser once picked, or may; the rest do nothing, or not what they say.
-const UNUSABLE: [i32; 10] = [
+const UNUSABLE: [i32; 17] = [
     50127, // Search This Image with Image Search
     50134, // Search This Video with Image Search
     50174, // Search This Tab with Image Search
@@ -855,9 +855,17 @@ const UNUSABLE: [i32; 10] = [
     50102, // Open Link in Incognito Window
     50111, // Open Link in Split View, which makes a tab behind
     50164, // Language Settings
+    50168, // Use Enhanced Spell Check
     50169, // Open in Reading Mode
     51034, // Create QR Code
+    // Chrome's own passwords and passkeys, which Bark has no window for: most show only once it holds some.
+    50176, // Suggest Password
+    50178, // Show All Passwords
+    50194, // Use Passkey From Another Device
+    52998, // Select Password
     52999, // Import Passwords
+    53000, // Suggest Password
+    53002, // Use Passkey From Another Device
 ];
 
 thread_local! {
@@ -937,7 +945,11 @@ wrap_context_menu_handler! {
             for command in UNUSABLE {
                 model.remove(command);
             }
-            // The shell shows the source of a web address only, and a frame may have none (`srcdoc`).
+            // The shell shows the source of a web address only: not a file's, and a frame may have none
+            // (`srcdoc`).
+            if !web_link(&text(&CefString::from(&params.page_url()))) {
+                model.remove(VIEW_SOURCE);
+            }
             if !web_link(&text(&CefString::from(&params.frame_url()))) {
                 model.remove(VIEW_FRAME_SOURCE);
             }
