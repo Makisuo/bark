@@ -31,12 +31,8 @@ const INTRO_EXIT_DEADLINE_MS = 1500
 /** The prompts never take the keyboard: one must not take it mid-typing. */
 export const takesNoKeyboard = Overlay.isAnyOf(["PermissionPrompt", "EnginePrompt"])
 
-/**
- * What an extension's keys close to click its button. Every other overlay has the keys do nothing: it holds
- * something of the person's (the first launch's steps, an import's choices, words typed, a page in Peek) or
- * waits on an answer.
- */
-export const givesWayToExtension = Overlay.isAnyOf([
+/** What an extension's keys close to click its button. */
+const givesWayToExtension = Overlay.isAnyOf([
 	"Palette",
 	"SiteControls",
 	"NewMenu",
@@ -49,6 +45,16 @@ export const givesWayToExtension = Overlay.isAnyOf([
 	"TabSwitcher",
 	"Find",
 ])
+
+/**
+ * What an extension's keys do over an overlay: close it and click the button, click with it left open (a
+ * prompt, while the person types in the page beside it), or nothing, where it holds something of the person's
+ * (the first launch's steps, an import's choices, words typed, a page in Peek).
+ */
+export const extensionKeysOver = (shown: Overlay | null): "Close" | "Leave" | "Nothing" => {
+	if (shown === null || takesNoKeyboard(shown)) return "Leave"
+	return givesWayToExtension(shown) ? "Close" : "Nothing"
+}
 
 /** What an overlay ends as it goes, or as another takes its place. */
 export interface OverlayEnds {

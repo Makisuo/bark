@@ -1838,10 +1838,15 @@ export interface MenusOpened {
 export type Menus = (pick?: string) => Effect.Effect<MenusOpened>
 
 /**
- * A right-click on a Chromium page as agent control sends one, through the page's DevTools: Chromium's view
+ * A click on a Chromium page as agent control sends one, through the page's DevTools: Chromium's view
  * drops AppKit's in a window that is not key, as a headless run's is with Bark never the active app.
  */
-const rightClickInside = Effect.fn("Trial.rightClickInside")(function* (page: Page, x: number, y: number) {
+const clickInside = Effect.fn("Trial.clickInside")(function* (
+	page: Page,
+	x: number,
+	y: number,
+	button: "left" | "right",
+) {
 	if (Option.isNone(page.devTools)) return yield* Effect.die("The page has no DevTools to press it with")
 	const client = page.devTools.value
 	yield* client.attach
@@ -1850,7 +1855,7 @@ const rightClickInside = Effect.fn("Trial.rightClickInside")(function* (page: Pa
 			type,
 			x,
 			y,
-			...(type !== "mouseMoved" && { button: "right", clickCount: 1 }),
+			...(type !== "mouseMoved" && { button, clickCount: 1 }),
 		}),
 	)
 	client.detach()
@@ -1865,7 +1870,7 @@ const menuAt = Effect.fn("Trial.menuAt")(function* (
 	pick?: string,
 ) {
 	const before = yield* menus(pick)
-	if (inside) yield* rightClickInside(page, 80, 40)
+	if (inside) yield* clickInside(page, 80, 40, "right")
 	else click(page, 80, 40, { right: true })
 	const after = yield* menus().pipe(
 		Effect.delay("50 millis"),
@@ -2047,14 +2052,20 @@ const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
 				`The menu over ${menu.over} had other rows than Bark knows: ${shown.join(", ")}`,
 			)
 	}
-	// A word is checked once it is typed, and a moment after, so the menu is asked for until it is.
+	// A word is checked once it is typed, and a moment after, so the menu is asked for until it is. The field is
+	// clicked, not focused by a script: in one no person focused, Chromium drops a check still under way as the
+	// selection moves (`IdleSpellCheckController::RespondToChangedSelection`), which a right-click does, and
+	// never asks again.
 	yield* over(
 		`<textarea spellcheck="true" style="${FILLED};font-size:60px"></textarea>`,
 		false,
 		Effect.gen(function* () {
-			yield* page.run(
-				`(()=>{document.querySelector("#bark-menu textarea").focus();return document.execCommand("insertText",false,"Wrongg ")})()`,
+			yield* clickInside(page, 80, 40, "left")
+			const typed = yield* page.run(
+				`document.activeElement===document.querySelector("#bark-menu textarea")&&document.execCommand("insertText",false,"Wrongg ")`,
 			)
+			if (typed !== true)
+				return yield* Effect.die("A click on a text field did not focus it to type in")
 			const checked = yield* menuAt(page, click, menus, true).pipe(
 				Effect.delay("200 millis"),
 				Effect.repeat({ until: (rows) => rows.includes(ADD_TO_DICTIONARY), times: 20 }),
@@ -2104,7 +2115,7 @@ const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
 /**
  * A right-click on a page opens the page's menu (Back, Reload, Copy, Inspect), as in Chrome or Safari, in
  * either engine. The host shuts each menu as it opens and counts it (`testMenus`), which `menus` reads.
- * `inside` presses the page through its DevTools rather than AppKit (`rightClickInside`).
+ * `inside` presses the page through its DevTools rather than AppKit (`clickInside`).
  */
 export const checkPageMenu = Effect.fn("Trial.checkPageMenu")(function* (
 	page: Page,
