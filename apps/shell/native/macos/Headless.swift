@@ -34,6 +34,10 @@ public func installHeadless() {
     NSRunningApplication.self,
     #selector(NSRunningApplication.activate(options:)),
     to: { _, _ in false } as ActivateRunning)
+  // `activate(from:options:)`, from macOS 14, which gives another app the focus (`SourceApp.swift`).
+  swap(
+    NSRunningApplication.self, NSSelectorFromString("activateFromApplication:options:"),
+    to: { _, _, _ in false } as ActivateFrom)
   // An accessory app has no Dock icon and no menu bar, and is not activated at launch.
   swap(
     app, #selector(NSApplication.setActivationPolicy(_:)),
@@ -147,6 +151,8 @@ private typealias ActivateWith = @convention(block) (NSApplication, Bool) -> Voi
 private typealias Activate = @convention(block) (NSApplication) -> Void
 private typealias ActivateRunning =
   @convention(block) (NSRunningApplication, NSApplication.ActivationOptions) -> Bool
+private typealias ActivateFrom =
+  @convention(block) (NSRunningApplication, NSRunningApplication, NSApplication.ActivationOptions) -> Bool
 private typealias SetPolicy =
   @convention(block) (NSApplication, NSApplication.ActivationPolicy) -> Bool
 private typealias Order = @convention(block) (NSWindow) -> Void

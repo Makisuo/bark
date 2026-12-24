@@ -48,7 +48,8 @@ export interface LinkRoutingOptions {
 	readonly tearingDown: () => boolean
 	readonly selectProfile: (owner: Profile) => void
 	readonly openTab: (owner: Profile, url: string, activate: boolean, zone: TabZone) => OpenTab
-	readonly openLittleArc: (url: string) => void
+	/** `from`: the app the link came from, which the focus goes back to (`LittleArcWindow.source`). */
+	readonly openLittleArc: (url: string, from?: string) => void
 	readonly close: (open: OpenTab) => void
 	readonly focusWindow: () => void
 	/** Says, in a toast, that a tab behind went to `owner`. */
@@ -118,15 +119,16 @@ export const makeLinkRouting = (options: LinkRoutingOptions) => {
 	/**
 	 * A link from another app (`IncomingLinks`), where Air Traffic Control sends it: the first route that
 	 * matches, else the default, a Little Arc unless changed. A route to a profile gone, or Private, opens
-	 * in the most recent profile instead. A Little Arc is not watched for redirects.
+	 * in the most recent profile instead. A Little Arc is not watched for redirects. `from` is the app the
+	 * link came from, which only a Little Arc gives the focus back to: a tab is there to stay in Bark for.
 	 */
-	const openIncomingLink = (link: string) => {
+	const openIncomingLink = (link: string, from?: string) => {
 		if (options.tearingDown()) return
 		// Matched and opened as the parser reads it, so the route and the page agree on the host.
 		const url = parsedHref(link)
 		Match.value(externalLinkDestination(routing.get(), url).destination).pipe(
 			Match.tagsExhaustive({
-				LittleArc: () => options.openLittleArc(url),
+				LittleArc: () => options.openLittleArc(url, from),
 				MostRecent: () => openRoutedTab(options.publicProfile(), url),
 				Profile: ({ id }) => openRoutedTab(routableProfile(id) ?? options.publicProfile(), url),
 			}),

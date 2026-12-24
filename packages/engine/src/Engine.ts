@@ -550,6 +550,13 @@ export interface HostWindow {
 	readonly guardClose: (guard: () => boolean) => void
 	/** Called as the window starts to close, while its pages still answer. */
 	readonly beforeClose: (listener: () => void) => void
+	/**
+	 * Gives the focus back to `app`, the app the link this window opened came from, as the host named it
+	 * (`LinkInbox`), just before the window closes; Bark's other windows stay where they are. The host does it
+	 * only while Bark is the active app with no other of its windows key, `app` still runs and the person went
+	 * to no other app since. Only macOS's host names one.
+	 */
+	readonly giveFocusBack: (app: string) => void
 	/** Called as the window's size changes, at once, so its views keep up with a live resize. */
 	readonly onResize: (listener: () => void) => void
 	/** Puts the view at `index` among the window's views, or on top of them. */
@@ -1223,6 +1230,8 @@ export interface WindowHostDefinition {
 	readonly hasFocus: () => boolean
 	/** The browser's window that has the keyboard, if one does. */
 	readonly focusedWindow: () => HostWindow | undefined
+	/** Called as a window of the browser's takes the keyboard, at once, in the order they take it. */
+	readonly onFocused: (listener: (window: HostWindow) => void) => void
 }
 export class WindowHost extends Context.Service<WindowHost, WindowHostDefinition>()("bark/WindowHost") {}
 export type UiRole = "main" | "overlay" | "little" | "littleMenu" | "littlePrompt" | "mod"

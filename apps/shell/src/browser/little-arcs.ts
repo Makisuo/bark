@@ -166,6 +166,16 @@ export const makeLittleArcs = (options: LittleArcsOptions) => {
 	const littleArcs = new Map<LittleArcId, LittleArcWindow>()
 	let lastLittleArcId = 0
 
+	// The person who goes from a Little Arc to another window of Bark's is there to stay: its link's app no
+	// longer gets the focus back. A window that had the keyboard before the Little Arc did (the main one, as
+	// macOS brings Bark forward for the link) took it from none.
+	windowHost.onFocused((focused) => {
+		for (const little of littleArcs.values()) {
+			if (little.window === focused) little.focused = true
+			else if (little.focused) little.source = null
+		}
+	})
+
 	/** The Little Arc whose window has the keyboard, if one does. */
 	const focusedLittleArc = () => {
 		const focused = windowHost.focusedWindow()
@@ -175,8 +185,9 @@ export const makeLittleArcs = (options: LittleArcsOptions) => {
 	/**
 	 * Opens a link from another app in a Little Arc, as Arc does: a small window of its own, in the
 	 * profile on screen, with a toolbar to go back, copy the link, or move the page into the main window.
+	 * `from` is the app the link came from, which gets the focus back once the Little Arc closes.
 	 */
-	const openLittleArc = (url: string) => {
+	const openLittleArc = (url: string, from?: string) => {
 		if (tearingDown()) return
 		lastLittleArcId += 1
 		const id = LittleArcId.make(String(lastLittleArcId))
@@ -209,6 +220,8 @@ export const makeLittleArcs = (options: LittleArcsOptions) => {
 			toastWait: undefined,
 			lastUsed: clock.currentTimeMillisUnsafe(),
 			opened: url,
+			source: from ?? null,
+			focused: false,
 			move: null,
 		}
 		littleArcs.set(id, little)
@@ -225,6 +238,11 @@ export const makeLittleArcs = (options: LittleArcsOptions) => {
 		}
 		place()
 		littleWindow.onResize(place)
+		// Before the window goes: macOS would bring another of Bark's forward in its place.
+		littleWindow.beforeClose(() => {
+			if (little.source !== null && little.focused && !tearingDown())
+				littleWindow.giveFocusBack(little.source)
+		})
 		runFork(
 			forEachEvent(
 				littleWindow.events,
@@ -491,6 +509,7 @@ export const makeLittleArcs = (options: LittleArcsOptions) => {
 			elsewhere: little.opened !== null && !sameSite(little.opened, shown),
 			wentOn: alive && contents.canGoBack(),
 		})
+		little.source = null
 		openTab(target, address, true, "Today")
 		window.focus()
 		if (!little.window.isDestroyed()) little.window.close()
@@ -506,6 +525,8 @@ export const makeLittleArcs = (options: LittleArcsOptions) => {
 	const openLittleArcInWindow = (id: LittleArcId) => {
 		const little = littleArcs.get(id)
 		if (little === undefined || little.growth !== undefined || little.view.page.isDestroyed()) return
+		// The person keeps the page in Bark, even if they close it while it grows.
+		little.source = null
 		// The page moves as it is; the menu that would have moved it goes.
 		showLittleMove(id, false)
 		if (
