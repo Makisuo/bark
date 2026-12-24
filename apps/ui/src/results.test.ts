@@ -14,6 +14,7 @@ import {
 	type Tab,
 	TabId,
 } from "@bark/protocol"
+import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { fuzzyTextsWorked } from "./fuzzy.ts"
 import { PaletteScope } from "./palette-scope.ts"
@@ -21,7 +22,6 @@ import {
 	archiveMatches,
 	extensionTitle,
 	inlineCompletion,
-	keptPages,
 	PaletteItem,
 	paletteSections,
 	warmHistory,
@@ -884,32 +884,6 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 	})
 })
 
-describe("keptPages", () => {
-	const page = (n: number, changes: Partial<HistoryEntry> = {}): HistoryEntry => ({
-		url: `https://site.example/${n}`,
-		title: `Page ${n}`,
-		favicon: null,
-		lastVisit: n,
-		visits: 1,
-		...changes,
-	})
-
-	it("gives the history sent, its unchanged pages the objects they were", () => {
-		const last = [page(1), page(2), page(3), page(4)]
-		const next = [page(5), page(3, { lastVisit: 9, visits: 2 }), page(1), page(2, { title: "Renamed" })]
-		const kept = keptPages(last, next)
-		expect(kept).toEqual(next)
-		expect(kept.map((entry) => last.includes(entry))).toEqual([false, false, true, false])
-		expect(keptPages([], next)).toBe(next)
-		expect(keptPages(last, [])).toEqual([])
-	})
-
-	it("tells a page counted from one saved before visits were", () => {
-		const { visits: _, ...uncounted } = page(1)
-		expect(keptPages([uncounted], [page(1)])[0]).toEqual(page(1))
-	})
-})
-
 describe("a full history", () => {
 	// A full history's first key once took over half a second, its texts all worked out on it; the palette
 	// now works them out as the history arrives (`warmHistory`), so no key works out a page's text.
@@ -923,7 +897,7 @@ describe("a full history", () => {
 		const context = { now: MAX_HISTORY, scope: null, keywords: [], memory: EMPTY_PALETTE_MEMORY }
 		// The tabs and the actions, which the history doesn't bring, are worked out on the first key.
 		paletteSections(browser, [], "a", null, context)
-		warmHistory(history)
+		Effect.runSync(warmHistory(history))
 		const before = fuzzyTextsWorked()
 		for (const query of ["a", "ar", "art", "arti"])
 			paletteSections(browser, history, query, null, context)

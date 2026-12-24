@@ -13,39 +13,6 @@ export interface Placed {
 
 const RANK = { Favorite: 0, Pinned: 1, Today: 2 } satisfies Record<TabZone, number>
 
-/** Each order looked in more than once, by tab. A change to the sidebar makes a new order, never edits one. */
-const indexes = new WeakMap<ReadonlyArray<Placed>, ReadonlyMap<TabId, Placed> | "Asked">()
-
-/**
- * Where `id` is in `order`. Every publication asks it of every tab, so from the second question on an order is
- * answered from an index of it. The first looks through it: an order is often replaced after one.
- */
-export const placeIn = (order: ReadonlyArray<Placed>, id: TabId): Placed | undefined => {
-	const known = indexes.get(order)
-	if (known === undefined) {
-		indexes.set(order, "Asked")
-		return order.find((placed) => placed.id === id)
-	}
-	if (known !== "Asked") return known.get(id)
-	const index = new Map<TabId, Placed>()
-	// The first of an id, as looking through would find.
-	for (const placed of order) if (!index.has(placed.id)) index.set(placed.id, placed)
-	indexes.set(order, index)
-	return index.get(id)
-}
-
-/** The one tab put in `before` to make `order`, where that is all that changed. */
-export const insertedIn = (
-	before: ReadonlyArray<Placed>,
-	order: ReadonlyArray<Placed>,
-): Placed | undefined => {
-	if (order.length !== before.length + 1) return undefined
-	let at = 0
-	while (at < before.length && order[at] === before[at]) at++
-	for (let i = at; i < before.length; i++) if (order[i + 1] !== before[i]) return undefined
-	return order[at]
-}
-
 /** Orders tabs as the sidebar shows them, keeping their order within each zone. */
 export const sidebarOrder = <T extends Placed>(tabs: ReadonlyArray<T>): Array<T> =>
 	tabs
@@ -276,6 +243,22 @@ export const isSavedTab = (entry: SavedTabs[number]): entry is SavedTab => !("ki
 
 /** How many closed tabs a profile can bring back with ⇧⌘T; the oldest are forgotten. */
 export const MAX_CLOSED_TABS = 25
+
+/** Each order's tabs by id, kept while the order is: a change makes another order and leaves it alone. */
+const placesKept = new WeakMap<ReadonlyArray<Placed>, ReadonlyMap<TabId, Placed>>()
+
+/**
+ * The tab's row in `order`. The shell asks it of every tab each time it says its state, so an order is
+ * indexed the first time it is asked rather than read through for each.
+ */
+export const placedIn = (order: ReadonlyArray<Placed>, id: TabId): Placed | undefined => {
+	let places = placesKept.get(order)
+	if (places === undefined) {
+		places = new Map(order.map((placed) => [placed.id, placed]))
+		placesKept.set(order, places)
+	}
+	return places.get(id)
+}
 
 /** Where the tab sits: its zone, and its place among that zone's tabs, as `moveTab` counts it. */
 export const placeInZone = (

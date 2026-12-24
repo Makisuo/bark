@@ -3,7 +3,10 @@ import {
 	type BrowserSnapshot,
 	BrowserUpdate,
 	applyBrowserUpdate,
-	History,
+	applyHistoryUpdate,
+	type History,
+	type HistorySnapshot,
+	HistoryUpdate,
 	PaletteMemory,
 	SuggestedSearches,
 	VisitPage,
@@ -37,7 +40,7 @@ export interface DocumentChannels {
 }
 
 const decodeUpdate = Schema.decodeUnknownOption(BrowserUpdate)
-const decodeHistory = Schema.decodeUnknownOption(History)
+const decodeHistory = Schema.decodeUnknownOption(HistoryUpdate)
 const decodeVisitPage = Schema.decodeUnknownOption(VisitPage)
 const decodePaletteMemory = Schema.decodeUnknownOption(PaletteMemory)
 const decodeSuggestedSearches = Schema.decodeUnknownOption(SuggestedSearches)
@@ -144,6 +147,23 @@ const browserStates = (channels: DocumentChannels, onSnapshot?: (state: BrowserS
 	}
 }
 
+/** The history as it changes, put together from what the shell sends of it (`HistoryUpdate`). */
+const histories = (channels: DocumentChannels): Stream.Stream<History> =>
+	Stream.suspend(() => {
+		let held: HistorySnapshot | undefined
+		return fromChannel(
+			channels.onHistory,
+			(payload) =>
+				Option.flatMap(decodeHistory(payload), (update) => {
+					held = applyHistoryUpdate(held, update)
+					// Changes to a history this view does not hold: the shell starts over with a whole one.
+					if (held === undefined) channels.ready()
+					return Option.fromUndefinedOr(held?.history)
+				}),
+			() => undefined,
+		)
+	})
+
 export const bridgeFrom = (channels: DocumentChannels, onSnapshot?: (state: BrowserState) => void) => {
 	const { states, statesWhen } = browserStates(channels, onSnapshot)
 	return {
@@ -155,7 +175,7 @@ export const bridgeFrom = (channels: DocumentChannels, onSnapshot?: (state: Brow
 			channels.onVisitPage === undefined
 				? Stream.empty
 				: fromChannel(channels.onVisitPage, decodeVisitPage, () => undefined),
-		histories: fromChannel(channels.onHistory, decodeHistory, () => undefined),
+		histories: histories(channels),
 		paletteMemories:
 			channels.onPaletteMemory === undefined
 				? Stream.empty

@@ -25,6 +25,89 @@ export type HistoryEntry = typeof HistoryEntry.Type
 export const History = Schema.Array(HistoryEntry)
 export type History = typeof History.Type
 
+/**
+ * What became of a history the palette already holds: the entries it kept, as runs of the history before,
+ * and the new or changed ones between them, in order. A visit changes one page of thousands, and the pages
+ * kept stay the very objects the palette worked their texts out for.
+ */
+const HistoryChanges = Schema.Struct({
+	/** Counts the changes since the last whole history, from 1: one missed is told by the next. */
+	revision: Schema.Int,
+	parts: Schema.Array(Schema.Union([Schema.Struct({ from: Schema.Int, count: Schema.Int }), History])),
+})
+
+/** What crosses `Channel.history`: a whole history, or what changed of the one sent before. */
+export const HistoryUpdate = Schema.Union([History, HistoryChanges])
+export type HistoryUpdate = typeof HistoryUpdate.Type
+
+/** The history a view holds, and how many changes it is since a whole one. */
+export interface HistorySnapshot {
+	readonly revision: number
+	readonly history: History
+}
+
+const isWhole = (update: HistoryUpdate): update is History => Array.isArray(update)
+
+/**
+ * What to send for `next` to a view that holds `before`, and what it then holds. Entries are told apart by
+ * identity, as every change to a history keeps the entries it leaves alone. The whole history goes when
+ * nothing was kept, or the view holds none.
+ */
+export const historyUpdate = (
+	before: HistorySnapshot | null,
+	next: History,
+): { readonly update: HistoryUpdate; readonly held: HistorySnapshot } => {
+	const whole = { update: next, held: { revision: 0, history: next } }
+	if (before === null) return whole
+	const parts: Array<{ from: number; count: number } | Array<HistoryEntry>> = []
+	/** Where the entry after the last one kept was: nearly always the next one kept. */
+	let expected = 0
+	let places: Map<HistoryEntry, number> | undefined
+	let kept = false
+	for (const entry of next) {
+		let at: number | undefined = expected
+		if (before.history[expected] !== entry) {
+			places ??= new Map(before.history.map((each, index) => [each, index]))
+			at = places.get(entry)
+		}
+		const last = parts.at(-1)
+		if (at === undefined) {
+			if (Array.isArray(last)) last.push(entry)
+			else parts.push([entry])
+			continue
+		}
+		kept = true
+		if (last !== undefined && !Array.isArray(last) && last.from + last.count === at) last.count++
+		else parts.push({ from: at, count: 1 })
+		expected = at + 1
+	}
+	if (!kept) return whole
+	const revision = before.revision + 1
+	return { update: { revision, parts }, held: { revision, history: next } }
+}
+
+/** What the view holds after `update`, or `undefined` when it is not of what it held: it needs a whole one. */
+export const applyHistoryUpdate = (
+	held: HistorySnapshot | undefined,
+	update: HistoryUpdate,
+): HistorySnapshot | undefined => {
+	if (isWhole(update)) return { revision: 0, history: update }
+	if (held === undefined || held.revision + 1 !== update.revision) return undefined
+	const history: Array<HistoryEntry> = []
+	for (const part of update.parts) {
+		if (!("from" in part)) {
+			history.push(...part)
+			continue
+		}
+		if (part.from < 0 || part.from + part.count > held.history.length) return undefined
+		for (let at = part.from; at < part.from + part.count; at++) {
+			const entry = held.history[at]
+			if (entry !== undefined) history.push(entry)
+		}
+	}
+	return { revision: update.revision, history }
+}
+
 /** How many recent pages the palette caches, as many as the command bar searches; the visit journal keeps every one. */
 export const MAX_HISTORY = 5000
 

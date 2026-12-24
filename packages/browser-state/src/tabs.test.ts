@@ -3,13 +3,12 @@ import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	gatherTabs,
-	insertedIn,
 	MAX_CLOSED_TABS,
 	moveTab,
-	placeIn,
 	MAX_SAVED_HISTORY,
 	moveTabs,
 	type Placed,
+	placedIn,
 	placeInZone,
 	SavedTabs,
 	sidebarOrder,
@@ -188,42 +187,6 @@ describe("SavedTabs", () => {
 	})
 })
 
-describe("placeIn", () => {
-	it("finds a tab's place however often the order is asked, and none for a tab not in it", () => {
-		for (let i = 0; i < 3; i++) {
-			expect(placeIn(start, TabId.make("p"))).toBe(start[3])
-			expect(placeIn(start, TabId.make("gone"))).toBeUndefined()
-		}
-	})
-
-	it("answers for each order apart, as a change makes a new one", () => {
-		expect(placeIn(start, TabId.make("a"))?.zone).toBe("Today")
-		const pinned = moveTab(start, TabId.make("a"), "Pinned", 9, withZone)
-		for (let i = 0; i < 3; i++) {
-			expect(placeIn(pinned, TabId.make("a"))?.zone).toBe("Pinned")
-			expect(placeIn(start, TabId.make("a"))?.zone).toBe("Today")
-		}
-	})
-})
-
-describe("insertedIn", () => {
-	it("names the tab put in an order, wherever it went", () => {
-		const added = tab("new", "Today")
-		for (let at = 0; at <= start.length; at++)
-			expect(insertedIn(start, start.toSpliced(at, 0, added))).toBe(added)
-		expect(insertedIn([], [added])).toBe(added)
-	})
-
-	it("names none where anything else changed", () => {
-		const added = tab("new", "Today")
-		expect(insertedIn(start, start)).toBeUndefined()
-		expect(insertedIn(start, start.slice(1))).toBeUndefined()
-		expect(insertedIn(start, [...start, added, tab("other", "Today")])).toBeUndefined()
-		expect(insertedIn(start, [added, ...start.toReversed()])).toBeUndefined()
-		expect(insertedIn(start, [added, ...start.map((each) => withZone(each, "Pinned"))])).toBeUndefined()
-	})
-})
-
 describe("placeInZone", () => {
 	it("finds the tab's zone and its place among that zone's tabs", () => {
 		expect(placeInZone(start, TabId.make("b"))).toEqual({ zone: "Today", index: 1 })
@@ -274,5 +237,17 @@ describe("trimHistory", () => {
 	it("keeps nothing of a history whose index is outside it", () => {
 		expect(trimHistory({ entries: [page(0)], index: 1 })).toBeUndefined()
 		expect(trimHistory({ entries: [], index: 0 })).toBeUndefined()
+	})
+})
+
+describe("placedIn", () => {
+	it("finds a tab's row in the order asked about, not in one it was in before", () => {
+		const before = [tab("a", "Pinned"), tab("b", "Today")]
+		expect(placedIn(before, TabId.make("b"))).toBe(before[1])
+		expect(placedIn(before, TabId.make("c"))).toBeUndefined()
+		const after = moveTab(before, TabId.make("b"), "Pinned", 0, withZone)
+		expect(placedIn(after, TabId.make("b"))?.zone).toBe("Pinned")
+		expect(placedIn(before, TabId.make("b"))?.zone).toBe("Today")
+		expect(placedIn(withoutTab(after, null, TabId.make("a")).order, TabId.make("a"))).toBeUndefined()
 	})
 })

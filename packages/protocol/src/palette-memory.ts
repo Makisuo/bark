@@ -91,12 +91,15 @@ export const noteSwitch = (memory: PaletteMemory, tab: string, at: number): Pale
 export const keepSwitchesOf = (
 	memory: PaletteMemory,
 	open: Pick<ReadonlySet<string>, "has">,
-): PaletteMemory => {
-	const kept = Object.entries(memory.switches).filter(([tab]) => open.has(tab))
-	return kept.length === Object.keys(memory.switches).length
+): PaletteMemory =>
+	Object.keys(memory.switches).every((tab) => open.has(tab))
 		? memory
-		: { ...memory, switches: Object.fromEntries(kept) }
-}
+		: {
+				...memory,
+				switches: Object.fromEntries(
+					Object.entries(memory.switches).filter(([tab]) => open.has(tab)),
+				),
+			}
 
 /** How many of a tab's switches fall in the week before `now`, at most `SWITCHES_KEPT`. */
 export const recentSwitches = (switches: ReadonlyArray<number> | undefined, now: number): number =>

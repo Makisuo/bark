@@ -34,9 +34,10 @@ const searchable = (title: string, url: string) => {
 	}
 	return fold(title + "\n" + url + (decoded && decoded !== url ? "\n" + decoded : ""))
 }
-const RecentVisit = Schema.Struct({ url: Schema.String, title: Schema.String, lastVisit: Schema.Finite })
-const recentVisit = Schema.decodeUnknownSync(RecentVisit)
-const lastTitle = Schema.decodeUnknownSync(Schema.UndefinedOr(Schema.Struct({ title: Schema.String })))
+/** The pages asked about, in that order: the last title each had, if any, and how often it was visited. */
+const decodePages = Schema.decodeUnknownSync(
+	Schema.Array(Schema.Struct({ title: Schema.NullOr(Schema.String), total: Schema.Int })),
+)
 const decodeWeights = Schema.decodeUnknownSync(
 	Schema.Array(Schema.Struct({ url: Schema.String, extra: Schema.Int })),
 )
@@ -139,18 +140,14 @@ export function openVisitStore(dir: string, legacy: History) {
 			"UPDATE visits SET title=?,search=? WHERE url=? AND source='Bark' AND id=?",
 		)
 		const newest = db.prepare(
-			"SELECT url,title,us/1000 AS lastVisit FROM visits INDEXED BY visits_time WHERE hidden=0 ORDER BY us DESC,id DESC",
+			"SELECT url,us/1000 AS lastVisit FROM visits INDEXED BY visits_time WHERE hidden=0 ORDER BY us DESC,id DESC",
 		)
-		const named = db.prepare(
-			"SELECT title FROM visits WHERE url=? AND hidden=0 AND title!='' ORDER BY us DESC,id DESC LIMIT 1",
-		)
-		// Asked of every page the palette keeps at once: a question for each would take most of a launch's time here.
-		const visitsTo = db.prepare(
-			`SELECT json_group_array(total) AS found FROM (
-				SELECT (SELECT count(*) FROM visits WHERE hidden=0 AND url=value) AS total
-				FROM json_each(?) ORDER BY key LIMIT ${MAX_HISTORY}
-			)`,
-		)
+		// Asked of all the palette's pages in one statement: one for each is most of what a launch waits on.
+		const described = db.prepare(`SELECT
+				(SELECT title FROM visits WHERE url=page.value AND hidden=0 AND title!=''
+					ORDER BY us DESC,id DESC LIMIT 1) AS title,
+				(SELECT count(*) FROM visits WHERE hidden=0 AND url=page.value) AS total
+			FROM json_each(?) page ORDER BY page.key`)
 		// Only a summary from before the journal stands for more than one visit.
 		const summaries = db.prepare(
 			"SELECT url,sum(weight-1) AS extra FROM visits INDEXED BY visits_legacy WHERE source='Legacy' AND hidden=0 GROUP BY url",
@@ -251,21 +248,22 @@ export function openVisitStore(dir: string, legacy: History) {
 			recent: (previous: History): History => {
 				const icons = new Map(previous.map((e) => [e.url, e.favicon]))
 				// Newest first, only as far back as it takes to find the pages the palette keeps.
-				const latest = new Map<string, typeof RecentVisit.Type>()
-				for (const row of newest.iterate()) {
-					const visit = recentVisit(row)
-					if (latest.has(visit.url) || !isRemembered(visit.url)) continue
-					latest.set(visit.url, visit)
+				const latest = new Map<string, number>()
+				for (const { url, lastVisit } of newest.iterate()) {
+					// The columns' types are the table's, which is STRICT; a page is read for its newest visit alone.
+					if (typeof url !== "string" || typeof lastVisit !== "number") continue
+					if (latest.has(url) || !isRemembered(url)) continue
+					latest.set(url, lastVisit)
 					if (latest.size === MAX_HISTORY) break
 				}
+				const pages = decodePages(described.all(JSON.stringify([...latest.keys()])))
 				const extra = new Map(decodeWeights(summaries.all()).map((row) => [row.url, row.extra]))
-				const totals = decodeNumbers(visitsTo.get(JSON.stringify([...latest.keys()]))).found
-				return [...latest.values()].map(({ url, title, lastVisit }, at): HistoryEntry => ({
+				return Array.from(latest, ([url, lastVisit], index): HistoryEntry => ({
 					url,
-					title: title || (lastTitle(named.get(url))?.title ?? ""),
+					title: pages[index]?.title ?? "",
 					favicon: icons.get(url) ?? null,
 					lastVisit,
-					visits: (totals[at] ?? 0) + (extra.get(url) ?? 0),
+					visits: (pages[index]?.total ?? 0) + (extra.get(url) ?? 0),
 				}))
 			},
 			page: (filter: VisitFilter): Pick<VisitPage, "total" | "offset" | "rows"> => {

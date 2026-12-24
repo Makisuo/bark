@@ -1,5 +1,5 @@
 /** Back can cross into an opener. Keep that pending selection private until close or Stay. */
-import { insertedIn, type Placed } from "@bark/browser-state/tabs"
+import type { Placed } from "@bark/browser-state/tabs"
 import type { EngineName } from "@bark/engine"
 import { backStep, type TabId } from "@bark/protocol"
 import { Match } from "effect"
@@ -55,18 +55,11 @@ export const makeTabNavigation = ({
 		changed(open.profile)
 	}
 
-	/** Each profile's order as its pins were last settled. */
-	const settled = new WeakMap<Profile, ReadonlyArray<Placed>>()
 	const settlePins = (owner: Profile) => {
-		const { order } = owner
-		const before = settled.get(owner)
-		if (before === order) return
-		settled.set(owner, order)
-		// A launch puts its tabs in one at a time: the others need not be gone through for each.
-		const inserted = before && insertedIn(before, order)
-		for (const { id, zone } of inserted ? [inserted] : order) {
+		for (const { id, zone } of owner.order) {
 			const open = tabs.get(id)
-			if (open === undefined) continue
+			// Every change settles every tab, and a launch changes the order once for each it opens.
+			if (open === undefined || (open.pin === null) === (zone === "Today")) continue
 			const pin = pinIn(zone, open.pin, () => ({
 				url: urlOf(open),
 				title: titleOf(open),
@@ -81,13 +74,16 @@ export const makeTabNavigation = ({
 	const pageCanGoBack = (open: OpenTab) =>
 		live(open)?.canGoBack() === true || ((open.committed ?? open.history)?.index ?? 0) > 0
 
-	const backStepOf = (open: OpenTab, canGoBack: boolean) =>
-		backStep({
+	const backStepOf = (open: OpenTab, canGoBack: boolean) => {
+		// Where the tab sits only matters to one that a link opened, which few are.
+		const hasReferrer = !canGoBack && referrerOf(open) !== undefined
+		return backStep({
 			canGoBack,
-			hasReferrer: referrerOf(open) !== undefined,
-			today: placeOf(open.id)?.zone === "Today",
-			inSplit: inSplit(open.id),
+			hasReferrer,
+			today: hasReferrer && placeOf(open.id)?.zone === "Today",
+			inSplit: hasReferrer && inSplit(open.id),
 		})
+	}
 
 	const goBackIn = (open: OpenTab, reopenable: boolean) => {
 		Match.value(backStepOf(open, pageCanGoBack(open))).pipe(

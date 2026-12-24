@@ -71,7 +71,7 @@ export class BrowserHistory extends Context.Service<BrowserHistory>()("bark/brow
 		}
 
 		const noteTabSwitch = (owner: Profile, id: TabId) => {
-			// Only the few tabs remembered are looked up, however many are open.
+			// Asked of the tabs switched to alone, rather than of every tab there is.
 			const open = { has: (tab: string) => tabs.get(TabId.make(tab))?.profile === owner }
 			changePalette(
 				owner,

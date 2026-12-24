@@ -5,7 +5,7 @@
  */
 import { shownIdsOf } from "@bark/browser-state"
 import { findFolder, tabsOf as pinnedTabsOf } from "@bark/browser-state/pinned"
-import { placeIn, placeInZone } from "@bark/browser-state/tabs"
+import { placedIn, placeInZone } from "@bark/browser-state/tabs"
 import type { EngineName, Page, PageId, View } from "@bark/engine"
 import { Desktop } from "@bark/engine/desktop"
 import {
@@ -262,7 +262,7 @@ export class TabStore extends Context.Service<TabStore>()("bark/browser/TabStore
 
 		const placeOf = (id: TabId) => {
 			const open = tabs.get(id)
-			return open === undefined ? undefined : placeIn(open.profile.order, id)
+			return open === undefined ? undefined : placedIn(open.profile.order, id)
 		}
 		const tabIdOf = (contents: Page) => tabOfContents.get(contents.id)
 		const pageOf = (id: TabId) => {
