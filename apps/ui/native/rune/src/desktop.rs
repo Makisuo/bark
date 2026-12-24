@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 #[cfg(target_os = "windows")]
 use super::{
     captions::{Button, Captions, REACH},
+    carry::Card,
     place::{Place, Room},
 };
 use std::cell::Cell;
@@ -112,6 +113,9 @@ struct Document {
     rect: [f32; 4],
     #[cfg(target_os = "windows")]
     captions: Option<Captions>,
+    /// It is the overlay, cut to what it shows of a dragged tab (`desktop_overlay::cut`).
+    #[cfg(target_os = "windows")]
+    cuts: bool,
 }
 
 thread_local! {
@@ -421,15 +425,32 @@ fn document_spec(overlay: bool) -> AppSpec<Tree> {
     spec
 }
 
+/// Draws a document once more.
+#[cfg(target_os = "windows")]
+fn redraw(id: i32) {
+    DOCUMENTS.with(|docs| {
+        if let Ok(docs) = docs.try_borrow()
+            && let Some(doc) = docs.get(&id)
+        {
+            doc.app.update(|_, _| ())
+        }
+    })
+}
+
 fn document(id: i32, role: Option<&str>) -> Document {
     let parent = bark_desktop::container();
     bark_desktop::register(id.into(), parent);
     let overlay = shaped(role);
     #[cfg(target_os = "windows")]
-    let cuts = role == Some("overlay");
+    let (cuts, carries) = (role == Some("overlay"), id == CARRY);
     #[cfg(target_os = "windows")]
-    let mut cut = None;
-    let spec = document_spec(overlay);
+    let (mut cut, mut trimmed) = (None, false);
+    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+    let mut spec = document_spec(overlay);
+    #[cfg(target_os = "windows")]
+    if carries {
+        spec.view = desktop_overlay::view;
+    }
     let mut cover = false;
     #[cfg(target_os = "linux")]
     let mut shape = Vec::new();
@@ -457,11 +478,38 @@ fn document(id: i32, role: Option<&str>) -> Document {
             }
             #[cfg(target_os = "windows")]
             if cuts {
-                let boxes = desktop_overlay::cut(rt);
+                let boxes = desktop_overlay::cut(rt, CARRIED.get().card.is_some());
                 if cut != boxes {
-                    bark_desktop::shape_overlay(parent, boxes.as_deref());
+                    // Windows cuts at once, and may still show the last frame: until the next, only what
+                    // both frames draw is left in, or the sheet would show along the card's edges.
+                    let docking = CARRIED.get().docking;
+                    let last = cut
+                        .as_deref()
+                        .filter(|_| desktop_overlay::carries(&rt.state) && !docking);
+                    bark_desktop::shape_overlay(parent, boxes.as_deref(), last);
+                    trimmed = last.is_some();
+                    if trimmed {
+                        redraw(id)
+                    }
                     cut = boxes;
+                } else if trimmed {
+                    bark_desktop::shape_overlay(parent, boxes.as_deref(), None);
+                    trimmed = false;
                 }
+                // Drawn in the pane now, where the pointer had it a moment ago.
+                let carried = CARRIED.get();
+                if carried.docking {
+                    CARRIED.set(Carried {
+                        docking: false,
+                        ..carried
+                    });
+                    float_card();
+                }
+            }
+            // Drawn once for each page carried, whatever the pointer does with it.
+            #[cfg(target_os = "windows")]
+            if carries && rt.state.revision > 0 {
+                bark_desktop::shape_overlay(parent, Some(&desktop_overlay::shape(rt)), None);
             }
             let shown = rt
                 .state
@@ -507,17 +555,156 @@ fn document(id: i32, role: Option<&str>) -> Document {
         rect: [0.; 4],
         #[cfg(target_os = "windows")]
         captions: None,
+        #[cfg(target_os = "windows")]
+        cuts,
     }
+}
+
+/// The document of the page a dragged tab is carried as (`carry.rs`), which the shell knows nothing of: its
+/// own ids count up from 1.
+#[cfg(target_os = "windows")]
+const CARRY: i32 = -1;
+/// The page a dragged tab is carried as, on the pointer.
+#[cfg(target_os = "windows")]
+#[derive(Clone, Copy, Default)]
+struct Carried {
+    /// Where the pointer is in the main window, while it drags a tab.
+    pointer: Option<[f32; 2]>,
+    card: Option<Card>,
+    /// What its window was last given to draw, and which picture.
+    looks: Option<(u64, usize)>,
+    /// It was let into a pane, where the overlay is yet to draw it.
+    docking: bool,
+}
+#[cfg(target_os = "windows")]
+thread_local! {
+    static CARRIED: Cell<Carried> = Cell::default();
+    /// The carried page's own picture, and how many there have been.
+    static CARRIED_PICTURE: RefCell<(usize, Option<images::Source>)> = const { RefCell::new((0, None)) };
+}
+/// Keeps the picture of the carried page that came with the patch, if one did, before the overlay's tree
+/// takes it. A card with none, or with another's to come, has none here either.
+#[cfg(target_os = "windows")]
+fn keep_picture(tree: &Tree, patch: &Patch) {
+    let Some(item) = patch
+        .put
+        .iter()
+        .find(|item| item.class(contract::cls::SPLIT_DROP_IMAGE))
+    else {
+        return;
+    };
+    let image = images::waits(item);
+    let was = tree.nodes.get(&item.id);
+    if image.is_some() || was.is_none_or(|was| was.attrs.get("src") != item.attrs.get("src")) {
+        CARRIED_PICTURE.with_borrow_mut(|(count, kept)| {
+            *count += 1;
+            *kept = image;
+        })
+    }
+}
+/// The pointer dragging a tab moved, or let go: the page it is carried as follows here, without a word to
+/// the shell and back.
+#[cfg(target_os = "windows")]
+pub(super) fn carry(pointer: Option<[f32; 2]>) {
+    let mut carried = Carried {
+        pointer,
+        ..CARRIED.get()
+    };
+    if pointer.is_none() {
+        (carried.card, carried.docking) = (None, false);
+    }
+    CARRIED.set(carried);
+    float_card();
+    let Some([x, y]) = pointer else { return };
+    DOCUMENTS.with_borrow(|docs| {
+        for doc in docs.values().filter(|doc| doc.cuts) {
+            let [left, top, ..] = doc.rect;
+            doc.app
+                .update_if(move |tree, _| tree.follow_pointer([x - left, y - top]));
+        }
+    })
+}
+/// Puts the carried page's window under the pointer while that is over the page, and takes it away otherwise.
+#[cfg(target_os = "windows")]
+fn float_card() {
+    let carried = CARRIED.get();
+    if carried.docking {
+        return;
+    }
+    let place = carried.card.zip(carried.pointer).and_then(|(card, [x, y])| {
+        let [left, top, width, height] = DOCUMENTS
+            .with_borrow(|docs| docs.values().find(|doc| doc.cuts).map(|doc| doc.rect))?;
+        let point = [x - left, y - top];
+        // The page's edges reach the window's (`drop_event`).
+        let reach = 8.;
+        let over = |at: f32, length: f32| (-reach..=length + reach).contains(&at);
+        (over(point[0], width) && over(point[1], height)).then(|| {
+            let [x, y, w, h] = card.window(point);
+            [left + x, top + y, w, h].map(f64::from)
+        })
+    });
+    bark_desktop::float(CARRY.into(), place);
+}
+/// The overlay was patched: what it carries now goes in its window, or stays there until the overlay has
+/// drawn it in a pane.
+#[cfg(target_os = "windows")]
+fn hold_card(tree: &Tree) {
+    let mut carried = CARRIED.get();
+    let card = carried.pointer.and_then(|_| Card::of(tree));
+    if carried.pointer.is_some() && card.is_some() != carried.card.is_some() {
+        // The card changes windows, and what the overlay says with it: until it has drawn that, it shows
+        // nothing, or the sheet would stand where the last frame's words and pane were.
+        DOCUMENTS.with_borrow(|docs| {
+            if let Some(doc) = docs.values().find(|doc| doc.cuts) {
+                bark_desktop::shape_overlay(doc.parent, Some(&[]), None)
+            }
+        })
+    }
+    carried.docking = card.is_none() && carried.pointer.is_some() && (carried.card.is_some() || carried.docking);
+    carried.card = card;
+    let (count, picture) = CARRIED_PICTURE.with_borrow(Clone::clone);
+    if let Some(card) = card
+        && carried.looks != Some((card.looks, count))
+        && let Some(picture) = crate::carry::picture(tree, picture.as_ref())
+    {
+        carried.looks = Some((card.looks, count));
+        DOCUMENTS.with_borrow(|docs| {
+            if let Some(doc) = docs.get(&CARRY) {
+                // Nothing of the last page carried shows in place of this one.
+                bark_desktop::shape_overlay(doc.parent, Some(&[]), None);
+                doc.app.update(move |tree, tx| {
+                    tx.instant();
+                    tree.snapshot(picture)
+                });
+            }
+        });
+    }
+    CARRIED.set(carried);
+    float_card();
 }
 
 pub(super) fn patch(id: i32, patch: Patch, snapshot: bool) {
     DOCUMENTS.with_borrow(|docs| {
         if let Some(doc) = docs.get(&id) {
+            #[cfg(target_os = "windows")]
+            let (origin, cuts) = (doc.rect, doc.cuts);
             doc.app.update(move |tree, tx| {
+                #[cfg(target_os = "windows")]
+                if cuts {
+                    keep_picture(tree, &patch)
+                }
                 if snapshot {
                     tree.snapshot(patch)
                 } else {
                     tree.receive(patch)
+                }
+                // The shell placed the carried page where the pointer was when it last heard.
+                #[cfg(target_os = "windows")]
+                if cuts {
+                    if let Some([x, y]) = CARRIED.get().pointer {
+                        tree.follow_pointer([x - origin[0], y - origin[1]]);
+                    }
+                    hold_card(tree);
                 }
                 tree.follow_focus(tx);
             });
@@ -567,6 +754,11 @@ pub(super) fn command(line: &std::ffi::CStr, tx: &mut rune::Tx) {
         "surface" => DOCUMENTS.with_borrow_mut(|docs| {
             docs.entry(id)
                 .or_insert_with(|| document(id, cmd["role"].as_str()));
+            // Ready before the first drag, which would wait for its window otherwise.
+            #[cfg(target_os = "windows")]
+            if cmd["role"] == "overlay" {
+                docs.entry(CARRY).or_insert_with(|| document(CARRY, None));
+            }
         }),
         "dispose" => DOCUMENTS.with_borrow_mut(|docs| {
             if let Some(doc) = docs.remove(&id) {

@@ -145,6 +145,9 @@ it("shows where a dragged tab lands, between panes or in a pane's place", () =>
 			const preview = () =>
 				[...overlay.nodes.values()].find((n) => n.attrs.class?.startsWith("split-drop-preview"))
 			yield* waitForPatch(() => expect(preview()?.attrs.class).toBe("split-drop-preview insert"))
+			// The page carried is let into the new pane, over a split as over a lone page.
+			const card = () => [...overlay.nodes.values()].find((n) => n.attrs.class === "split-drop-card")
+			expect(card()?.attrs).toMatchObject({ left: preview()?.attrs.left, settle: "1" })
 			// The live pages stand clear of the preview, and the shell's ring and shadows go with them.
 			yield* waitForPatch(() => expect(panesIn(flow)).toHaveLength(3))
 			// This overlay is as large as the window, where the shell's is the page's size: compare their shares.
@@ -156,6 +159,9 @@ it("shows where a dragged tab lands, between panes or in a pane's place", () =>
 			expect(cleared / whole).toBeCloseTo(Number(preview()?.attrs.width) / 1440, 1)
 			browser.run({ _tag: "HoverSplitDrop", target: SplitDropTarget.cases.Replace.make({ index: 0 }) })
 			yield* waitForPatch(() => expect(preview()?.attrs.class).toBe("split-drop-preview replace"))
+			// It stays on the pointer over a pane it would take the place of, small enough to see which.
+			yield* waitForPatch(() => expect(card()?.attrs.settle).toBeUndefined())
+			expect(Number(card()?.attrs.width)).toBeLessThan(300)
 			yield* waitForPatch(() => expect(panesIn(flow)).toHaveLength(2))
 			expect([placed(left), placed(right)]).toEqual(before)
 			browser.run({ _tag: "DropInSplit", id: third, target: between })

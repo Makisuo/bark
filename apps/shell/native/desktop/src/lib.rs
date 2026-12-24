@@ -35,6 +35,9 @@ struct Layout {
     pages: HashMap<i64, Placement>,
     windows: HashMap<i64, Frame>,
     focus: Option<i64>,
+    /// What floats over the main window's stack, moving with the pointer (`float`).
+    #[cfg(target_os = "windows")]
+    floating: Option<i64>,
 }
 #[derive(Default)]
 struct Frame {
@@ -55,6 +58,10 @@ struct Placement {
 impl Layout {
     fn arrange(&mut self) {
         for (&id, page) in &self.pages {
+            #[cfg(target_os = "windows")]
+            if self.floating == Some(id) {
+                continue;
+            }
             if !self
                 .windows
                 .values()
@@ -92,7 +99,42 @@ impl Layout {
                 }
             }
         }
+        #[cfg(target_os = "windows")]
+        self.place_floating();
     }
+    /// Puts what floats over everything else in the main window.
+    #[cfg(target_os = "windows")]
+    fn place_floating(&self) {
+        let root = native::root();
+        let Some(page) = self.floating.and_then(|id| self.pages.get(&id)) else {
+            return;
+        };
+        let scale = self.windows.values().find(|f| f.handle == Some(root));
+        let scale = scale.and_then(|frame| frame.scale).unwrap_or(1.);
+        let [x, y, w, h] = page.rect.map(|n| (n * scale).round() as i32);
+        if let Some(child) = page.child {
+            native::place(page.parent, child, x, y, w, h)
+        }
+    }
+}
+/// Floats the document `id` over the main window's stack at `rect`, in its points, or takes it away. Only it
+/// moves, so it can follow the pointer.
+#[cfg(target_os = "windows")]
+pub fn float(id: i64, rect: Option<[f64; 4]>) {
+    LAYOUT.with_borrow_mut(|l| {
+        let Some(page) = l.pages.get_mut(&id) else {
+            return;
+        };
+        let Some(rect) = rect else {
+            if l.floating.take().is_some() {
+                native::hide(page.parent)
+            }
+            return;
+        };
+        page.rect = rect;
+        l.floating = Some(id);
+        l.place_floating()
+    })
 }
 /// The pointer on one of the main window's caption buttons, and whether it is pressed.
 #[cfg(target_os = "windows")]

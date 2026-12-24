@@ -89,6 +89,34 @@ it("lets go in the middle without splitting or changing the active page", () =>
 		}),
 	))
 
+it("says why a Favorite, or the page's own tab, splits nothing wherever it is dropped", () =>
+	withBrowserPlay(({ app, play }, browser) =>
+		Effect.gen(function* () {
+			const favorite = browser.openTab("https://home.example/", false, "Favorite")
+			const active = browser.openTab("https://guide.example/", true, "Today")
+			yield* publish
+			for (const [id, says] of [
+				[favorite, "Favorites can’t be in Split View"],
+				[active, "Drag another tab here to split"],
+			] as const) {
+				browser.run({ _tag: "BeganTabDrag", id })
+				yield* publish
+				yield* play.fire(surface, "dragover", { x: 950, y: 300, ...page })
+				yield* publish
+				yield* play.expect(Locator.attr("class", "split-drop-card")).toExist()
+				yield* play.expect(Locator.text(says)).toExist()
+				yield* play.expect(Locator.text("Split right")).toBeAbsent()
+				browser.run({ _tag: "DropTabOnPage", id, point: { x: 950, y: 300, ...page } })
+				browser.run({ _tag: "EndedTabDrag" })
+				yield* publish
+				yield* play.expect(surface).toBeAbsent()
+				expect(browser.state().splits).toHaveLength(0)
+				expect(browser.activeTabId()).toBe(active)
+			}
+			yield* app.expect(Locator.attr("data-tab", favorite)).toExist()
+		}),
+	))
+
 it("stacks a tab dropped on a lone page's bottom edge under it", () =>
 	withBrowserPlay((views, browser) =>
 		Effect.gen(function* () {

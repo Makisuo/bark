@@ -4,6 +4,9 @@ mod backdrop;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod captions;
 mod cards;
+#[cfg(any(target_os = "windows", test))]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod carry;
 mod contract;
 #[cfg(not(target_os = "macos"))]
 mod desktop;

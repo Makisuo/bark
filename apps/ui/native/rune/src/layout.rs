@@ -1122,7 +1122,9 @@ impl Tree {
                 }
                 Phase::Move if !s.dragging && d.dx.hypot(d.dy) < 4. => tx.live_only(),
                 Phase::Move => {
-                    s.carry.to(d.window_point());
+                    s.carry.to(s.carry_to(d.window_point()));
+                    #[cfg(target_os = "windows")]
+                    crate::desktop::carry(Some(d.window_point()));
                     if !s.dragging {
                         s.dragging = true;
                         s.carry.take_up([d.start_x, d.start_y]);
@@ -1136,6 +1138,8 @@ impl Tree {
                 }
                 Phase::Up if s.dragging => {
                     s.carry.let_go();
+                    #[cfg(target_os = "windows")]
+                    crate::desktop::carry(None);
                     s.down_on = None;
                     s.held_press = None;
                     if !on_down {

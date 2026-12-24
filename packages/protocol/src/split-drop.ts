@@ -192,9 +192,9 @@ function loneTarget(scene: DropScene, x: number, y: number, current: SplitDropTa
 	const side = edges.indexOf(closest)
 	if (!scene.link && current?._tag === "Insert") {
 		const held = edges[current.index + (current.orientation === "Horizontal" ? 0 : 2)]
-		if (held !== undefined && held < 0.34 && held <= closest + 0.06) return current
+		if (held !== undefined && held < 0.38 && held <= closest + 0.06) return current
 	}
-	if (closest > (scene.link ? LINK_EDGE_BAND : 0.235)) return undefined
+	if (closest > (scene.link ? LINK_EDGE_BAND : 0.28)) return undefined
 	return insertAtSide(side)
 }
 

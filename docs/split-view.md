@@ -14,13 +14,16 @@ a single tab out of the row to separate it. **Separate Split View** (the Tabs me
 tab's menu) makes them rows of their own again; closing a pane closes that tab only.
 
 - **Drag another tab from the sidebar onto a single page** to carry its last saved snapshot under the pointer. Private
-  tabs and pages without a snapshot show their title. Move to the left or right edge for side-by-side
-  panes, or to the top or bottom to stack them. The current page makes room and the card shows where
+  tabs and pages without a snapshot show their title. The sidebar's own row stops at the page's edge, as
+  the page would cover it. Move to the left or right edge for side-by-side
+  panes, or to the top or bottom to stack them. Anywhere else a line at the page's foot says to move to an
+  edge, or why the tab cannot split: a Favorite, or the tab on screen itself. The current page makes room and the card shows where
   the new pane will open. Release to split, or pull back to the middle and release to cancel. The first
   40 pt beside a docked sidebar stay clear. A brief pause before previewing the left edge lets you
   cross it on your way to another side.
 - **Drag into an existing split** to add a pane in a gap or in the outer fifth of a pane along the
-  split: the panes make room for it as you hold it there. Drop in the middle to replace that pane and
+  split: the panes make room for it as you hold it there, and the page carried, smaller over a split, is
+  let into the new pane. Drop in the middle to replace that pane and
   return its tab to the sidebar. Dragging one of the split's own tabs moves it or swaps two panes. The
   preview names the action and outlines the destination. The same brief pause at the left edge lets you
   reach the first pane. A split keeps its direction and holds up to four tabs.
@@ -95,4 +98,6 @@ the page works through the overlay's view: while a tab is dragged the shell lays
 the sidebar, with an edge on each side to drop on (`SplitDrop.ts`), and takes it away when the drag ends.
 Where a new pane would open, the shell's panes and the UI's behind them both leave room for it
 (`roomForDrop`). The overlay's window is opaque on Windows and Linux, so it is cut to what the drag shows
-(`desktop_overlay.rs`), and the pages stay in sight round it.
+(`desktop_overlay.rs`), and the pages stay in sight round it. On Windows the page carried has a small
+window of its own, drawn once, which the native host moves with the pointer without asking the shell
+(`carry.rs`); the overlay takes it over as it is let into a pane.

@@ -50,8 +50,7 @@ export class WorkspaceProjection extends Context.Service<WorkspaceProjection>()(
 					overlay?._tag === "SplitDrop" &&
 					overlay.tab === id &&
 					!open.profile.private &&
-					open.profile === current() &&
-					!splitView.shown()
+					open.profile === current()
 				return {
 					id,
 					url: urlOf(open),

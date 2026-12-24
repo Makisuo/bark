@@ -25,13 +25,14 @@ pub(super) fn carries(tree: &Tree) -> bool {
         .any(|item| item.class(cls::SPLIT_DROP_SURFACE))
 }
 
-/// What Windows cuts the overlay to, or `None` for the whole of it: what a dragged tab draws, and nothing
+/// What Windows cuts the overlay to, or `None` for the whole of it: what a dragged tab draws, but for the
+/// page `carried` on the pointer, which leans and has a window of its own (`carry.rs`), and nothing
 /// while the overlay draws nothing, or it would be a blank sheet over the page from when it is raised until
 /// its first frame.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-pub(super) fn cut(rt: &Runtime<Tree>) -> Option<Vec<[i32; 4]>> {
+pub(super) fn cut(rt: &Runtime<Tree>, carried: bool) -> Option<Vec<[i32; 4]>> {
     if carries(&rt.state) {
-        return Some(shape(rt));
+        return Some(shape_of(rt, !carried));
     }
     let (width, height) = (
         rt.viewport.0 * rt.env.scale,
@@ -82,18 +83,25 @@ pub(super) fn outside_press(tree: &Tree, x: f32, y: f32, secondary: bool) {
 type Bounds = [i32; 4];
 
 pub(super) fn shape(rt: &Runtime<Tree>) -> Vec<[i32; 4]> {
+    shape_of(rt, true)
+}
+
+fn shape_of(rt: &Runtime<Tree>, leaning: bool) -> Vec<[i32; 4]> {
     let width = (rt.viewport.0 * rt.env.scale).round() as i32;
     let height = (rt.viewport.1 * rt.env.scale).round() as i32;
     let mut clip = [0., 0., width as f32, height as f32];
     // How what is drawn now is turned: by how much, and around which point.
     let mut turn = None;
+    // Over a page, what is more gone than there as it fades is left out: it fades over the sheet's colour.
+    let fades = carries(&rt.state);
+    let mut faint = false;
     let mut layers = Vec::new();
     let mut panels: Vec<Bounds> = Vec::new();
     let mut boxes = Vec::new();
     for paint in &rt.instances {
         let kind = match paint.kind() {
             Some(Kind::LayerEnd) => {
-                (clip, turn) = layers.pop().unwrap_or((clip, None));
+                (clip, turn, faint) = layers.pop().unwrap_or((clip, None, false));
                 continue;
             }
             Some(kind @ (Kind::Layer | Kind::Rect | Kind::Gradient | Kind::Image)) => kind,
@@ -109,7 +117,8 @@ pub(super) fn shape(rt: &Runtime<Tree>) -> Vec<[i32; 4]> {
             b.min(clip[3]),
         ];
         if kind == Kind::Layer {
-            layers.push((clip, turn));
+            layers.push((clip, turn, faint));
+            faint |= fades && paint.fill[3] < 0.5;
             let [_, angle, px, py] = paint.border;
             // What a turned layer holds is placed upright, so only what clips the layer clips it.
             if angle == 0. {
@@ -117,6 +126,9 @@ pub(super) fn shape(rt: &Runtime<Tree>) -> Vec<[i32; 4]> {
             } else {
                 turn = Some((angle, [px, py]));
             }
+            continue;
+        }
+        if faint {
             continue;
         }
         let [x, y, w, h] = paint.rect;
@@ -128,6 +140,9 @@ pub(super) fn shape(rt: &Runtime<Tree>) -> Vec<[i32; 4]> {
             continue;
         }
         if let Some((angle, pivot)) = turn {
+            if !leaning {
+                continue;
+            }
             if angle.abs() == FRAC_PI_4 && w == h {
                 tip(paint.rect, clip, &mut boxes);
             } else {
@@ -228,7 +243,9 @@ fn turned(
 ) {
     const STEPS: usize = 6;
     let (radius, power) = corner(radius);
-    let radius = radius.min(w.min(h) / 2.);
+    // A slanted edge fades out over a pixel, into the colour of the sheet: leave that out.
+    let [x, y, w, h] = [x + 1., y + 1., w - 2., h - 2.];
+    let radius = (radius - 1.).min(w.min(h) / 2.).max(0.);
     let (sin, cos) = angle.sin_cos();
     let mut outline = Vec::with_capacity(4 * (STEPS + 1));
     // Clockwise from the top right: where each corner's curve is centred, and the way it faces.
@@ -427,7 +444,10 @@ mod tests {
             "split-drop-card",
             json!({"left":"60","top":"60","width":"200","height":"120","fill":"#123456","radius":"10"}),
         ));
-        let boxes = cut(&rt).expect("a drag cuts the overlay");
+        let own = cut(&rt, true).expect("a drag cuts the overlay");
+        assert!(own.is_empty(), "the card is in a window of its own");
+        // Let into a pane, it still leans at first, and is the overlay's again.
+        let boxes = cut(&rt, false).unwrap();
         assert!(covers(&boxes, 160, 120), "the card itself");
         assert!(!covers(&boxes, 20, 20) && !covers(&boxes, 300, 220));
         // Leaning 2.5° to the left, it is higher at its right end than at its left: 170 across, 7.4 up.
@@ -443,7 +463,7 @@ mod tests {
             "split-drop-preview replace",
             json!({"left":"10","top":"10","width":"140","height":"200","radius":"10"}),
         ));
-        let boxes = cut(&rt).unwrap();
+        let boxes = cut(&rt, false).unwrap();
         for (x, y) in [(80, 11), (80, 208), (11, 110), (148, 110)] {
             assert!(covers(&boxes, x, y), "the ring at {x}, {y}");
         }
@@ -460,10 +480,10 @@ mod tests {
             }})
         };
         let empty = overlay(json!({"put":[root(&[])],"drop":[]}), 1.);
-        assert_eq!(cut(&empty), Some(vec![]));
+        assert_eq!(cut(&empty, false), Some(vec![]));
         let panel = json!({"left":"20","top":"40","width":"100","height":"80","fill":"#ffffff"});
         let menu = overlay(json!({"put":[root(&[1]), part(1, "", panel)],"drop":[]}), 1.);
-        assert_eq!(cut(&menu), None);
+        assert_eq!(cut(&menu, false), None);
     }
 
     #[test]

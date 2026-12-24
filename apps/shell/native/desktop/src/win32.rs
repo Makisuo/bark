@@ -19,7 +19,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::Graphics::Gdi::{
-    ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, HRGN, RGN_OR, ScreenToClient, SetWindowRgn,
+    ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, HRGN, RGN_AND, RGN_OR, ScreenToClient, SetWindowRgn,
 };
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
@@ -129,9 +129,18 @@ fn region(boxes: &[[i32; 4]]) -> HRGN {
     }
 }
 /// Cuts the overlay in the container `parent` to the boxes, in its own pixels: its window is opaque, and
-/// the pages show live everywhere else. `None` is the whole of it.
-pub fn shape_overlay(parent: usize, boxes: Option<&[[i32; 4]]>) {
+/// the pages show live everywhere else. `None` is the whole of it. With `last`, only what is in those boxes
+/// too.
+pub fn shape_overlay(parent: usize, boxes: Option<&[[i32; 4]]>, last: Option<&[[i32; 4]]>) {
     let shape = boxes.map_or(std::ptr::null_mut(), region);
+    if let Some(last) = last.filter(|_| !shape.is_null()) {
+        let last = region(last);
+        // SAFETY: two regions made here, of which one is done with.
+        unsafe {
+            CombineRgn(shape, shape, last, RGN_AND);
+            DeleteObject(last);
+        }
+    }
     // SAFETY: a container of this thread's. The system owns the region once it has taken it.
     unsafe {
         if SetWindowRgn(parent as _, shape, 1) == 0 && !shape.is_null() {
