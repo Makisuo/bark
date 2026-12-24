@@ -43,6 +43,7 @@ const onboarding = {
 				browser: "Chrome" as const,
 				bookmarks: 3,
 				bookmarksProblem: null,
+				icon: null,
 				history: true,
 			},
 		],
@@ -279,7 +280,7 @@ it("turns the usage switch in place without replaying the welcome's entrance", a
 })
 
 it("ticks rows and picks profiles in place without replaying the step's entrance", async () => {
-	const profile = { name: "Work", bookmarksProblem: null, history: true }
+	const profile = { name: "Work", bookmarksProblem: null, history: true, icon: null }
 	const { doc, items, find, click } = await setup({
 		...onboarding,
 		chromiumImport: {
@@ -469,5 +470,33 @@ it.each(["click", "Enter", " "])("waits at the invitation and opens setup with %
 	} finally {
 		doc.dispose()
 		vi.useRealTimers()
+	}
+})
+
+it("draws each browser's own icon, and its first letter where there is none", async () => {
+	const icon = "bark-icon://abcdef0123456789abcd"
+	const profile = { name: "Work", bookmarks: 3, bookmarksProblem: null, history: true }
+	const { doc, items, click } = await setup({
+		...onboarding,
+		chromiumImport: {
+			_tag: "Ready",
+			profiles: [
+				{ ...profile, id: "dia", browser: "Dia", icon },
+				{ ...profile, id: "firefox", browser: "Firefox", icon: null },
+			],
+		},
+	})
+	try {
+		click("Get Started")
+		await waitFor(() => expect(doc.find("History")).toBeDefined())
+		const swatch = (name: string) => part(items(), doc.find(name)!, "ob-part-swatch")!
+		const drawn = (name: string) => items().get(swatch(name).children[0]!)
+		expect(drawn("Dia")).toMatchObject({ tag: "img", attrs: { src: icon, monogram: "D" } })
+		expect(swatch("Dia").attrs).toMatchObject({ width: "44", "margin-left": "-4" })
+		expect(swatch("Dia").attrs.wash).toBeUndefined()
+		expect(drawn("Firefox")?.attrs.class).toContain("ob-tile-letter")
+		expect(swatch("Firefox").attrs.wash).toBeDefined()
+	} finally {
+		doc.dispose()
 	}
 })

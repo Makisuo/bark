@@ -18,7 +18,15 @@ const show = (chromiumImport: ChromiumImport) => ({
 const ready = show({
 	_tag: "Ready",
 	profiles: [
-		{ id: "work", name: "Work", browser: "Chrome", bookmarks: 3, bookmarksProblem: null, history: true },
+		{
+			id: "work",
+			name: "Work",
+			browser: "Chrome",
+			bookmarks: 3,
+			bookmarksProblem: null,
+			history: true,
+			icon: null,
+		},
 	],
 })
 
@@ -93,5 +101,28 @@ it("resets import choices on reopening before the old sheet finishes closing", (
 					selection: { profileId: "work", bookmarks: true, history: true },
 				},
 			])
+		}),
+	))
+
+it("shows each browser by its own icon, and by its first letter where there is none", () =>
+	runPlay(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mountOverlay
+			const icon = "bark-icon://abcdef0123456789abcd"
+			const profile = { name: "Work", bookmarks: 3, bookmarksProblem: null, history: true }
+			yield* shell.state(
+				show({
+					_tag: "Ready",
+					profiles: [
+						{ ...profile, id: "dia", browser: "Dia", icon },
+						{ ...profile, id: "firefox", browser: "Firefox", icon: null },
+					],
+				}),
+			)
+			const picture = (name: RegExp) =>
+				Locator.inside(HtmlLocator.role("radio", { name }), Locator.attr("src", icon))
+			yield* play.expect(picture(/^Dia/)).toExist()
+			yield* play.expect(picture(/^Firefox/)).toBeAbsent()
+			yield* play.expect(Locator.text("F")).toExist()
 		}),
 	))

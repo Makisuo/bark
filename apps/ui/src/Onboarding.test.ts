@@ -225,6 +225,7 @@ describe("Onboarding", () => {
 								name: "Person 1",
 								bookmarks: 12,
 								bookmarksProblem: null,
+								icon: null,
 								history: true,
 							},
 							{
@@ -233,6 +234,7 @@ describe("Onboarding", () => {
 								name: "Profile 1",
 								bookmarks: 3,
 								bookmarksProblem: null,
+								icon: null,
 								history: true,
 							},
 						],

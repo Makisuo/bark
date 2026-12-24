@@ -89,6 +89,33 @@ export const chromiumHomesOf = (
 	]
 }
 
+/** What each browser's app is called in macOS's Applications folder. */
+const APPS = {
+	Chrome: "Google Chrome",
+	Edge: "Microsoft Edge",
+	Brave: "Brave Browser",
+	Vivaldi: "Vivaldi",
+	Dia: "Dia",
+	Chromium: "Chromium",
+	Arc: "Arc",
+	Firefox: "Firefox",
+} satisfies Record<ChromiumBrowser, string>
+
+/**
+ * Where the browser's app may be on `platform`, everyone's before the user's own. None but on macOS, the one
+ * system whose shell can read an app's icon.
+ */
+export const browserAppsOf = (
+	platform: NodeJS.Platform,
+	{ home }: Pick<Places, "home">,
+	browser: ChromiumBrowser,
+): ReadonlyArray<string> =>
+	platform === "darwin"
+		? ["/Applications", posix.join(home, "Applications")].map((folder) =>
+				posix.join(folder, `${APPS[browser]}.app`),
+			)
+		: []
+
 /** The folders Firefox may keep its `profiles.ini` in on `platform`, a Flatpak's and a Snap's on Linux too. */
 export const firefoxHomesOf = (platform: NodeJS.Platform, places: Places): ReadonlyArray<string> => {
 	if (platform === "darwin") return [posix.join(places.home, "Library", "Application Support", "Firefox")]

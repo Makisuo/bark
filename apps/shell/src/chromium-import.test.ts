@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { Effect, FileSystem } from "effect"
+import { Effect, FileSystem, Option } from "effect"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { faviconRowsIn, historyRowsIn, keywordRowsIn, scanHomes } from "./chromium-import.ts"
-import { siteSearchesFromChromium } from "@bark/protocol"
+import { faviconRowsIn, historyRowsIn, keywordRowsIn, scanHomes, withAppIcons } from "./chromium-import.ts"
+import { type ChromiumProfile, siteSearchesFromChromium } from "@bark/protocol"
 import { historyOf } from "./chromium.ts"
 import { chromiumHomesOf } from "./places.ts"
 
@@ -152,6 +152,53 @@ describe("keywordRowsIn", () => {
 				color: null,
 			},
 		])
+	})
+})
+
+describe("withAppIcons", () => {
+	it("gives every profile its browser's own icon, asked for once, and none to one whose app is gone", async () => {
+		const profile = (browser: ChromiumProfile["browser"], name: string): ChromiumProfile => ({
+			id: `${browser}:${name}`,
+			browser,
+			icon: null,
+			name,
+			bookmarks: 1,
+			bookmarksProblem: null,
+			history: true,
+		})
+		const asked: Array<string> = []
+		const { profiles, own } = await Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const home = yield* fs.makeTempDirectoryScoped({ prefix: "bark-apps-" })
+			const own = join(home, "own", "Dia.app")
+			for (const app of [own, join(home, "all", "Edge.app")])
+				yield* fs.makeDirectory(app, { recursive: true })
+			return {
+				own,
+				profiles: yield* withAppIcons(
+					[
+						profile("Dia", "Work"),
+						profile("Dia", "Home"),
+						profile("Edge", "Work"),
+						profile("Firefox", "Work"),
+					],
+					(browser) => ["all", "own"].map((folder) => join(home, folder, `${browser}.app`)),
+					(path) =>
+						Effect.sync(() => {
+							asked.push(path)
+							// Edge is here, but its icon cannot be read.
+							return path === own ? Option.some(new Uint8Array([1, 2, 3])) : Option.none()
+						}),
+				),
+			}
+		}).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromise)
+		expect(profiles.map(({ id, icon }) => [id, icon])).toEqual([
+			["Dia:Work", "data:image/png;base64,AQID"],
+			["Dia:Home", "data:image/png;base64,AQID"],
+			["Edge:Work", null],
+			["Firefox:Work", null],
+		])
+		expect(asked.filter((path) => path === own)).toHaveLength(1)
 	})
 })
 

@@ -331,8 +331,17 @@ export function importStyle(n: Node, a: Attrs, w: number, h: number, state: Brow
 	}
 	if (has("arc-swatch")) {
 		box(40, 13)
-		set({ linear: fill(), color: hexOf(tone(rgbOf(ink))) })
-		set({ shadows: `0 1 0 0 #ffffff52 inset;0 0 0 0.5 #0000001f inset;0 1 2 0 ${p.turn("#421e0c29")}` })
+		if (has("own-icon")) {
+			// A browser's own icon brings its shape, colours and shadow. macOS leaves a tenth of its side clear
+			// all round, which hangs outside the swatch's place, so the shape is as large as the other swatches.
+			box(48, 0)
+			margin(-4, -4, -4, -4)
+		} else {
+			set({ linear: fill(), color: hexOf(tone(rgbOf(ink))) })
+			set({
+				shadows: `0 1 0 0 #ffffff52 inset;0 0 0 0.5 #0000001f inset;0 1 2 0 ${p.turn("#421e0c29")}`,
+			})
+		}
 		if (has("monogram")) set({ size: 17, weight: 700, leading: 1, family: "rounded" })
 		else set({ size: 20, weight: 500, leading: 1 })
 		if (off) set({ opacity: 0.9 })
@@ -388,6 +397,10 @@ export function importStyle(n: Node, a: Attrs, w: number, h: number, state: Brow
 		const size = big ? 18 : 16
 		set({ width: size, height: size, radius: 3, monogram: parent?.attrs.get("data-initial") ?? "·" })
 		set({ color: "#923b1d" })
+	}
+	if (n.tag === "img" && parent?.has("arc-swatch")) {
+		set({ width: 48, height: 48, monogram: parent.attrs.get("data-initial") ?? "·" })
+		set({ align: "center", justify: "center", color: p.ink })
 	}
 	if (has("arc-more")) {
 		const size = big ? 32 : 26

@@ -171,6 +171,7 @@ it("says the whole promise about passwords beside a long Import button", async (
 					browser: "Chrome",
 					bookmarks: 120,
 					bookmarksProblem: null,
+					icon: null,
 					history: true,
 				},
 			],
@@ -183,6 +184,36 @@ it("says the whole promise about passwords beside a long Import button", async (
 		expect(note?.text).toBe("Passwords and sign-ins stay where they are.")
 		// One line of it is cut to "Passwords and sign-ins…" in the room the buttons leave.
 		expect(note?.attrs.wrap).toBe("1")
+	} finally {
+		doc.dispose()
+	}
+})
+
+it("draws each browser's own icon, and its first letter where there is none", async () => {
+	const icon = "bark-icon://abcdef0123456789abcd"
+	const profile = { name: "Work", bookmarks: 3, bookmarksProblem: null, history: true }
+	const { doc, patches } = documentFixture("view=overlay", {
+		...testBrowser,
+		overlay: { _tag: "ChromiumImport" },
+		chromiumImport: {
+			_tag: "Ready",
+			profiles: [
+				{ ...profile, id: "dia", browser: "Dia", icon },
+				{ ...profile, id: "firefox", browser: "Firefox", icon: null },
+			],
+		},
+	})
+	try {
+		await waitFor(() => expect(parts(projected(patches), "arc-space")).toHaveLength(2))
+		const items = projected(patches)
+		const swatches = parts(items, "arc-space").map((card) => inside(items, card, "arc-swatch")!)
+		const drawn = swatches.map((swatch) => items.get(swatch.children[0]!))
+		// The letter stands in until the picture arrives, or if it never does.
+		expect(drawn[0]).toMatchObject({ tag: "img", attrs: { src: icon, monogram: "D" } })
+		expect(swatches[0]?.attrs).toMatchObject({ width: "48", "margin-left": "-4" })
+		expect(swatches[0]?.attrs.linear).toBeUndefined()
+		expect(drawn[1]?.text).toBe("F")
+		expect(swatches[1]?.attrs.linear).toBeDefined()
 	} finally {
 		doc.dispose()
 	}

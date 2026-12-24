@@ -56,7 +56,7 @@ it("keeps the usage switch focused as it turns, so Return turns it back instead 
 it("keeps an import step and the focused row as its choices change", () =>
 	runPlay(
 		Effect.gen(function* () {
-			const profile = { name: "Work", bookmarksProblem: null, history: true }
+			const profile = { name: "Work", bookmarksProblem: null, history: true, icon: null }
 			const { play } = yield* start({
 				...onboarding,
 				chromiumImport: {
@@ -156,6 +156,7 @@ const viewOf = (block: { readonly checked: boolean | null; readonly extraClass: 
 					enterAction: null,
 					swatchGlyph: null,
 					swatchLetter: null,
+					swatchIcon: null,
 					title: "Row",
 					meta: "",
 					tiles: null,

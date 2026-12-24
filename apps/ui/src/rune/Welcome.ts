@@ -314,7 +314,11 @@ export function welcomeStyle(
 			const dimmed = over(hex, "#000000", 0.28)
 			return parent?.item?.attrs.checked === "0" ? over(dimmed, "#666360", 0.82) : dimmed
 		}
-		if (from && to) a.wash = shade(to) + " " + shade(from)
+		if (n.has("own-icon")) {
+			// As in the import sheet: the icon's own shape and colours, its clear edge outside the swatch's place.
+			box(44, 0)
+			for (const side of ["left", "right", "top", "bottom"]) a[`margin-${side}`] = "-4"
+		} else if (from && to) a.wash = shade(to) + " " + shade(from)
 	}
 	if (kind === "ob-part-text") set({ grow: 1, shrink: 1, gap: parent?.has("ob-part-usage") ? 7 : 2 })
 	if (kind === "ob-part-title") {
@@ -349,6 +353,10 @@ export function welcomeStyle(
 	if (parent?.has("ob-tile") && n.tag === "img") {
 		a.monogram = parent.attrs.get("data-initial") ?? "•"
 		set({ width: 14, height: 14, color: "#1c1c1e", align: "center", justify: "center" })
+	}
+	if (parent?.has("ob-part-swatch") && n.tag === "img") {
+		a.monogram = parent.attrs.get("data-initial") ?? "•"
+		set({ width: 44, height: 44, color: ink, align: "center", justify: "center" })
 	}
 	if (kind === "ob-more") {
 		type(11.5, 600, muted)

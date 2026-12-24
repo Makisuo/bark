@@ -223,6 +223,7 @@ const viewProps = (model: ChromiumImportModel) => {
 						readonly cards: ReadonlyArray<{
 							readonly id: string
 							readonly monogram: string
+							readonly icon: string | null
 							readonly title: string
 							readonly meta: string
 							readonly picked: boolean
@@ -259,6 +260,7 @@ const viewProps = (model: ChromiumImportModel) => {
 						return {
 							id: profile.id,
 							monogram: profile.browser.slice(0, 1),
+							icon: profile.icon,
 							title: profileLabelOf(profile, profiles),
 							meta: contentsOf(profile),
 							picked: profile.id === picked.id,

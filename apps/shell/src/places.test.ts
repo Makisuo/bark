@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { arcDirectoriesOf, chromiumHomesOf, placesFrom } from "./places.ts"
+import { arcDirectoriesOf, browserAppsOf, chromiumHomesOf, placesFrom } from "./places.ts"
 
 const mac = placesFrom({}, "/Users/ada")
 const windows = placesFrom({ LOCALAPPDATA: "C:\\Users\\ada\\AppData\\Local" }, "C:\\Users\\ada")
@@ -34,6 +34,17 @@ describe("chromiumHomesOf", () => {
 		expect(homes.find((home) => home.browser === "Brave")?.userData).toBe(
 			"/cfg/BraveSoftware/Brave-Browser",
 		)
+	})
+})
+
+describe("browserAppsOf", () => {
+	it("finds a browser's app in either Applications folder on macOS, and none elsewhere", () => {
+		expect(browserAppsOf("darwin", mac, "Brave")).toEqual([
+			"/Applications/Brave Browser.app",
+			"/Users/ada/Applications/Brave Browser.app",
+		])
+		expect(browserAppsOf("win32", windows, "Brave")).toEqual([])
+		expect(browserAppsOf("linux", linux, "Brave")).toEqual([])
 	})
 })
 
