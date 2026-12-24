@@ -50,10 +50,18 @@ const VisitRow = Schema.Struct({
 	hidden: Schema.Int,
 })
 const decodeRows = Schema.decodeUnknownSync(Schema.Array(VisitRow))
-/** A search's page, each row with how many visits the search found. */
-const decodeFound = Schema.decodeUnknownSync(
-	Schema.Array(Schema.Struct({ ...VisitRow.fields, total: Schema.Int })),
-)
+const Numbers = Schema.fromJsonString(Schema.Array(Schema.Int))
+/** How many visits a search found, and their ids, newest first: all of them, or the page's when they are many. */
+const decodeFound = Schema.decodeUnknownSync(Schema.Struct({ total: Schema.Int, ids: Numbers }))
+const decodeNumbers = Schema.decodeUnknownSync(Schema.Struct({ found: Numbers }))
+/** A search that found up to this many visits keeps their ids, for its other pages and a longer text. */
+const KEPT_HITS = 20_000
+interface Searched {
+	/** The range and whether hidden visits were looked in. */
+	readonly scope: string
+	readonly query: string
+	readonly ids: ReadonlyArray<number>
+}
 /** Up to this many visits in a range are read through the time index, each looked up on its own. */
 const FEW_VISITS = 5000
 const countOf = Schema.decodeUnknownSync(Schema.Struct({ total: Schema.Int }))
@@ -88,6 +96,7 @@ export function openVisitStore(dir: string, legacy: History) {
 			PRAGMA synchronous=NORMAL;
 			PRAGMA busy_timeout=3000;
 			PRAGMA secure_delete=ON;
+			PRAGMA mmap_size=268435456;
 			CREATE TABLE IF NOT EXISTS visits (
 				id INTEGER PRIMARY KEY AUTOINCREMENT, origin_key TEXT UNIQUE,
 				source TEXT NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL,
@@ -147,10 +156,28 @@ export function openVisitStore(dir: string, legacy: History) {
 		const visibleVisits = db.prepare(
 			"SELECT (SELECT count(*) FROM visits)-(SELECT count(*) FROM visits WHERE hidden=1) AS total",
 		)
+		const narrow = db.prepare(
+			"SELECT json_group_array(v.id) AS found FROM json_each(?) kept JOIN visits v ON v.id=kept.value WHERE instr(v.search,?)>0",
+		)
+		const rowsOf = db.prepare(
+			`SELECT v.id,v.url,v.title,v.us/1000 AS at,v.source,v.hidden
+				FROM json_each(?) page JOIN visits v ON v.id=page.value ORDER BY v.us DESC,v.id DESC`,
+		)
+		/** The last search, until a visit is written or taken away. */
+		let searched: Searched | undefined
+		/** The ids `query` finds, where the last search found all of them and more. */
+		const narrowed = (scope: string, query: string) => {
+			if (searched === undefined || searched.scope !== scope || !query.includes(searched.query))
+				return undefined
+			if (searched.query === query) return searched.ids
+			const found = new Set(decodeNumbers(narrow.get(JSON.stringify(searched.ids), query)).found)
+			return searched.ids.filter((id) => found.has(id))
+		}
 		return {
 			close: () => db.close(),
 			importVisits: (visits: Iterable<IncomingVisit>) =>
 				atomic(() => {
+					searched = undefined
 					let added = 0
 					for (const visit of visits) {
 						const { url, title, us, key, source, hidden } = visit
@@ -183,6 +210,7 @@ export function openVisitStore(dir: string, legacy: History) {
 				}),
 			record: (url: string, title: string, ms: number, replace?: number) => {
 				if (!isRemembered(url)) return
+				searched = undefined
 				const text = searchable(title, url)
 				if (replace !== undefined && rewrite.run(url, title, text, replace).changes) return replace
 				return Number(
@@ -190,9 +218,12 @@ export function openVisitStore(dir: string, legacy: History) {
 				)
 			},
 			describe: (url: string, title: string, id: number) => {
-				if (title && isRemembered(url)) describe.run(title, searchable(title, url), url, id)
+				if (!title || !isRemembered(url)) return
+				searched = undefined
+				describe.run(title, searchable(title, url), url, id)
 			},
 			remove: (id: number): string | undefined => {
+				searched = undefined
 				const row = removedUrl(db.prepare("DELETE FROM visits WHERE id=? RETURNING url").get(id))
 				if (row._tag === "Some") {
 					db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -202,11 +233,13 @@ export function openVisitStore(dir: string, legacy: History) {
 			},
 			/** Every visit to `url`, as the palette's Delete Suggestion forgets the page. */
 			forget: (url: string) => {
+				searched = undefined
 				const result = db.prepare("DELETE FROM visits WHERE url=?").run(url)
 				if (result.changes) db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
 				return result
 			},
 			clear: (since: number) => {
+				searched = undefined
 				if (since === -Infinity) db.exec("DELETE FROM visits")
 				else db.prepare("DELETE FROM visits WHERE us>=?").run(Math.floor(since * 1000))
 				db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -254,6 +287,21 @@ export function openVisitStore(dir: string, legacy: History) {
 						Math.min(filter.offset, Math.floor((total - 1) / VISITS_PER_PAGE) * VISITS_PER_PAGE),
 					)
 				if (query) {
+					const scope = JSON.stringify([filter.from, filter.until, filter.includeHidden])
+					const pageOf = (ids: ReadonlyArray<number>, total: number, offset: number) => ({
+						total,
+						offset,
+						rows: decodeRows(rowsOf.all(JSON.stringify(ids))).map((row) => ({
+							...row,
+							hidden: !!row.hidden,
+						})),
+					})
+					const kept = narrowed(scope, query)
+					if (kept !== undefined) {
+						searched = { scope, query, ids: kept }
+						const offset = offsetIn(kept.length)
+						return pageOf(kept.slice(offset, offset + VISITS_PER_PAGE), kept.length, offset)
+					}
 					parts.push("instr(search,?)>0")
 					// Reading a visit's text through an index is a lookup for each visit, many times slower than
 					// reading the table through: only a range of few visits is worth its index.
@@ -266,28 +314,27 @@ export function openVisitStore(dir: string, legacy: History) {
 								)
 								.get(...values),
 						).total < FEW_VISITS
-					// The text is matched once, for the count and the page alike.
-					const found = decodeFound(
+					// The text is matched once, for the count and the page alike. The inner query's LIMIT keeps its
+					// order for the array made of it.
+					const { total, ids } = decodeFound(
 						db
 							.prepare(`WITH hits AS MATERIALIZED (
 								SELECT id,us FROM visits ${few ? "INDEXED BY visits_time" : "NOT INDEXED"}
 								WHERE ${parts.join(" AND ")}
-							), counted AS MATERIALIZED (SELECT count(*) AS total FROM hits)
-							SELECT v.id,v.url,v.title,v.us/1000 AS at,v.source,v.hidden,
-								(SELECT total FROM counted) AS total
-							FROM (
-								SELECT id FROM hits ORDER BY us DESC,id DESC LIMIT ${VISITS_PER_PAGE}
-								OFFSET max(0,min(?,((SELECT total FROM counted)-1)/${VISITS_PER_PAGE}*${VISITS_PER_PAGE}))
-							) page JOIN visits v ON v.id=page.id
-							ORDER BY v.us DESC,v.id DESC`)
-							.all(...values, query, filter.offset),
+							), counted AS MATERIALIZED (
+								SELECT count(*) AS total, count(*)<=${KEPT_HITS} AS kept FROM hits
+							)
+							SELECT total, (SELECT json_group_array(id) FROM (
+								SELECT id FROM hits ORDER BY us DESC,id DESC
+								LIMIT (SELECT iif(kept,${KEPT_HITS},${VISITS_PER_PAGE}) FROM counted)
+								OFFSET (SELECT iif(kept,0,max(0,min(?,(total-1)/${VISITS_PER_PAGE}*${VISITS_PER_PAGE}))) FROM counted)
+							)) AS ids FROM counted`)
+							.get(...values, query, filter.offset),
 					)
-					const total = found[0]?.total ?? 0
-					return {
-						total,
-						offset: offsetIn(total),
-						rows: found.map(({ total: _, ...row }) => ({ ...row, hidden: !!row.hidden })),
-					}
+					const offset = offsetIn(total)
+					if (total > KEPT_HITS) return pageOf(ids, total, offset)
+					searched = { scope, query, ids }
+					return pageOf(ids.slice(offset, offset + VISITS_PER_PAGE), total, offset)
 				}
 				// Hidden visits are few and indexed, so without a range they are counted rather than the rest.
 				const { total } = countOf(

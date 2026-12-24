@@ -34,7 +34,10 @@ interface Kept<V> {
 	readonly view: V
 }
 
-/** Past this many rows kept, the cache starts over rather than holding on to tabs long closed. */
+/**
+ * Past this many rows drawn, those not asked for since the last time go, rather than holding on to tabs long
+ * closed. The rows of a window with more tabs than this are all still kept.
+ */
 const KEPT = 8192
 
 /**
@@ -42,9 +45,30 @@ const KEPT = 8192
  * draws alike and its `deps` are the same values, else it draws it again with `draw`.
  */
 export const makeRowCache = <V>() => {
-	const kept = new Map<string, Kept<V>>()
+	let kept = new Map<string, Kept<V>>()
+	/** The rows of the turn before, each moved to `kept` as it is asked for. */
+	let older = new Map<string, Kept<V>>()
+	/** How many rows `kept` takes before the next turn, and how many of those before are still in use. */
+	let turn = KEPT
+	let used = 0
+	const keep = (key: string, row: Kept<V>) => {
+		if (kept.size >= turn && !kept.has(key)) {
+			turn = Math.max(KEPT, 2 * used)
+			used = 0
+			older = kept
+			kept = new Map()
+		}
+		kept.set(key, row)
+	}
 	return (key: string, tab: Tab, deps: ReadonlyArray<unknown>, draw: () => V): V => {
-		const last = kept.get(key)
+		let last = kept.get(key)
+		if (last === undefined) {
+			last = older.get(key)
+			if (last !== undefined) {
+				used++
+				keep(key, last)
+			}
+		}
 		if (
 			last !== undefined &&
 			sameTab(last.tab, tab) &&
@@ -52,9 +76,8 @@ export const makeRowCache = <V>() => {
 			last.deps.every((dep, index) => dep === deps[index])
 		)
 			return last.view
-		if (kept.size >= KEPT) kept.clear()
 		const view = draw()
-		kept.set(key, { tab, deps, view })
+		keep(key, { tab, deps, view })
 		return view
 	}
 }

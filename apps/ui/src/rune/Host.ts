@@ -18,6 +18,7 @@ import {
 	compileStyles,
 	drawsAlike,
 	INHERITED,
+	keepsWithin,
 	styleEnvironment,
 	sidebarGeometry,
 	paintEnvironment,
@@ -319,6 +320,11 @@ export const runeHost = (
 	const dirty = new Set<Node>()
 	/** The dirty parts that only their parent's style made so. */
 	const restyled = new Set<Node>()
+	/**
+	 * Parts whose own style is up to date, while those in them still have the ones they had before it changed,
+	 * as they draw alike (`keepsWithin`). They catch up when one of them is next worked out (`catchUp`).
+	 */
+	const behind = new Set<Node>()
 	const detached = new Set<Node>()
 	const geometry = new Set<Node>()
 	const tabLists = new Set<Node>()
@@ -498,6 +504,7 @@ export const runeHost = (
 			geometry.delete(node)
 			tabLists.delete(node)
 			schemeDependent.delete(node)
+			behind.delete(node)
 			if (node === splitCard) splitCard = undefined
 			if (node === ghost) {
 				ghost = undefined
@@ -521,8 +528,33 @@ export const runeHost = (
 		detached.forEach(forget)
 		detached.clear()
 		const put: Item[] = []
+		// Gives a part the style its parent's change makes, without visiting what is in it, where that leaves
+		// it all drawn as it was. A favicon also reads the classes of the row it is in.
+		const follow = (node: Node, parent: NonNullable<Node["style"]>) => {
+			const before = node.style
+			if (!before || !node.item || node.widget || node.has(NativeClass.favicon)) return false
+			const next = compute(node, parent, environment.light)
+			if (next === before) return true
+			if (!keepsWithin(before, next)) return false
+			node.style = next
+			if (node.children.length > 0) behind.add(node)
+			return true
+		}
+		const restyle = (node: Node, style: NonNullable<Node["style"]>, whole: boolean) => {
+			for (const child of node.children) {
+				if (dirty.has(child) || (!whole && follow(child, style))) continue
+				dirty.add(child)
+				if (!surface) restyled.add(child)
+			}
+		}
+		const catchUp = (node: Node | undefined) => {
+			if (behind.size === 0 || node === undefined) return
+			catchUp(node.parent)
+			if (behind.delete(node) && node.style) restyle(node, node.style, false)
+		}
 		const update = (node: Node) => {
 			if (!dirty.has(node)) return
+			catchUp(node.parent)
 			if (node.parent && dirty.has(node.parent)) update(node.parent)
 			const onlyRestyled = restyled.delete(node)
 			if (!dirty.delete(node) || parked(node)) return
@@ -553,11 +585,10 @@ export const runeHost = (
 				node.style = style
 				if (style.light !== undefined) schemeDependent.add(node)
 				else schemeDependent.delete(node)
-				for (const child of node.children)
-					if (!dirty.has(child)) {
-						dirty.add(child)
-						if (!surface) restyled.add(child)
-					}
+				// A favicon's row is the part its parent is in, so a part whose classes changed has its own
+				// parts visited, and only what is in those can be left as it is.
+				restyle(node, style, !!surface || before?.classes.join(" ") !== style.classes.join(" "))
+				behind.delete(node)
 				// A profile coming on screen restyles all its rows, for the open one among them. What
 				// the change above leaves drawn as it was is not worked out again. A favicon pulses by
 				// a class of the row it is in.

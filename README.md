@@ -102,7 +102,9 @@ Run `bun run test:rune` for all headless UI tests, `bun run test:play` for Effec
 `bun run test:play Preferences -t "custom search"`
 for one interaction. See [Checking Rune](docs/engines.md#checking-rune) for screenshots, fixtures
 and macOS integration tests. Use `bun run bench:rune --offscreen`
-to measure rendering at a simulated 144 Hz.
+to measure rendering at a simulated 144 Hz. `bun run bench:ui [tabs]` measures what the sidebar costs from a
+state to the patch for the native side, and `bun run bench:shell [tabs] [visits]` the shell and the visit log
+on an in-memory engine. Neither needs the native host, so both run on any platform.
 
 ### Headless runs
 

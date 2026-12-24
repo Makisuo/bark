@@ -414,6 +414,10 @@ interface Computed {
 	theme?: AnyTheme
 	/** Active Tessera scoped theme name inherited in O(1) down the tree. */
 	themeName?: string
+	/** What the whole window's styles depended on as this was worked out. */
+	env: StyleEnvironment
+	/** The classes that parts in this one looked for above it (`closest`): only these reach in from outside. */
+	asked?: Set<string>
 }
 /** Pairs of styles already found to draw a part alike: a list's rows share theirs. */
 const alike = new WeakMap<Computed, WeakMap<Computed, boolean>>()
@@ -430,6 +434,56 @@ export const drawsAlike = (a: Computed, b: Computed): boolean => {
 		a.classes.join(" ") === b.classes.join(" ")
 	alike.set(a, known.set(b, result))
 	return result
+}
+
+/** The classes of the nearest part above `style` with the class `name`, as one string. */
+const above = (style: Computed, name: string) => {
+	for (let at = style.up; at; at = at.up) if (at.classes.includes(name)) return at.classes.join(" ")
+	return undefined
+}
+
+/** Notes that a part in `style` looks for the class `name`, on each part up to the one that has it. */
+const ask = (style: Computed, name: string) => {
+	for (let at: Computed | undefined = style; at && !at.classes.includes(name); at = at.up) {
+		at.asked ??= new Set()
+		at.asked.add(name)
+	}
+}
+
+/** Pairs of styles found to leave all within a part as it was or not, and how much had been asked then. */
+const kept = new WeakMap<Computed, WeakMap<Computed, { readonly asked: number; readonly keeps: boolean }>>()
+
+/**
+ * Whether a part going from style `a` to `b`, as what is above it changed, leaves it and everything in it
+ * drawn as it was: it hands down the same, and nothing in it looked further up for a class whose answer
+ * changed. A profile coming on screen changes only its open row so, among a thousand.
+ */
+export const keepsWithin = (a: Computed, b: Computed): boolean => {
+	if (a === b) return true
+	const asked = a.asked?.size ?? 0
+	const known = kept.get(a) ?? new WeakMap<Computed, { asked: number; keeps: boolean }>()
+	const found = known.get(b)
+	// Another part of the same style may since have looked for more.
+	if (found?.asked === asked) return found.keeps
+	let keeps =
+		a.env === b.env &&
+		a.tag === b.tag &&
+		a.bar === b.bar &&
+		a.tint === b.tint &&
+		a.theme === b.theme &&
+		a.themeName === b.themeName &&
+		drawsAlike(a, b)
+	if (keeps && a.asked)
+		for (const name of a.asked)
+			if (above(a, name) !== above(b, name)) {
+				keeps = false
+				break
+			}
+	// What is in the part keeps the styles it has, so what they looked for is asked of `b` and of all it is in
+	// from now on, up to where it is found.
+	if (keeps && a.asked) for (const name of a.asked) ask(b, name)
+	kept.set(a, known.set(b, { asked, keeps }))
+	return keeps
 }
 
 // Resize patches only touch the width-dependent boxes. Descent through tab rows would make
@@ -930,7 +984,6 @@ export const compileStyles = ({
 	light = true,
 }: Pick<ReturnType<typeof styleEnvironment>, "hidden" | "top" | "lights"> &
 	Partial<ReturnType<typeof styleEnvironment>>) => {
-	const root: Computed = { attrs: {}, classes: [], bar: false, inherited: [] }
 	const env: StyleEnvironment = {
 		top,
 		hidden,
@@ -941,6 +994,7 @@ export const compileStyles = ({
 		pageTop,
 		inset: square ? 0 : CONTENT_INSET,
 	}
+	const root: Computed = { attrs: {}, classes: [], bar: false, inherited: [], env }
 	const cache = new WeakMap<Computed, Map<string, Computed>>()
 	return (el: Element, parent: Computed = root, isLight = light): Computed => {
 		const names = el.attrs.get("class") ?? ""
@@ -966,8 +1020,11 @@ export const compileStyles = ({
 			parentTag: parent.tag,
 			closest: (name, levels) => {
 				let at: Computed | undefined = parent
-				for (let level = 0; level < levels && at; level++, at = at.up)
+				for (let level = 0; level < levels && at; level++, at = at.up) {
 					if (at.classes.includes(name)) return at.classes
+					at.asked ??= new Set()
+					at.asked.add(name)
+				}
 				return undefined
 			},
 			tint,
@@ -1004,6 +1061,7 @@ export const compileStyles = ({
 			tint,
 			theme,
 			themeName,
+			env,
 		}
 		siblings.set(key, result)
 		cache.set(parent, siblings)
