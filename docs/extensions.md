@@ -182,8 +182,10 @@ An extension's `contextMenus` items are in the page's menu, and it hears which w
 
 The keys an extension's manifest asks for its button (`commands._execute_action`) click it,
 pinned or not, while the tab's engine runs the extension, and the palette shows them beside it. A Bark action on
-the same keys keeps them, and so does the extension installed first; keys without ⌘ or ⌃, and those with an arrow
-or Delete, are left to typing.
+the same keys keeps them, and so does the extension installed first; keys without ⌘ or ⌃, those with an arrow or
+Delete, and the ⌃ letters macOS edits text with (⌃A, ⌃E, ⌃K…) are left to typing. The keys close the palette, a
+menu or a panel first, and do nothing over what holds something of the person's: the first launch, an import,
+Settings, a prompt.
 
 Still missing with the patch: the side panel, an extension's other keyboard `commands`, changing its keys, and the
 button's own menu.

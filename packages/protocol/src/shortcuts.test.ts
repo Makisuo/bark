@@ -170,6 +170,11 @@ describe("extensionShortcuts", () => {
 	it("leaves Bark's own keys, the system's and typing alone", () => {
 		expect(holders([asks("a", "⌘T"), asks("b", "⌘Q"), asks("c", "⌘C"), asks("d", "⌥P")])).toEqual([])
 		expect(holders([asks("a", "⌘←"), asks("b", "⇧⌘↑"), asks("c", "⌃⌫")])).toEqual([])
+		expect(holders([asks("a", "⌃A"), asks("b", "⌃K"), asks("c", "⌃⇧E")])).toEqual([])
+		expect(holders([asks("a", "⌃⌘A"), asks("b", "⌃M")])).toEqual([
+			["⌃⌘A", "a"],
+			["⌃M", "b"],
+		])
 	})
 
 	it("gives way to an action the user puts on the keys, and takes keys they freed", () => {

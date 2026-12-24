@@ -100,9 +100,21 @@ export const actionOnKeys = (keys: string, bindings: KeyBindings): ActionId | un
 const CARET_KEYS: ReadonlySet<string> = new Set(["←", "→", "↑", "↓", "⌫"])
 
 /**
+ * The letters macOS edits text with while ⌃ is held, in every text field (its `StandardKeyBinding.dict`): ⌃A
+ * and ⌃E go to the line's ends, ⌃K deletes to its end. With ⇧ too, they select.
+ */
+const CONTROL_EDITING_KEYS: ReadonlySet<string> = new Set("ABDEFHKLNOPTVY")
+
+const editsText = (keys: string): boolean => {
+	const { modifiers, key } = chordOf(keys)
+	if (CARET_KEYS.has(key)) return true
+	return (modifiers === "⌃" || modifiers === "⌃⇧") && CONTROL_EDITING_KEYS.has(key.toUpperCase())
+}
+
+/**
  * The extensions' buttons that have keys now, by their keys. The keys are the ones an extension's manifest asks
- * for, so Bark's own actions, the keys no shortcut may take, the ones that move the caret or delete, and the
- * extension listed first come before it.
+ * for, so Bark's own actions, the keys no shortcut may take, the ones that edit text, and the extension listed
+ * first come before it.
  */
 export const extensionShortcuts = <Each extends { readonly shortcut?: string }>(
 	extensions: ReadonlyArray<Each>,
@@ -112,7 +124,7 @@ export const extensionShortcuts = <Each extends { readonly shortcut?: string }>(
 	for (const extension of extensions) {
 		const keys = extension.shortcut
 		if (keys === undefined || taken.has(keys) || unbindableReason(keys) !== null) continue
-		if (CARET_KEYS.has(chordOf(keys).key)) continue
+		if (editsText(keys)) continue
 		if (actionOnKeys(keys, bindings) === undefined) taken.set(keys, extension)
 	}
 	return taken
