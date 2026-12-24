@@ -16,7 +16,7 @@ import { providerTarget } from "../mod-provider.ts"
 import { savedPinnedExtensions } from "../saved.ts"
 import { BrowserRuntime } from "./BrowserRuntime.ts"
 import type { FeatureCommands } from "./commands.ts"
-import { givesWayToExtension } from "./overlay.ts"
+import { extensionKeysOver } from "./overlay.ts"
 import { PageLifecycle } from "./PageLifecycle.ts"
 import { ProfileRegistry } from "./ProfileRegistry.ts"
 import { SecondaryWindows } from "./SecondaryWindows.ts"
@@ -123,11 +123,9 @@ export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 
 			/** Clicks the extension's button for its keys, wherever the button is, unless an overlay is to stay. */
 			const openExtension = (id: string) => {
-				const shown = overlays.current()
-				if (shown !== null) {
-					if (!givesWayToExtension(shown)) return
-					overlays.close()
-				}
+				const over = extensionKeysOver(overlays.current())
+				if (over === "Nothing") return
+				if (over === "Close") overlays.close()
 				void runFork(clickExtensionButton({ window, activateExtension: activateOrSay }, id))
 			}
 
