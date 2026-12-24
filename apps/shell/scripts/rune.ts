@@ -292,6 +292,9 @@ const compile = async (entry: string, name: string, trial: boolean) => {
 		// SAFETY: `aot` is Bun's ahead-of-time compiler (Bun 1.5, checked above), which @types/bun does not
 		// describe yet; the rest is CompileBuildOptions as typed.
 		compile: { outfile: building, aot: true } as Bun.CompileBuildOptions,
+		// What ships leaves out Effect UI's development checks, which look through every list on every render,
+		// and its hot reloading. Every other build has them.
+		...(ship && { conditions: ["production"] }),
 		minify: { syntax: true },
 		// The icons a mod's widget names are drawn from Tabler's artwork, which the executable carries.
 		banner: `/*! Tabler Icons\n${tablerLicense}*/`,
