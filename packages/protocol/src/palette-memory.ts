@@ -88,7 +88,10 @@ export const noteSwitch = (memory: PaletteMemory, tab: string, at: number): Pale
 })
 
 /** The memory without the switches of tabs that are no longer open. */
-export const keepSwitchesOf = (memory: PaletteMemory, open: ReadonlySet<string>): PaletteMemory => {
+export const keepSwitchesOf = (
+	memory: PaletteMemory,
+	open: Pick<ReadonlySet<string>, "has">,
+): PaletteMemory => {
 	const kept = Object.entries(memory.switches).filter(([tab]) => open.has(tab))
 	return kept.length === Object.keys(memory.switches).length
 		? memory

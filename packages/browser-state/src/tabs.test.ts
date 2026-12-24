@@ -3,8 +3,10 @@ import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	gatherTabs,
+	insertedIn,
 	MAX_CLOSED_TABS,
 	moveTab,
+	placeIn,
 	MAX_SAVED_HISTORY,
 	moveTabs,
 	type Placed,
@@ -183,6 +185,42 @@ describe("SavedTabs", () => {
 		expect(decode(saved)).toEqual([
 			{ url: "https://a.example", zone: "Today", lastShown: 1700000000000, active: true },
 		])
+	})
+})
+
+describe("placeIn", () => {
+	it("finds a tab's place however often the order is asked, and none for a tab not in it", () => {
+		for (let i = 0; i < 3; i++) {
+			expect(placeIn(start, TabId.make("p"))).toBe(start[3])
+			expect(placeIn(start, TabId.make("gone"))).toBeUndefined()
+		}
+	})
+
+	it("answers for each order apart, as a change makes a new one", () => {
+		expect(placeIn(start, TabId.make("a"))?.zone).toBe("Today")
+		const pinned = moveTab(start, TabId.make("a"), "Pinned", 9, withZone)
+		for (let i = 0; i < 3; i++) {
+			expect(placeIn(pinned, TabId.make("a"))?.zone).toBe("Pinned")
+			expect(placeIn(start, TabId.make("a"))?.zone).toBe("Today")
+		}
+	})
+})
+
+describe("insertedIn", () => {
+	it("names the tab put in an order, wherever it went", () => {
+		const added = tab("new", "Today")
+		for (let at = 0; at <= start.length; at++)
+			expect(insertedIn(start, start.toSpliced(at, 0, added))).toBe(added)
+		expect(insertedIn([], [added])).toBe(added)
+	})
+
+	it("names none where anything else changed", () => {
+		const added = tab("new", "Today")
+		expect(insertedIn(start, start)).toBeUndefined()
+		expect(insertedIn(start, start.slice(1))).toBeUndefined()
+		expect(insertedIn(start, [...start, added, tab("other", "Today")])).toBeUndefined()
+		expect(insertedIn(start, [added, ...start.toReversed()])).toBeUndefined()
+		expect(insertedIn(start, [added, ...start.map((each) => withZone(each, "Pinned"))])).toBeUndefined()
 	})
 })
 

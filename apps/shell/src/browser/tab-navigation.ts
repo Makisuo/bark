@@ -1,5 +1,5 @@
 /** Back can cross into an opener. Keep that pending selection private until close or Stay. */
-import type { Placed } from "@bark/browser-state/tabs"
+import { insertedIn, type Placed } from "@bark/browser-state/tabs"
 import type { EngineName } from "@bark/engine"
 import { backStep, type TabId } from "@bark/protocol"
 import { Match } from "effect"
@@ -55,8 +55,16 @@ export const makeTabNavigation = ({
 		changed(open.profile)
 	}
 
+	/** Each profile's order as its pins were last settled. */
+	const settled = new WeakMap<Profile, ReadonlyArray<Placed>>()
 	const settlePins = (owner: Profile) => {
-		for (const { id, zone } of owner.order) {
+		const { order } = owner
+		const before = settled.get(owner)
+		if (before === order) return
+		settled.set(owner, order)
+		// A launch puts its tabs in one at a time: the others need not be gone through for each.
+		const inserted = before && insertedIn(before, order)
+		for (const { id, zone } of inserted ? [inserted] : order) {
 			const open = tabs.get(id)
 			if (open === undefined) continue
 			const pin = pinIn(zone, open.pin, () => ({
