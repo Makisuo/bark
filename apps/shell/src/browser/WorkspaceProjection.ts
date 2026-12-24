@@ -156,19 +156,22 @@ export class WorkspaceProjection extends Context.Service<WorkspaceProjection>()(
 					openedBehind: tabStore.openedBehind()?.id ?? null,
 					sidebarFloating: floatingSidebar.floating(),
 					...enginePromptState(),
-					extensions: cur.session.extensions.list().map(({ id, name, version, runtimes }) => {
-						const badge = cur.session.extensions.badge?.(id)
-						const icon = extensionIcon(cur.session.extensions, id, version)
-						return {
-							id,
-							name,
-							version,
-							pinned: cur.pinned.has(id),
-							...(runtimes && { runtimes }),
-							...(badge !== undefined && { badge }),
-							...(icon !== undefined && { icon }),
-						}
-					}),
+					extensions: cur.session.extensions
+						.list()
+						.map(({ id, name, version, runtimes, shortcut }) => {
+							const badge = cur.session.extensions.badge?.(id)
+							const icon = extensionIcon(cur.session.extensions, id, version)
+							return {
+								id,
+								name,
+								version,
+								pinned: cur.pinned.has(id),
+								...(runtimes && { runtimes }),
+								...(badge !== undefined && { badge }),
+								...(icon !== undefined && { icon }),
+								...(shortcut !== undefined && { shortcut }),
+							}
+						}),
 					extensionInstall: cur.extensionInstall,
 					themes: allThemes(themeStore.current()),
 					themeId: activeTheme(themeStore.current()).id,

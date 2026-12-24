@@ -130,6 +130,42 @@ const chooseAndUpload = Effect.fnUntraced(function* (
 })
 
 /**
+ * A page's own Print button (`window.print()`) prints the frame that asks and not the page around it, as a
+ * receipt in a frame of its own does, and its script goes on once that is over. A headless run prints to a
+ * file in place of the panel; `printed` is the text of it.
+ */
+export const checkPrint = Effect.fn("Trial.checkPrint")(function* (
+	page: Page,
+	printed: Effect.Effect<string | undefined>,
+) {
+	if (!headless) return console.log("Printing was not checked: a window shown asks where to print")
+	yield* page.run(
+		`(()=>{const f=document.createElement("iframe");f.id="bark-check-print";f.srcdoc="<p>Bark check receipt</p>";f.onload=()=>setTimeout(()=>{f.contentWindow.print();window.barkCheckPrinted=true},0);document.body.append(f);return true})()`,
+		true,
+	)
+	yield* inPage("the page to go on after printing", page, "window.barkCheckPrinted===true")
+	const text = (yield* printed)?.trim()
+	if (text !== "Bark check receipt")
+		return yield* Effect.die("A frame asking to print printed " + JSON.stringify(text))
+	// One that asks again whenever it is answered is stopped, as one that keeps alerting is: the last prints nothing.
+	yield* page.run(
+		`(()=>{window.barkCheckPrinted=false;const w=document.getElementById("bark-check-print").contentWindow;setTimeout(()=>{for(let n=1;n<=6;n++){w.document.body.textContent="Again "+n;w.print()}window.barkCheckPrinted=true},0);return true})()`,
+		true,
+	)
+	yield* inPage("the page to go on after asking again and again", page, "window.barkCheckPrinted===true")
+	const last = (yield* printed)?.trim()
+	// The burst is three, the print before among them when it ended just now.
+	if (last !== "Again 2" && last !== "Again 3")
+		return yield* Effect.die("A page that kept asking to print last printed " + JSON.stringify(last))
+	yield* page.run(
+		`document.getElementById("bark-check-print").remove();delete window.barkCheckPrinted;true`,
+	)
+	console.log(
+		"A page's own Print button printed the frame that asked, and one that kept asking was stopped",
+	)
+})
+
+/**
  * `getUserMedia` asks before the page has the camera, in Bark's own prompt over the page, and a refusal
  * reaches the page as one (`NotAllowedError`). The smoke build says why it wants the camera as Bark.app
  * does (`apps/ui/native/rune/Info.plist`), and runs as its own app (`OwnApp.swift`), so the prompt is
@@ -160,8 +196,8 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 		// Neither asked nor answered: judged below.
 		Effect.orElseSucceed(() => undefined),
 	)
-	// A window no one sees: hidden (`BARK_WINDOW=hidden`), or a headless run's (`BARK_HEADLESS=1`).
-	const unseen = headless || process.env.BARK_WINDOW === "hidden"
+	// A headless run answers macOS itself (`Headless.swift`); a hidden window's leaves it to the person.
+	const macAsks = !headless && process.env.BARK_WINDOW === "hidden"
 	const prompt = browser.state().prompt
 	if (prompt && camera()) {
 		browser.run(ShellCommand.cases.AnswerPermissionPrompt.make({ id: prompt.id, answer: "Dismiss" }))
@@ -173,12 +209,10 @@ export const checkPermissionPrompts = Effect.fn("Trial.checkPermissionPrompts")(
 	// meets its default size.
 	else if (cameras === 0 && (heard === "NotFoundError" || heard === "OverconstrainedError"))
 		console.log(`This Mac has no camera: the page was refused it (${heard}) before anything asked`)
-	// Known gap (`docs/testing.md`): in a window no one sees, WebKit never calls Bark's delegate
-	// (`requestMediaCapturePermissionFor`), so the page hears nothing.
-	else if (heading === "WebKit" && unseen && heard === undefined)
-		console.log(
-			"WebKit never asked about the camera in a window no one sees, so its prompt is not checked",
-		)
+	// WebKit asks macOS before Bark's delegate (`requestMediaCapturePermissionFor`), and macOS the person,
+	// until when the page hears nothing.
+	else if (heading === "WebKit" && macAsks && heard === undefined)
+		console.log("macOS asks the person about the camera first, so WebKit's prompt is not checked")
 	else
 		return yield* Effect.die(
 			`The camera was never asked about: ${String(cameras)} cameras, the page heard ${String(heard)}`,

@@ -331,8 +331,15 @@ export function importStyle(n: Node, a: Attrs, w: number, h: number, state: Brow
 	}
 	if (has("arc-swatch")) {
 		box(40, 13)
-		set({ linear: fill(), color: hexOf(tone(rgbOf(ink))) })
-		set({ shadows: `0 1 0 0 #ffffff52 inset;0 0 0 0.5 #0000001f inset;0 1 2 0 ${p.turn("#421e0c29")}` })
+		if (has("own-icon")) {
+			// A browser's logo brings its own tile and colours.
+			set({ radius: 9, shadows: `0 0 0 0.5 #0000001f;0 1 2 0 ${p.turn("#421e0c29")}` })
+		} else {
+			set({ linear: fill(), color: hexOf(tone(rgbOf(ink))) })
+			set({
+				shadows: `0 1 0 0 #ffffff52 inset;0 0 0 0.5 #0000001f inset;0 1 2 0 ${p.turn("#421e0c29")}`,
+			})
+		}
 		if (has("monogram")) set({ size: 17, weight: 700, leading: 1, family: "rounded" })
 		else set({ size: 20, weight: 500, leading: 1 })
 		if (off) set({ opacity: 0.9 })
@@ -389,6 +396,7 @@ export function importStyle(n: Node, a: Attrs, w: number, h: number, state: Brow
 		set({ width: size, height: size, radius: 3, monogram: parent?.attrs.get("data-initial") ?? "·" })
 		set({ color: "#923b1d" })
 	}
+	if (n.tag === "img" && parent?.has("arc-swatch")) set({ width: 40, height: 40 })
 	if (has("arc-more")) {
 		const size = big ? 32 : 26
 		set({ axis: "row", align: "center", justify: "center", height: size, minWidth: size })
@@ -575,6 +583,8 @@ export function importStyle(n: Node, a: Attrs, w: number, h: number, state: Brow
 		}
 	// The sign-ins' promise wraps beside its lock when the card is too narrow for one line.
 	if (n.tag === "text" && inside("arc-privacy")) Object.assign(a, { wrap: "1", grow: "1" })
+	// The footer's note takes a second line in the room its buttons leave.
+	else if (n.tag === "text" && inside("arc-note")) Object.assign(a, { wrap: "1", width: "100%" })
 	// Text that wraps fills the part it is in, unless it is balanced, which is as wide as its lines.
 	else if (n.tag === "text" && a.wrap && !a.balance) a.width = "100%"
 	return true

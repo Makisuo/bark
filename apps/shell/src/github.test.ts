@@ -23,6 +23,7 @@ describe("folderItems", () => {
 		const items = folderItems(
 			{ items: [result("a/b", 3), result("a/b", 1)] },
 			{ items: [result("c/d", 9, true), result("c/d", 4)] },
+			new Set(),
 		)
 		expect(items.map((each) => [each.repository, each.number, each.role, each.draft])).toEqual([
 			["a/b", 3, "Reviewer", false],
@@ -36,6 +37,7 @@ describe("folderItems", () => {
 		const items = folderItems(
 			{ items: [result("a/b", 2)] },
 			{ items: [result("a/b", 2), result("a/b", 5)] },
+			new Set(),
 		)
 		expect(items.map((each) => [each.number, each.role])).toEqual([
 			[2, "Reviewer"],
@@ -75,6 +77,69 @@ describe("GitHub's request spans", () => {
 		expect(requests.map((span) => [span.name, span.attributes.get("url.template")])).toEqual([
 			["GET /search/issues", "/search/issues"],
 			["GET /search/issues", "/search/issues"],
+			["POST /graphql", "/graphql"],
 		])
+	})
+})
+
+describe("GitHub's checks", () => {
+	/** The folder's items when GitHub answers the searches with one review and two of your own. */
+	const read = (checks: Response) => {
+		const http = HttpClient.make((request) => {
+			const review = JSON.stringify(request.urlParams).includes("review-requested")
+			const found = { items: review ? [result("a/b", 1)] : [result("a/b", 2), result("a/b", 3)] }
+			return Effect.succeed(
+				HttpClientResponse.fromWeb(
+					request,
+					request.method === "POST" ? checks : new Response(JSON.stringify(found)),
+				),
+			)
+		})
+		const github = Layer.effect(GitHub, GitHub.make).pipe(
+			Layer.provide(Layer.mergeAll(Layer.succeed(HttpClient.HttpClient, http), NodeServices.layer)),
+		)
+		return Effect.runPromise(
+			Effect.flatMap(Effect.service(GitHub), (service) => service.pullRequests).pipe(
+				Effect.provide(
+					Layer.mergeAll(
+						github,
+						ConfigProvider.layer(ConfigProvider.fromUnknown({ GH_TOKEN: "token" })),
+					),
+				),
+				Effect.map((items) => items.map((each) => [each.number, each.failing])),
+			),
+		)
+	}
+	const checked = (number: number, state: string | null) => ({
+		url: `https://github.com/a/b/pull/${number}`,
+		commits: { nodes: [{ commit: { statusCheckRollup: state === null ? null : { state } } }] },
+	})
+
+	it("mark your own pull requests whose last commit fails, and no others", async () => {
+		const nodes = [checked(2, "FAILURE"), checked(3, "PENDING")]
+		expect(await read(new Response(JSON.stringify({ data: { search: { nodes } } })))).toEqual([
+			[1, false],
+			[2, true],
+			[3, false],
+		])
+	})
+
+	it("keep the marks of the rest when GitHub will not show one", async () => {
+		const nodes = [null, checked(2, "FAILURE"), { ...checked(3, null), commits: { nodes: [null] } }]
+		expect(await read(new Response(JSON.stringify({ data: { search: { nodes } } })))).toEqual([
+			[1, false],
+			[2, true],
+			[3, false],
+		])
+	})
+
+	it("leave the folder as it is when GitHub does not say", async () => {
+		const items = [
+			[1, false],
+			[2, false],
+			[3, false],
+		]
+		expect(await read(new Response("{}", { status: 403 }))).toEqual(items)
+		expect(await read(new Response(JSON.stringify({ errors: [{ message: "scope" }] })))).toEqual(items)
 	})
 })

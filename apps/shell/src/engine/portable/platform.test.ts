@@ -3687,6 +3687,53 @@ describe("What a portable host's page asks the browser", () => {
 			{ features: ["AutoDarkMode"] },
 		))
 
+	it("says a tab's link was copied, chosen in the tab's own menu", () =>
+		withBrowser((browser) =>
+			Effect.gen(function* () {
+				const { id } = yield* loadedTab(browser, "https://a.example/")
+				browser.run(ShellCommand.cases.ShowTabMenu.make({ id, x: 20, y: 20 }))
+				const menu = browser.state().menu
+				const item = menu?.items.find((each) => each._tag === "Action" && each.label === "Copy Link")
+				if (menu === null || item?._tag !== "Action") throw new Error("Missing Copy Link")
+				browser.run(ShellCommand.cases.ChooseMenuItem.make({ menu: menu.id, item: item.id }))
+				yield* until(() => browser.state().toast?.kind === "CopiedUrl")
+			}),
+		))
+
+	it("mutes a tab that has made no sound yet from its own menu, and lets it be heard again", () =>
+		withBrowser((browser) =>
+			Effect.gen(function* () {
+				const { id, page } = yield* loadedTab(browser, "https://a.example/")
+				const choose = (label: string) => {
+					browser.run(ShellCommand.cases.ShowTabMenu.make({ id, x: 20, y: 20 }))
+					const menu = browser.state().menu
+					const item = menu?.items.find((each) => each._tag === "Action" && each.label === label)
+					if (menu === null || item?._tag !== "Action") throw new Error(`Missing ${label}`)
+					browser.run(ShellCommand.cases.ChooseMenuItem.make({ menu: menu.id, item: item.id }))
+				}
+				const muted = () => browser.state().tabs.find((tab) => tab.id === id)?.muted
+				expect(page.isAudible()).toBe(false)
+				choose("Mute Tab")
+				yield* until(() => muted() === true)
+				choose("Unmute Tab")
+				yield* until(() => muted() === false)
+			}),
+		))
+
+	it("shows a page's source in a tab in front, chosen in the page's menu, and only the web's", () =>
+		withBrowser((browser) =>
+			Effect.gen(function* () {
+				const { page } = yield* loadedTab(browser, "https://a.example/")
+				const open = openMenuLink(browser, () => {})
+				open("source", page.id, "https://a.example/")
+				const source = browser.state().tabs.find((tab) => tab.id === browser.activeTabId())
+				expect(source?.url).toBe("view-source:https://a.example/")
+				const count = browser.state().tabs.length
+				open("source", page.id, "file:///etc/hosts")
+				expect(browser.state().tabs).toHaveLength(count)
+			}),
+		))
+
 	it("opens a link chosen in the page's menu beside its tab, or in a Little Arc", () =>
 		withBrowser((browser) =>
 			Effect.gen(function* () {

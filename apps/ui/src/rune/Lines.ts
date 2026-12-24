@@ -23,8 +23,11 @@ export const RuneLine = Schema.TaggedUnion({
 	/** ⌘ and a number: the profile or the tab at `index`. */
 	SelectAt: { target: Schema.Literals(["profile", "tab"]), index: Count },
 	MenuAction: { id: ActionId },
-	/** A link chosen in a page's menu for a split or a Little Arc (`LinkMenu` in `PageEngine.swift`). */
-	Link: { place: Schema.Literals(["split", "little"]), page: Count, address: Schema.String },
+	/**
+	 * A link chosen in a page's menu for a split or a Little Arc, or the page itself for its source
+	 * (`LinkMenu` in `PageEngine.swift`, `PageMenus` in `bark-chromium`'s `macos.rs`).
+	 */
+	Link: { place: Schema.Literals(["split", "little", "source"]), page: Count, address: Schema.String },
 	/** Whether the system asks for less motion. */
 	Motion: { reduce: Schema.Boolean },
 	/** What the toast is doing, for the smoke run. */

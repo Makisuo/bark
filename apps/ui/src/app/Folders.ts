@@ -206,6 +206,7 @@ export const LiveFolderView = (h: H, folder: LiveFolder, activeUrl: string | nul
 				number: item.number,
 				role: item.role,
 				draft: item.draft,
+				failing: item.failing,
 				active: activeUrl !== null && isItemTab(item.url, activeUrl),
 			})),
 		})

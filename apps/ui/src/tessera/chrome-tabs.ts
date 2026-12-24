@@ -302,6 +302,7 @@ const LiveFolderItemData = Schema.Struct({
 	number: Schema.Int,
 	role: Schema.String,
 	draft: Schema.Boolean,
+	failing: Schema.Boolean,
 	active: Schema.Boolean,
 })
 
@@ -1518,12 +1519,13 @@ export const chromeTabExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 								if (item.role === "Reviewer") cls.push("review")
 								if (item.active) cls.push("active")
 								if (item.draft) cls.push("draft")
+								if (item.failing) cls.push("failing")
 								const li = kit.el("li", { class: cls.join(" ") })
 								const btn = kit.el("button", {
 									type: "button",
 									class: NativeClass.tabSelect,
 									...DRAG_HANDLE,
-									title: `${item.repository} #${item.number}${item.draft ? " (draft)" : ""}${item.role === "Reviewer" ? " · review requested" : ""}`,
+									title: `${item.repository} #${item.number}${item.draft ? " (draft)" : ""}${item.role === "Reviewer" ? " · review requested" : ""}${item.failing ? " · checks failing" : ""}`,
 									"aria-current": item.active ? "page" : undefined,
 								})
 								const glyphWrap = kit.el("span", { class: "live-folder-item-glyph" })

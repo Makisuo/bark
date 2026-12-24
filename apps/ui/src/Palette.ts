@@ -22,6 +22,7 @@ import {
 	type ActionId,
 	BrowserState,
 	EMPTY_PALETTE_MEMORY,
+	extensionShortcuts,
 	SuggestedSearches,
 	hasOverlay,
 	History,
@@ -32,6 +33,7 @@ import {
 	PalettePick,
 	privateOnScreen,
 	resolveInput,
+	runnableExtensions,
 	searchEngineLabel,
 	searchUrl,
 	ShellCommand,
@@ -734,13 +736,19 @@ const rowOf = (item: PaletteItem, browser: BrowserState): Row => {
 			const row = asRow({ leading: GLYPHS[action.id], title, detail: "" })
 			return keys === null ? row : { ...row, shortcut: shortcutText(keys, isMac(browser)) }
 		},
-		RunExtension: ({ extension }) =>
-			asRow({
+		RunExtension: ({ extension }) => {
+			const row = asRow({
 				leading: "puzzle",
 				title: extensionTitle(extension),
 				detail: "",
 				hint: "Extension",
-			}),
+			})
+			const { shortcut } = extension
+			const bound = extensionShortcuts(runnableExtensions(browser), browser.keyBindings)
+			return shortcut === undefined || bound.get(shortcut)?.id !== extension.id
+				? row
+				: { ...row, shortcut: shortcutText(shortcut, isMac(browser)) }
+		},
 		SuggestionsNotice: ({ answer, engine }) =>
 			answer === "On"
 				? asRow({

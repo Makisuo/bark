@@ -27,7 +27,7 @@ import {
 	type ZoomDirection,
 } from "@bark/protocol"
 import type { Effect, Fiber } from "effect"
-import { type OpenTab, type Profile, titleOf, urlOf } from "../browser-model.ts"
+import { live, type OpenTab, type Profile, titleOf, urlOf } from "../browser-model.ts"
 import { atPin, pinOf } from "../pinned-page.ts"
 import { type Decision, originOf, withoutOrigin } from "../permissions.ts"
 
@@ -89,6 +89,7 @@ export interface TabMenusOptions {
 	readonly clearSiteData: (contents: Page) => Effect.Effect<void>
 	readonly savePermissions: (next: ReadonlyArray<Decision>) => void
 	readonly zoomSite: (direction: ZoomDirection) => void
+	readonly setMuted: (contents: Page, muted: boolean) => void
 	/** A reload is not a redirect: the page's routing stops watching for one. */
 	readonly stopWatchingRedirects: (contents: Page | undefined) => void
 	readonly toggleSidebar: () => void
@@ -132,6 +133,7 @@ export const makeTabMenus = ({
 	clearSiteData,
 	savePermissions,
 	zoomSite,
+	setMuted,
 	stopWatchingRedirects,
 	toggleSidebar,
 }: TabMenusOptions) => {
@@ -285,6 +287,11 @@ export const makeTabMenus = ({
 		)
 	}
 
+	const copyLink = (url: string) => {
+		copy(url)
+		showToast("CopiedUrl")
+	}
+
 	/** The tab's own menu, from a right click in the sidebar: where it lives, and the usual actions. */
 	const tabMenu = (id: TabId, x: number, y: number) => {
 		const placed = placeOf(id)
@@ -324,7 +331,7 @@ export const makeTabMenus = ({
 							]
 						: []),
 					MenuItem.Separator(),
-					MenuItem.Action({ label: "Copy Link", run: () => copy(url) }),
+					MenuItem.Action({ label: "Copy Link", run: () => copyLink(url) }),
 					MenuItem.Action({
 						label: "Duplicate",
 						run: () => void openTab(current(), url, true, "Today"),
@@ -442,6 +449,7 @@ export const makeTabMenus = ({
 						...swapItems(id, split.tabs),
 					]),
 		]
+		const contents = live(open)
 		// As Arc's Archive Tabs Below: the Today tabs under this row go to the Archive, and ⇧⌘T brings them back.
 		const below = todayBelow(open.profile.order, open.profile.splits, id).map((placed) => placed.id)
 		showMenu(
@@ -478,11 +486,20 @@ export const makeTabMenus = ({
 							}),
 						]),
 				MenuItem.Separator(),
-				MenuItem.Action({ label: "Copy Link", run: () => copy(urlOf(open)) }),
+				MenuItem.Action({ label: "Copy Link", run: () => copyLink(urlOf(open)) }),
 				MenuItem.Action({
 					label: "Duplicate",
 					run: () => void openTab(open.profile, urlOf(open), true, "Today"),
 				}),
+				// Its row has a speaker only once it makes sound, so this is where a tab is muted before it does.
+				...(contents === undefined
+					? []
+					: [
+							MenuItem.Action({
+								label: contents.isMuted() ? "Unmute Tab" : "Mute Tab",
+								run: () => setMuted(contents, !contents.isMuted()),
+							}),
+						]),
 				...moveTo,
 				...(splitItems.length === 0 ? [] : [MenuItem.Separator(), ...splitItems]),
 				MenuItem.Separator(),

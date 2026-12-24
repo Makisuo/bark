@@ -202,6 +202,16 @@ pub(crate) const SETTLE_MS: u64 = 150;
 /// language list it fetches from Google are turned off as Chrome's own setting does.
 pub(crate) const PROFILE_PREFS: &[(&str, bool)] = &[("translate.enabled", false)];
 
+/// The devices a page may ask for that Chrome offers in a chooser hung from its own window. Bark's window is
+/// not one, and opening the chooser took the whole browser down, so every site is refused instead, as if the
+/// person had turned the permission off in Chrome: the request fails and the page goes on.
+const REFUSED_DEVICES: &[ContentSettingTypes] = &[
+    ContentSettingTypes::USB_GUARD,
+    ContentSettingTypes::SERIAL_GUARD,
+    ContentSettingTypes::HID_GUARD,
+    ContentSettingTypes::BLUETOOTH_GUARD,
+];
+
 /// What Chromium keeps of the answers to the permissions Bark asks the person about (`permissions.ts`): Local
 /// Network Access (the computer itself, and devices on its network), and the embargo Chromium puts on a
 /// prompt ignored or dismissed often, after which it no longer asks. Chromium saves a prompt's Allow or Block
@@ -247,6 +257,9 @@ fn clear_exceptions(context: &RequestContext, names: &[&str]) {
 pub(crate) fn set_profile_prefs(context: &RequestContext, which: &str) {
     forget_chromium_answers(context);
     clear_exceptions(context, STARTUP_EXCEPTIONS);
+    for &device in REFUSED_DEVICES {
+        context.set_content_setting(None, None, device, ContentSettingValues::BLOCK);
+    }
     for &(name, on) in PROFILE_PREFS {
         let key = CefString::from(name);
         let Some(mut value) = value_create() else {

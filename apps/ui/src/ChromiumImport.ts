@@ -1,5 +1,5 @@
 /**
- * The sheet that brings Chrome and its kind over (Edge, Brave, Vivaldi, Chromium, and Arc's history): the
+ * The sheet that brings Firefox, or Chrome and its kind, over (Edge, Brave, Vivaldi, Dia, Chromium, and Arc's history): the
  * user picks one profile of the browsers found here, and its bookmarks, its history or both. It is drawn
  * in the overlay's view while `BrowserState.overlay` is `ChromiumImport`, and `BrowserState.chromiumImport`
  * says how far the import is. The shell looks for the browsers and does the importing, so the sheet only
@@ -18,6 +18,7 @@ import {
 import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Layer, Match, Schema, Stream } from "effect"
 import {
+	browserIconOf,
 	CHROMIUM_STEP_LINES,
 	CHROMIUM_STEP_PROGRESS,
 	chromiumDoneLineOf,
@@ -97,15 +98,17 @@ const pendingSelectionOf = (model: ChromiumImportModel): ChromiumSelection | nul
 /** The sheet's glow: Chrome's blue and green, then Bark's cedar and amber. */
 const CHROME_GLOW = ["#4285f4", "#34a853", "#c2542d", "#f2a541"]
 
-/** Each browser's colours, as its icon has them, for its card's swatch. */
+/** Each browser's colours, as its icon has them, for its card. */
 const colorsOf = (browser: ChromiumBrowser) =>
 	Match.value(browser).pipe(
 		Match.when("Chrome", () => ({ from: "#4285f4", to: "#34a853" })),
 		Match.when("Edge", () => ({ from: "#0c59a4", to: "#2bc4e2" })),
 		Match.when("Brave", () => ({ from: "#fb542b", to: "#ff8a3d" })),
 		Match.when("Vivaldi", () => ({ from: "#ef3939", to: "#ff7a6b" })),
+		Match.when("Dia", () => ({ from: "#f5b80f", to: "#ffd75e" })),
 		Match.when("Chromium", () => ({ from: "#5b8def", to: "#a3c2ff" })),
 		Match.when("Arc", () => ({ from: "#ff5060", to: "#5b5bd6" })),
+		Match.when("Firefox", () => ({ from: "#ff7139", to: "#ffbd4f" })),
 		Match.exhaustive,
 	)
 
@@ -175,7 +178,7 @@ const viewProps = (model: ChromiumImportModel) => {
 			header: {
 				doneEmblem: false,
 				title: "Looking for your browsers…",
-				detail: "Chrome, Edge, Brave, Vivaldi and Chromium.",
+				detail: "Chrome, Firefox, Edge, Brave, Vivaldi, Dia and Chromium.",
 				summary: null,
 				skipped: null,
 				reason: null,
@@ -197,7 +200,7 @@ const viewProps = (model: ChromiumImportModel) => {
 					header: {
 						doneEmblem: false,
 						title: "No other browser here",
-						detail: "Bark looked for Chrome, Edge, Brave, Vivaldi and Chromium on this computer and found no bookmarks or history to bring over.",
+						detail: "Bark looked for Chrome, Firefox, Edge, Brave, Vivaldi, Dia and Chromium on this computer and found no bookmarks or history to bring over.",
 						summary: null,
 						skipped: null,
 						reason: null,
@@ -220,7 +223,7 @@ const viewProps = (model: ChromiumImportModel) => {
 						readonly ariaLabel: string
 						readonly cards: ReadonlyArray<{
 							readonly id: string
-							readonly monogram: string
+							readonly icon: string
 							readonly title: string
 							readonly meta: string
 							readonly picked: boolean
@@ -256,7 +259,7 @@ const viewProps = (model: ChromiumImportModel) => {
 						const colors = colorsOf(profile.browser)
 						return {
 							id: profile.id,
-							monogram: profile.browser.slice(0, 1),
+							icon: browserIconOf(profile.browser),
 							title: profileLabelOf(profile, profiles),
 							meta: contentsOf(profile),
 							picked: profile.id === picked.id,

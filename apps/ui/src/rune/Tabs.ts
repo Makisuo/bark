@@ -6,6 +6,7 @@
 import { Option, Schema } from "effect"
 import { type Hsl, hexOfHsl, rgbOf, ThemeColor } from "@bark/protocol"
 import { fromOklab, toOklab } from "../oklab.ts"
+import { sitePaint } from "../site-paint.ts"
 import { ringOf } from "../theme.ts"
 import type { ShellStyle } from "./Styles.ts"
 import { numberRow } from "./Wire.ts"
@@ -539,6 +540,7 @@ export const tabGlyph = (part: Part): { glyph?: string; size?: number; ink?: str
 		const item = closest("live-folder-item", 3)
 		if (item?.includes("draft")) return { ink: "ink-muted" }
 		if (item?.includes("review")) return { ink: "ink-accent" }
+		if (item?.includes("failing")) return { ink: sitePaint(part.light).blocked }
 		return { ink: part.light ? "#095322" : "#72ef90" }
 	}
 	if (closest("pinned-folder-header", 2)) return { ink: "ink-muted" }

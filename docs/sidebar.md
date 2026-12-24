@@ -120,9 +120,8 @@ Each shortcut's priority can be changed in [Settings ▸ Shortcuts](settings.md#
 **Prefer Websites**, or **Use Both**, which gives the page the first press and, when the page keeps it,
 says "Press ⌘W again to Close Tab" and takes the next press for Bark (`apps/shell/src/use-both.ts`); in a Little
 Arc, where the toast has nowhere to show, a press the page kept stays the page's. How
-each engine hands keys back is in [Engines](engines.md#keyboard-shortcuts). An extension's own `commands`
-shortcuts would come before the page too, but Bark does not run extension commands yet
-([Extensions](extensions.md)).
+each engine hands keys back is in [Engines](engines.md#keyboard-shortcuts). The keys an extension
+asks for its button come before the page too, as in Chrome ([Extensions](extensions.md#chromium)).
 
 ## Pinned tabs and their pages
 

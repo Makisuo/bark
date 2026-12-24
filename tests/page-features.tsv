@@ -42,7 +42,9 @@ chromium	ResourceRequestHandler.on_resource_redirect	gap: no check has an allowe
 chromium	RequestContextHandler.on_request_context_initialized	trial checkContentBlocking	hidden	a profile's pages made: its preferences set
 chromium	RequestContextHandler.resource_request_handler	trial checkContentBlocking	hidden	every request of a profile's while blocking is on: given to the blocking rules
 chromium	PrintHandler.on_print_dialog	gap: not implemented; window.print() opens CEF's own panel, which needs a visible window and a person	-	window.print()
-chromium	ContextMenuHandler.run_context_menu	trial checkPageMenu	visible	a right click in a page: Chrome's own menu (Back, Reload, Copy, Inspect), drawn by Bark as an NSMenu (Chromium drops a right press while Bark is not the active app)
+chromium	ContextMenuHandler.on_before_context_menu	trial checkPageMenu; trial checkLinkMenu	hidden	a right click in a page: Chrome's rows that Bark cannot do taken out, and a link's Split View and Little Arc and a mod's commands put in
+chromium	ContextMenuHandler.on_context_menu_command	trial checkPageMenu; trial checkLinkMenu	hidden	a row picked in a page's menu: View Page Source, Open Link in Split View, Open Link in Little Arc and a mod's commands are the shell's
+chromium	ContextMenuHandler.run_context_menu	trial checkPageMenu	hidden	a right click in a page: Chrome's own menu (Back, Reload, Copy, Inspect), drawn by Bark as an NSMenu (AppKit pops up none while Bark is not the active app, so a headless run reads the menu Bark made)
 chromium	AudioHandler.on_audio_stream_started	n/a: not implemented; an AudioHandler takes the sound from the speakers; Bark hears media elements instead (docs/rune-chromium.md)	-	Web Audio and media playing
 webkit	_webView:contextMenuDidCreateDownload:	gap: no check downloads from a page's menu (Download Linked File)	-	a download started from the page's own menu
 webkit	_webView:requestGeolocationPermissionForFrame:decisionHandler:	gap: no check asks for the location	-	the location before macOS 27
@@ -65,7 +67,7 @@ webkit	webView:didStartProvisionalNavigation:WKNavigation	trial checkPages	hidde
 webkit	webView:navigationAction:WKNavigationAction	gap: no check downloads a link with a download attribute	-	<a download>: a link kept as a file
 webkit	webView:navigationResponse:WKNavigationResponse	trial checkDownloads	hidden	a response kept as a download
 webkit	webView:requestGeolocationPermissionFor:WKSecurityOrigin	gap: no check asks for the location	-	the location, from macOS 27
-webkit	webView:requestMediaCapturePermissionFor:WKSecurityOrigin	gap: in a window no one sees WebKit never calls it, so checkPermissionPrompts reaches Bark's prompt only in a visible run	-	getUserMedia: the camera and the microphone, asked in Bark's prompt
+webkit	webView:requestMediaCapturePermissionFor:WKSecurityOrigin	trial checkPermissionPrompts	hidden	getUserMedia: the camera and the microphone, asked in Bark's prompt
 webkit	webView:runJavaScriptAlertPanelWithMessage:String	trial checkPages	hidden	alert(), as a sheet over the window
 webkit	webView:runJavaScriptConfirmPanelWithMessage:String	trial checkPages; trial checkAgent	hidden	confirm(), as a sheet over the window
 webkit	webView:runJavaScriptTextInputPanelWithPrompt:String	trial checkPages	hidden	prompt(), as a sheet over the window
@@ -73,7 +75,7 @@ webkit	webView:runOpenPanelWith:WKOpenPanelParameters	trial checkFileUpload; uni
 webkit	webView:start:WKURLSchemeTask	gap: no check opens a page's source (view-source:)	-	Bark's view-source: pages
 webkit	webView:stop:WKURLSchemeTask	gap: no check opens a page's source (view-source:)	-	a view-source: page stopped
 webkit	webViewDidClose	smoke "Popup was a window that kept its opener, told it, and closed from script"	hidden	window.close()
-webkit	_webView:printFrame:pdfFirstPageSize:completionHandler:	gap: not implemented; window.print() does nothing in WebKit, and printing needs a visible window and a person	-	window.print()
+webkit	_webView:printFrame:pdfFirstPageSize:completionHandler:	trial checkPrint	hidden	window.print(): the frame that asks, printed
 webkit	_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:	gap: not implemented; a WebKit tab closes without asking, and checkLeavePage says so	-	"Leave this page?" (beforeunload)
 webkit	_webView:requestNotificationPermissionForSecurityOrigin:decisionHandler:	gap: not implemented; WebKit answers a page denied without asking (checkPermissionPrompts)	-	Notification.requestPermission
 webkit	webViewWebContentProcessDidTerminate	unit apps/shell/src/engine/portable/platform.test.ts::queues work until ready, handles crashes, and never resurrects a closed page	unit	a page's process crashed (before macOS has the reason), and a download's carrier page lost

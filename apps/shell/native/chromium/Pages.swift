@@ -135,7 +135,12 @@ public func chromiumContextMenu(
     else { return done(context, -1) }
     let picker = MenuPicker()
     let point = NSPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y)
-    picker.build(list).popUp(positioning: nil, at: point, in: view)
+    let menu = picker.build(list)
+    if let unshownMenu, !NSApp.isActive {
+      unshownMenu(menu)
+    } else {
+      menu.popUp(positioning: nil, at: point, in: view)
+    }
     done(context, picker.chosen)
   }
 }

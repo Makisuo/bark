@@ -11,6 +11,7 @@ const item: LiveFolderItem = {
 	title: "Review onboarding",
 	number: 12,
 	draft: false,
+	failing: false,
 	role: "Author",
 	repository: "acme/app",
 	url: "https://github.com/acme/app/pull/12",
@@ -69,5 +70,26 @@ it("reuses a pull request tab and keeps its folder collapsed only in the owning 
 					yield* publish
 					yield* app.expect(row).toExist()
 				}),
+		},
+	))
+
+it("says which of your pull requests has checks that fail", () =>
+	withBrowserPlay(
+		({ app, play }, browser) =>
+			Effect.gen(function* () {
+				yield* app.click(button("New"))
+				yield* publish
+				yield* play.click(HtmlLocator.role("menuitem", { name: /New Pull Requests Folder/ }))
+				yield* publishUntil("pull requests", () => browser.state().liveFolders[0]?.status === "Ready")
+				yield* app.expect(row).toHaveAttribute("title", "acme/app #12 · checks failing")
+			}),
+		"Memory",
+		{
+			services: {
+				gitHub: Layer.succeed(GitHub, {
+					pullRequests: Effect.succeed([{ ...item, failing: true }]),
+					lookAgain: Effect.succeed(false),
+				}),
+			},
 		},
 	))

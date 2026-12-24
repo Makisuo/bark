@@ -129,6 +129,7 @@ export {
 	type BoundShortcut,
 	chordOf,
 	chordOfQuery,
+	extensionShortcuts,
 	defaultPriority,
 	KeyBindings,
 	knownBindings,

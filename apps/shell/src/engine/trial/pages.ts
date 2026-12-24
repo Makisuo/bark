@@ -334,6 +334,46 @@ export const checkPasskeys = Effect.fn("Trial.checkPasskeys")(function* (address
 	console.log("A passkey sign-in in Chromium settled without crashing:", said)
 })
 
+/** What a page calls to be given a device. Bluetooth is left out: macOS may ask the person about it first. */
+const DEVICE_REQUESTS = {
+	USB: "navigator.usb.requestDevice({filters:[]})",
+	Serial: "navigator.serial.requestPort()",
+	HID: "navigator.hid.requestDevice({filters:[]})",
+}
+
+/**
+ * A page that asks for a USB, serial or HID device in Chromium, as a click would, is refused. Chrome's
+ * chooser, which hangs from Chrome's own window, took the browser down.
+ */
+export const checkDevices = Effect.fn("Trial.checkDevices")(function* (address: string) {
+	const browser = yield* Browser
+	const url = address.replace("//127.0.0.1:", "//localhost:")
+	const front = browser.activeTabId()
+	const tab = browser.openTab(url, true, "Today")
+	const page = browser.contentsOf(tab)
+	if (!page) return yield* Effect.die("The tab to ask for devices in has no page")
+	yield* Effect.sync(() => page.url() === url && !page.isLoading()).pipe(
+		Effect.repeat({ schedule: Schedule.spaced(50), until: Boolean }),
+		Effect.timeout("10 seconds"),
+	)
+	for (const [name, request] of Object.entries(DEVICE_REQUESTS)) {
+		const said = yield* page
+			.run(`${request}.then((given)=>"given "+[given].flat().length,(error)=>error.name)`, true)
+			.pipe(
+				Effect.timeoutOrElse({
+					duration: "5 seconds",
+					orElse: () => Effect.succeed("no answer in 5 seconds"),
+				}),
+			)
+		// HID answers a refusal with no devices, the others with the error for a chooser dismissed.
+		if (said !== "NotFoundError" && said !== "given 0")
+			return yield* Effect.die(`A page asking for a ${name} device got ${String(said)}`)
+	}
+	browser.run(ShellCommand.cases.CloseTab.make({ id: tab }))
+	if (front !== null) browser.run(ShellCommand.cases.SelectTab.make({ id: front }))
+	console.log("A page asking for a USB, serial or HID device was refused")
+})
+
 /**
  * A site whose Widevine fails is offered WebKit (`widevine-page.ts`), with both engines in the window: a tab
  * of the check site's player (`CHECK_WIDEVINE`), in Chromium, plays Clear Key, which the run watches as
@@ -1425,6 +1465,7 @@ export const checkScrolledDraw = Effect.fn("Trial.checkScrolledDraw")(function* 
 export const checkExtensionPopup = Effect.fn("Trial.checkExtensionPopup")(function* (
 	button: () => number,
 	press: (part: number) => void,
+	type: PageKey,
 ) {
 	const engine = yield* Engine
 	if (!engine.capabilities.extensions) {
@@ -1510,6 +1551,12 @@ export const checkExtensionPopup = Effect.fn("Trial.checkExtensionPopup")(functi
 	browser.run(ShellCommand.cases.ToggleExtensionPinned.make({ id }))
 	yield* until("the button to go", () => extension()?.pinned === false)
 	console.log("An extension's popup hung below its button, inside the window, in each address bar")
+	// Its keys click it too, with no button on screen.
+	type("X", 7, "⇧⌘", "x")
+	yield* until("the extension's keys to open its popup", () => browser.extensionPopupBounds() !== undefined)
+	type("X", 7, "⇧⌘", "x")
+	yield* until("its keys to close the popup", () => browser.extensionPopupBounds() === undefined)
+	console.log("An extension's own keys opened its popup and closed it")
 })
 
 /**
@@ -1780,35 +1827,294 @@ export const checkPageKeptKeys = Effect.fn("Trial.checkPageKeptKeys")(function* 
 	)
 })
 
-/** How many menus have opened in the run, and whether Bark is the active app (`testMenus`). */
+/** How many menus have opened in the run, whether Bark is the active app, and the last menu's items (`testMenus`). */
 export interface MenusOpened {
 	readonly count: number
 	readonly active: boolean
+	readonly items: ReadonlyArray<string>
 }
+
+/** What the run's menus have done, once the next to open is told to pick the item titled `pick`, if any. */
+export type Menus = (pick?: string) => Effect.Effect<MenusOpened>
+
+/**
+ * A right-click on a Chromium page as agent control sends one, through the page's DevTools: Chromium's view
+ * drops AppKit's in a window that is not key, as a headless run's is with Bark never the active app.
+ */
+const rightClickInside = Effect.fn("Trial.rightClickInside")(function* (page: Page, x: number, y: number) {
+	if (Option.isNone(page.devTools)) return yield* Effect.die("The page has no DevTools to press it with")
+	const client = page.devTools.value
+	yield* client.attach
+	yield* Effect.forEach(["mouseMoved", "mousePressed", "mouseReleased"] as const, (type) =>
+		client.send("Input.dispatchMouseEvent", {
+			type,
+			x,
+			y,
+			...(type !== "mouseMoved" && { button: "right", clickCount: 1 }),
+		}),
+	)
+	client.detach()
+}, Effect.orDie)
+
+/** Right-clicks a page at a point until a menu opens, and says what the menu had. */
+const menuAt = Effect.fn("Trial.menuAt")(function* (
+	page: Page,
+	click: PageClick,
+	menus: Menus,
+	inside: boolean,
+	pick?: string,
+) {
+	const before = yield* menus(pick)
+	if (inside) yield* rightClickInside(page, 80, 40)
+	else click(page, 80, 40, { right: true })
+	const after = yield* menus().pipe(
+		Effect.delay("50 millis"),
+		Effect.repeat({ until: (now) => now.count > before.count, times: 100 }),
+	)
+	if (after.count === before.count) return yield* Effect.die("A right-click on the page opened no menu")
+	return after.items
+})
+
+/** What a link's menu has for the places only Bark has, whichever engine draws the page. */
+const LINK_ITEMS = ["Open Link in New Tab", "Open Link in Split View", "Open Link in Little Arc"]
+
+/** Fills what is right-clicked (`TARGET`). */
+const FILLED = "width:160px;height:80px;border:0"
+/** A frame of the site's own with nothing in it to right-click but itself. */
+const EMPTY_FRAME = `<iframe style="${FILLED}" src="/" onload="this.contentDocument.body.textContent='';window.barkFrameReady=true"></iframe>`
+
+const FIELD_ITEMS = [
+	"Emoji & Symbols",
+	"Undo",
+	"Redo",
+	"Cut",
+	"Copy",
+	"Paste",
+	"Paste and Match Style",
+	"Select All",
+	"Writing Direction",
+	"Default",
+	"Left to Right",
+	"Right to Left",
+	"Inspect",
+]
+const ADD_TO_DICTIONARY = "Add to Dictionary"
+/** What a misspelled word's menu has after the words suggested for it, which are the Mac's to choose. */
+const MISSPELLED_ITEMS = [
+	ADD_TO_DICTIONARY,
+	"Search Google for “Wrongg”",
+	"Look Up “Wrongg”",
+	"Undo",
+	"Redo",
+	"Cut",
+	"Copy",
+	"Paste",
+	"Inspect",
+	"Speech",
+	"Start Speaking",
+	"Stop Speaking",
+]
+
+/**
+ * What Chromium's menu has in Bark, over each thing a page has. Any other row fails the check: Chrome's
+ * rows that lean on its own window do nothing here, and its Image Search crashed the browser, so one a new
+ * Chromium brings is tried, then named here or taken out (`UNUSABLE` in `bark-chromium`'s `macos.rs`).
+ */
+const CHROMIUM_MENUS: ReadonlyArray<{
+	readonly over: string
+	readonly html: string
+	readonly items: ReadonlyArray<string>
+	/** Whether what is there is selected first. */
+	readonly selected?: boolean
+}> = [
+	{
+		over: "nothing",
+		html: "",
+		items: ["Back", "Forward", "Reload", "Save As…", "Print…", "View Page Source", "Inspect"],
+	},
+	{
+		over: "a picture",
+		html: `<img width=160 height=80 src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">`,
+		items: ["Open Image in New Tab", "Save Image As…", "Copy Image", "Copy Image Address", "Inspect"],
+	},
+	{
+		over: "a frame",
+		html: EMPTY_FRAME,
+		items: [
+			"Back",
+			"Forward",
+			"Reload",
+			"Save As…",
+			"Print…",
+			"View Page Source",
+			"View Frame Source",
+			"Reload Frame",
+			"Inspect",
+		],
+	},
+	{
+		over: "a frame with no address",
+		html: `<iframe style="${FILLED}" srcdoc=""></iframe>`,
+		items: [
+			"Back",
+			"Forward",
+			"Reload",
+			"Save As…",
+			"Print…",
+			"View Page Source",
+			"Reload Frame",
+			"Inspect",
+		],
+	},
+	{
+		over: "selected words",
+		html: `<span style="font-size:60px">Barks</span>`,
+		selected: true,
+		items: [
+			"Look Up “Barks”",
+			"Copy",
+			"Copy Link to Highlight",
+			"Search Google for “Barks”",
+			"Print…",
+			"Inspect",
+			"Speech",
+			"Start Speaking",
+			"Stop Speaking",
+		],
+	},
+	{
+		over: "a text field",
+		html: `<input style="${FILLED}">`,
+		items: FIELD_ITEMS,
+	},
+	{
+		over: "a password field",
+		html: `<form><input type="password" autocomplete="current-password" style="${FILLED}"></form>`,
+		items: FIELD_ITEMS,
+	},
+	{
+		over: "a video",
+		html: `<video controls style="${FILLED}" src="/none.mp4"></video>`,
+		items: [
+			"Loop",
+			"Show All Controls",
+			"Open Video in New Tab",
+			"Save Video Frame As…",
+			"Save Video As…",
+			"Copy Video Frame",
+			"Copy Video Address",
+			"Picture in Picture",
+			"Inspect",
+		],
+	},
+	{
+		over: "a link",
+		html: `<a href="/" style="display:block;${FILLED}"></a>`,
+		items: [...LINK_ITEMS, "Save Link As…", "Copy Link Address", "Inspect"],
+	},
+]
+
+/** Chromium's menus have the rows that work in Bark and no others, and View Page Source opens the source. */
+const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
+	page: Page,
+	click: PageClick,
+	menus: Menus,
+) {
+	const browser = yield* Browser
+	const home = browser.activeTabId()
+	if (home === null) return yield* Effect.die("The check site is not the tab in front")
+	/** Puts `html` where a right-click lands, whole, while `use` runs. */
+	const over = <A, E>(html: string, selected: boolean, use: Effect.Effect<A, E>) =>
+		Effect.gen(function* () {
+			yield* page.run(
+				`(()=>{window.barkFrameReady=false;const d=document.createElement("div");d.id="bark-menu";d.style.cssText=${JSON.stringify(TARGET)};d.innerHTML=${JSON.stringify(html)};document.body.append(d);if(${selected})getSelection().selectAllChildren(d);return true})()`,
+			)
+			if (html === EMPTY_FRAME)
+				yield* page
+					.run("window.barkFrameReady")
+					.pipe(
+						Effect.delay("50 millis"),
+						Effect.repeat({ until: (ready) => ready === true, times: 100 }),
+					)
+			const used = yield* use
+			yield* page.run(`document.getElementById("bark-menu").remove(),true`)
+			return used
+		})
+	for (const menu of CHROMIUM_MENUS) {
+		const shown = yield* over(menu.html, menu.selected === true, menuAt(page, click, menus, true))
+		if (shown.join() !== menu.items.join())
+			return yield* Effect.die(
+				`The menu over ${menu.over} had other rows than Bark knows: ${shown.join(", ")}`,
+			)
+	}
+	// A word is checked once it is typed, and a moment after, so the menu is asked for until it is.
+	yield* over(
+		`<textarea spellcheck="true" style="${FILLED};font-size:60px"></textarea>`,
+		false,
+		Effect.gen(function* () {
+			yield* page.run(
+				`(()=>{document.querySelector("#bark-menu textarea").focus();return document.execCommand("insertText",false,"Wrongg ")})()`,
+			)
+			const checked = yield* menuAt(page, click, menus, true).pipe(
+				Effect.delay("200 millis"),
+				Effect.repeat({ until: (rows) => rows.includes(ADD_TO_DICTIONARY), times: 20 }),
+			)
+			const at = checked.indexOf(ADD_TO_DICTIONARY)
+			const [suggested] = checked
+			if (suggested === undefined || at < 1 || checked.slice(at).join() !== MISSPELLED_ITEMS.join())
+				return yield* Effect.die(
+					`The menu over a misspelled word had other rows than Bark knows: ${checked.join(", ")}`,
+				)
+			yield* menuAt(page, click, menus, true, suggested)
+			const written = yield* page
+				.run(`document.querySelector("#bark-menu textarea").value`)
+				.pipe(
+					Effect.delay("50 millis"),
+					Effect.repeat({ until: (value) => value === `${suggested} `, times: 100 }),
+				)
+			if (written !== `${suggested} `)
+				return yield* Effect.die(`The word suggested was not written: ${String(written)}`)
+		}),
+	)
+	const waitFor = (ready: () => boolean) =>
+		Effect.sync(ready).pipe(Effect.delay("50 millis"), Effect.repeat({ until: Boolean, times: 100 }))
+	const source = () =>
+		browser.state().tabs.find((tab) => tab.id !== home && tab.id === browser.activeTabId())
+	const sourcePage = () => {
+		const tab = source()
+		return tab === undefined ? undefined : browser.contentsOf(tab.id)
+	}
+	for (const [row, html] of [
+		["View Page Source", ""],
+		["View Frame Source", EMPTY_FRAME],
+	] as const) {
+		yield* over(html, false, menuAt(page, click, menus, true, row))
+		yield* waitFor(() => sourcePage()?.isLoading() === false)
+		const opened = source()
+		const shown = sourcePage()
+		if (opened === undefined || shown === undefined) return yield* Effect.die(`${row} opened nothing`)
+		// Chromium gives a source page the address of the page itself: only what it draws, a line to each row, says.
+		if ((yield* shown.run(`document.querySelector(".line-number") !== null`)) !== true)
+			return yield* Effect.die(`${row} opened a page that is not a source`)
+		browser.run(ShellCommand.cases.CloseTab.make({ id: opened.id }))
+		yield* waitFor(() => browser.activeTabId() === home && source() === undefined)
+	}
+})
 
 /**
  * A right-click on a page opens the page's menu (Back, Reload, Copy, Inspect), as in Chrome or Safari, in
- * either engine. The press goes through AppKit as a person's does; the host shuts each menu as it opens and
- * counts it (`testMenus`), which `menus` reads. Chromium's view drops a press in a window that is not key,
- * as a headless run's is with Bark never the active app, so `dropsInactive` says the engine's page cannot
- * be pressed there and its menu goes unchecked.
+ * either engine. The host shuts each menu as it opens and counts it (`testMenus`), which `menus` reads.
+ * `inside` presses the page through its DevTools rather than AppKit (`rightClickInside`).
  */
 export const checkPageMenu = Effect.fn("Trial.checkPageMenu")(function* (
 	page: Page,
 	click: PageClick,
-	menus: Effect.Effect<MenusOpened>,
-	dropsInactive: boolean,
+	menus: Menus,
+	inside: boolean,
 ) {
-	const before = yield* menus
-	click(page, 80, 40, { right: true })
-	const after = yield* menus.pipe(
-		Effect.delay("50 millis"),
-		Effect.repeat({ until: (now) => now.count > before.count, times: 100 }),
-	)
-	if (after.count > before.count) console.log("A right-click on the page opened its menu")
-	else if (dropsInactive && !after.active)
-		console.log("The page's right-click menu went unchecked: Bark is not the active app")
-	else return yield* Effect.die("A right-click on the page opened no menu")
+	if (inside) yield* checkChromiumMenus(page, click, menus)
+	else yield* menuAt(page, click, menus, inside)
+	console.log("A right-click on the page opened its menu")
 	// A tab's, as its row's right-click asks for it (`RightClickedTab`): Bark's own menu, over the window.
 	const browser = yield* Browser
 	const tab = browser.activeTabId()
@@ -1826,4 +2132,57 @@ export const checkPageMenu = Effect.fn("Trial.checkPageMenu")(function* (
 	)
 	if (!closed) return yield* Effect.die("A tab's right-click menu never closed")
 	console.log("A right-click on a tab opened the tab's menu")
+})
+
+/**
+ * A right-click on a link offers Split View and a Little Arc beside a new tab, in either engine, and the
+ * split it opens is the page's own with the link beside it.
+ */
+export const checkLinkMenu = Effect.fn("Trial.checkLinkMenu")(function* (
+	page: Page,
+	click: PageClick,
+	menus: Menus,
+	inside: boolean,
+) {
+	const browser = yield* Browser
+	const home = browser.activeTabId()
+	if (home === null) return yield* Effect.die("The check site is not the tab in front")
+	const link = new URL(CHECK_LINK.path, page.url()).href
+	yield* page.run(
+		`(()=>{const a=document.createElement("a");a.id="bark-link-menu";a.href=${JSON.stringify(link)};a.style.cssText=${JSON.stringify(TARGET)};document.body.append(a);return true})()`,
+	)
+	const items = yield* menuAt(page, click, menus, inside, "Open Link in Split View")
+	const missing = LINK_ITEMS.filter((item) => !items.includes(item))
+	if (missing.length > 0)
+		return yield* Effect.die(`A link's menu had no ${missing.join(", ")}: ${items.join(", ")}`)
+	const beside = () => browser.state().tabs.find((tab) => tab.url === link)
+	yield* Effect.sync(() => beside() !== undefined).pipe(
+		Effect.delay("50 millis"),
+		Effect.repeat({ until: Boolean, times: 100 }),
+	)
+	const opened = beside()
+	const split = browser.state().splits.find((each) => opened !== undefined && each.tabs.includes(opened.id))
+	if (opened === undefined || split === undefined || !split.tabs.includes(home))
+		return yield* Effect.die("Open Link in Split View did not open the link beside its page")
+	browser.run(ShellCommand.cases.CloseTab.make({ id: opened.id }))
+	yield* Effect.sync(() => browser.activeTabId() === home && beside() === undefined).pipe(
+		Effect.delay("50 millis"),
+		Effect.repeat({ until: Boolean, times: 100 }),
+	)
+	yield* page.run(`document.getElementById("bark-link-menu").remove(),true`)
+	console.log("A link's menu opened it in Split View, beside its page, and offered a Little Arc")
+})
+
+/** Picks a mod's command, `item`, in the page's own menu, where it is under Bark mods in either engine. */
+export const pickModItem = Effect.fn("Trial.pickModItem")(function* (
+	page: Page,
+	click: PageClick,
+	menus: Menus,
+	inside: boolean,
+	item: string,
+) {
+	const items = yield* menuAt(page, click, menus, inside, item)
+	if (!items.includes("Bark mods") || !items.includes(item))
+		return yield* Effect.die(`The page's menu had no ${item} under Bark mods: ${items.join(", ")}`)
+	console.log("A mod's command was in the page's menu, under Bark mods")
 })

@@ -32,6 +32,8 @@ export const LiveFolderItem = Schema.Struct({
 	number: Schema.Int,
 	role: PullRequestRole,
 	draft: Schema.Boolean,
+	/** One of your own whose checks fail on its last commit. */
+	failing: Schema.Boolean,
 })
 export type LiveFolderItem = typeof LiveFolderItem.Type
 

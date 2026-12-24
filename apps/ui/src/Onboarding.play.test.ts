@@ -155,7 +155,7 @@ const viewOf = (block: { readonly checked: boolean | null; readonly extraClass: 
 					pressed: false,
 					enterAction: null,
 					swatchGlyph: null,
-					swatchLetter: null,
+					swatchPicture: null,
 					title: "Row",
 					meta: "",
 					tiles: null,

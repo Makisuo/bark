@@ -34,7 +34,43 @@ export type SearchResults = typeof SearchResults.Type
 /** `owner/repo` from the API's URL for the repository. */
 export const repositoryOf = (apiUrl: string) => apiUrl.replace(/^https:\/\/api\.github\.com\/repos\//, "")
 
-const itemsOf = (results: SearchResults, role: PullRequestRole): Array<LiveFolderItem> =>
+/**
+ * What GitHub's GraphQL search answers about checks: a pull request's last commit, and how its checks went. It
+ * gives `null` for one the token may not read.
+ */
+const CheckResults = Schema.Struct({
+	data: Schema.Struct({
+		search: Schema.Struct({
+			nodes: Schema.Array(
+				Schema.NullOr(
+					Schema.Struct({
+						url: Schema.String,
+						commits: Schema.Struct({
+							nodes: Schema.Array(
+								Schema.NullOr(
+									Schema.Struct({
+										commit: Schema.Struct({
+											/** Null for a commit nothing checks. */
+											statusCheckRollup: Schema.NullOr(
+												Schema.Struct({ state: Schema.String }),
+											),
+										}),
+									}),
+								),
+							),
+						}),
+					}),
+				),
+			),
+		}),
+	}),
+})
+
+const itemsOf = (
+	results: SearchResults,
+	role: PullRequestRole,
+	failing: ReadonlySet<string>,
+): Array<LiveFolderItem> =>
 	results.items.map((each) => ({
 		url: each.html_url,
 		title: each.title,
@@ -42,16 +78,22 @@ const itemsOf = (results: SearchResults, role: PullRequestRole): Array<LiveFolde
 		number: each.number,
 		role,
 		draft: each.draft ?? false,
+		failing: failing.has(each.html_url),
 	}))
 
 /**
  * The folder's items: the reviews asked of you first, then your own, each as GitHub ordered them (most
- * recently updated first). A pull request in both is listed once, as a review.
+ * recently updated first). A pull request in both is listed once, as a review. Your own whose address is in
+ * `failing` have checks that fail.
  */
-export const folderItems = (reviews: SearchResults, authored: SearchResults): Array<LiveFolderItem> => {
-	const asked = itemsOf(reviews, "Reviewer")
+export const folderItems = (
+	reviews: SearchResults,
+	authored: SearchResults,
+	failing: ReadonlySet<string>,
+): Array<LiveFolderItem> => {
+	const asked = itemsOf(reviews, "Reviewer", new Set())
 	const seen = new Set(asked.map((each) => each.url))
-	return [...asked, ...itemsOf(authored, "Author").filter((each) => !seen.has(each.url))]
+	return [...asked, ...itemsOf(authored, "Author", failing).filter((each) => !seen.has(each.url))]
 }
 
 /** The searches the folder runs: open, not archived, most recently updated first. */
@@ -62,6 +104,14 @@ const QUERIES = {
 const PER_PAGE = 50
 
 /**
+ * How the checks of your own went. Only GraphQL says: the issue search's `status:` reads commit statuses, and
+ * not the checks GitHub Actions reports.
+ */
+const CHECKS_QUERY = `query($q: String!) { search(query: $q, type: ISSUE, first: ${PER_PAGE}) { nodes {
+	... on PullRequest { url commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }
+} } }`
+
+/**
  * Where `gh` usually is. An app opened from the Finder does not get the shell's `PATH`, so these are
  * looked in too.
  */
@@ -70,6 +120,11 @@ const GH_PATHS = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
 /** GitHub's issue search; a route with no user data in it, so it can name the request's span. */
 const SEARCH_ROUTE = "/search/issues"
 
+/** GitHub's GraphQL API, which names no user data either. */
+const GRAPHQL_ROUTE = "/graphql"
+
+/** How long the checks may take, tries and all, before the folder shows without them. */
+const CHECKS_TIMEOUT = "5 seconds"
 /** How long a request may take, each attempt, before it counts as failed (and is tried again). */
 const REQUEST_TIMEOUT = "15 seconds"
 /** How long a sign-in that worked is trusted before it is looked up again. */
@@ -133,6 +188,8 @@ export class GitHub extends Context.Service<GitHub>()("bark/GitHub", {
 
 		const decodeResults = HttpClientResponse.schemaJson(Schema.Struct({ body: SearchResults }))
 
+		const decodeChecks = HttpClientResponse.schemaJson(Schema.Struct({ body: CheckResults }))
+
 		const search = Effect.fn("GitHub.search")(
 			function* (signedIn: Redacted.Redacted, query: string) {
 				const response = yield* http
@@ -170,14 +227,58 @@ export class GitHub extends Context.Service<GitHub>()("bark/GitHub", {
 			}),
 		)
 
+		/**
+		 * The addresses of your own pull requests whose checks fail. None when GitHub does not say (a token
+		 * without the scope for it, a slow answer): the folder is worth showing without.
+		 */
+		const failingChecks = Effect.fn("GitHub.failingChecks")(
+			function* (signedIn: Redacted.Redacted) {
+				const response = yield* http
+					.execute(
+						HttpClientRequest.post(GRAPHQL_ROUTE).pipe(
+							HttpClientRequest.bodyJsonUnsafe({
+								query: CHECKS_QUERY,
+								variables: { q: `${QUERIES.authored} sort:updated-desc` },
+							}),
+							HttpClientRequest.bearerToken(signedIn),
+						),
+					)
+					.pipe(
+						Effect.provideService(
+							HttpClient.SpanNameGenerator,
+							(request) => `${request.method} ${GRAPHQL_ROUTE}`,
+						),
+						Effect.annotateSpans("url.template", GRAPHQL_ROUTE),
+					)
+				const { body } = yield* HttpClientResponse.filterStatusOk(response).pipe(
+					Effect.flatMap(decodeChecks),
+				)
+				return new Set(
+					body.data.search.nodes.flatMap((each) =>
+						each?.commits.nodes.some((last) =>
+							["FAILURE", "ERROR"].includes(last?.commit.statusCheckRollup?.state ?? ""),
+						)
+							? [each.url]
+							: [],
+					),
+				)
+			},
+			Effect.timeout(CHECKS_TIMEOUT),
+			Effect.orElseSucceed(() => new Set<string>()),
+		)
+
 		/** The open pull requests you wrote and those waiting on your review. */
 		const pullRequests = Effect.gen(function* () {
 			const signedIn = yield* token
-			const [reviews, authored] = yield* Effect.all(
-				[search(signedIn, QUERIES.reviews), search(signedIn, QUERIES.authored)],
+			const [reviews, authored, failing] = yield* Effect.all(
+				[
+					search(signedIn, QUERIES.reviews),
+					search(signedIn, QUERIES.authored),
+					failingChecks(signedIn),
+				],
 				{ concurrency: "unbounded" },
 			)
-			return folderItems(reviews, authored)
+			return folderItems(reviews, authored, failing)
 		}).pipe(
 			// A token GitHub refuses is dropped, so the next read looks for a new one.
 			Effect.tapErrorTag("GitHubSignedOut", () => forgetToken),

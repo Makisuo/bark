@@ -314,7 +314,11 @@ export function welcomeStyle(
 			const dimmed = over(hex, "#000000", 0.28)
 			return parent?.item?.attrs.checked === "0" ? over(dimmed, "#666360", 0.82) : dimmed
 		}
-		if (from && to) a.wash = shade(to) + " " + shade(from)
+		// A browser's logo brings its own tile and colours.
+		if (n.has("own-icon")) {
+			box(36, 8)
+			edge("#0000001f")
+		} else if (from && to) a.wash = shade(to) + " " + shade(from)
 	}
 	if (kind === "ob-part-text") set({ grow: 1, shrink: 1, gap: parent?.has("ob-part-usage") ? 7 : 2 })
 	if (kind === "ob-part-title") {
@@ -337,15 +341,9 @@ export function welcomeStyle(
 		edge("#0000001f")
 	}
 	if (kind === "ob-tile-letter") {
-		// A profile's letter lies under the grey that drains its swatch, where an icon stands over it.
-		const drained = parent?.parent?.item?.attrs.checked === "0"
-		const letter = parent?.has("ob-tile")
-			? "#1c1c1e"
-			: drained
-				? over("#ffffff", "#666360", 0.82)
-				: "#ffffff"
-		set({ size: 11, weight: 700, family: "rounded", color: letter })
+		set({ size: 11, weight: 700, family: "rounded", color: "#1c1c1e" })
 	}
+	if (parent?.has("ob-part-swatch") && n.tag === "img") set({ width: 36, height: 36 })
 	if (parent?.has("ob-tile") && n.tag === "img") {
 		a.monogram = parent.attrs.get("data-initial") ?? "•"
 		set({ width: 14, height: 14, color: "#1c1c1e", align: "center", justify: "center" })

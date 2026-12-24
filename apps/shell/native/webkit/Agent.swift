@@ -84,6 +84,12 @@ func agentAsks(
   return true
 }
 
+/// Whether the page is an agent's: one it watches, or one in a window of its own off the screen.
+func agentWorks(_ id: Int, _ view: NSView) -> Bool {
+  guard let page = agentPages[id] else { return false }
+  return page.watching || (page.window != nil && view.window === page.window)
+}
+
 /// The files the agent staged for the page's file panel, given instead of showing the panel.
 func agentFiles(_ id: Int) -> [URL]? {
   guard let page = agentPages[id], let staged = page.files else { return nil }

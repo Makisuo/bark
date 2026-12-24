@@ -345,6 +345,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
       frame: NSRect(x: 0, y: 0, width: 900, height: 700), configuration: config)
     view = page
     super.init()
+    // A headless run's window is under whatever the person has open, and WebKit holds a covered page's
+    // request for the camera, and its drawing, until it is seen. Chromium is told the same (`app.rs`).
+    if headless { WebKitPrivate.setBool(page, "_setWindowOcclusionDetectionEnabled:", false) }
     // Two fingers swiped go Back and Forward, and pinched or double-tapped zoom, as in Safari.
     page.allowsBackForwardNavigationGestures = true
     page.allowsMagnification = true
@@ -1657,12 +1660,7 @@ private func apply(_ cmd: Object) {
       }
     }
   case "print":
-    // WebKit's print view has no size of its own and prints blank pages without one, and its
-    // operation only ends when it is run as a sheet: a page is drawn in another process.
-    guard let view, let window = view.window else { return }
-    let operation = view.printOperation(with: NSPrintInfo.shared)
-    operation.view?.frame = view.bounds
-    operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    if let view { printPage(view) }
   default: transfers.command(op, cmd)
   }
 }

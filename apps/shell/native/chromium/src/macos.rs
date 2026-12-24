@@ -1,4 +1,6 @@
 use super::*;
+use crate::command::{MenuContext, MenuEntry};
+
 /// Where the framework is: `Frameworks` beside the folder of the executable, as in an app bundle.
 pub(super) fn framework() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
@@ -832,12 +834,165 @@ fn menu_items(model: &MenuModel) -> Vec<Value> {
         .collect()
 }
 
+/// Chrome's commands in a page's menu (`chrome/app/chrome_command_ids.h`).
+const VIEW_SOURCE: i32 = 35002;
+const VIEW_FRAME_SOURCE: i32 = 50181;
+const OPEN_LINK_NEW_TAB: i32 = 50100;
+/// Bark's own, in the range CEF leaves an app (`MENU_ID_USER_FIRST`).
+const OPEN_LINK_SPLIT: i32 = 26500;
+const OPEN_LINK_LITTLE: i32 = 26501;
+const SHELL_ITEMS: i32 = 26502;
+/// The first of the profile's own items (`SHELL_MENUS`), each after it by its place among those shown.
+const SHELL_ITEM: i32 = 26503;
+
+/// Chrome's rows that need a part of Chrome's window which Bark has none of. The first three crash the
+/// browser once picked, or may; the rest do nothing, or not what they say.
+const UNUSABLE: [i32; 17] = [
+    50127, // Search This Image with Image Search
+    50134, // Search This Video with Image Search
+    50174, // Search This Tab with Image Search
+    50101, // Open Link in New Window, a bare window with no address
+    50102, // Open Link in Incognito Window
+    50111, // Open Link in Split View, which makes a tab behind
+    50164, // Language Settings
+    50168, // Use Enhanced Spell Check
+    50169, // Open in Reading Mode
+    51034, // Create QR Code
+    // Chrome's own passwords and passkeys, which Bark has no window for: most show only once it holds some.
+    50176, // Suggest Password
+    50178, // Show All Passwords
+    50194, // Use Passkey From Another Device
+    52998, // Select Password
+    52999, // Import Passwords
+    53000, // Suggest Password
+    53002, // Use Passkey From Another Device
+];
+
+thread_local! {
+    /// What each profile adds to its pages' menus (its mods' commands), as the shell last said (`pageMenu`):
+    /// a menu opens with no time to ask.
+    static SHELL_MENUS: RefCell<HashMap<String, (String, Vec<MenuEntry>)>> = RefCell::new(HashMap::new());
+    /// The keys of the profile's items in the menu last opened, in order.
+    static SHELL_KEYS: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(super) fn set_page_menu(profile: &str, label: &str, items: &[MenuEntry]) {
+    SHELL_MENUS.with(|menus| {
+        let mut menus = menus.borrow_mut();
+        if items.is_empty() {
+            menus.remove(profile);
+        } else {
+            menus.insert(profile.to_owned(), (label.to_owned(), items.to_vec()));
+        }
+    });
+}
+
+/// Adds the page's profile's items that show where the menu is, at its end, in a submenu of their own.
+fn add_shell_items(id: i64, params: &ContextMenuParams, model: &MenuModel) {
+    SHELL_KEYS.with(|keys| keys.borrow_mut().clear());
+    let Some(profile) = with(|state| state.pages.get(&id).map(|page| page.profile.clone())).flatten() else {
+        return;
+    };
+    let here = |context: MenuContext| match context {
+        MenuContext::Page => true,
+        MenuContext::Link => !text(&CefString::from(&params.link_url())).is_empty(),
+        MenuContext::Selection => !text(&CefString::from(&params.selection_text())).is_empty(),
+        MenuContext::Image => params.media_type() == ContextMenuMediaType::IMAGE,
+    };
+    let Some((label, items)) = SHELL_MENUS.with(|menus| menus.borrow().get(&profile).cloned()) else {
+        return;
+    };
+    let shown: Vec<_> = items.into_iter().filter(|item| here(item.context)).collect();
+    if shown.is_empty() {
+        return;
+    }
+    // A label's own `&` is no mnemonic (`menu_items`).
+    let named = |label: &str| CefString::from(label.replace('&', "&&").as_str());
+    model.add_separator();
+    let Some(within) = model.add_sub_menu(SHELL_ITEMS, Some(&named(&label))) else {
+        return;
+    };
+    for (command, item) in (SHELL_ITEM..).zip(&shown) {
+        within.add_item(command, Some(&named(&item.label)));
+    }
+    SHELL_KEYS.with(|keys| *keys.borrow_mut() = shown.iter().map(|item| item.key).collect());
+}
+
+/// Whether Bark can open the link of a menu somewhere of its own: the web's only, as `openMenuLink` takes.
+fn web_link(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
 // `drawn`: whether the menus are a page's in Bark's window, which Bark draws; a popup's Chromium draws.
 wrap_context_menu_handler! {
     struct PageMenus {
         drawn: bool,
     }
     impl ContextMenuHandler {
+        /// Chrome's rows for the menu, before it is shown: those Bark cannot do go, a link gets Bark's
+        /// places for one, and the profile's own items come last, as in WebKit's menu (`LinkMenu` and
+        /// `PageMenus` in `PageEngine.swift`).
+        fn on_before_context_menu(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            model: Option<&mut MenuModel>,
+        ) {
+            let (true, Some(params), Some(model)) = (self.drawn, params, model) else {
+                return;
+            };
+            for command in UNUSABLE {
+                model.remove(command);
+            }
+            // The shell shows the source of a web address only: not a file's, and a frame may have none
+            // (`srcdoc`).
+            if !web_link(&text(&CefString::from(&params.page_url()))) {
+                model.remove(VIEW_SOURCE);
+            }
+            if !web_link(&text(&CefString::from(&params.frame_url()))) {
+                model.remove(VIEW_FRAME_SOURCE);
+            }
+            let tab = model.index_of(OPEN_LINK_NEW_TAB);
+            if tab >= 0 && web_link(&text(&CefString::from(&params.link_url()))) {
+                let after = tab as usize + 1;
+                model.insert_item_at(after, OPEN_LINK_SPLIT, Some(&"Open Link in Split View".into()));
+                model.insert_item_at(after + 1, OPEN_LINK_LITTLE, Some(&"Open Link in Little Arc".into()));
+            }
+            if let Some(id) = page_of(browser) {
+                add_shell_items(id, params, model);
+            }
+        }
+        /// A row picked: one Bark answers goes to the shell (`openMenuLink`), and any other is Chrome's.
+        /// Chrome's View Page Source and View Frame Source open nothing here, so they are the shell's too.
+        fn on_context_menu_command(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            params: Option<&mut ContextMenuParams>,
+            command_id: i32,
+            _event_flags: EventFlags,
+        ) -> i32 {
+            let (Some(id), Some(params)) = (page_of(browser), params) else {
+                return 0;
+            };
+            let item = usize::try_from(command_id - SHELL_ITEM)
+                .ok()
+                .and_then(|index| SHELL_KEYS.with(|keys| keys.borrow().get(index).copied()));
+            if let Some(key) = item {
+                emit("MenuItem", id, json!({ "key": key }));
+                return 1;
+            }
+            let (place, url) = match command_id {
+                OPEN_LINK_SPLIT => ("split", params.link_url()),
+                OPEN_LINK_LITTLE => ("little", params.link_url()),
+                VIEW_SOURCE => ("source", params.page_url()),
+                VIEW_FRAME_SOURCE => ("source", params.frame_url()),
+                _ => return 0,
+            };
+            say(&format!("link {place} {id} {}", text(&CefString::from(&url))));
+            1
+        }
         /// A right-click's menu, Chrome's own (Back, Reload, Copy, Inspect), drawn by Bark: Chrome draws it
         /// in a window of its own, which a page in Bark's window has none of, and no menu opened.
         fn run_context_menu(

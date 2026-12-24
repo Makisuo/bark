@@ -1,6 +1,6 @@
 /**
- * Where other browsers keep their files on macOS, Windows and Linux: Arc's sidebar and profile, and the
- * `User Data` of Chrome and the browsers built like it. Pure, so it is tested without them.
+ * Where other browsers keep their files on macOS, Windows and Linux: Arc's sidebar and profile, the
+ * `User Data` of Chrome and the browsers built like it, and Firefox's `profiles.ini`. Pure, so it is tested without them.
  */
 import type { ChromiumBrowser } from "@bark/protocol"
 import { posix, win32 } from "node:path"
@@ -10,6 +10,8 @@ export interface Places {
 	readonly home: string
 	/** `%LOCALAPPDATA%` on Windows. */
 	readonly localAppData: string
+	/** `%APPDATA%` on Windows. */
+	readonly appData: string
 	/** `$XDG_CONFIG_HOME` on Linux, `~/.config` without it. */
 	readonly configHome: string
 }
@@ -18,6 +20,7 @@ export interface Places {
 export const placesFrom = (env: NodeJS.ProcessEnv, home: string): Places => ({
 	home,
 	localAppData: env["LOCALAPPDATA"] ?? win32.join(home, "AppData", "Local"),
+	appData: env["APPDATA"] ?? win32.join(home, "AppData", "Roaming"),
 	configHome: env["XDG_CONFIG_HOME"] ?? posix.join(home, ".config"),
 })
 
@@ -33,7 +36,10 @@ const home = (browser: ChromiumBrowser, userData: string): ChromiumHome => ({ br
  * Where each browser keeps its profiles on `platform`, whether it is installed or not. Arc is not among
  * them: where it is depends on the folders there are (`arcDirectoriesOf`).
  */
-export const chromiumHomesOf = (platform: NodeJS.Platform, places: Places): ReadonlyArray<ChromiumHome> => {
+export const chromiumHomesOf = (
+	platform: NodeJS.Platform,
+	places: Omit<Places, "appData">,
+): ReadonlyArray<ChromiumHome> => {
 	if (platform === "darwin") {
 		const support = posix.join(places.home, "Library", "Application Support")
 		return [
@@ -41,6 +47,7 @@ export const chromiumHomesOf = (platform: NodeJS.Platform, places: Places): Read
 			home("Edge", posix.join(support, "Microsoft Edge")),
 			home("Brave", posix.join(support, "BraveSoftware", "Brave-Browser")),
 			home("Vivaldi", posix.join(support, "Vivaldi")),
+			home("Dia", posix.join(support, "Dia", "User Data")),
 			home("Chromium", posix.join(support, "Chromium")),
 		]
 	}
@@ -79,6 +86,18 @@ export const chromiumHomesOf = (platform: NodeJS.Platform, places: Places): Read
 			),
 		),
 		home("Chromium", posix.join(places.home, "snap", "chromium", "common", "chromium")),
+	]
+}
+
+/** The folders Firefox may keep its `profiles.ini` in on `platform`, a Flatpak's and a Snap's on Linux too. */
+export const firefoxHomesOf = (platform: NodeJS.Platform, places: Places): ReadonlyArray<string> => {
+	if (platform === "darwin") return [posix.join(places.home, "Library", "Application Support", "Firefox")]
+	if (platform === "win32") return [win32.join(places.appData, "Mozilla", "Firefox")]
+	return [
+		posix.join(places.configHome, "mozilla", "firefox"),
+		posix.join(places.home, ".mozilla", "firefox"),
+		posix.join(places.home, ".var", "app", "org.mozilla.firefox", ".mozilla", "firefox"),
+		posix.join(places.home, "snap", "firefox", "common", ".mozilla", "firefox"),
 	]
 }
 

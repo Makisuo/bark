@@ -1,4 +1,7 @@
-import type { ChromiumImport } from "@bark/protocol"
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { ChromiumBrowser, type ChromiumImport } from "@bark/protocol"
+import { browserIconOf } from "./chromium-library.ts"
 import { SHEET_EXIT_MS } from "./overlay-exit.ts"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
@@ -93,5 +96,30 @@ it("resets import choices on reopening before the old sheet finishes closing", (
 					selection: { profileId: "work", bookmarks: true, history: true },
 				},
 			])
+		}),
+	))
+
+it("shows each browser to import from by its logo", () =>
+	runPlay(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mountOverlay
+			const profile = { name: "Work", bookmarks: 3, bookmarksProblem: null, history: true }
+			yield* shell.state(
+				show({
+					_tag: "Ready",
+					profiles: ChromiumBrowser.literals.map((browser) => ({
+						...profile,
+						id: browser,
+						browser,
+					})),
+				}),
+			)
+			for (const browser of ChromiumBrowser.literals) {
+				const src = browserIconOf(browser)
+				const card = HtmlLocator.role("radio", { name: new RegExp(`^${browser}`) })
+				yield* play.expect(Locator.inside(card, Locator.attr("src", src))).toExist()
+				// A browser added without its picture would show an empty tile.
+				expect(existsSync(join(import.meta.dirname, "../public", src)), src).toBe(true)
+			}
 		}),
 	))

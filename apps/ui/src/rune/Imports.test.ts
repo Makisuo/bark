@@ -157,3 +157,63 @@ it("balances the sheet's heading text in the room its header leaves", async () =
 		doc.dispose()
 	}
 })
+
+it("says the whole promise about passwords beside a long Import button", async () => {
+	const { doc, patches } = documentFixture("view=overlay", {
+		...testBrowser,
+		overlay: { _tag: "ChromiumImport" },
+		chromiumImport: {
+			_tag: "Ready",
+			profiles: [
+				{
+					id: "work",
+					name: "Work",
+					browser: "Chrome",
+					bookmarks: 120,
+					bookmarksProblem: null,
+					history: true,
+				},
+			],
+		},
+	})
+	try {
+		await waitFor(() => expect(doc.find("arc-note")).toBeDefined())
+		const items = projected(patches)
+		const note = items.get(items.get(doc.find("arc-note")!)!.children[0]!)
+		expect(note?.text).toBe("Passwords and sign-ins stay where they are.")
+		// One line of it is cut to "Passwords and sign-ins…" in the room the buttons leave.
+		expect(note?.attrs.wrap).toBe("1")
+	} finally {
+		doc.dispose()
+	}
+})
+
+it("shows each browser to import from by its logo", async () => {
+	const profile = { name: "Work", bookmarks: 3, bookmarksProblem: null, history: true }
+	const { doc, patches } = documentFixture("view=overlay", {
+		...testBrowser,
+		overlay: { _tag: "ChromiumImport" },
+		chromiumImport: {
+			_tag: "Ready",
+			profiles: [
+				{ ...profile, id: "dia", browser: "Dia" },
+				{ ...profile, id: "firefox", browser: "Firefox" },
+			],
+		},
+	})
+	try {
+		await waitFor(() => expect(parts(projected(patches), "arc-space")).toHaveLength(2))
+		const items = projected(patches)
+		const swatches = parts(items, "arc-space").map((card) => inside(items, card, "arc-swatch")!)
+		for (const swatch of swatches) {
+			expect(swatch.attrs).toMatchObject({ width: "40", height: "40" })
+			expect(swatch.attrs.linear).toBeUndefined()
+		}
+		expect(swatches.map((swatch) => items.get(swatch.children[0]!)?.attrs)).toMatchObject([
+			{ src: "./browser-icons/Dia.webp", width: "40" },
+			{ src: "./browser-icons/Firefox.webp", width: "40" },
+		])
+	} finally {
+		doc.dispose()
+	}
+})

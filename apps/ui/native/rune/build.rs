@@ -38,25 +38,27 @@ fn main() {
     }
     source.push_str(r#"_=>""}}"#);
     std::fs::write(format!("{dir}/glyphs.rs"), source).unwrap();
-    // Expose only the icon variants shipped with this build, never a path
+    // Expose only the pictures shipped with this build, never a path
     // supplied by a page or a mod.
-    let icons = "../../public/app-icons";
-    println!("cargo:rerun-if-changed={icons}");
-    let paths = std::fs::read_dir(icons)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "webp"))
-        .collect::<std::collections::BTreeSet<_>>();
     let mut source = String::from("fn bundled(src:&str)->Option<&'static [u8]> { match src {");
-    for path in paths {
-        let name = path.file_name().unwrap().to_str().unwrap();
-        let file = path.canonicalize().unwrap();
-        source.push_str(&format!(
-            "\"./app-icons/{name}\" => Some(include_bytes!({file:?})),"
-        ));
+    for folder in ["app-icons", "browser-icons"] {
+        let icons = format!("../../public/{folder}");
+        println!("cargo:rerun-if-changed={icons}");
+        let paths = std::fs::read_dir(icons)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "webp"))
+            .collect::<std::collections::BTreeSet<_>>();
+        for path in paths {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let file = path.canonicalize().unwrap();
+            source.push_str(&format!(
+                "\"./{folder}/{name}\" => Some(include_bytes!({file:?})),"
+            ));
+        }
     }
     source.push_str("_=>None}}");
-    std::fs::write(format!("{dir}/app_icons.rs"), source).unwrap();
+    std::fs::write(format!("{dir}/pictures.rs"), source).unwrap();
     if env::var("CARGO_CFG_TARGET_ARCH").unwrap() == "wasm32" {
         return;
     }

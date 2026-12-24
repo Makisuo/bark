@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import ObjectiveC
 
@@ -20,6 +21,13 @@ public let headless = ProcessInfo.processInfo.environment["BARK_HEADLESS"] == "1
 /// (its input goes on while the run's window is under others), and answer no page's dialog. Nothing
 /// else turns them on, and a run without it ignores them.
 public let smokeRun = ProcessInfo.processInfo.environment["BARK_TRIAL_SMOKE"] == "1"
+
+/// Takes a menu Bark pops up in a smoke run while it is not the active app, when AppKit shows none
+/// (`NSMenu.popUp` returns at once): the run's checks read it, and pick from it, as they do a menu shown.
+public var unshownMenu: ((NSMenu) -> Void)?
+
+/// The PDF a headless run's last print came to, in place of the panel nobody is there for.
+public var unshownPrint: Data?
 
 /// Makes this process headless, if it is, before AppKit starts: called first in `main` (`main.rs`).
 @_cdecl("bark_headless")
@@ -94,6 +102,18 @@ public func installHeadless() {
     to: { (_: NSWorkspace, urls: [URL]) in
       FileHandle.standardError.write(Data("Headless: not showing \(urls) in Finder\n".utf8))
     } as Reveal)
+  // WebKit asks macOS for the camera or the microphone before it asks Bark, and macOS asks the person, again
+  // for each new build. It goes straight on to Bark, whose prompt the run answers itself.
+  if let device: AnyClass = object_getClass(AVCaptureDevice.self) {
+    swap(
+      device, #selector(AVCaptureDevice.authorizationStatus(for:)),
+      to: { (_: AnyClass, _: NSString) in AVAuthorizationStatus.authorized.rawValue } as MediaStatus)
+    swap(
+      device, #selector(AVCaptureDevice.requestAccess(for:completionHandler:)),
+      to: { (_: AnyClass, _: NSString, answer: @escaping @convention(block) (ObjCBool) -> Void) in
+        answer(true)
+      } as MediaRequest)
+  }
   // `NSApplication.shared` is left alone here: Chromium makes the app of its own class first.
   // A way to the front none of the above closes (the system's own) is given back at once, and said.
   _ = NotificationCenter.default.addObserver(
@@ -124,7 +144,7 @@ private var told = Set<Int>()
 /// bug, and the smoke run fails on both lines (`intrudersIn` in `trial/invariants.ts`).
 private func sweepWindows() {
   for window in NSApp?.windows ?? [] where window.isVisible {
-    let shown = window.alphaValue > 0 || !window.ignoresMouseEvents
+    let shown = window.alphaValue > 0 || !window.ignoresMouseEvents || fadedIn(window)
     guard shown || window === NSApp.modalWindow else { continue }
     conceal(window)
     guard told.insert(window.windowNumber).inserted else { continue }
@@ -135,6 +155,14 @@ private func sweepWindows() {
         ("Headless: \(what) came up: \(type(of: window)), made by\n"
           + symbols(makers).joined(separator: "\n") + "\n").utf8))
   }
+}
+
+/// Whether the window server shows a window that AppKit holds clear: Chromium fades its
+/// dialogs in by telling the server itself, unless told not to (`disable-modal-animations`, `app.rs`).
+private func fadedIn(_ window: NSWindow) -> Bool {
+  let said = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(window.windowNumber))
+  let alpha = (said as? [[String: Any]])?.first?[kCGWindowAlpha as String] as? Double
+  return (alpha ?? 0) > 0
 }
 
 /// The key each window keeps the return addresses of its maker under, named only if it is spoken of.
@@ -163,6 +191,9 @@ private typealias SetAlpha = @convention(block) (NSWindow, CGFloat) -> Void
 private typealias SetFlag = @convention(block) (NSWindow, Bool) -> Void
 private typealias OpenURL = @convention(block) (NSWorkspace, URL) -> Bool
 private typealias Reveal = @convention(block) (NSWorkspace, [URL]) -> Void
+private typealias MediaStatus = @convention(block) (AnyClass, NSString) -> Int
+private typealias MediaRequest =
+  @convention(block) (AnyClass, NSString, @escaping @convention(block) (ObjCBool) -> Void) -> Void
 private typealias PopUp = @convention(block) (NSMenu, NSMenuItem?, NSPoint, NSView?) -> Bool
 
 private struct SwizzleKey: Hashable {

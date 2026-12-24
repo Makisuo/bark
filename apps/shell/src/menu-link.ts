@@ -7,8 +7,8 @@ import { privateOnScreen, ShellCommand } from "@bark/protocol"
 import type { Browser } from "./browser.ts"
 import { webAddress } from "./web-address.ts"
 
-/** Where a menu's link opens. */
-export type LinkPlace = "split" | "little"
+/** Where a menu's link opens: `source` is the page's own address, to show its source in a tab. */
+export type LinkPlace = "split" | "little" | "source"
 
 /**
  * `page` is the id of the page whose menu it was, and `address` its link as the page had it: only a web
@@ -19,6 +19,7 @@ export const openMenuLink =
 	(place: LinkPlace, page: number, address: string) => {
 		const url = webAddress(address)?.href
 		if (url === undefined) return
+		if (place === "source") return void browser.openTab(`view-source:${url}`, true, "Today")
 		const state = browser.state()
 		const inPrivate = privateOnScreen(state)
 		// A Little Arc is never the Private profile's, where the link then stays, in a tab.

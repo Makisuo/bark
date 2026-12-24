@@ -61,6 +61,11 @@ pub(crate) fn apply(envelope: Envelope, view: *mut c_void) {
         Command::Dispose { unload } => dispose(id, *unload),
         Command::Blocking => set_blocking(&envelope.raw),
         Command::BlockingPaused => set_blocking_paused(&envelope.raw),
+        // Only macOS draws a page's menu itself (`PageMenus` in `macos.rs`).
+        #[cfg(target_os = "macos")]
+        Command::PageMenu { profile, label, items } => macos::set_page_menu(profile, label, items),
+        #[cfg(not(target_os = "macos"))]
+        Command::PageMenu { .. } => {}
         Command::Host => {}
         Command::Navigate { url, .. } if with(|state| state.making.contains_key(&id)) == Some(true) => {
             // Sent somewhere before Chromium made it: it is made there, or goes there once made.

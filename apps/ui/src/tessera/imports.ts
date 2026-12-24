@@ -22,7 +22,7 @@ const TilesData = Schema.Struct({
 
 const RadioCardData = Schema.Struct({
 	id: Schema.String,
-	monogram: Schema.String,
+	icon: Schema.String,
 	title: Schema.String,
 	meta: Schema.String,
 	picked: Schema.Boolean,
@@ -350,10 +350,13 @@ export const importExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 											"bark-tint": card.tint.join(","),
 										})
 										const sw = kit.el("span", {
-											class: "arc-swatch monogram",
+											class: "arc-swatch own-icon",
 											"aria-hidden": "true",
 										})
-										kit.append(sw, kit.text(card.monogram))
+										kit.append(
+											sw,
+											kit.el("img", { src: card.icon, alt: "", draggable: "false" }),
+										)
 										const txt = kit.el("span", { class: "arc-card-text" })
 										const tSpan = kit.el("span", { class: "arc-card-title" })
 										kit.append(tSpan, kit.text(card.title))

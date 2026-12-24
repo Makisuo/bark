@@ -14,7 +14,7 @@ Picture in Picture has no player while it floats, and has it back when the video
 The rule is `hasPlayer` in `apps/shell/src/now-playing.ts`. A tab
 row whose page is making sound shows a speaker; click it to mute the tab (a muted tab keeps a crossed-out
 speaker to unmute it). Mute Tab, in the palette and the View menu, does the same for the tab on screen, and
-can be given a shortcut. A tab left for another tab while it plays a video with sound floats the video in
+can be given a shortcut. A tab's own menu has it too, for one that has made no sound yet. A tab left for another tab while it plays a video with sound floats the video in
 Picture in Picture, and takes it back on return. Switching profile, Arc's spaces, does not: the tab stays
 playing in its profile, as it does when you go to another app.
 

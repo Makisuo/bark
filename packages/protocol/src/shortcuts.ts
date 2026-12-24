@@ -96,6 +96,40 @@ export const boundShortcuts = (bindings: KeyBindings): ReadonlyArray<BoundShortc
 export const actionOnKeys = (keys: string, bindings: KeyBindings): ActionId | undefined =>
 	ACTIONS.find(({ id }) => shortcutOf(id, bindings) === keys)?.id
 
+/** What moves the caret in a text field, or deletes, with any modifier: ⌘← goes to the line's start. */
+const CARET_KEYS: ReadonlySet<string> = new Set(["←", "→", "↑", "↓", "⌫"])
+
+/**
+ * The letters macOS edits text with while ⌃ is held, in every text field (its `StandardKeyBinding.dict`): ⌃A
+ * and ⌃E go to the line's ends, ⌃K deletes to its end. With ⇧ too, they select.
+ */
+const CONTROL_EDITING_KEYS: ReadonlySet<string> = new Set("ABDEFHKLNOPTVY")
+
+const editsText = (keys: string): boolean => {
+	const { modifiers, key } = chordOf(keys)
+	if (CARET_KEYS.has(key)) return true
+	return (modifiers === "⌃" || modifiers === "⌃⇧") && CONTROL_EDITING_KEYS.has(key.toUpperCase())
+}
+
+/**
+ * The extensions' buttons that have keys now, by their keys. The keys are the ones an extension's manifest asks
+ * for, so Bark's own actions, the keys no shortcut may take, the ones that edit text, and the extension listed
+ * first come before it.
+ */
+export const extensionShortcuts = <Each extends { readonly shortcut?: string }>(
+	extensions: ReadonlyArray<Each>,
+	bindings: KeyBindings,
+): ReadonlyMap<string, Each> => {
+	const taken = new Map<string, Each>()
+	for (const extension of extensions) {
+		const keys = extension.shortcut
+		if (keys === undefined || taken.has(keys) || unbindableReason(keys) !== null) continue
+		if (editsText(keys)) continue
+		if (actionOnKeys(keys, bindings) === undefined) taken.set(keys, extension)
+	}
+	return taken
+}
+
 const MODIFIERS = "⌃⌥⇧⌘"
 
 /** Splits `⌥⇧⌘C` into its modifiers, in macOS's order, and its key. */
@@ -245,6 +279,7 @@ const KEY_WORDS: ReadonlyMap<string, string> = new Map([
 	["plus", "+"],
 	["minus", "-"],
 	["comma", ","],
+	["period", "."],
 	["slash", "/"],
 ])
 

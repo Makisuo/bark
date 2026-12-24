@@ -151,11 +151,35 @@ pub(crate) enum Command {
         profile: Profile,
         action: Extensions,
     },
+    /// What the menus of the profile's pages add, under a submenu named `label`.
+    PageMenu {
+        profile: String,
+        label: String,
+        items: Vec<MenuEntry>,
+    },
     /// What the shell may send any engine's pages that Chromium's do not do: answered as not done when it
     /// is a request, as before.
     Unsupported {
         op: String,
     },
+}
+
+/// An item of a page's menu that is the shell's: it hears `key` once it is picked.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MenuEntry {
+    pub(crate) key: i64,
+    pub(crate) label: String,
+    pub(crate) context: MenuContext,
+}
+
+/// What is under the pointer where an item shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MenuContext {
+    Page,
+    Link,
+    Selection,
+    Image,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -531,17 +555,45 @@ fn command(op: &str, f: &Fields) -> Read<Command> {
         "capture" => Command::Capture {
             max_width: f.opt_number("maxWidth")?,
         },
+        "pageMenu" => Command::PageMenu {
+            profile: f.string("profile")?,
+            label: f.string("label")?,
+            items: f
+                .array("items")?
+                .iter()
+                .map(|item| {
+                    menu_entry(&Fields {
+                        map: item.as_object().ok_or("an item is not an object")?,
+                    })
+                })
+                .collect::<Read<_>>()?,
+        },
         "extensions" => Command::Extensions {
             profile: f.profile()?,
             action: extensions(f)?,
         },
         // What the shell sends every engine's pages that Chromium's do not do, or do nothing with:
-        // WebKit's answer to `Navigating`, a picture of a page's top, a file dragged out, the pages' menus
-        // and the tabs extensions see (both Chrome's own in Bark's build of CEF, `tabs.rs`).
-        "navigating" | "captureTop" | "dragFile" | "pageMenu" | "extensionTab" | "message" => {
+        // WebKit's answer to `Navigating`, a picture of a page's top, a file dragged out and the tabs
+        // extensions see (Chrome's own in Bark's build of CEF, `tabs.rs`).
+        "navigating" | "captureTop" | "dragFile" | "extensionTab" | "message" => {
             Command::Unsupported { op: op.to_owned() }
         }
         _ => return Err("no such command".into()),
+    })
+}
+
+fn menu_entry(f: &Fields) -> Read<MenuEntry> {
+    let context = f.string("context")?;
+    Ok(MenuEntry {
+        key: f.int("key")?,
+        label: f.string("label")?,
+        context: match context.as_str() {
+            "page" => MenuContext::Page,
+            "link" => MenuContext::Link,
+            "selection" => MenuContext::Selection,
+            "image" => MenuContext::Image,
+            _ => return Err(format!("no such menu context: {context}")),
+        },
     })
 }
 
@@ -641,6 +693,32 @@ mod tests {
         .unwrap();
         assert_eq!(request.serial, Some(9));
         assert_eq!(request.command, Command::Capture { max_width: None });
+    }
+
+    #[test]
+    fn reads_what_a_profile_adds_to_its_pages_menus() {
+        let menu = |context: &str| {
+            decode(&line(json!({
+                "op": "pageMenu", "id": 0, "profile": "default", "label": "Bark mods", "root": "/r",
+                "items": [{ "key": 7, "label": "Focus", "context": context }],
+            })))
+        };
+        assert_eq!(
+            menu("image").unwrap().command,
+            Command::PageMenu {
+                profile: "default".into(),
+                label: "Bark mods".into(),
+                items: vec![MenuEntry {
+                    key: 7,
+                    label: "Focus".into(),
+                    context: MenuContext::Image
+                }],
+            }
+        );
+        assert_eq!(
+            menu("video").unwrap_err().reason,
+            "no such menu context: video"
+        );
     }
 
     #[test]

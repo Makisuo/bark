@@ -297,7 +297,6 @@ it("ticks rows and picks profiles in place without replaying the step's entrance
 		return {
 			checked: items().get(id)?.attrs.checked,
 			tick: at("ob-tick")?.checked,
-			letter: at("ob-tile-letter")?.color,
 		}
 	}
 	try {
@@ -321,9 +320,9 @@ it("ticks rows and picks profiles in place without replaying the step's entrance
 		await waitFor(() => expect(label()).toBe(everything))
 		expect(items().get(action)?.attrs.disabled).toBeUndefined()
 
-		// The profile left behind drains, its letter too, as the picked one fills.
+		// The profile left behind loses its tick as the picked one takes it.
 		const [chrome, edge] = [row("Chrome"), row("Edge")]
-		expect(chrome.letter).not.toBe(edge.letter)
+		expect(chrome).not.toEqual(edge)
 		const picked = doc.find("Edge")
 		click("Edge")
 		await waitFor(() => expect(row("Edge")).toEqual(chrome))
@@ -469,5 +468,34 @@ it.each(["click", "Enter", " "])("waits at the invitation and opens setup with %
 	} finally {
 		doc.dispose()
 		vi.useRealTimers()
+	}
+})
+
+it("shows each browser to import from by its logo", async () => {
+	const profile = { name: "Work", bookmarks: 3, bookmarksProblem: null, history: true }
+	const { doc, items, click } = await setup({
+		...onboarding,
+		chromiumImport: {
+			_tag: "Ready",
+			profiles: [
+				{ ...profile, id: "dia", browser: "Dia" },
+				{ ...profile, id: "firefox", browser: "Firefox" },
+			],
+		},
+	})
+	try {
+		click("Get Started")
+		await waitFor(() => expect(doc.find("History")).toBeDefined())
+		for (const name of ["Dia", "Firefox"]) {
+			const swatch = part(items(), doc.find(name)!, "ob-part-swatch")!
+			expect(swatch.attrs).toMatchObject({ width: "36", height: "36" })
+			expect(swatch.attrs.wash).toBeUndefined()
+			expect(items().get(swatch.children[0]!)).toMatchObject({
+				tag: "img",
+				attrs: { src: `./browser-icons/${name}.webp`, width: "36", height: "36" },
+			})
+		}
+	} finally {
+		doc.dispose()
 	}
 })

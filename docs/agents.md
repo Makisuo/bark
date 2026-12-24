@@ -168,12 +168,12 @@ app `--app` or `BARK_APP` names, else the app that `bark` came with, else this w
   has Stop, which disconnects every agent. Every request is logged to `agent-log.ndjson` in the profile.
 - **[Bark mods](mods.md)** let an agent add live sidebar rows, palette links and site changes.
   Use `bark mcp --caps manage` for `mod_list`, `mod_save` and `mod_delete`. Each save or removal asks first. Allow Until Stopped covers later saves of the same mod that reach no further.
-- **Extension popups** (not on the Rune app, which has no extensions yet): `bark popup <extension id>` opens an extension's toolbar popup over the active
+- **Extension popups**: `bark popup <extension id>` opens an extension's toolbar popup over the active
   tab, as clicking its button does, and gives the popup an id that every page command takes as `--tab`
   (`bark --tab p6 snapshot -i`). `bark popups` lists the open ones, including those the user opened, and
   `bark close-popup p6` closes one. A popup an agent works in stays open when it loses focus, until the
   agent closes it, leaves it alone for ten minutes or the user presses Stop.
-- **Extension logs** (likewise not on the Rune app): `bark extension-logs <extension id>` prints what the extension logged since Bark
+- **Extension logs** (not on the Rune app yet, where the list is always empty): `bark extension-logs <extension id>` prints what the extension logged since Bark
   started, in its service worker, its own pages and the content scripts it put in pages, the newest 2000
   kept; `--level warning` leaves out the chatter and `-f` follows along. The MCP tool `extension_logs`
   takes `since`, the last `seq` it was given, to read what came after. A password manager's logs ask first.

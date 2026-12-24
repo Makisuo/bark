@@ -8,9 +8,9 @@ import {
 	type ExtensionPackage,
 	type Extensions,
 } from "@bark/engine"
-import { manifestIcon, manifestName } from "@bark/engine/extension-manifest"
+import { manifestIcon, manifestName, manifestShortcut } from "@bark/engine/extension-manifest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { Effect, FileSystem, Layer, Queue, Semaphore, Stream, type Cause } from "effect"
+import { Effect, FileSystem, Layer, Option, Queue, Semaphore, Stream, type Cause } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import { readFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
@@ -88,6 +88,17 @@ export const manifestIn = (folder: string): unknown => {
 	}
 }
 
+const SYSTEM = process.platform === "darwin" ? "mac" : process.platform === "win32" ? "windows" : "linux"
+
+/** The packages' ids as they were installed, by when each one's folder was made: a folder lists them in any order. */
+export const asInstalled = (folders: ReadonlyArray<{ readonly id: string; readonly made: number }>) =>
+	folders.toSorted((a, b) => a.made - b.made || a.id.localeCompare(b.id, "en")).map(({ id }) => id)
+
+const shortcutIn = (manifest: unknown) => {
+	const shortcut = manifestShortcut(manifest, SYSTEM)
+	return shortcut === null ? {} : { shortcut }
+}
+
 interface PackageHost {
 	readonly folder: string
 	readonly borrowed: string | undefined
@@ -95,7 +106,11 @@ interface PackageHost {
 	readonly approveInstall: SessionHandlers["extensions"]["approveInstall"]
 	readonly runFork: (effect: Effect.Effect<void>) => void
 }
-type Package = ExtensionPackage & { readonly name: string; readonly borrowed: boolean }
+type Package = ExtensionPackage & {
+	readonly name: string
+	readonly borrowed: boolean
+	readonly shortcut?: string
+}
 
 export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<ExtensionRuntime>) => {
 	const locale = Intl.DateTimeFormat().resolvedOptions().locale
@@ -133,8 +148,16 @@ export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<Ext
 			const fs = yield* FileSystem.FileSystem
 			if (!(yield* fs.exists(root))) return
 			const base = yield* Effect.try(() => realpathSync(root))
-			for (const id of yield* fs.readDirectory(base)) {
-				if (!packageId(id) || installed.has(id)) continue
+			const folders = yield* Effect.forEach(
+				(yield* fs.readDirectory(base)).filter((id) => packageId(id) && !installed.has(id)),
+				(id) =>
+					fs.stat(join(base, id)).pipe(
+						Effect.map(({ birthtime }) => Option.getOrUndefined(birthtime)?.getTime() ?? 0),
+						Effect.orElseSucceed(() => 0),
+						Effect.map((made) => ({ id, made })),
+					),
+			)
+			for (const id of asInstalled(folders)) {
 				const parent = join(base, id)
 				const versions = yield* fs.readDirectory(parent).pipe(Effect.orElseSucceed(() => []))
 				for (const directory of versions
@@ -160,7 +183,7 @@ export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<Ext
 							manifestName(manifest, locale, (language) =>
 								readText(join(path, "_locales", language, "messages.json")),
 							) ?? id
-						return { id, name, version, path, borrowed }
+						return { id, name, version, path, borrowed, ...shortcutIn(manifest) }
 					}).pipe(Effect.orElseSucceed(() => undefined))
 					if (found) {
 						installed.set(id, found)
@@ -211,7 +234,7 @@ export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<Ext
 			const keyed = { ...manifest, key: Buffer.from(crx.publicKey).toString("base64") }
 			yield* fs.makeDirectory(folder, { recursive: true })
 			yield* fs.writeFileString(join(folder, "manifest.json"), JSON.stringify(keyed, null, 2))
-			return { id, path: realpathSync(folder), name, version, borrowed: false }
+			return { id, path: realpathSync(folder), name, version, borrowed: false, ...shortcutIn(manifest) }
 		})
 
 	/** Removes every folder of `id`'s but `keep`, and its own folder when nothing is left in it. */
@@ -289,7 +312,13 @@ export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<Ext
 	return {
 		ready,
 		catalog: {
-			list: () => [...installed.values()].map(({ id, name, version }) => ({ id, name, version })),
+			list: () =>
+				[...installed.values()].map(({ id, name, version, shortcut }) => ({
+					id,
+					name,
+					version,
+					...(shortcut !== undefined && { shortcut }),
+				})),
 			has: (id: string) => installed.has(id),
 			icon,
 			install,

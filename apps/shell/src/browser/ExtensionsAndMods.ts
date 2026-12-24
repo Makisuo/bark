@@ -16,6 +16,7 @@ import { providerTarget } from "../mod-provider.ts"
 import { savedPinnedExtensions } from "../saved.ts"
 import { BrowserRuntime } from "./BrowserRuntime.ts"
 import type { FeatureCommands } from "./commands.ts"
+import { givesWayToExtension } from "./overlay.ts"
 import { PageLifecycle } from "./PageLifecycle.ts"
 import { ProfileRegistry } from "./ProfileRegistry.ts"
 import { SecondaryWindows } from "./SecondaryWindows.ts"
@@ -104,6 +105,31 @@ export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 
 			const activateExtension = (action: ExtensionAction) =>
 				current().session.extensions.activate(ui.page, action)
+
+			/** Clicks the extension's button, and says so when nothing came of it. */
+			const activateOrSay = (action: ExtensionAction) =>
+				activateExtension(action).pipe(
+					Effect.catch((error) =>
+						Effect.logWarning("Extension activation failed", error).pipe(
+							Effect.andThen(
+								notify(
+									"The extension did not open",
+									typeof error.cause === "string" ? error.cause : "Its button did nothing.",
+								),
+							),
+						),
+					),
+				)
+
+			/** Clicks the extension's button for its keys, wherever the button is, unless an overlay is to stay. */
+			const openExtension = (id: string) => {
+				const shown = overlays.current()
+				if (shown !== null) {
+					if (!givesWayToExtension(shown)) return
+					overlays.close()
+				}
+				void runFork(clickExtensionButton({ window, activateExtension: activateOrSay }, id))
+			}
 
 			const approveExtensionInstall = ({ name, manifest }: ExtensionInstallRequest) => {
 				const warnings = installWarnings(manifest)
@@ -198,22 +224,7 @@ export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 					const cur = current()
 					if (action.profile !== cur.id || !cur.session.extensions.has(action.id)) return
 					overlays.closeIfShowing("SiteControls")
-					void runFork(
-						activateExtension(action).pipe(
-							Effect.catch((error) =>
-								Effect.logWarning("Extension activation failed", error).pipe(
-									Effect.andThen(
-										notify(
-											"The extension did not open",
-											typeof error.cause === "string"
-												? error.cause
-												: "Its button did nothing.",
-										),
-									),
-								),
-							),
-						),
-					)
+					void runFork(activateOrSay(action))
 				},
 				ToggleExtensionPinned: ({ id }) => toggleExtensionPinned(id),
 				InstallExtension: ({ id }) => installExtensionFromSettings(id),
@@ -330,6 +341,7 @@ export class ExtensionsAndMods extends Context.Service<ExtensionsAndMods>()(
 				liveFolderSync,
 				sendPageMenus,
 				activateExtension,
+				openExtension,
 				setExtensionPinned,
 				commands,
 				newPullRequestsFolder: () => liveFolderSync.addLiveFolder(current(), "GitHubPullRequests"),

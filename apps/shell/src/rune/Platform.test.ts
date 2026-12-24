@@ -122,6 +122,7 @@ it("runs a scoped renderer beside a native adapter and loads the profile catalog
 						id,
 						name: POPUP_CHECK_EXTENSION,
 						version: "1.0",
+						shortcut: "⇧⌘X",
 						runtimes: [
 							{ engine: "Text", status: "Available" },
 							{ engine: "Canvas", status: "Unavailable" },

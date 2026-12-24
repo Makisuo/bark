@@ -31,6 +31,25 @@ const INTRO_EXIT_DEADLINE_MS = 1500
 /** The prompts never take the keyboard: one must not take it mid-typing. */
 export const takesNoKeyboard = Overlay.isAnyOf(["PermissionPrompt", "EnginePrompt"])
 
+/**
+ * What an extension's keys close to click its button. Every other overlay has the keys do nothing: it holds
+ * something of the person's (the first launch's steps, an import's choices, words typed, a page in Peek) or
+ * waits on an answer.
+ */
+export const givesWayToExtension = Overlay.isAnyOf([
+	"Palette",
+	"SiteControls",
+	"NewMenu",
+	"Menu",
+	"Downloads",
+	"FolderPreview",
+	"Archive",
+	"History",
+	"Shortcuts",
+	"TabSwitcher",
+	"Find",
+])
+
 /** What an overlay ends as it goes, or as another takes its place. */
 export interface OverlayEnds {
 	readonly find: () => void

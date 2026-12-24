@@ -248,6 +248,22 @@ it("lists an installed extension as Extension: <name> and opens its popup with E
 		}),
 	))
 
+it("shows an extension's keys beside it, unless an action of Bark's has them", () =>
+	run(
+		Effect.gen(function* () {
+			const { play, shell } = yield* mount
+			const reader = { id: "reader", name: "Dark Reader", version: "1", pinned: false }
+			yield* shell.state(browser({ extensions: [{ ...reader, shortcut: "⇧⌘X" }] }))
+			yield* play.keydown(field, "Tab")
+			yield* play.type(field, "dark")
+			yield* play.expect(highlighted("Extension: Dark Reader")).toExist()
+			yield* play.expect(highlighted("⇧⌘X")).toExist()
+			yield* shell.state(browser({ extensions: [{ ...reader, shortcut: "⌘T" }] }))
+			yield* play.expect(highlighted("Extension: Dark Reader")).toExist()
+			yield* play.expect(highlighted("⌘T")).toBeAbsent()
+		}),
+	))
+
 it("keeps the one field through entering a scope, Backspace out of it and Escape", () =>
 	run(
 		Effect.gen(function* () {

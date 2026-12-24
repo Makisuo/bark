@@ -1,5 +1,6 @@
 import { expect, it } from "vitest"
 import { backdropOf, DEFAULT_THEME } from "@bark/protocol"
+import { sitePaint } from "../site-paint.ts"
 import { compileStyles, styleEnvironment, themePaint } from "./Styles.ts"
 
 type Computed = ReturnType<ReturnType<typeof compileStyles>>
@@ -312,6 +313,7 @@ it("styles folders and live folders from their rules", () => {
 	expect(glyph("")).toBe("#095322")
 	expect(glyph("draft")).toBe("ink-muted")
 	expect(glyph("review")).toBe("ink-accent")
+	expect(glyph("failing")).toBe(sitePaint(true).blocked)
 })
 
 it("keeps the profile's name muted until hovered, and the Private one still", () => {
