@@ -8,6 +8,7 @@ import {
 	MAX_SAVED_HISTORY,
 	moveTabs,
 	type Placed,
+	placedIn,
 	placeInZone,
 	SavedTabs,
 	sidebarOrder,
@@ -236,5 +237,17 @@ describe("trimHistory", () => {
 	it("keeps nothing of a history whose index is outside it", () => {
 		expect(trimHistory({ entries: [page(0)], index: 1 })).toBeUndefined()
 		expect(trimHistory({ entries: [], index: 0 })).toBeUndefined()
+	})
+})
+
+describe("placedIn", () => {
+	it("finds a tab's row in the order asked about, not in one it was in before", () => {
+		const before = [tab("a", "Pinned"), tab("b", "Today")]
+		expect(placedIn(before, TabId.make("b"))).toBe(before[1])
+		expect(placedIn(before, TabId.make("c"))).toBeUndefined()
+		const after = moveTab(before, TabId.make("b"), "Pinned", 0, withZone)
+		expect(placedIn(after, TabId.make("b"))?.zone).toBe("Pinned")
+		expect(placedIn(before, TabId.make("b"))?.zone).toBe("Today")
+		expect(placedIn(withoutTab(after, null, TabId.make("a")).order, TabId.make("a"))).toBeUndefined()
 	})
 })

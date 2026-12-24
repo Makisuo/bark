@@ -277,7 +277,11 @@ export class PageLifecycle extends Context.Service<PageLifecycle>()("bark/browse
 
 		const untrustedHosts = new Set<string>()
 		const certificateErrorOf = (url: string) =>
-			/^https:\/\//i.test(url) && URL.canParse(url) && untrustedHosts.has(new URL(url).host)
+			// Every tab is asked each time the state is said, and nearly always no host is untrusted.
+			untrustedHosts.size > 0 &&
+			/^https:\/\//i.test(url) &&
+			URL.canParse(url) &&
+			untrustedHosts.has(new URL(url).host)
 
 		const trustedAnyway = new Set<string>()
 		const askingTrust = new Map<string, Array<(trusted: boolean) => void>>()
