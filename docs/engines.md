@@ -47,7 +47,8 @@ use the profile name `Bark` and register as candidates for HTTP and HTTPS. A sec
 launch with a web URL delivers it to the running profile.
 
 These are unsigned development packages. There is no Windows or Linux release feed or
-automatic installer update yet. Both platforms use Chromium only and opaque overlays.
+automatic installer update yet. Both platforms use Chromium only and opaque overlays: Linux cuts each to
+its panels, and Windows only the one a dragged tab is shown in, over the page (`desktop_overlay.rs`).
 Sharing uses an application chooser on Linux and email on Windows. The desktop helpers
 and keyrings depend on the user's session. Smoke tests do not cover those interactive
 flows, the system default association or installer upgrades.
@@ -872,6 +873,12 @@ machine. The virtual frame rate controls sampling and does not measure display t
   workload it measures 100 selections, 60 resizes and 50 grain edits. The acknowledgment includes
   both pipe crossings and the wait for Rune to submit a frame. It excludes browser state production,
   website rendering, physical input and scanout.
+- `bun run bench:flow` times the shell and the UI without the native host, on any platform
+  ([`flow-bench.ts`](../apps/ui/src/rune/flow-bench.ts)): the whole browser on the memory engine with 300
+  Pinned tabs (`bun run bench:flow 1000` for another number) and a full history. It opens the palette as it
+  was left and after a visit, types in it, switches tabs and works out the state, each from the input to
+  the UI patch that shows it.
+  Compare two builds in turns, several runs of each: other work on the machine moves the numbers.
 
 ## USB security keys and passkeys
 

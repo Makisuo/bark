@@ -5,7 +5,7 @@
  */
 import { shownIdsOf } from "@bark/browser-state"
 import { findFolder, tabsOf as pinnedTabsOf } from "@bark/browser-state/pinned"
-import { placeInZone } from "@bark/browser-state/tabs"
+import { placedIn, placeInZone } from "@bark/browser-state/tabs"
 import type { EngineName, Page, PageId, View } from "@bark/engine"
 import { Desktop } from "@bark/engine/desktop"
 import {
@@ -260,7 +260,10 @@ export class TabStore extends Context.Service<TabStore>()("bark/browser/TabStore
 			return hooks.wake(open)
 		}
 
-		const placeOf = (id: TabId) => tabs.get(id)?.profile.order.find((placed) => placed.id === id)
+		const placeOf = (id: TabId) => {
+			const open = tabs.get(id)
+			return open === undefined ? undefined : placedIn(open.profile.order, id)
+		}
 		const tabIdOf = (contents: Page) => tabOfContents.get(contents.id)
 		const pageOf = (id: TabId) => {
 			const open = tabs.get(id)
@@ -742,11 +745,11 @@ export class TabStore extends Context.Service<TabStore>()("bark/browser/TabStore
 				select(choice.replaced)
 				choice.undo?.()
 			}
-			const shown = shownIdsOf(cur)
-			const anchor = shown[0]
-			if (overlays.current() !== null || chrome.fullScreenTab() !== null || anchor === undefined) return
-			if (tabs.get(id)?.profile !== cur || (shown.length === 1 && anchor === id)) return
-			if (placeOf(id)?.zone === "Favorite" || placeOf(anchor)?.zone === "Favorite") return
+			if (overlays.current() !== null || chrome.fullScreenTab() !== null || cur.activeTabId === null)
+				return
+			// The page shows the tab carried over it, and why where it cannot split (`SplitDrop.ts`): without
+			// the overlay the sidebar's row would only pass under the page.
+			if (tabs.get(id)?.profile !== cur) return
 			overlays.open(Overlay.cases.SplitDrop.make({ tab: id, target: null }), false)
 		}
 

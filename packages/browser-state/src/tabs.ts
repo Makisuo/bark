@@ -244,6 +244,22 @@ export const isSavedTab = (entry: SavedTabs[number]): entry is SavedTab => !("ki
 /** How many closed tabs a profile can bring back with ⇧⌘T; the oldest are forgotten. */
 export const MAX_CLOSED_TABS = 25
 
+/** Each order's tabs by id, kept while the order is: a change makes another order and leaves it alone. */
+const placesKept = new WeakMap<ReadonlyArray<Placed>, ReadonlyMap<TabId, Placed>>()
+
+/**
+ * The tab's row in `order`. The shell asks it of every tab each time it says its state, so an order is
+ * indexed the first time it is asked rather than read through for each.
+ */
+export const placedIn = (order: ReadonlyArray<Placed>, id: TabId): Placed | undefined => {
+	let places = placesKept.get(order)
+	if (places === undefined) {
+		places = new Map(order.map((placed) => [placed.id, placed]))
+		placesKept.set(order, places)
+	}
+	return places.get(id)
+}
+
 /** Where the tab sits: its zone, and its place among that zone's tabs, as `moveTab` counts it. */
 export const placeInZone = (
 	order: ReadonlyArray<Placed>,

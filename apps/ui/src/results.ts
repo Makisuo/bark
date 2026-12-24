@@ -38,10 +38,10 @@ import {
 	splitOf,
 	type Tab,
 } from "@bark/protocol"
-import { Data, Match } from "effect"
+import { Data, Effect, Match } from "effect"
 import { unopenedSharedFavorites } from "./favorites-grid.ts"
-import { fuzzyScore, PREFIX_BONUS, warmFuzzy } from "./fuzzy.ts"
-import { dedupeKeys, keptRows, pageKeys } from "./palette-dedupe.ts"
+import { fuzzyScore, NO_MATCH, PREFIX_BONUS, prepareText, preparedScore } from "./fuzzy.ts"
+import { dedupeKeys, foldRows, groupRows, pageKeys } from "./palette-dedupe.ts"
 import { rankActionScope, rankTabScope, recencyBoost } from "./palette-ranking.ts"
 import type { PaletteScope } from "./palette-scope.ts"
 import { titleOf } from "./tabs.ts"
@@ -216,6 +216,18 @@ const best = (...scores: ReadonlyArray<number | null>) => {
 	return matched.length === 0 ? null : Math.max(...matched)
 }
 
+/** What `read` makes of the state, kept while the state is: every key typed asks it of the same one. */
+const keptByState = <A>(read: (browser: BrowserState) => A) => {
+	const kept = new WeakMap<BrowserState, { readonly value: A }>()
+	return (browser: BrowserState): A => {
+		const known = kept.get(browser)
+		if (known !== undefined) return known.value
+		const value = read(browser)
+		kept.set(browser, { value })
+		return value
+	}
+}
+
 /** An address as the palette matches it: without its scheme and `www.`. */
 const bareUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, "")
 
@@ -349,22 +361,49 @@ const usesOf = (memory: PaletteMemory, item: Command) =>
 	item._tag === "RunAction" ? actionUses(memory, item.action.id) : 0
 
 /** The texts a page is matched on: its title, or its address without one, and its bare address. */
-const pageTexts = (page: { readonly title: string; readonly url: string }) =>
-	[page.title === "" ? page.url : page.title, bareUrlOf(page)] as const
+const pageTexts = (title: string, url: string, address: string) => ({
+	title: prepareText(title === "" ? url : title),
+	address: prepareText(address),
+})
+type PageTexts = ReturnType<typeof pageTexts>
 
-/** Prepares the history's texts and keys before the first key typed (`warmFuzzy`, `pageKeys`). */
-export const warmHistory = (history: ReadonlyArray<{ readonly title: string; readonly url: string }>) => {
-	warmFuzzy(history.flatMap(pageTexts))
-	for (const entry of history) {
-		pageKeys(entry)
-		addressOf(entry)
-	}
+/** Each page of the history's texts, kept while it is in the history. */
+const historyTexts = new WeakMap<History[number], PageTexts>()
+const textsOf = (entry: History[number]): PageTexts => {
+	const known = historyTexts.get(entry)
+	if (known !== undefined) return known
+	const made = pageTexts(entry.title, entry.url, bareUrl(entry.url))
+	historyTexts.set(entry, made)
+	return made
 }
 
-/** The tab's or page's title or address, as well as the text matches either. */
+/** How many pages `warmHistory` prepares before it gives way: a millisecond or so of them. */
+const WARMED_AT_ONCE = 250
+
+/**
+ * Prepares the history's texts and keys before the first key typed (`textsOf`, `pageKeys`), a few pages at a
+ * time: it runs as the palette opens, which is drawn meanwhile. A key typed before it is done prepares the
+ * rest itself.
+ */
+export const warmHistory = Effect.fnUntraced(function* (history: History) {
+	for (let from = 0; from < history.length; from += WARMED_AT_ONCE) {
+		for (const entry of history.slice(from, from + WARMED_AT_ONCE)) {
+			textsOf(entry)
+			pageKeys(entry)
+			addressOf(entry)
+		}
+		yield* Effect.yieldNow
+	}
+})
+
+/** How well the text matches the page's title or address, whichever it matches better, or `NO_MATCH`. */
+const textsScore = (text: string, { title, address }: PageTexts) =>
+	Math.max(preparedScore(text, title), preparedScore(text, address))
+
+/** The tab's title or address, as well as the text matches either. */
 const pageScore = (text: string, page: { readonly title: string; readonly url: string }) => {
-	const [title, address] = pageTexts(page)
-	return best(fuzzyScore(text, title), fuzzyScore(text, address))
+	const score = textsScore(text, pageTexts(page.title, page.url, bareUrlOf(page)))
+	return score === NO_MATCH ? null : score
 }
 
 /** How long ago `at` was, or `null` without a clock or a time; 0 is a tab not seen since launch. */
@@ -435,6 +474,100 @@ const nameScore: (text: string, item: Command) => number | null = (text, item) =
 /** An extension's row, as Arc words it. */
 export const extensionTitle = (extension: Extension): string => `Extension: ${extension.name}`
 
+/**
+ * What the palette offers of the browser whatever is typed: the tabs to switch to, the actions that can run
+ * now and the extensions.
+ */
+const offersOf = keptByState((browser) => {
+	// Opening beside the page (⌃⇧=), the tabs are those that can join it, and actions have no place.
+	const splitting = paletteModeOf(browser) === "Split"
+	const onScreen = splitOf(browser.splits, browser.activeTabId)?.tabs ?? [browser.activeTabId]
+	const shared = splitting ? [] : unopenedSharedFavorites(browser)
+	return {
+		splitting,
+		shared,
+		others: [
+			...browser.tabs.filter((tab) =>
+				splitting
+					? tab.zone !== "Favorite" && !onScreen.includes(tab.id)
+					: tab.id !== browser.activeTabId,
+			),
+			...shared,
+		],
+		actions: splitting
+			? []
+			: ACTIONS.filter((action) => actionAvailable(action.id, browser)).map((action) =>
+					PaletteItem.RunAction({ action, title: actionTitle(action, browser) }),
+				),
+		// Extensions run as actions do, so they too have no place beside the page.
+		extensions: splitting
+			? []
+			: runnableExtensions(browser).map((extension) => PaletteItem.RunExtension({ extension })),
+	}
+})
+
+/** The pages a text is looked for in, and which of them are one (`groupRows`): typing changes neither. */
+interface Pages {
+	readonly history: History
+	/** The open tabs, first of all the rows. */
+	readonly open: ReadonlyArray<Tab>
+	/** Those of them that are listed. */
+	readonly offered: ReadonlySet<Tab["id"]>
+	/** The archived tabs, whose rows follow the open tabs'; the history's follow theirs. */
+	readonly archive: ReadonlyArray<ArchivedTab>
+	readonly texts: ReadonlyArray<PageTexts>
+	readonly groups: ReturnType<typeof groupRows>
+}
+
+const pagesKept = new WeakMap<BrowserState, Pages>()
+const pagesOf = (browser: BrowserState, history: History): Pages => {
+	const known = pagesKept.get(browser)
+	if (known?.history === history) return known
+	const { splitting, shared, others } = offersOf(browser)
+	// Every open tab, the active one too, keeps its page's row from the Archive and the history, so Enter
+	// switches to it; one the text does not match still takes the row of its page that the text does.
+	const offered = new Set(others.map((tab) => tab.id))
+	const open = [
+		...browser.tabs.filter((tab) => offered.has(tab.id) || tab.id === browser.activeTabId),
+		...shared,
+	]
+	// An archived tab comes back as a tab of its own, not beside the page.
+	const archive = splitting ? [] : browser.archive.tabs
+	const made: Pages = {
+		history,
+		open,
+		offered,
+		archive,
+		// Pages are matched on their own titles: an untitled tab's address or a name the user gave is no title.
+		texts: [
+			...[...open, ...archive].map((tab) => pageTexts(titleOf(tab), tab.url, bareUrlOf(tab))),
+			...history.map(textsOf),
+		],
+		// Each open tab is a row of its own. The active tab, which is not listed, keeps its own page from the
+		// Archive and the history, by its address alone: another document of the same title is another page.
+		groups: groupRows([
+			...open.map((tab) => ({
+				keys: offered.has(tab.id) ? pageKeys(tab) : dedupeKeys(tab.url, ""),
+				priority: offered.has(tab.id) ? 3 : 2,
+				tab: true,
+			})),
+			...archive.map((tab) => ({ keys: pageKeys(tab), priority: 1 })),
+			...history.map((entry) => ({ keys: pageKeys(entry), priority: 0 })),
+		]),
+	}
+	pagesKept.set(browser, made)
+	return made
+}
+
+/** Puts the item among the `most` best kept, best first, after those that score the same. */
+const keepBest = <A>(kept: Array<Ranked<A>>, item: A, score: number, most: number) => {
+	if (kept.length === most && score <= (kept[most - 1]?.score ?? NO_MATCH)) return
+	let at = kept.length
+	while (at > 0 && (kept[at - 1]?.score ?? NO_MATCH) < score) at--
+	kept.splice(at, 0, { item, score })
+	if (kept.length > most) kept.pop()
+}
+
 export const paletteSections = (
 	browser: BrowserState,
 	history: History,
@@ -443,27 +576,7 @@ export const paletteSections = (
 	context: PaletteContext = UNSCOPED,
 ): Array<PaletteSection> => {
 	const text = query.trim()
-	// Opening beside the page (⌃⇧=), the tabs are those that can join it, and actions have no place.
-	const splitting = paletteModeOf(browser) === "Split"
-	const onScreen = splitOf(browser.splits, browser.activeTabId)?.tabs ?? [browser.activeTabId]
-	const shared = splitting ? [] : unopenedSharedFavorites(browser)
-	const others = [
-		...browser.tabs.filter((tab) =>
-			splitting
-				? tab.zone !== "Favorite" && !onScreen.includes(tab.id)
-				: tab.id !== browser.activeTabId,
-		),
-		...shared,
-	]
-	const actions = splitting
-		? []
-		: ACTIONS.filter((action) => actionAvailable(action.id, browser)).map((action) =>
-				PaletteItem.RunAction({ action, title: actionTitle(action, browser) }),
-			)
-	// Extensions run as actions do, so they too have no place beside the page.
-	const extensions = splitting
-		? []
-		: runnableExtensions(browser).map((extension) => PaletteItem.RunExtension({ extension }))
+	const { splitting, others, actions, extensions } = offersOf(browser)
 	if (context.scope !== null) {
 		return scopedSections(text, context.scope, others, actions, extensions, context.memory)
 	}
@@ -488,78 +601,50 @@ export const paletteSections = (
 	if (links.length > 1) return [{ title: "Links", items: [PaletteItem.OpenLinks({ urls: links })] }]
 	const url = resolveInput(text, browser.searchEngine)
 	const lately = (at: number | undefined) => recencyBoost(ageOf(context.now, at))
-	const lifted = (score: number | null, at: number | undefined) =>
-		score === null ? null : score + lately(at)
 	// The page picked for this text before ranks first for it, as in Arc, matched or not; it is the page
 	// the text stands for.
 	const learned = learnedFor(context.memory, text)
-	const taught = (url: string, score: number | null) =>
-		url === learned ? (score ?? 0) + LEARNED_PICK_BOOST : score
+	const taught = (url: string, score: number) =>
+		learned !== undefined && url === learned
+			? (score === NO_MATCH ? 0 : score) + LEARNED_PICK_BOOST
+			: score
 	// A tab switched to often in the last week rises a little.
-	const switched = (tab: Tab, score: number | null) =>
-		score === null || context.now === null
-			? score
-			: score + recentSwitches(switchesOf(context.memory, tab.id), context.now) * SWITCH_BOOST
-	// Every open tab, the active one too, keeps its page's row from the Archive and the history, so Enter
-	// switches to it; one the text does not match still takes the row of its page that the text does.
-	const offered = new Set(others.map((tab) => tab.id))
-	const open = [
-		...browser.tabs.filter((tab) => offered.has(tab.id) || tab.id === browser.activeTabId),
-		...shared,
-	]
-	// An archived tab comes back as a tab of its own, not beside the page.
-	const archive = splitting ? [] : browser.archive.tabs
-	const rows = [
-		// Each open tab is a row of its own. The active tab, which is not listed, keeps its own page from the
-		// Archive and the history, by its address alone: another document of the same title is another
-		// page. Pages are matched on their own titles: an untitled tab's address or a name the user gave is
-		// no title.
-		...open.map((tab) => ({
-			keys: offered.has(tab.id) ? pageKeys(tab) : dedupeKeys(tab.url, ""),
-			score:
-				taught(
-					tab.url,
-					switched(
-						tab,
-						lifted(pageScore(text, { title: titleOf(tab), url: tab.url }), tab.lastShown),
-					),
-				) ?? -Infinity,
-			priority: offered.has(tab.id) ? 3 : 2,
-			tab: true,
-		})),
-		...archive.map((tab) => ({
-			keys: pageKeys(tab),
-			score: taught(tab.url, pageScore(text, { title: titleOf(tab), url: tab.url })) ?? -Infinity,
-			priority: 1,
-		})),
-		...history.map((entry) => ({
-			keys: pageKeys(entry),
-			score: taught(entry.url, lifted(pageScore(text, entry), entry.lastVisit)) ?? -Infinity,
-			priority: 0,
-		})),
-	]
+	const switched = (tab: Tab) =>
+		context.now === null
+			? 0
+			: recentSwitches(switchesOf(context.memory, tab.id), context.now) * SWITCH_BOOST
+	const { open, offered, archive, texts, groups } = pagesOf(browser, history)
+	const visitedFrom = open.length + archive.length
+	const scores = new Float64Array(texts.length)
+	texts.forEach((each, index) => {
+		const tab = open[index]
+		const entry = history[index - visitedFrom]
+		const page = tab ?? archive[index - open.length] ?? entry
+		if (page === undefined) return
+		const score = textsScore(text, each)
+		const lifted =
+			score === NO_MATCH
+				? score
+				: score + lately(tab?.lastShown ?? entry?.lastVisit) + (tab === undefined ? 0 : switched(tab))
+		scores[index] = taught(page.url, lifted)
+	})
 	const tabs: Array<Ranked<Tab>> = []
 	const archived: Array<Ranked<ArchivedTab>> = []
 	const visited: Array<Ranked<History[number]>> = []
-	for (const { index, score } of keptRows(rows)) {
-		if (score === -Infinity) continue
+	const { kept, best: bestOf } = foldRows(groups, scores)
+	kept.forEach((index, group) => {
+		const score = bestOf[group] ?? NO_MATCH
+		if (score === NO_MATCH) return
 		const tab = open[index]
 		if (tab !== undefined) {
-			if (offered.has(tab.id)) tabs.push({ item: tab, score })
-			continue
+			if (offered.has(tab.id)) keepBest(tabs, tab, score, MAX_TABS)
+			return
 		}
 		const archivedTab = archive[index - open.length]
-		if (archivedTab !== undefined) {
-			archived.push({ item: archivedTab, score })
-			continue
-		}
-		const entry = history[index - open.length - archive.length]
-		if (entry !== undefined) visited.push({ item: entry, score })
-	}
-	const byScore = <A>(a: Ranked<A>, b: Ranked<A>) => b.score - a.score
-	tabs.sort(byScore)
-	archived.sort(byScore)
-	visited.sort(byScore)
+		if (archivedTab !== undefined) return keepBest(archived, archivedTab, score, MAX_ARCHIVED)
+		const entry = history[index - visitedFrom]
+		if (entry !== undefined) keepBest(visited, entry, score, MAX_HISTORY)
+	})
 	// A command run often from the palette rises a little, capped so a habit cannot bury a name typed out.
 	const matched: Array<Ranked<Command>> = ranked<Command>([...actions, ...extensions], (item) => {
 		const score = nameScore(text, item)
@@ -664,15 +749,15 @@ export const paletteSections = (
 		).map((each) => ({ top: modLinks[0]?.score ?? 0, section: each })),
 		...section(
 			"Open Tabs",
-			tabs.slice(0, MAX_TABS).map(({ item }) => PaletteItem.SwitchTab({ tab: item })),
+			tabs.map(({ item }) => PaletteItem.SwitchTab({ tab: item })),
 		).map((each) => ({ top: tabs[0]?.score ?? 0, section: each })),
 		...section(
 			"Archive",
-			archived.slice(0, MAX_ARCHIVED).map(({ item }) => PaletteItem.RestoreTab({ tab: item })),
+			archived.map(({ item }) => PaletteItem.RestoreTab({ tab: item })),
 		).map((each) => ({ top: archived[0]?.score ?? 0, section: each })),
 		...section(
 			"History",
-			visited.slice(0, MAX_HISTORY).map(({ item }) => PaletteItem.OpenHistory({ entry: item })),
+			visited.map(({ item }) => PaletteItem.OpenHistory({ entry: item })),
 		).map((each) => ({ top: visited[0]?.score ?? 0, section: each })),
 	]
 	const commands = section(

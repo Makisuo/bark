@@ -65,6 +65,30 @@ describe("makeRowCache", () => {
 		expect(rows("a", tab({ title: "B" }), [false, 3], () => "deselected")).toBe("deselected")
 		expect(rows("a", tab({ title: "B" }), [false, 4], () => "moved")).toBe("moved")
 	})
+
+	it("keeps every row of a window with more tabs than it keeps of closed ones, and lets those go", () => {
+		const rows = makeRowCache<{ readonly key: string }>()
+		let drawn = 0
+		const render = (keys: ReadonlyArray<string>) => {
+			drawn = 0
+			for (const key of keys)
+				rows(key, tab(), [], () => {
+					drawn++
+					return { key }
+				})
+			return drawn
+		}
+		const open = Array.from({ length: 10_000 }, (_, i) => `open-${i}`)
+		expect(render(open)).toBe(open.length)
+		// It takes in how many there are as it goes round once.
+		for (let i = 0; i < 3; i++) render(open)
+		expect(render(open)).toBe(0)
+		// Tabs that come and go take none of the room of those that stay, and are not kept for ever.
+		for (let i = 0; i < 20; i++)
+			render([...open, ...Array.from({ length: 1000 }, (_, at) => `gone-${i}-${at}`)])
+		expect(render(open)).toBe(0)
+		expect(render(["gone-0-0"])).toBe(1)
+	})
 })
 
 describe("displayAddress", () => {

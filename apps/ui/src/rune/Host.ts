@@ -1,7 +1,7 @@
 import { type BrowserState, ProfileId, ShellCommand, TabId } from "@bark/protocol"
 import { Renderer } from "@effect/ui"
 import { attachWidget, type Launch, type WidgetNode } from "./Widgets.ts"
-import type { SplitPointer } from "./SplitDrag.ts"
+import { carriesNatively, docks, type SplitPointer } from "./SplitDrag.ts"
 import { type Strip, stripTo } from "../space-switch.ts"
 import { panelStyle, type Surface } from "./Panels.ts"
 import { isImportPart } from "./Imports.ts"
@@ -18,6 +18,7 @@ import {
 	compileStyles,
 	drawsAlike,
 	INHERITED,
+	keepsWithin,
 	styleEnvironment,
 	sidebarGeometry,
 	paintEnvironment,
@@ -288,6 +289,7 @@ export const runeHost = (
 	let ghost: Node | undefined
 	let overPage = false
 	let splitCard: Node | undefined
+	let splitHint: Node | undefined
 	let splitPointer: SplitPointer = null
 	let track: Node | undefined
 	let slide: { origin: number; position: number; settle: boolean } | undefined
@@ -319,6 +321,11 @@ export const runeHost = (
 	const dirty = new Set<Node>()
 	/** The dirty parts that only their parent's style made so. */
 	const restyled = new Set<Node>()
+	/**
+	 * Parts whose own style is up to date, while those in them still have the ones they had before it changed,
+	 * as they draw alike (`keepsWithin`). They catch up when one of them is next worked out (`catchUp`).
+	 */
+	const behind = new Set<Node>()
 	const detached = new Set<Node>()
 	const geometry = new Set<Node>()
 	const tabLists = new Set<Node>()
@@ -498,7 +505,9 @@ export const runeHost = (
 			geometry.delete(node)
 			tabLists.delete(node)
 			schemeDependent.delete(node)
+			behind.delete(node)
 			if (node === splitCard) splitCard = undefined
+			if (node === splitHint) splitHint = undefined
 			if (node === ghost) {
 				ghost = undefined
 				overPage = false
@@ -521,8 +530,33 @@ export const runeHost = (
 		detached.forEach(forget)
 		detached.clear()
 		const put: Item[] = []
+		// Gives a part the style its parent's change makes, without visiting what is in it, where that leaves
+		// it all drawn as it was. A favicon also reads the classes of the row it is in.
+		const follow = (node: Node, parent: NonNullable<Node["style"]>) => {
+			const before = node.style
+			if (!before || !node.item || node.widget || node.has(NativeClass.favicon)) return false
+			const next = compute(node, parent, environment.light)
+			if (next === before) return true
+			if (!keepsWithin(before, next)) return false
+			node.style = next
+			if (node.children.length > 0) behind.add(node)
+			return true
+		}
+		const restyle = (node: Node, style: NonNullable<Node["style"]>, whole: boolean) => {
+			for (const child of node.children) {
+				if (dirty.has(child) || (!whole && follow(child, style))) continue
+				dirty.add(child)
+				if (!surface) restyled.add(child)
+			}
+		}
+		const catchUp = (node: Node | undefined) => {
+			if (behind.size === 0 || node === undefined) return
+			catchUp(node.parent)
+			if (behind.delete(node) && node.style) restyle(node, node.style, false)
+		}
 		const update = (node: Node) => {
 			if (!dirty.has(node)) return
+			catchUp(node.parent)
 			if (node.parent && dirty.has(node.parent)) update(node.parent)
 			const onlyRestyled = restyled.delete(node)
 			if (!dirty.delete(node) || parked(node)) return
@@ -553,11 +587,10 @@ export const runeHost = (
 				node.style = style
 				if (style.light !== undefined) schemeDependent.add(node)
 				else schemeDependent.delete(node)
-				for (const child of node.children)
-					if (!dirty.has(child)) {
-						dirty.add(child)
-						if (!surface) restyled.add(child)
-					}
+				// A favicon's row is the part its parent is in, so a part whose classes changed has its own
+				// parts visited, and only what is in those can be left as it is.
+				restyle(node, style, !!surface || before?.classes.join(" ") !== style.classes.join(" "))
+				behind.delete(node)
 				// A profile coming on screen restyles all its rows, for the open one among them. What
 				// the change above leaves drawn as it was is not worked out again. A favicon pulses by
 				// a class of the row it is in.
@@ -638,6 +671,7 @@ export const runeHost = (
 			if (surface && !node.widget) {
 				const size = surface.size()
 				if (node.has(NativeClass.splitDropCard)) splitCard = node
+				if (node.has("split-drop-hint")) splitHint = node
 				panelStyle(node, item.attrs, size, state, view, splitPointer)
 			}
 			// A select is named for its setting and says its choice as its value, whatever its
@@ -1086,13 +1120,16 @@ export const runeHost = (
 			dirty.add(ghost)
 			commit()
 		},
-		// Follow the local pointer with one small patch. Browser state only changes on docking.
+		// Follow the local pointer with one small patch, or let the native host, which has it sooner, once the
+		// card is there. Browser state only changes on docking.
 		splitPointer(point: SplitPointer) {
 			if (!point && !splitPointer) return
+			const crossed = (point === null) !== (splitPointer === null)
 			splitPointer = point
-			const overlay = browser()?.overlay
-			if (!splitCard || overlay?._tag !== "SplitDrop" || overlay.target) return
-			dirty.add(splitCard)
+			const state = browser()
+			if (state?.overlay?._tag !== "SplitDrop") return
+			if (crossed && splitHint) dirty.add(splitHint)
+			if (splitCard && !docks(state) && (crossed || !carriesNatively(state))) dirty.add(splitCard)
 			commit()
 		},
 		slide(next?: typeof slide) {

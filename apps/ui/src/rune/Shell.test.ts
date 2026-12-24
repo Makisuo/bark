@@ -656,6 +656,46 @@ it("carries across the left edge without flashing a split, and cancels the delay
 		expect(send).toHaveBeenCalledTimes(1)
 	}).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise))
 
+it("reaches the first pane of a split from the sidebar without opening one before it", () =>
+	Effect.gen(function* () {
+		const base = sidebar(3)
+		const [tab, ...panes] = base.tabs.map((t) => t.id)
+		const state: BrowserState = {
+			...base,
+			activeTabId: panes[0]!,
+			splits: [
+				{
+					id: SplitId.make("pair"),
+					tabs: panes,
+					sizes: [0.5, 0.5],
+					orientation: "Horizontal" as const,
+				},
+			],
+			overlay: { _tag: "SplitDrop", tab: tab!, target: null },
+		}
+		const send = vi.fn()
+		const route = yield* splitDrag(() => state, send)
+		const over = (x: number) =>
+			route({
+				kind: "dragover",
+				id: 42,
+				value: "split-panes",
+				x,
+				y: 300,
+				rect: [260, 8, 1000, 600],
+			})
+		over(60)
+		yield* TestClock.adjust(100)
+		over(250)
+		yield* TestClock.adjust(250)
+		const replace = SplitDropTarget.cases.Replace.make({ index: 0 })
+		expect(send.mock.calls).toEqual([[{ _tag: "HoverSplitDrop", target: replace }]])
+		// Once over the page, its left edge opens at once.
+		over(60)
+		const before = SplitDropTarget.cases.Insert.make({ index: 0, orientation: "Horizontal" })
+		expect(send).toHaveBeenLastCalledWith({ _tag: "HoverSplitDrop", target: before })
+	}).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise))
+
 it("lays the drop preview where the drop would land over the page", () => {
 	const base = sidebar(2)
 	const target = SplitDropTarget.cases.Insert.make({ index: 0, orientation: "Vertical" })

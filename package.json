@@ -57,7 +57,10 @@
 		"mod:pack": "bun scripts/pack-mod.ts",
 		"mod:check-swiftui": "bun scripts/check-mod-styles.ts",
 		"contract:rune": "bun apps/ui/scripts/contract-rune.ts",
+		"bench:shell": "bun apps/shell/scripts/bench-shell.ts",
+		"bench:ui": "bun apps/ui/src/rune/bench-ui.ts",
 		"bench:rune": "bun run dev:rune --build-only && bun apps/ui/src/rune/bench.ts",
+		"bench:flow": "bun apps/ui/src/rune/flow-bench.ts",
 		"start": "bun apps/shell/scripts/desktop.ts start"
 	},
 	"devDependencies": {

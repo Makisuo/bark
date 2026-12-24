@@ -14,6 +14,7 @@ import {
 	type Tab,
 	TabId,
 } from "@bark/protocol"
+import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { fuzzyTextsWorked } from "./fuzzy.ts"
 import { PaletteScope } from "./palette-scope.ts"
@@ -896,7 +897,7 @@ describe("a full history", () => {
 		const context = { now: MAX_HISTORY, scope: null, keywords: [], memory: EMPTY_PALETTE_MEMORY }
 		// The tabs and the actions, which the history doesn't bring, are worked out on the first key.
 		paletteSections(browser, [], "a", null, context)
-		warmHistory(history)
+		Effect.runSync(warmHistory(history))
 		const before = fuzzyTextsWorked()
 		for (const query of ["a", "ar", "art", "arti"])
 			paletteSections(browser, history, query, null, context)

@@ -58,7 +58,8 @@ export const makeTabNavigation = ({
 	const settlePins = (owner: Profile) => {
 		for (const { id, zone } of owner.order) {
 			const open = tabs.get(id)
-			if (open === undefined) continue
+			// Every change settles every tab, and a launch changes the order once for each it opens.
+			if (open === undefined || (open.pin === null) === (zone === "Today")) continue
 			const pin = pinIn(zone, open.pin, () => ({
 				url: urlOf(open),
 				title: titleOf(open),
@@ -73,13 +74,16 @@ export const makeTabNavigation = ({
 	const pageCanGoBack = (open: OpenTab) =>
 		live(open)?.canGoBack() === true || ((open.committed ?? open.history)?.index ?? 0) > 0
 
-	const backStepOf = (open: OpenTab, canGoBack: boolean) =>
-		backStep({
+	const backStepOf = (open: OpenTab, canGoBack: boolean) => {
+		// Where the tab sits only matters to one that a link opened, which few are.
+		const hasReferrer = !canGoBack && referrerOf(open) !== undefined
+		return backStep({
 			canGoBack,
-			hasReferrer: referrerOf(open) !== undefined,
-			today: placeOf(open.id)?.zone === "Today",
-			inSplit: inSplit(open.id),
+			hasReferrer,
+			today: hasReferrer && placeOf(open.id)?.zone === "Today",
+			inSplit: hasReferrer && inSplit(open.id),
 		})
+	}
 
 	const goBackIn = (open: OpenTab, reopenable: boolean) => {
 		Match.value(backStepOf(open, pageCanGoBack(open))).pipe(

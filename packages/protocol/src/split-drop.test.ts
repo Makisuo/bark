@@ -5,11 +5,13 @@ import {
 	LINK_EDGE_BAND,
 	linkDropTarget,
 	proposeSplitDrop,
+	roomForDrop,
 	SIDEBAR_DROP_BAND,
 	sizesWithPane,
 	SplitDropTarget,
 } from "./split-drop.ts"
-import { SPLIT_GAP } from "./split.ts"
+import { SPLIT_GAP, SplitId } from "./split.ts"
+import { TabId } from "./index.ts"
 
 const insert = (index: number, orientation: "Horizontal" | "Vertical" = "Horizontal") =>
 	SplitDropTarget.cases.Insert.make({ index, orientation })
@@ -27,6 +29,32 @@ const lone: DropScene = {
 const pair: DropScene = { ...lone, sizes: [0.5, 0.5] }
 // Two panes of 1000 less the gap: each one's edge band is a fifth of it.
 const paneLength = (1000 - SPLIT_GAP) / 2
+
+describe("roomForDrop", () => {
+	const [left, right, other] = ["left", "right", "other"].map((id) => TabId.make(id))
+	const split = {
+		id: SplitId.make("s"),
+		tabs: [left!, right!],
+		sizes: [0.7, 0.3],
+		orientation: "Vertical" as const,
+	}
+
+	it("leaves the new pane's place just where the preview is drawn", () => {
+		const room = roomForDrop(split, other!, insert(1, "Vertical"))
+		expect(room).toEqual({ index: 1, sizes: sizesWithPane([0.7, 0.3], 1), orientation: "Vertical" })
+		expect(roomForDrop(undefined, other!, insert(0, "Vertical"))).toEqual({
+			index: 0,
+			sizes: [0.5, 0.5],
+			orientation: "Vertical",
+		})
+	})
+
+	it("makes none for a pane replaced, one of the split's own moved, or no drop", () => {
+		expect(roomForDrop(split, other!, replace(0))).toBeUndefined()
+		expect(roomForDrop(split, left!, insert(2, "Vertical"))).toBeUndefined()
+		expect(roomForDrop(split, other!, null)).toBeUndefined()
+	})
+})
 
 describe("proposeSplitDrop on a page on its own", () => {
 	it("opens the region on the side of the nearest edge, stacked at the top or bottom", () => {

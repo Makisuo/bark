@@ -1,7 +1,8 @@
 /**
- * While a sidebar tab crosses a lone page, Rune carries the tab's saved image or its title. An edge
- * opens a preview and the middle cancels it. In a split, pane ends and gaps add a pane and the middle
- * replaces one. The shell fits this overlay to the page and removes it when the drag ends.
+ * While a sidebar tab crosses the page, Rune carries the tab's saved image or its title over it. On a lone
+ * page an edge opens a preview and the middle cancels it. In a split, pane ends and gaps add a pane and the
+ * middle replaces one. Where the tab cannot land, a line says why. The shell fits this overlay to the page
+ * and removes it when the drag ends.
  */
 import {
 	BrowserState,
@@ -15,7 +16,7 @@ import {
 	type TabId,
 } from "@bark/protocol"
 import { Component, Subscription, UiSchema } from "@effect/ui"
-import { Equal, Match, Schema, Stream } from "effect"
+import { Equal, Schema, Stream } from "effect"
 import { barkScreen } from "./tessera/screen.ts"
 import { send, SendShellCommand } from "./SendShellCommand.ts"
 import { ShellBridge } from "./ShellBridge.ts"
@@ -48,6 +49,17 @@ const SplitDropDef = barkScreen({
 const draggedOf = (browser: BrowserState | null): TabId | null =>
 	hasOverlay(browser, "SplitDrop") ? browser.overlay.tab : null
 
+/** Why the tab cannot split the page on screen, wherever it is dropped. */
+const refusalOf = (browser: BrowserState, tab: TabId) => {
+	const favorite = (id: TabId | null) =>
+		browser.tabs.find((each) => each.id === id)?.zone === "Favorite" ||
+		browser.sharedFavoriteOrder?.some((each) => each === id) === true
+	if (favorite(tab) || favorite(browser.activeTabId)) return "Favorites can’t be in Split View"
+	if (tab === browser.activeTabId && splitOf(browser.splits, tab) === undefined)
+		return "Drag another tab here to split"
+	return null
+}
+
 /** What the page shows a tab dragged over it, `width` by `height`. */
 export const dropSceneOf = (browser: BrowserState, dragged: TabId, width: number, height: number) => ({
 	...tabDropScene(splitOf(browser.splits, browser.activeTabId), dragged, browser.sidebarVisible),
@@ -60,9 +72,19 @@ export const dropTargetAt = (
 	browser: BrowserState,
 	point: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
 ): SplitDropTarget | null => {
-	if (!hasOverlay(browser, "SplitDrop")) return null
+	if (!hasOverlay(browser, "SplitDrop") || refusalOf(browser, browser.overlay.tab) !== null) return null
 	const scene = dropSceneOf(browser, browser.overlay.tab, point.width, point.height)
 	return proposeSplitDrop(scene, point.x, point.y, browser.overlay.target) ?? null
+}
+
+/** What the page says to a tab over it that would not land where it is. */
+const hintOf = (browser: BrowserState, tab: TabId, target: SplitDropTarget | null) => {
+	const refusal = refusalOf(browser, tab)
+	if (refusal !== null) return refusal
+	const split = splitOf(browser.splits, browser.activeTabId)
+	if (split === undefined) return target === null ? "Move to an edge to split" : null
+	const { full } = tabDropScene(split, tab, browser.sidebarVisible)
+	return full && target?._tag !== "Replace" ? `Split View shows up to ${MAX_SPLIT_TABS} tabs` : null
 }
 
 /** Name the action inside the highlighted area, including swaps within an existing split. */
@@ -124,18 +146,11 @@ const SplitDropNoDeps = SplitDropDef.make({
 		const open = browser !== null && hasOverlay(browser, "SplitDrop")
 		const tab = open ? browser.overlay.tab : null
 		const target = open ? browser.overlay.target : null
-		const split = open ? splitOf(browser.splits, browser.activeTabId) : undefined
-		const carried = open && !split ? browser.tabs.find((each) => each.id === tab) : undefined
-		const full =
-			open &&
-			tab !== null &&
-			tabDropScene(split, tab, browser.sidebarVisible).full &&
-			(target === null || Match.valueTags(target, { Insert: () => true, Replace: () => false }))
+		const carried = open ? browser.tabs.find((each) => each.id === tab) : undefined
 		return h
 			.extension(SplitDropOverlay, {
 				open,
-				full,
-				maxTabs: MAX_SPLIT_TABS,
+				hint: open ? hintOf(browser, browser.overlay.tab, target) : null,
 				card: carried ? { title: titleOf(carried), snapshot: carried.snapshot } : null,
 				preview: open && target !== null ? previewOf(browser, browser.overlay.tab, target) : null,
 				accepts: TAB_DRAG,

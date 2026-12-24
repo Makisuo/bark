@@ -277,6 +277,91 @@ describe("openVisitStore", () => {
 		expect(store.page({ ...search, text: "nothing" })).toEqual({ total: 0, offset: 0, rows: [] })
 	})
 
+	it("finds a longer text and other pages from the last search as a search of the whole log does", () => {
+		const { dir, store } = profile()
+		const word = (index: number) => ["garden", "garnet", "Gärten", "window", "gate"][index % 5] ?? ""
+		store.importVisits(
+			Array.from({ length: 1500 }, (_, index) => ({
+				...imported(`visit-${index}`, Math.floor(index / 3) * 1000),
+				url: `${url}${word(index * 7)}/${index}`,
+				title: `${word(index)} ${index % 40}`,
+				hidden: index % 11 === 0,
+			})),
+		)
+		const searches = [
+			"g",
+			"ga",
+			"gar",
+			"gard",
+			"garden",
+			"garden 3",
+			"garden 39",
+			"garden 39x",
+			"garden",
+			"gar",
+			"gär",
+			"gärten 1",
+			"",
+			"window",
+			"window",
+		]
+		for (const range of [{}, { includeHidden: true }, { from: 100, until: 300 }])
+			for (const text of searches)
+				for (const offset of [0, VISITS_PER_PAGE, 1e6, 0]) {
+					const search = { ...filter, ...range, text, offset }
+					// Another connection has searched nothing before.
+					const alone = openVisitStore(dir, [])
+					expect(store.page(search), JSON.stringify(search)).toEqual(alone.page(search))
+					alone.close()
+				}
+	})
+
+	it("searches again after every kind of change, so no visit forgotten or missing is shown", () => {
+		const { store } = profile()
+		const search = { ...filter, text: "match" }
+		const titles = () => store.page(search).rows.map((row) => row.title)
+		const first = store.record(url + "1", "Match 1", 1000)!
+		expect(titles()).toEqual(["Match 1"])
+		const second = store.record(url + "2", "Match 2", 2000)!
+		expect(titles()).toEqual(["Match 2", "Match 1"])
+		store.describe(url + "2", "Renamed match", second)
+		expect(titles()).toEqual(["Renamed match", "Match 1"])
+		store.describe(url + "2", "Otherwise", second)
+		expect(titles()).toEqual(["Match 1"])
+		store.importVisits([{ ...imported("other", 3_000_000), title: "Match 3" }])
+		expect(titles()).toEqual(["Match 3", "Match 1"])
+		store.remove(first)
+		expect(titles()).toEqual(["Match 3"])
+		store.forget(url)
+		expect(store.page(search)).toEqual({ total: 0, offset: 0, rows: [] })
+		store.record(url + "4", "Match 4", 4000)
+		expect(titles()).toEqual(["Match 4"])
+		store.clear(-Infinity)
+		expect(store.page(search)).toEqual({ total: 0, offset: 0, rows: [] })
+	})
+
+	it("counts and pages a search that finds more than it keeps", () => {
+		const { store } = profile()
+		const visits = 20_050
+		store.importVisits(
+			Array.from({ length: visits }, (_, index) => ({
+				...imported(`visit-${index}`, index * 1000),
+				title: `Match ${index}`,
+			})),
+		)
+		const search = { ...filter, text: "match" }
+		for (const offset of [0, VISITS_PER_PAGE * 3]) {
+			const page = store.page({ ...search, offset })
+			expect(page).toMatchObject({ total: visits, offset })
+			expect(page.rows.map((row) => row.title)).toEqual(
+				Array.from({ length: VISITS_PER_PAGE }, (_, at) => `Match ${visits - 1 - offset - at}`),
+			)
+		}
+		expect(store.page({ ...search, text: "match 20049" }).rows.map((row) => row.title)).toEqual([
+			"Match 20049",
+		])
+	})
+
 	it("counts in recent() the visits an old summary stands for beside those since", () => {
 		const { store } = profile([legacy])
 		store.record(url, "New", 200)

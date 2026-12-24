@@ -129,17 +129,41 @@ it("clears the sidebar gap and previews the new pane over the original page unti
 it("shows where a dragged tab lands, between panes or in a pane's place", () =>
 	runeFlow((flow) =>
 		Effect.gen(function* () {
-			const { browser, overlay, capture } = flow
+			const { browser, overlay, capture, memory } = flow
 			const { left, right, third, split } = seed(flow)
 			yield* waitForPatch(() => expect(panesIn(flow)).toHaveLength(2))
+			const placed = (id: typeof left) => {
+				const page = browser.contentsOf(id)!.id
+				const cmd = memory.commands.findLast((c) => c.op === "bounds" && c.id === page)
+				if (cmd?.op !== "bounds") throw new Error("The page was never placed")
+				return cmd.rect
+			}
+			const before = [placed(left), placed(right)]
 			browser.run({ _tag: "BeganTabDrag", id: third })
 			const between = SplitDropTarget.cases.Insert.make({ index: 1, orientation: "Horizontal" })
 			browser.run({ _tag: "HoverSplitDrop", target: between })
 			const preview = () =>
 				[...overlay.nodes.values()].find((n) => n.attrs.class?.startsWith("split-drop-preview"))
 			yield* waitForPatch(() => expect(preview()?.attrs.class).toBe("split-drop-preview insert"))
+			// The page carried is let into the new pane, over a split as over a lone page.
+			const card = () => [...overlay.nodes.values()].find((n) => n.attrs.class === "split-drop-card")
+			expect(card()?.attrs).toMatchObject({ left: preview()?.attrs.left, settle: "1" })
+			// The live pages stand clear of the preview, and the shell's ring and shadows go with them.
+			yield* waitForPatch(() => expect(panesIn(flow)).toHaveLength(3))
+			// This overlay is as large as the window, where the shell's is the page's size: compare their shares.
+			const [first, last] = [placed(left), placed(right)]
+			const whole = last.x + last.width - first.x
+			const cleared = last.x - (first.x + first.width)
+			expect(cleared).toBeGreaterThan(before[1]!.x - (before[0]!.x + before[0]!.width))
+			expect(first.width / whole).toBeCloseTo(Number(preview()?.attrs.left) / 1440, 1)
+			expect(cleared / whole).toBeCloseTo(Number(preview()?.attrs.width) / 1440, 1)
 			browser.run({ _tag: "HoverSplitDrop", target: SplitDropTarget.cases.Replace.make({ index: 0 }) })
 			yield* waitForPatch(() => expect(preview()?.attrs.class).toBe("split-drop-preview replace"))
+			// It stays on the pointer over a pane it would take the place of, small enough to see which.
+			yield* waitForPatch(() => expect(card()?.attrs.settle).toBeUndefined())
+			expect(Number(card()?.attrs.width)).toBeLessThan(300)
+			yield* waitForPatch(() => expect(panesIn(flow)).toHaveLength(2))
+			expect([placed(left), placed(right)]).toEqual(before)
 			browser.run({ _tag: "DropInSplit", id: third, target: between })
 			yield* waitForPatch(() => expect(split()?.tabs).toEqual([left, third, right]))
 			yield* waitForPatch(() => expect(panesIn(flow)).toHaveLength(3))

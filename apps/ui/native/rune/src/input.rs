@@ -154,7 +154,9 @@ pub(crate) fn unhandled_key(tree: &mut Tree, e: &rune::KeyEvent, tx: &mut rune::
     // Rune delivers Ctrl+letter as Command, outside the document's text keys.
     // A focused editor has already consumed Ctrl+Z, even with no edits to undo.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    if let rune::Key::Command(letter) = e.key {
+    if let rune::Key::Command(typed) = e.key {
+        // As printed on the key, below: Shift+Ctrl+1 comes as the `!` the layout types.
+        let letter = e.mods.shift.then(|| tx.key_base()).flatten().unwrap_or(typed);
         return bark_desktop::shortcut(
             letter.encode_utf8(&mut [0; 4]),
             e.mods.ctrl,

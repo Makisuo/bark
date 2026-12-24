@@ -43,8 +43,8 @@ export const SplitDropOverlay = UI.extension({
 	name: "bark.splitDropOverlay",
 	props: Schema.Struct({
 		open: Schema.Boolean,
-		full: Schema.Boolean,
-		maxTabs: Schema.Int,
+		/** What the page says to a tab over it that would not land there. */
+		hint: Schema.NullOr(Schema.String),
 		card: Schema.NullOr(Schema.Struct({ title: Schema.String, snapshot: Schema.NullOr(Schema.String) })),
 		preview: Schema.NullOr(
 			Schema.Struct({ kind: Schema.Literals(["insert", "replace"]), label: Schema.String }),
@@ -291,7 +291,7 @@ export const overlayExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 			create: (kit, fire) => {
 				const node = kit.el("div", { class: "split-drop" })
 				let card: { node: typeof node; title: typeof node; image: typeof node } | undefined
-				let fullNode: typeof node | undefined
+				let hint: { node: typeof node; label: typeof node } | undefined
 				let preview: { node: typeof node; label: typeof node } | undefined
 				let surfaceNode: typeof node | undefined
 				let accepts = ""
@@ -312,11 +312,11 @@ export const overlayExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 										"aria-hidden": "true",
 									}),
 									title: kit.text(v.card.title),
-									image: kit.el("img", { class: "split-drop-image", alt: "" }),
+									image: kit.el("img", { class: NativeClass.splitDropImage, alt: "" }),
 								}
 								kit.append(card.node, card.title)
 								kit.append(card.node, card.image)
-								kit.append(node, card.node, preview?.node ?? surfaceNode)
+								kit.append(node, card.node, hint?.node ?? preview?.node ?? surfaceNode)
 							} else kit.setText(card.title, v.card.title)
 							kit.attr(card.image, "src", v.card.snapshot ?? undefined)
 						} else if (card) {
@@ -324,9 +324,9 @@ export const overlayExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 							card = undefined
 						}
 						if (!v.open) {
-							if (fullNode !== undefined) {
-								kit.remove(fullNode)
-								fullNode = undefined
+							if (hint !== undefined) {
+								kit.remove(hint.node)
+								hint = undefined
 							}
 							if (preview !== undefined) {
 								kit.remove(preview.node)
@@ -338,15 +338,18 @@ export const overlayExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 							}
 							return
 						}
-						if (v.full) {
-							if (fullNode === undefined) {
-								fullNode = kit.el("p", { class: "split-drop-full" })
-								kit.append(fullNode, kit.text(`Split View shows up to ${v.maxTabs} tabs`))
-								kit.append(node, fullNode, preview?.node ?? surfaceNode)
-							}
-						} else if (fullNode !== undefined) {
-							kit.remove(fullNode)
-							fullNode = undefined
+						if (v.hint !== null) {
+							if (hint === undefined) {
+								hint = {
+									node: kit.el("p", { class: "split-drop-hint" }),
+									label: kit.text(v.hint),
+								}
+								kit.append(hint.node, hint.label)
+								kit.append(node, hint.node, preview?.node ?? surfaceNode)
+							} else kit.setText(hint.label, v.hint)
+						} else if (hint !== undefined) {
+							kit.remove(hint.node)
+							hint = undefined
 						}
 						if (v.preview !== null) {
 							const cls = `${NativeClass.splitDropPreview} ${v.preview.kind}`
@@ -368,7 +371,7 @@ export const overlayExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 						if (surfaceNode === undefined || accepts !== v.accepts) {
 							if (surfaceNode !== undefined) kit.remove(surfaceNode)
 							accepts = v.accepts
-							surfaceNode = kit.el("div", { class: "split-drop-surface" })
+							surfaceNode = kit.el("div", { class: NativeClass.splitDropSurface })
 							// SAFETY: `Html.Host` extends `View.EventOptions` for `drop` with `accepts`/`dropEffect`.
 							const dropOpts = {
 								accepts: [v.accepts],

@@ -4,8 +4,9 @@ import type { Page } from "@bark/engine"
 import {
 	type BrowserState,
 	Channel,
-	History as HistorySchema,
-	type HistoryEntry,
+	type HistorySnapshot,
+	HistoryUpdate,
+	historyUpdate,
 	modCommand,
 	PaletteMemory,
 } from "@bark/protocol"
@@ -14,7 +15,7 @@ import type { Profile, LittleArcWindow, ModWindowPanel } from "../browser-model.
 import { withProviderState } from "../mod-provider.ts"
 import { makeUiUpdates } from "../ui-updates.ts"
 
-const encodeHistory = Schema.encodeSync(HistorySchema)
+const encodeHistory = Schema.encodeSync(HistoryUpdate)
 const encodePaletteMemory = Schema.encodeSync(PaletteMemory)
 
 interface PublisherOptions {
@@ -69,7 +70,8 @@ export const makeStatePublisher = ({
 	settleIcons,
 	notifyChange,
 }: PublisherOptions) => {
-	let sentHistory: ReadonlyArray<HistoryEntry> | null = null
+	/** The history the overlay holds, which the next is sent as changes to. */
+	let sentHistory: HistorySnapshot | null = null
 	let sentPalette: PaletteMemory | null = null
 	const updates = makeUiUpdates()
 
@@ -80,9 +82,10 @@ export const makeStatePublisher = ({
 		built(snapshot)
 		settleIcons()
 
-		if (paletteOpen() && sentHistory !== cur.history) {
-			sentHistory = cur.history
-			overlay.send(Channel.history, encodeHistory(cur.history))
+		if (paletteOpen() && sentHistory?.history !== cur.history) {
+			const { update, held } = historyUpdate(sentHistory, cur.history)
+			sentHistory = held
+			overlay.send(Channel.history, encodeHistory(update))
 		}
 		if (paletteOpen() && sentPalette !== cur.palette) {
 			sentPalette = cur.palette
