@@ -145,6 +145,9 @@ const KNOWN_LINES: ReadonlyArray<RegExp> = [
 	/:ERROR:sandbox\/mac\/system_services\.cc\(?\d*\)?:?\d*\] SetApplicationIsDaemon/,
 	// Chromium lowering a background helper's priority, which macOS refuses a process it did not launch.
 	/:ERROR:base\/process\/process_mac\.cc\(?\d*\)?:?\d*\] task_policy_set TASK_(CATEGORY|SUPPRESSION)_POLICY/,
+	// Chromium handing a helper its ports once that helper has gone already (`MACH_SEND_INVALID_DEST`): one
+	// that ends as its page closes. A helper that never came fails the checks of what it was for.
+	/:ERROR:base\/apple\/mach_port_rendezvous\.cc\(?\d*\)?:?\d*\] mach_msg send: \(ipc\/send\) invalid destination port \(0x10000003\)/,
 	// Chrome's in-product help, which CEF's browser never initialises.
 	/:ERROR:chrome\/browser\/ui\/views\/user_education\/.*IPH will not be shown/,
 	// Chromium's on-device AI service, which it starts by itself a few minutes in to rate the Mac (no page
