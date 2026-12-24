@@ -47,7 +47,7 @@ export const macPlatform = Layer.effect(
 		// (`native/launcher.swift`), one `open-url` or `open-file` line each.
 		for (const line of (process.env.BARK_LAUNCH_LINKS ?? "").split("\n")) {
 			const link = linkFromOtherApp(line)
-			if (link !== undefined) incoming.deliver(link)
+			if (link !== undefined) incoming.deliver(link.url, link.from)
 		}
 		delete process.env.BARK_LAUNCH_LINKS
 		// And those it heard once the shell had started, down the shell's standard input.

@@ -530,7 +530,9 @@ const launch = (restarted: boolean, start: URL | undefined) =>
 				if (page && page.url() === "about:blank") page.load(start.href)
 				else browser.openTab(start.href, true, "Today")
 			}
-			if (browser.state().overlay?._tag !== "Intro") browser.window.activate()
+			// A link that launched Bark has opened its Little Arc in front of the window, which was shown first.
+			const { overlay, littleArcs } = browser.state()
+			if (overlay?._tag !== "Intro" && littleArcs.length === 0) browser.window.activate()
 			return yield* Effect.never
 		}).pipe(
 			// What fails once the browser is up is reported as its own errors are (`telemetry.ts`).

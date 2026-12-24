@@ -359,6 +359,14 @@ export interface LittleArcWindow {
 	asking?: boolean
 	/** The link it opened, which another profile loads anew (`littleMoveAddress`). */
 	readonly opened: string
+	/**
+	 * The app its link came from, as the host names it, which gets the focus back as it closes
+	 * (`HostWindow.giveFocusBack`). `null` for one Bark opened itself, and once the person is in Bark to stay:
+	 * another window of Bark's took the keyboard from this one, or its page moves into the main window.
+	 */
+	source: string | null
+	/** Whether its window has had the keyboard yet: only then can another take it from it. */
+	focused: boolean
 	/** Its "Open in" menu, with what is typed in its search, while it is open. */
 	move: { search: string } | null
 	/** The menu's own view, over the page, made the first time the menu opens. */

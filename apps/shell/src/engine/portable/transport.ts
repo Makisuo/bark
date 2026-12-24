@@ -327,6 +327,8 @@ const chromeCommands = [
 		op: Schema.Literals(["show", "showInactive", "hide", "close", "minimize", "maximize", "focusWindow"]),
 		id,
 	}),
+	/** The window is about to close: `app`, which the link it opened came from, gets the focus back (macOS). */
+	Schema.Struct({ op: Schema.Literal("giveFocusBack"), id, app: Schema.String }),
 	Schema.Struct({ op: Schema.Literal("clipboard"), id, value: Schema.String }),
 	Schema.Struct({ op: Schema.Literal("ui"), id, query: Schema.Record(Schema.String, Schema.String) }),
 	Schema.Struct({ op: Schema.Literal("resource"), id, mime: Schema.String, data: Schema.String }),

@@ -1,5 +1,5 @@
 import { Deferred, Effect, type Fiber, Match, Option, Schema } from "effect"
-import { MediaAction, PageUse } from "@bark/protocol"
+import { MediaAction, PageUse, titleFrom } from "@bark/protocol"
 import { Channel } from "@bark/protocol/channels"
 import {
 	CaptureFailed,
@@ -143,6 +143,10 @@ export const makeView = (
 	 * no address at all.
 	 */
 	let going: string | undefined
+	/** The load the shell said is coming (`expectLoad`), until it sends the page there or somewhere else. */
+	let expected: symbol | undefined
+	/** The load that was coming when the page was stopped, and what sends it once that is in: Reload does. */
+	let held: { readonly id: symbol; load?: () => void } | undefined
 	let findId = 0
 	let loaded = Deferred.makeUnsafe<void>()
 	/** Does `say` once the host has the view, or now if it has; nothing once it is gone. */
@@ -176,7 +180,8 @@ export const makeView = (
 		send({ op: "zoom", id, value: kept })
 	}
 	const settled = () => {
-		loading = false
+		// What ended was not the load that is coming: the page is still on its way (`expectLoad`).
+		loading = expected !== undefined
 		asked = false
 		going = undefined
 		Deferred.doneUnsafe(loaded, Effect.void)
@@ -188,6 +193,8 @@ export const makeView = (
 	const close = (unload = false) => {
 		if (closed) return
 		closed = true
+		expected = undefined
+		held = undefined
 		leaving?.interruptUnsafe()
 		leaving = undefined
 		loading = false
@@ -209,6 +216,8 @@ export const makeView = (
 		target = index
 		loading = true
 		asked = true
+		expected = undefined
+		held = undefined
 		going = next
 		// Before the load starts, so a dark site's first frame is drawn dark.
 		darken(next)
@@ -219,6 +228,23 @@ export const makeView = (
 			offset: index === undefined ? undefined : index - history.index,
 			...(state !== undefined && { state }),
 		})
+	}
+	/**
+	 * Whether a reload is for a page that was sent nowhere yet, which has nothing to load again: the load that
+	 * is coming goes on, and one Stop held back starts after all.
+	 */
+	const resumed = () => {
+		if (expected !== undefined) return true
+		if (held === undefined) return false
+		const { id: mine, load } = held
+		held = undefined
+		if (load !== undefined) load()
+		else {
+			expected = mine
+			loading = true
+			bus.emit(PageEvent.StartedLoading())
+		}
+		return true
 	}
 	const travel = (index: number, state?: string) => {
 		const entry = history.entries[index]
@@ -336,6 +362,22 @@ export const makeView = (
 				navigate(next)
 				return Deferred.await(loaded)
 			}),
+		expectLoad: () => {
+			if (closed || creationFailed) return () => {}
+			const mine = Symbol("load")
+			expected = mine
+			held = undefined
+			loading = true
+			return (load) => {
+				if (held?.id === mine) held.load = load
+				if (closed || expected !== mine) return
+				expected = undefined
+				const before = loaded
+				load()
+				// It was sent nowhere after all (`navigate` waits on a new load): nothing is coming.
+				if (loaded === before) settled()
+			}
+		},
 		history: readHistory,
 		restore: (saved) => {
 			// Another page's entries, with what its host kept of it: the token goes back to the host, and
@@ -353,17 +395,27 @@ export const makeView = (
 		goBack: () => travel(history.index - 1),
 		goForward: () => travel(history.index + 1),
 		reload: () => {
+			if (resumed()) return
 			target = history.index >= 0 ? history.index : undefined
 			send({ op: "reload", id })
 		},
 		reloadIgnoringCache: () => {
+			if (resumed()) return
 			target = history.index >= 0 ? history.index : undefined
 			send({ op: "reload", id, fromOrigin: true })
 		},
 		stop: () => {
+			// Nothing was asked of the host yet: the load never starts.
+			if (expected !== undefined) {
+				held = { id: expected }
+				expected = undefined
+				return settled()
+			}
 			if (loading) send({ op: "stop", id })
 		},
-		forceReload: () => navigate(url, history.index),
+		forceReload: () => {
+			if (!resumed()) navigate(url, history.index)
+		},
 		focus: () => send({ op: "focus", id }),
 		close: (how: PageClose = "Now") =>
 			Match.value(how).pipe(
@@ -480,6 +532,9 @@ export const makeView = (
 			// how; one that cannot say went to a new entry.
 			Commit: (event) => {
 				url = event.url
+				// It went somewhere by itself first, and is not taken from there.
+				expected = undefined
+				held = undefined
 				going = undefined
 				if (event.pid !== undefined) pid = event.pid
 				title = ""
@@ -532,7 +587,7 @@ export const makeView = (
 					bus.emit(PageEvent.FaviconsChanged({ favicons: icon === "" ? [] : [icon] }))
 			},
 			Title: (event) => {
-				title = event.title
+				title = titleFrom(event.title)
 				history = retitled(history, title)
 				bus.emit(PageEvent.TitleChanged({ title, explicit: true }))
 			},
@@ -545,6 +600,8 @@ export const makeView = (
 			Failed: (event) => {
 				if (!created) {
 					creationFailed = true
+					expected = undefined
+					held = undefined
 					queued.length = 0
 					Deferred.doneUnsafe(ready, Effect.fail(new ViewFailed({ cause: event.message })))
 				}

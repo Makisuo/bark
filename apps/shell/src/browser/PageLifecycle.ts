@@ -700,17 +700,16 @@ export class PageLifecycle extends Context.Service<PageLifecycle>()("bark/browse
 
 		const loadCarrying = (page: Page, carry: Effect.Effect<void> | undefined, load: () => void) => {
 			if (carry === undefined) return load()
+			// The page is on its way from now, not only once what it carries is in: the sidebar, sleep and an
+			// agent's wait for the load would each take it for done meanwhile.
+			const arrive = page.expectLoad()
 			runFork(
 				carry.pipe(
 					Effect.timeout(CARRY_STORAGE_TIMEOUT),
 					Effect.catch((error) =>
 						Effect.logWarning("Could not carry site data between engines", error),
 					),
-					Effect.ensuring(
-						Effect.sync(() => {
-							if (page.url() === "" && !page.isLoading()) load()
-						}),
-					),
+					Effect.ensuring(Effect.sync(() => arrive(load))),
 				),
 			)
 		}

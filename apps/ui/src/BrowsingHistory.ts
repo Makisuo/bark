@@ -11,6 +11,7 @@ import {
 	hasOverlay,
 	isRemembered,
 	ShellCommand,
+	titleFrom,
 	VisitPage,
 	VISITS_PER_PAGE,
 	type VisitFilter,
@@ -182,7 +183,8 @@ const VisitRow = (h: H, row: Visit, index: number, highlighted: number) => {
 	}
 	const address = embedded ? "Embedded page" : (url?.href ?? row.url)
 	const host = link ? url.hostname.replace(/^www\./, "") : ""
-	const title = embedded || !row.title || row.title === row.url ? host || address : row.title
+	const title =
+		embedded || titleFrom(row.title ?? "") === "" || row.title === row.url ? host || address : row.title
 	const detail = [
 		link ? address.replace(/^https?:\/\//i, "") : address,
 		row.hidden ? "Hidden" : "",

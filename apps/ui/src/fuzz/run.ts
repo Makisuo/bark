@@ -50,7 +50,8 @@ export const fuzz = ({ seed, runs, steps, replay, maxShrinks = 400 }: FuzzOption
 								":",
 							...result.shrunkInput.steps.map((step, at) => `  ${at}. ${describe(step)}`),
 							"",
-							`Replay: BARK_FUZZ_REPLAY='${result.replay}' bun run fuzz`,
+							// The token counts from sequences of at most `steps` steps: with another limit it is another one.
+							`Replay: BARK_FUZZ_STEPS=${steps} BARK_FUZZ_REPLAY='${result.replay}' bun run fuzz`,
 							`Or the whole run: BARK_FUZZ_SEED=${seed} BARK_FUZZ_RUNS=${runs} BARK_FUZZ_STEPS=${steps} bun run fuzz`,
 						].join("\n")
 					: result._tag === "ReplayMismatch" && result.reason === "PropertyPassed"

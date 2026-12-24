@@ -73,7 +73,7 @@ describe.runIf(process.platform === "darwin")("a headless process's windows", ()
 		}
 	}
 
-	it("are ordered in without asking AppKit to make them key", () => {
+	it("are ordered in without asking AppKit to make them key, and no app is made active", () => {
 		expect(run("key").printed).toEqual(["front"])
 	}, 30_000)
 

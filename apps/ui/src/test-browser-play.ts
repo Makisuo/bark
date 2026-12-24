@@ -115,7 +115,7 @@ type PlaySteps<E> = (
 
 type PlayOptions<E> = Pick<
 	NonNullable<Parameters<typeof withBrowser>[1]>,
-	"desktop" | "features" | "webKitFeatures" | "history" | "pins" | "engines" | "siteEngines"
+	"desktop" | "features" | "webKitFeatures" | "files" | "history" | "pins" | "engines" | "siteEngines"
 > & {
 	readonly storage?: "Memory" | "Disk"
 	readonly afterRestart?: PlaySteps<E>
