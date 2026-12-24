@@ -368,7 +368,7 @@ export const overlayExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 						if (surfaceNode === undefined || accepts !== v.accepts) {
 							if (surfaceNode !== undefined) kit.remove(surfaceNode)
 							accepts = v.accepts
-							surfaceNode = kit.el("div", { class: "split-drop-surface" })
+							surfaceNode = kit.el("div", { class: NativeClass.splitDropSurface })
 							// SAFETY: `Html.Host` extends `View.EventOptions` for `drop` with `accepts`/`dropEffect`.
 							const dropOpts = {
 								accepts: [v.accepts],

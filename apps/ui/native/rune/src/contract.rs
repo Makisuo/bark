@@ -87,6 +87,7 @@ pub mod cls {
     pub const SPLIT_DIVIDER: &str = "split-divider";
     pub const SPLIT_DROP_CARD: &str = "split-drop-card";
     pub const SPLIT_DROP_PREVIEW: &str = "split-drop-preview";
+    pub const SPLIT_DROP_SURFACE: &str = "split-drop-surface";
     pub const SPLIT_PANE: &str = "split-pane";
     pub const SPLIT_PANES: &str = "split-panes";
     pub const SPLIT_PART: &str = "split-part";

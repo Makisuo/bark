@@ -18,7 +18,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::Win32::Foundation::POINT;
-use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
+use windows_sys::Win32::Graphics::Gdi::{
+    ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, HRGN, RGN_OR, ScreenToClient, SetWindowRgn,
+};
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 thread_local! {static PRESS: RefCell<Option<crate::Press>> = const { RefCell::new(None) };}
@@ -111,6 +113,30 @@ pub fn place(parent: usize, child: usize, x: i32, y: i32, w: i32, h: i32) {
             h,
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
+    }
+}
+/// The region the boxes (left, top, width and height, in pixels) cover together. The caller owns it.
+fn region(boxes: &[[i32; 4]]) -> HRGN {
+    // SAFETY: regions made here; each box's is freed once it is in the whole.
+    unsafe {
+        let whole = CreateRectRgn(0, 0, 0, 0);
+        for &[x, y, w, h] in boxes {
+            let part = CreateRectRgn(x, y, x + w, y + h);
+            CombineRgn(whole, whole, part, RGN_OR);
+            DeleteObject(part);
+        }
+        whole
+    }
+}
+/// Cuts the overlay in the container `parent` to the boxes, in its own pixels: its window is opaque, and
+/// the pages show live everywhere else. `None` is the whole of it.
+pub fn shape_overlay(parent: usize, boxes: Option<&[[i32; 4]]>) {
+    let shape = boxes.map_or(std::ptr::null_mut(), region);
+    // SAFETY: a container of this thread's. The system owns the region once it has taken it.
+    unsafe {
+        if SetWindowRgn(parent as _, shape, 1) == 0 && !shape.is_null() {
+            DeleteObject(shape);
+        }
     }
 }
 /// The caption buttons' room at the main window's top right, and who hears of the pointer on them.
@@ -279,6 +305,17 @@ pub fn reparent(child: usize, parent: usize) {
     // SAFETY: both HWNDs belong to Rune's UI thread. The container is already WS_CHILD.
     unsafe {
         SetParent(child as _, parent as _);
+    }
+}
+
+/// Makes a container a hidden top-level window: the root of what it holds, which a `WM_CLOSE` then ends.
+pub fn orphan(id: usize) {
+    // SAFETY: a container of this thread's. It is hidden first, so it is never seen on the desktop.
+    unsafe {
+        ShowWindow(id as _, SW_HIDE);
+        SetParent(id as _, std::ptr::null_mut());
+        let style = GetWindowLongW(id as _, GWL_STYLE) as u32;
+        SetWindowLongW(id as _, GWL_STYLE, ((style & !WS_CHILD) | WS_POPUP) as i32);
     }
 }
 
@@ -557,7 +594,23 @@ pub fn popup_close(window: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{POINT, in_room, lparam_of, point_of};
+    use super::{DeleteObject, POINT, in_room, lparam_of, point_of, region};
+    use windows_sys::Win32::Graphics::Gdi::PtInRegion;
+
+    #[test]
+    fn an_overlay_is_cut_to_its_boxes_whatever_their_order() {
+        let shape = region(&[[50, 60, 10, 10], [0, 0, 20, 1], [10, 0, 45, 65]]);
+        let none = region(&[]);
+        // SAFETY: regions of this test's own, freed once.
+        unsafe {
+            let covers = |x, y| PtInRegion(shape, x, y) != 0;
+            assert!(covers(59, 69) && covers(0, 0) && covers(54, 64));
+            assert!(!covers(0, 1) && !covers(60, 60) && !covers(5, 40));
+            assert_eq!(PtInRegion(none, 0, 0), 0);
+            DeleteObject(shape);
+            DeleteObject(none);
+        }
+    }
 
     #[test]
     fn the_caption_room_is_the_window_s_top_right_and_no_more() {

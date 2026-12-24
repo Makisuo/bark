@@ -376,6 +376,11 @@ fn document_spec(overlay: bool) -> AppSpec<Tree> {
     if !overlay {
         // Child surfaces are opaque even without a compositing window manager.
         spec.view = |tree, cx| {
+            // What a dragged tab shows over the page is cut out of its window (`desktop_overlay::cut`).
+            #[cfg(target_os = "windows")]
+            if desktop_overlay::carries(tree) {
+                return desktop_overlay::view(tree, cx);
+            }
             let root = view(tree, cx);
             let root = match (tree.tint("sheet"), tree.tint("sheet-end")) {
                 (Some(start), Some(end)) => root.gradient(start, end),
@@ -420,6 +425,10 @@ fn document(id: i32, role: Option<&str>) -> Document {
     let parent = bark_desktop::container();
     bark_desktop::register(id.into(), parent);
     let overlay = shaped(role);
+    #[cfg(target_os = "windows")]
+    let cuts = role == Some("overlay");
+    #[cfg(target_os = "windows")]
+    let mut cut = None;
     let spec = document_spec(overlay);
     let mut cover = false;
     #[cfg(target_os = "linux")]
@@ -444,6 +453,14 @@ fn document(id: i32, role: Option<&str>) -> Document {
                 if shape != boxes {
                     bark_desktop::shape_overlay(parent, &boxes);
                     shape = boxes;
+                }
+            }
+            #[cfg(target_os = "windows")]
+            if cuts {
+                let boxes = desktop_overlay::cut(rt);
+                if cut != boxes {
+                    bark_desktop::shape_overlay(parent, boxes.as_deref());
+                    cut = boxes;
                 }
             }
             let shown = rt

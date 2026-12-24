@@ -294,7 +294,7 @@ export const makeSplitView = (options: SplitViewOptions) => {
 			const current = overlays.current()
 			if (!Overlay.guards.SplitDrop(current) || Equal.equals(current.target, target)) return
 			overlays.replace(Overlay.cases.SplitDrop.make({ tab: current.tab, target }))
-			if (!shown()) layout()
+			layout()
 		},
 		DropInSplit: ({ id, target }) => dropIn(id, target),
 		DropTabOnPage: ({ id, point }) => {

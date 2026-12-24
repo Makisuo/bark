@@ -93,6 +93,7 @@ export const NativeClass = {
 	splitDivider: "split-divider",
 	splitDropCard: "split-drop-card",
 	splitDropPreview: "split-drop-preview",
+	splitDropSurface: "split-drop-surface",
 	splitPane: "split-pane",
 	splitPanes: "split-panes",
 	splitPart: "split-part",

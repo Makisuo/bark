@@ -116,10 +116,11 @@ export const splitDrag = Effect.fnUntraced(function* (
 		const lone = dragged !== null && !splitOf(browser.splits, browser.activeTabId)
 		move?.(lone ? point : null)
 		// Crossing the left edge from the sidebar should not resize the page on the way
-		// to another edge. A quick release still commits immediately.
+		// to another edge, or to the middle of a split's first pane, which the new pane's
+		// place would cover. A quick release still commits immediately.
 		if (
 			entering &&
-			lone &&
+			dragged !== null &&
 			target?._tag === "Insert" &&
 			target.orientation === "Horizontal" &&
 			target.index === 0

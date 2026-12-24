@@ -20,9 +20,10 @@ tab's menu) makes them rows of their own again; closing a pane closes that tab o
   40 pt beside a docked sidebar stay clear. A brief pause before previewing the left edge lets you
   cross it on your way to another side.
 - **Drag into an existing split** to add a pane in a gap or in the outer fifth of a pane along the
-  split. Drop in the middle to replace that pane and return its tab to the sidebar. Dragging one of
-  the split's own tabs moves it or swaps two panes. The preview names the action and outlines the
-  destination. A split keeps its direction and holds up to four tabs.
+  split: the panes make room for it as you hold it there. Drop in the middle to replace that pane and
+  return its tab to the sidebar. Dragging one of the split's own tabs moves it or swaps two panes. The
+  preview names the action and outlines the destination. The same brief pause at the left edge lets you
+  reach the first pane. A split keeps its direction and holds up to four tabs.
 - **Links**: ⌥-click a web link in a page to open it in a new pane at the end of the split, as Arc's
   ⌥-click does, focused. The link script in Bark's isolated world (`apps/shell/src/engine/link-page.ts`)
   takes the click from the engine, which would download it, and the shell answers it only after a
@@ -56,7 +57,9 @@ tab's menu) makes them rows of their own again; closing a pane closes that tab o
   (**Close Split View Pane**) closes the focused pane's tab while the split keeps the others. A Pinned
   tab stays pinned and only leaves the split. Either way its neighbour takes the focus, and the split
   stays on screen. Flip, Separate and Expand have no keys until you give them some in Settings ▸ Shortcuts. These
-  keys are Bark's only while a split is on screen (`shortcutsFor`); with none, the page gets them.
+  keys are Bark's only while a split is on screen (`shortcutsFor`); with none, the page gets them. On
+  Windows and Linux ⌃⇧ is Ctrl+Shift, and these come before a shortcut Bark otherwise has on the same
+  keys: Ctrl+Shift+2 focuses the second pane of a split, and takes a screenshot with none on screen.
 - **Dismissing Split View with New Tab**: Arc's ⌃⇧= opens an empty pane with its command bar, and Esc
   closes both. Bark opens no pane until something is picked, so Esc (or a click away) leaves the page as
   it was, with no empty pane behind.
@@ -90,3 +93,6 @@ rules (Expand's shares, Swap, the minimum) live in `split.ts` with their tests, 
 keeps the orientation through every change to a split (`packages/browser-state/src/store.ts`). Dropping on
 the page works through the overlay's view: while a tab is dragged the shell lays it over the page alone, not
 the sidebar, with an edge on each side to drop on (`SplitDrop.ts`), and takes it away when the drag ends.
+Where a new pane would open, the shell's panes and the UI's behind them both leave room for it
+(`roomForDrop`). The overlay's window is opaque on Windows and Linux, so it is cut to what the drag shows
+(`desktop_overlay.rs`), and the pages stay in sight round it.

@@ -5,6 +5,7 @@ import {
 	type Split,
 	CONTENT_INSET,
 	pageTopOf,
+	roomForDrop,
 	type AddressBarPlace,
 	type LinkPreview,
 } from "@bark/protocol"
@@ -138,13 +139,13 @@ export const makeViewReconciler = (
 	const place = (scene: Scene, whole: boolean) => {
 		const { width, height } = window.contentSize()
 		const { page, panel } = geometry(scene, width, height)
-		// Preview the real page in its eventual pane. The overlay and the drag hit target
+		// Preview the real pages in their eventual panes. The overlay and the drag hit target
 		// stay full size, and the profile is untouched until release.
-		const target = scene.splitDrop?.target
-		const panes = scene.split
-			? splitBounds(page, scene.split.sizes, scene.split.orientation)
-			: target?._tag === "Insert"
-				? splitBounds(page, [0.5, 0.5], target.orientation).filter((_, i) => i !== target.index)
+		const room = scene.splitDrop && roomForDrop(scene.split, scene.splitDrop.tab, scene.splitDrop.target)
+		const panes = room
+			? splitBounds(page, room.sizes, room.orientation).filter((_, i) => i !== room.index)
+			: scene.split
+				? splitBounds(page, scene.split.sizes, scene.split.orientation)
 				: [page]
 		const pane = (id: TabId | null) => panes[scene.shown.findIndex((tab) => tab.id === id)] ?? page
 		const frame = { x: 0, y: 0, width, height }

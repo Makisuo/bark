@@ -465,8 +465,15 @@ wrap_life_span_handler! {
                 state.ids.get(&key).map_or(Closing::Nothing, |id| Closing::Asked(*id))
             })
             .unwrap_or(Closing::Nothing);
-            #[cfg(not(target_os="macos"))]
+            #[cfg(target_os = "linux")]
             if matches!(closing, Closing::Ours(_)) { return 0; }
+            // Told to go ahead, CEF closes the window at the root of the browser's own on Windows, which would
+            // be Bark's: out of it, that is the page's container, and the browser goes with it.
+            #[cfg(target_os = "windows")]
+            if let Closing::Ours(Some(view)) = closing {
+                bark_desktop::retire(view.as_ptr() as usize);
+                return 0;
+            }
             match closing {
                 Closing::Ours(Some(view)) => teardown(view),
                 // As a WebKit page's `window.close()` is: the shell closes it, or keeps it.

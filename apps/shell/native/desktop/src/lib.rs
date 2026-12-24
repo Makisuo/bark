@@ -11,7 +11,7 @@ mod native;
 pub use native::{overlay, poll_presses, shape_overlay};
 pub use native::{adopt, attach, container, hide, open_link};
 #[cfg(target_os = "windows")]
-pub use native::{popup, popup_close, popup_fullscreen, popup_title, room};
+pub use native::{popup, popup_close, popup_fullscreen, popup_title, room, shape_overlay};
 /// The modifier keys held as a mouse button went down, named as the page's `MouseEvent` names them:
 /// `meta` is the Windows key, or Super.
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -187,6 +187,20 @@ pub fn remove(id: i64, parent: usize) {
     });
     native::destroy(parent);
 }
+/// Takes the container `parent` out of its window for good, out of sight, as a window of its own to be closed.
+#[cfg(target_os = "windows")]
+pub fn retire(parent: usize) {
+    LAYOUT.with_borrow_mut(|l| {
+        l.pages.retain(|id, page| {
+            let stays = page.parent != parent;
+            if !stays && l.focus == Some(*id) {
+                l.focus = None;
+            }
+            stays
+        })
+    });
+    native::orphan(parent);
+}
 pub fn register(id: i64, parent: usize) {
     LAYOUT.with_borrow_mut(|l| {
         l.pages.entry(id).or_insert(Placement {
@@ -349,15 +363,18 @@ pub fn shortcut_at(phase: Phase, key: &str, ctrl: bool, shift: bool, alt: bool, 
         println!("quit asked");
         return true;
     }
-    let binding = binding_of(key, shift, alt);
     SHORTCUTS.with_borrow_mut(|s| {
         let Some(id) = s.active else { return false };
         let Some(keys) = s.keys.get(&id) else {
             return false;
         };
-        if !keys.all.contains(&binding) {
+        let bound = |binding: &String| keys.all.contains(binding);
+        let Some(binding) = control_binding_of(key, shift, alt)
+            .filter(bound)
+            .or_else(|| Some(binding_of(key, shift, alt)).filter(bound))
+        else {
             return false;
-        }
+        };
         let page_first = keys.page_first.contains(&binding);
         let use_both = keys.use_both.contains(&binding);
         // Chromium can return Ctrl+Z through OnKeyEvent as well as the isolated
@@ -398,6 +415,22 @@ pub fn shortcut_at(phase: Phase, key: &str, ctrl: bool, shift: bool, alt: bool, 
     })
 }
 
+/// The key as the action registry writes a ⌃⇧ chord of its own (Split View's `⌃⇧=`, `⌃⇧-` and `⌃⇧1`), which
+/// is Ctrl+Shift here, as Settings shows it. It comes before the ⌘ one: `⌃⇧=` before Zoom In's `⌘+`, and
+/// `⌃⇧2`, bound only while a split shows, before `⇧⌘2`. Not Tab: the tab switcher (`⌃⇧⇥`) waits to hear
+/// Ctrl let go, which nothing says here.
+fn control_binding_of(key: &str, shift: bool, alt: bool) -> Option<String> {
+    if !shift || alt || key == "Tab" {
+        return None;
+    }
+    let key = match key {
+        "+" => "=".into(),
+        "_" => "-".into(),
+        other => other.to_uppercase(),
+    };
+    Some(format!("⌃⇧{key}"))
+}
+
 /// The key as the action registry writes it, with Ctrl as ⌘: `⌥⇧⌘C`.
 fn binding_of(key: &str, shift: bool, alt: bool) -> String {
     let mut binding = String::new();
@@ -424,6 +457,35 @@ fn binding_of(key: &str, shift: bool, alt: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ctrl_shift_runs_the_splits_own_keys_and_leaves_the_rest_as_they_were() {
+        activate(2);
+        let press = |key: &str, shift| {
+            [Phase::BeforePage, Phase::Ui]
+                .map(|phase| shortcut_at(phase, key, true, shift, false, false))
+        };
+        shortcuts(2, &serde_json::json!({"shortcuts":["⌃⇧=","⌃⇧-","⌃⇧1","⌃⇧⇥"]}));
+        for key in ["=", "-", "1"] {
+            assert_eq!(press(key, true), [true, true], "{key}");
+            assert_eq!(press(key, false), [false, false], "{key} without Shift");
+        }
+        assert_eq!(press("Tab", true), [false, false]);
+        // With no split on screen its keys are not bound, and the ⌘ ones answer as before.
+        shortcuts(2, &serde_json::json!({"shortcuts":["⌘+","⇧⌘2"]}));
+        assert_eq!(press("=", true), [true, true]);
+        assert_eq!(press("2", true), [true, true]);
+        assert_eq!(press("1", true), [false, false]);
+    }
+
+    #[test]
+    fn a_shifted_key_is_named_as_it_is_printed() {
+        for (typed, named) in [("=", "⌃⇧="), ("+", "⌃⇧="), ("_", "⌃⇧-"), ("2", "⌃⇧2")] {
+            assert_eq!(control_binding_of(typed, true, false).as_deref(), Some(named));
+        }
+        assert_eq!(control_binding_of("=", false, false), None);
+        assert_eq!(control_binding_of("=", true, true), None);
+    }
 
     #[test]
     fn ctrl_z_uses_one_answer_from_the_page() {
