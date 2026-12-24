@@ -659,6 +659,37 @@ describe("Browser on the portable host", () => {
 			}),
 		))
 
+	it("sends the palette only the pages visited since it was last open", () =>
+		withBrowser(
+			(browser, memory) =>
+				Effect.gen(function* () {
+					const histories = () =>
+						memory.commands.flatMap((cmd) =>
+							cmd.op === "message" && cmd.channel === Channel.history ? [cmd.payload] : [],
+						)
+					browser.run({ _tag: "OpenPalette", mode: "NewTab" })
+					yield* until(() => histories().length === 1)
+					expect(histories()[0]).toHaveLength(2)
+					browser.run({ _tag: "CloseOverlay" })
+					const page = browser.contentsOf(browser.openTab("https://new.example/", true, "Today"))!
+					yield* until(() => page.url() === "https://new.example/")
+					browser.run({ _tag: "OpenPalette", mode: "NewTab" })
+					yield* until(() => histories().length === 2)
+					expect(histories()[1]).toMatchObject({
+						revision: 1,
+						parts: [[{ url: "https://new.example/" }], { from: 0, count: 2 }],
+					})
+				}),
+			{
+				history: ["a", "b"].map((name) => ({
+					url: `https://${name}.example/`,
+					title: name,
+					favicon: null,
+					lastVisit: 1,
+				})),
+			},
+		))
+
 	it("keeps driven pages behind split panes and ignores late snapshot completion after reselection", () =>
 		withBrowser((browser) =>
 			Effect.gen(function* () {

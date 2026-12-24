@@ -1065,9 +1065,13 @@ export const PaletteNoDeps = PaletteDef.make({
 			Subscription.make(
 				"history",
 				Stream.unwrap(ShellBridge.useSync((bridge) => bridge.histories)).pipe(
-					// Its texts are prepared as it arrives, so the first key doesn't wait on a full history's.
-					Stream.tap((history) => Effect.sync(() => warmHistory(history))),
-					Stream.map((history) => PaletteMessage.ChangedHistory({ history })),
+					// Its texts are prepared once it is here, so the first key doesn't wait on a full history's,
+					// nor does the palette's first frame.
+					Stream.switchMap((history) =>
+						Stream.succeed(PaletteMessage.ChangedHistory({ history })).pipe(
+							Stream.concat(Stream.fromEffectDrain(warmHistory(history))),
+						),
+					),
 				),
 			),
 			Subscription.make(

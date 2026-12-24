@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { describeVisit, type HistoryEntry, MAX_HISTORY, mergeHistory, recordVisit } from "./history.ts"
+import {
+	applyHistoryUpdate,
+	describeVisit,
+	type HistoryEntry,
+	historyUpdate,
+	MAX_HISTORY,
+	mergeHistory,
+	recordVisit,
+} from "./history.ts"
 
 const page = (url: string, title = "", favicon: string | null = null) => ({ url, title, favicon })
 
@@ -121,5 +129,77 @@ describe("mergeHistory", () => {
 		const merged = mergeHistory([], many)
 		expect(merged).toHaveLength(MAX_HISTORY)
 		expect(merged[0]?.lastVisit).toBe(MAX_HISTORY + 4)
+	})
+})
+
+describe("historyUpdate", () => {
+	const at = (n: number) => ({
+		url: `https://a.example/${n}`,
+		title: `Page ${n}`,
+		favicon: null,
+		lastVisit: 1000 - n,
+	})
+	const pages = Array.from({ length: 50 }, (_, n) => at(n))
+	const whole = historyUpdate(null, pages)
+
+	it("sends a whole history to a view that holds none, and only the page visited after it", () => {
+		expect(whole.update).toBe(pages)
+		const visited = recordVisit(pages, page("https://new.example/", "New"), 2000)
+		expect(historyUpdate(whole.held, visited).update).toEqual({
+			revision: 1,
+			parts: [[visited[0]], { from: 0, count: 50 }],
+		})
+	})
+
+	it("keeps the very entries it did not send, which the palette keeps what it worked out by", () => {
+		const visited = recordVisit(pages, page("https://a.example/20"), 2000)
+		const { update } = historyUpdate(whole.held, visited)
+		const applied = applyHistoryUpdate(whole.held, update)
+		expect(applied?.history).toEqual(visited)
+		expect(applied?.history[1]).toBe(pages[0])
+		expect(applied?.history.at(-1)).toBe(pages.at(-1))
+	})
+
+	it("starts over with a whole one when nothing was kept, as another profile's history", () => {
+		const other = pages.map((entry) => ({ ...entry }))
+		expect(historyUpdate(whole.held, other).update).toBe(other)
+		expect(historyUpdate(whole.held, []).update).toEqual([])
+	})
+
+	it("refuses changes to a history the view does not hold", () => {
+		const once = historyUpdate(whole.held, recordVisit(pages, page("https://b.example/"), 2000))
+		const twice = historyUpdate(
+			once.held,
+			recordVisit(once.held.history, page("https://c.example/"), 3000),
+		)
+		expect(applyHistoryUpdate(undefined, once.update)).toBeUndefined()
+		expect(applyHistoryUpdate(whole.held, twice.update)).toBeUndefined()
+		expect(
+			applyHistoryUpdate(whole.held, { revision: 1, parts: [{ from: 40, count: 11 }] }),
+		).toBeUndefined()
+		expect(
+			applyHistoryUpdate(applyHistoryUpdate(whole.held, once.update), twice.update)?.history,
+		).toEqual(twice.held.history)
+	})
+
+	it("says any change to a history: pages visited, described, forgotten, merged and moved", () => {
+		let held = whole.held
+		let view = applyHistoryUpdate(undefined, whole.update)
+		const steps: ReadonlyArray<(history: typeof held.history) => typeof held.history> = [
+			(history) => recordVisit(history, page("https://a.example/49", "Last"), 5000),
+			(history) => describeVisit(history, page("https://a.example/7", "Seven")),
+			(history) => history.filter((_, index) => index % 3 !== 0),
+			(history) => mergeHistory(history, [at(900), { ...at(12), lastVisit: 9000 }]),
+			(history) => [...history].reverse(),
+			(history) => recordVisit(history, page("https://a.example/8#x"), 9900, "https://a.example/8"),
+			(history) => history.slice(0, 3),
+		]
+		for (const step of steps) {
+			const next = step(held.history)
+			const sent = historyUpdate(held, next)
+			held = sent.held
+			view = applyHistoryUpdate(view, sent.update)
+			expect(view?.history).toEqual(next)
+		}
 	})
 })

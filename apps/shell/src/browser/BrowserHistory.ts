@@ -18,7 +18,7 @@ import {
 	PalettePick,
 	recordVisit,
 	type ShellCommand,
-	type TabId,
+	TabId,
 	VisitPage,
 } from "@bark/protocol"
 import { Context, Effect, Layer, Schema } from "effect"
@@ -71,9 +71,8 @@ export class BrowserHistory extends Context.Service<BrowserHistory>()("bark/brow
 		}
 
 		const noteTabSwitch = (owner: Profile, id: TabId) => {
-			const open = new Set(
-				[...tabs.values()].filter((each) => each.profile === owner).map((each) => each.id),
-			)
+			// Asked of the tabs switched to alone, rather than of every tab there is.
+			const open = { has: (tab: string) => tabs.get(TabId.make(tab))?.profile === owner }
 			changePalette(
 				owner,
 				keepSwitchesOf(noteSwitch(owner.palette, id, clock.currentTimeMillisUnsafe()), open),
