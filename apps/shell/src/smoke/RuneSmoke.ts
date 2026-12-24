@@ -465,6 +465,22 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 					)
 				}
 				const front = browser.activeTabId()
+				// Chromium drops the keys a page is sent before it first draws, and a page can say it is not
+				// loading before it begins to. A person sees the page they press ⌘Z on.
+				const shownPage = front === null ? undefined : browser.contentsOf(front)
+				if (shownPage === undefined) return yield* Effect.die("No website in front to clear behind")
+				if (pagesName === "Chromium")
+					yield* shownPage
+						.run(
+							`location.hash === "#clear-3" && performance.getEntriesByType("paint").length > 0`,
+						)
+						.pipe(
+							Effect.repeat({
+								schedule: Schedule.spaced(30),
+								until: (painted) => painted === true,
+							}),
+							Effect.timeout(PATIENCE),
+						)
 				// The check page stays live for what comes after: pinned, Clear Today leaves it.
 				const zoneOf = (tab: typeof id) => browser.state().tabs.find((each) => each.id === tab)?.zone
 				const checkZone = zoneOf(id)
