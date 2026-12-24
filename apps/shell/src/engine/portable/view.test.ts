@@ -418,6 +418,15 @@ describe("A portable view whose load is coming", () => {
 		expect(page.isLoading()).toBe(false)
 	})
 
+	it("stays closed when it is stopped and reloaded after its close", () => {
+		const { page } = opened()
+		page.expectLoad()
+		page.close()
+		page.stop()
+		page.reload()
+		expect(page.isLoading()).toBe(false)
+	})
+
 	it("keeps the load that is coming through a forced reload", () => {
 		const { page, sent } = opened()
 		const send = page.expectLoad()

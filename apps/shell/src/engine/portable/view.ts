@@ -193,6 +193,7 @@ export const makeView = (
 	const close = (unload = false) => {
 		if (closed) return
 		closed = true
+		expected = undefined
 		held = undefined
 		leaving?.interruptUnsafe()
 		leaving = undefined
