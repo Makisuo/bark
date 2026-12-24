@@ -143,7 +143,9 @@ The palette uses `history.json` for the latest 5,000 web addresses, once each, w
 last visit, newest first. Typing in the palette finds them under History, below the open tabs, leaving out
 pages a tab is already on. Only the trusted overlay receives history pages. Neither the journal nor the
 cache goes into browser state for agents: the shell sends the cache on a channel of its own
-(`Channel.history`) to the palette's view alone, while the palette is open and only when it changed. It is
+(`Channel.history`) to the palette's view alone, while the palette is open and only when it changed. The
+whole cache goes once. After that only what changed of it goes (`HistoryUpdate`), so opening the palette
+after a visit costs that one page. A view that missed a change asks for the whole cache again. It is
 written at most every two seconds, and at once when the browser quits. Inline (`data:`) icons are not
 kept. Search terms and visit URLs are excluded from usage events. The journal stays on this device.
 ⌥⌘⌫ on a highlighted History row deletes that page from the cache and every visit to it from the journal at
