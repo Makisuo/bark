@@ -332,10 +332,8 @@ export function importStyle(n: Node, a: Attrs, w: number, h: number, state: Brow
 	if (has("arc-swatch")) {
 		box(40, 13)
 		if (has("own-icon")) {
-			// A browser's own icon brings its shape, colours and shadow. macOS leaves a tenth of its side clear
-			// all round, which hangs outside the swatch's place, so the shape is as large as the other swatches.
-			box(48, 0)
-			margin(-4, -4, -4, -4)
+			// A browser's logo brings its own tile and colours.
+			set({ radius: 9, shadows: `0 0 0 0.5 #0000001f;0 1 2 0 ${p.turn("#421e0c29")}` })
 		} else {
 			set({ linear: fill(), color: hexOf(tone(rgbOf(ink))) })
 			set({
@@ -398,10 +396,7 @@ export function importStyle(n: Node, a: Attrs, w: number, h: number, state: Brow
 		set({ width: size, height: size, radius: 3, monogram: parent?.attrs.get("data-initial") ?? "·" })
 		set({ color: "#923b1d" })
 	}
-	if (n.tag === "img" && parent?.has("arc-swatch")) {
-		set({ width: 48, height: 48, monogram: parent.attrs.get("data-initial") ?? "·" })
-		set({ align: "center", justify: "center", color: p.ink })
-	}
+	if (n.tag === "img" && parent?.has("arc-swatch")) set({ width: 40, height: 40 })
 	if (has("arc-more")) {
 		const size = big ? 32 : 26
 		set({ axis: "row", align: "center", justify: "center", height: size, minWidth: size })

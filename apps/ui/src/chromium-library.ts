@@ -4,6 +4,7 @@
  * words for the import under way and done.
  */
 import {
+	type ChromiumBrowser,
 	ChromiumImport,
 	type ChromiumImportStep,
 	type ChromiumProfile,
@@ -20,6 +21,9 @@ export interface ChromiumLeft {
 	readonly leftBookmarks: boolean
 	readonly leftHistory: boolean
 }
+
+/** The browser's logo, one of the pictures built into the host (`public/browser-icons`). */
+export const browserIconOf = (browser: ChromiumBrowser) => `./browser-icons/${browser}.webp`
 
 /**
  * A profile with something to bring, or bookmarks that could not be read: it is listed so the sheet can

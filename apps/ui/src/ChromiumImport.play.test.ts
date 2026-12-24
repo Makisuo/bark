@@ -1,4 +1,7 @@
-import type { ChromiumImport } from "@bark/protocol"
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { ChromiumBrowser, type ChromiumImport } from "@bark/protocol"
+import { browserIconOf } from "./chromium-library.ts"
 import { SHEET_EXIT_MS } from "./overlay-exit.ts"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
@@ -18,15 +21,7 @@ const show = (chromiumImport: ChromiumImport) => ({
 const ready = show({
 	_tag: "Ready",
 	profiles: [
-		{
-			id: "work",
-			name: "Work",
-			browser: "Chrome",
-			bookmarks: 3,
-			bookmarksProblem: null,
-			history: true,
-			icon: null,
-		},
+		{ id: "work", name: "Work", browser: "Chrome", bookmarks: 3, bookmarksProblem: null, history: true },
 	],
 })
 
@@ -104,25 +99,27 @@ it("resets import choices on reopening before the old sheet finishes closing", (
 		}),
 	))
 
-it("shows each browser by its own icon, and by its first letter where there is none", () =>
+it("shows each browser to import from by its logo", () =>
 	runPlay(
 		Effect.gen(function* () {
 			const { play, shell } = yield* mountOverlay
-			const icon = "bark-icon://abcdef0123456789abcd"
 			const profile = { name: "Work", bookmarks: 3, bookmarksProblem: null, history: true }
 			yield* shell.state(
 				show({
 					_tag: "Ready",
-					profiles: [
-						{ ...profile, id: "dia", browser: "Dia", icon },
-						{ ...profile, id: "firefox", browser: "Firefox", icon: null },
-					],
+					profiles: ChromiumBrowser.literals.map((browser) => ({
+						...profile,
+						id: browser,
+						browser,
+					})),
 				}),
 			)
-			const picture = (name: RegExp) =>
-				Locator.inside(HtmlLocator.role("radio", { name }), Locator.attr("src", icon))
-			yield* play.expect(picture(/^Dia/)).toExist()
-			yield* play.expect(picture(/^Firefox/)).toBeAbsent()
-			yield* play.expect(Locator.text("F")).toExist()
+			for (const browser of ChromiumBrowser.literals) {
+				const src = browserIconOf(browser)
+				const card = HtmlLocator.role("radio", { name: new RegExp(`^${browser}`) })
+				yield* play.expect(Locator.inside(card, Locator.attr("src", src))).toExist()
+				// A browser added without its picture would show an empty tile.
+				expect(existsSync(join(import.meta.dirname, "../public", src)), src).toBe(true)
+			}
 		}),
 	))

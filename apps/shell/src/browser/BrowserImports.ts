@@ -94,16 +94,6 @@ export class BrowserImports extends Context.Service<BrowserImports>()("bark/brow
 				? ArcImport.cases.Ready.make({ library: shownLibrary(progress.library) })
 				: progress
 
-		const shownChromiumImport = (progress: ChromiumImport | null) =>
-			Predicate.isTagged(progress, "Ready")
-				? ChromiumImport.cases.Ready.make({
-						profiles: progress.profiles.map((each) => ({
-							...each,
-							icon: iconUrl(each.icon, current().session),
-						})),
-					})
-				: progress
-
 		const importRuns = yield* makeImportRuns({
 			current,
 			profiles,
@@ -143,7 +133,7 @@ export class BrowserImports extends Context.Service<BrowserImports>()("bark/brow
 		return {
 			state: () => ({
 				arcImport: shownArcImport(arcImport.progress()),
-				chromiumImport: shownChromiumImport(chromiumImport.progress()),
+				chromiumImport: chromiumImport.progress(),
 			}),
 			rescan: () => {
 				arcImport.rescan()

@@ -165,7 +165,6 @@ it("imports only the Chromium data selected in native onboarding and can continu
 					browser: "Chrome" as const,
 					bookmarks: 3,
 					bookmarksProblem: null,
-					icon: null,
 					history: true,
 				},
 			],

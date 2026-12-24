@@ -326,7 +326,6 @@ it("imports only the selected Chrome data and shows partial failures", () =>
 							browser: "Chrome",
 							bookmarks: 3,
 							bookmarksProblem: null,
-							icon: null,
 							history: true,
 						},
 					],

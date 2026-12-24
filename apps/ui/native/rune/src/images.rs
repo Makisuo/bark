@@ -21,7 +21,7 @@ use std::io::Cursor;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-include!(concat!(env!("OUT_DIR"), "/app_icons.rs"));
+include!(concat!(env!("OUT_DIR"), "/pictures.rs"));
 
 /// The longest `data:` URL read, and the longest drawing: a vector costs its rasteriser far
 /// more than its length.
@@ -446,7 +446,11 @@ mod tests {
     #[test]
     fn loads_bundled_and_inline_images_but_never_files_or_urls() {
         let cache = ImageCache::new(Arc::new(|| {}));
-        for src in ["./app-icons/Default.webp", "./app-icons/Default-Dark.webp"] {
+        for src in [
+            "./app-icons/Default.webp",
+            "./app-icons/Default-Dark.webp",
+            "./browser-icons/Firefox.webp",
+        ] {
             let bytes = bundled(src).unwrap();
             let [w, h] = cache.load(bytes).wait().unwrap();
             assert!(w > 0 && w == h);
@@ -455,6 +459,7 @@ mod tests {
         }
         for src in [
             "./app-icons/../../Default.webp",
+            "./browser-icons/Netscape.webp",
             "file:///tmp/icon.png",
             "https://example.org/favicon.png",
             "data:text/html;base64,PHN2Zy8+",

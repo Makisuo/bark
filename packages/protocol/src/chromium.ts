@@ -23,8 +23,6 @@ export const ChromiumProfile = Schema.Struct({
 	/** The shell's name for it, which the selection sends back: never a path the UI makes up. */
 	id: Schema.String,
 	browser: ChromiumBrowser,
-	/** The browser's own icon, from the app installed here; `null` without one, which its first letter stands for. */
-	icon: Schema.NullOr(Schema.String),
 	name: Schema.String,
 	/** How many bookmarks it has, folders not counted. */
 	bookmarks: Schema.Int,

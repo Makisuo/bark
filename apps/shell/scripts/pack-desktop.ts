@@ -32,6 +32,7 @@ try {
 	copyFileSync(join(dist, shellExecutable), join(app, shellExecutable))
 	copyFileSync(join(root, "../../LICENSE"), join(app, "LICENSE"))
 	copyFileSync(join(root, "src/blocking/NOTICE.md"), join(app, "NOTICE-blocking.md"))
+	copyFileSync(join(root, "../ui/public/browser-icons/NOTICE.md"), join(app, "NOTICE-browser-icons.md"))
 	writeFileSync(join(app, "installed"), version)
 	for (const name of [
 		"intro.mp3",

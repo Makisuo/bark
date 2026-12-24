@@ -214,7 +214,6 @@ describe("scanFirefox", () => {
 				name: "default-release",
 				bookmarks: 5,
 				bookmarksProblem: null,
-				icon: null,
 				history: false,
 			},
 		])

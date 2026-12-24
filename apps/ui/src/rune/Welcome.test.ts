@@ -43,7 +43,6 @@ const onboarding = {
 				browser: "Chrome" as const,
 				bookmarks: 3,
 				bookmarksProblem: null,
-				icon: null,
 				history: true,
 			},
 		],
@@ -280,7 +279,7 @@ it("turns the usage switch in place without replaying the welcome's entrance", a
 })
 
 it("ticks rows and picks profiles in place without replaying the step's entrance", async () => {
-	const profile = { name: "Work", bookmarksProblem: null, history: true, icon: null }
+	const profile = { name: "Work", bookmarksProblem: null, history: true }
 	const { doc, items, find, click } = await setup({
 		...onboarding,
 		chromiumImport: {
@@ -298,7 +297,6 @@ it("ticks rows and picks profiles in place without replaying the step's entrance
 		return {
 			checked: items().get(id)?.attrs.checked,
 			tick: at("ob-tick")?.checked,
-			letter: at("ob-tile-letter")?.color,
 		}
 	}
 	try {
@@ -322,9 +320,9 @@ it("ticks rows and picks profiles in place without replaying the step's entrance
 		await waitFor(() => expect(label()).toBe(everything))
 		expect(items().get(action)?.attrs.disabled).toBeUndefined()
 
-		// The profile left behind drains, its letter too, as the picked one fills.
+		// The profile left behind loses its tick as the picked one takes it.
 		const [chrome, edge] = [row("Chrome"), row("Edge")]
-		expect(chrome.letter).not.toBe(edge.letter)
+		expect(chrome).not.toEqual(edge)
 		const picked = doc.find("Edge")
 		click("Edge")
 		await waitFor(() => expect(row("Edge")).toEqual(chrome))
@@ -473,29 +471,30 @@ it.each(["click", "Enter", " "])("waits at the invitation and opens setup with %
 	}
 })
 
-it("draws each browser's own icon, and its first letter where there is none", async () => {
-	const icon = "bark-icon://abcdef0123456789abcd"
+it("shows each browser to import from by its logo", async () => {
 	const profile = { name: "Work", bookmarks: 3, bookmarksProblem: null, history: true }
 	const { doc, items, click } = await setup({
 		...onboarding,
 		chromiumImport: {
 			_tag: "Ready",
 			profiles: [
-				{ ...profile, id: "dia", browser: "Dia", icon },
-				{ ...profile, id: "firefox", browser: "Firefox", icon: null },
+				{ ...profile, id: "dia", browser: "Dia" },
+				{ ...profile, id: "firefox", browser: "Firefox" },
 			],
 		},
 	})
 	try {
 		click("Get Started")
 		await waitFor(() => expect(doc.find("History")).toBeDefined())
-		const swatch = (name: string) => part(items(), doc.find(name)!, "ob-part-swatch")!
-		const drawn = (name: string) => items().get(swatch(name).children[0]!)
-		expect(drawn("Dia")).toMatchObject({ tag: "img", attrs: { src: icon, monogram: "D" } })
-		expect(swatch("Dia").attrs).toMatchObject({ width: "44", "margin-left": "-4" })
-		expect(swatch("Dia").attrs.wash).toBeUndefined()
-		expect(drawn("Firefox")?.attrs.class).toContain("ob-tile-letter")
-		expect(swatch("Firefox").attrs.wash).toBeDefined()
+		for (const name of ["Dia", "Firefox"]) {
+			const swatch = part(items(), doc.find(name)!, "ob-part-swatch")!
+			expect(swatch.attrs).toMatchObject({ width: "36", height: "36" })
+			expect(swatch.attrs.wash).toBeUndefined()
+			expect(items().get(swatch.children[0]!)).toMatchObject({
+				tag: "img",
+				attrs: { src: `./browser-icons/${name}.webp`, width: "36", height: "36" },
+			})
+		}
 	} finally {
 		doc.dispose()
 	}

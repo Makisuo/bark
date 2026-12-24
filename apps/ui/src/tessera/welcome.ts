@@ -29,8 +29,7 @@ const ObPartRowData = Schema.Struct({
 	pressed: Schema.Boolean,
 	enterAction: Schema.NullOr(Schema.String),
 	swatchGlyph: Schema.NullOr(Schema.String),
-	swatchLetter: Schema.NullOr(Schema.String),
-	swatchIcon: Schema.NullOr(Schema.String),
+	swatchPicture: Schema.NullOr(Schema.String),
 	title: Schema.String,
 	meta: Schema.String,
 	tiles: Schema.NullOr(ObTilesData),
@@ -270,11 +269,10 @@ export const welcomeExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 								})
 								const sw = kit.el("span", {
 									class:
-										row.swatchIcon === null
+										row.swatchPicture === null
 											? "ob-part-swatch"
 											: "ob-part-swatch own-icon",
-									"data-initial": row.swatchLetter ?? undefined,
-									"aria-hidden": row.swatchLetter !== null ? "true" : undefined,
+									"aria-hidden": row.swatchPicture !== null ? "true" : undefined,
 								})
 								if (row.swatchGlyph !== null) {
 									kit.append(
@@ -284,15 +282,15 @@ export const welcomeExtensions: ReadonlyArray<readonly [string, Drawn]> = [
 											"aria-hidden": "true",
 										}),
 									)
-								} else if (row.swatchIcon !== null) {
+								} else if (row.swatchPicture !== null) {
 									kit.append(
 										sw,
-										kit.el("img", { src: row.swatchIcon, alt: "", draggable: "false" }),
+										kit.el("img", {
+											src: row.swatchPicture,
+											alt: "",
+											draggable: "false",
+										}),
 									)
-								} else if (row.swatchLetter !== null) {
-									const letter = kit.el("span", { class: "ob-tile-letter" })
-									kit.append(letter, kit.text(row.swatchLetter))
-									kit.append(sw, letter)
 								}
 								const txt = kit.el("span", { class: "ob-part-text" })
 								const tSpan = kit.el("span", { class: "ob-part-title" })

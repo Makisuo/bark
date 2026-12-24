@@ -18,6 +18,7 @@ import {
 import { Component, Subscription, UiSchema } from "@effect/ui"
 import { Layer, Match, Schema, Stream } from "effect"
 import {
+	browserIconOf,
 	CHROMIUM_STEP_LINES,
 	CHROMIUM_STEP_PROGRESS,
 	chromiumDoneLineOf,
@@ -97,7 +98,7 @@ const pendingSelectionOf = (model: ChromiumImportModel): ChromiumSelection | nul
 /** The sheet's glow: Chrome's blue and green, then Bark's cedar and amber. */
 const CHROME_GLOW = ["#4285f4", "#34a853", "#c2542d", "#f2a541"]
 
-/** Each browser's colours, as its icon has them, for its card's swatch. */
+/** Each browser's colours, as its icon has them, for its card. */
 const colorsOf = (browser: ChromiumBrowser) =>
 	Match.value(browser).pipe(
 		Match.when("Chrome", () => ({ from: "#4285f4", to: "#34a853" })),
@@ -222,8 +223,7 @@ const viewProps = (model: ChromiumImportModel) => {
 						readonly ariaLabel: string
 						readonly cards: ReadonlyArray<{
 							readonly id: string
-							readonly monogram: string
-							readonly icon: string | null
+							readonly icon: string
 							readonly title: string
 							readonly meta: string
 							readonly picked: boolean
@@ -259,8 +259,7 @@ const viewProps = (model: ChromiumImportModel) => {
 						const colors = colorsOf(profile.browser)
 						return {
 							id: profile.id,
-							monogram: profile.browser.slice(0, 1),
-							icon: profile.icon,
+							icon: browserIconOf(profile.browser),
 							title: profileLabelOf(profile, profiles),
 							meta: contentsOf(profile),
 							picked: profile.id === picked.id,

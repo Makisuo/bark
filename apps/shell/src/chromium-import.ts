@@ -12,7 +12,6 @@ import {
 	type SiteSearch,
 	siteSearchesFromChromium,
 } from "@bark/protocol"
-import { Desktop } from "@bark/engine/desktop"
 import { Context, Data, Effect, FileSystem, Layer, Option, Schema } from "effect"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { homedir } from "node:os"
@@ -30,7 +29,7 @@ import {
 	profilesOf,
 } from "./chromium.ts"
 import { FIREFOX_FAVICONS_QUERY, firefoxBookmarksIn, firefoxProfilesOf, firefoxVisits } from "./firefox.ts"
-import { browserAppsOf, type ChromiumHome, chromiumHomesOf, firefoxHomesOf, placesFrom } from "./places.ts"
+import { type ChromiumHome, chromiumHomesOf, firefoxHomesOf, placesFrom } from "./places.ts"
 
 /** Something the import could not bring over, said as the sheet shows it. */
 class ChromiumImportProblem extends Data.TaggedError("ChromiumImportProblem")<{
@@ -169,7 +168,6 @@ export const scanHomes = Effect.fn("Chromium.scanHomes")(function* (homes: Reado
 			profiles.push({
 				id,
 				browser: home.browser,
-				icon: null,
 				name,
 				bookmarks: bookmarks.length,
 				bookmarksProblem: unreadable ? unreadableBookmarks(home.browser) : null,
@@ -202,7 +200,6 @@ export const scanFirefox = Effect.fn("Chromium.scanFirefox")(function* (homes: R
 			profiles.push({
 				id,
 				browser: "Firefox",
-				icon: null,
 				name,
 				bookmarks,
 				bookmarksProblem: Option.isNone(read) ? unreadableBookmarks("Firefox") : null,
@@ -213,45 +210,10 @@ export const scanFirefox = Effect.fn("Chromium.scanFirefox")(function* (homes: R
 	return { profiles, found: found satisfies ReadonlyMap<string, FoundProfile> }
 })
 
-/** The side the sheet draws the icons at, in points: macOS gives as many pixels as the screen has for them. */
-const APP_ICON_SIDE = 48
-
-/**
- * The profiles, each with its browser's own icon: that of the first of the browser's apps (`appsOf`) there is
- * here. A browser whose app is gone, or whose icon cannot be read, has none.
- */
-export const withAppIcons = Effect.fn("Chromium.withAppIcons")(function* (
-	profiles: ReadonlyArray<ChromiumProfile>,
-	appsOf: (browser: ChromiumBrowser) => ReadonlyArray<string>,
-	thumbnail: Desktop["Service"]["thumbnail"],
-) {
-	const fs = yield* FileSystem.FileSystem
-	const icons = new Map<ChromiumBrowser, string>()
-	yield* Effect.forEach(
-		new Set(profiles.map(({ browser }) => browser)),
-		(browser) =>
-			Effect.gen(function* () {
-				const app = yield* Effect.findFirst(appsOf(browser), (path) =>
-					fs.exists(path).pipe(Effect.orElseSucceed(() => false)),
-				)
-				if (Option.isNone(app)) return
-				const png = yield* thumbnail(app.value, APP_ICON_SIDE)
-				if (Option.isSome(png))
-					icons.set(browser, `data:image/png;base64,${Buffer.from(png.value).toString("base64")}`)
-			}),
-		{ concurrency: "unbounded", discard: true },
-	)
-	return profiles.map((profile): ChromiumProfile => ({
-		...profile,
-		icon: icons.get(profile.browser) ?? null,
-	}))
-})
-
 export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 	make: Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const arc = yield* Arc
-		const { thumbnail } = yield* Desktop
 		const places = placesFrom(process.env, homedir())
 		const found = new Map<string, FoundProfile>()
 
@@ -276,11 +238,7 @@ export class Chromium extends Context.Service<Chromium>()("bark/Chromium", {
 			found.clear()
 			for (const [id, profile] of [...chromium.found, ...firefox.found]) found.set(id, profile)
 			return ChromiumImport.cases.Ready.make({
-				profiles: yield* withAppIcons(
-					[...chromium.profiles, ...firefox.profiles],
-					(browser) => browserAppsOf(process.platform, places, browser),
-					thumbnail,
-				),
+				profiles: [...chromium.profiles, ...firefox.profiles],
 			})
 		}).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.withSpan("Chromium.scan"))
 

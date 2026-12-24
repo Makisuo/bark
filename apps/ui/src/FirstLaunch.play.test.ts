@@ -23,7 +23,6 @@ const chromium = Layer.succeed(Chromium, {
 				name: "Work",
 				bookmarks: 1,
 				bookmarksProblem: null,
-				icon: null,
 				history: true,
 			},
 		],

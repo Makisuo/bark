@@ -228,7 +228,6 @@ describe("the step for Chrome and its kind", () => {
 						name: "Person 1",
 						bookmarks: 0,
 						bookmarksProblem: null,
-						icon: null,
 						history: false,
 					},
 				],
