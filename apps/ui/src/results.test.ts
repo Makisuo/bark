@@ -21,6 +21,7 @@ import {
 	archiveMatches,
 	extensionTitle,
 	inlineCompletion,
+	keptPages,
 	PaletteItem,
 	paletteSections,
 	warmHistory,
@@ -880,6 +881,32 @@ describe("the command bar's scopes, dedupe and ranking", () => {
 			profiles: [{ ...browser.profiles[0]!, private: true }, workProfile],
 		}
 		expect(labels("linear", "Open Tabs", privateState)).toEqual([])
+	})
+})
+
+describe("keptPages", () => {
+	const page = (n: number, changes: Partial<HistoryEntry> = {}): HistoryEntry => ({
+		url: `https://site.example/${n}`,
+		title: `Page ${n}`,
+		favicon: null,
+		lastVisit: n,
+		visits: 1,
+		...changes,
+	})
+
+	it("gives the history sent, its unchanged pages the objects they were", () => {
+		const last = [page(1), page(2), page(3), page(4)]
+		const next = [page(5), page(3, { lastVisit: 9, visits: 2 }), page(1), page(2, { title: "Renamed" })]
+		const kept = keptPages(last, next)
+		expect(kept).toEqual(next)
+		expect(kept.map((entry) => last.includes(entry))).toEqual([false, false, true, false])
+		expect(keptPages([], next)).toBe(next)
+		expect(keptPages(last, [])).toEqual([])
+	})
+
+	it("tells a page counted from one saved before visits were", () => {
+		const { visits: _, ...uncounted } = page(1)
+		expect(keptPages([uncounted], [page(1)])[0]).toEqual(page(1))
 	})
 })
 

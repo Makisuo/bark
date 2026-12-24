@@ -352,6 +352,25 @@ const usesOf = (memory: PaletteMemory, item: Command) =>
 const pageTexts = (page: { readonly title: string; readonly url: string }) =>
 	[page.title === "" ? page.url : page.title, bareUrlOf(page)] as const
 
+/**
+ * `next` with each page that is as it was in `last` the very object it was: what is worked out of a page's
+ * address is kept by the object, and every page visited sends the whole history anew.
+ */
+export const keptPages = (last: History, next: History): History => {
+	if (last.length === 0) return next
+	const known = new Map(last.map((entry) => [entry.url, entry]))
+	return next.map((entry) => {
+		const was = known.get(entry.url)
+		return was !== undefined &&
+			was.title === entry.title &&
+			was.favicon === entry.favicon &&
+			was.lastVisit === entry.lastVisit &&
+			was.visits === entry.visits
+			? was
+			: entry
+	})
+}
+
 /** Prepares the history's texts and keys before the first key typed (`warmFuzzy`, `pageKeys`). */
 export const warmHistory = (history: ReadonlyArray<{ readonly title: string; readonly url: string }>) => {
 	warmFuzzy(history.flatMap(pageTexts))

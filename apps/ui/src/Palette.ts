@@ -56,6 +56,7 @@ import {
 	PaletteItem,
 	type PaletteSection,
 	paletteSections,
+	keptPages,
 	warmHistory,
 } from "./results.ts"
 import { offeredScope, PaletteScope, scopeHint, scopeName } from "./palette-scope.ts"
@@ -1066,6 +1067,13 @@ export const PaletteNoDeps = PaletteDef.make({
 				"history",
 				Stream.unwrap(ShellBridge.useSync((bridge) => bridge.histories)).pipe(
 					// Its texts are prepared as it arrives, so the first key doesn't wait on a full history's.
+					Stream.mapAccum(
+						(): History => [],
+						(last, sent) => {
+							const history = keptPages(last, sent)
+							return [history, [history]] as const
+						},
+					),
 					Stream.tap((history) => Effect.sync(() => warmHistory(history))),
 					Stream.map((history) => PaletteMessage.ChangedHistory({ history })),
 				),
