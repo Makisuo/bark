@@ -1,5 +1,5 @@
 /** How a tab is written in the sidebar and the command palette. */
-import type { BrowserState, Tab } from "@bark/protocol"
+import { type BrowserState, type Tab, titleFrom } from "@bark/protocol"
 
 export const activeTab = (browser: BrowserState | null): Tab | undefined =>
 	browser === null ? undefined : browser.tabs.find((tab) => tab.id === browser.activeTabId)
@@ -43,6 +43,6 @@ export const firstGlyph = (text: string) => {
 export const titleOf = (page: Pick<Tab, "title" | "url"> & { readonly name?: string | null }) =>
 	page.name !== undefined && page.name !== null
 		? page.name
-		: page.title === ""
+		: titleFrom(page.title) === ""
 			? displayAddress(page.url) || "New Tab"
 			: page.title

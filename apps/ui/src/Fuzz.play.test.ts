@@ -6,7 +6,8 @@
  *
  * - `BARK_FUZZ_SEED=N` runs that seed alone; `BARK_FUZZ_RUNS` and `BARK_FUZZ_STEPS` set how many
  *   sequences and how long (`bun run fuzz:long` runs many more).
- * - `BARK_FUZZ_REPLAY='…'` runs the failure a report printed, with its shrinking, and nothing else.
+ * - `BARK_FUZZ_REPLAY='…'` runs the failure a report printed, with its shrinking, and nothing else. It needs
+ *   the `BARK_FUZZ_STEPS` the report was made with, which the report prints.
  * - `BARK_FUZZ_TRACE=1` prints the browser after each step.
  */
 import { Effect } from "effect"
@@ -21,7 +22,8 @@ const numberIn = (name: string, fallback: number) => {
 }
 
 /** Seeds every run checks: a failure in one is a regression. */
-// 328542800: the tab switcher named a card for a tab closed while it was open.
+// 328542800: the tab switcher named a card for a tab closed while it was open and, at night's length, a
+// Favorite titled with a space had no name.
 const FIXED = [1, 2, 3, 328542800]
 const runs = numberIn("BARK_FUZZ_RUNS", 60)
 const steps = numberIn("BARK_FUZZ_STEPS", 30)

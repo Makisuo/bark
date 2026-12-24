@@ -20,6 +20,7 @@ import {
 	TAB_NAME_MAX,
 	TabId,
 	type TabZone,
+	titleFrom,
 } from "@bark/protocol"
 import { Context, Effect, Layer } from "effect"
 import {
@@ -615,10 +616,11 @@ export class TabStore extends Context.Service<TabStore>()("bark/browser/TabStore
 				contents: null,
 				watcher: null,
 				url: page.url,
-				title: page.title ?? "",
+				title: titleFrom(page.title ?? ""),
 				favicon: page.favicon ?? null,
 				name: zone === "Today" ? null : (page.name ?? null),
-				pin: zone === "Today" ? null : (page.pin ?? null),
+				// One saved before titles were kept so (`titleFrom`) may still be blank.
+				pin: zone === "Today" || !page.pin ? null : { ...page.pin, title: titleFrom(page.pin.title) },
 				homing: false,
 				homeUntil: 0,
 				history: null,

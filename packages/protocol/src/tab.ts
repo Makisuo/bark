@@ -36,6 +36,15 @@ export const PinnedPage = Schema.Struct({
 })
 export type PinnedPage = typeof PinnedPage.Type
 
+/** Nothing a person can see: white space, control characters, those drawn as nothing and the blank Braille. */
+const BLANK = /^[\s\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]*$/u
+
+/**
+ * A page's title as Bark keeps it: "" for one a person sees nothing of (`<title>&nbsp;</title>`), which names
+ * the page no more than none does, so its address names it.
+ */
+export const titleFrom = (title: string) => (BLANK.test(title) ? "" : title)
+
 export const Tab = Schema.Struct({
 	/** What a Favorite's place in the shared grid is saved under. */
 	favoriteKey: Schema.optionalKey(Schema.String),

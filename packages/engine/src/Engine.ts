@@ -344,6 +344,13 @@ export interface Page {
 	readonly load: (url: string) => void
 	/** Loads `url` and waits until it has loaded, or failed to. */
 	readonly loadAndWait: (url: string) => Effect.Effect<void>
+	/**
+	 * Says the page is about to be sent somewhere, once what it needs there is in: it is loading from now.
+	 * Gives back what sends it, which does nothing when the page went somewhere else or was stopped meanwhile.
+	 * One whose `load` sends it nowhere is done loading. Reload sends one that was stopped after all,
+	 * and leaves one still coming be: without the cache or not, the page has nothing yet to load again.
+	 */
+	readonly expectLoad: () => (load: () => void) => void
 	/** Loads the history's current entry, with Back and Forward as they were. */
 	readonly restore: (history: PageHistory) => void
 	readonly history: () => PageHistory

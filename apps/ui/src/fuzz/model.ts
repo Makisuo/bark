@@ -8,14 +8,15 @@
 import { BrowserState, type Rect, type TabId } from "@bark/protocol"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator, TestHost } from "@effect/ui/testing"
-import { Cause, Data, Effect, Layer, Logger, Match, Schema } from "effect"
+import { Cause, Clock, Data, type Duration, Effect, Layer, Logger, Match, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { CommandLineTool } from "../../../shell/src/cli-install.ts"
-import { memoryBrowser, volatileProfiles } from "../../../shell/src/engine/portable/test-browser.ts"
+import { memoryBrowser } from "../../../shell/src/engine/portable/test-browser.ts"
 import type { memoryEngine } from "../../../shell/src/engine/portable/memory.ts"
 import type { Command } from "../../../shell/src/engine/portable/transport.ts"
-import { publish, publishUntil, sleepThrough, withBrowserPlay } from "../test-browser-play.ts"
+import { publish, sleepThrough, withBrowserPlay } from "../test-browser-play.ts"
 import { type Action, describe, type Host, type Run } from "./actions.ts"
+import { fuzzDisk } from "./disk.ts"
 import { documentProblems, replayProblems } from "./ui-checks.ts"
 
 type Memory = ReturnType<typeof memoryEngine>
@@ -43,6 +44,9 @@ const unheard = <E>(cause: Cause.Cause<E>) => {
 		? Effect.void
 		: Effect.failCause(cause)
 }
+
+/** How many frames a step may take to end. A browser that asks the disk for more on each never comes to rest. */
+const FRAMES = 200
 
 /** The roles a person presses or types in: what `ClickUi` picks among. */
 const CONTROLS = [
@@ -141,7 +145,16 @@ const cookieName = (engine: "Chromium" | "WebKit", name: string) =>
 /** `BARK_FUZZ_TRACE=1` prints the browser after each step, to read a repro by. */
 const trace = process.env.BARK_FUZZ_TRACE === "1"
 
-export const runModel = ({ flush, steps: actions }: Run) => {
+export const runModel = (
+	{ flush, steps: actions }: Run,
+	options: {
+		/** How long, in real time, each request to the disk takes (`fuzzDisk`). */
+		readonly diskLatency?: Duration.Input
+		/** Told the browser's state and the test's clock after each step, as the checks see them. */
+		readonly onStep?: (state: BrowserState, now: number) => void
+	} = {},
+) => {
+	const disk = fuzzDisk(options.diskLatency)
 	/** What the browser logged at Error level or worse, which no run should. */
 	const errors: Array<string> = []
 	const logger = Logger.make(({ logLevel, message, cause }) => {
@@ -218,9 +231,22 @@ export const runModel = ({ flush, steps: actions }: Run) => {
 						Effect.andThen(Effect.exit(on.expectIgnored())),
 						Effect.asVoid,
 					)
+				/**
+				 * Lets the step end: once the disk has answered it, with two frames after the last that asked the
+				 * disk for anything. How many frames depends on what was asked, never on how soon it was answered.
+				 */
 				const settle = Effect.gen(function* () {
-					yield* publish
-					yield* publish
+					yield* disk.landed
+					for (let quiet = 0, frames = 0; quiet < 2; frames++) {
+						if (frames === FRAMES)
+							return yield* Effect.die(
+								new Error(`The browser still asked the disk for more after ${FRAMES} frames`),
+							)
+						const asked = disk.asked()
+						yield* publish
+						yield* disk.landed
+						quiet = disk.asked() === asked ? quiet + 1 : 0
+					}
 				})
 				const perform = (action: Action): Effect.Effect<void, unknown, TestHost.TestHost> =>
 					Match.valueTags(action, {
@@ -576,11 +602,9 @@ export const runModel = ({ flush, steps: actions }: Run) => {
 							Effect.gen(function* () {
 								const before = browser.state().profiles.length
 								browser.runUserAction("NewProfile", "Ui")
-								// Its files are written outside the test's clock.
-								yield* publishUntil(
-									"the new profile",
-									() => browser.state().profiles.length > before,
-								)
+								yield* disk.landed
+								if (browser.state().profiles.length <= before)
+									return yield* Effect.fail("The new profile was not made")
 							}),
 						SwitchProfile: ({ index }) => Effect.sync(() => browser.selectProfileAt(index)),
 						SwitchEngine: ({ site }) =>
@@ -898,6 +922,7 @@ export const runModel = ({ flush, steps: actions }: Run) => {
 							.some(([, command]) => command.op === "close" && command.id === windowId)
 					)
 						break
+					options.onStep?.(browser.state(), yield* Clock.currentTimeMillis)
 					closedOverlay =
 						before.overlay !== null &&
 						browser.state().overlay === null &&
@@ -942,7 +967,7 @@ export const runModel = ({ flush, steps: actions }: Run) => {
 		{
 			flush,
 			runtime: memoryBrowser({
-				storage: volatileProfiles,
+				storage: disk.storage,
 				// Install Command Line Tool, from a menu the fuzzer opens, finds the tool already linked.
 				commandLineTool: Layer.succeed(CommandLineTool, {
 					install: () => Effect.succeed({ linked: true, path: "/usr/local/bin/bark" }),

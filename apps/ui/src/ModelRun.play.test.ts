@@ -1,0 +1,47 @@
+/**
+ * The model fuzzer itself: a sequence must come to the same thing however fast the machine is, or a seed that
+ * failed cannot be taken again, and one that passes says nothing.
+ */
+import type { BrowserState } from "@bark/protocol"
+import { expect, it } from "vitest"
+import type { Run } from "./fuzz/actions.ts"
+import { runModel } from "./fuzz/model.ts"
+
+/** A new profile opens the palette once its directory is made, which the disk answers in its own time. */
+const NEW_PROFILE: Run = {
+	flush: "queued",
+	steps: [
+		{ _tag: "FullScreen", value: false },
+		{ _tag: "CloseTab", index: 0 },
+		{ _tag: "RunAction", id: "NewProfile" },
+		{ _tag: "OpenMenu", index: 0, fromSite: true },
+		{ _tag: "FullScreen", value: true },
+	],
+}
+
+/** How many profiles there are, what covers the page and how long the step took on the test's clock. */
+const statesOf = async (run: Run, diskLatency?: number) => {
+	const states: Array<string> = []
+	let before: number | undefined
+	const onStep = ({ overlay, profiles }: BrowserState, now: number) => {
+		states.push(
+			`${profiles.length} ${overlay?._tag ?? "-"} ${before === undefined ? "" : now - before}`.trim(),
+		)
+		before = now
+	}
+	await runModel(run, { onStep, ...(diskLatency !== undefined && { diskLatency }) })
+	return states
+}
+
+it.each([undefined, 1, 40])(
+	"ends New Profile's step with its files read (disk latency %s ms)",
+	async (latency) => {
+		expect(await statesOf(NEW_PROFILE, latency)).toEqual([
+			"1 -",
+			"1 - 64",
+			"2 Palette 64",
+			"2 Palette 64",
+			"2 Palette 64",
+		])
+	},
+)
