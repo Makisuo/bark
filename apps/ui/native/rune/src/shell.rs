@@ -339,7 +339,10 @@ pub(super) fn decorate(mut el: El, item: &Item, tree: &Tree, env: DrawEnv) -> El
             } else if class(cls::SPLIT_DROP_PREVIEW) {
                 el.fill(color.alpha(0.22)).outline(2., -2., color)
             } else {
-                // `.split-pane.focused::before`: 2 wide, 3 clear of the pane.
+                // `.split-pane.focused::before`: 2 wide, 3 clear of the pane. Only macOS rounds its
+                // pages: round a square one, a rounded ring would run under its corners.
+                #[cfg(not(target_os = "macos"))]
+                let el = el.radius(0.);
                 el.outline(2., 3., color)
             };
         }

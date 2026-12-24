@@ -1,7 +1,7 @@
 import { type BrowserState, ProfileId, ShellCommand, TabId } from "@bark/protocol"
 import { Renderer } from "@effect/ui"
 import { attachWidget, type Launch, type WidgetNode } from "./Widgets.ts"
-import type { SplitPointer } from "./SplitDrag.ts"
+import { carriesNatively, docks, type SplitPointer } from "./SplitDrag.ts"
 import { type Strip, stripTo } from "../space-switch.ts"
 import { panelStyle, type Surface } from "./Panels.ts"
 import { isImportPart } from "./Imports.ts"
@@ -289,6 +289,7 @@ export const runeHost = (
 	let ghost: Node | undefined
 	let overPage = false
 	let splitCard: Node | undefined
+	let splitHint: Node | undefined
 	let splitPointer: SplitPointer = null
 	let track: Node | undefined
 	let slide: { origin: number; position: number; settle: boolean } | undefined
@@ -506,6 +507,7 @@ export const runeHost = (
 			schemeDependent.delete(node)
 			behind.delete(node)
 			if (node === splitCard) splitCard = undefined
+			if (node === splitHint) splitHint = undefined
 			if (node === ghost) {
 				ghost = undefined
 				overPage = false
@@ -669,6 +671,7 @@ export const runeHost = (
 			if (surface && !node.widget) {
 				const size = surface.size()
 				if (node.has(NativeClass.splitDropCard)) splitCard = node
+				if (node.has("split-drop-hint")) splitHint = node
 				panelStyle(node, item.attrs, size, state, view, splitPointer)
 			}
 			// A select is named for its setting and says its choice as its value, whatever its
@@ -1117,13 +1120,16 @@ export const runeHost = (
 			dirty.add(ghost)
 			commit()
 		},
-		// Follow the local pointer with one small patch. Browser state only changes on docking.
+		// Follow the local pointer with one small patch, or let the native host, which has it sooner, once the
+		// card is there. Browser state only changes on docking.
 		splitPointer(point: SplitPointer) {
 			if (!point && !splitPointer) return
+			const crossed = (point === null) !== (splitPointer === null)
 			splitPointer = point
-			const overlay = browser()?.overlay
-			if (!splitCard || overlay?._tag !== "SplitDrop" || overlay.target) return
-			dirty.add(splitCard)
+			const state = browser()
+			if (state?.overlay?._tag !== "SplitDrop") return
+			if (crossed && splitHint) dirty.add(splitHint)
+			if (splitCard && !docks(state) && (crossed || !carriesNatively(state))) dirty.add(splitCard)
 			commit()
 		},
 		slide(next?: typeof slide) {

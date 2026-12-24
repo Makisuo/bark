@@ -13,7 +13,12 @@ pub(super) struct Carry {
     // The drag was let go: the card stands where it was last drawn, in layout rather than on the
     // pointer's live offset, so the tile or row it becomes flies from there (`matched`).
     let_go: Cell<bool>,
+    // The card's width, and how far it reaches right of the pointer.
+    reach: Cell<[f32; 2]>,
 }
+
+/// How far a carried card keeps from the page: what it is lifted by, and a hair more.
+const PAGE_CLEARANCE: f32 = 6.;
 
 impl Carry {
     fn at(&self) -> &Live<[f32; 2]> {
@@ -75,6 +80,7 @@ impl Tree {
         let size = [number("width").unwrap_or(0.), number("height").unwrap_or(0.)];
         let tile = item.class(cls::DRAG_GHOST_TILE);
         let [x, y] = self.carry.offset(size, tile);
+        self.carry.reach.set([size[0], size[0] + x]);
         // Its place in the window is the pointer's, less where it is held: the pointer moves it
         // live, and the hold springs with its look.
         let card = el.key(format!("{id}-carried"));
@@ -95,6 +101,22 @@ impl Tree {
             .borrow_mut()
             .push(motion::carried(card, tile, reduced));
         col().absolute(0., 0.)
+    }
+
+    /// Where the pointer at `point` carries the sidebar's card. The page is a view of its own over this
+    /// one, which the card would pass under: it stops at the page's edge, where the page shows what is
+    /// carried itself.
+    pub(super) fn carry_to(&self, [x, y]: [f32; 2]) -> [f32; 2] {
+        let [width, reach] = self.carry.reach.get();
+        let page = self.targets.borrow().iter().find_map(|(id, bounds, _)| {
+            let page = self.nodes.get(id)?.class(cls::SPLIT_PANES);
+            page.then(|| bounds.get()[0])
+        });
+        match page {
+            // A sidebar floating over the page leaves no room beside it.
+            Some(left) if left > width => [x.min(left - PAGE_CLEARANCE - reach), y],
+            _ => [x, y],
+        }
     }
 
     pub(super) fn drop_at(&self, kind: &str, point: [f32; 2]) {
@@ -155,6 +177,25 @@ mod tests {
         assert!(carry.let_go.get());
         carry.take_up([0., 0.]);
         assert!(!carry.let_go.get());
+    }
+
+    #[test]
+    fn a_carried_row_stops_at_the_page_and_never_passes_under_it() {
+        let mut tree = Tree::default();
+        tree.apply(Patch {
+            put: vec![item(1, json!({"class":"split-panes"}))],
+            drop: vec![],
+        });
+        let page = Live::new([260., 42., 1172., 850.]);
+        tree.targets.get_mut().push((1, page.clone(), 8.));
+        // Held 90 in, a row 244 wide reaches 154 past the pointer.
+        tree.carry.reach.set([244., 154.]);
+        assert_eq!(tree.carry_to([60., 300.]), [60., 300.]);
+        assert_eq!(tree.carry_to([240., 300.]), [100., 300.]);
+        assert_eq!(tree.carry_to([900., 500.]), [100., 500.]);
+        // With the sidebar floating, the page is under it.
+        page.set([8., 8., 1424., 884.]);
+        assert_eq!(tree.carry_to([240., 300.]), [240., 300.]);
     }
 
     #[test]

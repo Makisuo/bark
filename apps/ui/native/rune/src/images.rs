@@ -262,6 +262,21 @@ pub(super) fn prepare(item: &mut Item) {
         return;
     }
     let Some(source) = source(item) else { return };
+    leave(item, source)
+}
+
+/// What `prepare` left for the window with the part, left there still.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(super) fn waits(item: &Item) -> Option<Source> {
+    let token: u64 = item.attrs.get("picture")?.parse().ok()?;
+    let read = waiting();
+    let (_, source) = read.iter().find(|(at, _)| *at == token)?;
+    Some(source.clone())
+}
+
+/// Leaves `source` for the window with the part, as `prepare` does what it reads.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(super) fn leave(item: &mut Item, source: Source) {
     let token = NEXT.fetch_add(1, Ordering::Relaxed);
     let mut read = waiting();
     if read.len() == WAITING {

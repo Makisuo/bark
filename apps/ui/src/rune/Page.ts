@@ -45,7 +45,7 @@ export const pageRecipes = {
 		shadow: "palette",
 	},
 	"split-drop-preview": { layout: "row", justify: "center", align: "center", weight: 600 },
-	"split-drop-full": { layout: "row", justify: "center", align: "center" },
+	"split-drop-hint": { layout: "row", justify: "center", align: "center", weight: 600 },
 	"empty-page": {
 		expand: true,
 		justify: "center",
@@ -132,9 +132,8 @@ export const dressPage = ({ tag, has, inside, ink }: Part, attrs: Attributes) =>
 		Object.assign(attrs, { pin: numberRow("pin", [0, 0, 0, 0]), fit: "cover", radius: "10" })
 	if (tag === "text" && inside("split-drop-card"))
 		Object.assign(attrs, { "margin-left": "18", "margin-right": "18" })
-	if (has("split-drop-full")) attrs.pin = numberRow("pin", [0, 0, 0, 0])
 	// A pill round one line of the 13 point face at the root's 1.3, padded by 8 and 14.
-	if (tag === "text" && (inside("split-drop-full") || inside("split-drop-preview")))
+	if (tag === "text" && (inside("split-drop-hint") || inside("split-drop-preview")))
 		Object.assign(attrs, {
 			fill: "ink-palette",
 			color: "ink-text",

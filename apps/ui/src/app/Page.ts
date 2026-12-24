@@ -3,7 +3,15 @@
  * over it, so this shows only where they leave room. That is the window's themed backdrop, a blank page
  * with no tab, the dividers and ring of a split, and a tab's page that could not load or is waking.
  */
-import { BrowserState, type SidePanel, shortcutOf, splitOf, TabId } from "@bark/protocol"
+import {
+	BrowserState,
+	hasOverlay,
+	roomForDrop,
+	type SidePanel,
+	shortcutOf,
+	splitOf,
+	TabId,
+} from "@bark/protocol"
 import { isMac, shortcutKeys } from "../keys.ts"
 import { problemText } from "../page-problem.ts"
 import { EmptyStartPage, SidePanelFrame, SplitPagePanes } from "../tessera/chrome-page.ts"
@@ -33,16 +41,24 @@ export const EmptyPage = (h: H, browser: BrowserState) => {
 /**
  * The page's place, laid out as the shell lays the tabs over it (`paneSpans`): the active tab, or its
  * split's panes, side by side or stacked top to bottom, with resize dividers and problem/waking overlays.
+ * While a tab dragged over a split would open a pane in it, the panes make room for it here as the shell's do.
  */
 export const PagePanes = (h: H, browser: BrowserState) => {
 	const split = splitOf(browser.splits, browser.activeTabId)
 	const shown = split?.tabs ?? (browser.activeTabId === null ? [] : [browser.activeTabId])
 	if (shown.length === 0) return null
+	const room =
+		split !== undefined && hasOverlay(browser, "SplitDrop")
+			? roomForDrop(split, browser.overlay.tab, browser.overlay.target)
+			: undefined
+	const sizes = room?.sizes ?? split?.sizes
+	const places: ReadonlyArray<TabId | null> =
+		room === undefined ? shown : [...shown.slice(0, room.index), null, ...shown.slice(room.index)]
 	return h
 		.extension(SplitPagePanes, {
 			orientation: split?.orientation ?? "Horizontal",
 			isSplit: split !== undefined,
-			panes: shown.map((id, index) => {
+			panes: places.map((id, index) => {
 				const tab = browser.tabs.find((each) => each.id === id)
 				const content =
 					tab === undefined
@@ -53,8 +69,8 @@ export const PagePanes = (h: H, browser: BrowserState) => {
 								? ({ _tag: "Waking", snapshot: tab.snapshot } as const)
 								: ({ _tag: "None" } as const)
 				return {
-					id,
-					grow: split === undefined ? undefined : (split.sizes[index] ?? 1) * split.sizes.length,
+					id: id ?? "drop",
+					grow: sizes === undefined ? undefined : (sizes[index] ?? 1) * sizes.length,
 					focused: split !== undefined && id === browser.activeTabId,
 					content,
 				}

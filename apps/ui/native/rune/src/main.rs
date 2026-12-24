@@ -4,12 +4,16 @@ mod backdrop;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod captions;
 mod cards;
+#[cfg(any(target_os = "windows", test))]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod carry;
 mod contract;
 #[cfg(not(target_os = "macos"))]
 mod desktop;
 #[cfg(not(target_os = "macos"))]
 mod desktop_images;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod desktop_overlay;
 mod drag;
 mod dress;

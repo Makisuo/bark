@@ -47,7 +47,8 @@ use the profile name `Bark` and register as candidates for HTTP and HTTPS. A sec
 launch with a web URL delivers it to the running profile.
 
 These are unsigned development packages. There is no Windows or Linux release feed or
-automatic installer update yet. Both platforms use Chromium only and opaque overlays.
+automatic installer update yet. Both platforms use Chromium only and opaque overlays: Linux cuts each to
+its panels, and Windows only the one a dragged tab is shown in, over the page (`desktop_overlay.rs`).
 Sharing uses an application chooser on Linux and email on Windows. The desktop helpers
 and keyrings depend on the user's session. Smoke tests do not cover those interactive
 flows, the system default association or installer upgrades.

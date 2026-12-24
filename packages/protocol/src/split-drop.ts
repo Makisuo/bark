@@ -126,6 +126,30 @@ export const sizesWithPane = (sizes: ReadonlyArray<number>, index: number): Arra
 }
 
 /**
+ * How the page is laid out while a tab dragged over it would open a pane: the shares with the new pane's
+ * among them, at `index`, which stays empty until the drop. `undefined` when nothing makes room: the tab
+ * would take a pane's place, or is one of the split's own, which already has its room.
+ */
+export const roomForDrop = (
+	split: Split | undefined,
+	dragged: TabId,
+	target: SplitDropTarget | null,
+):
+	| {
+			readonly index: number
+			readonly sizes: ReadonlyArray<number>
+			readonly orientation: SplitOrientation
+	  }
+	| undefined =>
+	target?._tag !== "Insert" || split?.tabs.includes(dragged) === true
+		? undefined
+		: {
+				index: target.index,
+				sizes: sizesWithPane(split?.sizes ?? evenSizes(1), target.index),
+				orientation: split?.orientation ?? target.orientation,
+			}
+
+/**
  * Where the drop shows itself: the empty pane the panes make room for (an insert), or the pane it would
  * take the place of (a replace).
  */
@@ -168,9 +192,9 @@ function loneTarget(scene: DropScene, x: number, y: number, current: SplitDropTa
 	const side = edges.indexOf(closest)
 	if (!scene.link && current?._tag === "Insert") {
 		const held = edges[current.index + (current.orientation === "Horizontal" ? 0 : 2)]
-		if (held !== undefined && held < 0.34 && held <= closest + 0.06) return current
+		if (held !== undefined && held < 0.38 && held <= closest + 0.06) return current
 	}
-	if (closest > (scene.link ? LINK_EDGE_BAND : 0.235)) return undefined
+	if (closest > (scene.link ? LINK_EDGE_BAND : 0.28)) return undefined
 	return insertAtSide(side)
 }
 
