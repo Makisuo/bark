@@ -345,6 +345,9 @@ final class Tab: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
       frame: NSRect(x: 0, y: 0, width: 900, height: 700), configuration: config)
     view = page
     super.init()
+    // A headless run's window is under whatever the person has open, and WebKit holds a covered page's
+    // request for the camera, and its drawing, until it is seen. Chromium is told the same (`app.rs`).
+    if headless { WebKitPrivate.setBool(page, "_setWindowOcclusionDetectionEnabled:", false) }
     // Two fingers swiped go Back and Forward, and pinched or double-tapped zoom, as in Safari.
     page.allowsBackForwardNavigationGestures = true
     page.allowsMagnification = true
