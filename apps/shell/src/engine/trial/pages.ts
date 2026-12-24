@@ -2047,17 +2047,29 @@ const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
 				`The menu over ${menu.over} had other rows than Bark knows: ${shown.join(", ")}`,
 			)
 	}
-	// A word is checked once it is typed, and a moment after, so the menu is asked for until it is.
+	// A word is checked a moment after it is typed, so the menu is asked for until it is. The Mac's spell
+	// checker may answer its first question with nothing, and Chromium keeps that answer for as long as the
+	// text is the same (`SpellCheckProvider::SatisfyRequestFromCache`): each try types a number of its own.
+	// One line, as tall as the field, so the click is on the word. The space ends the last word, as Chromium
+	// does not check one still being typed.
 	yield* over(
-		`<textarea spellcheck="true" style="${FILLED};font-size:60px"></textarea>`,
+		`<textarea spellcheck="true" style="${FILLED};font:30px/70px monospace"></textarea>`,
 		false,
 		Effect.gen(function* () {
-			yield* page.run(
-				`(()=>{document.querySelector("#bark-menu textarea").focus();return document.execCommand("insertText",false,"Wrongg ")})()`,
-			)
-			const checked = yield* menuAt(page, click, menus, true).pipe(
-				Effect.delay("200 millis"),
-				Effect.repeat({ until: (rows) => rows.includes(ADD_TO_DICTIONARY), times: 20 }),
+			let tries = 0
+			const checked = yield* Effect.suspend(() => {
+				tries++
+				return page.run(
+					`(()=>{const t=document.querySelector("#bark-menu textarea");t.focus();t.select();return document.execCommand("insertText",false,"Wrongg ${tries} ")})()`,
+				)
+			}).pipe(
+				Effect.andThen(
+					menuAt(page, click, menus, true).pipe(
+						Effect.delay("200 millis"),
+						Effect.repeat({ until: (rows) => rows.includes(ADD_TO_DICTIONARY), times: 9 }),
+					),
+				),
+				Effect.repeat({ until: (rows) => rows.includes(ADD_TO_DICTIONARY), times: 4 }),
 			)
 			const at = checked.indexOf(ADD_TO_DICTIONARY)
 			const [suggested] = checked
@@ -2065,14 +2077,16 @@ const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
 				return yield* Effect.die(
 					`The menu over a misspelled word had other rows than Bark knows: ${checked.join(", ")}`,
 				)
+			console.log(`Chromium marked a misspelled word, typed ${tries} time(s)`)
 			yield* menuAt(page, click, menus, true, suggested)
+			const corrected = `${suggested} ${tries} `
 			const written = yield* page
 				.run(`document.querySelector("#bark-menu textarea").value`)
 				.pipe(
 					Effect.delay("50 millis"),
-					Effect.repeat({ until: (value) => value === `${suggested} `, times: 100 }),
+					Effect.repeat({ until: (value) => value === corrected, times: 100 }),
 				)
-			if (written !== `${suggested} `)
+			if (written !== corrected)
 				return yield* Effect.die(`The word suggested was not written: ${String(written)}`)
 		}),
 	)
