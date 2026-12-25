@@ -14,7 +14,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Schema } from "effect"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { DEFAULT_FEED_URL, offeredUpdate, releasesFeed, UpdateFeed, zipUrlOf } from "../apps/shell/src/updates.ts"
+import { DEFAULT_FEED_URL, offeredUpdate, releasesFeed, UpdateFeed, zipUrlOf } from "../src/updates.ts"
 
 const REPO = "Makisuo/bark-releases"
 
@@ -22,7 +22,7 @@ const REPO = "Makisuo/bark-releases"
 const step = () => {
 	// Run below, not asserted on.
 	// oxlint-disable-next-line test-slop/no-source-text-assertions
-	const workflow = readFileSync(join(import.meta.dirname, "../.github/workflows/release.yaml"), "utf8")
+	const workflow = readFileSync(join(import.meta.dirname, "../../../.github/workflows/release.yaml"), "utf8")
 	const found = /- name: Name the patches in the feed\n[\s\S]*?run: \|\n((?: {18}.*\n|\n)+)/.exec(workflow)
 	if (found?.[1] === undefined) throw new Error("release.yaml has no step where this test looks")
 	return found[1].replaceAll(/^ {18}/gm, "")
