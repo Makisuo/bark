@@ -605,9 +605,21 @@ pub(crate) fn captured(id: i64) {
 
 pub(crate) fn take_picture(id: i64, pending: Rc<Pending>, max_width: Option<f64>) {
     // The next picture is taken once this one is answered, or let go unanswered.
-    let done = Rc::new(Then::new(move || captured(id)));
+    let done = Rc::new(Then::new(move || {
+        // SAFETY: plain values, on the main thread, where Chromium answers.
+        #[cfg(target_os = "macos")]
+        unsafe {
+            crate::macos::bark_chromium_picture(id, true)
+        };
+        captured(id)
+    }));
     let shot = move |id: i64, params: Value, pending: Rc<Pending>| {
         let done = done.clone();
+        // SAFETY: plain values, on the main thread, where Chromium answers.
+        #[cfg(target_os = "macos")]
+        unsafe {
+            crate::macos::bark_chromium_picture(id, false)
+        };
         devtools(
             id,
             "Page.captureScreenshot",
