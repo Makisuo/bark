@@ -326,7 +326,7 @@ export const serveControl = Effect.gen(function* () {
 			if (tab === null) return yield* fail("NoSuchTab", "No tab is open")
 			const contents = contentsOf(tab)
 			if (contents === undefined) return yield* fail("NoSuchTab", `No tab ${tab}`)
-			if (!OUTSIDE_THE_PAGE.has(request)) yield* guardSite(contents.url())
+			if (!OUTSIDE_THE_PAGE.has(request)) yield* guardPage(() => contentsOf(tab)?.url() ?? "")
 			return yield* drive(tab)
 		})
 
@@ -467,16 +467,37 @@ export const serveControl = Effect.gen(function* () {
 			}),
 		)
 
-	/** Asks the user first when the page is on a site where agents always ask (`sites.ts`). */
-	const guardSite = Effect.fnUntraced(function* (url: string) {
-		const host = sensitiveHost(url, readAgentSites(yield* storage.read(sitesFile)))
-		if (host === null) return
-		yield* ask(
-			`site:${host}`,
-			`Let an agent use ${host}?`,
-			`${host} is a site where agents ask first: banking, payments, passwords or account security. The list is in agent-sites.json in the profile.`,
+	/**
+	 * Asks the user first when a page is on a site where agents always ask (`sites.ts`). `urlOf` gives the
+	 * page's address as it is now: it fails when the page went to another such site while the user read the
+	 * question, as they were not asked about that one.
+	 */
+	const guardPage = Effect.fnUntraced(function* (urlOf: () => string) {
+		const sites = readAgentSites(yield* storage.read(sitesFile))
+		const hostNow = () => sensitiveHost(urlOf(), sites)
+		if (hostNow() === null) return
+		yield* askLock.withPermit(
+			Effect.gen(function* () {
+				const host = hostNow()
+				if (host === null) return
+				yield* askNow(
+					`site:${host}`,
+					`Let an agent use ${host}?`,
+					`${host} is a site where agents ask first: banking, payments, passwords or account security. The list is in agent-sites.json in the profile.`,
+					true,
+				)
+				const reached = hostNow()
+				if (reached !== null && reached !== host)
+					return yield* fail(
+						"NotAvailable",
+						"The tab went to another site during approval. Try again.",
+					)
+			}),
 		)
 	})
+
+	/** `guardPage` for an address that stays as it is, such as one to open. */
+	const guardSite = (url: string) => guardPage(() => url)
 
 	/** Asks first when the ref is inside a frame of a sensitive site, such as a payment form's iframe. */
 	const guardRef = (tab: TabId, ref: string) =>
@@ -693,7 +714,7 @@ export const serveControl = Effect.gen(function* () {
 				yield* outsidePrivate
 				const targetProfile = browser.state().activeProfileId
 				// Most actions act on the active tab, so its site is asked about as a tab request's is.
-				yield* guardSite(activeUrl())
+				yield* guardPage(activeUrl)
 				yield* samePublicProfile(targetProfile)
 				if (!actionAvailable(id, browser.agentState()))
 					return yield* fail("NotAvailable", `${id} cannot run now`)
