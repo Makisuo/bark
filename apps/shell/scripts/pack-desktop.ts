@@ -79,6 +79,9 @@ try {
 				"/DVersion=" + version,
 				"/DArch=" + process.arch,
 				"/DPayload=" + app,
+				...(process.env.BARK_INSTALLER_COMPRESSION
+					? ["/DCompression=" + process.env.BARK_INSTALLER_COMPRESSION]
+					: []),
 				join(native, "bark.iss"),
 			],
 			{ stdio: "inherit" },

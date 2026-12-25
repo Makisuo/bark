@@ -154,6 +154,9 @@ jobs:
               run: bun apps/shell/scripts/pack-desktop.ts
             - name: Package Windows application
               if: runner.os == 'Windows'
+              env:
+                  # The installer is built to see that it builds: a smaller one takes minutes more.
+                  BARK_INSTALLER_COMPRESSION: lzma2/fast
               run: |
                   $env:ISCC = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
                   bun apps/shell/scripts/pack-desktop.ts

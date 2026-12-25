@@ -1,4 +1,9 @@
 ; Register Bark as a candidate. Windows owns the user's choice of default apps.
+; /DCompression picks another, as CI does for an installer nobody downloads.
+#ifndef Compression
+#define Compression "lzma2"
+#endif
+
 [Setup]
 AppId=org.barkbrowser.Bark
 AppName=Bark
@@ -7,7 +12,7 @@ DefaultDirName={localappdata}\Programs\Bark
 PrivilegesRequired=lowest
 ChangesAssociations=yes
 OutputBaseFilename=Bark-{#Version}-{#Arch}
-Compression=lzma2
+Compression={#Compression}
 SolidCompression=yes
 UninstallDisplayIcon={app}\Bark.exe
 
