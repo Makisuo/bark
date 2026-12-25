@@ -461,16 +461,19 @@ export class ContentBlocking extends Context.Service<ContentBlocking>()("bark/Co
 						return
 					}
 					const { [id]: _forgotten, ...fetched } = settings.fetched
-					yield* keep({
+					// Its rules go from the pages, and Settings shows it off, at once: neither waits for the disk.
+					copies.delete(id)
+					settings = {
 						...settings,
 						lists: settings.lists.filter((each) => each !== id),
 						fetched,
 						failed: (settings.failed ?? []).filter((each) => each !== id),
-					})
-					copies.delete(id)
-					yield* storage.remove(listFile(id))
+					}
 					remerge()
 					apply()
+					yield* keep(settings)
+					// Turned on again meanwhile: the file is the new download's.
+					if (!settings.lists.includes(id)) yield* storage.remove(listFile(id))
 				}),
 			/** Downloads every list that is on again. */
 			update: Effect.suspend(() => download(settings.lists)),
