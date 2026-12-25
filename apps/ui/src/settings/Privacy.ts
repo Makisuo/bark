@@ -1,7 +1,8 @@
 /**
  * Settings ▸ Privacy: Bark's own blocking of ads and trackers and the lists it downloads, usage data, and Clear
  * Browsing Data. What to clear is this page's own choice, kept while another section shows and from one opening
- * to the next; a Clear asked to confirm is put back as the sheet opens or takes Escape (`signals.ts`).
+ * to the next; a Clear asked to confirm is put back as the sheet opens, takes Escape or
+ * shows another profile (`signals.ts`).
  */
 import {
 	type BlockingSubscription,
@@ -331,7 +332,8 @@ export const PrivacySettings = PrivacyDef.make({
 				// What to clear stays chosen; a Clear asked to confirm, or done, starts over.
 				OpenedSheet: () => evolve($, { clearStep: "Choosing", storageShown: 0 }),
 				ClosedSheet: () => $.model,
-				SwitchedProfile: () => $.evolve({ storageShown: 0 }),
+				// The question named the last profile's data, and Clear would forget this one's.
+				SwitchedProfile: () => evolve($, { clearStep: "Choosing", storageShown: 0 }),
 				ReceivedExtensions: () => $.model,
 				PressedEscape: ({ page }) =>
 					page === "Privacy" ? evolve($, { clearStep: "Choosing" }) : $.model,
