@@ -8,26 +8,48 @@
 import { type Duration, Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { TestHost } from "@effect/ui/testing"
-import { volatileProfiles } from "../../../shell/src/engine/portable/test-browser.ts"
+import { readyThrough, volatileProfiles } from "../../../shell/src/engine/portable/test-browser.ts"
 import { Storage } from "../../../shell/src/storage.ts"
 
 /** How long, in milliseconds of real time, the disk may take over what a step asked of it. */
 const PATIENCE = 20_000
 
-/** `latency` holds each request that long in real time, as a busy machine does. */
-export const fuzzDisk = (latency?: Duration.Input) => {
+/** Keeps the fiber busy that long in real time, going to the back of the scheduler's queue at each turn. */
+const busyFor = (milliseconds: number) =>
+	Effect.suspend(() => {
+		const until = performance.now() + milliseconds
+		return Effect.whileLoop({
+			while: () => performance.now() < until,
+			body: () => Effect.yieldNow,
+			step: () => {},
+		})
+	})
+
+/**
+ * `latency` holds each request, and each profile's look for its extensions, that long in real time, as a
+ * busy disk does, and `afterAnswer` keeps the
+ * browser busy that many milliseconds before it goes on from an answer, as a busy machine does.
+ */
+export const fuzzDisk = ({
+	latency,
+	afterAnswer,
+}: {
+	readonly latency?: Duration.Input | undefined
+	readonly afterAnswer?: number | undefined
+} = {}) => {
 	let asked = 0
 	let answered = 0
 	/** How many requests there were when `landed` last looked. */
 	let seen = 0
+	const held = <A>(request: Effect.Effect<A>): Effect.Effect<A> =>
+		latency === undefined ? request : Effect.andThen(TestClock.withLive(Effect.sleep(latency)), request)
 	const counted = <A>(request: Effect.Effect<A>): Effect.Effect<A> =>
 		Effect.suspend(() => {
 			asked++
-			return (
-				latency === undefined
-					? request
-					: Effect.andThen(TestClock.withLive(Effect.sleep(latency)), request)
-			).pipe(Effect.ensuring(Effect.sync(() => void answered++)))
+			return held(request).pipe(
+				Effect.ensuring(Effect.sync(() => void answered++)),
+				Effect.tap(() => (afterAnswer === undefined ? Effect.void : busyFor(afterAnswer))),
+			)
 		})
 	return {
 		storage: Layer.effect(
@@ -48,6 +70,11 @@ export const fuzzDisk = (latency?: Duration.Input) => {
 				}),
 			),
 		).pipe(Layer.provide(volatileProfiles)),
+		/**
+		 * The engine, whose sessions look for a profile's extensions on the real disk (`Session.ready`) with
+		 * file access of their own, not through `Storage`. A new profile saves which it pins only after that.
+		 */
+		engine: readyThrough(held),
 		/** How many requests the browser has made. */
 		asked: () => asked,
 		/**

@@ -150,11 +150,13 @@ export const runModel = (
 	options: {
 		/** How long, in real time, each request to the disk takes (`fuzzDisk`). */
 		readonly diskLatency?: Duration.Input
+		/** How long, in milliseconds of real time, the browser takes to go on from each answer (`fuzzDisk`). */
+		readonly afterAnswer?: number
 		/** Told the browser's state and the test's clock after each step, as the checks see them. */
 		readonly onStep?: (state: BrowserState, now: number) => void
 	} = {},
 ) => {
-	const disk = fuzzDisk(options.diskLatency)
+	const disk = fuzzDisk({ latency: options.diskLatency, afterAnswer: options.afterAnswer })
 	/** What the browser logged at Error level or worse, which no run should. */
 	const errors: Array<string> = []
 	const logger = Logger.make(({ logLevel, message, cause }) => {
@@ -989,7 +991,10 @@ export const runModel = (
 				commandLineTool: Layer.succeed(CommandLineTool, {
 					install: () => Effect.succeed({ linked: true, path: "/usr/local/bin/bark" }),
 				}),
-			}).pipe(Layer.provideMerge(Logger.layer([logger], { mergeWithExisting: false }))),
+			}).pipe(
+				Layer.provide(disk.engine),
+				Layer.provideMerge(Logger.layer([logger], { mergeWithExisting: false })),
+			),
 		},
 	)
 }
