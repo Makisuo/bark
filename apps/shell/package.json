@@ -1,6 +1,6 @@
 {
 	"name": "@bark/shell",
-	"version": "0.2.8",
+	"version": "0.2.9",
 	"private": true,
 	"description": "Bark's browser shell, drawn by Rune on macOS",
 	"license": "MIT",
@@ -37,6 +37,6 @@
 		"three": "0.170.0",
 		"vitest": "^5.1.1"
 	},
-	"beta": false,
+	"beta": true,
 	"productName": "Bark"
 }
