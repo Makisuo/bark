@@ -14,7 +14,6 @@ import {
 	stepUpdate,
 	type UpdateEvent,
 	UpdateFeed,
-	withPatches,
 	worthPatching,
 	updatedCardOf,
 	updatedCardUrl,
@@ -292,24 +291,6 @@ describe("a release's patches", () => {
 		expect(worthPatching(12_000_000, 287_000_000)).toBe(true)
 		expect(worthPatching(150_000_000, 287_000_000)).toBe(false)
 		expect(worthPatching(300_000_000, 900_000_000)).toBe(false)
-	})
-
-	it("go beside what Squirrel and older Barks read, which stays as it was", () => {
-		const url = zipUrlOf("Makisuo/bark-releases", "0.1.3")
-		const feed = releasesFeed("0.1.3", url, new Date("2026-12-03T10:00:00Z"), "Faster tabs")
-		const patch = { from: "0.1.2", url: "https://example.com/a.patch", size: 12, sha256: "a".repeat(64) }
-		const written = JSON.parse(withPatches(JSON.stringify(feed), [patch]))
-		expect(written).toEqual({
-			...feed,
-			releases: feed.releases.map((each) => ({ ...each, patches: [patch] })),
-		})
-		expect(
-			offeredUpdate(Schema.decodeUnknownSync(UpdateFeed)(written), "0.1.2", DEFAULT_FEED_URL),
-		).toEqual({
-			version: "0.1.3",
-			url,
-			patch,
-		})
 	})
 })
 

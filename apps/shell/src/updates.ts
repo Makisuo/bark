@@ -203,12 +203,9 @@ export const releasesFeed = (version: string, zipUrl: string, publishedAt: Date,
 	}
 }
 
-/** Where a release's file is on GitHub. */
-export const releaseFileUrl = (repo: string, version: string, name: string) =>
-	`https://github.com/${repo}/releases/download/v${version}/${name}`
-
 /** Where a release's zip is on GitHub. */
-export const zipUrlOf = (repo: string, version: string) => releaseFileUrl(repo, version, zipNameOf(version))
+export const zipUrlOf = (repo: string, version: string) =>
+	`https://github.com/${repo}/releases/download/v${version}/${zipNameOf(version)}`
 
 /** The release asset that patches `from` into `version`. */
 export const patchNameOf = (from: string, version: string) => `Bark-${version}-from-${from}-arm64.patch`
@@ -269,29 +266,6 @@ export const PatchOffer = Schema.Struct({
 export type PatchOffer = typeof PatchOffer.Type
 
 const decodePatches = Schema.decodeUnknownOption(Schema.Array(PatchOffer))
-
-const FeedJson = Schema.fromJsonString(
-	Schema.StructWithRest(
-		Schema.Struct({
-			currentRelease: Schema.String,
-			releases: Schema.Array(
-				Schema.StructWithRest(Schema.Struct({ version: Schema.String }), [
-					Schema.Record(Schema.String, Schema.Unknown),
-				]),
-			),
-		}),
-		[Schema.Record(Schema.String, Schema.Unknown)],
-	),
-)
-
-/** The feed `releasesFeed` wrote, as JSON, with `patches` beside its release's `updateTo` and nothing else changed. */
-export const withPatches = (json: string, patches: ReadonlyArray<PatchOffer>) => {
-	const feed = Schema.decodeSync(FeedJson)(json)
-	const releases = feed.releases.map((release) =>
-		release.version === feed.currentRelease ? { ...release, patches } : release,
-	)
-	return `${JSON.stringify({ ...feed, releases }, null, 2)}\n`
-}
 
 /** What a feed offers: the version it names, where its zip is, and a patch from the running version, if any. */
 export interface OfferedUpdate {

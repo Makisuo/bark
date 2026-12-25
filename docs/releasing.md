@@ -29,11 +29,15 @@ publishes the release with every file only once they are all there:
 | `Bark-<version>-from-<older>-arm64.patch` | what an update from `<older>` downloads instead of the zip       |
 | `SHA256SUMS`                              | every file's SHA-256                                             |
 
-The Publish job makes the patches ([Updates](updates.md#patches)) with
+The Patches job makes the patches ([Updates](updates.md#patches)) with
 `apps/shell/scripts/release-patches.ts`: from the last three releases and the last stable one, of those whose
-Bark reads patches (`BarkUpdatePatch`). It applies each one and compares the result with the release before the
-feed names it, and leaves out one over half the zip's size. If anything there fails, the release goes out
-without patches and the run has a warning.
+Bark reads patches (`BarkUpdatePatch`). It applies each one and compares the result with the release, and leaves
+out one over half the zip's size. If anything there fails or takes too long, the release goes out with the
+patches that were done, or none, and the run has a warning.
+
+That job runs the repo's code, so it has no secrets. The Publish job, which has the token, runs none: it takes
+the installer, the zip and the feed from the macOS job's own artifact, by its id, adds the patches by name and
+works out itself what the feed says of them (`scripts/release-publish.test.ts`).
 
 Deploy barkbrowser.com from `main` after each stable or beta release with `bun run deploy` in `apps/web`.
 This refreshes the archive and publishes the version page that **What’s new** opens. See [the site](site.md).
