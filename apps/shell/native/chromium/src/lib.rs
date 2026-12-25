@@ -167,6 +167,10 @@ fn schedule_pump(delay_ms: i64) {
             quicken();
         }
     }
+    // CEF asks for the mark `pump` is putting in its queue, and gets its turn right after.
+    if MARKING.with(Cell::get) {
+        return;
+    }
     let delay = delay_ms.clamp(0, PUMP_MS);
     ASKED.store(true, Ordering::Release);
     if let Some(ticket) = ASKS.ask(delay) {
@@ -369,8 +373,14 @@ fn pump() {
     // A press is said before the work that brings the page's click it begins.
     #[cfg(target_os = "linux")]
     bark_desktop::poll_presses();
-    if turn(do_message_loop_work) {
-        if NEXT_AT_ONCE {
+    let marked = NEXT_AT_ONCE && CUT_SHORT.with(Cell::get);
+    if marked && MARK.with(|mark| mark.borrow_mut().put()) {
+        put_mark();
+    }
+    let cut_short = turn(do_message_loop_work);
+    CUT_SHORT.with(|cut| cut.set(cut_short));
+    if cut_short {
+        if NEXT_AT_ONCE && !(marked && MARK.with(|mark| mark.borrow().came_back)) {
             schedule_pump(0);
         } else {
             ASKED.store(true, Ordering::Release);
@@ -390,6 +400,95 @@ fn turn(work: impl FnOnce()) -> bool {
     let start = Instant::now();
     work();
     start.elapsed() >= SLICE
+}
+
+/// A task of our own in CEF's queue, which tells whether the queue ran empty in a turn. CEF works its whole
+/// `SLICE` through while a timer is due within it, only waiting, and does not say so: with a timer every few
+/// milliseconds, turns asked for at once would hold the main thread for good, for nothing. The mark goes to
+/// the back of the queue each time it runs, so once it runs twice with nothing in between, no work was left.
+/// Work another thread posts from then on, CEF asks for itself.
+#[derive(Default)]
+struct Mark {
+    queued: bool,
+    ran: Option<Instant>,
+    came_back: bool,
+}
+
+/// How soon after itself the mark runs in an empty queue.
+const AT_ONCE: Duration = Duration::from_micros(50);
+
+impl Mark {
+    /// Begins a turn. Whether the mark is to be put in the queue: one the last turn never got to is there.
+    fn put(&mut self) -> bool {
+        self.came_back = false;
+        self.ran = None;
+        !std::mem::replace(&mut self.queued, true)
+    }
+
+    /// The mark's turn came. Whether it goes to the back of the queue again.
+    fn run(&mut self, now: Instant) -> bool {
+        self.came_back = self.ran.is_some_and(|ran| now.duration_since(ran) < AT_ONCE);
+        self.queued = !self.came_back;
+        self.ran = Some(now);
+        self.queued
+    }
+}
+
+thread_local! {
+    static MARK: RefCell<Mark> = const { RefCell::new(Mark { queued: false, ran: None, came_back: false }) };
+    /// A mark is being put in CEF's queue (`put_mark`).
+    static MARKING: Cell<bool> = const { Cell::new(false) };
+    /// Whether the last turn ran out of time.
+    static CUT_SHORT: Cell<bool> = const { Cell::new(false) };
+}
+
+wrap_task! {
+    struct MarkTask;
+
+    impl Task {
+        fn execute(&self) {
+            if MARK.with(|mark| mark.borrow_mut().run(Instant::now())) {
+                put_mark();
+            }
+        }
+    }
+}
+
+/// Puts the mark at the back of CEF's queue, in a turn of its work or right before one.
+fn put_mark() {
+    MARKING.with(|marking| marking.set(true));
+    post_task(ThreadId::UI, Some(&mut MarkTask::new()));
+    MARKING.with(|marking| marking.set(false));
+}
+
+#[cfg(test)]
+mod mark_tests {
+    use super::*;
+
+    #[test]
+    fn a_mark_that_comes_straight_back_says_the_queue_is_empty() {
+        let mut mark = Mark::default();
+        let start = Instant::now();
+        assert!(mark.put());
+        assert!(mark.run(start), "it goes round once to see what is behind it");
+        assert!(!mark.came_back);
+        assert!(!mark.run(start + AT_ONCE / 2));
+        assert!(mark.came_back);
+        // The next turn puts it in again, and knows nothing yet.
+        assert!(mark.put());
+        assert!(!mark.came_back);
+    }
+
+    #[test]
+    fn a_mark_behind_other_work_stays_in_the_queue() {
+        let mut mark = Mark::default();
+        let start = Instant::now();
+        assert!(mark.put());
+        assert!(mark.run(start));
+        assert!(mark.run(start + SLICE / 2), "work ran in between");
+        assert!(!mark.came_back);
+        assert!(!mark.put(), "it is still there from the last turn");
+    }
 }
 
 /// Whether the turn after one that ran out of time is asked for at once. Left to the next beat, a busy main

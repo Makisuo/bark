@@ -185,6 +185,9 @@ to in its own turn, or of what it leaves when a turn's 10 ms run out (`browser_m
   window's events and the main queue's other work. On Linux and Windows, whose loops can take it before the
   window's events, it comes at the heartbeat's pace. An ask for later never takes the place of one for now
   (`Asks`).
+- **Out of time with nothing left:** with a timer due within the 10 ms, CEF only waits for it, holding the
+  thread. After a turn cut short Bark puts a task of its own in CEF's queue (`Mark`): coming straight back to
+  itself, it says the queue is empty, and the next turn waits for the heartbeat.
 - **A timer:** a heartbeat does the work too while Chromium has a page. It beats 30 times a second while CEF
   asks for work or runs out of time, and slows to 4 on the Mac while it does neither, so a timer CEF did not
   mention is at most 250 ms late there. A CEF patch that asked for those too would let the heartbeat go.
