@@ -1,7 +1,8 @@
 /**
  * Bark's updates on the Mac, as Arc's, without a framework: it reads the static feed every release
  * publishes (`updates.ts`), quietly a little after launch and every few hours, downloads the zip of the
- * app it names when that is newer, and checks it as Squirrel.Mac did: the new app's code signature must
+ * app it names when that is newer, or a patch that makes the same app from this one (`update-patch.ts`) when
+ * the feed has one for this version, and checks it as Squirrel.Mac did: the new app's code signature must
  * meet the running app's designated requirement (Bark's identifier, signed by the same team's Developer
  * ID), and say the version the feed promised. The new app runs once, unseen, so macOS checks it now and not
  * as Bark restarts. Then the sidebar offers Restart to Update; ignored, the update installs when Bark quits.
@@ -21,17 +22,21 @@ import { type ChildProcess as Child, spawn } from "node:child_process"
 import { existsSync, rmSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
+import { createHash } from "node:crypto"
 import { Desktop } from "@bark/engine/desktop"
 import { updateBusy, type UpdateState } from "@bark/protocol"
 import { Data, type Duration, Effect, FiberSet, FileSystem, Layer, Schedule, Stream } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { makeTimer } from "../timers.ts"
+import { APPLY_PATCH, patchArguments } from "../update-patch.ts"
 import {
 	designatedRequirementOf,
 	feedUrlOf,
 	installProblem,
+	type OfferedUpdate,
 	offeredUpdate,
+	type PatchOffer,
 	stepUpdate,
 	UpdateFeed,
 	versionLabel,
@@ -47,6 +52,11 @@ const UP_TO_DATE_SHOWN = "6 seconds"
 const FAILURE_SHOWN = "12 seconds"
 /** The longest a feed may take to read; the download itself is not timed. */
 const FEED_TIMEOUT = "30 seconds"
+/** The longest a patch's download may go without a byte, and the longest it may take to apply. */
+const PATCH_STALLED = "30 seconds"
+const PATCH_TIMEOUT = "2 minutes"
+/** Applying a patch takes about 0.8 GB for a second or two. With less than this to spare, the zip it is. */
+const PATCH_MEMORY = 1_500_000_000
 /** Where updates are downloaded and unpacked before they install. */
 const UPDATES_DIR = join(homedir(), "Library", "Caches", "dev.bark.browser", "Updates")
 /**
@@ -252,22 +262,15 @@ export const MacUpdater = Layer.effect(
 				),
 			)
 
-		/** Downloads the update, unpacks it, and checks it is Bark, from Bark's team, at `version`. */
-		const download = (url: string, version: string) =>
+		/** Empties the folder updates are downloaded into, whatever was left there. */
+		const clearUpdates = fs
+			.remove(UPDATES_DIR, { recursive: true, force: true })
+			.pipe(Effect.andThen(fs.makeDirectory(UPDATES_DIR, { recursive: true })))
+
+		/** Downloads the update's zip and unpacks it: where the new app is. */
+		const unzipped = ({ url, version }: OfferedUpdate) =>
 			Effect.gen(function* () {
-				const requirement = designatedRequirementOf(
-					yield* run("Bark could not read its own signature", "/usr/bin/codesign", [
-						"-d",
-						"-r-",
-						app,
-					]),
-				)
-				if (requirement === undefined)
-					return yield* new UpdateFailed({
-						message: "This Bark is not signed, so it cannot update.",
-					})
-				yield* fs.remove(UPDATES_DIR, { recursive: true, force: true })
-				yield* fs.makeDirectory(UPDATES_DIR, { recursive: true })
+				yield* clearUpdates
 				const zip = join(UPDATES_DIR, "Bark.zip")
 				yield* HttpClientResponse.stream(
 					http.get(url).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk)),
@@ -275,7 +278,60 @@ export const MacUpdater = Layer.effect(
 				const unpacked = join(UPDATES_DIR, `Bark-${version}`)
 				yield* run("The update could not be unpacked", "/usr/bin/ditto", ["-x", "-k", zip, unpacked])
 				yield* fs.remove(zip)
-				const next = join(unpacked, "Bark.app")
+				return join(unpacked, "Bark.app")
+			})
+
+		/** Patches that did not work out: each is tried once, and the zip taken from then on. */
+		const spent = new Set<string>()
+		/** Downloads the patch and makes the new app of it and this one, which it only reads: where it is. */
+		const patched = (patch: PatchOffer, version: string) =>
+			Effect.gen(function* () {
+				spent.add(patch.sha256)
+				const available = desktop.memory?.()?.available
+				if (available !== undefined && available < PATCH_MEMORY)
+					return yield* new UpdateFailed({ message: "There is not enough memory to patch" })
+				yield* clearUpdates
+				const file = join(UPDATES_DIR, "Bark.patch")
+				const hash = createHash("sha256")
+				let size = 0
+				const response = yield* http
+					.get(patch.url)
+					.pipe(Effect.flatMap(HttpClientResponse.filterStatusOk), Effect.timeout(PATCH_STALLED))
+				yield* response.stream.pipe(
+					// One that stalls ends here, and is then too short.
+					Stream.timeout(PATCH_STALLED),
+					Stream.tap((bytes) => {
+						size += bytes.length
+						hash.update(bytes)
+						return size > patch.size
+							? Effect.fail(
+									new UpdateFailed({ message: "The patch is larger than it should be" }),
+								)
+							: Effect.void
+					}),
+					Stream.run(fs.sink(file)),
+				)
+				if (size !== patch.size || hash.digest("hex") !== patch.sha256)
+					return yield* new UpdateFailed({ message: "The patch did not arrive whole" })
+				const next = join(UPDATES_DIR, `Bark-${version}`, "Bark.app")
+				yield* fs.makeDirectory(dirname(next))
+				yield* run("The patch could not be applied", process.execPath, [
+					APPLY_PATCH,
+					...patchArguments({
+						installed: app,
+						patch: file,
+						app: next,
+						from: desktop.version,
+						to: version,
+					}),
+				]).pipe(Effect.timeout(PATCH_TIMEOUT))
+				yield* fs.remove(file)
+				return next
+			})
+
+		/** Fails unless the app at `next` is Bark, from Bark's team (`requirement`), at `version`. */
+		const verify = (next: string, requirement: string, version: string) =>
+			Effect.gen(function* () {
 				yield* run("The update is not signed by Bark's developer", "/usr/bin/codesign", [
 					"--verify",
 					"--deep",
@@ -296,6 +352,39 @@ export const MacUpdater = Layer.effect(
 					return yield* new UpdateFailed({
 						message: `The update says it is ${said.trim()}, not ${version}.`,
 					})
+				return next
+			})
+
+		/** Downloads the update, as a patch or whole, and checks it is Bark, from Bark's team, at its version. */
+		const download = (offered: OfferedUpdate) =>
+			Effect.gen(function* () {
+				const { patch, version } = offered
+				const requirement = designatedRequirementOf(
+					yield* run("Bark could not read its own signature", "/usr/bin/codesign", [
+						"-d",
+						"-r-",
+						app,
+					]),
+				)
+				if (requirement === undefined)
+					return yield* new UpdateFailed({
+						message: "This Bark is not signed, so it cannot update.",
+					})
+				const whole = unzipped(offered).pipe(
+					Effect.flatMap((next) => verify(next, requirement, version)),
+				)
+				// Whatever is wrong with a patch, the zip is there: nobody is told, and nobody goes without.
+				const next =
+					patch === undefined || spent.has(patch.sha256)
+						? yield* whole
+						: yield* patched(patch, version).pipe(
+								Effect.flatMap((made) => verify(made, requirement, version)),
+								Effect.catch((error) =>
+									Effect.logInfo("Downloading the whole update", error.message).pipe(
+										Effect.andThen(whole),
+									),
+								),
+							)
 				// Only after checking both the signature and the version. Older releases do not
 				// understand this flag. Their normal launch must never run from the staging folder.
 				prepared = supportsPreflight(yield* capability(next, "BarkUpdatePreflight"))
@@ -338,7 +427,7 @@ export const MacUpdater = Layer.effect(
 				const offered = offeredUpdate(read, desktop.version, url)
 				if (offered === undefined) return apply({ _tag: "NotAvailable" })
 				apply({ _tag: "Available" })
-				ready = yield* download(offered.url, offered.version)
+				ready = yield* download(offered)
 				arm()
 				apply({ _tag: "Downloaded", version: versionLabel(offered.version, beta) })
 			})

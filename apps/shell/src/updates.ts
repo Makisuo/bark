@@ -18,7 +18,7 @@ import {
 	type UpdateState,
 	WEBSITE_URL,
 } from "@bark/protocol"
-import { Match, Schema } from "effect"
+import { Match, Option, Schema } from "effect"
 
 /** Where Bark's releases are published (`.github/workflows/release.yaml`). */
 export const RELEASES_REPO = "Makisuo/bark-releases"
@@ -179,7 +179,8 @@ const zipNameOf = (version: string) => `Bark-${version}-arm64.zip`
 
 /**
  * The feed for a release, in Squirrel.Mac's JSON format: `currentRelease` and the one release it names.
- * An update downloads the whole app whatever version it runs, so older releases need no entry.
+ * The zip updates any older version, so older releases need no entry. `patches`, when there are any, are
+ * beside `updateTo`: Squirrel and the Barks from before patches read past them.
  */
 export const releasesFeed = (version: string, zipUrl: string, publishedAt: Date, notes: string) => {
 	if (!isVersion(version)) throw new Error(`Not a release version: ${version}`)
@@ -213,14 +214,39 @@ export const UpdateFeed = Schema.Struct({
 		Schema.Struct({
 			version: Schema.String,
 			updateTo: Schema.Struct({ version: Schema.String, url: Schema.String }),
+			/** Read apart (`PatchOffer`): patches this Bark cannot make sense of must not cost it the update. */
+			patches: Schema.optionalKey(Schema.Unknown),
 		}),
 	),
 })
 
-/** What a feed offers: the version it names and where its zip is. */
+/** The largest patch Bark downloads. A release offers none that is not much smaller than its zip. */
+const MAX_PATCH = 256 * 1024 * 1024
+
+/** A patch a feed offers: the one version it updates, where it is, its size in bytes and its SHA-256. */
+export const PatchOffer = Schema.Struct({
+	from: Schema.String,
+	url: Schema.String,
+	size: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_PATCH })),
+	sha256: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+})
+export type PatchOffer = typeof PatchOffer.Type
+
+const decodePatches = Schema.decodeUnknownOption(Schema.Array(PatchOffer))
+
+/** What a feed offers: the version it names, where its zip is, and a patch from the running version, if any. */
 export interface OfferedUpdate {
 	readonly version: string
 	readonly url: string
+	readonly patch?: PatchOffer
+}
+
+/** `address` as a URL to download from: over HTTPS, or from this machine when the feed is. */
+const downloadUrl = (address: string, feedUrl: string) => {
+	const url = URL.parse(address)
+	return url !== null && (url.protocol === "https:" || (isLoopback(feedUrl) && isLoopback(url.href)))
+		? url.href
+		: undefined
 }
 
 /**
@@ -236,10 +262,16 @@ export const offeredUpdate = (
 	const release = feed.releases.find((each) => each.version === feed.currentRelease)
 	if (release === undefined || !isVersion(release.updateTo.version)) return undefined
 	if (compareVersions(release.updateTo.version, running) <= 0) return undefined
-	const url = URL.parse(release.updateTo.url)
-	if (url === null || !(url.protocol === "https:" || (isLoopback(feedUrl) && isLoopback(url.href))))
-		return undefined
-	return { version: release.updateTo.version, url: url.href }
+	const url = downloadUrl(release.updateTo.url, feedUrl)
+	if (url === undefined) return undefined
+	const offer = { version: release.updateTo.version, url }
+	const patch = Option.getOrElse(decodePatches(release.patches), () => []).find(
+		({ from }) => from === running,
+	)
+	const patchUrl = patch && downloadUrl(patch.url, feedUrl)
+	return patch === undefined || patchUrl === undefined
+		? offer
+		: { ...offer, patch: { ...patch, url: patchUrl } }
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { UpdateState } from "@bark/protocol"
+import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	compareVersions,
@@ -11,6 +12,7 @@ import {
 	releasesFeed,
 	stepUpdate,
 	type UpdateEvent,
+	UpdateFeed,
 	updatedCardOf,
 	updatedCardUrl,
 	zipUrlOf,
@@ -221,6 +223,42 @@ describe("offeredUpdate", () => {
 		)
 		expect(offeredUpdate(local, "0.1.2", DEFAULT_FEED_URL)).toBeUndefined()
 		expect(offeredUpdate(plain, "0.1.2", "http://127.0.0.1:8000/RELEASES.json")).toBeUndefined()
+	})
+})
+
+describe("offeredUpdate's patch", () => {
+	const url = zipUrlOf("Makisuo/bark-releases", "0.1.3")
+	const plain = releasesFeed("0.1.3", url, new Date("2026-12-03T10:00:00Z"), "")
+	const patch = { from: "0.1.2", url: "https://example.com/a.patch", size: 12, sha256: "a".repeat(64) }
+	/** The patch offered to a Bark at 0.1.2, from the feed as it is read. */
+	const offered = (patches: unknown, feedUrl = DEFAULT_FEED_URL) =>
+		offeredUpdate(
+			Schema.decodeSync(UpdateFeed)({
+				...plain,
+				releases: plain.releases.map((release) => ({ ...release, patches })),
+			}),
+			"0.1.2",
+			feedUrl,
+		)
+
+	it("is the one from the running version", () => {
+		expect(offered([{ ...patch, from: "0.1.1" }, patch])).toEqual({ version: "0.1.3", url, patch })
+		expect(offered([{ ...patch, from: "0.1.1" }])).toEqual({ version: "0.1.3", url })
+	})
+
+	it("never costs the update when it makes no sense", () => {
+		for (const patches of [
+			null,
+			"patches",
+			[{ from: "0.1.2" }],
+			[{ ...patch, size: 0 }],
+			[{ ...patch, size: 1e12 }],
+			[{ ...patch, sha256: "../../x" }],
+			[{ ...patch, url: "http://example.com/a.patch" }],
+			[{ ...patch, url: "file:///tmp/a.patch" }],
+			[{ ...patch, url: "http://127.0.0.1:8000/a.patch" }],
+		])
+			expect(offered(patches)).toEqual({ version: "0.1.3", url })
 	})
 })
 
