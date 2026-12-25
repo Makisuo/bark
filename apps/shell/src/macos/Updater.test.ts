@@ -12,6 +12,8 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { zstdFrame } from "../fixtures/zstd-frame.ts"
+import { applyPatch, makePatch } from "../update-patch.ts"
 import { INSTALL_SCRIPT, supportsPreflight } from "./Updater.ts"
 
 it("preflights both known update formats and falls back for unknown builds", () => {
@@ -191,6 +193,43 @@ describe.runIf(process.platform === "darwin")("the update's installer", () => {
 			expect(ran.stdout.trim()).toBe("closed")
 			expect(ran.status).toBe(0)
 		}, 60_000)
+	})
+
+	// Bark is often installed from a disk image a browser downloaded, which marks every file it holds. An
+	// update's zip has no such mark, and with one macOS would ask about the new app, or run it from elsewhere.
+	it("patches a quarantined app into one that is not, and leaves a locked one to the zip", async () => {
+		const root = mkdtempSync(join(tmpdir(), "bark-update-"))
+		const installed = join(root, "old", "Bark.app")
+		const released = join(root, "new", "Bark.app")
+		const same = join(installed, "Contents", "same")
+		try {
+			for (const app of [installed, released]) {
+				mkdirSync(join(app, "Contents"), { recursive: true })
+				writeFileSync(join(app, "Contents", "same"), "the same in both")
+				writeFileSync(join(app, "Contents", "path"), app)
+			}
+			const patch = join(root, "Bark.patch")
+			const versions = { from: "1.0.0", to: "1.0.1" }
+			writeFileSync(patch, await makePatch({ installed, app: released, ...versions }, zstdFrame))
+			for (const path of [installed, same, join(installed, "Contents", "path")])
+				execFileSync("/usr/bin/xattr", ["-w", "com.apple.quarantine", "0081;0;Safari;", path])
+			const app = join(root, "Bark.app")
+			await applyPatch({ installed, patch, app, ...versions })
+			expect(execFileSync("/usr/bin/xattr", ["-r", app], { encoding: "utf8" })).not.toContain(
+				"quarantine",
+			)
+			expect(readFileSync(join(app, "Contents", "path"), "utf8")).toBe(released)
+
+			execFileSync("/usr/bin/chflags", ["uchg", same])
+			const again = join(root, "again.app")
+			await expect(applyPatch({ installed, patch, app: again, ...versions })).rejects.toThrow(
+				"locked files",
+			)
+			expect(existsSync(again)).toBe(false)
+		} finally {
+			execFileSync("/usr/bin/chflags", ["nouchg", same])
+			rmSync(root, { recursive: true, force: true })
+		}
 	})
 
 	it("opens Bark again when a restart cannot install", reopenOptions, () => {
