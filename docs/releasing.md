@@ -37,7 +37,8 @@ patches that were done, or none, and the run has a warning.
 
 That job runs the repo's code, so it has no secrets. The Publish job, which has the token, runs none: it takes
 the installer, the zip and the feed from the macOS job's own artifact, by its id, adds the patches by name and
-works out itself what the feed says of them (`apps/shell/scripts/release-publish.test.ts`).
+works out itself what the feed says of them. `apps/shell/scripts/release-patches.test.ts` and
+`release-publish.test.ts` run the steps of both, taken from the workflow file.
 
 Deploy barkbrowser.com from `main` after each stable or beta release with `bun run deploy` in `apps/web`.
 This refreshes the archive and publishes the version page that **What’s new** opens. See [the site](site.md).

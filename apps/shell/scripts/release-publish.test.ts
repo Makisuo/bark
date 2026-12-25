@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
 	existsSync,
@@ -14,22 +14,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Schema } from "effect"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { publishSteps } from "./release-steps.ts"
 import { DEFAULT_FEED_URL, offeredUpdate, releasesFeed, UpdateFeed, zipUrlOf } from "../src/updates.ts"
 
 const REPO = "Makisuo/bark-releases"
-
-/** What the Release workflow's Publish job runs to put the patches in a release, as it is. */
-const step = () => {
-	// Run below, not asserted on.
-	// oxlint-disable-next-line test-slop/no-source-text-assertions
-	const workflow = readFileSync(
-		join(import.meta.dirname, "../../../.github/workflows/release.yaml"),
-		"utf8",
-	)
-	const found = /- name: Name the patches in the feed\n[\s\S]*?run: \|\n((?: {18}.*\n|\n)+)/.exec(workflow)
-	if (found?.[1] === undefined) throw new Error("release.yaml has no step where this test looks")
-	return found[1].replaceAll(/^ {18}/gm, "")
-}
 
 let folder: string
 const release = () => join(folder, "release")
@@ -51,21 +39,28 @@ beforeEach(() => {
 afterEach(() => rmSync(folder, { recursive: true, force: true }))
 
 const publish = () => {
-	const env = { VERSION: "0.3.1", TAG: "v0.3.1", RELEASES_REPO: REPO, RUNNER_TEMP: join(folder, "temp") }
-	const ran = spawnSync("bash", ["-e", "-c", step()], {
-		cwd: folder,
-		env: { ...process.env, ...env },
-		encoding: "utf8",
+	publishSteps(folder, {
+		VERSION: "0.3.1",
+		TAG: "v0.3.1",
+		RELEASES_REPO: REPO,
+		RUNNER_TEMP: join(folder, "temp"),
 	})
-	expect(ran.stderr).toBe("")
-	expect(ran.status).toBe(0)
 	const json = readFileSync(join(release(), "RELEASES.json"), "utf8")
-	return {
-		files: readdirSync(release()).sort(),
-		feed: Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))(json),
-	}
+	// The sums are of what is there, each file of it.
+	execFileSync("sha256sum", ["-c", "SHA256SUMS"], { cwd: release() })
+	const summed = readFileSync(join(release(), "SHA256SUMS"), "utf8").match(/[^ \n]+$/gm)
+	const files = readdirSync(release()).sort()
+	expect([...(summed ?? []), "SHA256SUMS"].sort()).toEqual(files)
+	expect(readFileSync(join(release(), "Bark-mac-arm64.dmg"), "utf8")).toBe("the installer")
+	return { files, feed: Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))(json) }
 }
-const built = ["Bark-0.3.1-arm64.dmg", "Bark-0.3.1-arm64.zip", "RELEASES.json"]
+const built = [
+	"Bark-0.3.1-arm64.dmg",
+	"Bark-0.3.1-arm64.zip",
+	"Bark-mac-arm64.dmg",
+	"RELEASES.json",
+	"SHA256SUMS",
+]
 
 describe("the patches in a release", () => {
 	it("are in the feed as Bark reads it, beside all that was there", () => {
@@ -92,7 +87,13 @@ describe("the patches in a release", () => {
 	it("leave the release as it was when there are none", () => {
 		expect(publish()).toEqual({ files: built, feed })
 		rmSync(patches(), { recursive: true })
+		rmSync(join(release(), "SHA256SUMS"))
 		expect(publish()).toEqual({ files: built, feed })
+	})
+
+	it("are not looked at without the build they are for", () => {
+		rmSync(join(release(), "Bark-0.3.1-arm64.zip"))
+		expect(publish).toThrow("Bark-0.3.1-arm64.zip is missing")
 	})
 
 	it("can be nothing but patches, whatever the job that made them left", () => {
