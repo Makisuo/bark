@@ -541,8 +541,16 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 			`innerWidth > 0 && innerWidth < ${full}`,
 		)
 		browser.runUserAction("OpenDevTools", "Ui")
+		// Pictures of the page as the panel closes, one after another, as a tab's is after each load. Chromium
+		// puts the page back at the size it had when a picture was asked for, which was the narrow one.
+		yield* inspected.snapshot(320).pipe(
+			Effect.repeat({ until: () => !inspected.isDevToolsOpen() }),
+			Effect.timeout("10 seconds"),
+			Effect.tapError(() =>
+				Effect.sync(() => console.error("Timed out waiting for the tab to release its inspector")),
+			),
+		)
 		yield* inPage("Developer Tools to close", inspected, `innerWidth === ${full}`)
-		yield* until("the tab to release its inspector", () => !inspected.isDevToolsOpen())
 		browser.run(ShellCommand.cases.CloseTab.make({ id }))
 		yield* settled
 		yield* unmoved
