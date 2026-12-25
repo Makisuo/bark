@@ -206,8 +206,6 @@ const verifyApp = (root: string, contents: Contents) => {
 	if (modeOf(root) !== contents.mode || found.length !== contents.entries.length)
 		throw new PatchInvalid("The patched app is not the one the patch lists")
 	const wanted = new Map(contents.entries.map((entry) => [entry.path, entry]))
-	// The system's own: Node's, in place of following a link, tidies `..` out of where it points.
-	const real = realpathSync.native(root) + sep
 	for (const entry of found) {
 		const want = wanted.get(entry.path)
 		const same =
@@ -220,10 +218,19 @@ const verifyApp = (root: string, contents: Contents) => {
 						want.size === entry.size &&
 						want.sha256 === entry.sha256
 		if (!same) throw new PatchInvalid(`${entry.path} is not what the patch lists`)
-		// A link through another may leave the app though neither says so.
-		if (entry._tag === "Link" && !realpathSync.native(join(root, entry.path)).startsWith(real))
-			throw new PatchInvalid(`${entry.path} points outside the app`)
 	}
+}
+
+/**
+ * Fails if a link in the app at `root` leads out of it: one through another may, though neither says so. For
+ * before anything goes through the app that could follow one.
+ */
+const checkLinks = (root: string, { entries }: Contents) => {
+	// The system's own: Node's, in place of following a link, tidies `..` out of where it points.
+	const real = realpathSync.native(root) + sep
+	for (const { _tag, path } of entries)
+		if (_tag === "Link" && !realpathSync.native(join(root, path)).startsWith(real))
+			throw new PatchInvalid(`${path} points outside the app`)
 }
 
 /** The installed app's file a patch needs, as large as a patch may make one at most. */
@@ -288,10 +295,10 @@ const checkUnlocked = (installed: string) => {
 		throw new PatchInvalid("The installed app has locked files")
 }
 
-/** Takes off what a clone keeps and a download has not, above all the quarantine flag. */
+/** Takes off what a clone keeps and a download has not, above all the quarantine flag. Follows no link (`-s`). */
 const clearAttributes = (app: string) => {
 	if (process.platform !== "darwin") return
-	if (spawnSync("/usr/bin/xattr", ["-cr", app], { stdio: "ignore" }).status !== 0)
+	if (spawnSync("/usr/bin/xattr", ["-crs", app], { stdio: "ignore" }).status !== 0)
 		throw new PatchInvalid("The patched app's attributes could not be cleared")
 }
 
@@ -340,6 +347,7 @@ export const applyPatch = async ({ installed, patch, app, from, to }: PatchJob) 
 				entry.size,
 			)
 	}
+	checkLinks(app, contents)
 	clearAttributes(app)
 	for (const entry of contents.entries)
 		if (entry._tag !== "Link") chmodSync(join(app, entry.path), entry.mode)

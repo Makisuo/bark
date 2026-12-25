@@ -8,6 +8,7 @@ import { Desktop, type DesktopDefinition, type SystemMemory } from "@bark/engine
 import { Effect, Layer, Logger, Schedule } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import { TestClock } from "effect/testing"
 import { execFileSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import {
@@ -18,6 +19,7 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs"
 import { createServer } from "node:http"
@@ -62,13 +64,18 @@ const unsigned = await makePatch(
 	zstdFrame,
 )
 
-/** What the server gives for the patch, and how much of it before it drops the connection. */
+/** What the server gives for the patch, and how much of it before it drops the connection, or goes quiet. */
 interface Served {
 	readonly bytes: Uint8Array
 	readonly cut?: number
+	readonly quiet?: boolean
 }
 let served: Served
 let zipThere: boolean
+/** Whether the updater let go of a server that went quiet. */
+let hungUp: boolean
+/** Where a patching process that never ends writes its id, for one that should not. */
+let endless: string | undefined
 /** The feed's, which may be anything. */
 type Patches = ReadonlyArray<Partial<PatchOffer>> | string | undefined
 let patches: Patches
@@ -84,9 +91,13 @@ const server = createServer((request, response) => {
 			JSON.stringify({ currentRelease: "1.0.1", releases: [{ version: "1.0.1", updateTo, patches }] }),
 		)
 	} else if (path === "/Bark.patch") {
-		response.setHeader("content-length", served.bytes.length)
-		if (served.cut === undefined) response.end(served.bytes)
-		else response.write(served.bytes.subarray(0, served.cut), () => response.destroy())
+		const { bytes, cut, quiet = false } = served
+		if (quiet) response.on("close", () => (hungUp = true))
+		// Not even an answer.
+		if (quiet && cut === undefined) return
+		response.setHeader("content-length", bytes.length)
+		if (cut === undefined) response.end(bytes)
+		else response.write(bytes.subarray(0, cut), () => quiet || response.destroy())
 	} else if (path === "/Bark.zip" && zipThere) response.end(readFileSync(zip))
 	else response.writeHead(404).end()
 })
@@ -130,6 +141,8 @@ const standIns = Layer.effect(
 				return real.spawn(
 					args[1] === "CFBundleShortVersionString" ? shell('cat "$1"', last) : shell("exit 1"),
 				)
+			if (endless !== undefined)
+				return real.spawn(shell('echo $$ > "$1.new" && mv "$1.new" "$1" && exec sleep 600', endless))
 			// The shell starts itself to patch; here it is Node, given what `macos/main.ts` does then.
 			const patching = `import { applyPatchCommand } from ${JSON.stringify(join(import.meta.dirname, "../update-patch.ts"))}
 await applyPatchCommand(process.argv.slice(2))`
@@ -140,9 +153,20 @@ await applyPatchCommand(process.argv.slice(2))`
 	}),
 ).pipe(Layer.provide(NodeServices.layer))
 
-/** Checks for updates as the person does, `checks` times, in a Bark at `version`: how the last one ended. */
-const update = (options: { version?: string; memory?: SystemMemory; checks?: number } = {}) => {
-	const { version = "1.0.0", memory, checks = 1 } = options
+const live = <A, E, R>(effect: Effect.Effect<A, E, R>) => TestClock.withLive(effect)
+/**
+ * Checks for updates as the person does, `checks` times, in a Bark at `version`: how the last one ended. The
+ * time stands still, but for what `meanwhile` does with it.
+ */
+const update = (
+	options: {
+		version?: string
+		memory?: SystemMemory
+		checks?: number
+		meanwhile?: Effect.Effect<void>
+	} = {},
+) => {
+	const { version = "1.0.0", memory, checks = 1, meanwhile = Effect.void } = options
 	const app = join(root, "Applications", "Bark.app")
 	// SAFETY: all of the desktop the updater asks for here; anything else it asked would fail the test.
 	const desktop = Layer.succeed(Desktop, {
@@ -157,11 +181,13 @@ const update = (options: { version?: string; memory?: SystemMemory; checks?: num
 		const updater = yield* Updater
 		for (let check = 0; check < checks; check++) {
 			updater.check()
+			yield* meanwhile
 			yield* Effect.sync(() => updater.state().status._tag).pipe(
 				Effect.repeat({
 					schedule: Schedule.spaced("10 millis"),
 					until: (tag) => tag === "Ready" || tag === "Failed" || tag === "UpToDate",
 				}),
+				live,
 			)
 		}
 		return updater.state().status
@@ -173,6 +199,7 @@ const update = (options: { version?: string; memory?: SystemMemory; checks?: num
 				Layer.provideMerge(
 					Logger.layer([Logger.make(({ message }) => void (logged += String(message)))]),
 				),
+				Layer.provideMerge(TestClock.layer()),
 			),
 		),
 		Effect.scoped,
@@ -203,6 +230,8 @@ beforeEach(() => {
 	requests = []
 	logged = ""
 	served = { bytes: good }
+	hungUp = false
+	endless = undefined
 	zipThere = true
 	patches = [offer(good)]
 })
@@ -228,6 +257,62 @@ describe("an update with a patch", () => {
 		expectReleased(await update({ memory: { total: 8e9, available: 5e8 } }))
 		expect(downloads()).toEqual(["/Bark.zip"])
 		expect(logged).toContain("not enough memory")
+	})
+})
+
+/** Waits, in real time, for something outside the updater. */
+const until = (there: () => boolean) =>
+	live(Effect.sync(there).pipe(Effect.repeat({ schedule: Schedule.spaced("5 millis"), until: Boolean })))
+/** Lets a second go by, again and again, until the zip is asked for: how many that took. */
+const secondsToZip = Effect.gen(function* () {
+	let seconds = 0
+	while (!requests.includes("/Bark.zip") && seconds < 600) {
+		yield* TestClock.adjust("1 second")
+		seconds += 1
+		yield* live(Effect.sleep("5 millis"))
+	}
+	return seconds
+})
+
+describe("a patch that takes too long", () => {
+	it("takes the zip when the download goes quiet for 30 seconds, and hangs up", async () => {
+		const partly = join(updates, "Bark.patch")
+		for (const [cut, started] of [
+			[200, () => existsSync(partly) && statSync(partly).size === 200],
+			[undefined, () => requests.includes("/Bark.patch")],
+		] as const) {
+			requests = []
+			hungUp = false
+			served = { bytes: good, quiet: true, ...(cut !== undefined && { cut }) }
+			let seconds = 0
+			const meanwhile = Effect.gen(function* () {
+				yield* until(started)
+				seconds = yield* secondsToZip
+				yield* until(() => hungUp)
+			})
+			expectReleased(await update({ meanwhile }))
+			expect(downloads()).toEqual(["/Bark.patch", "/Bark.zip"])
+			expect(seconds).toBeGreaterThanOrEqual(30)
+			// A busy machine may take a few of these seconds to start waiting, or to ask for the zip.
+			expect(seconds).toBeLessThan(90)
+		}
+	})
+
+	it("takes the zip when patching takes two minutes, and ends it", async () => {
+		const file = join(root, "patching")
+		endless = file
+		let seconds = 0
+		const meanwhile = Effect.gen(function* () {
+			yield* until(() => existsSync(file))
+			seconds = yield* secondsToZip
+		})
+		expectReleased(await update({ meanwhile }))
+		expect(downloads()).toEqual(["/Bark.patch", "/Bark.zip"])
+		expect(seconds).toBeGreaterThanOrEqual(120)
+		expect(seconds).toBeLessThan(180)
+		const patching = Number(readFileSync(file, "utf8"))
+		expect(patching).toBeGreaterThan(0)
+		expect(() => process.kill(patching, 0)).toThrow("ESRCH")
 	})
 })
 
