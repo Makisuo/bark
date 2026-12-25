@@ -46,7 +46,12 @@ const layer = (file: string) => {
 	if (file === "apps/shell/src/sync/host.ts") return "sync-host"
 	if (file.startsWith("apps/shell/src/macos/")) return "desktop"
 	if (/^apps\/shell\/src\/(windows|linux)\//.test(file)) return "desktop/" + file.split("/")[3]
-	if (file === "apps/shell/src/engine/portable/test-browser.ts") return "test-host"
+	// Tests' whole browser over the memory engines, and an agent connected to one.
+	if (
+		file === "apps/shell/src/engine/portable/test-browser.ts" ||
+		file === "apps/shell/src/control/test-agent.ts"
+	)
+		return "test-host"
 	if (file.startsWith("apps/shell/src/engine/trial/")) return "trial"
 	if (file.startsWith("apps/shell/src/content/")) return "content"
 	if (file.startsWith("apps/shell/src/engine/")) {
@@ -74,7 +79,7 @@ const allowed = new Map<string, ReadonlyArray<string>>([
 	["host", ["content", "sync-host", "browser", "portable", "engine", "ui", "rune", "trial"]],
 	["desktop-platform", ["desktop/native", "browser", "portable", "host"]],
 	["desktop-smoke", ["content", "desktop/native", "portable", "adapter/chromium"]],
-	["test-host", ["browser", "portable", "engine", "trial", "adapter/chromium"]],
+	["test-host", ["browser", "control", "portable", "engine", "trial", "adapter/chromium"]],
 	// Trials run the browser against the engines a build really has, as the host does: they wire Chromium's
 	// adapter beside the memory host's WebKit, and the smoke launcher asks the macOS build which it has.
 	["trial", ["browser", "portable", "engine", "adapter/chromium", "desktop"]],
