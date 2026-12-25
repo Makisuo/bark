@@ -483,6 +483,14 @@ downloads stock CEF 158 into `apps/shell/dist/rune/cef` (about 150 MB, 500 MB un
 feature, and `.cargo/config.toml` keeps every Cargo run's download in that one folder, which CI caches.
 `BARK_CHROMIUM=0` builds WebKit alone (`--no-default-features`), and its smoke run checks WebKit alone.
 
+In a git worktree with no build of its own, the first build on a Mac starts from another worktree's
+([`seed-build.ts`](../apps/shell/scripts/seed-build.ts)): it clones the crates compiled there and both
+frameworks, which on APFS takes no room, and compiles this repo's own crates and what links to the framework.
+A worktree that is building is passed over. Crates are cloned only from a build whose `dist/rune/.toolchain`
+is this one's: the same Rust compiler, SDK, clang, and variables that change what they make
+(`MACOSX_DEPLOYMENT_TARGET`, `RUSTFLAGS`). A folder built with two toolchains keeps no record. Running
+`BARK_SEED_BUILD=0 bun run dev` compiles and downloads everything, as `bun run build` and CI do.
+
 Chromium is an engine as WebKit is ([Add an engine](#add-an-engine)), in pieces of its own:
 
 - [`BarkChromium`](../apps/shell/native/chromium/Pages.swift), a Swift module, is its `PageHost`:
