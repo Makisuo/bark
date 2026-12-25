@@ -219,6 +219,15 @@ export const runModel = (
 				let closedPages: Array<readonly [TabId, number]> = []
 				/** Whether the last step closed the overlay with the keyboard in it. */
 				let closedOverlay = false
+				/** The pill of what the palette is narrowed to (Tabs, Actions, a site), which its field shows. */
+				const scopePill = () =>
+					Locator.elements<Locator.Node>(play.root.container).find(
+						(node) =>
+							node.attrs?.["data-ts-part"] === "token" &&
+							node.attrs["aria-label"] !== undefined,
+					)
+				/** Whether the palette was narrowed when the step began. */
+				let narrowed = false
 
 				/**
 				 * A key or a press in a document (the overlay's unless `on` names the app's). One no handler turns
@@ -741,6 +750,11 @@ export const runModel = (
 					) {
 						if (before.menu !== null && before.overlay._tag !== "Menu") {
 							if (state.menu !== null) fail("Escape left the menu open")
+						} else if (before.overlay._tag === "Palette" && narrowed) {
+							// Escape leaves the scope first, and the next one closes the palette.
+							if (state.overlay?._tag !== "Palette")
+								fail("Escape in a scope closed the palette")
+							else if (scopePill() !== undefined) fail("Escape left the palette narrowed")
 						} else if (
 							state.overlay !== null &&
 							// What waited its turn shows once it has gone: a page's prompt (a sign-in, a permission),
@@ -906,6 +920,7 @@ export const runModel = (
 					expectedInWebKit = []
 					closedPages = []
 					sentBefore = sent.length
+					narrowed = before.overlay?._tag === "Palette" && scopePill() !== undefined
 					yield* perform(action).pipe(
 						Effect.mapError(
 							(cause) =>

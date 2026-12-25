@@ -205,6 +205,9 @@ Found by the nights of 17 to 24 December 2026:
   seeds' steps too. The seeds run one after another now.
 - "Escape left the SiteControls open (now TabSwitcher)" (sequence 2936 of seed 1) was the fuzzer's: Escape
   closed Site Controls, and the tab switcher, whose panel comes a moment after ⌃⇥, came in its place.
+- "Escape left the Palette open (now Palette)" (sequence 1167 of seed 362598849) was the fuzzer's: Tab on the
+  palette's empty field narrows it to the actions, and Escape leaves that before the next one closes the palette.
+  The check now asks for just that.
 
 Not yet fuzzed: extension popups in the real host, drags, downloads, permission prompts and sign-ins,
 and anything that needs a shown window.

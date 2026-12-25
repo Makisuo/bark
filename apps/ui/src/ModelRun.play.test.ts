@@ -66,3 +66,20 @@ it("does not take the tab switcher on its way for an overlay Escape left open", 
 	})
 	expect(overlays.slice(-2)).toEqual(["SiteControls", "TabSwitcher"])
 })
+
+/** Tab on the palette's empty field narrows it to the actions, and Escape leaves that before it closes the palette. */
+const ESCAPE_IN_SCOPE: Run = {
+	flush: "queued",
+	steps: [
+		{ _tag: "NewProfile" },
+		{ _tag: "KeyUi", doc: "Overlay", key: "Tab", shift: false, meta: false },
+		{ _tag: "Escape" },
+		{ _tag: "Escape" },
+	],
+}
+
+it("has Escape leave the palette's scope first, then close it", async () => {
+	const overlays: Array<string> = []
+	await runModel(ESCAPE_IN_SCOPE, { onStep: ({ overlay }) => overlays.push(overlay?._tag ?? "-") })
+	expect(overlays).toEqual(["Palette", "Palette", "Palette", "-"])
+})
