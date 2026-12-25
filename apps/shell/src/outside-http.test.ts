@@ -60,16 +60,33 @@ describe("a request to an outside host", () => {
 		["a telemetry post", () => sentBy((fetch) => ownFetch(FetchHttpClient.layer, fetch), get)],
 		[
 			"a filter list",
-			() => sentBy(using(BlockingLists.layer), BlockingLists.use((lists) => lists.fetch("https://example.com/"))),
+			() =>
+				sentBy(
+					using(BlockingLists.layer),
+					BlockingLists.use((lists) => lists.fetch("https://example.com/")),
+				),
 		],
-		["GitHub's pull requests", () => sentBy(using(GitHub.layer), GitHub.use((gitHub) => gitHub.pullRequests))],
+		[
+			"GitHub's pull requests",
+			() =>
+				sentBy(
+					using(GitHub.layer),
+					GitHub.use((gitHub) => gitHub.pullRequests),
+				),
+		],
 		[
 			"feedback",
 			() =>
 				sentBy(
 					using(Feedback.layer),
 					Feedback.use((feedback) =>
-						feedback.send({ kind: "Bug", title: "A title", details: "", diagnostics: null, screenshot: null }),
+						feedback.send({
+							kind: "Bug",
+							title: "A title",
+							details: "",
+							diagnostics: null,
+							screenshot: null,
+						}),
 					),
 				),
 		],
