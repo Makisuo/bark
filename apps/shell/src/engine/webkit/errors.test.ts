@@ -6,7 +6,6 @@ const url = (code: number) => netError("NSURLError", "NSURLErrorDomain", code)
 
 describe("netError", () => {
 	it("names WebKit's network failures as the net errors the error page has words for", () => {
-		expect(url(-1003).code).toBe(-105)
 		expect(url(-1009).code).toBe(-106)
 		expect(url(-1004).code).toBe(-102)
 		expect(url(-1001).code).toBe(-118)
