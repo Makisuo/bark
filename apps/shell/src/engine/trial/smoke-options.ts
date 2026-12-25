@@ -1,7 +1,7 @@
 /**
  * The smoke run's `--only` and `--times`, as `scripts/rune.ts` passes them on from `bun run dev --smoke
- * --only checkUndo,checkPages [--times 5]`: some of its checks, made that many times in one Bark, to work on
- * one without waiting for the rest. Nothing when every check is made, as CI does.
+ * --only checkUndo,checkPages [--times 5]`: some of its checks, in that many runs, to work on one without
+ * waiting for the rest. Nothing when every check is made, as CI does.
  */
 
 /** The checks a run can be asked for, and the engines each is of. `window` is the walk through the shell. */
@@ -53,11 +53,7 @@ export const smokeOptions = (env: Readonly<Record<string, string | undefined>>):
 		)
 	const times = Number(env.BARK_SMOKE_TIMES ?? 1)
 	if (!isTimes(times)) throw new Error("--times takes a whole number from 1 to 100")
-	const only = new Set(names.filter(isCheck))
-	// The walk starts from a window just opened, so a second needs another run.
-	if (times > 1 && only.has("window"))
-		throw new Error("--times does not repeat window, which is made once a run")
-	return { only, times }
+	return { only: new Set(names.filter(isCheck)), times }
 }
 
 /** The engines, of those given, that have one of the checks asked for. */

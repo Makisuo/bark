@@ -173,6 +173,8 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			(stop) => Effect.sync(stop),
 		)
 		const { write, ask } = launch
+		/** The checks asked for alone (`--only`), or none when every check is made. */
+		const some = smokeOptions(process.env)
 		const windowId = launch.windowId()
 		const document = (id: number | undefined) => (id === undefined ? undefined : launch.document(id))
 		/** Presses a document's part as the run's input goes: replayed off screen, or through AppKit. */
@@ -194,8 +196,12 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		// The intro may be past Building by the time the shell is up: it is looked for among the phases it
 		// has been in, not only the one it is in.
 		yield* until(() => intro.introReached("Building"))
-		yield* until(() => intro.introPhase() === "Invitation")
-		welcome.click("Continue to setup")
+		// A run of some checks alone skips to onboarding, and plays nothing over, on its way to them.
+		if (some !== undefined) intro.key("Escape")
+		else {
+			yield* until(() => intro.introPhase() === "Invitation")
+			welcome.click("Continue to setup")
+		}
 		yield* until(() => intro.find("Get Started") !== undefined)
 		welcome.click("Share anonymous usage")
 		yield* until(() => intro.find("Share anonymous usage", false) !== undefined)
@@ -213,7 +219,7 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		yield* until(() => intro.introPhase() === "Opening")
 		yield* until(() => intro.introPhase() === "")
 		// Alternate keyboard skips and full playback, then interrupt each onboarding replay.
-		for (let played = 0; played < motionRuns; played++) {
+		for (let played = 0; played < (some === undefined ? motionRuns : 0); played++) {
 			const mark = intro.introMark()
 			browser.runUserAction("PlayIntro", "Ui")
 			yield* until(() => intro.introReached("Building", mark))
@@ -231,9 +237,10 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			browser.run(ShellCommand.cases.CloseOverlay.make({}))
 			yield* until(() => intro.introPhase() === "")
 		}
-		console.log(
-			"Native first launch, privacy, theme, Not Now, eye reveal, replay and onboarding skip passed",
-		)
+		if (some === undefined)
+			console.log(
+				"Native first launch, privacy, theme, Not Now, eye reveal, replay and onboarding skip passed",
+			)
 		yield* acceptPages()
 		yield* until(() => engineTab !== 0, "the check site's tab")
 		const id = browser.activeTabId()
@@ -296,22 +303,16 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		const nativeStalls = yield* watchStalls(
 			ask({ op: "testDrawn", id: windowId, page: 0 }).pipe(Effect.ignore),
 		)
-		/** The checks asked for alone (`--only`), or none when every check is made. */
-		const some = smokeOptions(process.env)
 		const made = new Set<SmokeCheck>()
-		/** Makes a check, or, where some are asked for alone, passes it by or makes it `--times` times. */
+		/** Makes a check, or, where some are asked for alone, passes it by or says how long it took. */
 		const part = <E, R>(name: SmokeCheck, check: Effect.Effect<void, E, R>) =>
 			Effect.gen(function* () {
 				if (some === undefined) return yield* check
 				if (!some.only.has(name)) return
 				made.add(name)
-				for (let time = 1; time <= some.times; time++) {
-					const began = performance.now()
-					yield* check
-					console.log(
-						`${name} ${time} of ${some.times}: ${Math.round(performance.now() - began)} ms`,
-					)
-				}
+				const began = performance.now()
+				yield* check
+				console.log(`${name} passed in ${Math.round(performance.now() - began)} ms`)
 			})
 		yield* part("checkDownloads", checkDownloads(page))
 		/**

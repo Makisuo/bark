@@ -27,7 +27,6 @@ describe("smoke options", () => {
 		[["--smoke", "--times", "3"], "--times goes with --only"],
 		[["--only", "checkUndo"], "--only goes with --smoke"],
 		[["--smoke", "--only", "checkUndo", "--times", "0"], "from 1 to 100"],
-		[["--smoke", "--only", "window", "--times", "2"], "does not repeat window"],
 	])("refuses %j before anything is built", (args, message) => {
 		expect(() => smokeEnvironment(args)).toThrow(message)
 	})

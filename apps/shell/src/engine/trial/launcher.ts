@@ -142,7 +142,12 @@ const crashReportsSince = (since: number, root: number | undefined, seen: Iterab
 }
 
 /** The scenario invariants' budgets (`invariants.ts`), `BARK_TRIAL_*` in the environment. */
-const budgets: Budgets = readBudgets(process.env)
+const budgets: Budgets = (() => {
+	const read = readBudgets(process.env)
+	// A check's last helpers have the rest of a whole run to go in. One made alone waits for them, such as
+	// the process WebKit keeps a while for a Service Worker: no longer than they take.
+	return some === undefined ? read : { ...read, helpersSettleMs: Math.max(read.helpersSettleMs, 30_000) }
+})()
 
 /**
  * Lines with `error` in them that say nothing is wrong, each with why. Chromium logs these itself on every
@@ -454,24 +459,26 @@ const run = async (engine: Engine) => {
 /** A fuzz run's minutes (`fuzz.ts`), on top of the first launch each engine's run makes. */
 const fuzzMinutes = Number(process.env.BARK_FUZZ_MINUTES ?? 0) || 0
 const fuzzing = process.env.BARK_FUZZ_SEED !== undefined
+/** How many runs each engine makes (`--times`), each a Bark of its own: a check may not start where it ended. */
+const times = some?.times ?? 1
 // Each engine runs every check in about a minute here and up to three on a release runner, slower than the PR's.
 const limit =
-	(150_000 * (some?.times ?? 1) + fuzzMinutes * 60_000 + budgets.helpersSettleMs + budgets.quitMs) *
-	engines.length
+	(150_000 + fuzzMinutes * 60_000 + budgets.helpersSettleMs + budgets.quitMs) * engines.length * times
 setTimeout(() => {
 	console.error("Engine trial timed out")
 	stop()
 }, limit).unref()
 
 const passed: Array<boolean> = []
-for (const engine of engines) {
+for (const engine of Array.from({ length: times }, () => engines).flat()) {
 	// A run stopped or timed out ends the trial: the next engine's run is not started.
 	if (stopping) break
 	passed.push(await run(engine))
 }
-if (stopping || passed.length < engines.length || passed.includes(false)) process.exitCode = 1
-else if (some !== undefined)
+if (stopping || passed.length < engines.length * times || passed.includes(false)) process.exitCode = 1
+if (some !== undefined)
 	console.log(
-		`Only ${[...some.only].join(", ")} passed in ${engines.join(" and ")}, ${some.times}×: not the whole smoke run`,
+		`Only ${[...some.only].join(", ")} in ${engines.join(" and ")}: ` +
+			`${passed.filter(Boolean).length} of ${engines.length * times} runs passed (not the whole smoke run)`,
 	)
-else console.log("Smoke passed in", engines.join(" and "))
+else if (process.exitCode !== 1) console.log("Smoke passed in", engines.join(" and "))
