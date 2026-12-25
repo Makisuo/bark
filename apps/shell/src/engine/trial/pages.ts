@@ -542,19 +542,29 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 		)
 		// Pictures of the page, one after another, from before the panel closes until it has: Bark takes one of a
 		// tab after each load. As one is done Chromium puts the page back at the size it had when asked, here the
-		// narrow one. The second picture waits its turn, so one is under way when the panel is told to close.
-		const pictures = yield* inspected.snapshot(320).pipe(
-			Effect.repeat({ until: () => !inspected.isDevToolsOpen() }),
-			Effect.timeout("10 seconds"),
-			Effect.tapError(() =>
-				Effect.sync(() => console.error("Timed out waiting for the tab to release its inspector")),
-			),
-			Effect.forkChild,
-		)
-		yield* inspected.snapshot(320)
-		browser.runUserAction("OpenDevTools", "Ui")
-		yield* Fiber.join(pictures)
-		yield* inPage("Developer Tools to close", inspected, `innerWidth === ${full}`)
+		// narrow one. The second picture waits its turn, so one is likely under way as the panel closes: without
+		// the page laid out again (`bark_chromium_picture`), 37 of 60 closes left it narrow. Every one must not.
+		for (const closing of heading === "Chromium" ? [1, 2, 3, 4, 5] : [1]) {
+			if (closing > 1) {
+				browser.runUserAction("OpenDevTools", "Ui")
+				yield* until("Developer Tools to open again", () => inspected.isDevToolsOpen())
+				yield* inPage("Developer Tools beside the page again", inspected, `innerWidth < ${full}`)
+			}
+			const pictures = yield* inspected.snapshot(320).pipe(
+				Effect.repeat({ until: () => !inspected.isDevToolsOpen() }),
+				Effect.timeout("10 seconds"),
+				Effect.tapError(() =>
+					Effect.sync(() =>
+						console.error("Timed out waiting for the tab to release its inspector"),
+					),
+				),
+				Effect.forkChild,
+			)
+			yield* inspected.snapshot(320)
+			browser.runUserAction("OpenDevTools", "Ui")
+			yield* Fiber.join(pictures)
+			yield* inPage("Developer Tools to close", inspected, `innerWidth === ${full}`)
+		}
 		browser.run(ShellCommand.cases.CloseTab.make({ id }))
 		yield* settled
 		yield* unmoved
