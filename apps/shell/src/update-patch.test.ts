@@ -4,6 +4,7 @@ import {
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	readlinkSync,
 	rmSync,
@@ -11,7 +12,7 @@ import {
 	writeFileSync,
 } from "node:fs"
 import { randomBytes } from "node:crypto"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -101,6 +102,29 @@ describe("applyPatch", () => {
 		expect(readFileSync(join(installed, "Contents/MacOS/Bark")).equals(engine)).toBe(true)
 		// The three megabytes both have are not in the patch.
 		expect(patch.length).toBeLessThan(10_000)
+	})
+
+	// macOS ends a program that is started while its file is open for writing, so Bark could not open, nor
+	// start what its pages run in, while it was patched. Bun, which Bark runs on, opens what it maps so.
+	it("never opens the installed app's files for writing, in Bun", () => {
+		const readOnly = copyOfInstalled("read-only")
+		chmodSync(join(readOnly, "Contents/MacOS/Bark"), 0o555)
+		const folder = join(root, "in-bun")
+		mkdirSync(folder)
+		writeFileSync(join(folder, "Bark.patch"), patch)
+		const code = `import { applyPatchCommand } from ${JSON.stringify(join(import.meta.dirname, "update-patch.ts"))}
+			await applyPatchCommand(process.argv.slice(-5))`
+		const app = join(folder, "Bark.app")
+		const ran = spawnSync("bun", ["-e", code, readOnly, join(folder, "Bark.patch"), app, "1.0.0", "1.0.1"], {
+			encoding: "utf8",
+		})
+		expect(ran.stderr).toBe("")
+		expect(ran.status).toBe(0)
+		expect(readFileSync(join(app, "Contents/MacOS/Bark"))).toEqual(
+			readFileSync(join(released, "Contents/MacOS/Bark")),
+		)
+		// What was mapped in its place is gone.
+		expect(readdirSync(folder).sort()).toEqual(["Bark.app", "Bark.patch"])
 	})
 
 	it("refuses an installed app that is not the one the patch was made from", async () => {
