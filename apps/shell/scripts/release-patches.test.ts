@@ -54,7 +54,14 @@ const listed = (...versions: ReadonlyArray<string>) =>
 		JSON.stringify(versions.map((each) => ({ tag_name: `v${each}`, draft: false, prerelease: true }))),
 	)
 
-let env: Record<string, string>
+const environment = () => ({
+	VERSION: "0.3.1",
+	TAG: "v0.3.1",
+	RELEASES_REPO: REPO,
+	RUNNER_TEMP: join(folder, "temp"),
+	TMPDIR: join(folder, "temp"),
+	PATH: `${join(folder, "bin")}:${process.env.PATH}`,
+})
 beforeEach(() => {
 	folder = join(root, String(++runs))
 	for (const each of ["release", "releases", "bin", "temp"])
@@ -78,21 +85,13 @@ exec cp "$3/$7" "$9"
 	writeFileSync(join(folder, "release", "Bark-0.3.1-arm64.dmg"), "the installer")
 	const feed = releasesFeed("0.3.1", zipUrlOf(REPO, "0.3.1"), new Date("2026-12-25T10:00:00Z"), "")
 	writeFileSync(join(folder, "release", "RELEASES.json"), JSON.stringify(feed))
-	env = {
-		VERSION: "0.3.1",
-		TAG: "v0.3.1",
-		RELEASES_REPO: REPO,
-		RUNNER_TEMP: join(folder, "temp"),
-		TMPDIR: join(folder, "temp"),
-		PATH: `${join(folder, "bin")}:${process.env.PATH}`,
-	}
 })
 
 const make = stepOf("patches", "Make the patches")
 const made = () => readdirSync(join(folder, "update-patches")).sort()
 /** What a Bark at `version` is offered once Publish has gone over the release. */
 const publishedFor = (version: string) => {
-	publishSteps(folder, env)
+	publishSteps(folder, environment())
 	const json = readFileSync(join(folder, "release", "RELEASES.json"), "utf8")
 	const feed = Schema.decodeSync(Schema.fromJsonString(UpdateFeed))(json)
 	return offeredUpdate(feed, version, DEFAULT_FEED_URL)
@@ -103,7 +102,7 @@ describe("the Patches job", { timeout: 60_000 }, () => {
 		const installed = older("0.3.0")
 		older("0.2.9", { patches: false })
 		listed("0.3.1", "0.3.0", "0.2.9", "0.2.8")
-		const said = runStep(make, folder, env)
+		const said = runStep(make, folder, environment())
 		expect(said).toContain("0.2.9 takes no patches")
 		expect(said).toContain("::warning title=No patch from 0.2.8::")
 		const name = "Bark-0.3.1-from-0.3.0-arm64.patch"
@@ -120,7 +119,7 @@ describe("the Patches job", { timeout: 60_000 }, () => {
 	it("leaves out a patch that saves too little, and the release has none", () => {
 		older("0.3.0", { engine: randomBytes(400_000) })
 		listed("0.3.0")
-		expect(runStep(make, folder, env)).toContain("too close to the zip's")
+		expect(runStep(make, folder, environment())).toContain("too close to the zip's")
 		expect(made()).toEqual([])
 		expect(publishedFor("0.3.0")).toEqual({ version: "0.3.1", url: zipUrlOf(REPO, "0.3.1") })
 	})
@@ -132,7 +131,7 @@ describe("the Patches job", { timeout: 60_000 }, () => {
 		listed("0.3.0", "0.2.9")
 		const job = spawn("bash", ["-e", "-c", make], {
 			cwd: folder,
-			env: { ...process.env, ...env },
+			env: { ...process.env, ...environment() },
 			detached: true,
 			stdio: "ignore",
 		})
