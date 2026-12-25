@@ -111,11 +111,12 @@ describe("applyPatch", () => {
 		chmodSync(join(readOnly, "Contents/MacOS/Bark"), 0o555)
 		const folder = join(root, "in-bun")
 		mkdirSync(folder)
-		writeFileSync(join(folder, "Bark.patch"), patch)
+		const file = join(folder, "Bark.patch")
+		writeFileSync(file, patch)
 		const code = `import { applyPatchCommand } from ${JSON.stringify(join(import.meta.dirname, "update-patch.ts"))}
 			await applyPatchCommand(process.argv.slice(-5))`
 		const app = join(folder, "Bark.app")
-		const ran = spawnSync("bun", ["-e", code, readOnly, join(folder, "Bark.patch"), app, "1.0.0", "1.0.1"], {
+		const ran = spawnSync("bun", ["-e", code, readOnly, file, app, "1.0.0", "1.0.1"], {
 			encoding: "utf8",
 		})
 		expect(ran.stderr).toBe("")
