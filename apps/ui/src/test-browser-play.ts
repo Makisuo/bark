@@ -1,6 +1,6 @@
 import type { ShellCommand } from "@bark/protocol"
 import { Channel } from "@bark/protocol/channels"
-import { Clock, Context, Effect, Layer } from "effect"
+import { Clock, Context, Effect, Layer, Scheduler } from "effect"
 import { TestClock } from "effect/testing"
 import { HtmlPlay } from "@effect/ui/html/testing"
 import { TestHost } from "@effect/ui/testing"
@@ -130,6 +130,8 @@ type PlayOptions<E> = Pick<
 	readonly services?: Omit<NonNullable<Parameters<typeof memoryBrowser>[0]>, "storage">
 	/** When the UI's renders run among the test scheduler's work (`TestHost.Flush`); queued by default. */
 	readonly flush?: TestHost.Flush
+	/** What runs the browser's fibers under the test clock, for a test that asks whether any is still going. */
+	readonly scheduler?: Scheduler.Scheduler
 }
 
 const runSteps =
@@ -152,7 +154,15 @@ export const withBrowserPlay = <E>(
 	steps: PlaySteps<E>,
 	/** `Hybrid` runs Chromium's and WebKit's pages side by side, as the Rune host does (`content/compose.ts`). */
 	mode: "Memory" | "Hybrid" | "FirstLaunch" = "Memory",
-	{ services, storage = "Memory", runtime, afterRestart, flush, ...options }: PlayOptions<E> = {},
+	{
+		services,
+		storage = "Memory",
+		runtime,
+		afterRestart,
+		flush,
+		scheduler,
+		...options
+	}: PlayOptions<E> = {},
 ) =>
 	withBrowser(runSteps(steps, flush), {
 		afterRestart: afterRestart && runSteps(afterRestart, flush),
@@ -165,5 +175,11 @@ export const withBrowserPlay = <E>(
 				storage: afterRestart || storage === "Disk" ? undefined : volatileProfiles,
 				...services,
 			})
-		).pipe(Layer.provideMerge(clockLayer)),
+		).pipe(
+			Layer.provideMerge(
+				scheduler === undefined
+					? clockLayer
+					: clockLayer.pipe(Layer.provide(Layer.succeed(Scheduler.Scheduler, scheduler))),
+			),
+		),
 	})

@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Exit, Scope } from "effect"
 import { TestClock } from "effect/testing"
 import { describe, expect, it } from "vitest"
 import { makeTimer, type Timer } from "./timers.ts"
@@ -114,4 +114,22 @@ describe("makeTimer", () => {
 		}).pipe(Effect.provide(TestClock.layer()), Effect.runPromise)
 		expect(ran).toEqual([])
 	})
+
+	it("starts nothing once its scope has closed, so a late change keeps no process waiting", () =>
+		Effect.gen(function* () {
+			const ran: Array<string> = []
+			const scope = yield* Scope.make()
+			const timer = yield* makeTimer.pipe(Scope.provide(scope))
+			yield* Scope.close(scope, Exit.void)
+			timer.startIfIdle(
+				"30 minutes",
+				Effect.sync(() => void ran.push("late")),
+			)
+			timer.restart(
+				"30 minutes",
+				Effect.sync(() => void ran.push("later")),
+			)
+			yield* TestClock.adjust("1 hour")
+			expect(ran).toEqual([])
+		}).pipe(Effect.provide(TestClock.layer()), Effect.runPromise))
 })

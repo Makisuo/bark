@@ -77,8 +77,10 @@ the same limit, which the report prints: one from a night's run (60) replayed wi
 most often passes.
 
 A step ends once the disk has answered all it asked for (`fuzz/disk.ts`). Profiles are kept in memory, but a new
-one's directory is still made on the real disk, whose answer comes in real time and not the test's: a check made
-before it saw another browser than one made after, and a seed gave two results.
+one's directory is still made, and its extensions looked for, on the real disk, whose answer comes in real time
+and not the test's: a check made before it saw another browser than one made after, and a seed gave two results.
+The browser must also have gone on from the answers: its fibers' turns are counted, so a step waits for them
+however slow the machine is.
 
 The window's own Close button is left out of the presses (it quits, as ⌘Q does), and a Private profile's
 pages are hidden from the model as they are from agents (`contentsOf`), so its checks on those pages are

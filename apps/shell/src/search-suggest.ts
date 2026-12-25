@@ -6,7 +6,8 @@
  */
 import { type SearchEngine, suggestionsFrom, suggestionsUrl } from "@bark/protocol"
 import { Context, Effect, Layer } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { HttpClient, HttpClientRequest } from "effect/http"
+import { OutsideHttp } from "./outside-http.ts"
 
 /** How long an answer is waited for before the palette goes without. */
 const REQUEST_TIMEOUT = "1500 millis"
@@ -34,7 +35,7 @@ export class SearchSuggest extends Context.Service<SearchSuggest>()("bark/Search
 		return { suggest }
 	}),
 }) {
-	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(FetchHttpClient.layer))
+	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(OutsideHttp))
 
 	/** Suggestions from a table, for tests: the text's, or none. */
 	static readonly answering = (table: Readonly<Record<string, ReadonlyArray<string>>>) =>
