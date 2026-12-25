@@ -79,10 +79,7 @@ export const makeFaviconMemory = Effect.fn("makeFaviconMemory")(function* (capac
 		yield* remember(page, saved.value)
 	})
 
-	const resolve = Effect.fnUntraced(function* (
-		page: string,
-		arrived: Option.Option<string>,
-	) {
+	const resolve = Effect.fnUntraced(function* (page: string, arrived: Option.Option<string>) {
 		const shown = Option.filter(arrived, (icon) => icon !== "" && icon !== "data:,")
 		if (Option.isNone(shown)) return yield* recall(page)
 		if (Option.isSome(keepable(shown))) yield* remember(page, shown.value)
