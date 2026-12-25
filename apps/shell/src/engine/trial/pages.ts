@@ -527,10 +527,9 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 				[back, rest],
 			] as const) {
 				let going = true
-				const pictures = yield* on.snapshot(320).pipe(
-					Effect.repeat({ until: () => !going }),
-					Effect.forkChild,
-				)
+				const pictures = yield* on
+					.snapshot(320)
+					.pipe(Effect.repeat({ until: () => !going }), Effect.forkChild)
 				yield* on.snapshot(320)
 				go()
 				yield* Effect.sleep("400 millis")
