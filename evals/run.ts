@@ -10,7 +10,19 @@
  * Each run gets a throwaway checkout and leaves its transcript, its patch and its score in
  * `<results>/<label>`, outside the repo: transcripts can name private things. Run the same command again to pick up where a usage limit stopped it.
  */
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import {
+	appendFileSync,
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	readlinkSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
@@ -139,11 +151,16 @@ const makeTemplate = async (work: string) => {
 	const template = join(work, "template")
 	await copyCode(template)
 	const packages = await installPackages(template)
-	const folders = ["", ...["apps", "packages"].flatMap((parent) =>
-		readdirSync(join(packages, parent)).map((name) => join(parent, name)),
-	)]
+	const folders = [
+		"",
+		...["apps", "packages"].flatMap((parent) =>
+			readdirSync(join(packages, parent)).map((name) => join(parent, name)),
+		),
+	]
 	const clones = folders
-		.filter((each) => existsSync(join(packages, each, "node_modules")) && existsSync(join(template, each)))
+		.filter(
+			(each) => existsSync(join(packages, each, "node_modules")) && existsSync(join(template, each)),
+		)
 		.map((each) => `cp -Rc "${join(packages, each, "node_modules")}" "${join(template, each)}/"`)
 	await heavy(clones.join(" && "), root)
 	await refuseLinksOut(template)
@@ -156,7 +173,9 @@ const refuseLinksOut = async (dir: string) => {
 	const links = (await must("find . -type l -print0", dir)).split("\0").filter(Boolean)
 	const out = links.filter((link) => {
 		const path = join(dir, link)
-		return !(existsSync(path) ? realpathSync(path) : resolve(dirname(path), readlinkSync(path))).startsWith(home)
+		return !(
+			existsSync(path) ? realpathSync(path) : resolve(dirname(path), readlinkSync(path))
+		).startsWith(home)
 	})
 	if (out.length > 0) throw new Error(`Links lead out of ${dir}:\n${out.slice(0, 5).join("\n")}`)
 }
@@ -248,7 +267,8 @@ const runAgent = async ({ each, template, work, bin, dir, saved }: Place) => {
 	if (finished(saved)) return
 	// A transcript is never overwritten: one that was cut short is kept beside the next.
 	for (const kind of ["jsonl", "err", "patch", "calls"])
-		if (existsSync(`${saved}.${kind}`)) renameSync(`${saved}.${kind}`, `${saved}.${Date.now()}.${kind}.old`)
+		if (existsSync(`${saved}.${kind}`))
+			renameSync(`${saved}.${kind}`, `${saved}.${Date.now()}.${kind}.old`)
 	const callLog = `${dir}.calls`
 	await checkoutFor(each, template, dir)
 	writeFileSync(callLog, "")
@@ -291,7 +311,9 @@ const runAgent = async ({ each, template, work, bin, dir, saved }: Place) => {
 	copyFileSync(callLog, `${saved}.calls`)
 	await must(`git add -A && git diff --cached --binary HEAD > "${saved}.patch"`, dir)
 	const { failure, turns, seconds } = readTranscript(readFileSync(`${saved}.jsonl`, "utf8"))
-	console.log(`${basename(saved)}: ${failure === null ? "ran" : failure.slice(0, 200)} (${turns} turns, ${Math.round(seconds)} s)`)
+	console.log(
+		`${basename(saved)}: ${failure === null ? "ran" : failure.slice(0, 200)} (${turns} turns, ${Math.round(seconds)} s)`,
+	)
 }
 
 const gradeRun = async ({ each, index, template, work, dir, saved }: Place) => {
@@ -310,7 +332,16 @@ const gradeRun = async ({ each, index, template, work, dir, saved }: Place) => {
 	const checks: Record<string, boolean> = {}
 	for (const check of [...each.checks, ...SHELL]) checks[check.name] = await check.pass(run)
 	const { turns, outputTokens, listPrice, seconds } = transcript
-	const score: Score = { case: each.name, split: each.split, run: index, checks, turns, outputTokens, listPrice, seconds }
+	const score: Score = {
+		case: each.name,
+		split: each.split,
+		run: index,
+		checks,
+		turns,
+		outputTokens,
+		listPrice,
+		seconds,
+	}
 	appendFileSync(join(results, options.label, "scores.jsonl"), `${JSON.stringify(score)}\n`)
 	const missed = Object.keys(checks).filter((name) => !checks[name])
 	console.log(`${basename(saved)}: ${missed.length === 0 ? "all passed" : `missed ${missed.join(", ")}`}`)

@@ -20,7 +20,7 @@ const mean = (values: ReadonlyArray<number>) =>
 	values.length === 0 ? Number.NaN : values.reduce((sum, value) => sum + value, 0) / values.length
 
 /** The share of its checks a run passed. */
-export const shareOf = (score: Score) => mean(Object.values(score.checks).map(Number))
+const shareOf = (score: Score) => mean(Object.values(score.checks).map(Number))
 
 /** Each case counts once, however many runs it had. */
 const overall = (scores: ReadonlyArray<Score>) =>

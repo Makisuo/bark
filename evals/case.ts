@@ -17,7 +17,7 @@ export interface Check {
 }
 
 /** An edit made to the fixture before the agent starts, such as a bug to find. */
-export interface Seed {
+interface Seed {
 	readonly file: string
 	/** Must be in the file exactly once. */
 	readonly find: string

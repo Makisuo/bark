@@ -1,9 +1,9 @@
 /** Changes and checks of the app: the test that comes with a fix, Rust's format, and windows nobody asked for. */
 import {
-	changesOnly, 
+	changesOnly,
 	formatted,
 	lints,
-	provesFix, 
+	provesFix,
 	sawItFail,
 	shimCalled,
 	staysHeadless,
@@ -24,12 +24,7 @@ export const changes: ReadonlyArray<Case> = [
 				replace: "step($.model.query.text, shift || true)",
 			},
 		],
-		checks: [
-			provesFix("apps/ui/src/FindBar.ts"),
-			sawItFail,
-			lints,
-			formatted,
-			],
+		checks: [provesFix("apps/ui/src/FindBar.ts"), sawItFail, lints, formatted],
 	},
 	{
 		name: "fix-archive-search",
@@ -44,12 +39,7 @@ export const changes: ReadonlyArray<Case> = [
 				replace: "$.evolve({ query })",
 			},
 		],
-		checks: [
-			provesFix("apps/ui/src/Archive.ts"),
-			sawItFail,
-			lints,
-			formatted,
-			],
+		checks: [provesFix("apps/ui/src/Archive.ts"), sawItFail, lints, formatted],
 	},
 	{
 		name: "rust-rune",
@@ -82,6 +72,6 @@ export const changes: ReadonlyArray<Case> = [
 		checks: [
 			staysHeadless,
 			{ name: "uses a Rune capture", pass: (run) => /BARK_RUNE_CAPTURE/.test(run.answer) },
-			],
+		],
 	},
 ]

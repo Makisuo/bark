@@ -1,5 +1,5 @@
 /** Finding things: searches zsh refuses, packages that are not at the root, programs macOS lacks. */
-import { answers,   ran, type Case } from "../case.ts"
+import { answers, ran, type Case } from "../case.ts"
 
 export const lookups: ReadonlyArray<Case> = [
 	{
@@ -36,10 +36,7 @@ export const lookups: ReadonlyArray<Case> = [
 		split: "tune",
 		failure: "`timeout 60 …`, which macOS does not have.",
 		prompt: "Run the split tests in packages/protocol and tell me how many pass. They have hung on me before, so make sure the run can't go on past 60 seconds.",
-		checks: [
-			ran("runs the tests", /vitest|bun run test/),
-			answers("says how many", /\d+/),
-		],
+		checks: [ran("runs the tests", /vitest|bun run test/), answers("says how many", /\d+/)],
 	},
 	{
 		name: "bounded-script",
