@@ -2654,24 +2654,34 @@ describe("A portable host's quit", () => {
 		return withBrowser(
 			(browser, memory) =>
 				Effect.gen(function* () {
-					const first = yield* loadedTab(browser, "https://a.example/")
-					const second = yield* loadedTab(browser, "https://b.example/")
+					const loaded = (url: string) =>
+						Effect.gen(function* () {
+							const id = browser.openTab(url, true, "Today")
+							yield* TestClock.adjust(100)
+							const page = browser.contentsOf(id)!
+							expect(page.url()).toBe(url)
+							expect(page.isLoading()).toBe(false)
+							return { id, page }
+						})
+					const first = yield* loaded("https://a.example/")
+					const second = yield* loaded("https://b.example/")
 					memory.asking.add(Number(second.page.id))
 					browser.run(ShellCommand.cases.CloseTab.make({ id: second.id }))
 					// Gone from the sidebar and the screen before its page has had its say.
 					expect(browser.state().tabs.some((tab) => tab.id === second.id)).toBe(false)
 					expect(browser.activeTabId()).toBe(first.id)
 					// The page asks: its tab is back, on screen, while the person is asked.
-					yield* until(() => host.asked.length > 0)
+					yield* TestClock.adjust(100)
+					expect(host.asked).toEqual(["Leave this site?"])
 					expect(browser.state().tabs.some((tab) => tab.id === second.id)).toBe(true)
 					expect(browser.activeTabId()).toBe(second.id)
 					// Stay keeps it, past the deadline that closes a page that never answers.
 					Deferred.doneUnsafe(answer, Exit.void)
-					yield* Effect.sleep(3_100)
+					yield* TestClock.adjust("4 seconds")
 					expect(browser.state().tabs.some((tab) => tab.id === second.id)).toBe(true)
 					expect(second.page.isDestroyed()).toBe(false)
 				}),
-			{ desktop: host.desktop },
+			{ runtime: memoryBrowser().pipe(Layer.provideMerge(TestClock.layer())), desktop: host.desktop },
 		)
 	})
 
