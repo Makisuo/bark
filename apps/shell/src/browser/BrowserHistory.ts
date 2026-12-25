@@ -58,11 +58,10 @@ export class BrowserHistory extends Context.Service<BrowserHistory>()("bark/brow
 
 		/** The journal's id for the visit each tab is on, which a rewrite in place or a title updates. */
 		const visitIds = new WeakMap<OpenTab, number>()
-		/** `journaled` says the profile's journal took the change, which it may not have (a full disk). */
-		const changeHistory = (owner: Profile, history: ReadonlyArray<HistoryEntry>, journaled = false) => {
+		const changeHistory = (owner: Profile, history: ReadonlyArray<HistoryEntry>) => {
 			if (history === owner.history || owner.private) return
 			owner.history = history
-			tabPersistence.historyChanged(owner, journaled)
+			tabPersistence.historyChanged(owner)
 		}
 
 		const changePalette = (owner: Profile, palette: PaletteMemory) => {
@@ -114,7 +113,6 @@ export class BrowserHistory extends Context.Service<BrowserHistory>()("bark/brow
 					before.index === open.committed.index &&
 					before.entries.length === open.committed.entries.length)
 			const replacing = rewritten && previous !== null ? previous : undefined
-			let journaled = false
 			if (open.profile.journal) {
 				try {
 					const id = open.profile.journal.record(
@@ -125,7 +123,6 @@ export class BrowserHistory extends Context.Service<BrowserHistory>()("bark/brow
 					)
 					if (id === undefined) visitIds.delete(open)
 					else visitIds.set(open, id)
-					journaled = true
 				} catch {
 					void runFork(Effect.logWarning("Could not save a visit"))
 				}
@@ -140,7 +137,6 @@ export class BrowserHistory extends Context.Service<BrowserHistory>()("bark/brow
 					now,
 					replacing,
 				),
-				journaled,
 			)
 		}
 
@@ -149,19 +145,13 @@ export class BrowserHistory extends Context.Service<BrowserHistory>()("bark/brow
 			page: { readonly url: string; readonly title: string; readonly favicon: string | null },
 		) => {
 			const owner = open.profile
-			let journaled = false
 			try {
 				const id = visitIds.get(open)
 				if (id !== undefined && page.title) owner.journal?.describe(page.url, page.title, id)
-				journaled = owner.journal !== undefined && id !== undefined
 			} catch {
 				void runFork(Effect.logWarning("Could not update a visit"))
 			}
-			changeHistory(
-				owner,
-				describeVisit(owner.history, { ...page, favicon: keptIcon(page.favicon) }),
-				journaled,
-			)
+			changeHistory(owner, describeVisit(owner.history, { ...page, favicon: keptIcon(page.favicon) }))
 		}
 
 		/** The History sheet's page of visits, or the page after one is forgotten, sent to the overlay. */
