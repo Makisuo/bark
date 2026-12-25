@@ -211,6 +211,41 @@ mod ask_tests {
         // Asked while the work is done: it is done again.
         assert!(asks.ask(0).is_some());
     }
+
+    // CEF's threads each post work and ask for it, while turns come due on the main thread.
+    #[test]
+    fn asks_from_several_threads_lose_no_work_and_bring_no_turn_twice() {
+        const THREADS: usize = 4;
+        const EACH: usize = 20_000;
+        let asks = Asks::new();
+        let posted = AtomicU64::new(0);
+        let (dispatch, main_queue) = std::sync::mpsc::channel();
+        let mut done = 0;
+        std::thread::scope(|scope| {
+            for _ in 0..THREADS {
+                let (asks, posted, dispatch) = (&asks, &posted, dispatch.clone());
+                scope.spawn(move || {
+                    for turn in 0..EACH {
+                        posted.fetch_add(1, Ordering::AcqRel);
+                        // Some ask for later as well, which takes no turn from the rest.
+                        if turn % 7 == 0 {
+                            asks.ask(PUMP_MS);
+                        }
+                        if let Some(ticket) = asks.ask(0) {
+                            dispatch.send(ticket).unwrap();
+                        }
+                    }
+                });
+            }
+            drop(dispatch);
+            for ticket in main_queue {
+                assert!(asks.due(ticket), "a turn was asked for twice");
+                done += posted.swap(0, Ordering::AcqRel);
+            }
+        });
+        assert_eq!(done as usize, THREADS * EACH, "work was left with no turn to come");
+        assert!(!asks.due(NOW));
+    }
 }
 
 /// When CEF last asked for its work to be done, for a wait on the main thread that does it itself
@@ -334,7 +369,13 @@ fn pump() {
     // A press is said before the work that brings the page's click it begins.
     #[cfg(target_os = "linux")]
     bark_desktop::poll_presses();
-    turn(do_message_loop_work, schedule_pump);
+    if turn(do_message_loop_work) {
+        if NEXT_AT_ONCE {
+            schedule_pump(0);
+        } else {
+            ASKED.store(true, Ordering::Release);
+        }
+    }
     #[cfg(target_os = "linux")]
     desktop::drain_events();
     PUMPING.with(|pumping| pumping.set(false));
@@ -343,36 +384,48 @@ fn pump() {
     }
 }
 
-/// Does one turn of CEF's `work`, and asks for the next at once when this one ran out of time: CEF then
-/// stopped with work left, asks for none of it, and says nothing of what is posted to it until it is done.
-/// Left to the next beat, a busy main thread worked `SLICE` and then waited up to `PUMP_MS`. The next turn is
-/// asked for, not done here, so the main queue's other work and the window's events come between the two.
-fn turn(work: impl FnOnce(), ask: impl FnOnce(i64)) {
+/// Does one turn of CEF's `work`, and says whether it ran out of time: CEF then stopped with work left, asks
+/// for none of it, and says nothing of what is posted to it until it is done.
+fn turn(work: impl FnOnce()) -> bool {
     let start = Instant::now();
     work();
-    if start.elapsed() >= SLICE {
-        ask(0);
-    }
+    start.elapsed() >= SLICE
 }
+
+/// Whether the turn after one that ran out of time is asked for at once. Left to the next beat, a busy main
+/// thread worked `SLICE` and then waited up to `PUMP_MS`. On the Mac the window's events and the main queue's
+/// other work come between two turns. Elsewhere Rune's loop can take the next turn before the window's events
+/// (X11 empties its queue of such work first, and Windows hands out a posted message before input), so turns
+/// asked for at once could keep a person's input waiting: they stay at the beat's pace.
+const NEXT_AT_ONCE: bool = cfg!(target_os = "macos");
 
 #[cfg(test)]
 mod turn_tests {
     use super::*;
 
-    fn asked_after(work: impl FnOnce()) -> Option<i64> {
-        let asked = Cell::new(None);
-        turn(work, |delay| asked.set(Some(delay)));
-        asked.get()
+    #[test]
+    fn a_turn_says_whether_it_ran_out_of_time() {
+        assert!(turn(|| std::thread::sleep(SLICE)));
+        assert!(!turn(|| ()));
+        #[cfg(target_os = "macos")]
+        const {
+            assert!(NEXT_AT_ONCE, "work left over waits for a beat")
+        };
     }
 
+    // CEF asked for its work inside the turn too (`AGAIN`), which `pump` asks for after the turn.
     #[test]
-    fn a_turn_out_of_time_asks_for_the_next_at_once() {
-        assert_eq!(asked_after(|| std::thread::sleep(SLICE)), Some(0));
-    }
-
-    #[test]
-    fn a_turn_that_did_all_its_work_asks_for_none() {
-        assert_eq!(asked_after(|| ()), None);
+    fn a_turn_out_of_time_that_was_asked_for_again_brings_one_turn() {
+        let asks = Asks::new();
+        let out_of_time = turn(|| std::thread::sleep(SLICE));
+        let turns: Vec<u64> = [out_of_time, true]
+            .into_iter()
+            .filter(|asked| *asked)
+            .filter_map(|_| asks.ask(0))
+            .collect();
+        assert_eq!(turns, [NOW]);
+        assert!(asks.due(NOW));
+        assert!(!asks.due(NOW));
     }
 }
 
