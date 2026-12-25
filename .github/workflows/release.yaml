@@ -194,6 +194,7 @@ jobs:
                   targets: aarch64-apple-darwin
                   cache-prefix: release-cargo
                   fallback-prefix: cargo
+                  fallback-target-paths: apps/shell/dist/rune/release
                   target-paths: |
                       apps/shell/dist/rune/release
                       apps/shell/dist/rune/aarch64-apple-darwin
