@@ -175,7 +175,7 @@ export const feedUrlOf = (env: Readonly<Record<string, string | undefined>>): st
 }
 
 /** The release asset an update downloads: the signed, notarized app, zipped with `ditto`. */
-const zipNameOf = (version: string) => `Bark-${version}-arm64.zip`
+export const zipNameOf = (version: string) => `Bark-${version}-arm64.zip`
 
 /**
  * The feed for a release, in Squirrel.Mac's JSON format: `currentRelease` and the one release it names.
@@ -203,9 +203,45 @@ export const releasesFeed = (version: string, zipUrl: string, publishedAt: Date,
 	}
 }
 
+/** Where a release's file is on GitHub. */
+export const releaseFileUrl = (repo: string, version: string, name: string) =>
+	`https://github.com/${repo}/releases/download/v${version}/${name}`
+
 /** Where a release's zip is on GitHub. */
-export const zipUrlOf = (repo: string, version: string) =>
-	`https://github.com/${repo}/releases/download/v${version}/${zipNameOf(version)}`
+export const zipUrlOf = (repo: string, version: string) => releaseFileUrl(repo, version, zipNameOf(version))
+
+/** The release asset that patches `from` into `version`. */
+export const patchNameOf = (from: string, version: string) => `Bark-${version}-from-${from}-arm64.patch`
+
+/** What GitHub says of the published releases. */
+export const PublishedReleases = Schema.Array(
+	Schema.Struct({ tag_name: Schema.String, draft: Schema.Boolean, prerelease: Schema.Boolean }),
+)
+
+/** How many releases back a release has patches from. Whoever is further behind downloads the zip. */
+const PATCHED_RELEASES = 3
+
+/**
+ * The versions a release at `version` has patches from: the last few before it, and the last stable one,
+ * which is what everyone runs who takes no betas.
+ */
+export const patchSources = (
+	releases: typeof PublishedReleases.Type,
+	version: string,
+): ReadonlyArray<string> => {
+	const before = releases
+		.filter(({ tag_name, draft }) => !draft && tag_name.startsWith("v") && isVersion(tag_name))
+		.map(({ tag_name, prerelease }) => ({ version: tag_name.slice(1), prerelease }))
+		.filter((release) => compareVersions(release.version, version) < 0)
+		.sort((a, b) => compareVersions(b.version, a.version))
+	const stable = before.find(({ prerelease }) => !prerelease)
+	return before
+		.filter((release, index) => index < PATCHED_RELEASES || release === stable)
+		.map((release) => release.version)
+}
+
+/** Whether a patch is worth its risk beside a zip of `zipSize` bytes: at most half of it, and not over the limit. */
+export const worthPatching = (size: number, zipSize: number) => size <= MAX_PATCH && size * 2 <= zipSize
 
 /** A feed as `releasesFeed` writes it, read back: only what an update needs of it. */
 export const UpdateFeed = Schema.Struct({
@@ -233,6 +269,29 @@ export const PatchOffer = Schema.Struct({
 export type PatchOffer = typeof PatchOffer.Type
 
 const decodePatches = Schema.decodeUnknownOption(Schema.Array(PatchOffer))
+
+const FeedJson = Schema.fromJsonString(
+	Schema.StructWithRest(
+		Schema.Struct({
+			currentRelease: Schema.String,
+			releases: Schema.Array(
+				Schema.StructWithRest(Schema.Struct({ version: Schema.String }), [
+					Schema.Record(Schema.String, Schema.Unknown),
+				]),
+			),
+		}),
+		[Schema.Record(Schema.String, Schema.Unknown)],
+	),
+)
+
+/** The feed `releasesFeed` wrote, as JSON, with `patches` beside its release's `updateTo` and nothing else changed. */
+export const withPatches = (json: string, patches: ReadonlyArray<PatchOffer>) => {
+	const feed = Schema.decodeSync(FeedJson)(json)
+	const releases = feed.releases.map((release) =>
+		release.version === feed.currentRelease ? { ...release, patches } : release,
+	)
+	return `${JSON.stringify({ ...feed, releases }, null, 2)}\n`
+}
 
 /** What a feed offers: the version it names, where its zip is, and a patch from the running version, if any. */
 export interface OfferedUpdate {

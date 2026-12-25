@@ -1,11 +1,7 @@
 import type { UpdateState } from "@bark/protocol"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
-import { isLoopback, newestReleaseTag, RELEASES_REPO } from "./updates.ts"
-
-const Releases = Schema.Array(
-	Schema.Struct({ tag_name: Schema.String, draft: Schema.Boolean, prerelease: Schema.Boolean }),
-)
+import { isLoopback, newestReleaseTag, PublishedReleases, RELEASES_REPO } from "./updates.ts"
 
 /**
  * Stable checks and local test feeds bypass discovery. GitHub's latest link skips prereleases,
@@ -17,7 +13,7 @@ export const resolveUpdateFeed = (feed: string, beta: boolean) => {
 	if (!beta || isLoopback(feed)) return Effect.succeed(stable)
 	return HttpClient.get(`https://api.github.com/repos/${RELEASES_REPO}/releases?per_page=5`).pipe(
 		Effect.flatMap(HttpClientResponse.filterStatusOk),
-		Effect.flatMap(HttpClientResponse.schemaBodyJson(Releases)),
+		Effect.flatMap(HttpClientResponse.schemaBodyJson(PublishedReleases)),
 		Effect.timeout("15 seconds"),
 		Effect.map((releases) => {
 			const published = releases.filter((release) => !release.draft)

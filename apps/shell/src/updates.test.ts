@@ -9,10 +9,13 @@ import {
 	installProblem,
 	launchedAs,
 	offeredUpdate,
+	patchSources,
 	releasesFeed,
 	stepUpdate,
 	type UpdateEvent,
 	UpdateFeed,
+	withPatches,
+	worthPatching,
 	updatedCardOf,
 	updatedCardUrl,
 	zipUrlOf,
@@ -259,6 +262,54 @@ describe("offeredUpdate's patch", () => {
 			[{ ...patch, url: "http://127.0.0.1:8000/a.patch" }],
 		])
 			expect(offered(patches)).toEqual({ version: "0.1.3", url })
+	})
+})
+
+describe("a release's patches", () => {
+	const release = (tag_name: string, prerelease: boolean, draft = false) => ({
+		tag_name,
+		prerelease,
+		draft,
+	})
+
+	it("are from the last few releases, and the last stable one", () => {
+		const releases = [
+			release("v0.3.5", true),
+			release("v0.3.10", true),
+			release("v0.3.9", true, true),
+			release("v0.3.8", true),
+			release("v0.3.2", false),
+			release("v0.3.1", false),
+			release("nightly", false),
+			release("v0.3.11", false),
+		]
+		expect(patchSources(releases, "0.3.11")).toEqual(["0.3.10", "0.3.8", "0.3.5", "0.3.2"])
+		expect(patchSources(releases.slice(4), "0.3.11")).toEqual(["0.3.2", "0.3.1"])
+		expect(patchSources([], "0.3.11")).toEqual([])
+	})
+
+	it("are left out when they save too little", () => {
+		expect(worthPatching(12_000_000, 287_000_000)).toBe(true)
+		expect(worthPatching(150_000_000, 287_000_000)).toBe(false)
+		expect(worthPatching(300_000_000, 900_000_000)).toBe(false)
+	})
+
+	it("go beside what Squirrel and older Barks read, which stays as it was", () => {
+		const url = zipUrlOf("Makisuo/bark-releases", "0.1.3")
+		const feed = releasesFeed("0.1.3", url, new Date("2026-12-03T10:00:00Z"), "Faster tabs")
+		const patch = { from: "0.1.2", url: "https://example.com/a.patch", size: 12, sha256: "a".repeat(64) }
+		const written = JSON.parse(withPatches(JSON.stringify(feed), [patch]))
+		expect(written).toEqual({
+			...feed,
+			releases: feed.releases.map((each) => ({ ...each, patches: [patch] })),
+		})
+		expect(
+			offeredUpdate(Schema.decodeUnknownSync(UpdateFeed)(written), "0.1.2", DEFAULT_FEED_URL),
+		).toEqual({
+			version: "0.1.3",
+			url,
+			patch,
+		})
 	})
 })
 
