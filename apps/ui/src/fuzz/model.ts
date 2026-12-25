@@ -985,6 +985,7 @@ export const runModel = (
 		"Hybrid",
 		{
 			flush,
+			scheduler: disk.scheduler,
 			runtime: memoryBrowser({
 				storage: disk.storage,
 				// Install Command Line Tool, from a menu the fuzzer opens, finds the tool already linked.
