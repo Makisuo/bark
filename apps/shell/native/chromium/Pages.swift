@@ -20,20 +20,6 @@ private var chromiumViews = [Int: ChromiumView]()
 /// Each Chromium page's dialogs (`PageDialogs`), from the first it shows until the page goes.
 private var chromiumDialogs = [Int: PageDialogs]()
 
-final class ChromiumView: NSView {
-  override var isFlipped: Bool { true }
-  /// The page's size when the picture being taken of it was asked for (`chromiumPicture`).
-  fileprivate var pictured: NSSize?
-  // A reader stops on the page, as on a `WKWebView`, and finds Chromium's tree of it inside.
-  override func isAccessibilityElement() -> Bool { true }
-  override func accessibilityRole() -> NSAccessibility.Role? { .group }
-  override func didAddSubview(_ subview: NSView) {
-    super.didAddSubview(subview)
-    subview.frame = bounds
-    subview.autoresizingMask = [.width, .height]
-  }
-}
-
 /// CEF asks for the frontend's parent before creating its native view.
 @_cdecl("bark_chromium_inspector")
 public func chromiumInspector(_ id: Int, _ close: @escaping @convention(c) (Int) -> Void)
@@ -73,9 +59,15 @@ public func chromiumPicture(_ id: Int, _ taken: Bool) {
   view.pictured = nil
 }
 
-/// Keeps a container made elsewhere in the module (a popup's, `Popups.swift`) under `id`, as a page's is:
-/// its dialogs are sheets over its window.
+/// An agent starts or stops driving the page (`watch` in `agent.rs`).
+@_cdecl("bark_chromium_driven")
+public func chromiumDriven(_ id: Int, _ value: Bool) { chromiumViews[id]?.driven = value }
+
+/// Keeps a page's container, or a popup's (`Popups.swift`), under `id`: its dialogs are sheets over its window.
 func chromiumAdopt(_ id: Int, _ view: ChromiumView) {
+  // What the page asked while Bark was hidden is shown once Bark is back.
+  view.returned = { chromiumDialogs[id]?.advance() }
+  view.refocus = { [weak view] in if let view { _ = focusPage(view) } }
   chromiumViews[id] = view
 }
 
@@ -353,7 +345,7 @@ private func chromiumPage(_ cmd: Object, line: Data? = nil) {
   if op == "create" {
     let view = ChromiumView()
     view.wantsLayer = true
-    chromiumViews[id] = view
+    chromiumAdopt(id, view)
     // Rust holds the container until Chromium is done with it (`bark_chromium_release`).
     forward(Unmanaged.passRetained(view).toOpaque())
     return
@@ -363,7 +355,7 @@ private func chromiumPage(_ cmd: Object, line: Data? = nil) {
   // The desktop follows the window with the container (`followWindow`) once it has its frame.
   case "bounds": view?.frame = cmd.rect
   case "visible":
-    view?.isHidden = cmd["value"] as? Bool != true
+    view?.shown = cmd["value"] as? Bool == true
     // What the page waited to ask is shown once it is.
     chromiumDialogs[id]?.advance()
   case "testClick":
@@ -418,14 +410,15 @@ private func chromiumPage(_ cmd: Object, line: Data? = nil) {
 /// was found: until it is, CEF's view has the keyboard.
 private func focusPage(_ view: ChromiumView) -> Bool {
   guard let window = view.window else { return false }
-  func renderer(_ inside: NSView) -> NSView? {
-    for child in inside.subviews where !(child is InspectorPane) {
+  // The view of a site the page left may stay beside it, hidden: the one that shows comes first.
+  func renderer(_ inside: NSView, shown: Bool) -> NSView? {
+    for child in inside.subviews where !(child is InspectorPane) && !(shown && child.isHidden) {
       if NSStringFromClass(type(of: child)) == "RenderWidgetHostViewCocoa" { return child }
-      if let found = renderer(child) { return found }
+      if let found = renderer(child, shown: shown) { return found }
     }
     return nil
   }
-  let found = renderer(view)
+  let found = renderer(view, shown: true) ?? renderer(view, shown: false)
   if window.firstResponder !== found { window.makeFirstResponder(found ?? view.subviews.first ?? view) }
   let windowKey = ObjectIdentifier(window)
   if let found {
