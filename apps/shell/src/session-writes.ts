@@ -9,6 +9,8 @@ export const makeSessionWriter = Effect.fnUntraced(function* (
 	read: () => string,
 	enabled: () => boolean,
 	delayMs = 1000,
+	/** How long a change that can wait does (`changed(true)`): one lost to a crash costs little. */
+	patientMs = 10_000,
 ) {
 	const writes = yield* Semaphore.make(1)
 	const timer = yield* makeTimer
@@ -69,7 +71,7 @@ export const makeSessionWriter = Effect.fnUntraced(function* (
 		},
 		changed: (cosmeticOnly = false) => {
 			revision++
-			if (cosmeticOnly) cosmetic.startIfIdle(10000, save)
+			if (cosmeticOnly) cosmetic.startIfIdle(patientMs, save)
 			else timer.startIfIdle(delayMs, save)
 		},
 		save,
