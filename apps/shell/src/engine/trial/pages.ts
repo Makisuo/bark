@@ -7,6 +7,7 @@ import {
 	type Rect,
 	runnableExtensions,
 	ShellCommand,
+	type TabId,
 } from "@bark/protocol"
 import { Browser } from "../../browser.ts"
 import { headless } from "../../env.ts"
@@ -500,6 +501,66 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 			return yield* Effect.die("The check site did not stay where it was: " + page.url())
 	})
 
+	// The same as a tab is resized otherwise: by the window, the sidebar and Split View. A picture is under way
+	// each time the page goes to its new size and back, and it must have the size it takes with none.
+	const resizedWhilePictured = Effect.fn("Trial.resizedWhilePictured")(function* (on: Page, id: TabId) {
+		const size = on.run("innerWidth+'x'+innerHeight")
+		const steady = (what: string, not?: unknown) =>
+			Effect.all([size, Effect.delay(size, 250)]).pipe(
+				Effect.repeat({ until: ([one, two]) => one === two && one !== not }),
+				Effect.map(([one]) => one),
+				Effect.timeout("10 seconds"),
+				Effect.tapError(() =>
+					Effect.sync(() => console.error("Timed out waiting for the page to settle at", what)),
+				),
+			)
+		const check = Effect.fnUntraced(function* (what: string, change: () => void, back: () => void) {
+			const rest = yield* steady(`its size before ${what}`)
+			change()
+			const changed = yield* steady(`its size after ${what}`, rest)
+			back()
+			yield* inPage(`${what} to go back`, on, `innerWidth+'x'+innerHeight==="${String(rest)}"`)
+			for (const [go, want] of [
+				[change, changed],
+				[back, rest],
+				[change, changed],
+				[back, rest],
+			] as const) {
+				let going = true
+				const pictures = yield* on.snapshot(320).pipe(
+					Effect.repeat({ until: () => !going }),
+					Effect.forkChild,
+				)
+				yield* on.snapshot(320)
+				go()
+				yield* Effect.sleep("400 millis")
+				going = false
+				yield* Fiber.join(pictures)
+				yield* inPage(
+					`the page to be ${String(want)} after ${what}`,
+					on,
+					`innerWidth+'x'+innerHeight==="${String(want)}"`,
+				)
+			}
+		})
+		const zoom = () => browser.window.toggleMaximized()
+		yield* check("a window resize", zoom, zoom)
+		const toggle = () => browser.runUserAction("ToggleSidebar", "Ui")
+		yield* check("the sidebar's slide", toggle, toggle)
+		const other = browser.openTab(address, false, "Today")
+		browser.run(ShellCommand.cases.SplitWithTab.make({ id: other, side: "Right" }))
+		yield* until("Split View beside the page", () =>
+			browser.state().splits.some((each) => each.tabs.includes(id)),
+		)
+		const share = (sizes: ReadonlyArray<number>) => () => {
+			const split = browser.state().splits.find((each) => each.tabs.includes(id))
+			if (split) browser.run(ShellCommand.cases.ResizeSplit.make({ id: split.id, sizes }))
+		}
+		yield* check("Split View's divider", share([0.6, 0.4]), share([0.5, 0.5]))
+		browser.run(ShellCommand.cases.CloseTab.make({ id: other }))
+		console.log("A page pictured as the window, the sidebar and Split View resized it kept its new size")
+	})
+
 	// Every engine docks Developer Tools alongside the page in the same window. A separate
 	// window or a panel covering the page would leave the viewport at its original width.
 	if (!(heading === "Chromium" && process.env.BARK_CEF === "stock")) {
@@ -565,6 +626,7 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 			yield* Fiber.join(pictures)
 			yield* inPage("Developer Tools to close", inspected, `innerWidth === ${full}`)
 		}
+		if (heading === "Chromium") yield* resizedWhilePictured(inspected, id)
 		browser.run(ShellCommand.cases.CloseTab.make({ id }))
 		yield* settled
 		yield* unmoved
