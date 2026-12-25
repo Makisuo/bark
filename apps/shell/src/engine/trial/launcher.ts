@@ -28,6 +28,7 @@ import type { Readable } from "node:stream"
 import { serveCheck } from "./check.ts"
 import { writeElectronFixture } from "./electron-fixture.ts"
 import { writeExtensionFixture } from "./extension-fixture.ts"
+import { enginesFor, smokeOptions } from "./smoke-options.ts"
 import {
 	activationsIn,
 	type Budgets,
@@ -55,9 +56,16 @@ if (missing.length > 0)
 		`This build of Bark has no ${missing.join(" or ")}: it has ${built.join(" and ")}` +
 			" (BARK_CHROMIUM=0 leaves Chromium out)",
 	)
-const engines = built.filter((engine) => asked === undefined || asked.includes(engine))
+/** Some of the checks alone (`--only`), on the engines that have them. */
+const some = smokeOptions(process.env)
+const wanted = built.filter((engine) => asked === undefined || asked.includes(engine))
+const engines = some === undefined ? wanted : enginesFor(wanted, some)
 if (engines.length === 0)
-	throw new Error("No engine to run: BARK_SMOKE_ENGINES is " + process.env.BARK_SMOKE_ENGINES)
+	throw new Error(
+		"No engine to run: BARK_SMOKE_ENGINES is " +
+			process.env.BARK_SMOKE_ENGINES +
+			(some === undefined ? "" : ", and --only " + [...some.only].join(",")),
+	)
 /** How the run's input reaches Rune: replayed offscreen unless `BARK_RUNE_INPUT=appkit`. */
 const input = process.env.BARK_RUNE_INPUT === "appkit" ? "appkit" : "offscreen"
 const children = new Set<ReturnType<typeof spawn>>()
@@ -447,7 +455,9 @@ const run = async (engine: Engine) => {
 const fuzzMinutes = Number(process.env.BARK_FUZZ_MINUTES ?? 0) || 0
 const fuzzing = process.env.BARK_FUZZ_SEED !== undefined
 // Each engine runs every check in about a minute here and up to three on a release runner, slower than the PR's.
-const limit = (150_000 + fuzzMinutes * 60_000 + budgets.helpersSettleMs + budgets.quitMs) * engines.length
+const limit =
+	(150_000 * (some?.times ?? 1) + fuzzMinutes * 60_000 + budgets.helpersSettleMs + budgets.quitMs) *
+	engines.length
 setTimeout(() => {
 	console.error("Engine trial timed out")
 	stop()
@@ -460,4 +470,8 @@ for (const engine of engines) {
 	passed.push(await run(engine))
 }
 if (stopping || passed.length < engines.length || passed.includes(false)) process.exitCode = 1
+else if (some !== undefined)
+	console.log(
+		`Only ${[...some.only].join(", ")} passed in ${engines.join(" and ")}, ${some.times}×: not the whole smoke run`,
+	)
 else console.log("Smoke passed in", engines.join(" and "))

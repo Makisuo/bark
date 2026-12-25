@@ -24,4 +24,6 @@ See `README.md` for the layout and how to run the browser.
   0 and click-through, and input made in the process, never posted to the system or the pointer
   (`apps/shell/native/macos/Headless.swift`). Show a window only when asked: `--visible` (or
   `BARK_VISIBLE=1`), as in `bun run dev --smoke --visible`, is for a person who wants to watch.
+  Working on one smoke check, run it alone: `bun run dev --smoke --only checkUndo` (`--times 5` repeats it),
+  then the whole smoke run once it passes.
   Several smoke runs may share a checkout: each has its own profile and check site, and builds take turns.
