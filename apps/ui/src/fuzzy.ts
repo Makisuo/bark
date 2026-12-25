@@ -75,6 +75,9 @@ let worked = 0
 /** How many texts have been worked out, not found in the cache, since the palette loaded. */
 export const fuzzyTextsWorked = (): number => worked
 
+/** Lets go of every text kept, so a test counts from an empty cache, whatever ran before it in its worker. */
+export const forgetFuzzyTexts = (): void => prepared.clear()
+
 /** What an ASCII character is to a word: nothing, a small letter or a digit, or a capital. */
 const Kind = { Separator: 0, Word: 1, Capital: 2 } as const
 const kindOf = (code: number) => {

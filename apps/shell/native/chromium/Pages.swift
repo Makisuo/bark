@@ -22,6 +22,8 @@ private var chromiumDialogs = [Int: PageDialogs]()
 
 final class ChromiumView: NSView {
   override var isFlipped: Bool { true }
+  /// The page's size when the picture being taken of it was asked for (`chromiumPicture`).
+  fileprivate var pictured: NSSize?
   // A reader stops on the page, as on a `WKWebView`, and finds Chromium's tree of it inside.
   override func isAccessibilityElement() -> Bool { true }
   override func accessibilityRole() -> NSAccessibility.Role? { .group }
@@ -49,6 +51,26 @@ public func chromiumInspectorClosed(_ pointer: UnsafeMutableRawPointer) {
   guard let split = tools.superview as? InspectorSplit,
     let view = split.superview as? ChromiumView else { return }
   split.restore { _ = focusPage(view) }
+}
+
+/// A picture of the page was asked for, or (`taken`) is done. As one is done Chromium puts the renderer's view
+/// back at the size it had when asked (`PageHandler::ScreenshotCaptured`), though the page was resized since:
+/// Developer Tools closed, the sidebar or the window moved. It then stays so until the next resize, so the view
+/// is laid out again to fill the page. A page of one size all along is left alone.
+@_cdecl("bark_chromium_picture")
+public func chromiumPicture(_ id: Int, _ taken: Bool) {
+  func contents(_ inside: NSView) -> NSView? {
+    for child in inside.subviews where !(child is InspectorPane) {
+      if NSStringFromClass(type(of: child)) == "WebContentsViewCocoa" { return child }
+      if let found = contents(child) { return found }
+    }
+    return nil
+  }
+  guard let view = chromiumViews[id], let page = contents(view) else { return }
+  let size = page.frame.size
+  guard taken else { return view.pictured = size }
+  if let before = view.pictured, before != size { page.setFrameSize(size) }
+  view.pictured = nil
 }
 
 /// Keeps a container made elsewhere in the module (a popup's, `Popups.swift`) under `id`, as a page's is:

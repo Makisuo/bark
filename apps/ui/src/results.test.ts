@@ -16,7 +16,7 @@ import {
 } from "@bark/protocol"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { fuzzyTextsWorked } from "./fuzzy.ts"
+import { forgetFuzzyTexts, fuzzyTextsWorked } from "./fuzzy.ts"
 import { PaletteScope } from "./palette-scope.ts"
 import {
 	archiveMatches,
@@ -895,6 +895,8 @@ describe("a full history", () => {
 			lastVisit: n,
 		}))
 		const context = { now: MAX_HISTORY, scope: null, keywords: [], memory: EMPTY_PALETTE_MEMORY }
+		// Texts other test files left would fill the cache, which then starts over between two keys.
+		forgetFuzzyTexts()
 		// The tabs and the actions, which the history doesn't bring, are worked out on the first key.
 		paletteSections(browser, [], "a", null, context)
 		Effect.runSync(warmHistory(history))

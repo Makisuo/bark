@@ -77,8 +77,10 @@ the same limit, which the report prints: one from a night's run (60) replayed wi
 most often passes.
 
 A step ends once the disk has answered all it asked for (`fuzz/disk.ts`). Profiles are kept in memory, but a new
-one's directory is still made on the real disk, whose answer comes in real time and not the test's: a check made
-before it saw another browser than one made after, and a seed gave two results.
+one's directory is still made, and its extensions looked for, on the real disk, whose answer comes in real time
+and not the test's: a check made before it saw another browser than one made after, and a seed gave two results.
+The browser must also have gone on from the answers: its fibers' turns are counted, so a step waits for them
+however slow the machine is.
 
 The window's own Close button is left out of the presses (it quits, as ⌘Q does), and a Private profile's
 pages are hidden from the model as they are from agents (`contentsOf`), so its checks on those pages are
@@ -182,7 +184,7 @@ Found when the model fuzzer took on presses anywhere, page events, every action 
   `""`. They read the tab's own address now.
 - Renaming the current tab in the sidebar took `aria-current` off its row.
 
-Found by the nights of 17 to 23 December 2026:
+Found by the nights of 17 to 24 December 2026:
 
 - A page whose title is only white space (`<title>&nbsp;</title>`) gave its Favorite's tile, and its row and
   palette result, no name: seeds 328542800, 1675390118, 1636490710 and 754606931. Such a title is now none
@@ -200,6 +202,14 @@ Found by the nights of 17 to 23 December 2026:
   fuzzer's: a site's switch to the other engine changes the tab's page only once its storage was read and its
   `unload` ran, and the next step took the old page, which then went. The step waits for the switch now, and
   fails when it never comes.
+- "Operation timed out after '4s'" from all five seeds at once (24 December) was the fuzzer's. Later sequences
+  are longer, and the seeds took turns in one thread, so a sequence's four seconds were spent on the other
+  seeds' steps too. The seeds run one after another now.
+- "Escape left the SiteControls open (now TabSwitcher)" (sequence 2936 of seed 1) was the fuzzer's: Escape
+  closed Site Controls, and the tab switcher, whose panel comes a moment after ⌃⇥, came in its place.
+- "Escape left the Palette open (now Palette)" (sequence 1167 of seed 362598849) was the fuzzer's: Tab on the
+  palette's empty field narrows it to the actions, and Escape leaves that before the next one closes the palette.
+  The check now asks for just that.
 
 Not yet fuzzed: extension popups in the real host, drags, downloads, permission prompts and sign-ins,
 and anything that needs a shown window.

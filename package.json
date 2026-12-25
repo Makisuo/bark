@@ -51,7 +51,7 @@
 		"format:check": "oxfmt --check",
 		"lint": "oxlint --disable-nested-config --quiet",
 		"test": "vitest",
-		"test:once": "vitest run",
+		"test:once": "vitest run --no-isolate",
 		"knip": "knip",
 		"evals": "bun evals/run.ts",
 		"blocklist": "bun scripts/blocklist.ts",
