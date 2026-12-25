@@ -17,6 +17,7 @@ import {
 	renameSync,
 	rmSync,
 	statSync,
+	writeFileSync,
 } from "node:fs"
 import { basename, dirname, join, relative, resolve, sep } from "node:path"
 import type { BuildLock } from "./build-lock.ts"
@@ -24,6 +25,8 @@ import type { BuildLock } from "./build-lock.ts"
 /** Where a build is kept in a checkout, and the lock on it (`rune.ts`). */
 const RUNE = "apps/shell/dist/rune"
 const RELEASE = `${RUNE}/release`
+/** What compiled the release folder beside it, from its first crate on (`recordToolchain`). */
+const TOOLCHAIN = `${RUNE}/.toolchain`
 const CARGO_LOCK = "apps/ui/native/rune/Cargo.lock"
 /** What Cargo locks in a target folder while it builds, tests or lints there, by its version. */
 const CARGO_LOCKS = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"]
@@ -76,10 +79,52 @@ const detach = (copy: string): boolean => {
 	return true
 }
 
-/** The Rust compiler here, as Cargo records the one it built with (`rustc -vV`), or none. */
-export const rustToolchain = (): string => {
-	const said = spawnSync("rustc", ["-vV"], { encoding: "utf8" })
-	return said.status === 0 ? said.stdout : ""
+/** The variables that change what a compiler makes: those Cargo, rustc, the `cc` crate and clang read. */
+const COMPILES = new RegExp(
+	[
+		"^((TARGET|HOST)_)?(CC|CXX|AR|RANLIB|CFLAGS|CXXFLAGS|CPPFLAGS|ARFLAGS|LDFLAGS)(_.*)?$",
+		"^(RUSTFLAGS|RUSTC.*|RUSTUP_TOOLCHAIN|CARGO_ENCODED_RUSTFLAGS|CARGO_(PROFILE|TARGET)_.*)$",
+		"^CARGO_BUILD_(RUST|TARGET).*$",
+		"^(MACOSX_DEPLOYMENT_TARGET|SDKROOT|DEVELOPER_DIR|TOOLCHAINS|CPATH|LIBRARY_PATH|.*_INCLUDE_PATH)$",
+		"^(CRATE_CC|AWS_LC)_.*$",
+	].join("|"),
+)
+
+/**
+ * What a build in the environment `env` compiles with: the Rust compiler, the SDK and clang of the Xcode in
+ * use, and the variables that change what they make. None when one of them cannot be told.
+ */
+export const toolchain = (env: NodeJS.ProcessEnv): string | undefined => {
+	const said = [
+		["rustc", "-vV"],
+		["xcrun", "--show-sdk-build-version"],
+		["xcrun", "clang", "--version"],
+	].map(([command = "", ...args]) => {
+		const result = spawnSync(command, args, { env, encoding: "utf8" })
+		return result.status === 0 ? result.stdout.trim() : ""
+	})
+	if (said.includes("")) return undefined
+	const variables = Object.entries(env)
+		.filter(([name]) => COMPILES.test(name))
+		.map(([name, value]) => `${name}=${value}`)
+		.toSorted()
+	return [...said, ...variables].join("\n") + "\n"
+}
+
+/**
+ * Records, before a build in the checkout at `root`, what it compiles with. Cargo compiles a crate's C code
+ * again for neither a new Xcode nor a new SDK, so a build begun with another toolchain, or with one no record
+ * tells of, holds some of each: it loses its record for good, until its release folder is made anew.
+ */
+export const recordToolchain = (root: string, current: string | undefined) => {
+	const record = join(root, TOOLCHAIN)
+	if (!reallyIn(root, record)) return
+	if (existsSync(join(root, RELEASE)) || current === undefined) {
+		if (current === undefined || text(record) !== current) rmSync(record, { force: true })
+		return
+	}
+	mkdirSync(dirname(record), { recursive: true })
+	writeFileSync(record, current)
 }
 
 /** Clones `path` of the checkout `from` into the one at `to`: made beside it, tidied, then renamed there. */
@@ -90,7 +135,7 @@ const clone = (from: string, to: string, path: string): boolean => {
 	mkdirSync(dirname(target), { recursive: true })
 	// Another volume can share no blocks, and a real copy of gigabytes is what this is to avoid.
 	if (statSync(source).dev !== statSync(dirname(target)).dev) return false
-	// What a clone that was interrupted left. No other is being made: the build here holds this checkout's lock.
+	// What an interrupted clone left. No other is being made: the build here holds this checkout's lock.
 	for (const entry of readdirSync(dirname(target)))
 		if (/^\.\d+\./.test(entry) && entry.endsWith(`.${basename(target)}`))
 			rmSync(join(dirname(target), entry), { recursive: true, force: true })
@@ -127,13 +172,14 @@ const frameworks = (root: string) => {
 
 /**
  * Clones what the checkout at `root` lacks from the worktrees that have it: those of the same `Cargo.lock`
- * first, then the last built. Compiled crates come only from a build by `toolchain`. `tryLock` takes a lock no one holds, or none: a worktree that is building is
- * passed over. Gives what it cloned, and from where.
+ * first, then the last built. Compiled crates come only from a build recorded as `current`'s, the toolchain
+ * here (`toolchain`). `tryLock` takes a lock no one holds, or none: a worktree that is building is passed
+ * over. Gives what it cloned, and from where.
  */
 export const seedBuild = (
 	root: string,
 	worktrees: ReadonlyArray<string>,
-	toolchain: string,
+	current: string | undefined,
 	tryLock: (path: string) => BuildLock | undefined,
 ): ReadonlyArray<{ readonly path: string; readonly from: string }> => {
 	const lockfile = text(join(root, CARGO_LOCK))
@@ -152,8 +198,7 @@ export const seedBuild = (
 	const engine = sha256 === undefined ? [] : [`apps/shell/dist/cef-builds/${sha256}`]
 
 	const sameToolchain = (worktree: string) =>
-		toolchain !== "" &&
-		text(join(worktree, RUNE, ".rustc_info.json")).includes(JSON.stringify(toolchain).slice(1, -1))
+		current !== undefined && text(join(worktree, TOOLCHAIN)) === current
 
 	const seeded: Array<{ path: string; from: string }> = []
 	const wantsRelease = !existsSync(join(root, RELEASE))
@@ -179,7 +224,11 @@ export const seedBuild = (
 				return lock !== undefined
 			})
 		if (free)
-			for (const path of missing) if (clone(worktree, root, path)) seeded.push({ path, from: worktree })
+			for (const path of missing) {
+				// Again, now that no build can change it.
+				if (path === RELEASE && !sameToolchain(worktree)) continue
+				if (clone(worktree, root, path)) seeded.push({ path, from: worktree })
+			}
 		for (const lock of locks) lock.release()
 	}
 	return seeded

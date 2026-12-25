@@ -15,7 +15,7 @@ import { basename, dirname, join, resolve } from "node:path"
 import { renderDockIcons } from "./dock-icons.ts"
 import { announce, launchMode } from "./headless.ts"
 import { takeBuildLock, tryBuildLock } from "./build-lock.ts"
-import { otherWorktrees, rustToolchain, seedBuild } from "./seed-build.ts"
+import { otherWorktrees, recordToolchain, seedBuild, toolchain } from "./seed-build.ts"
 import { fuzzEnvironment } from "../src/engine/trial/fuzz-options.ts"
 import shell from "../package.json" with { type: "json" }
 
@@ -52,13 +52,6 @@ const lock = takeBuildLock("dist/rune/.build-lock", () =>
 	console.log("Waiting for another build of Bark in this checkout"),
 )
 const unlock = lock.release
-// A checkout with no build yet starts from another worktree's (`seed-build.ts`). A build that ships, or a
-// runner's, compiles everything itself.
-if (mac && !process.argv.includes("--ship") && !process.env.CI && process.env.BARK_SEED_BUILD !== "0") {
-	const root = resolve("../..")
-	for (const { path, from } of seedBuild(root, otherWorktrees(root), rustToolchain(), tryBuildLock))
-		console.log(`Cloned ${path} from ${from}`)
-}
 /** Writes `file` whole, renamed into place, so nothing reads it half written or loses the one it opened. */
 const put = async (file: string, data: Blob | string) => {
 	const temporary = join(dirname(file), `.${process.pid}.${basename(file)}`)
@@ -102,6 +95,16 @@ if (windows) {
  */
 const MINIMUM_MACOS = "13.0"
 if (mac) process.env.MACOSX_DEPLOYMENT_TARGET ??= MINIMUM_MACOS
+if (mac) {
+	const root = resolve("../..")
+	const current = toolchain(process.env)
+	recordToolchain(root, current)
+	// A checkout with no build yet starts from another worktree's (`seed-build.ts`). A build that ships, or a
+	// runner's, compiles everything itself.
+	if (!process.argv.includes("--ship") && !process.env.CI && process.env.BARK_SEED_BUILD !== "0")
+		for (const { path, from } of seedBuild(root, otherWorktrees(root), current, tryBuildLock))
+			console.log(`Cloned ${path} from ${from}`)
+}
 // Bark for Mac is for Apple Silicon only, and is built on it.
 if (mac && process.arch !== "arm64") throw new Error("Bark for Mac builds on Apple Silicon only")
 const time = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0
