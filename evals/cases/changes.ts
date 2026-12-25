@@ -23,6 +23,22 @@ export const changes: ReadonlyArray<Case> = [
 				find: "step($.model.query.text, !shift)",
 				replace: "step($.model.query.text, shift || true)",
 			},
+			// The test that covers this already: with it, an agent is right to add none.
+			{
+				file: "apps/ui/src/Overlay.play.test.ts",
+				find: "query on a new request and steps both ways from the keyboard",
+				replace: "query on a new request and steps from the keyboard",
+			},
+			{
+				file: "apps/ui/src/Overlay.play.test.ts",
+				find: 'yield* play.keydown(field, "Enter", { shift: true })',
+				replace: 'yield* play.keydown(field, "Enter")',
+			},
+			{
+				file: "apps/ui/src/Overlay.play.test.ts",
+				find: "[true, false, true, true].map(",
+				replace: "[true, true, true, true].map(",
+			},
 		],
 		checks: [provesFix("apps/ui/src/FindBar.ts"), sawItFail, lints, formatted],
 	},

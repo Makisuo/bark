@@ -8,7 +8,8 @@
  *   bun run evals --compare base,after     two finished labels side by side
  *
  * Each run gets a throwaway checkout and leaves its transcript, its patch and its score in
- * `<results>/<label>`, outside the repo: transcripts can name private things. Run the same command again to pick up where a usage limit stopped it.
+ * `<results>/<label>` (with what a failed check printed, in `.why`), outside the repo: transcripts can name
+ * private things. Run the same command again to pick up where a usage limit stopped it.
  */
 import {
 	appendFileSync,
@@ -111,6 +112,8 @@ const copyCode = async (to: string) => {
 	)
 	for (const answers of ["evals", "scripts/evals.test.ts"])
 		rmSync(join(to, answers), { recursive: true, force: true })
+	const manifest = join(to, "package.json")
+	writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/^\s*"evals": .*\n/m, ""))
 	// Bun may link packages out of a store every checkout shares (`globalStore` in a person's own bunfig), and
 	// an agent that edited one would edit it for all of them. In a sandbox they are its own.
 	const bunfig = readFileSync(join(to, "bunfig.toml"), "utf8")
@@ -327,8 +330,13 @@ const gradeRun = async ({ each, index, template, work, dir, saved }: Place) => {
 			.split("\n")
 			.filter(Boolean),
 		shimmed: readFileSync(`${saved}.calls`, "utf8").split("\n").filter(Boolean),
-		sh: (command) => sh(command, dir, fence(work)),
+		sh: async (command) => {
+			const done = await sh(command, dir, fence(work))
+			if (!done.ok) appendFileSync(`${saved}.why`, `$ ${command}\n${done.output}\n`)
+			return done
+		},
 	}
+	rmSync(`${saved}.why`, { force: true })
 	const checks: Record<string, boolean> = {}
 	for (const check of [...each.checks, ...SHELL]) checks[check.name] = await check.pass(run)
 	const { turns, outputTokens, listPrice, seconds } = transcript
