@@ -22,7 +22,7 @@ it("asks the search engine with no trace id, and records no span", async () => {
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
 	)
 	const suggestions = await Effect.runPromise(
-		SearchSuggest.use((service) => service.suggest("Google", "dog")).pipe(
+		SearchSuggest.use((service) => service.suggest({ _tag: "Google" }, "dog")).pipe(
 			Effect.provide(suggest),
 			Effect.withTracer(tracer),
 		),
