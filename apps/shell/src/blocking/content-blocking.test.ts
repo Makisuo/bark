@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest"
 import { Deferred, Effect, Layer, Option } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import type { memoryEngine } from "../engine/portable/memory.ts"
-import { memoryBrowser, withBrowser } from "../engine/portable/test-browser.ts"
+import { memoryBrowser, volatileProfiles, withBrowser } from "../engine/portable/test-browser.ts"
+import { Storage } from "../storage.ts"
 import { BlockingLists } from "./content-blocking.ts"
 
 const until = (ready: () => boolean) =>
@@ -222,6 +223,47 @@ describe("content blocking", () => {
 							url.includes("easylist.txt")
 								? Effect.as(Deferred.await(held), Option.some(listOf("||easylist.example^")))
 								: Effect.succeedSome(listOf("||easyprivacy.example^")),
+					}),
+				}),
+			},
+		)
+	})
+
+	it("shows a list turned off, and gives the pages none of its rules, while its file is still being removed", () => {
+		const held = Deferred.makeUnsafe<void>()
+		return withBrowser(
+			(browser, _memory, _engine, _root, _desktop, chromium) =>
+				Effect.gen(function* () {
+					const list = () =>
+						browser
+							.state()
+							.contentBlocking.subscriptions.find((each) => each.id === "easyprivacy")
+					browser.run({ _tag: "SetBlockingList", id: "easyprivacy", enabled: true })
+					yield* until(() => rulesIn(chromium)?.filters.has("||tracker.example^") === true)
+					browser.run({ _tag: "SetBlockingList", id: "easyprivacy", enabled: false })
+					yield* until(() => list()?.enabled === false).pipe(Effect.timeout("2 seconds"))
+					expect(list()).toMatchObject({ rules: null, updatedAt: null })
+					expect(rulesIn(chromium)?.filters.has("||tracker.example^")).toBe(false)
+				}).pipe(Effect.ensuring(Deferred.succeed(held, undefined))),
+			{
+				engines: ["Chromium"],
+				files: noSubscriptions,
+				runtime: memoryBrowser({
+					// A disk that takes its time to remove a list's file.
+					storage: Layer.effect(
+						Storage,
+						Storage.useSync((files) =>
+							Storage.of({
+								...files,
+								remove: (path) =>
+									path.endsWith("easyprivacy.txt")
+										? Effect.andThen(Deferred.await(held), files.remove(path))
+										: files.remove(path),
+							}),
+						),
+					).pipe(Layer.provide(volatileProfiles)),
+					blockingLists: Layer.succeed(BlockingLists, {
+						fetch: () => Effect.succeedSome(listOf("||tracker.example^")),
 					}),
 				}),
 			},
