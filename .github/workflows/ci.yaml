@@ -41,8 +41,27 @@ jobs:
               run: bun run knip
             - name: Type check
               run: bun run typecheck
+
+    # Every test file, a third of them on each runner.
+    test:
+        strategy:
+            fail-fast: false
+            matrix:
+                shard: [1, 2, 3]
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: ./.github/actions/setup-bun
             - name: Test
-              run: bun run test:once
+              run: bun run test:once --shard=${{ matrix.shard }}/3
+
+    build:
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: ./.github/actions/setup-bun
             # The interactive landing page builds Bark's Rune renderer for the browser.
             - uses: ./.github/actions/setup-rust
               with:
