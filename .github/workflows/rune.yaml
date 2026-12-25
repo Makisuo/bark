@@ -107,8 +107,8 @@ jobs:
                   components: clippy
                   save: "false"
                   target-paths: apps/shell/dist/rune/release
-            - name: macOS update installer, signing entitlements, headless window ordering, starting from another worktree's build, the window as its own app and surface drawing
-              run: bun run test:once scripts/profile-entitlements.test.ts scripts/pack-rune.test.ts apps/shell/src/macos/Updater.test.ts apps/shell/scripts/headless.test.ts apps/shell/scripts/seed-build.test.ts apps/shell/scripts/page-container.test.ts apps/shell/src/macos/own-app.test.ts apps/shell/src/rune/HostCommands.test.ts
+            - name: macOS update installer and patches, signing entitlements, headless window ordering, starting from another worktree's build, the window as its own app and surface drawing
+              run: bun run test:once scripts/profile-entitlements.test.ts scripts/pack-rune.test.ts apps/shell/src/macos/Updater.test.ts apps/shell/src/macos/Updater.patch.test.ts apps/shell/src/update-patch.test.ts apps/shell/scripts/headless.test.ts apps/shell/scripts/page-container.test.ts apps/shell/scripts/seed-build.test.ts apps/shell/src/macos/own-app.test.ts apps/shell/src/rune/HostCommands.test.ts
             - name: Build Rune
               id: build
               working-directory: apps/shell

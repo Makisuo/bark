@@ -53,6 +53,33 @@ names its zip (`scripts/pack-rune.sh` writes it, with `apps/shell/scripts/update
 - its `CFBundleShortVersionString` is the version the feed promised.
 - the zip came over HTTPS (or, with a local feed, from this machine).
 
+### Patches
+
+Most of an update is what is installed already, so the feed may offer patches beside the zip: each release's
+`patches` names, for one older version each, a file, its size and its SHA-256. A Bark at exactly that version
+downloads the patch instead of the zip. With no patch for its version it downloads the zip, and so do Barks
+from before patches, which read past the list.
+
+A patch (`apps/shell/src/update-patch.ts`) lists everything in the new app, with each file's mode and SHA-256,
+and carries what changed, compressed with zstd against the installed file. The shell starts itself once more
+(`--apply-update-patch`) to build the new app from it in the updates folder. It takes about 0.8 GB of memory for
+a moment, nearly all of it for Chromium's 253 MB file, and gives it back as it exits. The installed app is only
+read: what did not change is cloned from it, which takes no room on APFS. The new app must then be exactly what
+the patch lists, down to modes and links, with nothing else in it. Quarantine flags do not
+come along.
+
+The feed and the patch are not trusted. A path or a link may not leave the app being built, and sizes are
+bounded. The finished app goes through every check above, as an unpacked zip does: they decide what installs.
+
+Anything in the way means the zip, in the same check and without a word to the person (the log says why): a
+download that drops or stalls for 30 seconds, a changed, missing or locked file in the installed app, a patch that does
+not fit, a signature that does not hold, less than 1.5 GB of memory or too little disk to spare, or a patch
+that takes over two minutes. Each patch is tried once while Bark runs.
+
+An app that reads patches says so with `BarkUpdatePatch` in its `Info.plist`, which is the format's number.
+
+### Before the restart
+
 After signature and version checks, a build that supports `--update-preflight` starts its shell once,
 which has the native executable load Chromium's framework and run each helper app, and exits before opening
 a profile or window. macOS checks an app's code the first time it runs, which takes seconds, so this moves

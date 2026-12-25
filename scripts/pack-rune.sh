@@ -234,6 +234,8 @@ plist "Add :CFBundleShortVersionString string $VERSION"
 plist "Add :BarkUpdatePreflight integer 2"
 # This Bark can be opened before the one it replaces has quit: it waits for the profile (`ProfileLock`).
 plist "Add :BarkUpdateOverlap integer 1"
+# This Bark can patch itself into the next (apps/shell/src/update-patch.ts): the format it reads.
+plist "Add :BarkUpdatePatch integer 1"
 plist "Add :CFBundleVersion string $VERSION"
 plist "Add :CFBundleIconFile string Bark"
 plist "Add :CFBundleIconName string Bark"
