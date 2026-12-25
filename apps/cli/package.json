@@ -10,7 +10,7 @@
 		"./client": "./src/client.ts"
 	},
 	"scripts": {
-		"build": "bun build src/main.ts --compile --outfile dist/bark",
+		"build": "bun scripts/build.ts dist/bark",
 		"typecheck": "effect-tsgo tsrs --noEmit",
 		"test": "vitest run"
 	},

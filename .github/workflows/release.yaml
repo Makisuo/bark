@@ -100,7 +100,7 @@ jobs:
                   fi
             # The release commit only bumps Bark's version, so the commit under it is the code that
             # ships. When the Rune workflow's Smoke step passed on it (on the same macOS image, with the same
-            # CEF), the macOS job packs without smoking it again; otherwise (a beta from a branch, or Rune not
+            # CEF), the Smoke job is skipped; otherwise (a beta from a branch, or Rune not
             # done or failed) it runs the smoke itself, as before.
             - name: Look for a passed smoke run of this commit
               id: smoked
@@ -114,10 +114,10 @@ jobs:
                       gh api "$jobs" --jq '.jobs[] | select(.name == "rune") | .steps[] | select(.name == "Smoke" and .conclusion == "success") | .name'
                     done | head -1)
                   if [[ -n $passed ]]; then
-                    echo "Rune's smoke run passed on $sha: the macOS job skips its own"
+                    echo "Rune's smoke run passed on $sha: the Smoke job is skipped"
                     echo "smoked=true" >> "$GITHUB_OUTPUT"
                   else
-                    echo "No passed Rune smoke run on $sha: the macOS job runs it"
+                    echo "No passed Rune smoke run on $sha: the Smoke job runs it"
                   fi
             # Chromium's commit messages, as the Engine updates workflow keeps them.
             - name: Name this week's cache
@@ -168,6 +168,36 @@ jobs:
                     git push -q origin HEAD:main "$TAG"
                   fi
 
+    # Nothing is published that fails the smoke run, with the Chromium Embedded Framework the app
+    # ships (scripts/fetch-cef.sh). It runs beside the packing, which it held up. The Rune workflow's passed
+    # smoke run of the same commit counts (the Bump and tag job looks); a beta from a branch has run no other
+    # workflow's checks, and smokes here.
+    smoke:
+        name: Smoke
+        needs: prepare
+        if: needs.prepare.outputs.smoked != 'true'
+        runs-on: macos-26
+        timeout-minutes: 60
+        env:
+            MACOSX_DEPLOYMENT_TARGET: "13.0"
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: v${{ inputs.version }}
+            - name: Select Xcode 26
+              run: sudo xcode-select -s $(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+            - uses: ./.github/actions/setup-bun
+            # The Rune workflow's cache of main: the same build of the host, to the same paths. That workflow
+            # saves it, with what its checks build as well.
+            - uses: ./.github/actions/setup-rust
+              with:
+                  save: "false"
+                  target-paths: apps/shell/dist/rune/release
+            - name: Smoke
+              env:
+                  BARK_RUNE_INPUT: offscreen
+              run: bun run dev --smoke
+
     mac:
         name: macOS
         needs: prepare
@@ -198,19 +228,11 @@ jobs:
                   targets: aarch64-apple-darwin
                   cache-prefix: release-cargo
                   fallback-prefix: cargo
+                  fallback-target-paths: apps/shell/dist/rune/release
                   target-paths: |
                       apps/shell/dist/rune/release
                       apps/shell/dist/rune/aarch64-apple-darwin
                       apps/shell/dist/keys
-            # Nothing is packed that fails the smoke run, with the Chromium Embedded Framework the app
-            # ships (scripts/fetch-cef.sh). The Rune workflow's passed smoke run of the same commit counts
-            # (the Bump and tag job looks); a beta from a branch has run no other workflow's checks, and
-            # smokes here.
-            - name: Smoke
-              if: needs.prepare.outputs.smoked != 'true'
-              env:
-                  BARK_RUNE_INPUT: offscreen
-              run: bun run dev --smoke
             - name: Load the signing certificate and notary key
               env:
                   MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
@@ -300,9 +322,12 @@ jobs:
 
     publish:
         name: Publish
-        needs: [prepare, mac, patches]
+        needs: [prepare, smoke, mac, patches]
+        # The smoke job is skipped when the Rune workflow's run counts; one that fails or is cancelled stops here.
         # Whatever became of the patches: a release goes without them.
-        if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.mac.result == 'success' }}
+        if: >-
+            ${{ !cancelled() && needs.prepare.result == 'success' && needs.mac.result == 'success' &&
+            (needs.smoke.result == 'success' || (needs.smoke.result == 'skipped' && needs.prepare.outputs.smoked == 'true')) }}
         runs-on: ubuntu-latest
         env:
             # Added to the notes of a release the engine check would have stopped (docs/releasing.md, "Engine security").
