@@ -2,9 +2,9 @@ name: Release
 
 # Releases Bark: tags the version (also bumps main for stable), packs the signed, notarized Rune app for
 # Apple Silicon (scripts/pack-rune.sh; Bark has no Intel app) and publishes it as a release on the public
-# releases repo, with its update feed (RELEASES.json), patches from the last few releases, a copy of the installer under a name without the
-# version (Bark-mac-arm64.dmg, which releases/latest/download/ always serves) and SHA256SUMS of every
-# file. It publishes nothing unless the build and its feed are there. Beta builds are
+# releases repo, with its update feed (RELEASES.json), patches from the last few releases, a copy of the
+# installer under a name without the version (Bark-mac-arm64.dmg, which releases/latest/download/ always
+# serves) and SHA256SUMS of every file. It publishes nothing unless the build and its feed are there. Beta builds are
 # prereleases on both repositories, and may be built from a branch other than main (`ref`), which a stable
 # release may not. `scripts/release.sh <version> [--beta [--ref <branch>]]` starts it, from that branch, so
 # the workflow that runs is the branch's own. Deploy
