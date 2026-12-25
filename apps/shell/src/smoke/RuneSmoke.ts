@@ -33,6 +33,7 @@ import { checkFreezing } from "../engine/trial/freezing.ts"
 import { fuzzHost } from "../engine/trial/fuzz.ts"
 import { fuzzOptions } from "../engine/trial/fuzz-options.ts"
 import { watchLateness, watchStalls } from "../engine/trial/invariants.ts"
+import { SMOKE_CHECKS, type SmokeCheck, smokeOptions } from "../engine/trial/smoke-options.ts"
 import {
 	checkContentBlocking,
 	checkCookieSync,
@@ -172,6 +173,8 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			(stop) => Effect.sync(stop),
 		)
 		const { write, ask } = launch
+		/** The checks asked for alone (`--only`), or none when every check is made. */
+		const some = smokeOptions(process.env)
 		const windowId = launch.windowId()
 		const document = (id: number | undefined) => (id === undefined ? undefined : launch.document(id))
 		/** Presses a document's part as the run's input goes: replayed off screen, or through AppKit. */
@@ -193,8 +196,12 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		// The intro may be past Building by the time the shell is up: it is looked for among the phases it
 		// has been in, not only the one it is in.
 		yield* until(() => intro.introReached("Building"))
-		yield* until(() => intro.introPhase() === "Invitation")
-		welcome.click("Continue to setup")
+		// A run of some checks alone skips to onboarding, and plays nothing over, on its way to them.
+		if (some !== undefined) intro.key("Escape")
+		else {
+			yield* until(() => intro.introPhase() === "Invitation")
+			welcome.click("Continue to setup")
+		}
 		yield* until(() => intro.find("Get Started") !== undefined)
 		welcome.click("Share anonymous usage")
 		yield* until(() => intro.find("Share anonymous usage", false) !== undefined)
@@ -212,7 +219,7 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		yield* until(() => intro.introPhase() === "Opening")
 		yield* until(() => intro.introPhase() === "")
 		// Alternate keyboard skips and full playback, then interrupt each onboarding replay.
-		for (let played = 0; played < motionRuns; played++) {
+		for (let played = 0; played < (some === undefined ? motionRuns : 0); played++) {
 			const mark = intro.introMark()
 			browser.runUserAction("PlayIntro", "Ui")
 			yield* until(() => intro.introReached("Building", mark))
@@ -230,9 +237,10 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			browser.run(ShellCommand.cases.CloseOverlay.make({}))
 			yield* until(() => intro.introPhase() === "")
 		}
-		console.log(
-			"Native first launch, privacy, theme, Not Now, eye reveal, replay and onboarding skip passed",
-		)
+		if (some === undefined)
+			console.log(
+				"Native first launch, privacy, theme, Not Now, eye reveal, replay and onboarding skip passed",
+			)
 		yield* acceptPages()
 		yield* until(() => engineTab !== 0, "the check site's tab")
 		const id = browser.activeTabId()
@@ -295,7 +303,18 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		const nativeStalls = yield* watchStalls(
 			ask({ op: "testDrawn", id: windowId, page: 0 }).pipe(Effect.ignore),
 		)
-		yield* checkDownloads(page)
+		const made = new Set<SmokeCheck>()
+		/** Makes a check, or, where some are asked for alone, passes it by or says how long it took. */
+		const part = <E, R>(name: SmokeCheck, check: Effect.Effect<void, E, R>) =>
+			Effect.gen(function* () {
+				if (some === undefined) return yield* check
+				if (!some.only.has(name)) return
+				made.add(name)
+				const began = performance.now()
+				yield* check
+				console.log(`${name} passed in ${Math.round(performance.now() - began)} ms`)
+			})
+		yield* part("checkDownloads", checkDownloads(page))
 		/**
 		 * Undo as a person presses it. In WebKit it runs last: once WebKit pages have come and gone quickly, macOS
 		 * can start refusing Bark's frames on GitHub's virtual graphics chip, and each after that takes a second.
@@ -552,19 +571,22 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			yield* checkUndoTyping
 			console.log("⌘Z in a page's field left the sidebar alone, and outside it undid the move")
 		})
-		if (pagesName !== "WebKit") yield* checkUndo
-		yield* checkAgent(page)
-		yield* checkContentBlocking(page)
+		if (pagesName !== "WebKit") yield* part("checkUndo", checkUndo)
+		yield* part("checkAgent", checkAgent(page))
+		yield* part("checkContentBlocking", checkContentBlocking(page))
 		const pageClick = (target: Page, x: number, y: number, keys?: Readonly<Record<string, unknown>>) =>
 			write(JSON.stringify({ op: "testClick", id: target.id, x, y, ...keys, ...pressedIn(target) }))
 		// A press on a page needs the window ordered in, which a headless one is, clear; a hidden one
 		// (`BARK_WINDOW=hidden`) is not, whichever way the run's own input goes.
-		yield* checkPages(
-			page,
-			process.env.BARK_WINDOW === "hidden" ? undefined : pageClick,
-			// A move needs no window on screen.
-			(target, x, y) =>
-				write(JSON.stringify({ op: "testMove", id: target.id, x, y, ...pressedIn(target) })),
+		yield* part(
+			"checkPages",
+			checkPages(
+				page,
+				process.env.BARK_WINDOW === "hidden" ? undefined : pageClick,
+				// A move needs no window on screen.
+				(target, x, y) =>
+					write(JSON.stringify({ op: "testMove", id: target.id, x, y, ...pressedIn(target) })),
+			),
 		)
 		/** What the run's menus have done, and whether Bark is the active app (`testMenus`). */
 		const menus: Menus = (pick) =>
@@ -581,69 +603,79 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			)
 		const menusOpened = menus()
 		// A right-click opens the page's menu, a link's and a tab's; none needs the window key.
-		yield* checkPageMenu(page, pageClick, menus, pagesName === "Chromium")
-		yield* checkLinkMenu(page, pageClick, menus, pagesName === "Chromium")
+		yield* part("checkPageMenu", checkPageMenu(page, pageClick, menus, pagesName === "Chromium"))
+		yield* part("checkLinkMenu", checkLinkMenu(page, pageClick, menus, pagesName === "Chromium"))
 		// A site's shortcuts reach its page, and Bark's stay Bark's, typed as a person types them. The page is
 		// clicked in a hidden window too: AppKit hands it a press however the window is shown.
 		const clickPage: PageClick = (target, x, y) => pageClick(target, x, y)
-		yield* checkPageKeys(
-			page,
-			clickPage,
-			typeKey,
-			Effect.map(menusOpened, ({ active }) =>
-				active
-					? undefined
-					: pagesName === "Chromium"
-						? "Bark is not the active app, where Chromium takes them as typed"
-						: "Bark is not the active app, and WebKit gives the Edit menu's keys to a key window",
+		yield* part(
+			"checkPageKeys",
+			checkPageKeys(
+				page,
+				clickPage,
+				typeKey,
+				Effect.map(menusOpened, ({ active }) =>
+					active
+						? undefined
+						: pagesName === "Chromium"
+							? "Bark is not the active app, where Chromium takes them as typed"
+							: "Bark is not the active app, and WebKit gives the Edit menu's keys to a key window",
+				),
 			),
 		)
 		// A page's use of Bark's keys wins, but for the keys that manage Bark.
 		// A page's keeping a key and leaving it both need a key window, which a headless run's is not.
 		const leftUnchecked =
 			"Bark is not the active app, and a key the page left comes back through a key window"
-		yield* checkPageKeptKeys(
-			page,
-			clickPage,
-			typeKey,
-			Effect.map(menusOpened, ({ active }): KeptKeysUnchecked => {
-				if (active) return {}
-				if (pagesName === "Chromium")
-					return {
-						kept: "Bark is not the active app, where Chromium takes them as typed",
-						left: leftUnchecked,
-					}
-				return { left: leftUnchecked }
-			}),
+		yield* part(
+			"checkPageKeptKeys",
+			checkPageKeptKeys(
+				page,
+				clickPage,
+				typeKey,
+				Effect.map(menusOpened, ({ active }): KeptKeysUnchecked => {
+					if (active) return {}
+					if (pagesName === "Chromium")
+						return {
+							kept: "Bark is not the active app, where Chromium takes them as typed",
+							left: leftUnchecked,
+						}
+					return { left: leftUnchecked }
+				}),
+			),
 		)
 		// What a page asks of its browser beyond the checks above, after the keys, whose page has the
 		// keyboard from its own click (`tests/page-features.tsv`).
-		yield* checkFileUpload(page)
+		yield* part("checkFileUpload", checkFileUpload(page))
 		// Chromium's print panel is CEF's own, which needs a person.
 		if (pagesName === "WebKit")
-			yield* checkPrint(
-				page,
-				ask({ op: "testPrinted", id: windowId }).pipe(
-					Effect.map((said) => (typeof said === "string" ? said : undefined)),
-					Effect.orDie,
+			yield* part(
+				"checkPrint",
+				checkPrint(
+					page,
+					ask({ op: "testPrinted", id: windowId }).pipe(
+						Effect.map((said) => (typeof said === "string" ? said : undefined)),
+						Effect.orDie,
+					),
 				),
 			)
-		yield* checkPermissionPrompts(page)
-		yield* checkLeavePage(page)
-		yield* checkScrolledDraw(page)
-		yield* checkElectronSignIns(page)
+		yield* part("checkPermissionPrompts", checkPermissionPrompts(page))
+		yield* part("checkLeavePage", checkLeavePage(page))
+		yield* part("checkScrolledDraw", checkScrolledDraw(page))
+		yield* part("checkElectronSignIns", checkElectronSignIns(page))
 		// With both engines in the window, the cookies they share through the profile's store.
-		if (browser.state().engineTrial?.sameWindow === true) yield* checkCookieSync(page)
+		if (browser.state().engineTrial?.sameWindow === true)
+			yield* part("checkCookieSync", checkCookieSync(page))
 		if (pagesName === "Chromium") {
 			const tabs = browser.state().tabs.length
-			yield* checkWidevine(page.url())
+			yield* part("checkWidevine", checkWidevine(page.url()))
 			yield* until(() => browser.activeTabId() === id && browser.state().tabs.length === tabs)
-			yield* checkPasskeys(page.url())
+			yield* part("checkPasskeys", checkPasskeys(page.url()))
 			yield* until(() => browser.activeTabId() === id && browser.state().tabs.length === tabs)
-			yield* checkDevices(page.url())
+			yield* part("checkDevices", checkDevices(page.url()))
 			yield* until(() => browser.activeTabId() === id && browser.state().tabs.length === tabs)
 			if (browser.state().engineTrial?.sameWindow === true) {
-				yield* checkWidevineHandoff(page.url())
+				yield* part("checkWidevineHandoff", checkWidevineHandoff(page.url()))
 				yield* until(() => browser.activeTabId() === id && browser.state().tabs.length === tabs)
 			}
 		}
@@ -664,15 +696,56 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 				{ op: "testDrawn", id: windowId, page: target?.id },
 				() => "The window does not draw " + target?.url() + " in front",
 			)
-		const second = browser.openTab("about:blank", true, "Today")
-		yield* until(() => browser.activeTabId() === second && rows === 2)
-		yield* drawn(browser.contentsOf(second))
 		/** Presses a part of the shell's own tree. */
 		const click = (node: number) => {
 			if (!offscreen) return write(encodeLine({ _tag: "Click", id: node }))
 			if (!launch.input(layout.click(node, browser.window.contentSize())))
 				throw new Error("Missing host handler " + node)
 		}
+		const finish = Effect.gen(function* () {
+			// A check asked for alone that this run passed by, as one that needs both engines in the window, fails it.
+			const engine = pagesName === "WebKit" ? "webkit" : "chromium"
+			const missed = [...(some?.only ?? [])].filter(
+				(name) =>
+					name !== "window" &&
+					!made.has(name) &&
+					SMOKE_CHECKS[name].some((each) => each === engine),
+			)
+			if (missed.length > 0) return yield* Effect.die("This run could not make " + missed.join(", "))
+			// The checks' tabs close, leaving the one the run started with, for the launcher to see Bark's
+			// helpers go back to as many as then.
+			const kept =
+				browser.state().tabs.find((tab) => tab.id === id) ??
+				browser.state().tabs.find((tab) => tab.url === page.url())
+			for (const tab of browser.state().tabs)
+				if (tab.id !== kept?.id) browser.run(ShellCommand.cases.CloseTab.make({ id: tab.id }))
+			// A pinned tab stays listed once closed, asleep: its page is what goes.
+			yield* until(() => browser.state().tabs.every((tab) => tab.id === kept?.id || tab.asleep))
+			yield* shellStalls.stop
+			yield* nativeStalls.stop
+			yield* reportChecked({
+				"shell's main thread": yield* shellStalls.read,
+				"native main thread": yield* nativeStalls.read,
+			})
+		})
+		if (some !== undefined && !some.only.has("window")) {
+			if (pagesName === "WebKit") yield* part("checkUndo", checkUndo)
+			else {
+				if (some.only.has("checkExtensionPopup"))
+					yield* until(() => extensionButton !== 0, "the extension's button")
+				yield* part(
+					"checkExtensionPopup",
+					checkExtensionPopup(() => extensionButton, click, typeKey),
+				)
+				yield* part("checkRendererGone", checkRendererGone(page.url()))
+				yield* part("checkEarlyPopup", checkEarlyPopup(page.url()))
+			}
+			yield* part("checkStopLoading", checkStopLoading(page.url()))
+			return yield* finish
+		}
+		const second = browser.openTab("about:blank", true, "Today")
+		yield* until(() => browser.activeTabId() === second && rows === 2)
+		yield* drawn(browser.contentsOf(second))
 		console.log("Testing", offscreen ? "offscreen Rune input" : "AppKit input")
 		click(engineTab)
 		yield* until(() => browser.activeTabId() === id)
@@ -899,7 +972,10 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		yield* until(() => browser.state().overlay === null)
 		yield* meets((now) => now.closed(surface))
 		console.log("Nested menu, site controls and Settings passed, for a screen reader too")
-		yield* checkExtensionPopup(() => extensionButton, click, typeKey)
+		yield* part(
+			"checkExtensionPopup",
+			checkExtensionPopup(() => extensionButton, click, typeKey),
+		)
 		browser.runUserAction("EditTheme", "Ui")
 		yield* check("te-popover")
 		const previous = grain
@@ -1020,10 +1096,10 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 		yield* opener.run("window.popupCheck.close()")
 		yield* untilPage("window.popupCheck.closed")
 		console.log("Popup was a window that kept its opener, told it, and closed from script")
-		yield* checkStopLoading(opener.url())
+		yield* part("checkStopLoading", checkStopLoading(opener.url()))
 		if (pagesName === "Chromium") {
-			yield* checkRendererGone(opener.url())
-			yield* checkEarlyPopup(opener.url())
+			yield* part("checkRendererGone", checkRendererGone(opener.url()))
+			yield* part("checkEarlyPopup", checkEarlyPopup(opener.url()))
 			// Only with waits short enough for a check, which nobody would browse with (`app.rs`).
 			if (process.env.BARK_TAB_FREEZING === "quick") yield* checkFreezing(opener.url())
 		}
@@ -1162,23 +1238,9 @@ const attach = (launch: SmokeLaunch): SmokeProbe => {
 			yield* until(() => browser.activeTabId() === id, "the check page in front")
 			for (const tab of browser.state().tabs) if (tab.id !== id) browser.close(tab.id)
 			yield* until(() => browser.state().tabs.every((tab) => tab.id === id), "the check page alone")
-			yield* checkUndo
+			yield* part("checkUndo", checkUndo)
 		}
-		// The checks' tabs close, leaving the one the run started with, for the launcher to see Bark's
-		// helpers go back to as many as then.
-		const kept =
-			browser.state().tabs.find((tab) => tab.id === id) ??
-			browser.state().tabs.find((tab) => tab.url === page.url())
-		for (const tab of browser.state().tabs)
-			if (tab.id !== kept?.id) browser.run(ShellCommand.cases.CloseTab.make({ id: tab.id }))
-		// A pinned tab stays listed once closed, asleep: its page is what goes.
-		yield* until(() => browser.state().tabs.every((tab) => tab.id === kept?.id || tab.asleep))
-		yield* shellStalls.stop
-		yield* nativeStalls.stop
-		yield* reportChecked({
-			"shell's main thread": yield* shellStalls.read,
-			"native main thread": yield* nativeStalls.read,
-		})
+		yield* finish
 	})
 
 	return {
