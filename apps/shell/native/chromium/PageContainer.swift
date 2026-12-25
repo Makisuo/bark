@@ -57,8 +57,12 @@ final class ChromiumView: NSView {
     guard !isHidden else { return }
     // Never from what took the keyboard meanwhile.
     if had, let window, window.firstResponder === window {
-      // Chromium draws the page in another view once it went to another site.
-      if let focused, focused.isDescendant(of: self) { window.makeFirstResponder(focused) } else { refocus() }
+      // Chromium draws the page in another view once it went to another site, and may keep the last one, hidden.
+      if let focused, focused.isDescendant(of: self), !focused.isHiddenOrHasHiddenAncestor {
+        window.makeFirstResponder(focused)
+      } else {
+        refocus()
+      }
     }
     returned()
   }

@@ -259,6 +259,7 @@ Fixes Bark carries in Chromium (`chromium/patches/series`), each explained in it
   spares the active tab (`chrome.tabs.discard`) discarded the other pane of a split, or Little Arc's page,
   which then stayed white. A page that is shown, even covered, is kept, and so is a hidden one whose video or
   document plays in Picture in Picture; any other hidden one is still discarded, and loads again when shown.
+  While Bark is hidden (⌘H) its pages are too (`PageContainer.swift`), so a split's other pane may go then.
   This guards `chrome.tabs.discard(tabId)` only: called with no tab, Chrome picks one itself by its own rules,
   which may still take a covered pane.
 

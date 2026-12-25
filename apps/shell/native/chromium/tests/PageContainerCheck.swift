@@ -28,7 +28,7 @@ struct PageContainerCheck {
       let view = ChromiumView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
       let renderer = Renderer()
       view.addSubview(renderer)
-      view.refocus = { [weak view] in window.makeFirstResponder(view?.subviews.first) }
+      view.refocus = { [weak view] in window.makeFirstResponder(view?.subviews.first { !$0.isHidden }) }
       window.contentView?.addSubview(view)
       return (view, renderer)
     }
@@ -70,15 +70,18 @@ struct PageContainerCheck {
       say("back")
     }
     do {
-      // The page went to another site meanwhile: Chromium draws it in another view.
-      let (page, renderer) = container()
-      window.makeFirstResponder(renderer)
-      hide()
-      renderer.removeFromSuperview()
-      let next = Renderer()
-      page.addSubview(next)
-      unhide()
-      print("another renderer: keyboard \(window.firstResponder === next)")
+      // The page went to another site meanwhile: Chromium draws it in another view, and keeps the last one,
+      // hidden, to go back to, or lets it go.
+      for kept in [true, false] {
+        let (page, renderer) = container()
+        window.makeFirstResponder(renderer)
+        hide()
+        if kept { renderer.isHidden = true } else { renderer.removeFromSuperview() }
+        let next = Renderer()
+        page.addSubview(next)
+        unhide()
+        print("another renderer, the last \(kept ? "kept" : "gone"): keyboard \(window.firstResponder === next)")
+      }
     }
     do {
       let (_, renderer) = container()

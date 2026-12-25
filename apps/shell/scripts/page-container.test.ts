@@ -34,7 +34,8 @@ describe.runIf(process.platform === "darwin")("a Chromium page while Bark is hid
 	it("gives the keyboard to the page's view of now, never from what took it nor to a page out of sight", () => {
 		expect(says()).toEqual(
 			expect.arrayContaining([
-				"another renderer: keyboard true",
+				"another renderer, the last kept: keyboard true",
+				"another renderer, the last gone: keyboard true",
 				"taken meanwhile: keyboard true",
 				"not shown on return: hidden, keyboard true",
 				"shown later: shown, keyboard true",

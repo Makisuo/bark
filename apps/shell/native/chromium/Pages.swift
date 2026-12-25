@@ -410,14 +410,15 @@ private func chromiumPage(_ cmd: Object, line: Data? = nil) {
 /// was found: until it is, CEF's view has the keyboard.
 private func focusPage(_ view: ChromiumView) -> Bool {
   guard let window = view.window else { return false }
-  func renderer(_ inside: NSView) -> NSView? {
-    for child in inside.subviews where !(child is InspectorPane) {
+  // The view of a site the page left may stay beside it, hidden: the one that shows comes first.
+  func renderer(_ inside: NSView, shown: Bool) -> NSView? {
+    for child in inside.subviews where !(child is InspectorPane) && !(shown && child.isHidden) {
       if NSStringFromClass(type(of: child)) == "RenderWidgetHostViewCocoa" { return child }
-      if let found = renderer(child) { return found }
+      if let found = renderer(child, shown: shown) { return found }
     }
     return nil
   }
-  let found = renderer(view)
+  let found = renderer(view, shown: true) ?? renderer(view, shown: false)
   if window.firstResponder !== found { window.makeFirstResponder(found ?? view.subviews.first ?? view) }
   let windowKey = ObjectIdentifier(window)
   if let found {
