@@ -2,3 +2,9 @@
 # wherever Cargo runs from (`apps/ui/native/rune/src/chromium.rs`).
 [env]
 CEF_PATH = { value = "apps/shell/dist/rune/cef", relative = true }
+# What `apps/shell/scripts/rune.ts` sets for its own build, so that Cargo run by hand into the same target
+# folder builds the same thing. A build script that reads one of them runs again whenever it changes, and
+# everything after it is built again: without these, `cargo test` and `bun run dev` undid each other's build.
+# What is set in the environment wins, as `bun run build` sets `BARK_RUNE_SHIP=1`.
+MACOSX_DEPLOYMENT_TARGET = "13.0"
+BARK_RUNE_SHIP = "0"

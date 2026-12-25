@@ -42,7 +42,8 @@ const timeout = 60_000 + runs * steps * 40
 for (const seed of seeds)
 	it(
 		replay ? "replays a model fuzz failure" : `keeps every invariant for model fuzz seed ${seed}`,
-		{ timeout },
+		// One seed at a time: in turns on one thread, each sequence's time limit would count the others' steps.
+		{ timeout, concurrent: false },
 		() =>
 			Effect.runPromise(fuzz({ seed, runs, steps, replay })).then((report) =>
 				expect(report).toBeUndefined(),
