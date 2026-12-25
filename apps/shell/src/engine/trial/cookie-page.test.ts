@@ -14,7 +14,7 @@ const shown = (href: string, cookies: string, readyState = "complete") => ({
 
 /** A page that ran the script in `ran`, and that Bark has at `after` and loaded by the time it reads the reply. */
 const arrived = (ran: ReturnType<typeof shown>) => ({
-	run: (code: string) => Effect.sync((): unknown => runInNewContext(code, ran)),
+	run: (code: string) => Effect.sync(() => runInNewContext(code, ran)),
 	url: () => after,
 	isLoading: () => false,
 })
