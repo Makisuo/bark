@@ -14,7 +14,8 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { renderDockIcons } from "./dock-icons.ts"
 import { announce, launchMode } from "./headless.ts"
-import { takeBuildLock } from "./build-lock.ts"
+import { takeBuildLock, tryBuildLock } from "./build-lock.ts"
+import { otherWorktrees, rustToolchain, seedBuild } from "./seed-build.ts"
 import { fuzzEnvironment } from "../src/engine/trial/fuzz-options.ts"
 import shell from "../package.json" with { type: "json" }
 
@@ -51,6 +52,13 @@ const lock = takeBuildLock("dist/rune/.build-lock", () =>
 	console.log("Waiting for another build of Bark in this checkout"),
 )
 const unlock = lock.release
+// A checkout with no build yet starts from another worktree's (`seed-build.ts`). A build that ships, or a
+// runner's, compiles everything itself.
+if (mac && !process.argv.includes("--ship") && !process.env.CI && process.env.BARK_SEED_BUILD !== "0") {
+	const root = resolve("../..")
+	for (const { path, from } of seedBuild(root, otherWorktrees(root), rustToolchain(), tryBuildLock))
+		console.log(`Cloned ${path} from ${from}`)
+}
 /** Writes `file` whole, renamed into place, so nothing reads it half written or loses the one it opened. */
 const put = async (file: string, data: Blob | string) => {
 	const temporary = join(dirname(file), `.${process.pid}.${basename(file)}`)
