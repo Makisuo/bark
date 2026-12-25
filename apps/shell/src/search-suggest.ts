@@ -1,7 +1,8 @@
 /**
  * The search engine's suggestions for the palette's text (`@bark/protocol`'s `search-suggestions.ts`),
  * fetched from its OpenSearch suggestion address. A slow, failed or strange answer is no suggestions: the
- * palette never waits on them. Only the address is sent, with no cookies.
+ * palette never waits on them. Only the address is sent, with no cookies. Nothing is traced: a traced request
+ * carries its trace's id to the search engine, and every pause in typing would send telemetry.
  */
 import { type SearchEngine, suggestionsFrom, suggestionsUrl } from "@bark/protocol"
 import { Context, Effect, Layer } from "effect"
@@ -18,7 +19,7 @@ export class SearchSuggest extends Context.Service<SearchSuggest>()("bark/Search
 		)
 
 		/** What `engine` suggests for `text`, up to `MAX_SEARCH_SUGGESTIONS`; none when it cannot say. */
-		const suggest = Effect.fn("SearchSuggest.suggest")(function* (engine: SearchEngine, text: string) {
+		const suggest = Effect.fnUntraced(function* (engine: SearchEngine, text: string) {
 			const url = suggestionsUrl(engine, text)
 			if (url === null) return []
 			return yield* http.execute(HttpClientRequest.get(url, { acceptJson: true })).pipe(
@@ -28,7 +29,7 @@ export class SearchSuggest extends Context.Service<SearchSuggest>()("bark/Search
 				Effect.timeout(REQUEST_TIMEOUT),
 				Effect.orElseSucceed((): Array<string> => []),
 			)
-		})
+		}, Effect.withTracerEnabled(false))
 
 		return { suggest }
 	}),
