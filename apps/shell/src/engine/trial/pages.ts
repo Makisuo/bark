@@ -1887,6 +1887,7 @@ const LINK_ITEMS = ["Open Link in New Tab", "Open Link in Split View", "Open Lin
 const FILLED = "width:160px;height:80px;border:0"
 /** A frame of the site's own with nothing in it to right-click but itself. */
 const EMPTY_FRAME = `<iframe style="${FILLED}" src="/" onload="this.contentDocument.body.textContent='';window.barkFrameReady=true"></iframe>`
+const FRAME_READY = "window.barkFrameReady"
 
 const FIELD_ITEMS = [
 	"Emoji & Symbols",
@@ -1931,6 +1932,8 @@ const CHROMIUM_MENUS: ReadonlyArray<{
 	readonly items: ReadonlyArray<string>
 	/** Whether what is there is selected first. */
 	readonly selected?: boolean
+	/** The page's script that says it is there to be right-clicked, when it is not as soon as it is put in. */
+	readonly ready?: string
 }> = [
 	{
 		over: "nothing",
@@ -1945,6 +1948,7 @@ const CHROMIUM_MENUS: ReadonlyArray<{
 	{
 		over: "a frame",
 		html: EMPTY_FRAME,
+		ready: FRAME_READY,
 		items: [
 			"Back",
 			"Forward",
@@ -2000,6 +2004,9 @@ const CHROMIUM_MENUS: ReadonlyArray<{
 	{
 		over: "a video",
 		html: `<video controls style="${FILLED}" src="/none.mp4"></video>`,
+		// Blink picks a video's address in a task after it is put in, and until then its menu is the page's own
+		// (`ContextMenuController::ShowContextMenu` asks for `AbsoluteMediaURL`).
+		ready: `document.querySelector("#bark-menu video").currentSrc!==""`,
 		items: [
 			"Loop",
 			"Show All Controls",
@@ -2028,25 +2035,32 @@ const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
 	const browser = yield* Browser
 	const home = browser.activeTabId()
 	if (home === null) return yield* Effect.die("The check site is not the tab in front")
-	/** Puts `html` where a right-click lands, whole, while `use` runs. */
-	const over = <A, E>(html: string, selected: boolean, use: Effect.Effect<A, E>) =>
+	/** Puts `html` where a right-click lands, whole, while `use` runs, once `ready` says it is there. */
+	const over = <A, E>(html: string, selected: boolean, use: Effect.Effect<A, E>, ready?: string) =>
 		Effect.gen(function* () {
 			yield* page.run(
 				`(()=>{window.barkFrameReady=false;const d=document.createElement("div");d.id="bark-menu";d.style.cssText=${JSON.stringify(TARGET)};d.innerHTML=${JSON.stringify(html)};document.body.append(d);if(${selected})getSelection().selectAllChildren(d);return true})()`,
 			)
-			if (html === EMPTY_FRAME)
-				yield* page
-					.run("window.barkFrameReady")
+			if (ready !== undefined) {
+				const there = yield* page
+					.run(ready)
 					.pipe(
 						Effect.delay("50 millis"),
-						Effect.repeat({ until: (ready) => ready === true, times: 100 }),
+						Effect.repeat({ until: (now) => now === true, times: 100 }),
 					)
+				if (there !== true) return yield* Effect.die(`What to right-click never came: ${ready}`)
+			}
 			const used = yield* use
 			yield* page.run(`document.getElementById("bark-menu").remove(),true`)
 			return used
 		})
 	for (const menu of CHROMIUM_MENUS) {
-		const shown = yield* over(menu.html, menu.selected === true, menuAt(page, click, menus, true))
+		const shown = yield* over(
+			menu.html,
+			menu.selected === true,
+			menuAt(page, click, menus, true),
+			menu.ready,
+		)
 		if (shown.join() !== menu.items.join())
 			return yield* Effect.die(
 				`The menu over ${menu.over} had other rows than Bark knows: ${shown.join(", ")}`,
@@ -2095,11 +2109,11 @@ const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
 		const tab = source()
 		return tab === undefined ? undefined : browser.contentsOf(tab.id)
 	}
-	for (const [row, html] of [
-		["View Page Source", ""],
-		["View Frame Source", EMPTY_FRAME],
+	for (const [row, html, ready] of [
+		["View Page Source", "", undefined],
+		["View Frame Source", EMPTY_FRAME, FRAME_READY],
 	] as const) {
-		yield* over(html, false, menuAt(page, click, menus, true, row))
+		yield* over(html, false, menuAt(page, click, menus, true, row), ready)
 		yield* waitFor(() => sourcePage()?.isLoading() === false)
 		const opened = source()
 		const shown = sourcePage()
