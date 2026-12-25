@@ -22,7 +22,10 @@ const REPO = "Makisuo/bark-releases"
 const step = () => {
 	// Run below, not asserted on.
 	// oxlint-disable-next-line test-slop/no-source-text-assertions
-	const workflow = readFileSync(join(import.meta.dirname, "../../../.github/workflows/release.yaml"), "utf8")
+	const workflow = readFileSync(
+		join(import.meta.dirname, "../../../.github/workflows/release.yaml"),
+		"utf8",
+	)
 	const found = /- name: Name the patches in the feed\n[\s\S]*?run: \|\n((?: {18}.*\n|\n)+)/.exec(workflow)
 	if (found?.[1] === undefined) throw new Error("release.yaml has no step where this test looks")
 	return found[1].replaceAll(/^ {18}/gm, "")
@@ -30,8 +33,13 @@ const step = () => {
 
 let folder: string
 const release = () => join(folder, "release")
-const patches = () => join(folder, "patches")
-const feed = releasesFeed("0.3.1", zipUrlOf(REPO, "0.3.1"), new Date("2026-12-25T10:00:00Z"), "- Faster \"tabs\"")
+const patches = () => join(folder, "update-patches")
+const feed = releasesFeed(
+	"0.3.1",
+	zipUrlOf(REPO, "0.3.1"),
+	new Date("2026-12-25T10:00:00Z"),
+	'- Faster "tabs"',
+)
 
 beforeEach(() => {
 	folder = mkdtempSync(join(tmpdir(), "bark-publish-"))
@@ -54,7 +62,7 @@ const publish = () => {
 	const json = readFileSync(join(release(), "RELEASES.json"), "utf8")
 	return {
 		files: readdirSync(release()).sort(),
-		feed: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(json),
+		feed: Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))(json),
 	}
 }
 const built = ["Bark-0.3.1-arm64.dmg", "Bark-0.3.1-arm64.zip", "RELEASES.json"]
