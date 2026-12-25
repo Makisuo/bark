@@ -50,7 +50,7 @@ let runs = 0
 /** Applies `bytes` to the installed app, or another, in a folder of its own: gives the new app's path. */
 const apply = async (bytes: Uint8Array, options: { installed?: string; to?: string } = {}) => {
 	const folder = join(root, `run-${++runs}`)
-	mkdirSync(folder)
+	mkdirSync(folder, { recursive: true })
 	const file = join(folder, "Bark.patch")
 	const app = join(folder, "Bark.app")
 	writeFileSync(file, bytes)
@@ -70,6 +70,18 @@ const relisted = (change: (list: string) => string) => {
 /** The patch with one more entry at the end of its list. */
 const withEntry = (entry: Readonly<Record<string, string | number>>) =>
 	relisted((list) => list.replace(/\]\}$/, `,${JSON.stringify(entry)}]}`))
+
+const onMac = process.platform === "darwin"
+/** Marks a file as macOS does one from the internet. Elsewhere there is no such mark. */
+const quarantine = (file: string) => {
+	if (onMac) execFileSync("/usr/bin/xattr", ["-w", "com.apple.quarantine", "0081;0;Test;", file])
+}
+const attributesOf = (file: string) => execFileSync("/usr/bin/xattr", [file], { encoding: "utf8" })
+/** The installed app again, in a folder of its own, to change. */
+const copyOfInstalled = (name: string) => {
+	execFileSync("cp", ["-R", join(root, "installed"), join(root, name)])
+	return join(root, name, "Bark.app")
+}
 
 describe("applyPatch", () => {
 	it("makes the released app, file for file, and leaves the installed one alone", async () => {
@@ -92,8 +104,7 @@ describe("applyPatch", () => {
 	})
 
 	it("refuses an installed app that is not the one the patch was made from", async () => {
-		const other = join(root, "other", "Bark.app")
-		execFileSync("cp", ["-R", join(root, "installed"), join(root, "other")])
+		const other = copyOfInstalled("other")
 		writeFileSync(join(other, "Contents/Resources/same"), "the same, altered")
 		await expect(apply(patch, { installed: other })).rejects.toThrow(/Resources\/same/)
 		rmSync(join(other, "Contents/Resources/same"))
@@ -158,12 +169,68 @@ describe("applyPatch", () => {
 		await expect(apply(up)).rejects.toThrow("points outside the app")
 	})
 
+	it("leaves what such a link points to as it was", async () => {
+		const out = join(root, `run-${runs + 1}`, "out")
+		mkdirSync(out, { recursive: true })
+		const victim = join(out, "victim")
+		writeFileSync(victim, "someone else's", { mode: 0o640 })
+		quarantine(victim)
+		const links = [
+			{ _tag: "Directory", path: "sub", mode: 0o755 },
+			{ _tag: "Link", path: "sub/l1", target: ".." },
+			{ _tag: "Link", path: "l2", target: "sub/l1/sub/l1/../out/victim" },
+		]
+		const up = relisted((list) =>
+			list.replace(/\]\}$/, `,${links.map((entry) => JSON.stringify(entry)).join(",")}]}`),
+		)
+		await expect(apply(up)).rejects.toThrow("points outside the app")
+		// The link does lead there, so whatever followed it would have found the file.
+		expect(readFileSync(join(root, `run-${runs}`, "Bark.app", "l2"), "utf8")).toBe("someone else's")
+		expect(lstatSync(victim).mode & 0o777).toBe(0o640)
+		if (onMac) expect(attributesOf(victim)).toContain("com.apple.quarantine")
+	})
+
 	it("refuses folders that could not be removed again", async () => {
 		const folder = { _tag: "Directory", path: "Contents/locked", mode: 0o500 }
 		await expect(apply(withEntry(folder))).rejects.toThrow("locks")
 		await expect(apply(relisted((list) => list.replace(/"mode":\d+/, '"mode":0')))).rejects.toThrow(
 			"locks",
 		)
+	})
+
+	it.runIf(onMac)("takes no quarantine flag along, and leaves the installed app its own", async () => {
+		const marked = copyOfInstalled("marked")
+		const same = "Contents/Resources/same"
+		quarantine(join(marked, same))
+		const app = await apply(patch, { installed: marked })
+		expect(attributesOf(join(app, same))).not.toContain("com.apple.quarantine")
+		expect(attributesOf(join(marked, same))).toContain("com.apple.quarantine")
+	})
+
+	it.runIf(onMac)("refuses an installed app with a file that is locked or has an access list", async () => {
+		const locked = copyOfInstalled("locked")
+		const same = join(locked, "Contents/Resources/same")
+		for (const [lock, unlock] of [
+			[
+				["/usr/bin/chflags", "uchg"],
+				["/usr/bin/chflags", "nouchg"],
+			],
+			[
+				["/bin/chmod", "+a", "everyone deny delete"],
+				["/bin/chmod", "-N"],
+			],
+		] as const) {
+			const [command, ...args] = lock
+			execFileSync(command, [...args, same])
+			try {
+				await expect(apply(patch, { installed: locked })).rejects.toThrow("locked files")
+				expect(existsSync(join(root, `run-${runs}`, "Bark.app"))).toBe(false)
+			} finally {
+				const [undo, ...rest] = unlock
+				execFileSync(undo, [...rest, same])
+			}
+		}
+		await apply(patch, { installed: locked })
 	})
 
 	it("bounds what a patch may ask for", async () => {

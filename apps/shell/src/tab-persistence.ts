@@ -44,6 +44,13 @@ import { withRestored } from "@bark/browser-state/groups"
 const savedPinOf = ({ url, title, favicon, landed }: Pin): SavedPin =>
 	landed === null ? { url, title, favicon } : { url, title, favicon, landed }
 
+/**
+ * How long `history.json` waits for visits the profile's journal already holds. A launch reads the pages,
+ * titles, times and counts from the journal and only the icons from this file, and writing it is writing up to
+ * 5,000 pages whole: a crash in between costs the icons first seen since, until their pages are next visited.
+ */
+const JOURNALED_HISTORY_MS = 30 * 60_000
+
 export interface TabPersistenceOptions {
 	/** Every profile; the Private one's tabs are kept in memory alone. */
 	readonly profiles: ReadonlyArray<Profile>
@@ -162,6 +169,7 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			() => savedHistory.write(owner.history),
 			present,
 			2000,
+			JOURNALED_HISTORY_MS,
 		)
 		const palette = yield* makeSessionWriter(
 			storage,
@@ -332,7 +340,8 @@ export const makeTabPersistence = Effect.fnUntraced(function* ({
 			).pipe(Effect.map((results) => results.every(Boolean))),
 		),
 		changed,
-		historyChanged: (owner: Profile) => writers.get(owner)?.history.changed(),
+		/** `journaled` when the journal holds the change too, so this file need not have it soon. */
+		historyChanged: (owner: Profile, journaled = false) => writers.get(owner)?.history.changed(journaled),
 		paletteChanged: (owner: Profile) => writers.get(owner)?.palette.changed(),
 		/** After deletion, persist owner.history now even if no historyChanged notification was sent. */
 		flushHistory: (owner: Profile): boolean => writers.get(owner)?.history.flush(true) ?? false,

@@ -1,4 +1,4 @@
-import { Effect, Option } from "effect"
+import { Effect, Option, Tracer } from "effect"
 import { describe, expect, it } from "vitest"
 import { makeFaviconMemory } from "./favicon-memory.ts"
 
@@ -85,4 +85,25 @@ describe("makeFaviconMemory", () => {
 				expect(yield* icons.recall("https://c.example/")).toEqual(Option.some(other))
 			}),
 		))
+
+	it("records no span for a page load, as each would be sent", () => {
+		const spans: Array<string> = []
+		const tracer = Tracer.make({
+			span: (options) => {
+				spans.push(options.name)
+				return new Tracer.NativeSpan(options)
+			},
+		})
+		run(
+			Effect.gen(function* () {
+				const icons = yield* makeFaviconMemory()
+				spans.length = 0
+				yield* icons.seed("https://github.com/", Option.some(github))
+				// A load, as an engine says it: no icon as the document commits, then the page's own.
+				yield* icons.resolve("https://github.com/", none)
+				yield* icons.resolve("https://github.com/", Option.some(github))
+			}).pipe(Effect.withTracer(tracer)),
+		)
+		expect(spans).toEqual([])
+	})
 })
