@@ -116,7 +116,11 @@ export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<Ext
 	const locale = Intl.DateTimeFormat().resolvedOptions().locale
 	const installed = new Map<string, Package>()
 	const lock = Semaphore.makeUnsafe(1)
-	const files = Layer.merge(NodeServices.layer, FetchHttpClient.layer)
+	// The store is sent no trace id, as `outside-http.ts` says; this layer may not import that one.
+	const files = Layer.merge(
+		NodeServices.layer,
+		FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(HttpClient.TracerPropagationEnabled, false))),
+	)
 	const listeners = new Set<Queue.Queue<void, Cause.Done>>()
 	const changes = Stream.callback<void>((queue) =>
 		Effect.acquireRelease(

@@ -70,6 +70,25 @@ export const volatileProfiles = Layer.effect(
 	}),
 ).pipe(Layer.provide(Storage.layer))
 
+/**
+ * The platform's engine, with each session's `ready` run through `around`, for a test that slows or counts a
+ * profile's look for its extensions, which reads the real disk without `Storage`.
+ */
+export const readyThrough = (around: (ready: Effect.Effect<void>) => Effect.Effect<void>) =>
+	Layer.effect(
+		Engine,
+		Engine.useSync((engine) =>
+			Engine.of({
+				...engine,
+				createSession: (options, handlers) =>
+					engine.createSession(options, handlers).pipe(
+						// The engine knows its sessions by identity, so this one is changed, not copied.
+						Effect.map((session) => Object.assign(session, { ready: around(session.ready) })),
+					),
+			}),
+		),
+	)
+
 /** Keep local profiles, credentials and OS integrations out of portable tests. */
 export const memoryBrowser = (
 	services?: Parameters<typeof developmentBrowser>[1],

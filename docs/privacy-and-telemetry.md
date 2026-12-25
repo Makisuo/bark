@@ -37,6 +37,8 @@ is not asked again: Settings ▸ Privacy answers it.
 Ad and tracker blocking keeps page addresses and blocked request counts local. By default, Bark
 downloads EasyList and EasyPrivacy from easylist.to. It contacts ublockorigin.github.io only for
 uBlock lists you enable in Settings ▸ Privacy. List requests use HTTPS `GET` without cookies or an id.
+No request Bark itself makes, to these hosts, GitHub, the Chrome Web Store or its own, carries a trace id
+(`apps/shell/src/outside-http.ts`).
 You can turn off all downloads and keep using the bundled domain list. See [Ad and tracker blocking](content-blocking.md).
 
 Bark writes no crash dump of its own and uploads none: macOS keeps its report of a native crash in

@@ -12,11 +12,12 @@ import { Feedback } from "./feedback.ts"
 import { GitHub } from "./github.ts"
 import { SearchSuggest } from "./search-suggest.ts"
 import { Haptics } from "./haptics.ts"
+import { OutsideHttp } from "./outside-http.ts"
 import { Storage } from "./storage.ts"
 import { Telemetry, TelemetryExport } from "./telemetry.ts"
 import type { Desktop } from "@bark/engine/desktop"
 import { type FileSystem, Layer } from "effect"
-import { FetchHttpClient, type HttpClient } from "effect/http"
+import type { HttpClient } from "effect/http"
 import type { ChildProcessSpawner } from "effect/process"
 
 /** The same application graph runs in Bark Rune and the engine tests. */
@@ -75,7 +76,7 @@ export const developmentBrowser = (
 		Layer.provide(
 			Layer.mergeAll(
 				Layer.succeed(StartUrl, url),
-				updater.pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer))),
+				updater.pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, OutsideHttp))),
 				IncomingLinks.layer(links),
 			),
 		),

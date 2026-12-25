@@ -14,6 +14,7 @@ import { wholly } from "../recovery.ts"
 import { Storage } from "../storage.ts"
 import { BUNDLED_DOMAINS } from "./bundled-list.ts"
 import { siteOf } from "../link-sites.ts"
+import { OutsideHttp } from "../outside-http.ts"
 import { EMPTY_LIST, type FilterList, listedIn, mergeLists, parseFilterList, ruleCount } from "./filters.ts"
 import { blockingScripts } from "./page-script.ts"
 import { BLOCKING_SUBSCRIPTIONS, CHECK_EVERY, dueSubscriptions } from "./subscriptions.ts"
@@ -164,7 +165,7 @@ export class BlockingLists extends Context.Service<BlockingLists>()("bark/Blocki
 		}
 	}),
 }) {
-	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(FetchHttpClient.layer))
+	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(OutsideHttp))
 	/** Lists that never download, for a host under test. */
 	static readonly offline = Layer.succeed(this, { fetch: () => Effect.succeedNone })
 }
