@@ -90,6 +90,11 @@ pub(crate) fn agent(id: i64, serial: Option<i64>, action: &str, cmd: &Value) {
 /// page's session, which the shell's own requests share (its frames' sessions, focus emulation), and shows
 /// the dialogs that waited for it.
 pub(crate) fn watch(id: i64, on: bool) {
+    // SAFETY: called on the main thread, as every command is, with the page's id by value.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        bark_chromium_driven(id, on)
+    };
     if on {
         DRIVEN.with(|driven| {
             driven.borrow_mut().entry(id).or_default();

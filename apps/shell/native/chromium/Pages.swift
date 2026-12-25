@@ -20,20 +20,6 @@ private var chromiumViews = [Int: ChromiumView]()
 /// Each Chromium page's dialogs (`PageDialogs`), from the first it shows until the page goes.
 private var chromiumDialogs = [Int: PageDialogs]()
 
-final class ChromiumView: NSView {
-  override var isFlipped: Bool { true }
-  /// The page's size when the picture being taken of it was asked for (`chromiumPicture`).
-  fileprivate var pictured: NSSize?
-  // A reader stops on the page, as on a `WKWebView`, and finds Chromium's tree of it inside.
-  override func isAccessibilityElement() -> Bool { true }
-  override func accessibilityRole() -> NSAccessibility.Role? { .group }
-  override func didAddSubview(_ subview: NSView) {
-    super.didAddSubview(subview)
-    subview.frame = bounds
-    subview.autoresizingMask = [.width, .height]
-  }
-}
-
 /// CEF asks for the frontend's parent before creating its native view.
 @_cdecl("bark_chromium_inspector")
 public func chromiumInspector(_ id: Int, _ close: @escaping @convention(c) (Int) -> Void)
@@ -73,9 +59,14 @@ public func chromiumPicture(_ id: Int, _ taken: Bool) {
   view.pictured = nil
 }
 
+/// An agent starts or stops driving the page (`watch` in `agent.rs`).
+@_cdecl("bark_chromium_driven")
+public func chromiumDriven(_ id: Int, _ value: Bool) { chromiumViews[id]?.driven = value }
+
 /// Keeps a container made elsewhere in the module (a popup's, `Popups.swift`) under `id`, as a page's is:
 /// its dialogs are sheets over its window.
 func chromiumAdopt(_ id: Int, _ view: ChromiumView) {
+  view.returned = { chromiumDialogs[id]?.advance() }
   chromiumViews[id] = view
 }
 
@@ -353,6 +344,8 @@ private func chromiumPage(_ cmd: Object, line: Data? = nil) {
   if op == "create" {
     let view = ChromiumView()
     view.wantsLayer = true
+    // What the page asked while Bark was hidden is shown once Bark is back.
+    view.returned = { chromiumDialogs[id]?.advance() }
     chromiumViews[id] = view
     // Rust holds the container until Chromium is done with it (`bark_chromium_release`).
     forward(Unmanaged.passRetained(view).toOpaque())
@@ -363,7 +356,7 @@ private func chromiumPage(_ cmd: Object, line: Data? = nil) {
   // The desktop follows the window with the container (`followWindow`) once it has its frame.
   case "bounds": view?.frame = cmd.rect
   case "visible":
-    view?.isHidden = cmd["value"] as? Bool != true
+    view?.shown = cmd["value"] as? Bool == true
     // What the page waited to ask is shown once it is.
     chromiumDialogs[id]?.advance()
   case "testClick":

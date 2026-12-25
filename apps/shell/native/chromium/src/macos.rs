@@ -71,6 +71,8 @@ unsafe extern "C" {
     fn bark_chromium_inspector_closed(view: *mut c_void);
     /// A picture of the page was asked for, or is done (`taken`): the page keeps the size it has by then.
     pub(super) fn bark_chromium_picture(id: i64, taken: bool);
+    /// An agent starts or stops driving the page, which draws for it while Bark is hidden (`PageContainer.swift`).
+    pub(super) fn bark_chromium_driven(id: i64, driven: bool);
     /// Shows a page's dialog as a sheet over its window, and gives `done` the answer once (`dialog`).
     pub(super) fn bark_chromium_dialog(
         id: i64,

@@ -498,7 +498,9 @@ Chromium is an engine as WebKit is ([Add an engine](#add-an-engine)), in pieces 
   `WKWebView`, with Chromium's own view filling it. A build with Chromium adds it to the engines of
   `EnginePages` ([`Compose.swift`](../apps/shell/native/macos/Compose.swift)) under `"chromium"`, beside
   `WebKitPages` under `"webkit"`, and a command goes to the engine whose tag it carries. Rune's `isPage`
-  covers the container, which is an accessibility element of role group, so a reader stops at it.
+  covers the container, which is an accessibility element of role group, so a reader stops at it. While
+  Bark is hidden (⌘H) the container is too, unless an agent drives the page: Chromium does not hear of it
+  otherwise, and goes on drawing ([`PageContainer.swift`](../apps/shell/native/chromium/PageContainer.swift)).
 - [`bark-chromium`](../apps/shell/native/chromium/src/lib.rs), a Rust crate, holds CEF. The Rune binary
   links it behind its `chromium` feature and calls only `child` (in a workspace build Chromium's helper
   processes run from the same executable, `--type=…`, unsandboxed), `install` once the window is up, and

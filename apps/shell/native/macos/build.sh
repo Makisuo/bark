@@ -28,9 +28,10 @@ objects=("$out"/{BarkHost,BarkDesktop,BarkPages,BarkRune}.o)
 flags=()
 if [ "$chromium" = chromium ]; then
   echo "cargo:rerun-if-changed=$mac/../chromium/Pages.swift"
+  echo "cargo:rerun-if-changed=$mac/../chromium/PageContainer.swift"
   echo "cargo:rerun-if-changed=$mac/../chromium/Popups.swift"
   echo "cargo:rerun-if-changed=$mac/../chromium/PictureInPicture.swift"
-  compile chromium BarkChromium "$mac/../chromium"/{Pages,Popups,PictureInPicture}.swift
+  compile chromium BarkChromium "$mac/../chromium"/{Pages,PageContainer,Popups,PictureInPicture}.swift
   objects+=("$out/BarkChromium.o")
   flags=(-I "$modules/chromium" -D CHROMIUM)
 fi
