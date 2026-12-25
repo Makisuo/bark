@@ -11,11 +11,10 @@ import {
 import { manifestIcon, manifestName, manifestShortcut } from "@bark/engine/extension-manifest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect, FileSystem, Layer, Option, Queue, Semaphore, Stream, type Cause } from "effect"
-import { HttpClient, HttpClientResponse } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import { readFileSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { extensionIdOf, readCrx, readZip } from "./crx.ts"
-import { OutsideHttp } from "../outside-http.ts"
 
 // The internal tab helper lived alongside user packages in earlier profiles.
 const internal = "mphnednlfgfjienimfdonhkgjdfemfkf"
@@ -117,7 +116,11 @@ export const extensionPackages = (host: PackageHost, runtimes: ReadonlyArray<Ext
 	const locale = Intl.DateTimeFormat().resolvedOptions().locale
 	const installed = new Map<string, Package>()
 	const lock = Semaphore.makeUnsafe(1)
-	const files = Layer.merge(NodeServices.layer, OutsideHttp)
+	// The store is sent no trace id, as `outside-http.ts` says; this layer may not import that one.
+	const files = Layer.merge(
+		NodeServices.layer,
+		FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(HttpClient.TracerPropagationEnabled, false))),
+	)
 	const listeners = new Set<Queue.Queue<void, Cause.Done>>()
 	const changes = Stream.callback<void>((queue) =>
 		Effect.acquireRelease(
