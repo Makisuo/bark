@@ -31,6 +31,7 @@ import { activeUsage, dayOf } from "./active.ts"
 import { makeConsentGate } from "./consent.ts"
 import { Engine } from "@bark/engine"
 import { Desktop } from "@bark/engine/desktop"
+import { noTraceIds } from "./outside-http.ts"
 import { savedTelemetry } from "./saved.ts"
 import { makeScrubText, scrubPayload } from "./scrub.ts"
 import { Storage } from "./storage.ts"
@@ -71,7 +72,9 @@ const asFetch = (post: (input: RequestInfo | URL, init?: RequestInit) => Promise
  * client in Bark (GitHub's searches got the dropped `{}` and failed to decode).
  */
 export const ownFetch = <A, E, R>(layer: Layer.Layer<A, E, R>, fetch: typeof globalThis.fetch) =>
-	Layer.fresh(layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))))
+	Layer.fresh(
+		layer.pipe(Layer.provide(Layer.merge(Layer.succeed(FetchHttpClient.Fetch, fetch), noTraceIds))),
+	)
 
 /** Whether this Bark reports at all, the user's choice aside. */
 const reports = (isPackaged: boolean) =>
