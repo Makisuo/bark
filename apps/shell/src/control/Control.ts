@@ -91,6 +91,7 @@ import { deviceNamed, kindOn, type Pictured, type Resolved, styleOf } from "./sh
 import { makePages } from "./pages.ts"
 import { makePopups } from "./popups.ts"
 import { hostOf, isPasswordManager, readAgentSites, sensitiveHost } from "./sites.ts"
+import { originOf } from "../permissions.ts"
 import { Storage } from "../storage.ts"
 import { activeTheme, allThemes } from "../themes.ts"
 
@@ -217,6 +218,21 @@ export const bundleShown = (code: string) =>
 		? `Custom UI code:\n${code}`
 		: `Custom UI code, ${code.length.toLocaleString("en")} characters. The first ${CODE_SHOWN.toLocaleString("en")}:\n${code.slice(0, CODE_SHOWN)}\n…`
 
+/** The most of a script `eval` runs that its question shows. */
+const SCRIPT_SHOWN = 500
+
+/**
+ * What the question about an agent's script says: the page, and the script or its start. That it was cut,
+ * and by how much, comes first, above the address and the script, which the page and the agent choose.
+ */
+const scriptDetail = (url: string, script: string) => {
+	if (script.length <= SCRIPT_SHOWN) return `On ${url}:\n\n${script}`
+	const [shown, all, hidden] = [SCRIPT_SHOWN, script.length, script.length - SCRIPT_SHOWN].map((count) =>
+		count.toLocaleString("en"),
+	)
+	return `Only the first ${shown} of the script's ${all} characters are shown. ${hidden} are not.\n\nOn ${url}:\n\n${script.slice(0, SCRIPT_SHOWN)}…`
+}
+
 /** What an agent's boost would do, all of it, for the question asked before it is saved. */
 const boostDetail = (boost: Boost) => {
 	const js = boost.js.trim()
@@ -310,7 +326,7 @@ export const serveControl = Effect.gen(function* () {
 			if (tab === null) return yield* fail("NoSuchTab", "No tab is open")
 			const contents = contentsOf(tab)
 			if (contents === undefined) return yield* fail("NoSuchTab", `No tab ${tab}`)
-			if (!OUTSIDE_THE_PAGE.has(request)) yield* guardSite(contents.url())
+			if (!OUTSIDE_THE_PAGE.has(request)) yield* guardPage(() => contentsOf(tab)?.url() ?? "")
 			return yield* drive(tab)
 		})
 
@@ -357,32 +373,34 @@ export const serveControl = Effect.gen(function* () {
 	const askLock = yield* Semaphore.make(1)
 
 	/**
-	 * Asks the user. With `untilStopped` false there is no Allow Until Stopped, and an earlier one does not
-	 * answer for it: each time is asked about.
+	 * Asks the user, for a caller that holds `askLock`. With `untilStopped` false there is no Allow Until
+	 * Stopped, and an earlier one does not answer for it: each time is asked about.
 	 */
+	const askNow = (kind: Sensitive, message: string, detail: string, untilStopped: boolean) =>
+		Effect.gen(function* () {
+			if (untilStopped && allowed.has(kind)) return
+			// A hidden window's dialog would be a sheet nobody sees: show the window, without taking focus.
+			if (!browser.window.isVisible()) browser.window.showInactive()
+			// The dialog closes when this is interrupted, or the minute is up.
+			const response = yield* desktop
+				.ask(browser.window, {
+					kind: "Question",
+					message,
+					detail: `${detail}\n\nAn agent connected over Bark's control socket is asking.${untilStopped ? " Allow Until Stopped allows it for every agent until you press Stop." : ""} Unanswered, this is refused in a minute.`,
+					buttons: untilStopped
+						? ["Deny", "Allow Once", "Allow Until Stopped"]
+						: ["Deny", "Allow Once"],
+					defaultButton: 0,
+					cancelButton: 0,
+				})
+				.pipe(Effect.timeoutOrElse({ duration: ASK_TIMEOUT_MS, orElse: () => Effect.succeed(0) }))
+			if (response === 0) return yield* fail("Denied", `The user did not allow this: ${message}`)
+			if (response === 2 && untilStopped) allowed = new Set([...allowed, kind])
+		})
+
+	/** `askNow` once no other question is open. */
 	const ask = (kind: Sensitive, message: string, detail: string, untilStopped = true) =>
-		askLock.withPermit(
-			Effect.gen(function* () {
-				if (untilStopped && allowed.has(kind)) return
-				// A hidden window's dialog would be a sheet nobody sees: show the window, without taking focus.
-				if (!browser.window.isVisible()) browser.window.showInactive()
-				// The dialog closes when this is interrupted, or the minute is up.
-				const response = yield* desktop
-					.ask(browser.window, {
-						kind: "Question",
-						message,
-						detail: `${detail}\n\nAn agent connected over Bark's control socket is asking.${untilStopped ? " Allow Until Stopped allows it for every agent until you press Stop." : ""} Unanswered, this is refused in a minute.`,
-						buttons: untilStopped
-							? ["Deny", "Allow Once", "Allow Until Stopped"]
-							: ["Deny", "Allow Once"],
-						defaultButton: 0,
-						cancelButton: 0,
-					})
-					.pipe(Effect.timeoutOrElse({ duration: ASK_TIMEOUT_MS, orElse: () => Effect.succeed(0) }))
-				if (response === 0) return yield* fail("Denied", `The user did not allow this: ${message}`)
-				if (response === 2 && untilStopped) allowed = new Set([...allowed, kind])
-			}),
-		)
+		askLock.withPermit(askNow(kind, message, detail, untilStopped))
 
 	const samePublicProfile = (expected: BrowserState["activeProfileId"]) =>
 		Effect.suspend(() =>
@@ -422,16 +440,64 @@ export const serveControl = Effect.gen(function* () {
 				: Effect.succeed(contents)
 		})
 
-	/** Asks the user first when the page is on a site where agents always ask (`sites.ts`). */
-	const guardSite = Effect.fnUntraced(function* (url: string) {
-		const host = sensitiveHost(url, readAgentSites(yield* storage.read(sitesFile)))
-		if (host === null) return
-		yield* ask(
-			`site:${host}`,
-			`Let an agent use ${host}?`,
-			`${host} is a site where agents ask first: banking, payments, passwords or account security. The list is in agent-sites.json in the profile.`,
+	/**
+	 * Asks about the tab's page, by its address once the question opens, and gives the page. It fails when
+	 * the tab went to another site while the user read the question: their answer says nothing of that one.
+	 * A page without an origin (`data:`, `file:`) is a site of its own.
+	 */
+	const askOnPage = (
+		tab: TabId,
+		kind: Sensitive,
+		message: string,
+		detailOf: (url: string) => string,
+		untilStopped = true,
+	) =>
+		askLock.withPermit(
+			Effect.gen(function* () {
+				const siteOf = (url: string) => originOf(url) ?? url
+				const url = (yield* tabContents(tab)).url()
+				yield* askNow(kind, message, detailOf(url), untilStopped)
+				const contents = yield* tabContents(tab)
+				if (siteOf(contents.url()) !== siteOf(url))
+					return yield* fail(
+						"NotAvailable",
+						"The tab went to another site during approval. Try again.",
+					)
+				return contents
+			}),
+		)
+
+	/**
+	 * Asks the user first when a page is on a site where agents always ask (`sites.ts`). `urlOf` gives the
+	 * page's address as it is now: it fails when the page went to another such site while the user read the
+	 * question, as they were not asked about that one.
+	 */
+	const guardPage = Effect.fnUntraced(function* (urlOf: () => string) {
+		const sites = readAgentSites(yield* storage.read(sitesFile))
+		const hostNow = () => sensitiveHost(urlOf(), sites)
+		if (hostNow() === null) return
+		yield* askLock.withPermit(
+			Effect.gen(function* () {
+				const host = hostNow()
+				if (host === null) return
+				yield* askNow(
+					`site:${host}`,
+					`Let an agent use ${host}?`,
+					`${host} is a site where agents ask first: banking, payments, passwords or account security. The list is in agent-sites.json in the profile.`,
+					true,
+				)
+				const reached = hostNow()
+				if (reached !== null && reached !== host)
+					return yield* fail(
+						"NotAvailable",
+						"The tab went to another site during approval. Try again.",
+					)
+			}),
 		)
 	})
+
+	/** `guardPage` for an address that stays as it is, such as one to open. */
+	const guardSite = (url: string) => guardPage(() => url)
 
 	/** Asks first when the ref is inside a frame of a sensitive site, such as a payment form's iframe. */
 	const guardRef = (tab: TabId, ref: string) =>
@@ -442,13 +508,12 @@ export const serveControl = Effect.gen(function* () {
 	/** Asks before typing goes into a password or card field. */
 	const askSensitive = (tab: TabId, sensitive: boolean) =>
 		sensitive
-			? Effect.gen(function* () {
-					yield* ask(
-						"sensitive-field",
-						"Type into a password or card field?",
-						`On ${(yield* tabContents(tab)).url()}`,
-					)
-				})
+			? askOnPage(
+					tab,
+					"sensitive-field",
+					"Type into a password or card field?",
+					(url) => `On ${url}`,
+				).pipe(Effect.asVoid)
 			: Effect.void
 
 	/** The themes agents made since Bark started, as they last saved them. */
@@ -649,7 +714,7 @@ export const serveControl = Effect.gen(function* () {
 				yield* outsidePrivate
 				const targetProfile = browser.state().activeProfileId
 				// Most actions act on the active tab, so its site is asked about as a tab request's is.
-				yield* guardSite(activeUrl())
+				yield* guardPage(activeUrl)
 				yield* samePublicProfile(targetProfile)
 				if (!actionAvailable(id, browser.agentState()))
 					return yield* fail("NotAvailable", `${id} cannot run now`)
@@ -659,13 +724,15 @@ export const serveControl = Effect.gen(function* () {
 		site_permission: ({ tab, permission, setting }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "site_permission", tab)
-				const contents = yield* tabContents(id)
-				if (setting === "Allow")
-					yield* ask(
-						"permissions",
-						`Allow this site to ${promptWish([permission])}?`,
-						`For ${hostOf(contents.url())}`,
-					)
+				const contents =
+					setting === "Allow"
+						? yield* askOnPage(
+								id,
+								"permissions",
+								`Allow this site to ${promptWish([permission])}?`,
+								(url) => `For ${hostOf(url)}`,
+							)
+						: yield* tabContents(id)
 				browser.setSitePermission(permission, setting, contents)
 			}),
 		site_mute: ({ tab, muted }, { client }) =>
@@ -681,11 +748,11 @@ export const serveControl = Effect.gen(function* () {
 		site_clear_data: ({ tab }, { client }) =>
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "site_clear_data", tab)
-				const contents = yield* tabContents(id)
-				yield* ask(
+				const contents = yield* askOnPage(
+					id,
 					"clear-data",
 					"Clear this site's cookies and data?",
-					`It signs you out of ${hostOf(contents.url())}.`,
+					(url) => `It signs you out of ${hostOf(url)}.`,
 				)
 				yield* browser.clearSiteData(contents)
 			}),
@@ -1237,10 +1304,11 @@ export const serveControl = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const id = yield* enter(client.id, "eval", tab)
 				// Each script is asked about, as a boost's is: the one allowed says nothing of the next.
-				yield* ask(
+				yield* askOnPage(
+					id,
 					"eval",
 					"Run JavaScript in this page?",
-					`On ${(yield* tabContents(id)).url()}:\n\n${expression.slice(0, 500)}`,
+					(url) => scriptDetail(url, expression),
 					false,
 				)
 				return yield* pages.evaluate(id, expression).pipe(
