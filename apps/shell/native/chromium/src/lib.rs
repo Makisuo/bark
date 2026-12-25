@@ -115,25 +115,102 @@ impl SignInCrossing {
     }
 }
 
-/// The latest of the pumps CEF asked for: each ask replaces the one before, as `cefclient`'s timer does.
-static PUMP_TICKET: AtomicU64 = AtomicU64::new(0);
+/// Which of the pumps CEF asked for are still to run. An ask for later replaces the one before, as
+/// `cefclient`'s timer does, but never an ask for now: CEF asks for that once and not again until its work
+/// is done, so dropped, all of its main thread's work waited out the later one.
+struct Asks {
+    /// Whether an ask for now is on its way.
+    now: AtomicBool,
+    /// The latest ask for later, by its ticket.
+    later: AtomicU64,
+}
+
+/// An ask for now, where a ticket is expected: tickets start at 1.
+const NOW: u64 = 0;
+
+impl Asks {
+    const fn new() -> Self {
+        Self {
+            now: AtomicBool::new(false),
+            later: AtomicU64::new(NOW),
+        }
+    }
+
+    /// What to dispatch for an ask after `delay_ms`, or none when one for now is on its way already.
+    fn ask(&self, delay_ms: i64) -> Option<u64> {
+        let ticket = self.later.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+        if delay_ms > 0 {
+            return Some(ticket);
+        }
+        (!self.now.swap(true, Ordering::AcqRel)).then_some(NOW)
+    }
+
+    /// Whether what was dispatched is still wanted, as it comes due. Asks from here on are new ones.
+    fn due(&self, ticket: u64) -> bool {
+        if ticket == NOW {
+            return self.now.swap(false, Ordering::AcqRel);
+        }
+        ticket == self.later.load(Ordering::Acquire)
+    }
+}
+
+static ASKS: Asks = Asks::new();
 
 /// Whether CEF asked for its work since the last beat (`heartbeat`).
 static ASKED: AtomicBool = AtomicBool::new(false);
 
-/// Does CEF's work after `delay_ms`, in place of any pump asked for before, from any thread.
+/// Does CEF's work after `delay_ms`, from any thread (`Asks`).
 fn schedule_pump(delay_ms: i64) {
     extern "C" fn due(context: *mut c_void) {
-        if context as u64 == PUMP_TICKET.load(Ordering::Acquire) {
+        if ASKS.due(context as u64) {
             pump();
             quicken();
         }
     }
     let delay = delay_ms.clamp(0, PUMP_MS);
     ASKED.store(true, Ordering::Release);
-    let ticket = PUMP_TICKET.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
-    dispatch(delay, ticket as usize as *mut c_void, due);
+    if let Some(ticket) = ASKS.ask(delay) {
+        dispatch(delay, ticket as usize as *mut c_void, due);
+    }
     WORK.ask(delay);
+}
+
+#[cfg(test)]
+mod ask_tests {
+    use super::*;
+
+    #[test]
+    fn an_ask_for_later_leaves_the_one_for_now() {
+        let asks = Asks::new();
+        let now = asks.ask(0).unwrap();
+        let later = asks.ask(PUMP_MS).unwrap();
+        assert!(asks.due(now), "the work asked for now waits for the later one");
+        assert!(asks.due(later));
+    }
+
+    #[test]
+    fn the_latest_ask_for_later_is_the_one_that_runs() {
+        let asks = Asks::new();
+        let first = asks.ask(PUMP_MS).unwrap();
+        let second = asks.ask(5).unwrap();
+        assert!(!asks.due(first));
+        assert!(asks.due(second));
+        // One for now takes the place of one for later.
+        let later = asks.ask(PUMP_MS).unwrap();
+        let now = asks.ask(0).unwrap();
+        assert!(!asks.due(later));
+        assert!(asks.due(now));
+    }
+
+    #[test]
+    fn asks_for_now_run_once_until_the_work_is_begun() {
+        let asks = Asks::new();
+        let now = asks.ask(0).unwrap();
+        assert_eq!(asks.ask(0), None);
+        assert!(asks.due(now));
+        // Asked while the work is done: it is done again.
+        assert!(asks.ask(0).is_some());
+    }
 }
 
 /// When CEF last asked for its work to be done, for a wait on the main thread that does it itself
