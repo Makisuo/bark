@@ -61,7 +61,8 @@ export const makeFaviconMemory = Effect.fn("makeFaviconMemory")(function* (capac
 				Cache.set(cache, siteKey, icon).pipe(Effect.andThen(Cache.set(cache, pageKey, icon))),
 		})
 
-	const recall = Effect.fn("FaviconMemory.recall")(function* (page: string) {
+	// Untraced, all three: a page load asks a few times, of memory alone, and each span would be sent.
+	const recall = Effect.fnUntraced(function* (page: string) {
 		const keys = keysOf(page)
 		if (Option.isNone(keys)) return Option.none<string>()
 		const [pageKey, siteKey] = keys.value
@@ -69,7 +70,7 @@ export const makeFaviconMemory = Effect.fn("makeFaviconMemory")(function* (capac
 		return Option.isSome(own) ? own : yield* Cache.getSuccess(cache, siteKey)
 	})
 
-	const seed = Effect.fn("FaviconMemory.seed")(function* (page: string, icon: Option.Option<string>) {
+	const seed = Effect.fnUntraced(function* (page: string, icon: Option.Option<string>) {
 		const keys = keysOf(page)
 		const saved = keepable(icon)
 		if (Option.isNone(keys) || Option.isNone(saved)) return
@@ -78,10 +79,7 @@ export const makeFaviconMemory = Effect.fn("makeFaviconMemory")(function* (capac
 		yield* remember(page, saved.value)
 	})
 
-	const resolve = Effect.fn("FaviconMemory.resolve")(function* (
-		page: string,
-		arrived: Option.Option<string>,
-	) {
+	const resolve = Effect.fnUntraced(function* (page: string, arrived: Option.Option<string>) {
 		const shown = Option.filter(arrived, (icon) => icon !== "" && icon !== "data:,")
 		if (Option.isNone(shown)) return yield* recall(page)
 		if (Option.isSome(keepable(shown))) yield* remember(page, shown.value)
