@@ -182,7 +182,7 @@ Found when the model fuzzer took on presses anywhere, page events, every action 
   `""`. They read the tab's own address now.
 - Renaming the current tab in the sidebar took `aria-current` off its row.
 
-Found by the nights of 17 to 23 December 2026:
+Found by the nights of 17 to 24 December 2026:
 
 - A page whose title is only white space (`<title>&nbsp;</title>`) gave its Favorite's tile, and its row and
   palette result, no name: seeds 328542800, 1675390118, 1636490710 and 754606931. Such a title is now none
@@ -200,6 +200,11 @@ Found by the nights of 17 to 23 December 2026:
   fuzzer's: a site's switch to the other engine changes the tab's page only once its storage was read and its
   `unload` ran, and the next step took the old page, which then went. The step waits for the switch now, and
   fails when it never comes.
+- "Operation timed out after '4s'" from all five seeds at once (24 December) was the fuzzer's. Later sequences
+  are longer, and the seeds took turns in one thread, so a sequence's four seconds were spent on the other
+  seeds' steps too. The seeds run one after another now.
+- "Escape left the SiteControls open (now TabSwitcher)" (sequence 2936 of seed 1) was the fuzzer's: Escape
+  closed Site Controls, and the tab switcher, whose panel comes a moment after ⌃⇥, came in its place.
 
 Not yet fuzzed: extension popups in the real host, drags, downloads, permission prompts and sign-ins,
 and anything that needs a shown window.

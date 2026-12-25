@@ -45,3 +45,24 @@ it.each([undefined, 1, 40])(
 		])
 	},
 )
+
+/** ⌃⇥'s panel comes a moment after the keys: Escape in between closes what was open, and the panel still comes. */
+const ESCAPE_BEFORE_SWITCHER: Run = {
+	flush: "last",
+	steps: [
+		{ _tag: "PageLink", host: "example.org", disposition: "BackgroundTab" },
+		{ _tag: "OpenSiteControls", anchor: "Button" },
+		{ _tag: "Shortcut", key: "⌃⇥" },
+		{ _tag: "DragSidebar", width: 700, hide: false },
+		{ _tag: "OpenTab", host: "example.org", zone: "Pinned", activate: false },
+		{ _tag: "Escape" },
+	],
+}
+
+it("does not take the tab switcher on its way for an overlay Escape left open", async () => {
+	const overlays: Array<string> = []
+	await runModel(ESCAPE_BEFORE_SWITCHER, {
+		onStep: ({ overlay }) => overlays.push(overlay?._tag ?? "-"),
+	})
+	expect(overlays.slice(-2)).toEqual(["SiteControls", "TabSwitcher"])
+})

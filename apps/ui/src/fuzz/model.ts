@@ -743,9 +743,11 @@ export const runModel = (
 							if (state.menu !== null) fail("Escape left the menu open")
 						} else if (
 							state.overlay !== null &&
-							// A page's prompt that waited under it (a sign-in, a permission) shows once it has gone.
+							// What waited its turn shows once it has gone: a page's prompt (a sign-in, a permission),
+							// or the tab switcher, whose panel comes a moment after ⌃⇥.
 							!(
-								PAGE_PROMPTS.has(state.overlay._tag) &&
+								(PAGE_PROMPTS.has(state.overlay._tag) ||
+									state.overlay._tag === "TabSwitcher") &&
 								state.overlay._tag !== before.overlay._tag
 							)
 						)
