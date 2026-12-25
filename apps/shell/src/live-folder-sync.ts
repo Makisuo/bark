@@ -103,41 +103,44 @@ export const makeLiveFolderSync = Effect.fnUntraced(function* ({
 	}
 
 	/** Reads every Pull Requests folder's items again: one read serves every profile's. Never fails. */
-	const fetchLiveFolders = Effect.suspend(() =>
-		profiles.some((each) => each.liveFolders.length > 0)
-			? github.pullRequests.pipe(
-					Effect.match({
-						onSuccess: (items) =>
-							settleLiveFolders((folder) => ({
-								...folder,
-								status: "Ready",
-								error: null,
-								items,
-							})),
-						onFailure: (error) =>
-							Match.valueTags(error, {
-								GitHubSignedOut: () =>
-									settleLiveFolders((folder) => ({
-										...folder,
-										status: "SignedOut",
-										error: null,
-										items: [],
-									})),
-								// The last items stay: a dropped connection is no reason to empty the folder.
-								GitHubUnavailable: ({ message }) =>
-									settleLiveFolders((folder) => ({
-										...folder,
-										status: "Failed",
-										error: message,
-									})),
-							}),
-					}),
-				)
-			: Effect.void,
-	).pipe(
+	const readLiveFolders = github.pullRequests.pipe(
+		Effect.match({
+			onSuccess: (items) =>
+				settleLiveFolders((folder) => ({
+					...folder,
+					status: "Ready",
+					error: null,
+					items,
+				})),
+			onFailure: (error) =>
+				Match.valueTags(error, {
+					GitHubSignedOut: () =>
+						settleLiveFolders((folder) => ({
+							...folder,
+							status: "SignedOut",
+							error: null,
+							items: [],
+						})),
+					// The last items stay: a dropped connection is no reason to empty the folder.
+					GitHubUnavailable: ({ message }) =>
+						settleLiveFolders((folder) => ({
+							...folder,
+							status: "Failed",
+							error: message,
+						})),
+				}),
+		}),
 		Semaphore.withPermitsIfAvailable(liveFolderReads, 1),
 		Effect.asVoid,
 		Effect.withSpan("Browser.fetchLiveFolders"),
+	)
+
+	/**
+	 * Reads the folders, if there are any. Without one there is no span either: this runs every few minutes, and
+	 * a span wakes the telemetry exporter to post it.
+	 */
+	const fetchLiveFolders = Effect.suspend(() =>
+		profiles.some((each) => each.liveFolders.length > 0) ? readLiveFolders : Effect.void,
 	)
 
 	/** Reads the folders now, from a menu, a click or the window coming back. */
