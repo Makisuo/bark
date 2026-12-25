@@ -29,6 +29,7 @@ import {
 	readlinkSync,
 	readSync,
 	realpathSync,
+	rmSync,
 	statfsSync,
 	symlinkSync,
 	writeSync,
@@ -242,11 +243,26 @@ const installedFile = (installed: string, path: string) => {
 }
 
 /**
- * A file's bytes: mapped by Bun, as in Bark, so they take no memory that could not be had back at once. Node,
- * which runs the tests, reads them.
+ * A file's bytes. Bun, as in Bark, maps them, so they take no memory that could not be had back at once. It
+ * opens what it maps for writing, and macOS ends a program that is started while its file is open so: a clone
+ * at `scratch` is mapped, never the installed app's own file, which Bark may start at any moment. Read where
+ * the volume has no clones, and by Node, which runs the tests.
  */
-const contentsOf = (file: string): Uint8Array =>
-	process.versions.bun === undefined ? readFileSync(file) : Bun.mmap(file, { shared: false })
+const contentsOf = (file: string, scratch: string): Uint8Array => {
+	if (process.versions.bun === undefined) return readFileSync(file)
+	try {
+		copyFileSync(file, scratch, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE_FORCE)
+	} catch {
+		return readFileSync(file)
+	}
+	try {
+		chmodSync(scratch, 0o600)
+		return Bun.mmap(scratch, { shared: false })
+	} finally {
+		// What is mapped stays until it is let go of.
+		rmSync(scratch)
+	}
+}
 
 /** Writes the frame at `start` in the patch, unpacked, to `out`, which must come to `size` bytes. */
 const unpackFrame = async (
@@ -342,7 +358,9 @@ export const applyPatch = async ({ installed, patch, app, from, to }: PatchJob) 
 				patch,
 				starts.get(entry.path) ?? 0,
 				entry.data.size,
-				entry.data.fromInstalled ? contentsOf(installedFile(installed, entry.path)) : undefined,
+				entry.data.fromInstalled
+					? contentsOf(installedFile(installed, entry.path), `${app}.installed`)
+					: undefined,
 				out,
 				entry.size,
 			)
