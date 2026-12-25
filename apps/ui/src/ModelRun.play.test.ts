@@ -20,7 +20,7 @@ const NEW_PROFILE: Run = {
 }
 
 /** How many profiles there are, what covers the page and how long the step took on the test's clock. */
-const statesOf = async (run: Run, diskLatency?: number) => {
+const statesOf = async (run: Run, diskLatency?: number, afterAnswer?: number) => {
 	const states: Array<string> = []
 	let before: number | undefined
 	const onStep = ({ overlay, profiles }: BrowserState, now: number) => {
@@ -29,14 +29,24 @@ const statesOf = async (run: Run, diskLatency?: number) => {
 		)
 		before = now
 	}
-	await runModel(run, { onStep, ...(diskLatency !== undefined && { diskLatency }) })
+	await runModel(run, {
+		onStep,
+		...(diskLatency !== undefined && { diskLatency }),
+		...(afterAnswer !== undefined && { afterAnswer }),
+	})
 	return states
 }
 
-it.each([undefined, 1, 40])(
-	"ends New Profile's step with its files read (disk latency %s ms)",
-	async (latency) => {
-		expect(await statesOf(NEW_PROFILE, latency)).toEqual([
+it.each([
+	[undefined, undefined],
+	[1, undefined],
+	[40, undefined],
+	// A busy machine: the disk answers at once, and the browser's fibers take a while to go on.
+	[undefined, 10],
+])(
+	"ends New Profile's step with its files read (disk latency %s ms, browser busy %s ms after each answer)",
+	async (latency, afterAnswer) => {
+		expect(await statesOf(NEW_PROFILE, latency, afterAnswer)).toEqual([
 			"1 -",
 			"1 - 64",
 			"2 Palette 64",
