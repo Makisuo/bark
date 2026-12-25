@@ -15,7 +15,11 @@ inputs:
         required: false
         default: cargo
     fallback-prefix:
-        description: Optional secondary cache prefix to restore from (e.g. "cargo" for release jobs)
+        description: Optional secondary cache prefix to restore from, for the same compilers and Cargo.lock files only, when there is no cache of `cache-prefix` (e.g. "cargo" for release jobs)
+        required: false
+        default: ""
+    fallback-target-paths:
+        description: The `target-paths` the fallback's cache was saved with. A cache is found only by the same paths, in the same order
         required: false
         default: ""
     target-paths:
@@ -59,7 +63,11 @@ runs:
               {
                   echo "CARGO_TERM_COLOR=always"
                   echo "CARGO_INCREMENTAL=0"
-                  echo "RUST_VERSION=$(rustc --version | cut -d' ' -f2 | tr -d '\r')"
+                  # What the caches' keys take for the compilers: on macOS Xcode's build as well, which compiles the
+                  # Swift host and CEF's C++ wrapper. Cargo notices neither a new Xcode nor a new SDK.
+                  version=$(rustc --version | cut -d' ' -f2 | tr -d '\r')
+                  if [[ $RUNNER_OS == macOS ]]; then version+=-xcode$(xcodebuild -version | awk '/Build version/ {print $3}'); fi
+                  echo "RUST_VERSION=$version"
               } >> "$GITHUB_ENV"
         - name: Name the caches
           id: keys
@@ -71,6 +79,7 @@ runs:
               echo "cargo=$CARGO" >> "$GITHUB_OUTPUT"
               echo "cef=$CEF" >> "$GITHUB_OUTPUT"
         - name: Cache Cargo
+          id: cargo-saved
           if: inputs.save == 'true'
           uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
@@ -82,7 +91,6 @@ runs:
               key: ${{ steps.keys.outputs.cargo }}
               restore-keys: |
                   ${{ inputs.cache-prefix }}-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-
-                  ${{ inputs.fallback-prefix && format('{0}-{1}-{2}-{3}-', inputs.fallback-prefix, runner.os, runner.arch, env.RUST_VERSION) || '' }}
         - name: Restore Cargo
           id: cargo
           if: inputs.save != 'true'
@@ -96,7 +104,18 @@ runs:
               key: ${{ steps.keys.outputs.cargo }}
               restore-keys: |
                   ${{ inputs.cache-prefix }}-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-
-                  ${{ inputs.fallback-prefix && format('{0}-{1}-{2}-{3}-', inputs.fallback-prefix, runner.os, runner.arch, env.RUST_VERSION) || '' }}
+        # `cache-hit` is empty when nothing was restored, and "false" when an older cache was. Only the very same
+        # compilers and Cargo.lock files will do: with any other, the job builds everything itself.
+        - name: Restore the fallback's Cargo
+          if: inputs.fallback-prefix != '' && steps.cargo.outputs.cache-hit == '' && steps.cargo-saved.outputs.cache-hit == ''
+          uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          with:
+              path: |
+                  ~/.cargo/registry/index
+                  ~/.cargo/registry/cache
+                  ~/.cargo/git/db
+                  ${{ inputs.fallback-target-paths }}
+              key: ${{ inputs.fallback-prefix }}-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ hashFiles('**/Cargo.lock') }}
         - name: Cache Chromium
           if: inputs.cache-cef == 'true' && inputs.save == 'true'
           uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

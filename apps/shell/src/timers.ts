@@ -1,7 +1,8 @@
 /**
  * A timer for the code Electron calls back into, which is synchronous: something to do once a delay has
  * passed, as a fiber. It waits on Effect's `Clock`, so it is tested without waiting, and it belongs to the
- * scope it is made in: what still waits when the scope closes is dropped with it.
+ * scope it is made in: what still waits when the scope closes is dropped with it, and nothing waits after. A
+ * wait left behind would keep the process from ending until its delay had passed.
  */
 import { type Duration, Effect, type Fiber, type Scope } from "effect"
 
@@ -22,6 +23,7 @@ export const makeTimer: Effect.Effect<Timer, never, Scope.Scope> = Effect.gen(fu
 	let pending = false
 	/** Counts the starts and cancels, so a wait that ends knows whether it is still the one that counts. */
 	let turn = 0
+	let closed = false
 
 	const cancel = () => {
 		turn += 1
@@ -31,6 +33,7 @@ export const makeTimer: Effect.Effect<Timer, never, Scope.Scope> = Effect.gen(fu
 	}
 
 	const restart = (delay: Duration.Input, action: Effect.Effect<void>) => {
+		if (closed) return
 		cancel()
 		const mine = turn
 		pending = true
@@ -50,7 +53,12 @@ export const makeTimer: Effect.Effect<Timer, never, Scope.Scope> = Effect.gen(fu
 		)
 	}
 
-	yield* Effect.addFinalizer(() => Effect.sync(cancel))
+	yield* Effect.addFinalizer(() =>
+		Effect.sync(() => {
+			closed = true
+			cancel()
+		}),
+	)
 
 	return {
 		restart,

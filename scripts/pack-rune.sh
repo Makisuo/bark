@@ -135,10 +135,10 @@ CEF_FRAMEWORK=${CEF_FRAMEWORK:A}
 cargo build --locked --release --quiet --manifest-path apps/shell/native/security-key/Cargo.toml \
 	--target $TRIPLE --target-dir apps/shell/dist/keys
 SECURITY_KEY=apps/shell/dist/keys/$TRIPLE/release/bark-security-key
-# The command line tool: a Bun binary, signed with the JIT its runtime needs. (In a folder of its own: the
-# app executable, Bark, would be the same file on a case-insensitive disk.)
+# The command line tool, compiled ahead of time as the shell is and signed with the JIT Bun's runtime needs. (In
+# a folder of its own: the app executable, Bark, would be the same file on a case-insensitive disk.)
 mkdir -p $WORK/cli
-bun build apps/cli/src/main.ts --compile --target=bun-darwin-$ARCH --outfile $WORK/cli/bark >/dev/null
+bun apps/cli/scripts/build.ts $WORK/cli/bark
 # The shell, which the build compiled ahead of time for this Mac (apps/shell/scripts/rune.ts).
 SHELL_EXE=$DIST/bark-shell
 lipo $SHELL_EXE -verify_arch $MACHO_ARCH || { echo "$SHELL_EXE is not built for $ARCH" >&2; exit 1; }
