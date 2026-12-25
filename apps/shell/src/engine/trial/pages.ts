@@ -1,5 +1,5 @@
 import { inflateSync } from "node:zlib"
-import { Clock, type Duration, Effect, Option, Schedule } from "effect"
+import { Clock, type Duration, Effect, Fiber, Option, Schedule } from "effect"
 import { Engine, forEachEvent, type Page } from "@bark/engine"
 import {
 	type AddressBarPlace,
@@ -540,16 +540,20 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 			inspected,
 			`innerWidth > 0 && innerWidth < ${full}`,
 		)
-		browser.runUserAction("OpenDevTools", "Ui")
-		// Pictures of the page as the panel closes, one after another, as a tab's is after each load. Chromium
-		// puts the page back at the size it had when a picture was asked for, which was the narrow one.
-		yield* inspected.snapshot(320).pipe(
+		// Pictures of the page, one after another, from before the panel closes until it has: Bark takes one of a
+		// tab after each load. As one is done Chromium puts the page back at the size it had when asked, here the
+		// narrow one. The second picture waits its turn, so one is under way when the panel is told to close.
+		const pictures = yield* inspected.snapshot(320).pipe(
 			Effect.repeat({ until: () => !inspected.isDevToolsOpen() }),
 			Effect.timeout("10 seconds"),
 			Effect.tapError(() =>
 				Effect.sync(() => console.error("Timed out waiting for the tab to release its inspector")),
 			),
+			Effect.forkChild,
 		)
+		yield* inspected.snapshot(320)
+		browser.runUserAction("OpenDevTools", "Ui")
+		yield* Fiber.join(pictures)
 		yield* inPage("Developer Tools to close", inspected, `innerWidth === ${full}`)
 		browser.run(ShellCommand.cases.CloseTab.make({ id }))
 		yield* settled
