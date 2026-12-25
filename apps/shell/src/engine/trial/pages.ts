@@ -22,6 +22,7 @@ import {
 	CHECK_SLOW,
 	CHECK_WIDEVINE,
 } from "./check.ts"
+import { cookiesShownAt } from "./cookie-page.ts"
 import { SMOKE_SIGN_IN } from "./electron-fixture.ts"
 
 /**
@@ -99,13 +100,7 @@ export const checkCookieSync = Effect.fn("Trial.checkCookieSync")(function* (pag
 		)
 	/** What the server was sent for the page at `url`, once it is there and loaded. */
 	const sentIn = (on: Page, url: string) =>
-		until(
-			`the page ${url}`,
-			on
-				.run(`document.getElementById("cookies")?.textContent ?? null`)
-				.pipe(Effect.map((cookies) => ({ cookies, there: on.url() === url && !on.isLoading() }))),
-			({ cookies, there }) => there && typeof cookies === "string",
-		).pipe(Effect.map(({ cookies }) => cookies))
+		until(`the page ${url}`, cookiesShownAt(on, url), (cookies) => cookies !== null)
 	/** Sends the page to `url`: what the server was sent for it. */
 	const visit = (on: Page, url: string) =>
 		Effect.suspend(() => {

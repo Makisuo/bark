@@ -53,6 +53,7 @@
 		"test": "vitest",
 		"test:once": "vitest run --no-isolate",
 		"knip": "knip",
+		"evals": "bun evals/run.ts",
 		"blocklist": "bun scripts/blocklist.ts",
 		"mod:pack": "bun scripts/pack-mod.ts",
 		"mod:check-swiftui": "bun scripts/check-mod-styles.ts",
