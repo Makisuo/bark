@@ -629,6 +629,45 @@ it("keeps the selected privacy options after Escape and only clears them on conf
 		}),
 	))
 
+it("asks again before clearing browsing data once the profile is switched", () =>
+	run(
+		Effect.gen(function* () {
+			const { shell, play } = yield* mount
+			const inWork = settingsOn("Privacy", { ...twoProfiles, activeProfileId: work.id })
+			yield* shell.state(settingsOn("Privacy"))
+			yield* play.click(HtmlLocator.role("radio", { name: "All Time" }))
+			yield* play.click(button("Clear browsing data…"))
+			yield* play.expect(button("Clear")).toExist()
+
+			// Asked about Personal, so its Clear is not there to press for Work.
+			yield* shell.state(inWork)
+			yield* play.expect(Locator.text("Only data in Work will be cleared.")).toExist()
+			yield* play.expect(button("Clear")).toBeAbsent()
+			expect(shell.sent).toEqual([])
+			// What to clear stays chosen, and Escape has no question left to take back.
+			yield* play
+				.expect(HtmlLocator.role("radio", { name: "All Time" }))
+				.toHaveAttribute("aria-checked", "true")
+			yield* play.press("Escape")
+			expect(tags(shell.sent)).toEqual(["CloseOverlay"])
+		}),
+	))
+
+it("does not say another profile's browsing data was cleared once the profile is switched", () =>
+	run(
+		Effect.gen(function* () {
+			const { shell, play } = yield* mount
+			yield* shell.state(settingsOn("Privacy"))
+			yield* play.click(button("Clear browsing data…"))
+			yield* play.click(button("Clear"))
+			yield* play.expect(Locator.text("Cleared")).toExist()
+			yield* shell.state(settingsOn("Privacy", { ...twoProfiles, activeProfileId: work.id }))
+			yield* play.expect(Locator.text("Only data in Work will be cleared.")).toExist()
+			yield* play.expect(Locator.text("Cleared")).toBeAbsent()
+			expect(tags(shell.sent)).toEqual(["ClearBrowsingData"])
+		}),
+	))
+
 it("applies window opacity as a fraction and disables the slider when unsupported", () =>
 	run(
 		Effect.gen(function* () {
