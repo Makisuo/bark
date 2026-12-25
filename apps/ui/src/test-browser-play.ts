@@ -1,6 +1,6 @@
 import type { ShellCommand } from "@bark/protocol"
 import { Channel } from "@bark/protocol/channels"
-import { Clock, Context, Effect, Layer, Schedule } from "effect"
+import { Clock, Context, Effect, Layer, Scheduler } from "effect"
 import { TestClock } from "effect/testing"
 import { HtmlPlay } from "@effect/ui/html/testing"
 import { TestHost } from "@effect/ui/testing"
@@ -94,18 +94,25 @@ export const sleepThrough = (ms: number) =>
 // Let the shell publish its batched updates before settling the renderer.
 export const publish = TestClock.adjust("32 millis").pipe(Effect.andThen(TestHost.settle))
 
+/**
+ * How long, in milliseconds of real time, `publishUntil` leaves the disk before its next look: 1 at first, then
+ * more the longer the answer takes, about two seconds over 100 looks. A look costs one frame of the test's clock
+ * however long the pause, so a slow machine gives the disk more time and the browser's timers none.
+ */
+const pauseBefore = (look: number) => Math.min(Math.max(1, look - 20), 30)
+
 // File-backed operations complete outside TestClock. Advance one frame at a time
 // until the browser or a rendered view observes the reply, then one more so every view has drawn it.
 // Never repeat an input.
 export const publishUntil = (description: string, ready: () => boolean, attempts = 100) =>
-	TestClock.withLive(Effect.sleep(1)).pipe(
-		Effect.andThen(publish),
-		Effect.map(ready),
-		Effect.repeat({ until: Boolean, schedule: Schedule.recurs(attempts) }),
-		Effect.flatMap((done) =>
-			done ? publish : Effect.die(new Error("Timed out waiting for " + description)),
-		),
-	)
+	Effect.gen(function* () {
+		for (let look = 0; look <= attempts; look++) {
+			yield* TestClock.withLive(Effect.sleep(pauseBefore(look)))
+			yield* publish
+			if (ready()) return yield* publish
+		}
+		return yield* Effect.die(new Error("Timed out waiting for " + description))
+	})
 
 type PlaySteps<E> = (
 	views: Effect.Success<ReturnType<typeof mount>>,
@@ -123,6 +130,8 @@ type PlayOptions<E> = Pick<
 	readonly services?: Omit<NonNullable<Parameters<typeof memoryBrowser>[0]>, "storage">
 	/** When the UI's renders run among the test scheduler's work (`TestHost.Flush`); queued by default. */
 	readonly flush?: TestHost.Flush
+	/** What runs the browser's fibers under the test clock, for a test that asks whether any is still going. */
+	readonly scheduler?: Scheduler.Scheduler
 }
 
 const runSteps =
@@ -145,7 +154,15 @@ export const withBrowserPlay = <E>(
 	steps: PlaySteps<E>,
 	/** `Hybrid` runs Chromium's and WebKit's pages side by side, as the Rune host does (`content/compose.ts`). */
 	mode: "Memory" | "Hybrid" | "FirstLaunch" = "Memory",
-	{ services, storage = "Memory", runtime, afterRestart, flush, ...options }: PlayOptions<E> = {},
+	{
+		services,
+		storage = "Memory",
+		runtime,
+		afterRestart,
+		flush,
+		scheduler,
+		...options
+	}: PlayOptions<E> = {},
 ) =>
 	withBrowser(runSteps(steps, flush), {
 		afterRestart: afterRestart && runSteps(afterRestart, flush),
@@ -158,5 +175,11 @@ export const withBrowserPlay = <E>(
 				storage: afterRestart || storage === "Disk" ? undefined : volatileProfiles,
 				...services,
 			})
-		).pipe(Layer.provideMerge(clockLayer)),
+		).pipe(
+			Layer.provideMerge(
+				scheduler === undefined
+					? clockLayer
+					: clockLayer.pipe(Layer.provide(Layer.succeed(Scheduler.Scheduler, scheduler))),
+			),
+		),
 	})

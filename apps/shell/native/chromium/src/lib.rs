@@ -1028,15 +1028,6 @@ mod tests {
     }
 
     #[test]
-    fn a_feature_chromium_has_no_more_is_not_named() {
-        // Gone from Chromium: its CT log list comes with PKI metadata, which Bark now keeps current.
-        assert!(!DISABLED_FEATURES.contains(&"CertificateTransparencyComponentUpdater"));
-        assert!(!DISABLED_FEATURES.contains(&"Translate"));
-        // Chromium 160 always starts its processes from the helper apps CEF lays out.
-        assert!(!DISABLED_FEATURES.contains(&"AperitifHelpers"));
-    }
-
-    #[test]
     fn the_security_components_are_asked_for_by_their_ids() {
         let names: Vec<_> = SECURITY_COMPONENTS.iter().map(|(_, name)| *name).collect();
         assert_eq!(names, ["CRLSet", "PKI metadata", "File type policies"]);

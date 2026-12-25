@@ -1,5 +1,5 @@
 import { inflateSync } from "node:zlib"
-import { Clock, type Duration, Effect, Option, Schedule } from "effect"
+import { Clock, type Duration, Effect, Fiber, Option, Schedule } from "effect"
 import { Engine, forEachEvent, type Page } from "@bark/engine"
 import {
 	type AddressBarPlace,
@@ -7,6 +7,7 @@ import {
 	type Rect,
 	runnableExtensions,
 	ShellCommand,
+	type TabId,
 } from "@bark/protocol"
 import { Browser } from "../../browser.ts"
 import { headless } from "../../env.ts"
@@ -21,6 +22,7 @@ import {
 	CHECK_SLOW,
 	CHECK_WIDEVINE,
 } from "./check.ts"
+import { cookiesShownAt } from "./cookie-page.ts"
 import { SMOKE_SIGN_IN } from "./electron-fixture.ts"
 
 /**
@@ -98,13 +100,7 @@ export const checkCookieSync = Effect.fn("Trial.checkCookieSync")(function* (pag
 		)
 	/** What the server was sent for the page at `url`, once it is there and loaded. */
 	const sentIn = (on: Page, url: string) =>
-		until(
-			`the page ${url}`,
-			on
-				.run(`document.getElementById("cookies")?.textContent ?? null`)
-				.pipe(Effect.map((cookies) => ({ cookies, there: on.url() === url && !on.isLoading() }))),
-			({ cookies, there }) => there && typeof cookies === "string",
-		).pipe(Effect.map(({ cookies }) => cookies))
+		until(`the page ${url}`, cookiesShownAt(on, url), (cookies) => cookies !== null)
 	/** Sends the page to `url`: what the server was sent for it. */
 	const visit = (on: Page, url: string) =>
 		Effect.suspend(() => {
@@ -500,6 +496,65 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 			return yield* Effect.die("The check site did not stay where it was: " + page.url())
 	})
 
+	// The same as a tab is resized otherwise: by the window, the sidebar and Split View. A picture is under way
+	// each time the page goes to its new size and back, and it must have the size it takes with none.
+	const resizedWhilePictured = Effect.fn("Trial.resizedWhilePictured")(function* (on: Page, id: TabId) {
+		const size = on.run("innerWidth+'x'+innerHeight")
+		const steady = (what: string, not?: unknown) =>
+			Effect.all([size, Effect.delay(size, 250)]).pipe(
+				Effect.repeat({ until: ([one, two]) => one === two && one !== not }),
+				Effect.map(([one]) => one),
+				Effect.timeout("10 seconds"),
+				Effect.tapError(() =>
+					Effect.sync(() => console.error("Timed out waiting for the page to settle at", what)),
+				),
+			)
+		const check = Effect.fnUntraced(function* (what: string, change: () => void, back: () => void) {
+			const rest = yield* steady(`its size before ${what}`)
+			change()
+			const changed = yield* steady(`its size after ${what}`, rest)
+			back()
+			yield* inPage(`${what} to go back`, on, `innerWidth+'x'+innerHeight==="${String(rest)}"`)
+			for (const [go, want] of [
+				[change, changed],
+				[back, rest],
+				[change, changed],
+				[back, rest],
+			] as const) {
+				let going = true
+				const pictures = yield* on
+					.snapshot(320)
+					.pipe(Effect.repeat({ until: () => !going }), Effect.forkChild)
+				yield* on.snapshot(320)
+				go()
+				yield* Effect.sleep("400 millis")
+				going = false
+				yield* Fiber.join(pictures)
+				yield* inPage(
+					`the page to be ${String(want)} after ${what}`,
+					on,
+					`innerWidth+'x'+innerHeight==="${String(want)}"`,
+				)
+			}
+		})
+		const zoom = () => browser.window.toggleMaximized()
+		yield* check("a window resize", zoom, zoom)
+		const toggle = () => browser.runUserAction("ToggleSidebar", "Ui")
+		yield* check("the sidebar's slide", toggle, toggle)
+		const other = browser.openTab(address, false, "Today")
+		browser.run(ShellCommand.cases.SplitWithTab.make({ id: other, side: "Right" }))
+		yield* until("Split View beside the page", () =>
+			browser.state().splits.some((each) => each.tabs.includes(id)),
+		)
+		const share = (sizes: ReadonlyArray<number>) => () => {
+			const split = browser.state().splits.find((each) => each.tabs.includes(id))
+			if (split) browser.run(ShellCommand.cases.ResizeSplit.make({ id: split.id, sizes }))
+		}
+		yield* check("Split View's divider", share([0.6, 0.4]), share([0.5, 0.5]))
+		browser.run(ShellCommand.cases.CloseTab.make({ id: other }))
+		console.log("A page pictured as the window, the sidebar and Split View resized it kept its new size")
+	})
+
 	// Every engine docks Developer Tools alongside the page in the same window. A separate
 	// window or a panel covering the page would leave the viewport at its original width.
 	if (!(heading === "Chromium" && process.env.BARK_CEF === "stock")) {
@@ -540,9 +595,32 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 			inspected,
 			`innerWidth > 0 && innerWidth < ${full}`,
 		)
-		browser.runUserAction("OpenDevTools", "Ui")
-		yield* inPage("Developer Tools to close", inspected, `innerWidth === ${full}`)
-		yield* until("the tab to release its inspector", () => !inspected.isDevToolsOpen())
+		// Pictures of the page, one after another, from before the panel closes until it has: Bark takes one of a
+		// tab after each load. As one is done Chromium puts the page back at the size it had when asked, here the
+		// narrow one. The second picture waits its turn, so one is likely under way as the panel closes: without
+		// the page laid out again (`bark_chromium_picture`), 37 of 60 closes left it narrow. Every one must not.
+		for (const closing of heading === "Chromium" ? [1, 2, 3, 4, 5] : [1]) {
+			if (closing > 1) {
+				browser.runUserAction("OpenDevTools", "Ui")
+				yield* until("Developer Tools to open again", () => inspected.isDevToolsOpen())
+				yield* inPage("Developer Tools beside the page again", inspected, `innerWidth < ${full}`)
+			}
+			const pictures = yield* inspected.snapshot(320).pipe(
+				Effect.repeat({ until: () => !inspected.isDevToolsOpen() }),
+				Effect.timeout("10 seconds"),
+				Effect.tapError(() =>
+					Effect.sync(() =>
+						console.error("Timed out waiting for the tab to release its inspector"),
+					),
+				),
+				Effect.forkChild,
+			)
+			yield* inspected.snapshot(320)
+			browser.runUserAction("OpenDevTools", "Ui")
+			yield* Fiber.join(pictures)
+			yield* inPage("Developer Tools to close", inspected, `innerWidth === ${full}`)
+		}
+		if (heading === "Chromium") yield* resizedWhilePictured(inspected, id)
 		browser.run(ShellCommand.cases.CloseTab.make({ id }))
 		yield* settled
 		yield* unmoved
@@ -1887,6 +1965,7 @@ const LINK_ITEMS = ["Open Link in New Tab", "Open Link in Split View", "Open Lin
 const FILLED = "width:160px;height:80px;border:0"
 /** A frame of the site's own with nothing in it to right-click but itself. */
 const EMPTY_FRAME = `<iframe style="${FILLED}" src="/" onload="this.contentDocument.body.textContent='';window.barkFrameReady=true"></iframe>`
+const FRAME_READY = "window.barkFrameReady"
 
 const FIELD_ITEMS = [
 	"Emoji & Symbols",
@@ -1931,6 +2010,8 @@ const CHROMIUM_MENUS: ReadonlyArray<{
 	readonly items: ReadonlyArray<string>
 	/** Whether what is there is selected first. */
 	readonly selected?: boolean
+	/** The page's script that says it is there to be right-clicked, when it is not as soon as it is put in. */
+	readonly ready?: string
 }> = [
 	{
 		over: "nothing",
@@ -1945,6 +2026,7 @@ const CHROMIUM_MENUS: ReadonlyArray<{
 	{
 		over: "a frame",
 		html: EMPTY_FRAME,
+		ready: FRAME_READY,
 		items: [
 			"Back",
 			"Forward",
@@ -2000,6 +2082,9 @@ const CHROMIUM_MENUS: ReadonlyArray<{
 	{
 		over: "a video",
 		html: `<video controls style="${FILLED}" src="/none.mp4"></video>`,
+		// Blink picks a video's address in a task after it is put in, and until then its menu is the page's own
+		// (`ContextMenuController::ShowContextMenu` asks for `AbsoluteMediaURL`).
+		ready: `document.querySelector("#bark-menu video").currentSrc!==""`,
 		items: [
 			"Loop",
 			"Show All Controls",
@@ -2028,25 +2113,32 @@ const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
 	const browser = yield* Browser
 	const home = browser.activeTabId()
 	if (home === null) return yield* Effect.die("The check site is not the tab in front")
-	/** Puts `html` where a right-click lands, whole, while `use` runs. */
-	const over = <A, E>(html: string, selected: boolean, use: Effect.Effect<A, E>) =>
+	/** Puts `html` where a right-click lands, whole, while `use` runs, once `ready` says it is there. */
+	const over = <A, E>(html: string, selected: boolean, use: Effect.Effect<A, E>, ready?: string) =>
 		Effect.gen(function* () {
 			yield* page.run(
 				`(()=>{window.barkFrameReady=false;const d=document.createElement("div");d.id="bark-menu";d.style.cssText=${JSON.stringify(TARGET)};d.innerHTML=${JSON.stringify(html)};document.body.append(d);if(${selected})getSelection().selectAllChildren(d);return true})()`,
 			)
-			if (html === EMPTY_FRAME)
-				yield* page
-					.run("window.barkFrameReady")
+			if (ready !== undefined) {
+				const there = yield* page
+					.run(ready)
 					.pipe(
 						Effect.delay("50 millis"),
-						Effect.repeat({ until: (ready) => ready === true, times: 100 }),
+						Effect.repeat({ until: (now) => now === true, times: 100 }),
 					)
+				if (there !== true) return yield* Effect.die(`What to right-click never came: ${ready}`)
+			}
 			const used = yield* use
 			yield* page.run(`document.getElementById("bark-menu").remove(),true`)
 			return used
 		})
 	for (const menu of CHROMIUM_MENUS) {
-		const shown = yield* over(menu.html, menu.selected === true, menuAt(page, click, menus, true))
+		const shown = yield* over(
+			menu.html,
+			menu.selected === true,
+			menuAt(page, click, menus, true),
+			menu.ready,
+		)
 		if (shown.join() !== menu.items.join())
 			return yield* Effect.die(
 				`The menu over ${menu.over} had other rows than Bark knows: ${shown.join(", ")}`,
@@ -2095,11 +2187,11 @@ const checkChromiumMenus = Effect.fn("Trial.checkChromiumMenus")(function* (
 		const tab = source()
 		return tab === undefined ? undefined : browser.contentsOf(tab.id)
 	}
-	for (const [row, html] of [
-		["View Page Source", ""],
-		["View Frame Source", EMPTY_FRAME],
+	for (const [row, html, ready] of [
+		["View Page Source", "", undefined],
+		["View Frame Source", EMPTY_FRAME, FRAME_READY],
 	] as const) {
-		yield* over(html, false, menuAt(page, click, menus, true, row))
+		yield* over(html, false, menuAt(page, click, menus, true, row), ready)
 		yield* waitFor(() => sourcePage()?.isLoading() === false)
 		const opened = source()
 		const shown = sourcePage()

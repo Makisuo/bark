@@ -150,11 +150,13 @@ export const runModel = (
 	options: {
 		/** How long, in real time, each request to the disk takes (`fuzzDisk`). */
 		readonly diskLatency?: Duration.Input
+		/** How long, in milliseconds of real time, the browser takes to go on from each answer (`fuzzDisk`). */
+		readonly afterAnswer?: number
 		/** Told the browser's state and the test's clock after each step, as the checks see them. */
 		readonly onStep?: (state: BrowserState, now: number) => void
 	} = {},
 ) => {
-	const disk = fuzzDisk(options.diskLatency)
+	const disk = fuzzDisk({ latency: options.diskLatency, afterAnswer: options.afterAnswer })
 	/** What the browser logged at Error level or worse, which no run should. */
 	const errors: Array<string> = []
 	const logger = Logger.make(({ logLevel, message, cause }) => {
@@ -219,6 +221,15 @@ export const runModel = (
 				let closedPages: Array<readonly [TabId, number]> = []
 				/** Whether the last step closed the overlay with the keyboard in it. */
 				let closedOverlay = false
+				/** The pill of what the palette is narrowed to (Tabs, Actions, a site), which its field shows. */
+				const scopePill = () =>
+					Locator.elements<Locator.Node>(play.root.container).find(
+						(node) =>
+							node.attrs?.["data-ts-part"] === "token" &&
+							node.attrs["aria-label"] !== undefined,
+					)
+				/** Whether the palette was narrowed when the step began. */
+				let narrowed = false
 
 				/**
 				 * A key or a press in a document (the overlay's unless `on` names the app's). One no handler turns
@@ -741,11 +752,18 @@ export const runModel = (
 					) {
 						if (before.menu !== null && before.overlay._tag !== "Menu") {
 							if (state.menu !== null) fail("Escape left the menu open")
+						} else if (before.overlay._tag === "Palette" && narrowed) {
+							// Escape leaves the scope first, and the next one closes the palette.
+							if (state.overlay?._tag !== "Palette")
+								fail("Escape in a scope closed the palette")
+							else if (scopePill() !== undefined) fail("Escape left the palette narrowed")
 						} else if (
 							state.overlay !== null &&
-							// A page's prompt that waited under it (a sign-in, a permission) shows once it has gone.
+							// What waited its turn shows once it has gone: a page's prompt (a sign-in, a permission),
+							// or the tab switcher, whose panel comes a moment after ⌃⇥.
 							!(
-								PAGE_PROMPTS.has(state.overlay._tag) &&
+								(PAGE_PROMPTS.has(state.overlay._tag) ||
+									state.overlay._tag === "TabSwitcher") &&
 								state.overlay._tag !== before.overlay._tag
 							)
 						)
@@ -904,6 +922,7 @@ export const runModel = (
 					expectedInWebKit = []
 					closedPages = []
 					sentBefore = sent.length
+					narrowed = before.overlay?._tag === "Palette" && scopePill() !== undefined
 					yield* perform(action).pipe(
 						Effect.mapError(
 							(cause) =>
@@ -966,13 +985,17 @@ export const runModel = (
 		"Hybrid",
 		{
 			flush,
+			scheduler: disk.scheduler,
 			runtime: memoryBrowser({
 				storage: disk.storage,
 				// Install Command Line Tool, from a menu the fuzzer opens, finds the tool already linked.
 				commandLineTool: Layer.succeed(CommandLineTool, {
 					install: () => Effect.succeed({ linked: true, path: "/usr/local/bin/bark" }),
 				}),
-			}).pipe(Layer.provideMerge(Logger.layer([logger], { mergeWithExisting: false }))),
+			}).pipe(
+				Layer.provide(disk.engine),
+				Layer.provideMerge(Logger.layer([logger], { mergeWithExisting: false })),
+			),
 		},
 	)
 }
