@@ -8,7 +8,15 @@
 			"outputs": ["dist/**"]
 		},
 		"typecheck": {
-			"dependsOn": ["^typecheck"]
+			"dependsOn": ["^typecheck"],
+			// The shared compiler options, and all of the package but the files the compiler never reads.
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/tsconfig.base.json",
+				"!native/**",
+				"!public/**",
+				"!**/*.{md,mp3,png,svg,webp}"
+			]
 		},
 		"dev": {
 			"persistent": true,

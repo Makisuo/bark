@@ -6,9 +6,10 @@
  */
 import type { LiveFolderItem, PullRequestRole } from "@bark/protocol"
 import { Config, Context, Data, Effect, Exit, flow, Layer, Option, Redacted, Schema } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as NodeServices from "@effect/platform-node/NodeServices"
+import { OutsideHttp } from "./outside-http.ts"
 
 /** There is no GitHub sign-in to read with, or GitHub refused the one there is. */
 class GitHubSignedOut extends Data.TaggedError("GitHubSignedOut")<{}> {}
@@ -297,6 +298,6 @@ export class GitHub extends Context.Service<GitHub>()("bark/GitHub", {
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide(Layer.mergeAll(FetchHttpClient.layer, NodeServices.layer)),
+		Layer.provide(Layer.mergeAll(OutsideHttp, NodeServices.layer)),
 	)
 }

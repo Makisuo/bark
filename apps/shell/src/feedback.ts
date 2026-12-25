@@ -5,7 +5,8 @@
  */
 import { FeedbackFiled, FeedbackReport } from "@bark/protocol"
 import { Context, Data, Effect, Layer } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { OutsideHttp } from "./outside-http.ts"
 import { EVENTS_URL } from "./telemetry.ts"
 
 /** The proxy's route for feedback. */
@@ -47,5 +48,5 @@ export class Feedback extends Context.Service<Feedback>()("bark/Feedback", {
 		return { send }
 	}),
 }) {
-	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(FetchHttpClient.layer))
+	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(OutsideHttp))
 }

@@ -16,14 +16,22 @@ const LOCK_EX = 2
 const LOCK_NB = 4
 const LOCK_UN = 8
 
-/** `flock(2)` from the C library, on macOS and Linux. */
-const posixLock = (path: string, waiting: () => void): BuildLock => {
+/** `flock(2)` from the C library, on macOS and Linux. Without `waiting`, a lock held elsewhere is none. */
+function posixLock(path: string, waiting: () => void): BuildLock
+function posixLock(path: string): BuildLock | undefined
+function posixLock(path: string, waiting?: () => void): BuildLock | undefined {
 	const libc = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", {
 		flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
 	})
 	// Held open for as long as the lock is: closing the descriptor, or the process ending, gives it back.
-	const fd = openSync(path, "a")
+	// A lock only tried is another checkout's: its file is opened to read, so it is never made or written.
+	const fd = openSync(path, waiting ? "a" : "r")
 	if (libc.symbols.flock(fd, LOCK_EX | LOCK_NB) !== 0) {
+		if (!waiting) {
+			closeSync(fd)
+			libc.close()
+			return undefined
+		}
 		waiting()
 		// Blocks until the build holding it ends or gives it back.
 		if (libc.symbols.flock(fd, LOCK_EX) !== 0) {
@@ -107,3 +115,6 @@ const windowsLock = (path: string, waiting: () => void): BuildLock => {
  */
 export const takeBuildLock = (path: string, waiting: () => void): BuildLock =>
 	process.platform === "win32" ? windowsLock(path, waiting) : posixLock(path, waiting)
+
+/** Takes the lock on `path`, a file that is there, if no process holds it. On macOS and Linux only. */
+export const tryBuildLock = (path: string): BuildLock | undefined => posixLock(path)

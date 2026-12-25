@@ -483,6 +483,14 @@ downloads stock CEF 158 into `apps/shell/dist/rune/cef` (about 150 MB, 500 MB un
 feature, and `.cargo/config.toml` keeps every Cargo run's download in that one folder, which CI caches.
 `BARK_CHROMIUM=0` builds WebKit alone (`--no-default-features`), and its smoke run checks WebKit alone.
 
+In a git worktree with no build of its own, the first build on a Mac starts from another worktree's
+([`seed-build.ts`](../apps/shell/scripts/seed-build.ts)): it clones the crates compiled there and both
+frameworks, which on APFS takes no room, and compiles this repo's own crates and what links to the framework.
+A worktree that is building is passed over. Crates are cloned only from a build whose `dist/rune/.toolchain`
+is this one's: the same Rust compiler, SDK, clang, and variables that change what they make
+(`MACOSX_DEPLOYMENT_TARGET`, `RUSTFLAGS`). A folder built with two toolchains keeps no record. Running
+`BARK_SEED_BUILD=0 bun run dev` compiles and downloads everything, as `bun run build` and CI do.
+
 Chromium is an engine as WebKit is ([Add an engine](#add-an-engine)), in pieces of its own:
 
 - [`BarkChromium`](../apps/shell/native/chromium/Pages.swift), a Swift module, is its `PageHost`:
@@ -853,6 +861,11 @@ machine. The virtual frame rate controls sampling and does not measure display t
   monitor does for a person's, which a window's own `sendEvent` passes by: a ⇧-click opens Peek, and the
   same click said by the page alone opens nothing. On screen, a run that is stopped or times out ends
   the trial, failed, without starting the next engine's.
+- `bun run dev --smoke --only checkUndo,checkPages` makes those checks alone, on the engines that have them,
+  and `--times 5` does so in five runs, to work on a check or see how often it fails. The names are in
+  [`trial/smoke-options.ts`](../apps/shell/src/engine/trial/smoke-options.ts); `window` is the walk through
+  the shell's own parts. The intro is skipped, and the invariants are still checked. It is not the whole
+  smoke run, says so when it ends, and does not stand in for one before a change is sent.
 - `BARK_RUNE_MOTION_RUNS=4 bun run dev --smoke` alternates keyboard skips and full playback
   on a temporary profile, with a pointer skip during each onboarding replay. It also measures
   the overlay, popovers, Little Arc and mod surfaces. The report separates

@@ -31,6 +31,8 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+    # Two macOS jobs side by side, each with its own build of the host (two minutes from the cache). Two, as
+    # GitHub runs five macOS jobs at once for the whole account: two pull requests and a release still fit.
     rune:
         runs-on: macos-26
         timeout-minutes: 60
@@ -57,14 +59,56 @@ jobs:
                   unzip -q -o "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
                   "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --reporter github-actions-logging
             - uses: ./.github/actions/setup-bun
+            # The checks job saves what the two build.
+            - uses: ./.github/actions/setup-rust
+              with:
+                  save: "false"
+                  target-paths: apps/shell/dist/rune/release
+            - name: Build Rune
+              id: build
+              working-directory: apps/shell
+              run: bun scripts/rune.ts --build-only
+            - name: Extension fixtures (no Store downloads)
+              run: bun run lab:extensions --test-only
+            # Runs whenever the host built, whatever the checks before it gave: the Release workflow packs a
+            # commit without smoking it again when this step, of the job named rune, passed on it.
+            - name: Smoke
+              if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+              env:
+                  BARK_RUNE_INPUT: offscreen
+              run: bun run dev --smoke
+            # Random steps on the real host, offscreen, for a minute (docs/fuzzing.md), with fixed seeds: in
+            # WebKit, and in Chromium without popups, until a CEF built with early-rfh-swap-runtime-features.patch's fix for a
+            # window opened before a tab's first page comes is released (cef-build.json). The nightly Fuzz
+            # workflow takes new seeds in both engines.
+            - name: Fuzz the host
+              env:
+                  BARK_RUNE_INPUT: offscreen
+                  BARK_SMOKE_ENGINES: webkit
+              run: bun run dev --fuzz --seed 713966262 --minutes 1
+
+    checks:
+        runs-on: macos-26
+        timeout-minutes: 60
+        env:
+            # Matches apps/shell/scripts/rune.ts so cargo test/clippy reuse Build Rune's Rust and Swift artifacts.
+            MACOSX_DEPLOYMENT_TARGET: "13.0"
+            BARK_RUNE_SHIP: "0"
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            # The crate's Swift host (`build.rs`) builds against the macOS 26 SDK; the image may
+            # default to an older Xcode.
+            - name: Select Xcode 26
+              run: sudo xcode-select -s $(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+            - uses: ./.github/actions/setup-bun
             - uses: ./.github/actions/setup-rust
               id: rust
               with:
                   components: clippy
                   save: "false"
                   target-paths: apps/shell/dist/rune/release
-            - name: macOS update installer, signing entitlements, headless window ordering, the window as its own app and surface drawing
-              run: bun run test:once scripts/profile-entitlements.test.ts scripts/pack-rune.test.ts apps/shell/src/macos/Updater.test.ts apps/shell/scripts/headless.test.ts apps/shell/src/macos/own-app.test.ts apps/shell/src/rune/HostCommands.test.ts
+            - name: macOS update installer, signing entitlements, headless window ordering, starting from another worktree's build, the window as its own app and surface drawing
+              run: bun run test:once scripts/profile-entitlements.test.ts scripts/pack-rune.test.ts apps/shell/src/macos/Updater.test.ts apps/shell/scripts/headless.test.ts apps/shell/scripts/seed-build.test.ts apps/shell/src/macos/own-app.test.ts apps/shell/src/rune/HostCommands.test.ts
             - name: Build Rune
               id: build
               working-directory: apps/shell
@@ -100,24 +144,6 @@ jobs:
               run: bun apps/ui/src/rune/gestures.ts
             - name: Widgets
               run: bun apps/ui/src/rune/widgets.play.ts
-            - name: Extension fixtures (no Store downloads)
-              run: bun run lab:extensions --test-only
-            # Runs whenever the host built, whatever the checks before it gave: the Release workflow packs a
-            # commit without smoking it again when this step passed on it.
-            - name: Smoke
-              if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-              env:
-                  BARK_RUNE_INPUT: offscreen
-              run: bun run dev --smoke
-            # Random steps on the real host, offscreen, for a minute (docs/fuzzing.md), with fixed seeds: in
-            # WebKit, and in Chromium without popups, until a CEF built with early-rfh-swap-runtime-features.patch's fix for a
-            # window opened before a tab's first page comes is released (cef-build.json). The nightly Fuzz
-            # workflow takes new seeds in both engines.
-            - name: Fuzz the host
-              env:
-                  BARK_RUNE_INPUT: offscreen
-                  BARK_SMOKE_ENGINES: webkit
-              run: bun run dev --fuzz --seed 713966262 --minutes 1
             # The seeds that once found the tab in front undrawn: each a shortcut or a close the browser
             # takes after the step, and a site switched to Chromium (docs/fuzzing.md).
             - name: Fuzz the host's tab switches
