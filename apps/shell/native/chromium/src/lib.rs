@@ -334,17 +334,45 @@ fn pump() {
     // A press is said before the work that brings the page's click it begins.
     #[cfg(target_os = "linux")]
     bark_desktop::poll_presses();
-    let start = Instant::now();
-    do_message_loop_work();
-    if start.elapsed() >= SLICE {
-        // CEF stopped for its time, not for want of work, and asks for none of what it left.
-        ASKED.store(true, Ordering::Release);
-    }
+    turn(do_message_loop_work, schedule_pump);
     #[cfg(target_os = "linux")]
     desktop::drain_events();
     PUMPING.with(|pumping| pumping.set(false));
     if AGAIN.with(|again| again.replace(false)) {
         schedule_pump(0);
+    }
+}
+
+/// Does one turn of CEF's `work`, and asks for the next at once when this one ran out of time: CEF then
+/// stopped with work left, asks for none of it, and says nothing of what is posted to it until it is done.
+/// Left to the next beat, a busy main thread worked `SLICE` and then waited up to `PUMP_MS`. The next turn is
+/// asked for, not done here, so the main queue's other work and the window's events come between the two.
+fn turn(work: impl FnOnce(), ask: impl FnOnce(i64)) {
+    let start = Instant::now();
+    work();
+    if start.elapsed() >= SLICE {
+        ask(0);
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+
+    fn asked_after(work: impl FnOnce()) -> Option<i64> {
+        let asked = Cell::new(None);
+        turn(work, |delay| asked.set(Some(delay)));
+        asked.get()
+    }
+
+    #[test]
+    fn a_turn_out_of_time_asks_for_the_next_at_once() {
+        assert_eq!(asked_after(|| std::thread::sleep(SLICE)), Some(0));
+    }
+
+    #[test]
+    fn a_turn_that_did_all_its_work_asks_for_none() {
+        assert_eq!(asked_after(|| ()), None);
     }
 }
 

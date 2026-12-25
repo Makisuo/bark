@@ -179,10 +179,13 @@ finishes (`bark-chromium: security component …`), and Translate's setting as C
 
 Bark does Chromium's main-thread work itself (`pump` in `native/chromium/src/lib.rs`) when CEF asks for it
 (`on_schedule_message_pump_work`). CEF does not ask for all of it: its pump says nothing of a timer it comes
-to in its own turn, or of what it leaves when a turn's 10 ms run out (`browser_message_loop.cc`). So a
-heartbeat does the work too while Chromium has a page. It beats 30 times a second while CEF asks for work
-or runs out of time, and slows to 4 on the Mac while it does neither, so a timer CEF did not mention is at
-most 250 ms late there. A CEF patch that asked for those too would let the heartbeat go.
+to in its own turn, or of what it leaves when a turn's 10 ms run out (`browser_message_loop.cc`).
+
+- **Out of time:** Bark asks for the next turn itself, at once (`turn`). Other work on the main thread comes
+  between the two. An ask for later never takes the place of one for now (`Asks`).
+- **A timer:** a heartbeat does the work too while Chromium has a page. It beats 30 times a second while CEF
+  asks for work or runs out of time, and slows to 4 on the Mac while it does neither, so a timer CEF did not
+  mention is at most 250 ms late there. A CEF patch that asked for those too would let the heartbeat go.
 
 ## Memory
 
