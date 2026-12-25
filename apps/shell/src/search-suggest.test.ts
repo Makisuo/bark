@@ -15,7 +15,10 @@ it("asks the search engine with no trace id, and records no span", async () => {
 	const http = HttpClient.make((request) => {
 		sent.push(...Object.keys(request.headers))
 		return Effect.succeed(
-			HttpClientResponse.fromWeb(request, new Response(JSON.stringify(["dog", ["dog park", "dog bed"]]))),
+			HttpClientResponse.fromWeb(
+				request,
+				new Response(JSON.stringify(["dog", ["dog park", "dog bed"]])),
+			),
 		)
 	})
 	const suggest = Layer.effect(SearchSuggest, SearchSuggest.make).pipe(
