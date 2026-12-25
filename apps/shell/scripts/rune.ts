@@ -17,6 +17,7 @@ import { announce, launchMode } from "./headless.ts"
 import { takeBuildLock, tryBuildLock } from "./build-lock.ts"
 import { otherWorktrees, recordToolchain, seedBuild, toolchain } from "./seed-build.ts"
 import { fuzzEnvironment } from "../src/engine/trial/fuzz-options.ts"
+import { smokeEnvironment } from "../src/engine/trial/smoke-options.ts"
 import shell from "../package.json" with { type: "json" }
 
 const mac = process.platform === "darwin"
@@ -37,6 +38,8 @@ const mode = mac
 	? launchMode(process.argv.slice(2), process.env, process.stdin.isTTY === true)
 	: { headless: false, reason: "not macOS", args: process.argv.slice(2) }
 process.env.BARK_HEADLESS = mode.headless ? "1" : "0"
+// `--only` and `--times`: some of the smoke run's checks (`smoke-options.ts`), a wrong name said before the build.
+Object.assign(process.env, smokeEnvironment(process.argv))
 const buildOnly = process.argv.includes("--build-only")
 if (mac && !buildOnly) console.log(announce(mode))
 mkdirSync("dist/rune", { recursive: true })

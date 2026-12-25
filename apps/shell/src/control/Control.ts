@@ -217,6 +217,21 @@ export const bundleShown = (code: string) =>
 		? `Custom UI code:\n${code}`
 		: `Custom UI code, ${code.length.toLocaleString("en")} characters. The first ${CODE_SHOWN.toLocaleString("en")}:\n${code.slice(0, CODE_SHOWN)}\n…`
 
+/** The most of a script `eval` runs that its question shows. */
+const SCRIPT_SHOWN = 500
+
+/**
+ * What the question about an agent's script says: the page, and the script or its start. That it was cut,
+ * and by how much, comes first, above the address and the script, which the page and the agent choose.
+ */
+const scriptDetail = (url: string, script: string) => {
+	if (script.length <= SCRIPT_SHOWN) return `On ${url}:\n\n${script}`
+	const [shown, all, hidden] = [SCRIPT_SHOWN, script.length, script.length - SCRIPT_SHOWN].map((count) =>
+		count.toLocaleString("en"),
+	)
+	return `Only the first ${shown} of the script's ${all} characters are shown. ${hidden} are not.\n\nOn ${url}:\n\n${script.slice(0, SCRIPT_SHOWN)}…`
+}
+
 /** What an agent's boost would do, all of it, for the question asked before it is saved. */
 const boostDetail = (boost: Boost) => {
 	const js = boost.js.trim()
@@ -1240,7 +1255,7 @@ export const serveControl = Effect.gen(function* () {
 				yield* ask(
 					"eval",
 					"Run JavaScript in this page?",
-					`On ${(yield* tabContents(id)).url()}:\n\n${expression.slice(0, 500)}`,
+					scriptDetail((yield* tabContents(id)).url(), expression),
 					false,
 				)
 				return yield* pages.evaluate(id, expression).pipe(

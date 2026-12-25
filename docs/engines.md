@@ -861,6 +861,11 @@ machine. The virtual frame rate controls sampling and does not measure display t
   monitor does for a person's, which a window's own `sendEvent` passes by: a ⇧-click opens Peek, and the
   same click said by the page alone opens nothing. On screen, a run that is stopped or times out ends
   the trial, failed, without starting the next engine's.
+- `bun run dev --smoke --only checkUndo,checkPages` makes those checks alone, on the engines that have them,
+  and `--times 5` does so in five runs, to work on a check or see how often it fails. The names are in
+  [`trial/smoke-options.ts`](../apps/shell/src/engine/trial/smoke-options.ts); `window` is the walk through
+  the shell's own parts. The intro is skipped, and the invariants are still checked. It is not the whole
+  smoke run, says so when it ends, and does not stand in for one before a change is sent.
 - `BARK_RUNE_MOTION_RUNS=4 bun run dev --smoke` alternates keyboard skips and full playback
   on a temporary profile, with a pointer skip during each onboarding replay. It also measures
   the overlay, popovers, Little Arc and mod surfaces. The report separates
