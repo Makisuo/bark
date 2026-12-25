@@ -63,10 +63,11 @@ public func chromiumPicture(_ id: Int, _ taken: Bool) {
 @_cdecl("bark_chromium_driven")
 public func chromiumDriven(_ id: Int, _ value: Bool) { chromiumViews[id]?.driven = value }
 
-/// Keeps a container made elsewhere in the module (a popup's, `Popups.swift`) under `id`, as a page's is:
-/// its dialogs are sheets over its window.
+/// Keeps a page's container, or a popup's (`Popups.swift`), under `id`: its dialogs are sheets over its window.
 func chromiumAdopt(_ id: Int, _ view: ChromiumView) {
+  // What the page asked while Bark was hidden is shown once Bark is back.
   view.returned = { chromiumDialogs[id]?.advance() }
+  view.refocus = { [weak view] in if let view { _ = focusPage(view) } }
   chromiumViews[id] = view
 }
 
@@ -344,9 +345,7 @@ private func chromiumPage(_ cmd: Object, line: Data? = nil) {
   if op == "create" {
     let view = ChromiumView()
     view.wantsLayer = true
-    // What the page asked while Bark was hidden is shown once Bark is back.
-    view.returned = { chromiumDialogs[id]?.advance() }
-    chromiumViews[id] = view
+    chromiumAdopt(id, view)
     // Rust holds the container until Chromium is done with it (`bark_chromium_release`).
     forward(Unmanaged.passRetained(view).toOpaque())
     return

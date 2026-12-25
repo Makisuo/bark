@@ -12,9 +12,12 @@ final class ChromiumView: NSView {
   var driven = false { didSet { settle() } }
   /// Called when Bark is back and the page shows again.
   var returned: () -> Void = {}
+  /// Gives the page the keyboard (`focusPage`).
+  var refocus: () -> Void = {}
   /// Whether Bark is hidden.
   private var away = NSApplication.shared.isHidden
-  /// The view inside that had the keyboard as Bark was hidden: AppKit takes it from a hidden view.
+  /// Whether a view inside had the keyboard as Bark was hidden, and which: AppKit takes it from a hidden view.
+  private var hadKeyboard = false
   private weak var keyboard: NSView?
 
   /// The page's size when the picture being taken of it was asked for (`chromiumPicture`).
@@ -28,25 +31,34 @@ final class ChromiumView: NSView {
     // Before the window is back, so the page is already there in it.
     center.addObserver(
       self, selector: #selector(comeBack), name: NSApplication.willUnhideNotification, object: nil)
+    // For a page made after that, while the app still counted as hidden.
+    center.addObserver(
+      self, selector: #selector(comeBack), name: NSApplication.didUnhideNotification, object: nil)
     settle()
   }
   required init?(coder: NSCoder) { nil }
 
   @objc private func leave() {
-    if let focused = window?.firstResponder as? NSView, focused.isDescendant(of: self) { keyboard = focused }
+    if let focused = window?.firstResponder as? NSView, focused.isDescendant(of: self) {
+      hadKeyboard = true
+      keyboard = focused
+    }
     away = true
     settle()
   }
 
   @objc private func comeBack() {
+    guard away else { return }
     away = false
     settle()
-    let focused = keyboard
+    let (had, focused) = (hadKeyboard, keyboard)
+    hadKeyboard = false
     keyboard = nil
     guard !isHidden else { return }
-    // Never from what took the keyboard meanwhile, and only while the page still has the view.
-    if let focused, let window, window.firstResponder === window, focused.isDescendant(of: self) {
-      window.makeFirstResponder(focused)
+    // Never from what took the keyboard meanwhile.
+    if had, let window, window.firstResponder === window {
+      // Chromium draws the page in another view once it went to another site.
+      if let focused, focused.isDescendant(of: self) { window.makeFirstResponder(focused) } else { refocus() }
     }
     returned()
   }
