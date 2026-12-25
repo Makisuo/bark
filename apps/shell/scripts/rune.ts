@@ -14,8 +14,10 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { renderDockIcons } from "./dock-icons.ts"
 import { announce, launchMode } from "./headless.ts"
-import { takeBuildLock } from "./build-lock.ts"
+import { takeBuildLock, tryBuildLock } from "./build-lock.ts"
+import { otherWorktrees, recordToolchain, seedBuild, toolchain } from "./seed-build.ts"
 import { fuzzEnvironment } from "../src/engine/trial/fuzz-options.ts"
+import { smokeEnvironment } from "../src/engine/trial/smoke-options.ts"
 import shell from "../package.json" with { type: "json" }
 
 const mac = process.platform === "darwin"
@@ -36,6 +38,8 @@ const mode = mac
 	? launchMode(process.argv.slice(2), process.env, process.stdin.isTTY === true)
 	: { headless: false, reason: "not macOS", args: process.argv.slice(2) }
 process.env.BARK_HEADLESS = mode.headless ? "1" : "0"
+// `--only` and `--times`: some of the smoke run's checks (`smoke-options.ts`), a wrong name said before the build.
+Object.assign(process.env, smokeEnvironment(process.argv))
 const buildOnly = process.argv.includes("--build-only")
 if (mac && !buildOnly) console.log(announce(mode))
 mkdirSync("dist/rune", { recursive: true })
@@ -94,6 +98,16 @@ if (windows) {
  */
 const MINIMUM_MACOS = "13.0"
 if (mac) process.env.MACOSX_DEPLOYMENT_TARGET ??= MINIMUM_MACOS
+if (mac) {
+	const root = resolve("../..")
+	const current = toolchain(process.env)
+	recordToolchain(root, current)
+	// A checkout with no build yet starts from another worktree's (`seed-build.ts`). A build that ships, or a
+	// runner's, compiles everything itself.
+	if (!process.argv.includes("--ship") && !process.env.CI && process.env.BARK_SEED_BUILD !== "0")
+		for (const { path, from } of seedBuild(root, otherWorktrees(root), current, tryBuildLock))
+			console.log(`Cloned ${path} from ${from}`)
+}
 // Bark for Mac is for Apple Silicon only, and is built on it.
 if (mac && process.arch !== "arm64") throw new Error("Bark for Mac builds on Apple Silicon only")
 const time = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0

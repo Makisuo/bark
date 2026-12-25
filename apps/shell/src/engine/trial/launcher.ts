@@ -28,6 +28,7 @@ import type { Readable } from "node:stream"
 import { serveCheck } from "./check.ts"
 import { writeElectronFixture } from "./electron-fixture.ts"
 import { writeExtensionFixture } from "./extension-fixture.ts"
+import { enginesFor, smokeOptions } from "./smoke-options.ts"
 import {
 	activationsIn,
 	type Budgets,
@@ -55,9 +56,16 @@ if (missing.length > 0)
 		`This build of Bark has no ${missing.join(" or ")}: it has ${built.join(" and ")}` +
 			" (BARK_CHROMIUM=0 leaves Chromium out)",
 	)
-const engines = built.filter((engine) => asked === undefined || asked.includes(engine))
+/** Some of the checks alone (`--only`), on the engines that have them. */
+const some = smokeOptions(process.env)
+const wanted = built.filter((engine) => asked === undefined || asked.includes(engine))
+const engines = some === undefined ? wanted : enginesFor(wanted, some)
 if (engines.length === 0)
-	throw new Error("No engine to run: BARK_SMOKE_ENGINES is " + process.env.BARK_SMOKE_ENGINES)
+	throw new Error(
+		"No engine to run: BARK_SMOKE_ENGINES is " +
+			process.env.BARK_SMOKE_ENGINES +
+			(some === undefined ? "" : ", and --only " + [...some.only].join(",")),
+	)
 /** How the run's input reaches Rune: replayed offscreen unless `BARK_RUNE_INPUT=appkit`. */
 const input = process.env.BARK_RUNE_INPUT === "appkit" ? "appkit" : "offscreen"
 const children = new Set<ReturnType<typeof spawn>>()
@@ -134,7 +142,12 @@ const crashReportsSince = (since: number, root: number | undefined, seen: Iterab
 }
 
 /** The scenario invariants' budgets (`invariants.ts`), `BARK_TRIAL_*` in the environment. */
-const budgets: Budgets = readBudgets(process.env)
+const budgets: Budgets = (() => {
+	const read = readBudgets(process.env)
+	// A check's last helpers have the rest of a whole run to go in. One made alone waits for them, such as
+	// the process WebKit keeps a while for a Service Worker: no longer than they take.
+	return some === undefined ? read : { ...read, helpersSettleMs: Math.max(read.helpersSettleMs, 30_000) }
+})()
 
 /**
  * Lines with `error` in them that say nothing is wrong, each with why. Chromium logs these itself on every
@@ -446,18 +459,26 @@ const run = async (engine: Engine) => {
 /** A fuzz run's minutes (`fuzz.ts`), on top of the first launch each engine's run makes. */
 const fuzzMinutes = Number(process.env.BARK_FUZZ_MINUTES ?? 0) || 0
 const fuzzing = process.env.BARK_FUZZ_SEED !== undefined
+/** How many runs each engine makes (`--times`), each a Bark of its own: a check may not start where it ended. */
+const times = some?.times ?? 1
 // Each engine runs every check in about a minute here and up to three on a release runner, slower than the PR's.
-const limit = (150_000 + fuzzMinutes * 60_000 + budgets.helpersSettleMs + budgets.quitMs) * engines.length
+const limit =
+	(150_000 + fuzzMinutes * 60_000 + budgets.helpersSettleMs + budgets.quitMs) * engines.length * times
 setTimeout(() => {
 	console.error("Engine trial timed out")
 	stop()
 }, limit).unref()
 
 const passed: Array<boolean> = []
-for (const engine of engines) {
+for (const engine of Array.from({ length: times }, () => engines).flat()) {
 	// A run stopped or timed out ends the trial: the next engine's run is not started.
 	if (stopping) break
 	passed.push(await run(engine))
 }
-if (stopping || passed.length < engines.length || passed.includes(false)) process.exitCode = 1
-else console.log("Smoke passed in", engines.join(" and "))
+if (stopping || passed.length < engines.length * times || passed.includes(false)) process.exitCode = 1
+if (some !== undefined)
+	console.log(
+		`Only ${[...some.only].join(", ")} in ${engines.join(" and ")}: ` +
+			`${passed.filter(Boolean).length} of ${engines.length * times} runs passed (not the whole smoke run)`,
+	)
+else if (process.exitCode !== 1) console.log("Smoke passed in", engines.join(" and "))
