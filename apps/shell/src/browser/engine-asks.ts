@@ -1,8 +1,8 @@
 /**
- * With both engines in the window, a Chromium tab whose protected media failed (Widevine) is asked whether
- * to open its page in WebKit (`EnginePrompt`), and goes on there from where its media was. What it was asked,
- * what was answered Not now, which tabs the person kept in Chromium and where media is to go on from are
- * this module's own.
+ * With both engines in the window, a Chromium tab whose page leads to a service that plays in WebKit goes
+ * on there, and one whose protected media failed (Widevine) is asked whether to open its page in WebKit
+ * (`EnginePrompt`), and goes on there from where its media was. What it was asked, what was answered Not
+ * now, which tabs the person kept in Chromium and where media is to go on from are this module's own.
  */
 import {
 	type EnginePrompt,
@@ -14,7 +14,15 @@ import {
 import { Match } from "effect"
 import { shownIdsOf } from "@bark/browser-state"
 import { type OpenTab, type Profile, urlOf } from "../browser-model.ts"
-import { alwaysInWebKit, alwaysSiteOf, askedSiteOf, frameSiteOf, widevineOffer } from "../site-engines.ts"
+import {
+	alwaysInWebKit,
+	alwaysSiteOf,
+	askedSiteOf,
+	frameSiteOf,
+	isSignInStep,
+	leadsToWebKit,
+	widevineOffer,
+} from "../site-engines.ts"
 
 /** A question whether to open a tab's page in WebKit (`EnginePrompt`), for the site it was asked for. */
 interface EngineAsk {
@@ -33,6 +41,8 @@ export interface EngineAsksOptions {
 	readonly shownTab: () => OpenTab | undefined
 	/** Whether the tab is closing, its page asked to go. */
 	readonly closing: (id: TabId) => boolean
+	/** Whether an agent drives the tab, or the tab that opened it. */
+	readonly driven: (open: OpenTab) => boolean
 	readonly now: () => number
 	/** Opens the tab's page again in the other engine at `url`; `swapped` runs once it is (`switchPage`). */
 	readonly switchPage: (open: OpenTab, url: string, swapped?: () => void) => void
@@ -49,6 +59,7 @@ export const makeEngineAsks = ({
 	profile,
 	shownTab,
 	closing,
+	driven,
 	now,
 	switchPage,
 	syncPrompt,
@@ -72,6 +83,28 @@ export const makeEngineAsks = ({
 	 * WebKit to go on from. It goes as the tab goes to another page, stays in Chromium, or closes.
 	 */
 	const resumeAt = new Map<TabId, { readonly url: string; readonly position: number }>()
+	/** The tabs signing in or up in Chromium at a service that plays in WebKit, which go there after it. */
+	const signingIn = new WeakSet<OpenTab>()
+	/**
+	 * Takes a Chromium tab whose page went to a service that plays in WebKit by itself (`leadsToWebKit`) on
+	 * to WebKit, which loads the page anew. A tab the person put in Chromium stays, as does one an agent
+	 * drives, whose page would go from under it.
+	 */
+	const followToWebKit = (open: OpenTab, url: string) => {
+		signingIn.delete(open)
+		if (!supportsHandoff || open.engine !== "Chromium" || keptOnSite(open) || driven(open)) return
+		const leads = (to: string) => leadsToWebKit(open.profile.siteEngines.choices, to)
+		if (!leads(url)) return
+		if (isSignInStep(url)) return void signingIn.add(open)
+		const page = open.contents
+		// Out of the page's own event: its page closes once the event is done with it.
+		setImmediate(() => {
+			if (tabs.get(open.id) !== open || open.contents !== page || closing(open.id)) return
+			// The page may have rewritten its address, or gone on, since.
+			const at = urlOf(open)
+			if (leads(at) && !isSignInStep(at)) switchPage(open, at)
+		})
+	}
 	/** Whether the tab is still on the site its question is about, in Chromium. */
 	const askStands = (open: OpenTab, ask: EngineAsk) =>
 		open.engine === "Chromium" && alwaysSiteOf(urlOf(open)) === ask.site
@@ -178,9 +211,19 @@ export const makeEngineAsks = ({
 			if (destination !== "Chromium") keptInChromium.delete(open)
 			else keptInChromium.set(open, askedSiteOf(url))
 		},
-		/** The tab's page went to `url`: media to go on with is for the page it was playing on. */
-		navigated: (id: TabId, url: string) => {
-			if (resumeAt.get(id)?.url !== url) resumeAt.delete(id)
+		/**
+		 * The tab's page went to a new document at `url`: media to go on with is for the page it was playing
+		 * on, and a service that plays in WebKit takes the tab there. What a form's POST was answered with
+		 * (`post`) stays, as its address alone does not load it again.
+		 */
+		navigated: (open: OpenTab, url: string, post: boolean) => {
+			if (resumeAt.get(open.id)?.url !== url) resumeAt.delete(open.id)
+			if (post) signingIn.delete(open)
+			else followToWebKit(open, url)
+		},
+		/** The tab's page moved to `url` within its document, as a sign-in that ends without another does. */
+		navigatedInPage: (open: OpenTab, url: string) => {
+			if (signingIn.has(open)) followToWebKit(open, url)
 		},
 		/** The tab's page stays in Chromium (it asked to stay as it switched): its media goes on there. */
 		stayed: (id: TabId) => resumeAt.delete(id),

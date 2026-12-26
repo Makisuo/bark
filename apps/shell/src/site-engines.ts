@@ -124,6 +124,9 @@ const webPartsOf = (url: string) => {
 	return { host: hostname.toLowerCase().replace(/\.$/, ""), path: pathname.toLowerCase() }
 }
 
+/** The language Amazon puts before a path: `/-/en/gp/video` is `/gp/video` read in English. */
+const AMAZON_LANGUAGE = /^\/-\/[a-z]{2}(?:[_-][a-z]{2})?(?=\/)/
+
 const underHost = (host: string, site: string) => host === site || host.endsWith(`.${site}`)
 const underPath = (path: string, rule: string) => path === rule || path.startsWith(`${rule}/`)
 
@@ -131,11 +134,13 @@ const underPath = (path: string, rule: string) => path === rule || path.startsWi
 const drmRuleOf = (url: string) => {
 	const parts = webPartsOf(url)
 	if (parts === undefined) return undefined
+	// Only Amazon's rules have a path.
+	const path = parts.path.replace(AMAZON_LANGUAGE, "")
 	return DRM_SITES.find((rule) => {
 		const slash = rule.indexOf("/")
 		return slash === -1
 			? underHost(parts.host, rule)
-			: underHost(parts.host, rule.slice(0, slash)) && underPath(parts.path, rule.slice(slash))
+			: underHost(parts.host, rule.slice(0, slash)) && underPath(path, rule.slice(slash))
 	})
 }
 
@@ -193,6 +198,26 @@ export const engineOf = (
 	const wanted =
 		choiceOf(choices, url) ?? (available[0] === "Chromium" ? defaultEngineOf(url) : available[0])
 	return available.includes(wanted) ? wanted : available[0]
+}
+
+/** A path's part, or a host's first label, that names a step of signing in or up. */
+const SIGN_IN_STEP =
+	/^(?:sign-?(?:in|up)|log-?(?:in|on)|register|registration|auth|authorize|oauth2?|sso|callback)$/
+
+/**
+ * Whether a Chromium page that went to the address by itself (a link, a redirect) belongs in WebKit: a
+ * listed service's, unless the person keeps that service in Chromium. A site chosen for WebKit by hand moves
+ * nothing here: it may be one other sites sign in through, and a sign-in has to finish where it started.
+ */
+export const leadsToWebKit = (choices: SiteEngineChoices, url: string) =>
+	drmRuleOf(url) !== undefined && engineOf(choices, url, bothEngines) === "WebKit"
+
+/** Whether the address is a step of signing in or up (`/gp/video/signup`, `auth.max.com`), by its words. */
+export const isSignInStep = (url: string) => {
+	const parts = webPartsOf(url)
+	if (parts === undefined) return false
+	const [first = ""] = parts.host.split(".")
+	return [first, ...parts.path.split("/")].some((part) => SIGN_IN_STEP.test(part))
 }
 
 /**

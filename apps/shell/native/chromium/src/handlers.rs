@@ -162,6 +162,13 @@ pub(crate) fn stepped(id: i64, browser: &Browser, moved: bool) -> Value {
     .unwrap_or_else(|| json!({}))
 }
 
+/// Whether the page's document answered a POST, which its address alone does not load again. One a POST
+/// was redirected to was got by its address.
+fn answers_post(browser: &Browser) -> bool {
+    let entry = browser.host().and_then(|host| host.visible_navigation_entry());
+    entry.is_some_and(|entry| entry.has_post_data() == 1)
+}
+
 wrap_load_handler! {
     pub(crate) struct BarkLoad;
 
@@ -261,6 +268,7 @@ wrap_load_handler! {
             }
             discard_session_script(id);
             event["url"] = url.into();
+            event["post"] = answers_post(&browser).into();
             emit("Commit", id, event);
             emit("Favicon", id, json!({ "icon": "" }));
             sound::reset(id);

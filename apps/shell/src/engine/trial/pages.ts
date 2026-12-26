@@ -1,6 +1,6 @@
 import { inflateSync } from "node:zlib"
 import { Clock, type Duration, Effect, Fiber, Option, Schedule } from "effect"
-import { Engine, forEachEvent, type Page } from "@bark/engine"
+import { Engine, forEachEvent, type Page, PageEvent } from "@bark/engine"
 import {
 	type AddressBarPlace,
 	CONTENT_INSET,
@@ -20,6 +20,7 @@ import {
 	CHECK_LINK,
 	CHECK_SIGN_IN,
 	CHECK_SLOW,
+	CHECK_UPLOAD,
 	CHECK_WIDEVINE,
 } from "./check.ts"
 import { cookiesShownAt } from "./cookie-page.ts"
@@ -819,6 +820,38 @@ export const checkPages = Effect.fn("Trial.checkPages")(function* (
 	yield* until("the entry the page added", walked(new URL("/pushed", address).href, true, false))
 	yield* walker.run("history.back();true")
 	yield* until("the tab to follow Back within the document", walked(onward, true, true))
+	if (heading === "Chromium") {
+		// A form's answer is told from a page its address loads (`Commit`'s `post`): the shell loads the second
+		// again in WebKit where its site plays there, and never the first (`engine-asks.ts`).
+		const posts = new Map<string, boolean>()
+		const listening = yield* Effect.forkChild(
+			forEachEvent(
+				walker.events,
+				(event) =>
+					Effect.sync(() => {
+						if (PageEvent.$is("Navigated")(event)) posts.set(event.url, event.post === true)
+					}),
+				"The posting page's event",
+			),
+			{ startImmediately: true },
+		)
+		const answer = new URL(CHECK_UPLOAD, address).href
+		const got = new URL(CHECK_COOKIES.show, address).href
+		const redirect = new URL(CHECK_COOKIES.redirect, address)
+		redirect.searchParams.set("to", got)
+		const post = (to: string) =>
+			walker.run(
+				`(()=>{const f=document.createElement("form");f.method="post";f.action=${JSON.stringify(to)};document.body.appendChild(f);f.submit();return true})()`,
+			)
+		yield* post(answer)
+		yield* until("the form's answer", () => posts.has(answer) && !walker.isLoading())
+		yield* post(redirect.href)
+		yield* until("the page a form's answer led to", () => posts.has(got) && !walker.isLoading())
+		yield* Fiber.interrupt(listening)
+		if (posts.get(answer) !== true || posts.get(got) !== false)
+			return yield* Effect.die("A form's answer was not told: " + JSON.stringify([...posts]))
+		console.log("A form's answer was told from the page it led to")
+	}
 	browser.run(ShellCommand.cases.CloseTab.make({ id: walking }))
 	yield* settled
 	console.log("A page's own Back, Forward and pushState kept its tab's Back and Forward right")

@@ -546,7 +546,13 @@ export const makeView = (
 				resize()
 				// Where the page went itself (a link, a redirect) is only known now.
 				darken(url)
-				bus.emit(PageEvent.Navigated({ url, traversal: event.entry === "Move" }))
+				bus.emit(
+					PageEvent.Navigated({
+						url,
+						traversal: event.entry === "Move",
+						post: event.post === true,
+					}),
+				)
 			},
 			InPage: (event) => {
 				if (!url) return

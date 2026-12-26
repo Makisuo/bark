@@ -157,9 +157,10 @@ export type PageEvent = Data.TaggedEnum<{
 	TitleChanged: { readonly title: string; readonly explicit: boolean }
 	/**
 	 * The main frame went to a new document at `url`. `traversal`: by moving along its history (Back or
-	 * Forward, a swipe), where the host can say.
+	 * Forward, a swipe), where the host can say. `post`: the document answered a form's POST, which its
+	 * address alone does not load again, where the host can say.
 	 */
-	Navigated: { readonly url: string; readonly traversal?: boolean }
+	Navigated: { readonly url: string; readonly traversal?: boolean; readonly post?: boolean }
 	/** A frame moved within its document (a fragment, `pushState`, `replaceState`). */
 	NavigatedInPage: { readonly url: string; readonly mainFrame: boolean; readonly replace?: boolean }
 	StartedNavigation: { readonly mainFrame: boolean; readonly sameDocument: boolean }
