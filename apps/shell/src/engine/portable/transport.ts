@@ -480,8 +480,17 @@ export const Event = Schema.TaggedUnion({
 		domain: Schema.optional(Schema.String),
 	},
 	Start: { id },
-	/** `pid` is the process the page now renders in, where the host can say (`Page.processId`). */
-	Commit: { id, url: Schema.String, pid: Schema.optional(Schema.Int), ...step },
+	/**
+	 * `pid` is the process the page now renders in, where the host can say (`Page.processId`). `post`: the
+	 * document answered a POST, which only Chromium's host says.
+	 */
+	Commit: {
+		id,
+		url: Schema.String,
+		pid: Schema.optional(Schema.Int),
+		post: Schema.optional(Schema.Boolean),
+		...step,
+	},
 	/** The page moved within its document: a fragment, `pushState`, `replaceState`, or Back to one of those. */
 	InPage: { id, url: Schema.String, ...step },
 	Title: { id, title: Schema.String },

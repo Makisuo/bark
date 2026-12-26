@@ -25,7 +25,7 @@ chromium	LifeSpanHandler.on_before_dev_tools_popup	trial checkPages	hidden	Devel
 chromium	LifeSpanHandler.on_before_popup	smoke "Popup was a window that kept its opener, told it, and closed from script"; trial checkPages	hidden	window.open and target=_blank: a popup window or a tab (⌘-click needs a visible window)
 chromium	LifeSpanHandler.on_before_popup_aborted	gap: no check has Chromium give up a popup it was making	-	a popup that never came
 chromium	LoadHandler.on_load_error	unit apps/ui/src/page-problem.test.ts::names the errors people meet most in their own words, with Chromium's name for them	unit	a page that failed to load: Bark's problem page
-chromium	LoadHandler.on_load_start	trial checkPages	hidden	a load starting, and where it came from (Back, Forward, a new entry)
+chromium	LoadHandler.on_load_start	trial checkPages	hidden	a load starting, where it came from (Back, Forward, a new entry), and whether it answered a form's POST
 chromium	LoadHandler.on_loading_state_change	trial checkPages; trial checkCookieSync	hidden	a page loading and done, and whether it can go Back and Forward
 chromium	PermissionHandler.on_dismiss_permission_prompt	gap: no check has a page leave while Bark asks about it	-	a permission question dropped by Chromium
 chromium	PermissionHandler.on_request_media_access_permission	trial checkPermissionPrompts; unit apps/shell/src/engine/portable/platform.test.ts::asks before a page uses the camera and the microphone, and answers the host as the person did	hidden	getUserMedia: the camera and the microphone, asked in Bark's prompt (a Mac with no camera, as CI's runner, is refused before anything asks, and the trial says so)

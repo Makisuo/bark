@@ -98,10 +98,21 @@ choose their DRM by browser. The rules are in [`site-engines.ts`](../apps/shell/
   platforms. A host covers its subdomains, and a path is matched without regard to case. They are the players, not whole domains: other sites sign in with Spotify, Tidal and Deezer
   through `accounts.spotify.com`, `login.tidal.com` and `connect.deezer.com`, and a sign-in has to finish in
   the engine it started in. Amazon has path rules: Prime Video at `amazon.<store>/gp/video` and Amazon Music
-  at `music.amazon.<store>`, for Amazon's twelve stores that serve them there; Amazon's shop and its sign-in
-  stay in Chromium. A choice is kept under the entry the page falls under (`max.com` for `play.max.com`,
-  `amazon.com/gp/video` for Prime Video, so the shop is left alone), and otherwise under the site's host,
-  where it holds for the host's subdomains too.
+  at `music.amazon.<store>`, for Amazon's twelve stores that serve them there, with or without the language
+  Amazon puts before a path (`/-/en/gp/video`); Amazon's shop and its sign-in stay in Chromium. A choice is
+  kept under the entry the page falls under (`max.com` for `play.max.com`, `amazon.com/gp/video` for Prime
+  Video, so the shop is left alone), and otherwise under the site's host, where it holds for the host's
+  subdomains too.
+- **A link or a redirect to a listed service** takes a Chromium tab to WebKit too (`navigated` in
+  [`engine-asks.ts`](../apps/shell/src/browser/engine-asks.ts)): once the page is at the service's address,
+  WebKit loads it anew in the tab's place, with the site's cookies and the tab's Back. What a form's POST was
+  answered with stays in Chromium, since its address alone does not load it again (`post` on the host's
+  `Commit`), and so does a step of signing in or up, known by its address (`/gp/video/signup`,
+  `/login`, `auth.max.com`: `isSignInStep`), which finishes where it started; the next page of the service
+  goes to WebKit. A tab the person put in Chromium stays while on that site, as does a service they keep
+  there, and a tab an agent drives, whose page would go from under it. Only listed services move a tab: a
+  site the person chose for WebKit may be one other sites sign in through. A tab in WebKit stays in WebKit,
+  wherever its links lead. A page in a Peek or a Little Arc stays in the engine it opened in.
 - **A site whose Widevine fails** is offered WebKit. Every frame of a Chromium page runs a script before
   the page's own ([`widevine-page.ts`](../apps/shell/src/engine/chromium/widevine-page.ts), installed with
   the media player's), which wraps the page's Encrypted Media Extensions and tells only of the content
@@ -160,8 +171,8 @@ choose their DRM by browser. The rules are in [`site-engines.ts`](../apps/shell/
   opens their page again (woken, or an address typed). The choice is the profile's: another profile still
   asks, and the Private profile keeps nothing, so it offers This Time only. So does a mixed site (below),
   and a page of a site that already opens in WebKit but is in Chromium (a tab open before its site was
-  kept there, or a link or a server's redirect that took it there: Bark does not yet stop a Chromium page's
-  own navigation to a WebKit site), whose rule stays as it was. A tab that closes before it is
+  kept there, or a link or a server's redirect to a site the person chose for WebKit, which moves no tab),
+  whose rule stays as it was. A tab that closes before it is
   answered, or a page that keeps itself with "Leave this site?", moves nothing. The default profile's
   choices start from the file Bark kept for every profile before (`site-engines.json` in its data folder),
   which is read and no longer written.
@@ -182,7 +193,8 @@ failure counts for its page.
 
 Tested by the rules' table tests (`site-engines.test.ts`), the script on a stand-in of the Encrypted Media
 Extensions (`widevine-page.test.ts`), Play tests of the question, its answers, the profiles, a tab in the
-background or under an overlay, and a word from another site (`WidevineHandoff.play.test.ts`), and the
+background or under an overlay, and a word from another site (`WidevineHandoff.play.test.ts`), Play tests of
+links that lead to a listed service (`StreamingLinks.play.test.ts`), and the
 smoke run (`checkWidevineHandoff`, with Bun 1.5 or later as `bun run dev` needs), whose check site has a
 Clear Key player (`CHECK_WIDEVINE` in [`check.ts`](../apps/shell/src/engine/trial/check.ts)) that the run
 watches as Widevine (`BARK_WIDEVINE_KEY_SYSTEMS=org.w3.clearkey`, read only in the smoke run): a player that

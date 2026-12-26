@@ -67,6 +67,14 @@ describe("Site engines", () => {
 		["https://www.amazon.com/ap/signin?openid.return_to=x", "Chromium"],
 		["https://www.amazon.dk/gp/video", "Chromium"],
 		["https://www.amazon.com/GP/Video/detail/B0X", "WebKit"],
+		// Amazon puts the language it is read in before the path.
+		["https://www.amazon.de/-/en/gp/video/storefront?ref_=nav_cs_prime_video", "WebKit"],
+		["https://www.amazon.de/-/en/gp/video/detail/B0X", "WebKit"],
+		["https://www.amazon.com/-/zh_TW/gp/video", "WebKit"],
+		["https://www.amazon.de/-/en/dp/B0X", "Chromium"],
+		["https://www.amazon.de/-/en/gp/videogames", "Chromium"],
+		["https://www.amazon.de/-/en", "Chromium"],
+		["https://www.amazon.de/shop/-/en/gp/video", "Chromium"],
 	] as const)("opens Amazon's %s in %s by its path", (url, engine) => {
 		expect(defaultEngineOf(url)).toBe(engine)
 	})
@@ -74,7 +82,9 @@ describe("Site engines", () => {
 	it("keeps a choice for Prime Video apart from Amazon's shop", () => {
 		expect(siteOf("https://www.amazon.com/gp/video/detail/1")).toBe("amazon.com/gp/video")
 		expect(siteOf("https://www.amazon.com/dp/B0X")).toBe("amazon.com")
+		expect(siteOf("https://www.amazon.com/-/es/gp/video/detail/1")).toBe("amazon.com/gp/video")
 		const chromium = toggled(new Map(), "https://www.amazon.com/gp/video/detail/1")
+		expect(engineOf(chromium, "https://www.amazon.com/-/es/gp/video", bothEngines)).toBe("Chromium")
 		expect(engineOf(chromium, "https://www.amazon.com/gp/video", bothEngines)).toBe("Chromium")
 		expect(engineOf(chromium, "https://www.amazon.co.uk/gp/video", bothEngines)).toBe("WebKit")
 		const shop = toggled(new Map(), "https://www.amazon.com/dp/B0X")

@@ -468,6 +468,7 @@ export class PageLifecycle extends Context.Service<PageLifecycle>()("bark/browse
 			profile: current,
 			shownTab,
 			closing: (id) => closing.isUnloading(id),
+			driven: ({ contents }) => contents !== null && drivenOrOpenedByDriven(contents),
 			now: () => clock.currentTimeMillisUnsafe(),
 			switchPage: (open, url, swapped) => switchPage(open, url, "WebKit", swapped),
 			syncPrompt: () => hooks.syncPrompt(),
@@ -828,7 +829,7 @@ export class PageLifecycle extends Context.Service<PageLifecycle>()("bark/browse
 								hooks.describePage(open, { url: contents.url(), title, favicon: null })
 							publish()
 						}),
-					Navigated: ({ url, traversal }) =>
+					Navigated: ({ url, traversal, post }) =>
 						Effect.gen(function* () {
 							setProblem(open, null)
 							if (open.waking !== null)
@@ -839,9 +840,11 @@ export class PageLifecycle extends Context.Service<PageLifecycle>()("bark/browse
 									),
 								)
 							if (traversal === true) hooks.linkRoutingStopWatching(open)
-							if (!hooks.linkRoutingRouteRedirect(open, url))
+							// A tab on its way to another profile opens there in its site's engine.
+							if (!hooks.linkRoutingRouteRedirect(open, url)) {
 								hooks.remember(open, url, "", false)
-							engineAsks.navigated(open.id, url)
+								engineAsks.navigated(open, url, post === true)
+							}
 							hooks.clearLinkHover(open.id, true)
 							hooks.deleteBlockedCount(open.id)
 							splitView.newDocument(open.id)
@@ -859,6 +862,7 @@ export class PageLifecycle extends Context.Service<PageLifecycle>()("bark/browse
 							const title = contents.title()
 							if (mainFrame)
 								hooks.remember(open, url, title === url ? "" : title, true, replace)
+							if (mainFrame) engineAsks.navigatedInPage(open, url)
 							publish()
 							if (mainFrame) yield* sampleEdgeSoon(open)
 						}),
