@@ -40,6 +40,8 @@ import { noSiteEngines, type SiteEngines } from "./site-engines.ts"
  * and what it remembers of its own (the tab it shows, pinned extensions, site permissions).
  */
 export interface Profile extends SidebarState {
+	/** The tab the main window has selected. Code that knows its window asks `selectedIn` instead. */
+	readonly activeTabId: TabId | null
 	readonly dispatch: (action: BrowserAction) => boolean
 	readonly id: ProfileId
 	/**

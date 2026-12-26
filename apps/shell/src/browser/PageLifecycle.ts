@@ -26,6 +26,7 @@ import {
 	type TabId,
 	type ThemeColor,
 } from "@bark/protocol"
+import { MAIN_WINDOW } from "@bark/browser-state"
 import { Context, Effect, Layer, Match, Option, Stream } from "effect"
 import { join } from "node:path"
 import { historyOf, live, type OpenTab, type Profile, urlOf } from "../browser-model.ts"
@@ -621,7 +622,7 @@ export class PageLifecycle extends Context.Service<PageLifecycle>()("bark/browse
 				if (next === undefined || next === null) return
 				if (!keeps) departing.add(open.id)
 				if (owner === current()) select(next)
-				else owner.dispatch({ _tag: "Select", id: next })
+				else owner.dispatch({ _tag: "Select", window: MAIN_WINDOW, id: next })
 				return
 			}
 			if (keeps) return

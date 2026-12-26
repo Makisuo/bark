@@ -3,7 +3,7 @@
  * `Profile`s, the active profile and last public profile, `themeStore`, `makeProfile`/`startProfile`,
  * `profileLifecycle`, per-profile site-engine persistence, and HTTP cache clearing.
  */
-import { makeBrowserStore, type BrowserAction } from "@bark/browser-state"
+import { MAIN_WINDOW, makeBrowserStore, selectedIn, type BrowserAction } from "@bark/browser-state"
 import type { Placed } from "@bark/browser-state/tabs"
 import {
 	type DeviceRequest,
@@ -63,6 +63,7 @@ import { BrowserRuntime } from "./BrowserRuntime.ts"
 import { makeProfileLifecycle } from "./profile-lifecycle.ts"
 import { makeThemeStore } from "./theme-store.ts"
 import { WindowChrome } from "./WindowChrome.ts"
+import { makeWindowProfiles } from "./window-profiles.ts"
 
 type StoreChanges = Parameters<NonNullable<Parameters<typeof makeBrowserStore>[0]>>[0]
 type PermissionCheck = Parameters<SessionHandlers["checkPermission"]>[0]
@@ -189,17 +190,16 @@ export class ProfileRegistry extends Context.Service<ProfileRegistry>()("bark/br
 		const { window, overlays, toasts, menus, openPalette, notify } = chrome
 
 		const profiles: Array<Profile> = []
-		/** The profile on screen. Set once `boot()` starts the saved profiles. */
-		let active: Profile | undefined
-		const setActive = (next: Profile) => {
-			active = next
-		}
+		/** The profile each window shows. The main window's is set once `boot()` starts the saved ones. */
+		const windowProfiles = makeWindowProfiles<Profile>()
 		/** The last profile on screen that was not the Private one, which `publicProfile` falls back to. */
 		let lastPublic: ProfileId = savedProfiles.active
 		/** Set once saved tabs finish restoring at launch, so startup does not rewrite `favoriteOrder`. */
 		let restored = false
 
+		/** The profile on screen in the main window. */
 		const current = (): Profile => {
+			const active = windowProfiles.shownIn(MAIN_WINDOW)
 			if (active === undefined) throw new Error("ProfileRegistry read before boot")
 			return active
 		}
@@ -259,7 +259,7 @@ export class ProfileRegistry extends Context.Service<ProfileRegistry>()("bark/br
 			overlays.closeIfShowing("History")
 			const shown = overlays.current()
 			if (Overlay.guards.Palette(shown) && shown.mod) overlays.close()
-			setActive(next)
+			windowProfiles.show(MAIN_WINDOW, next)
 			// `themes.json` keeps which theme shows, and the Private profile's is never kept.
 			themeStore.show(next.themeId, !next.private)
 			if (!next.private) lastPublic = next.id
@@ -454,7 +454,8 @@ export class ProfileRegistry extends Context.Service<ProfileRegistry>()("bark/br
 						signIn: (request) => hooks.signIn(request),
 						download: (item) => hooks.download(item, id, isPrivate ? id : null),
 						storageChanged: () => {
-							if (active?.id === id && overlays.current()?._tag === "Settings") publish()
+							if (windowProfiles.isShown(id) && overlays.current()?._tag === "Settings")
+								publish()
 						},
 						extensions: {
 							createTab: (url, isActive, source) => {
@@ -500,7 +501,10 @@ export class ProfileRegistry extends Context.Service<ProfileRegistry>()("bark/br
 					return store.state.pinnedTree
 				},
 				get activeTabId() {
-					return store.state.activeTabId
+					return selectedIn(store.state, MAIN_WINDOW)
+				},
+				get selected() {
+					return store.state.selected
 				},
 				get splits() {
 					return store.state.splits
@@ -671,7 +675,7 @@ export class ProfileRegistry extends Context.Service<ProfileRegistry>()("bark/br
 			const first = profileOf(savedProfiles.active) ?? started[0]?.owner
 			if (first === undefined)
 				return yield* Effect.die("readProfiles always gives at least one profile")
-			setActive(first)
+			windowProfiles.show(MAIN_WINDOW, first)
 			return { started, first }
 		})
 

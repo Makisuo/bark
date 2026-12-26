@@ -3,7 +3,7 @@
  * extension popups, detached Bark mod windows, floating PiP videos, Air Traffic Control link routing, and
  * hovered/modified link clicks.
  */
-import { shownIdsOf } from "@bark/browser-state"
+import { MAIN_WINDOW, shownIdsOf } from "@bark/browser-state"
 import {
 	forEachEvent,
 	type Page,
@@ -383,7 +383,7 @@ export class SecondaryWindows extends Context.Service<SecondaryWindows>()("bark/
 				open !== undefined &&
 				open.problem === null &&
 				open.profile === cur &&
-				shownIdsOf(cur).includes(id)
+				shownIdsOf(cur, MAIN_WINDOW).includes(id)
 			)
 		}
 
@@ -404,7 +404,7 @@ export class SecondaryWindows extends Context.Service<SecondaryWindows>()("bark/
 			if (linkHover === null || !linkHoverShown()) return null
 			const { tab, url, keys } = linkHover
 			const cur = current()
-			const at = shownIdsOf(cur).indexOf(tab)
+			const at = shownIdsOf(cur, MAIN_WINDOW).indexOf(tab)
 			const { width, height } = window.contentSize()
 			const page = views.geometry(width, height).page
 			const split = cur.activeTabId === null ? undefined : splitWith(cur.activeTabId)

@@ -3,7 +3,7 @@
  * `siteDarkMode`, `blockedCounts`, `sitePermissions`, `signIns`, `syncPrompt`, `find`, `mediaControls`,
  * `downloadBucket`, zoom/mute/clear/share/capture, and `siteOf`/`nowPlaying`.
  */
-import { shownIdsOf } from "@bark/browser-state"
+import { MAIN_WINDOW, shownIdsOf } from "@bark/browser-state"
 import type { Page } from "@bark/engine"
 import { Desktop } from "@bark/engine/desktop"
 import {
@@ -247,7 +247,7 @@ export class SiteControls extends Context.Service<SiteControls>()("bark/browser/
 								},
 							]
 				}),
-				shownIdsOf(current()),
+				shownIdsOf(current(), MAIN_WINDOW),
 			)
 			const artwork = (src: string) => (/^https?:\/\//i.test(src) && src.length <= 4096 ? src : null)
 			return playing.map((tab) => nowPlayingOf(tab, artwork))

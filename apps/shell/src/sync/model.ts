@@ -12,6 +12,7 @@ import {
 import { Match, Predicate } from "effect"
 import { randomUUID } from "node:crypto"
 import { type OpenTab, type Profile, urlOf } from "../browser-model.ts"
+import { MAIN_WINDOW } from "@bark/browser-state"
 import type { LayoutPrefs } from "@bark/browser-state/layout-prefs"
 import { folderNode, type PinnedNode, type PinnedTree, tabNode } from "@bark/browser-state/pinned"
 import type { ProfileMeta } from "../profiles.ts"
@@ -236,5 +237,5 @@ export const applySidebar = (
 		delete tab.syncId
 		removed.add(tab.id)
 	}
-	owner.dispatch({ _tag: "SyncPins", tree, removed })
+	owner.dispatch({ _tag: "SyncPins", window: MAIN_WINDOW, tree, removed })
 }
