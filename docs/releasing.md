@@ -20,13 +20,25 @@ The workflow bumps `apps/shell/package.json` and tags the version (a stable rele
 `main`), packs, signs and notarizes the app on a macOS runner, and
 publishes the release with every file only once they are all there:
 
-| File                       | What it is                                                       |
-| -------------------------- | ---------------------------------------------------------------- |
-| `Bark-<version>-arm64.dmg` | the notarized installer                                          |
-| `Bark-mac-arm64.dmg`       | the same, under a name `releases/latest/download/` always serves |
-| `Bark-<version>-arm64.zip` | the notarized app, stapled, which updates download               |
-| `RELEASES.json`            | the update feed                                                  |
-| `SHA256SUMS`               | every file's SHA-256                                             |
+| File                                      | What it is                                                       |
+| ----------------------------------------- | ---------------------------------------------------------------- |
+| `Bark-<version>-arm64.dmg`                | the notarized installer                                          |
+| `Bark-mac-arm64.dmg`                      | the same, under a name `releases/latest/download/` always serves |
+| `Bark-<version>-arm64.zip`                | the notarized app, stapled, which updates download               |
+| `RELEASES.json`                           | the update feed                                                  |
+| `Bark-<version>-from-<older>-arm64.patch` | what an update from `<older>` downloads instead of the zip       |
+| `SHA256SUMS`                              | every file's SHA-256                                             |
+
+The Patches job makes the patches ([Updates](updates.md#patches)) with
+`apps/shell/scripts/release-patches.ts`: from the last three releases and the last stable one, of those whose
+Bark reads patches (`BarkUpdatePatch`). It applies each one and compares the result with the release, and leaves
+out one over half the zip's size. If anything there fails or takes too long, the release goes out with the
+patches that were done, or none, and the run has a warning.
+
+That job runs the repo's code, so it has no secrets. The Publish job, which has the token, runs none: it takes
+the installer, the zip and the feed from the macOS job's own artifact, by its id, adds the patches by name and
+works out itself what the feed says of them. `apps/shell/scripts/release-patches.test.ts` and
+`release-publish.test.ts` run the steps of both, taken from the workflow file.
 
 Deploy barkbrowser.com from `main` after each stable or beta release with `bun run deploy` in `apps/web`.
 This refreshes the archive and publishes the version page that **What’s new** opens. See [the site](site.md).

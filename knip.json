@@ -22,8 +22,9 @@
 		},
 		"apps/shell": {
 			// Native packaging tools supplied by Rust and Debian, and Xcode's Swift compiler, which the native
-			// command line's contract test runs (`commands.test.ts`).
-			"ignoreBinaries": ["rustc", "dpkg", "dpkg-deb", "swiftc"],
+			// command line's contract test runs (`commands.test.ts`). The system's own `diff` and `sha256sum`, which
+			// the release steps' tests check their files with.
+			"ignoreBinaries": ["rustc", "dpkg", "dpkg-deb", "swiftc", "diff", "sha256sum"],
 			"entry": [
 				"src/macos/main.ts",
 				"src/desktop/main.ts",

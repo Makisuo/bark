@@ -9,10 +9,12 @@ import {
 	installProblem,
 	launchedAs,
 	offeredUpdate,
+	patchSources,
 	releasesFeed,
 	stepUpdate,
 	type UpdateEvent,
 	UpdateFeed,
+	worthPatching,
 	updatedCardOf,
 	updatedCardUrl,
 	zipUrlOf,
@@ -259,6 +261,36 @@ describe("offeredUpdate's patch", () => {
 			[{ ...patch, url: "http://127.0.0.1:8000/a.patch" }],
 		])
 			expect(offered(patches)).toEqual({ version: "0.1.3", url })
+	})
+})
+
+describe("a release's patches", () => {
+	const release = (tag_name: string, prerelease: boolean, draft = false) => ({
+		tag_name,
+		prerelease,
+		draft,
+	})
+
+	it("are from the last few releases, and the last stable one", () => {
+		const releases = [
+			release("v0.3.5", true),
+			release("v0.3.10", true),
+			release("v0.3.9", true, true),
+			release("v0.3.8", true),
+			release("v0.3.2", false),
+			release("v0.3.1", false),
+			release("nightly", false),
+			release("v0.3.11", false),
+		]
+		expect(patchSources(releases, "0.3.11")).toEqual(["0.3.10", "0.3.8", "0.3.5", "0.3.2"])
+		expect(patchSources(releases.slice(4), "0.3.11")).toEqual(["0.3.2", "0.3.1"])
+		expect(patchSources([], "0.3.11")).toEqual([])
+	})
+
+	it("are left out when they save too little", () => {
+		expect(worthPatching(12_000_000, 287_000_000)).toBe(true)
+		expect(worthPatching(150_000_000, 287_000_000)).toBe(false)
+		expect(worthPatching(300_000_000, 900_000_000)).toBe(false)
 	})
 })
 
