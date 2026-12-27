@@ -330,9 +330,29 @@ public enum Handoff {
     return front.bundleIdentifier == Bundle.main.bundleIdentifier
   }
 
-  /// The old Bark, which has gone by now, had the Dock's place until here (`startBehind`).
+  /// When a Bark that started behind another may join the Dock (`startBehind`). The Dock shows a tile for a
+  /// moment for each Bark the restart starts: the stand-in, the launcher and this one. An app that joins while
+  /// one is still there gets a second icon, apart from the one kept in the Dock, until it quits. They go within
+  /// three quarters of a second of this process's start, and nothing says when.
+  fileprivate static var dockSettles: CFTimeInterval = 0
+  fileprivate static let dockSettling: CFTimeInterval = 1.5
+
+  private static var dockSettled: Bool { CACurrentMediaTime() >= dockSettles }
+
+  /// The old Bark, which has gone by now, had the Dock's place until here (`startBehind`). The window does not
+  /// wait for the Dock: an app that is not in it yet has its menus and the keyboard all the same.
   private static func joinDock() {
-    if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+    guard dockSettled else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + max(0.01, dockSettles - CACurrentMediaTime())) {
+        joinDock()
+      }
+      return
+    }
+    guard NSApp.activationPolicy() != .regular else { return }
+    let active = NSApp.isActive
+    NSApp.setActivationPolicy(.regular)
+    // The menu bar of an app that joins while it is in front may not answer until it is activated again.
+    if active { NSApp.activate(ignoringOtherApps: true) }
   }
 
   /// From macOS 14 the active app says who may take over from it.
@@ -624,6 +644,8 @@ public enum Handoff {
       state.place()
       // The shell draws only once the old Bark has gone, and has said all it will by then.
       guard window.isVisible, state.handed != nil || state.pendingReveal else { return }
+      // A window goes full screen as an app in the Dock: the stand-in covers the screen until it can.
+      if state.handed?.fullScreen == true && !headless && !dockSettled { return }
       timer.invalidate()
       if state.handed?.fullScreen == true && !headless {
         window.collectionBehavior.insert(.fullScreenPrimary)
@@ -822,11 +844,12 @@ public enum Handoff {
 
 /// A Bark an update opened starts beside the one it replaces, which is still in front: winit makes every app
 /// active as it launches, whatever it opens. Nothing does until it takes over (`Handoff.staysBehind`), nor is it
-/// in the Dock, which would show a second Bark and might leave it apart from the one kept there.
+/// in the Dock, which would show a second Bark and leave it apart from the one kept there (`joinDock`).
 /// Called before AppKit starts (`main.rs`).
 @_cdecl("bark_start_behind")
 public func startBehind() {
   guard !headless, Handoff.staysBehind else { return }
+  Handoff.dockSettles = CACurrentMediaTime() + Handoff.dockSettling
   // Not here: Chromium makes the app of its own class first.
   _ = NotificationCenter.default.addObserver(
     forName: NSApplication.willFinishLaunchingNotification, object: nil, queue: nil

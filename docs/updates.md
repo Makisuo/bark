@@ -102,6 +102,9 @@ still, and is the new Bark's. What happens meanwhile:
    (15 seconds at most). It draws its sidebar before it starts Chromium.
 4. The stand-in fades as soon as the new window has drawn. The selected tab can finish loading while you
    use the sidebar. The new window takes the focus only if Bark still had it.
+5. The new Bark joins the Dock a second and a half after it started, which may be after its window shows. The
+   Dock has a tile for a moment for each process of a restart, and a Bark that joined among them got a second
+   icon beside the one kept there. A full-screen window waits for this under the stand-in.
 
 A restart that takes longer than half a second shows **Updating Bark…** over the window. With Reduce Motion
 on, the message stays still and the stand-in goes without a fade.

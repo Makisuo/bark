@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest"
-import { execFileSync, spawn, spawnSync } from "node:child_process"
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process"
 import {
 	existsSync,
 	mkdirSync,
@@ -12,6 +12,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { promisify } from "node:util"
 import { zstdFrame } from "../fixtures/zstd-frame.ts"
 import { applyPatch, makePatch } from "../update-patch.ts"
 import { INSTALL_SCRIPT, supportsPreflight } from "./Updater.ts"
@@ -179,6 +180,35 @@ describe.runIf(process.platform === "darwin")("the update's installer", () => {
 			expect(version(off.app)).toBe("old")
 			expect(version(off.update)).toBe("new")
 			expect(existsSync(off.dir)).toBe(false)
+		}, 60_000)
+
+		// The Dock shows a tile for a moment for each Bark a restart starts: the stand-in, the launcher and the
+		// new one. A Bark that joins the Dock while one is there gets a second icon, apart from the one kept there.
+		it("shows the new window at once, and joins the Dock only when it has settled", async () => {
+			const check = compiled("DockCheck")
+			const { BARK_HEADLESS: _, ...env } = process.env
+			/** What the new Bark did, in order, and how many seconds after it started. */
+			const takeOver = async (name: string, ...how: ReadonlyArray<string>) => {
+				const { dir } = staged(name)
+				const ran = await promisify(execFile)(check, [dir, ...how], {
+					env: { ...env, BARK_HANDOFF: dir },
+				})
+				const said = ran.stdout
+					.trim()
+					.split("\n")
+					.map((line) => line.split(" "))
+				return {
+					order: said.map(([what]) => what),
+					at: new Map(said.map(([what, at]) => [what, Number(at)])),
+				}
+			}
+			const [plain, full] = await Promise.all([takeOver("dock"), takeOver("dock-full", "full-screen")])
+			expect(plain.order).toEqual(["hidden", "shown", "joined"])
+			expect(plain.at.get("shown")).toBeLessThan(1)
+			expect(plain.at.get("joined")).toBeGreaterThan(1.4)
+			// Its Space is made for an app in the Dock, so the stand-in stays up until then.
+			expect(full.order).toEqual(["hidden", "joined", "full-screen", "shown"])
+			expect(full.at.get("joined")).toBeGreaterThan(1.4)
 		}, 60_000)
 
 		// winit closes every window as the app quits, the update's own among them, which crashed the old Bark
