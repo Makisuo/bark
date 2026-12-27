@@ -19,7 +19,7 @@ private final class Unseen: NSWindow {
 
 @main
 struct DockCheck {
-  static func main() {
+  static func main() throws {
     _ = began
     let app: AnyClass = NSApplication.self
     swap(
@@ -44,7 +44,7 @@ struct DockCheck {
         "frame": [0.0, 0.0, 320.0, 200.0], "fullScreen": true, "at": Date().timeIntervalSince1970,
       ]
       let file = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("handoff.json")
-      try! JSONSerialization.data(withJSONObject: saved).write(to: file)
+      try JSONSerialization.data(withJSONObject: saved).write(to: file)
     }
     startBehind()
     NSApplication.shared.finishLaunching()
