@@ -330,7 +330,16 @@ public enum Handoff {
     return front.bundleIdentifier == Bundle.main.bundleIdentifier
   }
 
-  /// The old Bark, which has gone by now, had the Dock's place until here (`startBehind`).
+  /// When a Bark that started behind another may take over (`startBehind`). The Dock shows a tile for a moment
+  /// for each Bark the restart starts: the stand-in, the launcher and this one. An app that joins while one is
+  /// still there gets a second icon, apart from the one kept in the Dock, until it quits. Nothing says when they
+  /// have gone: with a small app started as Bark is, it took just over half a second from the start of the new
+  /// window's process.
+  fileprivate static var dockSettles: CFTimeInterval = 0
+  fileprivate static let dockSettling: CFTimeInterval = 1
+
+  /// The old Bark, which has gone by now, had the Dock's place until here (`startBehind`). Always before this
+  /// Bark is made active: the menu bar of an app that joins while it is in front stays another app's.
   private static func joinDock() {
     if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
   }
@@ -624,6 +633,8 @@ public enum Handoff {
       state.place()
       // The shell draws only once the old Bark has gone, and has said all it will by then.
       guard window.isVisible, state.handed != nil || state.pendingReveal else { return }
+      // The stand-in stays up until this Bark can join the Dock, which it does as it takes over.
+      guard headless || CACurrentMediaTime() >= dockSettles else { return }
       timer.invalidate()
       if state.handed?.fullScreen == true && !headless {
         window.collectionBehavior.insert(.fullScreenPrimary)
@@ -822,11 +833,12 @@ public enum Handoff {
 
 /// A Bark an update opened starts beside the one it replaces, which is still in front: winit makes every app
 /// active as it launches, whatever it opens. Nothing does until it takes over (`Handoff.staysBehind`), nor is it
-/// in the Dock, which would show a second Bark and might leave it apart from the one kept there.
+/// in the Dock, which would show a second Bark and leave it apart from the one kept there (`joinDock`).
 /// Called before AppKit starts (`main.rs`).
 @_cdecl("bark_start_behind")
 public func startBehind() {
   guard !headless, Handoff.staysBehind else { return }
+  Handoff.dockSettles = CACurrentMediaTime() + Handoff.dockSettling
   // Not here: Chromium makes the app of its own class first.
   _ = NotificationCenter.default.addObserver(
     forName: NSApplication.willFinishLaunchingNotification, object: nil, queue: nil
