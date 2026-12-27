@@ -183,8 +183,9 @@ describe.runIf(process.platform === "darwin")("the update's installer", () => {
 		}, 60_000)
 
 		// The Dock shows a tile for a moment for each Bark a restart starts: the stand-in, the launcher and the
-		// new one. A Bark that joins the Dock while one is there gets a second icon, apart from the one kept there.
-		it("shows the new window at once, and joins the Dock only when it has settled", async () => {
+		// new one. A Bark that joins the Dock while one is there gets a second icon, apart from the one kept there. One
+		// that shows its window before it joins has no menu bar.
+		it("joins the Dock once it has settled, and only then shows the new window", async () => {
 			const check = compiled("DockCheck")
 			const { BARK_HEADLESS: _, ...env } = process.env
 			/** What the new Bark did, in order, and how many seconds after it started. */
@@ -203,12 +204,10 @@ describe.runIf(process.platform === "darwin")("the update's installer", () => {
 				}
 			}
 			const [plain, full] = await Promise.all([takeOver("dock"), takeOver("dock-full", "full-screen")])
-			expect(plain.order).toEqual(["hidden", "shown", "joined"])
-			expect(plain.at.get("shown")).toBeLessThan(1)
-			expect(plain.at.get("joined")).toBeGreaterThan(1.4)
-			// Its Space is made for an app in the Dock, so the stand-in stays up until then.
+			expect(plain.order).toEqual(["hidden", "joined", "shown"])
+			expect(plain.at.get("joined")).toBeGreaterThan(0.95)
 			expect(full.order).toEqual(["hidden", "joined", "full-screen", "shown"])
-			expect(full.at.get("joined")).toBeGreaterThan(1.4)
+			expect(full.at.get("joined")).toBeGreaterThan(0.95)
 		}, 60_000)
 
 		// winit closes every window as the app quits, the update's own among them, which crashed the old Bark

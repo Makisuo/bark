@@ -88,7 +88,7 @@ build without that capability skips this step. Releases advertise `BarkUpdatePre
 Installers that only recognize version 1 skip preflight and use their regular installer, which already
 opens the app through macOS.
 
-**Restart to Update** aims to take less than half a second, most of it with nothing to see: the window holds
+**Restart to Update** aims to take little more than a second, with little to see: the window holds
 still, and is the new Bark's. What happens meanwhile:
 
 1. A stand-in, the old app's executable with `--hold`, has waited since the update was ready. It swaps the
@@ -100,11 +100,11 @@ still, and is the new Bark's. What happens meanwhile:
    which the new Bark shows while it loads them again.
 3. The new Bark starts its shell and its window while the old one quits, and waits for the profile's lock
    (15 seconds at most). It draws its sidebar before it starts Chromium.
-4. The stand-in fades as soon as the new window has drawn. The selected tab can finish loading while you
+4. The stand-in fades once the new window has drawn, and no sooner than a second after the new window's
+   process started. The Dock has a tile for a moment for each process of a restart, and a Bark that joined it
+   among them got a second icon beside the one kept there. Nor can the window come first: the menu bar of an
+   app that joins the Dock while it is in front stays another app's. The selected tab can finish loading while you
    use the sidebar. The new window takes the focus only if Bark still had it.
-5. The new Bark joins the Dock a second and a half after it started, which may be after its window shows. The
-   Dock has a tile for a moment for each process of a restart, and a Bark that joined among them got a second
-   icon beside the one kept there. A full-screen window waits for this under the stand-in.
 
 A restart that takes longer than half a second shows **Updating Bark…** over the window. With Reduce Motion
 on, the message stays still and the stand-in goes without a fade.

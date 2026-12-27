@@ -330,29 +330,18 @@ public enum Handoff {
     return front.bundleIdentifier == Bundle.main.bundleIdentifier
   }
 
-  /// When a Bark that started behind another may join the Dock (`startBehind`). The Dock shows a tile for a
-  /// moment for each Bark the restart starts: the stand-in, the launcher and this one. An app that joins while
-  /// one is still there gets a second icon, apart from the one kept in the Dock, until it quits. They go within
-  /// three quarters of a second of this process's start, and nothing says when.
+  /// When a Bark that started behind another may take over (`startBehind`). The Dock shows a tile for a moment
+  /// for each Bark the restart starts: the stand-in, the launcher and this one. An app that joins while one is
+  /// still there gets a second icon, apart from the one kept in the Dock, until it quits. Nothing says when they
+  /// have gone: with a small app started as Bark is, it took just over half a second from the start of the new
+  /// window's process.
   fileprivate static var dockSettles: CFTimeInterval = 0
-  fileprivate static let dockSettling: CFTimeInterval = 1.5
+  fileprivate static let dockSettling: CFTimeInterval = 1
 
-  private static var dockSettled: Bool { CACurrentMediaTime() >= dockSettles }
-
-  /// The old Bark, which has gone by now, had the Dock's place until here (`startBehind`). The window does not
-  /// wait for the Dock: an app that is not in it yet has its menus and the keyboard all the same.
+  /// The old Bark, which has gone by now, had the Dock's place until here (`startBehind`). Always before this
+  /// Bark is made active: the menu bar of an app that joins while it is in front stays another app's.
   private static func joinDock() {
-    guard dockSettled else {
-      DispatchQueue.main.asyncAfter(deadline: .now() + max(0.01, dockSettles - CACurrentMediaTime())) {
-        joinDock()
-      }
-      return
-    }
-    guard NSApp.activationPolicy() != .regular else { return }
-    let active = NSApp.isActive
-    NSApp.setActivationPolicy(.regular)
-    // The menu bar of an app that joins while it is in front may not answer until it is activated again.
-    if active { NSApp.activate(ignoringOtherApps: true) }
+    if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
   }
 
   /// From macOS 14 the active app says who may take over from it.
@@ -644,8 +633,8 @@ public enum Handoff {
       state.place()
       // The shell draws only once the old Bark has gone, and has said all it will by then.
       guard window.isVisible, state.handed != nil || state.pendingReveal else { return }
-      // A window goes full screen as an app in the Dock: the stand-in covers the screen until it can.
-      if state.handed?.fullScreen == true && !headless && !dockSettled { return }
+      // The stand-in stays up until this Bark can join the Dock, which it does as it takes over.
+      guard headless || CACurrentMediaTime() >= dockSettles else { return }
       timer.invalidate()
       if state.handed?.fullScreen == true && !headless {
         window.collectionBehavior.insert(.fullScreenPrimary)

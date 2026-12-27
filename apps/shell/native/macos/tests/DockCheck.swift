@@ -5,8 +5,10 @@ import AppKit
 // window only says it was ordered in, and the app that it was asked to join the Dock or go in front.
 private let began = CACurrentMediaTime()
 private var policy = NSApplication.ActivationPolicy.prohibited
+private var said = Set<String>()
 
 private func say(_ what: String) {
+  said.insert(what)
   print(what, String(format: "%.2f", CACurrentMediaTime() - began))
 }
 
@@ -55,6 +57,11 @@ struct DockCheck {
     Handoff.coverAtLaunch(window)
     // The shell has drawn.
     Handoff.reveal()
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 4))
+    // As long as it takes on a busy machine, and a moment more for anything said twice.
+    let deadline = Date(timeIntervalSinceNow: 20)
+    while !said.isSuperset(of: ["shown", "joined"]) && Date() < deadline {
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
   }
 }
