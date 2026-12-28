@@ -12,7 +12,7 @@
 import { BrowserState, hasOverlay, ShellCommand, type SignInPrompt, SignInId } from "@bark/protocol"
 import { Component, Renderer, Subscription, UiSchema } from "@effect/ui"
 import { HtmlSubscription } from "@effect/ui/html"
-import { TesseraCommand, TextField } from "@mapletechlabs/tessera/ui"
+import { TesseraCommand, TextField } from "@mapletechlabs/tessera"
 import { Layer, Schema, Stream } from "effect"
 import { barkScreen } from "./tessera/screen.ts"
 import { barkThemes, popoverStyles } from "./design/index.ts"

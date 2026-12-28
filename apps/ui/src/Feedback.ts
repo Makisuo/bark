@@ -21,7 +21,7 @@ import {
 } from "@bark/protocol"
 import { Component, Renderer, Subscription, UiSchema } from "@effect/ui"
 import { HtmlSubscription } from "@effect/ui/html"
-import { TesseraCommand, TextField, UI } from "@mapletechlabs/tessera/ui"
+import { TesseraCommand, TextField } from "@mapletechlabs/tessera"
 import { Layer, Match, Schema, Stream } from "effect"
 import { barkScreen } from "./tessera/screen.ts"
 import { barkThemes, paletteStyles } from "./design/index.ts"
@@ -210,7 +210,6 @@ const FeedbackNoDeps = FeedbackDef.make({
 		const tab = browser === null ? undefined : activeTab(browser)
 		const mac = isMac(browser)
 		return h.sheet
-			.annotate(UI.Presentation, "custom")
 			.theme(barkThemes.formSheet)
 			.open(open)
 			.chrome("none")
@@ -259,7 +258,6 @@ const FeedbackNoDeps = FeedbackDef.make({
 						h.stack.density("tight").children(
 							tab !== undefined &&
 								h.toggle
-									.annotate(UI.Presentation, "custom")
 									.appearance("checkbox")
 									.checked(model.screenshot)
 									.label("Attach a screenshot of ")
@@ -268,7 +266,6 @@ const FeedbackNoDeps = FeedbackDef.make({
 										FeedbackMessage.ToggledScreenshot({ checked }),
 									),
 							h.toggle
-								.annotate(UI.Presentation, "custom")
 								.appearance("checkbox")
 								.checked(model.diagnostics)
 								.label(diagnosticsLine(browser))

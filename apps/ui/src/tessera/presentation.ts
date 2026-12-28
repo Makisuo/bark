@@ -1,4 +1,4 @@
-import { UI } from "@mapletechlabs/tessera/ui"
+import { annotation } from "@mapletechlabs/tessera"
 import { Schema } from "effect"
 
 /**
@@ -28,10 +28,10 @@ const Cover = Schema.Struct({
 	onboarding: Schema.Boolean,
 })
 const Layout = Schema.Literals(["sidebar", "strip"])
-export const IntroCover = UI.annotation("bark.introCover", ["dialog"], Cover)
-export const TabLayout = UI.annotation("bark.tabLayout", ["tabBar"], Layout)
+export const IntroCover = annotation("bark.introCover", ["dialog"], Cover)
+export const TabLayout = annotation("bark.tabLayout", ["tabBar"], Layout)
 /** The command's visible frame height. Zero leaves just the header. Omitted on ordinary sheets. */
-export const CommandHeight = UI.annotation("bark.commandHeight", ["sheet"], Schema.Finite)
+export const CommandHeight = annotation("bark.commandHeight", ["sheet"], Schema.Finite)
 
 // Hosts receive encoded maps. Ignore unrecognised keys and reset a missing hint on the next patch.
 const isMap = Schema.is(Schema.Record(Schema.String, Schema.Unknown))

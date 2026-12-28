@@ -1,6 +1,6 @@
 import { type SyncRequest, SyncStatus } from "@bark/protocol"
 import { Command, Component, UiSchema } from "@effect/ui"
-import { TextField } from "@mapletechlabs/tessera/ui"
+import { TextField } from "@mapletechlabs/tessera"
 import { Effect, Match, Redacted, Schema } from "effect"
 import { barkScreen } from "./tessera/screen.ts"
 import { ShellBridge } from "./ShellBridge.ts"

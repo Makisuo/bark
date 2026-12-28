@@ -41,7 +41,7 @@ import {
 	takesWords,
 } from "@bark/protocol"
 import { Component, UiSchema } from "@effect/ui"
-import { TextField, UI } from "@mapletechlabs/tessera/ui"
+import { type NoTextInput, TextField } from "@mapletechlabs/tessera"
 import { Match, Schema } from "effect"
 import { barkScreen } from "../tessera/screen.ts"
 import { isMac } from "../keys.ts"
@@ -118,7 +118,7 @@ const GeneralDef = barkScreen({
 	events: DraftEvents,
 })
 type H = Component.Helper<typeof GeneralDef>
-type Child = UI.NoTextInput<typeof GeneralMessage.Type>
+type Child = NoTextInput<typeof GeneralMessage.Type>
 type Up = Component.Update<GeneralModel, typeof GeneralMessage.Type, typeof DraftEvents.Type, BrowserState>
 
 /** A button that runs one of the browser's actions, dimmed while the action can do nothing. */

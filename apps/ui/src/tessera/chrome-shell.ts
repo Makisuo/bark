@@ -5,7 +5,7 @@
  */
 import { ProfileIcon, UpdatedCardRow, WindowButton, WindowButtons } from "@bark/protocol"
 import type { View } from "@effect/ui"
-import { UI } from "@mapletechlabs/tessera/ui"
+import { extension } from "@mapletechlabs/tessera"
 import { Schema } from "effect"
 import { ariaFlag } from "../aria.ts"
 import { bucketRing, DECLARED, NativeClass, nativeAttributes } from "../native-contract.ts"
@@ -20,7 +20,7 @@ const DataOnlyDrop = Schema.Struct({ data: Schema.Record(Schema.String, Schema.S
 const SidebarEdge = Schema.Literals(["Previous", "Next"])
 
 /** Root browser window frame; listens for pointer enter/leave while the sidebar is hidden and floating-enabled. */
-export const BrowserWindow = UI.extension({
+export const BrowserWindow = extension({
 	name: "bark.browserWindow",
 	content: "elements",
 	props: Schema.Struct({
@@ -34,7 +34,7 @@ export const BrowserWindow = UI.extension({
 })
 
 /** Draggable resize edge between the sidebar and the page stage; double-click resets width. */
-export const SidebarResizeEdge = UI.extension({
+export const SidebarResizeEdge = extension({
 	name: "bark.sidebarResizeEdge",
 	props: Empty,
 	events: {
@@ -44,7 +44,7 @@ export const SidebarResizeEdge = UI.extension({
 })
 
 /** Main stage holding the page panes, empty start page, and side panel. */
-export const PageStage = UI.extension({
+export const PageStage = extension({
 	name: "bark.pageStage",
 	content: "elements",
 	props: Empty,
@@ -52,7 +52,7 @@ export const PageStage = UI.extension({
 })
 
 /** Invisible pointer zone at the hidden sidebar's edge (`strip` or `slack`). */
-export const EdgeTriggerZone = UI.extension({
+export const EdgeTriggerZone = extension({
 	name: "bark.edgeTriggerZone",
 	props: Schema.Struct({
 		zone: Schema.Literals(["slack", "strip"]),
@@ -65,7 +65,7 @@ export const EdgeTriggerZone = UI.extension({
 })
 
 /** Collapsible/floating sidebar column. */
-export const SidebarShell = UI.extension({
+export const SidebarShell = extension({
 	name: "bark.sidebarShell",
 	content: "elements",
 	props: Schema.Struct({
@@ -82,7 +82,7 @@ export const SidebarShell = UI.extension({
 })
 
 /** Top row of the sidebar holding window buttons (System/FullScreen/Windows/Hidden), spacer, and nav children. */
-export const SidebarTitlebar = UI.extension({
+export const SidebarTitlebar = extension({
 	name: "bark.sidebarTitlebar",
 	content: "elements",
 	props: Schema.Struct({
@@ -103,7 +103,7 @@ const EdgeDropData = Schema.Struct({
 })
 
 /** Horizontal profile carousel (`profile-viewport` + `profile-track`) with optional drag-to-page side strips. */
-export const ProfileCarousel = UI.extension({
+export const ProfileCarousel = extension({
 	name: "bark.profileCarousel",
 	content: "elements",
 	props: Schema.Struct({
@@ -118,7 +118,7 @@ export const ProfileCarousel = UI.extension({
 })
 
 /** One profile's tab workspace pane inside the carousel. */
-export const ProfilePaneView = UI.extension({
+export const ProfilePaneView = extension({
 	name: "bark.profilePane",
 	content: "elements",
 	props: Schema.Struct({
@@ -130,7 +130,7 @@ export const ProfilePaneView = UI.extension({
 })
 
 /** Profile name header above Pinned tabs (private banner or collapsible/renamable profile button with drop target). */
-export const ProfileHeaderBar = UI.extension({
+export const ProfileHeaderBar = extension({
 	name: "bark.profileHeader",
 	props: Schema.Struct({
 		name: Schema.String,
@@ -153,7 +153,7 @@ export const ProfileHeaderBar = UI.extension({
 })
 
 /** Scrollable container holding live folders, Pinned tabs, divider, New Tab, and Today tabs. */
-export const TabScrollList = UI.extension({
+export const TabScrollList = extension({
 	name: "bark.tabScrollList",
 	content: "elements",
 	props: Empty,
@@ -161,7 +161,7 @@ export const TabScrollList = UI.extension({
 })
 
 /** Hairline divider parting Pinned from Today, with an optional Clear Today action. */
-export const ZoneDivider = UI.extension({
+export const ZoneDivider = extension({
 	name: "bark.zoneDivider",
 	props: Schema.Struct({
 		clearable: Schema.Boolean,
@@ -173,7 +173,7 @@ export const ZoneDivider = UI.extension({
 })
 
 /** "New Tab" row above Today tabs. */
-export const NewTabRow = UI.extension({
+export const NewTabRow = extension({
 	name: "bark.newTabRow",
 	props: Schema.Struct({
 		opening: Schema.Boolean,
@@ -185,7 +185,7 @@ export const NewTabRow = UI.extension({
 })
 
 /** Sidebar bottom bar container. */
-export const SidebarFooter = UI.extension({
+export const SidebarFooter = extension({
 	name: "bark.sidebarFooter",
 	content: "elements",
 	props: Empty,
@@ -193,7 +193,7 @@ export const SidebarFooter = UI.extension({
 })
 
 /** Start cluster inside the sidebar bottom bar (bucket + feedback). */
-export const FooterStartGroup = UI.extension({
+export const FooterStartGroup = extension({
 	name: "bark.footerStartGroup",
 	content: "elements",
 	props: Empty,
@@ -201,7 +201,7 @@ export const FooterStartGroup = UI.extension({
 })
 
 /** Profiles navigation bar inside the sidebar bottom bar. */
-export const ProfileSpacesNav = UI.extension({
+export const ProfileSpacesNav = extension({
 	name: "bark.profileSpacesNav",
 	content: "elements",
 	props: Empty,
@@ -209,7 +209,7 @@ export const ProfileSpacesNav = UI.extension({
 })
 
 /** Downloads bucket button with active progress ring (supports `.ref(BucketButton)`). */
-export const DownloadsBucketButton = UI.extension({
+export const DownloadsBucketButton = extension({
 	name: "bark.downloadsBucketButton",
 	props: Schema.Struct({
 		busy: Schema.Boolean,
@@ -226,7 +226,7 @@ export const DownloadsBucketButton = UI.extension({
 })
 
 /** Send Feedback icon button beside the Downloads bucket. */
-export const FeedbackTrigger = UI.extension({
+export const FeedbackTrigger = extension({
 	name: "bark.feedbackTrigger",
 	props: Schema.Struct({
 		open: Schema.Boolean,
@@ -238,7 +238,7 @@ export const FeedbackTrigger = UI.extension({
 })
 
 /** One profile space switcher button in the bottom bar (with drag-to-move drop target and context menu). */
-export const ProfileSpaceButton = UI.extension({
+export const ProfileSpaceButton = extension({
 	name: "bark.profileSpaceButton",
 	props: Schema.Struct({
 		id: Schema.String,
@@ -261,7 +261,7 @@ export const ProfileSpaceButton = UI.extension({
 })
 
 /** Bottom bar "+" New Menu button (supports `.ref(NewMenuButton)`). */
-export const NewMenuTrigger = UI.extension({
+export const NewMenuTrigger = extension({
 	name: "bark.newMenuTrigger",
 	props: Schema.Struct({
 		open: Schema.Boolean,
@@ -273,7 +273,7 @@ export const NewMenuTrigger = UI.extension({
 })
 
 /** Status bar shown while an agent is connected or driving tabs. */
-export const AgentStatusBar = UI.extension({
+export const AgentStatusBar = extension({
 	name: "bark.agentStatusBar",
 	props: Schema.Struct({
 		connected: Schema.Boolean,
@@ -286,7 +286,7 @@ export const AgentStatusBar = UI.extension({
 })
 
 /** Update status banner (`Checking`, `Downloading`, `UpToDate`, `Failed`) or "An update is ready!" restart card. */
-export const UpdateStatusBanner = UI.extension({
+export const UpdateStatusBanner = extension({
 	name: "bark.updateStatusBanner",
 	props: Schema.Struct({
 		kind: Schema.Literals(["Checking", "Downloading", "UpToDate", "Failed", "Ready"]),
@@ -300,7 +300,7 @@ export const UpdateStatusBanner = UI.extension({
 })
 
 /** "Bark updated!" celebratory card with twinkling stars, dismiss trigger, and action rows. */
-export const UpdatedNoticeCard = UI.extension({
+export const UpdatedNoticeCard = extension({
 	name: "bark.updatedNoticeCard",
 	props: Schema.Struct({
 		version: Schema.String,

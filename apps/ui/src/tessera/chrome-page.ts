@@ -2,7 +2,7 @@
  * Domain-typed Tessera extensions for Bark's page viewport (`app/Page.ts`) and mod surfaces
  * (`app/Mods.ts`, `app/Widget.ts`). Views pass pure domain data; all HTML/Rune hooks stay here.
  */
-import { UI } from "@mapletechlabs/tessera/ui"
+import { extension } from "@mapletechlabs/tessera"
 import { Schema } from "effect"
 import { DECLARED, NativeClass, nativeAttributes } from "../native-contract.ts"
 import type { Drawn } from "./extensions.ts"
@@ -28,7 +28,7 @@ const SplitPaneData = Schema.Struct({
 })
 
 /** Active tab or split view panes behind the shell's WebViews, with resize dividers and problem/waking states. */
-export const SplitPagePanes = UI.extension({
+export const SplitPagePanes = extension({
 	name: "bark.splitPagePanes",
 	props: Schema.Struct({
 		orientation: Schema.Literals(["Horizontal", "Vertical"]),
@@ -43,7 +43,7 @@ export const SplitPagePanes = UI.extension({
 })
 
 /** Blank start page shown when no tab is open, offering New Tab and Reopen Closed Tab shortcuts. */
-export const EmptyStartPage = UI.extension({
+export const EmptyStartPage = extension({
 	name: "bark.emptyStartPage",
 	props: Schema.Struct({
 		newTabKeys: Schema.Array(Schema.String),
@@ -57,7 +57,7 @@ export const EmptyStartPage = UI.extension({
 })
 
 /** Extension side panel card docked at the right of the page stage. */
-export const SidePanelFrame = UI.extension({
+export const SidePanelFrame = extension({
 	name: "bark.sidePanelFrame",
 	props: Schema.Struct({
 		name: Schema.String,
@@ -70,7 +70,7 @@ export const SidePanelFrame = UI.extension({
 })
 
 /** Sidebar card for a Bark mod (header + optional ModFrame child or text/link rows). */
-export const SidebarModCard = UI.extension({
+export const SidebarModCard = extension({
 	name: "bark.sidebarModCard",
 	content: "elements",
 	props: Schema.Struct({
@@ -92,7 +92,7 @@ export const SidebarModCard = UI.extension({
 })
 
 /** Sidebar provider button for password-manager / provider mods (e.g. 1Password). */
-export const ModProviderButton = UI.extension({
+export const ModProviderButton = extension({
 	name: "bark.modProviderButton",
 	props: Schema.Struct({
 		title: Schema.String,
@@ -106,7 +106,7 @@ export const ModProviderButton = UI.extension({
 })
 
 /** Toolbar strip container holding compact Bark mod widgets. */
-export const ModToolbarStrip = UI.extension({
+export const ModToolbarStrip = extension({
 	name: "bark.modToolbarStrip",
 	content: "elements",
 	props: Empty,
@@ -114,7 +114,7 @@ export const ModToolbarStrip = UI.extension({
 })
 
 /** Single compact mod widget slot in a toolbar strip, holding its ModFrame child and optional expand trigger. */
-export const ModCompactSlot = UI.extension({
+export const ModCompactSlot = extension({
 	name: "bark.modCompactSlot",
 	content: "elements",
 	props: Schema.Struct({

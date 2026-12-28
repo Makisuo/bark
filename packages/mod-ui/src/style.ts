@@ -1,17 +1,5 @@
 import { Schema } from "effect"
 
-/** Hazel recipes available to both widget hosts. */
-export const widgetRecipes = [
-	"badge",
-	"progress",
-	"text",
-	"button",
-	"toggle",
-	"divider",
-	"spacer",
-	"stack",
-] as const
-
 // Logical units. Keep theme roles symbolic until a host paints them.
 const Color = Schema.Literals([
 	"text",
@@ -59,7 +47,7 @@ export type Style = typeof Style.Type
 const units = (space: typeof Space.Type | undefined) => (typeof space === "string" ? spaces[space] : space)
 const decode = Schema.decodeUnknownSync(Style, { onExcessProperty: "error" })
 
-/** Resolve named typography and spacing once for all renderers. */
+/** Resolve named typography and spacing. */
 export const resolveStyle = (style: Style) => {
 	const { font, gap, padding, radius, ...rest } = decode(style)
 	return {
@@ -70,3 +58,10 @@ export const resolveStyle = (style: Style) => {
 		radius: units(radius),
 	}
 }
+
+/** Puts a style on an element of a widget. Bark resolves it where it draws the element. */
+export const styled = <Element extends { readonly attr: (name: string, value: string) => object }>(
+	element: Element,
+	style: Style,
+	// SAFETY: a builder's `attr` returns the builder it was called on, with its events and children types.
+): Element => element.attr("bark-style", JSON.stringify(style)) as Element

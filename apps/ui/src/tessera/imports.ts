@@ -3,7 +3,7 @@
  * Draws the shared `arc-*` sheet surface, tinted cards, tiles, extension chips, progress bar and footer,
  * keeping `rune/Imports.ts` and every ARIA / keyboard contract intact while both screens are `barkScreen`.
  */
-import { UI } from "@mapletechlabs/tessera/ui"
+import { extension } from "@mapletechlabs/tessera"
 import { Schema } from "effect"
 import { ariaFlag } from "../aria.ts"
 import { NativeClass } from "../native-contract.ts"
@@ -94,7 +94,7 @@ const BodyData = Schema.Union([
 	}),
 ])
 
-export const ImportSheetOverlay = UI.extension({
+export const ImportSheetOverlay = extension({
 	name: "bark.importSheetOverlay",
 	props: Schema.Struct({
 		open: Schema.Boolean,

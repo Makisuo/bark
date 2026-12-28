@@ -3,7 +3,7 @@
  * Draws the `.media-stack` and `.media-player` cards with artwork haze, animated bars, timeline slider
  * and transport controls while `app/Media.ts` is `barkScreen`.
  */
-import { UI } from "@mapletechlabs/tessera/ui"
+import { extension } from "@mapletechlabs/tessera"
 import { Schema } from "effect"
 import { NativeClass } from "../native-contract.ts"
 import type { Drawn } from "./overlays.ts"
@@ -37,7 +37,7 @@ const MediaPlayerData = Schema.Struct({
 	canNext: Schema.Boolean,
 })
 
-export const MediaStackView = UI.extension({
+export const MediaStackView = extension({
 	name: "bark.mediaStack",
 	props: Schema.Struct({
 		players: Schema.Array(MediaPlayerData),

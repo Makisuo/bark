@@ -4,14 +4,14 @@
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import type { UI } from "@mapletechlabs/tessera/ui"
+import type { ScrollTarget } from "@mapletechlabs/tessera"
 import * as Revisions from "@mapletechlabs/tessera/native/revisions"
 import { Predicate, Schema } from "effect"
 import { NativeClass } from "../native-contract.ts"
 import { capsOf, GLYPHS } from "./parts.ts"
 import { steppedChoice } from "../SheetControls.ts"
-import { controls, nativeKeys, type NativeControl } from "./controls.ts"
 import { extensions } from "./extensions.ts"
+import { nativeKeys, nativeName, type NativeControl } from "./vocabulary.ts"
 import { commandHeight, introCover, isStepping, tabLayout } from "./presentation.ts"
 
 /** A listener on one of a primitive's parts: the host's payload in, whether it dispatched. */
@@ -45,7 +45,7 @@ export interface Primitive<N> {
 	readonly focus?: N
 	/** After a patch changed anything: work out what depends on other primitives (a field's listbox). */
 	readonly sync?: () => void
-	readonly scrollTo?: (to: UI.ScrollTarget) => boolean
+	readonly scrollTo?: (to: ScrollTarget) => boolean
 	/** Whether a listbox list (`role` `listbox`), and its content's id. */
 	readonly listbox?: () => string | undefined
 	/** A listbox row that is current: its option's id. */
@@ -155,7 +155,7 @@ const decodeTabs = Schema.decodeUnknownOption(
  */
 const HOLD_FOCUS = { mousedown: { preventDefault: "always" } } as const
 
-/** `ctrl+alt+shift+meta+key`, in the order Tessera's `KeyChord` reads. */
+/** `ctrl+alt+shift+meta+key`, in the order the vocabulary's `KeyChord` reads. */
 const chordOf = (key: typeof KeyPayload.Type) =>
 	`${key.ctrl ? "ctrl+" : ""}${key.alt ? "alt+" : ""}${key.shift ? "shift+" : ""}${key.meta ? "meta+" : ""}${key.key}`
 
@@ -184,7 +184,7 @@ const sheet: Make = (kit, key) => {
 				kit.attr(outer, "data-states", open ? "open" : leaving ? "leaving" : undefined)
 				kit.attr(panel, "inert", open ? undefined : "")
 			} else if (name === "title") kit.attr(panel, "aria-label", textOf(value) || undefined)
-			else if (name === "persistent" || name === "fill") flag(kit, outer, name, value)
+			else if (name === "fill") flag(kit, outer, name, value)
 			else option(kit, outer, name, value)
 		},
 	}
@@ -280,8 +280,7 @@ const searchField: Make = (kit, key) => {
 			else if (name === "keys") {
 				keys = new Set(Array.isArray(value) ? value.filter((each) => typeof each === "string") : [])
 				kit.attr(input, "data-keys", keys.size ? [...keys].join(" ") : undefined)
-			} else if (name === "shortcut") kit.attr(input, "aria-keyshortcuts", textOf(value) || undefined)
-			else option(kit, outer, name, value)
+			} else option(kit, outer, name, value)
 		},
 		place: (child, ref, slot) => {
 			// Its only children are its slots: what leads it stands in the search glyph's place, what trails
@@ -823,8 +822,6 @@ const textField: Make = (kit, key) => {
 		field = step.field
 		if (step.change !== undefined) kit.fire(self, "change", { ...step.change })
 	}
-	let secret = false
-	let inputKind = "text"
 	const self: Primitive<typeof outer> = {
 		key,
 		outer,
@@ -849,31 +846,17 @@ const textField: Make = (kit, key) => {
 				const words = textOf(value)
 				kit.attr(input, "aria-invalid", words === "" ? undefined : "true")
 				flag(kit, outer, "error", words !== "")
-			} else if (name === "disabled") {
-				kit.attr(input, "disabled", value === true ? "" : undefined)
-				flag(kit, outer, name, value)
 			} else if (name === "readOnly") {
 				const on = value === true
 				kit.attr(input, "readonly", on ? "" : undefined)
 				kit.prop(input, "readOnly", on)
 				flag(kit, outer, name, value)
-			} else if (name === "maxLength") {
-				kit.attr(
-					input,
-					"maxlength",
-					typeof value === "number" && value > 0 ? String(value) : undefined,
-				)
 			} else if (name === "autofocus") {
 				kit.attr(input, "autofocus", value === true ? "" : undefined)
 				flag(kit, outer, name, value)
 			} else if (name === "secret") {
-				secret = value === true
-				kit.attr(input, "type", secret ? "password" : inputKind)
+				kit.attr(input, "type", value === true ? "password" : "text")
 				flag(kit, outer, name, value)
-			} else if (name === "inputKind") {
-				inputKind = typeof value === "string" ? value : "text"
-				if (!secret) kit.attr(input, "type", inputKind)
-				option(kit, outer, name, value)
 			} else if (typeof value === "boolean" || value === undefined) flag(kit, outer, name, value)
 			else option(kit, outer, name, value)
 		},
@@ -896,7 +879,6 @@ const textField: Make = (kit, key) => {
 		keydown: (payload, onMessage) => {
 			const decoded = decodeKey(payload)
 			if (decoded._tag === "None" || decoded.value.composing === true) return false
-			if (decoded.value.key === "Escape") return kit.fire(self, "escape", {}, onMessage)
 			if (decoded.value.key !== "Enter") return false
 			return kit.fire(self, "submit", { ...Revisions.current(field) }, onMessage)
 		},
@@ -907,7 +889,7 @@ const textField: Make = (kit, key) => {
 	return self
 }
 
-/** A controlled multi-line text area: its label, its textarea, and its error state. */
+/** A controlled multi-line text area: its label and its textarea. */
 const textArea: Make = (kit, key) => {
 	const outer = kit.el("label", { "data-ts": key })
 	const label = kit.el("span", { "data-ts-part": "label", hidden: "" })
@@ -946,10 +928,6 @@ const textArea: Make = (kit, key) => {
 				const step = Revisions.receive(field, incoming)
 				if (step.field.text !== field.text) kit.prop(input, "value", step.field.text)
 				change(step)
-			} else if (name === "error") {
-				const words = textOf(value)
-				kit.attr(input, "aria-invalid", words === "" ? undefined : "true")
-				flag(kit, outer, "error", words !== "")
 			} else if (name === "disabled") {
 				const off = value === true
 				kit.attr(input, "disabled", off ? "" : undefined)
@@ -1442,8 +1420,7 @@ const drawings = {
 	item,
 	choiceGroup,
 } satisfies Record<NativeControl, Make>
-const native = new Map<string, NativeControl>()
-for (const key of nativeKeys) native.set(controls[key].name, key)
+const native = new Map<string, NativeControl>(nativeKeys.map((key) => [nativeName(key), key]))
 
 const argsOf = (value: unknown): Readonly<Record<string, unknown>> => (Predicate.isObject(value) ? value : {})
 
@@ -1500,10 +1477,9 @@ export const create = <N>(
 			}
 		},
 	}
-	if (key === "pressable" || key === "image") {
+	if (key === "pressable") {
 		const click: Listener = (_, onMessage) => !disabled && kit.fire(self, "press", {}, onMessage)
-		if (key === "pressable" && props.holdFocus)
-			kit.on(outer, { click, mousedown: () => false }, HOLD_FOCUS)
+		if (props.holdFocus) kit.on(outer, { click, mousedown: () => false }, HOLD_FOCUS)
 		else kit.on(outer, { click })
 	}
 	return self

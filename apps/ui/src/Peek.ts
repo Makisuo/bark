@@ -12,7 +12,6 @@
 import { BrowserState, hasOverlay, Peek as PeekPage, ShellCommand } from "@bark/protocol"
 import { Component, Subscription, UiSchema } from "@effect/ui"
 import { HtmlSubscription } from "@effect/ui/html"
-import { UI } from "@mapletechlabs/tessera/ui"
 import { Layer, Schema, Stream } from "effect"
 import { barkScreen } from "./tessera/screen.ts"
 import { barkThemes, peekStyles } from "./design/index.ts"
@@ -119,7 +118,6 @@ const PeekNoDeps = PeekDef.make({
 		const page = open ?? model.leaving
 		if (page === null) return h.stack
 		return h.dialog
-			.annotate(UI.Presentation, "custom")
 			.theme(barkThemes.peek)
 			.open(open !== null)
 			.size("large")

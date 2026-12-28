@@ -4,7 +4,7 @@
  * Views pass pure domain state; all HTML/Rune hooks stay inside this renderer module.
  */
 import { AppMenu, WindowButton } from "@bark/protocol"
-import { UI } from "@mapletechlabs/tessera/ui"
+import { extension } from "@mapletechlabs/tessera"
 import { Schema } from "effect"
 import { ariaFlag } from "../aria.ts"
 import { NativeClass } from "../native-contract.ts"
@@ -14,7 +14,7 @@ const Empty = Schema.Struct({})
 const PointPayload = Schema.Struct({ x: Schema.Finite, y: Schema.Finite })
 
 /** Dia-style top bar over the page stage. */
-export const TopChromeBar = UI.extension({
+export const TopChromeBar = extension({
 	name: "bark.topChromeBar",
 	content: "elements",
 	props: Empty,
@@ -22,7 +22,7 @@ export const TopChromeBar = UI.extension({
 })
 
 /** Windows/Linux unified full-width top bar. */
-export const UnifiedChromeBar = UI.extension({
+export const UnifiedChromeBar = extension({
 	name: "bark.unifiedChromeBar",
 	content: "elements",
 	props: Empty,
@@ -30,7 +30,7 @@ export const UnifiedChromeBar = UI.extension({
 })
 
 /** Semantic grouping container inside a chrome bar (`start`, `center`, `end`, `menus`, `actions`, `extensions`, `addressLeading`, `addressTrailing`). */
-export const ChromeBarGroup = UI.extension({
+export const ChromeBarGroup = extension({
 	name: "bark.chromeBarGroup",
 	content: "elements",
 	props: Schema.Struct({
@@ -51,7 +51,7 @@ export const ChromeBarGroup = UI.extension({
 })
 
 /** Window controls: macOS full-screen traffic lights or Windows/Linux caption buttons. */
-export const WindowCaptionGroup = UI.extension({
+export const WindowCaptionGroup = extension({
 	name: "bark.windowCaptions",
 	props: Schema.Struct({
 		style: Schema.Literals(["FullScreen", "Windows"]),
@@ -63,7 +63,7 @@ export const WindowCaptionGroup = UI.extension({
 })
 
 /** Navigation toolbar button (sidebar toggle, back, forward, reload, or narrow overflow menu). */
-export const NavigationButton = UI.extension({
+export const NavigationButton = extension({
 	name: "bark.navButton",
 	props: Schema.Struct({
 		action: Schema.Literals(["sidebar", "back", "forward", "reload", "more"]),
@@ -79,7 +79,7 @@ export const NavigationButton = UI.extension({
 })
 
 /** Unified bar app-menu trigger button (either a named menu like File/Edit or the narrow overflow Menu button). */
-export const AppMenuTrigger = UI.extension({
+export const AppMenuTrigger = extension({
 	name: "bark.appMenuTrigger",
 	props: Schema.Struct({
 		menu: Schema.NullOr(AppMenu),
@@ -91,7 +91,7 @@ export const AppMenuTrigger = UI.extension({
 })
 
 /** Address bar pill box (lit while loading, marked while palette edits it, optional animated shine rim). */
-export const AddressBox = UI.extension({
+export const AddressBox = extension({
 	name: "bark.addressBox",
 	content: "elements",
 	props: Schema.Struct({
@@ -103,7 +103,7 @@ export const AddressBox = UI.extension({
 })
 
 /** Clickable site address readout inside the address bar (placeholder, not-secure badge, host, title, path). */
-export const AddressDisplay = UI.extension({
+export const AddressDisplay = extension({
 	name: "bark.addressDisplay",
 	props: Schema.Struct({
 		url: Schema.String,
@@ -119,7 +119,7 @@ export const AddressDisplay = UI.extension({
 })
 
 /** Copy Link address button with checkmark and 8-ray burst spark when copied. */
-export const CopyLinkTrigger = UI.extension({
+export const CopyLinkTrigger = extension({
 	name: "bark.copyLinkTrigger",
 	props: Schema.Struct({
 		copied: Schema.Boolean,
@@ -132,7 +132,7 @@ export const CopyLinkTrigger = UI.extension({
 })
 
 /** Site Controls sliders button anchored for the SiteControls popover. */
-export const SiteControlsTrigger = UI.extension({
+export const SiteControlsTrigger = extension({
 	name: "bark.siteControlsTrigger",
 	props: Schema.Struct({
 		open: Schema.Boolean,
@@ -144,7 +144,7 @@ export const SiteControlsTrigger = UI.extension({
 })
 
 /** Pinned browser extension toolbar button with icon and optional badge. */
-export const PinnedExtensionTrigger = UI.extension({
+export const PinnedExtensionTrigger = extension({
 	name: "bark.pinnedExtensionTrigger",
 	props: Schema.Struct({
 		name: Schema.String,

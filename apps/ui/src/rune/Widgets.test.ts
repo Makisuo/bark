@@ -241,7 +241,7 @@ it("raises remove from a removable button's mark and from Delete, and press from
 })
 
 const unavailable = "Widget unavailable"
-// What the web's runtime leaves in a widget whose code threw (`packages/mod-ui/src/runtime.ts`).
+// What a widget whose own code threw says.
 const broken = "Widget could not start. Check its code in Settings."
 it.each([
 	["a part listed twice", tree({ id: 1 }, { id: 1 })],
@@ -279,7 +279,7 @@ type Scripted = ReturnType<typeof helpers>["all"][number]
 it.each([
 	["its helper says its code failed", (helper: Scripted) => helper.say('{"type":"failed"}')],
 	["an error it did not catch ends its helper", (helper: Scripted) => helper.exit()],
-])("says what the web says in a widget's box when %s, and leaves the next one running", (_, end) => {
+])("says in a widget's box that its code is at fault when %s, and leaves the next one running", (_, end) => {
 	const bad = mount()
 	const good = mount()
 	good.last().say(tree(...button(1, "Log")))
@@ -588,7 +588,7 @@ it("draws a button's icon from the artwork of its name, and its label where the 
 		const within = (node: Node): Node[] => [node, ...node.children.flatMap(within)]
 		return control ? within(control).flatMap((node) => node.widget?.attrs.glyph ?? []) : []
 	}
-	// Tabler's own shapes, as the web host draws them: an icon Bark has no glyph of is drawn too.
+	// Tabler's own shapes: an icon Bark has no glyph of is drawn too.
 	for (const name of ["Hooks", "Reload"]) {
 		expect(glyphs(name)).toHaveLength(1)
 		expect(glyphs(name)[0]).toMatch(/^<svg viewBox="0 0 24 24" [^>]*stroke="currentColor"[^>]*><path /)

@@ -5,11 +5,9 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
-		"./theme": "./scripts/theme.ts",
+		"./vocabulary": "./src/vocabulary.ts",
 		"./style": "./src/style.ts",
-		"./html-style": "./src/html-style.ts",
-		"./icons": "./src/icons.ts",
-		"./runtime": "./src/runtime.ts"
+		"./icons": "./src/icons.ts"
 	},
 	"scripts": {
 		"typecheck": "effect-tsgo tsrs --noEmit",

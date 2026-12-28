@@ -11,13 +11,14 @@ import {
 	type Profile,
 } from "@bark/protocol"
 import { Renderer, type View } from "@effect/ui"
-import { type IconName, UI } from "@mapletechlabs/tessera/ui"
+import type { NoTextInput } from "@mapletechlabs/tessera"
+import type { IconName } from "../tessera/vocabulary.ts"
 import { shortcutText } from "../keys.ts"
-import type { BarkControl } from "../tessera/screen.ts"
+import type { BarkElements } from "../tessera/screen.ts"
 import { capsOf } from "../tessera/parts.ts"
 import { barkThemes, settingsStyles } from "../design/index.ts"
 
-export type SettingsH<M> = View.WithTags<M, unknown, UI.Subset<BarkControl>>
+export type SettingsH<M> = View.WithTags<M, unknown, BarkElements>
 
 export const activeProfileOf = (browser: BrowserState): Profile | undefined =>
 	browser.profiles.find((each) => each.id === browser.activeProfileId)
@@ -33,7 +34,7 @@ export const TsPage = <M>(h: SettingsH<M>) =>
 export const TsGroup = <M, R = never>(
 	h: SettingsH<M>,
 	title: string | null,
-	rows: ReadonlyArray<UI.NoTextInput<M, R>>,
+	rows: ReadonlyArray<NoTextInput<M, R>>,
 ) =>
 	h.section
 		.appearance("sidebar")
@@ -46,7 +47,7 @@ export const TsRow = <M, R = never>(
 	h: SettingsH<M>,
 	label: string,
 	detail: string | null,
-	...controls: ReadonlyArray<UI.NoTextInput<M, R>>
+	...controls: ReadonlyArray<NoTextInput<M, R>>
 ) =>
 	h.property
 		.appearance("justified")
@@ -64,7 +65,6 @@ export const TsSwitch = <M>(
 	disabled = false,
 ) =>
 	h.toggle
-		.annotate(UI.Presentation, "adaptive")
 		.appearance("switch")
 		.label(label)
 		.checked(on)

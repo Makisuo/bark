@@ -10,7 +10,7 @@
 import { BrowserState, hasOverlay } from "@bark/protocol"
 import { Component, Renderer, Subscription, UiSchema } from "@effect/ui"
 import { HtmlSubscription } from "@effect/ui/html"
-import { TesseraCommand, TextField, UI } from "@mapletechlabs/tessera/ui"
+import { TesseraCommand, TextField } from "@mapletechlabs/tessera"
 import { Layer, Schema, Stream } from "effect"
 import { barkScreen } from "./tessera/screen.ts"
 import { barkThemes } from "./design/index.ts"
@@ -121,7 +121,6 @@ const ShortcutsNoDeps = ShortcutsDef.make({
 		const open = isOpen(model.browser)
 		const sections = browser === null ? [] : shortcutMatches(model.query.text, browser)
 		return h.sheet
-			.annotate(UI.Presentation, "custom")
 			.theme(barkThemes.palette)
 			.open(open)
 			.chrome("none")

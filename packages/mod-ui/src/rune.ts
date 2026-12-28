@@ -2,7 +2,7 @@
 import { MOD_STATE_LIMIT } from "@bark/protocol/mod-state"
 import { Command, Component, Mount, Renderer, Subscription, UiSchema, View } from "@effect/ui"
 import { Html, HtmlCommand, HtmlSubscription } from "@effect/ui/html"
-import { UI as Tessera } from "@mapletechlabs/tessera/ui"
+import { CommandRefusedError, Host as Commands, type Requires } from "@mapletechlabs/tessera"
 import { Context, Effect, Layer, Option, Result, Schema, Stream, SubscriptionRef } from "effect"
 import { UI } from "./controls.ts"
 import { kit } from "./kit.ts"
@@ -19,7 +19,8 @@ import {
 	updates,
 	type Snapshot,
 } from "./Mod.ts"
-import { Style } from "./style.ts"
+import { Style, styled } from "./style.ts"
+import type { Control } from "./vocabulary.ts"
 
 declare function __post(json: string): void
 const post = <T>(payload: T) => __post(JSON.stringify(payload))
@@ -73,23 +74,13 @@ const host: Renderer.Host<Part> = {
 	elements: ["html", "tessera"],
 	runsMounts: false,
 	controlled: new Set(["value"]),
-	createElement: (tag, props) => {
-		if (tag.startsWith("ts:"))
-			Result.getOrThrow(Tessera.resolvePresentationResult(tag, props[Tessera.ANNOTATIONS_PROP], false))
-		return new Part(tag)
-	},
+	createElement: (tag) => new Part(tag),
 	createText: (text) => new Part("#text", text),
 	setText(node, value) {
 		node.text = value
 	},
 	setAttr: prop,
-	setProp: (node, name, value) => {
-		if (node.tag.startsWith("ts:") && name === Tessera.ANNOTATIONS_PROP) {
-			Result.getOrThrow(Tessera.resolvePresentationResult(node.tag, value, false))
-			return
-		}
-		prop(node, name, value)
-	},
+	setProp: prop,
 	insertBefore(parent, node, before) {
 		if (node === before) return
 		remove(node)
@@ -107,8 +98,17 @@ const host: Renderer.Host<Part> = {
 const focus = (action: string) => (part: unknown) => {
 	if (part instanceof Part) post({ type: "control", action, id: part.id })
 }
-const layer = Layer.merge(
+const refuse = (command: string) => () =>
+	Effect.fail(new CommandRefusedError({ command, reason: "a widget has no commands" }))
+const layer = Layer.mergeAll(
 	Renderer.layer(host),
+	Layer.succeed(Commands, {
+		setFocus: refuse("setFocus"),
+		select: refuse("select"),
+		scrollTo: refuse("scrollTo"),
+		revealRow: refuse("revealRow"),
+		measure: refuse("measure"),
+	}),
 	Layer.succeed(
 		Html.Host,
 		Html.Host.of({
@@ -133,6 +133,15 @@ const view = <N extends string, P, M, A, B, R, V extends View.Elements, L, RP = 
 			: Layer.effectDiscard(Renderer.mount(args[0], args[1], root))
 	return mount.pipe(Layer.provide(layer))
 }
+/** The same mount for a component built from a widget's own controls. */
+const screen = <N extends string, P, M, A, B, R, L, RP = never>(
+	...args:
+		| [component: Component.Members<N, {}, M, A, B, R, Requires<Control>, L>]
+		| [
+				component: Component.Members<N, P, M, A, B, R, Requires<Control>, L>,
+				props: Component.PropsInput<P, never, RP>,
+		  ]
+) => (args.length === 1 ? view(args[0]) : view(args[0], args[1]))
 const publish = (value: string) => Effect.sync(() => post({ type: "state", value }))
 const run = <E>(app: Layer.Layer<never, E, Host>) =>
 	Effect.runFork(
@@ -152,20 +161,18 @@ const Mod = {
 	snapshot,
 	stateLimit: MOD_STATE_LIMIT,
 	view,
-	screen: view,
+	screen,
 	run,
 }
 const Write = Command.make("Bark.share", { args: { value: Schema.String } }, ({ value }) =>
 	publish(value).pipe(Effect.as(Component.noop)),
 )
-const styled = <T>(element: { attr: (key: string, value: string) => T }, style: Style) =>
-	element.attr("bark-style", JSON.stringify(style))
 const defineMod = (views: Parameters<typeof select<() => void>>[1]) => {
 	const start = select(current, views)
 	if (!start) throw new Error("Missing view")
 	start()
 }
-const api = {
+export const api = {
 	Mod,
 	UI,
 	Style,

@@ -3,7 +3,7 @@
  * Each extension keeps its native Rune classes and ARIA semantics while its owning screen is `barkScreen`.
  */
 import type { View } from "@effect/ui"
-import { UI } from "@mapletechlabs/tessera/ui"
+import { extension } from "@mapletechlabs/tessera"
 import { Schema } from "effect"
 import { ariaFlag } from "../aria.ts"
 import { NativeClass, nativeAttributes } from "../native-contract.ts"
@@ -39,7 +39,7 @@ const decodeKey = Schema.decodeUnknownOption(
 	Schema.Struct({ key: Schema.String, composing: Schema.optional(Schema.Boolean) }),
 )
 
-export const SplitDropOverlay = UI.extension({
+export const SplitDropOverlay = extension({
 	name: "bark.splitDropOverlay",
 	props: Schema.Struct({
 		open: Schema.Boolean,
@@ -85,7 +85,7 @@ const BarkMenuColumnData = Schema.Struct({
 	rows: Schema.Array(BarkMenuRowData),
 })
 
-export const BarkMenuOverlay = UI.extension({
+export const BarkMenuOverlay = extension({
 	name: "bark.menuOverlay",
 	props: Schema.Struct({
 		open: Schema.Boolean,
@@ -113,7 +113,7 @@ const NewMenuRowData = Schema.Struct({
 	keys: Schema.NullOr(Schema.Array(Schema.String)),
 })
 
-export const NewMenuOverlay = UI.extension({
+export const NewMenuOverlay = extension({
 	name: "bark.newMenuOverlay",
 	props: Schema.Struct({
 		open: Schema.Boolean,
@@ -136,7 +136,7 @@ const LittleMoveRowData = Schema.Struct({
 	highlighted: Schema.Boolean,
 })
 
-export const LittleMoveCard = UI.extension({
+export const LittleMoveCard = extension({
 	name: "bark.littleMoveCard",
 	props: Schema.Struct({
 		search: Schema.String,
@@ -168,7 +168,7 @@ const LittleArcToastData = Schema.Struct({
 	text: Schema.String,
 })
 
-export const LittleArcChrome = UI.extension({
+export const LittleArcChrome = extension({
 	name: "bark.littleArcChrome",
 	props: Schema.Struct({
 		page: Schema.NullOr(
@@ -204,7 +204,7 @@ export const LittleArcChrome = UI.extension({
 	platforms: ["web"],
 })
 
-export const FolderPreviewOverlay = UI.extension({
+export const FolderPreviewOverlay = extension({
 	name: "bark.folderPreviewOverlay",
 	props: Schema.Struct({
 		open: Schema.Boolean,
