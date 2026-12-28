@@ -55,6 +55,13 @@ import {
 } from "./WidgetDesign.ts"
 
 describe("BarkDesign declarative Tessera v4 style system", () => {
+	it("writes a free edge of a pin as the native host reads it", () => {
+		const pinOf = (style: Parameters<typeof resolveStyle>[0]) => resolveStyle(style).pin
+		expect(pinOf(popoverStyles.sitePin)).toBe("- - -5 -5")
+		expect(pinOf(cardStyles.teThemeDelete)).toBe("- -5 -5 -")
+		expect(pinOf(settingsStyles.themeDelete)).toBe("- 4 4 -")
+	})
+
 	it("keeps shape and themed fallback independent of native glass availability", () => {
 		const native = bindBarkRune(barkEngine, { glass: true })
 		const reduced = bindBarkRune(barkEngine, { glass: true, reduceTransparency: true })

@@ -53,6 +53,7 @@ import {
 } from "../design/Popovers.ts"
 import { cardStyles, profileEditorStyles, downloadsStyles } from "../design/Cards.ts"
 import { settingsStyles } from "../design/Settings.ts"
+import { numberRow } from "./Wire.ts"
 
 export {
 	barkDesign,
@@ -283,7 +284,7 @@ export const encodeBarkRuneAttrs = (
 	if (s.pin !== undefined) {
 		const pin = s.pin
 		if (pin === "fill") {
-			a.pin = "0 0 0 0"
+			a.pin = numberRow("pin", [0, 0, 0, 0])
 		} else if ("anchor" in pin) {
 			const ox = resolvePinLength(pin.offsetX) ?? 0
 			const oy = resolvePinLength(pin.offsetY) ?? 0
@@ -292,18 +293,15 @@ export const encodeBarkRuneAttrs = (
 				a.left = formatNum(ox)
 				a.top = formatNum(oy)
 			} else if (pin.anchor === "topEnd") {
-				a.pin = `_ ${formatNum(oy)} ${formatNum(ox)} _`
+				a.pin = numberRow("pin", [null, oy, ox, null])
 			} else if (pin.anchor === "bottomStart") {
-				a.pin = `${formatNum(ox)} _ _ ${formatNum(oy)}`
+				a.pin = numberRow("pin", [ox, null, null, oy])
 			} else if (pin.anchor === "bottomEnd") {
-				a.pin = `_ _ ${formatNum(ox)} ${formatNum(oy)}`
+				a.pin = numberRow("pin", [null, null, ox, oy])
 			}
 		} else {
-			const n = (v: unknown) => {
-				const resolved = resolvePinLength(v)
-				return resolved !== undefined ? formatNum(resolved) : "_"
-			}
-			a.pin = `${n(pin.start)} ${n(pin.top)} ${n(pin.end)} ${n(pin.bottom)}`
+			const edge = (v: unknown) => resolvePinLength(v) ?? null
+			a.pin = numberRow("pin", [edge(pin.start), edge(pin.top), edge(pin.end), edge(pin.bottom)])
 		}
 	}
 
