@@ -3,8 +3,7 @@
  * (`apps/ui/src/rune/WidgetDesign.ts`): a part carries its control and its name, never a style.
  */
 import { View } from "@effect/ui"
-import { annotation, compose, defineVocabulary } from "@mapletechlabs/tessera"
-import { Schema } from "effect"
+import { compose, defineVocabulary } from "@mapletechlabs/tessera"
 import { controls, iconNames, type Control } from "./vocabulary.ts"
 
 type Element = View.Element<unknown, unknown>
@@ -203,8 +202,6 @@ function render(key: Control, node: Element): Element {
 export const widgets = defineVocabulary(controls, render)
 const keys = Object.keys(controls) as Control[]
 export const UI = {
-	/** Mods name it to ask for a system switch. Bark draws every control itself, so it changes nothing. */
-	Presentation: annotation("tessera.presentation", ["toggle"], Schema.Literals(["adaptive", "custom"])),
 	component: widgets.subset(keys),
 	subset: <K extends Control>(names: readonly K[]) => widgets.subset(names),
 }

@@ -1,7 +1,7 @@
 import { View } from "@effect/ui"
 import type { TesseraTags } from "@mapletechlabs/tessera"
 import { expect, it } from "vitest"
-import { UI, widgets } from "./controls.ts"
+import { widgets } from "./controls.ts"
 import { tablerIcons } from "./icons.ts"
 import { type Control, type controls, iconNames } from "./vocabulary.ts"
 
@@ -9,11 +9,6 @@ const h = widgets.vocabulary.tags as Pick<TesseraTags<typeof controls, boolean>,
 
 it("provides artwork for every icon in the widget vocabulary", () => {
 	for (const name of iconNames) expect(tablerIcons.get(name), name).toMatch(/<(path|rect|circle) /)
-})
-
-it("takes the annotation installed mods put on a toggle", () => {
-	const toggle = View.build(h.toggle.annotate(UI.Presentation, "adaptive").label("Fahrenheit"), [])
-	expect(toggle.props).toMatchObject({ recipe: "toggle", label: "Fahrenheit" })
 })
 
 it("composes every widget builder into shared primitive parts", () => {
