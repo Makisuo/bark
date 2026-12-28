@@ -482,7 +482,6 @@ const barkDesignSystem = createDesignSystem(barkTokens, {
 			pressSoft: 0.97,
 			normal: 1,
 			hoverSwatch: 1.03,
-			hoverTile: RAISED_TILE.scale,
 			hoverSwatchLg: 1.12,
 		},
 		zIndex: {

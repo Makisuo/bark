@@ -395,9 +395,7 @@ impl Tree {
     fn moves(&self, patch: &Patch) -> bool {
         patch.put.iter().any(|next| {
             let prev = self.nodes.get(&next.id);
-            // The chosen row can change without moving the fallback indicator.
-            // Keep the tile springs in the ordinary motion decision.
-            #[cfg(feature = "settings-player")]
+            // A row chosen raises its tile (`settings_player.rs`), whatever else the patch holds.
             if prev.is_some_and(|old| old.tokens("aria")("selected") != next.tokens("aria")("selected"))
                 && self.settings.borrow().has_tile(next)
             {
@@ -486,7 +484,6 @@ pub(super) fn poll(tree: &mut Tree, now: f64, tx: &mut rune::Tx) -> bool {
     if let Some(next) = tree.bobbing.values().copied().reduce(f64::min) {
         tx.wake_after(std::time::Duration::from_secs_f64((next - now).max(0.)));
     }
-    #[cfg(feature = "settings-player")]
     tree.settings.get_mut().poll(now, tx);
     // A ring that has turned its rounds is drawn at rest. No wake is asked for that: a turning ring
     // draws frames of its own, and one that draws none has nothing to stop.

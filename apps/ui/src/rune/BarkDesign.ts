@@ -428,9 +428,6 @@ export const encodeBarkRuneAttrs = (
 		if (s.opacity === 0 && g.opacity === 1) a.reveal = "1"
 		if (g.background !== undefined) a.groupFill = col(g.background)
 		if (g.color !== undefined) a.hoverColor = col(g.color)
-		if (g.scale !== undefined || g.rotate !== undefined) {
-			a.hotPose = `${formatNum(g.scale ?? s.scale ?? 1)} ${formatNum(g.rotate ?? s.rotate ?? 0)}`
-		}
 	}
 
 	// Rune-only compositor & behavior metadata (kept out of strict token-closed `BrandedStyle`s)
@@ -451,8 +448,6 @@ export const encodeBarkRuneAttrs = (
 		if (rm.rich) a.rich = "1"
 		if (rm.focusFill !== undefined) a.focusFill = rm.focusFill
 		if (rm.hot) a.hot = "1"
-		if (rm.hotPose !== undefined) a.hotPose = rm.hotPose
-		if (rm.selectedTurn !== undefined && meta?.selected) a.turn = rm.selectedTurn
 	}
 
 	// Normalize opaque `#rrggbbff` -> `#rrggbb` in color-bearing attributes

@@ -1,18 +1,14 @@
-//! Only the Settings document supplies bindings. Rune owns layout,
-//! gradients, shadows, text, focus, scrolling, hit testing and the window palette.
-//! The linked sheets own the indicator, tile poses and switches.
-use crate::{HashMap, Id, Item, Patch, Tree, paint::Corner};
+//! What moves in Settings between patches: the highlight behind the chosen row, the tile on the row that is
+//! chosen or under the pointer, and each switch's knob. The document sends their size and paint, and the row
+//! or switch each goes by. Only their places are kept here, in values Rune plays without a new view.
+use crate::contract::motion as m;
+use crate::{HashMap, Id, Item, Patch, Tree};
 use rune::{Curve, Cx, Easing, El, Live, Spring, Tx};
 use std::sync::LazyLock;
-use tessera_slice::{Facts, Paint, Scene};
-
-const NAV: &str = include_str!(concat!(env!("OUT_DIR"), "/nav.json"));
-const TILE: &str = include_str!(concat!(env!("OUT_DIR"), "/tile.json"));
-const SWITCH: &str = include_str!(concat!(env!("OUT_DIR"), "/switch.json"));
 
 // These 28pt tiles move less than 1.5pt at a corner per property. Rune's
 // default 1e-5 transform tolerance keeps the window drawing long past that
-// movement's visible end. Bake one unit response per authored spring. The
+// movement's visible end. Bake one unit response of the spring. The
 // 2% position envelope bounds the remaining travel to 0.03pt per property.
 struct TileCurve {
     seconds: f32,
@@ -35,144 +31,122 @@ impl TileCurve {
 
     fn animation(&'static self) -> Curve {
         // Rune adds overlapping target deltas, preserving the previous
-        // response on a reversal. The tile scene itself has no second clock.
+        // response on a reversal.
         Curve::tween(self.seconds, Easing::Piecewise(&self.stops))
     }
 }
 
-static SPRINGS: LazyLock<(TileCurve, TileCurve)> = LazyLock::new(|| {
-    #[derive(serde::Deserialize)]
-    struct Physics {
-        k: f32,
-        c: f32,
-    }
-    #[derive(serde::Deserialize)]
-    struct Motion {
-        scale: Physics,
-        turn: Physics,
-    }
-    let spec: Motion =
-        serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/tile-springs.json")))
-            .expect("linked tile springs");
-    let spring = |p: Physics| TileCurve::new(Spring::from_stiffness_damping(p.k, p.c, 1.));
-    (spring(spec.scale), spring(spec.turn))
-});
+static RAISE: LazyLock<TileCurve> = LazyLock::new(|| TileCurve::new(m::RAISE));
 
-#[derive(Clone, Copy, PartialEq)]
-enum Part {
-    Indicator(Id),
-    Tile(Id),
-    Switch,
-}
-
-#[derive(Clone, Copy, Default, PartialEq)]
-struct Inputs {
-    rect: Option<[f64; 4]>,
-    viewport: [f64; 2],
-    selected: bool,
-    hover: bool,
-    checked: bool,
-    disabled: bool,
-    reduce: bool,
-}
-
-impl Inputs {
-    fn facts(self) -> Facts {
-        let mut facts = Facts {
-            palette: "settings".into(),
-            reduce: self.reduce,
-            ..Facts::default()
-        };
-        for (key, on) in [
-            ("selected", self.selected),
-            ("hover", self.hover),
-            ("checked", self.checked),
-            ("disabled", self.disabled),
-            ("reduce", self.reduce),
-        ] {
-            if on {
-                facts.flags.insert(key.into());
-            }
-        }
-        facts
-    }
-}
-
-struct Binding {
-    part: Part,
-    scene: Scene,
-    // These are presentation bindings. Updating a knob or an indicator alone
-    // should never rebuild the Settings document on each clock tick.
-    knob: Option<Live<[f32; 2]>>,
-    rect: Option<Live<[f32; 4]>>,
-    scale: Option<Live<f32>>,
-    last: Option<Inputs>,
+/// Numbers on their way to a target along `EASE_OUT`. The first target, and any `land` asks for, is met at once.
+struct Glide<const N: usize> {
+    seconds: f64,
+    from: [f32; N],
+    to: Option<[f32; N]>,
+    began: f64,
+    seen: f64,
     active: bool,
 }
 
-impl Binding {
-    fn new(part: Part) -> Self {
-        let scene = Scene::load(match part {
-            Part::Indicator(_) => NAV,
-            Part::Tile(_) => TILE,
-            Part::Switch => SWITCH,
-        });
-        Self {
-            part,
-            scene,
-            knob: matches!(part, Part::Switch).then(|| Live::new([0.; 2])),
-            rect: matches!(part, Part::Indicator(_)).then(|| Live::new([0.; 4])),
-            scale: matches!(part, Part::Tile(_)).then(|| Live::new(1.)),
-            last: None,
-            active: false,
+impl<const N: usize> Glide<N> {
+    fn new(seconds: f64) -> Self {
+        Self { seconds, from: [0.; N], to: None, began: 0., seen: 0., active: false }
+    }
+
+    fn at(&self, now: f64) -> [f32; N] {
+        let to = self.to.unwrap_or(self.from);
+        let t = m::EASE_OUT.eval(((now - self.began) / self.seconds) as f32);
+        std::array::from_fn(|i| self.from[i] + (to[i] - self.from[i]) * t)
+    }
+
+    fn aim(&mut self, now: f64, to: [f32; N], land: bool) -> [f32; N] {
+        if self.to.is_none() || land {
+            (self.from, self.to) = (to, Some(to));
+        } else if self.to != Some(to) {
+            // Rune presents a motion one small step into its way. Begin at most one 120 Hz tick back
+            // (Rune FrameClock's resume step), never the whole idle gap.
+            let start = (now - 1. / 120.).max(self.seen);
+            self.from = self.at(start);
+            (self.to, self.began) = (Some(to), start);
+        }
+        self.seen = now;
+        self.active = self.to != Some(self.from) && now - self.began < self.seconds;
+        self.at(now)
+    }
+}
+
+enum Part {
+    Indicator {
+        list: Id,
+        size: [f32; 2],
+        glide: Glide<4>,
+        rect: Live<[f32; 4]>,
+    },
+    Tile {
+        row: Id,
+        raised: Option<bool>,
+        scale: Live<f32>,
+    },
+    Switch {
+        glide: Glide<2>,
+        knob: Live<[f32; 2]>,
+    },
+}
+
+impl Part {
+    fn owner(&self) -> Option<Id> {
+        match *self {
+            Part::Indicator { list, .. } => Some(list),
+            Part::Tile { row, .. } => Some(row),
+            Part::Switch { .. } => None,
         }
     }
 
-    fn advance(&mut self, now: f64, next: Inputs) {
-        if self.last == Some(next) && (!self.active || self.scene.time() == now) {
-            return;
-        }
-        if let Some(rect) = next.rect {
-            self.scene.measure("indicator", Some(rect));
-        }
-        let [w, h] = next.viewport;
-        // Rune presents a newly committed motion one small step into its
-        // trajectory. Prime only changed targets, at most one 120 Hz tick
-        // back (Rune FrameClock's resume step), never the entire idle gap.
-        if !matches!(self.part, Part::Tile(_))
-            && self.last.is_some()
-            && self.last != Some(next)
-            && !next.reduce
-        {
-            let start = (now - 1000. / 120.).max(self.scene.time());
-            if start < now {
-                self.scene.advance(start, w, h, next.facts(), false);
+    fn named(name: &str, owner: Option<Id>) -> Option<Self> {
+        Some(match (name, owner) {
+            ("indicator", Some(list)) => Part::Indicator {
+                list,
+                size: [0.; 2],
+                glide: Glide::new(m::ROW_GLIDE),
+                rect: Live::new([0.; 4]),
+            },
+            ("tile", Some(row)) => Part::Tile { row, raised: None, scale: Live::new(1.) },
+            ("switch", _) => {
+                Part::Switch { glide: Glide::new(m::KNOB_GLIDE), knob: Live::new([0.; 2]) }
             }
+            _ => return None,
+        })
+    }
+
+    fn active(&self) -> bool {
+        match self {
+            Part::Indicator { glide, .. } => glide.active,
+            Part::Switch { glide, .. } => glide.active,
+            Part::Tile { .. } => false,
         }
-        self.active = self.scene.advance(now, w, h, next.facts(), false).more;
-        if let Some(knob) = &self.knob {
-            let n = self.scene.nodes().nth(1).expect("switch knob");
-            knob.set([n.x as f32, n.y as f32]);
-        }
-        if let Some(rect) = &self.rect {
-            let n = self.scene.nodes().next().expect("indicator");
-            rect.set([n.x as f32, n.y as f32, n.w as f32, n.h as f32]);
-        }
-        if let Some(scale) = &self.scale {
-            let target = self.scene.nodes().next().expect("tile").scale as f32;
-            if self.last.is_none() || next.reduce {
-                scale.snap(target);
-            } else {
-                scale.set(target);
+    }
+
+    /// The next frame of a glide under way.
+    fn play(&mut self, now: f64) {
+        match self {
+            Part::Indicator { glide, rect, .. } if glide.active => {
+                if let Some(to) = glide.to {
+                    rect.set(glide.aim(now, to, false));
+                }
             }
+            Part::Switch { glide, knob } if glide.active => {
+                if let Some(to) = glide.to {
+                    knob.set(glide.aim(now, to, false));
+                }
+            }
+            _ => {}
         }
-        self.last = Some(next);
     }
 }
 
 #[derive(Default)]
 pub(super) struct Player {
-    bindings: HashMap<Id, Binding>,
+    parts: HashMap<Id, Part>,
     knobs: HashMap<Id, Id>,
     now: f64,
     dirty: bool,
@@ -182,65 +156,60 @@ pub(super) struct Player {
 impl Player {
     pub(super) fn bind(&mut self, mut patch: Patch) -> Patch {
         for id in &patch.drop {
-            self.bindings.remove(id);
+            self.parts.remove(id);
             self.knobs.remove(id);
         }
         for item in &mut patch.put {
             let id = item.id;
             let owner = item.attrs.get("settingsOwner").and_then(|v| v.parse().ok());
+            let name = item.attrs.get("settingsPlayer").cloned().unwrap_or_default();
             self.knobs.remove(&id);
-            // The linked sheet replaces these fallback motion writers. A
-            // property must be interpolated exactly once.
-            let (part, remove): (Option<Part>, &[&str]) =
-                match (item.attrs.get("settingsPlayer").map(String::as_str), owner) {
-                    (Some("indicator"), Some(bar)) => (Some(Part::Indicator(bar)), &["shiftMs"]),
-                    (Some("tile"), Some(row)) => {
-                        (Some(Part::Tile(row)), &["hotPose", "turn", "scale"])
-                    }
-                    (Some("switch"), _) => (Some(Part::Switch), &["glidingSwitch", "justify"]),
-                    (Some("knob"), Some(track)) => {
-                        self.knobs.insert(id, track);
-                        (None, &["glidingKnob"])
-                    }
-                    _ => (None, &[]),
-                };
-            for &key in remove {
-                item.attrs.remove(key);
-            }
-            match part {
-                Some(part) if self.bindings.get(&id).is_none_or(|b| b.part != part) => {
-                    self.bindings.insert(id, Binding::new(part));
+            match (name.as_str(), owner) {
+                // A switch elsewhere glides by its layout. Its knob must not be moved twice.
+                ("switch", _) => {
+                    item.attrs.remove("glidingSwitch");
+                    item.attrs.remove("justify");
                 }
-                None => {
-                    self.bindings.remove(&id);
+                ("knob", Some(track)) => {
+                    item.attrs.remove("glidingKnob");
+                    self.knobs.insert(id, track);
                 }
                 _ => {}
             }
+            match Part::named(&name, owner) {
+                Some(part) => {
+                    let same = |old: &Part| {
+                        std::mem::discriminant(old) == std::mem::discriminant(&part)
+                            && old.owner() == part.owner()
+                    };
+                    if !self.parts.get(&id).is_some_and(same) {
+                        self.parts.insert(id, part);
+                    }
+                }
+                None => {
+                    self.parts.remove(&id);
+                }
+            }
         }
-        self.dirty = !self.bindings.is_empty();
+        self.dirty = !self.parts.is_empty();
         patch
     }
 
     pub(super) fn has_tile(&self, row: &Item) -> bool {
-        !self.bindings.is_empty()
-            && row.children.iter().any(|id| {
-                self.bindings
-                    .get(id)
-                    .is_some_and(|b| b.part == Part::Tile(row.id))
-            })
+        row.children.iter().any(|id| {
+            matches!(self.parts.get(id), Some(Part::Tile { row: owner, .. }) if *owner == row.id)
+        })
     }
 
     pub(super) fn poll(&mut self, now: f64, tx: &mut Tx) {
-        self.now = now * 1000.;
-        // The document already requests a view for a patch. Only an active
-        // live binding needs to be sampled between commits.
+        self.now = now;
+        // The document already requests a view for a patch. Only a glide
+        // under way needs to be sampled between commits.
         if self.active && !self.dirty {
             self.active = false;
-            for binding in self.bindings.values_mut().filter(|b| b.active) {
-                if let Some(input) = binding.last {
-                    binding.advance(self.now, input);
-                }
-                self.active |= binding.active;
+            for part in self.parts.values_mut() {
+                part.play(now);
+                self.active |= part.active();
             }
         }
         if self.active || self.dirty {
@@ -250,99 +219,91 @@ impl Player {
     }
 
     pub(super) fn sample(&mut self, tree: &Tree, cx: &Cx<Tree>) {
+        let (now, reduced) = (self.now, cx.is_reduced_motion());
         self.active = false;
-        for (&id, binding) in &mut self.bindings {
-            let mut input = Inputs {
-                reduce: cx.is_reduced_motion(),
-                ..Inputs::default()
-            };
-            match binding.part {
-                Part::Indicator(bar) => {
-                    let Some(list) = tree.nodes.get(&bar) else {
+        for (id, part) in &mut self.parts {
+            match part {
+                Part::Indicator { list, size, glide, rect } => {
+                    let Some(list) = tree.nodes.get(list) else {
                         continue;
                     };
-                    let Some(row) = list
+                    let chosen = list
                         .children
                         .iter()
                         .filter_map(|id| tree.nodes.get(id))
-                        .find(|row| row.tokens("aria")("selected"))
-                    else {
-                        continue;
-                    };
+                        .find(|row| row.tokens("aria")("selected"));
                     // Read both targets before transforms or scroll. They share
                     // one coordinate space, including in the compact sidebar.
                     let (Some([left, top, width, height]), Some([x, y, w, h])) =
-                        (cx.layout(&list.key), cx.layout(&row.key))
+                        (cx.layout(&list.key), chosen.and_then(|row| cx.layout(&row.key)))
                     else {
                         continue;
                     };
-                    input.viewport = [width.into(), height.into()];
-                    input.rect = Some([x - left, y - top, w, h].map(f64::from));
+                    // A sidebar that is sized takes the highlight with it.
+                    let sized = std::mem::replace(size, [width, height]) != [width, height];
+                    rect.set(glide.aim(now, [x - left, y - top, w, h], reduced || sized));
                 }
-                Part::Tile(row) => {
-                    let Some(tab) = tree.nodes.get(&row) else {
+                Part::Tile { row, raised, scale } => {
+                    let Some(tab) = tree.nodes.get(row) else {
                         continue;
                     };
-                    input.hover = !tree.dragging && tree.hot == Some(row);
-                    input.selected = tab.tokens("aria")("selected");
+                    let hovered = !reduced && !tree.dragging && tree.hot == Some(*row);
+                    let up = hovered || tab.tokens("aria")("selected");
+                    let target = if up { m::RAISED_SCALE } else { 1. };
+                    if raised.replace(up).is_none() || reduced {
+                        scale.snap(target);
+                    } else {
+                        scale.set(target);
+                    }
                 }
-                Part::Switch => {
-                    let track = &tree.nodes[&id];
-                    input.checked = track.tokens("aria")("checked");
-                    input.disabled =
-                        track.attrs.contains_key("disabled") || track.tokens("aria")("disabled");
+                Part::Switch { glide, knob } => {
+                    let Some(track) = tree.nodes.get(id) else {
+                        continue;
+                    };
+                    let travel = if track.tokens("aria")("checked") { travel(track, tree) } else { 0. };
+                    knob.set(glide.aim(now, [travel, 0.], reduced));
                 }
             }
-            binding.advance(self.now, input);
-            self.active |= binding.active;
+            self.active |= part.active();
         }
     }
 
-    pub(super) fn paint(&self, tree: &Tree, item: &Item, mut el: El) -> El {
-        let (id, slot) = match self.knobs.get(&item.id) {
-            Some(&track) => (track, 1),
-            None => (item.id, 0),
-        };
-        let Some(binding) = self.bindings.get(&id) else {
-            return el;
-        };
-        let Some(n) = binding.scene.nodes().nth(slot) else {
-            return el;
-        };
-        // Keep the native artwork on the tile and Bark's live palette on
-        // every role. No palette resolution or per-frame events cross IPC.
-        let color = match &n.fill {
-            Paint::Role(name) if name == "card" => tree.tint("ink-card"),
-            Paint::Role(name) if name == "brand" => tree.tint("ink-accent"),
-            Paint::Role(name) if name == "track" => {
-                item.attrs.get("fill").and_then(|ink| tree.tint(ink))
+    pub(super) fn paint(&self, item: &Item, el: El) -> El {
+        let owner = self.knobs.get(&item.id);
+        match self.parts.get(owner.unwrap_or(&item.id)) {
+            Some(Part::Indicator { glide, rect, .. }) => {
+                let el = el.instant_changes();
+                // Until the rows are measured, it is where the document put it.
+                if glide.to.is_some() { el.offset(0., 0.).live_rect(rect) } else { el }
             }
-            Paint::Rgba(0xffffffff) => Some(rune::Color::WHITE),
-            _ => None,
-        };
-        if let Some(color) = color {
-            el = el.fill(color);
-        }
-        let (w, h) = (n.w as f32, n.h as f32);
-        el = Corner::of(n.radius as f32, Some(w.min(h)), false).on(el);
-        el = el.w(w).h(h).opacity(n.opacity as f32);
-        // A changing static scale keeps Rune rasterizing for an extra 100 ms.
-        // A live scale uses the same native curve and rests with its last sample.
-        if let Some(target) = &binding.scale {
-            let (scale, turn) = &*SPRINGS;
-            return el
-                .animated_changes()
-                .rotate((n.turn as f32).to_radians())
-                .rotate_motion(turn.animation())
-                .live_scale(target.smooth_with(scale.animation()));
-        }
-        el = el.instant_changes();
-        match (&binding.rect, &binding.knob, slot) {
-            (Some(rect), _, _) => el.offset(0., 0.).live_rect(rect),
-            (_, Some(knob), 1) => el.live_offset(knob),
-            _ => el,
+            // A changing static scale keeps Rune rasterizing for an extra 100 ms.
+            // A live scale uses the same native curve and rests with its last sample.
+            Some(Part::Tile { raised, scale, .. }) => {
+                let turn = if *raised == Some(true) { m::RAISED_TURN } else { 0. };
+                el.animated_changes()
+                    .rotate(turn.to_radians())
+                    .rotate_motion(RAISE.animation())
+                    .live_scale(scale.smooth_with(RAISE.animation()))
+            }
+            Some(Part::Switch { knob, .. }) => {
+                let el = el.instant_changes();
+                if owner.is_some() { el.live_offset(knob) } else { el }
+            }
+            None => el,
         }
     }
+}
+
+/// How far a switch's knob goes: the track's width, less its padding and the knob.
+fn travel(track: &Item, tree: &Tree) -> f32 {
+    let number = |item: &Item, key: &str| {
+        item.attrs.get(key).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.)
+    };
+    let knob = track.children.first().and_then(|id| tree.nodes.get(id));
+    number(track, "width")
+        - number(track, "padding-left")
+        - number(track, "padding-right")
+        - knob.map_or(0., |knob| number(knob, "width"))
 }
 
 #[cfg(test)]
@@ -357,7 +318,7 @@ mod tests {
         serde_json::json!([
             {"id":3,"tag":"div","attrs":{"width":"136","height":"47","aria":if second {"unselected"} else {"selected"}},"children":[]},
             {"id":4,"tag":"div","attrs":{"width":"136","height":"37","hot":"1","aria":if second {"selected"} else {"unselected"}},"children":[5]},
-            {"id":6,"tag":"div","attrs":{"width":"36","height":"21","axis":"row","settingsPlayer":"switch","glidingSwitch":"1","justify":if second {"end"} else {"start"},"aria":if second {"checked"} else {"unchecked"}},"children":[7]}
+            {"id":6,"tag":"div","attrs":{"width":"36","height":"21","axis":"row","padding-top":"2","padding-right":"2","padding-bottom":"2","padding-left":"2","settingsPlayer":"switch","glidingSwitch":"1","justify":if second {"end"} else {"start"},"aria":if second {"checked"} else {"unchecked"}},"children":[7]}
         ])
     }
     fn fixture(reduce: bool) -> Runtime<Tree> {
@@ -365,8 +326,8 @@ mod tests {
         tree.apply(patch(serde_json::json!([
             {"id":0,"tag":"root","attrs":{},"children":[1,6]},
             {"id":1,"tag":"div","attrs":{"width":"136","height":"87","gap":"3"},"children":[2,3,4]},
-            {"id":2,"tag":"div","attrs":{"width":"100%","height":"40","absolute":"1","top":"0","left":"0","settingsPlayer":"indicator","settingsOwner":"1","shift":"0 42","shiftMs":"230"},"children":[]},
-            {"id":5,"tag":"div","attrs":{"settingsPlayer":"tile","settingsOwner":"4","hotPose":"1.06 -4"},"children":[]},
+            {"id":2,"tag":"div","attrs":{"width":"100%","height":"40","absolute":"1","top":"0","left":"0","settingsPlayer":"indicator","settingsOwner":"1","shift":"0 42"},"children":[]},
+            {"id":5,"tag":"div","attrs":{"settingsPlayer":"tile","settingsOwner":"4"},"children":[]},
             {"id":7,"tag":"div","attrs":{"width":"17","height":"17","settingsPlayer":"knob","settingsOwner":"6","glidingKnob":"1"},"children":[]}
         ])));
         tree.apply(patch(state(false)));
@@ -481,7 +442,7 @@ mod tests {
             drop: vec![1, 2, 3, 4, 5, 6, 7],
         });
         let player = rt.state.settings.borrow();
-        assert!(player.bindings.is_empty() && player.knobs.is_empty());
+        assert!(player.parts.is_empty() && player.knobs.is_empty());
     }
 
     fn turn(rt: &Runtime<Tree>) -> f32 {
@@ -492,7 +453,7 @@ mod tests {
     fn bounded_spring_preserves_the_authored_overshoot_and_settles() {
         let spring = Spring::from_stiffness_damping(5145., 105., 1.);
         let mut peak: f32 = 0.;
-        let curve = &SPRINGS.1;
+        let curve = &*RAISE;
         let easing = Easing::Piecewise(&curve.stops);
         for frame in 0..240 {
             let t = frame as f32 / 240.;
@@ -622,11 +583,11 @@ mod tests {
             let tile = tree
                 .settings
                 .borrow()
-                .bindings
+                .parts
                 .iter()
-                .find_map(|(&id, b)| {
-                    let Part::Tile(row) = b.part else { return None };
-                    (tree.nodes[&row].attrs.get("label")? == "Profiles").then(|| id.to_string())
+                .find_map(|(&id, part)| {
+                    let Part::Tile { row, .. } = part else { return None };
+                    (tree.nodes[row].attrs.get("label")? == "Profiles").then(|| id.to_string())
                 })
                 .expect("Profiles tile");
             let mut rt = Runtime::new(

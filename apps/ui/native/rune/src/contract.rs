@@ -256,11 +256,16 @@ pub mod motion {
     pub const AFTER_FLIGHT: Spring = Spring::new(0.1976, 0.);
     pub const CARRY_IN: Spring = Spring::new(0.26, 0.2);
     pub const CARRY_OUT: Spring = Spring::new(0.1692, 0.);
+    pub const RAISE: Spring = Spring::new(0.08759659, 0.26807496);
     pub const HOVER: Curve = Curve::tween(0.12, Easing::cubic(0.25, 0.1, 0.25, 1.));
     pub const LEAN: Curve = Curve::tween(0.24, Easing::cubic(0.32, 0.72, 0., 1.));
     pub const RELOAD: Curve = Curve::tween(0.62, Easing::cubic(0.32, 0.72, 0., 1.));
     pub const EASE_OUT: Easing = Easing::cubic(0.32, 0.72, 0., 1.);
     pub const FOLDS: SpringPair = SpringPair::new(UNFOLD, FOLD);
+    pub const ROW_GLIDE: f64 = 0.23;
+    pub const KNOB_GLIDE: f64 = 0.2;
+    pub const RAISED_SCALE: f32 = 1.06;
+    pub const RAISED_TURN: f32 = -4.;
     pub const RESIZE: f32 = 0.00058;
     pub const LIFT_ROW: f32 = 1.025;
     pub const LIFT_TILE: f32 = 1.06;
@@ -347,7 +352,6 @@ pub mod rows {
     pub const AFTER: Format<7> = Format { name: "after", free: true, words: 4 };
     pub const GROUP_BOX: Format<7> = Format { name: "groupBox", free: true, words: 4 };
     pub const BETWEEN: Format<7> = Format { name: "between", free: true, words: 4 };
-    pub const HOT_POSE: Format<2> = Format { name: "hotPose", free: false, words: 0 };
     /// Each row's name, numbers, whether one may be left out, and words, for the fixtures.
     pub const ALL: &[(&str, usize, bool, usize)] = &[
         ("pin", 4, true, 0),
@@ -366,6 +370,5 @@ pub mod rows {
         ("after", 7, true, 4),
         ("groupBox", 7, true, 4),
         ("between", 7, true, 4),
-        ("hotPose", 2, false, 0),
     ];
 }

@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { waitFor } from "./wait-for.ts"
-import { expect, it, vi } from "vitest"
+import { expect, it } from "vitest"
 import { testBrowser } from "../test-shell.ts"
 import type { Patch } from "./Host.ts"
 import { settingsFrame } from "../design/Settings.ts"
@@ -55,34 +55,17 @@ it("sizes the sheet as its media queries do", () => {
 	})
 })
 
-it("slides the navigation's indicator to the chosen section over 230ms", async () => {
+it("puts the navigation's indicator behind the chosen section", async () => {
 	const { doc, patches } = settings("General")
 	try {
 		await waitFor(() => expect(doc.find("ts-tabBar-indicator")).toBeDefined())
 		const indicator = () => projected(patches).named("ts-tabBar-indicator")[0]?.attrs
-		expect(indicator()).toMatchObject({ shift: "0 0", shiftMs: "230" })
+		expect(indicator()).toMatchObject({ shift: "0 0" })
 		doc.input({ kind: "click", id: doc.find("Profiles")! })
 		// Two rows of 40 down, with the 2 between each.
-		await waitFor(() => expect(indicator()).toMatchObject({ shift: "0 84", shiftMs: "230" }))
+		await waitFor(() => expect(indicator()).toMatchObject({ shift: "0 84" }))
 	} finally {
 		doc.dispose()
-	}
-})
-
-it("retains the stock motion attributes with the player disabled", async () => {
-	vi.stubEnv("BARK_SETTINGS_PLAYER", "0")
-	const { doc, patches } = settings("General")
-	try {
-		await waitFor(() => expect(doc.find("Profiles")).toBeDefined())
-		const { named } = projected(patches)
-		const tile = named("ts-tabBar-tile")[0]!
-		expect(tile.attrs.hotPose).toBe("1.06 -4")
-		expect(tile.attrs.settingsPlayer).toBeUndefined()
-		expect(named("ts-tabBar-indicator")[0]!.attrs.shiftMs).toBe("230")
-		expect(named("ts-toggle")[0]!.attrs.glidingSwitch).toBe("1")
-	} finally {
-		doc.dispose()
-		vi.unstubAllEnvs()
 	}
 })
 
@@ -90,12 +73,10 @@ it.each([
 	[1440, 900],
 	[640, 720],
 ] as const)("binds the Settings player at %i × %i", async (width, height) => {
-	vi.stubEnv("BARK_SETTINGS_PLAYER", undefined)
 	const { doc, patches, commands, state } = settings("General", { searchSuggestions: "Off" })
 	try {
 		doc.resize({ width, height })
-		// Record exactly what the document sends. The offscreen host can replay
-		// the same timeline with or without the Settings player.
+		// Record exactly what the document sends, for the offscreen host to replay.
 		const replay: string[] = []
 		let from = 0
 		function record(seconds: number) {
@@ -150,7 +131,6 @@ it.each([
 		}
 	} finally {
 		doc.dispose()
-		vi.unstubAllEnvs()
 	}
 })
 
@@ -277,13 +257,9 @@ it("names what its parts do under the pointer as their `:hover` rules do", async
 		expect(shut).toMatchObject({ opacity: "0.46" })
 		expect([shut?.hoverFill, shut?.pressScale]).toEqual([undefined, undefined])
 		expect(tagged("select")[0]?.attrs).toMatchObject({ hoverFill: "ink-key" })
-		// `.settings-section:hover .settings-tile`: the row says where the pointer is, its tile tilts.
+		// The row says where the pointer is. The host raises its tile (`settings_player.rs`).
 		const rows = named("ts-tabBar-tab")
 		expect(rows.every((row) => row.attrs.hot === "1")).toBe(true)
-		const tiles = new Set(rows.flatMap((row) => row.children))
-		const tilted = named("ts-tabBar-tile").filter((tile) => tiles.has(tile.id))
-		expect(tilted).toHaveLength(rows.length)
-		expect(tilted.every((tile) => tile.attrs.hotPose === "1.06 -4")).toBe(true)
 		// `.settings-segment:hover .settings-window`: a ring 2 wide outside the picture not chosen.
 		const chosen = new Set(
 			named("ts-choiceGroup-choice")

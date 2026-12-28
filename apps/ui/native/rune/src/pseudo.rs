@@ -18,8 +18,6 @@
 //! - `hot`: a row whose `collapse` children take room only while the pointer is on it or the
 //!   keyboard is in it (`:hover, :focus-within`), and never while a drag is carried over it;
 //!   until then such a child has no width and the right margin `collapse` gives.
-//! - `hotPose`: `scale degrees`, how a child of a `hot` part is drawn while the pointer is on
-//!   that part (`a:hover b { transform }`), in place of its own `scale` and `turn`.
 //! - `leans`: a part whose `hoverTurn` glyph leans that many degrees while the pointer is on
 //!   the part, turning there and back on a 240ms ease-out (`a:hover b { rotate }`).
 //! - `reveal`: a part drawn only while the pointer is on the hover group it is in, or while
@@ -201,7 +199,6 @@ impl Tree {
                 // Close needs its full hit area immediately. The agent has its own spring.
                 el = el.motion(Spring::NONE);
             }
-            #[cfg(feature = "settings-player")]
             let animate_tile = !reduced && self.settings.borrow().has_tile(item);
             el = el.on_hover_change(move |tree: &mut Tree, over, tx| {
                 let next = if over {
@@ -221,7 +218,6 @@ impl Tree {
                     tx.color_motion(Spring::NONE);
                     return;
                 }
-                #[cfg(feature = "settings-player")]
                 if animate_tile {
                     // Preserve the tile's explicit transform springs while
                     // ordinary hover layout and colors still land at once.
@@ -314,13 +310,6 @@ impl Tree {
                     std::f32::consts::FRAC_PI_2,
                     [(0., line), (1. - 1. / RAMP, line.alpha(0.))],
                 ));
-        }
-        if let Some([scale, degrees]) =
-            rows::attr::<f32, 2>(forms::HOT_POSE, attr("hotPose")).map(|row| row.all())
-            && self.hot == Some(parent)
-            && !self.dragging
-        {
-            el = el.scale(scale).rotate(degrees.to_radians());
         }
         // The page does not see the pointer move while it carries a drag, so a row keeps its rest.
         let keyed = self.keyed.row == Some(parent);
@@ -647,42 +636,6 @@ mod tests {
             rt.frame(1. / 60.);
         }
         assert_eq!(ring(&rt).opacity, 0.);
-    }
-
-    #[test]
-    fn a_child_takes_its_hot_pose_while_the_pointer_is_on_the_hot_part_it_is_in() {
-        let row = |id: u64| {
-            node(serde_json::json!({"id":id,"tag":"button","children":[id + 1],
-                "attrs":{"events":"click","hot":"1","axis":"row","width":"200","height":"40"}}))
-        };
-        let tile = |id: u64| {
-            node(serde_json::json!({"id":id,"tag":"span","children":[],
-                "attrs":{"hotPose":"1.5 -4","scale":"1","width":"28","height":"28"}}))
-        };
-        let mut rt = window(vec![
-            node(serde_json::json!({"id":0,"tag":"root","attrs":{},"children":[1]})),
-            node(serde_json::json!({"id":1,"tag":"div","attrs":{},"children":[10, 20]})),
-            row(10),
-            tile(11),
-            row(20),
-            tile(21),
-        ]);
-        let over = |rt: &mut Runtime<Tree>, at: (f32, f32)| {
-            rt.pointer_move(at.0, at.1);
-            for _ in 0..60 {
-                rt.frame(1. / 60.);
-            }
-        };
-        assert_eq!((part(&rt, "11").scale, part(&rt, "21").scale), (1., 1.));
-        // Anywhere on the row, not only on the tile.
-        let (x, y) = rt.find("20").unwrap();
-        over(&mut rt, (x + 60., y));
-        assert_eq!((part(&rt, "11").scale, part(&rt, "21").scale), (1., 1.5));
-        let (x, y) = rt.find("10").unwrap();
-        over(&mut rt, (x + 60., y));
-        assert_eq!((part(&rt, "11").scale, part(&rt, "21").scale), (1.5, 1.));
-        over(&mut rt, (300., 200.));
-        assert_eq!((part(&rt, "11").scale, part(&rt, "21").scale), (1., 1.));
     }
 
     #[test]

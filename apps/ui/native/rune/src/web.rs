@@ -22,6 +22,7 @@ mod rate;
 mod reveal;
 mod rows;
 mod select;
+mod settings_player;
 mod shader;
 mod shell;
 mod texture;

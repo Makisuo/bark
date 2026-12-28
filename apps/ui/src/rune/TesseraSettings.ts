@@ -12,7 +12,7 @@ import type { Node } from "./Host.ts"
 import { tag, part, partOf, option, ownerOf } from "./TesseraParts.ts"
 import { backdropPaint } from "./Styles.ts"
 import { NAV_SEARCH, settingsFrame, themeColumns, columnsOf, TILES } from "../design/Settings.ts"
-import { navRow } from "./sheets/Travel.ts"
+import { NAV_ROW } from "../design/Tokens.ts"
 import { numberRow } from "./Wire.ts"
 
 type Size = { width: number; height: number }
@@ -20,15 +20,13 @@ type Attributes = Record<string, string>
 
 const THEME = barkThemes.settings
 
-// Preserve the regular paint attributes alongside bindings so
-// the same document can be replayed by a stock Rune build for comparison.
+/** Names a part the host moves between patches (`settings_player.rs`), and the part it goes by. */
 function bindPlayer(a: Attributes, part: "indicator" | "tile" | "switch" | "knob", owner?: Node) {
-	if (process.env.BARK_SETTINGS_PLAYER === "0") return
 	a.settingsPlayer = part
 	if (owner) a.settingsOwner = String(owner.id)
 }
 
-const { height: ROW_HEIGHT, gap: ROW_GAP } = navRow
+const { height: ROW_HEIGHT, gap: ROW_GAP } = NAV_ROW
 const DIVIDER = "ink-text@0.09"
 const SELECT_FACE = [12, 20, 6] as const
 
@@ -226,8 +224,8 @@ export function tesseraSettingsStyle(
 		bindPlayer(a, "indicator", n.parent)
 		const index = Number(n.attrs.get("data-at") ?? 0)
 		Object.assign(a, resolveStyle(controlStyles.tabBarIndicator, { theme: THEME }), {
+			// Where it is first drawn, before the host has measured the rows.
 			shift: "0 " + index * (ROW_HEIGHT + ROW_GAP),
-			shiftMs: "230",
 		})
 		return true
 	}
@@ -249,17 +247,9 @@ export function tesseraSettingsStyle(
 	}
 	if (p === "tile" && part(n.parent) === "tab") {
 		bindPlayer(a, "tile", n.parent)
-		const selected = option(n.parent, "selected") !== undefined
-		Object.assign(
-			a,
-			resolveStyle(controlStyles.tabBarTile, {
-				theme: THEME,
-				states: selected ? ["selected"] : undefined,
-			}),
-		)
+		Object.assign(a, resolveStyle(controlStyles.tabBarTile, { theme: THEME }))
 		const pair = TILES.get(option(n, "tint") ?? "") ?? ["#9a9aa2", "#5c5c66"]
 		a.linear = `160 ${pair[0]} 0 ${pair[1]} 1`
-		if (!selected) Object.assign(a, { turn: "0", scale: "1" })
 		return true
 	}
 	if (n.has("icon") && part(n.parent) === "tile") {

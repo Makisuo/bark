@@ -1,6 +1,5 @@
 import { registerRuneMeta, registerRuneMetaAll } from "../../design/RuneMeta.ts"
 import { barkDesign } from "../../design/Tokens.ts"
-import { raisedTile } from "./Travel.ts"
 
 const t = barkDesign.tokens
 const sz = barkDesign.size
@@ -326,8 +325,6 @@ export const controlStyles = barkDesign.createStyles({
 		justify: "center",
 		color: t.color.white,
 		shadow: t.shadow.tile,
-		groupHover: { scale: sc.hoverTile },
-		selected: { scale: sc.hoverTile },
 	},
 	tabBarLabel: { shrink: true },
 	popoverBackdrop: {
@@ -343,7 +340,3 @@ registerRuneMetaAll(
 	{ hoverGroup: true },
 )
 registerRuneMeta(controlStyles.tabBarTab, { hot: true, hoverGroup: true })
-registerRuneMeta(controlStyles.tabBarTile, {
-	hotPose: `${raisedTile.scale} ${raisedTile.turn}`,
-	selectedTurn: String(raisedTile.turn),
-})
